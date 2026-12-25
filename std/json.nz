@@ -134,13 +134,29 @@ impl Reader
 
   let number &mut self =
     let mut digits = ""
-    while self.at < self.chars.len && "+-.eE0123456789".contains "#{self.chars[self.at]}"
-      digits.push self.chars[self.at]
+    let mut integer = true
+    let mut leading_zero = false
+    let mut valid = true
+    while self.at < self.chars.len
+      let c = self.chars[self.at]
+      if c.is_digit then
+        if integer && leading_zero then valid = false
+        if integer && c == '0' && (digits.is_empty || digits == "-") then leading_zero = true
+      else if c == '.' then
+        integer = false
+        if digits.is_empty || digits == "-" then valid = false
+        let after = self.chars.get (self.at + 1)
+        if !(after.map .is_digit |> .unwrap_or false) then valid = false
+      else if c == 'e' || c == 'E' then
+        integer = false
+      else if c != '+' && c != '-' then
+        break
+      digits.push c
       self.at += 1
     let parsed: Result<f64, String> = digits.parse
     match parsed with
-      | Ok n -> Ok (.Number n)
-      | Err _ -> Err (self.problem "`#{digits}` is not a number")
+      | Ok n when valid && n.abs <= 1.7976931348623157e308 -> Ok (.Number n)
+      | _ -> Err (self.problem "`#{digits}` is not a number")
 
   let text &mut self =
     try self.expect '"'
