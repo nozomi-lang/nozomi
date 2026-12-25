@@ -916,8 +916,7 @@ impl<'a> Lowerer<'a> {
             }
             return self.call_fn(def, builtin.map(Owner::from), None, Some(recv), args, Some(t), span);
         }
-        let extracts = matches!(name, "unwrap" | "pop" | "remove");
-        if args.is_empty() && matches!(t, Ty::Fn(..)) && !extracts {
+        if args.is_empty() && matches!(t, Ty::Fn(..)) && name != "unwrap" {
             return self.function_value(f, want);
         }
         let mut x = self.std_method(recv, name, args, t, span);

@@ -260,10 +260,15 @@ impl<'a> Lowerer<'a> {
                 return self.same_borrows(e, want);
             }
         }
+        if matches!(&e.ty, Ty::Stored(signature) if **signature == *want) {
+            return self.take(e);
+        }
         if let Ty::Stored(signature) = want {
             if e.ty == **signature {
                 if let Ty::Fn(ps, ret) = &e.ty {
-                    if self.holds(ret) || ps.iter().any(|t| self.holds(t)) {
+                    if matches!(**ret, Ty::Fn(..)) || ps.iter().any(|t| matches!(t, Ty::Fn(..))) {
+                        self.unsupported(&e.span, "a stored function that takes or returns another function");
+                    } else if self.holds(ret) || ps.iter().any(|t| self.holds(t)) {
                         self.unsupported(&e.span, "a stored function that takes or returns borrowed values");
                     }
                 }

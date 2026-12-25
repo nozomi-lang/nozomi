@@ -56,7 +56,6 @@ impl<'a> Lowerer<'a> {
             check::Ty::Tuple(ts) if ts.is_empty() => Ty::Unit,
             check::Ty::Tuple(ts) => {
                 let ts: Vec<Ty> = ts.iter().map(|t| stored(self.ty_with(t, s))).collect();
-
                 Ty::Tuple(ts)
             }
             check::Ty::Fn(ps, r) => {
@@ -68,7 +67,6 @@ impl<'a> Lowerer<'a> {
             }
             check::Ty::Con(n, args) => {
                 let args: Vec<Ty> = args.iter().map(|a| stored(self.ty_with(a, s))).collect();
-
                 self.named(n, args)
             }
         }
@@ -351,7 +349,7 @@ fn builtin_args(t: &Ty) -> Vec<Ty> {
     }
 }
 
-/// A `dyn` inside another value: a borrow of it.
+/// A value inside another one owns its functions and borrows its `dyn`s.
 fn stored(t: Ty) -> Ty {
     match &t {
         Ty::Named(n, _) if is_dyn(n) => t.by_ref(),

@@ -84,11 +84,19 @@ future ends in time.
 body changes it, it becomes a `&mut`, and if the body keeps it, it is moved in.
 `lower/` runs again until nothing changes.
 
-A function is always passed as a borrow: a `&dyn Fn`, which several places and threads
+A callback parameter is passed as a borrow: a `&dyn Fn`, which several places and threads
 can share. If a call anywhere gives a parameter a closure that changes something,
 `lower/changing.rs` makes that parameter a `&mut dyn FnMut`. A function that can't have
 one, such as one with a `par for`, is no error by itself. The call that gives it such a
 closure is.
+
+A function returned, chosen by branches or kept inside another value becomes
+`Ty::Stored`. It moves and drops with its captures. The ownership graph carries
+their borrows through it just as through a struct with a destructor. Rust gets
+a boxed trait object with that lifetime. A closure with no captures has size
+zero, so its box needs no allocation. If any stored function with the same
+signature changes a capture, all calls through that stored type need a mutable
+borrow.
 
 ## If You Want to Change X, Start in Y
 

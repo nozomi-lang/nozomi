@@ -1,0 +1,13 @@
+let offset (s: &String) = fun (n: usize) -> n + s.len
+
+let append (out: &mut String) = move fun (c: char) -> out.push c
+
+let main () =
+  let mut text = "a"
+  let mut write = append &mut text
+  write 'b'
+  write 'c'
+  drop write
+  let size = offset text
+  print (size 2)
+  print text

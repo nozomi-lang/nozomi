@@ -15,6 +15,12 @@ impl<'a> Lowerer<'a> {
                 let t = self.with_borrows(inner, t);
                 self.lent(t)
             }
+            (Type::Fn { params, ret }, t @ Ty::Stored(_)) => {
+                if params.iter().any(has_borrow) || has_borrow(ret) {
+                    self.unsupported(&(0..0), "a stored function that takes or returns borrowed values");
+                }
+                t
+            }
             (Type::Option(t), Ty::Option(ty)) => Ty::Option(bx(self.with_borrows(t, *ty))),
             (Type::Array { elem, .. } | Type::Slice(elem), Ty::Vector(ty)) => {
                 Ty::Vector(bx(self.with_borrows(elem, *ty)))
@@ -144,6 +150,7 @@ pub(super) fn borrows_in(t: &Ty) -> Type {
 pub(crate) fn has_borrow(t: &Type) -> bool {
     match t {
         Type::Ref { .. } => true,
+        Type::Fn { params, ret } => params.iter().any(has_borrow) || has_borrow(ret),
         Type::Option(t) | Type::Slice(t) => has_borrow(t),
         Type::Array { elem, .. } => has_borrow(elem),
         Type::Tuple(ts) => ts.iter().any(has_borrow),

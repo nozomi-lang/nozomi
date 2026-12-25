@@ -1516,9 +1516,9 @@ impl{args} nz::Show for {name}{args} {{
                 put!(self, "{{ static TEXT: nz::Literal = nz::literal({s:?}); &TEXT.0 }}");
             }
             Kind::Ref(p) if matches!(p.ty, Ty::Stored(_)) && matches!(e.ty.strip(), Ty::Fn(..)) => {
-                put!(self, "(&**&");
+                put!(self, "(");
                 self.expr(p);
-                put!(self, ")");
+                put!(self, ").0.as_ref()");
             }
             Kind::Ref(p) if self.lend_from_rust(p) => {}
             Kind::Ref(p) => {
