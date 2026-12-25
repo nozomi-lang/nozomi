@@ -37,7 +37,7 @@ fn returns(e: &mut Expr) -> bool {
 }
 
 /// Is one of `names` in this type?
-pub(super) fn mentions(t: &Type, names: &[String]) -> bool {
+pub(crate) fn mentions(t: &Type, names: &[String]) -> bool {
     let any = |ts: &[Type]| ts.iter().any(|t| mentions(t, names));
     match t {
         Type::Path { segments, args } => matches!(segments.as_slice(), [n] if names.contains(n)) || any(args),

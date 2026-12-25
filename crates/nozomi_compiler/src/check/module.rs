@@ -644,7 +644,10 @@ impl<'a> Checker<'a> {
                 let has = |t: &str| self.impls.get(n).is_some_and(|v| v.iter().any(|x| x == t));
                 if has(tr) {
                     let Some(bounds) = self.conditions.get(&(n.into(), tr.into())) else {
-                        return if n.starts_with("Rust.") { Some(true) } else { all(self, &args) };
+                        let marker = self.structs.get(n).is_some_and(|s| {
+                            s.fields.iter().all(|(_, t)| !crate::lower::mentions(t, &s.params))
+                        });
+                        return if n.starts_with("Rust.") || marker { Some(true) } else { all(self, &args) };
                     };
                     let fits =
                         |(a, bounds): (_, &Vec<String>)| every(&mut bounds.iter().map(|tr| self.implements(a, tr)));

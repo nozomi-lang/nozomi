@@ -1,0 +1,54 @@
+use Nozomi.Block
+use Nozomi.Core.NonZeroU32
+
+struct Id<T> deriving Copy, Eq
+  number: NonZeroU32
+
+const WIDTH: usize = 4096
+
+/// Only the last block can have empty slots, after the first `count` items.
+struct Pool<T>
+  blocks: Vector<Block<T>>
+  count: usize
+
+struct PoolItems<T>
+  pool: &Pool<T>
+  at: usize
+
+impl Pool<T>
+  let new () = Self { blocks: [], count: 0 }
+
+  let len &self = self.count
+
+  let add &mut self item =
+    assert self.count < usize.from u32.MAX
+    let at = self.count % WIDTH
+    if at == 0 then self.blocks.push (Block.new WIDTH)
+    // SAFETY: this is the first empty slot.
+    unsafe self.blocks[self.count / WIDTH].write at item
+    self.count += 1
+    Id { number: NonZeroU32 { value: u32.truncate_from self.count } }
+
+  let index_place &self (id: Id<T>) : *mut T =
+    let i = usize.from id.number.value - 1
+    assert i < self.count
+    // SAFETY: all slots before count are filled.
+    unsafe self.blocks[i / WIDTH].place (i % WIDTH)
+
+  let iter &self = PoolItems { pool: &self, at: 0 }
+
+impl Iterator for PoolItems<T>
+  type Item = &T
+
+  let next &mut self =
+    let i = self.at
+    return None if i == self.pool.len
+    self.at += 1
+    // SAFETY: i is below count and the pool stays borrowed.
+    Some (unsafe self.pool.blocks[i / WIDTH].at (i % WIDTH))
+
+impl Drop for Pool<T>
+  let drop &mut self =
+    for i in 0..self.count
+      // SAFETY: visit each filled slot once.
+      unsafe self.blocks[i / WIDTH].drop_at (i % WIDTH)

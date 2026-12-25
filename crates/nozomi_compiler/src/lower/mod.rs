@@ -17,7 +17,7 @@ pub(crate) use borrows::has_borrow;
 pub(crate) use functions::is_script;
 mod calls;
 mod changing;
-pub(crate) use calls::{is_method_step, section};
+pub(crate) use calls::{is_method_step, mentions, section};
 mod dyn_values;
 mod expressions;
 mod functions;
@@ -195,6 +195,7 @@ struct Lowerer<'a> {
     cx: Ctx<'a>,
     crates: &'a Crates,
     /// The Maps that a `HashMap` turns into, and the `insert` of each.
+    index_places: HashMap<Ty, String>,
     filled: HashMap<Ty, String>,
     /// The types with a Rust derive that Rust sees values of.
     twins: HashSet<Ty>,
@@ -258,6 +259,7 @@ fn lower_from<'a>(
         value_of: None,
         cx: Ctx::default(),
         crates,
+        index_places: HashMap::new(),
         filled: HashMap::new(),
         twins: HashSet::new(),
     };

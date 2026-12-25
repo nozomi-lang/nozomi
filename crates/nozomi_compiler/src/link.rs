@@ -51,6 +51,7 @@ const STD: &[(&str, bool, &str, &str)] = &[
     ("Process", true, include_str!("../../../std/process.nz"), include_str!("../../../std/process.nzi")),
     ("List", false, include_str!("../../../std/list.nz"), include_str!("../../../std/list.nzi")),
     ("Block", false, include_str!("../../../std/block.nz"), include_str!("../../../std/block.nzi")),
+    ("Pool", false, include_str!("../../../std/pool.nz"), include_str!("../../../std/pool.nzi")),
     ("Deque", false, include_str!("../../../std/deque.nz"), include_str!("../../../std/deque.nzi")),
     ("Heap", false, include_str!("../../../std/heap.nz"), include_str!("../../../std/heap.nzi")),
     ("SortedMap", false, include_str!("../../../std/sorted_map.nz"), include_str!("../../../std/sorted_map.nzi")),
@@ -205,6 +206,7 @@ pub const CORE_STRING: &str = "Nozomi.Core.String";
 /// that have a `Block` of their own.
 pub const BLOCK: [&str; 2] = ["Block", "Nozomi.Block"];
 const CORE: &[(&str, &str, &str)] = &[
+    ("Nozomi.Core.NonZeroU32", "std/core/non_zero_u32.nz", include_str!("../../../std/core/non_zero_u32.nz")),
     ("Nozomi.Core.Eight", "std/core/eight.nz", include_str!("../../../std/core/eight.nz")),
     ("Nozomi.Core.Entries", "std/core/entries.nz", include_str!("../../../std/core/entries.nz")),
     (CORE_MAP, "std/core/map.nz", include_str!("../../../std/core/map.nz")),
@@ -1096,6 +1098,14 @@ impl Linker {
         if let Some(t) = self.inside(self.at, name) {
             return Some(t);
         }
+        if name == "Id" && self.uses.contains_key("Pool") {
+            if let Some(&m) = self.loaded_std.get("Pool") {
+                if matches!(self.uses.get("Pool"), Some(Target::Item(n, _)) if n == &self.modules[m].name) {
+                    self.unused.remove("Pool");
+                    return self.inside(m, name);
+                }
+            }
+        }
         if STD.iter().any(|s| s.0 == name && s.1) {
             let m = self.std(name)?;
             return Some(self.std_target(m, name));
@@ -1298,7 +1308,10 @@ impl Linker {
             // Only the library itself can name these.
             "Nozomi" if self.modules[self.at].std && path[1] == "Core" => {
                 let name = path.join(".");
-                let m = self.modules.iter().position(|m| m.name == name).expect("a module of `std/core`");
+                let m = self.modules.iter().position(|m| m.name == name).unwrap_or_else(|| {
+                    let (_, path, text) = CORE.iter().find(|c| c.0 == name).expect("a module of `std/core`");
+                    self.add(&name, path.to_string(), text, PathBuf::new(), true, None)
+                });
                 self.std_target(m, last)
             }
             "Nozomi" => {

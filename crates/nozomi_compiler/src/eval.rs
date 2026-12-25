@@ -717,7 +717,12 @@ impl<'a> Interp<'a> {
                         m.borrow_mut().insert(key, own, new);
                         Ok(())
                     }
-                    // The only struct with `m[k]` is a SortedMap.
+                    Value::Struct(_) if self.has_method(&b, "index_place") => {
+                        let slot = self.index_place(&b, &i, span)?;
+                        slot.set(combine(self, slot.get())?);
+                        Ok(())
+                    }
+                    // A SortedMap inserts a missing key.
                     Value::Struct(_) => {
                         let old = match op {
                             Some(_) => self.sorted_get(&b, &i, span)?.unwrap_or_else(|| builtins::zero_like(&rhs)),
@@ -1524,6 +1529,10 @@ impl<'a> Interp<'a> {
                         let v = list.borrow()[n].clone();
                         Ok((v, Some(Slot::Place(Container::List(list.clone()), n))))
                     }
+                    Value::Struct(_) if self.has_method(&b, "index_place") => {
+                        let slot = self.index_place(&b, &i, &e.span)?;
+                        Ok((slot.get(), Some(slot)))
+                    }
                     _ => Ok((self.index(&b, &i, &e.span, &idx.span)?, None)),
                 }
             }
@@ -1586,8 +1595,17 @@ impl<'a> Interp<'a> {
     }
 
     /// `b[i]`, to read it.
+    fn index_place(&mut self, b: &Value<'a>, i: &Value<'a>, span: &Span) -> R<'a, Slot<'a>> {
+        let f = self.member(b, "index_place", span)?;
+        let p = self.apply(&f, vec![(None, i.copied())], span)?;
+        builtins::read_slot(&p, span)?;
+        let Value::Ptr(Some(slots), at) = p else { unreachable!() };
+        Ok(Slot::Place(Container::Ptr(slots), at))
+    }
+
     fn index(&mut self, b: &Value<'a>, i: &Value<'a>, span: &Span, at: &Span) -> R<'a, Value<'a>> {
         match (b, i) {
+            (Value::Struct(_), _) if self.has_method(b, "index_place") => Ok(self.index_place(b, i, span)?.get()),
             (Value::List(list), Value::Range(r)) => {
                 let list = list.borrow();
                 let (lo, hi) = **r;

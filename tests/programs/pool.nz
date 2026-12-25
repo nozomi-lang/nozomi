@@ -1,0 +1,32 @@
+use Nozomi.Pool
+
+struct Node
+  key: u32
+  left: Id<Node>?
+  right: Id<Node>?
+
+impl Node
+  let bump &mut self =
+    self.key += 1
+
+let bump (node: &mut Node) = node.bump
+
+let main () =
+  let mut nodes = Pool.new
+  print nodes.len
+  for node in nodes
+    print node.key
+  let root = nodes.add (Node { key: 1, left: None, right: None })
+  nodes[root].key += 1
+  nodes[root].bump
+  bump (&mut nodes[root])
+  let child = nodes.add (Node { key: 2, left: None, right: None })
+  nodes[root].left = Some child
+  let copy = root
+  assert copy == root
+  assert root != child
+  nodes[child] = Node { key: 7, left: None, right: None }
+  print nodes[nodes[root].left.unwrap].key
+  for node in nodes
+    print node.key
+  print nodes.len

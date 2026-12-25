@@ -924,6 +924,14 @@ fn out_of_bounds(i: usize, len: usize, at: &str) -> ! {
     trap(&format!("index {i} is out of bounds for length {len}"), at)
 }
 #[inline(always)]
+pub fn item<C, K, T>(c: &C, k: K, place: fn(&C, K) -> *mut T) -> &T {
+    // SAFETY: the library checks the key and keeps this slot live while borrowed.
+    unsafe { &*place(c, k) }
+}
+pub fn item_mut<C, K, T>(c: &mut C, k: K, place: fn(&C, K) -> *mut T) -> &mut T {
+    // SAFETY: as above, with exclusive access to the collection.
+    unsafe { &mut *place(c, k) }
+}
 pub fn at<'a, T>(v: &'a [T], i: usize, at: &str) -> &'a T { &v[index(i, v.len(), at)] }
 #[inline(always)]
 pub fn at_mut<'a, T>(v: &'a mut Vector<T>, i: usize, at: &str) -> &'a mut T { let i = index(i, v.len(), at); &mut v[i] }

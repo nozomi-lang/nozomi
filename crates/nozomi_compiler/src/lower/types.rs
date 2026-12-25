@@ -19,10 +19,15 @@ impl<'a> Lowerer<'a> {
             Ty::Result(a, b) => self.is_copy(a) && self.is_copy(b),
             Ty::Tuple(ts) => ts.iter().all(|t| self.is_copy(t)),
             // `Pair<T>` can be copied only if `T` can.
-            Ty::Named(n, args) => self.derives(n, "Copy") && (is_rust(t) || args.iter().all(|t| self.is_copy(t))),
+            Ty::Named(n, args) => self.derives(n, "Copy") && (is_rust(t) || self.marker(n) || args.iter().all(|t| self.is_copy(t))),
             _ => false,
         }
     }
+    /// Type arguments used only to distinguish types occupy no space.
+    fn marker(&self, n: &str) -> bool {
+        self.structs.get(n).is_some_and(|s| s.fields.iter().all(|(_, t)| !mentions(t, &s.generics)))
+    }
+
     pub(super) fn deriving(&self, name: &str) -> &[String] {
         match (self.structs.get(name), self.enums.get(name)) {
             (Some(s), _) => &s.deriving,
@@ -256,7 +261,7 @@ impl<'a> Lowerer<'a> {
                         }
                     }
                 }
-                args.iter().any(|a| self.contains(a, target, seen))
+                !self.marker(n) && args.iter().any(|a| self.contains(a, target, seen))
                     || fields.iter().any(|f| self.written_contains(f, target, seen))
             }
             _ => false,

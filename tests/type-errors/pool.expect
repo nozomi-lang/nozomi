@@ -1,0 +1,3 @@
+error[type-mismatch]: expected `Pool.Id<Node>`, found `Pool.Id<Edge>`
+error[type-mismatch]: expected `u32`, found `Pool.Id<Node>`
+error[unused-result]: this does nothing: `_ =` is for what a call gives
