@@ -25,10 +25,10 @@ use crate::dyn_traits;
 use crate::fix::{Applies, Edit, Fix};
 pub use examples::has_examples;
 
+use crate::program::same_file;
 use crate::rust_crates::{
     is_number, written_type, Crates, Derives, Found, Importer, Problem, RustFamily, INDEX, INDEX_MUT, NEG, NOT,
 };
-use crate::program::same_file;
 use nozomi_syntax::lexer::{lex, TokenKind};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -57,7 +57,8 @@ const STD: &[(&str, bool, &str, &str)] = &[
     ("SortedMap", false, include_str!("../../../std/sorted_map.nz"), include_str!("../../../std/sorted_map.nzi")),
 ];
 /// The names of library modules that need no module before them.
-const STD_NAMES: &[(&str, &str)] = &[("secs", "Time"), ("millis", "Time"), ("Duration", "Time"), ("Stopped", "Time")];
+const STD_NAMES: &[(&str, &str)] =
+    &[("secs", "Time"), ("millis", "Time"), ("Duration", "Time"), ("Stopped", "Time"), ("Id", "Pool")];
 /// Methods the standard library adds to the built-in types. A file is read
 /// when the program uses the name of one of its methods.
 const STD_METHODS: &[(&str, &str)] = &[
@@ -1098,19 +1099,18 @@ impl Linker {
         if let Some(t) = self.inside(self.at, name) {
             return Some(t);
         }
-        if name == "Id" && self.uses.contains_key("Pool") {
-            if let Some(&m) = self.loaded_std.get("Pool") {
-                if matches!(self.uses.get("Pool"), Some(Target::Item(n, _)) if n == &self.modules[m].name) {
-                    self.unused.remove("Pool");
-                    return self.inside(m, name);
-                }
-            }
-        }
         if STD.iter().any(|s| s.0 == name && s.1) {
             let m = self.std(name)?;
             return Some(self.std_target(m, name));
         }
         if let Some((_, module)) = STD_NAMES.iter().find(|n| n.0 == name) {
+            if !STD.iter().any(|s| s.0 == *module && s.1) {
+                let m = *self.loaded_std.get(module)?;
+                if !matches!(self.uses.get(*module), Some(Target::Item(n, _)) if n == &self.modules[m].name) {
+                    return None;
+                }
+                self.unused.remove(*module);
+            }
             let m = self.std(module)?;
             return self.inside(m, name);
         }

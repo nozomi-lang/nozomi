@@ -135,9 +135,9 @@ pub struct Program {
     /// The names of Rust types that hold a borrow: `Rust.regex.Match`.
     pub lent_types: std::collections::HashSet<String>,
     pub crates: Crates,
-    /// The Maps that a `HashMap` turns into, and the `insert` of each.
     /// Checked access to an item by key, supplied by the library.
     pub index_places: HashMap<Ty, String>,
+    /// The Maps that a `HashMap` turns into, and the `insert` of each.
     pub filled_maps: HashMap<Ty, String>,
     /// The types with a Rust derive that Rust sees values of.
     pub twins: std::collections::HashSet<Ty>,

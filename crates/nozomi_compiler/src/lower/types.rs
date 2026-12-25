@@ -19,7 +19,9 @@ impl<'a> Lowerer<'a> {
             Ty::Result(a, b) => self.is_copy(a) && self.is_copy(b),
             Ty::Tuple(ts) => ts.iter().all(|t| self.is_copy(t)),
             // `Pair<T>` can be copied only if `T` can.
-            Ty::Named(n, args) => self.derives(n, "Copy") && (is_rust(t) || self.marker(n) || args.iter().all(|t| self.is_copy(t))),
+            Ty::Named(n, args) => {
+                self.derives(n, "Copy") && (is_rust(t) || self.marker(n) || args.iter().all(|t| self.is_copy(t)))
+            }
             _ => false,
         }
     }

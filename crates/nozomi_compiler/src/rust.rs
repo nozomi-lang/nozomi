@@ -1332,9 +1332,9 @@ impl{args} nz::Show for {name}{args} {{
                 put!(self, "(*{{ let {n} = ");
                 self.expr(i);
                 if let Some(f) = self.program.index_places.get(&b.ty) {
-                    put!(self, "; nz::item_mut(&mut ");
+                    put!(self, "; unsafe {{ nz::item_mut(&mut ");
                     self.place_mut(b);
-                    put!(self, ", {n}, {f}) }})");
+                    put!(self, ", {n}, {f}) }} }})");
                     return;
                 }
                 let of = if b.ty == Ty::hidden() { "rust_at_mut" } else { "at_mut" };
@@ -1493,11 +1493,11 @@ impl{args} nz::Show for {name}{args} {{
             }
             Kind::Index(b, i) => {
                 if let Some(f) = self.program.index_places.get(&b.ty) {
-                    put!(self, "(*nz::item(&");
+                    put!(self, "(*unsafe {{ nz::item(&");
                     self.expr(b);
                     put!(self, ", ");
                     self.expr(i);
-                    put!(self, ", {f}))");
+                    put!(self, ", {f}) }})");
                     return;
                 }
                 put!(self, "(*nz::at(");

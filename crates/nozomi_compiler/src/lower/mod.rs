@@ -194,8 +194,9 @@ struct Lowerer<'a> {
     value_of: Option<E<'a>>,
     cx: Ctx<'a>,
     crates: &'a Crates,
-    /// The Maps that a `HashMap` turns into, and the `insert` of each.
+    /// Checked access to an item by key, supplied by the library.
     index_places: HashMap<Ty, String>,
+    /// The Maps that a `HashMap` turns into, and the `insert` of each.
     filled: HashMap<Ty, String>,
     /// The types with a Rust derive that Rust sees values of.
     twins: HashSet<Ty>,

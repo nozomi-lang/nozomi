@@ -13,4 +13,3 @@ let main () =
   let edge = edges.add (Edge { from_node: id })
   print nodes[edge].key
   let n: u32 = id
-  _ = n
