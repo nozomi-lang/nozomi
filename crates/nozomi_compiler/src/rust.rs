@@ -1323,28 +1323,57 @@ impl{args} nz::Show for {name}{args} {{
 
     /// A place that is about to be changed.
     fn place_mut(&mut self, e: &Expr) {
+        let mut indices = Vec::new();
+        let mut base = e;
+        loop {
+            match &base.kind {
+                Kind::Index(b, i) => {
+                    indices.push(i);
+                    base = b;
+                }
+                Kind::Field(b, _) | Kind::Deref(b) => base = b,
+                _ => break,
+            }
+        }
+        // Each index may read the vector. Evaluate them left to right before borrowing it.
+        let mut names = Vec::new();
+        if !indices.is_empty() {
+            put!(self, "(*{{ ");
+            for index in indices.iter().rev() {
+                let name = self.fresh("i");
+                put!(self, "let {name} = ");
+                self.expr(index);
+                put!(self, "; ");
+                names.push(name);
+            }
+            put!(self, "&mut ");
+        }
+        self.indexed_place(e, &mut names);
+        if !indices.is_empty() {
+            put!(self, " }})");
+        }
+    }
+
+    fn indexed_place(&mut self, e: &Expr, indices: &mut Vec<String>) {
         let start = self.out.len();
         match &e.kind {
-            Kind::Index(b, i) => {
-                // The index first: it may read the Vector.
-                let n = self.fresh("i");
-                put!(self, "(*{{ let {n} = ");
-                self.expr(i);
+            Kind::Index(b, _) => {
+                let n = indices.pop().unwrap();
                 let of = if b.ty == Ty::hidden() { "rust_at_mut" } else { "at_mut" };
-                put!(self, "; nz::{of}(&mut ");
-                self.place_mut(b);
+                put!(self, "(*nz::{of}(&mut ");
+                self.indexed_place(b, indices);
                 let at = self.at(&e.span);
-                put!(self, ", {n}, {at}) }})");
+                put!(self, ", {n}, {at}))");
             }
             Kind::Field(b, n) => {
                 let f = self.field_path(&b.ty, n);
                 put!(self, "(");
-                self.place_mut(b);
+                self.indexed_place(b, indices);
                 put!(self, ".{f})");
             }
             Kind::Deref(b) => {
                 put!(self, "(*");
-                self.place_mut(b);
+                self.indexed_place(b, indices);
                 put!(self, ")");
             }
             _ => return self.expr(e),
