@@ -443,7 +443,7 @@ impl Builder<'_> {
     }
     fn holds_in(&self, ty: &Ty, seen: &mut Vec<Ty>) -> bool {
         match ty {
-            Ty::Ref(_) | Ty::RefMut(_) | Ty::Fn(..) | Ty::Future(_) | Ty::Tasks(_) => true,
+            Ty::Ref(_) | Ty::RefMut(_) | Ty::Fn(..) | Ty::Stored(_) | Ty::Future(_) | Ty::Tasks(_) => true,
             Ty::Vector(t) | Ty::Option(t) | Ty::Ptr(t, _) => self.holds_in(t, seen),
             Ty::Map(a, b) | Ty::Result(a, b) => self.holds_in(a, seen) || self.holds_in(b, seen),
             Ty::Tuple(ts) => ts.iter().any(|t| self.holds_in(t, seen)),
@@ -495,7 +495,7 @@ impl Builder<'_> {
     fn is_moved(&self, ty: &Ty) -> bool {
         match ty {
             Ty::Str | Ty::Vector(_) | Ty::Map(..) | Ty::RefMut(_) | Ty::Error | Ty::Atomic(_) => true,
-            Ty::Future(_) | Ty::Tasks(_) => true,
+            Ty::Stored(_) | Ty::Future(_) | Ty::Tasks(_) => true,
             Ty::Option(t) => self.is_moved(t),
             Ty::Result(a, b) => self.is_moved(a) || self.is_moved(b),
             Ty::Tuple(ts) => ts.iter().any(|t| self.is_moved(t)),
@@ -514,7 +514,7 @@ impl Builder<'_> {
     /// borrows doesn't.
     fn drop_uses(&self, ty: &Ty, seen: &mut Vec<Ty>) -> bool {
         match ty {
-            Ty::Future(_) => true,
+            Ty::Stored(_) | Ty::Future(_) => true,
             Ty::Vector(t) | Ty::Option(t) => self.drop_uses(t, seen),
             Ty::Map(a, b) | Ty::Result(a, b) => self.drop_uses(a, seen) || self.drop_uses(b, seen),
             Ty::Tuple(ts) => ts.iter().any(|t| self.drop_uses(t, seen)),
@@ -530,7 +530,7 @@ impl Builder<'_> {
     fn drop_uses_all(&self, ty: &Ty) -> bool {
         let each = |t: &Ty| !self.holds(t) || self.drop_uses_all(t);
         match ty {
-            Ty::Future(_) => true,
+            Ty::Stored(_) | Ty::Future(_) => true,
             Ty::Vector(t) | Ty::Option(t) => each(t),
             Ty::Map(..) => self.drop_uses(ty, &mut Vec::new()),
             Ty::Result(a, b) => each(a) && each(b),
@@ -556,7 +556,7 @@ impl Builder<'_> {
     }
     fn has_end(&self, ty: &Ty, seen: &mut Vec<Ty>) -> bool {
         match ty {
-            Ty::Str | Ty::Vector(_) | Ty::Map(..) | Ty::Error => true,
+            Ty::Stored(_) | Ty::Str | Ty::Vector(_) | Ty::Map(..) | Ty::Error => true,
             Ty::Option(t) => self.has_end(t, seen),
             Ty::Result(a, b) => self.has_end(a, seen) || self.has_end(b, seen),
             Ty::Tuple(ts) => ts.iter().any(|t| self.has_end(t, seen)),
@@ -788,6 +788,7 @@ impl Builder<'_> {
             Kind::Not(a) | Kind::Neg(a) => self.value(a),
             Kind::Call(name, xs) => self.call(name, xs, e),
             Kind::CallValue(f, xs) => self.scope(false, |b| b.call_value(f, xs, e)),
+            Kind::Std("function.store", xs) => self.parts(xs.iter(), e, lasts),
             Kind::Std(name, xs) => self.std(name, xs, e),
             Kind::Closure { params, body, moves } => Some(self.closure(params, body, *moves, false, span)),
             Kind::Await(x) => {

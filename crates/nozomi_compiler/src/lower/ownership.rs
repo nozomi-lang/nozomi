@@ -260,6 +260,18 @@ impl<'a> Lowerer<'a> {
                 return self.same_borrows(e, want);
             }
         }
+        if let Ty::Stored(signature) = want {
+            if e.ty == **signature {
+                if let Ty::Fn(ps, ret) = &e.ty {
+                    if self.holds(ret) || ps.iter().any(|t| self.holds(t)) {
+                        self.unsupported(&e.span, "a stored function that takes or returns borrowed values");
+                    }
+                }
+                let span = e.span.clone();
+                let value = self.take(e);
+                return ex(Kind::Std("function.store", vec![value]), want.clone(), &span);
+            }
+        }
         if &e.ty == want || diverges(&e) {
             return self.take(e);
         }

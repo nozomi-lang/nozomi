@@ -305,6 +305,12 @@ impl<'a> Printer<'a> {
                 Some(name) => format!("{name}{}", angled(&generics(t))),
                 None => "()".into(),
             },
+            Ty::Stored(f) => {
+                let Ty::Fn(ps, r) = &**f else { unreachable!() };
+                let name = if self.program.changing_stored.contains(t) { "FnMut" } else { "Sync + Fn" };
+                let call = self.call_type(name, ps, r, lifetimes);
+                format!("nz::Stored<dyn {call} + {here}>")
+            }
             Ty::Fn(ps, r) => format!("dyn Sync + {}", self.call_type("Fn", ps, r, lifetimes)),
             Ty::Ref(t) if matches!(**t, Ty::Fn(..)) => format!("{}({})", borrow(here), ty(t)),
             Ty::Ref(t) => format!("{}{}", borrow(here), ty(t)),
@@ -349,7 +355,7 @@ impl<'a> Printer<'a> {
                 TypeKind::Struct(fields) => fields.iter().all(|f| self.is_shareable(&f.ty, seen)),
                 TypeKind::Enum(vs) => vs.iter().flat_map(|v| &v.fields).all(|f| self.is_shareable(&f.ty, seen)),
             }),
-            Ty::Ptr(..) | Ty::Param(_) | Ty::Fn(..) | Ty::Future(_) | Ty::Tasks(_) => false,
+            Ty::Ptr(..) | Ty::Param(_) | Ty::Stored(_) | Ty::Fn(..) | Ty::Future(_) | Ty::Tasks(_) => false,
             _ => true,
         }
     }
@@ -1509,6 +1515,11 @@ impl{args} nz::Show for {name}{args} {{
                 let Kind::Str(s) = &p.kind else { unreachable!() };
                 put!(self, "{{ static TEXT: nz::Literal = nz::literal({s:?}); &TEXT.0 }}");
             }
+            Kind::Ref(p) if matches!(p.ty, Ty::Stored(_)) && matches!(e.ty.strip(), Ty::Fn(..)) => {
+                put!(self, "(&**&");
+                self.expr(p);
+                put!(self, ")");
+            }
             Kind::Ref(p) if self.lend_from_rust(p) => {}
             Kind::Ref(p) => {
                 let is_made = self.make_borrowed(p);
@@ -1909,6 +1920,12 @@ impl{args} nz::Show for {name}{args} {{
 
     fn std(&mut self, n: &str, xs: &[Expr], e: &Expr) {
         match n {
+            "function.store" => {
+                let ty = self.ty(&e.ty);
+                put!(self, "{{ let f: {ty} = nz::Stored(Box::new(");
+                self.expr(&xs[0]);
+                put!(self, ")); f }}");
+            }
             _ if n.starts_with("tasks.") => {
                 put!(self, "nz::{}(", n.replace('.', "_"));
                 self.futures(xs);

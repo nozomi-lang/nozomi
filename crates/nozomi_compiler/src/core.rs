@@ -45,6 +45,8 @@ pub enum Ty {
     /// has its definition. A type of a Rust crate is `Rust.regex.Regex`.
     Named(String, Vec<Ty>),
     Fn(Vec<Ty>, Box<Ty>),
+    /// An owned, type-erased closure, including any loans in its environment.
+    Stored(Box<Ty>),
     Ref(Box<Ty>),
     RefMut(Box<Ty>),
     /// `*mut T` when true, else `*const T`.
@@ -61,6 +63,13 @@ impl Ty {
             t => t,
         }
     }
+    pub fn stored(self) -> Ty {
+        if matches!(self, Ty::Fn(..)) {
+            Ty::Stored(Box::new(self))
+        } else {
+            self
+        }
+    }
     pub fn by_ref(self) -> Ty {
         Ty::Ref(Box::new(self))
     }
@@ -70,7 +79,7 @@ impl Ty {
             Ty::Param(p) if !out.contains(p) => out.push(p.clone()),
             Ty::Vector(t) | Ty::Range(t) | Ty::Atomic(t) | Ty::Option(t) => t.params(out),
             Ty::Future(t) | Ty::Tasks(t) => t.params(out),
-            Ty::Ref(t) | Ty::RefMut(t) | Ty::Ptr(t, _) => t.params(out),
+            Ty::Ref(t) | Ty::RefMut(t) | Ty::Ptr(t, _) | Ty::Stored(t) => t.params(out),
             Ty::Map(a, b) | Ty::Result(a, b) => [a, b].iter().for_each(|t| t.params(out)),
             Ty::Tuple(ts) | Ty::Named(_, ts) => ts.iter().for_each(|t| t.params(out)),
             Ty::Fn(ps, r) => {
@@ -107,6 +116,7 @@ impl std::fmt::Display for Ty {
             Ty::Tuple(ts) => write!(f, "({})", list(ts)),
             Ty::Named(n, ts) if ts.is_empty() => write!(f, "{}", crate::link::written_name(n)),
             Ty::Named(n, ts) => write!(f, "{}<{}>", crate::link::written_name(n), list(ts)),
+            Ty::Stored(t) => write!(f, "{t}"),
             Ty::Fn(ps, r) => write!(f, "({}) -> {r}", list(ps)),
             Ty::Ref(t) if matches!(**t, Ty::Option(_)) => write!(f, "&({t})"),
             Ty::Ref(t) => write!(f, "&{t}"),
@@ -142,6 +152,8 @@ pub struct Program {
     /// The borrows in the type of each name that has any, by where it is
     /// written.
     pub borrows: HashMap<usize, crate::ast::Type>,
+    /// Stored signatures that need an exclusive borrow when called.
+    pub changing_stored: std::collections::HashSet<Ty>,
     /// The methods that a call has to borrow only some fields for.
     pub own_fields: MethodFields,
     /// Code that could be simpler (`lint/`).
@@ -158,7 +170,7 @@ impl Program {
     }
     fn holds_in(&self, t: &Ty, seen: &mut Vec<Ty>) -> bool {
         match t {
-            Ty::Ref(_) | Ty::RefMut(_) | Ty::Future(_) | Ty::Tasks(_) => true,
+            Ty::Ref(_) | Ty::RefMut(_) | Ty::Stored(_) | Ty::Future(_) | Ty::Tasks(_) => true,
             Ty::Vector(t) | Ty::Option(t) | Ty::Ptr(t, _) => self.holds_in(t, seen),
             Ty::Map(a, b) | Ty::Result(a, b) => self.holds_in(a, seen) || self.holds_in(b, seen),
             Ty::Tuple(ts) => ts.iter().any(|t| self.holds_in(t, seen)),
@@ -190,7 +202,7 @@ impl Program {
 pub fn is_exact(p: &Program, t: &Ty) -> bool {
     fn within(p: &Program, t: &Ty, seen: &mut Vec<Ty>) -> bool {
         match t {
-            Ty::RefMut(_) | Ty::Fn(..) => true,
+            Ty::RefMut(_) | Ty::Stored(_) | Ty::Fn(..) => true,
             Ty::Vector(t) | Ty::Option(t) | Ty::Ref(t) => within(p, t, seen),
             Ty::Map(a, b) | Ty::Result(a, b) => within(p, a, seen) || within(p, b, seen),
             Ty::Tuple(ts) => ts.iter().any(|t| within(p, t, seen)),
@@ -235,7 +247,7 @@ fn has_behind_in(p: &Program, t: &Ty, seen: &mut Vec<Ty>) -> bool {
 pub fn has_here(p: &Program, t: &Ty, seen: &mut Vec<Ty>) -> bool {
     match t {
         Ty::RefMut(t) => !p.holds(t),
-        Ty::Ref(_) | Ty::Fn(..) | Ty::Future(_) | Ty::Tasks(_) => true,
+        Ty::Ref(_) | Ty::Fn(..) | Ty::Stored(_) | Ty::Future(_) | Ty::Tasks(_) => true,
         Ty::Vector(t) | Ty::Option(t) | Ty::Ptr(t, _) => has_here(p, t, seen),
         Ty::Map(a, b) | Ty::Result(a, b) => has_here(p, a, seen) || has_here(p, b, seen),
         Ty::Tuple(ts) => ts.iter().any(|t| has_here(p, t, seen)),

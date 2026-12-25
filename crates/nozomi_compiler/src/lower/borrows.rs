@@ -62,7 +62,7 @@ impl<'a> Lowerer<'a> {
     }
     fn holds_in(&mut self, t: &Ty, seen: &mut Vec<Ty>) -> bool {
         match t {
-            Ty::Ref(_) | Ty::RefMut(_) | Ty::Future(_) => true,
+            Ty::Ref(_) | Ty::RefMut(_) | Ty::Stored(_) | Ty::Future(_) => true,
             Ty::Vector(t) | Ty::Option(t) => self.holds_in(t, seen),
             Ty::Map(a, b) | Ty::Result(a, b) => self.holds_in(a, seen) || self.holds_in(b, seen),
             Ty::Tuple(ts) => ts.iter().any(|t| self.holds_in(t, seen)),
@@ -410,7 +410,7 @@ fn same(a: &Ty, b: &Ty) -> Option<Ty> {
 fn filled(t: &Ty, plain: &Ty) -> Ty {
     let one = |a: &Ty, b: &Ty| bx(filled(a, b));
     match (t, plain) {
-        (Ty::Error, _) => plain.clone(),
+        (Ty::Error, _) | (Ty::Fn(..), Ty::Stored(_)) => plain.clone(),
         (Ty::Option(a), Ty::Option(b)) => Ty::Option(one(a, b)),
         (Ty::Vector(a), Ty::Vector(b)) => Ty::Vector(one(a, b)),
         (Ty::Future(a), Ty::Future(b)) => Ty::Future(one(a, b)),

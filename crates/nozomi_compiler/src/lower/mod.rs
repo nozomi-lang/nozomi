@@ -156,6 +156,7 @@ struct Lowerer<'a> {
     structs: HashMap<String, &'a StructDef>,
     enums: HashMap<String, &'a EnumDef>,
     consts: HashMap<String, E<'a>>,
+    changing_stored: HashSet<Ty>,
     modes: HashMap<Key, Vec<Mode>>,
     changed: bool,
     /// Does `main` need the function being lowered?
@@ -234,6 +235,7 @@ fn lower_from<'a>(
         structs: HashMap::new(),
         enums: HashMap::new(),
         consts: HashMap::new(),
+        changing_stored: HashSet::new(),
         modes: HashMap::new(),
         changed: false,
         is_used: true,
@@ -318,6 +320,10 @@ fn lower_from<'a>(
         if !l.changed {
             if l.errors.is_empty() {
                 l.find_changing(&mut program, used);
+                if l.changed {
+                    continue;
+                }
+                program.changing_stored = l.changing_stored.clone();
             }
             l.errors.sort_by_key(|e| e.span.start);
             l.errors.dedup_by(|a, b| a.span == b.span && a.message == b.message);

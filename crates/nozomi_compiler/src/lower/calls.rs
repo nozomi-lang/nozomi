@@ -299,13 +299,7 @@ impl<'a> Lowerer<'a> {
 
     /// The body of a closure that is called at once, which gives a `t`. It is
     /// no closure in Rust, so a `return` in it needs a block to leave.
-    fn called_at_once(
-        &mut self,
-        t: &Ty,
-        is_closure: bool,
-        span: &Span,
-        body: impl FnOnce(&mut Self) -> Expr,
-    ) -> Expr {
+    fn called_at_once(&mut self, t: &Ty, is_closure: bool, span: &Span, body: impl FnOnce(&mut Self) -> Expr) -> Expr {
         if !is_closure {
             return self.scoped(body);
         }
@@ -320,7 +314,12 @@ impl<'a> Lowerer<'a> {
     }
 
     pub(super) fn call_value(&mut self, f: Expr, args: Args<'a>, span: &Span) -> Expr {
-        let Ty::Fn(ps, ret) = f.ty.strip().clone() else {
+        let f = if self.changing_stored.contains(f.ty.strip()) { self.borrow_mut(f) } else { f };
+        let signature = match f.ty.strip() {
+            Ty::Stored(t) => &**t,
+            t => t,
+        };
+        let Ty::Fn(ps, ret) = signature.clone() else {
             self.unsupported(span, "this call");
             return unit(span);
         };
@@ -456,7 +455,10 @@ impl<'a> Lowerer<'a> {
                 Some(a) => match &t {
                     Ty::Ref(inner) => {
                         let x = self.arg(a, Some(inner));
-                        let x = self.borrow(x);
+                        let mut x = self.borrow(x);
+                        if matches!(x.ty.strip(), Ty::Stored(sig) if sig == inner) {
+                            x.ty = t.clone();
+                        }
                         self.same_borrows(x, &t)
                     }
                     t => self.arg_as(a, t),
@@ -855,7 +857,8 @@ impl<'a> Lowerer<'a> {
         }
         if let Ty::Tuple(ts) = &base {
             if let Some(t) = name.parse::<usize>().ok().and_then(|i| ts.get(i)) {
-                return ex(Kind::Field(bx(deref_all(recv)), name.to_string()), t.clone(), &f.span);
+                let x = ex(Kind::Field(bx(deref_all(recv)), name.to_string()), t.clone(), &f.span);
+                return if args.is_empty() { x } else { self.call_value(x, args, span) };
             }
         }
         if let Ty::Named(n, _) = &base {
@@ -913,7 +916,8 @@ impl<'a> Lowerer<'a> {
             }
             return self.call_fn(def, builtin.map(Owner::from), None, Some(recv), args, Some(t), span);
         }
-        if args.is_empty() && matches!(t, Ty::Fn(..)) {
+        let extracts = matches!(name, "unwrap" | "pop" | "remove");
+        if args.is_empty() && matches!(t, Ty::Fn(..)) && !extracts {
             return self.function_value(f, want);
         }
         let mut x = self.std_method(recv, name, args, t, span);

@@ -1,3 +1,1 @@
-2: error[unsupported]: `nozomi build` can't compile a function that returns a function yet
-7: error[unsupported]: `nozomi build` can't compile a choice between functions that use the variables around them yet
 9: error[unsupported]: `nozomi build` can't compile a new function for a variable that has one yet

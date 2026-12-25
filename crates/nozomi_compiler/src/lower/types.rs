@@ -56,7 +56,7 @@ impl<'a> Lowerer<'a> {
             check::Ty::Tuple(ts) if ts.is_empty() => Ty::Unit,
             check::Ty::Tuple(ts) => {
                 let ts: Vec<Ty> = ts.iter().map(|t| stored(self.ty_with(t, s))).collect();
-                self.no_functions(&ts);
+
                 Ty::Tuple(ts)
             }
             check::Ty::Fn(ps, r) => {
@@ -68,14 +68,9 @@ impl<'a> Lowerer<'a> {
             }
             check::Ty::Con(n, args) => {
                 let args: Vec<Ty> = args.iter().map(|a| stored(self.ty_with(a, s))).collect();
-                self.no_functions(&args);
+
                 self.named(n, args)
             }
-        }
-    }
-    fn no_functions(&mut self, inside: &[Ty]) {
-        if inside.iter().any(|t| matches!(t, Ty::Fn(..))) {
-            self.unsupported(&(0..0), "a function stored in another value");
         }
     }
     pub(super) fn named(&mut self, n: &str, args: Vec<Ty>) -> Ty {
@@ -165,7 +160,14 @@ impl<'a> Lowerer<'a> {
             Type::Tuple(ts) => Ty::Tuple(ts.iter().map(|t| self.written(t, generics)).collect()),
             Type::Array { elem, .. } | Type::Slice(elem) => vector(self.written(elem, generics)),
             Type::Option(t) => option(self.written(t, generics)),
-            Type::Fn { .. } | Type::Infer => {
+            Type::Fn { params, ret } => {
+                let mut ps: Vec<_> = params.iter().map(|p| self.written(p, generics)).collect();
+                if ps == [Ty::Unit] {
+                    ps.clear();
+                }
+                Ty::Fn(ps, bx(self.written(ret, generics))).stored()
+            }
+            Type::Infer => {
                 self.unsupported(&(0..0), "a function stored in another value");
                 Ty::Unit
             }
@@ -310,6 +312,7 @@ impl<'a> Lowerer<'a> {
                 }
             }
             (check::Ty::Tuple(xs), Ty::Tuple(ys)) => xs.iter().zip(ys).for_each(|(x, y)| self.learn_inside(x, y, s)),
+            (check::Ty::Fn(..), Ty::Stored(f)) => self.learn_inside(scheme, f, s),
             (check::Ty::Fn(ps, r), Ty::Fn(qs, q)) => {
                 ps.iter().zip(qs).for_each(|(p, q)| self.learn(&p.ty, q, s));
                 self.learn_inside(r, q, s);
@@ -352,6 +355,6 @@ fn builtin_args(t: &Ty) -> Vec<Ty> {
 fn stored(t: Ty) -> Ty {
     match &t {
         Ty::Named(n, _) if is_dyn(n) => t.by_ref(),
-        _ => t,
+        _ => t.stored(),
     }
 }

@@ -471,6 +471,17 @@ impl<T: Show + ?Sized> Show for &mut T {
     fn display(&self, out: &mut String) { (**self).display(out) }
     fn compound(&self) -> bool { (**self).compound() }
 }
+pub struct Stored<F: ?Sized>(pub Box<F>);
+impl<F: ?Sized> std::ops::Deref for Stored<F> {
+    type Target = F;
+    fn deref(&self) -> &F { &self.0 }
+}
+impl<F: ?Sized> std::ops::DerefMut for Stored<F> {
+    fn deref_mut(&mut self) -> &mut F { &mut self.0 }
+}
+impl<F: ?Sized> Show for Stored<F> {
+    fn debug(&self, out: &mut String) { out.push_str("<function>") }
+}
 impl<T: Show + ?Sized> Show for Box<T> {
     fn debug(&self, out: &mut String) { (**self).debug(out) }
     fn display(&self, out: &mut String) { (**self).display(out) }
