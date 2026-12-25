@@ -164,7 +164,7 @@ impl Reader
       | _ -> Err (self.problem "`\\#{c}` is not an escape")
 
   /// The four hex digits of `\u00e9`.
-  let code_point &mut self =
+  let hex_quad &mut self : Result<u32, Problem> =
     let mut code: u32 = 0
     let digits: u32 = 4
     for _ in 0..digits
@@ -172,9 +172,21 @@ impl Reader
       let Some digit = digit else fail self.problem "expected four hex digits"
       code = code * 16 + digit
       self.at += 1
+    Ok code
+
+  let code_point &mut self =
+    let mut code = try self.hex_quad
+    if code >= 0xd800 && code <= 0xdbff then
+      fail self.problem "expected a low surrogate" if self.peek != Some '\\'
+      self.at += 1
+      fail self.problem "expected a low surrogate" if self.peek != Some 'u'
+      self.at += 1
+      let low = try self.hex_quad
+      fail self.problem "expected a low surrogate" if low < 0xdc00 || low > 0xdfff
+      code = 0x10000 + (code - 0xd800) * 1024 + (low - 0xdc00)
     match char.try_from code with
       | Ok c -> Ok c
-      | Err _ -> Err (self.problem "this escape is half of a pair, which isn't supported yet")
+      | Err _ -> Err (self.problem "unexpected low surrogate")
 
 let hex_digit (c: char) =
   let place = "0123456789abcdef".chars.position (fun d -> d == c.lower)
