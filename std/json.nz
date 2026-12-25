@@ -40,6 +40,9 @@ let quote (text: &String) =
       | '\n' -> quoted.push_str "\\n"
       | '\r' -> quoted.push_str "\\r"
       | '\t' -> quoted.push_str "\\t"
+      | '\u{8}' -> quoted.push_str "\\b"
+      | '\u{c}' -> quoted.push_str "\\f"
+      | c when c < ' ' -> quoted.push_str "\\u#{u32.from c:04x}"
       | c -> quoted.push c
   quoted.push '"'
   quoted
@@ -144,6 +147,7 @@ impl Reader
     let mut text = ""
     while true
       let Some c = self.peek else fail self.problem "this text has no closing `\"`"
+      fail self.problem "a control character must be escaped" if c < ' '
       self.at += 1
       return Ok text if c == '"'
       if c == '\\' then
@@ -156,6 +160,8 @@ impl Reader
     let Some c = self.peek else fail self.problem "this text has no closing `\"`"
     self.at += 1
     match c with
+      | 'b' -> Ok '\u{8}'
+      | 'f' -> Ok '\u{c}'
       | 'n' -> Ok '\n'
       | 't' -> Ok '\t'
       | 'r' -> Ok '\r'
