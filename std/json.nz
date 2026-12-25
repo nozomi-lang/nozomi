@@ -52,8 +52,10 @@ impl Reader
   let peek &self = self.chars.get self.at
 
   let skip_space &mut self =
-    while self.at < self.chars.len && self.chars[self.at].is_whitespace
-      self.at += 1
+    while self.at < self.chars.len
+      match self.chars[self.at] with
+        | ' ' | '\t' | '\r' | '\n' -> self.at += 1
+        | _ -> break
 
   let problem &self (message: String) =
     let mut line = 1
