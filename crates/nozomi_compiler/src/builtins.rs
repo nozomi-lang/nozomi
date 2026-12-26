@@ -24,7 +24,7 @@ pub type Span = std::ops::Range<usize>;
 
 /// Every stand-in.
 pub const STAND_INS: &[&str] = &[
-    "print x", "eprint x", "log x", "drop x",
+    "print x", "eprint x", "log x", "drop x", "replace &mut x y",
     "String: len is_empty lower upper trim trim_start trim_end lines words chars bytes parse clone share push_str push contains starts_with ends_with split replace repeat find get",
     "Vector: len is_empty pop first last clone share sum count max min reverse sort enumerate push get contains insert remove swap split_off map filter fold any all find join zip sort_by sort_with extend take skip",
     "Map: len is_empty keys values clone get insert remove contains_key",
@@ -48,6 +48,7 @@ pub const PRELUDE: &[(&str, &str)] = &[
     ("eprint", "T -> ()"),
     ("log", "T -> ()"),
     ("drop", "T -> ()"),
+    ("replace", "T -> T -> T"),
     ("assert", "bool -> ()"),
     ("within", "Time.Duration -> async T -> async T"),
     ("join", "async A -> async B -> async (A, B)"),
@@ -804,12 +805,10 @@ pub fn associated<'a>(it: &mut Interp<'a>, ty: &str, name: &str, span: &Span) ->
         ("String", "new" | "default") => return Ok(Some(Value::str(""))),
         ("Ptr", "null" | "null_mut") => return Ok(Some(Value::Ptr(None, 0))),
         ("Ptr", "from_mut" | "from_ref") => format!("Ptr.{name}"),
-        (
-            "Intrinsics",
-            "alloc" | "free" | "resize" | "replace" | "hash" | "debug_check" | "eight_bytes" | "trailing_zeros",
-        ) => {
+        ("Intrinsics", "alloc" | "free" | "resize" | "hash" | "debug_check" | "eight_bytes" | "trailing_zeros") => {
             format!("Intrinsics.{name}")
         }
+        ("Intrinsics", "replace") => "replace".to_string(),
         ("Intrinsics", "now") => return Ok(Some(Value::Int((it.world.clock)()))),
         ("Intrinsics", "entropy") => return Ok(Some(Value::Int(entropy((it.world.clock)()) as i64))),
         ("Io", "read_line" | "read_all") => return call(it, &format!("Io.{name}"), None, vec![], span).map(Some),
@@ -1060,7 +1059,6 @@ pub fn call<'a>(
         }
         "Ptr.from_mut"
         | "Ptr.from_ref"
-        | "Intrinsics.replace"
         | "Intrinsics.hash"
         | "Intrinsics.eight_bytes"
         | "Intrinsics.trailing_zeros" => {

@@ -85,7 +85,7 @@ impl<K: Eq + Hash, V> Map<K, V>
     let hash = self.hash key
 
     if let Some slot = self.find key hash then
-      return Some (Intrinsics.replace (self.value_of slot) value)
+      return Some (Intrinsics.replace (&mut (self.value_of slot)) value)
 
     _ = self.add hash key value
     None

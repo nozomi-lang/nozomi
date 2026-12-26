@@ -412,6 +412,32 @@ What a borrow holds can't be given away: `pairs.map fun p -> p.1.clone`, and
 `self.names.first.unwrap.clone`. A value that you go on using after passing it to
 something that takes it needs a `.clone` too.
 
+To take a value out of something that is only borrowed, leave another in its place.
+`replace` puts a value there and gives the old one, and needs no `use`. For an Option
+there is `.take`, which leaves `None`:
+
+```fsharp
+struct Queue
+  waiting: Vector<String>
+  next: String?
+
+let take_all (q: &mut Queue) : Vector<String> =
+  replace &mut q.waiting []
+
+let main () =
+  let mut q = Queue { waiting: ["ann", "bob"], next: Some "cy" }
+  let first = q.next.take
+  let all = take_all &mut q
+  print "#{first:?} #{q.next:?} #{all:?} #{q.waiting:?}"
+```
+
+```text
+Some "cy" None ["ann", "bob"] []
+```
+
+The place can be a variable, a field, an item or what a `&mut` borrows. Nothing may
+still borrow what is in it.
+
 A borrow can be stored in a struct, an enum, a tuple, a Vector or a Map, and
 returned in one. The compiler works out what it borrows from, and refuses the
 program when that ends or changes too early. A `&mut` can be stored too: then
@@ -710,7 +736,7 @@ use Crate.Shapes.*
 
 A name that the file declares, or uses by itself, comes before one from a `*`. If
 two places have the name, the compiler asks which one you mean. The language's own
-names, such as `Vector`, always stay the same.
+names, such as `Vector`, always stay the same, but it asks about a `replace` too.
 
 Everything in it is public, unless there is a `shapes.nzi` with the public
 types: `val double : u32 -> u32`, and `struct Square` to hide its fields.
@@ -802,7 +828,7 @@ value is marked with `!`, which isn't part of its name.
 | `Heap<T>` | Needs `use Nozomi.Heap`. A priority queue: `new`, `len`, `is_empty`, `push x`!, `pop`! (the largest first) |
 | `Block<T>` | Needs `use Nozomi.Block`. Raw memory that the library's own types are made of, mostly `unsafe` (`nozomi guide Block`). Prefer a Vector |
 | `List<T>` | Needs `use Nozomi.List`. A linked list: `from xs`, `len`, `is_empty`, `first`, `last`, `push_front x`!, `push_back x`!, `pop_front`!, `pop_back`!, `append list`!, and `cursor`! to change it in the middle (`nozomi guide List`). Prefer a Vector |
-| `Option<T>` | `is_some`, `is_none`, `unwrap`, `unwrap_or x`, `unwrap_or_else f`, `expect why`, `map f`, `and_then f`, `or other`, `ok_or error` |
+| `Option<T>` | `is_some`, `is_none`, `unwrap`, `unwrap_or x`, `unwrap_or_else f`, `expect why`, `map f`, `and_then f`, `or other`, `ok_or error`, `take`! (leaves `None`) |
 | `Result<T, E>` | `is_ok`, `is_err`, `unwrap`, `unwrap_or x`, `expect why`, `map f`, `map_err f` |
 | Whole numbers | `abs`, `pow n`, `min n`, `max n`, `u32.from x` (always fits), `u8.try_from x` (a Result), `u8.truncate_from x`, `u32.MAX`, `+%` wraps around |
 | Floats | `sqrt`, `abs`, `floor`, `ceil`, `round`, `min x`, `max x`, `total_cmp x`, `f64.from n`, `f64.PI`. They have no `Ord`: `xs.sort_with f64.total_cmp` |

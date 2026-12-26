@@ -1,0 +1,18 @@
+let main () =
+  let mut n: u32 = 1
+  _ = replace &mut n "a"
+  _ = replace &mut n
+  _ = replace &mut n 1 2
+  replace &mut n 2
+
+  let mut names = ["a"]
+  let old: u32 = replace &mut names []
+  let mut counts: Map<String, u32> = Map.new
+  _ = replace &mut counts["a"] 3
+  print old
+
+  // `take` of an Option has no count, and that of a Vector needs one.
+  let mut maybe = Some n
+  _ = maybe.take 1
+  let some: Vector<String> = names.take
+  let count: u32? = names.take 1

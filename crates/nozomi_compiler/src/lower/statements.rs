@@ -254,9 +254,7 @@ impl<'a> Lowerer<'a> {
         }
 
         if !is_place(&place) && !matches!(place.kind, Kind::Unit) {
-            let e = self.error("not-mutable", &place.span, "this is a value, so it can't be changed");
-            e.help = Some("a variable, a field, an item or what a `&mut` borrows can be".into());
-            return;
+            return self.not_a_place(&place.span);
         }
 
         self.need_mut(&place);
@@ -281,6 +279,11 @@ impl<'a> Lowerer<'a> {
             Some(op) => Stmt::Update(place, op, x, span.clone(), false),
             None => Stmt::Assign(place, x),
         });
+    }
+
+    pub(super) fn not_a_place(&mut self, span: &Span) {
+        let e = self.error("not-mutable", span, "this is a value, so it can't be changed");
+        e.help = Some("a variable, a field, an item or what a `&mut` borrows can be".into());
     }
 
     /// `map[key] = value` and `map[key] += value`, of a Map or a SortedMap

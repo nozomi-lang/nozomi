@@ -1,0 +1,41 @@
+// The old value is dropped where it ends, and not in its old place. And places
+// behind a `&mut` that is kept, or that a closure gets.
+struct Loud
+  name: String
+
+impl Drop for Loud
+  let drop &mut self = print "drop #{self.name}"
+
+let loud (name: String) = Loud { name }
+
+let pick (a: &mut Vector<u32>) (b: &mut Vector<u32>) (is_first: bool) : &mut Vector<u32> =
+  if is_first then &mut a else &mut b
+
+struct Holder
+  list: &mut Vector<u32>
+
+let fill (holder: &mut Holder) = replace &mut holder.list [7, 8]
+
+let main () =
+  let mut a = loud "a"
+  let old = replace &mut a (loud "b")
+  print "#{old.name} #{a.name}"
+  _ = replace &mut a (loud "c")
+  print "after"
+  let mut maybe = Some (loud "m")
+  let taken = maybe.take
+  print "#{taken.is_some} #{maybe.is_none}"
+  drop taken
+  _ = maybe.take
+  print "end"
+
+  let mut x: Vector<u32> = [1]
+  let mut y: Vector<u32> = [2]
+  let chosen = pick (&mut x) (&mut y) false
+  print "#{replace &mut chosen [5]:?}"
+  print "#{replace &mut (pick (&mut x) (&mut y) true) [6]:?} #{x:?} #{y:?}"
+  let clear = fun (list: &mut Vector<u32>) -> replace &mut list [6]
+  print "#{clear &mut y:?} #{y:?}"
+  let mut holder = Holder { list: &mut x }
+  print "#{fill &mut holder:?}"
+  print "#{x:?}"

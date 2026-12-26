@@ -1,0 +1,31 @@
+struct Queue
+  waiting: Vector<String>
+  next: String?
+
+let one () : u32 = 1
+
+let shared (q: &Queue) = replace &mut q.waiting []
+let shared_option (q: &Queue) = q.next.take
+
+let main () =
+  let names = ["a"]
+  _ = replace &mut names []
+  let seat = Some "ann"
+  _ = seat.take
+  let q = Queue { waiting: [], next: None }
+  _ = shared q
+  _ = shared_option q
+  _ = q.next.take
+
+  let mut n: u32 = 1
+  _ = replace n 3
+  _ = replace &mut (n + 1) 3
+  _ = replace &mut one 3
+
+  let f = replace
+  print (f (&mut n) 3)
+  for name in names
+    _ = replace &mut name "b"
+
+  let change = move fun () -> replace &mut n 4
+  _ = change ()

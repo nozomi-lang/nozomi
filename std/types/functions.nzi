@@ -11,6 +11,9 @@ val log<T: Display> : &T -> ()
 val assert : bool -> ()
 /// Ends a value now, and not at the end of its block.
 val drop<T> : T -> ()
+/// Puts a value in a place, and gives the one that was there:
+/// `let all = replace &mut queue.waiting []`.
+val replace<T> : &mut T -> T -> T
 
 /// Gives the work only so much time. When that is over, what the work waits for
 /// gives `Err Stopped.TimedOut`: `await within (secs 5) work`.

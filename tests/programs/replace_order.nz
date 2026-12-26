@@ -1,0 +1,42 @@
+// The indices of the place come first, then the value, and only then the place.
+
+struct Row
+  cells: Vector<u32>
+
+struct Table
+  rows: Vector<Row>
+
+let say (what: String) (n: usize) : usize =
+  print what
+  n
+
+let grow (xs: &mut Vector<u32>) : u32 =
+  xs.push 9
+  xs[0] = 5
+  4
+
+let renew (table: &mut Table) : u32 =
+  table.rows = [Row { cells: [7, 8] }]
+  1
+
+let count (n: &mut u32) : u32 =
+  n += 10
+  n
+
+let main () =
+  let mut n: u32 = 1
+  print "#{replace &mut n (n + 1)} #{n}"
+  print "#{replace &mut n (count &mut n)} #{n}"
+
+  let mut xs: Vector<u32> = [1, 2]
+  print "#{replace &mut xs[0] (grow &mut xs)} #{xs:?}"
+  print "#{replace &mut xs [u32.try_from xs.len |> .unwrap]:?} #{xs:?}"
+
+  let mut names = ["a", "b"]
+  let longer = replace &mut names ["#{names[0]}#{names[1]}", names[0].clone]
+  print "#{longer:?} #{names:?}"
+
+  let mut table = Table { rows: [Row { cells: [1, 2] }, Row { cells: [3, 4] }] }
+  let old = replace &mut table.rows[say "row" 0].cells[say "cell" 1] (u32.try_from (say "value" 6) |> .unwrap)
+  print "#{old} #{table.rows[0].cells:?}"
+  print "#{replace &mut table.rows[0].cells[1] (renew &mut table)} #{table.rows[0].cells:?}"

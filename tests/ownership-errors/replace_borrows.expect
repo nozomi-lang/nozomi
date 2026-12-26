@@ -1,0 +1,14 @@
+8: error[borrow-conflict]: `q.waiting` is still borrowed, so it can't be changed or moved here
+14: error[borrow-conflict]: `words` is still borrowed, so it can't be changed or moved here
+19: error[borrow-conflict]: `q.next` is still borrowed, so it can't be changed or moved here
+26: error[borrow-conflict]: `words` is still borrowed, so it can't be changed or moved here
+34: error[borrow-conflict]: `names` is still borrowed, so it can't be changed or moved here
+44: error[borrow-outlives-value]: `second` doesn't live long enough for this borrow
+45: error[borrow-outlives-value]: `second` doesn't live long enough for this borrow
+54: error[borrow-conflict]: `b` is still borrowed, so it can't be changed or moved here
+56: error[borrow-conflict]: `a` is still borrowed, so it can't be changed or moved here
+63: error[borrow-conflict]: `a` is still borrowed, so it can't be changed or moved here
+69: error[use-after-move]: `a` was moved, so it can't be used here
+80: error[borrow-outlives-value]: `second` doesn't live long enough for this borrow
+88: error[borrow-conflict]: `first` is still borrowed, so it can't be changed or moved here
+98: error[borrow-conflict]: `second` is still borrowed, so it can't be changed or moved here

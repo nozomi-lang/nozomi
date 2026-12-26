@@ -1,0 +1,6 @@
+// The index is checked before the value is worked out, as in every call.
+let stop () : u32 = Err "the value came first" |> .unwrap
+
+let main () =
+  let mut xs: Vector<u32> = [1]
+  print (replace &mut xs[3] stop)

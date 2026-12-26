@@ -1,0 +1,15 @@
+["ann", "bob", "dan"] ["eve"]
+Some "cy" None None
+closed 0
+closed 1
+closed 2
+locked key 2
+locked key 2!
+1 2
+b ["a", "x", "c"]
+a 2 ["y", "x", "c"] 3
+["y", "x", "c"] ["new"]
+left [1.5] ("right", [2.5])
+new
+["last"]
+a+b

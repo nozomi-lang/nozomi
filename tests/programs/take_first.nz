@@ -1,0 +1,78 @@
+// `.take` on an Option leaves `None`. A linked list loses its first node that way.
+
+struct Node
+  name: String
+  next: Node?
+
+struct Chain
+  first: Node?
+
+impl Chain
+  let push &mut self (name: String) =
+    let next = self.first.take
+    self.first = Some (Node { name, next })
+
+  let pop &mut self =
+    let mut node = try self.first.take
+    self.first = node.next.take
+    Some node.name
+
+  /// Turns the whole list around, without a copy.
+  let reverse &mut self =
+    let mut left = self.first.take
+    while true
+      let Some found = left.take else break
+      let mut node = found
+      left = replace &mut node.next self.first.take
+      self.first = Some node
+
+struct Countdown
+  left: u32
+
+impl Iterator for Countdown
+  type Item = u32
+
+  let next &mut self =
+    return None if self.left == 0
+    self.left -= 1
+    Some self.left
+
+enum Job
+  | Waiting String?
+  | Done
+
+let take_from<T> (place: &mut (T?)) = place.take
+
+let main () =
+  let mut chain = Chain { first: None }
+  for name in ["a", "b", "c", "d"]
+    chain.push name
+  print "#{chain.pop:?}"
+  chain.reverse
+  while true
+    let Some name = chain.pop else break
+    print name
+  print chain.first.is_none
+
+  let mut n: u32? = Some 3
+  print "#{take_from &mut n:?} #{n:?} #{n.take:?}"
+  let mut seats = [Some "ann", None, Some "cy"]
+  print "#{seats[0].take:?} #{take_from (&mut seats[2]):?} #{seats:?}"
+  let mut pair = (Some [1.5], 2.5)
+  print "#{pair.0.take:?} #{pair:?}"
+  let mut more = [Some "x", Some "y"]
+  for mut seat in more
+    print "#{seat.take:?}"
+  print "#{more:?}"
+
+  let mut job = Job.Waiting (Some "wash")
+  match &mut job with
+    | .Waiting what -> print "#{what.take:?}"
+    | .Done -> print "done"
+  match job with
+    | .Waiting what -> print "#{what:?}"
+    | .Done -> print "done"
+
+  // With a count, it is another method.
+  let numbers: Vector<u32> = [1, 2, 3]
+  print "#{numbers.take 2:?} #{(Countdown { left: 5 }).take 2:?}"

@@ -1,0 +1,2 @@
+let replace (x: u32) (y: u32) = "own #{x} #{y}"
+let again () = replace 5 6

@@ -97,6 +97,11 @@ impl<'a> Lowerer<'a> {
         let is_dyn_value = matches!(&place.ty, Ty::Named(n, _) if is_dyn(n));
         // Neither an `Atomic` nor a `&mut` has a `.clone` of its own value.
         let has_clone = !matches!(place.ty, Ty::Atomic(_)) && self.cloneable(&place.ty, &mut HashSet::new());
+        let way_out = self.can_change(place).then_some(match place.ty {
+            Ty::Option(_) => "take it out with `.take`, which leaves `None`",
+            _ => "take it out with `replace`, which leaves another value there",
+        });
+        let or_way_out = way_out.map(|way| format!(", or {way}")).unwrap_or_default();
         let lent_from = root(place).and_then(|n| self.bound.get(n)).and_then(|at| self.lent_from.get(at)).cloned();
         let err = self.error(
             "move-out-of-borrow",
@@ -128,20 +133,33 @@ impl<'a> Lowerer<'a> {
         }
 
         if !has_clone {
-            err.help = Some("it can't be copied: borrow it with `&`".into());
+            err.help = Some(format!("it can't be copied: borrow it with `&`{or_way_out}"));
             return;
         }
 
         err.fix = Fix::insert(Applies::Maybe, place.span.end, ".clone").filter(|_| is_written);
-        err.help = Some(if in_vector {
-            "borrow it with `&` where a borrow is enough, or copy it with `.clone`".into()
+        let help = if in_vector {
+            "borrow it with `&` where a borrow is enough, or copy it with `.clone`"
         } else if lent_from.is_some() {
-            "copy it with `.clone`, or take the value with `move` in the `match` or `for` that borrows it".into()
+            "copy it with `.clone`, or take the value with `move` in the `match` or `for` that borrows it"
         } else if is_written {
-            "copy it with `.clone`".into()
+            "copy it with `.clone`"
         } else {
-            "copy it in a closure that names it, as in `fun x -> f x.clone`".into()
-        });
+            err.help = Some("copy it in a closure that names it, as in `fun x -> f x.clone`".into());
+            return;
+        };
+        err.help = Some(format!("{help}{or_way_out}"));
+    }
+
+    /// Can the program put another value in this place?
+    fn can_change(&self, place: &Expr) -> bool {
+        match &place.kind {
+            _ if is_part(place) => false,
+            Kind::Local(n) => self.cx.vars[n].mutable,
+            Kind::Field(b, ..) | Kind::Index(b, _) => self.can_change(b),
+            Kind::Deref(b) => matches!(b.ty, Ty::RefMut(_)) && behind_shared(b).is_none(),
+            _ => false,
+        }
     }
 
     /// Check that a place can be changed.

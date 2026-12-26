@@ -27,5 +27,7 @@ impl Option<T>
   val and_then<U> : self -> (T -> U?) -> U?
   /// The Option itself if it has a value, or else the other one.
   val or : self -> T? -> T?
+  /// Takes the value out, and leaves `None`.
+  val take : &mut self -> T?
   /// The value as an `Ok`, or this error if there is none.
   val ok_or<E> : self -> E -> Result<T, E>

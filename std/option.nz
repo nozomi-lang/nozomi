@@ -1,4 +1,4 @@
-//! Methods on `Option` that need nothing but `match`.
+//! Methods on `Option` that need little more than `match`.
 
 impl Option<T>
   let ok_or<E> self (error: E) =
@@ -15,3 +15,5 @@ impl Option<T>
     match move self with
       | Some value -> Some value
       | None -> other
+
+  let take &mut self = Intrinsics.replace (&mut self) None

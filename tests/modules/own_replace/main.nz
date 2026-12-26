@@ -1,0 +1,8 @@
+mod Tools
+
+use Crate.Tools.*
+use Crate.Tools.replace
+
+let main () =
+  print (replace 3 4)
+  print again

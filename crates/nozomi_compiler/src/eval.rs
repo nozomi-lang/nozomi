@@ -1128,20 +1128,6 @@ impl<'a> Interp<'a> {
             ExprKind::Variant(name) => self.variant_value(name, &e.span),
             ExprKind::Field(base, name) => Ok(self.field(e, base, name, env, wants_steps)?.0),
             ExprKind::Call(f, args) => {
-                if let (true, [place, value]) = (is_replace(f), args.as_slice()) {
-                    if let ExprKind::Ref { mutable: true, expr: place } = &place.value.kind {
-                        let (old, at) = self.locate(place, env)?;
-                        let new = self.eval(&value.value, env)?.copied();
-
-                        match at {
-                            Some(at) => at.set(new),
-                            None => self.assign(place, None, new, env, &e.span)?,
-                        }
-
-                        return Ok(old);
-                    }
-                }
-
                 let (callee, receiver) = match &f.kind {
                     ExprKind::Field(base, name) => {
                         let (callee, _, receiver) = self.field(f, base, name, env, false)?;
@@ -1153,6 +1139,10 @@ impl<'a> Interp<'a> {
                 if let (true, [what]) = (is_builtin(&callee, "assert"), args.as_slice()) {
                     self.assert(&what.value, env)?;
                     return Ok(Value::Unit);
+                }
+
+                if let (true, [place, value]) = (is_builtin(&callee, "replace"), args.as_slice()) {
+                    return self.replace(&place.value, &value.value, env);
                 }
 
                 if let (Value::Func(f), [arg]) = (&callee, args.as_slice()) {
@@ -1867,19 +1857,7 @@ impl<'a> Interp<'a> {
             ExprKind::Index(base, idx) if !matches!(idx.kind, ExprKind::Range { .. }) => {
                 let (b, _) = self.locate(base, env)?;
                 let i = self.eval(idx, env)?;
-
-                match &b {
-                    Value::List(list) => {
-                        let n = builtins::index_of(&i, list.borrow().len(), &idx.span)?;
-                        let v = list.borrow()[n].clone();
-                        Ok((v, Some(Slot::Place(Container::List(list.clone()), n))))
-                    }
-                    Value::Struct(_) if self.has_method(&b, "index_place") => {
-                        let slot = self.index_place(&b, &i, &e.span)?;
-                        Ok((slot.get(), Some(slot)))
-                    }
-                    _ => Ok((self.index(&b, &i, &e.span, &idx.span)?, None)),
-                }
+                self.locate_item(&b, &i, &e.span, &idx.span)
             }
             ExprKind::Ref { expr, .. } | ExprKind::Unsafe(expr) => self.locate(expr, env),
             ExprKind::Unary(UnOp::Deref, inner) => {
@@ -1897,6 +1875,90 @@ impl<'a> Interp<'a> {
             _ => {
                 self.wants_steps = wants_steps;
                 Ok((self.eval(e, env)?, None))
+            }
+        }
+    }
+
+    fn locate_item(
+        &mut self,
+        b: &Value<'a>,
+        i: &Value<'a>,
+        span: &Span,
+        at: &Span,
+    ) -> R<'a, (Value<'a>, Option<Slot<'a>>)> {
+        match b {
+            Value::List(list) => {
+                let n = builtins::index_of(i, list.borrow().len(), at)?;
+                let v = list.borrow()[n].clone();
+                Ok((v, Some(Slot::Place(Container::List(list.clone()), n))))
+            }
+            Value::Struct(_) if self.has_method(b, "index_place") => {
+                let slot = self.index_place(b, i, span)?;
+                Ok((slot.get(), Some(slot)))
+            }
+            _ => Ok((self.index(b, i, span, at)?, None)),
+        }
+    }
+
+    /// `replace &mut place value`. As in a built program, the indices of the
+    /// place come first, then the value, and only then what is in the place.
+    fn replace(&mut self, place: &'a Expr, value: &'a Expr, env: &Env<'a>) -> R<'a, Value<'a>> {
+        let mut path = Path::default();
+        let mut found = self.follow(place, env, &mut path)?;
+        let new = self.eval(value, env)?.copied();
+
+        // The value may have changed what leads to the place.
+        if !path.has_call {
+            path.passed = 0;
+            found = self.follow(place, env, &mut path)?;
+        }
+
+        match found {
+            (_, Some(Slot::Lent(cell))) => {
+                let lent = cell.borrow().clone();
+                Ok(lent.swap(new).unwrap_or_else(|new| cell.replace(new)))
+            }
+            (old, Some(at)) => {
+                at.set(new);
+                Ok(old)
+            }
+            (lent, None) => lent.swap(new).or_else(|_| err(&place.span, "this can't be changed")),
+        }
+    }
+
+    /// `locate`, which works out each index of the path only the first time.
+    fn follow(&mut self, e: &'a Expr, env: &Env<'a>, path: &mut Path<'a>) -> R<'a, (Value<'a>, Option<Slot<'a>>)> {
+        match &e.kind {
+            ExprKind::Name(n) if env.lookup(n).is_some() => {
+                let at = env.lookup(n).expect("it is there");
+                Ok((at.get(), Some(at)))
+            }
+            ExprKind::Field(base, name) => {
+                let (b, at) = self.follow(base, env, path)?;
+
+                if let Some(field) = field_of(&b, name) {
+                    return Ok((field.get(), Some(field)));
+                }
+
+                path.has_call = true;
+                let (v, at, _) = self.member_at(e, b, at, name, false)?;
+                Ok((v, at))
+            }
+            ExprKind::Index(base, idx) if !matches!(idx.kind, ExprKind::Range { .. }) => {
+                let (b, _) = self.follow(base, env, path)?;
+
+                if path.passed == path.indices.len() {
+                    let i = self.eval(idx, env)?;
+                    path.indices.push(i);
+                }
+
+                path.passed += 1;
+                self.locate_item(&b, &path.indices[path.passed - 1], &e.span, &idx.span)
+            }
+            ExprKind::Ref { expr, .. } | ExprKind::Unsafe(expr) => self.follow(expr, env, path),
+            _ => {
+                path.has_call = true;
+                self.locate(e, env)
             }
         }
     }
@@ -1927,6 +1989,19 @@ impl<'a> Interp<'a> {
             self.locate(base, env)?
         };
 
+        self.member_at(e, b, at, name, wants_steps)
+    }
+
+    /// The same for the value `b`, which is at `at`.
+    #[allow(clippy::type_complexity)]
+    fn member_at(
+        &mut self,
+        e: &'a Expr,
+        b: Value<'a>,
+        at: Option<Slot<'a>>,
+        name: &str,
+        wants_steps: bool,
+    ) -> R<'a, (Value<'a>, Option<Slot<'a>>, Option<Slot<'a>>)> {
         if let Some(field) = field_of(&b, name) {
             return Ok((field.get(), Some(field), None));
         }
@@ -2833,16 +2908,20 @@ fn stmt_fallible(s: &Stmt) -> bool {
     }
 }
 
+/// What `follow` found on its way to a place.
+#[derive(Default)]
+struct Path<'a> {
+    indices: Vec<Value<'a>>,
+    /// How many of them it has passed this time.
+    passed: usize,
+    /// Going there again would call something a second time.
+    has_call: bool,
+}
+
 fn is_mut_ref(e: &Expr) -> bool {
     matches!(e.kind, ExprKind::Ref { mutable: true, .. })
 }
 
-/// `Intrinsics.replace`, which the interpreter has for `&mut self.items[i]`.
 fn is_builtin(callee: &Value, builtin: &str) -> bool {
     matches!(callee, Value::Func(f) if matches!(&**f, Func::Builtin { name, .. } if name == builtin))
-}
-
-fn is_replace(f: &Expr) -> bool {
-    matches!(&f.kind, ExprKind::Field(of, name)
-        if name == "replace" && matches!(&of.kind, ExprKind::Name(n) if n == "Intrinsics"))
 }

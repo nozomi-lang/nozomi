@@ -253,6 +253,7 @@ impl<'a> Lowerer<'a> {
                         let x = self.take(x);
                         ex(Kind::Std("drop", vec![x]), Ty::Unit, span)
                     }
+                    "replace" if !args.is_empty() => self.replace(&args, span),
                     "assert" if !args.is_empty() => {
                         let x = self.arg(&args[0].1, Some(&Ty::Bool));
                         let x = self.own_as(x, &Ty::Bool);
@@ -715,11 +716,7 @@ impl<'a> Lowerer<'a> {
                 let (old, new) = (self.arg_as(&args[1].1, &usize_), self.arg_as(&args[2].1, &usize_));
                 std(Kind::Std("resize", vec![p, old, new]))
             }
-            ("Intrinsics", "replace") => {
-                let place = self.arg(&args[0].1, None);
-                let (place, x) = (self.borrow_mut_to(place, &ty), self.arg_as(&args[1].1, &ty));
-                std(Kind::Std("replace", vec![place, x]))
-            }
+            ("Intrinsics", "replace") => self.replace(&args, span),
             ("Intrinsics", "hash") => {
                 let key = self.arg(&args[0].1, None);
                 let (key, seed) = (self.borrow(key), self.arg_as(&args[1].1, &Ty::Int("u64")));
@@ -805,6 +802,28 @@ impl<'a> Lowerer<'a> {
                 self.std_method(recv, name, args, ty, span)
             }
         }
+    }
+
+    /// `replace &mut place value`: puts the value there, and gives the old one.
+    fn replace(&mut self, args: &Args<'a>, span: &Span) -> Expr {
+        let place = self.arg(&args[0].1, None);
+
+        if !self.said_mut(&place, "replace") {
+            return unit(span);
+        }
+
+        let (Kind::RefMut(of), Ty::RefMut(ty)) = (&place.kind, place.ty.clone()) else { return unit(span) };
+
+        if !is_place(of) {
+            if !matches!(of.kind, Kind::Unit) {
+                self.not_a_place(&of.span);
+            }
+
+            return unit(span);
+        }
+
+        let value = self.arg_as(&args[1].1, &ty);
+        ex(Kind::Std("replace", vec![place, value]), *ty, span)
     }
 
     /// An argument that the function changes needs a `&mut` at the call. Is

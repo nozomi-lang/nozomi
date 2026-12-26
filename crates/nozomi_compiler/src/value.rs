@@ -104,6 +104,30 @@ impl<'a> Value<'a> {
 
         true
     }
+    /// Puts what is in `new` where everyone who shares this value sees it, and
+    /// gives what was there. A value that isn't shared, such as a number, gives
+    /// `new` back as an error.
+    pub fn swap(&self, new: Value<'a>) -> Result<Value<'a>, Value<'a>> {
+        Ok(match (self, new) {
+            (Value::List(a), Value::List(b)) => Value::list(a.replace(contents(b))),
+            (Value::Map(a), Value::Map(b)) => Value::Map(Rc::new(RefCell::new(a.replace(contents(b))))),
+            (Value::Atomic(a), Value::Atomic(b)) => Value::Atomic(Rc::new(RefCell::new(a.replace(contents(b))))),
+            (Value::Str(a), Value::Str(b)) => {
+                let new = b.borrow().to_string();
+                Value::str(std::mem::replace(&mut *a.borrow_mut(), new))
+            }
+            (Value::Struct(a), Value::Struct(b)) if !a.ty.copy => {
+                let new = b.fields.borrow().clone();
+                Value::Struct(Rc::new(Obj { ty: a.ty.clone(), fields: RefCell::new(a.fields.replace(new)) }))
+            }
+            (_, new) => return Err(new),
+        })
+    }
+}
+
+/// What is in a cell, without a copy if nobody else has it.
+fn contents<T: Clone>(cell: Rc<RefCell<T>>) -> T {
+    Rc::try_unwrap(cell).map_or_else(|cell| cell.borrow().clone(), RefCell::into_inner)
 }
 
 impl<'a> Slot<'a> {
@@ -316,7 +340,7 @@ impl IntType {
 }
 
 /// An insertion-ordered map.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct MapData<'a> {
     pub entries: Vec<(Value<'a>, Value<'a>)>,
     pub index: HashMap<Key, usize>,

@@ -1,0 +1,65 @@
+// `replace` takes a value out of a place and leaves another one there.
+
+struct Queue
+  waiting: Vector<String>
+  next: String?
+
+let take_all (q: &mut Queue) : Vector<String> =
+  replace &mut q.waiting []
+
+enum Door
+  | Open
+  | Closed { knocks: u32 }
+  | Locked String
+
+/// Makes the new state out of the old one.
+let push (door: &mut Door) =
+  let next =
+    match replace (&mut door) .Open with
+      | .Open -> Door.Closed { knocks: 0 }
+      | .Closed { knocks } when knocks > 1 -> .Locked "key #{knocks}"
+      | .Closed { knocks } -> .Closed { knocks: knocks + 1 }
+      | .Locked key -> .Locked "#{key}!"
+  _ = replace (&mut door) next
+
+let shown (door: &Door) =
+  match door with
+    | .Open -> "open"
+    | .Closed { knocks } -> "closed #{knocks}"
+    | .Locked key -> "locked #{key}"
+
+let swap_in<T> (place: &mut T) (value: T) : T = replace &mut place value
+
+let main () =
+  let mut q = Queue { waiting: ["ann", "bob"], next: Some "cy" }
+  let mut all = take_all &mut q
+  all.push "dan"
+  q.waiting.push "eve"
+  print "#{all:?} #{q.waiting:?}"
+
+  let first = q.next.take
+  print "#{first:?} #{q.next:?} #{q.next.take:?}"
+
+  let mut door = Door.Open
+  for _ in 0..5
+    push &mut door
+    print (shown door)
+
+  // A variable, an element, and what a function was given.
+  let mut n: u32 = 1
+  print "#{replace &mut n 2} #{n}"
+  let mut names = ["a", "b", "c"]
+  let old = replace &mut names[1] "x"
+  print "#{old} #{names:?}"
+  print "#{swap_in (&mut names[0]) "y"} #{swap_in (&mut n) 3} #{names:?} #{n}"
+  let whole = swap_in &mut names ["new"]
+  print "#{whole:?} #{names:?}"
+  let mut pair = ("left", [1.5])
+  print "#{replace &mut pair.0 "right"} #{swap_in (&mut pair.1) [2.5]:?} #{pair:?}"
+
+  for mut name in names
+    print (replace &mut name "last")
+  print "#{names:?}"
+
+  let text = "a-b".replace "-" "+"
+  print text

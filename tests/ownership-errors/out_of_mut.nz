@@ -1,0 +1,12 @@
+// The help names `replace`, or `.take` for an Option (`crates/nozomi/tests/fixes.rs`).
+struct Queue
+  waiting: Vector<String>
+  next: String?
+
+let all (q: &mut Queue) = move q.waiting
+let next (q: &mut Queue) : String? = q.next
+
+let main () =
+  let mut q = Queue { waiting: [], next: None }
+  _ = all &mut q
+  _ = next &mut q

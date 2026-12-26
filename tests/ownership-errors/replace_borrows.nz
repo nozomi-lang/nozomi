@@ -1,0 +1,114 @@
+struct Queue
+  waiting: Vector<String>
+  next: String?
+
+// What is borrowed can't be replaced.
+let first_of (q: &mut Queue) =
+  let first = &q.waiting[0]
+  let all = replace &mut q.waiting []
+  print "#{first} #{all.len}"
+
+let part_of () =
+  let mut words = ["x", "y"]
+  let part = &words[0..1]
+  let all = replace &mut words []
+  print "#{part:?} #{all:?}"
+
+let inside_of (q: &mut Queue) =
+  let Some inside = &q.next else return
+  let taken = q.next.take
+  print "#{inside} #{taken:?}"
+
+// The new value borrows from the place that it replaces.
+let itself () =
+  let mut words = ["x", "y"]
+  let views: Vector<&String> = [&words[0]]
+  let old = replace &mut words [views[0].clone, "z"]
+  print "#{views:?} #{old:?}"
+
+let in_itself () =
+  let a = "a"
+  let mut names = [&a]
+  let mut lists: Vector<&Vector<&String>> = []
+  lists.push names
+  let old = replace &mut names [lists[0][0]]
+  print "#{lists:?} #{old:?}"
+
+// The new value has to live as long as the place.
+let too_short () =
+  let first = "a"
+  let mut name = &first
+  let mut kept: (&String)? = None
+  if first.len > 0 then
+    let second = "b"
+    _ = replace &mut name second
+    _ = replace &mut kept (Some &second)
+  print "#{name} #{kept:?}"
+
+// The place keeps the new borrow, and the old value its own.
+let both () =
+  let mut a = "a"
+  let mut b = "b"
+  let mut name = &a
+  let old = replace &mut name b
+  b.push 'x'
+  print name
+  a.push 'x'
+  print old
+
+let taken_borrow () =
+  let mut a = "a"
+  let mut maybe = Some &a
+  let old = maybe.take
+  a.push 'x'
+  print "#{old:?}"
+
+let moved () =
+  let mut a = ["a"]
+  let b = move a
+  let c = replace &mut a ["b"]
+  print "#{b:?} #{c:?}"
+
+// A function that uses `replace` keeps what it is given, and gives back what was there.
+let put (place: &mut Vector<&String>) (text: &String) : Vector<&String> = replace &mut place [text]
+
+let kept () =
+  let first = "a"
+  let mut words: Vector<&String> = [&first]
+  if first.len > 0 then
+    let second = "b"
+    _ = put (&mut words) second
+  print "#{words:?}"
+
+let given () =
+  let mut first = "a"
+  let second = "b"
+  let mut words: Vector<&String> = [&first]
+  let old = put (&mut words) second
+  first.push 'x'
+  print "#{old:?}"
+
+let captured () =
+  let first = "a"
+  let mut second = "b"
+  let mut name = &first
+  let change () =
+    _ = replace &mut name second
+  change
+  second.push 'x'
+  print name
+
+let main () =
+  let mut q = Queue { waiting: ["a"], next: None }
+  first_of &mut q
+  part_of
+  inside_of &mut q
+  itself
+  in_itself
+  too_short
+  both
+  taken_borrow
+  moved
+  kept
+  given
+  captured

@@ -344,6 +344,26 @@ fn a_value_that_cant_be_moved_out_has_a_copy_only_if_there_is_one() {
     assert!(lines[3].contains("it can't be copied: borrow it with `&`") && !lines[3].contains("\"fix\":{"), "{out}");
 }
 
+/// Where a place can get another value, the help says how to take the old one.
+#[test]
+fn a_value_behind_a_mut_borrow_can_be_replaced() {
+    let help = |parameter: &str, body: &str| {
+        let queue = "struct Queue\n  waiting: Vector<String>\n  next: String?\n  steps: Vector<u32 -> u32>\n";
+        let text = format!("{queue}\nlet out ({parameter}) = {body}\n\nlet main () = print 1.5\n");
+        let (_, _, err) = nozomi(&["check", file("out", &text).to_str().unwrap()]);
+        err.lines().find_map(|l| l.trim().strip_prefix("= help: ")).unwrap_or_default().to_string()
+    };
+    let replace = "or take it out with `replace`, which leaves another value there";
+    let take = "or take it out with `.take`, which leaves `None`";
+
+    assert_eq!(help("q: &mut Queue", "move q.waiting"), format!("copy it with `.clone`, {replace}"));
+    assert_eq!(help("q: &mut Queue", "move q.next"), format!("copy it with `.clone`, {take}"));
+    assert_eq!(help("q: &mut Queue", "move q.steps"), format!("it can't be copied: borrow it with `&`, {replace}"));
+    assert!(help("q: &mut Queue", "move q.waiting[0]").ends_with(replace));
+    assert_eq!(help("q: &Queue", "move q.waiting"), "copy it with `.clone`");
+    assert_eq!(help("q: &Queue", "move q.next"), "copy it with `.clone`");
+}
+
 /// A `mut` or a `&mut` doesn't help where the value is behind a plain `&`.
 #[test]
 fn fix_adds_no_mut_for_a_value_behind_a_shared_borrow() {

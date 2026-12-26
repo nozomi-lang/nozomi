@@ -1,0 +1,2 @@
+let one () : u32 = 1
+let replace (n: &mut u32) (by: u32) = n + by

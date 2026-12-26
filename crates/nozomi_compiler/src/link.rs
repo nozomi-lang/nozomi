@@ -1520,7 +1520,7 @@ impl Linker {
     /// What the `use Crate.Order.*` lines say a name is. A file's own names and
     /// those it uses one by one come before these.
     fn from_stars(&mut self, name: &str, span: &Span) -> Option<Target> {
-        if self.stars.is_empty() || is_built_in(name) {
+        if self.stars.is_empty() || is_built_in(name) && !came_later(name) {
             return None;
         }
 
@@ -1537,6 +1537,13 @@ impl Linker {
 
         let (first, path) = found.first().cloned()?;
         self.uses.insert(name.to_string(), first.clone());
+
+        if is_built_in(name) {
+            let message = format!("`{name}` can be the language's own or `{path}`");
+            let help = format!("add `use {path}` for that one, or name what you need instead of the `*`");
+            self.error("duplicate-name", span, message, Some(help));
+            return Some(first);
+        }
 
         if let Some(t) = self.from_library(name, span) {
             let module = STD_NAMES.iter().find(|n| n.0 == name).map(|n| format!("{}.", n.1)).unwrap_or_default();
@@ -2801,6 +2808,12 @@ fn is_built_in(name: &str) -> bool {
     crate::builtins::is_builtin_type(name)
         || crate::builtins::is_prelude_fn(name)
         || matches!(name, "Box" | "Rc" | "Arc" | "Error" | "Range" | "Ordering" | "Some" | "None" | "Ok" | "Err")
+}
+
+/// Was this a name for programs before the language had one like it? What they
+/// take with a `*` may not change its meaning without a word.
+fn came_later(name: &str) -> bool {
+    name == "replace"
 }
 
 /// A type's name, as the program writes it.

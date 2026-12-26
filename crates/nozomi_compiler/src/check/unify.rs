@@ -179,6 +179,10 @@ impl<'a> Checker<'a> {
             let (inside_e, inside_f) = (self.wraps(&e), self.wraps(&f));
             let has_items = self.has_items(&f);
             let wrapper = self.wrapper(&e, &f);
+            let missing = match &f {
+                Ty::Fn(params, ret) if self.could_be(ret, &e) => params.iter().map(|p| self.show(&p.ty)).collect(),
+                _ => Vec::new(),
+            };
             let is_awaited_late = matches!(&f, Ty::Con(n, args) if n == ASYNC && self.could_be(&args[0], &e));
             let err = self.error("type-mismatch", span, format!("expected `{es}`, found `{fs}`"));
             err.label = Some(format!("this is a `{fs}`"));
@@ -197,6 +201,8 @@ impl<'a> Checker<'a> {
                 err.help = Some("`.collect` makes a Vector of its items".into());
             } else if is_awaited_late {
                 err.help = Some("`await` it first".into());
+            } else if let [argument] = missing.as_slice() {
+                err.help = Some(format!("it needs an argument, a `{argument}`"));
             } else if let Some(wrapper) = wrapper {
                 err.help = Some(format!("make one with `{wrapper} (…)`"));
             }
