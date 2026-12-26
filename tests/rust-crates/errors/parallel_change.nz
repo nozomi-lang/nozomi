@@ -1,0 +1,8 @@
+use Rust.rayon.prelude.IntoParallelIterator
+use Rust.rayon.prelude.ParallelIterator
+
+let main () =
+  let xs: Vector<i32> = [1, 2, 3]
+  let mut total: i32 = 0
+  xs.into_par_iter.for_each fun x ->
+    total += x

@@ -1,0 +1,6 @@
+use Rust.shapes.serve_once
+use Rust.ureq.get
+
+let main () =
+  let mut response = (get serve_once).call.unwrap
+  print response.body_mut.read_to_string.unwrap

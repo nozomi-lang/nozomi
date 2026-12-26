@@ -28,6 +28,8 @@ pub struct Crates {
     pub types: HashMap<String, RustType>,
     /// The types of the program with a Rust derive.
     pub derives: HashMap<String, Derives>,
+    /// The library Set may be called Nozomi.Set if the program has a Set too.
+    pub set: Option<String>,
     pub libraries: Libraries,
     /// The associated types of traits, by the name of a `RustTy::Assoc`, and what
     /// each impl says they are.
@@ -82,6 +84,9 @@ impl Crates {
             Ty::Option(t) => RustTy::Option(one(t)),
             Ty::Result(a, b) => RustTy::Result(one(a), one(b)),
             Ty::Map(a, b) => RustTy::Map(one(a), one(b)),
+            Ty::Named(n, args) if self.set.as_ref() == Some(n) && args.len() == 1 => {
+                RustTy::Set(n.clone(), one(&args[0]))
+            }
             Ty::Tuple(ts) => RustTy::Tuple(ts.iter().map(|t| self.inside(t)).collect()),
             Ty::Ref(t) => RustTy::Ref(false, one(t)),
             Ty::RefMut(t) => RustTy::Ref(true, one(t)),
@@ -193,6 +198,7 @@ pub enum RustTy {
     Array(Box<RustTy>, String),
     /// `HashMap`, which is a `Map` in Nozomi.
     Map(Box<RustTy>, Box<RustTy>),
+    Set(String, Box<RustTy>),
     /// `impl IntoIterator<Item = T>` and `impl Iterator<Item = T>`
     Iter(Box<RustTy>),
     Option(Box<RustTy>),
@@ -354,6 +360,7 @@ impl RustTy {
         let mut one = |t: &RustTy| f(t).boxed();
         match self {
             Unit | Prim(_) | Text(_) | Error | Param(_) | Core(_) | Twin(_) | Number(_) => self.clone(),
+            Set(n, t) => Set(n.clone(), one(t)),
             Vec(t) => Vec(one(t)),
             Slice(t) => Slice(one(t)),
             Array(t, n) => Array(one(t), n.clone()),
@@ -381,6 +388,7 @@ impl RustTy {
         match self {
             Unit | Prim(_) | Text(_) | Error | Param(_) | Core(_) | Twin(_) | Number(_) => vec![],
             Vec(t)
+            | Set(_, t)
             | Impl(t)
             | Slice(t)
             | Array(t, _)

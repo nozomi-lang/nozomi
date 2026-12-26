@@ -1,0 +1,1 @@
+6: error[unsupported]: `Rust.rayon.vec.IntoIter.map` can't be used yet: its result stores a callback whose Rust type can't be named

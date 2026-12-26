@@ -297,6 +297,7 @@ fn link_with(
     }
     items.append(&mut l.modules[main].items);
     let mut imported = l.rust.take().map(|rust| rust.finish(&l.members, &own_methods(&items))).unwrap_or_default();
+    imported.crates.set = l.loaded_std.get("Set").map(|i| l.modules[*i].name.clone());
     imported.crates.derives = std::mem::take(&mut l.derives);
     items.splice(..0, imported.items);
     let interfaces = l.interfaces();
