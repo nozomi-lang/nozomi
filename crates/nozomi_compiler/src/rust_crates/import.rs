@@ -1178,6 +1178,33 @@ impl Importer {
         Ok((all, scope))
     }
 
+    // A fixed-capacity string may have a size rustdoc hides. Copy its text
+    // while the result is alive, without naming the type or guessing the size.
+    fn derefs_to_str(&mut self, t: &Json, docs: &Rc<Docs>) -> bool {
+        let Some(ty) = t.get("resolved_path").and_then(|p| p.get("id")).and_then(id) else { return false };
+        let Ok((docs, ty)) = self.origin(docs, ty) else { return false };
+        let Some(item) = docs.item(ty) else { return false };
+        let data = inner(item).1;
+        if lifetimes(data) != 0 || !numbers_in(data).contains(&true) {
+            return false;
+        }
+        for imp in ids(data.get("impls")).into_iter().filter_map(|i| docs.item(i)) {
+            let imp = inner(imp).1;
+            let tr = imp.has("trait").and_then(|t| t.get("id")).and_then(id).and_then(|i| docs.declared(i));
+            if !is_for_the_type(imp, ty) || !tr.is_some_and(|t| t.path == ["core", "ops", "deref", "Deref"]) {
+                continue;
+            }
+            for item in ids(imp.get("items")).into_iter().filter_map(|i| docs.item(i)) {
+                if name(item) == "Target"
+                    && inner(item).1.get("type").and_then(|t| t.get("primitive")).and_then(Json::str) == Some("str")
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     fn signature(&mut self, item: &Json, name: &str, path: Path, scope: &Scope) -> Result<(FnDef, RustFn), Refused> {
         let (_, data) = inner(item);
         let header = |key: &str| data.get("header").and_then(|h| h.get(key)).is_some_and(Json::is_true);
@@ -1257,7 +1284,10 @@ impl Importer {
         }
         scope.is_result = true;
         let ret = match sig.has("output") {
-            Some(t) => self.ty(t, &scope)?,
+            Some(t) => match self.ty(t, &scope) {
+                Err(_) if self.derefs_to_str(t, &scope.docs) => RustTy::Text(Text::Str),
+                result => result?,
+            },
             None => RustTy::Unit,
         };
         let text = |own: &String| {
