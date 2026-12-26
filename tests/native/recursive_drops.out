@@ -1,73 +1,73 @@
 whole
-  bye a1
-  bye b1
-  bye b2
-  bye c1
-  bye c2
   bye a2
+  bye c2
+  bye c1
+  bye b2
+  bye b1
+  bye a1
 one part moved out
   has true
-  bye b1
   bye b2
-  bye a1
-  bye c1
-  bye c2
+  bye b1
   bye a2
+  bye c2
+  bye c1
+  bye a1
 replaced
-  bye b1
   bye b2
+  bye b1
   now
-  bye c1
   bye c2
+  bye c1
   end
-  bye a1
   bye a2
+  bye a1
 taken apart
   has true a2
   bye a2
-  bye b1
   bye b2
-  bye a1
-  bye c1
+  bye b1
   bye c2
+  bye c1
+  bye a1
 updated
   has true
-  bye s1
-  bye r1
-  bye r2
   bye s2
+  bye r2
+  bye r1
+  bye s1
 an enum
   in it 4
   bye 4
   bye 2
-  bye 1
   bye 3
+  bye 1
   after
 two at once
   in it a1 b1
   bye b1
   bye a1
-  bye b2
-  bye b3
   bye b4
-  bye a2
-  bye a3
+  bye b3
+  bye b2
   bye a4
+  bye a3
+  bye a2
 beside another value
   in it a1 b3 c2 m1
   bye b3
   bye c2
-  bye c1
-  bye c3
   bye c4
+  bye c3
+  bye c1
   bye m1
   bye m2
   bye a1
-  bye b1
   bye b4
-  bye a2
-  bye a3
+  bye b1
   bye a4
+  bye a3
+  bye a2
 a chain
   chain 4 true
   chain 2 true

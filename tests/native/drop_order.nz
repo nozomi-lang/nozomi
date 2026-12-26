@@ -27,5 +27,5 @@ let main () =
   print "after enum"
   let one = make "l1"
   let two = make "l2"
-  let keep = Shape.One (make "l3")
+  let _keep = Shape.One (make "l3")
   print "end #{one.name} #{two.name}"

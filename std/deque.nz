@@ -1,8 +1,9 @@
 /// Two Vectors, floor to floor: the first item is the last one of `front`,
-/// so both ends grow and shrink at the end of a Vector.
+/// so both ends grow and shrink at the end of a Vector. Fields are dropped from
+/// last to first, so `front` goes first.
 struct Deque<T> deriving Default
-  front: Vector<T>
   back: Vector<T>
+  front: Vector<T>
 
 struct DequeItems<T>
   items: &Deque<T>
