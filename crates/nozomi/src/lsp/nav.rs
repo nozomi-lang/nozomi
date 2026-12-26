@@ -784,9 +784,10 @@ fn walk_stmts<'a>(
                 }
 
                 let vty = expr_type(analysis, value).cloned();
+                let borrow = ty.as_ref().or_else(|| analysis.borrows.get(&pat.span.start));
 
                 if contains(&pat.span, global) {
-                    found = resolve_pat_at(analysis, idx, pat, vty, ty.as_ref(), global);
+                    found = resolve_pat_at(analysis, idx, pat, vty, borrow, global);
                     break;
                 }
 
@@ -795,7 +796,7 @@ fn walk_stmts<'a>(
                     break;
                 }
 
-                bind_pat(&analysis.sources, pat, vty, ty.as_ref(), locals.last_mut().unwrap());
+                bind_pat(&analysis.sources, pat, vty, borrow, locals.last_mut().unwrap());
             }
             Stmt::Fns { fns, .. } => {
                 for f in fns {
@@ -2025,6 +2026,34 @@ impl<'a> TypeFormatter<'a> {
         pairs.into_iter().map(|(_, v)| v.clone()).collect()
     }
 
+    /// The letters of type parameters, in the order they were given.
+    pub fn letters(&self) -> &[String] {
+        &self.used
+    }
+
+    /// Gives all types in `t` that can be any type this name.
+    pub fn name_all(&mut self, t: &Ty, name: &str) {
+        match t {
+            Ty::Var(v) => drop(self.var_names.insert(*v, name.into())),
+            Ty::Con(_, items) | Ty::Tuple(items) => items.iter().for_each(|t| self.name_all(t, name)),
+            Ty::Fn(params, result) => {
+                params.iter().map(|p| &p.ty).chain([&**result]).for_each(|t| self.name_all(t, name))
+            }
+            Ty::Param(_) | Ty::Error => {}
+        }
+    }
+
+    /// Is every part of this type one that the program can name?
+    pub fn is_known(&self, t: &Ty) -> bool {
+        match t {
+            Ty::Var(v) => self.var_names.contains_key(v),
+            Ty::Con(_, items) | Ty::Tuple(items) => items.iter().all(|t| self.is_known(t)),
+            Ty::Fn(params, result) => params.iter().map(|p| &p.ty).chain([&**result]).all(|t| self.is_known(t)),
+            Ty::Param(p) => (*p as usize) < self.analysis.params.len(),
+            Ty::Error => false,
+        }
+    }
+
     fn name_var(&mut self, v: u32) -> String {
         if let Some(existing) = self.var_names.get(&v) {
             return existing.clone();
@@ -2043,7 +2072,7 @@ impl<'a> TypeFormatter<'a> {
     pub fn format_ty(&mut self, t: &Ty) -> String {
         match t {
             Ty::Var(v) => self.name_var(*v),
-            Ty::Con(n, args) if n == "Option" && args.len() == 1 => format!("{}?", self.format_ty(&args[0])),
+            Ty::Con(n, args) if n == "Option" && args.len() == 1 => optional(&args[0], self.format_ty(&args[0])),
             Ty::Con(n, args) if n == ASYNC && args.len() == 1 => format!("async {}", self.format_ty(&args[0])),
             Ty::Con(n, args) if n == "MutPtr" && args.len() == 1 => format!("*mut {}", self.format_ty(&args[0])),
             Ty::Con(n, args) if n == "ConstPtr" && args.len() == 1 => format!("*const {}", self.format_ty(&args[0])),
@@ -2095,10 +2124,14 @@ impl<'a> TypeFormatter<'a> {
         match written {
             Some(Type::Ref { mutable, inner }) => {
                 let inner_str = self.format_ty_with_borrow(t, Some(inner));
-                let wrapped = if inner_str.ends_with('?') { format!("({inner_str})") } else { inner_str };
+                let is_open = inner_str.ends_with('?') || matches!(t, Ty::Fn(..));
+                let wrapped = if is_open { format!("({inner_str})") } else { inner_str };
                 format!("{}{wrapped}", if *mutable { "&mut " } else { "&" })
             }
             Some(Type::Path { args, .. }) => match t {
+                Ty::Con(n, items) if n == ASYNC && items.len() == 1 && args.len() == 1 => {
+                    format!("async {}", self.format_ty_with_borrow(&items[0], Some(&args[0])))
+                }
                 Ty::Con(n, items) if items.len() == args.len() && !args.is_empty() => {
                     let short = self.short_type_name(n);
                     let rendered: Vec<String> =
@@ -2109,7 +2142,7 @@ impl<'a> TypeFormatter<'a> {
             },
             Some(Type::Option(inner)) => match t {
                 Ty::Con(n, items) if n == "Option" && items.len() == 1 => {
-                    format!("{}?", self.format_ty_with_borrow(&items[0], Some(inner)))
+                    optional(&items[0], self.format_ty_with_borrow(&items[0], Some(inner)))
                 }
                 _ => self.format_ty(t),
             },
@@ -2118,6 +2151,22 @@ impl<'a> TypeFormatter<'a> {
                     let rendered: Vec<String> =
                         items.iter().zip(ws).map(|(it, wt)| self.format_ty_with_borrow(it, Some(wt))).collect();
                     format!("({})", rendered.join(", "))
+                }
+                _ => self.format_ty(t),
+            },
+            Some(Type::Fn { params, ret }) => match t {
+                Ty::Fn(ps, r) if ps.len() == params.len() && !ps.is_empty() => {
+                    let shown = ps.iter().zip(params).map(|(p, written)| {
+                        let label = p.label.as_ref().map(|l| format!("~{l}:")).unwrap_or_default();
+
+                        match self.format_ty_with_borrow(&p.ty, Some(written)) {
+                            ty if matches!(p.ty, Ty::Fn(..)) && !ty.starts_with('&') => format!("{label}({ty})"),
+                            ty => format!("{label}{ty}"),
+                        }
+                    });
+                    let mut parts: Vec<String> = shown.collect();
+                    parts.push(self.format_ty_with_borrow(r, Some(ret)));
+                    parts.join(" -> ")
                 }
                 _ => self.format_ty(t),
             },
@@ -2136,6 +2185,14 @@ impl<'a> TypeFormatter<'a> {
             CORE_MAP => "Map".into(),
             _ => written_name(full).to_string(),
         }
+    }
+}
+
+/// `T?`, and `(A -> B)?` for a function.
+fn optional(t: &Ty, shown: String) -> String {
+    match t {
+        Ty::Fn(..) if !shown.starts_with('&') => format!("({shown})?"),
+        _ => format!("{shown}?"),
     }
 }
 

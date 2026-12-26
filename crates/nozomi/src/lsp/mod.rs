@@ -4,6 +4,7 @@ mod actions;
 mod completion;
 mod definition;
 mod diagnostics;
+mod hints;
 mod hover;
 mod nav;
 mod position;
@@ -351,6 +352,7 @@ impl<W: Write> Server<W> {
             "textDocument/prepareRename" => self.on_prepare_rename(params),
             "textDocument/rename" => self.on_rename(params),
             "textDocument/completion" => self.on_completion(params),
+            "textDocument/inlayHint" => self.on_inlay_hint(params),
             "textDocument/formatting" => self.on_formatting(params),
             "textDocument/codeAction" => self.on_code_action(params),
             _ => Err((ERR_METHOD_NOT_FOUND, format!("method not found: {method}"))),
@@ -394,6 +396,7 @@ impl<W: Write> Server<W> {
                 "completionProvider".into(),
                 Json::Object(vec![("triggerCharacters".into(), Json::Array(vec![Json::Str(".".into())]))]),
             ),
+            ("inlayHintProvider".into(), Json::Bool(true)),
             ("documentFormattingProvider".into(), Json::Bool(true)),
             (
                 "codeActionProvider".into(),
@@ -720,6 +723,23 @@ impl<W: Write> Server<W> {
         Ok(Json::Array(completion::complete(&path, text, offset, &open, &self.std_cache, self.encoding)))
     }
 
+    fn on_inlay_hint(&mut self, params: &Json) -> Result<Json, (i64, String)> {
+        let (path, range) = parse_text_doc_range(params)?;
+
+        // The library writes its types in its interfaces, and only what the program uses of it
+        // is checked for borrows.
+        if self.std_cache.std_key(&path).is_some() {
+            return Ok(Json::Null);
+        }
+
+        let Some(prog_key) = self.ensure_program_for(&path) else {
+            return Ok(Json::Null);
+        };
+        let analysis = &self.programs[&prog_key].analysis;
+        let open = self.open_docs.get(&path).map(|d| d.text.as_str());
+        Ok(hints::hints(analysis, &path, open, range, &self.std_cache, self.encoding).unwrap_or(Json::Null))
+    }
+
     fn on_formatting(&mut self, params: &Json) -> Result<Json, (i64, String)> {
         let uri = params
             .get("textDocument")
@@ -737,16 +757,7 @@ impl<W: Write> Server<W> {
     }
 
     fn on_code_action(&mut self, params: &Json) -> Result<Json, (i64, String)> {
-        let uri = params
-            .get("textDocument")
-            .and_then(|t| t.get("uri"))
-            .and_then(Json::str)
-            .ok_or_else(|| (ERR_INVALID_PARAMS, "missing textDocument.uri".into()))?;
-        let path = uri_to_path(uri).ok_or_else(|| (ERR_INVALID_PARAMS, "invalid file URI".into()))?;
-        let range = params
-            .get("range")
-            .and_then(LspRange::from_json)
-            .ok_or_else(|| (ERR_INVALID_PARAMS, "missing range".into()))?;
+        let (path, range) = parse_text_doc_range(params)?;
         let only: Option<Vec<String>> = params
             .get("context")
             .and_then(|c| c.get("only"))
@@ -779,13 +790,26 @@ impl<W: Write> Server<W> {
     }
 }
 
-fn parse_text_doc_position(params: &Json) -> Result<(PathBuf, Position), (i64, String)> {
+fn parse_text_doc(params: &Json) -> Result<PathBuf, (i64, String)> {
     let uri = params
         .get("textDocument")
         .and_then(|t| t.get("uri"))
         .and_then(Json::str)
         .ok_or_else(|| (ERR_INVALID_PARAMS, "missing textDocument.uri".into()))?;
-    let path = uri_to_path(uri).ok_or_else(|| (ERR_INVALID_PARAMS, "invalid file URI".into()))?;
+    uri_to_path(uri).ok_or_else(|| (ERR_INVALID_PARAMS, "invalid file URI".into()))
+}
+
+fn parse_text_doc_range(params: &Json) -> Result<(PathBuf, LspRange), (i64, String)> {
+    let path = parse_text_doc(params)?;
+    let range = params
+        .get("range")
+        .and_then(LspRange::from_json)
+        .ok_or_else(|| (ERR_INVALID_PARAMS, "missing range".into()))?;
+    Ok((path, range))
+}
+
+fn parse_text_doc_position(params: &Json) -> Result<(PathBuf, Position), (i64, String)> {
+    let path = parse_text_doc(params)?;
     let pos = params
         .get("position")
         .and_then(Position::from_json)

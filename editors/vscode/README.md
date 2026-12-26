@@ -6,6 +6,7 @@ Support for the [Nozomi](https://github.com/nozomi-lang/nozomi) language in `.nz
 - errors and warnings while you type, with quick fixes,
 - completion of names, fields, methods and variants,
 - types and documentation on hover,
+- the types that the code leaves out, next to the names,
 - go to definition, find references and rename,
 - formatting.
 

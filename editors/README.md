@@ -7,12 +7,30 @@
 | [`zed`](zed) | The Zed extension: the same, with the tree-sitter grammar |
 
 Nothing is published yet, so you install them from a checkout of this repository. Completion,
-errors, hover, go to definition, rename, formatting and fixes come from `nozomi lsp`, so put
-`nozomi` on your `PATH`.
+errors, hover, types in the code, go to definition, rename, formatting and fixes come from
+`nozomi lsp`, so put `nozomi` on your `PATH`.
 
 The language server runs `cargo` in projects with Rust crates, and `cargo` can run code of the
 project. VS Code and Zed start it only in a folder that you trust. Neovim and Helix may start it in
 every folder.
+
+## Types in the Code
+
+The language server shows the types that a program leaves out, in the places where
+`nozomi types` writes them:
+
+```text
+let subtotal (items: &Vector<Item>) : u32 =
+  let total: u32 = items.map .price |> .sum
+  total
+```
+
+The file has only `let subtotal items =` and `let total =`. A type that the value says already,
+as in `let name = "Ada"`, isn't shown. While a program has errors, you see only the types that are
+certain, because what is borrowed isn't known yet.
+
+VS Code shows them from the start, and `editor.inlayHints.enabled` turns them off. The other
+editors have a setting that turns them on, which is below.
 
 ## VS Code
 
@@ -37,6 +55,8 @@ that `rev` in `extension.toml` names. If Zed doesn't find `nozomi`, put its path
 { "lsp": { "nozomi": { "binary": { "path": "/full/path/to/nozomi" } } } }
 ```
 
+For types in the code, add `"inlay_hints": { "enabled": true }`.
+
 ## Neovim
 
 You need Neovim 0.11 or newer and a C compiler.
@@ -60,6 +80,8 @@ vim.api.nvim_create_autocmd("FileType", {
 vim.lsp.config("nozomi", { cmd = { "nozomi", "lsp" }, filetypes = { "nozomi" } })
 vim.lsp.enable("nozomi")
 ```
+
+For types in the code, add `vim.lsp.inlay_hint.enable(true)`.
 
 ## Helix
 
@@ -91,6 +113,8 @@ hx --grammar build
 mkdir -p ~/.config/helix/runtime/queries/nozomi
 cp editors/tree-sitter-nozomi/queries/*.scm ~/.config/helix/runtime/queries/nozomi/
 ```
+
+For types in the code, put `display-inlay-hints = true` under `[editor.lsp]` in `config.toml`.
 
 ## When the Language Changes
 
