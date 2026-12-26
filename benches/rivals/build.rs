@@ -3,18 +3,19 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// The C++ libraries: a repository on GitHub, a release, and the SHA-256 of it.
+const CPP: [(&str, &str, &str); 3] = [
+    ("martinus/unordered_dense", "v4.8.1", "9f7202ec6d8353932ef865d33f5872e4b7a1356e9032da7cd09c3a0c5bb2b7de"),
+    ("google/highway", "1.4.0", "e72241ac9524bb653ae52ced768b508045d4438726a303f10181a38f764a453c"),
+    ("simdjson/simdjson", "v5.5.0", "303efabe8349b54ff0cb01e2b90d95a5df818680aaa203961d71b0d99a4673ea"),
+];
+
 fn main() {
     println!("cargo:rerun-if-changed=cpp");
     println!("cargo:rerun-if-changed=build.rs");
-    let dense = download(
-        "martinus/unordered_dense",
-        "v4.8.1",
-        "9f7202ec6d8353932ef865d33f5872e4b7a1356e9032da7cd09c3a0c5bb2b7de",
-    );
-    let highway =
-        download("google/highway", "1.4.0", "e72241ac9524bb653ae52ced768b508045d4438726a303f10181a38f764a453c");
-    let simdjson =
-        download("simdjson/simdjson", "v5.5.0", "303efabe8349b54ff0cb01e2b90d95a5df818680aaa203961d71b0d99a4673ea");
+    println!("cargo:rerun-if-changed=Cargo.lock");
+    println!("cargo:rustc-env=VERSIONS={}", versions().join(","));
+    let [dense, highway, simdjson] = CPP.map(|(repository, tag, sha256)| download(repository, tag, sha256));
     let parts =
         ["abort", "aligned_allocator", "per_target", "targets", "contrib/sort/vqsort", "contrib/sort/vqsort_u64a"];
     cc::Build::new()
@@ -29,6 +30,24 @@ fn main() {
         .file(simdjson.join("singleheader/simdjson.cpp"))
         .files(parts.map(|part| highway.join(format!("hwy/{part}.cc"))))
         .compile("rivals_cpp");
+}
+
+/// The libraries that `Cargo.toml` and `CPP` name, such as `regex 1.12.2`.
+fn versions() -> Vec<String> {
+    let manifest = std::fs::read_to_string("Cargo.toml").unwrap();
+    let lock = std::fs::read_to_string("Cargo.lock").unwrap();
+    let wanted = manifest.split("[dependencies]\n").nth(1).unwrap().lines().take_while(|l| !l.is_empty());
+    let version = |line: &str| {
+        let name = line.split(' ').next().unwrap();
+        let version = lock.split(&format!("name = \"{name}\"\nversion = \"")).nth(1).unwrap();
+        format!("{name} {}", version.split('"').next().unwrap())
+    };
+    let cpp = CPP.map(|(repository, tag, _)| {
+        format!("{} {}", repository.split('/').nth(1).unwrap(), tag.trim_start_matches('v'))
+    });
+    let mut all: Vec<String> = wanted.map(version).chain(cpp).collect();
+    all.sort();
+    all
 }
 
 /// The files of a GitHub release, checked to be the ones we know.

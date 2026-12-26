@@ -1,5 +1,7 @@
 //! `nozomi bench [name…] [--against <git revision>] [--flagship] [--report[=<dir>]]`:
-//! how fast the programs in `benches/` are.
+//! how fast the programs in `benches/` are. `--publish` times all of them, and
+//! keeps a good run in `benches/results`. `--page` writes `benches/RESULTS.md`
+//! from the newest of those files.
 //!
 //! Each `benches/x.nz` is an ordinary program that prints something. It is
 //! compared with the program the previous run built, or with the one from
@@ -12,21 +14,28 @@
 //! same ABBA rounds to measure the always-on overflow check tax against
 //! hand-tuned wrapping (`+%`).
 
+mod busy;
+mod chart;
+mod groups;
 mod inputs;
 mod measure;
+mod page;
+mod publish;
 mod report;
 mod sha256;
 
 use measure::{measure, Program, Programs, Rival, Times, GOAL};
 use nozomi_compiler::toolchain::{self, Needs, Rust};
-use report::{Entry, Hardware};
+use report::{Entry, Hardware, Report};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-const USAGE: &str = "usage: nozomi bench [name…] [--against <git revision>] [--flagship] [--report[=<dir>]]";
+const USAGE: &str = "usage: nozomi bench [name…] [--against <git revision>] [--flagship] [--report[=<dir>]]
+       nozomi bench --publish
+       nozomi bench --page";
 
 /// The flags of the tuned programs in a report. An older compiler may not know
 /// them.
@@ -48,13 +57,27 @@ fn bench(args: &[String]) -> Result<bool, String> {
     let mut against = None;
     let mut flagship_only = false;
     let mut report_dir: Option<Option<PathBuf>> = None;
+    let publish = args.iter().any(|a| a == "--publish");
     let mut it = args.iter();
+
+    if args.iter().any(|a| a == "--page") {
+        if args.len() > 1 {
+            return Err("`--page` only writes the page again, so it goes alone".into());
+        }
+
+        println!("wrote {}", publish::write_page()?.display());
+        return Ok(true);
+    }
+
+    if publish && args.len() > 1 {
+        return Err("`--publish` times all the programs, so it goes alone".into());
+    }
 
     while let Some(a) = it.next() {
         match a.as_str() {
             "--against" => against = Some(it.next().ok_or(USAGE)?),
             "--flagship" => flagship_only = true,
-            "--report" => report_dir = Some(None),
+            "--report" | "--publish" => report_dir = Some(None),
             a if a.starts_with("--report=") => {
                 let dir = &a["--report=".len()..];
                 if dir.is_empty() {
@@ -68,6 +91,13 @@ fn bench(args: &[String]) -> Result<bool, String> {
     }
 
     let names = names(&wanted, flagship_only)?;
+
+    if publish {
+        publish::check_first()?;
+    }
+
+    // Before the first run writes anything.
+    let (commit, uncommitted_changes) = publish::commit();
     let rust = toolchain::find(Needs::Crates)?;
     let work = std::env::current_dir().map_err(text)?.join("target/bench");
     let (new, last, tuned_dir, wrap_dir, inputs_dir) =
@@ -107,14 +137,14 @@ fn bench(args: &[String]) -> Result<bool, String> {
         let program_path = build(&this, &source, &new.join(name), &[])?;
 
         let tuned = if tuned_available {
-            Some(Program { path: build(&this, &source, &tuned_dir.join(name), TUNED_FLAGS)?, args: extra_args.clone() })
+            Some(Program::built(build(&this, &source, &tuned_dir.join(name), TUNED_FLAGS)?, extra_args.clone()))
         } else {
             None
         };
 
         let wrapping_source = PathBuf::from(format!("benches/{name}.wrapping.nz"));
         let wrapping = if wrapping_source.exists() {
-            Some(Program { path: build(&this, &wrapping_source, &wrap_dir.join(name), &[])?, args: extra_args.clone() })
+            Some(Program::built(build(&this, &wrapping_source, &wrap_dir.join(name), &[])?, extra_args.clone()))
         } else {
             None
         };
@@ -123,8 +153,9 @@ fn bench(args: &[String]) -> Result<bool, String> {
             // An older compiler may not know what the program uses.
             Some(old) => build(&old.compiler, &old.benches.join(format!("{name}.nz")), &old.programs.join(name), &[])
                 .ok()
-                .map(|path| Program { path, args: extra_args.clone() }),
-            None => Some(last.join(name)).filter(|p| p.exists()).map(|path| Program { path, args: extra_args.clone() }),
+                .map(|path| Program::built(path, extra_args.clone())),
+            None if publish => None,
+            None => Some(last.join(name)).filter(|p| p.exists()).map(|path| Program::built(path, extra_args.clone())),
         };
 
         let mut rivals = libraries.rivals(name, &extra_args);
@@ -135,7 +166,7 @@ fn bench(args: &[String]) -> Result<bool, String> {
 
             for (i, (library, file, flags)) in RUST_RIVALS.iter().enumerate() {
                 let path = build_rust(&rustc, &rust_source, &work.join(format!("{name}-{file}")), flags)?;
-                let program = Program { path, args: extra_args.clone() };
+                let program = Program::built(path, extra_args.clone());
                 rivals.insert(i, Rival { library: library.to_string(), program });
             }
         }
@@ -143,14 +174,7 @@ fn bench(args: &[String]) -> Result<bool, String> {
         let (ext_rivals, missing_rivals) = external_rivals(name, input.as_deref(), &go_dir)?;
         rivals.extend(ext_rivals);
 
-        Ok(Programs {
-            new: Program { path: program_path, args: extra_args },
-            tuned,
-            wrapping,
-            before,
-            rivals,
-            missing_rivals,
-        })
+        Ok(Programs { new: Program::built(program_path, extra_args), tuned, wrapping, before, rivals, missing_rivals })
     });
 
     let before_label = against.map_or("last run".to_string(), |r| r.to_string());
@@ -160,10 +184,11 @@ fn bench(args: &[String]) -> Result<bool, String> {
     );
     let (mut fine, mut compared, mut reached) = (true, 0, 0);
     let mut entries = Vec::with_capacity(names.len());
+    let careful = report_dir.is_some();
     let verbose = !wanted.is_empty() || flagship_only || report_dir.is_some();
 
     for (name, programs) in names.iter().zip(built) {
-        let row = programs.and_then(|p| measure(&p));
+        let row = programs.and_then(|p| measure(&p, careful));
 
         match &row {
             Ok(times) => {
@@ -188,7 +213,13 @@ fn bench(args: &[String]) -> Result<bool, String> {
             }
         }
 
-        entries.push(Entry { name: name.clone(), flagship: inputs::find(name), times: row });
+        if let Some(reason) = row.as_ref().ok().filter(|_| publish).and_then(|times| publish::spoiled(name, times)) {
+            return Err(format!(
+                "stopped here, because this run can't be published any more. Nothing in `benches` was changed.\n  - {reason}"
+            ));
+        }
+
+        entries.push(Entry::timed(name, row));
         let _ = std::io::stdout().flush();
     }
 
@@ -198,16 +229,42 @@ fn bench(args: &[String]) -> Result<bool, String> {
 
     if let Some(custom_dir) = report_dir {
         let out_dir = custom_dir.unwrap_or_else(|| work.join("report"));
-        let nozomi_ver = format!("nozomi {}", env!("CARGO_PKG_VERSION"));
-        let hw = Hardware::collect(&nozomi_ver, &rust.version);
-        let (json_path, md_path) = report::write_reports(&out_dir, &hw, TUNED_FLAGS, tuned_available, &entries)?;
+        let version = env!("CARGO_PKG_VERSION");
+        let report = Report {
+            nozomi_version: version.into(),
+            measured: publish::now(),
+            commit,
+            uncommitted_changes,
+            built_with: built_with(),
+            tuned_flags: TUNED_FLAGS.iter().map(|f| f.to_string()).collect(),
+            tuned_available,
+            hardware: Hardware::collect(&format!("nozomi {version}"), &rust.version, libraries.versions()),
+            entries,
+        };
+        let (json_path, md_path) = report::write_reports(&out_dir, &report)?;
         println!("\nwrote report:\n  {}\n  {}", json_path.display(), md_path.display());
+        let problems = publish::problems(&report);
+
+        if publish && problems.is_empty() {
+            println!("  {}\n  {}", publish::keep(&report)?.display(), publish::write_page()?.display());
+        } else if publish {
+            return Err(format!(
+                "this run isn't good enough to publish, so nothing in `benches` was changed:\n{}",
+                publish::list(&problems)
+            ));
+        } else if !problems.is_empty() {
+            println!("\nthis run isn't good enough to publish:\n{}", publish::list(&problems));
+        }
     }
 
     Ok(fine)
 }
 
 fn print_details(times: &Times, want_tuned: bool) {
+    if let Some(itself) = &times.itself {
+        println!("  {:<14} {}", "itself", times.against(itself));
+    }
+
     if want_tuned {
         match &times.tuned {
             Some(tuned) => println!("  {:<14} {}", "tuned", times.against(tuned)),
@@ -319,9 +376,9 @@ fn external_rivals(name: &str, input: Option<&Path>, go_dir: &Path) -> Result<(V
                 if let Some(rg) = which("rg") {
                     rivals.push(Rival {
                         library: "ripgrep".into(),
-                        program: Program {
-                            path: rg,
-                            args: vec![
+                        program: Program::shared(
+                            rg,
+                            vec![
                                 "--no-config".into(),
                                 "--no-filename".into(),
                                 "--color=never".into(),
@@ -330,7 +387,7 @@ fn external_rivals(name: &str, input: Option<&Path>, go_dir: &Path) -> Result<(V
                                 "ERROR: upstream timeout".into(),
                                 arg.clone(),
                             ],
-                        },
+                        ),
                     });
                 } else {
                     missing.push("ripgrep".into());
@@ -342,15 +399,15 @@ fn external_rivals(name: &str, input: Option<&Path>, go_dir: &Path) -> Result<(V
                 if let Some(jq) = which("jq") {
                     rivals.push(Rival {
                         library: "jq".into(),
-                        program: Program {
-                            path: jq,
-                            args: vec![
+                        program: Program::shared(
+                            jq,
+                            vec![
                                 "-r".into(),
                                 "select(.level == \"error\" and .latency_ms >= 250) | \"\\(.id) \\(.service) \\(.latency_ms)\""
                                     .into(),
                                 arg.clone(),
                             ],
-                        },
+                        ),
                     });
                 } else {
                     missing.push("jq".into());
@@ -371,7 +428,7 @@ fn external_rivals(name: &str, input: Option<&Path>, go_dir: &Path) -> Result<(V
                     .map_err(|e| format!("the Go rival doesn't build:\n{e}"))?;
                     rivals.push(Rival {
                         library: "Go".into(),
-                        program: Program { path: bin, args: input_arg.iter().cloned().collect() },
+                        program: Program::built(bin, input_arg.iter().cloned().collect()),
                     });
                 } else {
                     missing.push("Go".into());
@@ -384,7 +441,7 @@ fn external_rivals(name: &str, input: Option<&Path>, go_dir: &Path) -> Result<(V
                 if let Some(py) = which("python3") {
                     let mut args = vec![py_source.to_string_lossy().into_owned()];
                     args.extend(input_arg.iter().cloned());
-                    rivals.push(Rival { library: "Python".into(), program: Program { path: py, args } });
+                    rivals.push(Rival { library: "Python".into(), program: Program::shared(py, args) });
                 } else {
                     missing.push("Python".into());
                 }
@@ -430,9 +487,16 @@ impl Libraries {
         let rival = |(name, library): &(String, String)| {
             let mut args = vec![name.clone(), library.clone()];
             args.extend(extra_args.iter().cloned());
-            Rival { library: library.clone(), program: Program { path: self.program.clone(), args } }
+            Rival { library: library.clone(), program: Program::shared(self.program.clone(), args) }
         };
         self.all.iter().filter(|l| l.0 == name).map(rival).collect()
+    }
+
+    /// The libraries that the package uses, each with its version.
+    fn versions(&self) -> Vec<(String, String)> {
+        let out = Command::new(&self.program).arg("versions").output();
+        let text = out.map(|out| String::from_utf8_lossy(&out.stdout).into_owned()).unwrap_or_default();
+        text.lines().filter_map(|l| l.split_once(' ')).map(|(name, version)| (name.into(), version.into())).collect()
     }
 }
 
@@ -517,15 +581,27 @@ fn build(compiler: &Path, source: &Path, out: &Path, extra_flags: &[&str]) -> Re
 const RUST_RIVALS: [(&str, &str, &[&str]); 2] =
     [("Rust", "rust", &[]), ("Rust (LTO)", "rust-lto", &["-Clto=fat", "-Ccodegen-units=1"])];
 
+const RUST_FLAGS: [&str; 3] = ["--edition=2021", "-Copt-level=3", "-Cpanic=abort"];
+
+/// For the report: how the programs were built.
+fn built_with() -> Vec<(String, String)> {
+    let nozomi =
+        [("Nozomi", "nozomi build".into()), ("Nozomi, tuned", format!("nozomi build {}", TUNED_FLAGS.join(" ")))];
+    let rust = RUST_RIVALS
+        .iter()
+        .map(|(name, _, flags)| (*name, format!("rustc {}", [&RUST_FLAGS, *flags].concat().join(" "))));
+    let others = [
+        ("Rust libraries", "cargo build --release".into()),
+        ("C++", "c++ -std=c++20 -O3".into()),
+        ("Go", "go build".into()),
+    ];
+    let all = nozomi.into_iter().chain(rust).chain(others);
+    all.map(|(name, how): (&str, String)| (name.to_string(), how)).collect()
+}
+
 fn build_rust(rust: &Rust, source: &Path, out: &Path, flags: &[&str]) -> Result<PathBuf, String> {
-    run(rust
-        .rustc()
-        .args(["--edition=2021", "-Copt-level=3", "-Cpanic=abort"])
-        .args(flags)
-        .arg("-o")
-        .arg(out)
-        .arg(source))
-    .map_err(|e| format!("the Rust doesn't build:\n{e}"))?;
+    run(rust.rustc().args(RUST_FLAGS).args(flags).arg("-o").arg(out).arg(source))
+        .map_err(|e| format!("the Rust doesn't build:\n{e}"))?;
     Ok(out.to_path_buf())
 }
 

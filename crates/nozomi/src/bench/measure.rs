@@ -1,6 +1,8 @@
 //! Running and timing benchmark programs: warm-up, SHA-256 output parity,
 //! ABBA interleaved runs, median, p95, peak RSS, and check-tax comparison.
 
+use super::busy::Moment;
+use super::inputs::Rng;
 use super::sha256::sha256;
 use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
@@ -11,11 +13,16 @@ use std::time::{Duration, Instant};
 /// ABBA rounds to run (always even, so every AB pass has a matching BA pass).
 const TIME: Duration = Duration::from_millis(2500);
 const MIN_ROUNDS: usize = 6;
+/// The same for a report, which others will read.
+const CAREFUL_TIME: Duration = Duration::from_secs(5);
+const CAREFUL_ROUNDS: usize = 20;
 const MAX_ROUNDS: usize = 40;
-/// A smaller difference than this is never reported against a prior run.
-const SMALL: f64 = 0.03;
+/// A smaller difference than this is never called one.
+pub const SMALL: f64 = 0.03;
 /// How much slower than the best rival a program may be without flagging a gap.
 pub const GOAL: f64 = 1.10;
+/// How often `Runs::ratio_range` tries again.
+const TRIES: usize = 2000;
 
 pub struct Programs {
     pub new: Program,
@@ -30,6 +37,21 @@ pub struct Programs {
 pub struct Program {
     pub path: PathBuf,
     pub args: Vec<String>,
+    /// The bytes of the file, if it was built for this benchmark alone.
+    pub size: Option<u64>,
+}
+
+impl Program {
+    /// One that was built for this benchmark alone.
+    pub fn built(path: PathBuf, args: Vec<String>) -> Program {
+        let size = std::fs::metadata(&path).ok().map(|m| m.len());
+        Program { path, args, size }
+    }
+
+    /// A tool, or a program that does more than this benchmark.
+    pub fn shared(path: PathBuf, args: Vec<String>) -> Program {
+        Program { path, args, size: None }
+    }
 }
 
 /// Without the folders: a report is public.
@@ -53,8 +75,24 @@ pub struct Rival {
 /// The runs of one program.
 #[derive(Default, Clone)]
 pub struct Runs {
+    /// Or bytes, in a race about size (`report::Unit`).
     pub seconds: Vec<f64>,
     pub memory: u64,
+    /// The bytes of the program, if it was built for this benchmark alone.
+    pub size: Option<u64>,
+    /// Only on Linux, with `perf`.
+    pub instructions: Option<u64>,
+}
+
+fn median(numbers: &mut [f64]) -> f64 {
+    numbers.sort_unstable_by(f64::total_cmp);
+    let mid = numbers.len() / 2;
+
+    if numbers.len() % 2 == 1 {
+        numbers[mid]
+    } else {
+        (numbers[mid - 1] + numbers[mid]) * 0.5
+    }
 }
 
 impl Runs {
@@ -64,14 +102,36 @@ impl Runs {
     }
 
     pub fn median(&self) -> f64 {
-        let mut all = self.seconds.clone();
-        all.sort_by(f64::total_cmp);
-        let mid = all.len() / 2;
+        median(&mut self.seconds.clone())
+    }
 
-        if all.len() % 2 == 1 {
-            all[mid]
+    /// Between which two numbers `self.median() / other.median()` is, with a
+    /// certainty of 95%. It draws as many runs of each as there are, at random and
+    /// with repeats, and looks how much the ratio changes from draw to draw
+    /// (a bootstrap). The same runs always give the same answer.
+    pub fn ratio_range(&self, other: &Runs) -> (f64, f64) {
+        let mut random = Rng(1);
+        let mut draw = |runs: &Runs| {
+            let from = &runs.seconds;
+            median(&mut from.iter().map(|_| from[random.below(from.len())]).collect::<Vec<_>>())
+        };
+        let mut ratios: Vec<f64> = (0..TRIES).map(|_| draw(self) / draw(other)).collect();
+        ratios.sort_unstable_by(f64::total_cmp);
+        (ratios[TRIES / 40], ratios[TRIES - 1 - TRIES / 40])
+    }
+
+    /// How this did against `other`: a difference has to be larger than `SMALL`,
+    /// and all of `ratio_range` has to be on one side.
+    pub fn verdict(&self, other: &Runs) -> Verdict {
+        let ratio = self.median() / other.median();
+        let (low, high) = self.ratio_range(other);
+
+        if ratio > 1.0 + SMALL && low > 1.0 {
+            Verdict::Worse
+        } else if ratio < 1.0 / (1.0 + SMALL) && high < 1.0 {
+            Verdict::Better
         } else {
-            (all[mid - 1] + all[mid]) * 0.5
+            Verdict::Same
         }
     }
 
@@ -91,8 +151,20 @@ impl Runs {
     }
 }
 
+/// What the numbers of a race say about Nozomi.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Verdict {
+    Better,
+    Worse,
+    Same,
+}
+
 pub struct Times {
     pub new: Runs,
+    /// The same program once more, only for a report. A difference here is noise.
+    pub itself: Option<Runs>,
+    /// The part of the processors that other programs used meanwhile.
+    pub busy: Option<f64>,
     pub tuned: Option<Runs>,
     pub wrapping: Option<Runs>,
     pub before: Option<Runs>,
@@ -127,12 +199,6 @@ pub fn change(new: &Runs, before: &Runs) -> Change {
     } else {
         Change::Same
     }
-}
-
-/// Whether two medians are further apart than the noise of both.
-fn clear(a: &Runs, b: &Runs) -> bool {
-    let ratio = a.median() / b.median();
-    ratio.max(1.0 / ratio) > 1.0 + SMALL.max(a.noise()).max(b.noise())
 }
 
 /// ABBA execution schedule: alternates forward (`0..count`) and reverse
@@ -171,27 +237,21 @@ impl Times {
 
     /// The check tax as text, or that it is lost in the noise.
     pub fn check_tax_text(&self) -> Option<String> {
-        let clear = clear(&self.new, self.wrapping.as_ref()?);
+        let clear = self.is_clear(self.wrapping.as_ref()?);
         Some(if clear { format!("{:+.1}%", self.check_tax()? * 100.0) } else { "unclear".into() })
     }
 
     /// Whether the difference with a rival is more than noise.
     pub fn is_clear(&self, rival: &Runs) -> bool {
-        clear(&self.new, rival)
+        self.new.verdict(rival) != Verdict::Same
     }
 
     /// How Nozomi did against a rival, in words.
     pub fn verdict(&self, rival: &Runs) -> &'static str {
-        let ratio = self.new.median() / rival.median();
-
-        if !self.is_clear(rival) {
-            "no clear difference"
-        } else if ratio < 1.0 {
-            "faster"
-        } else if ratio <= GOAL {
-            "at most 10% slower"
-        } else {
-            "slower"
+        match self.new.verdict(rival) {
+            Verdict::Better => "faster",
+            Verdict::Worse => "slower",
+            Verdict::Same => "no clear difference",
         }
     }
 
@@ -249,7 +309,8 @@ impl Times {
     }
 }
 
-pub fn measure(programs: &Programs) -> Result<Times, String> {
+/// `careful` is for a report: more runs, and Nozomi against itself.
+pub fn measure(programs: &Programs, careful: bool) -> Result<Times, String> {
     let rust_of = |p: &Path| std::fs::read(p.with_extension("rs")).ok();
     let unchanged = programs.before.as_ref().is_some_and(|b| rust_of(&b.path) == rust_of(&programs.new.path));
     let before = programs.before.as_ref().filter(|_| !unchanged);
@@ -270,6 +331,13 @@ pub fn measure(programs: &Programs) -> Result<Times, String> {
 
     for rival in &programs.rivals {
         all.push((rival.library.as_str(), &rival.program));
+    }
+
+    // In the middle, so that an unfair place in the order shows too.
+    let itself = careful.then_some(all.len().div_ceil(2));
+
+    if let Some(place) = itself {
+        all.insert(place, ("Nozomi (itself)", &programs.new));
     }
 
     // Warm-up pass: run every program once and enforce SHA-256 + byte-level output parity.
@@ -295,20 +363,35 @@ pub fn measure(programs: &Programs) -> Result<Times, String> {
     }
 
     let output_sha256 = expected.map(|(h, _)| h).unwrap_or_default();
-    let raw_count = (TIME.as_secs_f64() / round_time.as_secs_f64().max(1e-6)) as usize;
-    let clamped = raw_count.clamp(MIN_ROUNDS, MAX_ROUNDS);
+    let (time, least) = if careful { (CAREFUL_TIME, CAREFUL_ROUNDS) } else { (TIME, MIN_ROUNDS) };
+    let raw_count = (time.as_secs_f64() / round_time.as_secs_f64().max(1e-6)) as usize;
+    let clamped = raw_count.clamp(least, MAX_ROUNDS);
     let schedule = abba_schedule(all.len(), clamped);
     let rounds = schedule.len();
     let mut runs: Vec<Runs> = all.iter().map(|_| Runs::default()).collect();
 
+    let start = Moment::now();
+
     for order in &schedule {
         for &idx in order {
             let (time, memory, _) = once(all[idx].1)?;
-            runs[idx].seconds.push(time.as_secs_f64());
+            // As exact as the result file has it.
+            runs[idx].seconds.push(time.as_micros().max(1) as f64 / 1e6);
             runs[idx].memory = runs[idx].memory.max(memory);
         }
     }
 
+    // As exact as the result file has it.
+    let busy = start.and_then(|start| start.used_by_others()).map(|part| (part * 1e4).round() / 1e4);
+
+    if careful {
+        for ((_, program), runs) in all.iter().zip(&mut runs) {
+            runs.size = program.size;
+            runs.instructions = instructions(program);
+        }
+    }
+
+    let itself = itself.map(|place| runs.remove(place));
     let mut iter = runs.into_iter();
     let new = iter.next().unwrap();
     let tuned = programs.tuned.as_ref().and_then(|_| iter.next());
@@ -318,6 +401,8 @@ pub fn measure(programs: &Programs) -> Result<Times, String> {
 
     Ok(Times {
         new,
+        itself,
+        busy,
         tuned,
         wrapping,
         before,
@@ -350,21 +435,59 @@ fn once(program: &Program) -> Result<(Duration, u64, Vec<u8>), String> {
     Ok((time, memory, output))
 }
 
+/// How many instructions of the processor a program takes, without those of the
+/// system. That hardly changes from run to run, so one is enough.
+#[cfg(target_os = "linux")]
+fn instructions(program: &Program) -> Option<u64> {
+    let counts = std::env::temp_dir().join(format!("nozomi-perf-{}", std::process::id()));
+    let mut perf = Command::new("perf");
+    perf.args(["stat", "-x,", "-e", "instructions:u", "-o"]).arg(&counts).arg("--");
+    perf.arg(&program.path).args(&program.args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    let worked = perf.status().is_ok_and(|status| status.success());
+    let text = std::fs::read_to_string(&counts);
+    _ = std::fs::remove_file(&counts);
+    worked.then(|| counted(&text.ok()?))?
+}
+
+#[cfg(not(target_os = "linux"))]
+fn instructions(_: &Program) -> Option<u64> {
+    None
+}
+
+/// The sum of the lines that `perf stat -x,` writes: a processor with two kinds
+/// of cores has one for each. A line without a number wasn't counted.
+#[cfg(any(target_os = "linux", test))]
+fn counted(text: &str) -> Option<u64> {
+    let lines = text.lines().filter(|l| l.contains("instructions"));
+    lines.filter_map(|l| l.split(',').next()?.trim().parse::<u64>().ok()).reduce(|a, b| a + b)
+}
+
+/// The C `struct rusage` of 64-bit systems: two times of two words each, then
+/// the memory, then 13 more counters.
+#[repr(C)]
+#[derive(Default)]
+pub struct Usage {
+    times: [i64; 4],
+    memory: i64,
+    rest: [i64; 13],
+}
+
+impl Usage {
+    /// The time that processors worked for the program and for the system.
+    pub fn seconds(&self) -> f64 {
+        let [user, user_micros, system, system_micros] = self.times;
+        // macOS fills only half of the word for the millionths.
+        (user + system) as f64 + f64::from(user_micros as i32) / 1e6 + f64::from(system_micros as i32) / 1e6
+    }
+}
+
 /// Waits for a program: did it succeed, and the most bytes of memory it had.
 #[cfg(unix)]
 fn wait(child: std::process::Child) -> Result<(bool, u64), String> {
-    /// The C `struct rusage` of 64-bit systems: two times of two words each,
-    /// then the memory, then 13 more counters.
-    #[repr(C)]
-    struct Usage {
-        times: [i64; 4],
-        memory: i64,
-        rest: [i64; 13],
-    }
     extern "C" {
         fn wait4(pid: i32, status: *mut i32, options: i32, usage: *mut Usage) -> i32;
     }
-    let (mut status, mut usage) = (0, Usage { times: [0; 4], memory: 0, rest: [0; 13] });
+    let (mut status, mut usage) = (0, Usage::default());
     // SAFETY: both pointers are to values that live here, and nothing else waits
     // for this child.
     let pid = unsafe { wait4(child.id() as i32, &mut status, 0, &mut usage) };
@@ -387,7 +510,7 @@ mod tests {
     use super::*;
 
     fn runs(ms: &[f64]) -> Runs {
-        Runs { seconds: ms.iter().map(|m| m / 1000.0).collect(), memory: 0 }
+        Runs { seconds: ms.iter().map(|m| m / 1000.0).collect(), ..Runs::default() }
     }
 
     #[test]
@@ -406,6 +529,8 @@ mod tests {
         let rivals = vec![("small".into(), with(200.0, 10_000_000)), ("fast".into(), with(50.0, 53_000_000))];
         let times = Times {
             new: with(100.0, 106_000_000),
+            itself: None,
+            busy: None,
             tuned: None,
             wrapping: None,
             before: None,
@@ -421,6 +546,8 @@ mod tests {
 
         let alone = Times {
             new: with(100.0, 106_000_000),
+            itself: None,
+            busy: None,
             tuned: None,
             wrapping: None,
             before: None,
@@ -453,6 +580,8 @@ mod tests {
 
         let times = Times {
             new: runs(&[115.0, 115.0]),
+            itself: None,
+            busy: None,
             tuned: None,
             wrapping: Some(runs(&[100.0, 100.0])),
             before: None,
@@ -474,6 +603,8 @@ mod tests {
         // The typical run of both is 30% from its fastest.
         let times = |new: f64| Times {
             new: runs(&[new / 1.3, new, new]),
+            itself: None,
+            busy: None,
             tuned: None,
             wrapping: Some(runs(&[100.0 / 1.3, 100.0, 100.0])),
             before: None,
@@ -499,10 +630,37 @@ mod tests {
 
     #[test]
     fn a_program_is_shown_without_its_folders() {
-        let program = Program {
-            path: "/home/someone/target/bench/rivals".into(),
-            args: vec!["log_search".into(), "/home/someone/target/bench/inputs/log.txt".into()],
-        };
+        let program = Program::shared(
+            "/home/someone/target/bench/rivals".into(),
+            vec!["log_search".into(), "/home/someone/target/bench/inputs/log.txt".into()],
+        );
         assert_eq!(program.to_string(), "rivals log_search log.txt");
+    }
+
+    #[test]
+    fn a_range_shows_how_sure_a_ratio_is() {
+        let around = |ms: f64, spread: f64| {
+            runs(&[1.0, -0.8, 0.6, -0.4, 0.2, 0.0, -0.2, 0.4, -0.6, 0.8].map(|x| ms * (1.0 + x * spread)))
+        };
+        let (low, high) = around(200.0, 0.01).ratio_range(&around(100.0, 0.01));
+        assert!(1.97 < low && low < 2.0 && 2.0 < high && high < 2.03, "{low} {high}");
+        assert_eq!((low, high), around(200.0, 0.01).ratio_range(&around(100.0, 0.01)));
+
+        let (low, high) = around(105.0, 0.3).ratio_range(&around(100.0, 0.3));
+        assert!(low < 0.95 && high > 1.15, "{low} {high}");
+        assert_eq!(around(105.0, 0.3).verdict(&around(100.0, 0.3)), Verdict::Same);
+        assert_eq!(around(105.0, 0.01).verdict(&around(100.0, 0.01)), Verdict::Worse);
+        assert_eq!(around(100.0, 0.01).verdict(&around(105.0, 0.01)), Verdict::Better);
+        // Steady, but too small to matter.
+        assert_eq!(around(102.0, 0.001).verdict(&around(100.0, 0.001)), Verdict::Same);
+    }
+
+    #[test]
+    fn instructions_are_read_from_perf() {
+        let one = "# started on Sat Dec 26\n\n12345,,instructions:u,1000,100.00,,\n";
+        let two = "100,,cpu_atom/instructions:u/,5,50.00,,\n20,,cpu_core/instructions:u/,5,50.00,,\n";
+        assert_eq!(counted(one), Some(12345));
+        assert_eq!(counted(two), Some(120));
+        assert_eq!(counted("<not supported>,,instructions:u,0,100.00,,\n"), None);
     }
 }

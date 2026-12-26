@@ -14,61 +14,46 @@ const INPUT_VERSION: &str = "flagship-v2";
 #[derive(Clone, Copy)]
 pub struct Flagship {
     pub name: &'static str,
-    pub title: &'static str,
-    pub category: &'static str,
     pub input_file: Option<&'static str>,
+    /// What a reader has to know to judge the numbers.
     pub caveats: &'static str,
 }
 
 pub const FLAGSHIP: &[Flagship] = &[
     Flagship {
         name: "log_search",
-        title: "Log and pattern search",
-        category: "Text search",
         input_file: Some("log_search.log"),
-        caveats: "`ripgrep` is a full CLI tool with argument parsing and search heuristics compared against dedicated single-purpose programs; all rivals run single-threaded on the same file.",
+        caveats: "`ripgrep` is a whole tool that can do much more. The others only do this one job. All use one thread.",
     },
     Flagship {
         name: "json_filter",
-        title: "JSON stream and filter (NDJSON)",
-        category: "JSON",
         input_file: Some("json_filter.ndjson"),
-        caveats: "`jq` is a full CLI tool with a filter compiler and VM. `serde_json` deserializes into a typed struct with borrowed strings; `simdjson` uses on-demand streaming; Nozomi uses `std/json` (`Json.parse`).",
+        caveats: "`jq` is a whole tool with a language of its own. `serde_json` and `simdjson` read only the four fields that count. Nozomi reads each line into a `Json` value with all of them.",
     },
     Flagship {
         name: "word_freq",
-        title: "Word frequency (top 20)",
-        category: "Text & maps",
         input_file: Some("word_freq.txt"),
-        caveats: "All implementations read the same UTF-8 file, lowercase, split whitespace, count frequencies, and print the top 20 with alphabetical tie-breaking.",
+        caveats: "All read the file, make it lower case, count, and print the first 20. Words that are equally common are in the order of the alphabet.",
     },
     Flagship {
         name: "csv_stats",
-        title: "CSV revenue aggregation",
-        category: "Data crunching",
         input_file: Some("csv_stats.csv"),
-        caveats: "All implementations parse the same CSV file with exact integer arithmetic and aggregate totals per `(region, category)`.",
+        caveats: "All read the same file, and add up whole cents for each region and category.",
     },
     Flagship {
         name: "binary_hash",
-        title: "Binary compression and Adler-32 checksum",
-        category: "Binary / check tax",
         input_file: Some("binary_hash.bin"),
-        caveats: "Measures Nozomi with always-on overflow checks against hand-tuned wrapping `+%` (`check tax`), Rust release (wrapping `+`), and C++ `-O3`.",
+        caveats: "Nozomi checks every sum for overflow. Rust and C++ don't.",
     },
     Flagship {
         name: "http_echo",
-        title: "Multi-core async HTTP/1.1 echo server",
-        category: "Async networking",
         input_file: None,
-        caveats: "`hyper` is a full RFC 9112 HTTP/1.1 server stack; Nozomi and `tokio` use minimal keep-alive HTTP/1.1 framing. All run across all CPU cores with identical connections and request counts.",
+        caveats: "`hyper` is a whole HTTP server. Nozomi and `tokio` understand only as much HTTP as this test needs. All have the same connections and requests.",
     },
     Flagship {
         name: "graph_arena",
-        title: "Dependency graph arena (`Pool<T>` and `Texts`)",
-        category: "Arenas & graphs",
         input_file: None,
-        caveats: "All implementations build the same deterministic 300,000-node DAG in a flat arena with packed string storage and run identical traversal passes.",
+        caveats: "All keep the 300,000 things in one list and their names in one text, and take the same walks.",
     },
 ];
 
@@ -107,7 +92,7 @@ pub fn ensure_input(name: &str, dir: &Path) -> Result<Option<PathBuf>, String> {
     Ok(Some(path))
 }
 
-struct Rng(u64);
+pub struct Rng(pub u64);
 
 impl Rng {
     fn next(&mut self) -> u64 {
@@ -115,7 +100,7 @@ impl Rng {
         self.0
     }
 
-    fn below(&mut self, bound: usize) -> usize {
+    pub fn below(&mut self, bound: usize) -> usize {
         ((self.next() >> 16) as usize) % bound
     }
 }

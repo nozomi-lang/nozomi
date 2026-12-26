@@ -39,7 +39,7 @@
 //! (`testing.rs`).
 //!
 //! `nozomi bench [name…] [--against <git revision>]` — time the programs in
-//! `benches/` (`bench.rs`).
+//! `benches/` (`bench/`).
 //!
 //! `nozomi toolchain [install | remove]` — the Rust that `build` uses, and one of
 //! Nozomi's own (`nozomi_compiler::toolchain`).
@@ -111,7 +111,9 @@ nozomi toolchain                show the Rust that `build` uses: `install`
 nozomi bench [name…]            time the benchmarks: --against <commit>
                                 compares with an older version, --flagship
                                 times only the ones that do a real job, and
-                                --report[=<folder>] writes the results to files
+                                --report[=<folder>] writes the results to files.
+                                --publish times all for `benches/RESULTS.md`, and
+                                --page only writes that page again
 
 In a project, `run`, `build` and `check` need no file: they take `src/main.nz`.
 `lint` and `fmt` then take all of its files.

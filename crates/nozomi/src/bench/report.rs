@@ -1,12 +1,81 @@
 //! The results as `report.json` and `report.md`, to be published. They say what
 //! computer it was, but never its name, its user or a folder.
 
-use super::inputs::Flagship;
-use super::measure::{Runs, Times, GOAL};
+use super::groups;
+use super::inputs;
+use super::measure::{Runs, Times, Verdict, GOAL};
+use super::publish;
 use nozomi_compiler::json::quoted;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+/// It goes up when a field of `report.json` gets another meaning or goes away.
+/// `benches/METHOD.md` describes the file.
+pub const SCHEMA: i64 = 2;
+
+/// One run of `nozomi bench`.
+pub struct Report {
+    pub nozomi_version: String,
+    /// The time in UTC.
+    pub measured: String,
+    pub commit: Option<String>,
+    pub uncommitted_changes: bool,
+    /// Each kind of program, and the command that builds it.
+    pub built_with: Vec<(String, String)>,
+    pub tuned_flags: Vec<String>,
+    pub tuned_available: bool,
+    pub hardware: Hardware,
+    pub entries: Vec<Entry>,
+}
+
+/// What a race is about.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Unit {
+    Time,
+    Size,
+}
+
+impl Unit {
+    pub fn name(self) -> &'static str {
+        match self {
+            Unit::Time => "ms",
+            Unit::Size => "bytes",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Unit> {
+        [Unit::Time, Unit::Size].into_iter().find(|u| u.name() == name)
+    }
+
+    /// How many of this unit one of `Runs::seconds` is.
+    pub fn scale(self) -> f64 {
+        match self {
+            Unit::Time => 1000.0,
+            Unit::Size => 1.0,
+        }
+    }
+
+    pub fn show(self, value: f64) -> String {
+        match self {
+            Unit::Time if value < 0.01 => format!("{:.2} ms", value * 1000.0),
+            Unit::Time => format!("{:.1} ms", value * 1000.0),
+            Unit::Size if value < 1e6 => format!("{:.0} KB", value / 1e3),
+            Unit::Size => format!("{:.1} MB", value / 1e6),
+        }
+    }
+
+    /// What Nozomi is, next to a rival.
+    pub fn word(self, verdict: Verdict) -> &'static str {
+        match (verdict, self) {
+            (Verdict::Same, _) => "no clear difference",
+            (Verdict::Better, Unit::Time) => "faster",
+            (Verdict::Worse, Unit::Time) => "slower",
+            (Verdict::Better, Unit::Size) => "smaller",
+            (Verdict::Worse, Unit::Size) => "larger",
+        }
+    }
+}
 
 pub struct Hardware {
     pub os: String,
@@ -16,16 +85,38 @@ pub struct Hardware {
     pub cores: usize,
     pub memory_bytes: u64,
     pub tools: Vec<(String, String)>,
+    /// Those that the rivals use.
+    pub libraries: Vec<(String, String)>,
 }
 
 pub struct Entry {
     pub name: String,
-    pub flagship: Option<&'static Flagship>,
+    pub group: String,
+    pub title: String,
+    pub caveats: Option<String>,
+    pub flagship: bool,
+    pub unit: Unit,
     pub times: Result<Times, String>,
 }
 
+impl Entry {
+    pub fn timed(name: &str, times: Result<Times, String>) -> Entry {
+        let (group, title) = groups::find(name);
+        let flagship = inputs::find(name);
+        Entry {
+            name: name.into(),
+            group: group.into(),
+            title: title.into(),
+            caveats: flagship.map(|f| f.caveats.into()),
+            flagship: flagship.is_some(),
+            unit: Unit::Time,
+            times,
+        }
+    }
+}
+
 impl Hardware {
-    pub fn collect(nozomi_version: &str, rustc_version: &str) -> Hardware {
+    pub fn collect(nozomi_version: &str, rustc_version: &str, libraries: Vec<(String, String)>) -> Hardware {
         let os = std::env::consts::OS.to_string();
         let arch = std::env::consts::ARCH.to_string();
         let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
@@ -40,12 +131,11 @@ impl Hardware {
             ("python3", "python3", &["--version"][..]),
             ("ripgrep", "rg", &["--version"][..]),
             ("jq", "jq", &["--version"][..]),
-            ("hyperfine", "hyperfine", &["--version"][..]),
         ] {
             tools.push((label.to_string(), tool_version(bin, args)));
         }
 
-        Hardware { os, os_version, arch, cpu, cores, memory_bytes, tools }
+        Hardware { os, os_version, arch, cpu, cores, memory_bytes, tools, libraries }
     }
 
     pub fn memory_gib(&self) -> f64 {
@@ -112,46 +202,71 @@ fn platform_info() -> (String, String, u64) {
     }
 }
 
-pub fn write_reports(
-    dir: &Path,
-    hardware: &Hardware,
-    tuned_flags: &[&str],
-    tuned_available: bool,
-    entries: &[Entry],
-) -> Result<(PathBuf, PathBuf), String> {
+pub fn write_reports(dir: &Path, report: &Report) -> Result<(PathBuf, PathBuf), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let json_path = dir.join("report.json");
     let md_path = dir.join("report.md");
-    std::fs::write(&json_path, render_json(hardware, tuned_flags, tuned_available, entries))
-        .map_err(|e| e.to_string())?;
-    std::fs::write(&md_path, render_markdown(hardware, tuned_flags, tuned_available, entries))
-        .map_err(|e| e.to_string())?;
+    std::fs::write(&json_path, render_json(report)).map_err(|e| e.to_string())?;
+    std::fs::write(&md_path, render_markdown(report)).map_err(|e| e.to_string())?;
     Ok((json_path, md_path))
 }
 
-fn ms(seconds: f64) -> f64 {
-    (seconds * 1000.0 * 100.0).round() / 100.0
+fn number(n: Option<u64>) -> String {
+    n.map_or("null".into(), |n| n.to_string())
 }
 
-fn runs_json(runs: &Runs) -> String {
+/// The numbers of one program, without the braces around them.
+fn runs_json(runs: &Runs, unit: Unit) -> String {
+    let digits = if unit == Unit::Time { 3 } else { 0 };
+    let show = |value: f64| format!("{:.digits$}", value * unit.scale());
+    let samples: Vec<String> = runs.seconds.iter().map(|s| show(*s)).collect();
     format!(
-        "{{\"median_ms\":{:.2},\"p95_ms\":{:.2},\"best_ms\":{:.2},\"noise_pct\":{:.2},\"peak_rss_bytes\":{}}}",
-        ms(runs.median()),
-        ms(runs.p95()),
-        ms(runs.best()),
-        runs.noise() * 100.0,
+        "\"median\":{},\"unit\":\"{}\",\"p95\":{},\"peak_rss_bytes\":{},\"size_bytes\":{},\"instructions\":{},\"samples\":[{}]",
+        show(runs.median()),
+        unit.name(),
+        show(runs.p95()),
         runs.memory,
+        number(runs.size),
+        number(runs.instructions),
+        samples.join(",")
     )
 }
 
-pub fn render_json(hardware: &Hardware, tuned_flags: &[&str], tuned_available: bool, entries: &[Entry]) -> String {
+/// How Nozomi did against another program: its number divided by the other's.
+fn against_json(nozomi: &Runs, other: &Runs, unit: Unit) -> String {
+    let (low, high) = nozomi.ratio_range(other);
+    format!(
+        "\"ratio\":{:.4},\"ratio_low\":{low:.4},\"ratio_high\":{high:.4},\"verdict\":\"{}\"",
+        nozomi.median() / other.median(),
+        unit.word(nozomi.verdict(other))
+    )
+}
+
+fn object(fields: &[(String, String)], indent: &str) -> String {
+    let lines: Vec<String> = fields.iter().map(|(k, v)| format!("{indent}  {}: {}", quoted(k), quoted(v))).collect();
+    if lines.is_empty() {
+        "{}".into()
+    } else {
+        format!("{{\n{}\n{indent}}}", lines.join(",\n"))
+    }
+}
+
+pub fn render_json(report: &Report) -> String {
+    let (hardware, problems) = (&report.hardware, publish::problems(report));
+    let list = |texts: &[String]| texts.iter().map(|t| quoted(t)).collect::<Vec<_>>().join(", ");
     let mut out = String::new();
     out.push_str("{\n");
-    out.push_str("  \"schema_version\": 1,\n");
+    let _ = writeln!(out, "  \"schema_version\": {SCHEMA},");
+    let _ = writeln!(out, "  \"nozomi_version\": {},", quoted(&report.nozomi_version));
+    let _ = writeln!(out, "  \"measured\": {},", quoted(&report.measured));
+    let _ = writeln!(out, "  \"commit\": {},", report.commit.as_ref().map_or("null".into(), |c| quoted(c)));
+    let _ = writeln!(out, "  \"uncommitted_changes\": {},", report.uncommitted_changes);
+    let _ = writeln!(out, "  \"publishable\": {},", problems.is_empty());
+    let _ = writeln!(out, "  \"problems\": [{}],", list(&problems));
     let _ = writeln!(out, "  \"goal_ratio\": {GOAL:.2},");
-    let flags_json = tuned_flags.iter().map(|f| quoted(f)).collect::<Vec<_>>().join(", ");
-    let _ = writeln!(out, "  \"tuned_flags\": [{flags_json}],");
-    let _ = writeln!(out, "  \"tuned_available\": {tuned_available},");
+    let _ = writeln!(out, "  \"built_with\": {},", object(&report.built_with, "  "));
+    let _ = writeln!(out, "  \"tuned_flags\": [{}],", list(&report.tuned_flags));
+    let _ = writeln!(out, "  \"tuned_available\": {},", report.tuned_available);
 
     out.push_str("  \"hardware\": {\n");
     let _ = writeln!(out, "    \"os\": {},", quoted(&hardware.os));
@@ -160,110 +275,68 @@ pub fn render_json(hardware: &Hardware, tuned_flags: &[&str], tuned_available: b
     let _ = writeln!(out, "    \"cpu\": {},", quoted(&hardware.cpu));
     let _ = writeln!(out, "    \"cores\": {},", hardware.cores);
     let _ = writeln!(out, "    \"memory_bytes\": {},", hardware.memory_bytes);
-    out.push_str("    \"tools\": {\n");
+    let _ = writeln!(out, "    \"tools\": {},", object(&hardware.tools, "    "));
+    let _ = writeln!(out, "    \"libraries\": {}\n  }},", object(&hardware.libraries, "    "));
 
-    for (i, (name, version)) in hardware.tools.iter().enumerate() {
-        let comma = if i + 1 < hardware.tools.len() { "," } else { "" };
-        let _ = writeln!(out, "      {}: {}{comma}", quoted(name), quoted(version));
-    }
-
-    out.push_str("    }\n  },\n");
-
-    // Benchmarks.
-    out.push_str("  \"benchmarks\": [\n");
-
-    for (i, entry) in entries.iter().enumerate() {
-        let comma = if i + 1 < entries.len() { "," } else { "" };
-        out.push_str("    {\n");
-        let _ = writeln!(out, "      \"name\": {},", quoted(&entry.name));
-        let _ = writeln!(out, "      \"flagship\": {},", entry.flagship.is_some());
-
-        if let Some(meta) = entry.flagship {
-            let _ = writeln!(out, "      \"title\": {},", quoted(meta.title));
-            let _ = writeln!(out, "      \"category\": {},", quoted(meta.category));
-            let _ = writeln!(out, "      \"caveats\": {},", quoted(meta.caveats));
-        }
-
-        match &entry.times {
-            Ok(times) => {
-                let _ = writeln!(out, "      \"status\": \"ok\",");
-                let _ = writeln!(out, "      \"rounds\": {},", times.rounds);
-                let _ = writeln!(out, "      \"sha256\": {},", quoted(&times.output_sha256));
-                let _ = writeln!(out, "      \"default\": {},", runs_json(&times.new));
-
-                match &times.tuned {
-                    Some(tuned) => {
-                        let _ = writeln!(out, "      \"tuned\": {},", runs_json(tuned));
-                    }
-                    None => {
-                        let _ = writeln!(out, "      \"tuned\": \"not available\",");
-                    }
-                }
-
-                match &times.wrapping {
-                    Some(wrap) => {
-                        let _ = writeln!(out, "      \"wrapping\": {},", runs_json(wrap));
-                        let tax = times.check_tax().unwrap_or(0.0) * 100.0;
-                        let _ = writeln!(out, "      \"check_tax_pct\": {tax:.2},");
-                        let _ = writeln!(out, "      \"check_tax_is_clear\": {},", times.is_clear(wrap));
-                    }
-                    None => {
-                        out.push_str("      \"wrapping\": null,\n");
-                        out.push_str("      \"check_tax_pct\": null,\n");
-                    }
-                }
-
-                if let Some((best_name, best_runs)) = times.best_rival() {
-                    let ratio = times.new.median() / best_runs.median();
-                    let _ = writeln!(out, "      \"best_rival\": {},", quoted(best_name));
-                    let _ = writeln!(out, "      \"ratio_vs_best\": {ratio:.4},");
-                    let _ = writeln!(out, "      \"result\": {},", quoted(times.verdict(best_runs)));
-                    let _ = writeln!(out, "      \"needs_tracking_issue\": {},", times.gap_above_goal().is_some());
-                } else {
-                    out.push_str("      \"best_rival\": null,\n");
-                    out.push_str("      \"ratio_vs_best\": null,\n");
-                    out.push_str("      \"needs_tracking_issue\": false,\n");
-                }
-
-                out.push_str("      \"rivals\": {\n");
-                let total_rivals = times.rivals.len() + times.missing_rivals.len();
-                let mut idx = 0;
-
-                for (lib, runs) in &times.rivals {
-                    idx += 1;
-                    let c = if idx < total_rivals { "," } else { "" };
-                    let ratio = times.new.median() / runs.median();
-                    let _ = writeln!(
-                        out,
-                        "        {}: {{\"status\":\"ok\",\"median_ms\":{:.2},\"p95_ms\":{:.2},\"best_ms\":{:.2},\"noise_pct\":{:.2},\"peak_rss_bytes\":{},\"nozomi_ratio\":{ratio:.4}}}{c}",
-                        quoted(lib),
-                        ms(runs.median()),
-                        ms(runs.p95()),
-                        ms(runs.best()),
-                        runs.noise() * 100.0,
-                        runs.memory,
-                    );
-                }
-
-                for missing in &times.missing_rivals {
-                    idx += 1;
-                    let c = if idx < total_rivals { "," } else { "" };
-                    let _ = writeln!(out, "        {}: {{\"status\":\"not installed\"}}{c}", quoted(missing));
-                }
-
-                out.push_str("      }\n");
-            }
-            Err(err) => {
-                let _ = writeln!(out, "      \"status\": \"error\",");
-                let _ = writeln!(out, "      \"error\": {}", quoted(&short(err)));
-            }
-        }
-
-        let _ = writeln!(out, "    }}{comma}");
-    }
-
-    out.push_str("  ]\n}\n");
+    let entries: Vec<String> = report.entries.iter().map(entry_json).collect();
+    let _ = writeln!(out, "  \"benchmarks\": [\n{}\n  ]\n}}", entries.join(",\n"));
     out
+}
+
+fn entry_json(entry: &Entry) -> String {
+    let unit = entry.unit;
+    let mut fields = vec![
+        ("name", quoted(&entry.name)),
+        ("group", quoted(&entry.group)),
+        ("title", quoted(&entry.title)),
+        ("caveats", entry.caveats.as_ref().map_or("null".into(), |c| quoted(c))),
+        ("flagship", entry.flagship.to_string()),
+    ];
+
+    match &entry.times {
+        Ok(times) => {
+            let runs = |runs: &Runs| format!("{{{}}}", runs_json(runs, unit));
+            let compared =
+                |runs: &Runs| format!("{{{},{}}}", against_json(&times.new, runs, unit), runs_json(runs, unit));
+            let or = |runs: &Option<Runs>, none: &str| runs.as_ref().map_or(none.to_string(), compared);
+            let best = times.best_rival();
+            fields.extend([
+                ("status", "\"ok\"".into()),
+                ("rounds", times.rounds.to_string()),
+                ("sha256", quoted(&times.output_sha256)),
+                ("others_busy_pct", times.busy.map_or("null".into(), |busy| format!("{:.2}", busy * 100.0))),
+                ("nozomi", runs(&times.new)),
+                ("itself", or(&times.itself, "null")),
+                ("tuned", or(&times.tuned, "\"not available\"")),
+                ("wrapping", or(&times.wrapping, "null")),
+                ("check_tax_pct", times.check_tax().map_or("null".into(), |tax| format!("{:.2}", tax * 100.0))),
+                ("best_rival", best.map_or("null".into(), |(name, _)| quoted(name))),
+                ("needs_tracking_issue", times.gap_above_goal().is_some().to_string()),
+            ]);
+
+            let rivals = times.rivals.iter().map(|(name, runs)| {
+                format!(
+                    "        {}: {{\"status\":\"ok\",\"language\":\"{}\",\"kind\":\"{}\",{},{}}}",
+                    quoted(name),
+                    groups::language(name),
+                    groups::kind(&entry.name, name).name(),
+                    against_json(&times.new, runs, unit),
+                    runs_json(runs, unit)
+                )
+            });
+            let missing = times.missing_rivals.iter();
+            let missing = missing.map(|name| format!("        {}: {{\"status\":\"not installed\"}}", quoted(name)));
+            let rivals: Vec<String> = rivals.chain(missing).collect();
+            let rivals = if rivals.is_empty() { "{}".into() } else { format!("{{\n{}\n      }}", rivals.join(",\n")) };
+            fields.push(("rivals", rivals));
+        }
+        Err(error) => {
+            fields.extend([("status", "\"error\"".into()), ("error", quoted(&short(error)))]);
+        }
+    }
+
+    let fields: Vec<String> = fields.iter().map(|(key, value)| format!("      \"{key}\": {value}")).collect();
+    format!("    {{\n{}\n    }}", fields.join(",\n"))
 }
 
 /// The first line of an error. The rest is what a compiler printed, which can
@@ -272,7 +345,9 @@ fn short(error: &str) -> String {
     first_line(error).trim_end_matches(':').to_string()
 }
 
-pub fn render_markdown(hardware: &Hardware, tuned_flags: &[&str], tuned_available: bool, entries: &[Entry]) -> String {
+pub fn render_markdown(report: &Report) -> String {
+    let Report { hardware, tuned_flags, tuned_available, entries, .. } = report;
+    let tuned_available = *tuned_available;
     let mut md = String::new();
     md.push_str("# How Fast Nozomi Is\n\n");
     md.push_str(
@@ -280,6 +355,12 @@ pub fn render_markdown(hardware: &Hardware, tuned_flags: &[&str], tuned_availabl
          of the computer hits all of them. A difference that is smaller than the noise isn't called one. Losses are \
          here too, and each one above 10% needs an issue.\n\n",
     );
+
+    let problems = publish::problems(report);
+
+    if !problems.is_empty() {
+        let _ = writeln!(md, "**This run isn't good enough to publish:**\n\n{}\n", publish::list(&problems));
+    }
 
     // Hardware & toolchain table.
     md.push_str("## The Computer\n\n");
@@ -305,8 +386,8 @@ pub fn render_markdown(hardware: &Hardware, tuned_flags: &[&str], tuned_availabl
 
     md.push('\n');
 
-    let flagship: Vec<&Entry> = entries.iter().filter(|e| e.flagship.is_some()).collect();
-    let other: Vec<&Entry> = entries.iter().filter(|e| e.flagship.is_none()).collect();
+    let flagship: Vec<&Entry> = entries.iter().filter(|e| e.flagship).collect();
+    let other: Vec<&Entry> = entries.iter().filter(|e| !e.flagship).collect();
 
     if !flagship.is_empty() {
         md.push_str("## Programs That Do a Real Job\n\n");
@@ -314,9 +395,8 @@ pub fn render_markdown(hardware: &Hardware, tuned_flags: &[&str], tuned_availabl
         md.push_str("\n### All the Rivals\n\n");
 
         for entry in &flagship {
-            let meta = entry.flagship.unwrap();
-            let _ = writeln!(md, "#### `{}` — {}\n", entry.name, meta.title);
-            let _ = writeln!(md, "{}\n", meta.caveats);
+            let _ = writeln!(md, "#### `{}` — {}\n", entry.name, entry.title);
+            let _ = writeln!(md, "{}\n", entry.caveats.as_deref().unwrap_or_default());
 
             match &entry.times {
                 Ok(times) => {
@@ -334,6 +414,18 @@ pub fn render_markdown(hardware: &Hardware, tuned_flags: &[&str], tuned_availabl
                         times.new.p95() * 1000.0,
                         times.new.memory as f64 / 1e6,
                     );
+
+                    if let Some(itself) = &times.itself {
+                        let _ = writeln!(
+                            md,
+                            "| Nozomi (the same again) | {:.1} ms | {:.1} ms | {:.1} MB | {:.2}x ({}) |",
+                            itself.median() * 1000.0,
+                            itself.p95() * 1000.0,
+                            itself.memory as f64 / 1e6,
+                            times.new.median() / itself.median(),
+                            times.verdict(itself),
+                        );
+                    }
 
                     match &times.tuned {
                         Some(tuned) => {
@@ -365,7 +457,8 @@ pub fn render_markdown(hardware: &Hardware, tuned_flags: &[&str], tuned_availabl
 
                     for (lib, runs) in &times.rivals {
                         let ratio = times.new.median() / runs.median();
-                        let note = format!("{ratio:.2}x ({})", times.verdict(runs));
+                        let (low, high) = times.new.ratio_range(runs);
+                        let note = format!("{ratio:.2}x, 95% sure: {low:.2} to {high:.2} ({})", times.verdict(runs));
                         let _ = writeln!(
                             md,
                             "| {lib} | {:.1} ms | {:.1} ms | {:.1} MB | {note} |",
@@ -461,7 +554,6 @@ fn write_table(md: &mut String, entries: &[&Entry], tuned_available: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bench::inputs;
 
     fn sample_hardware() -> Hardware {
         Hardware {
@@ -476,16 +568,32 @@ mod tests {
                 ("rustc".into(), "rustc 1.95.0".into()),
                 ("jq".into(), "not installed".into()),
             ],
+            libraries: vec![],
+        }
+    }
+
+    fn sample(tuned_flags: &[&str], entries: Vec<Entry>) -> Report {
+        Report {
+            nozomi_version: "0.1.0".into(),
+            measured: "2026-01-02T03:04:05Z".into(),
+            commit: Some("0123456".into()),
+            uncommitted_changes: false,
+            built_with: vec![],
+            tuned_flags: tuned_flags.iter().map(|f| f.to_string()).collect(),
+            tuned_available: false,
+            hardware: sample_hardware(),
+            entries,
         }
     }
 
     #[test]
     fn report_marks_losses_above_ten_percent_and_missing_tools() {
-        let runs = |ms: f64, mem: u64| Runs { seconds: vec![ms / 1000.0; 6], memory: mem };
-        let entries = vec![Entry {
-            name: "json_filter".into(),
-            flagship: inputs::find("json_filter"),
-            times: Ok(Times {
+        let runs = |ms: f64, mem: u64| Runs { seconds: vec![ms / 1000.0; 6], memory: mem, ..Runs::default() };
+        let entries = vec![Entry::timed(
+            "json_filter",
+            Ok(Times {
+                itself: None,
+                busy: None,
                 new: runs(25.0, 20_000_000),
                 tuned: None,
                 wrapping: Some(runs(22.0, 20_000_000)),
@@ -496,12 +604,11 @@ mod tests {
                 output_sha256: "abcdef0123456789".repeat(4),
                 rounds: 6,
             }),
-        }];
+        )];
 
-        let hw = sample_hardware();
-        let flags = ["--target-cpu=native", "--lto=fat"];
-        let json = render_json(&hw, &flags, false, &entries);
-        let md = render_markdown(&hw, &flags, false, &entries);
+        let report = sample(&["--target-cpu=native", "--lto=fat"], entries);
+        let json = render_json(&report);
+        let md = render_markdown(&report);
 
         assert!(json.contains("\"needs_tracking_issue\": true"), "{json}");
         assert!(json.contains("\"tuned\": \"not available\""), "{json}");
@@ -515,11 +622,11 @@ mod tests {
 
     #[test]
     fn an_error_in_a_report_names_no_folder() {
-        for flagship in [None, inputs::find("json_filter")] {
+        for name in ["x", "json_filter"] {
             let times = Err("the Rust doesn't build:\nerror in /home/someone/benches/x.rs".to_string());
-            let entries = [Entry { name: "x".into(), flagship, times }];
-            let json = render_json(&sample_hardware(), &[], false, &entries);
-            let md = render_markdown(&sample_hardware(), &[], false, &entries);
+            let report = sample(&[], vec![Entry::timed(name, times)]);
+            let json = render_json(&report);
+            let md = render_markdown(&report);
 
             for text in [&json, &md] {
                 assert!(text.contains("the Rust doesn't build") && !text.contains("/home/"), "{text}");

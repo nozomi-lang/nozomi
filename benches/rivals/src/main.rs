@@ -1,5 +1,6 @@
 //! The programs in `benches/`, written with the best libraries of Rust and
-//! C++. `rivals` lists what there is, and `rivals map_get hashbrown` runs one.
+//! C++. `rivals` lists what there is, `rivals map_get hashbrown` runs one, and
+//! `rivals versions` lists the libraries.
 
 mod flagship;
 mod flagship_http;
@@ -36,6 +37,11 @@ fn main() {
             return;
         }
         std::process::exit(1);
+    }
+
+    if args == ["versions"] {
+        env!("VERSIONS").split(',').for_each(|library| println!("{library}"));
+        return;
     }
 
     all.iter().for_each(|r| println!("{} {}", r.0, r.1));

@@ -1,6 +1,6 @@
 //! `nozomi bench`, in a folder of its own with one small benchmark.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn project(tag: &str, nozomi: &str, rust: &str) -> PathBuf {
@@ -68,7 +68,9 @@ fn bench_checks_sha256_measures_check_tax_and_writes_report() {
     let md = std::fs::read_to_string(report_dir.join("report.md")).expect("report.md missing");
     let sha = "084c799cd551dd1d8d5c5f9a5d593b2e931f5e36122ee5c793c1d08a19839cc0";
     assert!(json.contains(sha), "missing output sha256 in json:\n{json}");
-    assert!(json.contains("\"median_ms\"") && json.contains("\"p95_ms\""), "{json}");
+    assert!(json.contains("\"median\"") && json.contains("\"p95\"") && json.contains("\"unit\":\"ms\""), "{json}");
+    assert!(json.contains("\"itself\": {\"ratio\"") && json.contains("\"ratio_low\""), "{json}");
+    assert!(json.contains("\"publishable\": false") && stdout.contains("has no commit in git"), "{json}{stdout}");
     assert!(json.contains("\"peak_rss_bytes\"") && json.contains("\"check_tax_pct\""), "{json}");
     assert!(json.contains("\"hardware\"") && json.contains("\"tuned\""), "{json}");
     assert!(md.contains(&sha[..12]), "missing output sha256 prefix in md:\n{md}");
@@ -128,4 +130,140 @@ fn flagship_benchmarks_lint_and_are_canonical() {
             String::from_utf8_lossy(&canon.stderr)
         );
     }
+}
+
+/// A folder with a result file, whose numbers are made up, and nothing to time.
+fn results(tag: &str, change: impl Fn(String) -> String) -> PathBuf {
+    let folder = std::env::temp_dir().join(format!("nozomi-bench-{}-{tag}", std::process::id()));
+    let kept = folder.join("benches/results/0.0.1");
+    std::fs::create_dir_all(&kept).unwrap();
+    std::fs::write(kept.join("2026-01-02-0304.json"), change(include_str!("fixtures/bench/result.json").into()))
+        .unwrap();
+    folder
+}
+
+/// `RESULTS.md` and the charts, by name.
+fn page(benches: &Path) -> Vec<(String, String)> {
+    let charts = std::fs::read_dir(benches.join("charts")).into_iter().flatten().map(|e| e.unwrap().path());
+    let files = charts.chain([benches.join("RESULTS.md")]).filter(|p| p.exists());
+    let name = |p: &Path| p.file_name().unwrap().to_string_lossy().into_owned();
+    let mut all: Vec<_> = files.map(|p| (name(&p), std::fs::read_to_string(&p).unwrap())).collect();
+    all.sort();
+    all
+}
+
+#[test]
+fn the_page_is_written_from_the_result_file_alone() {
+    let folder = results("page", |text| text);
+    std::fs::create_dir_all(folder.join("benches/charts")).unwrap();
+    std::fs::write(folder.join("benches/charts/removed.svg"), "<svg/>").unwrap();
+    let out = bench(&folder, &["--page"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+
+    let files = page(&folder.join("benches"));
+    let names: Vec<&str> = files.iter().map(|f| f.0.as_str()).collect();
+    let charts =
+        ["count_b", "hello", "json_filter", "word_freq"].map(|n| [format!("{n}-dark.svg"), format!("{n}.svg")]);
+    assert_eq!(names, [&["RESULTS.md".to_string()], &charts.concat()[..]].concat());
+
+    let text = &files[0].1;
+    let at = |row: &str| text.find(row).unwrap_or_else(|| panic!("no {row} in {text}"));
+    // Groups have an order of their own, and programs that of the alphabet.
+    let order =
+        ["## JSON", "| [`json_filter`]", "## Words", "| [`count_b`]", "| [`word_freq`]", "## Size", "| [`hello`]"];
+    assert!(order.windows(2).all(|two| at(two[0]) < at(two[1])), "{text}");
+    assert!(!text.contains("## Search"), "a group without a benchmark: {text}");
+    assert!(text.contains("Of 7 races, Nozomi wins 2 and loses 4. In 1 there is no clear difference."), "{text}");
+    assert!(text.contains("results/0.0.1/2026-01-02-0304.json") && text.contains("jq: not installed"), "{text}");
+    // The faster of the two ways to build the Rust, and a size.
+    at("| [`word_freq`](#word_freq) | own style | 35.0 ms | 45.0 ms | - | 70.0 ms | 200.0 ms | hashbrown 28.0 ms | 1.25x");
+    at("| [`hello`](#hello) | same steps | 583 KB | 471 KB | - | - | - | - | 1.24x | 1.24x larger |");
+}
+
+#[test]
+fn the_page_takes_the_newest_run() {
+    let folder = results("newest", |text| text);
+    let newer = include_str!("fixtures/bench/result.json").replace("2026-01-02T", "2026-01-10T");
+    std::fs::create_dir_all(folder.join("benches/results/0.0.0")).unwrap();
+    std::fs::write(folder.join("benches/results/0.0.0/other.json"), newer).unwrap();
+    assert!(bench(&folder, &["--page"]).status.success());
+    assert!(page(&folder.join("benches"))[0].1.contains("results/0.0.0/other.json"));
+}
+
+fn twice_as_slow_as_itself(text: String) -> String {
+    let (before, itself) = text.split_once("\"itself\"").unwrap();
+    let (numbers, after) = itself.split_once("\"samples\": [").unwrap();
+    let (_, after) = after.split_once(']').unwrap();
+    format!("{before}\"itself\"{numbers}\"samples\": [17.4,17.5,17.5,17.6]{after}")
+}
+
+/// Also when the file says something else about itself.
+#[test]
+fn a_noisy_run_never_becomes_a_page() {
+    type Change = fn(String) -> String;
+    let noisy: [(&str, Change, &str); 4] = [
+        ("busy", |t| t.replace("\"others_busy_pct\": 1.5", "\"others_busy_pct\": 41.5"), "used 42% of the processors"),
+        (
+            "unknown",
+            |t| t.replace("\"others_busy_pct\": 1.5", "\"others_busy_pct\": null"),
+            "how busy the computer was",
+        ),
+        ("dirty", |t| t.replace("changes\": false", "changes\": true"), "aren't committed"),
+        ("itself", twice_as_slow_as_itself, "against itself"),
+    ];
+
+    for (tag, change, reason) in noisy {
+        let folder = results(tag, |text| {
+            let changed = change(text.clone());
+            assert_ne!(changed, text, "{tag} changes nothing");
+            changed.replace("\"note\"", "\"publishable\": true, \"note\"")
+        });
+        let out = bench(&folder, &["--page"]);
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && error.contains(reason), "{tag}: {error}");
+        assert!(page(&folder.join("benches")).is_empty(), "{tag}");
+    }
+}
+
+#[test]
+fn a_run_that_nobody_can_repeat_is_not_published() {
+    let folder = project("publish", "let main () = print \"42\"\n", "fn main() { println!(\"42\") }\n");
+    let out = bench(&folder, &["--publish"]);
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && error.contains("commit"), "{error}");
+    assert!(!folder.join("benches/results").exists() && page(&folder.join("benches")).is_empty());
+
+    let some = bench(&folder, &["--publish", "small"]);
+    assert!(String::from_utf8_lossy(&some.stderr).contains("all the programs"), "{some:?}");
+}
+
+/// Nobody changes a number by hand: the page in this repository is what
+/// `nozomi bench --page` makes of the newest result file.
+#[test]
+fn the_page_in_the_repository_is_what_its_result_file_says() {
+    let benches = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benches");
+    let committed = page(&benches);
+
+    if !benches.join("results").exists() {
+        assert!(committed.is_empty(), "there is a page, but no result file that it came from");
+        return;
+    }
+
+    let folder = std::env::temp_dir().join(format!("nozomi-bench-{}-repository", std::process::id()));
+
+    for version in std::fs::read_dir(benches.join("results")).unwrap().map(|e| e.unwrap()) {
+        let to = folder.join("benches/results").join(version.file_name());
+        std::fs::create_dir_all(&to).unwrap();
+
+        for file in std::fs::read_dir(version.path()).unwrap().map(|e| e.unwrap()) {
+            std::fs::copy(file.path(), to.join(file.file_name())).unwrap();
+        }
+    }
+
+    let out = bench(&folder, &["--page"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        page(&folder.join("benches")) == committed,
+        "`benches/RESULTS.md` or a chart isn't what the newest result file says: run `nozomi bench --page`"
+    );
 }

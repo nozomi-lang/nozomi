@@ -23,7 +23,7 @@ pub fn races() -> Vec<ArgRace> {
         ("word_freq", "hashbrown", word_freq_hashbrown),
         ("csv_stats", "hashbrown", csv_stats_hashbrown),
         ("binary_hash", "C++", binary_hash_cpp),
-        ("graph_arena", "C++-arena", |_| flagship_graph_arena_cpp()),
+        ("graph_arena", "C++", |_| flagship_graph_arena_cpp()),
     ]
 }
 

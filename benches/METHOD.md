@@ -1,0 +1,109 @@
+# How We Measure
+
+You should be able to check every number that we publish. So each one leads to a file with
+the run behind it, and this page says how that run was made.
+
+## The Rules
+
+- **The same job.** All programs of a race get the same input and have to print exactly the
+  same, byte for byte. If one doesn't, there is no result.
+- **In turns.** The programs run one after the other, then again in the opposite order, and
+  so on, at least 20 times each. If the computer slows down for a moment, it hits all of
+  them, and no program always comes first.
+- **The one in the middle.** Of all the times of a program, we show the one in the middle
+  (the median). One very slow or very fast run doesn't change it. It is the whole time from
+  the start of the program to its end.
+- **How sure we are.** Next to each comparison is a range, such as `1.05x (1.02 to 1.09)`.
+  We are 95% sure that the real number is inside. To find it, we draw times at random from
+  those that we measured, 2,000 times, and look how much the result changes.
+- **When it counts.** Nozomi is faster or slower only if the whole range is on one side of 1,
+  and the difference is more than 3%. Otherwise there is no clear difference.
+- **Losses too.** Each group is one table, sorted by name and not by result.
+
+## When We Don't Publish
+
+`nozomi bench --publish` refuses a run, and changes nothing, if
+
+- other programs used more than 10% of the processors while a benchmark was timed;
+- Nozomi raced against itself, and one of the two looked faster. Both are the same program,
+  so this can only be noise, and then the other differences could be noise as well. Every
+  benchmark has this race;
+- a program failed;
+- something in the folder wasn't committed, because then nobody else could run the same.
+
+A refused run may be repeated. A good run may not be thrown away because we don't like its
+numbers.
+
+## Three Kinds of Race
+
+They never share a row, because they answer different questions.
+
+| Race | The question |
+| --- | --- |
+| same steps | Both programs do the same work in the same order. How fast is the language? |
+| own style | Each is written the way its own people write it, or uses their best library, or is a tool that people know. How fast is what I would really use? |
+| unsafe | The rival is C++, or a library in C++. How much do we pay for checking memory and numbers? |
+
+Rust and its libraries have `unsafe` code inside, and so has Nozomi's library. What counts is
+the program that uses them. Rust doesn't check whether a number got too large in a finished
+program. Nozomi does, in every race.
+
+A plain Rust program is built in two ways, and we count the faster one.
+
+## What Else Is in the File
+
+The memory is the most that a program had at one moment. The size of a program is given if it
+was built for one benchmark only. On Linux there is also the number of instructions that the
+processor worked through, if `perf` is installed: it hardly changes from run to run.
+
+## Try It Yourself
+
+Close other programs, plug the computer in, and run this in a copy of the repository:
+
+```sh
+cargo build --release
+target/release/nozomi bench --publish
+```
+
+It writes a file to `benches/results/<version>/`, and from it the page `benches/RESULTS.md`
+with its charts. Tools that aren't installed are listed as such. `nozomi bench --page` writes
+the page again without measuring, and a test fails if the page and the newest file differ.
+Nobody edits a number by hand.
+
+To look first, `nozomi bench word_freq --report` times one benchmark and writes the same kind
+of file to `target/bench/report`.
+
+## The Result File
+
+It is JSON. At the top are `schema_version`, the version and the commit of Nozomi, the day
+(`measured`, in UTC), `publishable`, the computer (`hardware`), and how the programs were built.
+It never has the name of the computer, of its user or of a folder. Each of the `benchmarks` has
+
+| Field | What it is |
+| --- | --- |
+| `name`, `group`, `title` | `word_freq`, `Words`, and what it does in plain words |
+| `status` | `ok`, or `error` if there is no result |
+| `nozomi` | The numbers of Nozomi |
+| `itself` | Those of the same program once more |
+| `rivals` | Those of each rival, by its name |
+
+and the numbers of a program are
+
+| Field | What it is |
+| --- | --- |
+| `status` | For a rival: `ok`, or `not installed`, and then there is nothing else |
+| `language`, `kind` | For a rival: such as `Go`, and one of the three kinds above |
+| `median`, `unit` | The number to show, in `ms` for a time or `bytes` for a size |
+| `ratio` | Nozomi's number divided by this one: `2` is twice as slow, and `0.5` twice as fast |
+| `ratio_low`, `ratio_high` | The range that we are 95% sure of |
+| `verdict` | What Nozomi is: `faster`, `slower` or `no clear difference`, and for a size `smaller` or `larger` |
+| `samples` | Every single number, in the order of the runs |
+
+New fields may come at any time. If one goes away or gets another meaning, `schema_version`
+goes up.
+
+## A New Benchmark
+
+Put `x.nz` in `benches`, and give it a line in `crates/nozomi/src/bench/groups.rs` with its
+group and a title in plain words. `x.rs` next to it is the Rust that does the same steps, and
+`benches/rivals` has the rivals that need a library or another language.
