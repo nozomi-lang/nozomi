@@ -89,6 +89,7 @@ impl<'a> Lowerer<'a> {
                     "lower" => std("string.lower", xs, ty),
                     "upper" => std("string.upper", xs, ty),
                     "parse" => std("string.parse", xs, ty),
+                    "bytes" => self.core_string(name, xs, ty.by_ref(), span),
                     _ => self.core_string(name, xs, ty, span),
                 }
             }
@@ -627,7 +628,6 @@ impl<'a> Lowerer<'a> {
 
         let each = match name.as_str() {
             "string_chars" => "string.each_char",
-            "string_bytes" => "string.each_byte",
             "string_words" => "string.each_word",
             "string_lines" => "string.each_line",
             "string_split" => "string.each_part",

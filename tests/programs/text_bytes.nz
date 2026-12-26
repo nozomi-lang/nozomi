@@ -1,0 +1,83 @@
+/// `text.bytes` lends the bytes of the text, and all that only reads works on them.
+struct Reader
+  bytes: &Vector<u8>
+  at: usize
+
+impl Reader
+  let next &mut self =
+    let byte = self.bytes.get self.at
+    self.at += 1
+    byte
+
+let total (bytes: &Vector<u8>) : u32 = bytes.map u32.from |> .sum
+
+let inferred bytes = bytes.len
+
+let after_space (text: &String) : &Vector<u8> = text.bytes
+
+let longer (a: &String) (b: &String) : &Vector<u8> = if a.len > b.len then a.bytes else b.bytes
+
+struct Line
+  text: String
+
+impl Line
+  let raw &self : &Vector<u8> = self.text.bytes
+
+let main () =
+  let text = "hé, you"
+  let bytes = text.bytes
+  print "#{bytes.len} #{bytes.is_empty} #{"".bytes.is_empty} #{bytes[1]} #{text.bytes[0]} #{bytes:?}"
+  print "#{bytes[1..3]:?} #{text.bytes[4..]:?} #{total bytes[..2]} #{total text.bytes} #{inferred text.bytes}"
+  print "#{bytes.first:?} #{bytes.last:?} #{bytes.get 1:?} #{bytes.get 99:?} #{bytes.contains 44}"
+
+  for byte in text.bytes
+    print byte
+
+  for (i, byte) in bytes.enumerate
+    if byte > 127 then print "#{i}: #{byte}"
+
+  for i in 0..text.len
+    if text.bytes[i] == 44 then print "a comma at #{i}"
+
+  print "#{bytes.map (_ + 1) |> .filter (_ > 100) |> .count} #{bytes.max:?} #{text.bytes.fold 0 (fun a b -> a ^ b)}"
+  print "#{bytes.zip text.bytes |> .all (fun (a, b) -> a == b)} #{bytes.skip 5 |> .take 2 |> .collect:?}"
+
+  let list: Vector<u8> = [104, 105]
+  print "#{"hi".bytes == list} #{list == "hi".bytes} #{"hi".bytes == "ho".bytes} #{"hi".bytes < "ho".bytes}"
+  print "#{String.from_utf8 bytes:?} #{String.from_utf8 text.bytes[..2]:?}"
+
+  let mut kept = text.bytes.clone
+  kept.push 33
+  kept[0] = 72
+  print "#{String.from_utf8 kept:?} #{text}"
+  let mut all: Vector<u8> = []
+  all.extend text.bytes.clone
+  all.extend "!".bytes.clone
+  print all.len
+
+  let mut reader = Reader { bytes: text.bytes, at: 5 }
+  while true
+    let Some byte = reader.next else break
+    print byte
+
+  let mut name = "Ada"
+  let size = name.bytes.len
+  name.push '!'
+  print "#{size} #{name.bytes.len} #{name.bytes.last:?}"
+
+  let line = Line { text: "abc" }
+  print "#{line.raw:?} #{(after_space text).len} #{(longer "four" "seven").len}"
+  let lists = ["a", "bc"].map (fun word -> word.bytes.clone)
+  print "#{lists:?}"
+  let words = ["one", "three"]
+  let lent = words.map .bytes
+  print "#{lent[1].len} #{lent.map .len |> .sum}"
+
+  for part in "a bcd".words
+    print "#{part.bytes:?}"
+
+  let found = if text.len > 3 then text.bytes else "none".bytes
+  print found.len
+  match text.bytes with
+    | [104, .., last] -> print last
+    | _ -> print "no"

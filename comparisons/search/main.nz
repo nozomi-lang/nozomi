@@ -131,7 +131,7 @@ let each_match (text: &String) pattern (found: &Line -> bool) =
 
 /// A line of a file. `end` is where its line break is.
 struct Line
-  bytes: Vector<u8>
+  bytes: &Vector<u8>
   number: usize
   start: usize
   end: usize

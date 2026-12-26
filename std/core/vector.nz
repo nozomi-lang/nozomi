@@ -40,6 +40,12 @@ impl Vector<T>
     // SAFETY: the slot was filled, and `count` no longer covers it.
     Some (unsafe self.block.take self.count)
 
+  /// An item, also one of a literal, where the Block has the size 0.
+  unsafe let at &self (i: usize) : &T =
+    Intrinsics.debug_check (i < self.count)
+    // SAFETY: every slot below `count` is filled, and the borrow can't outlive the Vector.
+    unsafe &*(self.block.slots.add i)
+
   /// The caller checks that `i` is at most `len`.
   unsafe let insert &mut self i item =
     self.reserve 1
@@ -119,7 +125,7 @@ impl<T: Clone> Vector<T>
 
     for i in start..end
       // SAFETY: the item is there, and `part` has an empty slot for it.
-      unsafe part.block.write (i - start) (self.block.at i).clone
+      unsafe part.block.write (i - start) (self.at i).clone
 
     part.count = end - start
     part
@@ -148,7 +154,7 @@ impl<T: Eq> Vector<T>
   let contains &self (item: &T) =
     for i in 0..self.count
       // SAFETY: every slot below `count` is filled.
-      return true if (unsafe self.block.at i) == item
+      return true if (unsafe self.at i) == item
 
     false
 

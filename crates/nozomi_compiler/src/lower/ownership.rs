@@ -93,6 +93,7 @@ impl<'a> Lowerer<'a> {
 
         let in_vector = matches!(e.kind, Kind::Index(..)) || is_part(e);
         let is_written = root(place).is_some_and(is_written);
+        let called = called(e);
         let is_named = root(place).and_then(source_name).is_some();
         let name = root(place).map_or("this value".into(), shown);
         let is_dyn_value = matches!(&place.ty, Ty::Named(n, _) if is_dyn(n));
@@ -138,12 +139,13 @@ impl<'a> Lowerer<'a> {
             return;
         }
 
-        err.fix = Fix::insert(Applies::Maybe, place.span.end, ".clone").filter(|_| is_written);
+        let can_follow = is_written || called.is_some_and(is_bytes_of_name);
+        err.fix = Fix::insert(Applies::Maybe, place.span.end, ".clone").filter(|_| can_follow);
         let help = if in_vector {
             "borrow it with `&` where a borrow is enough, or copy it with `.clone`"
         } else if lent_from.is_some() {
             "copy it with `.clone`, or take the value with `move` in the `match` or `for` that borrows it"
-        } else if is_written {
+        } else if is_written || called.is_some_and(is_call_written) {
             "copy it with `.clone`"
         } else {
             err.help = Some("copy it in a closure that names it, as in `fun x -> f x.clone`".into());
@@ -281,7 +283,8 @@ impl<'a> Lowerer<'a> {
         e.help = Some(if is_stored {
             "to change the value, store a `&mut` borrow of it instead, as in `[&mut a]`".into()
         } else {
-            "borrow it mutably: `for mut`, `match &mut` or a `&mut` parameter".into()
+            "borrow it mutably: `for mut`, `match &mut` or a `&mut` parameter, or change a copy made with `.clone`"
+                .into()
         });
     }
 
@@ -525,4 +528,25 @@ fn behind_shared(e: &Expr) -> Option<&Expr> {
         Kind::Deref(b) => behind_shared(b),
         _ => None,
     }
+}
+
+/// The call that gave the borrow which `e` is behind.
+fn called(e: &Expr) -> Option<&Expr> {
+    match &e.kind {
+        Kind::Field(b, ..) | Kind::Deref(b) => called(b),
+        Kind::Call(..) => Some(e),
+        _ => None,
+    }
+}
+
+/// Can the program write something behind this call? In `xs.map .bytes`, it can't.
+fn is_call_written(call: &Expr) -> bool {
+    let Kind::Call(_, xs) = &call.kind else { return false };
+    xs.iter().all(|x| root(x).is_none_or(is_written))
+}
+
+/// Is it `text.bytes`, and not `String.bytes text`?
+fn is_bytes_of_name(call: &Expr) -> bool {
+    let Kind::Call(name, xs) = &call.kind else { return false };
+    name == "string_bytes" && is_call_written(call) && xs[0].span.start == call.span.start
 }

@@ -1,0 +1,31 @@
+/// `text.bytes` is a borrow, so what keeps or changes the bytes needs a copy.
+struct Kept
+  all: Vector<u8>
+
+let keep (all: Vector<u8>) = Kept { all }
+
+let made (n: u32) : &Vector<u8> =
+  let text = "number #{n}"
+  text.bytes
+
+let inferred (n: u32) =
+  let text = "number #{n}"
+  text.bytes
+
+let read_only () =
+  let text = "a"
+  let mut bytes = text.bytes
+  bytes.push 1
+
+let main () =
+  print (made 1).len
+  print (inferred 1).len
+  read_only
+  let there = "one"
+  let kept = Kept { all: there.bytes }
+  let given = keep there.bytes
+  let mut changed: Vector<u8> = there.bytes
+  let named: Vector<u8> = String.bytes there
+  let mut lists: Vector<Vector<u8>> = []
+  lists.push there.bytes
+  let copies: Vector<Vector<u8>> = ["a", "b"].map .bytes

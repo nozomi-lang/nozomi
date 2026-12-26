@@ -1,0 +1,9 @@
+7: error[borrow-outlives-value]: `made` returns a borrow, but none of its parameters is one
+13: error[move-out-of-borrow]: this value is borrowed here, so it can't be moved
+18: error[not-mutable]: `bytes` is a read-only borrow, so it can't be changed
+25: error[move-out-of-borrow]: this value is borrowed here, so it can't be moved
+26: error[move-out-of-borrow]: this value is borrowed here, so it can't be moved
+27: error[move-out-of-borrow]: this value is borrowed here, so it can't be moved
+28: error[move-out-of-borrow]: this value is borrowed here, so it can't be moved
+30: error[move-out-of-borrow]: this value is borrowed here, so it can't be moved
+31: error[move-out-of-borrow]: this holds borrowed values, but owned ones are needed here

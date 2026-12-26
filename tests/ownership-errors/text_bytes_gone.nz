@@ -1,0 +1,41 @@
+/// The bytes of a text are gone when it is, and it can't change while they are in use.
+let trimmed (text: &String) : &Vector<u8> =
+  let short = text.trim
+  short.bytes
+
+let shout (text: &mut String) (bytes: &Vector<u8>) = text.push (char.from bytes[0])
+
+let main () =
+  print (trimmed " a ").len
+  let mut text = "one"
+  let grown = text.bytes
+  text.push '!'
+  print grown.len
+
+  let replaced = text.bytes
+  text = "two"
+  print replaced.len
+
+  let moved = text.bytes
+  let there = text
+  print moved.len
+
+  let mut longest = there.bytes
+  if there.len < 9 then
+    let other = "#{there} and more"
+    longest = other.bytes
+  print longest.len
+
+  let gone = "#{there}!".bytes
+  print gone.len
+
+  let mut both = "a"
+  shout (&mut both) both.bytes
+
+  for byte in both.bytes
+    both.push (char.from byte)
+
+  let mut last = "none".bytes
+  for word in "a b".words
+    last = word.bytes
+  print last.len

@@ -272,24 +272,36 @@ pub enum Func<'a> {
     Compose(Value<'a>, Value<'a>),
 }
 
-pub enum Text {
-    Whole(RefCell<String>),
-    Part(Rc<Text>, Span),
+pub enum Text<'a> {
+    /// The second one is its `.bytes` as a list, once the program asked for them.
+    Whole(RefCell<String>, RefCell<Option<Value<'a>>>),
+    Part(Rc<Text<'a>>, Span),
 }
 
-impl Text {
+impl<'a> Text<'a> {
     pub fn borrow(&self) -> std::cell::Ref<'_, str> {
         use std::cell::Ref;
 
         match self {
-            Self::Whole(s) => Ref::map(s.borrow(), String::as_str),
+            Self::Whole(s, _) => Ref::map(s.borrow(), String::as_str),
             Self::Part(text, range) => Ref::map(text.borrow(), |s| &s[range.clone()]),
         }
     }
 
     pub fn borrow_mut(&self) -> std::cell::RefMut<'_, String> {
-        let Self::Whole(s) = self else { unreachable!("a borrowed text is read only") };
+        let Self::Whole(s, bytes) = self else { unreachable!("a borrowed text is read only") };
+        bytes.take();
         s.borrow_mut()
+    }
+
+    /// The program only borrows them, so all can share one list until the text changes.
+    pub fn bytes(&self) -> Value<'a> {
+        let list = || Value::list(self.borrow().bytes().map(|b| Value::Int(b.into())).collect());
+
+        match self {
+            Self::Whole(_, bytes) => bytes.borrow_mut().get_or_insert_with(list).clone(),
+            Self::Part(..) => list(),
+        }
     }
 }
 
@@ -305,7 +317,7 @@ pub enum Value<'a> {
     /// An `f32`.
     Single(f32),
     Char(char),
-    Str(Rc<Text>),
+    Str(Rc<Text<'a>>),
     Tuple(Rc<RefCell<Vec<Value<'a>>>>),
     /// `Vector`, arrays and slices.
     List(Rc<RefCell<Vec<Value<'a>>>>),
@@ -396,7 +408,7 @@ impl<'a> MapData<'a> {
 
 impl<'a> Value<'a> {
     pub fn str(s: impl Into<String>) -> Self {
-        Value::Str(Rc::new(Text::Whole(RefCell::new(s.into()))))
+        Value::Str(Rc::new(Text::Whole(RefCell::new(s.into()), RefCell::default())))
     }
     pub fn list(items: Vec<Value<'a>>) -> Self {
         Value::List(Rc::new(RefCell::new(items)))

@@ -5,7 +5,7 @@ impl Display for Problem
   let fmt &self = "line #{self.line}: #{self.message}"
 
 let parse text =
-  let mut reader = Reader { bytes: text.bytes, text, at: 0 }
+  let mut reader = Reader { bytes: text.bytes, text: &text, at: 0 }
   let value = try reader.value
   reader.skip_space
   fail reader.problem "there is more text after the value" if reader.at < reader.bytes.len
@@ -125,8 +125,8 @@ let is_plain (text: &String) =
 
 /// The JSON and how far it was read.
 struct Reader
-  text: String
-  bytes: Vector<u8>
+  text: &String
+  bytes: &Vector<u8>
   at: usize
 
 impl Reader

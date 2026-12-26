@@ -841,7 +841,7 @@ pub(super) fn builtin_method(key: &str, name: &str) -> Option<&'static str> {
         ("String", "lower" | "upper" | "trim" | "trim_start" | "trim_end" | "clone" | "share") => "String -> String",
         ("String", "lines" | "words") => "String -> Vector<String>",
         ("String", "chars") => "String -> Vector<char>",
-        ("String", "bytes") => "String -> Vector<u8>",
+        ("String", "bytes") => "String -> &Vector<u8>",
         ("String", "parse") => "String -> Result<N, String>",
         ("String", "push_str") => "String -> String -> ()",
         ("String", "push") => "String -> char -> ()",

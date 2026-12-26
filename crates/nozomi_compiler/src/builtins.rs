@@ -943,7 +943,10 @@ pub fn call<'a>(
         "str.lines" => Ok(Value::list(as_str(&r, span)?.lines().map(Value::str).collect())),
         "str.words" => Ok(Value::list(as_str(&r, span)?.split_whitespace().map(Value::str).collect())),
         "str.chars" => Ok(Value::list(as_str(&r, span)?.chars().map(Value::Char).collect())),
-        "str.bytes" => Ok(Value::list(as_str(&r, span)?.bytes().map(|b| Value::Int(b as i64)).collect())),
+        "str.bytes" => {
+            let Value::Str(s) = &r else { return err(span, "expected a String") };
+            Ok(s.bytes())
+        }
         "str.parse" => {
             let s = as_str(&r, span)?;
             let t = s.trim();

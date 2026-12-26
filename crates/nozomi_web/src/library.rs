@@ -75,6 +75,11 @@ fn read(module: &LibraryModule) -> (String, Vec<Item>) {
 
         about.get_or_insert_default();
 
+        // Only the library itself can call it.
+        if code.starts_with("package val ") {
+            continue;
+        }
+
         if let Some(implemented) = code.strip_prefix("impl ") {
             let name = word(implemented.rsplit(" for ").next().unwrap_or_default());
             of = items.iter().position(|i| i.kind == "type" && i.name == name);

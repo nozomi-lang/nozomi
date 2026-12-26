@@ -9,6 +9,9 @@ struct Block<T>
 impl Block<T>
   val new : usize -> Self
   val len : &self -> usize
+  /// Where the slots start. The Block of a literal has the size 0, because nobody may
+  /// free it, so only who uses it knows how many there are.
+  package val slots : &self -> *mut T
   /// Fills a slot. What was in it isn't dropped.
   unsafe val write : &mut self -> usize -> T -> ()
   /// Moves an item out and leaves its slot empty.

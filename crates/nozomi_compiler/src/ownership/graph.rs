@@ -231,6 +231,8 @@ pub struct Node {
     /// Is it the borrow of something that has to stay as it is while the rest of a call, or
     /// its index, is worked out?
     pub lent: Option<Lent>,
+    /// Is it the borrow of a text that `text.bytes` makes?
+    pub is_of_bytes: bool,
     pub act: Act,
     pub span: Span,
     pub next: Vec<usize>,
@@ -500,6 +502,7 @@ impl Builder<'_> {
             is_capture: false,
             is_for_later: false,
             lent: None,
+            is_of_bytes: false,
             act,
             span,
             next,
@@ -1536,6 +1539,11 @@ impl Builder<'_> {
                 node.is_for_later |= matches!(node.act, Act::Borrow { to, .. } if from.contains(&From::Same(to)));
             }
 
+            if name == "string_bytes" {
+                let borrow = b.nodes[first..].iter_mut().rfind(|n| matches!(n.act, Act::Borrow { .. }));
+                borrow.into_iter().for_each(|n| n.is_of_bytes = true);
+            }
+
             Some(if is_generic { b.held(from, &e.span) } else { b.made(from, &e.ty, &e.span) })
         })
     }
@@ -1875,7 +1883,8 @@ impl Builder<'_> {
                 act => act.clone(),
             };
 
-            let (span, is_call, is_for_later) = (node.span.clone(), node.is_call, node.is_for_later);
+            let (span, is_call) = (node.span.clone(), node.is_call);
+            let (is_for_later, is_of_bytes) = (node.is_for_later, node.is_of_bytes);
             self.nodes.push(Node {
                 clone_until: None,
                 is_inside: true,
@@ -1883,6 +1892,7 @@ impl Builder<'_> {
                 is_capture: false,
                 is_for_later,
                 lent: None,
+                is_of_bytes,
                 act,
                 span,
                 next,

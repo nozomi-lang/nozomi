@@ -1,0 +1,9 @@
+/// Two borrows of the bytes of a text lead to the same memory, which is its own.
+let place (bytes: &Vector<u8>) = Ptr.from_ref bytes[0]
+
+let main () =
+  let text = "one two".repeat 3
+  let (a, b) = (text.bytes, text.bytes)
+  print "#{place a == place b} #{place a == place text.bytes.clone}"
+  let moved = text
+  print "#{moved.bytes.len}"

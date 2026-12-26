@@ -74,7 +74,7 @@ let async serve_conn (socket: Net.TcpStream) : Result<(), Net.Error> =
         else
           let head = "HTTP/1.1 200 OK\r\nContent-Length: #{body_len}\r\nConnection: keep-alive\r\n\r\n"
           response.clear
-          response.extend head.bytes
+          response.extend head.bytes.clone
           append_slice (&mut response) pending h_end total_len
           try await socket.write response
           consume (&mut pending) total_len

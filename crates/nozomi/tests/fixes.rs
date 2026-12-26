@@ -344,6 +344,23 @@ fn a_value_that_cant_be_moved_out_has_a_copy_only_if_there_is_one() {
     assert!(lines[3].contains("it can't be copied: borrow it with `&`") && !lines[3].contains("\"fix\":{"), "{out}");
 }
 
+/// `text.bytes` is only lent, so each error about it has to say how to get a copy.
+#[test]
+fn bytes_that_a_program_keeps_need_a_copy() {
+    for (name, count) in [("text_bytes_gone", 9), ("text_bytes_kept", 9)] {
+        let path = format!("{}/../../tests/ownership-errors/{name}.nz", env!("CARGO_MANIFEST_DIR"));
+        let (_, out, _) = nozomi(&["check", "--json", &path]);
+        assert_eq!(out.lines().count(), count, "{out}");
+        let without: Vec<&str> = out.lines().filter(|l| !l.contains(".clone")).collect();
+        assert!(without.is_empty(), "{}", without.join("\n"));
+    }
+
+    let path = file("bytes", "let main () =\n  let text = \"a\"\n  let mut all = [text.bytes.clone]\n  all.push text.bytes\n  print all.len\n");
+    let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    let (_, out, _) = nozomi(&["check", "--json", path.to_str().unwrap()]);
+    assert!(!is_good && out.contains("\"new\":\".clone\""), "{err}{out}");
+}
+
 /// Where a place can get another value, the help says how to take the old one.
 #[test]
 fn a_value_behind_a_mut_borrow_can_be_replaced() {

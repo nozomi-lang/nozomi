@@ -15,10 +15,7 @@ impl String
 
   let len &self = self.utf8.len
   let is_empty &self = self.utf8.is_empty
-  let bytes &self =
-    let mut bytes: Vector<u8> = Vector.with_capacity self.len
-    bytes.append self.utf8 0 self.len
-    bytes
+  let bytes &self : &Vector<u8> = &self.utf8
 
   /// Moves to new memory with room for this many more bytes. The size at least
   /// doubles, so adding a little at a time stays cheap.

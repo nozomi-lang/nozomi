@@ -370,7 +370,10 @@ impl<'a> Lowerer<'a> {
         if matches!(&ret, Ty::Ref(_) | Ty::RefMut(_)) && !params.iter().any(|t| self.holds(t)) {
             let message = format!("`{}` returns a borrow, but none of its parameters is one", def.name);
             let e = self.error("borrow-outlives-value", &def.span, message);
-            e.help = Some("return the value itself: what a function makes is gone when it ends".into());
+            e.help = Some(
+                "return the value itself, or a copy made with `.clone`: what a function makes is gone when it ends"
+                    .into(),
+            );
         }
 
         if let Some(t) = params.iter().chain([&ret]).find(|t| has_unnamed(t)) {

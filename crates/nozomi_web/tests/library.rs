@@ -186,7 +186,10 @@ fn every_item_of_an_interface_is_there() {
                 Stmt::Val(_) => vals += 1,
                 Stmt::Struct(s) => (types, parts) = (types + 1, parts + s.fields.len()),
                 Stmt::Enum(e) => (types, parts) = (types + 1, parts + e.variants.len()),
-                Stmt::Impl(d) => vals += d.items.iter().filter(|i| matches!(i, Stmt::Val(_))).count(),
+                // A program can't call what is only for the library.
+                Stmt::Impl(d) => {
+                    vals += d.items.iter().filter(|i| matches!(i, Stmt::Val(v) if !v.in_package)).count();
+                }
                 Stmt::Trait(t) => {
                     let methods = t.items.iter().filter(|i| matches!(i, Stmt::Val(_))).count();
                     (types, vals) = (types + 1 + t.items.len() - methods, vals + methods);
@@ -200,6 +203,9 @@ fn every_item_of_an_interface_is_there() {
         assert_eq!(count(found, &["type", "trait"]), types, "{name}");
         assert_eq!(count(found, &["field", "variant"]), parts, "{name}");
     }
+
+    let block = named(items(module(&data, "Block")), "Block");
+    assert!(items(block).iter().all(|i| !["slots", "package"].contains(&string(i, "name"))));
 }
 
 #[test]

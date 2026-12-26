@@ -1138,6 +1138,9 @@ impl<'a> Flow<'a> {
             e.message =
                 format!("Rust gets a copy of this `{}`, which doesn't live long enough for this borrow", local.ty);
             e.help = Some("use the result in the same statement, and keep only a `.clone` of what is in it".into());
+        } else if self.nodes[borrow].is_of_bytes {
+            let or_name = if local.name.is_none() { ", or give the text a name first" } else { "" };
+            e.help = Some(format!("the bytes are gone when the text is: copy them with `.clone`{or_name}"));
         } else if local.name.is_none() {
             e.help = Some("give the value a name first, in a `let` of its own".into());
 

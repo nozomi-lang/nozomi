@@ -37,6 +37,8 @@ struct Holder
   bag: Bag
 
 let empty (xs: &mut Vector<u32>) = xs.clear
+let cut (text: &mut String) =
+  text = \"a\"
 let empty_and_give (xs: &mut Vector<u32>) (n: usize) =
   xs.clear
   n
@@ -532,6 +534,36 @@ let show = fun (k: usize) ->
 show one
 show one",
     ),
+    (
+        "the bytes of a text that gets shorter",
+        "let mut text = \"four\"
+for i in 0..text.len
+  text = \"a\"
+  print text.bytes[i]",
+    ),
+    (
+        "the bytes of a text that is given as `&mut`",
+        "let mut text = \"four\"
+let n = text.len
+cut &mut text
+print text.bytes[n - 1]",
+    ),
+    (
+        "the bytes of another text",
+        "let (long, short) = (\"four\", \"a\")
+let mut bytes = long.bytes
+for i in 0..bytes.len
+  bytes = short.bytes
+  print bytes[i]",
+    ),
+    (
+        "the bytes of another text, by the length of the first",
+        "let (long, short) = (\"four\", \"a\")
+let mut text = &long
+for i in 0..text.len
+  text = &short
+  print text.bytes[i]",
+    ),
 ];
 
 fn indented(text: &str, by: usize) -> String {
@@ -696,6 +728,21 @@ for i in 0..part.len
         "the other list changes",
         "for i in 0..xs.len
   ys.push xs[i]",
+    ),
+    (
+        "the bytes of a text",
+        "let text = \"four\"
+let bytes = text.bytes
+for i in 0..bytes.len
+  print bytes[i]",
+    ),
+    (
+        "the bytes of a text, asked for each time",
+        "let text = \"four\"
+for i in 0..text.len
+  print text.bytes[i]
+for i in 0..text.bytes.len
+  print text.bytes[i]",
     ),
 ];
 

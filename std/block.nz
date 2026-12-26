@@ -6,6 +6,7 @@ impl Block<T>
   let new size = Self { start: Intrinsics.alloc size, size }
 
   let len &self = self.size
+  let slots &self = self.start
 
   unsafe let write &mut self i item =
     Intrinsics.debug_check (i < self.size)

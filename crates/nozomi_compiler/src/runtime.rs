@@ -836,7 +836,6 @@ const fn with_room(start: *mut u8, len: usize, room: usize) -> String {
 /// The parts of a String for a loop, which come one at a time and stay where
 /// they are.
 pub fn string_each_char(text: &String) -> impl DoubleEndedIterator<Item = char> + '_ { text.as_str().chars() }
-pub fn string_each_byte(text: &String) -> impl DoubleEndedIterator<Item = u8> + '_ { text.f_utf8.iter().copied() }
 pub fn string_each_word(text: &String) -> impl Iterator<Item = Lent<'_, String>> {
     let mut at = 0;
     std::iter::from_fn(move || {

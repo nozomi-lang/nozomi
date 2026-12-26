@@ -58,8 +58,7 @@ difference that is smaller than the noise isn't called one.
 - **The log** is one file, and all three tools search a file with one thread. So more
   threads change nothing there.
 - **In the log, `ripgrep` is faster**, by up to 1.74x. It reads a file in small parts, and
-  Nozomi can only read all of it. The tool also has to copy the text once to look at its
-  bytes.
+  Nozomi can only read all of it.
 - **In the folder** the two are close, since most of the time goes into opening files. More
   threads make both a little slower on this computer.
 - **`ripgrep` needs 7 MB of memory**, and Nozomi up to 199 MB, for the same reasons.

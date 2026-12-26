@@ -112,6 +112,8 @@ fn path(place: &Expr) -> Option<String> {
         Kind::Field(of, name) => Some(format!("{}.{name}", path(of)?)),
         Kind::Copy(x) | Kind::Ref(x) => path(x),
         Kind::Deref(x) if matches!(x.ty, Ty::Ref(_) | Ty::RefMut(_)) => path(x),
+        // `text.bytes`
+        Kind::Call(name, xs) if name == "string_bytes" => Some(format!("{}.utf8", path(&xs[0])?)),
         _ => None,
     }
 }

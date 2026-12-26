@@ -360,6 +360,8 @@ differences:
   `for order in self.orders`, `self.note "…"` can change `self.log`.
 - `for x in xs` borrows. `for x in move xs` takes the items out.
 - Text in quotes is a `String`, and there is no `&str`.
+- `text.bytes` is a borrow of the bytes in `text`, so it copies nothing. To keep or change
+  them, or to change the text meanwhile, copy them: `text.bytes.clone`.
 - `xs[i]` stops the program when `i` doesn't exist; `xs.get i` gives an Option.
 - `xs[2..5]` is a place inside `xs`: `sum xs[2..5]` and `let part = &xs[2..5]` copy
   nothing. A part can only be read, and needs a name to be kept in something. A future

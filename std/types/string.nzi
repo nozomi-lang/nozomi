@@ -29,8 +29,9 @@ impl String
 
   /// The characters.
   val chars : &self -> Vector<char>
-  /// The bytes.
-  val bytes : &self -> Vector<u8>
+  /// The bytes it is made of, without a copy. To keep or change them, use
+  /// `text.bytes.clone`.
+  val bytes : &self -> &Vector<u8>
   /// The parts between spaces and line breaks, without empty ones.
   val words : &self -> Vector<String>
   /// The lines, without their line breaks.
