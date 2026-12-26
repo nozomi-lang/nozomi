@@ -411,9 +411,10 @@ let main () =
 ```
 
 `map[key] += 1` starts at 0, `map[key].push x` at an empty Vector, and
-`map[key] = x` puts something in. Reading is `map.get key`, which gives an Option. To
-change what is there, write `if let Some p = map.get_mut key then p.score += 1`: it adds
-no key, and nothing else can use the map until the last use of `p`.
+`map[key] = x` puts something in. The key is worked out before `x`, and so is the index
+in `xs[i] = x`. Reading is `map.get key`, which gives an Option. To change what is there,
+write `if let Some p = map.get_mut key then p.score += 1`: it adds no key, and nothing
+else can use the map until the last use of `p`.
 
 What a borrow holds can't be given away: `pairs.map fun p -> p.1.clone`, and
 `self.names.first.unwrap.clone`. A value that you go on using after passing it to

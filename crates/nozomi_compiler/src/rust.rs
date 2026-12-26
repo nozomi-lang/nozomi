@@ -2043,6 +2043,8 @@ impl{args} nz::Show for {name}{args} {{
                     }
                 }
             }
+            // The Vector is only there for the ownership check.
+            Kind::Std("index.first", xs) => self.expr(&xs[1]),
             Kind::Std(n, xs) => self.std(n, xs, e),
             Kind::Limit(n) => match &e.ty {
                 Ty::Float(t) => put!(self, "std::{t}::consts::{n}"),
@@ -2726,7 +2728,7 @@ fn is_variable(e: &Expr) -> bool {
     }
 }
 /// Can this item be looked at once more than the program does it?
-fn is_checkable(item: &Expr) -> bool {
+pub(crate) fn is_checkable(item: &Expr) -> bool {
     match &item.kind {
         Kind::Local(_) => true,
         Kind::Index(x, _) => x.ty != Ty::hidden() && is_checkable(x),

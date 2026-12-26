@@ -1,0 +1,106 @@
+// In `place = value`, the indices of the place come first, then the value, and only then the
+// place. A Map comes before its key.
+use Nozomi.Pool
+use Nozomi.SortedMap
+
+struct Row
+  cells: Vector<u32>
+  ages: Map<u32, u32>
+
+struct Home
+  ages: Map<u32, u32>
+  sizes: Vector<u32>
+  rows: Vector<Row>
+
+let say (n: u32) : u32 =
+  print "say #{n}"
+  n
+
+let at (n: usize) : usize =
+  print "at #{n}"
+  n
+
+let grow (n: &mut u32) : u32 =
+  n += 10
+  1
+
+let step (i: &mut usize) : u32 =
+  i += 1
+  8
+
+let longer (name: &mut String) : u32 =
+  name.push '!'
+  3
+
+let renew (rows: &mut Vector<Row>) : u32 =
+  rows.insert 0 (Row { cells: [0, 0], ages: Map.new })
+  5
+
+let next (id: &mut Id<u32>) (other: Id<u32>) : u32 =
+  id = other
+  6
+
+let first (rows: &mut Vector<Row>) : &mut Row =
+  print "first"
+  &mut rows[0]
+
+impl Home
+  let fill &mut self =
+    self.ages[say 1] = say 2
+    self.sizes[at 0] = say 3
+
+let main () =
+  let mut n: u32 = 1
+  let mut ages: Map<u32, u32> = Map.new
+  ages[n] = grow &mut n
+  ages[say 3] = say 4
+  ages[say 3] = say 5
+  print "#{ages:?}"
+
+  let mut name = "ann"
+  let mut sizes: Map<String, u32> = Map.new
+  sizes[name.clone] = longer &mut name
+  print "#{name} #{sizes:?}"
+
+  let mut sorted: SortedMap<u32, u32> = SortedMap.new
+  sorted[say 5] = say 6
+  print "#{sorted.get 5:?}"
+
+  let mut i: usize = 0
+  let mut xs: Vector<u32> = [1, 2, 3]
+  xs[i] = step &mut i
+  xs[at 2] = say 9
+  xs[xs.len - 1] = grow &mut n
+  print "#{xs:?} #{i}"
+  let mut table: Vector<Vector<u32>> = [[1, 2], [3, 4]]
+  table[at 1][at 0] = say 7
+  table[i][i - 1] = step &mut i
+  print "#{table:?} #{i}"
+
+  let mut home = Home { ages: Map.new, sizes: [0], rows: [Row { cells: [1, 2], ages: Map.new }] }
+  home.fill
+  home.rows[at 0].cells[at 1] = say 4
+  home.rows[at 0].ages[say 1] = say 4
+  home.rows[at 0].cells = [say 6, say 7]
+  home.rows[0].cells[0] = renew &mut home.rows
+  print "#{home.ages:?} #{home.sizes:?}"
+  for row in &home.rows
+    print "#{row.cells:?} #{row.ages:?}"
+
+  (first &mut home.rows).cells[at 0] = say 1
+  (first &mut home.rows).ages[say 0] = say 2
+  let last = [home.rows.len]
+  home.rows[last[0] - 1].cells = last.map u32.truncate_from
+
+  // The value may be what the index comes from.
+  let word = "b"
+  let mut words = ["a", "bb"]
+  words[word.len] = word
+  print "#{words:?}"
+
+  let mut pool: Pool<u32> = Pool.new
+  let a = pool.add 1
+  let b = pool.add 2
+  let mut id = a
+  pool[id] = next (&mut id) b
+  print "#{pool[a]} #{pool[b]}"

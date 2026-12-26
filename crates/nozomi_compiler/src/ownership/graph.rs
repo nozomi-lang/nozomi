@@ -913,6 +913,13 @@ impl Builder<'_> {
 
                 Some(value)
             }
+            // The index of a place that a value goes into later.
+            Kind::Std("index.first", xs) => {
+                let Kind::Ref(of) = &xs[0].kind else { unreachable!("a borrow") };
+                let place = self.place(of);
+                self.index(&place, &xs[1], &of.span);
+                None
+            }
             Kind::Std(name, xs) => self.std(name, xs, e),
             Kind::Closure { params, body, moves } => Some(self.closure(params, body, *moves, false, span)),
             Kind::Await(x) => {

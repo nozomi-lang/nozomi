@@ -1,0 +1,1 @@
+8: error[borrow-conflict]: `i` is still borrowed with `&mut`, so it can't be used here

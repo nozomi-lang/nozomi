@@ -108,6 +108,7 @@ pub struct Interp<'a> {
     pub doubles: HashSet<Span>,
     variant_enums: HashMap<Span, String>,
     map_entries: HashMap<Span, String>,
+    map_targets: HashSet<Span>,
     main_types: Vec<Ty>,
     /// What the function that just returned left in its receiver and its
     /// parameters, if it borrows any of them with `&mut`.
@@ -165,6 +166,7 @@ pub fn run_in(world: World, file: &File, start: &str, facts: crate::check::Facts
     it.main_types = facts.main;
     it.variant_enums = facts.variants;
     it.map_entries = facts.map_entries;
+    it.map_targets = facts.map_targets;
     let result = it.run_file(file, start);
     it.flush();
     (result, it.world.out)
@@ -189,6 +191,7 @@ impl<'a> Interp<'a> {
             doubles: HashSet::new(),
             variant_enums: HashMap::new(),
             map_entries: HashMap::new(),
+            map_targets: HashSet::new(),
             main_types: Vec::new(),
             lent: Lent::default(),
             wants_steps: false,
@@ -531,8 +534,12 @@ impl<'a> Interp<'a> {
             }
             Stmt::Type(_) | Stmt::Decl { .. } | Stmt::Mod { .. } | Stmt::Use { .. } | Stmt::Val(_) => Ok(()),
             Stmt::Assign { target, op, value, span } => {
+                if op.is_none() && has_index(target) {
+                    return self.assign_in_order(target, value, env, span);
+                }
+
                 let rhs = self.eval(value, env)?.copied();
-                self.assign(target, *op, rhs, env, span)
+                self.assign(target, *op, rhs, None, env, span)
             }
             // `par for` may run its items in any order, so in order is fine.
             Stmt::For { par, mutable, pat, iter, body, span } => {
@@ -779,7 +786,62 @@ impl<'a> Interp<'a> {
         }
     }
 
-    fn assign(&mut self, target: &'a Expr, op: Option<BinOp>, rhs: Value<'a>, env: &Env<'a>, span: &Span) -> R<'a, ()> {
+    /// `place = value`, where the place has an index. As in a built program, its indices come
+    /// first, then the value, and only then the place. A Map comes before its key.
+    fn assign_in_order(&mut self, target: &'a Expr, value: &'a Expr, env: &Env<'a>, span: &Span) -> R<'a, ()> {
+        let (base, idx) = match &target.kind {
+            ExprKind::Index(base, idx) => (base, Some(idx)),
+            ExprKind::Field(base, _) => (base, None),
+            ExprKind::Ref { expr, .. } | ExprKind::Unsafe(expr) => return self.assign_in_order(expr, value, env, span),
+            _ => unreachable!("it has an index"),
+        };
+
+        // Nobody can tell when a variable is read, so that needs no look at its type.
+        let is_map = !is_variable(base, env) && self.map_targets.contains(&target.span);
+
+        if let Some(idx) = idx.filter(|_| is_map || !has_index(base)) {
+            let map = if is_map { Some(self.eval(base, env)?) } else { None };
+            // The value may change the variable that the index came from.
+            let index = self.eval(idx, env)?.deep_clone();
+            let new = self.eval(value, env)?.copied();
+            let of = map.map_or_else(|| self.eval(base, env), Ok)?;
+            return self.assign(target, None, new, Some((of, index)), env, span);
+        }
+
+        let mut path = Path::default();
+        self.indices(target, env, &mut path.indices)?;
+        let new = self.eval(value, env)?.copied();
+        let (of, _) = self.follow(base, env, &mut path)?;
+        let index = path.indices.pop().unwrap_or(Value::Unit);
+        self.assign(target, None, new, Some((of, index)), env, span)
+    }
+
+    /// The indices that `follow` passes on its way to a place, from left to right.
+    fn indices(&mut self, place: &'a Expr, env: &Env<'a>, all: &mut Vec<Value<'a>>) -> R<'a, ()> {
+        match &place.kind {
+            ExprKind::Field(base, _) | ExprKind::Ref { expr: base, .. } | ExprKind::Unsafe(base) => {
+                self.indices(base, env, all)
+            }
+            ExprKind::Index(base, idx) if !matches!(idx.kind, ExprKind::Range { .. }) => {
+                self.indices(base, env, all)?;
+                all.push(self.eval(idx, env)?.deep_clone());
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// `target op= rhs`. `found` has what the target is a part of, and its index, if they
+    /// are known already.
+    fn assign(
+        &mut self,
+        target: &'a Expr,
+        op: Option<BinOp>,
+        rhs: Value<'a>,
+        found: Option<(Value<'a>, Value<'a>)>,
+        env: &Env<'a>,
+        span: &Span,
+    ) -> R<'a, ()> {
         let combine = |this: &mut Self, old: Value<'a>| -> R<'a, Value<'a>> {
             match op {
                 None => Ok(rhs.clone()),
@@ -795,7 +857,10 @@ impl<'a> Interp<'a> {
                 Ok(())
             }
             ExprKind::Field(base, field) => {
-                let b = self.eval(base, env)?;
+                let b = match found {
+                    Some((b, _)) => b,
+                    None => self.eval(base, env)?,
+                };
 
                 match &b {
                     Value::Struct(o) => {
@@ -829,8 +894,10 @@ impl<'a> Interp<'a> {
                 }
             }
             ExprKind::Index(base, idx) => {
-                let b = self.eval(base, env)?;
-                let i = self.eval(idx, env)?;
+                let (b, i) = match found {
+                    Some(found) => found,
+                    None => (self.eval(base, env)?, self.eval(idx, env)?),
+                };
 
                 match &b {
                     Value::List(list) => {
@@ -879,7 +946,7 @@ impl<'a> Interp<'a> {
                 let p = self.eval(inner, env)?;
 
                 if !matches!(p, Value::Ptr(..)) {
-                    return self.assign(inner, op, rhs, env, span);
+                    return self.assign(inner, op, rhs, None, env, span);
                 }
 
                 let new = combine(self, builtins::read_slot(&p, span)?)?;
@@ -894,12 +961,12 @@ impl<'a> Interp<'a> {
                 }
 
                 if !old.replace(&rhs) {
-                    return self.assign(inner, op, rhs, env, span);
+                    return self.assign(inner, op, rhs, None, env, span);
                 }
 
                 Ok(())
             }
-            ExprKind::Ref { expr: inner, .. } | ExprKind::Unsafe(inner) => self.assign(inner, op, rhs, env, span),
+            ExprKind::Ref { expr: inner, .. } | ExprKind::Unsafe(inner) => self.assign(inner, op, rhs, None, env, span),
             _ => err(&target.span, "this can't be assigned to"),
         }
     }
@@ -1952,10 +2019,13 @@ impl<'a> Interp<'a> {
     /// `locate`, which works out each index of the path only the first time.
     fn follow(&mut self, e: &'a Expr, env: &Env<'a>, path: &mut Path<'a>) -> R<'a, (Value<'a>, Option<Slot<'a>>)> {
         match &e.kind {
-            ExprKind::Name(n) if env.lookup(n).is_some() => {
-                let at = env.lookup(n).expect("it is there");
-                Ok((at.get(), Some(at)))
-            }
+            ExprKind::Name(n) => match env.lookup(n).map(|at| (at.get(), at)) {
+                Some((v, at)) if !matches!(v, Value::Func(_)) => Ok((v, Some(at))),
+                _ => {
+                    path.has_call = true;
+                    self.locate(e, env)
+                }
+            },
             ExprKind::Field(base, name) => {
                 let (b, at) = self.follow(base, env, path)?;
 
@@ -2842,6 +2912,20 @@ fn alias<'a, 'p>(pat: &'p Pat, at: Option<Slot<'a>>) -> Option<(&'p str, Slot<'a
     match &pat.kind {
         PatKind::Bind { name, mutable: false } => Some((name, at?)),
         _ => None,
+    }
+}
+
+/// The name of a function calls it, so that isn't one.
+fn is_variable<'a>(e: &Expr, env: &Env<'a>) -> bool {
+    matches!(&e.kind, ExprKind::Name(n) if env.lookup(n).is_some_and(|at| !matches!(at.get(), Value::Func(_))))
+}
+
+/// Is there an index in this place?
+fn has_index(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Index(..) => true,
+        ExprKind::Field(b, _) | ExprKind::Ref { expr: b, .. } | ExprKind::Unsafe(b) => has_index(b),
+        _ => false,
     }
 }
 

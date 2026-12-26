@@ -1,0 +1,9 @@
+// The index comes before the value, so a closure that changes it can't be used after that.
+let main () =
+  let mut i: usize = 0
+  let mut xs: Vector<u32> = [1, 2]
+  let next = fun () ->
+    i += 1
+    7
+  xs[i] = next ()
+  print "#{xs:?}"

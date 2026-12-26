@@ -313,6 +313,7 @@ impl<'a> Checker<'a> {
                 }
 
                 if self.has_entries(&n) {
+                    self.map_targets.insert(target.span.clone());
                     let it = self.infer(idx);
                     self.expect(&args[0], &it, &idx.span);
                     return args[1].clone();

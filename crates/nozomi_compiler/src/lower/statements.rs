@@ -1,6 +1,7 @@
 //! Statements, loops and local functions.
 
 use super::*;
+use crate::rust::is_checkable;
 
 impl<'a> Lowerer<'a> {
     /// An expression whose value is a branch's or a body's result.
@@ -227,7 +228,12 @@ impl<'a> Lowerer<'a> {
             }
 
             // The value first: it may use what is about to change.
-            let x = self.tail(value, &place.ty.clone());
+            let mut x = self.tail(value, &place.ty.clone());
+
+            if op.is_none() {
+                self.indices_first(&mut place, &mut x, out);
+            }
+
             let name = self.fresh("new");
             self.cx.vars.insert(name.clone(), Var { ty: x.ty.clone(), mutable: false, param: None });
             let new = self.local(&name, span);
@@ -274,11 +280,68 @@ impl<'a> Lowerer<'a> {
             return out.push(Stmt::Assign(place, x));
         }
 
-        let x = self.tail(value, &place.ty.clone());
+        let mut x = self.tail(value, &place.ty.clone());
+
+        if op.is_none() {
+            self.indices_first(&mut place, &mut x, out);
+        }
+
         out.push(match op {
             Some(op) => Stmt::Update(place, op, x, span.clone(), false),
             None => Stmt::Assign(place, x),
         });
+    }
+
+    /// In `place = value`, the indices of the place come before the value. An assignment runs
+    /// its value first, so they get names before it, if anyone could tell.
+    fn indices_first(&mut self, place: &mut Expr, value: &mut Expr, out: &mut Vec<Stmt>) {
+        let mut all = Vec::new();
+        indices_of(place, &mut all);
+        let is_nested = all.len() > 1;
+        let mut indices = Seen::default();
+        all.into_iter().for_each(|i| indices.add(seen_when_run(i)));
+        let value = seen_when_run(value);
+
+        if value.acts || indices.acts || indices.stops && (value.stops || is_nested) {
+            self.name_indices(place, out);
+        }
+    }
+
+    fn name_indices(&mut self, place: &mut Expr, out: &mut Vec<Stmt>) {
+        match &mut place.kind {
+            Kind::Field(b, _) | Kind::Deref(b) => self.name_indices(b, out),
+            Kind::Index(b, i) => {
+                self.name_indices(b, out);
+
+                if self.is_fixed(i) {
+                    return;
+                }
+
+                let (name, ty, span) = (self.fresh("index"), i.ty.clone(), i.span.clone());
+                self.cx.vars.insert(name.clone(), Var { ty: ty.clone(), mutable: false, param: None });
+                let named = self.local(&name, &span);
+                let mut value = std::mem::replace(&mut **i, self.take(named));
+
+                // It still can't change the Vector that it is for.
+                if seen_when_run(&mut value).acts && is_checkable(b) {
+                    let of = ex(Kind::Ref(b.clone()), b.ty.clone().by_ref(), &b.span);
+                    value = ex(Kind::Std("index.first", vec![of, value]), ty.clone(), &span);
+                }
+
+                out.push(Stmt::Let { pat: Pat::Bind(name, ty, false), value, else_: None });
+            }
+            _ => {}
+        }
+    }
+
+    /// Is this index a number that nothing can change?
+    fn is_fixed(&self, index: &Expr) -> bool {
+        match &index.kind {
+            Kind::Int(_) => true,
+            Kind::Copy(x) => self.is_fixed(x),
+            Kind::Local(name) => self.cx.vars.get(name).is_some_and(|v| !v.mutable && matches!(v.ty, Ty::Int(_))),
+            _ => false,
+        }
     }
 
     pub(super) fn not_a_place(&mut self, span: &Span) {
@@ -585,5 +648,49 @@ impl<'a> Lowerer<'a> {
             let entry = Entry::Fn(LocalFn { def: f, captures: captures.clone(), fns: siblings.clone() });
             self.cx.scopes.last_mut().unwrap().insert(f.name.clone(), entry);
         }
+    }
+}
+
+/// What tells when an expression runs.
+#[derive(Default)]
+struct Seen {
+    /// It may change or print something.
+    acts: bool,
+    /// It may stop the program.
+    stops: bool,
+}
+impl Seen {
+    fn add(&mut self, other: Seen) {
+        self.acts |= other.acts;
+        self.stops |= other.stops;
+    }
+}
+
+fn seen_when_run(e: &mut Expr) -> Seen {
+    let is_float = matches!(e.ty, Ty::Float(_));
+
+    let mut seen = match e.kind {
+        Kind::Index(..) => Seen { acts: false, stops: true },
+        Kind::Arith(..) | Kind::Neg(_) => Seen { acts: false, stops: !is_float },
+        Kind::Unit | Kind::Bool(_) | Kind::Int(_) | Kind::Float(_) | Kind::Char(_) | Kind::Str(_) => Seen::default(),
+        Kind::Limit(_) | Kind::Local(_) | Kind::Field(..) | Kind::Deref(_) | Kind::Copy(_) => Seen::default(),
+        Kind::Ref(_) | Kind::And(..) | Kind::Or(..) | Kind::Not(_) | Kind::Tuple(_) => Seen::default(),
+        Kind::Vector(_) | Kind::Struct(_) | Kind::Variant(..) => Seen::default(),
+        _ => Seen { acts: true, stops: true },
+    };
+
+    e.parts(&mut |x| seen.add(seen_when_run(x)));
+    seen
+}
+
+/// The indices in a place, from left to right.
+fn indices_of<'e>(place: &'e mut Expr, all: &mut Vec<&'e mut Expr>) {
+    match &mut place.kind {
+        Kind::Field(b, _) | Kind::Deref(b) => indices_of(b, all),
+        Kind::Index(b, i) => {
+            indices_of(b, all);
+            all.push(i);
+        }
+        _ => {}
     }
 }

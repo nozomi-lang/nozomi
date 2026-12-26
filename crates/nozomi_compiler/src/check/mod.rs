@@ -374,6 +374,8 @@ pub struct Facts {
     pub main: Vec<Ty>,
     /// The type each `m[k].push x` starts an entry with.
     pub map_entries: HashMap<Span, String>,
+    /// The `m[k]` of each `m[k] = x`, where `m` is a Map or a SortedMap.
+    pub map_targets: HashSet<Span>,
     /// The program has a `par for`, which the interpreter runs on one core.
     pub is_parallel: bool,
     /// Has it an `async` function or an `await`?
@@ -520,6 +522,7 @@ pub struct Checker<'a> {
     generics: Vec<HashMap<String, Ty>>,
     /// `m[k].push x`: the type an entry starts as.
     map_entries: Vec<(Span, Ty)>,
+    map_targets: HashSet<Span>,
     /// Each `m[k]` that something changes a part of.
     changed_entries: HashSet<Span>,
     /// Calls with labels of what isn't known yet: the callee, the arguments.
@@ -597,6 +600,8 @@ pub fn check_file_typed(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Foun
 
     facts.is_parallel = c.is_parallel;
     facts.is_async = c.is_async;
+
+    facts.map_targets = std::mem::take(&mut c.map_targets);
 
     for (span, t) in std::mem::take(&mut c.map_entries) {
         match c.resolve(&t) {
@@ -705,6 +710,7 @@ impl<'a> Checker<'a> {
             fn_generics: HashMap::new(),
             generics: Vec::new(),
             map_entries: Vec::new(),
+            map_targets: HashSet::new(),
             changed_entries: HashSet::new(),
             late_calls: Vec::new(),
             plain_args: HashSet::new(),
