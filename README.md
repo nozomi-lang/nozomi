@@ -5,11 +5,11 @@
   </picture>
 </h1>
 
-A programming language that aims to run like Rust and read like OCaml and
-Ruby. It has no garbage collector, checks memory and threads before a program
-runs, and makes native programs.
+A fast, memory-safe systems language with clean syntax and no garbage
+collector. It checks memory and threads before a program runs, and compiles to
+native binaries.
 
-```nozomi
+```ml
 /// Prints the most common words in a file.
 let main path ~(top = 3) =
   let text = try Fs.read path
@@ -52,7 +52,7 @@ Nozomi (望み) is Japanese for "hope" or "wish".
 Write a loop when a loop is clearer, and a chain when a chain is. Neither is
 the "proper" way. This is from [`orders.nz`](examples/orders.nz):
 
-```nozomi
+```ml
 let total_with_a_loop (orders: &[Order]) =
   let mut total = 0
   for order in orders
@@ -95,7 +95,7 @@ error[use-after-move]: `name` was moved, so it can't be used here
 There are no exceptions. A function that can fail returns a `Result`, and
 `try` marks every place where it can stop early.
 
-```nozomi
+```ml
 enum ConfigError
   | Missing String
   | NotANumber String
@@ -111,7 +111,7 @@ let port name : Result<u32, ConfigError> =
 
 Put `par` in front of a loop and it runs on every core.
 
-```nozomi
+```ml
 let found: Atomic<u32> = Atomic.new 0
 par for n in 0..limit
   if is_prime n then _ = found.fetch_add 1 .Relaxed
@@ -143,7 +143,7 @@ error[non-exhaustive]: this `match` doesn't cover every `Status`
 
 ### Tests live next to the code
 
-```nozomi
+```ml
 #[test]
 let open_orders_only () =
   let orders = [order 1 .Pending, order 2 .Cancelled]
@@ -177,7 +177,7 @@ regex = "1"
 
 Then use it as if it were written in Nozomi:
 
-```nozomi
+```ml
 use Rust.regex.Regex
 
 /// Finds every `id=…` in a text, with the `regex` crate.
