@@ -13,6 +13,8 @@
 //! A loop is read twice: first as if the names it changes could be anything,
 //! and then with what that leaves for the start of each round.
 
+mod chains;
+
 use crate::ast::BinOp;
 use crate::check::INTS;
 use crate::core::*;
@@ -31,8 +33,16 @@ pub fn prove(program: &mut Program) {
     for f in &mut program.fns {
         let mut names = Names::default();
         names.read(&mut f.body, false);
-        let mut p = Prover { names, empty: &empty, loops: Vec::new(), returns: None, added: HashMap::new() };
+        let mut p = Prover {
+            offsets: HashMap::new(),
+            names,
+            empty: &empty,
+            loops: Vec::new(),
+            returns: None,
+            added: HashMap::new(),
+        };
         p.value(&mut f.body, &mut State::default());
+        chains::prove(&mut f.body, &p.names);
     }
 }
 
@@ -130,7 +140,11 @@ struct Names {
 impl Names {
     fn read(&mut self, e: &mut Expr, in_closure: bool) {
         let mut change = |place: &Expr, is_shared: bool| {
-            if let Kind::Local(name) = &place.kind {
+            let mut root = place;
+            while let Kind::Index(base, _) | Kind::Field(base, _) = &root.kind {
+                root = base;
+            }
+            if let Kind::Local(name) = &root.kind {
                 let names = if is_shared { &mut self.shared } else { &mut self.assigned };
                 names.insert(name.clone());
             }
@@ -159,6 +173,7 @@ struct Loop {
 
 struct Prover<'p> {
     names: Names,
+    offsets: HashMap<(String, bool), (String, i128)>,
     empty: &'p HashSet<Ty>,
     loops: Vec<Loop>,
     /// What is known at each `return` that leaves the `Kind::Inline` around
@@ -353,6 +368,11 @@ impl Prover<'_> {
                 }
                 bind(pat, st);
                 if let Pat::Bind(name, Ty::Int(_), _) = pat {
+                    for upper in [false, true] {
+                        if let Some(bound) = self.offset(value, upper) {
+                            self.offsets.insert((name.clone(), upper), bound);
+                        }
+                    }
                     self.set(name, found, st);
                 }
             }
@@ -409,13 +429,46 @@ impl Prover<'_> {
         *all = all.zip(by).and_then(|(all, by)| arith(BinOp::Add, all, (by.0.min(0), by.1.max(0))));
     }
 
+    /// A lower or upper bound relative to a fixed local. For example,
+    /// max(0, x - 1)..min(width, x + 2) has at most three items.
+    fn offset(&self, e: &Expr, upper: bool) -> Option<(String, i128)> {
+        let literal = |e: &Expr| match &e.kind {
+            Kind::Int(n) => n.to_string().parse::<i128>().ok(),
+            _ => None,
+        };
+        match &e.kind {
+            Kind::Local(x) if !self.names.assigned.contains(x) && !self.names.shared.contains(x) => {
+                Some(self.offsets.get(&(x.clone(), upper)).cloned().unwrap_or((x.clone(), 0)))
+            }
+            Kind::Copy(x) | Kind::Ref(x) => self.offset(x, upper),
+            Kind::Arith(op @ (BinOp::Add | BinOp::Sub), a, b, _) => {
+                let (x, by) = self.offset(a, upper)?;
+                let n = literal(b)?;
+                Some((x, if *op == BinOp::Add { by.checked_add(n)? } else { by.checked_sub(n)? }))
+            }
+            Kind::Std("int.min", xs) if upper => self.offset(&xs[1], true).or_else(|| self.offset(&xs[0], true)),
+            Kind::If(test, yes, Some(no)) if !upper && literal(no) == Some(0) => {
+                // In the other arm x <= k, so zero is at least x - k.
+                let Kind::Compare(BinOp::Gt, x, k) = &test.kind else { return None };
+                let Kind::Ref(k) = &k.kind else { return None };
+                let (base, shift) = self.offset(x, false)?;
+                let (other, by) = self.offset(yes, false)?;
+                (base == other).then_some((base, by.min(shift.checked_sub(literal(k)?)?)))
+            }
+            _ => None,
+        }
+    }
+
     fn for_loop(&mut self, pat: &mut Pat, iter: &mut Iter, body: &mut Expr, st: &mut State) {
         let (item, times) = match iter {
             Iter::Range(a, b, inclusive) => {
+                let width = self.offset(a, false).zip(self.offset(b, true)).and_then(|((x, lo), (y, hi))| {
+                    (x == y).then_some(hi.checked_sub(lo)?.checked_add(i128::from(*inclusive))?.max(0))
+                });
                 let (a, b) = (self.value(a, st), self.value(b, st));
                 let end = b.map(|b| if *inclusive { b.1 } else { b.1 - 1 });
                 let item = a.zip(end).map(|(a, end)| (a.0, end)).filter(|r| r.0 <= r.1);
-                (item, item.map(|r| r.1 - r.0 + 1))
+                (item, width.or_else(|| item.map(|r| r.1 - r.0 + 1)))
             }
             Iter::Items(x) => {
                 self.value(x, st);

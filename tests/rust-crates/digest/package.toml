@@ -1,0 +1,4 @@
+[package]
+name = "digest"
+[rust]
+blake3 = "1"
