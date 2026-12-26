@@ -307,6 +307,7 @@ pub enum Key {
     Char(char),
     Str(String),
     Tuple(Vec<Key>),
+    List(Vec<Key>),
     Variant(String, Vec<Key>),
 }
 
@@ -493,6 +494,7 @@ impl<'a> Value<'a> {
             Value::Large(n) => Key::Large(**n),
             Value::Char(c) => Key::Char(*c),
             Value::Str(s) => Key::Str(s.borrow().clone()),
+            Value::List(l) => Key::List(l.borrow().iter().map(Value::key).collect::<Option<_>>()?),
             Value::Tuple(t) => Key::Tuple(t.borrow().iter().map(|v| v.key()).collect::<Option<_>>()?),
             Value::Variant(v) => {
                 Key::Variant(v.name.clone(), v.fields.borrow().iter().map(|v| v.key()).collect::<Option<_>>()?)

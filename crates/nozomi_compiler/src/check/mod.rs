@@ -852,9 +852,31 @@ impl<'a> Checker<'a> {
         e.help = Some("a test says what has to be true with `assert …`".into());
     }
 
-    /// Nothing calls what `main` gives, so a function there never runs.
     fn check_main(&mut self, main: &FnDef, typed: &Typed) {
-        let Some(Ty::Fn(_, ret)) = typed.fns.get(&(main as *const _)) else { return };
+        let Some(Ty::Fn(params, ret)) = typed.fns.get(&(main as *const _)) else { return };
+        for (p, param) in main.params.iter().zip(params) {
+            let item = match &param.ty {
+                Ty::Con(n, args) if n == "Vector" && p.label.is_none() => &args[0],
+                ty => ty,
+            };
+            let supported = match item {
+                Ty::Con(n, _) => {
+                    INTS.contains(&n.as_str())
+                        || FLOATS.contains(&n.as_str())
+                        || matches!(n.as_str(), "String" | "str" | "bool" | "char")
+                }
+                Ty::Var(_) | Ty::Error => true,
+                Ty::Tuple(parts) => parts.is_empty(),
+                _ => false,
+            };
+            if !supported {
+                let shown = self.show(&param.ty);
+                let kind = if p.label.is_some() { "flag" } else { "argument" };
+                let message = format!("the command line can't give `main` a `{shown}` {kind}");
+                let e = self.error("type-mismatch", &p.pat.span, message);
+                e.help = Some("use text, a number, a character or a bool, or a positional Vector of them".into());
+            }
+        }
         // A script that ends with `let main = fun …` binds it and stops.
         let bound = match &main.body.kind {
             ExprKind::Block(stmts) if crate::lower::is_script(main) => match stmts.last() {

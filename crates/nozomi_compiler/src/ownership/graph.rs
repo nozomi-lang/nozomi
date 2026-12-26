@@ -315,6 +315,8 @@ struct Builder<'a> {
     is_for_std: bool,
     /// Can it only be called once?
     is_for_one_call: bool,
+    /// Indices that were worked out before the place they are in.
+    made: HashSet<*const Expr>,
     /// Does it matter where borrows come from that the caller has?
     is_open: bool,
     origins: Vec<(usize, usize, Origin)>,
@@ -353,6 +355,7 @@ fn build_as<'a>(p: &'a Program, f: &'a Function, is_open: bool) -> Graph {
         given: None,
         is_for_std: false,
         is_for_one_call: false,
+        made: HashSet::new(),
         is_open,
         origins: Vec::new(),
         errors: Vec::new(),
@@ -380,6 +383,20 @@ fn build_as<'a>(p: &'a Program, f: &'a Function, is_open: bool) -> Graph {
 /// Is `&mut xs` worked out before the other arguments are used?
 pub fn is_early(xs: &[Expr]) -> bool {
     xs.first().is_some_and(|x| matches!(x.kind, Kind::RefMut(_))) && !xs[1..].iter().all(is_simple)
+}
+
+/// The indices of a place such as `&mut rows[i].cells[j]`, from left to right.
+/// They are worked out before the place is borrowed.
+pub fn indices(place: &Expr) -> Vec<&Expr> {
+    match &place.kind {
+        Kind::Index(base, index) => {
+            let mut found = indices(base);
+            found.push(index);
+            found
+        }
+        Kind::Field(base, _) | Kind::Deref(base) | Kind::RefMut(base) => indices(base),
+        _ => Vec::new(),
+    }
 }
 
 /// Are the arguments worked out before `f`, which changes something, is borrowed?
@@ -955,7 +972,9 @@ impl Builder<'_> {
             Kind::Index(b, i) => {
                 self.lasts = None;
                 let place = self.place(b);
-                self.value(i);
+                if !self.made.contains(&std::ptr::from_ref(&**i)) {
+                    self.value(i);
+                }
                 place.then(Step::Item)
             }
             Kind::Deref(b) => self.place(b).then(Step::Deref(matches!(b.ty, Ty::RefMut(_)))),
@@ -1024,6 +1043,10 @@ impl Builder<'_> {
                 values.push(self.value(x));
             }
             return values;
+        }
+        for index in indices(&xs[0]) {
+            self.value(index);
+            self.made.insert(index);
         }
         let mut values = self.early_arguments(&xs[1..]);
         values.insert(0, self.value(&xs[0]));

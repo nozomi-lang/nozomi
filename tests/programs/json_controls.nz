@@ -1,0 +1,5 @@
+let main () =
+  for text in ["\"\\b\\f\"", "\"\\u0000\\u0001\\u001f\"", "\"a\tb\"", "\"a\nb\""]
+    match Json.parse text with
+      | Ok value -> print value.to_text
+      | Err _ -> print "invalid"

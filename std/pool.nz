@@ -42,9 +42,10 @@ impl Pool<T>
     // SAFETY: that block exists and the remainder is within it.
     unsafe (self.blocks.at (i / WIDTH)).add (i % WIDTH)
 
+  /// Where `pool[id]` is, or null if the pool has no such item.
   let index_place &self (id: Id<T>) : *mut T =
     let i = usize.from id.number.value - 1
-    return None.expect "id outside this pool" if i >= self.len
+    return Ptr.null_mut if i >= self.len
     // SAFETY: all slots before count are filled.
     unsafe self.place i
 

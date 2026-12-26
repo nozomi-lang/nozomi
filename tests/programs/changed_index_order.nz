@@ -1,0 +1,27 @@
+struct Row
+  cells: Vector<i64>
+
+let show (n: i64) : i64 =
+  print "value #{n}"
+  n
+
+let at (n: usize) : usize =
+  print "at #{n}"
+  n
+
+let add (cells: &mut Vector<i64>) (n: i64) =
+  cells.push n
+
+impl Row
+  let put &mut self (i: usize) (n: i64) =
+    self.cells[i] = n
+
+let main () =
+  let mut rows = [Row { cells: [1, 2] }, Row { cells: [3, 4] }]
+  rows[at 1].cells.push (show 5)
+  rows[at 0].cells.swap (at 0) (at 1)
+  rows[at 1].put (at 2) (show 6)
+  add (&mut rows[at 0].cells) (show 7)
+  rows[rows[at 0].cells.len - 3].cells.push rows[at 1].cells[at 2]
+  for row in &rows
+    print "#{row.cells:?}"

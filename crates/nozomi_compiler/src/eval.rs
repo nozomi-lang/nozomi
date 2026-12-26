@@ -1594,15 +1594,17 @@ impl<'a> Interp<'a> {
         Ok((r, None, at))
     }
 
-    /// `b[i]`, to read it.
+    /// Where the library keeps `b[i]`.
     fn index_place(&mut self, b: &Value<'a>, i: &Value<'a>, span: &Span) -> R<'a, Slot<'a>> {
         let f = self.member(b, "index_place", span)?;
         let p = self.apply(&f, vec![(None, i.copied())], span)?;
-        builtins::read_slot(&p, span)?;
-        let Value::Ptr(Some(slots), at) = p else { unreachable!() };
+        let Value::Ptr(Some(slots), at) = p else {
+            return err(span, "this pool has no item with this id");
+        };
         Ok(Slot::Place(Container::Ptr(slots), at))
     }
 
+    /// `b[i]`, to read it.
     fn index(&mut self, b: &Value<'a>, i: &Value<'a>, span: &Span, at: &Span) -> R<'a, Value<'a>> {
         match (b, i) {
             (Value::Struct(_), _) if self.has_method(b, "index_place") => Ok(self.index_place(b, i, span)?.get()),
