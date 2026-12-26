@@ -81,16 +81,17 @@ fn find_in_all(p: &mut Program, library: &[Span]) {
         p.fns[i].lending = Lending { given: Some(BTreeSet::new()), ..Lending::default() };
     }
     let numbers = if p.dyns.is_empty() { HashMap::new() } else { numbers(p) };
+    let alone = |p: &Program, f: &Function| match &f.body.kind {
+        Kind::Dispatch(name, _) => of_any(p, &numbers, f, name),
+        _ => flow::lending(&graph::build_open(p, f)),
+    };
     // A function lends what the ones it calls lend.
-    let mut unknown = BTreeSet::new();
+    let (mut unknown, mut settled) = (BTreeSet::new(), BTreeSet::new());
     loop {
         let mut is_done = true;
         for &i in &open {
             let f = &p.fns[i];
-            let mut found = match &f.body.kind {
-                Kind::Dispatch(name, _) => of_any(p, &numbers, f, name),
-                _ => flow::lending(&graph::build_open(p, f)),
-            };
+            let mut found = alone(p, f);
             found.kept.extend(kept_behind_pointer(p, f));
             if f.params.iter().any(|(_, t)| matches!(t, Ty::RefMut(_)) && gives_borrow(p, t)) {
                 found.together.extend(flow::together(&graph::build(p, f)));
@@ -109,10 +110,18 @@ fn find_in_all(p: &mut Program, library: &[Span]) {
         // The rest comes from a Rust crate, or is never there.
         let is_unknown = |f: &Function| p.holds(&f.ret) && f.lending.returned.is_empty() && !anything(p, f).is_empty();
         let more: Vec<usize> = open.iter().copied().filter(|&i| is_unknown(&p.fns[i])).collect();
-        if more.is_empty() {
+        if !more.is_empty() {
+            unknown.extend(more);
+            continue;
+        }
+        // Some only call one that wasn't known, and say more themselves now.
+        let says = |i: &usize| !settled.contains(i) && !alone(p, &p.fns[*i]).returned.is_empty();
+        let known: Vec<usize> = unknown.iter().copied().filter(says).collect();
+        if known.is_empty() {
             break;
         }
-        unknown.extend(more);
+        unknown.retain(|i| !known.contains(i));
+        settled.extend(known);
     }
 }
 

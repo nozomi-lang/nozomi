@@ -10,5 +10,5 @@ impl Pool<T>
   /// Adds an item and gives its id for reading or changing it with `pool[id]`.
   val add : &mut self -> T -> Id<T>
   val len : &self -> usize
-  /// A loop borrows the items in the order they were added.
+  /// The items in the order they were added, for a loop or a chain.
   val iter : &self -> PoolItems<T>

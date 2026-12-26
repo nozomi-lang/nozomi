@@ -49,6 +49,12 @@ impl Pool<T>
     // SAFETY: all slots before count are filled.
     unsafe self.place i
 
+  /// The caller checks that i is below count. The item stays borrowed from the
+  /// pool, and not from what asked for it.
+  let item &self (i: usize) : &T =
+    // SAFETY: all slots before count are filled.
+    unsafe &*(self.place i)
+
   let iter &self = PoolItems { pool: &self, at: 0 }
 
 impl Iterator for PoolItems<T>
@@ -58,8 +64,7 @@ impl Iterator for PoolItems<T>
     let i = self.at
     return None if i == self.pool.len
     self.at += 1
-    // SAFETY: i is below count and the pool stays borrowed.
-    Some (unsafe &*(self.pool.place i))
+    Some (self.pool.item i)
 
 impl Drop for Pool<T>
   let drop &mut self =

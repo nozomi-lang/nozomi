@@ -1,0 +1,20 @@
+use Nozomi.Pool
+
+struct Node
+  name: String
+  n: u32
+
+let main () =
+  let mut pool = Pool.new
+  let _a = pool.add (Node { name: "a", n: 1 })
+  let _b = pool.add (Node { name: "b", n: 2 })
+  let total: u32 = pool.iter.map .n |> .sum
+  print total
+  let names: Vector<String> = pool.iter.filter (_.n > 1) |> .map .name.clone |> .collect
+  print "#{names:?}"
+  let found: Vector<&Node> = pool.iter.collect
+  print found.len
+  let longest = pool.iter.map (fun node -> node.name.len) |> .max
+  print "#{longest:?}"
+  for (i, node) in pool.iter.enumerate
+    print "#{i} #{node.name}"

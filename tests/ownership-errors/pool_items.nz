@@ -1,0 +1,8 @@
+use Nozomi.Pool
+
+let main () =
+  let mut pool = Pool.new
+  _ = pool.add "a"
+  let kept: Vector<&String> = pool.iter.collect
+  _ = pool.add "b"
+  print "#{kept:?}"
