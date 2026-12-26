@@ -529,7 +529,7 @@ impl<'a> Interp<'a> {
             }
             Stmt::Const { name, value, .. } => {
                 let v = self.eval(value, env)?;
-                env.define(name, Slot::own(v));
+                env.define(name, Slot::constant(v));
                 Ok(())
             }
             Stmt::Type(_) | Stmt::Decl { .. } | Stmt::Mod { .. } | Stmt::Use { .. } | Stmt::Val(_) => Ok(()),
@@ -666,7 +666,7 @@ impl<'a> Interp<'a> {
         }
 
         let (it, at) = match by_place && is_place(iter) {
-            true => self.locate(iter, env)?,
+            true => self.locate_change(iter, env)?,
             false => (self.eval(iter, env)?, None),
         };
 
@@ -1209,7 +1209,10 @@ impl<'a> Interp<'a> {
             ExprKind::Bytes(b) => Ok(Value::list(b.iter().map(|&x| Value::Int(x as i64)).collect())),
             ExprKind::Name(n) => self.lookup_name(n, &e.span, env),
             ExprKind::Variant(name) => self.variant_value(name, &e.span),
-            ExprKind::Field(base, name) => Ok(self.field(e, base, name, env, wants_steps)?.0),
+            ExprKind::Field(base, name) => {
+                let (v, at, _) = self.field(e, base, name, env, wants_steps)?;
+                Ok(if is_const(&at) { v.deep_clone() } else { v })
+            }
             ExprKind::Call(f, args) => {
                 let (callee, receiver) = match &f.kind {
                     ExprKind::Field(base, name) => {
@@ -1248,7 +1251,11 @@ impl<'a> Interp<'a> {
                     self.wants_steps = takes_items;
 
                     let (v, at) = match &a.value.kind {
-                        ExprKind::Ref { mutable: true, expr } => self.locate(expr, env)?,
+                        ExprKind::Ref { mutable: true, expr } => self.locate_change(expr, env)?,
+                        ExprKind::Name(_) | ExprKind::Field(..) | ExprKind::Index(..) => {
+                            let (v, at) = self.locate(&a.value, env)?;
+                            (if is_const(&at) { const_argument(v, &callee, args, i) } else { v }, None)
+                        }
                         _ => (self.eval(&a.value, env)?, None),
                     };
 
@@ -1271,6 +1278,8 @@ impl<'a> Interp<'a> {
                 let at = if self.int_ops.contains_key(&f.span) { &f.span } else { &e.span };
                 let r = self.apply_step(&callee, argv, at)?;
                 let r = if wants_steps { r } else { self.collected(r)? };
+                // `NAMES.get 0`
+                let r = if is_const(&receiver) { r.deep_clone() } else { r };
                 self.give_back(receiver, args.iter().map(|a| a.label.as_deref()), places);
                 Ok(r)
             }
@@ -1300,13 +1309,14 @@ impl<'a> Interp<'a> {
                 let own = self.own_copies(inner, env);
                 Ok(self.closure(inner, own))
             }
+            ExprKind::Ref { mutable: false, expr } => Ok(self.locate(expr, env)?.0),
             ExprKind::Ref { expr, .. }
             | ExprKind::Dyn(expr)
             | ExprKind::Move(expr)
             | ExprKind::Unsafe(expr)
             | ExprKind::Await(expr) => self.eval(expr, env),
             ExprKind::Index(base, idx) => {
-                let b = self.eval(base, env)?;
+                let (b, at) = self.locate(base, env)?;
 
                 let i = match (&b, &idx.kind) {
                     (Value::List(list), ExprKind::Range { start, end, .. }) if matches!(end.kind, ExprKind::End) => {
@@ -1317,7 +1327,8 @@ impl<'a> Interp<'a> {
                     _ => self.eval(idx, env)?,
                 };
 
-                self.index(&b, &i, &e.span, &idx.span)
+                let item = self.index(&b, &i, &e.span, &idx.span)?;
+                Ok(if is_const(&at) { item.deep_clone() } else { item })
             }
             ExprKind::Tuple(items) => {
                 let mut out = Vec::with_capacity(items.len());
@@ -1578,7 +1589,7 @@ impl<'a> Interp<'a> {
                 // `x |> f a` means `f x a`: the value becomes the first
                 // argument. `x |> try f` applies, then `try`.
                 let (lhs, at) = match &a.kind {
-                    ExprKind::Ref { mutable: true, expr } => self.locate(expr, env)?,
+                    ExprKind::Ref { mutable: true, expr } => self.locate_change(expr, env)?,
                     _ => (self.eval(a, env)?, None),
                 };
 
@@ -1596,7 +1607,7 @@ impl<'a> Interp<'a> {
 
                         for (i, a) in args.iter().enumerate() {
                             let (v, at) = match &a.value.kind {
-                                ExprKind::Ref { mutable: true, expr } => self.locate(expr, env)?,
+                                ExprKind::Ref { mutable: true, expr } => self.locate_change(expr, env)?,
                                 _ => (self.eval(&a.value, env)?, None),
                             };
 
@@ -1835,7 +1846,7 @@ impl<'a> Interp<'a> {
                 }
             }
 
-            return Ok(v);
+            return Ok(if let Slot::Const(_) = slot { v.deep_clone() } else { v });
         }
 
         match n {
@@ -1932,6 +1943,7 @@ impl<'a> Interp<'a> {
                 if let Some(at) = env.lookup(n) {
                     // A function that is called by naming it isn't a place.
                     let v = at.get();
+                    let at = if let Slot::New(_) = at { Slot::own(v.clone()) } else { at };
 
                     if !matches!(v, Value::Func(_)) {
                         return Ok((v, Some(at)));
@@ -1945,9 +1957,11 @@ impl<'a> Interp<'a> {
                 Ok((v, at))
             }
             ExprKind::Index(base, idx) if !matches!(idx.kind, ExprKind::Range { .. }) => {
-                let (b, _) = self.locate(base, env)?;
+                let (b, of) = self.locate(base, env)?;
                 let i = self.eval(idx, env)?;
-                self.locate_item(&b, &i, &e.span, &idx.span)
+                let (v, at) = self.locate_item(&b, &i, &e.span, &idx.span)?;
+                let at = if is_const(&of) { Some(Slot::Const(Rc::new(v.clone()))) } else { at };
+                Ok((v, at))
             }
             ExprKind::Ref { expr, .. } | ExprKind::Unsafe(expr) => self.locate(expr, env),
             ExprKind::Unary(UnOp::Deref, inner) => {
@@ -2059,9 +2073,21 @@ impl<'a> Interp<'a> {
     /// `locate` for `&mut x`, and `eval` for anything else.
     fn locate_borrow(&mut self, e: &'a Expr, env: &Env<'a>) -> R<'a, (Value<'a>, Option<Slot<'a>>)> {
         match &e.kind {
-            ExprKind::Ref { mutable: true, expr } => self.locate(expr, env),
+            ExprKind::Ref { mutable: true, expr } => self.locate_change(expr, env),
             _ => Ok((self.eval(e, env)?, None)),
         }
+    }
+
+    /// `locate` for something that may change what is there. Of a `const`, that is a copy.
+    fn locate_change(&mut self, e: &'a Expr, env: &Env<'a>) -> R<'a, (Value<'a>, Option<Slot<'a>>)> {
+        let (v, at) = self.locate(e, env)?;
+
+        if is_const(&at) {
+            let copy = v.deep_clone();
+            return Ok((copy.clone(), Some(Slot::own(copy))));
+        }
+
+        Ok((v, at))
     }
 
     /// `base.name`: what it gives, where that is when it is a field, and where
@@ -2096,12 +2122,17 @@ impl<'a> Interp<'a> {
         wants_steps: bool,
     ) -> R<'a, (Value<'a>, Option<Slot<'a>>, Option<Slot<'a>>)> {
         if let Some(field) = field_of(&b, name) {
-            return Ok((field.get(), Some(field), None));
+            let v = field.get();
+            let at = if is_const(&at) { Slot::Const(Rc::new(v.clone())) } else { field };
+            return Ok((v, Some(at), None));
         }
 
+        let is_read = is_const(&at) && only_reads(&b, name);
+        let b = if is_const(&at) && !is_read { b.deep_clone() } else { b };
         self.lent = Lent::default();
         let r = self.member(&b, name, &e.span)?;
         let r = if wants_steps { r } else { self.collected(r)? };
+        let r = if is_read { r.deep_clone() } else { r };
 
         if let (Some(at), Some(v)) = (&at, std::mem::take(&mut self.lent).receiver) {
             if !v.is_shared() {
@@ -2935,6 +2966,53 @@ fn is_place(e: &Expr) -> bool {
         ExprKind::Field(b, _) | ExprKind::Index(b, _) | ExprKind::Unary(UnOp::Deref, b) => is_place(b),
         _ => false,
     }
+}
+
+fn is_const(at: &Option<Slot>) -> bool {
+    matches!(at, Some(Slot::Const(_)))
+}
+
+/// Does this method leave its receiver as it is? What it gives is copied.
+fn only_reads(v: &Value, method: &str) -> bool {
+    match v {
+        Value::Struct(o) => o.ty.methods.borrow().get(method).is_some_and(|def| def.receiver == Some(Receiver::Ref)),
+        Value::List(_) | Value::Map(_) | Value::Str(_) => {
+            let is_size = matches!(method, "len" | "is_empty");
+            is_size
+                || matches!(
+                    method,
+                    "first" | "last" | "get" | "contains" | "contains_key" | "starts_with" | "ends_with"
+                )
+        }
+        _ => false,
+    }
+}
+
+/// `args[i]`, which comes from a `const`. A parameter that can't be changed is then one
+/// too, so a call doesn't copy a big table. Any other gets a copy.
+fn const_argument<'a>(v: Value<'a>, callee: &Value<'a>, args: &[Arg], i: usize) -> Value<'a> {
+    if is_kept_by_name(callee, args, i) && matches!(v, Value::List(_) | Value::Map(_) | Value::Struct(_)) {
+        return Value::Lent(Rc::new(Slot::Const(Rc::new(v))));
+    }
+
+    v.deep_clone()
+}
+
+/// Is the parameter for `args[i]` just a name, without `mut`?
+fn is_kept_by_name(callee: &Value, args: &[Arg], i: usize) -> bool {
+    let Value::Func(f) = callee else { return false };
+    let f = if let Func::Bound { method, .. } = &**f { method } else { f };
+    let Func::User { def, .. } = &**f else { return false };
+
+    let param = match &args[i].label {
+        Some(label) => def.params.iter().find(|p| p.label.as_ref() == Some(label)),
+        None => {
+            let before = args[..i].iter().filter(|a| a.label.is_none()).count();
+            def.params.iter().filter(|p| p.label.is_none()).nth(before)
+        }
+    };
+
+    param.is_some_and(|p| matches!(p.pat.kind, PatKind::Bind { mutable: false, .. }))
 }
 
 fn is_named(ty: &Ty, name: &str) -> bool {

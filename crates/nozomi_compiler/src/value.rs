@@ -63,6 +63,12 @@ pub enum Slot<'a> {
     /// A `&mut` parameter: a new value goes into the one that was lent.
     Lent(Rc<RefCell<Value<'a>>>),
     Place(Container<'a>, usize),
+    /// A `const` or a part of one. Reading it shares the value, and whoever may
+    /// keep or change that takes a copy.
+    Const(Rc<Value<'a>>),
+    /// A `const` with an Atomic in it, which even a reader can change. So each
+    /// use gets a new one.
+    New(Rc<Value<'a>>),
 }
 
 #[derive(Clone)]
@@ -137,10 +143,19 @@ impl<'a> Slot<'a> {
     pub fn own(v: Value<'a>) -> Self {
         Slot::Own(Rc::new(RefCell::new(v)))
     }
+    pub fn constant(v: Value<'a>) -> Self {
+        if v.has_atomic() {
+            Slot::New(Rc::new(v))
+        } else {
+            Slot::Const(Rc::new(v))
+        }
+    }
     pub fn get(&self) -> Value<'a> {
         match self {
             Slot::Own(c) | Slot::Lent(c) => c.borrow().clone(),
             Slot::Place(c, i) => c.get(*i),
+            Slot::Const(v) => (**v).clone(),
+            Slot::New(v) => v.deep_clone(),
         }
     }
     pub fn set(&self, v: Value<'a>) {
@@ -152,6 +167,8 @@ impl<'a> Slot<'a> {
                 }
             }
             Slot::Place(c, i) => c.set(*i, v),
+            // The one that changed was a copy.
+            Slot::Const(_) | Slot::New(_) => {}
         }
     }
 }
@@ -481,6 +498,19 @@ impl<'a> Value<'a> {
                 }))
             }
             other => other.clone(),
+        }
+    }
+
+    fn has_atomic(&self) -> bool {
+        let any = |items: &RefCell<Vec<Value<'a>>>| items.borrow().iter().any(Value::has_atomic);
+
+        match self {
+            Value::Atomic(_) => true,
+            Value::Tuple(items) | Value::List(items) => any(items),
+            Value::Struct(o) => any(&o.fields),
+            Value::Variant(v) => any(&v.fields),
+            Value::Map(m) => m.borrow().entries.iter().any(|e| e.1.has_atomic()),
+            _ => false,
         }
     }
 

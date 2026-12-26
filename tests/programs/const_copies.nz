@@ -1,0 +1,162 @@
+// Every use of a `const` is a value of its own, so a change to one never reaches the `const`.
+struct Team
+  names: Vector<String>
+  size: u32
+
+enum Kind
+  | Words (Vector<String>)
+  | Nothing
+
+const NAME: String = "ada"
+const XS: Vector<u32> = [2, 1]
+const ROWS: Vector<Vector<u32>> = [XS, XS]
+const NAMES: Vector<String> = ["a", "b"]
+const AGES: Map<String, u32> = Map.new
+const TEAM: Team = Team { names: ["a"], size: 1 }
+const PAIR: (String, u32) = ("x", 1)
+const MAYBE: String? = Some "hey"
+const KIND: Kind = .Words ["w"]
+const COUNT: Atomic<u32> = Atomic.new 1
+
+impl Team
+  let add &mut self =
+    self.names.push "b"
+    self.names.len
+
+  let take self =
+    let mut names = self.names
+    names.push "c"
+    names
+
+  let count &self (more: &Vector<String>) = self.names.len + more.len
+
+let add (xs: &mut Vector<u32>) =
+  xs.push 9
+  xs.len
+
+let push7 (xs: Vector<u32>) =
+  let mut ys = xs
+  ys.push 7
+  ys
+
+let push8 (mut xs: Vector<u32>) =
+  xs.push 8
+  xs
+
+let give (xs: Vector<u32>) = xs
+
+let label ~(names: Vector<String>) =
+  let mut mine = names
+  mine.push "l"
+  mine.len
+
+let store (team: Team) =
+  let mut all = [team]
+  all[0].names.push "w"
+  all[0].names.len
+
+let pick (is_big: bool) : Vector<u32> = if is_big then XS else [0]
+
+let variables () =
+  let mut name = NAME
+  name.push '!'
+  print "#{name} #{NAME}"
+
+  let mut xs = XS
+  xs.push 3
+  xs[0] = 5
+  print "#{xs:?} #{XS:?}"
+
+  let mut ages = AGES
+  ages["ada"] = 36
+  print "#{ages.len} #{AGES.len}"
+
+  let mut team = TEAM
+  team.names.push "b"
+  team.size = 4
+  print "#{team.names:?} #{team.size} #{TEAM.names:?} #{TEAM.size}"
+
+let parts () =
+  let mut names = TEAM.names
+  names.push "c"
+  let mut first = NAMES[0]
+  first.push '!'
+  let mut row = ROWS[1]
+  row.push 3
+  print "#{names:?} #{TEAM.names:?} #{first} #{NAMES:?} #{row:?} #{ROWS:?}"
+
+  let (mut a, _) = PAIR
+  a.push '?'
+  let mut b = MAYBE.unwrap
+  b.push '.'
+  print "#{a} #{PAIR.0} #{b} #{MAYBE:?}"
+
+  if let Some mut x = MAYBE then
+    x.push '.'
+    print "#{x} #{MAYBE:?}"
+
+  let mut kind = KIND
+  if let .Words words = &mut kind then words.push "z"
+  if let .Words words = KIND then print "#{words:?}"
+
+  for mut name in NAMES
+    name.push '!'
+    print name
+
+  let louder = NAMES.map fun name ->
+    let mut mine = name
+    mine.push '!'
+    mine
+  print "#{louder:?} #{NAMES:?}"
+
+let calls () =
+  print "#{push7 XS:?} #{push8 XS:?} #{XS |> push7:?} #{XS:?}"
+  let mut given = give XS
+  given.push 4
+  let mut picked = pick true
+  picked.push 5
+  print "#{given:?} #{picked:?} #{XS:?}"
+  print "#{label ~names:NAMES} #{store TEAM} #{NAMES:?} #{TEAM.names:?}"
+  print "#{TEAM.add} #{TEAM.take:?} #{TEAM.count TEAM.names} #{TEAM.names:?}"
+  print "#{add &mut XS} #{XS.pop:?} #{XS:?}"
+  XS.sort
+  XS.push 6
+  NAMES[0].push '!'
+  print "#{XS:?} #{NAMES:?}"
+
+let inside_others () =
+  let mut team = Team { names: NAMES, size: 2 }
+  team.names.push "c"
+  let mut rows = [XS, XS]
+  rows[0].push 3
+  let mut same = ROWS
+  same[0].push 4
+  print "#{team.names:?} #{NAMES:?} #{rows:?} #{same:?} #{ROWS:?} #{XS:?}"
+
+  let mut lists: Map<u32, Vector<u32>> = Map.new
+  lists[1] = XS
+  lists[2] = XS
+  lists[1].push 3
+  let mut maybe = Some XS
+  if let Some xs = &mut maybe then xs.push 5
+  print "#{lists:?} #{maybe:?} #{XS:?}"
+
+  let mut xs: Vector<u32> = []
+  xs = XS
+  xs.push 4
+  let old = replace &mut xs XS
+  xs.push 5
+  print "#{old:?} #{xs:?} #{XS:?}"
+
+let counters () =
+  let count = COUNT
+  _ = count.fetch_add 5 .Relaxed
+  _ = COUNT.fetch_add 5 .Relaxed
+  print "#{count.load .Relaxed} #{COUNT.load .Relaxed}"
+
+let main () =
+  variables
+  parts
+  calls
+  inside_others
+  counters
