@@ -332,10 +332,6 @@ impl Walk<'_, '_> {
                 let found = self.value(&mut xs[0]);
                 self.need_again(&xs[0], &found.value);
 
-                if found.captures_function {
-                    self.l.unsupported(&span, "a stored function that captures another local function");
-                }
-
                 if found.value.is_changing() && self.l.changing_stored.insert(e.ty.clone()) {
                     self.l.changed = true;
                 }

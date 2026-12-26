@@ -119,7 +119,7 @@ impl<'a> Lowerer<'a> {
                 if matches!(x.kind, ExprKind::Closure { .. } | ExprKind::Function(_)) && as_operator(x).is_none() =>
             {
                 let outside = self.cx.copied.clone();
-                self.take_captures(x);
+                self.take_captures(x, matches!(want, Some(Ty::Stored(_))));
                 let mut x = self.expr(x, want);
                 self.cx.copied = outside;
 

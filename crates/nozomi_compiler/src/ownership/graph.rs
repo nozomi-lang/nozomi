@@ -1119,7 +1119,15 @@ impl Builder<'_> {
                 self.given = is_closure(x).then(|| self.given_by(name, i, xs, &values));
                 self.is_for_std = is_closure(x) && !self.fns.contains_key(name);
                 self.is_for_one_call = is_closure(x) && is_called_once(name);
-                values.push(self.value(x));
+                let mut value = self.value(x);
+
+                if is_closure(x) && self.is_kept(name, i) {
+                    // It is gone after the statement, and what borrows it isn't.
+                    let local = self.temporary(value, &x.ty, &x.span, None);
+                    value = Some(self.borrow_local(local, &x.span));
+                }
+
+                values.push(value);
             }
 
             return values;
@@ -1133,6 +1141,12 @@ impl Builder<'_> {
         let mut values = self.early_arguments(&xs[1..]);
         values.insert(0, self.value(&xs[0]));
         values
+    }
+    /// Does this function keep the parameter, or return a borrow of it?
+    fn is_kept(&self, name: &str, i: usize) -> bool {
+        let Some(f) = self.fns.get(name) else { return false };
+        let returned = f.lending.returned.contains(&(i, false));
+        returned || f.lending.kept.iter().any(|k| (k.from, k.inside) == (i, false))
     }
     /// Arguments that get a name of their own before the call.
     fn early_arguments(&mut self, xs: &[Expr]) -> Vec<Option<usize>> {
@@ -1997,7 +2011,7 @@ impl Builder<'_> {
 fn lent(f: &Function, values: &[Option<usize>], i: usize, inside: bool) -> Option<From> {
     let value = (*values.get(i)?)?;
     Some(match &f.params[i].1 {
-        t if matches!(t.strip(), Ty::Fn(..)) => From::Result(value),
+        t if matches!(t.strip(), Ty::Fn(..)) && inside => From::Result(value),
         Ty::Ref(_) | Ty::RefMut(_) if inside => From::Inside(value),
         _ => From::Same(value),
     })

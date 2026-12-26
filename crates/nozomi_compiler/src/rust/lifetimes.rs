@@ -216,9 +216,9 @@ impl Printer<'_> {
 
     /// Does the type of a function say how long this borrow of a parameter lasts?
     pub(super) fn is_named(&self, f: &Function, i: usize, inside: bool) -> bool {
-        if let Ty::Fn(params, ret) = f.params[i].1.strip() {
+        if let (Ty::Fn(params, ret), true) = (f.params[i].1.strip(), inside) {
             let is_called = f.lending.given.is_some() && !f.lending.brief.contains(&i);
-            return inside && if self.any_holds(params) { is_called } else { self.program.holds(ret) };
+            return if self.any_holds(params) { is_called } else { self.program.holds(ret) };
         }
 
         let lending = &f.lending;
@@ -237,16 +237,18 @@ impl Printer<'_> {
     /// borrows of the other parameters, which the closure may keep, or with any.
     fn function_type(&self, f: &Function, i: usize, t: &Ty) -> String {
         let Ty::Fn(params, ret) = t.strip() else { unreachable!() };
+        let itself = if self.is_named(f, i, false) { format!("'p{i} ") } else { String::new() };
 
         if self.is_named(f, i, true) {
-            return borrowed_function(t, |name| self.call_type(name, params, ret, Lifetimes::all(&format!("'in{i}"))));
+            let inside = format!("'in{i}");
+            return borrowed_function(t, &itself, |name| self.call_type(name, params, ret, Lifetimes::all(&inside)));
         }
 
         if self.any_holds(params) && self.program.holds(ret) {
-            return borrowed_function(t, |name| self.lending_call(name, params, ret));
+            return borrowed_function(t, &itself, |name| self.lending_call(name, params, ret));
         }
 
-        self.ty(t)
+        borrowed_function(t, &itself, |name| self.call_type(name, params, ret, Lifetimes::all("'_")))
     }
     /// `Fn(u32) -> bool`, or an `FnMut`.
     pub(super) fn call_type(&self, name: &str, params: &[Ty], ret: &Ty, lifetimes: Lifetimes) -> String {
@@ -275,10 +277,10 @@ impl Printer<'_> {
 
 /// How a function is lent to another one. `call` says what a call of an `Fn` or an
 /// `FnMut` takes and gives.
-pub(super) fn borrowed_function(t: &Ty, call: impl Fn(&str) -> String) -> String {
+pub(super) fn borrowed_function(t: &Ty, lifetime: &str, call: impl Fn(&str) -> String) -> String {
     match t {
-        Ty::RefMut(_) => format!("&mut (dyn {})", call("FnMut")),
-        _ => format!("&(dyn Sync + {})", call("Fn")),
+        Ty::RefMut(_) => format!("&{lifetime}mut (dyn {})", call("FnMut")),
+        _ => format!("&{lifetime}(dyn Sync + {})", call("Fn")),
     }
 }
 

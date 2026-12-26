@@ -83,6 +83,12 @@ impl<'a> Lowerer<'a> {
             return self.borrow(f);
         }
 
+        let is_stored = matches!(f.ty.strip(), Ty::Stored(signature) if **signature == *want);
+
+        if is_stored && !self.changing_stored.contains(f.ty.strip()) {
+            return Expr { ty: want.clone().by_ref(), ..self.borrow(f) };
+        }
+
         let span = f.span.clone();
         let names: Vec<(String, Ty)> = ps.iter().map(|t| (self.fresh("arg"), t.clone())).collect();
         let mut args = Vec::new();

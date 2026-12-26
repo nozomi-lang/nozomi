@@ -353,6 +353,8 @@ impl<'a> Lowerer<'a> {
                 let mode = written.get(i).copied().flatten().unwrap_or(inferred[i]);
 
                 match mode {
+                    // Its type doesn't say which, so the body does.
+                    _ if matches!(t, Ty::Fn(..)) && inferred[i] == Mode::Own => t.clone().stored(),
                     _ if matches!(t, Ty::Fn(..)) => t.clone().by_ref(),
                     Mode::Mut => Ty::RefMut(bx(t.clone())),
                     Mode::Read if !self.is_copy(t) => t.clone().by_ref(),
@@ -429,7 +431,8 @@ impl<'a> Lowerer<'a> {
 
             match &p.pat.kind {
                 PatKind::Bind { name, mutable } => {
-                    let inferred = p.ty.is_none() && !is_promised && def.name != "main";
+                    let is_function = matches!(ty.strip(), Ty::Fn(..) | Ty::Stored(_));
+                    let inferred = (p.ty.is_none() || is_function) && !is_promised && def.name != "main";
                     // A parameter the body takes over may also be changed.
                     let owned = inferred && !self.is_copy(&ty) && !matches!(ty, Ty::Ref(_) | Ty::RefMut(_));
 

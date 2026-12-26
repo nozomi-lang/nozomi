@@ -39,7 +39,8 @@ impl<'a> Lowerer<'a> {
     }
 
     /// A `move fun` takes the variables it uses, or copies them.
-    pub(super) fn take_captures(&mut self, closure: &'a crate::ast::Expr) {
+    /// One that is stored also needs the functions it uses.
+    pub(super) fn take_captures(&mut self, closure: &'a crate::ast::Expr, is_stored: bool) {
         let mut names = Vec::new();
         check::names_in(closure, &mut names);
 
@@ -47,7 +48,7 @@ impl<'a> Lowerer<'a> {
             let Some(Entry::Var(core)) = self.lookup(&n) else { continue };
             let var = self.cx.vars[&core].clone();
 
-            if !self.is_copy(var.ty.strip()) {
+            if !self.is_copy(var.ty.strip()) || is_stored && matches!(var.ty.strip(), Ty::Fn(..)) {
                 self.upgrade_borrowed(&core, Mode::Own);
             } else if var.mutable {
                 self.cx.copied.insert(core);
