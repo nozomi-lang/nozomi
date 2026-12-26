@@ -1,0 +1,6 @@
+/// The last item of a text's parts starts at the end, so nothing goes over the rest.
+let main () =
+  let card = "10♥"
+  print card.chars.last.unwrap
+  print "#{card.bytes.last:?} #{"".chars.last:?} #{"a b c".words.last:?}"
+  print "#{card.chars.filter (_ != '♥') |> .last:?}"
