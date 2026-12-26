@@ -1,0 +1,9 @@
+use Rust.rayon.prelude.IntoParallelIterator
+use Rust.rayon.prelude.ParallelIterator
+
+let main () =
+  let xs: Vector<i32> = [1, 2, 3]
+  let total: i32 = xs.into_par_iter.sum
+  print total
+  let more: Vector<i32> = [2, 4]
+  more.into_par_iter.for_each fun x -> assert x > 0

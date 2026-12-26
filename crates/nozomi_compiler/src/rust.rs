@@ -2278,6 +2278,12 @@ pub fn translate_error(
             vec![],
             Some("do this in the function that makes the Rust value".to_string()),
         ),
+        "E0277" if out.uses_crates && message.contains("cannot be shared between threads safely") => (
+            "unsupported",
+            "this Rust call may run on another thread, but this value can't be shared between threads".to_string(),
+            vec![],
+            None,
+        ),
         // The checker doesn't know the bounds of a Rust function.
         "E0277" if out.uses_crates => {
             ("missing-impl", format!("this Rust call needs something its types don't have: {message}"), vec![], None)
