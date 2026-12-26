@@ -1,6 +1,6 @@
 //! How errors are shown: with the lines they are about, or as JSON.
 
-use crate::{explain, line_and_column};
+use crate::{explain, line_and_column, paint};
 use nozomi_compiler::build::BuildError;
 use nozomi_compiler::check::CheckError;
 use nozomi_compiler::fix::{Applies, Fix};
@@ -8,9 +8,18 @@ use nozomi_compiler::link::Sources;
 use std::ops::Range;
 use std::process::ExitCode;
 
+/// Prints an error, in colours if a person reads it.
+pub fn show(text: &str) {
+    if paint::wanted() {
+        eprint!("{}", paint::problem(text));
+    } else {
+        eprint!("{text}");
+    }
+}
+
 /// `error: message`, then the line with the span underlined.
 pub fn print_diagnostic(path: &str, source: &str, span: Range<usize>, message: &str) {
-    eprint!("{}", diagnostic(path, source, span, message));
+    show(&diagnostic(path, source, span, message));
 }
 
 /// The same for a place in any file of a program.
@@ -83,7 +92,7 @@ fn print_problem(sources: &Sources, e: &CheckError, level: &str) {
     let (text, gutter) = drawn(sources, e, level);
     let machine = e.fix.as_ref().is_some_and(|f| f.applies == Applies::Machine);
     let apply = if machine { "`nozomi fix` to apply this, or " } else { "" };
-    eprintln!("{text}{:gutter$} = run {apply}`nozomi explain {}` to learn more", "", e.code);
+    show(&format!("{text}{:gutter$} = run {apply}`nozomi explain {}` to learn more\n", "", e.code));
     explain::remember(e.code, &text);
 }
 

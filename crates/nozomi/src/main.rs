@@ -55,6 +55,7 @@ mod explain;
 mod fix;
 mod guide;
 mod lsp;
+mod paint;
 mod project;
 mod report;
 mod testing;
@@ -434,7 +435,7 @@ fn compiler_command(args: &[String]) -> ExitCode {
             match result {
                 Ok(code) => code,
                 Err(e) => {
-                    eprint!("{}", report::stopped_at(&sources, &e));
+                    report::show(&report::stopped_at(&sources, &e));
                     1
                 }
             }
