@@ -2523,12 +2523,7 @@ impl{args} nz::Show for {name}{args} {{
                         format!("nz::Show::{}(v, {out})", if debug { "debug" } else { "display" })
                     };
                     let Some(spec) = spec else {
-                        if matches!(x.ty.strip(), Ty::Int("u8" | "u16" | "u32")) {
-                            put!(self, " {{ v => nz::decimal(text, u32::from(*v)) }} ");
-                        } else {
-                            put!(self, " {{ v => {} }} ", show("text", false));
-                        }
-
+                        put!(self, " {{ v => {} }} ", show("text", false));
                         continue;
                     };
                     let s = parse_spec(spec).expect("checked while lowering");

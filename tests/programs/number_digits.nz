@@ -1,0 +1,48 @@
+/// Numbers of every length as text, next to the same digits found one by one.
+let digits (n: u64) : String =
+  let digit = char.from (u8.truncate_from (n % 10) + 48)
+  if n < 10 then "#{digit}" else "#{digits (n / 10)}#{digit}"
+
+let every_length () =
+  let mut power: u64 = 1
+  let mut together = ""
+  let mut expected = ""
+
+  for length in 1..=20
+    for n in [power - 1, power, power + 1, power + (power - 1) / 9 * 7]
+      let text = "#{n}"
+      assert text == digits n
+      assert text.len == length || n < power
+      together.push_str "#{n}|"
+      expected.push_str (digits n)
+      expected.push '|'
+
+    if length < 20 then power *= 10
+
+  assert together == expected
+  print together.len
+
+let pairs () =
+  let mut all = ""
+  for n in 0..1000
+    let small: u16 = n
+    all.push_str "#{small}"
+  print all.len
+  print (all.get (180..220) |> .unwrap)
+
+let ends () =
+  print "#{u8.MAX} #{i8.MIN} #{i8.MAX}"
+  print "#{u16.MAX} #{i16.MIN} #{i16.MAX}"
+  print "#{u32.MAX} #{i32.MIN} #{i32.MAX}"
+  print "#{u64.MAX} #{i64.MIN} #{i64.MAX}"
+  print "#{usize.MAX} #{isize.MIN} #{isize.MAX}"
+  let one: i128 = 1
+  let above = i128.from u64.MAX + one
+  print "#{above - one} #{above} #{one - above} #{-above}"
+  let minus: i32 = -7
+  print "#{minus:>5} #{minus:05} #{minus:?} #{Some minus:?} #{[minus, 0, 10]:?}"
+
+let main () =
+  every_length
+  pairs
+  ends

@@ -171,7 +171,13 @@ macro_rules! ints { ($($t:ident)*) => { $(
         const NAME: &'static str = stringify!($t);
     }
     impl Show for $t {
-        fn debug(&self, out: &mut String) { use std::fmt::Write; write!(out, "{self}").unwrap() }
+        #[inline]
+        fn debug(&self, out: &mut String) {
+            use std::fmt::Write;
+            let Ok(n) = u64::try_from(self.abs_diff(0)) else { return write!(out, "{self}").unwrap() };
+            if *self < 0 { out.push_str("-") }
+            decimal(out, n)
+        }
         fn compound(&self) -> bool { *self < 0 }
     }
 )* } }
@@ -729,19 +735,46 @@ fn part(text: &String, start: usize, end: usize) -> Lent<'_, String> {
     lend_text(unsafe { text.as_str().get_unchecked(start..end) })
 }
 
-/// Write a small unsigned integer without setting up a formatter.
-pub fn decimal(out: &mut String, mut n: u32) {
-    let mut digits = [0; 10];
-    let mut at = digits.len();
+/// The digits of 0 to 99.
+static PAIRS: [[u8; 2]; 100] = {
+    let mut pairs = [[0; 2]; 100];
+    let mut n = 0;
 
-    loop {
-        at -= 1;
-        digits[at] = b'0' + (n % 10) as u8;
-        n /= 10;
-        if n == 0 { break }
+    while n < 100 {
+        pairs[n] = [b'0' + n as u8 / 10, b'0' + n as u8 % 10];
+        n += 1;
     }
 
-    out.push_str(std::str::from_utf8(&digits[at..]).unwrap())
+    pairs
+};
+
+/// Adds the digits of a number, two at a time and right where they belong.
+#[inline]
+fn decimal(out: &mut String, mut n: u64) {
+    let size = n.checked_ilog10().unwrap_or(0) as usize + 1;
+    let start = out.len();
+
+    if start + size > super::vector_capacity(&out.f_utf8) {
+        super::string_grow(out, size);
+    }
+
+    // SAFETY: there is room for this many bytes after the text.
+    let digits = unsafe {
+        let place = out.f_utf8.f_block.f_start.as_ptr().add(start);
+        std::slice::from_raw_parts_mut(place.cast::<std::mem::MaybeUninit<u8>>(), size)
+    };
+    let mut pairs = digits.rchunks_exact_mut(2);
+
+    for pair in &mut pairs {
+        pair.write_copy_of_slice(&PAIRS[(n % 100) as usize]);
+        n /= 100;
+    }
+
+    if let [first] = pairs.into_remainder() {
+        first.write(b'0' + n as u8);
+    }
+
+    out.f_utf8.f_count = start + size;
 }
 
 /// So that the text of a value can be written as Rust's own is.
