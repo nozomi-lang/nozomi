@@ -16,3 +16,4 @@ pricing = { path = "../pricing" }
 greeting = { path = "../greeting" }
 network = { path = "../network" }
 system = { path = "../system" }
+tables = { path = "../tables" }

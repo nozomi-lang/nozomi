@@ -493,7 +493,8 @@ impl Printer<'_> {
 
         let part = |x: &str, i: usize, t: &RustTy| match from {
             Ty::Vector(of) | Ty::Option(of) if i == 0 => self.lend(x, t, of),
-            Ty::Result(ok, err) => self.lend(x, t, if i == 0 { ok } else { err }),
+            Ty::Result(a, b) | Ty::Map(a, b) => self.lend(x, t, if i == 0 { a } else { b }),
+            Ty::Named(n, of) if i == 0 && self.crates.set.as_ref() == Some(n) => self.lend(x, t, &of[0]),
             Ty::Tuple(of) if i < of.len() => self.lend(x, t, &of[i]),
             _ => self.lend(x, t, &owned(t)),
         };
@@ -521,6 +522,11 @@ impl Printer<'_> {
             RustTy::Set(_, t) => {
                 format!("{x}.f_items.iter().map(|(x, _)| {}).collect::<::std::collections::HashSet<_>>()", each(t))
             }
+            RustTy::Map(k, v) => format!(
+                "{x}.iter().map(|(k, v)| ({}, {})).collect::<::std::collections::HashMap<_, _>>()",
+                part("k", 0, k),
+                part("v", 1, v)
+            ),
             RustTy::Vec(t) => format!("{x}.iter().map(|x| {}).{RUST_LIST}", each(t)),
             RustTy::Iter(t) => format!("{x}.iter().map(|x| {})", each(t)),
             RustTy::Array(t, n) => format!("nz::rust_array::<_, {n}>({x}.iter().map(|x| {}).{RUST_LIST})", each(t)),

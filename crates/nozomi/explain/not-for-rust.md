@@ -2,8 +2,8 @@ Something that `nozomi build --crate` can't show to Rust.
 
 What the `.nzi` lists is what Rust code can use. Each function there needs one
 type for each argument, and a type that Rust can have too: numbers, `bool`,
-`char`, `String`, `Vector`, `Option`, `Result`, tuples, your own structs and
-enums from the same `.nzi`, and types from Rust crates.
+`char`, `String`, `Vector`, `Map`, `Set`, `Option`, `Result`, tuples, your own
+structs and enums from the same `.nzi`, and types from Rust crates.
 
 Wrong:
 

@@ -1,0 +1,26 @@
+/// Tables and sets, in and out of Rust.
+
+enum Kind deriving Clone, Copy, Eq, Hash
+  | Fruit
+  | Other u8
+
+struct Shelf
+  prices: Map<String, u64>
+  tags: Set<String>
+
+/// How often each word is there.
+val count : &String -> Map<String, u32>
+val total : &Map<String, u64> -> u64
+val raise : &mut Map<String, u64> -> ~by:u64 -> ()
+val merge : Map<String, u64> -> Map<String, u64> -> Map<String, u64>
+val by_kind : &Vector<(Kind, String)> -> Map<Kind, Vector<String>>
+val by_letter : &Vector<String> -> Map<char, Vector<&String>>
+val cheap : &Map<String, u64> -> (&String -> u64 -> bool) -> Set<&String>
+val answer : (&Map<String, u64> -> &Set<u8> -> u64) -> u64
+
+val unique : Vector<u32> -> Set<u32>
+val has : &Set<String> -> &String -> bool
+val add : &mut Set<String> -> &String -> bool
+val shared : &Set<(u8, String)> -> &Set<(u8, String)> -> Set<(u8, String)>
+val restock : &mut Shelf -> &String -> ()
+val shelves : &Vector<Map<String, u64>> -> Vector<Shelf>

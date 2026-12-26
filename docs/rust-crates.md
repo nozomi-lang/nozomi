@@ -269,6 +269,7 @@ has one in a Cargo workspace, next to a Rust program that uses it.
 | --- | --- |
 | Numbers, `bool`, `char`, `()`, tuples | The same |
 | `String`, `Vector<T>`, `T?`, `Result<T, E>` | `String`, `Vec<T>`, `Option<T>`, `Result<T, E>` |
+| `Map<K, V>`, `Set<T>` | `HashMap<K, V>`, `HashSet<T>` of `std::collections` |
 | `&String`, `&Vector<T>`, `&Item` | `&str`, `&[T]`, `&Item`. A small type with `deriving Copy` is given by value |
 | `&mut Vector<T>`, `&mut Item` | `&mut Vec<T>`, `&mut Item` |
 | `(&Item -> bool)`, a function as an argument | `impl Fn(&Item) -> bool + Sync` |
@@ -282,7 +283,9 @@ A result is always a value of its own. If a function gives back a borrow, Rust g
 Text and lists of numbers go in without a copy, and so do lists of types from Rust crates.
 A `String` or a `Vec` of these that is given away, or that comes back, isn't copied either.
 Your own structs are copied, one by one, and so is a list of them or of texts, in each call.
-For a long list, one call for all of it is better than a call for each item.
+For a long list, one call for all of it is better than a call for each item. A Map or a Set
+is copied each time too, and as Rust's own type it has no order: if the order matters, give
+Rust a `Vector<(K, V)>`, which `to_vector` makes.
 
 ### Errors That Stop
 
@@ -299,7 +302,7 @@ the message and the line in the `.nz`, and `catch_unwind` can catch it.
 ### What a Crate Can't Have
 
 Not yet: generic functions and types, traits, methods, `async` functions, functions that are
-kept or given back, a `Map`, a `Set`, an `Error`, constants, and types that hide their fields. Nor
+kept or given back, an `Error`, constants, and types that hide their fields. Nor
 SIMD types, which Rust has only in its nightly version. `nozomi build` says where one is, and
 what to do instead. A function that isn't in the `.nzi` can use all of them but the last.
 

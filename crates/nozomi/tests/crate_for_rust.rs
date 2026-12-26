@@ -74,7 +74,7 @@ fn small(name: &str, interface: &str, code: &str) -> PathBuf {
 #[test]
 fn a_cargo_project_uses_it() {
     let folder = copy("tests/crate-for-rust", "project");
-    ["pricing", "greeting", "network", "system"].iter().for_each(|name| make(&folder, name));
+    ["pricing", "greeting", "network", "system", "tables"].iter().for_each(|name| make(&folder, name));
     let app = folder.join("app");
     let (ok, said) = run("cargo", &app, &["test", "--offline", "--quiet"]);
     assert!(ok, "{said}");
@@ -317,10 +317,10 @@ const REFUSED: &[(&str, &str, &str, &str)] = &[
         "`f` can't be in a crate for Rust: `a.nzi` doesn't show the type `Other`",
     ),
     (
-        "val f : () -> Map<String, u32>",
-        "let f () = Map.new",
+        "val f : &Map<&String, u32> -> usize",
+        "let f xs = xs.len",
         "a.nzi:1:1",
-        "`f` can't be in a crate for Rust: a `Map<String, u32>` can't cross yet",
+        "`f` can't be in a crate for Rust: there is a borrow inside another type, `&String`",
     ),
     (
         "val f : &Vector<&String> -> usize",

@@ -1,0 +1,56 @@
+use Nozomi.Set
+
+let count text =
+  let mut words = Map.new
+  for word in text.words
+    words[word] += 1
+  words
+
+let total prices = prices.values.sum
+
+let raise prices ~by =
+  for (_, price) in &mut prices
+    price += by
+
+let merge prices more =
+  let mut all = prices
+  for (name, price) in more
+    all[name.clone] = price
+  all
+
+let by_kind items =
+  let mut kinds = Map.new
+  for (kind, name) in items
+    kinds[kind].push name.clone
+  kinds
+
+let by_letter names =
+  let mut letters: Map<char, Vector<&String>> = Map.new
+  for name in names
+    if let Some letter = name.chars.first then
+      letters[letter].push name
+  letters
+
+let cheap prices is_cheap =
+  let mut names: Set<&String> = Set.new
+  for (name, price) in prices
+    if is_cheap name price then
+      _ = names.insert name
+  names
+
+let answer ask =
+  let mut prices = Map.new
+  prices["tea"] = 2
+  prices["jam"] = 40
+  ask prices (Set.from [1, 2])
+
+let unique numbers = Set.from numbers
+let has names name = names.contains name
+let add names name = names.insert name.clone
+let shared these those = these.intersection those
+
+let restock shelf name =
+  shelf.prices[name] += 1
+  _ = shelf.tags.insert "new"
+
+let shelves tables = tables.map fun prices -> Shelf { prices: prices.clone, tags: Set.new }

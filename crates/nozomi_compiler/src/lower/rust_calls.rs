@@ -151,7 +151,7 @@ impl<'a> Lowerer<'a> {
     }
 
     /// The Nozomi type for a Rust one, without borrows.
-    fn plain(&mut self, t: &RustTy, span: &Span) -> Ty {
+    pub(super) fn plain(&mut self, t: &RustTy, span: &Span) -> Ty {
         match t {
             RustTy::Unit => Ty::Unit,
             RustTy::Prim(n) => self.named(n, vec![]),

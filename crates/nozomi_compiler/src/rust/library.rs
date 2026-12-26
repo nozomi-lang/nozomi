@@ -44,6 +44,7 @@ pub fn print_crate<'a>(
     docs.iter().for_each(|line| put!(w, "{}\n", line.replacen("///", "//!", 1)));
     put!(w, "{}{LINTS}#![allow(rustdoc::all)]\n\n", if docs.is_empty() { "" } else { "\n" });
     put!(w, "mod nozomi;\n");
+    let start = w.out.len();
 
     for e in exports {
         w.out.push('\n');
@@ -54,6 +55,7 @@ pub fn print_crate<'a>(
         }
     }
 
+    w.use_tables(start);
     let second = w.out.len();
     put!(w, "{head}\n{LINTS}\n");
     put!(w, "#[cfg(not(target_pointer_width = \"64\"))]\n");
@@ -166,6 +168,23 @@ impl Printer<'_> {
 
         self.map.push((start..self.out.len(), derives.span.clone()));
     }
+    /// A `use` line at `start` for the maps and sets after it.
+    fn use_tables(&mut self, start: usize) {
+        let is_used = |name: &&str| self.out[start..].contains(&format!("{name}<")) && self.known(name, "") == *name;
+        let names: Vec<&str> = ["HashMap", "HashSet"].into_iter().filter(is_used).collect();
+
+        let line = match names[..] {
+            [] => return,
+            [name] => format!("\nuse std::collections::{name};\n"),
+            _ => format!("\nuse std::collections::{{{}}};\n", names.join(", ")),
+        };
+
+        self.out.insert_str(start, &line);
+
+        for (range, _) in self.map.iter_mut().filter(|(range, _)| range.start >= start) {
+            *range = range.start + line.len()..range.end + line.len();
+        }
+    }
     /// The comments and attributes above a type, or above a `member` of it.
     fn attributes_of(&mut self, derives: &Derives, member: &str, indent: &str, wanted: impl Fn(&str) -> bool) {
         for (text, span) in derives.attributes.get(member).into_iter().flatten().filter(|a| wanted(&a.0)) {
@@ -204,6 +223,8 @@ impl Printer<'_> {
             RustTy::Result(a, b) => {
                 format!("{}<{}, {}>", self.known("Result", "::std::result::Result"), one(a), one(b))
             }
+            RustTy::Map(k, v) => format!("{}<{}, {}>", self.known("HashMap", HASH_MAP), one(k), one(v)),
+            RustTy::Set(_, t) => format!("{}<{}>", self.known("HashSet", HASH_SET), one(t)),
             RustTy::Tuple(ts) if ts.len() > 1 => format!("({})", ts.iter().map(one).collect::<Vec<_>>().join(", ")),
             RustTy::Slice(t) => format!("[{}]", one(t)),
             RustTy::Ref(true, t) => format!("&mut {}", one(t)),
@@ -223,6 +244,10 @@ impl Printer<'_> {
         match t {
             Ty::Float(_) => !matches!(tr, "Eq" | "Ord" | "Hash"),
             Ty::Str => tr != "Copy",
+            Ty::Map(a, b) => !NOT_OF_TABLES.contains(&tr) && (tr == "Default" || all(&[&**a, &**b])),
+            Ty::Named(n, args) if self.crates.set.as_ref() == Some(n) => {
+                !NOT_OF_TABLES.contains(&tr) && (tr == "Default" || all(&[&args[0]]))
+            }
             Ty::Vector(t) => tr != "Copy" && (tr == "Default" || all(&[&**t])),
             Ty::Option(t) => tr == "Default" || all(&[&**t]),
             Ty::Result(a, b) => tr != "Default" && all(&[&**a, &**b]),
@@ -361,7 +386,12 @@ impl Printer<'_> {
                     }
                     of => {
                         let of = self.crates.inside(of);
-                        (!self.is_same(&of)).then(|| self.take(&format!("{name}.clone()"), &of))
+                        let copied = match &of {
+                            RustTy::Map(..) => format!("{name}.iter().map(|(k, v)| (k.clone(), v.clone()))"),
+                            RustTy::Set(..) => format!("{name}.iter().cloned()"),
+                            _ => format!("{name}.clone()"),
+                        };
+                        (!self.is_same(&of)).then(|| self.take(&copied, &of))
                     }
                 };
                 let given = if made.is_some() { format!("&{name}") } else { name.clone() };
@@ -375,8 +405,10 @@ impl Printer<'_> {
                     (is, None, name.clone())
                 } else {
                     // Also when the function stops halfway, what it changed goes back.
-                    let value = match **of {
-                        Ty::Str | Ty::Vector(_) => format!("::std::mem::take({name})"),
+                    let value = match own {
+                        RustTy::Text(_) | RustTy::Vec(_) | RustTy::Map(..) | RustTy::Set(..) => {
+                            format!("::std::mem::take({name})")
+                        }
                         _ => format!("{name}.clone()"),
                     };
                     let (value, back) = (self.take(&value, &own), self.give("x", &own));
@@ -398,6 +430,10 @@ impl Printer<'_> {
 /// In the order that people write them.
 const OWN_TRAITS: [&str; 9] = ["Debug", "Clone", "Copy", "PartialEq", "Eq", "PartialOrd", "Ord", "Hash", "Default"];
 
+const HASH_MAP: &str = "::std::collections::HashMap";
+const HASH_SET: &str = "::std::collections::HashSet";
+const NOT_OF_TABLES: [&str; 4] = ["Copy", "PartialOrd", "Ord", "Hash"];
+
 /// What Rust gets for a result that borrows.
 fn without_borrows(t: &Ty) -> Ty {
     let one = |t: &Ty| Box::new(without_borrows(t));
@@ -407,6 +443,8 @@ fn without_borrows(t: &Ty) -> Ty {
         Ty::Vector(t) => Ty::Vector(one(t)),
         Ty::Option(t) => Ty::Option(one(t)),
         Ty::Result(a, b) => Ty::Result(one(a), one(b)),
+        Ty::Map(a, b) => Ty::Map(one(a), one(b)),
+        Ty::Named(n, args) => Ty::Named(n.clone(), args.iter().map(without_borrows).collect()),
         Ty::Tuple(ts) => Ty::Tuple(ts.iter().map(without_borrows).collect()),
         t => t.clone(),
     }

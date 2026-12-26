@@ -80,6 +80,10 @@ impl<'a> Lowerer<'a> {
                 self.refuse(&def.name, span, &why, &help);
                 break;
             }
+
+            // What comes from Rust: a Map there is made with `insert`.
+            let taken = if let Ty::Fn(_, ret) = t.strip() { ret } else { t };
+            self.plain(&self.crates.inside(taken), span);
         }
 
         if let Some((why, help)) = self.result_not_for_rust(&ret, listed) {
@@ -127,7 +131,10 @@ impl<'a> Lowerer<'a> {
         match t {
             Ty::Ref(t) => self.result_not_for_rust(t, listed).or_else(|| self.not_copied(t)),
             Ty::Vector(t) | Ty::Option(t) => self.result_not_for_rust(t, listed),
-            Ty::Result(a, b) => self.result_not_for_rust(a, listed).or_else(|| self.result_not_for_rust(b, listed)),
+            Ty::Result(a, b) | Ty::Map(a, b) => {
+                self.result_not_for_rust(a, listed).or_else(|| self.result_not_for_rust(b, listed))
+            }
+            Ty::Named(n, args) if self.crates.set.as_ref() == Some(n) => self.result_not_for_rust(&args[0], listed),
             Ty::Tuple(ts) => ts.iter().find_map(|t| self.result_not_for_rust(t, listed)),
             t => self.not_for_rust(t, listed),
         }
@@ -148,7 +155,10 @@ impl<'a> Lowerer<'a> {
         let (why, help) = match t {
             Ty::Unit | Ty::Bool | Ty::Char | Ty::Int(_) | Ty::Float(_) | Ty::Str => return None,
             Ty::Vector(t) | Ty::Option(t) => return self.not_for_rust(t, listed),
-            Ty::Result(a, b) => return self.not_for_rust(a, listed).or_else(|| self.not_for_rust(b, listed)),
+            Ty::Result(a, b) | Ty::Map(a, b) => {
+                return self.not_for_rust(a, listed).or_else(|| self.not_for_rust(b, listed));
+            }
+            Ty::Named(n, args) if self.crates.set.as_ref() == Some(n) => return self.not_for_rust(&args[0], listed),
             Ty::Tuple(ts) => return ts.iter().find_map(|t| self.not_for_rust(t, listed)),
             Ty::Named(..) if near(t).is_some() => (format!("`{t}` has no name in Nozomi"), OWNED.into()),
             Ty::Named(n, args) if is_rust(t) => match self.crates.types.get(n) {
@@ -169,7 +179,6 @@ impl<'a> Lowerer<'a> {
                 (format!("`{t}` is a SIMD type, which Rust has only in its nightly version"), help)
             }
             Ty::Ref(_) | Ty::RefMut(_) => (format!("there is a borrow inside another type, `{t}`"), OWNED.into()),
-            Ty::Map(k, v) => (format!("a `{t}` can't cross yet"), format!("use a `Vector<({k}, {v})>`")),
             Ty::Error => ("an `Error` can't cross yet".into(), "use an enum of your own, or a String".into()),
             Ty::Fn(..) | Ty::Stored(_) => {
                 (format!("`{t}` is a function, which can only be an argument"), "give Rust what it returns".into())
