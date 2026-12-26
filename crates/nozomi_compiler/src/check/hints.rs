@@ -89,11 +89,14 @@ fn instead(kind: &str, name: &str) -> Option<String> {
             "`.get (a..b)` gives a part of it as an Option, counted in bytes"
         }
         ("String", "join") => "the list joins the text: `parts.join \", \"`",
-        ("String", "to_i" | "to_int" | "to_f" | "to_float" | "int" | "float" | "parse_int" | "parse_float" | "atoi") => {
-            "`.parse` reads a number from text, and gives a Result"
-        }
+        (
+            "String",
+            "to_i" | "to_int" | "to_f" | "to_float" | "int" | "float" | "parse_int" | "parse_float" | "atoi",
+        ) => "`.parse` reads a number from text, and gives a Result",
         ("char", "to_string" | "to_s" | "to_str" | "str") => "write `\"#{x}\"` or `String.from x`",
-        ("char", "to_i" | "to_int") => "`.to_digit` gives the value of a digit, and `u32.from x` the number of a `char`",
+        ("char", "to_i" | "to_int") => {
+            "`.to_digit` gives the value of a digit, and `u32.from x` the number of a `char`"
+        }
         ("char", "to_u32" | "as_u32" | "ord" | "code" | "code_point") => "`u32.from x` gives its number",
         ("Vector", "index_of") => "`.position (_ == x)` says where `x` is",
         ("Vector", "reversed" | "rev") => "`.reverse` changes the Vector itself: reverse a `.clone` to keep both",

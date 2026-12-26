@@ -24,9 +24,7 @@ pub fn format_document(source: &str, encoding: PositionEncoding) -> Vec<Json> {
     }
     // Trim common prefix and suffix on char boundaries (never splitting `\r\n`).
     let mut prefix = common_prefix_bytes(source, &formatted);
-    while prefix > 0
-        && (is_mid_crlf(source, prefix) || is_mid_crlf(&formatted, prefix))
-    {
+    while prefix > 0 && (is_mid_crlf(source, prefix) || is_mid_crlf(&formatted, prefix)) {
         prefix -= 1;
     }
     let mut suffix = common_suffix_bytes(&source[prefix..], &formatted[prefix..]);
@@ -93,11 +91,7 @@ pub fn code_actions(
     }
     let doc_str = doc_path.to_string_lossy();
     // Verify the document in `analysis` still matches the live buffer verbatim.
-    let analyzed_text = analysis
-        .sources
-        .files()
-        .find(|(p, _, _)| same_file(p, &doc_str))
-        .map(|(_, text, _)| text);
+    let analyzed_text = analysis.sources.files().find(|(p, _, _)| same_file(p, &doc_str)).map(|(_, text, _)| text);
     if analyzed_text != Some(doc_text) {
         return Vec::new();
     }
@@ -153,11 +147,8 @@ pub fn code_actions(
             let doc_edits: Vec<Json> = edits_by_file
                 .into_iter()
                 .map(|(uri, edits)| {
-                    let version = if uri == doc_uri {
-                        doc_version.map(Json::Int).unwrap_or(Json::Null)
-                    } else {
-                        Json::Null
-                    };
+                    let version =
+                        if uri == doc_uri { doc_version.map(Json::Int).unwrap_or(Json::Null) } else { Json::Null };
                     Json::Object(vec![
                         (
                             "textDocument".into(),

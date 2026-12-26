@@ -92,9 +92,7 @@ impl<'a> Lowerer<'a> {
             Ty::Tuple(ts) => ts.iter().find_map(|t| self.stays_in(t, seen)),
             Ty::Future(_) | Ty::Tasks(_) => Some(t.clone()),
             Ty::Named(n, _) if is_rust(t) || is_dyn(n) => None,
-            Ty::Named(n, items) if crate::link::owns_items(n) => {
-                items.iter().find_map(|t| self.stays_in(t, seen))
-            }
+            Ty::Named(n, items) if crate::link::owns_items(n) => items.iter().find_map(|t| self.stays_in(t, seen)),
             Ty::Named(..) if !seen.contains(t) => {
                 seen.push(t.clone());
                 let fields: Vec<Field> = self.variants(t).into_iter().flat_map(|v| v.fields).collect();

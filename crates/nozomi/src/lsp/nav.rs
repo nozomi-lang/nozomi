@@ -5,7 +5,9 @@ use crate::lsp::std_cache::StdCache;
 use nozomi_compiler::ast::*;
 use nozomi_compiler::build::{expr_kind_tag, Analysis};
 use nozomi_compiler::check::{builtin_signature, Ty};
-use nozomi_compiler::link::{short_name, written_name, ModuleScope, Sources, UseTarget, CORE_MAP, CORE_STRING, CORE_VECTOR};
+use nozomi_compiler::link::{
+    short_name, written_name, ModuleScope, Sources, UseTarget, CORE_MAP, CORE_STRING, CORE_VECTOR,
+};
 use nozomi_compiler::program::same_file;
 use nozomi_syntax::lexer::{lex, TokenKind};
 use nozomi_syntax::parser::is_made_up;
@@ -147,9 +149,8 @@ impl<'a> SymbolIndex<'a> {
     /// Look up a method `name` on type `ty_name`, falling back to `std/core/*`
     /// for built-in `Vector`, `String`, and `Map`.
     pub fn find_method(&self, ty_name: &str, name: &str) -> Option<(&'a FnDef, &'a str)> {
-        let check = |key: &str| {
-            self.methods.get(key).and_then(|ms| ms.iter().find(|(f, _)| f.name == name).map(|(f, _)| *f))
-        };
+        let check =
+            |key: &str| self.methods.get(key).and_then(|ms| ms.iter().find(|(f, _)| f.name == name).map(|(f, _)| *f));
         if let Some(f) = check(ty_name) {
             return Some((f, self.owner_key(ty_name)));
         }
@@ -211,11 +212,7 @@ pub fn core_type_for(ty_name: &str) -> Option<&'static str> {
 }
 
 /// Locate `doc_path` in `analysis.sources` and return its `(file_range, file_text)`.
-pub fn find_source_file<'a>(
-    analysis: &'a Analysis,
-    doc_path: &Path,
-    std_cache: &StdCache,
-) -> Option<(Span, &'a str)> {
+pub fn find_source_file<'a>(analysis: &'a Analysis, doc_path: &Path, std_cache: &StdCache) -> Option<(Span, &'a str)> {
     let doc_str = doc_path.to_string_lossy();
     let std_key = std_cache.std_key(doc_path);
     analysis.sources.files().find_map(|(path, text, range)| {
@@ -278,14 +275,17 @@ pub fn resolve_at<'a>(
         }
     }
 
-    let scope = analysis.module_scopes.iter().find(|s| {
-        s.range.contains(&global) || s.interface_range.as_ref().is_some_and(|r| r.contains(&global))
-    });
+    let scope = analysis
+        .module_scopes
+        .iter()
+        .find(|s| s.range.contains(&global) || s.interface_range.as_ref().is_some_and(|r| r.contains(&global)));
 
     // 4. Walk AST items inside this file.
     let mut locals: Vec<Vec<LocalEntry<'a>>> = Vec::new();
     for item in &analysis.file.items {
-        if let Some(res) = walk_top_item(analysis, idx, scope, &file_range, file_text, offset, global, item, &mut locals) {
+        if let Some(res) =
+            walk_top_item(analysis, idx, scope, &file_range, file_text, offset, global, item, &mut locals)
+        {
             return Some(res);
         }
     }
@@ -344,7 +344,8 @@ fn walk_top_item<'a>(
                                 offset,
                                 global,
                                 f,
-                                owner_ref.or(owner.as_deref().and_then(|o| idx.structs.get(o).map(|s| s.name.as_str()))),
+                                owner_ref
+                                    .or(owner.as_deref().and_then(|o| idx.structs.get(o).map(|s| s.name.as_str()))),
                                 Some(&imp.ty),
                                 locals,
                             );
@@ -570,7 +571,8 @@ fn walk_stmts<'a>(
                 }
                 for f in fns {
                     if contains(&f.span, global) {
-                        found = walk_fn(analysis, idx, scope, file_range, file_text, offset, global, f, None, None, locals);
+                        found =
+                            walk_fn(analysis, idx, scope, file_range, file_text, offset, global, f, None, None, locals);
                         break;
                     }
                 }
@@ -728,7 +730,8 @@ fn walk_expr<'a>(
             if let Some(dot) = raw.rfind('.') {
                 if global < e.span.start + dot {
                     let mod_part = &raw[..dot];
-                    if let Some(res) = resolve_module_name(analysis, scope, mod_part, e.span.start..e.span.start + dot) {
+                    if let Some(res) = resolve_module_name(analysis, scope, mod_part, e.span.start..e.span.start + dot)
+                    {
                         return Some(res);
                     }
                 }
@@ -740,8 +743,8 @@ fn walk_expr<'a>(
         }
         ExprKind::Field(base, member) => {
             // In the shorthand `.field`, the base stands where the field does: treat as member!
-            let is_shorthand = matches!(&base.kind, ExprKind::Name(n) if is_made_up(n))
-                && analysis.sources.text(&base.span) == member;
+            let is_shorthand =
+                matches!(&base.kind, ExprKind::Name(n) if is_made_up(n)) && analysis.sources.text(&base.span) == member;
             if !is_shorthand && global < base.span.end && contains(&base.span, global) {
                 return walk_expr(analysis, idx, scope, file_range, file_text, offset, global, base, locals);
             }
@@ -770,16 +773,15 @@ fn walk_expr<'a>(
             None
         }
         ExprKind::Variant(vname) => {
-            let enum_name = analysis.variants.get(&e.span).map(String::as_str).or_else(|| {
-                match expr_type(analysis, e) {
+            let enum_name =
+                analysis.variants.get(&e.span).map(String::as_str).or_else(|| match expr_type(analysis, e) {
                     Some(Ty::Con(n, _)) => Some(n.as_str()),
                     Some(Ty::Fn(_, ret)) => match ret.as_ref() {
                         Ty::Con(n, _) => Some(n.as_str()),
                         _ => None,
                     },
                     _ => None,
-                }
-            });
+                });
             let enum_def = enum_name.and_then(|n| idx.enums.get(n).copied())?;
             let variant = enum_def.variants.iter().find(|v| v.name == *vname)?;
             Some(Resolved::Variant { enum_def, variant, at_span: e.span.clone() })
@@ -902,9 +904,9 @@ fn walk_expr<'a>(
             walk_expr(analysis, idx, scope, file_range, file_text, offset, global, cond, locals)
                 .or_else(|| walk_expr(analysis, idx, scope, file_range, file_text, offset, global, then, locals))
                 .or_else(|| {
-                    else_
-                        .as_ref()
-                        .and_then(|el| walk_expr(analysis, idx, scope, file_range, file_text, offset, global, el, locals))
+                    else_.as_ref().and_then(|el| {
+                        walk_expr(analysis, idx, scope, file_range, file_text, offset, global, el, locals)
+                    })
                 })
         }
         ExprKind::IfLet { pat, value, then, else_ } => {
@@ -933,7 +935,9 @@ fn walk_expr<'a>(
             let sty = expr_type(analysis, scrutinee).cloned();
             walk_arms(analysis, idx, scope, file_range, file_text, offset, global, arms, sty, locals)
         }
-        ExprKind::Block(stmts) => walk_stmts(analysis, idx, scope, file_range, file_text, offset, global, stmts, locals),
+        ExprKind::Block(stmts) => {
+            walk_stmts(analysis, idx, scope, file_range, file_text, offset, global, stmts, locals)
+        }
         ExprKind::Try { expr, label } => {
             if contains(&expr.span, global) {
                 return walk_expr(analysis, idx, scope, file_range, file_text, offset, global, expr, locals);
@@ -975,7 +979,17 @@ fn walk_arms<'a>(
             locals.push(Vec::new());
             bind_pat(&arm.pat, scrut_ty, None, locals.last_mut().unwrap());
             let res = if in_guard {
-                walk_expr(analysis, idx, scope, file_range, file_text, offset, global, arm.guard.as_ref().unwrap(), locals)
+                walk_expr(
+                    analysis,
+                    idx,
+                    scope,
+                    file_range,
+                    file_text,
+                    offset,
+                    global,
+                    arm.guard.as_ref().unwrap(),
+                    locals,
+                )
             } else {
                 walk_expr(analysis, idx, scope, file_range, file_text, offset, global, &arm.body, locals)
             };
@@ -1080,18 +1094,10 @@ fn resolve_module_name<'a>(
 ) -> Option<Resolved<'a>> {
     if let Some(scope) = scope {
         if let Some(target_span) = scope.mods.get(mod_name) {
-            return Some(Resolved::Module {
-                name: mod_name.to_string(),
-                target_span: target_span.clone(),
-                at_span,
-            });
+            return Some(Resolved::Module { name: mod_name.to_string(), target_span: target_span.clone(), at_span });
         }
         if let Some(UseTarget::Module(target_span)) = scope.uses.get(mod_name) {
-            return Some(Resolved::Module {
-                name: mod_name.to_string(),
-                target_span: target_span.clone(),
-                at_span,
-            });
+            return Some(Resolved::Module { name: mod_name.to_string(), target_span: target_span.clone(), at_span });
         }
     }
     // Match loaded std or workspace modules by name (e.g. `Json` -> `std/json.nz`).
@@ -1441,12 +1447,7 @@ pub struct TypeFormatter<'a> {
 
 impl<'a> TypeFormatter<'a> {
     pub fn new(analysis: &'a Analysis, at: Span, existing_generics: &[String]) -> Self {
-        TypeFormatter {
-            analysis,
-            at,
-            var_names: HashMap::new(),
-            used: existing_generics.to_vec(),
-        }
+        TypeFormatter { analysis, at, var_names: HashMap::new(), used: existing_generics.to_vec() }
     }
 
     pub fn new_generics(&self) -> Vec<String> {
@@ -1510,12 +1511,9 @@ impl<'a> TypeFormatter<'a> {
                 parts.push(self.format_ty(r));
                 parts.join(" -> ")
             }
-            Ty::Param(p) => self
-                .analysis
-                .params
-                .get(*p as usize)
-                .map(|(name, _)| name.clone())
-                .unwrap_or_else(|| "_".into()),
+            Ty::Param(p) => {
+                self.analysis.params.get(*p as usize).map(|(name, _)| name.clone()).unwrap_or_else(|| "_".into())
+            }
             Ty::Error => "_".into(),
         }
     }
@@ -1530,11 +1528,8 @@ impl<'a> TypeFormatter<'a> {
             Some(Type::Path { args, .. }) => match t {
                 Ty::Con(n, items) if items.len() == args.len() && !args.is_empty() => {
                     let short = self.short_type_name(n);
-                    let rendered: Vec<String> = items
-                        .iter()
-                        .zip(args)
-                        .map(|(it, wt)| self.format_ty_with_borrow(it, Some(wt)))
-                        .collect();
+                    let rendered: Vec<String> =
+                        items.iter().zip(args).map(|(it, wt)| self.format_ty_with_borrow(it, Some(wt))).collect();
                     format!("{short}<{}>", rendered.join(", "))
                 }
                 _ => self.format_ty(t),

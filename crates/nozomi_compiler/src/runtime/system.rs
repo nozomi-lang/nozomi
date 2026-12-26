@@ -109,7 +109,9 @@ pub fn var(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
 pub fn vars() -> Vec<(String, String)> {
-    std::env::vars_os().filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?))).collect()
+    std::env::vars_os()
+        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
+        .collect()
 }
 pub fn current_dir() -> Answer<String> {
     path_as_text(about("the current folder", std::env::current_dir())?)

@@ -349,9 +349,7 @@ impl<'a> Printer<'a> {
             Ty::Vector(t) | Ty::Option(t) | Ty::Range(t) => self.is_shareable(t, seen),
             Ty::Map(a, b) | Ty::Result(a, b) => self.is_shareable(a, seen) && self.is_shareable(b, seen),
             Ty::Tuple(ts) => ts.iter().all(|t| self.is_shareable(t, seen)),
-            Ty::Named(n, args) if crate::link::owns_items(n) => {
-                args.iter().all(|t| self.is_shareable(t, seen))
-            }
+            Ty::Named(n, args) if crate::link::owns_items(n) => args.iter().all(|t| self.is_shareable(t, seen)),
             Ty::Named(..) => self.types.get(t).is_some_and(|def| match &def.kind {
                 TypeKind::Struct(fields) => fields.iter().all(|f| self.is_shareable(&f.ty, seen)),
                 TypeKind::Enum(vs) => vs.iter().flat_map(|v| &v.fields).all(|f| self.is_shareable(&f.ty, seen)),

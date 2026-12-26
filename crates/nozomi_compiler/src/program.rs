@@ -53,7 +53,10 @@ fn find(file: &Path, open: &HashMap<PathBuf, String>, seen: &mut Vec<PathBuf>) -
     let folder = file.parent()?;
     // `order/pricing.nz` is a module of `order.nz`.
     let folder = if folder.as_os_str().is_empty() { Path::new(".") } else { folder };
-    let name = folder.canonicalize().ok().and_then(|p| p.file_name().map(|n| n.to_owned()))
+    let name = folder
+        .canonicalize()
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.to_owned()))
         .or_else(|| folder.file_name().map(|n| n.to_owned()))?;
     let around = if folder.file_name().is_some() { folder.with_file_name(name) } else { folder.join("..").join(name) };
     let parent = around.with_extension("nz");
@@ -69,7 +72,9 @@ fn find(file: &Path, open: &HashMap<PathBuf, String>, seen: &mut Vec<PathBuf>) -
     for path in open.keys() {
         if let Some(p_folder) = path.parent() {
             let p_folder = if p_folder.as_os_str().is_empty() { Path::new(".") } else { p_folder };
-            if same_dir(p_folder, folder) && !mains.iter().any(|m| same_file(&m.to_string_lossy(), &path.to_string_lossy())) {
+            if same_dir(p_folder, folder)
+                && !mains.iter().any(|m| same_file(&m.to_string_lossy(), &path.to_string_lossy()))
+            {
                 mains.push(path.clone());
             }
         }

@@ -118,10 +118,7 @@ fn arguments_are_read_as_the_interpreter_reads_them() {
             &[&[], &["--n", "7", "--on"], &["--n", "256"], &["--n"], &["--help"]],
         ),
         ("let main n (c: char) = print \"#{n + u8.MAX} #{c}\"", &[&["0", "a"], &["300", "a"], &["0", "ab"], &["0"]]),
-        (
-            "let main (s: &str) (xs: Vector<i8>) = print \"#{s} #{xs:?}\"",
-            &[&["a", "1", "-128"], &["a", "128"], &["a"]],
-        ),
+        ("let main (s: &str) (xs: Vector<i8>) = print \"#{s} #{xs:?}\"", &[&["a", "1", "-128"], &["a", "128"], &["a"]]),
         (
             "let main (word: String) ~(loud: bool = false) ~(max_n: i8 = 1) = print \"#{word} #{loud} #{max_n}\"",
             &[
