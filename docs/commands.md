@@ -21,7 +21,7 @@
 | `nozomi toolchain` | Shows which Rust `build` uses. `install` downloads one for Nozomi only, and `remove` removes it |
 | `nozomi lsp` | Runs the [language server](../README.md#editors) |
 | `nozomi test` | Runs the functions with `#[test]` above them, and the examples in doc comments |
-| `nozomi bench` | Times the programs in the folder `benches` against the last run, and shows their memory. In this repository it also has the best Rust and C++ libraries to compare with |
+| `nozomi bench` | Times the programs in the folder `benches` against the last run, and shows their memory. `--against <commit>` compares with an older version. In this repository it also has the best Rust and C++ libraries to compare with: `--flagship` times only the programs that do a real job, and `--report` writes the results to a file |
 
 ## For Which Processor
 

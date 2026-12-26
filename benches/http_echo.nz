@@ -1,0 +1,129 @@
+/// Multi-core async HTTP/1.1 keep-alive echo server and clients across all cores.
+let header_end (buf: &Vector<u8>) : usize? =
+  if buf.len < 4 then return None
+
+  for i in 0..(buf.len - 3)
+    if buf[i] == 13 && buf[i + 1] == 10 && buf[i + 2] == 13 && buf[i + 3] == 10 then return Some (i + 4)
+
+  None
+
+/// Parses the decimal `Content-Length:` value from raw HTTP/1.1 header bytes.
+let content_length (buf: &Vector<u8>) (end: usize) : usize =
+  let needle = "content-length:".bytes
+  let nlen = needle.len
+  let mut i: usize = 0
+
+  while i + nlen < end
+    let mut matched = true
+
+    for k in 0..nlen
+      let mut c = buf[i + k]
+      if c >= 65 && c <= 90 then c += 32
+
+      if c != needle[k] then
+        matched = false
+        break
+
+    if matched then
+      let mut at = i + nlen
+
+      while at < end && (buf[at] == 32 || buf[at] == 9)
+        at += 1
+
+      let mut value: usize = 0
+
+      while at < end && buf[at] >= 48 && buf[at] <= 57
+        value = value * 10 + usize.from (buf[at] - 48)
+        at += 1
+
+      return value
+
+    i += 1
+
+  0
+
+let append_slice (dst: &mut Vector<u8>) (src: &Vector<u8>) (from: usize) (to: usize) =
+  for i in from..to
+    dst.push src[i]
+
+let consume (buf: &mut Vector<u8>) (count: usize) =
+  if count >= buf.len then
+    buf.clear
+  else
+    let mut rest: Vector<u8> = []
+    append_slice (&mut rest) buf count buf.len
+    buf.clear
+    buf.extend rest
+
+let async serve_conn (socket: Net.TcpStream) : Result<(), Net.Error> =
+  let mut pending: Vector<u8> = []
+  let mut chunk: Vector<u8> = []
+  let mut response: Vector<u8> = []
+
+  while true
+    let mut need_more = false
+
+    match header_end pending with
+      | None -> need_more = true
+      | Some h_end ->
+        let body_len = content_length pending h_end
+        let total_len = h_end + body_len
+
+        if pending.len < total_len then
+          need_more = true
+        else
+          let head = "HTTP/1.1 200 OK\r\nContent-Length: #{body_len}\r\nConnection: keep-alive\r\n\r\n"
+          response.clear
+          response.extend head.bytes
+          append_slice (&mut response) pending h_end total_len
+          try await socket.write response
+          consume (&mut pending) total_len
+
+    if need_more then
+      let got = try await socket.read &mut chunk
+      return Ok () if got.is_empty
+      append_slice (&mut pending) got 0 got.len
+
+let async client_conn (address: &String) (total: &Atomic<usize>) : Result<(), Net.Error> =
+  let socket = try await Net.connect address
+  let request =
+    "POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 64\r\nConnection: keep-alive\r\n\r\n#{"x".repeat 64}"
+  let mut pending: Vector<u8> = []
+  let mut chunk: Vector<u8> = []
+
+  for _ in 0..500
+    try await socket.write_text request
+
+    while true
+      if let Some h_end = header_end pending then
+        let body_len = content_length pending h_end
+        let total_len = h_end + body_len
+
+        if pending.len >= total_len then
+          _ = total.fetch_add body_len .Relaxed
+          consume (&mut pending) total_len
+          break
+
+      let got = try await socket.read &mut chunk
+      fail .Closed if got.is_empty
+      append_slice (&mut pending) got 0 got.len
+
+let async work (listener: &Net.TcpListener) (address: &String) (total: &Atomic<usize>) : Result<(), Net.Error> =
+  await Task.scope fun tasks ->
+    for _ in 0..4
+      tasks.spawn (client_conn address total)
+
+    for _ in 0..4
+      tasks.spawn (serve_conn (try await listener.accept))
+
+    Ok ()
+
+let main () =
+  let listener = (Net.listen "127.0.0.1:0").unwrap
+  let address = listener.address
+  let total: Atomic<usize> = Atomic.new 0
+
+  par for _ in 0..Task.cores
+    if let Err e = await work listener address total then print "#{e}"
+
+  print "#{total.load .Relaxed}"

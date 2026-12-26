@@ -1,0 +1,36 @@
+/// Aggregates CSV order rows by region and category using exact integer math.
+struct Stats deriving Copy, Clone, Default
+  rows: u64
+  units: u64
+  net_cents: u64
+  max_net: u64
+
+let main path =
+  let text = try Fs.read path
+  let mut groups: Map<String, Stats> = Map.new
+
+  for line in text.lines.skip 1
+    continue if line.is_empty
+    let parts = line.split ","
+    continue if parts.len != 6
+    let Ok units: Result<u64, _> = parts[3].parse else continue
+    let Ok price: Result<u64, _> = parts[4].parse else continue
+    let Ok discount: Result<u64, _> = parts[5].parse else continue
+    let net = units * price * (10000 - discount) / 10000
+    let key = "#{parts[1]},#{parts[2]}"
+    let mut entry = groups.get key |> .unwrap_or Stats.default
+    entry.rows += 1
+    entry.units += units
+    entry.net_cents += net
+    if net > entry.max_net then entry.max_net = net
+    groups[key] = entry
+
+  let mut rows: Vector<(String, Stats)> = []
+
+  for (key, stats) in move groups
+    rows.push (key, stats)
+
+  rows.sort_with fun a b -> a.0.cmp b.0
+
+  for (key, stats) in rows
+    print "#{key} #{stats.rows} #{stats.units} #{stats.net_cents} #{stats.max_net}"

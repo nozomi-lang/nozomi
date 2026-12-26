@@ -1,0 +1,18 @@
+/// Filters an NDJSON event stream for slow errors and prints key fields.
+let whole (n: f64) =
+  let text = "#{n}"
+  (text.strip_suffix ".0").unwrap_or text
+
+let main path =
+  let text = try Fs.read path
+
+  for line in text.lines
+    continue if line.is_empty
+    let value = try Json.parse line
+    let Some (.Text level) = value.get "level" else continue
+    continue if level != "error"
+    let Some (.Number latency) = value.get "latency_ms" else continue
+    continue if latency < 250.0
+    let Some (.Number id) = value.get "id" else continue
+    let Some (.Text service) = value.get "service" else continue
+    print "#{whole id} #{service} #{whole latency}"

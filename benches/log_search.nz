@@ -1,0 +1,6 @@
+/// Searches a server log file for lines matching a fixed error pattern.
+let main path =
+  let text = try Fs.read path
+
+  for line in text.lines
+    if line.contains "ERROR: upstream timeout" then print line

@@ -1,12 +1,15 @@
 //! The programs in `benches/`, written with the best libraries of Rust and
 //! C++. `rivals` lists what there is, and `rivals map_get hashbrown` runs one.
 
+mod flagship;
+mod flagship_http;
 mod maps;
 mod tasks;
 mod texts;
 mod vectors;
 
 type Race = (&'static str, &'static str, fn());
+pub type ArgRace = (&'static str, &'static str, fn(&[String]));
 
 /// The random numbers that the Nozomi programs use.
 pub struct Random(pub u64);
@@ -19,12 +22,21 @@ impl Random {
 
 fn main() {
     let all: Vec<Race> = [maps::races(), tasks::races(), texts::races(), vectors::races()].concat();
+    let arg_all: Vec<ArgRace> = [flagship::races(), flagship_http::races()].concat();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match args.as_slice() {
-        [bench, library] => match all.iter().find(|r| r.0 == bench && r.1 == library) {
-            Some(race) => race.2(),
-            None => std::process::exit(1),
-        },
-        _ => all.iter().for_each(|r| println!("{} {}", r.0, r.1)),
+
+    if let [bench, library, rest @ ..] = args.as_slice() {
+        if let Some(race) = all.iter().find(|r| r.0 == bench && r.1 == library) {
+            race.2();
+            return;
+        }
+        if let Some(race) = arg_all.iter().find(|r| r.0 == bench && r.1 == library) {
+            race.2(rest);
+            return;
+        }
+        std::process::exit(1);
     }
+
+    all.iter().for_each(|r| println!("{} {}", r.0, r.1));
+    arg_all.iter().for_each(|r| println!("{} {}", r.0, r.1));
 }

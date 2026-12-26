@@ -1,0 +1,83 @@
+/// Hand-tuned wrapping (`+%`) companion of `graph_arena.nz` for measuring check tax.
+use Nozomi.Pool
+use Nozomi.Texts
+
+struct Node
+  weight: u32
+  label: usize
+  dep1: Id<Node>?
+  dep2: Id<Node>?
+  dep3: Id<Node>?
+
+let main () =
+  let count: usize = 300_000
+  let modulus: u64 = 1_000_000_007
+  let mut nodes: Pool<Node> = Pool.new
+  let mut labels = Texts.new
+  let mut ids: Vector<Id<Node>> = []
+  let mut state: u64 = 12607
+
+  for i in 0..count
+    state = (state *% 6364136223846793005) +% 1442695040888963407
+    let pkg = (state >> 20) % 32
+    let module = (state >> 28) % 64
+    let label = labels.len
+    labels.push "pkg_#{pkg}/mod_#{module}/sym_#{i}"
+    let weight = u32.truncate_from (((state >> 36) % 997) +% 1)
+
+    let (dep1, dep2, dep3) =
+      if i == 0 then
+        (None, None, None)
+      else
+        let window = i.min 512
+        let base = i -% window
+        let a = base +% (usize.truncate_from (state >> 16) % window)
+        let b = base +% (usize.truncate_from (state >> 29) % window)
+        let c = base +% (usize.truncate_from (state >> 42) % window)
+        (Some ids[a], if i > 2 then Some ids[b] else None, if i > 8 && (state % 3 == 0) then Some ids[c] else None)
+
+    let id = nodes.add (Node { weight, label, dep1, dep2, dep3 })
+    ids.push id
+
+  let mut costs: Vector<u64> = []
+  let mut depths: Vector<u32> = []
+  let mut total_cost: u64 = 0
+  let mut max_depth: u32 = 0
+
+  for i in 0..count
+    let node = &nodes[ids[i]]
+    let mut cost = u64.from node.weight
+    let mut depth: u32 = 1
+
+    if let Some d1 = node.dep1 then
+      let idx = nodes[d1].label
+      cost = (cost +% costs[idx]) % modulus
+      let d = depths[idx] +% 1
+      if d > depth then depth = d
+
+    if let Some d2 = node.dep2 then
+      let idx = nodes[d2].label
+      cost = (cost +% costs[idx]) % modulus
+      let d = depths[idx] +% 1
+      if d > depth then depth = d
+
+    if let Some d3 = node.dep3 then
+      let idx = nodes[d3].label
+      cost = (cost +% costs[idx]) % modulus
+      let d = depths[idx] +% 1
+      if d > depth then depth = d
+
+    costs.push cost
+    depths.push depth
+    total_cost = (total_cost +% cost) % modulus
+    if depth > max_depth then max_depth = depth
+
+  let mut label_bytes: u64 = 0
+  let mut pkg7_count: u64 = 0
+
+  for node in nodes
+    let name = &labels[node.label]
+    label_bytes = label_bytes +% u64.from name.len
+    if name.starts_with "pkg_7/" then pkg7_count = pkg7_count +% 1
+
+  print "#{nodes.len} #{total_cost} #{max_depth} #{label_bytes} #{pkg7_count}"

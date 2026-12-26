@@ -109,7 +109,9 @@ nozomi toolchain                show the Rust that `build` uses: `install`
                                 downloads one for Nozomi only, and `remove`
                                 removes it
 nozomi bench [name…]            time the benchmarks: --against <commit>
-                                compares with an older version
+                                compares with an older version, --flagship
+                                times only the ones that do a real job, and
+                                --report[=<folder>] writes the results to files
 
 In a project, `run`, `build` and `check` need no file: they take `src/main.nz`.
 `lint` and `fmt` then take all of its files.
