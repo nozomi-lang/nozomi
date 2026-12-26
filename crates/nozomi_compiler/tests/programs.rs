@@ -13,6 +13,13 @@ use std::sync::Mutex;
 
 /// Runs a program, after `change` has had its way with the text.
 fn run_program(path: &std::path::Path, change: fn(&str) -> String) -> Result<(), String> {
+    let git = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.git");
+
+    // It counts the files that git has here, and an unpacked archive has no git.
+    if path.ends_with("git_lines.nz") && !std::path::Path::new(git).exists() {
+        return Ok(());
+    }
+
     let source = change(&std::fs::read_to_string(path).unwrap());
     let Linked { file, sources, errors, .. } = link(&path.to_string_lossy(), &source);
 

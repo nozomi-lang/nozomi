@@ -487,6 +487,23 @@ fn a_script_that_the_system_starts() {
     assert_eq!(said(&out), include_str!("../../../examples/todos.out"));
 }
 
+/// Also in the folder of a project, where other arguments are for its own `main`.
+#[test]
+fn a_script_needs_no_ending() {
+    let folder = Folder::new("script-name");
+    let file = |name: &str, text: &str| std::fs::write(folder.0.join(name), text).unwrap();
+    let run =
+        |args: &[&str]| said(&Command::new(NOZOMI).arg("run").args(args).current_dir(&folder.0).output().unwrap());
+    file("package.toml", "[package]\nname = \"words\"\n");
+    std::fs::create_dir_all(folder.0.join("src")).unwrap();
+    file("src/main.nz", "let main (word: String) = print \"main #{word}\"\n");
+    file("hello", "#!/usr/bin/env -S nozomi run\nlet main (word: String) = print \"hello #{word}\"\n");
+    file("other", "#!/bin/sh\necho no\n");
+    assert_eq!(run(&["hello", "you"]), "hello you\n");
+    assert_eq!(run(&["other"]), "main other\n");
+    assert_eq!(run(&["--", "hello"]), "main hello\n");
+}
+
 /// An error after the first line is where it is in the file.
 #[test]
 fn errors_in_a_script_have_the_right_place() {

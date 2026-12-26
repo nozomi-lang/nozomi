@@ -648,9 +648,9 @@ Some 3
 A file is either a script, with statements at the top level, or it has a `main`.
 The arguments of `main` come from the command line: `let main path ~(top = 3)`
 runs as `nozomi run words.nz notes.txt --top 5`. For a list, write
-`let main (args: Vector<String>) = …`. `main` can't give back a function. A `.nz`
+`let main (args: Vector<String>) = …`. `main` can't give back a function. A
 file that starts with the line `#!/usr/bin/env -S nozomi run` can be started by its
-name, after `chmod +x`.
+name, after `chmod +x`. That name needs no `.nz`.
 
 What is typed or piped in comes from `Io`: `Io.read_all` gives all of it as text, and
 `Io.read_line` the next line.

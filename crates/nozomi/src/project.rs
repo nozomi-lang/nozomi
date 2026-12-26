@@ -4,7 +4,7 @@
 use nozomi_compiler::program::source_files;
 use nozomi_syntax::lexer::Keyword;
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
@@ -179,11 +179,21 @@ pub fn no_file(verb: &str) -> ExitCode {
     ExitCode::FAILURE
 }
 
+/// Does this file start with `#!/usr/bin/env -S nozomi run`?
+fn is_script(path: &str) -> bool {
+    let mut start = Vec::new();
+    let is_read = fs::File::open(path).is_ok_and(|f| f.take(200).read_to_end(&mut start).is_ok());
+    let first = start.split(|b| *b == b'\n').next().unwrap_or_default();
+    is_read && first.starts_with(b"#!") && first.windows(10).any(|w| w == b"nozomi run")
+}
+
 /// The program that `nozomi run` runs, and the arguments for its `main`. In a
-/// project, only a first argument that ends in `.nz` names another program.
+/// project, a first argument names another program if it ends in `.nz` or is a script.
 pub fn run_target(args: &[String]) -> Result<(String, &[String]), ExitCode> {
+    let is_program = |first: &String| first.ends_with(".nz") || root().is_none() || is_script(first);
+
     match args.split_first() {
-        Some((first, rest)) if first.ends_with(".nz") || root().is_none() => Ok((first.clone(), rest)),
+        Some((first, rest)) if is_program(first) => Ok((first.clone(), rest)),
         first => {
             let main = main_file("run")?;
             let is_dashes = first.is_some_and(|(first, _)| first == "--");

@@ -82,6 +82,11 @@ fn show(e: BuildError) -> String {
 
 /// Build a program and compare what it prints with its `.out` or `.err`.
 fn prints_what_it_should(path: &Path, work: &Path) -> Result<(), String> {
+    // It counts the files that git has here, and an unpacked archive has no git.
+    if path.ends_with("git_lines.nz") && !root().join(".git").exists() {
+        return Ok(());
+    }
+
     let source = std::fs::read_to_string(path).unwrap();
     let program = work.join("program");
     build(&path.to_string_lossy(), &source, work, &program, false).map_err(show)?;
