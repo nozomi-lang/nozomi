@@ -387,7 +387,15 @@ impl Parser<'_> {
             let first = attributes.len();
             p.member_attributes(&mut attributes)?;
             p.flat_node(NodeKind::EnumVariant, |p| {
-                p.expect_p(Punct::Pipe)?;
+                let at = p.peek().span.clone();
+
+                if p.kind() == K::Ident && is_upper(p.text()) {
+                    let edits = vec![(at.start..at.start, "| ".to_string())];
+                    p.mistake(at, "a variant starts with `|`", "write `| Rect f64 f64`", edits);
+                } else {
+                    p.expect_p(Punct::Pipe)?;
+                }
+
                 let vname = p.ident()?;
 
                 for a in &mut attributes[first..] {

@@ -1,0 +1,4 @@
+error[syntax]: a variant starts with `|`
+error[syntax]: a variant starts with `|`
+error[syntax]: an `if let` has no second condition
+error[syntax]: there is nothing before this `.`

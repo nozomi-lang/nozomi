@@ -732,6 +732,12 @@ impl Parser<'_> {
 
                 ExprKind::Todo
             }
+            K::P(Punct::Dot) if self.peek_at(1).kind == K::Lit => {
+                let help = "a part of a tuple is `pair.1`, and a number below one is `0.5`";
+                let span = self.peek().span.start..self.peek_at(1).span.end;
+                self.mistake(span, "there is nothing before this `.`", help, vec![]);
+                return Err(());
+            }
             K::P(Punct::Dot) => {
                 self.dot_after_word();
                 let name = self.node(NodeKind::Variant, |p| {
@@ -893,6 +899,14 @@ impl Parser<'_> {
             let pat = self.node(NodeKind::Pattern, |p| p.pattern())?;
             self.expect_p(Punct::Assign)?;
             let value = self.expr()?;
+
+            if let ExprKind::Binary(BinOp::And, ..) = value.kind {
+                let message = "an `if let` has no second condition";
+                let help = "put an `if` inside it, or write `match … with` and an arm such as `| Some x when x > 2`";
+                self.mistake(value.span.clone(), message, help, vec![]);
+                return Err(());
+            }
+
             self.expect_word_before_block(start, Keyword::Then)?;
             let then = self.with_else_taken(true, |p| p.body())?;
             let else_ = self.else_branch()?;

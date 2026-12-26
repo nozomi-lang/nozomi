@@ -144,7 +144,8 @@ impl<'a> Checker<'a> {
                     self.events.extend(args.iter().map(|a| &a.value));
                 }
 
-                let t = if self.called_already(f, &ft, args, span) { Ty::Error } else { self.call(&ft, argv, span) };
+                let is_called = self.called_already(f, &ft, args, span);
+                let t = self.call(if is_called { &Ty::Error } else { &ft }, argv, span);
 
                 if let (ExprKind::Field(_, name), [given]) = (&f.kind, args.as_slice()) {
                     if matches!(name.as_str(), "zip" | "extend") {
@@ -947,17 +948,27 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Is this `f ()`, where the name `f` alone calls the function? Says so if
-    /// it is.
+    /// Is this `f ()` or `text.trim 1`, where the name alone calls the function? Says so
+    /// if it is.
     fn called_already(&mut self, f: &Expr, ft: &Ty, args: &[Arg], span: &Span) -> bool {
         let given = self.resolve(ft);
-        let [Arg { label: None, value: Expr { kind: ExprKind::Unit, span: unit, .. }, .. }] = args else {
-            return false;
-        };
 
         if matches!(given, Ty::Fn(..) | Ty::Var(_) | Ty::Error) {
             return false;
         }
+
+        let [Arg { label: None, value: Expr { kind: ExprKind::Unit, span: unit, .. }, .. }] = args else {
+            let (ExprKind::Field(_, name), Some(last)) = (&f.kind, args.last()) else { return false };
+
+            if self.is_message(span) {
+                return false;
+            }
+
+            let message = format!("`{name}` takes no arguments, and gives a `{}`", self.show(&given));
+            let e = self.error("type-mismatch", span, message);
+            e.fix = Fix::replace(Applies::Maybe, f.span.end..last.value.span.end, "");
+            return true;
+        };
 
         let message = format!("a `{}` can't be called", self.show(&given));
         let e = self.error("type-mismatch", span, message);

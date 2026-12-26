@@ -1,0 +1,11 @@
+enum Shape
+  Num u32
+  Text String
+
+let main () =
+  let a: u32? = Some 3
+  if let Some x = a && x > 2 then
+    print x
+
+  let pair: (u32, u32) = (1, 2)
+  pair |> .1 |> print
