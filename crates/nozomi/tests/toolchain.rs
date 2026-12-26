@@ -50,7 +50,7 @@ impl Place {
         let mut command = Command::new(env!("CARGO_BIN_EXE_nozomi"));
         command.args(args).current_dir(&self.0);
         command.env("PATH", self.0.join("bin")).env("HOME", self.0.join("home"));
-        command.env_remove("XDG_DATA_HOME").env_remove("CI").stdin(Stdio::null());
+        command.env_remove("XDG_DATA_HOME").env_remove("CI").env("NO_COLOR", "1").stdin(Stdio::null());
         command
     }
 

@@ -126,7 +126,7 @@ Put `par` in front of a loop and it runs on every core. If the loop isn't safe t
 you hear about it before it runs:
 
 <p align="center">
-  <img src="assets/data-race.svg" width="720" alt="nozomi check race.nz: `found` is shared by every thread of this `par for`, so it can't be changed here. Help: count in an `Atomic`, or change the item itself with `par for mut`.">
+  <img src="assets/data-race.svg" width="820" alt="nozomi check race.nz: `found` is shared by every thread of this `par for`, so it can't be changed here. Help: count in an `Atomic`, or change the item itself with `par for mut`.">
 </p>
 
 ## Rust crates, without bindings
@@ -143,7 +143,7 @@ use Rust.regex.Regex
 
 /// Finds every `id=…` in a text, with the `regex` crate.
 let find_ids (text: &String) : Result<Vector<String>, Error> =
-  let pattern = try Regex.new r"id=(\d+)"
+  let pattern = try Regex.new "id=([0-9]+)"
   let mut ids = Vector.new
 
   for found in pattern.captures_iter text

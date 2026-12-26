@@ -2,7 +2,7 @@ use Rust.regex.Regex
 
 /// Finds every `id=…` in a text, with the `regex` crate.
 let find_ids (text: &String) : Result<Vector<String>, Error> =
-  let pattern = try Regex.new r"id=(\d+)"
+  let pattern = try Regex.new "id=([0-9]+)"
   let mut ids = Vector.new
 
   for found in pattern.captures_iter text
