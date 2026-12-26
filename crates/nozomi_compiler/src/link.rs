@@ -4,7 +4,7 @@
 //! `mod Pricing` in `order.nz` is `order/pricing.nz`. Each item of a module
 //! gets its full name, `Order.ship`, and each use of it is rewritten to that
 //! name, so the checker and the backends see one flat program. Items of the
-//! main file keep their short names.
+//! main file keep their short names unless the language needs them too.
 //!
 //! `order.nzi` next to `order.nz` is the module's interface: what it
 //! doesn't list is private. The types of a `val` line are copied onto the
@@ -535,9 +535,9 @@ impl Module {
         if self.name.is_empty() {
             let is_type = matches!(self.declared.get(name), Some(Item::Struct | Item::Type));
 
-            // A letter alone is a type parameter everywhere else, and an
-            // `impl Drop` a destructor.
-            if is_type && (is_taken(name) || name.len() == 1 || name == "Drop") {
+            // The library still calls the language's `drop` when the main
+            // file declares its own. A letter alone is a type parameter.
+            if is_built_in(name) || is_type && (is_taken(name) || name.len() == 1) {
                 format!("{OWN}{name}")
             } else {
                 name.to_string()
@@ -2815,6 +2815,8 @@ fn is_taken(name: &str) -> bool {
 fn is_built_in(name: &str) -> bool {
     crate::builtins::is_builtin_type(name)
         || crate::builtins::is_prelude_fn(name)
+        || crate::check::STD_TRAITS.contains(&name)
+        || matches!(name, "Tasks" | "str" | "MutPtr" | "ConstPtr")
         || matches!(name, "Box" | "Rc" | "Arc" | "Error" | "Range" | "Ordering" | "Some" | "None" | "Ok" | "Err")
 }
 
@@ -2839,4 +2841,29 @@ pub fn written_name(full: &str) -> &str {
 /// `Order.Status` is shown as `Status` when a value is printed.
 pub fn short_name(full: &str) -> &str {
     full.rsplit('.').next().unwrap_or(full)
+}
+
+#[test]
+fn the_library_keeps_its_names() {
+    let mut linker = Linker::default();
+    let main = linker.add("", "main.nz".into(), "", PathBuf::new(), Some(0), None);
+    let module = &mut linker.modules[main];
+    let functions = crate::builtins::PRELUDE.iter().map(|p| p.0);
+    let traits = crate::check::STD_TRAITS.iter().copied();
+    let numbers = crate::check::INTS.iter().chain(crate::check::FLOATS).copied();
+    let types = "Vector Map String Atomic Ptr Intrinsics Task Io Option Result bool char Box Rc Arc
+                 Error Range Ordering Tasks Some None Ok Err f32x8 boolx8 str MutPtr ConstPtr";
+
+    for name in functions.chain(traits).chain(numbers).chain(types.split_whitespace()) {
+        let kind = if crate::builtins::is_prelude_fn(name) { Item::Value } else { Item::Type };
+        module.declared.insert(name.into(), kind);
+        assert_ne!(module.full(name), name);
+    }
+
+    for (name, _) in library_names() {
+        linker.modules[main].declared.insert(name.into(), Item::Type);
+        if let Some(target) = linker.from_library(name, &(0..0)) {
+            assert!(linker.inside(main, name) != Some(target), "{name}");
+        }
+    }
 }

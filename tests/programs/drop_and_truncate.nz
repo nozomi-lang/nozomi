@@ -1,0 +1,6 @@
+let drop (n: u32) = n + 1
+
+let main () =
+  let mut xs: Vector<u32> = [1, 2, 3]
+  xs.truncate 1
+  print "#{xs.len} #{drop 4}"

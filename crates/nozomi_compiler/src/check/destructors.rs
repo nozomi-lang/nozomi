@@ -42,7 +42,9 @@ impl<'a> Checker<'a> {
     /// Does `name` hold a value of its own after these statements? The types
     /// don't say it: here, a borrow has the type of what it borrows.
     fn owns(&self, name: &str, before: &[Stmt], params: &[Param]) -> bool {
-        if self.lookup("drop").is_some() {
+        let own_drop = format!("{}drop", crate::link::OWN);
+
+        if self.lookup("drop").is_some() || self.lookup(&own_drop).is_some() {
             return false;
         }
 
