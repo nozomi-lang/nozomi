@@ -1171,3 +1171,19 @@ impl Drop for Farewell<'_> {
         std::hint::black_box(self.0.concat());
     }
 }
+
+pub fn serve_once() -> String {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let (mut client, _) = listener.accept().unwrap();
+        for line in BufReader::new(&client).lines() {
+            if line.unwrap().is_empty() {
+                break;
+            }
+        }
+        client.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello").unwrap();
+    });
+    format!("http://{address}/")
+}

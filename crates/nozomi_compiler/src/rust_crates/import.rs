@@ -3,8 +3,8 @@
 //! Only what a program can reach is read: the items it names, the types in
 //! their signatures, and the methods whose names appear in the program.
 
-use super::cargo::{find_manifest, rust, std_docs, Package};
-use super::docs::{id, ids, inner, name, Docs, Id};
+use super::cargo::{Package, find_manifest, rust, std_docs};
+use super::docs::{Docs, Id, id, ids, inner, name};
 use super::*;
 use crate::ast::*;
 use crate::json::Json;
@@ -361,11 +361,7 @@ impl Importer {
                     let known = self.alias(&docs, id);
                     match known.map_err(|why| (format!("`{full}` can't be used yet: {why}"), None))? {
                         RustTy::Named(name, args) if args.iter().all(|a| matches!(a, RustTy::Param(_))) => {
-                            if self.crates.types[&name].is_struct {
-                                Found::Struct(name)
-                            } else {
-                                Found::Type(name)
-                            }
+                            if self.crates.types[&name].is_struct { Found::Struct(name) } else { Found::Type(name) }
                         }
                         t => Found::Alias(full, self.alias_params(&docs, id), written_type(&t)),
                     }
@@ -1258,12 +1254,17 @@ impl Importer {
             let bounds = open.iter().find(|o| o.0 == *own).map(|o| o.1.as_slice()).unwrap_or_default();
             texts.get(own).copied().unwrap_or_else(|| text_as(bounds, ret.mentions(own)))
         };
+        // In `where Uri: TryFrom<T>`, T needs a Rust representation too.
+        let predicates = all.and_then(|g| g.get("where_predicates")).map(|p| borrows(p, &[])).unwrap_or_default();
         let mut shaped = Vec::new();
         for n in &generics {
             let bounds = open.iter().find(|o| o.0 == *n).map(|o| o.1.as_slice()).unwrap_or_default();
             let function = bounds.iter().find_map(|b| self.function_for(&scope.docs, bound(b)?.id?));
             let bounds: Vec<_> = bounds.iter().filter(|b| bound(b).is_none_or(|b| b.trait_ != "Sized")).collect();
-            let is_free = bounds.is_empty() && !texts.contains_key(n) && !is_number(n);
+            let is_free = bounds.is_empty()
+                && !texts.contains_key(n)
+                && !is_number(n)
+                && !predicates.iter().any(|(p, _)| p.as_ref() == Some(n));
             shaped.push(Generic { name: n.clone(), text: text(n), is_free, function });
         }
         let generics = shaped;

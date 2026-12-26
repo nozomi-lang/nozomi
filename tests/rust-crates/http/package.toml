@@ -1,0 +1,5 @@
+[package]
+name = "http"
+[rust]
+ureq = { version = "3", default-features = false }
+shapes = { path = "../shapes" }
