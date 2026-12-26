@@ -1,0 +1,9 @@
+22: error[borrow-outlives-value]: this value doesn't live long enough for this borrow
+29: error[use-after-move]: `f` was moved, so it can't be used here
+38: error[borrow-outlives-value]: `at` doesn't live long enough for this borrow
+49: error[borrow-outlives-value]: `at` doesn't live long enough for this borrow
+59: error[borrow-conflict]: `names` is still borrowed, so it can't be changed or moved here
+64: error[borrow-outlives-value]: a stored function that takes a borrow can only give a borrow of that one
+73: error[borrow-outlives-value]: `name` doesn't live long enough for this borrow
+85: error[borrow-conflict]: `names` is still borrowed, so it can't be changed or moved here
+88: error[borrow-outlives-value]: a `fun` can't give a borrow of what it owns or changes

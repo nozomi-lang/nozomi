@@ -1,0 +1,99 @@
+struct Held
+  word: &String
+
+struct Pick
+  run: &String -> &String
+
+struct Rule
+  run: u32 -> u32
+
+struct Lookup
+  text: () -> &String
+
+let twice (f: u32 -> u32) : u32 -> u32 = fun x -> f (f x)
+
+let rule (f: u32 -> u32) = Rule { run: f }
+
+let keep (all: &mut Vector<usize -> Held>) (f: usize -> Held) = all.push (fun i -> f (i + 1))
+
+// The `fun` is gone after the statement.
+let short () =
+  let by: u32 = 3
+  let g = twice (fun x -> x + by)
+  print (g 1)
+
+let given_twice () =
+  let name = "abc"
+  let f = move fun (x: u32) -> x + u32.truncate_from name.len
+  let one = rule f
+  let two = rule f
+  print (one.run 1 + two.run 2)
+
+let captured () =
+  let names = ["a", "b"]
+  let mut all: Vector<usize -> Held> = []
+
+  if names.len > 1 then
+    let at = fun (i: usize) -> Held { word: &names[i] }
+    all.push (fun i -> at (i + 1))
+
+  for f in &all
+    print (f 0).word
+
+let kept () =
+  let names = ["a", "b"]
+  let mut all: Vector<usize -> Held> = []
+
+  if names.len > 1 then
+    let at = fun (i: usize) -> Held { word: &names[i] }
+    keep (&mut all) at
+
+  for f in &all
+    print (f 0).word
+
+let changed () =
+  let mut names = ["a", "b"]
+  let at: Vector<usize -> &String> = [fun i -> &names[i]]
+  let get = &at[0]
+  let first = get 0
+  names.push "c"
+  print first
+
+let other () =
+  let other = "other"
+  let pick = Pick { run: fun text -> if text.is_empty then &other else text }
+  print (pick.run "")
+
+let argument () =
+  let pick = Pick { run: fun text -> text }
+  let mut last: &String = "a"
+
+  if true then
+    let name = "Ada".upper
+    last = pick.run name
+
+  print last
+
+let first (f: usize -> &String) : &String = f 0
+
+let through (all: &Vector<usize -> &String>) : &String = first all[0]
+
+let followed () =
+  let mut names = ["a", "b"]
+  let all: Vector<usize -> &String> = [fun i -> &names[i]]
+  let word = through all
+  names.push "c"
+  print word
+
+let own (name: String) = Lookup { text: move fun () -> &name }
+
+let main () =
+  short
+  given_twice
+  captured
+  kept
+  changed
+  other
+  argument
+  followed
+  print ((own "x").text ())

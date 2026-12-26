@@ -979,12 +979,6 @@ impl<'a> Flow<'a> {
                 self.errors.push(CheckError { help: Some("give a copy, made with `.clone`".into()), ..e });
             }
             Act::Stored { function, lends } => {
-                for b in self.reached(*function, state, Borrows::new()) {
-                    if self.closures.get(&self.borrowed(b).0.local) == Some(&true) {
-                        return self.too_brief(b, i, "a stored function can't keep a borrow of its argument");
-                    }
-                }
-
                 let given = |b: &usize| self.locals[self.borrowed(*b).0.local].given.as_ref();
                 let is_lent = |b: &usize| given(b).is_some_and(|g| lends.get(g.number) == Some(&true));
                 let lends_any = lends.contains(&true);
@@ -997,7 +991,13 @@ impl<'a> Flow<'a> {
                         true => "a stored function that takes a borrow can only give a borrow of that one",
                         false => "a stored function can't give a borrow of a function that it is called with",
                     };
-                    self.too_brief(b, i, message);
+                    return self.too_brief(b, i, message);
+                }
+
+                for b in self.reached(*function, state, Borrows::new()) {
+                    if self.closures.get(&self.borrowed(b).0.local) == Some(&true) {
+                        return self.too_brief(b, i, "a stored function can't keep a borrow of its argument");
+                    }
                 }
             }
             Act::Together(function) => {

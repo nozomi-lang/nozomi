@@ -1,0 +1,97 @@
+// Functions that are kept, given back, and given to each other.
+struct Button
+  on_click: Vector<u32 -> ()>
+
+impl Button
+  let listen &mut self (f: u32 -> ()) = self.on_click.push f
+
+  let click &mut self (at: u32) =
+    for mut f in self.on_click
+      f at
+
+struct Route
+  path: String
+  run: &String -> String
+
+struct App
+  routes: Vector<Route>
+
+impl App
+  let new () = Self { routes: [] }
+
+  let on self (path: String) (run: &String -> String) : Self =
+    let mut routes = self.routes
+    routes.push (Route { path, run })
+    Self { routes }
+
+  let answer &self (path: &String) : String =
+    for route in &self.routes
+      if route.path == path then return route.run path
+    "404"
+
+// It takes both along.
+let compose (f: u32 -> u32) (g: u32 -> u32) : u32 -> u32 = move fun x -> g (f x)
+
+// It borrows the one it is given.
+let twice (f: u32 -> u32) : u32 -> u32 = fun x -> f (f x)
+
+let add_both (all: &mut Vector<u32 -> u32>) (f: u32 -> u32) =
+  all.push (fun x -> f x)
+  all.push (fun x -> f (f x))
+
+let times (n: u32) : u32 -> u32 = move fun x -> x * n
+
+struct Rule
+  run: (u32 -> u32) -> (u32 -> u32)
+
+let main () =
+  let mut log: Vector<u32> = []
+  let mut button = Button { on_click: [] }
+  button.listen (fun at -> log.push at)
+  button.listen (fun at -> print "at #{at}")
+  button.click 3
+  button.click 4
+  drop button
+  print "#{log:?}"
+
+  let greeting = "hello"
+  let app = App.new
+    .on "/" (fun path -> "#{greeting} from #{path}")
+    .on "/about" (fun _ -> "about")
+  print (app.answer "/")
+  print (app.answer "/about")
+  print (app.answer "/other")
+
+  let by: u32 = 3
+  let add = fun (x: u32) -> x + by
+  let once = twice add
+  let more = twice once
+  print (more 1)
+
+  let mut all: Vector<u32 -> u32> = []
+  add_both (&mut all) add
+  all.push (compose (times 2) (times 5))
+
+  for f in &all
+    print (f 1)
+
+  let mut steps: Map<String, u32 -> u32> = Map.new
+  _ = steps.insert "both" (compose (compose (times 2) (times 5)) (fun x -> x + 1))
+
+  match steps.get "both" with
+    | Some f -> print (f 3)
+    | None -> print "none"
+
+  // Functions that take functions, and give them.
+  let uses: Vector<(u32 -> u32) -> u32> = [fun g -> g (g 1), fun g -> g by]
+
+  for f in &uses
+    print (f add)
+    print (f (fun x -> x * 10))
+
+  let rule = Rule { run: fun f ->
+    let y = f by
+    move fun x -> x + y
+  }
+  let made = rule.run (fun x -> x * 2)
+  print (made 1)

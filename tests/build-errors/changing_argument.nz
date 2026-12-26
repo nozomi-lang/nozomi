@@ -1,0 +1,12 @@
+// A function value can only be given a function that changes nothing.
+let main () =
+  let mut n: u32 = 0
+  let twice: Vector<(u32 -> ()) -> ()> = [fun f ->
+    f 1
+    f 2]
+
+  for t in &twice
+    t fun x ->
+      n += x
+
+  print n

@@ -368,8 +368,12 @@ differences:
 - A closure can change a variable around it, also when it is passed to a function. It can
   then be in only one place at a time, and a `par for` can't call it.
 - A function can be kept in a struct, a Vector or a Map: `run: &Request -> Response`, or
-  `[fun x -> x + 1, fun x -> x * 2]`. Call a field with parentheses: `(h.run) &request`.
-  It can't keep or return a borrow of what it is given: use `.clone`.
+  `[fun x -> x + 1, fun x -> x * 2]`. Call a field as `h.run &request`.
+  It can give back a borrow of what it is called with, as in `pick: &Person -> &String`,
+  but can't keep one: use `.clone`.
+- A function that keeps one it was given takes it: `let listen &mut self (f: u32 -> ()) =
+  self.on_click.push f`. To use it in another function that is kept, write `move fun`:
+  `let compose (f: u32 -> u32) (g: u32 -> u32) : u32 -> u32 = move fun x -> g (f x)`.
 
 ```fsharp
 struct Counter

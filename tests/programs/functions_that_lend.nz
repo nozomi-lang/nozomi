@@ -1,0 +1,53 @@
+// Stored functions that give a borrow: of what they are called with, or of what
+// they capture.
+struct Person
+  name: String
+  city: String
+
+struct Column
+  title: String
+  pick: &Person -> &String
+
+struct Lookup
+  at: usize -> &String
+
+let show (columns: &Vector<Column>) (people: &Vector<Person>) =
+  for person in people
+    let cells = columns.map (fun column -> column.pick person) |> .join " | "
+    print cells
+
+let longest (column: &Column) (people: &Vector<Person>) : &String? =
+  let mut best: &String? = None
+
+  for person in people
+    let text = column.pick person
+
+    if text.len > best.map (fun b -> b.len) |> .unwrap_or 0 then best = Some text
+
+  best
+
+// What it gives lasts longer than the function.
+let second (names: &Vector<String>) : &String =
+  let lookup = Lookup { at: fun i -> &names[i] }
+  lookup.at 1
+
+let main () =
+  let columns = [
+    Column { title: "Name", pick: .name },
+    Column { title: "City", pick: fun person -> &person.city },
+  ]
+  let people = [
+    Person { name: "Ada", city: "London" },
+    Person { name: "Grace", city: "New York" },
+  ]
+  show columns people
+
+  for column in &columns
+    print "#{column.title}: #{longest column &people:?}"
+
+  let names = ["a", "b", "c"]
+  print (second names)
+  let ways: Vector<usize -> &String> = [fun i -> &names[i], fun i -> &names[2 - i]]
+
+  for at in &ways
+    print (at 0)
