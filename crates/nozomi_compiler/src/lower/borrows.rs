@@ -92,7 +92,7 @@ impl<'a> Lowerer<'a> {
             Ty::Ref(t) | Ty::RefMut(t) | Ty::Vector(t) | Ty::Option(t) => self.stays_in(t, seen),
             Ty::Map(a, b) | Ty::Result(a, b) => self.stays_in(a, seen).or_else(|| self.stays_in(b, seen)),
             Ty::Tuple(ts) => ts.iter().find_map(|t| self.stays_in(t, seen)),
-            Ty::Future(_) | Ty::Tasks(_) => Some(t.clone()),
+            Ty::Future(_) | Ty::Tasks(_) | Ty::Ptr(..) => Some(t.clone()),
             Ty::Named(n, _) if is_rust(t) || is_dyn(n) => None,
             Ty::Named(n, items) if crate::link::owns_items(n) => items.iter().find_map(|t| self.stays_in(t, seen)),
             Ty::Named(..) if !seen.contains(t) => {

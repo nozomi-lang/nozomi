@@ -30,6 +30,9 @@ struct End {
 
 impl Drop for Socket {
     fn drop(&mut self) {
+        // A thread that ends may have dropped its events already.
+        let _ = EVENTS.try_with(|events| events.forget(self));
+
         if self.closes {
             // SAFETY: nothing uses it after this.
             unsafe { ManuallyDrop::drop(&mut self.file) }
@@ -95,7 +98,7 @@ impl Socket {
 
         loop {
             breathe().await;
-            stopped(limits.stopped().unwrap_or(DONE))?;
+            stopped(limits.stopped_before_trying().unwrap_or(DONE))?;
             self.ready(side).await?;
 
             match work() {
@@ -302,21 +305,31 @@ pub fn net_close(at: *mut u8) { drop(ManuallyDrop::into_inner(socket(at))) }
 
 // ---- events
 
-struct Events { queue: io::Result<OwnedFd> }
-thread_local! { static EVENTS: Events = Events { queue: system::queue() }; }
+/// The queue is made at the first socket. If that fails, the next one tries again.
+struct Events { queue: std::cell::OnceCell<OwnedFd> }
+thread_local! { static EVENTS: Events = const { Events { queue: std::cell::OnceCell::new() } }; }
 
 impl Events {
     fn queue(&self) -> io::Result<i32> {
-        self.queue.as_ref().map(|q| q.as_raw_fd()).map_err(|e| io::Error::from_raw_os_error(e.raw_os_error().unwrap_or(0)))
+        if self.queue.get().is_none() {
+            let _ = self.queue.set(system::queue()?);
+        }
+
+        Ok(self.queue.get().expect("it was just made").as_raw_fd())
     }
     fn watch(&self, socket: &Rc<Socket>) -> io::Result<()> {
         system::watch(self.queue()?, socket.file.as_raw_fd(), Rc::as_ptr(socket))
     }
+    fn forget(&self, socket: &Socket) {
+        if let Some(queue) = self.queue.get() {
+            system::forget(queue.as_raw_fd(), socket.file.as_raw_fd());
+        }
+    }
     /// Waits this long for events, or until there is one, and wakes their
     /// tasks. A socket that is closed has no events, so all of these are there.
     fn look(&self, time: Option<Duration>) {
-        let Ok(queue) = self.queue() else { return };
-        system::look(queue, time, |socket, side, is_over| unsafe { &*socket }.event(side, is_over));
+        let Some(queue) = self.queue.get() else { return };
+        system::look(queue.as_raw_fd(), time, |socket, side, is_over| unsafe { &*socket }.event(side, is_over));
     }
 }
 
@@ -351,6 +364,8 @@ mod system {
         let new = [event(FOR_READ), event(FOR_WRITE)];
         checked(unsafe { kevent(queue, new.as_ptr(), 2, std::ptr::null_mut(), 0, std::ptr::null()) }).map(|_| ())
     }
+    /// Closing the file does it.
+    pub fn forget(_queue: i32, _file: i32) {}
     pub fn look(queue: i32, time: Option<Duration>, mut each: impl FnMut(*const Socket, usize, bool)) {
         let none = Event { file: 0, filter: 0, flags: 0, more: 0, data: 0, socket: std::ptr::null() };
         let mut events = [none; 256];
@@ -393,6 +408,11 @@ mod system {
     pub fn watch(queue: i32, file: i32, socket: *const Socket) -> io::Result<()> {
         let mut event = Event { what: IN | OUT | PEER_DONE | ONLY_NEW, socket: socket as u64 };
         checked(unsafe { epoll_ctl(queue, 1, file, &mut event) }).map(|_| ())
+    }
+    /// Closing the file isn't enough: a program that another thread is starting may
+    /// have a copy of it for a moment, and then events for it still come.
+    pub fn forget(queue: i32, file: i32) {
+        unsafe { epoll_ctl(queue, 2, file, std::ptr::null_mut()) };
     }
     pub fn look(queue: i32, time: Option<Duration>, mut each: impl FnMut(*const Socket, usize, bool)) {
         let mut events = [Event { what: 0, socket: 0 }; 256];

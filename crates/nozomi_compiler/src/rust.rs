@@ -392,8 +392,10 @@ impl<'a> Printer<'a> {
                 TypeKind::Struct(fields) => fields.iter().all(|f| self.is_shareable(&f.ty, seen)),
                 TypeKind::Enum(vs) => vs.iter().flat_map(|v| &v.fields).all(|f| self.is_shareable(&f.ty, seen)),
             }),
+            Ty::Ref(t) | Ty::RefMut(t) => self.is_shareable(t, seen),
+            Ty::Unit | Ty::Bool | Ty::Char | Ty::Int(_) | Ty::Float(_) | Ty::Lanes(..) => true,
+            Ty::Str | Ty::Error | Ty::Atomic(_) => true,
             Ty::Ptr(..) | Ty::Param(_) | Ty::Stored(_) | Ty::Fn(..) | Ty::Future(_) | Ty::Tasks(_) => false,
-            _ => true,
         }
     }
 

@@ -33,7 +33,7 @@ let main () =
 A function that changes a variable can't be called in a `par for` either, nor given to a
 function that calls it in one.
 
-A socket, a future or a value with a raw pointer stays on the thread that made
-it, so a `par for` can't use one at all.
+A socket, a future or a raw pointer stays on the thread that made it, and so does
+everything that holds one. A `par for` can't use them at all.
 
 To change the items themselves, write `par for mut item in items`.

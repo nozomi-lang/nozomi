@@ -1,0 +1,8 @@
+let main () =
+  let mut count: u32 = 0
+  let place = Ptr.from_mut &mut count
+
+  par for n in 0..100
+    unsafe place.write n
+
+  print "#{count}"

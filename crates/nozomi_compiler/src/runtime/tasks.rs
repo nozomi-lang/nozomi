@@ -182,6 +182,8 @@ pub struct Limits {
     above: Option<Rc<Limits>>,
     until: Option<Instant>,
     is_cancelled: Cell<bool>,
+    /// The first operation gets one try, also without any time: `within (millis 0)`.
+    is_new: Cell<bool>,
     below: RefCell<Slots<Weak<Limits>>>,
     waiting: RefCell<Slots<Rc<Task>>>,
     /// Its number in the one above.
@@ -195,7 +197,7 @@ impl Limits {
     fn new(above: Option<Rc<Limits>>, until: Option<Instant>) -> Limits {
         let (below, waiting) = (Slots { items: vec![], free: vec![] }, Slots { items: vec![], free: vec![] });
         let (below, waiting) = (RefCell::new(below), RefCell::new(waiting));
-        Limits { above, until, is_cancelled: Cell::new(false), below, waiting, number: Cell::new(0) }
+        Limits { above, until, is_cancelled: Cell::new(false), is_new: Cell::new(true), below, waiting, number: Cell::new(0) }
     }
     /// New ones under the ones of what runs now. A deadline can only get
     /// closer.
@@ -218,6 +220,10 @@ impl Limits {
         }
 
         self.until.is_some_and(|until| until <= Instant::now()).then_some(TIMED_OUT)
+    }
+    fn stopped_before_trying(&self) -> Option<u8> {
+        let is_new = self.is_new.replace(false);
+        self.stopped().filter(|why| !(is_new && *why == TIMED_OUT))
     }
     fn cancel(&self) {
         self.is_cancelled.set(true);
@@ -314,7 +320,7 @@ async fn breathe() {
 /// What an operation that may not have to wait begins with.
 pub async fn turn() -> u8 {
     breathe().await;
-    HERE.with(|h| h.limits.borrow().stopped()).unwrap_or(DONE)
+    HERE.with(|h| h.limits.borrow().stopped_before_trying()).unwrap_or(DONE)
 }
 
 /// Tasks that wait for another one, for `std/channel.nz`.

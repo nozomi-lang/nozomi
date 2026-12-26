@@ -1,0 +1,29 @@
+use Nozomi.Channel
+use Nozomi.Net
+
+/// Without any time, an operation is still tried once.
+let async run () : Result<(), Net.Error> =
+  let texts: Channel<String> = Channel.new 2
+  _ = texts.try_send "a"
+
+  for _ in 0..2
+    match await within (millis 0) texts.recv with
+      | Ok text -> print "got #{text}"
+      | Err e -> print "#{e}"
+
+  let listener = try Net.listen "127.0.0.1:0"
+  let client = try await Net.connect listener.address
+  let server = try await listener.accept
+  try await client.write_text "hello"
+  _ = await Time.sleep (millis 20)
+  let mut buffer = []
+
+  for _ in 0..2
+    match await within (millis 0) (server.read &mut buffer) with
+      | Ok bytes -> print "#{bytes.len} bytes"
+      | Err e -> print "#{e}"
+
+let async main () =
+  match await run with
+    | Ok () -> ()
+    | Err e -> print "#{e}"

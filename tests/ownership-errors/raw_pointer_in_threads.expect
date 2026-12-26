@@ -1,0 +1,1 @@
+6: error[data-race]: `place` can't be used in a `par for`: a `MutPtr<u32>` stays on the thread that made it

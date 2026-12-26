@@ -56,7 +56,13 @@ pub fn trap(message: &str, at: &str) -> ! {
     static FIRST: Mutex<()> = Mutex::new(());
     let _first = FIRST.lock().unwrap();
     flush();
-    eprintln!("error: {message}\n --> {at}");
+
+    if at.is_empty() {
+        eprintln!("error: {message}");
+    } else {
+        eprintln!("error: {message}\n --> {at}");
+    }
+
     std::process::exit(1)
 }
 #[cold]

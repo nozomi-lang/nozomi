@@ -14,6 +14,8 @@ const INSTALL: &str =
 
   rustup toolchain install nightly --component miri,rust-src";
 
+const THREADS_LEFT: &str = "the main thread terminated without waiting for all remaining threads";
+
 /// The exit code of the program, or what it did wrong.
 pub fn run(path: &str, source: &str, args: &[String], work: &Path) -> Result<i32, BuildError> {
     let toolchain = toolchain()?;
@@ -60,8 +62,9 @@ impl Checked {
         let mut miri = Command::new("rustup")
             .args(["run", &self.toolchain, "miri", "--edition=2024", "--error-format=json"])
             .args(["--crate-name", CRATE, "--sysroot", &self.library])
-            // Files, the time and the environment are the real ones.
-            .args(["-Zmiri-disable-isolation", "-Zmiri-tree-borrows"])
+            // Files, the time and the environment are the real ones. With one core,
+            // `par for` would start no threads.
+            .args(["-Zmiri-disable-isolation", "-Zmiri-tree-borrows", "-Zmiri-num-cpus=4"])
             .arg(&self.main)
             .arg("--")
             .args(args)
@@ -70,6 +73,7 @@ impl Checked {
             .spawn()
             .map_err(failed)?;
         let mut found = None;
+        let mut is_done = false;
 
         for line in BufReader::new(miri.stderr.take().expect("it is piped")).lines() {
             let line = line.map_err(failed)?;
@@ -77,15 +81,19 @@ impl Checked {
             let at = line.find("{\"$message_type\"").unwrap_or(line.len());
 
             match crate::json::parse(&line[at..]) {
-                Some(d) if found.is_none() => found = problem(&self.built, &d),
+                // The threads of `par for` wait for more work until the program ends.
+                Some(d) if d.get("message").and_then(Json::str).is_some_and(|m| m.starts_with(THREADS_LEFT)) => {
+                    is_done = found.is_none();
+                }
+                Some(d) if found.is_none() && !is_done => found = problem(&self.built, &d),
                 // After the error, Miri shows the memory it is about.
-                None if found.is_none() => say(&line),
+                None if found.is_none() && !is_done => say(&line),
                 _ => {}
             }
         }
 
         let status = miri.wait().map_err(failed)?;
-        Ok((status.code().unwrap_or(1), found))
+        Ok((if is_done { 0 } else { status.code().unwrap_or(1) }, found))
     }
 }
 
