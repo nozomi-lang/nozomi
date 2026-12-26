@@ -151,8 +151,10 @@ crate `hashbrown`, Rust is about level: 110 ms, next to 118 ms for Nozomi. Count
 every core, Nozomi is the slowest of three: 307 ms, next to 292 ms for Rust and 259 ms for Go.
 [Here are the programs and the numbers](comparisons#time-and-memory).
 
-`nozomi bench` races 46 more programs against the best Rust or C++ version of each. Nozomi is
-more than 5% faster in 23 of them, and more than 10% slower in 3. Its overflow checks stay on.
+`nozomi bench` races 50 programs against plain Rust, C++, Go and Python, each with only what
+it comes with. Nozomi is more than 5% faster than the best rival in 30 of them, and more than
+10% slower in 6. Its overflow checks stay on. [All results](benches/RESULTS.md) and
+[how we measure](benches/METHOD.md) are in the repository.
 
 ## Errors that show the way out
 
