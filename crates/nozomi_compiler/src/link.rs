@@ -1198,13 +1198,20 @@ impl Linker {
                 format!("#[doc = {doc:?}]")
             } else {
                 let key = text.trim_start_matches("#[").split(['(', ']', '=', ' ']).next().unwrap_or_default();
-                if paths.is_empty() {
-                    self.error("unsupported", &a.span, format!("`{short}` needs a Rust derive for `{key}`"), None);
+                if key == "derive" {
+                    self.attribute(&a.span, true);
                     continue;
                 }
-                if !helpers.contains(key)
-                    || matches!(key, "repr" | "derive" | "cfg" | "cfg_attr" | "path" | "no_mangle")
-                {
+                if paths.is_empty() {
+                    // If it has one, that is the error.
+                    if !deriving.iter().any(|d| d.starts_with("Rust.")) {
+                        let help = "it belongs to one, as `#[serde(…)]` does to `deriving Rust.serde.Serialize`";
+                        let message = format!("`{short}` needs a Rust derive for `{key}`");
+                        self.error("unsupported", &a.span, message, Some(help.into()));
+                    }
+                    continue;
+                }
+                if !helpers.contains(key) || matches!(key, "repr" | "cfg" | "cfg_attr" | "path" | "no_mangle") {
                     let help = "only helper attributes declared by a Rust derive are allowed on its Rust type";
                     self.error(
                         "unknown-name",
