@@ -94,9 +94,10 @@ A function returned, chosen by branches or kept inside another value becomes
 `Ty::Stored`. It moves and drops with its captures. The ownership graph carries
 their borrows through it just as through a struct with a destructor. Rust gets
 a boxed trait object with that lifetime. A closure with no captures has size
-zero, so its box needs no allocation. If any stored function with the same
-signature changes a capture, all calls through that stored type need a mutable
-borrow.
+zero, so its box needs no allocation. Each call lends its arguments anew, so a
+stored function can't keep one (`Act::Stored`). If any stored function with the
+same signature changes a capture, all calls through that stored type need a
+mutable borrow.
 
 ## If You Want to Change X, Start in Y
 

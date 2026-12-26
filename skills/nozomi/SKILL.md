@@ -369,6 +369,9 @@ differences:
 - A closure captures by borrow, and `move fun` takes what it uses.
 - A closure can change a variable around it, also when it is passed to a function. It can
   then be in only one place at a time, and a `par for` can't call it.
+- A function can be kept in a struct, a Vector or a Map: `run: &Request -> Response`, or
+  `[fun x -> x + 1, fun x -> x * 2]`. Call a field with parentheses: `(h.run) &request`.
+  It can't keep or return a borrow of what it is given: use `.clone`.
 
 ```nozomi
 struct Counter

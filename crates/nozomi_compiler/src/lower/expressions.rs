@@ -87,8 +87,10 @@ impl<'a> Lowerer<'a> {
                 }
             },
             ExprKind::Ref { mutable, expr } => {
-                self.by_name_alone(expr, "&", span);
                 let x = if *mutable { self.changing(expr) } else { self.expr(expr, None) };
+                if !matches!(x.ty.strip(), Ty::Stored(_)) {
+                    self.by_name_alone(expr, "&", span);
+                }
                 if *mutable {
                     self.borrow_mut_of_place(x)
                 } else {

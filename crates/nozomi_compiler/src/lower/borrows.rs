@@ -193,7 +193,8 @@ impl<'a> Lowerer<'a> {
     /// `Vector<&String>`.
     pub(super) fn held_type(&mut self, e: E<'a>) -> Ty {
         let plain = self.type_of(e);
-        if self.is_copy(&plain) && !lends_mut(e) || matches!(plain, Ty::Fn(..)) {
+        let choice = matches!(e.kind, ExprKind::If { .. } | ExprKind::IfLet { .. } | ExprKind::Match { .. });
+        if self.is_copy(&plain) && !lends_mut(e) || matches!(plain, Ty::Fn(..)) && !choice {
             return plain;
         }
         let mut disagree = false;

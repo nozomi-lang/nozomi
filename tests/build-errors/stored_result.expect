@@ -1,0 +1,1 @@
+5: error[unsupported]: a stored function can't return a borrow yet
