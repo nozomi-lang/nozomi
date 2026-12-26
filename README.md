@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <b>A fast, memory-safe systems language with clean syntax and no garbage collector.</b>
+  <b>A companion language to Rust, as Kotlin is to Java.</b>
 </p>
 
 <p align="center">
@@ -18,59 +18,54 @@
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
-Nozomi has Rust's kind of safety and far less typing. Memory is freed on time without
-a garbage collector, a data race doesn't compile, and you never write a lifetime.
+Nozomi keeps what is good about Rust: its ownership, its crates and `rustc`. You call a crate
+without writing bindings, and there is no garbage collector.
+
+What changes is how it is checked. Rust looks at each function alone, so you often have to
+write down how long a borrow lives. Nozomi reads the whole program and works that out by itself.
+`nozomi run` starts your program at once, in an interpreter. `nozomi build` turns it into
+ordinary Rust, and `rustc` checks the borrows once more.
+
+**What it costs:** the compiler needs the whole program, so libraries come as source code. And
+a change in the body of a function can break its callers, even if its type stays the same.
+
+## A method borrows only what it touches
 
 <table>
-<tr><th>Nozomi</th><th>Rust</th></tr>
+<tr><th>Nozomi: compiles</th><th>Rust: error</th></tr>
 <tr><td valign="top">
 
 ```fsharp
-enum State
-  | OnTime
-  | Late u32
-  | Cancelled
+struct Board
+  trains: Vector<String>
+  log: Vector<String>
 
-struct Train
-  name: String
-  state: State
+impl Board
+  let note &mut self (text: String) =
+    self.log.push text
 
-let note train =
-  match train.state with
-    | .OnTime -> "on time"
-    | .Late n -> "#{n} min late"
-    | .Cancelled -> "cancelled"
-
-let show_board (trains: &[Train]) =
-  for t in trains
-    print "#{t.name}: #{note t}"
+  let announce &mut self =
+    for train in self.trains
+      self.note "#{train} is here"
 ```
 
 </td><td valign="top">
 
 ```rust
-enum State {
-    OnTime,
-    Late(u32),
-    Cancelled,
+struct Board {
+    trains: Vec<String>,
+    log: Vec<String>,
 }
 
-struct Train {
-    name: String,
-    state: State,
-}
-
-fn note(train: &Train) -> String {
-    match train.state {
-        State::OnTime => "on time".to_string(),
-        State::Late(n) => format!("{n} min late"),
-        State::Cancelled => "cancelled".to_string(),
+impl Board {
+    fn note(&mut self, text: String) {
+        self.log.push(text);
     }
-}
 
-fn show_board(trains: &[Train]) {
-    for t in trains {
-        println!("{}: {}", t.name, note(t));
+    fn announce(&mut self) {
+        for train in &self.trains {
+            self.note(format!("{train} is here"));
+        }
     }
 }
 ```
@@ -78,10 +73,20 @@ fn show_board(trains: &[Train]) {
 </td></tr>
 </table>
 
-There are [five whole programs side by side](comparisons) in Nozomi, Rust, Go and Python.
+```text
+error[E0502]: cannot borrow `*self` as mutable because it is also borrowed as immutable
+```
 
-The parameters of `main` are the arguments of the command, so this is a whole command-line tool,
-`--top` included:
+The loop reads `trains`, and `note` changes only `log`, so this is safe. But the type of `note`
+says `&mut self`, and Rust looks no further. Nozomi knows which fields `note` touches.
+
+You can write this in Rust too: loop over an index, split the struct, or make `note` a free
+function that takes only the `log`. Nozomi does the last one for you, in the Rust that it writes.
+
+## A script and a native program
+
+The parameters of `main` are the arguments of the command, so this is a whole command-line
+tool, `--top` included:
 
 ```fsharp
 /// Prints the most common words in a file.
@@ -96,15 +101,40 @@ let main path ~(top = 3) =
     print "#{count:>5}  #{word}"
 ```
 
-Run it like a script, or compile it to a native binary:
-
 ```sh
 nozomi run examples/wordcount.nz LICENSE
 nozomi build examples/wordcount.nz -o wordcount
 ./wordcount LICENSE --top 10
 ```
 
-## Fast
+On an M4 Max, the first of these takes 14 ms, with all the checks. A script that only prints
+`hello` takes 8 ms, and Python 3.15 needs 14 ms for that. The build takes 0.6 seconds, and
+`wordcount` is a file of 630 KB.
+
+The interpreter is made to start fast, not to compute fast: build a program that has a lot to
+do. Programs with Rust crates, `async` or `par for` are always compiled, also by `nozomi run`.
+
+## What you don't write
+
+- **Lifetimes**, also when a struct, an enum or a closure holds a borrow.
+- **How a parameter is passed.** It is a borrow, unless the body changes it or keeps it. The
+  call still says `&mut` for an argument that will change, and `nozomi types` shows what the
+  compiler found. `Fn` and `FnMut` work the same way.
+- **`Box`**, for an enum that contains itself.
+
+A graph doesn't fit the rule of one owner here either. Keep its nodes in a
+[`Pool`](std/pool.nzi), and let them point at each other with an `Id`.
+
+There is no formal proof that these rules are right. That is why `rustc` checks the borrows
+again, and a program that Nozomi accepts and `rustc` refuses is a bug in Nozomi. `rustc` misses
+one case, a future that borrows from its closure, and there our check is the only one. It also
+can't judge the `unsafe` code in our library. For that, `nozomi run --check-unsafe` runs your
+program in [Miri](https://github.com/rust-lang/miri).
+
+[Memory safety without lifetimes](docs/ownership.md) has the rules, with programs that pass and
+programs that don't.
+
+## Speed
 
 Counting the words of a file with five million of them, each program written the way its
 own people would write it:
@@ -116,29 +146,32 @@ own people would write it:
   </picture>
 </p>
 
-And that is no lucky pick. `nozomi bench` races 46 more programs against the best Rust or C++
-version of each: 23 beat it by more than 5%, and 43 are faster or within 10%, with every
-overflow check on. [See the numbers](comparisons#time-and-memory).
+Nozomi wins here because its `Map` has a faster hash than the standard one of Rust. With the
+crate `hashbrown`, Rust is about level: 110 ms, next to 118 ms for Nozomi. Counting primes on
+every core, Nozomi is the slowest of three: 307 ms, next to 292 ms for Rust and 259 ms for Go.
+[Here are the programs and the numbers](comparisons#time-and-memory).
 
-## Errors that tell you what to do
+`nozomi bench` races 46 more programs against the best Rust or C++ version of each. Nozomi is
+more than 5% faster in 23 of them, and more than 10% slower in 3. Its overflow checks stay on.
 
-Nozomi shows where a problem starts, where it ends, and the line that fixes it.
+## Errors that show the way out
+
+You see where a problem starts, where it ends, and often the line that would fix it:
 
 <p align="center">
   <img src="assets/error.svg" width="720" alt="nozomi check errors.nz: `name` was moved, so it can't be used here. It shows the line that moved it, the line that uses it, and the line with .clone added.">
 </p>
 
-`nozomi fix` applies the obvious fixes for you, and `nozomi explain use-after-move` tells
-the longer story.
-
-## Threads without data races
-
-Put `par` in front of a loop and it runs on every core. If the loop isn't safe to share,
-you hear about it before it runs:
+Put `par` in front of a loop and it runs on every core. If the threads would race, it doesn't
+compile:
 
 <p align="center">
   <img src="assets/data-race.svg" width="820" alt="nozomi check race.nz: `found` is shared by every thread of this `par for`, so it can't be changed here. Help: count in an `Atomic`, or change the item itself with `par for mut`.">
 </p>
+
+`nozomi fix` makes the fixes that need no decision from you, and `nozomi explain data-race`
+tells the longer story. Write `???` where you don't know what to put, and the error says which
+type fits there.
 
 ## Rust crates, without bindings
 
@@ -163,9 +196,12 @@ let find_ids (text: &String) : Result<Vector<String>, Error> =
   Ok ids
 ```
 
-JSON with `serde`, databases with `rusqlite`, command lines with `clap`, terminal screens with
-`ratatui`: [the crates we test](docs/rust-crates.md#examples) each have a small program to copy
-from.
+`serde`, `clap`, `rusqlite`, `ratatui` and `nalgebra` work too, and so do derives and their
+attributes, such as `#[arg(short, long)]`. [The crates we test](docs/rust-crates.md#examples)
+each have a small program to copy from. Macros and async crates such as `tokio` don't work yet.
+
+You can also do without crates: files, processes, sockets, JSON, channels and sorted maps are
+in the [standard library](std).
 
 ## The rest of the box
 
@@ -175,18 +211,15 @@ from.
   want that.
 - Tests sit next to the code, and `nozomi test` shows both sides of a wrong `assert`.
 - The formatter, linter, language server and benchmarks are all in the one `nozomi` command.
-- The standard library is Nozomi all the way down to [`Vector`](std/core/vector.nz) and the
-  [hash map](std/core/map.nz). Open one: they are short.
-
-Take [the tour](docs/tour.md) for a first look, or read [the whole language](docs/language.md)
-on one page.
+- Even [`Vector`](std/core/vector.nz) and the [hash map](std/core/map.nz) are written in Nozomi.
+  Open one: they are short.
 
 ## How does it work?
 
-- [Memory safety without lifetimes](docs/ownership.md): what the compiler finds out by
-  itself, what it refuses, and what that costs.
-- [How the compiler works](ARCHITECTURE.md): the way of a program from text to machine code.
-- [`calculator.nz`](examples/calculator.nz): a lexer, a parser and an interpreter in one file.
+Take [the tour](docs/tour.md) for a first look, or read [the whole language](docs/language.md)
+on one page. [How the compiler works](ARCHITECTURE.md) follows a program from text to machine
+code. [`calculator.nz`](examples/calculator.nz) is a lexer, a parser and an interpreter in one
+file, and [five programs](comparisons) stand side by side with Rust, Go and Python.
 
 ## Install
 
@@ -217,11 +250,11 @@ There are extensions for VS Code and Zed, and a tree-sitter grammar for Neovim a
 Helix. Nothing is published yet: [`editors`](editors) says how to install each from
 a checkout.
 
-The extensions colour the code and start the language server. It completes names, shows
-errors and warnings while you type, and has types and docs on hover. It goes to
-definitions, finds uses, formats, and offers fixes. A rename is checked before it
-happens: if the new name would break the program, or mean something else somewhere, it
-says so and changes nothing.
+The language server shows errors while you type, the types that the code leaves out, an outline
+of the file, and help for the call that you are writing. It completes names, goes to
+definitions, finds uses, formats, and offers fixes. A rename is checked before it happens: if
+the new name would break the program, or mean something else somewhere, it says so and changes
+nothing.
 
 Any other editor that can start a language server needs three things: the command
 `nozomi lsp`, which talks over stdin and stdout, and the endings `.nz` and `.nzi`.
@@ -231,9 +264,11 @@ Any other editor that can start a language server needs three things: the comman
 Nozomi is young. You can write real programs in it today, and you should expect the
 language to change under them. There are no releases yet, so you build it from source.
 
-Still missing: Windows, a package registry ([packages](docs/packages.md) come from folders
-and Git), macros and async crates from Rust such as `tokio`, TLS and HTTP in the library, and C interop. The
-borrow checker still refuses some programs that are correct. The
+Still missing: calling Nozomi from a Rust project
+([#161](https://github.com/nozomi-lang/nozomi/issues/161)), Windows, a package registry
+([packages](docs/packages.md) come from folders and Git), macros and async crates from Rust,
+TLS and HTTP in the library, and C interop. The borrow checker still refuses
+[some programs that are correct](docs/ownership.md#what-it-costs). The
 [issues](https://github.com/nozomi-lang/nozomi/issues) have the rest.
 
 ## Why I Made This
@@ -257,16 +292,17 @@ Shinkansen between Tokyo and Osaka.
 ## How It Is Made
 
 Most of the code was written by AI models, so a lot goes into checking it. The same
-programs run in the interpreter and as built programs, and must print the same.
-Random and broken programs are fed to the compiler, and every change has to pass
-more than 300 tests. That finds many mistakes, but not all: please
-[report](https://github.com/nozomi-lang/nozomi/issues/new/choose) those you meet.
+programs run in the interpreter and as built programs, and must print the same. `rustc`
+checks the borrows of every program that is built. Random and broken programs are fed to the
+compiler, and every change has to pass more than 400 tests. That finds many mistakes, but not
+all: please [report](https://github.com/nozomi-lang/nozomi/issues/new/choose) those you meet.
 
 ## Taking Part
 
 There is plenty to do, and small changes count. [CONTRIBUTING.md](CONTRIBUTING.md) takes you
-to a first pull request, and [ARCHITECTURE.md](ARCHITECTURE.md) follows a program through the
-compiler.
+to a first pull request. The compiler, the formatter and the language server are about 76,000
+lines of Rust, with their unit tests and the runtime, and use no crates at all. The library in
+[`std`](std) is about 2,600 lines of Nozomi, and the best place to learn the language.
 
 | Folder | What it holds |
 | --- | --- |
