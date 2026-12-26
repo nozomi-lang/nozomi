@@ -1384,8 +1384,13 @@ impl Importer {
         // the plain ones are known first.
         let mut open = bounds_of(data);
 
-        for (own, _) in &open {
-            scope.types.insert(own.clone(), RustTy::Param(own.clone()));
+        for (own, bounds) in &open {
+            let t = match items_of(own, bounds, data) {
+                // `J: IntoIterator`: what is in it is the parameter.
+                Some(items) => RustTy::Iter(RustTy::Param(items).boxed()),
+                None => RustTy::Param(own.clone()),
+            };
+            scope.types.insert(own.clone(), t);
         }
 
         for (own, bounds) in &open {
@@ -1398,9 +1403,13 @@ impl Importer {
         for (own, bounds) in &open {
             match self.from_bounds(bounds, &scope)? {
                 Some(t) => drop(scope.types.insert(own.clone(), t)),
-                None => generics.push(own.clone()),
+                None => generics.push(items_of(own, bounds, data).unwrap_or_else(|| own.clone())),
             }
         }
+
+        let items = open.iter().filter_map(|(own, bounds)| Some((items_of(own, bounds, data)?, bounds_of_items(own, data))));
+        let items: Vec<_> = items.collect();
+        open.extend(items);
 
         let mut receiver = None;
         let mut params = Vec::new();
@@ -2484,6 +2493,31 @@ fn bounds_of(data: &Json) -> Vec<(String, Vec<&Json>)> {
     }
 
     out
+}
+
+/// The name of a type parameter for what is in `own`, if all that a function
+/// says about `own` is that a `for` can go over it, and if it uses the types that
+/// come from that: `J::Item` or `J::IntoIter`.
+fn items_of(own: &str, bounds: &[&Json], data: &Json) -> Option<String> {
+    const ITERATORS: [&str; 4] = ["IntoIterator", "Iterator", "DoubleEndedIterator", "ExactSizeIterator"];
+
+    let bounds: Vec<_> = bounds.iter().filter_map(|b| bound(b)).filter(|b| b.trait_ != "Sized").collect();
+    let is_iterator = |b: &Bounded| ITERATORS.contains(&b.trait_.as_str()) && b.args.is_none();
+    let is_used = || data.any(&|t| t.get("qualified_path").is_some_and(|p| is_part_of(p, own)));
+    (!bounds.is_empty() && bounds.iter().all(is_iterator) && is_used()).then(|| format!("{own}Item"))
+}
+
+/// Is this `<own as Trait>::Name`?
+fn is_part_of(path: &Json, own: &str) -> bool {
+    path.get("self_type").and_then(|t| t.get("generic")).and_then(Json::str) == Some(own)
+}
+
+/// `J::Item: Debug`: what a function wants of the items of its `own`.
+fn bounds_of_items<'a>(own: &str, data: &'a Json) -> Vec<&'a Json> {
+    let all = data.get("generics").and_then(|g| g.get("where_predicates")).map(|p| p.items()).unwrap_or_default();
+    let all = all.iter().filter_map(|w| w.get("bound_predicate"));
+    let about = all.filter(|w| w.get("type").and_then(|t| t.get("qualified_path")).is_some_and(|p| is_part_of(p, own)));
+    about.flat_map(|w| w.get("bounds").map(|b| b.items()).unwrap_or_default()).collect()
 }
 
 /// The lifetimes and type parameters in a type, `None` for a lifetime that is

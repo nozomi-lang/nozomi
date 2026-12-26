@@ -33,6 +33,15 @@ impl Json {
             _ => None,
         }
     }
+    /// Does `f` hold for this value, or for one inside it?
+    pub fn any(&self, f: &impl Fn(&Json) -> bool) -> bool {
+        f(self)
+            || match self {
+                Json::Array(xs) => xs.iter().any(|x| x.any(f)),
+                Json::Object(fs) => fs.iter().any(|x| x.1.any(f)),
+                _ => false,
+            }
+    }
     pub fn fields(self) -> Vec<(String, Json)> {
         match self {
             Json::Object(fs) => fs,

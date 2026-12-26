@@ -1,0 +1,21 @@
+use Rust.shapes.Pairs
+use Rust.shapes.firsts
+use Rust.shapes.last_by
+use Rust.shapes.shown
+
+/// Functions that take anything a `for` can go over, and say what is in it with
+/// `J::Item` and `J::IntoIter`.
+let main () =
+  let xs: Vector<i32> = [3, 1, 4]
+  let names = ["three", "one", "four"]
+  print "#{xs.clone.zipped names.clone:?}"
+  for (x, name) in xs.clone.zipped names.clone
+    print "#{x} #{name}"
+  let mut ages: Map<String, u8> = Map.new
+  _ = ages.insert "Ada" 36
+  print "#{firsts (ages.keys.map fun name -> name.clone) xs.clone:?}"
+  print "#{firsts "né".chars names.clone:?}"
+  let range: Range<u64> = 2..5
+  print "#{firsts range.collect (xs.clone.map fun x -> x * 2):?}"
+  print "#{last_by names.clone fun n -> n.len:?}"
+  print "#{shown xs:?} #{shown names:?}"

@@ -647,6 +647,26 @@ impl<I: Iterator> Iterator for InPairs<I> {
     }
 }
 
+/// The first of each, whatever they are in.
+pub fn firsts<I, J>(xs: I, ys: J) -> (Option<I::Item>, Option<<J as IntoIterator>::Item>)
+where
+    I: IntoIterator,
+    J: IntoIterator,
+{
+    (xs.into_iter().next(), ys.into_iter().next())
+}
+/// The one that comes last in the order of what `key` gives.
+pub fn last_by<I: IntoIterator, K: Ord>(xs: I, key: impl Fn(&I::Item) -> K) -> Option<I::Item> {
+    xs.into_iter().max_by_key(|x| key(x))
+}
+/// Every item as text.
+pub fn shown<I: Iterator>(xs: I) -> Vec<String>
+where
+    I::Item: std::fmt::Display,
+{
+    xs.map(|x| x.to_string()).collect()
+}
+
 /// Only `IntoIterator` says what is in it.
 #[derive(Debug, Default)]
 pub struct Bag<T> {
