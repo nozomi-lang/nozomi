@@ -1,0 +1,12 @@
+use Crate.Hidden.Ghost
+
+struct Order deriving Debug
+  name: String
+  items: Vector<u32>
+
+impl Order
+  val new : String -> Order
+  val add : &mut self -> u32 -> ()
+  val total : &self -> u32
+  val ghost : &self -> Ghost
+  package val audit : &self -> usize

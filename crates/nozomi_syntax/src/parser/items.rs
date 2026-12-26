@@ -211,6 +211,7 @@ impl Parser<'_> {
                 name,
                 bounds,
                 default,
+                in_package: false,
                 receiver,
                 listed_self,
                 params,

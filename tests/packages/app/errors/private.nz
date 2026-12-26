@@ -1,0 +1,6 @@
+use Shop.Hidden
+use Shop.secret
+use Shop.Pricing.count
+use Shop
+
+let main () = print "hidden"

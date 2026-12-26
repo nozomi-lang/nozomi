@@ -127,10 +127,20 @@ pub fn root() -> Option<PathBuf> {
     Some(std::iter::repeat_n("..", up).collect())
 }
 
-/// The file to take when a command got none: the project's `src/main.nz`.
+/// The file to take when a command got none: the project's `src/main.nz`, or the
+/// `src/lib.nz` of a library, which has nothing to run.
 pub fn main_file(verb: &str) -> Result<String, ExitCode> {
     let Some(root) = root() else { return Err(no_file(verb)) };
     let main = root.join("src/main.nz");
+    let library = root.join("src/lib.nz");
+    if !main.is_file() && library.is_file() {
+        if verb == "check" {
+            return Ok(library.to_string_lossy().into_owned());
+        }
+        let help = "`nozomi check` and `nozomi test` work here, and a program can use it as a package";
+        eprintln!("error: this is a library, without a `{}` to {verb}\n   = help: {help}", main.display());
+        return Err(ExitCode::FAILURE);
+    }
     if !main.is_file() {
         eprintln!("error: there is no `{}`\n   = help: name a file, as in `nozomi {verb} file.nz`", main.display());
         return Err(ExitCode::FAILURE);

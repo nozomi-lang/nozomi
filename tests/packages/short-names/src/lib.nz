@@ -1,0 +1,1 @@
+let shorten (name: String) = name.upper

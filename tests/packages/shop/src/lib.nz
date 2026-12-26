@@ -1,0 +1,13 @@
+mod Order
+mod Pricing
+mod Hidden
+
+let greeting () = Hidden.text
+
+/// `lib.nzi` doesn't list it.
+let secret () : u32 = 42
+
+/// Runs with the tests of this package, and no other.
+#[test]
+let greets () =
+  assert greeting == "Welcome"

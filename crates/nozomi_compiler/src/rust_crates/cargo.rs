@@ -3,6 +3,7 @@
 
 use super::Libraries;
 use crate::json::{parse, Json};
+use crate::packages::{lock_of_cargo, shown, with_cargo, without_comment};
 use crate::toolchain::{find, missing_linker, Needs, Rust};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -54,14 +55,15 @@ pub fn find_manifest(program: &Path) -> Option<PathBuf> {
 }
 
 impl Package {
-    /// Build the crates that `manifest` lists.
-    pub fn build(manifest: PathBuf) -> Result<Package, String> {
+    /// Build the crates that `manifest` lists, and those of the packages that the
+    /// program uses: their folders, and what is in their `package.toml`.
+    pub fn build(manifest: PathBuf, others: &[(PathBuf, String)]) -> Result<Package, String> {
         let version = rust()?.version;
         let text =
             std::fs::read_to_string(&manifest).map_err(|e| format!("cannot read `{}`: {e}", manifest.display()))?;
         let root = manifest.parent().unwrap_or(Path::new("")).to_path_buf();
         let dir = root.join("target/nozomi");
-        let (table, local) = rust_table(&text, &root);
+        let (table, local) = rust_table(&text, &root, others)?;
         std::fs::create_dir_all(&dir).map_err(|e| format!("cannot make `{}`: {e}", dir.display()))?;
         let held = std::fs::File::create(dir.join("lock")).and_then(|f| f.lock().map(|_| f));
         let _lock = held.map_err(|e| format!("cannot lock `{}`: {e}", dir.display()))?;
@@ -79,14 +81,15 @@ impl Package {
             "[package]\nname = \"nozomi-crates\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[lib]\npath = \"lib.rs\"\n\n\
              [profile.release]\npanic = \"abort\"\n\n[workspace]\n\n{table}"
         );
-        let locked = std::fs::read_to_string(&lock).unwrap_or_default();
+        let whole = std::fs::read_to_string(&lock).unwrap_or_default();
+        let locked = lock_of_cargo(&whole);
         // What Cargo says about the crates has whole paths in it.
         let stamp = |locked: &str| format!("{version}\n{}\n{cargo}\n{locked}", package.dir.display());
         let done = package.dir.join("built.txt");
         let built = package.dir.join("build.json");
         let metadata = package.dir.join("metadata.json");
         // A crate in a folder may have changed: only Cargo can tell.
-        let fresh = !local && std::fs::read_to_string(&done).is_ok_and(|s| s == stamp(&locked));
+        let fresh = !local && std::fs::read_to_string(&done).is_ok_and(|s| s == stamp(locked));
         if !fresh {
             let write = |name: &str, text: &str| {
                 std::fs::write(package.dir.join(name), text)
@@ -104,8 +107,10 @@ impl Package {
             write("build.json", &package.cargo(&["build", "--release", "--message-format=json-render-diagnostics"])?)?;
             write("metadata.json", &package.cargo(&["metadata", "--format-version", "1"])?)?;
             let locked = std::fs::read_to_string(package.dir.join("Cargo.lock")).unwrap_or_default();
-            if std::fs::read_to_string(&lock).ok().as_deref() != Some(&locked) {
-                std::fs::write(&lock, &locked).map_err(|e| format!("cannot write `{}`: {e}", lock.display()))?;
+            let whole = std::fs::read_to_string(&lock).unwrap_or_default();
+            if lock_of_cargo(&whole) != locked {
+                let both = with_cargo(&whole, &locked);
+                std::fs::write(&lock, both).map_err(|e| format!("cannot write `{}`: {e}", lock.display()))?;
             }
             write("built.txt", &stamp(&locked))?;
         }
@@ -341,37 +346,91 @@ pub fn rust() -> Result<Rust, String> {
     find(Needs::Crates)
 }
 
-/// The `[rust]` table of a `package.toml` as Cargo's `[dependencies]`, and
-/// whether it names a crate in a folder.
+/// The `[rust]` tables of a program and of the packages it uses as Cargo's
+/// `[dependencies]`, and whether they name a crate in a folder.
 ///
 /// What goes under `[dependencies]` in a `Cargo.toml` goes under `[rust]`.
-fn rust_table(text: &str, root: &Path) -> (String, bool) {
-    let mut out = String::from("[dependencies]\n");
-    let (mut inside, mut local) = (false, false);
+fn rust_table(text: &str, root: &Path, others: &[(PathBuf, String)]) -> Result<(String, bool), String> {
+    let (own, mut local) = crates_of(text, root);
+    // Each crate, and the package that lists it.
+    let mut all: Vec<(Listed, Option<&Path>)> = own.into_iter().map(|c| (c, None)).collect();
+    for (folder, text) in others {
+        let (crates, is_local) = crates_of(text, folder);
+        local |= is_local;
+        for c in crates {
+            match all.iter().find(|(other, _)| other.name == c.name) {
+                // The program decides for all of them.
+                Some((_, None)) => {}
+                Some((other, _)) if other.lines == c.lines => {}
+                Some((_, Some(other))) => {
+                    return Err(format!(
+                        "error: the packages in `{}` and `{}` ask for the crate `{}` in different ways: \
+                         add a line for it to the program's own `[rust]`",
+                        shown(other),
+                        shown(folder),
+                        c.name
+                    ))
+                }
+                None => all.push((c, Some(folder))),
+            }
+        }
+    }
+    // What is on one line belongs to the table above it.
+    all.sort_by_key(|(c, _)| c.is_table);
+    let lines = all.iter().flat_map(|(c, _)| &c.lines).map(|line| format!("{line}\n"));
+    Ok((format!("[dependencies]\n{}", lines.collect::<String>()), local))
+}
+
+/// What a `package.toml` says about one Rust crate.
+struct Listed {
+    name: String,
+    /// `[rust.regex]`, and not `regex = "1"`.
+    is_table: bool,
+    lines: Vec<String>,
+}
+
+fn crates_of(text: &str, root: &Path) -> (Vec<Listed>, bool) {
+    let mut all: Vec<Listed> = Vec::new();
+    let (mut inside, mut local, mut open) = (false, false, 0);
     for line in text.lines() {
+        let line = without_comment(line).trim_end();
         let bare = line.trim();
-        if bare.starts_with('[') {
+        if bare.starts_with('[') && open == 0 {
             let header = bare.trim_start_matches('[').split(']').next().unwrap_or("").trim();
             inside = header == "rust" || header.starts_with("rust.");
             if let Some(name) = header.strip_prefix("rust.") {
-                out.push_str(&format!("[dependencies.{name}]\n"));
+                let lines = vec![format!("[dependencies.{name}]")];
+                all.push(Listed { name: name.trim_matches('"').into(), is_table: true, lines });
             }
             continue;
         }
-        if !inside || bare.is_empty() || bare.starts_with('#') {
+        if !inside || bare.is_empty() {
             continue;
         }
         // A folder is given from where `package.toml` is.
-        match path_value(line) {
+        let line = match path_value(line) {
             Some(at) => {
                 local = true;
-                let full = root.join(&line[at.clone()]);
-                out.push_str(&format!("{}{}{}\n", &line[..at.start], full.display(), &line[at.end..]));
+                format!("{}{}{}", &line[..at.start], root.join(&line[at.clone()]).display(), &line[at.end..])
             }
-            None => out.push_str(&format!("{line}\n")),
+            None => line.to_string(),
+        };
+        let count = |c: char| line.matches(c).count() as isize;
+        let is_more = open > 0 || all.last().is_some_and(|c| c.is_table);
+        open += count('[') + count('{') - count(']') - count('}');
+        match all.last_mut().filter(|_| is_more) {
+            Some(c) => c.lines.push(line),
+            None => {
+                let name = line.split(['=', '.']).next().unwrap_or("").trim().trim_matches('"').to_string();
+                match all.iter_mut().find(|c| c.name == name) {
+                    // `regex.version = "1"`, and then another of its keys.
+                    Some(c) => c.lines.push(line),
+                    None => all.push(Listed { name, is_table: false, lines: vec![line] }),
+                }
+            }
         }
     }
-    (out, local)
+    (all, local)
 }
 
 /// Where the text of `path = "…"` is in a line.
@@ -404,12 +463,33 @@ mod tests {
     fn the_rust_table_becomes_cargos() {
         let text = "[package]\nname = \"x\"\n\n[rust]\nregex = \"1\" # text\nmine = { path = \"../mine\" }\n\n\
                     [rust.rand]\nversion = \"0.9\"\n\n[dependencies]\nother = \"2\"\n";
-        let (table, local) = rust_table(text, Path::new("/home/x"));
+        let (table, local) = rust_table(text, Path::new("/home/x"), &[]).unwrap();
         assert!(local);
         assert_eq!(
             table,
-            "[dependencies]\nregex = \"1\" # text\nmine = { path = \"/home/x/../mine\" }\n\
+            "[dependencies]\nregex = \"1\"\nmine = { path = \"/home/x/../mine\" }\n\
              [dependencies.rand]\nversion = \"0.9\"\n"
         );
+    }
+
+    #[test]
+    fn packages_share_their_crates() {
+        let other = |name: &str, text: &str| (PathBuf::from(name), format!("[rust]\n{text}\n"));
+        let others = [
+            other(
+                "/a",
+                "regex = \"1\" # any\nserde = { version = \"1\", features = [\n  \"derive\",\n] }\nlog = \"0.3\"",
+            ),
+            other("/b", "regex = \"1\"\nmine = { path = \"mine\" }\nlog = \"0.4\"\n\n[rust.rand]\nversion = \"0.9\""),
+        ];
+        let (table, local) = rust_table("[rust]\nlog = \"0.4.1\"\n", Path::new("/x"), &others).unwrap();
+        assert!(local);
+        assert_eq!(
+            table,
+            "[dependencies]\nlog = \"0.4.1\"\nregex = \"1\"\nserde = { version = \"1\", features = [\n  \"derive\",\n] }\n\
+             mine = { path = \"/b/mine\" }\n[dependencies.rand]\nversion = \"0.9\"\n"
+        );
+        let problem = rust_table("", Path::new("/x"), &others).unwrap_err();
+        assert!(problem.contains("`log`"), "{problem}");
     }
 }

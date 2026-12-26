@@ -1,0 +1,4 @@
+use Shop.Pricing.BASE
+
+/// A constant of another package comes first.
+const MOST: u32 = BASE + 1

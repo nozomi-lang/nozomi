@@ -1,0 +1,5 @@
+use Crate.Order.Order
+use Crate.Pricing
+
+/// How the shop greets.
+val greeting : () -> String

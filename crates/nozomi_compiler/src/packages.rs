@@ -1,0 +1,423 @@
+//! The Nozomi packages that a program uses: `[dependencies]` in `package.toml`.
+//! Each is in a folder, or in a Git repository that is fetched once.
+
+use crate::rust_crates::{cache, find_manifest};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Mutex;
+use std::time::Instant;
+
+/// What is wrong, and what helps.
+pub type Problem = (String, Option<String>);
+
+const SOURCES: &str = "`shop = { path = \"../shop\" }` or `shop = { git = \"https://…\", tag = \"v1\" }`";
+/// What a `use` path can start with already.
+const TAKEN: [&str; 3] = ["Crate", "Nozomi", "Rust"];
+
+pub struct Package {
+    /// Where its `package.toml` is.
+    pub folder: PathBuf,
+    pub manifest: String,
+    /// `Shop` of `use Shop.Order`, and which package that is.
+    pub uses: Vec<(String, usize)>,
+}
+
+/// The program's own package, and then every other.
+#[derive(Default)]
+pub struct Packages {
+    pub all: Vec<Package>,
+    lock: Lock,
+}
+
+impl Packages {
+    /// The packages of the program that starts at this file.
+    pub fn of(program: &Path) -> Result<Packages, Problem> {
+        let mut found = Packages { all: Vec::new(), lock: Lock::default() };
+        let Some(manifest) = find_manifest(program) else { return Ok(found) };
+        let root = manifest.parent().unwrap_or(Path::new("")).to_path_buf();
+        let path = root.join("package.lock");
+        let read = || std::fs::read_to_string(&path).unwrap_or_default();
+        found.lock = Lock::read(&read());
+        found.add(root.clone(), &mut Vec::new())?;
+        if found.lock.write(&read()) != read() {
+            let write = || {
+                // Cargo's part changes only while this is held.
+                let folder = root.join("target/nozomi");
+                std::fs::create_dir_all(&folder)?;
+                let held = std::fs::File::create(folder.join("lock"))?;
+                held.lock()?;
+                std::fs::write(&path, found.lock.write(&read()))
+            };
+            write().map_err(|e| (format!("cannot write `{}`: {e}", shown(&path)), None))?;
+        }
+        Ok(found)
+    }
+
+    /// `around` has the packages that need this one.
+    fn add(&mut self, folder: PathBuf, around: &mut Vec<PathBuf>) -> Result<usize, Problem> {
+        let file = folder.join("package.toml");
+        let manifest = std::fs::read_to_string(&file)
+            .map_err(|e| (format!("cannot read `{}` of a package: {e}", shown(&file)), None))?;
+        let place = folder.canonicalize().unwrap_or(folder);
+        if around.contains(&place) {
+            let help = "move what both need into a third package".to_string();
+            return Err((format!("the package in `{}` needs itself", shown(&place)), Some(help)));
+        }
+        if let Some(at) = self.all.iter().position(|p| p.folder == place) {
+            return Ok(at);
+        }
+        let wrong = |message: String| (format!("`{}`: {message}", shown(&file)), Some(format!("write {SOURCES}")));
+        let listed = dependencies(&manifest).map_err(wrong)?;
+        let at = self.all.len();
+        self.all.push(Package { folder: place.clone(), manifest, uses: Vec::new() });
+        around.push(place.clone());
+        for (name, keys) in listed {
+            let folder = match source(&name, &keys).map_err(wrong)? {
+                Source::Folder(path) => place.join(path),
+                Source::Git(url, wanted) => self.lock.fetch(&name, &url, &wanted).map_err(|e| (e, None))?,
+            };
+            if !folder.join("package.toml").is_file() {
+                let message = format!("there is no `package.toml` in `{}`, where `{name}` should be", shown(&folder));
+                return Err((message, None));
+            }
+            let package = self.add(folder, around)?;
+            self.all[at].uses.push((in_code(&name), package));
+        }
+        around.pop();
+        Ok(at)
+    }
+
+    /// The `package.toml` of the other packages, for the Rust crates they need.
+    pub fn others(&self) -> Vec<(PathBuf, String)> {
+        self.all.iter().skip(1).map(|p| (p.folder.clone(), p.manifest.clone())).collect()
+    }
+}
+
+/// `my-shop` is `MyShop` in a `use` line.
+fn in_code(name: &str) -> String {
+    let word = |w: &str| w[..1].to_uppercase() + &w[1..];
+    name.split(['-', '_']).filter(|w| !w.is_empty()).map(word).collect()
+}
+
+/// A path as short as it can be from here.
+pub fn shown(path: &Path) -> String {
+    let here = std::env::current_dir().and_then(|here| here.canonicalize()).unwrap_or_default();
+    for (up, folder) in here.ancestors().take(3).enumerate() {
+        // The root of the disk is above everything.
+        if let (Ok(rest), true) = (path.strip_prefix(folder), folder.parent().is_some()) {
+            let up: PathBuf = std::iter::repeat_n("..", up).collect();
+            let path = up.join(rest);
+            return if path.as_os_str().is_empty() { ".".into() } else { path.display().to_string() };
+        }
+    }
+    path.display().to_string()
+}
+
+// ------------------------------------------------------------- package.toml
+
+type Keys = Vec<(String, String)>;
+
+/// What `[dependencies]` lists: each name, and what is said about it.
+fn dependencies(manifest: &str) -> Result<Vec<(String, Keys)>, String> {
+    let mut all: Vec<(String, Keys)> = Vec::new();
+    // `[dependencies]` itself, or `[dependencies.shop]`.
+    let (mut is_inside, mut is_one) = (false, false);
+    for line in manifest.lines() {
+        let line = without_comment(line).trim();
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(header) = line.strip_prefix('[') {
+            let header = header.trim_end_matches(']').trim();
+            let one = header.strip_prefix("dependencies.").map(|name| name.trim().trim_matches('"'));
+            (is_inside, is_one) = (header == "dependencies", one.is_some());
+            all.extend(one.map(|name| (name.to_string(), Vec::new())));
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=').filter(|_| is_inside || is_one) else { continue };
+        let (key, value) = (key.trim().trim_matches('"'), value.trim());
+        if is_one {
+            all.last_mut().expect("its header").1.push((key.into(), text(value).ok_or(format!("`{line}`?"))?));
+            continue;
+        }
+        let Some(keys) = value.strip_prefix('{').and_then(|v| v.strip_suffix('}')) else {
+            return Err(format!("`{key}` needs a place: there is no registry of packages yet"));
+        };
+        let pair = |part: &str| {
+            let (key, value) = part.split_once('=')?;
+            Some((key.trim().to_string(), text(value.trim())?))
+        };
+        let parts = split(keys).into_iter().filter(|part| !part.trim().is_empty());
+        let keys: Option<Keys> = parts.map(pair).collect();
+        all.push((key.into(), keys.ok_or(format!("the line of `{key}` can't be read"))?));
+    }
+    Ok(all)
+}
+
+/// The text between two quotes.
+fn text(value: &str) -> Option<String> {
+    let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+    let inside = value[1..].strip_suffix(quote)?;
+    (!inside.contains([quote, '\\'])).then(|| inside.to_string())
+}
+
+/// Where a character is that isn't in a text.
+fn outside(line: &str, wanted: char) -> Vec<usize> {
+    let (mut quote, mut found) = (None, Vec::new());
+    for (i, c) in line.char_indices() {
+        match quote {
+            Some(q) if q == c => quote = None,
+            Some(_) => {}
+            None if c == wanted => found.push(i),
+            None if matches!(c, '"' | '\'') => quote = Some(c),
+            None => {}
+        }
+    }
+    found
+}
+pub fn without_comment(line: &str) -> &str {
+    outside(line, '#').first().map_or(line, |at| &line[..*at])
+}
+fn split(list: &str) -> Vec<&str> {
+    let mut start = 0;
+    let mut parts = Vec::new();
+    for at in outside(list, ',') {
+        parts.push(&list[start..at]);
+        start = at + 1;
+    }
+    parts.push(&list[start..]);
+    parts
+}
+
+#[derive(Debug, PartialEq)]
+enum Source {
+    Folder(String),
+    /// The address, and `tag v1`, `branch main`, `rev 1f3a…` or nothing.
+    Git(String, String),
+}
+
+fn source(name: &str, keys: &Keys) -> Result<Source, String> {
+    let is_allowed = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_';
+    let is_word = name.starts_with(|c: char| c.is_ascii_lowercase()) && name.chars().all(is_allowed);
+    if !is_word || TAKEN.contains(&in_code(name).as_str()) {
+        return Err(format!("`{name}` can't be the name of a package"));
+    }
+    let known = ["path", "git", "tag", "branch", "rev"];
+    if let Some((key, _)) = keys.iter().find(|(k, _)| !known.contains(&k.as_str())) {
+        return Err(format!("`{key}` means nothing for `{name}`"));
+    }
+    let get = |key: &str| keys.iter().find(|(k, _)| k == key).map(|(_, value)| value.clone());
+    let wanted: Vec<_> = ["tag", "branch", "rev"].iter().filter_map(|k| Some(format!("{k} {}", get(k)?))).collect();
+    match (get("path"), get("git")) {
+        (Some(path), None) if wanted.is_empty() => Ok(Source::Folder(path)),
+        (None, Some(url)) if wanted.len() < 2 => {
+            let rev = get("rev").filter(|r| r.len() < 7 || !r.chars().all(|c| c.is_ascii_hexdigit()));
+            if let Some(rev) = rev {
+                return Err(format!("`{rev}` isn't a commit: `rev` takes at least 7 digits of its hash"));
+            }
+            Ok(Source::Git(url, wanted.concat()))
+        }
+        (None, Some(_)) => Err(format!("`{name}` can have only one of `tag`, `branch` and `rev`")),
+        _ => Err(format!("`{name}` needs either a `path` or a `git`")),
+    }
+}
+
+// ------------------------------------------------------------- package.lock
+
+/// Which commit each Git package is at, so that every computer has the same.
+/// The rest of `package.lock` is Cargo's.
+#[derive(Default)]
+struct Lock {
+    old: Vec<Locked>,
+    used: Vec<Locked>,
+}
+
+#[derive(Clone, PartialEq)]
+struct Locked {
+    git: String,
+    wanted: String,
+    rev: String,
+}
+
+const LOCKED: &str = "[[nozomi]]";
+
+/// Cargo's part of a `package.lock`.
+pub fn lock_of_cargo(text: &str) -> &str {
+    match text.find(LOCKED) {
+        // Without the blank line between the two.
+        Some(at) => text[..at].strip_suffix('\n').unwrap_or(&text[..at]),
+        None => text,
+    }
+}
+/// The other part.
+fn lock_of_nozomi(text: &str) -> &str {
+    text.find(LOCKED).map_or("", |at| &text[at..])
+}
+/// The `package.lock` with another part for Cargo.
+pub fn with_cargo(text: &str, cargo: &str) -> String {
+    let own = lock_of_nozomi(text);
+    let gap = if cargo.is_empty() || own.is_empty() { "" } else { "\n" };
+    format!("{cargo}{gap}{own}")
+}
+
+impl Lock {
+    fn read(file: &str) -> Lock {
+        let one = |part: &str| {
+            let get = |key: &str| {
+                let mut pairs = part.lines().filter_map(|l| l.split_once('='));
+                text(pairs.find(|(k, _)| k.trim() == key)?.1.trim())
+            };
+            let rev = get("rev").filter(|r| r.len() == 40 && r.chars().all(|c| c.is_ascii_hexdigit()))?;
+            Some(Locked { git: get("git")?, wanted: get("wanted")?, rev })
+        };
+        Lock { old: lock_of_nozomi(file).split(LOCKED).filter_map(one).collect(), used: Vec::new() }
+    }
+
+    fn write(&self, file: &str) -> String {
+        let mut out = lock_of_cargo(file).to_string();
+        for l in &self.used {
+            let gap = if out.is_empty() { "" } else { "\n" };
+            let Locked { git, wanted, rev } = l;
+            out.push_str(&format!("{gap}{LOCKED}\ngit = \"{git}\"\nwanted = \"{wanted}\"\nrev = \"{rev}\"\n"));
+        }
+        out
+    }
+
+    /// The folder with the files of a commit.
+    fn fetch(&mut self, name: &str, url: &str, wanted: &str) -> Result<PathBuf, String> {
+        let is_it = |l: &&Locked| l.git == url && l.wanted == wanted;
+        let known = self.used.iter().chain(&self.old).find(is_it).map(|l| l.rev.clone());
+        let folder = cache().join("packages");
+        let place = |rev: &str| {
+            let mut hasher = DefaultHasher::new();
+            (url, rev).hash(&mut hasher);
+            folder.join(format!("{name}-{:016x}", hasher.finish()))
+        };
+        let (rev, place) = match known {
+            Some(rev) if place(&rev).is_dir() => (rev.clone(), place(&rev)),
+            known => {
+                let mut tried = TRIED.lock().unwrap_or_else(|e| e.into_inner());
+                let is_it = |t: &&Tried| t.url == url && t.wanted == wanted && t.at.elapsed().as_secs() < 30;
+                if let Some(last) = tried.iter().find(is_it) {
+                    return Err(last.problem.clone());
+                }
+                let mut failed = |e: String| {
+                    let problem = format!("cannot fetch the package `{name}` from `{url}`:\n{e}");
+                    let at = Instant::now();
+                    tried.push(Tried { url: url.into(), wanted: wanted.into(), at, problem: problem.clone() });
+                    problem
+                };
+                let part = folder.join(format!("{name}-{}", std::process::id()));
+                std::fs::create_dir_all(&part).map_err(|e| failed(e.to_string()))?;
+                let found = clone(&part, url, &known.map_or(wanted.to_string(), |rev| format!("rev {rev}")));
+                let done = found.and_then(|rev| {
+                    let place = place(&rev);
+                    match std::fs::rename(&part, &place) {
+                        Err(e) if !place.is_dir() => Err(e.to_string()),
+                        _ => Ok((rev, place)),
+                    }
+                });
+                let _ = std::fs::remove_dir_all(&part);
+                done.map_err(failed)?
+            }
+        };
+        let locked = Locked { git: url.into(), wanted: wanted.into(), rev };
+        if !self.used.contains(&locked) {
+            self.used.push(locked);
+        }
+        Ok(place)
+    }
+}
+
+/// A package that couldn't be fetched. An editor asks again at every key.
+struct Tried {
+    url: String,
+    wanted: String,
+    at: Instant,
+    problem: String,
+}
+/// Held while one is fetched, so that no other thread does the same.
+static TRIED: Mutex<Vec<Tried>> = Mutex::new(Vec::new());
+
+/// Puts the files of a repository in an empty folder, and says at which commit.
+fn clone(folder: &Path, url: &str, wanted: &str) -> Result<String, String> {
+    let git = |args: &[&str]| {
+        let mut git = Command::new("git");
+        // An editor can't answer a question about a password.
+        git.env("GIT_TERMINAL_PROMPT", "0");
+        for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+            git.env_remove(name);
+        }
+        git.args(["-c", "core.autocrlf=false", "-c", "protocol.ext.allow=never", "-C"]).arg(folder).args(args);
+        let out = git.output().map_err(|e| format!("cannot run `git`: {e}"))?;
+        match out.status.success() {
+            true => Ok(String::from_utf8_lossy(&out.stdout).trim().to_string()),
+            false => Err(String::from_utf8_lossy(&out.stderr).trim().to_string()),
+        }
+    };
+    git(&["init", "--quiet"])?;
+    let (kind, name) = wanted.split_once(' ').unwrap_or(("", ""));
+    let one = match kind {
+        "tag" => format!("refs/tags/{name}"),
+        "branch" => format!("refs/heads/{name}"),
+        "rev" => name.to_string(),
+        _ => "HEAD".to_string(),
+    };
+    let mut commit = "FETCH_HEAD";
+    if let Err(e) = git(&["fetch", "--quiet", "--depth", "1", "--", url, &one]) {
+        if kind != "rev" {
+            return Err(e);
+        }
+        // Not every server gives a single commit, or one by a part of its hash.
+        git(&["fetch", "--quiet", "--", url, "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"])?;
+        commit = name;
+    }
+    let rev = git(&["rev-parse", "--verify", "--quiet", &format!("{commit}^{{commit}}")])
+        .map_err(|_| format!("it has no commit `{name}`"))?;
+    git(&["checkout", "--quiet", "--detach", &rev])?;
+    std::fs::remove_dir_all(folder.join(".git")).map_err(|e| e.to_string())?;
+    Ok(rev)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_manifest_lists_packages() {
+        let manifest = "[package]\nname = \"app\"\n\n[dependencies]\nshop = { path = \"../a # b, c\" } # near\n\
+                        my-json = { git = \"https://x.org/j\", tag = 'v1' }\n\n[dependencies.last]\n\
+                        git = \"https://x.org/l\"\n\n[rust]\nregex = \"1\"\n";
+        let found = dependencies(manifest).unwrap();
+        let sources: Vec<_> = found.iter().map(|(name, keys)| (in_code(name), source(name, keys).unwrap())).collect();
+        assert_eq!(
+            sources,
+            [
+                ("Shop".into(), Source::Folder("../a # b, c".into())),
+                ("MyJson".into(), Source::Git("https://x.org/j".into(), "tag v1".into())),
+                ("Last".into(), Source::Git("https://x.org/l".into(), "".into())),
+            ]
+        );
+        assert!(dependencies("[dependencies]\nshop = \"1\"\n").unwrap_err().contains("registry"));
+        for wrong in ["{ }", "{ path = \"a\", git = \"b\" }", "{ git = \"b\", rev = \"main\" }", "{ url = \"b\" }"] {
+            let found = dependencies(&format!("[dependencies]\nshop = {wrong}\n")).unwrap();
+            assert!(source("shop", &found[0].1).is_err(), "{wrong}");
+        }
+        assert!(source("rust", &vec![("path".into(), "a".into())]).is_err());
+    }
+
+    #[test]
+    fn a_lock_keeps_both_parts() {
+        let rev = "0123456789012345678901234567890123456789";
+        let cargo = "version = 4\n\n[[package]]\nname = \"regex\"\n";
+        let mut lock = Lock::default();
+        lock.used.push(Locked { git: "https://x.org/j".into(), wanted: "tag v1".into(), rev: rev.into() });
+        let file = lock.write(cargo);
+        assert_eq!(lock_of_cargo(&file), cargo);
+        assert_eq!(with_cargo(&file, "version = 5\n"), file.replace(cargo, "version = 5\n"));
+        assert!(Lock::read(&file).old == lock.used);
+        assert_eq!(lock.write(&file), file);
+        assert_eq!(Lock::default().write(&file), cargo);
+    }
+}

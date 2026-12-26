@@ -1,0 +1,8 @@
+use Shop.Order
+
+let main () =
+  let order = Order.new "Ada"
+  print order.audit
+  let ghost = order.ghost
+  print ghost.size
+  print ghost.name

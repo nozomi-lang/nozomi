@@ -13,6 +13,9 @@
 //! The standard library's Nozomi files are built into the compiler. A
 //! program that doesn't use one doesn't pay for it.
 //!
+//! `use Shop.Order` reads the package `shop` that `package.toml` lists: its
+//! `src/lib.nz` is a module `Shop`, and `src/lib.nzi` says what others can use.
+//!
 //! All the files' text is joined too: a `Span` is a range in the whole, and
 //! `Sources::locate` turns it back into a file and a place in it.
 
@@ -20,11 +23,12 @@ mod examples;
 mod type_names;
 
 use crate::ast::*;
-use crate::check::CheckError;
+use crate::check::{refs_stmt, CheckError};
 use crate::dyn_traits;
 use crate::fix::{Applies, Edit, Fix};
 pub use examples::has_examples;
 
+use crate::packages::{self, Packages};
 use crate::program::same_file;
 use crate::rust_crates::{
     is_number, written_type, Crates, Derives, Found, Importer, Problem, RustFamily, INDEX, INDEX_MUT, NEG, NOT,
@@ -277,9 +281,12 @@ fn link_with(
     let edited = edited.to_vec();
     let mut l = Linker { program: path.to_string(), with_examples, edited, ..Linker::default() };
     let dir = Path::new(path).parent().unwrap_or(Path::new("")).to_path_buf();
-    let main = l.add("", path.to_string(), source, dir, false, None);
+    // What the rest of a library's own package sees of it.
+    let is_library = Path::new(path).file_name().is_some_and(|name| name == "lib.nz");
+    let interface = if is_library { l.interface(Path::new(path), &(0..0)) } else { None };
+    let main = l.add("", path.to_string(), source, dir, Some(0), interface);
     for (name, path, text) in core {
-        l.add(name, path.to_string(), text, PathBuf::new(), true, None);
+        l.add(name, path.to_string(), text, PathBuf::new(), None, None);
     }
     l.load_mods(main);
     // Resolving a name can bring in a library module, so the list grows.
@@ -291,19 +298,21 @@ fn link_with(
             l.add_std_methods();
         }
     }
-    // A module's constants come before the main file, which may use them.
     let mut items = Vec::new();
     for m in l.modules.iter_mut().skip(1) {
         items.append(&mut m.items);
     }
     items.append(&mut l.modules[main].items);
+    sort_constants(&mut items);
     let mut imported = l.rust.take().map(|rust| rust.finish(&l.members, &own_methods(&items))).unwrap_or_default();
     imported.crates.set = l.loaded_std.get("Set").map(|i| l.modules[*i].name.clone());
     imported.crates.derives = std::mem::take(&mut l.derives);
     items.splice(..0, imported.items);
     let interfaces = l.interfaces();
     let library =
-        l.modules.iter().filter(|m| m.std).map(|m| m.range.clone()).chain(l.written_for_types.clone()).collect();
+        l.modules.iter().filter(|m| m.std()).map(|m| m.range.clone()).chain(l.written_for_types.clone()).collect();
+    let other_packages =
+        l.modules.iter().filter(|m| m.package.is_some_and(|p| p > 0)).flat_map(Module::ranges).collect();
     type_names::order_includes_equality(&mut items);
     type_names::take_over_traits(&mut items);
     l.script(&mut items);
@@ -324,7 +333,7 @@ fn link_with(
     };
     let families = &imported.crates.families;
     let families = families.iter().map(|(name, all)| (name.clone(), all.iter().map(written).collect())).collect();
-    let file = File { items, interfaces, library, refused, unnamed, aliased, shapes, families, tests };
+    let file = File { items, interfaces, library, other_packages, refused, unnamed, aliased, shapes, families, tests };
     Linked {
         file,
         sources: l.sources,
@@ -336,6 +345,24 @@ fn link_with(
         mod_targets: l.mod_targets,
         use_targets: l.use_targets,
         module_scopes: l.module_scopes,
+    }
+}
+
+/// Puts each constant after those that it uses. They can be in any file.
+fn sort_constants(items: &mut [Stmt]) {
+    let places: Vec<usize> = (0..items.len()).filter(|i| matches!(items[*i], Stmt::Const { .. })).collect();
+    let mut left: Vec<(Stmt, Vec<String>)> = Vec::new();
+    for i in &places {
+        let constant = std::mem::replace(&mut items[*i], Stmt::Decl { kind: "const", span: 0..0 });
+        let mut names = Vec::new();
+        refs_stmt(&constant, &mut names, &mut Vec::new());
+        left.push((constant, names));
+    }
+    for place in places {
+        let is_left = |name: &String| left.iter().any(|(c, _)| matches!(c, Stmt::Const { name: n, .. } if n == name));
+        // Two that need each other are an error, which the checker finds.
+        let next = left.iter().position(|(_, uses)| !uses.iter().any(is_left)).unwrap_or(0);
+        items[place] = left.remove(next).0;
     }
 }
 
@@ -364,7 +391,9 @@ enum Item {
 struct Module {
     /// `Order.Pricing`; empty for the main file.
     name: String,
-    std: bool,
+    /// The number of its package, where 0 is the program's own. The standard
+    /// library has none.
+    package: Option<usize>,
     /// Where its own `mod` files are.
     dir: PathBuf,
     items: Vec<Stmt>,
@@ -380,11 +409,16 @@ struct Module {
 }
 
 /// What a `.nzi` file lists, by short name.
+#[derive(Default)]
 struct Listing {
     file: String,
     range: Span,
     names: HashSet<String>,
     types: HashMap<String, Listed>,
+    /// `package val`: those of `names` that other packages don't see.
+    in_package: HashSet<String>,
+    /// The `use` lines: in `lib.nzi`, what other packages see of its modules.
+    shown: HashMap<String, (Vec<String>, Span)>,
 }
 
 /// What the name of a type gets in front of it, if the main file declares it
@@ -393,9 +427,16 @@ struct Listing {
 pub(crate) const OWN: &str = "Main.";
 
 impl Module {
+    fn std(&self) -> bool {
+        self.package.is_none()
+    }
+    /// The text of its files.
+    fn ranges(&self) -> impl Iterator<Item = Span> {
+        [Some(self.range.clone()), self.interface.as_ref().map(|i| i.range.clone())].into_iter().flatten()
+    }
     fn full(&self, name: &str) -> String {
         // The library's `Set` is the type in its module `Set`.
-        let is_the_type = self.std && short_name(&self.name) == name;
+        let is_the_type = self.std() && short_name(&self.name) == name;
         if self.name.is_empty() {
             let is_type = matches!(self.declared.get(name), Some(Item::Struct | Item::Type));
             // A letter alone is a type parameter everywhere else, and an
@@ -449,6 +490,11 @@ struct Linker {
     program: String,
     with_examples: bool,
     rust: Option<Importer>,
+    /// Those of `package.toml`, once something may need them.
+    packages: Option<Packages>,
+    has_package_error: bool,
+    /// The module of each package that is read already.
+    roots: HashMap<usize, usize>,
     derives: HashMap<String, Derives>,
     // The module being resolved:
     at: usize,
@@ -473,7 +519,7 @@ impl Linker {
         path: String,
         text: &str,
         dir: PathBuf,
-        std: bool,
+        package: Option<usize>,
         interface: Option<(String, String)>,
     ) -> usize {
         let start = self.sources.add(path, text);
@@ -488,7 +534,7 @@ impl Linker {
             self.left_out(range.clone());
             Listing { range, ..self.apply_interface(&nzi, listed, &mut items) }
         });
-        if self.with_examples && !std {
+        if self.with_examples && package == Some(0) {
             for part in [Some(range.clone()), interface.as_ref().map(|i| i.range.clone())].into_iter().flatten() {
                 self.examples(part, &mut items, &mut tests);
             }
@@ -511,14 +557,14 @@ impl Linker {
         self.modules.push(Module {
             use_lines: items.iter().filter_map(use_line).collect(),
             name: name.to_string(),
-            std,
+            package,
             dir,
             items,
             declared,
             mods: HashMap::new(),
             range,
             interface,
-            tests,
+            tests: if package == Some(0) { tests } else { Vec::new() },
         });
         self.add_aliases(self.modules.len() - 1);
         self.modules.len() - 1
@@ -637,7 +683,7 @@ impl Linker {
     fn apply_interface(&mut self, file: &str, listed: Vec<Stmt>, items: &mut Vec<Stmt>) -> Listing {
         let file = Path::new(file).file_name().unwrap_or_default().to_string_lossy().into_owned();
         let source = file.trim_end_matches('i').to_string();
-        let mut out = Listing { file: file.clone(), range: 0..0, names: HashSet::new(), types: HashMap::new() };
+        let mut out = Listing { file: file.clone(), ..Listing::default() };
         let missing = |l: &mut Self, span: &Span, what: String| {
             l.error("interface-mismatch", span, format!("`{file}` lists {what}, but `{source}` doesn't have it"), None);
         };
@@ -687,7 +733,10 @@ impl Linker {
                     }
                     out.names.insert(name.clone());
                     let from = matches!(&item, Stmt::Struct(s) if s.is_distinct).then(|| "from".to_string());
-                    out.types.insert(name.clone(), Listed { fields: true, methods: from.into_iter().collect() });
+                    out.types.insert(
+                        name.clone(),
+                        Listed { fields: true, methods: from.into_iter().collect(), ..Listed::default() },
+                    );
                     moved.push(item);
                 }
                 Stmt::Trait(mut t) => {
@@ -708,7 +757,11 @@ impl Linker {
                     out.names.insert(name.clone());
                     moved.push(item);
                 }
-                Stmt::Use { .. } => moved.push(item),
+                Stmt::Use { ref path, ref span } => {
+                    let name = path.last().cloned().unwrap_or_default();
+                    out.shown.insert(name, (path.clone(), span.clone()));
+                    moved.push(item);
+                }
                 other => rest.push(other),
             }
         }
@@ -716,6 +769,9 @@ impl Linker {
             match item {
                 Stmt::Val(v) => {
                     out.names.insert(v.name.clone());
+                    if v.in_package {
+                        out.in_package.insert(v.name.clone());
+                    }
                     let constant = items.iter_mut().find_map(|i| {
                         if let Stmt::Const { name, ty, span, .. } = i {
                             (*name == v.name).then_some((ty, span.clone()))
@@ -770,7 +826,11 @@ impl Linker {
                             continue;
                         };
                         if tr.is_none() {
-                            out.types.entry(of.clone()).or_default().methods.insert(v.name.clone());
+                            let listed = out.types.entry(of.clone()).or_default();
+                            listed.methods.insert(v.name.clone());
+                            if v.in_package {
+                                listed.in_package.insert(v.name.clone());
+                            }
                         }
                         let mut methods = items
                             .iter_mut()
@@ -927,28 +987,60 @@ impl Linker {
         if self.within(self.at, m) {
             return;
         }
+        let is_outside = self.is_outside(m);
         let module = &self.modules[m];
-        let Some(listing) = module.interface.as_ref().filter(|l| !l.names.contains(name)) else { return };
-        let message = format!("`{name}` is private to the module `{}`", module.name);
-        let help = format!("list it in `{}` to make it public", listing.file);
+        let short = short_name(&module.name);
+        let (message, help) = match &module.interface {
+            Some(l) if l.names.contains(name) && !(is_outside && l.in_package.contains(name)) => return,
+            Some(l) if l.names.contains(name) => {
+                (format!("`{name}` is private to its package"), format!("`{}` lists it with `package val`", l.file))
+            }
+            Some(l) => (
+                format!("`{name}` is private to the {} `{short}`", if self.is_root(m) { "package" } else { "module" }),
+                format!("list it in `{}` to make it public", l.file),
+            ),
+            None if is_outside => (
+                format!("`{name}` is private to its package"),
+                format!("other packages see what `{}.nzi` lists, and there is none", snake(short)),
+            ),
+            None => return,
+        };
         self.error("private", span, message, Some(help));
     }
     /// Is module `a` module `m`, or inside it?
     fn within(&self, a: usize, m: usize) -> bool {
-        let (a, m) = (&self.modules[a].name, &self.modules[m].name);
-        a == m || a.strip_prefix(m.as_str()).is_some_and(|rest| rest.starts_with('.'))
+        let (a, m) = (&self.modules[a], &self.modules[m]);
+        let rest = a.name.strip_prefix(m.name.as_str());
+        a.package == m.package && (m.name.is_empty() || rest.is_some_and(|r| r.is_empty() || r.starts_with('.')))
+    }
+    /// Is module `m` in another package than the one being resolved?
+    fn is_outside(&self, m: usize) -> bool {
+        let package = self.modules[m].package;
+        package.is_some() && package != self.modules[self.at].package
     }
 
     /// What the checker needs to know about private fields and methods.
     fn interfaces(&self) -> Vec<Interface> {
         let mut out = Vec::new();
         for (m, module) in self.modules.iter().enumerate() {
-            let Some(l) = &module.interface else { continue };
-            let own = (0..self.modules.len()).filter(|a| self.within(*a, m)).map(|a| self.modules[a].range.clone());
-            let inside = own.chain(self.written_for_types.clone()).chain([l.range.clone()]).collect();
+            let ranges = |of: &dyn Fn(usize) -> bool| -> Vec<Span> {
+                let modules = (0..self.modules.len()).filter(|a| of(*a));
+                modules.flat_map(|a| self.modules[a].ranges()).chain(self.written_for_types.clone()).collect()
+            };
+            let package = ranges(&|a| self.modules[a].package == module.package);
+            let Some(l) = &module.interface else {
+                // Other packages see nothing of it.
+                if module.package.is_some_and(|p| p > 0) {
+                    let types = module.declared.iter().filter(|(_, item)| **item != Item::Value);
+                    let types = types.map(|(n, _)| (module.full(n), Listed::default())).collect();
+                    out.push(Interface { inside: package, types, ..Interface::default() });
+                }
+                continue;
+            };
+            let inside = ranges(&|a| self.within(a, m));
             let types = l.types.iter().map(|(n, t)| (module.full(n), t.clone())).collect();
             let functions = l.names.iter().map(|n| module.full(n)).collect();
-            out.push(Interface { file: l.file.clone(), inside, types, functions });
+            out.push(Interface { file: l.file.clone(), inside, package, types, functions });
         }
         out
     }
@@ -967,8 +1059,7 @@ impl Linker {
                 self.error("duplicate-name", &span, format!("`{name}` is declared twice in this file"), None);
                 continue;
             }
-            let edited = self.edited.iter().find(|(file, _)| same_file(file, &path.to_string_lossy()));
-            let text = match edited.map_or_else(|| std::fs::read_to_string(&path), |(_, text)| Ok(text.clone())) {
+            let text = match self.read(&path) {
                 Ok(t) => t,
                 Err(e) => {
                     let missing = e.kind() == std::io::ErrorKind::NotFound;
@@ -981,26 +1072,113 @@ impl Linker {
                     continue;
                 }
             };
-            let nzi = path.with_extension("nzi");
-            let edited_nzi = self.edited.iter().find(|(file, _)| same_file(file, &nzi.to_string_lossy()));
-            let interface = match edited_nzi.map_or_else(|| std::fs::read_to_string(&nzi), |(_, text)| Ok(text.clone()))
-            {
-                Ok(text) => Some((nzi.to_string_lossy().into_owned(), text)),
-                Err(e) => {
-                    if e.kind() != std::io::ErrorKind::NotFound {
-                        self.error("missing-module", &span, format!("cannot read `{}`: {e}", nzi.display()), None);
-                    }
-                    None
-                }
-            };
+            let interface = self.interface(&path, &span);
             let full = self.modules[at].full(&name);
             let dir = self.modules[at].dir.join(&file);
-            let m = self.add(&full, path.to_string_lossy().into_owned(), &text, dir, false, interface);
+            let package = self.modules[at].package;
+            let m = self.add(&full, path.to_string_lossy().into_owned(), &text, dir, package, interface);
             let target_start = self.modules[m].range.start;
             self.mod_targets.push((span, target_start..target_start));
             self.modules[at].mods.insert(name, m);
             self.load_mods(m);
         }
+    }
+
+    /// The text of a file: the one that is being edited, or else the one on the
+    /// disk.
+    fn read(&self, path: &Path) -> std::io::Result<String> {
+        let edited = self.edited.iter().find(|(file, _)| same_file(file, &path.to_string_lossy()));
+        edited.map_or_else(|| std::fs::read_to_string(path), |(_, text)| Ok(text.clone()))
+    }
+    /// The path and text of the `.nzi` next to a `.nz` file, if there is one.
+    fn interface(&mut self, path: &Path, span: &Span) -> Option<(String, String)> {
+        let nzi = path.with_extension("nzi");
+        match self.read(&nzi) {
+            Ok(text) => Some((nzi.to_string_lossy().into_owned(), text)),
+            Err(e) => {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    self.error("missing-module", span, format!("cannot read `{}`: {e}", nzi.display()), None);
+                }
+                None
+            }
+        }
+    }
+
+    // ------------------------------------------------------------- packages
+
+    fn packages(&mut self, span: &Span) -> &Packages {
+        if self.packages.is_none() {
+            let found = Packages::of(Path::new(&self.program)).unwrap_or_else(|(message, help)| {
+                self.error("package", span, message, help);
+                self.has_package_error = true;
+                Packages::default()
+            });
+            self.packages = Some(found);
+        }
+        self.packages.as_ref().expect("it was just found")
+    }
+
+    /// The module that the package `Shop` starts at, if the module being
+    /// resolved can use one of that name.
+    fn package(&mut self, name: &str, span: &Span) -> Option<usize> {
+        let own = self.modules[self.at].package?;
+        let packages = self.packages(span);
+        let at = packages.all.get(own)?.uses.iter().find(|(n, _)| n == name)?.1;
+        if let Some(m) = self.roots.get(&at) {
+            return Some(*m);
+        }
+        let dir = PathBuf::from(packages::shown(&self.packages(span).all[at].folder)).join("src");
+        let path = dir.join("lib.nz");
+        let text = self.read(&path).unwrap_or_else(|e| {
+            let message = format!("the package `{name}` can't be used: `{}`: {e}", path.display());
+            self.error("package", span, message, Some("a library starts at `src/lib.nz`".into()));
+            String::new()
+        });
+        let interface = self.interface(&path, span);
+        if interface.is_none() {
+            let message = format!("the package `{name}` has no `src/lib.nzi`, so nothing in it is public");
+            let help = "list there what other packages can use, as in `use Crate.Order.Order`";
+            self.error("package", span, message, Some(help.into()));
+        }
+        let is_free = |l: &Self, name: &str| {
+            !is_taken(name) && !l.modules[0].declared.contains_key(name) && l.modules.iter().all(|m| m.name != name)
+        };
+        let others = (1..).map(|n| if n == 1 { format!("Package.{name}") } else { format!("Package{n}.{name}") });
+        let mut names = std::iter::once(name.to_string()).chain(others);
+        let full = names.find(|name| is_free(self, name)).expect("there is always another number");
+        let m = self.add(&full, path.to_string_lossy().into_owned(), &text, dir, Some(at), interface);
+        self.roots.insert(at, m);
+        self.load_mods(m);
+        Some(m)
+    }
+
+    fn package_like(&mut self, name: &str, span: &Span) -> Option<String> {
+        let own = self.modules[self.at].package?;
+        let uses = self.packages(span).all.get(own)?.uses.iter().map(|(n, _)| n);
+        let mut near = uses.filter(|n| n.eq_ignore_ascii_case(name) || n.starts_with(name) || name.starts_with(*n));
+        near.next().cloned()
+    }
+
+    /// `name` of module `m`, for the module being resolved.
+    fn step(&mut self, m: usize, name: &str, span: &Span) -> Option<Target> {
+        let shown = self.modules[m].interface.as_ref().and_then(|l| l.shown.get(name).cloned());
+        // `use Crate.Order.Order` in `lib.nzi` is `Shop.Order` outside.
+        if let Some((path, line)) = shown.filter(|_| self.is_outside(m) && self.is_root(m)) {
+            let at = std::mem::replace(&mut self.at, m);
+            let found = self.used(&path, &line);
+            self.at = at;
+            return found;
+        }
+        let found = self.inside(m, name)?;
+        self.visible(m, name, span);
+        Some(found)
+    }
+    fn is_root(&self, m: usize) -> bool {
+        m == 0 || self.roots.values().any(|root| *root == m)
+    }
+    /// The first module of the package that the module being resolved is in.
+    fn root(&self) -> usize {
+        self.modules[self.at].package.and_then(|p| self.roots.get(&p)).copied().unwrap_or(0)
     }
 
     fn std(&mut self, name: &str) -> Option<usize> {
@@ -1016,7 +1194,7 @@ impl Linker {
             format!("std/{}.nz", snake(name)),
             text,
             PathBuf::new(),
-            true,
+            None,
             Some((format!("std/{}.nzi", snake(name)), nzi.to_string())),
         );
         self.loaded_std.insert(name, m);
@@ -1058,7 +1236,7 @@ impl Linker {
                     format!("std/{}.nz", snake(name)),
                     text,
                     PathBuf::new(),
-                    true,
+                    None,
                     None,
                 );
             }
@@ -1141,7 +1319,7 @@ impl Linker {
         let mut used = 1;
         while let Target::Module(m) = t {
             let Some(next) = names.get(used) else { break };
-            let Some(found) = self.inside(m, next) else {
+            let Some(found) = self.step(m, next, span) else {
                 if self.main_type(m).is_some() {
                     break;
                 }
@@ -1161,7 +1339,6 @@ impl Linker {
                 );
                 return None;
             };
-            self.visible(m, next, span);
             t = found;
             used += 1;
         }
@@ -1231,8 +1408,11 @@ impl Linker {
     }
     /// What reads the Rust crates, unless they can't be built.
     fn importer(&mut self) -> Option<&mut Importer> {
-        let program = &self.program;
-        let rust = self.rust.get_or_insert_with(|| Importer::new(program));
+        if self.rust.is_none() {
+            let others = self.packages(&(0..0)).others();
+            self.rust = Some(Importer::new(&self.program, others));
+        }
+        let rust = self.rust.as_mut()?;
         (!rust.failed).then_some(rust)
     }
 
@@ -1262,7 +1442,7 @@ impl Linker {
 
     /// An unknown name that is a module somewhere: say how to reach it.
     fn suggest(&mut self, name: &str, span: &Span) {
-        let is_it = |m: &&Module| !m.std && !m.name.is_empty() && m.name.rsplit('.').next() == Some(name);
+        let is_it = |m: &&Module| !m.std() && !m.name.is_empty() && m.name.rsplit('.').next() == Some(name);
         let (line, help) = if let Some(m) = self.modules.iter().find(is_it) {
             let line = format!("use Crate.{}", m.name);
             let help = format!("add `{line}`");
@@ -1304,57 +1484,30 @@ impl Linker {
         Fix::replace(Applies::Machine, place..place, format!("{gap}{line}{end}"))
     }
 
-    fn use_line(&mut self, path: &[String], span: &Span) {
-        let bad =
-            |l: &mut Self, message: String, help: &str| l.error("unknown-name", span, message, Some(help.to_string()));
-        let Some(last) = path.last().filter(|_| path.len() > 1) else {
-            return bad(
-                self,
-                "a `use` path starts at `Crate`, `Nozomi` or `Rust`".into(),
-                "write `use Crate.Order` for the module in `order.nz`",
-            );
+    /// What a `use` line of the module being resolved means.
+    fn used(&mut self, path: &[String], span: &Span) -> Option<Target> {
+        let bad = |l: &mut Self, message: String, help: &str| {
+            l.error("unknown-name", span, message, Some(help.to_string()));
+            None
         };
-        let target = match path[0].as_str() {
-            "Crate" => {
-                let mut t = Target::Module(0);
-                for name in &path[1..] {
-                    let Target::Module(m) = t else {
-                        return bad(
-                            self,
-                            format!("`{name}` is inside a type, which `use` can't take apart"),
-                            "use the type, and write the rest through it",
-                        );
-                    };
-                    match self.inside(m, name) {
-                        Some(found) => {
-                            self.visible(m, name, span);
-                            t = found;
-                        }
-                        None if m == 0 => {
-                            return bad(
-                                self,
-                                format!("this program has no `{name}`"),
-                                &format!("add `mod {name}` to the main file"),
-                            )
-                        }
-                        None => {
-                            let module = self.modules[m].name.clone();
-                            return bad(
-                                self,
-                                format!("the module `{module}` has no `{name}`"),
-                                "see what the module's file declares",
-                            );
-                        }
-                    }
-                }
-                t
-            }
+        let Some(last) = path.last().filter(|_| path.len() > 1) else {
+            let (message, help) = if self.package(&path[0], span).is_some() {
+                let message = format!("`{}` is a whole package", path[0]);
+                (message, format!("say what of it you use, as in `use {}.Order`", path[0]))
+            } else {
+                let help = "write `use Crate.Order` for the module in `order.nz`";
+                ("a `use` path starts at `Crate`, `Nozomi`, `Rust` or a package".to_string(), help.to_string())
+            };
+            return bad(self, message, &help);
+        };
+        Some(match path[0].as_str() {
+            "Crate" => self.used_in(self.root(), path, span)?,
             // Only the library itself can name these.
-            "Nozomi" if self.modules[self.at].std && path[1] == "Core" => {
+            "Nozomi" if self.modules[self.at].std() && path[1] == "Core" => {
                 let name = path.join(".");
                 let m = self.modules.iter().position(|m| m.name == name).unwrap_or_else(|| {
                     let (_, path, text) = CORE.iter().find(|c| c.0 == name).expect("a module of `std/core`");
-                    self.add(&name, path.to_string(), text, PathBuf::new(), true, None)
+                    self.add(&name, path.to_string(), text, PathBuf::new(), None, None)
                 });
                 self.std_target(m, last)
             }
@@ -1395,25 +1548,95 @@ impl Linker {
                             "use the type, and write the rest through it",
                         )
                     }
-                    None => return,
+                    None => return None,
                 }
             }
-            _ => {
-                let is_std = path[0].eq_ignore_ascii_case("std");
+            first => {
+                if let Some(m) = self.package(first, span) {
+                    return self.used_in(m, path, span);
+                }
+                if self.has_package_error {
+                    return None;
+                }
+                let is_std = first.eq_ignore_ascii_case("std");
                 let start = if is_std { "Nozomi" } else { "Crate" };
-                let rest = if is_std { &path[1..] } else { &path[..] };
-                return bad(
-                    self,
-                    format!("`{}` isn't a place `use` can start from", path[0]),
-                    &format!("write `use {start}.{}`", rest.join(".")),
-                );
+                let rest = if is_std { &path[1..] } else { path };
+                let help = if is_std || self.inside(self.root(), first).is_some() {
+                    format!("write `use {start}.{}`", rest.join("."))
+                } else if let Some(near) = self.package_like(first, span) {
+                    format!("did you mean the package `{near}`?")
+                } else {
+                    "a package needs a line under `[dependencies]` in `package.toml`".to_string()
+                };
+                return bad(self, format!("`{first}` isn't a place `use` can start from"), &help);
+            }
+        })
+    }
+
+    /// What `path` means, whose first name is that of the module `root`.
+    fn used_in(&mut self, root: usize, path: &[String], span: &Span) -> Option<Target> {
+        let is_root = |m: usize| m == root;
+        let is_package = path[0] != "Crate";
+        let mut t = Target::Module(root);
+        for (i, name) in path.iter().enumerate().skip(1) {
+            let Target::Module(m) = t else {
+                let message = format!("`{name}` is inside a type, which `use` can't take apart");
+                let help = "use the type, and write the rest through it".to_string();
+                self.error("unknown-name", span, message, Some(help));
+                return None;
+            };
+            if let Some(found) = self.step(m, name, span) {
+                t = found;
+                continue;
+            }
+            let (message, help) = if is_root(m) && !is_package {
+                (format!("this program has no `{name}`"), format!("add `mod {name}` to the main file"))
+            } else if is_root(m) {
+                let help = format!("see what `src/lib.nzi` of the package lists");
+                (format!("the package `{}` has no `{name}`", path[0]), help)
+            } else {
+                let help = "see what the module's file declares".to_string();
+                (format!("the module `{}` has no `{name}`", path[1..i].join(".")), help)
+            };
+            self.error("unknown-name", span, message, Some(help));
+            return None;
+        }
+        Some(t)
+    }
+
+    /// What a package shows to others is written in interfaces: `lib.nzi` alone
+    /// doesn't say what an `Order` can do.
+    fn shows(&mut self, target: &Target, name: &str, span: &Span) {
+        let home = |m: &usize| match target {
+            Target::Module(shown) => m == shown,
+            Target::Item(full, _) => {
+                self.modules[*m].declared.contains_key(name) && self.modules[*m].full(name) == *full
             }
         };
+        let Some(m) = (0..self.modules.len()).find(home) else { return };
+        let module = &self.modules[m];
+        if module.std() || module.interface.is_some() {
+            return;
+        }
+        let file = snake(short_name(&module.name));
+        let message = format!("other packages can't use `{name}`: there is no `{file}.nzi` that lists it");
+        let help = format!("`nozomi interface` writes a draft of it from `{file}.nz`");
+        self.error("private", span, message, Some(help));
+    }
+
+    fn use_line(&mut self, path: &[String], span: &Span) {
+        let Some(target) = self.used(path, span) else { return };
+        let last = path.last().expect("a name");
+        let interface = self.modules[self.at].interface.as_ref();
+        let is_shown = self.is_root(self.at) && interface.is_some_and(|l| l.range.contains(&span.start));
+        if is_shown {
+            self.shows(&target, last, span);
+        }
         if self.modules[self.at].declared.contains_key(last) {
             self.error("duplicate-name", span, format!("this file already has its own `{last}`"), None);
         }
         // Methods of a Rust trait work after a `use` of it.
-        if path[0] != "Rust" {
+        if path[0] != "Rust" && !is_shown {
             self.unused.insert(last.clone(), span.clone());
         }
         let use_target = match &target {
@@ -1547,7 +1770,8 @@ impl Linker {
                         Some(format!("make it a type of its own: `type {short} = distinct …`")),
                     );
                 }
-                if d.trait_name.is_none() && !self.modules[at].std && !self.modules[at].declared.contains_key(&short) {
+                if d.trait_name.is_none() && !self.modules[at].std() && !self.modules[at].declared.contains_key(&short)
+                {
                     self.error(
                         "foreign-impl",
                         &d.span,

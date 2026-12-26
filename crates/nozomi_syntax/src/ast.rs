@@ -14,6 +14,8 @@ pub struct File {
     pub interfaces: Vec<Interface>,
     /// The standard library's part of the text.
     pub library: Vec<Span>,
+    /// The parts that come from other packages: nobody can act on a warning there.
+    pub other_packages: Vec<Span>,
     /// Methods of Rust types that can't be used yet, `Rust.regex.Regex.f`,
     /// and why.
     pub refused: HashMap<String, String>,
@@ -52,10 +54,13 @@ pub struct Test {
 /// of functions and types are settled before this, by `link.rs`.
 #[derive(Debug, Clone, Default)]
 pub struct Interface {
-    /// `order.nzi`
+    /// `order.nzi`. Empty for a module without one, of which other packages see
+    /// nothing.
     pub file: String,
     /// Where everything is visible: the module's own files.
     pub inside: Vec<Span>,
+    /// Where a `package val` is: the files of its package.
+    pub package: Vec<Span>,
     pub types: HashMap<String, Listed>,
     /// The functions and constants it lists.
     pub functions: HashSet<String>,
@@ -66,6 +71,8 @@ pub struct Listed {
     /// A struct listed without its fields is abstract.
     pub fields: bool,
     pub methods: HashSet<String>,
+    /// Those that only the module's package can use.
+    pub in_package: HashSet<String>,
 }
 
 // ------------------------------------------------------------- items
@@ -197,6 +204,8 @@ pub struct ValDef {
     pub bounds: Vec<Bound>,
     /// `default val`: the trait gives a body.
     pub default: bool,
+    /// `package val`: other packages don't see it.
+    pub in_package: bool,
     pub receiver: Option<Receiver>,
     pub listed_self: Option<ListedSelf>,
     pub params: Vec<ValParam>,

@@ -41,6 +41,7 @@ const PAGES: &[(&str, &str)] = &[
     ("non-exhaustive", include_str!("../explain/non-exhaustive.md")),
     ("not-mutable", include_str!("../explain/not-mutable.md")),
     ("outside-loop", include_str!("../explain/outside-loop.md")),
+    ("package", include_str!("../explain/package.md")),
     ("private", include_str!("../explain/private.md")),
     ("rust-crate", include_str!("../explain/rust-crate.md")),
     ("shadow-type-change", include_str!("../explain/shadow-type-change.md")),

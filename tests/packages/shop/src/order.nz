@@ -1,0 +1,14 @@
+use ShortNames.shorten
+use Crate.Hidden.Ghost
+
+impl Order
+  let new (name: String) = Order { name: shorten name, items: [] }
+
+  let add &mut self count =
+    self.items.push count
+
+  let total &self = self.items.sum
+
+  let ghost &self = Ghost.of self.items.len
+
+  let audit &self = self.items.len

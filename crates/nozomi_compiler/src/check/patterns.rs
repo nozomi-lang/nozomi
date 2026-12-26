@@ -231,6 +231,10 @@ impl<'a> Checker<'a> {
         if listed.fields || !self.structs.contains_key(tn) {
             return false;
         }
+        if i.file.is_empty() {
+            self.private_to_package(&format!("the field `{field}`"), tn, span);
+            return true;
+        }
         let e = self.error(
             "private",
             span,
@@ -238,6 +242,11 @@ impl<'a> Checker<'a> {
         );
         e.help = Some("use one of its methods, or list the fields there".into());
         true
+    }
+
+    fn private_to_package(&mut self, what: &str, of: &str, span: &Span) {
+        let e = self.error("private", span, format!("{what} of `{of}` is private to its package"));
+        e.help = Some("other packages see what a module's `.nzi` lists, and this one has none".into());
     }
 
     pub(super) fn need_unsafe(&mut self, span: &Span, what: &str) {
@@ -256,7 +265,14 @@ impl<'a> Checker<'a> {
             return; // a trait's method
         }
         let Some((i, listed)) = self.interface(tn, span) else { return };
-        if !listed.methods.contains(name) {
+        if i.file.is_empty() {
+            return self.private_to_package(&format!("the method `{name}`"), tn, span);
+        }
+        let is_near = i.package.iter().any(|part| part.contains(&span.start));
+        if listed.in_package.contains(name) && !is_near {
+            let e = self.error("private", span, format!("the method `{name}` of `{tn}` is private to its package"));
+            e.help = Some(format!("`{}` lists it with `package val`", i.file));
+        } else if !listed.methods.contains(name) {
             let e = self.error(
                 "private",
                 span,

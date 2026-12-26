@@ -224,10 +224,14 @@ impl Parser<'_> {
             K::Kw(Keyword::Val) => Ok(self.node(NodeKind::ValLine, |p| p.val_or_skip(start, false))),
             K::Ident if matches!(self.text(), "package" | "default") && self.peek_at(1).kind == K::Kw(Keyword::Val) => {
                 let default = self.text() == "default";
-                Ok(self.node(NodeKind::ValLine, |p| {
+                let mut line = self.node(NodeKind::ValLine, |p| {
                     p.bump();
                     p.val_or_skip(start, default)
-                }))
+                });
+                if let Stmt::Val(v) = &mut line {
+                    v.in_package = !default;
+                }
+                Ok(line)
             }
             K::Kw(Keyword::Type) => self.node(NodeKind::TypeAlias, |p| p.type_item(start)),
             K::Ident if self.text() == "select" && self.peek_at(1).kind == K::Indent => {

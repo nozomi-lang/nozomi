@@ -30,6 +30,8 @@ pub enum Found {
 pub struct Importer {
     /// The file the program starts at.
     program: String,
+    /// The folders and the `package.toml` of the packages it uses.
+    others: Vec<(PathBuf, String)>,
     package: Option<Package>,
     /// There is no Rust, or Cargo couldn't build the crates, and an error says so.
     pub failed: bool,
@@ -149,9 +151,10 @@ const STD: &[&str] = &["core", "alloc", "std"];
 const AUTO: &[&str] = &["Send", "Sync", "Unpin", "UnwindSafe", "RefUnwindSafe", "Sized"];
 
 impl Importer {
-    pub fn new(program: &str) -> Importer {
+    pub fn new(program: &str, others: Vec<(PathBuf, String)>) -> Importer {
         Importer {
             program: program.into(),
+            others,
             package: None,
             failed: false,
             docs: HashMap::new(),
@@ -182,7 +185,7 @@ impl Importer {
                 Some("add one next to the program, with a line for each crate: `[rust]` and `regex = \"1\"`".into()),
             ));
         };
-        let package = Package::build(manifest).map_err(|e| {
+        let package = Package::build(manifest, &self.others).map_err(|e| {
             (format!("Cargo can't build the Rust crates:\n{e}"), Some("see `[rust]` in `package.toml`".into()))
         })?;
         self.crates.libraries = package.libraries.clone();

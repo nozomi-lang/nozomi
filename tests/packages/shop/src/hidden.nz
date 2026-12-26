@@ -1,0 +1,13 @@
+/// Without a `.nzi`, only this package sees what is here.
+struct Ghost
+  size: usize
+
+impl Ghost
+  let of (size: usize) = Ghost { size }
+
+  let name &self : String = "boo"
+
+let text () = "Welcome"
+
+/// A warning here is for those who work on this package.
+let forgotten () = ()

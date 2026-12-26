@@ -1,0 +1,20 @@
+use Shop.Order
+use Shop.Pricing
+use Shop.greeting
+
+mod Limits
+mod Shop
+
+let main () =
+  let mut order = Order.new "Ada"
+  order.add 3
+  order.add Limits.MOST
+  print "#{greeting}, #{order.name}: #{order.total}"
+  print (Pricing.with_tax order.total)
+  print "#{order:?}"
+  // The program can have a module of that name too.
+  print Shop.open
+
+#[test]
+let adds_tax () =
+  assert Pricing.with_tax 100 == 110

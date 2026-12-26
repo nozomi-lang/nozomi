@@ -1,0 +1,4 @@
+use Shopp.Order
+use Crafts.Paper
+
+let main () = print Order.new

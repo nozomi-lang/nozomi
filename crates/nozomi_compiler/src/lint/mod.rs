@@ -8,7 +8,7 @@ mod walk;
 
 pub(crate) use walk::{leaves, walk};
 
-use crate::ast::Span;
+use crate::ast::{File, Span};
 use crate::check::CheckError;
 use crate::link::Sources;
 
@@ -24,8 +24,9 @@ pub struct Found {
 
 /// The warnings to show, in order, without those that the program expects
 /// with `#[expect(unused-variable)]`.
-pub(crate) fn settle(found: Found, library: &[Span], sources: &Sources) -> Vec<CheckError> {
+pub(crate) fn settle(found: Found, file: &File, sources: &Sources) -> Vec<CheckError> {
     let Found { mut warnings, attributes } = found;
+    let is_own = |span: &Span| !file.library.iter().chain(&file.other_packages).any(|l| l.contains(&span.start));
     let mut expected = Vec::new();
     for (span, over) in attributes {
         let text = sources.text(&span).trim();
@@ -35,9 +36,9 @@ pub(crate) fn settle(found: Found, library: &[Span], sources: &Sources) -> Vec<C
     warnings.retain(|w| {
         let own = expected.iter_mut().find(|(name, _, over, _)| *name == w.code && over.contains(&w.span.start));
         let is_expected = own.map(|e| e.3 = true).is_some();
-        !is_expected && !library.iter().any(|l| l.contains(&w.span.start))
+        !is_expected && is_own(&w.span)
     });
-    for (name, span, _, _) in expected.iter().filter(|e| !e.3 && !PEDANTIC.contains(&e.0)) {
+    for (name, span, _, _) in expected.iter().filter(|e| !e.3 && !PEDANTIC.contains(&e.0) && is_own(&e.1)) {
         let mut w = CheckError::new("unmet-expect", span, format!("there is no `{name}` here to expect"));
         w.help = Some("remove this line".into());
         warnings.push(w);

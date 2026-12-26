@@ -216,7 +216,7 @@ fn translate_program(
     found.warnings.extend(warnings);
     found.warnings.append(&mut program.warnings);
     found.warnings.extend(crate::ownership::warnings(&program, &file.library));
-    let warnings = crate::lint::settle(found, &file.library, &sources);
+    let warnings = crate::lint::settle(found, &file, &sources);
     let uses_rust = crates.is_used() || !crates.libraries.crates.is_empty();
     Ok(Translated { program, sources, crates: crates.libraries, uses_rust, file, names, warnings })
 }
@@ -357,7 +357,7 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
                         found.warnings.extend(link_warnings);
                         found.warnings.append(&mut program.warnings);
                         found.warnings.extend(crate::ownership::warnings(&program, &file.library));
-                        warnings = crate::lint::settle(found, &file.library, &sources);
+                        warnings = crate::lint::settle(found, &file, &sources);
                         warnings.retain(|w| !crate::lint::PEDANTIC.contains(&w.code));
                     }
                 }
