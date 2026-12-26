@@ -28,9 +28,11 @@ impl Texts
 
   let end_at &self (i: usize) =
     if i < self.ends.len then self.bases[i / GROUP] + u32.from self.ends[i]
-    else (self.wide.get (i - self.ends.len)).expect "no text at this index"
+    else self.wide[i - self.ends.len]
 
-  let index_text &self (i: usize) : (&String, usize, usize) =
+  /// Where the text `words[i]` is, or the index and the length if there is none.
+  let index_text &self (i: usize) : Result<(&String, usize, usize), (usize, usize)> =
+    fail (i, self.len) if i >= self.len
     let end = usize.from (self.end_at i)
     let start = if i == 0 then 0 else usize.from (self.end_at (i - 1))
-    (&self.text, start, end)
+    Ok (&self.text, start, end)

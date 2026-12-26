@@ -24,3 +24,5 @@ let main () =
   let mut saved: Vector<&String> = []
   saved.push held
   print saved[0]
+  words.push "#{u8.MAX} #{u16.MAX} #{u32.MAX} #{words.len}"
+  print words[6]

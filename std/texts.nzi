@@ -1,4 +1,5 @@
-/// Texts kept end to end. Indexing and loops borrow each text in insertion order.
+/// Many short texts, kept end to end in one block. `words[i]` and a loop borrow a
+/// text where it is, so a function can't return one: give a copy, made with `.clone`.
 struct Texts
 
 impl Texts

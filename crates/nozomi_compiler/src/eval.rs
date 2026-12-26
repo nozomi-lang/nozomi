@@ -1667,8 +1667,12 @@ impl<'a> Interp<'a> {
         match (b, i) {
             (Value::Struct(_), _) if self.indexes_text(b) => {
                 let f = self.member(b, "index_text", span)?;
-                let Value::Tuple(bounds) = self.apply(&f, vec![(None, i.copied())], span)? else { unreachable!() };
+                let Value::Variant(found) = self.apply(&f, vec![(None, i.copied())], span)? else { unreachable!() };
+                let Value::Tuple(bounds) = found.fields.borrow()[0].clone() else { unreachable!() };
                 let bounds = bounds.borrow();
+                if let [Value::Int(i), Value::Int(len)] = bounds.as_slice() {
+                    return err(span, format!("index {i} is out of bounds for length {len}"));
+                }
                 let [Value::Str(text), Value::Int(start), Value::Int(end)] = bounds.as_slice() else { unreachable!() };
                 Ok(Value::Str(Rc::new(Text::Part(text.clone(), *start as usize..*end as usize))))
             }

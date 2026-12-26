@@ -805,12 +805,29 @@ pub fn string_each_part<'a>(text: &'a String, separator: &String) -> impl Iterat
         Some(part)
     })
 }
-pub fn string_part((text, start, end): (&String, usize, usize)) -> Lent<'_, String> {
+/// What `index_text` of the library found, or the index and the length.
+pub type Found<'a> = Result<(&'a String, usize, usize), (usize, usize)>;
+#[inline(always)]
+pub fn string_part<'a>(found: Found<'a>, at: &str) -> Lent<'a, String> {
+    let (text, start, end) = found.unwrap_or_else(|(i, len)| out_of_bounds(i, len, at));
     lend_text(&text.as_str()[start..end])
 }
 fn part(text: &String, start: usize, end: usize) -> Lent<'_, String> {
     // SAFETY: both are where a character starts, or the end.
     lend_text(unsafe { text.as_str().get_unchecked(start..end) })
+}
+
+/// Write a small unsigned integer without setting up a formatter.
+pub fn decimal(out: &mut String, mut n: u32) {
+    let mut digits = [0; 10];
+    let mut at = digits.len();
+    loop {
+        at -= 1;
+        digits[at] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 { break }
+    }
+    out.push_str(std::str::from_utf8(&digits[at..]).unwrap())
 }
 
 /// So that the text of a value can be written as Rust's own is.
