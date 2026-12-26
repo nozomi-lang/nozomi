@@ -1,0 +1,1 @@
+integer overflow in `+` on `u8` (it traps, always; `+%` wraps)
