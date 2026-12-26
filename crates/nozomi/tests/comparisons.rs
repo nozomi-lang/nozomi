@@ -18,7 +18,7 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
-/// `json` uses crates, which are built next to it, so this works on copies.
+/// `json` and `search` use crates, which are built next to them, so this works on copies.
 fn works(name: &str) {
     let nozomi = env!("CARGO_BIN_EXE_nozomi");
     let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../comparisons").join(name);
@@ -45,6 +45,6 @@ fn works(name: &str) {
 
 #[test]
 fn they_work() {
-    let names = ["word_count", "todos", "json", "primes", "expressions"];
+    let names = ["word_count", "todos", "json", "primes", "expressions", "search"];
     std::thread::scope(|s| names.iter().for_each(|name| drop(s.spawn(|| works(name)))));
 }

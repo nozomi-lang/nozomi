@@ -1,0 +1,145 @@
+use Rust.globset.{GlobBuilder, GlobMatcher}
+use Rust.memchr.{memchr, memchr_iter, memrchr}
+use Rust.regex.{Error, Regex, RegexBuilder, escape}
+
+enum Pattern
+  | Fixed String
+  | Regex Regex
+
+/// A line of a `.gitignore`.
+struct Rule deriving Clone
+  names: GlobMatcher
+  is_for_folders: bool
+  /// It started with `!`.
+  keeps: bool
+
+struct Options
+  count: bool
+  files_with_matches: bool
+
+/// Prints the lines that match a pattern, in a file or in all files of a folder.
+let main pattern path ~(count = false) ~(files_with_matches = false) ~(ignore_case = false) ~(threads = Task.cores) =
+  let wanted = try read_pattern pattern ignore_case
+  let options = Options { count, files_with_matches }
+  let files = if Fs.is_file path then [path] else try files_in path []
+  let (next, skipped) = (Atomic.new 0, Atomic.new 0)
+
+  par for _ in 0..threads.min files.len
+    while true
+      let Some path = files.get (next.fetch_add 1 .Relaxed) else break
+
+      if let Ok text = Fs.read path then
+        let report = search text path wanted options
+        if !report.is_empty then print report
+      else
+        _ = skipped.fetch_add 1 .Relaxed
+
+  let skipped: usize = skipped.load .Relaxed
+  if skipped > 0 then eprint "skipped #{skipped} files that aren't UTF-8 text"
+
+let read_pattern (pattern: String) ignore_case : Result<Pattern, Error> =
+  let is_fixed = !ignore_case && !pattern.is_empty && escape pattern == pattern
+  return Ok (.Fixed pattern) if is_fixed
+  RegexBuilder.new pattern
+    |> .multi_line true
+    |> .case_insensitive ignore_case
+    |> .build
+    |> .map Pattern.Regex
+
+/// The files that aren't hidden, and that no `.gitignore` names.
+let files_in (folder: &String) (rules: &Vector<Rule>) : Result<Vector<String>, Io.Error> =
+  let mut rules = rules.clone
+  if let Ok text = Fs.read (Path.join folder ".gitignore") then
+    rules.extend (text.lines.filter_map (fun line -> read_rule folder line))
+  let mut files = []
+
+  for entry in try Fs.read_dir folder
+    continue if entry.name.starts_with "." || is_ignored entry rules
+    if entry.is_dir then files.extend (try files_in entry.path rules)
+    if entry.is_file then files.push entry.path
+
+  Ok files
+
+let read_rule folder (line: &String) : Rule? =
+  return None if line.trim.is_empty || line.starts_with "#"
+  let kept = line.strip_prefix "!"
+  let name = kept.clone |> .unwrap_or line.clone |> .trim_end
+  let place = name.strip_suffix "/" |> .unwrap_or name.clone
+  // With a `/` in it, it is a path from here. Without, a name in any folder.
+  let inside = if place.contains "/" then place.strip_prefix "/" |> .unwrap_or place else "**/#{place}"
+  let glob = GlobBuilder.new "#{folder}/#{inside}" |> .literal_separator true |> .build
+  let Ok glob = glob else return None
+  Some Rule { names: glob.compile_matcher, is_for_folders: name.ends_with "/", keeps: kept.is_some }
+
+/// The last rule that names it counts.
+let is_ignored (entry: &Fs.Entry) (rules: &Vector<Rule>) =
+  let names (rule: &Rule) = (entry.is_dir || !rule.is_for_folders) && rule.names.is_match entry.path
+  let named = rules.filter names |> .last
+  named |> .map (fun rule -> !rule.keeps) |> .unwrap_or false
+
+/// What to print about a file.
+let search text path pattern options : String =
+  let is_binary = text.bytes.take 8000 |> .contains 0
+  return "" if is_binary || !(has_match text pattern)
+  let mut count: usize = 0
+  let mut lines = ""
+
+  each_match text pattern fun line ->
+    count += 1
+    if !options.count && !options.files_with_matches then
+      if count > 1 then lines.push '\n'
+      lines.push_str "#{path}:#{line.number}:#{text.get (line.start..line.end) |> .unwrap}"
+    !options.files_with_matches
+
+  if count == 0 then ""
+  else if options.files_with_matches then path.clone
+  else if options.count then "#{path}:#{count}"
+  else lines
+
+let has_match text pattern =
+  match pattern with
+    | .Fixed word -> text.contains word
+    | .Regex regex -> regex.is_match text
+
+/// Calls `found` with each line that matches, until it gives `false`.
+let each_match (text: &String) pattern (found: &Line -> bool) =
+  let mut line = Line { bytes: text.bytes, number: 1, start: 0, end: 0 }
+  let mut at: usize = 0
+
+  match pattern with
+    | .Fixed word ->
+      let mut next: usize = 0
+
+      for part in text.split word
+        at += part.len
+        break if at == text.len
+        if at >= next then
+          line.go_to at
+          break if !(found line)
+          next = line.end + 1
+        at += word.len
+    | .Regex regex ->
+      while at < text.len
+        let Some hit = regex.find_at text at else break
+        line.go_to hit.start
+        // After the last line break there is no line.
+        break if line.start == text.len
+        at = line.end + 1
+        // `\s` matches a line break too, and then this line may have no match.
+        let is_match = hit.end <= line.end || regex.is_match (text.get (line.start..line.end) |> .unwrap)
+        break if is_match && !(found line)
+
+/// A line of a file. `end` is where its line break is.
+struct Line
+  bytes: Vector<u8>
+  number: usize
+  start: usize
+  end: usize
+
+impl Line
+  /// Goes on to the line that has this place.
+  let go_to &mut self (place: usize) =
+    let skipped = &self.bytes[self.start..place]
+    self.number += memchr_iter 10 skipped |> .count
+    self.start = memrchr 10 skipped |> .map (_ + self.start + 1) |> .unwrap_or self.start
+    self.end = memchr 10 self.bytes[place..] |> .map (_ + place) |> .unwrap_or self.bytes.len

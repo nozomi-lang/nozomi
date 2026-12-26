@@ -1,0 +1,5 @@
+# what a program made
+build/
+*.log
+!keep.log
+/notes/old.txt
