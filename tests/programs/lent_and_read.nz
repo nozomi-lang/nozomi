@@ -1,0 +1,104 @@
+// The arguments of a call can read what the call changes, and everything runs from left to
+// right.
+struct Reader
+  at: usize
+  words: Vector<u32>
+  log: Vector<u32>
+
+impl Reader
+  let next &mut self : usize =
+    self.at += 1
+    self.at
+
+  let word &mut self : u32 = self.words[self.next]
+
+  let note &mut self (word: u32) : usize =
+    self.log.push word
+    self.log.len
+
+  let read &mut self =
+    self.log.push self.word
+    _ = self.note self.word
+    self.words[self.next] = 0
+    self.words[self.next] += self.word
+
+  let notes &mut self : &mut Vector<u32> =
+    self.at += 1
+    print "notes"
+    &mut self.log
+
+let make (at: usize) : Reader =
+  print "make #{at}"
+  Reader { at, words: [1, 2, 3, 4, 5, 6, 7], log: [] }
+
+let say (n: u32) : u32 =
+  print "say #{n}"
+  n
+
+let add (n: &mut u32) (x: u32) : u32 =
+  n += x
+  n
+
+let add_size (n: &mut usize) (x: u32) : usize =
+  n += usize.from x
+  n
+
+let grow (n: &mut u32) : u32 =
+  n += 10
+  1
+
+let variables () =
+  let mut n: u32 = 1
+  print (add (&mut n) (n + n))
+  let r = &mut n |> add (n + 1)
+  print "#{r} #{n + grow (&mut n)} #{n}"
+  n += grow &mut n
+  print n
+
+let vectors () =
+  let mut xs: Vector<usize> = [1, 0]
+  xs.push xs.len
+  xs.push (xs.map (_ * 2) |> .sum)
+  xs.insert xs[1] xs.len
+  xs[xs[xs.len - 3]] = xs[0]
+  xs[xs[2]] += xs.len
+  print "#{xs:?}"
+  let mut rows: Vector<Vector<u32>> = [[1, 2], [3]]
+  rows[0].push rows[1][0]
+  rows[1][rows[1].len - 1] += rows[0][0]
+  rows[0][0] = grow &mut rows[0][0]
+  rows[0][1] += grow &mut rows[0][1]
+  print "#{rows:?}"
+
+let other_places () =
+  let mut reader = make 0
+  reader.read
+  print (add (&mut reader.words[0]) (grow &mut reader.log[0]))
+  print "#{reader.at} #{reader.words:?} #{reader.log:?}"
+
+let texts () =
+  let mut text = "ab"
+  text.push_str "#{text}#{text.len}"
+  print text
+
+/// A call that gives the place comes first.
+let calls_in_places () =
+  let mut n: u32 = 1
+  let mut ages: Map<u32, Vector<u32>> = Map.new
+  ages[say 1].push (say 2)
+  ages[n].push (grow &mut n)
+  print "#{ages:?} #{n}"
+  ages.get_mut (say 1) |> .unwrap |> .push (say 4)
+  print "#{ages:?}"
+  let mut reader = make 0
+  reader.notes.push (say 6)
+  reader.notes.push reader.word
+  print "#{reader.at} #{reader.log:?}"
+  print (add_size (&mut (make 5).at) (say 7))
+
+let main () =
+  variables
+  vectors
+  other_places
+  texts
+  calls_in_places

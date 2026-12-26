@@ -7,7 +7,7 @@
 //!
 //! Most calls don't need that. In a function where one does, each method that
 //! it calls gets a second version, which takes a borrow of each field in place
-//! of `self`. They come last, so the arguments are read before them:
+//! of `self`. They come last, so the arguments can read them first, but not change them:
 //!
 //! ```text
 //! let write_log_fields line log = log.push line
@@ -264,6 +264,7 @@ impl Methods {
             let params: Vec<(String, Ty)> = borrows.iter().map(param).collect();
             apart(&mut f.body, &own, &params);
             f.params.remove(0);
+            f.split = params.len();
             f.params.extend(params);
             f.name = version(&name);
 

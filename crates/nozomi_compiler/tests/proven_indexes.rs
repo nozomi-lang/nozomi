@@ -168,7 +168,8 @@ print holder.bag.list[n - 1]",
     (
         "given as `&mut` before the index is worked out",
         "let n = xs.len
-xs[empty_and_give (&mut xs) (n - 1)] = 5",
+let last = empty_and_give (&mut xs) (n - 1)
+xs[last] = 5",
     ),
     (
         "a name for the `&mut`",
@@ -595,14 +596,14 @@ fn a_proof_ends_in_time() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// Rust works out what a method is given before the place that it changes.
+/// `replace` works out the new value before the place.
 #[test]
 fn an_argument_that_changes_a_list_leaves_its_check() {
     let case = "let mut rows = [numbers 1, numbers 2]
 let n = rows.len
-rows[n - 1].push (one |> fun k ->
+_ = replace &mut rows[n - 1] (one |> fun k ->
   rows = []
-  u32.truncate_from k)";
+  numbers k)";
     let rust = to_rust("main.nz", &program(&[("", case)])).unwrap_or_else(|e| panic!("{}", messages(e)));
     let of_case = rust.source.split("\nfn case_0").nth(1).unwrap().split("\nfn ").next().unwrap().to_string();
     assert!(!of_case.contains("nz::inside"), "{of_case}");

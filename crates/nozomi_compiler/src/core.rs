@@ -370,6 +370,8 @@ pub struct Function {
     pub lending: Lending,
     pub closures: Closures,
     pub own_fields: OwnFields,
+    /// How many of its last parameters are fields that `ownership/fields.rs` made of `self`.
+    pub split: usize,
     /// Its variables and parameters that are functions, if those can't be copied.
     pub functions: HashMap<String, FnValue>,
 }

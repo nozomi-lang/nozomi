@@ -1,0 +1,28 @@
+67: error[borrow-conflict]: `n` is already lent to this call, so the rest of the call can't change it
+68: error[borrow-conflict]: `n` is already lent to this call, so the rest of the call can't change it
+69: error[borrow-conflict]: `borrowed` is already lent to this call, so the rest of the call can't change it
+70: error[borrow-conflict]: `n` is already lent to this call, so the rest of the call can't change it
+71: error[borrow-conflict]: `n` is already lent to this call, so the rest of the call can't change it
+72: error[borrow-conflict]: `n` is already lent to this call, so the rest of the call can't change it
+73: error[borrow-conflict]: `n` is already lent to this call, so the rest of the call can't change it
+74: error[borrow-conflict]: `n` is already lent to this call, so the rest of the call can't change it
+79: error[borrow-conflict]: `n` is still borrowed with `&mut`, so it can't be used here
+84: error[borrow-conflict]: `n` is still borrowed with `&mut`, so it can't be used here
+85: error[borrow-conflict]: `n` is still borrowed, so it can't be changed or moved here
+88: error[borrow-conflict]: `shop.sold` is already lent to this call, so the rest of the call can't change it
+89: error[borrow-conflict]: `shop.sold` is already lent to this call, so the rest of the call can't change it
+92: error[borrow-conflict]: `shop.sold` is already lent to this call, so the rest of the call can't change it
+93: error[borrow-conflict]: `shop.sold` is already lent to this call, so the rest of the call can't change it
+94: error[borrow-conflict]: `shop.sold` is already lent to this call, so the rest of the call can't change it
+95: error[borrow-conflict]: `shop.shelf.height` is already lent to this call, so the rest of the call can't change it
+96: error[borrow-conflict]: `counter` is already lent to this call, so the rest of the call can't change it
+100: error[borrow-conflict]: `xs` is already lent to this call, so the rest of the call can't change it
+101: error[borrow-conflict]: `xs` is already lent to this call, so the rest of the call can't change it
+102: error[borrow-conflict]: `rows` is already lent to this call, so the rest of the call can't change it
+103: error[borrow-conflict]: `xs` is already lent to this call, so the rest of the call can't change it
+110: error[borrow-conflict]: `text` is still borrowed with `&mut`, so it can't be used here
+112: error[borrow-conflict]: `words` is already lent to this call, so the rest of the call can't change it
+114: error[borrow-conflict]: `ages` is already lent to this call, so the rest of the call can't change it
+115: error[borrow-conflict]: `ages` is already lent to this call, so the rest of the call can't change it
+120: error[use-after-move]: `xs` was moved, so it can't be used here
+125: error[borrow-conflict]: `n` is already lent to this call, so the rest of the call can't change it

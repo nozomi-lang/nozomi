@@ -353,6 +353,9 @@ differences:
   write only `&mut`: `fill &mut xs`.
 - There are no lifetimes to write, no `*` to read a borrow, and no `ref`. A name
   bound through `&mut` is the place itself: `x += 1` changes it.
+- Nothing in a call can change what the call already borrows: for `f (&mut n) (g &mut n)`,
+  work out `g &mut n` first, in a `let`. The same goes for an index and its Vector. Reading
+  is fine: `xs.push xs.len`.
 - A method borrows only the fields of `self` that it uses: in
   `for order in self.orders`, `self.note "…"` can change `self.log`.
 - `for x in xs` borrows. `for x in move xs` takes the items out.

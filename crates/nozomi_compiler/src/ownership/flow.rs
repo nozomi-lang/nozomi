@@ -1,7 +1,7 @@
 //! What was moved before each step, and which borrows are used after it.
 
 use super::graph::{
-    short_capture, Act, Body, Capture, From, Given, Graph, How, Local, Node, Origin, Place, Step, Uses,
+    short_capture, Act, Body, Capture, From, Given, Graph, How, LentTo, Local, Node, Origin, Place, Step, Uses,
 };
 use crate::ast::Span;
 use crate::check::CheckError;
@@ -150,6 +150,8 @@ struct Flow<'a> {
     together: BTreeSet<usize>,
     errors: Vec<CheckError>,
     reported: HashSet<(usize, usize)>,
+    /// The borrows that were an error already, because their place was lent.
+    clashing: HashSet<usize>,
 }
 
 impl<'a> Flow<'a> {
@@ -164,7 +166,7 @@ impl<'a> Flow<'a> {
         let used_after = vec![BTreeSet::new(); nodes.len()];
         let dropped_after = used_after.clone();
         let outside = captures.iter().map(|c| c.place.local).filter(|&l| locals[l].holds).collect();
-        let (closures, brief, lending, together, errors, reported) = Default::default();
+        let (closures, brief, lending, together, errors, reported, clashing) = Default::default();
         Flow {
             graph,
             locals,
@@ -180,6 +182,7 @@ impl<'a> Flow<'a> {
             together,
             errors,
             reported,
+            clashing,
         }
     }
 
@@ -789,6 +792,13 @@ impl<'a> Flow<'a> {
                 continue;
             }
 
+            // The call itself, or a use of what was moved, is where the error is then.
+            let is_moved = self.nodes[b].lent.is_some_and(|l| i <= l.until) && matches!(act, Act::Move(_));
+
+            if is_moved || self.clashing.contains(&b) {
+                continue;
+            }
+
             if !self.reported.insert((b, place.local)) {
                 continue;
             }
@@ -1176,6 +1186,14 @@ impl<'a> Flow<'a> {
             return;
         }
 
+        if let Some(lent) = self.nodes[borrow].lent.filter(|l| how != Use::Look && i <= l.until) {
+            self.clashing.insert(i);
+
+            if !self.nodes[i].is_capture {
+                return self.changed_while_lent(i, borrow, lent.to);
+            }
+        }
+
         let message = match how {
             Use::Look => format!("{name} is still borrowed with `&mut`, so it can't be used here"),
             _ => format!("{name} is still borrowed, so it can't be changed or moved here"),
@@ -1193,6 +1211,30 @@ impl<'a> Flow<'a> {
             ..CheckError::new("borrow-conflict", &self.nodes[i].span, message)
         };
         self.errors.push(e);
+    }
+
+    /// `f (&mut n) (g &mut n)`, and `xs[grow &mut xs]`.
+    fn changed_while_lent(&mut self, i: usize, lent: usize, to: LentTo) {
+        let name = self.name(self.borrowed(lent).0);
+
+        let (message, note, help) = match to {
+            LentTo::Call => (
+                format!("{name} is already lent to this call, so the rest of the call can't change it"),
+                "it is lent here",
+                "work out this value first, in a `let` before the call",
+            ),
+            LentTo::Index => (
+                format!("{name} is indexed here, so working out the index can't change it"),
+                "this is what the index is for",
+                "work out the index first, in a `let` of its own",
+            ),
+        };
+
+        self.errors.push(CheckError {
+            notes: self.note(lent, i, note),
+            help: Some(help.into()),
+            ..CheckError::new("borrow-conflict", &self.nodes[i].span, message)
+        });
     }
 
     fn note(&self, step: usize, at: usize, text: &str) -> Vec<(Span, String)> {

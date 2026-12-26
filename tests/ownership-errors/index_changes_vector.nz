@@ -1,0 +1,39 @@
+// An index can't change the Vector that it is for.
+struct Table
+  rows: Vector<Vector<u32>>
+  at: usize
+
+impl Table
+  let next &mut self : usize =
+    self.rows.clear
+    self.at += 1
+    self.at
+
+  let current &mut self : u32 = self.rows[self.next][0]
+
+let grow (xs: &mut Vector<u32>) : usize =
+  xs[0] = 7
+  0
+
+let add (n: &mut u32) (x: u32) : u32 =
+  n += x
+  n
+
+let eat (xs: Vector<u32>) : usize = xs.len
+
+let main () =
+  let mut xs: Vector<u32> = [1, 2]
+  print xs[grow (&mut xs)]
+  xs[grow (&mut xs)] = 9
+  xs[grow (&mut xs)] += 1
+  print (add (&mut xs[grow (&mut xs)]) xs[1])
+  let change = fun () ->
+    xs[0] = 7
+    0
+  print xs[change ()]
+  let mut rows: Vector<Vector<u32>> = [[1, 2], [3]]
+  print rows[0][grow &mut rows[0]]
+  rows[grow &mut rows[1]][0] = 5
+  print "#{xs[grow (&mut xs)..2]:?}"
+  print (Table { rows, at: 0 }).current
+  print xs[eat xs]

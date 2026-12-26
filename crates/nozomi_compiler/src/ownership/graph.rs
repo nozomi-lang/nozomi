@@ -225,9 +225,25 @@ pub struct Node {
     pub is_capture: bool,
     /// Is it the borrow of a function that a future calls later?
     pub is_for_later: bool,
+    /// Is it the borrow of something that has to stay as it is while the rest of a call, or
+    /// its index, is worked out?
+    pub lent: Option<Lent>,
     pub act: Act,
     pub span: Span,
     pub next: Vec<usize>,
+}
+
+#[derive(Clone, Copy)]
+pub struct Lent {
+    pub to: LentTo,
+    /// The last step of that.
+    pub until: usize,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum LentTo {
+    Call,
+    Index,
 }
 
 /// What a closure uses of a variable around it.
@@ -391,11 +407,21 @@ fn build_as<'a>(p: &'a Program, f: &'a Function, is_open: bool) -> Graph {
     }
 }
 
-/// Is `&mut xs` worked out before the other arguments are used?
+/// Are the other arguments worked out before `&mut xs`?
 pub fn is_early(xs: &[Expr]) -> bool {
-    // A new value has to come before the arguments, and they can't use it.
-    let is_new = |x: &Expr| !matches!(x.kind, Kind::Local(_) | Kind::Field(..) | Kind::Index(..) | Kind::Deref(_));
-    xs.first().is_some_and(|x| matches!(&x.kind, Kind::RefMut(of) if !is_new(of))) && !xs[1..].iter().all(is_simple)
+    xs.first().is_some_and(is_lent_variable) && !xs[1..].iter().all(is_simple)
+}
+/// Is it a `&mut` of a variable, or of a part of one? If a call gives the place, as in
+/// `ages[name].push 1`, that call comes before the other arguments.
+fn is_lent_variable(x: &Expr) -> bool {
+    matches!(&x.kind, Kind::RefMut(of) if matches!(root(of).kind, Kind::Local(_)))
+}
+/// What a place such as `rows[i].cells` starts with.
+fn root(place: &Expr) -> &Expr {
+    match &place.kind {
+        Kind::Field(of, _) | Kind::Index(of, _) | Kind::Deref(of) => root(of),
+        _ => place,
+    }
 }
 
 /// The indices of a place such as `&mut rows[i].cells[j]`, from left to right.
@@ -433,7 +459,7 @@ fn is_simple(x: &Expr) -> bool {
 /// The arguments that are worked out before the first one, which Rust changes,
 /// is borrowed: `set.insert set.len`.
 pub fn early_for_rust(f: &RustFn, xs: &[Expr]) -> Vec<usize> {
-    let changes = xs.first().is_some_and(|x| matches!(x.kind, Kind::RefMut(_)) && !f.params[0].is_swapped());
+    let changes = xs.first().is_some_and(|x| is_lent_variable(x) && !f.params[0].is_swapped());
     let is_simple = |x: &Expr, t: &RustTy| {
         matches!(t, RustTy::Fn(..))
             || t.is_swapped()
@@ -470,6 +496,7 @@ impl Builder<'_> {
             is_call: false,
             is_capture: false,
             is_for_later: false,
+            lent: None,
             act,
             span,
             next,
@@ -1002,7 +1029,17 @@ impl Builder<'_> {
                 let mut values: Vec<_> = xs.iter().map(|_| None).collect();
                 let late = (0..xs.len()).filter(|i| !early.contains(i));
 
-                for i in early.iter().copied().chain(late) {
+                let lent = (!early.is_empty()).then(|| self.lend_place(&xs[0]));
+
+                for &i in &early {
+                    values[i] = self.value(&xs[i]);
+                }
+
+                if let Some(lent) = lent {
+                    self.lent_until_here(lent, LentTo::Call);
+                }
+
+                for i in late {
                     values[i] = self.value(&xs[i]);
                 }
 
@@ -1068,7 +1105,7 @@ impl Builder<'_> {
                 let place = self.place(b);
 
                 if !self.made.contains(&std::ptr::from_ref(&**i)) {
-                    self.value(i);
+                    self.index(&place, i, &b.span);
                 }
 
                 place.then(Step::Item)
@@ -1082,6 +1119,41 @@ impl Builder<'_> {
                 Place::of(local)
             }
         }
+    }
+
+    /// The index of an item in `place`, which has to stay as it is until then.
+    fn index(&mut self, place: &Place, index: &Expr, span: &Span) {
+        if is_simple(index) {
+            self.value(index);
+            return;
+        }
+
+        let lent = self.lend(place.clone(), span);
+        self.value(index);
+        self.lent_until_here(lent, LentTo::Index);
+    }
+    /// Lets nothing change this place until `lent_until_here`. Reading it is fine.
+    fn lend(&mut self, place: Place, span: &Span) -> usize {
+        let to = self.held(vec![], span);
+        self.then(Act::Borrow { to, place, mutable: false, carries: false }, span);
+        self.at
+    }
+    fn lent_until_here(&mut self, lent: usize, to: LentTo) {
+        let Act::Borrow { to: holder, .. } = self.nodes[lent].act else { unreachable!() };
+        let changes = |act: &Act| match act {
+            Act::Move(_) | Act::Write(_) | Act::Change(_) => true,
+            Act::Borrow { mutable, .. } => *mutable,
+            _ => false,
+        };
+
+        if !self.nodes[lent + 1..].iter().any(|n| changes(&n.act)) {
+            // It could only clash with an older `&mut`, and that only reads here.
+            self.nodes[lent].act = Act::Nothing;
+            return;
+        }
+
+        self.then(Act::Use(holder), &self.nodes[lent].span.clone());
+        self.nodes[lent].lent = Some(Lent { to, until: self.at });
     }
 
     fn borrow(&mut self, p: &Expr, mutable: bool, lasts: Option<usize>, span: &Span) -> usize {
@@ -1132,10 +1204,22 @@ impl Builder<'_> {
 
     /// Arguments, in the order that `rust.rs` works them out.
     fn arguments(&mut self, name: &str, xs: &[Expr]) -> Vec<Option<usize>> {
+        // `replace` has an order of its own: the new value comes before the place.
+        let is_replace = name == "replace";
+
         if !is_early(xs) {
             let mut values = Vec::new();
+            let split = self.fns.get(name).map_or(0, |f| f.split);
+            let own = &xs[xs.len() - split..];
+            let lent: Vec<usize> = own.iter().map(|x| self.lend_place(x)).collect();
+            let mut borrows = Vec::new();
 
             for (i, x) in xs.iter().enumerate() {
+                if i == xs.len() - split {
+                    lent.iter().for_each(|&l| self.lent_until_here(l, LentTo::Call));
+                }
+
+                let first = self.nodes.len();
                 self.given = is_closure(x).then(|| self.given_by(name, i, xs, &values));
                 self.is_for_std = is_closure(x) && !self.fns.contains_key(name);
                 self.is_for_one_call = is_closure(x) && is_called_once(name);
@@ -1148,19 +1232,40 @@ impl Builder<'_> {
                 }
 
                 values.push(value);
+
+                if is_mut_borrow(&x.ty) {
+                    let is_borrow = |i: &usize| matches!(self.nodes[*i].act, Act::Borrow { mutable: true, .. });
+                    borrows.extend((first..self.nodes.len()).filter(is_borrow));
+                }
+            }
+
+            // They are there until the last argument is worked out.
+            for b in borrows {
+                self.nodes[b].lent = Some(Lent { to: LentTo::Call, until: self.at });
             }
 
             return values;
         }
 
-        for index in indices(&xs[0]) {
-            self.value(index);
-            self.made.insert(index);
+        let lent = self.lend_place(&xs[0]);
+        let mut values = self.early_arguments(&xs[1..]);
+
+        if is_replace || !is_mut_borrow(&xs[0].ty) {
+            self.nodes[lent].act = Act::Nothing;
+        } else {
+            self.lent_until_here(lent, LentTo::Call);
         }
 
-        let mut values = self.early_arguments(&xs[1..]);
         values.insert(0, self.value(&xs[0]));
         values
+    }
+    /// Works out where a borrowed argument leads. It is borrowed only after the others, which
+    /// can still read what is there: `xs.push xs.len`.
+    fn lend_place(&mut self, x: &Expr) -> usize {
+        let (Kind::RefMut(of) | Kind::Ref(of)) = &x.kind else { unreachable!("a borrow") };
+        let place = self.place(of);
+        self.made.extend(indices(of).into_iter().map(std::ptr::from_ref));
+        self.lend(place, &x.span)
     }
     /// Does this function keep the parameter, or return a borrow of it?
     fn is_kept(&self, name: &str, i: usize) -> bool {
@@ -1752,6 +1857,7 @@ impl Builder<'_> {
                 is_call,
                 is_capture: false,
                 is_for_later,
+                lent: None,
                 act,
                 span,
                 next,

@@ -1,0 +1,10 @@
+12: error[borrow-conflict]: `self.rows` is indexed here, so working out the index can't change it
+26: error[borrow-conflict]: `xs` is indexed here, so working out the index can't change it
+27: error[borrow-conflict]: `xs` is indexed here, so working out the index can't change it
+28: error[borrow-conflict]: `xs` is indexed here, so working out the index can't change it
+29: error[borrow-conflict]: `xs` is indexed here, so working out the index can't change it
+33: error[borrow-conflict]: `xs` is still borrowed with `&mut`, so it can't be used here
+35: error[borrow-conflict]: `rows` is indexed here, so working out the index can't change it
+36: error[borrow-conflict]: `rows` is indexed here, so working out the index can't change it
+37: error[borrow-conflict]: `xs` is still borrowed, so it can't be changed or moved here
+39: error[use-after-move]: `xs` was moved, so it can't be used here

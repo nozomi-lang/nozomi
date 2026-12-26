@@ -26,3 +26,22 @@ A method borrows only the fields of `self` that it uses, so a loop over
 `self.orders` can call one that changes `self.log`. One that a `.nzi` file lists
 borrows all of them, unless its line names them:
 `val note : &mut self { log } -> String -> ()`.
+
+Two parts of one call can clash too. Nothing may change `total` while `add` has it, and an
+index can't change the Vector that it is for. Work such a value out first:
+
+```nozomi
+let add (n: &mut u32) (more: u32) =
+  n += more
+
+let take (n: &mut u32) : u32 = replace &mut n 0
+
+let main () =
+  let mut total: u32 = 5
+  let old = take &mut total
+  add (&mut total) old
+  print total
+```
+
+`add (&mut total) (take &mut total)` is the error. Arguments that only read are fine, as in
+`xs.push xs.len`.
