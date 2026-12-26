@@ -91,6 +91,14 @@ const SHORTER: &[(&str, &str, &str)] = &[
     ("vector_stress", "u32 = 3000", "u32 = 150"),
 ];
 
+/// The lines of an output, without their order: some programs wait for the
+/// clock, which goes on while Miri is slow.
+fn lines(output: &str) -> Vec<&str> {
+    let mut lines: Vec<&str> = output.lines().collect();
+    lines.sort();
+    lines
+}
+
 /// The standard library and the generated Rust. It takes a minute, so it only
 /// runs when asked: `cargo test -- --ignored miri`.
 #[test]
@@ -134,7 +142,9 @@ fn miri_finds_nothing_in_the_programs() {
         let expected = std::fs::read_to_string(file.with_extension("out"));
         // One that needs arguments prints something else, and one that stops
         // with an error, or is shorter now, has nothing to compare with.
-        let is_same = file.with_extension("args").exists() || expected.map_or(true, |e| e == out);
-        (err.contains("error[") || !is_same).then_some(format!("{out}{err}"))
+        let is_same = file.with_extension("args").exists() || expected.map_or(true, |e| lines(&e) == lines(&out));
+        // Miri has no sockets on macOS.
+        let is_unsupported = err.contains("error[unsupported]");
+        (!is_unsupported && (err.contains("error[") || !is_same)).then_some(format!("{out}{err}"))
     });
 }
