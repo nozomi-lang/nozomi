@@ -1,0 +1,8 @@
+use Nozomi.Texts
+
+let main () =
+  let mut words = Texts.new
+  words.push "hi"
+  let word = words[0]
+  words = Texts.new
+  print word

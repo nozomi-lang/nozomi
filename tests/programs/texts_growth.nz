@@ -1,0 +1,15 @@
+use Nozomi.Texts
+
+let main () =
+  let mut words = Texts.new
+  let count: u32 = 513
+  for i in 0..count
+    words.push "🌳#{i}"
+  words.push ("x".repeat 65535)
+  words.push ""
+  words.push ("🌊".repeat 20000)
+  words.push "last"
+  let copy = words[256].clone
+  words.push "more"
+  print "#{words.len} #{words[255]} #{copy} #{words[512]}"
+  print "#{words[513].len} #{words[514].len} #{words[515].len} #{words[516]}"

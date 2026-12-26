@@ -352,6 +352,15 @@ let main () =
 }
 
 #[test]
+fn texts_write_and_lend_without_a_temporary_string() {
+    let source = include_str!("../../../benches/texts.nz");
+    let rust = nozomi_compiler::build::to_rust("texts.nz", source).map_err(show).unwrap().source;
+    let main = rust.split("fn main_").nth(1).unwrap().split("\nfn ").next().unwrap();
+    assert!(main.contains("nz::string_part("), "{main}");
+    assert!(!main.contains("string_with_capacity(") && !main.contains("string_clone("), "{main}");
+}
+
+#[test]
 fn optional_pool_ids_use_four_bytes() {
     let source = include_str!("../../../tests/programs/pool.nz");
     let mut rust = nozomi_compiler::build::to_rust("pool.nz", source).map_err(show).unwrap().source;

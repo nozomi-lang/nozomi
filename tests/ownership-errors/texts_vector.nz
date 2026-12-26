@@ -1,0 +1,10 @@
+use Nozomi.Texts
+
+let main () =
+  let mut words = Texts.new
+  words.push "hi"
+  let w = &words[0]
+  let mut bag: Vector<&String> = []
+  bag.push w
+  words.push "bad"
+  print bag[0]

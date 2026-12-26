@@ -1,0 +1,11 @@
+use Nozomi.Texts
+struct Bag
+  word: &String
+
+let main () =
+  let mut words = Texts.new
+  words.push "hi"
+  let w = &words[0]
+  let bag = Bag { word: w }
+  words.push "bad"
+  print bag.word

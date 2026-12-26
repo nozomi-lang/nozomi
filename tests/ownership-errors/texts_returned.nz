@@ -1,0 +1,7 @@
+use Nozomi.Texts
+let first (words: &Texts) : &String = &words[0]
+
+let main () =
+  let mut words = Texts.new
+  words.push "hi"
+  print (first words)

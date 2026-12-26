@@ -1,0 +1,16 @@
+use Nozomi.Texts
+
+let bytes (words: &Texts) =
+  let mut total: usize = 0
+  for word in words
+    total += word.len
+  total
+
+let main () =
+  let mut words = Texts.new
+  words.push "hi"
+  words.push "🙃"
+  let mut out: Vector<usize> = [0, 1, 0]
+  par for mut i in out
+    i = words[i].len + bytes words
+  print "#{out:?}"

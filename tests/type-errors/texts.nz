@@ -1,0 +1,6 @@
+use Nozomi.Texts
+
+let main () =
+  let mut words = Texts.new
+  words.push true
+  print words["one"]
