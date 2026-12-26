@@ -1,0 +1,9 @@
+use Nozomi.Pool
+
+let main () =
+  let mut a = Pool.new
+  let mut b = Pool.new
+  _ = a.add "one"
+  _ = b.add "one"
+  let id = a.add "two"
+  print b[id]

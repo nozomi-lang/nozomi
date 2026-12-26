@@ -935,6 +935,18 @@ fn out_of_bounds(i: usize, len: usize, at: &str) -> ! {
     trap(&format!("index {i} is out of bounds for length {len}"), at)
 }
 #[inline(always)]
+pub unsafe fn item<'a, C, K, T>(c: &'a C, k: K, place: impl Fn(&C, K) -> *mut T, at: &str) -> &'a T {
+    // SAFETY: the library gives null or a slot that stays live while `c` is borrowed.
+    unsafe { place(c, k).as_ref() }.unwrap_or_else(|| no_item(at))
+}
+#[inline(always)]
+pub unsafe fn item_mut<'a, C, K, T>(c: &'a mut C, k: K, place: impl Fn(&C, K) -> *mut T, at: &str) -> &'a mut T {
+    // SAFETY: as above, with exclusive access to the collection.
+    unsafe { place(c, k).as_mut() }.unwrap_or_else(|| no_item(at))
+}
+#[cold]
+fn no_item(at: &str) -> ! { trap("this pool has no item with this id", at) }
+#[inline(always)]
 pub fn at<'a, T>(v: &'a [T], i: usize, at: &str) -> &'a T { &v[index(i, v.len(), at)] }
 #[inline(always)]
 pub fn at_mut<'a, T>(v: &'a mut Vector<T>, i: usize, at: &str) -> &'a mut T { let i = index(i, v.len(), at); &mut v[i] }

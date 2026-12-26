@@ -1,0 +1,20 @@
+use Nozomi.Pool
+
+let main () =
+  let mut items: Pool<usize> = Pool.new
+  let first = items.add 0
+  for i in 1..4096
+    _ = items.add i
+  let last = items.add 4096
+  items[last] += 1
+  print items[first]
+  print items[last]
+  let mut total: usize = 0
+  for item in items
+    total += item
+  print total
+  let mut empty: Pool<()> = Pool.new
+  let a = empty.add ()
+  let b = empty.add ()
+  assert a != b
+  print empty.len

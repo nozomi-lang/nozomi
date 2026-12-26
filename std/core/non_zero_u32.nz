@@ -1,0 +1,3 @@
+/// Zero is reserved for None.
+struct NonZeroU32 deriving Copy, Eq
+  value: u32

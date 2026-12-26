@@ -495,6 +495,7 @@ impl<'a> Printer<'a> {
                 for f in fields {
                     let ty = self.ty_with(&f.ty, long);
                     let ty = match &f.ty {
+                        _ if nonzero(&t.ty) => "std::num::NonZeroU32".into(),
                         Ty::Ptr(of, _) if is_start(&t.ty, &f.name) => {
                             format!("std::ptr::NonNull<{}>", self.ty_with(of, long))
                         }
@@ -1362,6 +1363,13 @@ impl{args} nz::Show for {name}{args} {{
         match &e.kind {
             Kind::Index(b, _) => {
                 let n = indices.pop().unwrap();
+                if let Some(f) = self.program.index_places.get(&b.ty) {
+                    put!(self, "(*unsafe {{ nz::item_mut(&mut ");
+                    self.indexed_place(b, indices);
+                    let at = self.at(&e.span);
+                    put!(self, ", {n}, {f}, {at}) }})");
+                    return;
+                }
                 let of = if b.ty == Ty::hidden() { "rust_at_mut" } else { "at_mut" };
                 put!(self, "(*nz::{of}(&mut ");
                 self.indexed_place(b, indices);
@@ -1517,6 +1525,15 @@ impl{args} nz::Show for {name}{args} {{
                 put!(self, ".{f}{})", start_as_ptr(&b.ty, n));
             }
             Kind::Index(b, i) => {
+                if let Some(f) = self.program.index_places.get(&b.ty) {
+                    put!(self, "(*unsafe {{ nz::item(&");
+                    self.expr(b);
+                    put!(self, ", ");
+                    self.expr(i);
+                    let at = self.at(&e.span);
+                    put!(self, ", {f}, {at}) }})");
+                    return;
+                }
                 put!(self, "(*nz::at(");
                 match self.borrowed(b) {
                     Some(items) => put!(self, "{items}"),
@@ -1684,7 +1701,11 @@ impl{args} nz::Show for {name}{args} {{
                 }
                 for (n, x) in fields {
                     put!(self, "f_{n}: ");
-                    if is_start(&e.ty, n) {
+                    if nonzero(&e.ty) {
+                        put!(self, "std::num::NonZeroU32::new(");
+                        self.expr(x);
+                        put!(self, ").unwrap()");
+                    } else if is_start(&e.ty, n) {
                         put!(self, "nz::start_of(");
                         self.expr(x);
                         put!(self, ")");
@@ -2152,6 +2173,10 @@ fn makes_vector(e: &Expr) -> bool {
         _ => false,
     }
 }
+fn nonzero(of: &Ty) -> bool {
+    matches!(of, Ty::Named(n, _) if n == "Nozomi.Core.NonZeroU32")
+}
+
 /// Where a Block starts, which is never null. Rust keeps the `None` of a
 /// `String?` there, so it needs no more memory than a String. A Map has other
 /// places for it, and its entries stay out: they made `insert` 10% slower.
@@ -2170,6 +2195,7 @@ fn is_block_start(of: &Ty, field: &str) -> bool {
 /// What turns such a field into the `*mut T` that the program sees.
 fn start_as_ptr(of: &Ty, field: &str) -> &'static str {
     match field {
+        _ if nonzero(of) => ".get()",
         _ if is_start(of, field) => ".as_ptr()",
         _ if is_entry_start(of, field) => ".cast_mut()",
         _ => "",

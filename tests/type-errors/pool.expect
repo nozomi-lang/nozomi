@@ -1,0 +1,2 @@
+error[type-mismatch]: expected `Id<Node>`, found `Id<Edge>`
+error[type-mismatch]: expected `u32`, found `Id<Node>`
