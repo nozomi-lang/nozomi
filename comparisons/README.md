@@ -10,7 +10,7 @@ versions of a program print the same.
 | [todos](todos) | 17 | 35 |  | 20 |
 | [json](json) | 20 | 26 |  | 11 |
 | [primes](primes) | 13 | 9 | 37 |  |
-| [expressions](expressions) | 20 | 33 |  | 38 |
+| [expressions](expressions) | 20 | 33 |  | 19 |
 
 The five [tools](tools) also exist in C++:
 
@@ -46,7 +46,8 @@ with the settings of this repository, and `gofmt`. Python is formatted by hand.
   yourself, which is most of the program.
 - **[expressions](expressions)** is an enum with `match`. Rust needs a `Box` for each part
   that is an expression itself, and Nozomi puts it there without being asked. Python has
-  `match` too, but doesn't tell you when a case is missing, unless you use a type checker.
+  `match` too, and is as short. It doesn't tell you when a case is missing, unless you add
+  types and use a type checker.
 
 ## Time and Memory
 
