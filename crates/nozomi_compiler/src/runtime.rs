@@ -801,6 +801,7 @@ impl<T> std::ops::Deref for Lent<'_, T> {
     #[inline(always)]
     fn deref(&self) -> &T { &self.0 }
 }
+impl std::borrow::Borrow<String> for Lent<'_, String> { fn borrow(&self) -> &String { self } }
 #[inline(always)]
 pub fn lend_text(x: &str) -> Lent<'_, String> { Lent(std::mem::ManuallyDrop::new(text(x)), std::marker::PhantomData) }
 #[inline(always)]
@@ -1056,6 +1057,10 @@ use std::iter::{Enumerate, Filter, Map as Mapped, Skip, Take, Zip};
 pub fn steps_map<I: Iterator, U, F: FnMut(I::Item) -> U>(it: I, f: F) -> Mapped<I, F> { it.map(f) }
 pub fn steps_filter<I: Iterator, F: FnMut(&I::Item) -> bool>(it: I, f: F) -> Filter<I, F> { it.filter(f) }
 pub fn steps_filter_copied<I: Iterator<Item: Copy>, F: FnMut(I::Item) -> bool>(it: I, f: F) -> FilterCopied<I, F> { FilterCopied(it, f) }
+/// For the parts of a text, or copies of them.
+pub fn steps_filter_parts<T: std::borrow::Borrow<String>>(it: impl Iterator<Item = T>, mut f: impl FnMut(&String) -> bool) -> impl Iterator<Item = T> {
+    it.filter(move |part| f(<T as std::borrow::Borrow<String>>::borrow(part)))
+}
 pub fn steps_enumerate<I: Iterator>(it: I) -> Enumerate<I> { it.enumerate() }
 pub fn steps_take<I: Iterator>(it: I, n: usize) -> Take<I> { it.take(n) }
 pub fn steps_skip<I: Iterator>(it: I, n: usize) -> Skip<I> { it.skip(n) }

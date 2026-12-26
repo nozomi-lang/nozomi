@@ -1,0 +1,55 @@
+/// `skip`, `take` and `filter` between a text and a loop copy no parts either,
+/// except where the program keeps one or changes the text.
+let after_header (text: String) =
+  for line in text.lines.skip 1
+    return line if !line.is_empty
+  "none"
+
+let main () =
+  let mut text = "name,size\none,1\r\n\ntwo,2\nthrée,3"
+  let mut kept: Vector<String> = []
+  for line in text.lines.skip 1
+    continue if line.is_empty
+    kept.push line
+    for part in line.split "," |> .take 1
+      print "[#{part}]"
+  print "#{kept:?}"
+  for line in text.lines.skip 1 |> .take 3 |> .skip 1
+    print "<#{line}>"
+  for line in text.lines.skip 9
+    print line
+  for part in "a--b--c".split "--" |> .take 2
+    print "(#{part})"
+
+  let mut wanted = "t"
+  let mut looked_at: u32 = 0
+  for word in "tea oak lamp toast".words.filter (fun w -> w.starts_with wanted) |> .skip 1
+    print word
+  for word in "tea oak lamp".words.filter (fun w -> w.len > 3)
+    wanted = word
+  let looks (word: &String) =
+    looked_at += 1
+    word.len == 3
+  for word in "tea oak lamp toast".words.filter looks |> .take 1
+    print "#{word} #{wanted}"
+  print looked_at
+
+  let mut counts: Map<String, usize> = Map.new
+  for word in "x a b a c a".words.skip 1
+    counts[word] += 1
+  print "#{counts:?}"
+
+  // These change the text they go through.
+  for word in "#{text}!".words.take 1
+    print word
+  for word in text.words.skip 1
+    text.push_str word
+  print text
+  for line in text.lines.filter (fun l -> l.len > 2)
+    text = line
+  print text
+  for word in text.words.take 1
+    let given = text
+    print "#{given} #{word}"
+    text = ""
+  print "#{after_header "a\n\nb\nc"} #{after_header ""}"

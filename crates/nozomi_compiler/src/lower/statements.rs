@@ -466,9 +466,11 @@ impl<'a> Lowerer<'a> {
                 let stmt = self.for_body(par, pat, elem, Iter::Items(each), body);
                 return out.push(stmt);
             }
+        }
 
-            if let PatKind::Bind { .. } | PatKind::Wild = pat.kind {
-                let stmt = self.for_body(par, pat, &elem.clone().by_ref(), Iter::Parts(each), body);
+        if let (PatKind::Bind { .. } | PatKind::Wild, false) = (&pat.kind, par || in_place) {
+            if let Some(parts) = Self::parts_of_text(&x) {
+                let stmt = self.for_body(par, pat, &Ty::Str.by_ref(), Iter::Parts(parts), body);
                 return out.push(stmt);
             }
         }

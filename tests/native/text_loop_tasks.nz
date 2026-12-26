@@ -1,0 +1,16 @@
+/// A task lasts longer than the round of a loop, so it takes along a copy of the
+/// part of the text that it uses.
+let async say (text: &String) (after: u64) =
+  _ = await Time.sleep (millis after)
+  print text
+
+let async main () =
+  let text = "a b c"
+  await Task.scope fun tasks ->
+    for word in text.words
+      tasks.spawn (say word 1)
+      print "started #{word}"
+    for word in text.words.skip 1
+      tasks.spawn (say word 50)
+    for line in text.lines.filter (_ != "")
+      tasks.spawn (say line 100)

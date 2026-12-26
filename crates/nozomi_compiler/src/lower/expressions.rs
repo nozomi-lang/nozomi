@@ -119,16 +119,7 @@ impl<'a> Lowerer<'a> {
             ExprKind::Move(x)
                 if matches!(x.kind, ExprKind::Closure { .. } | ExprKind::Function(_)) && as_operator(x).is_none() =>
             {
-                let outside = self.cx.copied.clone();
-                self.take_captures(x, matches!(want, Some(Ty::Stored(_))));
-                let mut x = self.expr(x, want);
-                self.cx.copied = outside;
-
-                if let Kind::Closure { moves, .. } = &mut x.kind {
-                    *moves = true;
-                }
-
-                x
+                self.with_own_parts(x, |l| l.move_closure(x, want))
             }
             ExprKind::Move(x) => {
                 self.by_name_alone(x, "move", span);

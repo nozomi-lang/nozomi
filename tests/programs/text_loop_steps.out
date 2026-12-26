@@ -1,0 +1,21 @@
+[one]
+[two]
+[thrée]
+["one,1", "two,2", "thrée,3"]
+<>
+<two,2>
+(a)
+(b)
+toast
+tea lamp
+1
+{"a": 3, "b": 1, "c": 1}
+name,size
+name,size
+one,1
+
+two,2
+thrée,3one,1two,2thrée,3
+thrée,3one,1two,2thrée,3
+thrée,3one,1two,2thrée,3 thrée,3one,1two,2thrée,3
+b none

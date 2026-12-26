@@ -116,7 +116,10 @@ impl<'a> Lowerer<'a> {
 
                 std(n, xs, ty)
             }
-            Ty::Tasks(_) => self.spawn(recv, name, &a(0), span),
+            Ty::Tasks(_) => match a(0) {
+                Arg::Ast(future) => self.with_own_parts(future, |l| l.spawn(recv, name, &Arg::Ast(future), span)),
+                future => self.spawn(recv, name, &future, span),
+            },
             Ty::Atomic(t) => {
                 let n = match name {
                     "load" => "atomic.load",
@@ -635,6 +638,23 @@ impl<'a> Lowerer<'a> {
         };
 
         Some(ex(Kind::Std(each, xs.clone()), e.ty.clone(), &e.span))
+    }
+
+    /// The parts of a text for a loop that copies none of them, also after steps
+    /// that pass them on as they are: `text.lines.skip 1`.
+    pub(super) fn parts_of_text(e: &Expr) -> Option<Expr> {
+        let Kind::Std(name, xs) = &e.kind else { return Self::one_by_one(e) };
+
+        let name = match *name {
+            "items.collect" | "items.owned" => return Self::parts_of_text(&xs[0]),
+            "steps.filter" => "steps.filter_parts",
+            name @ ("steps.skip" | "steps.take") => name,
+            _ => return None,
+        };
+
+        let mut xs = xs.clone();
+        xs[0] = Self::parts_of_text(&xs[0])?;
+        Some(ex(Kind::Std(name, xs), e.ty.clone(), &e.span))
     }
 
     /// An iterator over a Vector's or a Range's elements, and their type.

@@ -2171,10 +2171,8 @@ impl Builder<'_> {
 
                 (value, item)
             }
-            Iter::Parts(x) => {
-                self.value(x);
-                (None, Ty::Str.by_ref())
-            }
+            // Steps before the loop keep what their closures use.
+            Iter::Parts(x) => (self.value(x), Ty::Str.by_ref()),
             Iter::Rust(x, _) => {
                 self.value(x);
                 (None, Ty::Unit)

@@ -39,6 +39,19 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    pub(super) fn move_closure(&mut self, closure: &'a crate::ast::Expr, want: Option<&Ty>) -> Expr {
+        let outside = self.cx.copied.clone();
+        self.take_captures(closure, matches!(want, Some(Ty::Stored(_))));
+        let mut x = self.expr(closure, want);
+        self.cx.copied = outside;
+
+        if let Kind::Closure { moves, .. } = &mut x.kind {
+            *moves = true;
+        }
+
+        x
+    }
+
     /// A `move fun` takes the variables it uses, or copies them.
     /// The functions it uses are only borrowed, unless it is stored.
     pub(super) fn take_captures(&mut self, closure: &'a crate::ast::Expr, is_stored: bool) {
@@ -60,6 +73,39 @@ impl<'a> Lowerer<'a> {
                 self.cx.copied.insert(core);
             }
         }
+    }
+
+    /// What a loop lends ends with the round, but a task or a stored function that
+    /// uses it can last longer. So it gets a copy to take along.
+    pub(super) fn with_own_parts(&mut self, user: &'a crate::ast::Expr, f: impl FnOnce(&mut Self) -> Expr) -> Expr {
+        let mut names = Vec::new();
+        check::names_in(user, &mut names);
+        names.sort();
+        names.dedup();
+
+        let mut copies = Vec::new();
+
+        for name in names {
+            let Some(Entry::Var(core)) = self.lookup(&name) else { continue };
+
+            if self.cx.parts.contains(&core) {
+                let part = self.local(&core, &user.span);
+                copies.push((name, self.take(part)));
+            }
+        }
+
+        if copies.is_empty() {
+            return f(self);
+        }
+
+        self.scoped(|l| {
+            let own =
+                |(name, value): (String, Expr)| Stmt::Let { pat: l.bind(&name, false, &Ty::Str), value, else_: None };
+            let copies = copies.into_iter().map(own).collect();
+            let x = f(l);
+            let ty = x.ty.clone();
+            ex(Kind::Block(copies, Some(bx(x))), ty, &user.span)
+        })
     }
 
     /// Check that a place can be moved out of.

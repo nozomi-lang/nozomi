@@ -389,6 +389,26 @@ fn counting_bytes_has_no_jumps() {
     assert!(!words.contains("&&") && !words.contains("||"), "{words}");
 }
 
+/// `skip`, `take` and `filter` pass the parts of a text on as they are.
+#[test]
+fn a_loop_over_some_parts_of_a_text_copies_none() {
+    let source = "
+let main () =
+  let text = \"a b\\nc d\\ne f\"
+  for line in text.lines.skip 1
+    for word in line.words.take 1
+      print word
+  for part in text.split \"b\" |> .filter (fun p -> p.len > 1) |> .skip 1
+    print part
+";
+    let rust = nozomi_compiler::build::to_rust("parts.nz", source).map_err(show).unwrap().source;
+    let main = rust.split("fn main_").nth(1).unwrap().split("\nfn ").next().unwrap();
+
+    for copies in ["string_lines(", "string_words(", "string_split(", "string_clone("] {
+        assert!(!main.contains(copies), "{copies} in {main}");
+    }
+}
+
 #[test]
 fn optional_pool_ids_use_four_bytes() {
     let source = include_str!("../../../tests/programs/pool.nz");

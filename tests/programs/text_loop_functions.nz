@@ -1,0 +1,26 @@
+/// A stored function lasts longer than the round of a loop, so it takes along a
+/// copy of the part of the text that it uses.
+let twice (f: () -> ()) =
+  f ()
+  f ()
+
+struct Button
+  run: () -> ()
+
+let main () =
+  let text = "a b c"
+  let mut all: Vector<() -> ()> = []
+  let mut buttons: Vector<Button> = []
+  for word in text.words
+    all.push (move fun () -> print "all #{word}")
+  for word in text.words.skip 1
+    let named = move fun () -> print "named #{word}"
+    named ()
+    all.push named
+    twice (move fun () -> print "twice #{word}")
+    buttons.push Button { run: move fun () -> print "button #{word}" }
+    print word
+  for f in all
+    f ()
+  for button in buttons
+    button.run ()
