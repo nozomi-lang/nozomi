@@ -1,0 +1,12 @@
+struct Item
+  tag: String
+
+impl Ord for Item
+  let cmp &self other = self.tag.len.cmp other.tag.len
+
+let main () =
+  let items = [Item { tag: "a" }, Item { tag: "xx" }, Item { tag: "b" }, Item { tag: "yy" }]
+  for item in items.top 3
+    print item.tag
+  let numbers: Vector<u32> = [2, 9, 4]
+  print "#{numbers.top 2:?}"

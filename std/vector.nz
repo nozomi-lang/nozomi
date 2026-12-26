@@ -148,7 +148,10 @@ impl<T: Ord> Vector<T>
 
   /// Largest first.
   let top &self (count: usize) =
-    let mut copy = self.sorted
+    // Turned round twice, so ties keep their order.
+    let mut copy = self.clone
+    copy.reverse
+    copy.sort
     copy.reverse
     copy.truncate count
     copy

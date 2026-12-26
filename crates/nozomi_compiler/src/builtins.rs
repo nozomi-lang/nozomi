@@ -446,10 +446,9 @@ pub fn binop<'a>(it: &mut Interp<'a>, op: BinOp, a: Value<'a>, b: Value<'a>, spa
                 Some(n) => Ok(Value::whole(n)),
                 None => {
                     let t = of.map(|t| format!(" on `{}`", t.name)).unwrap_or_default();
-                    err(
-                        span,
-                        format!("integer overflow in `{}`{t} (it traps, always; `{}%` wraps)", op.text(), op.text()),
-                    )
+                    let op = op.text();
+                    let wraps = if matches!(op, "+" | "-" | "*") { format!("; `{op}%` wraps") } else { String::new() };
+                    err(span, format!("integer overflow in `{op}`{t} (it traps, always{wraps})"))
                 }
             }
         }

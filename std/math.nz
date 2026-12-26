@@ -11,4 +11,15 @@ let lcm a b =
   return 0 if a == 0 || b == 0
   a / (gcd a b) * b
 
-let lerp a b t = a + (b - a) * t
+let lerp a b t =
+  // A NaN can't be compared.
+  let sum = a + b + t
+  return sum if !(sum.ieee_eq sum)
+  // On both sides of 0, `b - a` could overflow.
+  let is_apart = (a <= 0.0 && b >= 0.0) || (a >= 0.0 && b <= 0.0)
+  return t * b + (1.0 - t) * a if is_apart
+  return b if t.ieee_eq 1.0
+  let at = a + t * (b - a)
+  // Rounding must not take it past `b`.
+  let is_past = if (t > 1.0) == (b > a) then at < b else at > b
+  if is_past then b else at
