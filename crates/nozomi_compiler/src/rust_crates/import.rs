@@ -407,10 +407,12 @@ impl Importer {
             self.span = p.span.clone();
             self.derived_methods(&of, &p, members, own);
         }
-        for t in std::mem::take(&mut self.traits) {
+        let traits = std::mem::take(&mut self.traits);
+        for t in &traits {
             self.span = t.span.clone();
-            self.trait_methods(&t, members);
+            self.trait_methods(t, members);
         }
+        self.traits = traits;
         while !self.queue.is_empty() {
             while let Some(p) = self.queue.pop() {
                 self.span = p.span.clone();
@@ -442,7 +444,11 @@ impl Importer {
         let is_std = STD.contains(&origin.name.as_str());
         let public = if is_std {
             // `alloc::rc::Rc` is `std::rc::Rc`.
-            origin.public(own_id).and_then(|p| p.split_once("::")).map(|p| format!("std::{}", p.1))
+            origin
+                .public(own_id)
+                .and_then(|p| p.split_once("::"))
+                .map(|p| format!("std::{}", p.1))
+                .or_else(|| self.docs.get("std")?.reexport(&declared.path).map(String::from))
         } else {
             let listed = self.lists(&origin.name) || self.seen_in.contains_key(&origin.name);
             let public = docs.public(id).or_else(|| origin.public(own_id).filter(|_| listed));
@@ -573,6 +579,12 @@ impl Importer {
         let (docs, id) = self.origin(&scope.docs, tr.get("id").and_then(id).ok_or("a trait is unknown")?)?;
         let declared = docs.declared(id).ok_or("a trait is unknown")?;
         if STD.contains(&docs.name.as_str()) {
+            if name == "IntoIter"
+                && declared.path.last().is_some_and(|s| s == "IntoIterator")
+                && matches!(of, RustTy::Iter(_))
+            {
+                return Ok(Some(of));
+            }
             return Ok(None);
         }
         let family = format!("Rust.<{}>.{name}", declared.path.join("."));
@@ -1172,6 +1184,33 @@ impl Importer {
         Ok((all, scope))
     }
 
+    // A fixed-capacity string may have a size rustdoc hides. Copy its text
+    // while the result is alive, without naming the type or guessing the size.
+    fn derefs_to_str(&mut self, t: &Json, docs: &Rc<Docs>) -> bool {
+        let Some(ty) = t.get("resolved_path").and_then(|p| p.get("id")).and_then(id) else { return false };
+        let Ok((docs, ty)) = self.origin(docs, ty) else { return false };
+        let Some(item) = docs.item(ty) else { return false };
+        let data = inner(item).1;
+        if lifetimes(data) != 0 || !numbers_in(data).contains(&true) {
+            return false;
+        }
+        for imp in ids(data.get("impls")).into_iter().filter_map(|i| docs.item(i)) {
+            let imp = inner(imp).1;
+            let tr = imp.has("trait").and_then(|t| t.get("id")).and_then(id).and_then(|i| docs.declared(i));
+            if !is_for_the_type(imp, ty) || !tr.is_some_and(|t| t.path == ["core", "ops", "deref", "Deref"]) {
+                continue;
+            }
+            for item in ids(imp.get("items")).into_iter().filter_map(|i| docs.item(i)) {
+                if name(item) == "Target"
+                    && inner(item).1.get("type").and_then(|t| t.get("primitive")).and_then(Json::str) == Some("str")
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     fn signature(&mut self, item: &Json, name: &str, path: Path, scope: &Scope) -> Result<(FnDef, RustFn), Refused> {
         let (_, data) = inner(item);
         let header = |key: &str| data.get("header").and_then(|h| h.get(key)).is_some_and(Json::is_true);
@@ -1251,19 +1290,31 @@ impl Importer {
         }
         scope.is_result = true;
         let ret = match sig.has("output") {
-            Some(t) => self.ty(t, &scope)?,
+            Some(t) => match self.ty(t, &scope) {
+                Err(_) if self.derefs_to_str(t, &scope.docs) => RustTy::Text(Text::Str),
+                result => result?,
+            },
             None => RustTy::Unit,
         };
+        // The adapter around a callback has no Rust type we can name in a result.
+        if ret.any(&|t| matches!(t, RustTy::Named(_, args) if args.iter().any(|a| matches!(a, RustTy::Fn(..))))) {
+            return Err("its result stores a callback whose Rust type can't be named".into());
+        }
         let text = |own: &String| {
             let bounds = open.iter().find(|o| o.0 == *own).map(|o| o.1.as_slice()).unwrap_or_default();
             texts.get(own).copied().unwrap_or_else(|| text_as(bounds, ret.mentions(own)))
         };
+        // In `where Uri: TryFrom<T>`, T needs a Rust representation too.
+        let predicates = all.and_then(|g| g.get("where_predicates")).map(|p| borrows(p, &[])).unwrap_or_default();
         let mut shaped = Vec::new();
         for n in &generics {
             let bounds = open.iter().find(|o| o.0 == *n).map(|o| o.1.as_slice()).unwrap_or_default();
             let function = bounds.iter().find_map(|b| self.function_for(&scope.docs, bound(b)?.id?));
             let bounds: Vec<_> = bounds.iter().filter(|b| bound(b).is_none_or(|b| b.trait_ != "Sized")).collect();
-            let is_free = bounds.is_empty() && !texts.contains_key(n) && !is_number(n);
+            let is_free = bounds.is_empty()
+                && !texts.contains_key(n)
+                && !is_number(n)
+                && !predicates.iter().any(|(p, _)| p.as_ref() == Some(n));
             shaped.push(Generic { name: n.clone(), text: text(n), is_free, function });
         }
         let generics = shaped;
@@ -1896,7 +1947,8 @@ impl Importer {
             let public = self.trait_path(&p.docs, id).ok_or("its trait can't be named")?;
             let tr = imp.get("trait").ok_or("a trait is unknown")?;
             let args = self.args(tr, &scope)?;
-            if !std {
+            let imported = self.traits.iter().any(|t| t.docs.declared(t.id).is_some_and(|d| d.path == declared.path));
+            if !std || imported {
                 let origin = if declared.own { p.docs.clone() } else { self.docs(&declared.path[0])? };
                 let own_id = if declared.own { Some(id) } else { origin.find(&declared.path) };
                 if let Some(own_id) = own_id {
@@ -2241,6 +2293,7 @@ pub fn written_type(t: &RustTy) -> Type {
         RustTy::Tuple(ts) => Type::Tuple(ts.iter().map(written_type).collect()),
         RustTy::Box(t) | RustTy::Impl(t) => written_type(t),
         RustTy::Ref(mutable, t) => Type::Ref { mutable: *mutable, inner: Box::new(written_type(t)) },
+        RustTy::Set(n, t) => path(n, vec![written_type(t)]),
         RustTy::Map(k, v) => path("Map", vec![written_type(k), written_type(v)]),
         RustTy::Range(t) | RustTy::AnyRange(t) => path("Range", vec![written_type(t)]),
         RustTy::Fn(ps, r, _) if ps.is_empty() => {

@@ -1,0 +1,4 @@
+use Rust.blake3.hash
+
+let main () =
+  print (hash "foobarbaz".bytes).to_hex

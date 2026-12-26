@@ -1,0 +1,8 @@
+let change (xs: &mut Vector<u8>) =
+  xs[0] = 255
+
+let main () =
+  let end: u8 = 5
+  let mut xs = (0..end).map (_ + 1)
+  change &mut xs
+  print (xs.map (_ + 1) |> .sum)

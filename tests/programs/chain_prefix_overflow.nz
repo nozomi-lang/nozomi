@@ -1,0 +1,5 @@
+/// The final sum is zero, but the second addition overflows.
+let main () =
+  let end: i8 = 5
+  let xs = (0..end).map (_ - 2)
+  print (xs.map (_ * 50) |> .sum)

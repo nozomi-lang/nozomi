@@ -2098,6 +2098,7 @@ impl{args} nz::Show for {name}{args} {{
                         | "lanes.sum"
                         | "range.len"
                         | "items.sum"
+                        | "items.sum_fits"
                         | "items.max"
                         | "items.min"
                         | "int.abs"
@@ -2373,6 +2374,12 @@ pub fn translate_error(
             "this Rust value may keep a borrow that doesn't live as long as it does".to_string(),
             vec![],
             Some("do this in the function that makes the Rust value".to_string()),
+        ),
+        "E0277" if out.uses_crates && message.contains("cannot be shared between threads safely") => (
+            "unsupported",
+            "this Rust call may run on another thread, but this value can't be shared between threads".to_string(),
+            vec![],
+            None,
         ),
         // The checker doesn't know the bounds of a Rust function.
         "E0277" if out.uses_crates => {

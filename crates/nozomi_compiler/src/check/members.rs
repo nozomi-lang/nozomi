@@ -331,15 +331,21 @@ impl<'a> Checker<'a> {
     /// A method that a Rust trait gives one of Nozomi's types.
     fn trait_member(&mut self, t: &Ty, name: &str, span: &Span) -> Option<Ty> {
         let mut found: Option<(Vec<FnParam>, Ty)> = None;
+        let mut obligations = Vec::new();
         for id in self.trait_methods.get(name).cloned().unwrap_or_default() {
-            let Ty::Fn(params, ret) = self.node_scheme_ty(id, span) else { continue };
+            let start = self.deferred.len();
+            let candidate = self.node_scheme_ty(id, span);
+            let pending = self.deferred.split_off(start);
+            let Ty::Fn(params, ret) = candidate else { continue };
             // `impl<T> Trait for T` comes after one for exactly this type.
             let any = self.is_open(&params[0].ty);
             if self.could_be(&params[0].ty, t) && (found.is_none() || !any) {
+                obligations = pending;
                 found = Some((params, *ret));
             }
         }
         let (params, ret) = found?;
+        self.deferred.extend(obligations);
         self.expect(&params[0].ty, t, span);
         self.trait_calls.insert(span.clone());
         let rest = params[1..].to_vec();

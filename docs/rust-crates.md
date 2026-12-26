@@ -33,6 +33,44 @@ the rest of the program.
 A Rust trait brings its methods to Nozomi's own types: after
 `use Rust.rand.seq.SliceRandom`, a Vector can `cards.shuffle &mut rng`.
 
+With `rayon = "1"`, a Vector can give its items to a parallel iterator:
+
+```nozomi
+use Rust.rayon.prelude.IntoParallelIterator
+use Rust.rayon.prelude.ParallelIterator
+
+let main () =
+  let xs: Vector<i32> = [1, 2, 3]
+  let total: i32 = xs.into_par_iter.sum
+  print total
+```
+
+`for_each` and `reduce` work too. A callback that can run on several threads
+can't change a captured variable or share an `Rc` or `Cell`. Some of these
+errors are found only when the program is built. A parallel `map` that stores
+its callback in the iterator is still unsupported.
+
+## Examples
+
+These programs run in the crate tests. The versions are the ones tried.
+
+| Crate | Example |
+| --- | --- |
+| ureq 3.6 | [Send a GET and read the body](../tests/rust-crates/http/main.nz) over HTTP on the same machine, with default features off |
+| blake3 1.8 | [Hash bytes and get the hex text](../tests/rust-crates/digest/main.nz) as a String |
+| rayon 1.12 | [Sum a Vector and call a function for each item](../tests/rust-crates/parallel.nz) |
+| itertools 0.14 | [Interleave two Vectors](../tests/rust-crates/interleave/main.nz) |
+
+Other examples tried include `rand` 0.9 (`random_range`), `chrono` 0.4
+(`Utc.now`), `uuid` 1.30 (`new_v4` with the `v4` feature), `walkdir` 2.5
+(iterating over paths), `indexmap` 2.15 (keys in insertion order), `base64`
+0.22 (`STANDARD.encode`) and `tempfile` 3.27 (write, seek and read). For the
+last one, import `Rust.std.io.Write`, `Read`, `Seek` and `SeekFrom`.
+
+In a generic Rust call such as `Rust.serde_json.to_string`, a Map becomes a
+`HashMap` and a Set becomes a `HashSet`. Their order can change. A Rust
+function that takes either of them by mutable reference is unsupported.
+
 ## Derives
 
 A struct or an enum gets a Rust derive by its path. Here is JSON, with
@@ -80,6 +118,6 @@ let main () =
 - Macros.
 - The attributes of a derive, such as `#[serde(…)]`.
 - Async functions, so async crates such as `tokio` don't work.
-- A Map given directly to a generic function.
-- Functions whose types use what Rust's own traits say, such as `IntoIterator`'s
-  `IntoIter`.
+- Some associated types of Rust's own traits. For example, `J::IntoIter` works
+  for `J: IntoIterator<Item = Self::Item>` in `interleave`, but a bound of
+  `J: IntoIterator` alone doesn't give Nozomi the item type.
