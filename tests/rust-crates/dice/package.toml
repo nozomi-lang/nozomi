@@ -1,0 +1,5 @@
+[package]
+name = "dice"
+
+[rust]
+rand = "0.9"

@@ -1,0 +1,14 @@
+use Rust.shapes.Notebook
+use Rust.shapes.show_values
+
+let main () =
+  print (show_values [])
+  print (show_values ["a"])
+  let n: i32 = 4
+  print (show_values [n, n + 1])
+  let mut table = Notebook.new
+  print "#{table.at 0} #{table.at "second"}"
+  // The length is read before `add` changes the table.
+  table.add table.len
+  for text in table.mapped (fun n -> "<#{n}>")
+    print text

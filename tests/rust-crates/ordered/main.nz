@@ -1,0 +1,10 @@
+use Rust.indexmap.IndexSet
+
+let grow (set: &mut IndexSet<usize>) =
+  _ = set.insert set.len
+
+let main () =
+  let mut set: IndexSet<usize> = IndexSet.new
+  _ = set.insert set.len
+  grow &mut set
+  print set.len

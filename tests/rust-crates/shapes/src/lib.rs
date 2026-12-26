@@ -1195,3 +1195,71 @@ pub fn describe<T: fmt::Debug>(value: &T) -> String {
 pub fn round_trip<T: fmt::Debug>(value: T) -> T {
     value
 }
+
+/// Like the parameters of a query: there for arrays and `()`, not for a `Vec`.
+pub trait Values {
+    fn show(&self) -> String;
+}
+impl Values for () {
+    fn show(&self) -> String {
+        "nothing".into()
+    }
+}
+impl<T: fmt::Display> Values for [T; 1] {
+    fn show(&self) -> String {
+        format!("one: {}", self[0])
+    }
+}
+impl<T: fmt::Display> Values for [T; 2] {
+    fn show(&self) -> String {
+        format!("two: {}, {}", self[0], self[1])
+    }
+}
+pub fn show_values<V: Values>(values: V) -> String {
+    values.show()
+}
+
+/// A place in a row: a number or a name.
+pub trait Place {
+    fn find(&self, names: &[&str]) -> usize;
+}
+impl Place for usize {
+    fn find(&self, _: &[&str]) -> usize {
+        *self
+    }
+}
+impl Place for &str {
+    fn find(&self, names: &[&str]) -> usize {
+        names.iter().position(|n| n == self).unwrap()
+    }
+}
+pub struct Notebook(Vec<u32>);
+impl Notebook {
+    pub fn new() -> Notebook {
+        Notebook(vec![7, 8])
+    }
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+    pub fn at<P: Place>(&self, place: P) -> u32 {
+        self.0[place.find(&["first", "second"])]
+    }
+    pub fn add(&mut self, count: usize) {
+        self.0.push(count as u32);
+    }
+    pub fn mapped<T, F: FnMut(&u32) -> T>(&self, f: F) -> Mapped<'_, F> {
+        Mapped { items: self.0.iter(), f }
+    }
+}
+
+/// An iterator that keeps the function.
+pub struct Mapped<'a, F> {
+    items: std::slice::Iter<'a, u32>,
+    f: F,
+}
+impl<T, F: FnMut(&u32) -> T> Iterator for Mapped<'_, F> {
+    type Item = T;
+    fn next(&mut self) -> Option<T> {
+        self.items.next().map(&mut self.f)
+    }
+}

@@ -1,0 +1,12 @@
+use Rust.ratatui.Terminal
+use Rust.ratatui.backend.TestBackend
+use Rust.ratatui.widgets.Block
+use Rust.ratatui.widgets.Paragraph
+
+let main () : Result<(), Error> =
+  let mut terminal = try Terminal.new (TestBackend.new 20 3)
+  _ = try terminal.draw (fun frame ->
+    let text = (Paragraph.new "hello").block (Block.bordered.title "box")
+    frame.render_widget text frame.area)
+  print terminal.backend
+  Ok ()

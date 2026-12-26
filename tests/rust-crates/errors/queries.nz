@@ -1,0 +1,5 @@
+use Rust.shapes.show_values
+
+let main () =
+  let texts = ["a", "b"]
+  print (show_values texts)

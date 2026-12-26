@@ -319,6 +319,11 @@ impl<'a> Checker<'a> {
             }
             Deferred::Impl { ty, tr, span, param } if self.shapes.is_some_and(|s| s.contains_key(&tr)) => {
                 match self.resolve(&ty) {
+                    Ty::Var(v) if tr.starts_with("integer ") && self.vars[v as usize].kind != Kind::Any => {
+                        let shape = self.shapes.and_then(|s| s.get(&tr)).expect("checked just now");
+                        let only = self.conv_type(shape, &HashMap::new(), &span);
+                        self.expect(&only, &ty, &span);
+                    }
                     Ty::Var(_) => return Some(Deferred::Impl { ty, tr, span, param }),
                     t @ Ty::Fn(..) => {
                         let shape = self.shapes.and_then(|s| s.get(&tr)).expect("checked just now");

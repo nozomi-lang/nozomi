@@ -4,6 +4,7 @@ use super::CheckError;
 use crate::ast::Span;
 use crate::core::*;
 use crate::lower::source_name;
+use crate::rust_crates::{RustFn, RustTy};
 use std::collections::{HashMap, HashSet};
 
 /// A variable, or a value that has no name.
@@ -418,6 +419,22 @@ fn is_simple(x: &Expr) -> bool {
         Kind::Copy(p) | Kind::Move(p) => matches!(p.kind, Kind::Local(_)),
         _ => false,
     }
+}
+
+/// The arguments that are worked out before the first one, which Rust changes,
+/// is borrowed: `set.insert set.len`.
+pub fn early_for_rust(f: &RustFn, xs: &[Expr]) -> Vec<usize> {
+    let changes = xs.first().is_some_and(|x| matches!(x.kind, Kind::RefMut(_)) && !f.params[0].is_swapped());
+    let is_simple = |x: &Expr, t: &RustTy| {
+        matches!(t, RustTy::Fn(..))
+            || t.is_swapped()
+            || match &x.kind {
+                Kind::Int(_) | Kind::Bool(_) | Kind::Char(_) | Kind::Float(_) | Kind::Str(_) => true,
+                Kind::Copy(p) | Kind::Move(p) | Kind::Ref(p) => matches!(p.kind, Kind::Local(_) | Kind::Str(_)),
+                _ => false,
+            }
+    };
+    (1..xs.len()).filter(|i| changes && !is_simple(&xs[*i], &f.params[*i])).collect()
 }
 
 /// Is it a `&mut` of a value? `lower/changing.rs` makes those of functions.
@@ -926,7 +943,12 @@ impl Builder<'_> {
                 None
             }
             Kind::Rust(f, xs) => {
-                let values: Vec<_> = xs.iter().map(|x| self.value(x)).collect();
+                let early = early_for_rust(f, xs);
+                let mut values: Vec<_> = xs.iter().map(|_| None).collect();
+                let late = (0..xs.len()).filter(|i| !early.contains(i));
+                for i in early.iter().copied().chain(late) {
+                    values[i] = self.value(&xs[i]);
+                }
                 self.use_all(&values, span);
                 let lent = |i: usize, inside: bool| {
                     let v = (*values.get(i)?)?;

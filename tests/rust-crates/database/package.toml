@@ -1,0 +1,5 @@
+[package]
+name = "database"
+
+[rust]
+rusqlite = { version = "0.37", features = ["bundled"] }

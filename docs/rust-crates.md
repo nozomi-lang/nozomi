@@ -60,11 +60,20 @@ These programs run in the crate tests. The versions are the ones tried.
 | blake3 1.8 | [Hash bytes and get the hex text](../tests/rust-crates/digest/main.nz) as a String |
 | rayon 1.12 | [Sum a Vector and call a function for each item](../tests/rust-crates/parallel.nz) |
 | itertools 0.14 | [Interleave two Vectors](../tests/rust-crates/interleave/main.nz) |
+| serde 1, serde_json 1 | [Turn a struct into JSON and back](../tests/rust-crates/attributes/main.nz) |
+| clap 4 | [Read the command line](../tests/rust-crates/attributes/cli.nz) into a struct |
+| rusqlite 0.37 | [Keep notes in an SQLite database](../tests/rust-crates/database/main.nz), with the `bundled` feature |
+| ratatui 0.29 | [Draw a box with text](../tests/rust-crates/screen/main.nz) |
+| nalgebra 0.34 | [Calculate with vectors and a matrix](../tests/rust-crates/vectors/main.nz) |
+| rand 0.9 | [Roll dice and shuffle cards](../tests/rust-crates/dice/main.nz) |
+| indexmap 2 | [Fill a set that keeps its order](../tests/rust-crates/ordered/main.nz) |
 
-Other examples tried include `rand` 0.9 (`random_range`), `chrono` 0.4
-(`Utc.now`), `uuid` 1.30 (`new_v4` with the `v4` feature), `walkdir` 2.5
-(iterating over paths), `indexmap` 2.15 (keys in insertion order), `base64`
-0.22 (`STANDARD.encode`) and `tempfile` 3.27 (write, seek and read). For the
+rusqlite takes the values of a query as a list that is written out, `[id, count]`,
+or as a tuple when their types differ, `(name, 2.5)`. For a list whose length isn't
+known, use its `params_from_iter`.
+
+Other examples tried include `chrono` 0.4 (`Utc.now`), `uuid` 1.30 (`new_v4`
+with the `v4` feature), `walkdir` 2.5 (iterating over paths), `base64` 0.22 (`STANDARD.encode`) and `tempfile` 3.27 (write, seek and read). For the
 last one, import `Rust.std.io.Write`, `Read`, `Seek` and `SeekFrom`.
 
 In a generic Rust call such as `Rust.serde_json.to_string`, a Map becomes a

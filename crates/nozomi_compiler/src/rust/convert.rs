@@ -6,13 +6,9 @@
 
 use super::*;
 use crate::lower::INTS;
+use crate::ownership::graph::early_for_rust;
 use crate::rust_crates::{Path, RustFn, Text};
 
-/// Text, a list or anything else that has to be put back after a call that
-/// changes it.
-fn is_swapped(t: &RustTy) -> bool {
-    matches!(t, RustTy::Ref(true, t) if matches!(**t, RustTy::Text(Text::String) | RustTy::Vec(_) | RustTy::Twin(_)))
-}
 /// The Nozomi type of a Rust value that is taken whole.
 fn owned(t: &RustTy) -> Ty {
     let one = |t: &RustTy| Box::new(owned(t));
@@ -237,22 +233,11 @@ impl Printer<'_> {
             _ if f.is_value => ("", ""),
             _ => ("(", ")"),
         };
-        // The other arguments are worked out before a value is borrowed to be
-        // changed. A `match` keeps what they borrow from until the call ends.
-        let simple = |x: &Expr, t: &RustTy| {
-            matches!(t, RustTy::Fn(..))
-                || is_swapped(t)
-                || match &x.kind {
-                    Kind::Int(_) | Kind::Bool(_) | Kind::Char(_) | Kind::Float(_) | Kind::Str(_) => true,
-                    Kind::Copy(p) | Kind::Move(p) | Kind::Ref(p) => matches!(p.kind, Kind::Local(_) | Kind::Str(_)),
-                    _ => false,
-                }
-        };
-        let changes = xs.first().is_some_and(|x| matches!(x.kind, Kind::RefMut(_)));
-        let early: Vec<usize> = (1..xs.len()).filter(|i| changes && !simple(&xs[*i], &f.params[*i])).collect();
+        // A `match` keeps what these borrow from until the call ends.
+        let early = early_for_rust(f, xs);
         // Text and lists that the call changes: Rust gets its own kind, and
         // what it leaves is put back.
-        let swapped: Vec<usize> = (0..xs.len()).filter(|i| is_swapped(&f.params[*i])).collect();
+        let swapped: Vec<usize> = (0..xs.len()).filter(|i| f.params[*i].is_swapped()).collect();
         let mut names = HashMap::new();
         for i in &swapped {
             let RustTy::Ref(_, inside) = &f.params[*i] else { continue };
@@ -304,7 +289,7 @@ impl Printer<'_> {
                 put!(self, "{name}: ");
             }
             match names.get(&i) {
-                Some(v) if is_swapped(t) => put!(self, "&mut {v}"),
+                Some(v) if t.is_swapped() => put!(self, "&mut {v}"),
                 Some(v) => put!(self, "{v}"),
                 None => self.argument(x, t),
             }
@@ -348,6 +333,16 @@ impl Printer<'_> {
         if let (Kind::Ref(s), RustTy::Ref(false, t)) = (&x.kind, t) {
             if let (Kind::Str(s), RustTy::Text(Text::Str)) = (&s.kind, &**t) {
                 return put!(self, "{s:?}");
+            }
+        }
+        if let (Kind::Vector(items), RustTy::Array(t, len)) = (&x.kind, t) {
+            if items.len().to_string() == *len {
+                put!(self, "[");
+                for item in items {
+                    self.argument(item, t);
+                    put!(self, ", ");
+                }
+                return put!(self, "]");
             }
         }
         // `0..=255` has no end that fits a `u8`, so it stays as it is.

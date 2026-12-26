@@ -157,6 +157,8 @@ pub struct Generic {
     pub is_free: bool,
     /// The function it can be, if it can: `FnMut(&Captures) -> String`.
     pub function: Option<RustTy>,
+    /// Its trait is there for a `[T; 2]` and not for a `Vec<T>`.
+    pub is_array: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -461,6 +463,11 @@ impl RustTy {
     /// Is it a box with a trait's value in it: `Box<dyn Shape>`?
     pub fn is_object(&self) -> bool {
         matches!(self, RustTy::Named(n, _) if n.contains(OBJECT))
+    }
+    /// Text, a list or anything else that has to be put back after a call that
+    /// changes it.
+    pub fn is_swapped(&self) -> bool {
+        matches!(self, RustTy::Ref(true, t) if matches!(**t, RustTy::Text(Text::String) | RustTy::Vec(_) | RustTy::Twin(_)))
     }
     /// Is a value of this type the same in Rust and in Nozomi?
     pub fn is_same(&self) -> bool {

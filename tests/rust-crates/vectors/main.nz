@@ -1,0 +1,11 @@
+use Rust.nalgebra.Matrix3
+use Rust.nalgebra.Vector3
+
+let main () =
+  let a: Vector3<f64> = Vector3.new 1.0 2.0 3.0
+  let b: Vector3<f64> = Vector3.new 4.0 5.0 6.0
+  let sum = a + b
+  print "#{a.dot &b} #{sum.x} #{a.cross &b:?}"
+  let m: Matrix3<f64> = Matrix3.identity
+  let turned = m * a
+  print turned.norm

@@ -1,0 +1,38 @@
+use Rust.rusqlite.Connection
+use Rust.rusqlite.params_from_iter
+
+struct Note
+  id: i64
+  text: String
+  stars: f64?
+
+let add (db: &Connection) (text: String) (stars: f64?) : Result<(), Error> =
+  _ = try db.execute "insert into notes (text, stars) values (?1, ?2)" (text, stars)
+
+let from (db: &Connection) (least: i64) : Result<Vector<Note>, Error> =
+  let mut query = try db.prepare "select id, text, stars from notes where id >= ?1 order by id"
+  let rows = try query.query_map [least] (fun row ->
+    Ok (Note { id: try row.get "id", text: try row.get 1, stars: try row.get 2 }))
+  let mut notes = Vector.new
+  for row in move rows
+    notes.push (try row)
+  Ok notes
+
+let count (db: &Connection) : Result<i64, Error> =
+  Ok (try db.query_row "select count(*) from notes" [] (fun row -> row.get 0))
+
+let main () : Result<(), Error> =
+  let db = try Connection.open_in_memory
+  _ = try db.execute "create table notes (id integer primary key, text text not null, stars real)" []
+  try add db "milk" None
+  try add db "bread" (Some 2.5)
+  try add db "tea" None
+  for note in try from db 2
+    print "#{note.id} #{note.text} #{note.stars:?}"
+  let old = ["milk", "tea"]
+  print (try db.execute "delete from notes where text in (?1, ?2)" (params_from_iter old))
+  print (try count db)
+  match db.execute "nonsense" [] with
+    | Ok _ -> print "no error"
+    | Err e -> print "#{e}"
+  Ok ()

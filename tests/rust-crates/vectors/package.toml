@@ -1,0 +1,5 @@
+[package]
+name = "vectors"
+
+[rust]
+nalgebra = "0.34"

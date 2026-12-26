@@ -1,0 +1,5 @@
+[package]
+name = "screen"
+
+[rust]
+ratatui = "0.29"

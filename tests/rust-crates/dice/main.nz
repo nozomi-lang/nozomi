@@ -1,0 +1,15 @@
+use Rust.rand.Rng
+use Rust.rand.SeedableRng
+use Rust.rand.rngs.StdRng
+use Rust.rand.seq.SliceRandom
+
+let main () =
+  let mut rng = StdRng.seed_from_u64 7
+  let roll: u32 = rng.random_range (1..=6)
+  assert roll >= 1 && roll <= 6
+  let mut cards: Vector<u32> = (1..=10).collect
+  cards.shuffle &mut rng
+  assert cards.len == 10
+  let chance: f64 = rng.random
+  assert chance < 1.0
+  print "#{cards.sum} #{rng.random_bool 1.0}"

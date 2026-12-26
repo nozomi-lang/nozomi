@@ -390,6 +390,33 @@ impl<'a> Lowerer<'a> {
                 learn_lengths(t, e, &f.ret, &mut types);
             }
         }
+        // `[a, b]` is an array for a trait that a `Vec` doesn't have, and an
+        // empty one, whose items have no type, is `()`.
+        let mut args = args;
+        for ((_, a), t) in args.iter_mut().zip(&f.params[skipped..]) {
+            let RustTy::Param(name) = t else { continue };
+            let Some(RustTy::Vec(item)) =
+                types.get(name).filter(|_| f.generics.iter().any(|g| g.name == *name && g.is_array))
+            else {
+                continue;
+            };
+            let items = if let Arg::Ast(e) = a { Some(*e) } else { None };
+            match items.map(|e| &e.kind) {
+                Some(ExprKind::Array(items)) if items.is_empty() => {
+                    types.insert(name.clone(), RustTy::Unit);
+                    *a = Arg::Core(unit(span));
+                }
+                Some(ExprKind::Array(items)) => {
+                    let array = RustTy::Array(item.clone(), items.len().to_string());
+                    types.insert(name.clone(), array);
+                }
+                _ => {
+                    let e =
+                        self.error("missing-impl", span, "this Rust function takes a list only if it is written out");
+                    e.help = Some("write the items in the call, as in `[a, b]`".into());
+                }
+            }
+        }
         let filled = |t: &RustTy| self.crates.settled(&t.with(&types));
         let path = match &f.path {
             Path::Method(of, tr, name) => {

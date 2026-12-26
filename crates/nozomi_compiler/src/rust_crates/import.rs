@@ -1317,10 +1317,8 @@ impl Importer {
             },
             None => RustTy::Unit,
         };
-        // The adapter around a callback has no Rust type we can name in a result.
-        if ret.any(&|t| matches!(t, RustTy::Named(_, args) if args.iter().any(|a| matches!(a, RustTy::Fn(..))))) {
-            return Err("its result stores a callback whose Rust type can't be named".into());
-        }
+        // The type of an iterator around a callback can't be named, but its items can.
+        let ret = self.without_callbacks(&ret).ok_or("its result stores a callback whose Rust type can't be named")?;
         let text = |own: &String| {
             let bounds = open.iter().find(|o| o.0 == *own).map(|o| o.1.as_slice()).unwrap_or_default();
             texts.get(own).copied().unwrap_or_else(|| text_as(bounds, ret.mentions(own)))
@@ -1336,10 +1334,20 @@ impl Importer {
                 && !texts.contains_key(n)
                 && !is_number(n)
                 && !predicates.iter().any(|(p, _)| p.as_ref() == Some(n));
-            shaped.push(Generic { name: n.clone(), text: text(n), is_free, function });
+            let is_array =
+                bounds.iter().any(|b| bound(b).and_then(|b| b.id).is_some_and(|b| self.is_for_arrays(&scope.docs, b)));
+            shaped.push(Generic { name: n.clone(), text: text(n), is_free, function, is_array });
         }
         let generics = shaped;
         let mut bounds = Vec::new();
+        for (own, all) in &open {
+            let one = all.iter().find_map(|b| self.integer_for(&scope.docs, bound(b)?.id?));
+            if let Some(integer) = one.filter(|_| generics.iter().any(|g| g.name == *own)) {
+                let key = format!("integer {integer}");
+                self.shapes.insert(key.clone(), written_type(&RustTy::Prim(integer)));
+                bounds.push(Bound { param: own.clone(), traits: vec![key], items: vec![] });
+            }
+        }
         for g in &generics {
             if let Some(t) = &g.function {
                 let key = format!("function {}", self.shapes.len());
@@ -1373,6 +1381,43 @@ impl Importer {
         let lends = sig.has("output").map(|to| lends(&inputs, to, &scope.lifetimes)).unwrap_or_default();
         let keeps = keeps(&inputs, &scope.lifetimes);
         Ok((def, RustFn { path, params, ret, generics, is_unsafe, is_value: false, lends, keeps }))
+    }
+
+    /// The only type of number that has this trait of a crate, if there is one and
+    /// it is an integer. A `0` for such a parameter can be nothing else: rusqlite's
+    /// `row.get 0` takes a `usize` or a name.
+    fn integer_for(&mut self, docs: &Rc<Docs>, tr: Id) -> Option<String> {
+        let (docs, tr) = self.origin(docs, tr).ok().filter(|o| !STD.contains(&o.0.name.as_str()))?;
+        let implementations = ids(inner(docs.item(tr)?).1.get("implementations"));
+        let all: Vec<&Json> = implementations.iter().filter_map(|i| inner(docs.item(*i)?).1.get("for")).collect();
+        if all.iter().any(|of| of.has("generic").is_some()) {
+            return None;
+        }
+        let names = all.iter().filter_map(|of| of.get("primitive")?.str());
+        let mut numbers = names.filter(|n| crate::lower::INTS.contains(n) || n.starts_with('f'));
+        match (numbers.next(), numbers.next()) {
+            (Some(one), None) if !one.starts_with('f') => Some(one.to_string()),
+            _ => None,
+        }
+    }
+
+    /// Does an array have this trait of a crate, but not a `Vec`? rusqlite's
+    /// `Params` is such a trait.
+    fn is_for_arrays(&mut self, docs: &Rc<Docs>, tr: Id) -> bool {
+        let Some((docs, tr)) = self.origin(docs, tr).ok().filter(|o| !STD.contains(&o.0.name.as_str())) else {
+            return false;
+        };
+        let implementations = ids(docs.item(tr).and_then(|i| inner(i).1.get("implementations")));
+        let all = implementations.iter().filter_map(|i| inner(docs.item(*i)?).1.get("for"));
+        let mut has_array = false;
+        for of in all {
+            let is_vec = of.get("resolved_path").and_then(|p| p.get("path")?.str()).is_some_and(|p| p.ends_with("Vec"));
+            if is_vec || of.has("generic").is_some() {
+                return false;
+            }
+            has_array |= of.has("array").is_some();
+        }
+        has_array
     }
 
     /// The function that has this trait, if one does: regex's `Replacer` is
@@ -1519,6 +1564,23 @@ impl Importer {
         Ok(())
     }
 
+    /// A result with the items of each iterator that keeps a callback, as rusqlite's
+    /// `MappedRows` does. `None` if something else keeps one.
+    fn without_callbacks(&mut self, t: &RustTy) -> Option<RustTy> {
+        let keeps =
+            |t: &RustTy| matches!(t, RustTy::Named(_, args) if args.iter().any(|a| matches!(a, RustTy::Fn(..))));
+        if keeps(t) {
+            return self.items_of(t).map(|item| RustTy::Iter(item.boxed()));
+        }
+        match t {
+            RustTy::Option(t) => Some(RustTy::Option(self.without_callbacks(t)?.boxed())),
+            RustTy::Result(a, b) if !b.any(&keeps) => {
+                Some(RustTy::Result(self.without_callbacks(a)?.boxed(), b.clone()))
+            }
+            t => (!t.any(&keeps)).then(|| t.clone()),
+        }
+    }
+
     /// The items of an iterator that a crate declares.
     fn items_of(&mut self, t: &RustTy) -> Option<RustTy> {
         let RustTy::Named(name, args) = t else { return None };
@@ -1542,6 +1604,14 @@ impl Importer {
             for (p, t) in params.iter().zip(args) {
                 if let RustTy::Param(p) = p {
                     scope.types.insert(p.clone(), t.clone());
+                }
+            }
+            // `impl<T, F: FnMut(&Row) -> Result<T>> Iterator for Rows<F>`: the callback
+            // says what `T` is.
+            for (p, bounds) in bounds_of(imp) {
+                let Some(RustTy::Fn(_, given, _)) = scope.types.get(&p).cloned() else { continue };
+                if let Ok(Some(RustTy::Fn(_, made, _))) = self.from_bounds(&bounds, &scope) {
+                    learn(&made, &given, &mut scope.types);
                 }
             }
             let item =
@@ -2087,7 +2157,13 @@ fn add_generics(def: &mut FnDef, f: &mut RustFn, of: &RustTy, bounds: &[(String,
         // One in the type itself is what the value has: `String`.
         if !of.any(&|t| matches!(t, RustTy::Named(..)) && t.mentions(p)) {
             let text = text_as(bounds, f.ret.mentions(p));
-            f.generics.push(Generic { name: p.clone(), text, is_free: bounds.is_empty(), function: None });
+            f.generics.push(Generic {
+                name: p.clone(),
+                text,
+                is_free: bounds.is_empty(),
+                function: None,
+                is_array: false,
+            });
         }
     }
 }
@@ -2203,7 +2279,7 @@ fn keeps(inputs: &[Json], of_self: &[String]) -> Vec<(usize, usize, bool)> {
 }
 
 fn owned_generic(name: String) -> Generic {
-    Generic { name, text: TextAs::Owned, is_free: false, function: None }
+    Generic { name, text: TextAs::Owned, is_free: false, function: None, is_array: false }
 }
 
 /// What is around the `dyn Trait` of a parameter, and how text is passed for it.
@@ -2264,6 +2340,16 @@ fn numbers_in(data: &Json) -> Vec<bool> {
 fn lifetimes(data: &Json) -> usize {
     let params = data.get("generics").and_then(|g| g.get("params")).map(|p| p.items()).unwrap_or_default();
     params.iter().filter(|p| p.get("kind").is_some_and(|k| k.get("lifetime").is_some())).count()
+}
+
+/// What the parameters in `made` are, where it is the type `given`.
+fn learn(made: &RustTy, given: &RustTy, types: &mut HashMap<String, RustTy>) {
+    if let RustTy::Param(p) = made {
+        types.insert(p.clone(), given.clone());
+    }
+    for (made, given) in made.parts().into_iter().zip(given.parts()) {
+        learn(made, given, types);
+    }
 }
 
 /// Is this `impl … for Type`, and not `for &Type`?
