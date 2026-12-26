@@ -75,6 +75,30 @@ let main () : () =
 
 /// What it prints is a program too, with nothing left to add.
 #[test]
+fn it_reads_spaces_in_parentheses() {
+    let file = folder("spaces").join("main.nz");
+    let program = r##"let size ( x ) = x.len
+let sum ( (a, b) ) ( /* c */ c /* d */ ) : u32 = a + b + c
+let part ( &x ) ~( by = 2 ) ( ~d = 3 ) : usize = x.len + by + d
+
+let main () = print "#{size "a"} #{sum (1, 2) 3} #{part "a" ~by:1 ~d:2}"
+"##;
+    std::fs::write(&file, program).unwrap();
+    let expected = r##"let size ( x: &String ) : usize = x.len
+let sum ( (a, b): (u32, u32) ) ( /* c */ c: u32 /* d */ ) : u32 = a + b + c
+let part ( &x: &String ) ~( by: usize = 2 ) ( ~d:usize = 3 ) : usize = x.len + by + d
+
+let main () : () = print "#{size "a"} #{sum (1, 2) 3} #{part "a" ~by:1 ~d:2}"
+"##;
+    let written = types(&file);
+    assert_eq!(written, expected);
+
+    std::fs::write(&file, written).unwrap();
+    let (ok, text) = nozomi(&["check", &file.to_string_lossy()]);
+    assert!(ok, "{text}");
+}
+
+#[test]
 fn its_output_is_the_same_program() {
     let folder = folder("programs");
     let files = std::fs::read_dir(root().join("tests/programs")).unwrap().map(|f| f.unwrap().path());

@@ -51,28 +51,41 @@ fn has_type(source: &str, name_end: usize) -> bool {
 
 /// `name` or `&name` becomes `(name: T)`.
 pub fn parameter(source: &str, at: Range<usize>, ty: &str) -> Option<Edit> {
-    let before = source[..at.start].trim_end_matches("&mut ").trim_end_matches('&');
+    let before = before_borrow(&source[..at.start]);
+
+    if !without_spaces(before).ends_with('(') {
+        return Some((before.len()..at.end, format!("({}: {ty})", &source[at])));
+    }
 
     // In `let add n : u32 =` it is the type of the result.
-    if before.ends_with('(') && has_type(source, at.end) {
-        return None;
-    }
+    (!has_type(source, at.end)).then(|| (at.end..at.end, format!(": {ty}")))
+}
 
-    if before.ends_with('(') && source[at.end..].starts_with(')') {
-        return Some((at.end..at.end, format!(": {ty}")));
-    }
+/// Leaves out the `&` or `&mut` at the end.
+fn before_borrow(text: &str) -> &str {
+    let end = text.trim_end();
+    let end = end.strip_suffix("mut").map_or(end, str::trim_end);
+    end.strip_suffix('&').unwrap_or(text)
+}
 
-    Some((before.len()..at.end, format!("({}: {ty})", &source[at])))
+/// Leaves out the spaces and `/* … */` at the end.
+fn without_spaces(text: &str) -> &str {
+    let text = text.trim_end();
+
+    match text.strip_suffix("*/").and_then(|comment| comment.rfind("/*")) {
+        Some(start) => without_spaces(&text[..start]),
+        None => text,
+    }
 }
 
 /// `~name` and `~(name = 1)` become `~(name: T)` and `~(name: T = 1)`.
 pub fn label(source: &str, at: Range<usize>, ty: &str) -> Option<Edit> {
     let written = &source[at.clone()];
-    let name = written.trim_start_matches(['(', '~']);
+    let name = written.trim_start_matches(|c: char| c == '(' || c == '~' || c.is_whitespace());
     let start = at.end - name.len();
     let end = start + name.find(|c: char| !c.is_alphanumeric() && c != '_').unwrap_or(name.len());
 
-    if source[..start].ends_with('(') && has_type(source, end) {
+    if start == end || written.contains('(') && has_type(source, end) {
         None
     } else if written.contains('(') {
         Some((end..end, format!(": {ty}")))
