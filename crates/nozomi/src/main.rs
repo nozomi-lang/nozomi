@@ -92,7 +92,7 @@ nozomi lint <file.nz>           the same, but a warning fails too: --pedantic
 nozomi fix <file.nz>            make the fixes that need no decision
 nozomi explain <code>           explain an error, such as `use-after-move`:
                                 --last explains the last one you got
-nozomi guide                    how to write Nozomi, for an AI: a name, such as
+nozomi guide                    the whole language, for an AI: a name, such as
                                 `Json`, shows a module of the library
 nozomi types <file.nz>          show the file with every type written out
 nozomi interface <file.nz>      show a draft of its `.nzi`, with `_` for what

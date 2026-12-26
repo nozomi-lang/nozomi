@@ -1,16 +1,16 @@
-//! `nozomi guide`: how to write Nozomi, for an AI that hasn't seen it before.
+//! `nozomi guide`: the whole language, for an AI that hasn't seen it before.
 //! `nozomi guide Json` shows a library module.
 
 use nozomi_compiler::link;
 use std::process::ExitCode;
 
-const GUIDE: &str = include_str!("../../../skills/nozomi/SKILL.md");
+const GUIDE: &str = include_str!("../../../docs/language.md");
 
 pub fn command(args: &[String]) -> ExitCode {
     match args {
         [] => {
-            let (_, text) = GUIDE[4..].split_once("---\n").unwrap();
-            println!("{}", text.trim());
+            // GitHub has no colours for Nozomi, so the page says that it is F#.
+            println!("{}", GUIDE.trim().replace("```fsharp", "```nozomi"));
             ExitCode::SUCCESS
         }
         [module] => match link::library_types(module) {

@@ -1,0 +1,19 @@
+# Examples
+
+Each is a whole program, and the tests run them all. Start one with
+`nozomi run examples/orders.nz`.
+
+| Program | What it shows |
+| --- | --- |
+| [`departures.nz`](departures.nz) | Enums, structs and `match` |
+| [`orders.nz`](orders.nz) | One problem, solved with a loop and with a chain |
+| [`errors.nz`](errors.nz) | Errors as values, with `try` and `fail` |
+| [`calculator.nz`](calculator.nz) | A small language: a lexer, a parser and an interpreter, with scopes that borrow each other |
+| [`primes.nz`](primes.nz) | A loop on every core with `par for` |
+| [`wordcount.nz`](wordcount.nz) | A command-line tool in ten lines: `nozomi run examples/wordcount.nz LICENSE --top 5` |
+| [`todos.nz`](todos.nz) | Searches a folder: `nozomi run examples/todos.nz src` |
+| [`git_lines.nz`](git_lines.nz) | Runs another program and reads what it prints: `nozomi run examples/git_lines.nz .` |
+| [`ids`](ids) | A package that uses a Rust crate, `regex` |
+
+There is more to read in [`benches`](../benches), where most programs have a twin in Rust,
+and in the [standard library](../std).

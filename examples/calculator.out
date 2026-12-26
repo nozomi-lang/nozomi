@@ -1,0 +1,6 @@
+1 + 2 * 3 = 7
+(1 + 2) * 3 = 9
+let x = 3 in let y = x + 1 in x * y = 12
+2 * (3 + : EndTooEarly
+speed * 2: UnknownName "speed"
+1 / (2 - 2): DivisionByZero

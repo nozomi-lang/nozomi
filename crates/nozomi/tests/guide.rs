@@ -1,5 +1,6 @@
-//! Every example in the guide for AI is right: it has no error or warning, is
-//! formatted, and prints the text that follows it.
+//! Every example in `docs/language.md`, which `nozomi guide` prints, is right: it has
+//! no error or warning, is formatted, and prints the text that follows it. Those in
+//! `docs/ownership.md` print theirs too, also when it is an error.
 
 use std::io::Write;
 use std::path::Path;
@@ -56,6 +57,34 @@ fn every_example_works() {
     }
 
     assert!(programs >= 9);
+}
+
+#[test]
+fn the_page_about_ownership_is_right() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ownership");
+    std::fs::create_dir_all(&folder).unwrap();
+    let page = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/ownership.md")).unwrap();
+    let blocks = blocks(&page);
+    let mut last = String::new();
+    let mut programs = 0;
+
+    for (i, (kind, code)) in blocks.iter().enumerate() {
+        let Some(name) = kind.strip_prefix("fsharp ") else {
+            // A part of what `nozomi types` says about the program before it.
+            assert!(*kind != "fsharp" || nozomi(&["types", &last]).1.contains(code), "{code}");
+            continue;
+        };
+
+        last = folder.join(name).to_str().unwrap().to_string();
+        std::fs::write(&last, format!("{code}\n")).unwrap();
+        let shown = nozomi(&["run", &last]).1.replace(&last, name);
+        // The page leaves out how to learn more.
+        let shown = shown.split("  = run `nozomi explain").next().unwrap();
+        assert_eq!(blocks[i + 1], ("text", shown.trim_end()), "{name}");
+        programs += 1;
+    }
+
+    assert_eq!(programs, 10);
 }
 
 #[test]

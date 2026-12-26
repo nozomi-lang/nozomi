@@ -12,6 +12,7 @@
 <p align="center">
   <a href="#install">Install</a> ·
   <a href="docs/tour.md">Tour</a> ·
+  <a href="docs/language.md">Language</a> ·
   <a href="examples">Examples</a> ·
   <a href="docs">Docs</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
@@ -177,7 +178,15 @@ from.
 - The standard library is Nozomi all the way down to [`Vector`](std/core/vector.nz) and the
   [hash map](std/core/map.nz). Open one: they are short.
 
-Take [the tour](docs/tour.md) to see it all.
+Take [the tour](docs/tour.md) for a first look, or read [the whole language](docs/language.md)
+on one page.
+
+## How does it work?
+
+- [Memory safety without lifetimes](docs/ownership.md): what the compiler finds out by
+  itself, what it refuses, and what that costs.
+- [How the compiler works](ARCHITECTURE.md): the way of a program from text to machine code.
+- [`calculator.nz`](examples/calculator.nz): a lexer, a parser and an interpreter in one file.
 
 ## Install
 
@@ -264,7 +273,7 @@ compiler.
 | [`crates/nozomi_syntax`](crates/nozomi_syntax) | Tokens, indentation, the parser and the formatter |
 | [`crates/nozomi_compiler`](crates/nozomi_compiler) | The type checker, interpreter and Rust backend |
 | [`crates/nozomi`](crates/nozomi) | The `nozomi` command and the language server |
-| [`docs`](docs) | More about the commands and Rust crates |
+| [`docs`](docs) | The language, how ownership works, the commands, packages and Rust crates |
 | [`std`](std) | The standard library: `.nz` is the code, `.nzi` its public types and docs |
 | [`editors`](editors) | Extensions for VS Code and Zed, and a tree-sitter grammar |
 | [`examples`](examples), [`comparisons`](comparisons) | Programs to read, alone and next to other languages |

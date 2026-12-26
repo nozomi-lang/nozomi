@@ -1,0 +1,147 @@
+/// A small language, from its text to its value: whole numbers, `+ - * /`, parentheses,
+/// and names, as in `let x = 3 in x * x`.
+enum Token deriving Eq, Debug
+  | Number i64
+  | Word String
+  | Symbol char
+
+enum Expr
+  | Number i64
+  | Name String
+  | Binary Expr char Expr
+  | Let { name: String, value: Expr, body: Expr }
+
+enum Problem deriving Debug
+  | Unexpected Token
+  | EndTooEarly
+  | UnknownName String
+  | DivisionByZero
+
+let read_tokens (source: &String) : Vector<Token> =
+  let mut spaced = String.new
+
+  for c in source.chars
+    if c.is_alphanumeric then spaced.push c else spaced.push_str " #{c} "
+
+  spaced.words.map fun word ->
+    match word.parse with
+      | Ok number -> Token.Number number
+      | Err _ when "+-*/()=".contains word -> Token.Symbol word.chars.first.unwrap
+      | Err _ -> Token.Word word
+
+struct Parser
+  /// What is still to be read, with the next one last.
+  rest: Vector<Token>
+
+impl Parser
+  let next &mut self = self.rest.pop.ok_or Problem.EndTooEarly
+
+  /// Reads the next token if it is one of these symbols.
+  let symbol &mut self (wanted: &String) =
+    let Some (.Symbol c) = self.rest.last else return None
+    return None if !(wanted.contains "#{c}")
+    let symbol = c
+    _ = self.rest.pop
+    Some symbol
+
+  let expect &mut self (wanted: Token) : Result<(), Problem> =
+    let found = try self.next
+    if found == wanted then Ok () else Err (.Unexpected found)
+
+  let expr &mut self : Result<Expr, Problem> =
+    let mut left = try self.product
+
+    while true
+      let Some symbol = self.symbol "+-" else break
+      left = .Binary left symbol (try self.product)
+
+    Ok left
+
+  let product &mut self : Result<Expr, Problem> =
+    let mut left = try self.atom
+
+    while true
+      let Some symbol = self.symbol "*/" else break
+      left = .Binary left symbol (try self.atom)
+
+    Ok left
+
+  let atom &mut self : Result<Expr, Problem> =
+    match try self.next with
+      | .Number n -> Ok (.Number n)
+      | .Word "let" -> self.let_in
+      | .Word name -> Ok (.Name name)
+      | .Symbol '(' ->
+        let inside = try self.expr
+        try self.expect (.Symbol ')')
+        Ok inside
+      | other -> Err (.Unexpected other)
+
+  /// `let name = value in body`, after its `let`.
+  let let_in &mut self : Result<Expr, Problem> =
+    let name =
+      match try self.next with
+        | .Word name -> name
+        | other -> fail .Unexpected other
+
+    try self.expect (.Symbol '=')
+    let value = try self.expr
+    try self.expect (.Word "in")
+    Ok (.Let { name, value, body: try self.expr })
+
+let parse source : Result<Expr, Problem> =
+  let mut rest = read_tokens source
+  rest.reverse
+  let mut parser = Parser { rest }
+  let expr = try parser.expr
+
+  match parser.rest.pop with
+    | Some token -> Err (.Unexpected token)
+    | None -> Ok expr
+
+/// The names that an expression can use. Each `let` borrows the scope around it.
+enum Scope
+  | Empty
+  | With { name: &String, value: i64, outer: &Scope }
+
+let find (scope: &Scope) (wanted: &String) : i64? =
+  match scope with
+    | .Empty -> None
+    | .With { name, value, outer } -> if name == wanted then Some value else find outer wanted
+
+let evaluate (expr: &Expr) (scope: &Scope) : Result<i64, Problem> =
+  match expr with
+    | .Number n -> Ok n
+    | .Name name -> find scope name |> .ok_or (.UnknownName name.clone)
+    | .Let { name, value, body } ->
+      let value = try evaluate value scope
+      let inside: Scope = .With { name, value, outer: scope }
+      evaluate body inside
+    | .Binary left symbol right ->
+      let a = try evaluate left scope
+      let b = try evaluate right scope
+
+      match symbol with
+        | '+' -> Ok (a + b)
+        | '-' -> Ok (a - b)
+        | '*' -> Ok (a * b)
+        | _ -> if b == 0 then Err .DivisionByZero else Ok (a / b)
+
+let run source : Result<i64, Problem> =
+  let expr = try parse source
+  evaluate expr Scope.Empty
+
+let main () =
+  let sources = [
+    "1 + 2 * 3",
+    "(1 + 2) * 3",
+    "let x = 3 in let y = x + 1 in x * y",
+    "2 * (3 + ",
+    "speed * 2",
+    "1 / (2 - 2)",
+  ]
+
+  for source in sources
+    match run source with
+      | Ok value -> print "#{source} = #{value}"
+      | Err problem -> print "#{source}: #{problem:?}"

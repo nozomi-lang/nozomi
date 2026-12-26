@@ -11,7 +11,7 @@
 | `nozomi lint file.nz` | The same, but a warning fails too, for CI. `--pedantic` adds stricter ones |
 | `nozomi fix file.nz` | Makes the fixes that need no decision, for errors and warnings. With the main file of a program, in its modules too. The files must be committed, or add `--allow-dirty` |
 | `nozomi explain code` | Explains an error or a warning, such as `use-after-move`. `--last` takes the last one |
-| `nozomi guide` | Teaches Nozomi to an AI. It is also a [skill](../skills/nozomi/SKILL.md) |
+| `nozomi guide` | Prints [the whole language](language.md) on one page, for an AI. There is a [skill](../skills/nozomi/SKILL.md) that uses it |
 | `nozomi types file.nz` | Shows the file with every type written out |
 | `nozomi interface file.nz` | Shows a draft of a module's `.nzi`, with `_` where the code doesn't say the type |
 | `nozomi fmt file.nz` | Formats a file |
