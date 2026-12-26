@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="188" viewBox="0 0 760 188" role="img">
+  <title>Work out checksums of a file, and make it smaller: Nozomi 200.0 ms, Rust 193.5 ms, Go 204.0 ms, Python 10108.3 ms, C++ 197.5 ms</title>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14">
+    <text x="0" y="15" fill="#F8FAFC" font-weight="600">Nozomi</text>
+    <path d="M140 0h6.5a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-6.5z" fill="#649FE3"/>
+    <text x="158.5" y="15" fill="#F8FAFC" font-weight="600">200.0 ms</text>
+    <text x="0" y="46" fill="#9FB0C6" font-size="12">same steps</text>
+    <text x="0" y="71" fill="#9FB0C6">Rust</text>
+    <path d="M140 56h6.1a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-6.1z" fill="#5F708C"/>
+    <text x="158.1" y="71" fill="#9FB0C6">193.5 ms</text>
+    <text x="0" y="99" fill="#9FB0C6">Go</text>
+    <path d="M140 84h6.7a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-6.7z" fill="#5F708C"/>
+    <text x="158.7" y="99" fill="#9FB0C6">204.0 ms</text>
+    <text x="0" y="127" fill="#9FB0C6">Python</text>
+    <path d="M140 112h526.0a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-526.0z" fill="#5F708C"/>
+    <text x="678.0" y="127" fill="#9FB0C6">10108.3 ms</text>
+    <text x="0" y="158" fill="#9FB0C6" font-size="12">unsafe</text>
+    <text x="0" y="183" fill="#9FB0C6">C++</text>
+    <path d="M140 168h6.4a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-6.4z" fill="#5F708C"/>
+    <text x="158.4" y="183" fill="#9FB0C6">197.5 ms</text>
+  </g>
+</svg>

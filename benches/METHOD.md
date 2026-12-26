@@ -79,6 +79,23 @@ program. Nozomi does, in every race.
 
 A plain Rust program is built in two ways, and we count the faster one.
 
+## Why Some Races Are Far Apart
+
+Nozomi's programs become Rust code, so a plain loop takes about as long in both. A large
+difference comes from the library, and mostly from two choices:
+
+- **Maps.** Rust's `HashMap` uses a hash function (SipHash) that was made to resist somebody who
+  sends keys that all land in the same place. It is slow for short keys. Nozomi's `Map` uses a
+  faster one, with a start value that is different in each run. That makes such an attack harder,
+  but it promises less than SipHash. Nozomi's `Map` also keeps its entries in one row, which
+  helps a loop over all of them.
+- **Small pieces of memory.** Nozomi's programs keep small blocks that they freed and use them
+  again. Plain Rust and C++ ask the system each time, and on macOS that takes a while. The memory
+  that Nozomi keeps doesn't go back to the system before the program ends.
+
+A Rust program can have both with a crate, and is then about as fast. That is why the
+`Maps` say little about the two languages, and more about what each comes with.
+
 ## What Else Is in the File
 
 The memory is the most that a program had at one moment. The size of a program is given if it

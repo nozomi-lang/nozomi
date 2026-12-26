@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="188" viewBox="0 0 760 188" role="img">
+  <title>Add up the sales in a CSV file: Nozomi 31.7 ms, Rust 17.5 ms, Go 33.5 ms, Python 190.8 ms, C++ 20.9 ms</title>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14">
+    <text x="0" y="15" fill="#0F172A" font-weight="600">Nozomi</text>
+    <path d="M140 0h84.1a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-84.1z" fill="#2E5A94"/>
+    <text x="236.1" y="15" fill="#0F172A" font-weight="600">31.7 ms</text>
+    <text x="0" y="46" fill="#52617A" font-size="12">own style</text>
+    <text x="0" y="71" fill="#52617A">Rust</text>
+    <path d="M140 56h44.5a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-44.5z" fill="#8594A8"/>
+    <text x="196.5" y="71" fill="#52617A">17.5 ms</text>
+    <text x="0" y="99" fill="#52617A">Go</text>
+    <path d="M140 84h88.9a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-88.9z" fill="#8594A8"/>
+    <text x="240.9" y="99" fill="#52617A">33.5 ms</text>
+    <text x="0" y="127" fill="#52617A">Python</text>
+    <path d="M140 112h526.0a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-526.0z" fill="#8594A8"/>
+    <text x="678.0" y="127" fill="#52617A">190.8 ms</text>
+    <text x="0" y="158" fill="#52617A" font-size="12">unsafe</text>
+    <text x="0" y="183" fill="#52617A">C++</text>
+    <path d="M140 168h54.2a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-54.2z" fill="#8594A8"/>
+    <text x="206.2" y="183" fill="#52617A">20.9 ms</text>
+  </g>
+</svg>

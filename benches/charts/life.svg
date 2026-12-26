@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="76" viewBox="0 0 760 76" role="img">
+  <title>Play the Game of Life: Nozomi 20.4 ms, Rust 18.1 ms</title>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14">
+    <text x="0" y="15" fill="#0F172A" font-weight="600">Nozomi</text>
+    <path d="M140 0h526.0a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-526.0z" fill="#2E5A94"/>
+    <text x="678.0" y="15" fill="#0F172A" font-weight="600">20.4 ms</text>
+    <text x="0" y="46" fill="#52617A" font-size="12">same steps</text>
+    <text x="0" y="71" fill="#52617A">Rust</text>
+    <path d="M140 56h466.3a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-466.3z" fill="#8594A8"/>
+    <text x="618.3" y="71" fill="#52617A">18.1 ms</text>
+  </g>
+</svg>
