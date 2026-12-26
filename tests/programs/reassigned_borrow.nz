@@ -1,0 +1,23 @@
+/// A name for a borrowed Vector that later borrows another one.
+let main () =
+  let short: Vector<u32> = [1]
+  let long: Vector<u32> = [2, 3, 4]
+  let mut list = &short
+  print list[0]
+  list = &long
+  print "#{list[0]} #{list[2]}"
+
+  for i in 0..list.len
+    print list[i]
+
+  let mut other = &long
+  let mut sum: u32 = 0
+  let rounds: u32 = 2
+
+  for _ in 0..rounds
+    for i in 0..other.len
+      sum += other[i]
+
+    other = &short
+
+  print sum

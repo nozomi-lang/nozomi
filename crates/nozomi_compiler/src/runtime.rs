@@ -1033,6 +1033,25 @@ stops! { fn no_item(at: &str) { trap("this pool has no item with this id", at) }
 pub fn at<'a, T>(v: &'a [T], i: usize, at: &str) -> &'a T { &v[index(i, v.len(), at)] }
 #[inline(always)]
 pub fn at_mut<'a, T>(v: &'a mut Vector<T>, i: usize, at: &str) -> &'a mut T { let i = index(i, v.len(), at); &mut v[i] }
+/// An index that is always inside, which `ranges.rs` finds. A build with
+/// `--debug` checks that, as `fits!` does.
+#[inline(always)]
+pub fn inside<'a, T>(v: &'a [T], i: usize, at: &str) -> &'a T {
+    if cfg!(debug_assertions) && i >= v.len() { wrong_proof(i, v.len(), at) }
+    // SAFETY: `i` is less than the length.
+    unsafe { &*v.as_ptr().add(i) }
+}
+#[inline(always)]
+pub fn inside_mut<'a, T>(v: &'a mut Vector<T>, i: usize, at: &str) -> &'a mut T {
+    if cfg!(debug_assertions) && i >= v.len() { wrong_proof(i, v.len(), at) }
+    // SAFETY: `i` is less than the length.
+    unsafe { &mut *v.as_mut_ptr().add(i) }
+}
+stops! {
+    fn wrong_proof(i: usize, len: usize, at: &str) {
+        trap(&format!("a bug in the compiler: index {i} is out of bounds for length {len}"), at)
+    }
+}
 pub fn vector_insert<T>(v: &mut Vector<T>, i: usize, x: T, at: &str) {
     if i > v.len() { trap(&format!("insert index {i} is out of bounds for length {}", v.len()), at) }
     super::vector_insert(v, i, x)

@@ -1,0 +1,94 @@
+/// Indexes that are always inside their Vector, which the compiler can leave
+/// unchecked, next to ones that it must check. A debug build stops if it left
+/// out a check that was needed.
+struct Shelf
+  sizes: Vector<u32>
+  moved: usize
+
+impl Shelf
+  let widen &mut self =
+    for i in 0..self.sizes.len
+      self.sizes[i] += 1
+      self.moved += 1
+
+  /// Takes one away in each round, so the later places are gone.
+  let shrink &mut self =
+    let mut seen: u32 = 0
+
+    for i in 0..self.sizes.len
+      break if i >= self.sizes.len
+      seen += self.sizes[i]
+      _ = self.sizes.pop
+
+    seen
+
+let total (xs: &Vector<u32>) =
+  let mut sum: u32 = 0
+  let mut i = 0
+
+  while i < xs.len
+    sum += xs[i]
+    i += 1
+
+  sum
+
+let dot (a: &Vector<u32>) (b: &Vector<u32>) =
+  assert a.len == b.len
+  let mut sum: u32 = 0
+
+  for i in 0..a.len
+    sum += a[i] * b[i]
+
+  sum
+
+let main () =
+  let mut xs: Vector<u32> = [3, 1, 4, 1, 5]
+  print "#{total &xs} #{dot &xs &xs}"
+
+  // Backwards, and with a neighbour.
+  let mut i = xs.len
+
+  while i > 0
+    i -= 1
+    xs[i] += u32.truncate_from i
+
+  for i in 1..xs.len
+    xs[i] += xs[i - 1]
+
+  for i in 0..xs.len - 1
+    xs[i] = xs[i + 1] - xs[i]
+
+  print "#{xs:?}"
+
+  // As long as another one, until that changes.
+  let mut copy = Vector.filled xs.len 0
+
+  for i in 0..xs.len
+    copy[i] = xs[xs.len - 1 - i]
+
+  xs.push 9
+
+  for i in 0..xs.len
+    if i < copy.len then copy[i] += xs[i]
+
+  print "#{copy:?}"
+
+  // Round and round, and in a part.
+  let turns: usize = 7
+  let part = &xs[1..4]
+
+  for i in 0..turns
+    print "#{part[i % part.len]} #{xs[i.min (xs.len - 1)]}"
+
+  let mut shelf = Shelf { sizes: xs, moved: 0 }
+  shelf.widen
+  print "#{shelf.sizes:?} #{shelf.moved} #{shelf.shrink} #{shelf.sizes:?}"
+
+  // A length that was read before a change is no bound any more.
+  let n = shelf.sizes.len
+  shelf.widen
+  print shelf.sizes[n - 1]
+  let empty: Vector<u32> = []
+
+  for i in 0..empty.len
+    print empty[i]

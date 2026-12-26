@@ -12,8 +12,11 @@
 //!
 //! A loop is read twice: first as if the names it changes could be anything,
 //! and then with what that leaves for the start of each round.
+//!
+//! On the way, `lengths.rs` finds the indices that are inside their Vector.
 
 mod chains;
+mod lengths;
 
 use crate::ast::BinOp;
 use crate::check::INTS;
@@ -44,6 +47,7 @@ pub fn prove(program: &mut Program) {
         };
         p.value(&mut f.body, &mut State::default());
         chains::prove(&mut f.body, &p.names);
+        program.reassigned.extend(p.names.reassigned);
     }
 }
 
@@ -99,6 +103,7 @@ fn arith(op: BinOp, a: Range, b: Range) -> Option<Range> {
 struct State {
     /// A name that isn't here can be anything that fits its type.
     ranges: HashMap<String, Range>,
+    facts: lengths::Facts,
     /// The program never gets here.
     is_over: bool,
 }
@@ -114,6 +119,7 @@ impl State {
                 *r = (r.0.min(o.0), r.1.max(o.1));
                 true
             });
+            self.facts.join(&other.facts);
         }
     }
     fn set(&mut self, name: &str, r: Option<Range>) {
@@ -122,10 +128,24 @@ impl State {
             None => drop(self.ranges.remove(name)),
         }
     }
-    fn forget(&mut self, names: &HashSet<String>) {
-        if !names.is_empty() {
-            self.ranges.retain(|name, _| !names.contains(name));
+    fn forget(&mut self, changed: &Names) {
+        if !changed.assigned.is_empty() {
+            self.ranges.retain(|name, _| !changed.assigned.contains(name));
+            self.facts.forget(&changed.assigned);
         }
+
+        self.facts.end(&changed.lists);
+    }
+    /// The same for a loop: what is known at the start of each round.
+    fn forget_in_loop(&mut self, changed: &Names) {
+        self.ranges.retain(|name, _| !changed.assigned.contains(name));
+        self.facts.forget(&changed.raised);
+        self.facts.end(&changed.lists);
+    }
+    fn rebind(&mut self, name: &str) {
+        self.set(name, None);
+        self.facts.forget_name(name);
+        self.facts.end_list(name);
     }
     fn over(&mut self) -> Option<Range> {
         self.is_over = true;
@@ -139,6 +159,15 @@ struct Names {
     assigned: HashSet<String>,
     /// Changed through a `&mut` or inside a closure, so at any time.
     shared: HashSet<String>,
+    /// The assigned ones, without those that something is only taken from. A
+    /// number that was small enough still is after that.
+    raised: HashSet<String>,
+    /// The places whose lists may get another length, see `lengths.rs`.
+    lists: HashSet<String>,
+    /// The places that a raw pointer leads to. No borrow says when it is used.
+    addresses: HashSet<String>,
+    /// The borrows of a Vector that change to one of another Vector.
+    reassigned: HashSet<String>,
 }
 
 impl Names {
@@ -153,15 +182,37 @@ impl Names {
             if let Kind::Local(name) = &root.kind {
                 let names = if is_shared { &mut self.shared } else { &mut self.assigned };
                 names.insert(name.clone());
+
+                if matches!(&place.ty, Ty::Ref(t) if matches!(**t, Ty::Vector(_))) {
+                    self.reassigned.insert(name.clone());
+                }
+
+                return Some(name.clone());
             }
+
+            None
         };
 
         match &e.kind {
-            Kind::RefMut(place) => change(place, true),
+            Kind::RefMut(place) => {
+                change(place, true);
+                self.lists.extend(lengths::changed(place));
+            }
+            Kind::Move(place) => self.lists.extend(lengths::changed(place)),
+            Kind::Std("ptr.from_mut" | "ptr.from_ref" | "ptr.place_mut" | "ptr.place", xs) => {
+                self.addresses.extend(lengths::changed(&xs[0]));
+            }
             Kind::Block(stmts, _) => {
                 for s in stmts {
-                    if let Stmt::Assign(place, _) | Stmt::Update(place, ..) = s {
-                        change(place, in_closure);
+                    let (Stmt::Assign(place, _) | Stmt::Update(place, ..)) = s else { continue };
+                    let name = change(place, in_closure);
+                    self.lists.extend(lengths::changed(place));
+
+                    // `n -= x` stops the program if `n` would get below 0.
+                    let is_lowered = matches!(s, Stmt::Update(_, BinOp::Sub, x, ..) if is_unsigned(&x.ty));
+
+                    if !is_lowered {
+                        self.raised.extend(name);
                     }
                 }
             }
@@ -170,6 +221,10 @@ impl Names {
 
         let in_closure = in_closure || matches!(e.kind, Kind::Closure { .. } | Kind::Scope(..));
         e.parts(&mut |x| self.read(x, in_closure));
+    }
+
+    fn has_address(&self, list: &str) -> bool {
+        self.addresses.iter().any(|place| lengths::is_related(place, list))
     }
 }
 
@@ -200,7 +255,19 @@ impl Prover<'_> {
         let found = match &mut e.kind {
             Kind::Int(n) => n.to_string().parse().ok().map(|n| (n, n)),
             Kind::Local(name) => st.ranges.get(name).copied(),
-            Kind::Copy(x) | Kind::Move(x) | Kind::Ref(x) | Kind::Deref(x) => self.value(x, st),
+            Kind::Copy(x) | Kind::Ref(x) | Kind::Deref(x) => self.value(x, st),
+            Kind::Move(x) | Kind::RefMut(x) => {
+                let found = self.value(x, st);
+                end_lists(x, st);
+                found
+            }
+            Kind::Index(_, index) => {
+                lengths::checked_index(index);
+                self.operands(e, st);
+                let Kind::Index(list, index) = &mut e.kind else { unreachable!() };
+                self.settle_index(list, index, st);
+                None
+            }
             Kind::Arith(op, a, b, fits) => {
                 let (a, b) = (self.value(a, st), self.value(b, st));
                 let found = a.zip(b).and_then(|(a, b)| arith(*op, a, b));
@@ -299,10 +366,18 @@ impl Prover<'_> {
                 let mut inside = State::default();
                 let is_fixed = |name: &String| !self.names.assigned.contains(name);
                 inside.ranges = st.ranges.iter().filter(|r| is_fixed(r.0)).map(|(n, r)| (n.clone(), *r)).collect();
+                inside.facts = st.facts.clone();
+                inside.facts.forget(&self.names.assigned);
+                inside.facts.end(&self.names.lists);
                 let (loops, added) = (std::mem::take(&mut self.loops), std::mem::take(&mut self.added));
                 let returns = self.returns.take();
                 self.value(body, &mut inside);
                 (self.loops, self.added, self.returns) = (loops, added, returns);
+
+                // It has what it changes from here on.
+                let mut changed = Names::default();
+                changed.read(body, false);
+                st.facts.end(&changed.lists);
                 None
             }
             Kind::Inline(body) => {
@@ -330,6 +405,12 @@ impl Prover<'_> {
                 st.over()
             }
             _ => {
+                match &e.kind {
+                    Kind::InRust { name, .. } => st.rebind(name),
+                    Kind::Keeping(values, _) => values.iter().for_each(|v| st.rebind(&v.0)),
+                    _ => {}
+                }
+
                 self.operands(e, st);
                 None
             }
@@ -348,20 +429,20 @@ impl Prover<'_> {
         e.parts(&mut |x| {
             count += 1;
 
-            if !self.names.assigned.is_empty() {
+            if !self.names.assigned.is_empty() || !self.names.lists.is_empty() {
                 changed.read(x, false);
             }
         });
 
         if count < 2 {
-            changed.assigned.clear();
+            changed = Names::default();
         }
 
         e.parts(&mut |x| {
-            st.forget(&changed.assigned);
+            st.forget(&changed);
             self.value(x, st);
         });
-        st.forget(&changed.assigned);
+        st.forget(&changed);
     }
 
     /// `fits` becomes true if `op` needs no check. What it gives then.
@@ -392,7 +473,15 @@ impl Prover<'_> {
                     self.value(e, &mut st.clone());
                 }
 
+                let rooms = self.rooms(value, st);
                 bind(pat, st);
+
+                if let Pat::Bind(name, ty, _) = pat {
+                    match ty {
+                        Ty::Int(_) => self.set_rooms(name, rooms, st),
+                        _ => self.learn_length(name, value, st),
+                    }
+                }
 
                 if let Pat::Bind(name, Ty::Int(_), _) = pat {
                     for upper in [false, true] {
@@ -406,21 +495,29 @@ impl Prover<'_> {
             }
             Stmt::Assign(place, value) => {
                 let found = self.value(value, st);
+                let rooms = self.rooms(value, st);
                 self.value(place, st);
+                end_lists(place, st);
 
                 if let (Kind::Local(name), Ty::Int(_)) = (&place.kind, &place.ty) {
                     self.set(name, found, st);
+                    self.set_rooms(name, rooms, st);
                     self.added.insert(name.clone(), None);
                 }
             }
             Stmt::Update(place, op, value, _, fits) => {
                 let by = self.value(value, st);
                 let before = self.value(place, st);
+                let rooms = before
+                    .zip(by)
+                    .map(|(a, b)| lengths::rooms_after(*op, (self.rooms(place, st), a), (self.rooms(value, st), b)));
                 let found = before.zip(by).and_then(|(a, b)| arith(*op, a, b));
                 let found = self.settle(*op, found, range_of(&place.ty), fits);
+                end_lists(place, st);
 
                 if let (Kind::Local(name), Ty::Int(_)) = (&place.kind, &place.ty) {
                     self.set(name, found, st);
+                    self.set_rooms(name, rooms.unwrap_or_default(), st);
 
                     let by = match op {
                         BinOp::Add => by,
@@ -436,7 +533,7 @@ impl Prover<'_> {
                 let mut changed = Names::default();
                 changed.read(test, false);
                 changed.read(body, false);
-                self.repeat(st, changed.assigned, None, &mut |p, st| {
+                self.repeat(st, changed, None, &mut |p, st| {
                     p.value(test, st);
                     let mut done = st.clone();
                     p.learn(test, false, &mut done);
@@ -493,12 +590,15 @@ impl Prover<'_> {
     }
 
     fn for_loop(&mut self, pat: &mut Pat, iter: &mut Iter, body: &mut Expr, st: &mut State) {
+        let mut rooms = lengths::Rooms::new();
         let (item, times) = match iter {
             Iter::Range(a, b, inclusive) => {
                 let width = self.offset(a, false).zip(self.offset(b, true)).and_then(|((x, lo), (y, hi))| {
                     (x == y).then_some(hi.checked_sub(lo)?.checked_add(i128::from(*inclusive))?.max(0))
                 });
-                let (a, b) = (self.value(a, st), self.value(b, st));
+                let (a, last) = (self.value(a, st), b);
+                let b = self.value(last, st);
+                rooms = lengths::shifted(self.rooms(last, st), i128::from(!*inclusive));
                 let end = b.map(|b| if *inclusive { b.1 } else { b.1 - 1 });
                 let item = a.zip(end).map(|(a, end)| (a.0, end)).filter(|r| r.0 <= r.1);
                 (item, width.or_else(|| item.map(|r| r.1 - r.0 + 1)))
@@ -517,12 +617,15 @@ impl Prover<'_> {
 
         let mut changed = Names::default();
         changed.read(body, false);
-        self.repeat(st, changed.assigned, times, &mut |p, st| {
+        // They were found before the first round.
+        rooms.retain(|(list, _)| !changed.lists.iter().any(|c| lengths::is_related(c, list)));
+        self.repeat(st, changed, times, &mut |p, st| {
             let done = st.clone();
             bind(pat, st);
 
             if let Pat::Bind(name, Ty::Int(_), _) = pat {
                 p.set(name, item, st);
+                p.set_rooms(name, rooms.clone(), st);
             }
 
             p.value(body, st);
@@ -535,14 +638,14 @@ impl Prover<'_> {
     fn repeat(
         &mut self,
         st: &mut State,
-        changed: HashSet<String>,
+        changed: Names,
         times: Option<i128>,
         round: &mut dyn FnMut(&mut Self, &mut State) -> State,
     ) {
         let around = std::mem::take(&mut self.added);
         let returned = self.returns.as_ref().map_or(0, Vec::len);
         let mut start = st.clone();
-        start.forget(&changed);
+        start.forget_in_loop(&changed);
         let (end, mut after) = self.round(&start, round);
         // Each round starts with what stood before the loop, or with what the
         // round before it left.
@@ -550,7 +653,7 @@ impl Prover<'_> {
         known.join(end);
         let total = |by: Option<Range>| by.zip(times).and_then(|(by, times)| arith(BinOp::Mul, by, (times, times)));
 
-        for name in &changed {
+        for name in &changed.assigned {
             let by = self.added.get(name).copied().flatten();
 
             if let (Some(first), Some(by)) = (st.ranges.get(name), total(by)) {
@@ -594,6 +697,8 @@ impl Prover<'_> {
 
         if changed.assigned.is_empty() {
             self.learn_from(test, is_true, st);
+            // It may read a length before it changes it.
+            st.facts.end(&changed.lists);
         }
     }
 
@@ -636,6 +741,17 @@ impl Prover<'_> {
 
                 self.limit(a, for_a, st);
                 self.limit(b, for_b, st);
+
+                match op {
+                    Lt => self.learn_rooms(a, b, 1, st),
+                    Le => self.learn_rooms(a, b, 0, st),
+                    Gt => self.learn_rooms(b, a, 1, st),
+                    Ge => self.learn_rooms(b, a, 0, st),
+                    _ => {
+                        self.learn_rooms(a, b, 0, st);
+                        self.learn_rooms(b, a, 0, st);
+                    }
+                }
             }
             _ => {}
         }
@@ -692,10 +808,21 @@ impl Prover<'_> {
     }
 }
 
+/// The lists in `place` may have another length from here on.
+fn end_lists(place: &Expr, st: &mut State) {
+    if let Some(list) = lengths::changed(place) {
+        st.facts.end_list(&list);
+    }
+}
+
+fn is_unsigned(ty: &Ty) -> bool {
+    range_of(ty).is_some_and(|r| r.0 == 0)
+}
+
 /// The names of a pattern are new ones: nothing is known about them.
 fn bind(pat: &Pat, st: &mut State) {
     match pat {
-        Pat::Bind(name, ..) => st.set(name, None),
+        Pat::Bind(name, ..) => st.rebind(name),
         Pat::Tuple(_, ps) | Pat::Variant(_, _, ps) => ps.iter().for_each(|p| bind(p, st)),
         Pat::Struct(_, fields) => fields.iter().for_each(|f| bind(&f.1, st)),
         Pat::Slice { before, rest, after, .. } => {

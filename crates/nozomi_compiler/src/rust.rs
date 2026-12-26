@@ -1319,7 +1319,10 @@ impl{args} nz::Show for {name}{args} {{
     /// a reference as `held` says.
     /// Next to a new variable: the items of the Vector it borrows.
     fn items_of(&mut self, n: &str, t: &Ty) {
-        if matches!(t, Ty::Ref(t) if matches!(**t, Ty::Vector(_))) {
+        let is_borrowed = matches!(t, Ty::Ref(t) if matches!(**t, Ty::Vector(_)));
+
+        // The items of the first one would stay there when it gets another.
+        if is_borrowed && !self.program.reassigned.contains(n) {
             self.borrowed.insert(n.to_string());
             put!(self, "let {n}_items = &{n}[..];\n");
         }
@@ -1730,7 +1733,11 @@ impl{args} nz::Show for {name}{args} {{
                     return;
                 }
 
-                let of = if b.ty == Ty::hidden() { "rust_at_mut" } else { "at_mut" };
+                let of = match b.ty == Ty::hidden() {
+                    true => "rust_at_mut",
+                    _ if is_inside(i) => "inside_mut",
+                    _ => "at_mut",
+                };
                 put!(self, "(*nz::{of}(&mut ");
                 self.indexed_place(b);
                 let at = self.at(&i.span);
@@ -1937,7 +1944,7 @@ impl{args} nz::Show for {name}{args} {{
                     return;
                 }
 
-                put!(self, "(*nz::at(");
+                put!(self, "(*nz::{}(", if is_inside(i) { "inside" } else { "at" });
 
                 match self.borrowed(b) {
                     Some(items) => put!(self, "{items}"),
@@ -2576,6 +2583,7 @@ impl{args} nz::Show for {name}{args} {{
 
                 put!(self, "{borrow}");
             }
+            "index.inside" => self.expr(&xs[0]),
             "items.owned" => self.method(&xs[0], ".into_iter()"),
             "items.copied" => self.method(&xs[0], ".iter().copied()"),
             "option.lent" => self.method(&xs[0], ".as_ref()"),
@@ -2704,8 +2712,13 @@ fn is_quiet(e: &Expr) -> bool {
         Kind::Local(_) | Kind::Closure { .. } => true,
         Kind::Field(x, _) | Kind::Deref(x) | Kind::Copy(x) | Kind::Move(x) | Kind::Ref(x) => is_quiet(x),
         Kind::Arith(_, a, b, fits) => *fits && is_quiet(a) && is_quiet(b),
+        Kind::Std("index.inside", xs) => is_quiet(&xs[0]),
         _ => false,
     }
+}
+/// Has `ranges.rs` shown that this index needs no check?
+fn is_inside(index: &Expr) -> bool {
+    matches!(index.kind, Kind::Std("index.inside", _))
 }
 /// Is this a variable, a field of one, or a borrow of those?
 fn is_variable(e: &Expr) -> bool {
