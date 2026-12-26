@@ -5,8 +5,6 @@ struct Pool<T>
 /// A link to an item. Both `Id<T>` and `Id<T>?` take four bytes.
 struct Id<T> deriving Copy, Eq
 
-struct PoolItems<T>
-
 impl Pool<T>
   val new : () -> Self
   /// Adds an item and gives its id for reading or changing it with `pool[id]`.

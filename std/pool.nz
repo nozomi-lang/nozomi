@@ -8,32 +8,45 @@ const WIDTH: usize = 4096
 
 /// Only the last block can have empty slots, after the first `count` items.
 struct Pool<T>
-  blocks: Vector<Block<T>>
-  count: usize
+  blocks: Block<*mut T>
+  tail: *mut T
+  count: u32
 
 struct PoolItems<T>
   pool: &Pool<T>
   at: usize
 
 impl Pool<T>
-  let new () = Self { blocks: [], count: 0 }
+  let new () = Self { blocks: Block.new 0, tail: Ptr.null_mut, count: 0 }
 
-  let len &self = self.count
+  let len &self = usize.from self.count
+
+  let grow &mut self =
+    let next = self.len / WIDTH
+    if next == self.blocks.len then self.blocks.resize ((next * 2).max 4)
+    self.tail = Intrinsics.alloc WIDTH
+    // SAFETY: the directory has room for one more block.
+    unsafe self.blocks.write next self.tail
 
   let add &mut self item =
-    assert self.count < usize.from u32.MAX
-    let at = self.count % WIDTH
-    if at == 0 then self.blocks.push (Block.new WIDTH)
+    let number = self.count + 1
+    let at = self.len % WIDTH
+    if at == 0 then self.grow
     // SAFETY: this is the first empty slot.
-    unsafe self.blocks[self.count / WIDTH].write at item
-    self.count += 1
-    Id { number: NonZeroU32 { value: u32.truncate_from self.count } }
+    unsafe (self.tail.add at).write item
+    self.count = number
+    Id { number: NonZeroU32 { value: number } }
+
+  /// The caller checks that i is below count.
+  unsafe let place &self (i: usize) : *mut T =
+    // SAFETY: that block exists and the remainder is within it.
+    unsafe (self.blocks.at (i / WIDTH)).add (i % WIDTH)
 
   let index_place &self (id: Id<T>) : *mut T =
     let i = usize.from id.number.value - 1
-    assert i < self.count
+    return None.expect "id outside this pool" if i >= self.len
     // SAFETY: all slots before count are filled.
-    unsafe self.blocks[i / WIDTH].place (i % WIDTH)
+    unsafe self.place i
 
   let iter &self = PoolItems { pool: &self, at: 0 }
 
@@ -45,10 +58,19 @@ impl Iterator for PoolItems<T>
     return None if i == self.pool.len
     self.at += 1
     // SAFETY: i is below count and the pool stays borrowed.
-    Some (unsafe self.pool.blocks[i / WIDTH].at (i % WIDTH))
+    Some (unsafe &*(self.pool.place i))
 
 impl Drop for Pool<T>
   let drop &mut self =
-    for i in 0..self.count
-      // SAFETY: visit each filled slot once.
-      unsafe self.blocks[i / WIDTH].drop_at (i % WIDTH)
+    let mut remaining = self.len
+    let mut at: usize = 0
+    while remaining > 0
+      let used = remaining.min WIDTH
+      // SAFETY: drop each filled slot once, then free its block.
+      unsafe
+        let block = self.blocks.take at
+        for i in 0..used
+          (block.add i).drop_in_place
+        Intrinsics.free block WIDTH
+      remaining -= used
+      at += 1
