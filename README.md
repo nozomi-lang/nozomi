@@ -202,6 +202,9 @@ let find_ids (text: &String) : Result<Vector<String>, Error> =
 attributes, such as `#[arg(short, long)]`. [The crates we test](docs/rust-crates.md#examples)
 each have a small program to copy from. Macros and async crates such as `tokio` don't work yet.
 
+Rust can call Nozomi too: `nozomi build --crate pricing.nz -o ../pricing` writes an
+[ordinary Rust crate](docs/rust-crates.md#calling-nozomi-from-rust) for your Cargo project.
+
 You can also do without crates: files, processes, sockets, JSON, channels and sorted maps are
 in the [standard library](std).
 
