@@ -57,8 +57,9 @@ own people would write it:
 Most of the lead over Rust comes from Nozomi's faster hash map.
 [All the numbers](comparisons#time-and-memory), also where Nozomi loses.
 
-`nozomi bench` races 43 more programs against the best Rust or C++ version of each. 38 of them
-finish within 10% of it, and that is with overflow checks on.
+`nozomi bench` races 46 more programs against the best Rust or C++ version of each. 43 of them
+finish within 10% of it, with overflow checks on, and 23 beat it by more than 5%. The slowest,
+`tree_in_vector`, takes 1.3 times as long as in Rust.
 
 ## Short
 
