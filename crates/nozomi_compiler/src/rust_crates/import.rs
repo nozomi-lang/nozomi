@@ -1296,6 +1296,10 @@ impl Importer {
             },
             None => RustTy::Unit,
         };
+        // The adapter around a callback has no Rust type we can name in a result.
+        if ret.any(&|t| matches!(t, RustTy::Named(_, args) if args.iter().any(|a| matches!(a, RustTy::Fn(..))))) {
+            return Err("its result stores a callback whose Rust type can't be named".into());
+        }
         let text = |own: &String| {
             let bounds = open.iter().find(|o| o.0 == *own).map(|o| o.1.as_slice()).unwrap_or_default();
             texts.get(own).copied().unwrap_or_else(|| text_as(bounds, ret.mentions(own)))
