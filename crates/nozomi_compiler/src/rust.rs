@@ -1648,7 +1648,29 @@ impl{args} nz::Show for {name}{args} {{
                 put!(self, "{}", if is_inside_itself { ")" } else { "" });
             }
             Kind::Std(name, xs) => {
-                put!(self, "nz::{}(", name.replace('.', "_"));
+                let both = match (*name, &e.ty) {
+                    ("join" | "try_join", Ty::Future(t)) => {
+                        if let Ty::Result(t, _) = &**t {
+                            t
+                        } else {
+                            t
+                        }
+                    }
+                    _ => &e.ty,
+                };
+                let rust = match both {
+                    Ty::Tuple(ts) if self.is_last_first(ts) => "::<nz::Tuple2<_, _>, _, _",
+                    Ty::Tuple(_) => "::<(_, _), _, _",
+                    _ => "",
+                };
+                let end = if rust.is_empty() {
+                    ""
+                } else if *name == "join" {
+                    ">"
+                } else {
+                    ", _>"
+                };
+                put!(self, "nz::{}{rust}{end}(", name.replace('.', "_"));
                 self.futures(xs);
                 put!(self, ")");
             }
@@ -2398,12 +2420,6 @@ impl{args} nz::Show for {name}{args} {{
                     ("lanes.from", Ty::Lanes(of, _)) => format!("::<{of}, _, _>"),
                     ("int.from" | "int.truncate_from", t) => format!("::<{}>", self.ty(t)),
                     ("int.try_from", Ty::Result(t, _)) => format!("::<{}>", self.ty(t)),
-                    ("join" | "try_join", Ty::Future(t)) => {
-                        let both = if let Ty::Result(t, _) = &**t { t } else { t };
-                        let Ty::Tuple(ts) = &**both else { unreachable!("what both give") };
-                        let last_first = if self.is_last_first(ts) { "nz::Tuple2<_, _>" } else { "(_, _)" };
-                        format!("::<{last_first}, _, _{}>", if n == "join" { "" } else { ", _" })
-                    }
                     _ => String::new(),
                 };
 
