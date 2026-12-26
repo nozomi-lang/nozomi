@@ -1,9 +1,8 @@
-// `benches/list.nz` with C++'s own list.
 #include <cstdint>
 #include <cstdio>
 #include <list>
 
-extern "C" void list() {
+int main() {
     uint64_t state = 42, sum = 0;
     std::list<uint64_t> items;
     for (int i = 0; i < 1000000; i++) {

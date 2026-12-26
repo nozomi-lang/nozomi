@@ -22,11 +22,9 @@
   "memory_bytes": 17179869184,
   "tools": {
    "nozomi": "nozomi 0.0.1",
-   "jq": "not installed"
+   "go": "not installed"
   },
-  "libraries": {
-   "hashbrown": "0.17.0"
-  }
+  "libraries": {}
  },
  "benchmarks": [
   {
@@ -73,7 +71,7 @@
      "size_bytes": 400000,
      "samples": [44.91,44.973,45.036,44.919,44.982,45.045,44.928,44.991,45.054,44.937,45.0,45.063,44.946,45.009,45.072,44.955,45.018,45.081,44.964,45.027]
     },
-    "hashbrown": {
+    "C++": {
      "status": "ok",
      "unit": "ms",
      "peak_rss_bytes": 20000000,
@@ -100,7 +98,7 @@
    "name": "json_filter",
    "group": "JSON",
    "title": "Find the slow requests",
-   "caveats": "One of them is a whole tool.",
+   "caveats": "Rust and C++ don't come with JSON.",
    "flagship": false,
    "status": "ok",
    "rounds": 20,
@@ -126,21 +124,14 @@
    },
    "wrapping": null,
    "rivals": {
-    "serde_json": {
+    "Python": {
      "status": "ok",
      "unit": "ms",
      "peak_rss_bytes": 20000000,
      "size_bytes": null,
      "samples": [29.94,29.982,30.024,29.946,29.988,30.03,29.952,29.994,30.036,29.958,30.0,30.042,29.964,30.006,30.048,29.97,30.012,30.054,29.976,30.018]
     },
-    "simdjson": {
-     "status": "ok",
-     "unit": "ms",
-     "peak_rss_bytes": 20000000,
-     "size_bytes": null,
-     "samples": [9.98,9.994,10.008,9.982,9.996,10.01,9.984,9.998,10.012,9.986,10.0,10.014,9.988,10.002,10.016,9.99,10.004,10.018,9.992,10.006]
-    },
-    "jq": {
+    "Go": {
      "status": "not installed"
     }
    }

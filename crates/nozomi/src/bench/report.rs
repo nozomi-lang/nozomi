@@ -3,6 +3,7 @@
 
 use super::groups;
 use super::inputs;
+use super::languages::is_plain;
 use super::measure::{Runs, Times, Verdict, GOAL};
 use super::publish;
 use nozomi_compiler::json::quoted;
@@ -103,11 +104,12 @@ impl Entry {
     pub fn timed(name: &str, times: Result<Times, String>) -> Entry {
         let (group, title) = groups::find(name);
         let flagship = inputs::find(name);
+        let has_library = times.as_ref().is_ok_and(|t| t.rivals.iter().any(|(rival, _)| !is_plain(rival)));
         Entry {
             name: name.into(),
             group: group.into(),
             title: title.into(),
-            caveats: flagship.map(|f| f.caveats.into()),
+            caveats: flagship.map(|f| [f.caveats, if has_library { f.libraries } else { "" }].join(" ").trim().into()),
             flagship: flagship.is_some(),
             unit: Unit::Time,
             times,
@@ -129,8 +131,6 @@ impl Hardware {
             ("c++", "c++", &["--version"][..]),
             ("go", "go", &["version"][..]),
             ("python3", "python3", &["--version"][..]),
-            ("ripgrep", "rg", &["--version"][..]),
-            ("jq", "jq", &["--version"][..]),
         ] {
             tools.push((label.to_string(), tool_version(bin, args)));
         }
@@ -152,7 +152,7 @@ fn run_line(program: &str, args: &[&str]) -> Option<String> {
     out.status.success().then(|| first_line(&String::from_utf8_lossy(&out.stdout)))
 }
 
-fn tool_version(program: &str, args: &[&str]) -> String {
+pub fn tool_version(program: &str, args: &[&str]) -> String {
     run_line(program, args).filter(|s| !s.is_empty()).unwrap_or_else(|| "not installed".to_string())
 }
 

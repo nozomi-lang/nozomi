@@ -3,13 +3,28 @@
 You should be able to check every number that we publish. So each one leads to a file with
 the run behind it, and this page says how that run was made.
 
+## Who Races
+
+Nozomi races against Rust, C++, Go and Python, each with only what the language comes with: no
+crates, no other libraries, modules or packages, and no finished tools such as `ripgrep` or `jq`.
+Nozomi's programs use no crate either. So each program is short, and you can read it: `x.rs`,
+`x.cpp`, `x.go` and `x.py` in `benches` do the job of `x.nz`.
+
+A library can be faster than what a language comes with. A Rust program that needs the fastest
+JSON takes a crate for it, and our numbers don't show that. Where a language doesn't come with
+what a job needs, it isn't in that race, and the page says so.
+
+For our own work, `nozomi bench` also races against some of the best libraries and tools. It
+calls them `library or tool`, and a run with one of them is never published.
+
 ## The Rules
 
 - **The same job.** All programs of a race get the same input and have to print exactly the
   same, byte for byte. If one doesn't, there is no result.
 - **In turns.** The programs run one after the other, then again in the opposite order, and
   so on, at least 20 times each. If the computer slows down for a moment, it hits all of
-  them, and no program always comes first.
+  them, and no program always comes first. A program that needs more than two seconds runs
+  only 4 times.
 - **The one in the middle.** Of all the times of a program, we show the one in the middle
   (the median). One very slow or very fast run doesn't change it. It is the whole time from
   the start of the program to its end.
@@ -29,6 +44,7 @@ the run behind it, and this page says how that run was made.
   so this can only be noise, and then the other differences could be noise as well. Every
   benchmark has this race;
 - a program failed;
+- a rival wasn't a plain language;
 - something in the folder wasn't committed, because then nobody else could run the same.
 
 A refused run may be repeated. A good run may not be thrown away because we don't like its
@@ -41,10 +57,10 @@ They never share a row, because they answer different questions.
 | Race | The question |
 | --- | --- |
 | same steps | Both programs do the same work in the same order. How fast is the language? |
-| own style | Each is written the way its own people write it, or uses their best library, or is a tool that people know. How fast is what I would really use? |
-| unsafe | The rival is C++, or a library in C++. How much do we pay for checking memory and numbers? |
+| own style | Each is written the way its own people write it. How fast is what I would really write? |
+| unsafe | The rival is C++. How much do we pay for checking memory and numbers? |
 
-Rust and its libraries have `unsafe` code inside, and so has Nozomi's library. What counts is
+Rust's standard library has `unsafe` code inside, and so has Nozomi's. What counts is
 the program that uses them. Rust doesn't check whether a number got too large in a finished
 program. Nozomi does, in every race.
 
@@ -92,7 +108,7 @@ and the numbers of a program are
 | Field | What it is |
 | --- | --- |
 | `status` | For a rival: `ok`, or `not installed`, and then there is nothing else |
-| `language`, `kind` | For a rival: such as `Go`, and one of the three kinds above |
+| `language`, `kind` | For a rival: such as `Go`, and one of the three kinds above, or `library or tool` in a run that isn't published |
 | `median`, `unit` | The number to show, in `ms` for a time or `bytes` for a size |
 | `ratio` | Nozomi's number divided by this one: `2` is twice as slow, and `0.5` twice as fast |
 | `ratio_low`, `ratio_high` | The range that we are 95% sure of |
@@ -105,5 +121,6 @@ goes up.
 ## A New Benchmark
 
 Put `x.nz` in `benches`, and give it a line in `crates/nozomi/src/bench/groups.rs` with its
-group and a title in plain words. `x.rs` next to it is the Rust that does the same steps, and
-`benches/rivals` has the rivals that need a library or another language.
+group and a title in plain words. Next to it, `x.rs`, `x.cpp`, `x.go` and `x.py` do the same
+with what those languages come with, and a test fails if one needs more. A benchmark with none of
+them isn't published. `benches/rivals` has the libraries.

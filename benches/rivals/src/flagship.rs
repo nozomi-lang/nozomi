@@ -1,5 +1,5 @@
 //! Flagship benchmark rivals in Rust (`memchr`, `regex`, `serde_json`,
-//! `hashbrown`) and C++ (`simdjson`, compression, flat arena).
+//! `hashbrown`) and C++ (`simdjson`).
 
 use crate::ArgRace;
 use memchr::memmem;
@@ -10,8 +10,6 @@ use std::io::{self, BufWriter, Write};
 
 unsafe extern "C" {
     fn flagship_json_filter_simdjson(path: *const c_char);
-    fn flagship_binary_hash_cpp(path: *const c_char);
-    safe fn flagship_graph_arena_cpp();
 }
 
 pub fn races() -> Vec<ArgRace> {
@@ -22,8 +20,6 @@ pub fn races() -> Vec<ArgRace> {
         ("json_filter", "simdjson", json_filter_simdjson),
         ("word_freq", "hashbrown", word_freq_hashbrown),
         ("csv_stats", "hashbrown", csv_stats_hashbrown),
-        ("binary_hash", "C++", binary_hash_cpp),
-        ("graph_arena", "C++", |_| flagship_graph_arena_cpp()),
     ]
 }
 
@@ -133,10 +129,4 @@ fn csv_stats_hashbrown(args: &[String]) {
     for (key, s) in rows {
         writeln!(out, "{key} {} {} {} {}", s.rows, s.units, s.net_cents, s.max_net).unwrap();
     }
-}
-
-fn binary_hash_cpp(args: &[String]) {
-    let c_path = CString::new(args[0].as_str()).expect("path has NUL byte");
-    // SAFETY: `c_path` is a valid NUL-terminated string for the duration of the call.
-    unsafe { flagship_binary_hash_cpp(c_path.as_ptr()) };
 }

@@ -173,11 +173,12 @@ fn the_page_is_written_from_the_result_file_alone() {
         ["## JSON", "| [`json_filter`]", "## Words", "| [`count_b`]", "| [`word_freq`]", "## Size", "| [`hello`]"];
     assert!(order.windows(2).all(|two| at(two[0]) < at(two[1])), "{text}");
     assert!(!text.contains("## Search"), "a group without a benchmark: {text}");
-    assert!(text.contains("Of 7 races, Nozomi wins 2 and loses 4. In 1 there is no clear difference."), "{text}");
-    assert!(text.contains("results/0.0.1/2026-01-02-0304.json") && text.contains("jq: not installed"), "{text}");
+    assert!(text.contains("Of 6 races, Nozomi wins 2 and loses 3. In 1 there is no clear difference."), "{text}");
+    assert!(text.contains("results/0.0.1/2026-01-02-0304.json") && text.contains("Go: not installed"), "{text}");
     // The faster of the two ways to build the Rust, and a size.
-    at("| [`word_freq`](#word_freq) | own style | 35.0 ms | 45.0 ms | - | 70.0 ms | 200.0 ms | hashbrown 28.0 ms | 1.25x");
-    at("| [`hello`](#hello) | same steps | 583 KB | 471 KB | - | - | - | - | 1.24x | 1.24x larger |");
+    at("| [`word_freq`](#word_freq) | own style | 35.0 ms | 45.0 ms | - | 70.0 ms | 200.0 ms | 0.78x");
+    at("| [`word_freq`](#word_freq) | unsafe | 35.0 ms | - | 28.0 ms | - | - | 1.25x");
+    at("| [`hello`](#hello) | same steps | 583 KB | 471 KB | - | 1.6 MB | - | 1.24x | 1.24x larger |");
 }
 
 #[test]
@@ -199,9 +200,9 @@ fn twice_as_slow_as_itself(text: String) -> String {
 
 /// Also when the file says something else about itself.
 #[test]
-fn a_noisy_run_never_becomes_a_page() {
+fn a_bad_run_never_becomes_a_page() {
     type Change = fn(String) -> String;
-    let noisy: [(&str, Change, &str); 4] = [
+    let bad: [(&str, Change, &str); 5] = [
         ("busy", |t| t.replace("\"others_busy_pct\": 1.5", "\"others_busy_pct\": 41.5"), "used 42% of the processors"),
         (
             "unknown",
@@ -210,9 +211,10 @@ fn a_noisy_run_never_becomes_a_page() {
         ),
         ("dirty", |t| t.replace("changes\": false", "changes\": true"), "aren't committed"),
         ("itself", twice_as_slow_as_itself, "against itself"),
+        ("library", |t| t.replace("\"C++\": {", "\"hashbrown\": {"), "only plain languages are published"),
     ];
 
-    for (tag, change, reason) in noisy {
+    for (tag, change, reason) in bad {
         let folder = results(tag, |text| {
             let changed = change(text.clone());
             assert_ne!(changed, text, "{tag} changes nothing");

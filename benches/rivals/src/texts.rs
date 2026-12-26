@@ -4,13 +4,9 @@ use memchr::memmem;
 
 pub fn races() -> Vec<Race> {
     vec![
-        ("find_long", "Rust", || find_long(|part| move |text: &str| text.find(part))),
         ("find_long", "memchr", || find_long(finder)),
-        ("find_short", "Rust", || find_short(|part| move |text: &str| text.find(part))),
         ("find_short", "memchr", || find_short(finder)),
-        ("sort_texts", "Rust", || sort_texts(|names| names.sort())),
         ("sort_texts", "Rust-unstable", || sort_texts(|names| names.sort_unstable())),
-        ("short_texts", "Rust", || short_texts::<String>()),
         ("short_texts", "compact_str", || short_texts::<CompactString>()),
     ]
 }
@@ -102,7 +98,6 @@ macro_rules! text {
         }
     };
 }
-text!(String);
 text!(CompactString);
 
 fn short_texts<T: Text>() {

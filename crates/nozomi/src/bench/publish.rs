@@ -2,6 +2,7 @@
 //! files that keep them, and the page that is written from the newest one.
 
 use super::busy::Moment;
+use super::languages::is_plain;
 use super::measure::{Runs, Times, Verdict};
 use super::page;
 use super::report::{self, Entry, Hardware, Report, Unit};
@@ -33,6 +34,15 @@ pub fn problems(report: &Report) -> Vec<String> {
 
     let good: Vec<(&str, &Times)> =
         report.entries.iter().filter_map(|e| Some((e.name.as_str(), e.times.as_ref().ok()?))).collect();
+
+    for (name, times) in &good {
+        let mut rivals = times.rivals.iter().map(|r| &r.0).chain(&times.missing_rivals);
+
+        if let Some(rival) = rivals.find(|rival| !is_plain(rival)) {
+            all.push(format!("`{name}` was raced against `{rival}`, and only plain languages are published."));
+        }
+    }
+
     let failed = report.entries.iter().filter(|e| e.times.is_err());
     all.extend(failed.map(|e| format!("`{}` didn't run to its end.", e.name)));
     // The size of a program doesn't depend on the run.

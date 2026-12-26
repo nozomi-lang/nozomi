@@ -1,0 +1,180 @@
+//! The rivals that are published: plain languages, each with only what it comes with.
+//! `benches/x.rs`, `x.cpp`, `x.go` and `x.py` do the job of `benches/x.nz`.
+
+use super::measure::{Program, Rival};
+use super::{run, which};
+use nozomi_compiler::toolchain::{self, Needs};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// `benches/x.rs` is built twice, and the faster one counts: joining it all with
+/// LTO makes some programs faster and others slower.
+const RUST: [(&str, &str, &[&str]); 2] =
+    [("Rust", "rust", &[]), ("Rust (LTO)", "rust-lto", &["-Clto=fat", "-Ccodegen-units=1"])];
+const RUST_FLAGS: [&str; 3] = ["--edition=2021", "-Copt-level=3", "-Cpanic=abort"];
+const CPP_FLAGS: [&str; 3] = ["-std=c++20", "-O3", "-pthread"];
+/// Python can then only import what it comes with.
+const PYTHON_FLAGS: [&str; 2] = ["-I", "-S"];
+const KINDS: [&str; 4] = ["rs", "cpp", "go", "py"];
+
+pub fn is_plain(rival: &str) -> bool {
+    matches!(rival, "Rust" | "Rust (LTO)" | "C++" | "Go" | "Python")
+}
+
+fn source(name: &str, kind: &str) -> PathBuf {
+    PathBuf::from(format!("benches/{name}.{kind}"))
+}
+
+/// Is there a plain language that does the same as this benchmark?
+pub fn has_rival(name: &str) -> bool {
+    KINDS.iter().any(|kind| source(name, kind).exists())
+}
+
+/// How each of them is built, for the report.
+pub fn built_with() -> Vec<(&'static str, String)> {
+    let rust =
+        RUST.iter().map(|(name, _, flags)| (*name, format!("rustc {}", [&RUST_FLAGS, *flags].concat().join(" "))));
+    let others = [
+        ("C++", format!("c++ {}", CPP_FLAGS.join(" "))),
+        ("Go", "go build".into()),
+        ("Python", format!("python3 {}", PYTHON_FLAGS.join(" "))),
+    ];
+    rust.chain(others).collect()
+}
+
+/// Builds the rivals of a benchmark. The second list has the languages that aren't
+/// installed.
+pub fn rivals(name: &str, args: &[String], work: &Path) -> Result<(Vec<Rival>, Vec<String>), String> {
+    let (mut rivals, mut missing) = (Vec::new(), Vec::new());
+    let mut add = |library: &str, program: Program| rivals.push(Rival { library: library.into(), program });
+    let failed = |language: &str| {
+        let language = language.to_string();
+        move |e: String| format!("the {language} doesn't build:\n{e}")
+    };
+    let [rust, cpp, go, python] = KINDS.map(|kind| Some(source(name, kind)).filter(|file| file.exists()));
+
+    if let Some(file) = rust {
+        let rustc = toolchain::find(Needs::Rustc)?;
+
+        for (library, folder, flags) in RUST {
+            let out = work.join(format!("{name}-{folder}"));
+            run(rustc.rustc().args(RUST_FLAGS).args(flags).arg("-o").arg(&out).arg(&file)).map_err(failed("Rust"))?;
+            add(library, Program::built(out, args.to_vec()));
+        }
+    }
+
+    if let Some(file) = cpp {
+        match which("c++") {
+            None => missing.push("C++".into()),
+            Some(compiler) => {
+                let out = work.join(format!("{name}-cpp"));
+                run(Command::new(compiler).args(CPP_FLAGS).arg("-o").arg(&out).arg(&file)).map_err(failed("C++"))?;
+                add("C++", Program::built(out, args.to_vec()));
+            }
+        }
+    }
+
+    if let Some(file) = go {
+        match which("go") {
+            None => missing.push("Go".into()),
+            Some(compiler) => {
+                let out = work.join(format!("{name}-go"));
+                run(Command::new(compiler).args(["build", "-o"]).arg(&out).arg(&file)).map_err(failed("Go"))?;
+                add("Go", Program::built(out, args.to_vec()));
+            }
+        }
+    }
+
+    if let Some(file) = python {
+        match which("python3") {
+            None => missing.push("Python".into()),
+            Some(python) => {
+                let file = file.to_str().ok_or("a name that isn't UTF-8")?;
+                let start = PYTHON_FLAGS.iter().chain([&file]).map(|a| a.to_string());
+                add("Python", Program::shared(python, start.chain(args.iter().cloned()).collect()));
+            }
+        }
+    }
+
+    Ok((rivals, missing))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What C++ programs need of the system to use the network.
+    const SYSTEM: [&str; 4] = ["netinet/in.h", "netinet/tcp.h", "sys/socket.h", "unistd.h"];
+    /// The modules that Python comes with, as far as a benchmark needs them.
+    const PYTHON: [&str; 6] = ["asyncio", "collections", "json", "os", "pathlib", "sys"];
+
+    /// The first thing in this source that the language doesn't come with.
+    fn foreign(kind: &str, source: &str) -> Option<String> {
+        let mut in_import = false;
+        let mut is_foreign = |line: &str| {
+            let word = |start: &str| {
+                line.strip_prefix(start).map(|rest| rest.split([' ', ':', '.', ',', ';']).next().unwrap())
+            };
+
+            match kind {
+                "rs" => word("use ").is_some_and(|name| name != "std") || line.starts_with("extern crate"),
+                "nz" => line.starts_with("use Rust.") && !line.starts_with("use Rust.std."),
+                "py" => word("import ").or(word("from ")).is_some_and(|name| !PYTHON.contains(&name)),
+                "cpp" => line.strip_prefix("#include").is_some_and(|rest| {
+                    let name = rest.trim().strip_prefix('<').and_then(|rest| rest.strip_suffix('>'));
+                    name.is_none_or(|name| name.contains(['.', '/']) && !SYSTEM.contains(&name))
+                }),
+                _ => {
+                    let starts = line.starts_with("import");
+                    in_import = (in_import || line.starts_with("import (")) && line != ")";
+                    let name = if starts || in_import { line.split('"').nth(1) } else { None };
+                    // Only the address of a module has a dot before the first slash.
+                    name.is_some_and(|name| name.split('/').next().unwrap().contains('.'))
+                }
+            }
+        };
+        source.lines().find(|line| is_foreign(line.trim())).map(String::from)
+    }
+
+    #[test]
+    fn a_published_rival_needs_nothing_that_its_language_lacks() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../benches");
+        let mut seen = 0;
+
+        for file in std::fs::read_dir(folder).unwrap().map(|e| e.unwrap().path()) {
+            let Some(kind) = file.extension().and_then(|e| e.to_str()) else { continue };
+
+            if KINDS.contains(&kind) || kind == "nz" {
+                let found = foreign(kind, &std::fs::read_to_string(&file).unwrap());
+                assert_eq!(found, None, "{} may only use what its language comes with", file.display());
+                seen += 1;
+            }
+        }
+
+        assert!(seen > 100);
+    }
+
+    #[test]
+    fn a_crate_a_module_and_a_package_are_foreign() {
+        let foreign_lines = [
+            ("rs", "use hashbrown::HashMap;"),
+            ("nz", "use Rust.regex.Regex"),
+            ("cpp", "#include <simdjson.h>"),
+            ("cpp", "#include \"mine.hpp\""),
+            ("cpp", "#include <boost/asio.hpp>"),
+            ("go", "import \"github.com/tidwall/gjson\""),
+            ("go", "import (\n\t\"fmt\"\n\tj \"github.com/tidwall/gjson\"\n)"),
+            ("py", "import numpy as np"),
+            ("py", "from orjson import loads"),
+        ];
+        let own_lines = [
+            ("rs", "use std::io::{self, Write};"),
+            ("nz", "use Nozomi.Heap"),
+            ("cpp", "#include <vector>"),
+            ("go", "import (\n\t\"encoding/json\"\n)\n\nvar site = \"a.b/c\""),
+            ("py", "import json"),
+        ];
+        assert!(foreign_lines.iter().all(|(kind, line)| foreign(kind, line).is_some()));
+        assert!(own_lines.iter().all(|(kind, line)| foreign(kind, line).is_none()));
+    }
+}

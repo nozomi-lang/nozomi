@@ -1,5 +1,7 @@
 //! What each benchmark is about, and what each rival is.
 
+use super::languages::is_plain;
+
 /// The headings of a report, in this order. One without a benchmark isn't shown.
 const GROUPS: &[&str] = &[
     "Search", "Tools", "JSON", "Words", "Server", "Zip", "Images", "Numbers", "Text", "Lists", "Maps", "Trees",
@@ -79,42 +81,46 @@ pub fn place(group: &str) -> usize {
     GROUPS.iter().position(|g| *g == group).unwrap_or(GROUPS.len())
 }
 
-/// Three kinds of race that a table never mixes in one row.
+/// The kinds of race, which a table never mixes in one row. The last one is for our own
+/// work, and never published.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Kind {
     SameSteps,
     OwnStyle,
     Unsafe,
+    Library,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 3] = [Kind::SameSteps, Kind::OwnStyle, Kind::Unsafe];
+    pub const ALL: [Kind; 4] = [Kind::SameSteps, Kind::OwnStyle, Kind::Unsafe, Kind::Library];
 
     pub fn name(self) -> &'static str {
         match self {
             Kind::SameSteps => "same steps",
             Kind::OwnStyle => "own style",
             Kind::Unsafe => "unsafe",
+            Kind::Library => "library or tool",
         }
     }
 }
 
-/// The plain Rust of these does the job in another way than the Nozomi: it keeps
-/// parts of the text where Nozomi makes new ones.
-const RUST_IN_ITS_OWN_STYLE: &[&str] = &["csv_stats", "word_freq"];
+/// The rivals of these do the job in another way than the Nozomi. For example, they keep
+/// parts of the text where Nozomi makes new ones, or have a thread for each connection.
+const OWN_STYLE: &[&str] = &["csv_stats", "http_echo", "json_filter", "word_freq"];
 
 pub fn kind(benchmark: &str, rival: &str) -> Kind {
-    match language(rival) {
+    match rival {
+        _ if !is_plain(rival) => Kind::Library,
         "C++" => Kind::Unsafe,
-        "Rust" if rival.starts_with("Rust") && !RUST_IN_ITS_OWN_STYLE.contains(&benchmark) => Kind::SameSteps,
-        _ => Kind::OwnStyle,
+        _ if OWN_STYLE.contains(&benchmark) => Kind::OwnStyle,
+        _ => Kind::SameSteps,
     }
 }
 
 /// What a rival is written in.
 pub fn language(rival: &str) -> &'static str {
     match rival {
-        "C++" | "simdjson" | "std::list" | "unordered_dense" | "vqsort" => "C++",
+        "C++" | "simdjson" | "unordered_dense" | "vqsort" => "C++",
         "jq" => "C",
         "Go" => "Go",
         "Python" => "Python",
@@ -140,10 +146,11 @@ mod tests {
     }
 
     #[test]
-    fn a_rival_without_checks_is_apart() {
+    fn a_rival_without_checks_and_a_library_are_apart() {
         assert_eq!(kind("matrix", "Rust (LTO)"), Kind::SameSteps);
         assert_eq!(kind("word_freq", "Rust"), Kind::OwnStyle);
-        assert_eq!(kind("json_filter", "serde_json"), Kind::OwnStyle);
-        assert_eq!(kind("json_filter", "simdjson"), Kind::Unsafe);
+        assert_eq!(kind("word_freq", "C++"), Kind::Unsafe);
+        assert_eq!(kind("json_filter", "serde_json"), Kind::Library);
+        assert_eq!(kind("json_filter", "simdjson"), Kind::Library);
     }
 }

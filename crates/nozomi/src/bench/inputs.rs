@@ -17,43 +17,52 @@ pub struct Flagship {
     pub input_file: Option<&'static str>,
     /// What a reader has to know to judge the numbers.
     pub caveats: &'static str,
+    /// The same about the libraries and tools, which aren't published.
+    pub libraries: &'static str,
 }
 
 pub const FLAGSHIP: &[Flagship] = &[
     Flagship {
         name: "log_search",
         input_file: Some("log_search.log"),
-        caveats: "`ripgrep` is a whole tool that can do much more. The others only do this one job. All use one thread.",
+        caveats: "All read the whole file, go through its lines, and print those with the text. All use one thread.",
+        libraries: "`ripgrep` is a whole tool that can do much more.",
     },
     Flagship {
         name: "json_filter",
         input_file: Some("json_filter.ndjson"),
-        caveats: "`jq` is a whole tool with a language of its own. `serde_json` and `simdjson` read only the four fields that count. Nozomi reads each line into a `Json` value with all of them.",
+        caveats: "Go and Python come with JSON. Rust and C++ don't, so they aren't here. Go reads only the four fields that count. Nozomi and Python read all of them.",
+        libraries: "`jq` is a whole tool with a language of its own. `serde_json` and `simdjson` read only the four fields that count.",
     },
     Flagship {
         name: "word_freq",
         input_file: Some("word_freq.txt"),
-        caveats: "All read the file, make it lower case, count, and print the first 20. Words that are equally common are in the order of the alphabet.",
+        caveats: "All read the file, make it lower case, count, and print the first 20. Words that are equally common are in the order of the alphabet. C++ only makes the letters from A to Z lower case, which is all that the file has.",
+        libraries: "",
     },
     Flagship {
         name: "csv_stats",
         input_file: Some("csv_stats.csv"),
         caveats: "All read the same file, and add up whole cents for each region and category.",
+        libraries: "",
     },
     Flagship {
         name: "binary_hash",
         input_file: Some("binary_hash.bin"),
-        caveats: "Nozomi checks every sum for overflow. Rust and C++ don't.",
+        caveats: "Nozomi checks every sum for overflow. Rust, C++ and Go don't.",
+        libraries: "",
     },
     Flagship {
         name: "http_echo",
         input_file: None,
-        caveats: "`hyper` is a whole HTTP server. Nozomi and `tokio` understand only as much HTTP as this test needs. All have the same connections and requests.",
+        caveats: "The server and its clients are in one program, and understand only as much HTTP as this test needs. All have the same connections and requests. Nozomi and Go have light tasks on all processors. Rust and C++ come without them, so they have a thread for each connection. Python has tasks on one processor.",
+        libraries: "`hyper` is a whole HTTP server.",
     },
     Flagship {
         name: "graph_arena",
         input_file: None,
-        caveats: "All keep the 300,000 things in one list and their names in one text, and take the same walks.",
+        caveats: "All keep the 300,000 things in one list, and take the same walks. All but Python keep the names in one text.",
+        libraries: "",
     },
 ];
 

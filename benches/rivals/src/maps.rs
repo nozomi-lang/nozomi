@@ -20,7 +20,6 @@ macro_rules! table {
         }
     };
 }
-table!(std::collections::HashMap);
 // Its hash function is foldhash.
 table!(hashbrown::HashMap);
 
@@ -31,11 +30,9 @@ cpp!(map_insert map_get map_missing map_remove map_loop map_small map_big map_te
 
 pub fn races() -> Vec<Race> {
     use hashbrown::HashMap as Fast;
-    use std::collections::HashMap as Std;
     const DENSE: &str = "unordered_dense";
     macro_rules! all {
         ($($name:ident $k:ty, $v:ty;)*) => { vec![$(
-            (stringify!($name), "Rust", rust::$name::<Std<$k, $v>>),
             (stringify!($name), "hashbrown", rust::$name::<Fast<$k, $v>>),
             (stringify!($name), DENSE, || $name()),
         )*] };
@@ -50,7 +47,6 @@ pub fn races() -> Vec<Race> {
         map_big u64, u64;
         map_text String, u32;
     };
-    // The Rust one is `benches/wordcount.rs`.
     races.push(("wordcount", "hashbrown", rust::wordcount));
     races.push(("wordcount", DENSE, || wordcount()));
     races

@@ -5,10 +5,11 @@
 //!
 //! Each `benches/x.nz` is an ordinary program that prints something. It is
 //! compared with the program the previous run built, or with the one from
-//! another git revision, and with its rivals: `benches/x.rs`, the Cargo package
-//! `benches/rivals` (Rust and C++ libraries), and external tools (`rg`, `jq`,
-//! Go, Python) for the flagship benchmarks. Every rival must produce the exact
-//! same output, verified by SHA-256 before timing.
+//! another git revision, and with its rivals: the same job in plain languages,
+//! `benches/x.rs`, `x.cpp`, `x.go` and `x.py`, and, for our own work, the Rust and
+//! C++ libraries of the Cargo package `benches/rivals` and tools (`rg`, `jq`). Only
+//! plain languages are published. Every rival must produce the exact same output,
+//! verified by SHA-256 before timing.
 //!
 //! If `benches/x.wrapping.nz` exists next to `benches/x.nz`, it is timed in the
 //! same ABBA rounds to measure the always-on overflow check tax against
@@ -18,6 +19,7 @@ mod busy;
 mod chart;
 mod groups;
 mod inputs;
+mod languages;
 mod measure;
 mod page;
 mod publish;
@@ -90,10 +92,17 @@ fn bench(args: &[String]) -> Result<bool, String> {
         }
     }
 
-    let names = names(&wanted, flagship_only)?;
+    let mut names = names(&wanted, flagship_only)?;
 
     if publish {
         publish::check_first()?;
+        names.retain(|name| languages::has_rival(name));
+
+        if names.is_empty() {
+            return Err(
+                "there is nothing to publish: no program in `benches` has a rival in Rust, C++, Go or Python".into()
+            );
+        }
     }
 
     // Before the first run writes anything.
@@ -124,11 +133,12 @@ fn bench(args: &[String]) -> Result<bool, String> {
         names.iter().map(|name| inputs::ensure_input(name, &inputs_dir)).collect::<Result<_, _>>()?;
 
     eprintln!("building {} programs…", names.len());
-    let libraries = Libraries::build(&work.join("rivals"), &rust).unwrap_or_else(|e| {
+    // Only plain languages are published.
+    let libraries = if publish { Ok(Libraries::default()) } else { Libraries::build(&work.join("rivals"), &rust) };
+    let libraries = libraries.unwrap_or_else(|e| {
         eprintln!("cannot compare with the libraries in `benches/rivals`:\n{e}");
         Libraries::default()
     });
-    let go_dir = work.join("rivals-go");
 
     let pairs: Vec<(&String, &Option<PathBuf>)> = names.iter().zip(&input_paths).collect();
     let built = in_parallel(&pairs, |(name, input)| {
@@ -158,21 +168,13 @@ fn bench(args: &[String]) -> Result<bool, String> {
             None => Some(last.join(name)).filter(|p| p.exists()).map(|path| Program::built(path, extra_args.clone())),
         };
 
-        let mut rivals = libraries.rivals(name, &extra_args);
-        let rust_source = PathBuf::from(format!("benches/{name}.rs"));
+        let (mut rivals, mut missing_rivals) = languages::rivals(name, &extra_args, &work)?;
 
-        if rust_source.exists() {
-            let rustc = toolchain::find(Needs::Rustc)?;
-
-            for (i, (library, file, flags)) in RUST_RIVALS.iter().enumerate() {
-                let path = build_rust(&rustc, &rust_source, &work.join(format!("{name}-{file}")), flags)?;
-                let program = Program::built(path, extra_args.clone());
-                rivals.insert(i, Rival { library: library.to_string(), program });
-            }
+        if !publish {
+            let (tools, missing) = tools(name, input.as_deref());
+            rivals.extend(libraries.rivals(name, &extra_args).into_iter().chain(tools));
+            missing_rivals.extend(missing);
         }
-
-        let (ext_rivals, missing_rivals) = external_rivals(name, input.as_deref(), &go_dir)?;
-        rivals.extend(ext_rivals);
 
         Ok(Programs { new: Program::built(program_path, extra_args), tuned, wrapping, before, rivals, missing_rivals })
     });
@@ -235,10 +237,14 @@ fn bench(args: &[String]) -> Result<bool, String> {
             measured: publish::now(),
             commit,
             uncommitted_changes,
-            built_with: built_with(),
+            built_with: built_with(!publish),
             tuned_flags: TUNED_FLAGS.iter().map(|f| f.to_string()).collect(),
             tuned_available,
-            hardware: Hardware::collect(&format!("nozomi {version}"), &rust.version, libraries.versions()),
+            hardware: Hardware::collect(
+                &format!("nozomi {version}"),
+                &rust.version,
+                if publish { vec![] } else { libraries.versions() },
+            ),
             entries,
         };
         let (json_path, md_path) = report::write_reports(&out_dir, &report)?;
@@ -363,94 +369,26 @@ fn probe_tuned(compiler: &Path, work: &Path) -> bool {
     Command::new(&out).output().is_ok_and(|o| o.status.success() && o.stdout == b"ok\n")
 }
 
-/// External CLI / multi-language rivals for flagship benchmarks. Missing tools
-/// are returned in `missing` so they are always reported as "not installed".
-fn external_rivals(name: &str, input: Option<&Path>, go_dir: &Path) -> Result<(Vec<Rival>, Vec<String>), String> {
-    let mut rivals = Vec::new();
-    let mut missing = Vec::new();
-    let input_arg = input.map(|p| p.to_string_lossy().into_owned());
-
-    match name {
-        "log_search" => {
-            if let Some(arg) = &input_arg {
-                if let Some(rg) = which("rg") {
-                    rivals.push(Rival {
-                        library: "ripgrep".into(),
-                        program: Program::shared(
-                            rg,
-                            vec![
-                                "--no-config".into(),
-                                "--no-filename".into(),
-                                "--color=never".into(),
-                                "--threads=1".into(),
-                                "-F".into(),
-                                "ERROR: upstream timeout".into(),
-                                arg.clone(),
-                            ],
-                        ),
-                    });
-                } else {
-                    missing.push("ripgrep".into());
-                }
-            }
-        }
-        "json_filter" => {
-            if let Some(arg) = &input_arg {
-                if let Some(jq) = which("jq") {
-                    rivals.push(Rival {
-                        library: "jq".into(),
-                        program: Program::shared(
-                            jq,
-                            vec![
-                                "-r".into(),
-                                "select(.level == \"error\" and .latency_ms >= 250) | \"\\(.id) \\(.service) \\(.latency_ms)\""
-                                    .into(),
-                                arg.clone(),
-                            ],
-                        ),
-                    });
-                } else {
-                    missing.push("jq".into());
-                }
-            }
-        }
-        "word_freq" | "csv_stats" => {
-            let go_source = PathBuf::from(format!("benches/rivals/go/{name}/main.go"));
-
-            if go_source.exists() {
-                if let Some(go) = which("go") {
-                    std::fs::create_dir_all(go_dir).map_err(text)?;
-                    let bin = go_dir.join(name);
-                    run(Command::new(&go)
-                        .args(["build", "-C", "benches/rivals/go", "-o"])
-                        .arg(&bin)
-                        .arg(format!("./{name}")))
-                    .map_err(|e| format!("the Go rival doesn't build:\n{e}"))?;
-                    rivals.push(Rival {
-                        library: "Go".into(),
-                        program: Program::built(bin, input_arg.iter().cloned().collect()),
-                    });
-                } else {
-                    missing.push("Go".into());
-                }
-            }
-
-            let py_source = PathBuf::from(format!("benches/rivals/py/{name}.py"));
-
-            if py_source.exists() {
-                if let Some(py) = which("python3") {
-                    let mut args = vec![py_source.to_string_lossy().into_owned()];
-                    args.extend(input_arg.iter().cloned());
-                    rivals.push(Rival { library: "Python".into(), program: Program::shared(py, args) });
-                } else {
-                    missing.push("Python".into());
-                }
-            }
-        }
-        _ => {}
-    }
-
-    Ok((rivals, missing))
+/// The finished tools that do the same as a benchmark, and those that aren't installed.
+/// They are for our own work, and never published.
+fn tools(name: &str, input: Option<&Path>) -> (Vec<Rival>, Vec<String>) {
+    let Some(input) = input else { return (Vec::new(), Vec::new()) };
+    let (tool, program, args): (_, _, &[&str]) = match name {
+        "log_search" => (
+            "ripgrep",
+            "rg",
+            &["--no-config", "--no-filename", "--color=never", "--threads=1", "-F", "ERROR: upstream timeout"],
+        ),
+        "json_filter" => (
+            "jq",
+            "jq",
+            &["-r", "select(.level == \"error\" and .latency_ms >= 250) | \"\\(.id) \\(.service) \\(.latency_ms)\""],
+        ),
+        _ => return (Vec::new(), Vec::new()),
+    };
+    let Some(path) = which(program) else { return (Vec::new(), vec![tool.into()]) };
+    let args = args.iter().map(|a| a.to_string()).chain([input.to_string_lossy().into_owned()]).collect();
+    (vec![Rival { library: tool.into(), program: Program::shared(path, args) }], Vec::new())
 }
 
 fn which(program: &str) -> Option<PathBuf> {
@@ -492,11 +430,14 @@ impl Libraries {
         self.all.iter().filter(|l| l.0 == name).map(rival).collect()
     }
 
-    /// The libraries that the package uses, each with its version.
+    /// The libraries that the package uses and the tools, each with its version.
     fn versions(&self) -> Vec<(String, String)> {
         let out = Command::new(&self.program).arg("versions").output();
         let text = out.map(|out| String::from_utf8_lossy(&out.stdout).into_owned()).unwrap_or_default();
-        text.lines().filter_map(|l| l.split_once(' ')).map(|(name, version)| (name.into(), version.into())).collect()
+        let libraries =
+            text.lines().filter_map(|l| l.split_once(' ')).map(|(name, version)| (name.into(), version.into()));
+        let tools = ["rg", "jq"].map(|tool| (tool.into(), report::tool_version(tool, &["--version"])));
+        libraries.chain(tools).collect()
     }
 }
 
@@ -576,33 +517,13 @@ fn build(compiler: &Path, source: &Path, out: &Path, extra_flags: &[&str]) -> Re
     Ok(out.to_path_buf())
 }
 
-/// `benches/x.rs` is built twice, and the faster one counts: joining it all with
-/// LTO makes some programs faster and others slower.
-const RUST_RIVALS: [(&str, &str, &[&str]); 2] =
-    [("Rust", "rust", &[]), ("Rust (LTO)", "rust-lto", &["-Clto=fat", "-Ccodegen-units=1"])];
-
-const RUST_FLAGS: [&str; 3] = ["--edition=2021", "-Copt-level=3", "-Cpanic=abort"];
-
 /// For the report: how the programs were built.
-fn built_with() -> Vec<(String, String)> {
+fn built_with(with_libraries: bool) -> Vec<(String, String)> {
     let nozomi =
         [("Nozomi", "nozomi build".into()), ("Nozomi, tuned", format!("nozomi build {}", TUNED_FLAGS.join(" ")))];
-    let rust = RUST_RIVALS
-        .iter()
-        .map(|(name, _, flags)| (*name, format!("rustc {}", [&RUST_FLAGS, *flags].concat().join(" "))));
-    let others = [
-        ("Rust libraries", "cargo build --release".into()),
-        ("C++", "c++ -std=c++20 -O3".into()),
-        ("Go", "go build".into()),
-    ];
-    let all = nozomi.into_iter().chain(rust).chain(others);
+    let libraries = with_libraries.then(|| ("Rust libraries", "cargo build --release".into()));
+    let all = nozomi.into_iter().chain(languages::built_with()).chain(libraries);
     all.map(|(name, how): (&str, String)| (name.to_string(), how)).collect()
-}
-
-fn build_rust(rust: &Rust, source: &Path, out: &Path, flags: &[&str]) -> Result<PathBuf, String> {
-    run(rust.rustc().args(RUST_FLAGS).args(flags).arg("-o").arg(out).arg(source))
-        .map_err(|e| format!("the Rust doesn't build:\n{e}"))?;
-    Ok(out.to_path_buf())
 }
 
 /// Half of the processors: `rustc` uses several itself.

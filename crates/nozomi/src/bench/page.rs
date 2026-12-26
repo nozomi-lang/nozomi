@@ -20,15 +20,14 @@ struct Shown<'a> {
     runs: &'a Runs,
 }
 
-const COLUMNS: [&str; 5] = ["Rust", "C++", "Go", "Python", "Tools and libraries"];
+const COLUMNS: [&str; 4] = ["Rust", "C++", "Go", "Python"];
 
 fn column(rival: &str) -> usize {
     match rival {
-        _ if rival.starts_with("Rust") => 0,
-        "C++" | "std::list" => 1,
+        "C++" => 1,
         "Go" => 2,
         "Python" => 3,
-        _ => 4,
+        _ => 0,
     }
 }
 
@@ -92,7 +91,7 @@ pub fn write(report: &Report, file: &str) -> Page {
     let runs = entries.iter().filter(|e| e.0.unit == Unit::Time).map(|e| e.1.new.seconds.len()).min().unwrap_or(0);
     let _ = writeln!(
         md,
-        "Nozomi {} against other languages and tools that people know. The computer: {} with {}.\n",
+        "Nozomi {} against Rust, C++, Go and Python, each with only what it comes with. The computer: {} with {}.\n",
         report.nozomi_version,
         hardware.cpu,
         system(report)
@@ -103,8 +102,8 @@ pub fn write(report: &Report, file: &str) -> Page {
     );
     let _ = writeln!(
         md,
-        "All programs of a race get the same input and print exactly the same. Each one ran at least {runs} times, in \
-         turns with the others, and its time is the one in the middle. `2.00x (1.95 to 2.04)` means: Nozomi takes \
+        "All programs of a race get the same input and print exactly the same. Each one ran at least {runs} times, or 4 \
+         times if it needs more than two seconds, in turns with the others, and its time is the one in the middle. `2.00x (1.95 to 2.04)` means: Nozomi takes \
          twice as long as the best rival, and we are 95% sure that the real number is between 1.95 and 2.04. If that \
          could as well be 1, or is less than {:.0}% away from it, there is no clear difference.\n",
         SMALL * 100.0
@@ -112,7 +111,7 @@ pub fn write(report: &Report, file: &str) -> Page {
     md.push_str(
         "There are three kinds of race, and each has a row of its own:\n\n\
          - **same steps**: the rival does the same work in the same order.\n\
-         - **own style**: each program is written the way its own people write it, or uses their best library.\n\
+         - **own style**: each program is written the way its own people write it.\n\
          - **unsafe**: the rival is C++, where nothing checks for wrong memory or for numbers that got too large. \
          Nozomi always checks.\n\n",
     );
@@ -170,9 +169,7 @@ fn rows(entry: &Entry, times: &Times) -> Vec<(String, Option<Verdict>)> {
         let mut cells: [Vec<String>; COLUMNS.len()] = Default::default();
 
         for rival in shown.iter().filter(|s| s.kind == kind) {
-            let named = matches!(rival.name, "Rust" | "C++" | "Go" | "Python");
-            let name = if named { String::new() } else { format!("{} ", rival.name) };
-            cells[rival.column].push(format!("{name}{}", unit.show(rival.runs.median())));
+            cells[rival.column].push(unit.show(rival.runs.median()));
         }
 
         for missing in times.missing_rivals.iter().filter(|m| groups::kind(&entry.name, m) == kind) {

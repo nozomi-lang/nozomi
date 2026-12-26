@@ -17,6 +17,10 @@ const MIN_ROUNDS: usize = 6;
 const CAREFUL_TIME: Duration = Duration::from_secs(5);
 const CAREFUL_ROUNDS: usize = 20;
 const MAX_ROUNDS: usize = 40;
+/// A program that takes longer than this runs only so many times, or one of them would
+/// take minutes.
+const SLOW: Duration = Duration::from_secs(2);
+const SLOW_ROUNDS: usize = 4;
 /// A smaller difference than this is never called one.
 pub const SMALL: f64 = 0.03;
 /// How much slower than the best rival a program may be without flagging a gap.
@@ -210,6 +214,11 @@ pub fn abba_schedule(count: usize, rounds: usize) -> Vec<Vec<usize>> {
         .collect()
 }
 
+/// Takes the slow programs out of all rounds after the first few.
+fn leave_out_slow(schedule: &mut [Vec<usize>], slow: &[bool]) {
+    schedule.iter_mut().skip(SLOW_ROUNDS).for_each(|order| order.retain(|at| !slow[*at]));
+}
+
 /// Text in a color of the terminal.
 fn painted(code: u8, text: String) -> String {
     if std::io::stdout().is_terminal() {
@@ -343,10 +352,12 @@ pub fn measure(programs: &Programs, careful: bool) -> Result<Times, String> {
     // Warm-up pass: run every program once and enforce SHA-256 + byte-level output parity.
     let mut expected: Option<(String, Vec<u8>)> = None;
     let mut round_time = Duration::ZERO;
+    let mut slow = Vec::new();
 
     for (label, program) in &all {
         let (time, _, output) = once(program)?;
         round_time += time;
+        slow.push(time > SLOW);
         let digest = sha256(&output);
 
         match &expected {
@@ -366,7 +377,8 @@ pub fn measure(programs: &Programs, careful: bool) -> Result<Times, String> {
     let (time, least) = if careful { (CAREFUL_TIME, CAREFUL_ROUNDS) } else { (TIME, MIN_ROUNDS) };
     let raw_count = (time.as_secs_f64() / round_time.as_secs_f64().max(1e-6)) as usize;
     let clamped = raw_count.clamp(least, MAX_ROUNDS);
-    let schedule = abba_schedule(all.len(), clamped);
+    let mut schedule = abba_schedule(all.len(), clamped);
+    leave_out_slow(&mut schedule, &slow);
     let rounds = schedule.len();
     let mut runs: Vec<Runs> = all.iter().map(|_| Runs::default()).collect();
 
@@ -570,6 +582,15 @@ mod tests {
         assert_eq!(sched[3], vec![2, 1, 0]);
         assert_eq!(sched[4], vec![0, 1, 2]);
         assert_eq!(sched[5], vec![2, 1, 0]);
+    }
+
+    #[test]
+    fn a_slow_program_runs_only_a_few_times() {
+        let mut schedule = abba_schedule(3, 20);
+        leave_out_slow(&mut schedule, &[false, true, false]);
+        let runs = |program| schedule.iter().flatten().filter(|at| **at == program).count();
+        assert_eq!([runs(0), runs(1), runs(2)], [20, SLOW_ROUNDS, 20]);
+        assert_eq!(schedule[SLOW_ROUNDS + 1], [2, 0]);
     }
 
     #[test]

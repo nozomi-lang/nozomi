@@ -26,7 +26,7 @@ fn main() {
         .include(dense.join("include"))
         .include(&highway)
         .include(simdjson.join("singleheader"))
-        .files(["cpp/lists.cpp", "cpp/maps.cpp", "cpp/sort.cpp", "cpp/flagship.cpp", "cpp/json.cpp"])
+        .files(["cpp/maps.cpp", "cpp/sort.cpp", "cpp/flagship.cpp", "cpp/json.cpp"])
         .file(simdjson.join("singleheader/simdjson.cpp"))
         .files(parts.map(|part| highway.join(format!("hwy/{part}.cc"))))
         .compile("rivals_cpp");
