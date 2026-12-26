@@ -471,6 +471,17 @@ impl<T: Show + ?Sized> Show for &mut T {
     fn display(&self, out: &mut String) { (**self).display(out) }
     fn compound(&self) -> bool { (**self).compound() }
 }
+pub struct Stored<F: ?Sized>(pub Box<F>);
+impl<F: ?Sized> std::ops::Deref for Stored<F> {
+    type Target = F;
+    fn deref(&self) -> &F { &self.0 }
+}
+impl<F: ?Sized> std::ops::DerefMut for Stored<F> {
+    fn deref_mut(&mut self) -> &mut F { &mut self.0 }
+}
+impl<F: ?Sized> Show for Stored<F> {
+    fn debug(&self, out: &mut String) { out.push_str("<function>") }
+}
 impl<T: Show + ?Sized> Show for Box<T> {
     fn debug(&self, out: &mut String) { (**self).debug(out) }
     fn display(&self, out: &mut String) { (**self).display(out) }
@@ -924,6 +935,18 @@ fn out_of_bounds(i: usize, len: usize, at: &str) -> ! {
     trap(&format!("index {i} is out of bounds for length {len}"), at)
 }
 #[inline(always)]
+pub unsafe fn item<'a, C, K, T>(c: &'a C, k: K, place: impl Fn(&C, K) -> *mut T, at: &str) -> &'a T {
+    // SAFETY: the library gives null or a slot that stays live while `c` is borrowed.
+    unsafe { place(c, k).as_ref() }.unwrap_or_else(|| no_item(at))
+}
+#[inline(always)]
+pub unsafe fn item_mut<'a, C, K, T>(c: &'a mut C, k: K, place: impl Fn(&C, K) -> *mut T, at: &str) -> &'a mut T {
+    // SAFETY: as above, with exclusive access to the collection.
+    unsafe { place(c, k).as_mut() }.unwrap_or_else(|| no_item(at))
+}
+#[cold]
+fn no_item(at: &str) -> ! { trap("this pool has no item with this id", at) }
+#[inline(always)]
 pub fn at<'a, T>(v: &'a [T], i: usize, at: &str) -> &'a T { &v[index(i, v.len(), at)] }
 #[inline(always)]
 pub fn at_mut<'a, T>(v: &'a mut Vector<T>, i: usize, at: &str) -> &'a mut T { let i = index(i, v.len(), at); &mut v[i] }
@@ -1016,6 +1039,9 @@ pub fn vector_sort_numbers<T: Ord + Copy>(v: &mut Vector<T>) {
 pub fn vector_sort_by<T, K: Ord>(v: &mut Vector<T>, key: impl FnMut(&T) -> K) { v.sort_by_cached_key(key) }
 pub fn vector_sort_with<T>(v: &mut Vector<T>, mut order: impl FnMut(&T, &T) -> i32) {
     v.sort_by(|a, b| order(a, b).cmp(&0))
+}
+pub fn range_len<T: Int>(r: Range<T>, at: &str) -> usize {
+    usize::try_from(r.start.count_to(r.end)).unwrap_or_else(|_| trap("this range has too many numbers to count", at))
 }
 pub fn range_to_vector<T: Int>(r: &Range<T>) -> Vector<T> { r.iter().collect() }
 

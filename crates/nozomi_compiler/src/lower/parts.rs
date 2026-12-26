@@ -55,7 +55,7 @@ impl Lowerer<'_> {
             Ty::Map(a, b) | Ty::Result(a, b) => self.keeps(a, vector, seen) || self.keeps(b, vector, seen),
             Ty::Tuple(ts) => ts.iter().any(|t| self.keeps(t, vector, seen)),
             // A future has all that it was made with, and a task too.
-            Ty::Fn(..) | Ty::Future(_) | Ty::Tasks(_) => true,
+            Ty::Fn(..) | Ty::Stored(_) | Ty::Future(_) | Ty::Tasks(_) => true,
             Ty::Named(n, _) if is_rust(t) || is_dyn(n) => true,
             Ty::Named(..) if !seen.contains(t) => {
                 seen.push(t.clone());

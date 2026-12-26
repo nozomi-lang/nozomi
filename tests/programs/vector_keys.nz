@@ -1,0 +1,14 @@
+struct Label deriving Eq, Hash
+  word: &String
+
+let main () =
+  let words = ["one".upper, "two".upper, "one".upper]
+  let xs: Vector<Vector<&String>> = [[&words[0]], [&words[1]], [&words[2]]]
+  print xs.tally.len
+  print [(true, &words[0]), (true, &words[2])].tally.len
+  print [Some &words[0], Some &words[2]].tally.len
+  print [Label { word: &words[0] }, Label { word: &words[2] }].tally.len
+  let mut files: Map<Vector<u8>, String> = Map.new
+  files[[1, 2]] = "a"
+  files[[2, 1]] = "b"
+  print (files.get [1, 2] |> .unwrap)

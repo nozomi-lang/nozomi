@@ -1,0 +1,19 @@
+struct Button
+  on_click: u32 -> ()
+
+let twice<T> (f: T -> T) x = f (f x)
+
+let add (n: u32) = move fun (x: u32) -> x + n
+
+let main () =
+  let b = Button { on_click: fun x -> print x }
+  (b.on_click) 3
+  let fs: Vector<u32 -> u32> = [fun x -> x + 1, fun x -> x * 2, add 3]
+  for f in &fs
+    print (f 5)
+    print (twice f 1)
+  let increment: u32 -> u32 = add 1
+  let option = Some increment
+  let next = option.unwrap
+  print (next 4)
+  print (twice (add 2) 1)

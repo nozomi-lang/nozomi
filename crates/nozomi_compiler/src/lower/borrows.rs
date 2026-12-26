@@ -15,6 +15,12 @@ impl<'a> Lowerer<'a> {
                 let t = self.with_borrows(inner, t);
                 self.lent(t)
             }
+            (Type::Fn { params, ret }, t @ Ty::Stored(_)) => {
+                if params.iter().any(has_borrow) || has_borrow(ret) {
+                    self.unsupported(&(0..0), "a stored function that takes or returns borrowed values");
+                }
+                t
+            }
             (Type::Option(t), Ty::Option(ty)) => Ty::Option(bx(self.with_borrows(t, *ty))),
             (Type::Array { elem, .. } | Type::Slice(elem), Ty::Vector(ty)) => {
                 Ty::Vector(bx(self.with_borrows(elem, *ty)))
@@ -62,7 +68,7 @@ impl<'a> Lowerer<'a> {
     }
     fn holds_in(&mut self, t: &Ty, seen: &mut Vec<Ty>) -> bool {
         match t {
-            Ty::Ref(_) | Ty::RefMut(_) | Ty::Future(_) => true,
+            Ty::Ref(_) | Ty::RefMut(_) | Ty::Stored(_) | Ty::Future(_) => true,
             Ty::Vector(t) | Ty::Option(t) => self.holds_in(t, seen),
             Ty::Map(a, b) | Ty::Result(a, b) => self.holds_in(a, seen) || self.holds_in(b, seen),
             Ty::Tuple(ts) => ts.iter().any(|t| self.holds_in(t, seen)),
@@ -87,7 +93,7 @@ impl<'a> Lowerer<'a> {
             Ty::Tuple(ts) => ts.iter().find_map(|t| self.stays_in(t, seen)),
             Ty::Future(_) | Ty::Tasks(_) => Some(t.clone()),
             Ty::Named(n, _) if is_rust(t) || is_dyn(n) => None,
-            Ty::Named(n, items) if crate::link::BLOCK.contains(&n.as_str()) => {
+            Ty::Named(n, items) if crate::link::owns_items(n) => {
                 items.iter().find_map(|t| self.stays_in(t, seen))
             }
             Ty::Named(..) if !seen.contains(t) => {
@@ -144,6 +150,7 @@ pub(super) fn borrows_in(t: &Ty) -> Type {
 pub(crate) fn has_borrow(t: &Type) -> bool {
     match t {
         Type::Ref { .. } => true,
+        Type::Fn { params, ret } => params.iter().any(has_borrow) || has_borrow(ret),
         Type::Option(t) | Type::Slice(t) => has_borrow(t),
         Type::Array { elem, .. } => has_borrow(elem),
         Type::Tuple(ts) => ts.iter().any(has_borrow),
@@ -410,7 +417,7 @@ fn same(a: &Ty, b: &Ty) -> Option<Ty> {
 fn filled(t: &Ty, plain: &Ty) -> Ty {
     let one = |a: &Ty, b: &Ty| bx(filled(a, b));
     match (t, plain) {
-        (Ty::Error, _) => plain.clone(),
+        (Ty::Error, _) | (Ty::Fn(..), Ty::Stored(_)) => plain.clone(),
         (Ty::Option(a), Ty::Option(b)) => Ty::Option(one(a, b)),
         (Ty::Vector(a), Ty::Vector(b)) => Ty::Vector(one(a, b)),
         (Ty::Future(a), Ty::Future(b)) => Ty::Future(one(a, b)),

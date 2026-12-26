@@ -1,0 +1,13 @@
+struct Button
+  click: u32 -> ()
+
+let click (b: &Button) = (b.click) 3
+
+let main () =
+  let mut count: u32 = 0
+  let change = fun (x: u32) ->
+    count += x
+  let mut b = Button { click: change }
+  click b
+  drop b
+  print count

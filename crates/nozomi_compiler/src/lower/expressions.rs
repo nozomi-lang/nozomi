@@ -137,6 +137,16 @@ impl<'a> Lowerer<'a> {
                     let (x, of) = (self.take(b), self.named(of, vec![]));
                     return ex(Kind::Std("lanes.at", vec![x, i]), of, span);
                 }
+                if let Ty::Named(n, _) = &b.ty {
+                    if let Some(&(def, _)) =
+                        self.t.methods.get(n).and_then(|ms| ms.iter().find(|m| m.0.name == "index_place"))
+                    {
+                        let actual = vec![b.ty.clone(), i.ty.clone()];
+                        let (name, _, _) = self.instance(def, Some(n.clone().into()), None, actual, None);
+                        self.index_places.insert(b.ty.clone(), name);
+                        return ex(Kind::Index(bx(b), bx(i)), self.type_of(e), span);
+                    }
+                }
                 let Ty::Vector(t) = b.ty.clone() else {
                     self.unsupported(span, "this index");
                     return unit(span);
@@ -163,7 +173,10 @@ impl<'a> Lowerer<'a> {
                         let y = self.expr(x, w.as_ref());
                         match w {
                             Some(w) => self.own_as(y, &w),
-                            None => self.take(y),
+                            None => {
+                                let t = y.ty.clone().stored();
+                                self.own_as(y, &t)
+                            }
                         }
                     })
                     .collect();
@@ -311,6 +324,7 @@ impl<'a> Lowerer<'a> {
             Some(t) => t.clone(),
             None => self.held_type(e),
         }
+        .stored()
     }
 
     /// The value of a `match`: a place is borrowed, `&mut` and `move` do as
@@ -574,7 +588,13 @@ impl<'a> Lowerer<'a> {
         body: impl FnOnce(&mut Self, Vec<Expr>, &Ty) -> Expr,
     ) -> Expr {
         let found = self.type_of(e);
-        let want = want.map(|t| t.strip().clone()).filter(|t| matches!(t, Ty::Fn(..))).unwrap_or(found);
+        let want = want
+            .map(|t| match t.strip() {
+                Ty::Stored(f) => *f.clone(),
+                t => t.clone(),
+            })
+            .filter(|t| matches!(t, Ty::Fn(..)))
+            .unwrap_or(found);
         let Ty::Fn(ps, ret) = want.clone() else {
             self.unsupported(&e.span, "this function value");
             return unit(&e.span);

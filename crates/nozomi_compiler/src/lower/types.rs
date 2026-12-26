@@ -19,10 +19,17 @@ impl<'a> Lowerer<'a> {
             Ty::Result(a, b) => self.is_copy(a) && self.is_copy(b),
             Ty::Tuple(ts) => ts.iter().all(|t| self.is_copy(t)),
             // `Pair<T>` can be copied only if `T` can.
-            Ty::Named(n, args) => self.derives(n, "Copy") && (is_rust(t) || args.iter().all(|t| self.is_copy(t))),
+            Ty::Named(n, args) => {
+                self.derives(n, "Copy") && (is_rust(t) || self.marker(n) || args.iter().all(|t| self.is_copy(t)))
+            }
             _ => false,
         }
     }
+    /// Type arguments used only to distinguish types occupy no space.
+    fn marker(&self, n: &str) -> bool {
+        self.structs.get(n).is_some_and(|s| s.fields.iter().all(|(_, t)| !mentions(t, &s.generics)))
+    }
+
     pub(super) fn deriving(&self, name: &str) -> &[String] {
         match (self.structs.get(name), self.enums.get(name)) {
             (Some(s), _) => &s.deriving,
@@ -56,7 +63,6 @@ impl<'a> Lowerer<'a> {
             check::Ty::Tuple(ts) if ts.is_empty() => Ty::Unit,
             check::Ty::Tuple(ts) => {
                 let ts: Vec<Ty> = ts.iter().map(|t| stored(self.ty_with(t, s))).collect();
-                self.no_functions(&ts);
                 Ty::Tuple(ts)
             }
             check::Ty::Fn(ps, r) => {
@@ -68,14 +74,8 @@ impl<'a> Lowerer<'a> {
             }
             check::Ty::Con(n, args) => {
                 let args: Vec<Ty> = args.iter().map(|a| stored(self.ty_with(a, s))).collect();
-                self.no_functions(&args);
                 self.named(n, args)
             }
-        }
-    }
-    fn no_functions(&mut self, inside: &[Ty]) {
-        if inside.iter().any(|t| matches!(t, Ty::Fn(..))) {
-            self.unsupported(&(0..0), "a function stored in another value");
         }
     }
     pub(super) fn named(&mut self, n: &str, args: Vec<Ty>) -> Ty {
@@ -165,7 +165,14 @@ impl<'a> Lowerer<'a> {
             Type::Tuple(ts) => Ty::Tuple(ts.iter().map(|t| self.written(t, generics)).collect()),
             Type::Array { elem, .. } | Type::Slice(elem) => vector(self.written(elem, generics)),
             Type::Option(t) => option(self.written(t, generics)),
-            Type::Fn { .. } | Type::Infer => {
+            Type::Fn { params, ret } => {
+                let mut ps: Vec<_> = params.iter().map(|p| self.written(p, generics)).collect();
+                if ps == [Ty::Unit] {
+                    ps.clear();
+                }
+                Ty::Fn(ps, bx(self.written(ret, generics))).stored()
+            }
+            Type::Infer => {
                 self.unsupported(&(0..0), "a function stored in another value");
                 Ty::Unit
             }
@@ -256,7 +263,7 @@ impl<'a> Lowerer<'a> {
                         }
                     }
                 }
-                args.iter().any(|a| self.contains(a, target, seen))
+                !self.marker(n) && args.iter().any(|a| self.contains(a, target, seen))
                     || fields.iter().any(|f| self.written_contains(f, target, seen))
             }
             _ => false,
@@ -310,6 +317,7 @@ impl<'a> Lowerer<'a> {
                 }
             }
             (check::Ty::Tuple(xs), Ty::Tuple(ys)) => xs.iter().zip(ys).for_each(|(x, y)| self.learn_inside(x, y, s)),
+            (check::Ty::Fn(..), Ty::Stored(f)) => self.learn_inside(scheme, f, s),
             (check::Ty::Fn(ps, r), Ty::Fn(qs, q)) => {
                 ps.iter().zip(qs).for_each(|(p, q)| self.learn(&p.ty, q, s));
                 self.learn_inside(r, q, s);
@@ -348,10 +356,10 @@ fn builtin_args(t: &Ty) -> Vec<Ty> {
     }
 }
 
-/// A `dyn` inside another value: a borrow of it.
+/// A value inside another one owns its functions and borrows its `dyn`s.
 fn stored(t: Ty) -> Ty {
     match &t {
         Ty::Named(n, _) if is_dyn(n) => t.by_ref(),
-        _ => t,
+        _ => t.stored(),
     }
 }

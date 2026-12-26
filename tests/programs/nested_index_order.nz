@@ -1,0 +1,12 @@
+struct Group
+  values: Vector<i64>
+
+let at (n: usize) =
+  print "at #{n}"
+  n
+
+let main () =
+  let mut groups = [Group { values: [1, 2] }, Group { values: [3, 4] }]
+  groups[at 1].values[at 0] = 7
+  groups[at 0].values[at (groups.len - 1)] += 8
+  print "#{groups[1].values:?} #{groups[0].values:?}"

@@ -351,6 +351,25 @@ let main () =
     assert_eq!(program.matches("Box::new(").count(), 2, "{program}");
 }
 
+#[test]
+fn optional_pool_ids_use_four_bytes() {
+    let source = include_str!("../../../tests/programs/pool.nz");
+    let mut rust = nozomi_compiler::build::to_rust("pool.nz", source).map_err(show).unwrap().source;
+    let id = rust.lines().find(|line| line.starts_with("struct Pool_Id_")).unwrap().split_whitespace().nth(1).unwrap();
+    let checks = format!("const _: () = assert!(size_of::<{id}>() == 4 && size_of::<Option<{id}>>() == 4);");
+    rust.push_str(&checks);
+    let work = std::env::temp_dir().join(format!("nozomi-pool-{}", std::process::id()));
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::write(work.join("pool.rs"), rust).unwrap();
+    let out = Command::new("rustc")
+        .args(["--edition=2024", "--emit=metadata", "pool.rs"])
+        .current_dir(&work)
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&work);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
 /// Copy the files of a folder that differ, so Cargo doesn't rebuild the rest.
 fn copy_folder(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();

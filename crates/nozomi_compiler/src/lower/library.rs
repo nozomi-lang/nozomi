@@ -40,7 +40,7 @@ impl<'a> Lowerer<'a> {
             }
             if !self.cloneable(&base, &mut HashSet::new()) {
                 let e = self.error("missing-impl", span, "this can't be copied");
-                e.help = Some("it holds a `&mut`, a future, or a value of a Rust type without `Clone`".into());
+                e.help = Some("it holds a `&mut`, a future, a stored function, or a Rust value without `Clone`".into());
             }
             self.check_clone(&recv, span);
             let r = self.borrow(recv);
@@ -316,6 +316,7 @@ impl<'a> Lowerer<'a> {
         let std = |n: &'static str, xs: Vec<Expr>, ty: Ty| ex(Kind::Std(n, xs), ty, span);
         let range = matches!(recv.ty.strip(), Ty::Range(_));
         match name {
+            "len" | "count" if range => return std("range.len", vec![recv], ty),
             "start" if range => return std("range.start", vec![recv], ty),
             "end" if range => return std("range.end", vec![recv], ty),
             "iter" | "collect" if range => return collect(self.items(recv, &t).0),

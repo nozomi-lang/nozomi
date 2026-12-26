@@ -1,0 +1,3 @@
+let main () =
+  for text in [" \r\n\ttrue", "\u{a0}true", "[1,\u{b}2]", "null\u{2003}"]
+    print (Json.parse text).is_ok

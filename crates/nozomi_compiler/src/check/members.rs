@@ -484,6 +484,18 @@ impl<'a> Checker<'a> {
     }
 
     pub(super) fn index_type(&mut self, b: &Ty, idx: &Ty, span: &Span) -> Ty {
+        // A library collection can supply a checked place for each key.
+        if let Ty::Con(n, _) = b {
+            if let Some(&(_, id)) = self.methods.get(n).and_then(|ms| ms.iter().find(|m| m.0 == "index_place")) {
+                if self.is_library(&self.node_def(id).span) {
+                    let Ty::Fn(ps, ret) = self.node_scheme_ty(id, span) else { return Ty::Error };
+                    self.expect(&ps[0].ty, b, span);
+                    self.expect(&ps[1].ty, idx, span);
+                    let Ty::Con(_, items) = self.resolve(&ret) else { return Ty::Error };
+                    return items[0].clone();
+                }
+            }
+        }
         match b {
             Ty::Con(n, args) if n == "Vector" => {
                 if let Ty::Con(r, ra) = self.resolve(idx) {

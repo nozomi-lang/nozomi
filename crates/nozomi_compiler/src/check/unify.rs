@@ -256,7 +256,10 @@ impl<'a> Checker<'a> {
                 Kind::Num => "{number}".into(),
                 Kind::Any => "_".into(),
             },
-            Ty::Con(n, args) if n == "Option" && args.len() == 1 => format!("{}?", self.show(&args[0])),
+            Ty::Con(n, args) if n == "Option" && args.len() == 1 => match self.resolve(&args[0]) {
+                Ty::Fn(..) => format!("({})?", self.show(&args[0])),
+                _ => format!("{}?", self.show(&args[0])),
+            },
             Ty::Con(n, args) if n == ASYNC => format!("async {}", self.show(&args[0])),
             Ty::Con(n, args) if n == "MutPtr" => format!("*mut {}", self.show(&args[0])),
             Ty::Con(n, args) if n == "ConstPtr" => format!("*const {}", self.show(&args[0])),

@@ -1,0 +1,15 @@
+use Nozomi.Pool
+
+struct Node
+  key: u32
+
+struct Edge
+  from_node: Id<Node>
+
+let main () =
+  let mut nodes = Pool.new
+  let mut edges = Pool.new
+  let id = nodes.add (Node { key: 1 })
+  let edge = edges.add (Edge { from_node: id })
+  print nodes[edge].key
+  let n: u32 = id

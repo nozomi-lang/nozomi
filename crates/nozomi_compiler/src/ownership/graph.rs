@@ -315,6 +315,8 @@ struct Builder<'a> {
     is_for_std: bool,
     /// Can it only be called once?
     is_for_one_call: bool,
+    /// Indices that were worked out before the place they are in.
+    made: HashSet<*const Expr>,
     /// Does it matter where borrows come from that the caller has?
     is_open: bool,
     origins: Vec<(usize, usize, Origin)>,
@@ -353,6 +355,7 @@ fn build_as<'a>(p: &'a Program, f: &'a Function, is_open: bool) -> Graph {
         given: None,
         is_for_std: false,
         is_for_one_call: false,
+        made: HashSet::new(),
         is_open,
         origins: Vec::new(),
         errors: Vec::new(),
@@ -380,6 +383,20 @@ fn build_as<'a>(p: &'a Program, f: &'a Function, is_open: bool) -> Graph {
 /// Is `&mut xs` worked out before the other arguments are used?
 pub fn is_early(xs: &[Expr]) -> bool {
     xs.first().is_some_and(|x| matches!(x.kind, Kind::RefMut(_))) && !xs[1..].iter().all(is_simple)
+}
+
+/// The indices of a place such as `&mut rows[i].cells[j]`, from left to right.
+/// They are worked out before the place is borrowed.
+pub fn indices(place: &Expr) -> Vec<&Expr> {
+    match &place.kind {
+        Kind::Index(base, index) => {
+            let mut found = indices(base);
+            found.push(index);
+            found
+        }
+        Kind::Field(base, _) | Kind::Deref(base) | Kind::RefMut(base) => indices(base),
+        _ => Vec::new(),
+    }
 }
 
 /// Are the arguments worked out before `f`, which changes something, is borrowed?
@@ -443,7 +460,7 @@ impl Builder<'_> {
     }
     fn holds_in(&self, ty: &Ty, seen: &mut Vec<Ty>) -> bool {
         match ty {
-            Ty::Ref(_) | Ty::RefMut(_) | Ty::Fn(..) | Ty::Future(_) | Ty::Tasks(_) => true,
+            Ty::Ref(_) | Ty::RefMut(_) | Ty::Fn(..) | Ty::Stored(_) | Ty::Future(_) | Ty::Tasks(_) => true,
             Ty::Vector(t) | Ty::Option(t) | Ty::Ptr(t, _) => self.holds_in(t, seen),
             Ty::Map(a, b) | Ty::Result(a, b) => self.holds_in(a, seen) || self.holds_in(b, seen),
             Ty::Tuple(ts) => ts.iter().any(|t| self.holds_in(t, seen)),
@@ -495,7 +512,7 @@ impl Builder<'_> {
     fn is_moved(&self, ty: &Ty) -> bool {
         match ty {
             Ty::Str | Ty::Vector(_) | Ty::Map(..) | Ty::RefMut(_) | Ty::Error | Ty::Atomic(_) => true,
-            Ty::Future(_) | Ty::Tasks(_) => true,
+            Ty::Stored(_) | Ty::Future(_) | Ty::Tasks(_) => true,
             Ty::Option(t) => self.is_moved(t),
             Ty::Result(a, b) => self.is_moved(a) || self.is_moved(b),
             Ty::Tuple(ts) => ts.iter().any(|t| self.is_moved(t)),
@@ -514,7 +531,7 @@ impl Builder<'_> {
     /// borrows doesn't.
     fn drop_uses(&self, ty: &Ty, seen: &mut Vec<Ty>) -> bool {
         match ty {
-            Ty::Future(_) => true,
+            Ty::Stored(_) | Ty::Future(_) => true,
             Ty::Vector(t) | Ty::Option(t) => self.drop_uses(t, seen),
             Ty::Map(a, b) | Ty::Result(a, b) => self.drop_uses(a, seen) || self.drop_uses(b, seen),
             Ty::Tuple(ts) => ts.iter().any(|t| self.drop_uses(t, seen)),
@@ -530,7 +547,7 @@ impl Builder<'_> {
     fn drop_uses_all(&self, ty: &Ty) -> bool {
         let each = |t: &Ty| !self.holds(t) || self.drop_uses_all(t);
         match ty {
-            Ty::Future(_) => true,
+            Ty::Stored(_) | Ty::Future(_) => true,
             Ty::Vector(t) | Ty::Option(t) => each(t),
             Ty::Map(..) => self.drop_uses(ty, &mut Vec::new()),
             Ty::Result(a, b) => each(a) && each(b),
@@ -556,7 +573,7 @@ impl Builder<'_> {
     }
     fn has_end(&self, ty: &Ty, seen: &mut Vec<Ty>) -> bool {
         match ty {
-            Ty::Str | Ty::Vector(_) | Ty::Map(..) | Ty::Error => true,
+            Ty::Stored(_) | Ty::Str | Ty::Vector(_) | Ty::Map(..) | Ty::Error => true,
             Ty::Option(t) => self.has_end(t, seen),
             Ty::Result(a, b) => self.has_end(a, seen) || self.has_end(b, seen),
             Ty::Tuple(ts) => ts.iter().any(|t| self.has_end(t, seen)),
@@ -788,6 +805,7 @@ impl Builder<'_> {
             Kind::Not(a) | Kind::Neg(a) => self.value(a),
             Kind::Call(name, xs) => self.call(name, xs, e),
             Kind::CallValue(f, xs) => self.scope(false, |b| b.call_value(f, xs, e)),
+            Kind::Std("function.store", xs) => self.parts(xs.iter(), e, lasts),
             Kind::Std(name, xs) => self.std(name, xs, e),
             Kind::Closure { params, body, moves } => Some(self.closure(params, body, *moves, false, span)),
             Kind::Await(x) => {
@@ -955,7 +973,9 @@ impl Builder<'_> {
             Kind::Index(b, i) => {
                 self.lasts = None;
                 let place = self.place(b);
-                self.value(i);
+                if !self.made.contains(&std::ptr::from_ref(&**i)) {
+                    self.value(i);
+                }
                 place.then(Step::Item)
             }
             Kind::Deref(b) => self.place(b).then(Step::Deref(matches!(b.ty, Ty::RefMut(_)))),
@@ -1024,6 +1044,10 @@ impl Builder<'_> {
                 values.push(self.value(x));
             }
             return values;
+        }
+        for index in indices(&xs[0]) {
+            self.value(index);
+            self.made.insert(index);
         }
         let mut values = self.early_arguments(&xs[1..]);
         values.insert(0, self.value(&xs[0]));

@@ -1,0 +1,1 @@
+4: error[not-mutable]: `b` is a read-only borrow, so it can't be changed

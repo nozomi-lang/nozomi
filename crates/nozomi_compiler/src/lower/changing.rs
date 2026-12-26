@@ -17,6 +17,7 @@ struct Found {
     value: FnValue,
     /// Does it use anything around it?
     captures: bool,
+    captures_function: bool,
 }
 
 /// A closure, or the body of a `par for`.
@@ -266,6 +267,7 @@ impl Walk<'_, '_> {
                 self.value(body);
                 let Frame { mut found, used, .. } = self.frames.pop().expect("the one from above");
                 found.captures = !used.is_empty();
+                found.captures_function = used.iter().any(|(_, t, _)| is_fn(t));
                 for (name, ty, at) in used.iter().filter(|_| *moves) {
                     let is_copied = match ty {
                         t if is_fn(t) => !self.values.get(name).is_some_and(|f| f.value.is_moved()),
@@ -293,6 +295,17 @@ impl Walk<'_, '_> {
                     if is_fn(&x.ty) {
                         self.give(name, i, x, found.value);
                     }
+                }
+                Found::default()
+            }
+            Kind::Std("function.store", xs) => {
+                let found = self.value(&mut xs[0]);
+                self.need_again(&xs[0], &found.value);
+                if found.captures_function {
+                    self.l.unsupported(&span, "a stored function that captures another local function");
+                }
+                if found.value.is_changing() && self.l.changing_stored.insert(e.ty.clone()) {
+                    self.l.changed = true;
                 }
                 Found::default()
             }
@@ -389,7 +402,7 @@ impl Walk<'_, '_> {
         let Some(t) = e.from_rust().filter(|_| is_fn(&e.ty)) else { return Found::default() };
         let can_change = t.any(&|t| matches!(t, RustTy::Fn(_, _, true)));
         let changes = can_change.then(|| ("what it keeps".to_string(), e.span.clone()));
-        Found { value: FnValue { changes, owns: true, ..FnValue::default() }, captures: true }
+        Found { value: FnValue { changes, owns: true, ..FnValue::default() }, captures: true, captures_function: false }
     }
 
     fn bind(&mut self, name: &str, ty: &Ty, found: Found) {
@@ -492,7 +505,11 @@ impl Lowerer<'_> {
             for (number, (name, ty)) in f.params.iter().enumerate() {
                 let is_changing = is_fn(ty) && walk.calls.given.contains_key(&(f.name.clone(), number));
                 let calls = is_changing.then_some(number).into_iter().collect();
-                walk.bind(name, ty, Found { value: FnValue { calls, ..FnValue::default() }, captures: true });
+                walk.bind(
+                    name,
+                    ty,
+                    Found { value: FnValue { calls, ..FnValue::default() }, captures: true, captures_function: false },
+                );
             }
             walk.value(&mut f.body);
             if is_fn(&f.ret) {

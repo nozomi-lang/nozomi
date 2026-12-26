@@ -98,6 +98,7 @@ impl<'a> Lowerer<'a> {
             let cloneable = self.cloneable(&ty, &mut HashSet::new());
             p.types.push(TypeDef { ty, copy, cloneable, deriving, kind, drop, clone, eq, cmp });
         }
+        p.index_places = std::mem::take(&mut self.index_places);
         p.filled_maps = std::mem::take(&mut self.filled);
         p.twins = std::mem::take(&mut self.twins);
         p.borrows = std::mem::take(&mut self.borrows);
@@ -155,7 +156,11 @@ impl<'a> Lowerer<'a> {
 
     /// The one method of `impl Drop for …`, or of `Clone`, `Eq` or `Ord`.
     pub(super) fn trait_fn(&mut self, ty: &Ty, tr: &str) -> Option<String> {
-        let Ty::Named(n, _) = ty else { return None };
+        let Ty::Named(n, args) = ty else { return None };
+        // Entries<T> implements Clone only when its items do.
+        if tr == "Clone" && n == "Nozomi.Core.Entries" && !self.cloneable(&args[0], &mut HashSet::new()) {
+            return None;
+        }
         let def = self.t.methods.get(n)?.iter().find(|m| m.1.as_deref() == Some(tr))?.0;
         let actual = vec![ty.clone(); 1 + def.params.len()];
         Some(self.instance(def, Some(n.clone().into()), None, actual, None).0)
@@ -252,7 +257,7 @@ impl<'a> Lowerer<'a> {
                 *a = found;
             }
         }
-        let ret = self.ty_with(r, &subst);
+        let ret = self.ty_with(r, &subst).stored();
         // A function without `self` can ask its type for more than it takes and
         // returns: `T.zero`.
         let own_type = self.t.self_types.get(&(def as *const _)).cloned().map(|t| self.ty_with(&t, &subst));

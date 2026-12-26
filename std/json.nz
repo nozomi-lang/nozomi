@@ -40,6 +40,9 @@ let quote (text: &String) =
       | '\n' -> quoted.push_str "\\n"
       | '\r' -> quoted.push_str "\\r"
       | '\t' -> quoted.push_str "\\t"
+      | '\u{8}' -> quoted.push_str "\\b"
+      | '\u{c}' -> quoted.push_str "\\f"
+      | c when c < ' ' -> quoted.push_str "\\u#{u32.from c:04x}"
       | c -> quoted.push c
   quoted.push '"'
   quoted
@@ -52,8 +55,10 @@ impl Reader
   let peek &self = self.chars.get self.at
 
   let skip_space &mut self =
-    while self.at < self.chars.len && self.chars[self.at].is_whitespace
-      self.at += 1
+    while self.at < self.chars.len
+      match self.chars[self.at] with
+        | ' ' | '\t' | '\r' | '\n' -> self.at += 1
+        | _ -> break
 
   let problem &self (message: String) =
     let mut line = 1
@@ -129,19 +134,36 @@ impl Reader
 
   let number &mut self =
     let mut digits = ""
-    while self.at < self.chars.len && "+-.eE0123456789".contains "#{self.chars[self.at]}"
-      digits.push self.chars[self.at]
+    let mut integer = true
+    let mut leading_zero = false
+    let mut valid = true
+    while self.at < self.chars.len
+      let c = self.chars[self.at]
+      if c.is_digit then
+        if integer && leading_zero then valid = false
+        if integer && c == '0' && (digits.is_empty || digits == "-") then leading_zero = true
+      else if c == '.' then
+        integer = false
+        if digits.is_empty || digits == "-" then valid = false
+        let after = self.chars.get (self.at + 1)
+        if !(after.map .is_digit |> .unwrap_or false) then valid = false
+      else if c == 'e' || c == 'E' then
+        integer = false
+      else if c != '+' && c != '-' then
+        break
+      digits.push c
       self.at += 1
     let parsed: Result<f64, String> = digits.parse
     match parsed with
-      | Ok n -> Ok (.Number n)
-      | Err _ -> Err (self.problem "`#{digits}` is not a number")
+      | Ok n when valid && n.abs <= 1.7976931348623157e308 -> Ok (.Number n)
+      | _ -> Err (self.problem "`#{digits}` is not a number")
 
   let text &mut self =
     try self.expect '"'
     let mut text = ""
     while true
       let Some c = self.peek else fail self.problem "this text has no closing `\"`"
+      fail self.problem "a control character must be escaped" if c < ' '
       self.at += 1
       return Ok text if c == '"'
       if c == '\\' then
@@ -154,6 +176,8 @@ impl Reader
     let Some c = self.peek else fail self.problem "this text has no closing `\"`"
     self.at += 1
     match c with
+      | 'b' -> Ok '\u{8}'
+      | 'f' -> Ok '\u{c}'
       | 'n' -> Ok '\n'
       | 't' -> Ok '\t'
       | 'r' -> Ok '\r'
@@ -162,7 +186,7 @@ impl Reader
       | _ -> Err (self.problem "`\\#{c}` is not an escape")
 
   /// The four hex digits of `\u00e9`.
-  let code_point &mut self =
+  let hex_quad &mut self : Result<u32, Problem> =
     let mut code: u32 = 0
     let digits: u32 = 4
     for _ in 0..digits
@@ -170,9 +194,21 @@ impl Reader
       let Some digit = digit else fail self.problem "expected four hex digits"
       code = code * 16 + digit
       self.at += 1
+    Ok code
+
+  let code_point &mut self =
+    let mut code = try self.hex_quad
+    if code >= 0xd800 && code <= 0xdbff then
+      fail self.problem "expected a low surrogate" if self.peek != Some '\\'
+      self.at += 1
+      fail self.problem "expected a low surrogate" if self.peek != Some 'u'
+      self.at += 1
+      let low = try self.hex_quad
+      fail self.problem "expected a low surrogate" if low < 0xdc00 || low > 0xdfff
+      code = 0x10000 + (code - 0xd800) * 1024 + (low - 0xdc00)
     match char.try_from code with
       | Ok c -> Ok c
-      | Err _ -> Err (self.problem "this escape is half of a pair, which isn't supported yet")
+      | Err _ -> Err (self.problem "unexpected low surrogate")
 
 let hex_digit (c: char) =
   let place = "0123456789abcdef".chars.position (fun d -> d == c.lower)

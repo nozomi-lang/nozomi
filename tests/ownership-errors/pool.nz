@@ -1,0 +1,8 @@
+use Nozomi.Pool
+
+let main () =
+  let mut nodes = Pool.new
+  let id = nodes.add "first"
+  let first = &nodes[id]
+  _ = nodes.add "second"
+  print first

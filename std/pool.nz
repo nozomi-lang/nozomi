@@ -1,0 +1,77 @@
+use Nozomi.Block
+use Nozomi.Core.NonZeroU32
+
+struct Id<T> deriving Copy, Eq
+  number: NonZeroU32
+
+const WIDTH: usize = 4096
+
+/// Only the last block can have empty slots, after the first `count` items.
+struct Pool<T>
+  blocks: Block<*mut T>
+  tail: *mut T
+  count: u32
+
+struct PoolItems<T>
+  pool: &Pool<T>
+  at: usize
+
+impl Pool<T>
+  let new () = Self { blocks: Block.new 0, tail: Ptr.null_mut, count: 0 }
+
+  let len &self = usize.from self.count
+
+  let grow &mut self =
+    let next = self.len / WIDTH
+    if next == self.blocks.len then self.blocks.resize ((next * 2).max 4)
+    self.tail = Intrinsics.alloc WIDTH
+    // SAFETY: the directory has room for one more block.
+    unsafe self.blocks.write next self.tail
+
+  let add &mut self item =
+    let number = self.count + 1
+    let at = self.len % WIDTH
+    if at == 0 then self.grow
+    // SAFETY: this is the first empty slot.
+    unsafe (self.tail.add at).write item
+    self.count = number
+    Id { number: NonZeroU32 { value: number } }
+
+  /// The caller checks that i is below count.
+  unsafe let place &self (i: usize) : *mut T =
+    // SAFETY: that block exists and the remainder is within it.
+    unsafe (self.blocks.at (i / WIDTH)).add (i % WIDTH)
+
+  /// Where `pool[id]` is, or null if the pool has no such item.
+  let index_place &self (id: Id<T>) : *mut T =
+    let i = usize.from id.number.value - 1
+    return Ptr.null_mut if i >= self.len
+    // SAFETY: all slots before count are filled.
+    unsafe self.place i
+
+  let iter &self = PoolItems { pool: &self, at: 0 }
+
+impl Iterator for PoolItems<T>
+  type Item = &T
+
+  let next &mut self =
+    let i = self.at
+    return None if i == self.pool.len
+    self.at += 1
+    // SAFETY: i is below count and the pool stays borrowed.
+    Some (unsafe &*(self.pool.place i))
+
+impl Drop for Pool<T>
+  let drop &mut self =
+    let mut remaining = self.len
+    let mut at: usize = 0
+    while remaining > 0
+      let used = remaining.min WIDTH
+      // SAFETY: drop each filled slot once, then free its block.
+      unsafe
+        let block = self.blocks.take at
+        for i in 0..used
+          (block.add i).drop_in_place
+        Intrinsics.free block WIDTH
+      remaining -= used
+      at += 1
