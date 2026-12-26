@@ -1,0 +1,12 @@
+use Nozomi.Time
+
+/// Measuring time needs no `async` in the program.
+let main () =
+  let start = Time.now
+  let mut sum: u64 = 0
+
+  for i in 0..1000
+    sum += i
+
+  let took = start.elapsed
+  print "#{sum} #{took.as_secs >= 0.0} #{took.as_secs < 60.0} #{took.as_millis < 60000}"

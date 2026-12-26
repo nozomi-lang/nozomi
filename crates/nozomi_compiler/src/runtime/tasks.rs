@@ -255,10 +255,6 @@ pub async fn within<T>(nanos: u64, work: impl Future<Output = T>) -> T {
     under(Limits::inside(Instant::now().checked_add(Duration::from_nanos(nanos))), work).await
 }
 
-pub fn time_now() -> u64 {
-    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
-    START.get_or_init(Instant::now).elapsed().as_nanos() as u64
-}
 pub async fn time_sleep(nanos: u64) -> u8 {
     let until = Instant::now().checked_add(Duration::from_nanos(nanos));
     pause(until, || until.is_some_and(|until| until <= Instant::now())).await
