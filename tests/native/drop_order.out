@@ -1,0 +1,15 @@
+drop ignored
+after ignored
+drop b
+drop a
+after pair
+drop t1
+drop t2
+after tuple
+drop e2
+drop e1
+after enum
+end l1 l2
+drop l3
+drop l2
+drop l1

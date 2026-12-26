@@ -1,0 +1,31 @@
+/// Fields are dropped from last to first, like variables, and an ignored value
+/// at once.
+struct Loud
+  name: String
+
+impl Drop for Loud
+  let drop &mut self = print "drop #{self.name}"
+
+let make (name: String) = Loud { name }
+
+struct Pair
+  a: Loud
+  b: Loud
+
+enum Shape
+  | Two Loud Loud
+  | One Loud
+
+let main () =
+  _ = make "ignored"
+  print "after ignored"
+  drop (Pair { a: make "a", b: make "b" })
+  print "after pair"
+  drop (make "t1", make "t2")
+  print "after tuple"
+  drop (Shape.Two (make "e1") (make "e2"))
+  print "after enum"
+  let one = make "l1"
+  let two = make "l2"
+  let keep = Shape.One (make "l3")
+  print "end #{one.name} #{two.name}"

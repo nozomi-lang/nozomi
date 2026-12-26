@@ -1,0 +1,31 @@
+true true Pair { a: Loud { name: "a" }, b: Loud { name: "z" }, n: 1 }
+false true Chain { own: Loud { name: "c1" }, next: Some Chain { own: Loud { name: "in1" }, next: None, last: Loud { name: "in2" } }, last: Loud { name: "c2" } }
+two e1 e2 < two e1 e2: false
+two e1 e2 < leaf l: false
+two e1 e2 < two e0 e3: false
+leaf l < two e1 e2: true
+leaf l < leaf l: false
+leaf l < two e0 e3: true
+two e0 e3 < two e1 e2: true
+two e0 e3 < leaf l: false
+two e0 e3 < two e0 e3: false
+node left own Node (Leaf Loud { name: "left" }) Loud { name: "own" } Empty
+took own
+drop left
+drop own
+end
+drop e2
+drop e1
+drop l
+drop e3
+drop e0
+drop c3
+drop c1
+drop c2
+drop in2
+drop in1
+drop c1
+drop a
+drop b
+drop z
+drop a

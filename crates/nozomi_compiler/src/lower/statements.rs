@@ -81,6 +81,11 @@ impl<'a> Lowerer<'a> {
                         _ => self.borrow_place(x),
                     }
                 };
+                let is_borrow = matches!(value.ty, Ty::Ref(_) | Ty::RefMut(_) | Ty::Fn(..) | Ty::Future(_));
+                if matches!(pat.kind, PatKind::Wild) && else_.is_none() && !is_borrow {
+                    let span = value.span.clone();
+                    return out.push(Stmt::Expr(ex(Kind::Std("drop", vec![value]), Ty::Unit, &span)));
+                }
                 if let (Kind::Copy(from), Ty::Ref(_)) = (&value.kind, &value.ty) {
                     if !matches!(from.kind, Kind::Local(_)) {
                         self.stored_borrows.insert(pat.span.start);

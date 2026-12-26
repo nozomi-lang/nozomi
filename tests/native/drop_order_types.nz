@@ -1,0 +1,55 @@
+/// Types that declare their fields the other way round for that still compare,
+/// print and match in the order of the program.
+struct Loud deriving Eq, Ord
+  name: String
+
+impl Drop for Loud
+  let drop &mut self = print "drop #{self.name}"
+
+let make (name: String) = Loud { name }
+
+struct Pair deriving Eq, Ord
+  a: Loud
+  b: Loud
+  n: u32
+
+struct Chain deriving Eq, Ord
+  own: Loud
+  next: Chain?
+  last: Loud
+
+enum Tree deriving Eq, Ord
+  | Empty
+  | Leaf Loud
+  | Two Loud Loud
+  | Node Tree Loud Tree
+
+let label (t: &Tree) : String =
+  match t with
+    | .Empty -> "empty"
+    | .Leaf one -> "leaf #{one.name}"
+    | .Two a (Loud { name }) when name == "never" -> a.name.clone
+    | .Two a b -> "two #{a.name} #{b.name}"
+    | .Node (.Leaf left) own _ -> "node #{left.name} #{own.name}"
+    | .Node _ own _ -> "other #{own.name}"
+
+let main () =
+  let small = Pair { a: make "a", b: make "z", n: 1 }
+  let large = Pair { a: make "b", b: make "a", n: 0 }
+  print "#{small < large} #{small == small} #{small:?}"
+  let inner = Chain { own: make "in1", next: None, last: make "in2" }
+  let chain = Chain { own: make "c1", next: Some inner, last: make "c2" }
+  let other = Chain { own: make "c1", next: None, last: make "c3" }
+  print "#{chain < other} #{other < chain} #{chain:?}"
+  let trees = [Tree.Two (make "e1") (make "e2"), .Leaf (make "l"), .Two (make "e0") (make "e3")]
+  for a in &trees
+    for b in &trees
+      print "#{label a} < #{label b}: #{a < b}"
+  let node = Tree.Node (.Leaf (make "left")) (make "own") .Empty
+  print "#{label &node} #{node:?}"
+  match move node with
+    | .Node left own _ ->
+      print "took #{own.name}"
+      drop left
+    | _ -> ()
+  print "end"

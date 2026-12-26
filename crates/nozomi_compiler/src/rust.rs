@@ -17,6 +17,7 @@ macro_rules! put { ($w:expr, $($t:tt)*) => { write!($w.out, $($t)*).unwrap() } }
 
 mod convert;
 mod lifetimes;
+mod order;
 
 use crate::ownership::graph::{indexed, is_early, is_late};
 use lifetimes::Lifetimes;
@@ -100,6 +101,7 @@ struct Printer<'a> {
     /// The types with more than one lifetime, see `has_behind`, and whether they
     /// have the first one, see `has_here`.
     with_behind: HashMap<Ty, bool>,
+    reversed: order::Reversed,
 }
 
 /// The type of a struct's field.
@@ -137,6 +139,7 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
         closures: &Closures { kept: BTreeSet::new(), returned: BTreeMap::new(), lending: Vec::new() },
         generics: Vec::new(),
         with_behind: HashMap::new(),
+        reversed: HashSet::new(),
     };
     for f in p.fns.iter().filter(|f| f.is_async) {
         let mut calls = HashSet::new();
@@ -158,6 +161,7 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
     for d in p.dyns.iter().filter(|d| has_behind(p, &d.ty)) {
         w.with_behind.insert(d.ty.clone(), has_here(p, &d.ty, &mut Vec::new()));
     }
+    w.find_reversed(p);
     w.out.push_str("// Made by `nozomi build`. Changes here are lost.\n#![allow(warnings)]\n");
     let feature_at = w.out.len();
     w.out.push('\n');
@@ -482,21 +486,37 @@ impl<'a> Printer<'a> {
                 }
             }
         }
+        // A type that is declared the other way round has its own `Ord`.
+        let reversed: Vec<&str> = match &t.kind {
+            TypeKind::Struct(_) => vec![""],
+            TypeKind::Enum(vs) => vs.iter().map(|v| v.name.as_str()).collect(),
+        };
+        let all_derives = format!("#[derive({})]\n", derives.join(", "));
+        let is_ordered = derives.contains(&"PartialOrd") && reversed.iter().any(|v| self.is_reversed(&t.ty, v));
+        if is_ordered {
+            derives.retain(|d| !d.ends_with("Ord"));
+        }
         let derives = format!("#[derive({})]\n", derives.join(", "));
         match &t.kind {
             TypeKind::Struct(fields) => {
                 let is_map = matches!(&t.ty, Ty::Named(n, _) if n == crate::link::CORE_MAP);
                 let mut inside = "self.".to_string();
+                if is_ordered {
+                    let of = if is_boxed(fields) { format!("{name}_parts") } else { name.clone() };
+                    self.orders(t, &of, &args);
+                }
                 if is_boxed(fields) {
                     // The type itself is the box: a `Node?` in it needs no more
                     // memory than a pointer, and `&node.left` is a `&Option<Node>`.
-                    put!(self, "{derives}struct {name}{args} {{ parts: Box<{name}_parts{args}> }}\n");
+                    put!(self, "{all_derives}struct {name}{args} {{ parts: Box<{name}_parts{args}> }}\n");
                     put!(self, "{derives}struct {name}_parts{args} {{\n");
                     inside += "parts.";
                 } else {
                     put!(self, "{derives}struct {name}{args} {{\n");
                 }
-                for f in fields {
+                let is_reversed = self.is_reversed(&t.ty, "");
+                for i in 0..fields.len() {
+                    let f = &fields[if is_reversed { fields.len() - 1 - i } else { i }];
                     let ty = self.ty_with(&f.ty, long);
                     let ty = match &f.ty {
                         _ if nonzero(&t.ty) => "std::num::NonZeroU32".into(),
@@ -535,15 +555,23 @@ impl<'a> Printer<'a> {
             TypeKind::Enum(variants) => {
                 for v in variants.iter().filter(|v| is_boxed(&v.fields)) {
                     let tys: Vec<String> = v.fields.iter().map(|f| self.ty_with(&f.ty, long)).collect();
-                    put!(self, "{derives}struct {name}_{}{args}({});\n", v.name, tys.join(", "));
+                    let fields = self.declared(&t.ty, &v.name, &tys);
+                    let end = if self.is_reversed(&t.ty, &v.name) { "" } else { ";" };
+                    put!(self, "{derives}struct {name}_{}{args}{fields}{end}\n", v.name);
+                    if is_ordered {
+                        self.orders(t, &format!("{name}_{}", v.name), &args);
+                    }
+                }
+                if is_ordered {
+                    self.orders(t, &name, &args);
                 }
                 put!(self, "{derives}enum {name}{args} {{\n");
                 for v in variants {
-                    let mut tys: Vec<String> = v.fields.iter().map(|f| self.ty_with(&f.ty, long)).collect();
-                    if is_boxed(&v.fields) {
-                        tys = vec![format!("Box<{name}_{}{args}>", v.name)];
-                    }
-                    let payload = if tys.is_empty() { String::new() } else { format!("({})", tys.join(", ")) };
+                    let tys: Vec<String> = v.fields.iter().map(|f| self.ty_with(&f.ty, long)).collect();
+                    let payload = match is_boxed(&v.fields) {
+                        true => format!("(Box<{name}_{}{args}>)", v.name),
+                        false => self.declared(&t.ty, &v.name, &tys),
+                    };
                     put!(self, "    V_{}{payload},\n", v.name);
                 }
                 put!(self, "}}\nimpl{args} nz::Show for {name}{args} {{\n    fn debug(&self, out: &mut String) {{\n        match self {{\n");
@@ -551,10 +579,11 @@ impl<'a> Printer<'a> {
                     let mut names: Vec<String> = (0..v.fields.len()).map(|i| format!("p{i}")).collect();
                     let mut parts = names.clone();
                     if is_boxed(&v.fields) {
-                        parts = (0..v.fields.len()).map(|i| format!("(&parts.{i})")).collect();
+                        let p = if self.is_reversed(&t.ty, &v.name) { "p" } else { "" };
+                        parts = (0..v.fields.len()).map(|i| format!("(&parts.{p}{i})")).collect();
                         names = vec!["parts".into()];
                     }
-                    let payload = if names.is_empty() { String::new() } else { format!("({})", names.join(", ")) };
+                    let payload = self.variant_parts(&t.ty, v, &names);
                     put!(self, "        {name}::V_{}{payload} => {{\n        out.push_str(\"{}\");\n", v.name, v.name);
                     if v.record {
                         put!(self, "        out.push_str(\" {{ \");\n");
@@ -574,7 +603,7 @@ impl<'a> Printer<'a> {
                 let compound: Vec<String> = variants
                     .iter()
                     .filter(|v| !v.record && !v.fields.is_empty())
-                    .map(|v| format!("{name}::V_{}(..)", v.name))
+                    .map(|v| format!("{name}::V_{} {{ .. }}", v.name))
                     .collect();
                 let compound = if compound.is_empty() {
                     "false".to_string()
@@ -963,7 +992,7 @@ impl{args} nz::Show for {name}{args} {{
             }
             Pat::Variant(ty, v, ps) => {
                 let (parts, says_all) = all_parts(ps.iter().map(|p| self.rust_pat(p)));
-                (format!("{}{}", self.variant_path(ty, &v.name), variant_parts(ty, v, &parts)), says_all)
+                (format!("{}{}", self.variant_path(ty, &v.name), self.variant_parts(ty, v, &parts)), says_all)
             }
         }
     }
@@ -996,11 +1025,12 @@ impl{args} nz::Show for {name}{args} {{
                 let mut parts = names.clone();
                 if is_boxed(&v.fields) {
                     names = vec![self.fresh("t")];
-                    parts = (0..ps.len()).map(|i| format!("&{}.{i}", names[0])).collect();
+                    let p = if self.is_reversed(ty, &v.name) { "p" } else { "" };
+                    parts = (0..ps.len()).map(|i| format!("&{}.{p}{i}", names[0])).collect();
                 }
                 let inner = self.all(ps.iter().zip(parts).collect());
                 let path = self.variant_path(ty, &v.name);
-                let payload = variant_parts(ty, v, &names);
+                let payload = self.variant_parts(ty, v, &names);
                 let guard = if inner == "true" { String::new() } else { format!(" if {inner}") };
                 format!("matches!({r}, {path}{payload}{guard})")
             }
@@ -1094,7 +1124,7 @@ impl{args} nz::Show for {name}{args} {{
             Pat::Variant(ty, var, ps) => {
                 let names = self.names_for(ps);
                 let path = self.variant_path(ty, &var.name);
-                put!(self, "let {path}{} = {v} else {{ unreachable!() }};\n", variant_parts(ty, var, &names));
+                put!(self, "let {path}{} = {v} else {{ unreachable!() }};\n", self.variant_parts(ty, var, &names));
                 self.binds_parts(ps.iter().zip(names).collect(), held);
             }
             Pat::Slice { before, rest, after, .. } => {
@@ -1169,7 +1199,8 @@ impl{args} nz::Show for {name}{args} {{
         let Pat::Variant(ty, var, ps) = p else { unreachable!("only a variant has a box") };
         let names = self.names_for(ps);
         let parts = if held == Held::Own { format!("*{b}") } else { unboxed(held, &format!("*{b}")) };
-        put!(self, "let {}_{}({}) = {parts};\n", self.type_path(ty), var.name, names.join(", "));
+        let payload = self.payload(ty, &var.name, &names);
+        put!(self, "let {}_{}{payload} = {parts};\n", self.type_path(ty), var.name);
         self.binds_parts(ps.iter().zip(names).collect(), held);
     }
 
@@ -1179,6 +1210,16 @@ impl{args} nz::Show for {name}{args} {{
             Ty::Named(..) => format!("{}::V_{v}", self.names[ty]),
             _ => v.to_string(),
         }
+    }
+
+    /// What a pattern has after the name of a variant.
+    fn variant_parts(&self, of: &Ty, v: &Variant, names: &[String]) -> String {
+        if v.record && matches!(of, Ty::Named(n, _) if n.starts_with("Rust.")) {
+            let parts: Vec<String> = v.fields.iter().zip(names).map(|(f, n)| format!("{}: {n}, ", f.name)).collect();
+            return format!(" {{ {}.. }}", parts.concat());
+        }
+        // The box of a variant is its only part.
+        self.payload(of, if is_boxed(&v.fields) { "" } else { &v.name }, names)
     }
 
     // ------------------------------------------------------------- expressions
@@ -1754,9 +1795,16 @@ impl{args} nz::Show for {name}{args} {{
                     if boxed {
                         put!(self, "(Box::new({}_{v}", self.names[&e.ty]);
                     }
-                    put!(self, "(");
-                    self.list(xs);
-                    put!(self, "){}", if boxed { "))" } else { "" });
+                    let is_reversed = self.is_reversed(&e.ty, v);
+                    put!(self, "{}", if is_reversed { " { " } else { "(" });
+                    for (i, x) in xs.iter().enumerate() {
+                        if is_reversed {
+                            put!(self, "p{i}: ");
+                        }
+                        self.expr(x);
+                        put!(self, ", ");
+                    }
+                    put!(self, "{}{}", if is_reversed { "}" } else { ")" }, if boxed { "))" } else { "" });
                 }
             }
             Kind::Update(base, fields) => {
@@ -2318,19 +2366,6 @@ fn unboxed(held: Held, b: &str) -> String {
         Held::Own => format!("*{b}"),
         Held::Ref => format!("&*{b}"),
         Held::Mut => format!("&mut *{b}"),
-    }
-}
-/// What a pattern has after the name of a variant. Only one from Rust has
-/// names in it.
-fn variant_parts(of: &Ty, v: &Variant, names: &[String]) -> String {
-    if v.record && matches!(of, Ty::Named(n, _) if n.starts_with("Rust.")) {
-        let parts: Vec<String> = v.fields.iter().zip(names).map(|(f, n)| format!("{}: {n}, ", f.name)).collect();
-        return format!(" {{ {}.. }}", parts.concat());
-    }
-    if names.is_empty() {
-        String::new()
-    } else {
-        format!("({})", names.join(", "))
     }
 }
 fn all_parts(parts: impl Iterator<Item = (String, bool)>) -> (Vec<String>, bool) {

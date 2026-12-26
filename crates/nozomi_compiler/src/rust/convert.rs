@@ -673,7 +673,8 @@ impl Printer<'_> {
                 for v in variants {
                     let names: Vec<String> = (0..v.fields.len()).map(|i| format!("p{i}")).collect();
                     let boxed = is_boxed(&v.fields);
-                    let own_part = |x: &String| if boxed { format!("parts.{}", &x[1..]) } else { x.clone() };
+                    let place = |x: &String| if self.is_reversed(&t.ty, &v.name) { x.clone() } else { x[1..].into() };
+                    let own_part = |x: &String| if boxed { format!("parts.{}", place(x)) } else { x.clone() };
                     let all = || v.fields.iter().zip(&names);
                     let given: Vec<String> = all().map(|(f, x)| given(self, f, &own_part(x))).collect();
                     let taken: Vec<String> = all().map(|(f, x)| taken(self, f, x)).collect();
@@ -690,15 +691,15 @@ impl Printer<'_> {
                             _ => format!("{of}{}({})", rust_word(&v.name), values.join(", ")),
                         }
                     };
+                    let payload = |of: &str, values: &[String]| self.payload(&t.ty, of, values);
                     let own = |values: &[String]| {
-                        let payload =
-                            if values.is_empty() { String::new() } else { format!("({})", values.join(", ")) };
-                        format!("{name}::V_{}{payload}", v.name)
+                        format!("{name}::V_{}{}", v.name, payload(if boxed { "" } else { &v.name }, values))
                     };
                     let of = format!("{twin}::");
                     let (from, to) = match boxed {
                         true => {
-                            (vec!["parts".into()], vec![format!("Box::new({name}_{}({}))", v.name, taken.join(", "))])
+                            let inside = payload(&v.name, &taken);
+                            (vec!["parts".into()], vec![format!("Box::new({name}_{}{inside})", v.name)])
                         }
                         false => (names.clone(), taken),
                     };
