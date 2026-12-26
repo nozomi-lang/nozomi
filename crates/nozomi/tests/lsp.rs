@@ -1481,7 +1481,7 @@ let main () =
         .replace("let longer =", "let longer: usize -> usize =");
     assert_eq!(open_hinted("hints-obvious", source), expected);
 
-    // The type of a `select` isn't kept.
+    // The type of the whole `select`, with two events.
     let source = r##"let async main () =
   let text =
     select
@@ -1489,7 +1489,7 @@ let main () =
       | _ <- Time.sleep (millis 5) -> "short"
   print text
 "##;
-    assert_eq!(open_hinted("hints-select", source), source);
+    assert_eq!(open_hinted("hints-select", source), source.replace("let text =", "let text: String ="));
 }
 
 /// An editor shows both for the same name.
@@ -2492,4 +2492,29 @@ fn a_change_in_an_own_rust_crate_is_seen() {
     assert!(c.next_diagnostics_for(&uri).is_empty());
     assert_eq!(c.shutdown_and_exit(), 0);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn hover_and_hints_show_the_result_of_select() {
+    let dir = workspace("select-result");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let uri = path_to_uri(&dir.join("main.nz"));
+    let source = r#"let async f () : () = ()
+
+let async main () =
+  let x =
+    select
+      | _ <- f -> "hi"
+
+  print x
+"#;
+    c.did_open(&uri, 1, source);
+    for (line, column) in [(3, 6), (7, 8)] {
+        let hover = format!("{:?}", c.call("textDocument/hover", td_pos(&uri, line, column)));
+        assert!(hover.contains("x: String"), "{hover}");
+    }
+    let shown = hinted(&mut c, &uri, source, 0..100);
+    assert!(shown.contains("let x: String ="), "{shown}");
+    assert_eq!(c.shutdown_and_exit(), 0);
 }

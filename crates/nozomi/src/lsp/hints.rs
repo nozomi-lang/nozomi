@@ -255,7 +255,7 @@ impl<'a> Hints<'a> {
     fn type_of(&self, value: &'a Expr, at: &Span, names: &mut TypeFormatter) -> Option<String> {
         let ty = expr_type(self.analysis, value).filter(|ty| names.is_known(ty))?;
 
-        if is_select(value) || self.is_cut_off(&value.span) || !self.says_borrows(ty, value, false) {
+        if self.is_cut_off(&value.span) || !self.says_borrows(ty, value, false) {
             return None;
         }
 
@@ -499,19 +499,6 @@ fn is_copied(ty: &Ty) -> bool {
     match ty {
         Ty::Con(name, of) => of.is_empty() && name.starts_with(|c: char| c.is_ascii_lowercase()),
         Ty::Tuple(items) => items.is_empty(),
-        _ => false,
-    }
-}
-
-/// The parser writes a `select` as several expressions in one place, and the types there are
-/// kept by place.
-fn is_select(value: &Expr) -> bool {
-    match &value.kind {
-        ExprKind::Block(stmts) => match &stmts[..] {
-            [Stmt::Expr(e)] => is_select(e),
-            [Stmt::Let { pat, span, .. }, _] => pat.span == *span,
-            _ => false,
-        },
         _ => false,
     }
 }

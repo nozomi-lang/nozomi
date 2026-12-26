@@ -316,6 +316,8 @@ pub fn expr_kind_tag(kind: &ExprKind) -> u8 {
         ExprKind::Name(_) => 3,
         ExprKind::Call(..) => 4,
         ExprKind::Variant(_) => 5,
+        // A select block shares its span with the await for its event.
+        ExprKind::Block(_) => 6,
         _ => 0,
     }
 }
