@@ -592,7 +592,14 @@ impl<'a> Lowerer<'a> {
         want: Option<&Ty>,
         body: impl FnOnce(&mut Self, Vec<Expr>, &Ty) -> Expr,
     ) -> Expr {
-        let found = self.type_of(e);
+        let mut found = self.type_of(e);
+        if let (ExprKind::Closure { types, .. }, Ty::Fn(ps, _)) = (&e.kind, &mut found) {
+            for (p, written) in ps.iter_mut().zip(types) {
+                if let Some(written) = written {
+                    *p = self.with_borrows(written, p.clone());
+                }
+            }
+        }
         let want = want
             .map(|t| match t.strip() {
                 Ty::Stored(f) => *f.clone(),
@@ -607,6 +614,11 @@ impl<'a> Lowerer<'a> {
         if ps.iter().any(|p| matches!(p, Ty::Fn(..))) {
             self.unsupported(&e.span, "a function value that takes a function");
             return unit(&e.span);
+        }
+        if ps.iter().any(|p| matches!(p, Ty::RefMut(t) if self.holds(t))) {
+            self.unsupported(&e.span, "a `fun` that can change where borrows are kept");
+            // Its calls are fine.
+            return Expr { ty: want, ..unit(&e.span) };
         }
         let before = number(&self.fresh("fun"));
         let names: Vec<(String, Ty)> = ps.into_iter().map(|t| (self.fresh("arg"), t)).collect();

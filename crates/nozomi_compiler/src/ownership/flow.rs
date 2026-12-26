@@ -130,6 +130,9 @@ struct Flow<'a> {
     /// The parameters of closures that outlive a call, and whether they stay
     /// somewhere. Otherwise the closure only gives them back.
     closures: BTreeMap<usize, bool>,
+    /// The other parameters of closures: what they are called with is free again
+    /// after the call.
+    brief: BTreeSet<usize>,
     /// See `Closures::lending` and `Lending::together`.
     lending: HashSet<Span>,
     together: BTreeSet<usize>,
@@ -147,7 +150,7 @@ impl<'a> Flow<'a> {
         let used_after = vec![BTreeSet::new(); nodes.len()];
         let dropped_after = used_after.clone();
         let outside = captures.iter().map(|c| c.place.local).filter(|&l| locals[l].holds).collect();
-        let (closures, lending, together, errors, reported) = Default::default();
+        let (closures, brief, lending, together, errors, reported) = Default::default();
         Flow {
             graph,
             locals,
@@ -158,6 +161,7 @@ impl<'a> Flow<'a> {
             used_after,
             dropped_after,
             closures,
+            brief,
             lending,
             together,
             errors,
@@ -167,8 +171,7 @@ impl<'a> Flow<'a> {
 
     fn find_errors(&mut self) {
         self.find_uses();
-        let states = self.states();
-        self.closures = self.find_closures(&states);
+        let states = self.states_of_closures();
         let mut there = self.returned(&states);
         self.find_shared(&states, &mut there);
         for (i, state) in states.iter().enumerate() {
@@ -183,6 +186,20 @@ impl<'a> Flow<'a> {
         }
         // Last, because the errors above say more about the same borrow.
         states.iter().flatten().for_each(|state| self.check_unwound(state));
+    }
+
+    /// One closure can call another, so what the first keeps is known only after the second.
+    fn states_of_closures(&mut self) -> Vec<Option<State>> {
+        loop {
+            let states = self.states();
+            self.closures = self.find_closures(&states);
+            let holders = (0..self.locals.len()).filter(|&l| self.locals[l].given.is_some());
+            let brief: BTreeSet<usize> = holders.filter(|l| !self.closures.contains_key(l)).collect();
+            if brief == self.brief {
+                return states;
+            }
+            self.brief = brief;
+        }
     }
 
     fn needless_clones(mut self) -> Vec<CheckError> {
@@ -343,8 +360,8 @@ impl<'a> Flow<'a> {
             }
             Act::Give { to, param, from, .. } => {
                 let (held, dropped) = (self.all_from(state, from), self.dropped_from(state, from));
-                for holder in self.holders(state, *to, *param) {
-                    self.add_to(state, holder, &held, &dropped);
+                for holder in self.holders(state, *to, *param).difference(&self.brief) {
+                    self.add_to(state, *holder, &held, &dropped);
                 }
             }
             Act::Start(local) | Act::End(local) => {

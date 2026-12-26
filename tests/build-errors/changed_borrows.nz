@@ -1,0 +1,7 @@
+// It could keep the second in the first.
+let main () =
+  let word = "word"
+  let mut all: Vector<&String> = []
+  let push = fun (v: &mut Vector<&String>) (w: &String) -> v.push w
+  push &mut all word
+  print "#{all:?}"

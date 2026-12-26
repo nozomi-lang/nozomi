@@ -1,0 +1,3 @@
+7: error[borrow-conflict]: `text` is still borrowed, so it can't be changed or moved here
+17: error[borrow-conflict]: `text` is still borrowed, so it can't be changed or moved here
+26: error[borrow-conflict]: `numbers` is still borrowed, so it can't be changed or moved here

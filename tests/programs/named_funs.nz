@@ -1,0 +1,31 @@
+struct Count
+  n: u32
+
+/// A `fun` with a name borrows what its written types say.
+let main () =
+  let words = ["a", "bb", "ccc"]
+  let mut kept: Vector<&String> = []
+  let keep = fun (w: &String) -> kept.push w
+  for w in &words
+    keep w
+  print "#{kept:?}"
+  // Each call borrows again.
+  let bump = fun (c: &mut Count) ->
+    c.n += 1
+  let twice = fun (c: &mut Count) ->
+    bump c
+    bump c
+  let mut c = Count { n: 1 }
+  twice &mut c
+  twice &mut c
+  c.n *= 2
+  let look = fun (c: &Count) -> c.n
+  print (look c)
+  // What it only looks at can change or go before the next call.
+  let size = fun (w: &String) -> w.len
+  let mut word = "four"
+  print (size word)
+  word.push_str "teen"
+  print (size word)
+  drop word
+  print "#{words.map size:?}"

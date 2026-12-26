@@ -1,0 +1,32 @@
+/// A `fun` with a name can keep what it is called with.
+let kept () =
+  let mut all: Vector<&String> = []
+  let keep = fun (w: &String) -> all.push w
+  let text = "kept"
+  keep text
+  drop text
+  print all.len
+
+/// Or call another one that does.
+let kept_by_another () =
+  let mut all: Vector<&String> = []
+  let keep = fun (w: &String) -> all.push w
+  let pass = fun (w: &String) -> keep w
+  let text = "kept"
+  pass text
+  drop text
+  print all.len
+
+let changed () =
+  let mut last: Option<&mut Vector<u32>> = None
+  let set = fun (v: &mut Vector<u32>) ->
+    last = Some v
+  let mut numbers: Vector<u32> = [1]
+  set &mut numbers
+  numbers.clear
+  print "#{last:?}"
+
+let main () =
+  kept
+  kept_by_another
+  changed
