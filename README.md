@@ -115,12 +115,9 @@ own people would write it:
   </picture>
 </p>
 
-Most of the lead over Rust comes from Nozomi's faster hash map.
-[All the numbers](comparisons#time-and-memory), also where Nozomi loses.
-
-`nozomi bench` races 46 more programs against the best Rust or C++ version of each. 43 of them
-finish within 10% of it, with overflow checks on, and 23 beat it by more than 5%. The slowest,
-`tree_in_vector`, takes 1.3 times as long as in Rust.
+And that is no lucky pick. `nozomi bench` races 46 more programs against the best Rust or C++
+version of each: 23 beat it by more than 5%, and 43 are faster or within 10%, with every
+overflow check on. [See the numbers](comparisons#time-and-memory).
 
 ## Errors that tell you what to do
 
@@ -167,7 +164,7 @@ let find_ids (text: &String) : Result<Vector<String>, Error> =
 
 JSON with `serde`, databases with `rusqlite`, command lines with `clap`, terminal screens with
 `ratatui`: [the crates we test](docs/rust-crates.md#examples) each have a small program to copy
-from. Macros and async crates don't work yet.
+from.
 
 ## The rest of the box
 
@@ -224,7 +221,7 @@ Nozomi is young. You can write real programs in it today, and you should expect 
 language to change under them. There are no releases yet, so you build it from source.
 
 Still missing: Windows, a package registry ([packages](docs/packages.md) come from folders
-and Git), async Rust crates such as `tokio`, TLS and HTTP in the library, and C interop. The
+and Git), macros and async crates from Rust such as `tokio`, TLS and HTTP in the library, and C interop. The
 borrow checker still refuses some programs that are correct. The
 [issues](https://github.com/nozomi-lang/nozomi/issues) have the rest.
 
