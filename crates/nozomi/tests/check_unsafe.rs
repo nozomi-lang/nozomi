@@ -93,6 +93,9 @@ const SHORTER: &[(&str, &str, &str)] = &[
     ("string_search", "repeat 3000", "repeat 100"),
     ("string_stress", "u32 = 2000", "u32 = 60"),
     ("vector_stress", "u32 = 3000", "u32 = 150"),
+    ("verify_limit", "100", "10"),
+    ("verify_limit", "99", "9"),
+    ("verify_limit", "~rules:[] else return", "~rules:[] ~limit:8 else return"),
 ];
 
 /// The lines of an output, without their order: some programs wait for the
@@ -103,7 +106,7 @@ fn lines(output: &str) -> Vec<&str> {
     lines
 }
 
-/// The standard library and the generated Rust. It takes a minute, so it only
+/// The standard library and the generated Rust. It takes five minutes, so it only
 /// runs when asked: `cargo test -- --ignored miri`.
 #[test]
 #[ignore]
@@ -120,19 +123,7 @@ fn miri_finds_nothing_in_the_programs() {
 
     for file in &mut files {
         let name = file.file_stem().unwrap().to_str().unwrap().to_string();
-        let changes: Vec<_> = SHORTER.iter().filter(|c| c.0 == name).collect();
-
-        if changes.is_empty() {
-            continue;
-        }
-
-        let mut text = std::fs::read_to_string(&*file).unwrap();
-
-        for (_, old, new) in changes {
-            assert!(text.contains(old), "{name} has no `{old}`");
-            text = text.replace(old, new);
-        }
-
+        let Some(text) = shorter(file, &name) else { continue };
         *file = short.join(format!("{name}.nz"));
         std::fs::write(&*file, text).unwrap();
     }
@@ -151,4 +142,29 @@ fn miri_finds_nothing_in_the_programs() {
         let is_unsupported = err.contains("error[unsupported]");
         (!is_unsupported && (err.contains("error[") || !is_same)).then_some(format!("{out}{err}"))
     });
+}
+
+/// The program with its loops made shorter, if it is one of those.
+fn shorter(file: &Path, name: &str) -> Option<String> {
+    let mut changes = SHORTER.iter().filter(|c| c.0 == name).peekable();
+    changes.peek()?;
+    let mut text = std::fs::read_to_string(file).unwrap();
+
+    for (_, old, new) in changes {
+        assert!(text.contains(old), "{name} has no `{old}`");
+        text = text.replace(old, new);
+    }
+
+    Some(text)
+}
+
+#[test]
+fn the_short_model_still_reaches_the_limit() {
+    let source = shorter(&tests().join("programs/verify_limit.nz"), "verify_limit").unwrap();
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("short_model.nz");
+    std::fs::write(&file, source).unwrap();
+    let (is_good, out, err) = nozomi(&["run", file.to_str().unwrap()]);
+    assert!(is_good, "{err}");
+    let stopped = out.lines().filter(|l| l.starts_with("not finished: it stopped at 8 states,")).count();
+    assert_eq!(stopped, 2, "{out}");
 }
