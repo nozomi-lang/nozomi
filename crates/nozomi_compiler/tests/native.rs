@@ -118,10 +118,7 @@ fn arguments_are_read_as_the_interpreter_reads_them() {
             &[&[], &["--n", "7", "--on"], &["--n", "256"], &["--n"], &["--help"]],
         ),
         ("let main n (c: char) = print \"#{n + u8.MAX} #{c}\"", &[&["0", "a"], &["300", "a"], &["0", "ab"], &["0"]]),
-        (
-            "let main (s: &str) (xs: Vector<i8>) = print \"#{s} #{xs:?}\"",
-            &[&["a", "1", "-128"], &["a", "128"], &["a"]],
-        ),
+        ("let main (s: &str) (xs: Vector<i8>) = print \"#{s} #{xs:?}\"", &[&["a", "1", "-128"], &["a", "128"], &["a"]]),
         (
             "let main (word: String) ~(loud: bool = false) ~(max_n: i8 = 1) = print \"#{word} #{loud} #{max_n}\"",
             &[
@@ -393,4 +390,13 @@ fn programs_can_use_rust_crates() {
     each_program("target/rust-crates", prints_what_it_should);
     each_program("target/rust-crates/errors", fails_as_it_should);
     each_program("target/rust-crates/errors/build", fails_only_in_build);
+}
+
+#[test]
+fn rust_derive_attributes() {
+    let dir = "target/derive-attributes";
+    copy_folder(&root().join("tests/rust-crates/attributes"), &root().join(dir));
+    each_program(dir, prints_what_it_should);
+    each_program("target/derive-attributes/errors", fails_as_it_should);
+    each_program("target/derive-attributes/errors/build", fails_only_in_build);
 }

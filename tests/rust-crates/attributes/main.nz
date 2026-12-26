@@ -1,11 +1,21 @@
 use Rust.serde_json.from_str
 use Rust.serde_json.to_string
 
-#[serde(tag = "kind")]
+#[serde(tag = "kind", rename_all = "snake_case")]
 enum Role deriving Rust.serde.Serialize, Rust.serde.Deserialize
   #[serde(rename = "guest")]
-  | Guest
+  | Visitor
+  | TeamMember {
+      #[serde(rename = "since")]
+      start: u32,
+    }
 
+#[serde(untagged)]
+enum Label deriving Rust.serde.Serialize, Rust.serde.Deserialize
+  | Number u32
+  | Text String
+
+/// A "quoted" comment with a \ in it.
 #[serde(rename_all = "camelCase")]
 struct User deriving Rust.serde.Serialize, Rust.serde.Deserialize
   first_name: String
@@ -15,8 +25,12 @@ struct User deriving Rust.serde.Serialize, Rust.serde.Deserialize
   count: u32
   #[serde(skip_serializing_if = "Option::is_none")]
   nick: String?
-  role: Role
+  #[serde(skip)]
+  is_new: bool
+  extra: Vector<Label>
+  roles: Vector<Role>
 
 let main () =
-  let user: User = try from_str "{\"firstName\":\"Ada\",\"labels\":[\"math\"],\"role\":{\"kind\":\"guest\"}}"
+  let json = "{\"firstName\":\"Ada\",\"labels\":[\"math\"],\"extra\":[1,\"one\"],\"roles\":[{\"kind\":\"guest\"},{\"kind\":\"team_member\",\"since\":1843}]}"
+  let user: User = try from_str json
   print (try to_string user)

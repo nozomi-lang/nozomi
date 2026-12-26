@@ -110,6 +110,9 @@ pub struct Libraries {
     pub folders: Vec<PathBuf>,
     /// Folders and names of libraries in other languages.
     pub native: Vec<String>,
+    /// What Cargo tells a program about its own package, as `CARGO_PKG_VERSION`.
+    /// `#[command(version)]` of `clap` reads it.
+    pub package: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone)]

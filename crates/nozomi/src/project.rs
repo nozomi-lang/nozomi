@@ -184,6 +184,13 @@ pub fn program_path(root: &Path, debug: bool) -> PathBuf {
     root.join("target").join(if debug { "debug" } else { "release" }).join(name)
 }
 
+/// What `nozomi build` would call the program of this file.
+pub fn program_name(file: &str) -> PathBuf {
+    let project = root().filter(|root| root.join("src/main.nz") == Path::new(file));
+    let program = project.map_or(Path::new(file).with_extension(""), |root| program_path(&root, false));
+    program.file_name().map(PathBuf::from).unwrap_or(program)
+}
+
 fn package_name(manifest: &str) -> Option<&str> {
     let mut lines = manifest.lines().map(str::trim).skip_while(|line| !line.starts_with("[package]")).skip(1);
     lines.by_ref().take_while(|line| !line.starts_with('[')).find_map(|line| {

@@ -140,9 +140,17 @@ module.exports = grammar({
 
     attribute: ($) => seq(field('name', $._name), optional($.attribute_arguments)),
 
-    attribute_arguments: ($) => seq('(', list($.lint_name), ')'),
+    // Names of lints, or Rust for a Rust derive: `#[arg(long, default_value_t = 1)]`.
+    attribute_arguments: ($) => seq('(', repeat($._attribute_token), ')'),
 
-    lint_name: (_) => /[a-z][a-z0-9_]*(-[a-z0-9_]+)*/,
+    _attribute_token: ($) =>
+      choice(
+        token(choice(/"([^"\\]|\\.)*"/, /'([^'\\]|\\.)'/, prec(-1, /[^\s()\[\]"]+/))),
+        seq('(', repeat($._attribute_token), ')'),
+        seq('[', repeat($._attribute_token), ']'),
+      ),
+
+    _member_attributes: ($) => repeat1(seq($.attribute_item, $._newline)),
 
     use_declaration: ($) => seq('use', field('path', $.path)),
 
@@ -202,7 +210,7 @@ module.exports = grammar({
 
     deriving: ($) => seq('deriving', separated(',', $.path)),
 
-    field_block: ($) => lines($, $.field_declaration),
+    field_block: ($) => lines($, seq(optional($._member_attributes), $.field_declaration)),
 
     field_declaration: ($) => seq(field('name', $.identifier), ':', field('type', $._type)),
 
@@ -215,7 +223,7 @@ module.exports = grammar({
         optional(field('body', $.variant_block)),
       ),
 
-    variant_block: ($) => lines($, $.variant_declaration),
+    variant_block: ($) => lines($, seq(optional($._member_attributes), $.variant_declaration)),
 
     variant_declaration: ($) =>
       seq(
@@ -225,7 +233,7 @@ module.exports = grammar({
         optional('from'),
       ),
 
-    record_type: ($) => seq('{', list($.field_declaration), '}'),
+    record_type: ($) => seq('{', list(seq(repeat($.attribute_item), $.field_declaration)), '}'),
 
     trait_declaration: ($) =>
       seq(

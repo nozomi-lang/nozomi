@@ -1,0 +1,7 @@
+use Rust.serde_json.to_string
+
+struct Bad deriving Rust.serde.Serialize
+  #[serde(renam = "x")]
+  name: String
+
+let main () = print (try to_string (Bad { name: "Ada" }))

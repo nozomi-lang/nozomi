@@ -6,9 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 fn workspace(name: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join("lsp-tests")
-        .join(format!("{}-{name}", std::process::id()));
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("lsp-tests").join(format!("{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -231,16 +229,7 @@ impl Client {
         );
     }
 
-    fn did_change_range(
-        &mut self,
-        uri: &str,
-        version: i64,
-        sl: i64,
-        sc: i64,
-        el: i64,
-        ec: i64,
-        text: &str,
-    ) {
+    fn did_change_range(&mut self, uri: &str, version: i64, sl: i64, sc: i64, el: i64, ec: i64, text: &str) {
         let range = lsp_range(sl, sc, el, ec);
         self.notify(
             "textDocument/didChange",
@@ -372,16 +361,8 @@ fn hover_definition_std_and_doc_comments() {
     let helper_path = dir.join("helper.nz");
     let helper_nzi = dir.join("helper.nzi");
 
-    std::fs::write(
-        &helper_nzi,
-        "/// Doubles a number.\nval double : u32 -> u32\n",
-    )
-    .unwrap();
-    std::fs::write(
-        &helper_path,
-        "let double n = n * 2\n",
-    )
-    .unwrap();
+    std::fs::write(&helper_nzi, "/// Doubles a number.\nval double : u32 -> u32\n").unwrap();
+    std::fs::write(&helper_path, "let double n = n * 2\n").unwrap();
     let main_src = "\
 mod Helper
 
@@ -459,12 +440,32 @@ let main () =
 
     // 6. Go-to-definition on `o.total` (line 15, col 14) -> lands on `total: u32` in `struct Order` (line 8)!
     let def_field = c.call("textDocument/definition", td_pos(&main_uri, 15, 14));
-    let field_line = def_field.get("result").unwrap().get("range").unwrap().get("start").unwrap().get("line").unwrap().usize().unwrap();
+    let field_line = def_field
+        .get("result")
+        .unwrap()
+        .get("range")
+        .unwrap()
+        .get("start")
+        .unwrap()
+        .get("line")
+        .unwrap()
+        .usize()
+        .unwrap();
     assert_eq!(field_line, 8);
 
     // 7. Go-to-definition on `.Pending` (line 20, col 53) -> lands on `| Pending` (line 3)!
     let def_var = c.call("textDocument/definition", td_pos(&main_uri, 20, 53));
-    let var_line = def_var.get("result").unwrap().get("range").unwrap().get("start").unwrap().get("line").unwrap().usize().unwrap();
+    let var_line = def_var
+        .get("result")
+        .unwrap()
+        .get("range")
+        .unwrap()
+        .get("start")
+        .unwrap()
+        .get("line")
+        .unwrap()
+        .usize()
+        .unwrap();
     assert_eq!(var_line, 3);
 
     // 8. Go-to-definition on `mod Helper` (line 0, col 5) -> lands on `helper.nz`!
@@ -478,7 +479,8 @@ let main () =
 
     // 10. Go-to-definition on type annotation `Order` in `Vector<Order>` (line 19, col 21) -> `struct Order` (line 6)!
     let def_ty = c.call("textDocument/definition", td_pos(&main_uri, 19, 21));
-    let ty_line = def_ty.get("result").unwrap().get("range").unwrap().get("start").unwrap().get("line").unwrap().usize().unwrap();
+    let ty_line =
+        def_ty.get("result").unwrap().get("range").unwrap().get("start").unwrap().get("line").unwrap().usize().unwrap();
     assert_eq!(ty_line, 6);
 
     // 11. Go-to-definition on static `Vector.push` -> lands on `std/core/vector.nz`!
@@ -537,7 +539,10 @@ fn unsaved_modules_diagnostics_lint_warnings_and_clearing() {
     assert_eq!(warn_diags[0].get("code").and_then(Json::str), Some("unused-variable"));
     assert_eq!(warn_diags[0].get("severity").and_then(Json::i64), Some(2));
     let rel = warn_diags[0].get("relatedInformation").unwrap().items();
-    assert!(rel.iter().any(|r| r.get("message").and_then(Json::str).is_some_and(|m| m.starts_with("help:"))), "{rel:?}");
+    assert!(
+        rel.iter().any(|r| r.get("message").and_then(Json::str).is_some_and(|m| m.starts_with("help:"))),
+        "{rel:?}"
+    );
 
     // Unsaved `.nzi` edit in memory: make `value` private (empty interface) -> `main.nz` gets `private` error!
     let calc_nzi_uri = path_to_uri(&dir.join("calc.nzi"));
@@ -574,8 +579,14 @@ fn formatting_and_code_actions_preferred_vs_maybe_and_stale_guard() {
         .find(|d| d.get("code").and_then(Json::str) == Some("use-after-move"))
         .unwrap_or_else(|| panic!("expected use-after-move, got {diags:?}"));
     let rel = uam.get("relatedInformation").unwrap().items();
-    assert!(rel.iter().any(|r| r.get("message").and_then(Json::str).is_some_and(|m| m.contains("moved here"))), "{rel:?}");
-    assert!(rel.iter().any(|r| r.get("message").and_then(Json::str).is_some_and(|m| m.starts_with("help:"))), "{rel:?}");
+    assert!(
+        rel.iter().any(|r| r.get("message").and_then(Json::str).is_some_and(|m| m.contains("moved here"))),
+        "{rel:?}"
+    );
+    assert!(
+        rel.iter().any(|r| r.get("message").and_then(Json::str).is_some_and(|m| m.starts_with("help:"))),
+        "{rel:?}"
+    );
 
     let ca_maybe = c.call(
         "textDocument/codeAction",
@@ -590,10 +601,7 @@ fn formatting_and_code_actions_preferred_vs_maybe_and_stale_guard() {
     assert_eq!(maybe_actions[0].get("isPreferred"), Some(&Json::Bool(false)), "{maybe_actions:?}");
     // Uses versioned documentChanges since client advertised it
     let doc_changes = maybe_actions[0].get("edit").unwrap().get("documentChanges").unwrap().items();
-    assert_eq!(
-        doc_changes[0].get("textDocument").unwrap().get("version").and_then(Json::i64),
-        Some(1)
-    );
+    assert_eq!(doc_changes[0].get("textDocument").unwrap().get("version").and_then(Json::i64), Some(1));
 
     // 2. `Applies::Machine`: `last-return` offered as preferred quickfix (`isPreferred: true`)
     let machine_src = "let last (names: &Vector<String>) =\n  return names.len\n\nlet main () =\n  let xs = [\"x\"]\n  print (last xs)\n";
@@ -617,7 +625,8 @@ fn formatting_and_code_actions_preferred_vs_maybe_and_stale_guard() {
     assert_eq!(machine_actions[0].get("isPreferred"), Some(&Json::Bool(true)), "{machine_actions:?}");
 
     // 3. Stale check: once document is edited to a clean version, no code actions are offered.
-    let fixed_src = "let last (names: &Vector<String>) = names.len\n\nlet main () =\n  let xs = [\"x\"]\n  print (last xs)\n";
+    let fixed_src =
+        "let last (names: &Vector<String>) = names.len\n\nlet main () =\n  let xs = [\"x\"]\n  print (last xs)\n";
     c.did_change_full(&uri, 3, fixed_src);
     assert!(c.next_diagnostics_for(&uri).is_empty());
     let ca_clean = c.call(
@@ -638,7 +647,10 @@ fn formatting_and_code_actions_preferred_vs_maybe_and_stale_guard() {
         "textDocument/formatting",
         Json::Object(vec![
             ("textDocument".into(), Json::Object(vec![("uri".into(), Json::Str(uri.clone()))])),
-            ("options".into(), Json::Object(vec![("tabSize".into(), Json::Int(2)), ("insertSpaces".into(), Json::Bool(true))])),
+            (
+                "options".into(),
+                Json::Object(vec![("tabSize".into(), Json::Int(2)), ("insertSpaces".into(), Json::Bool(true))]),
+            ),
         ]),
     );
     let edits = fmt_resp.get("result").unwrap().items();
@@ -656,7 +668,10 @@ fn formatting_and_code_actions_preferred_vs_maybe_and_stale_guard() {
         "textDocument/formatting",
         Json::Object(vec![
             ("textDocument".into(), Json::Object(vec![("uri".into(), Json::Str(uri.clone()))])),
-            ("options".into(), Json::Object(vec![("tabSize".into(), Json::Int(2)), ("insertSpaces".into(), Json::Bool(true))])),
+            (
+                "options".into(),
+                Json::Object(vec![("tabSize".into(), Json::Int(2)), ("insertSpaces".into(), Json::Bool(true))]),
+            ),
         ]),
     );
     assert!(fmt_clean.get("result").unwrap().items().is_empty());
@@ -708,7 +723,11 @@ fn apply_utf16_edits(source: &str, edits: &[Json]) -> String {
         .iter()
         .map(|e| {
             let r = e.get("range").unwrap();
-            (to_offset(r.get("start").unwrap()), to_offset(r.get("end").unwrap()), e.get("newText").unwrap().str().unwrap().to_string())
+            (
+                to_offset(r.get("start").unwrap()),
+                to_offset(r.get("end").unwrap()),
+                e.get("newText").unwrap().str().unwrap().to_string(),
+            )
         })
         .collect();
     spans.sort_by_key(|(s, e, _)| (*s, *e));
@@ -735,7 +754,10 @@ fn utf16_and_utf8_encodings_with_accents_emoji_tabs_and_crlf() {
     {
         let mut c = Client::start(&cache);
         let init = c.initialize(false, false);
-        assert_eq!(init.get("result").unwrap().get("capabilities").unwrap().get("positionEncoding").and_then(Json::str), Some("utf-16"));
+        assert_eq!(
+            init.get("result").unwrap().get("capabilities").unwrap().get("positionEncoding").and_then(Json::str),
+            Some("utf-16")
+        );
         c.did_open(&uri, 1, src);
         let diags = c.next_diagnostics_for(&uri);
         assert_eq!(diags.len(), 1, "{diags:?}");
@@ -760,7 +782,10 @@ fn utf16_and_utf8_encodings_with_accents_emoji_tabs_and_crlf() {
         let tab_src = "let main () =\r\n  let s = \"\té😀\"\r\n  let _ = \"é😀\" + s\r\n";
         let mut c = Client::start(&cache);
         let init = c.initialize(true, false);
-        assert_eq!(init.get("result").unwrap().get("capabilities").unwrap().get("positionEncoding").and_then(Json::str), Some("utf-8"));
+        assert_eq!(
+            init.get("result").unwrap().get("capabilities").unwrap().get("positionEncoding").and_then(Json::str),
+            Some("utf-8")
+        );
         c.did_open(&uri, 1, tab_src);
         let diags = c.next_diagnostics_for(&uri);
         assert!(!diags.is_empty(), "expected error on string addition");
@@ -805,7 +830,8 @@ let main () =
 
     // Definition on `greet` call on line 4 still jumps to line 1!
     let d = c.call("textDocument/definition", td_pos(&uri, 4, 14));
-    let line = d.get("result").unwrap().get("range").unwrap().get("start").unwrap().get("line").unwrap().usize().unwrap();
+    let line =
+        d.get("result").unwrap().get("range").unwrap().get("start").unwrap().get("line").unwrap().usize().unwrap();
     assert_eq!(line, 1);
 
     assert_eq!(c.shutdown_and_exit(), 0);

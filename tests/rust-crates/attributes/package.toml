@@ -1,5 +1,8 @@
 [package]
 name = "attributes"
+version = "1.2.3" # `#[command(version)]` shows it.
+description = "Keeps notes"
+authors = ["Ada", "Bob"]
 
 [rust]
 serde = { version = "1", features = ["derive"] }

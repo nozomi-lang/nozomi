@@ -1,0 +1,11 @@
+Copies files
+
+Usage: program [OPTIONS] [FILES]...
+
+Arguments:
+  [FILES]...  
+
+Options:
+      --jobs <JOBS>  How many to copy at once [default: 4]
+  -h, --help         Print help
+  -V, --version      Print version

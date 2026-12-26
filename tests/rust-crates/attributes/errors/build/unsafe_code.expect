@@ -1,0 +1,1 @@
+4: error[rust-crate]: `rustc` refused this use of a Rust crate: usage of an `unsafe` block

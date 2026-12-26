@@ -261,14 +261,88 @@ let f () = 1
   (attribute_item
     (attribute
       (identifier)
-      (attribute_arguments
-        (lint_name)
-        (lint_name))))
+      (attribute_arguments)))
   (attribute_item
     (attribute
       (identifier)
-      (attribute_arguments
-        (lint_name)))))
+      (attribute_arguments))))
+
+==================
+Attributes for Rust derives
+==================
+
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum Shape deriving Rust.serde.Serialize
+  /// Round.
+  #[serde(rename = "circle)")]
+  | Circle {
+      #[serde(rename = "r")]
+      radius: f64,
+    }
+  | Empty
+
+struct Args deriving Rust.clap.Parser
+  /// How many.
+  #[arg(short = 'n', value_parser = f::<u8>(1..), default_value_t = { [1, 2][0] })]
+  #[arg(long)]
+  count: u32
+  name: String
+
+---
+
+(source_file
+  (attribute_item
+    (attribute
+      (identifier)
+      (attribute_arguments)))
+  (enum_declaration
+    (type_identifier)
+    (deriving
+      (path
+        (type_identifier)
+        (identifier)
+        (type_identifier)))
+    (variant_block
+      (doc_comment)
+      (attribute_item
+        (attribute
+          (identifier)
+          (attribute_arguments)))
+      (variant_declaration
+        (type_identifier)
+        (record_type
+          (attribute_item
+            (attribute
+              (identifier)
+              (attribute_arguments)))
+          (field_declaration
+            (identifier)
+            (type_identifier))))
+      (variant_declaration
+        (type_identifier))))
+  (struct_declaration
+    (type_identifier)
+    (deriving
+      (path
+        (type_identifier)
+        (identifier)
+        (type_identifier)))
+    (field_block
+      (doc_comment)
+      (attribute_item
+        (attribute
+          (identifier)
+          (attribute_arguments)))
+      (attribute_item
+        (attribute
+          (identifier)
+          (attribute_arguments)))
+      (field_declaration
+        (identifier)
+        (type_identifier))
+      (field_declaration
+        (identifier)
+        (type_identifier)))))
 
 ==================
 Functions

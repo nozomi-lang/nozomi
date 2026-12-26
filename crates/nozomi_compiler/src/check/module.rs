@@ -124,17 +124,21 @@ impl<'a> Checker<'a> {
     /// Do the types that structs and enums hold exist?
     fn check_fields(&mut self, items: &'a [Stmt]) {
         for item in items {
-            let (name, deriving, generics, types, span): (_, _, _, Vec<&Type>, _) = match item {
+            // Each type, and the name of the field or variant that has it.
+            let (name, deriving, generics, types, attributes, span) = match item {
                 Stmt::Struct(s) => {
-                    (&s.name, &s.deriving, &s.generics, s.fields.iter().map(|f| &f.1).collect(), &s.span)
+                    let types: Vec<_> = s.fields.iter().map(|(name, t)| (name.clone(), t)).collect();
+                    (&s.name, &s.deriving, &s.generics, types, &s.attributes, &s.span)
                 }
                 Stmt::Enum(e) => {
                     let types = e.variants.iter().flat_map(|v| match &v.payload {
                         VariantPayload::None => vec![],
-                        VariantPayload::Tuple(types) => types.iter().collect(),
-                        VariantPayload::Record(fields) => fields.iter().map(|f| &f.1).collect(),
+                        VariantPayload::Tuple(types) => types.iter().map(|t| (v.name.clone(), t)).collect(),
+                        VariantPayload::Record(fields) => {
+                            fields.iter().map(|(name, t)| (format!("{}.{name}", v.name), t)).collect()
+                        }
                     });
-                    (&e.name, &e.deriving, &e.generics, types.collect(), &e.span)
+                    (&e.name, &e.deriving, &e.generics, types.collect(), &e.attributes, &e.span)
                 }
                 _ => continue,
             };
@@ -157,8 +161,9 @@ impl<'a> Checker<'a> {
                 e.help = Some(format!("say which variant it is: `impl Default for {name}` with `let default () = …`"));
             }
             let params = generics.iter().map(|g| (g.clone(), Ty::Error)).collect();
-            for t in types {
+            for (member, t) in types {
                 let ty = self.conv_type(t, &params, span);
+                let has_attribute = attributes.iter().any(|a| !a.is_doc && a.member == member);
                 if !is_rust {
                     self.check_part(name, &deriving, t, &ty, span);
                     for tr in &from_rust {
@@ -166,7 +171,7 @@ impl<'a> Checker<'a> {
                             let message = format!("`{name}` can't derive `{tr}`: it holds a borrow");
                             self.error("missing-impl", span, message).help = Some("let it own what it holds".into());
                         } else {
-                            self.check_rust_part(name, tr, &ty, span);
+                            self.check_rust_part(name, tr, &ty, has_attribute, span);
                         }
                     }
                 }
@@ -175,24 +180,28 @@ impl<'a> Checker<'a> {
     }
 
     /// Rust can have its own String, Vector and Map, and the types that have the
-    /// same derive.
-    fn check_rust_part(&mut self, name: &str, tr: &str, ty: &Ty, span: &Span) {
+    /// same derive. With an attribute, a field can need another derive, as
+    /// `#[command(subcommand)]` does. Then `rustc` knows better.
+    fn check_rust_part(&mut self, name: &str, tr: &str, ty: &Ty, has_attribute: bool, span: &Span) {
         let is_known = match self.resolve(ty) {
             Ty::Error | Ty::Param(_) => true,
-            Ty::Tuple(ts) => return ts.iter().for_each(|t| self.check_rust_part(name, tr, t, span)),
+            Ty::Tuple(ts) => return ts.iter().for_each(|t| self.check_rust_part(name, tr, t, has_attribute, span)),
             Ty::Con(n, args) => match n.as_str() {
                 n if matches!(n, "Vector" | "Map" | "Option" | "Result")
                     || (self.set.as_deref() == Some(n)
                         && matches!(tr, "Rust.serde.Serialize" | "Rust.serde.Deserialize")) =>
                 {
-                    return args.iter().for_each(|t| self.check_rust_part(name, tr, t, span));
+                    return args.iter().for_each(|t| self.check_rust_part(name, tr, t, has_attribute, span));
                 }
                 "String" | "bool" | "char" => true,
                 n => {
                     INTS.contains(&n)
                         || FLOATS.contains(&n)
                         || n.starts_with("Rust.")
-                        || self.impls.get(n).is_some_and(|all| all.iter().any(|d| d == tr))
+                        || self
+                            .impls
+                            .get(n)
+                            .is_some_and(|all| all.iter().any(|d| d == tr || has_attribute && d.starts_with("Rust.")))
                 }
             },
             _ => false,

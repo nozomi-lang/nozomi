@@ -79,6 +79,13 @@
       "end": "\\]",
       "patterns": [
         {
+          "include": "#strings"
+        },
+        {
+          "begin": "\\[",
+          "end": "\\]"
+        },
+        {
           "name": "entity.other.attribute-name.nozomi",
           "match": "[a-z][0-9a-z_-]*"
         }

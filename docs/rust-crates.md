@@ -98,6 +98,44 @@ It works with Nozomi's own String, Vector and Map: Rust gets a twin of the type,
 with its own ones in it. The derived trait's functions are there too, so a struct
 that derives `Rust.clap.Parser` can read the command line with `Args.parse`.
 
+The attributes of a derive go above the type, a field or a variant, one to a line.
+Rust gets them as they are, and the `///` comments too, which `clap` shows for `--help`:
+
+```nozomi
+use Rust.clap.Parser
+
+/// Copies files.
+#[command(version)]
+struct Args deriving Rust.clap.Parser
+  /// Show each file.
+  #[arg(short, long)]
+  verbose: bool
+  /// How many to copy at once.
+  #[arg(long, default_value_t = 4)]
+  jobs: u32
+  files: Vector<String>
+
+let main () =
+  let args = Args.parse
+  print "#{args.jobs} #{args.files:?}"
+```
+
+A type can only have the attributes that its own derives know. `version`, `about` and
+`author` of `clap` come from `[package]` in `package.toml`. What an attribute names is
+Rust's: `#[serde(skip_serializing_if = "Option::is_none")]` works, and
+`#[serde(default = "make")]` can't find a Nozomi function `make`. A named field of a
+variant with an attribute has a line of its own:
+
+```nozomi
+#[serde(tag = "kind")]
+enum Shape deriving Rust.serde.Serialize
+  | Circle {
+      #[serde(rename = "r")]
+      radius: f64,
+    }
+  | Empty
+```
+
 ## Rust's Own Library
 
 Rust's own library is there too, without a `package.toml`. Nozomi reads it from
@@ -116,7 +154,6 @@ let main () =
 ## What Is Missing
 
 - Macros.
-- The attributes of a derive, such as `#[serde(…)]`.
 - Async functions, so async crates such as `tokio` don't work.
 - Some associated types of Rust's own traits. For example, `J::IntoIter` works
   for `J: IntoIterator<Item = Self::Item>` in `interleave`, but a bound of

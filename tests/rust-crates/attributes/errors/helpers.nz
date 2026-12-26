@@ -1,0 +1,15 @@
+#[serde(rename = "user")]
+struct User
+  name: String
+
+#[repr(C)]
+#[cfg(unix)]
+#[cfg_attr(unix, repr(C))]
+#[path = "other.rs"]
+#[no_mangle]
+#[derive(Debug)]
+struct Data deriving Rust.serde.Serialize
+  #[arg(long)]
+  count: u32
+
+let main () = ()

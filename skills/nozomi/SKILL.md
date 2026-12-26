@@ -715,8 +715,9 @@ A Rust derive is written by its path, with no `use`:
 Options, tuples, and types with the same derive, but no borrows. Rust gets a copy
 of the value with its own types in it, and a `HashMap` for a Map, so the order of
 a Map is lost there. The functions of the derived trait are there too: `Args.parse`
-for `deriving Rust.clap.Parser`. Rust macros, and attributes such as
-`#[serde(rename)]`, can't be used.
+for `deriving Rust.clap.Parser`. The attributes of a derive go on lines of their own
+above the type, a field or a variant, as in Rust: `#[serde(rename_all = "camelCase")]`,
+`#[arg(short, long)]`. They can't name a Nozomi function. Rust macros can't be used.
 
 ## Tests
 

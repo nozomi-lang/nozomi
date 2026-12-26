@@ -86,10 +86,8 @@ fn arms_from_both_ends_agree_with_every_short_vector() {
 
     let linked = link("vector_arms.nz", &source);
     assert!(linked.errors.is_empty());
-    let mut got: Vec<(&str, usize)> = check_file(&linked.file)
-        .iter()
-        .map(|e| (e.code, source[..e.span.start].matches('\n').count() + 1))
-        .collect();
+    let mut got: Vec<(&str, usize)> =
+        check_file(&linked.file).iter().map(|e| (e.code, source[..e.span.start].matches('\n').count() + 1)).collect();
     got.sort_by_key(|e| e.1);
     expected.sort_by_key(|e| e.1);
     let wrong = got.iter().zip(&expected).find(|(g, e)| g != e);

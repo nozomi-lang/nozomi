@@ -1768,17 +1768,7 @@
   {
     "type": "attribute_arguments",
     "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "lint_name",
-          "named": true
-        }
-      ]
-    }
+    "fields": {}
   },
   {
     "type": "attribute_item",
@@ -3735,6 +3725,10 @@
       "multiple": true,
       "required": true,
       "types": [
+        {
+          "type": "attribute_item",
+          "named": true
+        },
         {
           "type": "field_declaration",
           "named": true
@@ -9867,6 +9861,10 @@
       "required": false,
       "types": [
         {
+          "type": "attribute_item",
+          "named": true
+        },
+        {
           "type": "field_declaration",
           "named": true
         }
@@ -12843,6 +12841,10 @@
       "required": true,
       "types": [
         {
+          "type": "attribute_item",
+          "named": true
+        },
+        {
           "type": "variant_declaration",
           "named": true
         }
@@ -13748,10 +13750,6 @@
     "type": "line_comment",
     "named": true,
     "extra": true
-  },
-  {
-    "type": "lint_name",
-    "named": true
   },
   {
     "type": "match",

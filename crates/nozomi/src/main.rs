@@ -67,6 +67,7 @@ use nozomi_compiler::lint::PEDANTIC;
 use nozomi_compiler::small_blocks::{keep_blocks, SmallBlocks};
 use report::{build_failed, print_diagnostic, print_error};
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -487,7 +488,7 @@ fn ready(path: &str, source: &str, with_examples: bool) -> Result<Ready, ExitCod
 fn run_built(path: &str, source: &str, args: &[String]) -> ExitCode {
     let work = std::env::temp_dir().join(format!("nozomi-run-{}", std::process::id()));
     let code = match nozomi_compiler::build::build_to_run(path, source, &work) {
-        Ok(program) => match std::process::Command::new(&program).args(args).status() {
+        Ok(program) => match started_as(&project::program_name(path), &program).args(args).status() {
             Ok(status) => ExitCode::from(status.code().unwrap_or(1).clamp(0, 255) as u8),
             Err(e) => {
                 eprintln!("cannot run the program: {e}");
@@ -498,6 +499,14 @@ fn run_built(path: &str, source: &str, args: &[String]) -> ExitCode {
     };
     let _ = std::fs::remove_dir_all(&work);
     code
+}
+
+/// A program with a name of its own, for its `--help`: the file is named after what is in it.
+fn started_as(name: &Path, program: &Path) -> std::process::Command {
+    let mut command = std::process::Command::new(program);
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::arg0(&mut command, name);
+    command
 }
 
 /// `run --check-unsafe`: slow, and it needs Miri.

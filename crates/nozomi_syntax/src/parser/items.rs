@@ -252,7 +252,7 @@ impl Parser<'_> {
                 break;
             }
             let at = before.len() - text.len();
-            attributes.push(Attribute { member: String::new(), span: at..before.len() });
+            attributes.push(Attribute { member: String::new(), is_doc: true, span: at..before.len() });
             end = before.len() - line.len();
         }
         attributes[start..].reverse();
@@ -265,7 +265,7 @@ impl Parser<'_> {
             if text.starts_with("#[expect(") || text == "#[test]" {
                 break;
             }
-            above.push(Attribute { member: String::new(), span: span.clone() });
+            above.push(Attribute { member: String::new(), is_doc: false, span: span.clone() });
             self.docs(span.start, &mut above);
             out.pop();
         }
@@ -282,7 +282,7 @@ impl Parser<'_> {
             }
             let start = self.peek().span.start;
             self.flat_node(NodeKind::Attribute, |p| p.skip_brackets_after_hash());
-            attributes.push(Attribute { member: String::new(), span: self.span_from(start) });
+            attributes.push(Attribute { member: String::new(), is_doc: false, span: self.span_from(start) });
             if !self.peek().first_on_line && !self.at_line_end() {
                 return self.error_here("put each attribute on its own line");
             }

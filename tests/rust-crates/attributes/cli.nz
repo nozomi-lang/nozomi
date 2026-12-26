@@ -1,0 +1,25 @@
+use Rust.clap.Parser
+
+/// Manage notes.
+#[command(version)]
+struct Args deriving Rust.clap.Parser
+  /// Show extra details.
+  #[arg(short, long)]
+  verbose: bool
+  #[arg(short = 'n', long, default_value_t = { let half = |n: u16| n / 2; half(8) })]
+  most: u16
+  #[arg(long, value_parser = ["one::two", "three"])]
+  mode: String?
+  #[arg(long)]
+  tag: Vector<String>
+  #[command(subcommand)]
+  action: Action
+
+enum Action deriving Rust.clap.Subcommand
+  /// Write a note.
+  #[command(name = "add")]
+  | Write { title: String }
+
+let main () =
+  let args = Args.parse
+  print "#{args.verbose} #{args.most} #{args.mode:?} #{args.tag:?} #{args.action:?}"

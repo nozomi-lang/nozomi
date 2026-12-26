@@ -41,8 +41,8 @@ pub fn read_message<R: BufRead>(reader: &mut R) -> io::Result<Option<String>> {
             }
         }
     }
-    let len = content_length
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing Content-Length header"))?;
+    let len =
+        content_length.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing Content-Length header"))?;
     let mut body = vec![0u8; len];
     reader.read_exact(&mut body)?;
     String::from_utf8(body)

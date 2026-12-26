@@ -1,0 +1,12 @@
+use Rust.clap.Parser
+
+/// Copies files.
+#[command(name = "copy", version)]
+struct Args deriving Rust.clap.Parser
+  /// How many to copy at once.
+  #[arg(long, default_value_t = 4)]
+  jobs: u32
+  files: Vector<String>
+
+let main () =
+  _ = Args.parse

@@ -325,10 +325,8 @@ impl<W: Write> Server<W> {
 
     fn on_initialize(&mut self, params: &Json) -> Json {
         self.initialized = true;
-        if let Some(encs) = params
-            .get("capabilities")
-            .and_then(|c| c.get("general"))
-            .and_then(|g| g.get("positionEncodings"))
+        if let Some(encs) =
+            params.get("capabilities").and_then(|c| c.get("general")).and_then(|g| g.get("positionEncodings"))
         {
             if encs.items().iter().any(|e| e.str() == Some("utf-8")) {
                 self.encoding = PositionEncoding::Utf8;
@@ -457,11 +455,8 @@ impl<W: Write> Server<W> {
                 // Read-only std file opened by user: no diagnostics to publish.
                 continue;
             }
-            let Some(source) = self
-                .open_docs
-                .get(&path)
-                .map(|d| d.text.clone())
-                .or_else(|| std::fs::read_to_string(&path).ok())
+            let Some(source) =
+                self.open_docs.get(&path).map(|d| d.text.clone()).or_else(|| std::fs::read_to_string(&path).ok())
             else {
                 continue;
             };
@@ -533,10 +528,8 @@ impl<W: Write> Server<W> {
     }
 
     fn publish_diagnostics(&mut self, uri: &str, diags: Vec<Json>) {
-        let params = Json::Object(vec![
-            ("uri".into(), Json::Str(uri.to_string())),
-            ("diagnostics".into(), Json::Array(diags)),
-        ]);
+        let params =
+            Json::Object(vec![("uri".into(), Json::Str(uri.to_string())), ("diagnostics".into(), Json::Array(diags))]);
         self.send(&notification("textDocument/publishDiagnostics", params));
     }
 
@@ -551,10 +544,7 @@ impl<W: Write> Server<W> {
             return Some(pk.clone());
         }
         let s = path.to_string_lossy();
-        self.file_to_program
-            .iter()
-            .find(|(k, _)| same_file(&k.to_string_lossy(), &s))
-            .map(|(_, v)| v.clone())
+        self.file_to_program.iter().find(|(k, _)| same_file(&k.to_string_lossy(), &s)).map(|(_, v)| v.clone())
     }
 
     /// Ensure a cached `Analysis` exists for `path` and return its program key.
@@ -579,11 +569,7 @@ impl<W: Write> Server<W> {
         }
 
         // Not cached yet (e.g., request arrived before `didOpen`, or first check panicked):
-        let source = self
-            .open_docs
-            .get(path)
-            .map(|d| d.text.clone())
-            .or_else(|| std::fs::read_to_string(path).ok())?;
+        let source = self.open_docs.get(path).map(|d| d.text.clone()).or_else(|| std::fs::read_to_string(path).ok())?;
         let open_map: HashMap<PathBuf, String> =
             self.open_docs.iter().map(|(p, d)| (p.clone(), d.text.clone())).collect();
         let analysis = build::analyze(&path.to_string_lossy(), &source, &open_map);

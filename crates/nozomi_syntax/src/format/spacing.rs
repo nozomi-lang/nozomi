@@ -62,22 +62,7 @@ pub(super) fn operator_spacing(source: &str) -> String {
     if gaps.is_empty() {
         return source.to_string();
     }
-    // Apply the gaps left to right; a gap that starts before the previous
-    // replacement ended would overlap, which cannot happen (each operator
-    // owns both of its gaps), but skip it anyway so the pass never panics.
-    gaps.sort_unstable();
-    let mut out = String::with_capacity(source.len() + 16);
-    let mut cursor = 0;
-    for (start, end) in gaps {
-        if start < cursor {
-            continue;
-        }
-        out.push_str(&source[cursor..start]);
-        out.push(' ');
-        cursor = end;
-    }
-    out.push_str(&source[cursor..]);
-    out
+    apply_edits(source, gaps.into_iter().map(|(start, end)| (start, end, " ")).collect())
 }
 
 /// Pass 0: spacing in match arm heads, or-patterns, closures and type

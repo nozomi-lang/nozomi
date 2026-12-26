@@ -74,6 +74,8 @@ pub struct Listed {
 pub struct Attribute {
     /// Empty for the type itself, otherwise a field, variant or Variant.field.
     pub member: String,
+    /// `/// …`, and not `#[…]`.
+    pub is_doc: bool,
     pub span: Span,
 }
 

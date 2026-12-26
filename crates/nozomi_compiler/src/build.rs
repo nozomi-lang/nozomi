@@ -713,6 +713,7 @@ fn compile(
     let result = rustc
         .args(["--edition=2024", "--error-format=json", "--crate-name", CRATE, "-Cpanic=abort", "-C", level])
         .args(found)
+        .envs(libraries.package.iter().cloned())
         .arg("-o")
         .arg(out)
         .arg(&main)
@@ -729,13 +730,17 @@ fn compile(
             continue;
         }
         let spans = d.get("spans").map(|s| s.items()).unwrap_or_default();
-        let range = |s: &crate::json::Json| {
+        let range = |mut s: &crate::json::Json| {
+            // What a macro of a crate wrote is where that macro was used.
+            while s.get("file_name")?.str()? != main.to_str()? {
+                s = s.get("expansion")?.get("span")?;
+            }
             Some(s.get("byte_start")?.number()? as usize..s.get("byte_end")?.number()? as usize)
         };
-        let Some(primary) = spans.iter().find(|s| s.get("is_primary").is_some_and(|p| p.is_true())).and_then(range)
-        else {
+        let Some(primary) = spans.iter().find(|s| s.get("is_primary").is_some_and(|p| p.is_true())) else {
             continue;
         };
+        let primary = range(primary).unwrap_or(0..0);
         let others: Vec<_> =
             spans.iter().filter_map(|s| Some((range(s)?, s.get("label")?.str()?.to_string()))).collect();
         let code = d.get("code").and_then(|c| c.get("code")).and_then(|c| c.str()).unwrap_or("");
@@ -749,6 +754,11 @@ fn compile(
         if !errors.iter().any(|o: &CheckError| o.span == e.span && o.code == e.code) {
             errors.push(e);
         }
+    }
+    // Without the derive of a wrong attribute, everything that needs it is wrong too.
+    let is_in_attribute = |e: &CheckError| rust.attributes.contains(&e.span);
+    if errors.iter().any(is_in_attribute) {
+        errors.retain(is_in_attribute);
     }
     if errors.is_empty() || errors.iter().any(|e| matches!(e.code, "backend" | "rust-crate")) {
         if let Some(problem) = unfit(&toolchain.version, rust.uses_simd) {

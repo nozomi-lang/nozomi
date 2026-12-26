@@ -11,23 +11,13 @@ use std::collections::HashMap;
 pub const SEVERITY_ERROR: i64 = 1;
 pub const SEVERITY_WARNING: i64 = 2;
 
-const UNNECESSARY_CODES: &[&str] = &[
-    "unused-variable",
-    "unused-mut",
-    "unused-use",
-    "unused-function",
-    "unreachable-code",
-    "unreachable-arm",
-];
+const UNNECESSARY_CODES: &[&str] =
+    &["unused-variable", "unused-mut", "unused-use", "unused-function", "unreachable-code", "unreachable-arm"];
 
 /// Group all diagnostics of an `Analysis` by file URI.
 /// Files in `analysis.sources` that are not part of `std/` are included with
 /// an empty list when they have no diagnostics, so stale diagnostics get cleared.
-pub fn collect(
-    analysis: &Analysis,
-    std_cache: &StdCache,
-    encoding: PositionEncoding,
-) -> HashMap<String, Vec<Json>> {
+pub fn collect(analysis: &Analysis, std_cache: &StdCache, encoding: PositionEncoding) -> HashMap<String, Vec<Json>> {
     let mut by_uri: HashMap<String, Vec<Json>> = HashMap::new();
     for (path, _, _) in analysis.sources.files() {
         if !StdCache::is_std_compiler_path(path) {
@@ -92,10 +82,7 @@ pub fn diagnostic_json(
     }
     if let Some(help) = &e.help {
         related.push(Json::Object(vec![
-            (
-                "location".into(),
-                Json::Object(vec![("uri".into(), Json::Str(uri)), ("range".into(), range.to_json())]),
-            ),
+            ("location".into(), Json::Object(vec![("uri".into(), Json::Str(uri)), ("range".into(), range.to_json())])),
             ("message".into(), Json::Str(format!("help: {help}"))),
         ]));
     }

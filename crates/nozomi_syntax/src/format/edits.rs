@@ -1,5 +1,9 @@
 //! What the passes share.
 
+use super::view::View;
+use super::*;
+use std::ops::Range;
+
 /// Apply `(start, end, replacement)` edits left to right; an edit that
 /// starts before the previous replacement ended is skipped so the pass
 /// never panics.
@@ -11,8 +15,9 @@ pub(super) fn apply_edits(source: &str, mut edits: Vec<(usize, usize, impl AsRef
     edits.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
     let mut out = String::with_capacity(source.len() + 16);
     let mut cursor = 0;
+    let rust = rust_attributes(source);
     for (start, end, replacement) in edits {
-        if start < cursor {
+        if start < cursor || rust.iter().any(|a| a.start <= start && end <= a.end) {
             continue;
         }
         out.push_str(&source[cursor..start]);
@@ -21,6 +26,16 @@ pub(super) fn apply_edits(source: &str, mut edits: Vec<(usize, usize, impl AsRef
     }
     out.push_str(&source[cursor..]);
     out
+}
+
+/// Attributes such as `#[arg(value_parser = path::parse)]`. What is in them is Rust,
+/// so it stays as it is.
+fn rust_attributes(source: &str) -> Vec<Range<usize>> {
+    if !source.contains("#[") {
+        return vec![];
+    }
+    let view = View::new(source);
+    view.all(NodeKind::Attribute).into_iter().map(|a| view.node(a).range.clone()).collect()
 }
 
 /// The parent node id of `node` (a fresh walk; both removal passes use it).

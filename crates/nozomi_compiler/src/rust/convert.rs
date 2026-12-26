@@ -618,9 +618,11 @@ impl Printer<'_> {
                 let start = s.out.len();
                 put!(s, "\n{text}\n");
                 s.map.push((start..s.out.len(), span.clone()));
+                s.attributes.push(span.clone());
             }
         };
-        put!(self, "mod rust_{name} {{\n    #[derive({})]\n", paths.join(", "));
+        // An attribute can have Rust code in it, as `default_value_t` has.
+        put!(self, "#[forbid(unsafe_code)]\nmod rust_{name} {{\n    #[derive({})]\n", paths.join(", "));
         attributes(self, "");
         put!(self, "    pub ");
         // The parts of a value, their names in Rust, and what is in them. In
@@ -638,7 +640,11 @@ impl Printer<'_> {
             s.take(&x, &s.crates.inside(&f.ty))
         };
         let ty = |s: &Self, f: &Field| {
-            let ty = s.rust_ty(&s.crates.inside(&f.ty));
+            let mut ty = s.rust_ty(&s.crates.inside(&f.ty));
+            if short != "Vec" {
+                // `clap` knows a list by how its type is written.
+                ty = ty.replace("::std::vec::Vec<", "Vec<");
+            }
             if f.boxed {
                 format!("Box<{ty}>")
             } else {

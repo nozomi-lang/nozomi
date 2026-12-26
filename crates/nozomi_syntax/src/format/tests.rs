@@ -1650,6 +1650,17 @@ fn derive_attributes_become_deriving() {
     ]);
 }
 
+/// What is in an attribute for a Rust derive is Rust, and `fmt` doesn't know that.
+#[test]
+fn attributes_stay_as_they_are() {
+    let attribute =
+        "#[arg(short='n', value_parser=clap::value_parser!(u16).range(1..), default_value_t={a::b(&1,2)+3})]";
+    assert_eq!(
+        format(&format!("struct A\n    {attribute}\n    x:u32\n")),
+        format!("struct A\n  {attribute}\n  x: u32\n")
+    );
+}
+
 /// After a call `Ok ()` stays: the call could have a result itself.
 #[test]
 fn a_needless_last_ok_goes() {

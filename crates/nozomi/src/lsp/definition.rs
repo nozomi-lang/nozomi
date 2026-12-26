@@ -31,12 +31,18 @@ pub fn definition(
         Resolved::Enum { def, .. } => find_name_span(&analysis.sources, &def.span, &def.name),
         Resolved::Trait { def, .. } => find_name_span(&analysis.sources, &def.span, &def.name),
         Resolved::TypeAlias { def, .. } => find_name_span(&analysis.sources, &def.span, &def.name),
-        Resolved::Field { struct_def, field_name, .. } => find_field_span(&analysis.sources, &struct_def.span, field_name)
-            .unwrap_or_else(|| find_name_span(&analysis.sources, &struct_def.span, &struct_def.name)),
-        Resolved::Variant { enum_def, variant, .. } => find_variant_span(&analysis.sources, &enum_def.span, &variant.name)
-            .unwrap_or_else(|| find_name_span(&analysis.sources, &enum_def.span, &enum_def.name)),
+        Resolved::Field { struct_def, field_name, .. } => {
+            find_field_span(&analysis.sources, &struct_def.span, field_name)
+                .unwrap_or_else(|| find_name_span(&analysis.sources, &struct_def.span, &struct_def.name))
+        }
+        Resolved::Variant { enum_def, variant, .. } => {
+            find_variant_span(&analysis.sources, &enum_def.span, &variant.name)
+                .unwrap_or_else(|| find_name_span(&analysis.sources, &enum_def.span, &enum_def.name))
+        }
         Resolved::TraitVal { val, .. } => find_name_span(&analysis.sources, &val.span, &val.name),
-        Resolved::BuiltinMethod { std_def: Some((def, _)), .. } => find_name_span(&analysis.sources, &def.span, &def.name),
+        Resolved::BuiltinMethod { std_def: Some((def, _)), .. } => {
+            find_name_span(&analysis.sources, &def.span, &def.name)
+        }
         Resolved::BuiltinMethod { std_def: None, .. } => return None,
         Resolved::Module { target_span, .. } => target_span,
         Resolved::InterfaceJump { target_span, .. } => target_span,
@@ -45,12 +51,7 @@ pub fn definition(
     location_json(analysis, &target_span, std_cache, encoding)
 }
 
-fn location_json(
-    analysis: &Analysis,
-    span: &Span,
-    std_cache: &StdCache,
-    encoding: PositionEncoding,
-) -> Option<Json> {
+fn location_json(analysis: &Analysis, span: &Span, std_cache: &StdCache, encoding: PositionEncoding) -> Option<Json> {
     if span.start == 0 && span.end == 0 && analysis.sources.whole().is_empty() {
         return None;
     }

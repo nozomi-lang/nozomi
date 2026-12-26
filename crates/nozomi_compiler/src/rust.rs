@@ -45,6 +45,8 @@ pub struct Output {
     pub uses_simd: bool,
     /// Where it borrows text or a list from Rust, in `source` and in Nozomi.
     pub lent: Vec<(Span, Span)>,
+    /// The attributes for Rust derives, in Nozomi.
+    pub attributes: Vec<Span>,
 }
 
 /// How a matched value is held while it is taken apart.
@@ -72,6 +74,7 @@ struct Printer<'a> {
     /// Vector's own length and address alone, and would read them every time.
     borrowed: HashSet<String>,
     lent: Vec<(Span, Span)>,
+    attributes: Vec<Span>,
     /// The labels of the loops around this code.
     loops: Vec<String>,
     /// The label of the `Kind::Inline` that a `return` here leaves.
@@ -121,6 +124,7 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
         copied,
         borrowed: HashSet::new(),
         lent: Vec::new(),
+        attributes: Vec::new(),
         loops: Vec::new(),
         inline: None,
         unmade: HashMap::new(),
@@ -219,7 +223,8 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
             *span = span.start + FEATURE.len()..span.end + FEATURE.len();
         }
     }
-    Output { source: w.out, map: w.map, uses_crates: p.crates.is_used(), uses_simd, lent: w.lent }
+    let uses_crates = p.crates.is_used();
+    Output { source: w.out, map: w.map, uses_crates, uses_simd, lent: w.lent, attributes: w.attributes }
 }
 
 /// Does this Rust code have SIMD types in it?
@@ -348,9 +353,7 @@ impl<'a> Printer<'a> {
             Ty::Vector(t) | Ty::Option(t) | Ty::Range(t) => self.is_shareable(t, seen),
             Ty::Map(a, b) | Ty::Result(a, b) => self.is_shareable(a, seen) && self.is_shareable(b, seen),
             Ty::Tuple(ts) => ts.iter().all(|t| self.is_shareable(t, seen)),
-            Ty::Named(n, args) if crate::link::owns_items(n) => {
-                args.iter().all(|t| self.is_shareable(t, seen))
-            }
+            Ty::Named(n, args) if crate::link::owns_items(n) => args.iter().all(|t| self.is_shareable(t, seen)),
             Ty::Named(..) => self.types.get(t).is_some_and(|def| match &def.kind {
                 TypeKind::Struct(fields) => fields.iter().all(|f| self.is_shareable(&f.ty, seen)),
                 TypeKind::Enum(vs) => vs.iter().flat_map(|v| &v.fields).all(|f| self.is_shareable(&f.ty, seen)),

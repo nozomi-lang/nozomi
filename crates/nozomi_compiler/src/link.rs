@@ -1176,7 +1176,7 @@ impl Linker {
 
     /// `deriving Rust.serde.Serialize`
     fn rust_derives(&mut self, name: &str, deriving: &[String], is_generic: bool, span: &Span, attrs: &[Attribute]) {
-        let mut helpers = HashSet::new();
+        let (short, mut helpers) = (short_name(name), HashSet::new());
         let mut paths = Vec::new();
         for full in deriving {
             let path: Vec<&str> = full.split('.').collect();
@@ -1198,7 +1198,7 @@ impl Linker {
             } else {
                 let key = text.trim_start_matches("#[").split(['(', ']', '=', ' ']).next().unwrap_or_default();
                 if paths.is_empty() {
-                    self.error("unsupported", &a.span, format!("`{name}` needs a Rust derive for `{key}`"), None);
+                    self.error("unsupported", &a.span, format!("`{short}` needs a Rust derive for `{key}`"), None);
                     continue;
                 }
                 if !helpers.contains(key)
@@ -1208,7 +1208,7 @@ impl Linker {
                     self.error(
                         "unknown-name",
                         &a.span,
-                        format!("no Rust derive of `{name}` accepts `{key}`"),
+                        format!("no Rust derive of `{short}` accepts `{key}`"),
                         Some(help.into()),
                     );
                     continue;

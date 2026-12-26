@@ -24,6 +24,29 @@ pub struct Package {
     macros: HashMap<String, Vec<String>>,
 }
 
+/// The variables that Cargo sets for the package.
+fn about(manifest: &str) -> Vec<(String, String)> {
+    let lines = manifest.lines().map(str::trim);
+    let table: Vec<_> = lines.skip_while(|l| *l != "[package]").skip(1).take_while(|l| !l.starts_with('[')).collect();
+    let value = |key: &str| {
+        let mut values = table.iter().filter_map(|l| l.split_once('='));
+        let value = values.find(|(k, _)| k.trim() == key)?.1.trim();
+        // A text and a list of texts are the same in JSON, which has no comments.
+        parse(value).or_else(|| value.match_indices('#').find_map(|(i, _)| parse(value[..i].trim())))
+    };
+    let text = |key: &str| value(key)?.str().map(String::from);
+    let authors: Vec<_> =
+        value("authors").iter().flat_map(Json::items).filter_map(Json::str).map(String::from).collect();
+    [
+        ("NAME", text("name").unwrap_or_default()),
+        ("VERSION", text("version").unwrap_or("0.0.0".into())),
+        ("DESCRIPTION", text("description").unwrap_or_default()),
+        ("AUTHORS", authors.join(":")),
+    ]
+    .map(|(key, value)| (format!("CARGO_PKG_{key}"), value))
+    .into()
+}
+
 /// The `package.toml` that lists a program's crates: the nearest one above it.
 pub fn find_manifest(program: &Path) -> Option<PathBuf> {
     let program = std::path::absolute(program).ok()?;
@@ -45,7 +68,7 @@ impl Package {
         let mut package = Package {
             _lock,
             dir,
-            libraries: Libraries::default(),
+            libraries: Libraries { package: about(&text), ..Libraries::default() },
             ids: vec![],
             own_names: HashMap::new(),
             macros: HashMap::new(),
@@ -367,6 +390,14 @@ fn path_value(line: &str) -> Option<std::ops::Range<usize>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_program_knows_its_package() {
+        let of = |manifest: &str| about(manifest).into_iter().map(|(_, value)| value).collect::<Vec<_>>();
+        let manifest = "[package]\nname = \"notes\"\nversion=\"1.2.3\" # \"new\" # \nauthors = [\"Ada\", \"Bob\"]\n\n[rust]\ndescription = \"no\"\n";
+        assert_eq!(of(manifest), ["notes", "1.2.3", "", "Ada:Bob"]);
+        assert_eq!(of("[rust]\n"), ["", "0.0.0", "", ""]);
+    }
 
     #[test]
     fn the_rust_table_becomes_cargos() {

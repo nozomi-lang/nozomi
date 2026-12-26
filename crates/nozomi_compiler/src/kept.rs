@@ -12,7 +12,7 @@ const MOST: usize = 100;
 /// Where the program for this Rust code is, or will be, once this `rustc` made it.
 pub fn place(rust: &str, rustc_version: &str, libraries: &Libraries) -> PathBuf {
     let mut hasher = DefaultHasher::new();
-    (rust, rustc_version, &libraries.folders, &libraries.native).hash(&mut hasher);
+    (rust, rustc_version, &libraries.folders, &libraries.native, &libraries.package).hash(&mut hasher);
     for (name, file) in &libraries.crates {
         // Cargo writes a crate again when anything in it changed.
         let written = file.metadata().and_then(|m| m.modified()).ok();

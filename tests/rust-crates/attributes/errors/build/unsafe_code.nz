@@ -1,0 +1,9 @@
+use Rust.clap.Parser
+
+struct Args deriving Rust.clap.Parser
+  #[arg(long, default_value_t = unsafe { *(8 as *const u32) })]
+  count: u32
+
+let main () =
+  let args = Args.parse
+  print args.count
