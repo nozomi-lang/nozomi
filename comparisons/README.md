@@ -80,6 +80,9 @@ python3 comparisons/measure.py
 The script needs `cargo`, `go` and Python 3.12 or newer. It builds everything, checks that
 all versions print the same, and prints the tables above.
 
+[search](search) is a whole search tool in Nozomi. `comparisons/search/race.py` races it against
+`ripgrep` and `grep`.
+
 There are also seven larger programs that do a real job, such as searching a log or
 answering HTTP requests. They race `ripgrep`, `jq`, `simdjson`, `tokio` and others:
 
