@@ -10,6 +10,7 @@ use std::str::FromStr;
 pub use shapes_base::*;
 
 pub mod grids;
+pub mod lent;
 mod hidden;
 pub use hidden::{Hidden, twice as double};
 

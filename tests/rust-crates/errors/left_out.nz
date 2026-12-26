@@ -1,0 +1,21 @@
+use Rust.shapes.lent.Group
+use Rust.shapes.lent.Place
+use Rust.shapes.lent.Rule
+use Rust.shapes.lent.Rules
+
+let place () =
+  let mut rules = Rules.new
+  let place = rules.place
+  rules.add "a" 1
+  print "#{place:?}"
+
+let groups () =
+  let (mut ones, more): (Group<Rule>, Group<Rule>) = (Group.new, Group.new)
+  let both = ones.with more
+  ones.add (Rule.new "a" 1)
+  for rule in move both
+    print rule.name
+
+let main () =
+  place
+  groups

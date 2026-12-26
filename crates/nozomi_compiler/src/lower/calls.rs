@@ -54,7 +54,7 @@ pub(crate) fn mentions(t: &Type, names: &[String]) -> bool {
     }
 }
 /// Is this a value that can hold borrows because of what is written in it?
-fn is_made_here(e: E) -> bool {
+pub(super) fn is_made_here(e: E) -> bool {
     match &e.kind {
         ExprKind::Array(_) | ExprKind::Tuple(_) | ExprKind::If { .. } | ExprKind::IfLet { .. } => true,
         ExprKind::Match { .. } | ExprKind::Block(_) => true,
@@ -130,6 +130,11 @@ impl<'a> Lowerer<'a> {
                 }
 
                 let t = self.type_of(e);
+
+                // Only the value itself says what is in the brackets of a Rust type.
+                if has_brackets(&t) {
+                    return self.tried(|l| Some(l.expr(e, None).ty)).unwrap_or(t);
+                }
 
                 if matches!(t, Ty::Vector(_) | Ty::Option(_) | Ty::Map(..) | Ty::Tuple(_))
                     && matches!(e.kind, ExprKind::Name(_))

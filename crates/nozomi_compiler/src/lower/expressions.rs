@@ -1,6 +1,7 @@
 //! Expressions, operators and closures.
 
 use super::*;
+use crate::rust_crates::has_unnamed;
 use nozomi_syntax::parser::as_operator;
 
 impl<'a> Lowerer<'a> {
@@ -228,15 +229,15 @@ impl<'a> Lowerer<'a> {
                 let xs = items.iter().map(|i| self.tail(i, &elem)).collect();
                 ex(Kind::Vector(xs), vector(elem), span)
             }
-            ExprKind::Struct { name, fields } if is_rust(&self.type_of(e)) => {
-                let ty = self.type_of(e);
-                self.rust_record(name[0].strip_prefix('.'), fields, ty, span)
-            }
             ExprKind::Struct { name, fields } => {
                 let ty = match want {
                     Some(_) => self.wanted(e, want).unwrap_or_else(|| self.type_of(e)),
                     None => self.held_type(e),
                 };
+
+                if is_rust(&ty) {
+                    return self.rust_record(name[0].strip_prefix('.'), fields, ty, span);
+                }
 
                 let vs = self.variants(&ty);
                 let variant = name[0].strip_prefix('.');
@@ -415,6 +416,7 @@ impl<'a> Lowerer<'a> {
                     let x = self.expr(expr, None);
 
                     let x = if spec.as_deref().is_some_and(|s| s.ends_with('?')) {
+                        self.showable(&x);
                         self.borrow(x)
                     } else {
                         self.displayed(x)
@@ -437,9 +439,17 @@ impl<'a> Lowerer<'a> {
     /// A borrow of something with a built-in text form: a type with its own
     /// `Display` is turned into a string first.
     pub(super) fn displayed(&mut self, x: Expr) -> Expr {
+        self.showable(&x);
         let Some(fmt) = self.own_display(&x.ty) else { return self.borrow(x) };
         let text = self.shown_by(fmt, x);
         self.borrow(text)
+    }
+
+    fn showable(&mut self, x: &Expr) {
+        if has_unnamed(&x.ty) {
+            let message = format!("a `{}` can't be shown, because a part of its type has no name", x.ty.strip());
+            self.error("unsupported", &x.span, message);
+        }
     }
 
     /// The `fmt` of a type's own `Display`.

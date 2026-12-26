@@ -44,7 +44,7 @@ use futures::number;
 use nozomi_syntax::parser::{is_made_up, SELECT};
 use parts::copied;
 use patterns::{alternatives, is_looked_at};
-use rust_calls::{is_rust, lent_items, starts_in_rust};
+use rust_calls::{has_brackets, is_rust, lent_items, starts_in_rust};
 use std::collections::{HashMap, HashSet};
 
 type E<'a> = &'a ast::Expr;
@@ -202,6 +202,8 @@ struct Lowerer<'a> {
     filled: HashMap<Ty, String>,
     /// The types with a Rust derive that Rust sees values of.
     twins: HashSet<Ty>,
+    /// The types read now are in the brackets of a Rust one.
+    is_exact: bool,
 }
 
 /// Lower a checked file. The checker must have found no errors.
@@ -267,6 +269,7 @@ fn lower_from<'a>(
         index_places: HashMap::new(),
         filled: HashMap::new(),
         twins: HashSet::new(),
+        is_exact: false,
     };
     let mut main = None;
     let mut top_level = None;

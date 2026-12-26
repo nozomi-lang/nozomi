@@ -33,6 +33,18 @@ impl Json {
             _ => None,
         }
     }
+    pub fn only_mut(&mut self) -> Option<&mut Json> {
+        match self {
+            Json::Object(fs) => fs.first_mut().map(|f| &mut f.1),
+            _ => None,
+        }
+    }
+    /// What these keys lead to, one inside the other.
+    pub fn at_mut(&mut self, keys: &[&str]) -> Option<&mut Json> {
+        let Some((key, rest)) = keys.split_first() else { return Some(self) };
+        let Json::Object(fs) = self else { return None };
+        fs.iter_mut().find(|f| f.0 == *key)?.1.at_mut(rest)
+    }
     /// Does `f` hold for this value, or for one inside it?
     pub fn any(&self, f: &impl Fn(&Json) -> bool) -> bool {
         f(self)

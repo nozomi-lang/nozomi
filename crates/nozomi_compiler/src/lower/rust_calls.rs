@@ -4,11 +4,35 @@
 //! borrowed String for a `&str`, a Vector for a `Vec<T>`. `rust/convert.rs`
 //! prints the conversions.
 
+use super::calls::is_made_here;
 use super::*;
-use crate::rust_crates::{is_version_of, Path, RustFn, Text, TextAs, INDEX, INDEX_MUT, ITEM, LENT_ITEM};
+use crate::rust_crates::{
+    has_unnamed, is_version_of, near, Path, RustFn, Text, TextAs, INDEX, INDEX_MUT, ITEM, LENT_ITEM,
+};
 
 pub(super) fn is_rust(t: &Ty) -> bool {
     matches!(t, Ty::Named(n, _) if n.starts_with("Rust."))
+}
+/// Is there a Rust type with others in its brackets in this one?
+pub(super) fn has_brackets(t: &Ty) -> bool {
+    match t {
+        Ty::Vector(t) | Ty::Option(t) | Ty::Ref(t) | Ty::RefMut(t) => has_brackets(t),
+        Ty::Map(a, b) | Ty::Result(a, b) => has_brackets(a) || has_brackets(b),
+        Ty::Tuple(ts) => ts.iter().any(has_brackets),
+        Ty::Named(_, ts) => is_rust(t) && !ts.is_empty() || ts.iter().any(has_brackets),
+        _ => false,
+    }
+}
+
+/// Can a value be lent as the other type, whatever is already lent in it?
+fn lends_as(from: &Ty, want: &Ty) -> bool {
+    match (from, want) {
+        (Ty::Ref(from), want) => lends_as(from, want),
+        (Ty::Vector(a), Ty::Vector(b)) | (Ty::Option(a), Ty::Option(b)) => lends_as(a, b),
+        (Ty::Result(a, x), Ty::Result(b, y)) => lends_as(a, b) && lends_as(x, y),
+        (Ty::Tuple(a), Ty::Tuple(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| lends_as(a, b)),
+        (from, want) => from == want,
+    }
 }
 
 fn made(path: Path, params: Vec<RustTy>, xs: Vec<Expr>, ret: RustTy, ty: Ty, span: &Span) -> Expr {
@@ -149,8 +173,8 @@ impl<'a> Lowerer<'a> {
             }
             RustTy::Error => Ty::Error,
             RustTy::Named(n, args) => {
-                let args = args.iter().map(|t| self.plain(t, span)).collect();
-                self.named(n, args)
+                args.iter().for_each(|t| drop(self.plain(t, span)));
+                self.named(n, args.iter().map(RustTy::exactly).collect())
             }
             RustTy::Set(n, t) => {
                 let item = self.plain(t, span);
@@ -162,6 +186,7 @@ impl<'a> Lowerer<'a> {
                 self.need_twin(t);
                 t.clone()
             }
+            t if t.was_unnamed() => t.exactly(),
             RustTy::Assoc(name, _) => {
                 let name = name.rsplit('.').next().unwrap_or_default();
                 self.error("annotation-needed", span, format!("the `{name}` of this Rust call isn't known")).help =
@@ -230,6 +255,13 @@ impl<'a> Lowerer<'a> {
     /// The type of a value that comes from Rust. Text and lists are copied out
     /// of a borrow; other values stay borrowed.
     pub(super) fn taken(&mut self, t: &RustTy, span: &Span) -> Ty {
+        let inside = if let RustTy::Ref(_, t) = t { t } else { t };
+
+        if inside.was_unnamed() {
+            self.error("unsupported", span, "the type of this value from Rust has no name, so it can't be used here");
+            return Ty::Unit;
+        }
+
         match t {
             RustTy::Ref(m, t) => match RustTy::behind(*m, t) {
                 RustTy::Ref(m, t) => match &*t {
@@ -295,6 +327,10 @@ impl<'a> Lowerer<'a> {
     fn given(&mut self, a: &Arg<'a>, t: &RustTy, span: &Span) -> Expr {
         match t {
             RustTy::Ref(_, f) | RustTy::Box(f) if matches!(**f, RustTy::Fn(..)) => self.given(a, f, span),
+            t if t.lends_copies() => {
+                self.unsupported(span, "a Rust function that takes borrows of texts or lists in a list");
+                unit(span)
+            }
             RustTy::Ref(true, t) => {
                 if let RustTy::Set(..) = &**t {
                     self.unsupported(span, "a Rust function that changes a Set");
@@ -331,11 +367,16 @@ impl<'a> Lowerer<'a> {
             }
             t if t.holds_borrow() => {
                 let want = self.plain(t, span);
-                let x = self.arg(a, Some(&want));
+                // `Some &texts` stays a borrow of them.
+                let held = match a {
+                    Arg::Ast(e) if is_made_here(e) => Some(self.held_type(e)).filter(|t| self.holds(t)),
+                    _ => None,
+                };
+                let x = self.arg(a, Some(held.as_ref().unwrap_or(&want)));
                 // A list of borrowed values is lent as it is.
                 let x = self.borrow(x);
 
-                if x.ty.strip() != &want && t.is_same() {
+                if !lends_as(x.ty.strip(), &want) {
                     return self.own_as(x, &want.by_ref());
                 }
 
@@ -560,7 +601,8 @@ impl<'a> Lowerer<'a> {
             let types = subst.params.iter();
             let types = types.map(|(id, t)| (self.t.params[*id as usize].0.clone(), self.crates.inside(t))).collect();
             let of = self.crates.settled(&first.with(&types));
-            let known = !of.any(&|t| matches!(t, RustTy::Param(_)));
+            // A Vector is a `[u8]`, and no `[u8; N]`.
+            let known = !of.any(&|t| matches!(t, RustTy::Param(_))) && self.unknown_number(&of).is_none();
             // `impl<T> Trait for T` comes after one for exactly this type.
             let any = matches!(&first, RustTy::Param(_))
                 || matches!(&first, RustTy::Ref(_, t) if matches!(**t, RustTy::Param(_)));
@@ -1139,7 +1181,11 @@ impl<'a> Lowerer<'a> {
     /// be without it.
     pub(super) fn cloneable(&mut self, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
         match t {
-            Ty::Named(n, _) if is_rust(t) => self.crates.types.get(n).is_some_and(|t| t.clone),
+            Ty::Named(n, args) if is_rust(t) => match (near(t), self.crates.types.get(n)) {
+                (Some(near), _) => !has_unnamed(t) && self.cloneable(&near, seen),
+                (_, Some(of)) => of.clone && of.clone_if.iter().zip(args).all(|(c, t)| !c || self.cloneable(t, seen)),
+                _ => false,
+            },
             Ty::Named(..) => {
                 if !seen.insert(t.clone()) {
                     return true;
@@ -1162,7 +1208,7 @@ fn could_be(t: &RustTy, is: &Ty) -> bool {
     match (t, is.strip()) {
         (RustTy::Ref(_, t) | RustTy::Box(t) | RustTy::Impl(t), is) => could_be(t, is),
         (RustTy::Named(n, xs), Ty::Named(m, ys)) => {
-            n == m && xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| could_be(x, y))
+            n == m && xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| x.exactly() == *y)
         }
         (RustTy::Number(n), Ty::Named(m, _)) => n == m,
         (t, is) => matches!(t, RustTy::Named(..)) == is_rust(is),

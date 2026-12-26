@@ -4,7 +4,7 @@
 //! their signatures, and the methods whose names appear in the program.
 
 use super::cargo::{find_manifest, rust, std_docs, CratesFor, Package};
-use super::docs::{id, ids, inner, name, Docs, Id};
+use super::docs::{id, ids, inner, name, Docs, Id, SEEN};
 use super::*;
 use crate::ast::*;
 use crate::json::Json;
@@ -59,6 +59,9 @@ pub struct Importer {
     /// The types that the program names.
     named: HashSet<String>,
     shapes: HashMap<String, Type>,
+    /// What the parameters stand for that a type here leaves out: the `S` of an
+    /// `IndexSet<T, S>`.
+    usual: HashMap<String, RustTy>,
     /// Methods that can't be used, by full name, and why.
     refused: HashMap<String, Refused>,
     /// The `use` line being read.
@@ -181,6 +184,7 @@ impl Importer {
             items: Vec::new(),
             named: HashSet::new(),
             shapes: HashMap::new(),
+            usual: HashMap::new(),
             refused: HashMap::new(),
             span: 0..0,
             seen_in: HashMap::new(),
@@ -326,7 +330,7 @@ impl Importer {
                 self.derived.push((of.to_string(), Pending { name: rust.clone(), docs, id, span: span.clone() }));
             }
 
-            return Ok(format!("::{rust}"));
+            return Ok(rust_path(&rust));
         }
 
         let has_any = !found.is_empty();
@@ -617,12 +621,14 @@ impl Importer {
         let name = format!("Rust.{}", public.replace("::", "."));
         self.names.insert(declared.path.clone(), name.clone());
         let ty = RustType {
-            path: format!("::{public}"),
+            path: rust_path(&public),
             object: None,
             numbers: vec![],
             lifetimes: 0,
             is_struct: declared.kind == "struct",
             clone: false,
+            copy_if: vec![],
+            clone_if: vec![],
             display: false,
             fields: HashMap::new(),
             partial: HashSet::new(),
@@ -915,21 +921,33 @@ impl Importer {
         let name = self.type_name(&scope.docs, id)?;
         let mut args = self.args(path, scope)?;
 
-        if !args.is_empty() {
-            // A parameter with a default keeps it.
-            let origin = if declared.own { scope.docs.clone() } else { self.docs(&declared.path[0])? };
-            let own_id = if declared.own { Some(id) } else { origin.find(&declared.path) };
+        // Another crate's type, or one of this crate.
+        let origin = if declared.own { scope.docs.clone() } else { self.docs(&declared.path[0])? };
+        let own_id = if declared.own { Some(id) } else { origin.find(&declared.path) };
 
-            if let Some(item) = own_id.and_then(|id| origin.item(id)) {
-                let about = inner(item).1;
-                let count = type_params(about).iter().filter(|p| !p.1).count();
+        if let Some(item) = own_id.and_then(|id| origin.item(id)) {
+            let about = inner(item).1;
+            let params = type_params(about);
+            let needed = params.iter().rposition(|p| !p.1).map_or(0, |i| i + 1);
 
-                if args.len() < count {
-                    args = self.with_defaults(&origin, about, args, None)?.0;
-                }
-
-                args.truncate(count);
+            if args.len() < needed {
+                args = self.with_defaults(&origin, about, args, None)?.0;
             }
+
+            // Nozomi leaves out a parameter that keeps its default.
+            for (i, (param, _)) in params.iter().enumerate().filter(|(i, p)| p.1 && *i < args.len()) {
+                let default = self.with_defaults(&origin, about, args[..i].to_vec(), None).map(|d| d.0[i].clone());
+
+                match (&args[i], default) {
+                    (RustTy::Param(p), Ok(default)) => drop(self.usual.insert(p.clone(), default)),
+                    (RustTy::Param(_), _) => {}
+                    (t, Ok(default)) if *t == default => {}
+                    _ => return Err(format!("it needs a `{short}` with another `{param}` than the usual one")),
+                }
+            }
+
+            let mut params = params.iter();
+            args.retain(|_| params.next().is_none_or(|p| !p.1));
         }
 
         Ok(RustTy::Named(name, args))
@@ -985,7 +1003,7 @@ impl Importer {
 
         if !self.crates.types.contains_key(&name) {
             let autos = autos.iter().map(|a| format!(" + ::std::marker::{a}")).collect::<String>();
-            let object = format!("dyn ::{public}{inside}{autos}{}", if lent { " + '_" } else { "" });
+            let object = format!("dyn {}{inside}{autos}{}", rust_path(&public), if lent { " + '_" } else { "" });
             let ty = RustType {
                 path: if kind.is_empty() { format!("Box<{object}>") } else { format!("({object})") },
                 object: Some(object),
@@ -993,6 +1011,8 @@ impl Importer {
                 lifetimes: lent as usize,
                 is_struct: true,
                 clone: false,
+                copy_if: vec![],
+                clone_if: vec![],
                 display: false,
                 fields: HashMap::new(),
                 partial: HashSet::from([String::new()]),
@@ -1048,7 +1068,7 @@ impl Importer {
                     continue;
                 }
 
-                let path = Path::Method(self_ty.clone(), Some((format!("::{path}"), args.clone())), n.clone());
+                let path = Path::Method(self_ty.clone(), Some((rust_path(&path), args.clone())), n.clone());
 
                 match self.signature(item, &n, path, &scope) {
                     Ok((def, f)) if def.generics.is_empty() && matches!(f.params.first(), Some(RustTy::Ref(..))) => {
@@ -1119,7 +1139,7 @@ impl Importer {
                     continue;
                 }
 
-                let path = Path::Method(self_ty.clone(), Some((format!("::{path}"), vec![])), n.clone());
+                let path = Path::Method(self_ty.clone(), Some((rust_path(&path), vec![])), n.clone());
 
                 match self.signature(item, &n, path, &scope) {
                     Ok((def, f)) => {
@@ -1225,7 +1245,7 @@ impl Importer {
             is_result: false,
             lifetimes: vec![],
         };
-        let (def, f) = self.signature(item, full, Path::Free(format!("::{path}")), &scope)?;
+        let (def, f) = self.signature(item, full, Path::Free(rust_path(&path)), &scope)?;
         self.crates.fns.insert(full.into(), vec![f]);
         self.items.push(Stmt::Fns { rec: false, fns: vec![def] });
         Ok(())
@@ -1261,7 +1281,7 @@ impl Importer {
             lifetimes: vec![],
         };
         let mut t = self.ty(data.get("type").ok_or("a type is unknown")?, &scope)?;
-        let mut path = format!("::{path}");
+        let mut path = rust_path(&path);
 
         if kind == "static" && !t.holds_borrow() {
             // Everyone shares it.
@@ -1505,6 +1525,7 @@ impl Importer {
         let mut receiver = None;
         let mut params = Vec::new();
         let mut texts = HashMap::new();
+        self.usual.clear();
 
         for (i, input) in inputs.iter().enumerate() {
             let [pname, t] = input.items() else { return Err("its signature is unknown".into()) };
@@ -1561,6 +1582,12 @@ impl Importer {
             },
             None => RustTy::Unit,
         };
+
+        // `fn union<S2>(&self, other: &Set<T, S2>) -> Union<T, S2>`, where the `S2` of the
+        // other set is left out.
+        let usual = std::mem::take(&mut self.usual);
+        let ret = ret.with(&usual);
+        params.iter_mut().for_each(|(_, t)| *t = t.with(&usual));
 
         // The type of an iterator around a callback can't be named, but its items can.
         let ret = self.without_callbacks(&ret).ok_or("its result stores a callback whose Rust type can't be named")?;
@@ -1807,7 +1834,7 @@ impl Importer {
 
             let version = *self.versions.entry(method.to_string()).or_default();
             let full = format!("Rust.({method}).{version}");
-            let path = Path::Method(of.clone(), Some((format!("::{}", p.name), args.clone())), method.into());
+            let path = Path::Method(of.clone(), Some((rust_path(&p.name), args.clone())), method.into());
 
             let (mut def, mut f) = match self.signature(item, &full, path, scope) {
                 Ok(both) => both,
@@ -2297,7 +2324,8 @@ impl Importer {
             let ty = self.crates.types.get_mut(&p.name).expect("defined types are listed");
 
             match short {
-                "Clone" => ty.clone = true,
+                "Copy" => ty.copy_if = parameters_with(imp, "Copy"),
+                "Clone" => (ty.clone, ty.clone_if) = (true, parameters_with(imp, "Clone")),
                 "Display" => ty.display = true,
                 _ => {}
             }
@@ -2383,7 +2411,9 @@ impl Importer {
         } else {
             // `impl Table<u8>` is about one kind of table.
             let of = imp.get("for").ok_or("a type is unknown")?;
+            self.usual.clear();
             scope.self_ty = Some(self.ty(of, &scope)?);
+            scope.types.extend(self.usual.drain());
             scope.lifetimes = borrows(of, &[]).into_iter().filter_map(|b| b.0).collect();
         }
 
@@ -2421,7 +2451,7 @@ impl Importer {
                 scope.associated.extend(target.map(|t| ("Target".to_string(), t)));
             }
 
-            from_trait = Some((format!("::{public}"), args));
+            from_trait = Some((rust_path(&public), args));
         }
 
         for item in own {
@@ -2560,6 +2590,19 @@ fn add_generics(def: &mut FnDef, f: &mut RustFn, of: &RustTy, bounds: &[(String,
             });
         }
     }
+}
+
+/// Which types in the brackets of the type that an impl is for must have this trait too.
+fn parameters_with(imp: &Json, tr: &str) -> Vec<bool> {
+    let bounds = bounds_of(imp);
+    let has = |t: &Json| {
+        let own = t.get("type").and_then(|t| t.get("generic")).and_then(Json::str);
+        let bounds = bounds.iter().find(|b| Some(b.0.as_str()) == own).map(|b| b.1.as_slice());
+        bounds.unwrap_or_default().iter().filter_map(|b| bound(b)).any(|b| b.trait_ == tr)
+    };
+    let args = imp.get("for").and_then(|t| t.get("resolved_path")?.has("args")?.get("angle_bracketed")?.get("args"));
+    let args = args.map(|a| a.items()).unwrap_or_default();
+    args.iter().filter(|a| a.get("lifetime").is_none()).map(has).collect()
 }
 
 /// The type parameters of an item that a call works out, with their bounds.
@@ -2784,7 +2827,8 @@ fn text_as(bounds: &[&Json], in_result: bool) -> TextAs {
 }
 
 /// The type parameters of an item, numbers included, and whether each keeps its
-/// default. In `Either<A, B = A>`, `B` is as much a parameter as `A`.
+/// default. In `Either<A, B = A>`, `B` is as much a parameter as `A`, and so is the
+/// `S` of an `enum Host<S = String>` that has one in a variant.
 fn type_params(data: &Json) -> Vec<(String, bool)> {
     let params = data.get("generics").and_then(|g| g.get("params")).map(|p| p.items()).unwrap_or_default();
     params
@@ -2796,7 +2840,7 @@ fn type_params(data: &Json) -> Vec<(String, bool)> {
         .collect()
 }
 fn keeps_default(param: &Json) -> bool {
-    param.has("default").is_some_and(|default| default.get("generic").is_none())
+    param.has("default").is_some_and(|default| default.get("generic").is_none()) && param.get(SEEN).is_none()
 }
 /// Which of the type parameters that don't keep a default are numbers.
 fn numbers_in(data: &Json) -> Vec<bool> {

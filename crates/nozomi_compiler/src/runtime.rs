@@ -821,12 +821,10 @@ pub struct Literal(pub String);
 // SAFETY: nothing changes it.
 unsafe impl Sync for Literal {}
 pub const fn literal(text: &'static str) -> Literal { Literal(self::text(text)) }
-/// Takes over the memory of Rust's String.
+/// Takes over the memory of Rust's String. That of its Vec is all of it, and that of its
+/// `str` is only what is in use.
 impl From<std::string::String> for String {
-    fn from(text: std::string::String) -> Self {
-        let mut text = std::mem::ManuallyDrop::new(text);
-        with_room(text.as_mut_ptr(), text.len(), text.capacity())
-    }
+    fn from(text: std::string::String) -> Self { String { f_utf8: vector_from(text.into_bytes()) } }
 }
 #[inline(always)]
 const fn with_room(start: *mut u8, len: usize, room: usize) -> String {
@@ -1101,8 +1099,9 @@ impl<T> std::ops::Deref for Part<'_, T> {
 pub(super) fn vector_part<'a, T>(v: &'a Vector<T>, r: Range<usize>, at: &str) -> Part<'a, T> {
     is_inside(&r, v.len(), at);
     let mut part: Vector<T> = Vector::default();
-    // SAFETY: the items from `start` on are in the block of `v`.
-    part.f_block.f_start = start_of(unsafe { v.as_ptr().cast_mut().add(r.start) });
+    // SAFETY: the items from `start` on are in the block of `v`. A `&mut` part changes them,
+    // so this doesn't go through a `&[T]`.
+    part.f_block.f_start = unsafe { v.f_block.f_start.add(r.start) };
     (part.f_block.f_size, part.f_count) = (r.end - r.start, r.end - r.start);
     Part(std::mem::ManuallyDrop::new(part), std::marker::PhantomData)
 }

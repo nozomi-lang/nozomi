@@ -1,0 +1,131 @@
+use Rust.shapes.lent.Found
+use Rust.shapes.lent.Rule
+use Rust.shapes.lent.Rules
+use Rust.shapes.lent.Search
+use Rust.shapes.lent.Sorted
+use Rust.shapes.lent.biggest
+use Rust.shapes.lent.found
+use Rust.shapes.lent.longest
+
+/// What the types in the brackets of a Rust type borrow from.
+let changed () =
+  let mut rules = Rules.new
+  let rule = rules.find "a"
+  rules.add "a" 1
+  print rule.is_one
+
+let moved () =
+  let rules = Rules.new
+  let rule = rules.first
+  let gone = move rules
+  print "#{rule.is_some} #{gone.first.is_some}"
+
+let in_result () =
+  let mut rules = Rules.new
+  let rule = rules.check "a"
+  rules.add "a" 1
+  print rule.is_ok
+
+let in_list () =
+  let mut rules = Rules.new
+  let all = rules.searches
+  rules.add "a" 1
+  print all.len
+
+let taken_out () =
+  let mut rules = Rules.new
+  let rule = rules.find "a" |> .into_item
+  rules.add "a" 1
+  print rule.is_some
+
+let text () =
+  let mut rules = Rules.new
+  let name = rules.text
+  rules.add "a" 1
+  print name.is_one
+
+let pair () =
+  let mut ages: Sorted<String, u32> = Sorted.new
+  let entry = ages.first
+  _ = ages.put "ada" 36
+  print entry.is_some
+
+let part_of_pair () =
+  let mut sizes: Sorted<u32, Rule> = Sorted.new
+  if let Some entry = sizes.first then
+    let (_, rule) = entry.pair
+    _ = sizes.put 1 (Rule.new "a" 1)
+    print rule.name
+
+let tuple () =
+  let mut ages: Sorted<String, u32> = Sorted.new
+  let first = ages.first_pair
+  _ = ages.put "ada" 36
+  print first.is_one
+
+let search () =
+  let mut rules = Rules.new
+  let mut search = Search.new rules
+  let one = search.step
+  rules.add "a" 1
+  print one.is_one
+
+/// The rule doesn't borrow from the search, only from the rules.
+let after_search () =
+  let mut rules = Rules.new
+  let one = Search.new rules |> .step
+  print one.is_one
+  rules.add "a" 1
+  print one.is_one
+
+let twice () =
+  let mut rules = Rules.new
+  let one = rules.change "a"
+  let two = rules.change "b"
+  print "#{one.is_one} #{two.is_one}"
+
+let made_here () =
+  let mut rule = Rule.new "a" 1
+  let one: Found<&Rule> = Found.One &rule
+  rule.size += 1
+  print one.is_one
+
+let outlives () =
+  let mut best: Found<&Rule> = Found.Nothing
+  let rules = Rules.new
+  if rules.first.is_none then
+    let inner = Rules.new
+    best = inner.find "a"
+  print best.is_one
+
+let kept () =
+  let mut ages: Sorted<&String, u32> = Sorted.new
+  let mut name = "ada"
+  _ = ages.put name 36
+  name.push_str "!"
+  print ages.size
+
+/// Rust gets a list of its own kind of text, which is gone after the call.
+let copied () =
+  let texts = ["a", "bc"]
+  print (longest texts |> .is_one)
+  let found = longest texts
+  print found.is_one
+
+let main () =
+  changed
+  moved
+  in_result
+  in_list
+  taken_out
+  text
+  pair
+  part_of_pair
+  tuple
+  search
+  after_search
+  twice
+  made_here
+  outlives
+  kept
+  copied

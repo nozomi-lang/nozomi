@@ -9,6 +9,9 @@ pub type Id = u64;
 /// The newest version of `rustdoc`'s JSON that the tests passed with.
 const NEWEST_FORMAT: f64 = 61.0;
 
+/// Marks a type parameter whose values a program can see, in a field or a variant.
+pub const SEEN: &str = "is_seen";
+
 pub struct Docs {
     pub name: String,
     /// The version of the JSON, if it is newer than any that Nozomi knows.
@@ -118,9 +121,60 @@ impl Docs {
         let (public, at, operators) = (HashMap::new(), HashMap::new(), Vec::new());
         let mut docs =
             Docs { name: name.into(), newer_format, index, declared, public, operators, at, whole: Vec::new() };
+        docs.mark_seen();
         docs.find_paths(root?);
         docs.operators = docs.find_operators();
         Some(docs)
+    }
+
+    fn mark_seen(&mut self) {
+        let seen: Vec<(Id, String)> = self.index.iter().flat_map(|(id, item)| self.seen_in(*id, item)).collect();
+
+        for (id, param) in seen {
+            let item = self.index.get_mut(&id).and_then(|item| item.at_mut(&["inner"])?.only_mut());
+            let params = item.and_then(|data| data.at_mut(&["generics", "params"]));
+
+            if let Some(Json::Array(params)) = params {
+                for p in params.iter_mut().filter(|p| name(p) == param) {
+                    if let Some(Json::Object(about)) = p.at_mut(&["kind", "type"]) {
+                        about.push((SEEN.into(), Json::Bool(true)));
+                    }
+                }
+            }
+        }
+    }
+    /// The type parameters with a default that a field or a variant of this type has.
+    fn seen_in(&self, of: Id, item: &Json) -> Vec<(Id, String)> {
+        let (kind, data) = inner(item);
+
+        if !matches!(kind, "struct" | "enum") {
+            return vec![];
+        }
+
+        let params = data.get("generics").and_then(|g| g.get("params")).map(|p| p.items()).unwrap_or_default();
+        let has_default = |p: &&Json| {
+            let about = p.get("kind").and_then(|k| k.get("type"));
+            about.is_some_and(|t| t.has("default").is_some())
+        };
+        let params: Vec<&str> = params.iter().filter(has_default).map(name).collect();
+
+        if params.is_empty() {
+            return vec![];
+        }
+
+        let fields = |shape: Option<&Json>| -> Vec<Id> {
+            let plain = |k: &Json| k.get("plain").or(k.get("struct")).map(|s| ids(s.get("fields")));
+            shape.map(|k| plain(k).unwrap_or_else(|| ids(k.get("tuple")))).unwrap_or_default()
+        };
+        let variants = ids(data.get("variants")).into_iter().filter_map(|v| self.index.get(&v));
+        let mut all = fields(data.get("kind"));
+        all.extend(variants.flat_map(|v| fields(inner(v).1.get("kind"))));
+        let types: Vec<&Json> = all.iter().filter_map(|f| Some(inner(self.index.get(f)?).1)).collect();
+        let is_seen = |p: &&str| {
+            let is_it = |t: &Json| t.get("generic").and_then(Json::str) == Some(p);
+            types.iter().any(|t| t.any(&is_it))
+        };
+        params.into_iter().filter(is_seen).map(|p| (of, p.to_string())).collect()
     }
 
     fn find_paths(&mut self, root: Id) {

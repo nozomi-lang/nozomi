@@ -98,6 +98,8 @@ These programs run in the crate tests. The versions are the ones tried.
 | nalgebra 0.34 | [Calculate with vectors and a matrix](../tests/rust-crates/vectors/main.nz) |
 | rand 0.9 | [Roll dice and shuffle cards](../tests/rust-crates/dice/main.nz) |
 | indexmap 2 | [Fill a set that keeps its order](../tests/rust-crates/ordered/main.nz) |
+| ignore 0.4 | [Find the rule that ignores a file](../tests/rust-crates/ignored/main.nz) |
+| url 2 | [Take a URL apart](../tests/rust-crates/links/main.nz) |
 
 rusqlite takes the values of a query as a list that is written out, `[id, count]`,
 or as a tuple when their types differ, `(name, 2.5)`. For a list whose length isn't
@@ -110,6 +112,28 @@ last one, import `Rust.std.io.Write`, `Read`, `Seek` and `SeekFrom`.
 In a generic Rust call such as `Rust.serde_json.to_string`, a Map becomes a
 `HashMap` and a Set becomes a `HashSet`. Their order can change. A Rust
 function that takes either of them by mutable reference is unsupported.
+
+## Types That Borrow
+
+What a Rust type has in its brackets counts, with the `&`s in it. The
+`Match<&Glob>` of `ignore` borrows from the rules it came from, so those have to
+stay as they are while it is used:
+
+```fsharp
+use Rust.ignore.Match
+use Rust.ignore.gitignore.{Gitignore, Glob}
+
+let find (rules: &Gitignore) (name: &String) : Match<&Glob> = rules.matched name false
+```
+
+A `Match<Glob>` is another type, and neither can be turned into the other. In such
+brackets, `String` is Rust's own `String`, `&String` is a `&str`, and `&Vector<T>`
+is a `&[T]`. Rust has more kinds of text and lists, such as `Cow<str>`, `PathBuf` and
+`&std::string::String`. Nozomi has no name for a type with one of those in its brackets.
+Use such a value in the function that gets it, or take out what is in it.
+
+A type parameter with a default is written only if a field or a variant has it: the
+`S` of `url`'s `Host<S = String>`, but not the hasher of an `IndexMap`.
 
 ## Derives
 
@@ -198,3 +222,12 @@ let main () =
 - Some associated types of Rust's own traits. `J::Item` and `J::IntoIter` work
   if all that a function wants of `J` is that a `for` can go over it. Give it a
   Vector: a Map or a Range needs `.to_vector` or `.collect` first.
+- Functions that need a type with another default than the usual one, such as an
+  `IndexMap` with its own hasher.
+- Functions that take borrows of texts or lists inside a list, as in `&[&[String]]`.
+- A value whose type has no name, such as one with a closure or a `ParseIntError` in
+  its brackets, can be used only where it is made. It can't be shown, stored or
+  given to a function of yours, and what is in it can't be taken out.
+- `check` doesn't know which traits a Rust function wants of its arguments. If one is
+  missing, `run` and `build` say so. A Nozomi range isn't a Rust `RangeBounds`, for
+  example, so `get_range` of an `IndexMap` can't be called.

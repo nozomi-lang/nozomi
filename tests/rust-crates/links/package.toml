@@ -1,0 +1,5 @@
+[package]
+name = "links"
+
+[rust]
+url = "2"

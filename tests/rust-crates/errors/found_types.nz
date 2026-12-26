@@ -1,0 +1,45 @@
+use Rust.shapes.lent.Found
+use Rust.shapes.lent.Rule
+use Rust.shapes.lent.Rules
+use Rust.shapes.lent.Sorted
+use Rust.shapes.lent.all_sizes
+use Rust.shapes.lent.found
+use Rust.shapes.lent.number
+
+struct Kept
+  found: Found<Rule>
+  pair: Found<(&String, &u32)>
+  text: Found<&String>
+  path: Found<String>
+
+/// What is in the brackets can't be changed, with or without a `&`.
+let owned (rules: &Rules) : Found<Rule> = rules.find "a"
+
+let lent (rules: &Rules) : Found<&Rule> = rules.find "a"
+
+let is_one<T> (x: &Found<T>) : bool = x.is_one
+
+let keep (rules: &Rules) (ages: &Sorted<String, u32>) =
+  // A `&String` of a crate is a `&str`, and there is no name for the other one.
+  let kept = Kept { found: rules.find "a", pair: ages.first_pair, text: rules.owned_text, path: rules.path }
+  print kept.found.is_one
+
+let main () =
+  let rules = Rules.new
+  print "#{owned rules:?} #{lent rules:?}"
+  keep rules Sorted.new
+
+  // The error in it has no name.
+  let bad = number "x"
+  print "#{bad:?}"
+  print (is_one bad)
+  match number "y" with
+    | .One e -> print "#{e}"
+    | .Nothing -> print "a number"
+
+  print (all_sizes [["a"], ["b"]])
+
+  // Neither can be copied.
+  let mut more = Rules.new
+  let one = more.change "a"
+  print "#{one.clone.is_one} #{bad.clone.is_one}"

@@ -1,0 +1,39 @@
+use Rust.ignore.Match
+use Rust.ignore.gitignore.GitignoreBuilder
+use Rust.ignore.gitignore.Glob
+use Rust.ignore.gitignore.Gitignore
+use Rust.ignore.overrides.OverrideBuilder
+use Rust.ignore.types.TypesBuilder
+
+let shown (found: &Match<&Glob>) : String =
+  match found with
+    | .Ignore glob -> "ignored by #{glob.original}"
+    | .Whitelist glob -> "kept by #{glob.original}"
+    | .None -> "nothing"
+
+let find (rules: &Gitignore) (name: &String) : Match<&Glob> = rules.matched name false
+
+let main () =
+  let mut builder = GitignoreBuilder.new "."
+  _ = builder.add_line None "*.log"
+  _ = builder.add_line None "!keep.log"
+  let rules = builder.build |> .unwrap
+  let found = rules.matched "a.log" false
+  print "#{found.is_ignore} #{found.is_none} #{found.inner |> .map (fun g -> g.original.clone):?}"
+  for name in ["a.log", "keep.log", "a.txt"]
+    print "#{name}: #{shown (find rules name)}"
+  print (find rules "b.log" |> .invert |> .is_whitelist)
+  print (found.or (rules.matched "keep.log" false) |> .is_ignore)
+
+  let mut kinds = TypesBuilder.new
+  _ = kinds.add_defaults
+  _ = kinds.select "rust"
+  let kinds = kinds.build |> .unwrap
+  let kind = kinds.matched "a.rs" false
+  print "#{kind.is_whitelist}"
+  if let Some glob = kind.inner then print "#{glob.file_type_def |> .map (fun d -> d.name.clone):?}"
+
+  let mut only = OverrideBuilder.new "."
+  _ = only.add "*.nz" |> .unwrap
+  let only = only.build |> .unwrap
+  print "#{only.matched "a.nz" false |> .is_whitelist}"

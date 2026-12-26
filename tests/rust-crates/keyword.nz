@@ -1,0 +1,18 @@
+use Rust.gen.Counter
+use Rust.gen.Named
+use Rust.gen.Step
+use Rust.gen.static.become
+
+/// A crate, a module and a function with a name that is a word of Rust.
+let main () =
+  let mut counter = Counter.new 1
+  print "#{counter.next_two:?} #{counter}"
+  let Counter { at, final } = counter
+  print "#{at} #{final} #{counter.final} #{counter.yield}"
+  counter.final = true
+  print "#{become (Step.Up 4)} #{become Step.Down} #{Counter { at: 3, final: true }:?}"
+  print "#{become (Step.Become { box: 5 })} #{counter.final}"
+  print counter.name
+  match Step.Become { box: 6 } with
+    | .Become { box } -> print box
+    | other -> print "#{other:?}"

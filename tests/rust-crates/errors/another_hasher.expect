@@ -1,0 +1,1 @@
+6: error[unsupported]: `Rust.shapes.lent.Group.by_two` can't be used yet: it needs a `Group` with another `S` than the usual one

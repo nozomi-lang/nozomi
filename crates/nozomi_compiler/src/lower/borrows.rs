@@ -4,6 +4,7 @@
 //! them back.
 
 use super::*;
+use crate::rust_crates::near;
 
 impl<'a> Lowerer<'a> {
     /// The type `ty`, with a borrow wherever `written` has one. A borrow of a
@@ -35,8 +36,9 @@ impl<'a> Lowerer<'a> {
                     let tys = args.iter().zip([*k, *v]).map(|(t, ty)| self.with_borrows(t, ty)).collect();
                     self.named("Map", tys)
                 }
-                (args, Ty::Named(n, tys)) if !n.starts_with("Rust.") => {
-                    let tys = args.iter().zip(tys).map(|(t, ty)| self.with_borrows(t, ty)).collect();
+                (args, Ty::Named(n, tys)) => {
+                    let tys =
+                        self.in_brackets(&n, |l| args.iter().zip(tys).map(|(t, ty)| l.with_borrows(t, ty)).collect());
                     self.named(&n, tys)
                 }
                 (_, ty) => ty,
@@ -44,8 +46,16 @@ impl<'a> Lowerer<'a> {
             (_, ty) => ty,
         }
     }
+    /// The types in the brackets of the type `of`. A Rust one has a `Found<&u32>` that
+    /// is no `Found<u32>`.
+    pub(super) fn in_brackets<T>(&mut self, of: &str, types: impl FnOnce(&mut Self) -> T) -> T {
+        let outside = std::mem::replace(&mut self.is_exact, of.starts_with("Rust."));
+        let types = types(self);
+        self.is_exact = outside;
+        types
+    }
     pub(super) fn lent(&self, t: Ty) -> Ty {
-        if self.is_copy(&t) {
+        if self.is_copy(&t) && !self.is_exact {
             t
         } else {
             t.by_ref()
@@ -73,7 +83,8 @@ impl<'a> Lowerer<'a> {
             Ty::Vector(t) | Ty::Option(t) => self.holds_in(t, seen),
             Ty::Map(a, b) | Ty::Result(a, b) => self.holds_in(a, seen) || self.holds_in(b, seen),
             Ty::Tuple(ts) => ts.iter().any(|t| self.holds_in(t, seen)),
-            Ty::Named(n, _) if !is_rust(t) && !is_dyn(n) && !seen.contains(t) => {
+            Ty::Named(_, args) if is_rust(t) => args.iter().any(|t| self.holds_in(t, seen)),
+            Ty::Named(n, _) if !is_dyn(n) && !seen.contains(t) => {
                 seen.push(t.clone());
                 let fields = self.variants(t).into_iter().flat_map(|v| v.fields);
                 fields.collect::<Vec<_>>().iter().any(|f| self.holds_in(&f.ty, seen))
@@ -117,6 +128,10 @@ impl<'a> Lowerer<'a> {
 }
 
 pub(super) fn without_borrows(t: &Ty) -> Ty {
+    if let Some(near) = near(t) {
+        return without_borrows(&near);
+    }
+
     let one = |t: &Ty| bx(without_borrows(t));
     let all = |ts: &[Ty]| ts.iter().map(without_borrows).collect();
 
@@ -139,6 +154,10 @@ pub(super) fn without_borrows(t: &Ty) -> Ty {
 
 /// Where the borrows in a type are, without the names in it.
 pub(super) fn borrows_in(t: &Ty) -> Type {
+    if let Some(near) = near(t) {
+        return borrows_in(&near);
+    }
+
     let one = |t: &Ty| bx(borrows_in(t));
     let path = |ts: &[&Ty]| Type::Path { segments: vec![], args: ts.iter().map(|t| borrows_in(t)).collect() };
 
@@ -253,6 +272,7 @@ impl<'a> Lowerer<'a> {
 
         for job in self.jobs.split_off(jobs) {
             self.names.remove(&job.key);
+            self.filled.retain(|_, insert| *insert != job.name);
         }
 
         found

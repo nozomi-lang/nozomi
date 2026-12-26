@@ -1,7 +1,7 @@
 //! What the checker's types are in the core, and which type arguments a call uses.
 
 use super::*;
-use crate::rust_crates::is_family;
+use crate::rust_crates::{copied_items, is_family};
 
 impl<'a> Lowerer<'a> {
     pub(super) fn is_copy(&self, t: &Ty) -> bool {
@@ -18,10 +18,13 @@ impl<'a> Lowerer<'a> {
             Ty::Option(t) => self.is_copy(t),
             Ty::Result(a, b) => self.is_copy(a) && self.is_copy(b),
             Ty::Tuple(ts) => ts.iter().all(|t| self.is_copy(t)),
-            // `Pair<T>` can be copied only if `T` can.
-            Ty::Named(n, args) => {
-                self.derives(n, "Copy") && (is_rust(t) || self.marker(n) || args.iter().all(|t| self.is_copy(t)))
+            Ty::Named(n, args) if is_rust(t) => {
+                let needed = self.crates.types.get(n).map(|t| t.copy_if.as_slice()).unwrap_or_default();
+                let all_can = needed.iter().zip(args).all(|(needed, t)| !needed || self.is_copy(t));
+                self.derives(n, "Copy") && all_can || copied_items(t).is_some_and(|t| self.is_copy(t))
             }
+            // `Pair<T>` can be copied only if `T` can.
+            Ty::Named(n, args) => self.derives(n, "Copy") && (self.marker(n) || args.iter().all(|t| self.is_copy(t))),
             _ => false,
         }
     }
@@ -157,7 +160,7 @@ impl<'a> Lowerer<'a> {
                     return segments[1..].iter().fold(t.clone(), |t, name| self.item_of(&t, name));
                 }
 
-                let args = args.iter().map(|a| self.written(a, generics)).collect();
+                let args = self.in_brackets(&n, |l| args.iter().map(|a| l.written(a, generics)).collect());
 
                 if matches!(n.as_str(), "Rc" | "Arc") {
                     self.unsupported(&(0..0), "`Rc` and `Arc`");

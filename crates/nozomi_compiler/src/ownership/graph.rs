@@ -20,6 +20,8 @@ pub struct Local {
     pub function: FnValue,
     /// The header of a borrowed part of a Vector or String.
     pub is_part: bool,
+    /// What Rust gets instead of a value whose type is another one there.
+    pub is_rust_copy: bool,
     /// Does it have a `drop` that can still use what it holds?
     pub has_drop: bool,
     /// What those use of the borrows that it holds.
@@ -110,6 +112,7 @@ impl Local {
             moves: false,
             function: FnValue::default(),
             is_part: false,
+            is_rust_copy: false,
             has_drop: false,
             drop_uses: Uses::Part,
             has_end: false,
@@ -1044,9 +1047,31 @@ impl Builder<'_> {
                 }
 
                 self.use_all(&values, span);
+                let is_held = self.holds(&e.ty);
+                // Rust makes a list of its own kind of text, for one.
+                let is_copied =
+                    |i: usize| f.params.get(i).is_some_and(|t| t.is_lent_as_copy(xs.get(i).map(|x| x.ty.strip())));
+                let kept = f.keeps.iter().map(|k| (k.1, k.2));
+                let used = f.lends.iter().copied().filter(|_| is_held).chain(kept);
+                let copied: HashSet<usize> = used.filter(|&(i, inside)| !inside && is_copied(i)).map(|u| u.0).collect();
+                let mut copies = HashMap::new();
+
+                for (i, x) in xs.iter().enumerate().filter(|(i, _)| copied.contains(i)) {
+                    let local = self.temporary(None, x.ty.strip(), &x.span, None);
+                    self.locals[local].is_rust_copy = true;
+                    copies.insert(i, self.borrow_local(local, &x.span));
+                }
+
+                // The `&str`s of a `&[&str]` can be those of the Vector itself.
+                let has_inside: Vec<bool> = xs.iter().map(|x| self.holds(x.ty.strip())).collect();
                 let lent = |i: usize, inside: bool| {
                     let v = (*values.get(i)?)?;
-                    Some(if inside { From::Inside(v) } else { From::Same(v) })
+
+                    match copies.get(&i) {
+                        Some(copy) if !inside => Some(From::Same(*copy)),
+                        _ if inside && has_inside[i] => Some(From::Inside(v)),
+                        _ => Some(From::Same(v)),
+                    }
                 };
 
                 for &(into, from, inside) in &f.keeps {
@@ -1058,7 +1083,7 @@ impl Builder<'_> {
                 }
 
                 let from = f.lends.iter().filter_map(|&(i, inside)| lent(i, inside)).collect();
-                self.holds(&e.ty).then(|| self.held(from, span))
+                is_held.then(|| self.held(from, span))
             }
             Kind::FromRust(_, x) => {
                 let v = self.value(x);

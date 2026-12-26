@@ -1,0 +1,32 @@
+use Rust.shapes.lent.Group
+use Rust.shapes.lent.Place
+use Rust.shapes.lent.Rule
+use Rust.shapes.lent.Rules
+
+/// Types whose last parameter has a default. One that a program can see is written.
+let shown (place: &Place<&String>) : String =
+  match place with
+    | .Named name -> "at #{name}"
+    | .Nowhere -> "nowhere"
+
+let main () =
+  let mut rules = Rules.new
+  print "#{rules.place:?}"
+  rules.add "home" 1
+  let place = rules.place |> .unwrap
+  print "#{shown place} #{place.to_owned:?} #{place == Place.Nowhere}"
+  let read: Place<String> = Place.read "work"
+  match read with
+    | .Named name -> print name
+    | .Nowhere -> print "nowhere"
+
+  // The other one is left out, also in a type that borrows from two of them.
+  let (mut ones, mut more): (Group<Rule>, Group<Rule>) = (Group.new, Group.new)
+  ones.add (Rule.new "a" 1)
+  more.add (Rule.new "b" 2)
+  for rule in ones.with more
+    print rule.name
+  for rule in ones
+    print rule.size
+  for rule in more.iter
+    print rule.size

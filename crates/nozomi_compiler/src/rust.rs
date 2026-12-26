@@ -9,7 +9,7 @@ use crate::ast::{BinOp, Span};
 use crate::core::*;
 use crate::dyn_traits::is_dyn;
 use crate::lower::{parse_spec, source_name};
-use crate::rust_crates::RustTy;
+use crate::rust_crates::{rust_word, RustTy};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
@@ -1477,7 +1477,9 @@ impl{args} nz::Show for {name}{args} {{
 
     fn variant_path(&self, ty: &Ty, v: &str) -> String {
         match ty {
-            Ty::Named(n, _) if n.starts_with("Rust.") => format!("{}::{v}", self.type_path(ty)),
+            Ty::Named(n, _) if n.starts_with("Rust.") => {
+                format!("{}::{}", self.type_path(ty), rust_word(v))
+            }
             Ty::Named(..) => format!("{}::V_{v}", self.names[ty]),
             _ => v.to_string(),
         }
@@ -1486,7 +1488,8 @@ impl{args} nz::Show for {name}{args} {{
     /// What a pattern has after the name of a variant.
     fn variant_parts(&self, of: &Ty, v: &Variant, names: &[String]) -> String {
         if v.record && matches!(of, Ty::Named(n, _) if n.starts_with("Rust.")) {
-            let parts: Vec<String> = v.fields.iter().zip(names).map(|(f, n)| format!("{}: {n}, ", f.name)).collect();
+            let parts: Vec<String> =
+                v.fields.iter().zip(names).map(|(f, n)| format!("{}: {n}, ", rust_word(&f.name))).collect();
             return format!(" {{ {}.. }}", parts.concat());
         }
 
@@ -2322,13 +2325,7 @@ impl{args} nz::Show for {name}{args} {{
                 self.rust_call(f, xs, false, &e.span);
                 self.rust_calls.push((start..self.out.len(), e.span.clone()));
             }
-            Kind::FromRust(t, x) => {
-                let v = self.fresh("r");
-                put!(self, "{{ let {v} = ");
-                self.expr(x);
-                let x = self.take(&v, t);
-                put!(self, "; {x} }}");
-            }
+            Kind::FromRust(t, x) => self.converted(x, |s, v| s.take(v, t)),
             Kind::InRust { name, ty, place, body } => {
                 // A `match` keeps a lock's guard until the end.
                 put!(self, "match ");
@@ -2803,7 +2800,7 @@ fn start_as_ptr(of: &Ty, field: &str) -> &'static str {
 /// How Rust names a field of this type, which isn't a tuple.
 fn field_name(of: &Ty, name: &str) -> String {
     match of.strip() {
-        Ty::Named(n, _) if n.starts_with("Rust.") => name.to_string(),
+        Ty::Named(n, _) if n.starts_with("Rust.") => rust_word(name),
         _ => format!("f_{name}"),
     }
 }

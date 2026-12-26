@@ -1,0 +1,25 @@
+rule true
+oldest ada 36
+nothing
+["best", "other"]
+4
+best 3
+4 true
+true false
+true One("best")
+true
+true Some "de"
+true
+One("ab") 4 0
+2
+y
+x
+One(Rule { name: "y", size: 2 })
+2 1 0
+One("de") One("abc")
+abc 3
+x
+One(Some(Rule { name: "maybe", size: 1 }))
+Some 2
+true false
+6

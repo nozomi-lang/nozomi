@@ -1,0 +1,9 @@
+true false Some "*.log"
+a.log: ignored by *.log
+keep.log: kept by !keep.log
+a.txt: nothing
+true
+true
+true
+Some "rust"
+true

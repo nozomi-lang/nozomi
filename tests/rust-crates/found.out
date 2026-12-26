@@ -1,0 +1,32 @@
+true One(Rule { name: "big one", size: 5 })
+true One(Rule { name: "big one", size: 5 })
+false Nothing
+big one 10
+5
+big one
+first 1
+Some "small" None
+ok 1
+`huge` isn't a shape
+2 5
+1
+5
+5
+report 1
+9
+3
+One("small") Some "small"
+Some "small" Some "small"
+5
+Some "small" Some 1
+small
+big one
+[1, 5]
+small
+7
+ada 36 36
+ada 36
+5 mine 18
+5 mine
+1 5 2 2
+11

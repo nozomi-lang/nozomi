@@ -1,0 +1,28 @@
+use Rust.url.Host
+use Rust.url.Url
+
+let name (host: &Host<&String>) : String =
+  match host with
+    | .Domain name -> "domain #{name}"
+    | .Ipv4 ip -> "v4 #{ip}"
+    | .Ipv6 ip -> "v6 #{ip}"
+
+let host_of (url: &Url) : Host<&String>? = url.host
+
+let main () =
+  let url = Url.parse "https://ada:secret@example.com:81/a/b?x=1&y=2#top" |> .unwrap
+  match url.host with
+    | Some (.Domain name) -> print name
+    | Some other -> print "#{other}"
+    | None -> print "none"
+  let host = url.host |> .unwrap
+  print "#{host} #{host:?} #{name host}"
+  print (host_of url |> .is_some)
+  let owned = host.to_owned
+  print "#{owned}"
+  print "#{Host.parse "127.0.0.1":?}"
+  for (key, value) in url.query_pairs
+    print "#{key}=#{value}"
+  for part in url.path_segments |> .unwrap
+    print part
+  print "#{url.domain:?} #{url.password:?}"

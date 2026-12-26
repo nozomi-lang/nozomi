@@ -1,0 +1,16 @@
+14: error[borrow-conflict]: `rules` is still borrowed, so it can't be changed or moved here
+20: error[borrow-conflict]: `rules` is still borrowed, so it can't be changed or moved here
+26: error[borrow-conflict]: `rules` is still borrowed, so it can't be changed or moved here
+32: error[borrow-conflict]: `rules` is still borrowed, so it can't be changed or moved here
+38: error[borrow-conflict]: `rules` is still borrowed, so it can't be changed or moved here
+44: error[borrow-conflict]: `rules` is still borrowed, so it can't be changed or moved here
+50: error[borrow-conflict]: `ages` is still borrowed, so it can't be changed or moved here
+57: error[borrow-conflict]: `sizes` is still borrowed, so it can't be changed or moved here
+63: error[borrow-conflict]: `ages` is still borrowed, so it can't be changed or moved here
+70: error[borrow-conflict]: `rules` is still borrowed, so it can't be changed or moved here
+78: error[borrow-conflict]: `rules` is still borrowed, so it can't be changed or moved here
+84: error[borrow-conflict]: `rules` is still borrowed, so it can't be changed or moved here
+90: error[borrow-conflict]: `rule.size` is still borrowed, so it can't be changed or moved here
+98: error[borrow-outlives-value]: `inner` doesn't live long enough for this borrow
+105: error[borrow-conflict]: `name` is still borrowed, so it can't be changed or moved here
+112: error[borrow-outlives-value]: Rust gets a copy of this `Vector<String>`, which doesn't live long enough for this borrow

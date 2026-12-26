@@ -7,7 +7,7 @@
 use super::*;
 use crate::lower::INTS;
 use crate::ownership::graph::early_for_rust;
-use crate::rust_crates::{Path, RustFn, Text};
+use crate::rust_crates::{has_unnamed, rust_word, Path, RustFn, Text};
 
 /// The Nozomi type of a Rust value that is taken whole.
 fn owned(t: &RustTy) -> Ty {
@@ -34,7 +34,7 @@ fn owned(t: &RustTy) -> Ty {
         RustTy::Range(t) | RustTy::AnyRange(t) => Ty::Range(one(t)),
         RustTy::Fn(ps, r, _) => Ty::Fn(ps.iter().map(owned).collect(), one(r)),
         RustTy::Error => Ty::Error,
-        RustTy::Named(n, args) => Ty::Named(n.clone(), args.iter().map(owned).collect()),
+        RustTy::Named(..) => t.exactly(),
         RustTy::Core(t) | RustTy::Twin(t) => t.clone(),
     }
 }
@@ -42,6 +42,10 @@ fn owned(t: &RustTy) -> Ty {
 /// a borrow stay one.
 fn taken(t: &RustTy) -> Ty {
     let one = |t: &RustTy| Box::new(taken(t));
+
+    if let Some((_, t)) = one_borrow("", t) {
+        return taken(&t);
+    }
 
     match t {
         RustTy::Ref(m, t) => match (RustTy::behind(*m, t), &**t) {
@@ -64,27 +68,23 @@ fn taken(t: &RustTy) -> Ty {
         t => owned(t),
     }
 }
+/// A borrow of a borrow as a single one.
+fn one_borrow(x: &str, t: &RustTy) -> Option<(String, RustTy)> {
+    let RustTy::Ref(outer, t) = t else { return None };
+    let RustTy::Ref(inner, t) = &**t else { return None };
+    let x = match (outer, inner) {
+        (_, false) => format!("(*{x})"),
+        (false, true) => format!("(&**{x})"),
+        (true, true) => format!("(&mut **{x})"),
+    };
+    Some((x, RustTy::Ref(*outer && *inner, t.clone())))
+}
 /// An error's message. That of a thread that stopped has none.
 fn error_from(x: &str) -> String {
     format!(
         "{{ use nz::{{RustDisplay, RustName}}; let mut text = nz::text(\"\"); \
          (&nz::Rusty(&{x})).displayed(\"a Rust error\", &mut text); nz::error_new(text) }}"
     )
-}
-/// A name that Rust has another use for is written `r#ref`.
-fn rust_word(name: &str) -> String {
-    const WORDS: &[&str] = &[
-        "abstract", "as", "async", "await", "become", "box", "break", "const", "continue", "do", "dyn", "else", "enum",
-        "extern", "false", "final", "fn", "for", "gen", "if", "impl", "in", "let", "loop", "macro", "match", "mod",
-        "move", "mut", "override", "priv", "pub", "ref", "return", "static", "struct", "trait", "true", "try", "type",
-        "typeof", "unsafe", "unsized", "use", "virtual", "where", "while", "yield",
-    ];
-
-    if WORDS.contains(&name) {
-        format!("r#{name}")
-    } else {
-        name.to_string()
-    }
 }
 /// `dyn Handler<{0}>` with the types in it.
 fn filled(text: &str, args: &[String]) -> String {
@@ -163,7 +163,7 @@ impl Printer<'_> {
     }
     pub(super) fn show_rust(&mut self, t: &Ty) {
         let Ty::Named(n, _) = t else { return };
-        let Some(info) = self.crates.types.get(n) else { return };
+        let Some(info) = self.crates.types.get(n).filter(|_| !has_unnamed(t)) else { return };
 
         // What is in a box is shown, and then so is the box.
         let name = match self.object(&self.crates.inside(t)) {
@@ -211,7 +211,7 @@ impl Printer<'_> {
                 self.argument(x, t);
             }
 
-            let all: String = names.iter().map(|n| format!("base.{n} = u_{n}; ")).collect();
+            let all: String = names.iter().map(|n| format!("base.{} = u_{n}; ", rust_word(n))).collect();
             put!(self, "; {all}base }}");
             return self.map.push((start..self.out.len(), span.clone()));
         }
@@ -220,17 +220,19 @@ impl Printer<'_> {
 
         let path = match &f.path {
             Path::Free(p) => p.clone(),
-            Path::Method(of, None, name) => format!("<{}>::{name}", self.rust_ty(of)),
+            Path::Method(of, None, name) => format!("<{}>::{}", self.rust_ty(of), rust_word(name)),
             Path::Method(of, Some((tr, args)), name) => {
                 let args: Vec<String> = args.iter().map(|t| self.rust_ty(t)).collect();
                 let of = self.object(of).unwrap_or_else(|| self.rust_ty(of));
-                format!("<{of} as {tr}{}>::{name}", angled(&args))
+                format!("<{of} as {tr}{}>::{}", angled(&args), rust_word(name))
             }
             Path::Variant(of, name) => {
                 let path = match of {
                     RustTy::Named(n, _) => self.crates.types[n].path.clone(),
                     _ => String::new(),
                 };
+
+                let name = rust_word(name);
 
                 if xs.is_empty() {
                     let of = self.rust_ty(of);
@@ -242,7 +244,7 @@ impl Printer<'_> {
             Path::Record(of, variant, names) => {
                 names_of = names;
                 let RustTy::Named(n, _) = of else { unreachable!("only a Rust type has a record") };
-                let variant = variant.as_ref().map(|v| format!("::{v}")).unwrap_or_default();
+                let variant = variant.as_ref().map(|v| format!("::{}", rust_word(v))).unwrap_or_default();
                 format!("{}{variant}", self.crates.types[n].path)
             }
             Path::Set | Path::Update(_) => unreachable!("written above"),
@@ -320,7 +322,7 @@ impl Printer<'_> {
 
         for (i, (x, t)) in xs.iter().zip(&f.params).enumerate() {
             if let Some(name) = names_of.get(i) {
-                put!(self, "{name}: ");
+                put!(self, "{}: ", rust_word(name));
             }
 
             match names.get(&i) {
@@ -410,10 +412,14 @@ impl Printer<'_> {
             return put!(self, ")({}); {ret} }}", args.join(", "));
         }
 
-        // The conversion goes around the argument's own code.
-        let hole = "\u{0}";
         let lent = t.holds_borrow();
-        let code = if lent { self.lend(hole, t) } else { self.give(hole, t) };
+        self.converted(x, |s, v| if lent { s.lend(v, t, x.ty.strip()) } else { s.give(v, t) });
+    }
+    /// The conversion goes around the value's own code. A `let` would end what the value
+    /// borrows from too early.
+    pub(super) fn converted(&mut self, x: &Expr, convert: impl Fn(&Self, &str) -> String) {
+        let hole = "\u{0}";
+        let code = convert(self, hole);
 
         match code.split_once(hole) {
             Some((before, after)) if !after.contains(hole) => {
@@ -478,9 +484,20 @@ impl Printer<'_> {
         }
     }
 
-    /// A Rust value that borrows from the Nozomi value `x` points to.
-    fn lend(&self, x: &str, t: &RustTy) -> String {
-        let each = |t: &RustTy| self.lend("x", t);
+    /// A Rust value that borrows from the Nozomi value `x` points to, which is a `from`.
+    fn lend(&self, x: &str, t: &RustTy, from: &Ty) -> String {
+        // An item of a `Vector<&String>`
+        if let Ty::Ref(to) = from {
+            return self.lend(&format!("(*{x})"), t, to);
+        }
+
+        let part = |x: &str, i: usize, t: &RustTy| match from {
+            Ty::Vector(of) | Ty::Option(of) if i == 0 => self.lend(x, t, of),
+            Ty::Result(ok, err) => self.lend(x, t, if i == 0 { ok } else { err }),
+            Ty::Tuple(of) if i < of.len() => self.lend(x, t, &of[i]),
+            _ => self.lend(x, t, &owned(t)),
+        };
+        let each = |t: &RustTy| part("x", 0, t);
 
         match t {
             RustTy::Ref(_, t) if t.is_unboxed() => x.to_string(),
@@ -489,10 +506,12 @@ impl Printer<'_> {
                 RustTy::Text(Text::Str) => format!("&**{x}"),
                 RustTy::Text(Text::Path) => format!("::std::path::Path::new(&**{x})"),
                 RustTy::Text(Text::OsStr) => format!("::std::ffi::OsStr::new(&**{x})"),
-                RustTy::Slice(t) if self.is_same(t) && !t.holds_borrow() => format!("&(*{x})[..]"),
+                RustTy::Slice(t) if self.is_same(t) && (!t.holds_borrow() || t.is_item_of(Some(from))) => {
+                    format!("&(*{x})[..]")
+                }
                 RustTy::Slice(t) => format!("&{x}.iter().map(|x| {}).{RUST_LIST}[..]", each(t)),
                 t if self.is_same(t) && !t.holds_borrow() => x.to_string(),
-                t => format!("&{}", self.lend(x, t)),
+                t => format!("&{}", self.lend(x, t, from)),
             },
             RustTy::Ref(true, t) => match &**t {
                 RustTy::Slice(_) => format!("&mut (*{x})[..]"),
@@ -505,13 +524,20 @@ impl Printer<'_> {
             RustTy::Vec(t) => format!("{x}.iter().map(|x| {}).{RUST_LIST}", each(t)),
             RustTy::Iter(t) => format!("{x}.iter().map(|x| {})", each(t)),
             RustTy::Array(t, n) => format!("nz::rust_array::<_, {n}>({x}.iter().map(|x| {}).{RUST_LIST})", each(t)),
-            RustTy::Option(t) => format!("{x}.as_ref().map(|x| {})", each(t)),
-            RustTy::Result(a, b) => format!("{x}.as_ref().map(|x| {}).map_err(|x| {})", each(a), each(b)),
+            RustTy::Option(t) => match &**t {
+                RustTy::Ref(false, own) if t.is_lent_as_copy(None) => {
+                    format!("{x}.as_ref().map(|x| {}).as_ref()", each(own))
+                }
+                t => format!("{x}.as_ref().map(|x| {})", each(t)),
+            },
+            RustTy::Result(a, b) => {
+                format!("{x}.as_ref().map(|x| {}).map_err(|x| {})", part("x", 0, a), part("x", 1, b))
+            }
             RustTy::Tuple(ts) => {
-                let own: Vec<Ty> = ts.iter().map(owned).collect();
+                let own = if let Ty::Tuple(own) = from { own.clone() } else { ts.iter().map(owned).collect() };
                 let p = if self.is_last_first(&own) { "p" } else { "" };
                 let parts: Vec<String> =
-                    ts.iter().enumerate().map(|(i, t)| self.lend(&format!("(&x.{p}{i})"), t)).collect();
+                    ts.iter().enumerate().map(|(i, t)| part(&format!("(&x.{p}{i})"), i, t)).collect();
                 format!("{{ let x = {x}; ({},) }}", parts.join(", "))
             }
             t => self.give(&format!("(*{x}).clone()"), t),
@@ -542,13 +568,7 @@ impl Printer<'_> {
 
         match &e.kind {
             Kind::Rust(f, xs) => self.rust_call(f, xs, true, &e.span),
-            Kind::FromRust(t, x) => {
-                let v = self.fresh("r");
-                put!(self, "{{ let {v} = ");
-                self.expr(x);
-                let x = self.lent(&v, t).expect("checked just now");
-                put!(self, "; {x} }}");
-            }
+            Kind::FromRust(t, x) => self.converted(x, |s, v| s.lent(v, t).expect("checked just now")),
             _ => unreachable!(),
         }
 
@@ -560,6 +580,11 @@ impl Printer<'_> {
     /// A Rust value as a Nozomi one. `lower/rust_calls.rs` has its type.
     pub(super) fn take(&self, x: &str, t: &RustTy) -> String {
         let each = |t: &RustTy| self.take("x", t);
+
+        // `&&T` and `&&mut T`
+        if let Some((x, t)) = one_borrow(x, t) {
+            return self.take(&x, &t);
+        }
 
         match t {
             RustTy::Ref(m, t) => match (RustTy::behind(*m, t), &**t) {
@@ -591,12 +616,13 @@ impl Printer<'_> {
                 (RustTy::Ref(..), RustTy::Range(_)) => format!("nz::range_from({x}.clone())"),
                 (RustTy::Ref(..), _) => x.to_string(),
                 // `&Option<T>` is taken as an `Option<&T>`.
-                (inside, RustTy::Option(_) | RustTy::Result(..)) => {
+                (_, t @ (RustTy::Option(_) | RustTy::Result(..))) => {
                     let how = if *m { "as_mut" } else { "as_ref" };
-                    self.take(&format!("{x}.{how}()"), &inside)
+                    self.take(&format!("{x}.{how}()"), &t.map(&mut |t| RustTy::Ref(*m, t.clone().boxed())))
                 }
-                (RustTy::Tuple(ts), _) => {
+                (_, RustTy::Tuple(ts)) => {
                     let by = if *m { "&mut " } else { "&" };
+                    let ts: Vec<RustTy> = ts.iter().map(|t| RustTy::Ref(*m, t.clone().boxed())).collect();
                     let parts: Vec<String> =
                         ts.iter().enumerate().map(|(i, t)| self.take(&format!("({by}x.{i})"), t)).collect();
                     let own: Vec<Ty> = ts.iter().map(taken).collect();
@@ -644,7 +670,7 @@ impl Printer<'_> {
                 let names: Vec<String> = (0..ps.len()).map(|i| format!("a{i}")).collect();
                 let given = |(x, t): (&String, &RustTy)| {
                     if t.holds_borrow() {
-                        self.lend(x, t)
+                        self.lend(x, t, &owned(t))
                     } else {
                         self.give(x, t)
                     }

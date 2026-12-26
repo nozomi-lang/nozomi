@@ -2,6 +2,7 @@
 
 use super::borrows::without_borrows;
 use super::*;
+use crate::rust_crates::has_exact;
 
 impl<'a> Lowerer<'a> {
     pub(super) fn upgrade(&mut self, var: &str, mode: Mode) -> bool {
@@ -413,6 +414,11 @@ impl<'a> Lowerer<'a> {
             return e;
         }
 
+        if has_brackets(&e.ty) && has_brackets(want) {
+            self.other_brackets(&e, want);
+            return e;
+        }
+
         let label = format!("this is a `{}`", e.ty);
         let err =
             self.error("move-out-of-borrow", &e.span, "this holds borrowed values, but owned ones are needed here");
@@ -425,13 +431,27 @@ impl<'a> Lowerer<'a> {
     pub(super) fn same_borrows(&mut self, e: Expr, want: &Ty) -> Expr {
         let (is, needed) = (e.ty.strip(), want.strip());
 
-        if is != needed && without_borrows(is) == without_borrows(needed) {
+        if is != needed && has_brackets(is) && has_brackets(needed) {
+            self.other_brackets(&e, needed);
+        } else if is != needed && without_borrows(is) == without_borrows(needed) {
             let message = format!("expected `{needed}`, found `{is}`");
             self.error("type-mismatch", &e.span, message).help =
                 Some("a `&` inside a type counts too: copy what is in it, as in `.map (fun x -> x.clone)`, or write the same type in both places".into());
         }
 
         e
+    }
+
+    /// `e` is a Rust type with something else in its brackets than `want` has.
+    fn other_brackets(&mut self, e: &Expr, want: &Ty) {
+        let (is, needed) = (e.ty.strip(), want.strip());
+        let help = if has_exact(is) {
+            "Nozomi has no name for that type: use the value where it comes from, or take out what is in it"
+        } else {
+            "Rust can't change what is in the brackets, and a `&` counts too: write the type that the value has"
+        };
+        let message = format!("expected `{needed}`, found `{is}`");
+        self.error("type-mismatch", &e.span, message).help = Some(help.into());
     }
 
     pub(super) fn borrow(&mut self, e: Expr) -> Expr {

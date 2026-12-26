@@ -3,4 +3,5 @@ name = "rust-crates"
 
 [rust]
 shapes = { path = "shapes" }
+gen = { path = "gen" }
 rayon = "1"

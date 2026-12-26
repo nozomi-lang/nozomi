@@ -1,0 +1,7 @@
+use Rust.shapes.lent.Group
+
+/// No type here says that this group counts in another way.
+let main () =
+  let ones: Group<u32> = Group.new
+  let twos = ones.by_two
+  drop twos

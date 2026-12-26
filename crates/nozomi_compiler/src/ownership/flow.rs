@@ -1134,6 +1134,10 @@ impl<'a> Flow<'a> {
             e.help = Some("keep the list and index it where the text is used, or make a copy with `.clone`".into());
         } else if local.is_part {
             e.help = Some("give the part a name first, as in `let part = &xs[1..]`, or copy it with `.clone`".into());
+        } else if local.is_rust_copy {
+            e.message =
+                format!("Rust gets a copy of this `{}`, which doesn't live long enough for this borrow", local.ty);
+            e.help = Some("use the result in the same statement, and keep only a `.clone` of what is in it".into());
         } else if local.name.is_none() {
             e.help = Some("give the value a name first, in a `let` of its own".into());
 

@@ -1,0 +1,114 @@
+use Rust.shapes.lent.Best
+use Rust.shapes.lent.Entry
+use Rust.shapes.lent.Found
+use Rust.shapes.lent.Rule
+use Rust.shapes.lent.Rules
+use Rust.shapes.lent.Sorted
+use Rust.shapes.lent.Twice
+use Rust.shapes.lent.Weigh
+use Rust.shapes.lent.both
+use Rust.shapes.lent.found
+use Rust.shapes.lent.if_any
+use Rust.shapes.lent.if_rule
+use Rust.shapes.lent.itself
+use Rust.shapes.lent.longest
+use Rust.shapes.lent.number
+use Rust.shapes.lent.shortest
+use Rust.shapes.lent.twice
+
+/// More types with a borrow in their brackets: made here, copied, and in functions.
+enum Answer
+  | Search { found: Found<&Rule> }
+  | Oldest (Entry<String, u32>)
+  | Nothing
+
+let item<T> (x: Found<T>) : T? = x.into_item
+
+let names (all: &Vector<Found<&Rule>>) : Vector<String> =
+  let mut names = Vector.new
+  for x in all
+    if let Some rule = x.item then names.push rule.name.clone
+  names
+
+let answer (rules: &Rules) (ages: &Sorted<String, u32>) (which: u32) : Answer =
+  match which with
+    | 0 -> Answer.Search { found: rules.find "best" }
+    | 1 -> .Oldest (ages.first |> .unwrap)
+    | _ -> .Nothing
+
+let shown (answer: &Answer) =
+  match answer with
+    | .Search { found } -> "rule #{found.is_one}"
+    | .Oldest entry -> "oldest #{entry.pair.0} #{entry.value}"
+    | .Nothing -> "nothing"
+
+let make () = [Rule.new "x" 1, Rule.new "y" 2]
+
+let main () =
+  let mut rules = Rules.new
+  rules.add "best" 3
+  rules.add "other" 4
+  let mut ages: Sorted<String, u32> = Sorted.new
+  _ = ages.put "ada" 36
+  for n in 0..3
+    print (shown (answer rules ages n))
+  print "#{names rules.searches:?}"
+  if let Some rule = item (rules.find "other") then print rule.size
+
+  // A copy of the borrows in it.
+  let two = rules.twice |> .unwrap
+  let again = two
+  print "#{two.0.name} #{again.1.size}"
+  let sizes: Twice<u32> = twice 4
+  print "#{sizes.0} #{sizes == sizes}"
+  let found_one = rules.find "best"
+  let copy = found_one.clone
+  print "#{copy == found_one} #{copy == rules.find "none"}"
+
+  // In a field of a Rust struct.
+  let best = rules.best
+  print "#{best.rule.is_one} #{best.name:?}"
+  let Best { rule, .. } = best
+  print rule.is_one
+
+  // Text and lists that Rust gets in its own way.
+  let texts = ["abc", "de"]
+  print "#{longest texts |> .is_one} #{(shortest texts).into_item:?}"
+  let short = shortest texts
+  print short.is_one
+  let text = "ab"
+  print "#{itself text:?} #{if_any (Some text) (Some &texts)} #{if_any None None}"
+  let some = Some &texts
+  print (if_any None some)
+  let own = make
+  print (both [&own[1], &own[0]] |> .into_item |> .unwrap |> .name)
+  print (both own |> .into_item |> .unwrap |> .name)
+  let list = [&own[1], &own[0]]
+  let one = both list
+  print "#{one:?}"
+  print "#{if_rule (Some &own[1])} #{if_rule (Some own[0].clone)} #{if_rule None}"
+  let lent = [&texts[1], &texts[0]]
+  let short = shortest lent
+  drop lent
+  print "#{short:?} #{longest texts:?}"
+
+  // Keys that borrow.
+  let mut counts: Sorted<&String, u32> = Sorted.new
+  for text in texts
+    _ = counts.put text (u32.truncate_from text.len)
+  if let Some (text, size) = counts.first_pair.into_item then print "#{text} #{size}"
+  let mut by_rule: Sorted<u32, &Rule> = Sorted.new
+  _ = by_rule.put 1 own[0]
+  if let Some entry = by_rule.first then print entry.value.name
+  let maybe: Found<Rule?> = found (Some (Rule.new "maybe" 1))
+  print "#{maybe:?}"
+  let size = found own[1].size
+  print "#{size.into_item:?}"
+
+  // An error of Rust's has no type with a name, but its parent can still be used.
+  let bad = number "x"
+  print "#{bad.is_one} #{number "4" |> .is_one}"
+
+  // A Vector is a list, and no array.
+  let bytes: Vector<u8> = [1, 2, 3]
+  print bytes.weight

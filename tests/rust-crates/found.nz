@@ -1,0 +1,113 @@
+use Rust.shapes.lent.Found
+use Rust.shapes.lent.Rule
+use Rust.shapes.lent.Rules
+use Rust.shapes.lent.Search
+use Rust.shapes.lent.Sorted
+use Rust.shapes.lent.biggest
+use Rust.shapes.lent.found
+
+/// Types of a crate with a borrow in their brackets, such as `Found<&Rule>`.
+struct Report
+  title: String
+  rule: Found<&Rule>
+
+let make_rules () =
+  let mut rules = Rules.new
+  rules.add "small" 1
+  rules.add "big one" 5
+  rules
+
+let find (rules: &Rules) (name: &String) : Found<&Rule> = rules.find name
+
+let size (rule: &Found<&Rule>) : u32 =
+  match rule with
+    | .One r -> r.size
+    | .Nothing -> 0
+
+let shown rule = "#{rule.is_one} #{rule:?}"
+
+let first_name (rules: &Rules) : String? =
+  let rule = try rules.first
+  let rule = try rule.item
+  Some rule.name.clone
+
+let main () =
+  let rules = make_rules
+
+  let big = rules.find "big one"
+  print "#{big.is_one} #{big:?}"
+  print (shown big)
+  print (shown (find rules "none"))
+  match big with
+    | .One rule -> print "#{rule.name} #{rule.doubled}"
+    | .Nothing -> print "nothing"
+  if let Some rule = big.item then print rule.size
+  if let Some rule = big.into_item then print rule.name
+
+  // In an Option, a Result and a Vector.
+  match rules.first with
+    | Some rule -> print "first #{size rule}"
+    | None -> print "none"
+  print "#{first_name rules:?} #{first_name Rules.new:?}"
+  for name in ["small", "huge"]
+    match rules.check name with
+      | Ok rule -> print "ok #{size rule}"
+      | Err e -> print "#{e}"
+  let all = rules.searches
+  print "#{all.len} #{size all[1]}"
+  for rule in rules.searches
+    print (size rule)
+
+  // Either of two, one in a struct, and one made here.
+  let either = if all.len > 5 then rules.find "small" else rules.find "big one"
+  print (size either)
+  let report = Report { title: "report", rule: rules.find "small" }
+  print "#{report.title} #{size report.rule}"
+  let mine = Rule.new "mine" 9
+  let own: Found<&Rule> = Found.One &mine
+  print (size (own.or either))
+  let three: u32 = 3
+  print (found three |> .item |> .unwrap)
+
+  // Text, lists and numbers.
+  print "#{rules.text:?} #{rules.text.item:?}"
+  print "#{rules.owned_text.into_item:?} #{rules.path.into_item:?}"
+  let text = rules.text
+  match text with
+    | .One t -> print t.len
+    | .Nothing -> print "nothing"
+  print "#{rules.tidy_text.into_item:?} #{rules.size.into_item:?}"
+  let list = rules.list
+  if let Some all = list.into_item then
+    for rule in all
+      print rule.name
+  if let Some ends = rules.ends.into_item then print "#{ends:?}"
+  if let Some rule = rules.boxed.into_item then print rule.name
+  print (size (biggest [Rule.new "a" 1, Rule.new "b" 7]))
+
+  // `(&K, &V)` in a struct, and in brackets.
+  let mut ages: Sorted<String, u32> = Sorted.new
+  _ = ages.put "bob" 30
+  _ = ages.put "ada" 36
+  if let Some entry = ages.first then
+    let (name, age) = entry.pair
+    print "#{name} #{age} #{entry.value}"
+  if let Some (name, age) = ages.first_pair.into_item then print "#{name} #{age}"
+  let mut by_size: Sorted<u32, Rule> = Sorted.new
+  _ = by_size.put 5 mine.clone
+  if let Some entry = by_size.first then
+    let (size, rule) = entry.pair
+    print "#{size} #{rule.name} #{entry.value.doubled}"
+  let pair = by_size.first_pair
+  match pair with
+    | .One (size, rule) -> print "#{size} #{rule.name}"
+    | .Nothing -> print "nothing"
+
+  // A struct that borrows, and a `&mut`.
+  let mut search = Search.new rules
+  let one = search.step
+  let two = search.step
+  print "#{size one} #{size two} #{search.steps} #{search.count}"
+  let mut rules = make_rules
+  if let Some rule = rules.change "small" |> .into_item then rule.size += 10
+  print (size (rules.find "small"))

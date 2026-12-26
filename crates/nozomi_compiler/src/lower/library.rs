@@ -603,6 +603,14 @@ impl<'a> Lowerer<'a> {
         }
 
         let def = self.method_of(of, "iter")?;
+
+        if is_rust(t) {
+            // Rust itself can say what a loop over this goes over.
+            let has_loop = self.rust_loop(x.clone(), t).is_some();
+            let of = Some(of.clone().into());
+            return (!has_loop).then(|| self.call_rust(def, of, Some(x.clone()), vec![], None, &x.span));
+        }
+
         let (name, _, items) = self.instance(def, Some(of.clone().into()), None, vec![t.clone()], None);
         let x = if matches!(x.ty, Ty::Ref(_) | Ty::RefMut(_)) { x.clone() } else { self.borrow(x.clone()) };
         let span = x.span.clone();

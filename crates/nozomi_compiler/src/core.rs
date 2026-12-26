@@ -115,6 +115,9 @@ impl std::fmt::Display for Ty {
             Ty::Option(t) => write!(f, "{t}?"),
             Ty::Result(t, e) => write!(f, "Result<{t}, {e}>"),
             Ty::Tuple(ts) => write!(f, "({})", list(ts)),
+            t if crate::rust_crates::shown_exactly(t).is_some() => {
+                write!(f, "{}", crate::rust_crates::shown_exactly(t).unwrap_or_default())
+            }
             Ty::Named(n, ts) if ts.is_empty() => write!(f, "{}", crate::link::written_name(n)),
             Ty::Named(n, ts) => write!(f, "{}<{}>", crate::link::written_name(n), list(ts)),
             Ty::Stored(t) => write!(f, "{t}"),

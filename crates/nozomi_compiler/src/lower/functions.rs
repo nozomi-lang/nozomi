@@ -4,6 +4,7 @@ use super::borrows::{borrows_in, has_borrow, without_borrows};
 use super::calls::mentions;
 use super::*;
 use crate::core::DynType;
+use crate::rust_crates::has_unnamed;
 
 /// A function, and the type it is a method of.
 pub(super) type Root<'a> = (Option<String>, &'a FnDef);
@@ -370,6 +371,12 @@ impl<'a> Lowerer<'a> {
             let message = format!("`{}` returns a borrow, but none of its parameters is one", def.name);
             let e = self.error("borrow-outlives-value", &def.span, message);
             e.help = Some("return the value itself: what a function makes is gone when it ends".into());
+        }
+
+        if let Some(t) = params.iter().chain([&ret]).find(|t| has_unnamed(t)) {
+            let message = format!("`{}` gets a `{}`, and a part of that type has no name", def.name, t.strip());
+            self.error("unsupported", &def.span, message).help =
+                Some("use such a value in the function that makes it".into());
         }
 
         let generics = self.generics(&key.1, &key.2, &subst);
