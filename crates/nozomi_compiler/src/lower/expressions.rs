@@ -138,6 +138,9 @@ impl<'a> Lowerer<'a> {
                     return ex(Kind::Std("lanes.at", vec![x, i]), of, span);
                 }
                 if let Ty::Named(n, _) = &b.ty {
+                    if self.indexes_text(n) {
+                        return self.index_text(b, i, span);
+                    }
                     if let Some(&(def, _)) =
                         self.t.methods.get(n).and_then(|ms| ms.iter().find(|m| m.0.name == "index_place"))
                     {

@@ -1,0 +1,8 @@
+/// Texts kept end to end. Indexing and loops borrow each text in insertion order.
+struct Texts
+
+impl Texts
+  val new : () -> Self
+  /// Stops if the text would take more than 4,294,967,295 bytes in all.
+  val push : &mut self -> &String -> ()
+  val len : &self -> usize

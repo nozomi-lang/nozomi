@@ -2092,11 +2092,11 @@ impl{args} nz::Show for {name}{args} {{
                 let is_kept = std::mem::take(&mut self.keeps_part);
                 let items = if let Ty::Vector(t) = e.ty.strip() { self.lasting_items(t) } else { None };
                 let (before, after) = match (n, items) {
-                    ("vector.part" | "vector.part_from", None) if is_kept => (String::new(), ""),
+                    ("string.part" | "vector.part" | "vector.part_from", None) if is_kept => (String::new(), ""),
                     ("vector.part" | "vector.part_from", Some(t)) if is_kept => {
                         (format!("nz::borrows_part::<_, {t}>("), ")")
                     }
-                    ("vector.part" | "vector.part_from", None) => ("(*".to_string(), ")"),
+                    ("string.part" | "vector.part" | "vector.part_from", None) => ("(*".to_string(), ")"),
                     ("vector.part" | "vector.part_from", Some(t)) => (format!("(*nz::borrows_part::<_, {t}>("), "))"),
                     ("vector.lent" | "vector.lent_from", None) => ("nz::lend(&".to_string(), ")"),
                     ("vector.lent" | "vector.lent_from", Some(t)) => {

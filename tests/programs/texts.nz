@@ -1,0 +1,18 @@
+use Nozomi.Texts
+
+let main () =
+  let mut words = Texts.new
+  print words.len
+  for word in words
+    print word
+  words.push ""
+  words.push "🦊"
+  let count: u32 = 3
+  for i in 0..count
+    words.push "word #{i}"
+  print words.len
+  let first = &words[1]
+  print first
+  print words[4]
+  for word in words
+    print word

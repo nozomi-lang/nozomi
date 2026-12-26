@@ -805,6 +805,9 @@ pub fn string_each_part<'a>(text: &'a String, separator: &String) -> impl Iterat
         Some(part)
     })
 }
+pub fn string_part((text, start, end): (&String, usize, usize)) -> Lent<'_, String> {
+    lend_text(&text.as_str()[start..end])
+}
 fn part(text: &String, start: usize, end: usize) -> Lent<'_, String> {
     // SAFETY: both are where a character starts, or the end.
     lend_text(unsafe { text.as_str().get_unchecked(start..end) })

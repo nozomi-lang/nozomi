@@ -15,7 +15,7 @@ pub(super) fn copied(part: Expr) -> Expr {
 /// the header itself can't be in there.
 fn lend_items(e: &mut Expr) {
     let Kind::Ref(p) = &e.kind else { return };
-    if !is_part(p) {
+    if !is_part(p) || p.ty == Ty::Str {
         return;
     }
     let Kind::Std(name, xs) = p.kind.clone() else { unreachable!() };
@@ -28,6 +28,20 @@ pub(super) fn is_part_borrow(e: &Expr) -> bool {
 }
 
 impl Lowerer<'_> {
+    pub(super) fn indexes_text(&self, n: &str) -> bool {
+        self.method_of(n, "index_text").is_some_and(|d| self.library.iter().any(|r| r.contains(&d.span.start)))
+    }
+
+    pub(super) fn index_text(&mut self, b: Expr, i: Expr, span: &Span) -> Expr {
+        let Ty::Named(n, _) = b.ty.strip() else { unreachable!() };
+        let def = self.method_of(n, "index_text").unwrap();
+        let actual = vec![b.ty.strip().clone(), i.ty.clone()];
+        let (name, _, ret) = self.instance(def, Some(n.clone().into()), None, actual, None);
+        let bounds = ex(Kind::Call(name, vec![self.borrow(b), i]), ret, span);
+        let part = ex(Kind::Std("string.part", vec![bounds]), Ty::Str, span);
+        self.borrow(part)
+    }
+
     /// `xs[2..5]`, or `xs[2..]`. Of a Vector that nothing else has, the rest is
     /// dropped.
     pub(super) fn part_of(&mut self, vector: Expr, places: Expr, to_the_end: bool, span: &Span) -> Expr {

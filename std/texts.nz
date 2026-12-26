@@ -1,0 +1,20 @@
+struct Texts
+  text: String
+  ends: Vector<u32>
+
+impl Texts
+  let new () = Self { text: "", ends: [] }
+
+  let len &self = self.ends.len
+
+  let finish_push &mut self =
+    self.ends.push ((u32.try_from self.text.len).expect "too much text")
+
+  let push &mut self (word: &String) =
+    self.text.push_str word
+    self.finish_push
+
+  let index_text &self (i: usize) : (&String, usize, usize) =
+    let end = usize.from self.ends[i]
+    let start = if i == 0 then 0 else usize.from self.ends[i - 1]
+    (&self.text, start, end)

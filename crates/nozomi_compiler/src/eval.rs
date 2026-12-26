@@ -557,6 +557,16 @@ impl<'a> Interp<'a> {
             true => self.locate(iter, env)?,
             false => (self.eval(iter, env)?, None),
         };
+        if self.indexes_text(&it) {
+            let Value::Int(len) = self.call_member(&it, "len", span)? else { unreachable!() };
+            for i in 0..len {
+                let word = self.index(&it, &Value::Int(i), span, span)?;
+                if !run(self, word, None)? {
+                    break;
+                }
+            }
+            return Ok(());
+        }
         // A walk that is changed goes back to where it came from.
         let at = at.filter(|_| self.has_method(&it, "next"));
         let it = self.items_of(it, span)?;
@@ -1594,6 +1604,11 @@ impl<'a> Interp<'a> {
         Ok((r, None, at))
     }
 
+    fn indexes_text(&self, v: &Value<'a>) -> bool {
+        let Value::Struct(o) = v else { return false };
+        o.ty.methods.borrow().get("index_text").is_some_and(|d| self.library.iter().any(|r| r.contains(&d.span.start)))
+    }
+
     /// Where the library keeps `b[i]`.
     fn index_place(&mut self, b: &Value<'a>, i: &Value<'a>, span: &Span) -> R<'a, Slot<'a>> {
         let f = self.member(b, "index_place", span)?;
@@ -1607,6 +1622,13 @@ impl<'a> Interp<'a> {
     /// `b[i]`, to read it.
     fn index(&mut self, b: &Value<'a>, i: &Value<'a>, span: &Span, at: &Span) -> R<'a, Value<'a>> {
         match (b, i) {
+            (Value::Struct(_), _) if self.indexes_text(b) => {
+                let f = self.member(b, "index_text", span)?;
+                let Value::Tuple(bounds) = self.apply(&f, vec![(None, i.copied())], span)? else { unreachable!() };
+                let bounds = bounds.borrow();
+                let [Value::Str(text), Value::Int(start), Value::Int(end)] = bounds.as_slice() else { unreachable!() };
+                Ok(Value::Str(Rc::new(Text::Part(text.clone(), *start as usize..*end as usize))))
+            }
             (Value::Struct(_), _) if self.has_method(b, "index_place") => Ok(self.index_place(b, i, span)?.get()),
             (Value::List(list), Value::Range(r)) => {
                 let list = list.borrow();

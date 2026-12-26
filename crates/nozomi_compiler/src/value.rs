@@ -95,7 +95,7 @@ impl<'a> Value<'a> {
         match (self, new.deep_clone()) {
             (Value::List(a), Value::List(b)) => *a.borrow_mut() = b.take(),
             (Value::Map(a), Value::Map(b)) => *a.borrow_mut() = b.take(),
-            (Value::Str(a), Value::Str(b)) => *a.borrow_mut() = b.take(),
+            (Value::Str(a), Value::Str(b)) => *a.borrow_mut() = std::mem::take(&mut *b.borrow_mut()),
             (Value::Struct(a), Value::Struct(b)) => *a.fields.borrow_mut() = b.fields.take(),
             _ => return false,
         }
@@ -240,6 +240,26 @@ pub enum Func<'a> {
     Compose(Value<'a>, Value<'a>),
 }
 
+pub enum Text {
+    Whole(RefCell<String>),
+    Part(Rc<Text>, Span),
+}
+
+impl Text {
+    pub fn borrow(&self) -> std::cell::Ref<'_, str> {
+        use std::cell::Ref;
+        match self {
+            Self::Whole(s) => Ref::map(s.borrow(), String::as_str),
+            Self::Part(text, range) => Ref::map(text.borrow(), |s| &s[range.clone()]),
+        }
+    }
+
+    pub fn borrow_mut(&self) -> std::cell::RefMut<'_, String> {
+        let Self::Whole(s) = self else { unreachable!("a borrowed text is read only") };
+        s.borrow_mut()
+    }
+}
+
 #[derive(Clone)]
 pub enum Value<'a> {
     Unit,
@@ -252,7 +272,7 @@ pub enum Value<'a> {
     /// An `f32`.
     Single(f32),
     Char(char),
-    Str(Rc<RefCell<String>>),
+    Str(Rc<Text>),
     Tuple(Rc<RefCell<Vec<Value<'a>>>>),
     /// `Vector`, arrays and slices.
     List(Rc<RefCell<Vec<Value<'a>>>>),
@@ -338,7 +358,7 @@ impl<'a> MapData<'a> {
 
 impl<'a> Value<'a> {
     pub fn str(s: impl Into<String>) -> Self {
-        Value::Str(Rc::new(RefCell::new(s.into())))
+        Value::Str(Rc::new(Text::Whole(RefCell::new(s.into()))))
     }
     pub fn list(items: Vec<Value<'a>>) -> Self {
         Value::List(Rc::new(RefCell::new(items)))
@@ -416,7 +436,7 @@ impl<'a> Value<'a> {
     /// `.clone`: a deep copy.
     pub fn deep_clone(&self) -> Value<'a> {
         match self {
-            Value::Str(s) => Value::str(s.borrow().clone()),
+            Value::Str(s) => Value::str(s.borrow().to_string()),
             Value::Tuple(t) => Value::tuple(t.borrow().iter().map(|v| v.deep_clone()).collect()),
             Value::List(l) => Value::list(l.borrow().iter().map(|v| v.deep_clone()).collect()),
             Value::Map(m) => {
@@ -493,7 +513,7 @@ impl<'a> Value<'a> {
             Value::Int(n) => Key::Int(*n),
             Value::Large(n) => Key::Large(**n),
             Value::Char(c) => Key::Char(*c),
-            Value::Str(s) => Key::Str(s.borrow().clone()),
+            Value::Str(s) => Key::Str(s.borrow().to_string()),
             Value::List(l) => Key::List(l.borrow().iter().map(Value::key).collect::<Option<_>>()?),
             Value::Tuple(t) => Key::Tuple(t.borrow().iter().map(|v| v.key()).collect::<Option<_>>()?),
             Value::Variant(v) => {

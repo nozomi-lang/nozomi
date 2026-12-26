@@ -123,6 +123,9 @@ impl<'a> Lowerer<'a> {
             return;
         }
         match &place.kind {
+            Kind::Std("string.part", _) | Kind::Ref(_) if place.ty.strip() == &Ty::Str => {
+                self.error("not-mutable", &place.span, "a borrowed text can only be read");
+            }
             Kind::Local(n) => {
                 let v = self.cx.vars[n].clone();
                 if v.mutable {

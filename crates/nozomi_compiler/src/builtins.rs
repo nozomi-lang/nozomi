@@ -141,7 +141,7 @@ fn fmt_float(f: f64, digits: impl std::fmt::Display) -> String {
 
 pub fn display(v: &Value) -> String {
     match v {
-        Value::Str(s) => s.borrow().clone(),
+        Value::Str(s) => s.borrow().to_string(),
         Value::Char(c) => c.to_string(),
         _ => debug(v),
     }
@@ -383,7 +383,7 @@ pub fn compare<'a>(a: &Value<'a>, b: &Value<'a>, span: &Span) -> R<'a, Ordering>
         }
         (Value::Char(x), Value::Char(y)) => x.cmp(y),
         (Value::Bool(x), Value::Bool(y)) => x.cmp(y),
-        (Value::Str(x), Value::Str(y)) => x.borrow().as_str().cmp(y.borrow().as_str()),
+        (Value::Str(x), Value::Str(y)) => x.borrow().cmp(&y.borrow()),
         (Value::Tuple(x), Value::Tuple(y)) => compare_in_order(&x.borrow(), &y.borrow(), span)?,
         (Value::List(x), Value::List(y)) => compare_in_order(&x.borrow(), &y.borrow(), span)?,
         (Value::Struct(x), Value::Struct(y)) => compare_in_order(&x.fields.borrow(), &y.fields.borrow(), span)?,
@@ -768,7 +768,7 @@ fn arg<'a>(args: &[(Option<String>, Value<'a>)], i: usize, name: &str, span: &Sp
 
 fn as_str<'a>(v: &Value<'a>, span: &Span) -> R<'a, String> {
     match v {
-        Value::Str(s) => Ok(s.borrow().clone()),
+        Value::Str(s) => Ok(s.borrow().to_string()),
         other => err(span, format!("expected a String, found {}", other.type_name())),
     }
 }

@@ -51,6 +51,7 @@ const STD: &[(&str, bool, &str, &str)] = &[
     ("Process", true, include_str!("../../../std/process.nz"), include_str!("../../../std/process.nzi")),
     ("List", false, include_str!("../../../std/list.nz"), include_str!("../../../std/list.nzi")),
     ("Block", false, include_str!("../../../std/block.nz"), include_str!("../../../std/block.nzi")),
+    ("Texts", false, include_str!("../../../std/texts.nz"), include_str!("../../../std/texts.nzi")),
     ("Pool", false, include_str!("../../../std/pool.nz"), include_str!("../../../std/pool.nzi")),
     ("Deque", false, include_str!("../../../std/deque.nz"), include_str!("../../../std/deque.nzi")),
     ("Heap", false, include_str!("../../../std/heap.nz"), include_str!("../../../std/heap.nzi")),

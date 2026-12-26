@@ -296,6 +296,36 @@ impl<'a> Lowerer<'a> {
             }
         }
         let x = self.expr(iter, None);
+        if let Ty::Named(n, _) = x.ty.strip() {
+            if self.indexes_text(n) {
+                if in_place || matches!(iter.kind, ExprKind::Move(_)) {
+                    self.error("move-out-of-borrow", &iter.span, "a loop can only read these texts");
+                    return;
+                }
+                // Evaluate the collection once, then borrow a fresh header on each round.
+                let at = &iter.span;
+                let list = self.fresh("list");
+                let value = self.borrow(x);
+                let held = ex(Kind::Local(list.clone()), value.ty.clone(), at);
+                out.push(Stmt::Let { pat: Pat::Bind(list, value.ty.clone(), false), value, else_: None });
+                let Ty::Named(n, _) = held.ty.strip() else { unreachable!() };
+                let def = self.method_of(n, "len").unwrap();
+                let (len, _, _) = self.instance(def, Some(n.clone().into()), None, vec![held.ty.strip().clone()], None);
+                let size = Ty::Int("usize");
+                let start = ex(Kind::Int(0.into()), size.clone(), at);
+                let end = ex(Kind::Call(len, vec![held.clone()]), size.clone(), at);
+                let index = self.fresh("index");
+                let i = ex(Kind::Local(index.clone()), size.clone(), at);
+                let word = self.index_text(held, i, at);
+                let mut stmt = self.for_body(par, pat, &word.ty, Iter::Range(start, end, false), body);
+                if let Stmt::For { pat, body, .. } = &mut stmt {
+                    let pat = std::mem::replace(pat, Pat::Bind(index, size, false));
+                    let bind = Stmt::Let { pat, value: word, else_: None };
+                    *body = ex(Kind::Block(vec![bind], Some(bx(body.clone()))), Ty::Unit, at);
+                }
+                return out.push(stmt);
+            }
+        }
         if !par && !in_place {
             if let Some((x, item)) = lent_items(&x) {
                 let elem = self.taken(&item, &iter.span);
