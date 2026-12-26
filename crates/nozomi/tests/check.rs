@@ -270,7 +270,7 @@ let main () =
     let calls = "
   in `Bank.take`, called at bank.nz:7:62
   in `last`, called at bank.nz:7:79, 3 times
-  in `last`, called at bank.nz:11:10
+  in `last`, called at bank.nz:11:9
 ";
     assert!(!out.status.success() && errors.ends_with(calls), "{errors}");
     let _ = std::fs::remove_dir_all(&folder);
