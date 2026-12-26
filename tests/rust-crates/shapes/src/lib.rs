@@ -1191,3 +1191,7 @@ pub fn serve_once() -> String {
 pub fn describe<T: fmt::Debug>(value: &T) -> String {
     format!("{value:?}")
 }
+
+pub fn round_trip<T: fmt::Debug>(value: T) -> T {
+    value
+}

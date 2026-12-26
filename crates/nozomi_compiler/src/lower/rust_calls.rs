@@ -143,6 +143,11 @@ impl<'a> Lowerer<'a> {
                 let args = args.iter().map(|t| self.plain(t, span)).collect();
                 self.named(n, args)
             }
+            RustTy::Set(n, t) => {
+                let item = self.plain(t, span);
+                self.filled_map(item.clone(), Ty::Unit);
+                self.named(n, vec![item])
+            }
             RustTy::Core(t) => t.clone(),
             RustTy::Twin(t) => {
                 self.need_twin(t);
@@ -224,6 +229,10 @@ impl<'a> Lowerer<'a> {
                             t.by_ref()
                         }
                     }
+                    RustTy::Set(..) => {
+                        self.unsupported(span, "a borrowed Rust Set as a result");
+                        Ty::Unit
+                    }
                     RustTy::Map(k, v) => {
                         let one = |s: &mut Self, t: &RustTy| s.taken(&RustTy::Ref(false, t.clone().boxed()), span);
                         let (k, v) = (one(self, k), one(self, v));
@@ -266,6 +275,9 @@ impl<'a> Lowerer<'a> {
         match t {
             RustTy::Ref(_, f) | RustTy::Box(f) if matches!(**f, RustTy::Fn(..)) => self.given(a, f, span),
             RustTy::Ref(true, t) => {
+                if let RustTy::Set(..) = &**t {
+                    self.unsupported(span, "a Rust function that changes a Set");
+                }
                 if let RustTy::Map(..) = &**t {
                     self.unsupported(span, "a Rust function that changes a `HashMap`");
                 }

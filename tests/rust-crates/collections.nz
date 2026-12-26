@@ -1,8 +1,15 @@
 use Rust.shapes.describe
+use Rust.shapes.round_trip
 
 let main () =
   let mut totals: Map<String, u32> = Map.new
   totals["a"] = 1
   print (describe totals)
-  print (describe &totals)
+  print (describe totals)
   print (describe [totals])
+  let names: Set<String> = Set.from ["ada"]
+  print (describe names)
+  print (describe names)
+  let more: Set<String> = Set.from ["ada"]
+  print (describe [more])
+  print (round_trip names).len

@@ -29,6 +29,7 @@ fn owned(t: &RustTy) -> Ty {
         RustTy::Vec(t) | RustTy::Slice(t) | RustTy::Array(t, _) | RustTy::Iter(t) => Ty::Vector(one(t)),
         RustTy::Option(t) => Ty::Option(one(t)),
         RustTy::Result(a, b) => Ty::Result(one(a), one(b)),
+        RustTy::Set(n, t) => Ty::Named(n.clone(), vec![owned(t)]),
         RustTy::Map(a, b) => Ty::Map(one(a), one(b)),
         RustTy::Tuple(ts) => Ty::Tuple(ts.iter().map(owned).collect()),
         RustTy::Box(t) | RustTy::Impl(t) | RustTy::Ref(_, t) => owned(t),
@@ -117,6 +118,7 @@ impl Printer<'_> {
             RustTy::Number(n) => n.clone(),
             RustTy::Option(t) => format!("Option<{}>", one(t)),
             RustTy::Result(a, b) => format!("Result<{}, {}>", one(a), one(b)),
+            RustTy::Set(_, t) => format!("::std::collections::HashSet<{}>", one(t)),
             RustTy::Map(k, v) => format!("::std::collections::HashMap<{}, {}>", one(k), one(v)),
             RustTy::Tuple(ts) => format!("({},)", all(ts).join(", ")),
             RustTy::Box(t) => format!("Box<{}>", one(t)),
@@ -405,6 +407,10 @@ impl Printer<'_> {
             RustTy::Array(t, n) => {
                 format!("nz::rust_array::<_, {n}>({x}.into_iter().map(|x| {}).{RUST_LIST})", each(t))
             }
+            RustTy::Set(_, t) => format!(
+                "{x}.f_items.into_iter().map(|(x, ())| {}).collect::<::std::collections::HashSet<_>>()",
+                each(t)
+            ),
             RustTy::Map(k, v) => format!(
                 "{x}.into_iter().map(|(k, v)| ({}, {})).collect::<::std::collections::HashMap<_, _>>()",
                 self.give("k", k),
@@ -442,6 +448,9 @@ impl Printer<'_> {
                 _ => x.to_string(),
             },
             RustTy::Text(_) => self.give(&format!("{x}.clone()"), t),
+            RustTy::Set(_, t) => {
+                format!("{x}.f_items.iter().map(|(x, _)| {}).collect::<::std::collections::HashSet<_>>()", each(t))
+            }
             RustTy::Vec(t) => format!("{x}.iter().map(|x| {}).{RUST_LIST}", each(t)),
             RustTy::Iter(t) => format!("{x}.iter().map(|x| {})", each(t)),
             RustTy::Array(t, n) => format!("nz::rust_array::<_, {n}>({x}.iter().map(|x| {}).{RUST_LIST})", each(t)),
@@ -545,6 +554,10 @@ impl Printer<'_> {
             RustTy::Vec(t) if self.stays(t) => self.new_vector(&taken(t), format!("nz::vector_from({x})")),
             RustTy::Vec(t) | RustTy::Array(t, _) | RustTy::Iter(t) | RustTy::Slice(t) => {
                 self.new_vector(&taken(t), format!("{x}.into_iter().map(|x| {}).{LIST}", each(t)))
+            }
+            RustTy::Set(_, item) => {
+                let set = self.ty(&owned(t));
+                format!("{set} {{ f_items: {x}.into_iter().map(|x| ({}, ())).collect() }}", each(item))
             }
             RustTy::Map(k, v) => {
                 let map = self.map_name(k, v);
