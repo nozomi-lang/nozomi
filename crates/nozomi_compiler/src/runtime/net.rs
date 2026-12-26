@@ -216,7 +216,7 @@ async fn connect(address: &str) -> Result<Rc<Socket>, Problem> {
     Err(why)
 }
 async fn connect_to(to: SocketAddr) -> Result<Rc<Socket>, Problem> {
-    let (stream, is_connected) = system::start_connecting(to)?;
+    let (stream, is_connected) = events::start_connecting(to)?;
     let socket = Socket::of_stream(stream, Some(to), is_connected)?;
     let limits = HERE.with(|h| h.limits.borrow().clone());
     stopped(limits.stopped().unwrap_or(DONE))?;
@@ -312,24 +312,24 @@ thread_local! { static EVENTS: Events = const { Events { queue: std::cell::OnceC
 impl Events {
     fn queue(&self) -> io::Result<i32> {
         if self.queue.get().is_none() {
-            let _ = self.queue.set(system::queue()?);
+            let _ = self.queue.set(events::queue()?);
         }
 
         Ok(self.queue.get().expect("it was just made").as_raw_fd())
     }
     fn watch(&self, socket: &Rc<Socket>) -> io::Result<()> {
-        system::watch(self.queue()?, socket.file.as_raw_fd(), Rc::as_ptr(socket))
+        events::watch(self.queue()?, socket.file.as_raw_fd(), Rc::as_ptr(socket))
     }
     fn forget(&self, socket: &Socket) {
         if let Some(queue) = self.queue.get() {
-            system::forget(queue.as_raw_fd(), socket.file.as_raw_fd());
+            events::forget(queue.as_raw_fd(), socket.file.as_raw_fd());
         }
     }
     /// Waits this long for events, or until there is one, and wakes their
     /// tasks. A socket that is closed has no events, so all of these are there.
     fn look(&self, time: Option<Duration>) {
         let Some(queue) = self.queue.get() else { return };
-        system::look(queue.as_raw_fd(), time, |socket, side, is_over| unsafe { &*socket }.event(side, is_over));
+        events::look(queue.as_raw_fd(), time, |socket, side, is_over| unsafe { &*socket }.event(side, is_over));
     }
 }
 
@@ -338,7 +338,7 @@ fn checked(result: i32) -> io::Result<i32> { if result == -1 { Err(io::Error::la
 /// Both ends are watched from the start, and an event comes only when
 /// something is new, so waiting needs no call to the system.
 #[cfg(target_os = "macos")]
-mod system {
+mod events {
     use super::*;
     const FAMILY_V6: u8 = 30;
     const IN_PROGRESS: i32 = 36;
@@ -380,7 +380,7 @@ mod system {
     pub fn start_connecting(to: SocketAddr) -> io::Result<(TcpStream, bool)> { connect_with(to, FAMILY_V6, IN_PROGRESS, |size, family| [size, family]) }
 }
 #[cfg(any(target_os = "linux", target_os = "android"))]
-mod system {
+mod events {
     use super::*;
     const FAMILY_V6: u8 = 10;
     const IN_PROGRESS: i32 = 115;
