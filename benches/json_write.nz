@@ -1,0 +1,56 @@
+/// Writes the JSON that `json.nz` reads.
+let sample (size: u32) =
+  let words = ["the", "river", "runs", "past", "a", "small", "wooden", "house", "and", "never", "stops", "café"]
+  let mut random = Random { state: 7 }
+  let mut text = "["
+
+  for i in 0..size
+    let mut post = ""
+
+    for _ in 0..random.next 40
+      post.push_str words[usize.from (random.next 12)]
+      post.push_str (if random.next 60 == 0 then "\\n" else " ")
+
+    let tags = (0..random.next 5).map (fun _ -> "\"#{words[usize.from (random.next 12)]}\"") |> .join ", "
+    let boss = if random.next 3 == 0 then "null" else "\"#{words[usize.from (random.next 12)]} \\\"#{i}\\\"\""
+    if i > 0 then text.push ','
+    text.push_str
+      "
+
+        {
+          \"active\": #{random.next 2 == 0},
+          \"balance\": #{random.next 100000}.#{1 + random.next 9},
+          \"boss\": #{boss},
+          \"id\": #{random.next 100000000},
+          \"place\": {
+            \"lat\": #{random.next 90}.#{1000 + random.next 1000}#{1 + random.next 9},
+            \"long\": -#{random.next 180}.#{1000 + random.next 1000}#{1 + random.next 9}
+          },
+          \"post\": \"#{post}\",
+          \"scores\": [#{random.next 100}, #{random.next 1000}, #{random.next 10000}],
+          \"tags\": [#{tags}]
+        }
+      "
+
+  text.push_str "\n]\n"
+  text
+
+struct Random
+  state: u32
+
+impl Random
+  let next &mut self (below: u32) : u32 =
+    self.state = (self.state *% 1103515245) +% 12345
+    (self.state >> 16) % below
+
+let main () =
+  let rounds: u32 = 100
+  let text = sample 5000
+  let Ok value = Json.parse text.clone else return print "this isn't JSON"
+  let mut json = ""
+
+  for _ in 0..rounds
+    json = value.to_text
+
+  let sum = json.bytes.fold 0 (fun sum byte -> sum *% 31 +% u64.from byte)
+  print "#{text.len} #{json.len} #{sum}"

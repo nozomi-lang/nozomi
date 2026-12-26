@@ -14,7 +14,7 @@ fn main() {
     let highway =
         download("google/highway", "1.4.0", "e72241ac9524bb653ae52ced768b508045d4438726a303f10181a38f764a453c");
     let simdjson =
-        download("simdjson/simdjson", "v3.12.3", "d0af071f2f4187d8b26b556e83ef832b634bd5feb4e2f537b9dabbd334d4e334");
+        download("simdjson/simdjson", "v5.5.0", "303efabe8349b54ff0cb01e2b90d95a5df818680aaa203961d71b0d99a4673ea");
     let parts =
         ["abort", "aligned_allocator", "per_target", "targets", "contrib/sort/vqsort", "contrib/sort/vqsort_u64a"];
     cc::Build::new()
@@ -25,7 +25,7 @@ fn main() {
         .include(dense.join("include"))
         .include(&highway)
         .include(simdjson.join("singleheader"))
-        .files(["cpp/lists.cpp", "cpp/maps.cpp", "cpp/sort.cpp", "cpp/flagship.cpp"])
+        .files(["cpp/lists.cpp", "cpp/maps.cpp", "cpp/sort.cpp", "cpp/flagship.cpp", "cpp/json.cpp"])
         .file(simdjson.join("singleheader/simdjson.cpp"))
         .files(parts.map(|part| highway.join(format!("hwy/{part}.cc"))))
         .compile("rivals_cpp");

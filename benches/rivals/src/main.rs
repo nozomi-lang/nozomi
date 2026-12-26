@@ -3,6 +3,7 @@
 
 mod flagship;
 mod flagship_http;
+mod json;
 mod maps;
 mod tasks;
 mod texts;
@@ -21,7 +22,7 @@ impl Random {
 }
 
 fn main() {
-    let all: Vec<Race> = [maps::races(), tasks::races(), texts::races(), vectors::races()].concat();
+    let all: Vec<Race> = [json::races(), maps::races(), tasks::races(), texts::races(), vectors::races()].concat();
     let arg_all: Vec<ArgRace> = [flagship::races(), flagship_http::races()].concat();
     let args: Vec<String> = std::env::args().skip(1).collect();
 
