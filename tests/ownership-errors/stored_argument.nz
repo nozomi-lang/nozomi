@@ -1,0 +1,37 @@
+struct Handler
+  run: &String -> ()
+
+let kept_outside () =
+  let mut kept: Vector<&String> = []
+  let mut h = Handler { run: fun s -> kept.push s }
+  (h.run) "hi"
+  drop h
+  print kept.len
+
+let kept_inside () =
+  let mut kept: Vector<&String> = []
+  let mut fs: Vector<&String -> ()> = []
+  fs.push move fun s -> kept.push s
+
+let clear (fs: &mut Vector<&String -> ()>) =
+  fs.clear
+  "x"
+
+let during_call () =
+  let mut fs: Vector<&String -> ()> = [fun s -> print s]
+  (fs[0]) (clear &mut fs)
+
+struct Size
+  run: &String -> usize
+
+let replaced () =
+  let mut opt = Some Size { run: fun s -> s.len }
+  let Some f = opt else return
+  opt = None
+  print ((f.run) "hi")
+
+let main () =
+  kept_outside
+  kept_inside
+  during_call
+  replaced

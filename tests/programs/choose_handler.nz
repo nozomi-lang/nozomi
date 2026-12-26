@@ -1,0 +1,5 @@
+let main () =
+  let k: u32 = 3
+  let fs: Vector<u32 -> u32> = [fun x -> x + k, fun x -> x * k]
+  let g = if k > 2 then &fs[0] else &fs[1]
+  print (g 1)

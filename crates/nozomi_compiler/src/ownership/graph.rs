@@ -199,6 +199,7 @@ pub enum Act {
     Use(usize),
     /// Several futures that this function gives are there at the same time.
     Together(usize),
+    Stored(usize),
     /// Other tasks run here, while these may have a lock.
     Wait(Vec<usize>),
     Start(usize),
@@ -805,7 +806,11 @@ impl Builder<'_> {
             Kind::Not(a) | Kind::Neg(a) => self.value(a),
             Kind::Call(name, xs) => self.call(name, xs, e),
             Kind::CallValue(f, xs) => self.scope(false, |b| b.call_value(f, xs, e)),
-            Kind::Std("function.store", xs) => self.parts(xs.iter(), e, lasts),
+            Kind::Std("function.store", xs) => {
+                let value = self.parts(xs.iter(), e, lasts)?;
+                self.then(Act::Stored(value), span);
+                Some(value)
+            }
             Kind::Std(name, xs) => self.std(name, xs, e),
             Kind::Closure { params, body, moves } => Some(self.closure(params, body, *moves, false, span)),
             Kind::Await(x) => {
@@ -1131,10 +1136,21 @@ impl Builder<'_> {
         let is_late = is_late(f, xs);
         let early = is_late.then(|| self.early_arguments(xs));
         let is_future = matches!(e.ty, Ty::Future(_));
-        let f = if is_future { Some(self.called(f)) } else { self.value(f) };
+        let stored = matches!(f.ty.strip(), Ty::Stored(_));
+        let f = if stored {
+            Some(self.borrow(f, self.program.changing_stored.contains(f.ty.strip()), None, &f.span))
+        } else if is_future {
+            Some(self.called(f))
+        } else {
+            self.value(f)
+        };
         let values = early.unwrap_or_else(|| xs.iter().map(|x| self.value(x)).collect());
         self.use_all(&values, span);
         self.use_all(&[f], span);
+        // A stored function cannot keep an argument or return a borrow.
+        if stored {
+            return None;
+        }
         for (param, value) in values.iter().enumerate() {
             if let (Some(to), Some(value)) = (f, value) {
                 let from = vec![From::Same(*value)];
@@ -1848,8 +1864,8 @@ fn captured_borrow(to: usize, place: &Place, mutable: bool, captures: &[Capture]
     let c = captures.iter().find(|c| place.is_in(&c.place))?;
     if c.is_own {
         // The closure's own value can't be lent for longer, but what it leads to can.
-        let is_changed = mutable && place.is_behind_reference();
-        return (!is_changed).then(|| Act::Load { to, place: c.place.clone() });
+        // A write can keep a parameter inside the closure itself.
+        return (!mutable).then(|| Act::Load { to, place: c.place.clone() });
     }
     let rest = &place.path[c.place.path.len()..];
     let is_same = rest.iter().any(|s| matches!(s, Step::Deref(_)));

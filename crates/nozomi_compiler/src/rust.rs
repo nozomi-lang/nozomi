@@ -308,7 +308,8 @@ impl<'a> Printer<'a> {
             Ty::Stored(f) => {
                 let Ty::Fn(ps, r) = &**f else { unreachable!() };
                 let name = if self.program.changing_stored.contains(t) { "FnMut" } else { "Sync + Fn" };
-                let call = self.call_type(name, ps, r, lifetimes);
+                // A fresh borrow per argument and call, independent of the captures.
+                let call = self.call_type(name, ps, r, Lifetimes::all("'_"));
                 format!("nz::Stored<dyn {call} + {here}>")
             }
             Ty::Fn(ps, r) => format!("dyn Sync + {}", self.call_type("Fn", ps, r, lifetimes)),

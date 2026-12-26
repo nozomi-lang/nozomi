@@ -15,11 +15,10 @@ impl<'a> Lowerer<'a> {
                 let t = self.with_borrows(inner, t);
                 self.lent(t)
             }
-            (Type::Fn { params, ret }, t @ Ty::Stored(_)) => {
-                if params.iter().any(has_borrow) || has_borrow(ret) {
-                    self.unsupported(&(0..0), "a stored function that takes or returns borrowed values");
-                }
-                t
+            (Type::Fn { params, ret }, Ty::Stored(f)) => {
+                let Ty::Fn(ps, r) = *f else { unreachable!() };
+                let ps = params.iter().zip(ps).map(|(p, t)| self.with_borrows(p, t)).collect();
+                Ty::Fn(ps, bx(self.with_borrows(ret, *r))).stored()
             }
             (Type::Option(t), Ty::Option(ty)) => Ty::Option(bx(self.with_borrows(t, *ty))),
             (Type::Array { elem, .. } | Type::Slice(elem), Ty::Vector(ty)) => {
@@ -123,6 +122,10 @@ pub(super) fn without_borrows(t: &Ty) -> Ty {
         Ty::Vector(t) => Ty::Vector(one(t)),
         Ty::Option(t) => Ty::Option(one(t)),
         Ty::Future(t) => Ty::Future(one(t)),
+        Ty::Stored(f) => {
+            let Ty::Fn(ps, r) = &**f else { unreachable!() };
+            Ty::Fn(all(ps), one(r)).stored()
+        }
         Ty::Map(k, v) => Ty::Map(one(k), one(v)),
         Ty::Result(a, b) => Ty::Result(one(a), one(b)),
         Ty::Tuple(ts) => Ty::Tuple(all(ts)),
@@ -190,7 +193,8 @@ impl<'a> Lowerer<'a> {
     /// `Vector<&String>`.
     pub(super) fn held_type(&mut self, e: E<'a>) -> Ty {
         let plain = self.type_of(e);
-        if self.is_copy(&plain) && !lends_mut(e) || matches!(plain, Ty::Fn(..)) {
+        let choice = matches!(e.kind, ExprKind::If { .. } | ExprKind::IfLet { .. } | ExprKind::Match { .. });
+        if self.is_copy(&plain) && !lends_mut(e) || matches!(plain, Ty::Fn(..)) && !choice {
             return plain;
         }
         let mut disagree = false;

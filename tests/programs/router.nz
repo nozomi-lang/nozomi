@@ -1,0 +1,21 @@
+struct Request
+  path: String
+
+struct Response
+  body: String
+
+struct Handler
+  run: &Request -> Response
+
+let main () =
+  let mut routes: Map<String, &Request -> Response> = Map.new
+  routes["/"] = fun req -> Response { body: req.path.clone }
+  routes["/hello"] = fun _req -> Response { body: "hello" }
+  let fallback = Handler { run: fun req -> Response { body: "missing #{req.path}" } }
+  for path in ["/", "/hello", "/other"]
+    let req = Request { path: path.clone }
+    let response =
+      match routes.get path with
+        | Some run -> run req
+        | None -> (fallback.run) req
+    print response.body

@@ -1,0 +1,6 @@
+let main () =
+  let prefix = "event"
+  let listeners: Vector<&String -> ()> = [fun s -> print "#{prefix} #{s}", fun s -> print s.len]
+  for event in ["one", "four"]
+    for listen in &listeners
+      listen event
