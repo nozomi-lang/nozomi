@@ -185,6 +185,18 @@ impl<'a> Checker<'a> {
         self.solve(false);
     }
 
+    /// The numbers in a list or a tuple that nothing else says the type of are `only`.
+    fn numbers_inside(&mut self, t: &Ty, only: &Ty, span: &Span) {
+        let (Ty::Tuple(parts) | Ty::Con(_, parts)) = t else { return };
+
+        for part in parts {
+            match self.resolve(part) {
+                Ty::Var(v) if self.vars[v as usize].kind != Kind::Any => self.expect(only, part, span),
+                part => self.numbers_inside(&part, only, span),
+            }
+        }
+    }
+
     /// Try to settle one deferred constraint; give it back if its type is
     /// still unknown.
     pub(super) fn try_deferred(&mut self, d: Deferred) -> Option<Deferred> {
@@ -365,6 +377,11 @@ impl<'a> Checker<'a> {
                         let shape = self.shapes.and_then(|s| s.get(&tr)).expect("checked just now");
                         let shape = self.conv_type(shape, &HashMap::new(), &span);
                         self.expect(&shape, &t, &span);
+                    }
+                    t if tr.starts_with("integers ") => {
+                        let shape = self.shapes.and_then(|s| s.get(&tr)).expect("checked just now");
+                        let only = self.conv_type(shape, &HashMap::new(), &span);
+                        self.numbers_inside(&t, &only, &span);
                     }
                     _ => {}
                 }

@@ -1506,12 +1506,19 @@ impl Importer {
         let mut bounds = Vec::new();
 
         for (own, all) in &open {
-            let one = all.iter().find_map(|b| self.integer_for(&scope.docs, bound(b)?.id?));
+            if !generics.iter().any(|g| g.name == *own) {
+                continue;
+            }
 
-            if let Some(integer) = one.filter(|_| generics.iter().any(|g| g.name == *own)) {
-                let key = format!("integer {integer}");
-                self.shapes.insert(key.clone(), written_type(&RustTy::Prim(integer)));
-                bounds.push(Bound { param: own.clone(), traits: vec![key], items: vec![] });
+            for tr in all.iter().filter_map(|b| bound(b)?.id) {
+                let [alone, inside] = self.integers_for(&scope.docs, tr);
+
+                for (integer, place) in [(alone, "integer"), (inside, "integers")] {
+                    let Some(integer) = integer else { continue };
+                    let key = format!("{place} {integer}");
+                    self.shapes.insert(key.clone(), written_type(&RustTy::Prim(integer)));
+                    bounds.push(Bound { param: own.clone(), traits: vec![key], items: vec![] });
+                }
             }
         }
 
@@ -1554,22 +1561,22 @@ impl Importer {
     /// The only type of number that has this trait of a crate, if there is one and
     /// it is an integer. A `0` for such a parameter can be nothing else: rusqlite's
     /// `row.get 0` takes a `usize` or a name.
-    fn integer_for(&mut self, docs: &Rc<Docs>, tr: Id) -> Option<String> {
-        let (docs, tr) = self.origin(docs, tr).ok().filter(|o| !STD.contains(&o.0.name.as_str()))?;
-        let implementations = ids(inner(docs.item(tr)?).1.get("implementations"));
+    ///
+    /// Then the same for the numbers in a list or a tuple: `(2, 2)` for tch's
+    /// `Shape`, which arrays and tuples of `i64` have.
+    fn integers_for(&mut self, docs: &Rc<Docs>, tr: Id) -> [Option<String>; 2] {
+        let Some((docs, tr)) = self.origin(docs, tr).ok().filter(|o| !STD.contains(&o.0.name.as_str())) else {
+            return [None, None];
+        };
+        let implementations = ids(docs.item(tr).and_then(|i| inner(i).1.get("implementations")));
         let all: Vec<&Json> = implementations.iter().filter_map(|i| inner(docs.item(*i)?).1.get("for")).collect();
 
         if all.iter().any(|of| of.has("generic").is_some()) {
-            return None;
+            return [None, None];
         }
 
-        let names = all.iter().filter_map(|of| of.get("primitive")?.str());
-        let mut numbers = names.filter(|n| crate::lower::INTS.contains(n) || n.starts_with('f'));
-
-        match (numbers.next(), numbers.next()) {
-            (Some(one), None) if !one.starts_with('f') => Some(one.to_string()),
-            _ => None,
-        }
+        let (alone, inside): (Vec<&Json>, Vec<&Json>) = all.into_iter().partition(|of| of.get("primitive").is_some());
+        [only_integer(&alone), only_integer(&inside)]
     }
 
     /// Does an array have this trait of a crate, but not a `Vec`? rusqlite's
@@ -2517,6 +2524,29 @@ fn items_of(own: &str, bounds: &[&Json], data: &Json) -> Option<String> {
     let is_iterator = |b: &Bounded| ITERATORS.contains(&b.trait_.as_str()) && b.args.is_none();
     let is_used = || data.any(&|t| t.get("qualified_path").is_some_and(|p| is_part_of(p, own)));
     (!bounds.is_empty() && bounds.iter().all(is_iterator) && is_used()).then(|| format!("{own}Item"))
+}
+
+/// The type of all numbers in these types, if there is one and it is an integer.
+fn only_integer(types: &[&Json]) -> Option<String> {
+    fn numbers<'a>(t: &'a Json, out: &mut Vec<&'a str>) {
+        match t {
+            Json::Object(fields) => {
+                for (key, value) in fields {
+                    match value.str().filter(|_| key == "primitive") {
+                        Some(n) if crate::lower::INTS.contains(&n) || matches!(n, "f32" | "f64") => out.push(n),
+                        _ => numbers(value, out),
+                    }
+                }
+            }
+            Json::Array(all) => all.iter().for_each(|t| numbers(t, out)),
+            _ => {}
+        }
+    }
+
+    let mut found = Vec::new();
+    types.iter().for_each(|t| numbers(t, &mut found));
+    let one = *found.first()?;
+    (!one.starts_with('f') && found.iter().all(|n| *n == one)).then(|| one.to_string())
 }
 
 /// Is this an `impl Trait for &mut Type`?

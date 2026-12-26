@@ -1334,3 +1334,31 @@ pub fn either(n: i32) -> Either<i32, String> {
 pub fn same(n: i32) -> Either<i32> {
     Either::Right(n)
 }
+
+/// How big something is. In a list or a tuple the numbers are always `i64`.
+pub trait Extent {
+    fn sides(&self) -> Vec<i64>;
+}
+impl Extent for i64 {
+    fn sides(&self) -> Vec<i64> {
+        vec![*self]
+    }
+}
+impl Extent for usize {
+    fn sides(&self) -> Vec<i64> {
+        vec![*self as i64]
+    }
+}
+impl Extent for (i64, i64) {
+    fn sides(&self) -> Vec<i64> {
+        vec![self.0, self.1]
+    }
+}
+impl Extent for [i64; 3] {
+    fn sides(&self) -> Vec<i64> {
+        self.to_vec()
+    }
+}
+pub fn room<T: Extent>(of: T) -> i64 {
+    of.sides().iter().product()
+}

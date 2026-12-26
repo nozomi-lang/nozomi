@@ -1,0 +1,9 @@
+use Rust.shapes.room
+
+/// The numbers in a list or a tuple have the one type that Rust has a trait for.
+let main () =
+  print "#{room (2, 3)} #{room [2, 3, 4]}"
+  let side = 5
+  print (room (side, side + 1))
+  let alone: usize = 7
+  print (room alone)
