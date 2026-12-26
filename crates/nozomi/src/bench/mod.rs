@@ -15,6 +15,7 @@
 //! same ABBA rounds to measure the always-on overflow check tax against
 //! hand-tuned wrapping (`+%`).
 
+mod again;
 mod busy;
 mod chart;
 mod groups;
@@ -190,7 +191,10 @@ fn bench(args: &[String]) -> Result<bool, String> {
     let verbose = !wanted.is_empty() || flagship_only || report_dir.is_some();
 
     for (name, programs) in names.iter().zip(built) {
-        let row = programs.and_then(|p| measure(&p, careful));
+        let (row, measured_again) = match programs {
+            Ok(p) if publish => again::until_good(name, again::wait_until_quiet, || measure(&p, careful))?,
+            programs => (programs.and_then(|p| measure(&p, careful)), Vec::new()),
+        };
 
         match &row {
             Ok(times) => {
@@ -215,13 +219,7 @@ fn bench(args: &[String]) -> Result<bool, String> {
             }
         }
 
-        if let Some(reason) = row.as_ref().ok().filter(|_| publish).and_then(|times| publish::spoiled(name, times)) {
-            return Err(format!(
-                "stopped here, because this run can't be published any more. Nothing in `benches` was changed.\n  - {reason}"
-            ));
-        }
-
-        entries.push(Entry::timed(name, row));
+        entries.push(Entry { measured_again, ..Entry::timed(name, row) });
         let _ = std::io::stdout().flush();
     }
 

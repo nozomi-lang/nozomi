@@ -22,7 +22,7 @@
 | `nozomi lsp` | Runs the [language server](../README.md#editors), which also shows [the types that a file leaves out](../editors/README.md#types-in-the-code) and [the parameters of a call](../editors/README.md#parameters-of-a-call) in an editor |
 | `nozomi test` | Runs the functions with `#[test]` above them, and the examples in doc comments |
 | `nozomi bench` | Times the programs in the folder `benches` against the last run, and shows their memory. `--against <commit>` compares with an older version. In this repository it also compares with Rust, C++, Go and Python, and with the best Rust and C++ libraries: `--flagship` times only the programs that do a real job, and `--report` writes the results to a file |
-| `nozomi bench --publish` | Times those that have a rival in plain Rust, C++, Go or Python carefully, without the libraries, and writes a file to `benches/results` and the page `benches/RESULTS.md`. It refuses if the computer was busy, or if Nozomi raced against itself and one looked faster. [How we measure](../benches/METHOD.md) says more |
+| `nozomi bench --publish` | Times those that have a rival in plain Rust, C++, Go or Python carefully, without the libraries, and writes a file to `benches/results` and the page `benches/RESULTS.md`. It waits until the computer is quiet, and measures a benchmark again if other programs were busy meanwhile, or if Nozomi raced against itself and one looked faster. [How we measure](../benches/METHOD.md) says more |
 | `nozomi bench --page` | Writes that page and its charts again from the newest result file, without measuring |
 
 ## For Which Processor

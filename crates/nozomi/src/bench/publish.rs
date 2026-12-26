@@ -1,7 +1,7 @@
 //! `nozomi bench --publish`: which runs are good enough for others to read, the
 //! files that keep them, and the page that is written from the newest one.
 
-use super::busy::Moment;
+use super::again::Reason;
 use super::languages::is_plain;
 use super::measure::{Runs, Times, Verdict};
 use super::page;
@@ -9,14 +9,14 @@ use super::report::{self, Entry, Hardware, Report, Unit};
 use nozomi_compiler::json::{self, Json};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const RESULTS: &str = "benches/results";
 const PAGE: &str = "benches/RESULTS.md";
 const CHARTS: &str = "benches/charts";
 
 /// How much of the processors other programs may use while a benchmark is timed.
-const BUSY: f64 = 0.10;
+pub const BUSY: f64 = 0.10;
 
 const NOT_COMMITTED: &str =
     "There are changes that aren't committed, so nobody else can run the same. Commit them first.";
@@ -67,17 +67,22 @@ pub fn problems(report: &Report) -> Vec<String> {
     all
 }
 
-/// Why it isn't worth to go on with the next benchmark.
-pub fn spoiled(name: &str, times: &Times) -> Option<String> {
-    too_busy(name, times).or_else(|| too_noisy(name, times, times.itself.as_ref()?))
+/// Why these times can't be published. The rivals have no say in it.
+pub fn spoiled(name: &str, times: &Times) -> Option<(Reason, String)> {
+    let busy = || Some((Reason::Busy, too_busy(name, times)?));
+    let noisy = || Some((Reason::AgainstItself, too_noisy(name, times, times.itself.as_ref()?)?));
+    busy().or_else(noisy)
+}
+
+pub fn percent(part: f64) -> String {
+    format!("{:.0}% of the processors", part * 100.0)
 }
 
 fn too_busy(name: &str, times: &Times) -> Option<String> {
     let busy = times.busy.filter(|busy| *busy > BUSY)?;
     Some(format!(
-        "The computer was busy: other programs used {:.0}% of the processors while `{name}` was timed, and {:.0}% \
-         is the most that is allowed.",
-        busy * 100.0,
+        "The computer was busy: other programs used {} while `{name}` was timed, and {:.0}% is the most that is allowed.",
+        percent(busy),
         BUSY * 100.0
     ))
 }
@@ -105,18 +110,7 @@ pub fn check_first() -> Result<(), String> {
         return Err(NOT_COMMITTED.into());
     }
 
-    let start = Moment::now();
-    std::thread::sleep(Duration::from_secs(2));
-
-    match start.and_then(|start| start.used_by_others()) {
-        Some(busy) if busy > BUSY => Err(format!(
-            "The computer is busy: other programs use {:.0}% of the processors, and {:.0}% is the most that is allowed. \
-             Close them and try again.",
-            busy * 100.0,
-            BUSY * 100.0
-        )),
-        _ => Ok(()),
-    }
+    Ok(())
 }
 
 /// The commit of this folder, and whether something in it was changed since. What
@@ -262,6 +256,7 @@ fn read(json: &Json) -> Option<Report> {
 
 fn read_entry(json: &Json) -> Option<Entry> {
     let text = |key: &str| json.get(key).and_then(Json::str).map(String::from);
+    let again = json.get("measured_again").map_or(&[][..], Json::items);
     let mut entry = Entry {
         name: text("name")?,
         group: text("group")?,
@@ -270,6 +265,7 @@ fn read_entry(json: &Json) -> Option<Entry> {
         flagship: json.get("flagship")?.is_true(),
         unit: Unit::Time,
         times: Err(text("error").unwrap_or_default()),
+        measured_again: again.iter().map(|reason| Reason::named(reason.str()?)).collect::<Option<_>>()?,
     };
 
     if text("status")? != "ok" {
@@ -328,22 +324,37 @@ mod tests {
     }
 
     #[test]
-    fn a_run_stops_when_it_can_no_longer_be_published() {
+    fn times_of_a_busy_computer_can_not_be_published() {
         let runs = |ms: f64| Runs { seconds: vec![ms / 1000.0; 20], ..Runs::default() };
         let text = include_str!("../../tests/fixtures/bench/result.json");
         let mut report = read(&json::parse(text).unwrap()).unwrap();
         let times = report.entries[0].times.as_mut().unwrap();
         assert_eq!(spoiled("x", times), None);
         times.itself = Some(runs(20.0));
-        assert!(spoiled("x", times).unwrap().contains("against itself"));
+        assert!(matches!(spoiled("x", times), Some((Reason::AgainstItself, _))));
         times.busy = Some(0.2);
-        assert!(spoiled("x", times).unwrap().contains("used 20% of the processors"));
+        assert!(matches!(spoiled("x", times), Some((Reason::Busy, _))));
+    }
+
+    #[test]
+    fn the_page_says_how_often_a_benchmark_was_measured_again() {
+        let text = include_str!("../../tests/fixtures/bench/result.json");
+        let mut report = read(&json::parse(text).unwrap()).unwrap();
+        let row = "| Measured again | 3 times: 2 because the computer was busy, 1 because Nozomi against itself \
+                   showed a difference |";
+        assert!(page::write(&report, "x.json").markdown.contains(row));
+        report.entries[0].measured_again.truncate(1);
+        let row = "| Measured again | once, because the computer was busy |";
+        assert!(page::write(&report, "x.json").markdown.contains(row));
+        report.entries[0].measured_again.clear();
+        assert!(page::write(&report, "x.json").markdown.contains("| Measured again | never |"));
     }
 
     #[test]
     fn a_result_file_is_read_as_it_was_written() {
         let text = include_str!("../../tests/fixtures/bench/result.json");
         let report = read(&json::parse(text).unwrap()).unwrap();
+        assert_eq!(report.entries[0].measured_again, [Reason::Busy, Reason::Busy, Reason::AgainstItself]);
         assert_eq!(problems(&report), Vec::<String>::new());
         let written = report::render_json(&report);
         let again = read(&json::parse(&written).unwrap()).unwrap();

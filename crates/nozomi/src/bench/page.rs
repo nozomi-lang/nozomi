@@ -1,5 +1,6 @@
 //! `RESULTS.md` and its charts, from one result file and nothing else.
 
+use super::again::Reason;
 use super::chart::{self, escape, Bar, Section};
 use super::groups::{self, Kind};
 use super::measure::{Runs, Times, Verdict, SMALL};
@@ -280,6 +281,22 @@ fn numbers(entry: &Entry, times: &Times) -> String {
     md
 }
 
+/// How often in the whole run, and why.
+fn measured_again(report: &Report) -> String {
+    let all: Vec<Reason> = report.entries.iter().flat_map(|e| e.measured_again.clone()).collect();
+    let count = |reason| all.iter().filter(|r| **r == reason).count();
+
+    match all.as_slice() {
+        [] => "never".into(),
+        [reason] => format!("once, because {}", reason.text()),
+        _ => {
+            let reasons = Reason::ALL.into_iter().filter(|r| count(*r) > 0);
+            let why: Vec<String> = reasons.map(|r| format!("{} because {}", count(r), r.text())).collect();
+            format!("{} times: {}", all.len(), why.join(", "))
+        }
+    }
+}
+
 /// What it ran on, and how good the run was.
 fn computer(report: &Report, entries: &[(&Entry, &Times)]) -> String {
     let hardware = &report.hardware;
@@ -293,6 +310,7 @@ fn computer(report: &Report, entries: &[(&Entry, &Times)]) -> String {
 
     let busy = entries.iter().filter_map(|e| e.1.busy).fold(0.0, f64::max);
     row("Used by other programs", &format!("at most {:.0}% of the processors", busy * 100.0));
+    row("Measured again", &measured_again(report));
     let itself = entries.iter().filter_map(|e| Some(e.1.new.median() / e.1.itself.as_ref()?.median()));
     let furthest = itself.map(|r| r.max(1.0 / r)).fold(1.0, f64::max);
     row("Nozomi against itself", &format!("no clear difference, at most {:.1}% apart", (furthest - 1.0) * 100.0));

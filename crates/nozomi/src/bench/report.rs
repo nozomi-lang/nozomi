@@ -1,6 +1,7 @@
 //! The results as `report.json` and `report.md`, to be published. They say what
 //! computer it was, but never its name, its user or a folder.
 
+use super::again::Reason;
 use super::groups;
 use super::inputs;
 use super::languages::is_plain;
@@ -98,6 +99,7 @@ pub struct Entry {
     pub flagship: bool,
     pub unit: Unit,
     pub times: Result<Times, String>,
+    pub measured_again: Vec<Reason>,
 }
 
 impl Entry {
@@ -113,6 +115,7 @@ impl Entry {
             flagship: flagship.is_some(),
             unit: Unit::Time,
             times,
+            measured_again: Vec::new(),
         }
     }
 }
@@ -285,12 +288,14 @@ pub fn render_json(report: &Report) -> String {
 
 fn entry_json(entry: &Entry) -> String {
     let unit = entry.unit;
+    let again: Vec<String> = entry.measured_again.iter().map(|reason| quoted(reason.name())).collect();
     let mut fields = vec![
         ("name", quoted(&entry.name)),
         ("group", quoted(&entry.group)),
         ("title", quoted(&entry.title)),
         ("caveats", entry.caveats.as_ref().map_or("null".into(), |c| quoted(c))),
         ("flagship", entry.flagship.to_string()),
+        ("measured_again", format!("[{}]", again.join(","))),
     ];
 
     match &entry.times {

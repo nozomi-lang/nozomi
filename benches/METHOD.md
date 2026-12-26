@@ -37,12 +37,25 @@ calls them `library or tool`, and a run with one of them is never published.
 
 ## When We Don't Publish
 
-`nozomi bench --publish` refuses a run, and changes nothing, if
+Times aren't good enough if
 
-- other programs used more than 10% of the processors while a benchmark was timed;
+- other programs used more than 10% of the processors while the benchmark was timed;
 - Nozomi raced against itself, and one of the two looked faster. Both are the same program,
   so this can only be noise, and then the other differences could be noise as well. Every
-  benchmark has this race;
+  benchmark has this race.
+
+Then `nozomi bench --publish` throws all times of this benchmark away, without showing them,
+and measures it again, up to 5 times. These two are the only reasons. How Nozomi did against a
+rival is never one, and a test makes sure of that. The result file says how often each benchmark
+was measured again and why, and the page has the total.
+
+Before each benchmark it waits until other programs use at most 10% of the processors, and says
+which one is the busiest.
+
+It refuses the run, and changes nothing, if
+
+- a benchmark still wasn't good enough after the fifth repeat;
+- the computer wasn't quiet after ten minutes of waiting;
 - a program failed;
 - a rival wasn't a plain language;
 - something in the folder wasn't committed, because then nobody else could run the same.
@@ -99,6 +112,7 @@ It never has the name of the computer, of its user or of a folder. Each of the `
 | --- | --- |
 | `name`, `group`, `title` | `word_freq`, `Words`, and what it does in plain words |
 | `status` | `ok`, or `error` if there is no result |
+| `measured_again` | A reason for each time that it was measured again: `busy` or `against itself`. Mostly empty |
 | `nozomi` | The numbers of Nozomi |
 | `itself` | Those of the same program once more |
 | `rivals` | Those of each rival, by its name |

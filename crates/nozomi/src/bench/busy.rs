@@ -30,6 +30,22 @@ impl Moment {
     }
 }
 
+/// The name of the program that works the most, except this one.
+pub fn busiest() -> Option<String> {
+    let out = std::process::Command::new("ps").args(["-Ao", "pcpu=,pid=,comm="]).output().ok()?;
+    first_of(&String::from_utf8_lossy(&out.stdout), std::process::id())
+}
+
+fn first_of(list: &str, own: u32) -> Option<String> {
+    let programs = list.lines().filter_map(|line| {
+        let (used, rest) = line.trim().split_once(' ')?;
+        let (id, path) = rest.trim().split_once(' ')?;
+        let used: f64 = used.replace(',', ".").parse().ok()?;
+        (id.parse() != Ok(own)).then(|| (used, path.trim().rsplit('/').next().unwrap_or(path)))
+    });
+    programs.max_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, name)| name.to_string())
+}
+
 /// Seconds of work by this program and all that it started.
 #[cfg(unix)]
 fn ours() -> Option<f64> {
@@ -97,6 +113,15 @@ mod tests {
         let stat = "cpu  100 20 30 5000 700 4 5 6 90 0\ncpu0 1 1 1 1 1 1 1 1 0 0\n";
         assert_eq!(linux_ticks(stat), Some(165));
         assert_eq!(linux_ticks("intr 5"), None);
+    }
+
+    #[test]
+    fn the_busiest_program_is_another_one() {
+        let list = "  0.5     1 /sbin/launchd\n 99.0    42 /bin/nozomi\n 31.2   300 /Apps/Photo Tool.app/Photo Tool\n";
+        assert_eq!(first_of(list, 42).as_deref(), Some("Photo Tool"));
+        assert_eq!(first_of("%CPU\n", 42), None);
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        assert!(busiest().is_some());
     }
 
     #[test]
