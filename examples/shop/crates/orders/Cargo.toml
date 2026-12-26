@@ -1,0 +1,4 @@
+[package]
+name = "orders"
+version.workspace = true
+edition.workspace = true

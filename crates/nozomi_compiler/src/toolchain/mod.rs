@@ -62,6 +62,18 @@ impl Rust {
         self.command("cargo")
     }
 
+    /// `cargo` for a folder where a `rust-toolchain.toml` may ask `rustup` for another
+    /// Rust: this one is used there too.
+    pub fn same_cargo(&self) -> Result<Command, String> {
+        let mut cargo = self.cargo();
+
+        if self.own.is_none() {
+            cargo.env("RUSTUP_TOOLCHAIN", self.says(&["--print", "sysroot"])?);
+        }
+
+        Ok(cargo)
+    }
+
     /// Nozomi's own `cargo` gets the `rustc` next to it, and keeps the crates that
     /// it downloads there too, not in `~/.cargo`.
     fn command(&self, name: &str) -> Command {

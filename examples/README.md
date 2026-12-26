@@ -14,6 +14,7 @@ Each is a whole program, and its `.out` file has what it prints. Start one with
 | [`todos.nz`](todos.nz) | Searches a folder: `nozomi run examples/todos.nz src` |
 | [`git_lines.nz`](git_lines.nz) | Runs another program and reads what it prints: `nozomi run examples/git_lines.nz .` |
 | [`ids`](ids) | A package that uses a Rust crate, `regex` |
+| [`shop`](shop) | A Rust workspace, and a Nozomi tool that uses its types. In `shop/report`: `nozomi run ../orders.txt --late` |
 
 There is more to read in [`benches`](../benches), where most programs have a twin in Rust,
 and in the [standard library](../std).

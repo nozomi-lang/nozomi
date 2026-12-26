@@ -2439,3 +2439,57 @@ fn signature_help_answers_at_every_place_of_a_half_typed_program() {
 
     assert_eq!(c.shutdown_and_exit(), 0);
 }
+
+/// The editor says that a file changed that isn't open in it.
+fn changed_outside(c: &mut Client, path: &Path) {
+    let change = Json::Object(vec![("uri".into(), Json::Str(path_to_uri(path))), ("type".into(), Json::Int(2))]);
+    let params = Json::Object(vec![("changes".into(), Json::Array(vec![change]))]);
+    c.notify("workspace/didChangeWatchedFiles", params);
+}
+
+#[test]
+fn a_change_in_an_own_rust_crate_is_seen() {
+    // Not in our own `target`, where files don't count.
+    let dir = std::env::temp_dir().join(format!("nozomi-lsp-{}-own-crate", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let krate = dir.join("prices");
+    std::fs::create_dir_all(krate.join("src")).unwrap();
+    let manifest = "[package]\nname = \"prices\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n";
+    std::fs::write(krate.join("Cargo.toml"), manifest).unwrap();
+    let library = krate.join("src/lib.rs");
+    std::fs::write(&library, "pub fn tea() -> u32 { 5 }\n").unwrap();
+    std::fs::write(dir.join("package.toml"), "[rust]\nprices = { path = \"prices\" }\n").unwrap();
+    let source = "use Rust.prices.tea\n\nlet main () = print tea\n";
+    let file = dir.join("main.nz");
+    std::fs::write(&file, source).unwrap();
+    let uri = path_to_uri(&file);
+
+    let mut c = Client::start(&dir.join("std"));
+    let watches = r#"{"capabilities":{"workspace":{"didChangeWatchedFiles":{"dynamicRegistration":true}}}}"#;
+    c.call("initialize", json::parse(watches).unwrap());
+    c.notify("initialized", Json::Object(vec![]));
+    let asked = read_msg(&mut c.stdout);
+    assert_eq!(asked.get("method").and_then(Json::str), Some("client/registerCapability"), "{asked:?}");
+    let text = asked.to_json_string();
+    assert!(text.contains("workspace/didChangeWatchedFiles") && text.contains("**/*.rs"), "{text}");
+    let answer =
+        [("jsonrpc", Json::Str("2.0".into())), ("id", asked.get("id").unwrap().clone()), ("result", Json::Null)];
+    c.send(&Json::Object(answer.map(|(key, value)| (key.into(), value)).into()));
+
+    c.did_open(&uri, 1, source);
+    assert!(c.next_diagnostics_for(&uri).is_empty());
+    std::fs::write(&library, "pub fn coffee() -> u32 { 5 }\n").unwrap();
+    // What a build writes is no change.
+    changed_outside(&mut c, &krate.join("target/debug/build/made.rs"));
+    let td = Json::Object(vec![("textDocument".into(), Json::Object(vec![("uri".into(), Json::Str(uri.clone()))]))]);
+    c.call("textDocument/documentSymbol", td);
+    assert!(c.pending_diags.is_empty(), "{:?}", c.pending_diags);
+    changed_outside(&mut c, &library);
+    let wrong = c.next_diagnostics_for(&uri);
+    assert!(wrong.len() == 1 && wrong[0].to_json_string().contains("tea"), "{wrong:?}");
+    std::fs::write(&library, "pub fn tea() -> u32 { 6 }\n").unwrap();
+    changed_outside(&mut c, &library);
+    assert!(c.next_diagnostics_for(&uri).is_empty());
+    assert_eq!(c.shutdown_and_exit(), 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}

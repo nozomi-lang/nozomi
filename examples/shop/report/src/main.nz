@@ -1,0 +1,21 @@
+use Rust.orders.{Status, read_orders}
+
+/// Shows the orders in a file. With `--late`, only those that take too long.
+let main path ~(late = false) =
+  let orders = try read_orders (try Fs.read path)
+  let mut unpaid: u64 = 0
+
+  for order in orders
+    continue if late && !order.is_late
+    print "#{order.customer:<4} #{euros order.cents:>8}  #{describe order.status}"
+    if order.status == .Open then unpaid += order.cents
+
+  print "to be paid: #{euros unpaid}"
+
+let describe (status: &Status) =
+  match status with
+    | .Open -> "open"
+    | .Paid -> "paid"
+    | .Sent { days } -> "sent #{days} days ago"
+
+let euros (cents: u64) = "€#{cents / 100}.#{cents % 100:02}"

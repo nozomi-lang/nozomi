@@ -83,6 +83,15 @@ pub fn notification(method: &str, params: Json) -> Json {
     ])
 }
 
+pub fn request(id: &str, method: &str, params: Json) -> Json {
+    Json::Object(vec![
+        ("jsonrpc".into(), Json::Str("2.0".into())),
+        ("id".into(), Json::Str(id.into())),
+        ("method".into(), Json::Str(method.into())),
+        ("params".into(), params),
+    ])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

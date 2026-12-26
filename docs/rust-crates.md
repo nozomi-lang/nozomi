@@ -30,6 +30,36 @@ What goes under `[rust]` is what Cargo has under `[dependencies]`. A
 `package.lock` keeps the versions. Types, borrows and errors are checked as in
 the rest of the program.
 
+## Your Own Crates
+
+A crate doesn't have to be on crates.io. Give the folder of one that you or your team
+wrote, starting from `package.toml`:
+
+```toml
+[rust]
+orders = { path = "../crates/orders" }
+prices = { path = "../crates/prices", features = ["euro"] }
+```
+
+[examples/shop](../examples/shop) is a Cargo workspace with a crate, and next to it a
+command-line tool in Nozomi that uses the crate's struct, enum and errors.
+
+- After a change in the crate, `nozomi run`, `build` and `check` use the new one, and
+  editors show what no longer fits. What didn't change isn't built again.
+- The crate can take its version, edition and dependencies from its workspace, and
+  have features and a build script.
+- If two crates share a type, such as a `Price` that `orders` gives back, list both.
+- Only a library can be used. A crate with only a `src/main.rs` needs a `src/lib.rs` too.
+
+Nozomi builds the crates in `target/nozomi`, next to `package.toml`. It changes nothing
+in the workspace, neither its `Cargo.lock` nor its `target`. So three things are separate:
+
+- The versions of other crates. Nozomi picks its own, and keeps them in `package.lock`.
+  To start with those of the workspace, copy its `Cargo.lock` to `package.lock`.
+- `[profile]` and `[patch]` in the `Cargo.toml` of the workspace. They don't count here.
+- The members. Cargo wants a `Cargo.toml` in each folder that `members = ["crates/*"]`
+  finds, so put the Nozomi program somewhere else, or name it under `exclude`.
+
 ## Traits
 
 A Rust trait brings its methods to Nozomi's own types: after
@@ -163,6 +193,7 @@ let main () =
 ## What Is Missing
 
 - Macros.
+- Your own crates under a `.cargo/config.toml` that sets `[build] target`.
 - Async functions, so async crates such as `tokio` don't work.
 - Some associated types of Rust's own traits. `J::Item` and `J::IntoIter` work
   if all that a function wants of `J` is that a `for` can go over it. Give it a

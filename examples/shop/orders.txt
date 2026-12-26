@@ -1,0 +1,5 @@
+ada 1250 paid
+bob 48000 open
+cy 905 sent 3
+dee 7999 sent 12
+eve 300 open

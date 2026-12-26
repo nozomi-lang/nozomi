@@ -195,9 +195,7 @@ impl Importer {
                 Some("add one next to the program, with a line for each crate: `[rust]` and `regex = \"1\"`".into()),
             ));
         };
-        let package = Package::build(manifest, &self.others, &self.crates_for).map_err(|e| {
-            (format!("Cargo can't build the Rust crates:\n{e}"), Some("see `[rust]` in `package.toml`".into()))
-        })?;
+        let package = Package::build(manifest, &self.others, &self.crates_for)?;
         self.crates.libraries = package.libraries.clone();
         self.package = Some(package);
         Ok(())

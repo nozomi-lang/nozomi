@@ -15,7 +15,7 @@ mod std_cache;
 mod symbols;
 
 use crate::lsp::position::{uri_to_path, LineIndex, LspRange, Position, PositionEncoding};
-use crate::lsp::protocol::{notification, read_message, response_err, response_ok, write_message};
+use crate::lsp::protocol::{notification, read_message, request, response_err, response_ok, write_message};
 use crate::lsp::std_cache::StdCache;
 use nozomi_compiler::build::{self, Analysis};
 use nozomi_compiler::json::{self, Json};
@@ -148,8 +148,22 @@ impl Inbox {
 fn is_doc_sync_method(method: &str) -> bool {
     matches!(
         method,
-        "textDocument/didOpen" | "textDocument/didChange" | "textDocument/didSave" | "textDocument/didClose"
+        "textDocument/didOpen"
+            | "textDocument/didChange"
+            | "textDocument/didSave"
+            | "textDocument/didClose"
+            | FILES_CHANGED
     )
+}
+
+/// The editor tells about changes in files that it was asked to watch.
+const FILES_CHANGED: &str = "workspace/didChangeWatchedFiles";
+/// What a Rust crate in a folder of the user is made of, and what lists it.
+const WATCHED: [&str; 3] = ["**/*.rs", "**/Cargo.toml", "**/package.toml"];
+
+/// Builds write into a `target`, also those of the server itself.
+fn is_built(path: &Path) -> bool {
+    path.components().any(|part| part.as_os_str() == "target")
 }
 
 struct OpenDoc {
@@ -177,6 +191,7 @@ struct Server<W: Write> {
     encoding: PositionEncoding,
     supports_document_changes: bool,
     supports_label_offsets: bool,
+    can_watch_files: bool,
     std_cache: StdCache,
     open_docs: HashMap<PathBuf, OpenDoc>,
     /// Keyed by program main file path.
@@ -228,6 +243,7 @@ pub fn command(_args: &[String]) -> ExitCode {
         encoding: PositionEncoding::Utf16,
         supports_document_changes: false,
         supports_label_offsets: false,
+        can_watch_files: false,
         std_cache: StdCache::init(),
         open_docs: HashMap::new(),
         programs: HashMap::new(),
@@ -265,6 +281,11 @@ impl<W: Write> Server<W> {
     /// Returns `Some(ExitCode)` on `exit`.
     fn handle_message(&mut self, msg: Json) -> Option<ExitCode> {
         let Some(method) = msg.get("method").and_then(Json::str).map(String::from) else {
+            // The answer to `watch_files`.
+            if msg.get("result").is_some() || msg.get("error").is_some() {
+                return None;
+            }
+
             if let Some(id) = msg.get("id").cloned() {
                 self.send(&response_err(id, ERR_INVALID_REQUEST, "missing method"));
             }
@@ -340,7 +361,11 @@ impl<W: Write> Server<W> {
             return None;
         }
 
-        // `initialized` and any unknown notifications are silently ignored per LSP.
+        if method == "initialized" && self.can_watch_files {
+            self.watch_files();
+        }
+
+        // Any unknown notifications are silently ignored per LSP.
         None
     }
 
@@ -394,6 +419,13 @@ impl<W: Write> Server<W> {
             .and_then(|p| p.get("labelOffsetSupport"))
             .is_some_and(Json::is_true);
 
+        self.can_watch_files = params
+            .get("capabilities")
+            .and_then(|c| c.get("workspace"))
+            .and_then(|w| w.get("didChangeWatchedFiles"))
+            .and_then(|f| f.get("dynamicRegistration"))
+            .is_some_and(Json::is_true);
+
         let capabilities = Json::Object(vec![
             ("positionEncoding".into(), Json::Str(self.encoding.as_str().into())),
             (
@@ -440,8 +472,28 @@ impl<W: Write> Server<W> {
         ])
     }
 
+    fn watch_files(&mut self) {
+        let watcher = |glob: &str| Json::Object(vec![("globPattern".into(), Json::Str(glob.into()))]);
+        let options = Json::Object(vec![("watchers".into(), Json::Array(WATCHED.map(watcher).into()))]);
+        let registration = Json::Object(vec![
+            ("id".into(), Json::Str("rust-crates".into())),
+            ("method".into(), Json::Str(FILES_CHANGED.into())),
+            ("registerOptions".into(), options),
+        ]);
+        let params = Json::Object(vec![("registrations".into(), Json::Array(vec![registration]))]);
+        self.send(&request("watch-files", "client/registerCapability", params));
+    }
+
     fn apply_doc_sync(&mut self, method: &str, params: &Json, dirty: &mut Vec<PathBuf>) {
         match method {
+            FILES_CHANGED => {
+                let changes = params.get("changes").map(Json::items).unwrap_or_default();
+                let mut paths = changes.iter().filter_map(|c| uri_to_path(c.get("uri")?.str()?));
+
+                if paths.any(|path| !is_built(&path)) {
+                    self.open_docs.keys().for_each(|path| push_unique(dirty, path.clone()));
+                }
+            }
             "textDocument/didOpen" => {
                 let Some(td) = params.get("textDocument") else { return };
                 let Some(uri) = td.get("uri").and_then(Json::str) else { return };

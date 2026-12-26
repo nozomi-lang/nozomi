@@ -1,0 +1,309 @@
+//! `my-crate = { path = "../my-crate" }` under `[rust]`: a team's own Rust crates,
+//! in a Cargo workspace with a Nozomi tool next to it.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::SystemTime;
+
+/// A workspace whose crates take their version, edition and dependencies from it.
+/// `store` gives back a type of `money`, and `numbers` has a build script.
+const TEAM: &[(&str, &str)] = &[
+    (
+        "Cargo.toml",
+        "[workspace]\nresolver = \"2\"\nmembers = [\"crates/*\"]\n\n\
+         [workspace.package]\nversion = \"1.4.0\"\nedition = \"2021\"\n\n\
+         [workspace.dependencies]\nmoney = { path = \"crates/money\" }\n",
+    ),
+    (
+        "crates/money/Cargo.toml",
+        "[package]\nname = \"money\"\nversion.workspace = true\nedition.workspace = true\n\n[features]\neuro = []\n",
+    ),
+    (
+        "crates/money/src/lib.rs",
+        "#[derive(Clone, Copy)]\npub struct Money { pub cents: u64 }\n\
+         impl Money {\n    #[cfg(feature = \"euro\")]\n    \
+         pub fn euro(&self) -> String { format!(\"{} EUR\", self.cents / 100) }\n}\n\
+         pub fn version() -> &'static str { env!(\"CARGO_PKG_VERSION\") }\n",
+    ),
+    (
+        "crates/store/Cargo.toml",
+        "[package]\nname = \"my-store\"\nversion.workspace = true\nedition.workspace = true\n\n\
+         [dependencies]\nmoney.workspace = true\n",
+    ),
+    (
+        "crates/store/src/lib.rs",
+        "use money::Money;\n#[derive(Default)]\npub struct Store { prices: Vec<Money> }\n\
+         impl Store {\n    pub fn new() -> Store { Store::default() }\n    \
+         pub fn add(&mut self, price: Money) { self.prices.push(price) }\n    \
+         pub fn total(&self) -> Money { Money { cents: self.prices.iter().map(|p| p.cents).sum() } }\n}\n",
+    ),
+    (
+        "crates/numbers/Cargo.toml",
+        "[package]\nname = \"numbers\"\nversion.workspace = true\nedition.workspace = true\n",
+    ),
+    (
+        "crates/numbers/build.rs",
+        "fn main() {\n    let out = std::env::var(\"OUT_DIR\").unwrap();\n    \
+         std::fs::write(out + \"/made.rs\", \"pub fn made() -> u32 { 41 }\").unwrap();\n}\n",
+    ),
+    (
+        "crates/numbers/src/lib.rs",
+        "include!(concat!(env!(\"OUT_DIR\"), \"/made.rs\"));\npub fn next() -> u32 { made() + 1 }\n",
+    ),
+    ("crates/server/Cargo.toml", "[package]\nname = \"server\"\nversion.workspace = true\n"),
+    ("crates/server/src/main.rs", "fn main() {}\n"),
+    (
+        "tool/package.toml",
+        "[package]\nname = \"tool\"\n\n[rust]\nmoney = { path = \"../crates/money\", features = [\"euro\"] }\n\
+         my-store = { path = \"../crates/store\" }\nnumbers = { path = \"../crates/numbers\" }\n",
+    ),
+    (
+        "tool/src/main.nz",
+        "use Rust.money.Money\nuse Rust.my_store.Store\n\nlet main () =\n  let mut store = Store.new\n  \
+         store.add Money { cents: 500 }\n  store.add Money { cents: 2500 }\n  \
+         print \"#{store.total.euro} #{Rust.numbers.next} #{Rust.money.version}\"\n",
+    ),
+];
+const PRINTED: &str = "30 EUR 42 1.4.0\n";
+
+fn team(name: &str) -> PathBuf {
+    let team = std::env::temp_dir().join(format!("nozomi-own-crates-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&team);
+    TEAM.iter().for_each(|(path, text)| write(&team, path, text));
+    team.canonicalize().unwrap()
+}
+
+fn write(folder: &Path, path: &str, text: &str) {
+    let path = folder.join(path);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+fn run(program: &str, folder: &Path, args: &[&str]) -> (bool, String) {
+    let mut command = Command::new(program);
+    // `cargo test` chooses a Rust for all that it starts.
+    command.args(args).current_dir(folder).env_remove("RUSTUP_TOOLCHAIN");
+    let out = command.output().unwrap();
+    (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr))
+}
+
+fn nozomi(folder: &Path, args: &[&str]) -> (bool, String) {
+    run(env!("CARGO_BIN_EXE_nozomi"), folder, args)
+}
+
+fn ok(text: &str) -> (bool, String) {
+    (true, text.to_string())
+}
+
+/// What `run` prints, which must be what the built program prints.
+fn printed(tool: &Path) -> String {
+    let (ran, said) = nozomi(tool, &["run"]);
+    assert!(ran, "{said}");
+    assert_eq!(nozomi(tool, &["build"]), ok("built target/release/tool\n"));
+    assert_eq!(run("target/release/tool", tool, &[]), ok(&said));
+    said
+}
+
+/// Every file below a folder, with when it was written.
+fn files(folder: &Path) -> BTreeMap<PathBuf, SystemTime> {
+    let mut all = BTreeMap::new();
+
+    for entry in fs::read_dir(folder).unwrap().map(|e| e.unwrap()) {
+        if entry.file_type().unwrap().is_dir() {
+            all.extend(files(&entry.path()));
+        } else {
+            all.insert(entry.path(), entry.metadata().unwrap().modified().unwrap());
+        }
+    }
+
+    all
+}
+
+/// The crates that were built, and what `rustdoc` said about them.
+fn built(tool: &Path) -> BTreeMap<PathBuf, SystemTime> {
+    let mut all = files(&tool.join("target/nozomi"));
+    all.retain(|path, _| {
+        path.extension().is_some_and(|e| e == "rlib") || path.parent().unwrap().ends_with("nozomi/docs")
+    });
+    all
+}
+
+#[test]
+fn a_tool_uses_the_crates_of_a_workspace() {
+    let team = team("workspace");
+    let tool = team.join("tool");
+    // Cargo reads this for the tool too, which is in a folder below.
+    let settings = "[build]\ntarget-dir = \"theirs\"\nbuild-dir = \"theirs\"\n\n[profile.release]\nopt-level = \"s\"\n";
+    write(&team, ".cargo/config.toml", settings);
+    let theirs = |team: &Path| {
+        let mut files = files(team);
+        files.retain(|path, _| !path.starts_with(&tool));
+        files
+    };
+    let before = theirs(&team);
+
+    // The paths start at `package.toml`, wherever the command runs.
+    assert_eq!(nozomi(&std::env::temp_dir(), &["run", tool.join("src/main.nz").to_str().unwrap()]), ok(PRINTED));
+    assert_eq!(printed(&tool), PRINTED);
+    assert_eq!(nozomi(&tool, &["check"]), ok(""));
+    assert_eq!(theirs(&team), before);
+    let _ = fs::remove_dir_all(team);
+}
+
+#[test]
+fn a_change_in_a_crate_is_seen_and_the_rest_is_kept() {
+    let team = team("change");
+    let tool = team.join("tool");
+    assert_eq!(printed(&tool), PRINTED);
+    let first = built(&tool);
+    assert!(first.keys().any(|path| path.ends_with("docs/money.json")), "{first:?}");
+    assert_eq!(nozomi(&tool, &["check"]), ok(""));
+    assert_eq!(nozomi(&tool, &["run"]), ok(PRINTED));
+    let unchanged = built(&tool);
+    let rlibs = |all: &BTreeMap<PathBuf, SystemTime>| {
+        all.clone().into_iter().filter(|(p, _)| p.extension().is_some_and(|e| e == "rlib")).collect::<Vec<_>>()
+    };
+    // The docs are read once more after a release build, which has crates of its own.
+    assert_eq!(rlibs(&unchanged), rlibs(&first));
+    assert_eq!(nozomi(&tool, &["check"]), ok(""));
+    assert_eq!(nozomi(&tool, &["run"]), ok(PRINTED));
+    assert_eq!(built(&tool), unchanged);
+
+    // `store` uses it too, and `numbers` doesn't.
+    let money = fs::read_to_string(team.join("crates/money/src/lib.rs")).unwrap();
+    write(&team, "crates/money/src/lib.rs", &money.replace("cents / 100", "cents / 10"));
+    assert_eq!(printed(&tool), "300 EUR 42 1.4.0\n");
+    let numbers = |all: &BTreeMap<PathBuf, SystemTime>| {
+        let mut rlibs = rlibs(all);
+        rlibs.retain(|(p, _)| p.file_name().unwrap().to_string_lossy().starts_with("libnumbers"));
+        rlibs
+    };
+    assert_eq!(numbers(&built(&tool)), numbers(&first));
+
+    // A name that is gone is an error at once.
+    write(&team, "crates/numbers/src/lib.rs", "pub fn last() -> u32 { 7 }\n");
+
+    for command in ["check", "run", "build"] {
+        let (worked, said) = nozomi(&tool, &[command]);
+        assert!(!worked && said.contains("src/main.nz:8:") && said.contains("next"), "{command}: {said}");
+    }
+
+    let main = fs::read_to_string(tool.join("src/main.nz")).unwrap();
+    write(&tool, "src/main.nz", &main.replace("numbers.next", "numbers.last"));
+    write(&team, "Cargo.toml", &TEAM[0].1.replace("1.4.0", "1.5.0"));
+    assert_eq!(printed(&tool), "300 EUR 7 1.5.0\n");
+    let _ = fs::remove_dir_all(team);
+}
+
+/// The first line of the error, and the help.
+fn problem(tool: &Path, listed: &str, used: &str) -> [String; 2] {
+    write(tool, "package.toml", &format!("[package]\nname = \"tool\"\n\n[rust]\n{listed}\n"));
+    write(tool, "src/main.nz", &format!("use Rust.{used}\n\nlet main () = print \"hi\"\n"));
+    let (worked, said) = nozomi(tool, &["check"]);
+    assert!(!worked, "{listed} worked: {said}");
+    let line = |start: &str| said.lines().find_map(|l| l.trim().strip_prefix(start)).unwrap_or(&said).to_string();
+    [line("error[rust-crate]: "), line("= help: ")]
+}
+
+#[test]
+fn a_wrong_folder_is_an_error() {
+    let team = team("wrong");
+    let tool = team.join("tool");
+    fs::create_dir(team.join("empty")).unwrap();
+    let start = "the path starts at the folder of `package.toml`";
+    let wrong = [
+        (
+            "money = { path = \"../crates/monney\" }",
+            "money.Money",
+            ["there is no folder `../crates/monney`, which `[rust]` gives for the crate `money`", start],
+        ),
+        (
+            "[rust.money]\npath = \"../empty\"",
+            "money.Money",
+            ["there is no `Cargo.toml` in `../empty`, which `[rust]` gives for the crate `money`", start],
+        ),
+        (
+            "money = { path = \"..\" }",
+            "money.Money",
+            [
+                "`..`, which `[rust]` gives for the crate `money`, is a whole Cargo workspace",
+                "give the folder of one of its crates",
+            ],
+        ),
+        (
+            "cash = { path = \"../crates/money\" }",
+            "cash.Money",
+            [
+                "the crate in `../crates/money` is called `money`, and not `cash`",
+                "write `money = { path = \"../crates/money\" }`, and `use Rust.money`",
+            ],
+        ),
+        (
+            "my_store = { path = \"../crates/store\" }",
+            "my_store.Store",
+            [
+                "the crate in `../crates/store` is called `my-store`, and not `my_store`",
+                "write `my-store = { path = \"../crates/store\" }`, and `use Rust.my_store`",
+            ],
+        ),
+        (
+            "server = { path = \"../crates/server\" }",
+            "server.run",
+            [
+                "the crate `server` in `../crates/server` is a program, and has no library that others can use",
+                "move what others need to its `src/lib.rs`",
+            ],
+        ),
+    ];
+
+    for (listed, used, expected) in wrong {
+        assert_eq!(problem(&tool, listed, used), expected, "{listed}");
+    }
+
+    // Another name is fine when it is said.
+    write(&tool, "package.toml", "[rust]\ncash = { package = \"money\", path = \"../crates/money\" }\n");
+    write(&tool, "src/main.nz", "use Rust.cash.Money\n\nlet main () = print Money { cents: 5 }.cents\n");
+    assert_eq!(nozomi(&tool, &["run"]), ok("5\n"));
+    let _ = fs::remove_dir_all(team);
+}
+
+/// `rustup` would take another Rust in the folder of the team than where the command
+/// runs, and `rustc` can't use the crates of another version.
+#[test]
+fn one_rust_builds_the_program_and_its_crates() {
+    let team = team("toolchain");
+    write(&team, "rust-toolchain.toml", "[toolchain]\nchannel = \"nozomi-has-no-such-rust\"\n");
+    let main = team.join("tool/src/main.nz");
+    assert_eq!(nozomi(&std::env::temp_dir(), &["run", main.to_str().unwrap()]), ok(PRINTED));
+    let _ = fs::remove_dir_all(team);
+}
+
+#[test]
+fn the_example_works() {
+    let shop = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/shop").canonicalize().unwrap();
+    let copy = std::env::temp_dir().join(format!("nozomi-own-crates-{}-shop", std::process::id()));
+    let _ = fs::remove_dir_all(&copy);
+
+    // Someone may have built it.
+    for path in files(&shop).into_keys().filter(|path| !path.iter().any(|part| part == "target")) {
+        let path = path.strip_prefix(&shop).unwrap();
+        write(&copy, path.to_str().unwrap(), &fs::read_to_string(shop.join(path)).unwrap());
+    }
+
+    let report = copy.join("report");
+    let all = fs::read_to_string(shop.join("report/src/main.out")).unwrap();
+    assert_eq!(nozomi(&report, &["run", "../orders.txt"]), ok(&all));
+    assert_eq!(nozomi(&report, &["build"]), ok("built target/release/report\n"));
+    assert_eq!(run("target/release/report", &report, &["../orders.txt"]), ok(&all));
+    let late = "dee    €79.99  sent 12 days ago\nto be paid: €0.00\n";
+    assert_eq!(nozomi(&report, &["run", "../orders.txt", "--late"]), ok(late));
+    write(&copy, "wrong.txt", "ada 12\n");
+    let wrong = "error: `ada 12` isn't an order\n".to_string();
+    assert_eq!(nozomi(&report, &["run", "../wrong.txt"]), (false, wrong));
+    assert_eq!(nozomi(&report, &["lint", "--pedantic"]), ok(""));
+    let lock = |folder: &Path| fs::read_to_string(folder.join("report/package.lock")).unwrap();
+    assert_eq!(lock(&copy), lock(&shop));
+    let _ = fs::remove_dir_all(copy);
+}

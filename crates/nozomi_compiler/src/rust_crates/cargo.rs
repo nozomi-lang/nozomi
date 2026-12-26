@@ -1,14 +1,15 @@
 //! `package.toml`, and the runs of Cargo that build a program's Rust crates
 //! and describe them.
 
-use super::Libraries;
+use super::{Libraries, Problem};
 use crate::json::{parse, Json};
 use crate::packages::{lock_of_cargo, shown, with_cargo, without_comment};
 use crate::release;
 use crate::toolchain::{find, missing_linker, Needs, Rust};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Output;
+use std::process::{Command, Output};
+use std::time::UNIX_EPOCH;
 
 /// What a program needs its crates for, which decides how Cargo compiles them.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -42,16 +43,18 @@ pub struct Package {
     macros: HashMap<String, Vec<String>>,
 }
 
+/// What a manifest has in its `[package]`.
+fn in_package(manifest: &str, key: &str) -> Option<Json> {
+    let lines = manifest.lines().map(str::trim);
+    let table = lines.skip_while(|l| *l != "[package]").skip(1).take_while(|l| !l.starts_with('['));
+    let value = table.filter_map(|l| l.split_once('=')).find(|(k, _)| k.trim() == key)?.1.trim();
+    // A text and a list of texts are the same in JSON, which has no comments.
+    parse(value).or_else(|| value.match_indices('#').find_map(|(i, _)| parse(value[..i].trim())))
+}
+
 /// The variables that Cargo sets for the package.
 fn about(manifest: &str) -> Vec<(String, String)> {
-    let lines = manifest.lines().map(str::trim);
-    let table: Vec<_> = lines.skip_while(|l| *l != "[package]").skip(1).take_while(|l| !l.starts_with('[')).collect();
-    let value = |key: &str| {
-        let mut values = table.iter().filter_map(|l| l.split_once('='));
-        let value = values.find(|(k, _)| k.trim() == key)?.1.trim();
-        // A text and a list of texts are the same in JSON, which has no comments.
-        parse(value).or_else(|| value.match_indices('#').find_map(|(i, _)| parse(value[..i].trim())))
-    };
+    let value = |key: &str| in_package(manifest, key);
     let text = |key: &str| value(key)?.str().map(String::from);
     let authors: Vec<_> =
         value("authors").iter().flat_map(Json::items).filter_map(Json::str).map(String::from).collect();
@@ -74,21 +77,34 @@ pub fn find_manifest(program: &Path) -> Option<PathBuf> {
 impl Package {
     /// Build the crates that `manifest` lists, and those of the packages that the
     /// program uses: their folders, and what is in their `package.toml`.
-    pub fn build(manifest: PathBuf, others: &[(PathBuf, String)], crates_for: &CratesFor) -> Result<Package, String> {
+    pub fn build(manifest: PathBuf, others: &[(PathBuf, String)], crates_for: &CratesFor) -> Result<Package, Problem> {
+        let failed = |e: String| {
+            (format!("Cargo can't build the Rust crates:\n{e}"), Some("see `[rust]` in `package.toml`".to_string()))
+        };
+        let text = std::fs::read_to_string(&manifest)
+            .map_err(|e| failed(format!("cannot read `{}`: {e}", manifest.display())))?;
+        let root = manifest.parent().unwrap_or(Path::new(""));
+        let crates = all_crates(&text, root, others).map_err(failed)?;
+
+        match crates.iter().find_map(Listed::problem) {
+            Some(problem) => Err(problem),
+            None => Package::build_listed(&text, root, &crates, crates_for).map_err(failed),
+        }
+    }
+
+    fn build_listed(text: &str, root: &Path, crates: &[Listed], crates_for: &CratesFor) -> Result<Package, String> {
         let rust = rust()?;
         let version = &rust.version;
-        let text =
-            std::fs::read_to_string(&manifest).map_err(|e| format!("cannot read `{}`: {e}", manifest.display()))?;
-        let root = manifest.parent().unwrap_or(Path::new("")).to_path_buf();
         let dir = root.join("target/nozomi");
-        let (table, local) = rust_table(&text, &root, others)?;
+        let table = cargo_table(crates);
+        let local = crates.iter().any(|c| c.folder.is_some());
         std::fs::create_dir_all(&dir).map_err(|e| format!("cannot make `{}`: {e}", dir.display()))?;
         let held = std::fs::File::create(dir.join("lock")).and_then(|f| f.lock().map(|_| f));
         let _lock = held.map_err(|e| format!("cannot lock `{}`: {e}", dir.display()))?;
         let mut package = Package {
             _lock,
             dir,
-            libraries: Libraries { package: about(&text), ..Libraries::default() },
+            libraries: Libraries { package: about(text), ..Libraries::default() },
             stamp: String::new(),
             ids: vec![],
             own_names: HashMap::new(),
@@ -159,14 +175,27 @@ impl Package {
     }
 
     fn cargo(&self, how: &How) -> Result<String, String> {
-        let mut cargo = rust()?.cargo();
-        cargo.args(&how.args).current_dir(&self.dir).env_remove("CARGO_TARGET_DIR");
+        let mut cargo = self.cargo_into("target")?;
+        cargo.args(&how.args);
 
         if let Some(flags) = &how.flags {
             cargo.env("RUSTFLAGS", flags);
         }
 
         output(cargo.output()).map_err(|e| missing_linker().unwrap_or(e))
+    }
+
+    /// The Cargo that writes to this folder of ours only. It also reads the settings in
+    /// a `.cargo` above it, and those of a team's workspace are for the team's own builds.
+    fn cargo_into(&self, target: &str) -> Result<Command, String> {
+        let mut cargo = rust()?.same_cargo()?;
+        // Not as variables: a build script that starts another Cargo would get them too.
+        cargo.current_dir(&self.dir).env_remove("CARGO_TARGET_DIR");
+        cargo.args(["--config", &format!("build.target-dir='{target}'")]);
+        cargo.args(["--config", &format!("build.build-dir='{target}'")]);
+        // `read_build` knows the crates of the program by this.
+        cargo.args(["--config", "profile.release.opt-level=3"]);
+        Ok(cargo)
     }
 
     /// The names the program's crates have in code, and their packages.
@@ -281,23 +310,24 @@ impl Package {
         let local = id.starts_with("path+");
         let kept = self.dir.join("docs").join(format!("{name}.json"));
         let stamp = self.dir.join("docs").join(format!("{name}.txt"));
-        let rust = rust()?;
-        let built = format!("{}\n{id}\n{}", rust.version, self.stamp);
+        // Of one in a folder that is only macros, or that another crate shows as its own,
+        // there is no such file: then `rustdoc` has to look.
+        let written = local.then(|| self.written(name));
+        let built =
+            format!("{}\n{id}\n{}{}", rust()?.version, self.stamp, written.clone().flatten().unwrap_or_default());
 
-        if !local && std::fs::read_to_string(&stamp).is_ok_and(|s| s == built) {
+        if written != Some(None) && std::fs::read_to_string(&stamp).is_ok_and(|s| s == built) {
             if let Ok(text) = std::fs::read_to_string(&kept) {
                 return Ok(text);
             }
         }
 
-        let out = rust
-            .cargo()
-            .args(["rustdoc", "--quiet", "--lib", "--target-dir", "target/docs", "-p", id])
+        let out = self
+            .cargo_into("target/docs")?
+            .args(["rustdoc", "--quiet", "--lib", "-p", id])
             .args(["--", "-Zunstable-options", "--output-format=json", "--cap-lints=allow"])
             // `rustdoc` can only write JSON when unstable options are allowed.
             .env("RUSTC_BOOTSTRAP", "1")
-            .env_remove("CARGO_TARGET_DIR")
-            .current_dir(&self.dir)
             .output();
         output(out)?;
         let own = self.own_names.get(id).map_or(name, |n| n.as_str());
@@ -307,6 +337,14 @@ impl Package {
         let _ = std::fs::create_dir_all(self.dir.join("docs"));
         let _ = std::fs::write(&kept, &text).and_then(|_| std::fs::write(&stamp, built));
         Ok(text)
+    }
+
+    /// When Cargo wrote a crate of the program, which it does again when anything in it
+    /// changed.
+    fn written(&self, name: &str) -> Option<String> {
+        let (_, file) = self.libraries.crates.iter().find(|(n, _)| n == name)?;
+        let time = file.metadata().ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+        Some(format!("\n{} {}", file.display(), time.as_nanos()))
     }
 }
 
@@ -458,20 +496,13 @@ pub fn rust() -> Result<Rust, String> {
     find(Needs::Crates)
 }
 
-/// The `[rust]` tables of a program and of the packages it uses as Cargo's
-/// `[dependencies]`, and whether they name a crate in a folder.
-///
-/// What goes under `[dependencies]` in a `Cargo.toml` goes under `[rust]`.
-fn rust_table(text: &str, root: &Path, others: &[(PathBuf, String)]) -> Result<(String, bool), String> {
-    let (own, mut local) = crates_of(text, root);
+/// The crates that a program and the packages it uses have under `[rust]`.
+fn all_crates(text: &str, root: &Path, others: &[(PathBuf, String)]) -> Result<Vec<Listed>, String> {
     // Each crate, and the package that lists it.
-    let mut all: Vec<(Listed, Option<&Path>)> = own.into_iter().map(|c| (c, None)).collect();
+    let mut all: Vec<(Listed, Option<&Path>)> = crates_of(text, root).into_iter().map(|c| (c, None)).collect();
 
     for (folder, text) in others {
-        let (crates, is_local) = crates_of(text, folder);
-        local |= is_local;
-
-        for c in crates {
+        for c in crates_of(text, folder) {
             match all.iter().find(|(other, _)| other.name == c.name) {
                 // The program decides for all of them.
                 Some((_, None)) => {}
@@ -492,8 +523,13 @@ fn rust_table(text: &str, root: &Path, others: &[(PathBuf, String)]) -> Result<(
 
     // What is on one line belongs to the table above it.
     all.sort_by_key(|(c, _)| c.is_table);
-    let lines = all.iter().flat_map(|(c, _)| &c.lines).map(|line| format!("{line}\n"));
-    Ok((format!("[dependencies]\n{}", lines.collect::<String>()), local))
+    Ok(all.into_iter().map(|(c, _)| c).collect())
+}
+
+/// What goes under `[dependencies]` in a `Cargo.toml` goes under `[rust]`.
+fn cargo_table(crates: &[Listed]) -> String {
+    let lines = crates.iter().flat_map(|c| &c.lines).map(|line| format!("{line}\n"));
+    format!("[dependencies]\n{}", lines.collect::<String>())
 }
 
 /// What a `package.toml` says about one Rust crate.
@@ -502,11 +538,57 @@ struct Listed {
     /// `[rust.regex]`, and not `regex = "1"`.
     is_table: bool,
     lines: Vec<String>,
+    /// `../my-crate`, as it is written there, and where that is.
+    folder: Option<(String, PathBuf)>,
 }
 
-fn crates_of(text: &str, root: &Path) -> (Vec<Listed>, bool) {
+impl Listed {
+    /// What is wrong with the folder it is in. Cargo would say it with the path of a
+    /// `Cargo.toml` that nobody wrote.
+    fn problem(&self) -> Option<Problem> {
+        let (written, folder) = self.folder.as_ref()?;
+        let name = &self.name;
+        let given = format!("which `[rust]` gives for the crate `{name}`");
+        let problem = |message: String, help: &str| Some((message, Some(help.to_string())));
+        let start = "the path starts at the folder of `package.toml`";
+
+        if !folder.is_dir() {
+            return problem(format!("there is no folder `{written}`, {given}"), start);
+        }
+
+        let Ok(manifest) = std::fs::read_to_string(folder.join("Cargo.toml")) else {
+            return problem(format!("there is no `Cargo.toml` in `{written}`, {given}"), start);
+        };
+        let has = |table: &str| manifest.lines().any(|line| without_comment(line).trim() == table);
+
+        if has("[workspace]") && !has("[package]") {
+            let message = format!("`{written}`, {given}, is a whole Cargo workspace");
+            return problem(message, "give the folder of one of its crates");
+        }
+
+        let own = in_package(&manifest, "name")?.str()?.to_string();
+        let package = self.lines.iter().find_map(|line| Some(line[text_value(line, "package")?].to_string()));
+        let wanted = package.as_ref().unwrap_or(name);
+
+        if own != *wanted {
+            let message = format!("the crate in `{written}` is called `{own}`, and not `{wanted}`");
+            let in_code = own.replace('-', "_");
+            return problem(message, &format!("write `{own} = {{ path = \"{written}\" }}`, and `use Rust.{in_code}`"));
+        }
+
+        if !has("[lib]") && !folder.join("src/lib.rs").is_file() {
+            let message =
+                format!("the crate `{own}` in `{written}` is a program, and has no library that others can use");
+            return problem(message, "move what others need to its `src/lib.rs`");
+        }
+
+        None
+    }
+}
+
+fn crates_of(text: &str, root: &Path) -> Vec<Listed> {
     let mut all: Vec<Listed> = Vec::new();
-    let (mut inside, mut local, mut open) = (false, false, 0);
+    let (mut inside, mut open) = (false, 0);
 
     for line in text.lines() {
         let line = without_comment(line).trim_end();
@@ -518,7 +600,7 @@ fn crates_of(text: &str, root: &Path) -> (Vec<Listed>, bool) {
 
             if let Some(name) = header.strip_prefix("rust.") {
                 let lines = vec![format!("[dependencies.{name}]")];
-                all.push(Listed { name: name.trim_matches('"').into(), is_table: true, lines });
+                all.push(Listed { name: name.trim_matches('"').into(), is_table: true, lines, folder: None });
             }
 
             continue;
@@ -529,40 +611,43 @@ fn crates_of(text: &str, root: &Path) -> (Vec<Listed>, bool) {
         }
 
         // A folder is given from where `package.toml` is.
-        let line = match path_value(line) {
+        let (line, folder) = match text_value(line, "path") {
             Some(at) => {
-                local = true;
-                format!("{}{}{}", &line[..at.start], root.join(&line[at.clone()]).display(), &line[at.end..])
+                let (written, folder) = (line[at.clone()].to_string(), root.join(&line[at.clone()]));
+                let line = format!("{}{}{}", &line[..at.start], folder.display(), &line[at.end..]);
+                (line, Some((written, folder)))
             }
-            None => line.to_string(),
+            None => (line.to_string(), None),
         };
 
         let count = |c: char| line.matches(c).count() as isize;
         let is_more = open > 0 || all.last().is_some_and(|c| c.is_table);
         open += count('[') + count('{') - count(']') - count('}');
 
-        match all.last_mut().filter(|_| is_more) {
-            Some(c) => c.lines.push(line),
+        let at = match all.len().checked_sub(1).filter(|_| is_more) {
+            Some(last) => last,
             None => {
                 let name = line.split(['=', '.']).next().unwrap_or("").trim().trim_matches('"').to_string();
-
-                match all.iter_mut().find(|c| c.name == name) {
-                    // `regex.version = "1"`, and then another of its keys.
-                    Some(c) => c.lines.push(line),
-                    None => all.push(Listed { name, is_table: false, lines: vec![line] }),
-                }
+                // `regex.version = "1"`, and then another of its keys.
+                let known = all.iter().position(|c| c.name == name);
+                known.unwrap_or_else(|| {
+                    all.push(Listed { name, is_table: false, lines: vec![], folder: None });
+                    all.len() - 1
+                })
             }
-        }
+        };
+        all[at].lines.push(line);
+        all[at].folder = all[at].folder.take().or(folder);
     }
 
-    (all, local)
+    all
 }
 
-/// Where the text of `path = "…"` is in a line.
-fn path_value(line: &str) -> Option<std::ops::Range<usize>> {
-    for (i, _) in line.match_indices("path") {
+/// Where the text of `path = "…"` is in a line, for the key `path`.
+fn text_value(line: &str, key: &str) -> Option<std::ops::Range<usize>> {
+    for (i, _) in line.match_indices(key) {
         let starts_word = !line[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-');
-        let rest = line[i + 4..].trim_start();
+        let rest = line[i + key.len()..].trim_start();
         let Some(rest) = rest.strip_prefix('=').map(str::trim_start).filter(|_| starts_word) else { continue };
         let Some(value) = rest.strip_prefix(['"', '\'']) else { continue };
         let quote = rest.as_bytes()[0] as char;
@@ -576,6 +661,12 @@ fn path_value(line: &str) -> Option<std::ops::Range<usize>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What Cargo gets, and whether a crate is in a folder.
+    fn rust_table(text: &str, root: &Path, others: &[(PathBuf, String)]) -> Result<(String, bool), String> {
+        let crates = all_crates(text, root, others)?;
+        Ok((cargo_table(&crates), crates.iter().any(|c| c.folder.is_some())))
+    }
 
     #[test]
     fn a_program_knows_its_package() {
