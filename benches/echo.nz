@@ -1,6 +1,7 @@
 /// 50 connections on this computer, which each send 64 bytes and get them back.
 let async echo (socket: Net.TcpStream) : Result<(), Net.Error> =
   let mut buffer = []
+
   while true
     let bytes = try await socket.read &mut buffer
     return Ok () if bytes.is_empty
@@ -10,6 +11,7 @@ let async serve (listener: &Net.TcpListener) (count: u32) : Result<(), Net.Error
   await Task.scope fun tasks ->
     for _ in 0..count
       tasks.spawn (echo (try await listener.accept))
+
     Ok ()
 
 let async ask (address: &String) (rounds: usize) : Result<usize, Net.Error> =
@@ -17,23 +19,28 @@ let async ask (address: &String) (rounds: usize) : Result<usize, Net.Error> =
   let message: Vector<u8> = Vector.filled 64 7
   let mut buffer = []
   let mut total: usize = 0
+
   for _ in 0..rounds
     try await socket.write message
     let mut left = message.len
+
     while left > 0
       let bytes = try await socket.read &mut buffer
       left -= bytes.len
       total += bytes.len
+
   Ok total
 
 let async main () =
   let count: u32 = 50
   let listener = Net.listen "127.0.0.1:0" |> .unwrap
   let address = listener.address
-  let clients = (0..count).map (fun _ -> ask &address 400) |> .collect
-  let (served, totals) = await join (serve &listener count) (join_all clients)
+  let clients = (0..count).map (fun _ -> ask address 400) |> .collect
+  let (served, totals) = await join (serve listener count) (join_all clients)
   served.unwrap
   let mut sum: usize = 0
+
   for total in move totals
     sum += total.unwrap
+
   print sum

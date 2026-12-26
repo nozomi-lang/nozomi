@@ -10,34 +10,46 @@ impl World
     let left = if x > 0 then x - 1 else 0
     let bottom = self.height.min (y + 2)
     let right = self.width.min (x + 2)
+
     for row in top..bottom
       for col in left..right
         continue if row == y && col == x
         if self.cells[row][col] then count += 1
+
     count
 
   let step &mut self =
     let mut next = self.cells.clone
+
     for y in 0..self.height
       for x in 0..self.width
         let n = self.neighbors y x
         next[y][x] = n == 3 || (self.cells[y][x] && n == 2)
+
     self.cells = next
 
 let main () =
   let size: usize = 800
   let mut cells = []
+
   for y in 0..size
     let mut row = []
+
     for x in 0..size
       row.push ((x * 17 + y * 31 + x * y) % 7 < 3)
+
     cells.push row
+
   let mut world = World { width: size, height: size, cells }
   let steps: usize = 5
+
   for _ in 0..steps
     world.step
+
   let mut total: usize = 0
+
   for row in world.cells
     for cell in row
       if cell then total += 1
+
   print total

@@ -4,19 +4,26 @@ use Nozomi.List
 let main () =
   let mut state: u64 = 42
   let mut list: List<u64> = List.new
+
   for _ in 0..1000000
     state = state *% 6364136223846793005 +% 1442695040888963407
     list.push_back (state >> 40)
+
   let mut sum: u64 = 0
+
   for round in 2..7
     let mut at = list.cursor
+
     while true
       let Some n = at.advance else break
       let n = *n
+
       if n % 7 == round then
         _ = at.remove
       else if n % 11 == round then
         at.insert (n / 2)
+
     for n in list
       sum = sum +% n * round
+
   print "#{list.len} #{sum}"

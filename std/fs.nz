@@ -17,6 +17,7 @@ let read_dir path =
   let mut found = try Intrinsics.fs_read_dir path
   found.sort
   let mut entries = []
+
   for (name, kind) in move found
     entries.push Entry {
       path: Path.join path name,
@@ -25,6 +26,7 @@ let read_dir path =
       is_dir: kind == FOLDER,
       is_link: kind == LINK,
     }
+
   Ok entries
 
 let mkdir_all path = Intrinsics.fs_mkdir_all path

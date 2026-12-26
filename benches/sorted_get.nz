@@ -6,13 +6,17 @@ let main () =
   let mut state: u64 = 42
   let mut keys: Vector<u64> = []
   let mut map: SortedMap<u64, u64> = SortedMap.new
+
   for i in 0..size
     state = (state *% 6364136223846793005) +% 1442695040888963407
     keys.push (state >> 20)
     _ = map.insert (state >> 20) (u64.from i)
+
   let mut sum: u64 = 0
+
   for _ in 0..rounds
     for key in keys
       if let Some value = map.get key then sum += value
       if let Some (_, value) = map.after key then sum += value
+
   print sum

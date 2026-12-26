@@ -15,11 +15,13 @@ impl Texts
   /// in one byte, keep full positions from there on.
   let finish_push &mut self =
     let end = (u32.try_from self.text.len).expect "too much text"
+
     if self.wide.is_empty then
       let i = self.ends.len
       if i % GROUP == 0 then self.bases.push end
       let distance = end - self.bases[i / GROUP]
       if distance <= 255 then return self.ends.push (u8.truncate_from distance)
+
     self.wide.push end
 
   let push &mut self (word: &String) =

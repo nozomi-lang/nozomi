@@ -3,8 +3,10 @@
 impl<K: Eq + Hash> Map<K, V>
   let to_vector &self =
     let mut pairs = []
+
     for (key, value) in self
       pairs.push (key.clone, value.clone)
+
     pairs
 
   let clear &mut self =
@@ -12,9 +14,11 @@ impl<K: Eq + Hash> Map<K, V>
 
   let retain &mut self (test: &K -> &V -> bool) =
     let mut kept = Map.new
+
     for (key, value) in self
       if test key value then
         kept[key.clone] = value.clone
+
     self = kept
 
 impl<K: Eq + Hash, V: Ord> Map<K, V>

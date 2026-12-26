@@ -3,12 +3,16 @@ let main () =
   let (steps, size): (usize, usize) = (1000000, 1000)
   let mut state: u64 = 42
   let mut keys: Vector<u64> = []
+
   for _ in 0..steps
     state = (state *% 6364136223846793005) +% 1442695040888963407
     keys.push (state >> 20)
+
   let mut map: Map<u64, usize> = Map.new
   let mut sum: usize = 0
+
   for i in 0..steps
     _ = map.insert keys[i] i
     if i >= size then sum += (map.remove keys[i - size]).unwrap_or 0
+
   print "#{sum} #{map.len}"

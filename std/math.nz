@@ -1,10 +1,12 @@
 let gcd a b =
   let mut a = a
   let mut b = b
+
   while b != 0
     let rest = a % b
     a = b
     b = rest
+
   a
 
 let lcm a b =

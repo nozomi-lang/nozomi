@@ -7,13 +7,17 @@ let main () =
   let mut state: u64 = 42
   let mut queue: SortedMap<u64, u64> = SortedMap.new
   let mut sum: u64 = 0
+
   for i in 0..steps
     state = (state *% 6364136223846793005) +% 1442695040888963407
     _ = queue.insert (i * 1000 + (state >> 40)) i
+
     if i >= size then
       if let Some (time, value) = queue.pop_first then
         sum = sum +% (time + value)
         _ = queue.insert (time + (state >> 41)) value
+
       if let Some value = queue.remove (i * 1000) then sum += value
       if let Some (time, value) = queue.pop_first then sum = sum +% (time *% value)
+
   print "#{sum} #{queue.len}"

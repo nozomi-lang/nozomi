@@ -4,8 +4,10 @@ use Rust.regex.Regex
 let find_ids (text: &String) : Result<Vector<String>, Error> =
   let pattern = try Regex.new r"id=(\d+)"
   let mut ids = Vector.new
+
   for found in pattern.captures_iter text
     if let Some id = found.get 1 then ids.push id.as_str
+
   Ok ids
 
 let main () =

@@ -2,21 +2,27 @@
 /// Finds every TODO in the files under a folder.
 let main folder =
   let count = try search folder
+
   print "#{count} left to do"
 
 let search (folder: &String) : Result<u32, Io.Error> =
   let mut count = 0
+
   for entry in try Fs.read_dir folder
     if entry.is_dir then count += try search entry.path
     if entry.is_file then count += show_todos entry.path
+
   Ok count
 
 let show_todos path =
   // A picture isn't text, so it has none.
   let Ok text = Fs.read path else return 0
   let mut count = 0
+
   for (i, line) in text.lines.enumerate
     let Some (_, todo) = line.split_once "TODO: " else continue
+
     print "#{path}:#{i + 1}: #{todo}"
     count += 1
+
   count

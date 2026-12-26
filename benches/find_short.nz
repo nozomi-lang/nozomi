@@ -2,11 +2,15 @@
 let main () =
   let (rounds, size): (u32, u32) = (20, 100000)
   let mut lines: Vector<String> = []
+
   for i in 0..size
     lines.push (if i % 3 == 0 then "#{i} error: disk full" else "#{i} request served in #{i % 97} ms")
+
   let mut sum: usize = 0
+
   for _ in 0..rounds
     for line in lines
       if line.contains "error" then sum += 1
       sum += (line.find " ms").unwrap_or 0
+
   print sum

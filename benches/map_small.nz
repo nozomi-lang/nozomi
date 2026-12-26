@@ -2,10 +2,14 @@
 let main () =
   let (rounds, size): (u64, u64) = (400000, 8)
   let mut sum: u64 = 0
+
   for round in 0..rounds
     let mut map: Map<u64, u64> = Map.new
+
     for i in 0..size
       _ = map.insert (round + i * 977) i
+
     for i in 0..size
       sum += (map.get (round + i * 977)).unwrap_or 0
+
   print sum

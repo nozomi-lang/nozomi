@@ -3,10 +3,14 @@ let main () =
   let (rounds, size): (u32, u32) = (40, 100000)
   let mut state: u64 = 42
   let mut total: usize = 0
+
   for _ in 0..rounds
     let mut map: Map<u64, u64> = Map.new
+
     for i in 0..size
       state = (state *% 6364136223846793005) +% 1442695040888963407
       _ = map.insert (state >> 20) (u64.from i)
+
     total += map.len
+
   print total

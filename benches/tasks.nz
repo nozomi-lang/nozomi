@@ -9,8 +9,11 @@ let async double (n: u64) : u64 = n * 2
 let async main () =
   let mut sum: u64 = 0
   let tasks: u64 = 20000
+
   for round in 0..10
     let works = (0..tasks).map (fun n -> work (n + round)) |> .collect
+
     for result in await join_all works
       sum += result
+
   print sum

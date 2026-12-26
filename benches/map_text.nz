@@ -5,16 +5,22 @@ let main () =
   let mut keys: Vector<String> = []
   let mut others: Vector<String> = []
   let mut map: Map<String, u32> = Map.new
+
   for i in 0..size
     let n = (i *% 2654435761) % 1000003
     keys.push "user-#{n}"
     others.push "guest-#{n}"
+
   for i in 0..size
     _ = map.insert keys[usize.from i].clone i
+
   let mut sum: usize = 0
+
   for _ in 0..rounds
     for key in keys
       if let Some value = map.get key then sum += usize.from value
+
     for key in others
       if map.contains_key key then sum += 1
+
   print "#{sum} #{map.len}"

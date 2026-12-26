@@ -2,11 +2,16 @@
 let main path =
   let text = try Fs.read path
   let mut counts: Map<String, u32> = Map.new
+
   for word in text.lower.words
     counts[word] += 1
+
   let mut pairs = Vector.new
+
   for (word, n) in move counts
     pairs.push (u32.MAX - n, word, n)
+
   pairs.sort
+
   for (_, word, n) in pairs.take 10
     print "#{n:>7}  #{word}"

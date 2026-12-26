@@ -13,8 +13,10 @@ impl Rng
     let mut rng = Self { a: (s % M1, 12345, 12345), b: (s % M2, 12345, 12345) }
     // Seeds close to each other start out alike, so skip ahead.
     let warm_up: u32 = 16
+
     for _ in 0..warm_up
       drop rng.next
+
     rng
 
   /// A whole number from 0 up to, but not including, `M1`.
@@ -32,8 +34,10 @@ impl Rng
     // Numbers past the last full round would favour the small ones.
     let rounds = M1 - M1 % limit
     let mut n = self.next
+
     while n >= rounds
       n = self.next
+
     usize.from (n % limit)
 
   let float &mut self = (f64.from self.next) / (f64.from M1)
@@ -45,6 +49,7 @@ impl Rng
 
   let shuffle &mut self items =
     let mut left = items.len
+
     while left > 1
       let i = self.below left
       left -= 1

@@ -3,8 +3,10 @@ let main () =
   let size: u32 = 300000
   let mut state: u64 = 42
   let mut names: Vector<String> = []
+
   for _ in 0..size
     state = (state *% 6364136223846793005) +% 1442695040888963407
     names.push "name #{(state >> 20) % 1000000}"
+
   names.sort
   print "#{names[0]} #{names[150000]}"

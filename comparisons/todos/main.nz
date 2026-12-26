@@ -5,17 +5,21 @@ let main (folder: String) ~(word = "TODO") =
 
 let search folder mark : Result<u32, Io.Error> =
   let mut count = 0
+
   for entry in try Fs.read_dir folder
     if entry.is_dir then count += try search entry.path mark
     if entry.is_file then count += show entry.path mark
+
   Ok count
 
 let show path mark : u32 =
   // A picture isn't text, so it has none.
   let Ok text = Fs.read path else return 0
   let mut count = 0
+
   for (i, line) in text.lines.enumerate
     let Some (_, todo) = line.split_once mark else continue
     print "#{path}:#{i + 1}: #{todo}"
     count += 1
+
   count

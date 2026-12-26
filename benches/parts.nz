@@ -5,19 +5,25 @@ let largest (xs: &Vector<i64>) : i64 =
   let half = xs.len / 2
   let (left, right) = (&xs[..half], &xs[half..])
   let (mut sum, mut before, mut after): (i64, i64, i64) = (0, i64.MIN, i64.MIN)
+
   for i in 0..half
     sum += left[half - 1 - i]
     before = before.max sum
+
   sum = 0
+
   for x in right
     sum += x
     after = after.max sum
+
   (largest left).max (largest right) |> .max (before + after)
 
 let main () =
   let mut state: u64 = 42
   let mut xs: Vector<i64> = []
+
   for _ in 0..2000000
     state = (state *% 6364136223846793005) +% 1442695040888963407
     xs.push (i64.truncate_from (state >> 40) % 2001 - 1000)
+
   print (largest xs)

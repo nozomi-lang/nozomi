@@ -16,9 +16,13 @@ let main path =
   let text = try Fs.read path
   let orders: Vector<Order> = try from_str text
   let mut totals: SortedMap<String, u32> = SortedMap.new
+
   for order in orders.filter .paid
     totals[order.customer] += order.cents
+
   let mut shown = Vector.new
+
   for (customer, cents) in totals
     shown.push (Total { customer: customer.clone, cents })
+
   print (try to_string_pretty shown)

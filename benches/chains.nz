@@ -3,12 +3,16 @@ let main () =
   let (size, rounds): (i64, u32) = (1000000, 30)
   let numbers: Vector<i64> = (0..size).map (_ + 0)
   let mut sum: i64 = 0
+
   for _ in 0..rounds
     sum += numbers.filter (_ % 3 == 0) |> .map (_ * 2) |> .sum
     sum += numbers.map (_ + 1) |> .zip numbers |> .map (fun (a, b) -> a * 3 - b) |> .filter (_ > 5) |> .sum
+
   let names = numbers.take 100000 |> .map (fun n -> "name #{n % 1000}")
   let mut letters: usize = 0
+
   for _ in 0..rounds
     letters += names.filter (fun n -> n.len > 6) |> .map .len |> .sum
     letters += names.filter (fun n -> n.ends_with "7") |> .enumerate |> .map (fun (i, n) -> i % n.len) |> .sum
+
   print "#{sum} #{letters}"

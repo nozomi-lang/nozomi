@@ -24,6 +24,7 @@ impl<T: Ord> Heap<T>
   /// Moves an item up to where it belongs.
   let rise &mut self (start: usize) =
     let mut i = start
+
     while i > 0
       let parent = (i - 1) / 2
       break if self.items[i] <= self.items[parent]
@@ -36,11 +37,15 @@ impl<T: Ord> Heap<T>
   let sink &mut self =
     let mut i = 0
     let mut child = 1
+
     while child < self.items.len
       let other = child + 1
+
       if other < self.items.len && self.items[other] > self.items[child] then
         child = other
+
       self.items.swap i child
       i = child
       child = 2 * i + 1
+
     self.rise i

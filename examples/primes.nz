@@ -1,15 +1,20 @@
 /// `par for` runs a loop on every core.
 let is_prime (n: u64) =
   return false if n < 2
-  let mut d = 2
-  while d * d <= n
-    return false if n % d == 0
-    d += 1
+
+  let mut divisor = 2
+
+  while divisor * divisor <= n
+    return false if n % divisor == 0
+    divisor += 1
+
   true
 
 let main () =
   let limit: u64 = 200000
   let found: Atomic<u32> = Atomic.new 0
+
   par for n in 0..limit
     if is_prime n then _ = found.fetch_add 1 .Relaxed
+
   print "#{found.load .Relaxed} primes below #{limit}"

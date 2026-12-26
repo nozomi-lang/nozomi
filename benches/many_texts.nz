@@ -2,9 +2,13 @@
 let main () =
   let count: u32 = 2_000_000
   let mut words: Vector<String> = []
+
   for i in 0..count
     words.push "word #{i % 1000}"
+
   let mut total: usize = 0
+
   for word in &words
     total += word.len
+
   print "#{total}"

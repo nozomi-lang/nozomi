@@ -4,14 +4,20 @@ use Nozomi.SortedMap
 let main () =
   let mut state: u64 = 42
   let mut keys: Vector<String> = []
+
   for _ in 0..200000
     state = (state *% 6364136223846793005) +% 1442695040888963407
     keys.push "user-#{state >> 24}"
+
   let mut map: SortedMap<String, u32> = SortedMap.new
+
   for key in keys
     _ = map.insert key.clone 1
+
   let mut sum: u32 = 0
+
   for _ in 0..3
     for key in keys
       if let Some count = map.get key then sum += count
+
   print "#{sum} #{map.len}"

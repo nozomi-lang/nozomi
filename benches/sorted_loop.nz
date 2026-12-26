@@ -5,16 +5,23 @@ let main () =
   let size: u64 = 100000
   let mut state: u64 = 42
   let mut map: SortedMap<u64, u64> = SortedMap.new
+
   for i in 0..size
     state = (state *% 6364136223846793005) +% 1442695040888963407
     _ = map.insert (state >> 20) i
+
   let mut sum: u64 = 0
+
   for _ in 0..100
     for (key, value) in map
       sum = sum +% (key || value)
+
   let step = (1 << 44) / size
+
   for i in 0..size
     let start = i * step
+
     for (key, _) in map.between start (start + 20 * step)
       sum = sum +% key
+
   print sum

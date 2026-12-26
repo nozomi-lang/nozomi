@@ -14,7 +14,9 @@ let main () =
   let rounds: u32 = 40
   let kept = grow 18
   let mut sum: u64 = 0
+
   for _ in 0..rounds
     let tree = grow 14
     sum += count tree
+
   print "#{sum} #{count kept}"

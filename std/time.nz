@@ -4,10 +4,12 @@ struct Duration deriving Copy, Eq, Ord
 impl Display for Duration
   let fmt &self =
     let units: Vector<(u64, String)> = [(1000000000, "s"), (1000000, "ms"), (1000, "us")]
+
     for (size, unit) in &units
       continue if self.nanos < size
       return "#{self.nanos / size}#{unit}" if self.nanos % size == 0
       return "#{(f64.from self.nanos) / (f64.from size):.2}#{unit}"
+
     "#{self.nanos}ns"
 
 impl Duration

@@ -31,8 +31,10 @@ impl List<T>
 
   let from (items: Vector<T>) : Self =
     let mut list = Self.new
+
     for item in move items
       list.push_back item
+
     list
 
   let len &self = self.count
@@ -49,6 +51,7 @@ impl List<T>
 
   let append &mut self (other: Self) =
     let mut other = other
+
     while true
       let Some item = other.pop_front else break
       self.push_back item
@@ -58,6 +61,7 @@ impl List<T>
 
   let item_at &self (place: usize) : &T? =
     let node = try self.nodes.get place
+
     match node.item with
       | Some item -> Some item
       | None -> None
@@ -73,9 +77,11 @@ impl List<T>
   let place_for &mut self (item: T) : usize =
     let node = Node { item: Some item, before: NOWHERE, after: NOWHERE }
     let place = self.free
+
     if place == NOWHERE then
       self.nodes.push node
       return self.nodes.len - 1
+
     self.free = self.nodes[place].after
     self.nodes[place] = node
     place
@@ -111,6 +117,7 @@ impl ListCursor<T>
     return None if self.at == NOWHERE
     let node = &mut self.list.nodes[self.at]
     self.next_place = node.after
+
     match &mut node.item with
       | Some item -> Some item
       | None -> None

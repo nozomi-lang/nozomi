@@ -2,11 +2,9 @@
 let main path ~(top = 3) =
   let text = try Fs.read path
   let mut counts: Map<String, u32> = Map.new
+
   for word in text.lower.words
     counts[word] += 1
-  let mut pairs = Vector.new
-  for (word, n) in move counts
-    pairs.push (word, n)
-  pairs.sort_by fun (_, n) -> u32.MAX - n
-  for (word, n) in pairs.take top
-    print "#{n:>5}  #{word}"
+
+  for (word, count) in counts.top top
+    print "#{count:>5}  #{word}"

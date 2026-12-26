@@ -3,15 +3,22 @@ let main () =
   let small: usize = 1500000
   let large: usize = 20000000
   let mut sum: usize = 0
+
   for i in 0..small
     let mut items: Vector<usize> = []
+
     for j in 0..i % 16
       items.push (i + j)
+
     for item in &items
       sum += item % 7
+
   let mut items: Vector<usize> = []
+
   for i in 0..large
     items.push i
+
   for item in &items
     sum += item % 3
+
   print "#{sum} #{items.len}"

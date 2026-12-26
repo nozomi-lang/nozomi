@@ -1,22 +1,31 @@
 /// Multiplies two matrices: nested Vectors and float sums.
 let matrix (size: usize) (seed: f64) =
   let mut rows: Vector<Vector<f64>> = []
+
   for i in 0..size
     let mut row: Vector<f64> = []
+
     for j in 0..size
       row.push (seed * (f64.from i - f64.from j) / f64.from size)
+
     rows.push row
+
   rows
 
 let multiply (a: &Vector<Vector<f64>>) (b: &Vector<Vector<f64>>) =
   let mut out: Vector<Vector<f64>> = []
+
   for row in a
     let mut sums = Vector.filled b.len 0.0
+
     for (k, x) in row.enumerate
       let other = &b[k]
+
       for j in 0..other.len
         sums[j] += x * other[j]
+
     out.push sums
+
   out
 
 let main () =
@@ -24,6 +33,8 @@ let main () =
   let rounds: u32 = 4
   let a = matrix size 1.5
   let mut b = matrix size 0.5
+
   for _ in 0..rounds
     b = multiply a b
+
   print "#{b[1][1]:.6} #{b[size / 2][size / 3]:.6}"

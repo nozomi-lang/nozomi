@@ -61,11 +61,14 @@ impl Channel<T>
 
   let async send &self item =
     let mut left = item
+
     while true
       try await turn
+
       match self.try_send left with
         | Ok () -> return Ok ()
         | Err item -> left = item
+
       fail Error.Closed if self.is_closed
       try await self.has_room.wait
 

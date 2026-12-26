@@ -10,66 +10,83 @@ impl Vector<T>
 
   let retain &mut self (test: &T -> bool) =
     let mut kept: usize = 0
+
     for i in 0..self.len
       if test self[i] then
         self.swap i kept
         kept += 1
+
     self.truncate kept
 
   let position &self (test: &T -> bool) =
     for i in 0..self.len
       return Some i if test self[i]
+
     None
 
   let take_while &self (test: &T -> bool) =
     let mut taken = []
+
     for item in self
       break if !(test item)
       taken.push item.clone
+
     taken
 
   let skip_while &self (test: &T -> bool) =
     let mut rest = []
+
     for item in self
       if !(rest.is_empty && test item) then
         rest.push item.clone
+
     rest
 
   let partition &self (test: &T -> bool) =
     let mut passed = []
     let mut failed = []
+
     for item in self
       if test item then
         passed.push item.clone
       else
         failed.push item.clone
+
     (passed, failed)
 
   let filter_map<U> &self (convert: &T -> U?) =
     let mut found = []
+
     for item in self
       if let Some value = convert item then
         found.push value
+
     found
 
   let flat_map<U> &self (convert: &T -> Vector<U>) =
     let mut all = []
+
     for item in self
       for value in convert item
         all.push value
+
     all
 
   /// The last group may be smaller.
   let chunks &self (size: usize) =
     let mut chunks = []
     let mut chunk = []
+
     for item in self
       chunk.push item.clone
+
       if chunk.len == size then
         chunks.push chunk
         chunk = []
+
     if !chunk.is_empty then
       chunks.push chunk
+
     chunks
 
   /// Every run of `size` neighbours: `[1, 2, 3].windows 2` is
@@ -77,51 +94,65 @@ impl Vector<T>
   let windows &self (size: usize) =
     let mut windows = []
     let mut start = 0
+
     while start + size <= self.len
       let mut window = []
+
       for i in start..start + size
         window.push self[i].clone
+
       windows.push window
       start += 1
+
     windows
 
   let group_by<K: Eq + Hash> &self (key: &T -> K) =
     let mut groups: Map<K, Vector<T>> = Map.new
+
     for item in self
       groups[key item].push item.clone
+
     groups
 
   /// The first one, if several have the largest key.
   let max_by<K: Ord> &self (key: &T -> K) =
     let mut best = None
+
     for item in self
       let new = key item
       let better =
         match best with
           | Some (_, old) -> new > old
           | None -> true
+
       if better then
         best = Some (item.clone, new)
+
     best.map (fun (item, _) -> item)
 
   /// The first one, if several have the smallest key.
   let min_by<K: Ord> &self (key: &T -> K) =
     let mut best = None
+
     for item in self
       let new = key item
       let better =
         match best with
           | Some (_, old) -> new < old
           | None -> true
+
       if better then
         best = Some (item.clone, new)
+
     best.map (fun (item, _) -> item)
 
   /// `order a b` is below zero when `a` comes first, as in `f64.total_cmp`.
   let max_with &self (order: &T -> &T -> i32) =
     let mut best = 0
+
     for i in 1..self.len
       if order self[i] self[best] > 0 then best = i
+
     self.get best |> .map .clone
 
   let min_with &self (order: &T -> &T -> i32) = self.max_with fun a b -> order b a
@@ -129,15 +160,19 @@ impl Vector<T>
   /// Largest key first.
   let top_by<K: Ord> &self (count: usize) (key: &T -> K) =
     let mut best = []
+
     for item in self
       let new = key item
       // After every item that is at least as large, so ties keep their order.
       let mut place = best.len
+
       while place > 0 && new > key best[place - 1]
         place -= 1
+
       if place < count then
         best.insert place item.clone
         best.truncate count
+
     best
 
 impl<T: Ord> Vector<T>
@@ -160,18 +195,22 @@ impl<T: Eq> Vector<T>
   /// Removes items equal to the one before them.
   let dedup &mut self =
     let mut kept: usize = 0
+
     for i in 0..self.len
       if kept == 0 || self[kept - 1] != self[i] then
         self.swap i kept
         kept += 1
+
     self.truncate kept
 
 impl<T: Eq + Hash> Vector<T>
   let tally &self =
     let mut counts = Map.new
+
     for item in self
       let count: usize = 1
       counts[item.clone] += count
+
     counts
 
   let to_set &self = Set.from self

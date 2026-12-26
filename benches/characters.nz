@@ -4,12 +4,15 @@ let main () =
   let text = "Ada wrote the first program. Žofia read it, über-carefully. ".repeat 10000
   let mut vowels: usize = 0
   let mut out = ""
+
   for _ in 0..rounds
     out = ""
+
     for c in text.chars
       if c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u' then
         vowels += 1
         out.push '*'
       else
         out.push c
+
   print "#{vowels} #{out.len}"

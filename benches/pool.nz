@@ -18,10 +18,13 @@ let grow (nodes: &mut Pool<Node>) (depth: u32) : Id<Node> =
 let sum (nodes: &Pool<Node>) (at: Id<Node>) : u64 =
   let node = &nodes[at]
   let mut total = u64.from node.key
+
   if let Some left = node.left then
     total = total +% sum nodes left
+
   if let Some right = node.right then
     total = total +% sum nodes right
+
   total
 
 let main () =

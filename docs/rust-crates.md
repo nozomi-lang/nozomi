@@ -12,15 +12,17 @@ regex = "1"
 
 Then use it as if it were written in Nozomi:
 
-```nozomi
+```fsharp
 use Rust.regex.Regex
 
 /// Finds every `id=…` in a text, with the `regex` crate.
 let find_ids (text: &String) : Result<Vector<String>, Error> =
   let pattern = try Regex.new r"id=(\d+)"
   let mut ids = Vector.new
+
   for found in pattern.captures_iter text
     if let Some id = found.get 1 then ids.push id.as_str
+
   Ok ids
 ```
 
@@ -35,7 +37,7 @@ A Rust trait brings its methods to Nozomi's own types: after
 
 With `rayon = "1"`, a Vector can give its items to a parallel iterator:
 
-```nozomi
+```fsharp
 use Rust.rayon.prelude.IntoParallelIterator
 use Rust.rayon.prelude.ParallelIterator
 
@@ -85,7 +87,7 @@ function that takes either of them by mutable reference is unsupported.
 A struct or an enum gets a Rust derive by its path. Here is JSON, with
 `serde = { version = "1", features = ["derive"] }` and `serde_json = "1"`:
 
-```nozomi
+```fsharp
 use Rust.serde_json.from_str
 use Rust.serde_json.to_string
 
@@ -110,7 +112,7 @@ that derives `Rust.clap.Parser` can read the command line with `Args.parse`.
 The attributes of a derive go above the type, a field or a variant, one to a line.
 Rust gets them as they are, and the `///` comments too, which `clap` shows for `--help`:
 
-```nozomi
+```fsharp
 use Rust.clap.Parser
 
 /// Copies files.
@@ -135,7 +137,7 @@ Rust's: `#[serde(skip_serializing_if = "Option::is_none")]` works, and
 `#[serde(default = "make")]` can't find a Nozomi function `make`. A named field of a
 variant with an attribute has a line of its own:
 
-```nozomi
+```fsharp
 #[serde(tag = "kind")]
 enum Shape deriving Rust.serde.Serialize
   | Circle {
@@ -151,7 +153,7 @@ Rust's own library is there too, without a `package.toml`. Nozomi reads it from
 its source, which `rustup component add rust-src` installs, and which the Rust that
 Nozomi downloads has:
 
-```nozomi
+```fsharp
 use Rust.std.thread.spawn
 
 let main () =

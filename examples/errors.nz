@@ -9,7 +9,9 @@ let setting name =
 let port name : Result<u32, ConfigError> =
   let text = try setting name else .Missing name
   let Ok n = text.parse else fail .NotANumber text
+
   fail .NotANumber text if n > 65535
+
   Ok n
 
 let main () =

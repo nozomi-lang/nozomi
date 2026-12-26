@@ -34,6 +34,7 @@ impl Entries<T>
   unsafe let take &mut self i =
     while self.gone.len <= i / 64
       self.gone.push 0
+
     self.gone[i / 64] += bit i
     self.gaps += 1
     // SAFETY: from now on this place is a gap.
@@ -47,11 +48,13 @@ impl Entries<T>
 
   let close_gaps &mut self =
     let mut end = 0
+
     for i in 0..self.end
       if !(self.is_gap i) then
         // SAFETY: the item is there, and it stays or moves into a gap.
         unsafe self.block.shift i end 1
         end += 1
+
     self.end = end
     self.gaps = 0
     self.gone = []
@@ -60,10 +63,12 @@ impl<T: Clone> Clone for Entries<T>
   /// Every item keeps its place.
   let clone &self =
     let mut block = Block.new self.block.len
+
     for i in 0..self.end
       if !(self.is_gap i) then
         // SAFETY: the item is there, and its place in the new block is free.
         unsafe block.write i (self.block.at i).clone
+
     Self { block, end: self.end, gaps: self.gaps, gone: self.gone.clone }
 
 impl Drop for Entries<T>

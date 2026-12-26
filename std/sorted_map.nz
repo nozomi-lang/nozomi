@@ -33,6 +33,7 @@ impl<K: Ord, V> SortedMap<K, V>
 
   let get &self (key: &K) : &V? =
     let mut node = &self.root
+
     while true
       let place = node.place_of key
       return Some &node.values[place] if node.has key place
@@ -41,6 +42,7 @@ impl<K: Ord, V> SortedMap<K, V>
 
   let get_mut &mut self (key: &K) : &mut V? =
     let mut node = &mut self.root
+
     while true
       let place = node.place_of key
       return Some &mut node.values[place] if node.has key place
@@ -61,14 +63,17 @@ impl<K: Ord, V> SortedMap<K, V>
   let entry &mut self (key: &K) (start: V) : &mut V =
     if self.root.keys.len == MOST then self.grow
     let mut node = &mut self.root
+
     while true
       let place = node.place_of key
       return &mut node.values[place] if node.has key place
+
       if node.is_leaf then
         self.count += 1
         node.keys.insert place key.clone
         node.values.insert place start
         return &mut node.values[place]
+
       if node.nodes[place].keys.len == MOST then node.split place else node = &mut node.nodes[place]
 
   /// Puts the root under a new one, and splits it.
@@ -92,8 +97,10 @@ impl<K: Ord, V> SortedMap<K, V>
   /// Counts an entry that was taken out, and leaves out a root without keys.
   let taken &mut self (entry: (K, V)?) : (K, V)? =
     if entry.is_some then self.count -= 1
+
     if self.root.keys.is_empty then
       if let Some node = self.root.nodes.pop then self.root = node
+
     entry
 
   let first &self : (&K, &V)? =
@@ -102,19 +109,23 @@ impl<K: Ord, V> SortedMap<K, V>
 
   let last &self : (&K, &V)? =
     let mut node = &self.root
+
     while !node.is_leaf
       node = &node.nodes[node.nodes.len - 1]
+
     return None if node.keys.is_empty
     Some (node.entry (node.keys.len - 1))
 
   let before &self (key: &K) : (&K, &V)? =
     let mut node = &self.root
     let mut found: (&K, &V)? = None
+
     while true
       let place = node.place_of key
       if place > 0 then found = Some (node.entry (place - 1))
       break if node.is_leaf
       node = &node.nodes[place]
+
     found
 
   let after &self (key: &K) : (&K, &V)? =
@@ -129,11 +140,13 @@ impl<K: Ord, V> SortedMap<K, V>
 
   let starting &self (key: &K) : SortedItems<K, V> =
     let mut items = SortedItems { node: &self.root, at: self.root.place_of key, above: [] }
+
     while !(items.node.is_leaf || items.node.has key items.at)
       let node = &items.node.nodes[items.at]
       items.above.push (items.node, items.at)
       items.node = node
       items.at = node.place_of key
+
     items
 
   let between &self (start: &K) (end: &K) : SortedPart<K, V> = SortedPart { items: self.starting start, end }
@@ -150,6 +163,7 @@ impl<K, V> Iterator for SortedItems<K, V>
       let (node, at) = try self.above.pop
       self.node = node
       self.at = at
+
     let entry = self.node.entry self.at
     self.at += 1
     self.go_down
@@ -220,9 +234,11 @@ impl<K: Ord, V> Node<K, V>
   /// Where the first key is that isn't before `key`.
   let place_of &self (key: &K) : usize =
     let mut place = 0
+
     for own in self.keys
       return place if own >= key
       place += 1
+
     place
 
   let has &self (key: &K) (place: usize) = place < self.keys.len && self.keys[place] == key
@@ -230,10 +246,12 @@ impl<K: Ord, V> Node<K, V>
   let insert &mut self (key: K) (value: V) : V? =
     let place = self.place_of key
     return Some (Intrinsics.replace (&mut self.values[place]) value) if self.has key place
+
     if self.is_leaf then
       self.keys.insert place key
       self.values.insert place value
       return None
+
     let old = self.nodes[place].insert key value
     if self.nodes[place].keys.len > MOST then self.split place
     old
@@ -241,9 +259,11 @@ impl<K: Ord, V> Node<K, V>
   let remove &mut self (key: &K) : (K, V)? =
     let place = self.place_of key
     let is_here = self.has key place
+
     if self.is_leaf then
       return None if !is_here
       return Some (self.keys.remove place, self.values.remove place)
+
     let entry = if is_here then
       // The entry before it takes its place.
       let (before, value) = self.nodes[place].take_last

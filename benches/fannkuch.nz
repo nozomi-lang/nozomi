@@ -2,42 +2,56 @@
 let main () =
   let size: usize = 10
   let mut order: Vector<usize> = []
+
   for i in 0..size
     order.push i
+
   let mut count = Vector.filled size 0
   let mut most: usize = 0
   let mut sum: i64 = 0
   let mut round: usize = 0
   let mut left = size
   let mut going = true
+
   while going
     while left != 1
       count[left - 1] = left
       left -= 1
+
     let mut cards = order.clone
     let mut flips: usize = 0
+
     while cards[0] != 0
       let (mut low, mut high) = (0, cards[0])
+
       while low < high
         let card = cards[low]
         cards[low] = cards[high]
         cards[high] = card
         low += 1
         high -= 1
+
       flips += 1
+
     most = most.max flips
     if round % 2 == 0 then sum += i64.truncate_from flips else sum -= i64.truncate_from flips
     // The next order: turn the first `left` cards round by one.
     let mut searching = true
+
     while searching
       if left == size then
         going = false
         break
+
       let first = order[0]
+
       for i in 0..left
         order[i] = order[i + 1]
+
       order[left] = first
       count[left] -= 1
       if count[left] > 0 then searching = false else left += 1
+
     round += 1
+
   print "#{sum} #{most}"

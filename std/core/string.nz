@@ -34,6 +34,7 @@ impl String
     let code = u32.from c
     let room = if code < 0x80 then 1 else 4
     if self.len + room > self.utf8.capacity then self.grow room
+
     // SAFETY: there is room.
     unsafe
       if code < 0x80 then self.utf8.fill_next (u8.truncate_from code) else self.push_wide code
@@ -42,6 +43,7 @@ impl String
   unsafe let push_wide &mut self (code: u32) =
     // The low 6 bits, after the bits that mark a later byte.
     let later (bits: u32) = u8.truncate_from (bits && 0x3f) || 0x80
+
     // SAFETY: there is room for all 4.
     unsafe
       if code < 0x800 then
@@ -87,19 +89,23 @@ impl String
   /// Where the character that ends here starts.
   let start_of_last &self (end: usize) =
     let mut at = end - 1
+
     while (self.utf8[at] && 0xc0) == 0x80
       at -= 1
+
     at
 
   let chars &self =
     let mut chars: Vector<char> = Vector.with_capacity self.len
     let mut at: usize = 0
+
     while at < self.len
       let width = self.width_at at
       let c = if width == 1 then char.from self.utf8[at] else self.wide_char_at at
       // SAFETY: there are at least as many bytes as characters.
       unsafe chars.fill_next c
       at += width
+
     chars
 
   /// A copy of the bytes from `start` up to `end`.
@@ -117,46 +123,58 @@ impl String
 
   let spaces_before &self : usize =
     let mut start = 0
+
     while start < self.len && self.space_at start
       start += self.width_at start
+
     start
 
   /// The end of the last character after `start` that isn't a space.
   let end_of_text &self (start: usize) : usize =
     let mut end = self.len
+
     while start < end
       let last = self.start_of_last end
       break if !(self.space_at last)
       end = last
+
     end
 
   /// Where the next word starts and ends, from `at` on.
   let next_word &self (at: usize) : (usize, usize)? =
     let mut start = at
+
     while start < self.len && self.space_at start
       start += self.width_at start
+
     return None if start == self.len
     let mut end = self.skip_letters start
+
     while end < self.len && !(self.space_at end)
       end = self.skip_letters (end + self.width_at end)
+
     Some (start, end)
 
   /// Skips ASCII letters, eight at a time, up to what may be a space.
   let skip_letters &self (from: usize) : usize =
     let mut at = from
+
     while at + 8 <= self.len
       let spaces = Eight.maybe_space (Intrinsics.eight_bytes self.utf8 at)
       return at + Eight.first spaces if spaces != 0
       at += 8
+
     at
 
   let words &self =
     let mut words: Vector<Self> = []
     let mut at: usize = 0
+
     while true
       let Some (start, end) = self.next_word at else break
       words.push (self.part start end)
       at = end
+
     words
 
   /// Where the line that starts at `at` ends, and where the next one starts. A
@@ -170,16 +188,19 @@ impl String
     let mut lines: Vector<Self> = []
     let newline = Self.of_char '\n'
     let mut start: usize = 0
+
     while true
       let Some (end, after) = self.next_line start newline else break
       lines.push (self.part start end)
       start = after
+
     lines
 
   /// How many bytes from `at` on are the same as in the text.
   let same_at &self (at: usize) (text: &Self) : usize =
     for i in 0..text.len
       return i if self.utf8[at + i] != text.utf8[i]
+
     text.len
 
   let has_at &self (at: usize) (text: &Self) = self.same_at at text == text.len
@@ -197,39 +218,50 @@ impl String
     return self.find_in_few start places text if start + 16 > places
     let mut at = start
     let mut effort: usize = 0
+
     while true
       while at + 64 <= places && !(self.may_start at to_last first last)
         at += 64
+
       // The last 16 places may overlap the ones before them.
       at = at.min (places - 16)
       let firsts = (u8x16.load self.utf8 at).equal (u8x16.all first)
       let lasts = (u8x16.load self.utf8 (at + to_last)).equal (u8x16.all last)
+
       for i in (firsts && lasts).places
         let same = self.same_at (at + i) text
         return Some (at + i) if same == text.len
         effort += same
+
       break if at + 16 == places
       at += 16
       return self.find_steadily at text if effort > at - start + 1000
+
     None
 
   let find_in_few &self (start: usize) (places: usize) (text: &Self) : usize? =
     return self.find_in_some start places text if start + 8 <= places
+
     for at in start..places
       return Some at if self.has_at at text
+
     None
 
   /// For 8 to 15 places. The last 8 may overlap the first 8.
   let find_in_some &self (start: usize) (places: usize) (text: &Self) : usize? =
     let (first, last) = (text.utf8[0], text.utf8[text.len - 1])
     let mut at = start
+
     while true
       let firsts = (u8x8.load self.utf8 at).equal (u8x8.all first)
       let lasts = (u8x8.load self.utf8 (at + text.len - 1)).equal (u8x8.all last)
+
       for i in (firsts && lasts).places
         return Some (at + i) if self.has_at (at + i) text
+
       return None if at + 8 == places
       at = places - 8
+
     None
 
   /// Is `first` at one of the 64 places from `at` on, with `last` this many
@@ -245,17 +277,23 @@ impl String
     // For each byte of the text, how many bytes up to it are also its start.
     let mut again: Vector<usize> = [0]
     let mut same: usize = 0
+
     for i in 1..text.len
       while same > 0 && text.utf8[i] != text.utf8[same]
         same = again[same - 1]
+
       if text.utf8[i] == text.utf8[same] then same += 1
       again.push same
+
     same = 0
+
     for at in start..self.len
       while same > 0 && self.utf8[at] != text.utf8[same]
         same = again[same - 1]
+
       if self.utf8[at] == text.utf8[same] then same += 1
       return Some (at + 1 - same) if same == text.len
+
     None
 
   let find &self (text: &Self) = self.find_from 0 text
@@ -275,29 +313,35 @@ impl String
   let places_of &self (text: &Self) =
     let mut places: Vector<usize> = []
     let mut start: usize = 0
+
     while start <= self.len
       let Some at = self.find_from start text else break
       places.push at
       start = at + text.len
       if text.is_empty then start += if at < self.len then self.width_at at else 1
+
     places
 
   let split &self (separator: &Self) =
     let mut parts: Vector<Self> = []
     let mut start: usize = 0
+
     for at in self.places_of separator
       parts.push (self.part start at)
       start = at + separator.len
+
     parts.push (self.part start self.len)
     parts
 
   let replace &self (old: &Self) (new: &Self) =
     let mut all = Self.with_capacity self.len
     let mut start: usize = 0
+
     for at in self.places_of old
       all.push_part self start at
       all.push_str new
       start = at + old.len
+
     all.push_part self start self.len
     all
 
@@ -310,8 +354,10 @@ impl String
     let size = self.len * count
     let mut all = Self.with_capacity size
     if count > 0 then all.push_str self
+
     while all.len < size
       all.utf8.append_own (all.len.min (size - all.len))
+
     all
 
 impl Clone for String

@@ -3,9 +3,11 @@ let main () =
   let count: u32 = 2000000
   let mut length: usize = 0
   let mut sum: u64 = 0
+
   for i in 0..count
     let row = "#{i},#{i * 7 % 1000},#{f64.from i / 8.0:.2}"
     length += row.len
     let number: Result<u64, String> = "#{i}".parse
     sum += number.unwrap_or 0
+
   print "#{length} #{sum}"

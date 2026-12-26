@@ -4,6 +4,7 @@ let main () =
   let mut texts: Vector<String> = []
   let mut state: u32 = 7
   let letters = ["ab", "cde", "fghi", "jklmn"]
+
   for _ in 0..size
     state = (state *% 1103515245) +% 12345
     let mut text = String.new
@@ -11,10 +12,13 @@ let main () =
     text.push '-'
     text.push_str letters[usize.from ((state >> 20) % 4)]
     texts.push text
+
   let copies = texts.clone
   let mut same: usize = 0
   let mut bytes: usize = 0
+
   for i in 1..copies.len
     if copies[i] == texts[i - 1] then same += 1
     bytes += copies[i].len
+
   print "#{same} #{bytes}"

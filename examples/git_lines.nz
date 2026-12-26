@@ -2,9 +2,12 @@
 let main folder =
   let names = try Process.read "git" ["ls-files", "-z"] ~dir:folder
   let mut lines: Map<String, usize> = Map.new
+
   for name in names.split "\0"
     let Some kind = Path.extension name else continue
     let Ok text = Fs.read (Path.join folder name) else continue
+
     lines[kind] += text.lines.len
+
   for (kind, count) in lines.top 10
     print "#{count:>5}  #{kind}"

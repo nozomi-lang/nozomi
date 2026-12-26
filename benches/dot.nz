@@ -2,20 +2,26 @@
 let dot (a: &Vector<f32>) (b: &Vector<f32>) : f32 =
   let mut sum = f32x16.all 0.0
   let mut i: usize = 0
+
   while i + 16 <= a.len
     sum += f32x16.load a i * f32x16.load b i
     i += 16
+
   sum.sum
 
 let main () =
   let (rounds, size): (u32, u32) = (20000, 16000)
   let mut a: Vector<f32> = []
   let mut b: Vector<f32> = []
+
   for i in 0..size
     a.push (f32.from (i * 7 % 10))
     b.push (f32.from (i % 3))
+
   let mut sum: f32 = 0.0
+
   for round in 0..rounds
     a[0] = f32.from (round % 2)
     sum += dot a b % 1024.0
+
   print sum

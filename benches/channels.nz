@@ -12,11 +12,14 @@ let async main () =
     for i in 0..4
       tasks.spawn_isolated (send_all small i)
       tasks.spawn_isolated (send_all large (i * 1000000))
+
     let mut sum: u64 = 0
+
     for _ in 0..count
       select
         | Ok n <- small.recv -> sum += n
         | Ok n <- large.recv -> sum += n
         | Err e <- small.recv -> print "#{e}"
         | Err e <- large.recv -> print "#{e}"
+
     print sum

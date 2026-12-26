@@ -43,16 +43,20 @@ impl<K: Eq + Hash, V> Map<K, V>
     let last = self.tags.len - 1
     let mut group = usize.from hash && last
     let mut step = 0
+
     while true
       let tags = self.tags[group]
       let mut same = Eight.equal tags tag
+
       while same != 0
         let slot = group * 8 + Eight.first same
         return Some slot if (self.entry_of slot).key == key
         same = Eight.without_first same
+
       break if Eight.ascii tags != 0
       step += 1
       group = (group + step) && last
+
     None
 
   let contains_key &self (key: &K) = (self.find key (self.hash key)).is_some
@@ -66,8 +70,10 @@ impl<K: Eq + Hash, V> Map<K, V>
   /// from the next one.
   let entry_from &self (start: usize) : (usize, &K, &V)? =
     let mut place = start
+
     while place < self.entries.end && self.entries.is_gap place
       place += 1
+
     return None if place >= self.entries.end
     // SAFETY: the place is filled, and it isn't a gap.
     let entry = unsafe self.entries.at place
@@ -75,8 +81,10 @@ impl<K: Eq + Hash, V> Map<K, V>
 
   let insert &mut self (key: K) (value: V) : V? =
     let hash = self.hash key
+
     if let Some slot = self.find key hash then
       return Some (Intrinsics.replace (self.value_of slot) value)
+
     _ = self.add hash key value
     None
 
@@ -101,9 +109,11 @@ impl<K: Eq + Hash, V> Map<K, V>
     let last = self.tags.len - 1
     let mut group = usize.from hash && last
     let mut step = 0
+
     while Eight.ascii self.tags[group] == 0
       step += 1
       group = (group + step) && last
+
     let i = Eight.first (Eight.ascii self.tags[group])
     self.tags[group] = Eight.replace self.tags[group] i (tag_of hash)
     self.places[group * 8 + i] = place
@@ -124,6 +134,7 @@ impl<K: Eq + Hash, V> Map<K, V>
     self.entries.resize (usize.from room)
     self.tags = Vector.filled groups 0
     self.places = Vector.filled (groups * 8) 0
+
     for place in 0..u32.truncate_from self.entries.end
       // SAFETY: there are no gaps now.
       let hash = self.hash (unsafe self.entries.at (usize.from place)).key

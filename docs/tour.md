@@ -1,0 +1,186 @@
+# A Tour of Nozomi
+
+Each part is short and can be read alone. The programs are in [`examples/`](../examples).
+
+## Loops and functions are equals
+
+Write a loop when a loop is clearer, and a chain when a chain is. Neither is
+the "proper" way. This is from [`orders.nz`](../examples/orders.nz):
+
+```fsharp
+let total_with_a_loop (orders: &[Order]) =
+  let mut total = 0
+
+  for order in orders
+    continue if !(is_open order)
+
+    total += order.total
+
+  total
+
+let total_with_a_chain (orders: &[Order]) =
+  orders
+    .filter is_open
+    .map .total
+    .sum
+```
+
+## No garbage collector, and little ceremony
+
+Memory works as it does in Rust: every value has one owner, and is freed when
+its owner goes away. Types are inferred, also for most parameters, and there
+are no braces, semicolons or empty `()` after a call. When something is wrong,
+the compiler points at both ends of the problem. This is
+[`errors.nz`](../examples/errors.nz) with a `.clone` left out:
+
+```text
+error[use-after-move]: `name` was moved, so it can't be used here
+  --> errors.nz:20:26
+   |
+19 |     match port name with
+   |                ---- it was moved here
+20 |       | Ok n -> print "#{name} is #{n}"
+   |                          ^^^^
+   |
+   = help: copy it with `.clone` where it is moved, or borrow it instead
+   |
+19 -     match port name with
+19 +     match port name.clone with
+```
+
+## Errors are values you can see
+
+There are no exceptions. A function that can fail returns a `Result`, and
+`try` marks every place where it can stop early.
+
+```fsharp
+enum ConfigError
+  | Missing String
+  | NotANumber String
+
+let port name : Result<u32, ConfigError> =
+  let text = try setting name else .Missing name
+  let Ok n = text.parse else fail .NotANumber text
+
+  fail .NotANumber text if n > 65535
+
+  Ok n
+```
+
+## Threads without data races
+
+Put `par` in front of a loop and it runs on every core.
+
+```fsharp
+let found: Atomic<u32> = Atomic.new 0
+
+par for n in 0..limit
+  if is_prime n then _ = found.fetch_add 1 .Relaxed
+```
+
+Forget the `Atomic`, and the program doesn't compile:
+
+```text
+error[data-race]: `found` is shared by every thread of this `par for`, so it can't be changed here
+  |
+4 |     found += n
+  |     ^^^^^
+  |
+  = help: count in an `Atomic`, or change the item itself with `par for mut`
+```
+
+## `match` never forgets a case
+
+Add a variant to an enum, and every `match` that doesn't handle it is an error:
+
+```text
+error[non-exhaustive]: this `match` doesn't cover every `Status`
+  |
+7 |   match status with
+  |   ^^^^^^^^^^^^ not matched: `.Cancelled`
+  |
+  = help: add the missing arm, with a typed hole for its result: `| .Cancelled -> ???`
+```
+
+## Tests live next to the code
+
+```fsharp
+#[test]
+let open_orders_only () =
+  let orders = [order 1 .Pending, order 2 .Cancelled]
+
+  assert count_open orders == 2
+```
+
+`nozomi test` finds and runs them, and a wrong `assert` shows both sides:
+
+```text
+`open_orders_only` failed, orders.nz:14:1
+error: this isn't true
+  left:  1
+  right: 2
+  --> orders.nz:17:10
+   |
+17 |   assert count_open orders == 2
+   |          ^^^^^^^^^^^^^^^^^^^^^^
+```
+
+## Rust crates work
+
+List a crate in `package.toml`, next to your program:
+
+```toml
+[package]
+name = "ids"
+
+[rust]
+regex = "1"
+```
+
+Then use it as if it were written in Nozomi:
+
+```fsharp
+use Rust.regex.Regex
+
+/// Finds every `id=…` in a text, with the `regex` crate.
+let find_ids (text: &String) : Result<Vector<String>, Error> =
+  let pattern = try Regex.new r"id=(\d+)"
+  let mut ids = Vector.new
+
+  for found in pattern.captures_iter text
+    if let Some id = found.get 1 then ids.push id.as_str
+
+  Ok ids
+```
+
+Derives such as `serde`'s, Rust traits on Nozomi's own types, and Rust's own library
+work too: [Using Rust crates](rust-crates.md) shows how, and what is missing.
+
+## Nothing happens behind your back
+
+- Whole numbers that overflow stop the program, in every build. To wrap
+  around, write `+%`.
+- Number types never convert silently.
+- There is one way to write each thing, and `nozomi fmt` knows it.
+- Raw memory needs `unsafe`, and `nozomi run` checks even that: it stops when a
+  program reads memory nobody wrote to. `nozomi run --check-unsafe` finds far
+  more mistakes, with [Miri](https://github.com/rust-lang/miri).
+
+## The library is written in Nozomi
+
+Even [`Vector`](../std/core/vector.nz), [`String`](../std/core/string.nz) and the
+[hash map](../std/core/map.nz) of compiled programs. They are short, and meant to
+be read.
+
+For trees and graphs, [`Pool`](../std/pool.nzi) keeps the nodes together and frees
+them together. With `use Nozomi.Pool`, `nodes.add node` gives you an `Id<Node>`
+for reading or changing `nodes[id]`. An optional link like `left: Id<Node>?`
+takes four bytes. See the [tree benchmark](../benches/pool.nz).
+
+For many short strings, [`Texts`](../std/texts.nzi) keeps the bytes together.
+With `use Nozomi.Texts`, start with `let mut words = Texts.new` and add a text
+with `words.push "word #{i}"`. Both `words[i]` and `for word in words` borrow the
+text. Use `words[i].clone` to keep a copy. See the [benchmark](../benches/texts.nz).
+
+For scripts and command-line tools there are [`Fs`](../std/fs.nzi), [`Path`](../std/path.nzi),
+[`Env`](../std/env.nzi) and [`Process`](../std/process.nzi), as in [`todos.nz`](../examples/todos.nz).

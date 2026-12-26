@@ -56,6 +56,7 @@ impl TcpStream
   let async read_all &self =
     let mut all = []
     let mut buffer = []
+
     while true
       let bytes = try await self.read &mut buffer
       return Ok all if bytes.is_empty

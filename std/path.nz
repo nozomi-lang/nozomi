@@ -27,8 +27,10 @@ let canonicalize path = Intrinsics.fs_canonicalize path
 /// Without each `/` and `/.` at the end, which mean nothing.
 let trimmed (path: &String) =
   let mut len = path.len
+
   while len > 1 && ((start path len).ends_with "/" || (start path len).ends_with "/.")
     len -= 1
+
   start path len
 
 /// What follows the last `/`.

@@ -70,13 +70,18 @@ impl Drop for Pool<T>
   let drop &mut self =
     let mut remaining = self.len
     let mut at: usize = 0
+
     while remaining > 0
       let used = remaining.min WIDTH
+
       // SAFETY: drop each filled slot once, then free its block.
       unsafe
         let block = self.blocks.take at
+
         for i in 0..used
           (block.add i).drop_in_place
+
         Intrinsics.free block WIDTH
+
       remaining -= used
       at += 1

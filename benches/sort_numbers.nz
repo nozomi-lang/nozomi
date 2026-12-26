@@ -3,11 +3,15 @@ let main () =
   let (rounds, size): (u32, u32) = (10, 1000000)
   let mut state: u64 = 42
   let mut sum: u64 = 0
+
   for _ in 0..rounds
     let mut numbers: Vector<u64> = []
+
     for _ in 0..size
       state = (state *% 6364136223846793005) +% 1442695040888963407
       numbers.push state
+
     numbers.sort
     sum = sum +% numbers[500000]
+
   print sum

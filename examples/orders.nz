@@ -22,9 +22,12 @@ let is_open order =
 
 let total_with_a_loop (orders: &[Order]) =
   let mut total = 0
+
   for order in orders
     continue if !(is_open order)
+
     total += order.total
+
   total
 
 let total_with_a_chain (orders: &[Order]) =
@@ -39,6 +42,8 @@ let main () =
     Order { id: 2, total: 80, status: .Pending },
     Order { id: 3, total: 50, status: .Cancelled },
   ]
+
   for order in orders
     print "#{order.id}: #{describe order}"
+
   print "#{total_with_a_loop orders} #{total_with_a_chain orders}"

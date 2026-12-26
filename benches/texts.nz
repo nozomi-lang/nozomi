@@ -3,9 +3,13 @@ use Nozomi.Texts
 let main () =
   let mut words = Texts.new
   let count: u32 = 2_000_000
+
   for i in 0..count
     words.push "word #{i % 1000}"
+
   let mut bytes: usize = 0
+
   for word in words
     bytes += word.len
+
   print "#{words.len} #{bytes} #{words[words.len - 1]}"

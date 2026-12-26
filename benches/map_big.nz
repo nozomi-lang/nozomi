@@ -4,13 +4,17 @@ let main () =
   let (first, factor): (u64, u64) = (42, 6364136223846793005)
   let mut map: Map<u64, u64> = Map.new
   let mut state = first
+
   for i in 0..size
     state = (state *% factor) +% 1442695040888963407
     _ = map.insert (state >> 20) (u64.from i)
+
   let mut sum: u64 = 0
   state = first
+
   for _ in 0..size
     state = (state *% factor) +% 1442695040888963407
     if let Some value = map.get (state >> 20) then sum += value
     if map.contains_key (state >> 19) then sum += 1
+
   print "#{sum} #{map.len}"

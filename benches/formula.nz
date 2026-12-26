@@ -41,7 +41,9 @@ let main () =
   let formula = make 8 1
   let size: u32 = 200000
   let mut total = 0.0
+
   for n in 0..size
     let x = f64.from n / f64.from size
     total += value formula (Point { x, y: 1.0 - x, z: x * x, time: 0.5 })
+
   print "#{total:.6}"

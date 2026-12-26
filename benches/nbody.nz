@@ -25,13 +25,16 @@ let planets () : Vector<Body> =
 
 let energy (bodies: &Vector<Body>) =
   let mut sum = 0.0
+
   for i in 0..bodies.len
     let a = &bodies[i]
     sum += 0.5 * a.mass * (a.vx * a.vx + a.vy * a.vy + a.vz * a.vz)
+
     for j in i + 1..bodies.len
       let b = &bodies[j]
       let (dx, dy, dz) = (a.x - b.x, a.y - b.y, a.z - b.z)
       sum -= a.mass * b.mass / (dx * dx + dy * dy + dz * dz).sqrt
+
   sum
 
 let advance (bodies: &mut Vector<Body>) (dt: f64) =
@@ -49,6 +52,7 @@ let advance (bodies: &mut Vector<Body>) (dt: f64) =
       bodies[j].vx += dx * from_i
       bodies[j].vy += dy * from_i
       bodies[j].vz += dz * from_i
+
   for i in 0..bodies.len
     bodies[i].x += dt * bodies[i].vx
     bodies[i].y += dt * bodies[i].vy
@@ -58,6 +62,8 @@ let main () =
   let mut bodies = planets
   let steps: u32 = 1000000
   print "#{energy bodies:.9}"
+
   for _ in 0..steps
     advance (&mut bodies) 0.01
+
   print "#{energy bodies:.9}"

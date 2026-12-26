@@ -3,11 +3,13 @@ let sample (size: usize) =
   let words = ["the", "river", "runs", "past", "a", "small", "wooden", "house", "and", "never", "stops", "café"]
   let mut state: u32 = 7
   let mut text = ""
+
   for i in 0..size
     state = (state *% 1103515245) +% 12345
     text.push_str words[usize.from ((state >> 16) % 12)]
     if state % 5 == 0 then text.push_str "#{i % 1000}"
     text.push ' '
+
   text
 
 let main () =
@@ -15,9 +17,13 @@ let main () =
   let text = sample 200000
   let mut total: usize = 0
   let mut counts: Map<String, u32> = Map.new
+
   for _ in 0..rounds
     counts = Map.new
+
     for word in text.words
       counts[word] += 1
+
     total += counts.len
+
   print "#{total} #{(counts.get "river").unwrap_or 0}"

@@ -10,8 +10,10 @@ impl<T: Eq + Hash> Set<T>
 
   let from values =
     let mut items = Map.new
+
     for value in values
       items[value.clone] = ()
+
     Self { items }
 
   let len &self = self.items.len
@@ -26,22 +28,28 @@ impl<T: Eq + Hash> Set<T>
 
   let union &self other =
     let mut items = self.items.clone
+
     for value in other
       items[value.clone] = ()
+
     Self { items }
 
   let intersection &self other =
     let mut items = Map.new
+
     for value in self
       if other.contains value then
         items[value.clone] = ()
+
     Self { items }
 
   let difference &self other =
     let mut items = Map.new
+
     for value in self
       if !(other.contains value) then
         items[value.clone] = ()
+
     Self { items }
 
 impl Iterator for SetItems<T>

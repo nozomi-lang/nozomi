@@ -21,11 +21,13 @@ impl Deque<T>
   let pop_front &mut self =
     if self.front.is_empty then
       move_half (&mut self.back) (&mut self.front)
+
     self.front.pop
 
   let pop_back &mut self =
     if self.back.is_empty then
       move_half (&mut self.front) (&mut self.back)
+
     self.back.pop
 
   let iter &self = DequeItems { items: &self, at: 0 }
@@ -37,6 +39,7 @@ impl Iterator for DequeItems<T>
     let { front, back } = self.items
     let place = self.at
     self.at += 1
+
     if place < front.len then
       Some &front[front.len - 1 - place]
     else
@@ -47,9 +50,12 @@ impl Iterator for DequeItems<T>
 let move_half<T> (full: &mut Vector<T>) (empty: &mut Vector<T>) =
   let count = (full.len + 1) / 2
   let mut top = []
+
   while full.len > count
     top.push full.pop.unwrap
+
   while !full.is_empty
     empty.push full.pop.unwrap
+
   while !top.is_empty
     full.push top.pop.unwrap

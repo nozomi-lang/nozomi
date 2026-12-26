@@ -2,9 +2,13 @@
 let main () =
   let (rounds, size): (u64, u64) = (100, 1000000)
   let mut sum: u64 = 0
+
   for round in 0..rounds
     let mut items: Vector<u64> = []
+
     for i in 0..size
       items.push (i ^ round)
+
     sum += items[items.len - 1]
+
   print sum

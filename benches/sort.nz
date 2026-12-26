@@ -3,12 +3,16 @@ let main () =
   let (many, some): (usize, usize) = (1000000, 200000)
   let mut state: u64 = 42
   let mut numbers: Vector<u64> = []
+
   for _ in 0..many
     state = (state *% 6364136223846793005) +% 1442695040888963407
     numbers.push (state >> 20)
+
   let mut names: Vector<String> = []
+
   for i in 0..some
     names.push "name #{numbers[i] % 1000000}"
+
   numbers.sort
   names.sort
   print "#{numbers[0]} #{numbers[500000]} #{names[0]} #{names[100000]}"

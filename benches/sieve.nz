@@ -3,14 +3,18 @@ let main () =
   let size: usize = 5000000
   let rounds: u32 = 8
   let mut count: usize = 0
+
   for _ in 0..rounds
     let mut prime = Vector.filled size true
     count = 0
+
     for n in 2..size
       if prime[n] then
         count += 1
         let mut multiple = n * n
+
         while multiple < size
           prime[multiple] = false
           multiple += n
+
   print "#{count}"

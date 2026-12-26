@@ -40,16 +40,19 @@ impl Vector<T>
   /// The caller checks that `i` is at most `len`.
   unsafe let insert &mut self i item =
     self.reserve 1
+
     // SAFETY: there is room to move the items from `i` on up by one, which
     // empties the slot at `i`.
     unsafe
       self.block.shift i (i + 1) (self.count - i)
       self.block.write i item
+
     self.count += 1
 
   /// The caller checks that `i` is less than `len`.
   unsafe let remove &mut self i =
     self.count -= 1
+
     // SAFETY: taking the item empties its slot, and the ones after it close
     // the gap.
     unsafe
@@ -81,11 +84,13 @@ impl Vector<T>
 
   let move_end &mut self start (to: &mut Self) =
     to.reserve (self.count - start)
+
     for i in start..self.count
       // SAFETY: each item is taken once, and `count` stops covering them all
       // below.
       unsafe to.block.write to.count (self.block.take i)
       to.count += 1
+
     self.count = start
 
   /// Moves the items out, for a loop that takes them one by one.
@@ -97,18 +102,22 @@ impl Vector<T>
 impl<T: Clone> Vector<T>
   let filled count (item: T) =
     let mut all = Self.with_capacity count
+
     for i in 0..count
       // SAFETY: there is room for `count` items, and this slot is empty.
       unsafe all.block.write i item.clone
+
     all.count = count
     all
 
   /// The caller checks that both ends are inside the Vector.
   unsafe let slice &self (start: usize) (end: usize) : Self =
     let mut part = Self.with_capacity (end - start)
+
     for i in start..end
       // SAFETY: the item is there, and `part` has an empty slot for it.
       unsafe part.block.write (i - start) (self.block.at i).clone
+
     part.count = end - start
     part
 
@@ -137,6 +146,7 @@ impl<T: Eq> Vector<T>
     for i in 0..self.count
       // SAFETY: every slot below `count` is filled.
       return true if (unsafe self.block.at i) == item
+
     false
 
 impl<T: Clone> Clone for Vector<T>

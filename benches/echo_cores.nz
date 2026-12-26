@@ -1,6 +1,7 @@
 /// 7 connections for each core, and one listener for all of them.
 let async echo (socket: Net.TcpStream) : Result<(), Net.Error> =
   let mut buffer = []
+
   while true
     let bytes = try await socket.read &mut buffer
     return Ok () if bytes.is_empty
@@ -10,9 +11,11 @@ let async ask (address: &String) (total: &Atomic<usize>) : Result<(), Net.Error>
   let socket = try await Net.connect address
   let message: Vector<u8> = Vector.filled 64 7
   let mut buffer = []
+
   for _ in 0..2000
     try await socket.write message
     let mut left = message.len
+
     while left > 0
       let count = (try await socket.read &mut buffer).len
       left -= count
@@ -22,14 +25,18 @@ let async work (listener: &Net.TcpListener) (address: &String) (total: &Atomic<u
   await Task.scope fun tasks ->
     for _ in 0..7
       tasks.spawn (ask address total)
+
     for _ in 0..7
       tasks.spawn (echo (try await listener.accept))
+
     Ok ()
 
 let main () =
   let listener = (Net.listen "127.0.0.1:0").unwrap
   let address = listener.address
   let total: Atomic<usize> = Atomic.new 0
+
   par for _ in 0..Task.cores
     if let Err e = await work listener address total then print "#{e}"
+
   print "#{total.load .Relaxed}"
