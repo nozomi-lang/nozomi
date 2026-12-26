@@ -1,0 +1,4 @@
+[package]
+name = "interleave"
+[rust]
+itertools = "0.14"

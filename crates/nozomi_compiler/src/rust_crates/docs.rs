@@ -1,7 +1,7 @@
 //! One crate as `rustdoc` describes it: its items by number, and the public
 //! path of each.
 
-use crate::json::{Json, parse};
+use crate::json::{parse, Json};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 pub type Id = u64;

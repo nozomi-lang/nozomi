@@ -1,0 +1,7 @@
+use Rust.itertools.Itertools
+
+let main () =
+  let xs: Vector<u32> = [1, 3]
+  let ys: Vector<u32> = [2, 4]
+  for x in xs.interleave ys
+    print x
