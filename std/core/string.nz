@@ -213,6 +213,7 @@ impl String
     let (first, last) = (text.utf8[0], text.utf8[text.len - 1])
     let (to_last, places) = (text.len - 1, self.len - text.len + 1)
     return self.find_in_few start places text if start + 16 > places
+    return self.find_in_more start places text if start + 32 >= places
     let mut at = start
     let mut effort: usize = 0
 
@@ -258,6 +259,23 @@ impl String
 
       return None if at + 8 == places
       at = places - 8
+
+    None
+
+  /// For 16 to 32 places. The last 16 may overlap the first 16.
+  let find_in_more &self (start: usize) (places: usize) (text: &Self) : usize? =
+    let (first, last) = (text.utf8[0], text.utf8[text.len - 1])
+    let mut at = start
+
+    while true
+      let firsts = (u8x16.load self.utf8 at).equal (u8x16.all first)
+      let lasts = (u8x16.load self.utf8 (at + text.len - 1)).equal (u8x16.all last)
+
+      for i in (firsts && lasts).places
+        return Some (at + i) if self.has_at (at + i) text
+
+      return None if at + 16 == places
+      at = places - 16
 
     None
 

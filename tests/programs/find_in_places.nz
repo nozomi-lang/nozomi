@@ -1,0 +1,59 @@
+/// Compares `find` and `split` with a search one place at a time, for 1 to 40
+/// places where the part could be, and with the part at each of them.
+let slow_find (text: &String) (from: usize) (part: &String) : usize? =
+  let (text, part) = (text.bytes, part.bytes)
+
+  for at in from..text.len
+    return None if at + part.len > text.len
+    let mut same = true
+
+    for i in 0..part.len
+      if text[at + i] != part[i] then same = false
+
+    return Some at if same
+
+  None
+
+let slow_split (text: &String) (part: &String) =
+  let mut lengths: Vector<usize> = []
+  let mut start: usize = 0
+
+  while true
+    let Some at = slow_find text start part else break
+    lengths.push (at - start)
+    start = at + part.len
+
+  lengths.push (text.len - start)
+  lengths
+
+/// Half of it nearly matches the parts below.
+let filler (size: usize) =
+  let mut text = ""
+
+  for i in 0..size
+    text.push (if i % 3 == 1 then 'x' else 'b')
+
+  text
+
+let main () =
+  let mut searches: usize = 0
+  let mut wrong: usize = 0
+
+  for part in ["x", "xy", "xax", "xyzabcdefghijklmnopqrstuvwxyz"]
+    for places in 1..41
+
+      for at in 0..places
+        let text = "#{filler at}#{part}#{filler (places - at - 1)}"
+        searches += 1
+
+        if text.find part != slow_find text 0 part then wrong += 1
+
+        // The search goes on after the first one, with fewer places left.
+        let twice = "#{text}#{text}"
+        if (twice.split part |> .map .len) != slow_split twice part then wrong += 1
+
+      // Here only the start of the part is found, again and again.
+      let without = filler (places + part.len - 1)
+      if without.find part != slow_find without 0 part then wrong += 1
+
+  print "#{searches} searches, #{wrong} wrong"
