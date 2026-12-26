@@ -1175,7 +1175,8 @@ impl Linker {
     }
 
     /// `deriving Rust.serde.Serialize`
-    fn rust_derives(&mut self, name: &str, deriving: &[String], is_generic: bool, span: &Span) {
+    fn rust_derives(&mut self, name: &str, deriving: &[String], is_generic: bool, span: &Span, attrs: &[Attribute]) {
+        let mut helpers = HashSet::new();
         let mut paths = Vec::new();
         for full in deriving {
             let path: Vec<&str> = full.split('.').collect();
@@ -1183,14 +1184,41 @@ impl Linker {
                 continue;
             }
             let Some(rust) = self.importer() else { return };
-            match rust.derive(&path[1..], (!is_generic).then_some(name), span) {
+            match rust.derive(&path[1..], (!is_generic).then_some(name), span, &mut helpers) {
                 Ok(path) if paths.contains(&path) => {}
                 Ok(path) => paths.push(path),
                 Err(problem) => self.rust_error(span, problem),
             }
         }
+        let mut attributes = HashMap::<_, Vec<_>>::new();
+        for a in attrs {
+            let text = self.sources.text(&a.span).trim_end();
+            let rust = if let Some(doc) = text.strip_prefix("///") {
+                format!("#[doc = {doc:?}]")
+            } else {
+                let key = text.trim_start_matches("#[").split(['(', ']', '=', ' ']).next().unwrap_or_default();
+                if paths.is_empty() {
+                    self.error("unsupported", &a.span, format!("`{name}` needs a Rust derive for `{key}`"), None);
+                    continue;
+                }
+                if !helpers.contains(key)
+                    || matches!(key, "repr" | "derive" | "cfg" | "cfg_attr" | "path" | "no_mangle")
+                {
+                    let help = "only helper attributes declared by a Rust derive are allowed on its Rust type";
+                    self.error(
+                        "unknown-name",
+                        &a.span,
+                        format!("no Rust derive of `{name}` accepts `{key}`"),
+                        Some(help.into()),
+                    );
+                    continue;
+                }
+                text.to_string()
+            };
+            attributes.entry(a.member.clone()).or_default().push((rust, a.span.clone()));
+        }
         if !paths.is_empty() {
-            self.derives.insert(name.to_string(), Derives { paths, span: span.clone() });
+            self.derives.insert(name.to_string(), Derives { paths, attributes, span: span.clone() });
         }
     }
     /// What reads the Rust crates, unless they can't be built.
@@ -1466,7 +1494,7 @@ impl Linker {
             Stmt::Struct(d) => {
                 d.fields.iter_mut().for_each(|f| self.ty(&mut f.1, &d.generics, &d.span));
                 d.name = self.modules[at].full(&d.name);
-                self.rust_derives(&d.name, &d.deriving, !d.generics.is_empty(), &d.span);
+                self.rust_derives(&d.name, &d.deriving, !d.generics.is_empty(), &d.span, &d.attributes);
             }
             Stmt::Enum(d) => {
                 for v in &mut d.variants {
@@ -1479,7 +1507,7 @@ impl Linker {
                     }
                 }
                 d.name = self.modules[at].full(&d.name);
-                self.rust_derives(&d.name, &d.deriving, !d.generics.is_empty(), &d.span);
+                self.rust_derives(&d.name, &d.deriving, !d.generics.is_empty(), &d.span, &d.attributes);
             }
             Stmt::Trait(d) => {
                 let span = d.span.clone();

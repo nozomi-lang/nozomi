@@ -242,15 +242,70 @@ impl Parser<'_> {
         Ok(())
     }
 
-    pub(super) fn struct_item(&mut self, start: usize, attributes: Vec<String>) -> PResult<Stmt> {
+    fn docs(&self, at: usize, attributes: &mut Vec<Attribute>) {
+        let start = attributes.len();
+        let mut end = self.src[..at].trim_end_matches([' ', '\t']).len();
+        while let Some(before) = self.src[..end].strip_suffix('\n') {
+            let line = before.rsplit('\n').next().unwrap_or_default();
+            let text = line.trim_start();
+            if !text.starts_with("///") {
+                break;
+            }
+            let at = before.len() - text.len();
+            attributes.push(Attribute { member: String::new(), span: at..before.len() });
+            end = before.len() - line.len();
+        }
+        attributes[start..].reverse();
+    }
+
+    pub(super) fn type_attributes(&self, out: &mut Vec<Stmt>, attributes: &mut Vec<Attribute>) {
+        let mut above = Vec::new();
+        while let Some(Stmt::Decl { kind: "attribute", span }) = out.last() {
+            let text = &self.src[span.clone()];
+            if text.starts_with("#[expect(") || text == "#[test]" {
+                break;
+            }
+            above.push(Attribute { member: String::new(), span: span.clone() });
+            self.docs(span.start, &mut above);
+            out.pop();
+        }
+        above.sort_by_key(|a| a.span.start);
+        above.append(attributes);
+        *attributes = above;
+    }
+
+    fn member_attributes(&mut self, attributes: &mut Vec<Attribute>) -> PResult<()> {
+        loop {
+            self.docs(self.peek().span.start, attributes);
+            if !self.at_p(Punct::Hash) {
+                return Ok(());
+            }
+            let start = self.peek().span.start;
+            self.flat_node(NodeKind::Attribute, |p| p.skip_brackets_after_hash());
+            attributes.push(Attribute { member: String::new(), span: self.span_from(start) });
+            if !self.peek().first_on_line && !self.at_line_end() {
+                return self.error_here("put each attribute on its own line");
+            }
+            self.skip_newlines();
+        }
+    }
+
+    pub(super) fn struct_item(&mut self, start: usize) -> PResult<Stmt> {
+        let mut attributes = Vec::new();
+        self.docs(start, &mut attributes);
         self.bump(); // struct
         let name = self.ident()?;
         let generics = self.generic_names()?;
         let deriving = self.deriving()?;
         let mut fields = Vec::new();
         self.lines("field", |p| {
+            let first = attributes.len();
+            p.member_attributes(&mut attributes)?;
             p.node(NodeKind::Field, |p| {
                 let fname = p.ident()?;
+                for a in &mut attributes[first..] {
+                    a.member = fname.clone();
+                }
                 p.expect_p(Punct::Colon)?;
                 fields.push((fname, p.ty()?));
                 Ok(())
@@ -268,17 +323,24 @@ impl Parser<'_> {
     }
 
     pub(super) fn enum_item(&mut self, start: usize) -> PResult<Stmt> {
+        let mut attributes = Vec::new();
+        self.docs(start, &mut attributes);
         self.bump(); // enum
         let name = self.ident()?;
         let generics = self.generic_names()?;
         let deriving = self.deriving()?;
         let mut variants = Vec::new();
         self.lines("variant", |p| {
+            let first = attributes.len();
+            p.member_attributes(&mut attributes)?;
             p.flat_node(NodeKind::EnumVariant, |p| {
                 p.expect_p(Punct::Pipe)?;
                 let vname = p.ident()?;
+                for a in &mut attributes[first..] {
+                    a.member = vname.clone();
+                }
                 let payload = if p.at_p(Punct::LBrace) {
-                    VariantPayload::Record(p.record_field_types()?)
+                    VariantPayload::Record(p.record_field_types(&vname, &mut attributes)?)
                 } else {
                     let (mut tys, mut commas, start) = (Vec::new(), Vec::new(), p.peek().span.start);
                     while !p.at_line_end() && !p.at_ident_text("from") {
@@ -305,7 +367,7 @@ impl Parser<'_> {
                 Ok(())
             })
         });
-        Ok(Stmt::Enum(EnumDef { name, generics, variants, deriving, span: self.span_from(start) }))
+        Ok(Stmt::Enum(EnumDef { name, generics, variants, attributes, deriving, span: self.span_from(start) }))
     }
 
     /// The lines of a `struct` or `enum`, when it has any.
@@ -334,11 +396,16 @@ impl Parser<'_> {
         });
     }
 
-    pub(super) fn record_field_types(&mut self) -> PResult<Vec<(String, Type)>> {
+    fn record_field_types(&mut self, variant: &str, attributes: &mut Vec<Attribute>) -> PResult<Vec<(String, Type)>> {
         self.expect_p(Punct::LBrace)?;
         let mut out = Vec::new();
         while !self.at_p(Punct::RBrace) {
+            let first = attributes.len();
+            self.member_attributes(attributes)?;
             let name = self.ident()?;
+            for a in &mut attributes[first..] {
+                a.member = format!("{variant}.{name}");
+            }
             self.expect_p(Punct::Colon)?;
             let ty = self.ty()?;
             out.push((name, ty));

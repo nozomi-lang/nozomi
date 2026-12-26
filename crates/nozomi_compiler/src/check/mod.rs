@@ -493,6 +493,7 @@ pub struct Checker<'a> {
     library: &'a [Span],
     /// See `Typed::sorted_map`.
     sorted_map: Option<String>,
+    set: Option<String>,
     /// Methods of Rust types that can't be used, and why.
     refused: Option<&'a HashMap<String, String>>,
     /// The types of Rust crates that the program never names.
@@ -667,6 +668,7 @@ impl<'a> Checker<'a> {
             interfaces: &[],
             library: &[],
             sorted_map: None,
+            set: None,
             refused: None,
             unnamed: None,
             shapes: None,

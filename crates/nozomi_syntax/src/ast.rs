@@ -71,12 +71,19 @@ pub struct Listed {
 // ------------------------------------------------------------- items
 
 #[derive(Debug, Clone)]
+pub struct Attribute {
+    /// Empty for the type itself, otherwise a field, variant or Variant.field.
+    pub member: String,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
 pub struct StructDef {
     pub name: String,
     pub generics: Vec<String>,
     pub fields: Vec<(String, Type)>,
     pub deriving: Vec<String>,
-    pub attributes: Vec<String>,
+    pub attributes: Vec<Attribute>,
     /// It was `type UserId = distinct u64`.
     pub is_distinct: bool,
     pub span: Span,
@@ -87,6 +94,7 @@ pub struct EnumDef {
     pub name: String,
     pub generics: Vec<String>,
     pub variants: Vec<VariantDef>,
+    pub attributes: Vec<Attribute>,
     pub deriving: Vec<String>,
     pub span: Span,
 }

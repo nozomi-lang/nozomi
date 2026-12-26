@@ -49,6 +49,7 @@ pub struct RustFamily {
 pub struct Derives {
     /// `::serde::Serialize`
     pub paths: Vec<String>,
+    pub attributes: HashMap<String, Vec<(String, crate::ast::Span)>>,
     /// The type that has them.
     pub span: crate::ast::Span,
 }

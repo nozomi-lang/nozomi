@@ -181,7 +181,10 @@ impl<'a> Checker<'a> {
             Ty::Error | Ty::Param(_) => true,
             Ty::Tuple(ts) => return ts.iter().for_each(|t| self.check_rust_part(name, tr, t, span)),
             Ty::Con(n, args) => match n.as_str() {
-                "Vector" | "Map" | "Option" | "Result" => {
+                n if matches!(n, "Vector" | "Map" | "Option" | "Result")
+                    || (self.set.as_deref() == Some(n)
+                        && matches!(tr, "Rust.serde.Serialize" | "Rust.serde.Deserialize")) =>
+                {
                     return args.iter().for_each(|t| self.check_rust_part(name, tr, t, span));
                 }
                 "String" | "bool" | "char" => true,
@@ -197,7 +200,8 @@ impl<'a> Checker<'a> {
         if !is_known {
             let part = self.show(ty);
             let e = self.error("missing-impl", span, format!("`{name}` can't derive `{tr}`, which `{part}` lacks"));
-            e.help = Some("Rust knows numbers, text, Vector, Map and Option, and types with the same derive".into());
+            e.help =
+                Some("Rust knows numbers, text, Vector, Map, Set and Option, and types with the same derive".into());
         }
     }
 
@@ -243,12 +247,16 @@ impl<'a> Checker<'a> {
     pub(super) fn check(&mut self, file: &'a File) {
         self.interfaces = &file.interfaces;
         self.library = &file.library;
-        self.sorted_map = file.items.iter().find_map(|item| match item {
-            Stmt::Struct(d) if matches!(d.name.as_str(), "SortedMap" | "Nozomi.SortedMap") => {
-                file.library.iter().any(|l| l.contains(&d.span.start)).then(|| d.name.clone())
-            }
-            _ => None,
-        });
+        let library_type = |name: &str| {
+            file.items.iter().find_map(|item| match item {
+                Stmt::Struct(d) if crate::link::short_name(&d.name) == name => {
+                    file.library.iter().any(|l| l.contains(&d.span.start)).then(|| d.name.clone())
+                }
+                _ => None,
+            })
+        };
+        self.sorted_map = library_type("SortedMap");
+        self.set = library_type("Set");
         self.refused = Some(&file.refused);
         self.unnamed = Some(&file.unnamed);
         self.aliased = Some(&file.aliased);

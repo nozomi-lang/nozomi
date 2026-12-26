@@ -80,7 +80,12 @@ impl Parser<'_> {
     pub(super) fn statement_into(&mut self, out: &mut Vec<Stmt>) {
         let (before, start) = (self.pos, self.peek().span.start);
         match self.statement() {
-            Ok(stmt) => {
+            Ok(mut stmt) => {
+                match &mut stmt {
+                    Stmt::Struct(d) => self.type_attributes(out, &mut d.attributes),
+                    Stmt::Enum(d) => self.type_attributes(out, &mut d.attributes),
+                    _ => {}
+                }
                 if self.at_kw(Keyword::If) {
                     self.if_after(start, &stmt);
                 }
@@ -236,7 +241,7 @@ impl Parser<'_> {
                 self.flat_node(NodeKind::ExternItem, |p| p.skip_line());
                 Ok(Stmt::Decl { kind: "extern", span: self.span_from(start) })
             }
-            K::Kw(Keyword::Struct) => self.node(NodeKind::StructItem, |p| p.struct_item(start, Vec::new())),
+            K::Kw(Keyword::Struct) => self.node(NodeKind::StructItem, |p| p.struct_item(start)),
             K::Kw(Keyword::Enum) => self.node(NodeKind::EnumItem, |p| p.enum_item(start)),
             K::Kw(Keyword::Impl) => self.node(NodeKind::ImplItem, |p| p.impl_item(start)),
             K::Kw(Keyword::Trait) => self.node(NodeKind::TraitItem, |p| p.trait_item(start)),

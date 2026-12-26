@@ -244,7 +244,13 @@ impl Importer {
 
     /// The derive that `serde.Serialize` names, as Rust writes it. `of` is the type
     /// that has it, which gets the functions of the trait unless it is generic.
-    pub fn derive(&mut self, path: &[&str], of: Option<&str>, span: &Span) -> Result<String, Problem> {
+    pub fn derive(
+        &mut self,
+        path: &[&str],
+        of: Option<&str>,
+        span: &Span,
+        helpers: &mut HashSet<String>,
+    ) -> Result<String, Problem> {
         self.span = span.clone();
         let (krate, short) = (path[0], path[path.len() - 1]);
         let full = format!("Rust.{}", path.join("."));
@@ -262,18 +268,30 @@ impl Importer {
         };
         let found = there.at(&at);
         let is = |kind: &str, id: Id| there.declared(id).is_some_and(|d| d.kind == kind);
-        // `rustdoc` says nothing about a derive that is hidden.
-        let is_hidden = |s: &mut Self| {
+        let mut read = |item: &Json| {
+            let (kind, about) = inner(item);
+            if kind != "proc_macro" || about.get("kind").and_then(Json::str) != Some("derive") {
+                return false;
+            }
+            if let Some(attrs) = about.get("helpers") {
+                helpers.extend(attrs.items().iter().filter_map(Json::str).map(String::from));
+            }
+            true
+        };
+        let declared = found.iter().find(|id| is("proc_derive", **id));
+        let known = declared
+            .and_then(|id| self.origin(&there, *id).ok())
+            .is_some_and(|(docs, id)| docs.item(id).is_some_and(&mut read));
+        // A re-export may be hidden from rustdoc.
+        let mut is_hidden = |s: &mut Self| {
             let macros = s.package.as_ref().map(|p| p.macros_of(krate)).unwrap_or_default();
             macros.iter().any(|m| {
                 let Ok(docs) = s.docs(m) else { return false };
                 let found = docs.at(&format!("{m}::{short}")).iter().filter_map(|id| docs.item(*id));
-                found.map(|item| inner(item)).any(|(kind, about)| {
-                    kind == "proc_macro" && about.get("kind").and_then(Json::str) == Some("derive")
-                })
+                found.into_iter().any(&mut read)
             })
         };
-        if found.iter().any(|id| is("proc_derive", *id)) || is_hidden(self) {
+        if known || is_hidden(self) || declared.is_some() {
             let of_trait = found.iter().find(|id| is("trait", **id)).and_then(|id| self.origin(&there, *id).ok());
             if let (Some((docs, id)), Some(of)) = (of_trait, of) {
                 self.derived.push((of.to_string(), Pending { name: rust.clone(), docs, id, span: span.clone() }));
@@ -1775,6 +1793,7 @@ impl Importer {
                 name: p.name.clone(),
                 generics: generics.clone(),
                 variants,
+                attributes: vec![],
                 deriving,
                 span: self.span.clone(),
             }));

@@ -613,7 +613,16 @@ impl Printer<'_> {
         let (name, twin, short) = (self.names[&t.ty].clone(), self.twin_path(&t.ty), crate::link::short_name(n));
         let paths = derives.paths.iter().map(|p| p.as_str());
         let paths: Vec<&str> = paths.chain(t.cloneable.then_some("Clone")).collect();
-        put!(self, "mod rust_{name} {{\n    #[derive({})]\n    pub ", paths.join(", "));
+        let attributes = |s: &mut Self, member: &str| {
+            for (text, span) in derives.attributes.get(member).into_iter().flatten() {
+                let start = s.out.len();
+                put!(s, "\n{text}\n");
+                s.map.push((start..s.out.len(), span.clone()));
+            }
+        };
+        put!(self, "mod rust_{name} {{\n    #[derive({})]\n", paths.join(", "));
+        attributes(self, "");
+        put!(self, "    pub ");
         // The parts of a value, their names in Rust, and what is in them. In
         // Rust, each field that needs a box has its own.
         let given = |s: &Self, f: &Field, x: &str| {
@@ -642,6 +651,7 @@ impl Printer<'_> {
                 put!(self, "struct {short} {{ ");
                 for f in fields {
                     let (own, rust) = (&f.name, rust_word(&f.name));
+                    attributes(self, own);
                     put!(self, "pub {rust}: {}, ", ty(self, f));
                     there += &format!("{rust}: {}, ", given(self, f, &format!("x.{}", self.field_path(&t.ty, own))));
                     back += &format!("f_{own}: {}, ", taken(self, f, &format!("x.{rust}")));
@@ -688,8 +698,17 @@ impl Printer<'_> {
                     };
                     there += &format!("{} => {}, ", own(&from), made(&of, &given));
                     back += &format!("{} => {}, ", made(&of, &names), own(&to));
-                    let declared = made("", &types);
-                    put!(self, "{declared}, ");
+                    attributes(self, &v.name);
+                    if v.record && !types.is_empty() {
+                        put!(self, "{} {{ ", rust_word(&v.name));
+                        for (f, ty) in v.fields.iter().zip(types) {
+                            attributes(self, &format!("{}.{}", v.name, f.name));
+                            put!(self, "{}: {ty}, ", rust_word(&f.name));
+                        }
+                        put!(self, "}}, ");
+                    } else {
+                        put!(self, "{}, ", made("", &types));
+                    }
                 }
                 (there, back) = (format!("match x {{ {there}}}"), format!("match x {{ {back}}}"));
             }
