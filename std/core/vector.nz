@@ -1,5 +1,9 @@
 use Nozomi.Block
 
+/// The next size of a Vector that needs room. It at least doubles, so pushing
+/// one item at a time stays cheap.
+let next_size (size: usize) (needed: usize) : usize = needed.max (size * 2) |> .max 4
+
 /// The first `count` slots of `block` are filled, and the rest are empty.
 struct Vector<T>
   block: Block<T>
@@ -14,7 +18,7 @@ impl Vector<T>
   let is_empty &self = self.count == 0
 
   let push &mut self item =
-    if self.count == self.block.len then self.reserve 1
+    if self.count == self.block.len then self.block.resize (next_size self.count (self.count + 1))
     // SAFETY: there is room.
     unsafe self.fill_next item
 
@@ -24,12 +28,11 @@ impl Vector<T>
     unsafe self.block.write self.count item
     self.count += 1
 
-  /// Makes room for this many more items. The size at least doubles, so
-  /// pushing one item at a time stays cheap.
+  /// Makes room for this many more items.
   let reserve &mut self (more: usize) =
     let needed = self.count + more
     return () if needed <= self.block.len
-    self.block.resize (needed.max (self.block.len * 2) |> .max 4)
+    self.block.resize (next_size self.block.len needed)
 
   let pop &mut self =
     return None if self.is_empty

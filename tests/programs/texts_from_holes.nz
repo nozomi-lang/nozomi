@@ -1,0 +1,45 @@
+struct Person
+  name: String
+  age: u8
+
+let greet (name: &String) (mark: char) = "hello #{name}#{mark}"
+
+let shout (name: &mut String) =
+  name.push '!'
+  "loud #{name}"
+
+let main () =
+  let mut name = "Ada"
+  let person = Person { name: "Grace", age: 85 }
+  let borrowed = &person
+
+  print (greet name '!')
+  print (shout (&mut name))
+
+  let plain = "#{name}/#{person.name}/#{borrowed.name}/#{person.age}"
+  let pair = ("left", "right")
+  let both = "#{pair.0} #{pair.1} #{pair.0:>8}|"
+  let numbers = "#{u64.MAX} #{i64.MIN} #{i8.MIN} #{i16.MIN} #{true} #{1.5}"
+  let maybe: String? = Some "yes"
+
+  print plain
+  print both
+  print numbers
+
+  match maybe with
+    | Some text -> print "it is #{text}"
+    | None -> print "nothing"
+
+  // Longer than the room that was guessed for them.
+  let sizes = "#{u64.MAX}#{u64.MAX}#{i64.MIN}"
+  let millions: Vector<u32> = [1000000, 2000000, 3000000]
+  let list = "#{millions:?}"
+  print "#{sizes.len} #{sizes} #{list}"
+
+  let words = ["a", "b"]
+  let long = words.map (fun w -> "#{w}-#{w}") |> .join " "
+  print long
+
+  for word in &words
+    let copy = "#{word}"
+    print copy

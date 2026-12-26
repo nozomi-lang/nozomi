@@ -2175,9 +2175,9 @@ impl{args} nz::Show for {name}{args} {{
                 put!(self, "base }}");
             }
             Kind::Format(parts) => {
-                // Room for the text around the holes, and a guess for each hole.
-                let room: usize = parts.iter().map(|p| if let Part::Text(s) = p { s.len() } else { 16 }).sum();
-                put!(self, "{{ let mut whole = string_with_capacity({room}); let text = &mut whole; ");
+                put!(self, "{{ let mut whole = string_with_capacity(");
+                self.room(parts);
+                put!(self, "); let text = &mut whole; ");
                 self.parts(parts);
                 put!(self, "whole }}");
             }
@@ -2372,6 +2372,36 @@ impl{args} nz::Show for {name}{args} {{
             }
             None => &[],
         }
+    }
+
+    /// How many bytes a text needs. It is a guess for most values: too low a one
+    /// makes the text grow, and too high a one wastes memory in every short text.
+    fn room(&mut self, parts: &[Part]) {
+        let mut known = 0;
+
+        for part in parts {
+            known += match part {
+                Part::Text(s) => s.len(),
+                Part::Hole(x, None) => match x.ty.strip() {
+                    Ty::Str if is_variable(x) => {
+                        put!(self, "string_len(");
+                        self.expr(x);
+                        put!(self, ") + ");
+                        0
+                    }
+                    Ty::Int("u8" | "i8") => 4,
+                    Ty::Int("u16" | "i16") => 6,
+                    // Most numbers of 64 bits are as short as those of 32.
+                    Ty::Int(_) => 10,
+                    Ty::Bool => 5,
+                    Ty::Char => 4,
+                    _ => 16,
+                },
+                Part::Hole(_, Some(_)) => 16,
+            };
+        }
+
+        put!(self, "{known}");
     }
 
     fn parts(&mut self, parts: &[Part]) {
@@ -2636,6 +2666,14 @@ fn is_quiet(e: &Expr) -> bool {
         Kind::Local(_) | Kind::Closure { .. } => true,
         Kind::Field(x, _) | Kind::Deref(x) | Kind::Copy(x) | Kind::Move(x) | Kind::Ref(x) => is_quiet(x),
         Kind::Arith(_, a, b, fits) => *fits && is_quiet(a) && is_quiet(b),
+        _ => false,
+    }
+}
+/// Is this a variable, a field of one, or a borrow of those?
+fn is_variable(e: &Expr) -> bool {
+    match &e.kind {
+        Kind::Local(_) => true,
+        Kind::Field(x, _) | Kind::Deref(x) | Kind::Ref(x) => is_variable(x),
         _ => false,
     }
 }
