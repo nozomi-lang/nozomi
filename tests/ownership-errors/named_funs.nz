@@ -18,7 +18,7 @@ let kept_by_another () =
   print all.len
 
 let changed () =
-  let mut last: Option<&mut Vector<u32>> = None
+  let mut last: &mut Vector<u32>? = None
   let set = fun (v: &mut Vector<u32>) ->
     last = Some v
   let mut numbers: Vector<u32> = [1]
