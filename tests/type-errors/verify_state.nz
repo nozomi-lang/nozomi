@@ -1,0 +1,15 @@
+use Nozomi.Verify
+
+struct NoHash deriving Clone, Eq
+  count: u32
+
+struct NoEq deriving Clone
+  count: u32
+
+let stay<S> (_: &S) (_: &u32) : S? = None
+
+let main () =
+  let a = Verify.check NoHash { count: 0 } ~actions:[1] ~step:stay ~rules:[]
+  let b = Verify.check NoEq { count: 0 } ~actions:[1] ~step:stay ~rules:[]
+  let c = Verify.check 0.5 ~actions:[1] ~step:stay ~rules:[]
+  print "#{a:?} #{b:?} #{c:?}"

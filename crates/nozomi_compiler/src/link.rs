@@ -61,6 +61,7 @@ const STD: &[(&str, bool, &str, &str)] = &[
     ("Deque", false, include_str!("../../../std/deque.nz"), include_str!("../../../std/deque.nzi")),
     ("Heap", false, include_str!("../../../std/heap.nz"), include_str!("../../../std/heap.nzi")),
     ("SortedMap", false, include_str!("../../../std/sorted_map.nz"), include_str!("../../../std/sorted_map.nzi")),
+    ("Verify", false, include_str!("../../../std/verify.nz"), include_str!("../../../std/verify.nzi")),
 ];
 /// The names of library modules that need no module before them.
 const STD_NAMES: &[(&str, &str)] =

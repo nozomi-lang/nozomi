@@ -1,0 +1,9 @@
+proved, 20 states
+the rule "only one is inside" is broken after 6 steps:
+  start  Lock { places: [Idle, Idle], wants: [false, false], turn: 0 }
+  0      Lock { places: [HalfReady, Idle], wants: [false, false], turn: 1 }
+  1      Lock { places: [HalfReady, HalfReady], wants: [false, false], turn: 0 }
+  1      Lock { places: [HalfReady, Waiting], wants: [false, true], turn: 0 }
+  1      Lock { places: [HalfReady, Inside], wants: [false, true], turn: 0 }
+  0      Lock { places: [Waiting, Inside], wants: [true, true], turn: 0 }
+  0      Lock { places: [Inside, Inside], wants: [true, true], turn: 0 }

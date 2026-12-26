@@ -265,7 +265,14 @@ impl<'a> Interp<'a> {
         };
 
         let span = def.span.clone();
-        let result = self.apply(&Value::Func(f.clone()), argv, &span);
+        // An error with its own `Display` is shown as that text.
+        let result = self.apply(&Value::Func(f.clone()), argv, &span).and_then(|v| match &v {
+            Value::Variant(var) if var.name == "Err" => {
+                let e = var.fields.borrow()[0].clone();
+                Ok(Value::variant("Err", vec![self.displayed(e, &span)?]))
+            }
+            _ => Ok(v),
+        });
 
         match result {
             Ok(v) => match v {

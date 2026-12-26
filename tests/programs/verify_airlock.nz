@@ -1,0 +1,50 @@
+use Nozomi.Verify
+
+/// Both doors of an airlock must never be open together.
+struct Airlock deriving Clone, Eq, Hash
+  inner_open: bool
+  outer_open: bool
+
+enum Action
+  | OpenInner
+  | CloseInner
+  | OpenOuter
+  | CloseOuter
+
+impl Airlock
+  let closed () = Self { inner_open: false, outer_open: false }
+
+  /// What an action makes of it, or `None` if it can't happen now.
+  let step &self action =
+    let mut next = self.clone
+
+    match action with
+      | .OpenInner when !self.outer_open -> next.inner_open = true
+      | .CloseInner when self.inner_open -> next.inner_open = false
+      | .OpenOuter when !self.inner_open -> next.outer_open = true
+      | .CloseOuter when self.outer_open -> next.outer_open = false
+      | _ -> return None
+
+    Some next
+
+  /// The same, but it forgets to look at the inner door.
+  let wrong_step &self action =
+    match action with
+      | .OpenOuter -> Some ({ self.clone with outer_open: true })
+      | _ -> self.step action
+
+  let is_safe &self = !(self.inner_open && self.outer_open)
+
+let main () =
+  let actions: Vector<Action> = [.OpenInner, .CloseInner, .OpenOuter, .CloseOuter]
+  let rules: Vector<(String, &Airlock -> bool)> = [("one door stays shut", Airlock.is_safe)]
+
+  match Verify.check Airlock.closed ~actions ~step:Airlock.step ~rules with
+    | Ok proved -> print "proved, #{proved.states} states"
+    | Err problem -> print problem
+
+  let Err problem = Verify.check Airlock.closed ~actions ~step:Airlock.wrong_step ~rules else return
+  print problem
+
+  if let .RuleBroken { rule, steps, .. } = problem then
+    print "#{rule}: #{steps.map (fun step -> step.action.clone) |> .join ", "}"

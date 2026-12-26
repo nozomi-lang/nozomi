@@ -59,6 +59,7 @@ const BENCHMARKS: &[(&str, &str, &str)] = &[
     ("sorted_loop", "Maps", "Walk over a sorted map, and over parts of it"),
     ("sorted_remove", "Maps", "Take the first out of a sorted map, and add a later one"),
     ("sorted_text", "Maps", "Use a sorted map whose keys are texts"),
+    ("verify", "Maps", "Find all million states of a model"),
     ("graph_arena", "Trees", "Walk through 300,000 things that depend on each other"),
     ("pool", "Trees", "Build and drop many trees, in a pool of memory"),
     ("tree_in_vector", "Trees", "Build one large tree inside a list"),

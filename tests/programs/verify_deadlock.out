@@ -1,0 +1,15 @@
+Ok Proved { states: 12 }
+a deadlock, no action is possible after 6 steps:
+  start  Threads { owners: [None, None], done: [0, 0] }
+  0      Threads { owners: [Some 0, None], done: [1, 0] }
+  0      Threads { owners: [Some 0, Some 0], done: [2, 0] }
+  0      Threads { owners: [None, None], done: [3, 0] }
+  1      Threads { owners: [Some 1, None], done: [3, 1] }
+  1      Threads { owners: [Some 1, Some 1], done: [3, 2] }
+  1      Threads { owners: [None, None], done: [3, 3] }
+if it is fine to stop there, say so with `~can_stop`
+a deadlock, no action is possible after 2 steps:
+  start  Threads { owners: [None, None], done: [0, 0] }
+  0      Threads { owners: [Some 0, None], done: [1, 0] }
+  1      Threads { owners: [Some 0, Some 1], done: [1, 1] }
+if it is fine to stop there, say so with `~can_stop`

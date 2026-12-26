@@ -1,0 +1,36 @@
+/// A model without an end stops at the limit, and that is never "proved".
+use Nozomi.Verify
+
+let count (n: &u64) (by: &u64) = Some (n + by)
+
+let main () =
+  // Every number up to the limit is looked at, also when the limit is reached.
+  let cases: Vector<(usize, u64)> = [(100, 1000), (100, 99), (100, 100), (1, 0), (0, 5)]
+
+  for (limit, wrong) in cases
+    let result = Verify.check 0 ~actions:[1, 2] ~step:count ~rules:[("not there", fun n -> n != wrong)] ~limit
+
+    match result with
+      | Ok proved -> print "proved, #{proved.states} states"
+      | Err (.RuleBroken { steps, .. }) -> print "broken after #{steps.len} steps"
+      | Err problem -> print problem
+
+  // The limit is the number of states that there are, so nothing is left out.
+  let round (n: &u64) (by: &u64) = Some ((n + by) % 100)
+
+  for limit in [99, 100]
+    let result = Verify.check 0 ~actions:[1] ~step:round ~rules:[] ~limit
+    print "#{result:?}"
+
+  let Err problem = Verify.check 0 ~actions:[1] ~step:count ~rules:[] else return
+  print problem
+
+  // The same for a list that only grows, long before it fills the memory.
+  let push (items: &Vector<u32>) (item: &u32) =
+    let mut next = items.clone
+    next.push item
+    Some next
+
+  let start: Vector<u32> = []
+  let Err problem = Verify.check start ~actions:[7] ~step:push ~rules:[] else return
+  print problem

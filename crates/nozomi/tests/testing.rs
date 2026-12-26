@@ -116,3 +116,55 @@ fn a_wrong_assert_without_parentheses() {
     assert!(!is_good && err.starts_with("error: this isn't true: `(a + 1) * 2 == 5`\n  left:  4\n"), "{err}");
     std::fs::remove_dir_all(&folder).unwrap();
 }
+
+/// The way to a broken rule is what a failing test shows, and what `main` does.
+#[test]
+fn a_model_that_breaks_a_rule() {
+    let folder = std::env::temp_dir().join(format!("nozomi-testing-{}-verify", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let source = "\
+use Nozomi.Verify
+
+let step (n: &u32) (by: &u32) = Some (n + by)
+
+let check () = Verify.check 0 ~actions:[1, 5] ~step ~rules:[(\"small\", fun n -> n < 7)]
+
+#[test]
+let stays_small () =
+  let proved = try check
+  assert proved.states == 7
+
+let main () =
+  _ = try check
+";
+    std::fs::write(folder.join("main.nz"), source).unwrap();
+    let run = |program: &Path, args: &[&str]| {
+        let out = Command::new(program).args(args).current_dir(&folder).output().unwrap();
+        (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr))
+    };
+    let nozomi = Path::new(env!("CARGO_BIN_EXE_nozomi"));
+    let way = "error: the rule \"small\" is broken after 2 steps:\n  start  0\n  5      5\n  5      10\n";
+
+    let failed = format!("`stays_small` failed, main.nz:8:1\n{way}\n1 test failed, 0 passed\n");
+    assert_eq!(run(nozomi, &["test", "main.nz"]), (Some(1), failed));
+    assert_eq!(run(nozomi, &["run", "main.nz"]), (Some(1), way.to_string()));
+    assert_eq!(run(nozomi, &["build", "main.nz", "-o", "program"]).0, Some(0));
+    assert_eq!(run(&folder.join("program"), &[]), (Some(1), way.to_string()));
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// The examples in the docs of `Verify` run as those of any other file do.
+#[test]
+fn the_examples_of_verify() {
+    let folder = std::env::temp_dir().join(format!("nozomi-testing-{}-examples", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let docs = nozomi_compiler::link::library_types("Verify").unwrap();
+    let docs: Vec<&str> = docs.lines().filter(|line| line.starts_with("///")).collect();
+    let source = format!("use Nozomi.Verify\n\n{}\nlet check () = ()\n\nlet main () = check\n", docs.join("\n"));
+    std::fs::write(folder.join("main.nz"), source).unwrap();
+    let out =
+        Command::new(env!("CARGO_BIN_EXE_nozomi")).args(["test", "main.nz"]).current_dir(&folder).output().unwrap();
+    let said = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+    assert_eq!(said, "3 tests passed\n");
+    std::fs::remove_dir_all(&folder).unwrap();
+}

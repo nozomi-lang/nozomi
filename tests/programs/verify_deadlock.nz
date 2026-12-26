@@ -1,0 +1,39 @@
+/// Two threads take two locks and end. If they take them in another order, each can
+/// wait for the other for ever.
+use Nozomi.Verify
+
+struct Threads deriving Clone, Eq, Hash
+  /// Who has each lock.
+  owners: Vector<usize?>
+  /// How many steps each thread has done: lock, lock, and unlock both.
+  done: Vector<usize>
+
+let step (threads: &Threads) (me: &usize) ~(order: &Vector<Vector<usize>>) =
+  let mut next = threads.clone
+  let done = threads.done[me]
+  return None if done == 3
+
+  if done == 2 then
+    next.owners = [None, None]
+  else
+    let lock = order[me][done]
+    return None if threads.owners[lock].is_some
+    next.owners[lock] = Some me
+
+  next.done[me] += 1
+  Some next
+
+let check (order: &Vector<Vector<usize>>) ~(may_end: bool) =
+  Verify.check Threads { owners: [None, None], done: [0, 0] }
+    ~actions:[0, 1]
+    ~step:(fun threads me -> step threads me ~order)
+    ~rules:[]
+    ~can_stop:(fun threads -> may_end && threads.done == [3, 3])
+
+let main () =
+  let same = [[0, 1], [0, 1]]
+  print "#{check same ~may_end:true:?}"
+
+  for (order, may_end) in [(same, false), ([[0, 1], [1, 0]], true)]
+    let Err problem = check order ~may_end else continue
+    print problem

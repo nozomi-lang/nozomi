@@ -1,0 +1,113 @@
+/// How a state was found: from which other one, and by which action. Both are
+/// places in a list.
+struct Link deriving Copy
+  from: u32
+  action: u32
+
+/// The states in the order they were found, which is also the order of their
+/// distance from the start.
+struct Found<S>
+  states: Map<S, ()>
+  /// For each state but the first.
+  links: Vector<Link>
+
+impl<S: Eq + Hash> Found<S>
+  let len &self = self.states.len
+
+  let state &self (at: usize) : &S =
+    let (_, state, _) = self.states.entry_from at |> .unwrap
+    state
+
+  /// The way from the start to a state.
+  let way_to<A> &self (at: usize) (actions: &Vector<A>) : Vector<Step> =
+    let mut steps = []
+    let mut at = at
+
+    while at > 0
+      let link = self.links[at - 1]
+      let action = &actions[usize.from link.action]
+      steps.push Step { action: "#{action:?}", state: "#{self.state at:?}" }
+      at = usize.from link.from
+
+    steps.reverse
+    steps
+
+  /// About how much text it is to write down all states. The last ones are the
+  /// largest if they grow.
+  let size &self = "#{self.state (self.len - 1):?}".len * self.len
+
+/// A state may be this much text, on average.
+const TEXT: usize = 200
+/// So many states with that much text are always fine.
+const FEW: usize = 100_000
+
+let check start ~actions ~step ~rules ~can_stop ~limit =
+  let mut found = Found { states: Map.new, links: [] }
+  _ = found.states.insert start ()
+  let mut most = limit
+  let mut is_cut = false
+  let mut at = 0
+
+  while at < found.len
+    // A list that grows without an end would fill the memory long before the limit.
+    if at % 1000 == 999 && found.len < most && found.size / TEXT > limit.max FEW then
+      most = found.len
+
+    for (rule, holds) in rules
+      continue if holds (found.state at)
+      let steps = found.way_to at actions
+      fail .RuleBroken { rule: rule.clone, start: "#{found.state 0:?}", steps }
+
+    let mut is_stuck = true
+
+    for (i, action) in actions.enumerate
+      let Some next = step (found.state at) action else continue
+      is_stuck = false
+
+      if found.len >= most then
+        is_cut = is_cut || !(found.states.contains_key next)
+      else if (found.states.insert next ()).is_none then
+        found.links.push Link { from: u32.truncate_from at, action: u32.truncate_from i }
+
+    if is_stuck && !(can_stop (found.state at)) then
+      fail .Deadlock { start: "#{found.state 0:?}", steps: found.way_to at actions }
+
+    at += 1
+
+  fail .NotFinished { states: found.len, is_large: most < limit } if is_cut
+  Ok Proved { states: found.len }
+
+impl Display for Problem
+  let fmt &self =
+    match self with
+      | .RuleBroken { rule, start, steps } ->
+        "the rule \"#{rule}\" is broken #{after steps}:#{shown start steps}"
+      | .Deadlock { start, steps } ->
+        "a deadlock, no action is possible #{after steps}:#{shown start steps}\nif it is fine to stop there, say so with `~can_stop`"
+      | .NotFinished { states, is_large: true } ->
+        "not finished: the first #{states} states take a lot of memory, and there are more. No rule was broken so far. Is there a list in them that grows without an end?"
+      | .NotFinished { states, .. } ->
+        "not finished: it stopped at #{states} states, and there are more. No rule was broken so far. Make the model smaller, or raise `~limit`"
+
+let after (steps: &Vector<Step>) =
+  match steps.len with
+    | 0 -> "at the start"
+    | 1 -> "after 1 step"
+    | n -> "after #{n} steps"
+
+/// A line for each state, with what led to it before it.
+let shown (start: &String) (steps: &Vector<Step>) =
+  let mut width = "start".len
+
+  for step in steps
+    width = width.max step.action.chars.count
+
+  let mut text = line "start" start width
+
+  for step in steps
+    text.push_str (line step.action step.state width)
+
+  text
+
+let line (action: &String) (state: &String) width =
+  "\n  #{action}#{" ".repeat (width - action.chars.count)}  #{state}"

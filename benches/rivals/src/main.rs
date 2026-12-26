@@ -9,6 +9,7 @@ mod maps;
 mod tasks;
 mod texts;
 mod vectors;
+mod verify;
 
 type Race = (&'static str, &'static str, fn());
 pub type ArgRace = (&'static str, &'static str, fn(&[String]));
@@ -23,7 +24,8 @@ impl Random {
 }
 
 fn main() {
-    let all: Vec<Race> = [json::races(), maps::races(), tasks::races(), texts::races(), vectors::races()].concat();
+    let all: Vec<Race> =
+        [json::races(), maps::races(), tasks::races(), texts::races(), vectors::races(), verify::races()].concat();
     let arg_all: Vec<ArgRace> = [flagship::races(), flagship_http::races()].concat();
     let args: Vec<String> = std::env::args().skip(1).collect();
 

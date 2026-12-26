@@ -1,0 +1,6 @@
+proved, 3 states
+the rule "one door stays shut" is broken after 2 steps:
+  start      Airlock { inner_open: false, outer_open: false }
+  OpenInner  Airlock { inner_open: true, outer_open: false }
+  OpenOuter  Airlock { inner_open: true, outer_open: true }
+one door stays shut: OpenInner, OpenOuter

@@ -1,0 +1,58 @@
+/// A shop asks a bank for money over a network that can lose every message. If no answer
+/// comes, the shop asks again. Does the customer ever pay twice? `Verify` tries all that
+/// can happen, in every order.
+use Nozomi.Verify
+
+struct Payment deriving Clone, Eq, Hash
+  request_sent: bool
+  answer_sent: bool
+  is_done: bool
+  times_paid: u32
+
+enum Event
+  | Ask
+  | LoseRequest
+  | Pay
+  | LoseAnswer
+  | GetAnswer
+
+/// What an event makes of it, or `None` if it can't happen now. Only a bank that
+/// remembers a payment knows that a second request is for the same one.
+let step (now: &Payment) (event: &Event) ~(bank_remembers: bool) =
+  let mut next = now.clone
+
+  match event with
+    | .Ask when !now.is_done && !now.request_sent -> next.request_sent = true
+    | .LoseRequest when now.request_sent -> next.request_sent = false
+    | .Pay when now.request_sent ->
+      next.request_sent = false
+      next.answer_sent = true
+      if now.times_paid == 0 || !bank_remembers then next.times_paid += 1
+    | .LoseAnswer when now.answer_sent -> next.answer_sent = false
+    | .GetAnswer when now.answer_sent ->
+      next.answer_sent = false
+      next.is_done = true
+    | _ -> return None
+
+  Some next
+
+let check ~(bank_remembers: bool) =
+  Verify.check Payment { request_sent: false, answer_sent: false, is_done: false, times_paid: 0 }
+    ~actions:[.Ask, .LoseRequest, .Pay, .LoseAnswer, .GetAnswer]
+    ~step:(fun now event -> step now event ~bank_remembers)
+    ~rules:[
+      ("nobody pays twice", fun now -> now.times_paid <= 1),
+      ("what is done is paid", fun now -> !now.is_done || now.times_paid == 1),
+    ]
+    ~can_stop:.is_done
+
+#[test]
+let a_bank_that_remembers_is_right () =
+  let proved = try check ~bank_remembers:true
+  assert proved.states == 9
+
+let main () =
+  for bank_remembers in [false, true]
+    match check ~bank_remembers with
+      | Ok proved -> print "All #{proved.states} states are fine."
+      | Err problem -> print problem

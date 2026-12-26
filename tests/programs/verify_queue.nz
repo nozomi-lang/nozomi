@@ -1,0 +1,53 @@
+/// A ring of three places. Items go in with the numbers 0, 1, 2, 3, 0, … and must come
+/// out in the same order.
+use Nozomi.Verify
+
+const ROOM: usize = 3
+
+struct Ring deriving Clone, Eq, Hash
+  items: Vector<u32?>
+  first: usize
+  count: usize
+  next_in: u32
+  next_out: u32
+  is_in_order: bool
+
+enum Action
+  | Push
+  | Pop
+
+let step (ring: &Ring) (action: &Action) ~(limit: usize) =
+  let mut next = ring.clone
+
+  match action with
+    | .Push ->
+      return None if ring.count == limit
+      next.items[(ring.first + ring.count) % ROOM] = Some ring.next_in
+      next.count += 1
+      next.next_in = (ring.next_in + 1) % 4
+    | .Pop ->
+      return None if ring.count == 0
+      next.is_in_order = ring.items[ring.first] == Some ring.next_out
+      next.items[ring.first] = None
+      next.first = (ring.first + 1) % ROOM
+      next.count -= 1
+      next.next_out = (ring.next_out + 1) % 4
+
+  Some next
+
+let show ~(limit: usize) =
+  let start = Ring { items: [None, None, None], first: 0, count: 0, next_in: 0, next_out: 0, is_in_order: true }
+  let result =
+    Verify.check start
+      ~actions:[Action.Push, .Pop]
+      ~step:(fun ring action -> step ring action ~limit)
+      ~rules:[("items stay in order", fun ring -> ring.is_in_order)]
+
+  match result with
+    | Ok proved -> print "proved, #{proved.states} states"
+    | Err (.RuleBroken { rule, steps, .. }) -> print "#{rule}: #{steps.map (fun step -> step.action.clone) |> .join ", "}"
+    | Err problem -> print problem
+
+let main () =
+  show ~limit:3
+  show ~limit:4

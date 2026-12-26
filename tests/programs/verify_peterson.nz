@@ -1,0 +1,53 @@
+/// Peterson's lock for two threads, and what goes wrong if a thread first gives way
+/// and then says that it wants the lock.
+use Nozomi.Verify
+
+enum Place deriving Clone, Copy, Eq, Hash
+  | Idle
+  | HalfReady
+  | Waiting
+  | Inside
+
+struct Lock deriving Clone, Eq, Hash
+  places: Vector<Place>
+  wants: Vector<bool>
+  turn: usize
+
+/// One step of a thread. Between two steps, the other thread can do any of its own.
+let step (lock: &Lock) (me: &usize) ~(asks_first: bool) =
+  let other = 1 - me
+  let mut next = lock.clone
+
+  match lock.places[me] with
+    | .Idle ->
+      if asks_first then next.wants[me] = true else next.turn = other
+      next.places[me] = .HalfReady
+    | .HalfReady ->
+      if asks_first then next.turn = other else next.wants[me] = true
+      next.places[me] = .Waiting
+    | .Waiting ->
+      return None if lock.wants[other] && lock.turn == other
+      next.places[me] = .Inside
+    | .Inside ->
+      next.wants[me] = false
+      next.places[me] = .Idle
+
+  Some next
+
+let is_exclusive (lock: &Lock) = lock.places != [.Inside, .Inside]
+
+let show ~(asks_first: bool) =
+  let start = Lock { places: [.Idle, .Idle], wants: [false, false], turn: 0 }
+  let result =
+    Verify.check start
+      ~actions:[0, 1]
+      ~step:(fun lock me -> step lock me ~asks_first)
+      ~rules:[("only one is inside", is_exclusive)]
+
+  match result with
+    | Ok proved -> print "proved, #{proved.states} states"
+    | Err problem -> print problem
+
+let main () =
+  show ~asks_first:true
+  show ~asks_first:false

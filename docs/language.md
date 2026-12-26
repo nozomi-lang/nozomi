@@ -747,7 +747,7 @@ write a type for each `_`. A listed method borrows all of `self`, unless its lin
 names the fields: `val note : &mut self { log } -> String -> ()`.
 
 `Set`, `Json`, `Math`, `Random`, `Time`, `Channel`, `Mutex`, `Net`, `Fs`, `Path`,
-`Env`, `Process` and `Io` need no `use`. `SortedMap`, `Deque`, `Heap`, `List`, `Pool`, `Texts` and `Block` do: `use Nozomi.Heap`. For a Rust
+`Env`, `Process` and `Io` need no `use`. `SortedMap`, `Deque`, `Heap`, `List`, `Pool`, `Texts`, `Block` and `Verify` do: `use Nozomi.Heap`. For a Rust
 crate, list it under `[rust]` in `package.toml`, and write `use Rust.regex.Regex`. Rust's own library
 is there without that, as in `use Rust.std.time.Instant`. A Rust type can have
 a number in it: `Matrix<f64, 2, 3>`. Call a function through the name that says the
@@ -811,6 +811,81 @@ indented by four spaces more than the comment:
 val total : &Vector<u32> -> u32
 ```
 
+## Every State of a Model
+
+Some bugs need an unlucky order of events: two threads and a lock, a queue that is full, a
+message that is lost. `Verify` tries every order. Describe what you want to check as a
+small model: a type for its state, an enum for what can happen, and a function that says
+what an action makes of a state, or `None` if it can't happen then. A rule has a name, and
+a function that is true if all is well.
+
+The doors of this airlock must never both be open:
+
+```fsharp
+use Nozomi.Verify
+
+struct Airlock deriving Clone, Eq, Hash
+  inner_open: bool
+  outer_open: bool
+
+enum Action
+  | OpenInner
+  | CloseInner
+  | OpenOuter
+  | CloseOuter
+
+let step (now: &Airlock) (action: &Action) =
+  let mut next = now.clone
+  match action with
+    | .OpenInner when !now.outer_open -> next.inner_open = true
+    | .CloseInner -> next.inner_open = false
+    | .OpenOuter -> next.outer_open = true
+    | .CloseOuter -> next.outer_open = false
+    | _ -> return None
+  Some next
+
+let check () =
+  Verify.check Airlock { inner_open: false, outer_open: false }
+    ~actions:[.OpenInner, .CloseInner, .OpenOuter, .CloseOuter]
+    ~step
+    ~rules:[("one door stays shut", fun now -> !(now.inner_open && now.outer_open))]
+
+#[test]
+let one_door_stays_shut () =
+  let proved = try check
+  assert proved.states == 3
+
+let main () =
+  let Err problem = check else return
+  print problem
+```
+
+```text
+the rule "one door stays shut" is broken after 2 steps:
+  start      Airlock { inner_open: false, outer_open: false }
+  OpenInner  Airlock { inner_open: true, outer_open: false }
+  OpenOuter  Airlock { inner_open: true, outer_open: true }
+```
+
+`nozomi test` shows the same for the test. No shorter way breaks a rule. The outer door
+opens without a look at the inner one: with `| .OpenOuter when !now.inner_open -> …` the
+test passes.
+
+- **What "proved" means:** the rules hold in every state that this model can reach from
+  its start. It is about the model, and not about the real program: what you left out of
+  the model isn't checked.
+- The number of `states` shows that the model does something. If it is smaller than you
+  expect, some action can never happen.
+- A state in which no action is possible is a deadlock, and a problem too. Say where it is
+  fine to stop: `~can_stop:(fun now -> now.is_done)`.
+- A model that never ends gives the error "not finished", and never "proved". The search
+  stops at 100,000 states, or earlier if they take a lot of memory, as when a list in them
+  only grows. `~limit:1_000_000` comes last and allows more.
+- Keep a model small: two threads and three places in a queue find most mistakes.
+
+`nozomi guide Verify` shows the rest, and
+[`examples/payments.nz`](../examples/payments.nz) is a longer one.
+
 ## Library
 
 Arguments follow the name. `T?` is an `Option<T>`. A method that changes its
@@ -835,6 +910,7 @@ value is marked with `!`, which isn't part of its name.
 | Whole numbers | `abs`, `pow n`, `min n`, `max n`, `u32.from x` (always fits), `u8.try_from x` (a Result), `u8.truncate_from x`, `u32.MAX`, `+%` wraps around |
 | Floats | `sqrt`, `abs`, `floor`, `ceil`, `round`, `min x`, `max x`, `total_cmp x`, `f64.from n`, `f64.PI`. They have no `Ord`: `xs.sort_with f64.total_cmp` |
 | `char` | `is_digit`, `is_alphabetic`, `is_alphanumeric`, `is_whitespace`, `is_uppercase`, `is_lowercase`, `to_digit`, `lower`, `upper` |
+| `Verify` | Needs `use Nozomi.Verify`. `Verify.check` tries every state of a model, and gives `Proved` with its `states`, or a `Problem`: [Every State of a Model](#every-state-of-a-model) |
 | `Time` | `secs n` and `millis n` make a Duration (`as_secs`, `as_millis`), `Time.now` an Instant (`elapsed`), `await Time.sleep d` |
 | `Io` | `Io.read_all`, `Io.read_line` (an Option) |
 | `Fs` | `read path`, `write path text`, `read_bytes path`, `write_bytes path bytes`, `read_dir path` (a sorted Vector of entries with `name`, `path`, `is_file`, `is_dir` and `is_link`), `mkdir_all path`, `remove path` (never a full folder), `rename from to`, `copy from to`: all give a Result. `exists path`, `is_file path` and `is_dir path` give a bool |
@@ -844,7 +920,7 @@ value is marked with `!`, which isn't part of its name.
 
 `nozomi guide Json` shows the types and the docs of a library module: `Block`,
 `Channel`, `Deque`, `Env`, `Fs`, `Heap`, `Json`, `List`, `Math`, `Mutex`, `Net`, `Path`, `Pool`, `Process`,
-`Random`, `Set`, `SortedMap`, `Texts` or `Time`.
+`Random`, `Set`, `SortedMap`, `Texts`, `Time` or `Verify`.
 
 ## Habits That Give Errors
 

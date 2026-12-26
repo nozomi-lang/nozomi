@@ -1,0 +1,59 @@
+/// Checks a lock, a queue or a protocol: does a rule hold in every state that it can
+/// get into? You describe it in a small model, and `check` tries all that can happen, in
+/// every order.
+///
+/// "Proved" is about the model: the rules hold in every state that its actions can reach
+/// from the start. It says nothing about a program that does something else than the model.
+
+/// Every rule holds in every state, and there is no deadlock.
+struct Proved deriving Clone, Debug, Eq
+  /// How many states there are. If this is less than you expect, some action can
+  /// never happen.
+  states: usize
+
+/// An action, and the state after it, as `#{x:?}` shows them.
+struct Step deriving Clone, Debug, Eq
+  action: String
+  state: String
+
+/// Why a model isn't proved. As text, it has a line for each step.
+enum Problem deriving Clone, Debug, Eq
+  /// The rule is false after these steps. There is no shorter way to break one.
+  | RuleBroken { rule: String, start: String, steps: Vector<Step> }
+  /// No action is possible after these steps, and `can_stop` doesn't allow that.
+  | Deadlock { start: String, steps: Vector<Step> }
+  /// All is well in this many states, but there are more. `is_large` says that they
+  /// took too much memory to go on to the limit.
+  | NotFinished { states: usize, is_large: bool }
+
+impl Display for Problem
+
+/// Goes through every state that can be reached from the first one, the nearest first.
+///
+/// `~step` says what an action makes of a state, or `None` if it can't happen then.
+/// Something that can end in several ways is several actions. Each rule has a name, and
+/// a function that is true if all is well.
+///
+///     let step (count: &u32) (action: &String) =
+///       match action with
+///         | "add" when count < 3 -> Some (count + 1)
+///         | "take" when count > 0 -> Some (count - 1)
+///         | _ -> None
+///     let proved = try Verify.check 0 ~actions:["add", "take"] ~step ~rules:[("small", fun count -> count <= 3)]
+///     assert proved.states == 4
+///
+/// A state without a next step is a deadlock, unless `~can_stop` is true for it:
+///
+///     let burn (left: &u32) (by: &u32) = if left >= by then Some (left - by) else None
+///     let result = Verify.check 6 ~actions:[1, 2] ~step:burn ~rules:[] ~can_stop:(fun left -> left == 0)
+///     assert result.is_ok
+///
+/// It stops at `~limit` states, or earlier if they take a lot of memory. Then the answer
+/// is `NotFinished`, and never `Proved`. A higher limit allows more of both.
+///
+///     let grow (n: &u32) (by: &u32) = Some (n + by)
+///     let result = Verify.check 0 ~actions:[1] ~step:grow ~rules:[] ~limit:50
+///     assert result == Err (.NotFinished { states: 50, is_large: false })
+///
+/// The answer is the same in every run. The labels come in this order.
+val check<S: Eq + Hash, A> : S -> ~actions:&Vector<A> -> ~step:(&S -> &A -> S?) -> ~rules:&Vector<(String, &S -> bool)> -> ~can_stop:(&S -> bool) = (fun _ -> false) -> ~limit:usize = 100_000 -> Result<Proved, Problem>

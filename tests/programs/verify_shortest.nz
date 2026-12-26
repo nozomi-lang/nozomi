@@ -1,0 +1,35 @@
+/// The way that is shown is the shortest one, also when a search that follows the
+/// first action as far as it can finds a longer one first.
+use Nozomi.Verify
+
+enum Move
+  | Walk
+  | Back
+  | Train
+  | Bus
+
+let step (place: &u32) (by: &Move) =
+  match by with
+    | .Walk when place < 30 -> Some (place + 1)
+    | .Back when place > 0 -> Some (place - 1)
+    | .Train when place % 10 == 0 && place < 30 -> Some (place + 10)
+    | .Bus when place % 10 == 0 && place < 30 -> Some (place + 10)
+    | _ -> None
+
+let main () =
+  let homes: Vector<u32> = [1, 9, 19, 23]
+
+  for home in homes
+    let actions: Vector<Move> = [.Walk, .Back, .Train, .Bus]
+    let Err problem = Verify.check 0 ~actions ~step ~rules:[("never home", fun place -> place != home)] else continue
+    print problem
+
+  // Of two rules that break in the same state, it is the first.
+  let rules: Vector<(String, &u32 -> bool)> = [("a", fun n -> n < 9), ("b", fun n -> n < 2), ("c", fun n -> n < 2)]
+  let Err problem = Verify.check 0 ~actions:[1, 1] ~step:(fun n by -> Some (n + by)) ~rules else return
+  print problem
+
+  // A deadlock that is nearer than a broken rule comes first.
+  let fall (n: &u32) (by: &u32) = if n == 1 then None else Some (n + by)
+  let Err problem = Verify.check 0 ~actions:[2, 1] ~step:fall ~rules:[("small", fun n -> n < 4)] else return
+  print problem

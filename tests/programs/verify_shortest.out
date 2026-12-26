@@ -1,0 +1,27 @@
+the rule "never home" is broken after 1 step:
+  start  0
+  Walk   1
+the rule "never home" is broken after 2 steps:
+  start  0
+  Train  10
+  Back   9
+the rule "never home" is broken after 3 steps:
+  start  0
+  Train  10
+  Train  20
+  Back   19
+the rule "never home" is broken after 5 steps:
+  start  0
+  Train  10
+  Train  20
+  Walk   21
+  Walk   22
+  Walk   23
+the rule "b" is broken after 2 steps:
+  start  0
+  1      1
+  1      2
+a deadlock, no action is possible after 1 step:
+  start  0
+  1      1
+if it is fine to stop there, say so with `~can_stop`

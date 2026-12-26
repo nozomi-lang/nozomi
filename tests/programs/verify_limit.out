@@ -1,0 +1,9 @@
+not finished: it stopped at 100 states, and there are more. No rule was broken so far. Make the model smaller, or raise `~limit`
+broken after 50 steps
+not finished: it stopped at 100 states, and there are more. No rule was broken so far. Make the model smaller, or raise `~limit`
+broken after 0 steps
+not finished: it stopped at 1 states, and there are more. No rule was broken so far. Make the model smaller, or raise `~limit`
+Err NotFinished { states: 99, is_large: false }
+Ok Proved { states: 100 }
+not finished: it stopped at 100000 states, and there are more. No rule was broken so far. Make the model smaller, or raise `~limit`
+not finished: the first 3000 states take a lot of memory, and there are more. No rule was broken so far. Is there a list in them that grows without an end?

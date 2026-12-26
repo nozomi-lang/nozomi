@@ -1,0 +1,7 @@
+the rule "nobody pays twice" is broken after 4 steps:
+  start  Payment { request_sent: false, answer_sent: false, is_done: false, times_paid: 0 }
+  Ask    Payment { request_sent: true, answer_sent: false, is_done: false, times_paid: 0 }
+  Pay    Payment { request_sent: false, answer_sent: true, is_done: false, times_paid: 1 }
+  Ask    Payment { request_sent: true, answer_sent: true, is_done: false, times_paid: 1 }
+  Pay    Payment { request_sent: false, answer_sent: true, is_done: false, times_paid: 2 }
+All 9 states are fine.

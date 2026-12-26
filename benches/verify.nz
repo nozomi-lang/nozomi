@@ -1,0 +1,50 @@
+/// Checks a line of four buffers, which has 32 * 32 * 32 * 32 states, with `Verify`.
+use Nozomi.Verify
+
+struct Line deriving Clone, Eq, Hash
+  first: u32
+  second: u32
+  third: u32
+  fourth: u32
+
+enum Action
+  | Arrive
+  | ToSecond
+  | ToThird
+  | ToFourth
+  | Ship
+
+const ROOM: u32 = 31
+
+let step (line: &Line) (action: &Action) =
+  let mut next = line.clone
+
+  match action with
+    | .Arrive when line.first < ROOM -> next.first += 1
+    | .ToSecond when line.first > 0 && line.second < ROOM ->
+      next.first -= 1
+      next.second += 1
+    | .ToThird when line.second > 0 && line.third < ROOM ->
+      next.second -= 1
+      next.third += 1
+    | .ToFourth when line.third > 0 && line.fourth < ROOM ->
+      next.third -= 1
+      next.fourth += 1
+    | .Ship when line.fourth > 0 -> next.fourth -= 1
+    | _ -> return None
+
+  Some next
+
+let has_room (line: &Line) = line.first + line.second + line.third + line.fourth <= 4 * ROOM
+
+let main () =
+  let result =
+    Verify.check Line { first: 0, second: 0, third: 0, fourth: 0 }
+      ~actions:[.Arrive, .ToSecond, .ToThird, .ToFourth, .Ship]
+      ~step
+      ~rules:[("there is room", has_room)]
+      ~limit:2_000_000
+
+  match result with
+    | Ok proved -> print "#{proved.states} states"
+    | Err problem -> print problem

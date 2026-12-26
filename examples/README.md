@@ -13,6 +13,7 @@ Each is a whole program, and its `.out` file has what it prints. Start one with
 | [`wordcount.nz`](wordcount.nz) | A command-line tool in ten lines: `nozomi run examples/wordcount.nz LICENSE --top 5` |
 | [`todos.nz`](todos.nz) | Searches a folder: `nozomi run examples/todos.nz src` |
 | [`git_lines.nz`](git_lines.nz) | Runs another program and reads what it prints: `nozomi run examples/git_lines.nz .` |
+| [`payments.nz`](payments.nz) | Tries every order of events with `Verify`, and finds how a customer pays twice |
 | [`ids`](ids) | A package that uses a Rust crate, `regex` |
 | [`shop`](shop) | A Rust workspace, and a Nozomi tool that uses its types. In `shop/report`: `nozomi run ../orders.txt --late` |
 
