@@ -1821,7 +1821,7 @@ impl Builder<'_> {
                 self.bind_part(p, place.clone(), seen, span);
                 self.bind_part(b, place, seen, span);
             }
-            Pat::Tuple(ps) => {
+            Pat::Tuple(_, ps) => {
                 for (i, p) in ps.iter().enumerate() {
                     self.bind_part(p, place.clone().then(Step::Field(i.to_string())), seen, span);
                 }

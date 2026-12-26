@@ -435,7 +435,7 @@ impl Printer<'_> {
 
     /// An owned Nozomi value as an owned Rust one.
     pub(super) fn give(&self, x: &str, t: &RustTy) -> String {
-        if t.is_same() {
+        if self.is_same(t) {
             return x.to_string();
         }
 
@@ -446,7 +446,7 @@ impl Printer<'_> {
             RustTy::Text(Text::PathBuf) => format!("::std::path::PathBuf::from(nz::rust_text({x}))"),
             RustTy::Text(Text::OsString) => format!("::std::ffi::OsString::from(nz::rust_text({x}))"),
             RustTy::Text(_) => format!("nz::rust_text({x})"),
-            RustTy::Vec(t) if t.is_same() => format!("nz::rust_vec({x})"),
+            RustTy::Vec(t) if self.is_same(t) => format!("nz::rust_vec({x})"),
             RustTy::Vec(t) => format!("{x}.into_iter().map(|x| {}).{RUST_LIST}", each(t)),
             RustTy::Iter(t) => format!("{x}.into_iter().map(|x| {})", each(t)),
             RustTy::Array(t, n) => {
@@ -457,13 +457,18 @@ impl Printer<'_> {
                 each(t)
             ),
             RustTy::Map(k, v) => format!(
-                "{x}.into_iter().map(|(k, v)| ({}, {})).collect::<::std::collections::HashMap<_, _>>()",
+                "{x}.into_iter().map(|{}| ({}, {})).collect::<::std::collections::HashMap<_, _>>()",
+                self.tuple(&[owned(k), owned(v)], &["k".into(), "v".into()]),
                 self.give("k", k),
                 self.give("v", v)
             ),
             RustTy::Option(t) => format!("{x}.map(|x| {})", each(t)),
             RustTy::Result(a, b) => format!("{x}.map(|x| {}).map_err(|x| {})", each(a), each(b)),
-            RustTy::Tuple(ts) => self.tuple(x, ts, |t, x| self.give(x, t)),
+            RustTy::Tuple(ts) => {
+                let (names, given) = parts(ts, |x, t| self.give(x, t));
+                let own: Vec<Ty> = ts.iter().map(owned).collect();
+                format!("{{ let {} = {x}; ({},) }}", self.tuple(&own, &names), given.join(", "))
+            }
             RustTy::Box(t) if t.is_object() => x.to_string(),
             RustTy::Box(t) => format!("Box::new({})", self.give(x, t)),
             RustTy::Range(_) | RustTy::AnyRange(_) => format!("nz::rust_range({x})"),
@@ -484,9 +489,9 @@ impl Printer<'_> {
                 RustTy::Text(Text::Str) => format!("&**{x}"),
                 RustTy::Text(Text::Path) => format!("::std::path::Path::new(&**{x})"),
                 RustTy::Text(Text::OsStr) => format!("::std::ffi::OsStr::new(&**{x})"),
-                RustTy::Slice(t) if t.is_same() && !t.holds_borrow() => format!("&(*{x})[..]"),
+                RustTy::Slice(t) if self.is_same(t) && !t.holds_borrow() => format!("&(*{x})[..]"),
                 RustTy::Slice(t) => format!("&{x}.iter().map(|x| {}).{RUST_LIST}[..]", each(t)),
-                t if t.is_same() && !t.holds_borrow() => x.to_string(),
+                t if self.is_same(t) && !t.holds_borrow() => x.to_string(),
                 t => format!("&{}", self.lend(x, t)),
             },
             RustTy::Ref(true, t) => match &**t {
@@ -503,8 +508,10 @@ impl Printer<'_> {
             RustTy::Option(t) => format!("{x}.as_ref().map(|x| {})", each(t)),
             RustTy::Result(a, b) => format!("{x}.as_ref().map(|x| {}).map_err(|x| {})", each(a), each(b)),
             RustTy::Tuple(ts) => {
+                let own: Vec<Ty> = ts.iter().map(owned).collect();
+                let p = if self.is_last_first(&own) { "p" } else { "" };
                 let parts: Vec<String> =
-                    ts.iter().enumerate().map(|(i, t)| self.lend(&format!("(&x.{i})"), t)).collect();
+                    ts.iter().enumerate().map(|(i, t)| self.lend(&format!("(&x.{p}{i})"), t)).collect();
                 format!("{{ let x = {x}; ({},) }}", parts.join(", "))
             }
             t => self.give(&format!("(*{x}).clone()"), t),
@@ -572,7 +579,8 @@ impl Printer<'_> {
                 (RustTy::Ref(..), RustTy::Map(k, v)) => {
                     let part = |x: &str, t: &RustTy| self.take(x, &RustTy::Ref(false, t.clone().boxed()));
                     let map = self.map_name(k, v);
-                    format!("{x}.iter().map(|(k, v)| ({}, {})).collect::<{map}>()", part("k", k), part("v", v))
+                    let entry = self.tuple(&[owned(k), owned(v)], &[part("k", k), part("v", v)]);
+                    format!("{x}.iter().map(|(k, v)| {entry}).collect::<{map}>()")
                 }
                 (RustTy::Ref(m, _), RustTy::Box(t)) => {
                     let inside = if m { format!("(&mut **{x})") } else { format!("(&**{x})") };
@@ -591,7 +599,8 @@ impl Printer<'_> {
                     let by = if *m { "&mut " } else { "&" };
                     let parts: Vec<String> =
                         ts.iter().enumerate().map(|(i, t)| self.take(&format!("({by}x.{i})"), t)).collect();
-                    format!("{{ let x = {x}; ({},) }}", parts.join(", "))
+                    let own: Vec<Ty> = ts.iter().map(taken).collect();
+                    format!("{{ let x = {x}; {} }}", self.tuple(&own, &parts))
                 }
                 (RustTy::Unit, _) => "()".into(),
                 (inside, _) => self.take(&format!("(*{x})"), &inside),
@@ -612,15 +621,23 @@ impl Printer<'_> {
             }
             RustTy::Map(k, v) => {
                 let map = self.map_name(k, v);
-                let (k, v) = (self.take("k", k), self.take("v", v));
-                format!("{x}.into_iter().map(|(k, v)| ({k}, {v})).collect::<{map}>()")
+                let entry = self.tuple(&[owned(k), owned(v)], &[self.take("k", k), self.take("v", v)]);
+                format!("{x}.into_iter().map(|(k, v)| {entry}).collect::<{map}>()")
             }
             RustTy::Option(a) if self.stays(a) => x.to_string(),
             RustTy::Option(t) => format!("{x}.map(|x| {})", each(t)),
             RustTy::Result(a, b) if self.stays(a) && self.stays(b) => x.to_string(),
             RustTy::Result(a, b) => format!("{x}.map(|x| {}).map_err(|x| {})", each(a), each(b)),
-            RustTy::Tuple(ts) if ts.iter().all(|t| self.stays(t)) => x.to_string(),
-            RustTy::Tuple(ts) => self.tuple(x, ts, |t, x| self.take(x, t)),
+            RustTy::Tuple(ts) => {
+                let (names, all) = parts(ts, |x, t| self.take(x, t));
+                let own: Vec<Ty> = ts.iter().map(taken).collect();
+
+                if names == all && !self.is_last_first(&own) {
+                    return x.to_string();
+                }
+
+                format!("{{ let ({},) = {x}; {} }}", names.join(", "), self.tuple(&own, &all))
+            }
             RustTy::Box(t) if matches!(**t, RustTy::Fn(..)) => self.take(x, t),
             RustTy::Fn(ps, r, _) => {
                 let names: Vec<String> = (0..ps.len()).map(|i| format!("a{i}")).collect();
@@ -800,10 +817,18 @@ impl Printer<'_> {
     fn stays(&self, t: &RustTy) -> bool {
         self.take("x", t) == "x"
     }
-
-    fn tuple(&self, x: &str, ts: &[RustTy], part: impl Fn(&RustTy, &str) -> String) -> String {
-        let names: Vec<String> = (0..ts.len()).map(|i| format!("x{i}")).collect();
-        let parts: Vec<String> = ts.iter().zip(&names).map(|(t, n)| part(t, n)).collect();
-        format!("{{ let ({},) = {x}; ({},) }}", names.join(", "), parts.join(", "))
+    /// Is a value of this type the same in Rust and in Nozomi?
+    fn is_same(&self, t: &RustTy) -> bool {
+        t.is_same()
+            && !t.any(
+                &|t| matches!(t, RustTy::Tuple(ts) if self.is_last_first(&ts.iter().map(owned).collect::<Vec<_>>())),
+            )
     }
+}
+
+/// A name for each part of a tuple, and the converted part.
+fn parts(ts: &[RustTy], part: impl Fn(&str, &RustTy) -> String) -> (Vec<String>, Vec<String>) {
+    let names: Vec<String> = (0..ts.len()).map(|i| format!("x{i}")).collect();
+    let all = names.iter().zip(ts).map(|(n, t)| part(n, t)).collect();
+    (names, all)
 }

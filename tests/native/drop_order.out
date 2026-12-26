@@ -3,8 +3,8 @@ after ignored
 drop b
 drop a
 after pair
-drop t1
 drop t2
+drop t1
 after tuple
 drop e2
 drop e1

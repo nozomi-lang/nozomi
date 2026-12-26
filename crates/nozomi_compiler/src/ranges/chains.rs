@@ -77,7 +77,7 @@ impl Chains<'_> {
     fn bind(&mut self, pat: &Pat, b: Bound) {
         match (pat, b) {
             (Pat::Bind(name, ..), b) => self.remember(name, b),
-            (Pat::Tuple(ps), Bound::Tuple(bs)) => {
+            (Pat::Tuple(_, ps), Bound::Tuple(bs)) => {
                 for (p, b) in ps.iter().zip(bs) {
                     self.bind(p, b);
                 }

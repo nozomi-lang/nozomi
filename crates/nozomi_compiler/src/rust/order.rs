@@ -18,7 +18,9 @@ impl Printer<'_> {
             t.drop.is_some() && !only_frees(&t.ty) || matches!(&t.ty, Ty::Named(n, _) if n.starts_with("Rust."))
         };
 
-        if !p.types.iter().any(has_own) && p.rust_types.is_empty() {
+        self.sees_drops = p.types.iter().any(has_own) || !p.rust_types.is_empty();
+
+        if !self.sees_drops {
             return;
         }
 
@@ -61,6 +63,22 @@ impl Printer<'_> {
 
     pub(super) fn is_reversed(&self, t: &Ty, variant: &str) -> bool {
         !self.reversed.is_empty() && self.reversed.contains(&(t.strip().clone(), variant.to_string()))
+    }
+
+    /// Is a tuple of these types one of the runtime's, such as `nz::Tuple2`?
+    /// Rust's own drops its parts from first to last.
+    pub(super) fn is_last_first(&self, ts: &[Ty]) -> bool {
+        let seen = |t: &&Ty| !matches!(t, Ty::Param(_)) && self.runs_code(t, &mut Vec::new());
+        self.sees_drops && ts.len() <= 12 && ts.iter().filter(seen).count() > 1
+    }
+    /// A tuple of these types, as a value or a pattern.
+    pub(super) fn tuple(&self, ts: &[Ty], parts: &[String]) -> String {
+        if !self.is_last_first(ts) {
+            return format!("({},)", parts.join(", "));
+        }
+
+        let named: Vec<String> = parts.iter().enumerate().map(|(i, p)| format!("p{i}: {p}")).collect();
+        format!("nz::Tuple{} {{ {} }}", parts.len(), named.join(", "))
     }
 
     /// The parts of a variant after its name, in a pattern or a value.

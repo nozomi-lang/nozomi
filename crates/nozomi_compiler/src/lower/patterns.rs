@@ -72,7 +72,8 @@ impl<'a> Lowerer<'a> {
             },
             PatKind::Tuple(items) => {
                 let Ty::Tuple(ts) = base.clone() else { return Pat::Wild };
-                Pat::Tuple(items.iter().zip(ts).map(|(i, t)| self.part(i, t, through)).collect())
+                let parts = items.iter().zip(ts.clone()).map(|(i, t)| self.part(i, t, through)).collect();
+                Pat::Tuple(ts, parts)
             }
             PatKind::Struct { fields, .. } => self.struct_pat(fields, base, through),
             PatKind::Variant { name, args, record } => {

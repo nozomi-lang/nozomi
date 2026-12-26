@@ -469,12 +469,14 @@ async fn both<A, B>(
     .await;
     (x.expect("it is done"), y.expect("it is done"))
 }
-pub async fn join<A, B>(a: impl Future<Output = A>, b: impl Future<Output = B>) -> (A, B) { both(a, b, |_, _| ()).await }
+pub async fn join<T: From<(A, B)>, A, B>(a: impl Future<Output = A>, b: impl Future<Output = B>) -> T {
+    both(a, b, |_, _| ()).await.into()
+}
 
-pub async fn try_join<A, B, E>(
+pub async fn try_join<T: From<(A, B)>, A, B, E>(
     a: impl Future<Output = Result<A, E>>,
     b: impl Future<Output = Result<B, E>>,
-) -> Result<(A, B), E> {
+) -> Result<T, E> {
     let limits = Limits::inside(None);
     let mut b_failed_first = None;
     let look = |x: &Option<Result<A, E>>, y: &Option<Result<B, E>>| {
@@ -487,7 +489,7 @@ pub async fn try_join<A, B, E>(
     };
 
     match both(under(limits.clone(), a), under(limits.clone(), b), look).await {
-        (Ok(x), Ok(y)) => Ok((x, y)),
+        (Ok(x), Ok(y)) => Ok((x, y).into()),
         (Err(_), Err(e)) if b_failed_first == Some(true) => Err(e),
         (Err(e), _) | (_, Err(e)) => Err(e),
     }

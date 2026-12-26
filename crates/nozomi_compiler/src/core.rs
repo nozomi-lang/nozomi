@@ -728,7 +728,7 @@ pub enum Pat {
     Int(Whole),
     Char(char),
     Str(String),
-    Tuple(Vec<Pat>),
+    Tuple(Vec<Ty>, Vec<Pat>),
     Struct(Ty, Vec<(Field, Pat)>),
     Variant(Ty, Variant, Vec<Pat>),
     Slice {

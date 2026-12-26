@@ -1,0 +1,63 @@
+/// The parts of a tuple are dropped from last to first, wherever it was made, and it
+/// still compares, prints and matches in the order of the program.
+struct Item deriving Eq, Ord, Hash
+  id: u32
+
+impl Drop for Item
+  let drop &mut self = print "drop #{self.id}"
+
+let make (id: u32) = Item { id }
+
+let both<A, B> (a: A) (b: B) : (A, B) = (a, b)
+
+let async slow (id: u32) = make id
+
+let async load (id: u32) : Result<Item, String> = Ok (make id)
+
+let compared () =
+  let low = (make 1, make 5)
+  let high = (make 2, make 4)
+  print "#{low < high} #{low == high} #{low:?}"
+
+let in_map () =
+  let mut map: Map<Item, Item> = Map.new
+  _ = map.insert (make 10) (make 11)
+  _ = map.insert (make 12) (make 13)
+  for entry in move map
+    print "entry #{entry.0.id} #{entry.1.id}"
+
+let zipped () =
+  let left = [make 20, make 21]
+  let right = [make 22, make 23]
+  for (a, b) in (move left).zip (move right)
+    print "pair #{a.id} #{b.id}"
+  let one = [make 24]
+  let two = [make 25]
+  let pairs = (move one).zip (move two)
+  print "#{pairs:?}"
+
+let async joined () : Result<(), String> =
+  let pair = await join (slow 30) (slow 31)
+  match pair with
+    | (Item { id: 30 }, second) -> print "second #{second.id}"
+    | _ -> print "other"
+  let loaded = try await try_join (load 32) (load 33)
+  print "#{loaded:?}"
+  Ok ()
+
+let async main () =
+  drop (make 1, make 2)
+  print "a function made it"
+  drop (both (make 3) (make 4))
+  print "one in another"
+  let nested = (make 5, (make 6, make 7), make 8)
+  drop nested
+  print "without its first part"
+  let parts = (make 8, make 9)
+  drop (move parts.0)
+  compared
+  in_map
+  zipped
+  _ = await joined
+  let many: (u32, u32, u32, u32, u32, u32, u32, u32) = (1, 2, 3, 4, 5, 6, 7, 8)
+  print "#{many:?}"

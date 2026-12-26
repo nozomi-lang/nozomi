@@ -33,6 +33,7 @@ const SYSTEM: &str = include_str!("runtime/system.rs");
 const TASKS: &str = include_str!("runtime/tasks.rs");
 const LOCKS: &str = include_str!("runtime/locks.rs");
 const SMALL_BLOCKS: &str = include_str!("runtime/small_blocks.rs");
+const TUPLES: &str = include_str!("runtime/tuples.rs");
 /// Not for debug builds, whose tools must see every block.
 const MEMORY: &str =
     "#[cfg(not(debug_assertions))]\n#[global_allocator]\nstatic MEMORY: nz::SmallBlocks = nz::SmallBlocks;\n\n";
@@ -102,6 +103,8 @@ struct Printer<'a> {
     /// have the first one, see `has_here`.
     with_behind: HashMap<Ty, bool>,
     reversed: order::Reversed,
+    /// Can a program see when any value is dropped?
+    sees_drops: bool,
 }
 
 /// The type of a struct's field.
@@ -140,6 +143,7 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
         generics: Vec::new(),
         with_behind: HashMap::new(),
         reversed: HashSet::new(),
+        sees_drops: false,
     };
 
     for f in p.fns.iter().filter(|f| f.is_async) {
@@ -229,6 +233,10 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
 
     if has_net {
         w.out.push_str(NET);
+    }
+
+    if w.out.contains("nz::Tuple") {
+        w.out.push_str(TUPLES);
     }
 
     if w.out.contains("nz::lock_") {
@@ -322,6 +330,7 @@ impl<'a> Printer<'a> {
             Ty::Tasks(t) => format!("nz::Tasks<{here}, {}>", ty(t)),
             Ty::Option(t) => format!("Option<{}>", ty(t)),
             Ty::Result(a, b) => format!("Result<{}, {}>", ty(a), ty(b)),
+            Ty::Tuple(ts) if self.is_last_first(ts) => format!("nz::Tuple{}<{}>", ts.len(), all(ts)),
             Ty::Tuple(ts) => format!("({},)", all(ts)),
             Ty::Named(n, _) if n.starts_with("Rust.") => all_last(&self.rust_ty(&self.crates.inside(t)), here),
             Ty::Named(n, _) if is_dyn(n) => {
@@ -699,6 +708,9 @@ impl<'a> Printer<'a> {
     fn map_glue(&mut self, name: &str, k: &Ty, v: &Ty) {
         let of = Ty::Named(crate::link::CORE_MAP.into(), vec![k.clone(), v.clone()]);
         let (args, long) = self.lifetimes_of(&of);
+        let [entry, owned] = [["k", "v"], ["e.f_key", "e.f_value"]]
+            .map(|parts| self.tuple(&[k.clone(), v.clone()], &parts.map(String::from)));
+        let item = self.ty_with(&Ty::Tuple(vec![k.clone(), v.clone()]), long);
         let (map, k, v) = (self.types[&of], self.ty_with(k, long), self.ty_with(v, long));
         // Its entries, and their memory.
         let entries = field(map, "entries");
@@ -718,11 +730,11 @@ impl{args} {name}{args} {{
         // SAFETY: as in `iter`, and each one is lent once.
         nz::places(e.f_end, e.f_gaps, &e.f_gone).map(|i| unsafe {{ &mut *e.f_block.f_start.cast_mut().add(i) }}).map(|e| (&e.f_key, &mut e.f_value))
     }}
-    fn into_iter(self) -> impl Iterator<Item = ({k}, {v})> {{
+    fn into_iter(self) -> impl Iterator<Item = {item}> {{
         let e = std::mem::ManuallyDrop::new(self.f_entries);
         let gone = unsafe {{ std::ptr::read(&e.f_gone) }};
         // SAFETY: nothing else uses or drops what `e` has.
-        unsafe {{ nz::together(e.f_block.f_start.cast_mut(), e.f_block.f_size, e.f_end, e.f_gaps, gone) }}.map(|e| (e.f_key, e.f_value))
+        unsafe {{ nz::together(e.f_block.f_start.cast_mut(), e.f_block.f_size, e.f_end, e.f_gaps, gone) }}.map(|e| {owned})
     }}
 }}
 impl{args} Default for {name}{args} {{
@@ -742,10 +754,10 @@ impl{args} nz::Show for {name}{args} {{
         if let Some(insert) = self.filled_maps.get(&of) {
             put!(
                 self,
-                "impl{args} FromIterator<({k}, {v})> for {name}{args} {{
-    fn from_iter<I: IntoIterator<Item = ({k}, {v})>>(items: I) -> Self {{
+                "impl{args} FromIterator<{item}> for {name}{args} {{
+    fn from_iter<I: IntoIterator<Item = {item}>>(items: I) -> Self {{
         let mut map = Self::default();
-        for (k, v) in items {{ {insert}(&mut map, k, v); }}
+        for {entry} in items {{ {insert}(&mut map, k, v); }}
         map
     }}
 }}
@@ -1089,9 +1101,9 @@ impl{args} nz::Show for {name}{args} {{
             Pat::Int(n) => (n.to_string(), true),
             Pat::Char(c) => (format!("{c:?}"), true),
             Pat::Deref(_, p) | Pat::As(p, _) => self.rust_pat(p),
-            Pat::Tuple(ps) => {
+            Pat::Tuple(ts, ps) => {
                 let (parts, says_all) = all_parts(ps.iter().map(|p| self.rust_pat(p)));
-                (format!("({},)", parts.join(", ")), says_all)
+                (self.tuple(ts, &parts), says_all)
             }
             Pat::Struct(ty, _) if self.has_box(ty) => rest(),
             Pat::Struct(ty, fs) => {
@@ -1130,7 +1142,10 @@ impl{args} nz::Show for {name}{args} {{
                 let x = self.take(&format!("({r})"), t);
                 format!("{{ let {v} = &{x}; {test} }}")
             }
-            Pat::Tuple(ps) => self.all(ps.iter().enumerate().map(|(i, p)| (p, format!("&({r}).{i}"))).collect()),
+            Pat::Tuple(ts, ps) => {
+                let p = if self.is_last_first(ts) { "p" } else { "" };
+                self.all(ps.iter().enumerate().map(|(i, x)| (x, format!("&({r}).{p}{i}"))).collect())
+            }
             Pat::Struct(ty, fs) => {
                 self.all(fs.iter().map(|(f, p)| (p, format!("&({r}).{}", self.field_path(ty, &f.name)))).collect())
             }
@@ -1217,9 +1232,9 @@ impl{args} nz::Show for {name}{args} {{
                 self.binds(p, held, v);
                 self.binds(b, held, v);
             }
-            Pat::Tuple(ps) => {
+            Pat::Tuple(ts, ps) => {
                 let names: Vec<String> = ps.iter().map(|_| self.fresh("b")).collect();
-                put!(self, "let ({},) = {v};\n", names.join(", "));
+                put!(self, "let {} = {v};\n", self.tuple(ts, &names));
                 self.binds_parts(ps.iter().zip(names).collect(), held);
             }
             Pat::Struct(ty, fs) => {
@@ -1910,9 +1925,23 @@ impl{args} nz::Show for {name}{args} {{
                 }
             }
             Kind::Tuple(xs) => {
-                put!(self, "(");
-                self.list(xs);
-                put!(self, ")");
+                let Ty::Tuple(ts) = &e.ty else { unreachable!("the type of a tuple") };
+
+                if !self.is_last_first(ts) {
+                    put!(self, "(");
+                    self.list(xs);
+                    return put!(self, ")");
+                }
+
+                put!(self, "nz::Tuple{} {{ ", xs.len());
+
+                for (i, x) in xs.iter().enumerate() {
+                    put!(self, "p{i}: ");
+                    self.expr(x);
+                    put!(self, ", ");
+                }
+
+                put!(self, "}}");
             }
             Kind::Vector(xs) => {
                 let Ty::Vector(t) = &e.ty else { return put!(self, "()") };
@@ -2203,7 +2232,12 @@ impl{args} nz::Show for {name}{args} {{
     }
     /// The way to a field from a value of this type.
     fn field_path(&self, of: &Ty, name: &str) -> String {
-        format!("{}{}", if self.has_box(of) { "parts." } else { "" }, field_name(of, name))
+        match of.strip() {
+            Ty::Tuple(ts) if self.is_last_first(ts) => format!("p{name}"),
+            Ty::Tuple(_) => name.to_string(),
+            _ if self.has_box(of) => format!("parts.{}", field_name(of, name)),
+            _ => field_name(of, name),
+        }
     }
     fn fields_of(&self, ty: &Ty, variant: Option<&str>) -> &'a [Field] {
         match self.types.get(ty).map(|t| &t.kind) {
@@ -2364,6 +2398,12 @@ impl{args} nz::Show for {name}{args} {{
                     ("lanes.from", Ty::Lanes(of, _)) => format!("::<{of}, _, _>"),
                     ("int.from" | "int.truncate_from", t) => format!("::<{}>", self.ty(t)),
                     ("int.try_from", Ty::Result(t, _)) => format!("::<{}>", self.ty(t)),
+                    ("join" | "try_join", Ty::Future(t)) => {
+                        let both = if let Ty::Result(t, _) = &**t { t } else { t };
+                        let Ty::Tuple(ts) = &**both else { unreachable!("what both give") };
+                        let last_first = if self.is_last_first(ts) { "nz::Tuple2<_, _>" } else { "(_, _)" };
+                        format!("::<{last_first}, _, _{}>", if n == "join" { "" } else { ", _" })
+                    }
                     _ => String::new(),
                 };
 
@@ -2430,6 +2470,12 @@ impl{args} nz::Show for {name}{args} {{
                 put!(self, "{before}");
                 self.call(&f.replace("lent", "part"), xs, traps.then_some(&e.span));
                 put!(self, "{after}");
+
+                if n.starts_with("steps.zip")
+                    && matches!(&e.ty, Ty::Vector(t) if matches!(&**t, Ty::Tuple(ts) if self.is_last_first(ts)))
+                {
+                    put!(self, ".map(nz::Tuple2::from)");
+                }
             }
         }
     }
@@ -2546,10 +2592,9 @@ fn start_as_ptr(of: &Ty, field: &str) -> &'static str {
         _ => "",
     }
 }
-/// How Rust names a field of this type.
+/// How Rust names a field of this type, which isn't a tuple.
 fn field_name(of: &Ty, name: &str) -> String {
     match of.strip() {
-        Ty::Tuple(_) => name.to_string(),
         Ty::Named(n, _) if n.starts_with("Rust.") => name.to_string(),
         _ => format!("f_{name}"),
     }
@@ -2613,7 +2658,7 @@ fn always_fits(p: &Pat) -> bool {
     match p {
         Pat::Wild | Pat::Bind(..) => true,
         Pat::Deref(_, p) | Pat::As(p, _) | Pat::Rust(_, p) => always_fits(p),
-        Pat::Tuple(ps) => ps.iter().all(always_fits),
+        Pat::Tuple(_, ps) => ps.iter().all(always_fits),
         Pat::Struct(_, fs) => fs.iter().all(|f| always_fits(&f.1)),
         _ => false,
     }
@@ -2622,7 +2667,7 @@ fn binds_any(p: &Pat) -> bool {
     match p {
         Pat::Bind(..) | Pat::As(..) => true,
         Pat::Deref(_, p) | Pat::Rust(_, p) => binds_any(p),
-        Pat::Tuple(ps) | Pat::Variant(_, _, ps) => ps.iter().any(binds_any),
+        Pat::Tuple(_, ps) | Pat::Variant(_, _, ps) => ps.iter().any(binds_any),
         Pat::Struct(_, fs) => fs.iter().any(|f| binds_any(&f.1)),
         Pat::Slice { before, rest, after, .. } => rest.is_some() || before.iter().chain(after).any(binds_any),
         _ => false,
