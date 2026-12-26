@@ -724,6 +724,8 @@ fn compile(
     }
     let text = String::from_utf8_lossy(&result.stderr);
     let (mut errors, mut borrowed) = (Vec::new(), Vec::new());
+    // `extern location for serde does not exist`
+    let mut without_place = String::new();
     for line in text.lines() {
         let Some(d) = crate::json::parse(line) else { continue };
         if d.get("level").and_then(|l| l.str()) != Some("error") {
@@ -738,6 +740,10 @@ fn compile(
             Some(s.get("byte_start")?.number()? as usize..s.get("byte_end")?.number()? as usize)
         };
         let Some(primary) = spans.iter().find(|s| s.get("is_primary").is_some_and(|p| p.is_true())) else {
+            let message = d.get("message").and_then(|m| m.str()).unwrap_or("");
+            if !message.starts_with("aborting due to") {
+                without_place.push_str(&format!("\n{message}"));
+            }
             continue;
         };
         let primary = range(primary).unwrap_or(0..0);
@@ -754,6 +760,10 @@ fn compile(
         if !errors.iter().any(|o: &CheckError| o.span == e.span && o.code == e.code) {
             errors.push(e);
         }
+    }
+    // The others may only be there because of this one.
+    if !errors.is_empty() && !without_place.is_empty() {
+        return Err(BuildError::Tool(format!("`rustc` failed:{without_place}")));
     }
     // Without the derive of a wrong attribute, everything that needs it is wrong too.
     let is_in_attribute = |e: &CheckError| rust.attributes.contains(&e.span);

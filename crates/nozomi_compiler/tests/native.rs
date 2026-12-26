@@ -377,11 +377,15 @@ fn optional_pool_ids_use_four_bytes() {
 }
 
 /// Copy the files of a folder that differ, so Cargo doesn't rebuild the rest.
+/// What was built there stays there.
 fn copy_folder(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {
         let path = entry.unwrap().path();
         let copy = to.join(path.file_name().unwrap());
+        if path.is_dir() && path.ends_with("target") {
+            continue;
+        }
         if path.is_dir() {
             copy_folder(&path, &copy);
         } else if std::fs::read(&path).ok() != std::fs::read(&copy).ok() {
@@ -399,6 +403,29 @@ fn programs_can_use_rust_crates() {
     each_program("target/rust-crates", prints_what_it_should);
     each_program("target/rust-crates/errors", fails_as_it_should);
     each_program("target/rust-crates/errors/build", fails_only_in_build);
+}
+
+/// Cargo gives the whole path of each crate, which changes with the folder.
+#[test]
+fn a_moved_project_finds_its_crates() {
+    let folder = std::env::temp_dir().join(format!("nozomi-moved-{}", std::process::id()));
+    let (old, new) = (folder.join("old"), folder.join("new"));
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::write(old.join("package.toml"), "[package]\nname = \"moved\"\n\n[rust]\nitoa = \"1\"\n").unwrap();
+    std::fs::write(
+        old.join("main.nz"),
+        "use Rust.itoa.Buffer\n\nlet main () =\n  let mut buffer = Buffer.new\n  let n: u32 = 12\n  print (buffer.format n)\n",
+    )
+    .unwrap();
+    std::fs::write(old.join("main.out"), "12\n").unwrap();
+    let found = [&old, &new].map(|project| {
+        if !project.exists() {
+            std::fs::rename(&old, &new).unwrap();
+        }
+        prints_what_it_should(&project.join("main.nz"), &folder.join("work"))
+    });
+    let _ = std::fs::remove_dir_all(&folder);
+    assert_eq!(found, [Ok(()), Ok(())]);
 }
 
 #[test]

@@ -32,9 +32,3 @@ let main () =
   // The type of the name says it too, also for what the `fun` gives back.
   let longer: &String -> &String -> &String = fun a b -> if a.len > b.len then a else b
   print (longer words[0] words[2])
-  let first: &mut Vector<u32> -> &mut u32 = fun v -> &mut v[0]
-  let mut ns: Vector<u32> = [1, 2]
-  let n = first &mut ns
-  n += 6
-  ns.push 3
-  print "#{ns:?}"

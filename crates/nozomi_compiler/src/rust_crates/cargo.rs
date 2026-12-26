@@ -80,12 +80,13 @@ impl Package {
              [profile.release]\npanic = \"abort\"\n\n[workspace]\n\n{table}"
         );
         let locked = std::fs::read_to_string(&lock).unwrap_or_default();
-        let stamp = format!("{version}\n{cargo}\n{locked}");
+        // What Cargo says about the crates has whole paths in it.
+        let stamp = |locked: &str| format!("{version}\n{}\n{cargo}\n{locked}", package.dir.display());
         let done = package.dir.join("built.txt");
         let built = package.dir.join("build.json");
         let metadata = package.dir.join("metadata.json");
         // A crate in a folder may have changed: only Cargo can tell.
-        let fresh = !local && std::fs::read_to_string(&done).is_ok_and(|s| s == stamp);
+        let fresh = !local && std::fs::read_to_string(&done).is_ok_and(|s| s == stamp(&locked));
         if !fresh {
             let write = |name: &str, text: &str| {
                 std::fs::write(package.dir.join(name), text)
@@ -106,7 +107,7 @@ impl Package {
             if std::fs::read_to_string(&lock).ok().as_deref() != Some(&locked) {
                 std::fs::write(&lock, &locked).map_err(|e| format!("cannot write `{}`: {e}", lock.display()))?;
             }
-            write("built.txt", &format!("{version}\n{cargo}\n{locked}"))?;
+            write("built.txt", &stamp(&locked))?;
         }
         let read = |path: &Path| std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()));
         package.read_metadata(&read(&metadata)?).ok_or("cannot read what `cargo metadata` says")?;

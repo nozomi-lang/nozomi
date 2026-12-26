@@ -18,3 +18,9 @@ let main () =
   let all = &mut shelf
   all.count = 0
   print "#{shelf:?}"
+  let last: &mut Vector<u32> -> &mut u32 = fun v -> &mut v[v.len - 1]
+  let mut numbers: Vector<u32> = [1, 2]
+  let two = last &mut numbers
+  two += 6
+  numbers.push 3
+  print "#{numbers:?}"
