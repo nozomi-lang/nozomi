@@ -3,7 +3,7 @@
 //! Only what a program can reach is read: the items it names, the types in
 //! their signatures, and the methods whose names appear in the program.
 
-use super::cargo::{find_manifest, rust, std_docs, Package};
+use super::cargo::{find_manifest, rust, std_docs, CratesFor, Package};
 use super::docs::{id, ids, inner, name, Docs, Id};
 use super::*;
 use crate::ast::*;
@@ -32,6 +32,7 @@ pub struct Importer {
     program: String,
     /// The folders and the `package.toml` of the packages it uses.
     others: Vec<(PathBuf, String)>,
+    crates_for: CratesFor,
     package: Option<Package>,
     /// There is no Rust, or Cargo couldn't build the crates, and an error says so.
     pub failed: bool,
@@ -159,10 +160,11 @@ const STD: &[&str] = &["core", "alloc", "std"];
 const AUTO: &[&str] = &["Send", "Sync", "Unpin", "UnwindSafe", "RefUnwindSafe", "Sized"];
 
 impl Importer {
-    pub fn new(program: &str, others: Vec<(PathBuf, String)>) -> Importer {
+    pub fn new(program: &str, others: Vec<(PathBuf, String)>, crates_for: CratesFor) -> Importer {
         Importer {
             program: program.into(),
             others,
+            crates_for,
             package: None,
             failed: false,
             docs: HashMap::new(),
@@ -193,7 +195,7 @@ impl Importer {
                 Some("add one next to the program, with a line for each crate: `[rust]` and `regex = \"1\"`".into()),
             ));
         };
-        let package = Package::build(manifest, &self.others).map_err(|e| {
+        let package = Package::build(manifest, &self.others, &self.crates_for).map_err(|e| {
             (format!("Cargo can't build the Rust crates:\n{e}"), Some("see `[rust]` in `package.toml`".into()))
         })?;
         self.crates.libraries = package.libraries.clone();

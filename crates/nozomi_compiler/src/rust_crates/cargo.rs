@@ -4,10 +4,25 @@
 use super::Libraries;
 use crate::json::{parse, Json};
 use crate::packages::{lock_of_cargo, shown, with_cargo, without_comment};
+use crate::release;
 use crate::toolchain::{find, missing_linker, Needs, Rust};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Output;
+
+/// What a program needs its crates for, which decides how Cargo compiles them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum CratesFor {
+    /// To check it, or to run it soon.
+    #[default]
+    Run,
+    /// A release build: `rustc` optimizes them together with the program, for this
+    /// processor.
+    Release { cpu: Option<String> },
+}
+
+/// Cargo's name for the way that crates are compiled for a release build.
+const JOINED: &str = "joined";
 
 /// A program's crates, built.
 pub struct Package {
@@ -17,6 +32,8 @@ pub struct Package {
     /// `target/nozomi`, next to `package.toml`.
     dir: PathBuf,
     pub libraries: Libraries,
+    /// All that decides what is in the crates.
+    stamp: String,
     /// The Cargo package of each crate, by the name it has in code.
     ids: Vec<(String, String)>,
     /// The name each package gives itself.
@@ -57,8 +74,9 @@ pub fn find_manifest(program: &Path) -> Option<PathBuf> {
 impl Package {
     /// Build the crates that `manifest` lists, and those of the packages that the
     /// program uses: their folders, and what is in their `package.toml`.
-    pub fn build(manifest: PathBuf, others: &[(PathBuf, String)]) -> Result<Package, String> {
-        let version = rust()?.version;
+    pub fn build(manifest: PathBuf, others: &[(PathBuf, String)], crates_for: &CratesFor) -> Result<Package, String> {
+        let rust = rust()?;
+        let version = &rust.version;
         let text =
             std::fs::read_to_string(&manifest).map_err(|e| format!("cannot read `{}`: {e}", manifest.display()))?;
         let root = manifest.parent().unwrap_or(Path::new("")).to_path_buf();
@@ -71,6 +89,7 @@ impl Package {
             _lock,
             dir,
             libraries: Libraries { package: about(&text), ..Libraries::default() },
+            stamp: String::new(),
             ids: vec![],
             own_names: HashMap::new(),
             macros: HashMap::new(),
@@ -79,17 +98,27 @@ impl Package {
         let lock = root.join("package.lock");
         let cargo = format!(
             "[package]\nname = \"nozomi-crates\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[lib]\npath = \"lib.rs\"\n\n\
-             [profile.release]\npanic = \"abort\"\n\n[workspace]\n\n{table}"
+             [profile.release]\npanic = \"abort\"\n\n\
+             [profile.{JOINED}]\ninherits = \"release\"\nlto = \"thin\"\n\n[workspace]\n\n{table}"
         );
         let whole = std::fs::read_to_string(&lock).unwrap_or_default();
         let locked = lock_of_cargo(&whole);
         // What Cargo says about the crates has whole paths in it.
         let stamp = |locked: &str| format!("{version}\n{}\n{cargo}\n{locked}", package.dir.display());
-        let done = package.dir.join("built.txt");
-        let built = package.dir.join("build.json");
+        // `nozomi run` and `nozomi build` take turns, so each has its own files.
+        let (how, files) = match crates_for {
+            CratesFor::Run => (How::plain(), ["built.txt", "build.json"]),
+            CratesFor::Release { cpu } => (How::joined(&rust, cpu.as_deref())?, ["joined.txt", "joined.json"]),
+        };
+        let built = package.dir.join(files[1]);
         let metadata = package.dir.join("metadata.json");
+        let is = |name: &str, text: &str| std::fs::read_to_string(package.dir.join(name)).is_ok_and(|s| s == text);
         // A crate in a folder may have changed: only Cargo can tell.
-        let fresh = !local && std::fs::read_to_string(&done).is_ok_and(|s| s == stamp(locked));
+        let fresh = !local
+            && is(files[0], &(stamp(locked) + &how.stamp()))
+            && is("Cargo.toml", &cargo)
+            && is("Cargo.lock", locked);
+        package.stamp = stamp(locked);
 
         if !fresh {
             let write = |name: &str, text: &str| {
@@ -97,7 +126,7 @@ impl Package {
                     .map_err(|e| format!("cannot write to `{}`: {e}", package.dir.display()))
             };
 
-            if std::fs::read_to_string(package.dir.join("Cargo.toml")).ok().as_deref() != Some(&cargo) {
+            if !is("Cargo.toml", &cargo) {
                 write("Cargo.toml", &cargo)?;
             }
 
@@ -109,8 +138,8 @@ impl Package {
                 write("Cargo.lock", &locked)?;
             }
 
-            write("build.json", &package.cargo(&["build", "--release", "--message-format=json-render-diagnostics"])?)?;
-            write("metadata.json", &package.cargo(&["metadata", "--format-version", "1"])?)?;
+            write(files[1], &package.cargo(&how)?)?;
+            write("metadata.json", &package.cargo(&How::new(&["metadata", "--format-version", "1"]))?)?;
             let locked = std::fs::read_to_string(package.dir.join("Cargo.lock")).unwrap_or_default();
             let whole = std::fs::read_to_string(&lock).unwrap_or_default();
 
@@ -119,7 +148,8 @@ impl Package {
                 std::fs::write(&lock, both).map_err(|e| format!("cannot write `{}`: {e}", lock.display()))?;
             }
 
-            write("built.txt", &stamp(&locked))?;
+            write(files[0], &(stamp(&locked) + &how.stamp()))?;
+            package.stamp = stamp(&locked);
         }
 
         let read = |path: &Path| std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()));
@@ -128,9 +158,15 @@ impl Package {
         Ok(package)
     }
 
-    fn cargo(&self, args: &[&str]) -> Result<String, String> {
-        let out = rust()?.cargo().args(args).current_dir(&self.dir).env_remove("CARGO_TARGET_DIR").output();
-        output(out).map_err(|e| missing_linker().unwrap_or(e))
+    fn cargo(&self, how: &How) -> Result<String, String> {
+        let mut cargo = rust()?.cargo();
+        cargo.args(&how.args).current_dir(&self.dir).env_remove("CARGO_TARGET_DIR");
+
+        if let Some(flags) = &how.flags {
+            cargo.env("RUSTFLAGS", flags);
+        }
+
+        output(cargo.output()).map_err(|e| missing_linker().unwrap_or(e))
     }
 
     /// The names the program's crates have in code, and their packages.
@@ -246,7 +282,7 @@ impl Package {
         let kept = self.dir.join("docs").join(format!("{name}.json"));
         let stamp = self.dir.join("docs").join(format!("{name}.txt"));
         let rust = rust()?;
-        let built = format!("{}\n{id}\n{}", rust.version, self.stamp());
+        let built = format!("{}\n{id}\n{}", rust.version, self.stamp);
 
         if !local && std::fs::read_to_string(&stamp).is_ok_and(|s| s == built) {
             if let Ok(text) = std::fs::read_to_string(&kept) {
@@ -272,9 +308,50 @@ impl Package {
         let _ = std::fs::write(&kept, &text).and_then(|_| std::fs::write(&stamp, built));
         Ok(text)
     }
+}
+
+/// How Cargo is called.
+struct How {
+    args: Vec<String>,
+    /// `RUSTFLAGS`, when there are more than the user's.
+    flags: Option<String>,
+}
+
+impl How {
+    fn new(args: &[&str]) -> How {
+        How { args: args.iter().map(|a| a.to_string()).collect(), flags: None }
+    }
+
+    fn plain() -> How {
+        How::new(&["build", "--release", "--message-format=json-render-diagnostics"])
+    }
+
+    /// For a release build of the program.
+    fn joined(rust: &Rust, cpu: Option<&str>) -> Result<How, String> {
+        let mut how = How::new(&["build", "--profile", JOINED, "--message-format=json-render-diagnostics"]);
+
+        if let Some(cpu) = release::cpu(&release::arch(rust)?, cpu) {
+            how.for_cpu(&rust.host()?, cpu, std::env::var("RUSTFLAGS").ok());
+        }
+
+        Ok(how)
+    }
+
+    /// With a target, Cargo gives the flags to the crates only. Build scripts and
+    /// macros run on this computer, which may be older than that processor.
+    fn for_cpu(&mut self, host: &str, cpu: &str, flags: Option<String>) {
+        let flag = format!("-Ctarget-cpu={cpu}");
+        self.args.extend(["--target".into(), host.into()]);
+
+        // Cargo reads the flags of only one place, and the user may have some there.
+        match flags.filter(|flags| !flags.trim().is_empty()) {
+            Some(flags) => self.flags = Some(format!("{flags} {flag}")),
+            None => self.args.extend(["--config".into(), format!("build.rustflags = ['{flag}']")]),
+        }
+    }
 
     fn stamp(&self) -> String {
-        std::fs::read_to_string(self.dir.join("built.txt")).unwrap_or_default()
+        format!("\n{:?} {:?}", self.args, self.flags)
     }
 }
 
@@ -506,6 +583,21 @@ mod tests {
         let manifest = "[package]\nname = \"notes\"\nversion=\"1.2.3\" # \"new\" # \nauthors = [\"Ada\", \"Bob\"]\n\n[rust]\ndescription = \"no\"\n";
         assert_eq!(of(manifest), ["notes", "1.2.3", "", "Ada:Bob"]);
         assert_eq!(of("[rust]\n"), ["", "0.0.0", "", ""]);
+    }
+
+    #[test]
+    fn a_processor_is_for_the_crates_and_not_for_their_build_scripts() {
+        let how = |flags: Option<&str>| {
+            let mut how = How::new(&["build"]);
+            how.for_cpu("x86_64-unknown-linux-gnu", "x86-64-v3", flags.map(String::from));
+            (how.args.join(" "), how.flags)
+        };
+        let target = "build --target x86_64-unknown-linux-gnu";
+        let added = format!("{target} --config build.rustflags = ['-Ctarget-cpu=x86-64-v3']");
+        assert_eq!(how(None), (added.clone(), None));
+        assert_eq!(how(Some(" ")), (added, None));
+        let both = "--cfg tokio_unstable -Ctarget-cpu=x86-64-v3".to_string();
+        assert_eq!(how(Some("--cfg tokio_unstable")), (target.to_string(), Some(both)));
     }
 
     #[test]

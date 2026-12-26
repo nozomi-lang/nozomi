@@ -386,3 +386,11 @@ fn the_list_of_files_is_complete() {
     let minor = rustc_number(&version).unwrap().1;
     assert!((OLDEST_WITH_UNSTABLE..=crate::build::NEWEST_WITH_SIMD).contains(&minor));
 }
+
+#[test]
+fn llvm_versions_are_compared_by_their_first_number() {
+    assert_eq!(llvm_number("rustc 1.100.1 (a)\nrelease: 1.100.1\nLLVM version: 23.1.5"), Some(23));
+    assert_eq!(llvm_number("Homebrew LLVM version 23.1.8\n  Optimized build."), Some(23));
+    assert_eq!(llvm_number("LLVM (http://llvm.org/):\n  LLVM version 22.1.0"), Some(22));
+    assert_eq!(llvm_number("Apple LLVM version 21.0.0\n  Optimized build."), None);
+}

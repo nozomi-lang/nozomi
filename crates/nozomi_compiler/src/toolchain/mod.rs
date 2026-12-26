@@ -81,6 +81,66 @@ impl Rust {
     }
 }
 
+/// What the programs, crates and processor of a release build need to know.
+impl Rust {
+    /// The system that it makes programs for: `x86_64-unknown-linux-gnu`.
+    pub fn host(&self) -> Result<String, String> {
+        self.says(&["--print", "host-tuple"])
+    }
+
+    /// `rustc` itself takes a wrong name, and then makes a slow program.
+    pub fn check_cpu(&self, name: &str) -> Result<(), String> {
+        let known = self.says(&["--print", "target-cpus"])?;
+
+        if known.lines().any(|line| line.starts_with(' ') && line.split_whitespace().next() == Some(name)) {
+            return Ok(());
+        }
+
+        Err(format!("`rustc` doesn't know the processor `{name}`: `rustc --print target-cpus` shows those it knows"))
+    }
+
+    /// The `llvm-profdata` for what the programs of this `rustc` write: the one of
+    /// `rustup`, or one on `PATH` that is as new as the LLVM in `rustc`.
+    pub fn profdata(&self) -> Result<PathBuf, String> {
+        const NAME: &str = "llvm-profdata";
+        let sysroot = PathBuf::from(self.says(&["--print", "sysroot"])?);
+        let own = sysroot.join("lib/rustlib").join(self.host()?).join("bin").join(NAME);
+
+        if own.is_file() {
+            return Ok(own);
+        }
+
+        let wanted = llvm_number(&self.says(&["-vV"])?);
+        let fits = |path: &PathBuf| {
+            let out = Command::new(path).arg("--version").output();
+            wanted.is_some() && out.is_ok_and(|o| llvm_number(&String::from_utf8_lossy(&o.stdout)) == wanted)
+        };
+        System::here().which(NAME).filter(fits).ok_or(NO_PROFDATA.into())
+    }
+
+    fn says(&self, args: &[&str]) -> Result<String, String> {
+        let out = self.rustc().args(args).output().map_err(|e| format!("cannot run `rustc`: {e}"))?;
+
+        if !out.status.success() {
+            let problem = String::from_utf8_lossy(&out.stderr).trim_end().to_string();
+            return Err(format!("`rustc {}` failed:\n{problem}", args.join(" ")));
+        }
+
+        Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_string())
+    }
+}
+
+const NO_PROFDATA: &str = "`--pgo` needs `llvm-profdata`, a tool of LLVM, in the version that `rustc` has. \
+With `rustup`, from https://rustup.rs, this installs it:
+
+  rustup component add llvm-tools";
+
+/// The 23 of `LLVM version: 23.1.5`. Apple counts its own in another way.
+fn llvm_number(text: &str) -> Option<u32> {
+    let line = text.lines().find(|line| line.contains("LLVM version") && !line.contains("Apple"))?;
+    line.split("LLVM version").nth(1)?.trim_start_matches([':', ' ']).split('.').next()?.parse().ok()
+}
+
 static MAY_ASK: AtomicBool = AtomicBool::new(false);
 
 /// From now on, `find` asks whether to download Rust, if a person is there to

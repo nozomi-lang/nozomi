@@ -26,6 +26,7 @@ mod packages;
 pub mod print;
 pub mod program;
 mod ranges;
+pub mod release;
 pub mod report;
 pub mod rust;
 pub mod rust_crates;

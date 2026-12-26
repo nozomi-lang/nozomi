@@ -50,6 +50,10 @@ The rest:
   number. Only the reference reads it: `nozomi_web` gives all of the library as data.
 - **Rust crates**, `rust_crates/`: `rustdoc` says what is in a crate, and `rust_crates/import.rs`
   makes Nozomi declarations of the part that a program uses.
+- **Release builds**, `release.rs`: which processor a program is for, when `rustc` joins it
+  with its Rust crates, and `--pgo`. `runtime/newer_cpu.rs` stops an x86-64 program on a
+  processor that is too old. `nozomi run`, `test` and `--debug` use none of it, and
+  `rust_crates/cargo.rs` keeps their crates apart from those of a release build.
 - **Finding Rust**, `toolchain/`: every `rustc`, `cargo` and `rustdoc` comes from
   `toolchain::find`, which takes the one on `PATH` or Nozomi's own. `install.rs` has
   the files that it downloads, their sums, and how to take a newer Rust.

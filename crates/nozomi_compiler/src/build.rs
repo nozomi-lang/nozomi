@@ -6,8 +6,9 @@ use crate::core::{MethodFields, Program};
 use crate::kept;
 use crate::link::{link_for_build, link_with_open, ModuleScope, Names, Sources, UseTarget};
 use crate::program::{main_file_with, same_file};
+use crate::release::{Lesson, Options, Release};
 use crate::rust::{print, translate_error};
-use crate::rust_crates::{Crates, Libraries};
+use crate::rust_crates::{Crates, CratesFor, Libraries};
 use crate::toolchain::{self, Needs, Rust};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -26,7 +27,7 @@ pub enum BuildError {
 
 /// The Rust source for a program, without compiling it.
 pub fn to_rust(path: &str, source: &str) -> Result<crate::rust::Output, BuildError> {
-    translate(path, source).map(|t| print(&t.program, &t.sources, &HashSet::new()))
+    translate(path, source, CratesFor::Run).map(|t| print(&t.program, &t.sources, &HashSet::new()))
 }
 
 /// Every error in a program, without building it. For the file of a module,
@@ -69,7 +70,7 @@ fn types_with_holes(path: &str, source: &str) -> Result<(String, MethodFields), 
 
     // A function that calls one without types has an error without it.
     let (borrows, fields) = loop {
-        let mut l = link_for_build(&main, &text, false, None);
+        let mut l = link_for_build(&main, &text, false, None, CratesFor::Run);
         crate::interface::without(&mut l.file.items, &holes);
         let (mut errors, _, typed, _) = check_file_typed(&l.file);
 
@@ -97,7 +98,7 @@ fn types_with_holes(path: &str, source: &str) -> Result<(String, MethodFields), 
         holes.extend(more);
     };
 
-    let l = link_for_build(&main, &text, false, None);
+    let l = link_for_build(&main, &text, false, None, CratesFor::Run);
     let open = crate::check::open_types::open_types(&l.file, &borrows, &holes, |at, name| l.names.of(at, name));
     Ok((crate::annotate::annotate(path, source, &l.sources, &open), fields))
 }
@@ -111,19 +112,20 @@ fn program_of(path: &str, source: &str) -> Result<(String, String), BuildError> 
 
 fn checked(path: &str, source: &str) -> Result<Translated, BuildError> {
     let Some(main) = crate::program::main_file(Path::new(path)) else {
-        return translate_with(path, source, crate::lower::lower_all, false, None);
+        return translate_with(path, source, crate::lower::lower_all, false, None, CratesFor::Run);
     };
     let text = std::fs::read_to_string(&main).map_err(|e| BuildError::Tool(format!("{}: {e}", main.display())))?;
     let is_here = |file: &str| same_file(&Path::new(file).with_extension("nz").to_string_lossy(), path);
-    let (mut errors, sources) =
-        match translate_with(&main.to_string_lossy(), &text, crate::lower::lower_all, false, Some((path, source))) {
-            Ok(mut t) => {
-                t.warnings.retain(|w| is_here(t.sources.locate(&w.span).0));
-                return Ok(t);
-            }
-            Err(BuildError::Program(errors, sources)) => (errors, sources),
-            Err(e) => return Err(e),
-        };
+    let (main_path, edited) = (main.to_string_lossy(), Some((path, source)));
+    let done = translate_with(&main_path, &text, crate::lower::lower_all, false, edited, CratesFor::Run);
+    let (mut errors, sources) = match done {
+        Ok(mut t) => {
+            t.warnings.retain(|w| is_here(t.sources.locate(&w.span).0));
+            return Ok(t);
+        }
+        Err(BuildError::Program(errors, sources)) => (errors, sources),
+        Err(e) => return Err(e),
+    };
     errors.retain(|e| is_here(sources.locate(&e.span).0));
 
     if errors.is_empty() {
@@ -144,7 +146,7 @@ pub fn check_main(
     source: &str,
     with_examples: bool,
 ) -> Result<(Vec<CheckError>, Sources, bool), BuildError> {
-    let t = translate_with(path, source, crate::lower::lower_all, with_examples, None)?;
+    let t = translate_with(path, source, crate::lower::lower_all, with_examples, None, CratesFor::Run)?;
     let changes_copy = crate::ownership::keeps_mut_borrow(&t.program, &t.file.library);
     Ok((t.warnings, t.sources, changes_copy))
 }
@@ -177,8 +179,8 @@ struct Translated {
     warnings: Vec<CheckError>,
 }
 
-fn translate(path: &str, source: &str) -> Result<Translated, BuildError> {
-    translate_with(path, source, crate::lower::lower, false, None)
+fn translate(path: &str, source: &str, crates_for: CratesFor) -> Result<Translated, BuildError> {
+    translate_with(path, source, crate::lower::lower, false, None, crates_for)
 }
 
 type Lower = for<'a> fn(&'a File, Typed<'a>, &'a Crates) -> Result<Program, Vec<CheckError>>;
@@ -189,8 +191,9 @@ fn translate_with(
     lower: Lower,
     with_examples: bool,
     edited: Option<(&str, &str)>,
+    crates_for: CratesFor,
 ) -> Result<Translated, BuildError> {
-    let mut done = translate_program(path, source, lower, with_examples, edited);
+    let mut done = translate_program(path, source, lower, with_examples, edited, crates_for);
 
     match &mut done {
         Ok(t) => t.warnings.iter_mut().for_each(CheckError::with_written_names),
@@ -207,9 +210,10 @@ fn translate_program(
     lower: Lower,
     with_examples: bool,
     edited: Option<(&str, &str)>,
+    crates_for: CratesFor,
 ) -> Result<Translated, BuildError> {
     let crate::link::Linked { file, sources, errors, names, crates, warnings, .. } =
-        link_for_build(path, source, with_examples, edited);
+        link_for_build(path, source, with_examples, edited, crates_for);
     if !errors.is_empty() {
         return Err(BuildError::Program(errors, sources));
     }
@@ -705,27 +709,44 @@ pub struct Built {
 /// Compile a program to `out`. The generated Rust stays in `work` as
 /// `main.rs`.
 pub fn build(path: &str, source: &str, work: &Path, out: &Path, optimize: bool) -> Result<Built, BuildError> {
-    build_translated(translate(path, source)?, work, out, optimize)
+    if optimize {
+        return build_release(path, source, work, out, &Release::default());
+    }
+
+    build_translated(translate(path, source, CratesFor::Run)?, work, out, None)
+}
+
+/// The same, for a program that has to be fast.
+pub fn build_release(
+    path: &str,
+    source: &str,
+    work: &Path,
+    out: &Path,
+    release: &Release,
+) -> Result<Built, BuildError> {
+    let release = release.for_program(Path::new(path)).map_err(BuildError::Tool)?;
+    let crates_for = CratesFor::Release { cpu: release.cpu.clone() };
+    build_translated(translate(path, source, crates_for)?, work, out, Some(&release))
 }
 
 /// Build a program for `nozomi run`, unless an earlier run did. Gives the path
 /// of the program, which is in `work` when it can't be kept.
 pub fn build_to_run(path: &str, source: &str, work: &Path) -> Result<PathBuf, BuildError> {
-    build_and_keep(translate(path, source)?, work)
+    build_and_keep(translate(path, source, CratesFor::Run)?, work)
 }
 
 /// The tests of a program, and a program that runs the one whose number it is
 /// given.
 pub fn build_tests(path: &str, source: &str, work: &Path) -> Result<(PathBuf, Vec<Test>, Sources), BuildError> {
-    let mut t = translate_with(path, source, crate::lower::lower_tests, true, None)?;
+    let mut t = translate_with(path, source, crate::lower::lower_tests, true, None, CratesFor::Run)?;
     let (tests, sources) = (std::mem::take(&mut t.file.tests), t.sources.clone());
     Ok((build_and_keep(t, work)?, tests, sources))
 }
 
 /// The same as `build`, for a program that runs tests.
 pub(crate) fn build_tests_in(path: &str, source: &str, work: &Path) -> Result<Built, BuildError> {
-    let t = translate_with(path, source, crate::lower::lower_tests, true, None)?;
-    build_translated(t, work, &work.join("program"), false)
+    let t = translate_with(path, source, crate::lower::lower_tests, true, None, CratesFor::Run)?;
+    build_translated(t, work, &work.join("program"), None)
 }
 
 fn build_and_keep(t: Translated, work: &Path) -> Result<PathBuf, BuildError> {
@@ -738,7 +759,7 @@ fn build_and_keep(t: Translated, work: &Path) -> Result<PathBuf, BuildError> {
 
     // With this name, `kept::is_there` finds its lines.
     let program = work.join(place.file_name().unwrap_or_default());
-    build_translated(t, work, &program, false)?;
+    build_translated(t, work, &program, None)?;
     Ok(kept::keep(program, place))
 }
 
@@ -753,13 +774,33 @@ fn toolchain(rust: &crate::rust::Output, uses_rust: bool) -> Result<Rust, BuildE
     toolchain::find(needs).map_err(BuildError::Tool)
 }
 
-fn build_translated(t: Translated, work: &Path, out: &Path, optimize: bool) -> Result<Built, BuildError> {
+fn build_translated(t: Translated, work: &Path, out: &Path, release: Option<&Release>) -> Result<Built, BuildError> {
     let Translated { program, sources, crates, uses_rust, file, warnings, .. } = t;
     let mut copied = HashSet::new();
 
     loop {
         let rust = print(&program, &sources, &copied);
-        let (mut errors, borrowed) = compile(&rust, &toolchain(&rust, uses_rust)?, &crates, work, out, optimize)?;
+        let toolchain = toolchain(&rust, uses_rust)?;
+        let compile = |options: &Options, out: &Path| compile(&rust, &toolchain, &crates, work, out, options);
+
+        let options = match release {
+            Some(release) => release.options(&toolchain, !crates.crates.is_empty()).map_err(BuildError::Tool)?,
+            None => Options::debug(),
+        };
+
+        let (mut errors, borrowed) = match release.and_then(|r| r.pgo.as_ref()) {
+            None => compile(&options, out)?,
+            Some(args) => {
+                let lesson = Lesson::new(args, &toolchain, work).map_err(BuildError::Tool)?;
+                let counting = compile(&lesson.counting(&options), &lesson.program())?;
+
+                if counting.0.is_empty() {
+                    compile(&lesson.learn(&options).map_err(BuildError::Tool)?, out)?
+                } else {
+                    counting
+                }
+            }
+        };
 
         if errors.is_empty() {
             let uses_crates = !crates.crates.is_empty();
@@ -787,13 +828,13 @@ fn compile(
     libraries: &Libraries,
     work: &Path,
     out: &Path,
-    optimize: bool,
+    options: &Options,
 ) -> Result<(Vec<CheckError>, Vec<Span>), BuildError> {
     let main = work.join("main.rs");
     let tool = |what: &str, e: std::io::Error| BuildError::Tool(format!("{what}: {e}"));
     std::fs::create_dir_all(work).map_err(|e| tool("cannot make the build folder", e))?;
-    std::fs::write(&main, &rust.source).map_err(|e| tool("cannot write the generated Rust", e))?;
-    let level = if optimize { "opt-level=3" } else { "opt-level=0" };
+    std::fs::write(&main, [&rust.source, options.extra].concat())
+        .map_err(|e| tool("cannot write the generated Rust", e))?;
     let mut found = Vec::new();
 
     for (name, file) in &libraries.crates {
@@ -824,7 +865,8 @@ fn compile(
     }
 
     let result = rustc
-        .args(["--edition=2024", "--error-format=json", "--crate-name", CRATE, "-Cpanic=abort", "-C", level])
+        .args(["--edition=2024", "--error-format=json", "--crate-name", CRATE, "-Cpanic=abort"])
+        .args(&options.flags)
         .args(lines)
         .args(found)
         .envs(libraries.package.iter().cloned())

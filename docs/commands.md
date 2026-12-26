@@ -7,6 +7,9 @@
 | `nozomi run file.nz` | Checks and runs a program. It compiles only what the interpreter can't run, such as Rust crates, `async` and `par for` |
 | `nozomi run --check-unsafe file.nz` | Runs a program slowly, and stops at the first wrong use of memory. It needs Miri, and says how to install it |
 | `nozomi build file.nz` | Makes a native program. When it crashes, it shows the line and the calls that led there, as `run` does. On a Mac it needs files in `~/Library/Caches/nozomi` for the calls, so another computer shows only the line |
+| `nozomi build --target-cpu=native file.nz` | Makes a program for the processor of this computer, which may not start on another. See [below](#for-which-processor) |
+| `nozomi build --lto=fat file.nz` | Optimizes the program, its Rust crates and Rust's library as one. It takes longer than the usual way, and is only sometimes faster |
+| `nozomi build --pgo file.nz -- args` | Runs the program once with these arguments, and builds it again for what it did most. It needs `llvm-profdata`, and says how to install it |
 | `nozomi check file.nz` | Reports every error and warning, without running anything |
 | `nozomi lint file.nz` | The same, but a warning fails too, for CI. `--pedantic` adds stricter ones |
 | `nozomi fix file.nz` | Makes the fixes that need no decision, for errors and warnings. With the main file of a program, in its modules too. The files must be committed, or add `--allow-dirty` |
@@ -19,3 +22,34 @@
 | `nozomi lsp` | Runs the [language server](../README.md#editors) |
 | `nozomi test` | Runs the functions with `#[test]` above them, and the examples in doc comments |
 | `nozomi bench` | Times the programs in the folder `benches` against the last run, and shows their memory. In this repository it also has the best Rust and C++ libraries to compare with |
+
+## For Which Processor
+
+On x86-64, `nozomi build` makes programs for processors with AVX2 (`x86-64-v3`). Most have
+it since 2013, but a cheap Pentium or Celeron may not, also when it is newer. Without it,
+the program stops at once and says why. This makes one that runs on all of them:
+
+```sh
+nozomi build --target-cpu=x86-64 file.nz
+```
+
+Or say it in `package.toml`, for every build of the program:
+
+```toml
+[build]
+target-cpu = "x86-64"
+```
+
+On ARM, programs run on every 64-bit processor, and on a Mac on every one since the M1.
+`nozomi run`, `nozomi test` and `nozomi build --debug` ignore this: they are quick to build.
+
+## Learning From a Run
+
+`--pgo` is for a program that has a typical job. Give it that job after `--`:
+
+```sh
+nozomi build --pgo words.nz -- notes.txt
+```
+
+What the program prints in that run isn't shown. It has to end by itself, without an error.
+Time both programs: most get faster, and a few slower.

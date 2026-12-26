@@ -1,0 +1,219 @@
+//! What makes the programs of `nozomi build` fast: how `rustc` compiles them, for
+//! which processor, and what one run of a program teaches the next build.
+
+use crate::rust_crates::find_manifest;
+use crate::toolchain::{find, Needs, Rust};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+/// What x86-64 programs are for, unless someone says otherwise: processors with
+/// AVX2, which most have since 2013.
+const NEWER_X86: &str = "x86-64-v3";
+/// Rust code that stops a program for those on another one.
+const CHECK: &str = include_str!("runtime/newer_cpu.rs");
+
+/// What was asked of a release build.
+#[derive(Debug, Clone, Default)]
+pub struct Release {
+    /// `--target-cpu`
+    pub cpu: Option<String>,
+    /// `--lto=fat`
+    pub fat_lto: bool,
+    /// `--pgo`, and the arguments of the run that it learns from.
+    pub pgo: Option<Vec<String>>,
+}
+
+impl Release {
+    /// With what the `package.toml` of the program says, where the command says nothing.
+    pub fn for_program(&self, program: &Path) -> Result<Release, String> {
+        let mut all = self.clone();
+
+        if let (None, Some(manifest)) = (&self.cpu, find_manifest(program)) {
+            let text =
+                std::fs::read_to_string(&manifest).map_err(|e| format!("cannot read `{}`: {e}", manifest.display()))?;
+            all.cpu = crate::packages::target_cpu(&text)?;
+        }
+
+        if let Some(cpu) = &all.cpu {
+            find(Needs::Rustc)?.check_cpu(cpu)?;
+        }
+
+        Ok(all)
+    }
+
+    /// How `rustc` compiles the program. `has_crates`: Rust crates are linked to it.
+    pub fn options(&self, rust: &Rust, has_crates: bool) -> Result<Options, String> {
+        let arch = arch(rust)?;
+        let cpu = cpu(&arch, self.cpu.as_deref());
+        Ok(Options { flags: flags(cpu, has_crates, self.fat_lto), extra: check(&arch, cpu) })
+    }
+}
+
+/// How `rustc` compiles a program.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Options {
+    pub flags: Vec<String>,
+    /// Rust code that comes after the program.
+    pub extra: &'static str,
+}
+
+impl Options {
+    /// Fast to build, and slow to run.
+    pub fn debug() -> Options {
+        Options { flags: vec!["-Copt-level=0".into()], extra: "" }
+    }
+
+    fn with(&self, flag: &str, file: &Path) -> Options {
+        let mut all = self.clone();
+        all.flags.push(format!("{flag}={}", file.display()));
+        all
+    }
+}
+
+/// `x86_64` or `aarch64`. A Mac can have a `rustc` for the other one, but to ask takes
+/// time, so only the one that needs to know does.
+pub fn arch(rust: &Rust) -> Result<String, String> {
+    match std::env::consts::ARCH {
+        "x86_64" => Ok(rust.host()?.split('-').next().unwrap_or_default().to_string()),
+        other => Ok(other.to_string()),
+    }
+}
+
+/// The processor that programs are made for, or `rustc`'s own choice. That one is
+/// right for ARM: the M1 on a Mac, and elsewhere what every 64-bit ARM has. The
+/// newer parts of ARM are missing in computers that are still sold.
+pub fn cpu<'a>(arch: &str, asked: Option<&'a str>) -> Option<&'a str> {
+    asked.or((arch == "x86_64").then_some(NEWER_X86))
+}
+
+/// There is no `-Ccodegen-units=1` here: on an M4, it made 11 of the 46 programs in
+/// `benches` slower, up to 1.25 times, and 4 faster, up to 1.08 times.
+fn flags(cpu: Option<&str>, has_crates: bool, fat_lto: bool) -> Vec<String> {
+    let mut flags = vec!["-Copt-level=3".to_string()];
+
+    if fat_lto {
+        flags.push("-Clto=fat".into());
+    } else if has_crates {
+        flags.push("-Clto=thin".into());
+    }
+
+    flags.extend(cpu.map(|cpu| format!("-Ctarget-cpu={cpu}")));
+    flags
+}
+
+/// Who asks for another processor knows where the program will run.
+fn check(arch: &str, cpu: Option<&str>) -> &'static str {
+    if arch == "x86_64" && cpu == Some(NEWER_X86) {
+        CHECK
+    } else {
+        ""
+    }
+}
+
+/// `--pgo`: a program that counts what it does, a run of it, and what that says.
+pub struct Lesson<'a> {
+    args: &'a [String],
+    /// The tool that reads the counts.
+    profdata: PathBuf,
+    work: &'a Path,
+}
+
+impl<'a> Lesson<'a> {
+    pub fn new(args: &'a [String], rust: &Rust, work: &'a Path) -> Result<Lesson<'a>, String> {
+        Ok(Lesson { args, profdata: rust.profdata()?, work })
+    }
+
+    /// The program that counts.
+    pub fn program(&self) -> PathBuf {
+        self.work.join("counting")
+    }
+
+    pub fn counting(&self, options: &Options) -> Options {
+        options.with("-Cprofile-generate", &self.counts())
+    }
+
+    /// Runs that program, and gives the options that use what it did.
+    pub fn learn(&self, options: &Options) -> Result<Options, String> {
+        eprintln!("running the program once, to see what it does most");
+        // What it prints says nothing about the build.
+        let run = Command::new(self.program())
+            .args(self.args)
+            .env("LLVM_PROFILE_FILE", self.counts().join("%m-%p.profraw"))
+            .stdout(Stdio::null())
+            .status()
+            .map_err(|e| format!("cannot run the program for `--pgo`: {e}"))?;
+
+        if !run.success() {
+            let how =
+                run.code().map_or(format!("was stopped by {run}"), |code| format!("stopped with exit code {code}"));
+            return Err(format!(
+                "`--pgo` runs the program once: the program has to end well, and it {how}\n  \
+                 help: its arguments for that run go after `--`, as in `nozomi build --pgo main.nz -- input.txt`"
+            ));
+        }
+
+        let files = std::fs::read_dir(self.counts()).into_iter().flatten().flatten().map(|f| f.path());
+        let files: Vec<PathBuf> = files.filter(|f| f.extension().is_some_and(|e| e == "profraw")).collect();
+
+        if files.is_empty() {
+            return Err("the run for `--pgo` left no counts of what the program did".into());
+        }
+
+        let learned = self.work.join("program.profdata");
+        let merged = Command::new(&self.profdata).args(["merge", "-o"]).arg(&learned).args(files).output();
+        let merged = merged.map_err(|e| format!("cannot run `{}`: {e}", self.profdata.display()))?;
+
+        if !merged.status.success() {
+            return Err(format!("`llvm-profdata` failed:\n{}", String::from_utf8_lossy(&merged.stderr).trim_end()));
+        }
+
+        Ok(options.with("-Cprofile-use", &learned))
+    }
+
+    fn counts(&self) -> PathBuf {
+        self.work.join("counts")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const X86: &str = "x86_64";
+    const ARM: &str = "aarch64";
+
+    #[test]
+    fn x86_programs_are_for_newer_processors() {
+        assert_eq!(cpu(X86, None), Some("x86-64-v3"));
+        assert_eq!(cpu(X86, Some("x86-64")), Some("x86-64"));
+        assert_eq!(cpu(X86, Some("native")), Some("native"));
+    }
+
+    /// A Raspberry Pi 4 has none of what came after the first 64-bit ARM.
+    #[test]
+    fn arm_programs_run_on_every_arm() {
+        assert_eq!(cpu(ARM, None), None);
+        assert_eq!(cpu(ARM, Some("native")), Some("native"));
+    }
+
+    #[test]
+    fn only_programs_for_newer_processors_check_for_one() {
+        assert!(check(X86, cpu(X86, None)).contains("cpuid"));
+        assert!(check(X86, Some("x86-64-v3")).contains("cpuid"));
+        assert_eq!(check(X86, Some("x86-64")), "");
+        assert_eq!(check(X86, Some("native")), "");
+        assert_eq!(check(ARM, cpu(ARM, None)), "");
+    }
+
+    #[test]
+    fn rustc_gets_what_makes_a_program_fast() {
+        let plain = ["-Copt-level=3"];
+        assert_eq!(flags(None, false, false), plain);
+        assert_eq!(flags(None, true, false), [&plain[..], &["-Clto=thin"]].concat());
+        assert_eq!(flags(Some("x86-64-v3"), false, false), [&plain[..], &["-Ctarget-cpu=x86-64-v3"]].concat());
+
+        for has_crates in [false, true] {
+            assert_eq!(flags(None, has_crates, true), [&plain[..], &["-Clto=fat"]].concat());
+        }
+    }
+}

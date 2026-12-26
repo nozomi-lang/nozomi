@@ -31,8 +31,8 @@ pub use examples::has_examples;
 use crate::packages::{self, Packages};
 use crate::program::same_file;
 use crate::rust_crates::{
-    is_number, written_type, Crates, Derives, Found, Importer, Problem, RustFamily, RustModule, INDEX, INDEX_MUT, NEG,
-    NOT,
+    is_number, written_type, Crates, CratesFor, Derives, Found, Importer, Problem, RustFamily, RustModule, INDEX,
+    INDEX_MUT, NEG, NOT,
 };
 use nozomi_syntax::lexer::{lex, TokenKind};
 use std::collections::{HashMap, HashSet};
@@ -326,22 +326,28 @@ fn function(name: &str, body: Expr) -> FnDef {
 
 /// Read a program that starts at the file `path`.
 pub fn link(path: &str, source: &str) -> Linked {
-    link_with(path, source, &[], false, &[])
+    link_with(path, source, &[], false, &[], CratesFor::Run)
 }
 /// The same, and the examples of its docs are tests.
 pub fn link_tests(path: &str, source: &str) -> Linked {
-    link_with(path, source, &[], true, &[])
+    link_with(path, source, &[], true, &[], CratesFor::Run)
 }
 /// With the parts of the library that only a built program needs.
 /// `edited` is the path and text of a module that isn't as the disk has it.
-pub fn link_for_build(path: &str, source: &str, with_examples: bool, edited: Option<(&str, &str)>) -> Linked {
+pub fn link_for_build(
+    path: &str,
+    source: &str,
+    with_examples: bool,
+    edited: Option<(&str, &str)>,
+    crates_for: CratesFor,
+) -> Linked {
     let edited: Vec<(String, String)> = edited.into_iter().map(|(p, t)| (p.to_string(), t.to_string())).collect();
-    link_with(path, source, CORE, with_examples, &edited)
+    link_with(path, source, CORE, with_examples, &edited, crates_for)
 }
 /// Like `link_for_build`, reading any number of unsaved `.nz` and `.nzi` files
 /// from memory (`open`) instead of disk.
 pub fn link_with_open(path: &str, source: &str, open: &[(String, String)]) -> Linked {
-    link_with(path, source, CORE, false, open)
+    link_with(path, source, CORE, false, open, CratesFor::Run)
 }
 fn link_with(
     path: &str,
@@ -349,9 +355,10 @@ fn link_with(
     core: &[(&str, &str, &str)],
     with_examples: bool,
     edited: &[(String, String)],
+    crates_for: CratesFor,
 ) -> Linked {
     let edited = edited.to_vec();
-    let mut l = Linker { program: path.to_string(), with_examples, edited, ..Linker::default() };
+    let mut l = Linker { program: path.to_string(), with_examples, edited, crates_for, ..Linker::default() };
     let dir = Path::new(path).parent().unwrap_or(Path::new("")).to_path_buf();
     // What the rest of a library's own package sees of it.
     let is_library = Path::new(path).file_name().is_some_and(|name| name == "lib.nz");
@@ -574,6 +581,7 @@ struct Linker {
     errors: Vec<CheckError>,
     loaded_std: HashMap<&'static str, usize>,
     edited: Vec<(String, String)>,
+    crates_for: CratesFor,
     loaded_methods: HashSet<&'static str>,
     names: Names,
     interface_spans: HashMap<Span, Span>,
@@ -1694,7 +1702,7 @@ impl Linker {
     fn importer(&mut self) -> Option<&mut Importer> {
         if self.rust.is_none() {
             let others = self.packages(&(0..0)).others();
-            self.rust = Some(Importer::new(&self.program, others));
+            self.rust = Some(Importer::new(&self.program, others, self.crates_for.clone()));
         }
 
         let rust = self.rust.as_mut()?;

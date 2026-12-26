@@ -10,7 +10,7 @@ mod cargo;
 mod docs;
 mod import;
 
-pub use cargo::{cache, find_manifest};
+pub use cargo::{cache, find_manifest, CratesFor};
 pub use import::{written_type, Found, Importer, Problem, RustModule};
 
 use crate::ast::{Expr, ExprKind, FnDef};

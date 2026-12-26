@@ -173,6 +173,32 @@ fn dependencies(manifest: &str) -> Result<Vec<(String, Keys)>, String> {
     Ok(all)
 }
 
+/// The processor that `[build]` makes programs for.
+pub fn target_cpu(manifest: &str) -> Result<Option<String>, String> {
+    let (mut is_inside, mut cpu) = (false, None);
+
+    for line in manifest.lines().map(|line| without_comment(line).trim()) {
+        if line.starts_with('[') {
+            is_inside = line.trim_matches(['[', ']']).trim() == "build";
+            continue;
+        }
+
+        let Some((key, value)) = line.split_once('=').filter(|_| is_inside) else { continue };
+        let key = key.trim().trim_matches('"');
+
+        if key != "target-cpu" {
+            return Err(format!("`[build]` in `package.toml` has no `{key}`: it can only say `target-cpu`"));
+        }
+
+        let named = text(value.trim()).filter(|name| !name.is_empty());
+        cpu = Some(
+            named.ok_or("`target-cpu` in `[build]` needs the name of a processor, as in `target-cpu = \"native\"`")?,
+        );
+    }
+
+    Ok(cpu)
+}
+
 /// The text between two quotes.
 fn text(value: &str) -> Option<String> {
     let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''))?;
@@ -429,6 +455,19 @@ fn clone(folder: &Path, url: &str, wanted: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_manifest_names_a_processor() {
+        let of = |build: &str| target_cpu(&format!("[package]\nname = \"x\"\n\n{build}\n\n[rust]\nregex = \"1\"\n"));
+        assert_eq!(of(""), Ok(None));
+        assert_eq!(of("[build]"), Ok(None));
+        assert_eq!(of("[build] # fast\ntarget-cpu = \"x86-64\" # for all"), Ok(Some("x86-64".into())));
+        assert_eq!(of("[other]\ntarget-cpu = \"native\""), Ok(None));
+
+        for wrong in ["target-cpu = 3", "target-cpu = \"\"", "target_cpu = \"native\""] {
+            assert!(of(&format!("[build]\n{wrong}")).is_err(), "{wrong}");
+        }
+    }
 
     #[test]
     fn a_manifest_lists_packages() {

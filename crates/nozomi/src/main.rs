@@ -32,6 +32,8 @@
 //! `nozomi build <file.nz> [-o <program>] [--debug]` — compile a program to a
 //! native binary, next to the file unless `-o` names a place. It goes through
 //! Rust, so it needs `rustc`. `--rust` prints the Rust instead.
+//! `--target-cpu=<cpu>`, `--lto=fat` and `--pgo [-- args…]` are for release builds
+//! (`nozomi_compiler::release`).
 //!
 //! `nozomi test [file or folder…] [name…]` — run the functions with `#[test]`
 //! (`testing.rs`).
@@ -65,6 +67,7 @@ use nozomi_compiler::build::BuildError;
 use nozomi_compiler::check::Facts;
 use nozomi_compiler::link::Sources;
 use nozomi_compiler::lint::PEDANTIC;
+use nozomi_compiler::release::Release;
 use nozomi_compiler::report::{line_and_column, stopped_at};
 use nozomi_compiler::small_blocks::{keep_blocks, SmallBlocks};
 use report::{build_failed, print_diagnostic, print_error};
@@ -83,7 +86,10 @@ nozomi test                     run the tests in this folder: a file, a folder
                                 or a part of a name chooses some of them, and
                                 --check-unsafe is as for `run`
 nozomi build <file.nz>          make a program: -o <path> names it, --debug
-                                checks memory, --rust prints the Rust code
+                                checks memory, --rust prints the Rust code,
+                                --target-cpu=native is for this computer only,
+                                --lto=fat takes longer to join Rust crates, and
+                                --pgo learns from a run: `--` and its arguments
 nozomi check <file.nz>          look for errors: --canonical also shows what
                                 `nozomi fmt` would change, and --json gives
                                 one line of JSON for each error
@@ -580,18 +586,46 @@ fn check_unsafe(args: &[String]) -> ExitCode {
     }
 }
 
+fn refused(why: &str) -> ExitCode {
+    eprintln!("error: {why}");
+    ExitCode::FAILURE
+}
+
 fn build_command(args: &[String]) -> ExitCode {
-    use nozomi_compiler::build::{build, to_rust};
+    use nozomi_compiler::build::{build, build_release, to_rust};
     let (mut path, mut out, mut debug, mut rust) = (None, None, false, false);
-    let mut it = args.iter();
+    // What `--pgo` runs the program with.
+    let end = args.iter().position(|a| a == "--").unwrap_or(args.len());
+    let run_args: Vec<String> = args.iter().skip(end + 1).cloned().collect();
+    let (mut release, mut only_release) = (Release::default(), None);
+    let mut it = args[..end].iter();
 
     while let Some(a) = it.next() {
         match a.as_str() {
             "-o" => out = it.next().map(std::path::PathBuf::from),
             "--debug" => debug = true,
             "--rust" => rust = true,
+            "--pgo" => release.pgo = Some(run_args.clone()),
+            "--lto=fat" => release.fat_lto = true,
+            "--target-cpu=" | "--target-cpu" => {
+                return refused("`--target-cpu=` needs the name of a processor, as in `--target-cpu=native`");
+            }
+            a if a.starts_with("--lto") => return refused("`--lto` can only be `--lto=fat`"),
+            a if a.starts_with("--target-cpu=") => release.cpu = a.split_once('=').map(|(_, cpu)| cpu.to_string()),
             _ => path = Some(a),
         }
+
+        if ["--pgo", "--lto", "--target-cpu"].iter().any(|flag| a.starts_with(flag)) {
+            only_release = a.split('=').next();
+        }
+    }
+
+    if let (true, Some(flag)) = (debug, only_release) {
+        return refused(&format!("`{flag}` makes a program fast, and `--debug` doesn't: leave one of them out"));
+    }
+
+    if end < args.len() && release.pgo.is_none() {
+        return refused("what follows `--` is for the run of `--pgo`: add that, or leave them out");
     }
 
     // Without a file, the program of the project, which goes in its `target`.
@@ -630,7 +664,11 @@ fn build_command(args: &[String]) -> ExitCode {
         }
 
         let work = std::env::temp_dir().join(format!("nozomi-build-{}", std::process::id()));
-        let result = build(path, &source, &work, &out, !debug);
+        let result = if debug {
+            build(path, &source, &work, &out, false)
+        } else {
+            build_release(path, &source, &work, &out, &release)
+        };
         let _ = std::fs::remove_dir_all(&work);
         result.map(|mut built| {
             built.warnings.retain(|w| !PEDANTIC.contains(&w.code));
