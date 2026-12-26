@@ -427,3 +427,25 @@ let main () =
     assert!(rust.contains("nz::steps_zip("));
     assert!(rust.contains("nz::steps_zip_in_turn("));
 }
+
+#[test]
+fn short_loop_bounds_need_the_same_center() {
+    let source = "
+let count (x: usize) (y: usize) (size: usize) =
+  let left = if x > 0 then x - 1 else 0
+  let right = size.min (x + 2)
+  let mut a: u8 = 0
+  let mut b: u8 = 0
+  for _ in left..right
+    a += 1
+  for _ in left..y
+    b += 1
+  (a, b)
+
+let main () = print \"#{count 4 9 10:?}\"
+";
+    let rust = nozomi_compiler::build::to_rust("loop.nz", source).map_err(show).unwrap().source;
+    let rust = rust.split("fn count_").nth(1).unwrap().split("\nfn ").next().unwrap();
+    assert!(rust.contains("nz::Fits::add(*place"));
+    assert!(rust.contains("nz::Num::add(*place"));
+}
