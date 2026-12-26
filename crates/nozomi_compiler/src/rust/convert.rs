@@ -406,7 +406,7 @@ impl Printer<'_> {
                 format!("nz::rust_array::<_, {n}>({x}.into_iter().map(|x| {}).{RUST_LIST})", each(t))
             }
             RustTy::Map(k, v) => format!(
-                "{x}.into_iter().map(|(k, v)| ({}, {})).collect::<::std::collections::HashMap<_, _, _>>()",
+                "{x}.into_iter().map(|(k, v)| ({}, {})).collect::<::std::collections::HashMap<_, _>>()",
                 self.give("k", k),
                 self.give("v", v)
             ),

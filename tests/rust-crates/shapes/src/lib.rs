@@ -1187,3 +1187,7 @@ pub fn serve_once() -> String {
     });
     format!("http://{address}/")
 }
+
+pub fn describe<T: fmt::Debug>(value: &T) -> String {
+    format!("{value:?}")
+}

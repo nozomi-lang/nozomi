@@ -1,0 +1,8 @@
+use Rust.shapes.describe
+
+let main () =
+  let mut totals: Map<String, u32> = Map.new
+  totals["a"] = 1
+  print (describe totals)
+  print (describe &totals)
+  print (describe [totals])
