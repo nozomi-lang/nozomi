@@ -55,6 +55,12 @@ impl Chains<'_> {
                 }
             }
         }
+        if let Kind::Std(name @ "steps.zip_in_turn", xs) = &mut e.kind {
+            // Rust's zip can skip a step when the other side runs out.
+            if xs.iter_mut().all(|x| self.bound(x).is_some() && harmless(x)) {
+                *name = "steps.zip";
+            }
+        }
         e.parts(&mut |x| self.visit(x));
     }
 
@@ -125,5 +131,18 @@ impl Chains<'_> {
             }
             _ => None,
         }
+    }
+}
+
+fn harmless(e: &Expr) -> bool {
+    match &e.kind {
+        Kind::Std("items.copied", _) | Kind::Local(_) | Kind::Int(_) => true,
+        Kind::Copy(x) | Kind::Closure { body: x, .. } => harmless(x),
+        Kind::Std("steps.map", xs) => xs.iter().all(harmless),
+        Kind::Arith(_, a, b, true) => harmless(a) && harmless(b),
+        Kind::Block(stmts, Some(last)) => {
+            stmts.iter().all(|s| matches!(s, Stmt::Let { value, else_: None, .. } if harmless(value))) && harmless(last)
+        }
+        _ => false,
     }
 }

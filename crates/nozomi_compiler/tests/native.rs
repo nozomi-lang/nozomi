@@ -414,3 +414,16 @@ let main () =
     assert!(program.contains("nz::Fits::mul("));
     assert!(program.contains("nz::Num::add("));
 }
+
+#[test]
+fn zip_may_skip_only_harmless_steps() {
+    let source = "
+let main () =
+  let xs: Vector<u8> = (0..10).map (_ + 1)
+  print (xs.map (_ + 1) |> .zip xs |> .count)
+  print (xs.map (_ + 255) |> .zip xs |> .count)
+";
+    let rust = nozomi_compiler::build::to_rust("zip.nz", source).map_err(show).unwrap().source;
+    assert!(rust.contains("nz::steps_zip("));
+    assert!(rust.contains("nz::steps_zip_in_turn("));
+}
