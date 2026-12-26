@@ -550,9 +550,14 @@ impl<'a> Checker<'a> {
             other => {
                 let _ = self.unify(idx, &Ty::Error, span);
                 let s = self.show(other);
-                let has_get = matches!(other, Ty::Con(n, _) if self.has_method(n, "get"));
+                let has = |name| matches!(other, Ty::Con(n, _) if self.has_method(n, name));
+                let help = match () {
+                    _ if has("get") => Some("write `.get key`, which returns an Option"),
+                    _ if has("value") => Some("write `.value[…]`: `value` is what it holds"),
+                    _ => None,
+                };
                 let e = self.error("type-mismatch", span, format!("a `{s}` can't be indexed"));
-                e.help = has_get.then(|| "write `.get key`, which returns an Option".into());
+                e.help = help.map(Into::into);
                 Ty::Error
             }
         }

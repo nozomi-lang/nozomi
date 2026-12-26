@@ -808,7 +808,12 @@ impl<'a> Lowerer<'a> {
     }
     /// The place of `m[k]`, which starts out empty or 0.
     pub(super) fn map_entry(&mut self, m: Expr, key: Expr, v: &Ty, span: &Span) -> Expr {
-        let start = ex(Kind::Std("default", vec![]), v.clone(), span);
+        let start = match v {
+            Ty::Named(of, _) if [&self.t.set, &self.t.sorted_map].contains(&&Some(of.clone())) => {
+                self.library_method(of, "new", vec![], vec![], v, v.clone(), span)
+            }
+            _ => ex(Kind::Std("default", vec![]), v.clone(), span),
+        };
         deref(self.map_method("entry", vec![m, key, start], Ty::RefMut(bx(v.clone())), span))
     }
 

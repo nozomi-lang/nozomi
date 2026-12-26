@@ -1720,16 +1720,11 @@ impl<'a> Interp<'a> {
         };
         let b = self.eval(base, env)?;
         let i = self.eval(idx, env)?;
-        let new = || match ty.as_str() {
-            "Vector" => Value::list(vec![]),
-            "Map" => Value::Map(Rc::new(RefCell::new(MapData::default()))),
-            _ => Value::str(""),
-        };
         if matches!(b, Value::Struct(_)) {
             if let Some(v) = self.sorted_get(&b, &i, &e.span)? {
                 return Ok((v, None));
             }
-            let new = new();
+            let new = self.empty(&ty, &e.span)?;
             self.sorted_insert(&b, i, new.clone(), &e.span)?;
             return Ok((new, None));
         }
@@ -1737,9 +1732,19 @@ impl<'a> Interp<'a> {
         if let Some(v) = m.borrow().get(&key) {
             return Ok((v.clone(), None));
         }
-        let new = new();
+        let new = self.empty(&ty, &e.span)?;
         m.borrow_mut().insert(key, i.deep_clone(), new.clone());
         Ok((new, None))
+    }
+
+    /// What a new entry of a map starts as.
+    fn empty(&mut self, ty: &str, span: &Span) -> R<'a, Value<'a>> {
+        match ty {
+            "Vector" => Ok(Value::list(vec![])),
+            "Map" => Ok(Value::Map(Rc::new(RefCell::new(MapData::default())))),
+            "String" => Ok(Value::str("")),
+            library => self.associated(self.types[library].clone(), "new", span),
+        }
     }
 
     /// `m.get k` of a SortedMap. It is shared, so nothing has to be given back.

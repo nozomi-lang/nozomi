@@ -278,14 +278,16 @@ impl<'s> Parser<'s> {
     }
     /// The `then` or `with` between what started at `start` and its block.
     fn expect_word_before_block(&mut self, start: usize, word: Keyword) -> PResult<()> {
-        if self.kind() != K::Indent {
+        let has_colon = self.at_p(Punct::Colon) && self.peek_at(1).kind == K::Indent;
+        if self.kind() != K::Indent && !has_colon {
             return self.expect_kw(word).map(drop);
         }
         let (range, word) = (self.span_from(start), word.text());
+        let end = if has_colon { self.bump().span.end } else { range.end };
         let starter = if word == "then" { "if" } else { "match" };
         let message = format!("`{starter}` needs `{word}` at the end of its line");
         let help = format!("write `{starter} … {word}`, and the block on the lines below it");
-        self.mistake(range.clone(), &message, &help, vec![(range.end..range.end, format!(" {word}"))]);
+        self.mistake(range.clone(), &message, &help, vec![(range.end..end, format!(" {word}"))]);
         Ok(())
     }
     fn ident(&mut self) -> PResult<String> {

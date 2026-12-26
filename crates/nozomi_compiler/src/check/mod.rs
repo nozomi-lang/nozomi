@@ -393,6 +393,8 @@ pub struct Typed<'a> {
     /// The name of the library's `SortedMap`, whose entries are places.
     /// The program may have a type of its own with that name.
     pub sorted_map: Option<String>,
+    /// The same for `Set`.
+    pub set: Option<String>,
     /// Methods by type name, with the trait they implement.
     pub methods: HashMap<String, Vec<(&'a FnDef, Option<String>)>>,
     /// Default methods by trait name.
@@ -588,7 +590,7 @@ pub fn check_file_typed(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Foun
     facts.is_async = c.is_async;
     for (span, t) in std::mem::take(&mut c.map_entries) {
         match c.resolve(&t) {
-            Ty::Con(n, _) if matches!(n.as_str(), "Vector" | "Map" | "String") => {
+            Ty::Con(n, _) if matches!(n.as_str(), "Vector" | "Map" | "String") || c.is_set_or_map(&n) => {
                 drop(facts.map_entries.insert(span, n))
             }
             Ty::Error | Ty::Var(_) => {}
@@ -757,6 +759,7 @@ impl<'a> Checker<'a> {
         let mut t = Typed { impls: self.impls.clone(), trait_self: self.trait_self.clone(), ..Typed::default() };
         t.awaits_at_top = self.awaits_at_top;
         t.sorted_map = self.sorted_map.clone();
+        t.set = self.set.clone();
         t.promised = std::mem::take(&mut self.promised);
         t.trait_calls = std::mem::take(&mut self.trait_calls);
         t.versions = std::mem::take(&mut self.versions);

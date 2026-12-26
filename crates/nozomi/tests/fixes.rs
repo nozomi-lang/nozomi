@@ -113,6 +113,43 @@ fn fix_translates_habits_from_other_languages() {
     assert_eq!(out, "1\n2\n3\n2 0.0\n31.0\n1.0 1\n", "{err}");
 }
 
+/// `for x in xs do` as in Ruby, `if done:` as in Python.
+#[test]
+fn fix_takes_out_what_comes_before_a_block() {
+    let text = "\
+let xs: Vector<u32> = [1, 2]
+for x in xs do
+  print x
+for x in xs:
+  print x
+while xs.is_empty do
+  print xs.len
+while xs.is_empty :
+  print xs.len
+if xs.is_empty:
+  print \"none\"
+else if xs.len == 1:
+  print \"one\"
+else:
+  print \"many\"
+match xs.len:
+  | 2 -> print \"two\"
+  | _ -> ()
+";
+    let path = file("before_blocks", text);
+    let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{err}");
+    assert!(out.contains("error[syntax]: a loop has no `do` before its block"), "{out}");
+    let expected = text
+        .replace(" do\n", "\n")
+        .replace("in xs:", "in xs")
+        .replace("empty :", "empty")
+        .replace("else:", "else")
+        .replace(":\n", " then\n")
+        .replace("match xs.len then", "match xs.len with");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), expected);
+}
+
 #[test]
 fn fix_indents_arms_and_adds_ok() {
     let text = "\
@@ -178,6 +215,21 @@ let later = load text
 print (await later)
 ";
     assert_eq!(std::fs::read_to_string(&path).unwrap(), expected);
+}
+
+/// A guard isn't what it holds.
+#[test]
+fn the_guard_of_a_mutex_gives_a_hint() {
+    let text = "\
+use Nozomi.Mutex
+
+let counts: Mutex<Map<String, u32>> = Mutex.new Map.new
+counts.lock[\"a\"] += 1
+print counts.lock.len
+";
+    let (_, _, err) = nozomi(&["run", file("guard", text).to_str().unwrap()]);
+    assert!(err.contains("help: write `.value[…]`: `value` is what it holds"), "{err}");
+    assert!(err.contains("help: write `.value.len`: `value` is what it holds"), "{err}");
 }
 
 #[test]

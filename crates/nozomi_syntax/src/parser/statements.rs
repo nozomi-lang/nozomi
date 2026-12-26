@@ -256,7 +256,7 @@ impl Parser<'_> {
                 let (cond, body) = self.node(NodeKind::WhileStmt, |p| {
                     p.bump();
                     let cond = if p.at_kw(Keyword::Let) { p.while_let(start)? } else { p.expr()? };
-                    Ok((cond, p.block_expr()?))
+                    Ok((cond, p.loop_body(start)?))
                 })?;
                 Ok(Stmt::While { cond, body: Box::new(body), span: self.span_from(start) })
             }
@@ -355,8 +355,27 @@ impl Parser<'_> {
         }
         self.expect_kw(Keyword::In)?;
         let iter = self.expr()?;
-        let body = self.block_expr()?;
+        let body = self.loop_body(start)?;
         Ok(Stmt::For { par, mutable, pat, iter, body: Box::new(body), span: self.span_from(start) })
+    }
+
+    /// The block of the loop that starts at `start`. Ruby and OCaml have a
+    /// `do` before it, and Python a `:`.
+    fn loop_body(&mut self, start: usize) -> PResult<Expr> {
+        if self.at_ident_text("do") || self.at_p(Punct::Colon) {
+            self.leave_out_before_block(self.span_from(start).end, "a loop");
+        }
+        self.block_expr()
+    }
+
+    /// Skips the word that other languages have before a block. What comes
+    /// before it ends at `end`.
+    pub(super) fn leave_out_before_block(&mut self, end: usize, what: &str) {
+        if self.peek_at(1).kind == K::Indent {
+            let word = self.bump().span;
+            let message = format!("{what} has no `{}` before its block", &self.src[word.clone()]);
+            self.mistake(word.clone(), &message, "leave it out", vec![(end..word.end, String::new())]);
+        }
     }
 
     /// An indented block after a header line.

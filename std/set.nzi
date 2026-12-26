@@ -1,4 +1,5 @@
-/// A set of values. It keeps the order they were added in.
+/// A set of values. It keeps the order they were added in. In a map of sets,
+/// `_ = m[k].insert x` makes the set of a new key first.
 struct Set<T>
 
 /// The values of a set, one after another.

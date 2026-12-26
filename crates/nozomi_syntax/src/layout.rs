@@ -323,6 +323,11 @@ impl<'a> Layout<'a> {
             // indented body, so it opens a block too.
             TokenKind::Keyword(Keyword::Function) => true,
             TokenKind::Keyword(Keyword::Then | Keyword::Else | Keyword::With | Keyword::In | Keyword::Unsafe) => true,
+            // `else:`, which the parser reports.
+            TokenKind::Punct(Punct::Colon) => {
+                self.is_header(head)
+                    || tokens.iter().rev().nth(1).is_some_and(|t| t.kind == TokenKind::Keyword(Keyword::Else))
+            }
             _ => self.is_header(head) && !ends_with_binop(tokens),
         }
     }

@@ -813,6 +813,7 @@ impl Parser<'_> {
         if self.newline_then(|k, _| k == K::Kw(Keyword::Else)) {
             self.skip_newlines();
         }
+        let end = self.peek().span.end;
         if !self.eat_kw(Keyword::Else) {
             return Ok(None);
         }
@@ -820,6 +821,9 @@ impl Parser<'_> {
             return Ok(Some(Box::new(
                 self.nested(|p| p.node(NodeKind::Path, |p| p.node(NodeKind::IfStmt, |p| p.if_expr())))?,
             )));
+        }
+        if self.at_p(Punct::Colon) {
+            self.leave_out_before_block(end, "an `else`");
         }
         Ok(Some(Box::new(self.body()?)))
     }

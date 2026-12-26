@@ -234,6 +234,11 @@ impl<'a> Checker<'a> {
         ty == "Map" || self.sorted_map.as_deref() == Some(ty)
     }
 
+    /// Is this the library's `Set` or `SortedMap`?
+    pub(super) fn is_set_or_map(&self, ty: &str) -> bool {
+        [&self.set, &self.sorted_map].iter().any(|of| of.as_deref() == Some(ty))
+    }
+
     /// The type of an assignment target. `m[k]` is a place on a Map or a
     /// SortedMap, unlike a read.
     pub(super) fn place(&mut self, target: &'a Expr) -> Ty {

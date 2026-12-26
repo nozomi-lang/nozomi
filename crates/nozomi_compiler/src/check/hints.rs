@@ -146,9 +146,14 @@ pub(super) fn own_word(name: &str) -> Option<&'static str> {
 
 impl Checker<'_> {
     pub(super) fn member_hint(&self, t: &Ty, name: &str) -> Option<String> {
-        let Ty::Con(tn, _) = t else { return None };
-        let has = |m: &str| self.has_method(tn, m) || builtin_method(builtin_key(tn), m).is_some();
+        let Ty::Con(tn, args) = t else { return None };
+        let has_in = |tn: &str, m: &str| self.has_method(tn, m) || builtin_method(builtin_key(tn), m).is_some();
+        let has = |m: &str| has_in(tn, m);
         let as_here = snake(name);
+        // Like a Mutex.Guard.
+        if has("value") && args.iter().any(|a| matches!(self.resolve(a), Ty::Con(of, _) if has_in(&of, name))) {
+            return Some(format!("write `.value.{name}`: `value` is what it holds"));
+        }
         if let Some(hint) = instead(builtin_key(tn), &as_here) {
             return Some(hint);
         }

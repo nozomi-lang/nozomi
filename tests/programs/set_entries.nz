@@ -1,0 +1,37 @@
+/// `m[k].insert x` starts with an empty Set or SortedMap when `k` is new.
+use Nozomi.Set
+use Nozomi.SortedMap
+
+struct Index
+  words: Map<String, Set<u32>>
+
+impl Index
+  let add &mut self (word: String) line =
+    _ = self.words[word].insert line
+
+let main () =
+  let mut index = Index { words: Map.new }
+  index.add "a" 1
+  index.add "a" 2
+  index.add "a" 1
+  index.add "b" 2
+  for (word, lines) in index.words
+    print "#{word}: #{lines.len}"
+
+  let mut by_day: SortedMap<u32, Set<String>> = SortedMap.new
+  _ = by_day[2].insert "x"
+  _ = by_day[1].insert "y"
+  _ = by_day[2].insert "z"
+  for (day, names) in by_day
+    print "#{day}: #{names.len}"
+
+  let mut sorted: Map<String, SortedMap<u32, String>> = Map.new
+  _ = sorted["k"].insert 2 "two"
+  _ = sorted["k"].insert 1 "one"
+  for (key, inner) in sorted
+    for (n, text) in inner
+      print "#{key} #{n} #{text}"
+
+  let mut both: SortedMap<u32, SortedMap<u32, bool>> = SortedMap.new
+  _ = both[1].insert 1 true
+  print "#{both.len}"
