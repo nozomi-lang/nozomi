@@ -25,6 +25,11 @@ pub fn hover(
     let sym_idx = SymbolIndex::build(&analysis.file);
     let resolved = resolve_at(analysis, &sym_idx, doc_path, byte_offset, std_cache)?;
 
+    let resolved = match resolved {
+        Resolved::Both { local, .. } => *local,
+        other => other,
+    };
+
     let (code, doc, at_span) = match resolved {
         Resolved::Fn { def, owner, at_span } => {
             let sig = format_fn_val(analysis, def, owner);
@@ -123,6 +128,7 @@ pub fn hover(
             let doc = doc_comment(analysis, &target_span);
             (first, doc, at_span)
         }
+        Resolved::Cursor { .. } | Resolved::Both { .. } => return None,
     };
 
     let markdown = match doc {
@@ -143,7 +149,7 @@ pub fn hover(
     Some(Json::Object(fields))
 }
 
-fn format_builtin_val(name: &str, sig: &str, is_static: bool, std_def: Option<&FnDef>) -> String {
+pub fn format_builtin_val(name: &str, sig: &str, is_static: bool, std_def: Option<&FnDef>) -> String {
     if is_static {
         return format!("val {name} : {sig}");
     }

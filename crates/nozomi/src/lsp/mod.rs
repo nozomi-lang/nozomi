@@ -1,12 +1,14 @@
 //! `nozomi lsp`: zero-dependency stdio JSON-RPC Language Server.
 
 mod actions;
+mod completion;
 mod definition;
 mod diagnostics;
 mod hover;
 mod nav;
 mod position;
 mod protocol;
+mod references;
 mod std_cache;
 
 use crate::lsp::position::{uri_to_path, LineIndex, LspRange, Position, PositionEncoding};
@@ -30,6 +32,7 @@ const ERR_INVALID_PARAMS: i64 = -32602;
 const ERR_INTERNAL_ERROR: i64 = -32603;
 const ERR_SERVER_NOT_INITIALIZED: i64 = -32002;
 const ERR_REQUEST_CANCELLED: i64 = -32800;
+const ERR_REQUEST_FAILED: i64 = -32803;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum RequestId {
@@ -151,6 +154,9 @@ struct OpenDoc {
     version: Option<i64>,
     text: String,
 }
+
+/// The program that a request is about, the file and the place in it.
+type InProgram = (PathBuf, PathBuf, usize);
 
 struct CachedProgram {
     analysis: Analysis,
@@ -340,6 +346,11 @@ impl<W: Write> Server<W> {
             }
             "textDocument/hover" => self.on_hover(params),
             "textDocument/definition" => self.on_definition(params),
+            "textDocument/references" => self.on_references(params),
+            "textDocument/documentHighlight" => self.on_highlight(params),
+            "textDocument/prepareRename" => self.on_prepare_rename(params),
+            "textDocument/rename" => self.on_rename(params),
+            "textDocument/completion" => self.on_completion(params),
             "textDocument/formatting" => self.on_formatting(params),
             "textDocument/codeAction" => self.on_code_action(params),
             _ => Err((ERR_METHOD_NOT_FOUND, format!("method not found: {method}"))),
@@ -376,6 +387,13 @@ impl<W: Write> Server<W> {
             ),
             ("hoverProvider".into(), Json::Bool(true)),
             ("definitionProvider".into(), Json::Bool(true)),
+            ("referencesProvider".into(), Json::Bool(true)),
+            ("documentHighlightProvider".into(), Json::Bool(true)),
+            ("renameProvider".into(), Json::Object(vec![("prepareProvider".into(), Json::Bool(true))])),
+            (
+                "completionProvider".into(),
+                Json::Object(vec![("triggerCharacters".into(), Json::Array(vec![Json::Str(".".into())]))]),
+            ),
             ("documentFormattingProvider".into(), Json::Bool(true)),
             (
                 "codeActionProvider".into(),
@@ -482,8 +500,7 @@ impl<W: Write> Server<W> {
             return;
         }
 
-        let open_map: HashMap<PathBuf, String> =
-            self.open_docs.iter().map(|(p, d)| (p.clone(), d.text.clone())).collect();
+        let open_map = self.open_texts();
         let mut checked_mains: Vec<PathBuf> = Vec::new();
 
         for path in dirty {
@@ -617,8 +634,7 @@ impl<W: Write> Server<W> {
 
         // Not cached yet (e.g., request arrived before `didOpen`, or first check panicked):
         let source = self.open_docs.get(path).map(|d| d.text.clone()).or_else(|| std::fs::read_to_string(path).ok())?;
-        let open_map: HashMap<PathBuf, String> =
-            self.open_docs.iter().map(|(p, d)| (p.clone(), d.text.clone())).collect();
+        let open_map = self.open_texts();
         let analysis = build::analyze(&path.to_string_lossy(), &source, &open_map);
         let prog_key = PathBuf::from(&analysis.main_path);
 
@@ -648,6 +664,60 @@ impl<W: Write> Server<W> {
         };
         let analysis = &self.programs[&prog_key].analysis;
         Ok(definition::definition(analysis, &path, pos, &self.std_cache, self.encoding).unwrap_or(Json::Null))
+    }
+
+    /// The files as the editor has them now, saved or not.
+    fn open_texts(&self) -> HashMap<PathBuf, String> {
+        self.open_docs.iter().map(|(p, d)| (p.clone(), d.text.clone())).collect()
+    }
+
+    fn place_of(&mut self, params: &Json) -> Result<Option<InProgram>, (i64, String)> {
+        let (path, pos) = parse_text_doc_position(params)?;
+        let Some(key) = self.ensure_program_for(&path) else { return Ok(None) };
+        let analysis = &self.programs[&key].analysis;
+        let offset = references::offset_of(analysis, &path, pos, &self.std_cache, self.encoding);
+        Ok(offset.map(|offset| (key, path, offset)))
+    }
+
+    fn on_references(&mut self, params: &Json) -> Result<Json, (i64, String)> {
+        let Some((key, path, offset)) = self.place_of(params)? else { return Ok(Json::Null) };
+        let analysis = &self.programs[&key].analysis;
+        let with_definition =
+            params.get("context").and_then(|c| c.get("includeDeclaration")).is_some_and(Json::is_true);
+        Ok(references::references(analysis, &path, offset, with_definition, &self.std_cache, self.encoding))
+    }
+
+    fn on_highlight(&mut self, params: &Json) -> Result<Json, (i64, String)> {
+        let Some((key, path, offset)) = self.place_of(params)? else { return Ok(Json::Null) };
+        let analysis = &self.programs[&key].analysis;
+        Ok(references::highlights(analysis, &path, offset, &self.std_cache, self.encoding))
+    }
+
+    fn on_prepare_rename(&mut self, params: &Json) -> Result<Json, (i64, String)> {
+        let Some((key, path, offset)) = self.place_of(params)? else { return Ok(Json::Null) };
+        let analysis = &self.programs[&key].analysis;
+        let place = references::renameable(analysis, &path, offset, &self.std_cache, self.encoding);
+        place.map_err(|message| (ERR_REQUEST_FAILED, message))
+    }
+
+    fn on_rename(&mut self, params: &Json) -> Result<Json, (i64, String)> {
+        let Some((key, path, offset)) = self.place_of(params)? else { return Ok(Json::Null) };
+        let new = params.get("newName").and_then(Json::str);
+        let new = new.ok_or_else(|| (ERR_INVALID_PARAMS, "missing newName".to_string()))?;
+        let analysis = &self.programs[&key].analysis;
+        let open = self.open_texts();
+        let edit = references::rename(analysis, &path, offset, new, &open, &self.std_cache, self.encoding);
+        edit.map_err(|message| (ERR_REQUEST_FAILED, message))
+    }
+
+    fn on_completion(&mut self, params: &Json) -> Result<Json, (i64, String)> {
+        let (path, pos) = parse_text_doc_position(params)?;
+        let open = self.open_texts();
+        let Some(text) = open.get(&path).filter(|_| self.std_cache.std_key(&path).is_none()) else {
+            return Ok(Json::Array(Vec::new()));
+        };
+        let offset = LineIndex::new(text).position_to_offset(pos, self.encoding);
+        Ok(Json::Array(completion::complete(&path, text, offset, &open, &self.std_cache, self.encoding)))
     }
 
     fn on_formatting(&mut self, params: &Json) -> Result<Json, (i64, String)> {

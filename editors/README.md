@@ -6,8 +6,9 @@
 | [`vscode`](vscode) | The VS Code extension: colours, and a client for the language server |
 | [`zed`](zed) | The Zed extension: the same, with the tree-sitter grammar |
 
-Nothing is published yet, so you install them from a checkout of this repository. Errors, hover,
-go to definition, formatting and fixes come from `nozomi lsp`, so put `nozomi` on your `PATH`.
+Nothing is published yet, so you install them from a checkout of this repository. Completion,
+errors, hover, go to definition, rename, formatting and fixes come from `nozomi lsp`, so put
+`nozomi` on your `PATH`.
 
 The language server runs `cargo` in projects with Rust crates, and `cargo` can run code of the
 project. VS Code and Zed start it only in a folder that you trust. Neovim and Helix may start it in

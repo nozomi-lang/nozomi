@@ -4,8 +4,9 @@ Support for the [Nozomi](https://github.com/nozomi-lang/nozomi) language in `.nz
 
 - colours,
 - errors and warnings while you type, with quick fixes,
+- completion of names, fields, methods and variants,
 - types and documentation on hover,
-- go to definition,
+- go to definition, find references and rename,
 - formatting.
 
 Everything but the colours comes from `nozomi lsp`, which is part of the `nozomi` program. The

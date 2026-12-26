@@ -992,3 +992,282 @@ let main () =
 
     assert_eq!(c.shutdown_and_exit(), 0);
 }
+
+/// The place of `‸` in a program, and the program without it.
+fn marked(source: &str) -> (String, i64, i64) {
+    let (before, _) = source.split_once('‸').expect("a mark");
+    let line = before.matches('\n').count() as i64;
+    let column = before.rsplit('\n').next().unwrap().chars().count() as i64;
+    (source.replacen('‸', "", 1), line, column)
+}
+
+/// What can be written at the mark, with its type or `val` line, in the order
+/// that an editor shows.
+fn completions(c: &mut Client, dir: &Path, source: &str) -> Vec<(String, String)> {
+    let (text, line, column) = marked(source);
+    let uri = path_to_uri(&dir.join(format!("complete{}.nz", c.next_id)));
+    c.did_open(&uri, 1, &text);
+    let reply = c.call("textDocument/completion", td_pos(&uri, line, column));
+    let text = |item: &Json, key: &str| item.get(key).and_then(Json::str).unwrap_or("").to_string();
+    let mut items = reply.get("result").unwrap().items().to_vec();
+    items.sort_by_key(|i| text(i, "sortText"));
+    items.iter().map(|i| (text(i, "label"), text(i, "detail"))).collect()
+}
+
+const TRAINS: &str = "\
+/// How a train is.
+enum Status
+  | Waiting
+  | Left u32
+
+struct Train
+  to: String
+  status: Status
+
+trait Named
+  val name : &self -> String
+
+impl Named for Train
+  let name &self = self.to.clone
+
+let is_early (train: &Train) = train.to.is_empty
+
+let main () =
+  let trains: Vector<Train> = []
+  let first = Train { to: \"Rijeka\", status: .Waiting }
+  print \"#{is_early (&first)} #{trains.len}\"
+";
+
+#[test]
+fn completes_what_fits_at_the_cursor() {
+    let dir = workspace("completion");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let mut at = |line: &str| completions(&mut c, &dir, &format!("{TRAINS}{line}"));
+    let names = |items: Vec<(String, String)>| items.into_iter().map(|i| i.0).collect::<Vec<_>>();
+    let train = ["status", "to", "name"];
+
+    // After a value: its fields and methods, also when the line isn't finished.
+    for line in ["  first.‸\n", "  if first.t‸\n", "  print \"#{first.‸}\"\n", "  let n = trains[0].‸\n"] {
+        assert_eq!(names(at(line)), train, "{line}");
+    }
+
+    let of_vector = at("  for t in trains.‸\n    print t.to\n");
+    let has = |label: &str, detail: &str| of_vector.contains(&(label.to_string(), detail.to_string()));
+    assert!(has("pop", "val pop : &mut self -> Train?"), "{of_vector:?}");
+    assert!(has("clear", "let clear &mut self"), "{of_vector:?}");
+    assert!(!of_vector.iter().any(|i| i.0 == "iter" || i.0 == "grow"), "{of_vector:?}");
+
+    // Variants, where one is expected.
+    for line in [
+        "  let o = Train { to: \"a\", status: .‸ }\n",
+        "  let o = first.status == .‸\n",
+        "  match first.status with\n    | .‸\n",
+        "  let s = Status.‸\n",
+    ] {
+        assert_eq!(names(at(line)), ["Left", "Waiting"], "{line}");
+    }
+
+    assert_eq!(names(at("  match first.status with\n    | ‸\n")), [".Left", ".Waiting"]);
+    assert_eq!(names(at("  match trains.pop with\n    | ‸\n")), ["None", "Some"]);
+
+    // The fields that a struct still needs come first.
+    assert_eq!(names(at("  let o = Train { to: \"a\", ‸ }\n"))[0], "status");
+
+    // A module that the program doesn't use yet.
+    let of_math = at("  let n = Math.‸\n");
+    assert!(of_math.contains(&("gcd".into(), "val gcd : u64 -> u64 -> u64".into())), "{of_math:?}");
+
+    let anything = names(at("  ‸\n"));
+    assert_eq!(anything[..2], ["first", "trains"]);
+
+    for name in ["is_early", "Train", "print", "Some", "Json", "Vector", "match"] {
+        assert!(anything.iter().any(|n| n == name), "no `{name}` in {anything:?}");
+    }
+
+    assert_eq!(names(at("  let mut own = first\n  is_early (&mut ‸)\n"))[0], "first");
+
+    let types = names(at("  let x: ‸\n"));
+    assert!(types.contains(&"Train".into()) && !types.contains(&"print".into()), "{types:?}");
+
+    // Not in comments, texts, numbers and new names.
+    for line in ["  // first.‸\n", "  print \"first.‸\"\n", "  let n: f64 = 1.‸\n", "  let fi‸\n"] {
+        assert!(at(line).is_empty(), "{line}");
+    }
+
+    assert_eq!(names(completions(&mut c, &dir, "use Nozomi.‸\n"))[..2], ["Block", "Channel"]);
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+/// Rename what is at the mark. The answer has the files as they are then.
+fn rename(c: &mut Client, files: &[(&Path, &str)], new: &str) -> Result<Vec<String>, String> {
+    let (at, source) = files.iter().find(|f| f.1.contains('‸')).unwrap();
+    let (_, line, column) = marked(source);
+
+    for (path, text) in files {
+        c.did_open(&path_to_uri(path), 1, &text.replacen('‸', "", 1));
+    }
+
+    let Json::Object(mut params) = td_pos(&path_to_uri(at), line, column) else { unreachable!() };
+    params.push(("newName".into(), Json::Str(new.into())));
+    let reply = c.call("textDocument/rename", Json::Object(params));
+
+    if let Some(e) = reply.get("error") {
+        return Err(e.get("message").and_then(Json::str).unwrap().to_string());
+    }
+
+    let changes = reply.get("result").unwrap().get("changes").unwrap();
+
+    let after = files.iter().map(|(path, text)| {
+        let edits = changes.get(&path_to_uri(path)).map(|e| e.items().to_vec()).unwrap_or_default();
+        apply_utf16_edits(&text.replacen('‸', "", 1), &edits)
+    });
+    Ok(after.collect())
+}
+
+#[test]
+fn renames_a_name_everywhere_or_says_why_not() {
+    let dir = workspace("rename");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let path = dir.join("main.nz");
+    let mut one = |source: &str, new: &str| rename(&mut c, &[(&path, source)], new).map(|mut r| r.remove(0));
+
+    let source = "\
+struct Order
+  total: u32
+  // total stays here
+  name: String
+
+let sum (orders: &Vector<Order>) =
+  let mut total: u32 = 0
+  for o in orders
+    total += o.total
+  total
+
+let main () =
+  let total: u32 = 5
+  let order = Order { total, name: \"total\" }
+  let Order { total: t, name } = order
+  print \"#{t} #{name} #{total} #{sum []}\"
+";
+
+    // The field, with `total` written out where it was short for both.
+    let marked = source.replacen("  total: u32", "  to‸tal: u32", 1);
+    let expected = source
+        .replacen("  total: u32", "  cents: u32", 1)
+        .replace("o.total", "o.cents")
+        .replace("{ total, name", "{ cents: total, name")
+        .replace("{ total: t", "{ cents: t");
+    assert_eq!(one(&marked, "cents").unwrap(), expected);
+
+    // The variable of the same name.
+    let marked = source.replace("let total: u32", "let ‸total: u32");
+    let expected = source
+        .replace("let total: u32", "let cents: u32")
+        .replace("{ total, name", "{ total: cents, name")
+        .replace("#{total}", "#{cents}");
+    assert_eq!(one(&marked, "cents").unwrap(), expected);
+
+    let marked = source.replace("struct Order", "struct Order‸");
+    let expected = source.replace("Order", "Sale");
+    assert_eq!(one(&marked, "Sale").unwrap(), expected);
+
+    // It would mean something else then.
+    let marked = source.replace("#{t} ", "#{‸t} ");
+    let e = one(&marked, "name").unwrap_err();
+    assert!(e.starts_with("`t` can't be called `name`: "), "{e}");
+
+    for (from, to, new, why) in [
+        ("print", "pri‸nt", "show", "only a name that the program defines can be renamed"),
+        ("main", "ma‸in", "start", "a program starts at `main`"),
+        ("let sum", "let su‸m", "2x", "`2x` can't be a name"),
+        ("let sum", "let su‸m", "match", "`match` can't be a name"),
+        ("let sum", "let su‸m", "Sum", "`sum` starts with a small letter"),
+    ] {
+        let e = one(&source.replacen(from, to, 1), new).unwrap_err();
+        assert!(e.contains(why), "{e}");
+    }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+#[test]
+fn renames_across_files_interfaces_and_traits() {
+    let dir = workspace("rename-files");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let paths = [dir.join("main.nz"), dir.join("shapes.nz"), dir.join("shapes.nzi")];
+    let main = "\
+mod Shapes
+use Crate.Shapes.Square
+
+let main () =
+  let square = Square.of 3
+  print \"#{square.area} #{square.twice} #{Shapes.total [square.area]}\"
+";
+    let shapes = "\
+struct Square
+  side: u32
+
+trait Shape
+  val area : &self -> u32
+  default val twice : &self -> u32
+  let twice &self = self.area * 2
+
+impl Square
+  let of side = Self { side }
+
+impl Shape for Square
+  let area &self = self.side * self.side
+
+let total (areas: &Vector<u32>) = areas.sum
+";
+    let interface = "\
+struct Square
+
+trait Shape
+  val area : &self -> u32
+  default val twice : &self -> u32
+
+impl Square
+  val of : u32 -> Self
+
+impl Shape for Square
+
+val total : &Vector<u32> -> u32
+";
+    let shapes = shapes.replace("  val area : &self -> u32\n  default val twice : &self -> u32\n", "");
+
+    for path in &paths {
+        std::fs::write(path, "").unwrap();
+    }
+
+    for (from, to, new) in [
+        ("Shapes.total", "Shapes.to‸tal", "whole"),
+        ("square.area}", "square.ar‸ea}", "size"),
+        ("twice", "twi‸ce", "double"),
+    ] {
+        let old = from.trim_end_matches('}').rsplit('.').next().unwrap();
+        let files = [main.replacen(from, to, 1), shapes.clone(), interface.to_string()];
+        let files: Vec<(&Path, &str)> =
+            paths.iter().map(|p| p.as_path()).zip(files.iter().map(|f| f.as_str())).collect();
+        let after = rename(&mut c, &files, new).unwrap();
+        // `areas` is another word.
+        let changed = |text: &str| text.replace("areas", "§").replace(old, new).replace('§', "areas");
+        assert_eq!(after, [changed(main), changed(&shapes), changed(interface)], "{old}");
+    }
+
+    // Where `total` is used, with its definition and without.
+    let count = |c: &mut Client, with: bool| {
+        let Json::Object(mut params) = td_pos(&path_to_uri(&paths[0]), 5, 50) else { unreachable!() };
+        params.push(("context".into(), Json::Object(vec![("includeDeclaration".into(), Json::Bool(with))])));
+        c.call("textDocument/references", Json::Object(params)).get("result").unwrap().items().len()
+    };
+    assert_eq!((count(&mut c, true), count(&mut c, false)), (3, 2));
+
+    let marks = c.call("textDocument/documentHighlight", td_pos(&path_to_uri(&paths[0]), 4, 8));
+    assert_eq!(marks.get("result").unwrap().items().len(), 4);
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}

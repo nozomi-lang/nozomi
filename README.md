@@ -208,9 +208,11 @@ There are extensions for VS Code and Zed, and a tree-sitter grammar for Neovim a
 Helix. Nothing is published yet: [`editors`](editors) says how to install each from
 a checkout.
 
-The extensions colour the code and start the language server, which shows errors and warnings
-while you type, types and docs on hover, goes to definitions, formats, and offers
-fixes. It doesn't complete names, rename them or find their uses yet.
+The extensions colour the code and start the language server. It completes names, shows
+errors and warnings while you type, and has types and docs on hover. It goes to
+definitions, finds uses, formats, and offers fixes. A rename is checked before it
+happens: if the new name would break the program, or mean something else somewhere, it
+says so and changes nothing.
 
 Any other editor that can start a language server needs three things: the command
 `nozomi lsp`, which talks over stdin and stdout, and the endings `.nz` and `.nzi`.

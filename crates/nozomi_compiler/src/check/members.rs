@@ -790,6 +790,27 @@ impl<'a> Checker<'a> {
     }
 }
 
+/// Every name that `builtin_method` or `builtin_static` knows, without those of
+/// `Intrinsics`, which only the library uses.
+const BUILT_IN: &str =
+    "len is_empty lower upper trim trim_start trim_end clone share lines words chars bytes parse push_str push \
+    contains starts_with ends_with split replace repeat find get count pop first last iter collect sum max min \
+    reverse sort enumerate insert remove map filter fold any all join zip sort_by sort_with swap split_off \
+    extend take skip read write drop_in_place add copy_from as_const is_null spawn spawn_isolated load store \
+    fetch_add fetch_sub keys values contains_key abs pow sqrt floor ceil round ieee_eq total_cmp is_digit \
+    is_alphabetic is_alphanumeric is_whitespace is_uppercase is_lowercase to_digit is_some is_none unwrap expect \
+    unwrap_or unwrap_or_else is_ok is_err map_err new default from filled with_capacity from_utf8 cores scope \
+    read_line read_all null_mut null from_mut from_ref truncate_from try_from MAX MIN PI";
+
+/// The names and signatures of what a built-in type has: its methods, or what
+/// comes after its own name.
+pub fn builtin_members(tn: &str, is_static: bool) -> impl Iterator<Item = (&'static str, &'static str)> + '_ {
+    BUILT_IN.split_whitespace().filter_map(move |name| {
+        let sig = if is_static { builtin_static(tn, name) } else { builtin_method(builtin_key(tn), name) };
+        Some((name, sig?))
+    })
+}
+
 pub fn builtin_signature(tn: &str, name: &str, is_static: bool) -> Option<&'static str> {
     if is_static {
         builtin_static(tn, name).or_else(|| builtin_method(builtin_key(tn), name))
@@ -994,4 +1015,29 @@ pub(super) fn builtin_static(tn: &str, name: &str) -> Option<&'static str> {
         (t, "PI") if FLOATS.contains(&t) => "Self",
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The names in the arms of a function here: `("Vector", "pop" | "first")`.
+    fn names_in_arms(function: &str) -> Vec<&'static str> {
+        let source = include_str!("members.rs");
+        let start = source.find(function).unwrap();
+        let body = &source[start..start + source[start..].find("\n}\n").unwrap()];
+        let arms = body.split(" => ").filter(|arm| !arm.contains("\"Intrinsics\", ") && !arm.contains("(SELECT, "));
+        let names = arms.filter_map(|arm| Some(arm.rsplit_once(", \"")?.1.split(')').next()?.split('"').step_by(2)));
+        names.flatten().filter(|n| !n.is_empty() && !n.contains([' ', '<'])).collect()
+    }
+
+    #[test]
+    fn every_built_in_name_is_listed() {
+        for function in ["fn builtin_method(", "fn builtin_static("] {
+            let names = names_in_arms(function);
+            assert!(names.len() > 15, "{names:?}");
+            let missing: Vec<_> = names.iter().filter(|n| BUILT_IN.split_whitespace().all(|b| b != **n)).collect();
+            assert!(missing.is_empty(), "{function} has names that `BUILT_IN` doesn't: {missing:?}");
+        }
+    }
 }

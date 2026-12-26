@@ -41,8 +41,22 @@ fn nanos_since_start() -> i64 {
     START.get_or_init(std::time::Instant::now).elapsed().as_nanos() as i64
 }
 
+/// The functions that need no module, and what they take.
+pub const PRELUDE: &[(&str, &str)] = &[
+    ("print", "T -> ()"),
+    ("eprint", "T -> ()"),
+    ("log", "T -> ()"),
+    ("drop", "T -> ()"),
+    ("assert", "bool -> ()"),
+    ("within", "Time.Duration -> async T -> async T"),
+    ("join", "async A -> async B -> async (A, B)"),
+    ("join_all", "Vector<async T> -> async Vector<T>"),
+    ("try_join", "async Result<A, E> -> async Result<B, E> -> async Result<(A, B), E>"),
+    ("race", "async T -> async T -> async T"),
+];
+
 pub fn is_prelude_fn(n: &str) -> bool {
-    matches!(n, "print" | "eprint" | "log" | "drop" | "assert" | "within" | "join" | "join_all" | "try_join" | "race")
+    PRELUDE.iter().any(|p| p.0 == n)
 }
 
 pub fn is_builtin_type(n: &str) -> bool {

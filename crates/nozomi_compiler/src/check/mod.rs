@@ -39,7 +39,7 @@ use crate::Whole;
 use exhaustive::*;
 use expressions::*;
 use hints::{nearest, own_word};
-pub use members::builtin_signature;
+pub use members::{builtin_members, builtin_signature};
 use module::*;
 use names::*;
 pub use names::{names_in, names_in_fn};

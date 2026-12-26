@@ -1168,14 +1168,11 @@ impl<'a> Checker<'a> {
                 self.need(&shown, "Display", span);
                 return fn_ty(vec![shown], unit());
             }
-            "drop" => return self.sig("T -> ()", span),
-            "assert" => return self.sig("bool -> ()", span),
-            "within" => return self.sig("Time.Duration -> async T -> async T", span),
-            "join" => return self.sig("async A -> async B -> async (A, B)", span),
-            "join_all" => return self.sig("Vector<async T> -> async Vector<T>", span),
-            "race" => return self.sig("async T -> async T -> async T", span),
-            "try_join" => return self.sig("async Result<A, E> -> async Result<B, E> -> async Result<(A, B), E>", span),
             _ => {}
+        }
+
+        if let Some((_, sig)) = crate::builtins::PRELUDE.iter().find(|p| p.0 == n) {
+            return self.sig(sig, span);
         }
 
         if self.is_type_name(n) {

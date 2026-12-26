@@ -1,7 +1,7 @@
 {
   "name": "nozomi",
   "displayName": "Nozomi",
-  "description": "Colours, errors, hover, go to definition, formatting and quick fixes for the Nozomi language.",
+  "description": "Colours, completion, errors, hover, go to definition, rename, formatting and quick fixes for the Nozomi language.",
   "version": "0.1.0",
   "publisher": "nozomi-lang",
   "icon": "icon.png",

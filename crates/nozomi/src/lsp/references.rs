@@ -1,0 +1,335 @@
+//! `textDocument/references`, `documentHighlight` and `rename`: every place
+//! that means the same thing as the word at the cursor.
+
+use crate::lsp::definition::location_json;
+use crate::lsp::nav::{find_name_span, find_source_file, resolve_at, word_at, Resolved, SymbolIndex};
+use crate::lsp::position::{path_to_uri, LineIndex, Position, PositionEncoding};
+use crate::lsp::std_cache::StdCache;
+use nozomi_compiler::ast::*;
+use nozomi_compiler::build::{self, Analysis};
+use nozomi_compiler::json::Json;
+use nozomi_syntax::lexer::{lex, TokenKind};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+/// A place where a name is used, or defined.
+#[derive(Clone)]
+struct Use {
+    span: Span,
+    /// In `Order { total }`, the name is a field and a variable: `true` if the
+    /// field is what was looked for.
+    short: Option<bool>,
+}
+
+struct Found {
+    name: String,
+    home: Span,
+    uses: Vec<Use>,
+}
+
+/// Every use of what is at `offset` in the file `path`, in the order of the
+/// program's text.
+fn find(analysis: &Analysis, path: &Path, offset: usize, std_cache: &StdCache) -> Option<Found> {
+    let idx = SymbolIndex::build(&analysis.file);
+    let (_, text) = find_source_file(analysis, path, std_cache)?;
+    let (name, word) = word_at(text, offset)?;
+    let resolved = resolve_at(analysis, &idx, path, word.start, std_cache)?;
+    let home = home(analysis, &idx, &resolved)?;
+
+    // Not for a `use` line that names a module, or for the `(+)` of a closure.
+    if analysis.sources.text(&home) != name || name == "self" || name == "_" {
+        return None;
+    }
+
+    let mut uses = Vec::new();
+
+    for (file, text, range) in analysis.sources.files() {
+        if StdCache::is_std_compiler_path(file) {
+            continue;
+        }
+
+        for word in words(text, name) {
+            let Some(at) = resolve_at(analysis, &idx, Path::new(file), word.start, std_cache) else { continue };
+            let is_it = |r: &Resolved| self::home(analysis, &idx, r).as_ref() == Some(&home);
+
+            let short = match &at {
+                Resolved::Both { field: Some(field), .. } if is_it(field) => Some(true),
+                Resolved::Both { local, .. } if is_it(local) => Some(false),
+                other if is_it(other) => None,
+                _ => continue,
+            };
+
+            uses.push(Use { span: range.start + word.start..range.start + word.end, short });
+        }
+    }
+
+    Some(Found { name: name.to_string(), home, uses })
+}
+
+/// Where a thing gets its name. The methods of an impl get theirs from the
+/// trait, and what an interface lists gets it from the code.
+fn home(analysis: &Analysis, idx: &SymbolIndex, resolved: &Resolved) -> Option<Span> {
+    let sources = &analysis.sources;
+
+    match resolved {
+        Resolved::Module { .. } => None,
+        Resolved::InterfaceJump { target_span, at_span } => {
+            match idx.methods.values().flatten().find(|m| m.0.span == *target_span) {
+                Some((def, _)) => Some(home_of_fn(analysis, idx, def)),
+                None => Some(find_name_span(sources, target_span, sources.text(at_span))),
+            }
+        }
+        Resolved::Fn { def, .. } => Some(home_of_fn(analysis, idx, def)),
+        other => other.definition(sources),
+    }
+}
+
+fn home_of_fn(analysis: &Analysis, idx: &SymbolIndex, def: &FnDef) -> Span {
+    let is_def = |i: &&Stmt| matches!(i, Stmt::Fns { fns, .. } if fns.iter().any(|f| f.span == def.span));
+    let of_impl = idx.methods.values().flatten().find(|(f, _)| f.span == def.span).and_then(|m| m.1.as_ref());
+
+    // A trait has the default of a method itself.
+    let of_trait = match of_impl {
+        Some(name) => idx.traits.get(name.as_str()).copied(),
+        None => idx.traits.values().copied().find(|t| t.items.iter().any(|i| is_def(&i))),
+    };
+
+    let declared = of_trait.map_or(&[][..], |t| &t.items).iter().find_map(|item| match item {
+        Stmt::Val(v) if v.name == def.name => Some(&v.span),
+        _ => None,
+    });
+    find_name_span(&analysis.sources, declared.unwrap_or(&def.span), &def.name)
+}
+
+/// Where a word is in the code of a file: not in comments, and in a text only
+/// in `#{…}`.
+fn words(text: &str, name: &str) -> Vec<Span> {
+    let mut found = Vec::new();
+
+    for t in &lex(text).tokens {
+        match t.kind {
+            TokenKind::Ident if &text[t.range.clone()] == name => found.push(t.range.clone()),
+            TokenKind::Literal => {
+                let written = &text[t.range.clone()];
+
+                for (i, _) in written.match_indices(name) {
+                    let is_whole = word_at(written, i).is_some_and(|(w, _)| w == name);
+
+                    if is_whole && is_in_hole(&written[..i]) {
+                        found.push(t.range.start + i..t.range.start + i + name.len());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    found
+}
+
+/// Is the end of this beginning of a text inside `#{…}`?
+pub fn is_in_hole(before: &str) -> bool {
+    let mut depth = 0;
+    let mut chars = before.char_indices();
+
+    while let Some((i, c)) = chars.next() {
+        match c {
+            '\\' => _ = chars.next(),
+            '{' if depth > 0 || before[..i].ends_with('#') => depth += 1,
+            '}' if depth > 0 => depth -= 1,
+            _ => {}
+        }
+    }
+
+    depth > 0
+}
+
+pub fn references(
+    analysis: &Analysis,
+    path: &Path,
+    offset: usize,
+    with_definition: bool,
+    std_cache: &StdCache,
+    encoding: PositionEncoding,
+) -> Json {
+    let Some(found) = find(analysis, path, offset, std_cache) else { return Json::Array(Vec::new()) };
+    let uses = found.uses.iter().filter(|u| with_definition || u.span != found.home);
+    Json::Array(uses.filter_map(|u| location_json(analysis, &u.span, std_cache, encoding)).collect())
+}
+
+/// The uses in the file itself, which an editor marks.
+pub fn highlights(
+    analysis: &Analysis,
+    path: &Path,
+    offset: usize,
+    std_cache: &StdCache,
+    encoding: PositionEncoding,
+) -> Json {
+    let Some((file, text)) = find_source_file(analysis, path, std_cache) else { return Json::Array(Vec::new()) };
+    let uses = find(analysis, path, offset, std_cache).map(|f| f.uses).unwrap_or_default();
+    let lines = LineIndex::new(text);
+
+    let here = uses.iter().filter(|u| file.contains(&u.span.start)).map(|u| {
+        let span = u.span.start - file.start..u.span.end - file.start;
+        Json::Object(vec![("range".into(), lines.span_to_range(&span, encoding).to_json())])
+    });
+    Json::Array(here.collect())
+}
+
+/// The word that `rename` would change, if it can.
+pub fn renameable(
+    analysis: &Analysis,
+    path: &Path,
+    offset: usize,
+    std_cache: &StdCache,
+    encoding: PositionEncoding,
+) -> Result<Json, String> {
+    let found = can_rename(analysis, path, offset, std_cache)?;
+    let (_, text) = find_source_file(analysis, path, std_cache).ok_or("this file isn't part of the program")?;
+    let (_, word) = word_at(text, offset).ok_or("there is no name here")?;
+    Ok(Json::Object(vec![
+        ("range".into(), LineIndex::new(text).span_to_range(&word, encoding).to_json()),
+        ("placeholder".into(), Json::Str(found.name)),
+    ]))
+}
+
+fn can_rename(analysis: &Analysis, path: &Path, offset: usize, std_cache: &StdCache) -> Result<Found, String> {
+    let found = find(analysis, path, offset, std_cache).ok_or("only a name that the program defines can be renamed")?;
+    let is_in = |parts: &[Span]| parts.iter().any(|part| part.contains(&found.home.start));
+
+    if StdCache::is_std_compiler_path(analysis.sources.locate(&found.home).0) || is_in(&analysis.file.library) {
+        return Err(format!("`{}` belongs to the standard library", found.name));
+    }
+
+    if is_in(&analysis.file.other_packages) {
+        return Err(format!("`{}` belongs to another package", found.name));
+    }
+
+    if found.name == "main" {
+        return Err("a program starts at `main`, so it keeps that name".into());
+    }
+
+    Ok(found)
+}
+
+pub fn rename(
+    analysis: &Analysis,
+    path: &Path,
+    offset: usize,
+    new: &str,
+    open: &HashMap<PathBuf, String>,
+    std_cache: &StdCache,
+    encoding: PositionEncoding,
+) -> Result<Json, String> {
+    let found = can_rename(analysis, path, offset, std_cache)?;
+    let tokens = lex(new).tokens;
+
+    if tokens.len() != 1 || tokens[0].kind != TokenKind::Ident || tokens[0].range != (0..new.len()) {
+        return Err(format!("`{new}` can't be a name"));
+    }
+
+    let is_type = |name: &str| name.starts_with(char::is_uppercase);
+
+    if is_type(new) != is_type(&found.name) {
+        let first = if is_type(&found.name) { "a capital" } else { "a small" };
+        return Err(format!("`{}` starts with {first} letter, so its new name must too", found.name));
+    }
+
+    let mut files = open.clone();
+    let mut changes = Vec::new();
+    // Where the uses are when it is done.
+    let mut expected = Vec::new();
+
+    for (file, text, range) in analysis.sources.files() {
+        let uses: Vec<&Use> = found.uses.iter().filter(|u| range.contains(&u.span.start)).collect();
+
+        if uses.is_empty() {
+            continue;
+        }
+
+        let lines = LineIndex::new(text);
+        let mut edits = Vec::new();
+        let mut changed = String::new();
+        let mut done = 0;
+
+        for u in uses {
+            let span = u.span.start - range.start..u.span.end - range.start;
+
+            // `{ total }` becomes `{ total: sum }`, or `{ sum: total }`.
+            let (before, after) = match u.short {
+                Some(true) => (String::new(), format!(": {}", found.name)),
+                Some(false) => (format!("{}: ", found.name), String::new()),
+                None => (String::new(), String::new()),
+            };
+
+            changed.push_str(&text[done..span.start]);
+            changed.push_str(&before);
+            expected.push((file.to_string(), changed.len()));
+            changed.push_str(new);
+            changed.push_str(&after);
+            done = span.end;
+            edits.push(Json::Object(vec![
+                ("range".into(), lines.span_to_range(&span, encoding).to_json()),
+                ("newText".into(), Json::Str(format!("{before}{new}{after}"))),
+            ]));
+        }
+
+        changed.push_str(&text[done..]);
+        let real = files.keys().find(|p| nozomi_compiler::program::same_file(&p.to_string_lossy(), file)).cloned();
+        files.insert(real.unwrap_or_else(|| PathBuf::from(file)), changed);
+        changes.push((path_to_uri(Path::new(file)), Json::Array(edits)));
+    }
+
+    check(analysis, &found, new, path, &files, &expected, std_cache)?;
+    Ok(Json::Object(vec![("changes".into(), Json::Object(changes))]))
+}
+
+/// Check the renamed program: it has no new errors, and the new name means the
+/// same thing in all the places where the old one did, and in no others.
+fn check(
+    before: &Analysis,
+    found: &Found,
+    new: &str,
+    path: &Path,
+    files: &HashMap<PathBuf, String>,
+    expected: &[(String, usize)],
+    std_cache: &StdCache,
+) -> Result<(), String> {
+    let source =
+        files.iter().find(|(p, _)| nozomi_compiler::program::same_file(&p.to_string_lossy(), &path.to_string_lossy()));
+    let source = source.map(|s| s.1.clone()).or_else(|| std::fs::read_to_string(path).ok()).unwrap_or_default();
+    let after = build::analyze(&path.to_string_lossy(), &source, files);
+
+    if after.errors.len() > before.errors.len() {
+        let known: Vec<&str> = before.errors.iter().map(|e| e.message.as_str()).collect();
+        let error = after.errors.iter().find(|e| !known.contains(&e.message.as_str())).unwrap_or(&after.errors[0]);
+        let place = after.sources.place(&error.span);
+        return Err(format!("`{}` can't be called `{new}`: {} ({place})", found.name, error.message));
+    }
+
+    let (file, at) = &expected[0];
+    let uses = find(&after, Path::new(file), *at, std_cache).map(|f| f.uses).unwrap_or_default();
+
+    let places = uses.iter().map(|u| {
+        let (file, _, at) = after.sources.locate(&u.span);
+        (file.to_string(), at.start)
+    });
+
+    if places.eq(expected.iter().cloned()) {
+        Ok(())
+    } else {
+        Err(format!("`{}` can't be called `{new}`: there is another `{new}`, and they would be mixed up", found.name))
+    }
+}
+
+/// The offset of a position in the text that was checked.
+pub fn offset_of(
+    analysis: &Analysis,
+    path: &Path,
+    pos: Position,
+    std_cache: &StdCache,
+    encoding: PositionEncoding,
+) -> Option<usize> {
+    let (_, text) = find_source_file(analysis, path, std_cache)?;
+    Some(LineIndex::new(text).position_to_offset(pos, encoding))
+}

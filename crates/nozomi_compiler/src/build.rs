@@ -264,6 +264,34 @@ pub struct Analysis {
     pub module_scopes: Vec<ModuleScope>,
 }
 
+impl Analysis {
+    /// Does an interface hide this method, or this field, from the code at `at`?
+    pub fn is_hidden(&self, of: &str, member: &str, is_field: bool, at: usize) -> bool {
+        let Some(i) = self.file.interfaces.iter().find(|i| i.types.contains_key(of)) else { return false };
+        let has = |parts: &[Span]| parts.iter().any(|part| part.contains(&at));
+
+        if has(&i.inside) {
+            return false;
+        }
+
+        let listed = &i.types[of];
+
+        if is_field {
+            return !listed.fields;
+        }
+
+        !listed.methods.contains(member) || listed.in_package.contains(member) && !has(&i.package)
+    }
+
+    /// Does the interface of its module leave out this function or type, which
+    /// is defined at `def`, for the code at `at`?
+    pub fn is_item_hidden(&self, full: &str, def: usize, at: usize) -> bool {
+        let has = |parts: &[Span], at: usize| parts.iter().any(|part| part.contains(&at));
+        let of = self.file.interfaces.iter().find(|i| !i.file.is_empty() && has(&i.inside, def));
+        of.is_some_and(|i| !has(&i.inside, at) && !i.functions.contains(full))
+    }
+}
+
 /// Distinguishes AST expressions that share the same source span (for example a
 /// shorthand `.field` closure and its inner field access).
 pub fn expr_kind_tag(kind: &ExprKind) -> u8 {

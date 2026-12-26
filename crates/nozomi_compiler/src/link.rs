@@ -77,6 +77,17 @@ pub fn library_modules() -> impl Iterator<Item = &'static str> {
     STD.iter().map(|m| m.0)
 }
 
+/// The source of the methods that the library adds to a built-in type.
+pub fn library_methods(of: &str) -> Option<&'static str> {
+    STD_METHODS.iter().find(|m| m.0 == of).map(|m| m.1)
+}
+
+/// The modules that need no `use`, and the names that need no module.
+pub fn library_names() -> impl Iterator<Item = (&'static str, Option<&'static str>)> {
+    let modules = STD.iter().filter(|m| m.1).map(|m| (m.0, None));
+    modules.chain(STD_NAMES.iter().map(|n| (n.0, Some(n.1))))
+}
+
 /// The types and docs of a library module.
 pub fn library_types(module: &str) -> Option<&'static str> {
     STD.iter().find(|m| m.0.eq_ignore_ascii_case(module)).map(|m| m.3)

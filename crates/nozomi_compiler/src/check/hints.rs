@@ -1,16 +1,8 @@
 //! What someone most likely meant by a method or function that isn't there.
 
-use super::members::{builtin_key, builtin_method};
+use super::members::{builtin_key, builtin_members, builtin_method};
 use super::{Checker, Ty, INTS};
 use crate::arguments::distance;
-
-/// Methods of built-in types, which have no list.
-const BUILT_IN: &str =
-    "len is_empty lower upper trim trim_start trim_end lines words chars bytes parse clone push_str push pop first last \
-    contains starts_with ends_with split replace repeat find get insert remove swap map filter fold any all join zip \
-    sort sort_by sort_with extend take skip sum min max reverse enumerate keys values contains_key abs pow sqrt floor \
-    ceil round is_digit is_alphabetic is_alphanumeric is_whitespace is_uppercase is_lowercase to_digit is_some is_none unwrap expect \
-    unwrap_or unwrap_or_else is_ok is_err map_err";
 
 /// Names from other languages. Several can be right: the type decides.
 fn known_as(name: &str) -> &'static [&'static str] {
@@ -183,7 +175,7 @@ impl Checker<'_> {
 
         let fields = self.structs.get(tn).into_iter().flat_map(|s| s.fields.iter().map(|f| f.0.as_str()));
         let methods = self.methods.get(tn).into_iter().flatten().map(|m| m.0.as_str());
-        let near = nearest(name, fields.chain(methods).chain(BUILT_IN.split_whitespace().filter(|m| has(m))));
+        let near = nearest(name, fields.chain(methods).chain(builtin_members(tn, false).map(|m| m.0)));
 
         if let Some(near) = near {
             return Some(format!("did you mean `{near}`?"));
