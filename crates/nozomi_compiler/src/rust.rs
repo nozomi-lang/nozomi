@@ -18,7 +18,7 @@ macro_rules! put { ($w:expr, $($t:tt)*) => { write!($w.out, $($t)*).unwrap() } }
 mod convert;
 mod lifetimes;
 
-use crate::ownership::graph::{is_early, is_late};
+use crate::ownership::graph::{indices, is_early, is_late};
 use lifetimes::Lifetimes;
 
 const RUNTIME: &str = include_str!("runtime.rs");
@@ -1221,7 +1221,7 @@ impl{args} nz::Show for {name}{args} {{
             put!(self, "{f}(");
             self.list(xs);
         } else {
-            let names = self.early(&xs[1..]);
+            let names = self.early(indices(&xs[0]), &xs[1..]);
             put!(self, "{f}(");
             self.expr(&xs[0]);
             put!(self, ", {names}");
@@ -1234,8 +1234,16 @@ impl{args} nz::Show for {name}{args} {{
     }
 
     /// Opens a block with a name for each argument, and gives the names.
-    fn early(&mut self, xs: &[Expr]) -> String {
+    /// `indices` are those of the place that the call changes.
+    fn early(&mut self, indices: Vec<&Expr>, xs: &[Expr]) -> String {
         put!(self, "{{ ");
+        for index in indices {
+            let name = self.fresh("i");
+            put!(self, "let {name} = ");
+            self.expr(index);
+            put!(self, "; ");
+            self.made.insert(index, name);
+        }
         let names: Vec<String> = xs.iter().map(|_| self.fresh("a")).collect();
         for (x, n) in xs.iter().zip(&names) {
             self.declare_borrowed(x);
@@ -1329,28 +1337,46 @@ impl{args} nz::Show for {name}{args} {{
 
     /// A place that is about to be changed.
     fn place_mut(&mut self, e: &Expr) {
+        let indices = indices(e);
+        // Each index may read the vector. Evaluate them left to right before borrowing it.
+        let mut names = Vec::new();
+        if !indices.is_empty() {
+            put!(self, "(*{{ ");
+            for index in &indices {
+                let name = self.fresh("i");
+                put!(self, "let {name} = ");
+                self.expr(index);
+                put!(self, "; ");
+                names.push(name);
+            }
+            put!(self, "&mut ");
+        }
+        self.indexed_place(e, &mut names);
+        if !indices.is_empty() {
+            put!(self, " }})");
+        }
+    }
+
+    fn indexed_place(&mut self, e: &Expr, indices: &mut Vec<String>) {
         let start = self.out.len();
         match &e.kind {
-            Kind::Index(b, i) => {
-                // The index first: it may read the Vector.
-                let n = self.fresh("i");
-                put!(self, "(*{{ let {n} = ");
-                self.expr(i);
+            Kind::Index(b, _) => {
+                let n = indices.pop().unwrap();
                 let of = if b.ty == Ty::hidden() { "rust_at_mut" } else { "at_mut" };
-                put!(self, "; nz::{of}(&mut ");
-                self.place_mut(b);
+                put!(self, "(*nz::{of}(&mut ");
+                self.indexed_place(b, indices);
                 let at = self.at(&e.span);
-                put!(self, ", {n}, {at}) }})");
+                put!(self, ", {n}, {at}))");
             }
             Kind::Field(b, n) => {
                 let f = self.field_path(&b.ty, n);
                 put!(self, "(");
-                self.place_mut(b);
+                self.indexed_place(b, indices);
                 put!(self, ".{f})");
             }
             Kind::Deref(b) => {
                 put!(self, "(*");
-                self.place_mut(b);
+                self.indexed_place(b, indices);
                 put!(self, ")");
             }
             _ => return self.expr(e),
@@ -1367,7 +1393,7 @@ impl{args} nz::Show for {name}{args} {{
                 put!(self, "{}", if is_inside_itself { "nz::fut(" } else { "" });
                 if is_early(xs) && xs.iter().any(is_lent_part) {
                     // The future outlives the block with the arguments, so it takes them along.
-                    let names = self.early(&xs[1..]);
+                    let names = self.early(indices(&xs[0]), &xs[1..]);
                     let first = self.fresh("a");
                     put!(self, "let {first} = ");
                     self.expr(&xs[0]);
@@ -1569,7 +1595,7 @@ impl{args} nz::Show for {name}{args} {{
             }
             Kind::Call(f, xs) => self.call(f, xs, None),
             Kind::CallValue(f, xs) => {
-                let early = if is_late(f, xs) { Some(self.early(xs)) } else { None };
+                let early = if is_late(f, xs) { Some(self.early(Vec::new(), xs)) } else { None };
                 put!(self, "(");
                 self.expr(f);
                 put!(self, ")(");
@@ -2023,6 +2049,7 @@ impl{args} nz::Show for {name}{args} {{
                         | "lanes.at"
                         | "lanes.abs"
                         | "lanes.sum"
+                        | "range.len"
                         | "items.sum"
                         | "items.max"
                         | "items.min"
