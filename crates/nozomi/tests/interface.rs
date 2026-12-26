@@ -139,3 +139,32 @@ fn a_draft_fits_its_source() {
         }
     });
 }
+
+#[test]
+fn optional_types_keep_their_meaning() {
+    let source = "let clear (slot: &mut Option<u32>) =
+  slot = None
+
+let show (slot: &Option<u32>) = print slot.is_some
+
+let wrap (x: async u32) = Some x
+
+let main () =
+  let mut a: u32? = Some 1
+  clear &mut a
+  show &a
+";
+    let file = module("options", source);
+    let path = file.to_str().unwrap();
+    for command in ["check", "fmt", "check"] {
+        let (ok, text) = nozomi(&[command, path]);
+        assert!(ok, "{command}: {text}");
+    }
+    let (ok, types) = nozomi(&["types", path]);
+    assert!(ok, "{types}");
+    for text in [types, draft(&file)] {
+        for ty in ["&mut Option<u32>", "&Option<u32>", "(async u32)?"] {
+            assert!(text.contains(ty), "{text}");
+        }
+    }
+}

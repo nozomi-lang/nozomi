@@ -297,7 +297,7 @@ pub fn pat(p: &Pat) -> String {
 
 /// `&(T?)` is a borrow of an Option, and `&T?` an Option of a borrow.
 pub(crate) fn behind_borrow(inner: String) -> String {
-    if inner.ends_with('?') {
+    if inner.ends_with('?') || inner.starts_with("async ") {
         format!("({inner})")
     } else {
         inner
@@ -313,11 +313,14 @@ pub fn ty(t: &Type) -> String {
         Type::Path { args, .. } if t.is_async() => format!("async {}", ty(&args[0])),
         Type::Path { segments, args } => format!("{}<{}>", segments.join("."), all(args).join(", ")),
         Type::Ref { mutable, inner } => format!("&{}{}", if *mutable { "mut " } else { "" }, behind_borrow(ty(inner))),
-        Type::Ptr { mutable, inner } => format!("*{} {}", if *mutable { "mut" } else { "const" }, ty(inner)),
+        Type::Ptr { mutable, inner } => {
+            format!("*{} {}", if *mutable { "mut" } else { "const" }, behind_borrow(ty(inner)))
+        }
         Type::Tuple(ts) => format!("({})", all(ts).join(", ")),
         Type::Dyn(name) => format!("dyn {name}"),
         Type::Array { elem, len: Some(len) } => format!("[{}; {}]", ty(elem), expr(len)),
         Type::Array { elem, .. } | Type::Slice(elem) => format!("[{}]", ty(elem)),
+        Type::Option(t) if t.is_async() => format!("({})?", ty(t)),
         Type::Option(t) => format!("{}?", ty(t)),
         Type::Fn { params, ret } => format!("({} -> {})", all(params).join(" -> "), ty(ret)),
         Type::Infer => "_".into(),

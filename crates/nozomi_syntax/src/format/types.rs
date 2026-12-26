@@ -3,7 +3,7 @@
 use super::view::has_type;
 use super::*;
 
-/// Rewrites **`Option<T>` → `T?`**, the one spelling of an optional
+/// Rewrites **`Option<T>` → `T?`**, the short spelling of an optional
 /// type. The rewrite finds every `Option` ident that
 /// opens a generics list in a type position and replaces `Option<inner>`
 /// with `inner?`. Two tree shapes carry the list: a `Generics` node after
@@ -25,9 +25,7 @@ use super::*;
 ///   them trivia, and survive inside the replacement.
 ///
 /// `?` applies to the whole type before it, so `&User?` is an
-/// optional reference, and a reference to an option is written `&(User?)`.
-/// `&Option<User>` is a reference to an option, so under `&`/`*mut`/`*const`
-/// the replacement is parenthesised: `&(User?)`.
+/// optional reference. Keep `&Option<User>` and `&mut Option<User>`.
 ///
 /// Nested `Option<Option<u32>>` reaches its fixed point `u32??`: one round
 /// rewrites the outermost `Option` (the inner one's edit overlaps the outer
@@ -108,22 +106,29 @@ pub(super) fn optional_type_round(source: &str) -> String {
             continue;
         }
 
-        // A reference to an option is `&(User?)`, so under `&`/`*mut`/
-        // `*const` the replacement is parenthesised and `?` binds to the
-        // argument, not to the reference.
-        let parenthesised = matches!(parent_kind, NodeKind::TypeRef | NodeKind::TypePtr);
-
         let siblings = tree.child_ids(parent).to_vec();
         let Some(idx) = siblings.iter().position(|&c| c == id) else {
             continue;
         };
-        // `std::Option<User>`: `Option` preceded by `::` is a path segment
-        // and keeps its path.
-        let prev = siblings[..idx].iter().rev().find(|&&c| !matches!(tree.node(c).kind, NodeKind::Trivia(_)));
+        // Parameters and generic arguments can be flat token lists, without
+        // a TypeRef or TypePtr node. Look at the prefix in both shapes.
+        let mut prefix = siblings[..idx]
+            .iter()
+            .rev()
+            .filter(|&&c| !matches!(tree.node(c).kind, NodeKind::Trivia(_)))
+            .map(|&c| text(c));
+        let mut before = prefix.next();
 
-        if prev.is_some_and(|&c| matches!(text(c).as_str(), "::" | ".")) {
+        if matches!(before.as_deref(), Some("mut" | "const")) {
+            before = prefix.next();
+        }
+        if before.as_deref().is_some_and(|s| s.starts_with('\'')) {
+            before = prefix.next();
+        }
+        if parent_kind == NodeKind::TypeRef || matches!(before.as_deref(), Some("&" | "::" | ".")) {
             continue;
         }
+        let parenthesised = parent_kind == NodeKind::TypePtr || before.as_deref() == Some("*");
 
         // The next non-trivia sibling opens the generics list: a `Generics`
         // node, or a flat `<` token inside a `Params` group or an outer

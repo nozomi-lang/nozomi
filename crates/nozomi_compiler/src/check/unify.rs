@@ -287,11 +287,14 @@ impl<'a> Checker<'a> {
             },
             Ty::Con(n, args) if n == "Option" && args.len() == 1 => match self.resolve(&args[0]) {
                 Ty::Fn(..) => format!("({})?", self.show(&args[0])),
+                Ty::Con(name, _) if name == ASYNC => format!("({})?", self.show(&args[0])),
                 _ => format!("{}?", self.show(&args[0])),
             },
             Ty::Con(n, args) if n == ASYNC => format!("async {}", self.show(&args[0])),
-            Ty::Con(n, args) if n == "MutPtr" => format!("*mut {}", self.show(&args[0])),
-            Ty::Con(n, args) if n == "ConstPtr" => format!("*const {}", self.show(&args[0])),
+            Ty::Con(n, args) if n == "MutPtr" || n == "ConstPtr" => {
+                let kind = if n == "MutPtr" { "mut" } else { "const" };
+                format!("*{kind} {}", crate::print::behind_borrow(self.show(&args[0])))
+            }
             Ty::Con(n, args) if args.is_empty() => written_name(&n).to_string(),
             Ty::Con(n, args) => {
                 format!("{}<{}>", written_name(&n), args.iter().map(|a| self.show(a)).collect::<Vec<_>>().join(", "))

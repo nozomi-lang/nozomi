@@ -893,7 +893,9 @@ test passes.
 
 ## Library
 
-Arguments follow the name. `T?` is an `Option<T>`. A method that changes its
+Arguments follow the name. `T?` is an `Option<T>`. Write `&mut Option<T>` to
+borrow an Option and `&mut T?` for an optional borrow. An optional function is
+`(A -> B)?`, and an optional future is `(async T)?`. A method that changes its
 value is marked with `!`, which isn't part of its name.
 
 | Type | What it has |

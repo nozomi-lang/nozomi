@@ -1091,15 +1091,14 @@ fn optional_types_become_question_marks() {
     assert_eq!(format(bad), canonical);
     assert_eq!(format(canonical), canonical);
 
-    // A reference to an option is `&(User?)` (the reference stays
-    // outside the option); `&mut` and `*mut` too.
-    let bad = "let a: &Option<User> = x\n";
-    let canonical = "let a: &(User?) = x\n";
+    // The borrow or pointer stays outside the option.
+    let bad = "let a:&Option<User> = x\n";
+    let canonical = "let a: &Option<User> = x\n";
     assert_eq!(format(bad), canonical);
     assert_eq!(format(canonical), canonical);
 
-    let bad = "let b: &mut Option<u8> = x\n";
-    let canonical = "let b: &mut (u8?) = x\n";
+    let bad = "let b:&mut Option<u8> = x\n";
+    let canonical = "let b: &mut Option<u8> = x\n";
     assert_eq!(format(bad), canonical);
     assert_eq!(format(canonical), canonical);
 
@@ -1853,7 +1852,7 @@ fn an_optional_function_has_parentheses() {
         ("type F = Option<u8 -> u8>\n", "type F = (u8 -> u8)?\n"),
         ("type F = Vector<Option<() -> u8>>\n", "type F = Vector<(() -> u8)?>\n"),
         ("type F = Option<Vector<u8 -> u8>>\n", "type F = Vector<u8 -> u8>?\n"),
-        ("type F = &Option<u8 -> u8>\n", "type F = &((u8 -> u8)?)\n"),
+        ("type F = &Option<u8 -> u8>\n", "type F = &Option<u8 -> u8>\n"),
     ]);
 }
 
@@ -1896,4 +1895,64 @@ fn a_use_line_has_one_form() {
 
     let source = "use Crate.Shapes.{\n  a, // the first\n  b,\n}\n";
     assert_eq!(format(source), source);
+}
+
+#[test]
+fn formatting_preserves_optional_types() {
+    use crate::ast::{Stmt, Type};
+
+    // The parser keeps the two spellings of Option apart.
+    fn normalize(t: &mut Type) {
+        match t {
+            Type::Path { segments, args } if segments == &["Option"] => {
+                let mut inner = args.pop().unwrap();
+                normalize(&mut inner);
+                *t = Type::Option(Box::new(inner));
+            }
+            Type::Path { args, .. } | Type::Tuple(args) => args.iter_mut().for_each(normalize),
+            Type::Ref { inner, .. } | Type::Ptr { inner, .. } | Type::Slice(inner) | Type::Option(inner) => {
+                normalize(inner)
+            }
+            Type::Fn { params, ret } => {
+                params.iter_mut().for_each(normalize);
+                normalize(ret);
+            }
+            _ => {}
+        }
+    }
+
+    fn parameter(source: &str) -> String {
+        let (mut file, errors) = crate::parser::parse_file(source);
+        assert!(errors.is_empty(), "{source}: {errors:?}");
+        let ty = match &mut file.items[0] {
+            Stmt::Fns { fns, .. } => fns[0].params[0].ty.as_mut().unwrap(),
+            Stmt::Val(val) => &mut val.params[0].ty,
+            _ => unreachable!(),
+        };
+        normalize(ty);
+        format!("{ty:?}")
+    }
+
+    for ty in [
+        "&mut Option<u32>",
+        "&'a mut Option<u32>",
+        "&Option<u32>",
+        "Option<&mut u32>",
+        "Option<async u32>",
+        "Option<u8 -> Option<u32>>",
+        "Option<Option<async u32>>",
+        "&Option<Option<u8>>",
+        "(Option<u8>, &mut Option<u32>)",
+        "Vector<&Option<u32>>",
+        "[Option<&Option<u8>>]",
+        "Vector<*const Option<u8>>",
+        "*mut Option<u32>",
+        "Option<(u8, u32)>",
+    ] {
+        for source in [format!("let f (x: {ty}) = x\n"), format!("val f : {ty} -> ()\n")] {
+            let after = format(&source);
+            assert_eq!(parameter(&source), parameter(&after), "{source} became {after}");
+            assert_eq!(format(&after), after);
+        }
+    }
 }
