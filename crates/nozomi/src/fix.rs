@@ -1,6 +1,7 @@
 //! `nozomi fix`: makes the edits that need no decision, one at a time, and
 //! takes back one that doesn't solve its problem: errors first, then warnings.
-//! Then it formats the file.
+//! Then it formats the file. With the main file of a program, that goes for its
+//! modules too.
 
 use crate::line_and_column;
 use crate::report::build_failed;
@@ -9,6 +10,7 @@ use nozomi_compiler::check::CheckError;
 use nozomi_compiler::fix::Applies;
 use nozomi_compiler::link::Sources;
 use nozomi_compiler::lint::PEDANTIC;
+use nozomi_compiler::program::{main_file, same_file};
 use std::path::Path;
 use std::process::{Command, ExitCode};
 
@@ -25,25 +27,32 @@ pub fn command(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if paths.len() == args.len() && is_dirty(path) {
-        eprintln!("error: `{path}` has changes that aren't committed: commit them, or add `--allow-dirty`");
-        return ExitCode::FAILURE;
-    }
-    let (fixed, solved) = fix(path, &source);
-    for line in &solved {
-        println!("fixed {line}");
-    }
-    let formatted = nozomi_syntax::format::format(&fixed);
-    let result = check(path, &formatted);
-    let is_broken = matches!(&result, Err(e) if errors(e).iter().any(|e| e.code == "syntax"));
-    let text = if is_broken { &fixed } else { &formatted };
-    if *text != source {
-        if let Err(err) = std::fs::write(path, text) {
-            eprintln!("{path}: {err}");
+    let mut files = vec![path.to_string()];
+    files.extend(modules(path, &source));
+    if paths.len() == args.len() {
+        if let Some(path) = files.iter().find(|f| is_dirty(f)) {
+            eprintln!("error: `{path}` has changes that aren't committed: commit them, or add `--allow-dirty`");
             return ExitCode::FAILURE;
         }
     }
-    match check(path, text) {
+    // An error in one file can hide those in another.
+    for _ in 0..=files.len() {
+        let mut count = 0;
+        for file in &files {
+            match fix_file(file, file == *path) {
+                Ok(solved) => count += solved,
+                Err(err) => {
+                    eprintln!("{file}: {err}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        if count == 0 {
+            break;
+        }
+    }
+    let text = std::fs::read_to_string(path).unwrap_or(source);
+    match check(path, &text) {
         Ok((warnings, sources)) => {
             let shown: Vec<_> = warnings.into_iter().filter(|w| !PEDANTIC.contains(&w.code)).collect();
             crate::report::warnings(&sources, &shown);
@@ -51,6 +60,37 @@ pub fn command(args: &[String]) -> ExitCode {
         }
         Err(e) => build_failed(e),
     }
+}
+
+/// The files of the modules, if this is the main file of a program.
+fn modules(path: &str, source: &str) -> Vec<String> {
+    let result = check(path, source);
+    let Some((_, sources)) = problems(&result) else { return Vec::new() };
+    let is_module = |file: &str| {
+        file.ends_with(".nz") && main_file(Path::new(file)).is_some_and(|main| same_file(&main.to_string_lossy(), path))
+    };
+    sources.files().map(|f| f.0.to_string()).filter(|file| is_module(file)).collect()
+}
+
+/// Writes the fixes in one file, and says how many problems they solve. A
+/// module without one stays as it is.
+fn fix_file(path: &str, is_main: bool) -> std::io::Result<usize> {
+    let source = std::fs::read_to_string(path)?;
+    let (fixed, solved) = fix(path, &source);
+    for line in &solved {
+        println!("fixed {line}");
+    }
+    if solved.is_empty() && !is_main {
+        return Ok(0);
+    }
+    let formatted = nozomi_syntax::format::format(&fixed);
+    let result = check(path, &formatted);
+    let is_broken = matches!(&result, Err(e) if errors(e).iter().any(|e| e.code == "syntax"));
+    let text = if is_broken { &fixed } else { &formatted };
+    if *text != source {
+        std::fs::write(path, text)?;
+    }
+    Ok(solved.len())
 }
 
 /// The text with the fixes made, and a line about each problem they solve.

@@ -1,0 +1,2 @@
+5: error[borrow-outlives-value]: this borrowed text doesn't live long enough for this borrow
+12: error[borrow-outlives-value]: this borrowed text doesn't live long enough for this borrow

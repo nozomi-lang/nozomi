@@ -626,6 +626,26 @@ fn fix_adds_a_use_to_a_module() {
     assert!(is_good, "{err}");
 }
 
+/// With the main file, all modules are fixed. One that is called `List` comes
+/// before the `List` of the library.
+#[test]
+fn fix_goes_through_the_whole_program() {
+    let main = "mod Count\nmod List\n\nlet main () = print (Count.count + List.size)\n";
+    let main_path = file("fix-program", main);
+    let folder = main_path.parent().unwrap();
+    let list = "let size () : usize = 2\n";
+    std::fs::write(folder.join("list.nz"), list).unwrap();
+    let count = "let count () : usize =\n  let d: Deque<u32> = Deque.new\n  let size = List.size\n  d.len + size\n";
+    std::fs::write(folder.join("count.nz"), count).unwrap();
+    let (is_good, out, err) = nozomi(&["fix", main_path.to_str().unwrap()]);
+    assert!(is_good, "{out}{err}");
+    assert_eq!(out.lines().count(), 2, "{out}");
+    let read = |name: &str| std::fs::read_to_string(folder.join(name)).unwrap();
+    assert!(read("count.nz").contains("use Nozomi.Deque\n") && read("count.nz").contains("use Crate.List\n"));
+    assert_eq!(read("list.nz"), list);
+    assert_eq!(std::fs::read_to_string(&main_path).unwrap(), main);
+}
+
 /// `next` used to skip a round, as `continue` does now.
 #[test]
 fn fix_writes_continue_for_next_only_where_it_is_certain() {

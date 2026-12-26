@@ -1,0 +1,26 @@
+/// A loop over the parts of a text has each one only for one round.
+let parts () =
+  let text = "one two"
+  let mut all: Vector<&String> = []
+  for part in text.split " "
+    all.push part
+  print all.len
+
+let lines (text: &String) =
+  let mut longest = ""
+  let mut last = &longest
+  for line in text.lines
+    last = line
+  print last
+
+let copies () =
+  let mut all: Vector<String> = []
+  for word in "one two".words
+    let same = word
+    all.push same.clone
+  print all.len
+
+let main () =
+  parts
+  lines "a\nb"
+  copies

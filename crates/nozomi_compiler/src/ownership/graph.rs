@@ -1790,7 +1790,11 @@ impl Builder<'_> {
                 };
                 (value, item)
             }
-            Iter::Rust(x, _) | Iter::Parts(x) => {
+            Iter::Parts(x) => {
+                self.value(x);
+                (None, Ty::Str.by_ref())
+            }
+            Iter::Rust(x, _) => {
                 self.value(x);
                 (None, Ty::Unit)
             }
@@ -1800,8 +1804,14 @@ impl Builder<'_> {
         let head = self.at;
         self.use_all(&[items], span);
         self.repeat(head, true, |b| {
-            let from = items.map(From::Same).into_iter().collect();
-            let value = b.held(from, span);
+            let value = if let Iter::Parts(x) = iter {
+                // Each part lasts for one round.
+                let part = b.temporary(None, &Ty::Str, &x.span, Some(b.scopes.len() - 1));
+                b.locals[part].is_part = true;
+                b.borrow_local(part, &x.span)
+            } else {
+                b.held(items.map(From::Same).into_iter().collect(), span)
+            };
             b.bind(pat, Place::of(value), &item, span);
             b.scope(true, |b| b.value(body));
         });

@@ -1262,20 +1262,22 @@ impl Linker {
 
     /// An unknown name that is a module somewhere: say how to reach it.
     fn suggest(&mut self, name: &str, span: &Span) {
-        if STD.iter().any(|s| s.0 == name) {
+        let is_it = |m: &&Module| !m.std && !m.name.is_empty() && m.name.rsplit('.').next() == Some(name);
+        let (line, help) = if let Some(m) = self.modules.iter().find(is_it) {
+            let line = format!("use Crate.{}", m.name);
+            let help = format!("add `{line}`");
+            (line, help)
+        } else if STD.iter().any(|s| s.0 == name) {
             let line = format!("use Nozomi.{name}");
             let help = format!("it is in the standard library: add `{line}`");
-            let fix = self.with_use_line(&line, span);
-            let message = format!("`{name}` is not defined");
-            self.error("unknown-name", span, message, Some(help));
-            if let Some(e) = self.errors.last_mut().filter(|e| e.span == *span) {
-                e.fix = fix;
-            }
-        } else if let Some(m) =
-            self.modules.iter().find(|m| !m.std && !m.name.is_empty() && m.name.rsplit('.').next() == Some(name))
-        {
-            let help = format!("add `use Crate.{}`", m.name);
-            self.error("unknown-name", span, format!("`{name}` is not defined"), Some(help));
+            (line, help)
+        } else {
+            return;
+        };
+        let fix = self.with_use_line(&line, span);
+        self.error("unknown-name", span, format!("`{name}` is not defined"), Some(help));
+        if let Some(e) = self.errors.last_mut().filter(|e| e.span == *span) {
+            e.fix = fix;
         }
     }
 

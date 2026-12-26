@@ -1,0 +1,12 @@
+struct Plain
+  n: u32
+
+/// `Plain` has no default, but `None` is one for each `Plain?`.
+struct Settings deriving Default
+  plain: Plain?
+  pair: (Plain?, u32)
+  names: Vector<String>
+
+let main () =
+  let s: Settings = Settings.default
+  print "#{s.plain.is_none} #{s.pair.0.is_none} #{s.pair.1} #{s.names.len}"

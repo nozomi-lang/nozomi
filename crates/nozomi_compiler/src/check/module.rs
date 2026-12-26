@@ -217,7 +217,11 @@ impl<'a> Checker<'a> {
     /// A type can derive a trait only when each of its parts has it.
     fn check_part(&mut self, name: &str, deriving: &[&String], t: &Type, ty: &Ty, span: &Span) {
         match (t, ty) {
-            (Type::Option(t), Ty::Con(_, args)) => return self.check_part(name, deriving, t, &args[0], span),
+            // The default is `None`, whatever is in it.
+            (Type::Option(t), Ty::Con(_, args)) => {
+                let deriving: Vec<_> = deriving.iter().copied().filter(|tr| *tr != "Default").collect();
+                return self.check_part(name, &deriving, t, &args[0], span);
+            }
             (Type::Tuple(ts), Ty::Tuple(tys)) => {
                 return ts.iter().zip(tys).for_each(|(t, ty)| self.check_part(name, deriving, t, ty, span));
             }
