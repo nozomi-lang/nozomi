@@ -1,7 +1,7 @@
 //! One crate as `rustdoc` describes it: its items by number, and the public
 //! path of each.
 
-use crate::json::{parse, Json};
+use crate::json::{Json, parse};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 pub type Id = u64;
@@ -145,6 +145,9 @@ impl Docs {
                 let full = format!("{path}::{short}");
                 if self.index.get(&target).is_some_and(|t| inner(t).0 == "module") {
                     modules.push_back((target, full.clone()));
+                }
+                if let Some(other) = self.declared.get(&target).filter(|d| !d.own && d.kind == "module") {
+                    self.whole.push((full.clone(), other.path.join("::")));
                 }
                 self.public.entry(target).or_insert(full.clone());
                 self.at.entry(full).or_default().push(target);
