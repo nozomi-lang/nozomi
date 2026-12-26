@@ -1,0 +1,26 @@
+/// The departure board of a station.
+enum State
+  | OnTime
+  | Late u32
+  | Cancelled
+
+struct Train
+  name: String
+  state: State
+
+let note train =
+  match train.state with
+    | .OnTime -> "on time"
+    | .Late n -> "#{n} min late"
+    | .Cancelled -> "cancelled"
+
+let show_board (trains: &[Train]) =
+  for t in trains
+    print "#{t.name}: #{note t}"
+
+let main () =
+  show_board [
+    Train { name: "Nozomi 17", state: .OnTime },
+    Train { name: "Hikari 505", state: .Late 5 },
+    Train { name: "Kodama 723", state: .Cancelled },
+  ]

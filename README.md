@@ -17,6 +17,71 @@
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
+Nozomi has Rust's kind of safety and far less typing. Memory is freed on time without
+a garbage collector, a data race doesn't compile, and you never write a lifetime.
+
+<table>
+<tr><th>Nozomi</th><th>Rust</th></tr>
+<tr><td valign="top">
+
+```fsharp
+enum State
+  | OnTime
+  | Late u32
+  | Cancelled
+
+struct Train
+  name: String
+  state: State
+
+let note train =
+  match train.state with
+    | .OnTime -> "on time"
+    | .Late n -> "#{n} min late"
+    | .Cancelled -> "cancelled"
+
+let show_board (trains: &[Train]) =
+  for t in trains
+    print "#{t.name}: #{note t}"
+```
+
+</td><td valign="top">
+
+```rust
+enum State {
+    OnTime,
+    Late(u32),
+    Cancelled,
+}
+
+struct Train {
+    name: String,
+    state: State,
+}
+
+fn note(train: &Train) -> String {
+    match train.state {
+        State::OnTime => "on time".to_string(),
+        State::Late(n) => format!("{n} min late"),
+        State::Cancelled => "cancelled".to_string(),
+    }
+}
+
+fn show_board(trains: &[Train]) {
+    for t in trains {
+        println!("{}: {}", t.name, note(t));
+    }
+}
+```
+
+</td></tr>
+</table>
+
+There are [five whole programs side by side](comparisons) in Nozomi, Rust, Go and Python.
+
+The parameters of `main` are the arguments of the command, so this is a whole command-line tool,
+`--top` included:
+
 ```fsharp
 /// Prints the most common words in a file.
 let main path ~(top = 3) =
@@ -30,17 +95,13 @@ let main path ~(top = 3) =
     print "#{count:>5}  #{word}"
 ```
 
-That is a whole command-line tool, with `--top` as an option. Run it like a script, or
-compile it to a native binary:
+Run it like a script, or compile it to a native binary:
 
 ```sh
 nozomi run examples/wordcount.nz LICENSE
 nozomi build examples/wordcount.nz -o wordcount
 ./wordcount LICENSE --top 10
 ```
-
-Nozomi has Rust's kind of safety and far less typing. Memory is freed on time without
-a garbage collector, a data race doesn't compile, and you never write a lifetime.
 
 ## Fast
 
@@ -60,55 +121,6 @@ Most of the lead over Rust comes from Nozomi's faster hash map.
 `nozomi bench` races 46 more programs against the best Rust or C++ version of each. 43 of them
 finish within 10% of it, with overflow checks on, and 23 beat it by more than 5%. The slowest,
 `tree_in_vector`, takes 1.3 times as long as in Rust.
-
-## Short
-
-The same code in Nozomi and Rust. There are no boxes to write, and `value` borrows `expr`
-because all it does is read it.
-
-<table>
-<tr><th>Nozomi</th><th>Rust</th></tr>
-<tr><td valign="top">
-
-```fsharp
-enum Expr
-  | Number i64
-  | Add Expr Expr
-  | Times Expr Expr
-  | Minus Expr
-
-let value expr : i64 =
-  match expr with
-    | .Number n -> n
-    | .Add a b -> value a + value b
-    | .Times a b -> value a * value b
-    | .Minus a -> -(value a)
-```
-
-</td><td valign="top">
-
-```rust
-enum Expr {
-    Number(i64),
-    Add(Box<Expr>, Box<Expr>),
-    Times(Box<Expr>, Box<Expr>),
-    Minus(Box<Expr>),
-}
-
-fn value(expr: &Expr) -> i64 {
-    match expr {
-        Expr::Number(n) => *n,
-        Expr::Add(a, b) => value(a) + value(b),
-        Expr::Times(a, b) => value(a) * value(b),
-        Expr::Minus(a) => -value(a),
-    }
-}
-```
-
-</td></tr>
-</table>
-
-[Five programs side by side](comparisons) in Nozomi, Rust, Go and Python.
 
 ## Errors that tell you what to do
 
