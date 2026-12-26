@@ -291,3 +291,16 @@ impl Draft<'_> {
         words.map(|word| own(word).unwrap_or(word.into())).collect()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    /// They stay with the fields that they are about.
+    #[test]
+    fn attributes_go_with_the_fields() {
+        let hidden = "#[serde(untagged)]\nstruct Order deriving Rust.serde.Serialize\n  id: u64\n";
+        let shown =
+            "#[serde(untagged)]\nenum State deriving Rust.serde.Serialize\n  #[serde(rename = \"o\")]\n  | Open\n";
+        let draft = super::draft(&format!("{hidden}\n{shown}"), "", Default::default());
+        assert_eq!(draft, format!("struct Order deriving Rust.serde.Serialize\n\n{shown}"));
+    }
+}
