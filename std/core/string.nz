@@ -366,3 +366,42 @@ impl Clone for String
 impl Drop for String
   /// Bytes need no destructor, and those of a literal aren't its own.
   let drop &mut self = self.utf8.forget_items
+
+/// Where the next `"`, `\` or control character is, from `start` on, or the
+/// end: a text in JSON ends there, or has an escape. This is here because only
+/// this file's SIMD types build with any version of Rust.
+let skip_plain (bytes: &Vector<u8>) (start: usize) : usize =
+  let mut at = start
+
+  while at + 16 <= bytes.len
+    let part = u8x16.load bytes at
+    let special = part.equal (u8x16.all 34) || part.equal (u8x16.all 92) || part.less (u8x16.all 32)
+
+    for i in special.places
+      return at + i
+
+    at += 16
+
+  while at < bytes.len && bytes[at] >= 32 && bytes[at] != 34 && bytes[at] != 92
+    at += 1
+
+  at
+
+/// Where the first byte is, from `start` on, that isn't a space in JSON.
+let skip_spaces (bytes: &Vector<u8>) (start: usize) : usize =
+  let mut at = start
+
+  while at + 16 <= bytes.len
+    let part = u8x16.load bytes at
+    let lines = part.equal (u8x16.all 10) || part.equal (u8x16.all 13)
+    let spaces = part.equal (u8x16.all 32) || part.equal (u8x16.all 9) || lines
+
+    for i in (!spaces).places
+      return at + i
+
+    at += 16
+
+  while at < bytes.len && (bytes[at] == 32 || bytes[at] == 10 || bytes[at] == 13 || bytes[at] == 9)
+    at += 1
+
+  at

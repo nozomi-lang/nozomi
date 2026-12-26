@@ -1823,12 +1823,12 @@ impl Linker {
             "Crate" => self.used_in(self.root(), path, span)?,
             // Only the library itself can name these.
             "Nozomi" if self.modules[self.at].std() && path[1] == "Core" => {
-                let name = path.join(".");
+                let name = path[..3].join(".");
                 let m = self.modules.iter().position(|m| m.name == name).unwrap_or_else(|| {
                     let (_, path, text) = CORE.iter().find(|c| c.0 == name).expect("a module of `std/core`");
                     self.add(&name, path.to_string(), text, PathBuf::new(), None, None)
                 });
-                self.std_target(m, last)
+                if path.len() > 3 { self.inside(m, last)? } else { self.std_target(m, last) }
             }
             "Nozomi" => {
                 let Some(m) = self.std(&path[1]) else {

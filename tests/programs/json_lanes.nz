@@ -1,0 +1,12 @@
+/// A program with SIMD types of its own gets other code for those that `Json`
+/// searches with.
+let main () =
+  let text = "[\"#{"a".repeat 20}\\n#{"b".repeat 20}\",#{" ".repeat 40}\"é\", 1.5]"
+
+  match Json.parse text with
+    | Ok value -> print value.to_text
+    | Err problem -> print problem
+
+  let xs: Vector<u8> = (0..16).collect
+  let part = u8x16.load xs 0
+  print "#{((part.less (u8x16.all 3)) || part.equal (u8x16.all 9)).places:?}"

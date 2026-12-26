@@ -1,11 +1,14 @@
+use Nozomi.Core.String.skip_plain
+use Nozomi.Core.String.skip_spaces
+
 impl Display for Problem
   let fmt &self = "line #{self.line}: #{self.message}"
 
 let parse text =
-  let mut reader = Reader { chars: text.chars, at: 0 }
+  let mut reader = Reader { bytes: text.bytes, text, at: 0 }
   let value = try reader.value
   reader.skip_space
-  fail reader.problem "there is more text after the value" if reader.at < reader.chars.len
+  fail reader.problem "there is more text after the value" if reader.at < reader.bytes.len
   Ok value
 
 impl Value
@@ -15,187 +18,305 @@ impl Value
       | _ -> None
 
   let to_text &self =
-    match self with
-      | .Null -> "null"
-      | .Bool b -> "#{b}"
-      | .Number n -> number_text n
-      | .Text s -> quote s
-      | .List items -> "[#{items.map (fun item -> item.to_text) |> .join ","}]"
+    let mut writer = Writer { json: "" }
+    writer.value self
+    writer.json
+
+/// Up to here a `f64` has every whole number: 2 to the power of 53.
+const EXACT: u64 = 9007199254740992
+
+/// The JSON that was written so far.
+struct Writer
+  json: String
+
+impl Writer
+  let value &mut self (value: &Value) =
+    match value with
+      | .Null -> self.json.push_str "null"
+      | .Bool true -> self.json.push_str "true"
+      | .Bool false -> self.json.push_str "false"
+      | .Number n -> self.number n
+      | .Text text -> self.string text
+      | .List items ->
+        self.json.push '['
+
+        for (i, item) in items.enumerate
+          if i > 0 then self.json.push ','
+          self.value item
+
+        self.json.push ']'
       | .Object fields ->
-        let mut parts = []
+        self.json.push '{'
+        let mut is_first = true
 
         for (name, value) in fields
-          parts.push "#{quote name}:#{value.to_text}"
+          if !is_first then self.json.push ','
+          is_first = false
+          self.string name
+          self.json.push ':'
+          self.value value
 
-        "{#{parts.join ","}}"
+        self.json.push '}'
 
-let number_text (n: f64) =
-  let text = "#{n}"
-  (text.strip_suffix ".0").unwrap_or text
+  let string &mut self (text: &String) =
+    self.json.push '"'
+    if is_plain text then self.json.push_str text else self.parts text
+    self.json.push '"'
 
-let quote (text: &String) =
-  let mut quoted = "\""
+  /// Copies the parts between the characters that need an escape.
+  let parts &mut self (text: &String) =
+    let mut start = 0
 
-  for c in text.chars
+    for (at, byte) in text.bytes.enumerate
+      if needs_escape byte then
+        if start < at then self.json.push_str (text.get (start..at)).unwrap
+        self.escape (char.from byte)
+        start = at + 1
+
+    self.json.push_str (text.get (start..text.len)).unwrap
+
+  let escape &mut self (c: char) =
     match c with
-      | '"' -> quoted.push_str "\\\""
-      | '\\' -> quoted.push_str "\\\\"
-      | '\n' -> quoted.push_str "\\n"
-      | '\r' -> quoted.push_str "\\r"
-      | '\t' -> quoted.push_str "\\t"
-      | '\u{8}' -> quoted.push_str "\\b"
-      | '\u{c}' -> quoted.push_str "\\f"
-      | c when c < ' ' -> quoted.push_str "\\u#{u32.from c:04x}"
-      | c -> quoted.push c
+      | '"' -> self.json.push_str "\\\""
+      | '\\' -> self.json.push_str "\\\\"
+      | '\n' -> self.json.push_str "\\n"
+      | '\r' -> self.json.push_str "\\r"
+      | '\t' -> self.json.push_str "\\t"
+      | '\u{8}' -> self.json.push_str "\\b"
+      | '\u{c}' -> self.json.push_str "\\f"
+      | _ -> self.json.push_str "\\u#{u32.from c:04x}"
 
-  quoted.push '"'
-  quoted
+  /// If up to 15 digits give this number, no others that few do, so they are the
+  /// shortest way to write it. Up to 22 zeros, a power of ten is exact.
+  let number &mut self (n: f64) =
+    let size = n.abs
+    let mut power = 1.0
 
+    for decimals in 0..=22
+      let digits = (size * power).round
+      break if !(digits < 1e15)
+
+      if (digits / power).ieee_eq size then
+        if n.total_cmp 0.0 < 0 then self.json.push '-'
+        return self.digits (u64.truncate_from digits) decimals
+
+      power *= 10.0
+
+    let text = "#{n}"
+    self.json.push_str ((text.strip_suffix ".0").unwrap_or text)
+
+  /// Writes a whole number, with a point before the last `decimals` digits.
+  let digits &mut self (n: u64) (decimals: usize) : () =
+    if decimals > 0 then
+      self.digits (n / 10) (decimals - 1)
+      if decimals == 1 then self.json.push '.'
+    else if n >= 10 then
+      self.digits (n / 10) 0
+
+    self.json.push (char.from (48 + u8.truncate_from (n % 10)))
+
+let needs_escape (byte: u8) = byte < 32 || byte == 34 || byte == 92
+
+/// Looks at all bytes, without an early end, so that the processor can take many
+/// at a time.
+let is_plain (text: &String) =
+  let found: u8 = text.bytes.fold 0 (fun found byte -> found || u8.from (needs_escape byte))
+  found == 0
+
+/// The JSON and how far it was read.
 struct Reader
-  chars: Vector<char>
+  text: String
+  bytes: Vector<u8>
   at: usize
 
 impl Reader
-  let peek &self = self.chars.get self.at
+  let peek &self = self.bytes.get self.at
 
+  let is_at &self (c: char) =
+    match self.peek with
+      | Some byte -> char.from byte == c
+      | None -> false
+
+  /// Skips `c` if it is here.
+  let skip &mut self (c: char) =
+    let found = self.is_at c
+    if found then self.at += 1
+    found
+
+  /// Looks at the first few one by one, which is faster when there are no more.
   let skip_space &mut self =
-    while self.at < self.chars.len
-      match self.chars[self.at] with
-        | ' ' | '\t' | '\r' | '\n' -> self.at += 1
+    let few = self.at + 16
+
+    while self.at < self.bytes.len
+      match char.from self.bytes[self.at] with
+        | ' ' | '\n' | '\r' | '\t' -> self.at += 1
         | _ -> break
 
-  let problem &self (message: String) =
-    let mut line = 1
+      if self.at == few then self.at = skip_spaces self.bytes few
 
-    for c in self.chars.take self.at
-      if c == '\n' then
-        line += 1
-
-    Problem { message, line }
-
-  /// Skips `c` if it is next.
+  /// Skips `c` if it is next, after any space.
   let eat &mut self (c: char) =
     self.skip_space
-    let found = self.peek == Some c
-
-    if found then
-      self.at += 1
-
-    found
+    self.skip c
 
   let expect &mut self (c: char) =
     fail self.problem "expected `#{c}`" if !(self.eat c)
     Ok ()
 
+  let problem &self (message: String) =
+    Problem { message, line: 1 + (self.bytes.take self.at |> .filter (_ == 10) |> .count) }
+
   let value &mut self : Result<Value, Problem> =
     self.skip_space
+    let Some byte = self.peek else fail self.problem "expected a value, found the end"
 
-    match self.peek with
-      | None -> Err (self.problem "expected a value, found the end")
-      | Some '"' -> Ok (.Text (try self.text))
-      | Some '[' -> self.list
-      | Some '{' -> self.object
-      | Some c ->
-        if c == '-' || c.is_digit then
-          self.number
-        else
-          self.word
+    match char.from byte with
+      | '"' -> Ok (.Text (try self.string))
+      | '[' -> self.list
+      | '{' -> self.object
+      | '-' -> self.number
+      | 't' ->
+        try self.word "true"
+        Ok (.Bool true)
+      | 'f' ->
+        try self.word "false"
+        Ok (.Bool false)
+      | 'n' ->
+        try self.word "null"
+        Ok .Null
+      | c when c.is_digit -> self.number
+      | _ -> Err (self.problem "expected a value")
 
-  let list &mut self =
+  let list &mut self : Result<Value, Problem> =
     try self.expect '['
     let mut items = []
     return Ok (.List items) if self.eat ']'
-    items.push (try self.value)
+
+    items.push (try self.item)
 
     while self.eat ','
-      items.push (try self.value)
+      items.push (try self.item)
 
     try self.expect ']'
     Ok (.List items)
+
+  /// A list in a list takes much less of the stack without `value` in between.
+  let item &mut self =
+    self.skip_space
+    if self.is_at '[' then self.list else self.value
 
   let object &mut self =
     try self.expect '{'
     let mut fields = Map.new
     return Ok (.Object fields) if self.eat '}'
-    let (name, value) = try self.field
-    fields[name] = value
 
-    while self.eat ','
-      let (name, value) = try self.field
-      fields[name] = value
+    while true
+      let name = try self.string
+      try self.expect ':'
+      fields[name] = try self.value
+      break if !(self.eat ',')
 
     try self.expect '}'
     Ok (.Object fields)
 
-  let field &mut self =
-    self.skip_space
-    let name = try self.text
-    try self.expect ':'
-    Ok (name, try self.value)
-
-  /// `true`, `false` or `null`.
-  let word &mut self =
-    let mut word = ""
-
-    while self.at < self.chars.len && self.chars[self.at].is_alphabetic
-      word.push self.chars[self.at]
+  /// Skips a word, if no other letter follows.
+  let word &mut self (word: &String) =
+    for letter in word.bytes
+      fail self.problem "expected a value" if self.peek != Some letter
       self.at += 1
 
-    match word with
-      | "true" -> Ok (.Bool true)
-      | "false" -> Ok (.Bool false)
-      | "null" -> Ok .Null
-      | _ -> Err (self.problem "expected a value")
+    let next = self.next_char
+    fail self.problem "expected a value" if (next.map .is_alphabetic).unwrap_or false
+    Ok ()
 
+  /// The character here, which can be several bytes.
+  let next_char &self : char? =
+    let first = try self.peek
+    return Some (char.from first) if first < 128
+    let rest = try self.text.get (self.at..self.bytes.len)
+    rest.chars.first.map (fun c -> c.clone)
+
+  /// Reads the digits here and adds them to the ones before. It may wrap around
+  /// after the 19th digit.
+  let digits &mut self (before: u64) : u64 =
+    let mut all = before
+
+    while self.at < self.bytes.len
+      let digit = self.bytes[self.at] -% 48
+      break if digit > 9
+      all = all *% 10 +% u64.from digit
+      self.at += 1
+
+    all
+
+  /// A number with few digits is a whole number that a `f64` has exactly, divided
+  /// by a power of ten that it has too. Then the result is the nearest `f64`.
   let number &mut self =
-    let mut digits = ""
-    let mut integer = true
-    let mut leading_zero = false
-    let mut valid = true
+    let start = self.at
+    let is_negative = self.skip '-'
+    let first = self.at
+    let mut digits = self.digits 0
+    let whole = self.at - first
+    let mut is_valid = whole == 1 || whole > 1 && !(char.from self.bytes[first] == '0')
+    let mut decimals = 0
 
-    while self.at < self.chars.len
-      let c = self.chars[self.at]
+    if self.skip '.' then
+      digits = self.digits digits
+      decimals = self.at - first - whole - 1
+      is_valid = is_valid && decimals > 0
 
-      if c.is_digit then
-        if integer && leading_zero then valid = false
-        if integer && c == '0' && (digits.is_empty || digits == "-") then leading_zero = true
-      else if c == '.' then
-        integer = false
-        if digits.is_empty || digits == "-" then valid = false
-        let after = self.chars.get (self.at + 1)
-        if !(after.map .is_digit |> .unwrap_or false) then valid = false
-      else if c == 'e' || c == 'E' then
-        integer = false
-      else if c != '+' && c != '-' then
-        break
-      digits.push c
+    let is_short = self.at - first <= 19 && digits <= EXACT
+    return self.long_number start is_valid if !is_valid || !is_short || self.is_in_number
+    let mut power = 1.0
+
+    for _ in 0..decimals
+      power *= 10.0
+
+    let n = f64.from digits / power
+    Ok (.Number (if is_negative then -n else n))
+
+  /// Any other number, and what looks like one.
+  let long_number &mut self (start: usize) (is_valid: bool) : Result<Value, Problem> =
+    while self.is_in_number
       self.at += 1
 
+    let digits = (self.text.get (start..self.at)).unwrap
     let parsed: Result<f64, String> = digits.parse
 
     match parsed with
-      | Ok n when valid && n.abs <= 1.7976931348623157e308 -> Ok (.Number n)
+      | Ok n when is_valid && n.abs <= 1.7976931348623157e308 -> Ok (.Number n)
       | _ -> Err (self.problem "`#{digits}` is not a number")
 
-  let text &mut self =
+  let is_in_number &self =
+    let Some byte = self.peek else return false
+
+    match char.from byte with
+      | '.' | 'e' | 'E' | '+' | '-' -> true
+      | c -> c.is_digit
+
+  /// Text between quotes.
+  let string &mut self =
     try self.expect '"'
-    let mut text = ""
+    let mut text = self.plain
 
-    while true
-      let Some c = self.peek else fail self.problem "this text has no closing `\"`"
-      fail self.problem "a control character must be escaped" if c < ' '
+    while !(self.skip '"')
+      let Some byte = self.peek else fail self.problem "this text has no closing `\"`"
+      fail self.problem "a control character must be escaped" if byte < 32
       self.at += 1
-      return Ok text if c == '"'
-
-      if c == '\\' then
-        text.push (try self.escape)
-      else
-        text.push c
+      text.push (try self.escape)
+      text.push_str self.plain
 
     Ok text
 
+  /// The text up to the next quote, escape or control character.
+  let plain &mut self =
+    let start = self.at
+    self.at = skip_plain self.bytes start
+    (self.text.get (start..self.at)).unwrap
+
+  /// What comes after a `\`.
   let escape &mut self =
-    let Some c = self.peek else fail self.problem "this text has no closing `\"`"
+    let Some c = self.next_char else fail self.problem "this text has no closing `\"`"
     self.at += 1
 
     match c with
@@ -211,11 +332,9 @@ impl Reader
   /// The four hex digits of `\u00e9`.
   let hex_quad &mut self : Result<u32, Problem> =
     let mut code: u32 = 0
-    let digits: u32 = 4
 
-    for _ in 0..digits
-      let digit = self.peek |> .and_then hex_digit
-      let Some digit = digit else fail self.problem "expected four hex digits"
+    for _ in 0..4
+      let Some digit = self.peek |> .and_then hex_digit else fail self.problem "expected four hex digits"
       code = code * 16 + digit
       self.at += 1
 
@@ -225,10 +344,7 @@ impl Reader
     let mut code = try self.hex_quad
 
     if code >= 0xd800 && code <= 0xdbff then
-      fail self.problem "expected a low surrogate" if self.peek != Some '\\'
-      self.at += 1
-      fail self.problem "expected a low surrogate" if self.peek != Some 'u'
-      self.at += 1
+      fail self.problem "expected a low surrogate" if !(self.skip '\\' && self.skip 'u')
       let low = try self.hex_quad
       fail self.problem "expected a low surrogate" if low < 0xdc00 || low > 0xdfff
       code = 0x10000 + (code - 0xd800) * 1024 + (low - 0xdc00)
@@ -237,6 +353,8 @@ impl Reader
       | Ok c -> Ok c
       | Err _ -> Err (self.problem "unexpected low surrogate")
 
-let hex_digit (c: char) =
-  let place = "0123456789abcdef".chars.position (fun d -> d == c.lower)
-  place.map (fun i -> u32.truncate_from i)
+let hex_digit (byte: u8) : u32? =
+  match (char.from byte).lower with
+    | c when c.is_digit -> c.to_digit
+    | c when c >= 'a' && c <= 'f' -> Some (u32.from c - 87)
+    | _ -> None

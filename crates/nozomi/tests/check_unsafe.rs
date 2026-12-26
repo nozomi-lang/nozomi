@@ -72,7 +72,11 @@ fn it_finds_wrong_unsafe_code() {
 /// Loops that Miri needs minutes for, and how to make them shorter.
 const SHORTER: &[(&str, &str, &str)] = &[
     ("find_everywhere", ", 23, 24, 25, 31, 32, 33, 63, 64, 65, 79, 80, 81, 130, 200]", ", 33]"),
+    ("json_lengths", "0..140", "14..18"),
+    ("json_random_numbers", "0..3000", "0..60"),
     ("large_vector", "300_000", "200"),
+    ("map_few", "0..30", "0..12"),
+    ("map_few", "0..1000", "0..60"),
     ("map_gaps", "count * 250", "count * 3"),
     ("map_stress", "0..4000", "0..250"),
     ("parallel_iterator", "left: 10000", "left: 40"),

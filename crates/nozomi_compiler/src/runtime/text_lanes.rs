@@ -34,10 +34,25 @@ pub fn lanes_load<T, const N: usize>(items: &[u8], at: usize, place: &str) -> La
 pub fn lanes_equal<T: Copy, const N: usize>(a: Lanes<T, N>, b: Lanes<T, N>) -> Flags<N> {
     Flags(std::array::from_fn(|i| sixteen::equal(a.0[i], b.0[i])))
 }
+/// Only for bytes, without a sign.
+#[inline(always)]
+pub fn lanes_less<T: Copy, const N: usize>(a: Lanes<T, N>, b: Lanes<T, N>) -> Flags<N> {
+    Flags(std::array::from_fn(|i| sixteen::less(a.0[i], b.0[i])))
+}
+impl<const N: usize> std::ops::BitOr for Flags<N> {
+    type Output = Self;
+    #[inline(always)]
+    fn bitor(self, o: Self) -> Self { Flags(std::array::from_fn(|i| sixteen::or(self.0[i], o.0[i]))) }
+}
 impl<const N: usize> std::ops::BitAnd for Flags<N> {
     type Output = Self;
     #[inline(always)]
     fn bitand(self, o: Self) -> Self { Flags(std::array::from_fn(|i| sixteen::and(self.0[i], o.0[i]))) }
+}
+impl<const N: usize> std::ops::Not for Flags<N> {
+    type Output = Self;
+    #[inline(always)]
+    fn not(self) -> Self { Flags(std::array::from_fn(|i| sixteen::equal(self.0[i], sixteen::all(0)))) }
 }
 /// Is one of them true?
 #[inline(always)]
@@ -87,6 +102,10 @@ mod sixteen {
     #[inline(always)]
     pub fn and(a: Bytes, b: Bytes) -> Bytes { unsafe { vandq_u8(a, b) } }
     #[inline(always)]
+    pub fn or(a: Bytes, b: Bytes) -> Bytes { unsafe { vorrq_u8(a, b) } }
+    #[inline(always)]
+    pub fn less(a: Bytes, b: Bytes) -> Bytes { unsafe { vcltq_u8(a, b) } }
+    #[inline(always)]
     pub fn any([a, b, c, d]: [Bytes; 4]) -> bool {
         unsafe { vmaxvq_u8(vorrq_u8(vorrq_u8(a, b), vorrq_u8(c, d))) != 0 }
     }
@@ -115,6 +134,13 @@ mod sixteen {
     #[inline(always)]
     pub fn and(a: Bytes, b: Bytes) -> Bytes { unsafe { _mm_and_si128(a, b) } }
     #[inline(always)]
+    pub fn or(a: Bytes, b: Bytes) -> Bytes { unsafe { _mm_or_si128(a, b) } }
+    /// x86 only compares bytes with a sign, but it knows the larger one of two.
+    #[inline(always)]
+    pub fn less(a: Bytes, b: Bytes) -> Bytes {
+        unsafe { _mm_andnot_si128(_mm_cmpeq_epi8(_mm_max_epu8(a, b), a), _mm_set1_epi8(-1)) }
+    }
+    #[inline(always)]
     pub fn any([a, b, c, d]: [Bytes; 4]) -> bool {
         bits(unsafe { _mm_or_si128(_mm_or_si128(a, b), _mm_or_si128(c, d)) }) != 0
     }
@@ -137,6 +163,8 @@ mod sixteen {
 
     pub fn equal(a: Bytes, b: Bytes) -> Bytes { std::array::from_fn(|i| if a[i] == b[i] { 0xff } else { 0 }) }
     pub fn and(a: Bytes, b: Bytes) -> Bytes { std::array::from_fn(|i| a[i] & b[i]) }
+    pub fn or(a: Bytes, b: Bytes) -> Bytes { std::array::from_fn(|i| a[i] | b[i]) }
+    pub fn less(a: Bytes, b: Bytes) -> Bytes { std::array::from_fn(|i| if a[i] < b[i] { 0xff } else { 0 }) }
     pub fn any(all: [Bytes; 4]) -> bool { all.iter().flatten().any(|x| *x != 0) }
     pub fn first_eight(x: Bytes) -> u64 { u64::from_le_bytes(std::array::from_fn(|i| x[i])) }
     pub fn bits(x: Bytes) -> u64 { x.iter().rev().fold(0, |bits, x| bits << 1 | u64::from(x & 1)) }

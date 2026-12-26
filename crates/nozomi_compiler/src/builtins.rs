@@ -1004,12 +1004,13 @@ pub fn call<'a>(
             Ok(Value::option(as_str(&r, span)?.find(as_str(&a(0)?, span)?.as_str()).map(|i| Value::Int(i as i64))))
         }
         "str.get" => {
-            let (s, Value::Range(range)) = (as_str(&r, span)?, a(0)?) else {
+            let (Value::Str(s), Value::Range(range)) = (&r, a(0)?) else {
                 return err(span, "`get` on a String takes a range");
             };
             let (start, end) = (usize::try_from(range.0), usize::try_from(range.1));
-            let part = start.ok().zip(end.ok()).and_then(|(start, end)| s.get(start..end));
-            Ok(Value::option(part.map(Value::str)))
+            // The text can be long, so only the part is copied.
+            let part = start.ok().zip(end.ok()).and_then(|(start, end)| s.borrow().get(start..end).map(Value::str));
+            Ok(Value::option(part))
         }
         "String.from" => {
             let v = it.displayed(a(0)?, span)?;
