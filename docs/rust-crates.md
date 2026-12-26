@@ -61,7 +61,13 @@ These programs run in the crate tests. The versions are the ones tried.
 | rayon 1.12 | [Sum a Vector and call a function for each item](../tests/rust-crates/parallel.nz) |
 | itertools 0.14 | [Interleave two Vectors](../tests/rust-crates/interleave/main.nz) |
 
-In a generic Rust call such as `serde_json.to_string`, a Map becomes a
+Other examples tried include `rand` 0.9 (`random_range`), `chrono` 0.4
+(`Utc.now`), `uuid` 1.30 (`new_v4` with the `v4` feature), `walkdir` 2.5
+(iterating over paths), `indexmap` 2.15 (keys in insertion order), `base64`
+0.22 (`STANDARD.encode`) and `tempfile` 3.27 (write, seek and read). For the
+last one, import `Rust.std.io.Write`, `Read`, `Seek` and `SeekFrom`.
+
+In a generic Rust call such as `Rust.serde_json.to_string`, a Map becomes a
 `HashMap` and a Set becomes a `HashSet`. Their order can change. A Rust
 function that takes either of them by mutable reference is unsupported.
 
