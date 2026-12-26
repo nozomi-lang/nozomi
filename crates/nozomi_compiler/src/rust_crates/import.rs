@@ -81,6 +81,14 @@ pub struct Imported {
 /// of the type it is for.
 type Taken = HashMap<String, Vec<(Option<Id>, RustTy)>>;
 
+/// A module of a crate, and where its names are.
+#[derive(Clone)]
+pub struct RustModule {
+    pub path: Vec<String>,
+    docs: Rc<Docs>,
+    at: String,
+}
+
 struct Pending {
     name: String,
     docs: Rc<Docs>,
@@ -347,9 +355,8 @@ impl Importer {
                 (docs, at) = self.behind_star(&docs, &at).unwrap_or((docs, at));
             }
 
-            let kind = |id: Id| docs.declared(id).map(|d| d.kind.as_str()).unwrap_or("");
-            let mut ids = docs.at(&at).iter().copied();
-            let Some(id) = ids.clone().find(|id| kind(*id) != "macro").or(ids.next()) else {
+            let kind = |id: Id| docs.kind(id);
+            let Some(id) = docs.first_at(&at) else {
                 let near = docs.names_in(&inside).find(|n| n.eq_ignore_ascii_case(part));
                 return Err((format!("the Rust crate has no `{seen}`"), near.map(|n| format!("did you mean `{n}`?"))));
             };
@@ -367,14 +374,7 @@ impl Importer {
 
             let found = match kind(id) {
                 "module" => {
-                    // `std::rc` is a module of `alloc`, which may keep it in a
-                    // private one.
-                    if let Some(path) = docs.declared(id).filter(|d| !d.own).map(|d| d.path.clone()) {
-                        docs = self.docs(&path[0]).map_err(|e| (e, None))?;
-                        let public = docs.find(&path).and_then(|id| docs.public(id));
-                        at = public.map_or(path.join("::"), String::from);
-                    }
-
+                    (docs, at) = self.home(docs, id, at)?;
                     continue;
                 }
                 "function" => {
@@ -392,12 +392,7 @@ impl Importer {
                 }
                 "enum" => Found::Type(self.type_name(&docs, id).map_err(|why| (why, None))?),
                 "trait" => {
-                    let (docs, id) = self.origin(&docs, id).map_err(|why| (why, None))?;
-
-                    if !self.traits.iter().any(|t| t.id == id && t.docs.name == docs.name) {
-                        self.traits.push(Pending { name: seen.replace('.', "::"), docs, id, span: span.clone() });
-                    }
-
+                    self.add_trait(&docs, id, seen.replace('.', "::")).map_err(|why| (why, None))?;
                     Found::Type(full)
                 }
                 "macro" | "proc_macro" | "proc_attribute" | "proc_derive" => return refused("a macro"),
@@ -434,6 +429,94 @@ impl Importer {
         }
 
         Err((format!("`{seen}` is a whole module"), Some(format!("name something in it, as in `use Rust.{seen}.…`"))))
+    }
+
+    /// Where the names in a module are: `std::rc` is one of `alloc`, which may
+    /// keep it in a private one.
+    fn home(&mut self, docs: Rc<Docs>, module: Id, at: String) -> Result<(Rc<Docs>, String), Problem> {
+        let Some(path) = docs.declared(module).filter(|d| !d.own).map(|d| d.path.clone()) else {
+            return Ok((docs, at));
+        };
+        let docs = self.docs(&path[0]).map_err(|e| (e, None))?;
+        let public = docs.find(&path).and_then(|id| docs.public(id));
+        let at = public.map_or(path.join("::"), String::from);
+        Ok((docs, at))
+    }
+
+    /// The methods of this trait work from now on.
+    fn add_trait(&mut self, docs: &Rc<Docs>, id: Id, name: String) -> Result<(), String> {
+        let (docs, id) = self.origin(docs, id)?;
+
+        if !self.traits.iter().any(|t| t.id == id && t.docs.name == docs.name) {
+            self.traits.push(Pending { name, docs, id, span: self.span.clone() });
+        }
+
+        Ok(())
+    }
+
+    /// The module of `use Rust.rayon.prelude.*`, whose traits are all used then.
+    pub fn module(&mut self, path: &[String], span: &Span) -> Result<RustModule, Problem> {
+        self.span = span.clone();
+        let mut docs = self.listed(&path[0])?;
+        let mut at = path[0].clone();
+
+        for (i, part) in path.iter().enumerate().skip(1) {
+            at = format!("{at}::{part}");
+
+            if docs.at(&at).is_empty() {
+                (docs, at) = self.behind_star(&docs, &at).unwrap_or((docs, at));
+            }
+
+            let seen = path[..=i].join(".");
+            let id = docs.first_at(&at).ok_or_else(|| (format!("the Rust crate has no `{seen}`"), None))?;
+
+            if docs.kind(id) != "module" {
+                let message = format!("`Rust.{seen}` isn't a module, so `*` has nothing to take");
+                return Err((message, Some(format!("use it by its name: `use Rust.{seen}`"))));
+            }
+
+            (docs, at) = self.home(docs, id, at)?;
+        }
+
+        self.add_traits(&docs, &at, &path.join("::"), &mut HashSet::new());
+        Ok(RustModule { path: path.to_vec(), docs, at })
+    }
+
+    /// The traits at `at` in `docs`, which the program sees in `seen`.
+    fn add_traits(&mut self, docs: &Rc<Docs>, at: &str, seen: &str, done: &mut HashSet<String>) {
+        if !done.insert(at.to_string()) {
+            return;
+        }
+
+        let mut names: Vec<String> = docs.names_in(at).map(String::from).collect();
+        names.sort();
+
+        for name in names {
+            for &id in docs.at(&format!("{at}::{name}")) {
+                if docs.kind(id) == "trait" {
+                    // One that can't be used is as good as none.
+                    let _ = self.add_trait(docs, id, format!("{seen}::{name}"));
+                }
+            }
+        }
+
+        for (_, other) in docs.whole.iter().filter(|(path, _)| path == at) {
+            if let Ok(docs) = self.docs(other.split("::").next().unwrap_or_default()) {
+                self.add_traits(&docs, other, seen, done);
+            }
+        }
+    }
+
+    /// Does the module have something of this name that a program can use?
+    pub fn has(&mut self, module: &RustModule, name: &str) -> bool {
+        let at = format!("{}::{name}", module.at);
+        let is_item = |docs: &Docs, at: &str| {
+            docs.first_at(at).is_some_and(|id| {
+                !matches!(docs.kind(id), "module" | "macro" | "proc_macro" | "proc_attribute" | "proc_derive")
+            })
+        };
+
+        is_item(&module.docs, &at) || self.behind_star(&module.docs, &at).is_some_and(|(docs, at)| is_item(&docs, &at))
     }
 
     fn docs(&mut self, name: &str) -> Result<Rc<Docs>, String> {

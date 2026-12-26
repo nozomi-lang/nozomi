@@ -1,0 +1,7 @@
+error[unknown-name]: `Crate.Shapes.Square` isn't a module, so `*` has nothing to take
+error[unknown-name]: this program has no `Nope`
+error[unknown-name]: `*` takes the names of one crate
+error[unknown-name]: the module `Shapes` has no `Circle`
+error[duplicate-name]: `area` can be `Crate.Shapes.area` or `Crate.Vault.area`
+error[private]: `secret` is private to the module `Vault`
+error[syntax]: `vault.nzi` has to say which names it takes

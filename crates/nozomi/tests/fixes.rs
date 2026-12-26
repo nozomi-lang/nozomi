@@ -795,3 +795,14 @@ fn another_wrapping_method_has_no_fix() {
     assert!(is_good, "{out}{err}");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), own);
 }
+
+#[test]
+fn fix_removes_only_the_names_that_nothing_uses() {
+    let main = "use Nozomi.{Block, Deque, Heap, List}\nuse Nozomi.Texts.*\n\nlet main () =\n  let d: Deque<u32> = Deque.new\n  let l: List<u32> = List.new\n  print (d.len + l.len)\n";
+    let path = file("fix-several-names", main);
+    let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{out}{err}");
+    assert_eq!(out.lines().count(), 3, "{out}");
+    let fixed = std::fs::read_to_string(path).unwrap();
+    assert!(fixed.starts_with("use Nozomi.{Deque, List}\n\nlet main"), "{fixed}");
+}

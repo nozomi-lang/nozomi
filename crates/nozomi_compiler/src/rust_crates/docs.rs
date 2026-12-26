@@ -184,6 +184,14 @@ impl Docs {
     pub fn at(&self, path: &str) -> &[Id] {
         self.at.get(path).map(|v| v.as_slice()).unwrap_or_default()
     }
+    /// The one that a program can name, if there are a macro and something else.
+    pub fn first_at(&self, path: &str) -> Option<Id> {
+        let ids = self.at(path);
+        ids.iter().find(|id| self.kind(**id) != "macro").or(ids.first()).copied()
+    }
+    pub fn kind(&self, id: Id) -> &str {
+        self.declared(id).map(|d| d.kind.as_str()).unwrap_or("")
+    }
     /// What `items` or a module directly in this one is called like.
     pub fn names_in(&self, path: &str) -> impl Iterator<Item = &str> {
         let prefix = format!("{path}::");

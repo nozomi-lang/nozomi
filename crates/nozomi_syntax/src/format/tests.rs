@@ -1879,3 +1879,21 @@ fn braces_beside_parentheses_and_fields() {
 
     assert_eq!(format("let g ( { a } : P) = a\n"), "let g ({ a }: P) = a\n");
 }
+
+#[test]
+fn a_use_line_has_one_form() {
+    assert_becomes(&[
+        ("use   Crate.Shapes . { a,b , c }\n", "use Crate.Shapes.{a, b, c}\n"),
+        ("use Crate.Shapes.{ a, b, }\n", "use Crate.Shapes.{a, b}\n"),
+        ("use Crate.Shapes.{\n    a,\n  b\n}\n", "use Crate.Shapes.{a, b}\n"),
+        ("use Crate.Shapes.{ a, }\n", "use Crate.Shapes.a\n"),
+        ("use Crate.Shapes. *\n", "use Crate.Shapes.*\n"),
+        (
+            "use Crate.Shapes.{first_long_name, second_long_name, third_long_name, fourth_long_name}\n",
+            "use Crate.Shapes.{\n  first_long_name,\n  second_long_name,\n  third_long_name,\n  fourth_long_name,\n}\n",
+        ),
+    ]);
+
+    let source = "use Crate.Shapes.{\n  a, // the first\n  b,\n}\n";
+    assert_eq!(format(source), source);
+}

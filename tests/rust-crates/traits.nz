@@ -1,12 +1,6 @@
-use Rust.shapes.Bag
-use Rust.shapes.Ends
-use Rust.shapes.Pairs
-use Rust.shapes.Shape
-use Rust.shapes.Speak
-use Rust.shapes.labels
+use Rust.shapes.*
 use Rust.std.cell.RefCell
-use Rust.std.collections.BTreeMap
-use Rust.std.collections.HashSet
+use Rust.std.collections.{BTreeMap, HashSet}
 
 struct Card
   name: String

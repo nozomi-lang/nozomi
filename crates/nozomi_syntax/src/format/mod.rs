@@ -93,6 +93,7 @@ const PASSES: &[(&str, fn(&str) -> String)] = &[
     ("comma_spacing", comma_spacing),
     ("colon_spacing", colon_spacing),
     ("equals_spacing", equals_spacing),
+    ("use_braces", use_braces),
     ("brace_spacing", brace_spacing),
     ("dot_colon_spacing", dot_colon_spacing),
     ("keyword_spacing", keyword_spacing),

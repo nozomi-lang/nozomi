@@ -1,0 +1,13 @@
+mod Inner
+
+use Crate.Shapes.*
+
+const LIMIT: i64 = 10
+
+enum Color deriving Eq
+  | Red
+  | Blue
+
+let double (x: i64) = if is_big (Square { side: 1.0 }) then 0 else half (x * 4)
+let half (x: i64) = x / 2
+let is_big (s: &Square) = area s > 1.0

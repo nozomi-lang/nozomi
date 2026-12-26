@@ -4,5 +4,8 @@ use Rust.std.collections.HashMap
 use Rust.missing.Thing
 use Rust.std.fs
 use Rust.std.println
+use Rust.std.time.*
+use Rust.std.nope.*
+use Rust.std.time.Instant.*
 
-let main () = print "never"
+let main () = print "#{(Duration.from_secs 2).as_secs}"

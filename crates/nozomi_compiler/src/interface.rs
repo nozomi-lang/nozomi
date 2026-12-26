@@ -65,8 +65,8 @@ pub fn draft(source: &str, listed: &str, mut fields: MethodFields) -> String {
         let is_const = matches!(item, Stmt::Const { .. });
 
         let text = match item {
-            Stmt::Use { path, span } => {
-                uses.push((path, span));
+            Stmt::Use { names, .. } => {
+                uses.extend(names.iter().map(|n| &n.path));
                 continue;
             }
             Stmt::Trait(t) if is_listed(&t.name) => continue,
@@ -86,8 +86,8 @@ pub fn draft(source: &str, listed: &str, mut fields: MethodFields) -> String {
     }
 
     let words: Vec<&str> = out.split(|c: char| !c.is_alphanumeric() && c != '_').collect();
-    uses.retain(|(path, _)| path.last().is_some_and(|name| words.contains(&name.as_str())));
-    let mut uses: String = uses.iter().map(|(_, span)| format!("{}\n", d.text(span))).collect();
+    uses.retain(|path| path.last().is_some_and(|name| words.contains(&name.as_str())));
+    let mut uses: String = uses.iter().map(|path| format!("use {}\n", path.join("."))).collect();
 
     if !uses.is_empty() {
         uses.push('\n');

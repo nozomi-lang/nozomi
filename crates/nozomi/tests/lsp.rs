@@ -376,6 +376,35 @@ fn protocol_lifecycle_unknown_cancelled_and_chunked_framing() {
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
+/// In `use Crate.Helper.{double, half}`, and at a name that came with a `*`.
+#[test]
+fn definitions_of_several_used_names() {
+    let dir = workspace("several-names");
+    let main_path = dir.join("main.nz");
+    let helper_path = dir.join("helper.nz");
+    std::fs::write(&helper_path, "let double (n: u32) = n * 2\nlet half (n: u32) = n / 2\nlet one () : u32 = 1\n")
+        .unwrap();
+    let source = "mod Helper\n\nuse Crate.Helper.{double, half}\nuse Crate.Helper.*\n\nlet main () = print (double (half one))\n";
+    std::fs::write(&main_path, source).unwrap();
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let main_uri = path_to_uri(&main_path);
+    c.did_open(&main_uri, 1, source);
+    let _ = c.next_diagnostics_for(&main_uri);
+
+    // `Helper`, `half`, `Helper` before the `*`, and `one`.
+    for (line, column, found) in [(2, 12, 0), (2, 27, 1), (3, 12, 0), (5, 35, 2)] {
+        let answer = c.call("textDocument/definition", td_pos(&main_uri, line, column));
+        let place = answer.get("result").unwrap();
+        let at = place.get("uri").unwrap_or_else(|| panic!("nothing at {line}:{column}")).str().unwrap();
+        assert_eq!(at, path_to_uri(&helper_path), "{line}:{column}");
+        let start = place.get("range").unwrap().get("start").unwrap().get("line").unwrap();
+        assert_eq!(start.usize().unwrap(), found, "{line}:{column}");
+    }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
 #[test]
 fn hover_definition_std_and_doc_comments() {
     let dir = workspace("hover-def");

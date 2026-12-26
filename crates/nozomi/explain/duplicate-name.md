@@ -23,3 +23,10 @@ let main () = print "#{(Point { x: 1.0, y: 2.0 }).x}"
 
 A `let` in a function may use a name again: `let rows = rows.len` hides the old
 one.
+
+If two `use` lines with a `*` have the name, say which one you mean:
+
+```text
+use Rust.std.time.*
+use Rust.std.time.Duration
+```

@@ -31,7 +31,8 @@ pub use examples::has_examples;
 use crate::packages::{self, Packages};
 use crate::program::same_file;
 use crate::rust_crates::{
-    is_number, written_type, Crates, Derives, Found, Importer, Problem, RustFamily, INDEX, INDEX_MUT, NEG, NOT,
+    is_number, written_type, Crates, Derives, Found, Importer, Problem, RustFamily, RustModule, INDEX, INDEX_MUT, NEG,
+    NOT,
 };
 use nozomi_syntax::lexer::{lex, TokenKind};
 use std::collections::{HashMap, HashSet};
@@ -482,7 +483,7 @@ struct Module {
     /// Where its own `mod` files are.
     dir: PathBuf,
     items: Vec<Stmt>,
-    use_lines: Vec<(Vec<String>, Span)>,
+    use_lines: Vec<(Vec<UsedName>, Span)>,
     /// What it declares, by short name.
     declared: HashMap<String, Item>,
     mods: HashMap<String, usize>,
@@ -548,6 +549,24 @@ enum Target {
     Module(usize),
 }
 
+/// `use Crate.Order.*`
+struct Star {
+    /// `Crate.Order`
+    path: String,
+    from: Place,
+    span: Span,
+    is_used: bool,
+}
+
+/// What has names in it.
+#[derive(Clone)]
+enum Place {
+    Module(usize),
+    /// `Nozomi`, with a name for each module.
+    Library,
+    Rust(RustModule),
+}
+
 #[derive(Default)]
 struct Linker {
     sources: Sources,
@@ -586,8 +605,9 @@ struct Linker {
     // The module being resolved:
     at: usize,
     uses: HashMap<String, Target>,
-    /// Those that nothing has used yet, and their lines.
-    unused: HashMap<String, Span>,
+    /// Those that nothing has used yet, where they are, and what to remove.
+    unused: HashMap<String, (Span, Span)>,
+    stars: Vec<Star>,
     warnings: Vec<CheckError>,
     locals: Vec<HashSet<String>>,
 }
@@ -644,7 +664,7 @@ impl Linker {
         }
 
         let use_line =
-            |i: &Stmt| if let Stmt::Use { path, span } = i { Some((path.clone(), span.clone())) } else { None };
+            |i: &Stmt| if let Stmt::Use { names, span } = i { Some((names.clone(), span.clone())) } else { None };
         self.modules.push(Module {
             use_lines: items.iter().filter_map(use_line).collect(),
             name: name.to_string(),
@@ -863,9 +883,19 @@ impl Linker {
                     out.names.insert(name.clone());
                     moved.push(item);
                 }
-                Stmt::Use { ref path, ref span } => {
-                    let name = path.last().cloned().unwrap_or_default();
-                    out.shown.insert(name, (path.clone(), span.clone()));
+                Stmt::Use { ref names, .. } => {
+                    for UsedName { path, span } in names {
+                        let name = path.last().cloned().unwrap_or_default();
+
+                        if name == EVERYTHING {
+                            let help = "list them, as in `use Crate.Order.{Order, ship}`".to_string();
+                            let message = format!("`{file}` has to say which names it takes");
+                            self.error("syntax", span, message, Some(help));
+                        }
+
+                        out.shown.insert(name, (path.clone(), span.clone()));
+                    }
+
                     moved.push(item);
                 }
                 other => rest.push(other),
@@ -1116,17 +1146,21 @@ impl Linker {
     }
 
     /// Can the module being resolved use `name` from module `m`?
+    fn is_visible(&self, m: usize, name: &str) -> bool {
+        let is_listed = |l: &Listing| l.names.contains(name) && !(self.is_outside(m) && l.in_package.contains(name));
+        self.within(self.at, m) || self.modules[m].interface.as_ref().map_or(!self.is_outside(m), is_listed)
+    }
+
+    /// An error if it can't.
     fn visible(&mut self, m: usize, name: &str, span: &Span) {
-        if self.within(self.at, m) {
+        if self.is_visible(m, name) {
             return;
         }
 
-        let is_outside = self.is_outside(m);
         let module = &self.modules[m];
         let short = short_name(&module.name);
 
         let (message, help) = match &module.interface {
-            Some(l) if l.names.contains(name) && !(is_outside && l.in_package.contains(name)) => return,
             Some(l) if l.names.contains(name) => {
                 (format!("`{name}` is private to its package"), format!("`{}` lists it with `package val`", l.file))
             }
@@ -1134,11 +1168,10 @@ impl Linker {
                 format!("`{name}` is private to the {} `{short}`", if self.is_root(m) { "package" } else { "module" }),
                 format!("list it in `{}` to make it public", l.file),
             ),
-            None if is_outside => (
+            None => (
                 format!("`{name}` is private to its package"),
                 format!("other packages see what `{}.nzi` lists, and there is none", snake(short)),
             ),
-            None => return,
         };
 
         self.error("private", span, message, Some(help));
@@ -1437,7 +1470,8 @@ impl Linker {
         module.mods.get(name).map(|m| Target::Module(*m))
     }
 
-    fn global(&mut self, name: &str) -> Option<Target> {
+    /// What a name means that isn't a local one.
+    fn global(&mut self, name: &str, span: &Span) -> Option<Target> {
         // After `mod Order` and `use Crate.Order.Order`, `Order` is the type.
         if let Some(t) = self.uses.get(name) {
             self.unused.remove(name);
@@ -1448,28 +1482,90 @@ impl Linker {
             return Some(t);
         }
 
+        self.from_stars(name, span).or_else(|| self.from_library(name, span))
+    }
+
+    /// The library's names that need no `use`.
+    fn from_library(&mut self, name: &str, span: &Span) -> Option<Target> {
         if STD.iter().any(|s| s.0 == name && s.1) {
             let m = self.std(name)?;
             return Some(self.std_target(m, name));
         }
 
-        if let Some((_, module)) = STD_NAMES.iter().find(|n| n.0 == name) {
-            if !STD.iter().any(|s| s.0 == *module && s.1) {
-                let m = *self.loaded_std.get(module)?;
+        let (_, module) = STD_NAMES.iter().find(|n| n.0 == name)?;
 
-                if !matches!(self.uses.get(*module), Some(Target::Item(n, _)) if n == &self.modules[m].name) {
-                    return None;
-                }
+        if !STD.iter().any(|s| s.0 == *module && s.1) {
+            let used = self.uses.get(*module).cloned().or_else(|| self.from_stars(module, span));
+            let m = *self.loaded_std.get(module)?;
 
-                self.unused.remove(*module);
+            if !matches!(used, Some(Target::Item(n, _)) if n == self.modules[m].name) {
+                return None;
             }
 
-            let m = self.std(module)?;
-            return self.inside(m, name);
+            self.unused.remove(*module);
         }
 
-        None
+        let m = self.std(module)?;
+        self.inside(m, name)
     }
+
+    /// What the `use Crate.Order.*` lines say a name is. A file's own names and
+    /// those it uses one by one come before these.
+    fn from_stars(&mut self, name: &str, span: &Span) -> Option<Target> {
+        if self.stars.is_empty() || is_built_in(name) {
+            return None;
+        }
+
+        let mut found: Vec<(Target, String)> = Vec::new();
+
+        for i in 0..self.stars.len() {
+            let from = self.stars[i].from.clone();
+
+            if let Some(t) = self.from_place(&from, name, span) {
+                self.stars[i].is_used = true;
+                found.push((t, format!("{}.{name}", self.stars[i].path)));
+            }
+        }
+
+        let (first, path) = found.first().cloned()?;
+        self.uses.insert(name.to_string(), first.clone());
+
+        if let Some(t) = self.from_library(name, span) {
+            let module = STD_NAMES.iter().find(|n| n.0 == name).map(|n| format!("{}.", n.1)).unwrap_or_default();
+            found.push((t, format!("Nozomi.{module}{name}")));
+        }
+
+        if let Some((_, other)) = found.iter().find(|(t, _)| *t != first) {
+            let message = format!("`{name}` can be `{path}` or `{other}`");
+            let help = format!("say which one: add `use {path}` or `use {other}`");
+            self.error("duplicate-name", span, message, Some(help));
+        }
+
+        Some(first)
+    }
+
+    /// The public `name` in a place, if it has one.
+    fn from_place(&mut self, from: &Place, name: &str, span: &Span) -> Option<Target> {
+        match from {
+            Place::Library => {
+                STD.iter().find(|s| s.0 == name)?;
+                let m = self.std(name)?;
+                Some(self.std_target(m, name))
+            }
+            Place::Module(m) => {
+                let is_shown = self.modules[*m].interface.as_ref().is_some_and(|l| l.shown.contains_key(name));
+                let is_shown = is_shown && self.is_outside(*m) && self.is_root(*m);
+                let is_there = is_shown || self.inside(*m, name).is_some() && self.is_visible(*m, name);
+                is_there.then(|| self.step(*m, name, span)).flatten()
+            }
+            Place::Rust(module) => {
+                let is_there = self.importer()?.has(module, name);
+                let names: Vec<&str> = module.path.iter().map(String::as_str).chain([name]).collect();
+                is_there.then(|| self.rust_path(&names, span)).flatten().map(|(t, _)| t)
+            }
+        }
+    }
+
     fn is_local(&self, name: &str) -> bool {
         self.locals.iter().any(|s| s.contains(name))
     }
@@ -1482,7 +1578,7 @@ impl Linker {
             return Some((t, used + 1));
         }
 
-        let Some(mut t) = self.global(names[0]) else {
+        let Some(mut t) = self.global(names[0], span) else {
             self.suggest(names[0], span);
             return None;
         };
@@ -1632,6 +1728,16 @@ impl Linker {
 
     /// An unknown name that is a module somewhere: say how to reach it.
     fn suggest(&mut self, name: &str, span: &Span) {
+        // `use Crate.Order.*` leaves out what is private.
+        let hidden = self.stars.iter().find_map(|s| match s.from {
+            Place::Module(m) if self.inside(m, name).is_some() => Some(m),
+            _ => None,
+        });
+
+        if let Some(m) = hidden {
+            return self.visible(m, name, span);
+        }
+
         let is_it = |m: &&Module| !m.std() && !m.name.is_empty() && m.name.rsplit('.').next() == Some(name);
 
         let (line, help) = if let Some(m) = self.modules.iter().find(is_it) {
@@ -1835,7 +1941,70 @@ impl Linker {
         self.error("private", span, message, Some(help));
     }
 
-    fn use_line(&mut self, path: &[String], span: &Span) {
+    /// The place whose names `use Crate.Order.*` takes.
+    fn place(&mut self, path: &[String], span: &Span) -> Option<Place> {
+        match path {
+            [first] if first == "Crate" => return Some(Place::Module(self.root())),
+            [first] if first == "Nozomi" => return Some(Place::Library),
+            [first] if first == "Rust" => {
+                let help = "write `use Rust.regex.*` for what is in the crate `regex`".to_string();
+                self.error("unknown-name", span, "`*` takes the names of one crate".into(), Some(help));
+                return None;
+            }
+            [first] => {
+                if let Some(m) = self.package(first, span) {
+                    return Some(Place::Module(m));
+                }
+            }
+            [first, name] if first == "Nozomi" => {
+                if let Some(m) = self.std(name) {
+                    return Some(Place::Module(m));
+                }
+            }
+            [first, names @ ..] if first == "Rust" => {
+                return match self.importer()?.module(names, span) {
+                    Ok(module) => Some(Place::Rust(module)),
+                    Err(problem) => {
+                        self.rust_error(span, problem);
+                        None
+                    }
+                };
+            }
+            _ => {}
+        }
+
+        match self.used(path, span)? {
+            Target::Module(m) => Some(Place::Module(m)),
+            Target::Item(..) => {
+                let message = format!("`{}` isn't a module, so `*` has nothing to take", path.join("."));
+                let help = format!("use it by its name: `use {}`", path.join("."));
+                self.error("unknown-name", span, message, Some(help));
+                None
+            }
+        }
+    }
+
+    fn use_star(&mut self, path: &[String], span: &Span) {
+        let Some(from) = self.place(path, span) else { return };
+
+        if let Place::Module(m) = from {
+            let start = self.modules[m].range.start;
+            self.use_targets.push((span.clone(), UseTarget::Module(start..start)));
+        }
+
+        // Methods of the traits in a Rust module work after it.
+        let is_used = matches!(from, Place::Rust(_));
+        self.stars.push(Star { path: path.join("."), from, span: span.clone(), is_used });
+    }
+
+    /// `removed` is the text that goes if nothing uses the name.
+    fn use_line(&mut self, path: &[String], span: &Span, removed: Span) {
+        if let [path @ .., last] = path {
+            if last == EVERYTHING {
+                return self.use_star(path, span);
+            }
+        }
+
         let Some(target) = self.used(path, span) else { return };
         let last = path.last().expect("a name");
         let interface = self.modules[self.at].interface.as_ref();
@@ -1851,19 +2020,35 @@ impl Linker {
 
         // Methods of a Rust trait work after a `use` of it.
         if path[0] != "Rust" && !is_shown {
-            self.unused.insert(last.clone(), span.clone());
+            self.unused.insert(last.clone(), (span.clone(), removed));
         }
 
-        let use_target = match &target {
+        self.use_targets.push((span.clone(), self.use_target(&target)));
+        self.uses.insert(last.clone(), target);
+    }
+
+    /// An editor can go to the module of `use Crate.Order.{open, close}`.
+    fn group_target(&mut self, path: &[String], line: &Span) {
+        let text = self.sources.text(line);
+        let length = text.split('{').next().unwrap_or_default().trim_end_matches(['.', ' ']).len();
+        let span = line.start..line.start + length;
+
+        if path[0] != "Rust" && self.errors.is_empty() {
+            if let Some(Place::Module(m)) = self.place(path, &span) {
+                let start = self.modules[m].range.start;
+                self.use_targets.push((span, UseTarget::Module(start..start)));
+            }
+        }
+    }
+
+    fn use_target(&self, target: &Target) -> UseTarget {
+        match target {
             Target::Module(m) => {
                 let start = self.modules[*m].range.start;
                 UseTarget::Module(start..start)
             }
             Target::Item(full, _) => UseTarget::Item(full.clone()),
-        };
-
-        self.use_targets.push((span.clone(), use_target));
-        self.uses.insert(last.clone(), target);
+        }
     }
 
     // ------------------------------------------------------------- the walk
@@ -1871,24 +2056,17 @@ impl Linker {
     fn resolve_module(&mut self, at: usize) {
         self.at = at;
         self.uses.clear();
+        self.stars.clear();
         self.locals.clear();
         let mut items = std::mem::take(&mut self.modules[at].items);
         self.use_lines(at);
-        let scope_uses = self
-            .uses
-            .iter()
-            .map(|(k, t)| {
-                let target = match t {
-                    Target::Module(m) => {
-                        let start = self.modules[*m].range.start;
-                        UseTarget::Module(start..start)
-                    }
-                    Target::Item(full, _) => UseTarget::Item(full.clone()),
-                };
 
-                (k.clone(), target)
-            })
-            .collect();
+        for item in &mut items {
+            self.item(item);
+        }
+
+        // With those that a `*` gave, which are known now.
+        let scope_uses = self.uses.iter().map(|(name, target)| (name.clone(), self.use_target(target))).collect();
         let scope_mods = self.modules[at]
             .mods
             .iter()
@@ -1914,14 +2092,15 @@ impl Linker {
         let names = types.map(|(name, full, _)| (full, name.clone())).collect();
         self.names.0.push((module.range.clone(), names));
 
-        for item in &mut items {
-            self.item(item);
-        }
+        let unused = std::mem::take(&mut self.unused).into_iter();
+        let stars = std::mem::take(&mut self.stars).into_iter().filter(|s| !s.is_used);
+        let stars = stars.map(|s| (format!("{}.*", s.path), (s.span.clone(), self.sources.line_of(&s.span))));
 
-        for (name, span) in std::mem::take(&mut self.unused) {
+        for (name, (span, removed)) in unused.chain(stars).collect::<Vec<_>>() {
             let mut w = CheckError::new("unused-use", &span, format!("nothing uses `{name}`"));
-            w.help = Some("remove this line".into());
-            w.fix = Fix::replace(Applies::Machine, self.sources.line_of(&span), "");
+            let is_line = removed.start == span.start && self.sources.text(&span).starts_with("use ");
+            w.help = Some(if is_line { "remove this line" } else { "remove it from this line" }.into());
+            w.fix = Fix::replace(Applies::Machine, removed, "");
             self.warnings.push(w);
         }
 
@@ -1930,8 +2109,19 @@ impl Linker {
     }
 
     fn use_lines(&mut self, module: usize) {
-        for (path, span) in self.modules[module].use_lines.clone() {
-            self.use_line(&path, &span);
+        for (names, line) in self.modules[module].use_lines.clone() {
+            for (i, UsedName { path, span }) in names.iter().enumerate() {
+                let removed = match (names.get(i + 1), i.checked_sub(1)) {
+                    (Some(next), _) => span.start..next.span.start,
+                    (None, Some(before)) => names[before].span.end..span.end,
+                    (None, None) => self.sources.line_of(&line),
+                };
+                self.use_line(path, span, removed);
+            }
+
+            if let [UsedName { path, .. }, _, ..] = &names[..] {
+                self.group_target(&path[..path.len() - 1], &line);
+            }
         }
     }
 
@@ -2324,12 +2514,12 @@ impl Linker {
                 args.iter_mut().for_each(|p| self.pat(p));
 
                 if let Some((fields, _)) = record {
-                    self.struct_name(name);
+                    self.struct_name(name, &p.span);
                     fields.iter_mut().for_each(|(_, p)| self.pat(p));
                 }
             }
             PatKind::Struct { name, fields, .. } => {
-                self.struct_name(name);
+                self.struct_name(name, &p.span);
                 fields.iter_mut().for_each(|(_, p)| self.pat(p));
             }
             PatKind::Slice { before, rest, after } => {
@@ -2345,8 +2535,8 @@ impl Linker {
             }
         }
     }
-    fn struct_name(&mut self, name: &mut String) {
-        let target = match self.global(name) {
+    fn struct_name(&mut self, name: &mut String, span: &Span) {
+        let target = match self.global(name, span) {
             Some(Target::Module(m)) => self.main_type(m),
             other => other,
         };
@@ -2458,7 +2648,7 @@ impl Linker {
             | ExprKind::Todo => {}
             ExprKind::Str(parts) => self.parts(parts),
             ExprKind::Tagged { tag, parts } => {
-                if let Some(Target::Item(full, _)) = self.global(tag) {
+                if let Some(Target::Item(full, _)) = self.global(tag, &e.span) {
                     *tag = full;
                 }
 
@@ -2596,6 +2786,15 @@ fn is_taken(name: &str) -> bool {
         || matches!(name, "Box" | "Rc" | "Arc" | "Error" | "Range" | "Vec")
         || STD.iter().any(|s| s.0 == name)
 }
+
+/// A name of the language itself. No `use` line with a `*` gives it another
+/// meaning.
+fn is_built_in(name: &str) -> bool {
+    crate::builtins::is_builtin_type(name)
+        || crate::builtins::is_prelude_fn(name)
+        || matches!(name, "Box" | "Rc" | "Arc" | "Error" | "Range" | "Ordering" | "Some" | "None" | "Ok" | "Err")
+}
+
 /// A type's name, as the program writes it.
 pub fn written_name(full: &str) -> &str {
     let without_module = |name: &str| STD_NAMES.iter().any(|(n, module)| name == format!("{module}.{n}"));

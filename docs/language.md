@@ -701,6 +701,17 @@ let main () =
 8
 ```
 
+One `use` line can take several names, or all of them:
+
+```text
+use Crate.Shapes.{Square, double}
+use Crate.Shapes.*
+```
+
+A name that the file declares, or uses by itself, comes before one from a `*`. If
+two places have the name, the compiler asks which one you mean. The language's own
+names, such as `Vector`, always stay the same.
+
 Everything in it is public, unless there is a `shapes.nzi` with the public
 types: `val double : u32 -> u32`, and `struct Square` to hide its fields.
 `nozomi interface shapes.nz` prints a draft of it: remove what is private, and

@@ -8,6 +8,17 @@ use std::collections::{HashMap, HashSet};
 
 pub type Span = std::ops::Range<usize>;
 
+/// The last name of a `use` path that ends in `.*`.
+pub const EVERYTHING: &str = "*";
+
+/// `Crate.Order.ship`, the whole of it even where `ship` is one of several.
+#[derive(Debug, Clone)]
+pub struct UsedName {
+    pub path: Vec<String>,
+    /// The `use` line, or only the name if there are several.
+    pub span: Span,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct File {
     pub items: Vec<Stmt>,
@@ -316,9 +327,9 @@ pub enum Stmt {
         name: String,
         span: Span,
     },
-    /// `use Crate.Order.ship`
+    /// `use Crate.Order.ship`, or several names from one place
     Use {
-        path: Vec<String>,
+        names: Vec<UsedName>,
         span: Span,
     },
     /// Other `type`s, `extern`, attributes on their own, and `val` lines

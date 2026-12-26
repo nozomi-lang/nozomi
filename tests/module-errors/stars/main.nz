@@ -1,0 +1,14 @@
+mod Shapes
+mod Vault
+
+use Crate.Shapes.*
+use Crate.Vault.*
+use Crate.Shapes.Square.*
+use Crate.Nope.*
+use Rust.*
+use Crate.Shapes.{Circle, Square}
+
+let main () =
+  let safe = Safe.new
+  print "#{area (Square { side: 1.0 })} #{safe.coins}"
+  print (secret ())

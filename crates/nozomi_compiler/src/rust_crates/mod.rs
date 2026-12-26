@@ -11,7 +11,7 @@ mod docs;
 mod import;
 
 pub use cargo::{cache, find_manifest};
-pub use import::{written_type, Found, Importer, Problem};
+pub use import::{written_type, Found, Importer, Problem, RustModule};
 
 use crate::ast::{Expr, ExprKind, FnDef};
 use crate::core::Ty;

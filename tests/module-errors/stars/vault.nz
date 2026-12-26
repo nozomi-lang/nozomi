@@ -1,0 +1,10 @@
+use Crate.Shapes.*
+
+struct Safe
+  coins: u32
+
+impl Safe
+  let new () = Self { coins: 3 }
+
+let area (s: &Square) = s.side
+let secret () = 1.0

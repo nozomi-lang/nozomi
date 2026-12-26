@@ -1,0 +1,8 @@
+use Crate.Shapes.*
+
+struct Safe
+
+impl Safe
+  val new : () -> Self
+
+val area : &Square -> f64

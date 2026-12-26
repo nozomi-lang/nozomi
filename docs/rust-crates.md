@@ -38,8 +38,7 @@ A Rust trait brings its methods to Nozomi's own types: after
 With `rayon = "1"`, a Vector can give its items to a parallel iterator:
 
 ```fsharp
-use Rust.rayon.prelude.IntoParallelIterator
-use Rust.rayon.prelude.ParallelIterator
+use Rust.rayon.prelude.*
 
 let main () =
   let xs: Vector<i32> = [1, 2, 3]
@@ -88,8 +87,7 @@ A struct or an enum gets a Rust derive by its path. Here is JSON, with
 `serde = { version = "1", features = ["derive"] }` and `serde_json = "1"`:
 
 ```fsharp
-use Rust.serde_json.from_str
-use Rust.serde_json.to_string
+use Rust.serde_json.{from_str, to_string}
 
 struct User deriving Rust.serde.Serialize, Rust.serde.Deserialize
   name: String

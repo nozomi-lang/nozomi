@@ -1,0 +1,4 @@
+struct Square
+  side: f64
+
+let area (s: &Square) = s.side * s.side

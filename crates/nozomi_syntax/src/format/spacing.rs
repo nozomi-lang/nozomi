@@ -1,5 +1,6 @@
 //! The space around operators, commas, colons, braces and words.
 
+use super::view::View;
 use super::*;
 
 /// Pass 0: spacing around operators. Every `BinOp` and `AssignStmt` node's
@@ -439,13 +440,20 @@ pub(super) fn equals_spacing(source: &str) -> String {
 /// its break, and a gap holding a comment keeps its bytes (the comment is
 /// trivia, so the gap to the next real token crosses the newline and is
 /// left alone).
+///
+/// Nothing is around the names of a `use` line: `use Crate.Shop.{open, close}`.
 pub(super) fn brace_spacing(source: &str) -> String {
     let lexed = lex(source);
     let mut edits: Vec<(usize, usize, &'static str)> = Vec::new();
+    let mut is_use = false;
 
     for (index, token) in lexed.tokens.iter().enumerate() {
         if token.multiline || !matches!(token.kind, TokenKind::Punct(Punct::LBrace) | TokenKind::Punct(Punct::RBrace)) {
             continue;
+        }
+
+        if token.kind == TokenKind::Punct(Punct::LBrace) {
+            is_use = index > 0 && lexed.tokens[index - 1].kind == TokenKind::Punct(Punct::Dot);
         }
 
         if index > 0 {
@@ -460,7 +468,7 @@ pub(super) fn brace_spacing(source: &str) -> String {
                     // group's last token.
                     let opens = matches!(prev.kind, TokenKind::Punct(Punct::LParen | Punct::LBracket));
                     let is_inside = opens && token.kind == TokenKind::Punct(Punct::LBrace);
-                    edits.push((prev.range.end, token.range.start, if is_inside { "" } else { " " }));
+                    edits.push((prev.range.end, token.range.start, if is_inside || is_use { "" } else { " " }));
                 }
             }
         }
@@ -490,13 +498,55 @@ pub(super) fn brace_spacing(source: &str) -> String {
                 if gap.chars().all(|c| c == ' ' || c == '\t') {
                     // One space after a `{` and one space before a `}`
                     // (empty braces get one space too).
-                    edits.push((token.range.end, next.range.start, if is_type { "" } else { " " }));
+                    edits.push((token.range.end, next.range.start, if is_type || is_use { "" } else { " " }));
                 }
             }
         }
     }
 
     apply_edits(source, dedupe_by_range(edits))
+}
+
+/// Several names in a `use` line are on one line if they fit there, and otherwise
+/// each on its own. A single one has no braces.
+pub(super) fn use_braces(source: &str) -> String {
+    const WIDTH: usize = 80;
+    let view = View::new(source);
+    let mut edits = Vec::new();
+
+    for item in view.all(NodeKind::UseItem) {
+        let Some(&path) = view.kids(item).iter().find(|&&k| view.is(k, NodeKind::Path)) else { continue };
+        let parts = view.kids(path);
+        let tokens = view.tokens(&parts);
+        let Some((start, end)) = view.span(item) else { continue };
+
+        if source[start..end].contains("//") {
+            continue;
+        }
+
+        let open = tokens.iter().position(|t| *t == "{").unwrap_or(tokens.len());
+        let module = format!("use {}", tokens[..open].concat());
+
+        let names = match &tokens[open..] {
+            [] => String::new(),
+            [_, names @ .., "}"] => {
+                let names: Vec<&str> = names.iter().filter(|t| **t != ",").copied().collect();
+                let line = names.join(", ");
+                let width = module.len() + line.len() + 2;
+
+                match names[..] {
+                    [name] => name.to_string(),
+                    _ if width <= WIDTH => format!("{{{line}}}"),
+                    _ => format!("{{\n  {},\n}}", names.join(",\n  ")),
+                }
+            }
+            _ => continue,
+        };
+
+        edits.push((start, end, module + &names));
+    }
+
+    apply_edits(source, edits)
 }
 
 /// Pass 0: spacing around path separators and dots.

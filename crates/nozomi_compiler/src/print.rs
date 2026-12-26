@@ -62,7 +62,10 @@ pub fn stmt(s: &Stmt) -> String {
         Stmt::Type(_) => "(type)".into(),
         Stmt::Decl { kind, .. } => format!("({kind})"),
         Stmt::Mod { name, .. } => format!("(mod {name})"),
-        Stmt::Use { path, .. } => format!("(use {})", path.join(".")),
+        Stmt::Use { names, .. } => {
+            let paths: Vec<String> = names.iter().map(|n| n.path.join(".")).collect();
+            format!("(use {})", paths.join(" "))
+        }
         Stmt::Val(v) => format!("(val {}{} : {})", v.name, if v.default { " default" } else { "" }, v.params.len()),
         Stmt::Assign { target, op, value, .. } => {
             format!("({}= {} {})", op.map(|o| o.text()).unwrap_or(""), expr(target), expr(value))

@@ -1,6 +1,4 @@
-use Shop.Order
-use Shop.Pricing
-use Shop.greeting
+use Shop.*
 
 mod Limits
 mod Shop

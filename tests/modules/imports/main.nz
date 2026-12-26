@@ -1,0 +1,20 @@
+mod Shapes
+mod Tools
+
+use Crate.Shapes.{Square, area}
+use Crate.Tools.*
+use Nozomi.{Deque, Heap}
+
+/// The file's own `half` comes before the one of `Tools`.
+let half (x: i64) = x / 2 + 100
+
+let main () =
+  let square = Square { side: 2.0 }
+  print "#{area square} #{double LIMIT} #{half 4}"
+  let mut heap = Heap.new
+  heap.push LIMIT
+  let mut queue = Deque.new
+  queue.push_back LIMIT
+  print "#{heap.len + queue.len} #{Color.Red == .Red} #{Inner.name}"
+  let print_all (colors: &Vector<Color>) = colors.len
+  print (print_all [Color.Red, .Blue])

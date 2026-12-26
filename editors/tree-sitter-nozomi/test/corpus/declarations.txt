@@ -4,6 +4,8 @@ Modules and names
 
 mod Shapes
 use Crate.Shapes.Square
+use Crate.Shapes.{Circle, area}
+use Crate.Shapes.*
 extern import "zlib.h" as Zlib
 
 ---
@@ -14,6 +16,17 @@ extern import "zlib.h" as Zlib
   (use_declaration
     (path
       (type_identifier)
+      (type_identifier)
+      (type_identifier)))
+  (use_declaration
+    (path
+      (type_identifier)
+      (type_identifier)
+      (use_group
+        (type_identifier)
+        (identifier))))
+  (use_declaration
+    (path
       (type_identifier)
       (type_identifier)))
   (extern_declaration

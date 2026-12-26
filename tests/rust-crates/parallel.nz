@@ -1,5 +1,4 @@
-use Rust.rayon.prelude.IntoParallelIterator
-use Rust.rayon.prelude.ParallelIterator
+use Rust.rayon.prelude.*
 
 let main () =
   let xs: Vector<i32> = [1, 2, 3]

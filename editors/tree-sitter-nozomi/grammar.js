@@ -154,7 +154,17 @@ module.exports = grammar({
 
     _member_attributes: ($) => repeat1(seq($.attribute_item, $._newline)),
 
-    use_declaration: ($) => seq('use', field('path', $.path)),
+    use_declaration: ($) => seq('use', field('path', alias($._use_path, $.path))),
+
+    _use_path: ($) =>
+      seq(
+        $._name,
+        repeat(seq(touching('.'), $._name)),
+        optional(seq(touching('.'), choice($.use_group, token.immediate('*')))),
+      ),
+
+    // `use Crate.Shapes.{Square, area}`
+    use_group: ($) => seq(token.immediate('{'), $._name, repeat(seq(',', $._name)), optional(','), '}'),
 
     path: ($) => seq($._name, repeat(seq(touching('.'), $._name))),
 

@@ -206,6 +206,58 @@ impl Parser<'_> {
         })
     }
 
+    /// `Crate.Order`, `Crate.Order.{open, close}` or `Crate.Order.*`
+    fn use_path(&mut self) -> PResult<Vec<UsedName>> {
+        let start = self.peek().span.start;
+        let mut path = vec![self.ident()?];
+
+        while self.eat_p(Punct::Dot) {
+            if self.at_p(Punct::LBrace) {
+                return self.use_group(path);
+            }
+
+            if self.eat_p(Punct::Star) {
+                path.push(EVERYTHING.to_string());
+                break;
+            }
+
+            path.push(self.ident()?);
+        }
+
+        Ok(vec![UsedName { path, span: self.span_from(start) }])
+    }
+
+    /// `{open, close}`, from the module at `module`.
+    fn use_group(&mut self, module: Vec<String>) -> PResult<Vec<UsedName>> {
+        let mut names = Vec::new();
+        self.expect_p(Punct::LBrace)?;
+
+        while !self.at_p(Punct::RBrace) {
+            let span = self.peek().span.clone();
+            let name = self.ident()?;
+
+            if self.at_p(Punct::Dot) {
+                let message = format!("what is in `{name}` needs a `use` line of its own");
+                let help = format!("write `use {}.{name}.…`", module.join("."));
+                self.mistake(span, &message, &help, Vec::new());
+                return Err(());
+            }
+
+            names.push(UsedName { path: [&module[..], &[name]].concat(), span });
+
+            if !self.eat_p(Punct::Comma) {
+                break;
+            }
+        }
+
+        if names.is_empty() {
+            self.error_here("expected a name")?;
+        }
+
+        self.expect_p(Punct::RBrace)?;
+        Ok(names)
+    }
+
     pub(super) fn statement(&mut self) -> PResult<Stmt> {
         let start = self.peek().span.start;
         self.statement_at = self.pos;
@@ -217,19 +269,17 @@ impl Parser<'_> {
                 Ok(Stmt::Decl { kind: "attribute", span: self.span_from(start) })
             }
             K::Kw(Keyword::Use) => {
-                let path = self.node(NodeKind::UseItem, |p| {
+                let mut names = self.node(NodeKind::UseItem, |p| {
                     p.bump();
-                    p.node(NodeKind::Path, |p| {
-                        let mut path = vec![p.ident()?];
-
-                        while p.eat_p(Punct::Dot) {
-                            path.push(p.ident()?);
-                        }
-
-                        Ok(path)
-                    })
+                    p.node(NodeKind::Path, Self::use_path)
                 })?;
-                Ok(Stmt::Use { path, span: self.span_from(start) })
+                let span = self.span_from(start);
+
+                if let [only] = &mut names[..] {
+                    only.span = span.clone();
+                }
+
+                Ok(Stmt::Use { names, span })
             }
             K::Ident if self.text() == "mod" && self.peek_at(1).kind == K::Ident && !self.peek_at(1).first_on_line => {
                 self.bump();
