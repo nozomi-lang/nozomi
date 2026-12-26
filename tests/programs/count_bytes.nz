@@ -1,0 +1,72 @@
+/// Counting bytes, in blocks of 255 where a program is built, and `&&` and `||` that
+/// look at both sides only if nobody can tell.
+let by_hand (bytes: &Vector<u8>) (wanted: u8) =
+  let mut count: usize = 0
+  for byte in bytes
+    if byte == wanted then count += 1
+  count
+
+let around_a_block () =
+  for size in [0, 1, 254, 255, 256, 509, 510, 511, 1000]
+    let same: Vector<u8> = Vector.filled size 10
+    assert (same.filter (_ == 10) |> .count) == size
+    assert (same.filter (_ != 10) |> .count) == 0
+    let mixed = (0..size).map (fun i -> u8.truncate_from (i * 7 % 13))
+    assert (mixed.filter (_ == 10) |> .count) == by_hand mixed 10
+    assert (mixed.filter (_ < 5) |> .filter (_ > 2) |> .count) == by_hand mixed 3 + by_hand mixed 4
+
+let other_bytes () =
+  let signed: Vector<i8> = [-128, -1, 0, 1, 127]
+  print (signed.filter (_ < 0) |> .count)
+  let text = "one\ntwo\n\nthree"
+  print (text.bytes.filter (_ == 10) |> .count)
+  let bytes: Vector<u8> = [1, 2, 3, 4, 5, 6]
+  print (bytes[1..5].filter (_ % 2 == 0) |> .count)
+
+let in_order () =
+  let bytes: Vector<u8> = [3, 1, 2]
+  let mut seen: Vector<u8> = []
+  let look byte =
+    seen.push byte
+    byte > 1
+  let count = bytes.filter look |> .count
+  print "#{count} #{seen:?}"
+
+let count_words (bytes: &Vector<u8>) =
+  let mut count: usize = 0
+  let mut after_space = true
+
+  for byte in bytes
+    let is_space = byte == 32 || byte >= 9 && byte <= 13
+    if after_space && !is_space then count += 1
+    after_space = is_space
+
+  count
+
+let words () =
+  for text in ["", " ", "a", " a", "a ", "a b", "\t\na\r\n b\u{b}c\u{c}d  ", "é ü"]
+    assert count_words text.bytes == text.words.len
+  let long = "one  two\n".repeat 300
+  print (count_words long.bytes)
+
+let says (answer: bool) (name: &String) =
+  print name
+  answer
+
+/// The right side runs only if the left one doesn't decide.
+let only_if_needed (numbers: &Vector<u32>) (at: usize) (by: u32) =
+  let is_seven = at < numbers.len && numbers[at] == 7
+  let divides = by == 0 || 12 / by == 4
+  let is_long = by > 0 && by - 1 > 1
+  print "#{is_seven} #{divides} #{is_long}"
+
+let main () =
+  around_a_block
+  other_bytes
+  in_order
+  words
+  only_if_needed [5, 7] 1 3
+  only_if_needed [5, 7] 2 0
+  let yes = says false "left" && says true "never"
+  let no = says true "left" || says false "never"
+  print "#{yes} #{no}"

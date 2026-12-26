@@ -378,6 +378,17 @@ fn texts_write_and_lend_without_a_temporary_string() {
     assert!(!main.contains("string_with_capacity(") && !main.contains("string_clone("), "{main}");
 }
 
+/// Rust can only look at many bytes at a time if no byte decides what runs next.
+#[test]
+fn counting_bytes_has_no_jumps() {
+    let source = include_str!("../../../comparisons/tools/count.nz");
+    let rust = nozomi_compiler::build::to_rust("count.nz", source).map_err(show).unwrap().source;
+    let function = |name: &str| rust.split(name).nth(1).unwrap().split("\nfn ").next().unwrap();
+    let (lines, words) = (function("\nfn count_lines"), function("\nfn count_words"));
+    assert!(lines.contains("nz::items_count_bytes("), "{lines}");
+    assert!(!words.contains("&&") && !words.contains("||"), "{words}");
+}
+
 #[test]
 fn optional_pool_ids_use_four_bytes() {
     let source = include_str!("../../../tests/programs/pool.nz");

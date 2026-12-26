@@ -1032,6 +1032,11 @@ pub fn range_len<T: Int>(r: Range<T>, at: &str) -> usize {
 pub fn range_to_vector<T: Int>(r: &Range<T>) -> Vector<T> { r.iter().collect() }
 
 pub fn items_count(it: impl Iterator) -> usize { it.count() }
+/// Up to 255 of them can be counted in a byte, and Rust adds up many bytes at a time.
+pub fn items_count_bytes<T: Copy>(items: std::slice::Iter<T>, mut test: impl FnMut(T) -> bool) -> usize {
+    let parts = items.as_slice().chunks(255);
+    parts.map(|part| part.iter().map(|x| test(*x) as u8).sum::<u8>() as usize).sum()
+}
 pub fn items_sum<T: Num>(it: impl Iterator<Item = T>, at: &str) -> T { it.fold(T::zero(), |a, x| a.add(x, at)) }
 pub fn items_sum_fits<T: Num + Fits>(it: impl Iterator<Item = T>, at: &str) -> T { it.fold(T::zero(), |a, x| Fits::add(a, x, at)) }
 pub fn items_max<T: PartialOrd>(it: impl Iterator<Item = T>, at: &str) -> Option<T> {

@@ -2070,9 +2070,10 @@ impl{args} nz::Show for {name}{args} {{
                 put!(self, "{after}");
             }
             Kind::And(a, b) | Kind::Or(a, b) => {
+                let sign = if matches!(e.kind, Kind::And(..)) { "&" } else { "|" };
                 put!(self, "(");
                 self.expr(a);
-                put!(self, "{}", if matches!(e.kind, Kind::And(..)) { " && " } else { " || " });
+                put!(self, " {} ", sign.repeat(if is_quick_test(b) { 1 } else { 2 }));
                 self.expr(b);
                 put!(self, ")");
             }
@@ -2640,6 +2641,13 @@ impl{args} nz::Show for {name}{args} {{
                 put!(self, "{borrow}");
             }
             "index.inside" => self.expr(&xs[0]),
+            "items.count" if let Some((bytes, test)) = filtered_bytes(&xs[0]) => {
+                put!(self, "nz::items_count_bytes(");
+                self.method(bytes, ".iter()");
+                put!(self, ", ");
+                self.expr(test);
+                put!(self, ")");
+            }
             "items.owned" => self.method(&xs[0], ".into_iter()"),
             "items.copied" => self.method(&xs[0], ".iter().copied()"),
             "option.lent" => self.method(&xs[0], ".as_ref()"),
@@ -2770,6 +2778,30 @@ fn is_quiet(e: &Expr) -> bool {
         Kind::Arith(_, a, b, fits) => *fits && is_quiet(a) && is_quiet(b),
         Kind::Std("index.inside", xs) => is_quiet(&xs[0]),
         _ => false,
+    }
+}
+/// The bytes of a Vector and the test, if this keeps those that pass.
+fn filtered_bytes(e: &Expr) -> Option<(&Expr, &Expr)> {
+    let Kind::Std("steps.filter_copied", xs) = &e.kind else { return None };
+    let Kind::Std("items.copied", bytes) = &xs[0].kind else { return None };
+    let is_bytes = matches!(xs[0].ty.strip(), Ty::Vector(t) if matches!(**t, Ty::Int("u8" | "i8")));
+    is_bytes.then(|| (&bytes[0], &xs[1]))
+}
+/// Does this only compare names and numbers? Then Rust gets a `&` for a `&&`: to look at
+/// both sides is faster than to jump over one, and in a loop it lets Rust look at many
+/// items at a time.
+fn is_quick_test(e: &Expr) -> bool {
+    let is_simple = |x: &Expr| {
+        matches!(x.ty, Ty::Bool | Ty::Char | Ty::Int(_) | Ty::Float(_))
+            && matches!(x.kind, Kind::Local(_) | Kind::Bool(_) | Kind::Char(_) | Kind::Int(_) | Kind::Float(_))
+    };
+
+    match &e.kind {
+        Kind::And(a, b) | Kind::Or(a, b) => is_quick_test(a) && is_quick_test(b),
+        Kind::Not(x) => is_quick_test(x),
+        Kind::Compare(_, a, b) => [a, b].iter().all(|x| matches!(&x.kind, Kind::Ref(x) if is_simple(x))),
+        Kind::Copy(x) => is_simple(x),
+        _ => is_simple(e),
     }
 }
 /// Has `ranges.rs` shown that this index needs no check?
