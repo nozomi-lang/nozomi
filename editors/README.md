@@ -29,6 +29,9 @@ The file has only `let subtotal items =` and `let total =`. A type that the valu
 as in `let name = "Ada"`, isn't shown. While a program has errors, you see only the types that are
 certain, because what is borrowed isn't known yet.
 
+A name for a function has no type if the function may take or give a `&` that the server doesn't
+know, as in `let same = other`. Hover still shows what is known.
+
 VS Code shows them from the start, and `editor.inlayHints.enabled` turns them off. The other
 editors have a setting that turns them on, which is below.
 

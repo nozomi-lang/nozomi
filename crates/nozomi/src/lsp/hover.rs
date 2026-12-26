@@ -40,8 +40,8 @@ pub fn hover(
             let mut fmt = TypeFormatter::new(analysis, at_span.clone(), &[]);
 
             let ty_str = match ty {
-                Some(t) => fmt.format_ty_with_borrow(&t, borrow),
-                None => borrow.map(nozomi_compiler::print::ty).unwrap_or_else(|| "_".into()),
+                Some(t) => fmt.format_ty_with_borrow(&t, borrow.as_deref()),
+                None => borrow.as_deref().map(nozomi_compiler::print::ty).unwrap_or_else(|| "_".into()),
             };
 
             let kw = if mutable { "let mut " } else { "let " };

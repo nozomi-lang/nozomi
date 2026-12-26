@@ -11,6 +11,7 @@ use nozomi_compiler::link::{
 use nozomi_compiler::program::same_file;
 use nozomi_syntax::lexer::{lex, Keyword, TokenKind};
 use nozomi_syntax::parser::is_made_up;
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -26,7 +27,7 @@ pub enum Resolved<'a> {
         mutable: bool,
         def_span: Span,
         ty: Option<Ty>,
-        borrow: Option<&'a Type>,
+        borrow: Option<Cow<'a, Type>>,
         at_span: Span,
     },
     Const {
@@ -444,7 +445,7 @@ pub struct LocalEntry<'a> {
     pub mutable: bool,
     span: Span,
     pub ty: Option<Ty>,
-    pub written_ty: Option<&'a Type>,
+    pub written_ty: Option<Cow<'a, Type>>,
     pub fn_def: Option<&'a FnDef>,
 }
 
@@ -718,7 +719,7 @@ fn walk_fn<'a>(
                 let pty = param_tys.get(i).map(|fp| fp.ty.clone());
                 let borrow = p.ty.as_ref().or_else(|| analysis.borrows.get(&p.pat.span.start));
 
-                if let Some(res) = resolve_pat_at(analysis, idx, &p.pat, pty, borrow, global) {
+                if let Some(res) = resolve_pat_at(analysis, idx, &p.pat, pty, borrow.map(Cow::Borrowed), global) {
                     return Some(res);
                 }
             }
@@ -736,7 +737,7 @@ fn walk_fn<'a>(
             mutable: f.receiver == Some(Receiver::RefMut),
             span: find_self_span(&analysis.sources, &f.span),
             ty: self_ty,
-            written_ty: owner_ast_ty,
+            written_ty: owner_ast_ty.map(Cow::Borrowed),
             fn_def: None,
         });
     }
@@ -744,7 +745,7 @@ fn walk_fn<'a>(
     for (i, p) in f.params.iter().enumerate() {
         let pty = param_tys.get(i).map(|fp| fp.ty.clone());
         let borrow = p.ty.as_ref().or_else(|| analysis.borrows.get(&p.pat.span.start));
-        bind_pat(&analysis.sources, &p.pat, pty, borrow, &mut fn_scope);
+        bind_pat(&analysis.sources, &p.pat, pty, borrow.map(Cow::Borrowed), &mut fn_scope);
     }
 
     locals.push(fn_scope);
@@ -784,7 +785,8 @@ fn walk_stmts<'a>(
                 }
 
                 let vty = expr_type(analysis, value).cloned();
-                let borrow = ty.as_ref().or_else(|| analysis.borrows.get(&pat.span.start));
+                let written = ty.as_ref().or_else(|| analysis.borrows.get(&pat.span.start)).map(Cow::Borrowed);
+                let borrow = written.or_else(|| borrows_of_value(value, locals));
 
                 if contains(&pat.span, global) {
                     found = resolve_pat_at(analysis, idx, pat, vty, borrow, global);
@@ -847,7 +849,7 @@ fn walk_stmts<'a>(
                     mutable: false,
                     span: name_span,
                     ty: expr_type(analysis, value).cloned(),
-                    written_ty: ty.as_ref(),
+                    written_ty: ty.as_ref().map(Cow::Borrowed),
                     fn_def: None,
                 });
             }
@@ -983,7 +985,7 @@ fn walk_expr<'a>(
                     mutable: entry.mutable,
                     def_span: entry.span.clone(),
                     ty: expr_type(analysis, e).cloned().or_else(|| entry.ty.clone()),
-                    borrow: entry.written_ty,
+                    borrow: entry.written_ty.clone(),
                     at_span: e.span.clone(),
                 });
             }
@@ -1234,7 +1236,14 @@ fn walk_expr<'a>(
 
                 if !is_short && contains(&p.span, global) {
                     let pty = fn_params.get(i).map(|fp| fp.ty.clone());
-                    return resolve_pat_at(analysis, idx, p, pty, types.get(i).and_then(|t| t.as_ref()), global);
+                    return resolve_pat_at(
+                        analysis,
+                        idx,
+                        p,
+                        pty,
+                        types.get(i).and_then(|t| t.as_ref()).map(Cow::Borrowed),
+                        global,
+                    );
                 }
             }
 
@@ -1242,7 +1251,13 @@ fn walk_expr<'a>(
 
             for (i, p) in params.iter().enumerate() {
                 let pty = fn_params.get(i).map(|fp| fp.ty.clone());
-                bind_pat(&analysis.sources, p, pty, types.get(i).and_then(|t| t.as_ref()), locals.last_mut().unwrap());
+                bind_pat(
+                    &analysis.sources,
+                    p,
+                    pty,
+                    types.get(i).and_then(|t| t.as_ref()).map(Cow::Borrowed),
+                    locals.last_mut().unwrap(),
+                );
             }
 
             let res = walk_expr(analysis, idx, scope, file_range, file_text, offset, global, body, locals);
@@ -1559,6 +1574,17 @@ fn lookup_local<'a, 'b>(locals: &'b [Vec<LocalEntry<'a>>], name: &str) -> Option
     locals.iter().rev().flat_map(|s| s.iter().rev()).find(|e| e.name == name)
 }
 
+/// What a value that is a function says that it borrows. A name says what its own value does.
+fn borrows_of_value<'a>(value: &Expr, locals: &[Vec<LocalEntry<'a>>]) -> Option<Cow<'a, Type>> {
+    match &value.kind {
+        ExprKind::Name(name) => {
+            let written = lookup_local(locals, name)?.written_ty.clone();
+            written.filter(|t| matches!(**t, Type::Fn { .. }))
+        }
+        _ => borrows_of_closure(value).map(Cow::Owned),
+    }
+}
+
 /// The variable of `[first, rest @ ..]` or `… as name`.
 fn last_word(sources: &Sources, span: &Span, name: &str) -> Span {
     let text = sources.text(span);
@@ -1574,7 +1600,7 @@ fn bind_pat<'a>(
     sources: &Sources,
     p: &'a Pat,
     ty: Option<Ty>,
-    written: Option<&'a Type>,
+    written: Option<Cow<'a, Type>>,
     scope: &mut Vec<LocalEntry<'a>>,
 ) {
     match &p.kind {
@@ -1647,7 +1673,7 @@ fn bind_pat<'a>(
                 mutable: false,
                 span: last_word(sources, &p.span, name),
                 ty: ty.clone(),
-                written_ty: written,
+                written_ty: written.clone(),
                 fn_def: None,
             });
             bind_pat(sources, inner, ty, written, scope);
@@ -1666,7 +1692,7 @@ fn resolve_pat_at<'a>(
     idx: &SymbolIndex<'a>,
     p: &'a Pat,
     ty: Option<Ty>,
-    written: Option<&'a Type>,
+    written: Option<Cow<'a, Type>>,
     global: usize,
 ) -> Option<Resolved<'a>> {
     if !contains(&p.span, global) {
@@ -1771,7 +1797,7 @@ fn resolve_pat_at<'a>(
         }
         PatKind::Or(alts) => {
             let mut found =
-                alts.iter().find_map(|sub| resolve_pat_at(analysis, idx, sub, ty.clone(), written, global))?;
+                alts.iter().find_map(|sub| resolve_pat_at(analysis, idx, sub, ty.clone(), written.clone(), global))?;
 
             // `| .Left x | .Right x`: both are the same variable.
             if let Resolved::Local { name, def_span, .. } = &mut found {
@@ -2070,47 +2096,60 @@ impl<'a> TypeFormatter<'a> {
     }
 
     pub fn format_ty(&mut self, t: &Ty) -> String {
+        self.format_ty_with_borrow(t, None)
+    }
+
+    /// The type, with the borrows that `written` has. The one that was found has none.
+    pub fn format_ty_with_borrow(&mut self, t: &Ty, written: Option<&Type>) -> String {
+        if let Some(Type::Ref { mutable, inner }) = written {
+            let borrow = if *mutable { "&mut " } else { "&" };
+            return format!("{borrow}{}", self.part(t, Some(inner), Around::Borrow));
+        }
+
+        let is_one = |args: &[Ty]| args.len() == 1;
+
         match t {
             Ty::Var(v) => self.name_var(*v),
-            Ty::Con(n, args) if n == "Option" && args.len() == 1 => optional(&args[0], self.format_ty(&args[0])),
-            Ty::Con(n, args) if n == ASYNC && args.len() == 1 => format!("async {}", self.format_ty(&args[0])),
-            Ty::Con(n, args) if n == "MutPtr" && args.len() == 1 => format!("*mut {}", self.format_ty(&args[0])),
-            Ty::Con(n, args) if n == "ConstPtr" && args.len() == 1 => format!("*const {}", self.format_ty(&args[0])),
+            Ty::Con(n, args) if n == "Option" && is_one(args) => {
+                format!("{}?", self.part(&args[0], part_of(written, 0, 1), Around::Option))
+            }
+            Ty::Con(n, args) if n == ASYNC && is_one(args) => {
+                format!("async {}", self.part(&args[0], part_of(written, 0, 1), Around::Arrow))
+            }
+            Ty::Con(n, args) if n == "MutPtr" && is_one(args) => {
+                format!("*mut {}", self.part(&args[0], None, Around::Borrow))
+            }
+            Ty::Con(n, args) if n == "ConstPtr" && is_one(args) => {
+                format!("*const {}", self.part(&args[0], None, Around::Borrow))
+            }
             Ty::Con(n, args) => {
                 let short = self.short_type_name(n);
 
                 if args.is_empty() {
                     short
                 } else {
-                    let rendered: Vec<String> = args.iter().map(|a| self.format_ty(a)).collect();
-                    format!("{short}<{}>", rendered.join(", "))
+                    format!("{short}<{}>", self.parts(args, written).join(", "))
                 }
             }
-            Ty::Tuple(items) if items.is_empty() => "()".into(),
-            Ty::Tuple(items) => {
-                let rendered: Vec<String> = items.iter().map(|a| self.format_ty(a)).collect();
-                format!("({})", rendered.join(", "))
-            }
-            Ty::Fn(ps, r) => {
-                let mut parts: Vec<String> = ps
-                    .iter()
-                    .map(|p| {
-                        let s = match &p.ty {
-                            Ty::Fn(..) => format!("({})", self.format_ty(&p.ty)),
-                            _ => self.format_ty(&p.ty),
-                        };
+            Ty::Tuple(items) => format!("({})", self.parts(items, written).join(", ")),
+            Ty::Fn(params, result) => {
+                let count = params.len() + 1;
+                let mut parts = Vec::new();
 
-                        match &p.label {
-                            Some(l) => format!("~{l}:{s}"),
-                            None => s,
-                        }
-                    })
-                    .collect();
+                for (i, p) in params.iter().enumerate() {
+                    let ty = self.part(&p.ty, part_of(written, i, count), Around::Arrow);
+
+                    parts.push(match &p.label {
+                        Some(l) => format!("~{l}:{ty}"),
+                        None => ty,
+                    });
+                }
+
                 if parts.is_empty() {
                     parts.push("()".into());
                 }
 
-                parts.push(self.format_ty(r));
+                parts.push(self.part(result, part_of(written, params.len(), count), Around::Arrow));
                 parts.join(" -> ")
             }
             Ty::Param(p) => {
@@ -2120,57 +2159,27 @@ impl<'a> TypeFormatter<'a> {
         }
     }
 
-    pub fn format_ty_with_borrow(&mut self, t: &Ty, written: Option<&Type>) -> String {
-        match written {
-            Some(Type::Ref { mutable, inner }) => {
-                let inner_str = self.format_ty_with_borrow(t, Some(inner));
-                let is_open = inner_str.ends_with('?') || matches!(t, Ty::Fn(..));
-                let wrapped = if is_open { format!("({inner_str})") } else { inner_str };
-                format!("{}{wrapped}", if *mutable { "&mut " } else { "&" })
-            }
-            Some(Type::Path { args, .. }) => match t {
-                Ty::Con(n, items) if n == ASYNC && items.len() == 1 && args.len() == 1 => {
-                    format!("async {}", self.format_ty_with_borrow(&items[0], Some(&args[0])))
-                }
-                Ty::Con(n, items) if items.len() == args.len() && !args.is_empty() => {
-                    let short = self.short_type_name(n);
-                    let rendered: Vec<String> =
-                        items.iter().zip(args).map(|(it, wt)| self.format_ty_with_borrow(it, Some(wt))).collect();
-                    format!("{short}<{}>", rendered.join(", "))
-                }
-                _ => self.format_ty(t),
-            },
-            Some(Type::Option(inner)) => match t {
-                Ty::Con(n, items) if n == "Option" && items.len() == 1 => {
-                    optional(&items[0], self.format_ty_with_borrow(&items[0], Some(inner)))
-                }
-                _ => self.format_ty(t),
-            },
-            Some(Type::Tuple(ws)) => match t {
-                Ty::Tuple(items) if items.len() == ws.len() => {
-                    let rendered: Vec<String> =
-                        items.iter().zip(ws).map(|(it, wt)| self.format_ty_with_borrow(it, Some(wt))).collect();
-                    format!("({})", rendered.join(", "))
-                }
-                _ => self.format_ty(t),
-            },
-            Some(Type::Fn { params, ret }) => match t {
-                Ty::Fn(ps, r) if ps.len() == params.len() && !ps.is_empty() => {
-                    let shown = ps.iter().zip(params).map(|(p, written)| {
-                        let label = p.label.as_ref().map(|l| format!("~{l}:")).unwrap_or_default();
+    fn parts(&mut self, items: &[Ty], written: Option<&Type>) -> Vec<String> {
+        let count = items.len();
+        items.iter().enumerate().map(|(i, t)| self.format_ty_with_borrow(t, part_of(written, i, count))).collect()
+    }
 
-                        match self.format_ty_with_borrow(&p.ty, Some(written)) {
-                            ty if matches!(p.ty, Ty::Fn(..)) && !ty.starts_with('&') => format!("{label}({ty})"),
-                            ty => format!("{label}{ty}"),
-                        }
-                    });
-                    let mut parts: Vec<String> = shown.collect();
-                    parts.push(self.format_ty_with_borrow(r, Some(ret)));
-                    parts.join(" -> ")
-                }
-                _ => self.format_ty(t),
-            },
-            _ => self.format_ty(t),
+    /// A type inside another one, in parentheses if it needs them there.
+    fn part(&mut self, t: &Ty, written: Option<&Type>, around: Around) -> String {
+        let shown = self.format_ty_with_borrow(t, written);
+
+        let is_open = match t {
+            _ if matches!(written, Some(Type::Ref { .. })) => false,
+            Ty::Fn(..) => true,
+            Ty::Con(n, _) if n == ASYNC => around != Around::Arrow,
+            Ty::Con(n, _) if n == "Option" => around == Around::Borrow,
+            _ => false,
+        };
+
+        if is_open {
+            format!("({shown})")
+        } else {
+            shown
         }
     }
 
@@ -2188,11 +2197,42 @@ impl<'a> TypeFormatter<'a> {
     }
 }
 
-/// `T?`, and `(A -> B)?` for a function.
-fn optional(t: &Ty, shown: String) -> String {
-    match t {
-        Ty::Fn(..) if !shown.starts_with('&') => format!("({shown})?"),
-        _ => format!("{shown}?"),
+/// What a type is a part of: `&T`, `T?`, or `T -> T`.
+#[derive(Clone, Copy, PartialEq)]
+enum Around {
+    Borrow,
+    Option,
+    Arrow,
+}
+
+/// How part `i` of a type is written, if that has `count` parts too.
+fn part_of(written: Option<&Type>, i: usize, count: usize) -> Option<&Type> {
+    match written? {
+        Type::Path { args: parts, .. } | Type::Tuple(parts) if parts.len() == count => parts.get(i),
+        Type::Option(inner) if count == 1 => Some(inner),
+        Type::Fn { params, ret } if params.len() + 1 == count => params.get(i).or(Some(ret)),
+        _ => None,
+    }
+}
+
+/// What a `fun` says that it borrows.
+pub fn borrows_of_closure(value: &Expr) -> Option<Type> {
+    match &value.kind {
+        ExprKind::Closure { types, unit, body, .. } => {
+            let mut params: Vec<Type> = types.iter().map(|t| t.clone().unwrap_or(Type::Infer)).collect();
+
+            if *unit {
+                params.insert(0, Type::Infer);
+            }
+
+            Some(Type::Fn { params, ret: Box::new(borrows_of_closure(body).unwrap_or(Type::Infer)) })
+        }
+        ExprKind::Block(stmts) => match stmts.last() {
+            Some(Stmt::Expr(e)) => borrows_of_closure(e),
+            _ => None,
+        },
+        ExprKind::Move(value) => borrows_of_closure(value),
+        _ => None,
     }
 }
 
@@ -2235,15 +2275,7 @@ pub fn format_fn_val(analysis: &Analysis, f: &FnDef, owner: Option<&str>) -> Str
         let borrow = p.ty.as_ref().or_else(|| analysis.borrows.get(&p.pat.span.start));
 
         let ty_str = match param_tys.and_then(|ps| ps.get(i)) {
-            Some(fp) => {
-                let s = fmt.format_ty_with_borrow(&fp.ty, borrow);
-
-                if matches!(fp.ty, Ty::Fn(..)) && !s.starts_with('(') {
-                    format!("({s})")
-                } else {
-                    s
-                }
-            }
+            Some(fp) => fmt.part(&fp.ty, borrow, Around::Arrow),
             None => p.ty.as_ref().map(nozomi_compiler::print::ty).unwrap_or_else(|| "_".into()),
         };
 
@@ -2260,10 +2292,11 @@ pub fn format_fn_val(analysis: &Analysis, f: &FnDef, owner: Option<&str>) -> Str
         parts.push("()".into());
     }
 
-    let ret_borrow = f.ret.as_ref().or_else(|| analysis.borrows.get(&f.span.start));
+    let of_closure = borrows_of_closure(&f.body);
+    let ret_borrow = f.ret.as_ref().or_else(|| analysis.borrows.get(&f.span.start)).or(of_closure.as_ref());
 
     let mut ret_str = match ret_ty {
-        Some(r) => fmt.format_ty_with_borrow(r, ret_borrow),
+        Some(r) => fmt.part(r, ret_borrow, Around::Arrow),
         None => f.ret.as_ref().map(nozomi_compiler::print::ty).unwrap_or_else(|| "_".into()),
     };
 

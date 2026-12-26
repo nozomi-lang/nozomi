@@ -291,7 +291,7 @@ impl<'a> Finder<'a> {
         for l in locals.iter().filter(|l| !is_made_up(l.name) && !is_cursor(l.name)) {
             let (kind, detail) = match l.fn_def {
                 Some(f) => (FUNCTION, Some(format_fn_val(self.analysis, f, None))),
-                None => (VARIABLE, l.ty.as_ref().map(|t| self.show(t, l.written_ty))),
+                None => (VARIABLE, l.ty.as_ref().map(|t| self.show(t, l.written_ty.as_deref()))),
             };
 
             items.push(Item { detail, ..self.simple(l.name, kind, 1) });

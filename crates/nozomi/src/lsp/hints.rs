@@ -3,7 +3,9 @@
 //!
 //! They come from the check that also made the errors, so a request checks nothing.
 
-use crate::lsp::nav::{expr_type, find_source_file, SymbolIndex, TypeFormatter};
+use crate::lsp::nav::{
+    borrows_of_closure, expr_type, find_source_file, resolve_at, Resolved, SymbolIndex, TypeFormatter,
+};
 use crate::lsp::position::{LineIndex, LspRange, PositionEncoding};
 use crate::lsp::std_cache::StdCache;
 use nozomi_compiler::annotate::{self, Edit};
@@ -11,6 +13,7 @@ use nozomi_compiler::ast::*;
 use nozomi_compiler::build::Analysis;
 use nozomi_compiler::check::Ty;
 use nozomi_compiler::json::Json;
+use nozomi_syntax::parser::is_made_up;
 use std::path::Path;
 
 /// The hints in `range` of a file, of which the editor has the text `open`.
@@ -24,6 +27,10 @@ pub fn hints(
 ) -> Option<Json> {
     let (file, text) = find_source_file(analysis, doc_path, std_cache)?;
 
+    if range.end < range.start {
+        return Some(Json::Array(Vec::new()));
+    }
+
     // After a newer edit, the places would be wrong. The editor asks again.
     if open.is_some_and(|open| open != text) {
         return None;
@@ -33,6 +40,8 @@ pub fn hints(
     let mut hints = Hints {
         analysis,
         symbols: SymbolIndex::build(&analysis.file),
+        doc_path,
+        std_cache,
         asked: lines.range_to_span(&range, encoding),
         text,
         file,
@@ -77,6 +86,8 @@ pub fn hints(
 struct Hints<'a> {
     analysis: &'a Analysis,
     symbols: SymbolIndex<'a>,
+    doc_path: &'a Path,
+    std_cache: &'a StdCache,
     /// The part of `text` that the editor shows.
     asked: Span,
     text: &'a str,
@@ -174,7 +185,7 @@ impl<'a> Hints<'a> {
     }
 
     fn param(&mut self, p: &Param, ty: &Ty, names: &mut TypeFormatter) {
-        if p.ty.is_some() || !self.has_borrows || !names.is_known(ty) {
+        if p.ty.is_some() || !self.has_borrows || !takes_values(ty) || !names.is_known(ty) {
             return;
         }
 
@@ -183,12 +194,16 @@ impl<'a> Hints<'a> {
 
         let edit = match p.label {
             Some(_) => annotate::label(self.text, at, &ty),
-            None => annotate::parameter(self.text, at, &ty),
+            // `&x` becomes `(&x: &T)`: a hint can't take the `&` away.
+            None => annotate::parameter(self.text, at, &ty).map(|(at, new)| match at.is_empty() {
+                true => (at, new),
+                false => (at.clone(), format!("({}: {ty})", &self.text[at])),
+            }),
         };
         edit.into_iter().for_each(|edit| self.show(edit));
     }
 
-    fn result(&mut self, f: &FnDef, at: Span, ty: &Ty, of: Option<&ImplDef>, names: &mut TypeFormatter) {
+    fn result(&mut self, f: &'a FnDef, at: Span, ty: &Ty, of: Option<&ImplDef>, names: &mut TypeFormatter) {
         let ty = match ty {
             Ty::Con(n, awaited) if f.is_async && n == ASYNC => &awaited[0],
             ty => ty,
@@ -200,7 +215,13 @@ impl<'a> Hints<'a> {
             return;
         }
 
-        let ty = names.format_ty_with_borrow(ty, of.and_then(|of| self.promised(f, of)).as_ref());
+        let promised = of.and_then(|of| self.promised(f, of));
+
+        if promised.is_none() && !self.says_borrows(ty, &f.body, false) {
+            return;
+        }
+
+        let ty = names.format_ty_with_borrow(ty, promised.or_else(|| borrows_of_closure(&f.body)).as_ref());
         let end = self.here(&f.body.span).and_then(|body| annotate::header_end(self.text, at.start, body.start));
         end.into_iter().for_each(|end| self.show((end..end, format!(" : {ty}"))));
     }
@@ -231,34 +252,104 @@ impl<'a> Hints<'a> {
     }
 
     /// The type of a name for `value`, if that is known and the value doesn't say it.
-    fn type_of(&self, value: &Expr, at: &Span, names: &mut TypeFormatter) -> Option<String> {
+    fn type_of(&self, value: &'a Expr, at: &Span, names: &mut TypeFormatter) -> Option<String> {
         let ty = expr_type(self.analysis, value).filter(|ty| names.is_known(ty))?;
 
-        if is_select(value) || self.is_cut_off(&value.span) || !self.has_borrows && !self.is_owned(ty, value) {
+        if is_select(value) || self.is_cut_off(&value.span) || !self.says_borrows(ty, value, false) {
             return None;
         }
 
-        let of_closure = match &value.kind {
-            ExprKind::Closure { types, .. } => Some(Type::Fn {
-                params: types.iter().map(|t| t.clone().unwrap_or(Type::Infer)).collect(),
-                ret: Box::new(Type::Infer),
-            }),
-            _ => None,
-        };
+        // `let r = &n` is a `&u32`, which only a program without errors knows.
+        if !self.has_borrows && !has_function(ty) && !(is_copied(ty) && self.is_new(value)) {
+            return None;
+        }
+
+        let of_closure = borrows_of_closure(value);
         let shown = names.format_ty_with_borrow(ty, of_closure.as_ref().or(self.analysis.borrows.get(&at.start)));
         (!self.says_type(value, &shown)).then_some(shown)
     }
 
-    /// Is this surely no borrow, in a program with errors?
-    fn is_owned(&self, ty: &Ty, value: &Expr) -> bool {
-        let is_copied = match ty {
-            // `u32`, `bool`, and not `async T`.
-            Ty::Con(name, of) => of.is_empty() && name.starts_with(|c: char| c.is_ascii_lowercase()),
-            Ty::Tuple(items) => items.iter().all(|item| self.is_owned(item, value)),
-            Ty::Fn(..) => true,
-            _ => false,
+    /// Nothing keeps what a function borrows, so that can only be seen in the code that makes it.
+    /// In a list, an Option or a tuple, only functions that borrow nothing are known.
+    fn says_borrows(&self, ty: &Ty, value: &'a Expr, is_inside: bool) -> bool {
+        if !has_function(ty) {
+            return true;
+        }
+
+        match (&value.kind, ty) {
+            (ExprKind::Move(value), _) => self.says_borrows(ty, value, is_inside),
+            (ExprKind::Block(stmts), _) => match stmts.last() {
+                Some(Stmt::Expr(value)) => self.says_borrows(ty, value, is_inside),
+                _ => false,
+            },
+            (ExprKind::Closure { types, unit, body, .. }, Ty::Fn(params, result)) => {
+                let params = &params[usize::from(*unit).min(params.len())..];
+                let is_said = types.iter().zip(params).all(|(written, p)| match written {
+                    Some(ty) => !is_inside || !has_borrow(ty),
+                    None => takes_values(&p.ty),
+                });
+                let is_new = self.has_borrows || has_function(result) || is_copied(result) && self.is_new(body);
+                is_said && is_new && self.says_borrows(result, body, is_inside)
+            }
+            (ExprKind::Array(items), Ty::Con(_, of)) if of.len() == 1 => {
+                items.iter().all(|item| self.says_borrows(&of[0], item, true))
+            }
+            (ExprKind::Tuple(items), Ty::Tuple(of)) => {
+                items.iter().zip(of).all(|(item, ty)| self.says_borrows(ty, item, true))
+            }
+            (ExprKind::Call(f, args), Ty::Con(name, of)) if name == "Option" && is_name(f, "Some") => {
+                args.iter().all(|arg| self.says_borrows(&of[0], &arg.value, true))
+            }
+            (ExprKind::Name(name), Ty::Fn(..)) => !is_made_up(name) && self.is_function_without_borrows(value),
+            _ => is_name(value, "None"),
+        }
+    }
+
+    fn is_function_without_borrows(&self, name: &Expr) -> bool {
+        let at = self.here(&name.span).map(|at| at.end);
+        let found = at.and_then(|at| resolve_at(self.analysis, &self.symbols, self.doc_path, at, self.std_cache));
+        let Some(Resolved::Fn { def, .. }) = found else { return false };
+
+        let borrows_nothing = |p: &Param| match p.ty.as_ref().or(self.analysis.borrows.get(&p.pat.span.start)) {
+            Some(ty) => !has_borrow(ty),
+            None => self.has_borrows,
         };
-        is_copied && !self.analysis.sources.text(&value.span).contains("&mut")
+        let gives_function = match self.analysis.fn_types.get(&def.span) {
+            Some(Ty::Fn(_, result)) => has_function(result),
+            _ => true,
+        };
+        !gives_function
+            && def.receiver.is_none()
+            && def.params.iter().all(borrows_nothing)
+            && !def.ret.as_ref().is_some_and(has_borrow)
+    }
+
+    /// Is this a new number, and surely not the place of one?
+    fn is_new(&self, value: &'a Expr) -> bool {
+        let is_chosen = matches!(
+            value.kind,
+            ExprKind::Block(_) | ExprKind::If { .. } | ExprKind::IfLet { .. } | ExprKind::Match { .. }
+        );
+        let gives_place = |written: &Option<&Type>| matches!(written, Some(Type::Ref { .. }));
+        !is_chosen
+            && !self.analysis.sources.text(&value.span).contains('&')
+            && !self.results_of(value).iter().any(gives_place)
+    }
+
+    /// The results, as they are written, of all functions with the name of the one that this calls.
+    fn results_of(&self, value: &'a Expr) -> Vec<Option<&'a Type>> {
+        let name = match &value.kind {
+            ExprKind::Call(f, _) | ExprKind::Binary(BinOp::Pipe, _, f) => return self.results_of(f),
+            ExprKind::Name(name) | ExprKind::Field(_, name) => name.as_str(),
+            _ => return Vec::new(),
+        };
+        let free = self.symbols.free_fns.get(name).copied();
+        let methods = self.symbols.methods.values().flatten().map(|m| m.0).filter(|f| f.name == name);
+        let vals = self.symbols.traits.values().flat_map(|t| &t.items).filter_map(|i| match i {
+            Stmt::Val(v) if v.name == name => Some(Some(&v.ret)),
+            _ => None,
+        });
+        free.into_iter().chain(methods).map(|f| f.ret.as_ref()).chain(vals).collect()
     }
 
     fn says_type(&self, value: &Expr, ty: &str) -> bool {
@@ -375,6 +466,40 @@ impl<'a> Hints<'a> {
             | ExprKind::End
             | ExprKind::Todo => {}
         }
+    }
+}
+
+fn is_name(value: &Expr, name: &str) -> bool {
+    matches!(&value.kind, ExprKind::Name(n) if n == name)
+}
+
+fn has_borrow(ty: &Type) -> bool {
+    nozomi_compiler::print::ty(ty).contains('&')
+}
+
+fn has_function(ty: &Ty) -> bool {
+    match ty {
+        Ty::Fn(..) => true,
+        Ty::Con(_, items) | Ty::Tuple(items) => items.iter().any(has_function),
+        _ => false,
+    }
+}
+
+/// A parameter without a type is a value, and if it is a function, it takes values. What a
+/// function deeper in it borrows isn't known.
+fn takes_values(ty: &Ty) -> bool {
+    match ty {
+        Ty::Fn(params, result) => !params.iter().any(|p| has_function(&p.ty)) && !has_function(result),
+        _ => !has_function(ty),
+    }
+}
+
+/// Is this a number, `bool`, `char` or `()`?
+fn is_copied(ty: &Ty) -> bool {
+    match ty {
+        Ty::Con(name, of) => of.is_empty() && name.starts_with(|c: char| c.is_ascii_lowercase()),
+        Ty::Tuple(items) => items.is_empty(),
+        _ => false,
     }
 }
 
