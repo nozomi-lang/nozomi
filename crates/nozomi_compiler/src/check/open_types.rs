@@ -130,6 +130,16 @@ impl Checker<'_> {
         }
     }
 
+    /// The last place is a name for this value: a `fun` says in its parameters
+    /// what it borrows.
+    pub(super) fn note_borrows_of(&mut self, value: &Expr) {
+        let ExprKind::Closure { types, .. } = &value.kind else { return };
+        if let Some(open) = self.open.as_mut().and_then(|all| all.last_mut()) {
+            let params = types.iter().map(|t| t.clone().unwrap_or(Type::Infer)).collect();
+            open.written = Some(Type::Fn { params, ret: Box::new(Type::Infer) });
+        }
+    }
+
     /// The type with the borrows that the written one has. The rest of it can
     /// differ: `Self`, or another name for a type.
     fn with_borrows(&self, ty: Ty, written: &Type) -> Ty {
@@ -149,6 +159,11 @@ impl Checker<'_> {
             (Ty::Con(n, items), Type::Path { args, .. }) if items.len() == args.len() => Ty::Con(n, all(items, args)),
             (Ty::Con(n, items), Type::Option(t)) if n == "Option" => Ty::Con(n, all(items, std::slice::from_ref(t))),
             (Ty::Tuple(items), Type::Tuple(written)) => Ty::Tuple(all(items, written)),
+            (Ty::Fn(params, result), Type::Fn { params: written, ret }) if params.len() == written.len() => {
+                let borrow = |(p, w): (FnParam, &Type)| FnParam { ty: self.with_borrows(p.ty, w), ..p };
+                let params = params.into_iter().zip(written).map(borrow).collect();
+                Ty::Fn(params, Box::new(self.with_borrows(*result, ret)))
+            }
             (ty, _) => ty,
         }
     }

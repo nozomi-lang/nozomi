@@ -26,7 +26,16 @@ let changed () =
   numbers.clear
   print "#{last:?}"
 
+/// The type of the name can say that it gives a borrow back.
+let given_back () =
+  let same: &String -> &String = fun w -> w
+  let text = "same"
+  let again = same text
+  drop text
+  print again
+
 let main () =
   kept
   kept_by_another
   changed
+  given_back

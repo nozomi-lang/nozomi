@@ -15,10 +15,10 @@ impl<'a> Lowerer<'a> {
                 let t = self.with_borrows(inner, t);
                 self.lent(t)
             }
-            (Type::Fn { params, ret }, Ty::Stored(f)) => {
-                let Ty::Fn(ps, r) = *f else { unreachable!() };
+            (Type::Fn { .. }, Ty::Stored(f)) => self.with_borrows(written, *f).stored(),
+            (Type::Fn { params, ret }, Ty::Fn(ps, r)) => {
                 let ps = params.iter().zip(ps).map(|(p, t)| self.with_borrows(p, t)).collect();
-                Ty::Fn(ps, bx(self.with_borrows(ret, *r))).stored()
+                Ty::Fn(ps, bx(self.with_borrows(ret, *r)))
             }
             (Type::Option(t), Ty::Option(ty)) => Ty::Option(bx(self.with_borrows(t, *ty))),
             (Type::Array { elem, .. } | Type::Slice(elem), Ty::Vector(ty)) => {

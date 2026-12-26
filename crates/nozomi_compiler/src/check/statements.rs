@@ -36,6 +36,7 @@ impl<'a> Checker<'a> {
                 // `_ = f x` has no place for a type.
                 if span.start < pat.span.start {
                     self.note_open(Place::Name, &pat.span, &vt);
+                    self.note_borrows_of(value);
                 }
                 let mut binds = Vec::new();
                 self.pat(pat, &vt, &mut binds);
