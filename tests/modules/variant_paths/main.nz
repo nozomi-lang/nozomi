@@ -1,0 +1,6 @@
+mod Shapes
+
+let main () =
+  let square = Shapes.Square { side: 4 }
+  let Shapes.Shape.Box { width, height } = Shapes.Shape.Box { width: 2, height: square.side }
+  print (width * height)

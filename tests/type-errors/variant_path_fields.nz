@@ -1,0 +1,11 @@
+enum Shape
+  | Box { width: u32, height: u32 }
+
+struct Point
+  x: u32
+
+let main () =
+  _ = Shape.Box { width: 1 }
+  _ = Shape.Box { width: 1, height: true }
+  _ = Shape.Ball { width: 1 }
+  _ = Point.Box { width: 1, height: 2 }

@@ -92,6 +92,8 @@ module.exports = grammar({
   conflicts: ($) => [
     // `let Ok n = try f x else …`, `if c then try f x else …`
     [$.try_expression],
+    // `Shape.Box { … }` and `Shape.default`: only the `{` tells.
+    [$._primary, $.variant_path],
   ],
 
   rules: {
@@ -624,7 +626,12 @@ module.exports = grammar({
     struct_expression: ($) =>
       prec(
         PREC.argument,
-        seq(field('name', choice($.type_identifier, $.variant)), '{', list($.field_value), '}'),
+        seq(
+          field('name', choice($.type_identifier, $.variant, $.variant_path)),
+          '{',
+          list($.field_value),
+          '}',
+        ),
       ),
 
     field_value: ($) =>

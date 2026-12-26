@@ -4440,6 +4440,10 @@
                 {
                   "type": "SYMBOL",
                   "name": "variant"
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "variant_path"
                 }
               ]
             }
@@ -6258,6 +6262,10 @@
   "conflicts": [
     [
       "try_expression"
+    ],
+    [
+      "_primary",
+      "variant_path"
     ]
   ],
   "precedences": [],

@@ -11258,6 +11258,10 @@
           {
             "type": "variant",
             "named": true
+          },
+          {
+            "type": "variant_path",
+            "named": true
           }
         ]
       }

@@ -115,7 +115,7 @@ let evaluate (expr: &Expr) (scope: &Scope) : Result<i64, Problem> =
     | .Name name -> find scope name |> .ok_or (.UnknownName name.clone)
     | .Let { name, value, body } ->
       let value = try evaluate value scope
-      let inside: Scope = .With { name, value, outer: scope }
+      let inside = Scope.With { name, value, outer: scope }
       evaluate body inside
     | .Binary left symbol right ->
       let a = try evaluate left scope

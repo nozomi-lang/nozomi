@@ -2494,6 +2494,11 @@ impl Linker {
                     }
                 }
 
+                // `Shape.Box { … }` is `.Box { … }` of that enum.
+                if let [of, variant] = name.as_slice() {
+                    *name = vec![format!(".{variant}"), of.clone()];
+                }
+
                 fields.iter_mut().for_each(|(_, x)| self.expr(x));
             }
             ExprKind::RecordUpdate { base, fields } => {

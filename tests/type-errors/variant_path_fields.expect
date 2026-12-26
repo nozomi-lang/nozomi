@@ -1,0 +1,3 @@
+error[type-mismatch]: expected `u32`, found `bool`
+error[unknown-name]: `Shape` has no variant `Ball`
+error[unknown-name]: `Point` has no variant `Box`

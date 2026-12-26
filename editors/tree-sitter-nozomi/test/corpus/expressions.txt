@@ -372,6 +372,7 @@ Groups
 [a, b]
 Order { id: 1, name }
 .Rect { x: 1 }
+Shapes.Shape.Rect { x: 1 }
 { order with id: 2 }
 
 ---
@@ -398,6 +399,14 @@ Order { id: 1, name }
       (identifier)))
   (struct_expression
     (variant
+      (type_identifier))
+    (field_value
+      (identifier)
+      (integer)))
+  (struct_expression
+    (variant_path
+      (type_identifier)
+      (type_identifier)
       (type_identifier))
     (field_value
       (identifier)

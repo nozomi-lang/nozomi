@@ -1,0 +1,38 @@
+/// A variant with fields can have its enum in front, as one without can.
+enum Shape
+  | Box { width: u32, height: u32 }
+  | Dot
+
+enum Tree<T>
+  | Leaf
+  | Node { left: Tree<T>, value: T, right: Tree<T> }
+
+impl<T> Tree<T>
+  let of (value: T) : Self = Self.Node { left: .Leaf, value, right: .Leaf }
+
+let area (shape: &Shape) =
+  match shape with
+    | Shape.Box { width, height } -> width * height
+    | Shape.Dot -> 0
+
+let sum (tree: &Tree<u32>) : u32 =
+  match tree with
+    | .Leaf -> 0
+    | .Node { left, value, right } -> sum left + value + sum right
+
+struct Point deriving Clone, Debug
+  x: u32
+  y: u32
+
+enum Place deriving Debug
+  | At Point
+
+let main () =
+  let (width, height): (u32, u32) = (2, 3)
+  let box = Shape.Box { width, height }
+  print "#{area box} #{area Shape.Box { width: 4, height }} #{area Shape.Dot}"
+  let tree = Tree.Node { left: Tree.of 1, value: 2, right: Tree.of 3 }
+  print (sum tree)
+  // A changed record can still follow a variant.
+  let point = Point { x: 1, y: 2 }
+  print "#{Place.At { point with x: 5 }:?}"

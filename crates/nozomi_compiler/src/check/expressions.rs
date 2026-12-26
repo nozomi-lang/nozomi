@@ -1091,7 +1091,18 @@ impl<'a> Checker<'a> {
         self.given_once(fields);
 
         if let Some(vname) = name[0].strip_prefix('.') {
-            let t = self.fresh(Kind::Any, span);
+            let t = match name.get(1).map(String::as_str) {
+                None => self.fresh(Kind::Any, span),
+                Some("Self") => self.self_ty.last().cloned().unwrap_or(Ty::Error),
+                Some(of) => {
+                    let of_enum = self.enums.get(of).filter(|e| e.variants.iter().any(|v| v.name == vname));
+                    let Some(count) = of_enum.map(|e| e.params.len()) else {
+                        self.error("unknown-name", span, format!("`{of}` has no variant `{vname}`"));
+                        return Ty::Error;
+                    };
+                    Ty::Con(of.to_string(), (0..count).map(|_| self.fresh(Kind::Any, span)).collect())
+                }
+            };
             let Some((payload, names)) = self.variant_payload(vname, &t, span) else { return Ty::Error };
             let names = names.unwrap_or_default();
 

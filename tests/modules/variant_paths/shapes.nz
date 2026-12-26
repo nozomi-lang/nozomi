@@ -1,0 +1,5 @@
+struct Square
+  side: u32
+
+enum Shape
+  | Box { width: u32, height: u32 }

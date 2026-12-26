@@ -616,7 +616,14 @@ impl Parser<'_> {
             let next = self.peek_at(1).clone();
 
             match t.kind {
-                K::P(Punct::Dot) if matches!(next.kind, K::Ident | K::Kw(_)) => e = self.member(e, start)?,
+                K::P(Punct::Dot) if matches!(next.kind, K::Ident | K::Kw(_)) => {
+                    e = self.member(e, start)?;
+
+                    if let Some(name) = type_path(&e).filter(|_| self.at_fields()) {
+                        let fields = self.struct_fields()?;
+                        e = Expr { kind: ExprKind::Struct { name, fields }, span: self.span_from(start) };
+                    }
+                }
                 // `pair.0`, and `t.0.1`, which lexes as `t` `.` `0.1`.
                 K::P(Punct::Dot)
                     if next.kind == K::Lit && self.text_of(&next).starts_with(|c: char| c.is_ascii_digit()) =>
@@ -842,6 +849,14 @@ impl Parser<'_> {
         self.expect_p(Punct::Arrow)?;
         let body = Box::new(self.expr_or_block()?);
         Ok(ExprKind::Closure { params, types, unit, body })
+    }
+
+    /// Is this `{ name: value }`, and not the change of a record, `{ order with … }`?
+    fn at_fields(&self) -> bool {
+        self.at_p(Punct::LBrace)
+            && !self.peek().touches
+            && matches!(self.peek_at(1).kind, K::Ident)
+            && matches!(self.peek_at(2).kind, K::P(Punct::Colon | Punct::Comma | Punct::RBrace))
     }
 
     pub(super) fn struct_fields(&mut self) -> PResult<Vec<(String, Expr)>> {
@@ -1208,5 +1223,18 @@ fn number_holes(e: &mut Expr, holes: &mut Vec<String>) {
             }
         }
         _ => {}
+    }
+}
+
+/// The names in `Shapes.Square` or `Shape.Box`.
+fn type_path(e: &Expr) -> Option<Vec<String>> {
+    match &e.kind {
+        ExprKind::Name(name) if is_upper(name) => Some(vec![name.clone()]),
+        ExprKind::Field(of, name) if is_upper(name) => {
+            let mut path = type_path(of)?;
+            path.push(name.clone());
+            Some(path)
+        }
+        _ => None,
     }
 }
