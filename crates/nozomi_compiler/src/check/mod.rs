@@ -183,6 +183,7 @@ impl CheckError {
     pub fn with_written_names(&mut self) {
         let notes = self.notes.iter_mut().map(|n| &mut n.1);
         let edits = self.fix.iter_mut().flat_map(|f| &mut f.edits).map(|e| &mut e.new);
+
         for text in
             [&mut self.message].into_iter().chain(&mut self.label).chain(&mut self.help).chain(notes).chain(edits)
         {
@@ -564,14 +565,19 @@ pub fn check_file_typed(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Foun
         Stmt::Fns { fns, .. } => fns.iter().find(|f| f.name == "main"),
         _ => None,
     });
+
     if let Some(main) = main {
         c.check_main(main, &typed);
     }
+
     let mut found = Found::default();
+
     if c.errors.is_empty() {
         found = crate::lint::walk(file, &typed, |t| c.show(t));
     }
+
     let mut facts = Facts { variants: std::mem::take(&mut c.variant_enums), ..Facts::default() };
+
     for (span, t) in std::mem::take(&mut c.int_ops) {
         if let Ty::Con(n, _) = c.resolve(&t) {
             if let Some(name) = INTS.iter().find(|i| **i == n) {
@@ -583,11 +589,14 @@ pub fn check_file_typed(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Foun
             }
         }
     }
+
     if let Some(Ty::Fn(params, _)) = main.and_then(|main| typed.fns.get(&(main as *const _))) {
         facts.main = params.iter().map(|p| p.ty.clone()).collect();
     }
+
     facts.is_parallel = c.is_parallel;
     facts.is_async = c.is_async;
+
     for (span, t) in std::mem::take(&mut c.map_entries) {
         match c.resolve(&t) {
             Ty::Con(n, _) if matches!(n.as_str(), "Vector" | "Map" | "String") || c.is_set_or_map(&n) => {
@@ -601,19 +610,24 @@ pub fn check_file_typed(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Foun
             }
         }
     }
+
     for test in &file.tests {
         c.check_test(&test.name, &typed);
     }
+
     let mut errors = c.errors;
     // What the library's code says doesn't help.
     let is_shown = |at: &Span| *at != NOWHERE && !file.library.iter().any(|part| part.contains(&at.start));
+
     for e in &mut errors {
         e.notes.retain(|n| is_shown(&n.0));
         e.with_written_names();
     }
+
     if errors.iter().any(|e| is_shown(&e.span)) {
         errors.retain(|e| is_shown(&e.span));
     }
+
     errors.sort_by_key(|e| e.span.start);
     (errors, facts, typed, found)
 }
@@ -638,8 +652,10 @@ fn unwrapped(mut t: &Ty) -> &Ty {
         if n != ASYNC && n != "Result" {
             break;
         }
+
         t = &of[0];
     }
+
     t
 }
 
@@ -756,6 +772,7 @@ impl<'a> Checker<'a> {
                 v.link = Some(con("f64"));
             }
         }
+
         let mut t = Typed { impls: self.impls.clone(), trait_self: self.trait_self.clone(), ..Typed::default() };
         t.awaits_at_top = self.awaits_at_top;
         t.sorted_map = self.sorted_map.clone();
@@ -763,35 +780,45 @@ impl<'a> Checker<'a> {
         t.promised = std::mem::take(&mut self.promised);
         t.trait_calls = std::mem::take(&mut self.trait_calls);
         t.versions = std::mem::take(&mut self.versions);
+
         for (span, of) in std::mem::take(&mut self.asked) {
             if !self.has_open(&of) {
                 t.asked.insert(span, self.zonk(&of));
             }
         }
+
         t.params = self.params.iter().map(|p| (p.name.clone(), p.bounds.clone())).collect();
         t.param_items = self.params.iter().enumerate().filter_map(|(i, p)| Some((i as u32, p.of.clone()?))).collect();
         t.items = self.items.clone();
+
         for (e, ty) in std::mem::take(&mut self.expr_types) {
             t.exprs.insert(e, self.zonk(&ty));
         }
+
         for (f, ty) in std::mem::take(&mut self.local_fns) {
             t.fns.insert(f, self.zonk(&ty));
         }
+
         for (def, ty) in std::mem::take(&mut self.self_types) {
             t.self_types.insert(def, self.zonk(&ty));
         }
+
         for (id, s) in &self.node_ty {
             t.fns.insert(self.node_def(*id), self.zonk(&s.ty));
         }
+
         for f in &self.free_fns {
             t.free_fns.insert(f.name.clone(), f);
         }
+
         for (ty, f, tr) in &self.method_defs {
             t.methods.entry(ty.clone()).or_default().push((f, tr.clone()));
         }
+
         for (tr, f) in &self.default_defs {
             t.defaults.entry(tr.clone()).or_default().push(f);
         }
+
         t
     }
 
@@ -808,6 +835,7 @@ impl<'a> Checker<'a> {
             Ty::Var(_) | Ty::Error => return,
             _ => String::new(),
         };
+
         let is_float = FLOATS.contains(&from.as_str());
         let is_int = INTS.contains(&from.as_str());
         let is_possible = is_int
@@ -825,10 +853,13 @@ impl<'a> Checker<'a> {
                 self.error("type-mismatch", span, message).help =
                     Some(format!("`{to}.try_from x` gives a Result{other}"));
             }
+
             return;
         }
+
         let shown = self.show(t);
         let shown = if shown == "{float}" { "f64".into() } else { shown };
+
         let help = match from.as_str() {
             _ if is_float && INTS.contains(&to) => Some(format!(
                 "`{to}.truncate_from x` drops what is after the point; `{to}.truncate_from x.round` rounds"
@@ -837,6 +868,7 @@ impl<'a> Checker<'a> {
             "String" => Some("`.parse` reads a number from text".into()),
             _ => None,
         };
+
         self.error("type-mismatch", span, format!("`{to}.{name}` can't take a `{shown}`")).help = help;
     }
 
@@ -845,9 +877,11 @@ impl<'a> Checker<'a> {
         let Some(def) = typed.free_fns.get(name) else { return };
         let Some(Ty::Fn(_, ret)) = typed.fns.get(&(*def as *const _)) else { return };
         let ret = unwrapped(ret);
+
         if matches!(ret, Ty::Error | Ty::Var(_)) || *ret == unit() {
             return;
         }
+
         let shown = self.show(ret);
         let e = self.error(
             "wrong-test",
@@ -859,11 +893,13 @@ impl<'a> Checker<'a> {
 
     fn check_main(&mut self, main: &FnDef, typed: &Typed) {
         let Some(Ty::Fn(params, ret)) = typed.fns.get(&(main as *const _)) else { return };
+
         for (p, param) in main.params.iter().zip(params) {
             let item = match &param.ty {
                 Ty::Con(n, args) if n == "Vector" && p.label.is_none() => &args[0],
                 ty => ty,
             };
+
             let supported = match item {
                 Ty::Con(n, _) => {
                     INTS.contains(&n.as_str())
@@ -874,6 +910,7 @@ impl<'a> Checker<'a> {
                 Ty::Tuple(parts) => parts.is_empty(),
                 _ => false,
             };
+
             if !supported {
                 let shown = self.show(&param.ty);
                 let kind = if p.label.is_some() { "flag" } else { "argument" };
@@ -882,6 +919,7 @@ impl<'a> Checker<'a> {
                 e.help = Some("use text, a number, a character or a bool, or a positional Vector of them".into());
             }
         }
+
         // A script that ends with `let main = fun …` binds it and stops.
         let bound = match &main.body.kind {
             ExprKind::Block(stmts) if crate::lower::is_script(main) => match stmts.last() {
@@ -892,10 +930,12 @@ impl<'a> Checker<'a> {
             },
             _ => None,
         };
+
         let (ty, span) = match bound {
             Some(value) => (&typed.exprs[&(value as *const _)], value.span.clone()),
             None => (&**ret, expressions::last_expr_span(&main.body)),
         };
+
         if matches!(unwrapped(ty), Ty::Fn(..)) {
             let message = "`main` must be a function with no parameters, or with the arguments of the command \
                            line: this one gives a function, which nothing calls";
@@ -912,12 +952,15 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+
         // Literals that don't fit their type.
         for (span, t) in std::mem::take(&mut self.ignored) {
             let t = self.resolve(&t);
+
             if t == unit() || matches!(t, Ty::Var(_) | Ty::Error) {
                 continue;
             }
+
             if let Ty::Fn(params, _) = &t {
                 let is_called_alone = params.iter().all(|p| p.ty == unit());
                 let e = self.error("unused-result", &span, "this is a function, and nothing calls it");
@@ -925,23 +968,28 @@ impl<'a> Checker<'a> {
                 e.help = e.fix.is_none().then(|| "give it its arguments".into());
                 continue;
             }
+
             if self.is_future(&t) {
                 self.unused_future(&span, "run it here with `await`, or next to other tasks with `tasks.spawn`");
                 continue;
             }
+
             let shown = self.show(&t);
             let e = self.error("unused-result", &span, format!("this gives a `{shown}` that nothing uses"));
             e.help = Some("use it, or throw it away with `_ = …`".into());
             e.fix = Fix::insert(Applies::Maybe, span.start, "_ = ");
         }
+
         for (error, span) in std::mem::take(&mut self.calm_scopes) {
             let error = self.resolve(&error);
+
             if !matches!(error, Ty::Var(_) | Ty::Error) && error != unit() {
                 let error = self.show(&error);
                 let message = format!("a task in this scope can fail with a `{error}`, and the scope doesn't say so");
                 self.error("type-mismatch", &span, message).help = Some("end the scope with `Ok ()`".into());
             }
         }
+
         for event in std::mem::take(&mut self.events) {
             if !self.is_event(event) {
                 let message = "a `select` can't wait for this: it may be stopped halfway, and then work is lost";
@@ -951,10 +999,12 @@ impl<'a> Checker<'a> {
                 );
             }
         }
+
         for (span, n, t) in std::mem::take(&mut self.int_lits) {
             if let Ty::Con(name, _) = self.resolve(&t) {
                 if INTS.contains(&name.as_str()) {
                     let (lo, hi) = int_range(&name);
+
                     if n < lo || n > hi {
                         let e = self.error("type-mismatch", &span, format!("`{n}` doesn't fit in a `{name}`"));
                         e.label = Some(format!("a `{name}` holds {lo} to {hi}"));
@@ -962,69 +1012,90 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+
         for (span, to, name, t) in std::mem::take(&mut self.conversions) {
             self.check_conversion(&span, &to, &name, &t);
         }
+
         // Typed holes report what they need.
         for (span, t) in std::mem::take(&mut self.holes) {
             let s = self.show(&t);
             let e = self.error("typed-hole", &span, format!("this hole needs a value of type `{s}`"));
             e.label = Some(format!("expected `{s}`"));
         }
+
         // Exhaustiveness.
         for m in std::mem::take(&mut self.matches) {
             let ty = self.zonk(&m.ty);
+
             if matches!(ty, Ty::Var(_) | Ty::Error) || m.arms.iter().any(|(p, _)| self.is_broken(p)) {
                 continue;
             }
+
             let mut rows: Vec<Vec<SPat>> = Vec::new();
+
             for (p, is_guarded) in &m.arms {
                 let sides = expand_or(&self.simplify(p));
+
                 if !sides.iter().any(|s| self.is_useful(&rows, std::slice::from_ref(s), std::slice::from_ref(&ty))) {
                     let e = self.error("unreachable-arm", &p.span, "this arm never matches");
                     e.label = Some("the arms above it take all of this".into());
                     e.help = Some("remove it, or move it up".into());
                 }
+
                 if !is_guarded {
                     rows.extend(sides.into_iter().map(|s| vec![s]));
                 }
             }
+
             if let Some(w) = self.missing(&rows, std::slice::from_ref(&ty)) {
                 let tname = self.show(&ty);
+
                 let (message, event) = match m.what.as_str() {
                     "`select`" => (format!("the arms for this don't cover every `{tname}`"), " <- …"),
                     what => (format!("this {what} doesn't cover every `{tname}`"), ""),
                 };
+
                 let e = self.error("non-exhaustive", &m.span, message);
                 e.label = Some(format!("not matched: `{}`", w[0]));
                 e.help =
                     Some(format!("add the missing arm, with a typed hole for its result: `| {}{event} -> ???`", w[0]));
             }
         }
+
         for only in std::mem::take(&mut self.only_patterns) {
             let ty = self.zonk(&only.ty);
+
             if matches!(ty, Ty::Var(_) | Ty::Error) || self.is_broken(only.pat) {
                 continue;
             }
+
             let rows: Vec<Vec<SPat>> = expand_or(&self.simplify(only.pat)).into_iter().map(|s| vec![s]).collect();
+
             if let Some(w) = self.missing(&rows, std::slice::from_ref(&ty)) {
                 let e = self.error("non-exhaustive", &only.pat.span, "this pattern doesn't always match");
                 e.label = Some(format!("not matched: `{}`", w[0]));
                 e.help = Some(only.help.into());
             }
         }
+
         // Numbers with no type, reported once each.
         let mut seen = HashSet::new();
+
         for v in 0..self.vars.len() {
             if self.vars[v].link.is_some() {
                 continue;
             }
+
             let kind = self.vars[v].kind;
+
             if matches!(kind, Kind::Int | Kind::Num) && seen.insert(v) {
                 let span = self.vars[v].born_at.clone();
+
                 if self.errors.iter().any(|e| e.span == span) {
                     continue;
                 }
+
                 let bound = self.untyped.iter().filter(|(_, t)| self.resolve(t) == Ty::Var(v as u32));
                 let span = bound.map(|(at, _)| at).min_by_key(|at| at.start).cloned().unwrap_or(span);
                 let e = self.error("annotation-needed", &span, "the type of this number isn't known");
@@ -1035,6 +1106,7 @@ impl<'a> Checker<'a> {
                 );
             }
         }
+
         // Many literals can share one open type; keep the first per line.
         let mut lines = HashSet::new();
         self.errors
@@ -1094,6 +1166,7 @@ fn always_fits(from: &str, to: &str) -> bool {
         "bool" => 1,
         t => t[1..].parse().unwrap_or(0),
     };
+
     match to {
         "char" => from == "u8",
         _ if !INTS.contains(&to) => true,

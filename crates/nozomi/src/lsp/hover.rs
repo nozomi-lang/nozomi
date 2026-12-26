@@ -33,20 +33,24 @@ pub fn hover(
         }
         Resolved::Local { name, mutable, def_span, ty, borrow, at_span } => {
             let mut fmt = TypeFormatter::new(analysis, at_span.clone(), &[]);
+
             let ty_str = match ty {
                 Some(t) => fmt.format_ty_with_borrow(&t, borrow),
                 None => borrow.map(nozomi_compiler::print::ty).unwrap_or_else(|| "_".into()),
             };
+
             let kw = if mutable { "let mut " } else { "let " };
             let doc = doc_above(&analysis.sources, &def_span);
             (format!("{kw}{name}: {ty_str}"), doc, at_span)
         }
         Resolved::Const { name, written_ty, value, def_span, at_span } => {
             let mut fmt = TypeFormatter::new(analysis, at_span.clone(), &[]);
+
             let ty_str = match expr_type(analysis, value) {
                 Some(t) => fmt.format_ty_with_borrow(t, written_ty),
                 None => written_ty.map(nozomi_compiler::print::ty).unwrap_or_else(|| "_".into()),
             };
+
             let doc = doc_comment(analysis, &def_span);
             (format!("val {} : {ty_str}", short_name(name)), doc, at_span)
         }
@@ -72,10 +76,12 @@ pub fn hover(
         }
         Resolved::Field { struct_def, field_name, field_ty, instantiated, at_span } => {
             let mut fmt = TypeFormatter::new(analysis, at_span.clone(), &[]);
+
             let ty_str = match instantiated {
                 Some(t) => fmt.format_ty_with_borrow(&t, Some(field_ty)),
                 None => nozomi_compiler::print::ty(field_ty),
             };
+
             let doc = find_field_span(&analysis.sources, &struct_def.span, field_name)
                 .and_then(|sp| doc_above(&analysis.sources, &sp));
             (format!("{field_name}: {ty_str}"), doc, at_span)
@@ -92,6 +98,7 @@ pub fn hover(
                     format!(" {{ {} }}", parts.join(", "))
                 }
             };
+
             let doc = find_variant_span(&analysis.sources, &enum_def.span, &variant.name)
                 .and_then(|sp| doc_above(&analysis.sources, &sp));
             (format!("{}.{}{payload}", short_name(&enum_def.name), variant.name), doc, at_span)
@@ -127,10 +134,12 @@ pub fn hover(
         "contents".into(),
         Json::Object(vec![("kind".into(), Json::Str("markdown".into())), ("value".into(), Json::Str(markdown))]),
     )];
+
     if at_span.start >= file_range.start && at_span.end <= file_range.end {
         let local = (at_span.start - file_range.start)..(at_span.end - file_range.start);
         fields.push(("range".into(), line_idx.span_to_range(&local, encoding).to_json()));
     }
+
     Some(Json::Object(fields))
 }
 
@@ -138,13 +147,16 @@ fn format_builtin_val(name: &str, sig: &str, is_static: bool, std_def: Option<&F
     if is_static {
         return format!("val {name} : {sig}");
     }
+
     if let Some((_, rest)) = sig.split_once(" -> ") {
         let recv = match std_def.and_then(|d| d.receiver) {
             Some(Receiver::RefMut) => "&mut self",
             Some(Receiver::Value) => "self",
             _ => "&self",
         };
+
         return format!("val {name} : {recv} -> {rest}");
     }
+
     format!("val {name} : {sig}")
 }

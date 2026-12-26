@@ -110,6 +110,7 @@ impl<'a> Layout<'a> {
 
     fn run(mut self) -> Layouted {
         let lines = self.group_lines();
+
         for (index, line) in lines.iter().enumerate() {
             if index == 0 {
                 self.head = line.first;
@@ -117,19 +118,24 @@ impl<'a> Layout<'a> {
             } else {
                 self.boundary(&lines[index - 1], line);
             }
+
             self.emit_tokens(line);
         }
+
         // Close every open block at end of file. The DEDENTs are the last
         // events; a file that ends inside a block gets no trailing NEWLINE.
         let had_blocks = self.blocks.len() > 1;
+
         while self.blocks.len() > 1 {
             let (column, _) = self.blocks.pop().unwrap();
             self.push_event(EventKind::Dedent, NO_TOKEN, column);
         }
+
         if !had_blocks && self.events.last().is_some_and(|e| e.kind != EventKind::Newline) {
             let column = lines.last().map(|l| l.indent).unwrap_or(0);
             self.push_event(EventKind::Newline, NO_TOKEN, column);
         }
+
         Layouted { events: self.events, errors: self.errors }
     }
 
@@ -138,14 +144,18 @@ impl<'a> Layout<'a> {
     fn group_lines(&self) -> Vec<Line> {
         let mut lines: Vec<Line> = Vec::new();
         let mut last_line = 0;
+
         for (index, token) in self.lexed.tokens.iter().enumerate() {
             let index = index as u32;
+
             match lines.last_mut() {
                 Some(line) if token.line == last_line => line.end = index + 1,
                 _ => lines.push(Line { first: index, end: index + 1, indent: self.lexed.line_indent(token) }),
             }
+
             last_line = self.lexed.last_line(token);
         }
+
         lines
     }
 
@@ -171,9 +181,11 @@ impl<'a> Layout<'a> {
             self.start_line(line);
             return;
         }
+
         if deeper {
             return; // the line above continues
         }
+
         let blocks = self.blocks.len();
         self.close_blocks(prev, |column, depth, open| line.indent < column && depth >= open);
         let closed = self.blocks.len() < blocks;
@@ -182,9 +194,11 @@ impl<'a> Layout<'a> {
             self.lexed.tokens[line.first as usize].kind,
             TokenKind::Punct(Punct::RParen | Punct::RBracket | Punct::RBrace)
         );
+
         if self.depth > top_depth || closing || self.starts_chain(line) {
             return; // inside a bracket, or a chain that goes on
         }
+
         if line.indent > top {
             // Between two blocks: only a line that can't start a statement
             // goes on with the line that opened the inner block.
@@ -200,11 +214,14 @@ impl<'a> Layout<'a> {
                     message: format!("inconsistent indentation: {} does not match any open block", line.indent),
                 });
             }
+
             return;
         }
+
         if closed && self.lexed.tokens[line.first as usize].kind == TokenKind::Keyword(Keyword::In) {
             return; // the `in` of a `let` whose value was a block
         }
+
         self.push_event(EventKind::Newline, NO_TOKEN, prev.indent);
         self.start_line(line);
     }
@@ -220,27 +237,36 @@ impl<'a> Layout<'a> {
     fn lacks_word(&self, prev: &[Token], line: &Line) -> bool {
         let (top, top_depth) = *self.blocks.last().unwrap();
         let tokens = &self.lexed.tokens;
+
         if self.depth != top_depth || ends_with_binop(prev) {
             return false;
         }
+
         let first = &tokens[line.first as usize];
+
         if self.open_word == Some(Keyword::Match) {
             return first.kind == TokenKind::Punct(Punct::Pipe) && first.text(&self.lexed.source) == "|";
         }
+
         if self.open_word != Some(Keyword::If)
             || first.kind == TokenKind::Punct(Punct::Dot)
             || ends_with_binop(std::slice::from_ref(first))
         {
             return false;
         }
+
         // The condition may go on here: then a `then` follows.
         let (mut depth, mut open, mut last_line) = (0, 1, first.line);
+
         for index in line.first as usize..tokens.len() {
             let token = &tokens[index];
+
             if token.line != last_line && self.lexed.line_indent(token) <= top {
                 break;
             }
+
             last_line = token.line;
+
             match token.kind {
                 TokenKind::Punct(Punct::LParen | Punct::LBracket | Punct::LBrace) => depth += 1,
                 TokenKind::Punct(Punct::RParen | Punct::RBracket | Punct::RBrace) => depth -= 1,
@@ -248,10 +274,12 @@ impl<'a> Layout<'a> {
                 TokenKind::Keyword(Keyword::Then) if depth == 0 => open -= 1,
                 _ => {}
             }
+
             if open == 0 || depth < 0 {
                 return open != 0;
             }
         }
+
         true
     }
 
@@ -271,15 +299,19 @@ impl<'a> Layout<'a> {
     /// brackets)` holds: one NEWLINE, then the DEDENTs.
     fn close_blocks(&mut self, line: &Line, close: impl Fn(u32, u32, u32) -> bool) {
         let mut first = true;
+
         while self.blocks.len() > 1 {
             let (column, depth) = *self.blocks.last().unwrap();
+
             if !close(column, depth, self.depth) {
                 break;
             }
+
             if first {
                 self.push_event(EventKind::Newline, NO_TOKEN, line.indent);
                 first = false;
             }
+
             self.blocks.pop();
             self.push_event(EventKind::Dedent, NO_TOKEN, column);
         }
@@ -302,6 +334,7 @@ impl<'a> Layout<'a> {
                 },
                 _ => {}
             }
+
             self.push_event(EventKind::Token, index, line.indent);
         }
     }
@@ -317,6 +350,7 @@ impl<'a> Layout<'a> {
     /// with a binary operator.
     fn opens_block(&self, head: &Token, tokens: &[Token]) -> bool {
         let prev_last = tokens.last().unwrap();
+
         match prev_last.kind {
             TokenKind::Punct(Punct::Assign) | TokenKind::Punct(Punct::Arrow) => true,
             // `function` takes indented `| …` arms like `fun … ->` takes an
@@ -349,9 +383,11 @@ impl<'a> Layout<'a> {
     /// same indentation.
     fn starts_chain(&self, line: &Line) -> bool {
         let first = &self.lexed.tokens[line.first as usize];
+
         if first.kind != TokenKind::Punct(Punct::Dot) {
             return false;
         }
+
         self.next_on_line(line).is_some_and(|t| {
             t.kind == TokenKind::Ident
                 && t.range.start == first.range.end
@@ -383,9 +419,11 @@ pub(crate) fn is_header(first: &Token, source: &str) -> bool {
 /// indented lines below it open a block (Ownership and Borrowing fixture).
 fn ends_with_binop(tokens: &[Token]) -> bool {
     let last = tokens.last().unwrap();
+
     if matches!(last.kind, TokenKind::Punct(Punct::Lt) | TokenKind::Punct(Punct::Gt)) {
         // Balanced angles in one line are generics, not comparisons.
         let mut angle = 0i32;
+
         for token in tokens {
             match token.kind {
                 TokenKind::Punct(Punct::Lt) => angle += 1,
@@ -393,10 +431,12 @@ fn ends_with_binop(tokens: &[Token]) -> bool {
                 _ => {}
             }
         }
+
         if angle == 0 {
             return false;
         }
     }
+
     matches!(
         last.kind,
         TokenKind::Punct(

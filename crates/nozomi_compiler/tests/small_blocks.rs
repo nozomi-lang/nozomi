@@ -56,22 +56,28 @@ fn threads_trade_blocks() {
                 if i % 2 == 0 {
                     keep_blocks()
                 }
+
                 let mut held = Vec::new();
                 let mut state = i as u32 + 1;
+
                 for step in 0..STEPS {
                     state = state.wrapping_mul(1103515245).wrapping_add(12345);
                     let random = (state >> 16) as usize;
                     held.push(Marked::new(random % 300 + 1, step as u8));
+
                     if random % 3 == 0 {
                         held[0].resize(random % 290 + 1)
                     }
+
                     if held.len() > 400 {
                         held.swap_remove(random % 400);
                     }
+
                     if random % 2 == 0 {
                         let one = held.swap_remove(random % held.len());
                         let _ = send.try_send(one);
                     }
+
                     if let Ok(one) = receive.try_recv() {
                         one.check()
                     }
@@ -93,11 +99,13 @@ fn blocks_go_round() {
         let asks = scope.spawn(move || {
             keep_blocks();
             let mut seen = std::collections::HashSet::new();
+
             for i in 0..STEPS * 5 {
                 let block = Marked::new(248, i as u8);
                 seen.insert(block.start.addr());
                 send.send(block).unwrap();
             }
+
             seen.len()
         });
         asks.join().unwrap()
@@ -122,22 +130,27 @@ fn zeroed_blocks_are_zero() {
 #[test]
 fn large_blocks_keep_what_is_in_them() {
     let sizes = [200, 256, 257, 5000, (1 << 22) - 1, 1 << 22, 9 << 20, 20 << 20, 5 << 20, 1 << 22, 300, 256, 10];
+
     for round in 0..3 {
         for align in [1, 16, 64, 1 << 15] {
             let mut layout = Layout::from_size_align(100, align).unwrap();
             let mut block = unsafe { SmallBlocks.alloc(layout) };
             unsafe { block.write_bytes(9, 100) }
+
             for (i, size) in sizes.into_iter().enumerate() {
                 let kept = size.min(layout.size());
                 block = unsafe { SmallBlocks.realloc(block, layout, size) };
                 assert!(!block.is_null() && block.addr() % align == 0);
                 layout = Layout::from_size_align(size, align).unwrap();
+
                 let all = unsafe {
                     block.add(kept).write_bytes(9, size - kept);
                     std::slice::from_raw_parts(block, size)
                 };
+
                 assert!(all.iter().all(|&b| b == 9), "round {round}, align {align}, size {i}: {size}");
             }
+
             unsafe { SmallBlocks.dealloc(block, layout) }
         }
     }

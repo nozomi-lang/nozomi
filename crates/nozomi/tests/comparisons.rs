@@ -12,6 +12,7 @@ fn run(program: &str, args: &[&str]) -> (bool, String) {
 
 fn copy(from: &Path, to: &Path) {
     let text = std::fs::read(from).unwrap();
+
     if std::fs::read(to).ok() != Some(text.clone()) {
         std::fs::write(to, text).unwrap();
     }
@@ -23,11 +24,13 @@ fn works(name: &str) {
     let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../comparisons").join(name);
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("comparisons").join(name);
     std::fs::create_dir_all(&folder).unwrap();
+
     for file in ["main.nz", "package.toml", "package.lock"] {
         if from.join(file).exists() {
             copy(&from.join(file), &folder.join(file));
         }
     }
+
     let (file, program) = (folder.join("main.nz"), folder.join("program"));
     let (file, program) = (file.to_str().unwrap(), program.to_str().unwrap());
     let args = std::fs::read_to_string(from.join("main.args")).unwrap_or_default();

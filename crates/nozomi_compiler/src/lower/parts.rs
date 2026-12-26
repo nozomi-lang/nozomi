@@ -15,9 +15,11 @@ pub(super) fn copied(part: Expr) -> Expr {
 /// the header itself can't be in there.
 fn lend_items(e: &mut Expr) {
     let Kind::Ref(p) = &e.kind else { return };
+
     if !is_part(p) || p.ty == Ty::Str {
         return;
     }
+
     let Kind::Std(name, xs) = p.kind.clone() else { unreachable!() };
     e.kind = Kind::Std(if name == "vector.part" { "vector.lent" } else { "vector.lent_from" }, xs);
 }
@@ -39,6 +41,7 @@ impl Lowerer<'_> {
         let Kind::Call(_, xs) = &call.kind else { return call };
         let [list, Expr { kind: Kind::Ref(arg), .. }] = xs.as_slice() else { return call };
         let Kind::Format(parts) = &arg.kind else { return call };
+
         for part in parts {
             if let Part::Hole(x, _) = part {
                 if !matches!(x.ty.strip(), Ty::Int(_) | Ty::Float(_) | Ty::Char | Ty::Bool) {
@@ -46,6 +49,7 @@ impl Lowerer<'_> {
                 }
             }
         }
+
         let Some(finish) = self.method_of(n, "finish_push") else { return call };
         let (f, _, _) = self.instance(finish, Some(n.into()), None, vec![base], None);
         let write = ex(Kind::Std("string.write", xs.clone()), list.ty.clone(), &call.span);
@@ -66,11 +70,13 @@ impl Lowerer<'_> {
     /// dropped.
     pub(super) fn part_of(&mut self, vector: Expr, places: Expr, to_the_end: bool, span: &Span) -> Expr {
         let ty = vector.ty.clone();
+
         let (vector, names) = if is_place(&vector) {
             (self.borrow_items(vector), ["vector.part", "vector.part_from"])
         } else {
             (vector, ["vector.cut", "vector.cut_from"])
         };
+
         ex(Kind::Std(names[to_the_end as usize], vec![vector, places]), ty, span)
     }
 

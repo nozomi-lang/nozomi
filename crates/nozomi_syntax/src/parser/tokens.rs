@@ -57,6 +57,7 @@ pub(super) fn layout_lexed(lexed: &Lexed, source: &str, base: usize, errors: &mu
     let events = &layouted.events;
     let mut out: Vec<Tok> = Vec::with_capacity(events.len() + 1);
     let mut prev: Option<&Token> = None;
+
     for (i, event) in events.iter().enumerate() {
         let at = || {
             events[i..]
@@ -64,6 +65,7 @@ pub(super) fn layout_lexed(lexed: &Lexed, source: &str, base: usize, errors: &mu
                 .find(|e| e.kind == EventKind::Token)
                 .map_or(end, |e| lexed.tokens[e.token as usize].range.start + base)
         };
+
         match event.kind {
             EventKind::Token => {
                 let t = &lexed.tokens[event.token as usize];
@@ -83,6 +85,7 @@ pub(super) fn layout_lexed(lexed: &Lexed, source: &str, base: usize, errors: &mu
             EventKind::Dedent => out.push(virt(K::Dedent, at())),
         }
     }
+
     out.push(virt(K::Eof, end));
     out
 }
@@ -97,6 +100,7 @@ pub fn debug_tokens(source: &str) -> String {
     let mut errors = Vec::new();
     let toks = layout(source, 0, &mut errors);
     let mut out = String::new();
+
     for t in &toks {
         match t.kind {
             K::Newline => out.push_str("⏎\n"),
@@ -109,5 +113,6 @@ pub fn debug_tokens(source: &str) -> String {
             }
         }
     }
+
     out
 }

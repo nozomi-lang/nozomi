@@ -85,6 +85,7 @@ fn int_op(op: BinOp, a: Whole, b: Whole, ty: &str) -> Option<Whole> {
     by_int_type!(ty, T => {
         let shift = u32::try_from(b).ok();
         let (a, b) = (T::try_from(a).ok()?, T::try_from(b).ok()?);
+
         match op {
             Add => a.checked_add(b),
             Sub => a.checked_sub(b),
@@ -182,24 +183,29 @@ pub fn debug(v: &Value) -> String {
         }
         Value::Variant(var) => {
             let vals = var.fields.borrow();
+
             if let Some(names) = &var.field_names {
                 let inner: Vec<String> =
                     names.iter().zip(vals.iter()).map(|(n, v)| format!("{n}: {}", debug(v))).collect();
                 return format!("{} {{ {} }}", var.name, inner.join(", "));
             }
+
             let mut s = var.name.clone();
+
             for f in vals.iter() {
                 let d = debug(f);
                 let needs_parens = matches!(f, Value::Variant(v) if !v.fields.borrow().is_empty() && v.field_names.is_none())
                     || f.as_whole().is_some_and(|n| n.is_negative())
                     || f.as_float().is_some_and(|x| x < 0.0);
                 s.push(' ');
+
                 if needs_parens {
                     s.push_str(&format!("({d})"));
                 } else {
                     s.push_str(&d);
                 }
             }
+
             s
         }
         Value::Func(_) => "<function>".into(),
@@ -213,6 +219,7 @@ pub fn format_spec<'a>(v: &Value<'a>, spec: Option<&str>, ty: Option<&str>, span
     let Some(spec) = crate::lower::parse_spec(text) else {
         return err(span, format!("`{text}` is not a format spec"));
     };
+
     let body = match (spec.kind, v, spec.precision) {
         (Some('?'), ..) => debug(v),
         (Some(_), Value::Int(_) | Value::Large(_), _) => hex(v.as_whole().expect("a whole number"), ty, span)?,
@@ -222,6 +229,7 @@ pub fn format_spec<'a>(v: &Value<'a>, spec: Option<&str>, ty: Option<&str>, span
         (None, _, Some(_)) => return err(span, format!("a precision needs a float, found {}", v.type_name())),
         _ => display(v),
     };
+
     let gap = spec.width.saturating_sub(body.chars().count());
     let is_number = matches!(v, Value::Int(_) | Value::Large(_) | Value::Float(_) | Value::Single(_));
     Ok(match spec.align.unwrap_or(if is_number { '>' } else { '<' }) {
@@ -279,50 +287,62 @@ pub fn values_eq<'a>(a: &Value<'a>, b: &Value<'a>, span: &Span) -> R<'a, bool> {
         }
         (Value::Tuple(x), Value::Tuple(y)) => {
             let (x, y) = (x.borrow(), y.borrow());
+
             if x.len() != y.len() {
                 return Ok(false);
             }
+
             for (p, q) in x.iter().zip(y.iter()) {
                 if !values_eq(p, q, span)? {
                     return Ok(false);
                 }
             }
+
             true
         }
         (Value::List(x), Value::List(y)) => {
             let (x, y) = (x.borrow(), y.borrow());
+
             if x.len() != y.len() {
                 return Ok(false);
             }
+
             for (p, q) in x.iter().zip(y.iter()) {
                 if !values_eq(p, q, span)? {
                     return Ok(false);
                 }
             }
+
             true
         }
         (Value::Variant(x), Value::Variant(y)) => {
             if x.name != y.name {
                 return Ok(false);
             }
+
             let (fx, fy) = (x.fields.borrow(), y.fields.borrow());
+
             for (p, q) in fx.iter().zip(fy.iter()) {
                 if !values_eq(p, q, span)? {
                     return Ok(false);
                 }
             }
+
             true
         }
         (Value::Struct(x), Value::Struct(y)) => {
             if !Rc::ptr_eq(&x.ty, &y.ty) {
                 return err(span, format!("`==` needs the same type on both sides: {} and {}", x.ty.name, y.ty.name));
             }
+
             let (fx, fy) = (x.fields.borrow(), y.fields.borrow());
+
             for (p, q) in fx.iter().zip(fy.iter()) {
                 if !values_eq(p, q, span)? {
                     return Ok(false);
                 }
             }
+
             true
         }
         (Value::Range(a), Value::Range(b)) => a == b,
@@ -339,10 +359,12 @@ pub fn values_eq<'a>(a: &Value<'a>, b: &Value<'a>, span: &Span) -> R<'a, bool> {
 fn compare_in_order<'a>(a: &[Value<'a>], b: &[Value<'a>], span: &Span) -> R<'a, Ordering> {
     for (x, y) in a.iter().zip(b) {
         let order = compare(x, y, span)?;
+
         if order != Ordering::Equal {
             return Ok(order);
         }
     }
+
     Ok(a.len().cmp(&b.len()))
 }
 
@@ -359,14 +381,17 @@ fn sorted<'a, T>(mut left: Vec<T>, compare: &mut impl FnMut(&T, &T) -> R<'a, Ord
     if left.len() < 2 {
         return Ok(left);
     }
+
     let right = left.split_off(left.len() / 2);
     let mut all = Vec::with_capacity(left.len() + right.len());
     let mut left = sorted(left, compare)?.into_iter().peekable();
     let mut right = sorted(right, compare)?.into_iter().peekable();
+
     while let (Some(x), Some(y)) = (left.peek(), right.peek()) {
         let is_right_first = compare(x, y)? == Ordering::Greater;
         all.extend(if is_right_first { right.next() } else { left.next() });
     }
+
     all.extend(left.chain(right));
     Ok(all)
 }
@@ -397,6 +422,7 @@ pub fn compare<'a>(a: &Value<'a>, b: &Value<'a>, span: &Span) -> R<'a, Ordering>
 
 pub fn binop<'a>(it: &mut Interp<'a>, op: BinOp, a: Value<'a>, b: Value<'a>, span: &Span) -> R<'a, Value<'a>> {
     use BinOp::*;
+
     match op {
         Eq => return Ok(Value::Bool(values_eq(&a, &b, span)?)),
         Ne => return Ok(Value::Bool(!values_eq(&a, &b, span)?)),
@@ -412,19 +438,23 @@ pub fn binop<'a>(it: &mut Interp<'a>, op: BinOp, a: Value<'a>, b: Value<'a>, spa
         Pipe => return it.apply(&b, vec![(None, a)], span),
         _ => {}
     }
+
     if op == Shr || op == Compose {
         if let (Value::Func(_), Value::Func(_)) = (&a, &b) {
             return Ok(Value::Func(Rc::new(Func::Compose(a, b))));
         }
     }
+
     match (&a, &b) {
         (Value::Lanes(a), Value::Lanes(b)) => lanes::operator(it, op, a, b, span),
         (Value::Int(_) | Value::Large(_), Value::Int(_) | Value::Large(_)) => {
             // The checker's type for this operation, if it found one.
             let of = it.int_ops.get(span).copied();
+
             if matches!(b, Value::Int(0)) && matches!(op, Div | Rem) {
                 return err(span, if op == Div { "division by zero" } else { "remainder by zero" });
             }
+
             // Most numbers are small, and so are their results.
             if let (Value::Int(x), Value::Int(y)) = (&a, &b) {
                 let r = match op {
@@ -436,12 +466,16 @@ pub fn binop<'a>(it: &mut Interp<'a>, op: BinOp, a: Value<'a>, b: Value<'a>, spa
                     Rem if *y != -1 => x.checked_rem(*y),
                     _ => None,
                 };
+
                 let (lo, hi) = of.map_or((i64::MIN, i64::MAX), |t| t.small);
+
                 if let Some(r) = r.filter(|r| lo <= *r && *r <= hi) {
                     return Ok(Value::Int(r));
                 }
             }
+
             let (x, y) = a.as_whole().zip(b.as_whole()).expect("two whole numbers");
+
             match int_op(op, x, y, of.map_or_else(|| some_int_type(&[x, y]), |t| t.name)) {
                 Some(n) => Ok(Value::whole(n)),
                 None => {
@@ -591,6 +625,7 @@ const OUTSIDE: &str = "this pointer is outside its memory, or the memory was fre
 pub fn read_slot<'a>(p: &Value<'a>, span: &Span) -> R<'a, Value<'a>> {
     let (slots, at) = pointer(p, span)?;
     let slot = slots.borrow().get(at).cloned();
+
     match slot {
         Some(Some(v)) => Ok(v),
         Some(None) => err(span, "nothing was written here yet"),
@@ -599,10 +634,12 @@ pub fn read_slot<'a>(p: &Value<'a>, span: &Span) -> R<'a, Value<'a>> {
 }
 pub fn write_slot<'a>(p: &Value<'a>, v: Value<'a>, span: &Span) -> R<'a, ()> {
     let (slots, at) = pointer(p, span)?;
+
     match slots.borrow_mut().get_mut(at) {
         Some(slot) => *slot = Some(v),
         None => return err(span, OUTSIDE),
     }
+
     Ok(())
 }
 
@@ -615,20 +652,27 @@ pub fn method<'a>(it: &mut Interp<'a>, v: &Value<'a>, name: &str, span: &Span) -
             _ => Ok(Value::Func(Rc::new(Func::Builtin { name: format!("lanes.{name}"), recv: Some(v.clone()) }))),
         };
     }
+
     let mut full = format!("{}.{name}", kind_prefix(v));
+
     if matches!(name, "clone" | "share") && !matches!(kind_prefix(v), "str" | "list" | "map") {
         full = format!("any.{name}");
     }
+
     if name == "cmp" {
         full = "any.cmp".into();
     }
+
     let known = ZERO_ARG.contains(&full.as_str()) || WITH_ARGS.contains(&full.as_str());
+
     if !known {
         return err(span, format!("a {} has no field or method `{name}`", v.type_name()));
     }
+
     if ZERO_ARG.contains(&full.as_str()) {
         return call(it, &full, Some(v.clone()), vec![], span);
     }
+
     Ok(Value::Func(Rc::new(Func::Builtin { name: full, recv: Some(v.clone()) })))
 }
 
@@ -720,9 +764,11 @@ pub fn associated<'a>(it: &mut Interp<'a>, ty: &str, name: &str, span: &Span) ->
         let (lo, hi) = int_range(ty);
         return Ok(Some(Value::whole(if name == "MIN" { lo } else { hi })));
     }
+
     if matches!(ty, "f32" | "f64") && name == "PI" {
         return Ok(Some(Value::float(std::f64::consts::PI, ty == "f32")));
     }
+
     let full = match (ty, name) {
         (_, "all" | "load" | "from") if lanes(ty).is_some() => format!("{ty}.{name}"),
         ("Vector", "new" | "default") => return Ok(Some(Value::list(vec![]))),
@@ -755,6 +801,7 @@ pub fn associated<'a>(it: &mut Interp<'a>, ty: &str, name: &str, span: &Span) ->
         (t, "truncate_from") if INTS.contains(&t) => format!("{t}.{name}"),
         _ => return Ok(None),
     };
+
     Ok(Some(Value::Func(Rc::new(Func::Builtin { name: full, recv: None }))))
 }
 
@@ -786,6 +833,7 @@ fn as_place<'a>(v: &Value<'a>, span: &Span) -> R<'a, i64> {
     if let Value::Large(_) = v {
         return Ok(i64::MAX);
     }
+
     as_int(v, span)
 }
 
@@ -812,13 +860,17 @@ pub fn call<'a>(
     span: &Span,
 ) -> R<'a, Value<'a>> {
     let r = recv.clone().unwrap_or(Value::Unit);
+
     if let (Value::Lanes(l), Some(name)) = (&r, name.strip_prefix("lanes.")) {
         return lanes::method(it, l, name, args, span);
     }
+
     if let Some((ty, name)) = name.split_once('.').filter(|(ty, _)| lanes(ty).is_some()) {
         return lanes::function(it, ty, name, args, span);
     }
+
     let a = |i: usize| arg(&args, i, name, span);
+
     match name {
         // ---- prelude
         "print" => {
@@ -871,13 +923,16 @@ pub fn call<'a>(
             let t = s.trim();
             let of = it.int_ops.get(span).map(|t| t.name);
             let is_single = it.singles.contains(span);
+
             if is_single || it.doubles.contains(span) {
                 let n = match is_single {
                     true => t.parse().map(Value::Single),
                     false => t.parse().map(Value::Float),
                 };
+
                 return Ok(n.map_or_else(|_| Value::err(Value::str(format!("`{s}` is not a number"))), Value::ok));
             }
+
             let whole = by_int_type!(of.unwrap_or("i64"), T => t.parse::<T>().ok().map(Whole::from));
             Ok(if let Some(n) = whole {
                 Value::ok(Value::whole(n))
@@ -891,16 +946,20 @@ pub fn call<'a>(
         }
         "str.push_str" => {
             let s = as_str(&a(0)?, span)?;
+
             if let Value::Str(rs) = &r {
                 rs.borrow_mut().push_str(&s);
             }
+
             Ok(Value::Unit)
         }
         "str.push" => {
             let Value::Char(c) = a(0)? else { return err(span, "`push` on a String takes a char") };
+
             if let Value::Str(rs) = &r {
                 rs.borrow_mut().push(c);
             }
+
             Ok(Value::Unit)
         }
         "str.contains" => Ok(Value::Bool(as_str(&r, span)?.contains(as_str(&a(0)?, span)?.as_str()))),
@@ -947,12 +1006,14 @@ pub fn call<'a>(
         "atomic.load" | "atomic.store" | "atomic.swap" | "atomic.fetch_add" | "atomic.fetch_sub" => {
             let Value::Atomic(cell) = &r else { return err(span, "expected an Atomic") };
             let old = cell.borrow().clone();
+
             let new = match name {
                 "atomic.load" => return Ok(old),
                 "atomic.fetch_add" => binop(it, BinOp::Add, old.clone(), a(0)?, span)?,
                 "atomic.fetch_sub" => binop(it, BinOp::Sub, old.clone(), a(0)?, span)?,
                 _ => a(0)?,
             };
+
             *cell.borrow_mut() = new;
             Ok(if name == "atomic.store" { Value::Unit } else { old })
         }
@@ -1007,6 +1068,7 @@ pub fn call<'a>(
             if moved.len() < count || at + count > to.borrow().len() {
                 return err(span, "this copies memory outside what was allocated");
             }
+
             to.borrow_mut()[at..at + count].clone_from_slice(&moved);
             Ok(Value::Unit)
         }
@@ -1037,6 +1099,7 @@ pub fn call<'a>(
             let Value::Range(range) = r else { return err(span, "expected a range") };
             let (start, end) = *range;
             let count = if start < end { end.checked_sub(start) } else { Some(0) };
+
             match count.and_then(|n| u64::try_from(n).ok()) {
                 Some(n) => Ok(Value::whole(n)),
                 None => err(span, "this range has too many numbers to count"),
@@ -1064,34 +1127,42 @@ pub fn call<'a>(
         })),
         "list.get" => {
             let i = as_place(&a(0)?, span)?;
+
             if let Value::List(l) = &r {
                 return Ok(Value::option(l.borrow().get(i as usize).cloned()));
             }
+
             let items = Steps::of(&r, span)?;
+
             for _ in 0..i {
                 if items.next(it)?.is_none() {
                     return Ok(Value::none());
                 }
             }
+
             Ok(Value::option(items.next(it)?))
         }
         "list.contains" => {
             let x = a(0)?;
+
             for item in items_of(&r, span)? {
                 if values_eq(&item, &x, span)? {
                     return Ok(Value::Bool(true));
                 }
             }
+
             Ok(Value::Bool(false))
         }
         "list.insert" => {
             let Value::List(l) = &r else { unreachable!() };
             let (at, len) = (a(0)?, l.borrow().len());
             let i = as_place(&at, span)?;
+
             if i < 0 || i as usize > len {
                 let i = display(&at);
                 return err(span, format!("insert index {i} is out of bounds for length {len}"));
             }
+
             l.borrow_mut().insert(i as usize, a(1)?);
             Ok(Value::Unit)
         }
@@ -1112,10 +1183,12 @@ pub fn call<'a>(
             let Value::List(l) = &r else { unreachable!() };
             let (at, len) = (a(0)?, l.borrow().len());
             let i = as_place(&at, span)?;
+
             if i as usize > len {
                 let i = display(&at);
                 return err(span, format!("index {i} is out of bounds for length {len}"));
             }
+
             let end = l.borrow_mut().split_off(i as usize);
             Ok(Value::list(end))
         }
@@ -1135,10 +1208,12 @@ pub fn call<'a>(
             let f = a(0)?;
             let items = l.borrow().clone();
             let mut keyed = Vec::with_capacity(items.len());
+
             for item in items {
                 let k = it.apply(&f, vec![(None, item.clone())], span)?;
                 keyed.push((k, item));
             }
+
             let keyed = sorted(keyed, &mut |x, y| compare(&x.0, &y.0, span))?;
             *l.borrow_mut() = keyed.into_iter().map(|p| p.1).collect();
             Ok(Value::Unit)
@@ -1161,23 +1236,28 @@ pub fn call<'a>(
         }
         "list.sum" | "range.sum" => {
             let items = Steps::of(&r, span)?;
+
             let mut acc = match it.int_ops.contains_key(span) {
                 true => Value::Int(0),
                 false => Value::float(0.0, it.singles.contains(span)),
             };
+
             while let Some(x) = items.next(it)? {
                 acc = binop(it, BinOp::Add, acc, x, span)?;
             }
+
             Ok(acc)
         }
         "list.max" | "list.min" => {
             let items = Steps::of(&r, span)?;
             let mut best: Option<Value> = None;
+
             while let Some(x) = items.next(it)? {
                 best = Some(match best {
                     None => x,
                     Some(b) => {
                         let o = compare(&x, &b, span)?;
+
                         if (name == "list.max" && o == Ordering::Greater) || (name == "list.min" && o == Ordering::Less)
                         {
                             x
@@ -1187,48 +1267,58 @@ pub fn call<'a>(
                     }
                 });
             }
+
             Ok(Value::option(best))
         }
         "list.fold" | "range.fold" => {
             let mut acc = a(0)?;
             let f = a(1)?;
             let items = Steps::of(&r, span)?;
+
             while let Some(x) = items.next(it)? {
                 acc = it.apply(&f, vec![(None, acc), (None, x)], span)?;
             }
+
             Ok(acc)
         }
         "list.any" | "list.all" => {
             let f = a(0)?;
             let want_any = name == "list.any";
             let items = Steps::of(&r, span)?;
+
             while let Some(x) = items.next(it)? {
                 let Value::Bool(b) = it.apply(&f, vec![(None, x)], span)? else {
                     return err(span, "the function must return a bool");
                 };
+
                 if b == want_any {
                     return Ok(Value::Bool(want_any));
                 }
             }
+
             Ok(Value::Bool(!want_any))
         }
         "list.find" => {
             let f = a(0)?;
             let items = Steps::of(&r, span)?;
+
             while let Some(x) = items.next(it)? {
                 if let Value::Bool(true) = it.apply(&f, vec![(None, x.clone())], span)? {
                     return Ok(Value::some(x));
                 }
             }
+
             Ok(Value::none())
         }
         "list.join" => {
             let sep = as_str(&a(0)?, span)?;
             let mut texts = Vec::new();
             let items = Steps::of(&r, span)?;
+
             while let Some(item) = items.next(it)? {
                 texts.push(display(&it.displayed(item, span)?));
             }
+
             Ok(Value::str(texts.join(&sep)))
         }
         "list.extend" => {
@@ -1245,6 +1335,7 @@ pub fn call<'a>(
             let key = |v: &Value<'a>| {
                 v.key().ok_or(()).or_else(|_| err(span, format!("a {} can't be a map key", v.type_name())))
             };
+
             match name {
                 "map.len" => Ok(Value::Int(m.borrow().entries.len() as i64)),
                 "map.is_empty" => Ok(Value::Bool(m.borrow().entries.is_empty())),
@@ -1281,6 +1372,7 @@ pub fn call<'a>(
         "int.abs" | "int.pow" => {
             let n = as_whole(&r, span)?;
             let ty = it.int_ops.get(span).map_or_else(|| some_int_type(&[n]), |t| t.name);
+
             let of = if name == "int.abs" {
                 if n.is_negative() {
                     int_neg(n, ty)
@@ -1291,6 +1383,7 @@ pub fn call<'a>(
                 let times = u32::try_from(as_int(&a(0)?, span)?).ok();
                 by_int_type!(ty, T => T::try_from(n).ok().zip(times).and_then(|(n, e)| n.checked_pow(e)).map(Whole::from))
             };
+
             let what = || match name {
                 "int.abs" => negation_overflow(ty),
                 _ => "integer overflow in `pow`".into(),
@@ -1347,6 +1440,7 @@ pub fn call<'a>(
         }
         n if n.ends_with(".truncate_from") => {
             let ty = n.split('.').next().unwrap();
+
             let whole = match a(0)? {
                 Value::Int(i) => Whole::from(i),
                 Value::Large(n) => *n,
@@ -1360,12 +1454,14 @@ pub fn call<'a>(
                 }
                 other => return err(span, format!("`{n}` can't take a {}", other.type_name())),
             };
+
             Ok(Value::whole(by_int_type!(ty, T => Whole::from(whole.bits() as T))))
         }
         n if n.ends_with(".from") || n.ends_with(".try_from") => {
             let ty = n.split('.').next().unwrap();
             let v = a(0)?;
             let try_ = n.ends_with(".try_from");
+
             if matches!(ty, "f32" | "f64") {
                 return match (v.as_float(), v.as_whole()) {
                     (Some(n), _) => Ok(Value::float(n, ty == "f32")),
@@ -1374,6 +1470,7 @@ pub fn call<'a>(
                     _ => err(span, format!("`{ty}.from` can't take a {}", v.type_name())),
                 };
             }
+
             if ty == "char" {
                 return match v {
                     Value::Int(i) => match u32::try_from(i).ok().and_then(char::from_u32) {
@@ -1384,7 +1481,9 @@ pub fn call<'a>(
                     other => err(span, format!("`char.from` can't take a {}", other.type_name())),
                 };
             }
+
             let (lo, hi) = int_range(ty);
+
             let n: Whole = match v {
                 Value::Int(i) => i.into(),
                 Value::Large(n) => *n,
@@ -1392,7 +1491,9 @@ pub fn call<'a>(
                 Value::Bool(b) => (b as u8).into(),
                 other => return err(span, format!("`{ty}.from` can't take a {}", other.type_name())),
             };
+
             let fits = n >= lo && n <= hi;
+
             if try_ {
                 Ok(if fits {
                     Value::ok(Value::whole(n))
@@ -1418,37 +1519,46 @@ pub fn call<'a>(
         }
         "opt.unwrap" | "res.unwrap" | "opt.expect" | "res.expect" => {
             let Value::Variant(v) = &r else { unreachable!() };
+
             if matches!(v.name.as_str(), "Some" | "Ok") {
                 return Ok(v.fields.borrow()[0].clone());
             }
+
             let msg =
                 if name.ends_with("expect") { display(&a(0)?) } else { format!("called `unwrap` on {}", debug(&r)) };
             err(span, msg)
         }
         "opt.unwrap_or" | "res.unwrap_or" => {
             let Value::Variant(v) = &r else { unreachable!() };
+
             if matches!(v.name.as_str(), "Some" | "Ok") {
                 return Ok(v.fields.borrow()[0].clone());
             }
+
             a(0)
         }
         "opt.unwrap_or_else" => {
             let Value::Variant(v) = &r else { unreachable!() };
+
             if v.name == "Some" {
                 return Ok(v.fields.borrow()[0].clone());
             }
+
             it.apply(&a(0)?, vec![(None, Value::Unit)], span)
         }
         "opt.map" | "res.map" | "res.map_err" => {
             let Value::Variant(v) = &r else { unreachable!() };
+
             let hit = match name {
                 "opt.map" => v.name == "Some",
                 "res.map" => v.name == "Ok",
                 _ => v.name == "Err",
             };
+
             if !hit {
                 return Ok(r.clone());
             }
+
             let inner = v.fields.borrow()[0].clone();
             let mapped = it.apply(&a(0)?, vec![(None, inner)], span)?;
             Ok(Value::variant(&v.name, vec![mapped]))

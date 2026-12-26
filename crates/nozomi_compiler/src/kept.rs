@@ -13,11 +13,13 @@ const MOST: usize = 100;
 pub fn place(rust: &str, rustc_version: &str, libraries: &Libraries) -> PathBuf {
     let mut hasher = DefaultHasher::new();
     (rust, rustc_version, &libraries.folders, &libraries.native, &libraries.package).hash(&mut hasher);
+
     for (name, file) in &libraries.crates {
         // Cargo writes a crate again when anything in it changed.
         let written = file.metadata().and_then(|m| m.modified()).ok();
         (name, file, written).hash(&mut hasher);
     }
+
     folder().join(format!("{:016x}", hasher.finish()))
 }
 
@@ -40,12 +42,15 @@ pub fn keep(built: PathBuf, place: PathBuf) -> PathBuf {
     if moved.is_err() {
         return built;
     }
+
     let files = std::fs::read_dir(folder()).into_iter().flatten().flatten();
     let mut all: Vec<_> = files.filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f.path()))).collect();
     all.sort();
+
     for (_, old) in all.iter().take(all.len().saturating_sub(MOST)) {
         let _ = std::fs::remove_file(old);
     }
+
     place
 }
 

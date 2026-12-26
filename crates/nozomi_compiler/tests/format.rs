@@ -12,6 +12,7 @@ fn root() -> PathBuf {
 fn files_in(dir: &str, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(root().join(dir)).unwrap() {
         let path = entry.unwrap().path();
+
         if path.extension().is_some_and(|e| e == "nz" || e == "nzi") {
             out.push(path);
         }
@@ -20,6 +21,7 @@ fn files_in(dir: &str, out: &mut Vec<PathBuf>) {
 
 fn sources() -> Vec<(String, String)> {
     let mut paths = Vec::new();
+
     for dir in [
         "std",
         "std/core",
@@ -35,6 +37,7 @@ fn sources() -> Vec<(String, String)> {
     ] {
         files_in(dir, &mut paths);
     }
+
     paths.sort();
     paths
         .into_iter()
@@ -46,11 +49,13 @@ fn sources() -> Vec<(String, String)> {
 fn without_deref(tree: &str) -> String {
     let mut out = String::new();
     let mut rest = tree;
+
     while let Some(at) = rest.find("= (* ") {
         let (before, after) = rest.split_at(at + 2);
         out.push_str(before);
         let end = after.find(')').unwrap();
         let target = &after[3..end];
+
         if target.contains(' ') {
             out.push_str(&after[..3]); // `(* d d)`: a product
             rest = &after[3..];
@@ -59,6 +64,7 @@ fn without_deref(tree: &str) -> String {
             rest = &after[end + 1..];
         }
     }
+
     out + rest
 }
 
@@ -69,29 +75,35 @@ fn report(failures: Vec<String>) {
 #[test]
 fn the_formatter_parses_what_the_compiler_does() {
     let mut failures = Vec::new();
+
     for (name, source) in sources() {
         if !nozomi_syntax::parser::parse_file(&source).1.is_empty() {
             continue;
         }
+
         for e in nozomi_syntax::parse(&source).errors {
             let line = source[..e.range.start].matches('\n').count();
             failures.push(format!("{name}:{}: {}: {}", line + 1, e.message, source.lines().nth(line).unwrap_or("")));
         }
     }
+
     report(failures);
 }
 
 #[test]
 fn formatting_twice_changes_nothing_more() {
     let mut failures = Vec::new();
+
     for (name, source) in sources() {
         let once = format(&source);
         let twice = format(&once);
+
         if once != twice {
             let (a, b) = once.lines().zip(twice.lines()).find(|(a, b)| a != b).unwrap_or(("", ""));
             failures.push(format!("{name}:\n  once:  {a}\n  twice: {b}"));
         }
     }
+
     report(failures);
 }
 
@@ -104,13 +116,17 @@ const OTHER: [&str; 2] = ["odd_spellings.nz", "operators-as-values.nz"];
 #[test]
 fn formatting_keeps_the_meaning() {
     let mut failures = Vec::new();
+
     for (name, source) in sources() {
         let (before, errors) = nozomi_syntax::parser::parse_file(&source);
+
         if !errors.is_empty() || OTHER.contains(&name.as_str()) {
             continue;
         }
+
         let formatted = format(&source);
         let (after, errors) = nozomi_syntax::parser::parse_file(&formatted);
+
         if let Some(e) = errors.first() {
             let line = formatted[..e.range.start].lines().count();
             failures.push(format!(
@@ -120,15 +136,18 @@ fn formatting_keeps_the_meaning() {
             ));
             continue;
         }
+
         let (before, after) = (
             without_deref(&nozomi_compiler::print::file(&before)),
             without_deref(&nozomi_compiler::print::file(&after)),
         );
+
         if before != after {
             let (a, b) = before.lines().zip(after.lines()).find(|(a, b)| a != b).unwrap_or(("", ""));
             failures.push(format!("{name}: means something else:\n  before: {a}\n  after:  {b}"));
         }
     }
+
     report(failures);
 }
 

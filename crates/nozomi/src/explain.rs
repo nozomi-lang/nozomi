@@ -96,11 +96,14 @@ pub fn command(args: &[String]) -> ExitCode {
         PAGES.iter().for_each(|(code, _)| println!("  {code}"));
         return if args.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
     };
+
     if code == "--last" {
         return last();
     }
+
     // `nozomi explain "error[use-after-move]"` is easy to copy.
     let code = code.trim_start_matches("error[").trim_start_matches("warning[").trim_end_matches(']');
+
     match PAGES.iter().find(|p| p.0 == code) {
         Some((code, text)) => {
             println!("# {code}\n\n{}", text.trim_end());

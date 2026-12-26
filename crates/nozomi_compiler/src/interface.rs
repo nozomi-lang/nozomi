@@ -60,8 +60,10 @@ pub fn draft(source: &str, listed: &str, mut fields: MethodFields) -> String {
         let has_it = |item: &Stmt| matches!(item, Stmt::Trait(t) if t.name == name);
         parse_file(listed).0.items.iter().any(has_it)
     };
+
     for item in &file.items {
         let is_const = matches!(item, Stmt::Const { .. });
+
         let text = match item {
             Stmt::Use { path, span } => {
                 uses.push((path, span));
@@ -70,21 +72,27 @@ pub fn draft(source: &str, listed: &str, mut fields: MethodFields) -> String {
             Stmt::Trait(t) if is_listed(&t.name) => continue,
             _ => d.item(item),
         };
+
         if text.is_empty() {
             continue;
         }
+
         if !(out.is_empty() || is_const && last_was_const) {
             out.push('\n');
         }
+
         out.push_str(&text);
         last_was_const = is_const;
     }
+
     let words: Vec<&str> = out.split(|c: char| !c.is_alphanumeric() && c != '_').collect();
     uses.retain(|(path, _)| path.last().is_some_and(|name| words.contains(&name.as_str())));
     let mut uses: String = uses.iter().map(|(_, span)| format!("{}\n", d.text(span))).collect();
+
     if !uses.is_empty() {
         uses.push('\n');
     }
+
     nozomi_syntax::format::format(&(uses + &out))
 }
 
@@ -109,12 +117,14 @@ fn defaults(listed: &str) -> HashMap<[String; 3], &str> {
     let mut found = HashMap::new();
     let mut add = |of: String, item: &Stmt| {
         let Stmt::Val(v) = item else { return };
+
         for p in &v.params {
             if let (Some(label), Some(default)) = (&p.label, &p.default) {
                 found.insert([of.clone(), v.name.clone(), label.clone()], &listed[default.span.clone()]);
             }
         }
     };
+
     for item in &parse_file(listed).0.items {
         match item {
             Stmt::Impl(i) => {
@@ -124,20 +134,24 @@ fn defaults(listed: &str) -> HashMap<[String; 3], &str> {
             item => add(String::new(), item),
         }
     }
+
     found
 }
 
 /// The `{ log }` of `&mut self { log }` in the `val` lines.
 fn listed_fields(listed: &str) -> MethodFields {
     let mut found = HashMap::new();
+
     for item in parse_file(listed).0.items {
         let Stmt::Impl(i) = item else { continue };
+
         for item in i.items {
             if let Stmt::Val(ValDef { name, listed_self: Some(ListedSelf { fields: Some(fields), .. }), .. }) = item {
                 found.insert([type_last_name(&i.ty).unwrap_or_default(), name], fields);
             }
         }
     }
+
     found
 }
 
@@ -228,11 +242,13 @@ impl Draft<'_> {
                 Receiver::RefMut => "&mut self",
                 Receiver::Value => "self",
             };
+
             match self.fields.get(&[of.and_then(type_last_name).unwrap_or_default(), f.name.clone()]) {
                 Some(fields) if !fields.is_empty() => format!("{written} {{ {} }}", fields.join(", ")),
                 _ => written.to_string(),
             }
         }));
+
         for p in &f.params {
             let ty = self.ty(p.ty.as_ref(), of);
             parts.push(match &p.label {
@@ -245,9 +261,11 @@ impl Draft<'_> {
                 None => ty,
             });
         }
+
         if parts.is_empty() {
             parts.push("()".into());
         }
+
         let is_async = if f.is_async { "async " } else { "" };
         parts.push(format!("{is_async}{}", self.ty(f.ret.as_ref(), of)));
         let is_unsafe = if f.is_unsafe { "unsafe " } else { "" };
@@ -260,17 +278,20 @@ impl Draft<'_> {
         let tokens = lex(rest).tokens;
         let Some(name) = tokens.iter().position(|t| rest[t.range.clone()] == f.name) else { return "" };
         let mut depth = 0;
+
         for t in &tokens[name + 1..] {
             match t.kind {
                 TokenKind::Punct(Punct::Lt) => depth += 1,
                 TokenKind::Punct(Punct::Gt) => depth -= 1,
                 _ => {}
             }
+
             if depth == 0 {
                 let end = if t.kind == TokenKind::Punct(Punct::Gt) { t.range.end } else { tokens[name].range.end };
                 return &rest[tokens[name].range.end..end];
             }
         }
+
         ""
     }
 
@@ -278,9 +299,11 @@ impl Draft<'_> {
     fn ty(&self, ty: Option<&Type>, of: Option<&Type>) -> String {
         let text = ty.map_or("_".into(), crate::print::ty);
         let Some(Type::Path { segments, args }) = of else { return text };
+
         if !args.is_empty() {
             return text;
         }
+
         let of = segments.join(".");
         let words = text.split_inclusive(|c: char| !c.is_alphanumeric() && c != '_' && c != '.');
         let own = |word: &str| {

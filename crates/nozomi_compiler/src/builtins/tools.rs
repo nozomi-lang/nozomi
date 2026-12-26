@@ -60,10 +60,12 @@ pub fn call<'a>(it: &mut Interp<'a>, name: &str, args: &[Value<'a>], span: &Span
             it.flush();
             let given = texts(&args[1], span)?;
             let mut vars = Vec::new();
+
             for var in items(&args[3], span)? {
                 let Value::Tuple(pair) = &var else { return err(span, "expected a name and a value") };
                 vars.push((as_str(&pair.borrow()[0], span)?, as_str(&pair.borrow()[1], span)?));
             }
+
             let vars = vars.iter().map(|(name, value)| (name.as_str(), value.as_str()));
             let ended = system::run(&text(0)?, given.iter().map(String::as_str), &text(2)?, vars, &text(4)?);
             result(ended, |(code, signal, stdout, stderr)| {

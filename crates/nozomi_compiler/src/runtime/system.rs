@@ -61,11 +61,13 @@ pub fn kind(path: &str) -> u8 {
 /// Each name, and what it is. A link is a link.
 pub fn read_dir(path: &str) -> Answer<Vec<(String, u8)>> {
     let mut entries = Vec::new();
+
     for entry in about(path, fs::read_dir(path))? {
         let entry = about(path, entry)?;
         let kind = kind_of(about(path, entry.file_type())?);
         entries.push((as_text(entry.file_name()).map_err(|why| format!("{path}: the name {why}"))?, kind));
     }
+
     Ok(entries)
 }
 pub fn mkdir_all(path: &str) -> Answer<()> {
@@ -91,9 +93,11 @@ pub fn rename(from: &str, to: &str) -> Answer<()> {
 /// Copying a file onto itself would leave it empty.
 pub fn copy(from: &str, to: &str) -> Answer<()> {
     let place = |path| fs::metadata(path).map(|m| (m.dev(), m.ino()));
+
     if place(from).is_ok_and(|a| place(to).is_ok_and(|b| a == b)) {
         return Err(format!("{from} to {to}: this is the same file"));
     }
+
     about_both(from, to, fs::copy(from, to).map(|_| ()))
 }
 fn path_as_text(path: PathBuf) -> Answer<String> {
@@ -136,15 +140,19 @@ pub fn run<'a>(
     if !about(dir, fs::metadata(dir))?.is_dir() {
         return Err(format!("{dir}: this isn't a folder"));
     }
+
     let mut command = Command::new(program);
     command.args(args).current_dir(dir).stdout(Stdio::piped()).stderr(Stdio::piped());
     command.stdin(if input.is_empty() { Stdio::null() } else { Stdio::piped() });
+
     for (name, value) in vars {
         if name.is_empty() || name.contains('=') {
             return Err(format!("`{name}` can't be the name of a variable"));
         }
+
         command.env(name, value);
     }
+
     let failed = |e: io::Error| format!("cannot run `{program}`: {e}");
     let mut child = command.spawn().map_err(failed)?;
     let stdin = child.stdin.take();
@@ -154,6 +162,7 @@ pub fn run<'a>(
             // It is fine if the program doesn't read all of it.
             threads.spawn(move || drop(stdin.write_all(input.as_bytes())));
         }
+
         child.wait_with_output()
     });
     let out = out.map_err(failed)?;

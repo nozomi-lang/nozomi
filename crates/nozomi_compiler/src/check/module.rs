@@ -14,18 +14,23 @@ impl<'a> Checker<'a> {
         match t {
             Type::Path { segments, args } => {
                 let name = segments.join(".");
+
                 if let Some(p) = params.get(&name).or_else(|| self.generics.iter().rev().find_map(|g| g.get(&name))) {
                     return p.clone();
                 }
+
                 // `T.Item`
                 if let [first, items @ ..] = &segments[..] {
                     let param = params.get(first).or_else(|| self.generics.iter().rev().find_map(|g| g.get(first)));
                     let of = if first == "Self" { self.self_ty.last() } else { param };
+
                     if let (Some(of), false) = (of.cloned(), items.is_empty()) {
                         return items.iter().fold(of, |t, name| self.item_of(&t, name, span));
                     }
                 }
+
                 let args: Vec<Ty> = args.iter().map(|a| self.conv_arg(&name, a, params, span)).collect();
+
                 match name.as_str() {
                     "Self" => self.self_ty.last().cloned().unwrap_or(Ty::Error),
                     "str" | "String" => con("String"),
@@ -40,16 +45,22 @@ impl<'a> Checker<'a> {
                             if !self.known_type(&name, span) || !self.holds_enough(&name, args.len(), span) {
                                 return Ty::Error;
                             }
+
                             args.len()
                         };
+
                         let mut args = args;
+
                         while args.len() < n {
                             args.push(self.fresh(Kind::Any, span));
                         }
+
                         let t = Ty::Con(name, args);
+
                         if self.is_scheme {
                             return t;
                         }
+
                         self.with_families(t, span)
                     }
                 }
@@ -64,9 +75,11 @@ impl<'a> Checker<'a> {
             },
             Type::Dyn(name) => {
                 let message = format!("a `dyn {name}` is always borrowed");
+
                 if !self.errors.iter().any(|e| e.message == message && e.span == *span) {
                     self.error("type-mismatch", span, message).help = Some(format!("write `&dyn {name}`"));
                 }
+
                 Ty::Error
             }
             Type::Ptr { mutable, inner } => {
@@ -101,23 +114,29 @@ impl<'a> Checker<'a> {
             || is_dyn(name)
             || matches!(name, "Error" | "Range" | "MutPtr" | "ConstPtr" | "Ordering" | "Tasks" | ASYNC);
         let message = format!("there is no type `{name}`");
+
         if !known && !self.errors.iter().any(|e| e.message == message) {
             self.error("unknown-type", span, message).help = elsewhere(name).map(|t| format!("here it is `{t}`"));
         }
+
         known
     }
 
     /// Has a built-in type been told what it holds?
     fn holds_enough(&mut self, name: &str, given: usize, span: &Span) -> bool {
         let needed = builtin_arity(name);
+
         if given >= needed {
             return true;
         }
+
         let (what, example) = if needed == 1 { ("type", "T") } else { ("types", "K, V") };
         let message = format!("`{name}` needs the {what} of what it holds");
+
         if !self.errors.iter().any(|e| e.message == message) {
             self.error("type-mismatch", span, message).help = Some(format!("write `{name}<{example}>`"));
         }
+
         false
     }
 
@@ -142,30 +161,38 @@ impl<'a> Checker<'a> {
                 }
                 _ => continue,
             };
+
             let (deriving, others): (Vec<&String>, Vec<_>) =
                 deriving.iter().partition(|tr| DERIVABLE.contains(&tr.as_str()));
             let is_rust = name.starts_with("Rust.");
             let (from_rust, others): (Vec<&String>, Vec<_>) =
                 others.into_iter().partition(|tr| tr.starts_with("Rust.") && tr.matches('.').count() > 1);
             let has_drop = self.has_destructor(name);
+
             if let Some(tr) = from_rust.first().filter(|_| has_drop) {
                 let message = format!("`{name}` can't derive `{tr}`: it has a `drop`, and Rust would take it apart");
                 self.error("unsupported", span, message);
             }
+
             for tr in others.into_iter().filter(|_| !is_rust) {
                 let e = self.error("unsupported", span, format!("`{tr}` can't be derived"));
                 e.help = Some(format!("a type can derive {}", list(&DERIVABLE)));
             }
+
             if matches!(item, Stmt::Enum(_)) && deriving.iter().any(|tr| *tr == "Default") {
                 let e = self.error("unsupported", span, format!("the enum `{name}` can't derive `Default`"));
                 e.help = Some(format!("say which variant it is: `impl Default for {name}` with `let default () = …`"));
             }
+
             let params = generics.iter().map(|g| (g.clone(), Ty::Error)).collect();
+
             for (member, t) in types {
                 let ty = self.conv_type(t, &params, span);
                 let has_attribute = attributes.iter().any(|a| !a.is_doc && a.member == member);
+
                 if !is_rust {
                     self.check_part(name, &deriving, t, &ty, span);
+
                     for tr in &from_rust {
                         if crate::lower::has_borrow(t) {
                             let message = format!("`{name}` can't derive `{tr}`: it holds a borrow");
@@ -206,6 +233,7 @@ impl<'a> Checker<'a> {
             },
             _ => false,
         };
+
         if !is_known {
             let part = self.show(ty);
             let e = self.error("missing-impl", span, format!("`{name}` can't derive `{tr}`, which `{part}` lacks"));
@@ -227,6 +255,7 @@ impl<'a> Checker<'a> {
             }
             _ => {}
         }
+
         let copied = as_copied(t, ty);
         let has = |tr: &str| match tr {
             "Copy" | "Clone" => self.implements(&copied, tr) != Some(false),
@@ -234,6 +263,7 @@ impl<'a> Checker<'a> {
             _ => self.implements(ty, tr) != Some(false),
         };
         let missing: Vec<String> = deriving.iter().filter(|tr| !has(tr)).map(|tr| format!("`{tr}`")).collect();
+
         if !missing.is_empty() {
             let part = if crate::lower::has_borrow(t) { crate::print::ty(t) } else { self.show(ty) };
             let missing = list(&missing);
@@ -250,10 +280,12 @@ impl<'a> Checker<'a> {
             params.entry(l.to_string()).or_insert(());
         });
         let mut map = HashMap::new();
+
         for l in params.keys() {
             let kind = if l == "N" { Kind::Num } else { Kind::Any };
             map.insert(l.clone(), self.fresh(kind, span));
         }
+
         self.conv_type(&t, &map, span)
     }
 
@@ -278,14 +310,17 @@ impl<'a> Checker<'a> {
         self.collect(&file.items);
         self.check_declared_once(&file.items);
         self.check_fields(&file.items);
+
         for (i, f) in self.free_fns.iter().enumerate() {
             if let Some(key) = operator_key(&f.name) {
                 self.operators.entry(key).or_default().push(NodeId::Free(i));
             }
+
             if let Some(method) = trait_method(&f.name) {
                 self.trait_methods.entry(method.into()).or_default().push(NodeId::Free(i));
             }
         }
+
         // Constants first: functions may read them.
         for item in &file.items {
             if let Stmt::Const { name, ty, value, span } = item {
@@ -293,11 +328,13 @@ impl<'a> Checker<'a> {
                 self.scopes[0].insert(name.clone(), Binding { scheme: Scheme::mono(vt), auto_call: false });
             }
         }
+
         self.read_families(&file.families);
         // Function nodes: free functions and methods, callees first.
         let mut nodes: Vec<NodeId> = (0..self.free_fns.len()).map(NodeId::Free).collect();
         nodes.extend((0..self.method_defs.len()).map(NodeId::Method));
         nodes.extend((0..self.default_defs.len()).map(NodeId::Default));
+
         for &n in &nodes {
             let def = self.node_def(n);
             self.is_scheme = is_foreign(def);
@@ -305,9 +342,11 @@ impl<'a> Checker<'a> {
             self.self_ty.push(st.clone());
             let outer = if let NodeId::Method(i) = n { self.impl_params(i) } else { HashMap::new() };
             let t = self.def_mono_type(def, outer);
+
             if def.receiver.is_none() && !matches!(n, NodeId::Free(_)) {
                 self.self_types.insert(def, st.clone());
             }
+
             // A `val` line fixes the type: a top-level one for a
             // function, the trait's for a method of a trait impl or a
             // default method.
@@ -316,6 +355,7 @@ impl<'a> Checker<'a> {
                 NodeId::Method(i) => self.method_defs[i].2.as_ref().and_then(|tr| self.trait_val(tr, &def.name)),
                 NodeId::Default(i) => self.trait_val(&self.default_defs[i].0.clone(), &def.name),
             };
+
             if let Some(v) = val {
                 let vt = self.val_type(v, Some(st.clone()));
                 self.agree_with_val(&vt, &t, v, def);
@@ -324,13 +364,16 @@ impl<'a> Checker<'a> {
                     self.agree_with_language(&tr, &t, &st, def);
                 }
             }
+
             self.self_ty.pop();
             self.node_ty.insert(n, Scheme::mono(t));
         }
+
         self.is_scheme = false;
         self.check_impls();
         self.check_field_names(&file.items);
         self.check_endless(&file.items);
+
         for n in 0..self.free_fns.len() {
             let def = self.free_fns[n];
             self.scopes[0].insert(
@@ -338,14 +381,17 @@ impl<'a> Checker<'a> {
                 Binding { scheme: Scheme::mono(Ty::Error), auto_call: def.unit_param && def.params.is_empty() },
             );
         }
+
         for group in self.sccs(&nodes, &file.library) {
             for &n in &group {
                 self.check_node(n);
             }
+
             self.solve(false);
             self.settle_items(true);
             self.solve(false);
             self.settle_logic();
+
             for &n in &group {
                 let t = self.node_ty[&n].ty.clone();
                 let s = self.generalize(&t);
@@ -353,6 +399,7 @@ impl<'a> Checker<'a> {
                 self.checked.insert(n);
             }
         }
+
         // Top-level statements, in order.
         for item in &file.items {
             match item {
@@ -374,6 +421,7 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+
         self.solve(true);
         self.finish();
     }
@@ -423,9 +471,11 @@ impl<'a> Checker<'a> {
                             _ => {}
                         }
                     }
+
                     for f in &info.bodies {
                         self.default_defs.push((t.name.clone(), f));
                     }
+
                     self.traits.insert(t.name.clone(), info);
                     let st = self.new_param("Self", vec![t.name.clone()]);
                     self.trait_self.insert(t.name.clone(), st);
@@ -435,32 +485,39 @@ impl<'a> Checker<'a> {
                 }
                 _ => {}
             }
+
             if let Stmt::Struct(s) = item {
                 self.impls.entry(s.name.clone()).or_default().extend(derived(&s.deriving));
             }
         }
+
         for item in items {
             match item {
                 Stmt::Fns { fns, .. } => self.free_fns.extend(fns.iter()),
                 Stmt::Impl(imp) => {
                     let Some(tname) = crate::eval::type_last_name(&imp.ty) else { continue };
                     let tr = imp.trait_name.as_ref().and_then(crate::eval::type_last_name);
+
                     if let Some(t) = &tr {
                         self.impls.entry(tname.clone()).or_default().push(t.clone());
                         let of = |arg: &String| imp.bounds.iter().find(|b| b.param == *arg);
                         let bounds = impl_args(imp).map(|a| of(&a).map_or(vec![], |b| b.traits.clone())).collect();
                         self.conditions.insert((tname.clone(), t.clone()), bounds);
                     }
+
                     self.impl_defs.push(imp);
+
                     for it in &imp.items {
                         if let Stmt::Type(TypeItem { name, ty: Some(ty), .. }) = it {
                             self.items.entry((tname.clone(), name.clone())).or_insert((imp, ty));
                         }
+
                         if let Stmt::Fns { fns, .. } = it {
                             for f in fns {
                                 let id = NodeId::Method(self.method_defs.len());
                                 self.method_defs.push((tname.clone(), f, tr.clone()));
                                 self.method_impls.push(imp);
+
                                 // Only the end of a value calls its destructor.
                                 if tr.as_deref() != Some("Drop") {
                                     self.methods.entry(tname.clone()).or_default().push((f.name.clone(), id));
@@ -478,15 +535,19 @@ impl<'a> Checker<'a> {
     pub(super) fn with_supers(&self, traits: &[String]) -> Vec<String> {
         let mut all = traits.to_vec();
         let mut i = 0;
+
         while let Some(tr) = all.get(i) {
             let supers = self.traits.get(tr).map_or(&[][..], |t| t.supers);
             let mut new: Vec<String> = supers.iter().filter(|s| !all.contains(s)).cloned().collect();
+
             if tr == "Ord" && !all.iter().any(|t| t == "Eq") {
                 new.push("Eq".into());
             }
+
             all.extend(new);
             i += 1;
         }
+
         all
     }
 
@@ -498,26 +559,34 @@ impl<'a> Checker<'a> {
     /// parameters are rigid here; `val_member` instantiates them.
     pub(super) fn val_type(&mut self, v: &'a ValDef, self_ty: Option<Ty>) -> Ty {
         let mut map = HashMap::new();
+
         if let Some(st) = &self_ty {
             self.self_ty.push(st.clone());
         }
+
         self.new_params(&v.bounds, &mut map, &v.span);
         let mut params = Vec::new();
+
         if v.receiver.is_some() {
             params.push(FnParam { label: None, ty: self_ty.clone().unwrap_or(Ty::Error), optional: false });
         }
+
         for vp in &v.params {
             let ty = self.conv_type(&vp.ty, &map, &v.span);
             params.push(FnParam { label: vp.label.clone(), ty, optional: vp.default.is_some() });
         }
+
         // `val now : () -> Instant` takes `()`: no parameter.
         if params.len() == 1 && v.receiver.is_none() && matches!(params[0].ty, Ty::Tuple(ref t) if t.is_empty()) {
             params.clear();
         }
+
         let ret = self.conv_type(&v.ret, &map, &v.span);
+
         if self_ty.is_some() {
             self.self_ty.pop();
         }
+
         Ty::Fn(params, Box::new(ret))
     }
 
@@ -525,6 +594,7 @@ impl<'a> Checker<'a> {
         let (Ty::Fn(vp, _), Ty::Fn(dp, _)) = (vt, t) else { return };
         let by = if v.span == NOWHERE { "the trait" } else { "its `val` line" };
         let message = || format!("`{}` doesn't match {by}", def.name);
+
         if vp.len() != dp.len() {
             let e = self.error(
                 "type-mismatch",
@@ -534,18 +604,22 @@ impl<'a> Checker<'a> {
             e.notes.push((v.span.clone(), "the `val` line".into()));
             return;
         }
+
         if let Err((a, b)) = self.unify(vt, t, &v.span) {
             let (sa, sb) = (self.show(&a), self.show(&b));
             let e = self.error("type-mismatch", &def.span, message());
             e.label = Some(format!("this is `{sb}`"));
             e.notes.push((v.span.clone(), format!("this says `{sa}`")));
+
             if v.span == NOWHERE {
                 e.help = Some(format!("it should be `{sa}`"));
             }
         }
+
         for (own, listed) in def.params.iter().zip(&v.params) {
             let Some(ty) = &own.ty else { continue };
             let lent = |t: &Type| if let Type::Ref { mutable, .. } = t { Some(*mutable) } else { None };
+
             if lent(ty) != lent(&listed.ty) {
                 let e = self.error("type-mismatch", &def.span, message());
                 e.notes.push((v.span.clone(), "the `val` line".into()));
@@ -558,9 +632,11 @@ impl<'a> Checker<'a> {
     /// A function without `self` that a trait's `val` line gives the type `of`.
     pub(super) fn val_function(&mut self, v: &'a ValDef, of: &Ty, span: &Span) -> Ty {
         let t = self.val_of(v, of, span);
+
         if matches!(&t, Ty::Fn(params, _) if params.is_empty()) {
             return self.call(&t, vec![], span);
         }
+
         t
     }
 
@@ -584,14 +660,18 @@ impl<'a> Checker<'a> {
     /// `recv`.
     pub(super) fn val_member(&mut self, v: &'a ValDef, recv: &Ty, span: &Span) -> Ty {
         let Ty::Fn(params, ret) = self.val_of(v, recv, span) else { return Ty::Error };
+
         if v.receiver.is_none() {
             self.error("type-mismatch", span, format!("`{}` has no `self`: call it on the type", v.name));
             return Ty::Error;
         }
+
         let rest: Vec<FnParam> = params[1..].to_vec();
+
         if rest.is_empty() {
             return *ret;
         }
+
         Ty::Fn(rest, ret)
     }
 
@@ -609,6 +689,7 @@ impl<'a> Checker<'a> {
                 || matches!(self.resolve(ty), Ty::Var(v) if matches!(self.vars[v as usize].kind, Kind::Float | Kind::Num));
             return if is_float { Some(true) } else { self.implements(ty, "Ord") };
         }
+
         let every = |answers: &mut dyn Iterator<Item = Option<bool>>| {
             answers.fold(Some(true), |all, one| match (all, one) {
                 (Some(false), _) | (_, Some(false)) => Some(false),
@@ -619,6 +700,7 @@ impl<'a> Checker<'a> {
         let all = |c: &Self, args: &[Ty]| every(&mut args.iter().map(|a| c.implements(a, tr)));
         let int_traits = ["Eq", "Ord", "Hash", "Copy", "Clone", "Debug", "Display", "Default"];
         let float_traits = ["Copy", "Clone", "Debug", "Display", "Default"];
+
         if tr == ATOMIC {
             return match self.resolve(ty) {
                 Ty::Error => Some(true),
@@ -631,14 +713,17 @@ impl<'a> Checker<'a> {
                 _ => Some(false),
             };
         }
+
         if let Ty::Con(n, _) = self.resolve(ty) {
             if let Some(fits) = lanes::fits(&n, tr) {
                 return Some(fits);
             }
+
             if lanes(&n).is_some() {
                 return Some(matches!(tr, "Copy" | "Clone" | "Debug"));
             }
         }
+
         match self.resolve(ty) {
             Ty::Error => Some(true),
             Ty::Var(_) if self.is_own_trait(tr) => None,
@@ -663,6 +748,7 @@ impl<'a> Checker<'a> {
             Ty::Con(n, args) => {
                 let n = n.as_str();
                 let has = |t: &str| self.impls.get(n).is_some_and(|v| v.iter().any(|x| x == t));
+
                 if has(tr) {
                     let Some(bounds) = self.conditions.get(&(n.into(), tr.into())) else {
                         let marker = self
@@ -675,9 +761,11 @@ impl<'a> Checker<'a> {
                         |(a, bounds): (_, &Vec<String>)| every(&mut bounds.iter().map(|tr| self.implements(a, tr)));
                     return every(&mut args.iter().zip(bounds).map(fits));
                 }
+
                 if self.is_own_trait(tr) {
                     return Some(false);
                 }
+
                 if INTS.contains(&n) || n == "bool" || n == "char" {
                     Some(int_traits.contains(&tr))
                 } else if FLOATS.contains(&n) {
@@ -713,9 +801,11 @@ impl<'a> Checker<'a> {
     /// The type argument that keeps `ty` from having `tr`, and what it lacks.
     fn missing_in(&self, ty: &Ty, tr: &str) -> Option<(Ty, String)> {
         let Ty::Con(n, args) = ty else { return None };
+
         if !self.impls.get(n)?.iter().any(|t| t == tr) {
             return None;
         }
+
         let derived = vec![vec![tr.to_string()]; args.len()];
         let bounds = self.conditions.get(&(n.clone(), tr.to_string())).unwrap_or(&derived);
         let needs = args.iter().zip(bounds).flat_map(|(a, traits)| traits.iter().map(move |tr| (a, tr)));
@@ -726,24 +816,30 @@ impl<'a> Checker<'a> {
 
     pub(super) fn impl_error(&mut self, ty: &Ty, tr: &str, span: &Span, param: Option<u32>) {
         let t = self.show(ty);
+
         if tr == ATOMIC {
             let e = self.error("atomic-type", span, format!("an `Atomic` can't hold a `{t}`"));
             e.help = Some("it holds an integer or a `bool`, which the processor can change in one step".into());
             return;
         }
+
         if lanes::fits("", tr).is_some() {
             self.error("type-mismatch", span, format!("this needs lanes with {tr}, found `{t}`"));
             return;
         }
+
         let rt = self.resolve(ty);
+
         let user = match &rt {
             Ty::Con(n, _) if self.structs.contains_key(n) => Some(("struct", n.clone())),
             Ty::Con(n, _) if self.enums.contains_key(n) => Some(("enum", n.clone())),
             _ => None,
         };
+
         let is_float = matches!(&rt, Ty::Con(n, _) if FLOATS.contains(&n.as_str()))
             || matches!(&rt, Ty::Var(v) if self.vars[*v as usize].kind == Kind::Float);
         let is_param = matches!(rt, Ty::Param(_));
+
         // `Held<Plain>` would have it if `Plain` had what the `impl` asks.
         if let Some((part, needed)) = self.missing_in(&rt, tr) {
             let (part, message) = (self.show(&part), format!("`{t}` doesn't implement `{tr}`"));
@@ -751,6 +847,7 @@ impl<'a> Checker<'a> {
             e.help = Some(format!("it would if `{part}` implemented `{needed}`"));
             return;
         }
+
         if let Some(p) = param {
             let pname = self.params[p as usize].name.clone();
             let e = self.error(
@@ -768,6 +865,7 @@ impl<'a> Checker<'a> {
             };
             return;
         }
+
         let (message, help) = match tr {
             "Eq" if is_float => ("floats have no `==`".to_string(), Some("use `.ieee_eq` or compare with a tolerance".to_string())),
             "Eq" => (format!("`{t}` has no `==`"), None),
@@ -783,6 +881,7 @@ impl<'a> Checker<'a> {
             ),
             _ => (format!("`{t}` doesn't implement `{tr}`"), None),
         };
+
         let tr = if tr == "Compare" { "Ord" } else { tr };
         let help = help.or_else(|| match (&user, is_param) {
             (Some((_, n)), _) if self.is_own_trait(tr) => Some(format!("add `impl {tr} for {n}`")),
@@ -818,9 +917,11 @@ impl<'a> Checker<'a> {
                 let written: &[Type] = if let Type::Path { args, .. } = &imp.ty { args } else { &[] };
                 let mut args: Vec<Ty> = written.iter().map(|t| self.conv_arg(&tname, t, &names, span)).collect();
                 args.truncate(nparams);
+
                 while args.len() < nparams {
                     args.push(self.fresh(Kind::Any, span));
                 }
+
                 Ty::Con(tname, args)
             }
         }
@@ -830,19 +931,23 @@ impl<'a> Checker<'a> {
     /// know only what the bounds say.
     pub(super) fn impl_params(&mut self, method: usize) -> HashMap<String, Ty> {
         let imp = self.method_impls[method];
+
         if let Some(m) = self.impl_params.get(&(imp as *const _)) {
             return m.clone();
         }
+
         let mut map = HashMap::new();
         self.new_params(&imp.bounds, &mut map, &imp.span);
         let mut letters = Vec::new();
         collect_letters(&imp.ty, &mut |l| letters.push(l.to_string()));
+
         for l in letters {
             if !map.contains_key(&l) {
                 let t = self.new_param(&l, Vec::new());
                 map.insert(l, t);
             }
         }
+
         self.impl_params.insert(imp, map.clone());
         map
     }
@@ -852,27 +957,34 @@ impl<'a> Checker<'a> {
     /// parameter.
     pub(super) fn def_mono_type(&mut self, def: &'a FnDef, outer: HashMap<String, Ty>) -> Ty {
         let mut generics = outer;
+
         for g in def.generics.iter().filter(|g| !def.bounds.iter().any(|b| b.param == **g)) {
             let p = self.new_param(g, Vec::new());
             generics.insert(g.clone(), p);
         }
+
         self.new_params(&def.bounds, &mut generics, &def.span);
         let mut params = Vec::new();
+
         if def.receiver.is_some() {
             let s = self.self_ty.last().cloned().unwrap_or(Ty::Error);
             params.push(FnParam { label: None, ty: s, optional: false });
         }
+
         for p in &def.params {
             let ty = match &p.ty {
                 Some(t) => self.conv_type(t, &generics, &p.pat.span),
                 None => self.fresh(Kind::Any, &p.pat.span),
             };
+
             params.push(FnParam { label: p.label.clone(), ty, optional: p.default.is_some() });
         }
+
         let ret = match &def.ret {
             Some(t) => self.conv_type(t, &generics, &def.span),
             None => self.fresh(Kind::Any, &def.span),
         };
+
         let ret = if def.is_async { future(ret) } else { ret };
         self.fn_generics.insert(def, generics);
         Ty::Fn(params, Box::new(ret))
@@ -881,10 +993,13 @@ impl<'a> Checker<'a> {
     pub(super) fn check_node(&mut self, n: NodeId) {
         let def = self.node_def(n);
         let is_of_dyn = matches!(n, NodeId::Method(i) if is_dyn(&self.method_defs[i].0));
+
         if is_of_dyn || crate::rust_crates::is_foreign(def) {
             return;
         }
+
         let Ty::Fn(params, ret) = self.node_ty[&n].ty.clone() else { return };
+
         let self_ty = match (&n, def.receiver.is_some()) {
             (NodeId::Method(_) | NodeId::Default(_), true) => params[0].ty.clone(),
             (NodeId::Default(i), false) => self.trait_self[&self.default_defs[*i].0].clone(),
@@ -894,6 +1009,7 @@ impl<'a> Checker<'a> {
             }
             _ => Ty::Error,
         };
+
         self.self_ty.push(self_ty);
         self.check_fn_body(def, &params, &ret);
         self.self_ty.pop();
@@ -901,10 +1017,12 @@ impl<'a> Checker<'a> {
 
     pub(super) fn constant(&mut self, ty: Option<&Type>, value: &'a Expr, span: &Span) -> Ty {
         let vt = self.infer(value);
+
         if let Some(t) = ty {
             let at = self.conv_type(t, &HashMap::new(), span);
             self.expect(&at, &vt, &value.span);
         }
+
         self.note_open(Place::Constant(value.span.start), span, &vt);
         vt
     }
@@ -915,52 +1033,65 @@ impl<'a> Checker<'a> {
             Ty::Con(n, awaited) if def.is_async && n == ASYNC => &awaited[0],
             ret => ret,
         };
+
         self.scopes.push(HashMap::new());
         let jumps = std::mem::replace(&mut self.jumps, Jumps::OutsideLoops);
         self.generics.push(self.fn_generics.get(&(def as *const _)).cloned().unwrap_or_default());
         let mut i = 0;
+
         if def.receiver.is_some() {
             let t = params[0].ty.clone();
             self.bind("self", t);
             i = 1;
         }
+
         self.note_generics(def, params, ret);
         let mut names: Vec<String> = Vec::new();
+
         for (p, fp) in def.params.iter().zip(params[i..].iter()) {
             if let Some(d) = &p.default {
                 let dt = self.infer(d);
                 self.expect(&fp.ty, &dt, &d.span);
             }
+
             let place = if p.label.is_some() { Place::Label } else { Place::Parameter };
             self.note_open(place, &p.pat.span, &fp.ty);
             let mut binds = Vec::new();
             self.pat(&p.pat, &fp.ty, &mut binds);
             let help = "take the value by a name, and `match` it in the body";
             self.only_patterns.push(OnlyPattern { pat: &p.pat, ty: fp.ty.clone(), help });
+
             for (n, _) in &binds {
                 if names.contains(n) {
                     self.error("duplicate-name", &p.pat.span, format!("two parameters are named `{n}`"));
                 }
             }
+
             names.extend(binds.iter().map(|b| b.0.clone()));
             self.bind_all(binds, &p.pat.span);
         }
+
         self.note_result(def, ret);
         let fallible = crate::eval::fn_is_fallible(def);
         let is_script = crate::lower::is_script(def);
         self.is_async |= def.is_async;
+
         let awaits = match def.is_async {
             true => Awaits::Yes,
             false if is_script => Awaits::AtTop,
             false => Awaits::No,
         };
+
         self.ret.push(RetCtx { ret: ret.clone(), awaits });
         let known = self.errors.len();
         let body = self.infer(&def.body);
+
         if let ExprKind::Block(stmts) = &def.body.kind {
             self.offer_drop(stmts, &def.params, known);
         }
+
         self.no_last_return(&def.body);
+
         // A fallible body that ends in a statement ends with `Ok ()`.
         if fallible && matches!(self.resolve(&body), Ty::Tuple(ref t) if t.is_empty()) {
             let e = self.fresh(Kind::Any, &def.span);
@@ -971,22 +1102,27 @@ impl<'a> Checker<'a> {
             let lacks_ok = self.wrapper(ret, &body) == Some("Ok");
             let known = self.errors.len();
             self.expect(ret, &body, &span);
+
             if let Some(e) = self.errors.get_mut(known).filter(|_| lacks_ok) {
                 let mut edits = Vec::new();
                 put_in_ok(&def.body, &mut edits);
                 e.fix = Some(Fix { applies: Applies::Machine, edits });
             }
+
             let is_main = def.name == "main";
+
             if def.ret.is_none() && (def.is_async || is_main) && self.is_future(&body) {
                 self.unused_future(&span, "run it with `await`: the function gives its result, not another future");
             }
         }
+
         // `main` can pass on errors of any kind.
         if let Ty::Con(name, args) = self.resolve(ret) {
             if fallible && def.name == "main" && name == "Result" && matches!(self.resolve(&args[1]), Ty::Var(_)) {
                 self.expect(&args[1], &con("Error"), &def.span);
             }
         }
+
         self.jumps = jumps;
         self.generics.pop();
         self.ret.pop();
@@ -1023,6 +1159,7 @@ pub(super) fn collect_letters(t: &Type, f: &mut impl FnMut(&str)) {
             if segments.len() == 1 && segments[0].len() == 1 && segments[0].chars().all(|c| c.is_ascii_uppercase()) {
                 f(&segments[0]);
             }
+
             args.iter().for_each(|a| collect_letters(a, f));
         }
         Type::Dyn(_) => {}
@@ -1056,6 +1193,7 @@ pub(super) fn tarjan(n: usize, edges: &[Vec<usize>]) -> Vec<Vec<usize>> {
         s.next += 1;
         s.stack.push(v);
         s.on[v] = true;
+
         for &w in &s.edges[v].clone() {
             if s.index[w].is_none() {
                 visit(s, w);
@@ -1064,16 +1202,20 @@ pub(super) fn tarjan(n: usize, edges: &[Vec<usize>]) -> Vec<Vec<usize>> {
                 s.low[v] = s.low[v].min(s.index[w].unwrap());
             }
         }
+
         if s.low[v] == s.index[v].unwrap() {
             let mut comp = Vec::new();
+
             loop {
                 let w = s.stack.pop().unwrap();
                 s.on[w] = false;
                 comp.push(w);
+
                 if w == v {
                     break;
                 }
             }
+
             comp.sort();
             s.out.push(comp);
         }
@@ -1085,6 +1227,7 @@ pub(super) fn tarjan(n: usize, edges: &[Vec<usize>]) -> Vec<Vec<usize>> {
             visit(&mut s, v);
         }
     }
+
     s.out
 }
 
@@ -1120,6 +1263,7 @@ fn derived(deriving: &[String]) -> impl Iterator<Item = String> + '_ {
 /// `Eq, Ord and Hash`
 fn list(names: &[impl AsRef<str>]) -> String {
     let names: Vec<&str> = names.iter().map(|n| n.as_ref()).collect();
+
     match names.split_last() {
         Some((last, others)) if !others.is_empty() => format!("{} and {last}", others.join(", ")),
         _ => names.concat(),

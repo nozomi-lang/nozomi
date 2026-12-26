@@ -82,6 +82,7 @@ const INSERT_CHARS: &[char] =
 /// One mutation of `source`: delete, duplicate, swap or insert.
 fn mutate(rng: &mut Rng, source: &str) -> String {
     let bounds = boundaries(source);
+
     if bounds.len() < 2 {
         // A chained mutation can delete the whole fixture, leaving "":
         // its boundaries are `[0]`, so the range mutations would index
@@ -90,6 +91,7 @@ fn mutate(rng: &mut Rng, source: &str) -> String {
         let ch = INSERT_CHARS[rng.below(INSERT_CHARS.len())];
         return ch.to_string();
     }
+
     match rng.below(4) {
         0 => {
             // Delete a random range.
@@ -139,9 +141,11 @@ fn mutate(rng: &mut Rng, source: &str) -> String {
 fn mutate_fixture(rng: &mut Rng, source: &str) -> String {
     let mut out = source.to_string();
     let n = rng.in_range(1, 4);
+
     for _ in 0..n {
         out = mutate(rng, &out);
     }
+
     out
 }
 
@@ -160,23 +164,30 @@ fn token_soup(rng: &mut Rng) -> String {
     ];
     let mut out = String::new();
     let lines = rng.in_range(1, 6);
+
     for _ in 0..lines {
         // Random indentation: 0..8 spaces (layout sees it as depth).
         let indent = rng.below(9);
+
         for _ in 0..indent {
             out.push(' ');
         }
+
         let tokens = rng.in_range(1, 8);
+
         for _ in 0..tokens {
             if rng.below(3) == 0 {
                 out.push_str(WORDS[rng.below(WORDS.len())]);
             } else {
                 out.push_str(PUNCTS[rng.below(PUNCTS.len())]);
             }
+
             out.push(' ');
         }
+
         out.push('\n');
     }
+
     out
 }
 
@@ -184,19 +195,25 @@ fn token_soup(rng: &mut Rng) -> String {
 /// panic, a non-lossless tree, or a non-idempotent format.
 fn check(source: &str) -> Result<(), String> {
     let parsed = catch_unwind(|| nozomi_syntax::parse(source));
+
     let parsed = match parsed {
         Ok(p) => p,
         Err(_) => return Err("parse panicked".to_string()),
     };
+
     if parsed.tree.to_text() != source {
         return Err("tree is not lossless".to_string());
     }
+
     let formatted = catch_unwind(|| nozomi_syntax::format::format(source));
+
     let formatted = match formatted {
         Ok(f) => f,
         Err(_) => return Err("format panicked".to_string()),
     };
+
     let reformatted = catch_unwind(|| nozomi_syntax::format::format(&formatted));
+
     match reformatted {
         Ok(f2) if f2 == formatted => Ok(()),
         Ok(_) => Err("format is not idempotent".to_string()),
@@ -210,56 +227,69 @@ fn check(source: &str) -> Result<(), String> {
 fn shrink(source: &str) -> String {
     let mut cur = source.to_string();
     let mut changed = true;
+
     while changed {
         changed = false;
         // Owned lines, so `cur` can be rewritten while iterating them.
         let lines: Vec<String> = cur.lines().map(str::to_string).collect();
+
         // Line-level: try deleting each line.
         for i in 0..lines.len() {
             let mut trial = String::new();
+
             for (j, line) in lines.iter().enumerate() {
                 if j == i {
                     continue;
                 }
+
                 trial.push_str(line);
                 trial.push('\n');
             }
+
             if check(&trial).is_err() {
                 cur = trial;
                 changed = true;
                 break; // the `while changed` loop restarts with fresh lines
             }
         }
+
         if changed {
             continue;
         }
+
         // Token-level: try deleting each whitespace-separated token.
         for line in lines.iter() {
             let tokens: Vec<&str> = line.split_whitespace().collect();
+
             for (ti, _) in tokens.iter().enumerate() {
                 let kept: Vec<&str> = tokens.iter().enumerate().filter(|(j, _)| *j != ti).map(|(_, t)| *t).collect();
                 let new_line = kept.join(" ");
                 let trial = cur.replace(line.as_str(), &new_line);
+
                 if trial != cur && check(&trial).is_err() {
                     cur = trial;
                     changed = true;
                     break; // the `while changed` loop restarts with fresh lines
                 }
             }
+
             if changed {
                 break;
             }
         }
     }
+
     cur
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+
     if args.len() < 2 {
         eprintln!("usage: fuzz <seed> <iterations>");
         std::process::exit(2);
     }
+
     let seed: u64 = args[0].parse().expect("seed must be a u64");
     let iters: usize = args[1].parse().expect("iterations must be a usize");
 
@@ -306,51 +336,63 @@ fn main() {
         } else {
             (token_soup(&mut rng), "token soup")
         };
+
         if let Err(reason) = check(&source) {
             failures += 1;
             *reasons.entry(reason.clone()).or_default() += 1;
+
             if reason.contains("panicked") && first_panic.is_none() {
                 first_panic = Some((format!("iteration {i} ({kind})"), source.clone()));
             }
+
             if first_failure.is_none() {
                 first_failure = Some((format!("iteration {i} ({kind})"), reason, source));
             }
         }
+
         if (i + 1) % progress_step == 0 {
             println!("progress: {}/{} (failures: {failures})", i + 1, iters);
         }
     }
 
     println!("fuzz done: {iters} iterations, {failures} failures (seed {seed})");
+
     for (r, n) in reasons {
         println!("  {n} x {r}");
     }
+
     if let Some((which, reason, source)) = first_failure {
         println!("first failure — {which}: {reason}\n{source}");
         let shrunk = shrink(&source);
+
         if shrunk != source {
             println!("shrunk (still fails: {:?}):\n{shrunk}", check(&shrunk).err());
             let f1 = nozomi_syntax::format::format(&shrunk);
             let f2 = nozomi_syntax::format::format(&f1);
+
             if f1 != f2 {
                 println!("format(shrunk):\n{f1}");
                 println!("format(format(shrunk)):\n{f2}");
             }
         }
+
         // Show what the second format pass changed (for debugging the
         // non-idempotent passes).
         let f1 = nozomi_syntax::format::format(&source);
         let f2 = nozomi_syntax::format::format(&f1);
+
         if f1 != f2 {
             println!("format(source):\n{f1}");
             println!("format(format(source)):\n{f2}");
         }
     }
+
     if let Some((which, source)) = first_panic {
         println!("first panic — {which}:\n{source}");
         let shrunk = shrink(&source);
         println!("panic shrunk:\n{shrunk}");
     }
+
     if failures > 0 {
         std::process::exit(1);
     }

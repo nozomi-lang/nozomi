@@ -64,12 +64,15 @@ fn known_as(name: &str) -> &'static [&'static str] {
 /// `toUpperCase` as `to_upper_case`.
 fn snake(name: &str) -> String {
     let mut out = String::new();
+
     for c in name.chars() {
         if c.is_uppercase() && !out.is_empty() && !out.ends_with('_') {
             out.push('_');
         }
+
         out.extend(c.to_lowercase());
     }
+
     out
 }
 
@@ -132,6 +135,7 @@ fn instead(kind: &str, name: &str) -> Option<String> {
         }
         _ => return None,
     };
+
     Some(text.into())
 }
 
@@ -150,19 +154,24 @@ impl Checker<'_> {
         let has_in = |tn: &str, m: &str| self.has_method(tn, m) || builtin_method(builtin_key(tn), m).is_some();
         let has = |m: &str| has_in(tn, m);
         let as_here = snake(name);
+
         // Like a Mutex.Guard.
         if has("value") && args.iter().any(|a| matches!(self.resolve(a), Ty::Con(of, _) if has_in(&of, name))) {
             return Some(format!("write `.value.{name}`: `value` is what it holds"));
         }
+
         if let Some(hint) = instead(builtin_key(tn), &as_here) {
             return Some(hint);
         }
+
         if as_here != name && has(&as_here) {
             return Some(format!("it is called `{as_here}`"));
         }
+
         if let Some(m) = known_as(&as_here).iter().find(|m| has(m)) {
             return Some(format!("it is called `{m}`"));
         }
+
         match as_here.as_str() {
             "to_string" | "to_s" | "to_str" => return Some("write `\"#{x}\"`, which makes text of any value".into()),
             "iter" | "into_iter" | "iter_mut" | "collect" | "copied" | "cloned" | "as_str" | "to_owned" | "to_vec" => {
@@ -171,12 +180,15 @@ impl Checker<'_> {
             "each" | "for_each" => return Some("write a `for` loop".into()),
             _ => {}
         }
+
         let fields = self.structs.get(tn).into_iter().flat_map(|s| s.fields.iter().map(|f| f.0.as_str()));
         let methods = self.methods.get(tn).into_iter().flatten().map(|m| m.0.as_str());
         let near = nearest(name, fields.chain(methods).chain(BUILT_IN.split_whitespace().filter(|m| has(m))));
+
         if let Some(near) = near {
             return Some(format!("did you mean `{near}`?"));
         }
+
         let shown = self.show(t);
         let module = shown.split('<').next()?;
         crate::link::library_modules()

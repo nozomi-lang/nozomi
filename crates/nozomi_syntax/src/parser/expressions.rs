@@ -11,23 +11,29 @@ impl Parser<'_> {
     pub fn expr(&mut self) -> PResult<Expr> {
         let start = self.peek().span.start;
         let e = self.binary(0)?;
+
         if self.at_two_dots() {
             let dots = self.bump().span.start..self.bump().span.end;
+
             if self.in_index && self.at_p(Punct::RBracket) {
                 let end = Box::new(Expr { kind: ExprKind::End, span: dots });
                 let kind = ExprKind::Range { start: Box::new(e), end, inclusive: false };
                 return Ok(Expr { kind, span: self.span_from(start) });
             }
+
             let inclusive = self.at_p(Punct::Assign) && self.peek().touches;
+
             if inclusive {
                 self.bump();
             }
+
             let end = self.binary(0)?;
             return Ok(Expr {
                 kind: ExprKind::Range { start: Box::new(e), end: Box::new(end), inclusive },
                 span: self.span_from(start),
             });
         }
+
         Ok(e)
     }
 
@@ -42,16 +48,20 @@ impl Parser<'_> {
     /// What stands between the brackets: also `2..` and `..2`.
     fn index(&mut self) -> PResult<Expr> {
         let start = self.peek().span.start;
+
         if self.at_two_dots() {
             let dots = self.bump().span.start..self.bump().span.end;
             let inclusive = self.at_p(Punct::Assign) && self.peek().touches;
+
             if inclusive {
                 self.bump();
             }
+
             let end = Box::new(self.binary(0)?);
             let zero = Box::new(Expr { kind: ExprKind::Int(0.into()), span: dots });
             return Ok(Expr { kind: ExprKind::Range { start: zero, end, inclusive }, span: self.span_from(start) });
         }
+
         let outer = std::mem::replace(&mut self.in_index, true);
         let index = self.expr();
         self.in_index = outer;
@@ -84,17 +94,21 @@ impl Parser<'_> {
             K::P(Punct::Pipe) if self.text() == "||" => (BinOp::Or, 1),
             _ => return None,
         };
+
         Some(op)
     }
 
     pub(super) fn binary(&mut self, min: u8) -> PResult<Expr> {
         let start = self.peek().span.start;
         let mut lhs = self.unary()?;
+
         loop {
             let Some((op, prec)) = self.binop() else { break };
+
             if prec < min {
                 break;
             }
+
             let rhs = self.node(NodeKind::BinOp, |p| {
                 p.bump();
                 p.binary(prec + 1)
@@ -103,6 +117,7 @@ impl Parser<'_> {
             // decides, since both read the same.
             lhs = Expr { kind: ExprKind::Binary(op, Box::new(lhs), Box::new(rhs)), span: self.span_from(start) };
         }
+
         Ok(lhs)
     }
 
@@ -112,9 +127,11 @@ impl Parser<'_> {
 
     fn unary_inner(&mut self) -> PResult<Expr> {
         let start = self.peek().span.start;
+
         let kind = match self.kind() {
             K::P(Punct::Minus | Punct::Bang | Punct::Star) => {
                 let (op, inner) = self.node(NodeKind::Prefix, |p| Ok((p.bump().kind, p.call()?)))?;
+
                 match (op, inner.kind) {
                     // A negative literal stays a literal.
                     (K::P(Punct::Minus), ExprKind::Int(n)) => ExprKind::Int(-n),
@@ -125,6 +142,7 @@ impl Parser<'_> {
                             K::P(Punct::Bang) => UnOp::Not,
                             _ => UnOp::Deref,
                         };
+
                         ExprKind::Unary(op, Box::new(Expr { kind, span: inner.span }))
                     }
                 }
@@ -142,6 +160,7 @@ impl Parser<'_> {
             })?)),
             _ => return self.call(),
         };
+
         Ok(Expr { kind, span: self.span_from(start) })
     }
 
@@ -170,9 +189,11 @@ impl Parser<'_> {
     /// Does the next token start a juxtaposed argument?
     pub(super) fn starts_arg(&self) -> bool {
         let t = self.peek();
+
         if t.touches {
             return false;
         }
+
         match t.kind {
             K::Ident => !matches!(self.text(), "as" | "deriving" | "do"),
             K::Lit | K::P(Punct::LParen) | K::P(Punct::LBracket) | K::P(Punct::Amp) | K::P(Punct::Tilde) => true,
@@ -198,7 +219,9 @@ impl Parser<'_> {
         if !self.at_ident_text("assert") {
             return false;
         }
+
         let t = self.peek_at(1);
+
         match t.kind {
             K::Ident | K::Lit | K::P(Punct::LParen) => true,
             K::P(Punct::LBracket | Punct::LBrace | Punct::Amp | Punct::Dot | Punct::Bang) => !t.touches,
@@ -229,12 +252,14 @@ impl Parser<'_> {
             Expr { kind: ExprKind::Name(name), span: p.span_from(start) }
         });
         let value = self.node(NodeKind::Arg, |p| p.nested(|p| p.expr()))?;
+
         // `assert ok, "why"`
         if self.at_p(Punct::Comma) && self.text_of(self.peek_at(1)).ends_with('"') {
             self.bump();
             let message = self.bump().span;
             self.mistake(message, "`assert` has no message", "say what it checks in a comment", Vec::new());
         }
+
         let kind = ExprKind::Call(Box::new(callee), vec![Arg { label: None, value }]);
         Ok(Expr { kind, span: self.span_from(start) })
     }
@@ -242,12 +267,15 @@ impl Parser<'_> {
     /// A callee, its juxtaposed arguments and leading-dot lines.
     pub(super) fn call(&mut self) -> PResult<Expr> {
         let start = self.peek().span.start;
+
         if self.at_ident_text("dyn") && self.peek_at(1).kind == K::P(Punct::Amp) {
             return self.dyn_reference();
         }
+
         if self.at_assert() {
             return self.assert_call();
         }
+
         let shorthand = self.at_shorthand();
         // `orders` and the leading-dot lines right under it are one node.
         let (mut e, name) = self.node_unless(
@@ -255,14 +283,17 @@ impl Parser<'_> {
             NodeKind::Path,
             |p| {
                 let (mut e, name) = if shorthand { p.shorthand_head()? } else { (p.chain_inner()?, 0..0) };
+
                 while p.at_leading_method() {
                     e = p.member(e, start)?;
                     e = p.chain_suffixes(e, start)?;
                 }
+
                 Ok((e, name))
             },
         )?;
         e = self.with_args(e, start)?;
+
         // Leading-dot lines continue the chain on the result.
         while self.at_leading_method() {
             e = self.node(NodeKind::Arg, |p| {
@@ -273,6 +304,7 @@ impl Parser<'_> {
             })?;
             e = self.with_args(e, start)?;
         }
+
         Ok(if shorthand { self.shorthand(e, name, start) } else { e })
     }
 
@@ -289,9 +321,11 @@ impl Parser<'_> {
 
     pub(super) fn with_args(&mut self, mut e: Expr, start: usize) -> PResult<Expr> {
         let args = self.args()?;
+
         if !args.is_empty() {
             e = Expr { kind: ExprKind::Call(Box::new(e), args), span: self.span_from(start) };
         }
+
         self.question_marks(e, start)
     }
 
@@ -318,9 +352,11 @@ impl Parser<'_> {
         })?;
         let it = Expr { kind: ExprKind::Name(SHORTHAND.into()), span: at.clone() };
         let mut e = Expr { kind: ExprKind::Field(Box::new(it), name), span: self.span_from(start) };
+
         while self.at_p(Punct::Dot) && self.peek().touches && self.peek_at(1).kind == K::Ident {
             e = self.member(e, start)?;
         }
+
         Ok((e, at))
     }
 
@@ -337,19 +373,24 @@ impl Parser<'_> {
         self.node(NodeKind::Member, |p| {
             p.bump(); // .
             let name = p.member_name()?;
+
             let kind = if name == "await" {
                 p.late_await(&e, start);
                 ExprKind::Await(Box::new(e))
             } else {
                 ExprKind::Field(Box::new(e), name)
             };
+
             let mut e = Expr { kind, span: p.span_from(start) };
+
             if p.at_p(Punct::Lt) && p.peek().touches && p.type_args_ahead() {
                 p.type_args()?;
             }
+
             if p.at_p(Punct::LParen) && p.peek().touches {
                 e = p.paren_call(e, start)?;
             }
+
             Ok(e)
         })
     }
@@ -361,11 +402,13 @@ impl Parser<'_> {
         let is_first = before
             .is_none_or(|t| matches!(t.kind, K::Newline | K::Indent | K::Dedent | K::P(Punct::Assign | Punct::LParen)));
         let (open, close) = if is_first && !self.at_p(Punct::Dot) { ("await ", "") } else { ("(await ", ")") };
+
         let edits = match e.kind {
             // `load "a".await` awaits the text.
             ExprKind::Str(_) | ExprKind::Int(_) => vec![],
             _ => vec![(start..start, open.into()), (word.clone(), close.into())],
         };
+
         self.mistake(word, "`await` comes first", "write `await load \"a\"`", edits);
     }
 
@@ -378,11 +421,13 @@ impl Parser<'_> {
     /// Does the `<` here close before anything a type can't hold?
     pub(super) fn type_args_ahead(&self) -> bool {
         let mut level = 0;
+
         for t in &self.toks[self.pos..] {
             match t.kind {
                 K::P(Punct::Lt) => level += 1,
                 K::P(Punct::Gt) => {
                     level -= 1;
+
                     if level == 0 {
                         return true;
                     }
@@ -402,11 +447,13 @@ impl Parser<'_> {
                 _ => return false,
             }
         }
+
         false
     }
 
     pub(super) fn args(&mut self) -> PResult<Vec<Arg>> {
         let mut args = Vec::new();
+
         while self.starts_arg() || self.at_not() {
             if self.at_not() {
                 let value = self.node(NodeKind::Arg, |p| p.unary())?;
@@ -417,6 +464,7 @@ impl Parser<'_> {
                 args.push(Arg { label: None, value });
                 break;
             }
+
             // A closure without parentheses goes on to the end of the call.
             let last = matches!(self.kind(), K::Kw(Keyword::Fun | Keyword::Function))
                 || self.kind() == K::Kw(Keyword::Move) && self.peek_at(1).kind == K::Kw(Keyword::Fun);
@@ -424,21 +472,26 @@ impl Parser<'_> {
                 if !p.eat_p(Punct::Tilde) {
                     return Ok(Arg { label: None, value: p.arg_atom()? });
                 }
+
                 let span = p.peek().span.clone();
                 let label = p.ident()?;
+
                 let value = if p.at_p(Punct::Colon) && p.peek().touches {
                     p.bump();
                     p.arg_atom()?
                 } else {
                     Expr { kind: ExprKind::Name(label.clone()), span }
                 };
+
                 Ok(Arg { label: Some(label), value })
             })?;
             args.push(arg);
+
             if last {
                 break;
             }
         }
+
         Ok(args)
     }
 
@@ -449,6 +502,7 @@ impl Parser<'_> {
 
     pub(super) fn arg_atom(&mut self) -> PResult<Expr> {
         let start = self.peek().span.start;
+
         let kind = match self.kind() {
             K::P(Punct::Amp) => return self.reference(),
             K::Kw(Keyword::Move) => ExprKind::Move(Box::new(self.word(NodeKind::Prefix, |p| p.arg_atom())?)),
@@ -460,6 +514,7 @@ impl Parser<'_> {
             }
             _ => return self.chain(),
         };
+
         Ok(Expr { kind, span: self.span_from(start) })
     }
 
@@ -470,14 +525,17 @@ impl Parser<'_> {
         self.bump(); // try
         let e = self.unary()?;
         let mut label = None;
+
         if !self.else_taken && self.eat_kw(Keyword::Else) {
             label = self.try_label()?;
+
             if label.is_none() {
                 self.error_here(
                     "after `try … else` comes the error, `.Variant` or a text; for a default value use `.unwrap_or`",
                 )?;
             }
         }
+
         Ok(Expr { kind: ExprKind::Try { expr: Box::new(e), label }, span: self.span_from(start) })
     }
 
@@ -485,6 +543,7 @@ impl Parser<'_> {
         if self.kind() == K::Lit && self.text().starts_with('"') {
             return Ok(Some(TryLabel::Context(Box::new(self.atom()?))));
         }
+
         if self.at_p(Punct::Dot)
             && self.peek_at(1).kind == K::Ident
             && is_upper(self.text_of(self.peek_at(1)))
@@ -497,6 +556,7 @@ impl Parser<'_> {
             let payload = if self.starts_arg() { Some(Box::new(self.arg_atom()?)) } else { None };
             return Ok(Some(TryLabel::Variant { name, payload }));
         }
+
         Ok(None)
     }
 
@@ -507,6 +567,7 @@ impl Parser<'_> {
             if self.peek_at(1).kind == K::P(Punct::Question) && self.peek_at(1).touches {
                 break;
             }
+
             let span = self.peek().span.clone();
             self.bump();
             let label = self.try_label()?;
@@ -514,6 +575,7 @@ impl Parser<'_> {
             self.error(span, format!("Nozomi has no `?` after a call: write {write}"));
             e = Expr { kind: ExprKind::Try { expr: Box::new(e), label }, span: self.span_from(start) };
         }
+
         Ok(e)
     }
 
@@ -521,9 +583,11 @@ impl Parser<'_> {
     fn dot_after_word(&mut self) {
         let dot = self.peek().clone();
         let Some(before) = self.pos.checked_sub(1).map(|i| self.toks[i].clone()) else { return };
+
         if !dot.touches || !matches!(before.kind, K::Kw(_)) {
             return;
         }
+
         let word = self.text_of(&before);
         let help = format!("remove the `.`, or, before a variant, put a space in front of it: `{word} .Name`");
         let message = format!("this `.` can't touch `{word}`");
@@ -544,10 +608,13 @@ impl Parser<'_> {
     pub(super) fn chain_suffixes(&mut self, mut e: Expr, start: usize) -> PResult<Expr> {
         loop {
             let t = self.peek();
+
             if !t.touches && t.kind != K::P(Punct::ColonColon) {
                 break;
             }
+
             let next = self.peek_at(1).clone();
+
             match t.kind {
                 K::P(Punct::Dot) if matches!(next.kind, K::Ident | K::Kw(_)) => e = self.member(e, start)?,
                 // `pair.0`, and `t.0.1`, which lexes as `t` `.` `0.1`.
@@ -558,6 +625,7 @@ impl Parser<'_> {
                         p.bump();
                         p.bump_text()
                     });
+
                     for field in fields.split('.') {
                         e = Expr { kind: ExprKind::Field(Box::new(e), field.to_string()), span: self.span_from(start) };
                     }
@@ -585,6 +653,7 @@ impl Parser<'_> {
                 _ => break,
             }
         }
+
         Ok(e)
     }
 
@@ -596,6 +665,7 @@ impl Parser<'_> {
 
     pub(super) fn atom_inner(&mut self) -> PResult<Expr> {
         let start = self.peek().span.start;
+
         let kind = match self.kind() {
             K::Lit => {
                 let t = self.bump();
@@ -634,6 +704,7 @@ impl Parser<'_> {
             }
             K::Ident => {
                 let name = self.bump_text();
+
                 if is_upper(&name) && self.at_p(Punct::LBrace) && !self.peek().touches {
                     let fields = self.struct_fields()?;
                     ExprKind::Struct { name: vec![name], fields }
@@ -651,6 +722,7 @@ impl Parser<'_> {
                 while self.at_p(Punct::Question) {
                     self.bump();
                 }
+
                 ExprKind::Todo
             }
             K::P(Punct::Dot) => {
@@ -659,6 +731,7 @@ impl Parser<'_> {
                     p.bump();
                     p.ident()
                 })?;
+
                 if self.at_p(Punct::LBrace) && !self.peek().touches {
                     let fields = self.struct_fields()?;
                     ExprKind::Struct { name: vec![format!(".{name}")], fields }
@@ -674,12 +747,15 @@ impl Parser<'_> {
                 let items = self.node(NodeKind::Array, |p| {
                     p.bump();
                     let mut items = Vec::new();
+
                     while !p.at_p(Punct::RBracket) {
                         items.push(p.expr()?);
+
                         if !p.eat_p(Punct::Comma) {
                             break;
                         }
                     }
+
                     p.expect_p(Punct::RBracket)?;
                     Ok(items)
                 })?;
@@ -714,6 +790,7 @@ impl Parser<'_> {
                 unreachable!()
             }
         };
+
         Ok(Expr { kind, span: self.span_from(start) })
     }
 
@@ -723,14 +800,17 @@ impl Parser<'_> {
         let base = self.expr()?;
         self.expect_kw(Keyword::With)?;
         let mut fields = Vec::new();
+
         while !self.at_p(Punct::RBrace) {
             let name = self.ident()?;
             self.expect_p(Punct::Colon)?;
             fields.push((name, self.expr()?));
+
             if !self.eat_p(Punct::Comma) {
                 break;
             }
         }
+
         self.expect_p(Punct::RBrace)?;
         Ok(ExprKind::RecordUpdate { base: Box::new(base), fields })
     }
@@ -739,14 +819,17 @@ impl Parser<'_> {
     pub(super) fn closure(&mut self) -> PResult<ExprKind> {
         self.bump(); // fun
         let (mut params, mut types, mut unit) = (Vec::new(), Vec::new(), false);
+
         while !self.at_p(Punct::Arrow) {
             let group = matches!(self.kind(), K::P(Punct::LParen | Punct::LBracket | Punct::LBrace));
             let param = self.flat_node(if group { NodeKind::Params } else { NodeKind::Param }, |p| {
                 if p.at_p(Punct::LParen) {
                     return p.pattern_group();
                 }
+
                 Ok(Some((p.pattern_atom()?, None)))
             })?;
+
             match param {
                 Some((pat, ty)) => {
                     params.push(pat);
@@ -755,6 +838,7 @@ impl Parser<'_> {
                 None => unit = true,
             }
         }
+
         self.expect_p(Punct::Arrow)?;
         let body = Box::new(self.expr_or_block()?);
         Ok(ExprKind::Closure { params, types, unit, body })
@@ -767,6 +851,7 @@ impl Parser<'_> {
     pub(super) fn struct_fields_inner(&mut self) -> PResult<Vec<(String, Expr)>> {
         self.expect_p(Punct::LBrace)?;
         let mut fields = Vec::new();
+
         while !self.at_p(Punct::RBrace) {
             let named = self.peek_at(1).kind == K::P(Punct::Colon);
             fields.push(self.node(if named { NodeKind::Field } else { NodeKind::Path }, |p| {
@@ -776,10 +861,12 @@ impl Parser<'_> {
                     if p.eat_p(Punct::Colon) { p.expr()? } else { Expr { kind: ExprKind::Name(name.clone()), span } };
                 Ok((name, value))
             })?);
+
             if !self.eat_p(Punct::Comma) {
                 break;
             }
         }
+
         self.expect_p(Punct::RBrace)?;
         Ok(fields)
     }
@@ -799,6 +886,7 @@ impl Parser<'_> {
                 span: self.span_from(start),
             });
         }
+
         let cond = self.expr()?;
         self.expect_word_before_block(start, Keyword::Then)?;
         let then = self.with_else_taken(true, |p| p.body())?;
@@ -813,18 +901,23 @@ impl Parser<'_> {
         if self.newline_then(|k, _| k == K::Kw(Keyword::Else)) {
             self.skip_newlines();
         }
+
         let end = self.peek().span.end;
+
         if !self.eat_kw(Keyword::Else) {
             return Ok(None);
         }
+
         if self.at_kw(Keyword::If) {
             return Ok(Some(Box::new(
                 self.nested(|p| p.node(NodeKind::Path, |p| p.node(NodeKind::IfStmt, |p| p.if_expr())))?,
             )));
         }
+
         if self.at_p(Punct::Colon) {
             self.leave_out_before_block(end, "an `else`");
         }
+
         Ok(Some(Box::new(self.body()?)))
     }
 
@@ -838,44 +931,55 @@ impl Parser<'_> {
         let block = self.kind() == K::Indent;
         let start = self.pos;
         let is_too_far_left = !block && self.starts_arms_too_far_left();
+
         if block {
             self.bump();
         }
+
         loop {
             if block {
                 self.skip_newlines();
+
                 if self.kind() == K::Dedent {
                     self.bump();
                     break;
                 }
+
                 if self.kind() == K::Eof {
                     break;
                 }
             } else if self.newline_then(|k, _| k == K::P(Punct::Pipe)) && (is_too_far_left || !arms.is_empty()) {
                 self.skip_newlines();
             }
+
             if !self.at_p(Punct::Pipe) {
                 if block {
                     let _ = self.error_here("expected `|` and a match arm");
                     self.skip_line();
                     continue;
                 }
+
                 break;
             }
+
             let r = self.node(NodeKind::Arm, |p| {
                 p.bump(); // |
                 let pat = p.node(NodeKind::Pattern, |p| p.pattern_without_commas())?;
                 // `| job <- jobs.recv -> …`: a `select` arm waits.
                 let mut waits_for = None;
+
                 if p.at_p(Punct::Lt) && p.peek_at(1).kind == K::P(Punct::Minus) {
                     let start = p.peek().span.start;
                     p.bump();
                     p.bump();
+
                     if !is_select {
                         p.error(p.span_from(start), "only an arm of a `select` can wait for something with `<-`");
                     }
+
                     waits_for = Some(p.expr()?);
                 }
+
                 if p.at_kw(Keyword::If) {
                     let span = p.peek().span.clone();
                     let edit = (span.clone(), "when".to_string());
@@ -886,34 +990,42 @@ impl Parser<'_> {
                         vec![edit],
                     );
                 }
+
                 let guard = if p.eat_kw(Keyword::When) || p.eat_kw(Keyword::If) {
                     Some(p.node(NodeKind::Guard, |p| p.expr())?)
                 } else {
                     None
                 };
+
                 p.expect_p(Punct::Arrow)?;
                 Ok((Arm { pat, guard, body: p.body()? }, waits_for))
             });
+
             match r {
                 Ok(arm) => arms.push(arm),
                 Err(()) if block => self.skip_line(),
                 Err(()) => return Err(()),
             }
         }
+
         let lines =
             (start + 1..self.pos).filter(|&i| is_layout(self.toks[i - 1].kind) && !is_layout(self.toks[i].kind));
         let places: Vec<usize> = lines.map(|i| self.toks[i].span.start).collect();
+
         // There are none if no arm could be read.
         if is_too_far_left && !places.is_empty() {
             let edits = places.iter().map(|&at| (at..at, "  ".to_string())).collect();
+
             let word = match self.toks[start - 1].kind {
                 K::Kw(Keyword::Function) => "function",
                 _ if is_select => "select",
                 _ => "match",
             };
+
             let help = "put two more spaces before each `|`, and before the lines below it";
             self.mistake(places[0]..places[0] + 1, &format!("the arms of a `{word}` are indented"), help, edits);
         }
+
         Ok(arms)
     }
     /// Do the arms stand right under the line with the `match`, as in OCaml? Below another
@@ -933,16 +1045,19 @@ impl Parser<'_> {
         if self.eat_p(Punct::RParen) {
             return Ok(Expr { kind: ExprKind::Unit, span: self.span_from(start) });
         }
+
         if let (Some((op, _)), K::P(Punct::RParen)) = (self.binop(), self.peek_at(1).kind) {
             self.bump();
             self.bump();
             return Ok(operator(op, self.span_from(start)));
         }
+
         // Between the parentheses of `f(a, b)` each value is an argument.
         let item = |p: &mut Self| {
             if !args {
                 return p.expr();
             }
+
             p.node(NodeKind::Arg, |p| {
                 if p.at_p(Punct::Tilde) {
                     let start = p.peek().span.start;
@@ -951,15 +1066,19 @@ impl Parser<'_> {
                     p.expect_p(Punct::Colon)?;
                     p.error(p.span_from(start), "write a call with a `~name:` without parentheses: `f ~name:value`");
                 }
+
                 p.expr()
             })
         };
         let first = item(self)?;
+
         let mut e = if self.at_p(Punct::Comma) {
             let mut items = vec![first];
+
             while self.eat_p(Punct::Comma) && !self.at_p(Punct::RParen) {
                 items.push(item(self)?);
             }
+
             self.expect_p(Punct::RParen)?;
             Expr { kind: ExprKind::Tuple(items), span: self.span_from(start) }
         } else {
@@ -970,8 +1089,10 @@ impl Parser<'_> {
             inner.span = self.span_from(start);
             inner
         };
+
         let mut holes = Vec::new();
         number_holes(&mut e, &mut holes);
+
         if !holes.is_empty() {
             let span = e.span.clone();
             let params: Vec<Pat> = holes
@@ -983,6 +1104,7 @@ impl Parser<'_> {
                 span,
             };
         }
+
         Ok(e)
     }
 
@@ -992,12 +1114,15 @@ impl Parser<'_> {
         {
             return NodeKind::OperatorRef;
         }
+
         let mut level = 0;
+
         for t in &self.toks[self.pos..] {
             match t.kind {
                 K::P(Punct::LParen | Punct::LBracket | Punct::LBrace) => level += 1,
                 K::P(Punct::RParen | Punct::RBracket | Punct::RBrace) => {
                     level -= 1;
+
                     if level == 0 {
                         break;
                     }
@@ -1007,6 +1132,7 @@ impl Parser<'_> {
                 _ => {}
             }
         }
+
         NodeKind::Parens
     }
 }
@@ -1016,6 +1142,7 @@ const OPERANDS: [&str; 2] = [" left", " right"];
 /// The `+` of a closure that was written `(+)`.
 pub fn as_operator(e: &Expr) -> Option<BinOp> {
     let ExprKind::Closure { body, .. } = &e.kind else { return None };
+
     match &body.kind {
         ExprKind::Binary(op, left, _) if matches!(&left.kind, ExprKind::Name(n) if n == OPERANDS[0]) => Some(*op),
         _ => None,
@@ -1066,6 +1193,7 @@ fn number_holes(e: &mut Expr, holes: &mut Vec<String>) {
         ExprKind::Try { expr, .. } => number_holes(expr, holes),
         ExprKind::Call(f, args) => {
             number_holes(f, holes);
+
             for a in args {
                 number_holes(&mut a.value, holes);
             }

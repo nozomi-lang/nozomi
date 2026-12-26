@@ -45,6 +45,7 @@ impl Printer<'_> {
     /// The lifetimes that the definition of a type has, and uses in its fields.
     pub(super) fn lifetimes_of(&self, t: &Ty) -> (String, Lifetimes<'static>) {
         let all = Lifetimes { here: "'a", lent: "'m", behind: "'b" };
+
         match self.with_behind.get(t) {
             Some(has_here) => (all.args(*has_here), all),
             None if self.program.holds(t) => ("<'a>".into(), Lifetimes::all("'a")),
@@ -73,60 +74,79 @@ impl Printer<'_> {
         let lending = &f.lending;
         let gives_behind = self.gives_behind(f);
         let mut all: Vec<String> = Vec::new();
+
         for i in 0..f.params.len() {
             let names = self.names(f, i);
             let has_behind = param_has_behind(self.program, &f.params[i].1);
+
             for inside in [false, true].into_iter().filter(|&inside| self.is_named(f, i, inside)) {
                 let (mut here, mut lent) = (BTreeSet::new(), BTreeSet::new());
+
                 for g in lending.given.iter().flatten() {
                     if g.0 != i && (g.1, g.2) == (i, inside) && self.is_named(f, g.0, true) {
                         here.insert(format!("'in{}", g.0));
                     }
                 }
+
                 for k in lending.kept.iter().filter(|k| (k.from, k.inside) == (i, inside)) {
                     let into = self.names(f, k.into);
+
                     if k.behind {
                         here.insert(into.behind);
                     } else {
                         here.insert(into.here);
+
                         if param_has_behind(self.program, &f.params[k.into].1) {
                             here.insert(into.lent);
                         }
                     }
+
                     if !k.behind {
                         lent.extend(here.iter().cloned());
                     }
                 }
+
                 let is_returned = lending.returned.contains(&(i, inside));
+
                 if is_returned || inside && lending.returned.contains(&(i, false)) {
                     let is_lent = gives_behind && !inside && matches!(f.params[i].1, Ty::RefMut(_));
+
                     if is_lent {
                         here.insert("'m".into());
                     }
+
                     if !is_lent || self.returned_mut(f) > 1 {
                         here.insert("'r".into());
                     }
+
                     lent.insert(if gives_behind { "'m" } else { "'r" }.into());
                 }
+
                 let list = |all: &BTreeSet<String>| all.iter().cloned().collect::<Vec<_>>().join(" + ");
                 let name = if inside { &names.here } else { &names.itself };
+
                 if !inside || *name == format!("'in{i}") {
                     all.push(format!("{name}: {}", list(&here)));
                 }
+
                 if inside && has_behind {
                     all.push(format!("{}: {}", names.lent, list(&lent)));
+
                     if names.behind == format!("'at{i}") {
                         all.push(format!("{}: {}", names.behind, if is_returned { "'r" } else { "" }));
                     }
                 }
             }
         }
+
         if self.program.holds(&f.ret) {
             all.push("'r".into());
         }
+
         if gives_behind {
             all.push("'m".into());
         }
+
         all
     }
     /// Does it return a value with a `&mut` that leads to more borrows?
@@ -144,6 +164,7 @@ impl Printer<'_> {
         if matches!(t.strip(), Ty::Fn(..)) {
             return self.function_type(f, i, t);
         }
+
         let names = self.names(f, i);
         let none = || "'_".to_string();
         let itself = if self.is_named(f, i, false) { names.itself } else { none() };
@@ -158,6 +179,7 @@ impl Printer<'_> {
         if !self.program.holds(&f.ret) {
             return self.ty(&f.ret);
         }
+
         let from: BTreeSet<usize> = f.lending.returned.iter().map(|r| r.0).collect();
         let from: Vec<usize> = from.into_iter().filter(|&i| self.is_named(f, i, true)).collect();
         // `Sink { out: all }`: Rust wants what it leads to to last exactly as long.
@@ -167,19 +189,24 @@ impl Printer<'_> {
             _ => None,
         });
         let behind = behind.unwrap_or("'r".into());
+
         if !is_borrow(&f.ret) {
             let lent = if self.gives_behind(f) { "'m" } else { "'r" };
             return self.ty_with(&f.ret, Lifetimes { here: "'r", lent, behind: &behind });
         }
+
         // `&Entry<K, &V>`: the borrows inside are the ones of the parameter.
         let is_one = f.lending.returned.iter().all(|r| r.0 == f.lending.returned.first().unwrap().0);
+
         match from.first().filter(|_| is_one || has_mut_borrow(&f.ret)).map(|&i| (i, self.names(f, i))) {
             Some((i, names)) => {
                 // `sink.out`, or `sink.names`?
                 let (of, part) = (without_borrow(&f.params[i].1), without_borrow(&f.ret));
+
                 if param_has_behind(self.program, of) && !has_part(self.program, of, part, &mut Vec::new()) {
                     return self.lasting(&f.ret, "'r", Lifetimes::all(&behind));
                 }
+
                 let lent = if param_has_behind(self.program, &f.params[i].1) { &names.lent } else { "'r" };
                 self.lasting(&f.ret, "'r", Lifetimes { here: &names.here, lent, behind: &behind })
             }
@@ -193,6 +220,7 @@ impl Printer<'_> {
             let is_called = f.lending.given.is_some() && !f.lending.brief.contains(&i);
             return inside && if self.any_holds(params) { is_called } else { self.program.holds(ret) };
         }
+
         let lending = &f.lending;
         let mut given = lending.given.iter().flatten().filter(|g| self.is_named(f, g.0, true));
         let is_given = given.any(|g| (g.1, g.2) == (i, inside));
@@ -209,12 +237,15 @@ impl Printer<'_> {
     /// borrows of the other parameters, which the closure may keep, or with any.
     fn function_type(&self, f: &Function, i: usize, t: &Ty) -> String {
         let Ty::Fn(params, ret) = t.strip() else { unreachable!() };
+
         if self.is_named(f, i, true) {
             return borrowed_function(t, |name| self.call_type(name, params, ret, Lifetimes::all(&format!("'in{i}"))));
         }
+
         if self.any_holds(params) && self.program.holds(ret) {
             return borrowed_function(t, |name| self.lending_call(name, params, ret));
         }
+
         self.ty(t)
     }
     /// `Fn(u32) -> bool`, or an `FnMut`.

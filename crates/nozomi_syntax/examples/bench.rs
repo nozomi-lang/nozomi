@@ -29,20 +29,25 @@ fn main() {
     // One pass over all fixtures. Each file is newline-separated, and a
     // file without a trailing newline gets one, so passes tile cleanly.
     let mut one_pass = String::new();
+
     for path in &paths {
         let source = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
         one_pass.push_str(&source);
+
         if !source.ends_with('\n') {
             one_pass.push('\n');
         }
     }
+
     let pass_lines = one_pass.lines().count();
 
     let repeats = TARGET_LINES.div_ceil(pass_lines);
     let mut source = String::with_capacity(one_pass.len() * repeats);
+
     for _ in 0..repeats {
         source.push_str(&one_pass);
     }
+
     let lines = source.lines().count();
 
     let time = |what: &str, run: &dyn Fn() -> usize| {

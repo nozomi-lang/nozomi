@@ -75,30 +75,38 @@ impl Inbox {
     /// first of several edits.
     fn push_all(&self, items: &mut Vec<Incoming>) {
         let mut s = self.state.lock().unwrap();
+
         for item in items.drain(..) {
             if let Incoming::Message(ref msg) = item {
                 let method = msg.get("method").and_then(Json::str).unwrap_or("");
+
                 if method == "$/cancelRequest" {
                     if let Some(id) = msg.get("params").and_then(|p| p.get("id")).and_then(RequestId::from_json) {
                         s.cancelled.insert(id);
                     }
+
                     continue;
                 }
+
                 if is_doc_sync_method(method) {
                     s.doc_generation = s.doc_generation.wrapping_add(1);
                 }
             }
+
             s.queue.push_back(item);
         }
+
         self.ready.notify_one();
     }
 
     fn pop_blocking(&self) -> Incoming {
         let mut s = self.state.lock().unwrap();
+
         loop {
             if let Some(item) = s.queue.pop_front() {
                 return item;
             }
+
             s = self.ready.wait(s).unwrap();
         }
     }
@@ -112,11 +120,13 @@ impl Inbox {
             Some(Incoming::Message(m))
                 if m.get("id").is_none() && m.get("method").and_then(Json::str).is_some_and(is_doc_sync_method)
         );
+
         if is_sync {
             if let Some(Incoming::Message(m)) = s.queue.pop_front() {
                 return Some(m);
             }
         }
+
         None
     }
 
@@ -174,6 +184,7 @@ pub fn command(_args: &[String]) -> ExitCode {
         let mut reader = BufReader::new(stdin.lock());
         let mut arrived = Vec::new();
         let mut is_open = true;
+
         while is_open {
             arrived.push(match read_message(&mut reader) {
                 Ok(Some(text)) => match json::parse(&text) {
@@ -187,6 +198,7 @@ pub fn command(_args: &[String]) -> ExitCode {
                 }
             });
             is_open = !matches!(arrived.last(), Some(Incoming::Eof));
+
             // The next message, or its beginning, may be here already.
             if !is_open || reader.buffer().is_empty() {
                 reader_inbox.push_all(&mut arrived);
@@ -243,6 +255,7 @@ impl<W: Write> Server<W> {
             if let Some(id) = msg.get("id").cloned() {
                 self.send(&response_err(id, ERR_INVALID_REQUEST, "missing method"));
             }
+
             return None;
         };
         let id = msg.get("id").cloned();
@@ -255,20 +268,24 @@ impl<W: Write> Server<W> {
         // Request vs Notification
         if let Some(id_json) = id {
             let req_id = RequestId::from_json(&id_json);
+
             if let Some(ref rid) = req_id {
                 if self.inbox.take_cancelled(rid) {
                     self.send(&response_err(id_json, ERR_REQUEST_CANCELLED, "request cancelled"));
                     return None;
                 }
             }
+
             if !self.initialized && method != "initialize" {
                 self.send(&response_err(id_json, ERR_SERVER_NOT_INITIALIZED, "server not initialized"));
                 return None;
             }
+
             if self.shutting_down {
                 self.send(&response_err(id_json, ERR_INVALID_REQUEST, "server is shutting down"));
                 return None;
             }
+
             let reply = match catch_unwind(AssertUnwindSafe(|| self.handle_request(&method, &params))) {
                 Ok(Ok(result)) => response_ok(id_json.clone(), result),
                 Ok(Err((code, msg))) => response_err(id_json.clone(), code, &msg),
@@ -278,12 +295,14 @@ impl<W: Write> Server<W> {
                     response_err(id_json.clone(), ERR_INTERNAL_ERROR, &format!("internal compiler panic: {detail}"))
                 }
             };
+
             if let Some(ref rid) = req_id {
                 if self.inbox.take_cancelled(rid) {
                     self.send(&response_err(id_json, ERR_REQUEST_CANCELLED, "request cancelled"));
                     return None;
                 }
             }
+
             self.send(&reply);
             return None;
         }
@@ -292,18 +311,22 @@ impl<W: Write> Server<W> {
         if !self.initialized || self.shutting_down {
             return None;
         }
+
         if is_doc_sync_method(&method) {
             let mut dirty = Vec::new();
             self.apply_doc_sync(&method, &params, &mut dirty);
+
             while let Some(next_msg) = self.inbox.pop_next_doc_sync() {
                 if let Some(next_method) = next_msg.get("method").and_then(Json::str).map(String::from) {
                     let next_params = next_msg.get("params").cloned().unwrap_or(Json::Null);
                     self.apply_doc_sync(&next_method, &next_params, &mut dirty);
                 }
             }
+
             self.reanalyze_dirty(dirty);
             return None;
         }
+
         // `initialized` and any unknown notifications are silently ignored per LSP.
         None
     }
@@ -325,6 +348,7 @@ impl<W: Write> Server<W> {
 
     fn on_initialize(&mut self, params: &Json) -> Json {
         self.initialized = true;
+
         if let Some(encs) =
             params.get("capabilities").and_then(|c| c.get("general")).and_then(|g| g.get("positionEncodings"))
         {
@@ -332,6 +356,7 @@ impl<W: Write> Server<W> {
                 self.encoding = PositionEncoding::Utf8;
             }
         }
+
         self.supports_document_changes = params
             .get("capabilities")
             .and_then(|c| c.get("workspace"))
@@ -387,11 +412,14 @@ impl<W: Write> Server<W> {
                 let version = td.get("version").and_then(Json::i64);
                 let changes = params.get("contentChanges").map(Json::items).unwrap_or_default();
                 let Some(doc) = self.open_docs.get_mut(&path) else { return };
+
                 for change in changes {
                     let Some(new_text) = change.get("text").and_then(Json::str) else { continue };
+
                     if let Some(range_json) = change.get("range") {
                         if let Some(range) = LspRange::from_json(range_json) {
                             let span = LineIndex::new(&doc.text).range_to_span(&range, self.encoding);
+
                             if span.start <= span.end && span.end <= doc.text.len() {
                                 doc.text.replace_range(span, new_text);
                             }
@@ -400,6 +428,7 @@ impl<W: Write> Server<W> {
                         doc.text = new_text.to_string();
                     }
                 }
+
                 doc.version = version;
                 push_unique(dirty, path);
             }
@@ -407,11 +436,13 @@ impl<W: Write> Server<W> {
                 let Some(td) = params.get("textDocument") else { return };
                 let Some(uri) = td.get("uri").and_then(Json::str) else { return };
                 let Some(path) = uri_to_path(uri) else { return };
+
                 if let Some(text) = params.get("text").and_then(Json::str) {
                     if let Some(doc) = self.open_docs.get_mut(&path) {
                         doc.text = text.to_string();
                     }
                 }
+
                 push_unique(dirty, path);
             }
             "textDocument/didClose" => {
@@ -425,6 +456,7 @@ impl<W: Write> Server<W> {
                 let still_open = prog_key.as_ref().and_then(|pk| {
                     self.open_docs.keys().find(|op| self.find_program_key(op).as_ref() == Some(pk)).cloned()
                 });
+
                 if let Some(other) = still_open {
                     push_unique(dirty, other);
                 } else {
@@ -434,8 +466,10 @@ impl<W: Write> Server<W> {
                                 self.clear_diagnostics(&old_uri);
                             }
                         }
+
                         self.file_to_program.retain(|_, v| v != &pk);
                     }
+
                     self.clear_diagnostics(uri);
                 }
             }
@@ -447,32 +481,39 @@ impl<W: Write> Server<W> {
         if dirty.is_empty() {
             return;
         }
+
         let open_map: HashMap<PathBuf, String> =
             self.open_docs.iter().map(|(p, d)| (p.clone(), d.text.clone())).collect();
         let mut checked_mains: Vec<PathBuf> = Vec::new();
+
         for path in dirty {
             if self.std_cache.std_key(&path).is_some() {
                 // Read-only std file opened by user: no diagnostics to publish.
                 continue;
             }
+
             let Some(source) =
                 self.open_docs.get(&path).map(|d| d.text.clone()).or_else(|| std::fs::read_to_string(&path).ok())
             else {
                 continue;
             };
             let main_hint = nozomi_compiler::program::main_file_with(&path, &open_map).unwrap_or_else(|| path.clone());
+
             if checked_mains.iter().any(|m| same_file(&m.to_string_lossy(), &main_hint.to_string_lossy())) {
                 continue;
             }
+
             checked_mains.push(main_hint);
 
             let gen_before = self.inbox.generation();
             let path_str = path.to_string_lossy().into_owned();
             let result = catch_unwind(AssertUnwindSafe(|| build::analyze(&path_str, &source, &open_map)));
+
             // If a newer document edit arrived while checking, discard stale results.
             if self.inbox.generation() != gen_before {
                 return;
             }
+
             match result {
                 Ok(analysis) => self.store_and_publish(analysis),
                 Err(panic_val) => {
@@ -494,6 +535,7 @@ impl<W: Write> Server<W> {
         // Clear any URI that belonged to this program previously and disappeared.
         if let Some(prev) = self.programs.get(&prog_key) {
             let stale: Vec<String> = prev.uris.difference(&new_uris).cloned().collect();
+
             for uri in stale {
                 self.clear_diagnostics(&uri);
             }
@@ -502,11 +544,14 @@ impl<W: Write> Server<W> {
         // Publish diagnostics for every file in the program (empty list clears old ones).
         let mut to_publish: Vec<(String, Vec<Json>)> = diags_by_uri.into_iter().collect();
         to_publish.sort_by(|a, b| a.0.cmp(&b.0));
+
         for (uri, diags) in to_publish {
             let had_non_empty = self.published_non_empty.contains(&uri);
             let is_non_empty = !diags.is_empty();
+
             if is_non_empty || had_non_empty || self.is_open_uri(&uri) {
                 self.publish_diagnostics(&uri, diags);
+
                 if is_non_empty {
                     self.published_non_empty.insert(uri);
                 } else {
@@ -520,6 +565,7 @@ impl<W: Write> Server<W> {
                 self.file_to_program.insert(PathBuf::from(src_path), prog_key.clone());
             }
         }
+
         self.programs.insert(prog_key, CachedProgram { analysis, uris: new_uris });
     }
 
@@ -543,6 +589,7 @@ impl<W: Write> Server<W> {
         if let Some(pk) = self.file_to_program.get(path) {
             return Some(pk.clone());
         }
+
         let s = path.to_string_lossy();
         self.file_to_program.iter().find(|(k, _)| same_file(&k.to_string_lossy(), &s)).map(|(_, v)| v.clone())
     }
@@ -574,11 +621,13 @@ impl<W: Write> Server<W> {
             self.open_docs.iter().map(|(p, d)| (p.clone(), d.text.clone())).collect();
         let analysis = build::analyze(&path.to_string_lossy(), &source, &open_map);
         let prog_key = PathBuf::from(&analysis.main_path);
+
         for (src_path, _, _) in analysis.sources.files() {
             if !StdCache::is_std_compiler_path(src_path) {
                 self.file_to_program.insert(PathBuf::from(src_path), prog_key.clone());
             }
         }
+
         self.programs.insert(prog_key.clone(), CachedProgram { analysis, uris: HashSet::new() });
         Some(prog_key)
     }
@@ -640,6 +689,7 @@ impl<W: Write> Server<W> {
                 Err(_) => return Ok(Json::Array(Vec::new())),
             },
         };
+
         let Some(prog_key) = self.ensure_program_for(&path) else {
             return Ok(Json::Array(Vec::new()));
         };
@@ -675,6 +725,7 @@ fn parse_text_doc_position(params: &Json) -> Result<(PathBuf, Position), (i64, S
 
 fn push_unique(list: &mut Vec<PathBuf>, path: PathBuf) {
     let s = path.to_string_lossy();
+
     if !list.iter().any(|p| same_file(&p.to_string_lossy(), &s)) {
         list.push(path);
     }

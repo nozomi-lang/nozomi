@@ -42,11 +42,13 @@ impl Lock {
         if self.owner.load(Order::Relaxed) == me {
             trap("this thread has the lock already, so it would wait forever", "`Mutex.lock`");
         }
+
         // Most are free again after a moment.
         for _ in 0..100 {
             std::hint::spin_loop();
             if self.state.compare_exchange(FREE, TAKEN, Order::Acquire, Order::Relaxed).is_ok() { return }
         }
+
         let mut sleeping = self.sleeping.lock().unwrap();
         while self.state.swap(WANTED, Order::Acquire) != FREE { sleeping = self.freed.wait(sleeping).unwrap() }
     }

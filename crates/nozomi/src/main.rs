@@ -114,6 +114,7 @@ static MEMORY: SmallBlocks = SmallBlocks;
 fn main() -> ExitCode {
     keep_blocks();
     let args: Result<Vec<String>, _> = std::env::args_os().skip(1).map(|arg| arg.into_string()).collect();
+
     let args = match args {
         Ok(args) => args,
         Err(arg) => {
@@ -122,67 +123,87 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+
     // What follows the file of `nozomi run` is for the program.
     let is_run = args.first().is_some_and(|a| a == "run");
+
     if is_run && args.get(1).is_some_and(|a| a == "--check-unsafe") {
         return check_unsafe(&args[2..]);
     }
+
     let own = if is_run { 2 } else { args.len() };
+
     if args.iter().take(own).any(|a| a == "--help" || a == "-h") || args.first().is_some_and(|a| a == "help") {
         println!("{USAGE}");
         return ExitCode::SUCCESS;
     }
+
     if args.first().is_some_and(|a| a == "--version") {
         println!("nozomi {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
+
     if args.first().is_some_and(|a| a == "toolchain") {
         return toolchain_command(&args[1..]);
     }
+
     // Those that need Rust may ask whether to download it.
     if matches!(args.first().map(String::as_str), Some("run" | "build" | "test" | "bench")) {
         nozomi_compiler::toolchain::ask();
     }
+
     if args.first().is_some_and(|a| a == "new") {
         return project::new_command(&args[1..]);
     }
+
     if args.first().is_some_and(|a| a == "init") {
         return project::init_command(&args[1..]);
     }
+
     if matches!(args.first().map(String::as_str), Some("run" | "ast" | "tokens")) {
         return compiler_command(&args);
     }
+
     if args.first().is_some_and(|a| a == "build") {
         return build_command(&args[1..]);
     }
+
     if args.first().is_some_and(|a| a == "test") {
         return testing::command(&args[1..]);
     }
+
     if args.first().is_some_and(|a| a == "bench") {
         return bench::command(&args[1..]);
     }
+
     if args.first().is_some_and(|a| a == "explain") {
         return explain::command(&args[1..]);
     }
+
     if args.first().is_some_and(|a| a == "guide") {
         return guide::command(&args[1..]);
     }
+
     if args.first().is_some_and(|a| a == "interface") {
         return interface_command(&args[1..]);
     }
+
     if args.first().is_some_and(|a| a == "fix") {
         return fix::command(&args[1..]);
     }
+
     if args.first().is_some_and(|a| a == "lsp") {
         return lsp::command(&args[1..]);
     }
+
     // These are flags on `check`; strip them before matching.
     let has = |flag: &str| args.iter().any(|arg| arg == flag);
     let (canonical, json, pedantic) = (has("--canonical"), has("--json"), has("--pedantic"));
     let is_flag = |arg: &String| ["--canonical", "--json", "--pedantic"].contains(&arg.as_str());
     let args: Vec<String> = args.into_iter().filter(|arg| !is_flag(arg)).collect();
+
     // `nozomi check <file.nz>` or `nozomi fmt <file.nz>`; a bare `<file.nz>`
-    // also works for check for now.
+    // The same for `check`.
     let (subcommand, path): (&str, &str) = match args.as_slice() {
         [cmd] if cmd == "check" => match project::main_file(cmd) {
             Ok(path) => return checked(&path, canonical, json, None),
@@ -199,20 +220,24 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+
     if subcommand == "check" {
         return checked(path, canonical, json, None);
     }
+
     if subcommand == "lint" {
         return checked(path, canonical, json, Some(pedantic));
     }
+
     let source = match read(path) {
         Ok(source) => source,
         Err(failure) => return failure,
     };
+
     match subcommand {
         "types" => match nozomi_compiler::build::types(path, &source) {
             Ok(text) => {
-                print!("{text}");
+                write_out(&text);
                 ExitCode::SUCCESS
             }
             Err(e) => build_failed(e),
@@ -242,7 +267,9 @@ fn all_files(cmd: &str, files: &[PathBuf], canonical: bool, json: bool, pedantic
         "lint" => files.iter().map(|f| nozomi_compiler::program::main_file(f).unwrap_or(f.clone())).collect(),
         _ => files.iter().cloned().collect(),
     };
+
     let mut all_ok = true;
+
     for path in &files {
         let path = &*path.to_string_lossy();
         all_ok &= match cmd {
@@ -250,6 +277,7 @@ fn all_files(cmd: &str, files: &[PathBuf], canonical: bool, json: bool, pedantic
             _ => read(path).is_ok_and(|source| fmt(path, &source)),
         };
     }
+
     exit_code(all_ok)
 }
 
@@ -265,6 +293,7 @@ fn interface_command(args: &[String]) -> ExitCode {
         eprintln!("{USAGE}");
         return ExitCode::FAILURE;
     };
+
     let source = match std::fs::read_to_string(path) {
         Ok(source) => source,
         Err(err) => {
@@ -272,14 +301,17 @@ fn interface_command(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+
     let own = std::path::Path::new(path).with_extension("nzi");
+
     if flags.is_empty() && own.exists() {
         eprintln!("`{}` is there already: `--all` shows a draft with everything in `{path}`", own.display());
         return ExitCode::FAILURE;
     }
+
     match nozomi_compiler::build::interface(path, &source) {
         Ok(draft) => {
-            print!("{draft}");
+            write_out(&draft);
             ExitCode::SUCCESS
         }
         Err(e) => build_failed(e),
@@ -292,12 +324,15 @@ fn interface_command(args: &[String]) -> ExitCode {
 /// Says whether the file passed.
 fn check(path: &str, source: &str, canonical: bool, json: bool, lint: Option<bool>) -> bool {
     let mut changes = Vec::new();
+
     if canonical {
         changes = nozomi_syntax::format::format_report(source).1;
     }
+
     for change in &changes {
         let (line, column) = line_and_column(source, change.start);
         let message = format!("`{}` rewrote this region", change.pass);
+
         if json {
             let (file, message) = (report::quoted(path), report::quoted(&message));
             println!("{{\"code\":\"non-canonical\",\"message\":{message},\"level\":\"error\",\"file\":{file},\"line\":{line},\"column\":{column}}}");
@@ -305,6 +340,7 @@ fn check(path: &str, source: &str, canonical: bool, json: bool, lint: Option<boo
             println!("{path}:{line}:{column}: error[non-canonical]: {message}");
         }
     }
+
     match nozomi_compiler::build::check(path, source) {
         Err(BuildError::Program(errors, sources)) if json => {
             errors.iter().for_each(|e| println!("{}", report::json(&sources, e, "error")));
@@ -318,11 +354,13 @@ fn check(path: &str, source: &str, canonical: bool, json: bool, lint: Option<boo
             if lint != Some(true) {
                 warnings.retain(|w| !PEDANTIC.contains(&w.code));
             }
+
             if json {
                 warnings.iter().for_each(|w| println!("{}", report::json(&sources, w, "warning")));
             } else {
                 report::warnings(&sources, &warnings);
             }
+
             changes.is_empty() && (lint.is_none() || warnings.is_empty())
         }
     }
@@ -334,10 +372,12 @@ fn check(path: &str, source: &str, canonical: bool, json: bool, lint: Option<boo
 fn fmt(path: &str, source: &str) -> bool {
     let formatted = nozomi_syntax::format::format(source);
     let parses = |text: &str| nozomi_syntax::parser::parse_file(text).1.is_empty();
+
     if parses(source) && !parses(&formatted) {
         eprintln!("{path}: not formatted: the result wouldn't parse, which is a bug in `nozomi fmt`");
         return false;
     }
+
     let written = std::fs::write(path, &formatted);
     written.inspect_err(|err| eprintln!("{path}: {err}")).is_ok()
 }
@@ -346,6 +386,7 @@ fn fmt(path: &str, source: &str) -> bool {
 fn toolchain_command(args: &[String]) -> ExitCode {
     use nozomi_compiler::toolchain;
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+
     let done = match args.as_slice() {
         [] => Ok(toolchain::status()),
         ["install"] => toolchain::install(),
@@ -358,6 +399,7 @@ fn toolchain_command(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+
     match done {
         Ok(text) => {
             println!("{text}");
@@ -375,10 +417,12 @@ fn toolchain_command(args: &[String]) -> ExitCode {
 fn line_and_column(source: &str, offset: usize) -> (usize, usize) {
     let mut line = 1;
     let mut column = 1;
+
     for (i, ch) in source.char_indices() {
         if i >= offset {
             break;
         }
+
         if ch == '\n' {
             line += 1;
             column = 1;
@@ -386,6 +430,7 @@ fn line_and_column(source: &str, offset: usize) -> (usize, usize) {
             column += 1;
         }
     }
+
     (line, column)
 }
 /// `run`, `ast` and `tokens`: the compiler's own front end.
@@ -401,28 +446,36 @@ fn compiler_command(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+
     let path = &*path;
+
     let source = match read(path) {
         Ok(source) => source,
         Err(failure) => return failure,
     };
+
     if args[0] == "tokens" {
         println!("{}", nozomi_syntax::parser::debug_tokens(&source));
         return ExitCode::SUCCESS;
     }
+
     if args[0] == "ast" {
         let (file, errors) = nozomi_syntax::parser::parse_file(&source);
+
         for e in &errors {
             print_diagnostic(path, &source, e.range.clone(), &e.message);
         }
+
         println!("{}", nozomi_compiler::print::file(&file));
         return if errors.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
     }
+
     let (file, sources, facts) = match ready(path, &source, false) {
         Ok(Ready::Interpret(file, sources, facts)) => (file, sources, facts),
         Ok(Ready::Build) => return run_built(path, &source, rest),
         Err(failure) => return failure,
     };
+
     let program_args: Vec<String> = rest.to_vec();
     // Deep recursion in the program is deep recursion in the interpreter:
     // run it on a thread with a large stack.
@@ -460,22 +513,28 @@ fn ready(path: &str, source: &str, with_examples: bool) -> Result<Ready, ExitCod
     if source.lines().any(|line| line.starts_with("use Rust.")) {
         return Ok(Ready::Build);
     }
+
     let link = if with_examples { nozomi_compiler::link::link_tests } else { nozomi_compiler::link::link };
     let nozomi_compiler::link::Linked { file, sources, errors, crates, .. } = link(path, source);
+
     if !errors.is_empty() {
         errors.iter().for_each(|e| print_error(&sources, e));
         return Err(ExitCode::FAILURE);
     }
+
     let (mut type_errors, facts) = nozomi_compiler::check::check_file_facts(&file);
+
     if !type_errors.is_empty() {
         nozomi_compiler::fix::write_fixes(&mut type_errors, &sources);
         type_errors.iter().for_each(|e| print_error(&sources, e));
         report::count(type_errors.len());
         return Err(ExitCode::FAILURE);
     }
+
     if crates.is_used() || facts.is_parallel || facts.is_async || nozomi_compiler::must_build::must_build(&file) {
         return Ok(Ready::Build);
     }
+
     match nozomi_compiler::build::check_to_run(path, source, with_examples) {
         Ok(true) => Ok(Ready::Interpret(Box::new(file), sources, facts)),
         Ok(false) => Ok(Ready::Build),
@@ -487,12 +546,14 @@ fn ready(path: &str, source: &str, with_examples: bool) -> Result<Ready, ExitCod
 /// `par for` asks for.
 fn run_built(path: &str, source: &str, args: &[String]) -> ExitCode {
     let work = std::env::temp_dir().join(format!("nozomi-run-{}", std::process::id()));
+
     let code = match nozomi_compiler::build::build_to_run(path, source, &work) {
         Ok(program) => match started_as(&project::program_name(path), &program).args(args).status() {
             Ok(status) => {
                 if status.code().is_none() {
                     eprintln!("error: the program was stopped by {status}");
                 }
+
                 ExitCode::from(status.code().unwrap_or(1).clamp(0, 255) as u8)
             }
             Err(e) => {
@@ -502,6 +563,7 @@ fn run_built(path: &str, source: &str, args: &[String]) -> ExitCode {
         },
         Err(e) => build_failed(e),
     };
+
     let _ = std::fs::remove_dir_all(&work);
     code
 }
@@ -520,14 +582,18 @@ fn check_unsafe(args: &[String]) -> ExitCode {
         Ok(target) => target,
         Err(failure) => return failure,
     };
+
     let path = &*path;
+
     let source = match read(path) {
         Ok(source) => source,
         Err(failure) => return failure,
     };
+
     let work = std::env::temp_dir().join(format!("nozomi-check-{}", std::process::id()));
     let result = nozomi_compiler::miri::run(path, &source, rest, &work);
     let _ = std::fs::remove_dir_all(&work);
+
     match result {
         Ok(code) => ExitCode::from(code.clamp(0, 255) as u8),
         Err(e) => build_failed(e),
@@ -538,6 +604,7 @@ fn build_command(args: &[String]) -> ExitCode {
     use nozomi_compiler::build::{build, to_rust};
     let (mut path, mut out, mut debug, mut rust) = (None, None, false, false);
     let mut it = args.iter();
+
     while let Some(a) = it.next() {
         match a.as_str() {
             "-o" => out = it.next().map(std::path::PathBuf::from),
@@ -546,6 +613,7 @@ fn build_command(args: &[String]) -> ExitCode {
             _ => path = Some(a),
         }
     }
+
     // Without a file, the program of the project, which goes in its `target`.
     let (path, project) = match path {
         Some(path) => (path.clone(), None),
@@ -554,39 +622,55 @@ fn build_command(args: &[String]) -> ExitCode {
             Err(failure) => return failure,
         },
     };
+
     let path = &*path;
+
     let source = match read(path) {
         Ok(source) => source,
         Err(failure) => return failure,
     };
+
     let result = if rust {
-        to_rust(path, &source).map(|o| print!("{}", o.source))
+        to_rust(path, &source).map(|o| write_out(&o.source))
     } else {
         let placed = project.filter(|_| out.is_none()).map(|root| project::program_path(&root, debug));
+
         if let Some(folder) = placed.as_deref().and_then(std::path::Path::parent) {
             if let Err(err) = std::fs::create_dir_all(folder) {
                 eprintln!("cannot make `{}`: {err}", folder.display());
                 return ExitCode::FAILURE;
             }
         }
+
         let out = out.or(placed.clone()).unwrap_or_else(|| std::path::Path::new(path).with_extension(""));
+
         if out == std::path::Path::new(path) {
             eprintln!("the program would overwrite {path}: name it with `-o`");
             return ExitCode::FAILURE;
         }
+
         let work = std::env::temp_dir().join(format!("nozomi-build-{}", std::process::id()));
         let result = build(path, &source, &work, &out, !debug);
         let _ = std::fs::remove_dir_all(&work);
         result.map(|mut built| {
             built.warnings.retain(|w| !PEDANTIC.contains(&w.code));
             report::warnings(&built.sources, &built.warnings);
+
             if let Some(program) = placed {
                 println!("built {}", program.display());
             }
         })
     };
+
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => build_failed(e),
     }
+}
+
+/// Prints a long text. `| head` closes the pipe early, and that is no mistake.
+fn write_out(text: &str) {
+    use std::io::Write;
+    let mut out = std::io::stdout().lock();
+    let _ = out.write_all(text.as_bytes()).and_then(|()| out.flush());
 }

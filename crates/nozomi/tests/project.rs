@@ -40,24 +40,30 @@ fn a_new_project_runs_and_is_clean() {
     let manifest = "[package]\nname = \"my-shop\"\nversion = \"0.1.0\"\nedition = \"2026\"\n";
     assert_eq!(read(shop.join("package.toml")), manifest);
     assert_eq!(read(shop.join(".gitignore")), "/target\n");
+
     if Command::new("git").arg("--version").output().is_ok() {
         assert!(shop.join(".git").is_dir());
     }
+
     let main = read(shop.join("src/main.nz"));
     assert_eq!(nozomi(&shop, &["run"]), ok("Hello, world!\n"));
     assert_eq!(nozomi(&shop, &["check"]), ok(""));
     assert_eq!(nozomi(&shop, &["lint", "--pedantic"]), ok(""));
     assert_eq!(nozomi(&shop, &["fmt"]), ok(""));
     assert_eq!(read(shop.join("src/main.nz")), main);
+
     for start in [shop.clone(), shop.join("src")] {
         assert_eq!(nozomi(&start, &["test"]), ok("1 test passed\n"));
         assert_eq!(nozomi(&start, &["run"]), ok("Hello, world!\n"));
     }
+
     assert_eq!(nozomi(&shop, &["build"]), ok("built target/release/my-shop\n"));
     assert_eq!(nozomi(&shop.join("src"), &["build", "--debug"]), ok("built ../target/debug/my-shop\n"));
+
     for built in ["target/release/my-shop", "target/debug/my-shop"] {
         assert_eq!(Command::new(shop.join(built)).output().unwrap().stdout, b"Hello, world!\n");
     }
+
     let _ = fs::remove_dir_all(here);
 }
 
@@ -123,11 +129,13 @@ fn init_makes_a_name_from_the_folder() {
 #[test]
 fn names_and_folders_that_are_refused() {
     let here = folder("names");
+
     for name in ["My App", "é", "..", "a/b", "1x", "-x", "Shop", "match", "rust", ""] {
         let (made, said) = nozomi(&here, &["new", name]);
         let start = format!("error: `{name}` can't be the name of a project\n   = help: ");
         assert!(!made && said.starts_with(&start), "{said}");
     }
+
     assert_eq!(fs::read_dir(&here).unwrap().count(), 0);
     fs::create_dir(here.join("taken")).unwrap();
     let (made, said) = nozomi(&here, &["new", "taken"]);
@@ -142,20 +150,24 @@ fn names_and_folders_that_are_refused() {
 #[test]
 fn no_git_repository_inside_another() {
     let here = folder("git");
+
     if Command::new("git").arg("--version").output().is_ok() {
         nozomi(&here, &["new", "outer"]);
         nozomi(&here.join("outer"), &["new", "inner"]);
         assert!(!here.join("outer/inner/.git").exists());
     }
+
     let _ = fs::remove_dir_all(here);
 }
 
 #[test]
 fn outside_a_project_a_file_is_needed() {
     let here = folder("outside");
+
     for command in ["run", "build", "check", "lint", "fmt"] {
         let (done, said) = nozomi(&here, &[command]);
         assert!(!done && said.contains("`nozomi new <name>`"), "{said}");
     }
+
     let _ = fs::remove_dir_all(here);
 }

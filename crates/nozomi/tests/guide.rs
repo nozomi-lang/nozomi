@@ -33,14 +33,17 @@ fn every_example_works() {
     assert!(is_good && guide.starts_with("# "));
     let blocks = blocks(&guide);
     let mut programs = 0;
+
     for (i, (kind, code)) in blocks.iter().enumerate() {
         // A module that the next program uses.
         if let Some(name) = kind.strip_prefix("nozomi ") {
             std::fs::write(folder.join(name), format!("{code}\n")).unwrap();
         }
+
         if *kind != "nozomi" {
             continue;
         }
+
         let file = folder.join(format!("{i}.nz"));
         std::fs::write(&file, format!("{code}\n")).unwrap();
         let path = file.to_str().unwrap();
@@ -51,6 +54,7 @@ fn every_example_works() {
         assert_eq!(nozomi(&["run", path]).1.trim_end(), expected, "{code}");
         programs += 1;
     }
+
     assert!(programs >= 9);
 }
 

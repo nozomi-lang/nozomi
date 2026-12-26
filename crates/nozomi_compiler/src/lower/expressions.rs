@@ -15,6 +15,7 @@ impl<'a> Lowerer<'a> {
     /// `want` guides closures and branches; it isn't enforced here.
     pub(super) fn expr(&mut self, e: E<'a>, want: Option<&Ty>) -> Expr {
         let span = &e.span;
+
         match &e.kind {
             ExprKind::Unit => unit(span),
             ExprKind::Bool(b) => ex(Kind::Bool(*b), Ty::Bool, span),
@@ -24,6 +25,7 @@ impl<'a> Lowerer<'a> {
                     Ty::Unit => Ty::Float("f64"),
                     t => t,
                 };
+
                 let f = if ty == Ty::Float("f32") { f64::from(*single) } else { *double };
                 ex(Kind::Float(f), ty, span)
             }
@@ -52,28 +54,35 @@ impl<'a> Lowerer<'a> {
                     if let ExprKind::Int(n) = &a.kind {
                         return ex(Kind::Int(-*n), self.type_of(a), span);
                     }
+
                     let x = self.expr(a, None);
+
                     if is_rust(x.ty.strip()) {
                         return self.rust_operator(NEG, vec![x], span);
                     }
+
                     let t = x.ty.strip().clone();
                     let x = self.own_as(x, &t);
                     ex(Kind::Neg(bx(x)), t, span)
                 }
                 UnOp::Not => {
                     let x = self.expr(a, None);
+
                     if is_rust(x.ty.strip()) {
                         return self.rust_operator(NOT, vec![x], span);
                     }
+
                     let t = x.ty.strip().clone();
                     let x = self.own_as(x, &t);
                     ex(Kind::Not(bx(x)), t, span)
                 }
                 UnOp::Deref => {
                     let x = self.expr(a, None);
+
                     if let Some(target) = self.rust_target(&x, false, span) {
                         return deref_all(target);
                     }
+
                     if let Ty::Ptr(t, mutable) = x.ty.strip().clone() {
                         let x = self.own_as(x, &Ty::Ptr(t.clone(), mutable));
                         let ty = if mutable { Ty::RefMut(t) } else { Ty::Ref(t) };
@@ -83,14 +92,17 @@ impl<'a> Lowerer<'a> {
                             span,
                         ));
                     }
+
                     deref(x)
                 }
             },
             ExprKind::Ref { mutable, expr } => {
                 let x = if *mutable { self.changing(expr) } else { self.expr(expr, None) };
+
                 if !matches!(x.ty.strip(), Ty::Stored(_)) {
                     self.by_name_alone(expr, "&", span);
                 }
+
                 if *mutable {
                     self.borrow_mut_of_place(x)
                 } else {
@@ -110,9 +122,11 @@ impl<'a> Lowerer<'a> {
                 self.take_captures(x);
                 let mut x = self.expr(x, want);
                 self.cx.copied = outside;
+
                 if let Kind::Closure { moves, .. } = &mut x.kind {
                     *moves = true;
                 }
+
                 x
             }
             ExprKind::Move(x) => {
@@ -123,26 +137,33 @@ impl<'a> Lowerer<'a> {
             }
             ExprKind::Index(base, idx) => {
                 let b = self.expr(base, None);
+
                 if is_rust(b.ty.strip()) {
                     let i = self.expr(idx, None);
                     return self.rust_index(b, i, false, span);
                 }
+
                 let b = deref_all(b);
+
                 if let (ExprKind::Range { start, end, .. }, Ty::Vector(_)) = (&idx.kind, b.ty.clone()) {
                     if matches!(end.kind, ExprKind::End) {
                         let start = self.scalar(start);
                         return self.part_of(b, start, true, span);
                     }
                 }
+
                 let i = self.scalar(idx);
+
                 if let Ty::Lanes(of, _) = b.ty {
                     let (x, of) = (self.take(b), self.named(of, vec![]));
                     return ex(Kind::Std("lanes.at", vec![x, i]), of, span);
                 }
+
                 if let Ty::Named(n, _) = &b.ty {
                     if self.indexes_text(n) {
                         return self.index_text(b, i, span);
                     }
+
                     if let Some(&(def, _)) =
                         self.t.methods.get(n).and_then(|ms| ms.iter().find(|m| m.0.name == "index_place"))
                     {
@@ -152,17 +173,22 @@ impl<'a> Lowerer<'a> {
                         return ex(Kind::Index(bx(b), bx(i)), self.type_of(e), span);
                     }
                 }
+
                 let Ty::Vector(t) = b.ty.clone() else {
                     self.unsupported(span, "this index");
                     return unit(span);
                 };
+
                 if let Ty::Range(_) = i.ty {
                     return self.part_of(b, i, false, span);
                 }
+
                 let b = if is_part(&b) { deref(self.borrow_items(b)) } else { b };
+
                 if is_place(&b) {
                     return ex(Kind::Index(bx(b), bx(i)), *t, span);
                 }
+
                 // An element of a temporary.
                 ex(Kind::Std("vector.remove", vec![self.temp_mut(b), i]), *t, &idx.span)
             }
@@ -175,7 +201,9 @@ impl<'a> Lowerer<'a> {
                             Some(Ty::Tuple(ts)) => ts.get(i).cloned(),
                             _ => None,
                         };
+
                         let y = self.expr(x, w.as_ref());
+
                         match w {
                             Some(w) => self.own_as(y, &w),
                             None => {
@@ -196,6 +224,7 @@ impl<'a> Lowerer<'a> {
                         _ => Ty::Unit,
                     },
                 };
+
                 let xs = items.iter().map(|i| self.tail(i, &elem)).collect();
                 ex(Kind::Vector(xs), vector(elem), span)
             }
@@ -208,28 +237,35 @@ impl<'a> Lowerer<'a> {
                     Some(_) => self.wanted(e, want).unwrap_or_else(|| self.type_of(e)),
                     None => self.held_type(e),
                 };
+
                 let vs = self.variants(&ty);
                 let variant = name[0].strip_prefix('.');
                 let Some(def) = vs.into_iter().find(|v| variant.is_none_or(|n| v.name == n)) else { return unit(span) };
                 let mut out = Vec::new();
+
                 for (f, fe) in fields {
                     let Some(fd) = def.fields.iter().find(|d| d.name == *f) else { continue };
                     let x = self.tail(fe, &fd.ty);
                     out.push((f.clone(), x));
                 }
+
                 if variant.is_none() {
                     return ex(Kind::Struct(out), ty, span);
                 }
+
                 // Evaluate in the order written, store in the order declared.
                 let mut stmts = Vec::new();
                 let mut names = HashMap::new();
+
                 for (f, x) in out {
                     let n = self.fresh("field");
                     self.cx.vars.insert(n.clone(), Var { ty: x.ty.clone(), mutable: false, param: None });
                     stmts.push(Stmt::Let { pat: Pat::Bind(n.clone(), x.ty.clone(), false), value: x, else_: None });
                     names.insert(f, n);
                 }
+
                 let mut payload = Vec::new();
+
                 for f in &def.fields {
                     let Some(n) = names.get(&f.name) else {
                         self.error("type-mismatch", span, format!("the field `{}` is missing", f.name));
@@ -238,6 +274,7 @@ impl<'a> Lowerer<'a> {
                     let p = self.local(n, span);
                     payload.push(self.own_as(p, &f.ty));
                 }
+
                 let v = ex(Kind::Variant(def.name.clone(), payload), ty.clone(), span);
                 ex(Kind::Block(stmts, Some(bx(v))), ty, span)
             }
@@ -245,25 +282,31 @@ impl<'a> Lowerer<'a> {
                 let b = self.expr(base, None);
                 let ty = b.ty.strip().clone();
                 let b = self.own_as(b, &ty);
+
                 if is_rust(&ty) {
                     return self.rust_update(b, fields, span);
                 }
+
                 let def = self.variants(&ty).into_iter().next();
                 let mut out = Vec::new();
+
                 for (f, fe) in fields {
                     let Some(fd) = def.as_ref().and_then(|d| d.fields.iter().find(|d| d.name == *f)) else { continue };
                     let x = self.tail(fe, &fd.ty);
                     out.push((f.clone(), x));
                 }
+
                 ex(Kind::Update(bx(b), out), ty, span)
             }
             ExprKind::Closure { params, body, .. } => self.closure(e, want, |l, ps, ret| {
                 let mut stmts = Vec::new();
+
                 for (p, x) in params.iter().zip(ps) {
                     let value = if matches!(x.ty, Ty::RefMut(_)) { l.borrow_mut(x) } else { l.take(x) };
                     let pat = l.pat(p, &value.ty.clone());
                     stmts.push(Stmt::Let { pat, value, else_: None });
                 }
+
                 let b = l.tail(body, ret);
                 ex(Kind::Block(stmts, Some(bx(b))), ret.clone(), &body.span)
             }),
@@ -283,6 +326,7 @@ impl<'a> Lowerer<'a> {
                 let subject = self.subject(value);
                 let is_copy = is_looked_at(value, &subject);
                 let mut arms = Vec::new();
+
                 for p in alternatives(pat) {
                     let sty = subject.ty.clone();
                     arms.push(self.scoped(|l| {
@@ -290,10 +334,12 @@ impl<'a> Lowerer<'a> {
                         crate::core::Arm { pat, guard: None, body: l.tail(then, &ty) }
                     }));
                 }
+
                 let body = match else_ {
                     Some(x) => self.tail(x, &ty),
                     None => unit(span),
                 };
+
                 arms.push(crate::core::Arm { pat: Pat::Wild, guard: None, body });
                 ex(Kind::Match(bx(subject), arms), ty, span)
             }
@@ -340,6 +386,7 @@ impl<'a> Lowerer<'a> {
             let ty = Ty::Tuple(xs.iter().map(|x| x.ty.clone()).collect());
             return ex(Kind::Tuple(xs), ty, &e.span);
         }
+
         let x = self.expr(e, None);
         self.borrow_place(x)
     }
@@ -355,7 +402,9 @@ impl<'a> Lowerer<'a> {
             [StrPart::Text(s)] => return ex(Kind::Str(s.clone()), Ty::Str, span),
             _ => {}
         }
+
         let mut out = Vec::new();
+
         for p in parts {
             match p {
                 StrPart::Text(s) => out.push(Part::Text(s.clone())),
@@ -364,20 +413,24 @@ impl<'a> Lowerer<'a> {
                 }
                 StrPart::Hole { expr, spec } => {
                     let x = self.expr(expr, None);
+
                     let x = if spec.as_deref().is_some_and(|s| s.ends_with('?')) {
                         self.borrow(x)
                     } else {
                         self.displayed(x)
                     };
+
                     if let Some(s) = spec {
                         if parse_spec(s).is_none() {
                             self.error("format-spec", &expr.span, format!("`{s}` is not a format spec"));
                         }
                     }
+
                     out.push(Part::Hole(x, spec.clone()));
                 }
             }
         }
+
         ex(Kind::Format(out), Ty::Str, span)
     }
 
@@ -407,6 +460,7 @@ impl<'a> Lowerer<'a> {
 
     pub(super) fn operate(&mut self, op: BinOp, a: Expr, b: Expr, span: &Span) -> Expr {
         use BinOp::*;
+
         match op {
             Eq | Ne | Lt | Le | Gt | Ge => {
                 let (a, b) = (self.borrow(a), self.borrow(b));
@@ -416,6 +470,7 @@ impl<'a> Lowerer<'a> {
             _ => {
                 let t = a.ty.strip().clone();
                 let (a, b) = (self.own_as(a, &t), self.own_as(b, &t));
+
                 match op {
                     And if t == Ty::Bool => ex(Kind::And(bx(a), bx(b)), t, span),
                     Or if t == Ty::Bool => ex(Kind::Or(bx(a), bx(b)), t, span),
@@ -427,34 +482,42 @@ impl<'a> Lowerer<'a> {
 
     pub(super) fn binary(&mut self, op: BinOp, a: E<'a>, b: E<'a>, e: E<'a>, want: Option<&Ty>) -> Expr {
         let span = &e.span;
+
         if op == BinOp::Pipe {
             let (awaiting, label) = match &b.kind {
                 ExprKind::Try { expr, label } => (&**expr, Some(label.as_ref())),
                 _ => (b, None),
             };
+
             let (step, awaits) = match &awaiting.kind {
                 ExprKind::Await(step) => (&**step, true),
                 _ => (awaiting, false),
             };
+
             // `x |> f a` is `f x a`.
             let (f, mut args): (E<'a>, Args<'a>) = match &step.kind {
                 ExprKind::Call(f, args) => (f, args.iter().map(|x| (x.label.clone(), Arg::Ast(&x.value))).collect()),
                 _ => (step, vec![]),
             };
+
             args.insert(0, (None, Arg::Ast(a)));
+
             let mut r = match (awaits, label) {
                 (true, _) => self.apply(f, args, None, step, None),
                 (false, Some(_)) => self.apply(f, args, None, b, None),
                 (false, None) => self.apply(f, args, None, e, want),
             };
+
             if awaits {
                 r = self.awaited(r, span);
             }
+
             return match label {
                 Some(l) => self.try_(r, l, span),
                 None => r,
             };
         }
+
         if matches!(op, BinOp::Shr | BinOp::Compose) && matches!(self.type_of(e), Ty::Fn(..)) {
             // `f >> g` is `fun x -> g (f x)`.
             let Ty::Fn(_, mid) = self.type_of(a) else { return unit(span) };
@@ -464,6 +527,7 @@ impl<'a> Lowerer<'a> {
                 l.own_as(r, ret)
             });
         }
+
         if matches!(op, BinOp::Eq | BinOp::Ne) {
             // `ages.get name == Some age`, where `age` is a borrow too.
             let is_some =
@@ -476,8 +540,10 @@ impl<'a> Lowerer<'a> {
                 let y = self.expr(b, Some(x.ty.strip()));
                 (x, y)
             };
+
             return self.operate(op, x, y, span);
         }
+
         let (x, y) = (self.expr(a, None), self.expr(b, None));
         self.operate(op, x, y, span)
     }
@@ -486,6 +552,7 @@ impl<'a> Lowerer<'a> {
         let x = if matches!(x.ty, Ty::Ref(_) | Ty::RefMut(_)) { deref_all(x) } else { x };
         let x = self.take(x);
         let ret = self.cx.ret.last().cloned().unwrap_or(Ty::Unit);
+
         let (good, bad, ok, failure) = match &x.ty {
             Ty::Option(t) => ("Some", "None", (**t).clone(), None),
             Ty::Result(t, e) => ("Ok", "Err", (**t).clone(), Some((**e).clone())),
@@ -494,6 +561,7 @@ impl<'a> Lowerer<'a> {
                 return unit(span);
             }
         };
+
         let vs = self.variants(&x.ty);
         let variant = |n: &str| vs.iter().find(|v| v.name == n).unwrap().clone();
         let value = self.fresh("value");
@@ -510,6 +578,7 @@ impl<'a> Lowerer<'a> {
             Ty::Result(_, e) => (**e).clone(),
             _ => Ty::Unit,
         };
+
         let returned = match (label, err_value) {
             (None, None) => ex(Kind::Variant("None".into(), vec![]), ret.clone(), span),
             (None, Some(e)) => {
@@ -519,10 +588,12 @@ impl<'a> Lowerer<'a> {
             (Some(TryLabel::Context(c)), e) => {
                 let c = self.expr(c, Some(&Ty::Str));
                 let mut parts = vec![Part::Hole(self.displayed(c), None)];
+
                 if let Some(e) = e {
                     parts.push(Part::Text(": ".into()));
                     parts.push(Part::Hole(self.displayed(e), None));
                 }
+
                 let m = ex(Kind::Format(parts), Ty::Str, span);
                 let e = ex(Kind::Std("error.new", vec![m]), Ty::Error, span);
                 ex(Kind::Variant("Err".into(), vec![e]), ret.clone(), span)
@@ -530,15 +601,18 @@ impl<'a> Lowerer<'a> {
             (Some(TryLabel::Variant { name, payload }), e) => {
                 let def = self.variants(&target).into_iter().find(|v| v.name == *name);
                 let field = def.and_then(|d| d.fields.first().map(|f| f.ty.clone()));
+
                 let payload = match (payload, e, field) {
                     (Some(p), _, Some(t)) => vec![self.tail(p, &t)],
                     (None, Some(e), _) => vec![e],
                     _ => vec![],
                 };
+
                 let v = ex(Kind::Variant(name.clone(), payload), target.clone(), span);
                 ex(Kind::Variant("Err".into(), vec![v]), ret.clone(), span)
             }
         };
+
         let subs = failure.map(|t| vec![Pat::Bind(error, t, false)]).unwrap_or_default();
         let bad_arm = crate::core::Arm {
             pat: Pat::Variant(x.ty.clone(), variant(bad), subs),
@@ -553,11 +627,13 @@ impl<'a> Lowerer<'a> {
         if &e.ty == target {
             return e;
         }
+
         if *target == Ty::Error {
             let shown = self.displayed(e);
             let m = ex(Kind::Format(vec![Part::Hole(shown, None)]), Ty::Str, span);
             return ex(Kind::Std("error.new", vec![m]), Ty::Error, span);
         }
+
         if let Ty::Named(n, _) = target {
             let froms: Vec<String> = self
                 .enums
@@ -565,12 +641,14 @@ impl<'a> Lowerer<'a> {
                 .map(|d| d.variants.iter().filter(|v| v.from).map(|v| v.name.clone()).collect())
                 .unwrap_or_default();
             let vs = self.variants(target);
+
             if let Some(v) =
                 vs.iter().find(|v| froms.contains(&v.name) && v.fields.first().is_some_and(|f| f.ty == e.ty))
             {
                 return ex(Kind::Variant(v.name.clone(), vec![e]), target.clone(), span);
             }
         }
+
         self.unsupported(span, "this error conversion");
         e
     }
@@ -593,6 +671,7 @@ impl<'a> Lowerer<'a> {
         body: impl FnOnce(&mut Self, Vec<Expr>, &Ty) -> Expr,
     ) -> Expr {
         let mut found = self.type_of(e);
+
         if let (ExprKind::Closure { types, .. }, Ty::Fn(ps, _)) = (&e.kind, &mut found) {
             for (p, written) in ps.iter_mut().zip(types) {
                 if let Some(written) = written {
@@ -600,6 +679,7 @@ impl<'a> Lowerer<'a> {
                 }
             }
         }
+
         let want = want
             .map(|t| match t.strip() {
                 Ty::Stored(f) => *f.clone(),
@@ -611,15 +691,18 @@ impl<'a> Lowerer<'a> {
             self.unsupported(&e.span, "this function value");
             return unit(&e.span);
         };
+
         if ps.iter().any(|p| matches!(p, Ty::Fn(..))) {
             self.unsupported(&e.span, "a function value that takes a function");
             return unit(&e.span);
         }
+
         if ps.iter().any(|p| matches!(p, Ty::RefMut(t) if self.holds(t))) {
             self.unsupported(&e.span, "a `fun` that can change where borrows are kept");
             // Its calls are fine.
             return Expr { ty: want, ..unit(&e.span) };
         }
+
         let before = number(&self.fresh("fun"));
         let names: Vec<(String, Ty)> = ps.into_iter().map(|t| (self.fresh("arg"), t)).collect();
         self.cx.ret.push((*ret).clone());
@@ -627,9 +710,11 @@ impl<'a> Lowerer<'a> {
             for (n, t) in &names {
                 l.cx.vars.insert(n.clone(), Var { ty: t.clone(), mutable: true, param: None });
             }
+
             let args = names.iter().map(|(n, _)| l.local(n, &e.span)).collect();
             let b = body(l, args, &ret);
             let b = l.own_as(b, &ret);
+
             if matches!(*ret, Ty::Future(_)) {
                 l.kept(b, Some(before))
             } else {
@@ -647,6 +732,7 @@ impl<'a> Lowerer<'a> {
             self.unsupported(&f.span, "a function whose type isn't known");
             return unit(&f.span);
         }
+
         let around = self.value_of.replace(f);
         let value = self.closure(f, want, |l, ps, ret| {
             let args = ps.into_iter().map(|p| (None, Arg::Core(p))).collect();

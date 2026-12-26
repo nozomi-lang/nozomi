@@ -60,6 +60,7 @@ impl<'a> Steps<'a> {
             Value::Struct(_) | Value::Variant(_) => Step::Next(v.copied(), span.clone()),
             other => return err(span, format!("expected a Vector, found {}", other.type_name())),
         };
+
         Ok(Rc::new(Steps(RefCell::new(first))))
     }
 
@@ -74,6 +75,7 @@ impl<'a> Steps<'a> {
             "zip" => Step::Zip(before, Steps::of(&arg()?, span)?),
             _ => unreachable!("not a step: {name}"),
         };
+
         Ok(Value::Steps(Rc::new(Steps(RefCell::new(step)))))
     }
 
@@ -97,6 +99,7 @@ impl<'a> Steps<'a> {
             },
             Step::Filter(before, f, span) => loop {
                 let Some(x) = before.next(it)? else { break None };
+
                 if let Value::Bool(true) = it.apply(f, vec![(None, x.clone())], span)? {
                     break Some(x);
                 }
@@ -113,11 +116,13 @@ impl<'a> Steps<'a> {
             Step::Skip(before, left) => {
                 while *left > 0 {
                     *left -= 1;
+
                     if before.next(it)?.is_none() {
                         *left = 0;
                         return Ok(None);
                     }
                 }
+
                 before.next(it)?
             }
             Step::Zip(a, b) => match a.next(it)? {
@@ -129,9 +134,11 @@ impl<'a> Steps<'a> {
 
     pub fn collect(&self, it: &mut Interp<'a>) -> R<'a, Vec<Value<'a>>> {
         let mut all = Vec::new();
+
         while let Some(x) = self.next(it)? {
             all.push(x);
         }
+
         Ok(all)
     }
 }

@@ -24,6 +24,7 @@ fn both_grammars_know_every_keyword() {
 
     let tree_sitter = read("editors/tree-sitter-nozomi/grammar.js");
     let text_mate = read("editors/vscode/syntaxes/nozomi.tmLanguage.json");
+
     for (file, part) in [
         ("tree-sitter-nozomi/grammar.js", between(&tree_sitter, "const KEYWORDS = [", "]")),
         ("vscode/syntaxes/nozomi.tmLanguage.json", between(&text_mate, "\"constants\": {", "\"declarations\": {")),

@@ -61,6 +61,7 @@ fn random_pair(rng: &mut Rng, bounds: &[usize]) -> (usize, usize, usize, usize) 
 fn mutate(rng: &mut Rng, source: &str) -> String {
     let bounds = boundaries(source);
     let chars: Vec<char> = "()[]{}<>|=-:.'\"#\n ".chars().collect();
+
     match rng.below(4) {
         0 => {
             // Delete a random range.
@@ -111,13 +112,16 @@ fn mutate(rng: &mut Rng, source: &str) -> String {
 /// matter here.
 fn check(mutated: &str) -> Result<(), String> {
     let parsed = std::panic::catch_unwind(|| parse(mutated));
+
     let parsed = match parsed {
         Ok(p) => p,
         Err(_) => return Err("parse panicked".to_string()),
     };
+
     if parsed.tree.to_text() != mutated {
         return Err("tree is not lossless".to_string());
     }
+
     Ok(())
 }
 
@@ -146,12 +150,15 @@ fn mutations_never_panic_or_lose_text() {
         let source = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("cannot read {name}: {e}"));
         let mut rng = Rng(SEED ^ name.len() as u64);
         let mut failure = None;
+
         for i in 0..VERSIONS {
             let mutated = mutate(&mut rng, &source);
+
             if let (Err(why), None) = (check(&mutated), &failure) {
                 failure = Some((name.clone(), i, why, mutated));
             }
         }
+
         failure
     };
     let failures = std::thread::scope(|s| {

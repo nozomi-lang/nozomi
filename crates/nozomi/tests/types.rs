@@ -100,9 +100,11 @@ fn it_reads_modules() {
     let from = root().join("tests/modules/bank");
     let folder = folder("bank");
     std::fs::copy(from.join("account.nzi"), folder.join("account.nzi")).unwrap();
+
     for name in ["main.nz", "account.nz"] {
         std::fs::write(folder.join(name), types(&from.join(name))).unwrap();
     }
+
     let account = std::fs::read_to_string(folder.join("account.nz")).unwrap();
     assert!(account.contains("let larger<T: Ord> (a: T) (b: T) : T = "), "{account}");
     assert!(account.contains("let history &self : &Vector<Entry> = "), "{account}");

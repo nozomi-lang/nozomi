@@ -52,6 +52,7 @@ fn refs_arms(arms: &[Arm], names: &mut Vec<String>, members: &mut Vec<String>) {
     for a in arms {
         without([&a.pat], names, |names| {
             refs_expr(&a.body, names, members);
+
             if let Some(g) = &a.guard {
                 refs_expr(g, names, members);
             }
@@ -63,6 +64,7 @@ fn refs_arms(arms: &[Arm], names: &mut Vec<String>, members: &mut Vec<String>) {
 fn refs_block(stmts: &[Stmt], names: &mut Vec<String>, members: &mut Vec<String>) {
     let Some((first, rest)) = stmts.split_first() else { return };
     refs_stmt(first, names, members);
+
     match first {
         Stmt::Let { pat, .. } => without([pat], names, |names| refs_block(rest, names, members)),
         Stmt::Fns { fns, .. } => {
@@ -100,6 +102,7 @@ pub(crate) fn refs_expr(e: &Expr, names: &mut Vec<String>, members: &mut Vec<Str
         ExprKind::Ref { expr, .. } => refs_expr(expr, names, members),
         ExprKind::Try { expr, label } => {
             refs_expr(expr, names, members);
+
             match label {
                 Some(TryLabel::Context(c)) => refs_expr(c, names, members),
                 Some(TryLabel::Variant { payload: Some(p), .. }) => refs_expr(p, names, members),
@@ -117,6 +120,7 @@ pub(crate) fn refs_expr(e: &Expr, names: &mut Vec<String>, members: &mut Vec<Str
         ExprKind::If { cond, then, else_ } => {
             refs_expr(cond, names, members);
             refs_expr(then, names, members);
+
             if let Some(e) = else_ {
                 refs_expr(e, names, members);
             }
@@ -124,6 +128,7 @@ pub(crate) fn refs_expr(e: &Expr, names: &mut Vec<String>, members: &mut Vec<Str
         ExprKind::IfLet { pat, value, then, else_ } => {
             refs_expr(value, names, members);
             without([pat], names, |names| refs_expr(then, names, members));
+
             if let Some(e) = else_ {
                 refs_expr(e, names, members);
             }
@@ -146,6 +151,7 @@ pub(crate) fn refs_stmt(s: &Stmt, names: &mut Vec<String>, members: &mut Vec<Str
     match s {
         Stmt::Let { value, else_, .. } => {
             refs_expr(value, names, members);
+
             if let Some(e) = else_ {
                 refs_expr(e, names, members);
             }
@@ -169,6 +175,7 @@ pub(crate) fn refs_stmt(s: &Stmt, names: &mut Vec<String>, members: &mut Vec<Str
             if let Some(v) = value {
                 refs_expr(v, names, members);
             }
+
             if let Some(g) = guard {
                 refs_expr(g, names, members);
             }
@@ -180,6 +187,7 @@ pub(crate) fn refs_stmt(s: &Stmt, names: &mut Vec<String>, members: &mut Vec<Str
         }
         Stmt::Fail { value, guard, .. } => {
             refs_expr(value, names, members);
+
             if let Some(g) = guard {
                 refs_expr(g, names, members);
             }

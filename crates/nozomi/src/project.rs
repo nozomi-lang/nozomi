@@ -22,18 +22,23 @@ pub fn new_command(args: &[String]) -> ExitCode {
         eprintln!("usage: nozomi new <name>");
         return ExitCode::FAILURE;
     };
+
     if let Err(code) = check_name(name, "choose another") {
         return code;
     }
+
     let folder = Path::new(name);
+
     if folder.symlink_metadata().is_ok() {
         eprintln!("error: `{name}` is there already\n   = help: `nozomi init`, inside a folder, makes a project of it");
         return ExitCode::FAILURE;
     }
+
     if let Err(e) = fs::create_dir(folder) {
         eprintln!("error: cannot make `{name}`: {e}");
         return ExitCode::FAILURE;
     }
+
     fill(folder, name)
 }
 
@@ -42,14 +47,17 @@ pub fn init_command(args: &[String]) -> ExitCode {
         eprintln!("usage: nozomi init");
         return ExitCode::FAILURE;
     }
+
     let here = std::env::current_dir().ok();
     let name = name_for(&here.as_deref().and_then(Path::file_name).unwrap_or_default().to_string_lossy());
+
     // A `package.toml` that is there has its own name.
     if !Path::new("package.toml").exists() {
         if let Err(code) = check_name(&name, "the folder's name is the project's: rename the folder") {
             return code;
         }
     }
+
     fill(Path::new(""), &name)
 }
 
@@ -61,6 +69,7 @@ fn name_for(folder: &str) -> String {
 
 fn check_name(name: &str, instead: &str) -> Result<(), ExitCode> {
     let is_allowed = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_';
+
     let help = if !name.starts_with(|c: char| c.is_ascii_lowercase()) || !name.chars().all(is_allowed) {
         "use small letters `a` to `z`, digits, `-` and `_`, starting with a letter, as in `my-shop`".to_string()
     } else if Keyword::of(name).is_some() || ["crate", "mod", "nozomi", "rust", "self"].contains(&name) {
@@ -68,6 +77,7 @@ fn check_name(name: &str, instead: &str) -> Result<(), ExitCode> {
     } else {
         return Ok(());
     };
+
     eprintln!("error: `{name}` can't be the name of a project\n   = help: {help}");
     Err(ExitCode::FAILURE)
 }
@@ -77,6 +87,7 @@ fn fill(folder: &Path, name: &str) -> ExitCode {
     let manifest = format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2026\"\n");
     let files = [("package.toml", manifest.as_str()), ("src/main.nz", MAIN), (".gitignore", "/target\n")];
     let (mut made, mut there) = (false, Vec::new());
+
     for (file, text) in files {
         let path = folder.join(file);
         let written = fs::create_dir_all(path.parent().unwrap_or(folder))
@@ -91,17 +102,23 @@ fn fill(folder: &Path, name: &str) -> ExitCode {
             }
         }
     }
+
     make_repository(folder);
+
     if made {
         println!("made the project `{name}`");
     }
+
     for file in &there {
         println!("`{file}` was there already, and is as it was");
     }
+
     let ignores = |text: String| text.lines().any(|line| line.trim().trim_matches('/') == "target");
+
     if there.contains(&".gitignore") && !fs::read_to_string(folder.join(".gitignore")).is_ok_and(ignores) {
         println!("add `/target` to `.gitignore`: that is where the programs go");
     }
+
     ExitCode::SUCCESS
 }
 
@@ -114,6 +131,7 @@ fn make_repository(folder: &Path) {
         git
     };
     let is_inside = git(&["rev-parse", "--git-dir"]).stderr(Stdio::null()).status().map(|s| s.success());
+
     if is_inside.is_ok_and(|is_inside| !is_inside) {
         // What `git` says if it fails is enough: the project is there.
         let _ = git(&["init", "--quiet"]).status();
@@ -133,18 +151,22 @@ pub fn main_file(verb: &str) -> Result<String, ExitCode> {
     let Some(root) = root() else { return Err(no_file(verb)) };
     let main = root.join("src/main.nz");
     let library = root.join("src/lib.nz");
+
     if !main.is_file() && library.is_file() {
         if verb == "check" {
             return Ok(library.to_string_lossy().into_owned());
         }
+
         let help = "`nozomi check` and `nozomi test` work here, and a program can use it as a package";
         eprintln!("error: this is a library, without a `{}` to {verb}\n   = help: {help}", main.display());
         return Err(ExitCode::FAILURE);
     }
+
     if !main.is_file() {
         eprintln!("error: there is no `{}`\n   = help: name a file, as in `nozomi {verb} file.nz`", main.display());
         return Err(ExitCode::FAILURE);
     }
+
     Ok(main.to_string_lossy().into_owned())
 }
 

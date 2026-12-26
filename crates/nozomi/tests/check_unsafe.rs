@@ -30,6 +30,7 @@ fn for_each(files: Vec<PathBuf>, check: impl Fn(&Path) -> Option<String> + Sync)
         for _ in 0..10 {
             s.spawn(|| loop {
                 let Some(file) = left.lock().unwrap().pop() else { break };
+
                 if let Some(what) = check(&file) {
                     wrong.lock().unwrap().push(format!("{}:\n{what}", file.display()));
                 }
@@ -43,10 +44,12 @@ fn for_each(files: Vec<PathBuf>, check: impl Fn(&Path) -> Option<String> + Sync)
 fn has_miri() -> bool {
     let program = tests().join("programs/raw_memory.nz");
     let (_, _, err) = nozomi(&["run", "--check-unsafe", program.to_str().unwrap()]);
+
     if err.contains("needs Miri") {
         eprintln!("skipped: Miri isn't installed");
         return false;
     }
+
     true
 }
 
@@ -55,6 +58,7 @@ fn it_finds_wrong_unsafe_code() {
     if !has_miri() {
         return;
     }
+
     for_each(programs("unsafe-errors"), |file| {
         let (is_good, _, err) = nozomi(&["run", "--check-unsafe", file.to_str().unwrap()]);
         let expected = std::fs::read_to_string(file.with_extension("expect")).unwrap();
@@ -88,28 +92,36 @@ fn miri_finds_nothing_in_the_programs() {
     if !has_miri() {
         return;
     }
+
     let short = Path::new(env!("CARGO_TARGET_TMPDIR")).join("shorter");
     std::fs::create_dir_all(&short).unwrap();
     let mut files = [programs("programs"), programs("native")].concat();
     // It misuses memory on purpose.
     files.retain(|f| !f.ends_with("block_index.nz"));
+
     for file in &mut files {
         let name = file.file_stem().unwrap().to_str().unwrap().to_string();
         let changes: Vec<_> = SHORTER.iter().filter(|c| c.0 == name).collect();
+
         if changes.is_empty() {
             continue;
         }
+
         let mut text = std::fs::read_to_string(&*file).unwrap();
+
         for (_, old, new) in changes {
             assert!(text.contains(old), "{name} has no `{old}`");
             text = text.replace(old, new);
         }
+
         *file = short.join(format!("{name}.nz"));
         std::fs::write(&*file, text).unwrap();
     }
+
     for module in std::fs::read_dir(tests().join("modules")).unwrap() {
         files.extend(Some(module.unwrap().path().join("main.nz")).filter(|f| f.exists()));
     }
+
     for_each(files, |file| {
         let (_, out, err) = nozomi(&["run", "--check-unsafe", file.to_str().unwrap()]);
         let expected = std::fs::read_to_string(file.with_extension("out"));

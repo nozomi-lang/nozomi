@@ -12,6 +12,7 @@ use crate::rust_crates::{Path, RustFn, Text};
 /// The Nozomi type of a Rust value that is taken whole.
 fn owned(t: &RustTy) -> Ty {
     let one = |t: &RustTy| Box::new(owned(t));
+
     match t {
         RustTy::Unit | RustTy::Param(_) | RustTy::Assoc(..) => Ty::Unit,
         RustTy::Prim(p) => match p.as_str() {
@@ -41,6 +42,7 @@ fn owned(t: &RustTy) -> Ty {
 /// a borrow stay one.
 fn taken(t: &RustTy) -> Ty {
     let one = |t: &RustTy| Box::new(taken(t));
+
     match t {
         RustTy::Ref(m, t) => match (RustTy::behind(*m, t), &**t) {
             (RustTy::Ref(..), RustTy::Vec(t) | RustTy::Slice(t) | RustTy::Array(t, _)) => {
@@ -77,6 +79,7 @@ fn rust_word(name: &str) -> String {
         "move", "mut", "override", "priv", "pub", "ref", "return", "static", "struct", "trait", "true", "try", "type",
         "typeof", "unsafe", "unsized", "use", "virtual", "where", "while", "yield",
     ];
+
     if WORDS.contains(&name) {
         format!("r#{name}")
     } else {
@@ -95,6 +98,7 @@ impl Printer<'_> {
     pub(super) fn rust_ty(&self, t: &RustTy) -> String {
         let one = |t: &RustTy| self.rust_ty(t);
         let all = |ts: &[RustTy]| ts.iter().map(one).collect::<Vec<_>>();
+
         match t {
             RustTy::Unit => "()".into(),
             RustTy::Prim(p) => p.clone(),
@@ -123,9 +127,11 @@ impl Printer<'_> {
             RustTy::Range(t) | RustTy::AnyRange(t) => format!("::std::ops::Range<{}>", one(t)),
             RustTy::Named(n, args) => {
                 let Some(t) = self.crates.types.get(n) else { return "_".into() };
+
                 if t.object.is_some() {
                     return filled(&t.path, &all(args));
                 }
+
                 let mut inside = vec!["'_".to_string(); t.lifetimes];
                 inside.extend(all(args));
                 format!("{}{}", t.path, angled(&inside))
@@ -158,22 +164,27 @@ impl Printer<'_> {
     pub(super) fn show_rust(&mut self, t: &Ty) {
         let Ty::Named(n, _) = t else { return };
         let Some(info) = self.crates.types.get(n) else { return };
+
         // What is in a box is shown, and then so is the box.
         let name = match self.object(&self.crates.inside(t)) {
             Some(object) => format!("{} + '_", object.trim_end_matches(" + '_")),
             None => self.ty(t),
         };
+
         if !self.shown.insert(name.clone()) {
             return;
         }
+
         let short = crate::link::short_name(n).split(" + ").next().unwrap_or_default();
         let body = |how: &str| {
             format!("use nz::{{RustDisplay, RustDebug, RustName}}; (&nz::Rusty(self)).{how}(\"{short}\", out)")
         };
         put!(self, "impl nz::Show for {name} {{\n    fn debug(&self, out: &mut String) {{ {} }}\n", body("debugged"));
+
         if info.display {
             put!(self, "    fn display(&self, out: &mut String) {{ {} }}\n", body("displayed"));
         }
+
         put!(self, "}}\n\n");
     }
 
@@ -182,6 +193,7 @@ impl Printer<'_> {
     /// `lent`: the program only borrows the result, so it isn't copied.
     pub(super) fn rust_call(&mut self, f: &RustFn, xs: &[Expr], lent: bool, span: &Span) {
         let start = self.out.len();
+
         if let Path::Set = f.path {
             put!(self, "*(");
             self.expr(&xs[0]);
@@ -189,18 +201,23 @@ impl Printer<'_> {
             self.argument(&xs[1], &f.params[1]);
             return self.map.push((start..self.out.len(), span.clone()));
         }
+
         if let Path::Update(names) = &f.path {
             put!(self, "{{ let mut base = ");
             self.expr(&xs[0]);
+
             for (n, (x, t)) in names.iter().zip(xs[1..].iter().zip(&f.params[1..])) {
                 put!(self, "; let u_{n} = ");
                 self.argument(x, t);
             }
+
             let all: String = names.iter().map(|n| format!("base.{n} = u_{n}; ")).collect();
             put!(self, "; {all}base }}");
             return self.map.push((start..self.out.len(), span.clone()));
         }
+
         let mut names_of: &[String] = &[];
+
         let path = match &f.path {
             Path::Free(p) => p.clone(),
             Path::Method(of, None, name) => format!("<{}>::{name}", self.rust_ty(of)),
@@ -214,10 +231,12 @@ impl Printer<'_> {
                     RustTy::Named(n, _) => self.crates.types[n].path.clone(),
                     _ => String::new(),
                 };
+
                 if xs.is_empty() {
                     let of = self.rust_ty(of);
                     return put!(self, "<{of}>::{name}");
                 }
+
                 format!("{path}::{name}")
             }
             Path::Record(of, variant, names) => {
@@ -228,30 +247,36 @@ impl Printer<'_> {
             }
             Path::Set | Path::Update(_) => unreachable!("written above"),
         };
+
         let (open, close) = match &f.path {
             Path::Record(..) => (" { ", " }"),
             _ if f.is_value => ("", ""),
             _ => ("(", ")"),
         };
+
         // A `match` keeps what these borrow from until the call ends.
         let early = early_for_rust(f, xs);
         // Text and lists that the call changes: Rust gets its own kind, and
         // what it leaves is put back.
         let swapped: Vec<usize> = (0..xs.len()).filter(|i| f.params[*i].is_swapped()).collect();
         let mut names = HashMap::new();
+
         for i in &swapped {
             let RustTy::Ref(_, inside) = &f.params[*i] else { continue };
             let v = self.fresh("own");
             put!(self, "{}let {v}_at = ", if names.is_empty() { "{ " } else { "" });
             self.expr(&xs[*i]);
+
             let own = match &**inside {
                 RustTy::Twin(_) => format!("(*{v}_at).clone()"),
                 _ => format!("::std::mem::take({v}_at)"),
             };
+
             let given = self.give(&own, inside);
             put!(self, "; let mut {v} = {given}; ");
             names.insert(*i, v);
         }
+
         // Without a block around it, what the result borrows from can live as
         // long as in Nozomi: to the end of the statement.
         let hole = "\u{0}";
@@ -259,53 +284,68 @@ impl Printer<'_> {
         let once = take(self, hole).matches(hole).count() == 1;
         let result = self.fresh("r");
         let taken = take(self, if once && swapped.is_empty() { hole } else { &result });
+
         let (before, after) = match taken.split_once(hole) {
             Some((before, after)) => (format!("({before}"), format!("{after})")),
             None if swapped.is_empty() => (format!("{{ let {result} = "), format!("; {taken} }}")),
             None => (format!("let {result} = "), "; ".to_string()),
         };
+
         put!(self, "{before}");
+
         if !early.is_empty() {
             put!(self, "match (");
+
             for i in &early {
                 self.argument(&xs[*i], &f.params[*i]);
                 put!(self, ", ");
                 let v = self.fresh("a");
                 names.insert(*i, v);
             }
+
             let early: Vec<&str> = early.iter().map(|i| names[i].as_str()).collect();
             put!(self, ") {{ ({},) => ", early.join(", "));
         }
+
         // The result may be all that says what a type parameter is.
         let has_name = !f.ret.any(&|t| matches!(t, RustTy::Iter(_) | RustTy::Impl(_) | RustTy::Fn(..) | RustTy::Error));
         let typed = !f.generics.is_empty() && has_name;
+
         if typed {
             let ty = self.rust_ty(&f.ret);
             put!(self, "nz::typed::<{ty}>(");
         }
+
         put!(self, "{}{path}{open}", if f.is_unsafe { "unsafe { " } else { "" });
+
         for (i, (x, t)) in xs.iter().zip(&f.params).enumerate() {
             if let Some(name) = names_of.get(i) {
                 put!(self, "{name}: ");
             }
+
             match names.get(&i) {
                 Some(v) if t.is_swapped() => put!(self, "&mut {v}"),
                 Some(v) => put!(self, "{v}"),
                 None => self.argument(x, t),
             }
+
             put!(self, ", ");
         }
+
         put!(self, "{close}{}{}", if f.is_unsafe { " }" } else { "" }, if typed { ")" } else { "" });
         put!(self, "{}{after}", if early.is_empty() { "" } else { " }" });
+
         for i in &swapped {
             let RustTy::Ref(_, inside) = &f.params[*i] else { continue };
             let v = &names[i];
             let back = self.take(v, inside);
             put!(self, "*{v}_at = {back}; ");
         }
+
         if !swapped.is_empty() {
             put!(self, "{taken} }}");
         }
+
         self.map.push((start..self.out.len(), span.clone()));
     }
 
@@ -329,22 +369,27 @@ impl Printer<'_> {
                 return put!(self, ")");
             }
         }
+
         // A literal needs no String around it.
         if let (Kind::Ref(s), RustTy::Ref(false, t)) = (&x.kind, t) {
             if let (Kind::Str(s), RustTy::Text(Text::Str)) = (&s.kind, &**t) {
                 return put!(self, "{s:?}");
             }
         }
+
         if let (Kind::Vector(items), RustTy::Array(t, len)) = (&x.kind, t) {
             if items.len().to_string() == *len {
                 put!(self, "[");
+
                 for item in items {
                     self.argument(item, t);
                     put!(self, ", ");
                 }
+
                 return put!(self, "]");
             }
         }
+
         // `0..=255` has no end that fits a `u8`, so it stays as it is.
         if let (Kind::Range(a, b, true), RustTy::AnyRange(_)) = (&x.kind, t) {
             put!(self, "(");
@@ -353,6 +398,7 @@ impl Printer<'_> {
             self.expr(b);
             return put!(self, ")");
         }
+
         if let RustTy::Fn(ps, ret, _) = t {
             let names: Vec<String> = ps.iter().map(|_| self.fresh("a")).collect();
             let moves = matches!(x.kind, Kind::Closure { moves: true, .. });
@@ -363,10 +409,12 @@ impl Printer<'_> {
             let ret = self.give("r", ret);
             return put!(self, ")({}); {ret} }}", args.join(", "));
         }
+
         // The conversion goes around the argument's own code.
         let hole = "\u{0}";
         let lent = t.holds_borrow();
         let code = if lent { self.lend(hole, t) } else { self.give(hole, t) };
+
         match code.split_once(hole) {
             Some((before, after)) if !after.contains(hole) => {
                 put!(self, "{before}(");
@@ -390,7 +438,9 @@ impl Printer<'_> {
         if t.is_same() {
             return x.to_string();
         }
+
         let each = |t: &RustTy| self.give("x", t);
+
         match t {
             RustTy::Text(Text::Cow) => format!("::std::borrow::Cow::Owned(nz::rust_text({x}))"),
             RustTy::Text(Text::PathBuf) => format!("::std::path::PathBuf::from(nz::rust_text({x}))"),
@@ -426,6 +476,7 @@ impl Printer<'_> {
     /// A Rust value that borrows from the Nozomi value `x` points to.
     fn lend(&self, x: &str, t: &RustTy) -> String {
         let each = |t: &RustTy| self.lend("x", t);
+
         match t {
             RustTy::Ref(_, t) if t.is_unboxed() => x.to_string(),
             RustTy::Ref(m, t) if t.is_object() => format!("&{}**{x}", if *m { "mut " } else { "" }),
@@ -464,6 +515,7 @@ impl Printer<'_> {
     /// copy.
     fn lent(&self, x: &str, t: &RustTy) -> Option<String> {
         let RustTy::Ref(false, t) = t else { return None };
+
         match &**t {
             RustTy::Text(Text::Str | Text::String) => Some(format!("nz::lend_text(&{x}[..])")),
             RustTy::Vec(t) | RustTy::Slice(t) | RustTy::Array(t, _) if matches!(**t, RustTy::Prim(_)) => {
@@ -477,8 +529,10 @@ impl Printer<'_> {
         if self.copied.contains(&e.span) || e.from_rust().is_none_or(|t| self.lent("", t).is_none()) {
             return false;
         }
+
         let start = self.out.len();
         put!(self, "(&*");
+
         match &e.kind {
             Kind::Rust(f, xs) => self.rust_call(f, xs, true, &e.span),
             Kind::FromRust(t, x) => {
@@ -490,6 +544,7 @@ impl Printer<'_> {
             }
             _ => unreachable!(),
         }
+
         put!(self, ")");
         self.lent.push((start..self.out.len(), e.span.clone()));
         true
@@ -498,6 +553,7 @@ impl Printer<'_> {
     /// A Rust value as a Nozomi one. `lower/rust_calls.rs` has its type.
     pub(super) fn take(&self, x: &str, t: &RustTy) -> String {
         let each = |t: &RustTy| self.take("x", t);
+
         match t {
             RustTy::Ref(m, t) => match (RustTy::behind(*m, t), &**t) {
                 (RustTy::Ref(false, _), RustTy::Prim(_)) => format!("(*{x})"),
@@ -578,11 +634,13 @@ impl Printer<'_> {
                 let args: Vec<String> = names.iter().zip(ps).map(given).collect();
                 let result = self.take(&format!("f({})", args.join(", ")), r);
                 let mut typed = String::new();
+
                 for (x, t) in names.iter().zip(ps) {
                     let lent = if let RustTy::Ref(true, _) = t { "&mut " } else { "&" };
                     let lent = if t.holds_borrow() { lent } else { "" };
                     typed += &format!("{x}: {lent}{}, ", self.ty(&owned(t)));
                 }
+
                 format!("{{ let mut f = {x}; move |{typed}| {{ {result} }} }}")
             }
             RustTy::Box(t) => self.take(&format!("(*{x})"), t),
@@ -624,6 +682,7 @@ impl Printer<'_> {
         // Rust, each field that needs a box has its own.
         let given = |s: &Self, f: &Field, x: &str| {
             let x = s.give(x, &s.crates.inside(&f.ty));
+
             if f.boxed {
                 format!("Box::new({x})")
             } else {
@@ -636,10 +695,12 @@ impl Printer<'_> {
         };
         let ty = |s: &Self, f: &Field| {
             let mut ty = s.rust_ty(&s.crates.inside(&f.ty));
+
             if short != "Vec" {
                 // `clap` knows a list by how its type is written.
                 ty = ty.replace("::std::vec::Vec<", "Vec<");
             }
+
             if f.boxed {
                 format!("Box<{ty}>")
             } else {
@@ -647,9 +708,11 @@ impl Printer<'_> {
             }
         };
         let (mut there, mut back) = (String::new(), String::new());
+
         match &t.kind {
             TypeKind::Struct(fields) => {
                 put!(self, "struct {short} {{ ");
+
                 for f in fields {
                     let (own, rust) = (&f.name, rust_word(&f.name));
                     attributes(self, own);
@@ -657,6 +720,7 @@ impl Printer<'_> {
                     there += &format!("{rust}: {}, ", given(self, f, &format!("x.{}", self.field_path(&t.ty, own))));
                     back += &format!("f_{own}: {}, ", taken(self, f, &format!("x.{rust}")));
                 }
+
                 there = format!("{twin} {{ {there}}}");
                 back = match is_boxed(fields) {
                     true => format!("{name} {{ parts: Box::new({name}_parts {{ {back}}}) }}"),
@@ -665,6 +729,7 @@ impl Printer<'_> {
             }
             TypeKind::Enum(variants) => {
                 put!(self, "enum {short} {{ ");
+
                 for v in variants {
                     let names: Vec<String> = (0..v.fields.len()).map(|i| format!("p{i}")).collect();
                     let boxed = is_boxed(&v.fields);
@@ -677,6 +742,7 @@ impl Printer<'_> {
                     // `A`, `A(x, y)` or `A { x: x, y: y }`
                     let made = |of: &str, values: &[String]| {
                         let label = |(f, x): (&Field, &String)| format!("{}: {x}", rust_word(&f.name));
+
                         match (values.is_empty(), v.record) {
                             (true, _) => format!("{of}{}", rust_word(&v.name)),
                             (_, true) => {
@@ -691,6 +757,7 @@ impl Printer<'_> {
                         format!("{name}::V_{}{}", v.name, payload(if boxed { "" } else { &v.name }, values))
                     };
                     let of = format!("{twin}::");
+
                     let (from, to) = match boxed {
                         true => {
                             let inside = payload(&v.name, &taken);
@@ -698,23 +765,29 @@ impl Printer<'_> {
                         }
                         false => (names.clone(), taken),
                     };
+
                     there += &format!("{} => {}, ", own(&from), made(&of, &given));
                     back += &format!("{} => {}, ", made(&of, &names), own(&to));
                     attributes(self, &v.name);
+
                     if v.record && !types.is_empty() {
                         put!(self, "{} {{ ", rust_word(&v.name));
+
                         for (f, ty) in v.fields.iter().zip(types) {
                             attributes(self, &format!("{}.{}", v.name, f.name));
                             put!(self, "{}: {ty}, ", rust_word(&f.name));
                         }
+
                         put!(self, "}}, ");
                     } else {
                         put!(self, "{}, ", made("", &types));
                     }
                 }
+
                 (there, back) = (format!("match x {{ {there}}}"), format!("match x {{ {back}}}"));
             }
         }
+
         put!(self, "}}\n}}\nfn to_rust_{name}(x: {name}) -> {twin} {{ {there} }}\n");
         put!(self, "fn from_rust_{name}(x: {twin}) -> {name} {{ {back} }}\n\n");
         self.map.push((start..self.out.len(), derives.span.clone()));

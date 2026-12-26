@@ -31,23 +31,30 @@ enum Runner {
 
 pub fn command(args: &[String]) -> ExitCode {
     let (flags, args): (Vec<&String>, Vec<&String>) = args.iter().partition(|a| a.starts_with("--"));
+
     if let Some(flag) = flags.iter().find(|f| **f != "--check-unsafe") {
         eprintln!("`nozomi test` has no `{flag}`");
         return ExitCode::FAILURE;
     }
+
     let is_path = |a: &&str| a.ends_with(".nz") || a.ends_with(".nzi") || Path::new(a).exists();
     let (mut paths, names): (Vec<&str>, Vec<&str>) = args.iter().map(|a| a.as_str()).partition(is_path);
+
     if paths.is_empty() {
         paths.push(".");
     }
+
     let (mut passed, mut failed, mut broken) = (0, 0, Vec::new());
+
     for program in choose(&paths) {
         match run_all(&program, &names, !flags.is_empty()) {
             Ok((good, bad)) => (passed, failed) = (passed + good, failed + bad),
             Err(_) => broken.push(program.main),
         }
     }
+
     let tests = |n: usize| format!("{n} test{}", if n == 1 { "" } else { "s" });
+
     match (passed, failed) {
         (0, 0) if !broken.is_empty() => {}
         (0, 0) => {
@@ -58,6 +65,7 @@ pub fn command(args: &[String]) -> ExitCode {
         (_, 0) => println!("{} passed", tests(passed)),
         _ => println!("{} failed, {passed} passed", tests(failed)),
     }
+
     broken.iter().for_each(|main| eprintln!("the tests of `{}` didn't run", main.display()));
     ExitCode::from((failed > 0 || !broken.is_empty()) as u8)
 }
@@ -68,12 +76,14 @@ fn choose(paths: &[&str]) -> Vec<Chosen> {
         let main = main_file(&file).unwrap_or(file.clone());
         // The main file stands for the whole program.
         let files = if main == file && !is_folder { vec![] } else { vec![file] };
+
         match chosen.iter_mut().find(|c| c.main == main) {
             Some(c) if files.is_empty() || c.files.is_empty() => c.files.clear(),
             Some(c) => c.files.extend(files),
             None => chosen.push(Chosen { main, files }),
         }
     };
+
     for path in paths.iter().map(Path::new) {
         if path.is_dir() {
             // `./order.nz` is `order.nz` in every message.
@@ -83,6 +93,7 @@ fn choose(paths: &[&str]) -> Vec<Chosen> {
             add(path.with_extension("nz"), false);
         }
     }
+
     chosen
 }
 
@@ -118,10 +129,12 @@ fn prepare(path: &str, source: &str, work: &Path, in_miri: bool) -> Result<(Runn
         let (tests, sources) = (std::mem::take(&mut program.built.tests), program.built.sources.clone());
         return Ok((Runner::Miri(Box::new(program)), tests, sources));
     }
+
     if let Ready::Interpret(file, sources, facts) = ready(path, source, true)? {
         let tests = file.tests.clone();
         return Ok((Runner::Interpreter(file, facts), tests, sources));
     }
+
     let (program, tests, sources) = build_tests(path, source, work).map_err(build_failed)?;
     Ok((Runner::Program(program), tests, sources))
 }
@@ -132,6 +145,7 @@ fn run_each(runner: &Runner, tests: &[(usize, &Test)], sources: &Sources, work: 
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     let run = || {
         keep_blocks();
+
         while let Some((number, test)) = tests.get(next.fetch_add(1, Ordering::Relaxed)) {
             let said = runner.run(*number, test, sources, work);
             results.lock().unwrap().push((*number, *test, said));
@@ -147,11 +161,13 @@ fn run_each(runner: &Runner, tests: &[(usize, &Test)], sources: &Sources, work: 
     let mut results = results.into_inner().unwrap();
     results.sort_by_key(|r| r.0);
     let mut failed = 0;
+
     for (_, test, said) in results {
         let Err(said) = said else { continue };
         println!("`{}` failed, {}\n{}\n", test.name, sources.place(&test.span), said.trim_end());
         failed += 1;
     }
+
     failed
 }
 
@@ -161,11 +177,13 @@ impl Runner {
         match self {
             Runner::Interpreter(file, facts) => {
                 let (result, mut said) = eval::run_test(file, &test.name, facts.clone());
+
                 match result {
                     Ok(0) => return Ok(()),
                     Ok(_) => {}
                     Err(e) => said.push_str(&stopped_at(sources, &e)),
                 }
+
                 Err(said)
             }
             Runner::Program(program) => {
@@ -174,6 +192,7 @@ impl Runner {
                 let mut command = Command::new(program);
                 let command = command.arg(number.to_string()).stdin(Stdio::null()).stdout(out).stderr(error);
                 let status = command.status().map_err(|e| format!("cannot run the test: {e}"))?;
+
                 match status.success() {
                     true => Ok(()),
                     false if status.code() == Some(1) => Err(read(&file)),
@@ -184,6 +203,7 @@ impl Runner {
                 let (file, mut out) = output(work, number)?;
                 let own = out.try_clone().map_err(|e| e.to_string())?;
                 let mut say = |line: &str| drop(writeln!(out, "{line}"));
+
                 match program.run(&[number.to_string()], own.into(), &mut say) {
                     Ok((0, None)) => Ok(()),
                     Ok((_, None)) => Err(read(&file)),

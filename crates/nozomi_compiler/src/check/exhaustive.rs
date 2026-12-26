@@ -26,6 +26,7 @@ pub(super) fn expand_or(p: &SPat) -> Vec<SPat> {
             rows.iter().flat_map(|r| sides.iter().map(|s| [r.as_slice(), &[s.clone()]].concat())).collect()
         })
     };
+
     match p {
         SPat::Or(sides) => sides.iter().flat_map(expand_or).collect(),
         SPat::Ctor(name, parts) => each(parts).into_iter().map(|parts| SPat::Ctor(name.clone(), parts)).collect(),
@@ -68,9 +69,11 @@ impl<'a> Checker<'a> {
                     if self.structs.contains_key(name) {
                         return self.simplify_fields(fields);
                     }
+
                     // Record payloads: order the sub-patterns as declared.
                     let of = self.variant_enums.get(&p.span).and_then(|e| self.enums.get(e));
                     let decl = of.and_then(|e| e.variants.iter().find(|v| &v.name == name)?.record.clone());
+
                     if let Some(decl) = decl {
                         let subs = decl
                             .iter()
@@ -80,14 +83,17 @@ impl<'a> Checker<'a> {
                             .collect();
                         return SPat::Ctor(name.clone(), subs);
                     }
+
                     return SPat::Wild;
                 }
+
                 SPat::Ctor(name.clone(), args.iter().map(|a| self.simplify(a)).collect())
             }
             PatKind::Struct { fields, .. } => self.simplify_fields(fields),
             PatKind::Slice { before, rest, after } => {
                 let b: Vec<SPat> = before.iter().map(|x| self.simplify(x)).collect();
                 let a: Vec<SPat> = after.iter().map(|x| self.simplify(x)).collect();
+
                 if rest.is_some() {
                     SPat::SliceRest(b, a)
                 } else {
@@ -115,6 +121,7 @@ impl<'a> Checker<'a> {
                 // one: it is past the lengths that are written out, and there
                 // no start of one pattern overlaps the end of another.
                 let (mut written, mut before, mut after) = (0, 0, 0);
+
                 for p in column {
                     match p {
                         SPat::Ctor(c, subs) if c.starts_with('[') => written = written.max(subs.len() + 1),
@@ -125,6 +132,7 @@ impl<'a> Checker<'a> {
                         _ => {}
                     }
                 }
+
                 let top = written.max(before + after).max(1);
                 Some((0..=top).map(|k| (format!("[{k}]"), vec![args[0].clone(); k])).collect())
             }
@@ -157,12 +165,15 @@ impl<'a> Checker<'a> {
         if tys.is_empty() {
             return if rows.is_empty() { Some(vec![]) } else { None };
         }
+
         let t = self.zonk(&tys[0]);
         let column: Vec<SPat> = rows.iter().map(|r| r[0].clone()).collect();
+
         let max_len = match &t {
             Ty::Con(n, _) if n == "Vector" => self.ctors(&t, &column).map(|c| c.len() - 1).unwrap_or(0),
             _ => 0,
         };
+
         match self.ctors(&t, &column) {
             Some(ctors) => {
                 // Which constructors the arms name. Only when they name
@@ -176,6 +187,7 @@ impl<'a> Checker<'a> {
                         p => specialize(std::slice::from_ref(p), name, 0, 0).is_some(),
                     })
                 };
+
                 if !ctors.iter().all(|(n, _)| used(n)) {
                     let default: Vec<Vec<SPat>> =
                         rows.iter().filter(|r| matches!(r[0], SPat::Wild)).map(|r| r[1..].to_vec()).collect();
@@ -186,12 +198,14 @@ impl<'a> Checker<'a> {
                     out.extend(w);
                     return Some(out);
                 }
+
                 for (name, arg_tys) in ctors {
                     let arity = arg_tys.len();
                     let spec: Vec<Vec<SPat>> =
                         rows.iter().filter_map(|r| specialize(r, &name, arity, max_len)).collect();
                     let mut sub_tys = arg_tys.clone();
                     sub_tys.extend_from_slice(&tys[1..]);
+
                     if let Some(w) = self.missing(&spec, &sub_tys) {
                         let (args, rest) = w.split_at(arity);
                         let mut out = vec![self.show_ctor(&t, &name, args, max_len)];
@@ -199,6 +213,7 @@ impl<'a> Checker<'a> {
                         return Some(out);
                     }
                 }
+
                 None
             }
             None => {
@@ -242,9 +257,11 @@ impl<'a> Checker<'a> {
     fn show_fields<'n>(&self, names: impl Iterator<Item = &'n str>, args: &[String]) -> String {
         let shown = names.zip(args).filter(|(_, a)| *a != "_").map(|(n, a)| format!("{n}: {a}"));
         let mut shown: Vec<String> = shown.collect();
+
         if shown.len() < args.len() {
             shown.push("..".into());
         }
+
         format!("{{ {} }}", shown.join(", "))
     }
 
@@ -256,11 +273,13 @@ impl<'a> Checker<'a> {
                 a.clone()
             }
         };
+
         match t {
             Ty::Con(n, _) if n == "bool" => name.to_string(),
             Ty::Tuple(_) => format!("({})", args.join(", ")),
             Ty::Con(n, _) if n == "Vector" => {
                 let k: usize = name.trim_matches(|c| c == '[' || c == ']').parse().unwrap_or(0);
+
                 if k > max_len || (k == max_len + 1) {
                     let mut items: Vec<String> = args.to_vec();
                     items.push("..".into());
@@ -283,9 +302,11 @@ impl<'a> Checker<'a> {
             _ => {
                 let of = if let Ty::Con(n, _) = t { self.enums.get(n) } else { None };
                 let record = of.and_then(|e| e.variants.iter().find(|v| v.name == name)?.record.as_ref());
+
                 if let Some(names) = record {
                     return format!(".{name} {}", self.show_fields(names.iter().map(String::as_str), args));
                 }
+
                 if args.is_empty() {
                     if name == "_" {
                         name.to_string()
@@ -314,9 +335,11 @@ pub(super) fn specialize(row: &[SPat], name: &str, arity: usize, max_len: usize)
         SPat::SliceRest(before, after) => {
             let k: usize = name.trim_matches(|c| c == '[' || c == ']').parse().ok()?;
             let _ = max_len;
+
             if before.len() + after.len() > k {
                 return None;
             }
+
             let mut v = before.clone();
             v.extend(std::iter::repeat_n(SPat::Wild, k - before.len() - after.len()));
             v.extend(after.iter().cloned());
@@ -324,6 +347,7 @@ pub(super) fn specialize(row: &[SPat], name: &str, arity: usize, max_len: usize)
         }
         SPat::Or(_) => return None,
     };
+
     out.extend_from_slice(&row[1..]);
     Some(out)
 }

@@ -55,6 +55,7 @@ fn location_json(analysis: &Analysis, span: &Span, std_cache: &StdCache, encodin
     if span.start == 0 && span.end == 0 && analysis.sources.whole().is_empty() {
         return None;
     }
+
     let (path, text, local) = analysis.sources.locate(span);
     let real_path = std_cache.resolve_path(path);
     let uri = path_to_uri(&real_path);

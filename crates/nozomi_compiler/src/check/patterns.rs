@@ -15,6 +15,7 @@ impl<'a> Checker<'a> {
             PatKind::Tuple(items) => {
                 let ts: Vec<Ty> = items.iter().map(|i| self.fresh(Kind::Any, &i.span)).collect();
                 self.expect(t, &Ty::Tuple(ts.clone()), &p.span);
+
                 for (i, it) in items.iter().zip(ts) {
                     self.pat(i, &it, binds);
                 }
@@ -24,20 +25,25 @@ impl<'a> Checker<'a> {
                 if self.structs.contains_key(name) && !self.enum_with_variant(name, t).is_some() {
                     let st = self.struct_type(name, &p.span);
                     self.expect(t, &st, &p.span);
+
                     if let Some((fields, _)) = record {
                         for (f, fp) in fields {
                             let ft = self.field_type(&st, f, &fp.span);
                             self.pat(fp, &ft, binds);
                         }
                     }
+
                     return;
                 }
+
                 let Some((payload, names)) = self.variant_payload(name, t, &p.span) else {
                     self.broken_pats(args, binds);
                     return;
                 };
+
                 if let Some((fields, _)) = record {
                     let names = names.unwrap_or_default();
+
                     for (f, fp) in fields {
                         match names.iter().position(|n| n == f) {
                             Some(i) => self.pat(fp, &payload[i].clone(), binds),
@@ -47,21 +53,27 @@ impl<'a> Checker<'a> {
                             }
                         }
                     }
+
                     return;
                 }
+
                 if args.len() != payload.len() {
                     let holds = match payload.len() {
                         0 => "nothing".to_string(),
                         n => format!("{n} value(s)"),
                     };
+
                     let message = format!("`.{name}` holds {holds}, but the pattern names {}", args.len());
                     let e = self.error("type-mismatch", &p.span, message);
+
                     if payload.is_empty() {
                         e.help = Some(format!("write `.{name}` alone"));
                     }
+
                     self.broken_pats(args, binds);
                     return;
                 }
+
                 for (a, at) in args.iter().zip(payload) {
                     self.pat(a, &at, binds);
                 }
@@ -89,27 +101,33 @@ impl<'a> Checker<'a> {
                 let elem = self.fresh(Kind::Any, &p.span);
                 let vt = Ty::Con("Vector".into(), vec![elem.clone()]);
                 self.expect(t, &vt, &p.span);
+
                 for i in before.iter().chain(after.iter()) {
                     self.pat(i, &elem, binds);
                 }
+
                 if let Some(Some(name)) = rest {
                     binds.push((name.clone(), vt));
                 }
             }
             PatKind::Or(alts) => {
                 let mut first: Option<Vec<(String, Ty)>> = None;
+
                 for a in alts {
                     let mut b = Vec::new();
                     self.pat(a, t, &mut b);
+
                     match &first {
                         None => first = Some(b),
                         Some(f) => {
                             let is_in = |n: &String, other: &[(String, Ty)]| other.iter().any(|o| o.0 == *n);
                             let missing = f.iter().find(|x| !is_in(&x.0, &b)).or(b.iter().find(|x| !is_in(&x.0, f)));
+
                             if let Some((n, _)) = missing {
                                 let message = format!("`{n}` isn't bound by every pattern between the `|`");
                                 self.error("unknown-name", &a.span, message);
                             }
+
                             for (n, ty) in &b {
                                 if let Some((_, ft)) = f.iter().find(|(m, _)| m == n) {
                                     let ft = ft.clone();
@@ -119,6 +137,7 @@ impl<'a> Checker<'a> {
                         }
                     }
                 }
+
                 binds.extend(first.unwrap_or_default());
             }
             PatKind::As(inner, name) => {
@@ -146,6 +165,7 @@ impl<'a> Checker<'a> {
                 self.error("duplicate-name", span, format!("`{name}` is bound twice here"));
             }
         }
+
         for (name, ty) in binds {
             self.bind(&name, ty);
         }
@@ -157,6 +177,7 @@ impl<'a> Checker<'a> {
                 return Some(n);
             }
         }
+
         None
     }
 
@@ -182,6 +203,7 @@ impl<'a> Checker<'a> {
                 if let ("Some" | "None" | "Ok" | "Err", true) = (name, cands.len() > 1) {
                     cands.retain(|n| matches!(n.as_str(), "Option" | "Result"));
                 }
+
                 match cands.len() {
                     0 => {
                         self.error("unknown-name", span, format!("no enum in scope has a variant `{name}`"));
@@ -202,6 +224,7 @@ impl<'a> Checker<'a> {
                 }
             }
         };
+
         self.variant_enums.insert(span.clone(), enum_name.clone());
         let info = &self.enums[&enum_name];
         let params = info.params.clone();
@@ -219,22 +242,27 @@ impl<'a> Checker<'a> {
     /// `span`.
     pub(super) fn interface(&self, tn: &str, span: &Span) -> Option<(&'a Interface, &'a Listed)> {
         let i = self.interfaces.iter().find(|i| i.types.contains_key(tn))?;
+
         if i.inside.iter().any(|r| r.contains(&span.start)) {
             return None;
         }
+
         Some((i, &i.types[tn]))
     }
 
     /// Only its own module sees inside an abstract struct.
     pub(super) fn private_field(&mut self, tn: &str, field: &str, span: &Span) -> bool {
         let Some((i, listed)) = self.interface(tn, span) else { return false };
+
         if listed.fields || !self.structs.contains_key(tn) {
             return false;
         }
+
         if i.file.is_empty() {
             self.private_to_package(&format!("the field `{field}`"), tn, span);
             return true;
         }
+
         let e = self.error(
             "private",
             span,
@@ -260,15 +288,21 @@ impl<'a> Checker<'a> {
         if self.node_def(id).is_unsafe {
             self.need_unsafe(span, &format!("calling `{name}`"));
         }
+
         let NodeId::Method(n) = id else { return };
+
         if self.method_defs[n].2.is_some() {
             return; // a trait's method
         }
+
         let Some((i, listed)) = self.interface(tn, span) else { return };
+
         if i.file.is_empty() {
             return self.private_to_package(&format!("the method `{name}`"), tn, span);
         }
+
         let is_near = i.package.iter().any(|part| part.contains(&span.start));
+
         if listed.in_package.contains(name) && !is_near {
             let e = self.error("private", span, format!("the method `{name}` of `{tn}` is private to its package"));
             e.help = Some(format!("`{}` lists it with `package val`", i.file));

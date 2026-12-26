@@ -78,6 +78,7 @@ pub fn par_for<W: Work>(work: W, f: impl Fn(W::Item) + Sync) {
     if cores().min(work.len()) < 2 || WORKING.get() {
         return work.run(f);
     }
+
     share_out(work, f, true)
 }
 /// The same for a body that runs tasks. This thread may have tasks of its own,
@@ -108,6 +109,7 @@ pub fn par_each<I: Send, T>(mut items: I, next: impl Fn(&mut I) -> Option<T> + S
         while let Some(item) = next(&mut items) { f(item) }
         return;
     }
+
     share_out_each(items, next, f, true)
 }
 pub fn par_each_with_tasks<I: Send, T>(items: I, next: impl Fn(&mut I) -> Option<T> + Sync, f: impl Fn(T) + Sync) {
@@ -119,17 +121,21 @@ fn share_out_each<I: Send, T>(items: I, next: impl Fn(&mut I) -> Option<T> + Syn
     let take = |n: usize| {
         let mut held = items.lock().unwrap();
         let mut taken = Vec::new();
+
         while taken.len() < n {
             let Some(items) = held.as_mut() else { break };
+
             match next(items) {
                 Some(item) => taken.push(item),
                 None => *held = None,
             }
         }
+
         taken
     };
     on_threads(cores(), helps, &|| {
         let mut n = 1;
+
         loop {
             let taken = take(n);
             if taken.is_empty() { break }
@@ -168,6 +174,7 @@ fn on_threads(threads: usize, helps: bool, job: &(dyn Fn() + Sync)) {
     let mut pool = POOL.lock().unwrap();
     // Another thread's `par for` has the pool.
     let is_free = pool.job.is_none();
+
     if !is_free && !helps {
         drop(pool);
         let job = || {
@@ -177,26 +184,33 @@ fn on_threads(threads: usize, helps: bool, job: &(dyn Fn() + Sync)) {
         let thread = || std::thread::Builder::new().stack_size(1 << 28);
         return std::thread::scope(|all| (0..threads).for_each(|_| { let _ = thread().spawn_scoped(all, job); }));
     }
+
     let others = threads - helps as usize;
+
     if is_free {
         // SAFETY: this function returns only when no thread has the job.
         pool.job = Some(Job(unsafe { std::mem::transmute::<&(dyn Fn() + Sync), *const (dyn Fn() + Sync)>(job) }));
         pool.wanted = others;
+
         while pool.threads < others {
             // If the system has no more threads, the others do the work.
             let started = std::thread::Builder::new().stack_size(1 << 28).spawn(work_for_ever);
             if started.is_err() { break }
             pool.threads += 1;
         }
+
         NEW_JOB.notify_one();
     }
+
     if !helps && pool.threads == 0 { trap("the system has no more threads", "a `par for`") }
     drop(pool);
+
     if helps {
         WORKING.set(true);
         job();
         WORKING.set(false);
     }
+
     if is_free {
         let mut pool = POOL.lock().unwrap();
         if helps { pool.wanted = 0 }
@@ -210,6 +224,7 @@ fn work_for_ever() {
     keep_blocks();
     WORKING.set(true);
     let mut pool = POOL.lock().unwrap();
+
     loop {
         let job = match pool.job {
             Some(job) if pool.wanted > 0 => job,
@@ -218,6 +233,7 @@ fn work_for_ever() {
                 continue;
             }
         };
+
         pool.wanted -= 1;
         pool.working += 1;
         // Each thread wakes the next, so a short job doesn't wake them all.

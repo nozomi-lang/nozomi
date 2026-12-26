@@ -30,8 +30,7 @@ with the settings of this repository, and `gofmt`. Python is formatted by hand.
 - **[json](json)** adds up the orders in a JSON file. Python is the shortest by far, and it
   finds a missing field only when it gets there. Nozomi uses `serde_json`, the same crate as
   the Rust program, so the two are nearly the same. Rust can move the names out of the
-  sorted map, and Nozomi has to copy them. Rust can also rename a field with
-  `#[serde(rename = "…")]`, which Nozomi can't yet.
+  sorted map, and Nozomi has to copy them.
 - **[primes](primes)** counts primes on every core. Rust with `rayon` is the shortest.
   Nozomi has the loop in the language, and needs no crate. In Go you hand out the work
   yourself, which is most of the program.

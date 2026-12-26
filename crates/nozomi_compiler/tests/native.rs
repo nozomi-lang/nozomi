@@ -51,6 +51,7 @@ fn each_program(folder: &str, check: impl Fn(&Path, &Path) -> Result<(), String>
                     ));
                     let result = check(p, &work);
                     let _ = std::fs::remove_dir_all(&work);
+
                     if let Err(e) = result {
                         failures.lock().unwrap().push(format!("== {name}\n{e}"));
                     }
@@ -88,6 +89,7 @@ fn prints_what_it_should(path: &Path, work: &Path) -> Result<(), String> {
     let out =
         Command::new(&program).args(args.split_whitespace()).current_dir(root()).output().map_err(|e| e.to_string())?;
     let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+
     if let Ok(expected) = std::fs::read_to_string(path.with_extension("err")) {
         let got = stderr.lines().next().unwrap_or("").trim_start_matches("error: ");
         return if got == expected.trim() && out.status.code() == Some(1) {
@@ -96,7 +98,9 @@ fn prints_what_it_should(path: &Path, work: &Path) -> Result<(), String> {
             Err(format!("expected the error\n  {}\ngot\n  {stderr}", expected.trim()))
         };
     }
+
     let expected = std::fs::read_to_string(path.with_extension("out")).unwrap_or_default();
+
     if stdout == expected && out.status.success() {
         Ok(())
     } else {
@@ -144,12 +148,14 @@ fn arguments_are_read_as_the_interpreter_reads_them() {
         ("let main (n: i32) = print n", &[&["-5"], &["--", "-5"], &["--5"]]),
     ];
     let work = std::env::temp_dir().join(format!("nozomi-test-{}-arguments", std::process::id()));
+
     for (source, calls) in programs {
         let program = work.join("program");
         build("main.nz", source, &work, &program, false).map_err(show).unwrap();
         let Linked { file, .. } = link("main.nz", source);
         let (errors, facts) = check_file_facts(&file);
         assert!(errors.is_empty(), "{source}: {errors:?}");
+
         for args in calls {
             let args_owned = args.iter().map(|a| a.to_string()).collect();
             let (code, said) = run_checked(&file, args_owned, Output::Capture(String::new()), facts.clone());
@@ -163,6 +169,7 @@ fn arguments_are_read_as_the_interpreter_reads_them() {
             );
         }
     }
+
     let _ = std::fs::remove_dir_all(&work);
 }
 
@@ -173,6 +180,7 @@ fn a_wrong_flag_is_named() {
     let Linked { file, .. } = link("main.nz", source);
     let (_, facts) = check_file_facts(&file);
     let usage = "usage: main WORD [--loud] [--max-n]\n";
+
     for (args, code, said) in [
         ("hi --loud", 0, "hi true 1\n".to_string()),
         ("--lowd hi", 2, format!("there is no flag `--lowd`: did you mean `--loud`?\n{usage}")),
@@ -227,6 +235,7 @@ fn only_simd_types_need_unstable_rust() {
         matches!(of, "bool" | "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64" | "f32" | "f64")
             && count.parse::<u32>().is_ok()
     };
+
     for (path, rust) in all_generated() {
         let source = std::fs::read_to_string(&path).unwrap();
         let has_simd = source.split(|c: char| !c.is_alphanumeric()).any(is_simd);
@@ -239,6 +248,7 @@ fn only_simd_types_need_unstable_rust() {
 fn stable_rust_is_enough() {
     let work = std::env::temp_dir().join(format!("nozomi-stable-{}", std::process::id()));
     std::fs::create_dir_all(&work).unwrap();
+
     for name in ["programs/vectors_of_borrows", "programs/string_search", "native/async_tasks", "native/net"] {
         let path = root().join("tests").join(name).with_extension("nz");
         let source = std::fs::read_to_string(&path).unwrap();
@@ -252,6 +262,7 @@ fn stable_rust_is_enough() {
             .unwrap();
         assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
     }
+
     let _ = std::fs::remove_dir_all(&work);
 }
 
@@ -291,18 +302,22 @@ fn fails_as_it_should(path: &Path, work: &Path) -> Result<(), String> {
     let source = std::fs::read_to_string(path).unwrap();
     let checked = check(&path.to_string_lossy(), &source).err().map(show).unwrap_or_default();
     let got = build_errors(path, &source, work);
+
     if checked != got {
         return Err(format!("--- check\n{checked}\n--- build\n{got}"));
     }
+
     is_expected(path, &got)
 }
 
 /// Only `rustc` finds these errors, since the signatures of the crate don't show them.
 fn fails_only_in_build(path: &Path, work: &Path) -> Result<(), String> {
     let source = std::fs::read_to_string(path).unwrap();
+
     if let Err(e) = check(&path.to_string_lossy(), &source) {
         return Err(format!("--- check\n{}", show(e)));
     }
+
     is_expected(path, &build_errors(path, &source, work))
 }
 
@@ -315,6 +330,7 @@ fn build_errors(path: &Path, source: &str, work: &Path) -> String {
 
 fn is_expected(path: &Path, got: &str) -> Result<(), String> {
     let expected = std::fs::read_to_string(path.with_extension("expect")).unwrap_or_default();
+
     if got == expected.trim() {
         Ok(())
     } else {
@@ -380,12 +396,15 @@ fn optional_pool_ids_use_four_bytes() {
 /// What was built there stays there.
 fn copy_folder(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
+
     for entry in std::fs::read_dir(from).unwrap() {
         let path = entry.unwrap().path();
         let copy = to.join(path.file_name().unwrap());
+
         if path.is_dir() && path.ends_with("target") {
             continue;
         }
+
         if path.is_dir() {
             copy_folder(&path, &copy);
         } else if std::fs::read(&path).ok() != std::fs::read(&copy).ok() {
@@ -422,6 +441,7 @@ fn a_moved_project_finds_its_crates() {
         if !project.exists() {
             std::fs::rename(&old, &new).unwrap();
         }
+
         prints_what_it_should(&project.join("main.nz"), &folder.join("work"))
     });
     let _ = std::fs::remove_dir_all(&folder);

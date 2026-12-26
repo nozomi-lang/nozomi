@@ -70,6 +70,7 @@ fn expr<'a>(e: &'a Expr, out: &mut Vec<&'a str>) {
         ExprKind::Block(stmts) => stmts.iter().for_each(|s| stmt(s, out)),
         ExprKind::Try { expr: inner, label } => {
             expr(inner, out);
+
             match label {
                 Some(TryLabel::Context(c)) => expr(c, out),
                 Some(TryLabel::Variant { payload: Some(p), .. }) => expr(p, out),

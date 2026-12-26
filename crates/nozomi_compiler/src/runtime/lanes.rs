@@ -31,6 +31,7 @@ fn out_of_bounds_part(at: usize, count: usize, len: usize, place: &str) -> ! {
 #[inline(always)]
 pub fn lanes_store<T: SimdElement, const N: usize>(x: Lanes<T, N>, items: &mut [T], at: usize, place: &str) {
     let len = items.len();
+
     match items.get_mut(at..).and_then(|rest| rest.first_chunk_mut::<N>()) {
         Some(part) => *part = x.0.to_array(),
         None => out_of_bounds_part(at, N, len, place),
@@ -59,6 +60,7 @@ fn any<T: MaskElement, const N: usize>(mask: Mask<T, N>) -> bool {
             std::arch::aarch64::vmaxvq_u8(bytes.iter().fold(Simd::splat(0), |any, part| any | *part).into()) != 0
         };
     }
+
     mask.any()
 }
 
@@ -166,12 +168,14 @@ macro_rules! int_lanes { ($t:ident, |$a:ident, $b:ident, $r:ident| $add:expr, $s
         }
         #[inline(always)] fn mul(self, o: Self, at: &str) -> Self {
             let product = self.0 * o.0;
+
             if size_of::<$t>() < 8 {
                 let whole = self.0.cast::<wider!($t)>() * o.0.cast::<wider!($t)>();
                 if any(whole.simd_ne(product.cast())) { overflow("*", stringify!($t), at) }
             } else {
                 for (a, b) in self.0.as_array().iter().zip(o.0.as_array()) { Num::mul(*a, *b, at); }
             }
+
             Lanes(product)
         }
         fn div(self, _: Self, _: &str) -> Self { unreachable!("the checker refuses it") }
@@ -296,14 +300,17 @@ pub fn lanes_each_place<const N: usize>(x: Flags<N>) -> Places {
     #[cfg(target_arch = "aarch64")]
     if N == 16 {
         use std::arch::aarch64::*;
+
         // SAFETY: every ARM processor of 64 bits has NEON, and both types are
         // 16 bytes.
         let bits = unsafe {
             let bytes: uint16x8_t = std::mem::transmute_copy(&x.0.to_simd());
             vget_lane_u64::<0>(vreinterpret_u64_u8(vshrn_n_u16::<4>(bytes)))
         };
+
         return Places { bits: bits & 0x1111_1111_1111_1111, shift: 2 };
     }
+
     Places { bits: x.0.to_bitmask(), shift: 0 }
 }
 #[inline(always)]

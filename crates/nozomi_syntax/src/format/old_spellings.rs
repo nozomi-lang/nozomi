@@ -9,23 +9,28 @@ pub(super) fn path_dots(source: &str) -> String {
     let tokens = &lexed.tokens;
     let text = |i: usize| tokens.get(i).map_or("", |t: &Token| &source[t.range.clone()]);
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
+
     for i in 0..tokens.len() {
         if text(i) != "::" {
             continue;
         }
+
         let before = source[..tokens[i].range.start].trim_end_matches([' ', '\t']);
         let start = if before.ends_with('\n') { tokens[i].range.start } else { before.len() };
         let after = &source[tokens[i].range.end..];
         let end = source.len() - after.trim_start_matches([' ', '\t']).len();
         let dot = if text(i + 1) == "<" { "" } else { "." };
         edits.push((start, end, dot.to_string()));
+
         if i > 0 && is_module(text(i - 1)) && starts_lower(text(i + 1)) {
             let is_whole_path = (i < 2 || !matches!(text(i - 2), "::" | "." | "use")) && text(i + 2) != "::";
+
             if is_whole_path {
                 edits.push((tokens[i - 1].range.start, tokens[i - 1].range.end, capitalised(text(i - 1))));
             }
         }
     }
+
     apply_edits(source, edits)
 }
 
@@ -50,6 +55,7 @@ fn capitalised(name: &str) -> String {
 pub(super) fn mutable_loops(source: &str) -> String {
     let view = View::new(source);
     let mut edits = Vec::new();
+
     for loop_ in view.all(NodeKind::ForStmt) {
         let kids = view.kids(loop_);
         let Some(pattern) = kids.iter().position(|&c| view.is(c, NodeKind::Pattern)) else { continue };
@@ -57,17 +63,22 @@ pub(super) fn mutable_loops(source: &str) -> String {
         let name = view.kids(kids[pattern]);
         let borrow = view.kids(items);
         let is_name = name.len() == 1 && view.is(name[0], NodeKind::Token) && view.token(name[0]) != "_";
+
         if !is_name || !view.is(items, NodeKind::Prefix) || !view.tokens(&borrow).starts_with(&["&", "mut"]) {
             continue;
         }
+
         let (Some((start, _)), Some(place)) = (view.span(name[0]), borrow.get(2).and_then(|&c| view.span(c))) else {
             continue;
         };
+
         if pattern > 0 && view.token(kids[pattern - 1]) != "mut" {
             edits.push((start, start, "mut "));
         }
+
         edits.push((view.node(borrow[0]).range.start, place.0, ""));
     }
+
     apply_edits(source, edits)
 }
 
@@ -75,20 +86,26 @@ pub(super) fn mutable_loops(source: &str) -> String {
 pub(super) fn fail_spelling(source: &str) -> String {
     let view = View::new(source);
     let mut edits = Vec::new();
+
     for jump in view.all(NodeKind::Jump) {
         let kids = view.kids(jump);
         let [word, err, arg, ..] = kids[..] else { continue };
+
         if view.token(word) != "return" || !view.is(err, NodeKind::Path) || view.text(err) != "Err" {
             continue;
         }
+
         if !view.is(arg, NodeKind::Arg) {
             continue;
         }
+
         let (start, end) = (view.node(word).range.start, view.span(err).unwrap().1);
+
         if source[start + "return".len()..end].trim() == "Err" {
             edits.push((start, end, "fail"));
         }
     }
+
     apply_edits(source, edits)
 }
 
@@ -96,6 +113,7 @@ pub(super) fn fail_spelling(source: &str) -> String {
 pub(super) fn deriving_spelling(source: &str) -> String {
     let view = View::new(source);
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
+
     for attribute in view.all(NodeKind::Attribute) {
         let tokens = view.kids(attribute);
         let words = view.tokens(&tokens);
@@ -108,22 +126,28 @@ pub(super) fn deriving_spelling(source: &str) -> String {
         let line = source[..start].rfind('\n').map_or(0, |i| i + 1);
         let rest = &source[end..];
         let is_own_line = source[line..start].trim().is_empty() && rest.starts_with('\n');
+
         if !is_own_line || source[start..end].contains("/*") || source[start..end].contains("//") {
             continue;
         }
+
         if edits.iter().any(|e| e.0 > end && Some(e.0) == header_end(&view, item)) {
             continue;
         }
+
         let Some(header) = header_end(&view, item) else { continue };
         let has_some = view.kids(item).iter().any(|&c| view.token(c) == "deriving");
         let names: String = names.iter().map(|w| if *w == "," { ", " } else { w }).collect();
         let names = names.trim_end_matches([',', ' ']);
+
         if !names.is_empty() {
             let word = if has_some { "," } else { " deriving" };
             edits.push((header, header, format!("{word} {names}")));
         }
+
         edits.push((line, end + 1, String::new()));
     }
+
     apply_edits(source, edits)
 }
 
@@ -140,6 +164,7 @@ fn header_end(view: &View, item: u32) -> Option<usize> {
 pub(super) fn needless_ok(source: &str) -> String {
     let view = View::new(source);
     let mut edits = Vec::new();
+
     for body in view.all(NodeKind::DefBody) {
         let Some(def) = view.parent(body) else { continue };
         let result = view.kids(def).into_iter().find(|&c| view.is(c, NodeKind::TypeAnnot));
@@ -152,14 +177,18 @@ pub(super) fn needless_ok(source: &str) -> String {
             view.node(before).kind,
             NodeKind::ForStmt | NodeKind::WhileStmt | NodeKind::AssignStmt | NodeKind::Jump
         );
+
         if !ends_in_statement || !can_fail(&view, body) || view.text(ok) != "Ok" || view.text(unit) != "()" {
             continue;
         }
+
         let (start, end) = (view.span(before).unwrap().1, view.span(unit).unwrap().1);
+
         if source[start..end].split_whitespace().eq(["Ok", "()"]) {
             edits.push((start, end, ""));
         }
     }
+
     apply_edits(source, edits)
 }
 

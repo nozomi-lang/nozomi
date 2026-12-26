@@ -12,12 +12,14 @@ impl<'a> Lowerer<'a> {
 
     pub(super) fn warnings(&mut self) -> Vec<CheckError> {
         let mut all = std::mem::take(&mut self.warnings);
+
         for (_, (span, name)) in self.mutable.drain().filter(|(at, _)| !self.changed_names.contains(at)) {
             let mut w = CheckError::new("unused-mut", &span, format!("`{name}` never changes"));
             w.help = Some("leave out the `mut`".into());
             w.fix = Fix::replace(Applies::Machine, span, name);
             all.push(w);
         }
+
         all
     }
 
@@ -25,9 +27,11 @@ impl<'a> Lowerer<'a> {
     pub(super) fn check_clone(&mut self, value: &Expr, span: &Span) {
         let is_generic = !self.cx.subst.vars.is_empty() || !self.cx.subst.params.is_empty();
         let is_plain = is_place(value) && !matches!(value.ty, Ty::Ref(_) | Ty::RefMut(_)) && self.is_copy(&value.ty);
+
         if is_generic || !is_plain || value.span.end >= span.end {
             return;
         }
+
         let mut w = CheckError::new("needless-clone", span, "this value is copied without `.clone` too");
         w.help = Some("leave out the `.clone`".into());
         w.fix = Fix::replace(Applies::Machine, value.span.end..span.end, "");

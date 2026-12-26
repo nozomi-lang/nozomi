@@ -40,9 +40,11 @@ fn both(name: &str, source: &str, prepare: impl Fn(&Path), start: impl Fn(&mut C
         prepare(&work);
         let mut command = Command::new(command);
         command.current_dir(&work);
+
         if way == "run" {
             command.arg("run").arg(&file);
         }
+
         start(&mut command)
     });
     let [run, built] = &mut outputs;
@@ -176,6 +178,7 @@ fn errors_name_the_path() {
         "a zero: a\0b: ",
     ];
     assert_eq!(shown.lines().count(), starts.len(), "{shown}");
+
     for (line, start) in shown.lines().zip(starts) {
         assert!(line.starts_with(start), "{line:?} should start with {start:?}");
     }
@@ -185,6 +188,7 @@ fn errors_name_the_path() {
 #[test]
 fn main_passes_on_any_error() {
     let start = |command: &mut Command| command.output().unwrap();
+
     for (name, source) in [
         ("main", "let main () =\n  let n: u32 = try \"12\".parse\n  print n\n  print (try Fs.read \"gone\")\n"),
         ("script", "let n: u32 = try \"12\".parse\nprint n\nprint (try Fs.read \"gone\")\n"),
@@ -212,6 +216,7 @@ let main () =
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0)).unwrap();
         is_root.set(std::fs::read(&file).is_ok());
     });
+
     // `root` may read everything.
     if !is_root.get() {
         assert!(shown.starts_with("true\nsecret: Permission denied"), "{shown}");
@@ -289,10 +294,12 @@ let main () =
 "##;
     let mut paths = vec![String::new()];
     let mut last = paths.clone();
+
     for _ in 0..6 {
         last = last.iter().flat_map(|path| ["a", ".", "/"].map(|c| format!("{path}{c}"))).collect();
         paths.extend(last.clone());
     }
+
     paths.extend(["é/🎉.tar.gz", "my files/a b.txt", "/usr/bin/env", ".gitignore"].map(String::from));
     let input = paths.join("\n");
     let out = both(
@@ -308,6 +315,7 @@ let main () =
     );
     let shown = said(&out);
     let mut lines = shown.lines();
+
     for path in &paths {
         let of = Path::new(path);
         let part = |part: Option<&OsStr>| part.map(|p| p.to_str().unwrap().to_string());
@@ -318,6 +326,7 @@ let main () =
         let expected = joined.map(|p| p.to_str().unwrap().to_string()).join(" ");
         assert_eq!(lines.next(), Some(expected.as_str()), "{path:?}");
     }
+
     assert_eq!(lines.next(), None);
 }
 
@@ -470,7 +479,7 @@ fn a_script_that_the_system_starts() {
     let path = std::env::var_os("PATH").unwrap();
     let path = std::env::join_paths([own].into_iter().chain(std::env::split_paths(&path))).unwrap();
     let out = Command::new("./examples/todos.nz")
-        .arg("examples/project")
+        .arg("examples/todos_input")
         .env("PATH", path)
         .current_dir(root)
         .output()
@@ -486,10 +495,12 @@ fn errors_in_a_script_have_the_right_place() {
     let script = |rest: &str| std::fs::write(&file, format!("#!/usr/bin/env -S nozomi run\n{rest}")).unwrap();
     let nozomi = |command: &str| said(&Command::new(NOZOMI).arg(command).arg(&file).output().unwrap());
     script("let main () = print nme\n");
+
     for command in ["run", "check"] {
         let shown = nozomi(command);
         assert!(shown.contains("script.nz:2:21\n") && shown.contains("2 | let main () = print nme"), "{shown}");
     }
+
     script("\n#!/bin/sh\nlet main () = print 1.5\n");
     assert!(nozomi("run").contains("script.nz:3:"), "only the first line is special");
     // What `nozomi fix` adds at the top comes after it.

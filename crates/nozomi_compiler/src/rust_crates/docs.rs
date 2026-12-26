@@ -59,6 +59,7 @@ pub fn unknown_format() -> String {
 /// comments: a tenth of it or less.
 pub fn slim(text: &str) -> Option<String> {
     let mut out = Vec::new();
+
     for (key, value) in parse(text)?.fields() {
         match key.as_str() {
             "index" => {
@@ -73,6 +74,7 @@ pub fn slim(text: &str) -> Option<String> {
             _ => {}
         }
     }
+
     let mut slim = String::new();
     Json::Object(out).write(&mut slim);
     Some(slim)
@@ -94,8 +96,10 @@ impl Docs {
     pub fn read(name: &str, text: &str) -> Option<Docs> {
         let (mut root, mut newer_format) = (None, None);
         let (mut index, mut declared) = (HashMap::new(), HashMap::new());
+
         for (key, value) in parse(text)?.fields() {
             let numbered = |v: Json| v.fields().into_iter().filter_map(|(k, v)| Some((k.parse::<Id>().ok()?, v)));
+
             match key.as_str() {
                 "root" => root = id(&value),
                 "format_version" => newer_format = value.number().filter(|n| *n > NEWEST_FORMAT),
@@ -110,6 +114,7 @@ impl Docs {
                 _ => {}
             }
         }
+
         let (public, at, operators) = (HashMap::new(), HashMap::new(), Vec::new());
         let mut docs =
             Docs { name: name.into(), newer_format, index, declared, public, operators, at, whole: Vec::new() };
@@ -121,34 +126,45 @@ impl Docs {
     fn find_paths(&mut self, root: Id) {
         let mut modules = VecDeque::from([(root, self.name.clone())]);
         let mut seen = HashSet::new();
+
         while let Some((module, path)) = modules.pop_front() {
             if !seen.insert((module, path.clone())) || path.matches("::").count() > 8 {
                 continue;
             }
+
             let Some(item) = self.index.get(&module) else { continue };
+
             for child in ids(inner(item).1.get("items")) {
                 let Some(item) = self.index.get(&child) else { continue };
                 let (kind, data) = inner(item);
+
                 let (target, short) = if kind == "use" {
                     let Some(target) = data.has("id").and_then(id) else { continue };
+
                     if data.get("is_glob").is_some_and(Json::is_true) {
                         if let Some(other) = self.declared.get(&target).filter(|d| !d.own && d.kind == "module") {
                             self.whole.push((path.clone(), other.path.join("::")));
                         }
+
                         modules.push_back((target, path.clone()));
                         continue;
                     }
+
                     (target, data.get("name").and_then(Json::str).unwrap_or(""))
                 } else {
                     (child, name(item))
                 };
+
                 let full = format!("{path}::{short}");
+
                 if self.index.get(&target).is_some_and(|t| inner(t).0 == "module") {
                     modules.push_back((target, full.clone()));
                 }
+
                 if let Some(other) = self.declared.get(&target).filter(|d| !d.own && d.kind == "module") {
                     self.whole.push((full.clone(), other.path.join("::")));
                 }
+
                 self.public.entry(target).or_insert(full.clone());
                 self.at.entry(full).or_default().push(target);
             }

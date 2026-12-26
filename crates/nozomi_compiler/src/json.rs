@@ -78,24 +78,30 @@ impl Json {
             Json::Str(s) => write_str(out, s),
             Json::Array(xs) => {
                 out.push('[');
+
                 for (i, x) in xs.iter().enumerate() {
                     if i > 0 {
                         out.push(',');
                     }
+
                     x.write(out);
                 }
+
                 out.push(']');
             }
             Json::Object(fs) => {
                 out.push('{');
+
                 for (i, (key, x)) in fs.iter().enumerate() {
                     if i > 0 {
                         out.push(',');
                     }
+
                     write_str(out, key);
                     out.push(':');
                     x.write(out);
                 }
+
                 out.push('}');
             }
         }
@@ -114,6 +120,7 @@ impl Json {
 
 pub fn write_str(out: &mut String, s: &str) {
     out.push('"');
+
     for c in s.chars() {
         match c {
             '"' => out.push_str("\\\""),
@@ -127,6 +134,7 @@ pub fn write_str(out: &mut String, s: &str) {
             c => out.push(c),
         }
     }
+
     out.push('"');
 }
 
@@ -161,6 +169,7 @@ impl Parser<'_> {
     }
     fn value(&mut self) -> Option<Json> {
         self.space();
+
         match *self.s.get(self.i)? {
             b'n' => self.eat("null").map(|_| Json::Null),
             b't' => self.eat("true").map(|_| Json::Bool(true)),
@@ -170,15 +179,19 @@ impl Parser<'_> {
                 if self.depth >= MAX_DEPTH {
                     return None;
                 }
+
                 self.depth += 1;
                 self.i += 1;
                 let mut items = Vec::new();
+
                 if self.eat("]").is_some() {
                     self.depth -= 1;
                     return Some(Json::Array(items));
                 }
+
                 loop {
                     items.push(self.value()?);
+
                     if self.eat(",").is_none() {
                         self.eat("]")?;
                         self.depth -= 1;
@@ -190,18 +203,22 @@ impl Parser<'_> {
                 if self.depth >= MAX_DEPTH {
                     return None;
                 }
+
                 self.depth += 1;
                 self.i += 1;
                 let mut fields = Vec::new();
+
                 if self.eat("}").is_some() {
                     self.depth -= 1;
                     return Some(Json::Object(fields));
                 }
+
                 loop {
                     self.space();
                     let key = self.string()?;
                     self.eat(":")?;
                     fields.push((key, self.value()?));
+
                     if self.eat(",").is_none() {
                         self.eat("}")?;
                         self.depth -= 1;
@@ -215,51 +232,66 @@ impl Parser<'_> {
     }
     fn number(&mut self) -> Option<Json> {
         let start = self.i;
+
         if self.s.get(self.i) == Some(&b'-') {
             self.i += 1;
         }
+
         match self.s.get(self.i)? {
             b'0' => self.i += 1,
             b'1'..=b'9' => {
                 self.i += 1;
+
                 while self.s.get(self.i).is_some_and(u8::is_ascii_digit) {
                     self.i += 1;
                 }
             }
             _ => return None,
         }
+
         let mut is_float = false;
+
         if self.s.get(self.i) == Some(&b'.') {
             is_float = true;
             self.i += 1;
             let frac_start = self.i;
+
             while self.s.get(self.i).is_some_and(u8::is_ascii_digit) {
                 self.i += 1;
             }
+
             if self.i == frac_start {
                 return None;
             }
         }
+
         if matches!(self.s.get(self.i), Some(b'e' | b'E')) {
             is_float = true;
             self.i += 1;
+
             if matches!(self.s.get(self.i), Some(b'+' | b'-')) {
                 self.i += 1;
             }
+
             let exp_start = self.i;
+
             while self.s.get(self.i).is_some_and(u8::is_ascii_digit) {
                 self.i += 1;
             }
+
             if self.i == exp_start {
                 return None;
             }
         }
+
         let text = std::str::from_utf8(&self.s[start..self.i]).ok()?;
+
         if !is_float {
             if let Ok(n) = text.parse::<i64>() {
                 return Some(Json::Int(n));
             }
         }
+
         let n: f64 = text.parse().ok()?;
         n.is_finite().then_some(Json::Number(n))
     }
@@ -272,17 +304,21 @@ impl Parser<'_> {
         if self.s.get(self.i) != Some(&b'"') {
             return None;
         }
+
         self.i += 1;
         let mut out = Vec::new();
+
         loop {
             let c = *self.s.get(self.i)?;
             self.i += 1;
+
             match c {
                 b'"' => return String::from_utf8(out).ok(),
                 0x00..=0x1f => return None,
                 b'\\' => {
                     let e = *self.s.get(self.i)?;
                     self.i += 1;
+
                     let c = match e {
                         b'"' => '"',
                         b'\\' => '\\',
@@ -294,23 +330,29 @@ impl Parser<'_> {
                         b't' => '\t',
                         b'u' => {
                             let mut n = self.hex()?;
+
                             if (0xD800..=0xDBFF).contains(&n) {
                                 if self.s.get(self.i..self.i + 2) != Some(b"\\u") {
                                     return None;
                                 }
+
                                 self.i += 2;
                                 let low = self.hex()?;
+
                                 if !(0xDC00..=0xDFFF).contains(&low) {
                                     return None;
                                 }
+
                                 n = 0x10000 + ((n - 0xD800) << 10) + (low - 0xDC00);
                             } else if (0xDC00..=0xDFFF).contains(&n) {
                                 return None;
                             }
+
                             char::from_u32(n)?
                         }
                         _ => return None,
                     };
+
                     out.extend(c.encode_utf8(&mut [0; 4]).bytes());
                 }
                 c => out.push(c),

@@ -82,6 +82,7 @@ Forget the `Atomic`, and the program doesn't compile:
 
 ```text
 error[data-race]: `found` is shared by every thread of this `par for`, so it can't be changed here
+ --> race.nz:4:5
   |
 4 |     found += n
   |     ^^^^^
@@ -95,6 +96,7 @@ Add a variant to an enum, and every `match` that doesn't handle it is an error:
 
 ```text
 error[non-exhaustive]: this `match` doesn't cover every `Status`
+ --> status.nz:7:3
   |
 7 |   match status with
   |   ^^^^^^^^^^^^ not matched: `.Cancelled`
@@ -115,11 +117,11 @@ let open_orders_only () =
 `nozomi test` finds and runs them, and a wrong `assert` shows both sides:
 
 ```text
-`open_orders_only` failed, orders.nz:14:1
+`open_orders_only` failed, shop.nz:14:1
 error: this isn't true
   left:  1
   right: 2
-  --> orders.nz:17:10
+  --> shop.nz:17:10
    |
 17 |   assert count_open orders == 2
    |          ^^^^^^^^^^^^^^^^^^^^^^

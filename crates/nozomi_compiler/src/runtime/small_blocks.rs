@@ -73,16 +73,20 @@ impl Blocks {
     const fn new() -> Self {
         Blocks { lists: [null_mut(); SIZES], room: [0; SIZES], most: 0, start: null_mut(), left: 0 }
     }
+
     #[inline(always)]
     unsafe fn take(&mut self, size: usize) -> *mut u8 {
         let block = self.lists[size];
+
         if block.is_null() {
             if self.left >= 16 * size { return unsafe { self.cut(size) } }
             return unsafe { self.take_more(size) };
         }
+
         self.lists[size] = unsafe { (*block).next };
         block.cast()
     }
+
     #[inline(always)]
     unsafe fn put(&mut self, block: *mut Free, size: usize) {
         unsafe { (*block).next = self.lists[size] }
@@ -90,6 +94,7 @@ impl Blocks {
         if self.room[size] == 0 { return unsafe { self.give_list(size) } }
         self.room[size] -= 1;
     }
+
     #[cold]
     #[inline(never)]
     unsafe fn give_list(&mut self, size: usize) {
@@ -97,6 +102,7 @@ impl Blocks {
         self.room[size] = self.most;
         SHARED.with(|shared| unsafe { shared.add_list(size, list) });
     }
+
     #[cold]
     #[inline(never)]
     unsafe fn take_more(&mut self, size: usize) -> *mut u8 {
@@ -109,6 +115,7 @@ impl Blocks {
             list.cast()
         }
     }
+
     /// Asks the system for a chunk. This gives null when it has no more.
     unsafe fn ask(&mut self, size: usize) -> *mut u8 {
         unsafe {
@@ -118,6 +125,7 @@ impl Blocks {
             self.cut(size)
         }
     }
+
     /// Memory that was never used. The caller checks that there is enough.
     #[inline(always)]
     unsafe fn cut(&mut self, size: usize) -> *mut u8 {
@@ -132,11 +140,13 @@ impl Blocks {
         unsafe { (*list).next_list = self.lists[size] }
         self.lists[size] = list;
     }
+
     unsafe fn take_list(&mut self, size: usize) -> *mut Free {
         let list = self.lists[size];
         if !list.is_null() { self.lists[size] = unsafe { (*list).next_list } }
         list
     }
+
     unsafe fn take_one(&mut self, size: usize) -> *mut u8 {
         unsafe {
             let list = self.take_list(size);
@@ -158,14 +168,17 @@ unsafe impl GlobalAlloc for SmallBlocks {
         if !is_small(layout) { return unsafe { System.alloc(layout) } }
         MINE.with(|mine| unsafe { (*mine.get()).take(size_of_block(layout)) })
     }
+
     #[inline]
     unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
         if !is_small(layout) {
             if layout.size() >= HUGE { LARGEST_FREED.fetch_max(layout.size(), Order::Relaxed); }
             return unsafe { System.dealloc(block, layout) };
         }
+
         MINE.with(|mine| unsafe { (*mine.get()).put(block.cast(), size_of_block(layout)) })
     }
+
     #[inline]
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         if !is_small(layout) { return unsafe { System.alloc_zeroed(layout) } }
@@ -173,6 +186,7 @@ unsafe impl GlobalAlloc for SmallBlocks {
         if !block.is_null() { unsafe { block.write_bytes(0, layout.size()) } }
         block
     }
+
     /// The system can make a block larger without a second one next to it, so a
     /// growing Vector takes no more memory than it has room for. But macOS
     /// never uses such a block again for one that starts small and grows. A
@@ -185,12 +199,15 @@ unsafe impl GlobalAlloc for SmallBlocks {
         let is_ready = size >= HUGE && size <= LARGEST_FREED.load(Order::Relaxed);
         if !is_small(old) && !is_small(new) && !is_ready { return unsafe { System.realloc(block, old, size) } }
         if is_small(old) && is_small(new) && size_of_block(old) == size_of_block(new) { return block }
+
         unsafe {
             let moved = self.alloc(new);
+
             if !moved.is_null() {
                 moved.copy_from_nonoverlapping(block, old.size().min(size));
                 self.dealloc(block, old);
             }
+
             moved
         }
     }

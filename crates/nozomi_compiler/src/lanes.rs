@@ -21,9 +21,11 @@ const MOST_BYTES: usize = 64;
 pub fn lanes(name: &str) -> Option<(&'static str, usize)> {
     let (of, count) = name.rsplit_once('x')?;
     let count = [2, 4, 8, 16, 32, 64].into_iter().find(|n| n.to_string() == count)?;
+
     if of == "bool" {
         return Some(("bool", count));
     }
+
     let (of, size) = NUMBERS.iter().find(|n| n.0 == of)?;
     (size * count <= MOST_BYTES).then_some((of, count))
 }
@@ -46,6 +48,7 @@ pub fn function(ty: &str, name: &str) -> Option<String> {
 /// The type of a method, where the first parameter is `self`.
 pub fn method(ty: &str, name: &str) -> Option<String> {
     let (of, count) = lanes(ty)?;
+
     if of == "bool" {
         return Some(match name {
             "any" | "all" => format!("{ty} -> bool"),
@@ -55,6 +58,7 @@ pub fn method(ty: &str, name: &str) -> Option<String> {
             _ => return None,
         });
     }
+
     Some(match name {
         "store" => format!("{ty} -> Vector<{of}> -> usize -> ()"),
         "equal" | "less" | "greater" => format!("{ty} -> {ty} -> boolx{count}"),
@@ -69,6 +73,7 @@ pub fn method(ty: &str, name: &str) -> Option<String> {
 /// Does `op` work on lanes of this type?
 pub fn has_operator(of: &str, op: BinOp) -> bool {
     use BinOp::*;
+
     match op {
         Add | Sub | Mul => of != "bool",
         Div => is_float(of),
@@ -88,6 +93,7 @@ pub fn has_not(of: &str) -> bool {
 /// or `8 integers`.
 pub fn needs(ty: &str, function: &str) -> Option<String> {
     let (of, count) = lanes(ty)?;
+
     match function {
         "choose" => Some(format!("{count} numbers")),
         // As with one number, a float can't become an integer.

@@ -13,18 +13,23 @@ fn doc_fixtures_parse_to_ast() {
         .collect();
     paths.sort();
     let mut failures = Vec::new();
+
     for path in &paths {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
+
         // This one keeps old syntax on purpose.
         if name == "doc-decisions.nz" {
             continue;
         }
+
         let source = std::fs::read_to_string(path).unwrap();
         let (_, errors) = parse_file(&source);
+
         for e in errors {
             let (l, c) = line_col(&source, e.range.start);
             failures.push(format!("{name}:{l}:{c}: {}", e.message));
         }
     }
+
     assert!(failures.is_empty(), "{} parse errors:\n{}", failures.len(), failures.join("\n"));
 }

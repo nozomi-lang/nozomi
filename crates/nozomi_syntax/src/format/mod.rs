@@ -131,17 +131,23 @@ pub fn format_report(source: &str) -> (String, Vec<CanonicalChange>) {
     // The number of passes in a row that had nothing to do. A pass can make
     // work for an earlier one, so all of them run until none has any.
     let mut idle = 0;
+
     for (name, pass) in PASSES.iter().cycle().take(PASSES.len() * MAX_ROUNDS) {
         let next = pass(&cur);
+
         if next == cur {
             idle += 1;
+
             if idle == PASSES.len() {
                 break;
             }
+
             continue;
         }
+
         idle = 0;
         let regions = diff_regions(&cur, &next);
+
         for &(os, oe, ns, ne) in &regions {
             // The first byte that differs inside the region.
             let prefix = cur[os..oe].bytes().zip(next[ns..ne].bytes()).take_while(|(a, b)| a == b).count();
@@ -149,20 +155,26 @@ pub fn format_report(source: &str) -> (String, Vec<CanonicalChange>) {
             // earlier pass's diff (each maps its input to its output).
             let mut start = os + prefix;
             let mut end = oe;
+
             for step in steps.iter().rev() {
                 start = invert_point(start, step);
                 end = invert_point(end, step);
             }
+
             if end < start {
                 end = start;
             }
+
             changes.push((start, end, name));
         }
+
         steps.push(regions);
         cur = next;
     }
+
     changes.sort_by_key(|(start, _, _)| *start);
     let mut merged: Vec<CanonicalChange> = Vec::new();
+
     for (start, end, pass) in changes {
         if let Some(last) = merged.last_mut() {
             if start <= last.end {
@@ -170,8 +182,10 @@ pub fn format_report(source: &str) -> (String, Vec<CanonicalChange>) {
                 continue;
             }
         }
+
         merged.push(CanonicalChange { pass, start, end });
     }
+
     (cur, merged)
 }
 
@@ -189,21 +203,26 @@ fn diff_regions(old: &str, new: &str) -> Vec<Region> {
     let m = new_lines.len();
     let mut old_starts = Vec::with_capacity(n + 1);
     let mut acc = 0usize;
+
     for line in &old_lines {
         old_starts.push(acc);
         acc += line.len();
     }
+
     old_starts.push(acc);
     let mut new_starts = Vec::with_capacity(m + 1);
     let mut acc = 0usize;
+
     for line in &new_lines {
         new_starts.push(acc);
         acc += line.len();
     }
+
     new_starts.push(acc);
 
     // LCS length table, then a backtrack that pairs equal lines.
     let mut dp = vec![0u32; (n + 1) * (m + 1)];
+
     for i in (0..n).rev() {
         for j in (0..m).rev() {
             dp[i * (m + 1) + j] = if old_lines[i] == new_lines[j] {
@@ -213,28 +232,34 @@ fn diff_regions(old: &str, new: &str) -> Vec<Region> {
             };
         }
     }
+
     let mut regions = Vec::new();
     let (mut i, mut j) = (0usize, 0usize);
     let mut open: Option<(usize, usize)> = None;
+
     while i < n && j < m {
         if old_lines[i] == new_lines[j] {
             if let Some((oi, nj)) = open.take() {
                 regions.push((old_starts[oi], old_starts[i], new_starts[nj], new_starts[j]));
             }
+
             i += 1;
             j += 1;
         } else if dp[(i + 1) * (m + 1) + j] >= dp[i * (m + 1) + j + 1] {
             if open.is_none() {
                 open = Some((i, j));
             }
+
             i += 1;
         } else {
             if open.is_none() {
                 open = Some((i, j));
             }
+
             j += 1;
         }
     }
+
     // Whatever is left is one changed region: a deletion when only old
     // lines remain, an insertion when only new lines remain. The region
     // runs to the end of both texts, so its ends are the last offsets.
@@ -243,6 +268,7 @@ fn diff_regions(old: &str, new: &str) -> Vec<Region> {
     } else if i < n || j < m {
         regions.push((old_starts[i], old_starts[n], new_starts[j], new_starts[m]));
     }
+
     regions
 }
 
@@ -252,6 +278,7 @@ fn diff_regions(old: &str, new: &str) -> Vec<Region> {
 /// region's length delta.
 fn invert_point(q: usize, regions: &[Region]) -> usize {
     let mut p = q as isize;
+
     for &(os, oe, ns, ne) in regions {
         if q < ns {
             return p.max(0) as usize;
@@ -263,5 +290,6 @@ fn invert_point(q: usize, regions: &[Region]) -> usize {
             p += oe as isize - ne as isize;
         }
     }
+
     p.max(0) as usize
 }

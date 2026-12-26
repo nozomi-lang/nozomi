@@ -1,4 +1,6 @@
 #!/bin/sh
+# For the first release: there is nothing to download yet. The README says how to
+# build Nozomi from source.
 set -eu
 
 REPO="nozomi-lang/nozomi"
@@ -128,7 +130,7 @@ main() {
   trap 'rm -rf "$tmpdir"' EXIT INT TERM
 
   printf 'Downloading %s...\n' "$archive"
-  curl -fsSL "${base}/${archive}" -o "${tmpdir}/${archive}" || err "failed to download ${base}/${archive}"
+  curl -fsSL "${base}/${archive}" -o "${tmpdir}/${archive}" || err "failed to download ${base}/${archive}. If there is no release yet, build from source: https://github.com/${REPO}#install"
   curl -fsSL "${base}/SHA256SUMS" -o "${tmpdir}/SHA256SUMS" || err "failed to download ${base}/SHA256SUMS"
 
   expected=$(lookup_checksum "${tmpdir}/SHA256SUMS" "$archive")

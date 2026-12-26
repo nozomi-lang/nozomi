@@ -35,9 +35,11 @@ impl Place {
         fs::create_dir_all(&server).unwrap();
         fs::create_dir_all(&bin).unwrap();
         let real = System::here();
+
         for tool in ["curl", "tar", "xz"] {
             real.which(tool).inspect(|path| symlink(path, bin.join(tool)).unwrap());
         }
+
         script(&bin.join("cc"), "");
         let archives = vec![
             archive(&server, "rustc", &["bin", "lib"], &[("bin/rustc", NEW), ("lib/driver", ""), ("share/doc", "")]),
@@ -88,11 +90,13 @@ impl Place {
 /// Like those of Rust: `rustc-1/rustc/bin/rustc`, next to files that nobody needs.
 fn archive(server: &Path, part: &str, keep: &'static [&'static str], files: &[(&str, &str)]) -> Archive {
     let name = format!("{part}-1");
+
     for (file, text) in files {
         let file = server.join(&name).join(part).join(file);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         script(&file, text);
     }
+
     let file = server.join(format!("{name}.tar.xz"));
     let made = Command::new("tar").arg("-cf").arg(&file).arg("-C").arg(server).arg(&name).status().unwrap();
     assert!(made.success());
@@ -122,6 +126,7 @@ fn a_no_installs_nothing() {
         assert!(found.unwrap_err().contains("`nozomi toolchain install`"));
         assert_eq!(said, question);
     }
+
     // The end of the input is a no, and anything unclear asks again.
     let (found, said) = place.find(Needs::Rustc, Some(""));
     assert!(found.is_err() && said == format!("{question}\n"));
@@ -215,6 +220,7 @@ fn a_wrong_sum_installs_nothing() {
 fn a_download_that_stops_installs_nothing() {
     let place = Place::new("half");
     let half = "while [ \"$1\" != --output ]; do shift; done\nprintf half > \"$2\"\n";
+
     for (code, message) in [
         (18, "stopped before its end"),
         (0, "isn't the file that Nozomi knows"),
@@ -228,6 +234,7 @@ fn a_download_that_stops_installs_nothing() {
         assert!(error.contains(message), "{error}");
         assert!(place.is_empty());
     }
+
     // Nothing can be written there any more, and `curl` says something else.
     place.program("curl", &format!("{half}/bin/rm -r \"${{2%/*}}\"\nexit 56"));
     assert!(place.install().unwrap_err().contains("is the disk full?"));
@@ -271,6 +278,7 @@ fn two_at_once_download_it_once() {
     let place = &place;
     std::thread::scope(|scope| {
         let all: Vec<_> = (0..3).map(|_| scope.spawn(|| place.install())).collect();
+
         for one in all {
             assert_eq!(one.join().unwrap(), Ok(place.folder().join(folder_name())));
         }
@@ -307,9 +315,11 @@ fn remove_takes_only_what_install_made() {
     let (old, part) = (place.folder().join("rust-1.99.0"), place.folder().join("rust-1.99.0.part"));
     fs::create_dir_all(old.join("bin")).unwrap();
     fs::create_dir_all(part.join("bin")).unwrap();
+
     for name in ["rust-mine", "rust-1.99", "notes"] {
         fs::create_dir_all(place.folder().join(name)).unwrap();
     }
+
     let mut removed = remove();
     removed.sort();
     assert_eq!(removed, [done, old, part]);
@@ -357,15 +367,18 @@ fn the_list_of_files_is_complete() {
     known.sort();
     assert_eq!(released, known);
     let mut sums = Vec::new();
+
     for target in &TARGETS {
         let release = Release::of(target);
         assert!(release.url.starts_with("https://static.rust-lang.org/dist/") && release.protocol == "=https");
         assert_eq!(release.archives.len(), 4);
+
         for archive in release.archives {
             assert!(archive.sum.len() == 64 && archive.sum.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')));
             sums.push(archive.sum);
         }
     }
+
     sums.sort();
     sums.dedup();
     assert_eq!(sums.len(), 13, "three for each system, and the source");

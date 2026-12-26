@@ -7,19 +7,23 @@ impl<'a> Checker<'a> {
         loop {
             let mut progress = false;
             let pending = std::mem::take(&mut self.deferred);
+
             for d in pending {
                 match self.try_deferred(d) {
                     None => progress = true,
                     Some(d) => self.deferred.push(d),
                 }
             }
+
             if !progress {
                 break;
             }
         }
+
         if !final_pass {
             return;
         }
+
         self.settle_logic();
         // A number with a point is an `f64`, if nothing says otherwise.
         let floats: Vec<(Ty, Span)> = self
@@ -34,6 +38,7 @@ impl<'a> Checker<'a> {
             })
             .collect();
         let mut open = Vec::new();
+
         for d in &self.deferred {
             if let Deferred::Family { args, span, .. } = d {
                 let mut inside = Vec::new();
@@ -42,14 +47,17 @@ impl<'a> Checker<'a> {
                 open.extend(floats.map(|v| (Ty::Var(v), span.clone())));
             }
         }
+
         for (t, span) in floats.into_iter().chain(open) {
             self.expect(&con("f64"), &t, &span);
         }
+
         self.solve(false);
         // Converts with an open target: the function's error type is the
         // error it passes on.
         let pending = std::mem::take(&mut self.deferred);
         let mut rest = Vec::new();
+
         for d in pending {
             if let Deferred::Convert { from, to, span } = &d {
                 if matches!(self.resolve(to), Ty::Var(_)) {
@@ -58,10 +66,13 @@ impl<'a> Checker<'a> {
                     continue;
                 }
             }
+
             rest.push(d);
         }
+
         self.deferred = rest;
         self.solve(false);
+
         for d in std::mem::take(&mut self.deferred) {
             match d {
                 Deferred::Member { name, span, .. } => {
@@ -104,10 +115,13 @@ impl<'a> Checker<'a> {
                 Deferred::Family { name, args, span, .. } => {
                     // One for all types that this value leaves open.
                     let is_told = self.errors.iter().any(|e| e.span.start == span.start);
+
                     if is_told || args.iter().any(|t| self.holds_error(t)) {
                         continue;
                     }
+
                     let name = name.rsplit('.').next().unwrap_or_default();
+
                     if args.iter().any(|t| self.has_open(t)) {
                         let message =
                             format!("the type of this isn't known: Rust's `{name}` depends on what is open in it");
@@ -136,6 +150,7 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+
         self.settle_items(false);
     }
 
@@ -144,6 +159,7 @@ impl<'a> Checker<'a> {
     pub(super) fn settle_items(&mut self, is_end: bool) {
         for d in std::mem::take(&mut self.deferred) {
             let is_items = matches!(d, Deferred::Items { .. });
+
             match if is_items { self.try_deferred(d) } else { Some(d) } {
                 Some(Deferred::Items { given, elem, span }) if is_end => {
                     self.expect(&Ty::Con("Vector".into(), vec![elem]), &given, &span);
@@ -159,11 +175,13 @@ impl<'a> Checker<'a> {
         let (logic, others) =
             std::mem::take(&mut self.deferred).into_iter().partition(|d| matches!(d, Deferred::Logic { .. }));
         self.deferred = others;
+
         for d in logic {
             if let Some(Deferred::Logic { sides, span }) = self.try_deferred(d) {
                 self.expect(&con("bool"), &sides, &span);
             }
         }
+
         self.solve(false);
     }
 
@@ -175,6 +193,7 @@ impl<'a> Checker<'a> {
                 if matches!(self.resolve(&ty), Ty::Var(_)) {
                     return Some(Deferred::Variant { name, ty, payload, span });
                 }
+
                 if let Some((found, _)) = self.variant_payload(&name, &ty, &span) {
                     if found.len() == payload.len() {
                         for (a, b) in found.iter().zip(&payload) {
@@ -188,23 +207,28 @@ impl<'a> Checker<'a> {
                         );
                     }
                 }
+
                 None
             }
             Deferred::Member { recv, name, result, span, trusted } => {
                 if matches!(self.resolve(&recv), Ty::Var(_)) {
                     return Some(Deferred::Member { recv, name, result, span, trusted });
                 }
+
                 let outer = std::mem::replace(&mut self.trusted, trusted);
                 let mut t = self.member(&recv, &name, &span);
                 self.trusted = outer;
+
                 // A call of it was checked without knowing what it takes.
                 if let Ty::Fn(params, _) = self.resolve(&t) {
                     let calls = std::mem::take(&mut self.late_calls);
                     let (its, others): (Vec<_>, Vec<_>) = calls.into_iter().partition(|c| c.0 == result);
                     self.late_calls = others;
                     let before = self.errors.len();
+
                     for (_, args) in its {
                         self.label_order(&params, &args);
+
                         for (label, _, at) in &args {
                             if label.is_some() && !params.iter().any(|p| p.label == *label) {
                                 let label = label.as_deref().unwrap_or_default();
@@ -212,11 +236,13 @@ impl<'a> Checker<'a> {
                             }
                         }
                     }
+
                     // The call didn't have this shape: one mistake, one message.
                     if self.errors.len() > before {
                         t = Ty::Error;
                     }
                 }
+
                 self.expect(&result, &t, &span);
                 None
             }
@@ -231,13 +257,16 @@ impl<'a> Checker<'a> {
                         return None;
                     }
                 };
+
                 let tr = of.trim_start_matches(&dyn_type("")).to_string();
                 let is_same = matches!(self.resolve(&value), Ty::Con(n, _) if n == of);
+
                 match self.implements(&value, &tr) {
                     None => return Some(Deferred::Dyn { value, result, span }),
                     Some(false) if !is_same => self.impl_error(&value, &tr, &span, None),
                     _ => {}
                 }
+
                 None
             }
             Deferred::Spawn { child, error, span } => {
@@ -254,6 +283,7 @@ impl<'a> Checker<'a> {
                             Some("a task gives `()` or a `Result<(), …>`; `join` has the results of several".into());
                     }
                 }
+
                 None
             }
             Deferred::Scope { result, error, span } => {
@@ -262,6 +292,7 @@ impl<'a> Checker<'a> {
                     Ty::Con(n, of) if n == "Result" => self.expect(&of[1], &error, &span),
                     _ => self.calm_scopes.push((error, span)),
                 }
+
                 None
             }
             Deferred::Family { name, args, is, span } => {
@@ -275,11 +306,13 @@ impl<'a> Checker<'a> {
                 Ty::Var(_) => Some(Deferred::Item { of, name, result, span }),
                 of => {
                     let t = self.item_of(&of, &name, &span);
+
                     if let Err((needed, found)) = self.unify(&result, &t, &span) {
                         let [needed, found, of] = [&needed, &found, &of].map(|t| self.show(t));
                         let message = format!("the `{name}` of `{of}` is `{found}`, but it must be `{needed}` here");
                         self.error("type-mismatch", &span, message);
                     }
+
                     None
                 }
             },
@@ -305,15 +338,18 @@ impl<'a> Checker<'a> {
                     t if is_int(&t) => {}
                     _ => self.expect(&con("bool"), &sides, &span),
                 }
+
                 None
             }
             Deferred::Items { given, elem, span } => {
                 let found = self.resolve(&given);
+
                 let elem = match &found {
                     Ty::Var(_) => return Some(Deferred::Items { given, elem, span }),
                     t if self.has_items(t) => (self.elem_type(t, &span), elem),
                     _ => (found, Ty::Con("Vector".into(), vec![elem])),
                 };
+
                 self.expect(&elem.1, &elem.0, &span);
                 None
             }
@@ -332,6 +368,7 @@ impl<'a> Checker<'a> {
                     }
                     _ => {}
                 }
+
                 None
             }
             Deferred::Impl { ty, tr, span, param } => match self.implements(&ty, &tr) {
@@ -344,12 +381,15 @@ impl<'a> Checker<'a> {
             },
             Deferred::Convert { from, to, span } => {
                 let (f, t) = (self.resolve(&from), self.resolve(&to));
+
                 if matches!(t, Ty::Var(_)) || matches!(f, Ty::Var(_)) {
                     return Some(Deferred::Convert { from, to, span });
                 }
+
                 if self.unify(&t, &f, &span).is_ok() || matches!(&t, Ty::Con(n, _) if n == "Error") {
                     return None;
                 }
+
                 if let Ty::Con(en, args) = &t {
                     if let Some(info) = self.enums.get(en) {
                         let params = info.params.clone();
@@ -360,14 +400,17 @@ impl<'a> Checker<'a> {
                             .map(|v| v.payload[0].clone())
                             .collect();
                         let map: HashMap<String, Ty> = params.into_iter().zip(args.iter().cloned()).collect();
+
                         for p in froms {
                             let pt = self.conv_type(&p, &map, &span);
+
                             if self.unify(&pt, &f, &span).is_ok() {
                                 return None;
                             }
                         }
                     }
                 }
+
                 let (fs, ts) = (self.show(&f), self.show(&t));
                 let e = self.error("type-mismatch", &span, format!("`try` can't turn a `{fs}` error into `{ts}`"));
                 e.help = Some(format!(

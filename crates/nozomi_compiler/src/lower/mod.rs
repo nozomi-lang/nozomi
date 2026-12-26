@@ -270,6 +270,7 @@ fn lower_from<'a>(
     };
     let mut main = None;
     let mut top_level = None;
+
     for item in &file.items {
         match item {
             ast::Stmt::Struct(s) => {
@@ -292,24 +293,30 @@ fn lower_from<'a>(
             other => top_level = top_level.or(Some(stmt_span(other))),
         }
     }
+
     if let Some(span) = top_level {
         l.unsupported(&span, "a statement outside a function");
         return Err(l.errors);
     }
+
     if main.is_none() && what == What::Main {
         l.error("no-main", &(0..0), "there is no `main` to build");
         return Err(l.errors);
     }
+
     let roots = if what == What::All { l.roots(file) } else { Vec::new() };
     let is_test = |def: &&FnDef| file.tests.iter().any(|t| t.name == def.name);
     let functions = file.items.iter().filter_map(|i| if let ast::Stmt::Fns { fns, .. } = i { Some(fns) } else { None });
     let mut tests: Vec<&FnDef> = functions.flatten().filter(is_test).collect();
+
     match what {
         What::Tests => main = None,
         _ => tests.clear(),
     }
+
     // As `file.tests` has them.
     tests.sort_by_key(|def| def.span.start);
+
     loop {
         l.changed = false;
         l.is_used = true;
@@ -322,19 +329,25 @@ fn lower_from<'a>(
         l.types.clear();
         l.counter = 0;
         let (mut program, used) = l.program(main, &tests, &roots);
+
         if !l.changed {
             if l.errors.is_empty() {
                 l.find_changing(&mut program, used);
+
                 if l.changed {
                     continue;
                 }
+
                 program.changing_stored = l.changing_stored.clone();
             }
+
             l.errors.sort_by_key(|e| e.span.start);
             l.errors.dedup_by(|a, b| a.span == b.span && a.message == b.message);
+
             if !l.errors.is_empty() {
                 return Err(l.errors);
             }
+
             return Ok(Program { warnings: l.warnings(), ..program });
         }
     }
@@ -342,6 +355,7 @@ fn lower_from<'a>(
 
 fn stmt_span(s: &ast::Stmt) -> Span {
     use ast::Stmt::*;
+
     match s {
         Let { span, .. }
         | Assign { span, .. }
@@ -383,6 +397,7 @@ fn deref(e: Expr) -> Expr {
         Ty::Ref(t) | Ty::RefMut(t) => (**t).clone(),
         _ => return e,
     };
+
     let span = e.span.clone();
     ex(Kind::Deref(bx(e)), ty, &span)
 }
@@ -390,6 +405,7 @@ fn deref_all(mut e: Expr) -> Expr {
     while matches!(e.ty, Ty::Ref(_) | Ty::RefMut(_)) {
         e = deref(e);
     }
+
     e
 }
 /// The `&T` in a `&mut &T`, which is a place that has a borrow.
@@ -436,11 +452,14 @@ impl<'a> Lowerer<'a> {
         if !self.is_used {
             return;
         }
+
         let span = if span.is_empty() { &self.at.clone() } else { span };
         let message = format!("`nozomi build` can't compile {what} yet");
+
         if self.errors.iter().any(|e| e.message == message) {
             return;
         }
+
         let runs = !self.crates.is_used();
         let e = self.error("unsupported", span, message);
         e.help = runs.then(|| "`nozomi run` can still run this program".into());
@@ -478,15 +497,18 @@ fn last_steps(body: &ast::Expr, out: &mut HashSet<Span>) {
             // the Vector.
             let (mut at, mut later) = (body, Vec::new());
             let Some((mut from, mut args)) = step(at) else { return };
+
             while let Some(next) = step(from) {
                 args.iter().for_each(|a| check::names_in(&a.value, &mut later));
                 at = from;
                 (from, args) = next;
             }
+
             if matches!(&at.kind, ExprKind::Call(f, _) if matches!(&f.kind, ExprKind::Field(_, name) if name == "filter"))
             {
                 args.iter().for_each(|a| check::names_in(&a.value, &mut later));
             }
+
             if matches!(&from.kind, ExprKind::Name(n) if !later.contains(n)) {
                 out.insert(at.span.clone());
             }
@@ -526,15 +548,19 @@ pub struct Spec {
 pub fn parse_spec(spec: &str) -> Option<Spec> {
     let mut chars: Vec<char> = spec.chars().collect();
     let kind = chars.last().copied().filter(|c| matches!(c, '?' | 'x'));
+
     if kind.is_some() {
         chars.pop();
     }
+
     let align = chars.first().copied().filter(|c| matches!(c, '<' | '>' | '^') || *c == '0' && chars.len() > 1);
     let rest: String = chars[align.is_some() as usize..].iter().collect();
+
     let (width, precision) = match rest.split_once('.') {
         Some((w, p)) => (w.to_string(), Some(p.parse().ok()?)),
         None => (rest, None),
     };
+
     let width = if width.is_empty() { 0 } else { width.parse().ok()? };
     Some(Spec { align, width, precision, kind })
 }

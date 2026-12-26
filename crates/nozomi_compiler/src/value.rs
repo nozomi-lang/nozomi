@@ -44,10 +44,12 @@ impl<'a> Scope<'a> {
 
     fn find(&self, name: &str, seen: usize) -> Option<Slot<'a>> {
         let vars = self.vars.borrow();
+
         // Latest first: a `let` shadows an earlier one.
         if let Some((_, slot)) = vars[..seen.min(vars.len())].iter().rev().find(|(n, _)| n == name) {
             return Some(slot.clone());
         }
+
         self.parent.as_ref().and_then(|p| p.find(name, self.seen))
     }
 }
@@ -99,6 +101,7 @@ impl<'a> Value<'a> {
             (Value::Struct(a), Value::Struct(b)) => *a.fields.borrow_mut() = b.fields.take(),
             _ => return false,
         }
+
         true
     }
 }
@@ -248,6 +251,7 @@ pub enum Text {
 impl Text {
     pub fn borrow(&self) -> std::cell::Ref<'_, str> {
         use std::cell::Ref;
+
         match self {
             Self::Whole(s) => Ref::map(s.borrow(), String::as_str),
             Self::Part(text, range) => Ref::map(text.borrow(), |s| &s[range.clone()]),
@@ -347,11 +351,13 @@ impl<'a> MapData<'a> {
     pub fn remove(&mut self, key: &Key) -> Option<Value<'a>> {
         let i = self.index.remove(key)?;
         let (_, v) = self.entries.remove(i);
+
         for idx in self.index.values_mut() {
             if *idx > i {
                 *idx -= 1;
             }
         }
+
         Some(v)
     }
 }

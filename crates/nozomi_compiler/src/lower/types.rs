@@ -67,9 +67,11 @@ impl<'a> Lowerer<'a> {
             }
             check::Ty::Fn(ps, r) => {
                 let mut ps: Vec<Ty> = ps.iter().map(|p| self.ty_with(&p.ty, s)).collect();
+
                 if ps == [Ty::Unit] {
                     ps.clear();
                 }
+
                 Ty::Fn(ps, bx(self.ty_with(r, s)))
             }
             check::Ty::Con(n, args) => {
@@ -81,6 +83,7 @@ impl<'a> Lowerer<'a> {
     pub(super) fn named(&mut self, n: &str, args: Vec<Ty>) -> Ty {
         let mut a = args.clone().into_iter().map(bx);
         let mut next = || a.next().unwrap_or(bx(Ty::Unit));
+
         match n {
             "bool" => Ty::Bool,
             "char" => Ty::Char,
@@ -106,20 +109,25 @@ impl<'a> Lowerer<'a> {
                 if let Some(i) = INTS.iter().find(|i| **i == n) {
                     return Ty::Int(i);
                 }
+
                 if let Some((of, count)) = lanes(n) {
                     return Ty::Lanes(of, count);
                 }
+
                 let t = Ty::Named(n.to_string(), args);
+
                 if !crate::rust_crates::is_number(n) && !self.types.contains(&t) {
                     self.types.push(t.clone());
                     // Find the types its fields use.
                     self.variants(&t);
+
                     if let Ty::Named(n, args) = &t {
                         if n.starts_with("Rust.") {
                             self.need_twins_in(args);
                         }
                     }
                 }
+
                 t
             }
         }
@@ -130,6 +138,7 @@ impl<'a> Lowerer<'a> {
             Ty::Named(n, args) => (n.as_str(), args.clone()),
             _ => (builtin_name(of).unwrap_or_default(), builtin_args(of)),
         };
+
         let Some((imp, ty)) = self.t.items.get(&(tn.to_string(), name.to_string())).copied() else { return Ty::Unit };
         let names = check::impl_args(imp).zip(args).chain([("Self".into(), of.clone())]).collect();
         self.written(ty, &names)
@@ -139,16 +148,21 @@ impl<'a> Lowerer<'a> {
         match t {
             Type::Path { segments, args } => {
                 let n = segments.join(".");
+
                 if let Some(t) = generics.get(&n) {
                     return t.clone();
                 }
+
                 if let Some(t) = generics.get(&segments[0]) {
                     return segments[1..].iter().fold(t.clone(), |t, name| self.item_of(&t, name));
                 }
+
                 let args = args.iter().map(|a| self.written(a, generics)).collect();
+
                 if matches!(n.as_str(), "Rc" | "Arc") {
                     self.unsupported(&(0..0), "`Rc` and `Arc`");
                 }
+
                 self.named(&n, args)
             }
             Type::Ref { mutable: true, inner } => match self.written(inner, generics) {
@@ -167,9 +181,11 @@ impl<'a> Lowerer<'a> {
             Type::Option(t) => option(self.written(t, generics)),
             Type::Fn { params, ret } => {
                 let mut ps: Vec<_> = params.iter().map(|p| self.written(p, generics)).collect();
+
                 if ps == [Ty::Unit] {
                     ps.clear();
                 }
+
                 Ty::Fn(ps, bx(self.written(ret, generics))).stored()
             }
             Type::Infer => {
@@ -185,6 +201,7 @@ impl<'a> Lowerer<'a> {
             record: false,
             fields: vec![Field { name: "0".into(), ty: t.clone(), boxed: false }],
         };
+
         match t {
             Ty::Option(x) => {
                 return vec![one("Some", x), Variant { name: "None".into(), record: false, fields: vec![] }]
@@ -192,12 +209,15 @@ impl<'a> Lowerer<'a> {
             Ty::Result(x, y) => return vec![one("Ok", x), one("Err", y)],
             _ => {}
         }
+
         if is_rust(t) {
             return self.rust_variants(t);
         }
+
         let Ty::Named(n, args) = t else { return vec![] };
         let raw: Vec<(String, bool, Vec<(String, &'a Type)>)>;
         let generics: Vec<String>;
+
         if let Some(s) = self.structs.get(n) {
             let s: &'a StructDef = s;
             generics = s.generics.clone();
@@ -216,12 +236,14 @@ impl<'a> Lowerer<'a> {
         } else {
             return vec![];
         }
+
         // Each enum on the way already has a box of its own.
         let broken: HashSet<String> = if self.structs.contains_key(n) {
             self.enums.keys().map(|n| n.to_string()).collect()
         } else {
             HashSet::new()
         };
+
         let map: HashMap<String, Ty> = generics.into_iter().zip(args.iter().cloned()).collect();
         raw.into_iter()
             .map(|(name, record, fields)| Variant {
@@ -248,10 +270,13 @@ impl<'a> Lowerer<'a> {
                 if n == target {
                     return true;
                 }
+
                 if !seen.insert(n.clone()) {
                     return false;
                 }
+
                 let mut fields: Vec<&Type> = Vec::new();
+
                 if let Some(s) = self.structs.get(n) {
                     fields.extend(s.fields.iter().map(|f| &f.1));
                 } else if let Some(e) = self.enums.get(n) {
@@ -263,6 +288,7 @@ impl<'a> Lowerer<'a> {
                         }
                     }
                 }
+
                 !self.marker(n) && args.iter().any(|a| self.contains(a, target, seen))
                     || fields.iter().any(|f| self.written_contains(f, target, seen))
             }
@@ -273,6 +299,7 @@ impl<'a> Lowerer<'a> {
         match t {
             Type::Path { segments, args } => {
                 let n = segments.join(".");
+
                 match n.as_str() {
                     "Vector" | "Map" => false,
                     "Option" | "Result" | "Box" => args.iter().any(|a| self.written_contains(a, target, seen)),
@@ -312,6 +339,7 @@ impl<'a> Lowerer<'a> {
                     Ty::Named(_, ts) => ts.iter().collect(),
                     _ => vec![],
                 };
+
                 for (x, y) in args.iter().zip(actual) {
                     self.learn_inside(x, y, s);
                 }
@@ -327,6 +355,7 @@ impl<'a> Lowerer<'a> {
     }
     pub(super) fn type_of(&mut self, e: E<'a>) -> Ty {
         self.at = e.span.clone();
+
         match self.t.exprs.get(&(e as *const _)).cloned() {
             Some(t) => self.ty(&t),
             None => Ty::Unit,

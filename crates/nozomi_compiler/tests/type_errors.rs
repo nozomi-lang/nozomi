@@ -19,6 +19,7 @@ fn bad_programs_get_the_right_errors() {
     paths.sort();
     assert!(!paths.is_empty());
     let mut failures = Vec::new();
+
     for p in &paths {
         let source = std::fs::read_to_string(p).unwrap();
         let linked = link(&p.to_string_lossy(), &source);
@@ -36,5 +37,6 @@ fn bad_programs_get_the_right_errors() {
             failures.push(format!("== {name}\n--- expected\n{}\n--- got\n{}", expected.join("\n"), got.join("\n")));
         }
     }
+
     assert!(failures.is_empty(), "{} of {} files failed:\n{}", failures.len(), paths.len(), failures.join("\n"));
 }

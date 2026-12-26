@@ -412,6 +412,7 @@ impl BinOp {
     }
     pub fn text(self) -> &'static str {
         use BinOp::*;
+
         match self {
             Add => "+",
             Sub => "-",

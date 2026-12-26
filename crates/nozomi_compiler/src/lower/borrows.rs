@@ -55,9 +55,11 @@ impl<'a> Lowerer<'a> {
     /// The type wanted here, if it only adds borrows to the checker's.
     pub(super) fn wanted(&mut self, e: E<'a>, want: Option<&Ty>) -> Option<Ty> {
         let want = want?.strip();
+
         if matches!(want, Ty::Fn(..)) || without_borrows(want) == *want {
             return None;
         }
+
         (without_borrows(want) == self.type_of(e)).then(|| want.clone())
     }
 
@@ -96,9 +98,11 @@ impl<'a> Lowerer<'a> {
             Ty::Named(..) if !seen.contains(t) => {
                 seen.push(t.clone());
                 let fields: Vec<Field> = self.variants(t).into_iter().flat_map(|v| v.fields).collect();
+
                 if fields.iter().any(|f| matches!(f.ty, Ty::Ptr(..))) {
                     return Some(t.clone());
                 }
+
                 fields.iter().find_map(|f| self.stays_in(&f.ty, seen))
             }
             _ => None,
@@ -115,6 +119,7 @@ impl<'a> Lowerer<'a> {
 pub(super) fn without_borrows(t: &Ty) -> Ty {
     let one = |t: &Ty| bx(without_borrows(t));
     let all = |ts: &[Ty]| ts.iter().map(without_borrows).collect();
+
     match t {
         Ty::Ref(t) | Ty::RefMut(t) => without_borrows(t),
         Ty::Vector(t) => Ty::Vector(one(t)),
@@ -136,6 +141,7 @@ pub(super) fn without_borrows(t: &Ty) -> Ty {
 pub(super) fn borrows_in(t: &Ty) -> Type {
     let one = |t: &Ty| bx(borrows_in(t));
     let path = |ts: &[&Ty]| Type::Path { segments: vec![], args: ts.iter().map(|t| borrows_in(t)).collect() };
+
     match t {
         Ty::Ref(t) => Type::Ref { mutable: false, inner: one(t) },
         Ty::RefMut(t) => Type::Ref { mutable: true, inner: one(t) },
@@ -175,6 +181,7 @@ fn lends_mut(e: E) -> bool {
                 ExprKind::Variant(_) | ExprKind::Field(..) => true,
                 _ => false,
             };
+
             makes_variant && args.iter().any(|a| lends_mut(&a.value))
         }
         ExprKind::If { then, else_, .. } | ExprKind::IfLet { then, else_, .. } => {
@@ -192,9 +199,11 @@ impl<'a> Lowerer<'a> {
     pub(super) fn held_type(&mut self, e: E<'a>) -> Ty {
         let plain = self.type_of(e);
         let choice = matches!(e.kind, ExprKind::If { .. } | ExprKind::IfLet { .. } | ExprKind::Match { .. });
+
         if self.is_copy(&plain) && !lends_mut(e) || matches!(plain, Ty::Fn(..)) && !choice {
             return plain;
         }
+
         let mut disagree = false;
         let held = self.tried(|l| {
             let errors = l.errors.len();
@@ -202,19 +211,23 @@ impl<'a> Lowerer<'a> {
             disagree = held.is_none() && l.errors.len() == errors;
             held
         });
+
         if disagree && lends_mut(e) {
             self.error("type-mismatch", &e.span, "one branch gives a `&mut`, and another one a value").help =
                 Some("give a `&mut` in both".into());
         }
+
         filled(&held.unwrap_or(plain.clone()), &plain)
     }
 
     /// The same for what a closure gives, if it takes `params`.
     pub(super) fn held_result(&mut self, f: &Arg<'a>, params: &[Ty], plain: &Ty) -> Ty {
         let Arg::Ast(f) = f else { return plain.clone() };
+
         if self.is_copy(plain) {
             return plain.clone();
         }
+
         let held = self.tried(|l| {
             l.cx.ret.push(plain.clone());
             let held = l.scoped(|l| match &f.kind {
@@ -237,9 +250,11 @@ impl<'a> Lowerer<'a> {
         let found = f(self).filter(|_| self.errors.len() == errors);
         self.errors.truncate(errors);
         self.warnings.truncate(warnings);
+
         for job in self.jobs.split_off(jobs) {
             self.names.remove(&job.key);
         }
+
         found
     }
 
@@ -252,6 +267,7 @@ impl<'a> Lowerer<'a> {
             ExprKind::Todo => Ty::Error,
             ExprKind::Block(stmts) => {
                 let (last, before) = stmts.split_last()?;
+
                 let last = match last {
                     ast::Stmt::Expr(e) => e,
                     ast::Stmt::Return { guard: None, .. }
@@ -260,6 +276,7 @@ impl<'a> Lowerer<'a> {
                     | ast::Stmt::Break { guard: None, .. } => return Some(Ty::Error),
                     _ => return Some(plain),
                 };
+
                 return self.scoped(|l| {
                     before.iter().for_each(|s| l.stmt(s, &mut Vec::new()));
                     l.held(last)
@@ -285,11 +302,14 @@ impl<'a> Lowerer<'a> {
             ExprKind::Name(n) => match self.lookup(n) {
                 Some(Entry::Var(core)) => {
                     let Var { ty, param, .. } = &self.cx.vars[&core];
+
                     if let Some(borrow) = borrow_there(ty) {
                         return Some(borrow.clone());
                     }
+
                     // The function decides whether it takes such a parameter.
                     let is_plain = param.is_some() || matches!(ty, Ty::RefMut(_)) || self.cx.parts.contains(&core);
+
                     if is_plain {
                         plain
                     } else {
@@ -341,25 +361,31 @@ impl<'a> Lowerer<'a> {
         if generics.is_empty() {
             return Some(plain);
         }
+
         let mut found = vec![Ty::Error; args.len()];
+
         for (name, x) in given {
             let held = self.held(x)?;
             let written = fields.iter().find(|f| f.0 == name)?.1;
             find_args(written, &held, generics, &mut found)?;
         }
+
         let args = found.iter().zip(args).map(|(t, plain)| filled(t, plain)).collect();
         Some(self.named(of, args))
     }
 
     fn held_all(&mut self, all: impl Iterator<Item = E<'a>>) -> Option<Ty> {
         let mut found = Ty::Error;
+
         for e in all {
             found = same(&found, &self.held(e)?)?;
         }
+
         Some(found)
     }
     fn held_arms(&mut self, arms: impl Iterator<Item = (&'a APat, E<'a>)>, of: &Ty) -> Option<Ty> {
         let mut found = Ty::Error;
+
         for (pat, body) in arms {
             let held = self.scoped(|l| {
                 let first = alternatives(pat).into_iter().next()?;
@@ -368,6 +394,7 @@ impl<'a> Lowerer<'a> {
             });
             found = same(&found, &held?)?;
         }
+
         Some(found)
     }
 }
@@ -398,6 +425,7 @@ fn find_args(written: &Type, t: &Ty, generics: &[String], found: &mut [Ty]) -> O
         (Type::Path { args, .. }, Ty::Named(_, ts)) => (args.iter().collect(), ts.iter().collect()),
         _ => return Some(()),
     };
+
     written.into_iter().zip(parts).try_for_each(|(w, t)| find_args(w, t, generics, found))
 }
 
@@ -418,6 +446,7 @@ fn same(a: &Ty, b: &Ty) -> Option<Ty> {
 /// With the parts of `plain` where nothing is known.
 fn filled(t: &Ty, plain: &Ty) -> Ty {
     let one = |a: &Ty, b: &Ty| bx(filled(a, b));
+
     match (t, plain) {
         (Ty::Error, _) | (Ty::Fn(..), Ty::Stored(_)) => plain.clone(),
         (Ty::Option(a), Ty::Option(b)) => Ty::Option(one(a, b)),

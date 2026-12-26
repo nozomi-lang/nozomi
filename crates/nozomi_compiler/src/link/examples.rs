@@ -27,30 +27,38 @@ pub fn has_examples(text: &str) -> bool {
 pub(super) fn find(text: &str) -> Vec<Example> {
     let (mut found, mut open, mut at): (Vec<Example>, Option<Span>, usize) = (Vec::new(), None, 0);
     let (mut waiting, mut is_after_gap) = (0, true);
+
     for line in text.split_inclusive('\n') {
         let (range, doc) = (at..at + line.trim_end().len(), line.trim());
         at += line.len();
+
         if doc.starts_with(START) && (is_after_gap || open.is_some()) {
             open = Some(open.map_or(range.start, |o| o.start)..range.end);
             continue;
         }
+
         is_after_gap = doc == "///" || !doc.starts_with("///");
+
         if doc == "///" {
             continue;
         }
+
         if let Some(span) = open.take() {
             found.push(Example { about: String::new(), span });
             waiting += 1;
         }
+
         if !doc.starts_with("///") {
             let first = found.len() - waiting;
             found[first..].iter_mut().for_each(|e| e.about = name(doc));
             waiting = 0;
         }
     }
+
     if let Some(span) = open {
         found.push(Example { about: String::new(), span });
     }
+
     found
 }
 

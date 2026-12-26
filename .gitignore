@@ -1,7 +1,4 @@
 target/
 **/*.rs.bk
-/logs
-/STOP
-/scripts
 /tests/rust-crates/**/package.lock
 __pycache__/

@@ -23,8 +23,10 @@ pub fn sha256(mut input: impl Read) -> std::io::Result<String> {
     let mut length = 0u64;
     // A whole number of blocks, with room for the padding of the last one.
     let mut buffer = vec![0; (1 << 16) + 128];
+
     loop {
         let mut filled = 0;
+
         while filled < 1 << 16 {
             match input.read(&mut buffer[filled..1 << 16]) {
                 Ok(0) => break,
@@ -33,8 +35,10 @@ pub fn sha256(mut input: impl Read) -> std::io::Result<String> {
                 Err(e) => return Err(e),
             }
         }
+
         length += filled as u64;
         let is_last = filled < 1 << 16;
+
         if is_last {
             let end = (filled + 9).next_multiple_of(64);
             buffer[filled..end].fill(0);
@@ -42,7 +46,9 @@ pub fn sha256(mut input: impl Read) -> std::io::Result<String> {
             buffer[end - 8..end].copy_from_slice(&(length * 8).to_be_bytes());
             filled = end;
         }
+
         buffer[..filled].chunks_exact(64).for_each(|block| add(&mut state, block));
+
         if is_last {
             return Ok(state.iter().map(|word| format!("{word:08x}")).collect());
         }
@@ -51,16 +57,20 @@ pub fn sha256(mut input: impl Read) -> std::io::Result<String> {
 
 fn add(state: &mut [u32; 8], block: &[u8]) {
     let mut words = [0u32; 64];
+
     for (word, bytes) in words.iter_mut().zip(block.chunks_exact(4)) {
         *word = u32::from_be_bytes(bytes.try_into().expect("there are four"));
     }
+
     for i in 16..64 {
         let (a, b) = (words[i - 15], words[i - 2]);
         let a = a.rotate_right(7) ^ a.rotate_right(18) ^ (a >> 3);
         let b = b.rotate_right(17) ^ b.rotate_right(19) ^ (b >> 10);
         words[i] = words[i - 16].wrapping_add(a).wrapping_add(words[i - 7]).wrapping_add(b);
     }
+
     let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;
+
     for (word, round) in words.iter().zip(ROUNDS) {
         let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
         let choice = (e & f) ^ (!e & g);
@@ -69,6 +79,7 @@ fn add(state: &mut [u32; 8], block: &[u8]) {
         let two = s0.wrapping_add((a & b) ^ (a & c) ^ (b & c));
         (h, g, f, e, d, c, b, a) = (g, f, e, d.wrapping_add(one), c, b, a, one.wrapping_add(two));
     }
+
     for (old, new) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
         *old = old.wrapping_add(new);
     }

@@ -46,21 +46,25 @@ impl Chains<'_> {
                 }
             }
         }
+
         if let Kind::Std(name @ "items.sum", xs) = &mut e.kind {
             if let Some((Bound::Number((lo, hi)), n)) = self.bound(&mut xs[0]).and_then(Bound::items) {
                 // Any prefix, including the empty one, may have up to n items.
                 let sum = arith(BinOp::Mul, (lo, hi), (0, n));
+
                 if sum.zip(range_of(&e.ty)).is_some_and(|(r, ty)| within(r, ty)) {
                     *name = "items.sum_fits";
                 }
             }
         }
+
         if let Kind::Std(name @ "steps.zip_in_turn", xs) = &mut e.kind {
             // Rust's zip can skip a step when the other side runs out.
             if xs.iter_mut().all(|x| self.bound(x).is_some() && harmless(x)) {
                 *name = "steps.zip";
             }
         }
+
         e.parts(&mut |x| self.visit(x));
     }
 
@@ -84,6 +88,7 @@ impl Chains<'_> {
 
     fn bound(&mut self, e: &mut Expr) -> Option<Bound> {
         use Bound::*;
+
         match &mut e.kind {
             Kind::Int(n) => {
                 let n = n.to_string().parse().ok()?;
@@ -94,9 +99,11 @@ impl Chains<'_> {
             Kind::Tuple(xs) => xs.iter_mut().map(|x| self.bound(x)).collect::<Option<_>>().map(Tuple),
             Kind::Arith(op @ (BinOp::Add | BinOp::Sub | BinOp::Mul), a, b, fits) => {
                 let r = arith(*op, self.bound(a)?.number()?, self.bound(b)?.number()?)?;
+
                 if !within(r, range_of(&e.ty)?) {
                     return None;
                 }
+
                 *fits = true;
                 Some(Number(r))
             }
@@ -127,6 +134,7 @@ impl Chains<'_> {
                     let b = self.bound(value)?;
                     self.bind(pat, b);
                 }
+
                 self.bound(last)
             }
             _ => None,

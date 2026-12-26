@@ -38,9 +38,11 @@ impl Place {
         let root = std::env::temp_dir().join(format!("nozomi-no-rust-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("bin")).unwrap();
+
         for tool in ["cc", "tar", "xz"] {
             script(root.join("bin").join(tool), "");
         }
+
         script(root.join("bin/curl"), "exit 6");
         fs::write(root.join("loop.nz"), LOOP).unwrap();
         Place(root)
@@ -95,6 +97,7 @@ fn terminal() -> (File, File) {
     static ONE: Mutex<()> = Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     const READ_AND_WRITE: i32 = 2;
+
     // SAFETY: the file is open until `File` closes it, and the name is copied
     // before another thread can ask for one.
     let (person, name) = unsafe {
@@ -102,6 +105,7 @@ fn terminal() -> (File, File) {
         assert!(file >= 0 && grantpt(file) == 0 && unlockpt(file) == 0, "{}", std::io::Error::last_os_error());
         (File::from_raw_fd(file), std::ffi::CStr::from_ptr(ptsname(file)).to_str().unwrap().to_string())
     };
+
     // `try_clone` makes one that the programs of other tests don't get, which
     // would keep it open.
     let person = person.try_clone().unwrap();
@@ -113,12 +117,14 @@ const PROBLEM: &str = "building needs the Rust compiler, which isn't installed: 
 #[test]
 fn a_script_gets_an_error_with_the_command() {
     let place = Place::new("script");
+
     for command in ["build", "run"] {
         let (code, out, err) = place.run(&[command, "loop.nz"]);
         assert_eq!((code, out.as_str()), (Some(1), ""));
         assert!(err.starts_with(&format!("error: {PROBLEM} Rust for Nozomi only (")), "{err}");
         assert_eq!(err.lines().count(), 1, "{err}");
     }
+
     assert!(!place.installed());
 }
 
@@ -136,18 +142,21 @@ fn the_rest_works_without_rust() {
 fn a_person_can_say_no() {
     let place = Place::new("no");
     let question = "Building needs the Rust compiler, which isn't installed.\nDownload Rust ";
+
     for (answers, asked) in [("n\n", 1), ("hm\nno\n", 2), ("\u{4}", 1)] {
         let (code, out, said) = place.typed(&mut place.nozomi(&["run", "loop.nz"]), answers);
         assert_eq!((code, out.as_str()), (Some(1), ""), "{said}");
         assert_eq!(said.matches(question).count(), asked, "{said}");
         assert!(said.contains(&format!("error: {PROBLEM}")), "{said}");
     }
+
     assert!(!place.installed());
 }
 
 #[test]
 fn a_yes_starts_the_download() {
     let place = Place::new("yes");
+
     for answer in ["\n", "y\n"] {
         let (code, out, said) = place.typed(&mut place.nozomi(&["build", "loop.nz"]), answer);
         assert_eq!((code, out.as_str()), (Some(1), ""), "{said}");
@@ -155,6 +164,7 @@ fn a_yes_starts_the_download() {
         assert!(said
             .ends_with("error: cannot reach the server: is there a network? If it needs a proxy, set `https_proxy`\n"));
     }
+
     assert!(!place.installed());
 }
 

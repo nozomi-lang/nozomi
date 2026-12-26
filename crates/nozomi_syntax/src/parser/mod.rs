@@ -59,6 +59,7 @@ pub(crate) fn build_tree(source: &str, lexed: &Lexed, builder: &mut Builder) {
     let mut p = Parser::new(source, toks, errors);
     p.statements_until_end();
     builder.open(NodeKind::File);
+
     for step in p.steps {
         match step {
             Step::Open(kind) => builder.open(kind),
@@ -66,6 +67,7 @@ pub(crate) fn build_tree(source: &str, lexed: &Lexed, builder: &mut Builder) {
             Step::Close => drop(builder.close()),
         }
     }
+
     builder.close();
     p.errors.into_iter().for_each(|e| builder.error(e.range, e.message));
 }
@@ -121,9 +123,11 @@ pub fn parse_type(src: &str) -> Result<Type, Vec<ParseError>> {
     toks.retain(|t| !is_layout(t.kind));
     let mut p = Parser::new(src, toks, errors);
     let t = p.ty();
+
     if p.kind() != K::Eof {
         let _ = p.error_here("expected the end of the type");
     }
+
     match t {
         Ok(t) if p.errors.is_empty() => Ok(t),
         _ => Err(p.errors),
@@ -152,6 +156,7 @@ impl<'s> Parser<'s> {
         if self.flat {
             return parse(self);
         }
+
         self.steps.push(Step::Open(kind));
         let r = parse(self);
         self.steps.push(Step::Close);
@@ -175,6 +180,7 @@ impl<'s> Parser<'s> {
             self.mistake(self.peek().span.clone(), "this is nested too deeply", help, Vec::new());
             return Err(());
         }
+
         self.depth += 1;
         let r = parse(self);
         self.depth -= 1;
@@ -200,9 +206,11 @@ impl<'s> Parser<'s> {
     fn bump(&mut self) -> Tok {
         let t = self.toks[self.pos].clone();
         self.steps.extend(t.token.map(Step::Token));
+
         if self.pos < self.toks.len() - 1 {
             self.pos += 1;
         }
+
         t
     }
     fn at_p(&self, p: Punct) -> bool {
@@ -240,15 +248,18 @@ impl<'s> Parser<'s> {
     fn error_here(&mut self, msg: impl Into<String>) -> PResult<()> {
         let span = self.peek().span.clone();
         let msg = msg.into();
+
         let is_name = match msg.as_str() {
             "expected a name" | "expected a pattern" => true,
             "expected `->`" => self.at_kw(Keyword::Continue) || self.at_kw(Keyword::Then),
             _ => false,
         };
+
         if let (K::Kw(_), true) = (self.kind(), is_name) {
             self.error(span, format!("`{}` is a word of the language, so it can't be a name", self.text()));
             return Err(());
         }
+
         let found = match self.kind() {
             K::Newline => "the end of the line".to_string(),
             K::Indent => "an indented block".to_string(),
@@ -257,6 +268,7 @@ impl<'s> Parser<'s> {
             K::Kw(Keyword::Then) => "`then`, which is reserved and can't be a name".to_string(),
             _ => format!("`{}`", self.text()),
         };
+
         self.error(span, format!("{msg}, found {found}"));
         Err(())
     }
@@ -279,9 +291,11 @@ impl<'s> Parser<'s> {
     /// The `then` or `with` between what started at `start` and its block.
     fn expect_word_before_block(&mut self, start: usize, word: Keyword) -> PResult<()> {
         let has_colon = self.at_p(Punct::Colon) && self.peek_at(1).kind == K::Indent;
+
         if self.kind() != K::Indent && !has_colon {
             return self.expect_kw(word).map(drop);
         }
+
         let (range, word) = (self.span_from(start), word.text());
         let end = if has_colon { self.bump().span.end } else { range.end };
         let starter = if word == "then" { "if" } else { "match" };
@@ -328,9 +342,11 @@ impl<'s> Parser<'s> {
     /// line (`else` after a block, the next `| arm`, `and`).
     fn newline_then(&self, pred: impl Fn(K, &str) -> bool) -> bool {
         let mut n = 0;
+
         while self.peek_at(n).kind == K::Newline {
             n += 1;
         }
+
         let t = self.peek_at(n);
         pred(t.kind, self.text_of(t))
     }
@@ -342,6 +358,7 @@ impl<'s> Parser<'s> {
     /// Skip to the end of the logical line, over any nested blocks.
     fn skip_line(&mut self) {
         let mut depth = 0usize;
+
         loop {
             match self.kind() {
                 K::Eof => return,
@@ -350,18 +367,23 @@ impl<'s> Parser<'s> {
                     if depth == 0 {
                         return;
                     }
+
                     depth -= 1;
+
                     if depth == 0 {
                         self.bump();
+
                         if self.kind() == K::Newline {
                             return;
                         }
+
                         continue;
                     }
                 }
                 K::Newline if depth == 0 => return,
                 _ => {}
             }
+
             self.bump();
         }
     }

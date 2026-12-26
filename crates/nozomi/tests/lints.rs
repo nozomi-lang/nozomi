@@ -22,12 +22,14 @@ fn programs(folder: &Path) -> Vec<PathBuf> {
 fn shown(text: &str) -> String {
     let mut out = String::new();
     let mut lines = text.lines();
+
     while let Some(line) = lines.next() {
         if line.starts_with("warning[") || line.starts_with("error[") {
             let place = lines.next().unwrap_or("").rsplit('/').next().unwrap();
             out.push_str(&format!("{}: {line}\n", place.trim_start_matches([' ', '-', '>'])));
         }
     }
+
     out
 }
 
@@ -36,6 +38,7 @@ fn bad_programs_get_the_right_warnings() {
     let folder = tests().join("lints");
     let mut files = programs(&folder);
     files.push(folder.join("modules/main.nz"));
+
     for file in files {
         let path = file.to_str().unwrap();
         let (is_good, out) = nozomi(&["lint", "--pedantic", path]);
@@ -77,8 +80,10 @@ fn fix_makes_a_program_simpler() {
     let (is_good, out) = nozomi(&["fix", "--allow-dirty", path]);
     assert!(is_good && out.contains("fixed") && !out.contains("\nwarning["), "{out}");
     let text = std::fs::read_to_string(&file).unwrap();
+
     for part in ["let q = p\n", "if is_same then", "if !is_same then", "all.push name\n", "(names.clone, names)"] {
         assert!(text.contains(part), "no `{part}` in\n{text}");
     }
+
     assert!(before.0 && nozomi(&["run", path]) == before);
 }

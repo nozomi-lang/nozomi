@@ -36,21 +36,26 @@ fn painted(line: &str, main: &str) -> String {
             return format!("{}{}\n", with(main, head), with(BOLD, &format!(": {message}")));
         }
     }
+
     // The number of the line, then what the rest of it is.
     let edge = line.find(|c: char| c != ' ' && !c.is_ascii_digit()).unwrap_or(line.len());
     let (number, rest) = line.split_at(edge);
     let body = |n: usize| rest[n..].trim_end_matches('\n');
+
     if rest.starts_with("--> ") {
         return format!("{number}{} {}\n", with(BLUE, "-->"), body(4));
     }
+
     if rest.starts_with("| ") && number.trim().is_empty() {
         let marks = body(2);
         let color = if marks.trim_start().starts_with('^') { main } else { BLUE };
         return format!("{number}{} {}\n", with(BLUE, "|"), with(color, marks));
     }
+
     if rest.starts_with('|') {
         return format!("{}{}\n", with(BLUE, &format!("{number}|")), body(1));
     }
+
     if rest.starts_with("= ") {
         let (word, text) = body(2).split_once(": ").unwrap_or(("", body(2)));
         return match word {
@@ -58,6 +63,7 @@ fn painted(line: &str, main: &str) -> String {
             _ => format!("{number}{} {}\n", with(BLUE, "="), body(2)),
         };
     }
+
     match rest.chars().next() {
         Some('-') if !number.trim().is_empty() => format!("{}{}\n", with(BLUE, number), with(RED, body(0))),
         Some('+') if !number.trim().is_empty() => format!("{}{}\n", with(BLUE, number), with(GREEN, body(0))),
@@ -75,9 +81,11 @@ mod tests {
                     12 |   a | b\n   |   ^\n   |\n   = help: copy it\n   |\n9  -   f a\n9  +   f a.clone\n   |\n   = run `nozomi explain`\n";
         let shown = problem(text);
         let mut plain = String::new();
+
         for part in shown.split('\x1b') {
             plain.push_str(part.strip_prefix('[').and_then(|p| p.split_once('m')).map_or(part, |p| p.1));
         }
+
         assert_eq!(plain, text);
         assert!(shown.starts_with("\x1b[1;31merror[use-after-move]\x1b[0m"));
         assert!(shown.contains("\x1b[1;34m  - it was moved here") || shown.contains("- it was moved here\x1b[0m"));

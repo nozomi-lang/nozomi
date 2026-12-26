@@ -40,6 +40,7 @@ impl Packages {
         let read = || std::fs::read_to_string(&path).unwrap_or_default();
         found.lock = Lock::read(&read());
         found.add(root.clone(), &mut Vec::new())?;
+
         if found.lock.write(&read()) != read() {
             let write = || {
                 // Cargo's part changes only while this is held.
@@ -51,6 +52,7 @@ impl Packages {
             };
             write().map_err(|e| (format!("cannot write `{}`: {e}", shown(&path)), None))?;
         }
+
         Ok(found)
     }
 
@@ -60,30 +62,37 @@ impl Packages {
         let manifest = std::fs::read_to_string(&file)
             .map_err(|e| (format!("cannot read `{}` of a package: {e}", shown(&file)), None))?;
         let place = folder.canonicalize().unwrap_or(folder);
+
         if around.contains(&place) {
             let help = "move what both need into a third package".to_string();
             return Err((format!("the package in `{}` needs itself", shown(&place)), Some(help)));
         }
+
         if let Some(at) = self.all.iter().position(|p| p.folder == place) {
             return Ok(at);
         }
+
         let wrong = |message: String| (format!("`{}`: {message}", shown(&file)), Some(format!("write {SOURCES}")));
         let listed = dependencies(&manifest).map_err(wrong)?;
         let at = self.all.len();
         self.all.push(Package { folder: place.clone(), manifest, uses: Vec::new() });
         around.push(place.clone());
+
         for (name, keys) in listed {
             let folder = match source(&name, &keys).map_err(wrong)? {
                 Source::Folder(path) => place.join(path),
                 Source::Git(url, wanted) => self.lock.fetch(&name, &url, &wanted).map_err(|e| (e, None))?,
             };
+
             if !folder.join("package.toml").is_file() {
                 let message = format!("there is no `package.toml` in `{}`, where `{name}` should be", shown(&folder));
                 return Err((message, None));
             }
+
             let package = self.add(folder, around)?;
             self.all[at].uses.push((in_code(&name), package));
         }
+
         around.pop();
         Ok(at)
     }
@@ -103,6 +112,7 @@ fn in_code(name: &str) -> String {
 /// A path as short as it can be from here.
 pub fn shown(path: &Path) -> String {
     let here = std::env::current_dir().and_then(|here| here.canonicalize()).unwrap_or_default();
+
     for (up, folder) in here.ancestors().take(3).enumerate() {
         // The root of the disk is above everything.
         if let (Ok(rest), true) = (path.strip_prefix(folder), folder.parent().is_some()) {
@@ -111,6 +121,7 @@ pub fn shown(path: &Path) -> String {
             return if path.as_os_str().is_empty() { ".".into() } else { path.display().to_string() };
         }
     }
+
     path.display().to_string()
 }
 
@@ -123,11 +134,14 @@ fn dependencies(manifest: &str) -> Result<Vec<(String, Keys)>, String> {
     let mut all: Vec<(String, Keys)> = Vec::new();
     // `[dependencies]` itself, or `[dependencies.shop]`.
     let (mut is_inside, mut is_one) = (false, false);
+
     for line in manifest.lines() {
         let line = without_comment(line).trim();
+
         if line.is_empty() {
             continue;
         }
+
         if let Some(header) = line.strip_prefix('[') {
             let header = header.trim_end_matches(']').trim();
             let one = header.strip_prefix("dependencies.").map(|name| name.trim().trim_matches('"'));
@@ -135,12 +149,15 @@ fn dependencies(manifest: &str) -> Result<Vec<(String, Keys)>, String> {
             all.extend(one.map(|name| (name.to_string(), Vec::new())));
             continue;
         }
+
         let Some((key, value)) = line.split_once('=').filter(|_| is_inside || is_one) else { continue };
         let (key, value) = (key.trim().trim_matches('"'), value.trim());
+
         if is_one {
             all.last_mut().expect("its header").1.push((key.into(), text(value).ok_or(format!("`{line}`?"))?));
             continue;
         }
+
         let Some(keys) = value.strip_prefix('{').and_then(|v| v.strip_suffix('}')) else {
             return Err(format!("`{key}` needs a place: there is no registry of packages yet"));
         };
@@ -152,6 +169,7 @@ fn dependencies(manifest: &str) -> Result<Vec<(String, Keys)>, String> {
         let keys: Option<Keys> = parts.map(pair).collect();
         all.push((key.into(), keys.ok_or(format!("the line of `{key}` can't be read"))?));
     }
+
     Ok(all)
 }
 
@@ -165,6 +183,7 @@ fn text(value: &str) -> Option<String> {
 /// Where a character is that isn't in a text.
 fn outside(line: &str, wanted: char) -> Vec<usize> {
     let (mut quote, mut found) = (None, Vec::new());
+
     for (i, c) in line.char_indices() {
         match quote {
             Some(q) if q == c => quote = None,
@@ -174,6 +193,7 @@ fn outside(line: &str, wanted: char) -> Vec<usize> {
             None => {}
         }
     }
+
     found
 }
 pub fn without_comment(line: &str) -> &str {
@@ -182,10 +202,12 @@ pub fn without_comment(line: &str) -> &str {
 fn split(list: &str) -> Vec<&str> {
     let mut start = 0;
     let mut parts = Vec::new();
+
     for at in outside(list, ',') {
         parts.push(&list[start..at]);
         start = at + 1;
     }
+
     parts.push(&list[start..]);
     parts
 }
@@ -200,22 +222,29 @@ enum Source {
 fn source(name: &str, keys: &Keys) -> Result<Source, String> {
     let is_allowed = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_';
     let is_word = name.starts_with(|c: char| c.is_ascii_lowercase()) && name.chars().all(is_allowed);
+
     if !is_word || TAKEN.contains(&in_code(name).as_str()) {
         return Err(format!("`{name}` can't be the name of a package"));
     }
+
     let known = ["path", "git", "tag", "branch", "rev"];
+
     if let Some((key, _)) = keys.iter().find(|(k, _)| !known.contains(&k.as_str())) {
         return Err(format!("`{key}` means nothing for `{name}`"));
     }
+
     let get = |key: &str| keys.iter().find(|(k, _)| k == key).map(|(_, value)| value.clone());
     let wanted: Vec<_> = ["tag", "branch", "rev"].iter().filter_map(|k| Some(format!("{k} {}", get(k)?))).collect();
+
     match (get("path"), get("git")) {
         (Some(path), None) if wanted.is_empty() => Ok(Source::Folder(path)),
         (None, Some(url)) if wanted.len() < 2 => {
             let rev = get("rev").filter(|r| r.len() < 7 || !r.chars().all(|c| c.is_ascii_hexdigit()));
+
             if let Some(rev) = rev {
                 return Err(format!("`{rev}` isn't a commit: `rev` takes at least 7 digits of its hash"));
             }
+
             Ok(Source::Git(url, wanted.concat()))
         }
         (None, Some(_)) => Err(format!("`{name}` can have only one of `tag`, `branch` and `rev`")),
@@ -276,11 +305,13 @@ impl Lock {
 
     fn write(&self, file: &str) -> String {
         let mut out = lock_of_cargo(file).to_string();
+
         for l in &self.used {
             let gap = if out.is_empty() { "" } else { "\n" };
             let Locked { git, wanted, rev } = l;
             out.push_str(&format!("{gap}{LOCKED}\ngit = \"{git}\"\nwanted = \"{wanted}\"\nrev = \"{rev}\"\n"));
         }
+
         out
     }
 
@@ -294,14 +325,17 @@ impl Lock {
             (url, rev).hash(&mut hasher);
             folder.join(format!("{name}-{:016x}", hasher.finish()))
         };
+
         let (rev, place) = match known {
             Some(rev) if place(&rev).is_dir() => (rev.clone(), place(&rev)),
             known => {
                 let mut tried = TRIED.lock().unwrap_or_else(|e| e.into_inner());
                 let is_it = |t: &&Tried| t.url == url && t.wanted == wanted && t.at.elapsed().as_secs() < 30;
+
                 if let Some(last) = tried.iter().find(is_it) {
                     return Err(last.problem.clone());
                 }
+
                 let mut failed = |e: String| {
                     let problem = format!("cannot fetch the package `{name}` from `{url}`:\n{e}");
                     let at = Instant::now();
@@ -313,6 +347,7 @@ impl Lock {
                 let found = clone(&part, url, &known.map_or(wanted.to_string(), |rev| format!("rev {rev}")));
                 let done = found.and_then(|rev| {
                     let place = place(&rev);
+
                     match std::fs::rename(&part, &place) {
                         Err(e) if !place.is_dir() => Err(e.to_string()),
                         _ => Ok((rev, place)),
@@ -322,10 +357,13 @@ impl Lock {
                 done.map_err(failed)?
             }
         };
+
         let locked = Locked { git: url.into(), wanted: wanted.into(), rev };
+
         if !self.used.contains(&locked) {
             self.used.push(locked);
         }
+
         Ok(place)
     }
 }
@@ -346,11 +384,14 @@ fn clone(folder: &Path, url: &str, wanted: &str) -> Result<String, String> {
         let mut git = Command::new("git");
         // An editor can't answer a question about a password.
         git.env("GIT_TERMINAL_PROMPT", "0");
+
         for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
             git.env_remove(name);
         }
+
         git.args(["-c", "core.autocrlf=false", "-c", "protocol.ext.allow=never", "-C"]).arg(folder).args(args);
         let out = git.output().map_err(|e| format!("cannot run `git`: {e}"))?;
+
         match out.status.success() {
             true => Ok(String::from_utf8_lossy(&out.stdout).trim().to_string()),
             false => Err(String::from_utf8_lossy(&out.stderr).trim().to_string()),
@@ -358,21 +399,26 @@ fn clone(folder: &Path, url: &str, wanted: &str) -> Result<String, String> {
     };
     git(&["init", "--quiet"])?;
     let (kind, name) = wanted.split_once(' ').unwrap_or(("", ""));
+
     let one = match kind {
         "tag" => format!("refs/tags/{name}"),
         "branch" => format!("refs/heads/{name}"),
         "rev" => name.to_string(),
         _ => "HEAD".to_string(),
     };
+
     let mut commit = "FETCH_HEAD";
+
     if let Err(e) = git(&["fetch", "--quiet", "--depth", "1", "--", url, &one]) {
         if kind != "rev" {
             return Err(e);
         }
+
         // Not every server gives a single commit, or one by a part of its hash.
         git(&["fetch", "--quiet", "--", url, "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"])?;
         commit = name;
     }
+
     let rev = git(&["rev-parse", "--verify", "--quiet", &format!("{commit}^{{commit}}")])
         .map_err(|_| format!("it has no commit `{name}`"))?;
     git(&["checkout", "--quiet", "--detach", &rev])?;
@@ -400,10 +446,12 @@ mod tests {
             ]
         );
         assert!(dependencies("[dependencies]\nshop = \"1\"\n").unwrap_err().contains("registry"));
+
         for wrong in ["{ }", "{ path = \"a\", git = \"b\" }", "{ git = \"b\", rev = \"main\" }", "{ url = \"b\" }"] {
             let found = dependencies(&format!("[dependencies]\nshop = {wrong}\n")).unwrap();
             assert!(source("shop", &found[0].1).is_err(), "{wrong}");
         }
+
         assert!(source("rust", &vec![("path".into(), "a".into())]).is_err());
     }
 

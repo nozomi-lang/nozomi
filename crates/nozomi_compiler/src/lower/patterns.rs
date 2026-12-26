@@ -8,6 +8,7 @@ impl<'a> Lowerer<'a> {
         if matches!(ty, Ty::Ref(t) | Ty::RefMut(t) if matches!(**t, Ty::Ref(_))) {
             self.stored_borrows.insert(p.span.start);
         }
+
         // What a part of the value looks like through the same reference.
         let (base, through): (&Ty, fn(Ty) -> Ty) = match ty {
             Ty::Ref(t) if matches!(**t, Ty::Ref(_)) => return Pat::Deref(false, bx(self.pat(p, t))),
@@ -19,25 +20,33 @@ impl<'a> Lowerer<'a> {
             Ty::RefMut(t) => (t, |t| Ty::RefMut(Box::new(t))),
             t => (t, |t| t),
         };
+
         self.note_borrows(p, ty);
+
         match &p.kind {
             PatKind::Wild | PatKind::Unit => Pat::Wild,
             PatKind::Bind { name, mutable } => {
                 let bound = self.bind(name, *mutable, ty);
+
                 if let Pat::Bind(core, ..) = &bound {
                     self.bound.insert(core.clone(), p.span.start);
+
                     if let Some(from) = &self.from {
                         self.lent_from.insert(p.span.start, from.clone());
                     }
+
                     if self.sees_copies {
                         self.copied_parts.insert(p.span.start);
                     }
+
                     // A loop over a Map gives a key and a `&mut` to its value.
                     let is_entry = matches!(ty, Ty::Tuple(ts) if ts.iter().any(|t| matches!(t, Ty::RefMut(_))));
+
                     if *mutable && !matches!(ty, Ty::RefMut(_)) && !is_entry {
                         self.note_mutable(p, name);
                     }
                 }
+
                 bound
             }
             PatKind::Lit(e) => match &e.kind {
@@ -69,22 +78,29 @@ impl<'a> Lowerer<'a> {
             PatKind::Variant { name, args, record } => {
                 let vs = self.variants(base);
                 let is_struct = matches!(base, Ty::Named(n, _) if self.structs.contains_key(n));
+
                 if let (true, Some((fields, _))) = (is_struct, record) {
                     return self.struct_pat(fields, base, through);
                 }
+
                 let Some(v) = vs.into_iter().find(|v| &v.name == name) else { return Pat::Wild };
+
                 if is_rust(base) {
                     let mut subs = Vec::new();
+
                     for (i, f) in v.fields.iter().enumerate() {
                         let part = match record {
                             Some((fields, _)) => fields.iter().find(|(n, _)| *n == f.name).map(|(_, p)| p),
                             None => args.get(i),
                         };
+
                         let key = format!("{name}.{}", f.name);
                         subs.push(part.map_or(Pat::Wild, |p| self.rust_part(p, base, &key, f, ty, through)));
                     }
+
                     return Pat::Variant(base.clone(), v, subs);
                 }
+
                 let subs = match record {
                     Some((fields, _)) => v
                         .fields
@@ -96,34 +112,42 @@ impl<'a> Lowerer<'a> {
                         .collect(),
                     None => args.iter().zip(&v.fields).map(|(a, f)| self.part(a, f.ty.clone(), through)).collect(),
                 };
+
                 Pat::Variant(base.clone(), v, subs)
             }
             PatKind::Slice { before, rest, after } => {
                 let Ty::Vector(t) = base.clone() else { return Pat::Wild };
+
                 if matches!(ty, Ty::RefMut(_)) {
                     self.unsupported(&p.span, "a slice pattern on a `&mut` borrow");
                 }
+
                 let before = before.iter().map(|i| self.part(i, (*t).clone(), through)).collect();
+
                 let named = match rest {
                     Some(Some(n)) => {
                         if matches!(ty, Ty::Ref(_)) {
                             self.unsupported(&p.span, "a named rest (`rest @ ..`) of a borrowed Vector");
                         }
+
                         Some(bx(self.bind(n, false, base)))
                     }
                     _ => None,
                 };
+
                 let after = after.iter().map(|i| self.part(i, (*t).clone(), through)).collect();
                 Pat::Slice { before, rest: named, open: rest.is_some(), after }
             }
             PatKind::As(inner, name) => {
                 let i = self.pat(inner, ty);
+
                 if !matches!(ty, Ty::Ref(_))
                     && !self.is_copy(ty)
                     && !matches!(inner.kind, PatKind::Wild | PatKind::Lit(_))
                 {
                     self.unsupported(&p.span, "`as` on a value that is moved");
                 }
+
                 let b = self.bind(name, false, ty);
                 Pat::As(bx(i), bx(b))
             }
@@ -132,6 +156,7 @@ impl<'a> Lowerer<'a> {
                 if alts.iter().any(binds_names) {
                     self.unsupported(&p.span, "alternatives that bind names here");
                 }
+
                 self.unsupported(&p.span, "alternatives inside this pattern");
                 Pat::Wild
             }
@@ -156,6 +181,7 @@ impl<'a> Lowerer<'a> {
     pub(super) fn struct_pat(&mut self, fields: &[(String, APat)], base: &Ty, through: fn(Ty) -> Ty) -> Pat {
         let Some(def) = self.variants(base).into_iter().next() else { return Pat::Wild };
         let mut out = Vec::new();
+
         for (n, fp) in fields {
             if let Some(f) = def.fields.iter().find(|f| f.name == *n) {
                 let sub = if is_rust(base) {
@@ -164,9 +190,11 @@ impl<'a> Lowerer<'a> {
                 } else {
                     self.part(fp, f.ty.clone(), through)
                 };
+
                 out.push((f.clone(), sub));
             }
         }
+
         Pat::Struct(base.clone(), out)
     }
     pub(super) fn bind(&mut self, name: &str, mutable: bool, ty: &Ty) -> Pat {
@@ -175,6 +203,7 @@ impl<'a> Lowerer<'a> {
             Ty::Ref(t) if self.is_copy(t) => ((**t).clone(), true),
             t => (t.clone(), false),
         };
+
         let core = self.declare(name, ty.clone(), mutable, None);
         Pat::Bind(core, ty, copy)
     }
@@ -190,6 +219,7 @@ impl<'a> Lowerer<'a> {
 
     pub(super) fn arms(&mut self, subject: Expr, is_copy: bool, arms: &'a [Arm], want: &Ty, span: &Span) -> Expr {
         let mut out = Vec::new();
+
         for arm in arms {
             for p in alternatives(&arm.pat) {
                 let sty = subject.ty.clone();
@@ -199,12 +229,14 @@ impl<'a> Lowerer<'a> {
                             Ty::Ref(_) => sty.clone(),
                             t => t.strip().clone().by_ref(),
                         };
+
                         let pat = l.pat(&p, &by_ref);
                         (pat, l.scalar(g))
                     })
                 });
                 let arm = self.scoped(|l| {
                     l.from = Some(subject.span.clone());
+
                     let pat = match borrow_there(&sty) {
                         // A name for a whole borrow is a copy of it, as in a `let`.
                         Some(borrow) if matches!(p.kind, PatKind::Bind { .. }) => {
@@ -213,12 +245,14 @@ impl<'a> Lowerer<'a> {
                         }
                         _ => l.arm_pat(&p, &sty, is_copy),
                     };
+
                     l.from = None;
                     crate::core::Arm { pat, guard, body: l.tail(&arm.body, want) }
                 });
                 out.push(arm);
             }
         }
+
         ex(Kind::Match(bx(subject), out), want.clone(), span)
     }
 }
@@ -230,6 +264,7 @@ pub(super) fn is_looked_at(written: &ast::Expr, subject: &Expr) -> bool {
         Ty::RefMut(_) => false,
         _ => is_place(subject) || matches!(subject.kind, Kind::Copy(_)),
     };
+
     is_there && !matches!(written.kind, ExprKind::Move(_))
 }
 
@@ -264,6 +299,7 @@ pub(super) fn alternatives(p: &APat) -> Vec<APat> {
         let pats: Vec<APat> = fs.iter().map(|f| f.1.clone()).collect();
         product(&pats).into_iter().map(|row| fs.iter().map(|f| f.0.clone()).zip(row).collect()).collect()
     }
+
     match &p.kind {
         PatKind::Or(ps) => ps.iter().flat_map(alternatives).collect(),
         PatKind::Tuple(ps) => product(ps).into_iter().map(|r| with(PatKind::Tuple(r))).collect(),

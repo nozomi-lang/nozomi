@@ -52,16 +52,20 @@ impl<'a> Lowerer<'a> {
         let future = self.own_as(future, &of);
         let future = self.kept(future, made_after);
         let can_fail = matches!(&of, Ty::Future(t) if matches!(**t, Ty::Result(..)));
+
         let how = match name {
             _ if !can_fail => "tasks.spawn",
             "spawn" => "tasks.spawn_fallible",
             _ => "tasks.spawn_isolated",
         };
+
         let mut args = vec![self.borrow_mut(tasks), future];
+
         if let ("tasks.spawn_isolated", Ty::Future(result)) = (how, &of) {
             let Ty::Result(_, e) = &**result else { unreachable!("it can fail") };
             args.push(self.log_line(e, span));
         }
+
         ex(Kind::Std(how, args), Ty::Unit, span)
     }
 
@@ -79,11 +83,13 @@ impl<'a> Lowerer<'a> {
     /// `within`, `join`, `join_all`, `try_join` and `race`.
     pub(super) fn together(&mut self, name: &str, args: Args<'a>, ty: Ty, span: &Span) -> Expr {
         let mut xs = Vec::new();
+
         for (_, a) in &args {
             let x = self.arg(a, None);
             let of = x.ty.strip().clone();
             xs.push(self.own_as(x, &of));
         }
+
         // What the futures give can hold borrows, which `ty` doesn't have.
         let given: Vec<Ty> =
             xs.iter().filter_map(|x| if let Ty::Future(t) = &x.ty { Some((**t).clone()) } else { None }).collect();
@@ -106,6 +112,7 @@ impl<'a> Lowerer<'a> {
                 ("join_all", given.unwrap_or(ty))
             }
         };
+
         ex(Kind::Std(name, xs), ty, span)
     }
 
@@ -119,8 +126,10 @@ impl<'a> Lowerer<'a> {
             Kind::Vector(_) => is_awaited,
             _ => false,
         };
+
         e.parts(&mut |x| self.settle_futures(x, is_for_await));
         let Ty::Future(result) = &e.ty else { return };
+
         if !is_awaited {
             let future = std::mem::replace(e, unit(&(0..0)));
             *e = self.kept(future, None);
@@ -133,15 +142,18 @@ impl<'a> Lowerer<'a> {
     /// that nothing else has, and the variables that were `made_after` this one.
     pub(super) fn kept(&mut self, mut x: Expr, made_after: Option<usize>) -> Expr {
         let span = x.span.clone();
+
         if let Kind::Call(_, xs) = &mut x.kind {
             xs.iter_mut().for_each(written_borrow);
         }
+
         let taken: Vec<bool> = match (&x.kind, &x.ty) {
             (Kind::Call(_, xs), Ty::Future(result)) => {
                 (0..xs.len()).map(|i| self.is_taken(xs, i, result, made_after)).collect()
             }
             _ => vec![],
         };
+
         match &mut x.kind {
             Kind::Block(_, Some(last)) => {
                 let future = std::mem::replace(last, bx(unit(&span)));
@@ -153,20 +165,24 @@ impl<'a> Lowerer<'a> {
                     let part = std::mem::replace(x, unit(&span));
                     *x = if matches!(part.ty, Ty::Future(_)) { self.kept(part, made_after) } else { part };
                 }
+
                 x
             }
             Kind::Call(_, xs) if taken.contains(&true) => {
                 let lasts = matches!(&x.ty, Ty::Future(t) if self.holds(t));
                 let mut values = Vec::new();
+
                 for (x, is_taken) in xs.iter_mut().zip(taken) {
                     let given = std::mem::replace(x, unit(&span));
                     let name = self.fresh("kept");
                     let (at, ty) = (given.span.clone(), given.ty.clone());
+
                     if !is_taken {
                         *x = ex(Kind::Move(bx(ex(Kind::Local(name.clone()), ty.clone(), &at))), ty, &at);
                         values.push((name, given));
                         continue;
                     }
+
                     let Kind::Ref(value) = given.kind else { unreachable!("checked by `is_taken`") };
                     let of = value.ty.clone();
                     let local = ex(Kind::Local(name.clone()), of.clone(), &at);
@@ -181,6 +197,7 @@ impl<'a> Lowerer<'a> {
                         }
                     };
                 }
+
                 let ty = x.ty.clone();
                 ex(Kind::Keeping(values, bx(x)), ty, &span)
             }
@@ -199,11 +216,13 @@ impl<'a> Lowerer<'a> {
         values: &mut Vec<(String, Expr)>,
     ) -> Expr {
         let (at, of) = (part.span.clone(), part.ty.clone());
+
         if !is_part_of_taken(&part, made_after) {
             values.push((name, part));
             let how = if lasts { "vector.lent_header" } else { "vector.header" };
             return ex(Kind::Std(how, vec![local]), of.by_ref(), &at);
         }
+
         let Kind::Std(how, mut xs) = part.kind else { unreachable!("a part") };
         let (places, vector) = (xs.remove(1), xs.remove(0));
         let Kind::Ref(vector) = vector.kind else { unreachable!("checked by `is_part_of_taken`") };
@@ -227,6 +246,7 @@ impl<'a> Lowerer<'a> {
     /// borrows the value would lose it.
     fn is_taken(&mut self, xs: &[Expr], i: usize, result: &Ty, made_after: Option<usize>) -> bool {
         let Kind::Ref(value) = &xs[i].kind else { return false };
+
         match &value.kind {
             Kind::Str(_) => false,
             _ if matches!(value.ty, Ty::Fn(..)) => false,
@@ -246,6 +266,7 @@ fn is_together(std: &str) -> bool {
 /// `f &x` is `f x`: both lend `x` itself.
 fn written_borrow(x: &mut Expr) {
     let Kind::Ref(value) = &mut x.kind else { return };
+
     if let Kind::Deref(again) = &mut value.kind {
         if let Kind::Ref(place) = &mut again.kind {
             *value = std::mem::replace(place, bx(unit(&x.span)));

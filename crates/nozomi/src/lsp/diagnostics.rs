@@ -19,27 +19,34 @@ const UNNECESSARY_CODES: &[&str] =
 /// an empty list when they have no diagnostics, so stale diagnostics get cleared.
 pub fn collect(analysis: &Analysis, std_cache: &StdCache, encoding: PositionEncoding) -> HashMap<String, Vec<Json>> {
     let mut by_uri: HashMap<String, Vec<Json>> = HashMap::new();
+
     for (path, _, _) in analysis.sources.files() {
         if !StdCache::is_std_compiler_path(path) {
             let uri = path_to_uri(&std_cache.resolve_path(path));
             by_uri.entry(uri).or_default();
         }
     }
+
     let mut push = |e: &CheckError, severity: i64| {
         let (path, _, _) = analysis.sources.locate(&e.span);
+
         if StdCache::is_std_compiler_path(path) {
             return;
         }
+
         let uri = path_to_uri(&std_cache.resolve_path(path));
         let diag = diagnostic_json(&analysis.sources, e, severity, std_cache, encoding);
         by_uri.entry(uri).or_default().push(diag);
     };
+
     for e in &analysis.errors {
         push(e, SEVERITY_ERROR);
     }
+
     for w in &analysis.warnings {
         push(w, SEVERITY_WARNING);
     }
+
     by_uri
 }
 
@@ -62,13 +69,16 @@ pub fn diagnostic_json(
 ) -> Json {
     let (path, range) = diagnostic_range(sources, &e.span, encoding);
     let uri = path_to_uri(&std_cache.resolve_path(&path));
+
     let message = match &e.label {
         Some(label) if !label.is_empty() && !e.message.contains(label.as_str()) => {
             format!("{}: {label}", e.message)
         }
         _ => e.message.clone(),
     };
+
     let mut related = Vec::new();
+
     for (note_span, note_msg) in &e.notes {
         let (note_path, note_range) = diagnostic_range(sources, note_span, encoding);
         let note_uri = path_to_uri(&std_cache.resolve_path(&note_path));
@@ -80,12 +90,14 @@ pub fn diagnostic_json(
             ("message".into(), Json::Str(note_msg.clone())),
         ]));
     }
+
     if let Some(help) = &e.help {
         related.push(Json::Object(vec![
             ("location".into(), Json::Object(vec![("uri".into(), Json::Str(uri)), ("range".into(), range.to_json())])),
             ("message".into(), Json::Str(format!("help: {help}"))),
         ]));
     }
+
     let mut fields = vec![
         ("range".into(), range.to_json()),
         ("severity".into(), Json::Int(severity)),
@@ -93,11 +105,14 @@ pub fn diagnostic_json(
         ("source".into(), Json::Str("nozomi".into())),
         ("message".into(), Json::Str(message)),
     ];
+
     if !related.is_empty() {
         fields.push(("relatedInformation".into(), Json::Array(related)));
     }
+
     if severity == SEVERITY_WARNING && UNNECESSARY_CODES.contains(&e.code) {
         fields.push(("tags".into(), Json::Array(vec![Json::Int(1)])));
     }
+
     Json::Object(fields)
 }

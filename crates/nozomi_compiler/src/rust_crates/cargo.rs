@@ -90,30 +90,38 @@ impl Package {
         let metadata = package.dir.join("metadata.json");
         // A crate in a folder may have changed: only Cargo can tell.
         let fresh = !local && std::fs::read_to_string(&done).is_ok_and(|s| s == stamp(locked));
+
         if !fresh {
             let write = |name: &str, text: &str| {
                 std::fs::write(package.dir.join(name), text)
                     .map_err(|e| format!("cannot write to `{}`: {e}", package.dir.display()))
             };
+
             if std::fs::read_to_string(package.dir.join("Cargo.toml")).ok().as_deref() != Some(&cargo) {
                 write("Cargo.toml", &cargo)?;
             }
+
             if !package.dir.join("lib.rs").exists() {
                 write("lib.rs", "")?;
             }
+
             if !locked.is_empty() {
                 write("Cargo.lock", &locked)?;
             }
+
             write("build.json", &package.cargo(&["build", "--release", "--message-format=json-render-diagnostics"])?)?;
             write("metadata.json", &package.cargo(&["metadata", "--format-version", "1"])?)?;
             let locked = std::fs::read_to_string(package.dir.join("Cargo.lock")).unwrap_or_default();
             let whole = std::fs::read_to_string(&lock).unwrap_or_default();
+
             if lock_of_cargo(&whole) != locked {
                 let both = with_cargo(&whole, &locked);
                 std::fs::write(&lock, both).map_err(|e| format!("cannot write `{}`: {e}", lock.display()))?;
             }
+
             write("built.txt", &stamp(&locked))?;
         }
+
         let read = |path: &Path| std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()));
         package.read_metadata(&read(&metadata)?).ok_or("cannot read what `cargo metadata` says")?;
         package.read_build(&read(&built)?);
@@ -132,11 +140,14 @@ impl Package {
         let nodes = resolve.get("nodes")?.items();
         let root = resolve.get("root")?.str()?;
         let node = nodes.iter().find(|n| n.get("id").and_then(Json::str) == Some(root))?;
+
         for dep in node.get("deps")?.items() {
             self.ids.push((dep.get("name")?.str()?.to_string(), dep.get("pkg")?.str()?.to_string()));
         }
+
         // The crates those use, for the docs of a trait that comes from one.
         let mut with_macros = Vec::new();
+
         for p in data.get("packages")?.items() {
             let is = |t: &Json, kind: &str| {
                 t.get("kind").is_some_and(|k| k.items().iter().any(|k| k.str().is_some_and(|k| k.contains(kind))))
@@ -144,20 +155,25 @@ impl Package {
             let library = p.get("targets")?.items().iter().find(|t| is(t, "lib") || is(t, "proc-macro"));
             let Some(name) = library.and_then(|t| t.get("name")).and_then(Json::str) else { continue };
             let name = name.replace('-', "_");
+
             if library.is_some_and(|t| is(t, "proc-macro")) {
                 with_macros.push(p.get("id")?.str()?.to_string());
             }
+
             self.own_names.insert(p.get("id")?.str()?.to_string(), name.clone());
+
             if !self.ids.iter().any(|(n, _)| *n == name) {
                 self.ids.push((name, p.get("id")?.str()?.to_string()));
             }
         }
+
         for n in nodes {
             let used = n.get("deps")?.items().iter().filter_map(|d| d.get("pkg")?.str());
             let used = used.filter(|id| with_macros.iter().any(|m| m == id));
             let used = used.filter_map(|id| self.own_names.get(id).cloned()).collect();
             self.macros.insert(n.get("id")?.str()?.to_string(), used);
         }
+
         self.libraries.crates = node
             .get("deps")?
             .items()
@@ -175,17 +191,21 @@ impl Package {
                 let items = message.get(key).map(|x| x.items()).unwrap_or_default();
                 items.iter().filter_map(|x| x.str().map(String::from)).collect()
             };
+
             match message.get("reason").and_then(Json::str) {
                 Some("compiler-artifact") => {
                     // Build scripts and macros run while compiling, and have
                     // builds of their own crates.
                     let level = message.get("profile").and_then(|p| p.get("opt_level")).and_then(Json::str);
                     let id = message.get("package_id").and_then(Json::str).unwrap_or_default();
+
                     for file in list("filenames").into_iter().map(PathBuf::from) {
                         let folder = file.parent().unwrap_or(Path::new("")).to_path_buf();
+
                         if !self.libraries.folders.contains(&folder) {
                             self.libraries.folders.push(folder);
                         }
+
                         if level == Some("3") && file.extension().is_some_and(|e| e == "rlib") {
                             for (name, path) in &mut self.libraries.crates {
                                 if self.ids.iter().any(|(n, i)| n == name && i == id) {
@@ -202,6 +222,7 @@ impl Package {
                 _ => {}
             }
         }
+
         // A crate of macros has no `.rlib`.
         self.libraries.crates.retain(|(_, path)| path.as_os_str() != "");
     }
@@ -226,11 +247,13 @@ impl Package {
         let stamp = self.dir.join("docs").join(format!("{name}.txt"));
         let rust = rust()?;
         let built = format!("{}\n{id}\n{}", rust.version, self.stamp());
+
         if !local && std::fs::read_to_string(&stamp).is_ok_and(|s| s == built) {
             if let Ok(text) = std::fs::read_to_string(&kept) {
                 return Ok(text);
             }
         }
+
         let out = rust
             .cargo()
             .args(["rustdoc", "--quiet", "--lib", "--target-dir", "target/docs", "-p", id])
@@ -263,21 +286,27 @@ pub fn std_docs(name: &str) -> Result<String, String> {
     let version: String = rust.version.chars().map(|c| if c.is_alphanumeric() || c == '.' { c } else { '-' }).collect();
     let dir = cache().join(version);
     let kept = dir.join(format!("{name}.json"));
+
     if let Ok(text) = std::fs::read_to_string(&kept) {
         return Ok(text);
     }
+
     // Serialize in-process builds so parallel callers don't race on `work` or
     // run `rustdoc` on the same library at once.
     static BUILDING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
+
     if let Ok(text) = std::fs::read_to_string(&kept) {
         return Ok(text);
     }
+
     let sysroot = PathBuf::from(output(rust.rustc().args(["--print", "sysroot"]).output())?.trim());
     let source = sysroot.join("lib/rustlib/src/rust/library").join(name).join("src/lib.rs");
+
     if !source.is_file() {
         return Err("Rust's own library isn't here: add its source with `rustup component add rust-src`".into());
     }
+
     let host = output(rust.rustc().args(["--print", "host-tuple"]).output())?;
     let libraries = sysroot.join("lib/rustlib").join(host.trim()).join("lib");
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -301,11 +330,13 @@ pub fn std_docs(name: &str) -> Result<String, String> {
             let Some(krate) = file_name.strip_prefix("lib").and_then(|n| n.split_once('-')).map(|n| n.0) else {
                 continue;
             };
+
             if file_name.ends_with(".rmeta") && !matches!(krate, "std" | "test") {
                 rustdoc.arg("--extern").arg(format!("{krate}={}", file.display()));
             }
         }
     }
+
     output(rustdoc.arg(&source).output())?;
     let file = work.join(format!("{name}.json"));
     let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
@@ -320,6 +351,7 @@ pub fn std_docs(name: &str) -> Result<String, String> {
 /// Where this computer keeps what programs can make again.
 pub fn cache() -> PathBuf {
     let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
+
     let found = if cfg!(target_os = "macos") {
         var("HOME").map(|h| h.join("Library/Caches"))
     } else if cfg!(windows) {
@@ -327,15 +359,18 @@ pub fn cache() -> PathBuf {
     } else {
         var("XDG_CACHE_HOME").or_else(|| var("HOME").map(|h| h.join(".cache")))
     };
+
     found.unwrap_or_else(std::env::temp_dir).join("nozomi")
 }
 
 /// What a command printed, or why it failed.
 fn output(out: std::io::Result<Output>) -> Result<String, String> {
     let out = out.map_err(|e| format!("cannot run `cargo`, which Rust crates need: {e}"))?;
+
     if out.status.success() {
         return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
     }
+
     let text = String::from_utf8_lossy(&out.stderr).into_owned();
     let start = text.find("error").unwrap_or(0);
     Err(text[start..].trim().to_string())
@@ -354,9 +389,11 @@ fn rust_table(text: &str, root: &Path, others: &[(PathBuf, String)]) -> Result<(
     let (own, mut local) = crates_of(text, root);
     // Each crate, and the package that lists it.
     let mut all: Vec<(Listed, Option<&Path>)> = own.into_iter().map(|c| (c, None)).collect();
+
     for (folder, text) in others {
         let (crates, is_local) = crates_of(text, folder);
         local |= is_local;
+
         for c in crates {
             match all.iter().find(|(other, _)| other.name == c.name) {
                 // The program decides for all of them.
@@ -375,6 +412,7 @@ fn rust_table(text: &str, root: &Path, others: &[(PathBuf, String)]) -> Result<(
             }
         }
     }
+
     // What is on one line belongs to the table above it.
     all.sort_by_key(|(c, _)| c.is_table);
     let lines = all.iter().flat_map(|(c, _)| &c.lines).map(|line| format!("{line}\n"));
@@ -392,21 +430,27 @@ struct Listed {
 fn crates_of(text: &str, root: &Path) -> (Vec<Listed>, bool) {
     let mut all: Vec<Listed> = Vec::new();
     let (mut inside, mut local, mut open) = (false, false, 0);
+
     for line in text.lines() {
         let line = without_comment(line).trim_end();
         let bare = line.trim();
+
         if bare.starts_with('[') && open == 0 {
             let header = bare.trim_start_matches('[').split(']').next().unwrap_or("").trim();
             inside = header == "rust" || header.starts_with("rust.");
+
             if let Some(name) = header.strip_prefix("rust.") {
                 let lines = vec![format!("[dependencies.{name}]")];
                 all.push(Listed { name: name.trim_matches('"').into(), is_table: true, lines });
             }
+
             continue;
         }
+
         if !inside || bare.is_empty() {
             continue;
         }
+
         // A folder is given from where `package.toml` is.
         let line = match path_value(line) {
             Some(at) => {
@@ -415,13 +459,16 @@ fn crates_of(text: &str, root: &Path) -> (Vec<Listed>, bool) {
             }
             None => line.to_string(),
         };
+
         let count = |c: char| line.matches(c).count() as isize;
         let is_more = open > 0 || all.last().is_some_and(|c| c.is_table);
         open += count('[') + count('{') - count(']') - count('}');
+
         match all.last_mut().filter(|_| is_more) {
             Some(c) => c.lines.push(line),
             None => {
                 let name = line.split(['=', '.']).next().unwrap_or("").trim().trim_matches('"').to_string();
+
                 match all.iter_mut().find(|c| c.name == name) {
                     // `regex.version = "1"`, and then another of its keys.
                     Some(c) => c.lines.push(line),
@@ -430,6 +477,7 @@ fn crates_of(text: &str, root: &Path) -> (Vec<Listed>, bool) {
             }
         }
     }
+
     (all, local)
 }
 
@@ -444,6 +492,7 @@ fn path_value(line: &str) -> Option<std::ops::Range<usize>> {
         let start = line.len() - value.len();
         return Some(start..start + value.find(quote)?);
     }
+
     None
 }
 

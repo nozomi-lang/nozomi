@@ -30,6 +30,7 @@ const DEEP: usize = 3;
 
 pub fn prove(program: &mut Program) {
     let empty: HashSet<Ty> = program.types.iter().filter(|t| is_empty(t)).map(|t| t.ty.clone()).collect();
+
     for f in &mut program.fns {
         let mut names = Names::default();
         names.read(&mut f.body, false);
@@ -57,11 +58,13 @@ fn is_empty(t: &TypeDef) -> bool {
 fn range_of(ty: &Ty) -> Option<Range> {
     let Ty::Int(name) = ty.strip() else { return None };
     debug_assert!(INTS.contains(name));
+
     let bits: u32 = match name.trim_start_matches(['i', 'u']) {
         "size" => 64,
         "128" => return None,
         n => n.parse().ok()?,
     };
+
     let half = 1i128 << (bits - 1);
     Some(if name.starts_with('i') { (-half, half - 1) } else { (0, half * 2 - 1) })
 }
@@ -77,6 +80,7 @@ fn arith(op: BinOp, a: Range, b: Range) -> Option<Range> {
         let all = [f(a.0, b.0)?, f(a.0, b.1)?, f(a.1, b.0)?, f(a.1, b.1)?];
         Some((*all.iter().min()?, *all.iter().max()?))
     };
+
     match op {
         Add | WrapAdd => of_ends(i128::checked_add),
         Sub | WrapSub => of_ends(i128::checked_sub),
@@ -141,14 +145,17 @@ impl Names {
     fn read(&mut self, e: &mut Expr, in_closure: bool) {
         let mut change = |place: &Expr, is_shared: bool| {
             let mut root = place;
+
             while let Kind::Index(base, _) | Kind::Field(base, _) = &root.kind {
                 root = base;
             }
+
             if let Kind::Local(name) = &root.kind {
                 let names = if is_shared { &mut self.shared } else { &mut self.assigned };
                 names.insert(name.clone());
             }
         };
+
         match &e.kind {
             Kind::RefMut(place) => change(place, true),
             Kind::Block(stmts, _) => {
@@ -160,6 +167,7 @@ impl Names {
             }
             _ => {}
         }
+
         let in_closure = in_closure || matches!(e.kind, Kind::Closure { .. } | Kind::Scope(..));
         e.parts(&mut |x| self.read(x, in_closure));
     }
@@ -188,6 +196,7 @@ impl Prover<'_> {
     /// Go through `e`, and find what it can be when it is a whole number.
     fn value(&mut self, e: &mut Expr, st: &mut State) -> Option<Range> {
         let any = range_of(&e.ty);
+
         let found = match &mut e.kind {
             Kind::Int(n) => n.to_string().parse().ok().map(|n| (n, n)),
             Kind::Local(name) => st.ranges.get(name).copied(),
@@ -214,11 +223,13 @@ impl Prover<'_> {
             Kind::Call(..) => {
                 self.operands(e, st);
                 let Kind::Call(name, xs) = &e.kind else { unreachable!() };
+
                 let has_length = match name.as_str() {
                     "string_len" | "map_len" => true,
                     "vector_len" => self.takes_memory(xs[0].ty.strip()),
                     _ => false,
                 };
+
                 has_length.then_some((0, LONGEST))
             }
             Kind::And(a, b) => {
@@ -246,19 +257,23 @@ impl Prover<'_> {
                 let a = self.value(then, st);
                 self.learn(test, false, &mut otherwise);
                 let b = other.as_mut().and_then(|x| self.value(x, &mut otherwise));
+
                 let found = match (st.is_over, otherwise.is_over) {
                     (true, _) => b,
                     (_, true) => a,
                     _ => a.zip(b).map(|(a, b)| (a.0.min(b.0), a.1.max(b.1))),
                 };
+
                 st.join(otherwise);
                 found
             }
             Kind::Match(subject, arms) => {
                 self.value(subject, st);
                 let mut after = State { is_over: true, ..State::default() };
+
                 for arm in arms {
                     let mut inside = st.clone();
+
                     if let Some((pat, guard)) = &mut arm.guard {
                         bind(pat, &mut inside);
                         self.value(guard, &mut inside);
@@ -266,10 +281,12 @@ impl Prover<'_> {
                         // after a pattern that doesn't match.
                         st.join(inside.clone());
                     }
+
                     bind(&arm.pat, &mut inside);
                     self.value(&mut arm.body, &mut inside);
                     after.join(inside);
                 }
+
                 *st = after;
                 None
             }
@@ -297,9 +314,11 @@ impl Prover<'_> {
             }
             Kind::Return(x) => {
                 self.value(x, st);
+
                 if let Some(returns) = &mut self.returns {
                     returns.push(st.clone());
                 }
+
                 st.over()
             }
             Kind::Break => {
@@ -315,6 +334,7 @@ impl Prover<'_> {
                 None
             }
         };
+
         // What doesn't fit has stopped the program.
         let any = any?;
         Some(found.map_or(any, |r| (r.0.clamp(any.0, any.1), r.1.clamp(any.0, any.1))))
@@ -327,13 +347,16 @@ impl Prover<'_> {
         let (mut count, mut changed) = (0, Names::default());
         e.parts(&mut |x| {
             count += 1;
+
             if !self.names.assigned.is_empty() {
                 changed.read(x, false);
             }
         });
+
         if count < 2 {
             changed.assigned.clear();
         }
+
         e.parts(&mut |x| {
             st.forget(&changed.assigned);
             self.value(x, st);
@@ -351,6 +374,7 @@ impl Prover<'_> {
 
     fn takes_memory(&self, of: &Ty) -> bool {
         let Ty::Vector(item) = of else { return false };
+
         match &**item {
             // A Rust type may be empty too.
             Ty::Named(name, _) => !name.starts_with("Rust.") && !self.empty.contains(item),
@@ -363,22 +387,27 @@ impl Prover<'_> {
         match s {
             Stmt::Let { pat, value, else_ } => {
                 let found = self.value(value, st);
+
                 if let Some(e) = else_ {
                     self.value(e, &mut st.clone());
                 }
+
                 bind(pat, st);
+
                 if let Pat::Bind(name, Ty::Int(_), _) = pat {
                     for upper in [false, true] {
                         if let Some(bound) = self.offset(value, upper) {
                             self.offsets.insert((name.clone(), upper), bound);
                         }
                     }
+
                     self.set(name, found, st);
                 }
             }
             Stmt::Assign(place, value) => {
                 let found = self.value(value, st);
                 self.value(place, st);
+
                 if let (Kind::Local(name), Ty::Int(_)) = (&place.kind, &place.ty) {
                     self.set(name, found, st);
                     self.added.insert(name.clone(), None);
@@ -389,13 +418,16 @@ impl Prover<'_> {
                 let before = self.value(place, st);
                 let found = before.zip(by).and_then(|(a, b)| arith(*op, a, b));
                 let found = self.settle(*op, found, range_of(&place.ty), fits);
+
                 if let (Kind::Local(name), Ty::Int(_)) = (&place.kind, &place.ty) {
                     self.set(name, found, st);
+
                     let by = match op {
                         BinOp::Add => by,
                         BinOp::Sub => by.map(|by| (-by.1, -by.0)),
                         _ => None,
                     };
+
                     self.add(name, by);
                 }
             }
@@ -436,6 +468,7 @@ impl Prover<'_> {
             Kind::Int(n) => n.to_string().parse::<i128>().ok(),
             _ => None,
         };
+
         match &e.kind {
             Kind::Local(x) if !self.names.assigned.contains(x) && !self.names.shared.contains(x) => {
                 Some(self.offsets.get(&(x.clone(), upper)).cloned().unwrap_or((x.clone(), 0)))
@@ -481,14 +514,17 @@ impl Prover<'_> {
                 (None, None)
             }
         };
+
         let mut changed = Names::default();
         changed.read(body, false);
         self.repeat(st, changed.assigned, times, &mut |p, st| {
             let done = st.clone();
             bind(pat, st);
+
             if let Pat::Bind(name, Ty::Int(_), _) = pat {
                 p.set(name, item, st);
             }
+
             p.value(body, st);
             done
         });
@@ -513,22 +549,27 @@ impl Prover<'_> {
         let mut known = st.clone();
         known.join(end);
         let total = |by: Option<Range>| by.zip(times).and_then(|(by, times)| arith(BinOp::Mul, by, (times, times)));
+
         for name in &changed {
             let by = self.added.get(name).copied().flatten();
+
             if let (Some(first), Some(by)) = (st.ranges.get(name), total(by)) {
                 let Some(all) = arith(BinOp::Add, *first, by) else { continue };
                 let now = known.ranges.get(name).unwrap_or(&all);
                 known.ranges.insert(name.clone(), (now.0.max(all.0), now.1.min(all.1)));
             }
         }
+
         if self.loops.len() < DEEP && known.ranges.len() > start.ranges.len() {
             self.added.clear();
             // The second reading finds the same ones, and knows more.
             self.returns.iter_mut().for_each(|all| all.truncate(returned));
             after = self.round(&known, round).1;
         }
+
         *st = after;
         let added = std::mem::replace(&mut self.added, around);
+
         for (name, by) in added {
             let by = if by == Some((0, 0)) { by } else { total(by) };
             self.add(&name, by);
@@ -550,6 +591,7 @@ impl Prover<'_> {
     fn learn(&self, test: &mut Expr, is_true: bool, st: &mut State) {
         let mut changed = Names::default();
         changed.read(test, false);
+
         if changed.assigned.is_empty() {
             self.learn_from(test, is_true, st);
         }
@@ -557,6 +599,7 @@ impl Prover<'_> {
 
     fn learn_from(&self, test: &Expr, is_true: bool, st: &mut State) {
         use BinOp::*;
+
         match &test.kind {
             Kind::Bool(b) => st.is_over |= *b != is_true,
             Kind::Not(x) => self.learn_from(x, !is_true, st),
@@ -570,6 +613,7 @@ impl Prover<'_> {
             }
             Kind::Compare(op, a, b) => {
                 let (Some(ra), Some(rb)) = (self.known(a, st), self.known(b, st)) else { return };
+
                 let op = match (op, is_true) {
                     (Lt, true) | (Ge, false) => Lt,
                     (Le, true) | (Gt, false) => Le,
@@ -578,8 +622,10 @@ impl Prover<'_> {
                     (Eq, true) | (Ne, false) => Eq,
                     _ => return,
                 };
+
                 let least = |r: Range, more: i128| (r.0 + more, i128::MAX);
                 let most = |r: Range, less: i128| (i128::MIN, r.1 - less);
+
                 let (for_a, for_b) = match op {
                     Lt => (most(rb, 1), least(ra, 1)),
                     Le => (most(rb, 0), least(ra, 0)),
@@ -587,6 +633,7 @@ impl Prover<'_> {
                     Ge => (least(rb, 0), most(ra, 0)),
                     _ => (rb, ra),
                 };
+
                 self.limit(a, for_a, st);
                 self.limit(b, for_b, st);
             }
@@ -601,6 +648,7 @@ impl Prover<'_> {
             Kind::Local(name) if matches!(e.ty, Ty::Int(_)) => {
                 let Some(now) = self.known(e, st) else { return };
                 let both = (now.0.max(to.0), now.1.min(to.1));
+
                 if both.0 <= both.1 {
                     self.set(name, Some(both), st);
                 }
@@ -609,6 +657,7 @@ impl Prover<'_> {
                 let (Some(ra), Some(rb)) = (self.known(a, st), self.known(b, st)) else { return };
                 let minus = |x: Range, y: Range| (x.0.saturating_sub(y.1), x.1.saturating_sub(y.0));
                 let plus = |x: Range, y: Range| (x.0.saturating_add(y.0), x.1.saturating_add(y.1));
+
                 if *op == BinOp::Add {
                     self.limit(a, minus(to, rb), st);
                     self.limit(b, minus(to, ra), st);
@@ -624,6 +673,7 @@ impl Prover<'_> {
     /// As `value`, for an expression that it went through already.
     fn known(&self, e: &Expr, st: &State) -> Option<Range> {
         let any = range_of(&e.ty)?;
+
         let found = match &e.kind {
             Kind::Int(n) => n.to_string().parse().ok().map(|n| (n, n)),
             Kind::Local(name) => st.ranges.get(name).copied(),
@@ -637,6 +687,7 @@ impl Prover<'_> {
             Kind::Call(name, xs) if name == "vector_len" && self.takes_memory(xs[0].ty.strip()) => Some((0, LONGEST)),
             _ => None,
         };
+
         Some(found.map_or(any, |r| (r.0.clamp(any.0, any.1), r.1.clamp(any.0, any.1))))
     }
 }

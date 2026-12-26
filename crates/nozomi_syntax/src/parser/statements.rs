@@ -9,8 +9,10 @@ use crate::tree::NodeKind;
 impl Parser<'_> {
     pub(super) fn statements_until_end(&mut self) -> Vec<Stmt> {
         let mut out = Vec::new();
+
         loop {
             self.skip_newlines();
+
             match self.kind() {
                 K::Eof => break,
                 K::Dedent => {
@@ -28,8 +30,10 @@ impl Parser<'_> {
                 }
                 _ => {}
             }
+
             self.statement_into(&mut out);
         }
+
         out
     }
 
@@ -44,6 +48,7 @@ impl Parser<'_> {
     /// Skip to the end of the block that this is in, over the blocks in it.
     fn skip_block(&mut self) {
         let mut depth = 1;
+
         while depth > 0 && self.kind() != K::Eof {
             match self.bump().kind {
                 K::Indent => depth += 1,
@@ -55,8 +60,10 @@ impl Parser<'_> {
 
     fn block_statements(&mut self) -> Vec<Stmt> {
         let mut out = Vec::new();
+
         loop {
             self.skip_newlines();
+
             match self.kind() {
                 K::Eof => break,
                 K::Dedent => {
@@ -72,13 +79,16 @@ impl Parser<'_> {
                 }
                 _ => {}
             }
+
             self.statement_into(&mut out);
         }
+
         out
     }
 
     pub(super) fn statement_into(&mut self, out: &mut Vec<Stmt>) {
         let (before, start) = (self.pos, self.peek().span.start);
+
         match self.statement() {
             Ok(mut stmt) => {
                 match &mut stmt {
@@ -86,20 +96,25 @@ impl Parser<'_> {
                     Stmt::Enum(d) => self.type_attributes(out, &mut d.attributes),
                     _ => {}
                 }
+
                 if self.at_kw(Keyword::If) {
                     self.if_after(start, &stmt);
                 }
+
                 if self.assign_op().is_some() {
                     let help = "put it on a line of its own, below the `=` or `->`";
                     self.mistake(self.peek().span.clone(), "a change can't be the value of something", help, vec![]);
                     self.rest_of_line();
                 }
+
                 if self.at_ident_text("as") {
                     let help = "`u64.from n` for a type that holds every `n`, and `u8.try_from n` gives a Result";
                     self.mistake(self.peek().span.clone(), "numbers aren't converted with `as`", help, Vec::new());
                     self.skip_line();
                 }
+
                 out.push(stmt);
+
                 if !self.at_line_end() {
                     let _ = self.error_here("expected the end of the line");
                     self.rest_of_line();
@@ -107,6 +122,7 @@ impl Parser<'_> {
             }
             Err(()) => self.skip_line(),
         }
+
         if self.pos == before {
             self.bump();
         }
@@ -118,10 +134,12 @@ impl Parser<'_> {
         let word = self.bump().span;
         let Ok(cond) = self.expr() else { return };
         let mut edits = Vec::new();
+
         if matches!(stmt, Stmt::Expr(_) | Stmt::Assign { .. }) {
             edits.push((start..start, format!("if {} then ", &self.src[cond.span.clone()])));
             edits.push((end..cond.span.end, String::new()));
         }
+
         let message = "only `return`, `fail`, `break` and `continue` can have an `if` behind them";
         self.mistake(word, message, "write `if … then …`", edits);
     }
@@ -148,17 +166,21 @@ impl Parser<'_> {
     /// what it looks like, so that the formatter can still space it.
     pub(super) fn rest_of_line(&mut self) {
         let errors = self.errors.len();
+
         while !self.at_line_end() {
             let before = self.pos;
+
             if self.assign_op().is_some() {
                 let _ = self.assignment();
             } else if self.statement().is_err() {
                 self.skip_line();
             }
+
             if self.pos == before {
                 break;
             }
         }
+
         self.errors.truncate(errors);
         self.skip_line();
     }
@@ -187,6 +209,7 @@ impl Parser<'_> {
     pub(super) fn statement(&mut self) -> PResult<Stmt> {
         let start = self.peek().span.start;
         self.statement_at = self.pos;
+
         match self.kind() {
             K::P(Punct::Hash) => {
                 // `#[attr]` on its own line: kept as a declaration.
@@ -198,9 +221,11 @@ impl Parser<'_> {
                     p.bump();
                     p.node(NodeKind::Path, |p| {
                         let mut path = vec![p.ident()?];
+
                         while p.eat_p(Punct::Dot) {
                             path.push(p.ident()?);
                         }
+
                         Ok(path)
                     })
                 })?;
@@ -214,11 +239,13 @@ impl Parser<'_> {
             K::Kw(Keyword::Unsafe) if matches!(self.peek_at(1).kind, K::Kw(Keyword::Let) | K::Kw(Keyword::Val)) => {
                 self.bump();
                 let mut stmt = self.statement()?;
+
                 match &mut stmt {
                     Stmt::Fns { fns, .. } => fns.iter_mut().for_each(|f| f.is_unsafe = true),
                     Stmt::Val(v) => v.is_unsafe = true,
                     _ => self.error_here("only a function can be `unsafe`: put `unsafe` before the expression")?,
                 }
+
                 Ok(stmt)
             }
             K::Kw(Keyword::Val) => Ok(self.node(NodeKind::ValLine, |p| p.val_or_skip(start, false))),
@@ -228,9 +255,11 @@ impl Parser<'_> {
                     p.bump();
                     p.val_or_skip(start, default)
                 });
+
                 if let Stmt::Val(v) = &mut line {
                     v.in_package = !default;
                 }
+
                 Ok(line)
             }
             K::Kw(Keyword::Type) => self.node(NodeKind::TypeAlias, |p| p.type_item(start)),
@@ -265,15 +294,19 @@ impl Parser<'_> {
             K::Ident if self.text() == "next" && self.peek_at(1).kind == K::Kw(Keyword::If) => self.jump(),
             _ => {
                 let target = self.expr()?;
+
                 if let Some(op) = self.assign_op() {
                     let value = self.assignment()?;
+
                     if op.is_none() && matches!(&target.kind, ExprKind::Name(n) if n == "_") {
                         // `_ = queue.pop` throws a result away.
                         let pat = Pat { kind: PatKind::Wild, span: target.span };
                         return Ok(Stmt::Let { pat, ty: None, value, else_: None, span: self.span_from(start) });
                     }
+
                     return Ok(Stmt::Assign { target, op, value, span: self.span_from(start) });
                 }
+
                 Ok(Stmt::Expr(target))
             }
         }
@@ -283,11 +316,13 @@ impl Parser<'_> {
         self.bump(); // #
         if self.at_p(Punct::LBracket) {
             let mut depth = 0;
+
             loop {
                 match self.kind() {
                     K::P(Punct::LBracket) => depth += 1,
                     K::P(Punct::RBracket) => {
                         depth -= 1;
+
                         if depth == 0 {
                             self.bump();
                             break;
@@ -296,6 +331,7 @@ impl Parser<'_> {
                     K::Eof => break,
                     _ => {}
                 }
+
                 self.bump();
             }
         }
@@ -311,12 +347,14 @@ impl Parser<'_> {
             Ok((word, value, guard))
         })?;
         let span = self.span_from(start);
+
         if let (Some(value), "continue" | "break") = (&value, word.as_str()) {
             // No fix: `break done` may well mean `break if done`.
             let message = format!("`{word}` takes no value");
             let help = format!("a condition goes behind an `if`: `{word} if done`");
             self.mistake(value.span.clone(), &message, &help, Vec::new());
         }
+
         Ok(match word.as_str() {
             "return" => Stmt::Return { value, guard, span },
             "continue" => Stmt::Continue { guard, span, is_old: false },
@@ -349,10 +387,12 @@ impl Parser<'_> {
         let first = self.peek().span.start;
         let mutable = self.eat_kw(Keyword::Mut);
         let mut pat = self.node(NodeKind::Pattern, |p| p.pattern_without_commas())?;
+
         if let (true, PatKind::Bind { mutable, .. }) = (mutable, &mut pat.kind) {
             *mutable = true;
             pat.span.start = first;
         }
+
         self.expect_kw(Keyword::In)?;
         let iter = self.expr()?;
         let body = self.loop_body(start)?;
@@ -365,6 +405,7 @@ impl Parser<'_> {
         if self.at_ident_text("do") || self.at_p(Punct::Colon) {
             self.leave_out_before_block(self.span_from(start).end, "a loop");
         }
+
         self.block_expr()
     }
 
@@ -381,6 +422,7 @@ impl Parser<'_> {
     /// An indented block after a header line.
     pub(super) fn block_expr(&mut self) -> PResult<Expr> {
         let start = self.peek().span.start;
+
         if self.kind() == K::Indent {
             self.bump();
             let stmts = self.node(NodeKind::Block, |p| p.with_else_taken(false, |p| p.block_body()));
@@ -413,6 +455,7 @@ impl Parser<'_> {
         if self.kind() == K::Indent {
             return self.block_expr();
         }
+
         let start = self.peek().span.start;
         let stmt = self.statement()?;
         Ok(match stmt {

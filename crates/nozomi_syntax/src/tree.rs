@@ -216,21 +216,27 @@ impl Tree {
         // Explicit stack of (node, next-child-to-visit): a deeply nested
         // expression must not blow the call stack.
         let mut stack: Vec<(u32, usize)> = vec![(self.root, 0)];
+
         while let Some((id, index)) = stack.pop() {
             let children = self.node(id).children.clone();
+
             if children.is_empty() {
                 // A leaf: a token or a trivia span.
                 let range = self.node(id).range.clone();
                 out.push_str(&self.source[range]);
                 continue;
             }
+
             let total = (children.end - children.start) as usize;
+
             if index + 1 < total {
                 stack.push((id, index + 1));
             }
+
             let child = self.children[(children.start + index as u32) as usize];
             stack.push((child, 0));
         }
+
         out
     }
 }
@@ -338,6 +344,7 @@ impl<'a> Builder<'a> {
         self.children.extend_from_slice(&self.buffer[frame.mark as usize..]);
         self.buffer.truncate(frame.mark as usize);
         let children = base..self.children.len() as u32;
+
         let range = if children.is_empty() {
             frame.start..frame.start
         } else {
@@ -345,11 +352,14 @@ impl<'a> Builder<'a> {
             let last = *self.children.last().unwrap() as usize;
             self.nodes[first].range.start..self.nodes[last].range.end
         };
+
         let id = self.nodes.len() as u32;
         self.nodes.push(Node { kind: frame.kind, range, children });
+
         if frame.root {
             self.root = id;
         }
+
         self.buffer.push(id);
         id
     }
@@ -370,9 +380,11 @@ impl<'a> Builder<'a> {
     /// Close the tree, attaching whatever trivia is left, and hand it back.
     pub fn finish(&mut self) -> Parse {
         self.flush_trivia(self.source.len() + 1);
+
         while self.stack.len() > 1 {
             self.close();
         }
+
         if !self.stack.is_empty() {
             self.close();
         } else if !self.buffer.is_empty() {
@@ -388,8 +400,10 @@ impl<'a> Builder<'a> {
             self.children.extend_from_slice(&trivia);
             self.nodes[self.root as usize].children = range.start..self.children.len() as u32;
         }
+
         let root = self.root;
         let children = self.nodes[root as usize].children.clone();
+
         let range = if children.is_empty() {
             0..self.source.len()
         } else {
@@ -397,6 +411,7 @@ impl<'a> Builder<'a> {
             let last = *self.children.last().unwrap() as usize;
             self.nodes[first].range.start..self.nodes[last].range.end
         };
+
         self.nodes[root as usize].range = range;
         Parse {
             tree: Tree {
@@ -413,9 +428,11 @@ impl<'a> Builder<'a> {
     fn flush_trivia(&mut self, before: usize) {
         while self.trivia < self.lexed.trivia.len() {
             let span = self.lexed.trivia[self.trivia].range.clone();
+
             if span.start >= before {
                 break;
             }
+
             self.trivia += 1;
             self.push_leaf(NodeKind::Trivia(self.lexed.trivia[self.trivia - 1].kind), span.clone());
             self.cursor = self.cursor.max(span.end);
@@ -441,9 +458,11 @@ mod tests {
         let lexed = lex(source);
         let mut builder = Builder::new(source, &lexed);
         builder.open(NodeKind::File);
+
         for index in 0..lexed.tokens.len() as u32 {
             builder.token(index);
         }
+
         builder.close();
         let parse = builder.finish();
         parse.tree.to_text() == source && parse.errors.is_empty()

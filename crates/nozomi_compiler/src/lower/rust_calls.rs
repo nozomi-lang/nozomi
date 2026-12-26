@@ -21,9 +21,11 @@ fn made(path: Path, params: Vec<RustTy>, xs: Vec<Expr>, ret: RustTy, ty: Ty, spa
 fn learn_lengths(t: &RustTy, e: E, ret: &RustTy, types: &mut HashMap<String, RustTy>) {
     if let (RustTy::Array(t, len), ExprKind::Array(items)) = (t, &e.kind) {
         let is_open = len.parse::<usize>().is_err() && !ret.mentions(len);
+
         if is_open && !matches!(types.get(len), Some(RustTy::Number(_))) {
             types.insert(len.clone(), RustTy::Number(items.len().to_string()));
         }
+
         if let Some(first) = items.first() {
             learn_lengths(t, first, ret, types);
         }
@@ -36,9 +38,11 @@ fn first_without_twin(t: &RustTy, crates: &Crates) -> Option<RustTy> {
         RustTy::Named(n, _) => crates.types.get(n).is_some_and(|t| t.lifetimes > 0),
         _ => false,
     };
+
     if lacks {
         return Some(t.clone());
     }
+
     t.parts().into_iter().find_map(|t| first_without_twin(t, crates))
 }
 /// The result of a call as Rust returns it.
@@ -55,11 +59,13 @@ pub(super) fn lent_items(e: &Expr) -> Option<(Expr, RustTy)> {
         },
         _ => return None,
     };
+
     let x = match &e.kind {
         Kind::Rust(f, xs) => ex(Kind::Rust(bx(raw(f)), xs.clone()), e.ty.clone(), &e.span),
         Kind::FromRust(_, x) => (**x).clone(),
         _ => return None,
     };
+
     Some((x, item))
 }
 /// Can Rust leave an empty value in its place while this one changes?
@@ -77,6 +83,7 @@ fn own_parts(e: &mut Expr) {
     match &mut e.kind {
         Kind::Index(b, _) => {
             own_parts(b);
+
             if let Ty::Vector(t) = b.ty.strip() {
                 e.ty = (**t).clone();
             }
@@ -84,6 +91,7 @@ fn own_parts(e: &mut Expr) {
         Kind::Field(b, ..) => own_parts(b),
         Kind::Deref(b) => {
             own_parts(b);
+
             if !matches!(b.ty, Ty::Ref(_) | Ty::RefMut(_)) {
                 *e = (**b).clone();
             }
@@ -104,6 +112,7 @@ fn start(e: &mut Expr) -> &mut Expr {
     if !matches!(e.kind, Kind::Field(..) | Kind::Index(..) | Kind::Deref(_) | Kind::Ref(_) | Kind::RefMut(_)) {
         return e;
     }
+
     match &mut e.kind {
         Kind::Field(b, ..) | Kind::Index(b, _) | Kind::Deref(b) | Kind::Ref(b) | Kind::RefMut(b) => start(b),
         _ => unreachable!(),
@@ -170,13 +179,17 @@ impl<'a> Lowerer<'a> {
     /// Rust will see values of this type, which has a Rust derive.
     fn need_twin(&mut self, t: &Ty) {
         let Ty::Named(n, _) = t else { return };
+
         if !self.twins.insert(t.clone()) {
             return;
         }
+
         let span = self.crates.derives[n].span.clone();
         let fields: Vec<Field> = self.variants(t).into_iter().flat_map(|v| v.fields).collect();
+
         for f in fields {
             let seen = self.crates.inside(&f.ty);
+
             let lacks = match first_without_twin(&seen, self.crates) {
                 Some(RustTy::Core(t)) => format!("`{t}` in its field `{}` has none", f.name),
                 Some(_) => format!("its field `{}` holds a borrow", f.name),
@@ -185,6 +198,7 @@ impl<'a> Lowerer<'a> {
                     continue;
                 }
             };
+
             self.error("missing-impl", &span, format!("`{t}` has a Rust derive, but {lacks}"));
         }
     }
@@ -202,12 +216,14 @@ impl<'a> Lowerer<'a> {
         let core = crate::link::CORE_MAP;
         let ty = self.named("Map", vec![k.clone(), v.clone()]);
         let of = Ty::Named(core.into(), vec![k.clone(), v.clone()]);
+
         if !self.filled.contains_key(&of) {
             let def =
                 self.t.methods[core].iter().find(|(d, _)| d.name == "insert").expect("a method of the core Map").0;
             let (insert, ..) = self.instance(def, Some(core.into()), None, vec![of.clone(), k, v], None);
             self.filled.insert(of, insert);
         }
+
         ty
     }
 
@@ -223,6 +239,7 @@ impl<'a> Lowerer<'a> {
                     RustTy::Box(t) => self.taken(&RustTy::Ref(m, t.clone()), span),
                     t @ (RustTy::Named(..) | RustTy::Core(_)) => {
                         let t = self.plain(t, span);
+
                         if m {
                             Ty::RefMut(bx(t))
                         } else {
@@ -236,9 +253,11 @@ impl<'a> Lowerer<'a> {
                     RustTy::Map(k, v) => {
                         let one = |s: &mut Self, t: &RustTy| s.taken(&RustTy::Ref(false, t.clone().boxed()), span);
                         let (k, v) = (one(self, k), one(self, v));
+
                         if matches!(k, Ty::Ref(_)) || matches!(v, Ty::Ref(_)) {
                             self.unsupported(span, "a borrowed `HashMap` with Rust values in it");
                         }
+
                         self.filled_map(k, v)
                     }
                     t @ RustTy::Prim(_) if m => Ty::RefMut(bx(self.plain(t, span))),
@@ -256,7 +275,9 @@ impl<'a> Lowerer<'a> {
                     if p.any(&|t| matches!(t, RustTy::Ref(true, t) if !t.is_same())) {
                         self.unsupported(span, "a function from Rust that changes text or a list");
                     }
+
                     let t = self.plain(p, span);
+
                     match p {
                         RustTy::Ref(true, _) => Ty::RefMut(bx(t)),
                         p if p.holds_borrow() => t.by_ref(),
@@ -278,17 +299,22 @@ impl<'a> Lowerer<'a> {
                 if let RustTy::Set(..) = &**t {
                     self.unsupported(span, "a Rust function that changes a Set");
                 }
+
                 if let RustTy::Map(..) = &**t {
                     self.unsupported(span, "a Rust function that changes a `HashMap`");
                 }
+
                 let x = self.arg(a, None);
+
                 if !matches!(x.kind, Kind::RefMut(_)) && !matches!(x.ty, Ty::RefMut(_)) {
                     let e = self.error("missing-mut-borrow", &x.span, "this Rust function changes this argument");
                     e.help = Some("say so at the call: write `&mut` before it".into());
                     e.fix = Fix::insert(Applies::Machine, x.span.start, "&mut ");
                 }
+
                 // `link sink text` for a `sink: &mut Sink` changes what `sink` leads to.
                 let leads_on = is_place(&x) && !matches!(x.kind, Kind::FromRust(..)) && matches!(x.ty, Ty::RefMut(_));
+
                 if leads_on {
                     self.borrow_mut(x)
                 } else {
@@ -299,6 +325,7 @@ impl<'a> Lowerer<'a> {
                 if ret.holds_borrow() {
                     self.unsupported(span, "a function that returns a borrow to Rust");
                 }
+
                 let want = self.plain(t, span);
                 self.arg(a, Some(&want))
             }
@@ -307,9 +334,11 @@ impl<'a> Lowerer<'a> {
                 let x = self.arg(a, Some(&want));
                 // A list of borrowed values is lent as it is.
                 let x = self.borrow(x);
+
                 if x.ty.strip() != &want && t.is_same() {
                     return self.own_as(x, &want.by_ref());
                 }
+
                 x
             }
             t => {
@@ -333,19 +362,25 @@ impl<'a> Lowerer<'a> {
         // What the type parameters are.
         let check::Ty::Fn(ps, r) = self.t.fns[&(def as *const _)].clone() else { unreachable!() };
         let mut actual: Vec<Ty> = recv.iter().map(|r| r.ty.strip().clone()).collect();
+
         for (_, a) in &args {
             actual.push(self.arg_type(a));
         }
+
         let mut subst = Subst::default();
+
         for (p, a) in ps.iter().zip(&actual) {
             self.learn(&p.ty, a, &mut subst);
         }
+
         if let (Some(t), Some(of)) = (self.t.self_types.get(&(def as *const _)), owner.and_then(|of| of.ty)) {
             self.learn(t, &of, &mut subst);
         }
+
         if let Some(h) = &hint {
             self.learn(&r, h, &mut subst);
         }
+
         let known: Vec<(String, Ty)> =
             subst.params.iter().map(|(id, t)| (self.t.params[*id as usize].0.clone(), t.clone())).collect();
         let f = match all.as_slice() {
@@ -361,38 +396,47 @@ impl<'a> Lowerer<'a> {
                 f
             }
         };
+
         let mut types: HashMap<String, RustTy> = known
             .iter()
             .map(|(name, t)| {
                 let own = f.generics.iter().find(|g| g.name == *name);
+
                 if let (Ty::Fn(..), Some(shape)) = (t, own.and_then(|g| g.function.as_ref())) {
                     return (name.clone(), shape.clone());
                 }
+
                 // Rust does nothing with such a value itself, so it can have
                 // Nozomi's own, without a copy.
                 let is_inside = |t: &RustTy| t.any(&|t| matches!(t, RustTy::Named(..)) && t.mentions(name));
                 let is_free = own.is_some_and(|g| g.is_free) && !f.params.iter().chain([&f.ret]).any(is_inside);
+
                 if is_free && !self.crates.inside(t).holds_borrow() {
                     return (name.clone(), RustTy::Core(t.clone()));
                 }
+
                 let t = match (own.map(|g| g.text), self.crates.inside(t)) {
                     (Some(TextAs::Borrowed), RustTy::Text(_)) => RustTy::Ref(false, RustTy::Text(Text::Str).boxed()),
                     (Some(TextAs::Unsized), RustTy::Text(_)) => RustTy::Text(Text::Str),
                     (Some(TextAs::Unsized), RustTy::Vec(t)) => RustTy::Slice(t),
                     (_, t) => t,
                 };
+
                 (name.clone(), t)
             })
             .collect();
         let skipped = f.params.len() - args.len();
+
         for ((_, a), t) in args.iter().zip(&f.params[skipped..]) {
             if let Arg::Ast(e) = a {
                 learn_lengths(t, e, &f.ret, &mut types);
             }
         }
+
         // `[a, b]` is an array for a trait that a `Vec` doesn't have, and an
         // empty one, whose items have no type, is `()`.
         let mut args = args;
+
         for ((_, a), t) in args.iter_mut().zip(&f.params[skipped..]) {
             let RustTy::Param(name) = t else { continue };
             let Some(RustTy::Vec(item)) =
@@ -401,6 +445,7 @@ impl<'a> Lowerer<'a> {
                 continue;
             };
             let items = if let Arg::Ast(e) = a { Some(*e) } else { None };
+
             match items.map(|e| &e.kind) {
                 Some(ExprKind::Array(items)) if items.is_empty() => {
                     types.insert(name.clone(), RustTy::Unit);
@@ -417,7 +462,9 @@ impl<'a> Lowerer<'a> {
                 }
             }
         }
+
         let filled = |t: &RustTy| self.crates.settled(&t.with(&types));
+
         let path = match &f.path {
             Path::Method(of, tr, name) => {
                 let tr = tr.as_ref().map(|(p, ts)| (p.clone(), ts.iter().map(|t| filled(t)).collect()));
@@ -425,9 +472,11 @@ impl<'a> Lowerer<'a> {
             }
             p => p.clone(),
         };
+
         let params: Vec<RustTy> = f.params.iter().map(filled).collect();
         let ret = filled(&f.ret);
         let of = if let Path::Method(of, ..) = &path { Some(of) } else { None };
+
         if let Some(n) = params.iter().chain([&ret]).chain(of).find_map(|t| self.unknown_number(t)) {
             let e = self.error(
                 "annotation-needed",
@@ -437,8 +486,10 @@ impl<'a> Lowerer<'a> {
             e.help = Some("write the type of an argument or the result, as in `let m: Matrix<f64, 3> = …`".into());
             return unit(span);
         }
+
         let mut xs = Vec::new();
         let mut rest = params.iter();
+
         if let Some(recv) = recv {
             let t = rest.next().expect("a method has a receiver");
             xs.push(match def.receiver {
@@ -450,13 +501,16 @@ impl<'a> Lowerer<'a> {
                 }
             });
         }
+
         for ((_, a), t) in args.iter().zip(rest) {
             if let RustTy::Core(Ty::Fn(..)) = t {
                 self.unsupported(span, "a function for this Rust parameter, whose type Rust leaves open");
                 return unit(span);
             }
+
             xs.push(self.given(a, t, span));
         }
+
         let ty = self.taken(&ret, span);
         let call = RustFn { path, params, ret, ..f.clone() };
         ex(Kind::Rust(bx(call), xs), ty, span)
@@ -469,12 +523,14 @@ impl<'a> Lowerer<'a> {
             RustTy::Named(n, args) => {
                 let numbers = &self.crates.types.get(n)?.numbers;
                 let unknown = args.iter().zip(numbers).find(|(t, is)| **is && !matches!(t, RustTy::Number(_)));
+
                 if let Some((t, _)) = unknown {
                     return Some(if let RustTy::Param(p) = t { p.clone() } else { "N".into() });
                 }
             }
             _ => {}
         }
+
         t.parts().into_iter().find_map(|t| self.unknown_number(t))
     }
 
@@ -494,6 +550,7 @@ impl<'a> Lowerer<'a> {
     /// The method that a Rust trait has for this type of the program.
     pub(super) fn trait_impl(&mut self, name: &str, x: &Expr, span: &Span) -> Option<&'a FnDef> {
         let mut best = None;
+
         for i in 0.. {
             let Some(def) = self.t.free_fns.get(&format!("Rust.({name}).{i}")).copied() else { break };
             let first = self.crates.fns[&def.name][0].params[0].clone();
@@ -511,6 +568,7 @@ impl<'a> Lowerer<'a> {
                 best = Some(def);
             }
         }
+
         best
     }
 
@@ -525,31 +583,38 @@ impl<'a> Lowerer<'a> {
     /// `&a * b`, `a * &b` and `&a * &b`. A variable is lent if one allows it.
     fn rust_impl(&mut self, key: &str, args: &[&Expr], span: &Span) -> Option<&'a FnDef> {
         let mut best: Option<(usize, &'a FnDef)> = None;
+
         for i in 0.. {
             let Some(def) = self.t.free_fns.get(&format!("Rust.{key}.{i}")).copied() else { break };
             let f = &self.crates.fns[&def.name][0];
             let check::Ty::Fn(ps, _) = self.t.fns[&(def as *const _)].clone() else { continue };
             let mut subst = Subst::default();
+
             for (p, a) in ps.iter().zip(args) {
                 self.learn(&p.ty, &a.ty, &mut subst);
             }
+
             let types = subst.params.iter();
             let types = types.map(|(id, t)| (self.t.params[*id as usize].0.clone(), self.crates.inside(t))).collect();
             let params: Vec<RustTy> = f.params.iter().map(|p| self.crates.settled(&p.with(&types))).collect();
             let known = |t: &RustTy| !t.any(&|t| matches!(t, RustTy::Param(_)));
             let fits = params.iter().zip(args).all(|(p, a)| known(p) && self.is_type(p, a.ty.strip(), span));
+
             if !fits || params.len() != args.len() {
                 continue;
             }
+
             let wrong = params.iter().zip(args).filter(|(p, a)| {
                 let lent = !self.is_copy(a.ty.strip()) && (matches!(a.ty, Ty::Ref(_) | Ty::RefMut(_)) || is_place(a));
                 lent != matches!(p, RustTy::Ref(..))
             });
             let wrong = wrong.count();
+
             if best.is_none_or(|b| wrong < b.0) {
                 best = Some((wrong, def));
             }
         }
+
         best.map(|b| b.1)
     }
 
@@ -566,6 +631,7 @@ impl<'a> Lowerer<'a> {
     pub(super) fn rust_index(&mut self, x: Expr, i: Expr, changes: bool, span: &Span) -> Expr {
         if changes {
             let x = self.borrow_mut(x);
+
             if !self.has_operator(INDEX_MUT, &[&x, &i], span) {
                 // The list a `DerefMut` leads to.
                 if let Some(list) = self.rust_target(&x, true, span) {
@@ -574,15 +640,20 @@ impl<'a> Lowerer<'a> {
                         return ex(Kind::Index(bx(list), bx(i)), *t, span);
                     }
                 }
+
                 self.unsupported(span, "a change through this index");
                 return unit(span);
             }
+
             let place = self.rust_operator(INDEX_MUT, vec![x, i], span);
+
             if !matches!(place.ty, Ty::RefMut(_)) {
                 return place;
             }
+
             return deref_all(place);
         }
+
         if !self.has_operator(INDEX, &[&x, &i], span) {
             // The list a `Deref` leads to.
             if let Some(list) = self.rust_target(&x, false, span) {
@@ -592,6 +663,7 @@ impl<'a> Lowerer<'a> {
                 }
             }
         }
+
         self.rust_operator(INDEX, vec![x, i], span)
     }
 
@@ -607,9 +679,11 @@ impl<'a> Lowerer<'a> {
             {
                 let mut list = self.changing(base);
                 let Ty::Vector(t) = list.ty.strip().clone() else { return self.expr(e, None) };
+
                 if !starts_in_rust(&mut list) {
                     return self.expr(e, None);
                 }
+
                 let i = self.expr(i, None);
                 let i = self.own_as(i, &Ty::Int("usize"));
                 ex(Kind::Index(bx(list), bx(i)), *t, &e.span)
@@ -621,9 +695,11 @@ impl<'a> Lowerer<'a> {
             ExprKind::Field(base, name) if matches!(self.type_of(base).strip(), Ty::Named(..)) => {
                 let mut x = self.changing(base);
                 let own = self.variants(&x.ty.strip().clone()).iter().any(|v| v.fields.iter().any(|f| f.name == *name));
+
                 if !own {
                     x = self.rust_target(&x, true, &e.span).unwrap_or(x);
                 }
+
                 self.member(x, name, e, vec![], None, e, None)
             }
             _ => self.expr(e, None),
@@ -658,10 +734,12 @@ impl<'a> Lowerer<'a> {
     /// `x.name` where `name` belongs to the type that `x` derefs to.
     pub(super) fn rust_deref(&mut self, x: &Expr, name: &str, span: &Span) -> Option<Expr> {
         let target = self.rust_target(x, false, span)?;
+
         let changes = match target.ty.strip() {
             t @ Ty::Named(..) => self.rust_method_changes(t, name),
             t => self.method_changes(t, name),
         };
+
         if changes {
             self.rust_target(x, true, span)
         } else {
@@ -674,17 +752,20 @@ impl<'a> Lowerer<'a> {
     /// The type of a field, or of a part of a variant (`Array.0`).
     fn rust_field_type(&self, of: &Ty, key: &str) -> Option<RustTy> {
         let Ty::Named(n, args) = of else { return None };
+
         let generics = match (self.structs.get(n), self.enums.get(n)) {
             (Some(s), _) => &s.generics,
             (_, Some(e)) => &e.generics,
             _ => return None,
         };
+
         let types = generics.iter().cloned().zip(args.iter().map(|t| self.crates.inside(t))).collect();
         Some(self.crates.settled(&self.crates.types.get(n)?.fields.get(key)?.with(&types)))
     }
 
     pub(super) fn rust_variants(&mut self, t: &Ty) -> Vec<Variant> {
         let Ty::Named(n, _) = t else { return vec![] };
+
         let shapes: Vec<(String, bool, Vec<String>)> = match (self.structs.get(n), self.enums.get(n)) {
             (Some(s), _) => vec![(n.clone(), true, s.fields.iter().map(|f| f.0.clone()).collect())],
             (_, Some(e)) => e
@@ -700,26 +781,34 @@ impl<'a> Lowerer<'a> {
                 .collect(),
             _ => vec![],
         };
+
         let mut out = Vec::new();
         let is_struct = self.structs.contains_key(n);
+
         for (name, record, fields) in shapes {
             let mut all = Vec::new();
+
             for f in fields {
                 let key = if is_struct { f.clone() } else { format!("{name}.{f}") };
+
                 let ty = match self.rust_field_type(t, &key) {
                     Some(ty) => self.plain(&ty, &(0..0)),
                     None => Ty::Unit,
                 };
+
                 all.push(Field { name: f, ty, boxed: false });
             }
+
             out.push(Variant { name, record, fields: all });
         }
+
         out
     }
 
     pub(super) fn rust_field(&mut self, recv: Expr, name: &str, ty: Ty, span: &Span) -> Expr {
         let of = recv.ty.strip().clone();
         let place = ex(Kind::Field(bx(deref_all(recv)), name.to_string()), ty, span);
+
         match self.rust_field_type(&of, name) {
             Some(t) if !t.is_same() || t.holds_borrow() => {
                 let t = RustTy::Ref(false, t.boxed());
@@ -734,16 +823,20 @@ impl<'a> Lowerer<'a> {
     pub(super) fn rust_variant(&mut self, name: &str, args: Args<'a>, ty: Ty, span: &Span) -> Expr {
         let Ty::Named(n, _) = &ty else { return unit(span) };
         let path = Path::Variant(self.crates.inside(&ty), name.to_string());
+
         if !self.crates.types.contains_key(n) {
             return unit(span);
         }
+
         let mut params = Vec::new();
         let mut xs = Vec::new();
+
         for (i, (_, a)) in args.iter().enumerate() {
             let t = self.rust_field_type(&ty, &format!("{name}.{i}")).unwrap_or(RustTy::Unit);
             xs.push(self.given(a, &t, span));
             params.push(t);
         }
+
         made(path, params, xs, self.crates.inside(&ty), ty, span)
     }
 
@@ -757,6 +850,7 @@ impl<'a> Lowerer<'a> {
     ) -> Expr {
         let Ty::Named(n, _) = &ty else { return unit(span) };
         let key = variant.unwrap_or("");
+
         if self.crates.types.get(n).is_some_and(|t| t.partial.contains(key)) {
             let e = self.error(
                 "private",
@@ -766,13 +860,16 @@ impl<'a> Lowerer<'a> {
             e.help = Some("call a function of the crate that makes one".into());
             return unit(span);
         }
+
         let all = self.variants(&ty).into_iter().find(|v| variant.is_none_or(|n| v.name == n));
+
         for f in all.map(|v| v.fields).unwrap_or_default() {
             if !fields.iter().any(|(n, _)| *n == f.name) {
                 self.error("type-mismatch", span, format!("the field `{}` is missing", f.name));
                 return unit(span);
             }
         }
+
         let names = fields.iter().map(|f| f.0.clone()).collect();
         let (params, xs) = self.rust_fields(&ty, variant, fields);
         let of = self.crates.inside(&ty);
@@ -796,12 +893,14 @@ impl<'a> Lowerer<'a> {
         fields: &'a [(String, crate::ast::Expr)],
     ) -> (Vec<RustTy>, Vec<Expr>) {
         let mut out = (vec![], vec![]);
+
         for (name, value) in fields {
             let key = variant.map_or(name.clone(), |v| format!("{v}.{name}"));
             let t = self.rust_field_type(of, &key).unwrap_or(RustTy::Unit);
             out.1.push(self.given(&Arg::Ast(value), &t, &value.span));
             out.0.push(t);
         }
+
         out
     }
 
@@ -813,18 +912,22 @@ impl<'a> Lowerer<'a> {
         match &e.kind {
             Kind::FromRust(RustTy::Ref(_, t), x) => {
                 let Kind::Ref(place) = &x.kind else { return None };
+
                 if starts_in_rust(&mut place.clone()) {
                     return Some((self.rust_place(place)?.0, (**t).clone()));
                 }
+
                 self.need_mut(place);
                 let ty = Ty::RefMut(place.ty.clone().into());
                 Some((ex(Kind::RefMut(place.clone()), ty, &e.span), (**t).clone()))
             }
             Kind::Rust(f, xs) => {
                 let RustTy::Ref(true, t) = f.ret.clone() else { return None };
+
                 if t.is_same() {
                     return None;
                 }
+
                 // The borrow itself, as Rust returns it.
                 Some((ex(Kind::Rust(bx(raw(f)), xs.clone()), Ty::RefMut(bx(e.ty.clone())), &e.span), *t))
             }
@@ -853,6 +956,7 @@ impl<'a> Lowerer<'a> {
     /// Rust value, and each use of it is a use of that place.
     pub(super) fn name_in_rust(&mut self, pat: &APat, place: &Expr, value: E<'a>) -> Option<Stmt> {
         let PatKind::Bind { name, .. } = &pat.kind else { return None };
+
         let is_place = match &place.kind {
             Kind::FromRust(..) | Kind::Index(..) | Kind::Field(..) => match &value.kind {
                 ExprKind::Ref { mutable, .. } => *mutable,
@@ -861,13 +965,16 @@ impl<'a> Lowerer<'a> {
             Kind::Rust(..) => true,
             _ => false,
         };
+
         let (there, t) = self.rust_place(place).filter(|_| is_place)?;
         let is_same = t.is_same();
         let ty = Ty::RefMut(bx(if is_same { self.plain(&t, &place.span) } else { Ty::hidden() }));
         let core = self.declare(name, ty.clone(), false, None);
+
         if !is_same {
             self.cx.in_rust.insert(core.clone(), t);
         }
+
         Some(Stmt::Let { pat: Pat::Bind(core, ty, false), value: there, else_: None })
     }
     /// Is this a place inside a Rust value, which Nozomi sees as a copy?
@@ -906,10 +1013,12 @@ impl<'a> Lowerer<'a> {
         let copy = start(&mut place);
         let Some((there, t)) = self.rust_place(copy) else { return Err(place) };
         let span = place.span.clone();
+
         if t.holds_borrow() || !has_default(&t) {
             self.unsupported(&span, "a change of this part of a Rust value");
             return Ok(unit(&span));
         }
+
         let name = self.fresh("inside");
         let ty = self.plain(&t, &span);
         self.cx.vars.insert(name.clone(), Var { ty, mutable: true, param: None });
@@ -926,13 +1035,16 @@ impl<'a> Lowerer<'a> {
         if !self.crates.is_used() {
             return None;
         }
+
         args.iter().enumerate().find_map(|(i, (_, a))| {
             let Arg::Ast(e) = a else { return None };
+
             let expr: E<'a> = match &e.kind {
                 ExprKind::Ref { mutable: true, expr } => expr,
                 ExprKind::Name(_) if self.is_name_in_rust(e) => e,
                 _ => return None,
             };
+
             let can_be = matches!(self.type_of(expr).strip(), Ty::Str | Ty::Vector(_) | Ty::Map(..));
             let is_there = can_be && self.is_in_rust(expr);
             is_there.then(|| (i, self.changing(expr)))
@@ -947,6 +1059,7 @@ impl<'a> Lowerer<'a> {
             Ty::Str => ("String", "String"),
             _ => return false,
         };
+
         let changes = |n| {
             let ms = self.t.methods.get(n)?;
             Some(matches!(ms.iter().find(|(d, _)| d.name == name)?.0.receiver, Some(Receiver::RefMut)))
@@ -965,9 +1078,11 @@ impl<'a> Lowerer<'a> {
         through: fn(Ty) -> Ty,
     ) -> Pat {
         let Some(t) = self.rust_field_type(of, key) else { return Pat::Wild };
+
         if t.is_same() && !t.holds_borrow() {
             return self.part(p, f.ty.clone(), through);
         }
+
         // A pattern that looks inside works on a copy.
         let owned = matches!(p.kind, PatKind::Bind { .. }) && !matches!(seen, Ty::Ref(_) | Ty::RefMut(_));
         let t = if owned { t } else { RustTy::Ref(false, t.boxed()) };
@@ -991,7 +1106,9 @@ impl<'a> Lowerer<'a> {
         if let Some(item) = self.rust_item(t) {
             return Some((self.own_as(x, t), item));
         }
+
         let (own, lent) = (self.rust_returns(t, ITEM), self.rust_returns(t, LENT_ITEM));
+
         match (own, lent) {
             (Some(item), None) => Some((self.own_as(x, t), item)),
             (Some(item), _) if !matches!(x.ty, Ty::Ref(_) | Ty::RefMut(_)) => Some((x, item)),
@@ -1005,9 +1122,11 @@ impl<'a> Lowerer<'a> {
         let Ty::Named(n, args) = t else { return None };
         let f = self.crates.fns.get(&format!("{n}.{method}"))?.first()?;
         let Path::Method(RustTy::Named(_, names), ..) = &f.path else { return None };
+
         if names.len() != args.len() {
             return None;
         }
+
         let types = names
             .iter()
             .zip(args)
@@ -1025,6 +1144,7 @@ impl<'a> Lowerer<'a> {
                 if !seen.insert(t.clone()) {
                     return true;
                 }
+
                 let fields: Vec<Ty> = self.variants(t).into_iter().flat_map(|v| v.fields).map(|f| f.ty).collect();
                 fields.iter().all(|f| self.cloneable(f, seen))
             }

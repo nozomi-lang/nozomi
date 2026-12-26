@@ -10,9 +10,11 @@ const MAX_CONTENT_LENGTH: usize = 64 * 1024 * 1024;
 pub fn read_message<R: BufRead>(reader: &mut R) -> io::Result<Option<String>> {
     let mut content_length: Option<usize> = None;
     let mut saw_header = false;
+
     loop {
         let mut line = String::new();
         let n = reader.read_line(&mut line)?;
+
         if n == 0 {
             return if saw_header {
                 Err(io::Error::new(io::ErrorKind::UnexpectedEof, "EOF inside LSP headers"))
@@ -20,14 +22,19 @@ pub fn read_message<R: BufRead>(reader: &mut R) -> io::Result<Option<String>> {
                 Ok(None)
             };
         }
+
         let trimmed = line.trim_end_matches(['\r', '\n']);
+
         if trimmed.is_empty() {
             if saw_header {
                 break;
             }
+
             continue;
         }
+
         saw_header = true;
+
         if let Some((name, value)) = trimmed.split_once(':') {
             if name.trim().eq_ignore_ascii_case("content-length") {
                 let len: usize = value
@@ -37,10 +44,12 @@ pub fn read_message<R: BufRead>(reader: &mut R) -> io::Result<Option<String>> {
                 if len > MAX_CONTENT_LENGTH {
                     return Err(io::Error::new(io::ErrorKind::InvalidData, "Content-Length too large"));
                 }
+
                 content_length = Some(len);
             }
         }
     }
+
     let len =
         content_length.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing Content-Length header"))?;
     let mut body = vec![0u8; len];

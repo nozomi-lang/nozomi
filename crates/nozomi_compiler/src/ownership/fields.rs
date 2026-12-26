@@ -82,6 +82,7 @@ fn receiver(e: &Expr) -> Option<Expr> {
             _ => return false,
         }
     };
+
     match &e.kind {
         Kind::Ref(x) | Kind::RefMut(x) => is_plain(x).then(|| (**x).clone()),
         Kind::Copy(x) if is_plain(x) => match &x.ty {
@@ -102,6 +103,7 @@ impl Methods {
                 continue;
             };
             let mut uses = Uses::default();
+
             match &f.own_fields {
                 OwnFields::Used => {}
                 OwnFields::All(None) => continue,
@@ -112,15 +114,19 @@ impl Methods {
                     m.bodies.insert(f.name.clone(), Uses::default());
                 }
             }
+
             m.uses.insert(f.name.clone(), uses);
         }
+
         // A method uses what the ones it calls use.
         loop {
             let mut is_done = true;
+
             for f in &mut p.fns {
                 if !m.uses.contains_key(&f.name) {
                     continue;
                 }
+
                 let own = f.params[0].0.clone();
                 let mut found = Uses::default();
                 m.read(&mut f.body, &own, false, &mut found);
@@ -128,26 +134,32 @@ impl Methods {
                 is_done &= *known == found;
                 *known = found;
             }
+
             if is_done {
                 break;
             }
         }
+
         m
     }
 
     /// The errors in `val` lines with fields.
     pub fn check_listed(&self, p: &Program) -> Vec<CheckError> {
         let mut errors = Vec::new();
+
         for f in &p.fns {
             let (OwnFields::Listed(fields, line), Some((_, of))) = (&f.own_fields, self_of(f)) else { continue };
             let known = fields_of(&p.types, of);
+
             if let Some(name) = fields.iter().find(|name| !known.iter().any(|field| field.name == **name)) {
                 let message = format!("`{of}` has no field `{name}`");
                 errors.push(CheckError::new("interface-mismatch", line, message));
                 continue;
             }
+
             let Some(uses) = self.bodies.get(&f.name) else { continue };
             let other = uses.fields.iter().find(|(name, _)| !fields.contains(name));
+
             let more = match (&uses.whole, other) {
                 (Some(at), _) => Some(("all of `self`".to_string(), at, "leave the list out")),
                 (_, Some((name, (_, at)))) => {
@@ -155,6 +167,7 @@ impl Methods {
                 }
                 _ => None,
             };
+
             if let Some((what, at, help)) = more {
                 let listed = fields.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
                 let message = format!("this uses {what}, but the `val` line of the method lists only {listed}");
@@ -162,6 +175,7 @@ impl Methods {
                     .push(CheckError { help: Some(help.into()), ..CheckError::new("interface-mismatch", at, message) });
             }
         }
+
         errors.sort_by_key(|e| e.span.start);
         errors
     }
@@ -170,6 +184,7 @@ impl Methods {
     /// place that is changed.
     fn read(&self, e: &mut Expr, own: &str, changes: bool, out: &mut Uses) {
         let span = e.span.clone();
+
         match &mut e.kind {
             Kind::Field(x, name) if is_self(x, own) => {
                 let field = out.fields.entry(name.clone()).or_insert((false, span));
@@ -189,12 +204,15 @@ impl Methods {
             Kind::RefMut(x) => self.read(x, own, true, out),
             Kind::Call(name, xs) if self.is_on_self(name, xs, own) => {
                 let uses = &self.uses[name];
+
                 for (field, (is_changed, _)) in &uses.fields {
                     out.fields.entry(field.clone()).or_insert((false, span.clone())).0 |= is_changed;
                 }
+
                 if uses.whole.is_some() || self.listed.contains_key(name) {
                     out.whole.get_or_insert(span);
                 }
+
                 xs[1..].iter_mut().for_each(|x| self.read(x, own, false, out));
             }
             _ => {
@@ -205,6 +223,7 @@ impl Methods {
                         }
                     }
                 }
+
                 e.parts(&mut |x| self.read(x, own, false, out));
             }
         }
@@ -224,13 +243,16 @@ impl Methods {
     /// `ignore_listed`: also where a `val` line says all of them.
     pub fn split_calls(&mut self, p: &mut Program, fns: &[usize], ignore_listed: bool) {
         let mut needed = Vec::new();
+
         for &i in fns {
             self.calls(&mut p.fns[i].body, &p.types, None, ignore_listed, &mut needed);
         }
+
         while let Some(name) = needed.pop() {
             if !self.made.insert(name.clone()) {
                 continue;
             }
+
             let Some(f) = p.fns.iter().find(|f| f.name == name) else { continue };
             let mut f = f.clone();
             let (own, of) = self_of(&f).map(|(own, of)| (own.to_string(), of.clone())).expect("it has uses");
@@ -244,11 +266,13 @@ impl Methods {
             f.params.remove(0);
             f.params.extend(params);
             f.name = version(&name);
+
             if !ignore_listed {
                 let method = name.rsplit_once('_').map_or(name.as_str(), |n| n.0);
                 let fields = borrows.iter().map(|b| b.0.name.clone()).collect();
                 p.own_fields.insert([short_name(&of), method.to_string()], fields);
             }
+
             p.fns.push(f);
         }
     }
@@ -260,12 +284,14 @@ impl Methods {
         let Some(uses) = self.split(name, ignore) else { return };
         let Some(of) = receiver(&xs[0]).filter(|x| own.is_none_or(|own| is_self(x, own))) else { return };
         let span = xs.remove(0).span;
+
         for (field, is_changed) in borrows(uses, fields_of(types, &of.ty)) {
             let place = Kind::Field(Box::new(of.clone()), field.name.clone());
             let place = Box::new(Expr { kind: place, ty: field.ty.clone(), span: span.clone() });
             let kind = if is_changed { Kind::RefMut(place) } else { Kind::Ref(place) };
             xs.push(Expr { kind, ty: lent(field, is_changed), span: span.clone() });
         }
+
         needed.push(name.clone());
         *name = version(name);
     }
@@ -293,6 +319,7 @@ fn borrows<'a>(uses: &Uses, fields: &'a [Field]) -> Vec<(&'a Field, bool)> {
 
 fn lent(field: &Field, is_changed: bool) -> Ty {
     let of = Box::new(field.ty.clone());
+
     if is_changed {
         Ty::RefMut(of)
     } else {
@@ -318,5 +345,6 @@ fn each_call(e: &mut Expr, f: &mut dyn FnMut(&str, &Span)) {
         f(name, &e.span);
         f(name, &xs.first().unwrap_or(e).span);
     }
+
     e.parts(&mut |x| each_call(x, f));
 }

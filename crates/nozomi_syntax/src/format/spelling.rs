@@ -16,30 +16,38 @@ pub(super) fn unless_removal(source: &str) -> String {
     if !source.contains("unless") || gives_name(source, "unless") {
         return source.to_string();
     }
+
     let lexed = lex(source);
     let mut edits: Vec<(usize, usize, &'static str)> = Vec::new();
+
     for (index, token) in lexed.tokens.iter().enumerate() {
         if token.kind != TokenKind::Ident || source[token.range.clone()] != *"unless" || token.multiline {
             continue;
         }
+
         // `foo.unless` is a member access (a field named `unless`).
         if index > 0 && lexed.tokens[index - 1].kind == TokenKind::Punct(Punct::Dot) {
             continue;
         }
+
         // `if !` touches its operand: a plain-whitespace gap on the same
         // line between `unless` and the condition is consumed by the
         // rewrite (`if !open`, never `if ! open`).
         let mut end = token.range.end;
+
         if let Some(next) = lexed.tokens.get(index + 1) {
             if next.line == token.line && !next.multiline {
                 let gap = &source[token.range.end..next.range.start];
+
                 if gap.chars().all(|c| c == ' ' || c == '\t') {
                     end = next.range.start;
                 }
             }
         }
+
         edits.push((token.range.start, end, "if !"));
     }
+
     apply_edits(source, dedupe_by_range(edits))
 }
 
@@ -47,15 +55,18 @@ pub(super) fn unless_removal(source: &str) -> String {
 pub(super) fn discard_spelling(source: &str) -> String {
     let lexed = lex(source);
     let mut edits = Vec::new();
+
     for (i, three) in lexed.tokens.windows(3).enumerate() {
         let is_discard = three[0].kind == TokenKind::Keyword(Keyword::Let)
             && source[three[1].range.clone()] == *"_"
             && three[2].kind == TokenKind::Punct(Punct::Assign);
         let mut line = lexed.tokens[i..].iter().take_while(|t| t.line == three[0].line);
+
         if is_discard && !line.any(|t| t.kind == TokenKind::Keyword(Keyword::In)) {
             edits.push((three[0].range.start, three[1].range.start, ""));
         }
     }
+
     apply_edits(source, dedupe_by_range(edits))
 }
 
@@ -98,15 +109,19 @@ pub(super) fn closure_canonicalization(source: &str) -> String {
     let token_text = |node: u32| -> String {
         let mut out = String::new();
         let mut stack = vec![node];
+
         while let Some(id) = stack.pop() {
             let child = tree.node(id);
+
             if child.kind == NodeKind::Token {
                 out.push_str(&tree.source[child.range.clone()]);
             }
+
             for &c in tree.child_ids(id) {
                 stack.push(c);
             }
         }
+
         out
     };
 
@@ -116,21 +131,26 @@ pub(super) fn closure_canonicalization(source: &str) -> String {
 
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
     let mut stack: Vec<u32> = vec![tree.root];
+
     while let Some(id) = stack.pop() {
         let children = tree.child_ids(id).to_vec();
         stack.extend(children.iter().copied());
+
         if tree.node(id).kind != NodeKind::Closure {
             continue;
         }
+
         let real = real_children(id);
         // The first token must be `fun`: `function` is already canonical,
         // and `move fun` / `async fun` wrap this Closure in an outer one
         // (whose own walk skips it on the `move` / `async` token).
         let Some(&first) = real.first() else { continue };
         let first_node = tree.node(first);
+
         if first_node.kind != NodeKind::Token || text(&first_node.range) != "fun" {
             continue;
         }
+
         // The `->` token splits the parameters from the body.
         let Some(arrow_at) = real.iter().position(|&c| {
             let child = tree.node(c);
@@ -147,11 +167,13 @@ pub(super) fn closure_canonicalization(source: &str) -> String {
             && body.len() == 1
         {
             let body_node = body[0];
+
             let match_node = match tree.node(body_node).kind {
                 NodeKind::MatchExpr => Some(body_node),
                 // The parser wraps every atom in a `Path`.
                 NodeKind::Path => {
                     let inner = real_children(body_node);
+
                     if inner.len() == 1 && tree.node(inner[0]).kind == NodeKind::MatchExpr {
                         Some(inner[0])
                     } else {
@@ -160,98 +182,129 @@ pub(super) fn closure_canonicalization(source: &str) -> String {
                 }
                 _ => None,
             };
+
             let Some(match_node) = match_node else { continue };
             let match_children = real_children(match_node);
             // `match` token, one scrutinee, `with` token, one Block.
             let m0 = tree.node(match_children[0]);
+
             if m0.kind != NodeKind::Token || text(&m0.range) != "match" {
                 continue;
             }
+
             let Some(with_at) = match_children.iter().position(|&c| {
                 let child = tree.node(c);
                 child.kind == NodeKind::Token && text(&child.range) == "with"
             }) else {
                 continue;
             };
+
             if with_at < 2 {
                 continue;
             }
+
             let scrutinee = &match_children[1..with_at];
+
             if scrutinee.len() != 1 {
                 continue;
             }
+
             let block = &match_children[with_at + 1..];
+
             if block.len() != 1 || tree.node(block[0]).kind != NodeKind::Block {
                 continue;
             }
+
             let arms = real_children(block[0]);
+
             if arms.is_empty() || !arms.iter().all(|&c| tree.node(c).kind == NodeKind::Arm) {
                 continue;
             }
+
             // The body matches on the parameter itself.
             if token_text(params[0]) != token_text(scrutinee[0]) {
                 continue;
             }
+
             let param = &source[tree.node(params[0]).range.clone()];
             let names: Vec<Token> = lex(param).tokens.into_iter().filter(|t| t.kind == TokenKind::Ident).collect();
+
             if arms.iter().any(|&arm| names.iter().any(|name| arm_uses(tree, arm, name.text(param)))) {
                 continue;
             }
+
             // One arm per line: the first arm starts below the `with` line.
             let with_tok = tree.node(match_children[with_at]);
             let Some(arm_span) = token_span(tree, arms[0]) else { continue };
+
             if line_of(source, arm_span.0) == line_of(source, with_tok.range.end) {
                 continue;
             }
+
             let span_start = tree.node(first).range.start;
             let span = &source[span_start..with_tok.range.end];
+
             if span.contains("//") || span.contains("/*") {
                 continue;
             }
+
             edits.push((span_start, with_tok.range.end, "function".to_string()));
             continue;
         }
 
         // `(op)`.
         let before = source[..tree.node(id).range.start].trim_end();
+
         if before.ends_with("move") || before.ends_with("async") {
             continue;
         }
+
         if params.len() == 2 && body.len() == 2 {
             // Each parameter is one identifier token.
             let single_ident = |p: u32| -> bool {
                 let kids = real_children(p);
                 kids.len() == 1 && tree.node(kids[0]).kind == NodeKind::Token
             };
+
             if !single_ident(params[0]) || !single_ident(params[1]) {
                 continue;
             }
+
             // The body is `param1 <op> param2`.
             if tree.node(body[0]).kind != NodeKind::Path {
                 continue;
             }
+
             if tree.node(body[1]).kind != NodeKind::BinOp {
                 continue;
             }
+
             let rhs_children = real_children(body[1]);
+
             if rhs_children.len() != 2 {
                 continue;
             }
+
             let op_tok = tree.node(rhs_children[0]);
+
             if op_tok.kind != NodeKind::Token {
                 continue;
             }
+
             if token_text(body[0]) != token_text(params[0]) || token_text(rhs_children[1]) != token_text(params[1]) {
                 continue;
             }
+
             let Some(end) = token_span(tree, body[1]).map(|s| s.1) else {
                 continue;
             };
             let span_start = tree.node(first).range.start;
             let span = &source[span_start..end];
+
             if span.contains("//") || span.contains("/*") {
                 continue;
             }
+
             // `f (fun a b -> a + b)` has the parentheses already.
             let has_parens = (source[..span_start].ends_with(" (") || source[..span_start].ends_with("\n("))
                 && source[end..].starts_with(')');
@@ -259,6 +312,7 @@ pub(super) fn closure_canonicalization(source: &str) -> String {
             edits.push((span_start - around, end + around, format!("({})", text(&op_tok.range))));
         }
     }
+
     apply_edits(source, dedupe_by_range(edits))
 }
 
@@ -313,17 +367,22 @@ pub(super) fn labelled_try_removal(source: &str) -> String {
     // Where each `try` ends.
     let mut tries: Vec<usize> = Vec::new();
     let mut stack: Vec<u32> = vec![tree.root];
+
     while let Some(id) = stack.pop() {
         let children = tree.child_ids(id).to_vec();
         stack.extend(children.iter().copied());
         let node = tree.node(id);
+
         if node.kind == NodeKind::Try {
             tries.push(source[..node.range.end].trim_end().len());
         }
+
         if node.kind != NodeKind::Member {
             continue;
         }
+
         let tokens: Vec<u32> = children.iter().copied().filter(|&c| tree.node(c).kind == NodeKind::Token).collect();
+
         if tokens.len() < 2
             || text(&tree.node(tokens[0]).range) != "."
             || !matches!(text(&tree.node(tokens[1]).range), "map_err" | "ok_or")
@@ -331,6 +390,7 @@ pub(super) fn labelled_try_removal(source: &str) -> String {
         {
             continue;
         }
+
         let Some(&arg) = children.iter().find(|&&c| tree.node(c).kind == NodeKind::Arg) else {
             continue;
         };
@@ -344,13 +404,16 @@ pub(super) fn labelled_try_removal(source: &str) -> String {
         if arg_children.len() != 3 {
             continue;
         }
+
         let paren = |c: u32| {
             tree.node(c).kind == NodeKind::Token
                 && (text(&tree.node(c).range) == "(" || text(&tree.node(c).range) == ")")
         };
+
         if !paren(arg_children[0]) || !paren(arg_children[2]) || tree.node(arg_children[1]).kind != NodeKind::Arg {
             continue;
         }
+
         // The inner argument is exactly one Path of `ident (:: ident)+`.
         let inner: Vec<u32> = tree
             .child_ids(arg_children[1])
@@ -361,36 +424,47 @@ pub(super) fn labelled_try_removal(source: &str) -> String {
         if inner.len() != 1 || tree.node(inner[0]).kind != NodeKind::Path {
             continue;
         }
+
         let path_tokens: Vec<u32> =
             tree.child_ids(inner[0]).iter().copied().filter(|&c| tree.node(c).kind == NodeKind::Token).collect();
         if path_tokens.is_empty() {
             continue;
         }
+
         let mut saw_colon_colon = false;
         let mut expect_ident = true;
+
         for &t in &path_tokens {
             let t_text = text(&tree.node(t).range);
             let ok = if expect_ident { t_text != "::" } else { t_text == "::" };
+
             if !ok {
                 break;
             }
+
             if t_text == "::" {
                 saw_colon_colon = true;
             }
+
             expect_ident = !expect_ident;
         }
+
         if !saw_colon_colon || expect_ident {
             continue; // not `ident (:: ident)+`, or unbalanced soup
         }
+
         let variant = text(&tree.node(*path_tokens.last().unwrap()).range).to_string();
         // A `try` must end with this call, and the next word must not be
         // the `else` of an `if` or a `let`.
         let end = tree.node(arg_children[2]).range.end;
+
         if !tries.contains(&end) || source[end..].trim_start().starts_with("else") {
             continue;
         }
+
         edits.push((tree.node(tokens[0]).range.start, end, format!(" else .{variant}")));
     }
+
     apply_edits(source, dedupe_by_range(edits))
 }
 
@@ -419,20 +493,26 @@ pub(super) fn deref_assign_removal(source: &str) -> String {
     // Prefix in front of it (`statement` parses the expression first, then
     // opens the AssignStmt around the operator and the right-hand side).
     let mut stack: Vec<(u32, u32)> = vec![(tree.root, u32::MAX)];
+
     while let Some((id, parent)) = stack.pop() {
         let children = tree.child_ids(id).to_vec();
+
         for &c in &children {
             stack.push((c, id));
         }
+
         // The AssignStmt's left-hand side is a sibling in its parent's
         // children, so the walk needs the parent, not the node's children.
         if tree.node(id).kind != NodeKind::AssignStmt || parent == u32::MAX {
             continue;
         }
+
         let start = tree.node(id).range.start;
+
         if unsafe_parts.iter().any(|part| part.contains(&start)) {
             continue;
         }
+
         // The non-trivia sibling just before the AssignStmt.
         let siblings = tree.child_ids(parent).to_vec();
         let Some(index) = siblings.iter().position(|&c| c == id) else {
@@ -443,9 +523,11 @@ pub(super) fn deref_assign_removal(source: &str) -> String {
         else {
             continue;
         };
+
         if tree.node(lhs).kind != NodeKind::Prefix {
             continue;
         }
+
         let text = |r: &std::ops::Range<usize>| &tree.source[r.clone()];
         let lhs_children = tree.child_ids(lhs).to_vec();
         // The operator token must be `*` (the only token a Prefix holds).
@@ -470,6 +552,7 @@ pub(super) fn deref_assign_removal(source: &str) -> String {
         if real.len() != 1 || tree.node(real[0]).kind != NodeKind::Token {
             continue;
         }
+
         let operand_start = tree.node(real[0]).range.start;
         let star_start = tree.node(star).range.start;
         // Drop the `*` and any space between it and the name; the newline
@@ -497,21 +580,28 @@ pub(super) fn literal_suffix_removal(source: &str) -> String {
 
     // (node, parent, grandparent).
     let mut stack: Vec<(u32, u32, u32)> = vec![(tree.root, u32::MAX, u32::MAX)];
+
     while let Some((id, parent, grandparent)) = stack.pop() {
         let children = tree.child_ids(id).to_vec();
+
         for &c in &children {
             stack.push((c, id, parent));
         }
+
         let node = tree.node(id);
+
         if node.kind != NodeKind::Token {
             continue;
         }
+
         let bytes = tree.source.as_bytes();
         let range = node.range.clone();
+
         // A literal starts with a digit (`0_u32`, `0x_ff`, `1.5`).
         if !bytes.get(range.start).is_some_and(|c| c.is_ascii_digit()) {
             continue;
         }
+
         let text = &tree.source[range.clone()];
         let Some(suffix) = crate::parser::suffix_start(text) else {
             continue;
@@ -535,6 +625,7 @@ pub(super) fn literal_suffix_removal(source: &str) -> String {
             let is_value = siblings.contains(&parent)
                 && siblings.iter().copied().all(|c| {
                     let n = tree.node(c);
+
                     match n.kind {
                         NodeKind::Trivia(_) | NodeKind::Pattern => true,
                         NodeKind::Path => c == parent,
@@ -551,6 +642,7 @@ pub(super) fn literal_suffix_removal(source: &str) -> String {
                 }
             }
         }
+
         // Delete `_suffix`; the digits stay. `1_f64` is `1.0`: a `1` is whole.
         let is_whole = !text[..suffix].contains(['.', 'e', 'E']);
         let point = if type_name.starts_with('f') && is_whole { ".0" } else { "" };
@@ -601,6 +693,7 @@ pub(super) fn into_removal(source: &str) -> String {
     if gives_name(source, "into") {
         return source.to_string();
     }
+
     let parse = crate::parse(source);
     let tree = &parse.tree;
     let text = |r: &std::ops::Range<usize>| &tree.source[r.clone()];
@@ -614,9 +707,11 @@ pub(super) fn into_removal(source: &str) -> String {
         let mut tokens: Vec<u32> = Vec::new();
         let mut stack = vec![arg];
         let mut ok = true;
+
         while let Some(id) = stack.pop() {
             for &c in tree.child_ids(id) {
                 let node = tree.node(c);
+
                 match node.kind {
                     NodeKind::Token => tokens.push(c),
                     NodeKind::Trivia(TriviaKind::Whitespace) => {}
@@ -625,19 +720,24 @@ pub(super) fn into_removal(source: &str) -> String {
                 }
             }
         }
+
         ok && tokens.len() == 2 && text(&tree.node(tokens[0]).range) == "(" && text(&tree.node(tokens[1]).range) == ")"
     };
 
     let mut stack: Vec<u32> = vec![tree.root];
+
     while let Some(id) = stack.pop() {
         let children = tree.child_ids(id).to_vec();
         stack.extend(children.iter().copied());
         let node = tree.node(id);
+
         if node.kind != NodeKind::Member {
             continue;
         }
+
         // A member whose tokens are exactly `.` and `into`.
         let tokens: Vec<u32> = children.iter().copied().filter(|&c| tree.node(c).kind == NodeKind::Token).collect();
+
         if tokens.len() != 2 || text(&tree.node(tokens[0]).range) != "." || text(&tree.node(tokens[1]).range) != "into"
         {
             continue;
@@ -658,15 +758,18 @@ pub(super) fn into_removal(source: &str) -> String {
         // The `Member` is the last non-trivia child of a `Path`, with an
         // operand before it.
         let path = parent_of_node(tree, id);
+
         if path == u32::MAX || tree.node(path).kind != NodeKind::Path {
             continue;
         }
+
         let path_children = tree.child_ids(path).to_vec();
         let last = path_children.iter().copied().rev().find(|&c| !matches!(tree.node(c).kind, NodeKind::Trivia(_)));
         let Some(operand) = path_children.iter().copied().find(|&c| !matches!(tree.node(c).kind, NodeKind::Trivia(_)))
         else {
             continue; // no operand (soup)
         };
+
         if last != Some(id) || operand == id {
             continue;
         }
@@ -687,11 +790,13 @@ pub(super) fn into_removal(source: &str) -> String {
         // value (`ConstItem`). A multi-line value (a Block) keeps its
         // spelling, like `literal_suffix_removal`.
         let path_parent = parent_of_node(tree, path);
+
         let owner = if path_parent != u32::MAX && tree.node(path_parent).kind == NodeKind::DefBody {
             parent_of_node(tree, path_parent)
         } else {
             path_parent
         };
+
         if owner == u32::MAX
             || !matches!(tree.node(owner).kind, NodeKind::LetStmt | NodeKind::Def | NodeKind::ConstItem)
         {
@@ -715,7 +820,9 @@ pub(super) fn into_removal(source: &str) -> String {
         if real.len() != 1 || tree.node(real[0]).kind != NodeKind::Token {
             continue;
         }
+
         let target = text(&tree.node(real[0]).range);
+
         if !target.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) {
             continue;
         }
@@ -728,6 +835,7 @@ pub(super) fn into_removal(source: &str) -> String {
                 if !empty_arg(arg) {
                     continue; // `y.into(x)`: `into` takes no argument
                 }
+
                 let close = tree.child_ids(arg).iter().copied().rev().find(|&c| {
                     let node = tree.node(c);
                     node.kind == NodeKind::Token && text(&node.range) == ")"
@@ -745,15 +853,18 @@ pub(super) fn into_removal(source: &str) -> String {
                     .copied()
                     .find(|&c| !matches!(tree.node(c).kind, NodeKind::Trivia(_)));
                 let Some(next) = next else { continue };
+
                 if tree.node(next).kind != NodeKind::Arg || !empty_arg(next) {
                     continue;
                 }
+
                 // The gap between the `Member` and the `()` must be
                 // whitespace on one line.
                 if !source[tree.node(id).range.end..tree.node(next).range.start].chars().all(|c| c == ' ' || c == '\t')
                 {
                     continue;
                 }
+
                 tree.node(next).range.end
             }
         };
@@ -793,12 +904,15 @@ pub(super) fn variant_path_removal(source: &str) -> String {
     // file that carry it.
     let mut owners: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
     let mut stack: Vec<u32> = vec![tree.root];
+
     while let Some(id) = stack.pop() {
         let children = tree.child_ids(id).to_vec();
         stack.extend(children.iter().copied());
+
         if tree.node(id).kind != NodeKind::EnumItem {
             continue;
         }
+
         // The enum's name is the first token after the `enum` keyword.
         let tokens: Vec<u32> = children.iter().copied().filter(|&c| tree.node(c).kind == NodeKind::Token).collect();
         let Some(&name_id) = tokens.get(1) else {
@@ -808,12 +922,15 @@ pub(super) fn variant_path_removal(source: &str) -> String {
         // Every `|` line under the enum names a variant; the
         // variant's name is the token after the `|`.
         let mut vstack: Vec<u32> = vec![id];
+
         while let Some(vid) = vstack.pop() {
             let vchildren = tree.child_ids(vid).to_vec();
             vstack.extend(vchildren.iter().copied());
+
             if tree.node(vid).kind != NodeKind::EnumVariant {
                 continue;
             }
+
             let vtokens: Vec<u32> =
                 vchildren.iter().copied().filter(|&c| tree.node(c).kind == NodeKind::Token).collect();
             if let Some(&vname_id) = vtokens.get(1) {
@@ -825,12 +942,15 @@ pub(super) fn variant_path_removal(source: &str) -> String {
 
     let mut edits: Vec<(usize, usize, &'static str)> = Vec::new();
     let mut stack: Vec<u32> = vec![tree.root];
+
     while let Some(id) = stack.pop() {
         let children = tree.child_ids(id).to_vec();
         stack.extend(children.iter().copied());
+
         if tree.node(id).kind != NodeKind::Path {
             continue;
         }
+
         // Exactly three token children — `E`, `::`, `V` — and no other
         // non-trivia child: a generics list or a member chain keeps the
         // author's spelling.
@@ -839,29 +959,38 @@ pub(super) fn variant_path_removal(source: &str) -> String {
         if sig.len() != 3 || !sig.iter().all(|&c| tree.node(c).kind == NodeKind::Token) {
             continue;
         }
+
         let e = text(&tree.node(sig[0]).range);
+
         if text(&tree.node(sig[1]).range) != "::" {
             continue;
         }
+
         let v = text(&tree.node(sig[2]).range);
+
         if !e.chars().next().is_some_and(|c| c.is_uppercase()) || !v.chars().next().is_some_and(|c| c.is_uppercase()) {
             continue;
         }
+
         // The gap between the tokens is whitespace on one line: the
         // rewrite replaces `E::` with `.` and would eat a comment or a
         // line break.
         let gap = &source[tree.node(sig[0]).range.end..tree.node(sig[2]).range.start];
+
         if !gap.replace("::", "").chars().all(|c| c == ' ' || c == '\t') {
             continue;
         }
+
         // `.V` resolves: exactly one enum in the file declares the
         // variant, and the path names it.
         let Some(enums) = owners.get(v) else {
             continue;
         };
+
         if enums.len() != 1 || enums[0] != e {
             continue;
         }
+
         edits.push((tree.node(sig[0]).range.start, tree.node(sig[2]).range.start, "."));
     }
 
@@ -912,12 +1041,15 @@ pub(super) fn rc_clone_removal(source: &str) -> String {
     // Pass 1: the names bound to an `Rc` or `Arc` in this file.
     let mut rc_names: Vec<String> = Vec::new();
     let mut stack: Vec<u32> = vec![tree.root];
+
     while let Some(id) = stack.pop() {
         let children = tree.child_ids(id).to_vec();
         stack.extend(children.iter().copied());
+
         if tree.node(id).kind != NodeKind::LetStmt {
             continue;
         }
+
         // The binding's name: the first token inside its Pattern.
         let name = children.iter().copied().find(|&c| tree.node(c).kind == NodeKind::Pattern).and_then(|pattern| {
             tree.child_ids(pattern)
@@ -954,6 +1086,7 @@ pub(super) fn rc_clone_removal(source: &str) -> String {
             if tree.node(c).kind != NodeKind::Path {
                 return false;
             }
+
             let tokens: Vec<String> = tree
                 .child_ids(c)
                 .iter()
@@ -968,6 +1101,7 @@ pub(super) fn rc_clone_removal(source: &str) -> String {
             rc_names.push(name);
         }
     }
+
     if rc_names.is_empty() || gives_name(source, "clone") {
         return source.to_string();
     }
@@ -979,9 +1113,11 @@ pub(super) fn rc_clone_removal(source: &str) -> String {
         let mut tokens: Vec<u32> = Vec::new();
         let mut stack = vec![arg];
         let mut ok = true;
+
         while let Some(id) = stack.pop() {
             for &c in tree.child_ids(id) {
                 let node = tree.node(c);
+
                 match node.kind {
                     NodeKind::Token => tokens.push(c),
                     NodeKind::Trivia(TriviaKind::Whitespace) => {}
@@ -990,19 +1126,24 @@ pub(super) fn rc_clone_removal(source: &str) -> String {
                 }
             }
         }
+
         ok && tokens.len() == 2 && text(&tree.node(tokens[0]).range) == "(" && text(&tree.node(tokens[1]).range) == ")"
     };
 
     let mut edits: Vec<(usize, usize, &'static str)> = Vec::new();
     let mut stack: Vec<u32> = vec![tree.root];
+
     while let Some(id) = stack.pop() {
         let children = tree.child_ids(id).to_vec();
         stack.extend(children.iter().copied());
+
         if tree.node(id).kind != NodeKind::Member {
             continue;
         }
+
         // A member whose tokens are exactly `.` and `clone`.
         let tokens: Vec<u32> = children.iter().copied().filter(|&c| tree.node(c).kind == NodeKind::Token).collect();
+
         if tokens.len() != 2 || text(&tree.node(tokens[0]).range) != "." || text(&tree.node(tokens[1]).range) != "clone"
         {
             continue;
@@ -1013,9 +1154,11 @@ pub(super) fn rc_clone_removal(source: &str) -> String {
         // name bound to an `Rc`/`Arc` in this file. A chain or a field
         // (`self.texture.clone()`, `make ().clone()`) keeps its spelling.
         let path = parent_of_node(tree, id);
+
         if path == u32::MAX || tree.node(path).kind != NodeKind::Path {
             continue;
         }
+
         let real: Vec<u32> = tree
             .child_ids(path)
             .iter()
@@ -1025,6 +1168,7 @@ pub(super) fn rc_clone_removal(source: &str) -> String {
         if real.len() < 2 || real[1] != id {
             continue;
         }
+
         if tree.node(real[0]).kind != NodeKind::Token || !rc_names.iter().any(|n| n == text(&tree.node(real[0]).range))
         {
             continue;
@@ -1037,6 +1181,7 @@ pub(super) fn rc_clone_removal(source: &str) -> String {
             Some(arg) => empty_arg(arg),
             None => {
                 let path_parent = parent_of_node(tree, path);
+
                 if path_parent == u32::MAX {
                     false
                 } else {
@@ -1045,6 +1190,7 @@ pub(super) fn rc_clone_removal(source: &str) -> String {
                     let next = pos.and_then(|pos| {
                         siblings[pos + 1..].iter().copied().find(|&c| !matches!(tree.node(c).kind, NodeKind::Trivia(_)))
                     });
+
                     match next {
                         Some(next) if tree.node(next).kind == NodeKind::Arg && empty_arg(next) => {
                             // The gap between the member and the `()` must
@@ -1058,6 +1204,7 @@ pub(super) fn rc_clone_removal(source: &str) -> String {
                 }
             }
         };
+
         if !has_empty {
             continue;
         }
@@ -1079,22 +1226,27 @@ pub(super) fn let_in_canonicalization(source: &str) -> String {
     let lexed = lex(source);
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
     let mut stack: Vec<u32> = vec![tree.root];
+
     while let Some(id) = stack.pop() {
         let children = tree.child_ids(id);
         stack.extend(children);
+
         if tree.node(id).kind != NodeKind::Block {
             continue;
         }
+
         for &binding in children {
             if !matches!(tree.node(binding).kind, NodeKind::LetStmt | NodeKind::Def) {
                 continue;
             }
+
             let parts = tree.child_ids(binding);
             let in_token = parts.iter().copied().find(|&x| {
                 let n = tree.node(x);
                 n.kind == NodeKind::Token && source.get(n.range.clone()) == Some("in")
             });
             let body = parts.iter().copied().find(|&x| tree.node(x).kind == NodeKind::InBody);
+
             match (in_token, body) {
                 (Some(in_token), Some(body)) => {
                     let nested = tree.child_ids(body).iter().any(|&x| tree.node(x).kind == NodeKind::Block);
@@ -1111,6 +1263,7 @@ pub(super) fn let_in_canonicalization(source: &str) -> String {
                 (None, _) => {
                     let Some((_, end)) = token_span(tree, binding) else { continue };
                     let last = lexed.tokens.iter().find(|t| t.range.end == end);
+
                     if let Some(t) = last.filter(|t| t.kind == TokenKind::Keyword(Keyword::In)) {
                         plan_in_removal(t.range.clone(), source, &mut edits);
                     }
@@ -1144,9 +1297,11 @@ pub(super) fn plan_in_removal(range: std::ops::Range<usize>, source: &str, edits
         // Delete the `in` and the spaces/tabs before it, keeping any
         // trailing comment.
         let mut ws = in_start;
+
         while ws > line_start && matches!(source.as_bytes()[ws - 1], b' ' | b'\t') {
             ws -= 1;
         }
+
         edits.push((ws, in_end, String::new()));
     }
 }

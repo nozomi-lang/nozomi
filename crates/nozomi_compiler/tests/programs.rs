@@ -15,6 +15,7 @@ use std::sync::Mutex;
 fn run_program(path: &std::path::Path, change: fn(&str) -> String) -> Result<(), String> {
     let source = change(&std::fs::read_to_string(path).unwrap());
     let Linked { file, sources, errors, .. } = link(&path.to_string_lossy(), &source);
+
     if !errors.is_empty() {
         let lines: Vec<String> = errors
             .iter()
@@ -22,7 +23,9 @@ fn run_program(path: &std::path::Path, change: fn(&str) -> String) -> Result<(),
             .collect();
         return Err(lines.join("\n"));
     }
+
     let (type_errors, facts) = check_file_facts(&file);
+
     if !type_errors.is_empty() {
         let lines: Vec<String> = type_errors
             .iter()
@@ -30,6 +33,7 @@ fn run_program(path: &std::path::Path, change: fn(&str) -> String) -> Result<(),
             .collect();
         return Err(format!("type errors:\n{}", lines.join("\n")));
     }
+
     let args: Vec<String> = std::fs::read_to_string(path.with_extension("args"))
         .map(|s| s.split_whitespace().map(String::from).collect())
         .unwrap_or_default();
@@ -50,6 +54,7 @@ fn run_program(path: &std::path::Path, change: fn(&str) -> String) -> Result<(),
     });
     let Output::Capture(out) = out else { unreachable!() };
     let out = out.replace(&format!("{}/", root.display()), "");
+
     match (result, std::fs::read_to_string(path.with_extension("err"))) {
         (Err(e), Ok(expected)) => {
             if e.msg.trim() == expected.trim() {
@@ -66,6 +71,7 @@ fn run_program(path: &std::path::Path, change: fn(&str) -> String) -> Result<(),
         }
         (Ok(_), Err(_)) => {
             let expected = std::fs::read_to_string(path.with_extension("out")).unwrap_or_default();
+
             if out == expected {
                 Ok(())
             } else {

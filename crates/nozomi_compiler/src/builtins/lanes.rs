@@ -28,6 +28,7 @@ pub fn operator<'a>(
     span: &Span,
 ) -> R<'a, Value<'a>> {
     let mut items = Vec::new();
+
     for (x, y) in a.items.iter().zip(&b.items) {
         items.push(match (op, x, y) {
             (BinOp::And, Value::Bool(x), Value::Bool(y)) => Value::Bool(*x && *y),
@@ -35,6 +36,7 @@ pub fn operator<'a>(
             _ => binop(it, op, x.clone(), y.clone(), span)?,
         });
     }
+
     Ok(new(&a.ty, items))
 }
 /// The same change to every lane.
@@ -45,6 +47,7 @@ pub fn each<'a>(a: &LanesVal<'a>, change: impl FnMut(&Value<'a>) -> R<'a, Value<
 /// The places of a part of a Vector, if it is inside.
 fn part<'a>(count: usize, at: &Value<'a>, len: usize, span: &Span) -> R<'a, std::ops::Range<usize>> {
     let at = as_int(at, span)? as usize;
+
     match at.checked_add(count) {
         Some(end) if end <= len => Ok(at..end),
         _ => err(span, format!("the {count} items from index {at} on are out of bounds for length {len}")),
@@ -61,6 +64,7 @@ pub fn function<'a>(
 ) -> R<'a, Value<'a>> {
     let (of, count) = lanes::lanes(ty).expect("a SIMD type");
     let first = arg(&args, 0, name, span)?;
+
     match name {
         "all" => Ok(new(ty, vec![first; count])),
         "load" => {
@@ -71,9 +75,11 @@ pub fn function<'a>(
         }
         _ => {
             let mut items = Vec::new();
+
             for x in &lanes_of(&first, span)?.items {
                 items.push(call(it, &format!("{of}.from"), None, vec![(None, x.clone())], span)?);
             }
+
             Ok(new(ty, items))
         }
     }
@@ -88,6 +94,7 @@ pub fn method<'a>(
 ) -> R<'a, Value<'a>> {
     let one = if a.items[0].as_float().is_some() { "float" } else { "int" };
     let other = |i: usize| lanes_of(&arg(&args, i, name, span)?, span);
+
     match name {
         "store" => {
             let Value::List(items) = arg(&args, 0, name, span)? else { return err(span, "`store` takes a Vector") };
@@ -103,6 +110,7 @@ pub fn method<'a>(
                     (Some(x), Some(y)) => x.partial_cmp(&y),
                     _ => x.as_whole().partial_cmp(&y.as_whole()),
                 };
+
                 match name {
                     "equal" => order == Some(Ordering::Equal),
                     "less" => order == Some(Ordering::Less),
@@ -114,14 +122,17 @@ pub fn method<'a>(
         "min" | "max" => {
             let b = other(0)?;
             let mut items = Vec::new();
+
             for (x, y) in a.items.iter().zip(&b.items) {
                 items.push(call(it, &format!("{one}.{name}"), Some(x.clone()), vec![(None, y.clone())], span)?);
             }
+
             Ok(new(&a.ty, items))
         }
         "abs" | "sqrt" => each(a, |x| call(it, &format!("{one}.{name}"), Some(x.clone()), vec![], span)),
         "sum" | "largest" | "smallest" => {
             let mut all = a.items[0].clone();
+
             for x in &a.items[1..] {
                 all = match name {
                     "sum" => binop(it, BinOp::Add, all, x.clone(), span)?,
@@ -129,6 +140,7 @@ pub fn method<'a>(
                     _ => call(it, &format!("{one}.min"), Some(all), vec![(None, x.clone())], span)?,
                 };
             }
+
             Ok(all)
         }
         "any" => Ok(Value::Bool(a.items.iter().any(is_true))),

@@ -81,10 +81,12 @@ pub fn run<T>(main: impl Future<Output = T>) -> T {
     let mut context = Context::from_waker(Waker::noop());
     wake(&program);
     let mut not_looked = 0;
+
     loop {
         // Those that become ready meanwhile wait for the next round, so that
         // timers are looked at in between.
         let count = HERE.with(|h| h.ready.borrow().len());
+
         for _ in 0..count {
             let next = HERE.with(|h| h.ready.borrow_mut().pop_front()).expect("counted just now");
             next.is_ready.set(false);
@@ -92,37 +94,48 @@ pub fn run<T>(main: impl Future<Output = T>) -> T {
                 *h.task.borrow_mut() = next.clone();
                 h.turns.set(TURNS);
             });
+
             if Rc::ptr_eq(&next, &program) {
                 if let Poll::Ready(result) = main.as_mut().poll(&mut context) {
                     return result;
                 }
+
                 continue;
             }
+
             let mut work = next.work.borrow_mut();
+
             if work.as_mut().is_some_and(|w| w.as_mut().poll(&mut context).is_ready()) {
                 *work = None;
             }
         }
+
         let is_idle = HERE.with(|h| h.ready.borrow().is_empty());
         let first = HERE.with(|h| h.timers.borrow().first_key_value().map(|t| t.0.0));
+
         if is_idle && first.is_none() && HERE.with(|h| h.waiting_outside.get()) == 0 {
             trap("every task waits for another one, so none can go on", "the tasks of this program");
         }
+
         not_looked += count;
         let mut now = if first.is_some() { Some(Instant::now()) } else { None };
         let time = first.zip(now).map(|(first, now)| first.saturating_duration_since(now));
+
         if is_idle && time != Some(Duration::ZERO) {
             flush();
+
             match (HERE.with(|h| h.look.get()), time) {
                 (Some(look), _) => look(time),
                 (None, Some(time)) => std::thread::sleep(time),
                 (None, None) => {}
             }
+
             (now, not_looked) = (first.map(|_| Instant::now()), 0);
         } else if not_looked >= 64 {
             HERE.with(|h| h.look.get()).into_iter().for_each(|look| look(Some(Duration::ZERO)));
             not_looked = 0;
         }
+
         let Some(now) = now else { continue };
         let due = HERE.with(|h| {
             let mut timers = h.timers.borrow_mut();
@@ -195,12 +208,15 @@ impl Limits {
     }
     fn stopped(&self) -> Option<u8> {
         let mut at = Some(self);
+
         while let Some(limits) = at {
             if limits.is_cancelled.get() {
                 return Some(CANCELLED);
             }
+
             at = limits.above.as_deref();
         }
+
         self.until.is_some_and(|until| until <= Instant::now()).then_some(TIMED_OUT)
     }
     fn cancel(&self) {
@@ -251,9 +267,11 @@ async fn pause(until: Option<Instant>, mut is_done: impl FnMut() -> bool) -> u8 
         if let Some(why) = limits.stopped() {
             return Poll::Ready(why);
         }
+
         if is_done() {
             return Poll::Ready(DONE);
         }
+
         if place.is_none() {
             let task = task();
             let timer = wakes_at.map(|at| HERE.with(|h| {
@@ -263,13 +281,16 @@ async fn pause(until: Option<Instant>, mut is_done: impl FnMut() -> bool) -> u8 
             }));
             place = Some((timer, limits.waiting.borrow_mut().add(task)));
         }
+
         Poll::Pending
     })
     .await;
+
     if let Some((timer, i)) = place {
         limits.waiting.borrow_mut().take(i);
         timer.map(|key| HERE.with(|h| h.timers.borrow_mut().remove(&key)));
     }
+
     result
 }
 
@@ -278,9 +299,11 @@ async fn breathe() {
     let mut is_new_turn = false;
     poll_fn(|_| {
         let left = HERE.with(|h| h.turns.replace(h.turns.get().saturating_sub(1)));
+
         if left > 0 || is_new_turn {
             return Poll::Ready(());
         }
+
         is_new_turn = true;
         wake(&task());
         Poll::Pending
@@ -304,10 +327,12 @@ struct Waiter {
 impl Waiters {
     fn wake_one(&self) -> bool {
         let first = self.all.borrow_mut().pop_front();
+
         if let Some(waiter) = &first {
             waiter.is_woken.set(true);
             wake(&waiter.task);
         }
+
         first.is_some()
     }
 }
@@ -321,6 +346,7 @@ pub async fn waiters_wait(at: *mut u8) -> u8 {
     let me = Rc::new(Waiter { task: task(), is_woken: Cell::new(false) });
     all.all.borrow_mut().push_back(me.clone());
     let why = pause(None, || me.is_woken.get()).await;
+
     if me.is_woken.get() {
         if why != DONE {
             all.wake_one();
@@ -328,6 +354,7 @@ pub async fn waiters_wait(at: *mut u8) -> u8 {
     } else {
         all.all.borrow_mut().retain(|w| !Rc::ptr_eq(w, &me));
     }
+
     why
 }
 
@@ -346,6 +373,7 @@ struct Family<E> {
 impl<E> Family<E> {
     fn fail(&self, e: E) {
         let mut failed = self.failed.borrow_mut();
+
         if failed.is_none() {
             *failed = Some(e);
             self.limits.cancel();
@@ -353,6 +381,7 @@ impl<E> Family<E> {
     }
     fn finish(&self) {
         self.left.set(self.left.get() - 1);
+
         if self.left.get() == 0 {
             wake(&self.parent);
         }
@@ -375,6 +404,7 @@ impl<'a, E: 'a> Tasks<'a, E> {
     pub async fn end_fallible<T>(self, result: Result<T, E>) -> Result<T, E> {
         let result = result.map_err(|e| self.all.fail(e));
         self.all.wait().await;
+
         match (self.all.failed.take(), result) {
             (Some(e), _) => Err(e),
             (None, Ok(value)) => Ok(value),
@@ -384,6 +414,7 @@ impl<'a, E: 'a> Tasks<'a, E> {
     fn start<T: 'a>(&self, work: impl Future<Output = T> + 'a, done: impl FnOnce(&Family<E>, T) + 'a) {
         let all = self.all.clone();
         all.left.set(all.left.get() + 1);
+
         // SAFETY: a scope always comes to its `end`, because a future that was started is never
         // dropped before it is done. Until then, `'a` lasts.
         unsafe {
@@ -442,11 +473,13 @@ pub async fn try_join<A, B, E>(
     let mut b_failed_first = None;
     let look = |x: &Option<Result<A, E>>, y: &Option<Result<B, E>>| {
         let failed = (matches!(x, Some(Err(_))), matches!(y, Some(Err(_))));
+
         if b_failed_first.is_none() && failed != (false, false) {
             b_failed_first = Some(failed.1);
             limits.cancel();
         }
     };
+
     match both(under(limits.clone(), a), under(limits.clone(), b), look).await {
         (Ok(x), Ok(y)) => Ok((x, y)),
         (Err(_), Err(e)) if b_failed_first == Some(true) => Err(e),
@@ -502,10 +535,12 @@ pub async fn join_all<'a, T: 'a>(all: impl Into<Vector<Fut<'a, T>>>) -> Vector<T
     let all = all.into();
     let results: Rc<Vec<Cell<Option<T>>>> = Rc::new(all.iter().map(|_| Cell::new(None)).collect());
     let tasks = Tasks::<'a, ()>::new();
+
     for (i, work) in all.into_iter().enumerate() {
         let results = results.clone();
         tasks.start(work, move |_, value| results[i].set(Some(value)));
     }
+
     tasks.end(()).await;
     results.iter().map(|r| r.take().expect("it is done")).collect()
 }

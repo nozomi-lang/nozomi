@@ -18,6 +18,7 @@ const INSTALL: &str =
 pub fn run(path: &str, source: &str, args: &[String], work: &Path) -> Result<i32, BuildError> {
     let toolchain = toolchain()?;
     let program = Checked::new(build(path, source, work, &work.join("program"), false)?, toolchain, work)?;
+
     match program.run(args, Stdio::inherit(), &mut |line| eprintln!("{line}"))? {
         (_, Some(e)) => Err(BuildError::Program(vec![e], program.built.sources)),
         (code, None) => Ok(code),
@@ -43,6 +44,7 @@ impl Checked {
         if built.uses_crates {
             return Err(BuildError::Tool("`--check-unsafe` can't check a program that uses Rust crates".into()));
         }
+
         Ok(Checked { built, library: library(&toolchain)?, toolchain, main: work.join("main.rs") })
     }
 
@@ -68,10 +70,12 @@ impl Checked {
             .spawn()
             .map_err(failed)?;
         let mut found = None;
+
         for line in BufReader::new(miri.stderr.take().expect("it is piped")).lines() {
             let line = line.map_err(failed)?;
             // What the program itself prints can stand before it on the line.
             let at = line.find("{\"$message_type\"").unwrap_or(line.len());
+
             match crate::json::parse(&line[at..]) {
                 Some(d) if found.is_none() => found = problem(&self.built, &d),
                 // After the error, Miri shows the memory it is about.
@@ -79,6 +83,7 @@ impl Checked {
                 _ => {}
             }
         }
+
         let status = miri.wait().map_err(failed)?;
         Ok((status.code().unwrap_or(1), found))
     }
@@ -109,6 +114,7 @@ fn library(toolchain: &str) -> Result<String, BuildError> {
         let text = String::from_utf8_lossy(&made.stderr);
         return Err(BuildError::Tool(format!("cannot prepare Miri:\n{text}\n{INSTALL}")));
     }
+
     Ok(String::from_utf8_lossy(&made.stdout).trim().to_string())
 }
 
@@ -132,7 +138,9 @@ fn problem(built: &Built, message: &Json) -> Option<CheckError> {
     if message.get("level")?.str()? != "error" {
         return None;
     }
+
     let text = message.get("message")?.str()?;
+
     let (code, ours) = if let Some(what) = text.strip_prefix("Undefined Behavior: ") {
         let ours = MISTAKES.iter().find(|(theirs, _)| what.contains(theirs)).map(|m| m.1);
         ("undefined-behaviour", ours.unwrap_or("this breaks a rule of `unsafe` code").to_string())
@@ -146,12 +154,15 @@ fn problem(built: &Built, message: &Json) -> Option<CheckError> {
     } else {
         return Some(CheckError::new("backend", &(0..0), format!("Miri failed: {text}")));
     };
+
     let mut frames = places(built, message);
     // The mistake is often deep in the library, and its cause outside.
     let is_own = |s: &Span| !built.library.iter().any(|r| r.contains(&s.start));
+
     if frames.iter().any(is_own) {
         frames.retain(is_own);
     }
+
     frames.dedup();
     let mut frames = frames.into_iter();
     let span = frames.next().unwrap_or(0..0);

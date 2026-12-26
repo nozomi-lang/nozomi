@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 fn files(folder: &Path, endings: &[&str], found: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(folder).unwrap() {
         let path = entry.unwrap().path();
+
         if path.is_dir() && !path.ends_with("target") {
             files(&path, endings, found);
         } else if endings.iter().any(|e| path.to_string_lossy().ends_with(e)) {
@@ -28,6 +29,7 @@ fn has_number(text: &str) -> bool {
 /// The part of a line that can end up on a screen.
 fn shown<'a>(path: &Path, line: &'a str) -> &'a str {
     let start = line.trim_start();
+
     match path.extension().and_then(|e| e.to_str()) {
         // Everything but comments.
         Some("rs") if start.starts_with("//") => "",
@@ -45,11 +47,13 @@ fn root() -> PathBuf {
 /// Fails if `part` gives a number for any line of these files.
 fn check(all: &[PathBuf], part: impl for<'a> Fn(&Path, &'a str) -> &'a str) {
     let mut found = Vec::new();
+
     for path in all {
         let text = std::fs::read_to_string(path).unwrap();
         let lines = text.lines().enumerate().filter(|(_, line)| has_number(part(path, line)));
         found.extend(lines.map(|(n, line)| format!("{}:{}: {}", path.display(), n + 1, line.trim())));
     }
+
     assert!(found.is_empty(), "say the reason, not the number of a decision:\n{}", found.join("\n"));
 }
 
@@ -58,21 +62,26 @@ fn no_message_has_the_number_of_a_decision() {
     assert!(has_number("no default type (D24)") && !has_number("ID24 D2x D1234 D"));
     let root = root();
     let mut all = Vec::new();
+
     for folder in ["crates/nozomi/src", "crates/nozomi_compiler/src", "crates/nozomi_syntax/src"] {
         files(&root.join(folder), &[".rs"], &mut all);
     }
+
     for folder in ["crates/nozomi/explain", "skills", "std"] {
         files(&root.join(folder), &[".md", ".nz", ".nzi"], &mut all);
     }
+
     check(&all, shown);
 }
 
 #[test]
 fn no_comment_has_the_number_of_a_decision() {
     let mut all = Vec::new();
+
     for folder in ["crates", "std", "tests", "examples", "skills"] {
         files(&root().join(folder), &[".rs", ".nz", ".nzi"], &mut all);
     }
+
     // This file has numbers as examples.
     all.retain(|path| !path.ends_with("tests/messages.rs"));
     check(&all, |_, line| line.find("//").map_or("", |i| &line[i..]));

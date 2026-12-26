@@ -38,6 +38,7 @@ fn json_has_a_line_for_each_error() {
     assert!(!is_good);
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines.len(), 1, "{out}");
+
     for part in [
         r#"{"code":"use-after-move","message":"`a` was moved, so it can't be used here","#,
         r#""line":4,"column":12,"end_line":4,"end_column":13,"#,
@@ -53,6 +54,7 @@ fn json_has_a_line_for_each_error() {
 #[test]
 fn a_copy_in_a_short_field_names_the_field() {
     let program = |body: &str| format!("struct Both\n  a: String\n  b: String\n\nlet main () =\n{body}\n");
+
     for (body, new) in [
         ("  let xs = [\"x\"]\n  for a in xs\n    let both = Both { a, b: \"y\" }\n    print both.b", ": a.clone"),
         ("  let b = \"x\"\n  let c = b\n  print \"#{Both { a: c, b }.a}\"", "b.clone"),
@@ -333,6 +335,7 @@ fn a_value_that_cant_be_moved_out_has_a_copy_only_if_there_is_one() {
 #[test]
 fn fix_adds_no_mut_for_a_value_behind_a_shared_borrow() {
     let add = "let add (s: &mut String) = s.push '!'\n\n";
+
     for body in ["xs[0].push '!'", "add xs[0]", "for x in xs\n    x.push '!'"] {
         let text = format!("{add}let main () =\n  let s = \"a\"\n  let xs = [&s]\n  {body}\n  print s\n");
         let path = file("shared", &text);
@@ -369,6 +372,7 @@ let pick (bell: &mut Bell) : &mut Bell = bell
         let text = std::fs::read_to_string(&path).unwrap();
         (is_good, text[bell.len()..].to_string(), err)
     };
+
     for (made, call) in [
         ("Bell { n: 1 }", "b.drop"),
         ("Bell.new 1", "b.drop"),
@@ -379,6 +383,7 @@ let pick (bell: &mut Bell) : &mut Bell = bell
         assert!(is_good, "{err}");
         assert_eq!(text, format!("let main () =\n  let b = {made}\n  drop b\n  print \"end\"\n"));
     }
+
     let (is_good, text, err) =
         run("let end (mut b: Bell) =\n  b.drop\n  print \"end\"\n\nlet main () = end (make 2)\n");
     assert!(is_good && text.contains("  drop b\n"), "{text}{err}");
@@ -405,6 +410,7 @@ let pick (bell: &mut Bell) : &mut Bell = bell
         assert!(!is_good && err.contains("error[drop-by-hand]") && err.contains("write `drop x`"), "{body}:\n{err}");
         assert!(text.contains(".drop") && !text.contains("drop b"), "{text}");
     }
+
     let (is_good, text, _) = run("let drop (x: u32) = print x\n\nlet main () =\n  let mut b = make 1\n  b.drop\n");
     assert!(!is_good && text.contains("b.drop"), "{text}");
 }
@@ -567,17 +573,21 @@ const WITHOUT_EXAMPLE: [&str; 13] = [
 #[test]
 fn the_examples_on_the_pages_are_true() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("explain");
+
     for entry in std::fs::read_dir(folder).unwrap() {
         let path = entry.unwrap().path();
         let code = path.file_stem().unwrap().to_str().unwrap();
         let (is_good, page, _) = nozomi(&["explain", code]);
         assert!(is_good, "`nozomi explain {code}` doesn't know its page");
+
         if WITHOUT_EXAMPLE.contains(&code) {
             continue;
         }
+
         let examples: Vec<&str> =
             page.split("```nozomi\n").skip(1).map(|e| e.split_once("```").expect("the end").0).collect();
         assert!(!examples.is_empty(), "{code} has no example");
+
         for (i, example) in examples.iter().enumerate() {
             let program = file(code, example);
             let (_, _, err) = nozomi(&["lint", "--pedantic", "--canonical", program.to_str().unwrap()]);
@@ -595,8 +605,10 @@ fn the_examples_on_the_pages_are_true() {
 fn every_error_has_a_page() {
     let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");
     let (_, pages, _) = nozomi(&["explain"]);
+
     for folder in ["type-errors", "ownership-errors", "module-errors", "rust-crates", "unsafe-errors"] {
         let mut left = vec![tests.join(folder)];
+
         while let Some(path) = left.pop() {
             if path.is_dir() {
                 left.extend(std::fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
@@ -616,9 +628,11 @@ fn explain_last_shows_the_users_own_code() {
     std::fs::create_dir_all(&home).unwrap();
     let run = |args: &[&str]| {
         let mut nozomi = Command::new(env!("CARGO_BIN_EXE_nozomi"));
+
         for var in ["HOME", "XDG_CACHE_HOME", "LOCALAPPDATA"] {
             nozomi.env(var, &home);
         }
+
         String::from_utf8(nozomi.args(args).output().unwrap().stdout).unwrap()
     };
     run(&["check", concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/type-errors/nonex.nz")]);
@@ -647,9 +661,11 @@ let main () =
         assert!(is_good, "{err}");
         let fixed = std::fs::read_to_string(&path).unwrap();
         assert!(fixed.starts_with("//! Counts.\n\nuse Nozomi."), "{fixed}");
+
         for name in ["Heap", "Deque", "List", "Block", "SortedMap"] {
             assert_eq!(fixed.matches(&format!("use Nozomi.{name}\n")).count(), 1, "{fixed}");
         }
+
         let (is_good, _, err) = nozomi(&["check", path.to_str().unwrap()]);
         assert!(is_good, "{err}");
     }
@@ -669,12 +685,14 @@ fn fix_adds_a_use_to_a_module() {
         path
     };
     let modules = [(module("use_one.nz", "Deque"), "Deque"), (module("use_two.nz", "List"), "List")];
+
     for (path, ty) in &modules {
         let (_, out, err) = nozomi(&["fix", path.to_str().unwrap(), "--allow-dirty"]);
         assert_eq!(out.lines().count(), 1, "{out}{err}");
         let fixed = std::fs::read_to_string(path).unwrap();
         assert!(fixed.starts_with(&format!("use Nozomi.{ty}\n\n/// Counts.\n")), "{fixed}");
     }
+
     let (is_good, _, err) = nozomi(&["check", main_path.to_str().unwrap()]);
     assert!(is_good, "{err}");
 }
@@ -724,6 +742,7 @@ fn fix_writes_continue_for_next_only_where_it_is_certain() {
 #[test]
 fn a_wrapping_method_of_an_integer_becomes_the_operator() {
     let program = |lines: &str| format!("let main () =\n  let a: u8 = 200\n  let b: u8 = 100\n{lines}\n");
+
     for (old, new) in [
         ("  print (a.wrapping_add b)", "  print (a +% b)"),
         ("  print a.wrapping_sub(b)", "  print (a -% b)"),
@@ -756,6 +775,7 @@ fn another_wrapping_method_has_no_fix() {
         nozomi(&["fix", path.to_str().unwrap()]);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
     }
+
     let own = "struct X\n  n: u8\n\nimpl X\n  let wrapping_add &self x = self.n + x\n\nlet main () =\n  let a = X { n: 1 }\n  print (a.wrapping_add 2)\n";
     let path = file("own-wrapping", own);
     let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);

@@ -14,25 +14,33 @@ use std::path::Path;
 /// Format `source` via `nozomi_syntax::format::format` and return LSP `TextEdit[]`.
 pub fn format_document(source: &str, encoding: PositionEncoding) -> Vec<Json> {
     let formatted = nozomi_syntax::format::format(source);
+
     if formatted == source {
         return Vec::new();
     }
+
     let parses = |text: &str| nozomi_syntax::parser::parse_file(text).1.is_empty();
+
     if parses(source) && !parses(&formatted) {
         eprintln!("nozomi lsp: formatter produced unparseable output; skipping edits");
         return Vec::new();
     }
+
     // Trim common prefix and suffix on char boundaries (never splitting `\r\n`).
     let mut prefix = common_prefix_bytes(source, &formatted);
+
     while prefix > 0 && (is_mid_crlf(source, prefix) || is_mid_crlf(&formatted, prefix)) {
         prefix -= 1;
     }
+
     let mut suffix = common_suffix_bytes(&source[prefix..], &formatted[prefix..]);
+
     while suffix > 0
         && (is_mid_crlf(source, source.len() - suffix) || is_mid_crlf(&formatted, formatted.len() - suffix))
     {
         suffix -= 1;
     }
+
     let old_end = source.len() - suffix;
     let new_end = formatted.len() - suffix;
     let idx = LineIndex::new(source);
@@ -50,23 +58,29 @@ fn is_mid_crlf(s: &str, idx: usize) -> bool {
 
 fn common_prefix_bytes(a: &str, b: &str) -> usize {
     let mut n = 0;
+
     for (ca, cb) in a.chars().zip(b.chars()) {
         if ca != cb {
             break;
         }
+
         n += ca.len_utf8();
     }
+
     n
 }
 
 fn common_suffix_bytes(a: &str, b: &str) -> usize {
     let mut n = 0;
+
     for (ca, cb) in a.chars().rev().zip(b.chars().rev()) {
         if ca != cb {
             break;
         }
+
         n += ca.len_utf8();
     }
+
     n
 }
 
@@ -89,9 +103,11 @@ pub fn code_actions(
             return Vec::new();
         }
     }
+
     let doc_str = doc_path.to_string_lossy();
     // Verify the document in `analysis` still matches the live buffer verbatim.
     let analyzed_text = analysis.sources.files().find(|(p, _, _)| same_file(p, &doc_str)).map(|(_, text, _)| text);
+
     if analyzed_text != Some(doc_text) {
         return Vec::new();
     }
@@ -105,16 +121,20 @@ pub fn code_actions(
 
     for (problem, severity) in problems {
         let Some(fix) = &problem.fix else { continue };
+
         if fix.edits.is_empty() {
             continue;
         }
+
         let (diag_path, diag_range) = diagnostic_range(&analysis.sources, &problem.span, encoding);
         let mut touches_doc = same_file(&diag_path, &doc_str) && diag_range.overlaps(request_range);
 
         let mut edits_by_file: HashMap<String, Vec<Json>> = HashMap::new();
         let mut valid = true;
+
         for edit in &fix.edits {
             let (edit_path, edit_text, at) = analysis.sources.locate(&edit.span);
+
             if StdCache::is_std_compiler_path(edit_path)
                 || at.start > at.end
                 || at.end > edit_text.len()
@@ -124,17 +144,21 @@ pub fn code_actions(
                 valid = false;
                 break;
             }
+
             let idx = LineIndex::new(edit_text);
             let range = idx.span_to_range(&at, encoding);
+
             if same_file(edit_path, &doc_str) && range.overlaps(request_range) {
                 touches_doc = true;
             }
+
             let edit_uri = path_to_uri(&std_cache.resolve_path(edit_path));
             edits_by_file.entry(edit_uri).or_default().push(Json::Object(vec![
                 ("range".into(), range.to_json()),
                 ("newText".into(), Json::Str(edit.new.clone())),
             ]));
         }
+
         if !valid || !touches_doc || edits_by_file.is_empty() {
             continue;
         }
@@ -143,6 +167,7 @@ pub fn code_actions(
         let title = action_title(problem);
         let diag = diagnostic_json(&analysis.sources, problem, severity, std_cache, encoding);
         let doc_uri = path_to_uri(doc_path);
+
         let workspace_edit = if supports_document_changes {
             let doc_edits: Vec<Json> = edits_by_file
                 .into_iter()
@@ -172,16 +197,19 @@ pub fn code_actions(
             ("edit".into(), workspace_edit),
         ]));
     }
+
     actions
 }
 
 fn action_title(problem: &CheckError) -> String {
     if let Some(help) = &problem.help {
         let first = help.lines().next().unwrap_or(help).trim();
+
         if !first.is_empty() && first.len() <= 90 {
             return format!("Fix [{}]: {first}", problem.code);
         }
     }
+
     format!("Fix [{}]: {}", problem.code, problem.message)
 }
 

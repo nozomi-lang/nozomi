@@ -22,27 +22,34 @@ impl<'a> Checker<'a> {
         match s {
             Stmt::Let { pat, ty, value, else_, span } => {
                 let vt = self.infer(value);
+
                 if ty.is_none() && matches!(pat.kind, PatKind::Bind { .. }) {
                     self.untyped.push((pat.span.clone(), vt.clone()));
                 }
+
                 if let Some(t) = ty {
                     let at = self.conv_type(t, &HashMap::new(), &pat.span);
                     self.expect(&at, &vt, &value.span);
                 }
+
                 if matches!(pat.kind, PatKind::Wild) && self.is_plain_place(value) {
                     let e = self.error("unused-result", span, "this does nothing: `_ =` is for what a call gives");
                     e.help = Some("leave it out, or end the value early with `drop`".into());
                 }
+
                 // `_ = f x` has no place for a type.
                 if span.start < pat.span.start {
                     self.note_open(Place::Name, &pat.span, &vt);
                     self.note_borrows_of(value);
                 }
+
                 let mut binds = Vec::new();
                 self.pat(pat, &vt, &mut binds);
+
                 if let Some(e) = else_ {
                     let before = self.errors.len();
                     self.infer(e);
+
                     // An error in it may be why, as with `next` for `continue`.
                     if self.errors.len() == before && !crate::lint::leaves(e) && !is_todo(e) {
                         let message = "the `else` of a `let … else` has to leave the block";
@@ -53,11 +60,13 @@ impl<'a> Checker<'a> {
                     let help = "add an `else` that leaves the block, or use `match`";
                     self.only_patterns.push(OnlyPattern { pat, ty: vt.clone(), help });
                 }
+
                 self.bind_all(binds, &pat.span);
             }
             Stmt::Fns { fns, .. } => {
                 // Local functions are monomorphic: one type per scope.
                 let mut types = Vec::new();
+
                 for f in fns {
                     self.no_self(f);
                     self.not_assert(f);
@@ -69,6 +78,7 @@ impl<'a> Checker<'a> {
                     self.local_fns.push((f, t.clone()));
                     types.push(t);
                 }
+
                 for (f, t) in fns.iter().zip(types) {
                     if let Ty::Fn(ps, r) = t {
                         self.check_fn_body(f, &ps, &r);
@@ -93,24 +103,30 @@ impl<'a> Checker<'a> {
                 self.check_race(target, &target.span);
                 let vt = self.infer(value);
                 let tt = self.assigned(tt, *op, &vt, span);
+
                 if let Some(op) = op.filter(|_| self.is_rust(&tt)) {
                     let given = [tt.clone(), vt.clone()];
                     let changes = operator_key(&format!("Rust.{}=.0", op.text())).unwrap_or("");
+
                     if self.rust_impls(changes, &given, span).is_empty() {
                         let t = self.rust_operator(op.text(), &given, span);
                         self.expect(&tt, &t, span);
                     } else {
                         self.rust_operator(changes, &given, span);
                     }
+
                     return;
                 }
+
                 if op.is_some_and(|op| self.lanes_operator(op, &tt, &vt, span).is_some()) {
                     return;
                 }
+
                 if let Some(op) = op {
                     self.require_kind(&tt, Kind::Num, span, &format!("`{}=`", op.text()));
                     self.int_ops.push((span.clone(), tt.clone()));
                 }
+
                 self.expect(&tt, &vt, &value.span);
             }
             Stmt::For { par, pat, iter, body, .. } => {
@@ -119,6 +135,7 @@ impl<'a> Checker<'a> {
                 self.deferred.push(Deferred::Iter { coll: ct, elem: elem.clone(), span: iter.span.clone() });
                 self.solve(false);
                 let outside = (self.par_depth, self.jumps, self.breaks);
+
                 if *par {
                     self.is_parallel = true;
                     (self.par_depth, self.jumps) = (self.scopes.len(), Jumps::InPar);
@@ -127,21 +144,26 @@ impl<'a> Checker<'a> {
                 } else {
                     self.jumps = self.jumps.in_loop();
                 }
+
                 self.scopes.push(HashMap::new());
                 let mut binds = Vec::new();
                 self.pat(pat, &elem, &mut binds);
                 let help = "give each item a name, and `match` it in the loop";
                 self.only_patterns.push(OnlyPattern { pat, ty: elem.clone(), help });
                 self.bind_all(binds, &pat.span);
+
                 if matches!(pat.kind, PatKind::Wild) {
                     self.never_seen.push(elem);
                 }
+
                 let t = self.infer(body);
                 self.ignore(body, t);
                 self.scopes.pop();
+
                 if *par {
                     self.ret.pop();
                 }
+
                 (self.par_depth, self.jumps, self.breaks) = outside;
             }
             Stmt::While { cond, body, .. } => {
@@ -157,10 +179,12 @@ impl<'a> Checker<'a> {
             Stmt::Return { value, guard, span } => {
                 self.check_jump("return", span);
                 self.guard(guard);
+
                 let vt = match value {
                     Some(v) => self.infer(v),
                     None => unit(),
                 };
+
                 let r = self.ret.last().map(|r| r.ret.clone()).unwrap_or(Ty::Error);
                 let at = value.as_ref().map(|v| v.span.clone()).unwrap_or(span.clone());
                 self.expect(&r, &vt, &at);
@@ -171,6 +195,7 @@ impl<'a> Checker<'a> {
                 } else {
                     self.check_jump("continue", span);
                 }
+
                 self.guard(guard);
             }
             Stmt::Break { guard, span } => {
@@ -205,6 +230,7 @@ impl<'a> Checker<'a> {
         if is_old {
             self.old_next(&e.span);
         }
+
         is_old
     }
 
@@ -213,6 +239,7 @@ impl<'a> Checker<'a> {
         let is_certain = matches!(self.jumps, Jumps::InLoop | Jumps::InInnerLoop) && self.lookup("next").is_none();
         let e = self.error("unknown-name", span, "`next` doesn't go on with a loop: that is `continue`");
         e.help = Some("write `continue`".into());
+
         if is_certain {
             e.fix = Fix::replace(Applies::Machine, span.start..span.start + "next".len(), "continue");
         }
@@ -244,20 +271,26 @@ impl<'a> Checker<'a> {
     pub(super) fn place(&mut self, target: &'a Expr) -> Ty {
         if let ExprKind::Index(base, idx) = &target.kind {
             let bt = self.infer(base);
+
             if self.is_open(&bt) {
                 self.solve(false);
             }
+
             let mut held = self.resolve(&bt);
+
             if let Some(t) = Some(&held).filter(|t| self.is_rust(t)).and_then(|t| self.rust_target(t, &base.span)) {
                 let map = self.resolve(&t);
+
                 if matches!(&map, Ty::Con(n, _) if n == "Map") {
                     held = map;
                 }
             }
+
             if let Ty::Con(n, args) = held {
                 if lanes(&n).is_some() {
                     self.error("type-mismatch", &target.span, "one lane can't be changed on its own");
                 }
+
                 if self.has_entries(&n) {
                     let it = self.infer(idx);
                     self.expect(&args[0], &it, &idx.span);
@@ -265,6 +298,7 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+
         self.infer(target)
     }
 
@@ -274,10 +308,13 @@ impl<'a> Checker<'a> {
         if self.is_open(&target) {
             self.solve(false);
         }
+
         if !self.is_rust(&target) {
             return target;
         }
+
         let given = [target.clone(), value.clone()];
+
         let itself = match op {
             Some(op) => [format!("{}=", op.text()), op.text().to_string()].iter().any(|name| {
                 let key = operator_key(&format!("Rust.{name}.0")).unwrap_or("");
@@ -285,9 +322,11 @@ impl<'a> Checker<'a> {
             }),
             None => self.could_be(&target, value),
         };
+
         if itself {
             return target;
         }
+
         self.rust_target(&target, span).unwrap_or(target)
     }
 
@@ -297,6 +336,7 @@ impl<'a> Checker<'a> {
         if let ExprKind::Index(base, idx) = &e.kind {
             let bt = self.infer(base);
             let it = self.infer(idx);
+
             let t = match self.resolve(&bt) {
                 Ty::Con(n, args) if self.has_entries(&n) => {
                     self.expect(&args[0], &it, &idx.span);
@@ -311,9 +351,11 @@ impl<'a> Checker<'a> {
                 }
                 known => self.index_type(&known, &it, &e.span),
             };
+
             self.expr_types.push((e, t.clone()));
             return t;
         }
+
         self.infer(e)
     }
 }

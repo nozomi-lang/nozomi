@@ -20,6 +20,7 @@ fn reads_a_line_and_then_the_rest() {
     assert!(build.arg("build").arg(&source).arg("-o").arg(&built).status().unwrap().success());
     let mut run = Command::new(env!("CARGO_BIN_EXE_nozomi"));
     run.arg("run").arg(&source);
+
     for mut program in [run, Command::new(&built)] {
         let mut child = program.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         child.stdin.take().unwrap().write_all(b"one\ntwo\n\nthree").unwrap();

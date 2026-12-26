@@ -43,12 +43,15 @@ fn edit(rng: &mut Rng, source: &str) -> String {
     let chars: Vec<(usize, usize)> = source.char_indices().map(|(i, c)| (i, i + c.len_utf8())).collect();
     let tokens: Vec<(usize, usize)> = lex(source).tokens.iter().map(|t| (t.range.start, t.range.end)).collect();
     let parts = if rng.below(2) == 0 && !tokens.is_empty() { &tokens } else { &chars };
+
     if parts.is_empty() {
         return source.to_string();
     }
+
     let at = rng.below(parts.len());
     let (start, end) = parts[at];
     let mut text = source.to_string();
+
     match rng.below(6) {
         0 => text.replace_range(start..end, ""),
         1 => {
@@ -59,6 +62,7 @@ fn edit(rng: &mut Rng, source: &str) -> String {
                 let (from, to) = parts[rng.below(parts.len())];
                 source[from..to].to_string()
             };
+
             text.insert_str(start, &new);
         }
         2 => text.insert_str(end, &source[start..end]),
@@ -71,6 +75,7 @@ fn edit(rng: &mut Rng, source: &str) -> String {
         4 => text.truncate(start),
         _ => {
             let breaks: Vec<usize> = source.match_indices('\n').map(|m| m.0).collect();
+
             if !breaks.is_empty() {
                 let line = breaks[rng.below(breaks.len())];
                 let indent = source[line + 1..].len() - source[line + 1..].trim_start_matches(' ').len();
@@ -78,17 +83,21 @@ fn edit(rng: &mut Rng, source: &str) -> String {
             }
         }
     }
+
     text
 }
 
 fn check(path: &Path, text: &str) {
     format(text);
+
     // Reading what a Rust crate has takes Cargo, and seconds.
     if text.contains("use Rust.") {
         nozomi_syntax::parser::parse_file(text);
         return;
     }
+
     let path = path.to_string_lossy();
+
     if nozomi_syntax::parser::parse_file(text).1.is_empty() {
         // What `nozomi check` does.
         let _ = build::check(&path, text);
@@ -120,6 +129,7 @@ fn run(name: String, path: PathBuf, text: String) -> Option<(String, String)> {
 fn programs(folder: &Path, found: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(folder).unwrap() {
         let path = entry.unwrap().path();
+
         if path.is_dir() {
             programs(&path, found);
         } else if path.extension().is_some_and(|e| e == "nz") {
@@ -154,19 +164,25 @@ fn random_edits_never_panic() {
         let Some(path) = paths.get(i) else { break };
         let program = path.strip_prefix(&root).unwrap().to_string_lossy();
         let source = std::fs::read_to_string(path).unwrap();
+
         for n in 0..edits.div_ceil(paths.len()) {
             let which = format!("{program}:{n}");
             let text = edit(&mut Rng::new(seed, &program, n), &source);
+
             if show.as_ref().is_some_and(|s| *s != which) {
                 continue;
             }
+
             if show.is_some() {
                 eprintln!("{text}");
             }
+
             let name = format!("edit {which} with seed {seed}");
+
             if let Some((at, why)) = run(name.clone(), path.clone(), text.clone()) {
                 let report = format!("{name}\n{why}\n--- the program\n{text}");
                 let mut failures = failures.lock().unwrap();
+
                 if failures.get(&at).is_none_or(|f| text.len() < f.0) {
                     failures.insert(at, (text.len(), report));
                 }

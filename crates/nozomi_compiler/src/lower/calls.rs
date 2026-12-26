@@ -8,10 +8,12 @@ use super::*;
 /// function.
 pub(crate) fn section<'a>(params: &'a [APat], body: E<'a>) -> Option<(E<'a>, &'a str, &'a [ast::Arg])> {
     let [APat { kind: PatKind::Bind { name: it, .. }, .. }] = params else { return None };
+
     let (f, args): (E<'a>, &'a [ast::Arg]) = match &body.kind {
         ExprKind::Call(f, args) => (f, args),
         _ => (body, &[]),
     };
+
     let ExprKind::Field(base, name) = &f.kind else { return None };
     let is_it = is_made_up(it) && matches!(&base.kind, ExprKind::Name(n) if n == it);
     is_it.then_some((f, name, args))
@@ -39,6 +41,7 @@ fn returns(e: &mut Expr) -> bool {
 /// Is one of `names` in this type?
 pub(crate) fn mentions(t: &Type, names: &[String]) -> bool {
     let any = |ts: &[Type]| ts.iter().any(|t| mentions(t, names));
+
     match t {
         Type::Path { segments, args } => matches!(segments.as_slice(), [n] if names.contains(n)) || any(args),
         Type::Ref { inner, .. } | Type::Ptr { inner, .. } | Type::Slice(inner) | Type::Option(inner) => {
@@ -67,6 +70,7 @@ impl<'a> Lowerer<'a> {
             Arg::Ast(e) => self.expr(e, want),
             Arg::Core(x) => x.clone(),
         };
+
         match want {
             Some(w @ Ty::Fn(ps, ret)) if is_place(&x) => self.adapt_fn(x, w, ps, ret),
             _ => x,
@@ -78,18 +82,23 @@ impl<'a> Lowerer<'a> {
         if f.ty.strip() == want {
             return self.borrow(f);
         }
+
         let span = f.span.clone();
         let names: Vec<(String, Ty)> = ps.iter().map(|t| (self.fresh("arg"), t.clone())).collect();
         let mut args = Vec::new();
+
         for (n, t) in &names {
             self.cx.vars.insert(n.clone(), Var { ty: t.clone(), mutable: false, param: None });
             args.push((None, Arg::Core(self.local(n, &span))));
         }
+
         let b = self.call_value(f, args, &span);
         let mut b = self.own_as(b, ret);
+
         if let (Ty::Future(_), Some((first, _))) = (ret, names.first()) {
             b = self.kept(b, number(first).checked_sub(1));
         }
+
         ex(Kind::Closure { params: names, body: bx(b), moves: false }, want.clone(), &span)
     }
     pub(super) fn arg_as(&mut self, a: &Arg<'a>, want: &Ty) -> Expr {
@@ -106,12 +115,15 @@ impl<'a> Lowerer<'a> {
                 if is_made_here(e) {
                     return self.held_type(e);
                 }
+
                 let t = self.type_of(e);
+
                 if matches!(t, Ty::Vector(_) | Ty::Option(_) | Ty::Map(..) | Ty::Tuple(_))
                     && matches!(e.kind, ExprKind::Name(_))
                 {
                     return self.expr(e, None).ty;
                 }
+
                 t
             }
         }
@@ -123,66 +135,82 @@ impl<'a> Lowerer<'a> {
     /// checker recorded for the result; `hint` overrides it.
     pub(super) fn apply(&mut self, f: E<'a>, args: Args<'a>, hint: Option<Ty>, site: E<'a>, want: Option<&Ty>) -> Expr {
         let span = &site.span;
+
         if let Some((i, place)) = self.lent_from_rust(&args) {
             // `add &mut card.lines card.lines.len`: the number is read first.
             let (mut args, mut first) = (args, Vec::new());
+
             for (_, a) in &mut args {
                 let Arg::Ast(e) = a else { continue };
                 let ty = self.type_of(e);
+
                 if !matches!(ty, Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char) {
                     continue;
                 }
+
                 let (x, name) = (self.tail(e, &ty), self.fresh("first"));
                 self.cx.vars.insert(name.clone(), Var { ty: ty.clone(), mutable: false, param: None });
                 *a = Arg::Core(self.local(&name, &e.span));
                 first.push(Stmt::Let { pat: Pat::Bind(name, ty, false), value: x, else_: None });
             }
+
             let done = self.in_rust(place, |l, there| {
                 args[i].1 = Arg::Core(l.borrow_mut(there));
                 l.apply(f, args, hint, site, want)
             });
             let (Ok(x) | Err(x)) = done;
+
             if self.holds(&x.ty) {
                 self.unsupported(span, "a call that returns a borrow of text or a list inside a Rust value");
             }
+
             if first.is_empty() {
                 return x;
             }
+
             let ty = x.ty.clone();
             return ex(Kind::Block(first, Some(bx(x))), ty, span);
         }
+
         let hint = hint.or_else(|| self.wanted(site, want));
         let result = |l: &mut Self| hint.clone().unwrap_or_else(|| l.type_of(site));
         // A variant by itself: `Some &a` holds a borrow.
         let is_whole = matches!(&site.kind, ExprKind::Call(called, _) if std::ptr::eq(&**called, f));
         let is_alone = want.is_none() && hint.is_none() && is_whole;
         let made = |l: &mut Self| if is_alone { l.held_type(site) } else { result(l) };
+
         match &f.kind {
             ExprKind::Name(n) => {
                 match self.lookup(n) {
                     Some(Entry::Var(core)) => {
                         let x = self.local(&core, &f.span);
+
                         if self.cx.shared.contains(&core) {
                             self.no_threads(&shown(&core), &x.ty, &f.span);
                         }
+
                         return if args.is_empty() { x } else { self.call_value(x, args, span) };
                     }
                     Some(Entry::Fn(lf)) => {
                         if args.is_empty() && !lf.def.params.is_empty() {
                             return self.function_value(f, want);
                         }
+
                         let t = result(self);
                         return self.call_fn(lf.def, None, Some(&lf), None, args, Some(t), span);
                     }
                     None => {}
                 }
+
                 if let Some(def) = self.t.free_fns.get(n).copied() {
                     if args.is_empty() && !def.params.is_empty() {
                         return self.function_value(f, want);
                     }
+
                     let t = result(self);
                     return self.call_fn(def, None, None, None, args, Some(t), span);
                 }
+
                 if let Some(value) = self.consts.get(n).copied() {
                     let scopes = std::mem::replace(&mut self.cx.scopes, vec![HashMap::new()]);
                     let x = self.expr(value, None);
@@ -190,6 +218,7 @@ impl<'a> Lowerer<'a> {
                     self.cx.scopes = scopes;
                     return if args.is_empty() { x } else { self.call_value(x, args, span) };
                 }
+
                 match n.as_str() {
                     "Some" | "None" | "Ok" | "Err" => {
                         let t = made(self);
@@ -201,6 +230,7 @@ impl<'a> Lowerer<'a> {
                             "eprint" => "eprint",
                             _ => "log",
                         };
+
                         let x = self.arg(&args[0].1, None);
                         let x = self.displayed(x);
                         ex(Kind::Std(name, vec![x]), Ty::Unit, span)
@@ -228,12 +258,15 @@ impl<'a> Lowerer<'a> {
             }
             ExprKind::Field(base, name) => {
                 let name = &self.t.versions.get(&f.span).unwrap_or(name).clone();
+
                 if let ExprKind::Name(tn) = &base.kind {
                     let of = self.t.asked.get(&base.span).cloned().map(|of| self.ty(&of));
+
                     if let Some(of) = of.clone().filter(|_| tn != "Self") {
                         let t = result(self);
                         return self.function_of(of, name, f, args, t, want, span);
                     }
+
                     let known = self.structs.contains_key(tn)
                         || self.enums.contains_key(tn)
                         || crate::builtins::is_builtin_type(tn)
@@ -244,6 +277,7 @@ impl<'a> Lowerer<'a> {
                         return self.associated((&tn, of), name, f, args, t, want, span);
                     }
                 }
+
                 let recv = self.receiver(base, name);
                 self.member(recv, name, f, args, hint, site, want)
             }
@@ -251,29 +285,35 @@ impl<'a> Lowerer<'a> {
                 // `x |> fun y -> …`: bind the arguments, then the body.
                 let t = result(self);
                 let mut args = args;
+
                 if let [(_, a)] = args.as_mut_slice() {
                     // `x |> .iter` on a Rust value: a name for `x` would end
                     // what the result borrows from too soon.
                     let x = self.arg(a, None);
                     // And the steps of a chain have to follow each other.
                     let is_new = !is_place(&x);
+
                     if let (true, Some((f, name, rest))) = (is_new || is_rust(x.ty.strip()), section(params, body)) {
                         let rest = rest.iter().map(|a| (a.label.clone(), Arg::Ast(&a.value))).collect();
                         return self.member(x, name, f, rest, Some(t), body, want);
                     }
+
                     *a = Arg::Core(x);
                 }
+
                 // `x |> .m a` means `x.m a` (no closure): a `try` in `a` is
                 // the function's.
                 let is_closure = !is_method_step(params);
                 self.called_at_once(&t, is_closure, span, |l| {
                     let mut stmts = Vec::new();
+
                     for (p, (_, a)) in params.iter().zip(&args) {
                         let x = l.arg(a, None);
                         let value = l.borrow_place(x);
                         let pat = l.pat(p, &value.ty.clone());
                         stmts.push(Stmt::Let { pat, value, else_: None });
                     }
+
                     let b = l.expr(body, Some(&t));
                     let b = l.take(b);
                     let t = b.ty.clone();
@@ -288,6 +328,7 @@ impl<'a> Lowerer<'a> {
             }
             _ => {
                 let x = self.expr(f, None);
+
                 if args.is_empty() {
                     x
                 } else {
@@ -303,22 +344,27 @@ impl<'a> Lowerer<'a> {
         if !is_closure {
             return self.scoped(body);
         }
+
         self.cx.ret.push(t.clone());
         let mut b = self.scoped(body);
         self.cx.ret.pop();
+
         if !returns(&mut b) {
             return b;
         }
+
         let b = self.own_as(b, t);
         ex(Kind::Inline(bx(b)), t.clone(), span)
     }
 
     pub(super) fn call_value(&mut self, f: Expr, args: Args<'a>, span: &Span) -> Expr {
         let f = if self.changing_stored.contains(f.ty.strip()) { self.borrow_mut(f) } else { f };
+
         let signature = match f.ty.strip() {
             Ty::Stored(t) => &**t,
             t => t,
         };
+
         let Ty::Fn(ps, ret) = signature.clone() else {
             self.unsupported(span, "this call");
             return unit(span);
@@ -339,6 +385,7 @@ impl<'a> Lowerer<'a> {
         if let Ty::Fn(..) = ty {
             return self.function_value(f, want);
         }
+
         // `Some x` where the context wants borrowed contents.
         let ty = match want {
             Some(w @ (Ty::Option(_) | Ty::Result(..))) if std::mem::discriminant(w) == std::mem::discriminant(&ty) => {
@@ -346,13 +393,16 @@ impl<'a> Lowerer<'a> {
             }
             _ => ty,
         };
+
         let Some(v) = self.variants(&ty).into_iter().find(|v| v.name == name) else {
             self.unsupported(span, "this variant");
             return unit(span);
         };
+
         if is_rust(&ty) {
             return self.rust_variant(name, args, ty, span);
         }
+
         let xs = args.iter().zip(&v.fields).map(|((_, a), f)| self.arg_as(a, &f.ty)).collect();
         ex(Kind::Variant(name.to_string(), xs), ty, span)
     }
@@ -367,12 +417,14 @@ impl<'a> Lowerer<'a> {
             None => name.clone(),
         });
         let passed: Vec<String> = passed.collect();
+
         let help = if is_free {
             let (names, passed) = (names.join(" "), passed.join(" "));
             format!("pass a closure that calls it, as in `fun {names} -> {} {passed}`", def.name)
         } else {
             "pass a closure that calls it and names the labels".to_string()
         };
+
         self.error("type-mismatch", span, message).help = Some(help);
     }
 
@@ -391,11 +443,14 @@ impl<'a> Lowerer<'a> {
         if crate::rust_crates::is_foreign(def) {
             return self.call_rust(def, of, recv, args, hint, span);
         }
+
         let is_value = self.value_of.is_some_and(|v| v.span == *span);
+
         if is_value && def.params.iter().any(|p| p.label.is_some()) {
             self.labelled_value(def, of.is_none() && recv.is_none(), span);
             return unit(span);
         }
+
         // Match arguments to parameters.
         let mut positional = args.iter().filter(|a| a.0.is_none()).map(|a| &a.1);
         let given: Vec<Option<Arg<'a>>> = def
@@ -409,10 +464,13 @@ impl<'a> Lowerer<'a> {
         let sig = self.t.fns[&(def as *const _)].clone();
         let check::Ty::Fn(ps, _) = &sig else { unreachable!() };
         let mut actual = Vec::new();
+
         if let Some(r) = &recv {
             actual.push(r.ty.strip().clone());
         }
+
         let first = actual.len();
+
         for (i, g) in given.iter().enumerate() {
             actual.push(match g {
                 Some(a) => match (self.arg_type(a), &def.params[i].ty) {
@@ -430,13 +488,17 @@ impl<'a> Lowerer<'a> {
                 }
             });
         }
+
         let captures: Vec<String> = local.map(|l| l.captures.iter().map(|c| c.1.clone()).collect()).unwrap_or_default();
+
         for c in &captures {
             actual.push(self.cx.vars[c].ty.strip().clone());
         }
+
         let (name, params, ret) = self.instance(def, of, local, actual, hint.as_ref());
         let mut tys = params.into_iter();
         let mut out = Vec::new();
+
         if let Some(r) = recv {
             let t = tys.next().unwrap();
             out.push(match t {
@@ -444,6 +506,7 @@ impl<'a> Lowerer<'a> {
                 t => self.own_as(r, &t),
             });
         }
+
         for (g, p) in given.iter().zip(&def.params) {
             let t = tys.next().unwrap();
             out.push(match g {
@@ -456,9 +519,11 @@ impl<'a> Lowerer<'a> {
                     Ty::Ref(inner) => {
                         let x = self.arg(a, Some(inner));
                         let mut x = self.borrow(x);
+
                         if matches!(x.ty.strip(), Ty::Stored(sig) if sig == inner) {
                             x.ty = t.clone();
                         }
+
                         self.same_borrows(x, &t)
                     }
                     t => self.arg_as(a, t),
@@ -473,6 +538,7 @@ impl<'a> Lowerer<'a> {
                 }
             });
         }
+
         for c in &captures {
             let x = self.local(c, span);
             let t = tys.next().unwrap();
@@ -481,6 +547,7 @@ impl<'a> Lowerer<'a> {
                 t => self.own_as(x, &t),
             });
         }
+
         self.lend_parts(&mut out, &ret);
         ex(Kind::Call(name, out), ret, span)
     }
@@ -501,6 +568,7 @@ impl<'a> Lowerer<'a> {
             let parts = parts.iter().map(|t| self.function_of(t.clone(), name, f, vec![], t.clone(), None, span));
             return ex(Kind::Tuple(parts.collect()), of.clone(), span);
         }
+
         let tn = if let Ty::Named(n, _) = &of { n.clone() } else { builtin_name(&of).unwrap_or("()").to_string() };
         self.associated((&tn, Some(of)), name, f, args, ty, want, span)
     }
@@ -529,19 +597,24 @@ impl<'a> Lowerer<'a> {
             if args.is_empty() && (!def.params.is_empty() || def.receiver.is_some()) {
                 return self.function_value(f, want);
             }
+
             let recv = if def.receiver.is_some() { Some(self.arg(&args.remove(0).1, None)) } else { None };
             let owner = Owner { name: tn.to_string(), ty: of.or_else(|| self.simple(tn)) };
             return self.call_fn(def, Some(owner), None, recv, args, Some(ty), span);
         }
+
         if self.enums.get(tn).is_some_and(|e| e.variants.iter().any(|v| v.name == name)) {
             return self.variant(name, f, args, ty, want, span);
         }
+
         if name == "default" {
             return ex(Kind::Std("default", vec![]), ty, span);
         }
+
         let int = INTS.contains(&tn);
         let float = matches!(tn, "f32" | "f64");
         let std = |kind| ex(kind, ty.clone(), span);
+
         match (tn, name) {
             ("Vector", "new") => return std(Kind::Vector(vec![])),
             ("Map", "new") => return self.core_map("new", vec![], ty, span),
@@ -566,13 +639,17 @@ impl<'a> Lowerer<'a> {
             (_, "PI") if float => return std(Kind::Limit("PI")),
             _ => {}
         }
+
         if args.is_empty() {
             return self.function_value(f, want);
         }
+
         let usize_ = Ty::Int("usize");
+
         match (tn, name) {
             ("Ptr", "from_mut" | "from_ref") => {
                 let x = self.arg(&args[0].1, None);
+
                 if let ("from_mut", Ty::Ptr(to, _)) = (name, &ty) {
                     let x = self.borrow_mut_to(x, to);
                     std(Kind::Std("ptr.from_mut", vec![x]))
@@ -666,9 +743,11 @@ impl<'a> Lowerer<'a> {
             }
             ("Atomic", "new") => {
                 let Ty::Atomic(t) = &ty else { return unit(span) };
+
                 if !matches!(**t, Ty::Int(_) | Ty::Bool) {
                     self.unsupported(span, "an `Atomic` of anything but an integer or a `bool`");
                 }
+
                 let x = self.arg_as(&args[0].1, t);
                 std(Kind::Std("atomic.new", vec![x]))
             }
@@ -690,9 +769,11 @@ impl<'a> Lowerer<'a> {
                 let x = self.arg(&args[0].1, None);
                 let t = x.ty.strip().clone();
                 let x = self.own_as(x, &t);
+
                 if int && name != "truncate_from" && matches!(t, Ty::Float(_)) {
                     self.error("type-mismatch", span, format!("`{tn}.{name}` can't take a float"));
                 }
+
                 std(Kind::Std(
                     match (tn, name) {
                         ("char", "from") => "char.from",
@@ -717,20 +798,26 @@ impl<'a> Lowerer<'a> {
     /// there one?
     pub(super) fn said_mut(&mut self, x: &Expr, function: &str) -> bool {
         let borrow = if let Kind::Dyn(x) = &x.kind { x } else { x };
+
         if matches!(borrow.kind, Kind::RefMut(_)) {
             return true;
         }
+
         let is_value = self.value_of.is_some_and(|f| f.span == x.span);
+
         // A `&mut` wouldn't help here.
         if !is_value && self.refuse_shared(x) {
             return false;
         }
+
         let e = self.error("missing-mut-borrow", &x.span, format!("`{function}` changes this argument"));
+
         if is_value {
             e.help =
                 Some(format!("a function that changes its argument can't be a value: call it, `{function} &mut x`"));
             return false;
         }
+
         e.help = Some("say so at the call: write `&mut` before it".into());
         e.fix = Fix::insert(Applies::Machine, x.span.start, "&mut ");
         false
@@ -744,9 +831,11 @@ impl<'a> Lowerer<'a> {
             t => t.clone(),
         };
         let mut actual: Vec<Ty> = args.iter().map(|a| a.ty.strip().clone()).collect();
+
         if let Some(map) = actual.first_mut() {
             *map = as_core(map);
         }
+
         let hint = as_core(&ty);
         self.library_method(core, name, args, actual, &hint, ty, span)
     }
@@ -814,6 +903,7 @@ impl<'a> Lowerer<'a> {
             }
             _ => ex(Kind::Std("default", vec![]), v.clone(), span),
         };
+
         deref(self.map_method("entry", vec![m, key, start], Ty::RefMut(bx(v.clone())), span))
     }
 
@@ -822,6 +912,7 @@ impl<'a> Lowerer<'a> {
     pub(super) fn receiver(&mut self, e: E<'a>, name: &str) -> Expr {
         if let ExprKind::Index(base, idx) = &e.kind {
             let of = self.type_of(base);
+
             if check::changes_in_place(name) && self.entries_of(&of).is_some() {
                 let m = self.expr(base, None);
                 let Some((_, v)) = self.entries_of(&m.ty) else { return unit(&e.span) };
@@ -830,10 +921,13 @@ impl<'a> Lowerer<'a> {
                 return self.map_entry(m, key, &v, &e.span);
             }
         }
+
         let of = self.type_of(e);
+
         if self.rust_method_changes(&of, name) || self.crates.is_used() && self.method_changes(&of, name) {
             return self.changing(e);
         }
+
         self.expr(e, None)
     }
 
@@ -853,19 +947,23 @@ impl<'a> Lowerer<'a> {
         let base = recv.ty.strip().clone();
         let is_rust_iterator = matches!(recv.from_rust(), Some(RustTy::Iter(_)));
         let mut recv = if is_rust_iterator { self.as_items(recv) } else { recv };
+
         if self.crates.is_used() && self.method_changes(&base, name) {
             let (args, hint) = (args.clone(), hint.clone());
+
             match self.in_rust(recv, |l, there| l.member(there, name, f, args, hint, site, want)) {
                 Ok(x) => return x,
                 Err(same) => recv = same,
             }
         }
+
         if let Ty::Tuple(ts) = &base {
             if let Some(t) = name.parse::<usize>().ok().and_then(|i| ts.get(i)) {
                 let x = ex(Kind::Field(bx(deref_all(recv)), name.to_string()), t.clone(), &f.span);
                 return if args.is_empty() { x } else { self.call_value(x, args, span) };
             }
         }
+
         if let Ty::Named(n, _) = &base {
             if self.structs.contains_key(n) {
                 let field =
@@ -874,41 +972,54 @@ impl<'a> Lowerer<'a> {
                     if is_rust(&base) {
                         return self.rust_field(recv, name, fd.ty, &f.span);
                     }
+
                     let x = ex(Kind::Field(bx(deref_all(recv)), name.to_string()), fd.ty, &f.span);
                     return if args.is_empty() { x } else { self.call_value(x, args, span) };
                 }
             }
+
             // One without `self` is only on the type: `a.x` isn't `Matrix.x`.
             if let Some(def) = self.method_of(n, name).filter(|d| d.receiver.is_some()) {
                 if args.is_empty() && def.params.iter().any(|p| p.default.is_none()) {
                     return self.function_value(f, want);
                 }
+
                 let t = hint.unwrap_or_else(|| self.type_of(site));
                 let call = self.call_fn(def, Some(n.clone().into()), None, Some(recv), args, Some(t), span);
+
                 if name == "push" && self.indexes_text(n) {
                     return self.write_text(n, base.clone(), call);
                 }
+
                 return call;
             }
+
             // `.clone` of an `Arc` is another `Arc`, not a copy of what it holds.
             let target = if matches!(name, "clone" | "share") { None } else { self.rust_deref(&recv, name, span) };
+
             if let Some(target) = target {
                 return self.member(target, name, f, args, hint, site, want);
             }
+
             if self.rust_item(&base).is_some() {
                 let all = self.as_items(recv);
                 return self.member(all, name, f, args, hint, site, want);
             }
         }
+
         if let (Ty::Range(t), Some(_)) = (&base, self.method_of("Vector", name)) {
             let (items, _) = self.items(recv, t);
             return self.member(collect(items), name, f, args, hint, site, want);
         }
+
         let makes_items = !self.t.trait_calls.contains(&f.span) && !matches!(name, "clone" | "share" | "cmp");
+
         if let Some(items) = Some(&recv).filter(|_| makes_items).and_then(|x| self.own_items(x.clone())) {
             return self.member(items, name, f, args, hint, site, want);
         }
+
         let t = hint.unwrap_or_else(|| self.type_of(site));
+
         if self.t.trait_calls.contains(&f.span) {
             if let Some(def) = self.trait_impl(name, &recv, span) {
                 let changes = matches!(self.crates.fns[&def.name][0].params[0], RustTy::Ref(true, _));
@@ -917,22 +1028,29 @@ impl<'a> Lowerer<'a> {
                 return self.call_rust(def, None, None, args, Some(t), span);
             }
         }
+
         // Methods that the program or the library adds to a built-in type.
         let builtin = builtin_name(&base);
+
         if let Some(def) = builtin.and_then(|n| self.method_of(n, name)) {
             if args.is_empty() && def.params.iter().any(|p| p.default.is_none()) {
                 return self.function_value(f, want);
             }
+
             return self.call_fn(def, builtin.map(Owner::from), None, Some(recv), args, Some(t), span);
         }
+
         if args.is_empty() && matches!(t, Ty::Fn(..)) && name != "unwrap" {
             return self.function_value(f, want);
         }
+
         let mut x = self.std_method(recv, name, args, t, span);
         let ty = x.ty.clone();
+
         if let Kind::Std(_, args) | Kind::Call(_, args) = &mut x.kind {
             self.lend_parts(args, &ty);
         }
+
         x
     }
 

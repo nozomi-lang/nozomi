@@ -10,18 +10,22 @@ impl Parser<'_> {
     pub(super) fn pattern(&mut self) -> PResult<Pat> {
         let start = self.peek().span.start;
         let first = self.pattern_app()?;
+
         let mut pat = if self.at_p(Punct::Pipe) && !self.pipe_starts_arm() {
             let mut alts = vec![first];
+
             while self.at_p(Punct::Pipe) && !self.pipe_starts_arm() {
                 alts.push(self.node(NodeKind::OrPattern, |p| {
                     p.bump();
                     p.pattern_app()
                 })?);
             }
+
             Pat { kind: PatKind::Or(alts), span: self.span_from(start) }
         } else {
             first
         };
+
         if self.at_ident_text("as") {
             let name = self.node(NodeKind::AsPattern, |p| {
                 p.bump();
@@ -29,6 +33,7 @@ impl Parser<'_> {
             })?;
             pat = Pat { kind: PatKind::As(Box::new(pat), name), span: self.span_from(start) };
         }
+
         Ok(pat)
     }
 
@@ -37,21 +42,27 @@ impl Parser<'_> {
     pub(super) fn pattern_without_commas(&mut self) -> PResult<Pat> {
         let start = self.peek().span.start;
         let mut pat = self.pattern()?;
+
         if !self.at_p(Punct::Comma) {
             return Ok(pat);
         }
+
         let (mut items, mut commas) = (Vec::new(), Vec::new());
+
         while self.at_p(Punct::Comma) {
             commas.push((self.bump().span, String::new()));
             items.push(self.pattern()?);
         }
+
         let range = self.span_from(start);
+
         if let PatKind::Variant { args, record: None, .. } = &mut pat.kind {
             args.extend(items);
             let help = "write `.Rect width height`";
             self.mistake(range, "the values of a variant have no commas between them", help, commas);
             return Ok(pat);
         }
+
         let edits = vec![(start..start, "(".to_string()), (range.end..range.end, ")".to_string())];
         self.mistake(range.clone(), "a tuple needs parentheses", "write `(a, b)`", edits);
         items.insert(0, pat);
@@ -66,23 +77,28 @@ impl Parser<'_> {
 
     pub(super) fn pattern_app(&mut self) -> PResult<Pat> {
         let start = self.peek().span.start;
+
         // `.Variant args` or `Name args` / `Path.Variant args`
         let variant_name = if self.at_p(Punct::Dot) && self.peek_at(1).kind == K::Ident {
             self.bump();
             Some(self.bump_text())
         } else if self.kind() == K::Ident && is_upper(self.text()) {
             let mut name = self.bump_text();
+
             while self.at_p(Punct::Dot) && self.peek().touches && self.peek_at(1).kind == K::Ident {
                 self.bump();
                 name = self.bump_text(); // `Job.Queued`: the variant name decides
             }
+
             Some(name)
         } else {
             None
         };
+
         let Some(name) = variant_name else {
             return self.pattern_atom();
         };
+
         if self.at_p(Punct::LBrace) {
             let (fields, rest) = self.record_pattern_fields()?;
             return Ok(Pat {
@@ -90,10 +106,13 @@ impl Parser<'_> {
                 span: self.span_from(start),
             });
         }
+
         let mut args = Vec::new();
+
         while self.pattern_arg_starts() {
             args.push(self.pattern_atom()?);
         }
+
         Ok(Pat { kind: PatKind::Variant { name, args, record: None }, span: self.span_from(start) })
     }
 
@@ -116,6 +135,7 @@ impl Parser<'_> {
         self.expect_p(Punct::LBrace)?;
         let mut fields = Vec::new();
         let mut rest = false;
+
         while !self.at_p(Punct::RBrace) {
             if self.at_p(Punct::Dot) {
                 self.bump();
@@ -125,17 +145,21 @@ impl Parser<'_> {
                 let s = self.peek().span.clone();
                 let mutable = self.eat_kw(Keyword::Mut);
                 let name = self.ident()?;
+
                 let pat = if self.eat_p(Punct::Colon) {
                     self.pattern()?
                 } else {
                     Pat { kind: PatKind::Bind { name: name.clone(), mutable }, span: s }
                 };
+
                 fields.push((name, pat));
             }
+
             if !self.eat_p(Punct::Comma) {
                 break;
             }
         }
+
         self.expect_p(Punct::RBrace)?;
         Ok((fields, rest))
     }
@@ -150,6 +174,7 @@ impl Parser<'_> {
 
     pub(super) fn pattern_atom_inner(&mut self) -> PResult<Pat> {
         let start = self.peek().span.start;
+
         let kind = match self.kind() {
             K::Ident if self.text() == "_" => {
                 self.bump();
@@ -185,18 +210,23 @@ impl Parser<'_> {
             }
             K::P(Punct::LParen) => {
                 self.bump();
+
                 if self.eat_p(Punct::RParen) {
                     PatKind::Unit
                 } else {
                     let first = self.pattern()?;
+
                     if self.at_p(Punct::Comma) {
                         let mut items = vec![first];
+
                         while self.eat_p(Punct::Comma) {
                             if self.at_p(Punct::RParen) {
                                 break;
                             }
+
                             items.push(self.pattern()?);
                         }
+
                         self.expect_p(Punct::RParen)?;
                         PatKind::Tuple(items)
                     } else {
@@ -210,6 +240,7 @@ impl Parser<'_> {
                 let mut before = Vec::new();
                 let mut after = Vec::new();
                 let mut rest = None;
+
                 while !self.at_p(Punct::RBracket) {
                     if self.at_p(Punct::Dot) && self.peek_at(1).kind == K::P(Punct::Dot) {
                         self.bump();
@@ -223,16 +254,19 @@ impl Parser<'_> {
                         rest = Some(Some(name));
                     } else {
                         let p = self.pattern()?;
+
                         if rest.is_some() {
                             after.push(p)
                         } else {
                             before.push(p)
                         }
                     }
+
                     if !self.eat_p(Punct::Comma) {
                         break;
                     }
                 }
+
                 self.expect_p(Punct::RBracket)?;
                 PatKind::Slice { before, rest, after }
             }
@@ -245,6 +279,7 @@ impl Parser<'_> {
                 unreachable!()
             }
         };
+
         Ok(Pat { kind, span: self.span_from(start) })
     }
 }

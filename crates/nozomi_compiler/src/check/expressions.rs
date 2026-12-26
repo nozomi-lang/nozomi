@@ -13,6 +13,7 @@ impl<'a> Checker<'a> {
 
     pub(super) fn infer_kind(&mut self, e: &'a Expr) -> Ty {
         let span = &e.span;
+
         match &e.kind {
             ExprKind::Unit => unit(),
             ExprKind::Bool(_) => con("bool"),
@@ -31,19 +32,24 @@ impl<'a> Checker<'a> {
                 for p in parts {
                     if let StrPart::Hole { expr, spec } = p {
                         let t = self.infer(expr);
+
                         if spec.as_deref().is_some_and(|s| s.contains('.')) {
                             self.require_kind(&t, Kind::Float, &expr.span, "a precision in a format spec");
                         }
+
                         self.check_shown(expr);
+
                         if !spec.as_deref().is_some_and(|s| s.ends_with('?')) {
                             self.need(&t, "Display", &expr.span);
                         }
+
                         // A negative number's hex digits depend on its type.
                         if spec.as_deref().is_some_and(|s| s.ends_with('x')) {
                             self.int_ops.push((expr.span.clone(), t));
                         }
                     }
                 }
+
                 con("String")
             }
             ExprKind::Tagged { parts, .. } => {
@@ -52,6 +58,7 @@ impl<'a> Checker<'a> {
                         self.infer(expr);
                     }
                 }
+
                 self.fresh(Kind::Any, span)
             }
             ExprKind::Bytes(_) => Ty::Con("Vector".into(), vec![con("u8")]),
@@ -64,6 +71,7 @@ impl<'a> Checker<'a> {
             ExprKind::Variant(name) => {
                 let given = std::mem::take(&mut self.variant_args);
                 let t = self.fresh(Kind::Any, span);
+
                 if self.enums.values().filter(|e| e.variants.iter().any(|v| v.name == *name)).count() > 1 {
                     let payload: Vec<Ty> = (0..given).map(|_| self.fresh(Kind::Any, span)).collect();
                     self.deferred.push(Deferred::Variant {
@@ -74,6 +82,7 @@ impl<'a> Checker<'a> {
                     });
                     return if payload.is_empty() { t } else { fn_ty(payload, t) };
                 }
+
                 match self.variant_payload(name, &t, span) {
                     None => Ty::Error,
                     Some((payload, _)) if payload.is_empty() => t,
@@ -85,18 +94,23 @@ impl<'a> Checker<'a> {
                     // `Rust.shapes.Meters` is a function too.
                     let shadowed = self.lookup(tn).is_some() && !tn.starts_with("Rust.");
                     let param = self.generics.iter().rev().find_map(|g| g.get(tn)).filter(|_| !shadowed);
+
                     if let Some(t) = param.cloned() {
                         return self.of_param(&t, name, &base.span, span);
                     }
+
                     if !shadowed && self.is_type_name(tn) {
                         return self.associated(tn, name, &base.span, span);
                     }
                 }
+
                 let bt = if changes_in_place(name) { self.entry(base) } else { self.infer(base) };
                 let known = self.resolve(&bt);
+
                 if self.par_depth > 0 && self.changes(&known, name) {
                     self.check_race(base, &base.span);
                 }
+
                 self.member(&bt, name, span)
             }
             ExprKind::Call(f, args) => {
@@ -113,58 +127,72 @@ impl<'a> Checker<'a> {
                         }
                     }
                 }
+
                 self.variant_args = if matches!(f.kind, ExprKind::Variant(_)) { args.len() } else { 0 };
                 let ft = self.infer(f);
                 self.is_scope = is_scope(&ft) && matches!(args[0].value.kind, ExprKind::Closure { .. });
                 let argv = self.arguments(&ft, None, args);
                 self.atomic_call(f, args, span);
+
                 if let ([given], true) = (args.as_slice(), self.makes_text(f)) {
                     self.check_shown(&given.value);
                 }
+
                 self.offer_wrapping_operator(f, &argv);
+
                 if matches!(&f.kind, ExprKind::Field(of, _) if matches!(&of.kind, ExprKind::Name(n) if n == SELECT)) {
                     self.events.extend(args.iter().map(|a| &a.value));
                 }
+
                 let t = self.call(&ft, argv, span);
+
                 if let (ExprKind::Field(_, name), [given]) = (&f.kind, args.as_slice()) {
                     if matches!(name.as_str(), "zip" | "extend") {
                         self.items_given(&f.span, &given.value.span);
                     }
                 }
+
                 t
             }
             ExprKind::Binary(op, a, b) => self.binary(*op, a, b, span),
             ExprKind::Unary(op, a) => {
                 let t = self.infer(a);
+
                 if let Some(t) = self.lanes_prefix(*op, &t, span) {
                     return t;
                 }
+
                 match op {
                     UnOp::Neg if self.is_rust(&t) => return self.rust_operator(NEG, &[t], span),
                     UnOp::Not if self.is_rust(&t) => return self.rust_operator(NOT, &[t], span),
                     UnOp::Neg => {
                         self.require_kind(&t, Kind::Num, span, "`-`");
+
                         // `-128` as an `i8`: the literal fits once negated.
                         if let ExprKind::Int(n) = &a.kind {
                             if let Some(l) = self.int_lits.iter_mut().rev().find(|l| l.0 == a.span) {
                                 l.1 = -*n;
                             }
                         }
+
                         self.int_ops.push((span.clone(), t.clone()));
                     }
                     UnOp::Not => {
                         if !matches!(self.resolve(&t), Ty::Con(ref n, _) if INTS.contains(&n.as_str())) {
                             self.expect(&con("bool"), &t, &a.span);
                         }
+
                         self.int_ops.push((span.clone(), t.clone()));
                     }
                     UnOp::Deref => {
                         if self.is_open(&t) {
                             self.solve(false);
                         }
+
                         if let Some(target) = self.rust_target(&t, span) {
                             return target;
                         }
+
                         if let Ty::Con(n, args) = self.resolve(&t) {
                             if matches!(n.as_str(), "MutPtr" | "ConstPtr") {
                                 self.need_unsafe(span, "following a raw pointer");
@@ -173,12 +201,14 @@ impl<'a> Checker<'a> {
                         }
                     }
                 }
+
                 t
             }
             ExprKind::Ref { mutable, expr } => {
                 if *mutable {
                     self.check_race(expr, span);
                 }
+
                 self.infer(expr)
             }
             ExprKind::Dyn(expr) => {
@@ -201,6 +231,7 @@ impl<'a> Checker<'a> {
             ExprKind::Index(base, idx) => {
                 let bt = self.infer(base);
                 let it = self.infer(idx);
+
                 match self.resolve(&bt) {
                     Ty::Var(_) => {
                         let r = self.fresh(Kind::Any, span);
@@ -218,18 +249,22 @@ impl<'a> Checker<'a> {
             ExprKind::Tuple(items) => Ty::Tuple(items.iter().map(|i| self.infer(i)).collect()),
             ExprKind::Array(items) => {
                 let elem = self.fresh(Kind::Any, span);
+
                 for i in items {
                     let t = self.infer(i);
                     self.expect(&elem, &t, &i.span);
                 }
+
                 Ty::Con("Vector".into(), vec![elem])
             }
             ExprKind::Struct { name, fields } => self.struct_lit(name, fields, span),
             ExprKind::RecordUpdate { base, fields } => {
                 self.given_once(fields);
                 let bt = self.infer(base);
+
                 for (f, fe) in fields {
                     let vt = self.infer(fe);
+
                     if let Ty::Var(_) = self.resolve(&bt) {
                         self.deferred.push(Deferred::Member {
                             recv: bt.clone(),
@@ -240,38 +275,48 @@ impl<'a> Checker<'a> {
                         });
                         continue;
                     }
+
                     let ft = self.field_type(&bt, f, &fe.span);
                     self.expect(&ft, &vt, &fe.span);
                 }
+
                 bt
             }
             ExprKind::Closure { params, types, unit: u, body } => {
                 let is_scope = std::mem::take(&mut self.is_scope);
                 self.scopes.push(HashMap::new());
                 let mut ps = Vec::new();
+
                 if *u {
                     ps.push(unit());
                 }
+
                 let mut wanted = std::mem::take(&mut self.closure_params).into_iter();
                 let mut binds = Vec::new();
+
                 for (p, ty) in params.iter().zip(types) {
                     let wanted = wanted.next();
+
                     let t = match ty {
                         Some(ty) => self.conv_type(ty, &HashMap::new(), &p.span),
                         None => {
                             let t = wanted.unwrap_or_else(|| self.fresh(Kind::Any, &p.span));
+
                             if !is_shorthand(p) {
                                 self.note_open(Place::Parameter, &p.span, &t);
                             }
+
                             t
                         }
                     };
+
                     self.pat(p, &t, &mut binds);
                     let help =
                         "take the value by a name and `match` it, or write a `function` with an arm for each case";
                     self.only_patterns.push(OnlyPattern { pat: p, ty: t.clone(), help });
                     ps.push(t);
                 }
+
                 self.bind_all(binds, span);
                 let r = self.fresh(Kind::Any, &body.span);
                 self.ret.push(RetCtx { ret: r.clone(), awaits: if is_scope { Awaits::Yes } else { Awaits::Closure } });
@@ -294,6 +339,7 @@ impl<'a> Checker<'a> {
                 let c = self.infer(cond);
                 self.expect(&con("bool"), &c, &cond.span);
                 let tt = self.infer(then);
+
                 match else_ {
                     Some(el) => {
                         let et = self.infer(el);
@@ -314,6 +360,7 @@ impl<'a> Checker<'a> {
                 self.bind_all(binds, &pat.span);
                 let tt = self.infer(then);
                 self.scopes.pop();
+
                 match else_ {
                     Some(el) => {
                         let et = self.infer(el);
@@ -338,6 +385,7 @@ impl<'a> Checker<'a> {
                 self.scopes.push(HashMap::new());
                 let known = self.errors.len();
                 let mut last = unit();
+
                 for (i, s) in stmts.iter().enumerate() {
                     if i + 1 == stmts.len() {
                         if let Stmt::Expr(e) = s {
@@ -345,12 +393,16 @@ impl<'a> Checker<'a> {
                             continue;
                         }
                     }
+
                     self.stmt(s);
                 }
+
                 let is_endless = |s: &Stmt| matches!(s, Stmt::While { .. }) && self.is_endless;
+
                 if stmts.last().is_some_and(|s| always_jumps(s) || is_endless(s)) {
                     last = self.fresh(Kind::Any, span);
                 }
+
                 self.offer_drop(stmts, &[], known);
                 self.scopes.pop();
                 last
@@ -383,18 +435,23 @@ impl<'a> Checker<'a> {
     fn arguments(&mut self, f: &Ty, piped: Option<(&Ty, &Span)>, args: &'a [Arg]) -> Vec<(Option<String>, Ty, Span)> {
         let is_closure = |a: &Arg| matches!(a.value.kind, ExprKind::Closure { .. });
         let mut types: Vec<Option<Ty>> = args.iter().map(|a| (!is_closure(a)).then(|| self.infer(&a.value))).collect();
+
         if args.iter().any(is_closure) {
             if self.is_open(f) {
                 self.solve(false);
             }
+
             let params = match self.resolve(f) {
                 Ty::Fn(params, _) => params,
                 _ => Vec::new(),
             };
+
             let mut places = params.iter().filter(|p| p.label.is_none());
+
             if let (Some((t, span)), Some(p)) = (piped, piped.and_then(|_| places.next())) {
                 let _ = self.unify(&p.ty, t, span);
             }
+
             let wanted: Vec<Option<&FnParam>> = args
                 .iter()
                 .map(|a| if a.label.is_none() { places.next() } else { params.iter().find(|p| p.label == a.label) })
@@ -405,20 +462,24 @@ impl<'a> Checker<'a> {
                     let _ = self.unify(&p.ty, t, &a.value.span);
                 }
             }
+
             for ((a, t), p) in args.iter().zip(&mut types).zip(&wanted) {
                 if t.is_none() {
                     if let Some(Ty::Fn(ps, _)) = p.map(|p| self.resolve(&p.ty)) {
                         self.closure_params = ps.into_iter().map(|p| p.ty).collect();
                     }
+
                     *t = Some(self.infer(&a.value));
                 }
             }
         }
+
         for a in args {
             if self.is_plain(&a.value) {
                 self.plain_args.insert(a.value.span.clone());
             }
         }
+
         args.iter().zip(types).map(|(a, t)| (a.label.clone(), t.unwrap_or(Ty::Error), a.value.span.clone())).collect()
     }
 
@@ -448,12 +509,14 @@ impl<'a> Checker<'a> {
         let Some(places) = places else { return };
         let mut order: Vec<usize> = (0..args.len()).collect();
         order.sort_by_key(|&i| places[i]);
+
         if let Some(twice) = order.windows(2).find(|w| places[w[0]] == places[w[1]]) {
             let (label, _, at) = &args[twice[1]];
             let label = label.as_deref().unwrap_or_default();
             self.error("type-mismatch", at, format!("`~{label}` is given twice"));
             return;
         }
+
         let moved: Vec<usize> = (0..args.len()).filter(|&i| order[i] != i).collect();
         let (Some(&first), Some(&last)) = (moved.first(), moved.last()) else { return };
         let labels: Vec<String> = order.iter().filter_map(|&i| args[i].0.as_ref().map(|l| format!("`~{l}`"))).collect();
@@ -473,6 +536,7 @@ impl<'a> Checker<'a> {
     pub(super) fn no_last_return(&mut self, body: &'a Expr) {
         let mut found = Vec::new();
         last_returns(body, &mut found);
+
         for (span, value) in found {
             let e = self.error("last-return", span, "`return` is only for leaving early");
             (e.help, e.fix) = match value {
@@ -490,29 +554,35 @@ impl<'a> Checker<'a> {
 
     pub(super) fn arms(&mut self, arms: &'a [Arm], st: &Ty, r: &Ty, span: &Span, what: &str) {
         let mut rec = Vec::new();
+
         for arm in arms {
             self.scopes.push(HashMap::new());
             let mut binds = Vec::new();
             self.pat(&arm.pat, st, &mut binds);
             self.bind_all(binds, &arm.pat.span);
+
             if let Some(g) = &arm.guard {
                 let gt = self.infer(g);
                 self.expect(&con("bool"), &gt, &g.span);
             }
+
             let bt = self.infer(&arm.body);
             self.expect(r, &bt, &last_expr_span(&arm.body));
             self.scopes.pop();
             rec.push((&arm.pat, arm.guard.is_some()));
         }
+
         self.matches.push(MatchRecord { span: span.clone(), ty: st.clone(), arms: rec, what: what.to_string() });
     }
 
     /// What awaiting `expr`, which is a `t`, gives.
     pub(super) fn awaited(&mut self, t: &Ty, span: &Span, expr: &Expr) -> Ty {
         self.is_async = true;
+
         if self.is_open(t) {
             self.solve(false);
         }
+
         let result = match self.resolve(t) {
             Ty::Error => return Ty::Error,
             Ty::Con(n, args) if n == ASYNC => args[0].clone(),
@@ -531,16 +601,20 @@ impl<'a> Checker<'a> {
                 return Ty::Error;
             }
         };
+
         let awaits = self.ret.last().map_or(Awaits::No, |r| r.awaits);
         self.awaits_at_top |= awaits == Awaits::AtTop;
+
         if matches!(awaits, Awaits::No | Awaits::Closure) {
             let (around, help) = match awaits {
                 Awaits::Closure => ("a `fun`", "use a loop, or a function made with `let async`"),
                 _ => ("this function", "make it one that can: `let async name … =`"),
             };
+
             let e = self.error("await-outside-async", span, format!("{around} can't `await`"));
             e.help = Some(help.into());
         }
+
         result
     }
 
@@ -552,6 +626,7 @@ impl<'a> Checker<'a> {
     /// everything as it was.
     pub(super) fn is_event(&self, e: &Expr) -> bool {
         let f = if let ExprKind::Call(f, _) = &e.kind { f } else { e };
+
         match &f.kind {
             ExprKind::Name(name) => name == "Time.sleep",
             ExprKind::Field(of, name) => match self.known(of) {
@@ -574,6 +649,7 @@ impl<'a> Checker<'a> {
     pub(super) fn try_type(&mut self, t: &Ty, label: Option<&'a TryLabel>, span: &Span) -> Ty {
         let ret = self.ret.last().map(|r| r.ret.clone()).unwrap_or(Ty::Error);
         let mut rt = self.resolve(t);
+
         if let Ty::Var(_) = rt {
             let ok = self.fresh(Kind::Any, span);
             let er = self.fresh(Kind::Any, span);
@@ -581,11 +657,13 @@ impl<'a> Checker<'a> {
             self.expect(&rt, &res, span);
             rt = self.resolve(&res);
         }
+
         let Ty::Con(n, args) = rt.clone() else {
             let s = self.show(&rt);
             self.error("type-mismatch", span, format!("`try` needs a Result or an Option, found `{s}`"));
             return Ty::Error;
         };
+
         let (out, failure) = match n.as_str() {
             "Option" => (args[0].clone(), None),
             "Result" => (args[0].clone(), Some(args[1].clone())),
@@ -596,10 +674,12 @@ impl<'a> Checker<'a> {
                 return Ty::Error;
             }
         };
+
         match (label, failure) {
             (None, None) => {
                 let inner = self.fresh(Kind::Any, span);
                 let o = Ty::Con("Option".into(), vec![inner]);
+
                 if self.unify(&ret, &o, span).is_err() {
                     let s = self.show(&ret);
                     let e = self.error(
@@ -616,6 +696,7 @@ impl<'a> Checker<'a> {
                 let ok = self.fresh(Kind::Any, span);
                 let fe = self.fresh(Kind::Any, span);
                 let r = Ty::Con("Result".into(), vec![ok, fe.clone()]);
+
                 if self.unify(&ret, &r, span).is_err() {
                     let s = self.show(&ret);
                     self.error(
@@ -638,12 +719,14 @@ impl<'a> Checker<'a> {
                 let fe = self.fresh(Kind::Any, span);
                 let r = Ty::Con("Result".into(), vec![ok, fe.clone()]);
                 self.expect(&ret, &r, span);
+
                 if let Some((ps, _)) = self.variant_payload(name, &fe, span) {
                     let given: Vec<Ty> = match (payload, failure) {
                         (Some(p), _) => vec![self.infer(p)],
                         (None, Some(e)) => vec![e],
                         (None, None) => vec![],
                     };
+
                     if ps.len() != given.len() {
                         self.error(
                             "type-mismatch",
@@ -658,15 +741,18 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+
         out
     }
 
     pub(super) fn binary(&mut self, op: BinOp, a: &'a Expr, b: &'a Expr, span: &Span) -> Ty {
         use BinOp::*;
+
         if op == Pipe {
             // `x |> f a` means `f x a`; `x |> try await f` applies, then
             // awaits, then `try`.
             let lt = self.infer(a);
+
             let (awaiting, label) = match &b.kind {
                 ExprKind::Try { expr, label } => {
                     self.check_jump("try", &b.span);
@@ -674,10 +760,12 @@ impl<'a> Checker<'a> {
                 }
                 _ => (b, None),
             };
+
             let (step, awaits) = match &awaiting.kind {
                 ExprKind::Await(step) => (&**step, true),
                 _ => (awaiting, false),
             };
+
             let mut r = match &step.kind {
                 // `x |> .m a` is `x.m a`, so `a` is not inside a closure.
                 ExprKind::Closure { params, body, .. } if is_method_step(params) => {
@@ -703,34 +791,43 @@ impl<'a> Checker<'a> {
                         }
                         _ => (self.infer(step), Vec::new()),
                     };
+
                     argv.insert(0, (None, lt, a.span.clone()));
                     self.call(&ft, argv, span)
                 }
             };
+
             if awaits {
                 // `x |> await f`: the type before the `await`.
                 self.expr_types.push((step, r.clone()));
                 r = self.awaited(&r, &awaiting.span, step);
             }
+
             if label.is_some() {
                 self.expr_types.push((b, r.clone()));
             }
+
             return match label {
                 Some(l) => self.try_type(&r, l, span),
                 None => r,
             };
         }
+
         let lt = self.infer(a);
         let rt = self.infer(b);
+
         if matches!(self.resolve(&lt), Ty::Var(..)) {
             self.solve(false);
         }
+
         if !matches!(op, Eq | Ne | Lt | Le | Gt | Ge) && (self.is_rust(&lt) || self.is_rust(&rt)) {
             return self.rust_operator(op.text(), &[lt, rt], span);
         }
+
         if let Some(t) = self.lanes_operator(op, &lt, &rt, span) {
             return t;
         }
+
         match op {
             Add | Sub | Mul | Div | Rem => {
                 if matches!(self.resolve(&lt), Ty::Con(ref n, _) if n == "String") && op == Add {
@@ -738,9 +835,11 @@ impl<'a> Checker<'a> {
                     e.help = Some("build the string with holes: \"#{a}#{b}\"".into());
                     return con("String");
                 }
+
                 self.expect(&lt, &rt, &b.span);
                 let fits = self.require_kind(&lt, Kind::Num, span, &format!("`{}`", op.text()));
                 self.int_ops.push((span.clone(), lt.clone()));
+
                 if fits {
                     lt
                 } else {
@@ -750,10 +849,13 @@ impl<'a> Checker<'a> {
             WrapAdd | WrapSub | WrapMul | Shl | Xor => {
                 self.expect(&lt, &rt, &b.span);
                 self.int_ops.push((span.clone(), lt.clone()));
+
                 if op == Xor && matches!(self.resolve(&lt), Ty::Con(ref n, _) if n == "bool") {
                     return lt;
                 }
+
                 let fits = self.require_kind(&lt, Kind::Int, span, &format!("`{}`", op.text()));
+
                 if fits {
                     lt
                 } else {
@@ -770,9 +872,11 @@ impl<'a> Checker<'a> {
                     self.expect(&fn_ty(vec![m], r.clone()), &rt, &b.span);
                     return fn_ty(vec![x], r);
                 }
+
                 self.expect(&lt, &rt, &b.span);
                 let fits = self.require_kind(&lt, Kind::Int, span, "`>>`");
                 self.int_ops.push((span.clone(), lt.clone()));
+
                 if fits {
                     lt
                 } else {
@@ -782,13 +886,17 @@ impl<'a> Checker<'a> {
             And | Or => {
                 let is_open = |t: &Ty| matches!(t, Ty::Var(_));
                 let (left, right) = (self.resolve(&lt), self.resolve(&rt));
+
                 if is_open(&left) || is_int(&left) {
                     self.expect(&lt, &rt, &b.span);
+
                     if is_open(&left) && is_open(&right) {
                         self.deferred.push(Deferred::Logic { sides: lt.clone(), span: span.clone() });
                     }
+
                     return lt;
                 }
+
                 self.expect(&con("bool"), &lt, &a.span);
                 self.expect(&con("bool"), &rt, &b.span);
                 con("bool")
@@ -852,10 +960,12 @@ impl<'a> Checker<'a> {
                 for (_, t, at) in &args {
                     let _ = self.unify(t, &Ty::Error, at);
                 }
+
                 Ty::Error
             }
             Ty::Fn(params, ret) => {
                 let mut args = args;
+
                 // `f ()` on a function that takes `()`.
                 if params.len() == 1
                     && matches!(self.resolve(&params[0].ty), Ty::Tuple(ref t) if t.is_empty())
@@ -863,14 +973,18 @@ impl<'a> Checker<'a> {
                 {
                     args.push((None, unit(), span.clone()));
                 }
+
                 let positional: Vec<&FnParam> = params.iter().filter(|p| p.label.is_none()).collect();
                 let given: Vec<&(Option<String>, Ty, Span)> = args.iter().filter(|a| a.0.is_none()).collect();
+
                 if positional.len() + 1 == given.len() && self.is_message(span) {
                     for (_, at, aspan) in &args {
                         let _ = self.unify(at, &Ty::Error, aspan);
                     }
+
                     return Ty::Error;
                 }
+
                 if positional.len() != given.len() {
                     let n = positional.len();
                     let e = self.error(
@@ -884,17 +998,22 @@ impl<'a> Checker<'a> {
                         ),
                     );
                     e.help = Some("there is no currying: a call passes every argument that has no default".into());
+
                     for (_, at, aspan) in &args {
                         let _ = self.unify(at, &Ty::Error, aspan);
                     }
+
                     return *ret;
                 }
+
                 for (p, (_, at, aspan)) in positional.iter().zip(given.iter()) {
                     let pt = p.ty.clone();
                     self.expect(&pt, at, aspan);
                 }
+
                 for (label, at, aspan) in args.iter().filter(|a| a.0.is_some()) {
                     let l = label.as_ref().unwrap();
+
                     match params.iter().find(|p| p.label.as_ref() == Some(l)) {
                         Some(p) => {
                             let pt = p.ty.clone();
@@ -905,6 +1024,7 @@ impl<'a> Checker<'a> {
                         }
                     }
                 }
+
                 for p in params.iter().filter(|p| p.label.is_some() && !p.optional) {
                     if !args.iter().any(|a| a.0 == p.label) {
                         self.error(
@@ -914,6 +1034,7 @@ impl<'a> Checker<'a> {
                         );
                     }
                 }
+
                 self.label_order(&params, &args);
                 *ret
             }
@@ -926,6 +1047,7 @@ impl<'a> Checker<'a> {
                 if args.iter().any(|a| a.0.is_some()) {
                     self.late_calls.push((ft.clone(), args.clone()));
                 }
+
                 let ret = self.fresh(Kind::Any, span);
                 let f = Ty::Fn(
                     args.iter().map(|(l, t, _)| FnParam { label: l.clone(), ty: t.clone(), optional: false }).collect(),
@@ -938,6 +1060,7 @@ impl<'a> Checker<'a> {
                 if self.is_message(span) {
                     return Ty::Error;
                 }
+
                 let s = self.show(&other);
                 self.error("type-mismatch", span, format!("a `{s}` can't be called"));
                 Ty::Error
@@ -947,12 +1070,15 @@ impl<'a> Checker<'a> {
 
     pub(super) fn struct_lit(&mut self, name: &'a [String], fields: &'a [(String, Expr)], span: &Span) -> Ty {
         self.given_once(fields);
+
         if let Some(vname) = name[0].strip_prefix('.') {
             let t = self.fresh(Kind::Any, span);
             let Some((payload, names)) = self.variant_payload(vname, &t, span) else { return Ty::Error };
             let names = names.unwrap_or_default();
+
             for (f, fe) in fields {
                 let vt = self.infer(fe);
+
                 match names.iter().position(|n| n == f) {
                     Some(i) => self.expect(&payload[i].clone(), &vt, &fe.span),
                     None => {
@@ -960,9 +1086,12 @@ impl<'a> Checker<'a> {
                     }
                 }
             }
+
             return t;
         }
+
         let tname = name.last().unwrap();
+
         let st = if tname == "Self" {
             self.self_ty.last().cloned().unwrap_or(Ty::Error)
         } else if self.structs.contains_key(tname) {
@@ -971,7 +1100,9 @@ impl<'a> Checker<'a> {
             self.error("unknown-name", span, format!("no struct named `{tname}`"));
             return Ty::Error;
         };
+
         let Ty::Con(sn, _) = self.resolve(&st) else { return Ty::Error };
+
         if let Some((i, listed)) = self.interface(&sn, span) {
             if !listed.fields {
                 let e = self.error(
@@ -983,6 +1114,7 @@ impl<'a> Checker<'a> {
                 return st;
             }
         }
+
         let declared: Vec<String> =
             self.structs.get(&sn).map(|s| s.fields.iter().map(|f| f.0.clone()).collect()).unwrap_or_default();
         for (f, fe) in fields {
@@ -990,11 +1122,13 @@ impl<'a> Checker<'a> {
             let vt = self.infer(fe);
             self.expect(&ft, &vt, &fe.span);
         }
+
         for d in declared {
             if !fields.iter().any(|(f, _)| *f == d) {
                 self.error("type-mismatch", span, format!("the field `{d}` of `{sn}` is missing"));
             }
         }
+
         st
     }
 
@@ -1010,13 +1144,16 @@ impl<'a> Checker<'a> {
                     if self.free_fns[i].is_unsafe {
                         self.need_unsafe(span, &format!("calling `{n}`"));
                     }
+
                     let t = self.node_scheme_ty(NodeId::Free(i), span);
                     return if b.auto_call { self.call(&t, vec![], span) } else { t };
                 }
             }
+
             let t = self.instantiate(&b.scheme, span);
             return if b.auto_call { self.call(&t, vec![], span) } else { t };
         }
+
         match n {
             "Some" | "Ok" | "Err" | "None" => {
                 let t = self.fresh(Kind::Any, span);
@@ -1040,35 +1177,42 @@ impl<'a> Checker<'a> {
             "try_join" => return self.sig("async Result<A, E> -> async Result<B, E> -> async Result<(A, B), E>", span),
             _ => {}
         }
+
         if self.is_type_name(n) {
             let e = self.error("type-mismatch", span, format!("`{n}` is a type, not a value"));
             e.help = Some(format!("call one of its functions, as in `{n}.new`"));
             return Ty::Error;
         }
+
         if matches!(n, "assert_eq" | "assert_ne" | "assert_equal" | "debug_assert") {
             let e = self.error("unknown-name", span, format!("`{n}` is not defined"));
             e.help = Some("write `assert a == b`: it shows both sides if they differ".into());
             return Ty::Error;
         }
+
         if let Some(own) = own_word(n) {
             let e = self.error("unknown-name", span, format!("`{n}` is not defined"));
             e.help = Some(format!("it is called `{own}`"));
             e.fix = Fix::replace(Applies::Machine, span.clone(), own);
             return Ty::Error;
         }
+
         let near = self.nearest_name(n);
         let has_variant = |e: &&EnumInfo| e.variants.iter().any(|v| v.name == n);
         let is_variant = self.enums.values().filter(has_variant).count() == 1;
         let e = self.error("unknown-name", span, format!("`{n}` is not defined"));
+
         if is_variant {
             e.help = Some(format!("a variant has a dot before it: `.{n}`"));
             e.fix = Fix::replace(Applies::Machine, span.clone(), format!(".{n}"));
             return Ty::Error;
         }
+
         if let Some(m) = near {
             e.help = Some(format!("did you mean `{m}`?"));
             e.fix = Fix::replace(Applies::Maybe, span.clone(), m);
         }
+
         Ty::Error
     }
 
@@ -1130,6 +1274,7 @@ pub(super) fn last_returns<'a>(e: &'a Expr, out: &mut Vec<(&'a Span, Option<&'a 
         },
         ExprKind::If { then, else_, .. } | ExprKind::IfLet { then, else_, .. } => {
             last_returns(then, out);
+
             if let Some(e) = else_ {
                 last_returns(e, out);
             }
@@ -1145,6 +1290,7 @@ pub(super) fn last_expr_span(e: &Expr) -> Span {
             return last_expr_span(last);
         }
     }
+
     e.span.clone()
 }
 

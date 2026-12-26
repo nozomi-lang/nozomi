@@ -12,11 +12,13 @@ impl View {
     pub(super) fn new(source: &str) -> View {
         let parse = crate::parse(source);
         let mut parents = vec![None; parse.tree.nodes.len()];
+
         for id in 0..parse.tree.nodes.len() as u32 {
             for &child in parse.tree.child_ids(id) {
                 parents[child as usize] = Some(id);
             }
         }
+
         View { parse, parents }
     }
 
@@ -96,6 +98,7 @@ pub(super) fn gives_name(source: &str, name: &str) -> bool {
     if !source.contains(name) {
         return false;
     }
+
     let view = View::new(source);
     let is_given = view.all(NodeKind::Token).any(|id| {
         let parent = view.parent(id).map(|p| view.node(p).kind);
@@ -109,6 +112,7 @@ pub(super) fn has_type(source: &str, name: &str) -> bool {
     if !source.contains(name) {
         return false;
     }
+
     let view = View::new(source);
     let kinds = [NodeKind::StructItem, NodeKind::EnumItem, NodeKind::TypeAlias];
     let is_declared = kinds.into_iter().any(|k| view.all(k).any(|item| view.tokens(&view.kids(item)).contains(&name)));

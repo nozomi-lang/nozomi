@@ -24,9 +24,11 @@ fn language_traits() -> &'static [Stmt] {
                     trait Default\n  val default : () -> Self\n";
         let (mut file, errors) = nozomi_syntax::parser::parse_file(text);
         assert!(errors.is_empty(), "{errors:?}");
+
         // These lines aren't in the program, so no error can show them.
         for item in &mut file.items {
             let Stmt::Trait(t) = item else { continue };
+
             for item in &mut t.items {
                 match item {
                     Stmt::Val(v) => v.span = NOWHERE,
@@ -35,6 +37,7 @@ fn language_traits() -> &'static [Stmt] {
                 }
             }
         }
+
         file.items
     })
 }
@@ -74,6 +77,7 @@ impl<'a> Checker<'a> {
         functions(items).for_each(|f| self.no_self(f));
         functions(items).for_each(|f| self.not_assert(f));
         let mut methods = Vec::new();
+
         for item in items {
             match item {
                 Stmt::Struct(s) => {
@@ -83,6 +87,7 @@ impl<'a> Checker<'a> {
                 Stmt::Enum(e) => {
                     self.once("in this type", e.generics.iter().map(|g| (g, &e.span)));
                     self.once("in this type", e.variants.iter().map(|v| (&v.name, &e.span)));
+
                     for v in &e.variants {
                         if let VariantPayload::Record(fields) = &v.payload {
                             self.once("in this variant", fields.iter().map(|f| (&f.0, &e.span)));
@@ -103,7 +108,9 @@ impl<'a> Checker<'a> {
                 _ => {}
             }
         }
+
         let mut seen: HashMap<String, &FnDef> = HashMap::new();
+
         for (key, f) in methods {
             match seen.get(&key) {
                 Some(first) => self.twice(&f.name, "for this type", &f.span, &first.span),
@@ -120,7 +127,9 @@ impl<'a> Checker<'a> {
                 Stmt::Enum(e) => (&e.name, &e.span),
                 _ => continue,
             };
+
             let mut again = false;
+
             if !self.ends(name, &HashMap::new(), &mut vec![], &mut again) && again {
                 let e = self.error("endless-type", span, format!("a `{name}` never ends: it always holds another one"));
                 e.help = Some(format!("put it in an Option, as in `next: {name}?`, or in a Vector"));
@@ -135,10 +144,12 @@ impl<'a> Checker<'a> {
             *again |= inside[0] == name;
             return false;
         }
+
         inside.push(name.to_string());
         let mut all = |ts: &mut dyn Iterator<Item = &Type>| {
             ts.fold(true, |ends, t| self.type_ends(t, args, inside, again) && ends)
         };
+
         let ends = match (self.structs.get(name), self.enums.get(name)) {
             (Some(s), _) => all(&mut s.fields.iter().map(|f| f.1)),
             (_, Some(e)) if !e.variants.is_empty() => {
@@ -146,6 +157,7 @@ impl<'a> Checker<'a> {
             }
             _ => true,
         };
+
         inside.pop();
         ends
     }
@@ -154,13 +166,16 @@ impl<'a> Checker<'a> {
         match t {
             Type::Path { segments, args: of } => {
                 let name = segments.join(".");
+
                 if let Some(ends) = args.get(name.as_str()) {
                     return *ends;
                 }
+
                 let of: Vec<bool> = match name.as_str() {
                     "Vector" | "Map" | "Option" => return true,
                     _ => of.iter().map(|t| self.type_ends(t, args, inside, again)).collect(),
                 };
+
                 let params = self.structs.get(&name).map(|s| &s.params);
                 let params = params.or(self.enums.get(&name).map(|e| &e.params));
                 let args = params.into_iter().flatten().map(|p| p.as_str()).zip(of).collect();
@@ -174,6 +189,7 @@ impl<'a> Checker<'a> {
 
     fn once<'b>(&mut self, place: &str, names: impl Iterator<Item = (&'b String, &'b Span)>) {
         let mut seen: HashMap<&String, &Span> = HashMap::new();
+
         for (name, span) in names {
             match seen.get(name) {
                 Some(first) => self.twice(name, place, span, first),
@@ -210,6 +226,7 @@ impl<'a> Checker<'a> {
 
     fn twice(&mut self, name: &str, place: &str, span: &Span, first: &Span) {
         let e = self.error("duplicate-name", span, format!("`{name}` is declared twice {place}"));
+
         if span != first {
             e.notes.push((first.clone(), "it is already declared here".into()));
         }
@@ -221,22 +238,28 @@ impl<'a> Checker<'a> {
                 self.error("unknown-name", &t.span, format!("no trait named `{s}`"));
             }
         }
+
         let supers = self.with_supers(&t.supers);
+
         if supers.contains(&t.name) {
             self.error("type-mismatch", &t.span, format!("the trait `{}` builds on itself", t.name));
         }
+
         for item in type_items(&t.items).filter(|i| i.ty.is_some()) {
             let message = format!("each `impl` says what `{}` is, not the trait", item.name);
             self.error("type-mismatch", &item.span, message);
         }
+
         for item in &t.items {
             let Stmt::Val(v) = item else { continue };
+
             if v.default && !functions(&t.items).any(|f| f.name == v.name) {
                 let message = format!("the default method `{}` has no body", v.name);
                 self.error("missing-method", &v.span, message).help =
                     Some(format!("write `let {} … = …` for it, or remove `default`", v.name));
             }
         }
+
         for f in functions(&t.items) {
             if self.trait_val(&t.name, &f.name).is_none() {
                 let e =
@@ -252,17 +275,21 @@ impl<'a> Checker<'a> {
             let of = crate::eval::type_last_name(&imp.ty).unwrap_or_default();
             self.check_derived(imp, &tr, &of);
             let given: Vec<&FnDef> = functions(&imp.items).collect();
+
             if let Some(by_hand) = BY_HAND.iter().find(|b| b.0 == tr) {
                 self.check_methods(imp, &tr, &given, &[(by_hand.1.to_string(), Some(by_hand.2), true)]);
                 continue;
             }
+
             self.check_items(imp, &tr);
             let Some(info) = self.traits.get(&tr) else {
                 if !STD_TRAITS.contains(&tr.as_str()) {
                     self.error("unknown-name", &imp.span, format!("no trait named `{tr}`"));
                 }
+
                 continue;
             };
+
             for s in info.supers.to_vec() {
                 if self.implements(&Ty::Con(of.clone(), vec![]), &s) == Some(false) {
                     let add = if self.traits.contains_key(&s) || BY_HAND.iter().any(|b| b.0 == s && s != "Clone") {
@@ -270,16 +297,20 @@ impl<'a> Checker<'a> {
                     } else {
                         format!("add `deriving {s}` to `{of}`")
                     };
+
                     let e = self.error("missing-impl", &imp.span, format!("`{of}` must be a `{s}` to be a `{tr}`"));
                     e.help = Some(format!("the trait is `{tr}: {s}`, so {add}"));
                 }
             }
+
             let info = &self.traits[&tr];
+
             for f in &given {
                 if let Some(val) = info.vals.iter().find(|v| v.name == f.name) {
                     self.promised.insert(*f as *const _, val);
                 }
             }
+
             let has_body = |name: &String| info.bodies.iter().any(|b| b.name == *name);
             let vals = info.vals.iter().map(|v| (v.name.clone(), v.receiver, !v.default && !has_body(&v.name)));
             let is_val = |name: &String| info.vals.iter().any(|v| v.name == *name);
@@ -293,10 +324,12 @@ impl<'a> Checker<'a> {
     pub(super) fn check_field_names(&mut self, items: &[Stmt]) {
         for item in items {
             let Stmt::Struct(s) = item else { continue };
+
             // A Rust type has the names it has.
             if s.name.starts_with("Rust.") {
                 continue;
             }
+
             for (field, _) in &s.fields {
                 let is_it = |of: &String, f: &FnDef| *of == s.name && f.name == *field && f.receiver.is_some();
                 let own = self.method_defs.iter().find(|(of, f, _)| is_it(of, f)).map(|m| (m.1.span.clone(), None));
@@ -322,7 +355,9 @@ impl<'a> Checker<'a> {
         if self.is_library(&imp.span) {
             return;
         }
+
         let kind = if self.enums.contains_key(of) { "enum" } else { "struct" };
+
         if DERIVED.contains(&tr) && !is_dyn(of) {
             let e = self.error("unsupported", &imp.span, format!("`{tr}` can't be written by hand"));
             e.help = Some(match tr {
@@ -331,7 +366,9 @@ impl<'a> Checker<'a> {
             });
             return;
         }
+
         let traits = &self.impls[of];
+
         if traits.iter().filter(|t| *t == tr).count() > 1 {
             let e = self.error("duplicate-name", &imp.span, format!("`{of}` has `{tr}` twice"));
             e.help = Some(format!("remove this `impl`, or the `deriving {tr}` of `{of}`"));
@@ -356,6 +393,7 @@ impl<'a> Checker<'a> {
         let wanted = self.traits.get(tr).map_or(vec![], |t| t.types.clone());
         let given: Vec<&TypeItem> = type_items(&imp.items).collect();
         let of = crate::eval::type_last_name(&imp.ty).unwrap_or_default();
+
         for t in &wanted {
             let Some(own) = given.iter().find(|g| g.name == t.name) else {
                 let message = format!("`impl {tr} for {of}` doesn't say what `{}` is", t.name);
@@ -364,14 +402,17 @@ impl<'a> Checker<'a> {
             };
             let mut names = HashMap::new();
             self.new_params(&imp.bounds, &mut names, &imp.span);
+
             for name in impl_args(imp).filter(|n| n.len() == 1) {
                 if !names.contains_key(&name) {
                     let param = self.new_param(&name, Vec::new());
                     names.insert(name, param);
                 }
             }
+
             let Some(ty) = &own.ty else { continue };
             let ty = self.conv_type(ty, &names, &own.span);
+
             for b in &t.bounds {
                 if self.implements(&ty, b) == Some(false) {
                     let shown = self.show(&ty);
@@ -382,6 +423,7 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+
         for g in given {
             if g.ty.is_none() {
                 let message = format!("`type {}` doesn't say which type it is", g.name);
@@ -389,7 +431,9 @@ impl<'a> Checker<'a> {
             } else if !wanted.iter().any(|t| t.name == g.name) && !STD_TRAITS.contains(&tr) {
                 self.error("unknown-name", &g.span, format!("the trait `{tr}` has no type `{}`", g.name));
             }
+
             let first = self.items.get(&(of.clone(), g.name.clone()));
+
             if let Some((first, _)) = first.filter(|(first, _)| !std::ptr::eq(*first, imp)) {
                 let first = first.span.clone();
                 self.twice(&g.name, &format!("for `{of}`"), &g.span, &first);
@@ -407,15 +451,18 @@ impl<'a> Checker<'a> {
         methods: &[(String, Option<Receiver>, bool)],
     ) {
         let tname = crate::eval::type_last_name(&imp.ty).unwrap_or_default();
+
         for (m, _, _) in methods.iter().filter(|m| m.2 && !given.iter().any(|f| f.name == m.0)) {
             let e = self.error("missing-method", &imp.span, format!("`impl {tr} for {tname}` is missing `{m}`"));
             e.help = Some(format!("`{tr}` requires `{m}`; add `let {m} …` to the impl"));
         }
+
         for f in given {
             let Some((_, receiver, _)) = methods.iter().find(|m| m.0 == f.name) else {
                 self.error("unknown-name", &f.span, format!("`{}` isn't a method of `{tr}`", f.name));
                 continue;
             };
+
             if *receiver != f.receiver {
                 let (is, needed) = (written(f.receiver), written(*receiver));
                 let e = self.error("type-mismatch", &f.span, format!("`{}` takes {is} here", f.name));
@@ -428,15 +475,18 @@ impl<'a> Checker<'a> {
     pub(super) fn agree_with_language(&mut self, tr: &str, t: &Ty, self_ty: &Ty, def: &FnDef) {
         let Some((_, name, _, ret)) = BY_HAND.iter().find(|b| b.0 == tr && b.1 == def.name) else { return };
         let Ty::Fn(params, given) = t else { return };
+
         if params.len() > 1 || def.receiver.is_none() && !params.is_empty() {
             self.error("type-mismatch", &def.span, format!("`{name}` of `{tr}` takes nothing but `self`"));
             return;
         }
+
         let ret = match *ret {
             "Self" => self_ty.clone(),
             "()" => Ty::Tuple(vec![]),
             name => Ty::Con(name.into(), vec![]),
         };
+
         self.expect(&ret, given, &def.span);
     }
 }

@@ -6,15 +6,18 @@ use super::*;
 pub(super) fn assert_parens(source: &str) -> String {
     let view = View::new(source);
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
+
     for arg in view.all(NodeKind::Arg).filter(|&a| view.is_asserted(a)) {
         let Some((start, end)) = view.span(arg) else { continue };
         let gap = if source[..start].ends_with("assert") { " " } else { "" };
+
         match redundant(&view, source, arg) {
             Some(inner) => edits.push((start, end, format!("{gap}{inner}"))),
             None if !gap.is_empty() => edits.push((start, start, gap.into())),
             None => {}
         }
     }
+
     apply_edits(source, edits)
 }
 
@@ -23,9 +26,11 @@ pub(super) fn assert_parens(source: &str) -> String {
 fn redundant<'a>(view: &View, source: &'a str, arg: u32) -> Option<&'a str> {
     let [path] = view.kids(arg)[..] else { return None };
     let [parens] = view.kids(path)[..] else { return None };
+
     if !view.is(parens, NodeKind::Parens) || has_hole(view, parens) {
         return None;
     }
+
     let (start, end) = view.span(parens)?;
     let inner = source[start..end].strip_prefix('(')?.strip_suffix(')')?.trim();
     // What follows on the line could become part of what is inside.

@@ -58,12 +58,14 @@ impl Writer<'_> {
 
     fn literal(&mut self) -> String {
         let (_, least, most) = self.of;
+
         let n = match self.rng.below(5) {
             0 => most - self.rng.below(8) as i64,
             1 => least + self.rng.below(8) as i64,
             2 => self.rng.below(120) as i64,
             _ => self.rng.below(5) as i64,
         };
+
         if n < 0 {
             format!("({n})")
         } else {
@@ -88,6 +90,7 @@ impl Writer<'_> {
     /// A number with a name in it, which says of which type it is.
     fn typed_number(&mut self, depth: usize) -> String {
         let name = self.rng.pick(&self.names).clone();
+
         match self.rng.below(2) {
             0 if depth > 0 => {
                 format!("({name} {} {})", self.rng.pick(&["+", "-", "*", "+%", "-%"]), self.number(depth - 1))
@@ -104,17 +107,21 @@ impl Writer<'_> {
                 _ => format!("!({a})"),
             };
         }
+
         // Most compare a name with a literal, which says the most.
         let is_plain = self.rng.below(4) > 0;
+
         let (a, b) = match is_plain {
             true => (self.typed_number(0), self.literal()),
             false => (self.typed_number(depth), self.number(0)),
         };
+
         format!("{a} {} {b}", self.rng.pick(&["<", "<=", ">", ">=", "==", "!="]))
     }
     /// A number of which `ranges.rs` knows a lot.
     fn known_number(&mut self) -> String {
         let (name, most) = (self.typed_number(0), 1 + self.rng.below(120));
+
         match self.rng.below(3) {
             0 => self.literal(),
             1 => format!("({name} % {most})"),
@@ -123,6 +130,7 @@ impl Writer<'_> {
     }
     fn result(&mut self) -> String {
         let n = self.number(1);
+
         if self.gives_option {
             format!("(Some {n})")
         } else {
@@ -134,9 +142,11 @@ impl Writer<'_> {
     fn block(&mut self, depth: usize, ends: impl FnOnce(&mut Self)) {
         let (names, changing) = (self.names.len(), self.changing.len());
         self.indent += 1;
+
         for _ in 0..1 + self.rng.below(2) {
             self.statement(depth);
         }
+
         ends(self);
         self.indent -= 1;
         self.names.truncate(names);
@@ -164,14 +174,17 @@ impl Writer<'_> {
                 w.names.push(got);
                 w.statement(0);
             }
+
             let result = w.result();
             w.line(&result);
         });
         self.names.pop();
+
         if self.gives_option {
             let other = self.literal();
             self.line(&format!("let {name}: {of} = {name}_maybe.unwrap_or {other}"));
         }
+
         (self.in_loop, self.gives_option) = outside;
     }
 
@@ -200,6 +213,7 @@ impl Writer<'_> {
 
     fn statement(&mut self, depth: usize) {
         let kind = self.rng.below(if depth == 0 { 9 } else { 18 });
+
         match kind {
             0 | 1 => {
                 let (name, value) = (self.fresh("x"), self.number(2));
@@ -224,6 +238,7 @@ impl Writer<'_> {
                 let test = self.test(1);
                 self.line(&format!("if {test} then"));
                 self.block(depth.saturating_sub(1), |_| {});
+
                 if self.rng.below(2) == 0 {
                     self.line("else");
                     self.block(depth.saturating_sub(1), |_| {});
@@ -247,11 +262,14 @@ impl Writer<'_> {
                 self.line(&format!("let {i}_from: {} = {start}", self.of.0));
                 self.line(&format!("for {}{i} in {i}_from{dots}{end}", if changes { "mut " } else { "" }));
                 self.names.push(i.clone());
+
                 if changes {
                     self.changing.push(i);
                 }
+
                 self.body(depth - 1);
                 self.names.pop();
+
                 if changes {
                     self.changing.pop();
                 }
@@ -290,9 +308,11 @@ impl Writer<'_> {
 fn program(seed: u64, count: usize) -> String {
     let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
     let (mut text, mut calls) = (String::new(), String::new());
+
     for (of, ..) in TYPES {
         writeln!(text, "let small_{of} (n: {of}) = if n > 100 then None else Some n\n").unwrap();
     }
+
     for i in 0..count {
         let of = TYPES[i % TYPES.len()];
         let mut w = Writer {
@@ -311,6 +331,7 @@ fn program(seed: u64, count: usize) -> String {
         let (last, of) = (if i + 1 == count { "_".to_string() } else { i.to_string() }, of.0);
         writeln!(calls, "    | {last} -> print (f{i} ({of}.truncate_from a) ({of}.truncate_from b))").unwrap();
     }
+
     text + "let main (which: u32) (a: i32) (b: i32) =\n  match which with\n" + &calls
 }
 
@@ -323,9 +344,11 @@ fn built_programs_stop_where_the_interpreter_stops() {
     let seed = setting("NOZOMI_NUMBERS_SEED").unwrap_or(1) as u64;
     let count = setting("NOZOMI_NUMBERS").unwrap_or(FUNCTIONS);
     let source = program(seed, count);
+
     if std::env::var("NOZOMI_NUMBERS_SHOW").is_ok() {
         println!("{source}");
     }
+
     let Linked { file, sources, errors, .. } = link("main.nz", &source);
     assert!(errors.is_empty(), "{errors:?}");
     let (errors, facts) = check_file_facts(&file);
@@ -334,11 +357,13 @@ fn built_programs_stop_where_the_interpreter_stops() {
 
     let work = std::env::temp_dir().join(format!("nozomi-test-{}-numbers", std::process::id()));
     let built = work.join("program");
+
     if let Err(e) = build("main.nz", &source, &work, &built, false) {
         let BuildError::Program(errors, sources) = e else { panic!("it doesn't build") };
         let shown = errors.iter().map(|e| format!("{}: {}", sources.place(&e.span), e.message));
         panic!("{}", shown.collect::<Vec<_>>().join("\n"));
     }
+
     let run = |args: &[String]| {
         let (code, said) = run_checked(&file, args.to_vec(), Output::Capture(String::new()), facts.clone());
         let Output::Capture(said) = said else { unreachable!() };
@@ -348,9 +373,11 @@ fn built_programs_stop_where_the_interpreter_stops() {
     let all = count * INPUTS.len();
     let check_some = || loop {
         let i = next.fetch_add(1, Ordering::Relaxed);
+
         if i >= all {
             break;
         }
+
         let (a, b) = INPUTS[i % INPUTS.len()];
         let args = [(i / INPUTS.len()).to_string(), a.to_string(), b.to_string()];
         let expected = run(&args);

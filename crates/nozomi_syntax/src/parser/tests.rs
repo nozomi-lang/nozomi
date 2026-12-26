@@ -5,6 +5,7 @@ use crate::tree::Tree;
 fn dump(tree: &Tree, id: u32, depth: usize) {
     let node = tree.node(id);
     eprintln!("{:indent$}{:?} {:?}", "", node.kind, node.range, indent = depth * 2);
+
     for child in tree.child_ids(id) {
         dump(tree, *child, depth + 1);
     }
@@ -144,9 +145,11 @@ fn random_token_soup_never_panics() {
         state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         (state >> 33) as usize
     };
+
     for round in 0..400 {
         let mut source = String::new();
         let count = 1 + next() % 24;
+
         for _ in 0..count {
             if next() % 4 == 0 {
                 source.push('\n');
@@ -158,6 +161,7 @@ fn random_token_soup_never_panics() {
                 source.push(' ');
             }
         }
+
         let parsed = parse(&source);
         assert_eq!(parsed.tree.to_text(), source, "round {round}: {source:?}");
     }
@@ -293,6 +297,7 @@ fn assert_takes_a_whole_expression() {
         let [arg] = &args[..] else { panic!("not one argument: {source:?}") };
         source[arg.value.span.clone()].to_string()
     };
+
     for whole in [
         "a == b",
         "xs.len > 2 && ok",
@@ -308,6 +313,7 @@ fn assert_takes_a_whole_expression() {
         assert_eq!(asserted(&source), whole);
         check(&source);
     }
+
     check("let all = xs.map assert\nlet f = assert\n");
 }
 
@@ -326,19 +332,24 @@ fn wrong_numbers_and_escapes_are_errors() {
         assert_eq!(errors.len(), 1, "{literal}: {errors:?}");
         errors[0].message.clone()
     };
+
     for literal in ["0o8", "0o19", "0o"] {
         assert!(one(literal).starts_with(&format!("`{literal}` is not a number")), "{literal}");
     }
+
     for literal in ["0b12", "0b", "0B1", "12ab", "1e", "1e+"] {
         assert!(one(literal).contains("is not a number"), "{literal}");
     }
+
     for literal in ["'\\u{110000}'", "'\\u{d800}'", "\"\\u{110000}\""] {
         assert!(one(literal).starts_with("no character has the number"), "{literal}");
     }
+
     for literal in ["'\\u{}'", "'\\u{41'", "'\\u41'", "'\\u{+41}'", "'\\u{4g}'", "\"\\u{}\"", "\"\\u{41\"", "\"\\u41\""]
     {
         assert!(one(literal).contains("`\\u{41}`"), "{literal}");
     }
+
     assert!(one("'\\q'").starts_with("unknown escape"));
     assert!(one("'\\nab'").contains("one character"));
     assert!(one("'\\n").contains("closing `'`"));

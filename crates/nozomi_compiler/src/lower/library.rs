@@ -33,23 +33,28 @@ impl<'a> Lowerer<'a> {
         let a = |i: usize| args[i].1.clone();
         let usize_ = Ty::Int("usize");
         let std = |n: &'static str, xs: Vec<Expr>, ty: Ty| ex(Kind::Std(n, xs), ty, span);
+
         if matches!(name, "clone" | "share") {
             // A `T` that is a borrow: its copy borrows the same value.
             if matches!(ty, Ty::Ref(_)) {
                 return self.own_as(recv, &ty);
             }
+
             if !self.cloneable(&base, &mut HashSet::new()) {
                 let e = self.error("missing-impl", span, "this can't be copied");
                 e.help = Some("it holds a `&mut`, a future, a stored function, or a Rust value without `Clone`".into());
             }
+
             self.check_clone(&recv, span);
             let r = self.borrow(recv);
             return std("clone", vec![r], base);
         }
+
         if name == "cmp" {
             let other = self.arg_as(&a(0), &base.clone().by_ref());
             return std("cmp", vec![self.borrow(recv), other], ty);
         }
+
         match &base {
             Ty::Str => {
                 // `r` reads, `m` changes, `c` is a char, `n` a usize, `p` a part.
@@ -66,7 +71,9 @@ impl<'a> Lowerer<'a> {
                     "get" => "rp",
                     _ => return self.no_std(name, span),
                 };
+
                 let mut xs = vec![if modes.starts_with('m') { self.borrow_mut(recv) } else { self.borrow(recv) }];
+
                 for (i, m) in modes[1..].chars().enumerate() {
                     let t = match m {
                         'c' => Ty::Char,
@@ -74,8 +81,10 @@ impl<'a> Lowerer<'a> {
                         'p' => Ty::Range(bx(usize_.clone())),
                         _ => Ty::Str.by_ref(),
                     };
+
                     xs.push(self.arg_as(&a(i), &t));
                 }
+
                 match name {
                     "lower" => std("string.lower", xs, ty),
                     "upper" => std("string.upper", xs, ty),
@@ -94,13 +103,16 @@ impl<'a> Lowerer<'a> {
                     "is_null" => "ptr.is_null",
                     _ => return self.no_std(name, span),
                 };
+
                 let mut xs = vec![self.own_as(recv, &base)];
+
                 match name {
                     "write" => xs.push(self.arg_as(&a(0), t)),
                     "add" => xs.push(self.arg_as(&a(0), &usize_)),
                     "copy_from" => xs.extend([self.arg_as(&a(0), &base), self.arg_as(&a(1), &usize_)]),
                     _ => {}
                 }
+
                 std(n, xs, ty)
             }
             Ty::Tasks(_) => self.spawn(recv, name, &a(0), span),
@@ -113,14 +125,17 @@ impl<'a> Lowerer<'a> {
                     "fetch_sub" => "atomic.fetch_sub",
                     _ => return self.no_std(name, span),
                 };
+
                 let Some((_, Arg::Ast(ast::Expr { kind: ExprKind::Variant(order), .. }))) = args.last() else {
                     self.unsupported(span, "an atomic operation without its memory ordering, such as `.Relaxed`,");
                     return unit(span);
                 };
                 let mut xs = vec![self.borrow(recv)];
+
                 if args.len() == 2 {
                     xs.push(self.arg_as(&a(0), t));
                 }
+
                 xs.push(ex(Kind::Ordering(order.clone()), Ty::Unit, span));
                 std(n, xs, ty)
             }
@@ -128,6 +143,7 @@ impl<'a> Lowerer<'a> {
             Ty::Map(k, v) => {
                 let (k, v) = ((**k).clone(), (**v).clone());
                 let seen = |l: &Self, t: &Ty| if l.is_copy(t) { t.clone() } else { t.clone().by_ref() };
+
                 match name {
                     "len" | "is_empty" => {
                         let r = self.borrow(recv);
@@ -195,7 +211,9 @@ impl<'a> Lowerer<'a> {
                     "choose" => "lanes.choose",
                     _ => return self.no_std(name, span),
                 };
+
                 let mut xs = vec![self.own_as(recv, &base)];
+
                 match name {
                     "store" => {
                         let items = self.arg(&a(0), None);
@@ -205,6 +223,7 @@ impl<'a> Lowerer<'a> {
                     "choose" => xs.extend(args.iter().map(|x| self.arg_as(&x.1, &ty))),
                     _ => xs.extend(args.iter().map(|x| self.arg_as(&x.1, &base))),
                 }
+
                 std(n, xs, ty)
             }
             Ty::Int(_) | Ty::Float(_) | Ty::Char => {
@@ -233,11 +252,14 @@ impl<'a> Lowerer<'a> {
                     (Ty::Char, "upper") => "char.upper",
                     _ => return self.no_std(name, span),
                 };
+
                 let mut xs = vec![self.own_as(recv, &base)];
                 let t = if n == "int.pow" { Ty::Int("u32") } else { base.clone() };
+
                 for (_, x) in &args {
                     xs.push(self.arg_as(x, &t));
                 }
+
                 std(n, xs, ty)
             }
             Ty::Option(_) | Ty::Result(..) => {
@@ -245,15 +267,18 @@ impl<'a> Lowerer<'a> {
                     Ty::Option(t) | Ty::Result(t, _) => ((**t).clone(), matches!(base, Ty::Option(_))),
                     _ => unreachable!(),
                 };
+
                 match name {
                     "is_some" | "is_none" | "is_ok" | "is_err" => {
                         let r = self.borrow(recv);
+
                         let n = match name {
                             "is_some" => "option.is_some",
                             "is_none" => "option.is_none",
                             "is_ok" => "result.is_ok",
                             _ => "result.is_err",
                         };
+
                         std(n, vec![r], Ty::Bool)
                     }
                     "unwrap" => {
@@ -277,25 +302,31 @@ impl<'a> Lowerer<'a> {
                     }
                     "map" | "map_err" => {
                         let r = self.own_as(recv, &base);
+
                         let (from, to) = match (&base, &ty) {
                             (Ty::Option(t), Ty::Option(u)) => (t, u),
                             (Ty::Result(_, t), Ty::Result(_, u)) if name == "map_err" => (t, u),
                             (Ty::Result(t, _), Ty::Result(u, _)) => (t, u),
                             _ => return self.no_std(name, span),
                         };
+
                         let to = self.held_result(&a(0), &[(**from).clone()], to);
+
                         let ty = match (&base, name) {
                             (Ty::Option(_), _) => option(to.clone()),
                             (Ty::Result(_, e), "map") => Ty::Result(bx(to.clone()), e.clone()),
                             (Ty::Result(t, _), _) => Ty::Result(t.clone(), bx(to.clone())),
                             _ => unreachable!("an Option or a Result"),
                         };
+
                         let f = self.arg(&a(0), Some(&Ty::Fn(vec![(**from).clone()], bx(to))));
+
                         let n = match name {
                             "map" if is_option => "option.map",
                             "map" => "result.map",
                             _ => "result.map_err",
                         };
+
                         std(n, vec![r, f], ty)
                     }
                     _ => self.no_std(name, span),
@@ -315,6 +346,7 @@ impl<'a> Lowerer<'a> {
         let usize_ = Ty::Int("usize");
         let std = |n: &'static str, xs: Vec<Expr>, ty: Ty| ex(Kind::Std(n, xs), ty, span);
         let range = matches!(recv.ty.strip(), Ty::Range(_));
+
         match name {
             "len" | "count" if range => return std("range.len", vec![recv], ty),
             "start" if range => return std("range.start", vec![recv], ty),
@@ -343,11 +375,13 @@ impl<'a> Lowerer<'a> {
             }
             "reserve" | "forget_items" | "append_own" | "fill_next" => {
                 let mut xs = vec![self.borrow_mut(recv)];
+
                 match name {
                     "reserve" | "append_own" => xs.push(self.arg_as(&a(0), &usize_)),
                     "fill_next" => xs.push(self.arg_as(&a(0), &t)),
                     _ => {}
                 }
+
                 return self.core_vector(name, xs, ty, span);
             }
             "append" => {
@@ -391,6 +425,7 @@ impl<'a> Lowerer<'a> {
                             }
                             _ => a(0),
                         };
+
                         let x = self.arg_as(&more, &vector(t));
                         let x = self.temp_mut(x);
                         self.core_vector("extend", vec![v, x], Ty::Unit, span)
@@ -414,6 +449,7 @@ impl<'a> Lowerer<'a> {
             }
             _ => {}
         }
+
         // The rest walk over the elements: copies of `Copy` values, the
         // elements of a temporary, or borrows. A function that returns part of
         // its own Vector gives those elements away.
@@ -421,11 +457,14 @@ impl<'a> Lowerer<'a> {
             (Kind::Local(_), Ty::Vector(_)) => self.last_steps.contains(span),
             _ => false,
         };
+
         if is_given_away && matches!(name, "take" | "skip" | "filter") && !self.is_copy(&t) {
             let given = self.take(recv);
+
             if name == "filter" {
                 return self.vector_method(given, t, name, args, ty, span);
             }
+
             // The count can ask the Vector for its length, so it comes first.
             let count = self.arg_as(&a(0), &usize_);
             let n = self.fresh("count");
@@ -435,10 +474,12 @@ impl<'a> Lowerer<'a> {
             let of = part.ty.clone();
             return ex(Kind::Block(vec![first], Some(bx(part))), of, span);
         }
+
         let (items, elem) = self.items(recv, &t);
         let copy = self.is_copy(&elem);
         // Functions that keep the element see it by reference.
         let looked_at = if copy { elem.clone() } else { elem.clone().by_ref() };
+
         match name {
             "len" | "count" => std("items.count", vec![items], ty),
             "sum" => std("items.sum", vec![items], elem.strip().clone()),
@@ -483,6 +524,7 @@ impl<'a> Lowerer<'a> {
             }
             "filter" | "find" => {
                 let f = self.arg(&a(0), Some(&Ty::Fn(vec![looked_at], bx(Ty::Bool))));
+
                 match (name, copy) {
                     ("filter", true) => step("steps.filter_copied", vec![items, f], elem, span),
                     ("filter", false) => step("steps.filter", vec![items, f], elem, span),
@@ -499,6 +541,7 @@ impl<'a> Lowerer<'a> {
                     Arg::Ast(e) => self.held_type(e),
                     _ => ty,
                 };
+
                 let init = self.arg_as(&a(0), &ty);
                 let f = self.arg(&a(1), Some(&Ty::Fn(vec![ty.clone(), elem], bx(ty.clone()))));
                 std("items.fold", vec![items, init, f], ty)
@@ -511,9 +554,11 @@ impl<'a> Lowerer<'a> {
     /// an `iter` that leads to one.
     pub(super) fn own_items(&mut self, x: Expr) -> Option<Expr> {
         let mut items = None;
+
         while let Some(next) = self.items_of(items.as_ref().unwrap_or(&x)) {
             items = Some(next);
         }
+
         let of_iter = items.clone();
         let x = items.unwrap_or(x);
         let (t, span) = (x.ty.strip().clone(), x.span.clone());
@@ -536,6 +581,7 @@ impl<'a> Lowerer<'a> {
             let (ty, span) = (x.ty.clone(), x.span.clone());
             return collect(ex(Kind::Each(item, bx(each)), ty, &span));
         }
+
         let of = x.ty.strip().clone();
         let Some(item) = self.rust_item(&of) else { return self.own_items(x.clone()).unwrap_or(x) };
         let span = x.span.clone();
@@ -547,9 +593,11 @@ impl<'a> Lowerer<'a> {
     /// What the `iter` of a type gives.
     pub(super) fn items_of(&mut self, x: &Expr) -> Option<Expr> {
         let t @ Ty::Named(of, _) = x.ty.strip() else { return None };
+
         if self.method_of(of, "next").is_some() {
             return None;
         }
+
         let def = self.method_of(of, "iter")?;
         let (name, _, items) = self.instance(def, Some(of.clone().into()), None, vec![t.clone()], None);
         let x = if matches!(x.ty, Ty::Ref(_) | Ty::RefMut(_)) { x.clone() } else { self.borrow(x.clone()) };
@@ -562,7 +610,9 @@ impl<'a> Lowerer<'a> {
         if let Kind::Std("lanes.places", xs) = &e.kind {
             return Some(ex(Kind::Std("lanes.each_place", xs.clone()), e.ty.clone(), &e.span));
         }
+
         let Kind::Call(name, xs) = &e.kind else { return None };
+
         let each = match name.as_str() {
             "string_chars" => "string.each_char",
             "string_bytes" => "string.each_byte",
@@ -571,29 +621,38 @@ impl<'a> Lowerer<'a> {
             "string_split" => "string.each_part",
             _ => return None,
         };
+
         Some(ex(Kind::Std(each, xs.clone()), e.ty.clone(), &e.span))
     }
 
     /// An iterator over a Vector's or a Range's elements, and their type.
     pub(super) fn items(&mut self, recv: Expr, t: &Ty) -> (Expr, Ty) {
         let span = recv.span.clone();
+
         if let Ty::Range(_) = recv.ty.strip() {
             let ty = recv.ty.strip().clone();
             let r = self.own_as(recv, &ty);
             return (ex(Kind::Std("items.range", vec![r]), vector(t.clone()), &span), t.clone());
         }
+
         let recv = lazy(recv);
+
         if is_lazy(&recv) || matches!(recv.kind, Kind::Std("items.range", _)) {
             return (recv, t.clone());
         }
+
         let owned = !is_place(&recv) && matches!(recv.ty, Ty::Vector(_));
+
         if let Some(each) = Self::one_by_one(&recv).filter(|_| self.is_copy(t)) {
             return (each, t.clone());
         }
+
         if owned {
             return (ex(Kind::Std("items.owned", vec![recv]), vector(t.clone()), &span), t.clone());
         }
+
         let r = self.borrow_items(recv);
+
         if self.is_copy(t) {
             (ex(Kind::Std("items.copied", vec![r]), vector(t.clone()), &span), t.clone())
         } else {

@@ -104,6 +104,7 @@ fn errors_are_found_everywhere() {
     ] {
         let (code, _stdout, stderr) = check(&["check", &fixture(file)]);
         assert_eq!(code, Some(1));
+
         for error in errors {
             assert!(stderr.contains(error), "no {error}:\n{stderr}");
         }
@@ -120,6 +121,7 @@ fn modules_are_checked_in_their_program() {
         let out = command.args(["check", file]).current_dir(tests.join(folder)).output().expect("run nozomi");
         (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
     };
+
     for (folder, file) in [
         ("modules/bank", "account.nz"),
         ("modules/shop", "order.nz"),
@@ -128,6 +130,7 @@ fn modules_are_checked_in_their_program() {
     ] {
         assert_eq!(run(folder, file), (true, String::new()), "{file}");
     }
+
     let (is_good, errors) = run("module-errors/mismatch", "vault.nz");
     assert!(!is_good && errors.contains("5 errors") && !errors.contains("main.nz"), "{errors}");
     let (is_good, errors) = run("module-errors/private", "vault.nz");
@@ -138,15 +141,19 @@ fn modules_are_checked_in_their_program() {
 #[test]
 fn run_builds_what_it_has_to() {
     let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/native");
+
     for entry in std::fs::read_dir(folder).expect("the folder of programs") {
         let path = entry.expect("a file").path();
+
         if path.extension().is_some_and(|e| e == "nz") {
             let out = Command::new(env!("CARGO_BIN_EXE_nozomi")).arg("run").arg(&path).output().expect("run nozomi");
+
             if let Ok(error) = std::fs::read_to_string(path.with_extension("err")) {
                 let errors = String::from_utf8_lossy(&out.stderr);
                 assert!(!out.status.success() && errors.contains(error.trim()), "{}: {errors}", path.display());
                 continue;
             }
+
             let expected = std::fs::read_to_string(path.with_extension("out")).expect("the output it should have");
             assert_eq!(String::from_utf8_lossy(&out.stdout), expected, "{}", path.display());
         }
@@ -157,12 +164,15 @@ fn run_builds_what_it_has_to() {
 #[test]
 fn run_refuses_ownership_mistakes() {
     let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/ownership-errors");
+
     for entry in std::fs::read_dir(folder).expect("the folder of programs") {
         let path = entry.expect("a file").path();
+
         if path.extension().is_some_and(|e| e == "nz") {
             let (code, stdout, stderr) = check(&["run", &path.to_string_lossy()]);
             let expected = std::fs::read_to_string(path.with_extension("expect")).expect("the errors it should have");
             assert_eq!((code, stdout.as_str()), (Some(1), ""), "{}", path.display());
+
             for line in expected.lines() {
                 let error = line.split_once(": ").expect("a line number").1;
                 assert!(stderr.contains(error), "no {error}:\n{stderr}");
@@ -175,8 +185,10 @@ fn run_refuses_ownership_mistakes() {
 #[test]
 fn run_allows_what_cant_be_built_yet() {
     let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/build-errors");
+
     for entry in std::fs::read_dir(folder).expect("the folder of programs") {
         let path = entry.expect("a file").path();
+
         if path.extension().is_some_and(|e| e == "nz") {
             let expected = std::fs::read_to_string(path.with_extension("out")).expect("the output it should have");
             let (code, stdout, stderr) = check(&["run", &path.to_string_lossy()]);
@@ -206,9 +218,11 @@ fn run_keeps_what_it_built() {
     let run = |can_compile: bool| {
         let mut command = Command::new(env!("CARGO_BIN_EXE_nozomi"));
         command.args(["run", program.to_str().unwrap(), "a", "b"]);
+
         if !can_compile {
             command.env("PATH", &folder);
         }
+
         String::from_utf8_lossy(&command.output().unwrap().stdout).into_owned()
     };
     // No earlier run of this test has made the same programs.
@@ -319,11 +333,13 @@ let main (which: u32) =
     let nozomi = env!("CARGO_BIN_EXE_nozomi");
     assert_eq!(run(nozomi, &["build", "rows.nz", "-o", "rows"]), "");
     let built = folder.join("rows");
+
     for which in 0..9 {
         let which = which.to_string();
         let expected = run(nozomi, &["run", "rows.nz", &which]);
         assert_eq!(run(built.to_str().unwrap(), &[&which]), expected, "case {which}");
     }
+
     let first = run(nozomi, &["run", "rows.nz", "4"]);
     assert_eq!(first, "at 2\nerror: index 2 is out of bounds for length 1\n--> rows.nz:21:17");
     let _ = std::fs::remove_dir_all(&folder);

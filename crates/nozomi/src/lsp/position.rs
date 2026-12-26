@@ -71,6 +71,7 @@ impl<'a> LineIndex<'a> {
         let mut lines = Vec::new();
         let mut start = 0;
         let mut i = 0;
+
         while i < bytes.len() {
             if bytes[i] == b'\r' {
                 lines.push((start, i));
@@ -84,26 +85,32 @@ impl<'a> LineIndex<'a> {
                 i += 1;
             }
         }
+
         lines.push((start, bytes.len()));
         LineIndex { text, lines }
     }
 
     pub fn offset_to_position(&self, offset: usize, encoding: PositionEncoding) -> Position {
         let mut offset = offset.min(self.text.len());
+
         while offset > 0 && !self.text.is_char_boundary(offset) {
             offset -= 1;
         }
+
         let line = match self.lines.binary_search_by_key(&offset, |&(start, _)| start) {
             Ok(idx) => idx,
             Err(next) => next.saturating_sub(1),
         };
+
         let (start, content_end) = self.lines[line];
         let clamped = offset.min(content_end);
         let prefix = &self.text[start..clamped];
+
         let character = match encoding {
             PositionEncoding::Utf8 => prefix.len(),
             PositionEncoding::Utf16 => prefix.chars().map(char::len_utf16).sum(),
         };
+
         Position { line, character }
     }
 
@@ -112,27 +119,35 @@ impl<'a> LineIndex<'a> {
             return self.text.len();
         };
         let slice = &self.text[start..content_end];
+
         match encoding {
             PositionEncoding::Utf8 => {
                 let mut col = pos.character.min(slice.len());
+
                 while col > 0 && !slice.is_char_boundary(col) {
                     col -= 1;
                 }
+
                 start + col
             }
             PositionEncoding::Utf16 => {
                 let mut units = 0;
+
                 for (byte_idx, ch) in slice.char_indices() {
                     if units >= pos.character {
                         return start + byte_idx;
                     }
+
                     let next = units + ch.len_utf16();
+
                     if next > pos.character {
                         // Position points into the middle of a surrogate pair: snap to char start.
                         return start + byte_idx;
                     }
+
                     units = next;
                 }
+
                 content_end
             }
         }
@@ -157,19 +172,24 @@ pub fn path_to_uri(path: &Path) -> String {
     } else {
         std::env::current_dir().map(|d| d.join(path)).unwrap_or_else(|_| path.to_path_buf())
     };
+
     let s = abs.to_string_lossy().replace('\\', "/");
     let mut out = String::from("file://");
+
     if !s.starts_with('/') {
         out.push('/');
     }
+
     for byte in s.bytes() {
         let safe = byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'-' | b'_' | b'.' | b'~' | b':');
+
         if safe {
             out.push(byte as char);
         } else {
             out.push_str(&format!("%{byte:02X}"));
         }
     }
+
     out
 }
 
@@ -179,6 +199,7 @@ pub fn uri_to_path(uri: &str) -> Option<PathBuf> {
     let mut decoded = Vec::with_capacity(rest.len());
     let bytes = rest.as_bytes();
     let mut i = 0;
+
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 2 < bytes.len() {
             if let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
@@ -189,12 +210,15 @@ pub fn uri_to_path(uri: &str) -> Option<PathBuf> {
                 }
             }
         }
+
         decoded.push(bytes[i]);
         i += 1;
     }
+
     let path_str = String::from_utf8(decoded).ok()?;
     // Handle Windows drive letter URIs like `/C:/foo`.
     let bytes = path_str.as_bytes();
+
     if cfg!(windows) && bytes.len() >= 3 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() && bytes[2] == b':' {
         Some(PathBuf::from(&path_str[1..]))
     } else {

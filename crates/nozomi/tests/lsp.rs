@@ -15,17 +15,21 @@ fn workspace(name: &str) -> PathBuf {
 fn path_to_uri(path: &Path) -> String {
     let s = path.to_string_lossy().replace('\\', "/");
     let mut out = String::from("file://");
+
     if !s.starts_with('/') {
         out.push('/');
     }
+
     for byte in s.bytes() {
         let safe = byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'-' | b'_' | b'.' | b'~' | b':');
+
         if safe {
             out.push(byte as char);
         } else {
             out.push_str(&format!("%{byte:02X}"));
         }
     }
+
     out
 }
 
@@ -34,6 +38,7 @@ fn uri_to_path(uri: &str) -> PathBuf {
     let mut bytes = Vec::new();
     let raw = rest.as_bytes();
     let mut i = 0;
+
     while i < raw.len() {
         if raw[i] == b'%' && i + 2 < raw.len() {
             if let Ok(hex) = std::str::from_utf8(&raw[i + 1..i + 3]) {
@@ -44,9 +49,11 @@ fn uri_to_path(uri: &str) -> PathBuf {
                 }
             }
         }
+
         bytes.push(raw[i]);
         i += 1;
     }
+
     PathBuf::from(String::from_utf8(bytes).unwrap())
 }
 
@@ -57,23 +64,28 @@ fn frame(msg: &Json) -> Vec<u8> {
 
 fn read_msg(reader: &mut BufReader<ChildStdout>) -> Json {
     let mut len: Option<usize> = None;
+
     loop {
         let mut line = String::new();
         let n = reader.read_line(&mut line).expect("read header");
         assert!(n > 0, "unexpected EOF from nozomi lsp");
         let trimmed = line.trim_end_matches(['\r', '\n']);
+
         if trimmed.is_empty() {
             if len.is_some() {
                 break;
             }
+
             continue;
         }
+
         if let Some((k, v)) = trimmed.split_once(':') {
             if k.trim().eq_ignore_ascii_case("content-length") {
                 len = Some(v.trim().parse().unwrap());
             }
         }
     }
+
     let mut body = vec![0u8; len.expect("Content-Length")];
     reader.read_exact(&mut body).expect("read body");
     let text = String::from_utf8(body).expect("utf-8 body");
@@ -138,9 +150,11 @@ impl Client {
     fn wait_response(&mut self, id: i64) -> Json {
         loop {
             let msg = read_msg(&mut self.stdout);
+
             if msg.get("id").and_then(Json::i64) == Some(id) {
                 return msg;
             }
+
             if msg.get("method").and_then(Json::str) == Some("textDocument/publishDiagnostics") {
                 self.pending_diags.push(msg);
             }
@@ -161,13 +175,17 @@ impl Client {
             let m = self.pending_diags.remove(pos);
             return m.get("params").unwrap().get("diagnostics").unwrap().items().to_vec();
         }
+
         loop {
             let msg = read_msg(&mut self.stdout);
+
             if msg.get("method").and_then(Json::str) == Some("textDocument/publishDiagnostics") {
                 let msg_uri = msg.get("params").and_then(|p| p.get("uri")).and_then(Json::str).unwrap_or("");
+
                 if msg_uri == uri {
                     return msg.get("params").unwrap().get("diagnostics").unwrap().items().to_vec();
                 }
+
                 self.pending_diags.push(msg);
             }
         }
@@ -175,6 +193,7 @@ impl Client {
 
     fn initialize(&mut self, utf8: bool, doc_changes: bool) -> Json {
         let mut caps = Vec::new();
+
         if utf8 {
             caps.push((
                 "general".into(),
@@ -184,6 +203,7 @@ impl Client {
                 )]),
             ));
         }
+
         if doc_changes {
             caps.push((
                 "workspace".into(),
@@ -193,6 +213,7 @@ impl Client {
                 )]),
             ));
         }
+
         let resp = self.call("initialize", Json::Object(vec![("capabilities".into(), Json::Object(caps))]));
         self.notify("initialized", Json::Object(vec![]));
         resp
@@ -344,9 +365,11 @@ fn protocol_lifecycle_unknown_cancelled_and_chunked_framing() {
     let mut split = Vec::new();
     split.extend_from_slice(&cancel_notif);
     split.extend_from_slice(&req_msg);
+
     for chunk in split.chunks(3) {
         c.send_raw(chunk);
     }
+
     let cancelled = c.wait_response(cancel_id);
     assert_eq!(cancelled.get("error").and_then(|e| e.get("code")).and_then(Json::i64), Some(-32800));
 
@@ -692,6 +715,7 @@ fn apply_utf16_edits(source: &str, edits: &[Json]) -> String {
     let mut lines: Vec<(usize, usize)> = Vec::new();
     let bytes = source.as_bytes();
     let (mut start, mut i) = (0, 0);
+
     while i < bytes.len() {
         if bytes[i] == b'\r' {
             lines.push((start, i));
@@ -705,18 +729,22 @@ fn apply_utf16_edits(source: &str, edits: &[Json]) -> String {
             i += 1;
         }
     }
+
     lines.push((start, bytes.len()));
     let to_offset = |pos: &Json| -> usize {
         let line = pos.get("line").unwrap().usize().unwrap();
         let ch = pos.get("character").unwrap().usize().unwrap();
         let (ls, le) = lines[line];
         let mut units = 0;
+
         for (bi, c) in source[ls..le].char_indices() {
             if units >= ch {
                 return ls + bi;
             }
+
             units += c.len_utf16();
         }
+
         le
     };
     let mut spans: Vec<(usize, usize, String)> = edits
@@ -732,9 +760,11 @@ fn apply_utf16_edits(source: &str, edits: &[Json]) -> String {
         .collect();
     spans.sort_by_key(|(s, e, _)| (*s, *e));
     let mut out = source.to_string();
+
     for (s, e, new) in spans.into_iter().rev() {
         out.replace_range(s..e, &new);
     }
+
     out
 }
 
@@ -947,15 +977,18 @@ let main () =
     c.did_open(&uri, 1, source);
     let diags = c.next_diagnostics_for(&uri);
     assert!(diags.is_empty(), "{diags:?}");
+
     for (line, columns) in [(5, 18..26), (6, 19..22), (7, 38..44)] {
         for column in columns {
             for method in ["textDocument/hover", "textDocument/completion", "textDocument/definition"] {
                 let answer = format!("{:?}", c.call(method, td_pos(&uri, line, column)));
+
                 for name in ["\" 0", "\" it", " left", " right", "let  "] {
                     assert!(!answer.contains(name), "{method} at {line}:{column} shows `{name}`: {answer}");
                 }
             }
         }
     }
+
     assert_eq!(c.shutdown_and_exit(), 0);
 }

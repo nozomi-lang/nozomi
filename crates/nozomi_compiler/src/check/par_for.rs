@@ -38,6 +38,7 @@ impl<'a> Checker<'a> {
             Jumps::InPar => true,
             Jumps::InInnerLoop => !matches!(what, "break" | "continue"),
         };
+
         if forbidden {
             let e = self.error(
                 "jump-in-par-for",
@@ -62,9 +63,11 @@ impl<'a> Checker<'a> {
     /// Does this method change its receiver?
     pub(super) fn changes(&self, t: &Ty, name: &str) -> bool {
         let Ty::Con(n, _) = t else { return false };
+
         if let Some((_, id)) = self.methods.get(n).and_then(|ms| ms.iter().find(|(m, _)| m == name)) {
             return matches!(self.node_def(*id).receiver, Some(crate::ast::Receiver::RefMut));
         }
+
         changes_builtin(n, name)
     }
     /// `counter.fetch_add 1 .Relaxed`: note the integer type, so it traps
@@ -72,24 +75,30 @@ impl<'a> Checker<'a> {
     pub(super) fn atomic_call(&mut self, f: &Expr, args: &[crate::ast::Arg], span: &Span) {
         let ExprKind::Field(recv, op) = &f.kind else { return };
         let Some(Ty::Con(n, of)) = self.known(recv) else { return };
+
         if n != "Atomic" {
             return;
         }
+
         if matches!(op.as_str(), "fetch_add" | "fetch_sub") {
             self.int_ops.push((span.clone(), of[0].clone()));
         }
+
         let Some(last) = args.last() else { return };
         let ExprKind::Variant(order) = &last.value.kind else {
             if matches!(self.known(&last.value), Some(Ty::Con(n, _)) if n == "Ordering") {
                 self.error("atomic-ordering", &last.value.span, "write the memory ordering here, as in `.Relaxed`");
             }
+
             return;
         };
+
         let fits = match op.as_str() {
             "load" => !matches!(order.as_str(), "Release" | "AcqRel"),
             "store" => !matches!(order.as_str(), "Acquire" | "AcqRel"),
             _ => true,
         };
+
         if !fits {
             let e = self.error("atomic-ordering", &last.value.span, format!("a `{op}` can't be `.{order}`"));
             e.help = Some(if op == "load" {
@@ -110,6 +119,7 @@ impl<'a> Checker<'a> {
                 return Some(b.clone());
             }
         }
+
         None
     }
 
@@ -123,9 +133,11 @@ impl<'a> Checker<'a> {
         let free_by_name: HashMap<&str, NodeId> =
             self.free_fns.iter().enumerate().map(|(i, f)| (f.name.as_str(), NodeId::Free(i))).collect();
         let mut methods_by_name: HashMap<&str, Vec<NodeId>> = HashMap::new();
+
         for (i, (_, f, _)) in self.method_defs.iter().enumerate() {
             methods_by_name.entry(f.name.as_str()).or_default().push(NodeId::Method(i));
         }
+
         let edges: Vec<Vec<usize>> = nodes
             .iter()
             .enumerate()
@@ -134,11 +146,13 @@ impl<'a> Checker<'a> {
                 let mut members = Vec::new();
                 refs_fn(self.node_def(*n), &mut names, &mut members);
                 let mut out = Vec::new();
+
                 for nm in names {
                     if let Some(t) = free_by_name.get(nm.as_str()) {
                         out.push(index_of[t]);
                     }
                 }
+
                 for m in members {
                     // Other files see the built-in `Vector`, not the one in
                     // `std/core/vector.nz`.
@@ -146,6 +160,7 @@ impl<'a> Checker<'a> {
                     let ts = ts.filter(|t| self.core_file(**t).is_none_or(|f| self.core_file(*n) == Some(f)));
                     out.extend(ts.map(|t| index_of[t]));
                 }
+
                 out.retain(|to| in_library[*to] || !in_library[i]);
                 out
             })
@@ -161,16 +176,20 @@ impl<'a> Checker<'a> {
 
     pub(super) fn node_scheme_ty(&mut self, n: NodeId, span: &Span) -> Ty {
         let s = self.node_ty[&n].clone();
+
         if self.checked.contains(&n) {
             return self.instantiate(&s, span);
         }
+
         // With every type written there is nothing to work out first, so a
         // call may pick its own type arguments, as after the check.
         let def = self.node_def(n);
+
         if def.ret.is_some() && def.params.iter().all(|p| p.ty.is_some()) {
             let s = self.generalize(&s.ty);
             return self.instantiate(&s, span);
         }
+
         // What is known already is for any `T`; the rest is worked out along
         // with this function.
         let mut params = Vec::new();

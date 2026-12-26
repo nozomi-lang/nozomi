@@ -103,6 +103,7 @@ impl Release {
             ("linux", "x86_64") if cfg!(target_env = "gnu") => "x86_64-unknown-linux-gnu",
             _ => return None,
         };
+
         TARGETS.iter().find(|t| t.0 == target).map(Release::of)
     }
 
@@ -158,25 +159,31 @@ impl System {
         let release = self.release.as_ref().ok_or("Nozomi has no Rust for this system: see https://rustup.rs")?;
         let folder = self.folder.as_ref().ok_or(NO_HOME)?;
         let _lock = lock(folder, say)?;
+
         // Another Nozomi may have installed it while this one waited.
         if let Some(there) = self.own_folder() {
             return Ok(there);
         }
+
         let (part, done) = (folder.join(folder_name() + ".part"), folder.join(folder_name()));
         let interrupt = Interrupt::catch();
         let installed = delete(&part).and_then(|_| self.fill(release, &part, &interrupt, say)).and_then(|_| {
             std::fs::rename(&part, &done).map_err(|e| format!("cannot name the folder `{}`: {e}", done.display()))
         });
+
         if let Err(problem) = installed {
             let _ = delete(&part);
             let _ = std::fs::remove_dir(folder);
+
             if interrupt.is_there() {
                 // The progress of `curl` is still on this line.
                 let _ = writeln!(say);
                 return Err(STOPPED.into());
             }
+
             return Err(problem);
         }
+
         Ok(done)
     }
 
@@ -185,31 +192,39 @@ impl System {
         for tool in ["curl", "tar"] {
             self.which(tool).ok_or_else(|| format!("downloading Rust needs `{tool}`, which isn't installed"))?;
         }
+
         // The `tar` of Linux runs this for `.xz` files, and that of macOS doesn't.
         if cfg!(target_os = "linux") && self.which("xz").is_none() {
             return Err("unpacking Rust needs `xz`, which isn't installed: \
                         the package manager has it as `xz` or `xz-utils`"
                 .into());
         }
+
         std::fs::create_dir_all(part).map_err(|e| format!("cannot make the folder `{}`: {e}", part.display()))?;
         let _ = writeln!(say, "downloading Rust {VERSION}, {}", release.size());
+
         for archive in &release.archives {
             let file = part.join(&archive.name).with_added_extension("tar.xz");
             self.download(release, archive, &file, say)?;
             interrupt.check()?;
         }
+
         let _ = writeln!(say, "unpacking it");
+
         for archive in &release.archives {
             let file = part.join(&archive.name).with_added_extension("tar.xz");
             self.unpack(archive, &file, part)?;
             interrupt.check()?;
         }
+
         // It may be made for a newer system than this one.
         let said = Command::new(part.join("bin/rustc")).arg("-V").output();
         let said = said.map_err(|e| format!("the downloaded `rustc` doesn't run here: {e}"))?;
+
         if !said.status.success() {
             return Err(format!("the downloaded `rustc` doesn't run here:\n{}", text(&said.stderr)));
         }
+
         interrupt.check()
     }
 
@@ -223,10 +238,12 @@ impl System {
         curl.arg("--output").arg(file).arg(format!("{}/{}.tar.xz", release.url, archive.name));
         let status = curl.stdin(Stdio::null()).stdout(Stdio::null()).status();
         let status = status.map_err(|e| format!("cannot run `curl`: {e}"))?;
+
         if !status.success() {
             // `curl` has printed its own words, and `man curl` has the numbers. On a
             // full disk it often says that the server is the problem.
             let is_full = std::fs::write(file.with_extension("test"), vec![0; 1 << 20]).is_err();
+
             let problem = match status.code() {
                 code if is_full || code == Some(23) => {
                     format!("cannot write to `{}`: is the disk full? Rust needs {} MB", file.display(), release.disk)
@@ -237,10 +254,13 @@ impl System {
                 Some(22) => "the server refused to send Rust: try again later".to_string(),
                 _ => "the download stopped before its end: try again".to_string(),
             };
+
             return Err(problem);
         }
+
         let sum = File::open(file).and_then(sha256);
         let sum = sum.map_err(|e| format!("cannot read `{}`: {e}", file.display()))?;
+
         if sum != archive.sum {
             return Err(format!(
                 "`{}` isn't the file that Nozomi knows, so nothing was installed. \
@@ -249,6 +269,7 @@ impl System {
                 archive.name, archive.sum
             ));
         }
+
         Ok(())
     }
 
@@ -257,21 +278,25 @@ impl System {
         tar.arg("-xf").arg(file).arg("-C").arg(part).args(["--strip-components=2", "--no-same-owner"]);
         tar.args(archive.keep.iter().map(|k| format!("{}/{}/{k}", archive.name, archive.part)));
         let out = tar.stdin(Stdio::null()).output().map_err(|e| format!("cannot run `tar`: {e}"))?;
+
         if !out.status.success() {
             // A full disk is an error for each of the thousands of files.
             let said = text(&out.stderr);
             let said: Vec<&str> = said.lines().take(3).collect();
             return Err(format!("cannot unpack `{}`:\n{}", archive.name, said.join("\n")));
         }
+
         std::fs::remove_file(file).map_err(|e| format!("cannot remove `{}`: {e}", file.display()))
     }
 
     /// Removes what `install` made, also by an older Nozomi, and gives the folders.
     pub(super) fn remove(&self, say: &mut dyn Write) -> Result<Vec<PathBuf>, String> {
         let folder = self.folder.as_ref().ok_or(NO_HOME)?;
+
         if !folder.is_dir() {
             return Ok(vec![]);
         }
+
         let _lock = lock(folder, say)?;
         let files = std::fs::read_dir(folder).map_err(|e| format!("cannot read `{}`: {e}", folder.display()))?;
         // A link isn't a folder here, whatever it points to.
@@ -279,16 +304,19 @@ impl System {
         let mut ours: Vec<PathBuf> = ours.map(|f| f.path()).collect();
         // What an earlier attempt left goes first: its name is needed again.
         ours.sort_by_key(|path| path.extension().is_none_or(|e| e != "part"));
+
         for path in &ours {
             if path.extension().is_some_and(|e| e == "part") {
                 delete(path)?;
                 continue;
             }
+
             // Half of it must not look like a whole one.
             let part = path.with_added_extension("part");
             std::fs::rename(path, &part).map_err(|e| format!("cannot remove `{}`: {e}", path.display()))?;
             delete(&part)?;
         }
+
         // Only if nothing else is in it.
         let _ = std::fs::remove_dir(folder);
         Ok(ours)
@@ -316,15 +344,19 @@ fn text(bytes: &[u8]) -> String {
 fn lock(folder: &Path, say: &mut dyn Write) -> Result<File, String> {
     use std::os::unix::fs::MetadataExt;
     let failed = |e: std::io::Error| format!("cannot use the folder `{}`: {e}", folder.display());
+
     loop {
         std::fs::create_dir_all(folder).map_err(failed)?;
         let file = File::open(folder).map_err(failed)?;
+
         if file.try_lock().is_err() {
             let _ = writeln!(say, "waiting for another Nozomi that installs or removes Rust");
             file.lock().map_err(failed)?;
         }
+
         // The other one may have removed the folder.
         let number = file.metadata().map_err(failed)?.ino();
+
         if std::fs::metadata(folder).is_ok_and(|m| m.ino() == number) {
             return Ok(file);
         }

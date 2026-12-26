@@ -30,24 +30,30 @@ impl<'a> Lowerer<'a> {
     ) -> (Program, usize) {
         let mut p = Program { crates: self.crates.clone(), ..Program::default() };
         self.cx = Ctx { scopes: vec![HashMap::new()], ..Ctx::default() };
+
         if let Some(main) = main {
             (p.main, p.args) = self.main(main);
         }
+
         p.tests = tests.iter().map(|test| self.instance(test, None, None, vec![], None).0).collect();
+
         // All of the core Vector and String, since the runtime uses them too.
         for (tn, def) in self.core_methods() {
             self.generic(tn, def);
         }
+
         let mut glue: HashMap<Ty, [Option<String>; 4]> = HashMap::new();
         let mut as_dyn = Vec::new();
         let mut roots = roots.iter();
         // How many functions `main` needs.
         let mut used = None;
+
         loop {
             while let Some(job) = self.jobs.pop() {
                 let f = self.function(job);
                 p.fns.push(f);
             }
+
             // After everything `main` needs.
             if let Some((self_name, def)) = roots.next() {
                 self.is_used = false;
@@ -55,36 +61,45 @@ impl<'a> Lowerer<'a> {
                 self.root(self_name.clone(), def);
                 continue;
             }
+
             for ty in self.types.clone().into_iter().skip(glue.len()) {
                 let of = ["Drop", "Clone", "Eq", "Ord"].map(|tr| self.trait_fn(&ty, tr));
                 glue.insert(ty, of);
             }
+
             while let Some((of, to)) = self.dyns.get(as_dyn.len()).cloned() {
                 let methods = self.dyn_impl(&of, &to);
                 as_dyn.push((of, to, methods));
             }
+
             if self.jobs.is_empty() && glue.len() == self.types.len() {
                 break;
             }
         }
+
         p.fns.reverse();
         let used = used.unwrap_or(p.fns.len());
         let mut i = 0;
+
         while i < self.types.len() {
             let ty = self.types[i].clone();
             i += 1;
             let Ty::Named(n, _) = &ty else { continue };
+
             if is_rust(&ty) {
                 p.rust_types.push(ty);
                 continue;
             }
+
             if is_dyn(n) {
                 let methods = self.dyn_methods(&ty);
                 let impls = as_dyn.iter().filter(|d| d.1 == ty).map(|d| (d.0.clone(), d.2.clone())).collect();
                 p.dyns.push(DynType { ty, methods, impls, keeps: vec![] });
                 continue;
             }
+
             let vs = self.variants(&ty);
+
             let kind = if self.structs.contains_key(n) {
                 TypeKind::Struct(vs.into_iter().next().unwrap().fields)
             } else if self.enums.contains_key(n) {
@@ -93,11 +108,13 @@ impl<'a> Lowerer<'a> {
                 self.unsupported(&(0..0), &format!("the type `{n}`"));
                 continue;
             };
+
             let (copy, deriving) = (self.is_copy(&ty), self.deriving(n).to_vec());
             let [drop, clone, eq, cmp] = glue.remove(&ty).unwrap_or_default();
             let cloneable = self.cloneable(&ty, &mut HashSet::new());
             p.types.push(TypeDef { ty, copy, cloneable, deriving, kind, drop, clone, eq, cmp });
         }
+
         p.index_places = std::mem::take(&mut self.index_places);
         p.filled_maps = std::mem::take(&mut self.filled);
         p.twins = std::mem::take(&mut self.twins);
@@ -112,6 +129,7 @@ impl<'a> Lowerer<'a> {
         // An argument whose type nothing fixes is text, as in `nozomi run`.
         let text = |t: Ty| if t == Ty::Unit { Ty::Str } else { t };
         let tys: Vec<Ty> = ps.iter().map(|p| text(self.ty(&p.ty))).collect();
+
         for (p, ty) in main.params.iter().zip(&tys) {
             let default = p.default.as_ref().map(|d| {
                 let e = self.expr(d, Some(ty));
@@ -120,6 +138,7 @@ impl<'a> Lowerer<'a> {
             let name = p.label.clone().unwrap_or_else(|| crate::print::pat(&p.pat));
             args.push(MainArg { name, ty: ty.clone(), flag: p.label.is_some(), default });
         }
+
         (self.instance(main, None, None, tys, None).0, args)
     }
 
@@ -129,14 +148,17 @@ impl<'a> Lowerer<'a> {
         let is_rust = |name: &str| name.starts_with("Rust.");
         let is_concrete = |def: &FnDef| self.t.fns.get(&(def as *const _)).is_some_and(is_concrete);
         let mut roots = Vec::new();
+
         for item in &file.items {
             if let ast::Stmt::Fns { fns, .. } = item {
                 roots.extend(fns.iter().map(|def| (None, def)));
             }
         }
+
         for (name, methods) in &self.t.methods {
             roots.extend(methods.iter().map(|(def, _)| (Some(name.clone()), *def)));
         }
+
         roots.retain(|(of, def)| {
             !is_library(def)
                 && !crate::rust_crates::is_foreign(def)
@@ -157,10 +179,12 @@ impl<'a> Lowerer<'a> {
     /// The one method of `impl Drop for …`, or of `Clone`, `Eq` or `Ord`.
     pub(super) fn trait_fn(&mut self, ty: &Ty, tr: &str) -> Option<String> {
         let Ty::Named(n, args) = ty else { return None };
+
         // Entries<T> implements Clone only when its items do.
         if tr == "Clone" && n == "Nozomi.Core.Entries" && !self.cloneable(&args[0], &mut HashSet::new()) {
             return None;
         }
+
         let def = self.t.methods.get(n)?.iter().find(|m| m.1.as_deref() == Some(tr))?.0;
         let actual = vec![ty.clone(); 1 + def.params.len()];
         Some(self.instance(def, Some(n.clone().into()), None, actual, None).0)
@@ -219,13 +243,16 @@ impl<'a> Lowerer<'a> {
         // A local function shares the type arguments of the function around it.
         let mut subst = if local.is_some() { self.cx.subst.clone() } else { Subst::default() };
         let mut actual: Vec<Ty> = actual.iter().map(|t| t.strip().clone()).collect();
+
         if let (Some(own), Some(ty)) =
             (self.t.self_types.get(&(def as *const _)), of.as_ref().and_then(|of| of.ty.as_ref()))
         {
             self.learn(own, ty, &mut subst);
         }
+
         // `(key: &T -> K)`: the function is lent its arguments.
         let first = def.receiver.is_some() as usize;
+
         for (p, a) in def.params.iter().zip(actual.iter_mut().skip(first)) {
             if let (Some(Type::Fn { params, .. }), Ty::Fn(ps, _)) = (&p.ty, a) {
                 for (t, p) in params.iter().zip(ps) {
@@ -235,6 +262,7 @@ impl<'a> Lowerer<'a> {
                 }
             }
         }
+
         for (p, a) in def.params.iter().zip(actual.iter_mut().skip(first)) {
             if let Some(written) = p.ty.as_ref().filter(|t| has_borrow(t)) {
                 // A `T` can be a borrow.
@@ -242,21 +270,26 @@ impl<'a> Lowerer<'a> {
                 *a = self.with_borrows(written, given).strip().clone();
             }
         }
+
         for (p, a) in ps.iter().zip(&actual) {
             self.learn(&p.ty, a, &mut subst);
         }
+
         match hint {
             Some(Ty::Future(h)) if def.is_async => self.learn(r, h, &mut subst),
             Some(h) => self.learn(r, h, &mut subst),
             None => {}
         }
+
         // In a `Map<K, &V>` the value to insert is a borrow.
         for (p, a) in ps.iter().zip(&mut actual) {
             let found = self.ty_with(&p.ty, &subst);
+
             if *a != found && *a == without_borrows(&found) {
                 *a = found;
             }
         }
+
         let ret = self.ty_with(r, &subst).stored();
         // A function without `self` can ask its type for more than it takes and
         // returns: `T.zero`.
@@ -265,13 +298,16 @@ impl<'a> Lowerer<'a> {
         let self_name = of.map(|of| of.name);
         // `-> &Vector<Entry>` and `-> &Entry?` lend a part of a parameter.
         let promised = self.t.promised.get(&(def as *const _)).copied();
+
         let ret = match def.ret.as_ref().or(promised.map(|v| &v.ret).filter(|t| has_borrow(t))) {
             Some(written) => self.with_borrows(written, ret),
             None => self.next_item(def, self_name.as_deref(), actual.first()).unwrap_or(ret),
         };
+
         // How each parameter is passed: as written, in the trait if not here,
         // or as inferred.
         let mut written: Vec<Option<Mode>> = Vec::new();
+
         if let Some(r) = def.receiver {
             written.push(Some(match r {
                 Receiver::Ref => Mode::Read,
@@ -279,6 +315,7 @@ impl<'a> Lowerer<'a> {
                 Receiver::Value => Mode::Own,
             }));
         }
+
         for (i, p) in def.params.iter().enumerate() {
             let in_trait = promised.and_then(|v| v.params.get(i)).map(|p| &p.ty);
             written.push(p.ty.as_ref().or(in_trait).map(|t| match t {
@@ -287,15 +324,18 @@ impl<'a> Lowerer<'a> {
                 _ => Mode::Own,
             }));
         }
+
         if def.name == "main" {
             written.iter_mut().for_each(|w| *w = Some(Mode::Own));
         }
+
         let inferred = self.modes.entry(key.clone()).or_insert_with(|| vec![Mode::Read; actual.len()]).clone();
         let params: Vec<Ty> = actual
             .iter()
             .enumerate()
             .map(|(i, t)| {
                 let mode = written.get(i).copied().flatten().unwrap_or(inferred[i]);
+
                 match mode {
                     _ if matches!(t, Ty::Fn(..)) => t.clone().by_ref(),
                     Mode::Mut => Ty::RefMut(bx(t.clone())),
@@ -307,12 +347,15 @@ impl<'a> Lowerer<'a> {
         if let Some(name) = self.names.get(&key) {
             return (name.clone(), params, given(ret));
         }
+
         if matches!(&ret, Ty::Ref(_) | Ty::RefMut(_)) && !params.iter().any(|t| self.holds(t)) {
             let message = format!("`{}` returns a borrow, but none of its parameters is one", def.name);
             let e = self.error("borrow-outlives-value", &def.span, message);
             e.help = Some("return the value itself: what a function makes is gone when it ends".into());
         }
+
         let generics = self.generics(&key.1, &key.2, &subst);
+
         let name = match &self_name {
             // `vector_push`: there is only one, and the runtime calls it.
             Some(tn) if crate::link::is_single(tn) => {
@@ -320,6 +363,7 @@ impl<'a> Lowerer<'a> {
             }
             _ => self.fresh_for(&def.name),
         };
+
         self.names.insert(key.clone(), name.clone());
         self.jobs.push(Job {
             key,
@@ -350,27 +394,34 @@ impl<'a> Lowerer<'a> {
         let mut stmts = Vec::new();
         let mut tys = job.params.iter().cloned();
         let mut i = 0;
+
         if def.receiver.is_some() {
             let ty = tys.next().unwrap();
             let name = self.declare("self", ty.clone(), false, None);
             params.push((name, ty));
             i = 1;
         }
+
         for p in &def.params {
             let ty = tys.next().unwrap();
             self.note_borrows(&p.pat, &ty);
+
             match &p.pat.kind {
                 PatKind::Bind { name, mutable } => {
                     let inferred = p.ty.is_none() && !is_promised && def.name != "main";
                     // A parameter the body takes over may also be changed.
                     let owned = inferred && !self.is_copy(&ty) && !matches!(ty, Ty::Ref(_) | Ty::RefMut(_));
+
                     if *mutable {
                         self.note_mutable(&p.pat, name);
                     }
+
                     let name = self.declare(name, ty.clone(), *mutable || owned, inferred.then_some((i, false)));
+
                     if p.label.is_none() {
                         self.bound.insert(name.clone(), p.pat.span.start);
                     }
+
                     params.push((name, ty));
                 }
                 _ => {
@@ -390,8 +441,10 @@ impl<'a> Lowerer<'a> {
                     params.push((name, ty));
                 }
             }
+
             i += 1;
         }
+
         if let Some(l) = &job.local {
             for (source, core) in &l.captures {
                 let ty = tys.next().unwrap();
@@ -400,17 +453,20 @@ impl<'a> Lowerer<'a> {
                 params.push((core.clone(), ty));
                 i += 1;
             }
+
             for (name, def) in &l.fns {
                 let f = LocalFn { def, ..l.clone() };
                 self.cx.scopes[0].insert(name.clone(), Entry::Fn(f));
             }
         }
+
         let ret = job.ret;
         let implicit_ok = matches!(&ret, Ty::Result(ok, _) if **ok == Ty::Unit)
             && crate::eval::fn_is_fallible(def)
             && self.type_of(&def.body) == Ty::Unit;
         let is_method_of_dyn = self.cx.self_name.as_deref().is_some_and(is_dyn);
         last_steps(&def.body, &mut self.last_steps);
+
         let mut body = if is_method_of_dyn {
             let names = params.iter().map(|p| p.0.clone()).collect();
             ex(Kind::Dispatch(def.name.clone(), names), ret.clone(), &def.span)
@@ -421,12 +477,14 @@ impl<'a> Lowerer<'a> {
             ex(Kind::Block(stmts, Some(bx(ok))), ret.clone(), &def.span)
         } else {
             let b = self.tail(&def.body, &ret);
+
             if stmts.is_empty() {
                 b
             } else {
                 ex(Kind::Block(stmts, Some(bx(b))), ret.clone(), &def.span)
             }
         };
+
         self.settle_futures(&mut body, false);
         Function {
             name: job.name,
@@ -466,9 +524,11 @@ impl<'a> Lowerer<'a> {
         if matches!(ty.strip(), Ty::Fn(..)) || !self.holds(ty) {
             return;
         }
+
         // A `T` that is a borrow here isn't one for every `T`.
         let subst = &self.cx.subst;
         let chosen: Vec<Ty> = subst.vars.values().chain(subst.params.values()).cloned().collect();
+
         if chosen.iter().any(|t| self.holds(t)) {
             self.borrows.entry(pat.span.start).or_insert_with(|| borrows_in(ty));
         } else {
@@ -482,6 +542,7 @@ impl<'a> Lowerer<'a> {
         if let Some(t) = self.cx.in_rust.get(core).cloned() {
             return self.seen_in_rust(core, t, span);
         }
+
         ex(Kind::Local(core.to_string()), self.cx.vars[core].ty.clone(), span)
     }
     pub(super) fn scoped<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {

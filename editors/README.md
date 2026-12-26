@@ -28,16 +28,9 @@ If VS Code doesn't find `nozomi`, set `nozomi.path` in your user settings.
 
 ## Zed
 
-You need Rust from [rustup](https://rustup.rs). Zed fetches the grammar from GitHub into a SHA-1
-repository, and this repository uses SHA-256. So make the folder for the grammar yourself, once:
-
-```sh
-git init --object-format=sha256 editors/zed/grammars/nozomi
-git -C editors/zed/grammars/nozomi remote add origin https://github.com/nozomi-lang/nozomi
-```
-
-Then run `zed: install dev extension` from the command palette, and choose the folder
-`editors/zed`. If Zed doesn't find `nozomi`, put its path in your settings:
+You need Rust from [rustup](https://rustup.rs). Run `zed: install dev extension` from the command
+palette, and choose the folder `editors/zed`. Zed fetches the grammar from GitHub, at the commit
+that `rev` in `extension.toml` names. If Zed doesn't find `nozomi`, put its path in your settings:
 
 ```json
 { "lsp": { "nozomi": { "binary": { "path": "/full/path/to/nozomi" } } } }
@@ -136,14 +129,13 @@ npx ovsx create-namespace nozomi-lang -p <token>
 npx ovsx publish nozomi-0.1.0.vsix -p <token>
 ```
 
-**Zed.** Its registry takes extensions as git submodules, and a SHA-1 repository can't hold a SHA-256
-one. So `zed` and `tree-sitter-nozomi` each need a public SHA-1 repository of their own, with a real
-`LICENSE` file in place of the link. Then:
+**Zed.** Once this repository is public:
 
-1. Set `repository` and `rev` in `extension.toml` to the grammar's new repository, and remove `path`.
-2. Install the extension in Zed from the new repository, and try it.
+1. Set `rev` in `extension.toml` to a commit with the newest grammar.
+2. Install the extension in Zed from the folder, and try it.
 3. Open a pull request to [`zed-industries/extensions`](https://github.com/zed-industries/extensions)
-   with the submodule `extensions/nozomi` and an entry in `extensions.toml`.
+   with this repository as the submodule `extensions/nozomi`, and an entry in `extensions.toml` with
+   `path = "editors/zed"`.
 
-**Neovim and Helix.** With the grammar in a repository of its own, propose it to `nvim-treesitter` and
-Helix, so that their users have nothing to install.
+**Neovim and Helix.** Propose the grammar to `nvim-treesitter` and Helix, so that their users have
+nothing to install. Both can take it from the folder `editors/tree-sitter-nozomi`.

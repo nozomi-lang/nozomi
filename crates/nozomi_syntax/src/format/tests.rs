@@ -26,10 +26,12 @@ fn fixtures_format_to_themselves() {
     for path in &paths {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let source = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("cannot read {name}: {e}"));
+
         if KNOWN_FAILING.contains(&name.as_str()) {
             assert_ne!(format(&source), source, "{name} now formats to itself: remove it from KNOWN_FAILING");
             continue;
         }
+
         assert_eq!(format(&source), source, "{name}: does not format to itself");
     }
 }
@@ -1224,6 +1226,7 @@ fn a_borrow_in_a_variant_stays() {
     {
         assert_eq!(format(source), source);
     }
+
     assert_eq!(format("let f x = Some (g &x)\n"), "let f x = Some (g x)\n");
 }
 
@@ -1239,6 +1242,7 @@ fn a_borrow_in_a_value_stays() {
     ] {
         assert_eq!(format(source), source);
     }
+
     let other = "let show<T: Display> (x: &T) = print x\n\nlet f x = show &x\n";
     assert_eq!(format(other), other.replace("show &x", "show x"));
 }
@@ -1755,10 +1759,12 @@ fn assert_keeps_the_parentheses_that_it_needs() {
 fn the_first_line_of_a_script_stays_as_it_is() {
     for first in ["#!/usr/bin/env -S nozomi run", "#!  /opt/my tools/nozomi  run,-x=a::b  ", "#!", "#!/bin/x // y"] {
         assert_eq!(format(first), first);
+
         for rest in ["let a = 1\n", "\nlet a = 1\n", "/// A doc.\nlet a = 1\n", "// A comment.\nlet a = 1\n"] {
             let source = format!("{first}\n{rest}");
             assert_eq!(format(&source), source);
         }
+
         assert_eq!(format(&format!("{first}\n\n\n\nlet a=1")), format!("{first}\n\nlet a = 1"));
     }
 }
@@ -1779,6 +1785,7 @@ fn a_closure_whose_arms_use_its_parameter_stays() {
         let source = format!("let f xs =\n  xs.map fun {arms}");
         assert_eq!(format(&source), source);
     }
+
     for arms in [
         "    | Some x -> x + 1\n    | None -> 0\n",
         "    | P { x: x } -> x\n",
@@ -1794,6 +1801,7 @@ fn a_closure_whose_arms_use_its_parameter_stays() {
 #[test]
 fn every_operator_can_be_a_value() {
     let all = "|| && == != < <= > >= ^ |> << >> + - +% -% * / % *%";
+
     for op in all.split(' ') {
         let formatted = format(&format!("let f = fun a b -> a {op} b\n"));
         assert_eq!(formatted, format!("let f = ({op})\n"));
@@ -1808,6 +1816,7 @@ fn the_parentheses_around_a_hole_stay() {
     for source in ["let f xs = xs.map (_.len)\n", "let f xs = xs.map (_[0])\n", "let f xs = xs.map (g[_])\n"] {
         assert_eq!(format(source), source);
     }
+
     assert_eq!(format("let f xs = xs.map(_.len)\n"), "let f xs = xs.map (_.len)\n");
 }
 
@@ -1867,5 +1876,6 @@ fn braces_beside_parentheses_and_fields() {
     ] {
         assert_eq!(format(source), source);
     }
+
     assert_eq!(format("let g ( { a } : P) = a\n"), "let g ({ a }: P) = a\n");
 }

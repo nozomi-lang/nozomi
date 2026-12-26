@@ -28,21 +28,25 @@ pub(crate) fn settle(found: Found, file: &File, sources: &Sources) -> Vec<CheckE
     let Found { mut warnings, attributes } = found;
     let is_own = |span: &Span| !file.library.iter().chain(&file.other_packages).any(|l| l.contains(&span.start));
     let mut expected = Vec::new();
+
     for (span, over) in attributes {
         let text = sources.text(&span).trim();
         let Some(names) = text.strip_prefix("#[expect(").and_then(|t| t.strip_suffix(")]")) else { continue };
         expected.extend(names.split(',').map(|n| (n.trim(), span.clone(), over.clone(), false)));
     }
+
     warnings.retain(|w| {
         let own = expected.iter_mut().find(|(name, _, over, _)| *name == w.code && over.contains(&w.span.start));
         let is_expected = own.map(|e| e.3 = true).is_some();
         !is_expected && is_own(&w.span)
     });
+
     for (name, span, _, _) in expected.iter().filter(|e| !e.3 && !PEDANTIC.contains(&e.0) && is_own(&e.1)) {
         let mut w = CheckError::new("unmet-expect", span, format!("there is no `{name}` here to expect"));
         w.help = Some("remove this line".into());
         warnings.push(w);
     }
+
     // The first one says more, if two are about the same place.
     let unused: Vec<Span> = warnings.iter().filter(|w| w.code == "unused-variable").map(|w| w.span.clone()).collect();
     warnings.retain(|w| w.code != "unused-mut" || !unused.contains(&w.span));

@@ -365,6 +365,7 @@ impl<'a> Lexer<'a> {
         while self.pos < self.bytes.len() {
             self.step();
         }
+
         Lexed {
             source: self.source.to_string(),
             tokens: self.tokens,
@@ -377,15 +378,18 @@ impl<'a> Lexer<'a> {
     fn bump(&mut self) -> u8 {
         let byte = self.bytes[self.pos];
         self.pos += 1;
+
         if byte == b'\n' {
             self.line += 1;
             self.lines.push(self.pos);
+
             // Outside brackets a generic list does not span lines, so a stray
             // `<` in an expression cannot leak its depth into the next line.
             if self.bracket_depth == 0 {
                 self.angle_depth = 0;
             }
         }
+
         byte
     }
 
@@ -396,9 +400,11 @@ impl<'a> Lexer<'a> {
     /// Consume one whole character and return it.
     fn next_char(&mut self) -> Option<char> {
         let c = self.source[self.pos..].chars().next()?;
+
         for _ in 0..c.len_utf8() {
             self.bump();
         }
+
         Some(c)
     }
 
@@ -408,6 +414,7 @@ impl<'a> Lexer<'a> {
 
     fn step(&mut self) {
         let start = self.pos;
+
         match self.peek() {
             None => {}
             Some(b' ') | Some(b'\t') | Some(b'\r') | Some(b'\n') => self.lex_whitespace(start),
@@ -439,17 +446,21 @@ impl<'a> Lexer<'a> {
         while matches!(self.peek(), Some(b' ') | Some(b'\t') | Some(b'\r') | Some(b'\n')) {
             self.bump();
         }
+
         self.trivia.push(Trivia { kind: TriviaKind::Whitespace, range: start..self.pos });
     }
 
     fn lex_comment(&mut self, start: usize) {
         let doc = self.source[start..].starts_with("///");
+
         while let Some(c) = self.peek() {
             if c == b'\n' {
                 break;
             }
+
             self.bump();
         }
+
         // A comment line whose next line is another comment takes the line
         // break into its own trivia span, so a block of comment lines tiles
         // as one span per line. The last comment before code leaves the
@@ -457,6 +468,7 @@ impl<'a> Lexer<'a> {
         if self.peek() == Some(b'\n') && self.peek_at(1) == Some(b'/') {
             self.bump();
         }
+
         self.trivia.push(Trivia {
             kind: if doc { TriviaKind::DocComment } else { TriviaKind::LineComment },
             range: start..self.pos,
@@ -466,6 +478,7 @@ impl<'a> Lexer<'a> {
     /// `/* … */`, which can hold another one.
     fn lex_block_comment(&mut self, start: usize) {
         let opening = &self.source[start..];
+
         for (doc, line) in [("/**", "///"), ("/*!", "//!")] {
             if opening.starts_with(doc) && !opening.starts_with("/**/") && !opening.starts_with("/***") {
                 self.errors.push(LexError {
@@ -474,7 +487,9 @@ impl<'a> Lexer<'a> {
                 });
             }
         }
+
         let mut depth = 0;
+
         loop {
             match (self.peek(), self.peek_at(1)) {
                 (None, _) => {
@@ -494,11 +509,14 @@ impl<'a> Lexer<'a> {
                 }
                 _ => {}
             }
+
             self.bump();
+
             if depth == 0 {
                 break;
             }
         }
+
         self.trivia.push(Trivia { kind: TriviaKind::BlockComment, range: start..self.pos });
     }
 
@@ -506,9 +524,11 @@ impl<'a> Lexer<'a> {
     fn lex_raw_string(&mut self, start: usize) {
         let end = self.source[self.pos + 1..].find('"');
         self.skip_to(end.map_or(self.source.len(), |end| self.pos + 1 + end + 1));
+
         if end.is_none() {
             self.error(start, "unterminated string");
         }
+
         self.push_token(TokenKind::Literal, start);
     }
 
@@ -533,6 +553,7 @@ impl<'a> Lexer<'a> {
     fn lex_string(&mut self, start: usize) {
         self.bump(); // opening quote
         let mut interp_depth = 0usize;
+
         loop {
             match self.peek() {
                 None => {
@@ -541,6 +562,7 @@ impl<'a> Lexer<'a> {
                 }
                 Some(b'"') => {
                     self.bump();
+
                     if interp_depth == 0 {
                         break;
                     }
@@ -562,6 +584,7 @@ impl<'a> Lexer<'a> {
                 }
                 Some(b'\\') => {
                     self.bump();
+
                     if self.peek().is_some() {
                         self.bump();
                     }
@@ -571,6 +594,7 @@ impl<'a> Lexer<'a> {
                 }
             }
         }
+
         self.push_token(TokenKind::Literal, start);
     }
 
@@ -581,18 +605,22 @@ impl<'a> Lexer<'a> {
         if self.peek() == Some(b'\\') {
             return self.lex_escaped_char(start);
         }
+
         if self.peek() == Some(b'\'') && self.peek_at(1) != Some(b'\'') {
             self.bump();
             self.error(start, "there is no character between the quotes: a space is `' '`, an empty text `\"\"`");
             return self.push_token(TokenKind::Literal, start);
         }
+
         // A whole character: `'é'` is one character, not two bytes.
         self.next_char();
+
         if self.peek() == Some(b'\'') {
             self.bump();
             self.push_token(TokenKind::Literal, start);
             return;
         }
+
         // Otherwise a lifetime: 'name, no closing quote.
         while let Some(c) = self.peek() {
             if is_ident_continue(c) {
@@ -601,9 +629,11 @@ impl<'a> Lexer<'a> {
                 break;
             }
         }
+
         if self.pos == start + 1 {
             self.error(start, "expected a character or lifetime after `'`");
         }
+
         self.push_token(TokenKind::Lifetime, start);
     }
 
@@ -614,21 +644,25 @@ impl<'a> Lexer<'a> {
         while !matches!(self.peek(), None | Some(b'\'') | Some(b'\n')) {
             self.bump();
         }
+
         if self.peek() == Some(b'\'') {
             self.bump();
         } else {
             self.error(start, "this character has no closing `'`");
         }
+
         self.push_token(TokenKind::Literal, start);
     }
 
     fn lex_number(&mut self, start: usize) {
         let prefixed = self.peek() == Some(b'0') && matches!(self.peek_at(1), Some(b'x' | b'X' | b'o'));
         let is_binary = self.source[start..].starts_with("0b");
+
         if prefixed {
             self.bump();
             self.bump();
         }
+
         loop {
             match self.peek() {
                 // A `_` followed by a letter starts a type suffix (`0_u32`);
@@ -642,9 +676,11 @@ impl<'a> Lexer<'a> {
                 _ => break,
             }
         }
+
         // A float needs a digit after the dot; `1.foo()` is not a float.
         if !prefixed && self.peek() == Some(b'.') && self.peek_at(1).is_some_and(|c| c.is_ascii_digit()) {
             self.bump();
+
             while let Some(c) = self.peek() {
                 if c.is_ascii_digit() || (c == b'_' && !self.suffix_ahead()) {
                     self.bump();
@@ -653,6 +689,7 @@ impl<'a> Lexer<'a> {
                 }
             }
         }
+
         if self.exponent_ahead() {
             self.bump(); // the `e`
             self.bump(); // the sign or the first digit
@@ -660,6 +697,7 @@ impl<'a> Lexer<'a> {
                 self.bump();
             }
         }
+
         self.suffix();
         self.push_token(TokenKind::Literal, start);
     }
@@ -701,11 +739,14 @@ impl<'a> Lexer<'a> {
                 break;
             }
         }
+
         let text = &self.source[start..self.pos];
+
         let kind = match Keyword::of(text) {
             Some(keyword) => TokenKind::Keyword(keyword),
             None => TokenKind::Ident,
         };
+
         self.push_token(kind, start);
     }
 
@@ -719,6 +760,7 @@ impl<'a> Lexer<'a> {
             self.push_token(TokenKind::Punct(Punct::Gt), start);
             return;
         }
+
         // Two-character punctuation first.
         const TWO: &[(u8, u8, Punct)] = &[
             (b':', b':', Punct::ColonColon),
@@ -741,6 +783,7 @@ impl<'a> Lexer<'a> {
             (b'+', b'%', Punct::PlusPercent),
             (b'-', b'%', Punct::MinusPercent),
         ];
+
         if let Some(first) = self.peek() {
             if let Some((_, _, punct)) = TWO.iter().find(|(a, b, _)| *a == first && self.peek_at(1) == Some(*b)) {
                 self.bump();
@@ -749,6 +792,7 @@ impl<'a> Lexer<'a> {
                 return;
             }
         }
+
         let single = match self.bump() {
             b'(' => Punct::LParen,
             b')' => Punct::RParen,
@@ -778,6 +822,7 @@ impl<'a> Lexer<'a> {
                 if self.opens_generics(start) {
                     self.angle_depth += 1;
                 }
+
                 Punct::Lt
             }
             b'>' => Punct::Gt,
@@ -786,6 +831,7 @@ impl<'a> Lexer<'a> {
                 Punct::Comma // placeholder; the error is what matters
             }
         };
+
         self.track_brackets(single);
         self.push_token(TokenKind::Punct(single), start);
     }
@@ -839,10 +885,12 @@ mod tests {
             lexed.tokens.iter().map(|t| t.range.clone()).chain(lexed.trivia.iter().map(|t| t.range.clone())).collect();
         spans.sort_by_key(|r| r.start);
         let mut next = 0;
+
         for range in spans {
             assert_eq!(range.start, next, "gap or overlap before {range:?}");
             next = range.end;
         }
+
         assert_eq!(next, lexed.source.len(), "source not fully covered");
     }
 
@@ -977,6 +1025,7 @@ mod tests {
         assert_eq!(lexed.trivia[0].kind, TriviaKind::LineComment);
         assert_eq!(lexed.trivia[1].kind, TriviaKind::DocComment);
         assert_eq!((lexed.tokens.len(), lexed.tokens[0].line), (1, 3));
+
         for elsewhere in ["\n#!/bin/sh", " #!/bin/sh", "x\n#!/bin/sh"] {
             assert!(lex(elsewhere).tokens.len() > 2, "{elsewhere:?}");
         }

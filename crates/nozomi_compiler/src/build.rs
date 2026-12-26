@@ -52,10 +52,12 @@ fn types_and_fields(path: &str, source: &str) -> Result<(String, MethodFields), 
 /// its code leaves open.
 pub fn interface(path: &str, source: &str) -> Result<String, BuildError> {
     let is_open = |e: &CheckError| e.code == "annotation-needed";
+
     let (typed, fields) = match types_and_fields(path, source) {
         Err(BuildError::Program(errors, _)) if errors.iter().all(is_open) => types_with_holes(path, source)?,
         other => other?,
     };
+
     let listed = std::fs::read_to_string(Path::new(path).with_extension("nzi")).unwrap_or_default();
     Ok(crate::interface::draft(&typed, &listed, fields))
 }
@@ -64,16 +66,19 @@ pub fn interface(path: &str, source: &str) -> Result<String, BuildError> {
 fn types_with_holes(path: &str, source: &str) -> Result<(String, MethodFields), BuildError> {
     let (main, text) = program_of(path, source)?;
     let mut holes = Vec::new();
+
     // A function that calls one without types has an error without it.
     let (borrows, fields) = loop {
         let mut l = link_for_build(&main, &text, false, None);
         crate::interface::without(&mut l.file.items, &holes);
         let (mut errors, _, typed, _) = check_file_typed(&l.file);
+
         if errors.is_empty() {
             match crate::lower::lower_all(&l.file, typed, &l.crates) {
                 Ok(mut program) => {
                     crate::ownership::find_lending(&mut program, &l.file.library);
                     errors = crate::ownership::check(&mut program, &l.file.library);
+
                     if errors.is_empty() {
                         break (program.borrows, program.own_fields);
                     }
@@ -81,13 +86,17 @@ fn types_with_holes(path: &str, source: &str) -> Result<(String, MethodFields), 
                 Err(e) => errors = e,
             }
         }
+
         let places: Vec<usize> = errors.iter().map(|e| e.span.start).collect();
         let more = crate::interface::around(&l.file.items, &places);
+
         if more.is_empty() {
             break Default::default();
         }
+
         holes.extend(more);
     };
+
     let l = link_for_build(&main, &text, false, None);
     let open = crate::check::open_types::open_types(&l.file, &borrows, &holes, |at, name| l.names.of(at, name));
     Ok((crate::annotate::annotate(path, source, &l.sources, &open), fields))
@@ -116,6 +125,7 @@ fn checked(path: &str, source: &str) -> Result<Translated, BuildError> {
             Err(e) => return Err(e),
         };
     errors.retain(|e| is_here(sources.locate(&e.span).0));
+
     if errors.is_empty() {
         // An error in another file can hide one in this file.
         return Err(BuildError::Elsewhere(format!(
@@ -123,6 +133,7 @@ fn checked(path: &str, source: &str) -> Result<Translated, BuildError> {
             main.display()
         )));
     }
+
     Err(BuildError::Program(errors, sources))
 }
 
@@ -134,6 +145,7 @@ pub fn check_to_run(path: &str, source: &str, with_examples: bool) -> Result<boo
         Ok(t) => Ok(!crate::ownership::keeps_mut_borrow(&t.program, &t.file.library)),
         Err(BuildError::Program(mut errors, sources)) => {
             errors.retain(|e| e.code != "unsupported");
+
             if errors.is_empty() {
                 Ok(true)
             } else {
@@ -168,11 +180,13 @@ fn translate_with(
     edited: Option<(&str, &str)>,
 ) -> Result<Translated, BuildError> {
     let mut done = translate_program(path, source, lower, with_examples, edited);
+
     match &mut done {
         Ok(t) => t.warnings.iter_mut().for_each(CheckError::with_written_names),
         Err(BuildError::Program(errors, _)) => errors.iter_mut().for_each(CheckError::with_written_names),
         Err(_) => {}
     }
+
     done
 }
 
@@ -188,11 +202,14 @@ fn translate_program(
     if !errors.is_empty() {
         return Err(BuildError::Program(errors, sources));
     }
+
     let (mut errors, _, typed, mut found) = check_file_typed(&file);
+
     if !errors.is_empty() {
         crate::fix::write_fixes(&mut errors, &sources);
         return Err(BuildError::Program(errors, sources));
     }
+
     let mut program = match lower(&file, typed, &crates) {
         Ok(program) => program,
         Err(mut errors) => {
@@ -200,18 +217,23 @@ fn translate_program(
                 e.fix = e.fix.take().map(|f| f.keep_parens(|span| sources.text(span).to_string()));
                 e.fix = e.fix.take().map(|f| f.name_fields(sources.whole()));
             }
+
             return Err(BuildError::Program(errors, sources));
         }
     };
+
     crate::ownership::find_lending(&mut program, &file.library);
     let mut errors = crate::ownership::check(&mut program, &file.library);
+
     if !errors.is_empty() {
         for e in &mut errors {
             let text = |span: &Span| sources.text(span).to_string();
             e.fix = e.fix.take().filter(|f| f.fits(text)).map(|f| f.name_fields(sources.whole()));
         }
+
         return Err(BuildError::Program(errors, sources));
     }
+
     crate::ranges::prove(&mut program);
     found.warnings.extend(warnings);
     found.warnings.append(&mut program.warnings);
@@ -274,11 +296,13 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
         }
         None => (path.to_string(), source.to_string()),
     };
+
     let mut edited: Vec<(String, String)> =
         open.iter().map(|(p, t)| (p.to_string_lossy().into_owned(), t.clone())).collect();
     if !edited.iter().any(|(p, _)| same_file(p, path)) {
         edited.push((path.to_string(), source.to_string()));
     }
+
     let crate::link::Linked {
         file,
         sources,
@@ -312,6 +336,7 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
             collect_typed_stmts(&file.items, &typed, &mut et, &mut ft, &mut st);
             (et, ft, st, typed.params, facts.variants)
         }));
+
         match checked {
             Ok((et, ft, st, ps, vs)) => {
                 expr_types = et;
@@ -324,6 +349,7 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
                 eprintln!("nozomi lsp: compiler panicked while recovering types for broken file `{path}`");
             }
         }
+
         errors.append(&mut link_errors);
     } else {
         let (mut type_errors, facts, typed, mut found) = check_file_typed(&file);
@@ -331,6 +357,7 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
         collect_typed_stmts(&file.items, &typed, &mut expr_types, &mut fn_types, &mut self_types);
         params = typed.params.clone();
         variants = facts.variants;
+
         if !type_errors.is_empty() {
             errors = type_errors;
         } else {
@@ -340,6 +367,7 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
                         e.fix = e.fix.take().map(|f| f.keep_parens(|span| sources.text(span).to_string()));
                         e.fix = e.fix.take().map(|f| f.name_fields(sources.whole()));
                     }
+
                     errors = lower_errors;
                 }
                 Ok(mut program) => {
@@ -347,11 +375,13 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
                     let mut own_errors = crate::ownership::check(&mut program, &file.library);
                     borrows = std::mem::take(&mut program.borrows);
                     own_fields = std::mem::take(&mut program.own_fields);
+
                     if !own_errors.is_empty() {
                         for e in &mut own_errors {
                             let text = |span: &Span| sources.text(span).to_string();
                             e.fix = e.fix.take().filter(|f| f.fits(text)).map(|f| f.name_fields(sources.whole()));
                         }
+
                         errors = own_errors;
                     } else {
                         found.warnings.extend(link_warnings);
@@ -401,6 +431,7 @@ fn collect_typed_stmts(
             Stmt::Let { pat, value, else_, .. } => {
                 collect_typed_pat(pat, typed, exprs, fns, self_types);
                 collect_typed_expr(value, typed, exprs, fns, self_types);
+
                 if let Some(e) = else_ {
                     collect_typed_expr(e, typed, exprs, fns, self_types);
                 }
@@ -430,6 +461,7 @@ fn collect_typed_stmts(
                 if let Some(v) = value {
                     collect_typed_expr(v, typed, exprs, fns, self_types);
                 }
+
                 if let Some(g) = guard {
                     collect_typed_expr(g, typed, exprs, fns, self_types);
                 }
@@ -441,6 +473,7 @@ fn collect_typed_stmts(
             }
             Stmt::Fail { value, guard, .. } => {
                 collect_typed_expr(value, typed, exprs, fns, self_types);
+
                 if let Some(g) = guard {
                     collect_typed_expr(g, typed, exprs, fns, self_types);
                 }
@@ -461,15 +494,19 @@ fn collect_typed_fn(
     if let Some(ty) = typed.fns.get(&(f as *const FnDef)) {
         fns.insert(f.span.clone(), ty.clone());
     }
+
     if let Some(ty) = typed.self_types.get(&(f as *const FnDef)) {
         self_types.insert(f.span.clone(), ty.clone());
     }
+
     for p in &f.params {
         collect_typed_pat(&p.pat, typed, exprs, fns, self_types);
+
         if let Some(d) = &p.default {
             collect_typed_expr(d, typed, exprs, fns, self_types);
         }
     }
+
     collect_typed_expr(&f.body, typed, exprs, fns, self_types);
 }
 
@@ -487,6 +524,7 @@ fn collect_typed_pat(
         }
         PatKind::Variant { args, record, .. } => {
             args.iter().for_each(|p| collect_typed_pat(p, typed, exprs, fns, self_types));
+
             if let Some((fs, _)) = record {
                 fs.iter().for_each(|(_, p)| collect_typed_pat(p, typed, exprs, fns, self_types));
             }
@@ -512,6 +550,7 @@ fn collect_typed_expr(
     if let Some(ty) = typed.exprs.get(&(e as *const Expr)) {
         exprs.insert((e.span.start, e.span.end, expr_kind_tag(&e.kind)), ty.clone());
     }
+
     match &e.kind {
         ExprKind::Str(parts) | ExprKind::Tagged { parts, .. } => {
             for p in parts {
@@ -556,15 +595,18 @@ fn collect_typed_expr(
         ExprKind::Function(arms) => {
             for a in arms {
                 collect_typed_pat(&a.pat, typed, exprs, fns, self_types);
+
                 if let Some(g) = &a.guard {
                     collect_typed_expr(g, typed, exprs, fns, self_types);
                 }
+
                 collect_typed_expr(&a.body, typed, exprs, fns, self_types);
             }
         }
         ExprKind::If { cond, then, else_ } => {
             collect_typed_expr(cond, typed, exprs, fns, self_types);
             collect_typed_expr(then, typed, exprs, fns, self_types);
+
             if let Some(el) = else_ {
                 collect_typed_expr(el, typed, exprs, fns, self_types);
             }
@@ -573,23 +615,28 @@ fn collect_typed_expr(
             collect_typed_pat(pat, typed, exprs, fns, self_types);
             collect_typed_expr(value, typed, exprs, fns, self_types);
             collect_typed_expr(then, typed, exprs, fns, self_types);
+
             if let Some(el) = else_ {
                 collect_typed_expr(el, typed, exprs, fns, self_types);
             }
         }
         ExprKind::Match { scrutinee, arms } => {
             collect_typed_expr(scrutinee, typed, exprs, fns, self_types);
+
             for a in arms {
                 collect_typed_pat(&a.pat, typed, exprs, fns, self_types);
+
                 if let Some(g) = &a.guard {
                     collect_typed_expr(g, typed, exprs, fns, self_types);
                 }
+
                 collect_typed_expr(&a.body, typed, exprs, fns, self_types);
             }
         }
         ExprKind::Block(stmts) => collect_typed_stmts(stmts, typed, exprs, fns, self_types),
         ExprKind::Try { expr, label } => {
             collect_typed_expr(expr, typed, exprs, fns, self_types);
+
             match label {
                 Some(TryLabel::Context(c)) => collect_typed_expr(c, typed, exprs, fns, self_types),
                 Some(TryLabel::Variant { payload: Some(p), .. }) => {
@@ -645,9 +692,11 @@ pub(crate) fn build_tests_in(path: &str, source: &str, work: &Path) -> Result<Bu
 fn build_and_keep(t: Translated, work: &Path) -> Result<PathBuf, BuildError> {
     let rust = print(&t.program, &t.sources, &HashSet::new());
     let place = kept::place(&rust.source, &toolchain(&rust, t.uses_rust)?.version, &t.crates);
+
     if kept::is_there(&place) {
         return Ok(place);
     }
+
     let program = work.join("program");
     build_translated(t, work, &program, false)?;
     Ok(kept::keep(program, place))
@@ -660,26 +709,32 @@ fn toolchain(rust: &crate::rust::Output, uses_rust: bool) -> Result<Rust, BuildE
         (_, true) => Needs::Simd,
         _ => Needs::Rustc,
     };
+
     toolchain::find(needs).map_err(BuildError::Tool)
 }
 
 fn build_translated(t: Translated, work: &Path, out: &Path, optimize: bool) -> Result<Built, BuildError> {
     let Translated { program, sources, crates, uses_rust, file, warnings, .. } = t;
     let mut copied = HashSet::new();
+
     loop {
         let rust = print(&program, &sources, &copied);
         let (mut errors, borrowed) = compile(&rust, &toolchain(&rust, uses_rust)?, &crates, work, out, optimize)?;
+
         if errors.is_empty() {
             let uses_crates = !crates.crates.is_empty();
             return Ok(Built { tests: file.tests, rust, sources, library: file.library, uses_crates, warnings });
         }
+
         // Something that Rust lends is in the way: try again with a copy of it.
         let is_in_way = |s: &Span| borrowed.iter().any(|b| b.start < s.end && s.start < b.end);
         let in_way: Vec<_> = rust.lent.iter().filter(|(s, _)| is_in_way(s)).map(|l| l.1.clone()).collect();
+
         if in_way.is_empty() {
             errors.sort_by_key(|e| e.span.start);
             return Err(BuildError::Program(errors, sources));
         }
+
         copied.extend(in_way);
     }
 }
@@ -700,16 +755,20 @@ fn compile(
     std::fs::write(&main, &rust.source).map_err(|e| tool("cannot write the generated Rust", e))?;
     let level = if optimize { "opt-level=3" } else { "opt-level=0" };
     let mut found = Vec::new();
+
     for (name, file) in &libraries.crates {
         found.extend(["--extern".to_string(), format!("{name}={}", file.display())]);
     }
+
     found.extend(libraries.folders.iter().map(|f| format!("-Ldependency={}", f.display())));
     found.extend(libraries.native.iter().cloned());
     let mut rustc = toolchain.rustc();
+
     if rust.uses_simd {
         // Rust's own SIMD types are unstable. This allows them for this crate.
         rustc.env("RUSTC_BOOTSTRAP", CRATE);
     }
+
     let result = rustc
         .args(["--edition=2024", "--error-format=json", "--crate-name", CRATE, "-Cpanic=abort", "-C", level])
         .args(found)
@@ -722,28 +781,35 @@ fn compile(
     if result.status.success() {
         return Ok((vec![], vec![]));
     }
+
     let text = String::from_utf8_lossy(&result.stderr);
     let (mut errors, mut borrowed) = (Vec::new(), Vec::new());
     // `extern location for serde does not exist`
     let mut without_place = String::new();
+
     for line in text.lines() {
         let Some(d) = crate::json::parse(line) else { continue };
+
         if d.get("level").and_then(|l| l.str()) != Some("error") {
             continue;
         }
+
         let spans = d.get("spans").map(|s| s.items()).unwrap_or_default();
         let range = |mut s: &crate::json::Json| {
             // What a macro of a crate wrote is where that macro was used.
             while s.get("file_name")?.str()? != main.to_str()? {
                 s = s.get("expansion")?.get("span")?;
             }
+
             Some(s.get("byte_start")?.number()? as usize..s.get("byte_end")?.number()? as usize)
         };
         let Some(primary) = spans.iter().find(|s| s.get("is_primary").is_some_and(|p| p.is_true())) else {
             let message = d.get("message").and_then(|m| m.str()).unwrap_or("");
+
             if !message.starts_with("aborting due to") {
                 without_place.push_str(&format!("\n{message}"));
             }
+
             continue;
         };
         let primary = range(primary).unwrap_or(0..0);
@@ -751,35 +817,44 @@ fn compile(
             spans.iter().filter_map(|s| Some((range(s)?, s.get("label")?.str()?.to_string()))).collect();
         let code = d.get("code").and_then(|c| c.get("code")).and_then(|c| c.str()).unwrap_or("");
         let message = d.get("message").and_then(|m| m.str()).unwrap_or("");
+
         if BORROWED.contains(&code) {
             // From where the borrow starts to where it is needed.
             let all = || others.iter().map(|o| &o.0).chain([&primary]);
             borrowed.extend(all().map(|s| s.start).min().zip(all().map(|s| s.end).max()).map(|(a, b)| a..b));
         }
+
         let e = translate_error(rust, code, message, &primary, &others);
+
         if !errors.iter().any(|o: &CheckError| o.span == e.span && o.code == e.code) {
             errors.push(e);
         }
     }
+
     // The others may only be there because of this one.
     if !errors.is_empty() && !without_place.is_empty() {
         return Err(BuildError::Tool(format!("`rustc` failed:{without_place}")));
     }
+
     // Without the derive of a wrong attribute, everything that needs it is wrong too.
     let is_in_attribute = |e: &CheckError| rust.attributes.contains(&e.span);
+
     if errors.iter().any(is_in_attribute) {
         errors.retain(is_in_attribute);
     }
+
     if errors.is_empty() || errors.iter().any(|e| matches!(e.code, "backend" | "rust-crate")) {
         if let Some(problem) = unfit(&toolchain.version, rust.uses_simd) {
             let refused: Vec<_> = errors.iter().map(|e| format!("\n  {}", e.message)).collect();
             return Err(BuildError::Tool(problem + &refused.concat()));
         }
     }
+
     if errors.is_empty() {
         let linker = toolchain::missing_linker();
         return Err(BuildError::Tool(linker.unwrap_or_else(|| format!("`rustc` failed:\n{text}"))));
     }
+
     Ok((errors, borrowed))
 }
 
@@ -801,6 +876,7 @@ pub(crate) fn rustc_number(version: &str) -> Option<(&str, u32)> {
 /// has refused the ones that are too old.
 fn unfit(version: &str, uses_simd: bool) -> Option<String> {
     let (number, minor) = rustc_number(version)?;
+
     if uses_simd && minor > NEWEST_WITH_SIMD {
         Some(format!(
             "SIMD types use an unstable part of Rust, which may be different in `rustc` {number}: try 1.{NEWEST_WITH_SIMD}"

@@ -50,6 +50,7 @@ impl<'a> Checker<'a> {
     /// what it returns. Those that only differ in what they borrow are one.
     pub(super) fn rust_impls(&mut self, key: &str, given: &[Ty], span: &Span) -> Vec<Operator> {
         let mut out: Vec<Operator> = Vec::new();
+
         for id in self.operators.get(key).cloned().unwrap_or_default() {
             let before = self.deferred.len();
             let Ty::Fn(params, ret) = self.node_scheme_ty(id, span) else { continue };
@@ -57,10 +58,12 @@ impl<'a> Checker<'a> {
             let takes: Vec<Ty> = params.into_iter().map(|p| p.ty).collect();
             let fits = takes.len() == given.len() && takes.iter().zip(given).all(|(a, b)| self.could_be(a, b));
             let shown = |c: &Self, ts: &[Ty]| ts.iter().map(|t| c.show(t)).collect::<Vec<_>>();
+
             if fits && !out.iter().any(|o| shown(self, &o.takes) == shown(self, &takes)) {
                 out.push(Operator { takes, ret: *ret, waits });
             }
         }
+
         out
     }
 
@@ -69,19 +72,23 @@ impl<'a> Checker<'a> {
         if given.iter().any(|t| self.is_open(t)) {
             self.solve(false);
         }
+
         let mut fits = self.rust_impls(key, given, span);
         // A generic impl comes after one for exactly this type.
         let exact = fits.iter().position(|f| !f.takes.iter().any(|t| self.is_open(t))).unwrap_or(0);
         let open = given.iter().any(|t| self.is_open(t));
+
         if fits.is_empty() || open && fits.len() > 1 {
             let shown = |ts: &[Ty], i: usize| ts.get(i).map(|t| format!("`{}`", self.show(t))).unwrap_or_default();
             let op = if key == INDEX { "[…]" } else { key.trim_end_matches('x') };
+
             let (code, message, help) = if fits.is_empty() {
                 let values = if given.len() == 1 {
                     format!("a {}", shown(given, 0))
                 } else {
                     format!("a {} and a {}", shown(given, 0), shown(given, 1))
                 };
+
                 ("type-mismatch", format!("Rust has no `{op}` for {values}"), None)
             } else {
                 let i = given.iter().position(|t| self.is_open(t)).unwrap_or(0);
@@ -93,17 +100,23 @@ impl<'a> Checker<'a> {
                     Some(format!("it can be {}: annotate the binding it comes from", types.join(", "))),
                 )
             };
+
             self.error(code, span, message).help = help;
+
             for t in given {
                 self.expect(&Ty::Error, t, span);
             }
+
             return Ty::Error;
         }
+
         let Operator { takes, ret, waits } = fits.swap_remove(exact);
         self.deferred.extend(waits);
+
         for (a, b) in takes.iter().zip(given) {
             self.expect(a, b, span);
         }
+
         ret
     }
 
@@ -112,23 +125,29 @@ impl<'a> Checker<'a> {
     pub(super) fn rust_version(&mut self, name: &str, of: Option<&Ty>, tn: &str, span: &Span) -> Option<(NodeId, Ty)> {
         let ms = self.methods.get(tn)?.iter().filter(|(m, _)| is_version_of(m, name));
         let ids: Vec<NodeId> = ms.map(|m| m.1).collect();
+
         if let ([one], None) = (&ids[..], of) {
             return Some((*one, self.node_scheme_ty(*one, span)));
         }
+
         if of.is_some_and(|t| self.has_open(t)) {
             self.solve(false);
         }
+
         let mut fits: Vec<(NodeId, Ty, Ty)> = Vec::new();
         let mut waits = Vec::new();
+
         for id in ids {
             let before = self.deferred.len();
             let (is_for, t) = self.with_self(id, span);
             let waiting = self.deferred.split_off(before);
+
             if of.is_none_or(|of| self.could_be(&is_for, of)) {
                 fits.push((id, is_for, t));
                 waits.push(waiting);
             }
         }
+
         // Rust keeps a method for every matrix away from those that have their own
         // with a bound, so the one that says most about the type is meant.
         let sure = |f: &(NodeId, Ty, Ty)| of.is_some_and(|of| self.is_kind_of(of, &f.1));
@@ -139,11 +158,13 @@ impl<'a> Checker<'a> {
         };
         let best = (0..fits.len()).filter(|&i| sure(&fits[i])).min_by_key(|&i| open(&fits[i])).unwrap_or(0);
         let rivals = fits.iter().filter(|f| !self.could_be(&f.1, &fits[best].1)).count();
+
         if rivals > 0 {
             let (kinds, first) = (self.kinds_with(tn, name), &self.impl_of(fits[best].0).ty);
             let mut letters = Vec::new();
             collect_letters(first, &mut |l| letters.push(l.to_string()));
             let letters = if letters.is_empty() { String::new() } else { format!("<{}>", letters.join(", ")) };
+
             let help = match of {
                 Some(_) => "annotate the binding the value comes from".into(),
                 None => format!(
@@ -151,17 +172,22 @@ impl<'a> Checker<'a> {
                     crate::print::ty(first)
                 ),
             };
+
             let message = format!("which `{name}` this is isn't known: {kinds} have their own");
             self.error("annotation-needed", span, message).help = Some(help);
         }
+
         if fits.is_empty() {
             return None;
         }
+
         let (id, is_for, t) = fits.swap_remove(best);
         self.deferred.append(&mut waits[best]);
+
         if let Some(of) = of {
             self.expect(&is_for, of, span);
         }
+
         Some((id, t))
     }
 
@@ -183,9 +209,11 @@ impl<'a> Checker<'a> {
     pub(super) fn rust_method(&mut self, name: &str, of: Option<&Ty>, tn: &str, span: &Span) -> Option<(NodeId, Ty)> {
         let found = self.rust_version(name, of, tn, span)?;
         let version = &self.node_def(found.0).name;
+
         if version != name {
             self.versions.insert(span.clone(), version.clone());
         }
+
         Some(found)
     }
 
@@ -197,6 +225,7 @@ impl<'a> Checker<'a> {
     pub(super) fn kinds_with(&self, tn: &str, name: &str) -> String {
         let ms = self.methods.get(tn).into_iter().flatten().filter(|(m, _)| is_version_of(m, name));
         let kinds: Vec<String> = ms.map(|m| format!("`{}`", crate::print::ty(&self.impl_of(m.1).ty))).collect();
+
         match kinds.split_last() {
             Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
             _ => kinds.concat(),
@@ -231,6 +260,7 @@ impl<'a> Checker<'a> {
 
     pub(super) fn read_families(&mut self, families: &HashMap<String, Vec<Family>>) {
         self.is_scheme = true;
+
         for (name, all) in families {
             let read = |f: &Family, c: &mut Self| {
                 let params = f.params.iter().zip(0..).map(|(p, i)| (p.clone(), Ty::Param(i))).collect();
@@ -240,6 +270,7 @@ impl<'a> Checker<'a> {
             let all = all.iter().map(|f| read(f, self)).collect();
             self.families.insert(name.clone(), all);
         }
+
         self.is_scheme = false;
     }
 
@@ -249,12 +280,15 @@ impl<'a> Checker<'a> {
         if self.families.is_empty() {
             return t;
         }
+
         match self.resolve(&t) {
             Ty::Con(name, args) => {
                 let args: Vec<Ty> = args.into_iter().map(|a| self.with_families(a, span)).collect();
+
                 if !is_family(&name) {
                     return Ty::Con(name, args);
                 }
+
                 self.family(&name, &args, span).unwrap_or_else(|| {
                     let is = self.fresh(Kind::Any, span);
                     self.deferred.push(Deferred::Family { name, args, is: is.clone(), span: span.clone() });
@@ -275,19 +309,24 @@ impl<'a> Checker<'a> {
         for (takes, is) in self.families.get(name)? {
             let mut known = HashMap::new();
             let fits = takes.iter().zip(args).map(|(a, b)| self.fits(a, b, &mut known)).collect::<Vec<_>>();
+
             if fits.contains(&Fits::No) {
                 continue;
             }
+
             if fits.contains(&Fits::Maybe) {
                 return None;
             }
+
             let is = self.subst_params(is, &known);
             return Some(self.with_families(is, span));
         }
+
         None
     }
     fn fits(&self, wanted: &Ty, t: &Ty, known: &mut HashMap<u32, Ty>) -> Fits {
         let t = self.resolve(t);
+
         match (wanted, &t) {
             (_, Ty::Error) => Fits::Yes,
             // It follows from the others.
@@ -311,6 +350,7 @@ impl<'a> Checker<'a> {
     }
     fn all_fit(&self, wanted: &[Ty], ts: &[Ty], known: &mut HashMap<u32, Ty>) -> Fits {
         let fits: Vec<Fits> = wanted.iter().zip(ts).map(|(a, b)| self.fits(a, b, known)).collect();
+
         if wanted.len() != ts.len() || fits.contains(&Fits::No) {
             Fits::No
         } else if fits.contains(&Fits::Maybe) {

@@ -18,13 +18,16 @@ pub fn lanes_load<T, const N: usize>(items: &[u8], at: usize, place: &str) -> La
     if items.len().checked_sub(N).is_none_or(|last| at > last) {
         trap("a search went past the end of its text", place)
     }
+
     let mut parts = [sixteen::all(0); 4];
+
     // SAFETY: there are N items from here on.
     unsafe {
         let start = items.as_ptr().add(at);
         if N == 8 { parts[0] = sixteen::load_eight(start) }
         for i in 0..N / 16 { parts[i] = start.add(16 * i).cast::<sixteen::Bytes>().read_unaligned() }
     }
+
     Lanes(parts, std::marker::PhantomData)
 }
 #[inline(always)]
@@ -73,10 +76,12 @@ mod sixteen {
     pub const SHIFT: u32 = 2;
     #[inline(always)]
     pub fn all(x: u8) -> Bytes { unsafe { vdupq_n_u8(x) } }
+
     #[inline(always)]
     pub unsafe fn load_eight(start: *const u8) -> Bytes {
         unsafe { vcombine_u8(start.cast::<uint8x8_t>().read_unaligned(), vdup_n_u8(0)) }
     }
+
     #[inline(always)]
     pub fn equal(a: Bytes, b: Bytes) -> Bytes { unsafe { vceqq_u8(a, b) } }
     #[inline(always)]
@@ -123,11 +128,13 @@ mod sixteen {
     pub type Bytes = [u8; 16];
     pub const SHIFT: u32 = 0;
     pub fn all(x: u8) -> Bytes { [x; 16] }
+
     pub unsafe fn load_eight(start: *const u8) -> Bytes {
         let mut bytes = [0; 16];
         bytes[..8].copy_from_slice(unsafe { std::slice::from_raw_parts(start, 8) });
         bytes
     }
+
     pub fn equal(a: Bytes, b: Bytes) -> Bytes { std::array::from_fn(|i| if a[i] == b[i] { 0xff } else { 0 }) }
     pub fn and(a: Bytes, b: Bytes) -> Bytes { std::array::from_fn(|i| a[i] & b[i]) }
     pub fn any(all: [Bytes; 4]) -> bool { all.iter().flatten().any(|x| *x != 0) }

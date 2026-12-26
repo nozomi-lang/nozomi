@@ -43,6 +43,7 @@ pub fn command(args: &[String]) -> ExitCode {
 fn bench(args: &[String]) -> Result<bool, String> {
     let (mut wanted, mut against) = (Vec::new(), None);
     let mut it = args.iter();
+
     while let Some(a) = it.next() {
         match a.as_str() {
             "--against" => against = Some(it.next().ok_or(USAGE)?),
@@ -50,13 +51,16 @@ fn bench(args: &[String]) -> Result<bool, String> {
             a => wanted.push(a.to_string()),
         }
     }
+
     let names = names(&wanted)?;
     let rust = toolchain::find(Needs::Crates)?;
     let work = std::env::current_dir().map_err(text)?.join("target/bench");
     let (new, last) = (work.join("new"), work.join("last"));
+
     for folder in [&new, &last] {
         std::fs::create_dir_all(folder).map_err(text)?;
     }
+
     let this = std::env::current_exe().map_err(text)?;
     let old = against.map(|revision| Old::at(revision, &work, &this, &rust)).transpose()?;
 
@@ -68,17 +72,21 @@ fn bench(args: &[String]) -> Result<bool, String> {
     let built = in_parallel(&names, |name| {
         let source = PathBuf::from(format!("benches/{name}.nz"));
         let program = build(&this, &source, &new.join(name))?;
+
         let before = match &old {
             // An older compiler may not know what the program uses.
             Some(old) => build(&old.compiler, &old.benches.join(format!("{name}.nz")), &old.programs.join(name)).ok(),
             None => Some(last.join(name)).filter(|p| p.exists()),
         };
+
         let mut rivals = libraries.rivals(name);
         let rust = PathBuf::from(format!("benches/{name}.rs"));
+
         if rust.exists() {
             let path = build_rust(&toolchain::find(Needs::Rustc)?, &rust, &work.join(format!("{name}-rust")))?;
             rivals.insert(0, Rival { library: "Rust".into(), program: Program { path, args: Vec::new() } });
         }
+
         Ok(Programs { new: program, before, rivals })
     });
 
@@ -88,18 +96,23 @@ fn bench(args: &[String]) -> Result<bool, String> {
         "", "time", "noise", before, "the best rival", "memory", "the rival's"
     );
     let (mut fine, mut compared, mut reached) = (true, 0, 0);
+
     for (name, programs) in names.iter().zip(built) {
         let row = programs.and_then(|p| measure(&p));
+
         match row {
             Ok(times) => {
                 println!("{name:<16} {}", times.row());
+
                 if !wanted.is_empty() {
                     times.rivals.iter().for_each(|(library, runs)| println!("  {library:<14} {}", times.against(runs)));
                 }
+
                 if let Some((_, best)) = times.best_rival() {
                     compared += 1;
                     reached += (times.new.best() / best.best() <= GOAL) as usize;
                 }
+
                 if old.is_none() || !last.join(name).exists() {
                     keep(&new, &last, name)?;
                 }
@@ -109,11 +122,14 @@ fn bench(args: &[String]) -> Result<bool, String> {
                 fine = false;
             }
         }
+
         let _ = std::io::stdout().flush();
     }
+
     if compared > 1 {
         println!("\n{reached} of {compared} are at most {:.0}% slower than the best", (GOAL - 1.0) * 100.0);
     }
+
     Ok(fine)
 }
 
@@ -130,9 +146,11 @@ fn names(wanted: &[String]) -> Result<Vec<String>, String> {
         .filter_map(|p| Some(p.file_stem()?.to_str()?.to_string()))
         .collect();
     all.sort();
+
     if let Some(name) = wanted.iter().find(|w| !all.contains(w)) {
         return Err(format!("there is no `benches/{name}.nz`; there are: {}", all.join(", ")));
     }
+
     all.retain(|n| wanted.is_empty() || wanted.contains(n));
     Ok(all)
 }
@@ -142,6 +160,7 @@ fn keep(new: &Path, last: &Path, name: &str) -> Result<(), String> {
     for file in [name.to_string(), format!("{name}.rs")] {
         std::fs::copy(new.join(&file), last.join(&file)).map_err(text)?;
     }
+
     Ok(())
 }
 
@@ -182,9 +201,11 @@ struct Libraries {
 impl Libraries {
     fn build(target: &Path, rust: &Rust) -> Result<Libraries, String> {
         let manifest = Path::new("benches/rivals/Cargo.toml");
+
         if !manifest.exists() {
             return Ok(Libraries::default());
         }
+
         let mut cargo = rust.cargo();
         cargo.args(["build", "--release", "--quiet", "--manifest-path"]).arg(manifest);
         run(cargo.arg("--target-dir").arg(target))?;
@@ -217,9 +238,11 @@ impl Old {
     fn at(revision: &str, work: &Path, this: &Path, rust: &Rust) -> Result<Old, String> {
         let git = |args: &[&str]| -> Result<Vec<u8>, String> {
             let out = Command::new("git").args(args).output().map_err(|e| format!("cannot run git: {e}"))?;
+
             if !out.status.success() {
                 return Err(String::from_utf8_lossy(&out.stderr).trim().trim_start_matches("fatal: ").to_string());
             }
+
             Ok(out.stdout)
         };
         let line = |out: Vec<u8>| String::from_utf8_lossy(&out).trim().to_string();
@@ -228,6 +251,7 @@ impl Old {
         let here = line(git(&["rev-parse", "--show-prefix"])?);
         let folder = work.join(&commit[..12]);
         let files = folder.join("files");
+
         if !files.exists() {
             let archive = folder.join("files.tar");
             std::fs::create_dir_all(&folder).map_err(text)?;
@@ -239,12 +263,15 @@ impl Old {
             run(Command::new("tar").arg("-xf").arg(&archive).arg("-C").arg(&partial))?;
             std::fs::rename(&partial, &files).map_err(text)?;
         }
+
         let programs = folder.join("programs");
         std::fs::create_dir_all(&programs).map_err(text)?;
         let manifest = files.join("crates/nozomi/Cargo.toml");
+
         if !manifest.exists() {
             return Ok(Old { compiler: this.to_path_buf(), benches: files.join(here).join("benches"), programs });
         }
+
         let target = folder.join("target");
         eprintln!("building the compiler of {revision}…");
         let mut cargo = rust.cargo();
@@ -256,9 +283,11 @@ impl Old {
 
 fn run(command: &mut Command) -> Result<(), String> {
     let out = command.output().map_err(|e| format!("cannot run {:?}: {e}", command.get_program()))?;
+
     if out.status.success() {
         return Ok(());
     }
+
     Err(String::from_utf8_lossy(&out.stderr).trim_end().to_string())
 }
 
@@ -339,6 +368,7 @@ enum Change {
 fn change(new: &Runs, before: &Runs) -> Change {
     let ratio = new.best() / before.best();
     let least = 1.0 + SMALL.max(new.noise()).max(before.noise());
+
     if ratio > least {
         Change::Slower(ratio)
     } else if ratio < 1.0 / least {
@@ -379,11 +409,13 @@ impl Times {
         if rival.memory == 0 {
             return String::new();
         }
+
         format!("{}  {:.2}x", megabytes(rival.memory), self.new.memory as f64 / rival.memory as f64)
     }
 
     fn row(&self) -> String {
         let painted = |code: u8, text: String| painted(code, format!("{text:<18}"));
+
         let before = match &self.before {
             _ if self.unchanged => painted(2, "same program".into()),
             None => painted(2, "-".into()),
@@ -393,6 +425,7 @@ impl Times {
                 Change::Slower(x) => painted(31, format!("{x:.2}x slower")),
             },
         };
+
         let rival = self.best_rival().map_or(format!("{:<24}", "-"), |(library, runs)| {
             let ratio = self.new.best() / runs.best();
             let color = if ratio > GOAL { 31 } else { 0 };
@@ -415,17 +448,21 @@ fn measure(programs: &Programs) -> Result<Times, String> {
     // Once to warm up, and to see that they agree.
     let mut expected: Option<Vec<u8>> = None;
     let mut round = Duration::ZERO;
+
     for program in &all {
         let (time, _, output) = once(program)?;
         round += time;
+
         match &expected {
             None => expected = Some(output),
             Some(e) if *e != output => return Err(format!("prints something else than {program}")),
             _ => {}
         }
     }
+
     let count = (TIME.as_secs_f64() / round.as_secs_f64().max(1e-6)) as usize;
     let mut runs: Vec<Runs> = all.iter().map(|_| Runs::default()).collect();
+
     for _ in 0..count.clamp(*RUNS.start(), *RUNS.end()) {
         for (program, runs) in all.iter().zip(&mut runs) {
             let (time, memory, _) = once(program)?;
@@ -433,6 +470,7 @@ fn measure(programs: &Programs) -> Result<Times, String> {
             runs.memory = runs.memory.max(memory);
         }
     }
+
     let mut runs = runs.into_iter();
     let new = runs.next().unwrap();
     let before = before.and_then(|_| runs.next());
@@ -453,9 +491,11 @@ fn once(program: &Program) -> Result<(Duration, u64, Vec<u8>), String> {
     child.stdout.take().unwrap().read_to_end(&mut output).map_err(text)?;
     let (ok, memory) = wait(child)?;
     let time = start.elapsed();
+
     if !ok {
         return Err(format!("{program} failed"));
     }
+
     Ok((time, memory, output))
 }
 
@@ -477,9 +517,11 @@ fn wait(child: std::process::Child) -> Result<(bool, u64), String> {
     // SAFETY: both pointers are to values that live here, and nothing else waits
     // for this child.
     let pid = unsafe { wait4(child.id() as i32, &mut status, 0, &mut usage) };
+
     if pid < 0 {
         return Err(text(std::io::Error::last_os_error()));
     }
+
     let unit = if cfg!(target_os = "macos") { 1 } else { 1024 };
     Ok((status == 0, usage.memory as u64 * unit))
 }

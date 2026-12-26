@@ -31,6 +31,7 @@ impl Whole {
     }
     pub fn to_f32(self) -> f32 {
         let size = self.size as f32;
+
         if self.is_negative {
             -size
         } else {
@@ -39,6 +40,7 @@ impl Whole {
     }
     pub fn to_f64(self) -> f64 {
         let size = self.size as f64;
+
         if self.is_negative {
             -size
         } else {

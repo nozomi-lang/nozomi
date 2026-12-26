@@ -95,6 +95,7 @@ impl Ty {
 impl std::fmt::Display for Ty {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         let list = |ts: &[Ty]| ts.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(", ");
+
         match self {
             Ty::Unit => write!(f, "()"),
             Ty::Bool => write!(f, "bool"),
@@ -408,9 +409,11 @@ impl Giver {
         let is_inside = self.at.start <= changed_at.start && changed_at.end <= self.at.end;
         let message = format!("{to} {does}, so it can't change {what}");
         let mut e = CheckError::new(code, if is_inside { changed_at } else { &self.at }, message);
+
         if !is_inside {
             e.notes.push((changed_at.clone(), format!("it changes {what} here")));
         }
+
         e
     }
 }
@@ -544,6 +547,7 @@ impl Expr {
             }
             Kind::Match(x, arms) => {
                 f(x);
+
                 for arm in arms {
                     arm.guard.iter_mut().for_each(|g| f(&mut g.1));
                     f(&mut arm.body);
@@ -568,6 +572,7 @@ impl Expr {
                                 }
                                 Iter::Items(x) | Iter::User(x, _) | Iter::Rust(x, _) | Iter::Parts(x) => f(x),
                             }
+
                             f(body);
                         }
                         Stmt::While(test, body) => {
@@ -577,6 +582,7 @@ impl Expr {
                         Stmt::Expr(x) => f(x),
                     }
                 }
+
                 last.iter_mut().for_each(|x| f(x));
             }
         }

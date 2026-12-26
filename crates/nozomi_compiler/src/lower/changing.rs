@@ -137,7 +137,9 @@ impl Walk<'_, '_> {
         if self.frames.is_empty() {
             return;
         }
+
         let Some(name) = changed(place) else { return };
+
         for frame in self.around(name) {
             frame.found.value.changes.get_or_insert_with(|| (shown(name), span.clone()));
         }
@@ -150,16 +152,21 @@ impl Walk<'_, '_> {
     /// A function is called, or given to one that calls it.
     fn lend(&mut self, f: &Expr, value: &FnValue, span: &Span) {
         let Kind::Local(name) = &source(f).kind else { return };
+
         if !value.is_changing() {
             return;
         }
+
         let around = self.around(name);
         around.iter_mut().for_each(|frame| frame.found.value.add(value));
+
         if !around.iter().any(|frame| frame.is_par) {
             return;
         }
+
         let in_threads = value.calls.iter().map(|&i| ((self.by.clone(), i), span.clone()));
         self.calls.in_threads.extend(in_threads);
+
         if let Some((what, at)) = &value.changes {
             let message = format!("{} changes {what}, so the threads of this `par for` can't share it", shown(name));
             let e = self.l.error("data-race", span, message);
@@ -177,9 +184,11 @@ impl Walk<'_, '_> {
     }
     fn give(&mut self, to: &str, i: usize, arg: &Expr, value: FnValue) {
         self.need_again(arg, &value);
+
         if !value.is_changing() {
             return;
         }
+
         self.lend(arg, &value, &arg.span);
         self.calls.add((to.to_string(), i), Given { by: self.by.clone(), at: arg.span.clone(), value });
     }
@@ -187,9 +196,11 @@ impl Walk<'_, '_> {
     /// The branches of an `if` or a `match` whose value is a function.
     fn chosen(&mut self, branches: Vec<Found>, ty: &Ty, span: &Span) -> Found {
         let is_own = |f: &Found| f.captures && matches!(ty, Ty::Fn(..)) || f.value.is_changing();
+
         if branches.len() > 1 && branches.iter().any(is_own) {
             self.l.unsupported(span, "a choice between functions that use the variables around them");
         }
+
         branches.into_iter().next().unwrap_or_default()
     }
 
@@ -219,6 +230,7 @@ impl Walk<'_, '_> {
     fn value(&mut self, e: &mut Expr) -> Found {
         let span = e.span.clone();
         let is_function = is_fn(&e.ty);
+
         match &mut e.kind {
             Kind::Local(_) | Kind::Field(..) | Kind::Index(..) | Kind::Deref(_) => {
                 if let Kind::Deref(x) = &mut e.kind {
@@ -226,104 +238,129 @@ impl Walk<'_, '_> {
                         return self.value(x);
                     }
                 }
+
                 let Some((name, ty, _)) = self.place(e) else { return Found::default() };
+
                 for frame in self.around(&name) {
                     frame.used.push((name.clone(), ty.clone(), span.clone()));
                 }
+
                 self.values.get(&name).filter(|_| is_function).cloned().unwrap_or_default()
             }
             Kind::Ref(x) => self.value(x),
             Kind::RefMut(x) => {
                 let found = self.value(x);
+
                 if !is_function {
                     self.change(x, &span);
                 }
+
                 found
             }
             Kind::Copy(x) | Kind::Move(x) if is_function => {
                 let found = self.value(x);
+
                 if matches!(e.ty, Ty::Ref(_)) {
                     self.lend(e, &found.value, &span);
                 } else if let (Kind::Local(name), true) = (&source(e).kind, found.value.is_moved()) {
                     self.take(name, &span);
                 }
+
                 found
             }
             Kind::Move(x) => {
                 self.value(x);
+
                 if matches!(x.ty, Ty::RefMut(_)) {
                     self.change(x, &span);
                 } else if let Some(name) = changed(x).filter(|_| !self.l.is_copy(&x.ty)) {
                     self.take(name, &span);
                 }
+
                 Found::default()
             }
             Kind::Closure { params, body, moves } => {
                 self.frames.push(Frame::default());
                 params.iter().for_each(|(name, ty)| self.declare(name, ty));
+
                 if is_fn(&body.ty) {
                     self.l.unsupported(&body.span, "a function that returns a function");
                 }
+
                 self.value(body);
                 let Frame { mut found, used, .. } = self.frames.pop().expect("the one from above");
                 found.captures = !used.is_empty();
                 found.captures_function = used.iter().any(|(_, t, _)| is_fn(t));
+
                 for (name, ty, at) in used.iter().filter(|_| *moves) {
                     let is_copied = match ty {
                         t if is_fn(t) => !self.values.get(name).is_some_and(|f| f.value.is_moved()),
                         t => self.l.is_copy(t),
                     };
+
                     if !is_copied {
                         found.value.owns = true;
                         self.take(name, at);
                     }
                 }
+
                 found
             }
             Kind::CallValue(f, xs) => {
                 let found = self.value(f);
                 xs.iter_mut().for_each(|x| drop(self.value(x)));
                 self.lend(f, &found.value, &f.span);
+
                 if let (Kind::Local(name), true) = (&source(f).kind, found.value.moves.is_some()) {
                     self.take(name, &span);
                 }
+
                 Found::default()
             }
             Kind::Call(name, xs) => {
                 for (i, x) in xs.iter_mut().enumerate() {
                     let found = self.value(x);
+
                     if is_fn(&x.ty) {
                         self.give(name, i, x, found.value);
                     }
                 }
+
                 Found::default()
             }
             Kind::Std("function.store", xs) => {
                 let found = self.value(&mut xs[0]);
                 self.need_again(&xs[0], &found.value);
+
                 if found.captures_function {
                     self.l.unsupported(&span, "a stored function that captures another local function");
                 }
+
                 if found.value.is_changing() && self.l.changing_stored.insert(e.ty.clone()) {
                     self.l.changed = true;
                 }
+
                 Found::default()
             }
             Kind::Std(name, xs) => {
                 for x in xs {
                     let found = self.value(x);
                     self.lend(x, &found.value, &x.span);
+
                     if !is_called_once(name) {
                         self.need_again(x, &found.value);
                     }
                 }
+
                 Found::default()
             }
             Kind::Rust(f, xs) => {
                 let can_change = |t: &RustTy| t.any(&|t| matches!(t, RustTy::Fn(_, _, true)));
+
                 for (x, t) in xs.iter_mut().zip(&f.params) {
                     let value = self.value(x).value;
                     self.lend(x, &value, &x.span);
+
                     if let Some((what, at)) = value.changes.filter(|_| !can_change(t)) {
                         let message =
                             format!("Rust needs a function that changes nothing here, and this one changes {what}");
@@ -332,6 +369,7 @@ impl Walk<'_, '_> {
                         e.help = Some("share it in an `Atomic` or a `Mutex`".into());
                     }
                 }
+
                 self.from_rust(e)
             }
             Kind::FromRust(_, x) => {
@@ -346,14 +384,18 @@ impl Walk<'_, '_> {
             }
             Kind::Match(x, arms) => {
                 self.value(x);
+
                 for arm in arms.iter_mut() {
                     self.declare_all(&arm.pat);
+
                     if let Some((pat, guard)) = &mut arm.guard {
                         self.declare_all(pat);
                         self.value(guard);
                     }
                 }
+
                 let found = self.branches(arms.iter_mut().map(|a| &mut a.body).collect());
+
                 if is_function {
                     self.chosen(found, &e.ty, &span)
                 } else {
@@ -370,6 +412,7 @@ impl Walk<'_, '_> {
                     let found = self.value(value);
                     self.bind(name, &value.ty, found);
                 }
+
                 self.value(x)
             }
             Kind::Scope(name, x) => {
@@ -389,12 +432,15 @@ impl Walk<'_, '_> {
     }
     fn branches(&mut self, all: Vec<&mut Expr>) -> Vec<Found> {
         let mut found = Vec::new();
+
         for x in all {
             let value = self.value(x);
+
             if !leaves(x) {
                 found.push(value);
             }
         }
+
         found
     }
     /// A function that Rust made has things of its own.
@@ -407,6 +453,7 @@ impl Walk<'_, '_> {
 
     fn bind(&mut self, name: &str, ty: &Ty, found: Found) {
         self.declare(name, ty);
+
         if is_fn(ty) {
             self.values.insert(name.to_string(), found);
         }
@@ -416,6 +463,7 @@ impl Walk<'_, '_> {
             Stmt::Let { pat, value, else_ } => {
                 let found = self.value(value);
                 else_.iter_mut().for_each(|x| drop(self.value(x)));
+
                 match pat {
                     Pat::Bind(name, ty, _) => self.bind(name, ty, found),
                     pat => self.declare_all(pat),
@@ -425,9 +473,11 @@ impl Walk<'_, '_> {
                 let new = self.value(value);
                 let old = self.value(place);
                 let is_changing = new.value.is_changing() || old.value.is_changing();
+
                 if is_fn(&place.ty) && (matches!(place.ty, Ty::Fn(..)) || is_changing) {
                     self.l.unsupported(&place.span, "a new function for a variable that has one");
                 }
+
                 self.change(place, &place.span);
             }
             Stmt::Update(place, _, value, ..) => {
@@ -445,11 +495,14 @@ impl Walk<'_, '_> {
                         self.value(x);
                     }
                 }
+
                 if *par {
                     self.frames.push(Frame { is_par: true, ..Frame::default() });
                 }
+
                 self.declare_all(pat);
                 self.value(body);
+
                 if *par {
                     self.frames.pop();
                 }
@@ -470,7 +523,9 @@ impl Calls {
         if !self.given.contains_key(&param) {
             self.again.push(param.0.clone());
         }
+
         let given = self.given.entry(param).or_default();
+
         match given.iter_mut().find(|g| g.by == new.by && g.at == new.at) {
             Some(known) => *known = new,
             None => given.push(new),
@@ -479,6 +534,7 @@ impl Calls {
     /// The closures that get to this parameter, also through other functions.
     fn givers(&self, param: &Param) -> Vec<Giver> {
         let (mut work, mut seen, mut all) = (vec![param.clone()], HashSet::new(), Vec::new());
+
         while let Some(param) = work.pop() {
             for g in self.given.get(&param).into_iter().flatten() {
                 work.extend(g.value.calls.iter().map(|&i| (g.by.clone(), i)).filter(|p| seen.insert(p.clone())));
@@ -486,6 +542,7 @@ impl Calls {
                 all.extend(changes.map(|changes| Giver { to: param.0.clone(), at: g.at.clone(), changes }));
             }
         }
+
         all
     }
 }
@@ -496,12 +553,14 @@ impl Lowerer<'_> {
         let numbers: HashMap<String, usize> = p.fns.iter().enumerate().map(|(i, f)| (f.name.clone(), i)).collect();
         let mut calls = Calls::default();
         let mut work: Vec<usize> = (0..p.fns.len()).collect();
+
         while let Some(i) = work.pop() {
             let f = &mut p.fns[i];
             self.is_used = i + used >= numbers.len();
             let by = f.name.clone();
             let (values, made) = (HashMap::new(), HashMap::new());
             let mut walk = Walk { l: self, calls: &mut calls, by, values, made, frames: Vec::new() };
+
             for (number, (name, ty)) in f.params.iter().enumerate() {
                 let is_changing = is_fn(ty) && walk.calls.given.contains_key(&(f.name.clone(), number));
                 let calls = is_changing.then_some(number).into_iter().collect();
@@ -511,12 +570,16 @@ impl Lowerer<'_> {
                     Found { value: FnValue { calls, ..FnValue::default() }, captures: true, captures_function: false },
                 );
             }
+
             walk.value(&mut f.body);
+
             if is_fn(&f.ret) {
                 walk.l.unsupported(&f.body.span, "a function that returns a function");
             }
+
             let all = walk.values.into_iter().map(|(name, found)| (name, found.value));
             f.functions = all.filter(|(_, value)| *value != FnValue::default()).collect();
+
             if let Kind::Dispatch(method, _) = &f.body.kind {
                 let (by, method) = (f.name.clone(), method.clone());
                 let changing: BTreeSet<usize> = f.functions.values().flat_map(|v| v.calls.clone()).collect();
@@ -531,9 +594,12 @@ impl Lowerer<'_> {
                     }
                 }
             }
+
             work.extend(calls.again.drain(..).filter_map(|name| numbers.get(&name)));
         }
+
         self.is_used = true;
+
         for (param, at) in &calls.in_threads {
             for giver in calls.givers(param) {
                 let mut e = giver.error("data-race", "calls this function from several threads");
@@ -542,17 +608,22 @@ impl Lowerer<'_> {
                 self.errors.push(e);
             }
         }
+
         let given: HashSet<Param> = calls.given.keys().cloned().collect();
+
         for f in &mut p.fns {
             if given.is_empty() && f.functions.is_empty() {
                 continue;
             }
+
             for value in f.functions.values_mut() {
                 value.givers = value.calls.iter().flat_map(|&i| calls.givers(&(f.name.clone(), i))).collect();
             }
+
             Rewrite { functions: &f.functions, given: &given }.expr(&mut f.body);
             retype(&given, &f.name, f.params.iter_mut().map(|p| &mut p.1));
         }
+
         for d in &mut p.dyns {
             d.methods.iter_mut().for_each(|m| retype(&given, &m.call, m.params.iter_mut()));
             d.impls.iter_mut().flat_map(|i| &mut i.1).for_each(|(call, ps)| retype(&given, call, ps.iter_mut()));
@@ -589,12 +660,14 @@ impl Rewrite<'_> {
         let (span, ty) = (given.span.clone(), mut_fn(&given.ty));
         let from = deref_all(into_source(given));
         let is_shared = matches!(source(&from).kind, Kind::Local(_)) && !self.has_changing(&from);
+
         let from = if is_shared {
             let ty = from.ty.clone().by_ref();
             ex(Kind::Ref(bx(from)), ty, &span)
         } else {
             from
         };
+
         *e = ex(Kind::RefMut(bx(from)), ty, &span);
     }
     /// The value of a new variable.
@@ -606,6 +679,7 @@ impl Rewrite<'_> {
 
     fn expr(&self, e: &mut Expr) {
         e.parts(&mut |x| self.expr(x));
+
         match &mut e.kind {
             Kind::Call(name, xs) => {
                 for (i, x) in xs.iter_mut().enumerate() {
@@ -629,6 +703,7 @@ impl Rewrite<'_> {
                 for s in stmts {
                     if let Stmt::Let { pat: Pat::Bind(name, ty, _), value, .. } = s {
                         self.bind(name, value);
+
                         if is_fn(ty) {
                             *ty = value.ty.clone();
                         }
@@ -637,9 +712,11 @@ impl Rewrite<'_> {
             }
             _ => {}
         }
+
         if !is_fn(&e.ty) {
             return;
         }
+
         match &e.kind {
             Kind::Local(name) if matches!(e.ty, Ty::Ref(_)) && self.is_changing(name) => e.ty = mut_fn(&e.ty),
             Kind::Ref(_) | Kind::Copy(_) | Kind::Move(_) if matches!(e.ty, Ty::Ref(_)) && self.has_changing(e) => {

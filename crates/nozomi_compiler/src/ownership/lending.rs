@@ -20,9 +20,11 @@ pub fn find(p: &mut Program, library: &[Span]) {
             d.keeps.is_empty() && calls.any(|(f, _)| p.fns[numbers[f]].lending.kept.iter().any(|k| k.into == 0))
         };
         let found: Vec<usize> = (0..p.dyns.len()).filter(|&i| keeps(&p.dyns[i])).collect();
+
         if found.is_empty() {
             return;
         }
+
         for i in found {
             let field = |(ty, _): &(Ty, _)| Field { name: String::new(), ty: ty.clone(), boxed: false };
             p.dyns[i].keeps = p.dyns[i].impls.iter().map(field).collect();
@@ -36,11 +38,13 @@ fn numbers(p: &Program) -> HashMap<String, usize> {
 
 fn find_in_all(p: &mut Program, library: &[Span]) {
     let mut open = Vec::new();
+
     for i in 0..p.fns.len() {
         if is_core(&p.fns[i], library) {
             let functions = p.fns[i].params.iter().enumerate().filter(|(_, (_, t))| matches!(t.strip(), Ty::Fn(..)));
             p.fns[i].lending.together = functions.map(|(i, _)| i).collect();
         }
+
         let f = &p.fns[i];
         let returns = p.holds(&f.ret);
         let can_keep = |t: &Ty| match t {
@@ -48,24 +52,31 @@ fn find_in_all(p: &mut Program, library: &[Span]) {
             Ty::Ref(t) => p.holds(t) && points(p, t),
             t => has_behind(p, t),
         };
+
         if !returns && !f.params.iter().any(|(_, t)| can_keep(t) || calls_with_borrow(p, t) || gives_borrow(p, t)) {
             continue;
         }
+
         if is_core(f, library) {
             p.fns[i].lending = Lending { together: f.lending.together.clone(), ..of_core(p, f) };
         } else {
             open.push(i);
         }
     }
+
     // `entry` puts a copy of its `&key` into the Map, and `remove` only looks at it.
     let own = |f: &Function| f.generics.is_empty() && matches!(f.params.first(), Some((_, Ty::RefMut(_))));
+
     for i in 0..p.fns.len() {
         let f = &p.fns[i];
+
         if is_core(f, library) && own(f) && f.params[1..].iter().any(|(_, t)| holds_behind(p, t)) {
             let kept = flow::lending(&graph::build_open(p, f)).kept;
             p.fns[i].lending.kept.extend(kept.into_iter().filter(|k| k.inside));
         }
+
         let f = &p.fns[i];
+
         if is_core(f, library) && f.params.iter().any(|(_, t)| calls_with_borrow(p, t)) {
             let found = flow::lending(&graph::build_open(p, f));
             let functions = f.params.iter().enumerate().filter(|(_, (_, t))| calls_with_borrow(p, t));
@@ -77,9 +88,11 @@ fn find_in_all(p: &mut Program, library: &[Span]) {
             (lending.given, lending.brief) = (given, found.brief);
         }
     }
+
     for &i in &open {
         p.fns[i].lending = Lending { given: Some(BTreeSet::new()), ..Lending::default() };
     }
+
     let numbers = if p.dyns.is_empty() { HashMap::new() } else { numbers(p) };
     let alone = |p: &Program, f: &Function| match &f.body.kind {
         Kind::Dispatch(name, _) => of_any(p, &numbers, f, name),
@@ -87,39 +100,50 @@ fn find_in_all(p: &mut Program, library: &[Span]) {
     };
     // A function lends what the ones it calls lend.
     let (mut unknown, mut settled) = (BTreeSet::new(), BTreeSet::new());
+
     loop {
         let mut is_done = true;
+
         for &i in &open {
             let f = &p.fns[i];
             let mut found = alone(p, f);
             found.kept.extend(kept_behind_pointer(p, f));
+
             if f.params.iter().any(|(_, t)| matches!(t, Ty::RefMut(_)) && gives_borrow(p, t)) {
                 found.together.extend(flow::together(&graph::build(p, f)));
             }
+
             if unknown.contains(&i) {
                 found.returned.extend(anything(p, f));
             }
+
             if f.lending != found {
                 p.fns[i].lending = found;
                 is_done = false;
             }
         }
+
         if !is_done {
             continue;
         }
+
         // The rest comes from a Rust crate, or is never there.
         let is_unknown = |f: &Function| p.holds(&f.ret) && f.lending.returned.is_empty() && !anything(p, f).is_empty();
         let more: Vec<usize> = open.iter().copied().filter(|&i| is_unknown(&p.fns[i])).collect();
+
         if !more.is_empty() {
             unknown.extend(more);
             continue;
         }
+
         // Some only call one that wasn't known, and say more themselves now.
         let says = |i: &usize| !settled.contains(i) && !alone(p, &p.fns[*i]).returned.is_empty();
         let known: Vec<usize> = unknown.iter().copied().filter(says).collect();
+
         if known.is_empty() {
             break;
         }
+
         unknown.retain(|i| !known.contains(i));
         settled.extend(known);
     }
@@ -132,18 +156,21 @@ fn of_any(p: &Program, numbers: &HashMap<String, usize>, f: &Function, method: &
     // If the type doesn't say that there are borrows in the value, they can't
     // last longer than the borrow of the value.
     let inside = |i, inside| inside && (i != 0 || p.holds(&d.ty));
+
     for (m, call) in d.impls.iter().flat_map(|i| d.methods.iter().zip(&i.1)).filter(|(m, _)| m.name == method) {
         let of = &p.fns[numbers[&call.0]].lending;
         all.returned.extend(of.returned.iter().map(|r| (r.0, inside(r.0, r.1))));
         all.kept.extend(of.kept.iter().map(|k| Kept { inside: inside(k.from, k.inside), ..*k }));
         all.brief.extend(&of.brief);
         all.together.extend(&of.together);
+
         match (&mut all.given, &of.given) {
             (Some(all), Some(of)) => all.extend(of.iter().map(|g| (g.0, g.1, inside(g.1, g.2)))),
             _ if m.params.iter().any(|t| calls_with_borrow(p, t)) => all.given = None,
             _ => {}
         }
     }
+
     all
 }
 
@@ -178,9 +205,11 @@ fn points(p: &Program, t: &Ty) -> bool {
 fn kept_behind_pointer(p: &Program, f: &Function) -> Vec<Kept> {
     let Some((this, Ty::Ref(of))) = f.params.first() else { return Vec::new() };
     let Ty::Named(_, stored) = &**of else { return Vec::new() };
+
     if source_name(this) != Some("self") || !points(p, of) {
         return Vec::new();
     }
+
     let is_kept = |t: &Ty| p.holds(t) && stored.contains(t);
     let all = f.params.iter().enumerate().skip(1).filter(|(_, (_, t))| is_kept(t));
     all.map(|(from, (_, t))| Kept { into: 0, behind: false, from, inside: !matches!(t, Ty::Ref(_)) }).collect()
@@ -196,6 +225,7 @@ pub fn is_core(f: &Function, library: &[Span]) -> bool {
     if !library.iter().any(|l| l.contains(&f.span.start)) {
         return false;
     }
+
     let of = |t: &Ty| match t.strip() {
         Ty::Named(n, _) => n.starts_with("Nozomi.Core.") || crate::link::BLOCK.contains(&n.as_str()),
         Ty::Map(..) => true,
@@ -207,6 +237,7 @@ pub fn is_core(f: &Function, library: &[Span]) -> bool {
 fn of_core(p: &Program, f: &Function) -> Lending {
     let mut lending = Lending::default();
     let first = f.params.first().map(|(_, t)| t);
+
     if p.holds(&f.ret) {
         lending.returned = match first {
             // `remove` gives a value back, and `at_mut` lends it.
@@ -218,16 +249,20 @@ fn of_core(p: &Program, f: &Function) -> Lending {
         let functions = f.params.iter().enumerate().filter(|(_, (_, t))| gives_borrow(p, t));
         lending.returned.extend(functions.map(|(i, _)| (i, true)));
     }
+
     let Some(Ty::RefMut(of)) = first.filter(|_| f.generics.is_empty()) else { return lending };
     let Ty::Named(_, stored) = &**of else { return lending };
+
     for (from, (_, t)) in f.params.iter().enumerate().skip(1) {
         // `insert` keeps a key that is a borrow. `remove` only looks at one.
         let is_kept = !matches!(t, Ty::Ref(_)) || stored.contains(t) || gives_borrow(p, t);
+
         if p.holds(of) && p.holds(t) && is_kept {
             let inside = !matches!(t, Ty::Ref(_)) || gives_borrow(p, t);
             lending.kept.insert(Kept { into: 0, behind: false, from, inside });
         }
     }
+
     lending
 }
 

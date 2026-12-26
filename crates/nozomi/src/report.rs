@@ -41,15 +41,18 @@ fn diagnostic(path: &str, source: &str, span: Range<usize>, message: &str) -> St
 /// What stopped a program in the interpreter, and the calls that led there.
 pub fn stopped_at(sources: &Sources, e: &nozomi_compiler::eval::RtError) -> String {
     let mut text = drawn_at(sources, &e.span, &e.msg);
+
     for (name, span, count) in &e.calls {
         let times = if *count > 1 { format!(", {count} times") } else { String::new() };
         text.push_str(&format!("  in `{name}`, called at {}{times}\n", sources.place(span)));
     }
+
     match e.more_calls {
         0 => {}
         1 => text.push_str("  and one more call\n"),
         n => text.push_str(&format!("  and {n} more calls\n")),
     }
+
     text
 }
 
@@ -60,9 +63,11 @@ pub fn build_failed(e: BuildError) -> ExitCode {
             for e in &errors {
                 print_error(&sources, e);
             }
+
             count(errors.len());
         }
     }
+
     ExitCode::FAILURE
 }
 
@@ -72,6 +77,7 @@ pub fn count(n: usize) {
 
 pub fn warnings(sources: &Sources, all: &[CheckError]) {
     all.iter().for_each(|w| print_problem(sources, w, "warning"));
+
     if !all.is_empty() {
         eprintln!("{} warning{}", all.len(), if all.len() == 1 { "" } else { "s" });
     }
@@ -106,18 +112,22 @@ fn drawn(sources: &Sources, e: &CheckError, level: &str) -> (String, usize) {
     let mut elsewhere = Vec::new();
     e.notes.retain_mut(|(s, note)| {
         let (other, _, at) = sources.locate(s);
+
         if other != path {
             elsewhere.push(format!("{}: {note}", sources.place(s)));
             return false;
         }
+
         *s = at;
         true
     });
     let (line, column) = line_and_column(source, e.span.start);
     let mut lines: Vec<usize> = vec![line];
+
     for (s, _) in &e.notes {
         lines.push(line_and_column(source, s.start).0);
     }
+
     let gutter = lines.iter().max().unwrap().to_string().len();
     line!("{level}[{}]: {}", e.code, e.message);
     line!("{:gutter$}--> {path}:{line}:{column}", "");
@@ -127,14 +137,18 @@ fn drawn(sources: &Sources, e: &CheckError, level: &str) -> (String, usize) {
     marks.push((e.span.clone(), '^', e.label.clone().unwrap_or_default()));
     marks.sort_by_key(|m| m.0.start);
     let mut last_line = 0;
+
     for (span, ch, label) in &marks {
         let (l, c) = line_and_column(source, span.start);
+
         if last_line != 0 && l > last_line + 1 {
             line!("...");
         }
+
         if l != last_line {
             line!("{l:>gutter$} | {}", source.lines().nth(l - 1).unwrap_or(""));
         }
+
         last_line = l;
         let width = source[span.start.min(source.len())..span.end.min(source.len())]
             .lines()
@@ -145,19 +159,24 @@ fn drawn(sources: &Sources, e: &CheckError, level: &str) -> (String, usize) {
         let label = if label.is_empty() { String::new() } else { format!(" {label}") };
         line!("{:gutter$} | {}{}{label}", "", " ".repeat(c - 1), ch.to_string().repeat(width));
     }
+
     line!("{:gutter$} |", "");
+
     for n in &elsewhere {
         line!("{:gutter$} = note: {n}", "");
     }
+
     if let Some(h) = &e.help {
         line!("{:gutter$} = help: {h}", "");
     }
+
     if let Some((line, old, new)) = e.fix.as_ref().and_then(|f| changed_line(sources, f)) {
         line!("{:gutter$} |", "");
         line!("{line:>gutter$} - {old}");
         line!("{line:>gutter$} + {new}");
         line!("{:gutter$} |", "");
     }
+
     (out, gutter)
 }
 
@@ -169,13 +188,17 @@ fn changed_line(sources: &Sources, fix: &Fix) -> Option<(usize, String, String)>
     let start = source[..at.start].rfind('\n').map_or(0, |i| i + 1);
     let end = source[at.start..].find('\n').map_or(source.len(), |i| at.start + i);
     let mut new = source[start..end].to_string();
+
     for e in fix.edits.iter().rev() {
         let (other, _, span) = sources.locate(&e.span);
+
         if other != path || span.start < start || span.end > end || e.new.contains('\n') {
             return None;
         }
+
         new.replace_range(span.start - start..span.end - start, &e.new);
     }
+
     Some((line_and_column(source, start).0, source[start..end].to_string(), new))
 }
 
@@ -189,11 +212,13 @@ pub fn json(sources: &Sources, e: &CheckError, level: &str) -> String {
     let notes = e.notes.iter().map(|(span, n)| format!("{{\"message\":{},{}}}", quoted(n), place(sources, span)));
     fields.push(format!("\"notes\":[{}]", notes.collect::<Vec<_>>().join(",")));
     fields.extend(e.help.as_ref().map(|h| format!("\"help\":{}", quoted(h))));
+
     if let Some(fix) = &e.fix {
         let edits = fix.edits.iter().map(|e| format!("{{{},\"new\":{}}}", place(sources, &e.span), quoted(&e.new)));
         let edits = edits.collect::<Vec<_>>().join(",");
         fields.push(format!("\"fix\":{{\"applies\":{},\"edits\":[{edits}]}}", quoted(fix.applies.name())));
     }
+
     format!("{{{}}}", fields.join(","))
 }
 

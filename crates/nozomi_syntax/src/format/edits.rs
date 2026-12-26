@@ -11,19 +11,23 @@ pub(super) fn apply_edits(source: &str, mut edits: Vec<(usize, usize, impl AsRef
     if edits.is_empty() {
         return source.to_string();
     }
+
     // Sort by the range only: the replacement type need not be Ord.
     edits.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
     let mut out = String::with_capacity(source.len() + 16);
     let mut cursor = 0;
     let rust = rust_attributes(source);
+
     for (start, end, replacement) in edits {
         if start < cursor || rust.iter().any(|a| a.start <= start && end <= a.end) {
             continue;
         }
+
         out.push_str(&source[cursor..start]);
         out.push_str(replacement.as_ref());
         cursor = end;
     }
+
     out.push_str(&source[cursor..]);
     out
 }
@@ -34,6 +38,7 @@ fn rust_attributes(source: &str) -> Vec<Range<usize>> {
     if !source.contains("#[") {
         return vec![];
     }
+
     let view = View::new(source);
     view.all(NodeKind::Attribute).into_iter().map(|a| view.node(a).range.clone()).collect()
 }
@@ -41,14 +46,17 @@ fn rust_attributes(source: &str) -> Vec<Range<usize>> {
 /// The parent node id of `node` (a fresh walk; both removal passes use it).
 pub(super) fn parent_of_node(tree: &crate::tree::Tree, node: u32) -> u32 {
     let mut stack: Vec<(u32, u32)> = vec![(tree.root, u32::MAX)];
+
     while let Some((id, parent)) = stack.pop() {
         if id == node && parent != u32::MAX {
             return parent;
         }
+
         for &c in tree.child_ids(id) {
             stack.push((c, id));
         }
     }
+
     u32::MAX
 }
 

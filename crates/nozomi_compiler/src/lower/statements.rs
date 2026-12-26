@@ -9,9 +9,11 @@ impl<'a> Lowerer<'a> {
             ExprKind::Block(stmts) => return self.block(stmts, want, &e.span),
             _ => self.expr(e, Some(want)),
         };
+
         if *want == Ty::Unit && x.ty != Ty::Unit {
             return ex(Kind::Block(vec![Stmt::Expr(self.discard(x))], None), Ty::Unit, &e.span);
         }
+
         self.own_as(x, want)
     }
     pub(super) fn discard(&mut self, x: Expr) -> Expr {
@@ -26,12 +28,14 @@ impl<'a> Lowerer<'a> {
         self.scoped(|l| {
             let mut out = Vec::new();
             let mut tail = None;
+
             for (i, s) in stmts.iter().enumerate() {
                 match s {
                     ast::Stmt::Expr(e) if i + 1 == stmts.len() => tail = Some(bx(l.tail(e, want))),
                     _ => l.stmt(s, &mut out),
                 }
             }
+
             ex(Kind::Block(out, tail), want.clone(), span)
         })
     }
@@ -53,11 +57,13 @@ impl<'a> Lowerer<'a> {
                 if let ExprKind::Ref { mutable: true, expr } = &value.kind {
                     if self.is_in_rust(expr) {
                         let place = self.changing(expr);
+
                         if let Some(named) = self.name_in_rust(pat, &place, value) {
                             return out.push(named);
                         }
                     }
                 }
+
                 let x = match ty {
                     Some(ty) => {
                         let found = self.type_of(value);
@@ -66,11 +72,14 @@ impl<'a> Lowerer<'a> {
                     }
                     None => self.expr(value, None),
                 };
+
                 if let Some(named) = self.name_in_rust(pat, &x, value) {
                     return out.push(named);
                 }
+
                 let x = if matches!(x.ty, Ty::Future(_)) { self.kept(x, None) } else { x };
                 let simple = matches!(pat.kind, PatKind::Bind { .. });
+
                 let value = if simple {
                     // `let mut x = &mut xs[0]`, where the item is a borrow: `x`
                     // is that borrow, and can become another one.
@@ -81,16 +90,20 @@ impl<'a> Lowerer<'a> {
                         _ => self.borrow_place(x),
                     }
                 };
+
                 let is_borrow = matches!(value.ty, Ty::Ref(_) | Ty::RefMut(_) | Ty::Fn(..) | Ty::Future(_));
+
                 if matches!(pat.kind, PatKind::Wild) && else_.is_none() && !is_borrow {
                     let span = value.span.clone();
                     return out.push(Stmt::Expr(ex(Kind::Std("drop", vec![value]), Ty::Unit, &span)));
                 }
+
                 if let (Kind::Copy(from), Ty::Ref(_)) = (&value.kind, &value.ty) {
                     if !matches!(from.kind, Kind::Local(_)) {
                         self.stored_borrows.insert(pat.span.start);
                     }
                 }
+
                 // The `else` can't see the names the pattern binds.
                 let else_ = else_.as_ref().map(|e| self.tail(e, &Ty::Unit));
                 let pat = self.pat(pat, &value.ty.clone());
@@ -121,16 +134,19 @@ impl<'a> Lowerer<'a> {
             }
             ast::Stmt::Return { value, guard, span } => {
                 let ret = self.cx.ret.last().cloned().unwrap_or(Ty::Unit);
+
                 let v = match value {
                     Some(v) => {
                         // A closure can run again.
                         if self.cx.ret.len() == 1 {
                             last_steps(v, &mut self.last_steps);
                         }
+
                         self.tail(v, &ret)
                     }
                     None => unit(span),
                 };
+
                 self.guarded(guard, ex(Kind::Return(bx(v)), Ty::Unit, span), out);
             }
             ast::Stmt::Fail { value, guard, span } => {
@@ -152,51 +168,64 @@ impl<'a> Lowerer<'a> {
     pub(super) fn assign(&mut self, target: E<'a>, op: Option<BinOp>, value: E<'a>, span: &Span, out: &mut Vec<Stmt>) {
         if let ExprKind::Index(base, idx) = &target.kind {
             let of = self.type_of(base).strip().clone();
+
             if matches!(&of, Ty::Named(n, _) if self.indexes_text(n)) {
                 self.error("not-mutable", &target.span, "an indexed text can only be read");
                 return;
             }
+
             if matches!(of, Ty::Map(..)) || self.is_map_behind(&of) {
                 let mut m = if self.crates.is_used() { self.changing(base) } else { self.expr(base, None) };
+
                 if is_rust(&of) {
                     m = self.rust_target(&m, true, span).unwrap_or(m);
                 }
+
                 let done = self.in_rust(m, |l, m| {
                     let mut out = Vec::new();
                     l.assign_entry(m, idx, op, value, span, &mut out);
                     ex(Kind::Block(out, None), Ty::Unit, span)
                 });
+
                 match done {
                     Ok(x) => out.push(Stmt::Expr(x)),
                     Err(m) => self.assign_entry(m, idx, op, value, span, out),
                 }
+
                 return;
             }
+
             if self.entries_of(&of).is_some() {
                 let m = if self.crates.is_used() { self.changing(base) } else { self.expr(base, None) };
                 return self.assign_entry(m, idx, op, value, span, out);
             }
         }
+
         let is_borrow = matches!(value.kind, ExprKind::Ref { .. });
         let mut place = self.changing(target);
+
         // A name for a `&mut` is the place itself, unless it gets another one.
         while matches!(&place.ty, Ty::RefMut(_)) && !is_borrow
             || matches!(&place.ty, Ty::RefMut(t) if matches!(**t, Ty::Ref(_)))
         {
             place = deref(place);
         }
+
         if op.is_some() {
             place = deref_all(place);
         }
+
         if is_rust(&place.ty) && !self.changes_itself(&place, op, value, span) {
             if let Some(held) = self.rust_target(&place, true, span) {
                 place = deref_all(held);
             }
         }
+
         if starts_in_rust(&mut place) {
             if let Some(set) = op.is_none().then(|| self.set_in_rust(&place, value, span)).flatten() {
                 return out.push(Stmt::Expr(set));
             }
+
             // The value first: it may use what is about to change.
             let x = self.tail(value, &place.ty.clone());
             let name = self.fresh("new");
@@ -204,12 +233,15 @@ impl<'a> Lowerer<'a> {
             let new = self.local(&name, span);
             let done = self.in_rust(place, |l, place| {
                 let new = l.take(new);
+
                 let change = match op {
                     Some(op) => Stmt::Update(place, op, new, span.clone(), false),
                     None => Stmt::Assign(place, new),
                 };
+
                 ex(Kind::Block(vec![change], None), Ty::Unit, span)
             });
+
             match done {
                 Ok(change) => {
                     let pat = Pat::Bind(name, x.ty.clone(), false);
@@ -217,26 +249,33 @@ impl<'a> Lowerer<'a> {
                 }
                 Err(_) => self.unsupported(span, "a change of something that isn't a place"),
             }
+
             return;
         }
+
         if !is_place(&place) && !matches!(place.kind, Kind::Unit) {
             let e = self.error("not-mutable", &place.span, "this is a value, so it can't be changed");
             e.help = Some("a variable, a field, an item or what a `&mut` borrows can be".into());
             return;
         }
+
         self.need_mut(&place);
+
         if let Some(op) = op.filter(|_| is_rust(&place.ty)) {
             let x = self.expr(value, None);
             let changes = format!("{}=", op.text());
             let there = self.borrow_mut(place.clone());
+
             if self.has_operator(&changes, &[&there, &x], span) {
                 let call = self.rust_operator(&changes, vec![there, x], span);
                 return out.push(Stmt::Expr(call));
             }
+
             let x = self.rust_operator(op.text(), vec![place.clone(), x], span);
             let x = self.own_as(x, &place.ty.clone());
             return out.push(Stmt::Assign(place, x));
         }
+
         let x = self.tail(value, &place.ty.clone());
         out.push(match op {
             Some(op) => Stmt::Update(place, op, x, span.clone(), false),
@@ -249,6 +288,7 @@ impl<'a> Lowerer<'a> {
         let Some((k, v)) = self.entries_of(&m.ty) else { return };
         let x = self.tail(value, &v);
         let key = self.expr(key, None);
+
         match op {
             // `m[k] += v`: the owned key is only made when it's new.
             Some(op) => {
@@ -287,12 +327,16 @@ impl<'a> Lowerer<'a> {
             out.push(stmt);
             return;
         }
+
         let of = self.type_of(iter).strip().clone();
+
         if in_place && !par && self.crates.is_used() && (is_rust(&of) || matches!(of, Ty::Vector(_))) {
             let mut place = self.changing(iter);
+
             if is_rust(&of) {
                 place = self.rust_target(&place, true, &iter.span).unwrap_or(place);
             }
+
             if matches!(place.ty.strip(), Ty::Vector(_)) && starts_in_rust(&mut place) {
                 let done = self.in_rust(place, |l, there| {
                     let Ty::Vector(elem) = there.ty.clone() else { unreachable!("it was one just now") };
@@ -304,13 +348,16 @@ impl<'a> Lowerer<'a> {
                 return out.push(Stmt::Expr(x));
             }
         }
+
         let x = self.expr(iter, None);
+
         if let Ty::Named(n, _) = x.ty.strip() {
             if self.indexes_text(n) {
                 if in_place || matches!(iter.kind, ExprKind::Move(_)) {
                     self.error("move-out-of-borrow", &iter.span, "a loop can only read these texts");
                     return;
                 }
+
                 // Evaluate the collection once, then borrow a fresh header on each round.
                 let at = &iter.span;
                 let list = self.fresh("list");
@@ -327,14 +374,17 @@ impl<'a> Lowerer<'a> {
                 let i = ex(Kind::Local(index.clone()), size.clone(), at);
                 let word = self.index_text(held, i, at);
                 let mut stmt = self.for_body(par, pat, &word.ty, Iter::Range(start, end, false), body);
+
                 if let Stmt::For { pat, body, .. } = &mut stmt {
                     let pat = std::mem::replace(pat, Pat::Bind(index, size, false));
                     let bind = Stmt::Let { pat, value: word, else_: None };
                     *body = ex(Kind::Block(vec![bind], Some(bx(body.clone()))), Ty::Unit, at);
                 }
+
                 return out.push(stmt);
             }
         }
+
         if !par && !in_place {
             if let Some((x, item)) = lent_items(&x) {
                 let elem = self.taken(&item, &iter.span);
@@ -342,23 +392,28 @@ impl<'a> Lowerer<'a> {
                 return out.push(stmt);
             }
         }
+
         if let Some(each) = Self::one_by_one(&x).filter(|_| !par && !in_place) {
             let Ty::Vector(elem) = &x.ty else { unreachable!() };
+
             if self.is_copy(elem) {
                 let stmt = self.for_body(par, pat, elem, Iter::Items(each), body);
                 return out.push(stmt);
             }
+
             if let PatKind::Bind { .. } | PatKind::Wild = pat.kind {
                 let stmt = self.for_body(par, pat, &elem.clone().by_ref(), Iter::Parts(each), body);
                 return out.push(stmt);
             }
         }
+
         let mut x = match &iter.kind {
             ExprKind::Move(_) => self.take(x),
             _ if in_place && is_place(&x) => self.borrow_mut(x),
             _ if par => self.borrow_place(x),
             _ => super::library::lazy(self.borrow_place(x)),
         };
+
         while let Some(items) = self.lasting_items(&x, out) {
             if in_place || matches!(iter.kind, ExprKind::Move(_)) {
                 let word = if in_place { "mut" } else { "move" };
@@ -370,27 +425,34 @@ impl<'a> Lowerer<'a> {
                 e.help = Some(format!("leave out the `{word}`"));
                 return;
             }
+
             x = items;
         }
+
         while is_rust(x.ty.strip()) {
             let t = x.ty.strip().clone();
+
             if in_place || par {
                 return self.unsupported(&iter.span, "this kind of loop over a Rust collection");
             }
+
             if let Some((x, item)) = self.rust_loop(x.clone(), &t) {
                 let elem = self.taken(&item, &iter.span);
                 let stmt = self.for_body(par, pat, &elem, Iter::Rust(x, item), body);
                 return out.push(stmt);
             }
+
             // What a `Deref` leads to: the list of a guard.
             let Some(target) = self.rust_target(&x, false, &iter.span) else { break };
             x = target;
         }
+
         let wrap: fn(Ty) -> Ty = match &x.ty {
             Ty::Ref(_) => |t| t.by_ref(),
             Ty::RefMut(_) => |t| Ty::RefMut(Box::new(t)),
             _ => |t| t,
         };
+
         let (iter, elem) = match x.ty.strip().clone() {
             Ty::Vector(t) => (Iter::Items(x), wrap(*t)),
             Ty::Range(t) => (Iter::Items(x), *t),
@@ -404,6 +466,7 @@ impl<'a> Lowerer<'a> {
                 else {
                     return self.unsupported(&iter.span, "this loop");
                 };
+
                 // `for mut item in walk` goes on where the last loop stopped.
                 let x = if matches!(x.ty, Ty::RefMut(_)) {
                     self.changed_names.insert(pat.span.start);
@@ -411,21 +474,25 @@ impl<'a> Lowerer<'a> {
                 } else {
                     self.own_as(x, t)
                 };
+
                 let (name, _, ret) = self.instance(def, Some(n.clone().into()), None, vec![t.clone()], None);
                 let Ty::Option(item) = ret else { return };
                 (Iter::User(x, name), *item)
             }
             _ => return self.unsupported(&iter.span, "this loop"),
         };
+
         let stmt = self.for_body(par, pat, &elem, iter, body);
         out.push(stmt);
     }
     /// What a loop over `x` goes over, if `x` has an `iter`.
     fn lasting_items(&mut self, x: &Expr, out: &mut Vec<Stmt>) -> Option<Expr> {
         let has_iter = matches!(x.ty.strip(), Ty::Named(n, _) if self.method_of(n, "iter").is_some());
+
         if !has_iter || matches!(x.ty, Ty::Ref(_) | Ty::RefMut(_)) {
             return self.items_of(x);
         }
+
         // It has to last as long as the loop.
         let name = self.fresh("items");
         let kept = ex(Kind::Local(name.clone()), x.ty.clone(), &x.span);
@@ -441,37 +508,47 @@ impl<'a> Lowerer<'a> {
         } else {
             None
         };
+
         if matches!((&iter, elem), (Iter::Items(x), Ty::Ref(_)) if matches!(x.ty, Ty::Vector(_))) {
             self.stored_borrows.insert(pat.span.start);
         }
+
         let over = match &iter {
             Iter::Items(x) | Iter::Parts(x) | Iter::Rust(x, _) | Iter::User(x, _) => Some(x.span.clone()),
             _ => None,
         };
+
         let stmt = self.scoped(|l| {
             let is_part = !matches!(pat.kind, PatKind::Bind { .. });
             l.from = over;
             let pat = l.arm_pat(pat, elem, is_part && matches!(elem, Ty::Ref(_)));
             l.from = None;
+
             if let (Iter::Parts(_), Pat::Bind(name, ..)) = (&iter, &pat) {
                 l.cx.parts.insert(name.clone());
             }
+
             Stmt::For { par, pat, iter, body: l.tail(body, &Ty::Unit) }
         });
+
         if let Some(outside) = outside {
             self.cx.shared = outside;
         }
+
         stmt
     }
 
     /// Local functions: remember them with the variables they capture.
     pub(super) fn local_fns(&mut self, fns: &'a [FnDef]) {
         let mut names = Vec::new();
+
         for f in fns {
             check::names_in_fn(f, &mut names);
         }
+
         let mut captures: Vec<(String, String)> = Vec::new();
         let mut siblings: Vec<(String, &'a FnDef)> = Vec::new();
+
         for n in names {
             match self.lookup(&n) {
                 Some(Entry::Var(core)) if !captures.iter().any(|c| c.1 == core) => {
@@ -479,6 +556,7 @@ impl<'a> Lowerer<'a> {
                         let what = "a function inside another one that uses a part of a Rust value";
                         self.unsupported(&fns[0].span, what);
                     }
+
                     captures.push((n, core))
                 }
                 Some(Entry::Fn(f)) if !siblings.iter().any(|s| s.0 == n) => {
@@ -488,15 +566,18 @@ impl<'a> Lowerer<'a> {
                             captures.push(c);
                         }
                     }
+
                     siblings.push((n, f.def));
                 }
                 _ => {}
             }
         }
+
         for f in fns {
             siblings.retain(|s| s.0 != f.name);
             siblings.push((f.name.clone(), f));
         }
+
         for f in fns {
             let entry = Entry::Fn(LocalFn { def: f, captures: captures.clone(), fns: siblings.clone() });
             self.cx.scopes.last_mut().unwrap().insert(f.name.clone(), entry);

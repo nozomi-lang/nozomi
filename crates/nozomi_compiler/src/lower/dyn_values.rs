@@ -8,13 +8,17 @@ impl<'a> Lowerer<'a> {
     pub(super) fn as_dyn(&mut self, x: Expr, to: Ty) -> Expr {
         let x = self.mut_of_value(x);
         let of = x.ty.strip().clone();
+
         if of == to {
             return x;
         }
+
         let pair = (of, to.clone());
+
         if !self.dyns.contains(&pair) {
             self.dyns.push(pair);
         }
+
         let ty = if matches!(x.ty, Ty::RefMut(_)) { Ty::RefMut(bx(to)) } else { to.by_ref() };
         let span = x.span.clone();
         ex(Kind::Dyn(bx(x)), ty, &span)
@@ -40,12 +44,15 @@ impl<'a> Lowerer<'a> {
     /// it takes its parameters.
     pub(super) fn dyn_impl(&mut self, of: &Ty, to: &Ty) -> Vec<(String, Vec<Ty>)> {
         let Ty::Named(n, _) = to else { return vec![] };
+
         let name = match of {
             Ty::Named(n, _) => n.clone(),
             of => types::builtin_name(of).unwrap_or_default().to_string(),
         };
+
         let defs: Vec<&'a FnDef> = self.t.methods.get(n).into_iter().flatten().map(|m| m.0).collect();
         let mut out = Vec::new();
+
         for def in defs {
             let (mut given, method) = self.dyn_method(def, n, to);
             given[0] = of.clone();
@@ -62,8 +69,10 @@ impl<'a> Lowerer<'a> {
                 e.notes.push((def.span.clone(), "the `val` line".into()));
                 e.help = Some("write the same type in both".into());
             }
+
             out.push((call, params));
         }
+
         out
     }
 }

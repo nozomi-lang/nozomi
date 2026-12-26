@@ -12,6 +12,7 @@ fn main() {
         .filter(|p| p.extension().is_some_and(|e| e == "nz"))
         .collect();
     paths.sort();
+
     for path in paths {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let source = std::fs::read_to_string(&path).unwrap();

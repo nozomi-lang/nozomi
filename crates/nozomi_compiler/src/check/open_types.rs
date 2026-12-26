@@ -48,35 +48,45 @@ pub fn open_types(
     // A type that can be any type gets the name of a type parameter.
     let (mut names, mut letters, mut outer) = (HashMap::new(), Vec::new(), 0..0);
     let mut all = Vec::new();
+
     for o in open {
         if o.place == Place::Generics && o.span.start >= outer.end {
             (letters, outer) = (Vec::new(), o.span.clone());
         }
+
         let has_holes = holes.iter().any(|hole| hole.contains(&o.span.start));
+
         if has_holes {
             c.leave_open(&o.ty, &mut names);
         }
+
         let new = c.name_vars(&o.ty, &mut names, &mut letters);
+
         if o.is_main {
             // Its arguments are text if nothing else says what they are.
             names.values_mut().filter(|t| new.iter().any(|n| **t == con(n))).for_each(|t| *t = con("String"));
             continue;
         }
+
         let text = if o.place == Place::Generics {
             new.join(", ")
         } else {
             let ty = renamed(&c.subst_vars(&o.ty, &names), &|n| name(&o.span, n));
             // Nothing says whether it borrows its argument.
             let is_param = matches!(o.place, Place::Parameter | Place::Label);
+
             if has_holes && is_param && !matches!(ty, Ty::Fn(..)) && !is_number_like(&ty) {
                 all.push((o, "_".into()));
                 continue;
             }
+
             let written = o.written.as_ref().or_else(|| borrows.get(&o.span.start));
             c.show(&written.into_iter().fold(ty, |ty, written| c.with_borrows(ty, written)))
         };
+
         all.push((o, text));
     }
+
     all
 }
 
@@ -91,6 +101,7 @@ fn is_number_like(ty: &Ty) -> bool {
 
 fn renamed(ty: &Ty, name: &impl Fn(&str) -> Option<String>) -> Ty {
     let all = |types: &[Ty]| types.iter().map(|t| renamed(t, name)).collect();
+
     match ty {
         Ty::Con(n, items) => Ty::Con(name(n).unwrap_or_else(|| n.clone()), all(items)),
         Ty::Tuple(items) => Ty::Tuple(all(items)),
@@ -125,6 +136,7 @@ impl Checker<'_> {
         let promised = || self.promised.get(&(def as *const _)).map(|v| &v.ret);
         let next = || Some(Type::Option(Box::new(item()?.1.clone())));
         let written = def.ret.clone().or_else(next).or_else(|| promised().cloned());
+
         if let Some(open) = self.open.as_mut().and_then(|all| all.last_mut()) {
             open.written = written;
         }
@@ -134,6 +146,7 @@ impl Checker<'_> {
     /// what it borrows.
     pub(super) fn note_borrows_of(&mut self, value: &Expr) {
         let ExprKind::Closure { types, .. } = &value.kind else { return };
+
         if let Some(open) = self.open.as_mut().and_then(|all| all.last_mut()) {
             let params = types.iter().map(|t| t.clone().unwrap_or(Type::Infer)).collect();
             open.written = Some(Type::Fn { params, ret: Box::new(Type::Infer) });
@@ -146,14 +159,17 @@ impl Checker<'_> {
         let all = |types: Vec<Ty>, written: &[Type]| {
             types.into_iter().zip(written).map(|(t, w)| self.with_borrows(t, w)).collect()
         };
+
         match (ty, written) {
             (ty, Type::Ref { mutable, inner }) => {
                 let borrow = if *mutable { "&mut " } else { "&" };
                 let ty = self.with_borrows(ty, inner);
+
                 let inner = match ty {
                     Ty::Fn(..) => format!("({})", self.show(&ty)),
                     _ => crate::print::behind_borrow(self.show(&ty)),
                 };
+
                 con(&format!("{borrow}{inner}"))
             }
             (Ty::Con(n, items), Type::Path { args, .. }) if items.len() == args.len() => Ty::Con(n, all(items, args)),

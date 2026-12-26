@@ -53,6 +53,7 @@ pub(crate) fn walk<'a>(file: &'a File, typed: &'a Typed<'a>, show: impl Fn(&crat
     // What always runs or can be called from outside, and what each item uses.
     let mut used: Vec<String> = Vec::new();
     let mut items: HashMap<&str, (&Span, HashSet<String>)> = HashMap::new();
+
     for item in &file.items {
         match item {
             Stmt::Fns { fns, .. } => {
@@ -77,25 +78,31 @@ pub(crate) fn walk<'a>(file: &'a File, typed: &'a Typed<'a>, show: impl Fn(&crat
             _ => {}
         }
     }
+
     if items.contains_key("main") {
         used.push("main".into());
         used.extend(file.tests.iter().map(|t| t.name.clone()));
         used.extend(file.interfaces.iter().flat_map(|i| i.functions.iter().cloned()));
         let mut reached = HashSet::new();
+
         while let Some(name) = used.pop() {
             if let Some((_, uses)) = items.get(name.as_str()).filter(|_| reached.insert(name.clone())) {
                 used.extend(uses.iter().cloned());
             }
         }
+
         let left = items.iter().filter(|(name, _)| !reached.contains(**name) && !name.starts_with("Rust."));
+
         for (name, (span, _)) in left {
             let name = short_name(name);
+
             if !name.starts_with('_') && is_own(span) {
                 w.warn("unused-function", span, format!("nothing uses `{name}`")).help =
                     Some("remove it, or list it in the module's `.nzi` file".into());
             }
         }
     }
+
     w.out
 }
 
@@ -107,6 +114,7 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
 
     fn attributes(&mut self, statements: &[Stmt]) {
         let is_attribute = |s: &Stmt| matches!(s, Stmt::Decl { kind: "attribute", .. });
+
         for (i, s) in statements.iter().enumerate() {
             if let Stmt::Decl { kind: "attribute", span } = s {
                 let next = statements[i + 1..].iter().find(|s| !is_attribute(s));
@@ -120,25 +128,32 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
     fn scope(&mut self, f: impl FnOnce(&mut Self)) {
         self.scopes.push(Vec::new());
         f(self);
+
         for l in self.scopes.pop().unwrap_or_default() {
             if l.is_used || l.what == What::Fixed || l.name.starts_with('_') || is_made_up(&l.name) || l.name == "self"
             {
                 continue;
             }
+
             let name = &l.name;
+
             if l.what == What::Function {
                 self.warn("unused-function", &l.span, format!("nothing uses `{name}`")).help = Some("remove it".into());
                 continue;
             }
+
             let message = match l.is_changed {
                 true => format!("`{name}` gets a value, but nothing reads it"),
                 false => format!("nothing uses `{name}`"),
             };
+
             let w = self.warn("unused-variable", &l.span, message);
+
             if l.what == What::Field {
                 w.help = Some("leave it out, and end the pattern with `..`".into());
                 continue;
             }
+
             w.help = Some(format!("remove it, or call it `_{name}` if this is on purpose"));
             let is_alone = l.span.len() == name.len();
             w.fix = Fix::insert(Applies::Maybe, l.span.start, "_").filter(|_| is_alone);
@@ -178,6 +193,7 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
             PatKind::Struct { fields, .. } => fields.iter().for_each(|f| self.field(f, what)),
             PatKind::Slice { before, rest, after } => {
                 before.iter().chain(after).for_each(|i| self.pat(i, what, None));
+
                 if let Some(Some(name)) = rest {
                     self.bind(name, &p.span, What::Fixed, None);
                 }
@@ -185,6 +201,7 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
             // Every side has the same names.
             PatKind::Or(sides) => {
                 let known = self.scopes.last().map_or(0, Vec::len);
+
                 for side in sides {
                     self.scopes.last_mut().expect("a pattern is in a scope").truncate(known);
                     self.pat(side, what, None);
@@ -226,10 +243,12 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
         if matches!(f.body.kind, ExprKind::Todo) {
             return;
         }
+
         let types = match self.typed.fns.get(&(f as *const FnDef)) {
             Some(crate::check::Ty::Fn(ps, _)) => ps.iter().map(|p| (self.show)(&p.ty)).collect(),
             _ => Vec::new(),
         };
+
         let mut types = types.into_iter().skip(f.receiver.is_some() as usize);
         self.scope(|w| {
             for p in &f.params {
@@ -237,6 +256,7 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
                 w.pat(&p.pat, what, types.next());
                 p.default.iter().for_each(|d| w.expr(d));
             }
+
             w.expr(&f.body);
         });
     }
@@ -245,8 +265,10 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
 
     fn block(&mut self, statements: &[Stmt]) {
         self.attributes(statements);
+
         for (i, s) in statements.iter().enumerate() {
             self.stmt(s);
+
             if let Some(next) = statements.get(i + 1).filter(|_| never_ends(s)) {
                 let note = (span_of(s), "nothing after this runs".to_string());
                 self.warn("unreachable-code", &span_of(next), "this never runs").notes = vec![note];
@@ -264,9 +286,11 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
                 else_.iter().for_each(|e| self.expr(e));
                 let known = self.typed.exprs.get(&(value as *const Expr));
                 let ty = known.map(|t| (self.show)(t));
+
                 if let (PatKind::Bind { name, .. }, Some(ty)) = (&pat.kind, &ty) {
                     self.check_hidden(name, &pat.span, ty);
                 }
+
                 // Through `let count = &mut total` or a `MutexGuard`, a change
                 // is a use.
                 let is_own = matches!(pat.kind, PatKind::Bind { mutable: true, .. });
@@ -276,10 +300,12 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
             }
             Stmt::Fns { fns, .. } => {
                 fns.iter().for_each(|f| self.bind(&f.name, &f.span, What::Function, None));
+
                 for f in fns {
                     // A call of itself doesn't count.
                     let was_used = self.find(&f.name).is_some_and(|l| l.is_used);
                     self.function(f, false);
+
                     if let Some(l) = self.find(&f.name).filter(|_| fns.len() == 1) {
                         l.is_used = was_used;
                     }
@@ -291,12 +317,14 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
             }
             Stmt::Assign { target, value, .. } => {
                 self.expr(value);
+
                 if let ExprKind::Name(name) = &target.kind {
                     if let Some(l) = self.find(name).filter(|l| l.what == What::Variable(true)) {
                         l.is_changed = true;
                         return;
                     }
                 }
+
                 self.expr(target);
             }
             Stmt::For { pat, iter, body, .. } => {
@@ -376,6 +404,7 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
             }
             ExprKind::Try { expr, label } => {
                 self.expr(expr);
+
                 match label {
                     Some(TryLabel::Context(e) | TryLabel::Variant { payload: Some(e), .. }) => self.expr(e),
                     _ => {}
@@ -427,9 +456,11 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
     fn check_wildcard(&mut self, value: &Expr, arms: &[Arm]) {
         let Some(crate::check::Ty::Con(name, _)) = self.typed.exprs.get(&(value as *const Expr)) else { return };
         let (Some(def), Some(last)) = (self.enums.get(name.as_str()), arms.last()) else { return };
+
         if !matches!(last.pat.kind, PatKind::Wild) || last.guard.is_some() {
             return;
         }
+
         let mut named = Vec::new();
         arms.iter().for_each(|a| variants_in(&a.pat, &mut named));
         let left = def.variants.iter().filter(|v| !named.contains(&v.name.as_str()));
@@ -443,6 +474,7 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
         if left.is_empty() {
             return;
         }
+
         let w = self.warn("wildcard-match", &last.pat.span, format!("this also takes variants that don't exist yet"));
         w.help = Some("name what it is for, so that a new variant shows up here".into());
         w.fix = Fix::replace(Applies::Maybe, last.pat.span.clone(), left.join(" | "));
@@ -455,18 +487,22 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
             (ExprKind::Bool(c), _) => (b, *c),
             _ => return,
         };
+
         let is_same = match op {
             BinOp::Eq => constant,
             BinOp::Ne => !constant,
             _ => return,
         };
+
         let is_simple = matches!(value.kind, ExprKind::Name(_) | ExprKind::Field(..));
         let sides = [e.span.start..value.span.start, value.span.end..e.span.end];
+
         let new = match (is_same, is_simple) {
             (true, _) => ["", ""],
             (false, true) => ["!", ""],
             (false, false) => ["!(", ")"],
         };
+
         let edits = sides.into_iter().zip(new).filter(|(s, new)| !s.is_empty() || !new.is_empty());
         let edits = edits.map(|(span, new)| crate::fix::Edit { span, new: new.into(), from: None }).collect();
         let w = self.warn("bool-comparison", &e.span, format!("comparing with `{constant}` isn't needed"));
@@ -534,6 +570,7 @@ fn has_break(e: &Expr) -> bool {
         Stmt::Let { value, else_, .. } => has_break(value) || else_.as_ref().is_some_and(has_break),
         _ => false,
     };
+
     match &e.kind {
         ExprKind::Block(statements) => statements.iter().any(in_stmt),
         ExprKind::If { then, else_, .. } | ExprKind::IfLet { then, else_, .. } => {

@@ -29,6 +29,7 @@ fn doc_fixtures_parse_losslessly() {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let source = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("cannot read {name}: {e}"));
         let parsed = parse(&source);
+
         if KNOWN_FAILING.contains(&name.as_str()) {
             assert!(
                 !(parsed.errors.is_empty() && parsed.tree.to_text() == source),
@@ -36,6 +37,7 @@ fn doc_fixtures_parse_losslessly() {
             );
             continue;
         }
+
         assert!(parsed.errors.is_empty(), "{name}: parse errors:\n{source}\n{:?}", parsed.errors);
         assert_eq!(parsed.tree.to_text(), source, "{name}: tree is not lossless");
         let root = parsed.tree.root;

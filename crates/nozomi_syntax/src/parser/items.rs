@@ -11,46 +11,57 @@ use crate::tree::NodeKind;
 impl Parser<'_> {
     pub(super) fn deriving(&mut self) -> PResult<Vec<String>> {
         let mut out = Vec::new();
+
         if self.at_ident_text("deriving") {
             self.bump();
+
             loop {
                 let mut name = self.ident()?;
+
                 while self.at_p(Punct::Dot) && self.peek().touches {
                     self.bump();
                     name.push('.');
                     name.push_str(&self.ident()?);
                 }
+
                 out.push(name);
+
                 if !self.eat_p(Punct::Comma) {
                     break;
                 }
             }
         }
+
         Ok(out)
     }
 
     pub(super) fn generic_names(&mut self) -> PResult<Vec<String>> {
         let start = self.peek().span.start;
         let params = self.generic_params()?;
+
         if let Some(b) = params.iter().find(|b| !b.traits.is_empty()) {
             let span = start..self.peek().span.start;
             self.error(span, format!("a type has no bounds: write `{}: {}` on its `impl`", b.param, b.traits[0]));
         }
+
         Ok(params.into_iter().map(|b| b.param).collect())
     }
 
     /// `<T: Shape + Eq, U, const N: usize>`: names and bounds.
     pub(super) fn generic_params(&mut self) -> PResult<Vec<Bound>> {
         let mut out = Vec::new();
+
         if !self.at_p(Punct::Lt) {
             return Ok(out);
         }
+
         self.flat_node(NodeKind::Generics, |p| p.generic_params_inner(&mut out))?;
         Ok(out)
     }
 
     pub(super) fn generic_params_inner(&mut self, out: &mut Vec<Bound>) -> PResult<()> {
         self.bump();
+
         loop {
             match self.kind() {
                 K::P(Punct::Gt) => {
@@ -64,9 +75,11 @@ impl Parser<'_> {
                 K::Kw(Keyword::Const) => {
                     self.bump();
                     let param = self.ident()?;
+
                     if self.eat_p(Punct::Colon) {
                         self.ty_atom()?;
                     }
+
                     out.push(Bound { param, traits: Vec::new(), items: Vec::new() });
                 }
                 K::Ident => {
@@ -79,6 +92,7 @@ impl Parser<'_> {
                 }
             }
         }
+
         Ok(())
     }
 
@@ -86,9 +100,11 @@ impl Parser<'_> {
     /// end of the line: the traits, and the types they are given.
     pub(super) fn trait_list(&mut self) -> PResult<(Vec<String>, Vec<(String, Type)>)> {
         let (mut traits, mut items, mut depth, mut is_new) = (Vec::<String>::new(), Vec::new(), 0, true);
+
         if !self.eat_p(Punct::Colon) {
             return Ok((traits, items));
         }
+
         loop {
             match self.kind() {
                 K::P(Punct::Lt) => depth += 1,
@@ -103,17 +119,21 @@ impl Parser<'_> {
                 K::P(Punct::Plus) if depth == 0 => is_new = true,
                 K::Ident if depth == 0 => {
                     let name = self.text().to_string();
+
                     match traits.last_mut() {
                         Some(last) if !is_new => *last = format!("{last}.{name}"),
                         _ => traits.push(name),
                     }
+
                     is_new = false;
                 }
                 K::Eof | K::Newline | K::Indent => break,
                 _ => {}
             }
+
             self.bump();
         }
+
         Ok((traits, items))
     }
 
@@ -126,9 +146,11 @@ impl Parser<'_> {
         let has_type = self.eat_p(Punct::Assign);
         // `distinct` is a word only here.
         let is_distinct = has_type && self.at_ident_text("distinct");
+
         if is_distinct {
             self.bump();
         }
+
         let ty = if has_type { Some(self.node(NodeKind::Type, |p| p.ty())?) } else { None };
         Ok(Stmt::Type(TypeItem { name, generics, bounds, is_distinct, ty, span: self.span_from(start) }))
     }
@@ -137,14 +159,18 @@ impl Parser<'_> {
     pub(super) fn val_or_skip(&mut self, start: usize, default: bool) -> Stmt {
         let (pos, errors, steps) = (self.pos, self.errors.len(), self.steps.len());
         let line = self.val_line(start, default);
+
         while self.type_lines > 0 && line.is_ok() {
             self.type_lines -= 1;
             self.skip_newlines();
+
             if self.kind() == K::Dedent {
                 self.bump();
             }
         }
+
         self.type_lines = 0;
+
         match line {
             Ok(v) if self.at_line_end() => Stmt::Val(v),
             _ => {
@@ -164,6 +190,7 @@ impl Parser<'_> {
         self.expect_p(Punct::Colon)?;
         let mut receiver = None;
         let first = self.peek_at(0).span.start;
+
         if self.at_p(Punct::Amp) && self.peek_at(1).kind == K::Ident && self.text_of(self.peek_at(1)) == "self" {
             self.node(NodeKind::TypeRef, |p| (p.bump(), p.bump()));
             receiver = Some(Receiver::Ref);
@@ -178,13 +205,17 @@ impl Parser<'_> {
             self.bump();
             receiver = Some(Receiver::Value);
         }
+
         let mut listed_self = None;
+
         if receiver.is_some() {
             let fields = if self.at_p(Punct::LBrace) { Some(self.fields_of_self()?) } else { None };
             listed_self = Some(ListedSelf { fields, span: self.span_from(first) });
             self.arrow()?;
         }
+
         let mut params = Vec::new();
+
         loop {
             let (label, ty, default_value) = if self.at_p(Punct::Tilde) {
                 self.node(NodeKind::LabeledParam, |p| {
@@ -198,14 +229,17 @@ impl Parser<'_> {
             } else {
                 (None, self.ty_atom()?, None)
             };
+
             if self.at_p(Punct::Arrow) {
                 self.arrow()?;
                 params.push(ValParam { label, ty, default: default_value });
                 continue;
             }
+
             if label.is_some() {
                 return Err(());
             }
+
             return Ok(ValDef {
                 is_unsafe: false,
                 name,
@@ -225,9 +259,11 @@ impl Parser<'_> {
     fn fields_of_self(&mut self) -> PResult<Vec<String>> {
         self.expect_p(Punct::LBrace)?;
         let mut fields = vec![self.ident()?];
+
         while self.eat_p(Punct::Comma) && !self.at_p(Punct::RBrace) {
             fields.push(self.ident()?);
         }
+
         self.expect_p(Punct::RBrace)?;
         Ok(fields)
     }
@@ -235,41 +271,51 @@ impl Parser<'_> {
     /// The `->` of a type, a node of its own.
     pub(super) fn arrow(&mut self) -> PResult<()> {
         self.node(NodeKind::TypeArrow, |p| p.expect_p(Punct::Arrow))?;
+
         // A type may go on under the line that ends in `->`.
         while self.kind() == K::Indent || (self.type_lines > 0 && self.kind() == K::Newline) {
             self.type_lines += usize::from(self.kind() == K::Indent);
             self.bump();
         }
+
         Ok(())
     }
 
     fn docs(&self, at: usize, attributes: &mut Vec<Attribute>) {
         let start = attributes.len();
         let mut end = self.src[..at].trim_end_matches([' ', '\t']).len();
+
         while let Some(before) = self.src[..end].strip_suffix('\n') {
             let line = before.rsplit('\n').next().unwrap_or_default();
             let text = line.trim_start();
+
             if !text.starts_with("///") {
                 break;
             }
+
             let at = before.len() - text.len();
             attributes.push(Attribute { member: String::new(), is_doc: true, span: at..before.len() });
             end = before.len() - line.len();
         }
+
         attributes[start..].reverse();
     }
 
     pub(super) fn type_attributes(&self, out: &mut Vec<Stmt>, attributes: &mut Vec<Attribute>) {
         let mut above = Vec::new();
+
         while let Some(Stmt::Decl { kind: "attribute", span }) = out.last() {
             let text = &self.src[span.clone()];
+
             if text.starts_with("#[expect(") || text == "#[test]" {
                 break;
             }
+
             above.push(Attribute { member: String::new(), is_doc: false, span: span.clone() });
             self.docs(span.start, &mut above);
             out.pop();
         }
+
         above.sort_by_key(|a| a.span.start);
         above.append(attributes);
         *attributes = above;
@@ -278,15 +324,19 @@ impl Parser<'_> {
     fn member_attributes(&mut self, attributes: &mut Vec<Attribute>) -> PResult<()> {
         loop {
             self.docs(self.peek().span.start, attributes);
+
             if !self.at_p(Punct::Hash) {
                 return Ok(());
             }
+
             let start = self.peek().span.start;
             self.flat_node(NodeKind::Attribute, |p| p.skip_brackets_after_hash());
             attributes.push(Attribute { member: String::new(), is_doc: false, span: self.span_from(start) });
+
             if !self.peek().first_on_line && !self.at_line_end() {
                 return self.error_here("put each attribute on its own line");
             }
+
             self.skip_newlines();
         }
     }
@@ -304,9 +354,11 @@ impl Parser<'_> {
             p.member_attributes(&mut attributes)?;
             p.node(NodeKind::Field, |p| {
                 let fname = p.ident()?;
+
                 for a in &mut attributes[first..] {
                     a.member = fname.clone();
                 }
+
                 p.expect_p(Punct::Colon)?;
                 fields.push((fname, p.ty()?));
                 Ok(())
@@ -337,33 +389,42 @@ impl Parser<'_> {
             p.flat_node(NodeKind::EnumVariant, |p| {
                 p.expect_p(Punct::Pipe)?;
                 let vname = p.ident()?;
+
                 for a in &mut attributes[first..] {
                     a.member = vname.clone();
                 }
+
                 let payload = if p.at_p(Punct::LBrace) {
                     VariantPayload::Record(p.record_field_types(&vname, &mut attributes)?)
                 } else {
                     let (mut tys, mut commas, start) = (Vec::new(), Vec::new(), p.peek().span.start);
+
                     while !p.at_line_end() && !p.at_ident_text("from") {
                         tys.push(p.ty_atom()?);
+
                         if p.at_p(Punct::Comma) {
                             commas.push((p.bump().span, String::new()));
                         }
                     }
+
                     if !commas.is_empty() {
                         let message = "the types of a variant have no commas between them";
                         p.mistake(p.span_from(start), message, "write `| Rect f64 f64`", commas);
                     }
+
                     if tys.is_empty() {
                         VariantPayload::None
                     } else {
                         VariantPayload::Tuple(tys)
                     }
                 };
+
                 let from = p.at_ident_text("from");
+
                 if from {
                     p.bump();
                 }
+
                 variants.push(VariantDef { name: vname, payload, from });
                 Ok(())
             })
@@ -376,9 +437,11 @@ impl Parser<'_> {
         if self.kind() != K::Indent {
             return;
         }
+
         self.bump();
         self.node(NodeKind::Block, |p| loop {
             p.skip_newlines();
+
             match p.kind() {
                 K::Dedent => {
                     p.bump();
@@ -387,11 +450,14 @@ impl Parser<'_> {
                 K::Eof => break,
                 _ => {}
             }
+
             let r = line(p);
+
             if r.is_err() || !p.at_line_end() {
                 if r.is_ok() {
                     let _ = p.error_here(format!("expected the end of the {what}"));
                 }
+
                 p.skip_line();
             }
         });
@@ -400,20 +466,25 @@ impl Parser<'_> {
     fn record_field_types(&mut self, variant: &str, attributes: &mut Vec<Attribute>) -> PResult<Vec<(String, Type)>> {
         self.expect_p(Punct::LBrace)?;
         let mut out = Vec::new();
+
         while !self.at_p(Punct::RBrace) {
             let first = attributes.len();
             self.member_attributes(attributes)?;
             let name = self.ident()?;
+
             for a in &mut attributes[first..] {
                 a.member = format!("{variant}.{name}");
             }
+
             self.expect_p(Punct::Colon)?;
             let ty = self.ty()?;
             out.push((name, ty));
+
             if !self.eat_p(Punct::Comma) {
                 break;
             }
         }
+
         self.expect_p(Punct::RBrace)?;
         Ok(out)
     }
@@ -442,12 +513,15 @@ impl Parser<'_> {
         self.generic_names()?;
         let at = self.peek().span.clone();
         let (supers, given) = self.trait_list()?;
+
         if !given.is_empty() {
             self.error(at.start..self.peek().span.start, "a trait can't give a type to a trait it builds on yet");
         }
+
         while !self.at_line_end() && self.kind() != K::Indent {
             self.bump();
         }
+
         let items = self.item_block();
         Ok(Stmt::Trait(TraitDef { name, supers, items, span: self.span_from(start) }))
     }
@@ -464,9 +538,11 @@ impl Parser<'_> {
     pub(super) fn let_statement(&mut self) -> PResult<Stmt> {
         let word = |n: usize| self.peek_at(n).kind;
         let mut name = 1;
+
         while matches!(word(name), K::Kw(Keyword::Async | Keyword::Rec)) {
             name += 1;
         }
+
         let is_fn = word(name - 1) == K::Kw(Keyword::Rec) || self.function_ahead(name);
         self.node(if is_fn { NodeKind::Def } else { NodeKind::LetStmt }, |p| p.let_inner(is_fn))
     }
@@ -477,13 +553,16 @@ impl Parser<'_> {
         let word = self.peek().span.clone();
         let is_async = self.eat_kw(Keyword::Async);
         let rec = self.eat_kw(Keyword::Rec);
+
         if is_async && !is_fn {
             let end = self.peek().span.start;
             let help = "a value is made at once: `let page = await fetch url`";
             self.mistake(word.clone(), "only a function can be `async`", help, vec![(word.start..end, String::new())]);
         }
+
         let stmt = if is_fn {
             let mut fns = vec![self.fn_def(start, is_async)?];
+
             while self.newline_then(|k, _| k == K::Kw(Keyword::And)) {
                 self.skip_newlines();
                 let s = self.peek().span.start;
@@ -493,11 +572,13 @@ impl Parser<'_> {
                     p.fn_def(s, is_async)
                 })?);
             }
+
             Stmt::Fns { rec, fns }
         } else {
             let from = self.peek().span.start;
             let mutable = self.eat_kw(Keyword::Mut);
             let mut pat = self.node(NodeKind::Pattern, |p| p.pattern())?;
+
             if mutable {
                 let PatKind::Bind { mutable, .. } = &mut pat.kind else {
                     self.error(pat.span, "`mut` goes before a single name");
@@ -506,33 +587,41 @@ impl Parser<'_> {
                 *mutable = true;
                 pat.span.start = from;
             }
+
             let ty = self.annotation()?;
             self.expect_p(Punct::Assign)?;
             // `let Ok x = try f y else fail …`: a pattern that can fail
             // claims the `else`.
             let taken = self.else_taken || can_fail(&pat);
             let value = self.with_else_taken(taken, |p| p.expr_or_block())?;
+
             let else_ = if !self.else_taken && self.eat_kw(Keyword::Else) {
                 Some(keep_next(self.expr_or_block()?))
             } else {
                 None
             };
+
             Stmt::Let { pat, ty, value, else_, span: self.span_from(start) }
         };
+
         // `let … in` and its body: the binding's scope ends with the body.
         if self.eat_kw(Keyword::In) {
             if self.kind() != K::Indent && self.at_line_end() {
                 self.node(NodeKind::InBody, |_| ());
                 return Ok(stmt);
             }
+
             let body = self.node(NodeKind::InBody, |p| p.expr_or_block())?;
             let mut stmts = vec![stmt];
+
             match body.kind {
                 ExprKind::Block(more) => stmts.extend(more),
                 _ => stmts.push(Stmt::Expr(body)),
             }
+
             return Ok(Stmt::Expr(Expr { kind: ExprKind::Block(stmts), span: self.span_from(start) }));
         }
+
         Ok(stmt)
     }
 
@@ -541,6 +630,7 @@ impl Parser<'_> {
         if !self.eat_p(Punct::Colon) {
             return Ok(None);
         }
+
         self.node(NodeKind::TypeAnnot, |p| p.ty()).map(Some)
     }
 
@@ -548,13 +638,17 @@ impl Parser<'_> {
     /// name followed by parameters (not `=` or `:`) is one.
     pub(super) fn function_ahead(&self, n: usize) -> bool {
         let t = self.peek_at(n);
+
         if t.kind != K::Ident {
             return false;
         }
+
         let name = self.text_of(t);
+
         if is_upper(name) || name == "_" {
             return false;
         }
+
         let next = self.peek_at(n + 1);
         !matches!(next.kind, K::P(Punct::Assign) | K::P(Punct::Colon))
             && !(next.kind == K::P(Punct::Lt) && !next.touches)
@@ -581,12 +675,15 @@ impl Parser<'_> {
             bounds,
             listed_self: None,
         };
+
         loop {
             let at = usize::from(self.at_p(Punct::Amp)) + usize::from(self.peek_at(1).kind == K::Kw(Keyword::Mut));
             let is_self = self.peek_at(at).kind == K::Ident && self.text_of(self.peek_at(at)) == "self";
+
             if is_self && (def.receiver.is_some() || !def.params.is_empty()) {
                 self.error_here("`self` comes before the other parameters")?;
             }
+
             match self.kind() {
                 K::P(Punct::Assign | Punct::Colon) => break,
                 K::P(Punct::Amp) => self.node(NodeKind::Receiver, |p| p.borrowed_param(&mut def))?,
@@ -607,6 +704,7 @@ impl Parser<'_> {
                 _ => self.error_here("expected a parameter or `=`")?,
             }
         }
+
         def.ret = self.annotation()?;
         self.expect_p(Punct::Assign)?;
         def.body = self.node(NodeKind::DefBody, |p| p.expr_or_block())?;
@@ -618,6 +716,7 @@ impl Parser<'_> {
     pub(super) fn borrowed_param(&mut self, def: &mut FnDef) -> PResult<()> {
         self.bump();
         let mutable = self.eat_kw(Keyword::Mut);
+
         if self.at_ident_text("self") {
             self.bump();
             def.receiver = Some(if mutable { Receiver::RefMut } else { Receiver::Ref });
@@ -625,6 +724,7 @@ impl Parser<'_> {
             let pat = self.pattern_atom()?;
             def.params.push(Param { pat, label: None, default: None, ty: None });
         }
+
         Ok(())
     }
 
@@ -637,12 +737,14 @@ impl Parser<'_> {
         let mut span = self.peek().span.clone();
         let label = self.ident()?;
         let (mut ty, mut default) = (None, None);
+
         if grouped {
             ty = if self.eat_p(Punct::Colon) { Some(self.ty()?) } else { None };
             default = if self.eat_p(Punct::Assign) { Some(self.expr()?) } else { None };
             self.expect_p(Punct::RParen)?;
             span = self.span_from(start);
         }
+
         let pat = Pat { kind: PatKind::Bind { name: label.clone(), mutable: false }, span };
         def.params.push(Param { pat, label: Some(label), default, ty });
         Ok(())
@@ -654,6 +756,7 @@ impl Parser<'_> {
             Some((pat, ty)) => def.params.push(Param { pat, label: None, default: None, ty }),
             None => def.unit_param = true,
         }
+
         Ok(())
     }
 
@@ -664,17 +767,22 @@ impl Parser<'_> {
         if self.eat_p(Punct::RParen) {
             return Ok(None);
         }
+
         let mut pat = self.pattern()?;
         let mut ty = None;
+
         if self.eat_p(Punct::Colon) {
             ty = Some(self.ty()?);
         } else if self.at_p(Punct::Comma) {
             let mut items = vec![pat];
+
             while self.eat_p(Punct::Comma) && !self.at_p(Punct::RParen) {
                 items.push(self.pattern()?);
             }
+
             pat = Pat { kind: PatKind::Tuple(items), span: start..self.peek().span.end };
         }
+
         self.expect_p(Punct::RParen)?;
         Ok(Some((pat, ty)))
     }

@@ -99,13 +99,16 @@ fn has_own_from(items: &[Stmt], of: &str) -> bool {
 /// A type with an order can be compared with `==` too.
 pub(super) fn order_includes_equality(items: &mut [Stmt]) {
     let by_hand = impls_of(items);
+
     for item in items {
         let (name, deriving) = match item {
             Stmt::Struct(s) => (&s.name, &mut s.deriving),
             Stmt::Enum(e) => (&e.name, &mut e.deriving),
             _ => continue,
         };
+
         let has = |tr: &str| deriving.iter().any(|d| d == tr);
+
         if has("Ord") && !has("Eq") && !is_by_hand(&by_hand, name, "Eq") {
             deriving.push("Eq".into());
         }
@@ -127,11 +130,13 @@ fn is_by_hand(impls: &[(String, String)], ty: &str, tr: &str) -> bool {
 pub(super) fn take_over_traits(items: &mut [Stmt]) {
     let mut found = HashMap::new();
     let by_hand = impls_of(items);
+
     for s in wrappers(items) {
         let own = |tr: &str| is_by_hand(&by_hand, &s.name, tr);
         let traits = TAKEN_OVER.iter().filter(|tr| !own(tr) && has(items, &s.fields[0].1, &s.generics, tr, 0));
         found.insert(s.name.clone(), traits.map(|t| t.to_string()).collect::<Vec<_>>());
     }
+
     for item in items {
         if let Stmt::Struct(s) = item {
             if s.is_distinct {
@@ -147,19 +152,24 @@ fn has(items: &[Stmt], ty: &Type, generics: &[String], tr: &str, depth: usize) -
     if depth > 50 {
         return false;
     }
+
     let all = |tys: &[Type]| tys.iter().all(|t| has(items, t, generics, tr, depth + 1));
+
     match ty {
         Type::Option(inner) => has(items, inner, generics, tr, depth + 1),
         Type::Tuple(tys) => all(tys),
         Type::Array { elem, .. } => tr != "Copy" && has(items, elem, generics, tr, depth + 1),
         Type::Path { segments, args } => {
             let name = segments.join(".");
+
             if generics.contains(&name) || INTS.contains(&name.as_str()) || matches!(name.as_str(), "bool" | "char") {
                 return true;
             }
+
             if FLOATS.contains(&name.as_str()) || crate::lanes::lanes(&name).is_some() {
                 return matches!(tr, "Copy" | "Clone" | "Debug");
             }
+
             match name.as_str() {
                 "String" => tr != "Copy",
                 "Vector" => tr != "Copy" && all(args),
@@ -192,6 +202,7 @@ impl Linker {
     pub(super) fn add_impls(&mut self, items: &mut Vec<Stmt>) {
         let mut text = String::new();
         let by_hand = impls_of(items);
+
         for i in items.iter() {
             let Stmt::Impl(ImplDef { trait_name: Some(tr), ty, bounds, .. }) = i else { continue };
             let last = crate::eval::type_last_name;
@@ -201,9 +212,11 @@ impl Linker {
                 Stmt::Enum(e) => e.name == name && e.deriving.iter().any(|d| d == "Eq"),
                 _ => false,
             };
+
             if is_by_hand(&by_hand, &name, "Eq") || items.iter().any(derives) {
                 continue;
             }
+
             let bounds: Vec<String> = bounds.iter().map(|b| format!("{}: {}", b.param, traits_of(b))).collect();
             let bounds = if bounds.is_empty() { String::new() } else { format!("<{}>", bounds.join(", ")) };
             text.push_str(&format!(
@@ -211,19 +224,24 @@ impl Linker {
                 crate::print::ty(ty)
             ));
         }
+
         for item in items.iter() {
             let Stmt::Struct(s) = item else { continue };
+
             if s.deriving.iter().any(|d| d == "Default") {
                 text.push_str(&default_impl(s));
             }
         }
+
         for s in wrappers(items) {
             if has_own_from(items, &s.name) {
                 continue;
             }
+
             let of = if s.generics.is_empty() { String::new() } else { format!("<{}>", s.generics.join(", ")) };
             text.push_str(&format!("impl {}{of}\n  let from value = Self {{ value }}\n", s.name));
         }
+
         if !text.is_empty() {
             let start = self.sources.add("std/written_for_types.nz".into(), &text);
             let part = start..start + text.len();
@@ -250,11 +268,13 @@ impl Linker {
     pub(super) fn meaning(&mut self, full: &str) -> Option<(Vec<String>, Type)> {
         let Alias { generics, mut ty, span, module } = self.aliases.get(full)?.clone();
         let Some(module) = module else { return Some((generics, ty)) };
+
         if self.inside_aliases.iter().any(|a| a == full) {
             let message = format!("`{}` stands for itself", short_name(full));
             self.error("unknown-type", &span, message, Some("write the type it should be".into()));
             return Some((generics, Type::Infer));
         }
+
         self.inside_aliases.push(full.to_string());
         // Its type is written with the names of its own file.
         let around = (self.at, std::mem::take(&mut self.uses), std::mem::take(&mut self.unused));
@@ -290,6 +310,7 @@ pub(super) fn fill_in(ty: &mut Type, generics: &[String], args: &[Type]) {
                     return;
                 }
             }
+
             own.iter_mut().for_each(|t| fill_in(t, generics, args));
         }
         Type::Ref { inner, .. } | Type::Ptr { inner, .. } | Type::Slice(inner) | Type::Option(inner) => {

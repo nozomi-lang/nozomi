@@ -21,6 +21,7 @@ static OUT: Mutex<Out> = Mutex::new(Out { text: std::string::String::new(), term
 fn flush_out(o: &mut Out) {
     let ok = std::io::stdout().write_all(o.text.as_bytes()).and_then(|_| std::io::stdout().flush());
     o.text.clear();
+
     if ok.is_err() {
         std::process::exit(1);
     }
@@ -35,6 +36,7 @@ pub fn print(mut text: String) {
     text.push('\n');
     let o = &mut *OUT.lock().unwrap();
     o.text.push_str(&text);
+
     if o.text.len() > 1 << 16 || *o.terminal.get_or_insert_with(|| cfg!(miri) || std::io::stdout().is_terminal()) {
         flush_out(o);
     }
@@ -61,10 +63,12 @@ pub fn trap(message: &str, at: &str) -> ! {
 #[inline(never)]
 pub fn not_true(what: &str, sides: Option<[&dyn Show; 2]>, at: &str) -> ! {
     let mut shown = String::new();
+
     for (name, x) in ["\n  left:  ", "\n  right: "].iter().zip(sides.iter().flatten()) {
         shown.push_str(name);
         x.debug(&mut shown);
     }
+
     trap(&format!("this isn't true: `{what}`{}", &*shown), at)
 }
 pub fn fail(e: &impl Show) -> ! {
@@ -81,6 +85,7 @@ pub fn start(main: impl FnOnce() + Send + 'static) {
         main();
         flush();
     });
+
     if t.expect("cannot start the program's thread").join().is_err() {
         std::process::exit(101);
     }
@@ -103,6 +108,7 @@ impl Args {
             std::process::exit(2)
         });
         _ = GIVEN.set(all.clone());
+
         let given = match arguments::read(spec, if spec.is_empty() { vec![] } else { all }) {
             Ok(given) => given,
             Err(message) => {
@@ -110,12 +116,14 @@ impl Args {
                 std::process::exit(2)
             }
         };
+
         Args { spec, positional: given.positional.into_iter(), flags: given.flags }
     }
     fn stop(&self, message: &str) -> ! {
         if !message.is_empty() {
             eprintln!("{message}");
         }
+
         eprintln!("{}", arguments::usage(self.spec));
         std::process::exit(2)
     }
@@ -198,6 +206,7 @@ fn overflow(op: &str, ty: &str, at: &str) -> ! {
         "+" | "-" | "*" => format!("; `{op}%` wraps"),
         _ => format!(""),
     };
+
     trap(&format!("integer overflow in `{op}` on `{ty}` (it traps, always{wraps})"), at)
 }
 macro_rules! checked { ($a:expr, $f:ident, $b:expr, $op:literal, $t:ty, $at:expr) => {
@@ -418,6 +427,7 @@ impl<T: Int> Range<T> {
             Some(end) => end,
             None => trap("this range ends past the largest value of its type", at),
         };
+
         Range { start, end }
     }
     pub fn iter(self) -> impl DoubleEndedIterator<Item = T> {
@@ -457,6 +467,7 @@ pub trait RustName {
 impl<T: ?Sized> RustName for &Rusty<'_, T> {}
 pub fn payload(x: &impl Show, out: &mut String) {
     out.push(' ');
+
     if x.compound() {
         out.push('(');
         x.debug(out);
@@ -513,12 +524,14 @@ impl<T: Show> Show for Vector<T> {
 /// What `{:?}` shows of a `Map`.
 pub fn show_map<'a, K: Show + 'a, V: Show + 'a>(entries: impl Iterator<Item = (&'a K, &'a V)>, out: &mut String) {
     out.push('{');
+
     for (i, (k, v)) in entries.enumerate() {
         if i > 0 { out.push_str(", ") }
         k.debug(out);
         out.push_str(": ");
         v.debug(out);
     }
+
     out.push('}')
 }
 impl<T: AtomicValue + Show> Show for Atomic<T> {
@@ -553,6 +566,7 @@ pub fn pad(out: &mut String, align: char, width: usize, body: impl FnOnce(&mut S
     let mut s = String::new();
     body(&mut s);
     let gap = width.saturating_sub(s.chars().count());
+
     if align == '0' {
         let sign = s.starts_with("-") as usize;
         out.push_str(&s[..sign]);
@@ -560,6 +574,7 @@ pub fn pad(out: &mut String, align: char, width: usize, body: impl FnOnce(&mut S
         out.push_str(&s[sign..]);
         return;
     }
+
     let left = match align { '<' => 0, '>' => gap, _ => gap / 2 };
     (0..left).for_each(|_| out.push(' '));
     out.push_str(&s);
@@ -584,11 +599,13 @@ pub fn places(end: usize, gaps: usize, gone: &[u64]) -> impl Iterator<Item = usi
 pub unsafe fn together<T>(start: *mut T, size: usize, end: usize, gaps: usize, gone: Vector<u64>) -> Items<T> {
     let mut items: Vector<T> = Vector::default();
     (items.f_block.f_start, items.f_block.f_size) = (start_of(start), size);
+
     for i in places(end, gaps, &gone) {
         // SAFETY: the entry is there, and it stays or moves into a gap.
         unsafe { start.add(items.f_count).copy_from(start.add(i), 1) }
         items.f_count += 1;
     }
+
     items.into_iter()
 }
 /// The entries of a Map that has borrows in it, as `Borrows` is for a Vector:
@@ -825,12 +842,14 @@ fn part(text: &String, start: usize, end: usize) -> Lent<'_, String> {
 pub fn decimal(out: &mut String, mut n: u32) {
     let mut digits = [0; 10];
     let mut at = digits.len();
+
     loop {
         at -= 1;
         digits[at] = b'0' + (n % 10) as u8;
         n /= 10;
         if n == 0 { break }
     }
+
     out.push_str(std::str::from_utf8(&digits[at..]).unwrap())
 }
 
@@ -1126,10 +1145,12 @@ impl<A: Iterator, B: Iterator> Iterator for InTurn<A, B> {
 pub fn steps_last<T>(it: impl Iterator<Item = T>) -> Option<T> { it.last() }
 pub fn items_join<T: Show>(it: impl Iterator<Item = T>, sep: &String) -> String {
     let mut s = String::new();
+
     for (i, x) in it.enumerate() {
         if i > 0 { s.push_str(sep) }
         x.display(&mut s);
     }
+
     s
 }
 pub fn items_find<T>(mut it: impl Iterator<Item = T>, f: impl FnMut(&T) -> bool) -> Option<T> { it.find(f) }
@@ -1189,10 +1210,12 @@ pub fn resize<T>(p: *mut T, old: usize, count: usize) -> *mut T {
     let layout = |n| std::alloc::Layout::array::<T>(n).unwrap_or_else(|_| trap("this is too much memory", "resize"));
     let (before, after) = (layout(old), layout(count));
     if before.size() == 0 { return alloc(count) }
+
     if after.size() == 0 {
         free(p, old);
         return std::ptr::dangling_mut();
     }
+
     // SAFETY: the caller got `p` from `alloc` with `old`, and neither size is 0.
     let p = unsafe { std::alloc::realloc(p.cast(), before, after.size()) };
     if p.is_null() { std::alloc::handle_alloc_error(after) }
@@ -1224,6 +1247,7 @@ unsafe fn copy_few(to: *mut u8, from: *const u8, count: usize) {
     #[inline(always)]
     unsafe fn both_ends<const N: usize>(to: *mut u8, from: *const u8, count: usize) {
         type Bytes<const N: usize> = [std::mem::MaybeUninit<u8>; N];
+
         unsafe {
             let first = from.cast::<Bytes<N>>().read();
             let last = from.add(count - N).cast::<Bytes<N>>().read();
@@ -1231,6 +1255,7 @@ unsafe fn copy_few(to: *mut u8, from: *const u8, count: usize) {
             to.add(count - N).cast::<Bytes<N>>().write(last);
         }
     }
+
     unsafe {
         match count {
             8.. => both_ends::<8>(to, from, count),
@@ -1256,6 +1281,7 @@ pub fn io_read_all() -> String {
 pub fn io_read_line() -> Option<String> {
     flush();
     let mut line = std::string::String::new();
+
     match std::io::stdin().read_line(&mut line) {
         Ok(0) => None,
         Ok(_) => {
@@ -1354,11 +1380,13 @@ impl std::hash::Hasher for Folded {
         let n = bytes.len();
         let eight = |i: usize| u64::from_le_bytes(bytes[i..i + 8].try_into().unwrap());
         let mixed = self.0.rotate_left(32) ^ 0x9E37_79B9_7F4A_7C15 ^ n as u64;
+
         if n < 8 {
             let mut all = [0; 8];
             all[..n].copy_from_slice(bytes);
             return self.words(u64::from_le_bytes(all), mixed);
         }
+
         let last = n.saturating_sub(16);
         for i in (0..last).step_by(16) { self.words(eight(i), eight(i + 8) ^ mixed) }
         self.words(eight(last), eight(n - 8) ^ mixed);

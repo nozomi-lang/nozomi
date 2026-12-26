@@ -1,6 +1,9 @@
 # Homebrew tap formula
 
-`nozomi.rb` is the Homebrew formula for installing prebuilt `nozomi` binaries via:
+Nothing here works yet: there are no releases. Until then, build Nozomi from source, as the
+[README](../../README.md#install) says.
+
+`nozomi.rb` is the Homebrew formula that will install prebuilt `nozomi` binaries via:
 
 ```sh
 brew install nozomi-lang/tap/nozomi

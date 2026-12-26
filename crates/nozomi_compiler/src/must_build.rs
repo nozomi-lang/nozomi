@@ -14,6 +14,7 @@ pub fn must_build(file: &File) -> bool {
     // The types whose values the interpreter shares instead of copying.
     let mut lends: HashSet<&str> = HashSet::new();
     let mut shared: HashSet<&str> = HashSet::from(["Vector", "Map", "String"]);
+
     for item in &file.items {
         if let Stmt::Struct(s) = item {
             if !s.deriving.iter().any(|d| d == "Copy") {
@@ -21,28 +22,34 @@ pub fn must_build(file: &File) -> bool {
             }
         }
     }
+
     // A method of the library that gives a `&mut` to a value of the program.
     let library_fns = file.items.iter().filter_map(|item| match item {
         Stmt::Impl(d) if is_library(&d.span) => Some(&d.items),
         _ => None,
     });
+
     for item in library_fns.flatten() {
         let Stmt::Fns { fns, .. } = item else { continue };
         lends.extend(
             fns.iter().filter(|f| f.ret.as_ref().is_some_and(|t| lends_a_copy(t, &shared))).map(|f| f.name.as_str()),
         );
     }
+
     let uses_one = |item: &Stmt| {
         let (mut names, mut members) = (Vec::new(), Vec::new());
         refs_stmt(item, &mut names, &mut members);
         members.iter().any(|m| lends.contains(m.as_str()))
     };
+
     if file.items.iter().filter(|i| !is_library(&crate::link::stmt_span(i))).any(uses_one) {
         return true;
     }
+
     if file.items.iter().any(asks_type_parameter) {
         return true;
     }
+
     file.items.iter().any(|item| match item {
         Stmt::Impl(d) if !is_library(&d.span) => {
             // The interpreter doesn't call these when it copies, compares or
@@ -64,6 +71,7 @@ pub fn must_build(file: &File) -> bool {
 /// `T.default`: the interpreter doesn't know which type `T` is.
 fn asks_type_parameter(item: &Stmt) -> bool {
     let of_impl: Vec<String> = if let Stmt::Impl(i) = item { impl_args(i).collect() } else { vec![] };
+
     let fns = match item {
         Stmt::Fns { fns, .. } => vec![fns],
         Stmt::Impl(ImplDef { items, .. }) | Stmt::Trait(TraitDef { items, .. }) => {
@@ -71,6 +79,7 @@ fn asks_type_parameter(item: &Stmt) -> bool {
         }
         _ => vec![],
     };
+
     fns.into_iter().flatten().filter(|f| !(f.generics.is_empty() && of_impl.is_empty())).any(|f| {
         let (mut names, mut members) = (Vec::new(), Vec::new());
         refs_expr(&f.body, &mut names, &mut members);

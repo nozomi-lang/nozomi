@@ -18,6 +18,7 @@ pub fn stmt(s: &Stmt) -> String {
                 .iter()
                 .map(|f| {
                     let mut ps: Vec<String> = Vec::new();
+
                     if let Some(r) = f.receiver {
                         ps.push(match r {
                             Receiver::Ref => "&self".into(),
@@ -25,19 +26,25 @@ pub fn stmt(s: &Stmt) -> String {
                             Receiver::Value => "self".into(),
                         });
                     }
+
                     if f.unit_param {
                         ps.push("()".into());
                     }
+
                     for p in &f.params {
                         let mut t = pat(&p.pat);
+
                         if p.label.is_some() {
                             t = format!("~{t}");
                         }
+
                         if let Some(d) = &p.default {
                             t = format!("{t}={}", expr(d));
                         }
+
                         ps.push(t);
                     }
+
                     format!("({} [{}] {})", f.name, ps.join(" "), expr(&f.body))
                 })
                 .collect();
@@ -74,14 +81,17 @@ pub fn stmt(s: &Stmt) -> String {
 
 fn jump(word: &str, value: Option<&Expr>, guard: Option<&Expr>) -> String {
     let mut s = format!("({word}");
+
     if let Some(v) = value {
         s.push(' ');
         s.push_str(&expr(v));
     }
+
     if let Some(g) = guard {
         s.push_str(" if ");
         s.push_str(&expr(g));
     }
+
     s.push(')');
     s
 }
@@ -101,13 +111,17 @@ pub fn expr(e: &Expr) -> String {
         ExprKind::Field(a, n) => format!("(. {} {n})", expr(a)),
         ExprKind::Call(f, args) => {
             let mut s = format!("(call {}", expr(f));
+
             for a in args {
                 s.push(' ');
+
                 if let Some(l) = &a.label {
                     s.push_str(&format!("~{l}:"));
                 }
+
                 s.push_str(&expr(&a.value));
             }
+
             s.push(')');
             s
         }
@@ -142,10 +156,13 @@ pub fn expr(e: &Expr) -> String {
             if let Some(op) = as_operator(e) {
                 return format!("({})", op.text());
             }
+
             let mut ps: Vec<String> = params.iter().map(pat).collect();
+
             if *unit {
                 ps.insert(0, "()".into());
             }
+
             format!("(fun [{}] {})", ps.join(" "), expr(body))
         }
         ExprKind::Function(arms_) => format!("(function {})", arms(arms_)),
@@ -183,20 +200,24 @@ fn name(n: &str) -> String {
 
 fn strparts(parts: &[StrPart]) -> String {
     let mut s = String::from("\"");
+
     for p in parts {
         match p {
             StrPart::Text(t) => s.push_str(&t.escape_debug().to_string()),
             StrPart::Hole { expr: e, spec } => {
                 s.push_str("#{");
                 s.push_str(&expr(e));
+
                 if let Some(sp) = spec {
                     s.push(':');
                     s.push_str(sp);
                 }
+
                 s.push('}');
             }
         }
     }
+
     s.push('"');
     s
 }
@@ -216,6 +237,7 @@ pub fn pat(p: &Pat) -> String {
         PatKind::Wild => "_".into(),
         PatKind::Bind { name, mutable } => {
             let name = self::name(name);
+
             if *mutable {
                 format!("mut {name}")
             } else {
@@ -226,18 +248,23 @@ pub fn pat(p: &Pat) -> String {
         PatKind::Tuple(items) => format!("(tuple {})", items.iter().map(pat).collect::<Vec<_>>().join(" ")),
         PatKind::Variant { name, args, record } => {
             let mut s = format!("(.{name}");
+
             for a in args {
                 s.push(' ');
                 s.push_str(&pat(a));
             }
+
             if let Some((fields, rest)) = record {
                 s.push_str(" {");
                 s.push_str(&fields.iter().map(|(n, p)| format!("{n}: {}", pat(p))).collect::<Vec<_>>().join(", "));
+
                 if *rest {
                     s.push_str(", ..");
                 }
+
                 s.push('}');
             }
+
             s.push(')');
             s
         }
@@ -248,12 +275,14 @@ pub fn pat(p: &Pat) -> String {
         ),
         PatKind::Slice { before, rest, after } => {
             let mut items: Vec<String> = before.iter().map(pat).collect();
+
             if let Some(r) = rest {
                 items.push(match r {
                     Some(n) => format!("{n} @ .."),
                     None => "..".into(),
                 });
             }
+
             items.extend(after.iter().map(pat));
             format!("[{}]", items.join(" "))
         }
@@ -275,6 +304,7 @@ pub(crate) fn behind_borrow(inner: String) -> String {
 /// A type as the program would write it.
 pub fn ty(t: &Type) -> String {
     let all = |ts: &[Type]| ts.iter().map(ty).collect::<Vec<_>>();
+
     match t {
         Type::Path { segments, args } if args.is_empty() => segments.join("."),
         Type::Path { args, .. } if t.is_async() => format!("async {}", ty(&args[0])),

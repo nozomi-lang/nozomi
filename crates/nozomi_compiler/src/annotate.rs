@@ -9,11 +9,14 @@ use std::ops::Range;
 /// The text of the file at `path`, with the types that it leaves open.
 pub fn annotate(path: &str, source: &str, sources: &Sources, open: &[(Open, String)]) -> String {
     let mut edits: Vec<Edit> = Vec::new();
+
     for (o, ty) in open {
         let (file, _, at) = sources.locate(&o.span);
+
         if !same_file(file, path) {
             continue;
         }
+
         let file_start = o.span.start - at.start;
         let before = |value: usize| header_end(source, at.start, value - file_start);
         edits.extend(match o.place {
@@ -25,13 +28,16 @@ pub fn annotate(path: &str, source: &str, sources: &Sources, open: &[(Open, Stri
             Place::Result(body) => before(body).map(|end| (end..end, format!(" : {ty}"))),
         });
     }
+
     edits.sort_by_key(|(at, _)| (at.start, at.end));
     let (mut all, mut done) = (String::new(), 0);
+
     for (at, new) in edits {
         all.push_str(&source[done..at.start]);
         all.push_str(&new);
         done = at.end;
     }
+
     all.push_str(&source[done..]);
     nozomi_syntax::format::format(&all)
 }
@@ -45,13 +51,16 @@ fn has_type(source: &str, name_end: usize) -> bool {
 /// `name` or `&name` becomes `(name: T)`.
 fn parameter(source: &str, at: Range<usize>, ty: &str) -> Option<Edit> {
     let before = source[..at.start].trim_end_matches("&mut ").trim_end_matches('&');
+
     // In `let add n : u32 =` it is the type of the result.
     if before.ends_with('(') && has_type(source, at.end) {
         return None;
     }
+
     if before.ends_with('(') && source[at.end..].starts_with(')') {
         return Some((at.end..at.end, format!(": {ty}")));
     }
+
     Some((before.len()..at.end, format!("({}: {ty})", &source[at])))
 }
 
@@ -61,6 +70,7 @@ fn label(source: &str, at: Range<usize>, ty: &str) -> Option<Edit> {
     let name = written.trim_start_matches(['(', '~']);
     let start = at.end - name.len();
     let end = start + name.find(|c: char| !c.is_alphanumeric() && c != '_').unwrap_or(name.len());
+
     if source[..start].ends_with('(') && has_type(source, end) {
         None
     } else if written.contains('(') {
@@ -76,6 +86,7 @@ fn generics(source: &str, at: Range<usize>, new: &str, known: &str) -> Option<Ed
     let end = at.start + tokens.iter().find(|t| t.kind == TokenKind::Ident)?.range.end;
     let is_written = source[end..].starts_with('<');
     let all: Vec<&str> = [known, new].into_iter().filter(|t| !t.is_empty()).collect();
+
     match (is_written, new.is_empty(), all.is_empty()) {
         (true, false, _) => Some((end + 1..end + 1, format!("{new}, "))),
         (false, _, false) => Some((end..end, format!("<{}>", all.join(", ")))),
@@ -88,6 +99,7 @@ fn header_end(source: &str, start: usize, value: usize) -> Option<usize> {
     let tokens = lex(&source[start..value]).tokens;
     let equals = tokens.iter().rposition(|t| t.kind == TokenKind::Punct(Punct::Assign))?;
     let mut depth = 0;
+
     for t in &tokens[..equals] {
         match t.kind {
             TokenKind::Punct(Punct::LParen | Punct::Lt) => depth += 1,
@@ -96,5 +108,6 @@ fn header_end(source: &str, start: usize, value: usize) -> Option<usize> {
             _ => {}
         }
     }
+
     Some(start + tokens.get(equals.checked_sub(1)?)?.range.end)
 }

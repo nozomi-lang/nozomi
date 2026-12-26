@@ -9,10 +9,12 @@ impl<'a> Lowerer<'a> {
         let i = *i;
         let Some(key) = self.cx.key.clone() else { return false };
         let modes = self.modes.get_mut(&key).unwrap();
+
         if modes[i] < mode {
             modes[i] = mode;
             self.changed = true;
         }
+
         true
     }
 
@@ -20,9 +22,11 @@ impl<'a> Lowerer<'a> {
     pub(super) fn take_captures(&mut self, closure: &'a crate::ast::Expr) {
         let mut names = Vec::new();
         check::names_in(closure, &mut names);
+
         for n in names {
             let Some(Entry::Var(core)) = self.lookup(&n) else { continue };
             let var = self.cx.vars[&core].clone();
+
             if !self.is_copy(var.ty.strip()) {
                 self.upgrade(&core, Mode::Own);
             } else if var.mutable {
@@ -40,7 +44,9 @@ impl<'a> Lowerer<'a> {
             e.fix = Fix::insert(Applies::Maybe, place.span.end, ".clone");
             return;
         }
+
         let mut e = place;
+
         loop {
             match &e.kind {
                 Kind::Local(_) => return,
@@ -51,11 +57,13 @@ impl<'a> Lowerer<'a> {
                             return;
                         }
                     }
+
                     break;
                 }
                 _ => break,
             }
         }
+
         let in_vector = matches!(e.kind, Kind::Index(..)) || is_part(e);
         let is_written = root(place).is_some_and(is_written);
         let is_named = root(place).and_then(source_name).is_some();
@@ -77,17 +85,21 @@ impl<'a> Lowerer<'a> {
             },
         );
         err.label = Some("an owned value is needed here".into());
+
         if let Some(from) = &lent_from {
             err.notes.push((from.clone(), format!("{name} is borrowed from here")));
         }
+
         if is_dyn_value {
             err.help = Some("a `dyn` is only ever a borrow: take it as `&x`".into());
             return;
         }
+
         if !has_clone {
             err.help = Some("it can't be copied: borrow it with `&`".into());
             return;
         }
+
         err.fix = Fix::insert(Applies::Maybe, place.span.end, ".clone").filter(|_| is_written);
         err.help = Some(if in_vector {
             "borrow it with `&` where a borrow is enough, or copy it with `.clone`".into()
@@ -112,6 +124,7 @@ impl<'a> Lowerer<'a> {
             e.help = Some(check::RACE_HELP.into());
             return;
         }
+
         if let Some(n) = root(place).filter(|n| self.cx.copied.contains(*n)) {
             let name = shown(n);
             let e = self.error(
@@ -122,20 +135,25 @@ impl<'a> Lowerer<'a> {
             e.help = Some("return the new value, or share it in an `Atomic`".into());
             return;
         }
+
         match &place.kind {
             Kind::Local(n) => {
                 let v = self.cx.vars[n].clone();
+
                 if v.mutable {
                     self.changed_names.extend(self.bound.get(n));
                     return;
                 }
+
                 if matches!(v.param, Some((_, true))) && self.upgrade(n, Mode::Mut) {
                     return;
                 }
+
                 let name = source_name(n).map(String::from);
                 let bound = self.bound.get(n).copied();
                 let is_copied_part = bound.is_some_and(|at| self.copied_parts.contains(&at));
                 let e = self.error("not-mutable", &place.span, format!("{} can't be changed", shown(n)));
+
                 if is_copied_part {
                     e.help = Some(
                         "it is a copy, so the value it comes from wouldn't change: use `match &mut` or `for mut`"
@@ -143,6 +161,7 @@ impl<'a> Lowerer<'a> {
                     );
                     return;
                 }
+
                 let Some(name) = name else {
                     e.help = Some("give it a name that can change, as in `fun (mut x) -> …`".into());
                     return;
@@ -161,13 +180,16 @@ impl<'a> Lowerer<'a> {
                     if let Some(shared) = behind_shared(b) {
                         self.need_mut(shared);
                     }
+
                     return;
                 }
+
                 if let Kind::Local(n) = &b.kind {
                     if self.upgrade(n, Mode::Mut) {
                         return;
                     }
                 }
+
                 self.read_only(b);
             }
             _ => {}
@@ -180,17 +202,22 @@ impl<'a> Lowerer<'a> {
             self.error("not-mutable", &borrow.span, "an indexed text can only be read");
             return;
         }
+
         let name = root(borrow).and_then(source_name);
         let mut from = borrow;
+
         while let Kind::Deref(b) | Kind::RefMut(b) = &from.kind {
             from = b;
         }
+
         let is_part = matches!(from.kind, Kind::Field(..) | Kind::Index(..));
+
         let is_stored = match &from.kind {
             Kind::Local(n) => self.bound.get(n).is_some_and(|at| self.stored_borrows.contains(at)),
             // Or what a call gives a `&mut` to, such as the entry of a Map.
             _ => is_part || is_place(borrow),
         };
+
         let message = match name {
             Some(n) if is_part => {
                 format!("`{n}` holds a read-only borrow here, so the value behind it can't be changed")
@@ -198,6 +225,7 @@ impl<'a> Lowerer<'a> {
             Some(n) => format!("`{n}` is a read-only borrow, so it can't be changed"),
             None => "this is a read-only borrow, so the value behind it can't be changed".into(),
         };
+
         let e = self.error("not-mutable", &borrow.span, message);
         e.help = Some(if is_stored {
             "to change the value, store a `&mut` borrow of it instead, as in `[&mut a]`".into()
@@ -213,9 +241,11 @@ impl<'a> Lowerer<'a> {
         let Some(shared) = behind_shared(&value) else { return false };
         let Kind::Deref(borrow) = &shared.kind else { unreachable!("a `&` leads to it") };
         let is_inferred = matches!(&borrow.kind, Kind::Local(n) if self.cx.vars[n].param.is_some());
+
         if !is_inferred {
             self.read_only(borrow);
         }
+
         !is_inferred
     }
 
@@ -225,21 +255,27 @@ impl<'a> Lowerer<'a> {
         if !is_place(&e) {
             return e;
         }
+
         if self.is_part(&e) {
             let span = e.span.clone();
             let text = self.borrow(e);
             return self.core_string("clone", vec![text], Ty::Str, &span);
         }
+
         let (ty, span) = (e.ty.clone(), e.span.clone());
+
         if self.is_copy(&ty) {
             return ex(Kind::Copy(bx(e)), ty, &span);
         }
+
         if matches!(ty, Ty::RefMut(_)) {
             return self.take(deref(e));
         }
+
         if matches!(&ty, Ty::Vector(t) if is_part(&e) && self.is_copy(t)) {
             return copied(e);
         }
+
         self.need_own(&e);
         ex(Kind::Move(bx(e)), ty, &span)
     }
@@ -258,15 +294,18 @@ impl<'a> Lowerer<'a> {
         if matches!(want, Ty::Ref(_)) && self.is_part(&e) {
             return self.borrow(e);
         }
+
         if let Ty::RefMut(to) = want {
             if is_place(&e) {
                 let e = self.borrow_mut_to(e, to);
                 return self.same_borrows(e, want);
             }
         }
+
         if matches!(&e.ty, Ty::Stored(signature) if **signature == *want) {
             return self.take(e);
         }
+
         if let Ty::Stored(signature) = want {
             if e.ty == **signature {
                 if let Ty::Fn(ps, ret) = &e.ty {
@@ -279,14 +318,17 @@ impl<'a> Lowerer<'a> {
                         self.unsupported(&e.span, "a stored function whose parameter contains a borrow");
                     }
                 }
+
                 let span = e.span.clone();
                 let value = self.take(e);
                 return ex(Kind::Std("function.store", vec![value]), want.clone(), &span);
             }
         }
+
         if &e.ty == want || diverges(&e) {
             return self.take(e);
         }
+
         // An item of a `Vector<&String>`, for a method that takes any `&T`.
         if let Ty::Ref(item) = want {
             if matches!(**item, Ty::Ref(_)) {
@@ -294,13 +336,16 @@ impl<'a> Lowerer<'a> {
                 return ex(Kind::Ref(bx(e)), want.clone(), &span);
             }
         }
+
         if let Ty::Ref(_) | Ty::RefMut(_) = want {
             let e = if let Ty::RefMut(to) = want { self.borrow_mut_to(e, to) } else { self.borrow(e) };
             return self.same_borrows(e, want);
         }
+
         if matches!(e.ty, Ty::Ref(_) | Ty::RefMut(_)) {
             return self.own_as(deref(e), want);
         }
+
         // `&String?` is a borrow, or `None`.
         if let (Ty::Option(t), Ty::Option(lent)) = (&e.ty, want) {
             if matches!(&**lent, Ty::Ref(l) if l == t) {
@@ -309,16 +354,19 @@ impl<'a> Lowerer<'a> {
                 return ex(Kind::Std("option.lent", vec![e]), want.clone(), &span);
             }
         }
+
         // A deliberate `Range` where a Vector is wanted.
         if let (Ty::Range(_), Ty::Vector(_)) = (&e.ty, want) {
             let span = e.span.clone();
             let r = self.borrow(e);
             return ex(Kind::Std("range.to_vector", vec![r]), want.clone(), &span);
         }
+
         // What stands for an expression that already has an error.
         if matches!(e.kind, Kind::Unit) {
             return e;
         }
+
         let label = format!("this is a `{}`", e.ty);
         let err =
             self.error("move-out-of-borrow", &e.span, "this holds borrowed values, but owned ones are needed here");
@@ -330,11 +378,13 @@ impl<'a> Lowerer<'a> {
     /// `e` is a borrow, and what is in it must be borrowed as in `want`.
     pub(super) fn same_borrows(&mut self, e: Expr, want: &Ty) -> Expr {
         let (is, needed) = (e.ty.strip(), want.strip());
+
         if is != needed && without_borrows(is) == without_borrows(needed) {
             let message = format!("expected `{needed}`, found `{is}`");
             self.error("type-mismatch", &e.span, message).help =
                 Some("a `&` inside a type counts too: copy what is in it, as in `.map (fun x -> x.clone)`, or write the same type in both places".into());
         }
+
         e
     }
 
@@ -355,6 +405,7 @@ impl<'a> Lowerer<'a> {
             (_, t) if borrow_there(t).is_some() => deref(e),
             _ => deref_all(e),
         };
+
         self.borrow_place_mut(e)
     }
     /// The one of these two that gives a `&mut` to a `to`.
@@ -377,6 +428,7 @@ impl<'a> Lowerer<'a> {
         if matches!(e.kind, Kind::FromRust(..)) {
             self.unsupported(&e.span, "a name for the `&mut` of text or a list inside a Rust value");
         }
+
         self.need_mut(&e);
         let (ty, span) = (Ty::RefMut(bx(e.ty.clone())), e.span.clone());
         ex(Kind::RefMut(bx(e)), ty, &span)
@@ -387,7 +439,9 @@ impl<'a> Lowerer<'a> {
         if !is_place(&e) {
             return e;
         }
+
         let e = deref_all(e);
+
         if self.is_copy(&e.ty) {
             self.take(e)
         } else {

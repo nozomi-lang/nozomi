@@ -21,6 +21,7 @@ pub(super) fn indentation(source: &str) -> String {
     // How far the lines inside a text move, which is as far as the line it
     // starts on: only the indentation they share isn't part of the text.
     let mut in_text: Vec<Option<i64>> = vec![None; lexed.lines.len()];
+
     for event in &layouted.events {
         match event.kind {
             EventKind::Indent => {
@@ -34,10 +35,12 @@ pub(super) fn indentation(source: &str) -> String {
                         TokenKind::Punct(Punct::Arrow) | TokenKind::Keyword(Keyword::Function)
                     )
                 });
+
                 let opener = match head {
                     Some(h) if !after_closure && is_header(&lexed.tokens[h as usize], source) => Some(own_line(h)),
                     _ => last_line,
                 };
+
                 blocks.push(opener.and_then(|l: usize| columns[l]).map_or(2, |column| column + 2));
                 boundary = true;
             }
@@ -51,11 +54,13 @@ pub(super) fn indentation(source: &str) -> String {
                 let token = &lexed.tokens[event.token as usize];
                 let line = token.line as usize - 1;
                 let end = lexed.last_line(token) as usize - 1;
+
                 if last_line != Some(line) && line < columns.len() {
                     let old = lexed.line_indent(token);
                     // `.sum` and `)` go on with the line that opened the
                     // block above them.
                     let next = lexed.tokens.get(event.token as usize + 1);
+
                     let goes_on = match token.kind {
                         TokenKind::Punct(Punct::Dot) => {
                             next.is_some_and(|t| t.text(source).starts_with(char::is_lowercase))
@@ -63,6 +68,7 @@ pub(super) fn indentation(source: &str) -> String {
                         TokenKind::Punct(Punct::RParen | Punct::RBracket | Punct::RBrace) => true,
                         _ => false,
                     };
+
                     if boundary && !goes_on {
                         head = Some(event.token);
                         let new = *blocks.last().unwrap();
@@ -72,12 +78,14 @@ pub(super) fn indentation(source: &str) -> String {
                         columns[line] = Some(old + shift);
                     }
                 }
+
                 if end > line {
                     let old = lexed.line_indent(token) as i64;
                     let moved = in_text[line].unwrap_or(columns[line].map_or(0, |new| new as i64 - old));
                     let shared = shared_indent(token.text(source)) as i64;
                     in_text[line + 1..=end].fill(Some(moved.max(-shared)));
                 }
+
                 boundary = false;
                 last_line = Some(end);
                 last_token = Some(event.token);
@@ -86,19 +94,24 @@ pub(super) fn indentation(source: &str) -> String {
     }
 
     let mut out = String::with_capacity(source.len() + 16);
+
     for (index, line) in source.split('\n').enumerate() {
         if index > 0 {
             out.push('\n');
         }
+
         if let Some(moved) = in_text.get(index).copied().flatten() {
             let text = line.trim_start_matches(' ');
             let column = (line.len() - text.len()) as i64 + moved;
+
             if !line.is_empty() {
                 out.push_str(&" ".repeat(column.max(0) as usize));
             }
+
             out.push_str(text);
             continue;
         }
+
         match columns.get(index).copied().flatten() {
             Some(column) => {
                 out.push_str(&" ".repeat(column as usize));
@@ -107,6 +120,7 @@ pub(super) fn indentation(source: &str) -> String {
             None => out.push_str(line),
         }
     }
+
     out
 }
 
@@ -145,8 +159,10 @@ pub(super) fn statement_if_lines(source: &str) -> String {
     let mut parent_of: Vec<u32> = vec![u32::MAX; tree.nodes.len()];
     {
         let mut stack: Vec<(u32, u32)> = vec![(tree.root, u32::MAX)];
+
         while let Some((id, parent)) = stack.pop() {
             parent_of[id as usize] = parent;
+
             for &c in tree.child_ids(id) {
                 stack.push((c, id));
             }
@@ -155,11 +171,14 @@ pub(super) fn statement_if_lines(source: &str) -> String {
 
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
     let mut stack: Vec<u32> = vec![tree.root];
+
     while let Some(id) = stack.pop() {
         let children: Vec<u32> = tree.child_ids(id).to_vec();
+
         for &c in &children {
             stack.push(c);
         }
+
         if tree.node(id).kind == NodeKind::IfStmt {
             plan_statement_if(tree, &parent_of, id, source, &mut edits);
         }
@@ -177,9 +196,11 @@ pub(super) fn plan_statement_if(
     edits: &mut Vec<(usize, usize, String)>,
 ) {
     let parent = parent_of[id as usize];
+
     if parent == u32::MAX {
         return;
     }
+
     if !matches!(tree.node(parent).kind, NodeKind::Block | NodeKind::File) {
         return;
     }
@@ -188,22 +209,29 @@ pub(super) fn plan_statement_if(
     let children: Vec<u32> = tree.child_ids(id).to_vec();
     let mut then_at: Option<usize> = None;
     let mut has_else = false;
+
     for (index, &c) in children.iter().enumerate() {
         let node = tree.node(c);
+
         if node.kind == NodeKind::Token {
             let text = &source[node.range.clone()];
+
             if text == "then" {
                 then_at = Some(index);
             }
+
             if text == "else" {
                 has_else = true;
             }
         }
     }
+
     let Some(then_at) = then_at else { return };
+
     if has_else || then_at + 1 >= children.len() {
         return;
     }
+
     let then_end = tree.node(children[then_at]).range.end;
     let body = tree.node(children[then_at + 1]);
 
@@ -216,6 +244,7 @@ pub(super) fn plan_statement_if(
         return;
     };
     let stmt_text = &source[stmt_start..stmt_end];
+
     if stmt_text.contains('\n') {
         return;
     }
@@ -224,9 +253,11 @@ pub(super) fn plan_statement_if(
     let if_start = tree.node(children[0]).range.start;
     let line_start = source[..if_start].rfind('\n').map(|i| i + 1).unwrap_or(0);
     let indent = &source[line_start..if_start];
+
     if !indent.chars().all(|c| c == ' ') {
         return;
     }
+
     let indent_width = indent.chars().count();
 
     if body.kind == NodeKind::Block {
@@ -234,13 +265,17 @@ pub(super) fn plan_statement_if(
         // line and the joined line fits. A body whose tokens span lines (a
         // multi-statement body) never joins.
         let span_text = &source[stmt_start..stmt_end];
+
         if span_text.contains('\n') {
             return;
         }
+
         let gap = &source[then_end..stmt_start];
+
         if !gap.chars().all(|c| c == ' ' || c == '\t' || c == '\n') {
             return;
         }
+
         let line_end = source[stmt_end..].find('\n').map(|i| stmt_end + i).unwrap_or(source.len());
         let trailing = &source[stmt_end..line_end];
         let width = indent_width
@@ -255,6 +290,7 @@ pub(super) fn plan_statement_if(
         // One-line spelling: break after `then` when the line is too wide.
         let line_end = source[stmt_end..].find('\n').map(|i| stmt_end + i).unwrap_or(source.len());
         let width = source[line_start..line_end].chars().count();
+
         if width > 80 {
             // The gap between `then` and the body must be plain whitespace;
             // the new line's indent is fixed by the indentation pass (a
@@ -262,9 +298,11 @@ pub(super) fn plan_statement_if(
             // any extra space here works — two per indent level keeps it
             // visibly deeper before that pass runs.
             let gap = &source[then_end..stmt_start];
+
             if !gap.chars().all(|c| c == ' ' || c == '\t') {
                 return;
             }
+
             edits.push((then_end, stmt_start, format!("\n{indent}  ")));
         }
     }
@@ -276,16 +314,20 @@ pub(super) fn token_span(tree: &crate::tree::Tree, id: u32) -> Option<(usize, us
     let mut first: Option<usize> = None;
     let mut last: Option<usize> = None;
     let mut stack: Vec<u32> = vec![id];
+
     while let Some(id) = stack.pop() {
         let node = tree.node(id);
+
         if node.kind == NodeKind::Token {
             first = Some(first.map_or(node.range.start, |f: usize| f.min(node.range.start)));
             last = Some(last.map_or(node.range.end, |l: usize| l.max(node.range.end)));
         }
+
         for &c in tree.child_ids(id) {
             stack.push(c);
         }
     }
+
     match (first, last) {
         (Some(f), Some(l)) => Some((f, l)),
         _ => None,
@@ -302,21 +344,27 @@ pub(super) fn blank_lines(source: &str) -> String {
     let mut inside = vec![false; lexed.lines.len() + 1];
     let comments = lexed.trivia.iter().filter(|t| t.kind == TriviaKind::BlockComment).map(|t| t.range.clone());
     let texts = lexed.tokens.iter().filter(|t| t.multiline).map(|t| t.range.clone());
+
     for range in comments.chain(texts) {
         let line = |at| lexed.lines.partition_point(|&start| start <= at);
         inside[line(range.start)..line(range.end)].fill(true);
     }
+
     let mut kept: Vec<&str> = Vec::new();
     let mut in_run = true;
+
     // `split('\n')` keeps the empty last piece when the source ends with a
     // newline, so `join` below restores any trailing newline exactly.
     for (index, line) in source.split('\n').enumerate() {
         let empty = !inside[index] && line.chars().all(|c| c == ' ' || c == '\t');
+
         if empty && in_run {
             continue;
         }
+
         in_run = empty;
         kept.push(line);
     }
+
     kept.join("\n")
 }

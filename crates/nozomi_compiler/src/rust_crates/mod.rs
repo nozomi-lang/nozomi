@@ -63,18 +63,22 @@ impl Crates {
     pub fn settled(&self, t: &RustTy) -> RustTy {
         let t = t.map(&mut |t| self.settled(t));
         let RustTy::Assoc(name, args) = &t else { return t };
+
         for family in self.families.get(name).into_iter().flatten() {
             let pattern = RustTy::Tuple(family.args.clone());
+
             if let Some(known) = pattern.filled_as(&RustTy::Tuple(args.clone())) {
                 return self.settled(&family.is.with(&known));
             }
         }
+
         t
     }
     /// How a type of the program is spelled inside a Rust type: the `String`
     /// of an `IndexMap<String, u32>` is Rust's.
     pub fn inside(&self, t: &Ty) -> RustTy {
         let one = |t: &Ty| self.inside(t).boxed();
+
         match t {
             Ty::Unit => RustTy::Unit,
             Ty::Bool => RustTy::Prim("bool".into()),
@@ -316,12 +320,14 @@ const UNBOXED: &str = " + ?Sized";
 /// `Rust.shapes.dyn Shape` in a message is `dyn Rust.shapes.Shape`.
 pub fn with_dyn_first(text: &str) -> String {
     let mut out = text.to_string();
+
     while let Some(at) = out.find(OBJECT) {
         let start = out[..at].rfind(|c: char| !c.is_alphanumeric() && c != '_' && c != '.').map_or(0, |i| i + 1);
         out.replace_range(at..at + OBJECT.len(), ".");
         out.insert_str(start, "dyn ");
         out = out.replace(" + '_", "").replace(UNBOXED, "");
     }
+
     out
 }
 
@@ -364,6 +370,7 @@ impl RustTy {
     pub fn map(&self, f: &mut impl FnMut(&RustTy) -> RustTy) -> RustTy {
         use RustTy::*;
         let mut one = |t: &RustTy| f(t).boxed();
+
         match self {
             Unit | Prim(_) | Text(_) | Error | Param(_) | Core(_) | Twin(_) | Number(_) => self.clone(),
             Set(n, t) => Set(n.clone(), one(t)),
@@ -391,6 +398,7 @@ impl RustTy {
     /// The types directly inside.
     pub fn parts(&self) -> Vec<&RustTy> {
         use RustTy::*;
+
         match self {
             Unit | Prim(_) | Text(_) | Error | Param(_) | Core(_) | Twin(_) | Number(_) => vec![],
             Vec(t)
@@ -446,14 +454,17 @@ impl RustTy {
             RustTy::Assoc(..) => return true,
             _ => {}
         }
+
         let (xs, ys) = (self.parts(), other.parts());
         // Without what is inside, they have to be the same.
         let shell = |t: &RustTy| t.map(&mut |_| RustTy::Unit);
+
         let same = match (self, other) {
             (RustTy::Array(_, n), RustTy::Array(_, m)) => n == m || is_name(n),
             (RustTy::Text(_), RustTy::Text(_)) => true,
             _ => shell(self) == shell(other),
         };
+
         same && xs.len() == ys.len() && xs.into_iter().zip(ys).all(|(x, y)| x.fits(y, known))
     }
     /// Is it a `dyn Shape` that isn't in a box?
@@ -472,6 +483,7 @@ impl RustTy {
     /// Is a value of this type the same in Rust and in Nozomi?
     pub fn is_same(&self) -> bool {
         use RustTy::*;
+
         match self {
             Unit | Prim(_) | Named(..) | Core(_) => true,
             Option(_) | Result(..) | Tuple(_) | Ref(..) => self.parts().into_iter().all(|t| t.is_same()),
@@ -487,6 +499,7 @@ impl RustTy {
     pub fn behind(mutable: bool, t: &RustTy) -> RustTy {
         use RustTy::*;
         let behind = |t: &RustTy| RustTy::behind(mutable, t).boxed();
+
         match t {
             Option(t) => Option(behind(t)),
             Result(a, b) => Result(behind(a), behind(b)),

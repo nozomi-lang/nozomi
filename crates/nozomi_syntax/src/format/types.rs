@@ -43,14 +43,19 @@ pub(super) fn optional_type_removal(source: &str) -> String {
     if has_type(source, "Option") {
         return source.to_string();
     }
+
     let mut current = source.to_string();
+
     for _ in 0..1000 {
         let once = optional_type_round(&current);
+
         if once == current {
             break;
         }
+
         current = once;
     }
+
     current
 }
 
@@ -61,19 +66,26 @@ pub(super) fn optional_type_round(source: &str) -> String {
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
 
     let mut stack: Vec<(u32, u32)> = vec![(tree.root, u32::MAX)];
+
     while let Some((id, parent)) = stack.pop() {
         let children = tree.child_ids(id).to_vec();
+
         for &c in &children {
             stack.push((c, id));
         }
+
         let node = tree.node(id);
+
         if node.kind != NodeKind::Token || tree.source[node.range.clone()] != *"Option" {
             continue;
         }
+
         if parent == u32::MAX {
             continue;
         }
+
         let parent_kind = tree.node(parent).kind;
+
         // Type positions only. A
         // declaration name (StructItem/EnumItem/TraitItem/ImplItem/
         // TypeAlias/DefName) and an expression path (Path — `let y =
@@ -95,6 +107,7 @@ pub(super) fn optional_type_round(source: &str) -> String {
         ) {
             continue;
         }
+
         // A reference to an option is `&(User?)`, so under `&`/`*mut`/
         // `*const` the replacement is parenthesised and `?` binds to the
         // argument, not to the reference.
@@ -107,9 +120,11 @@ pub(super) fn optional_type_round(source: &str) -> String {
         // `std::Option<User>`: `Option` preceded by `::` is a path segment
         // and keeps its path.
         let prev = siblings[..idx].iter().rev().find(|&&c| !matches!(tree.node(c).kind, NodeKind::Trivia(_)));
+
         if prev.is_some_and(|&c| matches!(text(c).as_str(), "::" | ".")) {
             continue;
         }
+
         // The next non-trivia sibling opens the generics list: a `Generics`
         // node, or a flat `<` token inside a `Params` group or an outer
         // `Generics` list.
@@ -122,6 +137,7 @@ pub(super) fn optional_type_round(source: &str) -> String {
         // the children between them; `zone`: every child between the
         // `Option` token and `gt` (the comment check).
         let (lt, gt, inner, zone): (u32, u32, Vec<u32>, Vec<u32>);
+
         match tree.node(next).kind {
             NodeKind::Generics => {
                 let gchildren = tree.child_ids(next).to_vec();
@@ -130,9 +146,11 @@ pub(super) fn optional_type_round(source: &str) -> String {
                 let (Some(lp), Some(gp)) = (lp, gp) else {
                     continue;
                 };
+
                 if lp >= gp {
                     continue;
                 }
+
                 lt = gchildren[lp];
                 gt = gchildren[gp];
                 inner = gchildren[lp + 1..gp].to_vec();
@@ -151,12 +169,14 @@ pub(super) fn optional_type_round(source: &str) -> String {
                 let lp = siblings.iter().position(|&c| c == lt).expect("the opening `<` is a sibling");
                 let mut depth = 1u32;
                 let mut gp = None;
+
                 for (k, &c) in siblings[lp + 1..].iter().enumerate() {
                     if tree.node(c).kind == NodeKind::Token {
                         match text(c).as_str() {
                             "<" => depth += 1,
                             ">" => {
                                 depth -= 1;
+
                                 if depth == 0 {
                                     gp = Some(lp + 1 + k);
                                     break;
@@ -166,6 +186,7 @@ pub(super) fn optional_type_round(source: &str) -> String {
                         }
                     }
                 }
+
                 let Some(gp) = gp else {
                     continue;
                 };
@@ -188,10 +209,12 @@ pub(super) fn optional_type_round(source: &str) -> String {
         // `Option<T>` shape.
         let mut depth = 0i32;
         let mut top_comma = false;
+
         for &c in &inner {
             if tree.node(c).kind != NodeKind::Token {
                 continue;
             }
+
             match text(c).as_str() {
                 "<" | "(" | "[" | "{" => depth += 1,
                 ">" | ")" | "]" | "}" => depth -= 1,
@@ -199,14 +222,17 @@ pub(super) fn optional_type_round(source: &str) -> String {
                 _ => {}
             }
         }
+
         if top_comma {
             continue;
         }
 
         let inner_text = tree.source[tree.node(lt).range.end..tree.node(gt).range.start].trim().to_string();
+
         if inner_text.is_empty() {
             continue;
         }
+
         // `Option<A -> B>` is `(A -> B)?`: the `?` is only for the `B` of `A -> B?`.
         let parenthesised_inner = {
             let tokens = lex(&inner_text).tokens;
@@ -219,6 +245,7 @@ pub(super) fn optional_type_round(source: &str) -> String {
                         TokenKind::Punct(Punct::Gt | Punct::RParen | Punct::RBracket) => depth -= 1,
                         _ => {}
                     }
+
                     depth == 0 && t.kind == TokenKind::Punct(Punct::Arrow)
                 })
         };
@@ -235,6 +262,7 @@ pub(super) fn optional_type_round(source: &str) -> String {
 pub(super) fn comma_groups(tokens: &[Token], indices: &[usize]) -> Vec<Vec<usize>> {
     let mut groups: Vec<Vec<usize>> = vec![Vec::new()];
     let mut depth = 0u32;
+
     for &i in indices {
         match tokens[i].kind {
             TokenKind::Punct(Punct::Lt | Punct::LBracket | Punct::LParen | Punct::LBrace) => depth += 1,
@@ -247,8 +275,10 @@ pub(super) fn comma_groups(tokens: &[Token], indices: &[usize]) -> Vec<Vec<usize
             }
             _ => {}
         }
+
         groups.last_mut().unwrap().push(i);
     }
+
     groups
 }
 
@@ -257,6 +287,7 @@ pub(super) fn group_text(source: &str, tokens: &[Token], group: &[usize]) -> Str
     if group.is_empty() {
         return String::new();
     }
+
     source[tokens[group[0]].range.start..tokens[*group.last().unwrap()].range.end].to_string()
 }
 
@@ -300,6 +331,7 @@ pub(super) fn where_clause_removal(source: &str) -> String {
         if token.kind != TokenKind::Ident || token.text(source) != "where" || token.multiline {
             continue;
         }
+
         // `.where` and `::where` are a member access and a path segment;
         // `where::foo` is a path segment; a `where` right after a
         // declaration keyword is the declaration's own name.
@@ -311,9 +343,11 @@ pub(super) fn where_clause_removal(source: &str) -> String {
         {
             continue;
         }
+
         // `let f where y = …` has a parameter called `where`.
         let is_bound = |t: &Token| t.text(source).starts_with(char::is_uppercase);
         let has_colon = tokens.get(index + 2).is_some_and(|t| t.kind == TokenKind::Punct(Punct::Colon));
+
         if !has_colon || !tokens.get(index + 1).is_some_and(is_bound) {
             continue;
         }
@@ -323,10 +357,12 @@ pub(super) fn where_clause_removal(source: &str) -> String {
         // `where` with no bound stays.
         let mut depth = 0u32;
         let mut content: Vec<usize> = Vec::new();
+
         for (offset, t) in tokens.iter().enumerate().skip(index + 1) {
             if t.line != token.line {
                 break;
             }
+
             match t.kind {
                 TokenKind::Punct(Punct::Lt | Punct::LBracket | Punct::LParen | Punct::LBrace) => {
                     depth += 1;
@@ -337,8 +373,10 @@ pub(super) fn where_clause_removal(source: &str) -> String {
                 TokenKind::Punct(Punct::Assign) if depth == 0 => break,
                 _ => {}
             }
+
             content.push(offset);
         }
+
         if content.is_empty() {
             continue;
         }
@@ -351,14 +389,18 @@ pub(super) fn where_clause_removal(source: &str) -> String {
         // region keeps the author's spelling.
         let bytes = source.as_bytes();
         let mut region_start = token.range.start;
+
         while region_start > 0 && (bytes[region_start - 1] == b' ' || bytes[region_start - 1] == b'\t') {
             region_start -= 1;
         }
+
         let region_end = tokens[*content.last().unwrap()].range.end;
         let mut gap_end = region_end;
+
         while gap_end < bytes.len() && (bytes[gap_end] == b' ' || bytes[gap_end] == b'\t') {
             gap_end += 1;
         }
+
         let commented =
             lexed.trivia.iter().any(|t| t.kind.is_comment() && t.range.start < gap_end && region_start < t.range.end);
         if commented {
@@ -371,9 +413,11 @@ pub(super) fn where_clause_removal(source: &str) -> String {
         let mut depth = 0u32;
         let mut stop: Option<usize> = None;
         let mut i = index;
+
         while i > 0 {
             i -= 1;
             let t = &tokens[i];
+
             match t.kind {
                 TokenKind::Keyword(Keyword::Rec | Keyword::Async | Keyword::Mut) => {}
                 TokenKind::Keyword(_) => {
@@ -392,25 +436,30 @@ pub(super) fn where_clause_removal(source: &str) -> String {
                         stop = Some(i);
                         break;
                     }
+
                     depth -= 1;
                 }
                 TokenKind::Ident | TokenKind::Lifetime | TokenKind::Literal => {}
                 TokenKind::Punct(_) => {}
             }
         }
+
         let Some(stop) = stop else { continue };
 
         // The declaration name: skip the start keyword's modifiers, then the
         // name and its path segments (generics attach after the last one).
         let start = &tokens[stop];
         let mut j = stop + 1;
+
         if start.kind == TokenKind::Ident {
             // `package`/`default`: a `val` keyword follows.
             if !matches!(tokens.get(j).map(|t| &t.kind), Some(TokenKind::Keyword(Keyword::Val))) {
                 continue;
             }
+
             j += 1;
         }
+
         if !matches!(
             start.kind,
             TokenKind::Keyword(
@@ -428,17 +477,21 @@ pub(super) fn where_clause_removal(source: &str) -> String {
         ) {
             continue;
         }
+
         while j < tokens.len()
             && matches!(tokens[j].kind, TokenKind::Keyword(Keyword::Rec | Keyword::Async | Keyword::Mut))
         {
             j += 1;
         }
+
         let name = match tokens.get(j) {
             Some(t) if t.kind == TokenKind::Ident => t,
             _ => continue,
         };
+
         let mut name_end = name.range.end;
         j += 1;
+
         while tokens.get(j).is_some_and(|t| t.kind == TokenKind::Punct(Punct::ColonColon))
             && tokens.get(j + 1).is_some_and(|t| t.kind == TokenKind::Ident)
         {
@@ -447,6 +500,7 @@ pub(super) fn where_clause_removal(source: &str) -> String {
         }
 
         let content_text = group_text(source, tokens, &content);
+
         if tokens.get(j).is_some_and(|t| t.kind == TokenKind::Punct(Punct::Lt)) {
             // An existing generics list: find its closing `>` (the lexer
             // splits `>>` into two tokens, so the scan counts nesting).
@@ -454,11 +508,13 @@ pub(super) fn where_clause_removal(source: &str) -> String {
             let mut depth = 1u32;
             let mut gt: Option<usize> = None;
             let mut k = lt + 1;
+
             while k < tokens.len() {
                 match tokens[k].kind {
                     TokenKind::Punct(Punct::Lt) => depth += 1,
                     TokenKind::Punct(Punct::Gt) => {
                         depth -= 1;
+
                         if depth == 0 {
                             gt = Some(k);
                             break;
@@ -466,14 +522,17 @@ pub(super) fn where_clause_removal(source: &str) -> String {
                     }
                     _ => {}
                 }
+
                 k += 1;
             }
+
             let Some(gt) = gt else { continue };
             // A comment inside the generics list keeps the author's
             // spelling (the rebuild would eat it).
             let generics_commented = lexed.trivia.iter().any(|t| {
                 t.kind.is_comment() && t.range.start < tokens[gt].range.end && tokens[lt].range.start < t.range.end
             });
+
             if generics_commented {
                 continue;
             }
@@ -493,10 +552,13 @@ pub(super) fn where_clause_removal(source: &str) -> String {
                 .collect();
             for bg in comma_groups(tokens, &content) {
                 let btext = group_text(source, tokens, &bg);
+
                 if btext.trim().is_empty() {
                     continue;
                 }
+
                 let bkey = group_key(source, tokens, &bg);
+
                 match bkey.as_deref().and_then(|k| keys.iter().position(|ek| ek.as_deref() == Some(k))) {
                     Some(pos) => entries[pos] = btext,
                     None => {
@@ -505,6 +567,7 @@ pub(super) fn where_clause_removal(source: &str) -> String {
                     }
                 }
             }
+
             let rebuilt = format!("<{}>", entries.join(", "));
             edits.push((tokens[lt].range.start, tokens[gt].range.end, rebuilt));
         } else {

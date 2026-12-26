@@ -30,14 +30,17 @@ pub fn write_fixes(errors: &mut [crate::check::CheckError], sources: &crate::lin
         let is_labelled = before.ends_with(['~', ':']);
         is_labelled.then(|| before.rfind('~')).flatten().unwrap_or(value.start)..value.end
     };
+
     for error in errors.iter_mut() {
         let Some(name_end) = error.wraps else { continue };
         let (_, file, at) = sources.locate(&(name_end..name_end));
         let offset = name_end - at.start;
+
         if let Some((range, new)) = nozomi_syntax::format::wrapping_operator(file, at.start) {
             error.fix = Fix::replace(Applies::Machine, offset + range.start..offset + range.end, new);
         }
     }
+
     for edit in errors.iter_mut().filter_map(|e| e.fix.as_mut()).flat_map(|f| &mut f.edits) {
         if let Some(from) = edit.from.take() {
             edit.new = text[argument(&from)].to_string();
@@ -60,10 +63,12 @@ impl Fix {
     pub fn keep_parens(mut self, text: impl Fn(&Span) -> String) -> Fix {
         for edit in self.edits.iter_mut().filter(|e| e.new.is_empty()) {
             let old = text(&edit.span);
+
             if old.starts_with('(') && !old.contains(')') {
                 edit.span.start += 1;
             }
         }
+
         self
     }
 
@@ -78,11 +83,13 @@ impl Fix {
         for edit in self.edits.iter_mut().filter(|e| e.new.ends_with(".clone")) {
             let (before, after) = (&text[..edit.span.end], &text[edit.span.end..]);
             let start = before.rfind(|c: char| !c.is_alphanumeric() && c != '_').map_or(0, |i| i + 1);
+
             if is_short_field(&before[..start], after) {
                 let kept = if edit.span.is_empty() { "" } else { &before[start..] };
                 edit.new = format!("{kept}: {}.clone", &before[start..]);
             }
         }
+
         self
     }
 
@@ -102,6 +109,7 @@ fn is_short_field(before: &str, after: &str) -> bool {
             '{' | '(' | '[' => closed -= 1,
             _ => {}
         }
+
         false
     });
     is_alone && around.is_some_and(|(i, c)| c == '{' && !before[..i].ends_with('#'))

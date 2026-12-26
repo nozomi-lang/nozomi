@@ -20,11 +20,14 @@ pub fn impls(items: &[Stmt], used: &[(String, Span)]) -> Result<Vec<Stmt>, Vec<C
     let traits = items.iter().filter_map(|i| if let Stmt::Trait(t) = i { Some((t.name.as_str(), t)) } else { None });
     let traits: HashMap<&str, &TraitDef> = traits.collect();
     let (mut impls, mut errors) = (Vec::new(), Vec::new());
+
     for (name, span) in used {
         let mut all = vec![name.as_str()];
         let mut i = 0;
+
         while let Some(of) = all.get(i).copied() {
             i += 1;
+
             match methods(of, &traits) {
                 Ok(vals) => impls.push(Stmt::Impl(ImplDef {
                     trait_name: Some(path(of)),
@@ -40,10 +43,12 @@ pub fn impls(items: &[Stmt], used: &[(String, Span)]) -> Result<Vec<Stmt>, Vec<C
                     break;
                 }
             }
+
             let supers = traits.get(of).map_or(&[][..], |t| &t.supers).iter().map(|s| s.as_str());
             supers.for_each(|s| all.extend((!all.contains(&s)).then_some(s)));
         }
     }
+
     if errors.is_empty() {
         Ok(impls)
     } else {
@@ -72,11 +77,13 @@ fn methods(name: &str, traits: &HashMap<&str, &TraitDef>) -> Result<Vec<ValDef>,
         };
     };
     let mut vals = Vec::new();
+
     for item in &def.items {
         match item {
             Stmt::Type(t) => return Err(format!("the type `{}` of `{name}` is different for every value", t.name)),
             Stmt::Val(v) => {
                 let types = v.params.iter().map(|p| &p.ty).chain([&v.ret]);
+
                 let why = match v.receiver {
                     None => "has no `self`",
                     Some(Receiver::Value) => "takes its `self` by value",
@@ -88,11 +95,13 @@ fn methods(name: &str, traits: &HashMap<&str, &TraitDef>) -> Result<Vec<ValDef>,
                         continue;
                     }
                 };
+
                 return Err(format!("`{}` {why}", v.name));
             }
             _ => {}
         }
     }
+
     Ok(vals)
 }
 

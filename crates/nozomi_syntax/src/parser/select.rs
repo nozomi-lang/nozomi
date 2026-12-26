@@ -30,6 +30,7 @@ impl<'s> Parser<'s> {
     /// After `select`.
     pub(super) fn select(&mut self, start: usize) -> PResult<Expr> {
         let mut events: Vec<Event> = Vec::new();
+
         for (arm, waits_for) in self.node(NodeKind::Block, |p| p.arms_of(true))? {
             let Some(waits_for) = waits_for else {
                 let help = "write `| job <- jobs.recv -> …`";
@@ -37,16 +38,20 @@ impl<'s> Parser<'s> {
                 continue;
             };
             let words = self.words_in(&waits_for.span);
+
             match events.iter_mut().find(|e| e.words == words) {
                 Some(event) => event.arms.push(arm),
                 None => events.push(Event { waits_for, words, arms: vec![arm] }),
             }
         }
+
         let span = self.span_from(start);
+
         if events.len() > MOST {
             self.error(span.clone(), format!("a `select` can wait for at most {MOST} things"));
             events.truncate(MOST);
         }
+
         Ok(waits_for_one(events, &span))
     }
 
@@ -75,6 +80,7 @@ fn waits_for_one(events: Vec<Event>, span: &Span) -> Expr {
         kind: ExprKind::Match { scrutinee: Box::new(Expr { kind: scrutinee, span: spans[i].clone() }), arms },
         span: spans[i].clone(),
     };
+
     let (pat, value) = match count {
         0 => return e(ExprKind::Unit),
         1 => (bind(0), waits.remove(0)),
@@ -85,20 +91,24 @@ fn waits_for_one(events: Vec<Event>, span: &Span) -> Expr {
             (Pat { kind: all, span: span.clone() }, e(ExprKind::Call(Box::new(function), waits)))
         }
     };
+
     let value = e(ExprKind::Await(Box::new(value)));
     let mut whole = e(ExprKind::Unit);
+
     for (i, arms) in arms.into_iter().enumerate().rev() {
         if i + 1 == count {
             let result = if count == 1 { ExprKind::Move(the(i)) } else { ExprKind::Field(the(i), "unwrap".into()) };
             whole = happened(i, result, arms);
             continue;
         }
+
         let arms = vec![
             Arm { pat: variant("Some", vec![bind(i)]), guard: None, body: happened(i, ExprKind::Move(the(i)), arms) },
             Arm { pat: variant("None", vec![]), guard: None, body: whole },
         ];
         whole = e(ExprKind::Match { scrutinee: taken(i), arms });
     }
+
     let wait = Stmt::Let { pat, ty: None, value, else_: None, span: span.clone() };
     e(ExprKind::Block(vec![wait, Stmt::Expr(whole)]))
 }

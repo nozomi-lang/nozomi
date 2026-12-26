@@ -8,41 +8,52 @@ impl Parser<'_> {
     pub(super) fn literal(&mut self, t: Tok) -> PResult<ExprKind> {
         let text = &self.src[t.span.clone()];
         let first = text.as_bytes()[0];
+
         if self.errors.iter().any(|e| e.range.start == t.span.start) {
             return Err(()); // the lexer has said what is wrong
         }
+
         if first == b'"' {
             return Ok(ExprKind::Str(self.string_parts(t.span.start + 1, t.span.end - 1, true)?));
         }
+
         if text.starts_with("r\"") {
             let inner = text.get(2..text.len() - 1).ok_or(())?;
             return Ok(ExprKind::Str(vec![StrPart::Text(inner.to_string())]));
         }
+
         if text.starts_with("b\"") {
             let parts = self.string_parts(t.span.start + 2, t.span.end - 1, true)?;
             let mut bytes = Vec::new();
+
             for p in parts {
                 if let StrPart::Text(s) = p {
                     bytes.extend(s.bytes());
                 }
             }
+
             return Ok(ExprKind::Bytes(bytes));
         }
+
         if first == b'\'' {
             let inner = text.get(1..text.len() - 1).ok_or(())?;
             let s = unescape(inner).map_err(|m| self.error(t.span.clone(), m))?;
             let mut chars = s.chars();
             let c = chars.next().unwrap_or('\0');
+
             if chars.next().is_some() {
                 self.error(t.span.clone(), "a character literal has one character: a text is in `\"`");
                 return Err(());
             }
+
             return Ok(ExprKind::Char(c));
         }
+
         // A number. Strip `_` separators and a type suffix (`0_u32`).
         let mut digits = String::new();
         let bytes: Vec<char> = text.chars().collect();
         let mut i = 0;
+
         let (radix, skip) = if text.starts_with("0x") || text.starts_with("0X") {
             (16, 2)
         } else if text.starts_with("0b") {
@@ -52,21 +63,27 @@ impl Parser<'_> {
         } else {
             (10, 0)
         };
+
         i += skip;
         let mut float = false;
         let suffix = suffix_start(text);
+
         while i < bytes.len() {
             let c = bytes[i];
+
             if Some(i) == suffix {
                 if bytes[i + 1] == 'f' {
                     float = true;
                 }
+
                 break;
             }
+
             if c == '_' {
                 i += 1;
                 continue;
             }
+
             if radix == 10
                 && (c == '.'
                     || c == 'e'
@@ -78,22 +95,27 @@ impl Parser<'_> {
                 i += 1;
                 continue;
             }
+
             if c.is_digit(radix) {
                 digits.push(c);
                 i += 1;
                 continue;
             }
+
             break;
         }
+
         if i < bytes.len() && Some(i) != suffix {
             let why = match radix {
                 2 => ": after `0b` come the digits 0 and 1",
                 8 => ": after `0o` come the digits 0 to 7",
                 _ => "",
             };
+
             self.error(t.span.clone(), format!("`{text}` is not a number{why}"));
             return Err(());
         }
+
         if float {
             // Each from the text: an `f64` made into an `f32` is rounded twice.
             match (digits.parse(), digits.parse()) {
@@ -128,49 +150,62 @@ impl Parser<'_> {
         let bytes = &bytes[..last];
         let margin_at = |at: usize| s[at..].bytes().take(margin).take_while(|&b| b == b' ').count();
         let mut i = if first > 0 { first + margin_at(first) } else { 0 };
+
         while i < bytes.len() {
             if bytes[i] == b'\n' {
                 text.push('\n');
                 i += 1 + margin_at(i + 1);
                 continue;
             }
+
             if bytes[i] == b'\\' && escapes {
                 let len = s[i + 1..].chars().next().map(|c| c.len_utf8()).unwrap_or(0);
                 let mut esc_end = i + 1 + len;
+
                 if s[i + 1..].starts_with("u{") {
                     esc_end = s[i..].find('}').map(|p| i + p + 1).unwrap_or(bytes.len());
                 }
+
                 match unescape(&s[i..esc_end]) {
                     Ok(u) => text.push_str(&u),
                     Err(m) => self.error(start + i..start + esc_end, m),
                 }
+
                 i = esc_end;
                 continue;
             }
+
             if bytes[i] == b'#' && i + 1 < bytes.len() && bytes[i + 1] == b'{' {
                 let hole_start = i + 2;
                 let j = hole_end(bytes, hole_start);
+
                 if j >= bytes.len() {
                     self.error(start + i..end, "unclosed `#{` in string");
                     return Err(());
                 }
+
                 let inner = &s[hole_start..j];
                 let (expr_text, spec) = split_spec(inner);
+
                 if !text.is_empty() {
                     parts.push(StrPart::Text(std::mem::take(&mut text)));
                 }
+
                 let expr = self.sub_expr(start + hole_start, start + hole_start + expr_text.len())?;
                 parts.push(StrPart::Hole { expr, spec: spec.map(|s| s.to_string()) });
                 i = j + 1;
                 continue;
             }
+
             let c = s[i..].chars().next().unwrap();
             text.push(c);
             i += c.len_utf8();
         }
+
         if !text.is_empty() || parts.is_empty() {
             parts.push(StrPart::Text(text));
         }
+
         Ok(parts)
     }
 
@@ -182,9 +217,11 @@ impl Parser<'_> {
         toks.retain(|t| !is_layout(t.kind));
         let mut p = Parser { depth: self.depth, ..Parser::new(self.src, toks, errors) };
         let e = p.expr();
+
         if e.is_ok() && p.kind() != K::Eof {
             let _ = p.error_here("expected the end of the hole");
         }
+
         self.errors.append(&mut p.errors);
         e
     }
@@ -194,6 +231,7 @@ impl Parser<'_> {
 fn hole_end(bytes: &[u8], start: usize) -> usize {
     let mut depth = 1;
     let mut in_str = false;
+
     for (i, b) in bytes.iter().enumerate().skip(start) {
         match b {
             b'"' => in_str = !in_str,
@@ -201,10 +239,12 @@ fn hole_end(bytes: &[u8], start: usize) -> usize {
             b'}' if !in_str => depth -= 1,
             _ => {}
         }
+
         if depth == 0 {
             return i;
         }
     }
+
     bytes.len()
 }
 
@@ -214,6 +254,7 @@ fn inner_lines(s: &str) -> (usize, usize, usize) {
     let bytes = s.as_bytes();
     let mut breaks = Vec::new();
     let mut i = 0;
+
     while i < bytes.len() {
         match bytes[i] {
             b'\\' => i += 1,
@@ -221,8 +262,10 @@ fn inner_lines(s: &str) -> (usize, usize, usize) {
             b'\n' => breaks.push(i),
             _ => {}
         }
+
         i += 1;
     }
+
     let Some(&last) = breaks.last() else { return (0, s.len(), 0) };
     let spaces = |at: usize| s[at + 1..].bytes().take_while(|&b| b == b' ').count();
     let is_blank = |at: usize| s[at + 1 + spaces(at)..].starts_with(['\n', '\r']);
@@ -247,6 +290,7 @@ fn split_spec(inner: &str) -> (&str, Option<&str>) {
             return (&inner[..pos], Some(spec));
         }
     }
+
     (inner, None)
 }
 
@@ -259,11 +303,13 @@ fn ends_in_label(s: &str) -> bool {
 fn unescape(s: &str) -> Result<String, String> {
     let mut out = String::new();
     let mut chars = s.chars();
+
     while let Some(c) = chars.next() {
         if c != '\\' {
             out.push(c);
             continue;
         }
+
         match chars.next() {
             Some('n') => out.push('\n'),
             Some('t') => out.push('\t'),
@@ -282,6 +328,7 @@ fn unescape(s: &str) -> Result<String, String> {
             None => return Err("a string ends in `\\`".into()),
         }
     }
+
     Ok(out)
 }
 

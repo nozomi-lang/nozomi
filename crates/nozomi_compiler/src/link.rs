@@ -85,17 +85,21 @@ pub fn library_types(module: &str) -> Option<&'static str> {
 /// Every embedded standard library source file as `(relative_path, content)`.
 pub fn embedded_std_files() -> Vec<(String, &'static str)> {
     let mut out = Vec::new();
+
     for (name, _, nz, nzi) in STD {
         let base = snake(name);
         out.push((format!("std/{base}.nz"), *nz));
         out.push((format!("std/{base}.nzi"), *nzi));
     }
+
     for (name, nz) in STD_METHODS {
         out.push((format!("std/{}.nz", snake(name)), *nz));
     }
+
     for (_, path, nz) in CORE {
         out.push(((*path).to_string(), *nz));
     }
+
     out
 }
 
@@ -285,23 +289,30 @@ fn link_with(
     let is_library = Path::new(path).file_name().is_some_and(|name| name == "lib.nz");
     let interface = if is_library { l.interface(Path::new(path), &(0..0)) } else { None };
     let main = l.add("", path.to_string(), source, dir, Some(0), interface);
+
     for (name, path, text) in core {
         l.add(name, path.to_string(), text, PathBuf::new(), None, None);
     }
+
     l.load_mods(main);
     // Resolving a name can bring in a library module, so the list grows.
     let mut i = 0;
+
     while i < l.modules.len() {
         l.resolve_module(i);
         i += 1;
+
         if i == l.modules.len() {
             l.add_std_methods();
         }
     }
+
     let mut items = Vec::new();
+
     for m in l.modules.iter_mut().skip(1) {
         items.append(&mut m.items);
     }
+
     items.append(&mut l.modules[main].items);
     sort_constants(&mut items);
     let mut imported = l.rust.take().map(|rust| rust.finish(&l.members, &own_methods(&items))).unwrap_or_default();
@@ -316,10 +327,12 @@ fn link_with(
     type_names::order_includes_equality(&mut items);
     type_names::take_over_traits(&mut items);
     l.script(&mut items);
+
     match dyn_traits::impls(&items, &l.dyns) {
         Ok(impls) => items.extend(impls),
         Err(errors) => l.errors.extend(errors),
     }
+
     l.errors.sort_by_key(|e| e.span.start);
     let (refused, unnamed, shapes) = (imported.refused, imported.unnamed, imported.shapes);
     let tests = l.modules.iter().flat_map(|m| m.tests.iter().map(|t| Test { name: m.full(&t.name), ..t.clone() }));
@@ -352,12 +365,14 @@ fn link_with(
 fn sort_constants(items: &mut [Stmt]) {
     let places: Vec<usize> = (0..items.len()).filter(|i| matches!(items[*i], Stmt::Const { .. })).collect();
     let mut left: Vec<(Stmt, Vec<String>)> = Vec::new();
+
     for i in &places {
         let constant = std::mem::replace(&mut items[*i], Stmt::Decl { kind: "const", span: 0..0 });
         let mut names = Vec::new();
         refs_stmt(&constant, &mut names, &mut Vec::new());
         left.push((constant, names));
     }
+
     for place in places {
         let is_left = |name: &String| left.iter().any(|(c, _)| matches!(c, Stmt::Const { name: n, .. } if n == name));
         // Two that need each other are an error, which the checker finds.
@@ -369,15 +384,18 @@ fn sort_constants(items: &mut [Stmt]) {
 /// The functions that the program's types have: `User.parse`.
 fn own_methods(items: &[Stmt]) -> HashSet<String> {
     let mut own = HashSet::new();
+
     for item in items {
         let Stmt::Impl(d) = item else { continue };
         let Some(of) = crate::eval::type_last_name(&d.ty) else { continue };
+
         for item in &d.items {
             if let Stmt::Fns { fns, .. } = item {
                 own.extend(fns.iter().map(|f| format!("{of}.{}", f.name)));
             }
         }
     }
+
     own
 }
 
@@ -437,8 +455,10 @@ impl Module {
     fn full(&self, name: &str) -> String {
         // The library's `Set` is the type in its module `Set`.
         let is_the_type = self.std() && short_name(&self.name) == name;
+
         if self.name.is_empty() {
             let is_type = matches!(self.declared.get(name), Some(Item::Struct | Item::Type));
+
             // A letter alone is a type parameter everywhere else, and an
             // `impl Drop` a destructor.
             if is_type && (is_taken(name) || name.len() == 1 || name == "Drop") {
@@ -534,13 +554,16 @@ impl Linker {
             self.left_out(range.clone());
             Listing { range, ..self.apply_interface(&nzi, listed, &mut items) }
         });
+
         if self.with_examples && package == Some(0) {
             for part in [Some(range.clone()), interface.as_ref().map(|i| i.range.clone())].into_iter().flatten() {
                 self.examples(part, &mut items, &mut tests);
             }
         }
+
         self.add_impls(&mut items);
         let mut declared = HashMap::new();
+
         for item in &items {
             match item {
                 Stmt::Fns { fns, .. } => declared.extend(fns.iter().map(|f| (f.name.clone(), Item::Value))),
@@ -552,6 +575,7 @@ impl Linker {
                 _ => {}
             }
         }
+
         let use_line =
             |i: &Stmt| if let Stmt::Use { path, span } = i { Some((path.clone(), span.clone())) } else { None };
         self.modules.push(Module {
@@ -587,6 +611,7 @@ impl Linker {
     /// Make a test of each example in this file.
     fn examples(&mut self, file: Span, items: &mut Vec<Stmt>, tests: &mut Vec<Test>) {
         let text = self.sources.text[file.clone()].to_string();
+
         for example in examples::find(&text) {
             let whole = self.sources.text[..file.start].to_string() + &examples::alone(&text, &example.span);
             let (body, errors) = nozomi_syntax::parser::parse_indented(&whole, file.start);
@@ -612,13 +637,17 @@ impl Linker {
     /// The functions with `#[test]` above them.
     fn tests(&mut self, items: &[Stmt]) -> Vec<Test> {
         let mut tests = Vec::new();
+
         for (i, item) in items.iter().enumerate() {
             let Stmt::Decl { kind: "attribute", span } = item else { continue };
             self.attribute(span, true);
+
             if self.sources.text(span).trim() != TEST {
                 continue;
             }
+
             let is_attribute = |s: &&Stmt| matches!(s, Stmt::Decl { kind: "attribute", .. });
+
             match items[i + 1..].iter().find(|s| !is_attribute(s)) {
                 Some(Stmt::Fns { fns, .. }) if fns[0].params.is_empty() => {
                     tests.push(Test { name: fns[0].name.clone(), span: fns[0].span.clone() });
@@ -628,11 +657,13 @@ impl Linker {
                         Some(Stmt::Fns { fns, .. }) => fns[0].span.clone(),
                         _ => span.clone(),
                     };
+
                     let help = "write `let adds_tax () = …` under it".to_string();
                     self.error("wrong-test", &at, "a test is a function without arguments".into(), Some(help));
                 }
             }
         }
+
         tests
     }
 
@@ -640,6 +671,7 @@ impl Linker {
     fn attribute(&mut self, span: &Span, is_outside: bool) {
         let text = self.sources.text(span).trim().to_string();
         let name = text.trim_start_matches("#[").split(['(', ']']).next().unwrap_or_default().trim().to_string();
+
         match name.as_str() {
             "expect" => {}
             "test" if text != TEST => {
@@ -665,11 +697,14 @@ impl Linker {
     /// needs.
     fn left_out(&mut self, part: Span) {
         let text = &self.sources.text[part.clone()];
+
         if !text.contains('\'') {
             return;
         }
+
         for t in lex(text).tokens {
             let span = part.start + t.range.start..part.start + t.range.end;
+
             if t.kind == TokenKind::Lifetime {
                 let message = format!("leave out `{}`: Nozomi has no lifetimes", self.sources.text(&span));
                 let help = "the compiler finds out what a borrow points into".to_string();
@@ -690,6 +725,7 @@ impl Linker {
         // The types come first: an `impl` may stand above its type.
         let mut moved = Vec::new();
         let mut rest = Vec::new();
+
         for item in listed {
             match item {
                 Stmt::Struct(s) if s.fields.is_empty() => {
@@ -703,6 +739,7 @@ impl Linker {
                         missing(self, &s.span, format!("the struct `{}`", s.name));
                         continue;
                     };
+
                     if let Some(d) = s.deriving.iter().find(|d| !own.deriving.contains(d)) {
                         self.error(
                             "interface-mismatch",
@@ -711,6 +748,7 @@ impl Linker {
                             None,
                         );
                     }
+
                     out.names.insert(s.name.clone());
                     out.types.insert(s.name, Listed::default());
                     self.interface_spans.insert(own.span.clone(), s.span.clone());
@@ -721,6 +759,7 @@ impl Linker {
                         Stmt::Enum(d) => d.name == *name,
                         _ => false,
                     });
+
                     if twice {
                         self.error(
                             "duplicate-name",
@@ -731,6 +770,7 @@ impl Linker {
                             )),
                         );
                     }
+
                     out.names.insert(name.clone());
                     let from = matches!(&item, Stmt::Struct(s) if s.is_distinct).then(|| "from".to_string());
                     out.types.insert(
@@ -742,9 +782,11 @@ impl Linker {
                 Stmt::Trait(mut t) => {
                     out.names.insert(t.name.clone());
                     let own = items.iter().position(|i| matches!(i, Stmt::Trait(own) if own.name == t.name));
+
                     if let Some(Stmt::Trait(own)) = own.map(|i| items.remove(i)) {
                         self.add_bodies(&file, &mut t, own);
                     }
+
                     moved.push(Stmt::Trait(t));
                 }
                 Stmt::Type(TypeItem { ref name, ref span, .. }) => {
@@ -754,6 +796,7 @@ impl Linker {
                             format!("a type the interface shows is written only there: remove it from `{source}`");
                         self.error("duplicate-name", span, message, Some(help));
                     }
+
                     out.names.insert(name.clone());
                     moved.push(item);
                 }
@@ -765,13 +808,16 @@ impl Linker {
                 other => rest.push(other),
             }
         }
+
         for item in rest {
             match item {
                 Stmt::Val(v) => {
                     out.names.insert(v.name.clone());
+
                     if v.in_package {
                         out.in_package.insert(v.name.clone());
                     }
+
                     let constant = items.iter_mut().find_map(|i| {
                         if let Stmt::Const { name, ty, span, .. } = i {
                             (*name == v.name).then_some((ty, span.clone()))
@@ -779,11 +825,13 @@ impl Linker {
                             None
                         }
                     });
+
                     if let Some((ty, const_span)) = constant {
                         ty.get_or_insert(v.ret);
                         self.interface_spans.insert(const_span, v.span.clone());
                         continue;
                     }
+
                     let def = items.iter_mut().find_map(|i| {
                         if let Stmt::Fns { fns, .. } = i {
                             fns.iter_mut().find(|f| f.name == v.name)
@@ -791,6 +839,7 @@ impl Linker {
                             None
                         }
                     });
+
                     match def {
                         Some(def) => {
                             self.interface_spans.insert(def.span.clone(), v.span.clone());
@@ -803,11 +852,13 @@ impl Linker {
                     let name = |t: &Type| crate::eval::type_last_name(t).unwrap_or_default();
                     let (of, tr) = (name(&imp.ty), imp.trait_name.as_ref().map(name));
                     let own = |i: &ImplDef| name(&i.ty) == of && i.trait_name.as_ref().map(name) == tr;
+
                     if let Some(tr) = &tr {
                         if !items.iter().any(|i| matches!(i, Stmt::Impl(i) if own(i))) {
                             missing(self, &imp.span, format!("`impl {tr} for {of}`"));
                         }
                     }
+
                     for item in imp.items {
                         if let Stmt::Type(t) = &item {
                             let impls = items.iter().filter_map(|i| if let Stmt::Impl(i) = i { Some(i) } else { None });
@@ -815,23 +866,29 @@ impl Linker {
                                 Stmt::Type(own) if own.name == t.name => Some(own),
                                 _ => None,
                             });
+
                             match types.next() {
                                 Some(own) => self.same_type(&file, t, own),
                                 None => missing(self, &t.span, format!("`type {}` of `{of}`", t.name)),
                             }
+
                             continue;
                         }
+
                         let Stmt::Val(v) = item else {
                             self.not_in_interface(&item, &source);
                             continue;
                         };
+
                         if tr.is_none() {
                             let listed = out.types.entry(of.clone()).or_default();
                             listed.methods.insert(v.name.clone());
+
                             if v.in_package {
                                 listed.in_package.insert(v.name.clone());
                             }
                         }
+
                         let mut methods = items
                             .iter_mut()
                             .filter_map(|i| if let Stmt::Impl(i) = i { own(i).then_some(&mut i.items) } else { None })
@@ -843,6 +900,7 @@ impl Linker {
                                 None
                             }
                         });
+
                         match def {
                             Some(def) => {
                                 self.interface_spans.insert(def.span.clone(), v.span.clone());
@@ -856,11 +914,13 @@ impl Linker {
                     if !items.iter().any(|i| matches!(i, Stmt::Mod { name: n, .. } if *n == name)) {
                         missing(self, &span, format!("`mod {name}`"));
                     }
+
                     out.names.insert(name);
                 }
                 other => self.not_in_interface(&other, &source),
             }
         }
+
         // Methods of a type that isn't listed don't make it public.
         moved.append(items);
         *items = moved;
@@ -897,6 +957,7 @@ impl Linker {
                 listed.items.push(item);
                 continue;
             }
+
             let message = format!("the lines of the trait `{}` are written in `{file}`", own.name);
             let help = "keep only the bodies of its default methods here".to_string();
             self.error("interface-mismatch", &stmt_span(&item), message, Some(help));
@@ -919,6 +980,7 @@ impl Linker {
     fn no_fields_of_self(&mut self, items: &[Stmt]) {
         for item in items {
             let Stmt::Val(ValDef { listed_self: Some(own), .. }) = item else { continue };
+
             if own.fields.is_some() {
                 let help = "leave the fields out: the method can use all of `self`".to_string();
                 let message = "a trait doesn't know which fields a type has".to_string();
@@ -940,13 +1002,16 @@ impl Linker {
             );
             return;
         }
+
         let unit = matches!(&v.params[..], [ValParam { label: None, ty: Type::Tuple(t), .. }] if t.is_empty());
         let params = if unit { Vec::new() } else { v.params };
+
         // An ordinary function can also give a future.
         let (ret, is_async) = match v.ret {
             Type::Path { segments, mut args } if def.is_async && segments == [ASYNC] => (args.remove(0), true),
             ret => (ret, false),
         };
+
         let same = v.receiver == def.receiver
             && v.is_unsafe == def.is_unsafe
             && is_async == def.is_async
@@ -955,6 +1020,7 @@ impl Linker {
         // Types have no spans of their own, so equal ones print the same.
         let text = |t: &Type| format!("{t:?}").replace("\"Self\"", &format!("{of:?}"));
         let differs = |a: &Type, b: &Option<Type>| b.as_ref().is_some_and(|b| text(a) != text(b));
+
         if !same || differs(&ret, &def.ret) || params.iter().zip(&def.params).any(|(p, d)| differs(&p.ty, &d.ty)) {
             let line = self.sources.text[v.span.clone()].trim().to_string();
             let name = def.span.clone();
@@ -966,14 +1032,18 @@ impl Linker {
             );
             return;
         }
+
         for (p, d) in params.into_iter().zip(&mut def.params) {
             d.ty = Some(p.ty);
+
             if d.default.is_none() {
                 d.default = p.default;
             }
         }
+
         def.ret = Some(ret);
         def.listed_self = v.listed_self;
+
         for b in v.bounds {
             if !def.generics.contains(&b.param) {
                 def.generics.push(b.param.clone());
@@ -987,9 +1057,11 @@ impl Linker {
         if self.within(self.at, m) {
             return;
         }
+
         let is_outside = self.is_outside(m);
         let module = &self.modules[m];
         let short = short_name(&module.name);
+
         let (message, help) = match &module.interface {
             Some(l) if l.names.contains(name) && !(is_outside && l.in_package.contains(name)) => return,
             Some(l) if l.names.contains(name) => {
@@ -1005,6 +1077,7 @@ impl Linker {
             ),
             None => return,
         };
+
         self.error("private", span, message, Some(help));
     }
     /// Is module `a` module `m`, or inside it?
@@ -1022,6 +1095,7 @@ impl Linker {
     /// What the checker needs to know about private fields and methods.
     fn interfaces(&self) -> Vec<Interface> {
         let mut out = Vec::new();
+
         for (m, module) in self.modules.iter().enumerate() {
             let ranges = |of: &dyn Fn(usize) -> bool| -> Vec<Span> {
                 let modules = (0..self.modules.len()).filter(|a| of(*a));
@@ -1035,6 +1109,7 @@ impl Linker {
                     let types = types.map(|(n, _)| (module.full(n), Listed::default())).collect();
                     out.push(Interface { inside: package, types, ..Interface::default() });
                 }
+
                 continue;
             };
             let inside = ranges(&|a| self.within(a, m));
@@ -1042,6 +1117,7 @@ impl Linker {
             let functions = l.names.iter().map(|n| module.full(n)).collect();
             out.push(Interface { file: l.file.clone(), inside, package, types, functions });
         }
+
         out
     }
 
@@ -1055,23 +1131,28 @@ impl Linker {
         for (name, span) in mods {
             let file = snake(&name);
             let path = self.modules[at].dir.join(format!("{file}.nz"));
+
             if self.modules[at].declared.contains_key(&name) || self.modules[at].mods.contains_key(&name) {
                 self.error("duplicate-name", &span, format!("`{name}` is declared twice in this file"), None);
                 continue;
             }
+
             let text = match self.read(&path) {
                 Ok(t) => t,
                 Err(e) => {
                     let missing = e.kind() == std::io::ErrorKind::NotFound;
+
                     let message = if missing {
                         format!("there is no file `{}` for the module `{name}`", path.display())
                     } else {
                         format!("cannot read `{}`: {e}", path.display())
                     };
+
                     self.error("missing-module", &span, message, None);
                     continue;
                 }
             };
+
             let interface = self.interface(&path, &span);
             let full = self.modules[at].full(&name);
             let dir = self.modules[at].dir.join(&file);
@@ -1093,12 +1174,14 @@ impl Linker {
     /// The path and text of the `.nzi` next to a `.nz` file, if there is one.
     fn interface(&mut self, path: &Path, span: &Span) -> Option<(String, String)> {
         let nzi = path.with_extension("nzi");
+
         match self.read(&nzi) {
             Ok(text) => Some((nzi.to_string_lossy().into_owned(), text)),
             Err(e) => {
                 if e.kind() != std::io::ErrorKind::NotFound {
                     self.error("missing-module", span, format!("cannot read `{}`: {e}", nzi.display()), None);
                 }
+
                 None
             }
         }
@@ -1115,6 +1198,7 @@ impl Linker {
             });
             self.packages = Some(found);
         }
+
         self.packages.as_ref().expect("it was just found")
     }
 
@@ -1124,9 +1208,11 @@ impl Linker {
         let own = self.modules[self.at].package?;
         let packages = self.packages(span);
         let at = packages.all.get(own)?.uses.iter().find(|(n, _)| n == name)?.1;
+
         if let Some(m) = self.roots.get(&at) {
             return Some(*m);
         }
+
         let dir = PathBuf::from(packages::shown(&self.packages(span).all[at].folder)).join("src");
         let path = dir.join("lib.nz");
         let text = self.read(&path).unwrap_or_else(|e| {
@@ -1135,11 +1221,13 @@ impl Linker {
             String::new()
         });
         let interface = self.interface(&path, span);
+
         if interface.is_none() {
             let message = format!("the package `{name}` has no `src/lib.nzi`, so nothing in it is public");
             let help = "list there what other packages can use, as in `use Crate.Order.Order`";
             self.error("package", span, message, Some(help.into()));
         }
+
         let is_free = |l: &Self, name: &str| {
             !is_taken(name) && !l.modules[0].declared.contains_key(name) && l.modules.iter().all(|m| m.name != name)
         };
@@ -1162,6 +1250,7 @@ impl Linker {
     /// `name` of module `m`, for the module being resolved.
     fn step(&mut self, m: usize, name: &str, span: &Span) -> Option<Target> {
         let shown = self.modules[m].interface.as_ref().and_then(|l| l.shown.get(name).cloned());
+
         // `use Crate.Order.Order` in `lib.nzi` is `Shop.Order` outside.
         if let Some((path, line)) = shown.filter(|_| self.is_outside(m) && self.is_root(m)) {
             let at = std::mem::replace(&mut self.at, m);
@@ -1169,6 +1258,7 @@ impl Linker {
             self.at = at;
             return found;
         }
+
         let found = self.inside(m, name)?;
         self.visible(m, name, span);
         Some(found)
@@ -1183,9 +1273,11 @@ impl Linker {
 
     fn std(&mut self, name: &str) -> Option<usize> {
         let (name, _, text, nzi) = STD.iter().find(|s| s.0 == name)?;
+
         if let Some(m) = self.loaded_std.get(name) {
             return Some(*m);
         }
+
         // Its items are `Json.parse`, unless the program has a `Json` too.
         let taken = self.modules.iter().any(|m| m.name == *name) || self.modules[0].declared.contains_key(*name);
         let full = if taken { format!("Nozomi.{name}") } else { name.to_string() };
@@ -1222,6 +1314,7 @@ impl Linker {
             if self.loaded_methods.contains(name) {
                 continue;
             }
+
             let wanted = nozomi_syntax::parser::parse_file(text).0.items.iter().any(|s| match s {
                 Stmt::Impl(i) => i
                     .items
@@ -1229,6 +1322,7 @@ impl Linker {
                     .any(|s| matches!(s, Stmt::Fns { fns, .. } if fns.iter().any(|f| self.members.contains(&f.name)))),
                 _ => false,
             });
+
             if wanted {
                 self.loaded_methods.insert(name);
                 self.add(
@@ -1250,6 +1344,7 @@ impl Linker {
         let (Some(first), Some(last)) = (statements.first(), statements.last()) else { return };
         let (first, last) = (stmt_span(first), stmt_span(last));
         let has_main = items.iter().any(|s| matches!(s, Stmt::Fns { fns, .. } if fns.iter().any(|f| f.name == "main")));
+
         if has_main {
             self.error(
                 "statement-beside-main",
@@ -1259,6 +1354,7 @@ impl Linker {
             );
             return;
         }
+
         let span = first.start..last.end;
         let main = function("main", Expr { kind: ExprKind::Block(statements), span });
         items.push(Stmt::Fns { rec: false, fns: vec![main] });
@@ -1269,9 +1365,11 @@ impl Linker {
     /// `name` inside module `m`.
     fn inside(&self, m: usize, name: &str) -> Option<Target> {
         let module = &self.modules[m];
+
         if let Some(item) = module.declared.get(name) {
             return Some(Target::Item(module.full(name), *item));
         }
+
         module.mods.get(name).map(|m| Target::Module(*m))
     }
 
@@ -1281,24 +1379,31 @@ impl Linker {
             self.unused.remove(name);
             return Some(t.clone());
         }
+
         if let Some(t) = self.inside(self.at, name) {
             return Some(t);
         }
+
         if STD.iter().any(|s| s.0 == name && s.1) {
             let m = self.std(name)?;
             return Some(self.std_target(m, name));
         }
+
         if let Some((_, module)) = STD_NAMES.iter().find(|n| n.0 == name) {
             if !STD.iter().any(|s| s.0 == *module && s.1) {
                 let m = *self.loaded_std.get(module)?;
+
                 if !matches!(self.uses.get(*module), Some(Target::Item(n, _)) if n == &self.modules[m].name) {
                     return None;
                 }
+
                 self.unused.remove(*module);
             }
+
             let m = self.std(module)?;
             return self.inside(m, name);
         }
+
         None
     }
     fn is_local(&self, name: &str) -> bool {
@@ -1312,17 +1417,20 @@ impl Linker {
             let (t, used) = self.rust_path(&names[1..], span)?;
             return Some((t, used + 1));
         }
+
         let Some(mut t) = self.global(names[0]) else {
             self.suggest(names[0], span);
             return None;
         };
         let mut used = 1;
+
         while let Target::Module(m) = t {
             let Some(next) = names.get(used) else { break };
             let Some(found) = self.step(m, next, span) else {
                 if self.main_type(m).is_some() {
                     break;
                 }
+
                 let module = self.modules[m].name.clone();
                 let listed = |d: &String| self.modules[m].interface.as_ref().is_none_or(|l| l.names.contains(d));
                 let near = self.modules[m]
@@ -1342,6 +1450,7 @@ impl Linker {
             t = found;
             used += 1;
         }
+
         if let Target::Module(m) = t {
             if let Some(main) = self.main_type(m) {
                 let name = short_name(&self.modules[m].name).to_string();
@@ -1349,6 +1458,7 @@ impl Linker {
                 t = main;
             }
         }
+
         Some((t, used))
     }
 
@@ -1356,29 +1466,38 @@ impl Linker {
     fn rust_derives(&mut self, name: &str, deriving: &[String], is_generic: bool, span: &Span, attrs: &[Attribute]) {
         let (short, mut helpers) = (short_name(name), HashSet::new());
         let mut paths = Vec::new();
+
         for full in deriving {
             let path: Vec<&str> = full.split('.').collect();
+
             if path.len() < 3 || path[0] != "Rust" {
                 continue;
             }
+
             let Some(rust) = self.importer() else { return };
+
             match rust.derive(&path[1..], (!is_generic).then_some(name), span, &mut helpers) {
                 Ok(path) if paths.contains(&path) => {}
                 Ok(path) => paths.push(path),
                 Err(problem) => self.rust_error(span, problem),
             }
         }
+
         let mut attributes = HashMap::<_, Vec<_>>::new();
+
         for a in attrs {
             let text = self.sources.text(&a.span).trim_end();
+
             let rust = if let Some(doc) = text.strip_prefix("///") {
                 format!("#[doc = {doc:?}]")
             } else {
                 let key = text.trim_start_matches("#[").split(['(', ']', '=', ' ']).next().unwrap_or_default();
+
                 if key == "derive" {
                     self.attribute(&a.span, true);
                     continue;
                 }
+
                 if paths.is_empty() {
                     // If it has one, that is the error.
                     if !deriving.iter().any(|d| d.starts_with("Rust.")) {
@@ -1386,8 +1505,10 @@ impl Linker {
                         let message = format!("`{short}` needs a Rust derive for `{key}`");
                         self.error("unsupported", &a.span, message, Some(help.into()));
                     }
+
                     continue;
                 }
+
                 if !helpers.contains(key) || matches!(key, "repr" | "cfg" | "cfg_attr" | "path" | "no_mangle") {
                     let help = "only helper attributes declared by a Rust derive are allowed on its Rust type";
                     self.error(
@@ -1398,10 +1519,13 @@ impl Linker {
                     );
                     continue;
                 }
+
                 text.to_string()
             };
+
             attributes.entry(a.member.clone()).or_default().push((rust, a.span.clone()));
         }
+
         if !paths.is_empty() {
             self.derives.insert(name.to_string(), Derives { paths, attributes, span: span.clone() });
         }
@@ -1412,6 +1536,7 @@ impl Linker {
             let others = self.packages(&(0..0)).others();
             self.rust = Some(Importer::new(&self.program, others));
         }
+
         let rust = self.rust.as_mut()?;
         (!rust.failed).then_some(rust)
     }
@@ -1425,6 +1550,7 @@ impl Linker {
     fn rust_path(&mut self, names: &[&str], span: &Span) -> Option<(Target, usize)> {
         let rust = self.importer()?;
         let found = rust.resolve(names, span);
+
         match found {
             Ok((Found::Function(full), used)) => Some((Target::Item(full, Item::Value), used)),
             Ok((Found::Struct(full), used)) => Some((Target::Item(full, Item::Struct), used)),
@@ -1443,6 +1569,7 @@ impl Linker {
     /// An unknown name that is a module somewhere: say how to reach it.
     fn suggest(&mut self, name: &str, span: &Span) {
         let is_it = |m: &&Module| !m.std() && !m.name.is_empty() && m.name.rsplit('.').next() == Some(name);
+
         let (line, help) = if let Some(m) = self.modules.iter().find(is_it) {
             let line = format!("use Crate.{}", m.name);
             let help = format!("add `{line}`");
@@ -1454,8 +1581,10 @@ impl Linker {
         } else {
             return;
         };
+
         let fix = self.with_use_line(&line, span);
         self.error("unknown-name", span, format!("`{name}` is not defined"), Some(help));
+
         if let Some(e) = self.errors.last_mut().filter(|e| e.span == *span) {
             e.fix = fix;
         }
@@ -1464,6 +1593,7 @@ impl Linker {
     /// Adds a `use` line to the file that `at` is in.
     fn with_use_line(&self, line: &str, at: &Span) -> Option<Fix> {
         let module = self.modules.iter().find(|m| m.range.contains(&at.start))?;
+
         let (place, gap, end) = match module.use_lines.first() {
             Some((_, first)) => (first.start, "", "\n"),
             None => {
@@ -1474,13 +1604,16 @@ impl Linker {
                 let head: usize =
                     text[script..].split_inclusive('\n').take_while(|l| l.starts_with("//")).map(str::len).sum();
                 let head = script + head;
+
                 let (after, gap) = match text[head..].starts_with('\n') {
                     true if head > 0 => (head + 1, ""),
                     _ => (script, if script > 0 { "\n" } else { "" }),
                 };
+
                 (module.range.start + after, gap, "\n\n")
             }
         };
+
         Fix::replace(Applies::Machine, place..place, format!("{gap}{line}{end}"))
     }
 
@@ -1498,6 +1631,7 @@ impl Linker {
                 let help = "write `use Crate.Order` for the module in `order.nz`";
                 ("a `use` path starts at `Crate`, `Nozomi`, `Rust` or a package".to_string(), help.to_string())
             };
+
             return bad(self, message, &help);
         };
         Some(match path[0].as_str() {
@@ -1520,6 +1654,7 @@ impl Linker {
                         &format!("it has {}", known.join(", ")),
                     );
                 };
+
                 match path.len() {
                     2 => self.std_target(m, last),
                     _ => match self.inside(m, last) {
@@ -1539,6 +1674,7 @@ impl Linker {
             }
             "Rust" => {
                 let names: Vec<&str> = path[1..].iter().map(|n| n.as_str()).collect();
+
                 match self.rust_path(&names, span) {
                     Some((t, used)) if used == names.len() => t,
                     Some(_) => {
@@ -1555,12 +1691,15 @@ impl Linker {
                 if let Some(m) = self.package(first, span) {
                     return self.used_in(m, path, span);
                 }
+
                 if self.has_package_error {
                     return None;
                 }
+
                 let is_std = first.eq_ignore_ascii_case("std");
                 let start = if is_std { "Nozomi" } else { "Crate" };
                 let rest = if is_std { &path[1..] } else { path };
+
                 let help = if is_std || self.inside(self.root(), first).is_some() {
                     format!("write `use {start}.{}`", rest.join("."))
                 } else if let Some(near) = self.package_like(first, span) {
@@ -1568,6 +1707,7 @@ impl Linker {
                 } else {
                     "a package needs a line under `[dependencies]` in `package.toml`".to_string()
                 };
+
                 return bad(self, format!("`{first}` isn't a place `use` can start from"), &help);
             }
         })
@@ -1578,6 +1718,7 @@ impl Linker {
         let is_root = |m: usize| m == root;
         let is_package = path[0] != "Crate";
         let mut t = Target::Module(root);
+
         for (i, name) in path.iter().enumerate().skip(1) {
             let Target::Module(m) = t else {
                 let message = format!("`{name}` is inside a type, which `use` can't take apart");
@@ -1585,10 +1726,12 @@ impl Linker {
                 self.error("unknown-name", span, message, Some(help));
                 return None;
             };
+
             if let Some(found) = self.step(m, name, span) {
                 t = found;
                 continue;
             }
+
             let (message, help) = if is_root(m) && !is_package {
                 (format!("this program has no `{name}`"), format!("add `mod {name}` to the main file"))
             } else if is_root(m) {
@@ -1598,9 +1741,11 @@ impl Linker {
                 let help = "see what the module's file declares".to_string();
                 (format!("the module `{}` has no `{name}`", path[1..i].join(".")), help)
             };
+
             self.error("unknown-name", span, message, Some(help));
             return None;
         }
+
         Some(t)
     }
 
@@ -1615,9 +1760,11 @@ impl Linker {
         };
         let Some(m) = (0..self.modules.len()).find(home) else { return };
         let module = &self.modules[m];
+
         if module.std() || module.interface.is_some() {
             return;
         }
+
         let file = snake(short_name(&module.name));
         let message = format!("other packages can't use `{name}`: there is no `{file}.nzi` that lists it");
         let help = format!("`nozomi interface` writes a draft of it from `{file}.nz`");
@@ -1629,16 +1776,20 @@ impl Linker {
         let last = path.last().expect("a name");
         let interface = self.modules[self.at].interface.as_ref();
         let is_shown = self.is_root(self.at) && interface.is_some_and(|l| l.range.contains(&span.start));
+
         if is_shown {
             self.shows(&target, last, span);
         }
+
         if self.modules[self.at].declared.contains_key(last) {
             self.error("duplicate-name", span, format!("this file already has its own `{last}`"), None);
         }
+
         // Methods of a Rust trait work after a `use` of it.
         if path[0] != "Rust" && !is_shown {
             self.unused.insert(last.clone(), span.clone());
         }
+
         let use_target = match &target {
             Target::Module(m) => {
                 let start = self.modules[*m].range.start;
@@ -1646,6 +1797,7 @@ impl Linker {
             }
             Target::Item(full, _) => UseTarget::Item(full.clone()),
         };
+
         self.use_targets.push((span.clone(), use_target));
         self.uses.insert(last.clone(), target);
     }
@@ -1669,6 +1821,7 @@ impl Linker {
                     }
                     Target::Item(full, _) => UseTarget::Item(full.clone()),
                 };
+
                 (k.clone(), target)
             })
             .collect();
@@ -1696,15 +1849,18 @@ impl Linker {
         let types = own.chain(used).filter(|(.., item)| matches!(item, Item::Struct | Item::Type));
         let names = types.map(|(name, full, _)| (full, name.clone())).collect();
         self.names.0.push((module.range.clone(), names));
+
         for item in &mut items {
             self.item(item);
         }
+
         for (name, span) in std::mem::take(&mut self.unused) {
             let mut w = CheckError::new("unused-use", &span, format!("nothing uses `{name}`"));
             w.help = Some("remove this line".into());
             w.fix = Fix::replace(Applies::Machine, self.sources.line_of(&span), "");
             self.warnings.push(w);
         }
+
         items.retain(|i| !matches!(i, Stmt::Use { .. } | Stmt::Mod { .. }));
         self.modules[at].items = items;
     }
@@ -1717,6 +1873,7 @@ impl Linker {
 
     fn item(&mut self, s: &mut Stmt) {
         let at = self.at;
+
         match s {
             Stmt::Fns { fns, .. } => {
                 for f in fns {
@@ -1739,6 +1896,7 @@ impl Linker {
                         }
                     }
                 }
+
                 d.name = self.modules[at].full(&d.name);
                 self.rust_derives(&d.name, &d.deriving, !d.generics.is_empty(), &d.span, &d.attributes);
             }
@@ -1751,6 +1909,7 @@ impl Linker {
             }
             Stmt::Impl(d) => {
                 let mut generics: Vec<String> = d.bounds.iter().map(|b| b.param.clone()).collect();
+
                 // `impl Stack<T>` names the parameter without a list.
                 if let Type::Path { args, .. } = &d.ty {
                     for a in args {
@@ -1761,7 +1920,9 @@ impl Linker {
                         }
                     }
                 }
+
                 let short = crate::eval::type_last_name(&d.ty).unwrap_or_default();
+
                 if self.aliases.contains_key(&self.modules[at].full(&short)) {
                     self.error(
                         "foreign-impl",
@@ -1770,6 +1931,7 @@ impl Linker {
                         Some(format!("make it a type of its own: `type {short} = distinct …`")),
                     );
                 }
+
                 if d.trait_name.is_none() && !self.modules[at].std() && !self.modules[at].declared.contains_key(&short)
                 {
                     self.error(
@@ -1779,15 +1941,19 @@ impl Linker {
                         Some("write a function that takes it, and call it in a pipe: `x |> f`".into()),
                     );
                 }
+
                 if let Type::Dyn(name) = &d.ty {
                     let message = format!("`dyn {name}` can't have an `impl` of its own");
                     let help = Some("write the method in the trait, with a body".into());
                     self.error("unsupported", &d.span, message, help);
                 }
+
                 self.ty(&mut d.ty, &generics, &d.span);
+
                 if let Some(t) = &mut d.trait_name {
                     self.ty(t, &generics, &d.span);
                 }
+
                 self.bounds(&mut d.bounds, &generics, &d.span);
                 d.items.iter_mut().for_each(|i| self.member_item(i, &generics));
             }
@@ -1795,6 +1961,7 @@ impl Linker {
                 if let Some(t) = ty {
                     self.ty(t, &[], span);
                 }
+
                 self.expr(value);
                 *name = self.modules[at].full(name);
             }
@@ -1809,6 +1976,7 @@ impl Linker {
                     let help = Some("write what it stands for, as in `type Row = Vector<u32>`".into());
                     self.error("syntax", &t.span, format!("`type {}` needs a type", t.name), help);
                 }
+
                 t.name = self.modules[at].full(&t.name);
             }
             Stmt::Decl { kind: "val", span } => self.unread_val(span),
@@ -1823,9 +1991,11 @@ impl Linker {
                         Some("put it in a function".into()),
                     );
                 }
+
                 if self.locals.is_empty() {
                     self.locals.push(HashSet::new());
                 }
+
                 self.stmt(other);
             }
         }
@@ -1838,6 +2008,7 @@ impl Linker {
             Stmt::Val(v) => self.val(v, generics),
             Stmt::Type(t) => {
                 self.traits(&mut t.bounds, &t.span);
+
                 if let Some(ty) = &mut t.ty {
                     self.ty(ty, generics, &t.span);
                 }
@@ -1852,12 +2023,15 @@ impl Linker {
         let mut all = generics.to_vec();
         all.extend(v.bounds.iter().map(|b| b.param.clone()));
         self.bounds(&mut v.bounds, &all, &v.span);
+
         for p in &mut v.params {
             self.ty(&mut p.ty, &all, &v.span);
+
             if let Some(d) = &mut p.default {
                 self.expr(d);
             }
         }
+
         self.ty(&mut v.ret, &all, &v.span);
     }
 
@@ -1873,6 +2047,7 @@ impl Linker {
             *t = t.strip_prefix("Std.").unwrap_or(t).to_string();
             let names: Vec<String> = t.split('.').map(String::from).collect();
             let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
+
             if let Some((Target::Item(full, _), _)) = self.path(&names, span) {
                 *t = full;
             }
@@ -1884,21 +2059,27 @@ impl Linker {
         all.extend(f.generics.iter().cloned());
         self.bounds(&mut f.bounds, &all, &f.span);
         self.locals.push(HashSet::new());
+
         if f.receiver.is_some() {
             self.locals.last_mut().unwrap().insert("self".into());
         }
+
         for p in &mut f.params {
             if let Some(t) = &mut p.ty {
                 self.ty(t, &all, &p.pat.span);
             }
+
             if let Some(d) = &mut p.default {
                 self.expr(d);
             }
+
             self.pat(&mut p.pat);
         }
+
         if let Some(t) = &mut f.ret {
             self.ty(t, &all, &f.span);
         }
+
         self.expr(&mut f.body);
         self.locals.pop();
     }
@@ -1907,12 +2088,15 @@ impl Linker {
         match t {
             Type::Path { segments, args } => {
                 args.iter_mut().for_each(|a| self.ty(a, generics, span));
+
                 // `T`, or `T.Item` of its trait.
                 if generics.contains(&segments[0]) || segments[0] == "Self" || is_number(&segments[0]) {
                     return;
                 }
+
                 let names: Vec<String> = segments.clone();
                 let names: Vec<&str> = names.iter().map(|s| s.as_str()).collect();
+
                 match self.path(&names, span) {
                     Some((Target::Item(full, _), used)) => {
                         if let Some((names, mut meant)) = self.meaning(&full) {
@@ -1923,9 +2107,11 @@ impl Linker {
                                 let message = format!("`{}` needs {count}, but has {}", short_name(&full), args.len());
                                 self.error("type-mismatch", span, message, None);
                             }
+
                             *t = meant;
                             return;
                         }
+
                         segments.splice(..used, [full]);
                     }
                     Some((Target::Module(m), _)) => {
@@ -1940,12 +2126,14 @@ impl Linker {
             }
             Type::Dyn(name) => {
                 self.traits(std::slice::from_mut(name), span);
+
                 if !self.dyns.iter().any(|d| d.0 == *name) {
                     self.dyns.push((name.clone(), span.clone()));
                 }
             }
             Type::Array { elem, len } => {
                 self.ty(elem, generics, span);
+
                 if let Some(l) = len {
                     self.expr(l);
                 }
@@ -1976,15 +2164,19 @@ impl Linker {
                 l.expr(g);
             }
         };
+
         match s {
             Stmt::Let { pat, ty, value, else_, .. } => {
                 if let Some(t) = ty {
                     self.ty(t, &[], &pat.span);
                 }
+
                 self.expr(value);
+
                 if let Some(e) = else_ {
                     self.expr(e);
                 }
+
                 self.pat(pat);
             }
             Stmt::Fns { fns, .. } => {
@@ -1995,6 +2187,7 @@ impl Linker {
                 if let Some(t) = ty {
                     self.ty(t, &[], span);
                 }
+
                 self.expr(value);
                 self.bind(name);
             }
@@ -2002,9 +2195,11 @@ impl Linker {
                 if let Some(op) = op {
                     self.members.extend([op.text().to_string(), format!("{}=", op.text())]);
                 }
+
                 if let ExprKind::Index(..) = &target.kind {
                     self.members.insert(INDEX_MUT.to_string());
                 }
+
                 self.expr(target);
                 self.expr(value);
             }
@@ -2023,6 +2218,7 @@ impl Linker {
                 if let Some(v) = value {
                     self.expr(v);
                 }
+
                 guard(self, g);
             }
             Stmt::Continue { guard: g, .. } | Stmt::Break { guard: g, .. } => guard(self, g),
@@ -2062,6 +2258,7 @@ impl Linker {
             PatKind::Tuple(ps) | PatKind::Or(ps) => ps.iter_mut().for_each(|p| self.pat(p)),
             PatKind::Variant { name, args, record } => {
                 args.iter_mut().for_each(|p| self.pat(p));
+
                 if let Some((fields, _)) = record {
                     self.struct_name(name);
                     fields.iter_mut().for_each(|(_, p)| self.pat(p));
@@ -2073,6 +2270,7 @@ impl Linker {
             }
             PatKind::Slice { before, rest, after } => {
                 before.iter_mut().chain(after).for_each(|p| self.pat(p));
+
                 if let Some(Some(n)) = rest {
                     self.bind(n);
                 }
@@ -2088,6 +2286,7 @@ impl Linker {
             Some(Target::Module(m)) => self.main_type(m),
             other => other,
         };
+
         if let Some(Target::Item(full, item)) = target {
             if item == Item::Struct || self.aliases.contains_key(&full) {
                 *name = self.item_meaning(full);
@@ -2102,9 +2301,11 @@ impl Linker {
         for a in arms {
             self.scope(|l| {
                 l.pat(&mut a.pat);
+
                 if let Some(g) = &mut a.guard {
                     l.expr(g);
                 }
+
                 l.expr(&mut a.body);
             });
         }
@@ -2140,23 +2341,29 @@ impl Linker {
             ExprKind::Unary(UnOp::Not, _) => NOT,
             _ => "",
         };
+
         if !member.is_empty() {
             self.members.insert(member.to_string());
         }
+
         if let Some(names) = self.dotted(e) {
             let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
+
             // What isn't found here is the checker's to report.
             match self.path(&names, &e.span) {
                 Some((Target::Item(full, _), used)) => {
                     let mut at = &mut *e;
+
                     for name in names[used..].iter().rev() {
                         self.members.insert(name.to_string());
                         let ExprKind::Field(b, _) = &mut at.kind else { unreachable!() };
                         at = b;
                     }
+
                     if let Some(t) = self.rust_meaning(&full) {
                         self.aliased.insert(at.span.clone(), t);
                     }
+
                     at.kind = ExprKind::Name(self.item_meaning(full));
                 }
                 Some((Target::Module(m), _)) => {
@@ -2170,8 +2377,10 @@ impl Linker {
                 }
                 None => self.members.extend(names[1..].iter().map(|n| n.to_string())),
             }
+
             return;
         }
+
         match &mut e.kind {
             ExprKind::Unit
             | ExprKind::Bool(_)
@@ -2188,6 +2397,7 @@ impl Linker {
                 if let Some(Target::Item(full, _)) = self.global(tag) {
                     *tag = full;
                 }
+
                 self.parts(parts);
             }
             ExprKind::Field(b, _) => self.expr(b),
@@ -2214,10 +2424,12 @@ impl Linker {
                 if !name[0].starts_with('.') && name[0] != "Self" {
                     let names: Vec<String> = name.clone();
                     let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
+
                     if let Some((Target::Item(full, _), used)) = self.path(&names, &e.span) {
                         name.splice(..used, [self.item_meaning(full)]);
                     }
                 }
+
                 fields.iter_mut().for_each(|(_, x)| self.expr(x));
             }
             ExprKind::RecordUpdate { base, fields } => {
@@ -2230,6 +2442,7 @@ impl Linker {
                         self.ty(t, &[], &p.span);
                     }
                 }
+
                 self.scope(|l| {
                     params.iter_mut().for_each(|p| l.pat(p));
                     l.expr(body);
@@ -2239,6 +2452,7 @@ impl Linker {
             ExprKind::If { cond, then, else_ } => {
                 self.expr(cond);
                 self.block(then);
+
                 if let Some(e) = else_ {
                     self.block(e);
                 }
@@ -2249,6 +2463,7 @@ impl Linker {
                     l.pat(pat);
                     l.expr(then);
                 });
+
                 if let Some(e) = else_ {
                     self.block(e);
                 }
@@ -2260,6 +2475,7 @@ impl Linker {
             ExprKind::Block(stmts) => self.scope(|l| stmts.iter_mut().for_each(|s| l.stmt(s))),
             ExprKind::Try { expr, label } => {
                 self.expr(expr);
+
                 match label {
                     Some(TryLabel::Context(e)) => self.expr(e),
                     Some(TryLabel::Variant { payload: Some(e), .. }) => self.expr(e),
@@ -2293,12 +2509,15 @@ pub(crate) fn stmt_span(s: &Stmt) -> Span {
 /// `OrderItem` is in `order_item.nz`.
 pub(crate) fn snake(name: &str) -> String {
     let mut out = String::new();
+
     for (i, c) in name.chars().enumerate() {
         if c.is_uppercase() && i > 0 {
             out.push('_');
         }
+
         out.extend(c.to_lowercase());
     }
+
     out
 }
 
@@ -2312,6 +2531,7 @@ fn is_taken(name: &str) -> bool {
 pub fn written_name(full: &str) -> &str {
     let without_module = |name: &str| STD_NAMES.iter().any(|(n, module)| name == format!("{module}.{n}"));
     let name = full.strip_prefix(OWN).unwrap_or(full);
+
     if without_module(name) {
         short_name(name)
     } else {

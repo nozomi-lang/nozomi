@@ -78,6 +78,7 @@ impl<'a> Checker<'a> {
     pub(super) fn unify(&mut self, a: &Ty, b: &Ty, at: &Span) -> Result<(), (Ty, Ty)> {
         let a = self.resolve(a);
         let b = self.resolve(b);
+
         match (&a, &b) {
             (Ty::Var(x), Ty::Error) | (Ty::Error, Ty::Var(x)) => {
                 // A value that meets an error is an error: one mistake,
@@ -95,20 +96,25 @@ impl<'a> Checker<'a> {
                 let (kx, ky) = (self.vars[*x as usize].kind, self.vars[*y as usize].kind);
                 let Some(k) = Self::join_kinds(kx, ky) else { return Err((self.zonk(&a), self.zonk(&b))) };
                 self.vars[*y as usize].kind = k;
+
                 if self.vars[*y as usize].fixed_at.is_none() {
                     self.vars[*y as usize].fixed_at = self.vars[*x as usize].fixed_at.clone();
                 }
+
                 self.vars[*x as usize].link = Some(b.clone());
                 Ok(())
             }
             (Ty::Var(x), t) | (t, Ty::Var(x)) => {
                 let x = *x;
+
                 if self.occurs(x, t) {
                     return Err((self.zonk(&a), self.zonk(&b)));
                 }
+
                 if !Self::kind_accepts(self.vars[x as usize].kind, t) {
                     return Err((self.zonk(&a), self.zonk(&b)));
                 }
+
                 self.vars[x as usize].link = Some(t.clone());
                 self.vars[x as usize].fixed_at = Some(at.clone());
                 Ok(())
@@ -117,28 +123,33 @@ impl<'a> Checker<'a> {
                 if n != m || xs.len() != ys.len() {
                     return Err((self.zonk(&a), self.zonk(&b)));
                 }
+
                 for (x, y) in xs.clone().iter().zip(ys.clone().iter()) {
                     if self.unify(x, y, at).is_err() {
                         return Err((self.zonk(&a), self.zonk(&b)));
                     }
                 }
+
                 Ok(())
             }
             (Ty::Tuple(xs), Ty::Tuple(ys)) => {
                 if xs.len() != ys.len() {
                     return Err((self.zonk(&a), self.zonk(&b)));
                 }
+
                 for (x, y) in xs.clone().iter().zip(ys.clone().iter()) {
                     if self.unify(x, y, at).is_err() {
                         return Err((self.zonk(&a), self.zonk(&b)));
                     }
                 }
+
                 Ok(())
             }
             (Ty::Fn(px, rx), Ty::Fn(py, ry)) => {
                 if px.len() != py.len() {
                     return Err((self.zonk(&a), self.zonk(&b)));
                 }
+
                 // Only a function that is called by its name has labels, so a
                 // value can't stand where a call names one.
                 for (x, y) in px.clone().iter().zip(py.clone().iter()) {
@@ -146,6 +157,7 @@ impl<'a> Checker<'a> {
                         return Err((self.zonk(&a), self.zonk(&b)));
                     }
                 }
+
                 let (rx, ry) = (rx.clone(), ry.clone());
                 self.unify(&rx, &ry, at).map_err(|_| (self.zonk(&a), self.zonk(&b)))
             }
@@ -161,6 +173,7 @@ impl<'a> Checker<'a> {
             Ty::Var(v) => self.var_origin(*v),
             _ => None,
         };
+
         if let Err((e, f)) = self.unify(expected, found, span) {
             let (es, fs) = (self.show(&e), self.show(&f));
             let (inside_e, inside_f) = (self.wraps(&e), self.wraps(&f));
@@ -169,6 +182,7 @@ impl<'a> Checker<'a> {
             let is_awaited_late = matches!(&f, Ty::Con(n, args) if n == ASYNC && self.could_be(&args[0], &e));
             let err = self.error("type-mismatch", span, format!("expected `{es}`, found `{fs}`"));
             err.label = Some(format!("this is a `{fs}`"));
+
             if has_labels(&e) && !has_labels(&f) {
                 err.help = Some("a function value has no labels: call it without `~`".into());
             } else if has_labels(&f) && !has_labels(&e) {
@@ -186,6 +200,7 @@ impl<'a> Checker<'a> {
             } else if let Some(wrapper) = wrapper {
                 err.help = Some(format!("make one with `{wrapper} (…)`"));
             }
+
             if let Some(o) = origin {
                 if o != *span {
                     err.notes.push((o, format!("this makes it a `{es}`")));
@@ -197,11 +212,13 @@ impl<'a> Checker<'a> {
     /// What makes an `expected` of a `found`: `Ok` or `Some`.
     pub(super) fn wrapper(&self, expected: &Ty, found: &Ty) -> Option<&'static str> {
         let Ty::Con(name, args) = self.resolve(expected) else { return None };
+
         let wrapper = match name.as_str() {
             "Result" => "Ok",
             "Option" => "Some",
             _ => return None,
         };
+
         self.could_be(&args[0], found).then_some(wrapper)
     }
 
@@ -209,6 +226,7 @@ impl<'a> Checker<'a> {
     pub(super) fn wraps(&self, t: &Ty) -> Option<Ty> {
         let Ty::Con(name, _) = self.resolve(t) else { return None };
         let info = self.structs.get(&name).filter(|s| s.is_distinct)?;
+
         match info.fields[0].1 {
             Type::Path { segments, args } if args.is_empty() => Some(Ty::Con(segments.join("."), vec![])),
             _ => None,
@@ -217,11 +235,14 @@ impl<'a> Checker<'a> {
 
     pub(super) fn var_origin(&self, v: u32) -> Option<Span> {
         let mut v = v;
+
         loop {
             let info = &self.vars[v as usize];
+
             if let Some(s) = &info.fixed_at {
                 return Some(s.clone());
             }
+
             match &info.link {
                 Some(Ty::Var(w)) => v = *w,
                 _ => return None,
@@ -241,10 +262,12 @@ impl<'a> Checker<'a> {
             },
             r => Self::kind_accepts(kind, &r),
         };
+
         if !fits {
             let s = self.show(t);
             self.error("type-mismatch", span, format!("{what} needs {}, found `{s}`", kind_name(kind)));
         }
+
         fits
     }
 
@@ -277,6 +300,7 @@ impl<'a> Checker<'a> {
                             Ty::Fn(..) => format!("({})", self.show(&p.ty)),
                             _ => self.show(&p.ty),
                         };
+
                         match &p.label {
                             Some(l) => format!("~{l}:{s}"),
                             None => s,
@@ -286,6 +310,7 @@ impl<'a> Checker<'a> {
                 if parts.is_empty() {
                     parts.push("()".into());
                 }
+
                 parts.push(self.show(&r));
                 parts.join(" -> ")
             }
@@ -298,19 +323,26 @@ impl<'a> Checker<'a> {
         if s.vars.is_empty() && s.params.is_empty() {
             return self.with_families(s.ty.clone(), span);
         }
+
         let mut map = HashMap::new();
+
         for v in &s.vars {
             let kind = self.vars[*v as usize].kind;
             map.insert(*v, self.fresh(kind, span));
         }
+
         let mut pmap = HashMap::new();
+
         for p in &s.params {
             let t = self.fresh(Kind::Any, span);
+
             for b in self.params[*p as usize].bounds.clone() {
                 self.deferred.push(Deferred::Impl { ty: t.clone(), tr: b, span: span.clone(), param: Some(*p) });
             }
+
             pmap.insert(*p, t);
         }
+
         for p in &s.params {
             for (name, item) in self.params[*p as usize].items.clone() {
                 let result = match item {
@@ -318,9 +350,11 @@ impl<'a> Checker<'a> {
                     Ty::Param(q) if self.params[q as usize].of.is_some() && !pmap.contains_key(&q) => continue,
                     item => self.subst_params(&item, &pmap),
                 };
+
                 self.deferred.push(Deferred::Item { of: pmap[p].clone(), name, result, span: span.clone() });
             }
         }
+
         let t = self.subst_vars(&s.ty, &map);
         let t = self.subst_params(&t, &pmap);
         self.with_families(t, span)
@@ -367,14 +401,18 @@ impl<'a> Checker<'a> {
             let p = self.new_param(&b.param, b.traits.clone());
             names.insert(b.param.clone(), p);
         }
+
         for b in bounds {
             let Ty::Param(p) = names[&b.param] else { continue };
+
             for (name, ty) in &b.items {
                 let ty = self.conv_type(ty, names, span);
                 let is_there = self.trait_item(&b.traits, name).is_some();
+
                 if !is_there {
                     self.no_item(&Ty::Param(p), name, span);
                 }
+
                 self.params[p as usize].items.push((name.clone(), ty));
             }
         }
@@ -390,6 +428,7 @@ impl<'a> Checker<'a> {
     /// `T.Item`, with `t` as `T`.
     pub(super) fn item_of(&mut self, t: &Ty, name: &str, span: &Span) -> Ty {
         let t = self.resolve(t);
+
         match &t {
             Ty::Error => return Ty::Error,
             Ty::Var(_) => {
@@ -404,10 +443,13 @@ impl<'a> Checker<'a> {
             }
             Ty::Param(p) => {
                 let info = &self.params[*p as usize];
+
                 if let Some((_, item)) = info.items.iter().find(|i| i.0 == name) {
                     return item.clone();
                 }
+
                 let full = format!("{}.{name}", info.name);
+
                 if let Some(item) = self.trait_item(&info.bounds, name) {
                     let made = self.new_param(&full, item.bounds.clone());
                     self.params.last_mut().expect("made just now").of = Some((*p, name.into()));
@@ -417,6 +459,7 @@ impl<'a> Checker<'a> {
             }
             Ty::Con(n, args) => {
                 let of = self.impls.get(n).cloned().unwrap_or_default();
+
                 if let Some((imp, ty)) = self.items.get(&(n.clone(), name.to_string())).copied() {
                     let names = impl_args(imp).zip(args.iter().cloned()).collect();
                     self.self_ty.push(t.clone());
@@ -424,6 +467,7 @@ impl<'a> Checker<'a> {
                     self.self_ty.pop();
                     return item;
                 }
+
                 // `check_items` says that it is missing.
                 if self.trait_item(&of, name).is_some() {
                     return Ty::Error;
@@ -431,16 +475,19 @@ impl<'a> Checker<'a> {
             }
             _ => {}
         }
+
         self.no_item(&t, name, span);
         Ty::Error
     }
 
     fn no_item(&mut self, t: &Ty, name: &str, span: &Span) {
         let message = format!("`{}` has no type `{name}`", self.show(t));
+
         // It may be missing because the trait is.
         if self.errors.iter().any(|e| e.message == message || e.span == *span && e.code == "missing-impl") {
             return;
         }
+
         let owners = self.traits.iter().filter(|t| t.1.types.iter().any(|i| i.name == name));
         let owner = owners.map(|t| t.0.clone()).min_by_key(|t| (STD_TRAITS.contains(&t.as_str()), t.clone()));
         let help = owner.map(|tr| match t {
@@ -487,6 +534,7 @@ impl<'a> Checker<'a> {
         let mut fv = Vec::new();
         self.free_vars(t, &mut fv);
         let mut locked = Vec::new();
+
         for d in &self.deferred {
             match d {
                 Deferred::Member { recv, result, .. } => {
@@ -529,6 +577,7 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+
         let vars = fv.into_iter().filter(|v| self.vars[*v as usize].kind == Kind::Any && !locked.contains(v)).collect();
         let mut params = Vec::new();
         self.free_params(t, &mut params);

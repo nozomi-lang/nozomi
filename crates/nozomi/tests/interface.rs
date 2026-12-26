@@ -120,10 +120,12 @@ fn a_draft_fits_its_source() {
     let files: Vec<PathBuf> = files.filter(|f| f.extension().is_some_and(|e| e == "nz")).collect();
     let fits = |program: &PathBuf| {
         let name = program.file_stem().unwrap().to_string_lossy();
+
         // Its statements can't be in a module.
         if name == "script" {
             return;
         }
+
         let file = module(&name, &std::fs::read_to_string(program).unwrap());
         std::fs::write(file.with_extension("nzi"), draft(&file)).unwrap();
         let (_, errors) = nozomi(&["check", "--json", &file.to_string_lossy()]);

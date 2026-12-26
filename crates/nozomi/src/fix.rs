@@ -20,6 +20,7 @@ pub fn command(args: &[String]) -> ExitCode {
         eprintln!("usage: nozomi fix <file.nz> [--allow-dirty]");
         return ExitCode::FAILURE;
     };
+
     let source = match std::fs::read_to_string(path) {
         Ok(source) => source,
         Err(err) => {
@@ -27,17 +28,21 @@ pub fn command(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+
     let mut files = vec![path.to_string()];
     files.extend(modules(path, &source));
+
     if paths.len() == args.len() {
         if let Some(path) = files.iter().find(|f| is_dirty(f)) {
             eprintln!("error: `{path}` has changes that aren't committed: commit them, or add `--allow-dirty`");
             return ExitCode::FAILURE;
         }
     }
+
     // An error in one file can hide those in another.
     for _ in 0..=files.len() {
         let mut count = 0;
+
         for file in &files {
             match fix_file(file, file == *path) {
                 Ok(solved) => count += solved,
@@ -47,11 +52,14 @@ pub fn command(args: &[String]) -> ExitCode {
                 }
             }
         }
+
         if count == 0 {
             break;
         }
     }
+
     let text = std::fs::read_to_string(path).unwrap_or(source);
+
     match check(path, &text) {
         Ok((warnings, sources)) => {
             let shown: Vec<_> = warnings.into_iter().filter(|w| !PEDANTIC.contains(&w.code)).collect();
@@ -77,19 +85,24 @@ fn modules(path: &str, source: &str) -> Vec<String> {
 fn fix_file(path: &str, is_main: bool) -> std::io::Result<usize> {
     let source = std::fs::read_to_string(path)?;
     let (fixed, solved) = fix(path, &source);
+
     for line in &solved {
         println!("fixed {line}");
     }
+
     if solved.is_empty() && !is_main {
         return Ok(0);
     }
+
     let formatted = nozomi_syntax::format::format(&fixed);
     let result = check(path, &formatted);
     let is_broken = matches!(&result, Err(e) if errors(e).iter().any(|e| e.code == "syntax"));
     let text = if is_broken { &fixed } else { &formatted };
+
     if *text != source {
         std::fs::write(path, text)?;
     }
+
     Ok(solved.len())
 }
 
@@ -98,6 +111,7 @@ fn fix(path: &str, source: &str) -> (String, Vec<String>) {
     let (mut text, mut solved) = (source.to_string(), Vec::new());
     let mut refused: Vec<(&'static str, String)> = Vec::new();
     let mut result = check(path, &text);
+
     while let Some((all, sources)) = problems(&result) {
         let name = |e: &CheckError| (e.code, e.message.clone());
         let next = all.iter().find_map(|e| {
@@ -111,16 +125,19 @@ fn fix(path: &str, source: &str) -> (String, Vec<String>) {
         let unread = |all: &[CheckError]| all.iter().filter(|e| e.code == "syntax").count();
         let is_worse = after.is_err() && (result.is_ok() || unread(left) > unread(all));
         let is_solved = count(left) < count(all) && !is_worse;
+
         if !is_solved || matches!(after, Err(BuildError::Tool(_))) {
             refused.push(name(e));
             continue;
         }
+
         let (_, _, at) = sources.locate(&e.span);
         let (line, column) = line_and_column(&text, at.start);
         let level = if result.is_ok() { "warning" } else { "error" };
         solved.push(format!("{path}:{line}:{column}: {level}[{}]: {}", e.code, e.message));
         (text, result) = (new, after);
     }
+
     (text, solved)
 }
 
@@ -144,13 +161,17 @@ fn errors(e: &BuildError) -> &[CheckError] {
 /// `None` if an edit is in another file.
 fn edited(path: &str, text: &str, sources: &Sources, edits: &[nozomi_compiler::fix::Edit]) -> Option<String> {
     let mut text = text.to_string();
+
     for e in edits.iter().rev() {
         let (file, _, at) = sources.locate(&e.span);
+
         if Path::new(file) != Path::new(path) {
             return None;
         }
+
         text.replace_range(at, &e.new);
     }
+
     Some(text)
 }
 

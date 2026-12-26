@@ -33,6 +33,7 @@ impl Arm {
 /// `..` with up to three items at one end, one of which has to be `b`.
 fn one_end() -> Vec<Arm> {
     let mut out = Vec::new();
+
     for len in 1..=3 {
         for at in 0..len {
             for b in [true, false] {
@@ -43,6 +44,7 @@ fn one_end() -> Vec<Arm> {
             }
         }
     }
+
     out
 }
 
@@ -55,6 +57,7 @@ fn arms_from_both_ends_agree_with_every_short_vector() {
     let mut expected = Vec::new();
     let mut line = 1;
     let mut count = 0;
+
     for short in 0..=4 {
         for (i, a) in ends.iter().enumerate() {
             for b in &ends[i + 1..] {
@@ -63,25 +66,31 @@ fn arms_from_both_ends_agree_with_every_short_vector() {
                 let arms: Vec<&Arm> = lengths.iter().chain([a, b]).collect();
                 source.push_str(&format!("let f{count} (v: &Vector<bool>) =\n  match v with\n"));
                 let mut seen = vec![false; values.len()];
+
                 for (n, arm) in arms.iter().enumerate() {
                     source.push_str(&format!("    | {} -> print \"ok\"\n", arm.text()));
                     let mut is_useful = false;
+
                     for (v, seen) in values.iter().zip(&mut seen) {
                         is_useful |= !*seen && arm.matches(v);
                         *seen |= arm.matches(v);
                     }
+
                     if !is_useful {
                         expected.push(("unreachable-arm", line + 2 + n));
                     }
                 }
+
                 if seen.contains(&false) {
                     expected.push(("non-exhaustive", line + 1));
                 }
+
                 line += 2 + arms.len();
                 count += 1;
             }
         }
     }
+
     source.push_str("let main () =\n  f0 []\n");
 
     let linked = link("vector_arms.nz", &source);

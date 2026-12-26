@@ -159,6 +159,7 @@ impl<'a> Interp<'a> {
             Output::Capture(buf) => buf.push_str(s),
             Output::Stdout => {
                 self.stdout_buf.push_str(s);
+
                 if self.stdout_buf.len() > 8192 {
                     self.flush();
                 }
@@ -178,6 +179,7 @@ impl<'a> Interp<'a> {
 
     pub fn flush(&mut self) {
         use std::io::Write;
+
         if !self.stdout_buf.is_empty() {
             let mut stdout = std::io::stdout().lock();
             let _ = stdout.write_all(self.stdout_buf.as_bytes());
@@ -191,10 +193,12 @@ impl<'a> Interp<'a> {
         self.library = file.library.clone();
         self.args = args.clone();
         self.register_items(&file.items, &globals);
+
         for stmt in &file.items {
             if is_item(stmt) {
                 continue;
             }
+
             match self.exec(stmt, &globals) {
                 Ok(()) => {}
                 Err(Ctrl::Err(e)) => return Err(e),
@@ -202,9 +206,11 @@ impl<'a> Interp<'a> {
                 Err(_) => {}
             }
         }
+
         let Some(main) = globals.lookup(start) else { return Ok(0) };
         let Value::Func(f) = main.get() else { return Ok(0) };
         let Func::User { def, .. } = &*f else { return Ok(0) };
+
         let argv = match self.main_args(def, &args) {
             Ok(a) => a,
             Err(msg) => {
@@ -212,8 +218,10 @@ impl<'a> Interp<'a> {
                 return Ok(2);
             }
         };
+
         let span = def.span.clone();
         let result = self.apply(&Value::Func(f.clone()), argv, &span);
+
         match result {
             Ok(v) => match v {
                 Value::Variant(var) if var.name == "Err" => {
@@ -231,6 +239,7 @@ impl<'a> Interp<'a> {
                     0 => _ = e.calls.pop(),
                     _ => e.more_calls -= 1,
                 }
+
                 Err(e)
             }
             Err(_) => Ok(0),
@@ -241,9 +250,11 @@ impl<'a> Interp<'a> {
     /// parameters are arguments, labelled ones are `--flags`.
     fn main_args(&mut self, def: &'a FnDef, args: &[String]) -> Result<Vec<(Option<String>, Value<'a>)>, String> {
         let mut out = Vec::new();
+
         if def.unit_param || def.params.is_empty() {
             return Ok(out);
         }
+
         // A type that nothing fixes is text, as in a built program.
         let unknown = Ty::Tuple(Vec::new());
         let types: Vec<&Ty> = (0..def.params.len()).map(|i| self.main_types.get(i).unwrap_or(&unknown)).collect();
@@ -257,8 +268,10 @@ impl<'a> Interp<'a> {
         let given = arguments::read(&parameters, args.to_vec()).map_err(|message| message + "\n")?;
         let mut pos = given.positional.iter();
         let wrong = |m: String| format!("{m}\n{}", usage());
+
         for ((p, name), ty) in def.params.iter().zip(&names).zip(types) {
             let read = |text: &str, ty: &Ty| parse_arg(text, ty, name).map_err(wrong);
+
             match &p.label {
                 None => match ty {
                     // A Vector takes the arguments that are left.
@@ -279,6 +292,7 @@ impl<'a> Interp<'a> {
                 },
             }
         }
+
         Ok(out)
     }
 
@@ -327,11 +341,13 @@ impl<'a> Interp<'a> {
                         methods: RefCell::new(HashMap::new()),
                         has_destructor: Cell::new(false),
                     });
+
                     if let TypeKind::Enum { variants } = &ty.kind {
                         for (i, v) in variants.iter().enumerate() {
                             self.variants.entry(v.name.clone()).or_default().push((ty.clone(), i));
                         }
                     }
+
                     self.types.insert(e.name.clone(), ty);
                 }
                 Stmt::Trait(t) => {
@@ -340,18 +356,22 @@ impl<'a> Interp<'a> {
                 _ => {}
             }
         }
+
         for item in items {
             if let Stmt::Impl(imp) = item {
                 let Some(name) = type_last_name(&imp.ty) else { continue };
+
                 let ty = match self.types.get(&name) {
                     Some(t) => t.clone(),
                     None => self.builtin_type(&name),
                 };
+
                 if imp.trait_name.as_ref().and_then(type_last_name).as_deref() == Some("Drop") {
                     // The library's destructors only free memory, which happens anyway.
                     ty.has_destructor.set(!self.library.iter().any(|r| r.contains(&imp.span.start)));
                     continue;
                 }
+
                 for it in &imp.items {
                     if let Stmt::Fns { fns, .. } = it {
                         for f in fns {
@@ -359,6 +379,7 @@ impl<'a> Interp<'a> {
                         }
                     }
                 }
+
                 // A trait's default methods, where the impl doesn't override them.
                 if let Some(trait_name) = imp.trait_name.as_ref().and_then(type_last_name) {
                     if let Some(tr) = self.traits.get(&trait_name) {
@@ -373,6 +394,7 @@ impl<'a> Interp<'a> {
                 }
             }
         }
+
         for item in items {
             if let Stmt::Fns { fns, .. } = item {
                 for f in fns {
@@ -409,18 +431,22 @@ impl<'a> Interp<'a> {
         match stmt {
             Stmt::Let { pat, value, else_, span, .. } => {
                 let (v, at) = self.locate_borrow(value, env)?;
+
                 if let Some((name, slot)) = alias(pat, at) {
                     env.define(name, slot);
                     return Ok(());
                 }
+
                 // `let (name, n) = &mut pair`: both are places in it.
                 let in_place = !matches!(pat.kind, PatKind::Bind { .. }) && is_mut_ref(value);
                 let v = if in_place { v } else { v.copied() };
                 let mut binds = Vec::new();
+
                 if self.match_pat(pat, &v, None, in_place, &mut binds)? {
                     for (n, s) in binds {
                         env.define(&n, s);
                     }
+
                     Ok(())
                 } else if let Some(e) = else_ {
                     self.eval(e, env)?;
@@ -435,9 +461,11 @@ impl<'a> Interp<'a> {
             Stmt::Fns { fns, .. } => {
                 // A local function sees what is there now, and its own group.
                 let seen = Scope::seeing(env.clone(), env.vars.borrow().len() + fns.len());
+
                 for f in fns {
                     env.define(&f.name, Slot::own(Self::function(f, &seen)));
                 }
+
                 Ok(())
             }
             Stmt::Struct(_) | Stmt::Enum(_) | Stmt::Impl(_) | Stmt::Trait(_) => {
@@ -457,6 +485,7 @@ impl<'a> Interp<'a> {
             // `par for` may run its items in any order, so in order is fine.
             Stmt::For { par, mutable, pat, iter, body, span } => {
                 self.wants_steps = !par;
+
                 // `for x in &mut xs` is `for mut x in xs`.
                 match &iter.kind {
                     ExprKind::Ref { mutable: true, expr } => self.exec_for(true, pat, expr, body, env, span),
@@ -466,25 +495,30 @@ impl<'a> Interp<'a> {
             Stmt::While { cond, body, .. } => {
                 loop {
                     let c = self.eval(cond, env)?;
+
                     if !self.truthy(&c, &cond.span)? {
                         break;
                     }
+
                     match self.eval(body, env) {
                         Ok(_) | Err(Ctrl::Continue) => {}
                         Err(Ctrl::Break) => break,
                         Err(e) => return Err(e),
                     }
                 }
+
                 Ok(())
             }
             Stmt::Return { value, guard, .. } => {
                 if !self.guard(guard, env)? {
                     return Ok(());
                 }
+
                 let v = match value {
                     Some(v) => self.eval(v, env)?,
                     None => Value::Unit,
                 };
+
                 Err(Ctrl::Return(v))
             }
             Stmt::Continue { guard, .. } => {
@@ -505,6 +539,7 @@ impl<'a> Interp<'a> {
                 if !self.guard(guard, env)? {
                     return Ok(());
                 }
+
                 let v = self.eval(value, env)?;
                 Err(Ctrl::Return(Value::err(v)))
             }
@@ -544,18 +579,22 @@ impl<'a> Interp<'a> {
         let run = |this: &mut Self, value: Value<'a>, place: Option<(Container<'a>, usize)>| -> R<'a, bool> {
             let scope = Scope::new(Some(env.clone()));
             let mut binds = Vec::new();
+
             if !this.match_pat(pat, &value, place, by_place, &mut binds)? {
                 return err(&pat.span, format!("the value {} doesn't match this pattern", builtins::debug(&value)));
             }
+
             for (n, s) in binds {
                 scope.define(&n, s);
             }
+
             match this.eval(body, &scope) {
                 Ok(_) | Err(Ctrl::Continue) => Ok(true),
                 Err(Ctrl::Break) => Ok(false),
                 Err(e) => Err(e),
             }
         };
+
         // Counted here, so that a loop to the largest number of a type works.
         if let ExprKind::Range { start, end, inclusive } = &iter.kind {
             std::mem::take(&mut self.wants_steps);
@@ -566,38 +605,50 @@ impl<'a> Interp<'a> {
             let last = if *inclusive { Some(end) } else { end.checked_sub(1) };
             return self.count(first, last, |this, n| run(this, n, None));
         }
+
         let (it, at) = match by_place && is_place(iter) {
             true => self.locate(iter, env)?,
             false => (self.eval(iter, env)?, None),
         };
+
         if self.indexes_text(&it) {
             let Value::Int(len) = self.call_member(&it, "len", span)? else { unreachable!() };
+
             for i in 0..len {
                 let word = self.index(&it, &Value::Int(i), span, span)?;
+
                 if !run(self, word, None)? {
                     break;
                 }
             }
+
             return Ok(());
         }
+
         // A walk that is changed goes back to where it came from.
         let at = at.filter(|_| self.has_method(&it, "next"));
         let it = self.items_of(it, span)?;
         // `for mut item in walk` goes on where the last loop stopped.
         let it = if by_place { it } else { it.copied() };
+
         match it {
             Value::List(list) => {
                 let mut i = 0;
+
                 loop {
                     let len = list.borrow().len();
+
                     if i >= len {
                         break;
                     }
+
                     let v = list.borrow()[i].clone();
                     let place = if by_place { Some((Container::List(list.clone()), i)) } else { None };
+
                     if !run(self, v, place)? {
                         break;
                     }
+
                     i += 1;
                 }
             }
@@ -615,10 +666,12 @@ impl<'a> Interp<'a> {
                 for (i, e) in entries.into_iter().enumerate() {
                     let held = Container::List(Rc::new(RefCell::new(vec![e.clone()])));
                     let goes_on = run(self, e, by_place.then(|| (held.clone(), 0)));
+
                     // Written back also when the body leaves the loop.
                     if let (true, Value::Tuple(e)) = (by_place, held.get(0)) {
                         m.borrow_mut().entries[i].1 = e.borrow()[1].clone();
                     }
+
                     if !goes_on? {
                         break;
                     }
@@ -627,19 +680,23 @@ impl<'a> Interp<'a> {
             mut walk if self.has_method(&walk, "next") => {
                 let result = loop {
                     let Some(item) = self.next_item(&mut walk, span)? else { break Ok(()) };
+
                     match run(self, item, None) {
                         Ok(true) => {}
                         Ok(false) => break Ok(()),
                         Err(e) => break Err(e),
                     }
                 };
+
                 if let Some(at) = at.filter(|_| !walk.is_shared()) {
                     at.set(walk);
                 }
+
                 return result;
             }
             other => return err(&iter.span, format!("can't loop over a {}", other.type_name())),
         }
+
         Ok(())
     }
 
@@ -652,15 +709,18 @@ impl<'a> Interp<'a> {
     ) -> R<'a, ()> {
         let Some(last) = last.filter(|last| first <= *last) else { return Ok(()) };
         let mut n = first;
+
         while body(self, Value::number(n))? && n < last {
             n += 1;
         }
+
         Ok(())
     }
 
     fn bounds(&mut self, start: &'a Expr, end: &'a Expr, env: &Env<'a>, span: &Span) -> R<'a, (Whole, Whole)> {
         let a = self.eval(start, env)?;
         let b = self.eval(end, env)?;
+
         match (a.as_whole(), b.as_whole()) {
             (Some(a), Some(b)) => Ok((a, b)),
             _ => err(span, format!("a range needs integers, found {} and {}", a.type_name(), b.type_name())),
@@ -674,6 +734,7 @@ impl<'a> Interp<'a> {
                 Some(op) => builtins::binop(this, op, old, rhs.clone(), span),
             }
         };
+
         match &target.kind {
             ExprKind::Name(n) => {
                 let Some(slot) = env.lookup(n) else { return err(&target.span, format!("`{n}` is not defined")) };
@@ -683,6 +744,7 @@ impl<'a> Interp<'a> {
             }
             ExprKind::Field(base, field) => {
                 let b = self.eval(base, env)?;
+
                 match &b {
                     Value::Struct(o) => {
                         let TypeKind::Struct { fields } = &o.ty.kind else { unreachable!() };
@@ -717,6 +779,7 @@ impl<'a> Interp<'a> {
             ExprKind::Index(base, idx) => {
                 let b = self.eval(base, env)?;
                 let i = self.eval(idx, env)?;
+
                 match &b {
                     Value::List(list) => {
                         let n = builtins::index_of(&i, list.borrow().len(), &idx.span)?;
@@ -729,11 +792,13 @@ impl<'a> Interp<'a> {
                         // `m[k] op= v` inserts the default first.
                         let Some(key) = i.key() else { return err(&idx.span, "this value can't be a map key") };
                         let old = m.borrow().get(&key).cloned();
+
                         let old = match (old, op) {
                             (Some(v), _) => v,
                             (None, None) => Value::Unit,
                             (None, Some(_)) => builtins::zero_like(&rhs),
                         };
+
                         let new = combine(self, old)?;
                         // The key is borrowed: the map builds its own.
                         let own = if m.borrow().get(&key).is_some() { i } else { i.deep_clone() };
@@ -751,6 +816,7 @@ impl<'a> Interp<'a> {
                             Some(_) => self.sorted_get(&b, &i, span)?.unwrap_or_else(|| builtins::zero_like(&rhs)),
                             None => Value::Unit,
                         };
+
                         let new = combine(self, old)?;
                         self.sorted_insert(&b, i, new, span)
                     }
@@ -759,21 +825,26 @@ impl<'a> Interp<'a> {
             }
             ExprKind::Unary(UnOp::Deref, inner) if op.is_some() => {
                 let p = self.eval(inner, env)?;
+
                 if !matches!(p, Value::Ptr(..)) {
                     return self.assign(inner, op, rhs, env, span);
                 }
+
                 let new = combine(self, builtins::read_slot(&p, span)?)?;
                 builtins::write_slot(&p, new, span)
             }
             ExprKind::Unary(UnOp::Deref, inner) => {
                 // `*self = …`: whoever lent the value must see the new one.
                 let old = self.eval(inner, env)?;
+
                 if matches!(old, Value::Ptr(..)) {
                     return builtins::write_slot(&old, rhs, span);
                 }
+
                 if !old.replace(&rhs) {
                     return self.assign(inner, op, rhs, env, span);
                 }
+
                 Ok(())
             }
             ExprKind::Ref { expr: inner, .. } | ExprKind::Unsafe(inner) => self.assign(inner, op, rhs, env, span),
@@ -800,6 +871,7 @@ impl<'a> Interp<'a> {
                     Some((c, i)) if mutable => Slot::Place(c, i),
                     _ => Slot::own(v.copied()),
                 };
+
                 binds.push((name.clone(), slot));
                 Ok(true)
             }
@@ -811,14 +883,17 @@ impl<'a> Interp<'a> {
             PatKind::Tuple(items) => {
                 let Value::Tuple(t) = v else { return Ok(false) };
                 let parts = t.borrow().clone();
+
                 if parts.len() != items.len() {
                     return Ok(false);
                 }
+
                 for (i, (p, x)) in items.iter().zip(&parts).enumerate() {
                     if !self.match_pat(p, x, Some((Container::Tuple(t.clone()), i)), mutable, binds)? {
                         return Ok(false);
                     }
                 }
+
                 Ok(true)
             }
             PatKind::Variant { name, args, record } => match v {
@@ -826,30 +901,39 @@ impl<'a> Interp<'a> {
                     if &var.name != name {
                         return Ok(false);
                     }
+
                     let fields = var.fields.borrow().clone();
+
                     if let Some((rec, _rest)) = record {
                         let names = var.field_names.clone().unwrap_or_default();
+
                         for (fname, p) in rec {
                             let Some(i) = names.iter().position(|n| n == fname) else { return Ok(false) };
                             let pl = Some((Container::Variant(var.clone()), i));
+
                             if !self.match_pat(p, &fields[i], pl, mutable, binds)? {
                                 return Ok(false);
                             }
                         }
+
                         return Ok(true);
                     }
+
                     if !args.is_empty() && args.len() != fields.len() {
                         return err(
                             &pat.span,
                             format!("`{name}` holds {} values, but the pattern names {}", fields.len(), args.len()),
                         );
                     }
+
                     for (i, (p, x)) in args.iter().zip(fields.iter()).enumerate() {
                         let pl = Some((Container::Variant(var.clone()), i));
+
                         if !self.match_pat(p, x, pl, mutable, binds)? {
                             return Ok(false);
                         }
                     }
+
                     Ok(true)
                 }
                 Value::Struct(o) if &o.ty.name == name => {
@@ -864,12 +948,15 @@ impl<'a> Interp<'a> {
                 Value::Variant(var) if var.field_names.is_some() => {
                     let names = var.field_names.clone().unwrap();
                     let vals = var.fields.borrow().clone();
+
                     for (fname, p) in fields {
                         let Some(i) = names.iter().position(|n| n == fname) else { return Ok(false) };
+
                         if !self.match_pat(p, &vals[i], Some((Container::Variant(var.clone()), i)), mutable, binds)? {
                             return Ok(false);
                         }
                     }
+
                     Ok(true)
                 }
                 _ => Ok(false),
@@ -879,34 +966,42 @@ impl<'a> Interp<'a> {
                 let items = list.borrow().clone();
                 let n = items.len();
                 let fixed = before.len() + after.len();
+
                 if (rest.is_none() && n != fixed) || n < fixed {
                     return Ok(false);
                 }
+
                 for (i, p) in before.iter().enumerate() {
                     if !self.match_pat(p, &items[i], Some((Container::List(list.clone()), i)), mutable, binds)? {
                         return Ok(false);
                     }
                 }
+
                 for (j, p) in after.iter().enumerate() {
                     let i = n - after.len() + j;
+
                     if !self.match_pat(p, &items[i], Some((Container::List(list.clone()), i)), mutable, binds)? {
                         return Ok(false);
                     }
                 }
+
                 if let Some(Some(name)) = rest {
                     let middle = items[before.len()..n - after.len()].iter().map(Value::copied).collect();
                     binds.push((name.clone(), Slot::own(Value::list(middle))));
                 }
+
                 Ok(true)
             }
             PatKind::Or(alts) => {
                 for alt in alts {
                     let mut trial = Vec::new();
+
                     if self.match_pat(alt, v, place.clone(), mutable, &mut trial)? {
                         binds.extend(trial);
                         return Ok(true);
                     }
                 }
+
                 Ok(false)
             }
             PatKind::As(inner, name) => {
@@ -929,14 +1024,17 @@ impl<'a> Interp<'a> {
     ) -> R<'a, bool> {
         let TypeKind::Struct { fields } = &o.ty.kind else { return Ok(false) };
         let vals = o.fields.borrow().clone();
+
         for (fname, p) in rec {
             let Some(i) = fields.iter().position(|f| f == fname) else {
                 return err(&p.span, format!("`{}` has no field `{fname}`", o.ty.name));
             };
+
             if !self.match_pat(p, &vals[i], Some((Container::Struct(o.clone()), i)), mutable, binds)? {
                 return Ok(false);
             }
         }
+
         Ok(true)
     }
 
@@ -944,6 +1042,7 @@ impl<'a> Interp<'a> {
 
     pub fn eval(&mut self, e: &'a Expr, env: &Env<'a>) -> R<'a, Value<'a>> {
         let wants_steps = std::mem::take(&mut self.wants_steps);
+
         match &e.kind {
             ExprKind::Unit => Ok(Value::Unit),
             ExprKind::Bool(b) => Ok(Value::Bool(*b)),
@@ -965,13 +1064,16 @@ impl<'a> Interp<'a> {
                     if let ExprKind::Ref { mutable: true, expr: place } = &place.value.kind {
                         let (old, at) = self.locate(place, env)?;
                         let new = self.eval(&value.value, env)?.copied();
+
                         match at {
                             Some(at) => at.set(new),
                             None => self.assign(place, None, new, env, &e.span)?,
                         }
+
                         return Ok(old);
                     }
                 }
+
                 let (callee, receiver) = match &f.kind {
                     ExprKind::Field(base, name) => {
                         let (callee, _, receiver) = self.field(f, base, name, env, false)?;
@@ -979,10 +1081,12 @@ impl<'a> Interp<'a> {
                     }
                     _ => (self.eval(f, env)?, None),
                 };
+
                 if let (true, [what]) = (is_builtin(&callee, "assert"), args.as_slice()) {
                     self.assert(&what.value, env)?;
                     return Ok(Value::Unit);
                 }
+
                 if let (Value::Func(f), [arg]) = (&callee, args.as_slice()) {
                     if let (Func::Bound { recv, method }, ExprKind::Str(parts)) = (&**f, &arg.value.kind) {
                         if matches!(&**method, Func::User { def, .. } if def.name == "push") && self.indexes_text(recv)
@@ -991,23 +1095,30 @@ impl<'a> Interp<'a> {
                         }
                     }
                 }
+
                 let takes_items = takes_items(&callee);
                 let mut argv = Vec::with_capacity(args.len());
                 // Where the `&mut` arguments live.
                 let mut places = Vec::new();
+
                 for (i, a) in args.iter().enumerate() {
                     self.wants_steps = takes_items;
+
                     let (v, at) = match &a.value.kind {
                         ExprKind::Ref { mutable: true, expr } => self.locate(expr, env)?,
                         _ => (self.eval(&a.value, env)?, None),
                     };
+
                     places.extend(at.map(|at| (i, at)));
                     let mut v = v.copied();
+
                     if takes_items {
                         v = self.as_items(v, &a.value.span)?;
                     }
+
                     argv.push((a.label.clone(), v));
                 }
+
                 // `x.pow 2` has its type at `x.pow`.
                 let at = if self.int_ops.contains_key(&f.span) { &f.span } else { &e.span };
                 let r = self.apply_step(&callee, argv, at)?;
@@ -1029,9 +1140,11 @@ impl<'a> Interp<'a> {
             ExprKind::Binary(op, a, b) => self.eval_binary(*op, a, b, env, &e.span),
             ExprKind::Unary(op, a) => {
                 let v = self.eval(a, env)?;
+
                 if let (UnOp::Neg | UnOp::Not, Value::Lanes(l)) = (op, &v) {
                     return builtins::lanes::each(l, |x| self.eval_prefix(*op, x, &e.span));
                 }
+
                 self.eval_prefix(*op, &v, &e.span)
             }
             ExprKind::Closure { .. } | ExprKind::Function(_) => Ok(self.closure(e, Scope::new(Some(env.clone())))),
@@ -1046,6 +1159,7 @@ impl<'a> Interp<'a> {
             | ExprKind::Await(expr) => self.eval(expr, env),
             ExprKind::Index(base, idx) => {
                 let b = self.eval(base, env)?;
+
                 let i = match (&b, &idx.kind) {
                     (Value::List(list), ExprKind::Range { start, end, .. }) if matches!(end.kind, ExprKind::End) => {
                         let length = list.borrow().len() as i128;
@@ -1054,20 +1168,25 @@ impl<'a> Interp<'a> {
                     }
                     _ => self.eval(idx, env)?,
                 };
+
                 self.index(&b, &i, &e.span, &idx.span)
             }
             ExprKind::Tuple(items) => {
                 let mut out = Vec::with_capacity(items.len());
+
                 for i in items {
                     out.push(self.eval(i, env)?.copied());
                 }
+
                 Ok(Value::tuple(out))
             }
             ExprKind::Array(items) => {
                 let mut out = Vec::with_capacity(items.len());
+
                 for i in items {
                     out.push(self.eval(i, env)?.copied());
                 }
+
                 Ok(Value::list(out))
             }
             ExprKind::Struct { name, fields } => self.eval_struct(name, fields, env, &e.span),
@@ -1078,16 +1197,19 @@ impl<'a> Interp<'a> {
                 };
                 let TypeKind::Struct { fields: names } = &o.ty.kind else { unreachable!() };
                 let mut vals: Vec<Value> = o.fields.borrow().iter().map(|v| v.copied()).collect();
+
                 for (fname, fe) in fields {
                     let Some(i) = names.iter().position(|n| n == fname) else {
                         return err(&fe.span, format!("`{}` has no field `{fname}`", o.ty.name));
                     };
                     vals[i] = self.eval(fe, env)?.copied();
                 }
+
                 Ok(Value::Struct(Rc::new(Obj { ty: o.ty.clone(), fields: RefCell::new(vals) })))
             }
             ExprKind::If { cond, then, else_ } => {
                 let c = self.eval(cond, env)?;
+
                 if self.truthy(&c, &cond.span)? {
                     self.eval(then, env)
                 } else if let Some(e) = else_ {
@@ -1099,15 +1221,18 @@ impl<'a> Interp<'a> {
             ExprKind::IfLet { pat, value, then, else_ } => {
                 let (v, at) = self.locate_borrow(value, env)?;
                 let mut binds = Vec::new();
+
                 if let Some((name, slot)) = alias(pat, at) {
                     let scope = Scope::new(Some(env.clone()));
                     scope.define(name, slot);
                     self.eval(then, &scope)
                 } else if self.match_pat(pat, &v, None, is_mut_ref(value), &mut binds)? {
                     let scope = Scope::new(Some(env.clone()));
+
                     for (n, s) in binds {
                         scope.define(&n, s);
                     }
+
                     self.eval(then, &scope)
                 } else if let Some(e) = else_ {
                     self.eval(e, env)
@@ -1130,16 +1255,19 @@ impl<'a> Interp<'a> {
             ExprKind::Range { start, end, inclusive } => {
                 let (a, mut b) = self.bounds(start, end, env, &e.span)?;
                 let largest = self.int_ops.get(&e.span).map(|t| crate::check::int_range(t.name).1);
+
                 // As in a built program, a range holds the first number past its end.
                 if *inclusive && Some(b) == largest {
                     return err(&e.span, "this range ends past the largest value of its type");
                 }
+
                 if *inclusive {
                     let Some(next) = i128::try_from(b).ok().and_then(|b| b.checked_add(1)) else {
                         return err(&e.span, TOO_LARGE);
                     };
                     b = next.into();
                 }
+
                 match (i128::try_from(a), i128::try_from(b)) {
                     (Ok(a), Ok(b)) => Ok(Value::range(a, b)),
                     _ => err(&e.span, TOO_LARGE),
@@ -1152,6 +1280,7 @@ impl<'a> Interp<'a> {
 
     pub fn eval_block(&mut self, stmts: &'a [Stmt], scope: &Env<'a>) -> R<'a, Value<'a>> {
         let mut last = Value::Unit;
+
         for (i, s) in stmts.iter().enumerate() {
             if i + 1 == stmts.len() {
                 if let Stmt::Expr(e) = s {
@@ -1159,8 +1288,10 @@ impl<'a> Interp<'a> {
                     continue;
                 }
             }
+
             self.exec(s, scope)?;
         }
+
         Ok(last)
     }
 
@@ -1175,23 +1306,30 @@ impl<'a> Interp<'a> {
     ) -> R<'a, Value<'a>> {
         for arm in arms {
             let mut binds = Vec::new();
+
             if let Some((name, slot)) = alias(&arm.pat, at.clone()) {
                 binds.push((name.to_string(), slot));
             } else if !self.match_pat(&arm.pat, v, None, mutable, &mut binds)? {
                 continue;
             }
+
             let scope = Scope::new(Some(env.clone()));
+
             for (n, s) in binds {
                 scope.define(&n, s);
             }
+
             if let Some(g) = &arm.guard {
                 let gv = self.eval(g, &scope)?;
+
                 if !self.truthy(&gv, &g.span)? {
                     continue;
                 }
             }
+
             return self.eval(&arm.body, &scope);
         }
+
         err(span, format!("no arm matches {} (the checker will report this as `non-exhaustive`)", builtins::debug(v)))
     }
 
@@ -1199,18 +1337,21 @@ impl<'a> Interp<'a> {
         let Value::Variant(var) = &v else {
             return err(span, format!("`try` needs a Result or an Option, found {}", v.type_name()));
         };
+
         let failure = match var.name.as_str() {
             "Ok" | "Some" => return Ok(var.fields.borrow()[0].clone()),
             "Err" => Some(var.fields.borrow()[0].clone()),
             "None" => None,
             _ => return err(span, format!("`try` needs a Result or an Option, found {}", v.type_name())),
         };
+
         let returned = match (label, failure) {
             (None, Some(e)) => Value::err(self.convert_error(e)),
             (None, None) => Value::none(),
             (Some(TryLabel::Context(c)), failure) => {
                 let ctx = self.eval(c, env)?;
                 let ctx = builtins::display(&ctx);
+
                 match failure {
                     Some(e) => Value::err(Value::str(format!("{ctx}: {}", builtins::display(&e)))),
                     None => Value::err(Value::str(ctx)),
@@ -1222,14 +1363,18 @@ impl<'a> Interp<'a> {
                     (None, Some(e)) => vec![e],
                     (None, None) => vec![],
                 };
+
                 let ctor = self.variant_value(name, span)?;
+
                 let wrapped = match ctor {
                     Value::Func(_) => self.apply(&ctor, payload.into_iter().map(|p| (None, p)).collect(), span)?,
                     v => v,
                 };
+
                 Value::err(wrapped)
             }
         };
+
         Err(Ctrl::Return(returned))
     }
 
@@ -1237,9 +1382,11 @@ impl<'a> Interp<'a> {
     /// variant.
     fn convert_error(&self, e: Value<'a>) -> Value<'a> {
         let tname = e.type_name();
+
         for (ty, idx) in self.variants.values().flatten() {
             if let TypeKind::Enum { variants } = &ty.kind {
                 let info = &variants[*idx];
+
                 if info.from_type.as_deref() == Some(tname.as_str()) {
                     return Value::Variant(Rc::new(VariantVal {
                         ty: Some(ty.clone()),
@@ -1250,6 +1397,7 @@ impl<'a> Interp<'a> {
                 }
             }
         }
+
         e
     }
 
@@ -1259,6 +1407,7 @@ impl<'a> Interp<'a> {
                 let n = v.as_whole().expect("a whole number");
                 let ty = self.int_ops.get(span).map_or_else(|| builtins::some_int_type(&[n]), |t| t.name);
                 let r = if op == UnOp::Neg { builtins::int_neg(n, ty) } else { builtins::int_not(n, ty) };
+
                 match r {
                     Some(n) => Ok(Value::whole(n)),
                     None => err(span, builtins::negation_overflow(ty)),
@@ -1284,35 +1433,45 @@ impl<'a> Interp<'a> {
                     ExprKind::Ref { mutable: true, expr } => self.locate(expr, env)?,
                     _ => (self.eval(a, env)?, None),
                 };
+
                 let mut places: Vec<_> = at.map(|at| (0, at)).into_iter().collect();
+
                 let (step, label) = match &b.kind {
                     ExprKind::Try { expr, label } => (&**expr, Some(label.as_ref())),
                     _ => (b, None),
                 };
+
                 let (callee, mut argv) = match &step.kind {
                     ExprKind::Call(f, args) => {
                         let callee = self.eval(f, env)?;
                         let mut argv = Vec::with_capacity(args.len() + 1);
+
                         for (i, a) in args.iter().enumerate() {
                             let (v, at) = match &a.value.kind {
                                 ExprKind::Ref { mutable: true, expr } => self.locate(expr, env)?,
                                 _ => (self.eval(&a.value, env)?, None),
                             };
+
                             places.extend(at.map(|at| (i + 1, at)));
                             argv.push((a.label.clone(), v.copied()));
                         }
+
                         (callee, argv)
                     }
                     _ => (self.eval(step, env)?, Vec::new()),
                 };
+
                 argv.insert(0, (None, lhs.copied()));
                 let r = self.apply(&callee, argv, span)?;
+
                 let args = match &step.kind {
                     ExprKind::Call(_, args) => args.as_slice(),
                     _ => &[],
                 };
+
                 let labels = std::iter::once(None).chain(args.iter().map(|a| a.label.as_deref()));
                 self.give_back(None, labels, places);
+
                 match label {
                     Some(label) => self.try_value(r, label, env, span),
                     None => Ok(r),
@@ -1320,12 +1479,15 @@ impl<'a> Interp<'a> {
             }
             BinOp::And | BinOp::Or => {
                 let lhs = self.eval(a, env)?;
+
                 match lhs {
                     Value::Bool(l) => {
                         if (op == BinOp::And && !l) || (op == BinOp::Or && l) {
                             return Ok(Value::Bool(l));
                         }
+
                         let rhs = self.eval(b, env)?;
+
                         match rhs {
                             Value::Bool(r) => Ok(Value::Bool(r)),
                             other => err(&b.span, format!("expected a `bool`, found {}", other.type_name())),
@@ -1361,12 +1523,14 @@ impl<'a> Interp<'a> {
             let TypeKind::Enum { variants } = &ty.kind else { unreachable!() };
             let names = variants[idx].record.clone().unwrap_or_default();
             let mut vals = vec![Value::Unit; names.len()];
+
             for (f, fe) in fields {
                 let Some(i) = names.iter().position(|n| n == f) else {
                     return err(&fe.span, format!("`.{vname}` has no field `{f}`"));
                 };
                 vals[i] = self.eval(fe, env)?.copied();
             }
+
             return Ok(Value::Variant(Rc::new(VariantVal {
                 ty: Some(ty.clone()),
                 name: vname.to_string(),
@@ -1374,7 +1538,9 @@ impl<'a> Interp<'a> {
                 field_names: Some(names),
             })));
         }
+
         let tname = name.last().unwrap();
+
         let ty = if tname == "Self" {
             match self.self_ty.last() {
                 Some(t) => t.clone(),
@@ -1386,29 +1552,35 @@ impl<'a> Interp<'a> {
                 None => return err(span, format!("no struct named `{tname}`")),
             }
         };
+
         let TypeKind::Struct { fields: names } = &ty.kind else {
             return err(span, format!("`{tname}` isn't a struct"));
         };
         let mut vals: Vec<Option<Value>> = vec![None; names.len()];
+
         for (f, fe) in fields {
             let Some(i) = names.iter().position(|n| n == f) else {
                 return err(&fe.span, format!("`{}` has no field `{f}`", ty.name));
             };
             vals[i] = Some(self.eval(fe, env)?.copied());
         }
+
         let mut out = Vec::with_capacity(names.len());
+
         for (i, v) in vals.into_iter().enumerate() {
             match v {
                 Some(v) => out.push(v),
                 None => return err(span, format!("the field `{}` of `{}` is missing", names[i], ty.name)),
             }
         }
+
         if ty.has_destructor.get() {
             return err(
                 span,
                 format!("`{}` has a destructor, which `nozomi run` can't run yet; `nozomi build` can", ty.name),
             );
         }
+
         Ok(Value::Struct(Rc::new(Obj { ty: ty.clone(), fields: RefCell::new(out) })))
     }
 
@@ -1426,11 +1598,13 @@ impl<'a> Interp<'a> {
     fn own_copies(&mut self, e: &'a Expr, env: &Env<'a>) -> Env<'a> {
         let names = self.named.entry(e as *const Expr).or_insert_with(|| crate::names::named(e).into()).clone();
         let own = Scope::new(Some(env.clone()));
+
         for name in names.iter() {
             if let Some(Slot::Own(value)) = env.lookup(name) {
                 own.define(name, Slot::own(value.borrow().copied()));
             }
         }
+
         own
     }
 
@@ -1439,22 +1613,28 @@ impl<'a> Interp<'a> {
     fn push_text(&mut self, recv: &Value<'a>, parts: &'a [StrPart], env: &Env<'a>, span: &Span) -> R<'a, Value<'a>> {
         use std::fmt::Write;
         let mut holes = Vec::new();
+
         for part in parts {
             if let StrPart::Hole { expr, spec } = part {
                 let mut v = self.eval(expr, env)?;
+
                 if !spec.as_deref().is_some_and(|s| s.ends_with('?')) {
                     v = self.displayed(v, &expr.span)?;
                 }
+
                 if spec.is_some() || !matches!(v, Value::Int(_)) {
                     let ty = self.int_ops.get(&expr.span).map(|t| t.name);
                     v = Value::str(builtins::format_spec(&v, spec.as_deref(), ty, &expr.span)?);
                 }
+
                 holes.push(v);
             }
         }
+
         let Value::Str(text) = self.member(recv, "text", span)? else { unreachable!() };
         let mut holes = holes.into_iter();
         let mut out = text.borrow_mut();
+
         for part in parts {
             match part {
                 StrPart::Text(s) => out.push_str(s),
@@ -1465,25 +1645,30 @@ impl<'a> Interp<'a> {
                 },
             }
         }
+
         drop(out);
         self.call_member(recv, "finish_push", span)
     }
 
     fn interpolate(&mut self, parts: &'a [StrPart], env: &Env<'a>) -> R<'a, String> {
         let mut s = String::new();
+
         for p in parts {
             match p {
                 StrPart::Text(t) => s.push_str(t),
                 StrPart::Hole { expr, spec } => {
                     let mut v = self.eval(expr, env)?;
+
                     if !spec.as_deref().is_some_and(|s| s.ends_with('?')) {
                         v = self.displayed(v, &expr.span)?;
                     }
+
                     let ty = self.int_ops.get(&expr.span).map(|t| t.name);
                     s.push_str(&builtins::format_spec(&v, spec.as_deref(), ty, &expr.span)?);
                 }
             }
         }
+
         Ok(s)
     }
 
@@ -1492,6 +1677,7 @@ impl<'a> Interp<'a> {
     fn lookup_name(&mut self, n: &str, span: &Span, env: &Env<'a>) -> R<'a, Value<'a>> {
         if let Some(slot) = env.lookup(n) {
             let v = slot.get();
+
             // A function defined with `()` is called by naming it.
             if let Value::Func(f) = &v {
                 if let Func::User { def, .. } = &**f {
@@ -1500,8 +1686,10 @@ impl<'a> Interp<'a> {
                     }
                 }
             }
+
             return Ok(v);
         }
+
         match n {
             "Some" => return Ok(ctor("Some", 1)),
             "Ok" => return Ok(ctor("Ok", 1)),
@@ -1515,21 +1703,26 @@ impl<'a> Interp<'a> {
             }
             _ => {}
         }
+
         if let Some(t) = self.types.get(n) {
             return Ok(Value::Type(t.clone()));
         }
+
         if builtins::is_prelude_fn(n) {
             return Ok(Value::Func(Rc::new(Func::Builtin { name: n.to_string(), recv: None })));
         }
+
         if builtins::is_builtin_type(n) {
             return Ok(Value::Type(self.builtin_type(n)));
         }
+
         if let Some(found) = self.variants.get(n) {
             // A bare variant name: `Job.Queued` reaches here as a field;
             // a bare `Pending` is not Nozomi, but name it helpfully.
             let _ = found;
             return err(span, format!("`{n}` is a variant: write `.{n}`"));
         }
+
         err(span, format!("`{n}` is not defined"))
     }
 
@@ -1543,22 +1736,28 @@ impl<'a> Interp<'a> {
         places: Vec<(usize, Slot<'a>)>,
     ) {
         let lent = std::mem::take(&mut self.lent);
+
         if let (Some(at), Some(v)) = (receiver, lent.receiver) {
             if !v.is_shared() {
                 at.set(v);
             }
         }
+
         if places.is_empty() {
             return;
         }
+
         let mut positional = lent.params.iter().filter(|p| p.0.is_none());
         let mut places = places.into_iter().peekable();
+
         for (i, label) in labels.enumerate() {
             let left = match label {
                 Some(l) => lent.params.iter().find(|p| p.0 == Some(l)),
                 None => positional.next(),
             };
+
             let Some((_, at)) = places.next_if(|p| p.0 == i) else { continue };
+
             if let Some((_, v)) = left {
                 if !v.is_shared() {
                     at.set(v.clone());
@@ -1571,15 +1770,18 @@ impl<'a> Interp<'a> {
     /// can be written back without evaluating `e` a second time.
     fn locate(&mut self, e: &'a Expr, env: &Env<'a>) -> R<'a, (Value<'a>, Option<Slot<'a>>)> {
         let wants_steps = std::mem::take(&mut self.wants_steps);
+
         match &e.kind {
             ExprKind::Name(n) => {
                 if let Some(at) = env.lookup(n) {
                     // A function that is called by naming it isn't a place.
                     let v = at.get();
+
                     if !matches!(v, Value::Func(_)) {
                         return Ok((v, Some(at)));
                     }
                 }
+
                 Ok((self.eval(e, env)?, None))
             }
             ExprKind::Field(base, name) => {
@@ -1589,6 +1791,7 @@ impl<'a> Interp<'a> {
             ExprKind::Index(base, idx) if !matches!(idx.kind, ExprKind::Range { .. }) => {
                 let (b, _) = self.locate(base, env)?;
                 let i = self.eval(idx, env)?;
+
                 match &b {
                     Value::List(list) => {
                         let n = builtins::index_of(&i, list.borrow().len(), &idx.span)?;
@@ -1605,6 +1808,7 @@ impl<'a> Interp<'a> {
             ExprKind::Ref { expr, .. } | ExprKind::Unsafe(expr) => self.locate(expr, env),
             ExprKind::Unary(UnOp::Deref, inner) => {
                 let (v, at) = self.locate(inner, env)?;
+
                 match &v {
                     Value::Ptr(Some(slots), i) => {
                         let at = Slot::Place(Container::Ptr(slots.clone()), *i);
@@ -1646,17 +1850,21 @@ impl<'a> Interp<'a> {
             self.wants_steps = takes_steps(name);
             self.locate(base, env)?
         };
+
         if let Some(field) = field_of(&b, name) {
             return Ok((field.get(), Some(field), None));
         }
+
         self.lent = Lent::default();
         let r = self.member(&b, name, &e.span)?;
         let r = if wants_steps { r } else { self.collected(r)? };
+
         if let (Some(at), Some(v)) = (&at, std::mem::take(&mut self.lent).receiver) {
             if !v.is_shared() {
                 at.set(v);
             }
         }
+
         Ok((r, None, at))
     }
 
@@ -1683,9 +1891,11 @@ impl<'a> Interp<'a> {
                 let Value::Variant(found) = self.apply(&f, vec![(None, i.copied())], span)? else { unreachable!() };
                 let Value::Tuple(bounds) = found.fields.borrow()[0].clone() else { unreachable!() };
                 let bounds = bounds.borrow();
+
                 if let [Value::Int(i), Value::Int(len)] = bounds.as_slice() {
                     return err(span, format!("index {i} is out of bounds for length {len}"));
                 }
+
                 let [Value::Str(text), Value::Int(start), Value::Int(end)] = bounds.as_slice() else { unreachable!() };
                 Ok(Value::Str(Rc::new(Text::Part(text.clone(), *start as usize..*end as usize))))
             }
@@ -1720,18 +1930,23 @@ impl<'a> Interp<'a> {
         };
         let b = self.eval(base, env)?;
         let i = self.eval(idx, env)?;
+
         if matches!(b, Value::Struct(_)) {
             if let Some(v) = self.sorted_get(&b, &i, &e.span)? {
                 return Ok((v, None));
             }
+
             let new = self.empty(&ty, &e.span)?;
             self.sorted_insert(&b, i, new.clone(), &e.span)?;
             return Ok((new, None));
         }
+
         let (Value::Map(m), Some(key)) = (&b, i.key()) else { return err(&idx.span, "this value can't be a map key") };
+
         if let Some(v) = m.borrow().get(&key) {
             return Ok((v.clone(), None));
         }
+
         let new = self.empty(&ty, &e.span)?;
         m.borrow_mut().insert(key, i.deep_clone(), new.clone());
         Ok((new, None))
@@ -1773,6 +1988,7 @@ impl<'a> Interp<'a> {
         if let Some((ty, idx)) = self.variant_named(name, span) {
             let TypeKind::Enum { variants } = &ty.kind else { unreachable!() };
             let info = &variants[idx];
+
             if info.arity == 0 {
                 return Ok(Value::Variant(Rc::new(VariantVal {
                     ty: Some(ty.clone()),
@@ -1781,12 +1997,14 @@ impl<'a> Interp<'a> {
                     field_names: None,
                 })));
             }
+
             return Ok(Value::Func(Rc::new(Func::VariantCtor {
                 ty: Some(ty.clone()),
                 name: name.to_string(),
                 arity: info.arity,
             })));
         }
+
         match name {
             "Some" | "Ok" | "Err" => Ok(ctor(name, 1)),
             "None" => Ok(Value::none()),
@@ -1799,6 +2017,7 @@ impl<'a> Interp<'a> {
     /// A comparison that isn't true shows both of its sides.
     fn assert(&mut self, what: &'a Expr, env: &Env<'a>) -> R<'a, ()> {
         let mut sides = String::new();
+
         let result = match &what.kind {
             ExprKind::Binary(op, a, b) if op.is_comparison() => {
                 let (a, b) = (self.eval(a, env)?, self.eval(b, env)?);
@@ -1807,6 +2026,7 @@ impl<'a> Interp<'a> {
             }
             _ => self.eval(what, env)?,
         };
+
         match result {
             Value::Bool(true) => Ok(()),
             _ => err(&what.span, format!("this isn't true{sides}")),
@@ -1824,9 +2044,11 @@ impl<'a> Interp<'a> {
     /// What the `iter` of a type gives: a loop over a value goes over that.
     fn items_of(&mut self, v: Value<'a>, span: &Span) -> R<'a, Value<'a>> {
         let mut items = v;
+
         while self.has_method(&items, "iter") && !self.has_method(&items, "next") {
             items = self.call_member(&items, "iter", span)?;
         }
+
         Ok(items)
     }
 
@@ -1836,14 +2058,17 @@ impl<'a> Interp<'a> {
         if !self.has_method(&v, "next") && !self.has_method(&v, "iter") {
             return Ok(v);
         }
+
         Ok(Value::Steps(Steps::of(&self.items_of(v, span)?, span)?))
     }
 
     pub fn next_item(&mut self, walk: &mut Value<'a>, span: &Span) -> R<'a, Option<Value<'a>>> {
         let next = self.call_member(walk, "next", span)?;
+
         if let Some(left) = std::mem::take(&mut self.lent).receiver {
             *walk = left;
         }
+
         match next {
             Value::Variant(v) if v.name == "Some" => Ok(Some(v.fields.borrow()[0].clone())),
             Value::Variant(v) if v.name == "None" => Ok(None),
@@ -1864,6 +2089,7 @@ impl<'a> Interp<'a> {
             Value::Variant(var) => var.ty.clone(),
             _ => None,
         };
+
         ty.is_some_and(|t| t.methods.borrow().contains_key(name))
     }
 
@@ -1896,6 +2122,7 @@ impl<'a> Interp<'a> {
             }
             _ => {}
         }
+
         // User methods.
         let ty = match v {
             Value::Struct(o) => Some(o.ty.clone()),
@@ -1907,8 +2134,10 @@ impl<'a> Interp<'a> {
             Value::Str(_) => Some(self.builtin_type("String")),
             _ => None,
         };
+
         if let Some(ty) = &ty {
             let method = ty.methods.borrow().get(name).copied();
+
             if let Some(def) = method {
                 let f = Rc::new(Func::User {
                     def,
@@ -1916,33 +2145,43 @@ impl<'a> Interp<'a> {
                     fallible: fn_is_fallible(def),
                     self_ty: Some(ty.clone()),
                 });
+
                 if def.receiver.is_none() {
                     return err(span, format!("`{name}` has no `self`: call it as `{}.{name}`", ty.name));
                 }
+
                 let bound = Value::Func(Rc::new(Func::Bound { recv: v.clone(), method: f }));
+
                 if def.params.is_empty() && !def.unit_param {
                     return self.apply(&bound, vec![], span);
                 }
+
                 return Ok(bound);
             }
         }
+
         // An iterator has the methods of a Vector of its items.
         // So has a Range, if it doesn't have it itself.
         let is_own = !matches!(name, "clone" | "share" | "cmp" | "iter" | "next");
         let is_range = matches!(v, Value::Range(_)) && !builtins::is_range_method(name);
+
         if is_own && (is_range || self.has_method(v, "next") || self.has_method(v, "iter")) {
             let items = self.items_of(v.clone(), span)?;
             let mut items = Value::Steps(Steps::of(&items, span)?);
+
             if !takes_steps(name) {
                 items = self.collected(items)?;
             }
+
             return self.member(&items, name, span);
         }
+
         builtins::method(self, v, name, span)
     }
 
     fn associated(&mut self, t: Rc<TypeInfo<'a>>, name: &str, span: &Span) -> R<'a, Value<'a>> {
         let method = t.methods.borrow().get(name).copied();
+
         if let Some(def) = method.filter(|def| def.receiver.is_none()) {
             let f = Value::Func(Rc::new(Func::User {
                 def,
@@ -1950,11 +2189,14 @@ impl<'a> Interp<'a> {
                 fallible: fn_is_fallible(def),
                 self_ty: Some(t.clone()),
             }));
+
             if def.params.is_empty() {
                 return self.apply(&f, vec![], span);
             }
+
             return Ok(f);
         }
+
         if let TypeKind::Enum { variants } = &t.kind {
             if let Some(info) = variants.iter().find(|v| v.name == name) {
                 if info.arity == 0 {
@@ -1965,6 +2207,7 @@ impl<'a> Interp<'a> {
                         field_names: None,
                     })));
                 }
+
                 return Ok(Value::Func(Rc::new(Func::VariantCtor {
                     ty: Some(t.clone()),
                     name: name.to_string(),
@@ -1972,11 +2215,13 @@ impl<'a> Interp<'a> {
                 })));
             }
         }
+
         if method.is_none() {
             if let Some(found) = builtins::associated(self, &t.name, name, span)? {
                 return Ok(found);
             }
         }
+
         Ok(Value::Func(Rc::new(Func::Method { name: name.to_string(), span: span.clone() })))
     }
 
@@ -2011,6 +2256,7 @@ impl<'a> Interp<'a> {
             if args.is_empty() {
                 return Ok(callee.clone());
             }
+
             return err(
                 span,
                 format!(
@@ -2020,17 +2266,22 @@ impl<'a> Interp<'a> {
             );
         };
         self.depth += 1;
+
         if self.depth > MAX_DEPTH {
             self.depth -= 1;
             return err(span, "the call stack is too deep (more than 100,000 nested calls)");
         }
+
         let mut r = self.apply_inner(f.clone(), args, span);
+
         if let Err(Ctrl::Err(e)) = &mut r {
             self.add_call(e, f, span);
         }
+
         if !matches!(&**f, Func::User { .. } | Func::Bound { .. } | Func::Method { .. }) {
             self.lent = Lent::default();
         }
+
         self.depth -= 1;
         r
     }
@@ -2039,14 +2290,18 @@ impl<'a> Interp<'a> {
         let user = if let Func::Bound { method, .. } = f { method } else { f };
         let Func::User { def, self_ty, .. } = user else { return };
         let is_library = |at: &Span| self.library.iter().any(|part| part.contains(&at.start));
+
         if is_library(&def.span) || is_library(span) {
             return;
         }
+
         let name = match self_ty {
             Some(of) => format!("{}.{}", crate::link::short_name(&of.name), def.name),
             None => crate::link::short_name(&def.name).to_string(),
         };
+
         let is_full = e.calls.len() == SHOWN_CALLS;
+
         match e.calls.last_mut() {
             Some((last, at, count)) if e.more_calls == 0 && *last == name && at == span => *count += 1,
             _ if is_full => e.more_calls += 1,
@@ -2074,6 +2329,7 @@ impl<'a> Interp<'a> {
             Func::Closure { params, unit, body, env } => {
                 let scope = Scope::new(Some(env.clone()));
                 let mut args = args;
+
                 if *unit && params.is_empty() {
                     match args.as_slice() {
                         [] => {}
@@ -2081,24 +2337,29 @@ impl<'a> Interp<'a> {
                         _ => return err(span, "this closure takes `()`"),
                     }
                 }
+
                 if args.len() != params.len() {
                     return err(
                         span,
                         format!("this closure takes {} argument(s), but {} were given", params.len(), args.len()),
                     );
                 }
+
                 for (p, (_, v)) in params.iter().zip(args) {
                     let mut binds = Vec::new();
+
                     if !self.match_pat(p, &v, None, false, &mut binds)? {
                         return err(
                             &p.span,
                             format!("the argument {} doesn't match this pattern", builtins::debug(&v)),
                         );
                     }
+
                     for (n, s) in binds {
                         scope.define(&n, s);
                     }
                 }
+
                 match self.eval(body, &scope) {
                     Err(Ctrl::Return(v)) => Ok(v),
                     other => other,
@@ -2108,7 +2369,9 @@ impl<'a> Interp<'a> {
                 if args.len() != 1 {
                     return err(span, format!("a `function` takes one argument, but {} were given", args.len()));
                 }
+
                 let v = args.into_iter().next().unwrap().1;
+
                 match self.eval_arms(arms, &v, None, false, env, span) {
                     Err(Ctrl::Return(v)) => Ok(v),
                     other => other,
@@ -2119,6 +2382,7 @@ impl<'a> Interp<'a> {
                 if args.len() != *arity {
                     return err(span, format!("`.{name}` holds {arity} value(s), but {} were given", args.len()));
                 }
+
                 Ok(Value::Variant(Rc::new(VariantVal {
                     ty: ty.clone(),
                     name: name.clone(),
@@ -2131,18 +2395,22 @@ impl<'a> Interp<'a> {
                 let recv = args.remove(0).1;
                 self.lent = Lent::default();
                 let method = self.member(&recv, name, named)?;
+
                 let r = if args.is_empty() {
                     method
                 } else {
                     // What the checker knows about its numbers is there.
                     let at = if self.int_ops.contains_key(named) { named } else { span };
+
                     if takes_items(&method) {
                         for (_, v) in &mut args {
                             *v = self.as_items(v.clone(), span)?;
                         }
                     }
+
                     self.apply_step(&method, args, at)?
                 };
+
                 // Its receiver is the first argument here.
                 let left = self.lent.receiver.take().unwrap_or(recv);
                 self.lent.params.insert(0, (None, left));
@@ -2167,29 +2435,36 @@ impl<'a> Interp<'a> {
         span: &Span,
     ) -> R<'a, Value<'a>> {
         let scope = Scope::new(Some(env.clone()));
+
         if let Some(r) = recv {
             let slot = match def.receiver {
                 Some(Receiver::RefMut) => Slot::own(r).lent(),
                 _ => Slot::own(r.copied()),
             };
+
             scope.define("self", slot);
         } else if def.receiver.is_some() {
             return err(span, format!("`{}` is a method: call it on a value", def.name));
         }
+
         let mut positional: Vec<Value> = Vec::new();
         let mut labelled: Vec<(String, Value)> = Vec::new();
+
         for (l, v) in args {
             match l {
                 Some(l) => labelled.push((l, v)),
                 None => positional.push(v),
             }
         }
+
         if def.unit_param && def.params.is_empty() {
             if let [Value::Unit] = positional.as_slice() {
                 positional.clear();
             }
         }
+
         let wanted = def.params.iter().filter(|p| p.label.is_none()).count();
+
         if positional.len() != wanted {
             return err(
                 span,
@@ -2202,8 +2477,10 @@ impl<'a> Interp<'a> {
                 ),
             );
         }
+
         let mut pos = positional.into_iter();
         let lends = |t: &Option<Type>| matches!(t, Some(Type::Ref { mutable: true, .. }));
+
         for p in &def.params {
             let v = match &p.label {
                 None => pos.next().unwrap(),
@@ -2215,25 +2492,33 @@ impl<'a> Interp<'a> {
                     },
                 },
             };
+
             let mut binds = Vec::new();
+
             if !self.match_pat(&p.pat, &v, None, false, &mut binds)? {
                 return err(&p.pat.span, format!("the argument {} doesn't match this pattern", builtins::debug(&v)));
             }
+
             for (n, s) in binds {
                 scope.define(&n, if lends(&p.ty) { s.lent() } else { s });
             }
         }
+
         if let Some((l, _)) = labelled.first() {
             return err(span, format!("`{}` has no parameter `~{l}`", def.name));
         }
+
         let pushed = self_ty.is_some();
+
         if let Some(t) = self_ty {
             self.self_ty.push(t);
         }
+
         let lends_result = match &def.ret {
             Some(Type::Option(t)) => lends(&Some((**t).clone())),
             t => lends(t),
         };
+
         let result = match self.eval(&def.body, &scope) {
             Ok(v) | Err(Ctrl::Return(v)) if lends_result && !lendable(&v) => err(
                 span,
@@ -2244,24 +2529,31 @@ impl<'a> Interp<'a> {
             Err(Ctrl::Break) | Err(Ctrl::Continue) => err(span, "`break` or `continue` outside a loop"),
             Err(e) => Err(e),
         };
+
         if pushed {
             self.self_ty.pop();
         }
+
         self.lent = Lent::default();
+
         if def.receiver == Some(Receiver::RefMut) || def.params.iter().any(|p| lends(&p.ty)) {
             // The first binding of a name: the body may shadow it.
             let left = |n: &str| scope.vars.borrow().iter().find(|(m, _)| m == n).map(|(_, s)| s.get());
+
             if def.receiver == Some(Receiver::RefMut) {
                 self.lent.receiver = left("self");
             }
+
             for p in &def.params {
                 let v = match &p.pat.kind {
                     PatKind::Bind { name, .. } if lends(&p.ty) => left(name),
                     _ => None,
                 };
+
                 self.lent.params.push((p.label.as_deref(), v.unwrap_or(Value::Unit)));
             }
         }
+
         // A fallible function whose body ends in a statement ends
         // with `Ok ()`. (The checker will decide this from the result type;
         // here a body that uses `try` or `fail` counts as fallible.)
@@ -2285,9 +2577,11 @@ fn takes_items(f: &Value) -> bool {
 /// The name, the method and the body of the second half of `x |> .method args`.
 fn method_step(step: &Expr) -> Option<(&str, Option<&str>, &Expr)> {
     let ExprKind::Closure { params, body, .. } = &step.kind else { return None };
+
     if !crate::lower::is_method_step(params) {
         return None;
     }
+
     let PatKind::Bind { name: it, .. } = &params[0].kind else { return None };
     let method = crate::lower::section(params, body).map(|(_, name, _)| name);
     Some((it, method, body))
@@ -2344,6 +2638,7 @@ fn field_of<'a>(v: &Value<'a>, name: &str) -> Option<Slot<'a>> {
         }
         _ => return None,
     };
+
     Some(Slot::Place(of, i))
 }
 
@@ -2371,6 +2666,7 @@ fn is_named(ty: &Ty, name: &str) -> bool {
 /// One argument of the command line as a value of `main`'s parameter.
 fn parse_arg<'a>(text: &str, ty: &Ty, name: &str) -> Result<Value<'a>, String> {
     let not = |what: &str| format!("`{text}` is not {what}");
+
     match ty {
         Ty::Con(n, _) if INTS.contains(&n.as_str()) => {
             let whole = by_int_type!(n.as_str(), T => text.parse::<T>().ok().map(Whole::from));
