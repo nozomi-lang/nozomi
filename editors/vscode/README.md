@@ -7,6 +7,8 @@ Support for the [Nozomi](https://github.com/nozomi-lang/nozomi) language in `.nz
 - completion of names, fields, methods and variants,
 - types and documentation on hover,
 - the types that the code leaves out, next to the names,
+- the parameters of a call while you write it,
+- the outline of a file, and where you are in it at the top of the editor,
 - go to definition, find references and rename,
 - formatting.
 

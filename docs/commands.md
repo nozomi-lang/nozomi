@@ -19,7 +19,7 @@
 | `nozomi interface file.nz` | Shows a draft of a module's `.nzi`, with `_` where the code doesn't say the type |
 | `nozomi fmt file.nz` | Formats a file |
 | `nozomi toolchain` | Shows which Rust `build` uses. `install` downloads one for Nozomi only, and `remove` removes it |
-| `nozomi lsp` | Runs the [language server](../README.md#editors), which also shows the types that a file leaves out [in an editor](../editors/README.md#types-in-the-code) |
+| `nozomi lsp` | Runs the [language server](../README.md#editors), which also shows [the types that a file leaves out](../editors/README.md#types-in-the-code) and [the parameters of a call](../editors/README.md#parameters-of-a-call) in an editor |
 | `nozomi test` | Runs the functions with `#[test]` above them, and the examples in doc comments |
 | `nozomi bench` | Times the programs in the folder `benches` against the last run, and shows their memory. `--against <commit>` compares with an older version. In this repository it also has the best Rust and C++ libraries to compare with: `--flagship` times only the programs that do a real job, and `--report` writes the results to a file |
 

@@ -30,7 +30,29 @@ pub fn hover(
         other => other,
     };
 
-    let (code, doc, at_span) = match resolved {
+    let (code, doc, at_span) = describe(analysis, resolved)?;
+
+    let markdown = match doc {
+        Some(doc) if !doc.is_empty() => format!("```nozomi\n{code}\n```\n\n{doc}"),
+        _ => format!("```nozomi\n{code}\n```"),
+    };
+
+    let mut fields = vec![(
+        "contents".into(),
+        Json::Object(vec![("kind".into(), Json::Str("markdown".into())), ("value".into(), Json::Str(markdown))]),
+    )];
+
+    if at_span.start >= file_range.start && at_span.end <= file_range.end {
+        let local = (at_span.start - file_range.start)..(at_span.end - file_range.start);
+        fields.push(("range".into(), line_idx.span_to_range(&local, encoding).to_json()));
+    }
+
+    Some(Json::Object(fields))
+}
+
+/// The line of code that says what something is, its doc comment, and where it was found.
+pub fn describe(analysis: &Analysis, resolved: Resolved) -> Option<(String, Option<String>, Span)> {
+    Some(match resolved {
         Resolved::Fn { def, owner, at_span } => {
             let sig = format_fn_val(analysis, def, owner);
             let doc = doc_comment(analysis, &def.span);
@@ -129,24 +151,7 @@ pub fn hover(
             (first, doc, at_span)
         }
         Resolved::Cursor { .. } | Resolved::Both { .. } => return None,
-    };
-
-    let markdown = match doc {
-        Some(doc) if !doc.is_empty() => format!("```nozomi\n{code}\n```\n\n{doc}"),
-        _ => format!("```nozomi\n{code}\n```"),
-    };
-
-    let mut fields = vec![(
-        "contents".into(),
-        Json::Object(vec![("kind".into(), Json::Str("markdown".into())), ("value".into(), Json::Str(markdown))]),
-    )];
-
-    if at_span.start >= file_range.start && at_span.end <= file_range.end {
-        let local = (at_span.start - file_range.start)..(at_span.end - file_range.start);
-        fields.push(("range".into(), line_idx.span_to_range(&local, encoding).to_json()));
-    }
-
-    Some(Json::Object(fields))
+    })
 }
 
 pub fn format_builtin_val(name: &str, sig: &str, is_static: bool, std_def: Option<&FnDef>) -> String {

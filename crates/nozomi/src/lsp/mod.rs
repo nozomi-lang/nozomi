@@ -10,7 +10,9 @@ mod nav;
 mod position;
 mod protocol;
 mod references;
+mod signature;
 mod std_cache;
+mod symbols;
 
 use crate::lsp::position::{uri_to_path, LineIndex, LspRange, Position, PositionEncoding};
 use crate::lsp::protocol::{notification, read_message, response_err, response_ok, write_message};
@@ -161,6 +163,8 @@ type InProgram = (PathBuf, PathBuf, usize);
 
 struct CachedProgram {
     analysis: Analysis,
+    /// While the syntax is broken: the last check when it wasn't.
+    before: Option<Analysis>,
     /// URIs that belong to this program and were previously published.
     uris: HashSet<String>,
 }
@@ -172,6 +176,7 @@ struct Server<W: Write> {
     shutting_down: bool,
     encoding: PositionEncoding,
     supports_document_changes: bool,
+    supports_label_offsets: bool,
     std_cache: StdCache,
     open_docs: HashMap<PathBuf, OpenDoc>,
     /// Keyed by program main file path.
@@ -222,6 +227,7 @@ pub fn command(_args: &[String]) -> ExitCode {
         shutting_down: false,
         encoding: PositionEncoding::Utf16,
         supports_document_changes: false,
+        supports_label_offsets: false,
         std_cache: StdCache::init(),
         open_docs: HashMap::new(),
         programs: HashMap::new(),
@@ -353,6 +359,8 @@ impl<W: Write> Server<W> {
             "textDocument/rename" => self.on_rename(params),
             "textDocument/completion" => self.on_completion(params),
             "textDocument/inlayHint" => self.on_inlay_hint(params),
+            "textDocument/documentSymbol" => self.on_document_symbol(params),
+            "textDocument/signatureHelp" => self.on_signature_help(params),
             "textDocument/formatting" => self.on_formatting(params),
             "textDocument/codeAction" => self.on_code_action(params),
             _ => Err((ERR_METHOD_NOT_FOUND, format!("method not found: {method}"))),
@@ -377,6 +385,15 @@ impl<W: Write> Server<W> {
             .and_then(|we| we.get("documentChanges"))
             .is_some_and(Json::is_true);
 
+        self.supports_label_offsets = params
+            .get("capabilities")
+            .and_then(|c| c.get("textDocument"))
+            .and_then(|t| t.get("signatureHelp"))
+            .and_then(|s| s.get("signatureInformation"))
+            .and_then(|s| s.get("parameterInformation"))
+            .and_then(|p| p.get("labelOffsetSupport"))
+            .is_some_and(Json::is_true);
+
         let capabilities = Json::Object(vec![
             ("positionEncoding".into(), Json::Str(self.encoding.as_str().into())),
             (
@@ -397,6 +414,14 @@ impl<W: Write> Server<W> {
                 Json::Object(vec![("triggerCharacters".into(), Json::Array(vec![Json::Str(".".into())]))]),
             ),
             ("inlayHintProvider".into(), Json::Bool(true)),
+            ("documentSymbolProvider".into(), Json::Bool(true)),
+            (
+                "signatureHelpProvider".into(),
+                Json::Object(vec![(
+                    "triggerCharacters".into(),
+                    Json::Array([" ", "(", "~"].map(|c| Json::Str(c.into())).into()),
+                )]),
+            ),
             ("documentFormattingProvider".into(), Json::Bool(true)),
             (
                 "codeActionProvider".into(),
@@ -586,7 +611,10 @@ impl<W: Write> Server<W> {
             }
         }
 
-        self.programs.insert(prog_key, CachedProgram { analysis, uris: new_uris });
+        let is_broken = |a: &Analysis| a.errors.iter().any(|e| e.code == "syntax");
+        let last = self.programs.remove(&prog_key).filter(|_| is_broken(&analysis));
+        let before = last.and_then(|p| if is_broken(&p.analysis) { p.before } else { Some(p.analysis) });
+        self.programs.insert(prog_key, CachedProgram { analysis, before, uris: new_uris });
     }
 
     fn is_open_uri(&self, uri: &str) -> bool {
@@ -647,7 +675,7 @@ impl<W: Write> Server<W> {
             }
         }
 
-        self.programs.insert(prog_key.clone(), CachedProgram { analysis, uris: HashSet::new() });
+        self.programs.insert(prog_key.clone(), CachedProgram { analysis, before: None, uris: HashSet::new() });
         Some(prog_key)
     }
 
@@ -740,19 +768,41 @@ impl<W: Write> Server<W> {
         Ok(hints::hints(analysis, &path, open, range, &self.std_cache, self.encoding).unwrap_or(Json::Null))
     }
 
+    fn on_document_symbol(&mut self, params: &Json) -> Result<Json, (i64, String)> {
+        let text = self.text_of(&parse_text_doc(params)?)?;
+        Ok(symbols::symbols(&text, self.encoding))
+    }
+
+    fn on_signature_help(&mut self, params: &Json) -> Result<Json, (i64, String)> {
+        let (path, pos) = parse_text_doc_position(params)?;
+        let text = self.text_of(&path)?;
+        let offset = LineIndex::new(&text).position_to_offset(pos, self.encoding);
+
+        // Most spaces are in no call.
+        let calls = signature::calls_at(&text, offset);
+
+        if calls.is_empty() {
+            return Ok(Json::Null);
+        }
+
+        let Some(prog_key) = self.ensure_program_for(&path) else {
+            return Ok(Json::Null);
+        };
+        let CachedProgram { analysis, before, .. } = &self.programs[&prog_key];
+        let checks = signature::Checks { newest: analysis, before: before.as_ref() };
+        let help = signature::help(checks, &path, &text, &calls, &self.std_cache, self.supports_label_offsets);
+        Ok(help.unwrap_or(Json::Null))
+    }
+
+    /// A file as the editor has it now, or as it is on the disk.
+    fn text_of(&self, path: &Path) -> Result<String, (i64, String)> {
+        let open = self.open_docs.get(path).map(|d| d.text.clone());
+        let text = open.or_else(|| std::fs::read_to_string(path).ok());
+        text.ok_or_else(|| (ERR_INVALID_PARAMS, format!("cannot read `{}`", path.display())))
+    }
+
     fn on_formatting(&mut self, params: &Json) -> Result<Json, (i64, String)> {
-        let uri = params
-            .get("textDocument")
-            .and_then(|t| t.get("uri"))
-            .and_then(Json::str)
-            .ok_or_else(|| (ERR_INVALID_PARAMS, "missing textDocument.uri".into()))?;
-        let path = uri_to_path(uri).ok_or_else(|| (ERR_INVALID_PARAMS, "invalid file URI".into()))?;
-        let text = self
-            .open_docs
-            .get(&path)
-            .map(|d| d.text.clone())
-            .or_else(|| std::fs::read_to_string(&path).ok())
-            .ok_or_else(|| (ERR_INVALID_PARAMS, format!("cannot read `{}`", path.display())))?;
+        let text = self.text_of(&parse_text_doc(params)?)?;
         Ok(Json::Array(actions::format_document(&text, self.encoding)))
     }
 

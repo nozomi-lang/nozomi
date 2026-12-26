@@ -327,6 +327,9 @@ fn protocol_lifecycle_unknown_cancelled_and_chunked_framing() {
     assert_eq!(caps.get("hoverProvider"), Some(&Json::Bool(true)));
     assert_eq!(caps.get("definitionProvider"), Some(&Json::Bool(true)));
     assert_eq!(caps.get("inlayHintProvider"), Some(&Json::Bool(true)));
+    assert_eq!(caps.get("documentSymbolProvider"), Some(&Json::Bool(true)));
+    let triggers = caps.get("signatureHelpProvider").unwrap().get("triggerCharacters").unwrap().items();
+    assert_eq!(triggers.iter().filter_map(Json::str).collect::<Vec<_>>(), [" ", "(", "~"]);
     assert_eq!(caps.get("documentFormattingProvider"), Some(&Json::Bool(true)));
 
     // Unknown notification (ignored) + unknown request (method not found) in ONE write
@@ -1877,6 +1880,561 @@ fn no_hints_for_a_range_that_ends_before_it_starts() {
         let params = Json::Object(vec![("textDocument".into(), document), ("range".into(), range)]);
         let answer = c.call("textDocument/inlayHint", params);
         assert_eq!(answer.get("result").unwrap().items().len(), count, "{answer:?}");
+    }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+/// The outline of a file, a line for each name. It checks what an editor insists on.
+fn outline(c: &mut Client, uri: &str, text: &str) -> String {
+    c.did_open(uri, 1, text);
+    let document = Json::Object(vec![("uri".into(), Json::Str(uri.into()))]);
+    let answer = c.call("textDocument/documentSymbol", Json::Object(vec![("textDocument".into(), document)]));
+    let mut shown = String::new();
+    let symbols = answer.get("result").unwrap_or_else(|| panic!("{answer:?}")).items();
+    outline_part(symbols, text, 0..text.len(), 0, &mut shown);
+    shown
+}
+
+fn outline_part(symbols: &[Json], text: &str, around: std::ops::Range<usize>, depth: usize, shown: &mut String) {
+    let place = |at: &Json| utf16_offset(text, at.get("line").unwrap(), at.get("character").unwrap());
+    let span = |range: &Json| place(range.get("start").unwrap())..place(range.get("end").unwrap());
+    let mut last = around.start;
+
+    for s in symbols {
+        let name = s.get("name").and_then(Json::str).unwrap();
+        let (range, selected) = (span(s.get("range").unwrap()), span(s.get("selectionRange").unwrap()));
+        assert!(!name.trim().is_empty(), "VS Code refuses a symbol without a name");
+        assert!(last <= range.start && range.end <= around.end, "`{name}` is outside of what it is in");
+        assert!(range.start <= selected.start && selected.end <= range.end, "`{name}`: {range:?} {selected:?}");
+        let written: Vec<&str> = text[selected].split_whitespace().collect();
+        assert_eq!(written.join(" "), name, "the place of the name");
+        last = range.end;
+
+        let kind = match s.get("kind").and_then(Json::i64).unwrap() {
+            6 => "method",
+            8 => "field",
+            10 => "enum",
+            11 => "trait",
+            12 => "function",
+            14 => "const",
+            19 => "impl",
+            22 => "variant",
+            23 => "type",
+            other => panic!("the kind {other} of `{name}`"),
+        };
+        *shown += &format!("{}{kind} {name}\n", "  ".repeat(depth));
+        outline_part(s.get("children").map(Json::items).unwrap_or_default(), text, range, depth + 1, shown);
+    }
+}
+
+fn utf16_offset(text: &str, line: &Json, character: &Json) -> usize {
+    let (line, character) = (line.usize().unwrap(), character.usize().unwrap());
+    let start: usize = text.split_inclusive('\n').take(line).map(str::len).sum();
+    let mut units = 0;
+
+    for (i, c) in text[start..].char_indices() {
+        if units >= character {
+            return start + i;
+        }
+
+        units += c.len_utf16();
+    }
+
+    text.len()
+}
+
+#[test]
+fn outline_has_the_items_of_a_file_and_what_is_in_them() {
+    let dir = workspace("outline");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let source = r##"#!/usr/bin/env -S nozomi run
+use Nozomi.Heap
+
+/* 😀 */ const LIMIT: u32 = 10
+
+/// How it is.
+#[expect(unused)]
+enum Status deriving Clone
+  | Waiting
+  /// é😀
+  | Left u32
+  | Box { width: f64, height: f64 }
+
+struct Pair<T>
+  /// The first.
+  first: T
+  second: Vector<(String, T)>
+
+type Row = Vector<u32>
+type UserId = distinct u64
+
+trait Named: Shape
+  type Item: Eq
+  val name : &self -> String
+  default val shout : &self -> String
+  let shout &self = self.name.upper
+
+impl<T: Clone>  Named for Pair<T>
+  type Item = u32
+  let name &self = "😀"
+
+impl Pair<T>
+  /// Makes one.
+  let make (first: T) = Self { first, second: [] }
+
+  unsafe let peek &mut self =
+    let inner a = a
+    inner 1
+
+let rec even n = n == 0 || odd (n - 1)
+and odd n = n != 0 && even (n - 1)
+
+let async main () =
+  let total = 3
+  let local x = x
+  print (local total)
+"##;
+    let expected = "\
+const LIMIT
+enum Status
+  variant Waiting
+  variant Left
+  variant Box
+type Pair
+  field first
+  field second
+type Row
+type UserId
+trait Named
+  type Item
+  method name
+  method shout
+  method shout
+impl impl<T: Clone> Named for Pair<T>
+  type Item
+  method name
+impl impl Pair<T>
+  method make
+  method peek
+function even
+function odd
+function main
+";
+    let uri = path_to_uri(&dir.join("main.nz"));
+    assert_eq!(outline(&mut c, &uri, source), expected);
+
+    let interface = "/// Twice.\nval double : u32 -> u32\npackage val half : u32 -> u32\n\nstruct Square\n\nimpl Square\n  val side : &self -> u32\n";
+    let expected = "function double\nfunction half\ntype Square\nimpl impl Square\n  method side\n";
+    let uri = path_to_uri(&dir.join("shapes.nzi"));
+    assert_eq!(outline(&mut c, &uri, interface), expected);
+    assert_eq!(outline(&mut c, &path_to_uri(&dir.join("empty.nz")), ""), "");
+
+    // A part of the library, which is only on the disk.
+    let library = dir.join("std-cache");
+    let version = std::fs::read_dir(library).unwrap().next().unwrap().unwrap().path();
+    let deque = version.join("std/deque.nzi");
+    let shown = outline(&mut c, &path_to_uri(&deque), &std::fs::read_to_string(&deque).unwrap());
+    assert!(shown.contains("impl impl Deque<T>\n  method new\n"), "{shown}");
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+/// The comment above a function is part of it, for breadcrumbs.
+#[test]
+fn outline_ranges_have_the_doc_comment_and_all_of_the_body() {
+    let dir = workspace("outline-ranges");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let uri = path_to_uri(&dir.join("main.nz"));
+    let source = "// A file.\n\n/// Doc.\n#[test]\nunsafe let f x =\n  g x\n\n// Not f.\nlet g x = \"😀\"\n";
+    outline(&mut c, &uri, source);
+    let document = Json::Object(vec![("uri".into(), Json::Str(uri))]);
+    let answer = c.call("textDocument/documentSymbol", Json::Object(vec![("textDocument".into(), document)]));
+    let ranges: Vec<_> = answer.get("result").unwrap().items().iter().map(|s| s.get("range").unwrap()).collect();
+    assert_eq!(ranges, [&lsp_range(2, 0, 5, 5), &lsp_range(8, 0, 8, 14)]);
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+#[test]
+fn outline_stays_while_a_file_is_broken() {
+    let dir = workspace("outline-broken");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let uri = path_to_uri(&dir.join("main.nz"));
+    let source = "struct Order\n  id:\n  name: String\n\nstruct\n\nimpl Order\n  let cost &self = self.add (\n\n  let more\n\nlet main () = greet (1 +\n\nlet last x = x\n";
+    let shown = outline(&mut c, &uri, source);
+
+    for line in ["type Order\n  field id\n  field name\n", "impl impl Order\n  method cost\n", "function main\n"] {
+        assert!(shown.contains(line), "{shown}");
+    }
+
+    // Every beginning of a program is one that someone is writing.
+    let source = "/// é😀\nenum A\n  | B { x: u32 }\n\nimpl Show for A\n  let show &self = \"#{1}\"\n\nlet rec f x = 1\nand g y = f (2)\nconst C = 1\n";
+
+    for (end, _) in source.char_indices() {
+        outline(&mut c, &uri, &source[..end]);
+        outline(&mut c, &uri, &source[end..]);
+    }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+/// A server for an editor that can show a part of a label.
+fn start_with_offsets(dir: &Path) -> Client {
+    let mut c = Client::start(&dir.join("std-cache"));
+    let caps = r#"{"capabilities":{"textDocument":{"signatureHelp":{"signatureInformation":{"parameterInformation":{"labelOffsetSupport":true}}}}}}"#;
+    c.call("initialize", json::parse(caps).unwrap());
+    c.notify("initialized", Json::Object(vec![]));
+    c
+}
+
+/// The function that is called at the mark, with `[…]` around the parameter that is next.
+fn signature(c: &mut Client, dir: &Path, source: &str) -> String {
+    let (text, line, column) = marked(source);
+    let uri = path_to_uri(&dir.join(format!("signature{}.nz", c.next_id)));
+    c.did_open(&uri, 1, &text);
+    shown_signature(&c.call("textDocument/signatureHelp", td_pos(&uri, line, column)))
+}
+
+fn shown_signature(answer: &Json) -> String {
+    let result = answer.get("result").unwrap_or_else(|| panic!("{answer:?}"));
+
+    if result == &Json::Null {
+        return "nothing".into();
+    }
+
+    let [signature] = result.get("signatures").unwrap().items() else { panic!("{result:?}") };
+    let label = signature.get("label").and_then(Json::str).unwrap();
+    let active = result.get("activeParameter").and_then(Json::usize).unwrap();
+    let Some(parameter) = signature.get("parameters").unwrap().items().get(active) else { return label.into() };
+    let [start, end] = parameter.get("label").unwrap().items() else { panic!("{parameter:?}") };
+    let units: Vec<u16> = label.encode_utf16().collect();
+    let part = |r: std::ops::Range<usize>| String::from_utf16(&units[r]).unwrap();
+    let (start, end) = (start.usize().unwrap(), end.usize().unwrap());
+    format!("{}[{}]{}", part(0..start), part(start..end), part(end..units.len()))
+}
+
+const CALLS: &str = r##"/// Greets someone.
+let greet (name: &String) ~(greeting = "Hello😀") ~(loud = false) =
+  if loud then "#{greeting} #{name}!" else "#{greeting} #{name}"
+
+let area (width: u32) (height: u32) = width * height
+
+let apply (f: u32 -> u32) (n: u32) = f n
+
+enum Shape
+  | Circle f64
+  | Rect f64 f64
+  | Point
+
+trait Named
+  /// What it is called.
+  val called : &self -> u32 -> String
+
+struct Item
+  price: u32
+  tags: Vector<String>
+  run: u32 -> bool -> u32
+
+impl Item
+  /// What some of them cost.
+  let cost &self times ~(off = 0) = self.price * times - off
+  let first &self (n: u32) = LINE
+
+impl Named for Item
+  let called &self times = "#{self.price * times}"
+
+let show<T: Named> (it: &T) = it.called 1
+
+let use_all (item: &Item) (items: &Vector<u32>) (step: u32 -> u32) =
+  let area2 a b = area a b + step a
+  BODY
+
+let main () = print (Fs.exists "x")
+"##;
+
+/// The line at the mark, inside a function that has names of every kind.
+fn signature_in(c: &mut Client, dir: &Path, line: &str) -> String {
+    let source = match line.strip_prefix("self:") {
+        Some(line) => CALLS.replace("LINE", line).replace("BODY", "0"),
+        None => CALLS.replace("LINE", "n").replace("BODY", line),
+    };
+    signature(c, dir, &source)
+}
+
+const GREET: &str = "val greet : [&String] -> ~greeting:&String = \"Hello😀\" -> ~loud:bool = false -> String";
+const AREA: &str = "val area : [u32] -> u32 -> u32";
+const AREA_2: &str = "val area : u32 -> [u32] -> u32";
+const COST: &str = "val cost : &self { price } -> [u32] -> ~off:u32 = 0 -> u32";
+
+fn check_signatures(name: &str, cases: &[(&str, &str)]) {
+    let dir = workspace(name);
+    let mut c = start_with_offsets(&dir);
+    let mut wrong = String::new();
+
+    for (line, expected) in cases {
+        // What is borrowed is only known in a program without errors.
+        let same = |text: &str| text.replace('&', "").replace("self { price }", "self");
+        let shown = signature_in(&mut c, &dir, line);
+
+        if same(&shown) != same(expected) {
+            wrong += &format!("{line:?}\n  expected {expected}\n  found    {shown}\n");
+        }
+    }
+
+    assert!(wrong.is_empty(), "\n{wrong}");
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+#[test]
+fn signature_help_marks_the_parameter_that_is_next() {
+    let greeting = GREET
+        .replace("[&String]", "&String")
+        .replace("~greeting:&String = \"Hello😀\"", "[~greeting:&String = \"Hello😀\"]");
+    let loud = GREET.replace("[&String]", "&String").replace("~loud:bool = false", "[~loud:bool = false]");
+    let unknown = GREET.replace("[&String]", "&String");
+    let off = "val cost : &self { price } -> u32 -> [~off:u32 = 0] -> u32";
+
+    check_signatures(
+        "signature",
+        &[
+            ("greet ‸", GREET),
+            ("let text = greet ‸", GREET),
+            ("greet‸", "nothing"),
+            ("gre‸et \"Ada\"", "nothing"),
+            ("greet \"A‸da\"", GREET),
+            ("greet \"Ada\"‸", GREET),
+            ("greet ‸\"Ada\"", GREET),
+            ("greet \"Ada\" ‸", &greeting),
+            ("greet \"Ada\" ~‸", &greeting),
+            ("greet \"Ada\" ~lo‸", &loud),
+            ("greet \"Ada\" ~loud:‸", &loud),
+            ("greet \"Ada\" ~loud:tr‸ue", &loud),
+            ("greet \"Ada\" ~loud:true ‸", &greeting),
+            ("greet \"Ada\" ~loud:true ~‸", &greeting),
+            ("greet \"Ada\" ~‸ ~loud:true", &greeting),
+            ("greet \"Ada\" ‸ ~greeting:\"Hi\"", &loud),
+            ("greet ~loud:true ‸", GREET),
+            ("greet ~loud:true \"A‸da\"", GREET),
+            ("greet \"Ada\" ~wrong‸", &unknown),
+            ("greet \"Ada\" ~greeting:\"Hi\" ~loud:true ‸", "nothing"),
+            ("area 1 ‸", AREA_2),
+            ("area 1 ‸2", AREA_2),
+            ("area 1 2‸", AREA_2),
+            ("area 1 2 ‸", "nothing"),
+            ("area 1 2 3‸", "val area : u32 -> u32 -> u32"),
+            // In and around other calls.
+            ("print (area 1 ‸)", AREA_2),
+            ("area (item.cost 2) ‸", AREA_2),
+            ("area (item.cost ‸) 3", COST),
+            ("area (item.cost 2‸) 3", COST),
+            ("area (item.cost 2 ~off:1 ‸) 3", AREA),
+            ("area (1 + ‸", AREA),
+            ("area (area 1 2 ‸", AREA),
+            ("area (item.cost 2)‸", AREA),
+            ("area 1 (item.cost 2) + 1 ‸", "nothing"),
+            ("area 1 2 + area ‸", AREA),
+            ("apply step ‸", "val apply : (u32 -> u32) -> [u32] -> u32"),
+            // Methods, and what comes from the left.
+            ("item.cost ‸", COST),
+            ("item.cost 2 ~‸", off),
+            ("items.fold 0 ‸", "val fold : &self -> A -> [(A -> T -> A)] -> A"),
+            ("Item.cost item ‸", COST),
+            ("String.repeat ‸", "val repeat : [String] -> usize -> String"),
+            ("area 1 (area ‸ 2)", AREA),
+            ("let i = Item { price: area 1 ‸, tags: [] }", AREA_2),
+            ("assert area 1 ‸ == 3", AREA_2),
+            ("area 1 /* c */ ‸", AREA_2),
+            ("area 1 /* c ‸ */", "nothing"),
+            ("item.called ‸", "val called : &self -> [u32] -> String"),
+            ("1 |> area ‸", AREA_2),
+            ("1 |> area 2 ‸", "nothing"),
+            ("1\n    |> area ‸", AREA_2),
+            ("item.price |> area (item.cost 1 ‸)", off),
+            ("items |> .fold ‸", "val fold : &self -> [A] -> (A -> T -> A) -> A"),
+            ("items.map step |> .fold 0 ‸", "val fold : &self -> A -> [(A -> T -> A)] -> A"),
+            ("items\n    .map step\n    .fold 0 ‸", "val fold : &self -> A -> [(A -> T -> A)] -> A"),
+            // A closure.
+            ("items.map fun n -> n ‸", "val map : &self -> [(T -> U)] -> Vector<U>"),
+            ("items.map fun n -> area n ‸", AREA_2),
+            ("items.map (fun n -> area n 1) ‸", "nothing"),
+            ("items.map fun n ->\n    let a = 1\n    a ‸", "nothing"),
+            // Several lines.
+            ("area\n    1\n    ‸", AREA_2),
+            ("area\n    1\n    2‸", AREA_2),
+            ("area 1\n  ‸", "nothing"),
+            ("area 1\n  let b = 1‸", "nothing"),
+            ("area 1 // 2 ‸", "nothing"),
+            // What isn't a function of the program by its name.
+            ("step ‸", "let step: [u32] -> u32"),
+            ("area2 1 ‸", "val area2 : u32 -> [u32] -> u32"),
+            ("item.run 1 ‸", "run: u32 -> [bool] -> u32"),
+            ("Shape.Rect 1.0 ‸", "Shape.Rect f64 [f64]"),
+            ("let s: Shape = .Rect ‸", "Shape.Rect [f64] f64"),
+            ("Fs.write \"a\" ‸", "val write<T: Display> : &String -> [&T] -> Result<(), Io.Error>"),
+            ("print \"a #{area 1 ‸} b\"", AREA_2),
+            ("greet \"#{item.price ‸}\"", GREET),
+            ("greet \"a b ‸\"", GREET),
+        ],
+    );
+}
+
+#[test]
+fn signature_help_works_where_the_line_is_no_program_yet() {
+    let tags = "val contains : &self -> [T] -> bool";
+
+    check_signatures(
+        "signature-broken",
+        &[
+            ("greet (‸", GREET),
+            ("greet(‸", GREET),
+            ("area(1, ‸", AREA_2),
+            ("area(1, ‸)", AREA_2),
+            ("print (area 1 ‸", AREA_2),
+            ("item.cost (‸", COST),
+            ("item.cost 2 ~off:‸", "val cost : &self -> u32 -> [~off:u32 = 0] -> u32"),
+            ("if item.cost ‸", COST),
+            ("if item.tags.contains ‸", tags),
+            ("match item.tags.contains ‸", tags),
+            ("for t in item.tags.first.unwrap.contains ‸", "nothing"),
+            ("while Item.cost ‸", "val cost : [&self] -> u32 -> ~off:u32 = 0 -> u32"),
+            ("if step ‸", "let step: [u32] -> u32"),
+            ("if area2 1 ‸", "val area2 : u32 -> [u32] -> u32"),
+            ("if Fs.write ‸", "val write<T: Display> : [&String] -> &T -> Result<(), Io.Error>"),
+            ("let area = 5\n  if area ‸", "nothing"),
+            ("print \"#{area 1 ‸", AREA_2),
+            ("greet \"Ada ‸", GREET),
+            ("[area 1, area ‸", AREA),
+            ("self:self.cost ‸", COST),
+            ("self:self.cost (‸", COST),
+            ("self:area n (‸", AREA_2),
+            // Not in a call.
+            ("‸", "nothing"),
+            ("let area ‸", "nothing"),
+            ("let x: area ‸", "nothing"),
+            ("missing ‸", "nothing"),
+            ("item.missing (‸", "nothing"),
+            ("5 ‸", "nothing"),
+            ("if item.price ‸", "nothing"),
+            ("match item with\n    | .Rect ‸", "nothing"),
+        ],
+    );
+}
+
+#[test]
+fn signature_help_has_the_doc_comment_and_a_label_for_every_editor() {
+    let dir = workspace("signature-doc");
+    std::fs::write(dir.join("shapes.nz"), "let scale (n: u32) ~by = n * by\n").unwrap();
+    std::fs::write(dir.join("shapes.nzi"), "/// Makes it bigger.\nval scale : u32 -> ~by:u32 -> u32\n").unwrap();
+    let uri = path_to_uri(&dir.join("main.nz"));
+    let source = "mod Shapes\n\nlet main () = print (Shapes.scale 2 ~by:3)\n";
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    c.did_open(&uri, 1, source);
+
+    // Without the capability, a parameter is a part of the label.
+    let answer = c.call("textDocument/signatureHelp", td_pos(&uri, 2, 38));
+    let result = answer.get("result").unwrap();
+    let signature = &result.get("signatures").unwrap().items()[0];
+    assert_eq!(signature.get("label").and_then(Json::str), Some("val scale : u32 -> ~by:u32 -> u32"));
+    let doc = signature.get("documentation").unwrap().get("value").and_then(Json::str);
+    assert_eq!(doc, Some("Makes it bigger."));
+    let labels = signature.get("parameters").unwrap().items().iter().map(|p| p.get("label").unwrap().str().unwrap());
+    assert_eq!(labels.collect::<Vec<_>>(), ["u32", "~by:u32"]);
+    assert_eq!(result.get("activeParameter").and_then(Json::usize), Some(1));
+
+    // What was typed since the last answer counts.
+    c.did_change_range(&uri, 2, 2, 35, 2, 41, "");
+    let answer = c.call("textDocument/signatureHelp", td_pos(&uri, 2, 35));
+    assert_eq!(answer.get("result").unwrap().get("activeParameter").and_then(Json::usize), Some(0));
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+/// Functions of Rust have no place of their own in the program, so a type is easy to mix up.
+#[test]
+fn hover_and_signature_help_know_functions_of_rust() {
+    let dir = workspace("signature-rust");
+    let mut c = start_with_offsets(&dir);
+    let source = "use Rust.std.time.Duration\n\nlet main () =\n  let d = Duration.from_secs 5\n  let e = d.checked_add d\n  print \"#{d.as_secs} #{e.is_some}\"\n";
+    let uri = path_to_uri(&dir.join("main.nz"));
+    c.did_open(&uri, 1, source);
+
+    for (line, column, expected) in
+        [(3, 29, "val from_secs : [u64] -> Duration"), (4, 24, "val checked_add : self -> [Duration] -> Duration?")]
+    {
+        assert_eq!(shown_signature(&c.call("textDocument/signatureHelp", td_pos(&uri, line, column))), expected);
+        let hover = format!("{:?}", c.call("textDocument/hover", td_pos(&uri, line, column - 2)));
+        assert!(hover.contains(&expected.replace(['[', ']'], "")), "{hover}");
+    }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+/// Types `line` letter by letter in place of `LINE`, and gives the function that is shown after
+/// each letter once.
+fn typed(c: &mut Client, uri: &str, source: &str, line: &str) -> Vec<String> {
+    let (before, after) = source.split_once("LINE").unwrap();
+    let at = before.matches('\n').count() as i64;
+    let indent = before.rsplit('\n').next().unwrap().len() as i64;
+    let mut shown: Vec<String> = Vec::new();
+    c.did_open(uri, 1, &source.replace("LINE", ""));
+
+    for end in (1..=line.len()).filter(|&end| line.is_char_boundary(end)) {
+        c.did_change_full(uri, end as i64 + 1, &format!("{before}{}{after}", &line[..end]));
+        let column = indent + line[..end].encode_utf16().count() as i64;
+        let next = shown_signature(&c.call("textDocument/signatureHelp", td_pos(uri, at, column)));
+
+        if shown.last() != Some(&next) {
+            shown.push(next);
+        }
+    }
+
+    shown
+}
+
+/// Half of these letters leave a line that is no program. The help stays all the same.
+#[test]
+fn signature_help_stays_while_a_line_is_typed() {
+    let dir = workspace("signature-typed");
+    let mut c = start_with_offsets(&dir);
+    let uri = path_to_uri(&dir.join("main.nz"));
+    let source = "let add a ~(b = \"é😀\") = \"#{a}#{b}\"\n\nlet main () =\n  let xs = [\"a\"]\n  LINE\n  print \"x\"\n\nlet last a = a\n";
+    let map = "val map : &self -> [(T -> U)] -> Vector<U>";
+    let add = "val add<A> : [A] -> ~b:String = \"é😀\" -> String";
+    let label = "val add<A> : A -> [~b:String = \"é😀\"] -> String";
+
+    let shown = typed(&mut c, &uri, source, "[1, 2].map fun n -> add n ~b:\"x\"");
+    assert_eq!(shown, ["nothing", map, add, label]);
+    let shown = typed(&mut c, &uri, source, "last (add 1 ~b:\"x\")");
+    assert_eq!(shown, ["nothing", "val last<A> : [A] -> A", add, label, "val last<A> : [A] -> A"]);
+
+    // The same place, and another function by now.
+    c.did_open(&uri, 1, "let one (a: u32) = a\n\nlet main () = one 1\n");
+    c.did_change_full(&uri, 2, "let two (a: u32) = a\n\nlet main () = two (\n");
+    let answer = c.call("textDocument/signatureHelp", td_pos(&uri, 2, 19));
+    assert_eq!(shown_signature(&answer), "val two : [u32] -> u32");
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+/// Nothing may crash, whatever is on the way to a program.
+#[test]
+fn signature_help_answers_at_every_place_of_a_half_typed_program() {
+    let dir = workspace("signature-everywhere");
+    let mut c = start_with_offsets(&dir);
+    let uri = path_to_uri(&dir.join("main.nz"));
+    let source = "let add a ~(b = \"é😀\") = \"#{a}#{b}\"\n\nlet main () =\n  let xs = [1, 2].map fun n -> add n ~b:\"x\"\n  print \"#{xs |> .join (add 1)}\" // é\n  { a with b: [add(1, 2), \"\\#{\"] }\n";
+
+    for cut in [source.to_string(), source.replace("let ", ""), source.replace('(', ""), source.replace('"', "")] {
+        for (version, (end, _)) in cut.char_indices().enumerate() {
+            c.did_open(&uri, version as i64 + 1, &cut[..end]);
+            let line = cut[..end].matches('\n').count() as i64;
+            let column = cut[..end].rsplit('\n').next().unwrap().encode_utf16().count() as i64;
+
+            for column in [column, column / 2] {
+                shown_signature(&c.call("textDocument/signatureHelp", td_pos(&uri, line, column)));
+            }
+        }
     }
 
     assert_eq!(c.shutdown_and_exit(), 0);

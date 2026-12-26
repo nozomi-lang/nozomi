@@ -7,8 +7,8 @@
 | [`zed`](zed) | The Zed extension: the same, with the tree-sitter grammar |
 
 Nothing is published yet, so you install them from a checkout of this repository. Completion,
-errors, hover, types in the code, go to definition, rename, formatting and fixes come from
-`nozomi lsp`, so put `nozomi` on your `PATH`.
+errors, hover, types in the code, the parameters of a call, the outline of a file, go to
+definition, rename, formatting and fixes come from `nozomi lsp`, so put `nozomi` on your `PATH`.
 
 The language server runs `cargo` in projects with Rust crates, and `cargo` can run code of the
 project. VS Code and Zed start it only in a folder that you trust. Neovim and Helix may start it in
@@ -35,6 +35,22 @@ know, as in `let same = other`. Hover still shows what is known.
 VS Code shows them from the start, and `editor.inlayHints.enabled` turns them off. The other
 editors have a setting that turns them on, which is below.
 
+## Parameters of a Call
+
+While you write a call, the language server shows the type of the function and its doc comment, and
+marks the argument that is next:
+
+```text
+order.discount ~by:0.2 ‸
+val discount : &self -> ~by:f64 -> ~reason:&String = "" -> Order
+                                   ^^^^^^^^^^^^^^^^^^^^
+```
+
+It comes up after a space, a `(` or a `~`, and goes away when the call has all its arguments.
+
+VS Code and Helix show it from the start. Zed has a setting for it, which is below. In Neovim, press
+`CTRL-S` while you write.
+
 ## VS Code
 
 You need Node.js.
@@ -58,7 +74,8 @@ that `rev` in `extension.toml` names. If Zed doesn't find `nozomi`, put its path
 { "lsp": { "nozomi": { "binary": { "path": "/full/path/to/nozomi" } } } }
 ```
 
-For types in the code, add `"inlay_hints": { "enabled": true }`.
+For types in the code, add `"inlay_hints": { "enabled": true }`, and for the parameters of a call
+`"auto_signature_help": true`.
 
 ## Neovim
 

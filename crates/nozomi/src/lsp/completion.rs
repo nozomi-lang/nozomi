@@ -272,7 +272,7 @@ impl<'a> Finder<'a> {
                 "Result" => vec![self.simple("Ok", VARIANT, 0), self.simple("Err", VARIANT, 0)],
                 _ => self.variants(Some(&of), "."),
             },
-            Place::Pattern(_) => Vec::new(),
+            Place::Pattern(_) | Place::LostLine => Vec::new(),
         }
     }
 

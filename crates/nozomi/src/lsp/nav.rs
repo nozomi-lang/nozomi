@@ -119,6 +119,8 @@ pub enum Place {
     Variant(Option<String>),
     /// `| …`
     Pattern(Option<Ty>),
+    /// In a line that isn't in the program, because it is broken.
+    LostLine,
 }
 
 pub struct SymbolIndex<'a> {
@@ -388,18 +390,45 @@ pub fn resolve_at<'a>(
         .find(|s| s.range.contains(&global) || s.interface_range.as_ref().is_some_and(|r| r.contains(&global)));
 
     // 4. Walk AST items inside this file.
-    let mut locals: Vec<Vec<LocalEntry<'a>>> = Vec::new();
-
-    for item in &analysis.file.items {
-        if let Some(res) =
-            walk_top_item(analysis, idx, scope, &file_range, file_text, offset, global, item, &mut locals)
-        {
-            return Some(res);
-        }
+    match walk_items(analysis, idx, scope, &file_range, file_text, offset) {
+        None | Some(Resolved::Cursor { place: Place::LostLine, .. }) => {}
+        found => return found,
     }
 
     // 5. Fallback: resolve the identifier / dotted path under the cursor in module scope (e.g. in `.nzi` types).
     resolve_word_in_scope(analysis, idx, scope, &file_range, file_text, offset)
+}
+
+fn walk_items<'a>(
+    analysis: &'a Analysis,
+    idx: &SymbolIndex<'a>,
+    scope: Option<&ModuleScope>,
+    file_range: &Span,
+    file_text: &str,
+    offset: usize,
+) -> Option<Resolved<'a>> {
+    let global = file_range.start + offset;
+    let mut locals = Vec::new();
+    let mut items = analysis.file.items.iter();
+    items.find_map(|item| walk_top_item(analysis, idx, scope, file_range, file_text, offset, global, item, &mut locals))
+}
+
+/// The local names at a place in a line that is so broken that the parser left it out, the
+/// nearest first. `None` if the line is in the program.
+pub fn locals_of_lost_line<'a>(
+    analysis: &'a Analysis,
+    idx: &SymbolIndex<'a>,
+    file_range: &Span,
+    file_text: &str,
+    offset: usize,
+) -> Option<Vec<LocalEntry<'a>>> {
+    match walk_items(analysis, idx, None, file_range, file_text, offset)? {
+        Resolved::Cursor { place: Place::LostLine, mut locals } => {
+            locals.retain(|local| local.span.start < file_range.start + offset);
+            Some(locals)
+        }
+        _ => None,
+    }
 }
 
 /// The arms of a `select` that wait for the same event, `| … <- jobs.recv`,
@@ -447,6 +476,22 @@ pub struct LocalEntry<'a> {
     pub ty: Option<Ty>,
     pub written_ty: Option<Cow<'a, Type>>,
     pub fn_def: Option<&'a FnDef>,
+}
+
+impl<'a> LocalEntry<'a> {
+    pub fn resolved(&self, at_span: Span) -> Resolved<'a> {
+        match self.fn_def {
+            Some(def) => Resolved::Fn { def, owner: None, at_span },
+            None => Resolved::Local {
+                name: self.name.to_string(),
+                mutable: self.mutable,
+                def_span: self.span.clone(),
+                ty: self.ty.clone(),
+                borrow: self.written_ty.clone(),
+                at_span,
+            },
+        }
+    }
 }
 
 impl Resolved<'_> {
@@ -768,6 +813,7 @@ fn walk_stmts<'a>(
 ) -> Option<Resolved<'a>> {
     locals.push(Vec::new());
     let mut found = None;
+    let mut passed = 0;
 
     for s in stmts {
         match s {
@@ -940,6 +986,12 @@ fn walk_stmts<'a>(
             }
             _ => {}
         }
+
+        passed += 1;
+    }
+
+    if passed == stmts.len() {
+        found = cursor(Place::LostLine, locals);
     }
 
     locals.pop();
@@ -1043,7 +1095,7 @@ fn walk_expr<'a>(
             // Static/associated access: `Type.member` (e.g. `Vector.new`, `Vector.push`, `Set.new`, `Status.Pending`)
             if let ExprKind::Name(tn) = &base.kind {
                 if lookup_local(locals, tn).is_none() {
-                    if let Some(res) = resolve_member_on_type(analysis, idx, tn, member, true, member_span.clone(), e) {
+                    if let Some(res) = resolve_member_on_type(idx, tn, member, true, member_span.clone(), None) {
                         return Some(res);
                     }
                 }
@@ -1399,7 +1451,10 @@ fn resolve_member_on_ty<'a>(
     expr: &'a Expr,
 ) -> Option<Resolved<'a>> {
     match bty {
-        Ty::Con(tn, _) => resolve_member_on_type(analysis, idx, tn, member, false, member_span, expr),
+        Ty::Con(tn, _) => {
+            let ty = expr_type(analysis, expr).cloned();
+            resolve_member_on_type(idx, tn, member, false, member_span, ty)
+        }
         Ty::Param(p) => {
             for v in idx.bound_methods(analysis, *p) {
                 if v.name == member {
@@ -1413,14 +1468,13 @@ fn resolve_member_on_ty<'a>(
     }
 }
 
-fn resolve_member_on_type<'a>(
-    analysis: &'a Analysis,
+pub fn resolve_member_on_type<'a>(
     idx: &SymbolIndex<'a>,
     tn: &str,
     member: &str,
     is_static: bool,
     member_span: Span,
-    expr: &'a Expr,
+    instantiated: Option<Ty>,
 ) -> Option<Resolved<'a>> {
     // 1. Struct field
     if !is_static {
@@ -1430,7 +1484,7 @@ fn resolve_member_on_type<'a>(
                     struct_def,
                     field_name: fname.as_str(),
                     field_ty: fty,
-                    instantiated: expr_type(analysis, expr).cloned(),
+                    instantiated,
                     at_span: member_span,
                 });
             }
@@ -2183,6 +2237,31 @@ impl<'a> TypeFormatter<'a> {
         }
     }
 
+    /// A written type, with names as this place of the program writes them.
+    pub fn format_written(&self, t: &Type) -> String {
+        let mut t = t.clone();
+        self.shorten(&mut t);
+        nozomi_compiler::print::ty(&t)
+    }
+
+    fn shorten(&self, t: &mut Type) {
+        match t {
+            Type::Path { segments, args } => {
+                *segments = vec![self.short_type_name(&segments.join("."))];
+                args.iter_mut().for_each(|t| self.shorten(t));
+            }
+            Type::Ref { inner: t, .. } | Type::Ptr { inner: t, .. } => self.shorten(t),
+            Type::Array { elem: t, .. } | Type::Slice(t) | Type::Option(t) => self.shorten(t),
+            Type::Tuple(items) => items.iter_mut().for_each(|t| self.shorten(t)),
+            Type::Fn { params, ret } => {
+                params.iter_mut().for_each(|t| self.shorten(t));
+                self.shorten(ret);
+            }
+            Type::Dyn(name) => *name = self.short_type_name(name),
+            Type::Infer => {}
+        }
+    }
+
     fn short_type_name(&self, full: &str) -> String {
         if let Some(s) = self.analysis.names.of(&self.at, full) {
             return s;
@@ -2239,6 +2318,22 @@ pub fn borrows_of_closure(value: &Expr) -> Option<Type> {
 /// Format a function or method as a Nozomi `val` signature using inferred types
 /// and borrow modes.
 pub fn format_fn_val(analysis: &Analysis, f: &FnDef, owner: Option<&str>) -> String {
+    let (head, parts) = fn_val_parts(analysis, f, owner);
+    head + &parts.join(" -> ")
+}
+
+/// The type the check found for a function. A Rust function has none of its own: all of
+/// them are at the `use` that brings them in, and their types are written.
+pub fn fn_type<'a>(analysis: &'a Analysis, f: &FnDef) -> Option<&'a Ty> {
+    if nozomi_compiler::rust_crates::is_foreign(f) {
+        return None;
+    }
+
+    analysis.fn_types.get(&f.span)
+}
+
+/// `val greet : `, and what the arrows are between: `self`, the parameters and the result.
+pub fn fn_val_parts(analysis: &Analysis, f: &FnDef, owner: Option<&str>) -> (String, Vec<String>) {
     let mut fmt = TypeFormatter::new(analysis, f.span.clone(), &f.generics);
     let mut parts = Vec::new();
 
@@ -2261,7 +2356,7 @@ pub fn format_fn_val(analysis: &Analysis, f: &FnDef, owner: Option<&str>) -> Str
         }
     }
 
-    let fn_ty = analysis.fn_types.get(&f.span);
+    let fn_ty = fn_type(analysis, f);
 
     let (param_tys, ret_ty) = match fn_ty {
         Some(Ty::Fn(ps, r)) => {
@@ -2276,7 +2371,7 @@ pub fn format_fn_val(analysis: &Analysis, f: &FnDef, owner: Option<&str>) -> Str
 
         let ty_str = match param_tys.and_then(|ps| ps.get(i)) {
             Some(fp) => fmt.part(&fp.ty, borrow, Around::Arrow),
-            None => p.ty.as_ref().map(nozomi_compiler::print::ty).unwrap_or_else(|| "_".into()),
+            None => p.ty.as_ref().map(|t| fmt.format_written(t)).unwrap_or_else(|| "_".into()),
         };
 
         match &p.label {
@@ -2297,7 +2392,7 @@ pub fn format_fn_val(analysis: &Analysis, f: &FnDef, owner: Option<&str>) -> Str
 
     let mut ret_str = match ret_ty {
         Some(r) => fmt.part(r, ret_borrow, Around::Arrow),
-        None => f.ret.as_ref().map(nozomi_compiler::print::ty).unwrap_or_else(|| "_".into()),
+        None => f.ret.as_ref().map(|t| fmt.format_written(t)).unwrap_or_else(|| "_".into()),
     };
 
     if f.is_async && !ret_str.starts_with("async ") {
@@ -2321,5 +2416,5 @@ pub fn format_fn_val(analysis: &Analysis, f: &FnDef, owner: Option<&str>) -> Str
     generics.extend(fmt.new_generics());
     let gen_str = if generics.is_empty() { String::new() } else { format!("<{}>", generics.join(", ")) };
     let unsafe_prefix = if f.is_unsafe { "unsafe " } else { "" };
-    format!("{unsafe_prefix}val {}{gen_str} : {}", short_name(&f.name), parts.join(" -> "))
+    (format!("{unsafe_prefix}val {}{gen_str} : ", short_name(&f.name)), parts)
 }
