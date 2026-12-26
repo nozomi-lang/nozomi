@@ -3,7 +3,7 @@
 
 use super::groups;
 use super::inputs;
-use super::languages::{self, is_plain};
+use super::languages::{self, is_plain, Target};
 use super::measure::{same_output, Program, Programs, Runs, Times};
 use super::report::{Entry, Unit};
 use std::path::Path;
@@ -26,14 +26,14 @@ pub fn of(name: &str, programs: &Programs, times: &Times, work: &Path) -> Entry 
 }
 
 /// None in a folder without this program.
-pub fn hello(work: &Path, build: impl Fn(&Path, &Path) -> Result<(), String>) -> Option<Entry> {
+pub fn hello(target: &Target, work: &Path, build: impl Fn(&Path, &Path) -> Result<(), String>) -> Option<Entry> {
     let source = Path::new("benches").join(HELLO).with_extension("nz");
     source.exists().then(|| {
         let race = || {
             let out = work.join(HELLO);
             std::fs::create_dir_all(work.join("size")).map_err(|e| e.to_string())?;
             build(&source, &out)?;
-            let (rivals, missing_rivals) = languages::rivals(HELLO, &[], work)?;
+            let (rivals, missing_rivals) = languages::rivals(target, HELLO, &[], work)?;
             let new = Program::built(out, Vec::new());
             let programs = Programs { new, tuned: None, wrapping: None, before: None, rivals, missing_rivals };
             let all: Vec<_> = programs.rivals.iter().map(|r| (r.library.as_str(), &r.program)).collect();

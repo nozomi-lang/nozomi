@@ -44,6 +44,9 @@ does. So they have their own numbers, and don't count at the top of the page.
 
 - **The same job.** All programs of a race get the same input and have to print exactly the
   same, byte for byte. If one doesn't, there is no result.
+- **The same processor.** On x86-64, Nozomi, Rust and C++ target `x86-64-v3`, and Go uses
+  `GOAMD64=v3`. On ARM the compilers use their defaults. The result file lists the build
+  commands. The separate tuned build uses the local processor and never counts in the race.
 - **In turns.** The programs run one after the other, then again in the opposite order, and
   so on, at least 20 times each. If the computer slows down for a moment, it hits all of
   them, and no program always comes first. A program that needs more than two seconds runs

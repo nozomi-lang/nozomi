@@ -30,21 +30,59 @@ pub fn has_rival(name: &str) -> bool {
     KINDS.iter().any(|kind| source(name, kind).exists())
 }
 
-/// How each of them is built, for the report.
-pub fn built_with() -> Vec<(&'static str, String)> {
-    let rust =
-        RUST.iter().map(|(name, _, flags)| (*name, format!("rustc {}", [&RUST_FLAGS, *flags].concat().join(" "))));
-    let others = [
-        ("C++", format!("c++ {}", CPP_FLAGS.join(" "))),
-        ("Go", "go build".into()),
-        ("Python", format!("python3 {}", PYTHON_FLAGS.join(" "))),
-    ];
-    rust.chain(others).collect()
+/// The same instruction set for all the compiled languages.
+#[derive(Default)]
+pub(super) struct Target {
+    pub nozomi: &'static [&'static str],
+    rust: &'static [&'static str],
+    cpp: &'static [&'static str],
+    go: &'static [(&'static str, &'static str)],
+    pub libraries: &'static [(&'static str, &'static str)],
+}
+
+impl Target {
+    pub fn for_arch(arch: &str) -> Result<Self, String> {
+        match nozomi_compiler::release::cpu(arch, None) {
+            None => Ok(Self::default()),
+            Some("x86-64-v3") => Ok(Self {
+                nozomi: &["--target-cpu=x86-64-v3"],
+                rust: &["-Ctarget-cpu=x86-64-v3"],
+                cpp: &["-march=x86-64-v3"],
+                go: &[("GOAMD64", "v3")],
+                libraries: &[("CARGO_ENCODED_RUSTFLAGS", "-Ctarget-cpu=x86-64-v3"), ("CXXFLAGS", "-march=x86-64-v3")],
+            }),
+            Some(cpu) => Err(format!("cannot compare programs: the rivals have no flags for `{cpu}`")),
+        }
+    }
+
+    fn rust_flags(&self, flags: &[&'static str]) -> Vec<&'static str> {
+        [&RUST_FLAGS[..], self.rust, flags].concat()
+    }
+
+    fn cpp_flags(&self) -> Vec<&'static str> {
+        [&CPP_FLAGS[..], self.cpp].concat()
+    }
+
+    /// How each of them is built, for the report.
+    pub fn built_with(&self, with_libraries: bool) -> Vec<(&'static str, String)> {
+        let with_env = |env: &[(&str, &str)], command: &str| {
+            let prefix: String = env.iter().map(|(key, value)| format!("{key}={value} ")).collect();
+            prefix + command
+        };
+        let rust = RUST.iter().map(|(name, _, flags)| (*name, format!("rustc {}", self.rust_flags(flags).join(" "))));
+        let others = [
+            ("C++", format!("c++ {}", self.cpp_flags().join(" "))),
+            ("Go", with_env(self.go, "go build")),
+            ("Python", format!("python3 {}", PYTHON_FLAGS.join(" "))),
+        ];
+        let libraries = with_libraries.then(|| ("Rust libraries", with_env(self.libraries, "cargo build --release")));
+        rust.chain(others).chain(libraries).collect()
+    }
 }
 
 /// Builds the rivals of a benchmark. The second list has the languages that aren't
 /// installed.
-pub fn rivals(name: &str, args: &[String], work: &Path) -> Result<(Vec<Rival>, Vec<String>), String> {
+pub fn rivals(target: &Target, name: &str, args: &[String], work: &Path) -> Result<(Vec<Rival>, Vec<String>), String> {
     let (mut rivals, mut missing) = (Vec::new(), Vec::new());
     let mut add = |library: &str, program: Program| rivals.push(Rival { library: library.into(), program });
     let failed = |language: &str| {
@@ -58,7 +96,7 @@ pub fn rivals(name: &str, args: &[String], work: &Path) -> Result<(Vec<Rival>, V
 
         for (library, folder, flags) in RUST {
             let out = work.join(format!("{name}-{folder}"));
-            run(rustc.rustc().args(RUST_FLAGS).args(flags).arg("-o").arg(&out).arg(&file)).map_err(failed("Rust"))?;
+            run(rustc.rustc().args(target.rust_flags(flags)).arg("-o").arg(&out).arg(&file)).map_err(failed("Rust"))?;
             add(library, Program::built(out, args.to_vec()));
         }
     }
@@ -68,7 +106,8 @@ pub fn rivals(name: &str, args: &[String], work: &Path) -> Result<(Vec<Rival>, V
             None => missing.push("C++".into()),
             Some(compiler) => {
                 let out = work.join(format!("{name}-cpp"));
-                run(Command::new(compiler).args(CPP_FLAGS).arg("-o").arg(&out).arg(&file)).map_err(failed("C++"))?;
+                run(Command::new(compiler).args(target.cpp_flags()).arg("-o").arg(&out).arg(&file))
+                    .map_err(failed("C++"))?;
                 add("C++", Program::built(out, args.to_vec()));
             }
         }
@@ -79,7 +118,8 @@ pub fn rivals(name: &str, args: &[String], work: &Path) -> Result<(Vec<Rival>, V
             None => missing.push("Go".into()),
             Some(compiler) => {
                 let out = work.join(format!("{name}-go"));
-                run(Command::new(compiler).args(["build", "-o"]).arg(&out).arg(&file)).map_err(failed("Go"))?;
+                run(Command::new(compiler).envs(target.go.iter().copied()).args(["build", "-o"]).arg(&out).arg(&file))
+                    .map_err(failed("Go"))?;
                 add("Go", Program::built(out, args.to_vec()));
             }
         }

@@ -32,6 +32,7 @@ mod report;
 mod sha256;
 mod sizes;
 
+use languages::Target;
 use measure::{measure, Program, Programs, Rival, Times, GOAL};
 use nozomi_compiler::toolchain::{self, Needs, Rust};
 use report::{Entry, Hardware, Report};
@@ -118,6 +119,7 @@ fn bench(args: &[String]) -> Result<bool, String> {
     // Before the first run writes anything.
     let (commit, uncommitted_changes) = publish::commit();
     let rust = toolchain::find(Needs::Crates)?;
+    let target = Target::for_arch(&nozomi_compiler::release::arch(&rust)?)?;
     let work = std::env::current_dir().map_err(text)?.join("target/bench");
     let (new, last, tuned_dir, wrap_dir, inputs_dir) =
         (work.join("new"), work.join("last"), work.join("tuned"), work.join("wrapping"), work.join("inputs"));
@@ -147,7 +149,7 @@ fn bench(args: &[String]) -> Result<bool, String> {
     let libraries = if publish || names.is_empty() {
         Ok(Libraries::default())
     } else {
-        Libraries::build(&work.join("rivals"), &rust)
+        Libraries::build(&work.join("rivals"), &rust, &target)
     };
     let libraries = libraries.unwrap_or_else(|e| {
         eprintln!("cannot compare with the libraries in `benches/rivals`:\n{e}");
@@ -158,7 +160,7 @@ fn bench(args: &[String]) -> Result<bool, String> {
     let built = in_parallel(&pairs, |(name, input)| -> Result<Programs, String> {
         let extra_args: Vec<String> = input.iter().map(|p| p.to_string_lossy().into_owned()).collect();
         let source = PathBuf::from(format!("benches/{name}.nz"));
-        let program_path = build(&this, &source, &new.join(name), &[])?;
+        let program_path = build(&this, &source, &new.join(name), target.nozomi)?;
 
         let tuned = if tuned_available {
             Some(Program::built(build(&this, &source, &tuned_dir.join(name), TUNED_FLAGS)?, extra_args.clone()))
@@ -168,7 +170,10 @@ fn bench(args: &[String]) -> Result<bool, String> {
 
         let wrapping_source = PathBuf::from(format!("benches/{name}.wrapping.nz"));
         let wrapping = if wrapping_source.exists() {
-            Some(Program::built(build(&this, &wrapping_source, &wrap_dir.join(name), &[])?, extra_args.clone()))
+            Some(Program::built(
+                build(&this, &wrapping_source, &wrap_dir.join(name), target.nozomi)?,
+                extra_args.clone(),
+            ))
         } else {
             None
         };
@@ -182,7 +187,7 @@ fn bench(args: &[String]) -> Result<bool, String> {
             None => Some(last.join(name)).filter(|p| p.exists()).map(|path| Program::built(path, extra_args.clone())),
         };
 
-        let (mut rivals, mut missing_rivals) = languages::rivals(name, &extra_args, &work)?;
+        let (mut rivals, mut missing_rivals) = languages::rivals(&target, name, &extra_args, &work)?;
 
         if !publish {
             let (tools, missing) = tools(name, input.as_deref());
@@ -257,7 +262,7 @@ fn bench(args: &[String]) -> Result<bool, String> {
     }
 
     if want_tuned && is_all {
-        sizes.extend(sizes::hello(&work, |source, out| build(&this, source, out, &[]).map(drop)));
+        sizes.extend(sizes::hello(&target, &work, |source, out| build(&this, source, out, target.nozomi).map(drop)));
     }
 
     fine &= sizes.iter().all(|entry| entry.times.is_ok());
@@ -272,7 +277,7 @@ fn bench(args: &[String]) -> Result<bool, String> {
             measured: publish::now(),
             commit,
             uncommitted_changes,
-            built_with: built_with(!publish),
+            built_with: built_with(&target, !publish),
             tuned_flags: TUNED_FLAGS.iter().map(|f| f.to_string()).collect(),
             tuned_available,
             hardware: Hardware::collect(
@@ -440,7 +445,7 @@ struct Libraries {
 }
 
 impl Libraries {
-    fn build(target: &Path, rust: &Rust) -> Result<Libraries, String> {
+    fn build(target: &Path, rust: &Rust, cpu: &Target) -> Result<Libraries, String> {
         let manifest = Path::new("benches/rivals/Cargo.toml");
 
         if !manifest.exists() {
@@ -448,6 +453,7 @@ impl Libraries {
         }
 
         let mut cargo = rust.cargo();
+        cargo.envs(cpu.libraries.iter().copied());
         cargo.args(["build", "--release", "--quiet", "--manifest-path"]).arg(manifest);
         run(cargo.arg("--target-dir").arg(target))?;
         let program = target.join("release/rivals");
@@ -553,12 +559,13 @@ fn build(compiler: &Path, source: &Path, out: &Path, extra_flags: &[&str]) -> Re
 }
 
 /// For the report: how the programs were built.
-fn built_with(with_libraries: bool) -> Vec<(String, String)> {
-    let nozomi =
-        [("Nozomi", "nozomi build".into()), ("Nozomi, tuned", format!("nozomi build {}", TUNED_FLAGS.join(" ")))];
-    let libraries = with_libraries.then(|| ("Rust libraries", "cargo build --release".into()));
-    let all = nozomi.into_iter().chain(languages::built_with()).chain(libraries);
-    all.map(|(name, how): (&str, String)| (name.to_string(), how)).collect()
+fn built_with(target: &Target, with_libraries: bool) -> Vec<(String, String)> {
+    let nozomi = [
+        ("Nozomi", [&["nozomi build"][..], target.nozomi].concat().join(" ")),
+        ("Nozomi, tuned", format!("nozomi build {}", TUNED_FLAGS.join(" "))),
+    ];
+    let all = nozomi.into_iter().chain(target.built_with(with_libraries));
+    all.map(|(name, how)| (name.to_string(), how)).collect()
 }
 
 /// Half of the processors: `rustc` uses several itself.
@@ -579,4 +586,22 @@ fn in_parallel<I: Sync, T: Send>(items: &[I], work: impl Fn(&I) -> T + Sync) -> 
     let mut done = done.into_inner().unwrap();
     done.sort_by_key(|d| d.0);
     done.into_iter().map(|d| d.1).collect()
+}
+
+#[test]
+fn the_rivals_use_the_same_x86_instructions() {
+    let arm = built_with(&Target::for_arch("aarch64").unwrap(), false);
+    assert!(arm.iter().all(|(_, command)| !command.contains("v3")));
+    let commands = built_with(&Target::for_arch("x86_64").unwrap(), true);
+    for (name, flag) in [
+        ("Nozomi", "--target-cpu=x86-64-v3"),
+        ("Rust", "-Ctarget-cpu=x86-64-v3"),
+        ("Rust (LTO)", "-Ctarget-cpu=x86-64-v3"),
+        ("Rust libraries", "-Ctarget-cpu=x86-64-v3"),
+        ("C++", "-march=x86-64-v3"),
+        ("Go", "GOAMD64=v3"),
+    ] {
+        let command = &commands.iter().find(|c| c.0 == name).unwrap().1;
+        assert!(command.contains(flag), "{name}: {command}");
+    }
 }
