@@ -220,6 +220,12 @@ pub fn is_exact(p: &Program, t: &Ty) -> bool {
     within(p, t, &mut Vec::new())
 }
 
+/// Can the result of a stored function hold a borrow of this argument? A function that
+/// it is given is only there for the call.
+pub fn lends(p: &Program, t: &Ty) -> bool {
+    p.holds(t) && !matches!(t.strip(), Ty::Fn(..))
+}
+
 /// Is there a `&mut` in a value of this type that leads to more borrows? Those
 /// can last longer than the `&mut` does.
 pub fn has_behind(p: &Program, t: &Ty) -> bool {

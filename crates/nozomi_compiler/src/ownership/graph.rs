@@ -200,7 +200,11 @@ pub enum Act {
     Use(usize),
     /// Several futures that this function gives are there at the same time.
     Together(usize),
-    Stored(usize),
+    /// A function is stored. Which of its parameters can its result borrow?
+    Stored {
+        function: usize,
+        lends: Vec<bool>,
+    },
     /// Other tasks run here, while these may have a lock.
     Wait(Vec<usize>),
     Start(usize),
@@ -217,6 +221,8 @@ pub struct Node {
     pub is_inside: bool,
     /// Is it the borrow of a function that a call gets a future from?
     pub is_call: bool,
+    /// Is it what a closure does with a variable around it?
+    pub is_capture: bool,
     /// Is it the borrow of a function that a future calls later?
     pub is_for_later: bool,
     pub act: Act,
@@ -462,6 +468,7 @@ impl Builder<'_> {
             clone_until: None,
             is_inside: false,
             is_call: false,
+            is_capture: false,
             is_for_later: false,
             act,
             span,
@@ -856,8 +863,21 @@ impl Builder<'_> {
             Kind::Call(name, xs) => self.call(name, xs, e),
             Kind::CallValue(f, xs) => self.scope(false, |b| b.call_value(f, xs, e)),
             Kind::Std("function.store", xs) => {
+                let first = self.nodes.len();
                 let value = self.parts(xs.iter(), e, lasts)?;
-                self.then(Act::Stored(value), span);
+
+                let lends = match xs[0].ty.strip() {
+                    Ty::Fn(params, _) => params.iter().map(|t| lends(self.program, t)).collect(),
+                    _ => vec![],
+                };
+
+                self.then(Act::Stored { function: value, lends }, span);
+
+                // It can be called as long as it is stored.
+                for node in &mut self.nodes[first..] {
+                    node.is_for_later |= matches!(node.act, Act::Borrow { .. });
+                }
+
                 Some(value)
             }
             Kind::Std(name, xs) => self.std(name, xs, e),
@@ -1252,9 +1272,17 @@ impl Builder<'_> {
         self.use_all(&values, span);
         self.use_all(&[f], span);
 
-        // A stored function cannot keep an argument or return a borrow.
+        // A stored function can't keep an argument. What it gives holds borrows of those,
+        // or of what it captures if there are none.
         if stored {
-            return None;
+            let lent = |(x, v): (&Expr, &Option<usize>)| v.filter(|_| lends(self.program, &x.ty)).map(From::Same);
+            let mut from: Vec<From> = xs.iter().zip(&values).filter_map(lent).collect();
+
+            if !xs.iter().any(|x| lends(self.program, &x.ty)) {
+                from.extend(f.map(From::Inside));
+            }
+
+            return self.holds(&e.ty).then(|| self.made(from, &e.ty, span));
         }
 
         for (param, value) in values.iter().enumerate() {
@@ -1340,6 +1368,14 @@ impl Builder<'_> {
                 // `extend &mut more` keeps what is inside.
                 let is_lent = |i: usize| matches!(f.params[i].1, Ty::RefMut(_) | Ty::Ref(_));
                 b.store(xs, &values, is_lent, &e.span);
+            }
+
+            if (0..xs.len()).any(|i| matches!(xs[i].ty.strip(), Ty::Fn(..)) && b.is_kept(name, i)) {
+                // What keeps a function can call it later.
+                for node in &mut b.nodes[first..] {
+                    let Act::Borrow { place, .. } = &node.act else { continue };
+                    node.is_for_later |= matches!(b.locals[place.local].ty.strip(), Ty::Fn(..));
+                }
             }
 
             for k in f.iter().flat_map(|f| &f.lending.kept) {
@@ -1552,6 +1588,7 @@ impl Builder<'_> {
         for c in captures.iter().filter(|c| !c.is_own) {
             let (place, mutable, carries) = (c.place.clone(), c.how == How::Change, self.locals[c.place.local].holds);
             self.then(Act::Borrow { to, place, mutable, carries }, &c.span);
+            self.nodes[self.at].is_capture = true;
         }
 
         let gives = !once && self.holds(&body.ty);
@@ -1709,7 +1746,16 @@ impl Builder<'_> {
             };
 
             let (span, is_call, is_for_later) = (node.span.clone(), node.is_call, node.is_for_later);
-            self.nodes.push(Node { clone_until: None, is_inside: true, is_call, is_for_later, act, span, next });
+            self.nodes.push(Node {
+                clone_until: None,
+                is_inside: true,
+                is_call,
+                is_capture: false,
+                is_for_later,
+                act,
+                span,
+                next,
+            });
         }
 
         for (at, act) in lent {

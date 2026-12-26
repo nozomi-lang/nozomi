@@ -72,7 +72,7 @@ impl<'a> Lowerer<'a> {
                     ps.clear();
                 }
 
-                Ty::Fn(ps, bx(self.ty_with(r, s)))
+                function(ps, self.ty_with(r, s))
             }
             check::Ty::Con(n, args) => {
                 let args: Vec<Ty> = args.iter().map(|a| stored(self.ty_with(a, s))).collect();
@@ -186,7 +186,7 @@ impl<'a> Lowerer<'a> {
                     ps.clear();
                 }
 
-                Ty::Fn(ps, bx(self.written(ret, generics))).stored()
+                function(ps, self.written(ret, generics)).stored()
             }
             Type::Infer => {
                 self.unsupported(&(0..0), "a function stored in another value");
@@ -385,6 +385,15 @@ fn builtin_args(t: &Ty) -> Vec<Ty> {
     }
 }
 
+/// It borrows the functions it is called with, and gives away the one it returns.
+fn function(params: Vec<Ty>, ret: Ty) -> Ty {
+    let lent = |t: Ty| match t {
+        Ty::Stored(t) => t.by_ref(),
+        Ty::Fn(..) => t.by_ref(),
+        t => t,
+    };
+    Ty::Fn(params.into_iter().map(lent).collect(), bx(ret.stored()))
+}
 /// A value inside another one owns its functions and borrows its `dyn`s.
 fn stored(t: Ty) -> Ty {
     match &t {

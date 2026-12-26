@@ -692,8 +692,8 @@ impl<'a> Lowerer<'a> {
             return unit(&e.span);
         };
 
-        if ps.iter().any(|p| matches!(p, Ty::Fn(..))) {
-            self.unsupported(&e.span, "a function value that takes a function");
+        if ps.iter().any(|p| matches!(p.strip(), Ty::Fn(_, ret) if self.holds(ret))) {
+            self.unsupported(&e.span, "a function value that takes a function which gives a borrow or a function");
             return unit(&e.span);
         }
 

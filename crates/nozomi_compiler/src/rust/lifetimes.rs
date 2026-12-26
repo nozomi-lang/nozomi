@@ -260,7 +260,11 @@ impl Printer<'_> {
     pub(super) fn lending_call(&self, name: &str, params: &[Ty], ret: &Ty) -> String {
         let is_exact = params.iter().any(|t| is_exact(self.program, t));
         let (names, inner) = if is_exact { ("'x, 'y", "'y") } else { ("'x", "'x") };
-        let params: Vec<_> = params.iter().map(|t| self.lasting(t, "'x", Lifetimes::all(inner))).collect();
+        let param = |t: &Ty| match t.strip() {
+            Ty::Fn(..) => self.ty(t),
+            _ => self.lasting(t, "'x", Lifetimes::all(inner)),
+        };
+        let params: Vec<_> = params.iter().map(param).collect();
         format!("for<{names}> {name}({}) -> {}", params.join(", "), self.ty_with(ret, Lifetimes::all("'x")))
     }
 

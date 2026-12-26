@@ -283,10 +283,6 @@ impl Walk<'_, '_> {
                 self.frames.push(Frame::default());
                 params.iter().for_each(|(name, ty)| self.declare(name, ty));
 
-                if is_fn(&body.ty) {
-                    self.l.unsupported(&body.span, "a function that returns a function");
-                }
-
                 self.value(body);
                 let Frame { mut found, used, .. } = self.frames.pop().expect("the one from above");
                 found.captures = !used.is_empty();
@@ -308,7 +304,15 @@ impl Walk<'_, '_> {
             }
             Kind::CallValue(f, xs) => {
                 let found = self.value(f);
-                xs.iter_mut().for_each(|x| drop(self.value(x)));
+
+                for x in xs {
+                    let given = self.value(x);
+
+                    if given.value.is_changing() {
+                        self.l.unsupported(&x.span, "a function that changes something, given to a function value");
+                    }
+                }
+
                 self.lend(f, &found.value, &f.span);
 
                 if let (Kind::Local(name), true) = (&source(f).kind, found.value.moves.is_some()) {

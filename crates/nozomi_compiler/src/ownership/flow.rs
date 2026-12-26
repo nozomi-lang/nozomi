@@ -415,7 +415,7 @@ impl<'a> Flow<'a> {
                 state.moved.retain(|&m| self.moved_place(m).local != *local);
                 self.forget(state, |at| at.local == *local);
             }
-            Act::Read(_) | Act::Change(_) | Act::Use(_) | Act::Together(_) | Act::Stored(_) => {}
+            Act::Read(_) | Act::Change(_) | Act::Use(_) | Act::Together(_) | Act::Stored { .. } => {}
             Act::Wait(_) | Act::Return(_) | Act::Nothing => {}
         }
     }
@@ -978,11 +978,26 @@ impl<'a> Flow<'a> {
                 );
                 self.errors.push(CheckError { help: Some("give a copy, made with `.clone`".into()), ..e });
             }
-            Act::Stored(function) => {
+            Act::Stored { function, lends } => {
                 for b in self.reached(*function, state, Borrows::new()) {
                     if self.closures.get(&self.borrowed(b).0.local) == Some(&true) {
                         return self.too_brief(b, i, "a stored function can't keep a borrow of its argument");
                     }
+                }
+
+                let given = |b: &usize| self.locals[self.borrowed(*b).0.local].given.as_ref();
+                let is_lent = |b: &usize| given(b).is_some_and(|g| lends.get(g.number) == Some(&true));
+                let lends_any = lends.contains(&true);
+                let is_wrong = |b: &usize| if lends_any { !is_lent(b) } else { given(b).is_some() };
+                let results = self.results_of(state, *function);
+                let wrong = results.iter().flat_map(|&l| state.held(l)).copied().find(is_wrong);
+
+                if let Some(b) = wrong {
+                    let message = match lends_any {
+                        true => "a stored function that takes a borrow can only give a borrow of that one",
+                        false => "a stored function can't give a borrow of a function that it is called with",
+                    };
+                    self.too_brief(b, i, message);
                 }
             }
             Act::Together(function) => {
@@ -1111,6 +1126,16 @@ impl<'a> Flow<'a> {
             e.help = Some("give the part a name first, as in `let part = &xs[1..]`, or copy it with `.clone`".into());
         } else if local.name.is_none() {
             e.help = Some("give the value a name first, in a `let` of its own".into());
+
+            if matches!(local.ty.strip(), Ty::Fn(..)) {
+                e.help = Some(
+                    "write `move` before the `fun` that uses it, so that one takes this along, or give this a name first"
+                        .into(),
+                );
+            }
+        } else if self.nodes[borrow].is_capture && place.path.is_empty() {
+            let help = format!("write `move fun`: then the `fun` takes {} along", self.name(place));
+            e.help = Some(help);
         }
 
         e
@@ -1313,7 +1338,7 @@ fn uses(act: &Act) -> Vec<usize> {
         Act::StoreAt { from, .. }
         | Act::Use(from)
         | Act::Together(from)
-        | Act::Stored(from)
+        | Act::Stored { function: from, .. }
         | Act::Uses(from)
         | Act::Return(from) => {
             vec![*from]

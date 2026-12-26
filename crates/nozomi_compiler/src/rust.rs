@@ -10,6 +10,7 @@ use crate::core::*;
 use crate::dyn_traits::is_dyn;
 use crate::lower::{parse_spec, source_name};
 use crate::rust_crates::RustTy;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
 use std::ops::Range;
@@ -116,6 +117,8 @@ struct Printer<'a> {
     written: HashMap<&'a str, &'a str>,
     /// Can a program see when any value is dropped?
     sees_drops: bool,
+    /// See `stored_type`.
+    stored_types: RefCell<Vec<(Ty, String)>>,
 }
 
 /// The type of a struct's field.
@@ -159,6 +162,7 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
         next_call: None,
         rust_calls: Vec::new(),
         written: p.fns.iter().filter_map(|f| Some((f.name.as_str(), f.written.as_deref()?))).collect(),
+        stored_types: RefCell::new(Vec::new()),
     };
 
     for f in p.fns.iter().filter(|f| f.is_async) {
@@ -210,6 +214,11 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
         let start = w.out.len();
         w.function(f);
         uses_simd |= names_lanes(&w.out[start..]) && sources.locate(&f.span).0 != "std/core/string.nz";
+    }
+
+    for (i, (t, written)) in w.stored_types.take().into_iter().enumerate() {
+        let args: Vec<_> = ["'a".to_string()].into_iter().chain(generics(&t)).collect();
+        put!(w, "type Stored_{i}{} = {written};\n", angled(&args));
     }
 
     if p.main.is_empty() {
@@ -435,10 +444,24 @@ impl<'a> Printer<'a> {
             },
             Ty::Stored(f) => {
                 let Ty::Fn(ps, r) = &**f else { unreachable!() };
-                let name = if self.program.changing_stored.contains(t) { "FnMut" } else { "Sync + Fn" };
-                // A fresh borrow per argument and call, independent of the captures.
-                let call = self.call_type(name, ps, r, Lifetimes::all("'_"));
-                format!("nz::Stored<dyn {call} + {here}>")
+                let is_changing = self.program.changing_stored.contains(t);
+                let (sync, name) = if is_changing { ("", "FnMut") } else { ("Sync + ", "Fn") };
+
+                if !self.program.holds(r) {
+                    let call = self.call_type(name, ps, r, Lifetimes::all("'_"));
+                    return format!("nz::Stored<dyn {sync}{call} + {here}>");
+                }
+
+                // What it gives can hold borrows of its arguments, or if those are none, of
+                // what it captures.
+                if ps.iter().any(|t| lends(self.program, t)) {
+                    return format!("nz::Stored<dyn {sync}{} + {here}>", self.lending_call(name, ps, r));
+                }
+
+                self.stored_type(t, here, || {
+                    let call = self.call_type(name, ps, r, Lifetimes::all("'a"));
+                    format!("nz::Stored<dyn {sync}{call} + 'a>")
+                })
             }
             Ty::Fn(ps, r) => format!("dyn Sync + {}", self.call_type("Fn", ps, r, lifetimes)),
             Ty::Ref(t) if matches!(**t, Ty::Fn(..)) => format!("{}({})", borrow(here), ty(t)),
@@ -453,6 +476,21 @@ impl<'a> Printer<'a> {
             Ty::RefMut(t) => format!("{}mut {}", borrow(here), ty(t)),
             Ty::Ptr(t, mutable) => format!("*{} {}", if *mutable { "mut" } else { "const" }, ty(t)),
         }
+    }
+    /// The name of a type for stored functions, because Rust knows no `Fn() -> &'_ String`.
+    fn stored_type(&self, t: &Ty, here: &str, written: impl Fn() -> String) -> String {
+        let types = generics(t);
+        let known = self.stored_types.borrow().iter().position(|s| s.0 == *t);
+
+        let i = known.unwrap_or_else(|| {
+            let written = written();
+            let mut all = self.stored_types.borrow_mut();
+            all.push((t.clone(), written));
+            all.len() - 1
+        });
+
+        let args: Vec<_> = [here.to_string()].into_iter().chain(types).collect();
+        format!("Stored_{i}{}", angled(&args))
     }
     /// The type of a Vector's items as if their borrows lasted forever, which
     /// `nz::Borrows` needs. None if there are no borrows in them.
