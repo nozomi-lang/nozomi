@@ -22,10 +22,10 @@ pub fn lanes_load<T: SimdElement, const N: usize>(items: &[T], at: usize, place:
         _ => out_of_bounds_part(at, N, items.len(), place),
     }
 }
-#[cold]
-#[inline(never)]
-fn out_of_bounds_part(at: usize, count: usize, len: usize, place: &str) -> ! {
-    trap(&format!("the {count} items from index {at} on are out of bounds for length {len}"), place)
+stops! {
+    fn out_of_bounds_part(at: usize, count: usize, len: usize, place: &str) {
+        trap(&format!("the {count} items from index {at} on are out of bounds for length {len}"), place)
+    }
 }
 
 #[inline(always)]

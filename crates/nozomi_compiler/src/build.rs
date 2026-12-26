@@ -139,7 +139,11 @@ fn checked(path: &str, source: &str) -> Result<Translated, BuildError> {
 
 /// `check` for a main file, and whether the interpreter would change a copy where
 /// the program means to change the value itself.
-pub fn check_main(path: &str, source: &str, with_examples: bool) -> Result<(Vec<CheckError>, Sources, bool), BuildError> {
+pub fn check_main(
+    path: &str,
+    source: &str,
+    with_examples: bool,
+) -> Result<(Vec<CheckError>, Sources, bool), BuildError> {
     let t = translate_with(path, source, crate::lower::lower_all, with_examples, None)?;
     let changes_copy = crate::ownership::keeps_mut_borrow(&t.program, &t.file.library);
     Ok((t.warnings, t.sources, changes_copy))
@@ -732,7 +736,8 @@ fn build_and_keep(t: Translated, work: &Path) -> Result<PathBuf, BuildError> {
         return Ok(place);
     }
 
-    let program = work.join("program");
+    // With this name, `kept::is_there` finds its lines.
+    let program = work.join(place.file_name().unwrap_or_default());
     build_translated(t, work, &program, false)?;
     Ok(kept::keep(program, place))
 }
@@ -804,16 +809,33 @@ fn compile(
         rustc.env("RUSTC_BOOTSTRAP", CRATE);
     }
 
+    // A crash shows the calls that led to it.
+    let mut lines = vec!["-Cdebuginfo=line-tables-only"];
+
+    if !cfg!(target_os = "macos") {
+        // A Mac finds the calls without these, and is faster for it.
+        lines.push("-Cforce-unwind-tables=yes");
+    }
+
+    let made = kept::lines_beside(out, &rust.source);
+
+    if made != out {
+        lines.push("-Csplit-debuginfo=unpacked");
+    }
+
     let result = rustc
         .args(["--edition=2024", "--error-format=json", "--crate-name", CRATE, "-Cpanic=abort", "-C", level])
+        .args(lines)
         .args(found)
         .envs(libraries.package.iter().cloned())
         .arg("-o")
-        .arg(out)
+        .arg(&made)
         .arg(&main)
         .output()
         .map_err(|e| tool("cannot run `rustc`, which `nozomi build` needs", e))?;
+
     if result.status.success() {
+        kept::put(&made, out).map_err(|e| tool("cannot write the program", e))?;
         return Ok((vec![], vec![]));
     }
 

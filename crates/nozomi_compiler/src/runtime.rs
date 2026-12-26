@@ -49,33 +49,52 @@ pub fn log(text: String) {
     flush();
     eprintln!("[log] {}", &*text);
 }
-#[cold]
-#[inline(never)]
-pub fn trap(message: &str, at: &str) -> ! {
+/// Functions that stop the program. LLVM likes to make one call of several equal
+/// ones, and then a crash can't tell which of them it was. It never joins code
+/// that ends in assembly, so each call has an empty piece of it at its end.
+macro_rules! stops { ($($v:vis fn $f:ident($($x:ident: $t:ty),*) $body:block)*) => { $(
+    #[inline(always)]
+    $v fn $f($($x: $t),*) -> ! {
+        #[cold]
+        #[inline(never)]
+        fn cold($($x: $t),*) {
+            // Seen as a function that may come back, or the end would be removed.
+            if std::hint::black_box(true) { $body }
+        }
+
+        cold($($x),*);
+
+        #[cfg(all(not(miri), any(target_arch = "aarch64", target_arch = "x86_64")))]
+        // SAFETY: `cold` never comes back, so nothing gets here.
+        unsafe { std::arch::asm!("", options(noreturn, nomem, nostack)) }
+        #[cfg(not(all(not(miri), any(target_arch = "aarch64", target_arch = "x86_64"))))]
+        std::process::abort()
+    }
+)* } }
+stops! { pub fn trap(message: &str, at: &str) { stop(message, at, "") } }
+/// `more` is what a Rust crate adds, before the calls.
+fn stop(message: &str, at: &str, more: &str) -> ! {
     // When several threads trap at once, only the first reports it.
     static FIRST: Mutex<()> = Mutex::new(());
     let _first = FIRST.lock().unwrap();
     flush();
 
-    if at.is_empty() {
-        eprintln!("error: {message}");
-    } else {
-        eprintln!("error: {message}\n --> {at}");
-    }
+    let place = if at.is_empty() { std::string::String::new() } else { format!("\n --> {at}") };
+    eprintln!("error: {message}{place}{more}{}", calls::show(&calls::lines()));
 
     std::process::exit(1)
 }
-#[cold]
-#[inline(never)]
-pub fn not_true(what: &str, sides: Option<[&dyn Show; 2]>, at: &str) -> ! {
-    let mut shown = String::new();
-
-    for (name, x) in ["\n  left:  ", "\n  right: "].iter().zip(sides.iter().flatten()) {
-        shown.push_str(name);
-        x.debug(&mut shown);
+stops! {
+    pub fn not_true(what: &str, sides: Option<[&dyn Show; 2]>, at: &str) {
+        let mut shown = String::new();
+    
+        for (name, x) in ["\n  left:  ", "\n  right: "].iter().zip(sides.iter().flatten()) {
+            shown.push_str(name);
+            x.debug(&mut shown);
+        }
+    
+        trap(&format!("this isn't true: `{what}`{}", &*shown), at)
     }
-
-    trap(&format!("this isn't true: `{what}`{}", &*shown), at)
 }
 pub fn fail(e: &impl Show) -> ! {
     flush();
@@ -88,6 +107,11 @@ pub fn fail(e: &impl Show) -> ! {
 pub fn start(main: impl FnOnce() + Send + 'static) {
     let t = std::thread::Builder::new().name("main".into()).stack_size(1 << 30).spawn(move || {
         keep_blocks();
+
+        if !cfg!(miri) {
+            show_panics();
+        }
+
         main();
         flush();
     });
@@ -205,15 +229,15 @@ pub trait Int: Num + Ord {
     fn each(self, count: u128, f: impl FnMut(Self));
     const NAME: &'static str;
 }
-#[cold]
-#[inline(never)]
-fn overflow(op: &str, ty: &str, at: &str) -> ! {
-    let wraps = match op {
-        "+" | "-" | "*" => format!("; `{op}%` wraps"),
-        _ => format!(""),
-    };
-
-    trap(&format!("integer overflow in `{op}` on `{ty}` (it traps, always{wraps})"), at)
+stops! {
+    fn overflow(op: &str, ty: &str, at: &str) {
+        let wraps = match op {
+            "+" | "-" | "*" => format!("; `{op}%` wraps"),
+            _ => format!(""),
+        };
+    
+        trap(&format!("integer overflow in `{op}` on `{ty}` (it traps, always{wraps})"), at)
+    }
 }
 macro_rules! checked { ($a:expr, $f:ident, $b:expr, $op:literal, $t:ty, $at:expr) => {
     match $a.$f($b) { Some(x) => x, None => overflow($op, stringify!($t), $at) }
@@ -385,14 +409,12 @@ pub fn int_truncate_from<T: Int>(x: impl Number, at: &str) -> T {
 pub fn int_try_from<T: Int>(x: impl Number) -> Result<T, String> {
     x.to_int().ok_or_else(|| format!("{} doesn't fit in {}", x.text(), T::NAME).into())
 }
-#[cold]
-#[inline(never)]
-fn misfit(x: impl Number, name: &str, at: &str) -> ! {
-    trap(&format!("{} doesn't fit in {name}: use `{name}.try_from`", x.text()), at)
+stops! {
+    fn misfit(x: impl Number, name: &str, at: &str) {
+        trap(&format!("{} doesn't fit in {name}: use `{name}.try_from`", x.text()), at)
+    }
 }
-#[cold]
-#[inline(never)]
-fn not_a_char(x: impl Number, at: &str) -> ! { trap(&format!("{} is not a character", x.text()), at) }
+stops! { fn not_a_char(x: impl Number, at: &str) { trap(&format!("{} is not a character", x.text()), at) } }
 #[inline(always)]
 fn to_char(x: impl Number) -> Option<char> { x.to_int().and_then(char::from_u32) }
 #[inline(always)]
@@ -991,10 +1013,10 @@ pub fn index(i: usize, len: usize, at: &str) -> usize {
     if i >= len { out_of_bounds(i, len, at) }
     i
 }
-#[cold]
-#[inline(never)]
-fn out_of_bounds(i: usize, len: usize, at: &str) -> ! {
-    trap(&format!("index {i} is out of bounds for length {len}"), at)
+stops! {
+    fn out_of_bounds(i: usize, len: usize, at: &str) {
+        trap(&format!("index {i} is out of bounds for length {len}"), at)
+    }
 }
 #[inline(always)]
 pub unsafe fn item<'a, C, K, T>(c: &'a C, k: K, place: impl Fn(&C, K) -> *mut T, at: &str) -> &'a T {
@@ -1006,8 +1028,7 @@ pub unsafe fn item_mut<'a, C, K, T>(c: &'a mut C, k: K, place: impl Fn(&C, K) ->
     // SAFETY: as above, with exclusive access to the collection.
     unsafe { place(c, k).as_mut() }.unwrap_or_else(|| no_item(at))
 }
-#[cold]
-fn no_item(at: &str) -> ! { trap("this pool has no item with this id", at) }
+stops! { fn no_item(at: &str) { trap("this pool has no item with this id", at) } }
 #[inline(always)]
 pub fn at<'a, T>(v: &'a [T], i: usize, at: &str) -> &'a T { &v[index(i, v.len(), at)] }
 #[inline(always)]

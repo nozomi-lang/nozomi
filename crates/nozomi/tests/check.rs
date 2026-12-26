@@ -290,6 +290,83 @@ let main () =
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// The same calls as `run`, also where the optimizer would like to make one crash
+/// of two.
+#[test]
+fn a_crash_in_a_built_program_shows_the_calls() {
+    let source = "\
+trait Shape
+  val side : &self -> usize -> u32
+
+struct Square
+  sides: Vector<u32>
+
+impl Shape for Square
+  let side &self i = self.sides[i]
+
+let pick<T: Copy> (xs: &Vector<T>) (i: usize) : T = xs[i]
+
+let sum (xs: &Vector<u32>) (n: usize) =
+  let mut total: u32 = 0
+  for i in 0..n
+    total += pick xs i
+  total
+
+let down (xs: &Vector<u32>) (n: u32) : u32 = if n == 0 then xs[9] else 1 + down xs (n - 1)
+
+let half (n: u32) =
+  assert n % 2 == 0
+  n / 2
+
+let main (which: u32) =
+  let xs: Vector<u32> = [1, 2, 3]
+  let square = Square { sides: [4] }
+  let shape: &dyn Shape = dyn &square
+  match which with
+    | 0 -> print (pick xs 7)
+    | 1 -> print (pick xs 8)
+    | 2 -> print (sum xs 4)
+    | 3 -> print (down xs 5)
+    | 4 -> print (shape.side 2)
+    | _ -> print (half 3)
+";
+    // Rust's own library stops this one.
+    let in_rust = "\
+use Rust.std.time.Duration
+
+let wait (seconds: f64) = Duration.from_secs_f64 seconds
+
+let main () = print (wait (-1.0)).as_millis
+";
+    let folder = std::env::temp_dir().join(format!("nozomi-built-calls-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("crash.nz"), source).unwrap();
+    std::fs::write(folder.join("in_rust.nz"), in_rust).unwrap();
+    let errors = |command: &mut Command| {
+        let out = command.current_dir(&folder).output().unwrap();
+        String::from_utf8_lossy(&out.stderr).trim_end().to_string()
+    };
+    let nozomi = |args: &[&str]| errors(Command::new(env!("CARGO_BIN_EXE_nozomi")).args(args));
+    assert_eq!(nozomi(&["build", "crash.nz", "-o", "crash"]), "");
+
+    for which in ["0", "1", "2", "3", "4", "5"] {
+        let shown = errors(Command::new(folder.join("crash")).arg(which));
+        assert!(shown.contains("\n  in `"), "{which}: {shown}");
+        // `run` shows the line of code, so its first line leaves out the condition.
+        let shown = shown.replace(": `n % 2 == 0`", "");
+        let ran = nozomi(&["run", "crash.nz", which]);
+        let is_code = |line: &&str| line.trim_start_matches(|c: char| c == ' ' || c.is_ascii_digit()).starts_with('|');
+        let ran: Vec<&str> = ran.lines().filter(|line| !is_code(line)).map(str::trim).collect();
+        assert_eq!(shown.lines().map(str::trim).collect::<Vec<_>>(), ran);
+    }
+
+    let shown = nozomi(&["run", "in_rust.nz"]);
+    let (start, end) = shown.split_once("\n  in Rust, at library/core/src/time.rs:").expect(&shown);
+    assert!(start.ends_with("\n --> in_rust.nz:3:27"), "{shown}");
+    assert!(end.ends_with("\n  in `wait`, called at in_rust.nz:5:21"), "{shown}");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// `run` and a built program stop at the same index, after the same calls.
 #[test]
 fn an_index_out_of_bounds_stops_at_once() {

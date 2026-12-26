@@ -6,7 +6,7 @@
 | `nozomi init` | Makes a project of this folder, and overwrites nothing |
 | `nozomi run file.nz` | Checks and runs a program. It compiles only what the interpreter can't run, such as Rust crates, `async` and `par for` |
 | `nozomi run --check-unsafe file.nz` | Runs a program slowly, and stops at the first wrong use of memory. It needs Miri, and says how to install it |
-| `nozomi build file.nz` | Makes a native program |
+| `nozomi build file.nz` | Makes a native program. When it crashes, it shows the line and the calls that led there, as `run` does. On a Mac it needs files in `~/Library/Caches/nozomi` for the calls, so another computer shows only the line |
 | `nozomi check file.nz` | Reports every error and warning, without running anything |
 | `nozomi lint file.nz` | The same, but a warning fails too, for CI. `--pedantic` adds stricter ones |
 | `nozomi fix file.nz` | Makes the fixes that need no decision, for errors and warnings. With the main file of a program, in its modules too. The files must be committed, or add `--allow-dirty` |

@@ -12,6 +12,7 @@ use crate::lower::{parse_spec, source_name};
 use crate::rust_crates::RustTy;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
+use std::ops::Range;
 
 macro_rules! put { ($w:expr, $($t:tt)*) => { write!($w.out, $($t)*).unwrap() } }
 
@@ -33,6 +34,7 @@ const SYSTEM: &str = include_str!("runtime/system.rs");
 const TASKS: &str = include_str!("runtime/tasks.rs");
 const LOCKS: &str = include_str!("runtime/locks.rs");
 const SMALL_BLOCKS: &str = include_str!("runtime/small_blocks.rs");
+const CALLS: &str = include_str!("runtime/calls.rs");
 const TUPLES: &str = include_str!("runtime/tuples.rs");
 /// Not for debug builds, whose tools must see every block.
 const MEMORY: &str =
@@ -103,6 +105,15 @@ struct Printer<'a> {
     /// have the first one, see `has_here`.
     with_behind: HashMap<Ty, bool>,
     reversed: order::Reversed,
+    /// Where each call of the program's own functions is in `out`, its place in
+    /// the program, and which function it calls. A method that a `dyn` value
+    /// picked has no place of its own.
+    calls: Vec<(usize, Option<Span>, &'a str)>,
+    /// The call that is printed next.
+    next_call: Option<(Span, &'a str)>,
+    /// The same for what it calls in Rust crates.
+    rust_calls: Vec<(Range<usize>, Span)>,
+    written: HashMap<&'a str, &'a str>,
     /// Can a program see when any value is dropped?
     sees_drops: bool,
 }
@@ -144,6 +155,10 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
         with_behind: HashMap::new(),
         reversed: HashSet::new(),
         sees_drops: false,
+        calls: Vec::new(),
+        next_call: None,
+        rust_calls: Vec::new(),
+        written: p.fns.iter().filter_map(|f| Some((f.name.as_str(), f.written.as_deref()?))).collect(),
     };
 
     for f in p.fns.iter().filter(|f| f.is_async) {
@@ -219,6 +234,7 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
     w.out.push_str(RUNTIME);
     put!(w, "mod arguments {{\n{ARGUMENTS}}}\n");
     w.out.push_str(SMALL_BLOCKS);
+    w.out.push_str(CALLS);
 
     if has_threads || w.out.contains("nz::cores(") {
         w.out.push_str(THREADS);
@@ -258,10 +274,28 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
         for (span, _) in w.map.iter_mut().chain(&mut w.lent) {
             *span = span.start + FEATURE.len()..span.end + FEATURE.len();
         }
+
+        for (at, ..) in &mut w.calls {
+            *at += FEATURE.len();
+        }
+
+        for (span, _) in &mut w.rust_calls {
+            *span = span.start + FEATURE.len()..span.end + FEATURE.len();
+        }
     }
+
+    w.table_of_calls();
 
     let uses_crates = p.crates.is_used();
     Output { source: w.out, map: w.map, uses_crates, uses_simd, lent: w.lent, attributes: w.attributes }
+}
+
+/// Where `x` is in `all`, which gets it if it isn't there yet.
+fn number_of<T: PartialEq>(all: &mut Vec<T>, x: T) -> usize {
+    all.iter().position(|a| *a == x).unwrap_or_else(|| {
+        all.push(x);
+        all.len() - 1
+    })
 }
 
 /// Does this Rust code have SIMD types in it?
@@ -294,6 +328,55 @@ impl<'a> Printer<'a> {
         self.counter += 1;
         format!("{base}{}", self.counter)
     }
+    /// A call that a crash shows: one of the program's own functions, in its own code.
+    fn called(&self, f: &str, span: &Span) -> Option<(Span, &'a str)> {
+        let is_own = self.written.contains_key(self.current);
+        self.written.get(f).filter(|_| is_own).map(|name| (span.clone(), *name))
+    }
+    /// What `runtime/calls.rs` needs, at the end of the program.
+    fn table_of_calls(&mut self) {
+        let mut starts: Vec<usize> = vec![0];
+        starts.extend(self.out.match_indices('\n').map(|(i, _)| i + 1));
+        // As rustc counts them.
+        let place = |at: usize| {
+            let line = starts.partition_point(|s| *s <= at);
+            (line, at - starts[line - 1] + 1)
+        };
+        let (mut names, mut files) = (Vec::new(), Vec::new());
+        let (calls, rust_calls) = (std::mem::take(&mut self.calls), std::mem::take(&mut self.rust_calls));
+
+        let mut own: Vec<[usize; 6]> = calls
+            .iter()
+            .map(|(at, span, name)| {
+                let (line, column) = place(*at);
+                let (file, own_line, own_column) = span.as_ref().map_or((0, 0, 0), |s| self.numbers(s, &mut files));
+                [line, column, number_of(&mut names, *name), file, own_line, own_column]
+            })
+            .collect();
+        own.sort();
+
+        let mut from_rust: Vec<[usize; 7]> = rust_calls
+            .iter()
+            .map(|(at, span)| {
+                let ((line, column), (last_line, last_column)) = (place(at.start), place(at.end));
+                let (file, own_line, own_column) = self.numbers(span, &mut files);
+                [line, column, last_line, last_column, file, own_line, own_column]
+            })
+            .collect();
+        from_rust.sort();
+
+        put!(self, "static NAMES: &[&str] = &{names:?};\nstatic FILES: &[&str] = &{files:?};\n");
+        put!(self, "static CALLS: &[[u32; 6]] = &{own:?};\nstatic FROM_RUST: &[[u32; 7]] = &{from_rust:?};\n");
+    }
+    /// A place in the program: the number of its file, the line and the column.
+    fn numbers(&self, span: &Span, files: &mut Vec<String>) -> (usize, usize, usize) {
+        let place = self.sources.place(span);
+        let mut parts = place.rsplitn(3, ':');
+        let mut number = || parts.next().and_then(|n| n.parse().ok()).expect("`file:line:column`");
+        let (column, line) = (number(), number());
+        (number_of(files, parts.next().expect("a file").to_string()), line, column)
+    }
+
     fn at(&self, span: &Span) -> String {
         format!("{:?}", self.sources.place(span))
     }
@@ -443,7 +526,9 @@ impl<'a> Printer<'a> {
                     _ => format!("&p{i}"),
                 });
                 let args = args.collect::<Vec<_>>().join(", ");
-                put!(self, "    {head} {{ {call}({args}) }}\n");
+                put!(self, "    {head} {{ ");
+                self.calls.extend(self.written.get(call.as_str()).map(|name| (self.out.len(), None, *name)));
+                put!(self, "{call}({args}) }}\n");
             }
 
             put!(self, "}}\n");
@@ -1412,12 +1497,16 @@ impl{args} nz::Show for {name}{args} {{
     /// others are worked out before it: `xs.push xs.len`.
     fn call(&mut self, f: &str, xs: &[Expr], at: Option<&Span>) {
         let early = is_early(xs);
+        let next = self.next_call.take();
+        let note = |w: &mut Self| w.calls.extend(next.map(|(span, name)| (w.out.len(), Some(span), name)));
 
         if !early {
+            note(self);
             put!(self, "{f}(");
             self.list(xs);
         } else {
             let names = self.early(Some(&xs[0]), &xs[1..]);
+            note(self);
             put!(self, "{f}(");
             self.expr(&xs[0]);
             put!(self, ", {names}");
@@ -1764,7 +1853,14 @@ impl{args} nz::Show for {name}{args} {{
             Kind::Await(x) => {
                 put!(self, "(");
                 self.future(x);
-                put!(self, ").await");
+                put!(self, ").");
+
+                if let Kind::Call(f, _) = &x.kind {
+                    let call = self.called(f, &x.span);
+                    self.calls.extend(call.map(|(span, name)| (self.out.len(), Some(span), name)));
+                }
+
+                put!(self, "await");
             }
             Kind::Scope(..) | Kind::Keeping(..) => unreachable!("a future"),
             Kind::Unit => put!(self, "()"),
@@ -1881,7 +1977,10 @@ impl{args} nz::Show for {name}{args} {{
                 let at = self.at(&e.span);
                 put!(self, ", {at})");
             }
-            Kind::Call(f, xs) => self.call(f, xs, None),
+            Kind::Call(f, xs) => {
+                self.next_call = self.called(f, &e.span);
+                self.call(f, xs, None);
+            }
             Kind::CallValue(f, xs) => {
                 let early = if is_late(f, xs) { Some(self.early(None, xs)) } else { None };
                 put!(self, "(");
@@ -2173,7 +2272,11 @@ impl{args} nz::Show for {name}{args} {{
             }
             Kind::Break => put!(self, "break {}", self.loops.last().expect("a loop around `break`")),
             Kind::Continue => put!(self, "continue {}", self.loops.last().expect("a loop around `continue`")),
-            Kind::Rust(f, xs) => self.rust_call(f, xs, false, &e.span),
+            Kind::Rust(f, xs) => {
+                let start = self.out.len();
+                self.rust_call(f, xs, false, &e.span);
+                self.rust_calls.push((start..self.out.len(), e.span.clone()));
+            }
             Kind::FromRust(t, x) => {
                 let v = self.fresh("r");
                 put!(self, "{{ let {v} = ");

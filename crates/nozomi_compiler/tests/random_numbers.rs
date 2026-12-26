@@ -367,7 +367,14 @@ fn built_programs_stop_where_the_interpreter_stops() {
     let run = |args: &[String]| {
         let (code, said) = run_checked(&file, args.to_vec(), Output::Capture(String::new()), facts.clone());
         let Output::Capture(said) = said else { unreachable!() };
-        code.map_or_else(|e| format!("error: {}\n --> {}\n", e.msg, sources.place(&e.span)), |_| said)
+        code.map_or_else(
+            |e| {
+                let calls =
+                    e.calls.iter().map(|(name, at, _)| format!("  in `{name}`, called at {}\n", sources.place(at)));
+                format!("error: {}\n --> {}\n{}", e.msg, sources.place(&e.span), calls.collect::<String>())
+            },
+            |_| said,
+        )
     };
     let (next, stopped) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let all = count * INPUTS.len();

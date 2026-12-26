@@ -349,6 +349,8 @@ pub struct Variant {
 #[derive(Debug, Clone)]
 pub struct Function {
     pub name: String,
+    /// Its name in the program, unless it is one of the library.
+    pub written: Option<String>,
     /// Its type parameters, with the traits they must have.
     pub generics: Vec<(String, Vec<String>)>,
     pub params: Vec<(String, Ty)>,

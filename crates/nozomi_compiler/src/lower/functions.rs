@@ -397,6 +397,11 @@ impl<'a> Lowerer<'a> {
 
     pub(super) fn function(&mut self, job: Job<'a>) -> Function {
         let def = job.def;
+        let is_library = self.library.iter().any(|part| part.contains(&def.span.start));
+        let written = (!is_library).then(|| match &job.self_name {
+            Some(of) => format!("{}.{}", crate::link::short_name(of), def.name),
+            None => crate::link::short_name(&def.name).to_string(),
+        });
         self.cx = Ctx {
             key: Some(job.key),
             scopes: vec![HashMap::new()],
@@ -504,6 +509,7 @@ impl<'a> Lowerer<'a> {
         self.settle_futures(&mut body, false);
         Function {
             name: job.name,
+            written,
             generics: job.generics,
             params,
             is_async: def.is_async || is_script(def) && self.t.awaits_at_top,
