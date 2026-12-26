@@ -71,6 +71,8 @@ pub enum Container<'a> {
     Struct(Rc<Obj<'a>>),
     Variant(Rc<VariantVal<'a>>),
     Tuple(Rc<RefCell<Vec<Value<'a>>>>),
+    /// The values of a map, in its order.
+    Map(Rc<RefCell<MapData<'a>>>),
     /// What a raw pointer points at.
     Ptr(Slots<'a>),
 }
@@ -86,7 +88,8 @@ impl<'a> Value<'a> {
             | Value::Func(_)
             | Value::Type(_)
             | Value::Atomic(_)
-            | Value::Ptr(..) => true,
+            | Value::Ptr(..)
+            | Value::Lent(_) => true,
             Value::Struct(o) => !o.ty.copy,
             _ => false,
         }
@@ -165,6 +168,7 @@ impl<'a> Container<'a> {
             Container::List(l) | Container::Tuple(l) => l.borrow()[i].clone(),
             Container::Struct(o) => o.fields.borrow()[i].clone(),
             Container::Variant(v) => v.fields.borrow()[i].clone(),
+            Container::Map(m) => m.borrow().entries[i].1.clone(),
             Container::Ptr(s) => s.borrow()[i].clone().expect("it was read"),
         }
     }
@@ -173,6 +177,7 @@ impl<'a> Container<'a> {
             Container::List(l) | Container::Tuple(l) => l.borrow_mut()[i] = value,
             Container::Struct(o) => o.fields.borrow_mut()[i] = value,
             Container::Variant(v) => v.fields.borrow_mut()[i] = value,
+            Container::Map(m) => m.borrow_mut().entries[i].1 = value,
             Container::Ptr(s) => s.borrow_mut()[i] = Some(value),
         }
     }
@@ -320,6 +325,9 @@ pub enum Value<'a> {
     Variant(Rc<VariantVal<'a>>),
     Func(Rc<Func<'a>>),
     Type(Rc<TypeInfo<'a>>),
+    /// The `&mut` in `Some &mut x`: a name that a pattern gives it stands for
+    /// that place.
+    Lent(Rc<Slot<'a>>),
 }
 
 /// Allocated memory. A slot nobody wrote to is empty.
@@ -421,6 +429,13 @@ impl<'a> Value<'a> {
             fields: RefCell::new(fields),
             field_names: None,
         }))
+    }
+    /// The value itself, also when it is in a place that was lent.
+    pub fn read(&self) -> Value<'a> {
+        match self {
+            Value::Lent(at) => at.get().read(),
+            v => v.clone(),
+        }
     }
     pub fn some(v: Value<'a>) -> Self {
         Self::variant("Some", vec![v])
@@ -532,6 +547,7 @@ impl<'a> Value<'a> {
             },
             Value::Func(_) => "function".into(),
             Value::Type(t) => format!("type {}", t.name),
+            Value::Lent(at) => at.get().type_name(),
         }
     }
 

@@ -1,0 +1,71 @@
+/// What `get_mut` gives, taken out of its Option or kept in something: a change is still
+/// one of the map.
+use Nozomi.SortedMap
+
+struct Slot
+  held: &mut u32
+
+let bump (n: &mut u32) =
+  n += 1
+
+let add (counts: &mut Map<String, u32>) (key: &String) : u32? =
+  let n = try counts.get_mut key
+  n += 1
+  Some n
+
+let find (lists: &mut Map<String, Vector<u32>>) (key: &String) : &mut Vector<u32> =
+  let key = if lists.contains_key key then key.clone else "other"
+  lists.get_mut key |> .unwrap
+
+let main () =
+  let mut counts: Map<String, u32> = Map.new
+  counts["x"] = 1
+  counts["y"] = 1
+  print "#{add (&mut counts) "x":?} #{add (&mut counts) "z":?} #{counts:?}"
+
+  let n = counts.get_mut "x" |> .unwrap
+  n += 1
+  bump &mut (counts.get_mut "x" |> .unwrap)
+  print "#{counts:?}"
+  counts.get_mut "x" |> .unwrap = 9
+  let found = counts.get_mut "x" |> .ok_or "no"
+  if let Ok n = move found then n += 1
+  print "#{counts:?}"
+
+  if let Some n = counts.get_mut "x" then
+    let slot = Slot { held: n }
+    slot.held += 1
+  let mut all: Vector<&mut u32> = []
+  if let Some n = counts.get_mut "x" then all.push n
+  for mut n in all
+    n += 1
+  let (entry, more) = (counts.get_mut "y", 3)
+  if let Some n = move entry then n += more
+  print "#{counts:?}"
+
+  let mut lists: Map<String, Vector<u32>> = Map.new
+  lists["other"].push 1
+  lists["y"].push 2
+  let list = find (&mut lists) "y"
+  list.push 3
+  find (&mut lists) "z" |> .push 4
+  find (&mut lists) "y" = [7]
+  print "#{lists:?}"
+
+  let mut sorted: SortedMap<u32, u32> = SortedMap.new
+  for key in 0..100
+    sorted[key] = 1
+  let n = sorted.get_mut 60 |> .unwrap
+  n += 5
+  print "#{add_sorted (&mut sorted) 60:?} #{add_sorted (&mut sorted) 100:?} #{sorted.len}"
+
+  let (a, b) = ("a", "b")
+  let mut refs: Map<u8, &String> = Map.new
+  refs[1] = &a
+  if let Some r = refs.get_mut 1 then _ = replace &mut r b
+  print "#{refs:?}"
+
+let add_sorted (counts: &mut SortedMap<u32, u32>) (key: u32) : u32? =
+  let n = try counts.get_mut key
+  n += 1
+  Some n

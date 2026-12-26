@@ -23,7 +23,7 @@ pub use lending::find as find_lending;
 
 use crate::ast::Span;
 use crate::check::CheckError;
-use crate::core::{Function, Program, Ty};
+use crate::core::{Expr, Function, Kind, Program, Ty};
 use crate::fix::{Applies, Fix};
 use std::collections::HashSet;
 
@@ -35,10 +35,56 @@ fn graphs<'a>(p: &'a Program, library: &'a [Span]) -> impl Iterator<Item = graph
     p.fns.iter().filter(|f| is_own(f, library)).map(|f| graph::build(p, f))
 }
 
-/// Does the program keep a `&mut` in a variable, or pass a `&mut &T`?
+/// Does the program keep a `&mut` in a variable, pass a `&mut &T`, or take what
+/// `get_mut` gives out of its Option?
 pub fn keeps_mut_borrow(p: &Program, library: &[Span]) -> bool {
     let is_twice = |t: &Ty| matches!(t, Ty::RefMut(t) if matches!(**t, Ty::Ref(_)));
-    p.fns.iter().any(|f| f.params.iter().any(|(_, t)| is_twice(t))) || graphs(p, library).any(|g| g.keeps_mut_borrow)
+    p.fns.iter().any(|f| f.params.iter().any(|(_, t)| is_twice(t)))
+        || graphs(p, library).any(|g| g.keeps_mut_borrow)
+        || takes_entry_out(p, library)
+}
+
+/// The interpreter knows the place of `x` in `if let Some x = ages.get_mut "ann"`, but
+/// not that of `ages.get_mut "ann" |> .unwrap`.
+fn takes_entry_out(p: &Program, library: &[Span]) -> bool {
+    let of_library: HashSet<&str> = p.fns.iter().filter(|f| !is_own(f, library)).map(|f| f.name.as_str()).collect();
+    let is_get_mut = |name: &str| of_library.contains(name) && name.ends_with(".get_mut");
+
+    if !of_library.iter().any(|name| is_get_mut(name)) {
+        return false;
+    }
+
+    let mut takes_out = false;
+
+    for f in p.fns.iter().filter(|f| is_own(f, library)) {
+        each(&mut f.body.clone(), &mut |e| {
+            takes_out |= match &e.kind {
+                Kind::Std(..) => has_mut(&e.ty),
+                Kind::If(..) | Kind::Match(..) => matches!(e.ty, Ty::RefMut(_)),
+                Kind::Call(name, xs) if of_library.contains(name.as_str()) && !is_get_mut(name) => {
+                    has_mut(&e.ty) || xs.iter().any(|x| has_mut(x.ty.strip()))
+                }
+                _ => false,
+            }
+        });
+    }
+
+    takes_out
+}
+
+fn each(e: &mut Expr, f: &mut dyn FnMut(&Expr)) {
+    f(e);
+    e.parts(&mut |part| each(part, f));
+}
+
+fn has_mut(t: &Ty) -> bool {
+    match t {
+        Ty::RefMut(_) => true,
+        Ty::Option(t) | Ty::Vector(t) | Ty::Ref(t) => has_mut(t),
+        Ty::Map(a, b) | Ty::Result(a, b) => has_mut(a) || has_mut(b),
+        Ty::Tuple(ts) | Ty::Named(_, ts) => ts.iter().any(has_mut),
+        _ => false,
+    }
 }
 
 /// The copies that a move could replace.

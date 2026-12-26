@@ -520,6 +520,8 @@ pub struct Checker<'a> {
     generics: Vec<HashMap<String, Ty>>,
     /// `m[k].push x`: the type an entry starts as.
     map_entries: Vec<(Span, Ty)>,
+    /// Each `m[k]` that something changes a part of.
+    changed_entries: HashSet<Span>,
     /// Calls with labels of what isn't known yet: the callee, the arguments.
     late_calls: Vec<(Ty, Vec<(Option<String>, Ty, Span)>)>,
     /// The arguments that are a name or a literal.
@@ -703,6 +705,7 @@ impl<'a> Checker<'a> {
             fn_generics: HashMap::new(),
             generics: Vec::new(),
             map_entries: Vec::new(),
+            changed_entries: HashSet::new(),
             late_calls: Vec::new(),
             plain_args: HashSet::new(),
             is_parallel: false,
@@ -1148,7 +1151,7 @@ pub fn changes_builtin(ty: &str, name: &str) -> bool {
                 | "sort_with"
                 | "extend"
         ),
-        "Map" => matches!(name, "insert" | "remove"),
+        "Map" => matches!(name, "get_mut" | "insert" | "remove"),
         "String" => matches!(name, "push" | "push_str"),
         _ => false,
     }

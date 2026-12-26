@@ -15,6 +15,9 @@ impl Map<K, V>
   val is_empty : &self -> bool
   /// The value of a key, or `None` if the key isn't there.
   val get : &self -> &K -> &V?
+  /// The value of a key, to change it: `if let Some n = ages.get_mut "ann" then n += 1`.
+  /// It never adds a key.
+  val get_mut : &mut self -> &K -> &mut V?
   /// Is the key there?
   val contains_key : &self -> &K -> bool
   /// Puts a value in, and gives the one that the key had before.

@@ -1,0 +1,38 @@
+use Nozomi.SortedMap
+
+struct Player deriving Clone
+  score: u32
+  name: String
+
+// Nothing can be moved out of the map through it.
+let moved_out (m: &mut Map<String, Player>) : String? =
+  match m.get_mut "a" with
+    | Some p -> Some p.name
+    | None -> None
+
+let all_moved_out (m: &mut Map<String, Player>) : Player? =
+  match m.get_mut "a" with
+    | Some p ->
+      let player: Player = move p
+      Some player
+    | None -> None
+
+let from_shared (m: &Map<String, u32>) =
+  if let Some a = m.get_mut "a" then a += 1
+
+let not_mut () =
+  let m: Map<String, u32> = Map.new
+  if let Some a = m.get_mut "a" then a += 1
+
+let sorted_moved_out (m: &mut SortedMap<String, Player>) : String? =
+  let p = try m.get_mut "a"
+  Some p.name
+
+let main () =
+  let mut players: Map<String, Player> = Map.new
+  let mut sorted: SortedMap<String, Player> = SortedMap.new
+  _ = moved_out &mut players
+  _ = all_moved_out &mut players
+  from_shared Map.new
+  not_mut
+  _ = sorted_moved_out &mut sorted

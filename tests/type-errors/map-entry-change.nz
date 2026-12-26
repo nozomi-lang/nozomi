@@ -1,0 +1,23 @@
+use Nozomi.SortedMap
+
+struct Player
+  score: u32
+  tags: Vector<String>
+
+impl Player
+  let win &mut self =
+    self.score += 1
+
+let main () =
+  let mut players: Map<String, Player> = Map.new
+  players["ada"].score += 1
+  players["ada"].score = 1
+  players["ada"].tags.push "x"
+  players["ada"].win
+  _ = replace &mut players["ada"] (Player { score: 1, tags: [] })
+  let mut lists: Map<String, Vector<u32>> = Map.new
+  lists["ada"].sort
+  let mut sorted: SortedMap<String, Player> = SortedMap.new
+  sorted["ada"].score += 1
+  print players["ada"].score
+  print sorted["ada"].tags.len

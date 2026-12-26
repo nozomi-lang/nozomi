@@ -1,0 +1,4 @@
+let main () =
+  let mut m: Map<u32, u32> = Map.new
+  par for n in 0..4
+    if let Some a = m.get_mut n then a += 1

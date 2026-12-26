@@ -617,8 +617,12 @@ impl<'a> Checker<'a> {
             }
             Ty::Con(n, _) if self.has_entries(n) => {
                 let _ = self.unify(idx, &Ty::Error, span);
+                let help = match self.changed_entries.contains(span) {
+                    true => "write `if let Some x = m.get_mut k then …`, and change `x`: the key may be missing",
+                    false => "write `m.get k`, which returns an Option, because the key may be missing",
+                };
                 let e = self.error("type-mismatch", span, "reading `m[k]` isn't allowed");
-                e.help = Some("write `m.get k`, which returns an Option, because the key may be missing".into());
+                e.help = Some(help.into());
                 Ty::Error
             }
             Ty::Error => {
@@ -800,7 +804,7 @@ const BUILT_IN: &str =
     fetch_add fetch_sub keys values contains_key abs pow sqrt floor ceil round ieee_eq total_cmp is_digit \
     is_alphabetic is_alphanumeric is_whitespace is_uppercase is_lowercase to_digit is_some is_none unwrap expect \
     unwrap_or unwrap_or_else is_ok is_err map_err new default from filled with_capacity from_utf8 cores scope \
-    read_line read_all null_mut null from_mut from_ref truncate_from try_from MAX MIN PI";
+    read_line read_all null_mut null from_mut from_ref truncate_from try_from MAX MIN PI get_mut";
 
 /// The names and signatures of what a built-in type has: its methods, or what
 /// comes after its own name.
@@ -893,7 +897,7 @@ pub(super) fn builtin_method(key: &str, name: &str) -> Option<&'static str> {
         ("Map", "keys") => "Map<K, V> -> Vector<K>",
         ("Map", "values") => "Map<K, V> -> Vector<V>",
         ("Map", "clone" | "share") => "Map<K, V> -> Map<K, V>",
-        ("Map", "get" | "remove") => "Map<K, V> -> K -> V?",
+        ("Map", "get" | "get_mut" | "remove") => "Map<K, V> -> K -> V?",
         ("Map", "insert") => "Map<K, V> -> K -> V -> V?",
         ("Map", "contains_key") => "Map<K, V> -> K -> bool",
         ("int", "abs") => "N -> N",

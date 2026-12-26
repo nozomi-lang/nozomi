@@ -1,0 +1,1 @@
+error[data-race]: `m` is shared by every thread of this `par for`, so it can't be changed here

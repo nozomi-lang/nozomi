@@ -68,6 +68,11 @@ impl<K: Eq + Hash, V> Map<K, V>
       | Some slot -> Some &(self.entry_of slot).value
       | None -> None
 
+  let get_mut &mut self (key: &K) : &mut V? =
+    match self.find key (self.hash key) with
+      | Some slot -> Some (self.value_of slot)
+      | None -> None
+
   /// The first entry at `start` or after it, and its place: a loop goes on
   /// from the next one.
   let entry_from &self (start: usize) : (usize, &K, &V)? =

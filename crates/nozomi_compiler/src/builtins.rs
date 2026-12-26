@@ -27,7 +27,7 @@ pub const STAND_INS: &[&str] = &[
     "print x", "eprint x", "log x", "drop x", "replace &mut x y",
     "String: len is_empty lower upper trim trim_start trim_end lines words chars bytes parse clone share push_str push contains starts_with ends_with split replace repeat find get",
     "Vector: len is_empty pop first last clone share sum count max min reverse sort enumerate push get contains insert remove swap split_off map filter fold any all find join zip sort_by sort_with extend take skip",
-    "Map: len is_empty keys values clone get insert remove contains_key",
+    "Map: len is_empty keys values clone get get_mut insert remove contains_key",
     "integers: abs pow min max; floats: sqrt abs floor ceil round ieee_eq min max total_cmp; char: is_digit is_alphabetic is_alphanumeric is_whitespace is_uppercase is_lowercase to_digit lower upper",
     "Option: is_some is_none unwrap expect unwrap_or unwrap_or_else map; Result: is_ok is_err unwrap expect unwrap_or map map_err",
     "Vector.new Vector.from Vector.filled Map.new String.new String.from, <int>.from <int>.try_from f64.from, <int>.MAX <int>.MIN f64.PI",
@@ -190,6 +190,7 @@ pub fn debug(v: &Value) -> String {
         Value::Atomic(a) => format!("Atomic {}", debug(&a.borrow())),
         Value::Ptr(..) => "*mut".into(),
         Value::Lanes(l) => format!("[{}]", l.items.iter().map(debug).collect::<Vec<_>>().join(", ")),
+        Value::Lent(at) => debug(&at.get()),
         Value::Struct(o) => {
             let TypeKind::Struct { fields } = &o.ty.kind else { return o.ty.name.clone() };
             let vals = o.fields.borrow();
@@ -208,9 +209,9 @@ pub fn debug(v: &Value) -> String {
 
             let mut s = var.name.clone();
 
-            for f in vals.iter() {
-                let d = debug(f);
-                let needs_parens = matches!(f, Value::Variant(v) if !v.fields.borrow().is_empty() && v.field_names.is_none())
+            for f in vals.iter().map(Value::read) {
+                let d = debug(&f);
+                let needs_parens = matches!(&f, Value::Variant(v) if !v.fields.borrow().is_empty() && v.field_names.is_none())
                     || f.as_whole().is_some_and(|n| n.is_negative())
                     || f.as_float().is_some_and(|x| x < 0.0);
                 s.push(' ');
@@ -367,6 +368,7 @@ pub fn values_eq<'a>(a: &Value<'a>, b: &Value<'a>, span: &Span) -> R<'a, bool> {
             true
         }
         (Value::Range(a), Value::Range(b)) => a == b,
+        (Value::Lent(_), _) | (_, Value::Lent(_)) => values_eq(&a.read(), &b.read(), span)?,
         (x, y) if x.type_name() != y.type_name() => {
             return err(
                 span,
@@ -437,6 +439,7 @@ pub fn compare<'a>(a: &Value<'a>, b: &Value<'a>, span: &Span) -> R<'a, Ordering>
             Ordering::Equal => compare_in_order(&x.fields.borrow(), &y.fields.borrow(), span)?,
             order => order,
         },
+        (Value::Lent(_), _) | (_, Value::Lent(_)) => compare(&a.read(), &b.read(), span)?,
         (x, y) => return err(span, format!("can't order a {} and a {}", x.type_name(), y.type_name())),
     })
 }
@@ -740,6 +743,7 @@ const WITH_ARGS: &[&str] = &[
     "list.take",
     "list.skip",
     "map.get",
+    "map.get_mut",
     "map.insert",
     "map.remove",
     "map.contains_key",
@@ -829,7 +833,7 @@ pub fn associated<'a>(it: &mut Interp<'a>, ty: &str, name: &str, span: &Span) ->
 
 fn arg<'a>(args: &[(Option<String>, Value<'a>)], i: usize, name: &str, span: &Span) -> R<'a, Value<'a>> {
     match args.get(i) {
-        Some((_, v)) => Ok(v.clone()),
+        Some((_, v)) => Ok(v.read()),
         None => err(span, format!("`{name}` needs more arguments")),
     }
 }
@@ -1350,8 +1354,8 @@ pub fn call<'a>(
         }
 
         // ---- maps
-        "map.len" | "map.is_empty" | "map.keys" | "map.values" | "map.get" | "map.insert" | "map.remove"
-        | "map.contains_key" | "map.entry_from" => {
+        "map.len" | "map.is_empty" | "map.keys" | "map.values" | "map.get" | "map.get_mut" | "map.insert"
+        | "map.remove" | "map.contains_key" | "map.entry_from" => {
             let Value::Map(m) = &r else { unreachable!() };
             let key = |v: &Value<'a>| {
                 v.key().ok_or(()).or_else(|_| err(span, format!("a {} can't be a map key", v.type_name())))
@@ -1365,6 +1369,11 @@ pub fn call<'a>(
                 "map.get" => {
                     let k = key(&a(0)?)?;
                     Ok(Value::option(m.borrow().get(&k).cloned()))
+                }
+                "map.get_mut" => {
+                    let k = key(&a(0)?)?;
+                    let at = m.borrow().index.get(&k).copied();
+                    Ok(Value::option(at.map(|i| Value::Lent(Rc::new(Slot::Place(Container::Map(m.clone()), i))))))
                 }
                 "map.entry_from" => {
                     let place = as_int(&a(0)?, span)?;
@@ -1542,7 +1551,7 @@ pub fn call<'a>(
             let Value::Variant(v) = &r else { unreachable!() };
 
             if matches!(v.name.as_str(), "Some" | "Ok") {
-                return Ok(v.fields.borrow()[0].clone());
+                return Ok(v.fields.borrow()[0].read());
             }
 
             let msg =
@@ -1553,7 +1562,7 @@ pub fn call<'a>(
             let Value::Variant(v) = &r else { unreachable!() };
 
             if matches!(v.name.as_str(), "Some" | "Ok") {
-                return Ok(v.fields.borrow()[0].clone());
+                return Ok(v.fields.borrow()[0].read());
             }
 
             a(0)
@@ -1562,7 +1571,7 @@ pub fn call<'a>(
             let Value::Variant(v) = &r else { unreachable!() };
 
             if v.name == "Some" {
-                return Ok(v.fields.borrow()[0].clone());
+                return Ok(v.fields.borrow()[0].read());
             }
 
             it.apply(&a(0)?, vec![(None, Value::Unit)], span)

@@ -1,0 +1,226 @@
+// While something has what `get_mut` gave, the map can't be read or changed, and the
+// borrow can't last longer than the map.
+use Nozomi.SortedMap
+
+struct Player deriving Clone
+  score: u32
+  name: String
+
+struct Holder
+  held: &mut Player
+
+let twice (m: &mut Map<String, Player>) =
+  if let Some a = m.get_mut "a" then
+    if let Some b = m.get_mut "b" then
+      b.score += a.score
+
+let twice_kept (m: &mut Map<String, u32>) =
+  let a = m.get_mut "a"
+  let b = m.get_mut "b"
+  print "#{a.is_some} #{b.is_some}"
+
+let read (m: &mut Map<String, Player>) =
+  if let Some a = m.get_mut "a" then
+    print m.len
+    a.score += 1
+
+let read_same (m: &mut Map<String, u32>) =
+  if let Some a = m.get_mut "a" then
+    a += m.get "a" |> .unwrap_or 0
+
+let changed (m: &mut Map<String, Player>) =
+  if let Some a = m.get_mut "a" then
+    m["b"] = Player { score: 1, name: "b" }
+    a.score += 1
+
+let inserted (m: &mut Map<String, u32>) =
+  if let Some a = m.get_mut "a" then
+    _ = m.insert "b" 1
+    a += 1
+
+let removed (m: &mut Map<String, u32>) =
+  if let Some a = m.get_mut "a" then
+    _ = m.remove "a"
+    a += 1
+
+let cleared (m: &mut Map<String, u32>) =
+  if let Some a = m.get_mut "a" then
+    m.clear
+    a += 1
+
+let looped (m: &mut Map<String, u32>) =
+  for (_, n) in m
+    if let Some a = m.get_mut "a" then a += n
+
+let moved () =
+  let mut m: Map<String, u32> = Map.new
+  let a = m.get_mut "a"
+  let other = move m
+  print "#{a.is_some} #{other.len}"
+
+let dropped () =
+  let mut m: Map<String, u32> = Map.new
+  let a = m.get_mut "a"
+  drop m
+  print a.is_some
+
+let ended () =
+  let mut other: Map<String, u32> = Map.new
+  let mut a = other.get_mut "a"
+  if a.is_none then
+    let mut m: Map<String, u32> = Map.new
+    a = m.get_mut "a"
+  print a.is_some
+
+let returned () : &mut u32? =
+  let mut m: Map<String, u32> = Map.new
+  m.get_mut "a"
+
+let stored (m: &mut Map<String, Player>) =
+  let Some a = m.get_mut "a" else return
+  let holder = Holder { held: a }
+  m.clear
+  holder.held.score += 1
+
+let stored_in_vector (m: &mut Map<String, Player>) =
+  let mut all: Vector<&mut Player> = []
+  for key in ["a", "b"]
+    if let Some p = m.get_mut key then all.push p
+  print all.len
+
+let find (m: &mut Map<String, Player>) (key: &String) : &mut Player? = m.get_mut key
+
+let through_a_function (m: &mut Map<String, Player>) =
+  if let Some a = find (&mut m) "a" then
+    m.clear
+    a.score += 1
+
+let captured (m: &mut Map<String, u32>) =
+  let Some a = m.get_mut "a" else return
+  let change () =
+    a += 1
+  print m.len
+  change
+
+let nested (all: &mut Map<String, Map<String, u32>>) =
+  if let Some inner = all.get_mut "a" then
+    if let Some n = inner.get_mut "b" then
+      all.clear
+      n += 1
+
+let key_inside (m: &mut Map<String, String>) =
+  if let Some a = m.get_mut "a" then
+    if let Some b = m.get_mut a then b.push 'x'
+
+let sorted_twice (m: &mut SortedMap<String, u32>) =
+  if let Some a = m.get_mut "a" then
+    if let Some b = m.get_mut "b" then
+      b += a
+
+let sorted_removed (m: &mut SortedMap<String, u32>) =
+  if let Some a = m.get_mut "a" then
+    _ = m.remove "a"
+    a += 1
+
+struct Game
+  players: Map<String, Player>
+  moves: u32
+
+let kept_name (m: &mut Map<String, Player>) =
+  let name = m.get_mut "a" |> .map fun p -> &p.name
+  m.clear
+  print "#{name:?}"
+
+let kept_itself (m: &mut Map<String, Player>) =
+  let p = m.get_mut "a" |> .map fun p -> &mut p.name
+  m.clear
+  print "#{p.is_some}"
+
+let short_borrow () =
+  let first = "a"
+  let mut refs: Map<String, &String> = Map.new
+  refs["a"] = &first
+  if first.len > 0 then
+    let second = "b"
+    if let Some r = refs.get_mut "a" then _ = replace &mut r second
+  print "#{refs:?}"
+
+let whole_game (g: &mut Game) =
+  if let Some p = g.players.get_mut "a" then
+    g.players.clear
+    p.score += 1
+
+let tried (m: &mut Map<String, Player>) : u32? =
+  let p = try m.get_mut "a"
+  _ = m.remove "a"
+  Some p.score
+
+let given_back (m: &mut Map<String, Player>) (other: &mut Vector<&mut Player>) =
+  if let Some p = m.get_mut "a" then other.push p
+
+let escapes () =
+  let mut all: Vector<&mut Player> = []
+  if all.is_empty then
+    let mut m: Map<String, Player> = Map.new
+    given_back (&mut m) (&mut all)
+  print all.len
+
+let guard_change (m: &mut Map<String, Player>) =
+  match m.get_mut "a" with
+    | Some p when m.len > 2 -> p.score += 1
+    | _ -> print "no"
+
+let replaced (m: &mut Map<String, u32>) =
+  if let Some n = m.get_mut "a" then
+    let old = replace &mut m Map.new
+    n += 1
+    print old.len
+
+let assigned (m: &mut Map<String, u32>) =
+  if let Some n = m.get_mut "a" then
+    m = Map.new
+    n += 1
+
+let retained (m: &mut Map<String, u32>) =
+  if let Some n = m.get_mut "a" then
+    m.retain fun _ v -> v > 2
+    n += 1
+
+let main () =
+  let mut players: Map<String, Player> = Map.new
+  let mut counts: Map<String, u32> = Map.new
+  let mut texts: Map<String, String> = Map.new
+  let mut maps: Map<String, Map<String, u32>> = Map.new
+  let mut sorted: SortedMap<String, u32> = SortedMap.new
+  let mut game = Game { players: Map.new, moves: 0 }
+  twice &mut players
+  twice_kept &mut counts
+  read &mut players
+  read_same &mut counts
+  changed &mut players
+  inserted &mut counts
+  removed &mut counts
+  cleared &mut counts
+  looped &mut counts
+  moved
+  dropped
+  ended
+  _ = returned
+  stored &mut players
+  stored_in_vector &mut players
+  through_a_function &mut players
+  captured &mut counts
+  nested &mut maps
+  key_inside &mut texts
+  sorted_twice &mut sorted
+  sorted_removed &mut sorted
+  kept_name &mut players
+  kept_itself &mut players
+  short_borrow
+  whole_game &mut game
+  _ = tried &mut players
+  escapes
+  guard_change &mut players
+  replaced &mut counts
+  assigned &mut counts
+  retained &mut counts

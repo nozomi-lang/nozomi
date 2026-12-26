@@ -909,6 +909,15 @@ impl<'a> Interp<'a> {
         mutable: bool,
         binds: &mut Vec<(String, Slot<'a>)>,
     ) -> R<'a, bool> {
+        if let Value::Lent(at) = v {
+            if let PatKind::Bind { name, .. } = &pat.kind {
+                binds.push((name.clone(), (**at).clone()));
+                return Ok(true);
+            }
+
+            return self.match_pat(pat, &at.get(), None, true, binds);
+        }
+
         match &pat.kind {
             PatKind::Wild => Ok(true),
             PatKind::Bind { name, .. } => {
@@ -1158,6 +1167,8 @@ impl<'a> Interp<'a> {
                 let mut argv = Vec::with_capacity(args.len());
                 // Where the `&mut` arguments live.
                 let mut places = Vec::new();
+                // `Some &mut x` keeps the place of `x`.
+                let is_variant = matches!(&callee, Value::Func(f) if matches!(**f, Func::VariantCtor { .. }));
 
                 for (i, a) in args.iter().enumerate() {
                     self.wants_steps = takes_items;
@@ -1166,6 +1177,11 @@ impl<'a> Interp<'a> {
                         ExprKind::Ref { mutable: true, expr } => self.locate(expr, env)?,
                         _ => (self.eval(&a.value, env)?, None),
                     };
+
+                    if let (true, Some(at)) = (is_variant, &at) {
+                        argv.push((a.label.clone(), Value::Lent(Rc::new(at.clone()))));
+                        continue;
+                    }
 
                     places.extend(at.map(|at| (i, at)));
                     let mut v = v.copied();
@@ -1397,7 +1413,7 @@ impl<'a> Interp<'a> {
         };
 
         let failure = match var.name.as_str() {
-            "Ok" | "Some" => return Ok(var.fields.borrow()[0].clone()),
+            "Ok" | "Some" => return Ok(var.fields.borrow()[0].read()),
             "Err" => Some(var.fields.borrow()[0].clone()),
             "None" => None,
             _ => return err(span, format!("`try` needs a Result or an Option, found {}", v.type_name())),
@@ -2563,7 +2579,7 @@ impl<'a> Interp<'a> {
             }
             Func::Method { name, span: named } => {
                 let mut args = args;
-                let recv = args.remove(0).1;
+                let recv = args.remove(0).1.read();
                 self.lent = Lent::default();
                 let method = self.member(&recv, name, named)?;
 

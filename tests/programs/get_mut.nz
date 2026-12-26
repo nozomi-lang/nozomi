@@ -1,0 +1,184 @@
+/// `get_mut` lends the value that is in a map, and never adds a key.
+use Nozomi.SortedMap
+
+struct Player deriving Clone, Debug
+  score: u32
+  tags: Vector<String>
+
+struct Point deriving Copy, Debug
+  x: i32
+  y: i32
+
+enum Light deriving Debug
+  | Off
+  | On u32
+  | Mixed { red: u32, blue: u32 }
+
+let bump (n: &mut u32) =
+  n += 1
+
+let rename (text: &mut String) =
+  text = "new"
+
+let reward (players: &mut Map<String, Player>) (name: &String) : u32? =
+  if let Some p = players.get_mut name then
+    p.score += 10
+    return Some p.score
+  None
+
+let find (players: &mut Map<String, Player>) (name: &String) : &mut Player? = players.get_mut name
+
+let of_structs () =
+  let mut players: Map<String, Player> = Map.new
+  for name in ["eve", "ada", "bob"]
+    players[name] = Player { score: 1, tags: [] }
+  if let Some p = players.get_mut "ada" then p.score += 1
+  match players.get_mut "bob" with
+    | Some p ->
+      p.tags.push "x"
+      p.tags.push "y"
+    | None -> print "nobody"
+  if let Some p = players.get_mut "nobody" then p.score = 99
+  print "#{players.get_mut "nobody" |> .is_none} #{players.len}"
+  print "#{reward (&mut players) "eve":?} #{reward (&mut players) "zoe":?}"
+  if let Some p = find (&mut players) "eve" then p.tags.push "found"
+  if let Some p = players.get_mut "bob" then p = Player { score: 5, tags: replace &mut p.tags [] }
+  if let Some ({ score, tags }) = players.get_mut "ada" then
+    score += 1
+    tags.push "z"
+  for (name, p) in players
+    print "#{name} #{p.score} #{p.tags:?}"
+
+let of_values () =
+  let mut counts: Map<String, u32> = Map.new
+  counts["b"] = 1
+  counts["a"] = 2
+  if let Some n = counts.get_mut "b" then
+    n += 5
+    n *= 2
+    bump &mut n
+    print n
+  _ = counts.get_mut "a" |> .map fun n -> bump &mut n
+  let told = counts.get_mut "a" |> .map fun n ->
+    n += 100
+    n + 1
+  print "#{told:?} #{counts:?}"
+  let Some n = counts.get_mut "a" else return
+  n -= 3
+  print "#{counts.get "a":?} #{counts.keys:?}"
+
+  let mut pairs: Map<u8, (u32, String)> = Map.new
+  pairs[1] = (1, "one")
+  if let Some pair = pairs.get_mut 1 then
+    pair.0 += 1
+    pair.1.push '!'
+  if let Some (n, text) = pairs.get_mut 1 then
+    n += 1
+    text.push '?'
+  print "#{pairs:?}"
+  if let Some pair = pairs.get_mut 1 then pair = (7, "seven")
+  print "#{pairs:?}"
+
+  let mut points: Map<bool, Point> = Map.new
+  points[true] = Point { x: 1, y: 2 }
+  let before = points.get true
+  let kept: Point = before.unwrap
+  if let Some p = points.get_mut true then p.x = 9
+  print "#{points:?} #{kept.x}"
+
+  let mut lights: Map<u8, Light> = Map.new
+  lights[1] = .Off
+  lights[2] = .On 3
+  lights[3] = .Mixed { red: 1, blue: 2 }
+  for key in 1..=3
+    if let Some light = lights.get_mut key then
+      match &mut light with
+        | .Off -> light = .On 1
+        | .On n -> n += 1
+        | .Mixed { red, blue } ->
+          red += 10
+          blue = 0
+  print "#{lights:?}"
+  if let Some (.On n) = lights.get_mut 2 then n = 77
+  print "#{lights.get 2:?}"
+
+  let mut words: Map<u8, String> = Map.new
+  words[1] = "old"
+  words[2] = "kept"
+  if let Some word = words.get_mut 1 then rename &mut word
+  if let Some word = words.get_mut 2 then word.push_str "!"
+  print "#{words:?}"
+
+let taken () =
+  let mut slots: Map<String, String?> = Map.new
+  slots["a"] = Some "first"
+  if let Some slot = slots.get_mut "a" then print "#{slot.take:?} #{slot:?}"
+  if let Some slot = slots.get_mut "a" then
+    print "#{replace &mut slot (Some "second"):?}"
+  print "#{slots:?}"
+  let mut lists: Map<String, Vector<u32>> = Map.new
+  lists["a"] = [1, 2]
+  let mut old: Vector<u32> = []
+  if let Some list = lists.get_mut "a" then
+    old = replace &mut list [3]
+    list.push 4
+  print "#{old:?} #{lists:?}"
+  let mut numbers: Map<u8, u32> = Map.new
+  numbers[1] = 5
+  if let Some n = numbers.get_mut 1 then print "#{replace &mut n 6}"
+  print "#{numbers:?}"
+
+let deeper () =
+  let mut all: Map<String, Map<u32, Vector<u32>>> = Map.new
+  _ = all["x"].insert 1 [1]
+  if let Some inner = all.get_mut "x" then
+    if let Some list = inner.get_mut 1 then
+      list.push 2
+      list[0] += 5
+    if let Some list = inner.get_mut 2 then list.push 9
+    inner[3].push 3
+  if let Some n = all.get_mut "x" |> .map fun inner -> inner.len then print n
+  print "#{all:?}"
+
+let sorted () =
+  let mut counts: SortedMap<u32, u32> = SortedMap.new
+  for key in 0..200
+    counts[key] = key
+  for key in 0..400
+    if let Some n = counts.get_mut key then
+      n += 1000
+      bump &mut n
+  _ = counts.get_mut 7 |> .map fun n -> bump &mut n
+  let mut sum = 0
+  for (key, n) in counts
+    sum += n - key
+  print "#{counts.len} #{sum} #{counts.get 7:?}"
+  let mut lists: SortedMap<String, Vector<u32>> = SortedMap.new
+  lists["b"].push 1
+  lists["a"].push 2
+  if let Some list = lists.get_mut "b" then list = [8, 9]
+  if let Some list = lists.get_mut "a" then list.push 3
+  if let Some list = lists.get_mut "c" then list.push 4
+  print "#{lists.to_vector:?}"
+
+/// A place stays right after others were removed, and after the table grew.
+let many () =
+  let mut counts: Map<u32, u32> = Map.new
+  for key in 0..1000
+    counts[key] = 0
+  for key in 0..500
+    _ = counts.remove (key * 2)
+  for key in 0..1000
+    if let Some n = counts.get_mut key then n += key
+  let mut is_right = counts.len == 500
+  for (key, n) in counts
+    if key != n then is_right = false
+  print "#{is_right} #{counts.keys.take 4 |> .collect:?}"
+
+let main () =
+  of_structs
+  of_values
+  taken
+  deeper
+  sorted
+  many

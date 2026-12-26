@@ -1,0 +1,31 @@
+14: error[borrow-conflict]: `m` is still borrowed, so it can't be changed or moved here
+19: error[borrow-conflict]: `m` is still borrowed, so it can't be changed or moved here
+24: error[borrow-conflict]: `m` is still borrowed with `&mut`, so it can't be used here
+29: error[borrow-conflict]: `m` is still borrowed with `&mut`, so it can't be used here
+33: error[borrow-conflict]: `m` is still borrowed, so it can't be changed or moved here
+38: error[borrow-conflict]: `m` is still borrowed, so it can't be changed or moved here
+43: error[borrow-conflict]: `m` is still borrowed, so it can't be changed or moved here
+48: error[borrow-conflict]: `m` is still borrowed, so it can't be changed or moved here
+53: error[borrow-conflict]: `m` is still borrowed, so it can't be changed or moved here
+58: error[borrow-conflict]: `m` is still borrowed, so it can't be changed or moved here
+64: error[borrow-conflict]: `m` is still borrowed, so it can't be changed or moved here
+72: error[borrow-outlives-value]: `m` doesn't live long enough for this borrow
+77: error[borrow-outlives-value]: `m` doesn't live long enough for this borrow
+82: error[borrow-conflict]: `m` is still borrowed, so it can't be changed or moved here
+88: error[borrow-conflict]: `m` is still borrowed, so it can't be changed or moved here
+95: error[borrow-conflict]: `m` is still borrowed, so it can't be changed or moved here
+102: error[borrow-conflict]: `m` is still borrowed with `&mut`, so it can't be used here
+108: error[borrow-conflict]: `all` is still borrowed, so it can't be changed or moved here
+113: error[borrow-conflict]: `m` is still borrowed, so it can't be changed or moved here
+117: error[borrow-conflict]: `m` is still borrowed, so it can't be changed or moved here
+122: error[borrow-conflict]: `m` is still borrowed, so it can't be changed or moved here
+131: error[borrow-conflict]: `m` is still borrowed, so it can't be changed or moved here
+136: error[borrow-conflict]: `m` is still borrowed, so it can't be changed or moved here
+145: error[borrow-outlives-value]: `second` doesn't live long enough for this borrow
+150: error[borrow-conflict]: `g.players` is still borrowed, so it can't be changed or moved here
+155: error[borrow-conflict]: `m` is still borrowed, so it can't be changed or moved here
+165: error[borrow-outlives-value]: `m` doesn't live long enough for this borrow
+170: error[borrow-conflict]: `m` is still borrowed with `&mut`, so it can't be used here
+175: error[borrow-conflict]: `m` is still borrowed, so it can't be changed or moved here
+181: error[borrow-conflict]: `m` is still borrowed, so it can't be changed or moved here
+186: error[borrow-conflict]: `m` is still borrowed, so it can't be changed or moved here

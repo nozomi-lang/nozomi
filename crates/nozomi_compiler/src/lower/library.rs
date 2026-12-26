@@ -170,6 +170,10 @@ impl<'a> Lowerer<'a> {
                         let (r, key) = (self.borrow(recv), self.arg_as(&a(0), &k.by_ref()));
                         self.core_map("get", vec![r, key], option(t), span)
                     }
+                    "get_mut" => {
+                        let (r, key) = (self.borrow_mut(recv), self.arg_as(&a(0), &k.by_ref()));
+                        self.core_map("get_mut", vec![r, key], option(Ty::RefMut(bx(v))), span)
+                    }
                     "entry_from" => {
                         let found = Ty::Tuple(vec![Ty::Int("usize"), seen(self, &k), seen(self, &v)]);
                         let (r, start) = (self.borrow(recv), self.arg_as(&a(0), &Ty::Int("usize")));

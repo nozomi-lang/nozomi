@@ -130,6 +130,10 @@ let main () = print \"#{Task.new.net_total} #{Time.now.elapsed.as_secs > 0.0}\"
     assert_eq!(needs(own_names), Json::Null);
     let parallel = "let main () =\n  let n: u32 = 3\n  par for i in 0..n\n    print i\n";
     assert_eq!(needs(parallel), Json::Null);
+    let entry = "let main () =\n  let mut m: Map<u8, u32> = Map.new\n  m[1] = 1\n  \
+                 if let Some n = m.get_mut 1 then n += 1\n  print \"#{m:?}\"\n";
+    assert_eq!(needs(entry), Json::Null);
+    assert_eq!(run(entry).1, "{1: 2}\n");
     let mutex =
         "let main () =\n  let m: Mutex<u32> = Mutex.new 1\n  *m.lock.value += 1\n  print \"#{*m.lock.value}\"\n";
     assert_eq!(needs(mutex), word("other"));

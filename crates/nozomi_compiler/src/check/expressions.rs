@@ -104,6 +104,10 @@ impl<'a> Checker<'a> {
                     }
                 }
 
+                if matches!(base.kind, ExprKind::Field(..) | ExprKind::Index(..)) && self.can_change(name) {
+                    self.note_change(base);
+                }
+
                 let bt = if changes_in_place(name) { self.entry(base) } else { self.infer(base) };
                 let known = self.resolve(&bt);
 
@@ -207,6 +211,7 @@ impl<'a> Checker<'a> {
             }
             ExprKind::Ref { mutable, expr } => {
                 if *mutable {
+                    self.note_change(expr);
                     self.check_race(expr, span);
                 }
 

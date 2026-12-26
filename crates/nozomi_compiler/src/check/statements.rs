@@ -99,6 +99,7 @@ impl<'a> Checker<'a> {
             | Stmt::Use { .. }
             | Stmt::Val(_) => {}
             Stmt::Assign { target, op, value, span } => {
+                self.note_change(target);
                 let tt = self.place(target);
                 self.check_race(target, &target.span);
                 let vt = self.infer(value);
@@ -264,6 +265,26 @@ impl<'a> Checker<'a> {
     /// Is this the library's `Set` or `SortedMap`?
     pub(super) fn is_set_or_map(&self, ty: &str) -> bool {
         [&self.set, &self.sorted_map].iter().any(|of| of.as_deref() == Some(ty))
+    }
+
+    /// This place is about to be changed, which the error for an `m[k]` in it says.
+    pub(super) fn note_change(&mut self, place: &Expr) {
+        let mut e = place;
+
+        while let ExprKind::Field(base, _) | ExprKind::Index(base, _) = &e.kind {
+            if matches!(e.kind, ExprKind::Index(..)) {
+                self.changed_entries.insert(e.span.clone());
+            }
+
+            e = base;
+        }
+    }
+
+    /// Is there a method with this name that changes its value?
+    pub(super) fn can_change(&self, name: &str) -> bool {
+        let mut named = self.methods.values().flatten().filter(|(m, _)| m == name);
+        ["Vector", "Map", "String"].iter().any(|of| changes_builtin(of, name))
+            || named.any(|(_, id)| matches!(self.node_def(*id).receiver, Some(crate::ast::Receiver::RefMut)))
     }
 
     /// The type of an assignment target. `m[k]` is a place on a Map or a

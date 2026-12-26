@@ -1,0 +1,5 @@
+10: error[move-out-of-borrow]: `p` is borrowed here, so its value can't be moved
+16: error[move-out-of-borrow]: `p` is borrowed here, so its value can't be moved
+21: error[not-mutable]: `m` is a read-only borrow, so it can't be changed
+25: error[not-mutable]: `m` can't be changed
+29: error[move-out-of-borrow]: `p` is borrowed here, so its value can't be moved

@@ -364,6 +364,17 @@ fn a_value_behind_a_mut_borrow_can_be_replaced() {
     assert_eq!(help("q: &Queue", "move q.next"), "copy it with `.clone`");
 }
 
+/// A read of a map suggests `get`, and a change of a part of an entry `get_mut`.
+#[test]
+fn a_change_inside_a_map_suggests_get_mut() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/type-errors/map-entry-change.nz");
+    let (_, _, err) = nozomi(&["check", path]);
+    let hints: Vec<&str> = err.lines().filter_map(|l| l.trim().strip_prefix("= help: ")).collect();
+    let read = "write `m.get k`, which returns an Option, because the key may be missing";
+    let change = "write `if let Some x = m.get_mut k then …`, and change `x`: the key may be missing";
+    assert_eq!(hints, [change, change, change, change, change, change, change, read, read], "{err}");
+}
+
 /// A `mut` or a `&mut` doesn't help where the value is behind a plain `&`.
 #[test]
 fn fix_adds_no_mut_for_a_value_behind_a_shared_borrow() {
