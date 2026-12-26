@@ -409,16 +409,20 @@ impl<'a> Lowerer<'a> {
                 let v = self.borrow(recv);
                 return self.core_vector("capacity", vec![v], ty, span);
             }
-            "reserve" | "forget_items" | "append_own" | "fill_next" => {
+            "forget_items" | "append_own" | "fill_next" => {
                 let mut xs = vec![self.borrow_mut(recv)];
 
                 match name {
-                    "reserve" | "append_own" => xs.push(self.arg_as(&a(0), &usize_)),
+                    "append_own" => xs.push(self.arg_as(&a(0), &usize_)),
                     "fill_next" => xs.push(self.arg_as(&a(0), &t)),
                     _ => {}
                 }
 
                 return self.core_vector(name, xs, ty, span);
+            }
+            "grow" => {
+                let (v, more) = (self.borrow_mut(recv), self.arg_as(&a(0), &usize_));
+                return std("vector.grow", vec![v, more], Ty::Unit);
             }
             "append" => {
                 let (v, from) = (self.borrow_mut(recv), self.arg_as(&a(0), &vector(t).by_ref()));

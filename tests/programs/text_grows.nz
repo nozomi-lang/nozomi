@@ -1,0 +1,34 @@
+/// Adds to a text whose memory isn't its own, then to one that has some.
+let grown (start: &String) (end: char) (count: usize) : String =
+  let mut text = start.clone
+  for _ in 0..count
+    text.push end
+  text
+
+let main () =
+  for end in ['x', 'é', '日', '🌳']
+    let mut sizes = Vector.new
+    for count in 0..20
+      sizes.push (grown "" end count |> .len)
+    print "#{end}: #{sizes:?}"
+
+  for end in ['x', 'é', '日', '🌳']
+    let mut wrong: u32 = 0
+    for size in 0..70
+      let start = "a".repeat size
+      for count in 1..5
+        if grown start end count != "#{start}#{"#{end}".repeat count}" then wrong += 1
+    print "#{wrong} wrong"
+
+  let mut literal = "a literal"
+  let same = literal.clone
+  literal.push '!'
+  literal.push_str " and a longer text, which needs new memory once more"
+  literal.push_str same
+  print literal
+  print same
+
+  let mut long = "b"
+  long.push_str ("c".repeat 5000)
+  long.push '日'
+  print "#{long.len} #{long.ends_with "c日"}"

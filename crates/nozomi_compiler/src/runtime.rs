@@ -820,7 +820,7 @@ fn write_more(out: &mut String, size: usize, room: usize, write: impl FnOnce(&mu
     let start = out.len();
 
     if start + room > super::vector_capacity(&out.f_utf8) {
-        super::string_grow(out, room);
+        vector_grow(&mut out.f_utf8, room, "decimal");
     }
 
     // SAFETY: there is room for this many bytes after the text.
@@ -1074,6 +1074,27 @@ pub(super) fn lend<'a, T>(part: &Part<'a, T>) -> &'a Vector<T> {
 pub fn vector_append<T: Copy>(v: &mut Vector<T>, from: &Vector<T>, start: usize, end: usize, at: &str) {
     let items = from.get(start..end).unwrap_or_else(|| trap("these items aren't in the Vector", at));
     super::vector_append(v, items.as_ptr().cast_mut(), items.len())
+}
+/// Gives a text room for this many more bytes. A call that gets a borrow of the text
+/// would keep its length in memory, which makes a loop that adds to it slower.
+#[inline(always)]
+pub fn vector_grow(text: &mut Vector<u8>, more: usize, at: &str) {
+    let block = &mut text.f_block;
+    let (start, size) = grown(block.f_start.as_ptr(), block.f_size, text.f_count, more, at);
+    block.f_start = start_of(start);
+    block.f_size = size;
+}
+/// The size at least doubles, so adding a little at a time stays cheap. A size of 0 is
+/// that of a literal, whose memory isn't its own.
+#[cold]
+#[inline(never)]
+fn grown(start: *mut u8, size: usize, count: usize, more: usize, at: &str) -> (*mut u8, usize) {
+    let new = Num::add(count, more, at).max(size.max(count) * 2).max(16);
+    if size > 0 { return (resize(start, size, new), new) }
+    let own = alloc(new);
+    // SAFETY: the text has `count` bytes, and `own` has room for more.
+    unsafe { std::ptr::copy_nonoverlapping(start, own, count) };
+    (own, new)
 }
 pub fn vector_sort<T: Ord>(v: &mut Vector<T>) {
     if !sort_in_groups(v, T::cmp) {

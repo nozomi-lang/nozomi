@@ -596,3 +596,55 @@ let main () = print \"#{count 4 9 10:?}\"
     assert!(rust.contains("nz::Fits::add(*place"));
     assert!(rust.contains("nz::Num::add(*place"));
 }
+
+/// The code of one function, from its attributes to its end.
+fn function<'a>(rust: &'a str, name: &str) -> &'a str {
+    let functions = rust.split("mod nz {").next().unwrap().split("\n\n");
+    let mut named = functions.filter(|f| f.contains(&format!("fn {name}")));
+    named.next().unwrap_or_else(|| panic!("no `{name}` in\n{rust}"))
+}
+
+/// A loop that adds to a text keeps the length in a register if no call gets a
+/// borrow of the text. `nz::vector_grow` gives none away.
+#[test]
+fn a_text_grows_inside_of_the_loop() {
+    let rust = nozomi_compiler::build::to_rust("push.nz", "let main () = print \"hi\"").map_err(show).unwrap().source;
+
+    for name in ["string_push(", "string_push_wide("] {
+        let part = function(&rust, name);
+        assert!(part.trim_start().starts_with("#[inline(always)]\n"), "{part}");
+        assert!(part.contains("nz::vector_grow("), "{part}");
+    }
+}
+
+/// Where there is room for an item, its number can't overflow.
+#[test]
+fn filling_a_slot_needs_no_overflow_check() {
+    let rust = nozomi_compiler::build::to_rust("push.nz", "let main () = print \"hi\"").map_err(show).unwrap().source;
+    let fill = function(&rust, "vector_fill_next<");
+    assert!(fill.contains("nz::Fits::add(") && !fill.contains("nz::Num::add("), "{fill}");
+}
+
+/// Half of the calls of a tree end at once. Those are tests in the caller.
+#[test]
+fn a_call_that_may_end_at_once_is_tested_first() {
+    let source = include_str!("../../../benches/tree_in_vector.nz");
+    let rust = nozomi_compiler::build::to_rust("tree.nz", source).map_err(show).unwrap().source;
+
+    for (name, end) in [("grow_", "u32::MAX"), ("sum_", "0_u64")] {
+        let first = function(&rust, name);
+        assert!(first.trim_start().starts_with("#[inline(always)]\n"), "{first}");
+        assert!(first.contains(end) && first.contains("_rest("), "{first}");
+    }
+
+    let source = "
+let down (n: u32) : u32 = if n == 0 then 0 else 1 + down (n - 1)
+let once (n: u32) : u32 = if n == 0 then 0 else n * 2
+let slow (xs: &Vector<u32>) (n: usize) : u32 = if xs[n] == 0 then 0 else slow xs (n - 1)
+let main () = print \"#{down 3} #{once 3} #{slow [0, 1] 1}\"
+";
+    let rust = nozomi_compiler::build::to_rust("down.nz", source).map_err(show).unwrap().source;
+    assert!(rust.contains("fn down_") && function(&rust, "down_").contains("_rest("));
+    assert!(!function(&rust, "once_").contains("_rest("));
+    assert!(!function(&rust, "slow_").contains("_rest("));
+}

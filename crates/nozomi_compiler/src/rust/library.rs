@@ -440,12 +440,12 @@ impl Printer<'_> {
     fn shown_fn(&mut self, name: &str, docs: &[String], f: &ListedFn) {
         docs.iter().for_each(|line| put!(self, "{line}\n"));
         let name = rust_word(name);
-        let (names, typed, ret) = self.signature(f, |t| self.shown_ty(t));
+        let (names, typed, ret) = self.rust_signature(f, |t| self.shown_ty(t));
         self.shown_head(&format!("pub fn {name}"), &typed, &ret);
         put!(self, "    nozomi::from_rust::{name}({})\n}}\n", names.join(", "));
     }
     /// The names of the parameters, those with their types, and `-> u32`.
-    fn signature(&self, f: &ListedFn, ty: impl Fn(&RustTy) -> String) -> (Vec<String>, Vec<String>, String) {
+    fn rust_signature(&self, f: &ListedFn, ty: impl Fn(&RustTy) -> String) -> (Vec<String>, Vec<String>, String) {
         let params = self.params_from_rust(f);
         let typed = params.iter().map(|p| format!("{}: {}", p.name, self.passed(&p.is, &ty))).collect();
         let ret = self.crates.inside(&without_borrows(&f.ret));
@@ -469,11 +469,11 @@ impl Printer<'_> {
         let mut params = Vec::new();
         f.params.iter().map(|p| &p.1).chain([&f.ret]).for_each(|t| t.params(&mut params));
         let (bound, plain, name) = (crate::lower::trait_name(name), name, rust_word(name));
-        let (names, typed, ret) = self.signature(f, |t| self.shown_ty(t));
+        let (names, typed, ret) = self.rust_signature(f, |t| self.shown_ty(t));
         self.shown_head(&format!("pub fn {name}<{}: {bound}>", params[0]), &typed, &ret);
         put!(self, "    {}::{name}({})\n}}\n", params[0], names.join(", "));
 
-        let (_, typed, ret) = self.signature(f, |t| self.shown_ty(&with_self(t)));
+        let (_, typed, ret) = self.rust_signature(f, |t| self.shown_ty(&with_self(t)));
         let is_changing = |(_, t): &&(String, Ty)| matches!(t, Ty::RefMut(of) if matches!(**of, Ty::Fn(..)));
         let own = typed.iter().zip(&f.params).map(|(p, of)| {
             // A closure around a function that changes something calls it.

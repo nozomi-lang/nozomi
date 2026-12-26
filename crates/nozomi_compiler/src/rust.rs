@@ -18,6 +18,7 @@ use std::ops::Range;
 macro_rules! put { ($w:expr, $($t:tt)*) => { write!($w.out, $($t)*).unwrap() } }
 
 mod convert;
+mod early;
 mod library;
 mod lifetimes;
 mod order;
@@ -1018,27 +1019,64 @@ impl{args} nz::Show for {name}{args} {{
         self.generics = types.collect();
         generics.extend(self.generics.clone());
 
-        // As a call, every push reads and writes the length in memory, which
-        // makes a loop of them 2.5 times slower.
-        if f.name == "string_push" {
+        // As a call, every push reads and writes the length in memory. That makes a loop
+        // of them 2.5 times slower.
+        if matches!(f.name.as_str(), "string_push" | "string_push_wide") {
             self.out.push_str("#[inline(always)]\n");
         }
 
-        put!(self, "{}fn {}{}(", if f.is_async { "async " } else { "" }, f.name, angled(&generics));
+        // `expr` gives a Vector of borrows another type, for the whole body at once.
+        let early = early::find(f).filter(|_| !matches!(&f.ret, Ty::Vector(t) if self.program.holds(t)));
+
+        if let Some(early) = &early {
+            self.out.push_str("#[inline(always)]\n");
+            self.signature(f, "", &generics);
+            put!(self, "if ");
+            self.expr(early.test);
+            put!(self, " {{ return ");
+            self.expr(early.end);
+            let names: Vec<&str> = f.params.iter().map(|(n, _)| n.as_str()).collect();
+            put!(self, " }}\n{}_rest({})\n}}\n\n", f.name, names.join(", "));
+        }
+
+        self.signature(f, if early.is_some() { "_rest" } else { "" }, &generics);
+
+        for (n, t) in &f.params {
+            self.items_of(n, t);
+        }
+
+        match early.map(|early| early.rest) {
+            None => self.expr(&f.body),
+            Some(early::Rest::Else(x)) => self.expr(x),
+            Some(early::Rest::After(stmts, last)) => self.block(stmts, last),
+        }
+
+        put!(self, "\n}}\n\n");
+        self.map.push((start..self.out.len(), f.span.clone()));
+    }
+
+    fn signature(&mut self, f: &Function, end_of_name: &str, generics: &[String]) {
+        put!(self, "{}fn {}{end_of_name}{}(", if f.is_async { "async " } else { "" }, f.name, angled(generics));
 
         for (i, (n, t)) in f.params.iter().enumerate() {
             put!(self, "mut {n}: {}, ", self.param_type(f, i, t));
         }
 
         put!(self, ") -> {} {{\n", self.returned(f));
+    }
 
-        for (n, t) in &f.params {
-            self.items_of(n, t);
+    fn block(&mut self, stmts: &[Stmt], last: Option<&Expr>) {
+        put!(self, "{{\n");
+
+        for s in stmts {
+            self.stmt(s);
         }
 
-        self.expr(&f.body);
-        put!(self, "\n}}\n\n");
-        self.map.push((start..self.out.len(), f.span.clone()));
+        if let Some(x) = last {
+            self.expr(x);
+        }
+
+        put!(self, "\n}}");
     }
 
     fn main(&mut self, p: &Program) {
@@ -2389,19 +2427,7 @@ impl{args} nz::Show for {name}{args} {{
 
                 put!(self, "_ => unreachable!()\n}} }}");
             }
-            Kind::Block(stmts, tail) => {
-                put!(self, "{{\n");
-
-                for s in stmts {
-                    self.stmt(s);
-                }
-
-                if let Some(t) = tail {
-                    self.expr(t);
-                }
-
-                put!(self, "\n}}");
-            }
+            Kind::Block(stmts, last) => self.block(stmts, last.as_deref()),
             Kind::Return(x) => {
                 match &self.inline {
                     Some(label) => put!(self, "break {label} "),
@@ -2727,6 +2753,7 @@ impl{args} nz::Show for {name}{args} {{
                         | "vector.lent"
                         | "vector.lent_from"
                         | "vector.append"
+                        | "vector.grow"
                         | "lanes.load"
                         | "lanes.store"
                         | "lanes.from"

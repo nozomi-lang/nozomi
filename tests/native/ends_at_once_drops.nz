@@ -1,0 +1,14 @@
+/// What a call was given is dropped once, also when the call ends at once.
+struct Loud
+  name: String
+
+impl Drop for Loud
+  let drop &mut self = print "end of #{self.name}"
+
+let hold (n: u32) (first: Loud) (second: Loud) : u32 =
+  return 7 if n == 0
+  hold (n - 1) second first
+
+let main () =
+  print (hold 0 (Loud { name: "a" }) (Loud { name: "b" }))
+  print (hold 1 (Loud { name: "one" }) (Loud { name: "two" }))

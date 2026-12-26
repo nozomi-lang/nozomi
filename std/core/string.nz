@@ -17,29 +17,23 @@ impl String
   let is_empty &self = self.utf8.is_empty
   let bytes &self : &Vector<u8> = &self.utf8
 
-  /// Moves to new memory with room for this many more bytes. The size at least
-  /// doubles, so adding a little at a time stays cheap.
-  let grow &mut self (more: usize) =
-    if self.utf8.capacity > 0 then return self.utf8.reserve more
-    let mut grown = Self.with_capacity ((self.len + more).max (self.len * 2) |> .max 16)
-    grown.utf8.append self.utf8 0 self.len
-    self = grown
-
   let push_str &mut self (text: &Self) = self.push_part text 0 text.len
 
   let push &mut self (c: char) =
     let code = u32.from c
-    let room = if code < 0x80 then 1 else 4
-    if self.len + room > self.utf8.capacity then self.grow room
 
-    // SAFETY: there is room.
-    unsafe
-      if code < 0x80 then self.utf8.fill_next (u8.truncate_from code) else self.push_wide code
+    if code < 0x80 then
+      if self.len >= self.utf8.capacity then self.utf8.grow 1
+      // SAFETY: there is room.
+      unsafe self.utf8.fill_next (u8.truncate_from code)
+    else
+      self.push_wide code
 
-  /// Adds a character of 2 to 4 bytes. The caller checks that there is room.
-  unsafe let push_wide &mut self (code: u32) =
+  /// Adds a character of 2 to 4 bytes.
+  let push_wide &mut self (code: u32) =
     // The low 6 bits, after the bits that mark a later byte.
     let later (bits: u32) = u8.truncate_from (bits && 0x3f) || 0x80
+    if self.len + 4 > self.utf8.capacity then self.utf8.grow 4
 
     // SAFETY: there is room for all 4.
     unsafe
@@ -391,7 +385,7 @@ impl String
 
   let push_part &mut self (text: &Self) (start: usize) (end: usize) =
     let size = end - start
-    if self.len + size > self.utf8.capacity then self.grow size
+    if self.len + size > self.utf8.capacity then self.utf8.grow size
     self.utf8.append text.utf8 start end
 
   let repeat &self (count: usize) =

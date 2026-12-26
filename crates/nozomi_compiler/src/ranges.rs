@@ -277,7 +277,8 @@ impl Prover<'_> {
                 let x = self.value(&mut xs[0], st);
                 x.filter(|x| *name == "int.from" || any.is_some_and(|any| within(*x, any)))
             }
-            Kind::Std("assert", xs) => {
+            // What an `unsafe` function needs is true: its callers vouch for it.
+            Kind::Std("assert" | "debug_check", xs) => {
                 self.value(&mut xs[0], st);
                 self.learn(&mut xs[0], true, st);
                 None

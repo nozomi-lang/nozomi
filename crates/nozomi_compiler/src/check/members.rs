@@ -689,7 +689,7 @@ impl<'a> Checker<'a> {
 
         Some(match name {
             "capacity" => "Vector<T> -> usize",
-            "reserve" => "Vector<T> -> usize -> ()",
+            "grow" => "Vector<u8> -> usize -> ()",
             "append" => "Vector<T> -> Vector<T> -> usize -> usize -> ()",
             "append_own" => "Vector<T> -> usize -> ()",
             "fill_next" => "Vector<T> -> T -> ()",

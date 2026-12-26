@@ -19,12 +19,7 @@ impl Vector<T>
 
   let push &mut self item =
     if self.count == self.block.len then self.block.resize (next_size self.count (self.count + 1))
-    // SAFETY: there is room.
-    unsafe self.fill_next item
-
-  /// Adds an item. The caller checks that there is room.
-  unsafe let fill_next &mut self item =
-    // SAFETY: the first slot after the items is empty.
+    // SAFETY: there is room, and the first slot after the items is empty.
     unsafe self.block.write self.count item
     self.count += 1
 
@@ -148,6 +143,14 @@ impl<T: Copy> Vector<T>
     // SAFETY: the items are there, and so is room for as many after them.
     unsafe self.block.shift 0 self.count more
     self.count += more
+
+  /// Adds an item. The caller checks that there is room.
+  unsafe let fill_next &mut self item =
+    let at = self.count
+    Intrinsics.debug_check (at < self.block.len)
+    // SAFETY: the first slot after the items is empty.
+    unsafe self.block.write at item
+    self.count = at + 1
 
   /// Items that are `Copy` need no destructor.
   let forget_items &mut self =

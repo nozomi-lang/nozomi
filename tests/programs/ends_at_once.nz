@@ -1,0 +1,63 @@
+/// Functions that call themselves and may end at once, in each way to write it.
+struct Node
+  key: u32
+  left: usize
+  right: usize
+
+let fill (nodes: &mut Vector<Node>) (depth: u32) : usize =
+  if depth == 0 then usize.MAX else
+    let left = fill (&mut nodes) (depth - 1)
+    let right = fill (&mut nodes) (depth - 1)
+    nodes.push (Node { key: depth, left, right })
+    nodes.len - 1
+
+let sum (nodes: &Vector<Node>) (at: usize) : u64 =
+  return 0 if at == usize.MAX
+  let node = &nodes[at]
+  (u64.from node.key) + sum nodes node.left + sum nodes node.right
+
+let is_even (n: u32) : bool =
+  return true if n == 0
+  return false if n == 1
+  is_even (n - 2)
+
+/// What it was given comes back, or goes on.
+let count_down (n: u32) (done: Vector<u32>) : Vector<u32> =
+  return done if n == 0
+  let mut more = done
+  more.push n
+  count_down (n - 1) more
+
+let name_of (n: u32) (name: String) : String =
+  if n == 0 || n > 9 && n < 12 then name else name_of (n - 1) "#{name}#{n}"
+
+let clear_all (texts: &mut Vector<String>) (n: usize) =
+  return () if n == 0
+  texts[n - 1] = "-"
+  clear_all (&mut texts) (n - 1)
+
+let largest (xs: &Vector<u32>) (best: &u32) (n: usize) : &u32 =
+  return best if n == 0
+  let x = &xs[n - 1]
+  largest xs (if x > best then x else best) (n - 1)
+
+let times<T: Clone> (x: &T) (n: usize) (all: &mut Vector<T>) =
+  return () if n == 0
+  all.push x.clone
+  times x (n - 1) (&mut all)
+
+let main () =
+  let mut nodes = []
+  let root = fill (&mut nodes) 5
+  print "#{nodes.len} #{sum nodes root} #{sum nodes usize.MAX}"
+  print "#{is_even 10} #{is_even 7} #{is_even 0}"
+  print "#{count_down 3 [9]:?} #{count_down 0 []:?}"
+  print "#{name_of 3 "n"} #{name_of 0 "none"} #{name_of 13 "x"}"
+  let mut texts = ["a", "b", "c"]
+  clear_all (&mut texts) 2
+  print "#{texts:?}"
+  let xs: Vector<u32> = [3, 8, 5]
+  print "#{largest xs &xs[0] 3} #{largest xs &xs[2] 0}"
+  let mut all = []
+  times "ho" 3 (&mut all)
+  print "#{all:?}"
