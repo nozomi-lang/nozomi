@@ -144,6 +144,8 @@ pub struct Program {
     /// The same for tests, which are there instead of a `main`.
     pub tests: Vec<String>,
     pub args: Vec<MainArg>,
+    /// The functions that a crate for Rust code has, as its `.nzi` lists them.
+    pub listed: Vec<ListedFn>,
     /// The types of Rust crates it uses, and those crates.
     pub rust_types: Vec<Ty>,
     /// The names of Rust types that hold a borrow: `Rust.regex.Match`.
@@ -308,6 +310,16 @@ pub struct DynMethod {
     /// `self` is the first.
     pub params: Vec<Ty>,
     pub ret: Ty,
+}
+
+#[derive(Debug, Clone)]
+pub struct ListedFn {
+    pub core: String,
+    /// The name of each parameter, or none if it is a pattern.
+    pub params: Vec<(String, Ty)>,
+    pub ret: Ty,
+    /// Its line in the `.nzi`.
+    pub span: Span,
 }
 
 #[derive(Debug, Clone)]

@@ -1,0 +1,413 @@
+//! A crate for Rust code, in two files. `lib.rs` has what others see: the
+//! functions and types that the `.nzi` lists, with Rust's own text and lists.
+//! `nozomi.rs` has the translated program, and a function `from_rust::total` for
+//! each `total` of `lib.rs` that converts what goes in and what comes out.
+
+use super::*;
+use crate::rust_crates::Derives;
+
+/// What the `.nzi` lists, in its order. `docs` are whole lines: `/// Adds tax.`
+pub enum Export {
+    /// Its name in the program, and whether it was a `distinct`: then it is a tuple
+    /// struct in Rust.
+    Type { name: String, is_distinct: bool },
+    /// The number of the function in `Program::listed`.
+    Fn { name: String, docs: Vec<String>, number: usize },
+}
+
+/// Clippy and `rustfmt` are for people, and a warning here would help nobody. `cargo fmt`
+/// would also change what `--check` compares.
+const LINTS: &str = "\
+#![cfg_attr(rustfmt, rustfmt::skip)]
+#![allow(warnings, clippy::all, clippy::pedantic, clippy::nursery, clippy::restriction, clippy::cargo)]
+";
+/// From this on, a function has a line for each parameter.
+const WIDTH: usize = 100;
+
+/// `head` is what both files start with. The span is where the program uses SIMD types.
+pub fn print_crate<'a>(
+    p: &'a Program,
+    sources: &'a crate::link::Sources,
+    copied: &'a HashSet<Span>,
+    (head, docs): (&str, &[String]),
+    exports: &[Export],
+) -> (Output, Option<Span>) {
+    let types = exports.iter().filter_map(|e| match e {
+        Export::Type { name, is_distinct } => Some((name.clone(), *is_distinct)),
+        Export::Fn { .. } => None,
+    });
+    let types: Vec<_> = types.collect();
+    let mut w = Printer::new(p, sources, copied);
+    w.root = "crate::nozomi";
+    w.shown_types = types.iter().cloned().collect();
+    put!(w, "{head}\n");
+    docs.iter().for_each(|line| put!(w, "{}\n", line.replacen("///", "//!", 1)));
+    put!(w, "{}{LINTS}#![allow(rustdoc::all)]\n\n", if docs.is_empty() { "" } else { "\n" });
+    put!(w, "mod nozomi;\n");
+
+    for e in exports {
+        w.out.push('\n');
+
+        match e {
+            Export::Type { name, .. } => w.shown_type(w.types[&Ty::Named(name.clone(), vec![])]),
+            Export::Fn { name, docs, number } => w.shown_fn(name, docs, &p.listed[*number]),
+        }
+    }
+
+    let second = w.out.len();
+    put!(w, "{head}\n{LINTS}\n");
+    put!(w, "#[cfg(not(target_pointer_width = \"64\"))]\n");
+    put!(w, "compile_error!(\"code from Nozomi needs a computer with 64 bits\");\n\n");
+    put!(w, "pub mod from_rust {{\n    use super::*;\n");
+
+    for e in exports {
+        if let Export::Fn { name, number, .. } = e {
+            w.from_rust(name, &p.listed[*number]);
+        }
+    }
+
+    put!(w, "}}\n\n");
+    let simd = w.code();
+    w.runtime(&[LIBRARY], simd.is_some());
+    (w.output(vec![("lib.rs", 0), ("nozomi.rs", second)], simd.is_some()), simd)
+}
+
+/// How a parameter comes from Rust.
+struct Param {
+    name: String,
+    /// Its type in Rust.
+    is: Passed,
+    /// What `let mut name = …` makes of it, if that is another value.
+    made: Option<String>,
+    /// How it goes on to Nozomi.
+    given: String,
+}
+
+/// The type of a parameter.
+enum Passed {
+    Value(RustTy),
+    /// `impl Fn(&str) -> bool + Sync`
+    Function {
+        name: &'static str,
+        params: Vec<RustTy>,
+        ret: RustTy,
+        end: &'static str,
+    },
+}
+
+impl Printer<'_> {
+    pub(super) fn is_shown(&self, t: &Ty) -> bool {
+        matches!(t, Ty::Named(n, _) if self.shown_types.contains_key(n))
+    }
+    /// What Rust calls a field: `0` for the only one of a `distinct` type.
+    pub(super) fn field_in_rust(&self, of: &Ty, name: &str) -> String {
+        match of {
+            Ty::Named(n, _) if self.shown_types.get(n) == Some(&true) => "0".into(),
+            _ => rust_word(name),
+        }
+    }
+
+    // ------------------------------------------------------------- lib.rs
+
+    fn shown_type(&mut self, t: &TypeDef) {
+        let Ty::Named(n, _) = &t.ty else { return };
+        let derives = &self.crates.derives[n];
+        let start = self.out.len();
+        let is_doc = |text: &str| text.starts_with("///");
+        self.attributes_of(derives, "", "", is_doc);
+        let own = OWN_TRAITS.iter().filter(|tr| self.has_trait(&t.ty, tr, &mut Vec::new())).map(|tr| tr.to_string());
+        let all: Vec<String> = own.chain(derives.paths.iter().map(|p| p[2..].to_string())).collect();
+        put!(self, "#[derive({})]\n", all.join(", "));
+        // They belong to a derive, which has to come first.
+        self.attributes_of(derives, "", "", |text| !is_doc(text));
+        let name = rust_word(crate::link::short_name(n));
+
+        match &t.kind {
+            TypeKind::Struct(fields) if self.shown_types[n] => {
+                put!(self, "pub struct {name}(pub {});\n", self.shown_field(&fields[0]));
+            }
+            TypeKind::Struct(fields) => {
+                put!(self, "pub struct {name} {{\n");
+
+                for f in fields {
+                    self.attributes_of(derives, &f.name, "    ", |_| true);
+                    put!(self, "    pub {}: {},\n", rust_word(&f.name), self.shown_field(f));
+                }
+
+                put!(self, "}}\n");
+            }
+            TypeKind::Enum(variants) => {
+                put!(self, "pub enum {name} {{\n");
+
+                for v in variants {
+                    self.attributes_of(derives, &v.name, "    ", |_| true);
+                    put!(self, "    {}", rust_word(&v.name));
+
+                    if v.record {
+                        put!(self, " {{\n");
+
+                        for f in &v.fields {
+                            self.attributes_of(derives, &format!("{}.{}", v.name, f.name), "        ", |_| true);
+                            put!(self, "        {}: {},\n", rust_word(&f.name), self.shown_field(f));
+                        }
+
+                        put!(self, "    }}");
+                    } else if !v.fields.is_empty() {
+                        let types: Vec<String> = v.fields.iter().map(|f| self.shown_field(f)).collect();
+                        put!(self, "({})", types.join(", "));
+                    }
+
+                    put!(self, ",\n");
+                }
+
+                put!(self, "}}\n");
+            }
+        }
+
+        self.map.push((start..self.out.len(), derives.span.clone()));
+    }
+    /// The comments and attributes above a type, or above a `member` of it.
+    fn attributes_of(&mut self, derives: &Derives, member: &str, indent: &str, wanted: impl Fn(&str) -> bool) {
+        for (text, span) in derives.attributes.get(member).into_iter().flatten().filter(|a| wanted(&a.0)) {
+            let start = self.out.len();
+            put!(self, "{indent}{text}\n");
+            self.map.push((start..self.out.len(), span.clone()));
+            self.attributes.push(span.clone());
+        }
+    }
+    fn shown_field(&self, f: &Field) -> String {
+        let boxed = |t: &RustTy| format!("{}<{}>", self.known("Box", "::std::boxed::Box"), self.shown_ty(t));
+
+        match self.crates.inside(&f.ty) {
+            RustTy::Option(t) if f.boxed => format!("{}<{}>", self.known("Option", "::std::option::Option"), boxed(&t)),
+            t if f.boxed => boxed(&t),
+            t => self.shown_ty(&t),
+        }
+    }
+    /// A name that every Rust file knows, unless the crate has a type of that name.
+    fn known(&self, name: &str, path: &str) -> String {
+        let is_taken = self.shown_types.keys().any(|n| crate::link::short_name(n) == name);
+        if is_taken {
+            path.into()
+        } else {
+            name.into()
+        }
+    }
+    /// A type as a person would write it: `Option<Vec<Item>>`.
+    fn shown_ty(&self, t: &RustTy) -> String {
+        let one = |t: &RustTy| self.shown_ty(t);
+
+        match t {
+            RustTy::Text(crate::rust_crates::Text::String) => self.known("String", "::std::string::String"),
+            RustTy::Vec(t) => format!("{}<{}>", self.known("Vec", "::std::vec::Vec"), one(t)),
+            RustTy::Option(t) => format!("{}<{}>", self.known("Option", "::std::option::Option"), one(t)),
+            RustTy::Result(a, b) => {
+                format!("{}<{}, {}>", self.known("Result", "::std::result::Result"), one(a), one(b))
+            }
+            RustTy::Tuple(ts) if ts.len() > 1 => format!("({})", ts.iter().map(one).collect::<Vec<_>>().join(", ")),
+            RustTy::Slice(t) => format!("[{}]", one(t)),
+            RustTy::Ref(true, t) => format!("&mut {}", one(t)),
+            RustTy::Ref(false, t) => format!("&{}", one(t)),
+            RustTy::Twin(Ty::Named(n, _)) => rust_word(crate::link::short_name(n)),
+            RustTy::Named(n, args) if !args.is_empty() => {
+                let path = self.crates.types[n].path.trim_start_matches("::");
+                format!("{path}{}", angled(&args.iter().map(one).collect::<Vec<_>>()))
+            }
+            t => self.rust_ty(t).trim_start_matches("::").to_string(),
+        }
+    }
+    /// Does the Rust type for this one have a trait that `derive` knows?
+    fn has_trait(&self, t: &Ty, tr: &str, seen: &mut Vec<Ty>) -> bool {
+        let mut all = |ts: &[&Ty]| ts.iter().all(|t| self.has_trait(t, tr, seen));
+
+        match t {
+            Ty::Float(_) => !matches!(tr, "Eq" | "Ord" | "Hash"),
+            Ty::Str => tr != "Copy",
+            Ty::Vector(t) => tr != "Copy" && (tr == "Default" || all(&[&**t])),
+            Ty::Option(t) => tr == "Default" || all(&[&**t]),
+            Ty::Result(a, b) => tr != "Default" && all(&[&**a, &**b]),
+            Ty::Tuple(ts) => all(&ts.iter().collect::<Vec<_>>()),
+            Ty::Named(n, args) if n.starts_with("Rust.") => match (tr, self.crates.types.get(n)) {
+                // Nozomi asked for the others when it checked the type around this one.
+                ("Debug", Some(of)) => of.debug && all(&args.iter().collect::<Vec<_>>()),
+                ("Clone", Some(of)) => of.clone,
+                _ => true,
+            },
+            Ty::Named(..) if seen.contains(t) => true,
+            Ty::Named(..) => {
+                seen.push(t.clone());
+                let Some(def) = self.types.get(t) else { return false };
+                let derives = |tr: &str| def.deriving.iter().any(|d| d == tr);
+                let has_it = match tr {
+                    "Debug" => true,
+                    "Clone" => def.cloneable,
+                    "Copy" => def.copy,
+                    "PartialEq" | "Eq" => derives("Eq") && def.eq.is_none(),
+                    "PartialOrd" | "Ord" => derives("Ord") && def.cmp.is_none(),
+                    tr => derives(tr),
+                };
+                let mut fields = match &def.kind {
+                    TypeKind::Struct(fields) => fields.iter().collect::<Vec<_>>(),
+                    TypeKind::Enum(variants) => variants.iter().flat_map(|v| &v.fields).collect(),
+                }
+                .into_iter();
+                has_it && fields.all(|f| self.has_trait(&f.ty, tr, seen))
+            }
+            _ => true,
+        }
+    }
+    fn shown_fn(&mut self, name: &str, docs: &[String], f: &ListedFn) {
+        docs.iter().for_each(|line| put!(self, "{line}\n"));
+        let params = self.params_from_rust(f);
+        let (names, types): (Vec<_>, Vec<_>) =
+            params.iter().map(|p| (p.name.as_str(), self.passed(&p.is, |t| self.shown_ty(t)))).unzip();
+        let typed: Vec<String> = names.iter().zip(types).map(|(n, t)| format!("{n}: {t}")).collect();
+        let ret = self.crates.inside(&without_borrows(&f.ret));
+        let ret = if ret == RustTy::Unit { String::new() } else { format!(" -> {}", self.shown_ty(&ret)) };
+        let name = rust_word(name);
+        let line = format!("pub fn {name}({}){ret} {{", typed.join(", "));
+
+        if line.len() <= WIDTH {
+            put!(self, "{line}\n");
+        } else {
+            put!(self, "pub fn {name}(\n");
+            typed.iter().for_each(|p| put!(self, "    {p},\n"));
+            put!(self, "){ret} {{\n");
+        }
+
+        put!(self, "    nozomi::from_rust::{name}({})\n}}\n", names.join(", "));
+    }
+    fn passed(&self, is: &Passed, ty: impl Fn(&RustTy) -> String) -> String {
+        match is {
+            Passed::Value(t) => ty(t),
+            Passed::Function { name, params, ret, end } => {
+                let params: Vec<String> = params.iter().map(&ty).collect();
+                let ret = if *ret == RustTy::Unit { String::new() } else { format!(" -> {}", ty(ret)) };
+                format!("impl {name}({}){ret}{end}", params.join(", "))
+            }
+        }
+    }
+
+    // ------------------------------------------------------------- nozomi.rs
+
+    fn from_rust(&mut self, name: &str, f: &ListedFn) {
+        let params = self.params_from_rust(f);
+        let typed: Vec<String> =
+            params.iter().map(|p| format!("{}: {}", p.name, self.passed(&p.is, |t| self.rust_ty(t)))).collect();
+        let ret = self.crates.inside(&without_borrows(&f.ret));
+        let result = match self.program.holds(&f.ret) {
+            true => self.lend("(&result)", &ret, &f.ret),
+            false => self.give("result", &ret),
+        };
+        put!(
+            self,
+            "\n    #[inline]\n    pub fn {}({}) -> {} {{\n",
+            rust_word(name),
+            typed.join(", "),
+            self.rust_ty(&ret)
+        );
+
+        for p in &params {
+            if let Some(made) = &p.made {
+                put!(self, "        let mut {} = {made};\n", p.name);
+            }
+        }
+
+        let given: Vec<&str> = params.iter().map(|p| p.given.as_str()).collect();
+        put!(self, "        let result = super::{}({});\n", f.core, given.join(", "));
+        put!(self, "        let result = {result};\n        result\n    }}\n");
+    }
+    fn params_from_rust(&self, f: &ListedFn) -> Vec<Param> {
+        let mut names: Vec<String> = Vec::new();
+
+        for (i, (name, _)) in f.params.iter().enumerate() {
+            // `result` is a variable of `from_rust`, and Rust can't write the other three.
+            let is_free = !["", "result", "self", "super", "crate"].contains(&name.as_str()) && !names.contains(name);
+            names.push(if is_free { name.clone() } else { format!("{name}_{}", i + 1).trim_start_matches('_').into() });
+        }
+
+        // A pattern has no name.
+        let names = names.iter().map(|n| {
+            if n.starts_with(|c: char| c.is_ascii_digit()) {
+                format!("value_{n}")
+            } else {
+                rust_word(n)
+            }
+        });
+        names.zip(&f.params).map(|(name, (_, t))| self.param_from_rust(name, t)).collect()
+    }
+    fn param_from_rust(&self, name: String, t: &Ty) -> Param {
+        let (is, made, given) = match t {
+            Ty::Ref(of) | Ty::RefMut(of) if matches!(**of, Ty::Fn(..)) => {
+                let Ty::Fn(params, ret) = &**of else { unreachable!("matched just now") };
+                let params: Vec<RustTy> = params.iter().map(|t| self.crates.inside(t)).collect();
+                let ret = self.crates.inside(ret);
+                let changes = matches!(t, Ty::RefMut(_));
+                let made = self.take(&name, &RustTy::Fn(params.clone(), ret.clone().boxed(), changes));
+                let (how, end) = if changes { ("FnMut", "") } else { ("Fn", " + Sync") };
+                // Nozomi may have it as a function that changes something, also if Rust's doesn't.
+                (Passed::Function { name: how, params, ret, end }, Some(made), format!("&mut {name}"))
+            }
+            Ty::Ref(of) => {
+                let is = self.crates.inside(t);
+                let made = match &**of {
+                    Ty::Str => Some(format!("nz::lend_text({name})")),
+                    Ty::Vector(item) => {
+                        let item = self.crates.inside(item);
+                        Some(match self.is_same(&item) {
+                            true => format!("nz::lend_list({name})"),
+                            false => self.take(&format!("{name}.iter().cloned()"), &RustTy::Iter(item.boxed())),
+                        })
+                    }
+                    of => {
+                        let of = self.crates.inside(of);
+                        (!self.is_same(&of)).then(|| self.take(&format!("{name}.clone()"), &of))
+                    }
+                };
+                let given = if made.is_some() { format!("&{name}") } else { name.clone() };
+                (Passed::Value(is), made, given)
+            }
+            Ty::RefMut(of) => {
+                let own = self.crates.inside(of);
+                let is = Passed::Value(RustTy::Ref(true, own.clone().boxed()));
+
+                if self.is_same(&own) {
+                    (is, None, name.clone())
+                } else {
+                    // Also when the function stops halfway, what it changed goes back.
+                    let value = match **of {
+                        Ty::Str | Ty::Vector(_) => format!("::std::mem::take({name})"),
+                        _ => format!("{name}.clone()"),
+                    };
+                    let (value, back) = (self.take(&value, &own), self.give("x", &own));
+                    let made = format!("{{ let own = {value}; nz::PutBack::new(own, {name}, |x| {back}) }}");
+                    (is, Some(made), format!("{name}.value()"))
+                }
+            }
+            t => {
+                let is = self.crates.inside(t);
+                let made = self.take(&name, &is);
+                let made = (made != name).then_some(made);
+                (Passed::Value(is), made, name.clone())
+            }
+        };
+        Param { name, is, made, given }
+    }
+}
+
+/// In the order that people write them.
+const OWN_TRAITS: [&str; 9] = ["Debug", "Clone", "Copy", "PartialEq", "Eq", "PartialOrd", "Ord", "Hash", "Default"];
+
+/// What Rust gets for a result that borrows.
+fn without_borrows(t: &Ty) -> Ty {
+    let one = |t: &Ty| Box::new(without_borrows(t));
+
+    match t {
+        Ty::Ref(t) => without_borrows(t),
+        Ty::Vector(t) => Ty::Vector(one(t)),
+        Ty::Option(t) => Ty::Option(one(t)),
+        Ty::Result(a, b) => Ty::Result(one(a), one(b)),
+        Ty::Tuple(ts) => Ty::Tuple(ts.iter().map(without_borrows).collect()),
+        t => t.clone(),
+    }
+}

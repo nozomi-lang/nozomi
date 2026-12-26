@@ -1,0 +1,5 @@
+[package]
+name = "stops"
+
+[rust]
+touchy = { path = "touchy" }

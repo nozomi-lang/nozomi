@@ -485,7 +485,7 @@ impl Printer<'_> {
     }
 
     /// A Rust value that borrows from the Nozomi value `x` points to, which is a `from`.
-    fn lend(&self, x: &str, t: &RustTy, from: &Ty) -> String {
+    pub(super) fn lend(&self, x: &str, t: &RustTy, from: &Ty) -> String {
         // An item of a `Vector<&String>`
         if let Ty::Ref(to) = from {
             return self.lend(&format!("(*{x})"), t, to);
@@ -700,13 +700,19 @@ impl Printer<'_> {
 
     fn twin_path(&self, t: &Ty) -> String {
         let Ty::Named(n, _) = t else { unreachable!("only a type with a name has a derive") };
-        format!("crate::rust_{}::{}", self.names[t], crate::link::short_name(n))
+        let short = crate::link::short_name(n);
+
+        if self.is_shown(t) {
+            return format!("crate::{}", rust_word(short));
+        }
+
+        format!("{}::rust_{}::{short}", self.root, self.names[t])
     }
     /// The Rust type that has the derives of `t`, and the way there and back.
     pub(super) fn twin(&mut self, t: &TypeDef) {
         let Ty::Named(n, _) = &t.ty else { return };
         let Some(derives) = self.crates.derives.get(n).filter(|_| self.program.twins.contains(&t.ty)) else { return };
-        let start = self.out.len();
+        let (start, parts, found) = (self.out.len(), self.map.len(), self.attributes.len());
         let (name, twin, short) = (self.names[&t.ty].clone(), self.twin_path(&t.ty), crate::link::short_name(n));
         let paths = derives.paths.iter().map(|p| p.as_str());
         let paths: Vec<&str> = paths.chain(t.cloneable.then_some("Clone")).collect();
@@ -723,33 +729,30 @@ impl Printer<'_> {
         attributes(self, "");
         put!(self, "    pub ");
         // The parts of a value, their names in Rust, and what is in them. In
-        // Rust, each field that needs a box has its own.
-        let given = |s: &Self, f: &Field, x: &str| {
-            let x = s.give(x, &s.crates.inside(&f.ty));
-
-            if f.boxed {
-                format!("Box::new({x})")
-            } else {
-                x
-            }
+        // Rust, each field that needs a box has its own: `Option<Box<Node>>`.
+        let given = |s: &Self, f: &Field, x: &str| match s.crates.inside(&f.ty) {
+            RustTy::Option(t) if f.boxed => format!("{x}.map(|x| Box::new({}))", s.give("x", &t)),
+            t if f.boxed => format!("Box::new({})", s.give(x, &t)),
+            t => s.give(x, &t),
         };
-        let taken = |s: &Self, f: &Field, x: &str| {
-            let x = if f.boxed { format!("(*{x})") } else { x.to_string() };
-            s.take(&x, &s.crates.inside(&f.ty))
+        let taken = |s: &Self, f: &Field, x: &str| match s.crates.inside(&f.ty) {
+            RustTy::Option(t) if f.boxed => format!("{x}.map(|x| {})", s.take("(*x)", &t)),
+            t if f.boxed => s.take(&format!("(*{x})"), &t),
+            t => s.take(x, &t),
         };
         let ty = |s: &Self, f: &Field| {
-            let mut ty = s.rust_ty(&s.crates.inside(&f.ty));
+            let mut ty = match s.crates.inside(&f.ty) {
+                RustTy::Option(t) if f.boxed => format!("Option<Box<{}>>", s.rust_ty(&t)),
+                t if f.boxed => format!("Box<{}>", s.rust_ty(&t)),
+                t => s.rust_ty(&t),
+            };
 
             if short != "Vec" {
                 // `clap` knows a list by how its type is written.
                 ty = ty.replace("::std::vec::Vec<", "Vec<");
             }
 
-            if f.boxed {
-                format!("Box<{ty}>")
-            } else {
-                ty
-            }
+            ty
         };
         let (mut there, mut back) = (String::new(), String::new());
 
@@ -758,7 +761,7 @@ impl Printer<'_> {
                 put!(self, "struct {short} {{ ");
 
                 for f in fields {
-                    let (own, rust) = (&f.name, rust_word(&f.name));
+                    let (own, rust) = (&f.name, self.field_in_rust(&t.ty, &f.name));
                     attributes(self, own);
                     put!(self, "pub {rust}: {}, ", ty(self, f));
                     there += &format!("{rust}: {}, ", given(self, f, &format!("x.{}", self.field_path(&t.ty, own))));
@@ -832,7 +835,16 @@ impl Printer<'_> {
             }
         }
 
-        put!(self, "}}\n}}\nfn to_rust_{name}(x: {name}) -> {twin} {{ {there} }}\n");
+        put!(self, "}}\n}}\n");
+
+        // `lib.rs` has the type.
+        if self.is_shown(&t.ty) {
+            self.out.truncate(start);
+            self.map.truncate(parts);
+            self.attributes.truncate(found);
+        }
+
+        put!(self, "fn to_rust_{name}(x: {name}) -> {twin} {{ {there} }}\n");
         put!(self, "fn from_rust_{name}(x: {twin}) -> {name} {{ {back} }}\n\n");
         self.map.push((start..self.out.len(), derives.span.clone()));
     }
@@ -845,7 +857,7 @@ impl Printer<'_> {
         self.take("x", t) == "x"
     }
     /// Is a value of this type the same in Rust and in Nozomi?
-    fn is_same(&self, t: &RustTy) -> bool {
+    pub(super) fn is_same(&self, t: &RustTy) -> bool {
         t.is_same()
             && !t.any(
                 &|t| matches!(t, RustTy::Tuple(ts) if self.is_last_first(&ts.iter().map(owned).collect::<Vec<_>>())),

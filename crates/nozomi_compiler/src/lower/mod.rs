@@ -23,6 +23,7 @@ mod expressions;
 mod functions;
 mod library;
 mod lints;
+mod listed;
 mod ownership;
 mod parts;
 mod patterns;
@@ -41,6 +42,7 @@ use crate::fix::{Applies, Fix};
 use crate::lanes::lanes;
 use crate::rust_crates::{Crates, RustTy, NEG, NOT};
 use futures::number;
+pub use listed::Listed;
 use nozomi_syntax::parser::{is_made_up, SELECT};
 use parts::copied;
 use patterns::{alternatives, is_looked_at};
@@ -222,18 +224,28 @@ pub fn lower_all<'a>(file: &'a ast::File, typed: Typed<'a>, crates: &'a Crates) 
     lower_from(file, typed, crates, What::All)
 }
 
-#[derive(PartialEq)]
-enum What {
+/// What a crate for Rust code has in it.
+pub fn lower_listed<'a>(
+    file: &'a ast::File,
+    typed: Typed<'a>,
+    crates: &'a Crates,
+    listed: &Listed,
+) -> Result<Program, Vec<CheckError>> {
+    lower_from(file, typed, crates, What::Listed(listed))
+}
+
+enum What<'l> {
     Main,
     Tests,
     All,
+    Listed(&'l Listed),
 }
 
 fn lower_from<'a>(
     file: &'a ast::File,
     typed: Typed<'a>,
     crates: &'a Crates,
-    what: What,
+    what: What<'_>,
 ) -> Result<Program, Vec<CheckError>> {
     let mut l = Lowerer {
         library: &file.library,
@@ -302,19 +314,27 @@ fn lower_from<'a>(
         return Err(l.errors);
     }
 
-    if main.is_none() && what == What::Main {
+    if main.is_none() && matches!(what, What::Main) {
         l.error("no-main", &(0..0), "there is no `main` to build");
         return Err(l.errors);
     }
 
-    let roots = if what == What::All { l.roots(file) } else { Vec::new() };
+    let roots = if let What::All = what { l.roots(file) } else { Vec::new() };
     let is_test = |def: &&FnDef| file.tests.iter().any(|t| t.name == def.name);
     let functions = file.items.iter().filter_map(|i| if let ast::Stmt::Fns { fns, .. } = i { Some(fns) } else { None });
-    let mut tests: Vec<&FnDef> = functions.flatten().filter(is_test).collect();
+    let functions: Vec<&FnDef> = functions.flatten().collect();
+    let mut tests: Vec<&FnDef> = functions.iter().copied().filter(is_test).collect();
 
-    match what {
-        What::Tests => main = None,
-        _ => tests.clear(),
+    if !matches!(what, What::Tests) {
+        tests.clear();
+    }
+
+    let listed = if let What::Listed(listed) = what { Some(listed) } else { None };
+    let named = |name: &String| functions.iter().find(|def| def.name == *name).copied();
+    let listed = listed.map(|l| (l, l.functions.iter().filter_map(|(name, _)| named(name)).collect::<Vec<_>>()));
+
+    if matches!(what, What::Tests | What::Listed(_)) {
+        main = None;
     }
 
     // As `file.tests` has them.
@@ -331,7 +351,7 @@ fn lower_from<'a>(
         l.changed_names.clear();
         l.types.clear();
         l.counter = 0;
-        let (mut program, used) = l.program(main, &tests, &roots);
+        let (mut program, used) = l.program(main, &tests, &roots, listed.as_ref().map(|(l, fns)| (*l, &fns[..])));
 
         if !l.changed {
             if l.errors.is_empty() {

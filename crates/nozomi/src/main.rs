@@ -32,6 +32,8 @@
 //! `nozomi build <file.nz> [-o <program>] [--debug]` — compile a program to a
 //! native binary, next to the file unless `-o` names a place. It goes through
 //! Rust, so it needs `rustc`. `--rust` prints the Rust instead.
+//! `--crate <file.nz> -o <folder>` writes a crate that Rust code can use instead,
+//! and `--check` compares the one that is there (`nozomi_compiler::export`).
 //! `--target-cpu=<cpu>`, `--lto=fat` and `--pgo [-- args…]` are for release builds
 //! (`nozomi_compiler::release`).
 //!
@@ -90,6 +92,10 @@ nozomi build <file.nz>          make a program: -o <path> names it, --debug
                                 --target-cpu=native is for this computer only,
                                 --lto=fat takes longer to join Rust crates, and
                                 --pgo learns from a run: `--` and its arguments
+nozomi build --crate <file.nz> -o <folder>
+                                make a crate that Rust code can use, with what
+                                the file's `.nzi` lists: --check only looks
+                                whether the one in the folder is up to date
 nozomi check <file.nz>          look for errors: --canonical also shows what
                                 `nozomi fmt` would change, and --json gives
                                 one line of JSON for each error
@@ -595,7 +601,61 @@ fn refused(why: &str) -> ExitCode {
     ExitCode::FAILURE
 }
 
+/// `build --crate`: what Rust code can use of a file, as a crate.
+fn crate_command(args: &[String]) -> ExitCode {
+    let (mut path, mut out, mut check) = (None, None, false);
+    let mut it = args.iter();
+
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--crate" => {}
+            "--check" => check = true,
+            "-o" => out = it.next(),
+            a if a.starts_with('-') => return refused(&format!("`{a}` is for a program, and `--crate` makes none")),
+            _ => path = Some(a),
+        }
+    }
+
+    let (Some(path), Some(folder)) = (path, out) else {
+        return refused("`--crate` needs a file and a folder, as in `nozomi build --crate prices.nz -o ../prices`");
+    };
+
+    let source = match read(path) {
+        Ok(source) => source,
+        Err(failure) => return failure,
+    };
+
+    let out = Path::new(folder);
+    let work = std::env::temp_dir().join(format!("nozomi-crate-{}", std::process::id()));
+    let made = nozomi_compiler::export::to_crate(path, &source, out, &work);
+    let _ = std::fs::remove_dir_all(&work);
+
+    let mut made = match made {
+        Ok(made) => made,
+        Err(e) => return build_failed(e),
+    };
+
+    made.warnings.retain(|w| !PEDANTIC.contains(&w.code));
+    report::warnings(&made.sources, &made.warnings);
+
+    if !check {
+        return made.write(out).map_or_else(|why| refused(&why), |()| ExitCode::SUCCESS);
+    }
+
+    match made.first_difference(out) {
+        None => ExitCode::SUCCESS,
+        Some(file) => refused(&format!(
+            "`{}` isn't what `{path}` makes now\n  = help: run `nozomi build --crate {path} -o {folder}`",
+            file.display()
+        )),
+    }
+}
+
 fn build_command(args: &[String]) -> ExitCode {
+    if args.iter().take_while(|a| *a != "--").any(|a| a == "--crate") {
+        return crate_command(args);
+    }
+
     use nozomi_compiler::build::{build, build_release, to_rust};
     let (mut path, mut out, mut debug, mut rust) = (None, None, false, false);
     // What `--pgo` runs the program with.
@@ -614,6 +674,7 @@ fn build_command(args: &[String]) -> ExitCode {
             "--target-cpu=" | "--target-cpu" => {
                 return refused("`--target-cpu=` needs the name of a processor, as in `--target-cpu=native`");
             }
+            "--check" => return refused("`--check` is for `--crate`: `nozomi check` looks for errors in a program"),
             a if a.starts_with("--lto") => return refused("`--lto` can only be `--lto=fat`"),
             a if a.starts_with("--target-cpu=") => release.cpu = a.split_once('=').map(|(_, cpu)| cpu.to_string()),
             _ => path = Some(a),

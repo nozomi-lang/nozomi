@@ -1,0 +1,78 @@
+/// Prices for a shop.
+
+/// Something that a customer buys.
+///
+///     let tea = Item { name: "tea", cents: 250, count: 2 }
+struct Item deriving Eq, Hash
+  /// What the receipt calls it.
+  name: String
+  cents: u64
+  count: u32
+
+/// Why there is no price.
+enum Problem deriving Eq
+  | Empty
+  /// Nobody knows this name.
+  | Unknown String
+  | TooMany { name: String, count: u32 }
+
+enum Size deriving Copy, Eq, Ord
+  | Small
+  | Large
+
+/// A box that can have a smaller one in it.
+struct Parcel
+  item: Item?
+  inside: Parcel?
+  size: Size
+  ref: (u8, String)
+
+type Code = distinct u32
+
+/// The price of all of them.
+val total : &Vector<Item> -> u64
+
+/// The first item with this name.
+///
+///     assert find [] "tea" == None
+val find : &Vector<Item> -> &String -> Item?
+
+val cheapest : &Vector<Item> -> &Item?
+val longest : &Vector<String> -> &String
+val check : &Item -> Result<(), Problem>
+val receipt : Vector<Item> -> ~title:String -> ~is_long:bool -> Result<String, Problem>
+
+val sum : &Vector<u64> -> u64
+val shout : &String -> String
+val initial : &String -> char?
+val upper : char -> char
+val half : f64 -> f64
+val nothing : () -> ()
+val swap : (u8, String) -> (String, u8)
+val sizes : () -> Vector<Size>
+val wrap : Item -> &Size -> Parcel
+val unwrap : Parcel -> Item?
+val next_code : Code -> Code
+
+/// Adds one to each number.
+val grow : &mut Vector<u64> -> ()
+val sign : &mut String -> &String -> ()
+val discount : &mut Item -> ~percent:u64 -> ()
+val restock : &mut Vector<Item> -> ()
+val count_up : &mut u32 -> ()
+
+val keep : &Vector<Item> -> (&Item -> bool) -> Vector<Item>
+val rename : &Vector<String> -> (&String -> String) -> Vector<String>
+val repeat : u32 -> (u32 -> ()) -> ()
+val each : &Vector<Item> -> &mut (&Item -> ()) -> ()
+val visit : u32 -> (u32 -> ()) -> ()
+val visits : u32 -> u32
+
+/// Adds the squares on all cores.
+val squares : &Vector<u64> -> u64
+val count_words : &String -> Vector<(String, u32)>
+val say : &String -> ()
+
+/// The number at a place, which has to be there.
+val pick : &Vector<u64> -> usize -> u64
+package val hidden : u32 -> u32

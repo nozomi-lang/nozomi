@@ -1,0 +1,5 @@
+[package]
+name = "pricing"
+
+[rust]
+orders = { path = "../crates/orders" }

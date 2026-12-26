@@ -18,13 +18,18 @@ use std::ops::Range;
 macro_rules! put { ($w:expr, $($t:tt)*) => { write!($w.out, $($t)*).unwrap() } }
 
 mod convert;
+mod library;
 mod lifetimes;
 mod order;
 
 use crate::ownership::graph::{indexed, is_early, is_late};
+pub use library::{print_crate, Export};
 use lifetimes::Lifetimes;
 
 const RUNTIME: &str = include_str!("runtime.rs");
+/// The rest of it for a program, and for a crate that Rust code uses.
+const PROGRAM: &str = include_str!("runtime/program.rs");
+const LIBRARY: &str = include_str!("runtime/library.rs");
 const ARGUMENTS: &str = include_str!("runtime/arguments.rs");
 const LANES: &str = include_str!("runtime/lanes.rs");
 const TEXT_LANES: &str = include_str!("runtime/text_lanes.rs");
@@ -42,7 +47,10 @@ const MEMORY: &str =
     "#[cfg(not(debug_assertions))]\n#[global_allocator]\nstatic MEMORY: nz::SmallBlocks = nz::SmallBlocks;\n\n";
 
 pub struct Output {
+    /// The text of all its files, one after another.
     pub source: String,
+    /// Their names, and where each starts.
+    pub files: Vec<(&'static str, usize)>,
     /// Ranges of `source` and the Nozomi code they came from, inner first.
     map: Vec<(Span, Span)>,
     uses_crates: bool,
@@ -53,6 +61,16 @@ pub struct Output {
     /// The attributes for Rust derives, in Nozomi.
     pub attributes: Vec<Span>,
 }
+
+impl Output {
+    /// The name and the text of each file.
+    pub fn files(&self) -> impl Iterator<Item = (&'static str, &str)> {
+        let ends = self.files.iter().skip(1).map(|f| f.1).chain([self.source.len()]);
+        self.files.iter().zip(ends).map(|((name, start), end)| (*name, &self.source[*start..end]))
+    }
+}
+
+static NO_CLOSURES: Closures = Closures { kept: BTreeSet::new(), returned: BTreeMap::new(), lending: Vec::new() };
 
 /// How a matched value is held while it is taken apart.
 #[derive(Clone, Copy, PartialEq)]
@@ -119,6 +137,10 @@ struct Printer<'a> {
     sees_drops: bool,
     /// See `stored_type`.
     stored_types: RefCell<Vec<(Ty, String)>>,
+    /// Where the made code is in its crate.
+    root: &'static str,
+    /// For a crate that Rust code uses: see `library::Export::Type`.
+    shown_types: BTreeMap<String, bool>,
 }
 
 /// The type of a struct's field.
@@ -130,96 +152,11 @@ fn field(t: &TypeDef, name: &str) -> Ty {
 /// Text and lists that Rust lends stay where they are, except in the places
 /// `copied`: `text.push_str m.as_str` needs a copy if `m` is a match in `text`.
 pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a HashSet<Span>) -> Output {
-    let mut w = Printer {
-        out: String::new(),
-        map: Vec::new(),
-        program: p,
-        sources,
-        names: HashMap::new(),
-        types: HashMap::new(),
-        crates: &p.crates,
-        filled_maps: &p.filled_maps,
-        counter: 0,
-        copied,
-        borrowed: HashSet::new(),
-        lent: Vec::new(),
-        attributes: Vec::new(),
-        loops: Vec::new(),
-        inline: None,
-        unmade: HashMap::new(),
-        made: HashMap::new(),
-        keeps_part: false,
-        behind: HashSet::new(),
-        shown: HashSet::new(),
-        async_calls: p.fns.iter().filter(|f| f.is_async).map(|f| (f.name.as_str(), HashSet::new())).collect(),
-        current: "",
-        closures: &Closures { kept: BTreeSet::new(), returned: BTreeMap::new(), lending: Vec::new() },
-        generics: Vec::new(),
-        with_behind: HashMap::new(),
-        reversed: HashSet::new(),
-        sees_drops: false,
-        calls: Vec::new(),
-        next_call: None,
-        rust_calls: Vec::new(),
-        written: p.fns.iter().filter_map(|f| Some((f.name.as_str(), f.written.as_deref()?))).collect(),
-        stored_types: RefCell::new(Vec::new()),
-    };
-
-    for f in p.fns.iter().filter(|f| f.is_async) {
-        let mut calls = HashSet::new();
-        called(&mut f.body.clone(), &mut calls);
-        calls.retain(|name| w.async_calls.contains_key(name.as_str()));
-        w.async_calls.insert(&f.name, calls);
-    }
-
-    for (i, t) in p.types.iter().enumerate() {
-        let Ty::Named(n, _) = &t.ty else { continue };
-
-        if has_behind(p, &t.ty) {
-            w.with_behind.insert(t.ty.clone(), has_here(p, &t.ty, &mut Vec::new()));
-        }
-
-        // The runtime knows these by name.
-        let known = !generics(&t.ty).is_empty() || n == crate::link::CORE_STRING;
-        let name = if known { crate::link::short_name(n).to_string() } else { format!("{}_{i}", n.replace('.', "_")) };
-        w.names.insert(t.ty.clone(), name);
-        w.types.insert(t.ty.clone(), t);
-    }
-
-    for d in p.dyns.iter().filter(|d| has_behind(p, &d.ty)) {
-        w.with_behind.insert(d.ty.clone(), has_here(p, &d.ty, &mut Vec::new()));
-    }
-
-    w.find_reversed(p);
+    let mut w = Printer::new(p, sources, copied);
     w.out.push_str("// Made by `nozomi build`. Changes here are lost.\n#![allow(warnings)]\n");
     let feature_at = w.out.len();
     w.out.push('\n');
-
-    for t in &p.types {
-        w.type_def(t);
-        w.twin(t);
-    }
-
-    for d in &p.dyns {
-        w.dyn_type(d);
-    }
-
-    for t in &p.rust_types {
-        w.show_rust(t);
-    }
-
-    let mut uses_simd = names_lanes(&w.out);
-
-    for f in &p.fns {
-        let start = w.out.len();
-        w.function(f);
-        uses_simd |= names_lanes(&w.out[start..]) && sources.locate(&f.span).0 != "std/core/string.nz";
-    }
-
-    for (i, (t, written)) in w.stored_types.take().into_iter().enumerate() {
-        let args: Vec<_> = ["'a".to_string()].into_iter().chain(generics(&t)).collect();
-        put!(w, "type Stored_{i}{} = {written};\n", angled(&args));
-    }
+    let uses_simd = w.code().is_some();
 
     if p.main.is_empty() {
         w.tests(p);
@@ -228,53 +165,7 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
     }
 
     w.out.push_str(MEMORY);
-    w.out.push_str("mod nz {\n");
-
-    let lanes = if uses_simd {
-        lanes_used(&w.out)
-    } else if names_lanes(&w.out) {
-        TEXT_LANES.to_string()
-    } else {
-        String::new()
-    };
-
-    let has_threads = w.out.contains("nz::par_");
-    let has_tasks = w.out.contains("nz::run(") || !w.async_calls.is_empty() || w.out.contains("nz::Fut<");
-    w.out.push_str(RUNTIME);
-    put!(w, "mod arguments {{\n{ARGUMENTS}}}\n");
-    w.out.push_str(SMALL_BLOCKS);
-    w.out.push_str(CALLS);
-
-    if has_threads || w.out.contains("nz::cores(") {
-        w.out.push_str(THREADS);
-    }
-
-    let has_net = w.out.contains("nz::net_");
-    let has_tasks = has_tasks || w.out.contains("nz::waiters_");
-
-    if has_tasks || has_net {
-        w.out.push_str(TASKS);
-    }
-
-    if has_net {
-        w.out.push_str(NET);
-    }
-
-    if w.out.contains("nz::Tuple") {
-        w.out.push_str(TUPLES);
-    }
-
-    if w.out.contains("nz::lock_") {
-        w.out.push_str(LOCKS);
-    }
-
-    if ["nz::fs_", "nz::env_", "nz::process_"].iter().any(|n| w.out.contains(n)) {
-        w.out.push_str(TOOLS);
-        put!(w, "mod system {{\n{SYSTEM}}}\n");
-    }
-
-    w.out.push_str(&lanes);
-    w.out.push_str("}\n");
+    w.runtime(&[PROGRAM, SMALL_BLOCKS, CALLS], uses_simd);
 
     if uses_simd {
         const FEATURE: &str = "#![feature(portable_simd)]\n";
@@ -294,9 +185,7 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
     }
 
     w.table_of_calls();
-
-    let uses_crates = p.crates.is_used();
-    Output { source: w.out, map: w.map, uses_crates, uses_simd, lent: w.lent, attributes: w.attributes }
+    w.output(vec![("main.rs", 0)], uses_simd)
 }
 
 /// Where `x` is in `all`, which gets it if it isn't there yet.
@@ -307,9 +196,11 @@ fn number_of<T: PartialEq>(all: &mut Vec<T>, x: T) -> usize {
     })
 }
 
-/// Does this Rust code have SIMD types in it?
+/// What Rust code with SIMD types has in it.
+const LANE_NAMES: [&str; 3] = ["nz::lanes_", "nz::Lanes", "nz::Flags"];
+
 fn names_lanes(source: &str) -> bool {
-    ["nz::lanes_", "nz::Lanes", "nz::Flags"].iter().any(|n| source.contains(n))
+    LANE_NAMES.iter().any(|n| source.contains(n))
 }
 
 /// The part of the runtime for SIMD types, with only the numbers that the
@@ -333,6 +224,177 @@ floats_from!({floats}, ({signed} {unsigned} {floats}));
 }
 
 impl<'a> Printer<'a> {
+    fn new(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a HashSet<Span>) -> Printer<'a> {
+        let mut w = Printer {
+            out: String::new(),
+            map: Vec::new(),
+            program: p,
+            sources,
+            names: HashMap::new(),
+            types: HashMap::new(),
+            crates: &p.crates,
+            filled_maps: &p.filled_maps,
+            counter: 0,
+            copied,
+            borrowed: HashSet::new(),
+            lent: Vec::new(),
+            attributes: Vec::new(),
+            loops: Vec::new(),
+            inline: None,
+            unmade: HashMap::new(),
+            made: HashMap::new(),
+            keeps_part: false,
+            behind: HashSet::new(),
+            shown: HashSet::new(),
+            async_calls: p.fns.iter().filter(|f| f.is_async).map(|f| (f.name.as_str(), HashSet::new())).collect(),
+            current: "",
+            closures: &NO_CLOSURES,
+            generics: Vec::new(),
+            with_behind: HashMap::new(),
+            reversed: HashSet::new(),
+            sees_drops: false,
+            calls: Vec::new(),
+            next_call: None,
+            rust_calls: Vec::new(),
+            written: p.fns.iter().filter_map(|f| Some((f.name.as_str(), f.written.as_deref()?))).collect(),
+            stored_types: RefCell::new(Vec::new()),
+            root: "crate",
+            shown_types: BTreeMap::new(),
+        };
+
+        for f in p.fns.iter().filter(|f| f.is_async) {
+            let mut calls = HashSet::new();
+            called(&mut f.body.clone(), &mut calls);
+            calls.retain(|name| w.async_calls.contains_key(name.as_str()));
+            w.async_calls.insert(&f.name, calls);
+        }
+
+        for (i, t) in p.types.iter().enumerate() {
+            let Ty::Named(n, _) = &t.ty else { continue };
+
+            if has_behind(p, &t.ty) {
+                w.with_behind.insert(t.ty.clone(), has_here(p, &t.ty, &mut Vec::new()));
+            }
+
+            // The runtime knows these by name.
+            let known = !generics(&t.ty).is_empty() || n == crate::link::CORE_STRING;
+            let name =
+                if known { crate::link::short_name(n).to_string() } else { format!("{}_{i}", n.replace('.', "_")) };
+            w.names.insert(t.ty.clone(), name);
+            w.types.insert(t.ty.clone(), t);
+        }
+
+        for d in p.dyns.iter().filter(|d| has_behind(p, &d.ty)) {
+            w.with_behind.insert(d.ty.clone(), has_here(p, &d.ty, &mut Vec::new()));
+        }
+
+        w.find_reversed(p);
+        w
+    }
+    /// The types and functions, and the first place that has a SIMD type.
+    fn code(&mut self) -> Option<Span> {
+        let p = self.program;
+
+        for t in &p.types {
+            self.type_def(t);
+            self.twin(t);
+        }
+
+        for d in &p.dyns {
+            self.dyn_type(d);
+        }
+
+        for t in &p.rust_types {
+            self.show_rust(t);
+        }
+
+        let mut simd = names_lanes(&self.out).then_some(0..0);
+
+        for f in &p.fns {
+            let start = self.out.len();
+            self.function(f);
+            let is_first = simd.as_ref().is_none_or(Span::is_empty);
+
+            // Searches in text have a way without Rust's own types.
+            if is_first && names_lanes(&self.out[start..]) && self.sources.locate(&f.span).0 != "std/core/string.nz" {
+                simd = Some(self.first_lanes(start).unwrap_or(f.span.clone()));
+            }
+        }
+
+        for (i, (t, written)) in self.stored_types.take().into_iter().enumerate() {
+            let args: Vec<_> = ["'a".to_string()].into_iter().chain(generics(&t)).collect();
+            put!(self, "type Stored_{i}{} = {written};\n", angled(&args));
+        }
+
+        simd
+    }
+    /// Where the first SIMD type after `start` is from.
+    fn first_lanes(&self, start: usize) -> Option<Span> {
+        let at = start + LANE_NAMES.iter().filter_map(|n| self.out[start..].find(n)).min()?;
+        let around = self.map.iter().filter(|(range, _)| range.contains(&at));
+        around.min_by_key(|(range, _)| range.len()).map(|(_, span)| span.clone())
+    }
+    /// The module `nz`, with the `parts` that not every one has.
+    fn runtime(&mut self, parts: &[&str], uses_simd: bool) {
+        self.out.push_str("mod nz {\n");
+
+        let lanes = if uses_simd {
+            lanes_used(&self.out)
+        } else if names_lanes(&self.out) {
+            TEXT_LANES.to_string()
+        } else {
+            String::new()
+        };
+
+        let has_threads = self.out.contains("nz::par_");
+        let has_tasks = self.out.contains("nz::run(") || !self.async_calls.is_empty() || self.out.contains("nz::Fut<");
+        self.out.push_str(RUNTIME);
+        put!(self, "mod arguments {{\n{ARGUMENTS}}}\n");
+        parts.iter().for_each(|part| self.out.push_str(part));
+
+        if has_threads || self.out.contains("nz::cores(") {
+            self.out.push_str(THREADS);
+        }
+
+        let has_net = self.out.contains("nz::net_");
+        let has_tasks = has_tasks || self.out.contains("nz::waiters_");
+
+        if has_tasks || has_net {
+            self.out.push_str(TASKS);
+        }
+
+        if has_net {
+            self.out.push_str(NET);
+        }
+
+        if self.out.contains("nz::Tuple") {
+            self.out.push_str(TUPLES);
+        }
+
+        if self.out.contains("nz::lock_") {
+            self.out.push_str(LOCKS);
+        }
+
+        if ["nz::fs_", "nz::env_", "nz::process_"].iter().any(|n| self.out.contains(n)) {
+            self.out.push_str(TOOLS);
+            put!(self, "mod system {{\n{SYSTEM}}}\n");
+        }
+
+        self.out.push_str(&lanes);
+        self.out.push_str("}\n");
+    }
+    fn output(self, files: Vec<(&'static str, usize)>, uses_simd: bool) -> Output {
+        let uses_crates = self.program.crates.is_used();
+        Output {
+            source: self.out,
+            files,
+            map: self.map,
+            uses_crates,
+            uses_simd,
+            lent: self.lent,
+            attributes: self.attributes,
+        }
+    }
     fn fresh(&mut self, base: &str) -> String {
         self.counter += 1;
         format!("{base}{}", self.counter)

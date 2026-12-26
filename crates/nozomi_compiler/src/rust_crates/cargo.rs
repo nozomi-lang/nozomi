@@ -532,6 +532,36 @@ fn cargo_table(crates: &[Listed]) -> String {
     format!("[dependencies]\n{}", lines.collect::<String>())
 }
 
+/// The same for a crate that Nozomi makes: only the crates that `is_used` knows, and the
+/// `way` to each folder from there.
+pub fn dependencies(
+    text: &str,
+    root: &Path,
+    others: &[(PathBuf, String)],
+    is_used: impl Fn(&str) -> bool,
+    way: impl Fn(&Path) -> String,
+) -> Result<String, String> {
+    let mut crates = all_crates(text, root, others)?;
+    crates.retain(|c| is_used(&c.name));
+
+    for c in &mut crates {
+        let Some((_, folder)) = &c.folder else { continue };
+
+        for line in &mut c.lines {
+            if let Some(at) = text_value(line, "path") {
+                line.replace_range(at, &way(folder));
+            }
+        }
+    }
+
+    Ok(if crates.is_empty() { String::new() } else { cargo_table(&crates) })
+}
+
+/// The version of a package.
+pub fn version_in(manifest: &str) -> Option<String> {
+    in_package(manifest, "version")?.str().map(String::from)
+}
+
 /// What a `package.toml` says about one Rust crate.
 struct Listed {
     name: String,

@@ -90,17 +90,18 @@ fn share_out<W: Work>(work: W, f: impl Fn(W::Item) + Sync, helps: bool) {
     let threads = cores().min(work.len());
     let work = Mutex::new(work);
     let next = || {
-        let mut work: MutexGuard<W> = work.lock().unwrap();
+        // After a panic in the lock, there is no more work.
+        let mut work: MutexGuard<W> = work.lock().ok()?;
         let n = work.len();
         // One that waits doesn't hold up the ones after it.
         let most = if helps { n / (threads * 4) } else { 1 };
         (n > 0).then(|| work.cut(most.max(1)))
     };
-    on_threads(threads, helps, &|| {
+    with_panics(&|| {
         while let Some(piece) = next() {
             piece.run(&f);
         }
-    });
+    }, |job| on_threads(threads, helps, job));
 }
 /// The same for an iterator of the program's own. Nobody knows how much it
 /// has, so a thread takes one item, then two, and so on.
@@ -119,8 +120,8 @@ fn share_out_each<I: Send, T>(items: I, next: impl Fn(&mut I) -> Option<T> + Syn
     // `None` after the end: the iterator may not like to be asked again.
     let items = Mutex::new(Some(items));
     let take = |n: usize| {
-        let mut held = items.lock().unwrap();
         let mut taken = Vec::new();
+        let Ok(mut held) = items.lock() else { return taken };
 
         while taken.len() < n {
             let Some(items) = held.as_mut() else { break };
@@ -133,7 +134,7 @@ fn share_out_each<I: Send, T>(items: I, next: impl Fn(&mut I) -> Option<T> + Syn
 
         taken
     };
-    on_threads(cores(), helps, &|| {
+    with_panics(&|| {
         let mut n = 1;
 
         loop {
@@ -142,7 +143,7 @@ fn share_out_each<I: Send, T>(items: I, next: impl Fn(&mut I) -> Option<T> + Syn
             taken.into_iter().for_each(&f);
             n = if helps { (n * 2).min(64) } else { 1 };
         }
-    });
+    }, |job| on_threads(cores(), helps, job));
 }
 
 pub fn cores() -> usize {
@@ -202,7 +203,12 @@ fn on_threads(threads: usize, helps: bool, job: &(dyn Fn() + Sync)) {
         NEW_JOB.notify_one();
     }
 
-    if !helps && pool.threads == 0 { trap("the system has no more threads", "a `par for`") }
+    if !helps && pool.threads == 0 {
+        pool.job = None;
+        drop(pool);
+        trap("the system has no more threads", "a `par for`")
+    }
+
     drop(pool);
 
     if helps {

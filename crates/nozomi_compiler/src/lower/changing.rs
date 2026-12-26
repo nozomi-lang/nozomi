@@ -554,6 +554,15 @@ impl Lowerer<'_> {
         let mut calls = Calls::default();
         let mut work: Vec<usize> = (0..p.fns.len()).collect();
 
+        // Rust may give these a function that changes something.
+        for f in &p.listed {
+            for (i, _) in f.params.iter().enumerate().filter(|(_, (_, t))| matches!(t, Ty::RefMut(_)) && is_fn(t)) {
+                let changes = Some(("things in Rust".to_string(), f.span.clone()));
+                let value = FnValue { changes, ..FnValue::default() };
+                calls.add((f.core.clone(), i), Given { by: String::new(), at: f.span.clone(), value });
+            }
+        }
+
         while let Some(i) = work.pop() {
             let f = &mut p.fns[i];
             self.is_used = i + used >= numbers.len();
@@ -604,7 +613,9 @@ impl Lowerer<'_> {
             for giver in calls.givers(param) {
                 let mut e = giver.error("data-race", "calls this function from several threads");
                 e.notes.push((at.clone(), "it is called here, in a `par for`".into()));
-                e.help = Some(check::RACE_HELP.into());
+                let is_in_rust = p.listed.iter().any(|f| f.span == giver.at);
+                let help = if is_in_rust { "leave out the `&mut` in the `.nzi`" } else { check::RACE_HELP };
+                e.help = Some(help.into());
                 self.errors.push(e);
             }
         }

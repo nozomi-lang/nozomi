@@ -50,6 +50,10 @@ The rest:
   number. Only the reference reads it: `nozomi_web` gives all of the library as data.
 - **Rust crates**, `rust_crates/`: `rustdoc` says what is in a crate, and `rust_crates/import.rs`
   makes Nozomi declarations of the part that a program uses.
+- **A crate for Rust**, `export.rs`: `nozomi build --crate` runs the same steps for the
+  functions that a `.nzi` lists. `lower/listed.rs` refuses what Rust can't have, and
+  `rust/library.rs` prints the functions and types that Rust sees. `runtime/library.rs` has
+  what differs from a program, `runtime/program.rs`: an error is a panic there.
 - **Release builds**, `release.rs`: which processor a program is for, when `rustc` joins it
   with its Rust crates, and `--pgo`. `runtime/newer_cpu.rs` stops an x86-64 program on a
   processor that is too old. `nozomi run`, `test` and `--debug` use none of it, and
@@ -125,6 +129,7 @@ mutable borrow.
 | A wrong borrow that is accepted | `ownership/graph.rs` | `tests/ownership-errors` |
 | A program that runs but doesn't build | `nozomi build --rust file.nz`, then `lower/` or `rust.rs` | `tests/programs` |
 | Calls of Rust crates | `rust_crates/import.rs`, `lower/rust_calls.rs` | `tests/rust-crates` |
+| What Rust code can call | `export.rs`, `lower/listed.rs`, `rust/library.rs` | `crates/nozomi/tests/crate_for_rust.rs` |
 | Sockets, tasks, threads | `runtime/` | `tests/native` |
 | The language server | `crates/nozomi/src/lsp/mod.rs` | `crates/nozomi/tests/lsp.rs` |
 | Colours in editors | `editors/README.md` | `crates/nozomi_syntax/tests/editors.rs`, `editors/tree-sitter-nozomi/test` |

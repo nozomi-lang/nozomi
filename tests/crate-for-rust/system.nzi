@@ -1,0 +1,5 @@
+/// Files, other programs and the command line.
+
+val argument : usize -> String?
+val run : &String -> &Vector<String> -> Result<String, String>
+val file_size : &String -> Result<usize, String>

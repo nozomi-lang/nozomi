@@ -1,0 +1,171 @@
+use Rust.touchy.{Touchy, step}
+use Nozomi.{Deque, Heap, List, Mutex, Pool, Set, SortedMap, Time}
+
+let vectors items =
+  let mut all = items.clone
+  all.push items[0].clone
+  all.insert 1 items[1].clone
+  _ = all.remove 0
+  all.swap 0 1
+  all.reverse
+  let mut end = all.split_off 2
+  all.extend end.clone
+  all.truncate 3
+  end.dedup
+  end[0] = items[0].clone
+  all.retain fun item -> item != &items[1]
+  let part = all[0..1].clone
+  let filled = Vector.filled 3 items[0].clone
+  let mut left = 0
+
+  for item in end
+    break if item == items[2]
+    left += 1
+
+  all.clear
+  left + part.len + filled.len + all.len
+
+let sorting items =
+  let mut all = items.clone
+  all.sort
+  all.sort_by fun item -> item.clone
+  all.sort_with fun a b -> b.cmp a
+  let best = items.top 2
+  let sorted = items.sorted
+  all.len + best.len + sorted.len
+
+let chains items =
+  let copies = items.map fun item -> item.clone
+  let some = items.filter fun item -> item == &items[0]
+  let (a, b) = copies.partition fun item -> item < &items[2]
+  let groups = items.group_by fun item -> item.clone
+  let pairs = (items.zip items).map fun (a, b) -> (a.clone, b.clone)
+  some.len + a.len + b.len + groups.len + pairs.len + items.tally.len
+
+let maps items =
+  let mut names: Map<Touchy, Vector<Touchy>> = Map.new
+
+  // Enough for a table that grows.
+  for round in 0..4
+    for item in items
+      let key = Touchy.new (item.number * 10 + round)
+      names[key] = [item.clone]
+
+  for round in 0..2
+    for item in items
+      _ = names.remove (Touchy.new (item.number * 10 + round))
+
+  let copy = names.clone
+  names.clear
+  copy.len
+
+let map_loops items =
+  let mut names: Map<Touchy, Vector<Touchy>> = Map.new
+
+  for item in items
+    names[item.clone] = [item.clone]
+
+  let copy = names.clone
+  _ = names.insert items[0].clone []
+  names.retain fun key _ -> key != &items[0]
+  let mut found = 0
+
+  for key in names.keys
+    if copy.contains_key key then found += 1
+
+  for (key, value) in copy
+    break if key == items[1] || value.is_empty
+    found += 1
+
+  names.clear
+  found
+
+let sets items =
+  let all = Set.from items
+  let mut few = Set.new
+  _ = few.insert items[0].clone
+  _ = few.remove items[1]
+  (all.union few).len + (all.difference few).len + (all.intersection few).len
+
+let library items =
+  let mut deque = Deque.new
+  let mut heap = Heap.new
+  let mut pool = Pool.new
+  let mut sorted = SortedMap.new
+
+  for item in items
+    deque.push_back item.clone
+    deque.push_front item.clone
+    heap.push item.clone
+    _ = pool.add item.clone
+    _ = sorted.insert item.clone item.clone
+
+  let mut list = List.from items.clone
+  list.push_front items[0].clone
+  _ = list.pop_back
+  _ = deque.pop_front
+  _ = heap.pop
+  _ = sorted.remove items[0]
+  deque.len + heap.len + pool.len + sorted.len + list.len
+
+let texts items =
+  let mut text = "all"
+  let mut lines = []
+
+  for item in items
+    text.push 'é'
+    text.push_str "#{item} #{item:?}"
+    lines.push "#{item:>8}"
+
+  "#{text} #{lines.join "\n"} #{items:?}"
+
+let shared () =
+  let names: Mutex<Map<u32, String>> = Mutex.new Map.new
+
+  par for i in 0..16
+    let mut guard = names.lock
+    step
+    _ = guard.value.insert i "name #{i}"
+    step
+    if i == 9 then guard.value.clear
+
+  names.lock.value.len
+
+let keep items wanted =
+  let mut items = items
+  items.retain fun item -> wanted item
+  items
+
+let fill names name =
+  for i in 0..3
+    names.push (name i)
+
+let sort_by items key =
+  let mut items = items
+  items.sort_by fun item -> key item
+  items
+
+let write text lines =
+  text.push_str " žaba"
+  lines.push text.clone
+  print lines[lines.len]
+
+let on_all_cores numbers most =
+  let total = Atomic.new 0
+
+  par for n in numbers
+    assert n <= most
+    _ = total.fetch_add n .Relaxed
+
+  total.load .Relaxed
+
+/// Each thread runs a task that waits.
+let wait_for numbers most =
+  let total = Atomic.new 0
+
+  par for n in numbers
+    _ = await Time.sleep (Time.millis 1)
+    assert n <= most
+    _ = total.fetch_add n .Relaxed
+
+  total.load .Relaxed

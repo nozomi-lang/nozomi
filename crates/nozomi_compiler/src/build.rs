@@ -112,12 +112,12 @@ fn program_of(path: &str, source: &str) -> Result<(String, String), BuildError> 
 
 fn checked(path: &str, source: &str) -> Result<Translated, BuildError> {
     let Some(main) = crate::program::main_file(Path::new(path)) else {
-        return translate_with(path, source, crate::lower::lower_all, false, None, CratesFor::Run);
+        return translate_with(path, source, &crate::lower::lower_all, false, None, CratesFor::Run);
     };
     let text = std::fs::read_to_string(&main).map_err(|e| BuildError::Tool(format!("{}: {e}", main.display())))?;
     let is_here = |file: &str| same_file(&Path::new(file).with_extension("nz").to_string_lossy(), path);
     let (main_path, edited) = (main.to_string_lossy(), Some((path, source)));
-    let done = translate_with(&main_path, &text, crate::lower::lower_all, false, edited, CratesFor::Run);
+    let done = translate_with(&main_path, &text, &crate::lower::lower_all, false, edited, CratesFor::Run);
     let (mut errors, sources) = match done {
         Ok(mut t) => {
             t.warnings.retain(|w| is_here(t.sources.locate(&w.span).0));
@@ -146,7 +146,7 @@ pub fn check_main(
     source: &str,
     with_examples: bool,
 ) -> Result<(Vec<CheckError>, Sources, bool), BuildError> {
-    let t = translate_with(path, source, crate::lower::lower_all, with_examples, None, CratesFor::Run)?;
+    let t = translate_with(path, source, &crate::lower::lower_all, with_examples, None, CratesFor::Run)?;
     let changes_copy = crate::ownership::keeps_mut_borrow(&t.program, &t.file.library);
     Ok((t.warnings, t.sources, changes_copy))
 }
@@ -169,26 +169,26 @@ pub fn check_to_run(path: &str, source: &str, with_examples: bool) -> Result<boo
     }
 }
 
-struct Translated {
-    program: Program,
-    sources: Sources,
-    crates: Libraries,
-    uses_rust: bool,
+pub(crate) struct Translated {
+    pub program: Program,
+    pub sources: Sources,
+    pub crates: Libraries,
+    pub uses_rust: bool,
     file: File,
     names: Names,
-    warnings: Vec<CheckError>,
+    pub warnings: Vec<CheckError>,
 }
 
 fn translate(path: &str, source: &str, crates_for: CratesFor) -> Result<Translated, BuildError> {
-    translate_with(path, source, crate::lower::lower, false, None, crates_for)
+    translate_with(path, source, &crate::lower::lower, false, None, crates_for)
 }
 
-type Lower = for<'a> fn(&'a File, Typed<'a>, &'a Crates) -> Result<Program, Vec<CheckError>>;
+type Lower<'l> = dyn for<'a> Fn(&'a File, Typed<'a>, &'a Crates) -> Result<Program, Vec<CheckError>> + 'l;
 
-fn translate_with(
+pub(crate) fn translate_with(
     path: &str,
     source: &str,
-    lower: Lower,
+    lower: &Lower,
     with_examples: bool,
     edited: Option<(&str, &str)>,
     crates_for: CratesFor,
@@ -207,7 +207,7 @@ fn translate_with(
 fn translate_program(
     path: &str,
     source: &str,
-    lower: Lower,
+    lower: &Lower,
     with_examples: bool,
     edited: Option<(&str, &str)>,
     crates_for: CratesFor,
@@ -738,14 +738,14 @@ pub fn build_to_run(path: &str, source: &str, work: &Path) -> Result<PathBuf, Bu
 /// The tests of a program, and a program that runs the one whose number it is
 /// given.
 pub fn build_tests(path: &str, source: &str, work: &Path) -> Result<(PathBuf, Vec<Test>, Sources), BuildError> {
-    let mut t = translate_with(path, source, crate::lower::lower_tests, true, None, CratesFor::Run)?;
+    let mut t = translate_with(path, source, &crate::lower::lower_tests, true, None, CratesFor::Run)?;
     let (tests, sources) = (std::mem::take(&mut t.file.tests), t.sources.clone());
     Ok((build_and_keep(t, work)?, tests, sources))
 }
 
 /// The same as `build`, for a program that runs tests.
 pub(crate) fn build_tests_in(path: &str, source: &str, work: &Path) -> Result<Built, BuildError> {
-    let t = translate_with(path, source, crate::lower::lower_tests, true, None, CratesFor::Run)?;
+    let t = translate_with(path, source, &crate::lower::lower_tests, true, None, CratesFor::Run)?;
     build_translated(t, work, &work.join("program"), None)
 }
 
@@ -781,7 +781,8 @@ fn build_translated(t: Translated, work: &Path, out: &Path, release: Option<&Rel
     loop {
         let rust = print(&program, &sources, &copied);
         let toolchain = toolchain(&rust, uses_rust)?;
-        let compile = |options: &Options, out: &Path| compile(&rust, &toolchain, &crates, work, out, options);
+        let compile =
+            |options: &Options, out: &Path| compile(&rust, &toolchain, &crates, work, &Goal::Program(out, options));
 
         let options = match release {
             Some(release) => release.options(&toolchain, !crates.crates.is_empty()).map_err(BuildError::Tool)?,
@@ -807,9 +808,7 @@ fn build_translated(t: Translated, work: &Path, out: &Path, release: Option<&Rel
             return Ok(Built { tests: file.tests, rust, sources, library: file.library, uses_crates, warnings });
         }
 
-        // Something that Rust lends is in the way: try again with a copy of it.
-        let is_in_way = |s: &Span| borrowed.iter().any(|b| b.start < s.end && s.start < b.end);
-        let in_way: Vec<_> = rust.lent.iter().filter(|(s, _)| is_in_way(s)).map(|l| l.1.clone()).collect();
+        let in_way = in_way(&rust, &borrowed);
 
         if in_way.is_empty() {
             errors.sort_by_key(|e| e.span.start);
@@ -820,6 +819,49 @@ fn build_translated(t: Translated, work: &Path, out: &Path, release: Option<&Rel
     }
 }
 
+/// What Rust lends where something is `borrowed` for too long. With a copy of it, the
+/// program may be fine.
+fn in_way(rust: &crate::rust::Output, borrowed: &[Span]) -> Vec<Span> {
+    let is_in_way = |s: &Span| borrowed.iter().any(|b| b.start < s.end && s.start < b.end);
+    rust.lent.iter().filter(|(s, _)| is_in_way(s)).map(|l| l.1.clone()).collect()
+}
+
+/// The code of a crate for Rust, which `print` makes with some values copied. `rustc` has
+/// checked it.
+pub(crate) fn checked_crate(
+    t: &Translated,
+    print: impl Fn(&HashSet<Span>) -> crate::rust::Output,
+    work: &Path,
+) -> Result<crate::rust::Output, BuildError> {
+    let mut copied = HashSet::new();
+
+    loop {
+        let rust = print(&copied);
+        let toolchain = toolchain(&rust, t.uses_rust)?;
+        let (mut errors, borrowed) = compile(&rust, &toolchain, &t.crates, work, &Goal::Library)?;
+
+        if errors.is_empty() {
+            return Ok(rust);
+        }
+
+        let in_way = in_way(&rust, &borrowed);
+
+        if in_way.is_empty() {
+            errors.sort_by_key(|e| e.span.start);
+            return Err(BuildError::Program(errors, t.sources.clone()));
+        }
+
+        copied.extend(in_way);
+    }
+}
+
+/// What `rustc` is to make.
+enum Goal<'a> {
+    Program(&'a Path, &'a Options),
+    /// Nothing: it only looks for errors.
+    Library,
+}
+
 /// Run `rustc`. Its errors come back as Nozomi's, with the parts of the Rust
 /// source where something is borrowed for too long.
 fn compile(
@@ -827,14 +869,17 @@ fn compile(
     toolchain: &Rust,
     libraries: &Libraries,
     work: &Path,
-    out: &Path,
-    options: &Options,
+    goal: &Goal,
 ) -> Result<(Vec<CheckError>, Vec<Span>), BuildError> {
-    let main = work.join("main.rs");
     let tool = |what: &str, e: std::io::Error| BuildError::Tool(format!("{what}: {e}"));
     std::fs::create_dir_all(work).map_err(|e| tool("cannot make the build folder", e))?;
-    std::fs::write(&main, [&rust.source, options.extra].concat())
-        .map_err(|e| tool("cannot write the generated Rust", e))?;
+    let extra = if let Goal::Program(_, options) = goal { options.extra } else { "" };
+
+    for (name, text) in rust.files() {
+        std::fs::write(work.join(name), [text, extra].concat())
+            .map_err(|e| tool("cannot write the generated Rust", e))?;
+    }
+
     let mut found = Vec::new();
 
     for (name, file) in &libraries.crates {
@@ -850,34 +895,45 @@ fn compile(
         rustc.env("RUSTC_BOOTSTRAP", CRATE);
     }
 
-    // A crash shows the calls that led to it.
-    let mut lines = vec!["-Cdebuginfo=line-tables-only"];
+    rustc.args(["--edition=2024", "--error-format=json", "--crate-name", CRATE]);
+    let mut made = PathBuf::new();
 
-    if !cfg!(target_os = "macos") {
-        // A Mac finds the calls without these, and is faster for it.
-        lines.push("-Cforce-unwind-tables=yes");
-    }
+    match goal {
+        Goal::Program(out, options) => {
+            // A crash shows the calls that led to it.
+            rustc.args(["-Cpanic=abort", "-Cdebuginfo=line-tables-only"]).args(&options.flags);
 
-    let made = kept::lines_beside(out, &rust.source);
+            if !cfg!(target_os = "macos") {
+                // A Mac finds the calls without these, and is faster for it.
+                rustc.arg("-Cforce-unwind-tables=yes");
+            }
 
-    if made != out {
-        lines.push("-Csplit-debuginfo=unpacked");
+            made = kept::lines_beside(out, &rust.source);
+
+            if made != *out {
+                rustc.arg("-Csplit-debuginfo=unpacked");
+            }
+
+            rustc.arg("-o").arg(&made);
+        }
+        Goal::Library => {
+            // The libraries that it uses are made this way too.
+            rustc.args(["--crate-type=lib", "--emit=metadata", "-Cpanic=abort", "--out-dir"]).arg(work);
+        }
     }
 
     let result = rustc
-        .args(["--edition=2024", "--error-format=json", "--crate-name", CRATE, "-Cpanic=abort"])
-        .args(&options.flags)
-        .args(lines)
         .args(found)
         .envs(libraries.package.iter().cloned())
-        .arg("-o")
-        .arg(&made)
-        .arg(&main)
+        .arg(work.join(rust.files[0].0))
         .output()
         .map_err(|e| tool("cannot run `rustc`, which `nozomi build` needs", e))?;
 
     if result.status.success() {
-        kept::put(&made, out).map_err(|e| tool("cannot write the program", e))?;
+        if let Goal::Program(out, _) = goal {
+            kept::put(&made, out).map_err(|e| tool("cannot write the program", e))?;
+        }
+
         return Ok((vec![], vec![]));
     }
 
@@ -896,11 +952,17 @@ fn compile(
         let spans = d.get("spans").map(|s| s.items()).unwrap_or_default();
         let range = |mut s: &crate::json::Json| {
             // What a macro of a crate wrote is where that macro was used.
-            while s.get("file_name")?.str()? != main.to_str()? {
-                s = s.get("expansion")?.get("span")?;
-            }
+            let start = loop {
+                let file = Path::new(s.get("file_name")?.str()?).strip_prefix(work).ok();
 
-            Some(s.get("byte_start")?.number()? as usize..s.get("byte_end")?.number()? as usize)
+                match rust.files.iter().find(|(name, _)| file.is_some_and(|f| f == Path::new(name))) {
+                    Some((_, start)) => break *start,
+                    None => s = s.get("expansion")?.get("span")?,
+                }
+            };
+
+            let at = |key: &str| Some(start + s.get(key)?.number()? as usize);
+            Some(at("byte_start")?..at("byte_end")?)
         };
         let Some(primary) = spans.iter().find(|s| s.get("is_primary").is_some_and(|p| p.is_true())) else {
             let message = d.get("message").and_then(|m| m.str()).unwrap_or("");

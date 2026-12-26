@@ -202,7 +202,7 @@ impl<'a> Lowerer<'a> {
     }
 
     /// Rust will see values of this type, which has a Rust derive.
-    fn need_twin(&mut self, t: &Ty) {
+    pub(super) fn need_twin(&mut self, t: &Ty) {
         let Ty::Named(n, _) = t else { return };
 
         if !self.twins.insert(t.clone()) {

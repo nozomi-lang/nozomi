@@ -24,7 +24,7 @@ pub fn env_get(name: &String) -> Option<String> { system::var(name).map(String::
 pub fn env_vars() -> Vector<(String, String)> { system::vars().into_iter().map(|(name, value)| (name.into(), value.into())).collect() }
 pub fn env_current_dir() -> Result<String, Error> { known(system::current_dir(), String::from) }
 pub fn env_set_current_dir(path: &String) -> Result<(), Error> { known(system::set_current_dir(path), |x| x) }
-pub fn env_args() -> Vector<String> { GIVEN.get().into_iter().flatten().map(|arg| arg.clone().into()).collect() }
+pub fn env_args() -> Vector<String> { command_line().into_iter().map(String::from).collect() }
 
 pub fn io_error(why: &String) -> Error { Error(why.clone()) }
 pub fn process_run(

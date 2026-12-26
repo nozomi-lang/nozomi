@@ -1,0 +1,129 @@
+let total items =
+  let mut cents = 0
+
+  for item in items
+    cents += item.cents * u64.from item.count
+
+  cents
+
+let find items name =
+  for item in items
+    return Some item.clone if item.name == name
+
+  None
+
+let cheapest items =
+  let mut best: &Item? = None
+
+  for item in items
+    match best with
+      | Some b when b.cents <= item.cents -> ()
+      | _ -> best = Some item
+
+  best
+
+let longest names =
+  let mut best = &names[0]
+
+  for name in names
+    if name.len > best.len then best = name
+
+  best
+
+let check item =
+  if item.name.is_empty then
+    Err .Empty
+  else if item.count > 100 then
+    Err .TooMany { name: item.name.clone, count: item.count }
+  else if item.cents == 0 then
+    Err (.Unknown item.name.clone)
+  else
+    Ok ()
+
+let receipt items ~title ~is_long =
+  let mut text = title
+
+  for item in &items
+    try check item
+    text.push_str "\n#{item.name}"
+    if is_long then text.push_str " #{item.cents} x #{item.count}"
+
+  Ok text
+
+let sum xs = xs.sum
+let shout text = text.upper
+let initial text = text.chars.first
+let upper c = c.upper
+let half x = x / 2.0
+let nothing () = ()
+
+let swap (number, text) = (text.clone, number)
+let sizes () = [.Small, .Large]
+let wrap item size = Parcel { item: Some item, inside: None, size: *size, ref: (1, "box") }
+let unwrap parcel = parcel.item
+let next_code code = Code.from (code.value + 1)
+
+let grow xs =
+  for mut x in *xs
+    x += 1
+
+  xs.push 1
+
+let sign text name = text.push_str "\n#{name}"
+let discount item ~percent =
+  item.cents -= item.cents * percent / 100
+
+let restock items =
+  for mut item in *items
+    item.count += 1
+
+let count_up n =
+  n += 1
+
+let keep items wanted =
+  let mut kept = Vector.new
+
+  for item in items
+    if wanted item then kept.push item.clone
+
+  kept
+
+let rename names change = names.map change
+
+let repeat times act =
+  for i in 0..times
+    act i
+
+let each items act =
+  for item in items
+    act item
+
+let visit times act =
+  for i in 0..times
+    act i
+
+let visits times =
+  let mut n: u32 = 0
+  visit times fun _ ->
+    n += 1
+  n
+
+let squares xs =
+  let total = Atomic.new 0
+
+  par for x in xs
+    _ = total.fetch_add (x * x) .Relaxed
+
+  total.load .Relaxed
+
+let count_words text =
+  let mut counts = Map.new
+
+  for word in text.words
+    counts[word] = (counts.get word).unwrap_or 0 + 1
+
+  counts.to_vector
+
+let say text = print text
+let pick numbers place = numbers[place]
+let hidden n = n + 1

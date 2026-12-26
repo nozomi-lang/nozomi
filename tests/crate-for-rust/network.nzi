@@ -1,0 +1,2 @@
+/// Sends a text through a socket, from one thread to another.
+val send : &String -> String

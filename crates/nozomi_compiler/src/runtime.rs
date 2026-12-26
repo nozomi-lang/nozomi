@@ -1,54 +1,18 @@
-// What a program built by `nozomi build` needs at run time: traps, text,
-// the command line, and the Rust stand-ins for the standard library, as
-// `builtins.rs` has them for the interpreter.
+// What the code that `nozomi build` makes needs at run time: traps, text, and
+// the Rust stand-ins for the standard library, as `builtins.rs` has them for
+// the interpreter. How it ends and prints is in `program.rs`, or in `library.rs`
+// for a crate that Rust code uses.
 
 use super::{Items, String, Vector};
 use std::cell::Cell;
 use std::cmp::Ordering;
 use std::hash::{BuildHasher, Hash, RandomState};
-use std::io::{IsTerminal, Write};
+use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering as Order};
 use std::sync::Mutex;
 
-// ---- output and traps
+// ---- traps
 
-struct Out {
-    text: std::string::String,
-    terminal: Option<bool>,
-}
-/// Shared by all threads, so that lines stay whole.
-static OUT: Mutex<Out> = Mutex::new(Out { text: std::string::String::new(), terminal: None });
-fn flush_out(o: &mut Out) {
-    let ok = std::io::stdout().write_all(o.text.as_bytes()).and_then(|_| std::io::stdout().flush());
-    o.text.clear();
-
-    if ok.is_err() {
-        std::process::exit(1);
-    }
-}
-pub fn flush() {
-    flush_out(&mut OUT.lock().unwrap());
-}
-pub fn line() -> String {
-    super::string_with_capacity(64)
-}
-pub fn print(mut text: String) {
-    text.push('\n');
-    let o = &mut *OUT.lock().unwrap();
-    o.text.push_str(&text);
-
-    if o.text.len() > 1 << 16 || *o.terminal.get_or_insert_with(|| cfg!(miri) || std::io::stdout().is_terminal()) {
-        flush_out(o);
-    }
-}
-pub fn eprint(text: String) {
-    flush();
-    eprintln!("{}", &*text);
-}
-pub fn log(text: String) {
-    flush();
-    eprintln!("[log] {}", &*text);
-}
 /// Functions that stop the program. LLVM likes to make one call of several equal
 /// ones, and then a crash can't tell which of them it was. It never joins code
 /// that ends in assembly, so each call has an empty piece of it at its end.
@@ -72,19 +36,6 @@ macro_rules! stops { ($($v:vis fn $f:ident($($x:ident: $t:ty),*) $body:block)*) 
     }
 )* } }
 stops! { pub fn trap(message: &str, at: &str) { stop(message, at, "") } }
-/// `more` is what a Rust crate adds, before the calls.
-fn stop(message: &str, at: &str, more: &str) -> ! {
-    // When several threads trap at once, only the first reports it.
-    static FIRST: Mutex<()> = Mutex::new(());
-    let _first = FIRST.lock().unwrap();
-    flush();
-
-    let place = if at.is_empty() { std::string::String::new() } else { format!("\n --> {at}") };
-    // A panic here would call stop again while we hold FIRST.
-    let _ = writeln!(std::io::stderr(), "error: {message}{place}{more}{}", calls::show(&calls::lines()));
-
-    std::process::exit(1)
-}
 stops! {
     pub fn not_true(what: &str, sides: Option<[&dyn Show; 2]>, at: &str) {
         let mut shown = String::new();
@@ -96,105 +47,6 @@ stops! {
     
         trap(&format!("this isn't true: `{what}`{}", &*shown), at)
     }
-}
-pub fn fail(e: &impl Show) -> ! {
-    flush();
-    let mut s = String::new();
-    e.display(&mut s);
-    eprintln!("error: {}", &*s);
-    std::process::exit(1)
-}
-/// Run the program on a thread with a large stack, for deep recursion.
-pub fn start(main: impl FnOnce() + Send + 'static) {
-    let t = std::thread::Builder::new().name("main".into()).stack_size(1 << 30).spawn(move || {
-        keep_blocks();
-
-        if !cfg!(miri) {
-            show_panics();
-        }
-
-        main();
-        flush();
-    });
-
-    if t.expect("cannot start the program's thread").join().is_err() {
-        std::process::exit(101);
-    }
-}
-
-// ---- the command line
-
-/// For `Env.args`.
-static GIVEN: std::sync::OnceLock<Vec<std::string::String>> = std::sync::OnceLock::new();
-pub struct Args {
-    spec: &'static [arguments::Parameter<'static>],
-    positional: std::vec::IntoIter<std::string::String>,
-    flags: Vec<(std::string::String, Option<std::string::String>)>,
-}
-impl Args {
-    pub fn read(spec: &'static [arguments::Parameter<'static>]) -> Args {
-        let all: Result<Vec<_>, _> = std::env::args_os().skip(1).map(|arg| arg.into_string()).collect();
-        let all = all.unwrap_or_else(|arg| {
-            eprintln!("error: the argument {arg:?} isn't valid UTF-8");
-            std::process::exit(2)
-        });
-        _ = GIVEN.set(all.clone());
-
-        let given = match arguments::read(spec, if spec.is_empty() { vec![] } else { all }) {
-            Ok(given) => given,
-            Err(message) => {
-                eprintln!("{message}");
-                std::process::exit(2)
-            }
-        };
-
-        Args { spec, positional: given.positional.into_iter(), flags: given.flags }
-    }
-    fn stop(&self, message: &str) -> ! {
-        if !message.is_empty() {
-            eprintln!("{message}");
-        }
-
-        eprintln!("{}", arguments::usage(self.spec));
-        std::process::exit(2)
-    }
-    fn parse<T: FromArg>(&self, text: &str) -> T {
-        T::from_arg(text).unwrap_or_else(|| self.stop(&format!("`{text}` is not {}", T::WHAT)))
-    }
-    pub fn positional<T: FromArg>(&mut self) -> T {
-        match self.positional.next() {
-            Some(x) => self.parse(&x),
-            None => self.stop(""),
-        }
-    }
-    /// Every argument that is left, for a `Vector` parameter.
-    pub fn rest<T: FromArg>(&mut self) -> Vector<T> {
-        let texts: Vec<_> = self.positional.by_ref().collect();
-        texts.iter().map(|x| self.parse(x)).collect()
-    }
-    pub fn flag<T: FromArg>(&mut self, name: &str) -> Option<T> {
-        let (_, v) = self.flags.iter().rev().find(|f| f.0 == name)?;
-        Some(self.parse(v.as_deref().unwrap_or("true")))
-    }
-    pub fn required<T: FromArg>(&mut self, name: &str) -> T {
-        self.flag(name).unwrap_or_else(|| self.stop(""))
-    }
-}
-pub trait FromArg: Sized {
-    const WHAT: &'static str;
-    fn from_arg(s: &str) -> Option<Self>;
-}
-macro_rules! from_arg { ($what:literal: $($t:ty)*) => { $(impl FromArg for $t {
-    const WHAT: &'static str = $what;
-    fn from_arg(s: &str) -> Option<Self> { s.parse().ok() }
-})* } }
-from_arg!("a whole number": i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 usize isize);
-from_arg!("a character": char);
-from_arg!("a number": f32 f64);
-from_arg!("`true` or `false`": bool);
-impl FromArg for String {
-    const WHAT: &'static str = "text";
-    fn from_arg(s: &str) -> Option<Self> { Some(std::string::String::from(s).into()) }
 }
 
 // ---- numbers
@@ -909,7 +761,7 @@ impl std::fmt::Write for String {
 /// Says what type `x` has.
 pub fn typed<T>(x: T) -> T { x }
 /// A String or a Vector around something that Rust owns, for a program that
-/// only borrows it. It has no room, so it never changes or frees it.
+/// only borrows it. It is behind a `&`, so nothing changes or frees it.
 pub struct Lent<'a, T>(std::mem::ManuallyDrop<T>, std::marker::PhantomData<&'a T>);
 impl<T> std::ops::Deref for Lent<'_, T> {
     type Target = T;
@@ -921,7 +773,7 @@ pub fn lend_text(x: &str) -> Lent<'_, String> { Lent(std::mem::ManuallyDrop::new
 #[inline(always)]
 pub fn lend_list<T>(x: &[T]) -> Lent<'_, Vector<T>> {
     use std::marker::PhantomData as P;
-    let block = super::Block { f_start: start_of(x.as_ptr().cast_mut()), f_size: 0, items: P };
+    let block = super::Block { f_start: start_of(x.as_ptr().cast_mut()), f_size: x.len(), items: P };
     Lent(std::mem::ManuallyDrop::new(Vector { f_block: block, f_count: x.len(), items: P }), P)
 }
 // Rust and Nozomi get memory from the same place and describe it to it the

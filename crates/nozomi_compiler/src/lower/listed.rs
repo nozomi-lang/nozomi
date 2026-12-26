@@ -1,0 +1,181 @@
+//! What a crate for Rust code has in it: the functions and types that its
+//! `.nzi` lists (`export.rs`), and why Rust can't have one of them.
+
+use super::rust_calls::is_rust;
+use super::*;
+use crate::rust_crates::near;
+
+/// The names that an interface lists, and where.
+#[derive(Default)]
+pub struct Listed {
+    pub file: String,
+    pub types: Vec<(String, Span)>,
+    pub functions: Vec<(String, Span)>,
+    /// The parameters that are a `&mut (u32 -> ())`: a function, and their number.
+    pub changing: Vec<(String, usize)>,
+}
+
+/// Help for a value that Rust gets a copy of, or that is borrowed.
+const OWNED: &str = "give Rust the value itself";
+
+impl<'a> Lowerer<'a> {
+    pub(super) fn listed(&mut self, listed: &Listed, functions: &[&'a FnDef]) -> Vec<ListedFn> {
+        for (name, span) in &listed.types {
+            let ty = self.named(name, vec![]);
+            let fields: Vec<Field> = self.variants(&ty).into_iter().flat_map(|v| v.fields).collect();
+            let wrong = fields.iter().find_map(|f| Some((f, self.not_for_rust(&f.ty, listed)?)));
+
+            if let Some((f, (why, help))) = wrong {
+                self.refuse(name, span, &format!("in its field `{}`, {why}", f.name), &help);
+            } else if self.trait_fn(&ty, "Drop").is_some() {
+                self.refuse(name, span, "it has an `impl Drop`, and Rust would take it apart", "list another type");
+            } else {
+                self.need_twin(&ty);
+            }
+        }
+
+        let mut out = Vec::new();
+
+        // What is wrong with a type is also wrong with each function that has it.
+        if !self.errors.is_empty() {
+            return out;
+        }
+
+        for def in functions {
+            let span = &listed.functions.iter().find(|(name, _)| *name == def.name).expect("a listed function").1;
+            let is_generic = !functions::is_concrete(&self.t.fns[&(*def as *const _)]);
+
+            let (why, help) = match () {
+                _ if is_generic => ("it is generic", "list one for the type that Rust needs"),
+                _ if def.is_async => ("it is `async`", "list a function that waits for it"),
+                _ if def.is_unsafe => ("it is `unsafe`", "list a safe function that calls it"),
+                _ => {
+                    out.push(self.listed_function(def, span, listed));
+                    continue;
+                }
+            };
+            self.refuse(&def.name, span, why, help);
+        }
+
+        out
+    }
+
+    fn listed_function(&mut self, def: &'a FnDef, span: &Span, listed: &Listed) -> ListedFn {
+        let (core, types, ret) = self.root(None, def);
+        let names = def.params.iter().map(|p| match (&p.pat.kind, &p.label) {
+            (_, Some(label)) => label.clone(),
+            (ast::PatKind::Bind { name, .. }, _) => name.clone(),
+            _ => String::new(),
+        });
+        let mut params: Vec<(String, Ty)> = names.zip(types).collect();
+
+        for (_, i) in listed.changing.iter().filter(|(name, _)| *name == def.name) {
+            if let Some((_, t)) = params.get_mut(*i).filter(|p| matches!(p.1.strip(), Ty::Fn(..))) {
+                *t = Ty::RefMut(bx(t.strip().clone()));
+            }
+        }
+
+        for (_, t) in &params {
+            if let Some((why, help)) = self.param_not_for_rust(t, listed) {
+                self.refuse(&def.name, span, &why, &help);
+                break;
+            }
+        }
+
+        if let Some((why, help)) = self.result_not_for_rust(&ret, listed) {
+            self.refuse(&def.name, span, &why, &help);
+        }
+
+        ListedFn { core, params, ret, span: span.clone() }
+    }
+
+    fn refuse(&mut self, name: &str, span: &Span, why: &str, help: &str) {
+        let message = format!("`{name}` can't be in a crate for Rust: {why}");
+        self.error("not-for-rust", span, message).help = Some(help.into());
+    }
+
+    fn param_not_for_rust(&mut self, t: &Ty, listed: &Listed) -> Option<(String, String)> {
+        let function = match t {
+            Ty::Stored(_) => {
+                let help = "call it before the function ends, or take a value instead".to_string();
+                return Some(("it keeps a function that it is given".into(), help));
+            }
+            Ty::Ref(t) | Ty::RefMut(t) if matches!(**t, Ty::Fn(..)) => t,
+            Ty::Ref(t) if is_rust(t) => return self.not_for_rust(t, listed),
+            Ty::Ref(t) | Ty::RefMut(t) => return self.not_for_rust(t, listed).or_else(|| self.not_copied(t)),
+            t => return self.not_for_rust(t, listed),
+        };
+        let Ty::Fn(params, ret) = &**function else { unreachable!("matched just now") };
+
+        for t in params {
+            let wrong = match t {
+                Ty::RefMut(_) => Some((format!("it takes a function with a `{t}`"), OWNED.into())),
+                Ty::Ref(t) => self.not_for_rust(t, listed).or_else(|| self.not_copied(t)),
+                t => self.not_for_rust(t, listed),
+            };
+
+            if wrong.is_some() {
+                return wrong;
+            }
+        }
+
+        self.not_for_rust(ret, listed)
+    }
+
+    /// A borrow in a result is copied.
+    fn result_not_for_rust(&mut self, t: &Ty, listed: &Listed) -> Option<(String, String)> {
+        match t {
+            Ty::Ref(t) => self.result_not_for_rust(t, listed).or_else(|| self.not_copied(t)),
+            Ty::Vector(t) | Ty::Option(t) => self.result_not_for_rust(t, listed),
+            Ty::Result(a, b) => self.result_not_for_rust(a, listed).or_else(|| self.result_not_for_rust(b, listed)),
+            Ty::Tuple(ts) => ts.iter().find_map(|t| self.result_not_for_rust(t, listed)),
+            t => self.not_for_rust(t, listed),
+        }
+    }
+
+    fn not_copied(&mut self, t: &Ty) -> Option<(String, String)> {
+        let is_copied = self.cloneable(t, &mut HashSet::new());
+        (!is_copied)
+            .then(|| (format!("Rust and Nozomi each need their own `{t}`, which can't be copied"), OWNED.into()))
+    }
+
+    /// Why an owned value of this type can't go to Rust or come from there, and what
+    /// helps.
+    fn not_for_rust(&mut self, t: &Ty, listed: &Listed) -> Option<(String, String)> {
+        let file = &listed.file;
+        let is_known = |n: &String| listed.types.iter().any(|t| t.0 == *n);
+
+        let (why, help) = match t {
+            Ty::Unit | Ty::Bool | Ty::Char | Ty::Int(_) | Ty::Float(_) | Ty::Str => return None,
+            Ty::Vector(t) | Ty::Option(t) => return self.not_for_rust(t, listed),
+            Ty::Result(a, b) => return self.not_for_rust(a, listed).or_else(|| self.not_for_rust(b, listed)),
+            Ty::Tuple(ts) => return ts.iter().find_map(|t| self.not_for_rust(t, listed)),
+            Ty::Named(..) if near(t).is_some() => (format!("`{t}` has no name in Nozomi"), OWNED.into()),
+            Ty::Named(n, args) if is_rust(t) => match self.crates.types.get(n) {
+                Some(of) if of.object.is_some() => (format!("`{t}` is a value of any type"), OWNED.into()),
+                Some(of) if of.lifetimes == 0 => {
+                    return args.iter().find_map(|t| self.not_for_rust(t, listed));
+                }
+                _ => (format!("`{t}` borrows from something"), OWNED.into()),
+            },
+            Ty::Named(n, args) if args.is_empty() && is_known(n) => return None,
+            Ty::Named(_, args) if !args.is_empty() => {
+                (format!("`{t}` is generic"), format!("write a type without type parameters in `{file}`"))
+            }
+            Ty::Named(n, _) if is_dyn(n) => (format!("`{t}` is a value of any type"), OWNED.into()),
+            Ty::Named(..) => (format!("`{file}` doesn't show the type `{t}`"), format!("write its fields in `{file}`")),
+            Ty::Lanes(..) => {
+                let help = "take and give a Vector".to_string();
+                (format!("`{t}` is a SIMD type, which Rust has only in its nightly version"), help)
+            }
+            Ty::Ref(_) | Ty::RefMut(_) => (format!("there is a borrow inside another type, `{t}`"), OWNED.into()),
+            Ty::Map(k, v) => (format!("a `{t}` can't cross yet"), format!("use a `Vector<({k}, {v})>`")),
+            Ty::Error => ("an `Error` can't cross yet".into(), "use an enum of your own, or a String".into()),
+            Ty::Fn(..) | Ty::Stored(_) => {
+                (format!("`{t}` is a function, which can only be an argument"), "give Rust what it returns".into())
+            }
+            t => (format!("a `{t}` can't cross yet"), OWNED.into()),
+        };
+        Some((why, help))
+    }
+}

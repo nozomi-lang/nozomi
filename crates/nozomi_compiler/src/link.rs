@@ -192,6 +192,13 @@ impl Sources {
         sources
     }
 
+    /// The same files with other names.
+    pub fn renamed(&self, name: impl Fn(&str) -> String) -> Sources {
+        let mut sources = self.clone();
+        sources.files.iter_mut().for_each(|f| f.path = name(&f.path));
+        sources
+    }
+
     fn add(&mut self, path: String, text: &str) -> usize {
         let start = self.text.len();
         self.text.push_str(text);
@@ -361,9 +368,8 @@ fn link_with(
     let edited = edited.to_vec();
     let mut l = Linker { program: path.to_string(), with_examples, edited, crates_for, ..Linker::default() };
     let dir = Path::new(path).parent().unwrap_or(Path::new("")).to_path_buf();
-    // What the rest of a library's own package sees of it.
-    let is_library = Path::new(path).file_name().is_some_and(|name| name == "lib.nz");
-    let interface = if is_library { l.interface(Path::new(path), &(0..0)) } else { None };
+    // What the rest of a library's own package sees of it, or a crate for Rust shows.
+    let interface = l.interface(Path::new(path), &(0..0));
     let main = l.add("", path.to_string(), source, dir, Some(0), interface);
 
     for (name, path, text) in core {
@@ -1284,7 +1290,8 @@ impl Linker {
         match self.read(&nzi) {
             Ok(text) => Some((nzi.to_string_lossy().into_owned(), text)),
             Err(e) => {
-                if e.kind() != std::io::ErrorKind::NotFound {
+                // `Unsupported` is a browser, which has no files.
+                if !matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::Unsupported) {
                     self.error("missing-module", span, format!("cannot read `{}`: {e}", nzi.display()), None);
                 }
 

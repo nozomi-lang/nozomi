@@ -10,6 +10,7 @@
 | `nozomi build --target-cpu=native file.nz` | Makes a program for the processor of this computer, which may not start on another. See [below](#for-which-processor) |
 | `nozomi build --lto=fat file.nz` | Optimizes the program, its Rust crates and Rust's library as one. It takes longer than the usual way, and is only sometimes faster |
 | `nozomi build --pgo file.nz -- args` | Runs the program once with these arguments, and builds it again for what it did most. It needs `llvm-profdata`, and says how to install it |
+| `nozomi build --crate file.nz -o folder` | Makes a Rust crate of what the file's `.nzi` lists, for [a Cargo project](rust-crates.md#calling-nozomi-from-rust). With `--check` it writes nothing, and fails when the crate in the folder isn't what the file makes now |
 | `nozomi check file.nz` | Reports every error and warning, without running anything |
 | `nozomi lint file.nz` | The same, but a warning fails too, for CI. `--pedantic` adds stricter ones |
 | `nozomi fix file.nz` | Makes the fixes that need no decision, for errors and warnings. With the main file of a program, in its modules too. The files must be committed, or add `--allow-dirty` |

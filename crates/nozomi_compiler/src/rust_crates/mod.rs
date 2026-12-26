@@ -10,7 +10,7 @@ mod cargo;
 mod docs;
 mod import;
 
-pub use cargo::{cache, find_manifest, CratesFor};
+pub use cargo::{cache, dependencies, find_manifest, version_in, CratesFor};
 pub use import::{written_type, Found, Importer, Problem, RustModule};
 
 use crate::ast::{Expr, ExprKind, FnDef};
@@ -48,7 +48,7 @@ pub struct RustFamily {
 /// `deriving Rust.serde.Serialize`
 #[derive(Debug, Clone)]
 pub struct Derives {
-    /// `::serde::Serialize`
+    /// `::serde::Serialize`. A type that only a crate for Rust shows has none.
     pub paths: Vec<String>,
     pub attributes: HashMap<String, Vec<(String, crate::ast::Span)>>,
     /// The type that has them.
@@ -210,6 +210,7 @@ pub struct RustType {
     pub copy_if: Vec<bool>,
     pub clone_if: Vec<bool>,
     pub display: bool,
+    pub debug: bool,
     /// Its fields, or those of each variant, by `field` or `Variant.0`.
     pub fields: HashMap<String, RustTy>,
     /// The structs and variants with a field the program can't see: `""` for

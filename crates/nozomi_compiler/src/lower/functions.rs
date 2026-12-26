@@ -9,7 +9,7 @@ use crate::rust_crates::has_unnamed;
 /// A function, and the type it is a method of.
 pub(super) type Root<'a> = (Option<String>, &'a FnDef);
 
-fn is_concrete(t: &check::Ty) -> bool {
+pub(super) fn is_concrete(t: &check::Ty) -> bool {
     match t {
         check::Ty::Var(_) | check::Ty::Param(_) | check::Ty::Error => false,
         check::Ty::Con(_, ts) | check::Ty::Tuple(ts) => ts.iter().all(is_concrete),
@@ -28,6 +28,7 @@ impl<'a> Lowerer<'a> {
         main: Option<&'a FnDef>,
         tests: &[&'a FnDef],
         roots: &[Root<'a>],
+        listed: Option<(&Listed, &[&'a FnDef])>,
     ) -> (Program, usize) {
         let mut p = Program { crates: self.crates.clone(), ..Program::default() };
         self.cx = Ctx { scopes: vec![HashMap::new()], ..Ctx::default() };
@@ -37,6 +38,10 @@ impl<'a> Lowerer<'a> {
         }
 
         p.tests = tests.iter().map(|test| self.instance(test, None, None, vec![], None).0).collect();
+
+        if let Some((listed, functions)) = listed {
+            p.listed = self.listed(listed, functions);
+        }
 
         // All of the core Vector and String, since the runtime uses them too.
         for (tn, def) in self.core_methods() {
@@ -170,11 +175,11 @@ impl<'a> Lowerer<'a> {
         roots
     }
 
-    fn root(&mut self, self_name: Option<String>, def: &'a FnDef) {
+    pub(super) fn root(&mut self, self_name: Option<String>, def: &'a FnDef) -> (String, Vec<Ty>, Ty) {
         let check::Ty::Fn(ps, _) = self.t.fns[&(def as *const _)].clone() else { unreachable!() };
         self.cx = Ctx { scopes: vec![HashMap::new()], ..Ctx::default() };
         let tys = ps.iter().map(|p| self.ty(&p.ty)).collect();
-        self.instance(def, self_name.map(Owner::from), None, tys, None);
+        self.instance(def, self_name.map(Owner::from), None, tys, None)
     }
 
     /// The one method of `impl Drop for …`, or of `Clone`, `Eq` or `Ord`.

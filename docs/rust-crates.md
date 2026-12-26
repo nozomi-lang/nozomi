@@ -214,6 +214,101 @@ let main () =
   print "#{count.join |> .unwrap}"
 ```
 
+## Calling Nozomi From Rust
+
+A Rust project can use code in Nozomi as a crate. Write a `.nzi` file next to the `.nz`,
+which lists what Rust can use:
+
+```fsharp
+/// Prices for a shop.
+
+struct Item
+  name: String
+  cents: u64
+
+/// The price of all of them.
+val total : &Vector<Item> -> u64
+val find : &Vector<Item> -> &String -> Item?
+```
+
+Then make a crate of it, in a folder that gives it its name:
+
+```sh
+nozomi build --crate pricing.nz -o ../pricing
+```
+
+A Cargo project lists it like any other, `pricing = { path = "../pricing" }`, and calls it:
+
+```rust
+let items = vec![pricing::Item { name: "tea".into(), cents: 250 }];
+let sum = pricing::total(&items);
+```
+
+These are the functions that Rust sees, with the comments of the `.nzi`:
+
+```rust
+/// The price of all of them.
+pub fn total(items: &[Item]) -> u64
+pub fn find(items: &[Item], name: &str) -> Option<Item>
+```
+
+The crate is ordinary Rust, so who uses it needs no Nozomi. [examples/shop](../examples/shop)
+has one in a Cargo workspace, next to a Rust program that uses it.
+
+- **Commit the crate** if others build the project. The files are the same each time, and
+  have no path of your computer in them. Changes in them are lost, so change the `.nz`.
+- **In CI**, add `--check` to the same command. It writes nothing, and fails when the crate is
+  older than the `.nz`. A new version of Nozomi can write other files too: make the crate
+  again after an update.
+- **Its version** is that of the `package.toml`, or `0.1.0` without one. Crates under
+  `[rust]` that the code uses are in its `Cargo.toml` too.
+
+### What Rust Can Use
+
+| In the `.nzi` | In Rust |
+| --- | --- |
+| Numbers, `bool`, `char`, `()`, tuples | The same |
+| `String`, `Vector<T>`, `T?`, `Result<T, E>` | `String`, `Vec<T>`, `Option<T>`, `Result<T, E>` |
+| `&String`, `&Vector<T>`, `&Item` | `&str`, `&[T]`, `&Item`. A small type with `deriving Copy` is given by value |
+| `&mut Vector<T>`, `&mut Item` | `&mut Vec<T>`, `&mut Item` |
+| `(&Item -> bool)`, a function as an argument | `impl Fn(&Item) -> bool + Sync` |
+| `&mut (&Item -> ())`, one that may change things | `impl FnMut(&Item)`. A `par for` can't call it |
+| A struct or an enum that the `.nzi` shows | The same, with public fields. `deriving Eq` is `PartialEq` and `Eq`, and so on. All have `Debug` |
+| `type Id = distinct u32` | `pub struct Id(pub u32)` |
+| A type from a Rust crate, such as `Rust.orders.Order` | That type, `orders::Order` |
+
+A result is always a value of its own. If a function gives back a borrow, Rust gets a copy.
+
+Text and lists of numbers go in without a copy, and so do lists of types from Rust crates.
+A `String` or a `Vec` of these that is given away, or that comes back, isn't copied either.
+Your own structs are copied, one by one, and so is a list of them or of texts, in each call.
+For a long list, one call for all of it is better than a call for each item.
+
+### Errors That Stop
+
+What stops a program in Nozomi, such as a place outside a list, is a panic in Rust. It has
+the message and the line in the `.nz`, and `catch_unwind` can catch it.
+
+- What a function was changing through a `&mut` keeps the changes up to there.
+- If it happens on a thread of a `par for`, the others finish their work, and then the panic
+  goes on in the thread that called.
+- If it happens while tasks run, in a `par for` with an `await`, it can't be caught: the
+  process ends with the message.
+- If you write `unsafe` yourself, it has to be right when an error leaves the function halfway.
+
+### What a Crate Can't Have
+
+Not yet: generic functions and types, traits, methods, `async` functions, functions that are
+kept or given back, a `Map`, a `Set`, an `Error`, constants, and types that hide their fields. Nor
+SIMD types, which Rust has only in its nightly version. `nozomi build` says where one is, and
+what to do instead. A function that isn't in the `.nzi` can use all of them but the last.
+
+The crate works on computers with 64 bits. A function that calls itself very often needs a
+thread with a large stack: a program in Nozomi has one, and here it is the thread that
+calls. The crate uses the memory allocator of the program that it is in, and two crates
+from Nozomi know nothing of each other: an `Item` of one isn't an `Item` of the other,
+unless both take it from the same Rust crate.
+
 ## What Is Missing
 
 - Macros.

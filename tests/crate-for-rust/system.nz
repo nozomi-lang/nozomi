@@ -1,0 +1,8 @@
+use Nozomi.{Env, Fs, Process}
+
+let argument place = Env.args.get place |> .map fun text -> text
+let run program arguments = (Process.read program arguments).map_err fun e -> "#{e}"
+
+let file_size path =
+  let bytes = (Fs.read_bytes path).map_err fun e -> "#{e}"
+  bytes.map fun bytes -> bytes.len

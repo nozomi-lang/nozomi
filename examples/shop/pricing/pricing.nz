@@ -1,0 +1,23 @@
+use Rust.orders.Status
+
+let bills orders =
+  let mut sums = Map.new
+
+  for order in orders
+    if order.status == .Open then sums[order.customer] += order.cents
+
+  let mut bills = sums.to_vector.map fun (customer, cents) -> bill customer cents
+  bills.sort_by fun bill -> bill.cents
+  bills.reverse
+  bills
+
+let bill (customer: String) (cents: u64) : Bill =
+  let shipping = if cents < 5000 then Shipping.Paid { cents: 495 } else Shipping.Free
+
+  let extra = match shipping with
+    | .Free -> 0
+    | .Paid { cents } -> cents
+
+  Bill { customer, cents: cents + extra, shipping }
+
+let euros cents = "€#{cents / 100}.#{cents % 100:02}"

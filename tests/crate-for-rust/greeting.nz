@@ -1,0 +1,2 @@
+let greet name item = "hello #{name}, #{item.count}"
+let more item = Item { count: item.count + 1 }

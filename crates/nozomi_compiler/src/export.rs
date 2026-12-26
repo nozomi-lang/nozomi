@@ -1,0 +1,465 @@
+//! `nozomi build --crate`: a Nozomi file as a crate that Rust code uses like
+//! any other. What the `.nzi` next to it lists is what the crate has.
+//!
+//! The files are the same each time for the same source, wherever it is, so
+//! they can be committed, and `--check` can compare them.
+
+use crate::ast::{Attribute, File, Span, Stmt, Type, ValParam};
+use crate::build::{checked_crate, translate_with, BuildError};
+use crate::check::{CheckError, Typed};
+use crate::link::{embedded_std_files, short_name, Sources};
+use crate::lower::{lower_listed, Listed};
+use crate::packages::Packages;
+use crate::rust::{print_crate, Export};
+use crate::rust_crates::{dependencies, find_manifest, version_in, Crates, CratesFor, Derives};
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+/// The files of a crate, and what `nozomi check` would say about the source.
+pub struct Made {
+    /// Where each file is in the folder of the crate, and what is in it.
+    pub files: Vec<(&'static str, String)>,
+    pub warnings: Vec<CheckError>,
+    pub sources: Sources,
+}
+
+/// Each file says that a tool made it, so that nothing else is overwritten.
+const MADE: &str = "Made by `nozomi build --crate";
+
+/// The crate for the file `path`, to be written to the folder `out`. `work` is a folder
+/// for what `rustc` needs to check it.
+pub fn to_crate(path: &str, source: &str, out: &Path, work: &Path) -> Result<Made, BuildError> {
+    let out = real(out);
+    let name = crate_name(&out).map_err(BuildError::Tool)?;
+    let nzi = Path::new(path).with_extension("nzi");
+    let text = std::fs::read_to_string(&nzi).map_err(|e| BuildError::Tool(no_interface(path, &nzi, &e)))?;
+    let (docs, items) = listed_items(&nzi.to_string_lossy(), &text)?;
+    let exports = RefCell::new(Vec::new());
+    let lower = &|file: &'_ File, typed: Typed<'_>, crates: &'_ Crates| {
+        let mut crates = crates.clone();
+        let listed = with_items(&items, file, &mut crates, &mut exports.borrow_mut())?;
+        lower_listed(file, typed, &crates, &listed)
+    };
+    let t = translate_with(path, source, lower, false, None, CratesFor::Run)?;
+    let exports = exports.take();
+
+    if exports.is_empty() {
+        let help = "write a `val` line for each function that Rust can call".to_string();
+        let e = CheckError::new("not-for-rust", &(0..0), "nothing is listed for Rust here");
+        let e = CheckError { help: Some(help), ..e };
+        return Err(BuildError::Program(vec![e], Sources::of(&nzi.to_string_lossy(), &text)));
+    }
+
+    let shown = t.sources.renamed(|file| shown_path(Path::new(path), file));
+    let file = Path::new(path).file_name().unwrap_or_default().to_string_lossy();
+    let head = format!("{MADE} {file}`. Changes here are lost.");
+    let print = |copied: &_| print_crate(&t.program, &shown, copied, (&format!("// {head}"), &docs), &exports);
+
+    if let (_, Some(span)) = print(&Default::default()) {
+        let message = "this uses SIMD types, which Rust has only in its nightly version";
+        let help = "a crate for Rust can't have them yet: work on one value at a time".to_string();
+        let error = CheckError { help: Some(help), ..CheckError::new("not-for-rust", &span, message) };
+        return Err(BuildError::Program(vec![error], t.sources));
+    }
+
+    let rust = checked_crate(&t, |copied| print(copied).0, work)?;
+    let parts: Vec<&str> = rust.files().map(|f| f.1).collect();
+    let manifest = manifest(path, &head, &name, &out, &parts).map_err(BuildError::Tool)?;
+    let files =
+        vec![("Cargo.toml", manifest), ("src/lib.rs", parts[0].to_string()), ("src/nozomi.rs", parts[1].to_string())];
+    Ok(Made { files, warnings: t.warnings, sources: t.sources })
+}
+
+impl Made {
+    /// Write the crate, unless one of its files is somebody's own.
+    pub fn write(&self, out: &Path) -> Result<(), String> {
+        for (name, _) in &self.files {
+            let path = out.join(name);
+
+            if std::fs::read_to_string(&path).is_ok_and(|text| !text.lines().next().is_some_and(|l| l.contains(MADE))) {
+                return Err(format!(
+                    "`{}` isn't from `nozomi build --crate`, and would be lost: choose another folder for `-o`",
+                    path.display()
+                ));
+            }
+        }
+
+        for (name, text) in &self.files {
+            let path = out.join(name);
+            // A file that stays as it is isn't new for Cargo.
+            let is_same = std::fs::read_to_string(&path).is_ok_and(|there| there == *text);
+            let write = || {
+                std::fs::create_dir_all(path.parent().unwrap_or(out))?;
+                std::fs::write(&path, text)
+            };
+
+            if !is_same {
+                write().map_err(|e| format!("cannot write `{}`: {e}", path.display()))?;
+            }
+        }
+
+        Ok(())
+    }
+    /// The first file in the folder that isn't as this crate has it. Git may have changed how
+    /// its lines end.
+    pub fn first_difference(&self, out: &Path) -> Option<PathBuf> {
+        let is_same = |path: &Path, text: &str| {
+            std::fs::read_to_string(path).is_ok_and(|there| there.replace("\r\n", "\n") == *text)
+        };
+        self.files
+            .iter()
+            .map(|(name, text)| (out.join(name), text))
+            .find(|(path, text)| !is_same(path, text))
+            .map(|f| f.0)
+    }
+}
+
+fn no_interface(path: &str, nzi: &Path, e: &std::io::Error) -> String {
+    if e.kind() != std::io::ErrorKind::NotFound {
+        return format!("cannot read `{}`: {e}", nzi.display());
+    }
+
+    let nzi = nzi.display();
+    format!(
+        "`{nzi}` has to list what Rust can use, and there is no such file\n  = help: \
+         `nozomi interface {path} > {nzi}` makes one: remove what isn't for Rust"
+    )
+}
+
+/// The name of a crate is that of its folder.
+fn crate_name(out: &Path) -> Result<String, String> {
+    let name = out.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let is_word = name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+
+    if is_word && name.starts_with(|c: char| c.is_ascii_alphabetic()) && crate::rust_crates::rust_word(&name) == name {
+        return Ok(name);
+    }
+
+    Err(format!(
+        "the crate gets the name of its folder, and `{name}` can't be one: \
+         use letters, digits, `-` and `_`, as in `-o ../my-prices`"
+    ))
+}
+
+// ------------------------------------------------------------- the interface
+
+#[derive(Clone, Copy, PartialEq)]
+enum What {
+    Fn,
+    Type,
+    /// `type Id = distinct u32`
+    Distinct,
+}
+
+struct Item {
+    name: String,
+    what: What,
+    span: Span,
+    /// Comments and attributes: what they are above, which is empty for the item itself, their
+    /// text in Rust, and where they are.
+    attributes: Vec<(String, String, Span)>,
+    /// The parameters that are a `&mut` function.
+    changing: Vec<usize>,
+}
+
+fn refused(name: &str, span: &Span, why: &str, help: &str) -> CheckError {
+    let message = format!("`{name}` can't be in a crate for Rust: {why}");
+    CheckError { help: Some(help.into()), ..CheckError::new("not-for-rust", span, message) }
+}
+
+/// The comment at the start of the interface, and what it lists.
+fn listed_items(file: &str, text: &str) -> Result<(Vec<String>, Vec<Item>), BuildError> {
+    let (parsed, errors) = nozomi_syntax::parser::parse_file(text);
+    let (mut items, mut wrong) = (Vec::new(), Vec::new());
+
+    // The linker shows these with all the others.
+    if !errors.is_empty() {
+        return Ok((vec![], vec![]));
+    }
+
+    let one_type = "list one for the type that Rust needs";
+    let no_methods = "list functions that take the value: `val price : &Item -> u64`";
+
+    for item in parsed.items {
+        let mut refuse = |name: &str, span: &Span, why: &str, help: &str| wrong.push(refused(name, span, why, help));
+
+        let changing = if let Stmt::Val(v) = &item { changing(&v.params) } else { vec![] };
+        let (name, what, span, attributes) = match item {
+            Stmt::Struct(s) if !s.generics.is_empty() => {
+                refuse(&s.name, &s.span, "it is generic", one_type);
+                continue;
+            }
+            Stmt::Enum(e) if !e.generics.is_empty() => {
+                refuse(&e.name, &e.span, "it is generic", one_type);
+                continue;
+            }
+            Stmt::Struct(s) if s.fields.is_empty() => {
+                refuse(&s.name, &s.span, "it hides its fields", "write its fields here, and not in the `.nz`");
+                continue;
+            }
+            Stmt::Struct(s) => (s.name, What::Type, s.span, s.attributes),
+            Stmt::Enum(e) => (e.name, What::Type, e.span, e.attributes),
+            Stmt::Type(t) if t.is_distinct && !t.generics.is_empty() => {
+                refuse(&t.name, &t.span, "it is generic", one_type);
+                continue;
+            }
+            Stmt::Type(t) if t.is_distinct => (t.name, What::Distinct, t.span, vec![]),
+            Stmt::Val(v) if v.in_package => continue,
+            Stmt::Val(v) => (v.name, What::Fn, v.span, vec![]),
+            Stmt::Trait(t) => {
+                refuse(&t.name, &t.span, "it is a trait", "list functions for each type that Rust needs");
+                continue;
+            }
+            Stmt::Impl(i) => {
+                let methods = i.items.iter().find_map(|m| match m {
+                    Stmt::Val(v) if !v.in_package => Some((format!("{}.{}", crate::print::ty(&i.ty), v.name), &v.span)),
+                    _ => None,
+                });
+
+                match (&i.trait_name, methods) {
+                    (Some(tr), _) => {
+                        let name = format!("impl {} for {}", crate::print::ty(tr), crate::print::ty(&i.ty));
+                        refuse(&name, &i.span, "it is for a trait", no_methods);
+                    }
+                    (None, Some((name, span))) => refuse(&name, span, "it is a method", no_methods),
+                    _ => {}
+                }
+
+                continue;
+            }
+            Stmt::Mod { name, span } => {
+                refuse(&name, &span, "it is a module", "list functions that call those of the module");
+                continue;
+            }
+            _ => continue,
+        };
+
+        if ["crate", "self", "super", "Self"].contains(&name.as_str()) {
+            refuse(&name, &span, "Rust has another use for this name", "give it another one");
+            continue;
+        }
+
+        let attributes = match what {
+            What::Type => with_text(&attributes, text),
+            _ => docs_above(text, span.start).into_iter().map(|line| (String::new(), line, span.clone())).collect(),
+        };
+        items.push(Item { name, what, span, attributes, changing });
+    }
+
+    if !wrong.is_empty() {
+        return Err(BuildError::Program(wrong, Sources::of(file, text)));
+    }
+
+    Ok((header(text), items))
+}
+
+fn changing(params: &[ValParam]) -> Vec<usize> {
+    let is_changing = |t: &Type| matches!(t, Type::Ref { mutable: true, inner } if matches!(**inner, Type::Fn { .. }));
+    (0..params.len()).filter(|&i| is_changing(&params[i].ty)).collect()
+}
+
+/// What the interface lists, by the names that the program has for it. Each type gets a
+/// twin in Rust, as one with a Rust derive has.
+fn with_items(
+    items: &[Item],
+    file: &File,
+    crates: &mut Crates,
+    exports: &mut Vec<Export>,
+) -> Result<Listed, Vec<CheckError>> {
+    // The first module is the file itself, with its text and then that of its interface.
+    let interface = &file.interfaces[0];
+    let start = interface.inside[1].start;
+    let there = |span: &Span| span.start + start..span.end + start;
+    let mut listed = Listed { file: interface.file.clone(), ..Listed::default() };
+    let functions = file.items.iter().filter_map(|i| if let Stmt::Fns { fns, .. } = i { Some(fns) } else { None });
+    let functions: HashSet<&str> = functions.flatten().map(|f| f.name.as_str()).collect();
+
+    for item in items {
+        let (name, span) = (item.name.clone(), there(&item.span));
+
+        if item.what == What::Fn {
+            if !functions.contains(name.as_str()) {
+                return Err(vec![refused(&name, &span, "it is a constant", "list a function that returns it")]);
+            }
+
+            let docs = item.attributes.iter().map(|a| a.1.clone()).collect();
+            exports.push(Export::Fn { name: name.clone(), docs, number: listed.functions.len() });
+            listed.changing.extend(item.changing.iter().map(|&i| (name.clone(), i)));
+            listed.functions.push((name, span));
+            continue;
+        }
+
+        let name = interface.types.keys().find(|full| short_name(full) == name).cloned().unwrap_or(name);
+        let paths = crates.derives.remove(&name).map_or(Vec::new(), |d| d.paths);
+        let mut attributes: HashMap<String, Vec<(String, Span)>> = HashMap::new();
+
+        for (member, text, span) in &item.attributes {
+            attributes.entry(member.clone()).or_default().push((text.clone(), there(span)));
+        }
+
+        crates.derives.insert(name.clone(), Derives { paths, attributes, span: span.clone() });
+        exports.push(Export::Type { name: name.clone(), is_distinct: item.what == What::Distinct });
+        listed.types.push((name, span));
+    }
+
+    Ok(listed)
+}
+
+/// What is above a type and its members, as Rust has it.
+fn with_text(attributes: &[Attribute], text: &str) -> Vec<(String, String, Span)> {
+    let mut out: Vec<(String, String, Span)> = Vec::new();
+
+    for group in attributes.chunk_by(|a, b| a.is_doc && b.is_doc && a.member == b.member) {
+        let lines: Vec<&str> = group.iter().map(|a| text[a.span.clone()].trim_end()).collect();
+        let lines = if group[0].is_doc { as_docs(&lines) } else { lines.iter().map(|l| l.to_string()).collect() };
+        out.extend(lines.into_iter().map(|line| (group[0].member.clone(), line, group[0].span.clone())));
+    }
+
+    out
+}
+
+/// The comment right above a place.
+fn docs_above(text: &str, at: usize) -> Vec<String> {
+    let above = text[..at].lines().rev().map(str::trim).take_while(|line| line.starts_with("///"));
+    let mut lines: Vec<&str> = above.collect();
+    lines.reverse();
+    as_docs(&lines)
+}
+
+/// The comment at the start of a file, with an empty line below it.
+fn header(text: &str) -> Vec<String> {
+    let lines: Vec<&str> = text.lines().take_while(|line| line.starts_with("///")).collect();
+    let is_alone = text.lines().nth(lines.len()).is_some_and(|next| next.trim().is_empty());
+
+    if is_alone {
+        as_docs(&lines)
+    } else {
+        vec![]
+    }
+}
+
+/// Comments as Rust shows them. Code without a language is Rust's own there, so an
+/// example in Nozomi says that it isn't.
+fn as_docs(lines: &[&str]) -> Vec<String> {
+    const EXAMPLE: &str = "     ";
+    let (mut out, mut is_example, mut is_fenced, mut is_after_gap) = (Vec::new(), false, false, true);
+
+    for (i, line) in lines.iter().enumerate() {
+        let line = line.trim().trim_start_matches("///");
+        let next = lines[i..].iter().map(|l| l.trim().trim_start_matches("///")).find(|l| !l.is_empty());
+        let goes_on = next.is_some_and(|l| l.starts_with(EXAMPLE));
+
+        if is_example && !goes_on {
+            out.push("/// ```".to_string());
+            is_example = false;
+        } else if !is_example && !is_fenced && is_after_gap && line.starts_with(EXAMPLE) {
+            out.push("/// ```text".to_string());
+            is_example = true;
+        }
+
+        is_after_gap = line.is_empty();
+        let line = if is_example { line.strip_prefix(&EXAMPLE[1..]).unwrap_or(line) } else { line };
+
+        if line.trim_start().starts_with("```") && !is_example {
+            is_fenced = !is_fenced;
+            let is_bare = is_fenced && line.trim() == "```";
+            out.push(format!("///{line}{}", if is_bare { "text" } else { "" }));
+        } else {
+            out.push(format!("///{line}"));
+        }
+    }
+
+    if is_example {
+        out.push("/// ```".to_string());
+    }
+
+    out
+}
+
+// ------------------------------------------------------------- the package
+
+/// A path without `..` and links, also for a folder that isn't there yet.
+fn real(path: &Path) -> PathBuf {
+    if let Ok(path) = path.canonicalize() {
+        return path;
+    }
+
+    let path = std::path::absolute(path).unwrap_or(path.to_path_buf());
+
+    match (path.parent(), path.file_name()) {
+        (Some(folder), Some(name)) => real(folder).join(name),
+        (Some(folder), None) => real(folder).parent().unwrap_or(folder).to_path_buf(),
+        _ => path,
+    }
+}
+
+/// The way from one folder to another, as Cargo writes it on every system.
+fn way(from: &Path, to: &Path) -> String {
+    let same = from.components().zip(to.components()).take_while(|(a, b)| a == b).count();
+    let up = from.components().skip(same).map(|_| "..".to_string());
+    let down = to.components().skip(same).map(|c| c.as_os_str().to_string_lossy().into_owned());
+    up.chain(down).collect::<Vec<_>>().join("/")
+}
+
+/// What a panic says about a file: its place in its package, and not on this computer.
+fn shown_path(program: &Path, file: &str) -> String {
+    if embedded_std_files().iter().any(|(path, _)| path == file) && !Path::new(file).starts_with(folder_of(program)) {
+        return file.to_string();
+    }
+
+    let own = find_manifest(program).map_or(folder_of(program), |m| folder_of(&m));
+    let (own, path) = (real(&own), real(Path::new(file)));
+    let home =
+        find_manifest(&path).map(|m| real(&folder_of(&m))).filter(|home| *home != own && !path.starts_with(&own));
+    let package = home.as_ref().and_then(|home| Some(format!("{}/", home.file_name()?.to_string_lossy())));
+    format!("{}{}", package.unwrap_or_default(), way(&home.unwrap_or(own), &path))
+}
+
+fn folder_of(file: &Path) -> PathBuf {
+    let folder = file.parent().unwrap_or(Path::new(""));
+    if folder.as_os_str().is_empty() {
+        ".".into()
+    } else {
+        folder.into()
+    }
+}
+
+fn manifest(path: &str, head: &str, name: &str, out: &Path, code: &[&str]) -> Result<String, String> {
+    let mut version = "0.1.0".to_string();
+    let mut crates = String::new();
+
+    if let Some(manifest) = find_manifest(Path::new(path)) {
+        let text =
+            std::fs::read_to_string(&manifest).map_err(|e| format!("cannot read `{}`: {e}", manifest.display()))?;
+        version = version_in(&text).unwrap_or(version);
+        let others = Packages::of(Path::new(path)).map_err(|(message, _)| message)?.others();
+        let is_used = |name: &str| code.iter().any(|text| names_crate(text, name));
+        crates = dependencies(&text, &folder_of(&manifest), &others, is_used, |folder| way(out, &real(folder)))?;
+    }
+
+    Ok(format!(
+        "# {head}\n[package]\nname = \"{name}\"\nversion = \"{version}\"\nedition = \"2024\"\n\
+         rust-version = \"1.{}\"\n\n[lib]\ntest = false\ndoctest = false\n{}{crates}",
+        crate::build::OLDEST,
+        if crates.is_empty() { "" } else { "\n" }
+    ))
+}
+
+/// Does the code use this crate? A path starts with its name, and an attribute may have it
+/// in a text, as `#[serde(with = "humantime_serde")]` does.
+fn names_crate(code: &str, name: &str) -> bool {
+    let name = name.replace('-', "_");
+    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+
+    code.match_indices(&name).any(|(i, _)| {
+        let (before, after) = (&code[..i], &code[i + name.len()..]);
+        let line = before.rsplit('\n').next().unwrap_or_default().trim_start();
+        let starts = before.ends_with("::") && !before[..before.len() - 2].ends_with(|c: char| is_word(c) || c == '>');
+        let starts = starts
+            || before.ends_with("::r#")
+            || line.starts_with("#[")
+            || after.starts_with("::") && line.starts_with("pub ");
+        starts && !before.ends_with(is_word) && !after.starts_with(is_word)
+    })
+}

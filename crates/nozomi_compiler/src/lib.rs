@@ -10,6 +10,7 @@ pub mod check;
 pub mod core;
 mod dyn_traits;
 pub mod eval;
+pub mod export;
 pub mod fix;
 mod interface;
 pub mod json;

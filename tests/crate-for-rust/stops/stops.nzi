@@ -1,0 +1,23 @@
+/// Changes values that can stop with a panic at each step.
+
+use Rust.touchy.Touchy
+
+val vectors : &Vector<Touchy> -> usize
+val sorting : &Vector<Touchy> -> usize
+val chains : &Vector<Touchy> -> usize
+val maps : &Vector<Touchy> -> usize
+val map_loops : &Vector<Touchy> -> usize
+val sets : &Vector<Touchy> -> usize
+val library : &Vector<Touchy> -> usize
+val texts : &Vector<Touchy> -> String
+val shared : () -> usize
+
+/// These call a function of Rust in the middle of a change.
+val keep : Vector<Touchy> -> &(&Touchy -> bool) -> Vector<Touchy>
+val fill : &mut Vector<String> -> &(u32 -> String) -> ()
+val sort_by : Vector<Touchy> -> &(&Touchy -> u32) -> Vector<Touchy>
+
+/// Adds a line, and then looks for one that isn't there.
+val write : &mut String -> &mut Vector<String> -> ()
+val on_all_cores : &Vector<u64> -> u64 -> u64
+val wait_for : &Vector<u64> -> u64 -> u64

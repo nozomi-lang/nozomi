@@ -1,0 +1,11 @@
+/// Settings.
+
+#[serde(rename_all = "camelCase")]
+struct Settings deriving Eq, Rust.serde.Serialize, Rust.serde.Deserialize
+  /// Shown at the top.
+  user_name: String
+  #[serde(default)]
+  max_size: u32
+  next: Settings?
+
+val read : &String -> Result<Settings, String>

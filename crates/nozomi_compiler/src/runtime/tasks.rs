@@ -77,6 +77,7 @@ fn wake(task: &Rc<Task>) {
 /// Run `main` and every task it starts.
 pub fn run<T>(main: impl Future<Output = T>) -> T {
     let mut main = pin!(main);
+    let ends_here = EndsHere;
     let program = task();
     let mut context = Context::from_waker(Waker::noop());
     wake(&program);
@@ -97,6 +98,7 @@ pub fn run<T>(main: impl Future<Output = T>) -> T {
 
             if Rc::ptr_eq(&next, &program) {
                 if let Poll::Ready(result) = main.as_mut().poll(&mut context) {
+                    std::mem::forget(ends_here);
                     return result;
                 }
 

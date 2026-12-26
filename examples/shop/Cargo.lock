@@ -3,5 +3,20 @@
 version = 4
 
 [[package]]
+name = "checkout"
+version = "0.1.0"
+dependencies = [
+ "orders",
+ "pricing",
+]
+
+[[package]]
 name = "orders"
 version = "0.1.0"
+
+[[package]]
+name = "pricing"
+version = "0.1.0"
+dependencies = [
+ "orders",
+]

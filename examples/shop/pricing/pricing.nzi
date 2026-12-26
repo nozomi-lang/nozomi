@@ -1,0 +1,21 @@
+/// What the customers of the shop pay. It is written in Nozomi, in the folder `pricing`.
+
+use Rust.orders.Order
+
+enum Shipping deriving Copy, Eq
+  /// From 50 euros on.
+  | Free
+  | Paid { cents: u64 }
+
+/// All that a customer has ordered.
+struct Bill deriving Eq
+  customer: String
+  /// The orders and the shipping, in cents.
+  cents: u64
+  shipping: Shipping
+
+/// A bill for each customer who still has to pay, the highest first.
+val bills : &Vector<Order> -> Vector<Bill>
+
+/// Cents as people read them: `€12.50`.
+val euros : u64 -> String

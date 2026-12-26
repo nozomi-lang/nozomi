@@ -1,0 +1,6 @@
+struct Item deriving Default, Copy
+  count: u32
+
+val greet : &String -> &Item -> String
+/// An item of the other crate has the same name.
+val more : Item -> Item

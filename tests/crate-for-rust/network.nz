@@ -1,0 +1,17 @@
+use Nozomi.{Mutex, Net}
+
+let send text =
+  let listener = (Net.listen "127.0.0.1:0").unwrap
+  let address = listener.address
+  let heard = Mutex.new ""
+
+  par for listens in [true, false]
+    if listens then
+      let stream = (await listener.accept).unwrap
+      (await stream.write_text text).unwrap
+    else
+      let stream = (await Net.connect address).unwrap
+      let bytes = (await stream.read_all).unwrap
+      heard.lock.value.push_str (String.from_utf8 bytes).unwrap
+
+  heard.lock.value.clone

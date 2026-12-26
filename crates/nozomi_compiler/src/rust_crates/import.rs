@@ -630,6 +630,7 @@ impl Importer {
             copy_if: vec![],
             clone_if: vec![],
             display: false,
+            debug: false,
             fields: HashMap::new(),
             partial: HashSet::new(),
         };
@@ -1014,6 +1015,7 @@ impl Importer {
                 copy_if: vec![],
                 clone_if: vec![],
                 display: false,
+                debug: false,
                 fields: HashMap::new(),
                 partial: HashSet::from([String::new()]),
             };
@@ -2327,6 +2329,7 @@ impl Importer {
                 "Copy" => ty.copy_if = parameters_with(imp, "Copy"),
                 "Clone" => (ty.clone, ty.clone_if) = (true, parameters_with(imp, "Clone")),
                 "Display" => ty.display = true,
+                "Debug" => ty.debug = true,
                 _ => {}
             }
 
