@@ -1,0 +1,47 @@
+/// A Map with few entries looks at each key, and a larger one has a table.
+/// Both must do the same, also when entries leave and come back.
+let main () =
+  let mut wrong: u32 = 0
+
+  for size in 0..30
+    for removed in 0..size
+      let mut map: Map<u32, String> = Map.new
+      let mut expected: Vector<u32> = []
+
+      for key in 0..size
+        if (map.insert key "old").is_some then wrong += 1
+        if (map.insert key "#{key}") != Some "old" then wrong += 1
+        expected.push key
+
+      match map.get_mut removed with
+        | Some value -> value.push '!'
+        | None -> wrong += 1
+
+      if (map.get_mut size).is_some then wrong += 1
+      if (map.remove removed) != Some "#{removed}!" then wrong += 1
+      if (map.remove removed).is_some || map.contains_key removed then wrong += 1
+      expected.retain (_ != removed)
+      if !(is_like map expected) then wrong += 1
+      let copy = map.clone
+
+      for key in [removed, size, size + 1]
+        map[key].push_str "#{key}"
+        expected.push key
+
+      if !(is_like map expected) then wrong += 1
+      expected.truncate copy.len
+      if !(is_like copy expected) then wrong += 1
+
+  print "#{wrong} wrong"
+
+  // One key at a time comes and goes, so a small Map must not grow.
+  let mut map: Map<String, usize> = Map.new
+
+  for i in 0..1000
+    map["key #{i}"] = i
+    if i >= 5 then _ = map.remove "key #{i - 5}"
+
+  print "#{map.keys:?} #{map.values:?}"
+
+let is_like (map: &Map<u32, String>) (keys: &Vector<u32>) =
+  map.len == keys.len && map.keys == keys && keys.all (fun key -> map.get key == Some &"#{key}")

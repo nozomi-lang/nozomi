@@ -40,6 +40,17 @@ impl Entries<T>
     // SAFETY: from now on this place is a gap.
     unsafe self.block.take i
 
+  /// Takes out an item, and moves the ones after it into the gap. The caller
+  /// checks that there are no other gaps.
+  unsafe let remove &mut self i =
+    self.end -= 1
+
+    // SAFETY: as in a Vector.
+    unsafe
+      let item = self.block.take i
+      self.block.shift (i + 1) i (self.end - i)
+      item
+
   /// Moves the items together, into a block of another size that has room for
   /// them.
   let resize &mut self (size: usize) =
