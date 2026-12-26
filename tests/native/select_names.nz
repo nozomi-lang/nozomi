@@ -8,5 +8,5 @@ let async main () =
   select
     | _ <- c.recv -> print "#{_event0:?} #{event0}"
   select
-    | _ <- Time.sleep (millis (30 * u64.from "  ".len)) -> print "two"
-    | _ <- Time.sleep (millis (30 * u64.from " ".len)) -> print "one"
+    | _ <- Time.sleep (millis (300 * u64.from "  ".len)) -> print "two"
+    | _ <- Time.sleep (millis (300 * u64.from " ".len)) -> print "one"
