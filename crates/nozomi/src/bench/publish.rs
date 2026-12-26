@@ -222,7 +222,7 @@ fn newest() -> Result<(PathBuf, Report), String> {
 
 // ---- reading a result file
 
-fn read(json: &Json) -> Option<Report> {
+pub fn read(json: &Json) -> Option<Report> {
     if json.get("schema_version")?.i64()? != report::SCHEMA {
         return None;
     }
@@ -308,6 +308,8 @@ fn read_runs(json: &Json, unit: Unit) -> Option<Runs> {
         seconds: samples.iter().map(|s| s / unit.scale()).collect(),
         memory: number("peak_rss_bytes").unwrap_or(0),
         size: number("size_bytes"),
+        stripped: number("stripped_bytes"),
+        packed: number("gzip_bytes"),
         instructions: number("instructions"),
     })
 }

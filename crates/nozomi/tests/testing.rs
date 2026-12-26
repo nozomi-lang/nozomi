@@ -117,6 +117,29 @@ fn a_wrong_assert_without_parentheses() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
+/// The number that a built program gets isn't one of them.
+#[test]
+fn a_test_has_no_arguments() {
+    let folder = std::env::temp_dir().join(format!("nozomi-testing-{}-arguments", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let is_empty = "#[test]\nlet no_arguments () = assert Env.args.is_empty\n";
+    let waits = format!("{is_empty}\n#[test]\nlet async waits () = await Time.sleep (millis 1)\n");
+
+    for source in [is_empty, &waits] {
+        std::fs::write(folder.join("main.nz"), format!("{source}\nlet main () = ()\n")).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_nozomi")).args(["test", "main.nz"]).current_dir(&folder).output();
+        let out = out.unwrap();
+        assert!(
+            out.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 /// The way to a broken rule is what a failing test shows, and what `main` does.
 #[test]
 fn a_model_that_breaks_a_rule() {

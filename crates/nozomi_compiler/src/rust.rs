@@ -1018,13 +1018,19 @@ impl{args} nz::Show for {name}{args} {{
     }
 
     fn main(&mut self, p: &Program) {
+        put!(self, "/// The name of the program.\nconst HIDDEN_ARGUMENTS: usize = 1;\n");
         put!(self, "fn main() {{\n    nz::start(|| {{\n");
         let spec: Vec<String> = p
             .args
             .iter()
             .map(|a| format!("({:?}, {}, {}, {})", a.name, a.flag, a.default.is_some(), a.flag && a.ty == Ty::Bool))
             .collect();
-        put!(self, "        let mut args = nz::Args::read(&[{}]);\n", spec.join(", "));
+
+        if spec.is_empty() {
+            put!(self, "        nz::check_arguments();\n");
+        } else {
+            put!(self, "        let mut args = nz::Args::read(&[{}]);\n", spec.join(", "));
+        }
 
         for (i, a) in p.args.iter().enumerate() {
             let ty = self.ty(&a.ty);
@@ -1049,6 +1055,7 @@ impl{args} nz::Show for {name}{args} {{
 
     /// The test with the number that the program is given.
     fn tests(&mut self, p: &Program) {
+        put!(self, "/// The name of the program, and the number of the test.\nconst HIDDEN_ARGUMENTS: usize = 2;\n");
         put!(self, "fn main() {{\n    nz::start(|| {{\n        match std::env::args().nth(1).as_deref() {{\n");
 
         for (i, name) in p.tests.iter().enumerate() {

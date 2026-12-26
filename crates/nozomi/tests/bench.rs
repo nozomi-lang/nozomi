@@ -55,6 +55,9 @@ fn bench_names_the_benchmarks_there_are() {
 fn bench_checks_sha256_measures_check_tax_and_writes_report() {
     let folder = project("report", "let main () = print \"42\"\n", "fn main() { println!(\"42\") }\n");
     std::fs::write(folder.join("benches/small.wrapping.nz"), "let main () = print \"42\"\n").unwrap();
+    std::fs::create_dir_all(folder.join("benches/size")).unwrap();
+    std::fs::write(folder.join("benches/size/hello.nz"), "let main () = print \"hello\"\n").unwrap();
+    std::fs::write(folder.join("benches/size/hello.rs"), "fn main() { println!(\"hello\") }\n").unwrap();
     let report_dir = folder.join("custom-report");
     let flag = format!("--report={}", report_dir.display());
     let out = bench(&folder, &[&flag]);
@@ -73,6 +76,9 @@ fn bench_checks_sha256_measures_check_tax_and_writes_report() {
     assert!(json.contains("\"publishable\": false") && stdout.contains("has no commit in git"), "{json}{stdout}");
     assert!(json.contains("\"peak_rss_bytes\"") && json.contains("\"check_tax_pct\""), "{json}");
     assert!(json.contains("\"hardware\"") && json.contains("\"tuned\""), "{json}");
+    let size = json.split_once("\"size_hello\"").unwrap_or_else(|| panic!("no size in {json}")).1;
+    assert!(size.contains("\"unit\":\"bytes\"") && size.contains("\"stripped_bytes\":"), "{size}");
+    assert!(stdout.contains("size_hello") && md.contains("## Size"), "{stdout}{md}");
     assert!(md.contains(&sha[..12]), "missing output sha256 prefix in md:\n{md}");
     assert!(md.contains("small") && md.contains("Rust"), "{md}");
     assert!(!md.contains(&folder.to_string_lossy().to_string()), "local path leaked into report.md:\n{md}");
@@ -113,6 +119,7 @@ fn flagship_benchmarks_lint_and_are_canonical() {
         "benches/graph_arena.wrapping.nz",
         "benches/read_floats.nz",
         "benches/write_floats.nz",
+        "benches/size/hello.nz",
     ];
     for file in files {
         let path = root.join(file);
@@ -165,14 +172,14 @@ fn the_page_is_written_from_the_result_file_alone() {
     let files = page(&folder.join("benches"));
     let names: Vec<&str> = files.iter().map(|f| f.0.as_str()).collect();
     let charts =
-        ["count_b", "hello", "json_filter", "word_freq"].map(|n| [format!("{n}-dark.svg"), format!("{n}.svg")]);
+        ["count_b", "json_filter", "size_hello", "word_freq"].map(|n| [format!("{n}-dark.svg"), format!("{n}.svg")]);
     assert_eq!(names, [&["RESULTS.md".to_string()], &charts.concat()[..]].concat());
 
     let text = &files[0].1;
     let at = |row: &str| text.find(row).unwrap_or_else(|| panic!("no {row} in {text}"));
     // Groups have an order of their own, and programs that of the alphabet.
     let order =
-        ["## JSON", "| [`json_filter`]", "## Words", "| [`count_b`]", "| [`word_freq`]", "## Size", "| [`hello`]"];
+        ["## JSON", "| [`json_filter`]", "## Words", "| [`count_b`]", "| [`word_freq`]", "## Size", "| [`size_hello`]"];
     assert!(order.windows(2).all(|two| at(two[0]) < at(two[1])), "{text}");
     assert!(!text.contains("## Search"), "a group without a benchmark: {text}");
     assert!(text.contains("Of 6 races, Nozomi wins 2 and loses 3. In 1 there is no clear difference."), "{text}");
@@ -180,7 +187,9 @@ fn the_page_is_written_from_the_result_file_alone() {
     // The faster of the two ways to build the Rust, and a size.
     at("| [`word_freq`](#word_freq) | own style | 35.0 ms | 45.0 ms | - | 70.0 ms | 200.0 ms | 0.78x");
     at("| [`word_freq`](#word_freq) | unsafe | 35.0 ms | - | 28.0 ms | - | - | 1.25x");
-    at("| [`hello`](#hello) | same steps | 583 KB | 471 KB | - | 1.6 MB | - | 1.24x | 1.24x larger |");
+    at("| [`size_hello`](#size_hello) | same steps | 583 KB | 471 KB | - | 1.6 MB | - | 1.24x | 1.24x larger |");
+    at("| Rust | same steps | 471 KB | 343 KB | 153 KB | 1.24x |");
+    at("| Go | same steps | 1.6 MB | - | - | 0.36x |");
 }
 
 #[test]

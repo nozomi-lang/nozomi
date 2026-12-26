@@ -106,11 +106,16 @@ impl Kind {
     }
 }
 
+/// `size_csv_stats` is how big the program `csv_stats` is.
+pub const SIZE: &str = "size_";
+
 /// The rivals of these do the job in another way than the Nozomi. For example, they keep
 /// parts of the text where Nozomi makes new ones, or have a thread for each connection.
 const OWN_STYLE: &[&str] = &["csv_stats", "http_echo", "json_filter", "word_freq"];
 
 pub fn kind(benchmark: &str, rival: &str) -> Kind {
+    let benchmark = benchmark.strip_prefix(SIZE).unwrap_or(benchmark);
+
     match rival {
         _ if !is_plain(rival) => Kind::Library,
         "C++" => Kind::Unsafe,

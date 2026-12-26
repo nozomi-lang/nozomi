@@ -141,7 +141,9 @@ mod tests {
         let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../benches");
         let mut seen = 0;
 
-        for file in std::fs::read_dir(folder).unwrap().map(|e| e.unwrap().path()) {
+        let files = [folder, concat!(env!("CARGO_MANIFEST_DIR"), "/../../benches/size")];
+
+        for file in files.iter().flat_map(|folder| std::fs::read_dir(folder).unwrap()).map(|e| e.unwrap().path()) {
             let Some(kind) = file.extension().and_then(|e| e.to_str()) else { continue };
 
             if KINDS.contains(&kind) || kind == "nz" {

@@ -84,6 +84,9 @@ pub struct Runs {
     pub memory: u64,
     /// The bytes of the program, if it was built for this benchmark alone.
     pub size: Option<u64>,
+    /// In a race about size: the bytes without the symbols, and those packed with `gzip`.
+    pub stripped: Option<u64>,
+    pub packed: Option<u64>,
     /// Only on Linux, with `perf`.
     pub instructions: Option<u64>,
 }
@@ -349,31 +352,9 @@ pub fn measure(programs: &Programs, careful: bool) -> Result<Times, String> {
         all.insert(place, ("Nozomi (itself)", &programs.new));
     }
 
-    // Warm-up pass: run every program once and enforce SHA-256 + byte-level output parity.
-    let mut expected: Option<(String, Vec<u8>)> = None;
-    let mut round_time = Duration::ZERO;
-    let mut slow = Vec::new();
-
-    for (label, program) in &all {
-        let (time, _, output) = once(program)?;
-        round_time += time;
-        slow.push(time > SLOW);
-        let digest = sha256(&output);
-
-        match &expected {
-            None => expected = Some((digest, output)),
-            Some((want_hash, want_bytes)) if *want_hash != digest || *want_bytes != output => {
-                return Err(format!(
-                    "prints something else than {label} (sha256 {} != {})",
-                    &digest[..12],
-                    &want_hash[..12]
-                ));
-            }
-            _ => {}
-        }
-    }
-
-    let output_sha256 = expected.map(|(h, _)| h).unwrap_or_default();
+    let (output_sha256, warm_up) = same_output(&all)?;
+    let round_time: Duration = warm_up.iter().sum();
+    let slow: Vec<bool> = warm_up.iter().map(|time| *time > SLOW).collect();
     let (time, least) = if careful { (CAREFUL_TIME, CAREFUL_ROUNDS) } else { (TIME, MIN_ROUNDS) };
     let raw_count = (time.as_secs_f64() / round_time.as_secs_f64().max(1e-6)) as usize;
     let clamped = raw_count.clamp(least, MAX_ROUNDS);
@@ -424,6 +405,33 @@ pub fn measure(programs: &Programs, careful: bool) -> Result<Times, String> {
         output_sha256,
         rounds,
     })
+}
+
+/// Runs each program once. All have to print the same, and this is its SHA-256. The
+/// second one is how long each took.
+pub fn same_output(programs: &[(&str, &Program)]) -> Result<(String, Vec<Duration>), String> {
+    let mut expected: Option<(String, Vec<u8>)> = None;
+    let mut times = Vec::new();
+
+    for (label, program) in programs {
+        let (time, _, output) = once(program)?;
+        times.push(time);
+        let digest = sha256(&output);
+
+        match &expected {
+            None => expected = Some((digest, output)),
+            Some((want_hash, want_bytes)) if *want_hash != digest || *want_bytes != output => {
+                return Err(format!(
+                    "prints something else than {label} (sha256 {} != {})",
+                    &digest[..12],
+                    &want_hash[..12]
+                ));
+            }
+            _ => {}
+        }
+    }
+
+    Ok((expected.map(|(hash, _)| hash).unwrap_or_default(), times))
 }
 
 /// One run: how long it took, peak RSS in bytes, and what it printed.

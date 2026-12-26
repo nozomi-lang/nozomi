@@ -89,9 +89,16 @@ pub fn start(main: impl FnOnce() + Send + 'static) {
 
 // ---- the command line
 
-static GIVEN: std::sync::OnceLock<Vec<std::string::String>> = std::sync::OnceLock::new();
 /// For `Env.args`.
-fn command_line() -> Vec<std::string::String> { GIVEN.get().cloned().unwrap_or_default() }
+fn command_line() -> Vec<std::string::String> { std::env::args().skip(crate::HIDDEN_ARGUMENTS).collect() }
+/// A program without parameters does no more with its arguments, and is smaller
+/// for it.
+pub fn check_arguments() {
+    if let Some(arg) = std::env::args_os().skip(1).find(|arg| arg.to_str().is_none()) {
+        eprintln!("error: the argument {arg:?} isn't valid UTF-8");
+        std::process::exit(2)
+    }
+}
 pub struct Args {
     spec: &'static [arguments::Parameter<'static>],
     positional: std::vec::IntoIter<std::string::String>,
@@ -99,14 +106,9 @@ pub struct Args {
 }
 impl Args {
     pub fn read(spec: &'static [arguments::Parameter<'static>]) -> Args {
-        let all: Result<Vec<_>, _> = std::env::args_os().skip(1).map(|arg| arg.into_string()).collect();
-        let all = all.unwrap_or_else(|arg| {
-            eprintln!("error: the argument {arg:?} isn't valid UTF-8");
-            std::process::exit(2)
-        });
-        _ = GIVEN.set(all.clone());
+        check_arguments();
 
-        let given = match arguments::read(spec, if spec.is_empty() { vec![] } else { all }) {
+        let given = match arguments::read(spec, std::env::args().skip(1).collect()) {
             Ok(given) => given,
             Err(message) => {
                 eprintln!("{message}");

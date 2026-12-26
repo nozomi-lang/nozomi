@@ -179,7 +179,7 @@
    }
   },
   {
-   "name": "hello",
+   "name": "size_hello",
    "group": "Size",
    "title": "How big `hello` is",
    "caveats": null,
@@ -190,7 +190,9 @@
    "others_busy_pct": null,
    "nozomi": {
     "unit": "bytes",
-    "samples": [583000]
+    "samples": [583000],
+    "stripped_bytes": 412000,
+    "gzip_bytes": 187000
    },
    "itself": null,
    "tuned": "not available",
@@ -199,7 +201,9 @@
     "Rust": {
      "status": "ok",
      "unit": "bytes",
-     "samples": [471000]
+     "samples": [471000],
+     "stripped_bytes": 343000,
+     "gzip_bytes": 153000
     },
     "Go": {
      "status": "ok",

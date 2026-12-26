@@ -235,7 +235,7 @@ fn details(entry: &Entry, times: &Times, charts: &mut Vec<(String, String)>) -> 
     md
 }
 
-fn numbers(entry: &Entry, times: &Times) -> String {
+pub fn numbers(entry: &Entry, times: &Times) -> String {
     let (unit, new) = (entry.unit, &times.new);
     let mut all: Vec<(String, &str, &Runs)> = vec![("Nozomi".into(), "", new)];
     all.extend(times.itself.as_ref().map(|r| ("Nozomi, the same program again".into(), "", r)));
@@ -247,14 +247,15 @@ fn numbers(entry: &Entry, times: &Times) -> String {
 
     // A size is one number, and has no memory.
     let timed = unit == Unit::Time;
-    let columns: [(&str, bool, &dyn Fn(&Runs) -> String); 6] = [
+    let bytes = |size: Option<u64>| size.map_or("-".into(), |size| Unit::Size.show(size as f64));
+    let columns: [(&str, bool, &dyn Fn(&Runs) -> String); 8] = [
         (if timed { "Time" } else { "Size" }, true, &|r| unit.show(r.median())),
+        ("Without symbols", all.iter().any(|a| a.2.stripped.is_some()), &|r| bytes(r.stripped)),
+        ("Then packed with `gzip`", all.iter().any(|a| a.2.packed.is_some()), &|r| bytes(r.packed)),
         ("95 of 100 runs took at most", timed, &|r| unit.show(r.p95())),
         ("Nozomi / this", true, &|r| ratio(new, r)),
         ("Most memory", timed && new.memory > 0, &|r| Unit::Size.show(r.memory as f64)),
-        ("Size of the program", timed && all.iter().any(|a| a.2.size.is_some()), &|r| {
-            r.size.map_or("-".into(), |size| Unit::Size.show(size as f64))
-        }),
+        ("Size of the program", timed && all.iter().any(|a| a.2.size.is_some()), &|r| bytes(r.size)),
         ("Instructions", all.iter().any(|a| a.2.instructions.is_some()), &|r| {
             r.instructions.map_or("-".into(), |n| format!("{:.1} million", n as f64 / 1e6))
         }),

@@ -6,6 +6,7 @@ use super::groups;
 use super::inputs;
 use super::languages::is_plain;
 use super::measure::{Runs, Times, Verdict, GOAL};
+use super::page;
 use super::publish;
 use nozomi_compiler::json::quoted;
 use std::fmt::Write as _;
@@ -224,14 +225,15 @@ fn runs_json(runs: &Runs, unit: Unit) -> String {
     let show = |value: f64| format!("{:.digits$}", value * unit.scale());
     let samples: Vec<String> = runs.seconds.iter().map(|s| show(*s)).collect();
     format!(
-        "\"median\":{},\"unit\":\"{}\",\"p95\":{},\"peak_rss_bytes\":{},\"size_bytes\":{},\"instructions\":{},\"samples\":[{}]",
+        "\"median\":{},\"unit\":\"{}\",\"p95\":{},\"peak_rss_bytes\":{},\"size_bytes\":{},\"instructions\":{},\"samples\":[{}]{}",
         show(runs.median()),
         unit.name(),
         show(runs.p95()),
         runs.memory,
         number(runs.size),
         number(runs.instructions),
-        samples.join(",")
+        samples.join(","),
+        sizes_json(runs, unit)
     )
 }
 
@@ -251,6 +253,16 @@ fn object(fields: &[(String, String)], indent: &str) -> String {
         "{}".into()
     } else {
         format!("{{\n{}\n{indent}}}", lines.join(",\n"))
+    }
+}
+
+/// The two other sizes, in a race about size.
+fn sizes_json(runs: &Runs, unit: Unit) -> String {
+    match unit {
+        Unit::Time => String::new(),
+        Unit::Size => {
+            format!(",\"stripped_bytes\":{},\"gzip_bytes\":{}", number(runs.stripped), number(runs.packed))
+        }
     }
 }
 
@@ -391,8 +403,8 @@ pub fn render_markdown(report: &Report) -> String {
 
     md.push('\n');
 
-    let flagship: Vec<&Entry> = entries.iter().filter(|e| e.flagship).collect();
-    let other: Vec<&Entry> = entries.iter().filter(|e| !e.flagship).collect();
+    let (timed, sizes): (Vec<&Entry>, Vec<&Entry>) = entries.iter().partition(|e| e.unit == Unit::Time);
+    let (flagship, other): (Vec<&Entry>, Vec<&Entry>) = timed.iter().partition(|e| e.flagship);
 
     if !flagship.is_empty() {
         md.push_str("## Programs That Do a Real Job\n\n");
@@ -493,8 +505,23 @@ pub fn render_markdown(report: &Report) -> String {
         md.push('\n');
     }
 
+    if !sizes.is_empty() {
+        md.push_str("## Size\n\n");
+    }
+
+    for entry in sizes {
+        let _ = writeln!(md, "### {}\n\n{}\n", entry.title, entry.caveats.as_deref().unwrap_or_default());
+
+        match &entry.times {
+            Ok(times) => md.push_str(&page::numbers(entry, times)),
+            Err(err) => _ = writeln!(md, "Error: `{}`", short(err)),
+        }
+
+        md.push('\n');
+    }
+
     // Gaps > 10% summary.
-    let gaps: Vec<(&str, &str, f64)> = entries
+    let gaps: Vec<(&str, &str, f64)> = timed
         .iter()
         .filter_map(|e| {
             let times = e.times.as_ref().ok()?;
@@ -589,6 +616,17 @@ mod tests {
             hardware: sample_hardware(),
             entries,
         }
+    }
+
+    #[test]
+    fn a_size_has_a_table_of_its_own() {
+        let text = include_str!("../../tests/fixtures/bench/result.json");
+        let report = publish::read(&nozomi_compiler::json::parse(text).unwrap()).unwrap();
+        let md = render_markdown(&report);
+        let (times, sizes) = md.split_once("## Size\n").unwrap();
+        let (sizes, slower) = sizes.split_once("## More Than 10% Slower").unwrap();
+        assert!(!times.contains("`size_hello`") && !slower.contains("`size_hello`"), "{md}");
+        assert!(sizes.contains("| Rust | same steps | 471 KB | 343 KB | 153 KB | 1.24x |"), "{sizes}");
     }
 
     #[test]

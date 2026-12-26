@@ -96,6 +96,27 @@ difference comes from the library, and mostly from two choices:
 A Rust program can have both with a crate, and is then about as fast. That is why the
 `Maps` say little about the two languages, and more about what each comes with.
 
+## How Big a Program Is
+
+The programs of `nozomi bench --flagship`, and one that only prints `hello`, also have a race about
+their size, in bytes. It is in the group "Size", as `size_csv_stats` for example. We compare the
+file as it is built, with the commands that the page lists. Next to it are two more numbers: the
+size without symbols, after `strip`, and that one packed with `gzip -9`. Of the two ways to build
+the Rust, the smaller one counts. A size is always the same, so there is no range.
+
+Go brings along what runs its tasks and cleans up its memory. C++ uses the library that the system
+has, which isn't counted. A Python program isn't a file of its own, so it isn't in this race.
+
+`hello` has 556 KB in Nozomi and 471 KB in Rust, on a Mac. These are the 85 KB more:
+
+| What | Size |
+| --- | ---: |
+| A thread of its own for `main`, so that a function may call itself very often | 28 KB |
+| Which line of the program a call is on, for a crash | 5 KB |
+| Showing a crash with these lines | 2 KB |
+| Checking that the arguments are UTF-8, and memory for small things | 2 KB |
+| The rest: what several of these share, printing and texts, and the names of all these functions | 48 KB |
+
 ## What Else Is in the File
 
 The memory is the most that a program had at one moment. The size of a program is given if it
@@ -145,6 +166,7 @@ and the numbers of a program are
 | `ratio_low`, `ratio_high` | The range that we are 95% sure of |
 | `verdict` | What Nozomi is: `faster`, `slower` or `no clear difference`, and for a size `smaller` or `larger` |
 | `samples` | Every single number, in the order of the runs |
+| `stripped_bytes`, `gzip_bytes` | Only for a size: without symbols, and that packed with `gzip`. `null` without these tools |
 
 New fields may come at any time. If one goes away or gets another meaning, `schema_version`
 goes up.

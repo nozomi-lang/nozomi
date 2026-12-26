@@ -26,6 +26,7 @@ mod page;
 mod publish;
 mod report;
 mod sha256;
+mod sizes;
 
 use measure::{measure, Program, Programs, Rival, Times, GOAL};
 use nozomi_compiler::toolchain::{self, Needs, Rust};
@@ -142,7 +143,7 @@ fn bench(args: &[String]) -> Result<bool, String> {
     });
 
     let pairs: Vec<(&String, &Option<PathBuf>)> = names.iter().zip(&input_paths).collect();
-    let built = in_parallel(&pairs, |(name, input)| {
+    let built = in_parallel(&pairs, |(name, input)| -> Result<Programs, String> {
         let extra_args: Vec<String> = input.iter().map(|p| p.to_string_lossy().into_owned()).collect();
         let source = PathBuf::from(format!("benches/{name}.nz"));
         let program_path = build(&this, &source, &new.join(name), &[])?;
@@ -187,13 +188,15 @@ fn bench(args: &[String]) -> Result<bool, String> {
     );
     let (mut fine, mut compared, mut reached) = (true, 0, 0);
     let mut entries = Vec::with_capacity(names.len());
+    let mut sizes = Vec::new();
     let careful = report_dir.is_some();
     let verbose = !wanted.is_empty() || flagship_only || report_dir.is_some();
 
     for (name, programs) in names.iter().zip(built) {
-        let (row, measured_again) = match programs {
-            Ok(p) if publish => again::until_good(name, again::wait_until_quiet, || measure(&p, careful))?,
-            programs => (programs.and_then(|p| measure(&p, careful)), Vec::new()),
+        let (row, measured_again) = match &programs {
+            Ok(p) if publish => again::until_good(name, again::wait_until_quiet, || measure(p, careful))?,
+            Ok(p) => (measure(p, careful), Vec::new()),
+            Err(message) => (Err(message.clone()), Vec::new()),
         };
 
         match &row {
@@ -219,6 +222,12 @@ fn bench(args: &[String]) -> Result<bool, String> {
             }
         }
 
+        if want_tuned && sizes::has_size(name) {
+            if let (Ok(programs), Ok(times)) = (&programs, &row) {
+                sizes.push(sizes::of(name, programs, times, &work));
+            }
+        }
+
         entries.push(Entry { measured_again, ..Entry::timed(name, row) });
         let _ = std::io::stdout().flush();
     }
@@ -226,6 +235,14 @@ fn bench(args: &[String]) -> Result<bool, String> {
     if compared > 1 {
         println!("\n{reached} of {compared} are at most {:.0}% slower than the best", (GOAL - 1.0) * 100.0);
     }
+
+    if want_tuned && wanted.is_empty() {
+        sizes.extend(sizes::hello(&work, |source, out| build(&this, source, out, &[]).map(drop)));
+    }
+
+    fine &= sizes.iter().all(|entry| entry.times.is_ok());
+    sizes::print(&sizes);
+    entries.extend(sizes);
 
     if let Some(custom_dir) = report_dir {
         let out_dir = custom_dir.unwrap_or_else(|| work.join("report"));
