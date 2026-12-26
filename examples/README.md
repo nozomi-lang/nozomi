@@ -1,6 +1,6 @@
 # Examples
 
-Each is a whole program, and the tests run them all. Start one with
+Each is a whole program, and its `.out` file has what it prints. Start one with
 `nozomi run examples/orders.nz`.
 
 | Program | What it shows |
