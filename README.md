@@ -230,7 +230,8 @@ language as a test and decided to build it properly. LLMs write most of the
 code, and I make the design decisions. I'm fully committed to it now.
 
 Nozomi is Japanese for "hope", which is a fair description of what the project
-was for most of its life.
+was for most of its life. I also like trains, and the Nozomi is the fastest
+Shinkansen between Tokyo and Osaka.
 
 ## How It Is Made
 
