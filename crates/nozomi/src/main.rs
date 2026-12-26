@@ -434,8 +434,7 @@ fn compiler_command(args: &[String]) -> ExitCode {
             match result {
                 Ok(code) => code,
                 Err(e) => {
-                    let (path, source, span) = sources.locate(&e.span);
-                    print_diagnostic(path, source, span, &e.msg);
+                    eprint!("{}", report::stopped_at(&sources, &e));
                     1
                 }
             }
@@ -489,7 +488,12 @@ fn run_built(path: &str, source: &str, args: &[String]) -> ExitCode {
     let work = std::env::temp_dir().join(format!("nozomi-run-{}", std::process::id()));
     let code = match nozomi_compiler::build::build_to_run(path, source, &work) {
         Ok(program) => match started_as(&project::program_name(path), &program).args(args).status() {
-            Ok(status) => ExitCode::from(status.code().unwrap_or(1).clamp(0, 255) as u8),
+            Ok(status) => {
+                if status.code().is_none() {
+                    eprintln!("error: the program was stopped by {status}");
+                }
+                ExitCode::from(status.code().unwrap_or(1).clamp(0, 255) as u8)
+            }
             Err(e) => {
                 eprintln!("cannot run the program: {e}");
                 ExitCode::FAILURE

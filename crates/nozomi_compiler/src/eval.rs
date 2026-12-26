@@ -19,6 +19,11 @@ use std::rc::Rc;
 pub struct RtError {
     pub msg: String,
     pub span: Span,
+    /// The functions of the program that it is in, the innermost first, and
+    /// where each was called. The number counts equal ones in a row.
+    pub calls: Vec<(String, Span, usize)>,
+    /// How many are left out of `calls`.
+    pub more_calls: usize,
 }
 
 pub enum Ctrl<'a> {
@@ -33,7 +38,7 @@ const TOO_LARGE: &str = "`nozomi run` can't make a range of numbers this large: 
 pub type R<'a, T> = Result<T, Ctrl<'a>>;
 
 pub fn err<'a, T>(span: &Span, msg: impl Into<String>) -> R<'a, T> {
-    Err(Ctrl::Err(RtError { msg: msg.into(), span: span.clone() }))
+    Err(Ctrl::Err(RtError { msg: msg.into(), span: span.clone(), calls: Vec::new(), more_calls: 0 }))
 }
 
 pub enum Output {
@@ -80,6 +85,7 @@ struct Lent<'a> {
 }
 
 const MAX_DEPTH: usize = 100_000;
+const SHOWN_CALLS: usize = 8;
 
 /// Run `file`: its top-level statements in order, then `main` if it has
 /// one, with `args` as the command line. Returns the exit code.
@@ -219,7 +225,14 @@ impl<'a> Interp<'a> {
                 }
                 _ => Ok(0),
             },
-            Err(Ctrl::Err(e)) => Err(e),
+            Err(Ctrl::Err(mut e)) => {
+                // Nothing calls `main`.
+                match e.more_calls {
+                    0 => _ = e.calls.pop(),
+                    _ => e.more_calls -= 1,
+                }
+                Err(e)
+            }
             Err(_) => Ok(0),
         }
     }
@@ -2003,15 +2016,37 @@ impl<'a> Interp<'a> {
         };
         self.depth += 1;
         if self.depth > MAX_DEPTH {
-            self.depth = 0;
+            self.depth -= 1;
             return err(span, "the call stack is too deep (more than 100,000 nested calls)");
         }
-        let r = self.apply_inner(f.clone(), args, span);
+        let mut r = self.apply_inner(f.clone(), args, span);
+        if let Err(Ctrl::Err(e)) = &mut r {
+            self.add_call(e, f, span);
+        }
         if !matches!(&**f, Func::User { .. } | Func::Bound { .. } | Func::Method { .. }) {
             self.lent = Lent::default();
         }
         self.depth -= 1;
         r
+    }
+
+    fn add_call(&self, e: &mut RtError, f: &Func<'a>, span: &Span) {
+        let user = if let Func::Bound { method, .. } = f { method } else { f };
+        let Func::User { def, self_ty, .. } = user else { return };
+        let is_library = |at: &Span| self.library.iter().any(|part| part.contains(&at.start));
+        if is_library(&def.span) || is_library(span) {
+            return;
+        }
+        let name = match self_ty {
+            Some(of) => format!("{}.{}", crate::link::short_name(&of.name), def.name),
+            None => crate::link::short_name(&def.name).to_string(),
+        };
+        let is_full = e.calls.len() == SHOWN_CALLS;
+        match e.calls.last_mut() {
+            Some((last, at, count)) if e.more_calls == 0 && *last == name && at == span => *count += 1,
+            _ if is_full => e.more_calls += 1,
+            _ => e.calls.push((name, span.clone(), 1)),
+        }
     }
 
     fn apply_inner(

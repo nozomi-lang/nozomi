@@ -243,3 +243,35 @@ fn a_script_can_call_the_function_it_names_main() {
     let (code, stdout, stderr) = check(&["run", &fixture("script-calls-main.nz")]);
     assert_eq!((code, stdout.as_str()), (Some(0), "called\n"), "{stderr}");
 }
+
+/// A program that stops says which calls led there.
+#[test]
+fn a_crash_shows_the_calls() {
+    let source = "\
+struct Bank
+  rows: Vector<u32>
+
+impl Bank
+  let take &mut self (i: usize) = self.rows.remove i
+
+let last (bank: &mut Bank) (n: usize) : u32 = if n == 0 then bank.take 9 else last &mut bank (n - 1)
+
+let main () =
+  let mut bank = Bank { rows: [1] }
+  print (last &mut bank 3)
+";
+    let folder = std::env::temp_dir().join(format!("nozomi-calls-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("bank.nz");
+    std::fs::write(&path, source).unwrap();
+    let out =
+        Command::new(env!("CARGO_BIN_EXE_nozomi")).args(["run", "bank.nz"]).current_dir(&folder).output().unwrap();
+    let errors = String::from_utf8_lossy(&out.stderr);
+    let calls = "
+  in `Bank.take`, called at bank.nz:7:62
+  in `last`, called at bank.nz:7:79, 3 times
+  in `last`, called at bank.nz:11:10
+";
+    assert!(!out.status.success() && errors.ends_with(calls), "{errors}");
+    let _ = std::fs::remove_dir_all(&folder);
+}

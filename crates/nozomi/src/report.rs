@@ -14,7 +14,7 @@ pub fn print_diagnostic(path: &str, source: &str, span: Range<usize>, message: &
 }
 
 /// The same for a place in any file of a program.
-pub fn drawn_at(sources: &Sources, span: &Range<usize>, message: &str) -> String {
+fn drawn_at(sources: &Sources, span: &Range<usize>, message: &str) -> String {
     let (path, source, span) = sources.locate(span);
     diagnostic(path, source, span, message)
 }
@@ -27,6 +27,21 @@ fn diagnostic(path: &str, source: &str, span: Range<usize>, message: &str) -> St
     let marks = " ".repeat(column - 1) + &"^".repeat(width);
     let edge = " ".repeat(gutter);
     format!("error: {message}\n{edge}--> {path}:{line}:{column}\n{edge} |\n{line} | {text}\n{edge} | {marks}\n")
+}
+
+/// What stopped a program in the interpreter, and the calls that led there.
+pub fn stopped_at(sources: &Sources, e: &nozomi_compiler::eval::RtError) -> String {
+    let mut text = drawn_at(sources, &e.span, &e.msg);
+    for (name, span, count) in &e.calls {
+        let times = if *count > 1 { format!(", {count} times") } else { String::new() };
+        text.push_str(&format!("  in `{name}`, called at {}{times}\n", sources.place(span)));
+    }
+    match e.more_calls {
+        0 => {}
+        1 => text.push_str("  and one more call\n"),
+        n => text.push_str(&format!("  and {n} more calls\n")),
+    }
+    text
 }
 
 pub fn build_failed(e: BuildError) -> ExitCode {

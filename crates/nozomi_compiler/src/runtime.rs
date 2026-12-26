@@ -76,7 +76,7 @@ pub fn fail(e: &impl Show) -> ! {
 }
 /// Run the program on a thread with a large stack, for deep recursion.
 pub fn start(main: impl FnOnce() + Send + 'static) {
-    let t = std::thread::Builder::new().stack_size(1 << 30).spawn(move || {
+    let t = std::thread::Builder::new().name("main".into()).stack_size(1 << 30).spawn(move || {
         keep_blocks();
         main();
         flush();

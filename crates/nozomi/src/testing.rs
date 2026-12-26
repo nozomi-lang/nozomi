@@ -1,7 +1,7 @@
 //! `nozomi test`: runs the functions with `#[test]` above them, each on its
 //! own, and shows what went wrong in those that fail.
 
-use crate::report::{build_failed, drawn_at, drawn_error};
+use crate::report::{build_failed, drawn_error, stopped_at};
 use crate::{ready, Ready};
 use nozomi_compiler::ast::{File, Test};
 use nozomi_compiler::build::{build_tests, BuildError};
@@ -164,7 +164,7 @@ impl Runner {
                 match result {
                     Ok(0) => return Ok(()),
                     Ok(_) => {}
-                    Err(e) => said.push_str(&drawn_at(sources, &e.span, &e.msg)),
+                    Err(e) => said.push_str(&stopped_at(sources, &e)),
                 }
                 Err(said)
             }
