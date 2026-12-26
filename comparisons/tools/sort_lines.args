@@ -1,0 +1,5 @@
+comparisons/tools/files/text.txt
+comparisons/tools/files/text.txt --reverse --unique
+comparisons/tools/files/numbers.txt --numeric
+comparisons/tools/files/numbers.txt --numeric --unique --reverse
+comparisons/tools/files/empty.txt

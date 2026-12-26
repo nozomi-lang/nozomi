@@ -1,0 +1,4 @@
+comparisons/tools/files/text.txt
+comparisons/tools/files/text.txt --words
+comparisons/tools/files/orders.csv --lines --bytes
+comparisons/tools/files/empty.txt

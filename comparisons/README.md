@@ -12,6 +12,16 @@ versions of a program print the same.
 | [primes](primes) | 13 | 9 | 37 |  |
 | [expressions](expressions) | 20 | 33 |  | 38 |
 
+The five [tools](tools) also exist in C++:
+
+| Lines | Nozomi | Rust | C++ | Go | Python |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [count](tools/count.nz), like `wc` | 17 | 32 | 37 | 42 | 17 |
+| [sort_lines](tools/sort_lines.nz), like `sort` | 53 | 77 | 92 | 102 | 33 |
+| [sum](tools/sum.nz), like `sha256sum` | 61 | 64 | 76 | 74 | 41 |
+| [pick](tools/pick.nz), like `jq` | 65 |  |  | 110 | 37 |
+| [columns](tools/columns.nz), like `cut` and `awk` | 31 | 65 | 80 | 82 | 40 |
+
 Lines are counted without empty lines and comments, after `nozomi fmt`, `rustfmt`
 with the settings of this repository, and `gofmt`. Python is formatted by hand.
 
@@ -82,6 +92,10 @@ all versions print the same, and prints the tables above.
 
 [search](search) is a whole search tool in Nozomi. `comparisons/search/race.py` races it against
 `ripgrep` and `grep`.
+
+[tools](tools) has five everyday tools, such as one that counts words and one that sorts lines.
+`comparisons/tools/race.py` checks them against the tools of the system, and races them against
+the same tools in Rust, C++, Go and Python.
 
 There are also seven larger programs that do a real job, such as searching a log or
 answering HTTP requests. They race `ripgrep`, `jq`, `simdjson`, `tokio` and others:

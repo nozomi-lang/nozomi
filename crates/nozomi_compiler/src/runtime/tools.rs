@@ -8,7 +8,7 @@ fn known<T, U>(answer: Result<T, std::string::String>, as_ours: impl Fn(T) -> U)
 
 pub fn fs_read(path: &String) -> Result<String, Error> { known(system::read(path), String::from) }
 pub fn fs_write(path: &String, text: &String) -> Result<(), Error> { known(system::write(path, text), |x| x) }
-pub fn fs_read_bytes(path: &String) -> Result<Vector<u8>, Error> { known(system::read_bytes(path), |all| all.into_iter().collect()) }
+pub fn fs_read_bytes(path: &String) -> Result<Vector<u8>, Error> { known(system::read_bytes(path), vector_from) }
 pub fn fs_write_bytes(path: &String, bytes: &Vector<u8>) -> Result<(), Error> { known(system::write_bytes(path, bytes), |x| x) }
 pub fn fs_kind(path: &String) -> u8 { system::kind(path) }
 pub fn fs_read_dir(path: &String) -> Result<Vector<(String, u8)>, Error> {

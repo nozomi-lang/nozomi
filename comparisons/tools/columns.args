@@ -1,0 +1,4 @@
+3,1 comparisons/tools/files/orders.csv
+2 comparisons/tools/files/orders.csv --total 3
+1 comparisons/tools/files/text.txt --separator r
+1 comparisons/tools/files/empty.txt

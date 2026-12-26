@@ -1,0 +1,43 @@
+/// Prints columns of a file, as `cut` does: `columns 2,5 orders.csv`. With `--total 5`
+/// it adds up column 5 for each name in the other one, as people do with `awk`.
+let main (columns: String) path ~(separator = ",") ~(total: usize = 0) =
+  let mut wanted: Vector<usize> = []
+  for column in columns.split ","
+    wanted.push (try column.parse)
+
+  let text = try Fs.read path
+  return Ok () if text.is_empty
+  let text = text.strip_suffix "\n" |> .unwrap_or text
+  if total > 0 then print_totals text separator wanted[0] total else print_columns text separator wanted
+
+/// A line without a separator is printed as it is.
+let print_columns (text: &String) separator wanted =
+  for line in text.split "\n"
+    let mut kept = ""
+    let (mut column, mut count): (usize, usize) = (0, 0)
+
+    for field in line.split separator
+      column += 1
+      if wanted.contains column then
+        if count > 0 then kept.push_str separator
+        kept.push_str field
+        count += 1
+
+    print (if line.contains separator then kept else line)
+
+let print_totals (text: &String) separator (names: usize) (amounts: usize) =
+  let mut totals: Map<String, f64> = Map.new
+
+  for line in text.split "\n"
+    let (mut name, mut amount) = ("", 0.0)
+    let mut column: usize = 0
+
+    for field in line.split separator
+      column += 1
+      if column == amounts then amount = field.trim.parse |> .unwrap_or 0.0
+      if column == names then name = field.clone
+
+    totals[name] += amount
+
+  for (name, total) in totals
+    print "#{name}#{separator}#{total:.2}"

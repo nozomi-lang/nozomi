@@ -1,0 +1,7 @@
+.items[].name comparisons/tools/files/orders.json
+.items[].name comparisons/tools/files/orders.json --raw
+.items[0].tags[] comparisons/tools/files/orders.json --raw
+.items[].price comparisons/tools/files/orders.json
+. comparisons/tools/files/orders.json
+.total.a[7] comparisons/tools/files/orders.json
+. comparisons/tools/files/empty.txt

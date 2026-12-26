@@ -1,0 +1,82 @@
+/// Prints the values at a place in a JSON file, as `jq` does: `.items[].name`.
+use Nozomi.Json.Value
+
+/// One step on the way to a value.
+enum Step
+  | Field String
+  | Item usize
+  | Every
+
+let main place path ~(raw = false) =
+  let steps = try read_steps place
+  let text = try Fs.read path
+  return Ok () if text.is_empty
+  try pick (try Json.parse text) steps raw
+
+let read_steps (place: &String) : Result<Vector<Step>, String> =
+  fail "a place starts with a `.`, as in `.items[].name`" if !(place.starts_with ".")
+  let mut steps = []
+
+  for part in place.split "."
+    for (i, step) in part.split "[" |> .enumerate
+      if i > 0 then steps.push (try read_index step)
+      else if !step.is_empty then steps.push (.Field step)
+
+  Ok steps
+
+/// What comes after a `[`.
+let read_index (text: &String) : Result<Step, String> =
+  return Ok .Every if text == "]"
+  let index: Result<usize, String> = text.strip_suffix "]" |> .unwrap_or "" |> .parse
+  let Ok index = index else fail "`[#{text}` isn't `[]` or a number, as in `[0]`"
+  Ok (.Item index)
+
+/// Goes the first step, and the others from there.
+let pick (value: &Value) (steps: &Vector<Step>) raw : Result<(), String> =
+  let Some step = steps.first else return Ok (show value raw)
+  let left = &steps[1..]
+
+  match (step, value) with
+    | (.Every, .List items) ->
+      for item in items
+        try pick item left raw
+    | (.Every, .Object fields) ->
+      for (_, item) in fields
+        try pick item left raw
+    | (.Item i, .List items) -> try pick (items.get i |> .unwrap_or Value.Null) left raw
+    | (.Field name, .Object fields) -> try pick (fields.get name |> .unwrap_or Value.Null) left raw
+    | (.Item _ | .Field _, .Null) -> try pick value left raw
+    | (.Every, _) -> fail "`[]` needs a list or an object"
+    | (.Item _, _) -> fail "`[0]` needs a list"
+    | (.Field name, _) -> fail "`.#{name}` needs an object"
+
+  Ok ()
+
+let show (value: &Value) raw =
+  match value with
+    | .Text text when raw -> print text
+    | _ ->
+      let mut json = ""
+      write (&mut json) value "\n"
+      print json
+
+/// Adds a value with each part on its own line. `line` starts a new one.
+let write (json: &mut String) (value: &Value) (line: &String) : () =
+  let inner = "#{line}  "
+
+  match value with
+    | .List items when !items.is_empty ->
+      let mut before = "["
+      for item in items
+        json.push_str "#{before}#{inner}"
+        write &mut json item inner
+        before = ","
+      json.push_str "#{line}]"
+    | .Object fields when !fields.is_empty ->
+      let mut before = "{"
+      for (name, item) in fields
+        json.push_str "#{before}#{inner}#{(Value.Text name.clone).to_text}: "
+        write &mut json item inner
+        before = ","
+      json.push_str "#{line}}"
+    | _ -> json.push_str value.to_text

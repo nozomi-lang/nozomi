@@ -1,0 +1,927 @@
+{
+  "group": "Tools",
+  "measured": "2026-12-26",
+  "hardware": "Apple M4 Max, 14 cores, Darwin 27.2.0",
+  "versions": {
+    "Rust": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "C++": "Apple clang version 21.0.0 (clang-2100.4.1.1)",
+    "Go": "go version go1.27.5 darwin/arm64",
+    "Python": "Python 3.15.3"
+  },
+  "checked_with": [
+    "wc of macOS 27.2.1",
+    "sort 2.3-Apple (201)",
+    "sha256sum (Darwin) 1.0",
+    "jq-1.7.1-apple",
+    "cut of macOS 27.2.1",
+    "awk version 20200816"
+  ],
+  "benchmarks": [
+    {
+      "name": "count",
+      "title": "lines, words and bytes of a text",
+      "options": [],
+      "input": "text.txt",
+      "input_mb": 40.6,
+      "nozomi": {
+        "median": 60.2,
+        "unit": "ms",
+        "memory_mb": 40.8,
+        "samples": [
+          69.44,
+          60.09,
+          61.02,
+          59.5,
+          60.48,
+          59.89,
+          59.65,
+          60.29
+        ]
+      },
+      "rivals": {
+        "Rust": {
+          "median": 59.9,
+          "unit": "ms",
+          "memory_mb": 40.7,
+          "samples": [
+            101.26,
+            59.55,
+            59.68,
+            59.56,
+            60.31,
+            60.11,
+            61.11,
+            59.64
+          ],
+          "verdict": "no clear difference"
+        },
+        "C++": {
+          "median": 25.5,
+          "unit": "ms",
+          "memory_mb": 40.6,
+          "samples": [
+            26.13,
+            25.94,
+            25.51,
+            25.47,
+            25.59,
+            25.4,
+            25.11,
+            25.22
+          ],
+          "verdict": "2.36x slower"
+        },
+        "Go": {
+          "median": 64.0,
+          "unit": "ms",
+          "memory_mb": 44.0,
+          "samples": [
+            66.48,
+            64.57,
+            63.4,
+            64.6,
+            64.15,
+            63.76,
+            63.06,
+            62.82
+          ],
+          "verdict": "1.06x faster"
+        },
+        "Python": {
+          "median": 195.1,
+          "unit": "ms",
+          "memory_mb": 394.8,
+          "samples": [
+            194.35,
+            195.86
+          ],
+          "verdict": "3.24x faster"
+        }
+      }
+    },
+    {
+      "name": "count",
+      "title": "lines of a log",
+      "options": [
+        "--lines"
+      ],
+      "input": "server.log",
+      "input_mb": 41.5,
+      "nozomi": {
+        "median": 12.8,
+        "unit": "ms",
+        "memory_mb": 41.7,
+        "samples": [
+          12.55,
+          13.33,
+          12.83,
+          12.66,
+          12.94,
+          12.86,
+          13.13,
+          12.82,
+          12.83,
+          13.19,
+          12.76,
+          12.95,
+          12.65,
+          12.51,
+          12.93,
+          12.74,
+          12.77,
+          13.15,
+          13.11,
+          12.65,
+          12.6,
+          12.85,
+          12.52,
+          12.94,
+          12.66,
+          12.65,
+          12.51,
+          12.8,
+          12.69,
+          12.72
+        ]
+      },
+      "rivals": {
+        "Rust": {
+          "median": 12.8,
+          "unit": "ms",
+          "memory_mb": 41.6,
+          "samples": [
+            12.63,
+            13.12,
+            12.54,
+            12.71,
+            12.93,
+            12.51,
+            12.32,
+            13.1,
+            12.65,
+            13.12,
+            12.79,
+            13.01,
+            13.35,
+            12.69,
+            13.22,
+            12.84,
+            12.55,
+            12.74,
+            12.53,
+            12.8,
+            12.77,
+            13.0,
+            12.39,
+            12.54,
+            12.78,
+            12.81,
+            12.88,
+            12.4,
+            12.61,
+            12.8
+          ],
+          "verdict": "no clear difference"
+        },
+        "C++": {
+          "median": 17.5,
+          "unit": "ms",
+          "memory_mb": 41.5,
+          "samples": [
+            17.75,
+            17.16,
+            17.98,
+            18.12,
+            17.63,
+            17.2,
+            17.02,
+            17.24,
+            17.52,
+            17.97,
+            17.96,
+            17.46,
+            17.57,
+            17.42,
+            17.5,
+            17.35,
+            17.67,
+            17.35,
+            17.7,
+            17.3,
+            17.31,
+            17.56,
+            17.35,
+            18.07,
+            17.49,
+            17.31,
+            17.37,
+            17.4,
+            17.18,
+            17.55
+          ],
+          "verdict": "1.37x faster"
+        },
+        "Go": {
+          "median": 8.9,
+          "unit": "ms",
+          "memory_mb": 44.8,
+          "samples": [
+            8.72,
+            8.46,
+            8.91,
+            8.9,
+            8.42,
+            8.66,
+            8.91,
+            8.7,
+            8.73,
+            9.06,
+            9.73,
+            9.33,
+            9.12,
+            9.08,
+            8.93,
+            8.49,
+            8.9,
+            8.98,
+            9.23,
+            8.8,
+            8.64,
+            8.97,
+            15.24,
+            11.11,
+            8.9,
+            8.93,
+            8.95,
+            8.5,
+            8.95,
+            8.61
+          ],
+          "verdict": "1.43x slower"
+        },
+        "Python": {
+          "median": 40.8,
+          "unit": "ms",
+          "memory_mb": 56.1,
+          "samples": [
+            41.51,
+            40.12
+          ],
+          "verdict": "3.19x faster"
+        }
+      }
+    },
+    {
+      "name": "sort_lines",
+      "title": "sort a text",
+      "options": [],
+      "input": "text.txt",
+      "input_mb": 40.6,
+      "nozomi": {
+        "median": 216.1,
+        "unit": "ms",
+        "memory_mb": 209.9,
+        "samples": [
+          223.31,
+          206.8,
+          213.39,
+          204.04,
+          218.79,
+          223.31
+        ]
+      },
+      "rivals": {
+        "Rust": {
+          "median": 109.1,
+          "unit": "ms",
+          "memory_mb": 97.7,
+          "samples": [
+            109.76,
+            108.48,
+            106.63,
+            114.55,
+            115.41,
+            107.58
+          ],
+          "verdict": "1.98x slower"
+        },
+        "C++": {
+          "median": 145.1,
+          "unit": "ms",
+          "memory_mb": 106.1,
+          "samples": [
+            147.26,
+            145.34,
+            142.21,
+            142.79,
+            151.22,
+            144.79
+          ],
+          "verdict": "1.49x slower"
+        },
+        "Go": {
+          "median": 151.8,
+          "unit": "ms",
+          "memory_mb": 160.7,
+          "samples": [
+            151.68,
+            151.89,
+            144.76,
+            145.25,
+            191.19,
+            152.76
+          ],
+          "verdict": "1.42x slower"
+        },
+        "Python": {
+          "median": 293.3,
+          "unit": "ms",
+          "memory_mb": 228.2,
+          "samples": [
+            295.14,
+            291.53
+          ],
+          "verdict": "1.36x faster"
+        }
+      }
+    },
+    {
+      "name": "sort_lines",
+      "title": "sort a log that is in order",
+      "options": [],
+      "input": "server.log",
+      "input_mb": 41.5,
+      "nozomi": {
+        "median": 38.7,
+        "unit": "ms",
+        "memory_mb": 163.1,
+        "samples": [
+          38.75,
+          39.19,
+          38.69,
+          38.39,
+          38.84,
+          38.73,
+          38.68,
+          38.19,
+          38.83,
+          39.04,
+          39.15,
+          38.61,
+          38.84
+        ]
+      },
+      "rivals": {
+        "Rust": {
+          "median": 27.8,
+          "unit": "ms",
+          "memory_mb": 89.8,
+          "samples": [
+            27.72,
+            28.49,
+            27.71,
+            27.53,
+            27.96,
+            27.87,
+            27.6,
+            28.0,
+            27.12,
+            28.01,
+            27.8,
+            28.26,
+            27.74
+          ],
+          "verdict": "1.39x slower"
+        },
+        "C++": {
+          "median": 31.2,
+          "unit": "ms",
+          "memory_mb": 95.6,
+          "samples": [
+            31.11,
+            31.41,
+            30.06,
+            30.87,
+            31.32,
+            31.0,
+            31.56,
+            31.35,
+            30.27,
+            31.18,
+            31.27,
+            31.18,
+            31.3
+          ],
+          "verdict": "1.24x slower"
+        },
+        "Go": {
+          "median": 33.2,
+          "unit": "ms",
+          "memory_mb": 164.2,
+          "samples": [
+            31.43,
+            34.45,
+            30.79,
+            34.12,
+            33.63,
+            31.55,
+            33.18,
+            34.09,
+            31.31,
+            31.49,
+            33.7,
+            32.06,
+            34.08
+          ],
+          "verdict": "1.17x slower"
+        },
+        "Python": {
+          "median": 88.2,
+          "unit": "ms",
+          "memory_mb": 201.1,
+          "samples": [
+            87.58,
+            88.91
+          ],
+          "verdict": "2.28x faster"
+        }
+      }
+    },
+    {
+      "name": "sort_lines",
+      "title": "sort numbers",
+      "options": [
+        "--numeric"
+      ],
+      "input": "numbers.txt",
+      "input_mb": 19.7,
+      "nozomi": {
+        "median": 626.5,
+        "unit": "ms",
+        "memory_mb": 349.6,
+        "samples": [
+          605.42,
+          623.0,
+          642.28,
+          610.31,
+          630.05,
+          670.55
+        ]
+      },
+      "rivals": {
+        "Rust": {
+          "median": 398.0,
+          "unit": "ms",
+          "memory_mb": 244.3,
+          "samples": [
+            399.3,
+            408.81,
+            386.45,
+            393.14,
+            396.68,
+            414.5
+          ],
+          "verdict": "1.57x slower"
+        },
+        "C++": {
+          "median": 401.5,
+          "unit": "ms",
+          "memory_mb": 220.7,
+          "samples": [
+            402.69,
+            401.78,
+            395.9,
+            397.58,
+            406.34,
+            401.29
+          ],
+          "verdict": "1.56x slower"
+        },
+        "Go": {
+          "median": 928.5,
+          "unit": "ms",
+          "memory_mb": 234.6,
+          "samples": [
+            924.83,
+            928.4,
+            903.5,
+            928.55,
+            950.33,
+            950.07
+          ],
+          "verdict": "1.48x faster"
+        },
+        "Python": {
+          "median": 1660.8,
+          "unit": "ms",
+          "memory_mb": 422.2,
+          "samples": [
+            1654.91,
+            1666.61
+          ],
+          "verdict": "2.65x faster"
+        }
+      }
+    },
+    {
+      "name": "sum",
+      "title": "SHA-256, written by hand",
+      "options": [],
+      "input": "part.txt",
+      "input_mb": 5.0,
+      "nozomi": {
+        "median": 17.7,
+        "unit": "ms",
+        "memory_mb": 6.8,
+        "samples": [
+          18.13,
+          17.7,
+          18.25,
+          19.19,
+          17.76,
+          18.15,
+          18.16,
+          17.56,
+          17.21,
+          17.45,
+          17.46,
+          17.35,
+          17.22,
+          17.28,
+          18.58,
+          17.73,
+          17.66,
+          17.84,
+          18.93,
+          18.31,
+          17.3,
+          16.99,
+          17.48,
+          17.35,
+          17.74
+        ]
+      },
+      "rivals": {
+        "Rust": {
+          "median": 16.7,
+          "unit": "ms",
+          "memory_mb": 6.7,
+          "samples": [
+            16.91,
+            17.11,
+            17.4,
+            17.05,
+            16.93,
+            17.06,
+            16.7,
+            18.09,
+            16.43,
+            16.67,
+            16.36,
+            16.19,
+            16.63,
+            16.47,
+            16.75,
+            16.76,
+            16.68,
+            17.26,
+            16.62,
+            16.61,
+            16.47,
+            16.31,
+            16.58,
+            16.49,
+            17.15
+          ],
+          "verdict": "1.06x slower"
+        },
+        "C++": {
+          "median": 16.2,
+          "unit": "ms",
+          "memory_mb": 6.7,
+          "samples": [
+            16.23,
+            18.3,
+            16.55,
+            16.88,
+            16.21,
+            16.52,
+            16.38,
+            15.68,
+            15.81,
+            16.09,
+            16.04,
+            16.06,
+            16.25,
+            15.86,
+            16.2,
+            15.69,
+            18.59,
+            16.66,
+            16.17,
+            16.05,
+            15.97,
+            15.93,
+            16.15,
+            16.19,
+            18.24
+          ],
+          "verdict": "1.09x slower"
+        },
+        "Go": {
+          "median": 22.1,
+          "unit": "ms",
+          "memory_mb": 9.9,
+          "samples": [
+            22.15,
+            22.56,
+            22.17,
+            22.27,
+            22.29,
+            22.15,
+            22.06,
+            21.54,
+            21.73,
+            21.55,
+            21.52,
+            21.56,
+            22.23,
+            21.79,
+            21.93,
+            22.13,
+            22.42,
+            22.71,
+            22.21,
+            22.1,
+            21.53,
+            22.08,
+            21.6,
+            21.85,
+            22.28
+          ],
+          "verdict": "1.25x faster"
+        },
+        "Python": {
+          "median": 5932.5,
+          "unit": "ms",
+          "memory_mb": 23.6,
+          "samples": [
+            5932.52
+          ],
+          "verdict": "335.24x faster"
+        }
+      }
+    },
+    {
+      "name": "pick",
+      "title": "all names in JSON",
+      "options": [
+        "--raw",
+        ".items[].name"
+      ],
+      "input": "orders.json",
+      "input_mb": 30.3,
+      "nozomi": {
+        "median": 199.8,
+        "unit": "ms",
+        "memory_mb": 734.0,
+        "samples": [
+          201.97,
+          197.91,
+          201.07,
+          198.62,
+          202.82,
+          195.7
+        ]
+      },
+      "rivals": {
+        "Go": {
+          "median": 403.8,
+          "unit": "ms",
+          "memory_mb": 288.0,
+          "samples": [
+            402.12,
+            399.57,
+            402.56,
+            405.03,
+            404.99,
+            407.68
+          ],
+          "verdict": "2.02x faster"
+        },
+        "Python": {
+          "median": 384.5,
+          "unit": "ms",
+          "memory_mb": 274.8,
+          "samples": [
+            386.72,
+            382.32
+          ],
+          "verdict": "1.92x faster"
+        }
+      }
+    },
+    {
+      "name": "pick",
+      "title": "all objects under a name",
+      "options": [
+        ".items[].stock"
+      ],
+      "input": "orders.json",
+      "input_mb": 30.3,
+      "nozomi": {
+        "median": 252.9,
+        "unit": "ms",
+        "memory_mb": 734.0,
+        "samples": [
+          252.76,
+          314.87,
+          252.14,
+          255.15,
+          250.08,
+          253.06
+        ]
+      },
+      "rivals": {
+        "Go": {
+          "median": 572.6,
+          "unit": "ms",
+          "memory_mb": 306.4,
+          "samples": [
+            907.64,
+            757.38,
+            605.53,
+            539.73,
+            514.1,
+            513.57
+          ],
+          "verdict": "2.26x faster"
+        },
+        "Python": {
+          "median": 1561.6,
+          "unit": "ms",
+          "memory_mb": 274.8,
+          "samples": [
+            1749.05,
+            1374.17
+          ],
+          "verdict": "6.17x faster"
+        }
+      }
+    },
+    {
+      "name": "columns",
+      "title": "two columns",
+      "options": [
+        "2,5"
+      ],
+      "input": "orders.csv",
+      "input_mb": 39.7,
+      "nozomi": {
+        "median": 106.1,
+        "unit": "ms",
+        "memory_mb": 78.3,
+        "samples": [
+          327.48,
+          104.57,
+          104.87,
+          107.33,
+          104.97,
+          235.67
+        ]
+      },
+      "rivals": {
+        "Rust": {
+          "median": 99.8,
+          "unit": "ms",
+          "memory_mb": 39.8,
+          "samples": [
+            112.48,
+            101.06,
+            98.31,
+            97.92,
+            99.59,
+            100.07
+          ],
+          "verdict": "1.06x slower"
+        },
+        "C++": {
+          "median": 80.3,
+          "unit": "ms",
+          "memory_mb": 77.8,
+          "samples": [
+            80.46,
+            80.54,
+            80.59,
+            79.17,
+            80.18,
+            80.19
+          ],
+          "verdict": "1.32x slower"
+        },
+        "Go": {
+          "median": 101.5,
+          "unit": "ms",
+          "memory_mb": 81.1,
+          "samples": [
+            100.61,
+            101.38,
+            103.87,
+            107.7,
+            99.12,
+            101.7
+          ],
+          "verdict": "1.05x slower"
+        },
+        "Python": {
+          "median": 447.4,
+          "unit": "ms",
+          "memory_mb": 303.2,
+          "samples": [
+            450.62,
+            444.12
+          ],
+          "verdict": "4.21x faster"
+        }
+      }
+    },
+    {
+      "name": "columns",
+      "title": "a total for each name",
+      "options": [
+        "--total",
+        "5",
+        "2"
+      ],
+      "input": "orders.csv",
+      "input_mb": 39.7,
+      "nozomi": {
+        "median": 99.6,
+        "unit": "ms",
+        "memory_mb": 78.1,
+        "samples": [
+          100.69,
+          99.57,
+          100.11,
+          98.9,
+          99.64,
+          98.64
+        ]
+      },
+      "rivals": {
+        "Rust": {
+          "median": 109.7,
+          "unit": "ms",
+          "memory_mb": 39.9,
+          "samples": [
+            110.67,
+            110.14,
+            117.55,
+            108.83,
+            109.22,
+            108.59
+          ],
+          "verdict": "1.10x faster"
+        },
+        "C++": {
+          "median": 92.7,
+          "unit": "ms",
+          "memory_mb": 39.7,
+          "samples": [
+            92.75,
+            92.69,
+            92.42,
+            93.17,
+            92.88,
+            92.23
+          ],
+          "verdict": "1.07x slower"
+        },
+        "Go": {
+          "median": 121.4,
+          "unit": "ms",
+          "memory_mb": 81.3,
+          "samples": [
+            120.86,
+            121.67,
+            121.31,
+            121.48,
+            122.81,
+            120.89
+          ],
+          "verdict": "1.22x faster"
+        },
+        "Python": {
+          "median": 387.3,
+          "unit": "ms",
+          "memory_mb": 302.8,
+          "samples": [
+            425.02,
+            349.6
+          ],
+          "verdict": "3.89x faster"
+        }
+      }
+    }
+  ]
+}

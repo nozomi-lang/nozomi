@@ -1,0 +1,35 @@
+"lamp"
+null
+"東京"
+lamp
+null
+東京
+new
+é
+
+2.5
+-0
+12345678901234567000
+{
+  "items": [
+    {
+      "name": "lamp",
+      "price": 2.5,
+      "tags": [
+        "new",
+        "é\n"
+      ]
+    },
+    {
+      "price": -0,
+      "tags": []
+    },
+    {
+      "name": "東京",
+      "price": 12345678901234567000,
+      "tags": {}
+    }
+  ],
+  "total": null
+}
+null

@@ -1,0 +1,74 @@
+/// Prints the lines of a file in the order of their bytes, as `sort` does.
+let main path ~(reverse = false) ~(unique = false) ~(numeric = false) =
+  let text = try Fs.read path
+  return Ok () if text.is_empty
+  let mut lines = text.strip_suffix "\n" |> .unwrap_or text |> .split "\n"
+
+  if numeric then
+    lines = in_order_of_numbers lines unique
+  else
+    lines.sort
+    if unique then lines.dedup
+
+  if reverse then lines.reverse
+  print (lines.join "\n")
+
+/// Lines with the same number are in the order of their bytes. If each number should be
+/// there only once, the first line that has it stays.
+let in_order_of_numbers (lines: Vector<String>) unique : Vector<String> =
+  let mut numbered = []
+  for line in move lines
+    numbered.push (read_number line, line)
+
+  numbered.sort_with fun a b ->
+    let order = a.0.cmp b.0
+    if order == 0 && !unique then a.1.cmp b.1 else order
+
+  let mut sorted = []
+  let mut last = Number.zero
+
+  for (number, line) in move numbered
+    if !unique || sorted.is_empty || number != last then sorted.push line
+    last = number
+
+  sorted
+
+/// The number at the start of a line, digit by digit, so that a long one isn't rounded.
+struct Number deriving Eq
+  is_negative: bool
+  /// How many digits are before the point.
+  size: usize
+  /// Without zeros at both ends: `size` says which number it is.
+  digits: Vector<u8>
+
+impl Number
+  let zero () = Self { is_negative: false, size: 0, digits: [] }
+
+impl Ord for Number
+  let cmp &self other =
+    return -1 if self.is_negative && !other.is_negative
+    return 1 if !self.is_negative && other.is_negative
+    let order = self.size.cmp other.size
+    let order = if order == 0 then self.digits.cmp other.digits else order
+    if self.is_negative then -order else order
+
+/// A line without a number counts as 0.
+let read_number (line: &String) : Number =
+  let mut number = Number.zero
+  let mut has_point = false
+
+  for (i, byte) in line.bytes.skip_while (fun byte -> byte == 32 || byte == 9) |> .enumerate
+    match char.from byte with
+      | '-' when i == 0 -> number.is_negative = true
+      | '.' when !has_point -> has_point = true
+      | '0' when number.digits.is_empty && !has_point -> continue
+      | c when c.is_digit ->
+        number.digits.push byte
+        if !has_point then number.size += 1
+      | _ -> break
+
+  while number.digits.last == Some 48
+    _ = number.digits.pop
+
+  if number.digits.is_empty then number.is_negative = false
+  number

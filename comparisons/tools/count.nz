@@ -1,0 +1,25 @@
+/// Counts the lines, words and bytes of a file, as `wc` does.
+let main path ~(lines = false) ~(words = false) ~(bytes = false) =
+  let content = try Fs.read_bytes path
+  let all = !lines && !words && !bytes
+  let mut shown = ""
+
+  if lines || all then shown.push_str " #{count_lines content:>7}"
+  if words || all then shown.push_str " #{count_words content:>7}"
+  if bytes || all then shown.push_str " #{content.len:>7}"
+  print "#{shown} #{path}"
+
+let count_lines (bytes: &Vector<u8>) = bytes.filter (_ == 10) |> .count
+
+/// A word starts at each byte that isn't a space and comes after one that is.
+let count_words (bytes: &Vector<u8>) =
+  let mut count: usize = 0
+  let mut after_space = true
+
+  for byte in bytes
+    // A space, or one of tab, line break, vertical tab, form feed and carriage return.
+    let is_space = byte == 32 || byte >= 9 && byte <= 13
+    if after_space && !is_space then count += 1
+    after_space = is_space
+
+  count

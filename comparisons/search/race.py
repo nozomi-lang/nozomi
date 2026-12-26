@@ -10,18 +10,17 @@ pipe. It needs `rg`, `grep` and Python 3.12 or newer. What it makes is in
 `target/comparisons`.
 """
 
-import itertools, os, pathlib, platform, random, shutil, statistics, subprocess, sys, time
+import itertools, os, pathlib, random, shutil, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
-ROOT = HERE.parent.parent
-WORK = ROOT / "target/comparisons/search"
+sys.path.insert(0, str(HERE.parent))
+import racing
+from racing import CORES, ms, verdict
+
+WORK = racing.ROOT / "target/comparisons/search"
 TOOL = WORK / "search"
-CORES = os.cpu_count()
-# How long to measure one search, and how often at least and at most. `grep` is far
-# behind, and three runs show that.
-SECONDS, FEWEST, MOST, OF_GREP = 1.8, 6, 30, 3
-# A smaller difference than this is never one.
-SMALL = 0.03
+# `grep` is far behind, and three runs show that.
+SELDOM = {"grep": 3}
 
 # What it is, the pattern, options, and where to search.
 SEARCHES = [
@@ -45,24 +44,6 @@ SEARCHES = [
 ]
 
 SHORT = {"--count": "-c", "--ignore-case": "-i", "--files-with-matches": "-l"}
-
-
-def write_log(path):
-    """600,000 lines of a server's log, about 58 MB."""
-    pick = random.Random(1)
-    cities = ["Zagreb", "Zürich", "ZÜRICH", "München", "東京", "Oslo", "Porto", "Lyon"]
-    services = ["gateway", "payments", "auth", "search", "billing", "orders", "cache", "mailer"]
-    usual = ["INFO request served", "INFO cache hit", "INFO session renewed", "DEBUG pool has room"]
-    rare = ["ERROR upstream timeout", "ERROR Connection lost", "WARN token expired", "ERROR connection refused"]
-
-    with path.open("w") as file:
-        for i in range(600_000):
-            chance = pick.random()
-            what = "ERROR deadlock found" if chance < 0.0002 else pick.choice(rare if chance < 0.02 else usual)
-            when = f"2026-12-{i // 86400 + 1:02}T{i // 3600 % 24:02}:{i // 60 % 60:02}:{i % 60:02}Z"
-            service, city = pick.choice(services), pick.choice(cities) if chance > 0.9 else "Split"
-            path = f"/api/v{'12'[chance < 0.05]}/items" if chance > 0.03 else "/node7/health"
-            file.write(f"{when} {service} {what} city={city} path={path} req={i} took {pick.randrange(900)}ms\n")
 
 
 def write_source(folder):
@@ -105,21 +86,6 @@ def write_source(folder):
     (folder / ".gitignore").write_text("*.min.js\n")
 
 
-def run(command):
-    """The milliseconds a program takes, the most memory it uses, in MB, and what it prints."""
-    start = time.perf_counter()
-    # The tool also says how many files it skipped.
-    quiet = subprocess.DEVNULL
-    child = subprocess.Popen(command, stdin=quiet, stdout=subprocess.PIPE, stderr=quiet, env=ENV, cwd=WORK)
-    printed = child.stdout.read()
-    _, status, used = os.wait4(child.pid, 0)
-    took = (time.perf_counter() - start) * 1000
-    child.returncode = os.waitstatus_to_exitcode(status)
-    # 1 is what `rg` and `grep` say if they find nothing.
-    assert child.returncode == 0 or child.returncode == 1 and not printed, command
-    return took, used.ru_maxrss / (2**20 if sys.platform == "darwin" else 2**10), printed
-
-
 def commands(pattern, option, place):
     """The same search with each tool. All of them print the path and the number of a line."""
     options = [option] if option else []
@@ -134,66 +100,34 @@ def commands(pattern, option, place):
     return {"Nozomi": ours(1), "rg": rg(1), "grep": grep, "Nozomi, all": ours(CORES), "rg, all": rg(CORES)}
 
 
-def is_same(printed, place):
+def in_order(printed):
     """Tools find the files of a folder in another order, so there the lines are sorted."""
-    printed = printed.values()
-    return len(set(printed if place == "log" else ("".join(sorted(p.decode().splitlines(True))) for p in printed))) == 1
-
-
-def race(tools, place):
-    first = {tool: run(command) for tool, command in tools.items()}
-    assert is_same({tool: result[2] for tool, result in first.items()}, place), f"not the same: {tools['Nozomi']}"
-    rounds = int(SECONDS * 1000 / sum(first[tool][0] for tool in tools if tool != "grep"))
-    times = {tool: [] for tool in tools}
-
-    # There and back, so that a busy moment hurts all of them.
-    for turn in range(min(max(rounds, FEWEST), MOST)):
-        for tool in list(tools)[:: -1 if turn % 2 else 1]:
-            if tool != "grep" or turn < OF_GREP:
-                times[tool].append(run(tools[tool])[0])
-
-    memory = {tool: result[1] for tool, result in first.items()}
-    return times, memory, first["Nozomi"][2].count(b"\n")
-
-
-def verdict(ours, theirs):
-    """Medians, and only a difference that is larger than the noise of both."""
-    ratio = statistics.median(ours) / statistics.median(theirs)
-    noise = max(SMALL, *(statistics.median(times) / min(times) - 1 for times in (ours, theirs)))
-
-    if max(ratio, 1 / ratio) <= 1 + noise:
-        return "no clear difference"
-
-    return f"{ratio:.2f}x slower" if ratio > 1 else f"{1 / ratio:.2f}x faster"
+    return sorted(printed.decode().splitlines(True))
 
 
 ENV = {**os.environ, "LC_ALL": "en_US.UTF-8" if sys.platform == "darwin" else "C.UTF-8"}
-missing = [tool for tool in ("rg", "grep") if not shutil.which(tool)]
-if missing:
-    sys.exit(f"this needs {' and '.join(missing)}: install it and try again")
-
+racing.need("rg", "grep")
 shutil.rmtree(WORK, ignore_errors=True)
 (WORK / "source").mkdir(parents=True)
-for file in ("main.nz", "package.toml", "package.lock"):
-    shutil.copy(HERE / file, WORK)
-subprocess.run([ROOT / "target/release/nozomi", "build", WORK / "main.nz", "-o", TOOL], check=True)
-write_log(WORK / "log")
+racing.build(HERE / "main.nz", WORK)
+racing.write_log(WORK / "log", 600_000)
 write_source(WORK / "source")
 
 columns = ["Nozomi", "rg", "grep", "against rg", "Nozomi, all", "rg, all", "against rg"]
 used = {}
 for place, group in itertools.groupby(SEARCHES, key=lambda search: search[3]):
-    print(f"\n| In the {place} | lines | " + " | ".join(columns) + " |\n| --- |" + " ---: |" * (len(columns) + 1))
+    print("\n" + racing.head([f"In the {place}", "lines", *columns]))
+    as_same = in_order if place == "source" else bytes
 
     for what, pattern, option, _ in group:
-        times, memory, found = race(commands(pattern, option, place), place)
-        ms = {tool: f"{statistics.median(took):.1f} ms" for tool, took in times.items()}
+        times, memory, first = racing.race(commands(pattern, option, place), WORK, ENV, as_same, SELDOM)
         one, every = verdict(times["Nozomi"], times["rg"]), verdict(times["Nozomi, all"], times["rg, all"])
-        cells = [f"{found:,}", ms["Nozomi"], ms["rg"], ms["grep"], one, ms["Nozomi, all"], ms["rg, all"], every]
+        took = {tool: ms(all_times) for tool, all_times in times.items()}
         shown = f"`{pattern}`".replace("|", "\\|")
-        print(f"| {what}: {shown} | " + " | ".join(cells) + " |", flush=True)
+        found = first["Nozomi"][2].count(b"\n")
+        cells = [took["Nozomi"], took["rg"], took["grep"], one, took["Nozomi, all"], took["rg, all"], every]
+        print(racing.line([f"{what}: {shown}", f"{found:,}", *cells]), flush=True)
         used = {tool: max(used.get(tool, 0), most) for tool, most in memory.items()}
 
 print("\nThe most memory: " + ", ".join(f"{tool} {most:.0f} MB" for tool, most in used.items()))
-versions = [subprocess.run([tool, "--version"], capture_output=True, text=True).stdout.splitlines()[0] for tool in ("rg", "grep")]
-print(f"{platform.system()} {platform.machine()}, {CORES} cores, load {os.getloadavg()[0]:.1f} at the end; {'; '.join(versions)}")
+print(f"{racing.computer()}, load {os.getloadavg()[0]:.1f} at the end; {racing.version('rg')}; {racing.version('grep')}")

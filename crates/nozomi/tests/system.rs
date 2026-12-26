@@ -85,6 +85,9 @@ let main () =
   let binary = Path.join folder "binary"
   try Fs.write_bytes &binary &bytes
   assert try Fs.read_bytes &binary == bytes
+  let mut longer = try Fs.read_bytes &binary
+  longer.push 7
+  assert longer.len == 7 && longer[..6] == bytes
   assert Fs.read(&binary).is_err
 
   let copy = Path.join folder "copy"
