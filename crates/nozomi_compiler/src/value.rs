@@ -79,17 +79,10 @@ pub enum Container<'a> {
 
 impl<'a> Value<'a> {
     /// Does everyone who holds this value see a change to it? A number is
-    /// copied instead.
+    /// copied instead, and so are a function and a pointer.
     pub fn is_shared(&self) -> bool {
         match self {
-            Value::List(_)
-            | Value::Map(_)
-            | Value::Str(_)
-            | Value::Func(_)
-            | Value::Type(_)
-            | Value::Atomic(_)
-            | Value::Ptr(..)
-            | Value::Lent(_) => true,
+            Value::List(_) | Value::Map(_) | Value::Str(_) | Value::Atomic(_) | Value::Lent(_) => true,
             Value::Struct(o) => !o.ty.copy,
             _ => false,
         }
@@ -102,6 +95,7 @@ impl<'a> Value<'a> {
             (Value::Map(a), Value::Map(b)) => *a.borrow_mut() = b.take(),
             (Value::Str(a), Value::Str(b)) => *a.borrow_mut() = std::mem::take(&mut *b.borrow_mut()),
             (Value::Struct(a), Value::Struct(b)) => *a.fields.borrow_mut() = b.fields.take(),
+            (Value::Atomic(a), Value::Atomic(b)) => *a.borrow_mut() = contents(b),
             _ => return false,
         }
 

@@ -1,0 +1,105 @@
+// A new Atomic, function or pointer goes into the place that was lent, also into one inside
+// another.
+struct Counter
+  count: Atomic<u32>
+
+let show (n: &Atomic<u32>) =
+  print (n.load .Relaxed)
+
+let reset (n: &mut Atomic<u32>) =
+  n = Atomic.new 7
+
+let reset_deeper (n: &mut Atomic<u32>) =
+  reset &mut n
+  _ = n.fetch_add 1 .Relaxed
+
+let restart (n: &mut Atomic<u32>) : Atomic<u32> =
+  let old = replace &mut n (Atomic.new 20)
+  n = Atomic.new 21
+  old
+
+struct Button
+  run: u32 -> u32
+
+let put<T> (place: &mut T) (new: T) =
+  place = new
+
+let point_to (at: &mut *mut u32) (other: *mut u32) =
+  at = other
+
+impl Counter
+  let reset &mut self =
+    self.count = Atomic.new 5
+
+  let renew &mut self =
+    self = Counter { count: Atomic.new 6 }
+
+let change_all (all: &mut Vector<Atomic<u32>>) =
+  all[0] = Atomic.new 3
+  reset &mut all[1]
+  for mut n in all
+    if n.load .Relaxed == 3 then n = Atomic.new 4
+
+let fill (maybe: &mut (Atomic<u32>?)) =
+  maybe = Some (Atomic.new 8)
+
+let change_inside (maybe: &mut (Atomic<u32>?)) =
+  if let Some n = &mut maybe then reset_deeper &mut n
+
+let change_pair (pair: &mut (Atomic<u32>, u32)) =
+  pair = (Atomic.new 9, 2)
+
+let main () =
+  let mut n: Atomic<u32> = Atomic.new 0
+  reset &mut n
+  show n
+  reset_deeper &mut n
+  show n
+  show (restart &mut n)
+  show n
+
+  let mut counter = Counter { count: Atomic.new 0 }
+  counter.reset
+  show counter.count
+  counter.renew
+  show counter.count
+  reset &mut counter.count
+  show counter.count
+
+  let mut all: Vector<Atomic<u32>> = [Atomic.new 0, Atomic.new 0]
+  change_all &mut all
+  print "#{all[0].load .Relaxed} #{all[1].load .Relaxed}"
+
+  let mut maybe: Atomic<u32>? = None
+  fill &mut maybe
+  change_inside &mut maybe
+  if let Some n = &maybe then show n
+
+  let mut pair: (Atomic<u32>, u32) = (Atomic.new 0, 1)
+  change_pair &mut pair
+  show pair.0
+  reset &mut pair.0
+  print "#{pair.0.load .Relaxed} #{pair.1}"
+
+  let mut ages: Map<u32, Atomic<u32>> = Map.new
+  ages[1] = Atomic.new 1
+  if let Some n = ages.get_mut 1 then reset &mut n
+  if let Some n = ages.get 1 then show n
+
+  let mut button = Button { run: fun x -> x }
+  put (&mut button.run) (fun x -> x * 5)
+  let mut steps: Vector<u32 -> u32> = [fun x -> x]
+  put (&mut steps[0]) (fun x -> x + 100)
+  put (&mut n) (Atomic.new 40)
+  print "#{button.run 2} #{steps[0] 1} #{n.load .Relaxed}"
+
+  let one: *mut u32 = Intrinsics.alloc 1
+  let two: *mut u32 = Intrinsics.alloc 1
+  // SAFETY: both have room for one number, and nothing uses them after they are freed.
+  unsafe one.write 1
+  unsafe two.write 2
+  let mut at = one
+  point_to (&mut at) two
+  print (unsafe at.read)
+  unsafe Intrinsics.free one 1
+  unsafe Intrinsics.free two 1
