@@ -208,6 +208,11 @@ Even [`Vector`](std/core/vector.nz), [`String`](std/core/string.nz) and the
 [hash map](std/core/map.nz) of compiled programs. They are short, and meant to
 be read.
 
+For trees and graphs, [`Pool`](std/pool.nzi) keeps the nodes together and frees
+them together. With `use Nozomi.Pool`, `nodes.add node` gives you an `Id<Node>`
+for reading or changing `nodes[id]`. An optional link like `left: Id<Node>?`
+takes four bytes. See the [tree benchmark](benches/pool.nz).
+
 For scripts and command-line tools there are [`Fs`](std/fs.nzi), [`Path`](std/path.nzi),
 [`Env`](std/env.nzi) and [`Process`](std/process.nzi), as in [`todos.nz`](examples/todos.nz).
 

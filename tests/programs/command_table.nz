@@ -1,0 +1,25 @@
+enum Action
+  | Run (u32 -> u32)
+
+let main () =
+  let n: u32 = 3
+  let chosen: u32 -> u32 = if n > 2 then (fun (x: u32) -> x + n) else (fun x -> x * n)
+  let pair = (chosen, 1)
+  print ((pair.0) pair.1)
+  let action = Action.Run (fun x -> x * n)
+  match action with
+    | .Run f -> print (f 2)
+  let mut commands: Map<String, u32 -> u32> = Map.new
+  commands["double"] = fun x -> x * 2
+  let Some go = commands.get "double" else return
+  print (go 4)
+  let mut fs: Vector<u32 -> u32> = []
+  fs.push (fun x -> x + n)
+  print ((fs[0]) 6)
+  let selected =
+    match n with
+      | 0 -> fun (x: u32) -> x + n
+      | _ -> fun x -> x * n
+  let opt = Some selected
+  let Some run = opt else return
+  print (run 5)

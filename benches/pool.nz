@@ -1,0 +1,30 @@
+use Nozomi.Pool
+
+struct Node
+  key: u32
+  left: Id<Node>?
+  right: Id<Node>?
+
+let grow (nodes: &mut Pool<Node>) (depth: u32) : Id<Node> =
+  let (left, right) =
+    if depth == 2 then
+      let left = nodes.add (Node { key: 1, left: None, right: None })
+      let right = nodes.add (Node { key: 1, left: None, right: None })
+      (left, right)
+    else
+      (grow (&mut nodes) (depth - 1), grow (&mut nodes) (depth - 1))
+  nodes.add (Node { key: depth, left: Some left, right: Some right })
+
+let sum (nodes: &Pool<Node>) (at: Id<Node>) : u64 =
+  let node = &nodes[at]
+  let mut total = u64.from node.key
+  if let Some left = node.left then
+    total = total +% sum nodes left
+  if let Some right = node.right then
+    total = total +% sum nodes right
+  total
+
+let main () =
+  let mut nodes = Pool.new
+  let root = grow (&mut nodes) 22
+  print "#{sum nodes root}"

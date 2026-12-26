@@ -1,0 +1,20 @@
+use Nozomi.Pool
+
+let call (f: u32 -> u32) = f 1
+
+let sum (pool: &Pool<u32>) =
+  let mut total: u32 = 0
+  for n in pool
+    total += n
+  total
+
+let main () =
+  let mut pool = Pool.new
+  let four: u32 = 4
+  let id = pool.add four
+  _ = pool.add 5
+  print (call (fun x -> pool[id] + x))
+  let mut out: Vector<u32> = [1, 2, 3]
+  par for mut n in out
+    n += pool[id] + sum pool
+  print "#{out:?}"

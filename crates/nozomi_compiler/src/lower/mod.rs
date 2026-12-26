@@ -17,7 +17,7 @@ pub(crate) use borrows::has_borrow;
 pub(crate) use functions::is_script;
 mod calls;
 mod changing;
-pub(crate) use calls::{is_method_step, section};
+pub(crate) use calls::{is_method_step, mentions, section};
 mod dyn_values;
 mod expressions;
 mod functions;
@@ -156,6 +156,7 @@ struct Lowerer<'a> {
     structs: HashMap<String, &'a StructDef>,
     enums: HashMap<String, &'a EnumDef>,
     consts: HashMap<String, E<'a>>,
+    changing_stored: HashSet<Ty>,
     modes: HashMap<Key, Vec<Mode>>,
     changed: bool,
     /// Does `main` need the function being lowered?
@@ -194,6 +195,8 @@ struct Lowerer<'a> {
     value_of: Option<E<'a>>,
     cx: Ctx<'a>,
     crates: &'a Crates,
+    /// Checked access to an item by key, supplied by the library.
+    index_places: HashMap<Ty, String>,
     /// The Maps that a `HashMap` turns into, and the `insert` of each.
     filled: HashMap<Ty, String>,
     /// The types with a Rust derive that Rust sees values of.
@@ -234,6 +237,7 @@ fn lower_from<'a>(
         structs: HashMap::new(),
         enums: HashMap::new(),
         consts: HashMap::new(),
+        changing_stored: HashSet::new(),
         modes: HashMap::new(),
         changed: false,
         is_used: true,
@@ -258,6 +262,7 @@ fn lower_from<'a>(
         value_of: None,
         cx: Ctx::default(),
         crates,
+        index_places: HashMap::new(),
         filled: HashMap::new(),
         twins: HashSet::new(),
     };
@@ -318,6 +323,10 @@ fn lower_from<'a>(
         if !l.changed {
             if l.errors.is_empty() {
                 l.find_changing(&mut program, used);
+                if l.changed {
+                    continue;
+                }
+                program.changing_stored = l.changing_stored.clone();
             }
             l.errors.sort_by_key(|e| e.span.start);
             l.errors.dedup_by(|a, b| a.span == b.span && a.message == b.message);

@@ -1,0 +1,14 @@
+/// Items kept together and freed together. Use an id only with the pool
+/// that gave it to you. Another pool may give you a different item or stop.
+struct Pool<T>
+
+/// A link to an item. Both `Id<T>` and `Id<T>?` take four bytes.
+struct Id<T> deriving Copy, Eq
+
+impl Pool<T>
+  val new : () -> Self
+  /// Adds an item and gives its id for reading or changing it with `pool[id]`.
+  val add : &mut self -> T -> Id<T>
+  val len : &self -> usize
+  /// A loop borrows the items in the order they were added.
+  val iter : &self -> PoolItems<T>

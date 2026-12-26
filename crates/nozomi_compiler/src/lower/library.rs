@@ -40,7 +40,7 @@ impl<'a> Lowerer<'a> {
             }
             if !self.cloneable(&base, &mut HashSet::new()) {
                 let e = self.error("missing-impl", span, "this can't be copied");
-                e.help = Some("it holds a `&mut`, a future, or a value of a Rust type without `Clone`".into());
+                e.help = Some("it holds a `&mut`, a future, a stored function, or a Rust value without `Clone`".into());
             }
             self.check_clone(&recv, span);
             let r = self.borrow(recv);

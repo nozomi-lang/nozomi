@@ -25,10 +25,10 @@ use crate::dyn_traits;
 use crate::fix::{Applies, Edit, Fix};
 pub use examples::has_examples;
 
+use crate::program::same_file;
 use crate::rust_crates::{
     is_number, written_type, Crates, Derives, Found, Importer, Problem, RustFamily, INDEX, INDEX_MUT, NEG, NOT,
 };
-use crate::program::same_file;
 use nozomi_syntax::lexer::{lex, TokenKind};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -51,12 +51,14 @@ const STD: &[(&str, bool, &str, &str)] = &[
     ("Process", true, include_str!("../../../std/process.nz"), include_str!("../../../std/process.nzi")),
     ("List", false, include_str!("../../../std/list.nz"), include_str!("../../../std/list.nzi")),
     ("Block", false, include_str!("../../../std/block.nz"), include_str!("../../../std/block.nzi")),
+    ("Pool", false, include_str!("../../../std/pool.nz"), include_str!("../../../std/pool.nzi")),
     ("Deque", false, include_str!("../../../std/deque.nz"), include_str!("../../../std/deque.nzi")),
     ("Heap", false, include_str!("../../../std/heap.nz"), include_str!("../../../std/heap.nzi")),
     ("SortedMap", false, include_str!("../../../std/sorted_map.nz"), include_str!("../../../std/sorted_map.nzi")),
 ];
 /// The names of library modules that need no module before them.
-const STD_NAMES: &[(&str, &str)] = &[("secs", "Time"), ("millis", "Time"), ("Duration", "Time"), ("Stopped", "Time")];
+const STD_NAMES: &[(&str, &str)] =
+    &[("secs", "Time"), ("millis", "Time"), ("Duration", "Time"), ("Stopped", "Time"), ("Id", "Pool")];
 /// Methods the standard library adds to the built-in types. A file is read
 /// when the program uses the name of one of its methods.
 const STD_METHODS: &[(&str, &str)] = &[
@@ -204,7 +206,13 @@ pub const CORE_STRING: &str = "Nozomi.Core.String";
 /// The type that holds memory for the others. The second name is for programs
 /// that have a `Block` of their own.
 pub const BLOCK: [&str; 2] = ["Block", "Nozomi.Block"];
+/// Does this type of the library own what its pointers lead to? Then threads
+/// can share it if they can share its items.
+pub fn owns_items(name: &str) -> bool {
+    BLOCK.contains(&name) || ["Pool", "Nozomi.Pool"].contains(&name)
+}
 const CORE: &[(&str, &str, &str)] = &[
+    ("Nozomi.Core.NonZeroU32", "std/core/non_zero_u32.nz", include_str!("../../../std/core/non_zero_u32.nz")),
     ("Nozomi.Core.Eight", "std/core/eight.nz", include_str!("../../../std/core/eight.nz")),
     ("Nozomi.Core.Entries", "std/core/entries.nz", include_str!("../../../std/core/entries.nz")),
     (CORE_MAP, "std/core/map.nz", include_str!("../../../std/core/map.nz")),
@@ -1101,6 +1109,13 @@ impl Linker {
             return Some(self.std_target(m, name));
         }
         if let Some((_, module)) = STD_NAMES.iter().find(|n| n.0 == name) {
+            if !STD.iter().any(|s| s.0 == *module && s.1) {
+                let m = *self.loaded_std.get(module)?;
+                if !matches!(self.uses.get(*module), Some(Target::Item(n, _)) if n == &self.modules[m].name) {
+                    return None;
+                }
+                self.unused.remove(*module);
+            }
             let m = self.std(module)?;
             return self.inside(m, name);
         }
@@ -1298,7 +1313,10 @@ impl Linker {
             // Only the library itself can name these.
             "Nozomi" if self.modules[self.at].std && path[1] == "Core" => {
                 let name = path.join(".");
-                let m = self.modules.iter().position(|m| m.name == name).expect("a module of `std/core`");
+                let m = self.modules.iter().position(|m| m.name == name).unwrap_or_else(|| {
+                    let (_, path, text) = CORE.iter().find(|c| c.0 == name).expect("a module of `std/core`");
+                    self.add(&name, path.to_string(), text, PathBuf::new(), true, None)
+                });
                 self.std_target(m, last)
             }
             "Nozomi" => {

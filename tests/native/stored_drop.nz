@@ -1,0 +1,16 @@
+struct Bell
+  name: String
+
+impl Drop for Bell
+  let drop &mut self = print "drop #{self.name}"
+
+let make (name: String) =
+  let bell = Bell { name }
+  move fun (n: u32) -> print "#{bell.name} #{n}"
+
+let main () =
+  let f = make "bell"
+  f 1
+  f 2
+  drop f
+  print "end"

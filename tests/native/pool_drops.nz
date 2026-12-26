@@ -1,0 +1,14 @@
+use Nozomi.Pool
+
+struct Item
+  name: String
+
+impl Drop for Item
+  let drop &mut self = print self.name
+
+let main () =
+  let mut items = Pool.new
+  let first = items.add (Item { name: "old" })
+  _ = items.add (Item { name: "second" })
+  items[first] = Item { name: "new" }
+  print "end"

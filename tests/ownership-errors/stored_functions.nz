@@ -1,0 +1,42 @@
+struct Callback
+  f: u32 -> usize
+
+let bad (n: u32) = fun (x: u32) -> x + n
+
+let local () =
+  let text = "hi"
+  let f = fun (n: u32) -> text.len
+  Callback { f }
+
+let outside () =
+  let mut fs: Vector<u32 -> usize> = []
+  if true then
+    let text = "a"
+    fs.push (fun x -> text.len)
+  print ((fs[0]) 1)
+
+let changed () =
+  let mut text = "hello"
+  let c = Callback { f: fun x -> text.len }
+  text.push 'x'
+  print ((c.f) 1)
+
+let moved () =
+  let text = "abc"
+  let mut commands: Map<String, u32 -> usize> = Map.new
+  commands["size"] = fun x -> text.len
+  drop text
+  drop commands
+
+let indirect () =
+  let text = "hello"
+  let s = &text
+  Some (move fun (x: u32) -> s.len)
+
+let main () =
+  drop (bad 3)
+  drop local
+  outside
+  changed
+  moved
+  drop indirect

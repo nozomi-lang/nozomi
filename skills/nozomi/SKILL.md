@@ -703,7 +703,7 @@ write a type for each `_`. A listed method borrows all of `self`, unless its lin
 names the fields: `val note : &mut self { log } -> String -> ()`.
 
 `Set`, `Json`, `Math`, `Random`, `Time`, `Channel`, `Mutex`, `Net`, `Fs`, `Path`,
-`Env`, `Process` and `Io` need no `use`. `SortedMap`, `Deque`, `Heap`, `List` and `Block` do: `use Nozomi.Heap`. For a Rust
+`Env`, `Process` and `Io` need no `use`. `SortedMap`, `Deque`, `Heap`, `List`, `Pool` and `Block` do: `use Nozomi.Heap`. For a Rust
 crate, list it under `[rust]` in `package.toml`, and write `use Rust.regex.Regex`. Rust's own library
 is there without that, as in `use Rust.std.time.Instant`. A Rust type can have
 a number in it: `Matrix<f64, 2, 3>`. Call a function through the name that says the
@@ -780,6 +780,7 @@ value is marked with `!`, which isn't part of its name.
 | `Set<T>` | `from xs`, `len`, `contains x`, `insert x`!, `remove x`!, `union s`, `intersection s`, `difference s`, `to_vector` |
 | `Range<T>` | `start`, `end` (the one after the last), and what a Vector has that doesn't change it. As an argument it needs parentheses: `text.get (2..5)` |
 | `Deque<T>` | Needs `use Nozomi.Deque`. A queue with two ends: `new`, `len`, `is_empty`, `push_front x`!, `push_back x`!, `pop_front`!, `pop_back`!, `iter` |
+| `Pool<T>` | Needs `use Nozomi.Pool`. `Pool.new`, `nodes.add item`! gives an `Id<T>`, `nodes.len`, `nodes[id]` for reading or changing, `for node in nodes` in insertion order. Use an id only with its own pool. Both `Id<T>` and `Id<T>?` take four bytes |
 | `Heap<T>` | Needs `use Nozomi.Heap`. A priority queue: `new`, `len`, `is_empty`, `push x`!, `pop`! (the largest first) |
 | `Block<T>` | Needs `use Nozomi.Block`. Raw memory that the library's own types are made of, mostly `unsafe` (`nozomi guide Block`). Prefer a Vector |
 | `List<T>` | Needs `use Nozomi.List`. A linked list: `from xs`, `len`, `is_empty`, `first`, `last`, `push_front x`!, `push_back x`!, `pop_front`!, `pop_back`!, `append list`!, and `cursor`! to change it in the middle (`nozomi guide List`). Prefer a Vector |
@@ -796,7 +797,7 @@ value is marked with `!`, which isn't part of its name.
 | `Process` | `try Process.read "git" ["log", "-1"]` is the text it prints, and an error if it fails. `Process.run` takes the same, and gives `code`, `is_ok`, `stdout` and `stderr`. Both can take `~dir:folder`, `~env:[("LANG", "C")]` and `~input:text`, in this order. There is no shell |
 
 `nozomi guide Json` shows the types and the docs of a library module: `Block`,
-`Channel`, `Deque`, `Env`, `Fs`, `Heap`, `Json`, `List`, `Math`, `Mutex`, `Net`, `Path`, `Process`,
+`Channel`, `Deque`, `Env`, `Fs`, `Heap`, `Json`, `List`, `Math`, `Mutex`, `Net`, `Path`, `Pool`, `Process`,
 `Random`, `Set`, `SortedMap` or `Time`.
 
 ## Habits That Give Errors

@@ -471,6 +471,17 @@ impl<T: Show + ?Sized> Show for &mut T {
     fn display(&self, out: &mut String) { (**self).display(out) }
     fn compound(&self) -> bool { (**self).compound() }
 }
+pub struct Stored<F: ?Sized>(pub Box<F>);
+impl<F: ?Sized> std::ops::Deref for Stored<F> {
+    type Target = F;
+    fn deref(&self) -> &F { &self.0 }
+}
+impl<F: ?Sized> std::ops::DerefMut for Stored<F> {
+    fn deref_mut(&mut self) -> &mut F { &mut self.0 }
+}
+impl<F: ?Sized> Show for Stored<F> {
+    fn debug(&self, out: &mut String) { out.push_str("<function>") }
+}
 impl<T: Show + ?Sized> Show for Box<T> {
     fn debug(&self, out: &mut String) { (**self).debug(out) }
     fn display(&self, out: &mut String) { (**self).display(out) }
@@ -923,6 +934,18 @@ pub fn index(i: usize, len: usize, at: &str) -> usize {
 fn out_of_bounds(i: usize, len: usize, at: &str) -> ! {
     trap(&format!("index {i} is out of bounds for length {len}"), at)
 }
+#[inline(always)]
+pub unsafe fn item<'a, C, K, T>(c: &'a C, k: K, place: impl Fn(&C, K) -> *mut T, at: &str) -> &'a T {
+    // SAFETY: the library gives null or a slot that stays live while `c` is borrowed.
+    unsafe { place(c, k).as_ref() }.unwrap_or_else(|| no_item(at))
+}
+#[inline(always)]
+pub unsafe fn item_mut<'a, C, K, T>(c: &'a mut C, k: K, place: impl Fn(&C, K) -> *mut T, at: &str) -> &'a mut T {
+    // SAFETY: as above, with exclusive access to the collection.
+    unsafe { place(c, k).as_mut() }.unwrap_or_else(|| no_item(at))
+}
+#[cold]
+fn no_item(at: &str) -> ! { trap("this pool has no item with this id", at) }
 #[inline(always)]
 pub fn at<'a, T>(v: &'a [T], i: usize, at: &str) -> &'a T { &v[index(i, v.len(), at)] }
 #[inline(always)]

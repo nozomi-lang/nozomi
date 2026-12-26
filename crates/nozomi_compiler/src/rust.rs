@@ -305,6 +305,12 @@ impl<'a> Printer<'a> {
                 Some(name) => format!("{name}{}", angled(&generics(t))),
                 None => "()".into(),
             },
+            Ty::Stored(f) => {
+                let Ty::Fn(ps, r) = &**f else { unreachable!() };
+                let name = if self.program.changing_stored.contains(t) { "FnMut" } else { "Sync + Fn" };
+                let call = self.call_type(name, ps, r, lifetimes);
+                format!("nz::Stored<dyn {call} + {here}>")
+            }
             Ty::Fn(ps, r) => format!("dyn Sync + {}", self.call_type("Fn", ps, r, lifetimes)),
             Ty::Ref(t) if matches!(**t, Ty::Fn(..)) => format!("{}({})", borrow(here), ty(t)),
             Ty::Ref(t) => format!("{}{}", borrow(here), ty(t)),
@@ -342,14 +348,14 @@ impl<'a> Printer<'a> {
             Ty::Vector(t) | Ty::Option(t) | Ty::Range(t) => self.is_shareable(t, seen),
             Ty::Map(a, b) | Ty::Result(a, b) => self.is_shareable(a, seen) && self.is_shareable(b, seen),
             Ty::Tuple(ts) => ts.iter().all(|t| self.is_shareable(t, seen)),
-            Ty::Named(n, args) if crate::link::BLOCK.contains(&n.as_str()) => {
+            Ty::Named(n, args) if crate::link::owns_items(n) => {
                 args.iter().all(|t| self.is_shareable(t, seen))
             }
             Ty::Named(..) => self.types.get(t).is_some_and(|def| match &def.kind {
                 TypeKind::Struct(fields) => fields.iter().all(|f| self.is_shareable(&f.ty, seen)),
                 TypeKind::Enum(vs) => vs.iter().flat_map(|v| &v.fields).all(|f| self.is_shareable(&f.ty, seen)),
             }),
-            Ty::Ptr(..) | Ty::Param(_) | Ty::Fn(..) | Ty::Future(_) | Ty::Tasks(_) => false,
+            Ty::Ptr(..) | Ty::Param(_) | Ty::Stored(_) | Ty::Fn(..) | Ty::Future(_) | Ty::Tasks(_) => false,
             _ => true,
         }
     }
@@ -408,7 +414,7 @@ impl<'a> Printer<'a> {
     fn type_def(&mut self, t: &TypeDef) {
         let name = self.names[&t.ty].clone();
         let Ty::Named(source, _) = &t.ty else { return };
-        if crate::link::BLOCK.contains(&source.as_str()) && self.is_shareable(&t.ty, &mut Vec::new()) {
+        if crate::link::owns_items(source) && self.is_shareable(&t.ty, &mut Vec::new()) {
             let here = self.ty(&t.ty);
             put!(self, "unsafe impl Send for {here} {{}}\nunsafe impl Sync for {here} {{}}\n");
         }
@@ -489,6 +495,7 @@ impl<'a> Printer<'a> {
                 for f in fields {
                     let ty = self.ty_with(&f.ty, long);
                     let ty = match &f.ty {
+                        _ if nonzero(&t.ty) => "std::num::NonZeroU32".into(),
                         Ty::Ptr(of, _) if is_start(&t.ty, &f.name) => {
                             format!("std::ptr::NonNull<{}>", self.ty_with(of, long))
                         }
@@ -1356,6 +1363,13 @@ impl{args} nz::Show for {name}{args} {{
         match &e.kind {
             Kind::Index(b, _) => {
                 let n = indices.pop().unwrap();
+                if let Some(f) = self.program.index_places.get(&b.ty) {
+                    put!(self, "(*unsafe {{ nz::item_mut(&mut ");
+                    self.indexed_place(b, indices);
+                    let at = self.at(&e.span);
+                    put!(self, ", {n}, {f}, {at}) }})");
+                    return;
+                }
                 let of = if b.ty == Ty::hidden() { "rust_at_mut" } else { "at_mut" };
                 put!(self, "(*nz::{of}(&mut ");
                 self.indexed_place(b, indices);
@@ -1511,6 +1525,15 @@ impl{args} nz::Show for {name}{args} {{
                 put!(self, ".{f}{})", start_as_ptr(&b.ty, n));
             }
             Kind::Index(b, i) => {
+                if let Some(f) = self.program.index_places.get(&b.ty) {
+                    put!(self, "(*unsafe {{ nz::item(&");
+                    self.expr(b);
+                    put!(self, ", ");
+                    self.expr(i);
+                    let at = self.at(&e.span);
+                    put!(self, ", {f}, {at}) }})");
+                    return;
+                }
                 put!(self, "(*nz::at(");
                 match self.borrowed(b) {
                     Some(items) => put!(self, "{items}"),
@@ -1534,6 +1557,11 @@ impl{args} nz::Show for {name}{args} {{
             Kind::Ref(p) if matches!(p.kind, Kind::Str(_)) => {
                 let Kind::Str(s) = &p.kind else { unreachable!() };
                 put!(self, "{{ static TEXT: nz::Literal = nz::literal({s:?}); &TEXT.0 }}");
+            }
+            Kind::Ref(p) if matches!(p.ty, Ty::Stored(_)) && matches!(e.ty.strip(), Ty::Fn(..)) => {
+                put!(self, "(");
+                self.expr(p);
+                put!(self, ").0.as_ref()");
             }
             Kind::Ref(p) if self.lend_from_rust(p) => {}
             Kind::Ref(p) => {
@@ -1673,7 +1701,11 @@ impl{args} nz::Show for {name}{args} {{
                 }
                 for (n, x) in fields {
                     put!(self, "f_{n}: ");
-                    if is_start(&e.ty, n) {
+                    if nonzero(&e.ty) {
+                        put!(self, "std::num::NonZeroU32::new(");
+                        self.expr(x);
+                        put!(self, ").unwrap()");
+                    } else if is_start(&e.ty, n) {
                         put!(self, "nz::start_of(");
                         self.expr(x);
                         put!(self, ")");
@@ -1935,6 +1967,12 @@ impl{args} nz::Show for {name}{args} {{
 
     fn std(&mut self, n: &str, xs: &[Expr], e: &Expr) {
         match n {
+            "function.store" => {
+                let ty = self.ty(&e.ty);
+                put!(self, "{{ let f: {ty} = nz::Stored(Box::new(");
+                self.expr(&xs[0]);
+                put!(self, ")); f }}");
+            }
             _ if n.starts_with("tasks.") => {
                 put!(self, "nz::{}(", n.replace('.', "_"));
                 self.futures(xs);
@@ -2136,6 +2174,10 @@ fn makes_vector(e: &Expr) -> bool {
         _ => false,
     }
 }
+fn nonzero(of: &Ty) -> bool {
+    matches!(of, Ty::Named(n, _) if n == "Nozomi.Core.NonZeroU32")
+}
+
 /// Where a Block starts, which is never null. Rust keeps the `None` of a
 /// `String?` there, so it needs no more memory than a String. A Map has other
 /// places for it, and its entries stay out: they made `insert` 10% slower.
@@ -2154,6 +2196,7 @@ fn is_block_start(of: &Ty, field: &str) -> bool {
 /// What turns such a field into the `*mut T` that the program sees.
 fn start_as_ptr(of: &Ty, field: &str) -> &'static str {
     match field {
+        _ if nonzero(of) => ".get()",
         _ if is_start(of, field) => ".as_ptr()",
         _ if is_entry_start(of, field) => ".cast_mut()",
         _ => "",
