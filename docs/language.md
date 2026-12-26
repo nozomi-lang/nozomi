@@ -743,8 +743,11 @@ use Crate.Shapes.*
 ```
 
 A name that the file declares, or uses by itself, comes before one from a `*`. If
-two places have the name, the compiler asks which one you mean. The language's own
-names, such as `Vector`, always stay the same, but it asks about a `replace` too.
+two places have the name, the compiler asks which one you mean where you use it.
+This includes the language's own names. If `use Crate.Tools.*` brings a `drop`,
+write `use Crate.Tools.drop` for that one or `use Nozomi.drop` for the language's.
+Likewise, `use Nozomi.Result` keeps the ordinary `Result` when a Rust crate has
+one too.
 
 Everything in it is public, unless there is a `shapes.nzi` with the public
 types: `val double : u32 -> u32`, and `struct Square` to hide its fields.

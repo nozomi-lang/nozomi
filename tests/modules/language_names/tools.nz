@@ -1,0 +1,11 @@
+let drop (n: u32) = n + 1
+
+let join (n: u32) = n + 2
+
+struct Result
+  n: u32
+
+struct String
+  n: u32
+
+let one () : u32 = 1

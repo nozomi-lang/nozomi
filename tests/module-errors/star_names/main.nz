@@ -1,0 +1,17 @@
+mod Tools
+
+use Crate.Tools.*
+
+struct Entry deriving Clone
+  n: u32
+
+let show<T: Display> (x: T) = print x
+
+let main () =
+  let xs: Vector<u32> = [1]
+  drop xs
+  let r: Result<u32, u32> = Ok 1
+  let err = Err 2
+  let n: u32? = None
+  let Some x = n else return
+  show x

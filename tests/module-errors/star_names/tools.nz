@@ -1,0 +1,25 @@
+let drop (n: u32) = n + 1
+
+struct Vector
+  n: u32
+
+struct Result
+  n: u32
+
+struct Some
+  n: u32
+
+struct None
+  n: u32
+
+struct Ok
+  n: u32
+
+struct Err
+  n: u32
+
+trait Display
+  val show : &self -> String
+
+trait Clone
+  val copy : &self -> Self

@@ -1,0 +1,9 @@
+error[duplicate-name]: `Clone` can be the language's own or `Crate.Tools.Clone`
+error[duplicate-name]: `Display` can be the language's own or `Crate.Tools.Display`
+error[duplicate-name]: `Vector` can be the language's own or `Crate.Tools.Vector`
+error[duplicate-name]: `drop` can be the language's own or `Crate.Tools.drop`
+error[duplicate-name]: `Result` can be the language's own or `Crate.Tools.Result`
+error[duplicate-name]: `Ok` can be the language's own or `Crate.Tools.Ok`
+error[duplicate-name]: `Err` can be the language's own or `Crate.Tools.Err`
+error[duplicate-name]: `None` can be the language's own or `Crate.Tools.None`
+error[duplicate-name]: `Some` can be the language's own or `Crate.Tools.Some`

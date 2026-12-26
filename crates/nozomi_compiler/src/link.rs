@@ -1521,7 +1521,7 @@ impl Linker {
     /// What the `use Crate.Order.*` lines say a name is. A file's own names and
     /// those it uses one by one come before these.
     fn from_stars(&mut self, name: &str, span: &Span) -> Option<Target> {
-        if self.stars.is_empty() || is_built_in(name) && !came_later(name) {
+        if self.stars.is_empty() {
             return None;
         }
 
@@ -1541,7 +1541,7 @@ impl Linker {
 
         if is_built_in(name) {
             let message = format!("`{name}` can be the language's own or `{path}`");
-            let help = format!("add `use {path}` for that one, or name what you need instead of the `*`");
+            let help = format!("say which one: add `use Nozomi.{name}` or `use {path}`");
             self.error("duplicate-name", span, message, Some(help));
             return Some(first);
         }
@@ -1645,6 +1645,11 @@ impl Linker {
 
         for full in deriving {
             let path: Vec<&str> = full.split('.').collect();
+
+            if crate::check::STD_TRAITS.contains(&full.as_str()) {
+                self.global(full, span);
+                continue;
+            }
 
             if path.len() < 3 || path[0] != "Rust" {
                 continue;
@@ -1830,6 +1835,10 @@ impl Linker {
                     self.add(&name, path.to_string(), text, PathBuf::new(), None, None)
                 });
                 if path.len() > 3 { self.inside(m, last)? } else { self.std_target(m, last) }
+            }
+            "Nozomi" if path.len() == 2 && is_built_in(last) => {
+                let value = crate::builtins::is_prelude_fn(last) || is_case(last);
+                Target::Item(last.clone(), if value { Item::Value } else { Item::Type })
             }
             "Nozomi" => {
                 let Some(m) = self.std(&path[1]) else {
@@ -2534,6 +2543,12 @@ impl Linker {
             PatKind::Lit(e) => self.expr(e),
             PatKind::Tuple(ps) | PatKind::Or(ps) => ps.iter_mut().for_each(|p| self.pat(p)),
             PatKind::Variant { name, args, record } => {
+                // A leading dot or a qualified case doesn't use an imported name.
+                if is_case(name)
+                    && self.sources.text(&p.span).strip_prefix(name.as_str()).is_some_and(|s| !s.starts_with('.'))
+                {
+                    self.global(name, &p.span);
+                }
                 args.iter_mut().for_each(|p| self.pat(p));
 
                 if let Some((fields, _)) = record {
@@ -2810,20 +2825,18 @@ fn is_taken(name: &str) -> bool {
         || STD.iter().any(|s| s.0 == name)
 }
 
-/// A name of the language itself. No `use` line with a `*` gives it another
-/// meaning.
+fn is_case(name: &str) -> bool {
+    matches!(name, "Some" | "None" | "Ok" | "Err")
+}
+
+/// A name of the language itself.
 fn is_built_in(name: &str) -> bool {
     crate::builtins::is_builtin_type(name)
         || crate::builtins::is_prelude_fn(name)
         || crate::check::STD_TRAITS.contains(&name)
         || matches!(name, "Tasks" | "str" | "MutPtr" | "ConstPtr")
-        || matches!(name, "Box" | "Rc" | "Arc" | "Error" | "Range" | "Ordering" | "Some" | "None" | "Ok" | "Err")
-}
-
-/// Was this a name for programs before the language had one like it? What they
-/// take with a `*` may not change its meaning without a word.
-fn came_later(name: &str) -> bool {
-    name == "replace"
+        || matches!(name, "Box" | "Rc" | "Arc" | "Error" | "Range" | "Ordering")
+        || is_case(name)
 }
 
 /// A type's name, as the program writes it.

@@ -1,0 +1,11 @@
+mod Tools
+
+use Crate.Tools.*
+use Nozomi.{Result, drop}
+
+let join (n: u32) = n + 3
+
+let main () =
+  let r: Result<u32, u32> = Ok one
+  drop r
+  print "#{join r.unwrap} #{Tools.drop one} #{Tools.join one}"
