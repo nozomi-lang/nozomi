@@ -152,6 +152,7 @@ enum Arg<'a> {
 type Args<'a> = Vec<(Option<String>, Arg<'a>)>;
 
 struct Lowerer<'a> {
+    library: &'a [Span],
     t: Typed<'a>,
     structs: HashMap<String, &'a StructDef>,
     enums: HashMap<String, &'a EnumDef>,
@@ -233,6 +234,7 @@ fn lower_from<'a>(
     what: What,
 ) -> Result<Program, Vec<CheckError>> {
     let mut l = Lowerer {
+        library: &file.library,
         t: typed,
         structs: HashMap::new(),
         enums: HashMap::new(),

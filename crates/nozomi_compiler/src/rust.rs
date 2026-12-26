@@ -313,7 +313,8 @@ impl<'a> Printer<'a> {
             Ty::Stored(f) => {
                 let Ty::Fn(ps, r) = &**f else { unreachable!() };
                 let name = if self.program.changing_stored.contains(t) { "FnMut" } else { "Sync + Fn" };
-                let call = self.call_type(name, ps, r, lifetimes);
+                // A fresh borrow per argument and call, independent of the captures.
+                let call = self.call_type(name, ps, r, Lifetimes::all("'_"));
                 format!("nz::Stored<dyn {call} + {here}>")
             }
             Ty::Fn(ps, r) => format!("dyn Sync + {}", self.call_type("Fn", ps, r, lifetimes)),
@@ -1950,7 +1951,11 @@ impl{args} nz::Show for {name}{args} {{
                         format!("nz::Show::{}(v, {out})", if debug { "debug" } else { "display" })
                     };
                     let Some(spec) = spec else {
-                        put!(self, " {{ v => {} }} ", show("text", false));
+                        if matches!(x.ty.strip(), Ty::Int("u8" | "u16" | "u32")) {
+                            put!(self, " {{ v => nz::decimal(text, u32::from(*v)) }} ");
+                        } else {
+                            put!(self, " {{ v => {} }} ", show("text", false));
+                        }
                         continue;
                     };
                     let s = parse_spec(spec).expect("checked while lowering");
@@ -1970,6 +1975,32 @@ impl{args} nz::Show for {name}{args} {{
 
     fn std(&mut self, n: &str, xs: &[Expr], e: &Expr) {
         match n {
+            "string.write" => {
+                let Kind::Ref(arg) = &xs[1].kind else { unreachable!() };
+                let Kind::Format(parts) = &arg.kind else { unreachable!() };
+                put!(self, "{{ ");
+                for index in indices(&xs[0]) {
+                    let name = self.fresh("i");
+                    put!(self, "let {name} = ");
+                    self.expr(index);
+                    put!(self, "; ");
+                    self.made.insert(index, name);
+                }
+                for p in parts {
+                    if let Part::Hole(x, _) = p {
+                        let name = self.fresh("value");
+                        put!(self, "let {name} = *");
+                        self.expr(x);
+                        put!(self, "; ");
+                        self.made.insert(x, format!("&{name}"));
+                    }
+                }
+                put!(self, "let list = ");
+                self.expr(&xs[0]);
+                put!(self, "; let text = &mut list.f_text; ");
+                self.parts(parts);
+                put!(self, "list }}");
+            }
             "function.store" => {
                 let ty = self.ty(&e.ty);
                 put!(self, "{{ let f: {ty} = nz::Stored(Box::new(");
@@ -2062,6 +2093,7 @@ impl{args} nz::Show for {name}{args} {{
                         | "vector.slice_from"
                         | "vector.cut"
                         | "vector.cut_from"
+                        | "string.part"
                         | "vector.part"
                         | "vector.part_from"
                         | "vector.lent"
@@ -2075,6 +2107,7 @@ impl{args} nz::Show for {name}{args} {{
                         | "lanes.sum"
                         | "range.len"
                         | "items.sum"
+                        | "items.sum_fits"
                         | "items.max"
                         | "items.min"
                         | "int.abs"
@@ -2095,11 +2128,11 @@ impl{args} nz::Show for {name}{args} {{
                 let is_kept = std::mem::take(&mut self.keeps_part);
                 let items = if let Ty::Vector(t) = e.ty.strip() { self.lasting_items(t) } else { None };
                 let (before, after) = match (n, items) {
-                    ("vector.part" | "vector.part_from", None) if is_kept => (String::new(), ""),
+                    ("string.part" | "vector.part" | "vector.part_from", None) if is_kept => (String::new(), ""),
                     ("vector.part" | "vector.part_from", Some(t)) if is_kept => {
                         (format!("nz::borrows_part::<_, {t}>("), ")")
                     }
-                    ("vector.part" | "vector.part_from", None) => ("(*".to_string(), ")"),
+                    ("string.part" | "vector.part" | "vector.part_from", None) => ("(*".to_string(), ")"),
                     ("vector.part" | "vector.part_from", Some(t)) => (format!("(*nz::borrows_part::<_, {t}>("), "))"),
                     ("vector.lent" | "vector.lent_from", None) => ("nz::lend(&".to_string(), ")"),
                     ("vector.lent" | "vector.lent_from", Some(t)) => {

@@ -341,10 +341,10 @@ impl<'a> Lowerer<'a> {
                 let v = self.borrow(recv);
                 return self.core_vector("capacity", vec![v], ty, span);
             }
-            "forget_items" | "append_own" | "fill_next" => {
+            "reserve" | "forget_items" | "append_own" | "fill_next" => {
                 let mut xs = vec![self.borrow_mut(recv)];
                 match name {
-                    "append_own" => xs.push(self.arg_as(&a(0), &usize_)),
+                    "reserve" | "append_own" => xs.push(self.arg_as(&a(0), &usize_)),
                     "fill_next" => xs.push(self.arg_as(&a(0), &t)),
                     _ => {}
                 }

@@ -483,9 +483,21 @@ impl<'a> Checker<'a> {
         Ty::Error
     }
 
+    fn indexes_text(&self, n: &str) -> bool {
+        self.methods
+            .get(n)
+            .into_iter()
+            .flatten()
+            .any(|(m, id)| m == "index_text" && self.is_library(&self.node_def(*id).span))
+    }
+
     pub(super) fn index_type(&mut self, b: &Ty, idx: &Ty, span: &Span) -> Ty {
         // A library collection can supply a checked place for each key.
         if let Ty::Con(n, _) = b {
+            if self.indexes_text(n) {
+                self.expect(&con("usize"), idx, span);
+                return con("String");
+            }
             if let Some(&(_, id)) = self.methods.get(n).and_then(|ms| ms.iter().find(|m| m.0 == "index_place")) {
                 if self.is_library(&self.node_def(id).span) {
                     let Ty::Fn(ps, ret) = self.node_scheme_ty(id, span) else { return Ty::Error };
@@ -565,6 +577,7 @@ impl<'a> Checker<'a> {
         }
         Some(match name {
             "capacity" => "Vector<T> -> usize",
+            "reserve" => "Vector<T> -> usize -> ()",
             "append" => "Vector<T> -> Vector<T> -> usize -> usize -> ()",
             "append_own" => "Vector<T> -> usize -> ()",
             "fill_next" => "Vector<T> -> T -> ()",
@@ -642,6 +655,7 @@ impl<'a> Checker<'a> {
                 self.expect(&Ty::Con("Option".into(), vec![item.clone()]), &nt, span);
                 item
             }
+            Ty::Con(n, _) if self.indexes_text(n) => con("String"),
             Ty::Con(n, _) if self.has_method(n, "iter") => self.elem_of_iter(c, span),
             Ty::Param(p) if self.with_supers(&self.params[*p as usize].bounds).iter().any(|b| b == "Iterator") => {
                 self.item_of(c, "Item", span)

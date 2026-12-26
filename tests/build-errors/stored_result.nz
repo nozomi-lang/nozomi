@@ -1,0 +1,7 @@
+struct Handler
+  run: &String -> &String
+
+let main () =
+  let h = Handler { run: fun s -> s }
+  let text = "hello"
+  print ((h.run) text)

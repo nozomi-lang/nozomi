@@ -1,0 +1,1 @@
+integer overflow in `+` on `i8` (it traps, always; `+%` wraps)

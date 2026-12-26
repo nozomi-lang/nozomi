@@ -353,7 +353,7 @@ impl<'a> Flow<'a> {
                 state.moved.retain(|&m| self.moved_place(m).local != *local);
                 self.forget(state, |at| at.local == *local);
             }
-            Act::Read(_) | Act::Change(_) | Act::Use(_) | Act::Together(_) => {}
+            Act::Read(_) | Act::Change(_) | Act::Use(_) | Act::Together(_) | Act::Stored(_) => {}
             Act::Wait(_) | Act::Return(_) | Act::Nothing => {}
         }
     }
@@ -859,6 +859,13 @@ impl<'a> Flow<'a> {
                 );
                 self.errors.push(CheckError { help: Some("give a copy, made with `.clone`".into()), ..e });
             }
+            Act::Stored(function) => {
+                for b in self.reached(*function, state, Borrows::new()) {
+                    if self.closures.get(&self.borrowed(b).0.local) == Some(&true) {
+                        return self.too_brief(b, i, "a stored function can't keep a borrow of its argument");
+                    }
+                }
+            }
             Act::Together(function) => {
                 let results = self.results_of(state, *function);
                 if !self.is_lending(state, &results) {
@@ -960,6 +967,8 @@ impl<'a> Flow<'a> {
             let help = "leave out the `move` if the value lasts long enough outside, or write an `async` function \
                         that takes the value and awaits this in it";
             e.help = Some(help.into());
+        } else if local.is_part && local.ty == Ty::Str {
+            e.help = Some("keep the list and index it where the text is used, or make a copy with `.clone`".into());
         } else if local.is_part {
             e.help = Some("give the part a name first, as in `let part = &xs[1..]`, or copy it with `.clone`".into());
         } else if local.name.is_none() {
@@ -1031,6 +1040,9 @@ impl<'a> Flow<'a> {
     fn name(&self, place: &Place) -> String {
         let local = &self.locals[place.local];
         let Some(name) = &local.name else {
+            if local.is_part && local.ty == Ty::Str {
+                return "this borrowed text".into();
+            }
             return if local.is_part { "this part of a Vector" } else { "this value" }.into();
         };
         let mut name = name.clone();
@@ -1141,7 +1153,12 @@ fn uses(act: &Act) -> Vec<usize> {
         Act::Hold { from, .. } => from.iter().map(of).collect(),
         Act::Store { into: to, from, .. } | Act::Give { to, from, .. } => from.iter().map(of).chain([*to]).collect(),
         Act::StoreAt { into, from } if into.is_behind_reference() => vec![*from, into.local],
-        Act::StoreAt { from, .. } | Act::Use(from) | Act::Together(from) | Act::Uses(from) | Act::Return(from) => {
+        Act::StoreAt { from, .. }
+        | Act::Use(from)
+        | Act::Together(from)
+        | Act::Stored(from)
+        | Act::Uses(from)
+        | Act::Return(from) => {
             vec![*from]
         }
         Act::Write(_) | Act::Start(_) | Act::End(_) | Act::Wait(_) | Act::Nothing => vec![],

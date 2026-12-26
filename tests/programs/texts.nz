@@ -1,0 +1,28 @@
+use Nozomi.Texts
+
+let main () =
+  let mut words = Texts.new
+  print words.len
+  for word in words
+    print word
+  words.push ""
+  words.push "🦊"
+  let count: u32 = 3
+  for i in 0..count
+    words.push "word #{i}"
+  print words.len
+  let first = &words[1]
+  print first
+  print words[4]
+  for word in words
+    print word
+  let mut copy = words[1].share
+  copy.push '!'
+  words.push "#{words.len} #{words[1]}"
+  print "#{copy} #{words[5]}"
+  let held = words[1]
+  let mut saved: Vector<&String> = []
+  saved.push held
+  print saved[0]
+  words.push "#{u8.MAX} #{u16.MAX} #{u32.MAX} #{words.len}"
+  print words[6]

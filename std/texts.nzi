@@ -1,0 +1,9 @@
+/// Many short texts, kept end to end in one block. `words[i]` and a loop borrow a
+/// text where it is, so a function can't return one: give a copy, made with `.clone`.
+struct Texts
+
+impl Texts
+  val new : () -> Self
+  /// Stops if the text would take more than 4,294,967,295 bytes in all.
+  val push : &mut self -> &String -> ()
+  val len : &self -> usize

@@ -349,6 +349,15 @@ let main () =
 }
 
 #[test]
+fn texts_write_and_lend_without_a_temporary_string() {
+    let source = include_str!("../../../benches/texts.nz");
+    let rust = nozomi_compiler::build::to_rust("texts.nz", source).map_err(show).unwrap().source;
+    let main = rust.split("fn main_").nth(1).unwrap().split("\nfn ").next().unwrap();
+    assert!(main.contains("nz::string_part("), "{main}");
+    assert!(!main.contains("string_with_capacity(") && !main.contains("string_clone("), "{main}");
+}
+
+#[test]
 fn optional_pool_ids_use_four_bytes() {
     let source = include_str!("../../../tests/programs/pool.nz");
     let mut rust = nozomi_compiler::build::to_rust("pool.nz", source).map_err(show).unwrap().source;
@@ -399,4 +408,59 @@ fn rust_derive_attributes() {
     each_program(dir, prints_what_it_should);
     each_program("target/derive-attributes/errors", fails_as_it_should);
     each_program("target/derive-attributes/errors/build", fails_only_in_build);
+}
+
+#[test]
+fn bounded_chain_checks_every_prefix() {
+    let source = "
+let main () =
+  let (end, extra): (i16, i16) = (100, 1)
+  let xs = (0..end).map (_ + extra)
+  print (xs.map (_ + 1) |> .zip xs |> .map (fun (a, b) -> a * 2 - b) |> .filter (_ > 5) |> .sum)
+  print (xs.map (_ * 10) |> .sum)
+  let mut ys = (0..end).map (_ + 1)
+  ys[0] = 32767
+  print (ys.map (_ + 1) |> .sum)
+";
+    let rust = nozomi_compiler::build::to_rust("chain.nz", source).map_err(show).unwrap().source;
+    let program = rust.split("mod nz {").next().unwrap();
+    assert_eq!(program.matches("nz::items_sum_fits(").count(), 1);
+    assert_eq!(program.matches("nz::items_sum(").count(), 2);
+    assert!(program.contains("nz::Fits::mul("));
+    assert!(program.contains("nz::Num::add("));
+}
+
+#[test]
+fn zip_may_skip_only_harmless_steps() {
+    let source = "
+let main () =
+  let xs: Vector<u8> = (0..10).map (_ + 1)
+  print (xs.map (_ + 1) |> .zip xs |> .count)
+  print (xs.map (_ + 255) |> .zip xs |> .count)
+";
+    let rust = nozomi_compiler::build::to_rust("zip.nz", source).map_err(show).unwrap().source;
+    assert!(rust.contains("nz::steps_zip("));
+    assert!(rust.contains("nz::steps_zip_in_turn("));
+}
+
+#[test]
+fn short_loop_bounds_need_the_same_center() {
+    let source = "
+let count (x: usize) (y: usize) (size: usize) =
+  let left = if x > 0 then x - 1 else 0
+  let right = size.min (x + 2)
+  let mut a: u8 = 0
+  let mut b: u8 = 0
+  for _ in left..right
+    a += 1
+  for _ in left..y
+    b += 1
+  (a, b)
+
+let main () = print \"#{count 4 9 10:?}\"
+";
+    let rust = nozomi_compiler::build::to_rust("loop.nz", source).map_err(show).unwrap().source;
+    let rust = rust.split("fn count_").nth(1).unwrap().split("\nfn ").next().unwrap();
+    assert!(rust.contains("nz::Fits::add(*place"));
+    assert!(rust.contains("nz::Num::add(*place"));
 }

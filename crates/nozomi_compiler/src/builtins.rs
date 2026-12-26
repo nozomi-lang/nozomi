@@ -141,7 +141,7 @@ fn fmt_float(f: f64, digits: impl std::fmt::Display) -> String {
 
 pub fn display(v: &Value) -> String {
     match v {
-        Value::Str(s) => s.borrow().clone(),
+        Value::Str(s) => s.borrow().to_string(),
         Value::Char(c) => c.to_string(),
         _ => debug(v),
     }
@@ -383,7 +383,7 @@ pub fn compare<'a>(a: &Value<'a>, b: &Value<'a>, span: &Span) -> R<'a, Ordering>
         }
         (Value::Char(x), Value::Char(y)) => x.cmp(y),
         (Value::Bool(x), Value::Bool(y)) => x.cmp(y),
-        (Value::Str(x), Value::Str(y)) => x.borrow().as_str().cmp(y.borrow().as_str()),
+        (Value::Str(x), Value::Str(y)) => x.borrow().cmp(&y.borrow()),
         (Value::Tuple(x), Value::Tuple(y)) => compare_in_order(&x.borrow(), &y.borrow(), span)?,
         (Value::List(x), Value::List(y)) => compare_in_order(&x.borrow(), &y.borrow(), span)?,
         (Value::Struct(x), Value::Struct(y)) => compare_in_order(&x.fields.borrow(), &y.fields.borrow(), span)?,
@@ -768,7 +768,7 @@ fn arg<'a>(args: &[(Option<String>, Value<'a>)], i: usize, name: &str, span: &Sp
 
 fn as_str<'a>(v: &Value<'a>, span: &Span) -> R<'a, String> {
     match v {
-        Value::Str(s) => Ok(s.borrow().clone()),
+        Value::Str(s) => Ok(s.borrow().to_string()),
         other => err(span, format!("expected a String, found {}", other.type_name())),
     }
 }
@@ -849,11 +849,15 @@ pub fn call<'a>(
         // ---- any
         "any.clone" | "str.clone" | "list.clone" | "map.clone" => Ok(r.deep_clone()),
         "any.cmp" => Ok(Value::Int(compare(&r, &a(0)?, span)? as i64)),
+        "str.share" if matches!(&r, Value::Str(s) if matches!(&**s, Text::Part(..))) => Ok(r.deep_clone()),
         "any.share" | "str.share" | "list.share" | "map.share" => Ok(r),
 
         // ---- strings
-        "str.len" => Ok(Value::Int(as_str(&r, span)?.len() as i64)),
-        "str.is_empty" => Ok(Value::Bool(as_str(&r, span)?.is_empty())),
+        "str.len" | "str.is_empty" => {
+            let Value::Str(s) = &r else { return err(span, "expected a String") };
+            let len = s.borrow().len();
+            Ok(if name == "str.len" { Value::Int(len as i64) } else { Value::Bool(len == 0) })
+        }
         "str.lower" => Ok(Value::str(as_str(&r, span)?.to_lowercase())),
         "str.upper" => Ok(Value::str(as_str(&r, span)?.to_uppercase())),
         "str.trim" => Ok(Value::str(as_str(&r, span)?.trim())),

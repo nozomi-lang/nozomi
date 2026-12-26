@@ -87,8 +87,10 @@ impl<'a> Lowerer<'a> {
                 }
             },
             ExprKind::Ref { mutable, expr } => {
-                self.by_name_alone(expr, "&", span);
                 let x = if *mutable { self.changing(expr) } else { self.expr(expr, None) };
+                if !matches!(x.ty.strip(), Ty::Stored(_)) {
+                    self.by_name_alone(expr, "&", span);
+                }
                 if *mutable {
                     self.borrow_mut_of_place(x)
                 } else {
@@ -138,6 +140,9 @@ impl<'a> Lowerer<'a> {
                     return ex(Kind::Std("lanes.at", vec![x, i]), of, span);
                 }
                 if let Ty::Named(n, _) = &b.ty {
+                    if self.indexes_text(n) {
+                        return self.index_text(b, i, span);
+                    }
                     if let Some(&(def, _)) =
                         self.t.methods.get(n).and_then(|ms| ms.iter().find(|m| m.0.name == "index_place"))
                     {
@@ -255,7 +260,7 @@ impl<'a> Lowerer<'a> {
             ExprKind::Closure { params, body, .. } => self.closure(e, want, |l, ps, ret| {
                 let mut stmts = Vec::new();
                 for (p, x) in params.iter().zip(ps) {
-                    let value = l.take(x);
+                    let value = if matches!(x.ty, Ty::RefMut(_)) { l.borrow_mut(x) } else { l.take(x) };
                     let pat = l.pat(p, &value.ty.clone());
                     stmts.push(Stmt::Let { pat, value, else_: None });
                 }

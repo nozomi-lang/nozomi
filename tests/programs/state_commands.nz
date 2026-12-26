@@ -1,0 +1,13 @@
+struct State
+  count: u32
+
+let main () =
+  let mut state = State { count: 1 }
+  let mut commands: Vector<&mut State -> ()> = []
+  commands.push fun s ->
+    s.count += 2
+  commands.push fun s ->
+    s.count *= 3
+  for command in &commands
+    command &mut state
+  print state.count

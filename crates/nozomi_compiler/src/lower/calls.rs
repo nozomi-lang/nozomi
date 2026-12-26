@@ -879,7 +879,11 @@ impl<'a> Lowerer<'a> {
                     return self.function_value(f, want);
                 }
                 let t = hint.unwrap_or_else(|| self.type_of(site));
-                return self.call_fn(def, Some(n.clone().into()), None, Some(recv), args, Some(t), span);
+                let call = self.call_fn(def, Some(n.clone().into()), None, Some(recv), args, Some(t), span);
+                if name == "push" && self.indexes_text(n) {
+                    return self.write_text(n, base.clone(), call);
+                }
+                return call;
             }
             // `.clone` of an `Arc` is another `Arc`, not a copy of what it holds.
             let target = if matches!(name, "clone" | "share") { None } else { self.rust_deref(&recv, name, span) };

@@ -15,7 +15,7 @@ pub(super) fn copied(part: Expr) -> Expr {
 /// the header itself can't be in there.
 fn lend_items(e: &mut Expr) {
     let Kind::Ref(p) = &e.kind else { return };
-    if !is_part(p) {
+    if !is_part(p) || p.ty == Ty::Str {
         return;
     }
     let Kind::Std(name, xs) = p.kind.clone() else { unreachable!() };
@@ -28,6 +28,40 @@ pub(super) fn is_part_borrow(e: &Expr) -> bool {
 }
 
 impl Lowerer<'_> {
+    pub(super) fn indexes_text(&self, n: &str) -> bool {
+        self.method_of(n, "index_text").is_some_and(|d| self.library.iter().any(|r| r.contains(&d.span.start)))
+    }
+
+    /// A library collection with a text field can finish a push after
+    /// formatting straight into it. Only scalars can always be saved before
+    /// borrowing the destination: other values might borrow that very text.
+    pub(super) fn write_text(&mut self, n: &str, base: Ty, call: Expr) -> Expr {
+        let Kind::Call(_, xs) = &call.kind else { return call };
+        let [list, Expr { kind: Kind::Ref(arg), .. }] = xs.as_slice() else { return call };
+        let Kind::Format(parts) = &arg.kind else { return call };
+        for part in parts {
+            if let Part::Hole(x, _) = part {
+                if !matches!(x.ty.strip(), Ty::Int(_) | Ty::Float(_) | Ty::Char | Ty::Bool) {
+                    return call;
+                }
+            }
+        }
+        let Some(finish) = self.method_of(n, "finish_push") else { return call };
+        let (f, _, _) = self.instance(finish, Some(n.into()), None, vec![base], None);
+        let write = ex(Kind::Std("string.write", xs.clone()), list.ty.clone(), &call.span);
+        ex(Kind::Call(f, vec![write]), Ty::Unit, &call.span)
+    }
+
+    pub(super) fn index_text(&mut self, b: Expr, i: Expr, span: &Span) -> Expr {
+        let Ty::Named(n, _) = b.ty.strip() else { unreachable!() };
+        let def = self.method_of(n, "index_text").unwrap();
+        let actual = vec![b.ty.strip().clone(), i.ty.clone()];
+        let (name, _, ret) = self.instance(def, Some(n.clone().into()), None, actual, None);
+        let bounds = ex(Kind::Call(name, vec![self.borrow(b), i]), ret, span);
+        let part = ex(Kind::Std("string.part", vec![bounds]), Ty::Str, span);
+        self.borrow(part)
+    }
+
     /// `xs[2..5]`, or `xs[2..]`. Of a Vector that nothing else has, the rest is
     /// dropped.
     pub(super) fn part_of(&mut self, vector: Expr, places: Expr, to_the_end: bool, span: &Span) -> Expr {

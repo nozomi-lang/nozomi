@@ -176,6 +176,10 @@ impl<'a> Lowerer<'a> {
 
     /// `borrow` is a `&`, and something changes the value behind it.
     fn read_only(&mut self, borrow: &Expr) {
+        if matches!(&borrow.kind, Kind::Ref(p) if p.ty == Ty::Str && is_part(p)) {
+            self.error("not-mutable", &borrow.span, "an indexed text can only be read");
+            return;
+        }
         let name = root(borrow).and_then(source_name);
         let mut from = borrow;
         while let Kind::Deref(b) | Kind::RefMut(b) = &from.kind {
@@ -268,8 +272,11 @@ impl<'a> Lowerer<'a> {
                 if let Ty::Fn(ps, ret) = &e.ty {
                     if matches!(**ret, Ty::Fn(..)) || ps.iter().any(|t| matches!(t, Ty::Fn(..))) {
                         self.unsupported(&e.span, "a stored function that takes or returns another function");
-                    } else if self.holds(ret) || ps.iter().any(|t| self.holds(t)) {
-                        self.unsupported(&e.span, "a stored function that takes or returns borrowed values");
+                    } else if self.holds(ret) {
+                        let err = self.error("unsupported", &e.span, "a stored function can't return a borrow yet");
+                        err.help = Some("return an owned value instead, for example a copy made with `.clone`".into());
+                    } else if ps.iter().any(|t| self.holds(t.strip())) {
+                        self.unsupported(&e.span, "a stored function whose parameter contains a borrow");
                     }
                 }
                 let span = e.span.clone();

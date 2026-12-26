@@ -1,0 +1,2 @@
+error[type-mismatch]: expected `String`, found `bool`
+error[type-mismatch]: expected `usize`, found `String`

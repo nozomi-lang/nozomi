@@ -369,6 +369,9 @@ differences:
 - A closure captures by borrow, and `move fun` takes what it uses.
 - A closure can change a variable around it, also when it is passed to a function. It can
   then be in only one place at a time, and a `par for` can't call it.
+- A function can be kept in a struct, a Vector or a Map: `run: &Request -> Response`, or
+  `[fun x -> x + 1, fun x -> x * 2]`. Call a field with parentheses: `(h.run) &request`.
+  It can't keep or return a borrow of what it is given: use `.clone`.
 
 ```nozomi
 struct Counter
@@ -703,7 +706,7 @@ write a type for each `_`. A listed method borrows all of `self`, unless its lin
 names the fields: `val note : &mut self { log } -> String -> ()`.
 
 `Set`, `Json`, `Math`, `Random`, `Time`, `Channel`, `Mutex`, `Net`, `Fs`, `Path`,
-`Env`, `Process` and `Io` need no `use`. `SortedMap`, `Deque`, `Heap`, `List`, `Pool` and `Block` do: `use Nozomi.Heap`. For a Rust
+`Env`, `Process` and `Io` need no `use`. `SortedMap`, `Deque`, `Heap`, `List`, `Pool`, `Texts` and `Block` do: `use Nozomi.Heap`. For a Rust
 crate, list it under `[rust]` in `package.toml`, and write `use Rust.regex.Regex`. Rust's own library
 is there without that, as in `use Rust.std.time.Instant`. A Rust type can have
 a number in it: `Matrix<f64, 2, 3>`. Call a function through the name that says the
@@ -782,6 +785,7 @@ value is marked with `!`, which isn't part of its name.
 | `Range<T>` | `start`, `end` (the one after the last), and what a Vector has that doesn't change it. As an argument it needs parentheses: `text.get (2..5)` |
 | `Deque<T>` | Needs `use Nozomi.Deque`. A queue with two ends: `new`, `len`, `is_empty`, `push_front x`!, `push_back x`!, `pop_front`!, `pop_back`!, `iter` |
 | `Pool<T>` | Needs `use Nozomi.Pool`. `Pool.new`, `nodes.add item`! gives an `Id<T>`, `nodes.len`, `nodes[id]` for reading or changing, `for node in nodes` in insertion order. Use an id only with its own pool. Both `Id<T>` and `Id<T>?` take four bytes |
+| `Texts` | Needs `use Nozomi.Texts`. Many short texts in one block. `Texts.new`, `words.push text`!, `words.len`, `words[i]`, `for word in words` in insertion order. A read borrows the list. Use `words[i].clone` to keep a copy across a push |
 | `Heap<T>` | Needs `use Nozomi.Heap`. A priority queue: `new`, `len`, `is_empty`, `push x`!, `pop`! (the largest first) |
 | `Block<T>` | Needs `use Nozomi.Block`. Raw memory that the library's own types are made of, mostly `unsafe` (`nozomi guide Block`). Prefer a Vector |
 | `List<T>` | Needs `use Nozomi.List`. A linked list: `from xs`, `len`, `is_empty`, `first`, `last`, `push_front x`!, `push_back x`!, `pop_front`!, `pop_back`!, `append list`!, and `cursor`! to change it in the middle (`nozomi guide List`). Prefer a Vector |
@@ -799,7 +803,7 @@ value is marked with `!`, which isn't part of its name.
 
 `nozomi guide Json` shows the types and the docs of a library module: `Block`,
 `Channel`, `Deque`, `Env`, `Fs`, `Heap`, `Json`, `List`, `Math`, `Mutex`, `Net`, `Path`, `Pool`, `Process`,
-`Random`, `Set`, `SortedMap` or `Time`.
+`Random`, `Set`, `SortedMap`, `Texts` or `Time`.
 
 ## Habits That Give Errors
 

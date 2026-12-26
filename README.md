@@ -213,6 +213,11 @@ them together. With `use Nozomi.Pool`, `nodes.add node` gives you an `Id<Node>`
 for reading or changing `nodes[id]`. An optional link like `left: Id<Node>?`
 takes four bytes. See the [tree benchmark](benches/pool.nz).
 
+For many short strings, [`Texts`](std/texts.nzi) keeps the bytes together.
+With `use Nozomi.Texts`, start with `let mut words = Texts.new` and add a text
+with `words.push "word #{i}"`. Both `words[i]` and `for word in words` borrow the
+text. Use `words[i].clone` to keep a copy. See the [benchmark](benches/texts.nz).
+
 For scripts and command-line tools there are [`Fs`](std/fs.nzi), [`Path`](std/path.nzi),
 [`Env`](std/env.nzi) and [`Process`](std/process.nzi), as in [`todos.nz`](examples/todos.nz).
 
