@@ -2,6 +2,14 @@ use Rust.itertools.Itertools
 
 let main () =
   let xs: Vector<u32> = [1, 3]
+  let names = ["a", "b", "c"]
   let ys: Vector<u32> = [2, 4]
-  for x in xs.interleave ys
+  for x in xs.clone.interleave ys
     print x
+  for (x, name) in xs.clone.cartesian_product names.clone
+    print "#{x}#{name}"
+  for both in xs.clone.zip_longest names.clone
+    print "#{both:?}"
+  for (x, y) in xs.clone.zip_eq ["one", "three"]
+    print "#{x} #{y}"
+  print "#{names.clone.cartesian_product [true, false] |> .collect:?}"

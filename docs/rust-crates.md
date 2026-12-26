@@ -166,6 +166,6 @@ let main () =
 
 - Macros.
 - Async functions, so async crates such as `tokio` don't work.
-- Some associated types of Rust's own traits. For example, `J::IntoIter` works
-  for `J: IntoIterator<Item = Self::Item>` in `interleave`, but a bound of
-  `J: IntoIterator` alone doesn't give Nozomi the item type.
+- Some associated types of Rust's own traits. `J::Item` and `J::IntoIter` work
+  if all that a function wants of `J` is that a `for` can go over it. Give it a
+  Vector: a Map or a Range needs `.to_vector` or `.collect` first.

@@ -1,5 +1,4 @@
-8: error[unsupported]: `Vector.zipped` can't be used yet: it uses the associated type `IntoIter`
-9: error[type-mismatch]: a `bool` has no field or method `largest`
-10: error[type-mismatch]: expected `Rust.shapes.Shape -> String`, found `{integer} -> {integer}`
-10: error[annotation-needed]: the type of this number isn't known
-16: error[type-mismatch]: expected `i32`, found `String`
+7: error[type-mismatch]: a `bool` has no field or method `largest`
+8: error[type-mismatch]: expected `Rust.shapes.Shape -> String`, found `{integer} -> {integer}`
+8: error[annotation-needed]: the type of this number isn't known
+14: error[type-mismatch]: expected `i32`, found `String`

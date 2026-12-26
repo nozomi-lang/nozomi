@@ -606,7 +606,8 @@ impl Printer<'_> {
                 (inside, _) => self.take(&format!("(*{x})"), &inside),
             },
             RustTy::Text(text) => match text {
-                Text::Str => format!("nz::text(::std::ops::Deref::deref(&{x}))"),
+                // `x` may own the text and be gone soon, so this is a copy.
+                Text::Str => format!("nz::text_from(::std::string::String::from(::std::ops::Deref::deref(&{x})))"),
                 Text::String => format!("nz::text_from({x})"),
                 Text::Cow => format!("nz::text_from({x}.into_owned())"),
                 _ => format!("nz::text_from({x}.to_string_lossy().into_owned())"),

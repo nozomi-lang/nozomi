@@ -187,3 +187,13 @@ impl Drop for Items<T>
     for i in self.start..self.end
       // SAFETY: every slot that is left is filled, and none is used again.
       unsafe self.block.drop_at i
+
+impl<T: Clone> Clone for Items<T>
+  let clone &self =
+    let mut rest = Block.new (self.end - self.start)
+
+    for i in self.start..self.end
+      // SAFETY: every slot that is left is filled, and the one in `rest` is empty.
+      unsafe rest.write (i - self.start) (self.block.at i).clone
+
+    Items { block: rest, start: 0, end: self.end - self.start }

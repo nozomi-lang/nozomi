@@ -1,4 +1,9 @@
 use Rust.blake3.hash
 
+let hex (text: &String) : String = (hash text.bytes).to_hex
+
 let main () =
-  print (hash "foobarbaz".bytes).to_hex
+  let kept = ["foobarbaz", "second"].map fun text -> hex text
+  let one = (hash "foobarbaz".bytes).to_hex
+  print one
+  print "#{kept:?}"

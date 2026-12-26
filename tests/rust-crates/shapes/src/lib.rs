@@ -1283,3 +1283,54 @@ impl<T, F: FnMut(&u32) -> T> Iterator for Mapped<'_, F> {
         self.items.next().map(&mut self.f)
     }
 }
+
+/// A place in a tree of names, with an operator for every kind of borrow.
+#[derive(Clone, Debug)]
+pub struct Branch {
+    pub name: String,
+}
+impl Branch {
+    pub fn new(name: &str) -> Branch {
+        Branch { name: name.into() }
+    }
+}
+impl<T: ToString> std::ops::Div<T> for &mut Branch {
+    type Output = Branch;
+    fn div(self, below: T) -> Branch {
+        Branch { name: format!("{}!{}", self.name, below.to_string()) }
+    }
+}
+impl<T: ToString> std::ops::Div<T> for &Branch {
+    type Output = Branch;
+    fn div(self, below: T) -> Branch {
+        Branch { name: format!("{}/{}", self.name, below.to_string()) }
+    }
+}
+
+/// The second type is the first one if nothing else is said.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Either<A, B = A> {
+    Left(A),
+    Right(B),
+}
+impl<A, B> Either<A, B> {
+    pub fn is_left(&self) -> bool {
+        matches!(self, Either::Left(_))
+    }
+    pub fn right(self) -> Option<B> {
+        match self {
+            Either::Right(b) => Some(b),
+            _ => None,
+        }
+    }
+}
+pub fn either(n: i32) -> Either<i32, String> {
+    if n < 0 {
+        Either::Right(format!("{n}"))
+    } else {
+        Either::Left(n)
+    }
+}
+pub fn same(n: i32) -> Either<i32> {
+    Either::Right(n)
+}

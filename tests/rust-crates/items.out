@@ -1,0 +1,9 @@
+[(3, "three"), (1, "one"), (4, "four")]
+3 three
+1 one
+4 four
+(Some "Ada", Some 3)
+(Some 'n', Some "three")
+(Some 2, Some 6)
+Some "three"
+["3", "1", "4"] ["three", "one", "four"]

@@ -1,0 +1,22 @@
+use Rust.shapes.Either
+use Rust.shapes.Branch
+use Rust.shapes.either
+use Rust.shapes.same
+
+/// A second type that is the first one unless something else is said.
+let show (x: Either<i32, String>) =
+  match x with
+    | Either.Left n -> print "left #{n}"
+    | Either.Right text -> print "right #{text}"
+
+let below (branch: &Branch) = branch / "below"
+
+let main () =
+  show (either 1)
+  show (either (-1))
+  print "#{(same 3).is_left} #{(same 3).right:?}"
+
+  // `/` for `&Branch`, not the one for `&mut Branch`.
+  let top = Branch.new "top"
+  let one: u8 = 1
+  print "#{(below top).name} #{(top / one / "end").name}"

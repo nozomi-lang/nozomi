@@ -838,7 +838,14 @@ impl Importer {
             let own_id = if declared.own { Some(id) } else { origin.find(&declared.path) };
 
             if let Some(item) = own_id.and_then(|id| origin.item(id)) {
-                args.truncate(type_params(inner(item).1).iter().filter(|p| !p.1).count());
+                let about = inner(item).1;
+                let count = type_params(about).iter().filter(|p| !p.1).count();
+
+                if args.len() < count {
+                    args = self.with_defaults(&origin, about, args, None)?.0;
+                }
+
+                args.truncate(count);
             }
         }
 
@@ -1407,7 +1414,8 @@ impl Importer {
             }
         }
 
-        let items = open.iter().filter_map(|(own, bounds)| Some((items_of(own, bounds, data)?, bounds_of_items(own, data))));
+        let items =
+            open.iter().filter_map(|(own, bounds)| Some((items_of(own, bounds, data)?, bounds_of_items(own, data))));
         let items: Vec<_> = items.collect();
         open.extend(items);
 
@@ -1886,7 +1894,11 @@ impl Importer {
         crates.sort_by(|a, b| a.name.cmp(&b.name));
 
         for docs in crates {
-            for (id, key) in docs.operators.clone() {
+            // `&path / "name"` rather than `&mut path / "name"`, where a type has both.
+            let mut operators = docs.operators.clone();
+            operators.sort_by_key(|(id, _)| docs.item(*id).is_some_and(is_for_changing));
+
+            for (id, key) in operators {
                 let Some(imp) = docs.item(id).map(|i| inner(i).1).filter(|_| members.contains(key)) else { continue };
                 let right = imp.has("trait").and_then(|t| t.has("args")?.get("angle_bracketed")?.get("args"));
                 let right = right.and_then(|a| a.items().first()?.get("type"));
@@ -2507,6 +2519,12 @@ fn items_of(own: &str, bounds: &[&Json], data: &Json) -> Option<String> {
     (!bounds.is_empty() && bounds.iter().all(is_iterator) && is_used()).then(|| format!("{own}Item"))
 }
 
+/// Is this an `impl Trait for &mut Type`?
+fn is_for_changing(imp: &Json) -> bool {
+    let of = inner(imp).1.get("for").and_then(|t| t.get("borrowed_ref"));
+    of.and_then(|t| t.get("is_mutable")).is_some_and(Json::is_true)
+}
+
 /// Is this `<own as Trait>::Name`?
 fn is_part_of(path: &Json, own: &str) -> bool {
     path.get("self_type").and_then(|t| t.get("generic")).and_then(Json::str) == Some(own)
@@ -2652,24 +2670,26 @@ fn text_as(bounds: &[&Json], in_result: bool) -> TextAs {
     }
 }
 
-/// The type parameters of an item, numbers included, and whether each has a
-/// default.
+/// The type parameters of an item, numbers included, and whether each keeps its
+/// default. In `Either<A, B = A>`, `B` is as much a parameter as `A`.
 fn type_params(data: &Json) -> Vec<(String, bool)> {
     let params = data.get("generics").and_then(|g| g.get("params")).map(|p| p.items()).unwrap_or_default();
     params
         .iter()
         .filter_map(|p| {
-            let kind = p.get("kind")?;
-            let kind = kind.get("type").or(kind.get("const"))?;
-            Some((name(p).to_string(), kind.has("default").is_some()))
+            let (kind, about) = p.get("kind")?.only()?;
+            (kind != "lifetime").then(|| (name(p).to_string(), keeps_default(about)))
         })
         .collect()
 }
-/// Which of the type parameters that have no default are numbers.
+fn keeps_default(param: &Json) -> bool {
+    param.has("default").is_some_and(|default| default.get("generic").is_none())
+}
+/// Which of the type parameters that don't keep a default are numbers.
 fn numbers_in(data: &Json) -> Vec<bool> {
     let params = data.get("generics").and_then(|g| g.get("params")).map(|p| p.items()).unwrap_or_default();
     let kinds = params.iter().filter_map(|p| p.get("kind")?.only());
-    let kinds = kinds.filter(|(kind, about)| *kind != "lifetime" && about.has("default").is_none());
+    let kinds = kinds.filter(|(kind, about)| *kind != "lifetime" && !keeps_default(about));
     kinds.map(|(kind, _)| kind == "const").collect()
 }
 fn lifetimes(data: &Json) -> usize {

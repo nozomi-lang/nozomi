@@ -4,8 +4,6 @@ use Rust.shapes.Shape
 use Rust.shapes.labels
 
 let main () =
-  let xs: Vector<i32> = [3, 1, 4]
-  print "#{xs.zipped xs.clone:?}"
   print "#{true.largest:?}"
   print (labels [Shape.Dot] fun n -> n + 1)
   let mut bag = Bag.new
