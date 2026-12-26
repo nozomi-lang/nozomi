@@ -1,4 +1,3 @@
-error[type-mismatch]: a `u32` can't be called
 error[type-mismatch]: a `()` can't be called
 error[type-mismatch]: a `()` can't be called
 error[type-mismatch]: a `u32` can't be called

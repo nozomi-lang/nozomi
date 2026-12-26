@@ -17,7 +17,6 @@
 61: error[not-mutable]: this is a read-only borrow, so the value behind it can't be changed
 65: error[not-mutable]: `xs` holds a read-only borrow here, so the value behind it can't be changed
 66: error[not-mutable]: `xs` holds a read-only borrow here, so the value behind it can't be changed
-67: error[not-mutable]: `xs` holds a read-only borrow here, so the value behind it can't be changed
 68: error[not-mutable]: `xs` holds a read-only borrow here, so the value behind it can't be changed
 69: error[not-mutable]: `xs` holds a read-only borrow here, so the value behind it can't be changed
 71: error[not-mutable]: `held` holds a read-only borrow here, so the value behind it can't be changed

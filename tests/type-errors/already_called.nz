@@ -4,15 +4,12 @@ struct Point
 impl Point
   let twice &self = self.x * 2
 
-let give () : u32 = 5
-
 let nothing () = print "x"
 
 let main () =
   let number: u32 = 1
   let point = Point { x: 1 }
   let set () = print number
-  print (give ())
   nothing ()
   set ()
   print (point.twice ())

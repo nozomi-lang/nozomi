@@ -115,6 +115,19 @@ fn fix_translates_habits_from_other_languages() {
     assert_eq!(out, "1\n2\n3\n2 0.0\n31.0\n1.0 1\n", "{err}");
 }
 
+/// `set ()`, where the name `set` has already called it.
+#[test]
+fn fix_leaves_out_a_second_call() {
+    let tests = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/type-errors/");
+    let source = std::fs::read_to_string(format!("{tests}already_called.nz")).unwrap();
+    let path = file("called", &source);
+    let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{err}");
+    assert_eq!(out.lines().count(), 4, "{out}");
+    let (_, out, err) = nozomi(&["run", path.to_str().unwrap()]);
+    assert_eq!(out, "x\n1\n2\n1\n", "{err}");
+}
+
 /// `for x in xs do` as in Ruby, `if done:` as in Python.
 #[test]
 fn fix_takes_out_what_comes_before_a_block() {
