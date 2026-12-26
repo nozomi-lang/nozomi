@@ -1,0 +1,46 @@
+/// Texts, spaces and numbers of every length around 16, 32 and 64, where a
+/// search that takes many bytes at a time ends.
+let main () =
+  let mut wrong: u32 = 0
+
+  for length in 0..140
+    let plain = "x".repeat length
+
+    for (json, said) in [("", ""), ("\\n", "\n"), ("é", "é"), ("\\ud83d\\ude00", "😀"), ("\\\\", "\\"), ("\\\"", "\"")]
+      for tail in ["", "y", "yyyyyyyyyyyyyyyyyyyy"]
+        let expected = "#{plain}#{said}#{tail}"
+        if !(reads "\"#{plain}#{json}#{tail}\"" expected) then wrong += 1
+        if !(reads "#{" ".repeat length}\"#{json}#{tail}\"" "#{said}#{tail}") then wrong += 1
+        if !(reads "\"#{plain}#{json}#{tail}\"#{"\n".repeat length}" expected) then wrong += 1
+
+    for broken in ["\"#{plain}", "\"#{plain}\\", "\"#{plain}\\u12", "\"#{plain}é", "\"#{plain}\n\"", "\"#{plain}\u{1f}\""]
+      if (Json.parse broken).is_ok then wrong += 1
+
+    let zeros = "0".repeat length
+    if !(is_number "1.5#{zeros}" 1.5) then wrong += 1
+    if !(is_number "1.5e0#{zeros}" 1.5) then wrong += 1
+    if (Json.parse "0#{zeros}1").is_ok then wrong += 1
+    if (Json.parse (" ".repeat length)).is_ok then wrong += 1
+
+  print "#{wrong} wrong"
+
+  for length in [15, 16, 17, 31, 32, 33, 63, 64, 65]
+    match Json.parse "#{"\n".repeat length}\"#{"x".repeat length}\n\"" with
+      | Ok _ -> print "valid"
+      | Err problem -> print problem
+
+/// Is this JSON the expected text, and is it that again when it is written?
+let reads (json: String) (expected: &String) =
+  let Ok value = Json.parse json else return false
+  let Ok again = Json.parse value.to_text else return false
+  is_text value expected && is_text again expected
+
+let is_text (value: &Json.Value) (expected: &String) =
+  match value with
+    | .Text text -> text == expected
+    | _ -> false
+
+let is_number (json: String) (expected: f64) =
+  match Json.parse json with
+    | Ok (.Number n) -> n.ieee_eq expected
+    | _ -> false

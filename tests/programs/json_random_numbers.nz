@@ -1,0 +1,76 @@
+/// `Json` reads and writes numbers by itself when they are short. Each must be
+/// what the language's own `parse` and `"#{n}"` give, to the last bit.
+let main () =
+  let mut random = Random { state: 7 }
+  let mut wrong = Vector.new
+
+  for _ in 0..3000
+    let text = random.number
+    let read: Result<f64, String> = text.parse
+    let written = check text read.unwrap
+    if let Some problem = written then wrong.push problem.clone
+
+  // The numbers next to each other where the short way ends.
+  let first: u64 = 9007199254740985
+
+  for whole in first..9007199254741000
+    for exponent in ["", "e1", "e22", "e23", "e-1", "e-22", "e-23", ".5", ".25e3"]
+      let text = "#{whole}#{exponent}"
+      let read: Result<f64, String> = text.parse
+      if let Some problem = check text read.unwrap then wrong.push problem
+
+  for problem in wrong.take 10
+    print problem
+  print "#{wrong.len} wrong"
+
+let check (text: &String) (n: f64) : String? =
+  let written = "#{n}"
+  let written = (written.strip_suffix ".0").unwrap_or written
+
+  match Json.parse text.clone with
+    | Ok value when value.to_text == written && same value n -> None
+    | Ok value -> Some "#{text}: #{value.to_text}, not #{written}"
+    | Err problem -> Some "#{text}: #{problem}"
+
+/// Zero has a sign too, which `total_cmp` sees.
+let same (value: &Json.Value) (n: f64) =
+  match value with
+    | .Number m -> m.total_cmp n == 0
+    | _ -> false
+
+struct Random
+  state: u64
+
+impl Random
+  let next &mut self (below: u64) : u64 =
+    self.state = self.state *% 6364136223846793005 +% 1442695040888963407
+    (self.state >> 33) % below
+
+  let digits &mut self (count: u64) =
+    let mut text = ""
+    for _ in 0..count
+      text.push_str "#{self.next 10}"
+    text
+
+  /// Up to 20 digits on each side of the point, and any exponent that a number
+  /// can have.
+  let number &mut self =
+    let mut text = if self.next 3 == 0 then "-" else ""
+
+    if self.next 4 == 0 then
+      text.push '0'
+    else
+      let size = self.next 20
+      text.push_str "#{1 + self.next 9}#{self.digits size}"
+
+    if self.next 3 > 0 then
+      let size = 1 + self.next 20
+      text.push_str ".#{self.digits size}"
+
+    match self.next 4 with
+      | 0 -> text.push_str "e#{self.next 40}"
+      | 1 -> text.push_str "E-#{self.next 40}"
+      | 2 when self.next 3 == 0 -> text.push_str "e-#{self.next 340}"
+      | _ -> ()
+
+    text

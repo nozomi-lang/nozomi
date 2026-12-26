@@ -1,0 +1,52 @@
+/// What JSON is, and what isn't: each text with its value or its error.
+let show (text: &String) =
+  match Json.parse text.clone with
+    | Ok value -> print "#{text:?} is #{value.to_text}"
+    | Err problem -> print "#{text:?}: #{problem}"
+
+let main () =
+  print "-- values"
+  for text in ["", " ", "\n\n", "null", "true", "false", "nul", "nulll", "True", "truefalse", "true1", "true,"]
+    show text
+  for text in ["trueé", "true\u{a0}", "é", "\u{feff}1", "\n\n?", "+1", "NaN", "Infinity", "-Infinity", "'a'"]
+    show text
+
+  print "-- numbers"
+  for text in ["0", "-0", "00", "01", "-01", "0.0", "-0.0", "-", "--1", "+1", "1.", "1.e2", ".5", "-.5", "1.5.2"]
+    show text
+  for text in ["1e2", "1E2", "1e+2", "1e-2", "1e", "1e+", "1e-", "1e+-2", "1ee2", "1e2.5", "1e05", "0e0", "0e999999"]
+    show text
+  for text in ["1e308", "1e309", "-1e309", "1e999", "1e-999", "5e-324", "2e-324", "1.7976931348623157e308"]
+    show text
+  for text in ["1.7976931348623159e308", "1e99999999999999999999", "1e-99999999999999999999", "0x10", "1_000", "1+2", "1-2"]
+    show text
+  for text in ["9007199254740991", "9007199254740993", "18446744073709551615", "18446744073709551616", "1e21", "1e22", "1e23"]
+    show text
+  for text in ["123456789012345678901234567890", "0.1", "0.30000000000000004", "123.456e-7", "[1 2]", "[1é]", "1a", "1 "]
+    show text
+
+  print "-- texts"
+  for text in ["\"\"", "\"a\"", "\"", "\"a", "\"a\\", "\"a\\\"", "a\"", "\"a\"b", "\"é😀\"", "\"\u{7f}\u{80}\"", "\"\\/\""]
+    show text
+  for text in ["\"\\\"\\\\\\/\\b\\f\\n\\r\\t\"", "\"\\a\"", "\"\\é\"", "\"\\\n\"", "\"\\U0041\"", "\"\\", "\"\\u"]
+    show text
+  for text in ["\"\\u0041\\u00e9\\u20ac\"", "\"\\u00E9\"", "\"\\u004\"", "\"\\u004g\"", "\"\\u 041\"", "\"\\u004é\"", "\"\\u0000\""]
+    show text
+  for text in ["\"\\ud83d\\ude00\"", "\"\\uD83D\\uDE00\"", "\"\\ud83d\"", "\"\\ud83dx\"", "\"\\ud83d\\n\"", "\"\\ud83d\\u0041\""]
+    show text
+  for text in ["\"\\ude00\"", "\"\\ude00\\ud83d\"", "\"\\ud83d\\ud83d\"", "\"\\ud83d\\u12\"", "\"\\udbff\\udfff\"", "\"\\uffff\""]
+    show text
+  for text in ["\"a\nb\"", "\"a\tb\"", "\"\u{0}\"", "\"\u{1f}\"", "\"\u{1f}", "\n\"\n\"", "\"a\rb\""]
+    show text
+
+  print "-- lists and objects"
+  for text in ["[]", "[ ]", "[", "[1", "[1,", "[1,]", "[,1]", "[1 , 2]", "[1,,2]", "]", "[]]", "[[],[[]]]", "[1;2]"]
+    show text
+  for text in ["{}", "{ }", "{", "{\"a\"", "{\"a\":", "{\"a\":1", "{\"a\":1,", "{\"a\":1,}", "{,}", "{a:1}", "{1:1}", "{\"a\" 1}"]
+    show text
+  for text in ["{\"a\":1,\"b\":2,\"a\":3}", "{\"\":{\"\":[]}}", "{\"a\\n\" : \"b\\u0001\"}", "{\"a\":1 \"b\":2}", "{\"a\":1]"]
+    show text
+  for text in ["{\"\\u0061\":1,\"a\":2}", "{ \r\n\t\"a\" \r\n\t: \r\n\t1 \r\n\t} \r\n\t", "[1]\n\nx", "[\n1,\r\n\n2 3]"]
+    show text
+  for text in ["\u{b}1", "\u{c}1", "1\u{2028}", "[\u{a0}1]", "{\"a\":\n\n}", "1 /* no */", "// no\n1"]
+    show text

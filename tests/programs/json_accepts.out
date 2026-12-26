@@ -1,0 +1,170 @@
+-- values
+"": line 1: expected a value, found the end
+" ": line 1: expected a value, found the end
+"\n\n": line 3: expected a value, found the end
+"null" is null
+"true" is true
+"false" is false
+"nul": line 1: expected a value
+"nulll": line 1: expected a value
+"True": line 1: expected a value
+"truefalse": line 1: expected a value
+"true1": line 1: there is more text after the value
+"true,": line 1: there is more text after the value
+"trueé": line 1: expected a value
+"true\u{a0}": line 1: there is more text after the value
+"é": line 1: expected a value
+"\u{feff}1": line 1: expected a value
+"\n\n?": line 3: expected a value
+"+1": line 1: expected a value
+"NaN": line 1: expected a value
+"Infinity": line 1: expected a value
+"-Infinity": line 1: `-` is not a number
+"'a'": line 1: expected a value
+-- numbers
+"0" is 0
+"-0" is -0
+"00": line 1: `00` is not a number
+"01": line 1: `01` is not a number
+"-01": line 1: `-01` is not a number
+"0.0" is 0
+"-0.0" is -0
+"-": line 1: `-` is not a number
+"--1": line 1: `--1` is not a number
+"+1": line 1: expected a value
+"1.": line 1: `1.` is not a number
+"1.e2": line 1: `1.e2` is not a number
+".5": line 1: expected a value
+"-.5": line 1: `-.5` is not a number
+"1.5.2": line 1: `1.5.2` is not a number
+"1e2" is 100
+"1E2" is 100
+"1e+2" is 100
+"1e-2" is 0.01
+"1e": line 1: `1e` is not a number
+"1e+": line 1: `1e+` is not a number
+"1e-": line 1: `1e-` is not a number
+"1e+-2": line 1: `1e+-2` is not a number
+"1ee2": line 1: `1ee2` is not a number
+"1e2.5": line 1: `1e2.5` is not a number
+"1e05" is 100000
+"0e0" is 0
+"0e999999" is 0
+"1e308" is 100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+"1e309": line 1: `1e309` is not a number
+"-1e309": line 1: `-1e309` is not a number
+"1e999": line 1: `1e999` is not a number
+"1e-999" is 0
+"5e-324" is 0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005
+"2e-324" is 0
+"1.7976931348623157e308" is 179769313486231570000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+"1.7976931348623159e308": line 1: `1.7976931348623159e308` is not a number
+"1e99999999999999999999": line 1: `1e99999999999999999999` is not a number
+"1e-99999999999999999999" is 0
+"0x10": line 1: there is more text after the value
+"1_000": line 1: there is more text after the value
+"1+2": line 1: `1+2` is not a number
+"1-2": line 1: `1-2` is not a number
+"9007199254740991" is 9007199254740991
+"9007199254740993" is 9007199254740992
+"18446744073709551615" is 18446744073709552000
+"18446744073709551616" is 18446744073709552000
+"1e21" is 1000000000000000000000
+"1e22" is 10000000000000000000000
+"1e23" is 100000000000000000000000
+"123456789012345678901234567890" is 123456789012345680000000000000
+"0.1" is 0.1
+"0.30000000000000004" is 0.30000000000000004
+"123.456e-7" is 0.0000123456
+"[1 2]": line 1: expected `]`
+"[1é]": line 1: expected `]`
+"1a": line 1: there is more text after the value
+"1 " is 1
+-- texts
+"\"\"" is ""
+"\"a\"" is "a"
+"\"": line 1: this text has no closing `"`
+"\"a": line 1: this text has no closing `"`
+"\"a\\": line 1: this text has no closing `"`
+"\"a\\\"": line 1: this text has no closing `"`
+"a\"": line 1: expected a value
+"\"a\"b": line 1: there is more text after the value
+"\"é😀\"" is "é😀"
+"\"\u{7f}\u{80}\"" is ""
+"\"\\/\"" is "/"
+"\"\\\"\\\\\\/\\b\\f\\n\\r\\t\"" is "\"\\/\b\f\n\r\t"
+"\"\\a\"": line 1: `\a` is not an escape
+"\"\\é\"": line 1: `\é` is not an escape
+"\"\\\n\"": line 2: `\
+` is not an escape
+"\"\\U0041\"": line 1: `\U` is not an escape
+"\"\\": line 1: this text has no closing `"`
+"\"\\u": line 1: expected four hex digits
+"\"\\u0041\\u00e9\\u20ac\"" is "Aé€"
+"\"\\u00E9\"" is "é"
+"\"\\u004\"": line 1: expected four hex digits
+"\"\\u004g\"": line 1: expected four hex digits
+"\"\\u 041\"": line 1: expected four hex digits
+"\"\\u004é\"": line 1: expected four hex digits
+"\"\\u0000\"" is "\u0000"
+"\"\\ud83d\\ude00\"" is "😀"
+"\"\\uD83D\\uDE00\"" is "😀"
+"\"\\ud83d\"": line 1: expected a low surrogate
+"\"\\ud83dx\"": line 1: expected a low surrogate
+"\"\\ud83d\\n\"": line 1: expected a low surrogate
+"\"\\ud83d\\u0041\"": line 1: expected a low surrogate
+"\"\\ude00\"": line 1: unexpected low surrogate
+"\"\\ude00\\ud83d\"": line 1: unexpected low surrogate
+"\"\\ud83d\\ud83d\"": line 1: expected a low surrogate
+"\"\\ud83d\\u12\"": line 1: expected four hex digits
+"\"\\udbff\\udfff\"" is "􏿿"
+"\"\\uffff\"" is "￿"
+"\"a\nb\"": line 1: a control character must be escaped
+"\"a\tb\"": line 1: a control character must be escaped
+"\"\0\"": line 1: a control character must be escaped
+"\"\u{1f}\"": line 1: a control character must be escaped
+"\"\u{1f}": line 1: a control character must be escaped
+"\n\"\n\"": line 2: a control character must be escaped
+"\"a\rb\"": line 1: a control character must be escaped
+-- lists and objects
+"[]" is []
+"[ ]" is []
+"[": line 1: expected a value, found the end
+"[1": line 1: expected `]`
+"[1,": line 1: expected a value, found the end
+"[1,]": line 1: expected a value
+"[,1]": line 1: expected a value
+"[1 , 2]" is [1,2]
+"[1,,2]": line 1: expected a value
+"]": line 1: expected a value
+"[]]": line 1: there is more text after the value
+"[[],[[]]]" is [[],[[]]]
+"[1;2]": line 1: expected `]`
+"{}" is {}
+"{ }" is {}
+"{": line 1: expected `"`
+"{\"a\"": line 1: expected `:`
+"{\"a\":": line 1: expected a value, found the end
+"{\"a\":1": line 1: expected `}`
+"{\"a\":1,": line 1: expected `"`
+"{\"a\":1,}": line 1: expected `"`
+"{,}": line 1: expected `"`
+"{a:1}": line 1: expected `"`
+"{1:1}": line 1: expected `"`
+"{\"a\" 1}": line 1: expected `:`
+"{\"a\":1,\"b\":2,\"a\":3}" is {"a":3,"b":2}
+"{\"\":{\"\":[]}}" is {"":{"":[]}}
+"{\"a\\n\" : \"b\\u0001\"}" is {"a\n":"b\u0001"}
+"{\"a\":1 \"b\":2}": line 1: expected `}`
+"{\"a\":1]": line 1: expected `}`
+"{\"\\u0061\":1,\"a\":2}" is {"a":2}
+"{ \r\n\t\"a\" \r\n\t: \r\n\t1 \r\n\t} \r\n\t" is {"a":1}
+"[1]\n\nx": line 3: there is more text after the value
+"[\n1,\r\n\n2 3]": line 4: expected `]`
+"\u{b}1": line 1: expected a value
+"\u{c}1": line 1: expected a value
+"1\u{2028}": line 1: there is more text after the value
+"[\u{a0}1]": line 1: expected a value
+"{\"a\":\n\n}": line 3: expected a value
+"1 /* no */": line 1: there is more text after the value
+"// no\n1": line 1: expected a value
