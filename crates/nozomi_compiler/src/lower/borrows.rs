@@ -245,7 +245,7 @@ impl<'a> Lowerer<'a> {
     }
 
     /// Lowers something only to see its type.
-    fn tried(&mut self, f: impl FnOnce(&mut Self) -> Option<Ty>) -> Option<Ty> {
+    pub(super) fn tried(&mut self, f: impl FnOnce(&mut Self) -> Option<Ty>) -> Option<Ty> {
         let (errors, warnings, jobs) = (self.errors.len(), self.warnings.len(), self.jobs.len());
         let found = f(self).filter(|_| self.errors.len() == errors);
         self.errors.truncate(errors);
@@ -308,7 +308,9 @@ impl<'a> Lowerer<'a> {
                     }
 
                     // The function decides whether it takes such a parameter.
-                    let is_plain = param.is_some() || matches!(ty, Ty::RefMut(_)) || self.cx.parts.contains(&core);
+                    let is_plain = param.is_some() && !self.keeps_borrow(&core)
+                        || matches!(ty, Ty::RefMut(_))
+                        || self.cx.parts.contains(&core);
 
                     if is_plain {
                         plain

@@ -1,0 +1,6 @@
+15: error[borrow-outlives-value]: `second` doesn't live long enough for this borrow
+16: error[borrow-outlives-value]: `second` doesn't live long enough for this borrow
+19: error[borrow-outlives-value]: `second` doesn't live long enough for this borrow
+24: error[borrow-outlives-value]: `text` doesn't live long enough for this borrow
+32: error[borrow-conflict]: `second` is still borrowed, so it can't be changed or moved here
+42: error[borrow-conflict]: `second` is still borrowed, so it can't be changed or moved here

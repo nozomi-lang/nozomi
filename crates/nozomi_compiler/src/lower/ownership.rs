@@ -18,6 +18,26 @@ impl<'a> Lowerer<'a> {
         true
     }
 
+    /// The same for the value that a parameter borrows.
+    fn upgrade_borrowed(&mut self, var: &str, mode: Mode) -> bool {
+        !self.keeps_borrow(var) && self.upgrade(var, mode)
+    }
+    /// Is this a captured variable that is itself a borrow? The function can
+    /// give it another one, but it can't change what is borrowed.
+    pub(super) fn keeps_borrow(&self, var: &str) -> bool {
+        let Some(Var { param: Some((i, true)), .. }) = self.cx.vars.get(var) else { return false };
+        self.cx.key.as_ref().is_some_and(|key| matches!(key.1[*i], Ty::Ref(_)))
+    }
+    /// The type that a local function captures a variable as.
+    pub(super) fn captured(&self, var: &str) -> Ty {
+        let Var { ty, mutable, .. } = &self.cx.vars[var];
+
+        match borrow_there(ty).unwrap_or(ty) {
+            t @ Ty::Ref(_) if *mutable || self.keeps_borrow(var) => t.clone(),
+            t => t.strip().clone(),
+        }
+    }
+
     /// A `move fun` takes the variables it uses, or copies them.
     pub(super) fn take_captures(&mut self, closure: &'a crate::ast::Expr) {
         let mut names = Vec::new();
@@ -28,7 +48,7 @@ impl<'a> Lowerer<'a> {
             let var = self.cx.vars[&core].clone();
 
             if !self.is_copy(var.ty.strip()) {
-                self.upgrade(&core, Mode::Own);
+                self.upgrade_borrowed(&core, Mode::Own);
             } else if var.mutable {
                 self.cx.copied.insert(core);
             }
@@ -53,7 +73,7 @@ impl<'a> Lowerer<'a> {
                 Kind::Field(b, ..) => e = b,
                 Kind::Deref(b) => {
                     if let Kind::Local(n) = &b.kind {
-                        if self.upgrade(n, Mode::Own) {
+                        if self.upgrade_borrowed(n, Mode::Own) {
                             return;
                         }
                     }
@@ -185,7 +205,7 @@ impl<'a> Lowerer<'a> {
                 }
 
                 if let Kind::Local(n) = &b.kind {
-                    if self.upgrade(n, Mode::Mut) {
+                    if self.upgrade_borrowed(n, Mode::Mut) {
                         return;
                     }
                 }
@@ -240,7 +260,8 @@ impl<'a> Lowerer<'a> {
         let value = deref_all(e.clone());
         let Some(shared) = behind_shared(&value) else { return false };
         let Kind::Deref(borrow) = &shared.kind else { unreachable!("a `&` leads to it") };
-        let is_inferred = matches!(&borrow.kind, Kind::Local(n) if self.cx.vars[n].param.is_some());
+        let is_inferred =
+            matches!(&borrow.kind, Kind::Local(n) if self.cx.vars[n].param.is_some() && !self.keeps_borrow(n));
 
         if !is_inferred {
             self.read_only(borrow);
@@ -402,6 +423,7 @@ impl<'a> Lowerer<'a> {
     pub(super) fn borrow_mut_of_place(&mut self, e: Expr) -> Expr {
         let e = match (&e.kind, &e.ty) {
             (Kind::Field(..) | Kind::Index(..), Ty::Ref(_)) => e,
+            (Kind::Local(n), Ty::Ref(_)) if self.cx.vars[n].mutable || self.keeps_borrow(n) => e,
             (_, t) if borrow_there(t).is_some() => deref(e),
             _ => deref_all(e),
         };

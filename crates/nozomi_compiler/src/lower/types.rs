@@ -320,7 +320,7 @@ impl<'a> Lowerer<'a> {
         self.learn_inside(scheme, actual.strip(), s);
     }
     /// A borrow inside another value is a part of its type.
-    fn learn_inside(&self, scheme: &check::Ty, actual: &Ty, s: &mut Subst) {
+    pub(super) fn learn_inside(&self, scheme: &check::Ty, actual: &Ty, s: &mut Subst) {
         match (scheme, actual) {
             (check::Ty::Var(v), a) => {
                 s.vars.entry(*v).or_insert_with(|| a.clone());

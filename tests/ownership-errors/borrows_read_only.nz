@@ -1,0 +1,11 @@
+let shout (text: &mut String) = text.push_str "!"
+
+// The variable can change, and the text it borrows can't.
+let main () =
+  let first = "a"
+  let mut name = &first
+  let change () =
+    name.push_str "x"
+  change
+  shout (&mut name)
+  print name

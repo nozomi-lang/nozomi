@@ -144,7 +144,7 @@ impl<'a> Checker<'a> {
                     self.events.extend(args.iter().map(|a| &a.value));
                 }
 
-                let t = self.call(&ft, argv, span);
+                let t = if self.called_already(f, &ft, args, span) { Ty::Error } else { self.call(&ft, argv, span) };
 
                 if let (ExprKind::Field(_, name), [given]) = (&f.kind, args.as_slice()) {
                     if matches!(name.as_str(), "zip" | "extend") {
@@ -945,6 +945,25 @@ impl<'a> Checker<'a> {
             }
             None => false,
         }
+    }
+
+    /// Is this `f ()`, where the name `f` alone calls the function? Says so if
+    /// it is.
+    fn called_already(&mut self, f: &Expr, ft: &Ty, args: &[Arg], span: &Span) -> bool {
+        let given = self.resolve(ft);
+        let [Arg { label: None, value: Expr { kind: ExprKind::Unit, span: unit, .. }, .. }] = args else {
+            return false;
+        };
+
+        if matches!(given, Ty::Fn(..) | Ty::Var(_) | Ty::Error) {
+            return false;
+        }
+
+        let message = format!("a `{}` can't be called", self.show(&given));
+        let e = self.error("type-mismatch", span, message);
+        e.help = Some("leave out the `()`: a function without parameters is called by its name alone".into());
+        e.fix = Fix::replace(Applies::Machine, f.span.end..unit.end, "");
+        true
     }
 
     /// `assert` has no message.

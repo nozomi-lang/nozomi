@@ -1,0 +1,51 @@
+let set (place: &mut &String) (text: &String) =
+  place = text
+
+let put<T> (place: &mut T) (value: T) =
+  place = value
+
+// What a variable gets has to live as long as the variable.
+let too_short () =
+  let first = "a"
+  let mut a = &first
+  let mut b = &first
+  let mut list = [&first]
+  if first.len > 0 then
+    let second = "b"
+    set (&mut a) second
+    put (&mut list[0]) &second
+    let change () =
+      b = &second
+    change
+  print "#{a} #{b} #{list:?}"
+
+let gone (place: &mut &String) =
+  let text = "text"
+  place = &text
+
+// It is borrowed until the variable is used for the last time.
+let changed () =
+  let first = "a"
+  let mut second = "b"
+  let mut name = &first
+  set (&mut name) second
+  second.push_str "c"
+  print name
+
+let changed_inside () =
+  let first = "a"
+  let mut second = "b"
+  let mut name = &first
+  let change () =
+    name = &second
+  change
+  second.push_str "c"
+  print name
+
+let main () =
+  let first = "a"
+  let mut name = &first
+  too_short
+  gone (&mut name)
+  changed
+  changed_inside

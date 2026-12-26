@@ -23,7 +23,7 @@ pub use lending::find as find_lending;
 
 use crate::ast::Span;
 use crate::check::CheckError;
-use crate::core::{Function, Program};
+use crate::core::{Function, Program, Ty};
 use crate::fix::{Applies, Fix};
 use std::collections::HashSet;
 
@@ -35,9 +35,10 @@ fn graphs<'a>(p: &'a Program, library: &'a [Span]) -> impl Iterator<Item = graph
     p.fns.iter().filter(|f| is_own(f, library)).map(|f| graph::build(p, f))
 }
 
-/// Does the program keep a `&mut` in a variable?
+/// Does the program keep a `&mut` in a variable, or pass a `&mut &T`?
 pub fn keeps_mut_borrow(p: &Program, library: &[Span]) -> bool {
-    graphs(p, library).any(|g| g.keeps_mut_borrow)
+    let is_twice = |t: &Ty| matches!(t, Ty::RefMut(t) if matches!(**t, Ty::Ref(_)));
+    p.fns.iter().any(|f| f.params.iter().any(|(_, t)| is_twice(t))) || graphs(p, library).any(|g| g.keeps_mut_borrow)
 }
 
 /// The copies that a move could replace.

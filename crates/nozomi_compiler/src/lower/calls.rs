@@ -116,6 +116,13 @@ impl<'a> Lowerer<'a> {
                     return self.held_type(e);
                 }
 
+                // `&mut xs[0]`, where `xs` has borrows.
+                if matches!(e.kind, ExprKind::Ref { mutable: true, .. }) {
+                    if let Some(t) = self.tried(|l| Some(l.expr(e, None).ty)) {
+                        return t;
+                    }
+                }
+
                 let t = self.type_of(e);
 
                 if matches!(t, Ty::Vector(_) | Ty::Option(_) | Ty::Map(..) | Ty::Tuple(_))
@@ -492,7 +499,7 @@ impl<'a> Lowerer<'a> {
         let captures: Vec<String> = local.map(|l| l.captures.iter().map(|c| c.1.clone()).collect()).unwrap_or_default();
 
         for c in &captures {
-            actual.push(self.cx.vars[c].ty.strip().clone());
+            actual.push(self.captured(c));
         }
 
         let (name, params, ret) = self.instance(def, of, local, actual, hint.as_ref());
@@ -543,7 +550,7 @@ impl<'a> Lowerer<'a> {
             let x = self.local(c, span);
             let t = tys.next().unwrap();
             out.push(match t {
-                Ty::RefMut(_) => self.borrow_mut(x),
+                Ty::RefMut(to) => self.borrow_mut_to(x, &to),
                 t => self.own_as(x, &t),
             });
         }

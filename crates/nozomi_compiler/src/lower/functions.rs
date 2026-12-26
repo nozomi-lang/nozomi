@@ -242,7 +242,22 @@ impl<'a> Lowerer<'a> {
         let given = |ret: Ty| if def.is_async { Ty::Future(bx(ret)) } else { ret };
         // A local function shares the type arguments of the function around it.
         let mut subst = if local.is_some() { self.cx.subst.clone() } else { Subst::default() };
-        let mut actual: Vec<Ty> = actual.iter().map(|t| t.strip().clone()).collect();
+        // `&mut &String` and a captured `let mut x = &y` can get another borrow,
+        // so that one stays.
+        let first = def.receiver.is_some() as usize;
+        let last = first + def.params.len();
+
+        let is_open = |i: usize| i >= first && matches!(ps.get(i), Some(p) if matches!(p.ty, check::Ty::Param(_)));
+
+        let mut actual: Vec<Ty> = actual
+            .iter()
+            .enumerate()
+            .map(|(i, t)| match t {
+                Ty::Ref(_) if i >= last => t,
+                _ => borrow_there(t).filter(|_| is_open(i)).unwrap_or(t.strip()),
+            })
+            .cloned()
+            .collect();
 
         if let (Some(own), Some(ty)) =
             (self.t.self_types.get(&(def as *const _)), of.as_ref().and_then(|of| of.ty.as_ref()))
@@ -251,8 +266,6 @@ impl<'a> Lowerer<'a> {
         }
 
         // `(key: &T -> K)`: the function is lent its arguments.
-        let first = def.receiver.is_some() as usize;
-
         for (p, a) in def.params.iter().zip(actual.iter_mut().skip(first)) {
             if let (Some(Type::Fn { params, .. }), Ty::Fn(ps, _)) = (&p.ty, a) {
                 for (t, p) in params.iter().zip(ps) {
@@ -267,12 +280,15 @@ impl<'a> Lowerer<'a> {
             if let Some(written) = p.ty.as_ref().filter(|t| has_borrow(t)) {
                 // A `T` can be a borrow.
                 let given = if mentions(written, &def.generics) { a.clone() } else { without_borrows(a) };
-                *a = self.with_borrows(written, given).strip().clone();
+                let found = self.with_borrows(written, given);
+                *a = borrow_there(&found).unwrap_or(found.strip()).clone();
             }
         }
 
-        for (p, a) in ps.iter().zip(&actual) {
-            self.learn(&p.ty, a, &mut subst);
+        let (borrows, values): (Vec<_>, Vec<_>) = ps.iter().zip(&actual).partition(|(_, a)| matches!(a, Ty::Ref(_)));
+
+        for (p, a) in borrows.into_iter().chain(values) {
+            self.learn_inside(&p.ty, a, &mut subst);
         }
 
         match hint {
