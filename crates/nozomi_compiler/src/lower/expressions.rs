@@ -255,7 +255,7 @@ impl<'a> Lowerer<'a> {
             ExprKind::Closure { params, body, .. } => self.closure(e, want, |l, ps, ret| {
                 let mut stmts = Vec::new();
                 for (p, x) in params.iter().zip(ps) {
-                    let value = l.take(x);
+                    let value = if matches!(x.ty, Ty::RefMut(_)) { l.borrow_mut(x) } else { l.take(x) };
                     let pat = l.pat(p, &value.ty.clone());
                     stmts.push(Stmt::Let { pat, value, else_: None });
                 }

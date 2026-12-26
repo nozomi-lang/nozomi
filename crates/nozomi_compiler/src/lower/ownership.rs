@@ -268,8 +268,10 @@ impl<'a> Lowerer<'a> {
                 if let Ty::Fn(ps, ret) = &e.ty {
                     if matches!(**ret, Ty::Fn(..)) || ps.iter().any(|t| matches!(t, Ty::Fn(..))) {
                         self.unsupported(&e.span, "a stored function that takes or returns another function");
-                    } else if self.holds(ret) || ps.iter().any(|t| self.holds(t)) {
-                        self.unsupported(&e.span, "a stored function that takes or returns borrowed values");
+                    } else if self.holds(ret) {
+                        self.unsupported(&e.span, "a stored function that returns a borrow");
+                    } else if ps.iter().any(|t| self.holds(t.strip())) {
+                        self.unsupported(&e.span, "a stored function whose parameter contains a borrow");
                     }
                 }
                 let span = e.span.clone();
