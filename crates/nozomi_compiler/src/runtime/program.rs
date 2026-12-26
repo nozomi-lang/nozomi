@@ -7,8 +7,11 @@ struct Out {
 /// Shared by all threads, so that lines stay whole.
 static OUT: Mutex<Out> = Mutex::new(Out { text: std::string::String::new(), terminal: None });
 fn flush_out(o: &mut Out) {
-    let ok = std::io::stdout().write_all(o.text.as_bytes()).and_then(|_| std::io::stdout().flush());
+    write_out(&o.text);
     o.text.clear();
+}
+fn write_out(text: &str) {
+    let ok = std::io::stdout().write_all(text.as_bytes()).and_then(|_| std::io::stdout().flush());
 
     if ok.is_err() {
         std::process::exit(1);
@@ -20,12 +23,21 @@ pub fn flush() {
 pub fn line() -> String {
     super::string_with_capacity(64)
 }
-pub fn print(mut text: String) {
-    text.push('\n');
+pub fn print(text: String) {
     let o = &mut *OUT.lock().unwrap();
-    o.text.push_str(&text);
+    let long = text.len() > 1 << 16;
 
-    if o.text.len() > 1 << 16 || *o.terminal.get_or_insert_with(|| cfg!(miri) || std::io::IsTerminal::is_terminal(&std::io::stdout())) {
+    // A long text needs no copy.
+    if long {
+        flush_out(o);
+        write_out(&text);
+    } else {
+        o.text.push_str(&text);
+    }
+
+    o.text.push('\n');
+
+    if long || o.text.len() > 1 << 16 || *o.terminal.get_or_insert_with(|| cfg!(miri) || std::io::IsTerminal::is_terminal(&std::io::stdout())) {
         flush_out(o);
     }
 }

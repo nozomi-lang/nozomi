@@ -90,6 +90,7 @@ impl<'a> Lowerer<'a> {
                     "upper" => std("string.upper", xs, ty),
                     "parse" => std("string.parse", xs, ty),
                     "bytes" => self.core_string(name, xs, ty.by_ref(), span),
+                    "push_str" if parts::writes_scalars(&xs) => std("string.write", xs, ty),
                     _ => self.core_string(name, xs, ty, span),
                 }
             }

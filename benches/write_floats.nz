@@ -1,0 +1,22 @@
+/// Writes a million decimals, each in the shortest form that reads back the same. The
+/// first half are like places on a map, and the others need up to 17 digits.
+let main () =
+  let half: u32 = 500_000
+  let mut numbers: Vector<f64> = []
+  let mut random: u64 = 157
+
+  for i in 0..half * 2
+    random = random *% 6364136223846793005 +% 1442695040888963407
+    let size =
+      if i < half then
+        f64.from (10_000_001 + (random >> 20) % 1_790_000_000) / 10_000_000.0
+      else
+        f64.from (35_184_372_088_833 + (random >> 11) % 8_972_000_000_000_000) / 35_184_372_088_832.0
+    numbers.push (if i % 2 == 0 then -size else size)
+
+  let mut text = ""
+
+  for number in numbers
+    text.push_str "#{number}\n"
+
+  print text

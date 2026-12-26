@@ -1,0 +1,20 @@
+/// Reads a million decimals and keeps them. The first half are places on a map, and the
+/// others have all 17 digits.
+let main path =
+  let text = try Fs.read path
+  let mut numbers: Vector<f64> = []
+
+  for line in text.lines
+    numbers.push (try line.parse)
+
+  print "#{numbers.len} #{fingerprint numbers}"
+
+/// Another number if a single bit of one of them is another. They are all between 1 and
+/// 256, or -1 and -256, so 2^52 times one of them is whole, and nothing is cut off.
+let fingerprint (numbers: &Vector<f64>) : i64 =
+  let mut all: i64 = 0
+
+  for number in numbers
+    all = all *% 1_000_003 +% i64.truncate_from (number * 4503599627370496.0)
+
+  all

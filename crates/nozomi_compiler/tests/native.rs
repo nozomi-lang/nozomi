@@ -343,6 +343,27 @@ fn is_expected(path: &Path, got: &str) -> Result<(), String> {
     }
 }
 
+/// A number is written straight into the text that it is pushed to.
+#[test]
+fn a_pushed_number_needs_no_temporary_string() {
+    let source = "let main () =\n  let mut text = \"\"\n  for i in 0..text.len + 9\n    text.push_str \"#{i}:#{0.5}\\n\"\n  print text\n";
+    let rust = nozomi_compiler::build::to_rust("push.nz", source).map_err(show).unwrap().source;
+    let main = rust.split("fn main_").nth(1).unwrap().split("\nfn ").next().unwrap();
+    assert!(!main.contains("string_with_capacity(") && !main.contains("string_push_str("), "{main}");
+}
+
+/// A long text isn't kept until the end, but stays between what is printed around it.
+#[test]
+fn a_long_text_is_printed_in_its_place() {
+    let work = std::env::temp_dir().join(format!("nozomi-test-{}-long-text", std::process::id()));
+    let source = "let main () =\n  let long = \"0123456789\".repeat 100_000\n  print \"before\"\n  print long\n  print \"after\"\n";
+    let program = work.join("program");
+    build("long.nz", source, &work, &program, false).map_err(show).unwrap();
+    let out = Command::new(&program).output().unwrap();
+    let _ = std::fs::remove_dir_all(&work);
+    assert!(out.stdout == format!("before\n{}\nafter\n", "0123456789".repeat(100_000)).into_bytes());
+}
+
 /// The empty places of a tree need no memory of their own, and a value has one
 /// box, however many trees are in it.
 #[test]

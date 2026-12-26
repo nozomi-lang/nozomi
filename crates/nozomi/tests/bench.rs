@@ -111,6 +111,8 @@ fn flagship_benchmarks_lint_and_are_canonical() {
         "benches/http_echo.nz",
         "benches/graph_arena.nz",
         "benches/graph_arena.wrapping.nz",
+        "benches/read_floats.nz",
+        "benches/write_floats.nz",
     ];
     for file in files {
         let path = root.join(file);

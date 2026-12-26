@@ -2565,9 +2565,16 @@ impl{args} nz::Show for {name}{args} {{
 
                 put!(self, "let list = ");
                 self.expr(&xs[0]);
-                put!(self, "; let text = &mut list.f_text; ");
-                self.parts(parts);
-                put!(self, "list }}");
+
+                if *xs[0].ty.strip() == Ty::Str {
+                    put!(self, "; let text = &mut *list; ");
+                    self.parts(parts);
+                    put!(self, "}}");
+                } else {
+                    put!(self, "; let text = &mut list.f_text; ");
+                    self.parts(parts);
+                    put!(self, "list }}");
+                }
             }
             "function.store" => {
                 let ty = self.ty(&e.ty);

@@ -1,0 +1,29 @@
+/// Text that a number is written into, also when the number comes from that text.
+struct Page deriving Debug
+  lines: Vector<String>
+  count: u32
+
+impl Page
+  let next &mut self =
+    self.count += 1
+    self.count
+
+let main () =
+  let mut text = "start"
+  text.push_str " #{text.len}"
+  text.push_str " #{text.len:>4}|#{text.is_empty}|#{text.bytes[0]}"
+  let (small, letter, n): (f32, char, i64) = (0.1, 'ß', 255)
+  text.push_str " #{small} #{-2.0} #{1.5:.3} #{letter}#{letter:?} #{n:x} #{-n:?}"
+  text.push_str "#{text}"
+  text.push_str "no hole"
+  print text
+
+  let mut page = Page { lines: ["a", "b"], count: 0 }
+  page.lines[0].push_str "#{page.lines[1].len} #{page.next}"
+  page.lines[usize.from page.next - 1].push_str "#{page.next}"
+  print "#{page:?}"
+
+  let mut texts = [text]
+  for i in 0..texts[0].len / 40
+    texts[0].push_str "#{i},"
+  print texts[0]

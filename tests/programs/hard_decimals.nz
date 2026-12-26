@@ -1,0 +1,11 @@
+/// Decimals that a reader or a writer gets wrong if it takes a wrong shortcut: those
+/// halfway between two numbers, the smallest and largest ones, and -0.0. Each has to be
+/// the nearest number, and what is written has to be the same number when it is read
+/// again.
+let main path =
+  for text in try Fs.read path |> .lines
+    let number: f64 = try text.parse
+    let written = "#{number}"
+    let again: f64 = try written.parse
+    assert number.total_cmp again == 0
+    print "#{text} is #{written}"

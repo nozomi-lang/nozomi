@@ -9,7 +9,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// Bump when any input generator changes so cached files are rebuilt.
-const INPUT_VERSION: &str = "flagship-v2";
+const INPUT_VERSION: &str = "flagship-v3";
 
 #[derive(Clone, Copy)]
 pub struct Flagship {
@@ -64,6 +64,18 @@ pub const FLAGSHIP: &[Flagship] = &[
         caveats: "All keep the 300,000 things in one list, and take the same walks. All but Python keep the names in one text.",
         libraries: "",
     },
+    Flagship {
+        name: "read_floats",
+        input_file: Some("read_floats.txt"),
+        caveats: "Half of the numbers are places on a map, such as `-122.4194155`, and half have all 17 digits. All keep every number, and then compute one number from all of their bits, so that a single wrong bit shows. C++ finds the end of a line while it reads the number, and the others look for it first. For Python, that check takes about as long as the reading.",
+        libraries: "",
+    },
+    Flagship {
+        name: "write_floats",
+        input_file: None,
+        caveats: "The same numbers as in `read_floats`. All make them first, and then write the shortest text that reads back the same. For Python, making them takes about a third of the time.",
+        libraries: "",
+    },
 ];
 
 pub fn find(name: &str) -> Option<&'static Flagship> {
@@ -90,6 +102,7 @@ pub fn ensure_input(name: &str, dir: &Path) -> Result<Option<PathBuf>, String> {
         "json_filter" => write_ndjson(&mut file).map_err(|e| e.to_string())?,
         "word_freq" => write_words(&mut file).map_err(|e| e.to_string())?,
         "csv_stats" => write_csv(&mut file).map_err(|e| e.to_string())?,
+        "read_floats" => write_floats(&mut file).map_err(|e| e.to_string())?,
         "binary_hash" => write_binary(&mut file).map_err(|e| e.to_string())?,
         _ => return Ok(None),
     }
@@ -256,6 +269,35 @@ fn write_csv(out: &mut impl Write) -> std::io::Result<()> {
     }
 
     out.write_all(buf.as_bytes())
+}
+
+/// The million numbers of `write_floats.nz`, one on each line (~16 MB): places on a map,
+/// then numbers with all 17 digits.
+fn write_floats(out: &mut impl Write) -> std::io::Result<()> {
+    let half = 500_000;
+    let mut rng = Rng(157);
+
+    for i in 0..half * 2 {
+        let random = rng.next();
+        let sign = if i % 2 == 0 { "-" } else { "" };
+
+        if i < half {
+            let number = 10_000_001 + (random >> 20) % 1_790_000_000;
+            writeln!(out, "{sign}{}.{:07}", number / 10_000_000, number % 10_000_000)?;
+        } else {
+            let number = (35_184_372_088_833 + (random >> 11) % 8_972_000_000_000_000) as f64 / 35_184_372_088_832.0;
+            let before = if number < 10.0 {
+                1
+            } else if number < 100.0 {
+                2
+            } else {
+                3
+            };
+            writeln!(out, "{sign}{number:.*}", 17 - before)?;
+        }
+    }
+
+    Ok(())
 }
 
 /// 16 MB deterministic binary payload mixing repeated runs, patterned records,
