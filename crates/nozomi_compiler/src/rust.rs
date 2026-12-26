@@ -348,7 +348,7 @@ impl<'a> Printer<'a> {
             Ty::Vector(t) | Ty::Option(t) | Ty::Range(t) => self.is_shareable(t, seen),
             Ty::Map(a, b) | Ty::Result(a, b) => self.is_shareable(a, seen) && self.is_shareable(b, seen),
             Ty::Tuple(ts) => ts.iter().all(|t| self.is_shareable(t, seen)),
-            Ty::Named(n, args) if crate::link::BLOCK.contains(&n.as_str()) => {
+            Ty::Named(n, args) if crate::link::owns_items(n) => {
                 args.iter().all(|t| self.is_shareable(t, seen))
             }
             Ty::Named(..) => self.types.get(t).is_some_and(|def| match &def.kind {
@@ -414,7 +414,7 @@ impl<'a> Printer<'a> {
     fn type_def(&mut self, t: &TypeDef) {
         let name = self.names[&t.ty].clone();
         let Ty::Named(source, _) = &t.ty else { return };
-        if crate::link::BLOCK.contains(&source.as_str()) && self.is_shareable(&t.ty, &mut Vec::new()) {
+        if crate::link::owns_items(source) && self.is_shareable(&t.ty, &mut Vec::new()) {
             let here = self.ty(&t.ty);
             put!(self, "unsafe impl Send for {here} {{}}\nunsafe impl Sync for {here} {{}}\n");
         }

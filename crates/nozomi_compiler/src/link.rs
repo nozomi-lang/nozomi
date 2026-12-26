@@ -206,6 +206,11 @@ pub const CORE_STRING: &str = "Nozomi.Core.String";
 /// The type that holds memory for the others. The second name is for programs
 /// that have a `Block` of their own.
 pub const BLOCK: [&str; 2] = ["Block", "Nozomi.Block"];
+/// Does this type of the library own what its pointers lead to? Then threads
+/// can share it if they can share its items.
+pub fn owns_items(name: &str) -> bool {
+    BLOCK.contains(&name) || ["Pool", "Nozomi.Pool"].contains(&name)
+}
 const CORE: &[(&str, &str, &str)] = &[
     ("Nozomi.Core.NonZeroU32", "std/core/non_zero_u32.nz", include_str!("../../../std/core/non_zero_u32.nz")),
     ("Nozomi.Core.Eight", "std/core/eight.nz", include_str!("../../../std/core/eight.nz")),

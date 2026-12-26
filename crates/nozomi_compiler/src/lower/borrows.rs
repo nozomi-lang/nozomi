@@ -93,7 +93,7 @@ impl<'a> Lowerer<'a> {
             Ty::Tuple(ts) => ts.iter().find_map(|t| self.stays_in(t, seen)),
             Ty::Future(_) | Ty::Tasks(_) => Some(t.clone()),
             Ty::Named(n, _) if is_rust(t) || is_dyn(n) => None,
-            Ty::Named(n, items) if crate::link::BLOCK.contains(&n.as_str()) => {
+            Ty::Named(n, items) if crate::link::owns_items(n) => {
                 items.iter().find_map(|t| self.stays_in(t, seen))
             }
             Ty::Named(..) if !seen.contains(t) => {
