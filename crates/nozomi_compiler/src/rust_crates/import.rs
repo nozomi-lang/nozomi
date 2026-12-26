@@ -442,7 +442,11 @@ impl Importer {
         let is_std = STD.contains(&origin.name.as_str());
         let public = if is_std {
             // `alloc::rc::Rc` is `std::rc::Rc`.
-            origin.public(own_id).and_then(|p| p.split_once("::")).map(|p| format!("std::{}", p.1))
+            origin
+                .public(own_id)
+                .and_then(|p| p.split_once("::"))
+                .map(|p| format!("std::{}", p.1))
+                .or_else(|| docs.public(id).filter(|_| docs.name == "std").map(String::from))
         } else {
             let listed = self.lists(&origin.name) || self.seen_in.contains_key(&origin.name);
             let public = docs.public(id).or_else(|| origin.public(own_id).filter(|_| listed));

@@ -4,6 +4,7 @@ use Rust.std.collections.BTreeMap
 use Rust.std.collections.HashSet
 use Rust.std.collections.VecDeque
 use Rust.std.env.var
+use Rust.std.io.SeekFrom
 use Rust.std.mem.swap
 use Rust.std.net.IpAddr
 use Rust.std.process.Command
@@ -58,3 +59,4 @@ let main () =
     | .Err e -> print "#{e}"
   let out = Command.new "echo" |> .arg "hi" |> .output |> .unwrap
   print "#{out.status.success} #{out.stdout:?}"
+  print "#{SeekFrom.Start 0:?}"
