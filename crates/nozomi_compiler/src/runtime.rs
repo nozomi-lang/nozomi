@@ -1024,6 +1024,7 @@ pub fn range_to_vector<T: Int>(r: &Range<T>) -> Vector<T> { r.iter().collect() }
 
 pub fn items_count(it: impl Iterator) -> usize { it.count() }
 pub fn items_sum<T: Num>(it: impl Iterator<Item = T>, at: &str) -> T { it.fold(T::zero(), |a, x| a.add(x, at)) }
+pub fn items_sum_fits<T: Num + Fits>(it: impl Iterator<Item = T>, at: &str) -> T { it.fold(T::zero(), |a, x| Fits::add(a, x, at)) }
 pub fn items_max<T: PartialOrd>(it: impl Iterator<Item = T>, at: &str) -> Option<T> {
     it.reduce(|a, x| if order(&x, &a, at).is_gt() { x } else { a })
 }

@@ -2034,6 +2034,7 @@ impl{args} nz::Show for {name}{args} {{
                         | "lanes.sum"
                         | "range.len"
                         | "items.sum"
+                        | "items.sum_fits"
                         | "items.max"
                         | "items.min"
                         | "int.abs"

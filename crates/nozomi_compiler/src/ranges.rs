@@ -13,6 +13,8 @@
 //! A loop is read twice: first as if the names it changes could be anything,
 //! and then with what that leaves for the start of each round.
 
+mod chains;
+
 use crate::ast::BinOp;
 use crate::check::INTS;
 use crate::core::*;
@@ -33,6 +35,7 @@ pub fn prove(program: &mut Program) {
         names.read(&mut f.body, false);
         let mut p = Prover { names, empty: &empty, loops: Vec::new(), returns: None, added: HashMap::new() };
         p.value(&mut f.body, &mut State::default());
+        chains::prove(&mut f.body, &p.names);
     }
 }
 
@@ -130,7 +133,11 @@ struct Names {
 impl Names {
     fn read(&mut self, e: &mut Expr, in_closure: bool) {
         let mut change = |place: &Expr, is_shared: bool| {
-            if let Kind::Local(name) = &place.kind {
+            let mut root = place;
+            while let Kind::Index(base, _) | Kind::Field(base, _) = &root.kind {
+                root = base;
+            }
+            if let Kind::Local(name) = &root.kind {
                 let names = if is_shared { &mut self.shared } else { &mut self.assigned };
                 names.insert(name.clone());
             }

@@ -375,3 +375,23 @@ fn programs_can_use_rust_crates() {
     each_program("target/rust-crates/errors", fails_as_it_should);
     each_program("target/rust-crates/errors/build", fails_only_in_build);
 }
+
+#[test]
+fn bounded_chain_checks_every_prefix() {
+    let source = "
+let main () =
+  let (end, extra): (i16, i16) = (100, 1)
+  let xs = (0..end).map (_ + extra)
+  print (xs.map (_ + 1) |> .zip xs |> .map (fun (a, b) -> a * 2 - b) |> .filter (_ > 5) |> .sum)
+  print (xs.map (_ * 10) |> .sum)
+  let mut ys = (0..end).map (_ + 1)
+  ys[0] = 32767
+  print (ys.map (_ + 1) |> .sum)
+";
+    let rust = nozomi_compiler::build::to_rust("chain.nz", source).map_err(show).unwrap().source;
+    let program = rust.split("mod nz {").next().unwrap();
+    assert_eq!(program.matches("nz::items_sum_fits(").count(), 1);
+    assert_eq!(program.matches("nz::items_sum(").count(), 2);
+    assert!(program.contains("nz::Fits::mul("));
+    assert!(program.contains("nz::Num::add("));
+}
