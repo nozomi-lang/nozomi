@@ -407,10 +407,12 @@ impl Importer {
             self.span = p.span.clone();
             self.derived_methods(&of, &p, members, own);
         }
-        for t in std::mem::take(&mut self.traits) {
+        let traits = std::mem::take(&mut self.traits);
+        for t in &traits {
             self.span = t.span.clone();
-            self.trait_methods(&t, members);
+            self.trait_methods(t, members);
         }
+        self.traits = traits;
         while !self.queue.is_empty() {
             while let Some(p) = self.queue.pop() {
                 self.span = p.span.clone();
@@ -446,7 +448,7 @@ impl Importer {
                 .public(own_id)
                 .and_then(|p| p.split_once("::"))
                 .map(|p| format!("std::{}", p.1))
-                .or_else(|| docs.public(id).filter(|_| docs.name == "std").map(String::from))
+                .or_else(|| self.docs.get("std")?.reexport(&declared.path).map(String::from))
         } else {
             let listed = self.lists(&origin.name) || self.seen_in.contains_key(&origin.name);
             let public = docs.public(id).or_else(|| origin.public(own_id).filter(|_| listed));
@@ -1941,7 +1943,8 @@ impl Importer {
             let public = self.trait_path(&p.docs, id).ok_or("its trait can't be named")?;
             let tr = imp.get("trait").ok_or("a trait is unknown")?;
             let args = self.args(tr, &scope)?;
-            if !std {
+            let imported = self.traits.iter().any(|t| t.docs.declared(t.id).is_some_and(|d| d.path == declared.path));
+            if !std || imported {
                 let origin = if declared.own { p.docs.clone() } else { self.docs(&declared.path[0])? };
                 let own_id = if declared.own { Some(id) } else { origin.find(&declared.path) };
                 if let Some(own_id) = own_id {

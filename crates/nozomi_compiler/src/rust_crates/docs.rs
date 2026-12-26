@@ -185,6 +185,10 @@ impl Docs {
         out.sort();
         out
     }
+    /// A public name here for an item declared in another crate.
+    pub fn reexport(&self, path: &[String]) -> Option<&str> {
+        self.declared.iter().find_map(|(id, d)| (d.path == path).then(|| self.public(*id)).flatten())
+    }
     /// The item of this crate that was declared at `path`.
     pub fn find(&self, path: &[String]) -> Option<Id> {
         self.declared.iter().find(|(_, d)| d.own && d.path == path).map(|(id, _)| *id)
