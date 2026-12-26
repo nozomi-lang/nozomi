@@ -275,3 +275,56 @@ let main () =
     assert!(!out.status.success() && errors.ends_with(calls), "{errors}");
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// `run` and a built program stop at the same index, after the same calls.
+#[test]
+fn an_index_out_of_bounds_stops_at_once() {
+    let source = "\
+struct Row
+  cells: Vector<i64>
+  name: String
+
+let at (n: usize) : usize =
+  print \"at #{n}\"
+  n
+
+let value (n: i64) : i64 =
+  print \"value #{n}\"
+  n
+
+let main (which: u32) =
+  let mut m: Vector<Vector<i64>> = [[1, 2], [3]]
+  let mut rows = [Row { cells: [1], name: \"a\" }]
+  match which with
+    | 0 -> m[at 5][at 0] = value 1
+    | 1 -> m[at 1][at 7] += value 1
+    | 2 -> m[at 5].push (value 1)
+    | 3 -> rows[at 0].cells[at 3] = 2
+    | 4 -> rows[at 2].cells.push (value 2)
+    | 5 -> rows[at 2].name.push_str \"x#{value 2}\"
+    | 6 -> print m[at 5][at 0]
+    | 7 -> print [value 1, 2][at 3]
+    | _ -> m[at 0].swap (at 0) (at 1)
+  print \"#{m:?} #{rows.len}\"
+";
+    let folder = std::env::temp_dir().join(format!("nozomi-indices-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("rows.nz"), source).unwrap();
+    let run = |program: &str, args: &[&str]| {
+        let out = Command::new(program).args(args).current_dir(&folder).output().unwrap();
+        let errors = String::from_utf8_lossy(&out.stderr);
+        let error: Vec<&str> = errors.lines().take(2).map(str::trim).collect();
+        format!("{}{}", String::from_utf8_lossy(&out.stdout), error.join("\n"))
+    };
+    let nozomi = env!("CARGO_BIN_EXE_nozomi");
+    assert_eq!(run(nozomi, &["build", "rows.nz", "-o", "rows"]), "");
+    let built = folder.join("rows");
+    for which in 0..9 {
+        let which = which.to_string();
+        let expected = run(nozomi, &["run", "rows.nz", &which]);
+        assert_eq!(run(built.to_str().unwrap(), &[&which]), expected, "case {which}");
+    }
+    let first = run(nozomi, &["run", "rows.nz", "4"]);
+    assert_eq!(first, "at 2\nerror: index 2 is out of bounds for length 1\n--> rows.nz:21:17");
+    let _ = std::fs::remove_dir_all(&folder);
+}

@@ -18,7 +18,7 @@ macro_rules! put { ($w:expr, $($t:tt)*) => { write!($w.out, $($t)*).unwrap() } }
 mod convert;
 mod lifetimes;
 
-use crate::ownership::graph::{indices, is_early, is_late};
+use crate::ownership::graph::{indexed, is_early, is_late};
 use lifetimes::Lifetimes;
 
 const RUNTIME: &str = include_str!("runtime.rs");
@@ -1226,7 +1226,7 @@ impl{args} nz::Show for {name}{args} {{
             put!(self, "{f}(");
             self.list(xs);
         } else {
-            let names = self.early(indices(&xs[0]), &xs[1..]);
+            let names = self.early(Some(&xs[0]), &xs[1..]);
             put!(self, "{f}(");
             self.expr(&xs[0]);
             put!(self, ", {names}");
@@ -1239,15 +1239,11 @@ impl{args} nz::Show for {name}{args} {{
     }
 
     /// Opens a block with a name for each argument, and gives the names.
-    /// `indices` are those of the place that the call changes.
-    fn early(&mut self, indices: Vec<&Expr>, xs: &[Expr]) -> String {
+    /// `place` is what the call changes.
+    fn early(&mut self, place: Option<&Expr>, xs: &[Expr]) -> String {
         put!(self, "{{ ");
-        for index in indices {
-            let name = self.fresh("i");
-            put!(self, "let {name} = ");
-            self.expr(index);
-            put!(self, "; ");
-            self.made.insert(index, name);
+        if let Some(place) = place {
+            self.early_indices(place, xs.iter().all(is_quiet));
         }
         let names: Vec<String> = xs.iter().map(|_| self.fresh("a")).collect();
         for (x, n) in xs.iter().zip(&names) {
@@ -1262,6 +1258,27 @@ impl{args} nz::Show for {name}{args} {{
         }
         let given = xs.iter().zip(names).map(|(x, n)| if is_lent_part(x) { self.lent_header(&n, &x.ty) } else { n });
         given.map(|x| format!("{x}, ")).collect()
+    }
+
+    /// Works out the indices of a place that is about to be changed, from left
+    /// to right. Rust borrows the place only later, but an index out of bounds
+    /// has to stop the program before what comes after it runs.
+    fn early_indices(&mut self, place: &Expr, is_rest_quiet: bool) {
+        let items = indexed(place);
+        let last_loud = items.iter().rposition(|(_, index)| !is_quiet(index)).unwrap_or(0);
+        let checked = if is_rest_quiet { last_loud } else { items.len() };
+        for (i, (item, index)) in items.into_iter().enumerate() {
+            let name = self.fresh("i");
+            put!(self, "let {name} = ");
+            self.expr(index);
+            put!(self, "; ");
+            self.made.insert(index, name);
+            if i < checked && is_checkable(item) {
+                put!(self, "_ = &");
+                self.expr(item);
+                put!(self, "; ");
+            }
+        }
     }
 
     /// The header of a part of a Vector, as a value.
@@ -1342,53 +1359,47 @@ impl{args} nz::Show for {name}{args} {{
 
     /// A place that is about to be changed.
     fn place_mut(&mut self, e: &Expr) {
-        let indices = indices(e);
-        // Each index may read the vector. Evaluate them left to right before borrowing it.
-        let mut names = Vec::new();
-        if !indices.is_empty() {
-            put!(self, "(*{{ ");
-            for index in &indices {
-                let name = self.fresh("i");
-                put!(self, "let {name} = ");
-                self.expr(index);
-                put!(self, "; ");
-                names.push(name);
-            }
-            put!(self, "&mut ");
+        let indices = indexed(e);
+        if indices.is_empty() {
+            return self.indexed_place(e);
         }
-        self.indexed_place(e, &mut names);
-        if !indices.is_empty() {
-            put!(self, " }})");
+        put!(self, "(*{{ ");
+        self.early_indices(e, true);
+        put!(self, "&mut ");
+        self.indexed_place(e);
+        put!(self, " }})");
+        for (_, index) in indices {
+            self.made.remove(&std::ptr::from_ref(index));
         }
     }
 
-    fn indexed_place(&mut self, e: &Expr, indices: &mut Vec<String>) {
+    fn indexed_place(&mut self, e: &Expr) {
         let start = self.out.len();
         match &e.kind {
-            Kind::Index(b, _) => {
-                let n = indices.pop().unwrap();
+            Kind::Index(b, i) => {
+                let n = self.made[&std::ptr::from_ref(&**i)].clone();
                 if let Some(f) = self.program.index_places.get(&b.ty) {
                     put!(self, "(*unsafe {{ nz::item_mut(&mut ");
-                    self.indexed_place(b, indices);
+                    self.indexed_place(b);
                     let at = self.at(&e.span);
                     put!(self, ", {n}, {f}, {at}) }})");
                     return;
                 }
                 let of = if b.ty == Ty::hidden() { "rust_at_mut" } else { "at_mut" };
                 put!(self, "(*nz::{of}(&mut ");
-                self.indexed_place(b, indices);
-                let at = self.at(&e.span);
+                self.indexed_place(b);
+                let at = self.at(&i.span);
                 put!(self, ", {n}, {at}))");
             }
             Kind::Field(b, n) => {
                 let f = self.field_path(&b.ty, n);
                 put!(self, "(");
-                self.indexed_place(b, indices);
+                self.indexed_place(b);
                 put!(self, ".{f})");
             }
             Kind::Deref(b) => {
                 put!(self, "(*");
-                self.indexed_place(b, indices);
+                self.indexed_place(b);
                 put!(self, ")");
             }
             _ => return self.expr(e),
@@ -1405,7 +1416,7 @@ impl{args} nz::Show for {name}{args} {{
                 put!(self, "{}", if is_inside_itself { "nz::fut(" } else { "" });
                 if is_early(xs) && xs.iter().any(is_lent_part) {
                     // The future outlives the block with the arguments, so it takes them along.
-                    let names = self.early(indices(&xs[0]), &xs[1..]);
+                    let names = self.early(Some(&xs[0]), &xs[1..]);
                     let first = self.fresh("a");
                     put!(self, "let {first} = ");
                     self.expr(&xs[0]);
@@ -1548,7 +1559,7 @@ impl{args} nz::Show for {name}{args} {{
                 }
                 put!(self, ", ");
                 self.expr(i);
-                let at = self.at(&e.span);
+                let at = self.at(&i.span);
                 put!(self, ", {at}))");
             }
             Kind::Deref(b) => {
@@ -1616,7 +1627,7 @@ impl{args} nz::Show for {name}{args} {{
             }
             Kind::Call(f, xs) => self.call(f, xs, None),
             Kind::CallValue(f, xs) => {
-                let early = if is_late(f, xs) { Some(self.early(Vec::new(), xs)) } else { None };
+                let early = if is_late(f, xs) { Some(self.early(None, xs)) } else { None };
                 put!(self, "(");
                 self.expr(f);
                 put!(self, ")(");
@@ -1979,13 +1990,8 @@ impl{args} nz::Show for {name}{args} {{
                 let Kind::Ref(arg) = &xs[1].kind else { unreachable!() };
                 let Kind::Format(parts) = &arg.kind else { unreachable!() };
                 put!(self, "{{ ");
-                for index in indices(&xs[0]) {
-                    let name = self.fresh("i");
-                    put!(self, "let {name} = ");
-                    self.expr(index);
-                    put!(self, "; ");
-                    self.made.insert(index, name);
-                }
+                let is_quiet = parts.iter().all(|p| !matches!(p, Part::Hole(x, _) if !is_quiet(x)));
+                self.early_indices(&xs[0], is_quiet);
                 for p in parts {
                     if let Part::Hole(x, _) = p {
                         let name = self.fresh("value");
@@ -2174,6 +2180,25 @@ fn borrowed_value(place: &Expr) -> (&Expr, bool) {
         Kind::Field(x, _) | Kind::Deref(x) => borrowed_value(x),
         Kind::Index(x, _) => (borrowed_value(x).0, false),
         _ => (place, !matches!(place.kind, Kind::Local(_) | Kind::Str(_))),
+    }
+}
+/// Can this only read what is there, so nobody sees when it runs?
+fn is_quiet(e: &Expr) -> bool {
+    match &e.kind {
+        Kind::Unit | Kind::Bool(_) | Kind::Int(_) | Kind::Float(_) | Kind::Char(_) | Kind::Str(_) => true,
+        Kind::Local(_) | Kind::Closure { .. } => true,
+        Kind::Field(x, _) | Kind::Deref(x) | Kind::Copy(x) | Kind::Move(x) | Kind::Ref(x) => is_quiet(x),
+        Kind::Arith(_, a, b, fits) => *fits && is_quiet(a) && is_quiet(b),
+        _ => false,
+    }
+}
+/// Can this item be looked at once more than the program does it?
+fn is_checkable(item: &Expr) -> bool {
+    match &item.kind {
+        Kind::Local(_) => true,
+        Kind::Index(x, _) => x.ty != Ty::hidden() && is_checkable(x),
+        Kind::Field(x, _) | Kind::Deref(x) => is_checkable(x),
+        _ => false,
     }
 }
 /// The values without a name that `e` borrows and that have to last as long as

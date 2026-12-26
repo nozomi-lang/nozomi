@@ -164,7 +164,7 @@ impl<'a> Lowerer<'a> {
                     return ex(Kind::Index(bx(b), bx(i)), *t, span);
                 }
                 // An element of a temporary.
-                ex(Kind::Std("vector.remove", vec![self.temp_mut(b), i]), *t, span)
+                ex(Kind::Std("vector.remove", vec![self.temp_mut(b), i]), *t, &idx.span)
             }
             ExprKind::Tuple(items) => {
                 let xs: Vec<Expr> = items

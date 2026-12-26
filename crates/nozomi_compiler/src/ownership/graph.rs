@@ -383,19 +383,25 @@ fn build_as<'a>(p: &'a Program, f: &'a Function, is_open: bool) -> Graph {
 
 /// Is `&mut xs` worked out before the other arguments are used?
 pub fn is_early(xs: &[Expr]) -> bool {
-    xs.first().is_some_and(|x| matches!(x.kind, Kind::RefMut(_))) && !xs[1..].iter().all(is_simple)
+    // A new value has to come before the arguments, and they can't use it.
+    let is_new = |x: &Expr| !matches!(x.kind, Kind::Local(_) | Kind::Field(..) | Kind::Index(..) | Kind::Deref(_));
+    xs.first().is_some_and(|x| matches!(&x.kind, Kind::RefMut(of) if !is_new(of))) && !xs[1..].iter().all(is_simple)
 }
 
 /// The indices of a place such as `&mut rows[i].cells[j]`, from left to right.
 /// They are worked out before the place is borrowed.
 pub fn indices(place: &Expr) -> Vec<&Expr> {
+    indexed(place).into_iter().map(|(_, index)| index).collect()
+}
+/// The same, each with the item it is the index of.
+pub fn indexed(place: &Expr) -> Vec<(&Expr, &Expr)> {
     match &place.kind {
         Kind::Index(base, index) => {
-            let mut found = indices(base);
-            found.push(index);
+            let mut found = indexed(base);
+            found.push((place, index));
             found
         }
-        Kind::Field(base, _) | Kind::Deref(base) | Kind::RefMut(base) => indices(base),
+        Kind::Field(base, _) | Kind::Deref(base) | Kind::RefMut(base) => indexed(base),
         _ => Vec::new(),
     }
 }
