@@ -1,0 +1,13 @@
+struct Reader
+  size: &String -> usize
+
+let main () =
+  let g = fun (s: &String) -> s.len
+  let h = g
+  let choose = if true then h else g
+  let reader = Reader { size: choose }
+  let size = reader.size
+  let make = fun (n: u32) -> (move fun (x: u32) -> x + n)
+  let add = make 3
+  print (size "words")
+  print (add 4)

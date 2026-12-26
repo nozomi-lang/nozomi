@@ -320,7 +320,10 @@ impl<'a> Checker<'a> {
                     parts.push("()".into());
                 }
 
-                parts.push(self.show(&r));
+                parts.push(match self.resolve(&r) {
+                    Ty::Fn(..) => format!("({})", self.show(&r)),
+                    _ => self.show(&r),
+                });
                 parts.join(" -> ")
             }
             Ty::Param(p) => self.params[p as usize].name.clone(),

@@ -557,9 +557,13 @@ impl<'a> Lowerer<'a> {
         core
     }
     pub(super) fn note_borrows(&mut self, pat: &ast::Pat, ty: &Ty) {
-        if matches!(ty.strip(), Ty::Fn(..)) || !self.holds(ty) {
-            return;
-        }
+        // A callback is passed by reference internally. Its signature still
+        // says which of its arguments and results are borrows.
+        let ty = match ty.strip() {
+            f @ Ty::Fn(..) => f,
+            _ if self.holds(ty) => ty,
+            _ => return,
+        };
 
         // A `T` that is a borrow here isn't one for every `T`.
         let subst = &self.cx.subst;

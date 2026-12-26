@@ -60,6 +60,16 @@ pub fn open_types(
             c.leave_open(&o.ty, &mut names);
         }
 
+        // Only a function signature can introduce a type parameter. A local
+        // variable such as the error of isolated tasks may stay unknown.
+        if o.place != Place::Generics {
+            let mut vars = Vec::new();
+            c.free_vars(&o.ty, &mut vars);
+            if vars.iter().any(|v| !names.contains_key(v) && c.vars[*v as usize].kind != Kind::Float) {
+                continue;
+            }
+        }
+
         let new = c.name_vars(&o.ty, &mut names, &mut letters);
 
         if o.is_main {

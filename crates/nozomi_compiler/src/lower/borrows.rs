@@ -168,6 +168,8 @@ pub(super) fn borrows_in(t: &Ty) -> Type {
         Ty::Vector(t) | Ty::Future(t) => path(&[t]),
         Ty::Map(a, b) | Ty::Result(a, b) => path(&[a, b]),
         Ty::Tuple(ts) => Type::Tuple(ts.iter().map(borrows_in).collect()),
+        Ty::Stored(f) => borrows_in(f),
+        Ty::Fn(ps, r) => Type::Fn { params: ps.iter().map(borrows_in).collect(), ret: one(r) },
         Ty::Named(_, ts) => path(&ts.iter().collect::<Vec<_>>()),
         _ => Type::Infer,
     }

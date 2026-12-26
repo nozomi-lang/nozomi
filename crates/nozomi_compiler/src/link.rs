@@ -2105,7 +2105,14 @@ impl Linker {
             Target::Module(_) => None,
         });
         let types = own.chain(used).filter(|(.., item)| matches!(item, Item::Struct | Item::Type));
-        let names = types.map(|(name, full, _)| (full, name.clone())).collect();
+        // A Rust type can be imported under more than one name.
+        let mut names = HashMap::new();
+        for (name, full, _) in types {
+            let best = names.entry(full).or_insert_with(|| name.clone());
+            if name < best {
+                best.clone_from(name);
+            }
+        }
         self.names.0.push((module.range.clone(), names));
 
         let unused = std::mem::take(&mut self.unused).into_iter();

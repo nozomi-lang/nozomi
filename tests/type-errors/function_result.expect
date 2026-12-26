@@ -1,0 +1,1 @@
+error[type-mismatch]: expected `u32 -> u32 -> u32`, found `u32 -> (u32 -> u32)`

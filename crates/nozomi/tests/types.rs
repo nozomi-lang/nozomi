@@ -100,20 +100,30 @@ let main () : () = print "#{size "a"} #{sum (1, 2) 3} #{part "a" ~by:1 ~d:2}"
 
 #[test]
 fn its_output_is_the_same_program() {
-    let folder = folder("programs");
+    use nozomi_compiler::build::{self, BuildError};
+
+    // Run the two commands in process, without starting three processes per file.
+    fn checked<T>(path: &str, result: Result<T, BuildError>) -> T {
+        match result {
+            Ok(value) => value,
+            Err(BuildError::Program(errors, _)) => panic!("{path}: {errors:?}"),
+            Err(BuildError::Tool(message) | BuildError::Elsewhere(message)) => panic!("{path}: {message}"),
+        }
+    }
+
     let files = std::fs::read_dir(root().join("tests/programs")).unwrap().map(|f| f.unwrap().path());
     let files: Vec<PathBuf> = files.filter(|f| f.extension().is_some_and(|e| e == "nz")).collect();
-    let is_same = |file: &PathBuf| {
-        let text = types(file);
-        let copy = folder.join(file.file_name().unwrap());
-        std::fs::write(&copy, &text).unwrap();
-        let (ok, errors) = nozomi(&["check", &copy.to_string_lossy()]);
-        assert!(ok, "{errors}");
-        assert_eq!(types(&copy), text);
-    };
+    let files = std::sync::Mutex::new(files.into_iter());
     std::thread::scope(|s| {
-        for part in files.chunks(files.len().div_ceil(8)) {
-            s.spawn(|| part.iter().for_each(is_same));
+        for _ in 0..8 {
+            s.spawn(|| loop {
+                let Some(file) = files.lock().unwrap().next() else { break };
+                let path = file.to_str().unwrap();
+                let source = std::fs::read_to_string(path).unwrap();
+                let text = checked(path, build::types(path, &source));
+                checked(path, build::check(path, &text));
+                assert_eq!(checked(path, build::types(path, &text)), text, "{path}");
+            });
         }
     });
 }
@@ -135,4 +145,27 @@ fn it_reads_modules() {
     let (ok, out) = nozomi(&["run", &folder.join("main.nz").to_string_lossy()]);
     assert!(ok, "{out}");
     assert_eq!(out, std::fs::read_to_string(from.join("main.out")).unwrap());
+}
+
+#[test]
+fn optional_futures_and_task_scopes_check_again() {
+    let dir = folder("tasks");
+    let file = dir.join("later.nz");
+    std::fs::write(
+        &file,
+        "let async one () : u32 = 1
+
+let async main () =
+  let later = Some one
+  print (await later.unwrap)
+",
+    )
+    .unwrap();
+    for path in [file, root().join("benches/channels.nz")] {
+        let written = types(&path);
+        let copy = dir.join("copy.nz");
+        std::fs::write(&copy, &written).unwrap();
+        let (ok, errors) = nozomi(&["check", &copy.to_string_lossy()]);
+        assert!(ok, "{written}\n{errors}");
+    }
 }
