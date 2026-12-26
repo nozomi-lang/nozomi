@@ -960,6 +960,8 @@ impl<'a> Flow<'a> {
             let help = "leave out the `move` if the value lasts long enough outside, or write an `async` function \
                         that takes the value and awaits this in it";
             e.help = Some(help.into());
+        } else if local.is_part && local.ty == Ty::Str {
+            e.help = Some("keep the list and index it where the text is used, or make a copy with `.clone`".into());
         } else if local.is_part {
             e.help = Some("give the part a name first, as in `let part = &xs[1..]`, or copy it with `.clone`".into());
         } else if local.name.is_none() {
@@ -1031,6 +1033,9 @@ impl<'a> Flow<'a> {
     fn name(&self, place: &Place) -> String {
         let local = &self.locals[place.local];
         let Some(name) = &local.name else {
+            if local.is_part && local.ty == Ty::Str {
+                return "this borrowed text".into();
+            }
             return if local.is_part { "this part of a Vector" } else { "this value" }.into();
         };
         let mut name = name.clone();

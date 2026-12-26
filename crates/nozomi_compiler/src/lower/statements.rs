@@ -147,6 +147,10 @@ impl<'a> Lowerer<'a> {
     pub(super) fn assign(&mut self, target: E<'a>, op: Option<BinOp>, value: E<'a>, span: &Span, out: &mut Vec<Stmt>) {
         if let ExprKind::Index(base, idx) = &target.kind {
             let of = self.type_of(base).strip().clone();
+            if matches!(&of, Ty::Named(n, _) if self.indexes_text(n)) {
+                self.error("not-mutable", &target.span, "an indexed text can only be read");
+                return;
+            }
             if matches!(of, Ty::Map(..)) || self.is_map_behind(&of) {
                 let mut m = if self.crates.is_used() { self.changing(base) } else { self.expr(base, None) };
                 if is_rust(&of) {

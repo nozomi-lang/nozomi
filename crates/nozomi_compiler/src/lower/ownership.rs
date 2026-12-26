@@ -123,9 +123,6 @@ impl<'a> Lowerer<'a> {
             return;
         }
         match &place.kind {
-            Kind::Std("string.part", _) | Kind::Ref(_) if place.ty.strip() == &Ty::Str => {
-                self.error("not-mutable", &place.span, "a borrowed text can only be read");
-            }
             Kind::Local(n) => {
                 let v = self.cx.vars[n].clone();
                 if v.mutable {
@@ -179,6 +176,10 @@ impl<'a> Lowerer<'a> {
 
     /// `borrow` is a `&`, and something changes the value behind it.
     fn read_only(&mut self, borrow: &Expr) {
+        if matches!(&borrow.kind, Kind::Ref(p) if p.ty == Ty::Str && is_part(p)) {
+            self.error("not-mutable", &borrow.span, "an indexed text can only be read");
+            return;
+        }
         let name = root(borrow).and_then(source_name);
         let mut from = borrow;
         while let Kind::Deref(b) | Kind::RefMut(b) = &from.kind {

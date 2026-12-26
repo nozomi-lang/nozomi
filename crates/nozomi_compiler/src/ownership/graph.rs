@@ -17,7 +17,7 @@ pub struct Local {
     pub moves: bool,
     /// What it is, if it is a function that can't be copied.
     pub function: FnValue,
-    /// The header of a part of a Vector.
+    /// The header of a borrowed part of a Vector or String.
     pub is_part: bool,
     /// Does it have a `drop` that can still use what it holds?
     pub has_drop: bool,

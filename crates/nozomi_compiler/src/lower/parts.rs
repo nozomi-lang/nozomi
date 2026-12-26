@@ -32,6 +32,26 @@ impl Lowerer<'_> {
         self.method_of(n, "index_text").is_some_and(|d| self.library.iter().any(|r| r.contains(&d.span.start)))
     }
 
+    /// A library collection with a text field can finish a push after
+    /// formatting straight into it. Only scalars can always be saved before
+    /// borrowing the destination: other values might borrow that very text.
+    pub(super) fn write_text(&mut self, n: &str, base: Ty, call: Expr) -> Expr {
+        let Kind::Call(_, xs) = &call.kind else { return call };
+        let [list, Expr { kind: Kind::Ref(arg), .. }] = xs.as_slice() else { return call };
+        let Kind::Format(parts) = &arg.kind else { return call };
+        for part in parts {
+            if let Part::Hole(x, _) = part {
+                if !matches!(x.ty.strip(), Ty::Int(_) | Ty::Float(_) | Ty::Char | Ty::Bool) {
+                    return call;
+                }
+            }
+        }
+        let Some(finish) = self.method_of(n, "finish_push") else { return call };
+        let (f, _, _) = self.instance(finish, Some(n.into()), None, vec![base], None);
+        let write = ex(Kind::Std("string.write", xs.clone()), list.ty.clone(), &call.span);
+        ex(Kind::Call(f, vec![write]), Ty::Unit, &call.span)
+    }
+
     pub(super) fn index_text(&mut self, b: Expr, i: Expr, span: &Span) -> Expr {
         let Ty::Named(n, _) = b.ty.strip() else { unreachable!() };
         let def = self.method_of(n, "index_text").unwrap();

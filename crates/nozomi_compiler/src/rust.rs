@@ -1967,6 +1967,32 @@ impl{args} nz::Show for {name}{args} {{
 
     fn std(&mut self, n: &str, xs: &[Expr], e: &Expr) {
         match n {
+            "string.write" => {
+                let Kind::Ref(arg) = &xs[1].kind else { unreachable!() };
+                let Kind::Format(parts) = &arg.kind else { unreachable!() };
+                put!(self, "{{ ");
+                for index in indices(&xs[0]) {
+                    let name = self.fresh("i");
+                    put!(self, "let {name} = ");
+                    self.expr(index);
+                    put!(self, "; ");
+                    self.made.insert(index, name);
+                }
+                for p in parts {
+                    if let Part::Hole(x, _) = p {
+                        let name = self.fresh("value");
+                        put!(self, "let {name} = *");
+                        self.expr(x);
+                        put!(self, "; ");
+                        self.made.insert(x, format!("&{name}"));
+                    }
+                }
+                put!(self, "let list = ");
+                self.expr(&xs[0]);
+                put!(self, "; let text = &mut list.f_text; ");
+                self.parts(parts);
+                put!(self, "list }}");
+            }
             "function.store" => {
                 let ty = self.ty(&e.ty);
                 put!(self, "{{ let f: {ty} = nz::Stored(Box::new(");

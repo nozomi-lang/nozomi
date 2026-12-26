@@ -478,7 +478,11 @@ impl<'a> Checker<'a> {
     }
 
     fn indexes_text(&self, n: &str) -> bool {
-        self.methods.get(n).into_iter().flatten().any(|(m,id)| m == "index_text" && self.is_library(&self.node_def(*id).span))
+        self.methods
+            .get(n)
+            .into_iter()
+            .flatten()
+            .any(|(m, id)| m == "index_text" && self.is_library(&self.node_def(*id).span))
     }
 
     pub(super) fn index_type(&mut self, b: &Ty, idx: &Ty, span: &Span) -> Ty {
@@ -567,6 +571,7 @@ impl<'a> Checker<'a> {
         }
         Some(match name {
             "capacity" => "Vector<T> -> usize",
+            "reserve" => "Vector<T> -> usize -> ()",
             "append" => "Vector<T> -> Vector<T> -> usize -> usize -> ()",
             "append_own" => "Vector<T> -> usize -> ()",
             "fill_next" => "Vector<T> -> T -> ()",

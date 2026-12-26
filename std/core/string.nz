@@ -23,6 +23,7 @@ impl String
   /// Moves to new memory with room for this many more bytes. The size at least
   /// doubles, so adding a little at a time stays cheap.
   let grow &mut self (more: usize) =
+    if self.utf8.capacity > 0 then return self.utf8.reserve more
     let mut grown = Self.with_capacity ((self.len + more).max (self.len * 2) |> .max 16)
     grown.utf8.append self.utf8 0 self.len
     self = grown

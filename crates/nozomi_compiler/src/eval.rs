@@ -970,6 +970,14 @@ impl<'a> Interp<'a> {
                     self.assert(&what.value, env)?;
                     return Ok(Value::Unit);
                 }
+                if let (Value::Func(f), [arg]) = (&callee, args.as_slice()) {
+                    if let (Func::Bound { recv, method }, ExprKind::Str(parts)) = (&**f, &arg.value.kind) {
+                        if matches!(&**method, Func::User { def, .. } if def.name == "push") && self.indexes_text(recv)
+                        {
+                            return self.push_text(recv, parts, env, &e.span);
+                        }
+                    }
+                }
                 let takes_items = takes_items(&callee);
                 let mut argv = Vec::with_capacity(args.len());
                 // Where the `&mut` arguments live.
@@ -1411,6 +1419,41 @@ impl<'a> Interp<'a> {
             }
         }
         own
+    }
+
+    /// Evaluate the holes before changing the destination. Numbers can go
+    /// straight into its buffer even when a hole reads the list itself.
+    fn push_text(&mut self, recv: &Value<'a>, parts: &'a [StrPart], env: &Env<'a>, span: &Span) -> R<'a, Value<'a>> {
+        use std::fmt::Write;
+        let mut holes = Vec::new();
+        for part in parts {
+            if let StrPart::Hole { expr, spec } = part {
+                let mut v = self.eval(expr, env)?;
+                if !spec.as_deref().is_some_and(|s| s.ends_with('?')) {
+                    v = self.displayed(v, &expr.span)?;
+                }
+                if spec.is_some() || !matches!(v, Value::Int(_)) {
+                    let ty = self.int_ops.get(&expr.span).map(|t| t.name);
+                    v = Value::str(builtins::format_spec(&v, spec.as_deref(), ty, &expr.span)?);
+                }
+                holes.push(v);
+            }
+        }
+        let Value::Str(text) = self.member(recv, "text", span)? else { unreachable!() };
+        let mut holes = holes.into_iter();
+        let mut out = text.borrow_mut();
+        for part in parts {
+            match part {
+                StrPart::Text(s) => out.push_str(s),
+                StrPart::Hole { .. } => match holes.next().unwrap() {
+                    Value::Int(n) => write!(out, "{n}").unwrap(),
+                    Value::Str(s) => out.push_str(&s.borrow()),
+                    _ => unreachable!(),
+                },
+            }
+        }
+        drop(out);
+        self.call_member(recv, "finish_push", span)
     }
 
     fn interpolate(&mut self, parts: &'a [StrPart], env: &Env<'a>) -> R<'a, String> {

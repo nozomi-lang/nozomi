@@ -1,20 +1,36 @@
+const GROUP: usize = 16
+
 struct Texts
   text: String
-  ends: Vector<u32>
+  bases: Vector<u32>
+  ends: Vector<u8>
+  wide: Vector<u32>
 
 impl Texts
-  let new () = Self { text: "", ends: [] }
+  let new () = Self { text: "", bases: [], ends: [], wide: [] }
 
-  let len &self = self.ends.len
+  let len &self = self.ends.len + self.wide.len
 
+  /// Each group shares a starting position. If the distance stops fitting
+  /// in one byte, keep full positions from there on.
   let finish_push &mut self =
-    self.ends.push ((u32.try_from self.text.len).expect "too much text")
+    let end = (u32.try_from self.text.len).expect "too much text"
+    if self.wide.is_empty then
+      let i = self.ends.len
+      if i % GROUP == 0 then self.bases.push end
+      let distance = end - self.bases[i / GROUP]
+      if distance <= 255 then return self.ends.push (u8.truncate_from distance)
+    self.wide.push end
 
   let push &mut self (word: &String) =
     self.text.push_str word
     self.finish_push
 
+  let end_at &self (i: usize) =
+    if i < self.ends.len then self.bases[i / GROUP] + u32.from self.ends[i]
+    else (self.wide.get (i - self.ends.len)).expect "no text at this index"
+
   let index_text &self (i: usize) : (&String, usize, usize) =
-    let end = usize.from self.ends[i]
-    let start = if i == 0 then 0 else usize.from self.ends[i - 1]
+    let end = usize.from (self.end_at i)
+    let start = if i == 0 then 0 else usize.from (self.end_at (i - 1))
     (&self.text, start, end)
