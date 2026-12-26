@@ -194,7 +194,11 @@ pub trait Int: Num + Ord {
 #[cold]
 #[inline(never)]
 fn overflow(op: &str, ty: &str, at: &str) -> ! {
-    trap(&format!("integer overflow in `{op}` on `{ty}` (it traps, always; `{op}%` wraps)"), at)
+    let wraps = match op {
+        "+" | "-" | "*" => format!("; `{op}%` wraps"),
+        _ => format!(""),
+    };
+    trap(&format!("integer overflow in `{op}` on `{ty}` (it traps, always{wraps})"), at)
 }
 macro_rules! checked { ($a:expr, $f:ident, $b:expr, $op:literal, $t:ty, $at:expr) => {
     match $a.$f($b) { Some(x) => x, None => overflow($op, stringify!($t), $at) }
