@@ -421,3 +421,40 @@ let main (which: u32) =
     assert_eq!(first, "at 2\nerror: index 2 is out of bounds for length 1\n--> rows.nz:21:17");
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn a_crash_with_closed_stderr_still_exits() {
+    use std::time::{Duration, Instant};
+
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("closed-stderr");
+    std::fs::create_dir_all(&folder).unwrap();
+    let source = "let main () =
+  let xs: Vector<u32> = [1, 2, 3]
+  print xs[7]
+";
+    std::fs::write(folder.join("crash.nz"), source).unwrap();
+    let nozomi = || Command::new(env!("CARGO_BIN_EXE_nozomi"));
+    let build = nozomi().current_dir(&folder).args(["build", "crash.nz", "-o", "crash"]).output().unwrap();
+    assert!(build.status.success(), "{}", String::from_utf8_lossy(&build.stderr));
+
+    let mut run = nozomi();
+    run.args(["run", "crash.nz"]);
+    for mut command in [run, Command::new(folder.join("crash"))] {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let mut child = command.current_dir(&folder).stderr(writer).spawn().unwrap();
+        let start = Instant::now();
+        loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                assert_eq!(status.code(), Some(1), "{command:?}");
+                break;
+            }
+            if start.elapsed() > Duration::from_secs(5) {
+                let _ = child.kill();
+                child.wait().unwrap();
+                panic!("{command:?} hung with closed stderr");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}

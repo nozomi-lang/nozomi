@@ -80,7 +80,8 @@ fn stop(message: &str, at: &str, more: &str) -> ! {
     flush();
 
     let place = if at.is_empty() { std::string::String::new() } else { format!("\n --> {at}") };
-    eprintln!("error: {message}{place}{more}{}", calls::show(&calls::lines()));
+    // A panic here would call stop again while we hold FIRST.
+    let _ = writeln!(std::io::stderr(), "error: {message}{place}{more}{}", calls::show(&calls::lines()));
 
     std::process::exit(1)
 }
