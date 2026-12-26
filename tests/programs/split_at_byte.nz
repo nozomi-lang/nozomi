@@ -1,0 +1,24 @@
+/// A separator of one byte is looked for sixteen bytes at a time, so it has to
+/// be found at every place of a block, and in what is left after the last one.
+let main () =
+  for size in 0..50
+    let text = "é".repeat (size / 2) |> .replace "éé" "ab,"
+    for at in 0..=size
+      let mut line = "x".repeat at
+      line.push ','
+      line.push_str ("y".repeat (size - at))
+      let parts = line.split ","
+      if parts.len != 2 || parts[0].len != at || parts[1].len != size - at then print "#{line}: #{parts:?}"
+      if parts.join "," != line then print "#{line}: #{parts:?}"
+    if text.split "," |> .join "," != text then print text
+    if (",".repeat size |> .split ",").len != size + 1 then print size
+
+  for size in 60..200
+    let line = "#{"x".repeat size},y,#{"z".repeat 130},#{"é".repeat size}"
+    let parts = line.split ","
+    let sizes = parts.map .len
+    if sizes != [size, 1, 130, size * 2] || parts.join "," != line then print "#{size}: #{sizes:?}"
+
+  print "#{"1700000000,eu-west,books,12,4500,250".split ",":?}"
+  print "#{"日本,語 é,😀😀😀😀😀,,".split ",":?}"
+  print "#{"a\u{12c}b,c".split ",":?} #{"\0a\0".split "\0" |> .len}"

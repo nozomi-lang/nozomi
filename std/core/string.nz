@@ -320,12 +320,41 @@ impl String
     places
 
   let split &self (separator: &Self) =
+    return self.split_at_byte separator.utf8[0] if separator.len == 1
     let mut parts: Vector<Self> = []
     let mut start: usize = 0
 
     for at in self.places_of separator
       parts.push (self.part start at)
       start = at + separator.len
+
+    parts.push (self.part start self.len)
+    parts
+
+  /// Cuts in one go through the text, sixteen bytes at a time, and 64 inside a
+  /// long part.
+  let split_at_byte &self (byte: u8) =
+    // Enough for most lines, and never more parts than there can be.
+    let mut parts: Vector<Self> = Vector.with_capacity ((self.len + 1).min 8)
+    let mut start: usize = 0
+    let mut at: usize = 0
+
+    while at + 16 <= self.len
+      let cuts = (u8x16.load self.utf8 at).equal (u8x16.all byte)
+
+      for i in cuts.places
+        parts.push (self.part start (at + i))
+        start = at + i + 1
+
+      at += 16
+
+      while at >= start + 64 && at + 64 <= self.len && !((u8x64.load self.utf8 at).equal (u8x64.all byte)).any
+        at += 64
+
+    for end in at..self.len
+      if self.utf8[end] == byte then
+        parts.push (self.part start end)
+        start = end + 1
 
     parts.push (self.part start self.len)
     parts
