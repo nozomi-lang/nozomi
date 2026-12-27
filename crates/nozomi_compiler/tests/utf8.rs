@@ -39,6 +39,26 @@ fn it_says_what_rust_says() {
     }
 }
 
+/// The bytes at the ends of all ranges that the standard has, four in a row.
+#[test]
+fn it_knows_every_range() {
+    let ends = [
+        0, 0x41, 0x7f, 0x80, 0x8f, 0x90, 0x9f, 0xa0, 0xbf, 0xc0, 0xc1, 0xc2, 0xdf, 0xe0, 0xe1, 0xec, 0xed, 0xee, 0xef,
+        0xf0, 0xf1, 0xf3, 0xf4, 0xf5, 0xf7, 0xf8, 0xff,
+    ];
+
+    for a in ends {
+        for b in ends {
+            for c in ends {
+                for d in ends {
+                    agrees(&[a, b, c, d]);
+                    agrees(&[a, b, c, d, b'a']);
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn it_agrees_on_changed_texts() {
     let text = "Žofia läuft 🎉 €uro — 日本語 and a lot of plain text that goes on for a while. ".repeat(5);
