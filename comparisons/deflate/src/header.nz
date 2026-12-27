@@ -1,0 +1,103 @@
+//! The start of a block that brings its own codes: the length of each code, compressed too.
+
+use Crate.Deflate.codes
+use Crate.Inflate.ORDER
+use Crate.Lengths.code_lengths
+use Crate.Writer.Writer
+
+struct Header
+  /// How many codes there are for symbols and for distances.
+  symbols: usize
+  distances: usize
+  runs: Vector<Run>
+  /// The lengths of the codes for the runs, and how many of them are written.
+  lengths: Vector<u8>
+  written: usize
+
+/// One length: it is a symbol from 0 to 15. 16 repeats the last one, and 17 and 18 stand for many 0.
+struct Run
+  symbol: usize
+  /// How often, less the fewest that is possible, and how many bits that takes.
+  more: usize
+  bits: u64
+
+impl Header
+  let new (symbols: &Vector<u8>) (distances: &Vector<u8>) : Self =
+    let used (lengths: &Vector<u8>) (fewest: usize) : usize =
+      let mut len = lengths.len
+
+      while len > fewest && lengths[len - 1] == 0
+        len -= 1
+
+      len
+
+    let (symbols, distances) = (&symbols[..used symbols 257], &distances[..used distances 1])
+    let mut all = symbols.clone
+    all.extend distances.iter
+    let runs = runs_of all
+    let mut counts: Vector<u32> = Vector.filled 19 0
+
+    for run in runs
+      counts[run.symbol] += 1
+
+    let lengths = code_lengths counts 7
+    let mut written = 19
+
+    while written > 4 && lengths[ORDER[written - 1]] == 0
+      written -= 1
+
+    Self { symbols: symbols.len, distances: distances.len, runs, lengths, written }
+
+  /// How many bits it takes.
+  let size &self : usize =
+    let mut size = 14 + 3 * self.written
+
+    for run in self.runs
+      size += usize.from self.lengths[run.symbol] + usize.from run.bits
+
+    size
+
+  let write &self (out: &mut Writer) =
+    out.put (self.symbols - 257) 5
+    out.put (self.distances - 1) 5
+    out.put (self.written - 4) 4
+
+    for symbol in ORDER[..self.written]
+      out.put (usize.from self.lengths[symbol]) 3
+
+    let codes = codes self.lengths
+
+    for run in self.runs
+      let code = codes[run.symbol]
+      out.put (usize.from (code >> 8)) (u64.from (code && 255))
+      out.put run.more run.bits
+
+let runs_of (lengths: &Vector<u8>) : Vector<Run> =
+  let mut runs = []
+  let mut at = 0
+
+  while at < lengths.len
+    let length = lengths[at]
+    let mut left = 1
+
+    while at + left < lengths.len && lengths[at + left] == length
+      left += 1
+
+    at += left
+
+    if length > 0 then
+      runs.push Run { symbol: usize.from length, more: 0, bits: 0 }
+      left -= 1
+
+    while left >= 3
+      let (symbol, fewest, most, bits) =
+        if length > 0 then (16, 3, 6, 2) else if left < 11 then (17, 3, 10, 3) else (18, 11, 138, 7)
+
+      let some = left.min most
+      runs.push Run { symbol, more: some - fewest, bits }
+      left -= some
+
+    for _ in 0..left
+      runs.push Run { symbol: usize.from length, more: 0, bits: 0 }
+
+  runs

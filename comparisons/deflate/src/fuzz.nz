@@ -1,28 +1,61 @@
-//! Decompresses many small files for `fuzz.py`. They are in one file. Before each there are its size
-//! in 4 bytes, and a byte that says if there is a format around the DEFLATE. It prints a line for
-//! each: the size and the CRC-32 of the result, or what is wrong.
+//! Decompresses or compresses many small files for `fuzz.py`. They are in one file. Before each there
+//! are its size in 4 bytes, and a byte that says what to do:
+//!
+//! ```text
+//! 0  decompress DEFLATE that has nothing around it
+//! 1  decompress
+//! 2  compress into gzip, fast
+//! 3  compress into gzip
+//! 4  compress into zlib, fast
+//! 5  compress into zlib
+//! ```
+//!
+//! For what it decompresses, it prints the size and the CRC-32 of the result, or what is wrong. What it
+//! compresses, it decompresses again to compare them. Then it prints the size, and puts all of them
+//! into the file `out`.
 
 mod Bits
 mod Checksum
 mod Codes
+mod Deflate
 mod Formats
+mod Header
 mod Inflate
+mod Lengths
+mod Matches
 mod Problem
+mod Writer
 
-let main (path: String) (limit: usize) =
+use Crate.Deflate.Level
+use Crate.Formats.{Format, compress, decompress}
+
+let main (path: String) (limit: usize) ~(out = "") =
   let all = try Fs.read_bytes path
+  let mut packed = []
   let mut start = 0
 
   while start < all.len
     let end = start + 5 + usize.from (u32.from_le_bytes all[start..start + 4])
     let input = &all[start + 5..end]
-    let result = if all[start + 4] == 0 then raw input limit else Formats.decompress input ~limit
 
-    match result with
-      | Ok out -> print "#{out.len} #{Checksum.crc32 out}"
-      | Err problem -> print "#{problem:?}"
+    match all[start + 4] with
+      | 0 -> show (raw input limit)
+      | 1 -> show (decompress input ~limit)
+      | way ->
+        let format = if way < 4 then Format.Gzip else Format.Zlib
+        let one = compress input format (if way % 2 == 0 then Level.Fast else Level.Normal)
+        assert decompress one == Ok input.clone
+        print one.len
+        packed.extend one
 
     start = end
+
+  if !out.is_empty then try Fs.write_bytes out packed
+
+let show (result: Result<Vector<u8>, Problem.Problem>) =
+  match result with
+    | Ok out -> print "#{out.len} #{Checksum.crc32 out}"
+    | Err problem -> print "#{problem:?}"
 
 /// DEFLATE that has to be all of the input.
 let raw (input: &Vector<u8>) (limit: usize) =

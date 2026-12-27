@@ -107,8 +107,8 @@ by byte, and races them.
 
 [find_files](find_files) finds files by their name, on all processors.
 
-[deflate](deflate) decompresses gzip and zlib files. `comparisons/deflate/race.py` races it against
-Go, Python and three libraries, with the files of the Silesia corpus.
+[deflate](deflate) compresses and decompresses gzip and zlib files. `comparisons/deflate/race.py`
+races it against Go, Python and three libraries, with the files of the Silesia corpus.
 
 [order_book](order_book) matches those who buy with those who sell, as an exchange does.
 `comparisons/order_book/race.py` puts 10 million messages through it in Nozomi, Rust and C++, checks

@@ -1,0 +1,234 @@
+//! Compresses into DEFLATE: finds matches, and gives what is used often a short code.
+
+use Crate.Codes.after
+use Crate.Header.Header
+use Crate.Inflate.{DISTANCE_STEPS, LENGTH_STEPS}
+use Crate.Lengths.code_lengths
+use Crate.Matches.{Effort, Seen, find_fast, find_well}
+use Crate.Writer.{Writer, store}
+
+/// How hard to look for matches.
+enum Level deriving Clone, Eq, Debug
+  | Fast
+  | Normal
+
+/// Compresses all of `input`, and puts it after `before`.
+let deflate (input: &Vector<u8>) (level: &Level) (before: Vector<u8>) : Vector<u8> =
+  let mut out = Writer.new before
+  let mut seen = Seen.new
+  let mut matches = []
+  let effort = Effort { places: 24, enough: 65 }
+  let mut start = 0
+
+  while true
+    let end =
+      match level with
+        | .Fast -> find_fast input start (&mut seen) (&mut matches)
+        | .Normal -> find_well input start (&mut seen) (&mut matches) effort
+
+    write_block input[start..end] matches (end == input.len) (&mut out)
+    start = end
+    break if end == input.len
+
+  out.to_byte
+  out.finish
+
+/// Writes a block in the way that takes the fewest bits.
+let write_block (input: &Vector<u8>) (matches: &Vector<u64>) (is_last: bool) (out: &mut Writer) =
+  let counts = count input matches
+  let own = Lengths { symbols: code_lengths counts.symbols 15, distances: code_lengths counts.distances 15 }
+  let header = Header.new own.symbols own.distances
+  let usual = Lengths.usual
+  let (own_size, usual_size) = (header.size + own.size counts, usual.size counts)
+  let size = own_size.min usual_size + counts.more
+
+  // Bytes that are kept as they are need 4 more, for how many there are.
+  if input.len * 8 + 32 <= size then return write_bytes input is_last (&mut out)
+
+  out.reserve (size / 8 + 1)
+  out.put (if is_last then 1 else 0) 1
+
+  if usual_size <= own_size then
+    out.put 1 2
+    write_codes input matches usual (&mut out)
+  else
+    out.put 2 2
+    header.write (&mut out)
+    write_codes input matches own (&mut out)
+
+/// Writes the bytes as they are, in as many blocks as that takes.
+let write_bytes (input: &Vector<u8>) (is_last: bool) (out: &mut Writer) =
+  let mut left = input.len
+
+  while left > 0
+    let len = left.min 0xffff
+    let start = input.len - left
+    left -= len
+    out.reserve 8
+    out.put (if is_last && left == 0 then 1 else 0) 3
+    out.to_byte
+    out.put len 16
+    out.put (len ^ 0xffff) 16
+    out.append input[start..start + len]
+
+/// How often each symbol of a block is used.
+struct Counts
+  symbols: Vector<u32>
+  distances: Vector<u32>
+
+impl Counts
+  /// The bits that come after the codes for lengths and distances.
+  let more &self : usize =
+    let mut bits: u32 = 0
+
+    for (count, (_, more)) in self.symbols[257..].zip LENGTH_STEPS
+      bits += count * more
+
+    for (count, (_, more)) in self.distances.zip DISTANCE_STEPS
+      bits += count * more
+
+    usize.from bits
+
+let count (input: &Vector<u8>) (matches: &Vector<u64>) : Counts =
+  let mut symbols: Vector<u32> = Vector.filled 286 0
+  let mut distances: Vector<u32> = Vector.filled 30 0
+  let mut lengths: Vector<u32> = Vector.filled 259 0
+  let mut at = 0
+
+  for one in matches
+    let (literals, length, distance) = parts one
+
+    for byte in input[at..at + literals]
+      symbols[usize.from byte] += 1
+
+    lengths[length] += 1
+    distances[distance_symbol distance] += 1
+    at += literals + length
+
+  for length in 3..259
+    symbols[length_symbol length] += lengths[length]
+
+  for byte in input[at..]
+    symbols[usize.from byte] += 1
+
+  // The end of the block.
+  symbols[256] = 1
+  Counts { symbols, distances }
+
+/// The bytes before a match, its length, and its distance minus 1.
+let parts (one: u64) : (usize, usize, usize) =
+  (usize.from (one >> 32), usize.from (one >> 16 && 0xffff), usize.from (one && 0xffff))
+
+/// The symbol for a length.
+let length_symbol (length: usize) : usize =
+  let more = length - 3
+  return 257 + more if more < 8
+  return 285 if length == 258
+  let bits = extra_bits more 3
+  257 + 4 * (bits + 1) + (more >> bits && 3)
+
+/// The symbol for a distance minus 1.
+let distance_symbol (distance: usize) : usize =
+  return distance if distance < 4
+  let bits = extra_bits distance 2
+  2 * (bits + 1) + (distance >> bits && 1)
+
+/// How many bits a number has after its first `known` ones.
+let extra_bits (number: usize) (known: usize) : usize = 64 - usize.from number.leading_zeros - known
+
+/// How long the codes of a block are.
+struct Lengths
+  symbols: Vector<u8>
+  distances: Vector<u8>
+
+impl Lengths
+  /// The codes for blocks that bring none.
+  let usual () =
+    let length (symbol: u32) : u8 =
+      if symbol < 144 then 8 else if symbol < 256 then 9 else if symbol < 280 then 7 else 8
+
+    Self { symbols: (0..288).map length, distances: Vector.filled 30 5 }
+
+  /// How many bits all codes of a block take.
+  let size &self (counts: &Counts) : usize =
+    let size (counts: &Vector<u32>) (lengths: &Vector<u8>) : usize =
+      let mut bits: u32 = 0
+
+      for (count, length) in counts.zip lengths
+        bits += count * u32.from length
+
+      usize.from bits
+
+    size counts.symbols self.symbols + size counts.distances self.distances
+
+/// The codes for symbols with these lengths, each with its length in the lowest 8 bits.
+let codes (lengths: &Vector<u8>) : Vector<u32> =
+  let mut codes: Vector<u32> = Vector.filled lengths.len 0
+  let mut code: usize = 0
+
+  for length in 1..16
+    for (symbol, one) in lengths.enumerate
+      if one == length then
+        codes[symbol] = u32.truncate_from code << 8 || u32.from length
+        code = after code (u32.from length)
+
+  codes
+
+/// Writes all that is in a block. `out` has room for it.
+///
+/// The bits that aren't written yet are in variables of its own, as in `Inflate.block`.
+let write_codes (input: &Vector<u8>) (matches: &Vector<u64>) (lengths: &Lengths) (out: &mut Writer) =
+  let (symbols, distances) = (codes lengths.symbols, codes lengths.distances)
+  // For each length its code and the bits after it, as one code.
+  let mut whole: Vector<u32> = Vector.filled 259 0
+
+  for length in 3..259
+    let symbol = length_symbol length
+    let (shortest, more) = LENGTH_STEPS[symbol - 257]
+    let code = symbols[symbol]
+    let bits = code >> 8 || (u32.truncate_from length - shortest) << (code && 255)
+    whole[length] = bits << 8 || (code && 255) + more
+
+  let mut bytes = replace (&mut out.bytes) []
+  let (mut len, mut bits, mut count) = (out.len, out.bits, out.count)
+  let mut at = 0
+
+  for one in matches
+    let (literals, length, distance) = parts one
+
+    for byte in input[at..at + literals]
+      let code = symbols[usize.from byte]
+      bits = bits || u64.from (code >> 8) *% (1 << count)
+      count += u64.from (code && 255)
+      store (&mut bytes) len bits
+      len += usize.from (count >> 3)
+      bits = bits >> (count && 56)
+      count = count && 7
+
+    let code = whole[length]
+    bits = bits || u64.from (code >> 8) *% (1 << count)
+    count += u64.from (code && 255)
+    let symbol = distance_symbol distance
+    let code = distances[symbol]
+    let (shortest, more) = DISTANCE_STEPS[symbol]
+    bits = bits || u64.from (code >> 8) *% (1 << count)
+    count += u64.from (code && 255)
+    bits = bits || u64.from (distance + 1 - usize.from shortest) *% (1 << count)
+    count += u64.from more
+    store (&mut bytes) len bits
+    len += usize.from (count >> 3)
+    bits = bits >> (count && 56)
+    count = count && 7
+    at += literals + length
+
+  out.bytes = bytes
+  out.len = len
+  out.bits = bits
+  out.count = count
+
+  for byte in input[at..]
+    let code = symbols[usize.from byte]
+    out.put (usize.from (code >> 8)) (u64.from (code && 255))
+
+  let end = symbols[256]
+  out.put (usize.from (end >> 8)) (u64.from (end && 255))

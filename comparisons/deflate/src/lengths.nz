@@ -1,0 +1,73 @@
+//! Finds the best length for the code of each symbol, from how often it is used.
+
+/// The lengths of a Huffman code, at most `most` bits long. A symbol that isn't used has 0. There
+/// are always two codes or more, because some programs can't read a block with fewer.
+let code_lengths (counts: &Vector<u32>) (most: usize) : Vector<u8> =
+  let mut lengths: Vector<u8> = Vector.filled counts.len 0
+  // How often a symbol is used, and which one it is, in one number: that is quick to sort.
+  let mut symbols: Vector<u64> = []
+
+  for (symbol, count) in counts.enumerate
+    if count > 0 then symbols.push (u64.from count << 16 || u64.from symbol)
+
+  if symbols.len < 2 then
+    let only = symbols.first.map (fun one -> usize.from (one && 0xffff)) |> .unwrap_or 0
+    lengths[only] = 1
+    lengths[if only == 0 then 1 else 0] = 1
+    return lengths
+
+  symbols.sort
+  let mut per_length = depths symbols most
+  let mut length = most
+
+  // The least used symbols get the longest codes.
+  for symbol in symbols
+    while per_length[length] == 0
+      length -= 1
+
+    per_length[length] -= 1
+    lengths[usize.from (symbol && 0xffff)] = u8.truncate_from length
+
+  lengths
+
+/// How many symbols get each length. The two parts of a tree that are used least become one part, until
+/// only one is left. Such a part comes out as often used as the last one or more often, so
+/// a list of them is always sorted, and the next one is at the start of one of the two lists.
+let depths (symbols: &Vector<u64>) (most: usize) : Vector<usize> =
+  let last = symbols.len - 1
+  // For each part: how often it is used, and later which one it became a part of.
+  let mut parts: Vector<u64> = Vector.filled last 0
+  let mut above: Vector<usize> = Vector.filled last 0
+  let (mut leaf, mut part): (usize, usize) = (0, 0)
+
+  for new in 0..last
+    let mut used = 0
+
+    for _ in 0..2
+      if part >= new || leaf <= last && symbols[leaf] >> 16 <= parts[part] then
+        used += symbols[leaf] >> 16
+        leaf += 1
+      else
+        used += parts[part]
+        above[part] = new
+        part += 1
+
+    parts[new] = used
+
+  // From the root down: a part at some depth has two others, or symbols, one deeper.
+  let mut counts: Vector<usize> = Vector.filled (most + 1) 0
+  let mut depth: Vector<usize> = Vector.filled last 0
+  counts[1] = 2
+
+  for i in (0..last - 1).reversed
+    depth[i] = depth[above[i]] + 1
+    // It takes the place of a symbol. If it is too deep, a symbol further up goes down instead.
+    let mut place = depth[i].min (most - 1)
+
+    while counts[place] == 0
+      place -= 1
+
+    counts[place] -= 1
+    counts[place + 1] += 2
+
+  counts

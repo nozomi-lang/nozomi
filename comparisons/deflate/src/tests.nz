@@ -1,8 +1,10 @@
 //! What is right, what is wrong, and what is damaged.
 
 use Crate.Checksum
-use Crate.Formats.decompress
+use Crate.Deflate.{Level, deflate}
+use Crate.Formats.{Format, compress, decompress}
 use Crate.Inflate.inflate
+use Crate.Lengths.code_lengths
 use Crate.Problem.Problem
 
 /// Decompresses DEFLATE that has nothing around it.
@@ -108,3 +110,64 @@ let damaged_ones_give_an_error () =
 
   assert wrong > 40
   Ok ()
+
+/// Bytes that no one can compress.
+let noise (len: usize) : Vector<u8> =
+  let mut random: u64 = 137
+  let mut out = []
+
+  while out.len < len
+    random = random ^ random *% (1 << 13)
+    random = random ^ random >> 7
+    random = random ^ random *% (1 << 17)
+    out.push (u8.truncate_from (random >> 24))
+
+  out
+
+/// Compresses in every way, and checks that the same comes out again.
+let comes_back (input: &Vector<u8>) =
+  for level in [Level.Fast, Level.Normal]
+    let packed = compress input Format.Gzip level
+    // Bytes that are kept as they are take 5 more for every 65535 of them.
+    assert packed.len <= input.len + 5 * (input.len / 65535 + 1) + 18
+    assert decompress packed == Ok input.clone
+    assert decompress (compress input Format.Zlib level) == Ok input.clone
+
+#[test]
+let small_ones_come_back () =
+  for len in 0..20
+    comes_back (noise len)
+    comes_back (Vector.filled len 7)
+
+  comes_back "hello hello hello hello\n".bytes
+  comes_back (Fs.read_bytes "src/tests.nz" |> .unwrap)
+
+/// A match has at most 258 bytes. `comparisons.rs` goes on with larger limits, in a built program.
+#[test]
+let sizes_around_a_limit_come_back () =
+  for len in [257, 258, 259, 260]
+    comes_back (noise len)
+    comes_back (Vector.filled len 0)
+
+#[test]
+let each_kind_of_block_is_used () =
+  let kind (input: &Vector<u8>) = (deflate input Level.Normal [])[0] >> 1 && 3
+  assert kind (noise 1000) == 0
+  assert kind "hello hello hello".bytes == 1
+  assert kind (Fs.read_bytes "src/tests.nz" |> .unwrap) == 2
+
+#[test]
+let codes_have_a_most_length () =
+  // With these, each code would be one bit longer than the one before.
+  let mut counts: Vector<u32> = [1, 1]
+
+  for i in 2..25
+    counts.push (counts[i - 1] + counts[i - 2])
+
+  for most in [7, 15]
+    let lengths = code_lengths counts most
+    // Codes that use up all there is: the parts of 1 that they take are 1 together.
+    let parts = lengths.iter.map (fun length -> 1 << (15 - u32.from length)) |> .sum
+    assert parts == 1 << 15
+    assert lengths.all (fun length -> length >= 1 && u32.from length <= 15)
+    assert lengths[0] >= lengths[24]

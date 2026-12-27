@@ -1,6 +1,7 @@
 //! The formats around DEFLATE: a start that says what it is, and a checksum at the end.
 
 use Crate.Checksum
+use Crate.Deflate.{Level, deflate}
 use Crate.Inflate
 use Crate.Problem.Problem
 
@@ -44,6 +45,27 @@ let gzip (input: &Vector<u8>) ~(limit = usize.MAX) : Result<Vector<u8>, Problem>
     start = end + 8
     // Some tools fill up the last part of a file with zeros.
     return Ok out if input[start..].all fun byte -> byte == 0
+
+/// What is around the DEFLATE.
+enum Format
+  | Gzip
+  | Zlib
+
+let compress (input: &Vector<u8>) (format: Format) (level: &Level) : Vector<u8> =
+  let is_fast = level == Level.Fast
+
+  match format with
+    | .Gzip ->
+      // No name and no time. The last two say how hard it looked, and that the system isn't known.
+      let mut out = deflate input level [0x1f, 0x8b, 8, 0, 0, 0, 0, 0, if is_fast then 4 else 0, 255]
+      out.extend (Checksum.crc32 input).to_le_bytes
+      // Of a size of 4 GB or more, only the lowest 32 bits have a place here.
+      out.extend (u32.truncate_from input.len).to_le_bytes
+      out
+    | .Zlib ->
+      let mut out = deflate input level [0x78, if is_fast then 0x01 else 0x9c]
+      out.extend (Checksum.adler32 input).to_be_bytes
+      out
 
 /// How long the start of a part is.
 let header (part: &Vector<u8>) : Result<usize, Problem> =

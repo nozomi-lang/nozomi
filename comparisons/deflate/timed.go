@@ -21,24 +21,46 @@ func decompress(input []byte) ([]byte, error) {
 	return out.Bytes(), err
 }
 
+func compress(input []byte, level int) ([]byte, error) {
+	var out bytes.Buffer
+	writer, err := gzip.NewWriterLevel(&out, level)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = writer.Write(input); err != nil {
+		return nil, err
+	}
+	err = writer.Close()
+	return out.Bytes(), err
+}
+
 func main() {
 	input, err := os.ReadFile(os.Args[1])
 	if err != nil {
 		panic(err)
 	}
 	rounds, _ := strconv.Atoi(os.Args[2])
+	level, _ := strconv.Atoi(os.Args[3])
 	var times []time.Duration
-	var result string
+	var out []byte
 	for range rounds {
 		start := time.Now()
-		out, err := decompress(input)
+		if level > 0 {
+			out, err = compress(input, level)
+		} else {
+			out, err = decompress(input)
+		}
 		if err != nil {
 			panic(err)
 		}
 		times = append(times, time.Since(start))
-		result = fmt.Sprintln(len(out), crc32.ChecksumIEEE(out))
 	}
-	fmt.Print(result)
+	if level > 0 {
+		if err := os.WriteFile(os.Args[4], out, 0o644); err != nil {
+			panic(err)
+		}
+	}
+	fmt.Println(len(out), crc32.ChecksumIEEE(out))
 	for _, took := range times {
 		fmt.Println(took.Nanoseconds())
 	}

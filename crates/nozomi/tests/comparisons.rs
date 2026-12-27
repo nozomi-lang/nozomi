@@ -231,7 +231,8 @@ fn markdown_takes_linear_time() {
 }
 
 /// Its own tests run interpreted. Here a file with all kinds of blocks comes out the same, and then
-/// thousands of files that were made from it, each with a few wrong bits or cut off.
+/// thousands of files that were made from it, each with a few wrong bits or cut off. Last it
+/// compresses, and `gzip` reads that.
 #[test]
 fn deflate_is_right_and_survives_damaged_files() {
     let nozomi = env!("CARGO_BIN_EXE_nozomi");
@@ -300,6 +301,68 @@ fn deflate_is_right_and_survives_damaged_files() {
     assert!(wrong.len() > 4000, "{}", wrong.len());
     // Those with a change that doesn't matter, such as one in the name of the file.
     right.iter().for_each(|line| assert_eq!(*line, "11682 499841066"));
+
+    // Around the most bytes of a block that is kept as it is, and how far back a match can start.
+    let mut noise = |len: usize| (0..len).map(|_| next(256) as u8).collect::<Vec<_>>();
+    let start_and_end = noise(100);
+    let mut cases = vec![];
+
+    for len in (65520..65560).chain([32768, 66000, 131070, 131071]) {
+        cases.push(noise(len));
+        cases.push(vec![7; len]);
+    }
+
+    for between in 32660..32680 {
+        cases.push([&start_and_end[..], &noise(between), &start_and_end].concat());
+    }
+
+    // Bytes that get rarer and rarer, so that the best code for the last ones would be too long.
+    let mut rare: Vec<u8> = noise(38000).iter().map(|byte| byte % 128).collect();
+    let counts = [144, 89, 55, 34, 21, 13, 8, 5, 3, 2, 1];
+    let places = (128..).zip(counts).flat_map(|(byte, count)| std::iter::repeat_n(byte, count));
+    places.enumerate().for_each(|(i, byte)| rare[i * 100] = byte);
+    cases.push(rare);
+
+    let mut all = vec![];
+
+    for (case, way) in cases.iter().flat_map(|case| (2..6).map(move |way| (case, way))) {
+        all.extend((case.len() as u32).to_le_bytes());
+        all.push(way);
+        all.extend(case);
+    }
+
+    // The program itself checks that the same comes out again.
+    std::fs::write(&files, all).unwrap();
+    let printed = String::from_utf8(start(&fuzz, &[&files, "200000"])).unwrap();
+    std::fs::remove_file(&files).unwrap();
+    assert_eq!(printed.lines().count(), 4 * cases.len());
+
+    for (i, size) in printed.lines().enumerate() {
+        let len = cases[i / 4].len();
+        assert!(size.parse::<usize>().unwrap() <= len + 5 * (len / 65535 + 1) + 18, "case {i}: {size}");
+    }
+
+    let packed = made("packed.gz");
+
+    // The program itself has all that a block can be made of.
+    for (input, size) in [("src/inflate.nz", 3), ("samples/kinds.gz", 1), (&fuzz, 2)] {
+        let good = std::fs::read(folder.join(input)).unwrap();
+
+        for way in ["--gzip", "--fast", "--zlib"] {
+            start(&main, &[input, way, "--out", &packed]);
+            let len = std::fs::metadata(&packed).unwrap().len() as usize;
+            assert!(len <= good.len() / size + 100, "{input} {way}: {len} bytes");
+            assert!(start(&main, &[&packed]) == good, "{input} {way}");
+
+            if input != fuzz {
+                assert!(start(nozomi, &["run", "src/main.nz", input, way]) == std::fs::read(&packed).unwrap());
+            }
+
+            if way != "--zlib" && !cfg!(windows) {
+                assert!(start("gzip", &["-dc", &packed]) == good, "{input} {way}");
+            }
+        }
+    }
 }
 
 /// Interpreted, built and in Rust, it makes the same trades. Once a day has gone through the book,

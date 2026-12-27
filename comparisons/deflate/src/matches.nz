@@ -1,0 +1,207 @@
+//! Finds places where the same bytes came before.
+//!
+//! What it finds is a list of matches. Each has these in one number:
+//!
+//! ```text
+//! 0 to 14    how far back it starts, minus 1
+//! 16 to 24   how long it is
+//! 32 to 63   how many bytes come before it that are in no match
+//! ```
+
+/// The longest match, and how far back one can start.
+const LONGEST: usize = 258
+const FARTHEST: u32 = 32768
+
+/// A block has about this many bytes and matches at most, so that its codes fit what is in it. So many
+/// bytes also have a place in one block if they are kept as they are.
+const BYTES: usize = 0xffff
+const MATCHES: usize = 1 << 13
+
+const HEADS: usize = 1 << 15
+
+/// Places that have been seen. Only the lowest 32 bits of each are kept. Whether the bytes there are the
+/// same is always checked, so an old or wrong one does no harm.
+struct Seen
+  /// The last place with some hash of 4 bytes.
+  heads: Vector<u32>
+  /// The last one with some hash of 3 bytes.
+  short: Vector<u32>
+  /// The one before each place with the same hash of 4 bytes.
+  before: Vector<u32>
+  /// For `find_fast`: the last two places with some hash, in one number. The last one is in the
+  /// lowest 32 bits.
+  recent: Vector<u64>
+
+impl Seen
+  let new () =
+    let none: Vector<u32> = Vector.filled HEADS 0
+    Self { heads: none.clone, short: none.clone, before: none, recent: Vector.filled HEADS 0 }
+
+let match_of (literals: usize) (length: usize) (distance: usize) : u64 =
+  u64.from literals << 32 || u64.from length << 16 || u64.from (distance - 1)
+
+let four (input: &Vector<u8>) (at: usize) : u32 = u32.from_le_bytes input[at..at + 4]
+
+let hash_of (bytes: u32) : usize = usize.from ((bytes *% 0x1e35a7bd) >> 17)
+
+/// How many bytes are the same from two places on. `length` of them are known to be.
+let same_length (input: &Vector<u8>) (at: usize) (earlier: usize) (length: usize) : usize =
+  let most = LONGEST.min (input.len - at)
+  let mut length = length
+
+  while length + 8 <= most
+    let first = u64.from_le_bytes input[at + length..at + length + 8]
+    let second = u64.from_le_bytes input[earlier + length..earlier + length + 8]
+    let other = first ^ second
+    return length + usize.from (other.trailing_zeros / 8) if other != 0
+    length += 8
+
+  while length < most && input[at + length] == input[earlier + length]
+    length += 1
+
+  length
+
+/// Looks at the last two places with the same hash, and takes the longer match. This gives the end of
+/// the block.
+let find_fast (input: &Vector<u8>) (start: usize) (seen: &mut Seen) (matches: &mut Vector<u64>) : usize =
+  let end = input.len.min (start + BYTES)
+  let (mut at, mut literals) = (start, start)
+  matches.clear
+
+  while at < end && matches.len < MATCHES
+    return input.len if at + 8 > input.len
+    let bytes = four input at
+    let places = see (&mut seen.recent) bytes at
+    let near = distance_to input at bytes (u32.truncate_from places)
+    let far = distance_to input at bytes (u32.truncate_from (places >> 32))
+
+    if near + far == 0 then
+      // The longer there is nothing, the larger the steps.
+      at = end.min (at + 1 + (at - literals) / 64)
+      continue
+
+    let mut length = if near > 0 then same_length input at (at - near) 4 else 0
+    let mut best = near
+
+    if far > 0 then
+      let new = same_length input at (at - far) 4
+
+      if new > length then
+        length = new
+        best = far
+
+    matches.push (match_of (at - literals) length best)
+
+    for place in at + 1..(at + length).min (input.len - 7)
+      _ = see (&mut seen.recent) (four input place) place
+
+    at += length
+    literals = at
+
+  at
+
+/// How far back a place is, or 0 if it is too far or has other bytes. For a place that is too far,
+/// this compares the bytes with themselves, because a processor can't guess well which ones are.
+let distance_to (input: &Vector<u8>) (at: usize) (bytes: u32) (place: u32) : usize =
+  let distance = u32.truncate_from at -% place
+  let back = if distance <= FARTHEST then usize.from distance else 0
+  if four input (at - back) == bytes then back else 0
+
+/// Puts a place into the list, and gives the two that were there.
+let see (recent: &mut Vector<u64>) (bytes: u32) (at: usize) : u64 =
+  let hash = hash_of bytes
+  let places = recent[hash]
+  recent[hash] = places *% (1 << 32) || u64.from at && 0xffff_ffff
+  places
+
+/// How hard to look.
+struct Effort
+  /// How many places to look at.
+  places: usize
+  /// A match of this length is good enough.
+  enough: usize
+
+/// Looks at many places, and takes a match only if the next byte has no better one.
+let find_well (input: &Vector<u8>) (start: usize) (seen: &mut Seen) (matches: &mut Vector<u64>) (effort: &Effort) : usize =
+  let end = input.len.min (start + BYTES)
+  let (mut at, mut literals) = (start, start)
+  matches.clear
+
+  while at < end && matches.len < MATCHES
+    return input.len if at + 8 > input.len
+    let (mut length, mut distance) = longest input at (&mut seen) 2 effort.places effort.enough
+
+    if length < 3 || length == 3 && distance > 4096 then
+      at += 1
+      continue
+
+    let mut known = at + 1
+
+    while length < effort.enough && at + 9 <= input.len
+      let (next, farther) = longest input (at + 1) (&mut seen) (length - 1) (effort.places / 2) effort.enough
+      known = at + 2
+      // One more byte is worth it, but not if that takes many more bits for the distance.
+      break if next < length || 4 * next + bits_of distance <= 4 * length + bits_of farther + 2
+      at += 1
+      length = next
+      distance = farther
+
+    matches.push (match_of (at - literals) length distance)
+    at += length
+    literals = at
+
+    for place in known..at.min (input.len - 7)
+      _ = remember input place (&mut seen)
+
+  at
+
+let bits_of (number: usize) = 64 - usize.from number.leading_zeros
+
+/// Puts a place into the lists, and gives the ones that were there: with the same 3 bytes and 4 bytes.
+let remember (input: &Vector<u8>) (at: usize) (seen: &mut Seen) : (u32, u32) =
+  let bytes = four input at
+  let (hash, short_hash) = (hash_of bytes, hash_of (bytes *% 256))
+  let place = u32.truncate_from at
+  let (short, last) = (seen.short[short_hash], seen.heads[hash])
+  seen.short[short_hash] = place
+  seen.heads[hash] = place
+  seen.before[at % HEADS] = last
+  (short, last)
+
+/// The longest match for a place that is longer than `length`, or that length and any distance.
+let longest (input: &Vector<u8>) (at: usize) (seen: &mut Seen) (length: usize) (places: usize) (enough: usize) : (usize, usize) =
+  let (short, mut last) = remember input at (&mut seen)
+  let bytes = four input at
+  let place = u32.truncate_from at
+  let most = LONGEST.min (input.len - at)
+  let (mut length, mut best) = (length, 1)
+  let distance = place -% short
+
+  if length < 3 && distance -% 1 < FARTHEST && (four input (at - usize.from distance) ^ bytes) *% 256 == 0 then
+    length = 3
+    best = usize.from distance
+
+  let enough = enough.min most
+  return (length, best) if length >= enough
+  // The last 4 bytes of a match that would be longer. They differ most often, so they come first.
+  let mut end = length.max 3 - 3
+  let mut last_bytes = four input (at + end)
+
+  for _ in 0..places
+    let distance = place -% last
+    break if distance -% 1 >= FARTHEST
+    let earlier = at - usize.from distance
+
+    if four input (earlier + end) == last_bytes && four input earlier == bytes then
+      let new = same_length input at earlier 4
+
+      if new > length then
+        length = new
+        best = usize.from distance
+        break if length >= enough
+        end = length - 3
+        last_bytes = four input (at + end)
+
+    last = seen.before[earlier % HEADS]
+
+  (length, best)

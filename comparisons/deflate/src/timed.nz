@@ -1,25 +1,39 @@
-//! Decompresses a gzip file many times, for `race.py`. It prints the size and the CRC-32 of the
-//! result, and then how many nanoseconds each time took.
+//! Decompresses a gzip file many times for `race.py`, or compresses a file, if the level isn't 0.
+//! Then it also writes the result to `out`. It prints the size and the CRC-32 of the result, and how
+//! many nanoseconds each time took.
 
 mod Bits
 mod Checksum
 mod Codes
+mod Deflate
 mod Formats
+mod Header
 mod Inflate
+mod Lengths
+mod Matches
 mod Problem
+mod Writer
 
-let main (path: String) (rounds: usize) =
+let main (path: String) (rounds: usize) (level: u32) (out: String) =
   let input = try Fs.read_bytes path
   let mut times = []
-  let mut result = ""
+  let mut result = []
 
   for _ in 0..rounds
+    // The next round can have the memory of the last one.
+    result = []
     let start = Time.now
-    let out = try Formats.decompress input
-    times.push start.elapsed.as_nanos
-    result = "#{out.len} #{Checksum.crc32 out}"
 
-  print result
+    result =
+      match level with
+        | 0 -> try Formats.decompress input
+        | 1 -> Formats.compress input Formats.Format.Gzip Deflate.Level.Fast
+        | _ -> Formats.compress input Formats.Format.Gzip Deflate.Level.Normal
+
+    times.push start.elapsed.as_nanos
+
+  if level > 0 then try Fs.write_bytes out result
+  print "#{result.len} #{Checksum.crc32 result}"
 
   for time in times
     print time

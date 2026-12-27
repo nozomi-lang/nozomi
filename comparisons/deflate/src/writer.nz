@@ -1,0 +1,55 @@
+//! Writes bits into bytes, the lowest bit of each byte first.
+
+struct Writer
+  /// It is larger than what was written, so that there is room.
+  bytes: Vector<u8>
+  /// How many bytes are written.
+  len: usize
+  /// The bits that aren't written yet, and how many they are.
+  bits: u64
+  count: u64
+
+impl Writer
+  /// Goes on after the bytes that are there.
+  let new (bytes: Vector<u8>) =
+    let len = bytes.len
+    Self { bytes, len, bits: 0, count: 0 }
+
+  /// Makes room for so many bytes, and for what `store` writes after its end.
+  let reserve &mut self (more: usize) =
+    let needed = self.len + more + 16
+    if needed > self.bytes.len then self.bytes.extend ((self.bytes.len..needed).map fun _ -> 0)
+
+  /// Writes up to 32 bits.
+  let put &mut self (bits: usize) (count: u64) =
+    self.bits = self.bits || u64.from bits << self.count
+    self.count += count
+    store (&mut self.bytes) self.len self.bits
+    let done = self.count / 8
+    self.len += usize.from done
+    self.bits = self.bits >> (8 * done)
+    self.count -= 8 * done
+
+  /// Goes to the start of the next byte.
+  let to_byte &mut self =
+    if self.count > 0 then self.put 0 (8 - self.count)
+
+  /// Writes whole bytes, after `to_byte`.
+  let append &mut self (bytes: &Vector<u8>) =
+    self.reserve bytes.len
+
+    for (i, byte) in bytes.enumerate
+      self.bytes[self.len + i] = byte
+
+    self.len += bytes.len
+
+  let finish self : Vector<u8> =
+    let mut bytes = self.bytes
+    bytes.truncate self.len
+    bytes
+
+/// Writes a number as 8 bytes.
+let store (bytes: &mut Vector<u8>) (at: usize) (number: u64) =
+  if at + 8 <= bytes.len then
+    for i in 0..8
+      bytes[at + i] = u8.truncate_from (number >> u64.from (8 * i))

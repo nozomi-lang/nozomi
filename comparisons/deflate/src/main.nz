@@ -1,20 +1,44 @@
-//! Decompresses a file, as `gunzip` does.
+//! Compresses and decompresses a file, as `gzip` and `gunzip` do.
 
 mod Bits
 mod Checksum
 mod Codes
+mod Deflate
 mod Formats
+mod Header
 mod Inflate
+mod Lengths
+mod Matches
 mod Problem
 mod Tests
+mod Writer
 
-/// Decompresses a file that was made with gzip or zlib.
+use Crate.Deflate.Level
+use Crate.Formats.{Format, compress, decompress}
+
+/// Decompresses a file of gzip or zlib, or compresses one.
 let main
   /// The file.
   (path: String)
   /// Where the result goes. Without it, the program prints it.
   ~(out = "")
-  /// The most bytes that the result may have.
-  ~(limit: usize = usize.MAX) =
-    let result = try Formats.decompress (try Fs.read_bytes path) ~limit
+  /// The most bytes that a decompressed file may have.
+  ~(limit: usize = usize.MAX)
+  /// Compress, into the format of gzip.
+  ~(gzip = false)
+  /// Compress faster, into a larger file.
+  ~(fast = false)
+  /// Compress into the format of zlib.
+  ~(zlib = false) =
+    let input = try Fs.read_bytes path
+    let level = if fast then Level.Fast else Level.Normal
+
+    let result =
+      if zlib then
+        compress input Format.Zlib level
+      else if gzip || fast then
+        compress input Format.Gzip level
+      else
+        try decompress input ~limit
+
     if out.is_empty then Io.write_bytes result else try Fs.write_bytes out result
