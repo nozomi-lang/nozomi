@@ -747,6 +747,11 @@ impl std::ops::Deref for String {
     fn deref(&self) -> &str { unsafe { std::str::from_utf8_unchecked(&self.f_utf8) } }
 }
 impl Default for String { fn default() -> Self { String::new() } }
+impl PartialEq for String {
+    #[inline]
+    fn eq(&self, o: &Self) -> bool { same_bytes(self.as_bytes(), o.as_bytes()) }
+}
+impl Eq for String {}
 /// `Folded` counts the length in, so nothing has to mark the end.
 impl Hash for String { fn hash<H: std::hash::Hasher>(&self, h: &mut H) { h.write(self.as_bytes()) } }
 
@@ -1607,6 +1612,35 @@ pub fn hash<K: Hash>(key: &K, seed: u64) -> u64 {
 /// The 8 bytes from `at` on, the first one in the lowest place.
 pub fn eight_bytes(bytes: &[u8], at: usize) -> u64 { u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap()) }
 pub fn trailing_zeros(x: u64) -> u32 { x.trailing_zeros() }
+/// Fewer than eight bytes as a number. For so few, a call of `memcpy` takes longer than the
+/// rest of a hash.
+#[inline(always)]
+fn few_bytes(bytes: &[u8]) -> u64 {
+    let n = bytes.len();
+    let four = |bytes: &[u8; 4]| u32::from_le_bytes(*bytes) as u64;
+
+    match (bytes.first_chunk(), bytes.last_chunk()) {
+        (Some(first), Some(last)) => four(first) | four(last) << ((n - 4) * 8),
+        _ if n == 0 => 0,
+        // All three are there also if there are only one or two.
+        _ => bytes[0] as u64 | (bytes[n / 2] as u64) << (n / 2 * 8) | (bytes[n - 1] as u64) << ((n - 1) * 8),
+    }
+}
+/// Are the bytes the same? Up to 16 are compared without a call of `memcmp`.
+#[inline(always)]
+fn same_bytes(a: &[u8], b: &[u8]) -> bool {
+    let n = a.len();
+
+    match n {
+        _ if n != b.len() => false,
+        0..8 => few_bytes(a) == few_bytes(b),
+        8..=16 => {
+            let differs = |at| eight_bytes(a, at) ^ eight_bytes(b, at);
+            differs(0) | differs(n - 8) == 0
+        }
+        _ => a == b,
+    }
+}
 struct Folded(u64);
 impl Folded {
     #[inline(always)]
@@ -1628,9 +1662,7 @@ impl std::hash::Hasher for Folded {
         let mixed = self.0.rotate_left(32) ^ 0x9E37_79B9_7F4A_7C15 ^ n as u64;
 
         if n < 8 {
-            let mut all = [0; 8];
-            all[..n].copy_from_slice(bytes);
-            return self.words(u64::from_le_bytes(all), mixed);
+            return self.words(few_bytes(bytes), mixed);
         }
 
         let last = n.saturating_sub(16);

@@ -1,0 +1,20 @@
+//! Texts of every short length, and what a Map with them as keys finds.
+
+let main () =
+  let all = "The quick brown fox jumps over a lazy dog, twice."
+  let mut found: Map<String, usize> = Map.new
+
+  for size in 0..all.len + 1
+    let start = all.get (0..size) |> .unwrap
+    _ = found.insert start.clone size
+
+    // One other byte at each place.
+    for place in 0..size
+      let other = "#{all.get (0..place) |> .unwrap}~#{all.get (place + 1..size) |> .unwrap}"
+      if other == start || found.contains_key other then print "#{other} isn't #{start}"
+
+    let longer = "#{start}!"
+    if longer == start || longer.len != size + 1 then print "#{longer} isn't #{start}"
+    if found.get start != Some size then print "#{start} is missing"
+
+  print "#{found.len} #{"" == ""} #{"a" != "b"}"

@@ -670,6 +670,7 @@ impl<'a> Printer<'a> {
             put!(self, "unsafe impl Send for {here} {{}}\nunsafe impl Sync for {here} {{}}\n");
         }
 
+        let is_string = source == crate::link::CORE_STRING;
         let source = crate::link::short_name(source);
         let params = generics(&t.ty);
         let holds = self.program.holds(&t.ty);
@@ -729,7 +730,8 @@ impl<'a> Printer<'a> {
         }
 
         for (tr, rust) in [("Eq", "PartialEq"), ("Ord", "PartialOrd"), ("Hash", "Hash")] {
-            if t.deriving.iter().any(|d| d == tr) {
+            // The runtime has a faster `==` for a String.
+            if t.deriving.iter().any(|d| d == tr) && !(is_string && tr == "Eq") {
                 derives.push(rust);
 
                 if tr != "Hash" {
