@@ -1,0 +1,13 @@
+struct Cards
+  count: u32
+
+impl Cards
+  let split &self (f: u32 -> u32) = f self.count
+
+let main () =
+  let text = "a, b"
+  print (text.split (fun c -> c == ',')).len
+  print (text.split (fun c -> !c.is_alphanumeric)).len
+  print (text.split .is_whitespace).len
+  // A `split` of the program's own takes what it says.
+  print (Cards { count: 2 }.split (fun n -> n + 1))

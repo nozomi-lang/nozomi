@@ -38,6 +38,9 @@ impl String
   val lines : &self -> Vector<String>
   /// The parts between a separator, also empty ones: `"a,,b".split ","` has three.
   val split : &self -> &String -> Vector<String>
+  /// The parts between the characters that pass a test, also empty ones:
+  /// `text.split_where (fun c -> !c.is_alphanumeric)`.
+  val split_where : &self -> (char -> bool) -> Vector<String>
   /// What is before and after the first separator, or `None` if there is none.
   val split_once : &self -> &String -> (String, String)?
 

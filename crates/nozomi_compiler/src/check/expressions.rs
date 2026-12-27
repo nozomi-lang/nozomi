@@ -149,7 +149,12 @@ impl<'a> Checker<'a> {
                 }
 
                 let is_called = self.called_already(f, &ft, args, span);
+                let cuts_where = self.cuts_where(f, &ft, &argv);
                 let t = self.call(if is_called { &Ty::Error } else { &ft }, argv, span);
+
+                if let Some(e) = self.errors.last_mut().filter(|e| Some(&e.span) == cuts_where.as_ref()) {
+                    e.help = Some("`split_where` cuts at the characters that pass a test".into());
+                }
 
                 if let (ExprKind::Field(_, name), [given]) = (&f.kind, args.as_slice()) {
                     if matches!(name.as_str(), "zip" | "extend") {

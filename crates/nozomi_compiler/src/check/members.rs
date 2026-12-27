@@ -39,6 +39,22 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// `text.split (fun c -> …)`: where the function is. It takes a character,
+    /// so what it does with it is right.
+    pub(super) fn cuts_where(&mut self, f: &Expr, ft: &Ty, args: &[(Option<String>, Ty, Span)]) -> Option<Span> {
+        let (ExprKind::Field(_, name), [(None, given, at)]) = (&f.kind, args) else { return None };
+        let (Ty::Fn(wanted, _), Ty::Fn(params, _)) = (self.resolve(ft), self.resolve(given)) else { return None };
+        let ([separator], [param]) = (wanted.as_slice(), params.as_slice()) else { return None };
+        let is_of_text = name == "split" && self.resolve(&separator.ty) == con("String");
+
+        if !is_of_text || self.unify(&param.ty, &con("char"), at).is_err() {
+            return None;
+        }
+
+        self.solve(false);
+        Some(at.clone())
+    }
+
     /// `t.name`: a field, a method (called when it takes no arguments),
     /// or a tuple element.
     pub(super) fn member(&mut self, t: &Ty, name: &str, span: &Span) -> Ty {

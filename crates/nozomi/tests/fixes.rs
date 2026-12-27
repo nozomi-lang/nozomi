@@ -298,6 +298,15 @@ fn a_method_of_another_language_gives_a_hint() {
     assert_eq!(hints, expected, "{err}");
 }
 
+/// One hint for each, and nothing about the character that the function takes.
+#[test]
+fn split_with_a_function_names_split_where() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/type-errors/split_where.nz");
+    let (_, _, err) = nozomi(&["check", path]);
+    let hint = "= help: `split_where` cuts at the characters that pass a test";
+    assert_eq!(err.matches(hint).count(), 3, "{err}");
+}
+
 /// What the hints say to write instead is accepted.
 #[test]
 fn what_the_method_hints_suggest_is_right() {
@@ -315,6 +324,7 @@ let main () =
     print d
   print (s.chars.all (fun d -> d.is_alphabetic))
   print (s.chars.get 0 |> .unwrap)
+  print (s.split_where (fun c -> !c.is_alphanumeric)).len
   print (s.get (0..1) |> .unwrap)
   print ([\"a\", \"b\"].join \", \")
   print (xs.position (_ == 3) |> .unwrap)

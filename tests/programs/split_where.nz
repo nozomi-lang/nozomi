@@ -1,0 +1,36 @@
+let show (parts: Vector<String>) = print "#{parts.len} #{parts:?}"
+
+let main () =
+  show ("Hello, world!".split_where (fun c -> !c.is_alphanumeric))
+  show ("Hello, world!".split_where (fun c -> !c.is_alphanumeric) |> .filter (fun w -> !w.is_empty) |> .map .clone)
+
+  // Nothing to cut, nothing at all, and only what it cuts at.
+  show ("plain".split_where .is_digit)
+  show ("".split_where .is_digit)
+  show ("1".split_where .is_digit)
+  show ("12".split_where .is_digit)
+  show ("1a2".split_where .is_digit)
+
+  // Characters of two, three and four bytes, in the pieces and between them.
+  show ("né€😀o".split_where (_ == '€'))
+  show ("né€😀o".split_where (_ == '😀'))
+  show ("é€😀".split_where (_ > 'z'))
+  show ("né€😀o".split_where (_ == 'é'))
+
+  // It is called once for each character, in their order.
+  let mut seen = []
+  let parts = "aé-b".split_where fun c ->
+    seen.push c
+    c == '-'
+  print "#{parts:?} #{seen:?}"
+
+  // The same as `split` for one character.
+  for text in ["", ",", "a,b", ",a,,b,", "é,€"]
+    assert text.split_where (_ == ',') == text.split ","
+
+  let text = "one two  three"
+  let mut count: usize = 0
+  for word in text.split_where .is_whitespace
+    count += word.len
+    print "[#{word}]"
+  print "#{count} #{text.split_where .is_whitespace |> .len}"
