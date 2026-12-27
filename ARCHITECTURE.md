@@ -37,7 +37,8 @@ source ─ lexer ─ layout ─ parser ─┬─ tree ─ format            nozo
 | Interpreter | `eval.rs`, `builtins.rs` | Runs the `ast` that `link` made, after all the checks |
 
 `build.rs` calls the steps in this order, in `translate_program`. `lint/` puts the
-warnings together that the steps find on their way.
+warnings together that the steps find on their way. `steps.rs` notes how long each of them
+takes, for `nozomi bench --compile`.
 
 The rest:
 

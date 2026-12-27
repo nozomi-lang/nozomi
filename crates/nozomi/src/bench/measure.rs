@@ -536,7 +536,7 @@ impl Usage {
 
 /// Waits for a program: did it succeed, and the most bytes of memory it had.
 #[cfg(unix)]
-fn wait(child: std::process::Child) -> Result<(bool, u64), String> {
+pub fn wait(child: std::process::Child) -> Result<(bool, u64), String> {
     extern "C" {
         fn wait4(pid: i32, status: *mut i32, options: i32, usage: *mut Usage) -> i32;
     }
@@ -554,7 +554,7 @@ fn wait(child: std::process::Child) -> Result<(bool, u64), String> {
 }
 
 #[cfg(not(unix))]
-fn wait(mut child: std::process::Child) -> Result<(bool, u64), String> {
+pub fn wait(mut child: std::process::Child) -> Result<(bool, u64), String> {
     Ok((child.wait().map_err(|e| e.to_string())?.success(), 0))
 }
 

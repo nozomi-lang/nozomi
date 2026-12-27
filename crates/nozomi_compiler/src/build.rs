@@ -9,6 +9,7 @@ use crate::program::{main_file_with, same_file};
 use crate::release::{Lesson, Options, Release};
 use crate::rust::{print, translate_error};
 use crate::rust_crates::{Crates, CratesFor, Libraries};
+use crate::steps::step;
 use crate::toolchain::{self, Needs, Rust};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -213,19 +214,19 @@ fn translate_program(
     crates_for: CratesFor,
 ) -> Result<Translated, BuildError> {
     let crate::link::Linked { file, sources, errors, names, crates, warnings, .. } =
-        link_for_build(path, source, with_examples, edited, crates_for);
+        step("link", || link_for_build(path, source, with_examples, edited, crates_for));
     if !errors.is_empty() {
         return Err(BuildError::Program(errors, sources));
     }
 
-    let (mut errors, _, typed, mut found) = check_file_typed(&file);
+    let (mut errors, _, typed, mut found) = step("check", || check_file_typed(&file));
 
     if !errors.is_empty() {
         crate::fix::write_fixes(&mut errors, &sources);
         return Err(BuildError::Program(errors, sources));
     }
 
-    let mut program = match lower(&file, typed, &crates) {
+    let mut program = match step("lower", || lower(&file, typed, &crates)) {
         Ok(program) => program,
         Err(mut errors) => {
             for e in &mut errors {
@@ -237,8 +238,10 @@ fn translate_program(
         }
     };
 
-    crate::ownership::find_lending(&mut program, &file.library);
-    let mut errors = crate::ownership::check(&mut program, &file.library);
+    let mut errors = step("ownership", || {
+        crate::ownership::find_lending(&mut program, &file.library);
+        crate::ownership::check(&mut program, &file.library)
+    });
 
     if !errors.is_empty() {
         for e in &mut errors {
@@ -250,11 +253,13 @@ fn translate_program(
         return Err(BuildError::Program(errors, sources));
     }
 
-    crate::ranges::prove(&mut program);
+    step("ranges", || crate::ranges::prove(&mut program));
     found.warnings.extend(warnings);
     found.warnings.append(&mut program.warnings);
-    found.warnings.extend(crate::ownership::warnings(&program, &file.library));
-    let warnings = crate::lint::settle(found, &file, &sources);
+    let warnings = step("warnings", || {
+        found.warnings.extend(crate::ownership::warnings(&program, &file.library));
+        crate::lint::settle(found, &file, &sources)
+    });
     let uses_rust = crates.is_used() || !crates.libraries.crates.is_empty();
     Ok(Translated { program, sources, crates: crates.libraries, uses_rust, file, names, warnings })
 }
@@ -783,7 +788,7 @@ fn build_translated(t: Translated, work: &Path, out: &Path, release: Option<&Rel
     let mut copied = HashSet::new();
 
     loop {
-        let rust = print(&program, &sources, &copied);
+        let rust = step("print", || print(&program, &sources, &copied));
         let toolchain = toolchain(&rust, uses_rust)?;
         let compile =
             |options: &Options, out: &Path| compile(&rust, &toolchain, &crates, work, &Goal::Program(out, options));
@@ -929,12 +934,9 @@ fn compile(
         }
     }
 
-    let result = rustc
-        .args(found)
-        .envs(libraries.package.iter().cloned())
-        .arg(work.join(rust.files[0].0))
-        .output()
-        .map_err(|e| tool("cannot run `rustc`, which `nozomi build` needs", e))?;
+    rustc.args(found).envs(libraries.package.iter().cloned()).arg(work.join(rust.files[0].0));
+    let result =
+        step("rustc", || rustc.output()).map_err(|e| tool("cannot run `rustc`, which `nozomi build` needs", e))?;
 
     if result.status.success() {
         if let Goal::Program(out, _) = goal {

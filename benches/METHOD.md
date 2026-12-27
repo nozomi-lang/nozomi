@@ -182,6 +182,43 @@ downloads them once, from a fixed commit, and checks their SHA-256. This needs `
 - **MB/s** is the size of the file, times how often it was read and written, divided by the whole
   time. So it is lower than the number of a library that only counts the reading.
 
+## How Long the Compiler Takes
+
+```sh
+target/release/nozomi bench --compile
+target/release/nozomi bench --compile 1000 10000 --against main
+```
+
+This times `check`, `build` and `run`, for programs of 1,000, 10,000, 100,000 and a million
+lines. Nobody wrote a million lines: `benches/compile` has one file of about a hundred,
+`part`, with structs, enums, a trait, generic functions and closures. The program has it once
+for every hundred lines, each time with other names, and a `main` that calls every part.
+There is the same program in Rust and in Go, and all three have to print the same.
+
+- **First** is a build from nothing. **Change** is the next one, after one number in one
+  function became another.
+- Every command has a cache of its own, which starts empty, and the table says which have
+  one at all. Nozomi has none: it reads and compiles the whole program each time. Go gets its
+  library compiled before, since Rust's comes compiled too.
+- **A line** is the time of the first build, divided by how many lines were asked for. If it
+  grows from one size to the next, something in the compiler does too much.
+- `run` counts until the first line is there, which `main` prints before it does anything.
+- The memory is the most that one process of the command had. `cargo run` has none, since it
+  becomes the program that it built.
+- Up to 1,000 lines, it is the middle of three runs. Above that, there is one, so small
+  differences mean nothing.
+- A command that takes more than 5 minutes or 12 GB is stopped, and not tried with a bigger
+  program.
+
+The second table says where Nozomi's time goes. The environment variable `NOZOMI_STEPS` makes
+any `nozomi check`, `build` or `run` add these numbers to a file.
+
+Some things are not like a real program. All parts look alike, no part uses another one, and
+the Rust program is a single crate, where a big one would have several.
+
+The programs go in `target/bench/compile`, and are removed after each size. If you stop the
+command yourself, remove that folder: a million lines take about 40 MB, and their builds more.
+
 ## The Result File
 
 It is JSON. At the top are `schema_version`, the version and the commit of Nozomi, the day

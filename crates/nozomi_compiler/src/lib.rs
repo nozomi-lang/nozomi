@@ -31,6 +31,7 @@ pub mod release;
 pub mod report;
 pub mod rust;
 pub mod rust_crates;
+pub mod steps;
 pub mod toolchain;
 pub mod value;
 

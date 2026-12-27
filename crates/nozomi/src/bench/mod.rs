@@ -21,6 +21,7 @@
 mod again;
 mod busy;
 mod chart;
+mod compile;
 mod groups;
 mod inputs;
 mod languages;
@@ -44,6 +45,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 const USAGE: &str = "usage: nozomi bench [name…] [--against <git revision>] [--flagship] [--report[=<dir>]]
+       nozomi bench --compile [lines…] [--against <git revision>]
        nozomi bench --publish
        nozomi bench --page";
 
@@ -77,6 +79,10 @@ fn bench(args: &[String]) -> Result<bool, String> {
 
         println!("wrote {}", publish::write_page()?.display());
         return Ok(true);
+    }
+
+    if args.iter().any(|a| a == "--compile") {
+        return compile_times(args);
     }
 
     if publish && args.len() > 1 {
@@ -372,6 +378,32 @@ fn names(wanted: &[String], flagship_only: bool) -> Result<Vec<String>, String> 
 
     all.retain(|n| wanted.is_empty() || wanted.contains(n));
     Ok(all)
+}
+
+/// `--compile`: how long the compiler itself takes.
+fn compile_times(args: &[String]) -> Result<bool, String> {
+    let (mut lines, mut against) = (Vec::new(), None);
+    let mut it = args.iter().filter(|a| *a != "--compile");
+
+    while let Some(a) = it.next() {
+        match a.replace(['_', ','], "").parse() {
+            _ if a == "--against" => against = Some(it.next().ok_or(USAGE)?),
+            Ok(n) if n > 0 => lines.push(n),
+            _ => return Err(format!("`--compile` takes numbers of lines, as in `--compile 10000`, and not `{a}`")),
+        }
+    }
+
+    if lines.is_empty() {
+        lines = compile::LINES.to_vec();
+    }
+
+    lines.sort();
+    let rust = toolchain::find(Needs::Rustc)?;
+    let work = std::env::current_dir().map_err(text)?.join("target/bench");
+    let this = std::env::current_exe().map_err(text)?;
+    let old = against.map(|revision| Ok::<_, String>((revision, Old::at(revision, &work, &this, &rust)?)));
+    let old = old.transpose()?;
+    compile::command(&lines, old.as_ref().map(|(name, old)| (name.as_str(), old.compiler.as_path())), &rust, &work)
 }
 
 /// The new programs are what the next run compares with.

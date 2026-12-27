@@ -25,6 +25,7 @@
 | `nozomi test` | Runs the functions with `#[test]` above them, and the examples in doc comments |
 | `nozomi bench` | Times the programs in the folder `benches` against the last run, and shows their memory. `--against <commit>` compares with an older version. In this repository it also compares with Rust, C++, Go and Python, and with the best Rust and C++ libraries: `--flagship` times only the programs that do a real job, and shows how big they are, and `--report` writes the results to a file |
 | `nozomi bench --publish` | Times those that have a rival in plain Rust, C++, Go or Python carefully, without the libraries, and the tools in `comparisons` against real ones such as `grep`, and writes a file to `benches/results` and the page `benches/RESULTS.md`. It waits until the computer is quiet, and measures a benchmark again if other programs were busy meanwhile, or if Nozomi raced against itself and one looked faster. [How we measure](../benches/METHOD.md) says more |
+| `nozomi bench --compile` | Times `check`, `build` and `run` for made-up programs of 1,000, 10,000, 100,000 and a million lines, next to Cargo and Go, and shows which step of the compiler takes the time. `--compile 10000` measures one size, and `--against <commit>` compares with an older version. [How Long the Compiler Takes](../benches/METHOD.md#how-long-the-compiler-takes) says more |
 | `nozomi bench --page` | Writes that page and its charts again from the newest result file, without measuring |
 
 ## One Expression

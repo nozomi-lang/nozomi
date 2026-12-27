@@ -44,7 +44,7 @@
 //! (`testing.rs`).
 //!
 //! `nozomi bench [name…] [--against <git revision>]` — time the programs in
-//! `benches/` (`bench/`).
+//! `benches/` (`bench/`). `--compile` times the compiler itself (`bench/compile.rs`).
 //!
 //! `nozomi toolchain [install | remove]` — the Rust that `build` uses, and one of
 //! Nozomi's own (`nozomi_compiler::toolchain`).
@@ -78,6 +78,7 @@ use nozomi_compiler::lint::PEDANTIC;
 use nozomi_compiler::release::Release;
 use nozomi_compiler::report::{line_and_column, stopped_at};
 use nozomi_compiler::small_blocks::{keep_blocks, SmallBlocks};
+use nozomi_compiler::steps::step;
 use report::{build_failed, print_diagnostic, print_error};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -127,7 +128,9 @@ nozomi bench [name…]            time the benchmarks: --against <commit>
                                 times only the ones that do a real job, and
                                 --report[=<folder>] writes the results to files.
                                 --publish times all for `benches/RESULTS.md`, and
-                                --page only writes that page again
+                                --page only writes that page again.
+                                --compile times `check`, `build` and `run` for
+                                programs of up to a million lines
 
 In a project, `run`, `build` and `check` need no file: they take `src/main.nz`.
 `lint` and `fmt` then take all of its files.
@@ -578,14 +581,14 @@ fn ready(path: &str, source: &str, with_examples: bool) -> Result<Ready, ExitCod
     }
 
     let link = if with_examples { nozomi_compiler::link::link_tests } else { nozomi_compiler::link::link };
-    let nozomi_compiler::link::Linked { file, sources, errors, crates, .. } = link(path, source);
+    let nozomi_compiler::link::Linked { file, sources, errors, crates, .. } = step("link", || link(path, source));
 
     if !errors.is_empty() {
         errors.iter().for_each(|e| print_error(&sources, e));
         return Err(ExitCode::FAILURE);
     }
 
-    let (mut type_errors, facts) = nozomi_compiler::check::check_file_facts(&file);
+    let (mut type_errors, facts) = step("check", || nozomi_compiler::check::check_file_facts(&file));
 
     if !type_errors.is_empty() {
         nozomi_compiler::fix::write_fixes(&mut type_errors, &sources);

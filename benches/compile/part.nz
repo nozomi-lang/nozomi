@@ -1,0 +1,99 @@
+use Crate.Shared.{Priced, biggest, total}
+
+/// What can happen to order NNNN.
+enum StateNNNN deriving Clone, Debug, Eq
+  | Open
+  | Paid u64
+  | Sent { days: u64, place: String }
+  | Closed String
+
+struct ItemNNNN deriving Clone, Debug
+  name: String
+  count: u64
+  price: u64
+
+struct OrderNNNN deriving Clone, Debug
+  id: u64
+  items: Vector<ItemNNNN>
+  state: StateNNNN
+
+impl Priced for ItemNNNN
+  let cost &self = self.count * self.price
+  let label &self = "#{self.count}x #{self.name}"
+
+impl Priced for OrderNNNN
+  let cost &self = total self.items
+  let label &self = "order #{self.id}: #{self.items.map .label |> .join ", "}"
+
+impl OrderNNNN
+  let new (id: u64) = Self { id, items: [], state: .Open }
+
+  let add &mut self (name: String) (count: u64) (price: u64) =
+    self.items.push ItemNNNN { name, count, price }
+
+  let is_big &self = self.items.len > 2 || self.cost > 500
+
+  /// The next state, or why there is none.
+  let step &mut self : Result<(), String> =
+    let next =
+      match self.state with
+        | .Open when self.items.is_empty -> StateNNNN.Closed "empty"
+        | .Open -> StateNNNN.Paid self.cost
+        | .Paid amount when amount > 1_000 -> StateNNNN.Sent { days: 1, place: "NNNN Main Street" }
+        | .Paid amount -> StateNNNN.Sent { days: 2 + amount % 5, place: "NNNN Side Street" }
+        | .Sent { days: 0, place } -> StateNNNN.Closed "arrived at #{place}"
+        | .Sent { days, place } -> StateNNNN.Sent { days: days - 1, place: place.clone }
+        | .Closed reason -> fail "order #{self.id} is closed: #{reason}"
+    self.state = next
+
+/// The orders that a customer has.
+struct BookNNNN
+  orders: Vector<OrderNNNN>
+  by_name: Map<String, u64>
+
+impl BookNNNN
+  let new () = Self { orders: [], by_name: Map.new }
+
+  let put &mut self (order: OrderNNNN) =
+    for item in order.items
+      self.by_name[item.name.clone] += item.count
+    self.orders.push order
+
+  let count &self (name: &String) = self.by_name.get name |> .unwrap_or 0
+
+  /// Takes every order as far as it goes, and gives the number of steps.
+  let finish &mut self =
+    let mut steps: u64 = 0
+    for mut order in self.orders
+      while order.step.is_ok
+        steps += 1
+    steps
+
+/// Keeps what fits, each changed by `change`.
+let pickNNNN<T, U> (items: &Vector<T>) (fits: &T -> bool) (change: &T -> U) : Vector<U> =
+  let mut picked = []
+  for item in items
+    if fits item then picked.push (change item)
+  picked
+
+let fillNNNN (start: u64) =
+  let names = ["tea", "lamp", "oak", "rope"]
+  let mut book = BookNNNN.new
+  for id in 0..4
+    let mut order = OrderNNNN.new (start + id)
+    for (place, name) in names.enumerate
+      let count = (id + u64.from place) % 3
+      continue if count == 0
+      order.add name.clone count (start % 7 + EDIT)
+    book.put order
+  book
+
+let runNNNN (start: u64) =
+  let mut book = fillNNNN start
+  let big = pickNNNN book.orders .is_big .label
+  let prices = pickNNNN book.orders (fun order -> order.cost > 3) (fun order -> order.cost * 2)
+  let best = biggest book.orders
+  let bonus = if best.len > 20 then 3 else 1
+  let steps = book.finish
+  let sum = prices.fold 0 (fun sum price -> (sum + price * bonus) % 1_000_003)
+  (sum + steps + book.count "tea" + u64.from big.len) % 1_000_003

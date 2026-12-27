@@ -1,0 +1,16 @@
+/// What costs something.
+trait Priced
+  val cost : &self -> u64
+  val label : &self -> String
+
+let total<T: Priced> (items: &Vector<T>) : u64 = items.map .cost |> .sum
+
+/// The label of what costs the most.
+let biggest<T: Priced> (items: &Vector<T>) : String =
+  let mut label = ""
+  let mut most: u64 = 0
+  for item in items
+    if item.cost > most then
+      most = item.cost
+      label = item.label
+  label

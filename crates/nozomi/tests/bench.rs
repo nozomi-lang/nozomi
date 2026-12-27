@@ -146,6 +146,86 @@ fn flagship_benchmarks_lint_and_are_canonical() {
     }
 }
 
+/// A folder with the program that `--compile` makes long.
+fn long_program(tag: &str) -> PathBuf {
+    let folder = project(tag, "", "");
+    let from = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../benches/compile");
+    std::fs::create_dir_all(folder.join("benches/compile")).unwrap();
+
+    for file in std::fs::read_dir(from).unwrap() {
+        let file = file.unwrap();
+        std::fs::copy(file.path(), folder.join("benches/compile").join(file.file_name())).unwrap();
+    }
+
+    folder
+}
+
+#[test]
+fn bench_times_the_compiler() {
+    let folder = long_program("compile");
+    let out = bench(&folder, &["--compile", "200"]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{text}{}", String::from_utf8_lossy(&out.stderr));
+    assert!(!text.contains("failed") && !text.contains("over "), "{text}");
+
+    for row in
+        ["nozomi check", "cargo check", "nozomi build --debug", "cargo build --release", "nozomi run", "cargo run"]
+    {
+        let line = text.lines().find(|l| l.trim_start().starts_with(&format!("{row}  ")));
+        assert!(line.is_some_and(|l| l.contains(" ms ") || l.contains(" s ")), "{row} in {text}");
+    }
+
+    let head = text.lines().find(|l| l.starts_with("seconds in each step")).expect("the steps");
+    assert!(["parse", "check", "lower", "ownership", "rustc"].iter().all(|step| head.contains(step)), "{head}");
+    assert!(!folder.join("target/bench/compile").exists(), "the programs are still there");
+}
+
+#[test]
+fn bench_says_when_the_languages_compute_something_else() {
+    let folder = long_program("compile-differs");
+    let part = folder.join("benches/compile/part.rs");
+    let text = std::fs::read_to_string(&part).unwrap();
+    std::fs::write(&part, text.replace("EDIT", "EDIT + 1")).unwrap();
+    let out = bench(&folder, &["--compile", "100"]);
+    assert!(!out.status.success());
+    let errors = String::from_utf8_lossy(&out.stderr);
+    assert!(errors.contains("`cargo run` prints something else than `nozomi run`"), "{errors}");
+    assert!(!folder.join("target/bench/compile").exists(), "the programs are still there");
+}
+
+#[test]
+fn bench_wants_numbers_of_lines() {
+    let folder = project("compile-words", "", "");
+
+    for wrong in ["many", "0", "-5"] {
+        let out = bench(&folder, &["--compile", wrong]);
+        assert!(!out.status.success());
+        let errors = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            errors.contains(&format!("`--compile` takes numbers of lines, as in `--compile 10000`, and not `{wrong}`")),
+            "{errors}"
+        );
+    }
+}
+
+#[test]
+fn the_long_program_lints_and_is_canonical() {
+    let folder = long_program("compile-lint");
+    let read = |name: &str| std::fs::read_to_string(folder.join("benches/compile").join(name)).unwrap();
+    std::fs::write(folder.join("shared.nz"), read("shared.nz")).unwrap();
+    std::fs::write(folder.join("part0000.nz"), read("part.nz").replace("NNNN", "0000").replace("EDIT", "3")).unwrap();
+    let main = "mod Shared\nmod Part0000\n\nlet main () = print (Part0000.run0000 1)\n";
+    std::fs::write(folder.join("main.nz"), main).unwrap();
+
+    for args in
+        [&["lint", "main.nz"][..], &["check", "--canonical", "part0000.nz"], &["check", "--canonical", "shared.nz"]]
+    {
+        let out = Command::new(env!("CARGO_BIN_EXE_nozomi")).args(args).current_dir(&folder).output().unwrap();
+        let text = [out.stdout, out.stderr].concat();
+        assert!(out.status.success() && text.is_empty(), "{args:?}:\n{}", String::from_utf8_lossy(&text));
+    }
+}
+
 /// A folder with a result file, whose numbers are made up, and nothing to time.
 fn results(tag: &str, change: impl Fn(String) -> String) -> PathBuf {
     let folder = std::env::temp_dir().join(format!("nozomi-bench-{}-{tag}", std::process::id()));

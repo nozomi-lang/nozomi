@@ -34,6 +34,7 @@ use crate::rust_crates::{
     is_number, written_type, Crates, CratesFor, Derives, Found, Importer, Problem, RustFamily, RustModule, INDEX,
     INDEX_MUT, NEG, NOT,
 };
+use crate::steps::step;
 use nozomi_syntax::lexer::{lex, TokenKind};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -762,7 +763,8 @@ impl Linker {
     }
 
     fn parse(&mut self, part: Span) -> Vec<Stmt> {
-        let (file, errors) = nozomi_syntax::parser::parse_part(&self.sources.text[..part.end], part.start);
+        let text = &self.sources.text[..part.end];
+        let (file, errors) = step("parse", || nozomi_syntax::parser::parse_part(text, part.start));
         self.syntax_errors(errors);
         type_names::wrappers_as_structs(file.items)
     }
