@@ -333,7 +333,7 @@ fn lower_from<'a>(
                 l.enums.insert(e.name.clone(), e);
             }
             ast::Stmt::Const { name, value, .. } => {
-                l.consts.insert(name.clone(), value);
+                l.consts.insert(name.clone(), on_its_own_line(value));
             }
             ast::Stmt::Fns { fns, .. } => main = fns.iter().find(|f| f.name == "main").or(main),
             ast::Stmt::Impl(_)
@@ -472,6 +472,18 @@ fn deref_all(mut e: Expr) -> Expr {
 
     e
 }
+
+/// `const NAME =` can have its value in the next line, which makes it a block.
+fn on_its_own_line(value: E) -> E {
+    match &value.kind {
+        ExprKind::Block(stmts) => match stmts.as_slice() {
+            [ast::Stmt::Expr(e)] => e,
+            _ => value,
+        },
+        _ => value,
+    }
+}
+
 /// The `&T` in a `&mut &T`, which is a place that has a borrow.
 fn borrow_there(t: &Ty) -> Option<&Ty> {
     match t {

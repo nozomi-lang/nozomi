@@ -1,0 +1,23 @@
+// A constant can have its value in the next line. It is lent like any other.
+const LINES: String =
+  "
+  one 1
+  two 2
+  six 6
+  "
+
+const WORDS: Vector<String> =
+  ["first", "second"]
+
+let after (text: &String) (at: usize) : &String = text.get (at..text.len) |> .unwrap_or ""
+
+let find (name: &String) : &String? =
+  let start = (try LINES.find name) + name.len
+  let (found, _) = try (after LINES start).split_once "\n"
+  Some found.trim
+
+let main () =
+  let (first, _) = LINES.split_once "\n" |> .unwrap_or ("", "")
+  print first
+  print "#{find "one":?} #{find "two":?} #{find "ten":?}"
+  print "#{WORDS.first:?}"
