@@ -8,7 +8,10 @@ pub fn line() -> String {
     super::string_with_capacity(64)
 }
 pub fn print(text: String) {
-    println!("{}", &*text)
+    print_text(&text)
+}
+pub fn print_text(text: &str) {
+    println!("{text}")
 }
 pub fn eprint(text: String) {
     eprintln!("{}", &*text)

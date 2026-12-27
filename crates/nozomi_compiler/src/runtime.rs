@@ -808,6 +808,10 @@ pub fn string_part<'a>(found: Found<'a>, at: &str) -> Lent<'a, String> {
     let (text, start, end) = found.unwrap_or_else(|(i, len)| out_of_bounds(i, len, at));
     lend_text(&text.as_str()[start..end])
 }
+/// `String.get`, without a copy.
+pub fn string_lent_part(text: &String, range: Range<usize>) -> Option<Lent<'_, String>> {
+    text.as_str().get(range.start..range.end).map(lend_text)
+}
 fn part(text: &String, start: usize, end: usize) -> Lent<'_, String> {
     // SAFETY: both are where a character starts, or the end.
     lend_text(unsafe { text.as_str().get_unchecked(start..end) })
@@ -923,7 +927,8 @@ pub fn clone<T: Clone>(x: &T) -> T { x.clone() }
 pub fn drop<T>(_: T) {}
 
 pub fn string_from_utf8(bytes: &Vector<u8>) -> Option<String> {
-    std::str::from_utf8(bytes).ok().map(|text| text.to_string().into())
+    // SAFETY: it was checked right here.
+    is_utf8(bytes).then(|| text(unsafe { std::str::from_utf8_unchecked(bytes) }).clone())
 }
 pub fn string_lower(s: &String) -> String { s.to_lowercase().into() }
 pub fn string_upper(s: &String) -> String { s.to_uppercase().into() }

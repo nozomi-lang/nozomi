@@ -445,6 +445,26 @@ let main () =
     }
 }
 
+/// A part that is only looked at is lent, and `push_str` writes right into the text.
+#[test]
+fn a_part_of_a_text_needs_no_copy() {
+    let source = "
+let main () =
+  let text = \"one two\"
+  let mut out = \"\"
+  out.push_str \"#{out.is_empty}, #{text.get (4..7) |> .unwrap}\"
+  print out
+  print (text.get (0..3) |> .unwrap)
+";
+    let rust = nozomi_compiler::build::to_rust("lent.nz", source).map_err(show).unwrap().source;
+    let main = rust.split("fn main_").nth(1).unwrap().split("\nfn ").next().unwrap();
+    assert!(main.contains("nz::string_lent_part("), "{main}");
+
+    for copies in ["string_get(", "string_clone(", "nz::line(", "with_capacity("] {
+        assert!(!main.contains(copies), "{copies} in {main}");
+    }
+}
+
 /// Compiles the Rust of a program with a check of the type whose line starts with
 /// `start`. The check calls it `X`.
 fn type_is(source: &str, start: &str, check: &str) {

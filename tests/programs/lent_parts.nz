@@ -1,0 +1,53 @@
+// `text.get … |> .unwrap` is only looked at, and `push_str` writes right into the text. Both
+// must give what a copy gives.
+struct Note
+  text: String
+
+let size (text: &String) : usize = text.len
+
+let half (text: &String) (at: usize) : String? =
+  let mut out = "half"
+  out.push_str "[#{try text.get (0..at)}]"
+  Some out
+
+let halves (texts: &Vector<String>) : String =
+  let mut out = ""
+  for text in texts
+    out.push_str "#{if text.is_empty then break else text.len},"
+  out
+
+let main () =
+  let mut text = "Žofia, über"
+  print "#{text.get (0..6) |> .unwrap} #{size (text.get (8..13) |> .unwrap)}"
+  print (text.get (0..6) |> .unwrap)
+  if (text.get (0..2) |> .unwrap) == "Ž" then print "same"
+
+  // The part is kept, and the text changes.
+  let part = text.get (0..6) |> .unwrap
+  text.push_str (text.get (6..8) |> .unwrap)
+  text.push_str part
+  print "#{part} #{text}"
+  let lent = &(text.get (8..13) |> .unwrap)
+  print "#{lent} #{lent.len}"
+  text = "new"
+  print text
+
+  // The text is in its own part.
+  text.push_str "#{text}"
+  text.push_str "#{text.len} #{text}!"
+  text.push_str "#{text.get (0..3) |> .unwrap}"
+  print text
+
+  // Any place that has a text.
+  let mut note = Note { text: "a" }
+  note.text.push_str "#{note.text.len}, #{1.5:?}"
+  let mut notes = [note]
+  notes[0].text.push_str "#{notes.len}|#{"b":>3}"
+  print notes[0].text
+  let inside = &mut notes[0].text
+  inside.push_str "#{inside.len}"
+  print inside
+
+  // A part that leaves the function or the loop.
+  print "#{half text 2:?} #{half text 100:?}"
+  print (halves ["a", "bcd", "", "e"])

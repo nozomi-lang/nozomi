@@ -25,14 +25,13 @@ let main pattern path ~(count = false) ~(files_with_matches = false) ~(ignore_ca
   let (next, skipped) = (Atomic.new 0, Atomic.new 0)
 
   par for _ in 0..threads.min files.len
+    // Each file is read into the same memory again.
+    let mut part = ""
+
     while true
       let Some path = files.get (next.fetch_add 1 .Relaxed) else break
-
-      if let Ok text = Fs.read path then
-        let report = search text path wanted options
-        if !report.is_empty then print report
-      else
-        _ = skipped.fetch_add 1 .Relaxed
+      let is_done = search path &mut part wanted options (files.len == 1)
+      if is_done.is_err then _ = skipped.fetch_add 1 .Relaxed
 
   let skipped: usize = skipped.load .Relaxed
   if skipped > 0 then eprint "skipped #{skipped} files that aren't UTF-8 text"
@@ -77,33 +76,54 @@ let is_ignored (entry: &Fs.Entry) (rules: &Vector<Rule>) =
   let named = rules.filter names |> .last
   named |> .map (fun rule -> !rule.keeps) |> .unwrap_or false
 
-/// What to print about a file.
-let search text path pattern options : String =
-  let is_binary = text.bytes.take 8000 |> .contains 0
-  return "" if is_binary || !(has_match text pattern)
+/// Prints what is found in a file. The lines of one file stay together, so they are
+/// printed at the end if there are other files.
+let search path (part: &mut String) pattern options is_alone : Result<(), Io.Error> =
+  let mut file = try Fs.open path
   let mut count: usize = 0
+  let mut number: usize = 1
   let mut lines = ""
 
-  each_match text pattern fun line ->
-    count += 1
-    if !options.count && !options.files_with_matches then
-      if count > 1 then lines.push '\n'
-      lines.push_str "#{path}:#{line.number}:#{text.get (line.start..line.end) |> .unwrap}"
-    !options.files_with_matches
+  while true
+    let text = try file.read &mut part
+    let is_binary = number == 1 && (memchr 0 text.bytes[0..text.len.min 8000] |> .is_some)
+    break if text.is_empty || is_binary
+    // Up to here, `number` has counted the lines.
+    let mut counted: usize = 0
 
-  if count == 0 then ""
-  else if options.files_with_matches then path.clone
-  else if options.count then "#{path}:#{count}"
-  else lines
+    each_match text pattern fun line ->
+      count += 1
 
-let has_match text pattern =
-  match pattern with
-    | .Fixed word -> text.contains word
-    | .Regex regex -> regex.is_match text
+      if !options.count && !options.files_with_matches then
+        number += line_breaks text.bytes[counted..line.start]
+        counted = line.start
+        if !lines.is_empty then lines.push '\n'
+        lines.push_str "#{path}:#{number}:#{text.get (line.start..line.end) |> .unwrap}"
+
+      !options.files_with_matches
+
+    break if options.files_with_matches && count > 0
+    number += line_breaks text.bytes[counted..]
+
+    if is_alone && !lines.is_empty then
+      print lines
+      lines = ""
+
+  if count > 0 && options.files_with_matches then print path
+  else if count > 0 && options.count then print "#{path}:#{count}"
+  else if !lines.is_empty then print lines
+  Ok ()
+
+let line_breaks bytes = memchr_iter 10 bytes |> .count
+
+/// Where a line is, without its line break.
+struct Line
+  start: usize
+  end: usize
 
 /// Calls `found` with each line that matches, until it gives `false`.
 let each_match (text: &String) pattern (found: &Line -> bool) =
-  let mut line = Line { bytes: text.bytes, number: 1, start: 0, end: 0 }
+  let mut line = Line { start: 0, end: 0 }
   let mut at: usize = 0
 
   match pattern with
@@ -114,14 +134,14 @@ let each_match (text: &String) pattern (found: &Line -> bool) =
         at += part.len
         break if at == text.len
         if at >= next then
-          line.go_to at
+          line = line_at text line at
           break if !(found line)
           next = line.end + 1
         at += word.len
     | .Regex regex ->
       while at < text.len
         let Some hit = regex.find_at text at else break
-        line.go_to hit.start
+        line = line_at text line hit.start
         // After the last line break there is no line.
         break if line.start == text.len
         at = line.end + 1
@@ -129,17 +149,9 @@ let each_match (text: &String) pattern (found: &Line -> bool) =
         let is_match = hit.end <= line.end || regex.is_match (text.get (line.start..line.end) |> .unwrap)
         break if is_match && !(found line)
 
-/// A line of a file. `end` is where its line break is.
-struct Line
-  bytes: &Vector<u8>
-  number: usize
-  start: usize
-  end: usize
-
-impl Line
-  /// Goes on to the line that has this place.
-  let go_to &mut self (place: usize) =
-    let skipped = &self.bytes[self.start..place]
-    self.number += memchr_iter 10 skipped |> .count
-    self.start = memrchr 10 skipped |> .map (_ + self.start + 1) |> .unwrap_or self.start
-    self.end = memchr 10 self.bytes[place..] |> .map (_ + place) |> .unwrap_or self.bytes.len
+/// The line that has this place, which isn't before the line `last`.
+let line_at text (last: &Line) (place: usize) =
+  let skipped = &text.bytes[last.start..place]
+  let start = memrchr 10 skipped |> .map (_ + last.start + 1) |> .unwrap_or last.start
+  let end = memchr 10 text.bytes[place..] |> .map (_ + place) |> .unwrap_or text.len
+  Line { start, end }

@@ -7,15 +7,32 @@ struct Out {
 /// Shared by all threads, so that lines stay whole.
 static OUT: Mutex<Out> = Mutex::new(Out { text: std::string::String::new(), terminal: None });
 fn flush_out(o: &mut Out) {
-    write_out(&o.text);
-    o.text.clear();
+    write_out(o, "", "");
 }
-fn write_out(text: &str) {
-    let ok = std::io::stdout().write_all(text.as_bytes()).and_then(|_| std::io::stdout().flush());
+/// Writes what waits, and then a text that is too large to copy it there first.
+fn write_out(o: &mut Out, text: &str, line_end: &str) {
+    let mut parts = [o.text.as_str(), text, line_end].map(|part| std::io::IoSlice::new(part.as_bytes()));
+    let ok = write_parts(&mut parts).and_then(|_| std::io::stdout().flush());
+    o.text.clear();
 
     if ok.is_err() {
         std::process::exit(1);
     }
+}
+/// All of them with one call of the system, if it takes that much at once.
+fn write_parts(mut parts: &mut [std::io::IoSlice]) -> std::io::Result<()> {
+    std::io::IoSlice::advance_slices(&mut parts, 0);
+
+    while !parts.is_empty() {
+        match std::io::stdout().write_vectored(parts) {
+            Ok(0) => return Err(std::io::ErrorKind::WriteZero.into()),
+            Ok(count) => std::io::IoSlice::advance_slices(&mut parts, count),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+
+    Ok(())
 }
 pub fn flush() {
     flush_out(&mut OUT.lock().unwrap());
@@ -24,20 +41,20 @@ pub fn line() -> String {
     super::string_with_capacity(64)
 }
 pub fn print(text: String) {
+    print_text(&text)
+}
+pub fn print_text(text: &str) {
+    const FULL: usize = 1 << 16;
     let o = &mut *OUT.lock().unwrap();
-    let long = text.len() > 1 << 16;
 
-    // A long text needs no copy.
-    if long {
-        flush_out(o);
-        write_out(&text);
-    } else {
-        o.text.push_str(&text);
+    if o.text.len() + text.len() > FULL {
+        return write_out(o, text, "\n");
     }
 
+    o.text.push_str(text);
     o.text.push('\n');
 
-    if long || o.text.len() > 1 << 16 || *o.terminal.get_or_insert_with(|| cfg!(miri) || std::io::IsTerminal::is_terminal(&std::io::stdout())) {
+    if *o.terminal.get_or_insert_with(|| cfg!(miri) || std::io::IsTerminal::is_terminal(&std::io::stdout())) {
         flush_out(o);
     }
 }

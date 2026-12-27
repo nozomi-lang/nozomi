@@ -277,6 +277,46 @@ true
     assert_eq!(shown, expected);
 }
 
+/// Small texts wait for each other, and a large one goes out right after them.
+const LARGE_TEXTS: &str = r##"
+let main () =
+  let count: u32 = 400
+  let large = "é".repeat 40000
+
+  for i in 0..count
+    print i
+    if i % 100 == 0 then print large
+    print ("x".repeat 700)
+    print ""
+
+  // Up to the end of the memory where they wait, and one more.
+  let sizes: Vector<usize> = [65534, 65535, 65536, 65537]
+  for size in sizes
+    print ("y".repeat size)
+    print ""
+"##;
+
+#[test]
+fn large_texts_stay_in_order() {
+    let mut expected = String::new();
+
+    for i in 0..400 {
+        expected += &format!("{i}\n");
+
+        if i % 100 == 0 {
+            expected += &format!("{}\n", "é".repeat(40000));
+        }
+
+        expected += &format!("{}\n\n", "x".repeat(700));
+    }
+
+    for size in 65534..65538 {
+        expected += &format!("{}\n\n", "y".repeat(size));
+    }
+
+    assert!(works("large", LARGE_TEXTS, |_| {}) == expected);
+}
+
 /// The second `try` has another kind of error than the first.
 #[test]
 fn main_passes_on_any_error() {

@@ -1674,6 +1674,49 @@ impl{args} nz::Show for {name}{args} {{
         }
     }
 
+    /// `text.get (0..3) |> .unwrap` where it is only looked at: without a copy, unless that is
+    /// in the way.
+    fn lend_part_of_text(&mut self, part: &Expr) -> bool {
+        let Kind::Std("option.unwrap", got) = &part.kind else { return false };
+        let Kind::Call(get, given) = &got[0].kind else { return false };
+        let is_named = |names: &HashMap<*const Expr, String>| names.contains_key(&std::ptr::from_ref(part));
+
+        if get != "string_get" || is_named(&self.unmade) || is_named(&self.made) || self.copied.contains(&part.span) {
+            return false;
+        }
+
+        let start = self.out.len();
+        put!(self, "(&*nz::option_unwrap(");
+        self.call("nz::string_lent_part", given, None);
+        let at = self.at(&part.span);
+        put!(self, ", {at}))");
+        self.lent.push((start..self.out.len(), part.span.clone()));
+        true
+    }
+    /// `text.push_str "#{n}, "` writes the parts right into the text, unless one of them
+    /// leaves the function halfway, or needs the text.
+    fn push_parts(&mut self, name: &str, given: &[Expr], e: &Expr) -> bool {
+        let ("string_push_str", [Expr { kind: Kind::RefMut(text), .. }, Expr { kind: Kind::Ref(more), .. }]) =
+            (name, given)
+        else {
+            return false;
+        };
+        let Kind::Format(parts) = &more.kind else { return false };
+        let leaves = |p: &Part| matches!(p, Part::Hole(x, _) if !is_quiet(x) && may_leave(&mut x.clone()));
+
+        if !is_variable(text) || parts.iter().any(leaves) || self.copied.contains(&e.span) {
+            return false;
+        }
+
+        let start = self.out.len();
+        put!(self, "{{ let text: &mut String = ");
+        self.expr(&given[0]);
+        put!(self, "; ");
+        self.parts(parts);
+        put!(self, "}}");
+        self.lent.push((start..self.out.len(), e.span.clone()));
+        true
+    }
     /// A call's arguments. When the first one is borrowed mutably, the
     /// others are worked out before it: `xs.push xs.len`.
     fn call(&mut self, f: &str, xs: &[Expr], at: Option<&Span>) {
@@ -2115,7 +2158,7 @@ impl{args} nz::Show for {name}{args} {{
                 self.expr(p);
                 put!(self, ").0.as_ref()");
             }
-            Kind::Ref(p) if self.lend_from_rust(p) => {}
+            Kind::Ref(p) if self.lend_from_rust(p) || self.lend_part_of_text(p) => {}
             Kind::Ref(p) => {
                 let is_made = self.make_borrowed(p);
                 put!(self, "(&");
@@ -2163,6 +2206,7 @@ impl{args} nz::Show for {name}{args} {{
                 let at = self.at(&e.span);
                 put!(self, ", {at})");
             }
+            Kind::Call(f, xs) if self.push_parts(f, xs, e) => {}
             Kind::Call(f, xs) => {
                 self.next_call = self.called(f, &e.span);
                 self.call(f, xs, None);
@@ -2650,6 +2694,14 @@ impl{args} nz::Show for {name}{args} {{
                 self.futures(xs);
                 put!(self, ")");
             }
+            "print"
+                if *xs[0].ty.strip() == Ty::Str
+                    && !matches!(&xs[0].kind, Kind::Ref(x) if matches!(x.kind, Kind::Format(_))) =>
+            {
+                put!(self, "nz::print_text(");
+                self.expr(&xs[0]);
+                put!(self, ")");
+            }
             "print" | "eprint" | "log" => {
                 put!(self, "{{ let mut whole = nz::line(); let text = &mut whole; ");
 
@@ -2825,6 +2877,12 @@ impl{args} nz::Show for {name}{args} {{
 fn awaits(e: &mut Expr) -> bool {
     let mut found = matches!(e.kind, Kind::Await(_));
     e.parts(&mut |x| found = found || awaits(x));
+    found
+}
+/// Can it go on somewhere else than after itself?
+fn may_leave(e: &mut Expr) -> bool {
+    let mut found = matches!(e.kind, Kind::Return(_) | Kind::Break | Kind::Continue | Kind::Await(_));
+    e.parts(&mut |x| found = found || may_leave(x));
     found
 }
 fn called(e: &mut Expr, all: &mut HashSet<String>) {
