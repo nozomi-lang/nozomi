@@ -7,15 +7,15 @@ const WIDTH: usize = SIZE / 8;
 
 /// Eight points next to each other, with a bit for each that is in the set.
 fn points(x: [f64; 8], y: f64) -> u8 {
-    let (mut real, mut imaginary) = ([0.0; 8], [0.0; 8]);
+    let (mut real, mut imaginary) = ([0.0_f64; 8], [0.0_f64; 8]);
     let (mut real_square, mut imaginary_square) = ([0.0; 8], [0.0; 8]);
 
     for _ in 0..50 {
         let mut any = false;
 
         for i in 0..8 {
-            imaginary[i] = (real[i] + real[i]) * imaginary[i] + y;
-            real[i] = real_square[i] - imaginary_square[i] + x[i];
+            imaginary[i] = (real[i] + real[i]).mul_add(imaginary[i], y);
+            real[i] = real[i].mul_add(real[i], x[i] - imaginary_square[i]);
             real_square[i] = real[i] * real[i];
             imaginary_square[i] = imaginary[i] * imaginary[i];
             any |= real_square[i] + imaginary_square[i] < 4.0;

@@ -1,7 +1,4 @@
 /// Draws the Mandelbrot set, eight points at a time, with all processors.
-use Rust.std.io.Write
-use Rust.std.io.stdout
-
 const SIZE: usize = 4000
 /// What the bit of each point adds to a byte, the first point first.
 const BITS: Vector<f64> = [128.0, 64.0, 32.0, 16.0, 8.0, 4.0, 2.0, 1.0]
@@ -19,8 +16,8 @@ let points (x: f64x8) (y: f64x8) : u8 =
   let limit = f64x8.all 4.0
 
   for _ in 0..50
-    imaginary = (real + real) * imaginary + y
-    real = real_square - imaginary_square + x
+    imaginary = (real + real).mul_add imaginary y
+    real = real.mul_add real (x - imaginary_square)
     real_square = real * real
     imaginary_square = imaginary * imaginary
     return 0 if !((real_square + imaginary_square).less limit |> .any)
@@ -50,4 +47,4 @@ let main () =
   for row in move rows
     image.extend row.bits
 
-  try stdout.write_all image
+  Io.write_bytes image

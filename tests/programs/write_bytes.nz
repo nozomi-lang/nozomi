@@ -1,0 +1,13 @@
+/// `Io.write_bytes` writes no line break, and comes after what `print` wrote.
+let main () =
+  print "one"
+  Io.write_bytes "two,".bytes
+  Io.write_bytes [116, 119, 111, 10]
+  Io.write_bytes []
+  let bytes = "xxthree\nyy".bytes.clone
+  Io.write_bytes bytes[2..8]
+  let many: Vector<u8> = Vector.filled 70000 97
+  Io.write_bytes many
+  Io.write_bytes [10]
+  print "four"
+  Io.write_bytes "é".bytes

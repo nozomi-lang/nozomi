@@ -870,16 +870,16 @@ const SEARCHES: &[&str] =
 /// Every name that `builtin_method` or `builtin_static` knows, without those of
 /// `Intrinsics`, which only the library uses.
 const BUILT_IN: &str =
-    "len is_empty lower upper trim trim_start trim_end clone share lines words chars bytes parse push_str push \
+    "len is_empty lower upper trim trim_start trim_end clone share lines words chars bytes parse push_str push clear \
     contains starts_with ends_with split replace repeat find get count pop first last iter collect sum max min \
     reverse reversed sort enumerate insert remove map filter filter_map flat_map take_while skip_while chunks windows \
     fold any all join zip sort_by sort_with swap split_off \
     extend take skip read write drop_in_place add copy_from as_const is_null spawn spawn_isolated load store \
-    fetch_add fetch_sub keys values contains_key abs pow sqrt floor ceil round ieee_eq total_cmp is_digit \
+    fetch_add fetch_sub keys values contains_key abs pow mul_add sqrt floor ceil round ieee_eq total_cmp is_digit \
     is_alphabetic is_alphanumeric is_whitespace is_uppercase is_lowercase to_digit is_some is_none unwrap expect \
     unwrap_or unwrap_or_else is_ok is_err map_err new default from filled with_capacity from_utf8 cores scope \
-    read_line read_all null_mut null from_mut from_ref truncate_from try_from MAX MIN PI get_mut sin cos tan asin \
-    acos atan atan2 exp ln log2 log10 is_nan is_infinite is_finite count_ones leading_zeros trailing_zeros \
+    read_line read_all write_bytes null_mut null from_mut from_ref truncate_from try_from MAX MIN PI get_mut sin cos tan \
+    asin acos atan atan2 exp ln log2 log10 is_nan is_infinite is_finite count_ones leading_zeros trailing_zeros \
     rotate_left rotate_right to_le_bytes to_be_bytes from_le_bytes from_be_bytes";
 
 /// The names and signatures of what a built-in type has: its methods, or what
@@ -921,6 +921,7 @@ pub(super) fn builtin_method(key: &str, name: &str) -> Option<&'static str> {
         ("String", "parse") => "String -> Result<N, String>",
         ("String", "push_str") => "String -> String -> ()",
         ("String", "push") => "String -> char -> ()",
+        ("String", "clear") => "String -> ()",
         ("String", "contains" | "starts_with" | "ends_with") => "String -> String -> bool",
         ("String", "split") => "String -> String -> Vector<String>",
         ("String", "replace") => "String -> String -> String -> String",
@@ -991,6 +992,7 @@ pub(super) fn builtin_method(key: &str, name: &str) -> Option<&'static str> {
         ("float", "is_nan" | "is_infinite" | "is_finite") => "N -> bool",
         ("float", "ieee_eq") => "N -> N -> bool",
         ("float", "min" | "max" | "pow" | "atan2") => "N -> N -> N",
+        ("float", "mul_add") => "N -> N -> N -> N",
         ("float", "total_cmp") => "N -> N -> i32",
         (
             "char",
@@ -1026,12 +1028,14 @@ pub(super) fn builtin_static(tn: &str, name: &str) -> Option<&'static str> {
         ("String" | "bool" | "char", "default") => "Self",
         ("Atomic", "new") => "T -> Atomic<T>",
         ("String", "new") => "String",
+        ("String", "with_capacity") => "usize -> String",
         ("String", "from") => "T -> String",
         ("String", "from_utf8") => "Vector<u8> -> String?",
         ("Task", "cores") => "usize",
         ("Task", "scope") => "(Tasks<E> -> T) -> async T",
         ("Io", "read_line") => "String?",
         ("Io", "read_all") => "String",
+        ("Io", "write_bytes") => "Vector<u8> -> ()",
         ("Ptr", "null_mut") => "MutPtr<T>",
         ("Ptr", "null") => "ConstPtr<T>",
         ("Ptr", "from_mut") => "T -> MutPtr<T>",

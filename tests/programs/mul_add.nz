@@ -1,0 +1,20 @@
+/// `x.mul_add a b` is `x * a + b`, rounded once.
+let main () =
+  let x: f64 = 0.1
+  print "#{x * 10.0 - 1.0} #{x.mul_add 10.0 (-1.0)}"
+
+  // An `f64` in between would round a second time, up to 1.0000002.
+  let half: f32 = 0.000000059604645
+  let e: f32 = 0.000030517578125
+  print "#{(half * (1.0 + e)).mul_add (1.0 - e) (1.0 + half * 2.0)}"
+  let wide: f32 = 16777216.0
+  print "#{wide.mul_add 1.0 1.0} #{wide.mul_add 1.0 1.0000001}"
+
+  print "#{(0.0 / 0.0).mul_add x x} #{x.mul_add (1.0 / 0.0) 0.0}"
+  let xs: Vector<f64> = [0.1, 0.2, 0.3, 0.7]
+  let four = f64x4.load xs 0
+  let ten = f64x4.all 10.0
+  let mut out: Vector<f64> = Vector.filled 4 0.0
+  four.mul_add ten (f64x4.all (-1.0)) |> .store (&mut out) 0
+  print "#{out:?}"
+  print "#{f32x4.all wide |> .mul_add (f32x4.all 1.0) (f32x4.all 1.0000001) |> .sum}"

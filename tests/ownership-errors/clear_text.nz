@@ -1,0 +1,6 @@
+// A text can't be cleared while something borrows its bytes.
+let main () =
+  let mut text = "abc"
+  let bytes = text.bytes
+  text.clear
+  print bytes.len

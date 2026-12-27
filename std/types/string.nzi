@@ -10,6 +10,8 @@ impl String
   val new : () -> Self
   /// An empty text.
   val default : () -> Self
+  /// An empty text, with memory for so many bytes.
+  val with_capacity : usize -> Self
   /// Any value as text, as in `"#{x}"`.
   val from<T: Display> : &T -> Self
   /// The text that these bytes are, or `None` if they aren't UTF-8.
@@ -76,3 +78,5 @@ impl String
   val push : &mut self -> char -> ()
   /// Adds a text at the end.
   val push_str : &mut self -> &String -> ()
+  /// Removes all of it, and keeps the memory for what comes next.
+  val clear : &mut self -> ()

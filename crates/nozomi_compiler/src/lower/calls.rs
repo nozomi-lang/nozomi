@@ -723,6 +723,14 @@ impl<'a> Lowerer<'a> {
                 };
                 std(Kind::Std(call, given.into_iter().map(as_needed).collect()))
             }
+            ("Io", "write_bytes") => {
+                let bytes = self.arg_as(&args[0].1, &Ty::Vector(bx(Ty::Int("u8"))).by_ref());
+                std(Kind::Std("io.write_bytes", vec![bytes]))
+            }
+            ("String", "with_capacity") => {
+                let n = self.arg_as(&args[0].1, &usize_);
+                self.core_string("with_capacity", vec![n], ty, span)
+            }
             ("String", "from_utf8") => {
                 let bytes = self.arg(&args[0].1, None);
                 std(Kind::Std("string.from_utf8", vec![self.borrow(bytes)]))

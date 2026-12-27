@@ -17,6 +17,8 @@ impl String
   let is_empty &self = self.utf8.is_empty
   let bytes &self : &Vector<u8> = &self.utf8
 
+  let clear &mut self = self.utf8.forget_items
+
   let push_str &mut self (text: &Self) = self.push_part text 0 text.len
 
   let push &mut self (c: char) =

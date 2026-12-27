@@ -25,15 +25,15 @@ pub type Span = std::ops::Range<usize>;
 /// Every stand-in.
 pub const STAND_INS: &[&str] = &[
     "print x", "eprint x", "log x", "drop x", "replace &mut x y",
-    "String: len is_empty lower upper trim trim_start trim_end lines words chars bytes parse clone share push_str push contains starts_with ends_with split replace repeat find get",
+    "String: len is_empty lower upper trim trim_start trim_end lines words chars bytes parse clone share push_str push clear contains starts_with ends_with split replace repeat find get",
     "Vector: len is_empty pop first last clone share sum count max min reverse reversed sort enumerate push get contains insert remove swap split_off map filter fold any all find join zip sort_by sort_with extend take skip",
     "Map: len is_empty keys values clone get get_mut insert remove contains_key",
-    "integers: abs pow min max; floats: sqrt abs floor ceil round ieee_eq min max total_cmp; char: is_digit is_alphabetic is_alphanumeric is_whitespace is_uppercase is_lowercase to_digit lower upper",
+    "integers: abs pow min max; floats: sqrt abs floor ceil round ieee_eq min max mul_add total_cmp; char: is_digit is_alphabetic is_alphanumeric is_whitespace is_uppercase is_lowercase to_digit lower upper",
     "Option: is_some is_none unwrap expect unwrap_or unwrap_or_else map; Result: is_ok is_err unwrap expect unwrap_or map map_err",
-    "Vector.new Vector.from Vector.filled Map.new String.new String.from, <int>.from <int>.try_from f64.from, <int>.MAX <int>.MIN f64.PI",
-    "Io.read_line Io.read_all",
+    "Vector.new Vector.from Vector.filled Map.new String.new String.from String.with_capacity, <int>.from <int>.try_from f64.from, <int>.MAX <int>.MIN f64.PI",
+    "Io.read_line Io.read_all Io.write_bytes",
     "Atomic.new; Atomic: load store swap fetch_add fetch_sub",
-    "f32x8.all f32x8.load f32x8.from; f32x8: store equal less greater min max abs sqrt sum largest smallest; boolx8: any all count places choose",
+    "f32x8.all f32x8.load f32x8.from; f32x8: store equal less greater min max abs sqrt mul_add sum largest smallest; boolx8: any all count places choose",
 ];
 
 /// What `Time.now` counts, from the first time it is asked.
@@ -589,6 +589,7 @@ const ZERO_ARG: &[&str] = &[
     "str.is_empty",
     "str.lower",
     "str.upper",
+    "str.clear",
     "str.trim",
     "str.trim_start",
     "str.trim_end",
@@ -823,6 +824,7 @@ const WITH_ARGS: &[&str] = &[
     "float.ieee_eq",
     "float.min",
     "float.max",
+    "float.mul_add",
     "float.total_cmp",
     "opt.expect",
     "opt.unwrap_or",
@@ -891,8 +893,9 @@ pub fn associated<'a>(it: &mut Interp<'a>, ty: &str, name: &str, span: &Span) ->
         ("Intrinsics", "unix_millis") => return Ok(Some(Value::Int((it.world.unix_millis)()))),
         ("Intrinsics", "entropy") => return Ok(Some(Value::Int(entropy((it.world.clock)()) as i64))),
         ("Io", "read_line" | "read_all") => return call(it, &format!("Io.{name}"), None, vec![], span).map(Some),
+        ("Io", "write_bytes") => "Io.write_bytes".to_string(),
         ("Vector", "from" | "filled" | "with_capacity") => format!("Vector.{name}"),
-        ("String", "from" | "from_utf8") => format!("String.{name}"),
+        ("String", "from" | "from_utf8" | "with_capacity") => format!("String.{name}"),
         ("Atomic", "new") => "Atomic.new".to_string(),
         ("Intrinsics", _) if tools::NO_ARGUMENTS.contains(&name) => return tools::call(it, name, &[], span).map(Some),
         ("Intrinsics", _) if tools::NAMES.contains(&name) => format!("Intrinsics.{name}"),
@@ -1072,6 +1075,13 @@ pub fn call<'a>(
 
             Ok(Value::Unit)
         }
+        "str.clear" => {
+            if let Value::Str(rs) = &r {
+                rs.borrow_mut().clear();
+            }
+
+            Ok(Value::Unit)
+        }
         "str.contains" => Ok(Value::Bool(as_str(&r, span)?.contains(as_str(&a(0)?, span)?.as_str()))),
         "str.starts_with" => Ok(Value::Bool(as_str(&r, span)?.starts_with(as_str(&a(0)?, span)?.as_str()))),
         "str.ends_with" => Ok(Value::Bool(as_str(&r, span)?.ends_with(as_str(&a(0)?, span)?.as_str()))),
@@ -1186,6 +1196,7 @@ pub fn call<'a>(
             to.borrow_mut()[at..at + count].clone_from_slice(&moved);
             Ok(Value::Unit)
         }
+        "String.with_capacity" => Ok(Value::str("")),
         "Vector.with_capacity" => Ok(Value::list(vec![])),
         "list.collect" | "list.iter" => Ok(r),
         "range.start" | "range.end" => {
@@ -1555,6 +1566,18 @@ pub fn call<'a>(
         }
         "int.min" => Ok(Value::whole(as_whole(&r, span)?.min(as_whole(&a(0)?, span)?))),
         "int.max" => Ok(Value::whole(as_whole(&r, span)?.max(as_whole(&a(0)?, span)?))),
+        "float.mul_add" => {
+            let number = |v: &Value<'a>| {
+                v.as_float().map_or_else(|| err(span, format!("expected a float, found {}", v.type_name())), Ok)
+            };
+            let (x, y, z) = (number(&r)?, number(&a(0)?)?, number(&a(1)?)?);
+
+            Ok(match r {
+                // One rounding: a `f64` in between would be a second one.
+                Value::Single(_) => Value::float((x as f32).mul_add(y as f32, z as f32).into(), true),
+                _ => Value::float(x.mul_add(y, z), false),
+            })
+        }
         "float.sqrt" | "float.abs" | "float.floor" | "float.ceil" | "float.round" | "float.ieee_eq" | "float.min"
         | "float.max" | "float.total_cmp" | "float.sin" | "float.cos" | "float.tan" | "float.asin" | "float.acos"
         | "float.atan" | "float.atan2" | "float.exp" | "float.ln" | "float.log2" | "float.log10" | "float.pow"
@@ -1759,6 +1782,10 @@ pub fn call<'a>(
             };
 
             read.map(|_| Value::str(text)).or_else(|e| err(span, e.to_string()))
+        }
+        "Io.write_bytes" => {
+            it.write_bytes(&bytes_of(&a(0)?, span)?);
+            Ok(Value::Unit)
         }
         "Io.read_line" => {
             it.flush();

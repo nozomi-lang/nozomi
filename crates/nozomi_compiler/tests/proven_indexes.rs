@@ -554,6 +554,13 @@ for i in 0..text.len
   print text.bytes[i]",
     ),
     (
+        "the bytes of a text that is cleared",
+        "let mut text = \"four\"
+for i in 0..text.len
+  text.clear
+  print text.bytes[i]",
+    ),
+    (
         "the bytes of a text that is given as `&mut`",
         "let mut text = \"four\"
 let n = text.len

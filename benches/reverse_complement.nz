@@ -1,7 +1,4 @@
 /// Turns each sequence of a DNA file round, with the letters of the other strand.
-use Rust.std.io.Write
-use Rust.std.io.stdout
-
 const WIDTH: usize = 60
 
 /// The letter on the other strand, for every byte. All others stay as they are.
@@ -45,4 +42,4 @@ let main path =
       sequence.push_str line
 
   write_turned (&mut out) sequence.bytes complements
-  try stdout.write_all out
+  Io.write_bytes out

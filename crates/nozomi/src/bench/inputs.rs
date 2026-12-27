@@ -97,7 +97,7 @@ pub const FLAGSHIP: &[Flagship] = &[
     Flagship {
         name: "mandelbrot",
         input_file: None,
-        caveats: "From the Benchmarks Game, with a smaller picture. All use every processor. Nozomi, Rust, C++ and Go take eight points at once. Python takes one after the other, which is faster there, and has processes instead of threads, so its memory is that of the first one. C++ and Go may multiply and add in one step, and the others don't.",
+        caveats: "From the Benchmarks Game, with a smaller picture. All use every processor. Nozomi, Rust, C++ and Go take eight points at once. Python takes one after the other, which is faster there, and has processes instead of threads, so its memory is that of the first one. Nozomi and Rust say where to multiply and add in one step, C++ and Go do that by themselves, and Python doesn't.",
         libraries: "",
     },
     Flagship {

@@ -1,0 +1,38 @@
+/// A text can be emptied and filled again, and get its memory at once.
+struct Line
+  text: String
+
+let refill (text: &mut String) (word: &String) =
+  text.clear
+  text.push_str word
+
+let main () =
+  let mut text = "first"
+  print "#{text.len}"
+  text.clear
+  print "#{text.is_empty} #{text.len} [#{text}]"
+  text.push 'é'
+  text.push_str " bc"
+  print text
+
+  let kept = text.clone
+  refill (&mut text) "other"
+  print "#{text} #{kept}"
+
+  let mut line = Line { text: "x".repeat 40 }
+  line.text.clear
+  line.text.push_str "y"
+  print line.text
+
+  let mut lines = ["a".clone, "b".clone]
+  lines[1].clear
+  print "#{lines:?}"
+
+  let mut all = String.with_capacity 100
+  print "#{all.is_empty}"
+  let count: usize = 3
+  for i in 0..count
+    all.push_str "#{i},"
+  print all
+  let sizes: Vector<usize> = [0, 3]
+  print (sizes.map String.with_capacity |> .map .len |> .sum)

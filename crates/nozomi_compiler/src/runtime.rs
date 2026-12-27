@@ -349,9 +349,9 @@ stops! {
 pub fn int_min<T: Ord>(a: T, b: T) -> T { a.min(b) }
 pub fn int_max<T: Ord>(a: T, b: T) -> T { a.max(b) }
 macro_rules! float_fns { ($($name:ident $f:ident)*) => { $(pub fn $name<T: Float>(x: T) -> T { T::of(x.f64().$f()) })* } }
-pub trait Float: Copy { fn f64(self) -> f64; fn of(x: f64) -> Self; }
-impl Float for f64 { fn f64(self) -> f64 { self } fn of(x: f64) -> f64 { x } }
-impl Float for f32 { fn f64(self) -> f64 { self as f64 } fn of(x: f64) -> f32 { x as f32 } }
+pub trait Float: Copy { fn f64(self) -> f64; fn of(x: f64) -> Self; fn mul_add(self, a: Self, b: Self) -> Self; }
+impl Float for f64 { fn f64(self) -> f64 { self } fn of(x: f64) -> f64 { x } fn mul_add(self, a: f64, b: f64) -> f64 { f64::mul_add(self, a, b) } }
+impl Float for f32 { fn f64(self) -> f64 { self as f64 } fn of(x: f64) -> f32 { x as f32 } fn mul_add(self, a: f32, b: f32) -> f32 { f32::mul_add(self, a, b) } }
 float_fns!(float_sqrt sqrt float_abs abs float_floor floor float_ceil ceil float_round round);
 float_fns!(float_sin sin float_cos cos float_tan tan float_asin asin float_acos acos float_atan atan);
 float_fns!(float_exp exp float_ln ln float_log2 log2 float_log10 log10);
@@ -367,6 +367,7 @@ pub fn float_is_infinite<T: Float>(x: T) -> bool { x.f64().is_infinite() }
 pub fn float_is_finite<T: Float>(x: T) -> bool { x.f64().is_finite() }
 pub fn float_min<T: Float>(a: T, b: T) -> T { T::of(a.f64().min(b.f64())) }
 pub fn float_max<T: Float>(a: T, b: T) -> T { T::of(a.f64().max(b.f64())) }
+pub fn float_mul_add<T: Float>(x: T, a: T, b: T) -> T { x.mul_add(a, b) }
 pub fn float_ieee_eq<T: Float>(a: T, b: T) -> bool { a.f64() == b.f64() }
 pub fn float_total_cmp<T: Float>(a: T, b: T) -> i32 { a.f64().total_cmp(&b.f64()) as i32 }
 #[inline(always)]
@@ -1535,6 +1536,7 @@ impl<T> Show for *const T { fn debug(&self, out: &mut String) { out.push_str("*m
 pub fn default<T: Default>() -> T { T::default() }
 pub fn replace<T>(place: &mut T, new: T) -> T { std::mem::replace(place, new) }
 
+pub fn io_write_bytes(bytes: &Vector<u8>) { print_bytes(bytes) }
 pub fn io_read_all() -> String {
     flush();
     std::io::read_to_string(std::io::stdin()).unwrap_or_else(|e| trap(&e.to_string(), "standard input")).into()

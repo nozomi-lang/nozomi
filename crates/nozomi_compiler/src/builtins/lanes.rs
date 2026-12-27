@@ -130,6 +130,17 @@ pub fn method<'a>(
             Ok(new(&a.ty, items))
         }
         "abs" | "sqrt" => each(a, |x| call(it, &format!("{one}.{name}"), Some(x.clone()), vec![], span)),
+        "mul_add" => {
+            let (b, c) = (other(0)?, other(1)?);
+            let mut items = Vec::new();
+
+            for (x, (y, z)) in a.items.iter().zip(b.items.iter().zip(&c.items)) {
+                let given = vec![(None, y.clone()), (None, z.clone())];
+                items.push(call(it, &format!("{one}.mul_add"), Some(x.clone()), given, span)?);
+            }
+
+            Ok(new(&a.ty, items))
+        }
         "sum" | "largest" | "smallest" => {
             let mut all = a.items[0].clone();
 
@@ -160,5 +171,5 @@ pub fn method<'a>(
 }
 /// Is this method called without an argument?
 pub fn is_alone(name: &str) -> bool {
-    !matches!(name, "store" | "equal" | "less" | "greater" | "min" | "max" | "choose")
+    !matches!(name, "store" | "equal" | "less" | "greater" | "min" | "max" | "mul_add" | "choose")
 }

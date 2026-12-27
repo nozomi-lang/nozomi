@@ -65,6 +65,7 @@ pub fn method(ty: &str, name: &str) -> Option<String> {
         "min" | "max" => format!("{ty} -> {ty} -> {ty}"),
         "abs" if !of.starts_with('u') => format!("{ty} -> {ty}"),
         "sqrt" if is_float(of) => format!("{ty} -> {ty}"),
+        "mul_add" if is_float(of) => format!("{ty} -> {ty} -> {ty} -> {ty}"),
         "sum" | "largest" | "smallest" => format!("{ty} -> {of}"),
         _ => return None,
     })

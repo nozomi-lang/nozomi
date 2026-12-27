@@ -113,7 +113,7 @@ pub struct Interp<'a> {
     calls: usize,
     nested_left: usize,
     pub world: World,
-    pub stdout_buf: String,
+    pub stdout_buf: Vec<u8>,
     /// The integer type of each arithmetic operation, from the checker:
     /// a `u8` traps at 256.
     pub int_ops: HashMap<Span, IntType>,
@@ -198,7 +198,7 @@ impl<'a> Interp<'a> {
             nested_left: world.max_nested,
             world,
             library: Vec::new(),
-            stdout_buf: String::new(),
+            stdout_buf: Vec::new(),
             int_ops: HashMap::new(),
             singles: HashSet::new(),
             doubles: HashSet::new(),
@@ -213,11 +213,16 @@ impl<'a> Interp<'a> {
     }
 
     pub fn write_out(&mut self, s: &str) {
+        self.write_bytes(s.as_bytes());
+    }
+
+    /// Only the real output takes bytes that aren't text.
+    pub fn write_bytes(&mut self, bytes: &[u8]) {
         match &mut self.world.out {
-            Output::Capture(buf) => buf.push_str(s),
-            Output::Live(write) => write(Stream::Out, s),
+            Output::Capture(buf) => buf.push_str(&String::from_utf8_lossy(bytes)),
+            Output::Live(write) => write(Stream::Out, &String::from_utf8_lossy(bytes)),
             Output::Stdout => {
-                self.stdout_buf.push_str(s);
+                self.stdout_buf.extend(bytes);
 
                 if self.stdout_buf.len() > 8192 {
                     self.flush();
@@ -242,7 +247,7 @@ impl<'a> Interp<'a> {
 
         if !self.stdout_buf.is_empty() {
             let mut stdout = std::io::stdout().lock();
-            let _ = stdout.write_all(self.stdout_buf.as_bytes());
+            let _ = stdout.write_all(&self.stdout_buf);
             let _ = stdout.flush();
             self.stdout_buf.clear();
         }

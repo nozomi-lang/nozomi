@@ -13,6 +13,9 @@ pub fn print(text: String) {
 pub fn print_text(text: &str) {
     println!("{text}")
 }
+pub fn print_bytes(bytes: &[u8]) {
+    _ = std::io::stdout().write_all(bytes);
+}
 pub fn eprint(text: String) {
     eprintln!("{}", &*text)
 }

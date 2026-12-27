@@ -46,6 +46,10 @@ impl Float
   /// The angle of the point `x`, `y`, seen from 0: `y.atan2 x`, from `-PI` to `PI`.
   val atan2 : self -> Self -> Self
 
+  /// `x.mul_add a b` is `x * a + b`, rounded once instead of twice. Nozomi never does
+  /// that by itself, because it can change the last digit.
+  val mul_add : self -> Self -> Self -> Self
+
   /// The smaller one of two. If one is NaN, the other one.
   val min : self -> Self -> Self
   /// The larger one of two. If one is NaN, the other one.

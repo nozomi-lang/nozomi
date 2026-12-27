@@ -29,6 +29,8 @@ impl Lanes
   val abs : self -> Self
   /// The square root of each lane. Only for floats.
   val sqrt : self -> Self
+  /// `x.mul_add a b` is `x * a + b`, rounded once instead of twice. Only for floats.
+  val mul_add : self -> Self -> Self -> Self
   /// All lanes added up.
   val sum : self -> T
   /// The largest number.

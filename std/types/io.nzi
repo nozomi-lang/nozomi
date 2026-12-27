@@ -1,9 +1,12 @@
-/// What is typed or piped into the program.
+/// What is typed or piped into the program, and bytes that it writes.
 
 /// The next line without its line break, or `None` after the last one.
 val read_line : () -> String?
 /// All that is left, as text.
 val read_all : () -> String
+
+/// Writes bytes as they are, without a line break, after all that `print` wrote before.
+val write_bytes : &Vector<u8> -> ()
 
 /// Why the system couldn't do something, such as reading a file. `"#{e}"` says it.
 struct Error

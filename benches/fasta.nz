@@ -37,10 +37,11 @@ let write_repeated (text: &String) (count: usize) =
 /// Gives the last random number, for the next text.
 let write_random (letters: &Vector<Letter>) (count: usize) (start: u32) : u32 =
   let (mut left, mut seed) = (count, start)
+  let mut line = String.with_capacity WIDTH
 
   while left > 0
     let size = left.min WIDTH
-    let mut line = ""
+    line.clear
 
     for _ in 0..size
       line.push (pick letters (random &mut seed))

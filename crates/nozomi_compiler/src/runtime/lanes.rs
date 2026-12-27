@@ -127,16 +127,20 @@ macro_rules! float_lanes { ($($t:ident)*) => { $(
     impl<const N: usize> Abs for Lanes<$t, N> {
         #[inline(always)] fn abs(self, _: &str) -> Self { Lanes(self.0.abs()) }
     }
-    impl<const N: usize> Sqrt for Lanes<$t, N> {
+    impl<const N: usize> FloatLanes for Lanes<$t, N> {
         #[inline(always)] fn sqrt(self) -> Self { Lanes(self.0.sqrt()) }
+        #[inline(always)] fn mul_add(self, a: Self, b: Self) -> Self { Lanes(self.0.mul_add(a.0, b.0)) }
     }
 )* } }
 pub trait Abs { fn abs(self, at: &str) -> Self; }
-pub trait Sqrt { fn sqrt(self) -> Self; }
+/// What only floats have.
+pub trait FloatLanes { fn sqrt(self) -> Self; fn mul_add(self, a: Self, b: Self) -> Self; }
 #[inline(always)]
 pub fn lanes_abs<T: Abs>(x: T, at: &str) -> T { x.abs(at) }
 #[inline(always)]
-pub fn lanes_sqrt<T: Sqrt>(x: T) -> T { x.sqrt() }
+pub fn lanes_sqrt<T: FloatLanes>(x: T) -> T { x.sqrt() }
+#[inline(always)]
+pub fn lanes_mul_add<T: FloatLanes>(x: T, a: T, b: T) -> T { x.mul_add(a, b) }
 
 /// The operators that only whole numbers have.
 pub trait WholeLanes: Sized {

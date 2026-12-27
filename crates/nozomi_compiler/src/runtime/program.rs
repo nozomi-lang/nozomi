@@ -1,17 +1,17 @@
 // ---- What only a program has: its output, its end and its command line
 
 struct Out {
-    text: std::string::String,
+    text: Vec<u8>,
     terminal: Option<bool>,
 }
 /// Shared by all threads, so that lines stay whole.
-static OUT: Mutex<Out> = Mutex::new(Out { text: std::string::String::new(), terminal: None });
+static OUT: Mutex<Out> = Mutex::new(Out { text: Vec::new(), terminal: None });
 fn flush_out(o: &mut Out) {
-    write_out(o, "", "");
+    write_out(o, b"", b"");
 }
 /// Writes what waits, and then a text that is too large to copy it there first.
-fn write_out(o: &mut Out, text: &str, line_end: &str) {
-    let mut parts = [o.text.as_str(), text, line_end].map(|part| std::io::IoSlice::new(part.as_bytes()));
+fn write_out(o: &mut Out, text: &[u8], line_end: &[u8]) {
+    let mut parts = [&o.text, text, line_end].map(std::io::IoSlice::new);
     let ok = write_parts(&mut parts).and_then(|_| std::io::stdout().flush());
     o.text.clear();
 
@@ -44,15 +44,21 @@ pub fn print(text: String) {
     print_text(&text)
 }
 pub fn print_text(text: &str) {
+    add_out(text.as_bytes(), b"\n")
+}
+pub fn print_bytes(bytes: &[u8]) {
+    add_out(bytes, b"")
+}
+fn add_out(text: &[u8], line_end: &[u8]) {
     const FULL: usize = 1 << 16;
     let o = &mut *OUT.lock().unwrap();
 
     if o.text.len() + text.len() > FULL {
-        return write_out(o, text, "\n");
+        return write_out(o, text, line_end);
     }
 
-    o.text.push_str(text);
-    o.text.push('\n');
+    o.text.extend_from_slice(text);
+    o.text.extend_from_slice(line_end);
 
     if *o.terminal.get_or_insert_with(|| cfg!(miri) || std::io::IsTerminal::is_terminal(&std::io::stdout())) {
         flush_out(o);
