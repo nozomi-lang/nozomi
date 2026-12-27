@@ -620,7 +620,9 @@ impl<'a> Lowerer<'a> {
             out.push(match g {
                 Some(a) if matches!(t, Ty::RefMut(_)) => {
                     let x = self.arg(a, None);
-                    let x = if self.said_mut(&x, &def.name) { self.own_as(x, &t) } else { x };
+                    // An `(x: T)` takes a `&mut` that is there already.
+                    let is_given = can_hold(i) && matches!(x.ty, Ty::RefMut(_));
+                    let x = if is_given || self.said_mut(&x, &def.name) { self.own_as(x, &t) } else { x };
                     self.same_borrows(x, &t)
                 }
                 Some(a) => match &t {
@@ -964,6 +966,15 @@ impl<'a> Lowerer<'a> {
 
         let (Kind::RefMut(of), Ty::RefMut(ty)) = (&place.kind, place.ty.clone()) else { return unit(span) };
 
+        // A place that has a `&mut` gets another one.
+        if let (Kind::Deref(held), Ty::RefMut(_)) = (&of.kind, self.arg_type(&args[1].1)) {
+            if is_place(held) && matches!(held.ty, Ty::RefMut(_)) {
+                let value = self.arg_as(&args[1].1, &held.ty);
+                let place = ex(Kind::RefMut(held.clone()), Ty::RefMut(bx(held.ty.clone())), span);
+                return ex(Kind::Std("replace", vec![place, value]), held.ty.clone(), span);
+            }
+        }
+
         if !is_place(of) {
             if !matches!(of.kind, Kind::Unit) {
                 self.not_a_place(&of.span);
@@ -1079,6 +1090,12 @@ impl<'a> Lowerer<'a> {
     }
     /// The place of `m[k]`, which starts out empty or 0.
     pub(super) fn map_entry(&mut self, m: Expr, key: Expr, v: &Ty, span: &Span) -> Expr {
+        if matches!(v, Ty::RefMut(_)) {
+            let e = self.error("missing-impl", span, format!("a new entry can't start with a `{v}`"));
+            e.help = Some("write `if let Some x = m.get_mut k then …`, and change `x`: the key may be missing".into());
+            return ex(Kind::Unit, v.strip().clone(), span);
+        }
+
         let start = match v {
             Ty::Named(of, _) if [&self.t.set, &self.t.sorted_map].contains(&&Some(of.clone())) => {
                 self.library_method(of, "new", vec![], vec![], v, v.clone(), span)
@@ -1093,7 +1110,7 @@ impl<'a> Lowerer<'a> {
         };
         let is_number = is_number.map(|yes| ex(Kind::Bool(yes), Ty::Bool, span));
         let args = [m, key, start].into_iter().chain(is_number).collect();
-        deref(self.map_method("entry", args, Ty::RefMut(bx(v.clone())), span))
+        deref(self.map_method("entry", args, place_of(v.clone()), span))
     }
 
     /// `m[k].push x` changes the entry of `k`, and makes one first when there

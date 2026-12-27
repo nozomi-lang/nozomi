@@ -168,7 +168,7 @@ impl<'a> Lowerer<'a> {
                     }
                     "get_mut" => {
                         let (r, key) = (self.borrow_mut(recv), self.lent_arg(&a(0), &k.by_ref()));
-                        self.core_map("get_mut", vec![r, key], option(Ty::RefMut(bx(v))), span)
+                        self.core_map("get_mut", vec![r, key], option(place_of(v)), span)
                     }
                     "entry_from" => {
                         let found = Ty::Tuple(vec![Ty::Int("usize"), seen(self, &k), seen(self, &v)]);

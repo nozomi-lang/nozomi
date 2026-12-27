@@ -1,0 +1,3 @@
+6: error[missing-impl]: a new entry can't start with a `&mut u32`
+8: error[missing-impl]: a new entry can't start with a `&mut String`
+14: error[missing-impl]: this can't be copied

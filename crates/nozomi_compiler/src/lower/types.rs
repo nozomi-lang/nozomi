@@ -168,10 +168,7 @@ impl<'a> Lowerer<'a> {
 
                 self.named(&n, args)
             }
-            Type::Ref { mutable: true, inner } => match self.written(inner, generics) {
-                Ty::RefMut(t) => Ty::RefMut(t),
-                t => Ty::RefMut(bx(t)),
-            },
+            Type::Ref { mutable: true, inner } => place_of(self.written(inner, generics)),
             Type::Ref { inner, .. } => {
                 let t = self.written(inner, generics);
                 self.lent(t)

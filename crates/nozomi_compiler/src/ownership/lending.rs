@@ -7,6 +7,7 @@
 use super::{flow, graph};
 use crate::ast::Span;
 use crate::core::*;
+use crate::link::CORE_MAP;
 use crate::lower::source_name;
 use std::collections::{BTreeSet, HashMap};
 
@@ -73,6 +74,19 @@ fn find_in_all(p: &mut Program, library: &[Span]) {
         if is_core(f, library) && own(f) && f.params[1..].iter().any(|(_, t)| holds_behind(p, t)) {
             let kept = flow::lending(&graph::build_open(p, f)).kept;
             p.fns[i].lending.kept.extend(kept.into_iter().filter(|k| k.inside));
+        }
+
+        let f = &p.fns[i];
+
+        // In a Map of `&mut`, `remove` gives one back, and `get_mut` lends it.
+        let is_map = matches!(f.params.first(), Some((_, t)) if matches!(t.strip(), Ty::Named(n, _) if n == CORE_MAP));
+
+        if is_map && own(f) && has_mut(&f.ret) {
+            let returned = flow::lending(&graph::build_open(p, f)).returned;
+
+            if !returned.is_empty() {
+                p.fns[i].lending.returned = returned;
+            }
         }
 
         let f = &p.fns[i];
@@ -259,7 +273,8 @@ fn of_core(p: &Program, f: &Function) -> Lending {
         let is_kept = !matches!(t, Ty::Ref(_)) || stored.contains(t) || gives_borrow(p, t);
 
         if p.holds(of) && p.holds(t) && is_kept {
-            let inside = !matches!(t, Ty::Ref(_)) || gives_borrow(p, t);
+            let is_borrow = matches!(t, Ty::Ref(_)) || matches!(t, Ty::RefMut(_)) && stored.contains(t);
+            let inside = !is_borrow || gives_borrow(p, t);
             lending.kept.insert(Kept { into: 0, behind: false, from, inside });
         }
     }

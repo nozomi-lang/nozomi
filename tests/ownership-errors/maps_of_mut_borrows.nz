@@ -1,0 +1,51 @@
+use Nozomi.SortedMap
+
+/// The first one is still in use.
+let two_of_a_map () =
+  let mut n: u32 = 1
+  let mut all: Map<u32, &mut u32> = Map.new
+  all[1] = &mut n
+  let a = all.get_mut 1 |> .unwrap
+  let b = all.get_mut 1 |> .unwrap
+  a += 1
+  b += 1
+
+let two_of_a_sorted_map () =
+  let mut n: u32 = 1
+  let mut all: SortedMap<u32, &mut u32> = SortedMap.new
+  all[1] = &mut n
+  let a = all.get_mut 1 |> .unwrap
+  let b = all.get_mut 1 |> .unwrap
+  a += 1
+  b += 1
+
+let twice () =
+  let mut word = "a"
+  let mut all: Map<String, &mut String> = Map.new
+  _ = all.insert "x" &mut word
+  _ = all.insert "y" &mut word
+  print all.len
+
+let while_kept () =
+  let mut word = "a"
+  let mut all: Map<String, &mut String> = Map.new
+  all["x"] = &mut word
+  let taken = all.remove "x"
+  word.push '!'
+  if let Some value = move taken then value.push '?'
+
+let too_long () =
+  let mut all: Map<String, &mut String> = Map.new
+
+  if true then
+    let mut word = "a"
+    all["x"] = &mut word
+
+  print all.len
+
+let main () =
+  two_of_a_map
+  two_of_a_sorted_map
+  twice
+  while_kept
+  too_long

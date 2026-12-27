@@ -448,6 +448,15 @@ impl<'a> Lowerer<'a> {
             }
         }
 
+        // The `&` of a place with a `&mut`, for a method that gives any `&T`.
+        if let (Kind::Ref(of), Ty::Ref(item)) = (&e.kind, want) {
+            if let Kind::Deref(held) = &of.kind {
+                if held.ty == **item {
+                    return ex(Kind::Ref(held.clone()), want.clone(), &e.span);
+                }
+            }
+        }
+
         if let Ty::Ref(_) | Ty::RefMut(_) = want {
             let e = if let Ty::RefMut(to) = want { self.borrow_mut_to(e, to) } else { self.borrow(e) };
             return self.same_borrows(e, want);

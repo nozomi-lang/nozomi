@@ -1,0 +1,19 @@
+use Nozomi.SortedMap
+
+/// There is no `&mut` that a new entry could start with.
+let new_entries () =
+  let mut all: Map<String, &mut u32> = Map.new
+  all["x"] += 1
+  let mut names: SortedMap<String, &mut String> = SortedMap.new
+  names["x"].push '!'
+
+let copied () =
+  let mut word = "a"
+  let mut all: Map<String, &mut String> = Map.new
+  all["x"] = &mut word
+  let more = all.clone
+  print more.len
+
+let main () =
+  new_entries
+  copied

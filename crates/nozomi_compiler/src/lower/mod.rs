@@ -498,6 +498,13 @@ fn borrow_there(t: &Ty) -> Option<&Ty> {
         _ => None,
     }
 }
+/// The `&mut` of a value of this type. One of a `&mut` leads to the same value.
+fn place_of(t: Ty) -> Ty {
+    match t {
+        Ty::RefMut(_) => t,
+        t => Ty::RefMut(bx(t)),
+    }
+}
 /// The variable a place starts from, for messages.
 fn root(e: &Expr) -> Option<&str> {
     match &e.kind {
