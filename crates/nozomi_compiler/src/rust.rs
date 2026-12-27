@@ -418,9 +418,10 @@ impl<'a> Printer<'a> {
             attributes: self.attributes,
         }
     }
+    /// A variable of the program has a `_` before its number, and this has none.
     fn fresh(&mut self, base: &str) -> String {
         self.counter += 1;
-        format!("{base}{}", self.counter)
+        format!("{}{}", base.trim_end_matches('_'), self.counter)
     }
     /// A call that a crash shows: one of the program's own functions, in its own code.
     fn called(&self, f: &str, span: &Span) -> Option<(Span, &'a str)> {
@@ -1045,6 +1046,8 @@ impl{args} nz::Show for {name}{args} {{
 
     fn function(&mut self, f: &'a Function) {
         let start = self.out.len();
+        self.counter = 0;
+        self.behind.clear();
         self.current = &f.name;
         self.closures = &f.closures;
         let mut generics = self.lifetimes(f);

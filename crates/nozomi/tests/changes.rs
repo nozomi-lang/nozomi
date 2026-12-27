@@ -139,6 +139,25 @@ fn what_did_not_change_is_not_compiled_again() {
     assert!(same * 10 >= after.len() * 7 && same < after.len(), "{same} of {}", after.len());
 }
 
+/// The Rust code of a function doesn't depend on how many names the others have.
+#[test]
+fn a_new_name_changes_only_its_function() {
+    let project = Project::new("name");
+    let functions = |body: &str| -> Vec<String> {
+        project.write(&program(20, body));
+        let built = project.command().args(["--rust", "src/main.nz"]).output().unwrap();
+        assert!(built.status.success(), "{}", text(&built.stderr));
+        let code = text(&built.stdout);
+        let all = code.split("\nfn ").skip(1).map(|f| f.split("\n}\n").next().unwrap().to_string());
+        all.filter(|f| f.starts_with('f') && f[1..].starts_with(|c: char| c.is_ascii_digit())).collect()
+    };
+    let before = functions("  let y = f9 x\n  y + 1");
+    let after = functions("  let (y, z) = (f9 x, 1)\n  y + z");
+    assert_eq!((before.len(), after.len()), (20, 20));
+    let changed: Vec<_> = before.iter().zip(&after).filter(|(old, new)| old != new).collect();
+    assert_eq!(changed.len(), 1, "{changed:#?}");
+}
+
 /// On a Mac, a program reads its line numbers from files that the build keeps.
 #[test]
 fn a_copy_of_an_older_program_shows_its_own_lines() {

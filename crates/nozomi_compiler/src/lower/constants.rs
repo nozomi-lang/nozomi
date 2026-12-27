@@ -10,10 +10,11 @@ use crate::Whole;
 impl Lowerer<'_> {
     pub(super) fn constant(&mut self, name: &str, span: &Span) -> (ListedFn, Option<Function>) {
         let value = self.consts[name];
+        self.start_names();
         self.cx = Ctx { scopes: vec![HashMap::new()], ..Ctx::default() };
         let x = self.expr(value, None);
         let x = self.take(x);
-        let (core, ret) = (self.fresh_for(crate::link::short_name(name)), x.ty.clone());
+        let (core, ret) = (self.fresh_function(crate::link::short_name(name)), x.ty.clone());
         let constant = self.settled(&x, false);
         let listed = ListedFn { constant, ..ListedFn::new(core, vec![], ret, span) };
 

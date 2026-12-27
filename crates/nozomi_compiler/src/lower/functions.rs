@@ -430,7 +430,7 @@ impl<'a> Lowerer<'a> {
             Some(tn) if crate::link::is_single(tn) => {
                 format!("{}_{}", crate::link::short_name(tn).to_lowercase(), def.name)
             }
-            _ => self.fresh_for(&def.name),
+            _ => self.fresh_function(&def.name),
         };
 
         self.names.insert(key.clone(), name.clone());
@@ -455,6 +455,7 @@ impl<'a> Lowerer<'a> {
             Some(of) => format!("{}.{}", crate::link::short_name(of), def.name),
             None => crate::link::short_name(&def.name).to_string(),
         });
+        self.start_names();
         self.cx = Ctx {
             key: Some(job.key),
             scopes: vec![HashMap::new()],

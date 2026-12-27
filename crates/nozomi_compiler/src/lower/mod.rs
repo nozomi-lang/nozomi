@@ -179,6 +179,8 @@ struct Lowerer<'a> {
     /// The types that become a `dyn`, and which.
     dyns: Vec<(Ty, Ty)>,
     counter: usize,
+    /// How many functions have each name.
+    functions: HashMap<String, usize>,
     /// The expression whose type was asked for last.
     at: Span,
     /// Where each variable gets its name.
@@ -288,6 +290,7 @@ fn lower_from<'a>(
         known_types: HashSet::new(),
         dyns: Vec::new(),
         counter: 0,
+        functions: HashMap::new(),
         at: 0..0,
         bound: HashMap::new(),
         copied_parts: HashSet::new(),
@@ -386,6 +389,7 @@ fn lower_from<'a>(
         l.types.clear();
         l.known_types.clear();
         l.counter = 0;
+        l.functions.clear();
         let (mut program, used) = l.program(main, &tests, &roots, listed);
 
         if !l.changed {
@@ -526,10 +530,23 @@ impl<'a> Lowerer<'a> {
     fn fresh(&mut self, base: &str) -> String {
         format!("{}_", self.fresh_for(base))
     }
+    /// The numbers of the names start again in each function, so that a change of one doesn't
+    /// change the Rust code of the others.
+    fn start_names(&mut self) {
+        self.counter = 0;
+        self.bound.clear();
+    }
     /// A name for what the source calls `name`.
     fn fresh_for(&mut self, name: &str) -> String {
         self.counter += 1;
         format!("{}_{}", name.replace('.', "_"), self.counter)
+    }
+    /// A name for a function. With the `0`, no variable has the same: `total_01`.
+    fn fresh_function(&mut self, name: &str) -> String {
+        let name = name.replace('.', "_");
+        let number = self.functions.entry(name.clone()).or_default();
+        *number += 1;
+        format!("{name}_0{number}")
     }
 }
 
