@@ -1,0 +1,27 @@
+//! The key of an item can be a borrow from it, if the item stays where it is.
+
+struct Task
+  name: String
+  hours: u32
+
+let main () =
+  let tasks: Vector<Task> = [
+    Task { name: "write", hours: 3 },
+    Task { name: "test", hours: 1 },
+    Task { name: "read", hours: 2 },
+  ]
+
+  let last = tasks.max_by (fun t -> &t.name)
+  let first = tasks.min_by (fun t -> &t.name)
+  print "#{last |> .map .hours:?} #{first |> .map .hours:?}"
+
+  for task in tasks.top_by 2 (fun t -> &t.name)
+    print task.name
+
+  for (i, task) in tasks.enumerate |> .filter (fun (i, _) -> i > 0) |> .top_by 1 (fun (_, t) -> &t.name)
+    print "#{i} #{task.name}"
+
+  // These items are made here, so the key is a copy.
+  let made = tasks.map (fun t -> Task { name: t.name.clone, hours: 0 }) |> .max_by .name.clone
+
+  if let Some task = made then print task.name

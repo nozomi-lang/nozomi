@@ -386,6 +386,14 @@ impl<'a> Lowerer<'a> {
         unit(span)
     }
 
+    /// The function that gives the key of an item. The key can be a borrow, as in
+    /// `tasks.max_by (fun t -> &t.name)`, if the items stay where they are.
+    fn key_of(&mut self, a: &Arg<'a>, item: Ty, stays: bool) -> Option<Expr> {
+        let Ty::Fn(_, key) = self.arg_type(a).strip().clone() else { return None };
+        let key = if stays { self.held_result(a, &[item.clone()], &key) } else { *key };
+        Some(self.arg(a, Some(&Ty::Fn(vec![item], bx(key)))))
+    }
+
     pub(super) fn vector_method(&mut self, recv: Expr, t: Ty, name: &str, args: Args<'a>, ty: Ty, span: &Span) -> Expr {
         let a = |i: usize| args[i].1.clone();
         let usize_ = Ty::Int("usize");
@@ -623,8 +631,7 @@ impl<'a> Lowerer<'a> {
                 }
             }
             "max_by" | "min_by" => {
-                let Ty::Fn(_, key) = self.arg_type(&a(0)).strip().clone() else { return self.no_std(name, span) };
-                let f = self.arg(&a(0), Some(&Ty::Fn(vec![looked_at], key)));
+                let Some(f) = self.key_of(&a(0), looked_at, copy) else { return self.no_std(name, span) };
                 let name = match (name, copy) {
                     ("max_by", true) => "items.max_by_copied",
                     ("max_by", false) => "items.max_by",
@@ -634,9 +641,8 @@ impl<'a> Lowerer<'a> {
                 std(name, vec![items, f], option(elem))
             }
             "top_by" => {
-                let Ty::Fn(_, key) = self.arg_type(&a(1)).strip().clone() else { return self.no_std(name, span) };
                 let n = self.arg_as(&a(0), &usize_);
-                let f = self.arg(&a(1), Some(&Ty::Fn(vec![looked_at], key)));
+                let Some(f) = self.key_of(&a(1), looked_at, copy) else { return self.no_std(name, span) };
                 std(if copy { "items.top_by_copied" } else { "items.top_by" }, vec![items, n, f], vector(elem))
             }
             "max_with" | "min_with" => {
