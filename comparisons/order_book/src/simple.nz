@@ -1,0 +1,71 @@
+//! The rules of the book again, as short as possible and slow, to compare the real one with it.
+
+use Crate.Book.Trade
+use Crate.Message.{Message, Side}
+
+struct Waiting deriving Copy
+  number: u32
+  side: Side
+  price: u32
+  quantity: u32
+
+/// The orders that wait, the oldest first.
+struct SimpleBook
+  waiting: Vector<Waiting>
+
+impl SimpleBook
+  let new () = Self { waiting: [] }
+
+  let handle &mut self (message: &Message) : Vector<Trade> =
+    match message with
+      | .Limit { number, side, price, quantity } ->
+        return [] if self.waiting.any fun order -> order.number == number
+        self.trade Waiting { number, side, price, quantity } true
+      | .Market { number, side, quantity } ->
+        let price: u32 = if side == .Buy then u32.MAX else 0
+        self.trade Waiting { number, side, price, quantity } false
+      | .Cancel number ->
+        self.waiting.retain fun order -> order.number != number
+        []
+      | .Change { number, price, quantity } ->
+        let Some i = self.waiting.position (fun order -> order.number == number) else return []
+        let old = self.waiting[i]
+
+        if price == old.price && quantity <= old.quantity && quantity > 0 then
+          self.waiting[i].quantity = quantity
+          return []
+
+        _ = self.waiting.remove i
+        self.trade { old with price: price, quantity: quantity } true
+
+  let trade &mut self (new: Waiting) can_wait =
+    let mut left = new.quantity
+    let mut trades = []
+
+    while left > 0
+      let Some i = self.best new else break
+      let order = &mut self.waiting[i]
+      let quantity = left.min order.quantity
+      trades.push Trade { maker: order.number, taker: new.number, price: order.price, quantity }
+      order.quantity -= quantity
+      left -= quantity
+      if order.quantity == 0 then _ = self.waiting.remove i
+
+    if can_wait && left > 0 then self.waiting.push { new with quantity: left }
+    trades
+
+  /// Which order the new one trades with first.
+  let best &self (new: Waiting) : usize? =
+    let mut best: usize? = None
+
+    for (i, order) in self.waiting.enumerate
+      let fits = if new.side == .Buy then order.price <= new.price else order.price >= new.price
+      continue if order.side == new.side || !fits
+      let is_better =
+        match best with
+          | None -> true
+          | Some b when new.side == .Buy -> order.price < self.waiting[b].price
+          | Some b -> order.price > self.waiting[b].price
+      if is_better then best = Some i
+
+    best

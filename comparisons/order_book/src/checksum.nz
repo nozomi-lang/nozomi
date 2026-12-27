@@ -1,0 +1,15 @@
+use Crate.Book.Trade
+
+/// What all trades of a day come to. If one is missing or different, or two have changed places,
+/// it is another number.
+struct Checksum deriving Eq, Debug
+  count: u64
+  value: u64
+
+impl Checksum
+  let new () = Self { count: 0, value: 0xcbf29ce484222325 }
+
+  let add &mut self (trade: Trade) =
+    self.count += 1
+    for part in [trade.maker, trade.taker, trade.price, trade.quantity]
+      self.value = (self.value ^ u64.from part) *% 0x100000001b3

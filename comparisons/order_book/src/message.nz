@@ -1,0 +1,62 @@
+use Crate.Prices.PRICES
+
+enum Side deriving Copy, Eq, Debug
+  | Buy
+  | Sell
+
+/// What someone sends to the exchange. Each order has a number of its own, and prices and
+/// quantities are whole numbers.
+enum Message deriving Copy, Eq, Debug
+  /// Trades at this price or a better one. What is left waits in the book.
+  | Limit { number: u32, side: Side, price: u32, quantity: u32 }
+  /// Trades at any price. What is left is gone.
+  | Market { number: u32, side: Side, quantity: u32 }
+  | Cancel u32
+  | Change { number: u32, price: u32, quantity: u32 }
+
+/// How many bytes a message has in a file: four numbers with four bytes each.
+const SIZE: usize = 16
+
+impl Side
+  let other &self =
+    match self with
+      | .Buy -> Side.Sell
+      | .Sell -> Side.Buy
+
+impl Message
+  /// Reads all messages of a file.
+  let read (path: &String) =
+    let bytes = try Fs.read_bytes path
+    let mut messages: Vector<Self> = Vector.with_capacity (bytes.len / SIZE)
+
+    for (i, part) in bytes.chunks SIZE |> .enumerate
+      let message = if part.len == SIZE then Self.from_bytes part else None
+      messages.push (try message else "#{path}: message #{i + 1} is wrong")
+
+    Ok messages
+
+  let from_bytes (bytes: &Vector<u8>) : Self? =
+    let kind = u32.from_le_bytes bytes[0..4]
+    let number = u32.from_le_bytes bytes[4..8]
+    let price = u32.from_le_bytes bytes[8..12]
+    let quantity = u32.from_le_bytes bytes[12..16]
+    return None if usize.from price >= PRICES
+    match kind with
+      | 0 -> Some (Message.Limit { number, side: .Buy, price, quantity })
+      | 1 -> Some (Message.Limit { number, side: .Sell, price, quantity })
+      | 2 -> Some (Message.Market { number, side: .Buy, quantity })
+      | 3 -> Some (Message.Market { number, side: .Sell, quantity })
+      | 4 -> Some (Message.Cancel number)
+      | 5 -> Some (Message.Change { number, price, quantity })
+      | _ -> None
+
+  let to_bytes &self : Vector<u8> =
+    let (kind, number, price, quantity): (u32, u32, u32, u32) =
+      match self with
+        | .Limit { number, side: .Buy, price, quantity } -> (0, number, price, quantity)
+        | .Limit { number, side: .Sell, price, quantity } -> (1, number, price, quantity)
+        | .Market { number, side: .Buy, quantity } -> (2, number, 0, quantity)
+        | .Market { number, side: .Sell, quantity } -> (3, number, 0, quantity)
+        | .Cancel number -> (4, number, 0, 0)
+        | .Change { number, price, quantity } -> (5, number, price, quantity)
+    [kind, number, price, quantity].flat_map .to_le_bytes

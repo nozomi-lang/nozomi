@@ -301,3 +301,46 @@ fn deflate_is_right_and_survives_damaged_files() {
     // Those with a change that doesn't matter, such as one in the name of the file.
     right.iter().for_each(|line| assert_eq!(*line, "11682 499841066"));
 }
+
+/// Interpreted, built and in Rust, it makes the same trades. Once a day has gone through the book,
+/// more of them ask for no memory.
+#[test]
+fn the_order_book_makes_the_same_trades() {
+    let nozomi = env!("CARGO_BIN_EXE_nozomi");
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../comparisons/order_book");
+    let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join("comparisons/order_book");
+    std::fs::create_dir_all(&work).unwrap();
+    let made = |name: &str| work.join(name).to_str().unwrap().to_string();
+    let start = |program: &str, args: &[&str]| {
+        let out = Command::new(program).args(args).current_dir(&folder).output().unwrap();
+        let errors = String::from_utf8(out.stderr).unwrap();
+        assert!(out.status.success(), "{program} {args:?}: {errors}");
+        (String::from_utf8(out.stdout).unwrap(), errors)
+    };
+
+    for args in [&["lint"][..], &["check", "--canonical"], &["test"]] {
+        start(nozomi, args);
+    }
+
+    start(nozomi, &["lint", "src/generate.nz"]);
+    start(nozomi, &["check", "--canonical", "src/generate.nz"]);
+    let (messages, book, rust) = (made("messages"), made("book"), made("rust"));
+    start(nozomi, &["run", "src/generate.nz", &messages, "--count", "20000"]);
+    start(nozomi, &["build", "src/main.nz", "-o", &book]);
+    start("rustc", &["--edition=2024", "-Copt-level=1", "main.rs", "-o", &rust]);
+    let trades = start(&book, &[&messages, "--trades"]).0;
+    assert!(trades.lines().count() > 100);
+    assert!(trades == start(nozomi, &["run", "src/main.nz", &messages, "--trades"]).0);
+    assert!(trades == start(&rust, &[&messages, "--trades"]).0);
+
+    let code = start(nozomi, &["build", "--rust", "src/main.nz"]).0;
+    let counted = "static MEMORY: Counted<nz::SmallBlocks> = Counted(nz::SmallBlocks);";
+    let code = code.replace("static MEMORY: nz::SmallBlocks = nz::SmallBlocks;", counted);
+    let code = code + &std::fs::read_to_string(folder.join("counted/memory.rs")).unwrap();
+    let (source, counter) = (made("counted.rs"), made("counted"));
+    std::fs::write(&source, code).unwrap();
+    start("rustc", &["--edition=2024", "-Copt-level=1", "-Awarnings", &source, "-o", &counter]);
+    let asked = |days: &str| start(&counter, &[&messages, "--days", days]).1.trim().parse::<u32>().unwrap();
+    assert!(asked("2") > 0);
+    assert_eq!(asked("2"), asked("20"));
+}

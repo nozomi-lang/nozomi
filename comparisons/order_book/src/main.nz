@@ -1,0 +1,104 @@
+//! An order book: it matches those who want to buy with those who want to sell.
+mod Book
+mod Checksum
+mod Message
+mod Prices
+mod Simple
+mod Tests
+mod Times
+
+use Crate.Book.Book
+use Crate.Checksum.Checksum
+use Crate.Message.Message
+use Crate.Times.{Clock, Days, Times}
+
+/// Puts the messages of a file through the book, and measures how long that takes.
+let main
+  /// What `generate` writes.
+  (path: String)
+  /// Prints each trade, and measures nothing.
+  ~(trades: bool = false)
+  /// How many messages to measure at once, besides one.
+  ~(batch: usize = 64)
+  /// How often to measure the first million messages, for the average of each.
+  ~(days: usize = 50) =
+    let messages = try Message.read path
+    let mut book = Book.new messages.len
+
+    if trades then
+      for message in messages
+        book.handle message fun trade ->
+          print "#{trade.maker} #{trade.taker} #{trade.price} #{trade.quantity}"
+      return Ok ()
+
+    // The first day only warms up: after it, the book has all the memory that it needs.
+    let expected = day (&mut book) messages
+    let start = Time.now
+    let sum = day (&mut book) messages
+    let all = start.elapsed.as_nanos
+    assert sum == expected
+    print "trades: #{sum.count} #{sum.value:016x}"
+    print "all: #{all}"
+    print "single: #{measured (&mut book) messages 1 expected}"
+    print "batch: #{measured (&mut book) messages batch expected}"
+    let first = &messages[..messages.len.min 1_000_000]
+    print "average: #{averages (&mut book) first days}"
+    print "clock: #{clock first.len days}"
+    Ok ()
+
+/// Puts all messages of a day through an empty book.
+let day (book: &mut Book) (messages: &Vector<Message>) =
+  book.clear
+  let mut sum = Checksum.new
+
+  for message in messages
+    book.handle message fun trade -> sum.add trade
+
+  sum
+
+/// The same, with a look at the clock after every `batch` messages.
+let measured (book: &mut Book) (messages: &Vector<Message>) batch expected =
+  book.clear
+  let mut sum = Checksum.new
+  let mut times = Times.new
+  let mut clock = Clock.new
+
+  for part in messages.chunks batch
+    for message in part
+      book.handle message fun trade -> sum.add trade
+
+    times.add clock.lap
+
+  assert sum == expected
+  times
+
+/// How long each message takes on average, over many days. The clock is too coarse for one
+/// message, but on each day it is somewhere else in its tick.
+let averages (book: &mut Book) (messages: &Vector<Message>) count =
+  let expected = day &mut book messages
+  let mut days = Days.new messages.len
+
+  for _ in 0..count
+    book.clear
+    let mut sum = Checksum.new
+    days.start
+
+    for (i, message) in messages.enumerate
+      book.handle message fun trade -> sum.add trade
+      days.add i
+
+    assert sum == expected
+
+  days.averages
+
+/// The same without any message: this is what looking at the clock takes.
+let clock messages count =
+  let mut days = Days.new messages
+
+  for _ in 0..count
+    days.start
+
+    for i in 0..messages
+      days.add i
+
+  days.averages

@@ -1,0 +1,80 @@
+/// Many times, and how many of them were how long. It never asks for more memory, so it doesn't
+/// disturb what it measures.
+struct Times
+  /// How often each number of nanoseconds was there. The last one is for all that are longer.
+  counts: Vector<u32>
+  total: u64
+  slowest: u64
+
+impl Times
+  let new () = Self { counts: Vector.filled 65536 0, total: 0, slowest: 0 }
+
+  let add &mut self (nanos: u64) =
+    self.counts[usize.from nanos |> .min (self.counts.len - 1)] += 1
+    self.total += nanos
+    self.slowest = self.slowest.max nanos
+
+  let len &self = self.counts.map u64.from |> .sum
+
+  /// The time that no more than this part of all exceed: 0.5 gives the median.
+  let quantile &self part =
+    let mut left = u64.truncate_from ((f64.from self.len) * part).ceil
+
+    for (nanos, count) in self.counts.enumerate
+      return u64.from nanos if u64.from count >= left
+      left -= u64.from count
+
+    self.slowest
+
+/// The mean, the median, p99, p99.9, p99.99 and the slowest.
+impl Display for Times
+  let fmt &self =
+    let mean = (f64.from self.total) / (f64.from self.len)
+    let quantiles = [0.5, 0.99, 0.999, 0.9999].map self.quantile
+    "#{mean:.1} #{quantiles.join " "} #{self.slowest}"
+
+/// The times of the same things on many days.
+struct Days
+  totals: Vector<u64>
+  slowest: Vector<u64>
+  count: u64
+  clock: Clock
+
+impl Days
+  let new things =
+    Self { totals: Vector.filled things 0, slowest: Vector.filled things 0, count: 0, clock: Clock.new }
+
+  let start &mut self =
+    self.count += 1
+    self.clock = Clock.new
+
+  /// Thing `i` has just ended.
+  let add &mut self i =
+    let nanos = self.clock.lap
+    self.totals[i] += nanos
+    self.slowest[i] = self.slowest[i].max nanos
+
+  /// How long each thing takes on average. Its slowest day doesn't count, as the computer did
+  /// something else then.
+  let averages &self =
+    let mut times = Times.new
+
+    for (total, slowest) in self.totals.zip self.slowest
+      times.add ((total - slowest) / (self.count - 1))
+
+    times
+
+/// Measures one thing after the other, with one look at the clock for each.
+struct Clock
+  start: Time.Instant
+  last: u64
+
+impl Clock
+  let new () = Self { start: Time.now, last: 0 }
+
+  /// The nanoseconds since the last time.
+  let lap &mut self =
+    let now = self.start.elapsed.as_nanos
+    let nanos = now - self.last
+    self.last = now
+    nanos

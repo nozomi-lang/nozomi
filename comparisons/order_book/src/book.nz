@@ -1,0 +1,147 @@
+use Nozomi.Pool
+use Nozomi.Pool.Id
+
+use Crate.Message.{Message, Side}
+use Crate.Prices.{PRICES, Prices}
+
+struct Trade deriving Copy, Eq, Debug
+  /// The order that waited, and the one that came.
+  maker: u32
+  taker: u32
+  price: u32
+  quantity: u32
+
+/// An order that waits in the book.
+struct Order
+  number: u32
+  side: Side
+  price: u32
+  quantity: u32
+  before: Id<Order>?
+  after: Id<Order>?
+
+/// All orders with the same price, the oldest first. They are linked by their ids.
+struct Queue deriving Copy
+  first: Id<Order>?
+  last: Id<Order>?
+
+/// All orders that buy, or all that sell.
+struct Half
+  /// By price.
+  queues: Vector<Queue>
+  /// Those that have an order.
+  prices: Prices
+
+/// The orders for one product. Nothing in here grows with the number of messages, only with
+/// the orders that wait at the same time.
+struct Book
+  buys: Half
+  sells: Half
+  orders: Pool<Order>
+  /// The orders that are gone, linked by `after`. New ones take their place.
+  free: Id<Order>?
+  /// Where an order is, by its number.
+  places: Vector<Id<Order>?>
+
+impl Half
+  let new () = Self { queues: Vector.filled PRICES (Queue { first: None, last: None }), prices: Prices.new }
+
+impl Book
+  /// A book for orders with a number below `numbers`.
+  let new numbers =
+    Self { buys: Half.new, sells: Half.new, orders: Pool.new, free: None, places: Vector.filled numbers None }
+
+  /// Does what a message says, and tells `on_trade` about each trade.
+  let handle &mut self (message: &Message) (on_trade: Trade -> ()) =
+    match message with
+      | .Limit { number, side, price, quantity } -> self.limit number side price quantity on_trade
+      | .Market { number, side, quantity } ->
+        let worst: u32 = if side == .Buy then u32.MAX else 0
+        _ = self.trade number side worst quantity on_trade
+      | .Cancel number -> if let Some id = self.places[usize.from number] then self.remove id
+      | .Change { number, price, quantity } -> self.change number price quantity on_trade
+
+  let limit &mut self number side price quantity (on_trade: Trade -> ()) =
+    return if self.places[usize.from number].is_some
+    let left = self.trade number side price quantity on_trade
+    if left > 0 then self.add number side price left
+
+  /// An order that only gets smaller keeps its place in the queue.
+  let change &mut self number price quantity (on_trade: Trade -> ()) =
+    let Some id = self.places[usize.from number] else return
+    let order = &mut self.orders[id]
+    let side = order.side
+
+    if price == order.price && quantity <= order.quantity && quantity > 0 then
+      order.quantity = quantity
+    else
+      self.remove id
+      self.limit number side price quantity on_trade
+
+  /// Cancels all orders, as at the end of a day.
+  let clear &mut self =
+    for number in 0..self.places.len
+      if let Some id = self.places[number] then self.remove id
+
+  /// Trades with the best orders of the other side, up to `limit`, and gives what is left.
+  let trade &mut self (number: u32) (side: Side) (limit: u32) (quantity: u32) (on_trade: Trade -> ()) =
+    let mut left = quantity
+
+    while left > 0
+      let Some price = self.best side.other else break
+      break if (if side == .Buy then price > limit else price < limit)
+      let id = (self.half side.other).queues[usize.from price].first.unwrap
+      let order = &mut self.orders[id]
+      let traded = left.min order.quantity
+      left -= traded
+      order.quantity -= traded
+      on_trade Trade { maker: order.number, taker: number, price, quantity: traded }
+      if order.quantity == 0 then self.remove id
+
+    left
+
+  /// The highest price of those that buy, or the lowest of those that sell.
+  let best &self side =
+    match side with
+      | .Buy -> self.buys.prices.highest
+      | .Sell -> self.sells.prices.lowest
+
+  let half &mut self (side: Side) : &mut Half =
+    match side with
+      | .Buy -> &mut self.buys
+      | .Sell -> &mut self.sells
+
+  /// Puts an order at the end of the queue of its price.
+  let add &mut self number side price quantity =
+    let last = (self.half side).queues[usize.from price].last
+    let id = self.keep Order { number, side, price, quantity, before: last, after: None }
+    self.places[usize.from number] = Some id
+    if let Some last = last then self.orders[last].after = Some id
+    let half = self.half side
+    let queue = &mut half.queues[usize.from price]
+    queue.last = Some id
+    if last.is_none then
+      queue.first = Some id
+      half.prices.insert price
+
+  /// Takes an order out of its queue.
+  let remove &mut self (id: Id<Order>) =
+    let order = &mut self.orders[id]
+    let Order { number, side, price, before, after, .. } = order
+    order.after = self.free
+    self.free = Some id
+    self.places[usize.from number] = None
+    if let Some before = before then self.orders[before].after = after
+    if let Some after = after then self.orders[after].before = before
+    let half = self.half side
+    let queue = &mut half.queues[usize.from price]
+    if before.is_none then queue.first = after
+    if after.is_none then queue.last = before
+    if queue.first.is_none then half.prices.remove price
+
+  /// Keeps an order where one was that is gone.
+  let keep &mut self (order: Order) =
+    let Some id = self.free else return self.orders.add order
+    self.free = self.orders[id].after
+    self.orders[id] = order
+    id

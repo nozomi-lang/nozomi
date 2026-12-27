@@ -1,0 +1,130 @@
+//! The rules of the book.
+
+use Crate.Book.Book
+use Crate.Message.{Message, Side}
+use Crate.Simple.SimpleBook
+
+/// The trades that messages make, as (maker, taker, price, quantity).
+let trades (book: &mut Book) (messages: Vector<Message>) =
+  let mut all = []
+  for message in messages
+    book.handle message fun trade -> all.push (trade.maker, trade.taker, trade.price, trade.quantity)
+  all
+
+let buy number price quantity = Message.Limit { number, side: .Buy, price, quantity }
+let sell number price quantity = Message.Limit { number, side: .Sell, price, quantity }
+
+#[test]
+let an_empty_book_trades_nothing () =
+  let mut book = Book.new 10
+  assert trades (&mut book) [.Market { number: 1, side: .Buy, quantity: 5 }, .Cancel 1, .Cancel 2] == []
+  assert trades (&mut book) [.Change { number: 3, price: 10, quantity: 5 }, buy 4 10 5] == []
+  assert (book.best .Buy, book.best .Sell) == (Some 10, None)
+
+#[test]
+let the_best_price_comes_first_and_then_the_oldest_order () =
+  let mut book = Book.new 10
+  assert trades (&mut book) [sell 1 12 5, sell 2 11 5, sell 3 11 5, sell 4 13 5] == []
+  assert trades (&mut book) [buy 5 12 12] == [(2, 5, 11, 5), (3, 5, 11, 5), (1, 5, 12, 2)]
+  // The buyer had enough, and the seller at 12 still has 3.
+  assert (book.best .Buy, book.best .Sell) == (None, Some 12)
+  assert trades (&mut book) [buy 6 12 5] == [(1, 6, 12, 3)]
+  // Now it is the buyer who waits.
+  assert (book.best .Buy, book.best .Sell) == (Some 12, Some 13)
+  assert trades (&mut book) [sell 7 1 9] == [(6, 7, 12, 2)]
+  assert book.best .Sell == Some 1
+
+#[test]
+let a_market_order_takes_any_price_and_never_waits () =
+  let mut book = Book.new 10
+  _ = trades (&mut book) [sell 1 5 1, sell 2 200000 1]
+  assert trades (&mut book) [.Market { number: 3, side: .Buy, quantity: 9 }] == [(1, 3, 5, 1), (2, 3, 200000, 1)]
+  assert (book.best .Buy, book.best .Sell) == (None, None)
+  assert trades (&mut book) [sell 4 5 1] == []
+  _ = trades (&mut book) [buy 5 0 7, .Cancel 4]
+  assert trades (&mut book) [.Market { number: 6, side: .Sell, quantity: 7 }] == [(5, 6, 0, 7)]
+
+#[test]
+let what_is_filled_or_unknown_cant_be_cancelled () =
+  let mut book = Book.new 10
+  assert trades (&mut book) [buy 1 10 5, sell 2 10 5, .Cancel 1, .Cancel 2, .Cancel 3] == [(1, 2, 10, 5)]
+  // Its memory is used again, and an old number doesn't reach what is there now.
+  assert trades (&mut book) [buy 4 10 5, .Cancel 1, sell 5 10 2] == [(4, 5, 10, 2)]
+  assert trades (&mut book) [.Cancel 4, .Cancel 4, sell 6 10 5] == []
+
+#[test]
+let any_order_of_a_queue_can_be_cancelled () =
+  for gone in 1..=3
+    let mut book = Book.new 10
+    _ = trades (&mut book) [buy 1 7 1, buy 2 7 1, buy 3 7 1, .Cancel gone, buy 4 7 1]
+    let makers = trades (&mut book) [sell 5 7 9] |> .map (_.0)
+    assert makers == ([1, 2, 3, 4].filter (_ != gone) |> .map .clone)
+
+#[test]
+let only_a_smaller_order_keeps_its_place () =
+  let after = fun change ->
+    let mut book = Book.new 10
+    _ = trades (&mut book) [buy 1 7 5, buy 2 7 5, change]
+    trades (&mut book) [sell 3 7 6]
+  assert after (.Change { number: 1, price: 7, quantity: 4 }) == [(1, 3, 7, 4), (2, 3, 7, 2)]
+  assert after (.Change { number: 1, price: 7, quantity: 6 }) == [(2, 3, 7, 5), (1, 3, 7, 1)]
+  assert after (.Change { number: 1, price: 8, quantity: 5 }) == [(1, 3, 8, 5), (2, 3, 7, 1)]
+  assert after (.Change { number: 1, price: 7, quantity: 0 }) == [(2, 3, 7, 5)]
+
+#[test]
+let a_change_can_trade () =
+  let mut book = Book.new 10
+  _ = trades (&mut book) [buy 1 7 5, sell 2 9 3]
+  assert trades (&mut book) [.Change { number: 1, price: 9, quantity: 5 }] == [(2, 1, 9, 3)]
+  assert (book.best .Buy, book.best .Sell) == (Some 9, None)
+
+#[test]
+let a_number_that_waits_cant_come_twice () =
+  let mut book = Book.new 10
+  assert trades (&mut book) [buy 1 7 5, sell 1 7 5, sell 2 7 9] == [(1, 2, 7, 5)]
+
+#[test]
+let a_cleared_book_is_empty () =
+  let mut book = Book.new 10
+  _ = trades (&mut book) [buy 1 7 5, buy 2 7 5, sell 3 9 5]
+  book.clear
+  assert (book.best .Buy, book.best .Sell) == (None, None)
+  assert trades (&mut book) [buy 1 7 5, sell 3 7 5] == [(1, 3, 7, 5)]
+
+#[test]
+let messages_survive_a_file () =
+  let messages: Vector<Message> =
+    [
+      buy 1 7 5,
+      sell 2 262143 u32.MAX,
+      .Market { number: 3, side: .Buy, quantity: 1 },
+      .Market { number: 4, side: .Sell, quantity: 1 },
+      .Cancel 5,
+      .Change { number: 6, price: 7, quantity: 8 },
+    ]
+  for message in messages
+    assert Message.from_bytes message.to_bytes == Some message
+  assert Message.from_bytes [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 4, 0, 1, 0, 0, 0] == None
+  assert Message.from_bytes [6, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0] == None
+
+#[test]
+let a_simple_book_makes_the_same_trades () =
+  for seed in 1..=8
+    let mut random = Random.Rng.seeded seed
+    let below = fun limit -> u32.truncate_from (random.below limit)
+    let mut book = Book.new 200
+    let mut simple = SimpleBook.new
+
+    for _ in 0..2000
+      let side = if below 2 == 0 then Side.Buy else Side.Sell
+      // Few numbers and few prices, so that everything meets everything.
+      let (number, price, quantity) = (below 200, 5 + below 8, below 6)
+      let message: Message =
+        match below 10 with
+          | n when n < 5 -> .Limit { number, side, price, quantity }
+          | 5 -> .Market { number, side, quantity: 3 * quantity }
+          | 6 | 7 -> .Cancel number
+          | _ -> .Change { number, price, quantity }
+      let mut trades = []
+      book.handle message fun trade -> trades.push trade
+      assert trades == simple.handle message

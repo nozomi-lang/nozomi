@@ -1,0 +1,15 @@
+//! Writes a file with messages for the order book, always the same ones for a seed.
+mod Market
+mod Message
+mod Prices
+
+use Crate.Market.Market
+
+let main (path: String) ~(count: usize = 10_000_000) ~(seed: u32 = 1) =
+  let mut market = Market.new seed
+  let mut file = try Fs.create path
+
+  for _ in 0..count
+    try file.write_bytes market.next.to_bytes
+
+  file.flush

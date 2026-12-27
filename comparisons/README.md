@@ -110,6 +110,10 @@ by byte, and races them.
 [deflate](deflate) decompresses gzip and zlib files. `comparisons/deflate/race.py` races it against
 Go, Python and three libraries, with the files of the Silesia corpus.
 
+[order_book](order_book) matches those who buy with those who sell, as an exchange does.
+`comparisons/order_book/race.py` puts 10 million messages through it in Nozomi, Rust and C++, checks
+that they make the same trades, and times the slowest messages too.
+
 [billion_rows](billion_rows) and [related_posts](related_posts) are the tasks of two public
 contests, the One Billion Row Challenge and `related_post_gen`. Each has a simple program and a
 fast one, in Nozomi and in Rust.

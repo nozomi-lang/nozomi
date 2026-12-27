@@ -1,0 +1,77 @@
+use Crate.Message.{Message, Side}
+
+/// An order as the one who sent it remembers it. Only the book knows if it was filled.
+struct Sent deriving Copy
+  number: u32
+  side: Side
+  price: u32
+  quantity: u32
+
+/// Makes up messages that look like a day on an exchange. The price wanders, most orders are
+/// close to it, and nearly all of them are cancelled before anybody takes them.
+struct Market
+  random: Random.Rng
+  price: u32
+  number: u32
+  sent: Vector<Sent>
+
+impl Market
+  let new seed = Self { random: Random.Rng.seeded seed, price: 100000, number: 0, sent: [] }
+
+  let next &mut self : Message =
+    if self.below 200 == 0 then self.price = self.price + self.below 3 - 1
+    // In the morning more orders come than go.
+    let limits: u32 = if self.sent.len < 20000 then 700 else 480
+    let kind = self.below 1000
+
+    if kind < 5 then
+      Message.Market { number: self.new_number, side: self.side, quantity: 2 * self.quantity }
+    else if kind < limits || self.sent.is_empty then
+      let side = self.side
+      let order = Sent { number: self.new_number, side, price: self.price_for side, quantity: self.quantity }
+      self.sent.push order
+      Message.Limit { number: order.number, side, price: order.price, quantity: order.quantity }
+    else if kind < 950 then
+      let i = self.any_sent
+      let last = self.sent.len - 1
+      self.sent.swap i last
+      Message.Cancel self.sent.pop.unwrap.number
+    else
+      self.change
+
+  /// Half of the changes only make an order smaller.
+  let change &mut self =
+    let i = self.any_sent
+    let mut order = self.sent[i]
+
+    if self.below 2 == 0 then
+      order.quantity = order.quantity / 2 + 1
+    else
+      order.price = self.price_for order.side
+      order.quantity = self.quantity
+
+    self.sent[i] = order
+    Message.Change { number: order.number, price: order.price, quantity: order.quantity }
+
+  let below &mut self limit = u32.truncate_from (self.random.below limit)
+
+  let new_number &mut self =
+    self.number += 1
+    self.number - 1
+
+  let side &mut self = if self.below 2 == 0 then Side.Buy else Side.Sell
+
+  let quantity &mut self = 10 * (1 + self.below 20)
+
+  /// Mostly a few steps away from the price, and sometimes a hundred. One of 50 wants to trade
+  /// at once.
+  let price_for &mut self side =
+    let widest = 2 << self.random.below 7
+    let away = 1 + self.below widest
+
+    if (side == .Buy) == (self.below 50 > 0) then self.price - away else self.price + away
+
+  /// Three of four times one of the latest thousand.
+  let any_sent &mut self =
+    let from = if self.below 4 == 0 then self.sent.len else self.sent.len.min 1000
+    self.sent.len - 1 - self.random.below from

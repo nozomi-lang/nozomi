@@ -1,0 +1,57 @@
+/// How many prices there can be: 0 to 262,143.
+const PRICES: usize = 262144
+
+/// A set of prices that knows its lowest and its highest one. Every price has a bit, and
+/// every 64 bits have one in the next layer that says if any of them is set. So three steps
+/// find a price, however far away the next one is.
+struct Prices
+  /// The first layer is a single number.
+  layers: Vector<Vector<u64>>
+
+impl Prices
+  let new () = Self { layers: [Vector.filled 1 0, Vector.filled 64 0, Vector.filled 4096 0] }
+
+  let insert &mut self (price: u32) =
+    let mut at = price
+    for i in (0..self.layers.len).reversed
+      let bits = &mut self.layers[i][usize.from (at / 64)]
+      bits = bits || 1 << u64.from (at % 64)
+      at /= 64
+
+  let remove &mut self (price: u32) =
+    let mut at = price
+    for i in (0..self.layers.len).reversed
+      let bits = &mut self.layers[i][usize.from (at / 64)]
+      bits = bits && !(1 << u64.from (at % 64))
+      return if bits != 0
+      at /= 64
+
+  let lowest &self : u32? =
+    let mut at: u32 = 0
+    for layer in self.layers
+      let bits = layer[usize.from at]
+      return None if bits == 0
+      at = at * 64 + bits.trailing_zeros
+    Some at
+
+  let highest &self : u32? =
+    let mut at: u32 = 0
+    for layer in self.layers
+      let bits = layer[usize.from at]
+      return None if bits == 0
+      at = at * 64 + 63 - bits.leading_zeros
+    Some at
+
+#[test]
+let the_next_price_can_be_far_away () =
+  let mut prices = Prices.new
+  assert (prices.lowest, prices.highest) == (None, None)
+
+  for price in [70000, 0, 262143, 63, 64, 4096]
+    prices.insert price
+
+  for expected in [0, 63, 64, 4096, 70000, 262143]
+    assert (prices.lowest, prices.highest) == (Some expected, Some 262143)
+    prices.remove expected
+
+  assert (prices.lowest, prices.highest) == (None, None)
