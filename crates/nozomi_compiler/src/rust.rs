@@ -96,10 +96,6 @@ struct Printer<'a> {
     filled_maps: &'a HashMap<Ty, String>,
     counter: usize,
     copied: &'a HashSet<Span>,
-    /// The variables that borrow a Vector. Each has its items next to it, as
-    /// `rows_12_items`: Rust can't see that a write to another list leaves the
-    /// Vector's own length and address alone, and would read them every time.
-    borrowed: HashSet<String>,
     lent: Vec<(Span, Span)>,
     attributes: Vec<Span>,
     /// The labels of the loops around this code.
@@ -111,8 +107,6 @@ struct Printer<'a> {
     unmade: HashMap<*const Expr, String>,
     /// The same once it does.
     made: HashMap<*const Expr, String>,
-    /// Is the part of a Vector that comes next the value of such a variable?
-    keeps_part: bool,
     /// The names that are a `&mut` here, and a variable in the program.
     behind: HashSet<String>,
     /// The Rust types that have an `impl` to show them.
@@ -242,14 +236,12 @@ impl<'a> Printer<'a> {
             filled_maps: &p.filled_maps,
             counter: 0,
             copied,
-            borrowed: HashSet::new(),
             lent: Vec::new(),
             attributes: Vec::new(),
             loops: Vec::new(),
             inline: None,
             unmade: HashMap::new(),
             made: HashMap::new(),
-            keeps_part: false,
             behind: HashSet::new(),
             shown: HashSet::new(),
             async_calls: p.fns.iter().filter(|f| f.is_async).map(|f| (f.name.as_str(), HashSet::new())).collect(),
@@ -536,6 +528,7 @@ impl<'a> Printer<'a> {
             }
             Ty::Fn(ps, r) => format!("dyn Sync + {}", self.call_type("Fn", ps, r, lifetimes)),
             Ty::Ref(t) if matches!(**t, Ty::Fn(..)) => format!("{}({})", borrow(here), ty(t)),
+            Ty::Ref(of) if is_wide(t) => wide(here, &**of, &ty),
             Ty::Ref(t) => format!("{}{}", borrow(here), ty(t)),
             Ty::RefMut(of) if matches!(**of, Ty::Fn(..)) => {
                 let Ty::Fn(ps, r) = &**of else { unreachable!() };
@@ -632,6 +625,7 @@ impl<'a> Printer<'a> {
                     0 => "*self".to_string(),
                     _ if matches!((given, needed), (Ty::Ref(_), Ty::RefMut(_))) => format!("&mut &*p{i}"),
                     _ if given == needed => format!("p{i}"),
+                    _ if is_wide(needed) => format!("nz::lend(&p{i})"),
                     _ => format!("&p{i}"),
                 });
                 let args = args.collect::<Vec<_>>().join(", ");
@@ -691,7 +685,16 @@ impl<'a> Printer<'a> {
             derives.push("Clone");
         } else {
             let body = match &t.clone {
-                Some(f) => format!("{f}({}self)", if t.copy { "*" } else { "" }),
+                Some(f) => format!(
+                    "{f}({})",
+                    if t.copy {
+                        "*self"
+                    } else if lends_wide(&t.ty) {
+                        "nz::lend(self)"
+                    } else {
+                        "self"
+                    }
+                ),
                 None if !t.cloneable => {
                     format!("nz::trap(\"a `{source}` can't be copied: it holds a Rust value without `Clone`\", \"\")")
                 }
@@ -712,7 +715,11 @@ impl<'a> Printer<'a> {
             derives.push("Copy");
         }
 
-        let both = if t.copy { "*self, *o" } else { "self, o" };
+        let both = match t.copy {
+            true => "*self, *o",
+            false if lends_wide(&t.ty) => "nz::lend(self), nz::lend(o)",
+            false => "self, o",
+        };
 
         if let Some(f) = &t.eq {
             let (partial, whole) = (bounded("PartialEq"), bounded("Eq"));
@@ -911,30 +918,40 @@ impl<'a> Printer<'a> {
     /// What loops, `{:?}` and `Default` need of the Map in
     /// `std/core/map.nz`.
     fn map_glue(&mut self, name: &str, k: &Ty, v: &Ty) {
+        let kv = [k, v];
         let of = Ty::Named(crate::link::CORE_MAP.into(), vec![k.clone(), v.clone()]);
         let (args, long) = self.lifetimes_of(&of);
         let [entry, owned] = [["k", "v"], ["e.f_key", "e.f_value"]]
             .map(|parts| self.tuple(&[k.clone(), v.clone()], &parts.map(String::from)));
         let item = self.ty_with(&Ty::Tuple(vec![k.clone(), v.clone()]), long);
-        let (map, k, v) = (self.types[&of], self.ty_with(k, long), self.ty_with(v, long));
+        let (map, v) = (self.types[&of], self.ty_with(v, long));
         // Its entries, and their memory.
         let entries = field(map, "entries");
         let [block, table] = ["block", "table"].map(|f| self.names[&field(self.types[&entries], f)].clone());
         let words = self.names[&field(self.types[&field(self.types[&entries], "table")], "words")].clone();
         let entries = self.names[&entries].clone();
+        let (key, value) = (self.ty(&kv[0].clone().by_ref()), self.ty(&kv[1].clone().by_ref()));
+        let [lent_key, lent_value] = [0, 1].map(|i| {
+            let part = ["&e.f_key", "&e.f_value"][i];
+            if lends_wide(kv[i]) {
+                format!("nz::lend({part})")
+            } else {
+                part.to_string()
+            }
+        });
         put!(
             self,
             "}}
 impl{args} {name}{args} {{
-    fn iter(&self) -> impl Iterator<Item = (&{k}, &{v})> {{
+    fn iter(&self) -> impl Iterator<Item = ({key}, {value})> {{
         let e = &self.f_entries;
         // SAFETY: these are the entries that are there, and `self` is borrowed as long.
-        nz::places(e.f_end, e.gaps()).map(|i| unsafe {{ &*e.f_block.f_start.add(i) }}).map(|e| (&e.f_key, &e.f_value))
+        nz::places(e.f_end, e.gaps()).map(|i| unsafe {{ &*e.f_block.f_start.add(i) }}).map(|e| ({lent_key}, {lent_value}))
     }}
-    fn iter_mut(&mut self) -> impl Iterator<Item = (&{k}, &mut {v})> {{
+    fn iter_mut(&mut self) -> impl Iterator<Item = ({key}, &mut {v})> {{
         let e = &self.f_entries;
         // SAFETY: as in `iter`, and each one is lent once.
-        nz::places(e.f_end, e.gaps()).map(|i| unsafe {{ &mut *e.f_block.f_start.cast_mut().add(i) }}).map(|e| (&e.f_key, &mut e.f_value))
+        nz::places(e.f_end, e.gaps()).map(|i| unsafe {{ &mut *e.f_block.f_start.cast_mut().add(i) }}).map(|e| ({lent_key}, &mut e.f_value))
     }}
     fn into_iter(self) -> impl Iterator<Item = {item}> {{
         let e = std::mem::ManuallyDrop::new(self.f_entries);
@@ -1045,10 +1062,6 @@ impl{args} nz::Show for {name}{args} {{
 
         self.signature(f, if early.is_some() { "_rest" } else { "" }, &generics);
 
-        for (n, t) in &f.params {
-            self.items_of(n, t);
-        }
-
         match early.map(|early| early.rest) {
             None => self.expr(&f.body),
             Some(early::Rest::Else(x)) => self.expr(x),
@@ -1147,7 +1160,6 @@ impl{args} nz::Show for {name}{args} {{
                 put!(self, " = ");
                 self.expr(value);
                 put!(self, ";\n");
-                self.items_of(n, t);
             }
             Stmt::Let { pat, value, else_ } => {
                 self.declare_borrowed(value);
@@ -1222,7 +1234,7 @@ impl{args} nz::Show for {name}{args} {{
                         }
 
                         let (how, ty) = match (&x.ty, x.ty.strip()) {
-                            (Ty::Ref(_), Ty::Vector(t)) => (".iter()", (**t).clone().by_ref()),
+                            (Ty::Ref(_), Ty::Vector(t)) => (".0.iter()", (**t).clone().by_ref()),
                             (Ty::RefMut(_), Ty::Vector(t)) => (".iter_mut()", Ty::RefMut(t.clone())),
                             (Ty::Ref(_), Ty::Map(..)) => (".iter()", Ty::Unit),
                             (Ty::RefMut(_), Ty::Map(..)) => (".iter_mut()", Ty::Unit),
@@ -1243,9 +1255,9 @@ impl{args} nz::Show for {name}{args} {{
                         Ty::Unit
                     }
                     Iter::Parts(x) => {
-                        put!(self, "{label}: for {v}_part in ");
+                        put!(self, "{label}: for {v} in ");
                         self.expr(x);
-                        put!(self, " {{\nlet {v}: &String = &{v}_part;\n");
+                        put!(self, " {{\nlet {v} = nz::lend(&{v});\n");
                         Ty::Str.by_ref()
                     }
                     Iter::User(x, next) => {
@@ -1306,7 +1318,6 @@ impl{args} nz::Show for {name}{args} {{
             }
             Iter::Items(x) => {
                 let slice = match (&x.ty, x.ty.strip()) {
-                    (Ty::Ref(_), Ty::Vector(_)) => "&",
                     (Ty::RefMut(_), Ty::Vector(_)) => "&mut ",
                     _ => "",
                 };
@@ -1315,7 +1326,7 @@ impl{args} nz::Show for {name}{args} {{
                 self.expr(x);
 
                 let (how, ty) = match (&x.ty, x.ty.strip()) {
-                    (Ty::Ref(_), Ty::Vector(t)) => ("[..]", (**t).clone().by_ref()),
+                    (Ty::Ref(_), Ty::Vector(t)) => (".0", (**t).clone().by_ref()),
                     (Ty::RefMut(_), Ty::Vector(t)) => ("[..]", Ty::RefMut(t.clone())),
                     (Ty::Ref(_), Ty::Map(..)) => (".iter().collect::<Vector<_>>()", Ty::Unit),
                     (Ty::RefMut(_), Ty::Map(..)) => (".iter_mut().collect::<Vector<_>>()", Ty::Unit),
@@ -1387,7 +1398,7 @@ impl{args} nz::Show for {name}{args} {{
             Pat::Int(n) => format!("*({r}) == {n}"),
             Pat::Char(c) => format!("*({r}) == {c:?}"),
             Pat::Str(s) => format!("({r}).as_str() == {s:?}"),
-            Pat::Deref(_, p) => self.test(p, &format!("&**({r})")),
+            Pat::Deref(_, p) => self.test(p, &format!("nz::behind({r})")),
             Pat::As(p, _) => self.test(p, r),
             Pat::Rust(t, p) => {
                 let v = self.fresh("r");
@@ -1452,23 +1463,6 @@ impl{args} nz::Show for {name}{args} {{
 
     /// `let`s for a pattern that is known to match `v`, which is a value or
     /// a reference as `held` says.
-    /// Next to a new variable: the items of the Vector it borrows.
-    fn items_of(&mut self, n: &str, t: &Ty) {
-        let is_borrowed = matches!(t, Ty::Ref(t) if matches!(**t, Ty::Vector(_)));
-
-        // The items of the first one would stay there when it gets another.
-        if is_borrowed && !self.program.reassigned.contains(n) {
-            self.borrowed.insert(n.to_string());
-            put!(self, "let {n}_items = &{n}[..];\n");
-        }
-    }
-    /// The items of a borrowed Vector, if this is one.
-    fn borrowed(&self, e: &Expr) -> Option<String> {
-        let Kind::Deref(b) = &e.kind else { return None };
-        let Kind::Local(n) = &b.kind else { return None };
-        self.borrowed.contains(n).then(|| format!("{n}_items"))
-    }
-
     fn binds(&mut self, p: &Pat, held: Held, v: &str) {
         match p {
             Pat::Wild | Pat::Bool(_) | Pat::Int(_) | Pat::Char(_) | Pat::Str(_) => {}
@@ -1480,14 +1474,15 @@ impl{args} nz::Show for {name}{args} {{
                 self.binds(p, Held::Own, &n);
             }
             Pat::Bind(n, t, copy) => {
-                put!(self, "let mut {n} = {}{v};\n", if *copy { "*" } else { "" });
-                self.items_of(n, t);
+                let v = format!("{}{v}", if *copy { "*" } else { "" });
+                let v = if is_wide(t) { format!("nz::lend({v})") } else { v };
+                put!(self, "let mut {n} = {v};\n");
             }
             Pat::Deref(mutable, p) => match (held, mutable) {
                 (Held::Own, true) => self.binds(p, Held::Mut, v),
                 (Held::Own, false) => self.binds(p, Held::Ref, v),
                 (_, true) => self.binds(p, Held::Mut, &format!("(&mut **{v})")),
-                _ => self.binds(p, Held::Ref, &format!("(&**{v})")),
+                _ => self.binds(p, Held::Ref, &format!("nz::behind({v})")),
             },
             Pat::As(p, b) => {
                 self.binds(p, held, v);
@@ -1552,6 +1547,14 @@ impl{args} nz::Show for {name}{args} {{
                     }
 
                     return;
+                }
+
+                let mut v = v.to_string();
+
+                if held == Held::Ref {
+                    let items = self.fresh("b");
+                    put!(self, "let {items} = nz::lend({v});\n");
+                    v = format!("{items}.0");
                 }
 
                 for (i, p) in before.iter().enumerate() {
@@ -1669,6 +1672,22 @@ impl{args} nz::Show for {name}{args} {{
         (format!("nz::{of}::{f}("), ", ", format!(", {})", self.at(span)))
     }
 
+    /// The arguments of `f`. Its generic parameters are a `&T` of Rust.
+    fn given(&mut self, f: &str, xs: &[Expr]) {
+        let f = self.program.fns.iter().find(|g| g.name == f && !g.generics.is_empty());
+
+        for (i, x) in xs.iter().enumerate() {
+            let is_thin = f.is_some_and(|f| matches!(&f.params[i].1, Ty::Ref(t) if matches!(**t, Ty::Param(_))));
+
+            if is_thin && is_wide(&x.ty) {
+                self.thin(x);
+            } else {
+                self.expr(x);
+            }
+
+            put!(self, ", ");
+        }
+    }
     fn list(&mut self, xs: &[Expr]) {
         for x in xs {
             self.expr(x);
@@ -1688,7 +1707,7 @@ impl{args} nz::Show for {name}{args} {{
         }
 
         let start = self.out.len();
-        put!(self, "(&*nz::option_unwrap(");
+        put!(self, "(nz::option_unwrap(");
         self.call("nz::string_lent_part", given, None);
         let at = self.at(&part.span);
         put!(self, ", {at}))");
@@ -1747,7 +1766,7 @@ impl{args} nz::Show for {name}{args} {{
         if !early {
             note(self);
             put!(self, "{f}(");
-            self.list(xs);
+            self.given(f, xs);
         } else {
             let names = self.early(Some(&xs[0]), &xs[1..]);
             note(self);
@@ -1779,17 +1798,11 @@ impl{args} nz::Show for {name}{args} {{
             self.declare_borrowed(x);
             put!(self, "let {n} = ");
 
-            if is_lent_part(x) {
-                self.header(x);
-            } else {
-                self.expr(x);
-            }
-
+            self.expr(x);
             put!(self, "; ");
         }
 
-        let given = xs.iter().zip(names).map(|(x, n)| if is_lent_part(x) { self.lent_header(&n, &x.ty) } else { n });
-        given.map(|x| format!("{x}, ")).collect()
+        names.iter().map(|x| format!("{x}, ")).collect()
     }
 
     /// Works out the indices of a place that is about to be changed, from left
@@ -1815,25 +1828,6 @@ impl{args} nz::Show for {name}{args} {{
         }
     }
 
-    /// The header of a part of a Vector, as a value.
-    fn header(&mut self, part: &Expr) {
-        let Kind::Std(name, xs) = &part.kind else { unreachable!("a part") };
-        let make = format!("nz::{}", name.replace('.', "_").replace("lent", "part"));
-        self.call(&make, xs, Some(&part.span));
-    }
-    /// What borrows the items, from a variable with such a header.
-    fn lent_header(&self, name: &str, ty: &Ty) -> String {
-        self.with_lasting_items(format!("nz::lend(&{name})"), ty)
-    }
-    fn with_lasting_items(&self, vector: String, ty: &Ty) -> String {
-        let Ty::Vector(items) = ty.strip() else { unreachable!("a part") };
-
-        match self.lasting_items(items) {
-            Some(items) => format!("nz::lent_borrows::<_, {items}>({vector})"),
-            None => vector,
-        }
-    }
-
     /// What a `let` borrows lives as long as its variable (as `lasts` says in
     /// `ownership/graph.rs`). Rust does that for `let part = &xs[1..]`, but not
     /// for `let part = Some &xs[1..]`: this gives such a value a variable.
@@ -1843,7 +1837,10 @@ impl{args} nz::Show for {name}{args} {{
 
         for x in found {
             let name = self.fresh("lent_");
-            put!(self, "let mut {name};\n");
+            // SAFETY: `x` is a part of `value`, which is still there.
+            let ty = unsafe { &(*x).ty };
+            let ty = if lends_wide(ty) { format!(": {}", self.ty(ty)) } else { String::new() };
+            put!(self, "let mut {name}{ty};\n");
             self.unmade.insert(x, name);
         }
     }
@@ -1852,7 +1849,6 @@ impl{args} nz::Show for {name}{args} {{
         let of = borrowed_value(place).0;
         let Some(name) = self.unmade.remove(&std::ptr::from_ref(of)) else { return false };
         put!(self, "{{ {name} = ");
-        self.keeps_part = is_part(of);
         self.behind_borrow(of, Self::expr);
         put!(self, "; ");
         self.made.insert(of, name);
@@ -1863,8 +1859,7 @@ impl{args} nz::Show for {name}{args} {{
         let start = self.out.len();
 
         if let Some(name) = self.made.get(&std::ptr::from_ref(e)) {
-            let place = if is_part(e) { format!("(*{name})") } else { name.clone() };
-            put!(self, "{place}");
+            put!(self, "{name}");
             return self.map.push((start..self.out.len(), e.span.clone()));
         }
 
@@ -2018,7 +2013,7 @@ impl{args} nz::Show for {name}{args} {{
                     put!(self, "let {name} = ");
 
                     if is_part(value) {
-                        self.header(value);
+                        self.lend_whole(value);
                     } else {
                         self.expr(value);
                     }
@@ -2090,6 +2085,67 @@ impl{args} nz::Show for {name}{args} {{
             }
     }
 
+    /// `&p` of a String or a Vector.
+    fn lend_whole(&mut self, p: &Expr) {
+        if let Some(borrow) = behind_wide(p) {
+            if !matches!(borrow.kind, Kind::Local(_)) {
+                return self.expr(borrow);
+            }
+
+            // A closure then only takes the borrow along, and none of the variable.
+            put!(self, "nz::{}(&*", if is_text(&p.ty) { "Str" } else { "List" });
+            self.expr(borrow);
+            return put!(self, ".0)");
+        }
+
+        if is_part(p) {
+            return self.kind(p);
+        }
+
+        if let Some(text) = bytes_of(p) {
+            self.expr(text);
+            return put!(self, ".bytes()");
+        }
+
+        let is_made = self.make_borrowed(p);
+        // A field of a Rust value stays what it is.
+        let is_rust =
+            matches!(&p.kind, Kind::Field(x, _) if matches!(x.ty.strip(), Ty::Named(n, _) if n.starts_with("Rust.")));
+        put!(self, "{}(&", if is_rust { "" } else { "nz::lend" });
+        self.behind_borrow(p, Self::expr);
+        put!(self, "){}", if is_made { " }" } else { "" });
+    }
+    /// The items of a Vector, as Rust's own slice.
+    fn items(&mut self, vector: &Expr) {
+        if behind_wide(vector).is_some() || bytes_of(vector).is_some() || is_part(vector) {
+            put!(self, "(");
+            self.lend_whole(vector);
+            return put!(self, ".0)");
+        }
+
+        put!(self, "&");
+        self.expr(vector);
+    }
+    /// A borrow for generic code, which takes a `&T`.
+    fn thin(&mut self, x: &Expr) {
+        match &x.kind {
+            Kind::Ref(p)
+                if behind_wide(p).is_none()
+                    && bytes_of(p).is_none()
+                    && !is_part(p)
+                    && !matches!(p.kind, Kind::Rust(..) | Kind::FromRust(..)) =>
+            {
+                put!(self, "&");
+                self.behind_borrow(p, Self::expr);
+            }
+            _ => {
+                put!(self, "&*");
+                self.expr(x);
+                put!(self, ".whole()");
+            }
+        }
+    }
+
     fn kind(&mut self, e: &Expr) {
         if self.makes_future(e) {
             put!(self, "nz::fut(");
@@ -2130,6 +2186,11 @@ impl{args} nz::Show for {name}{args} {{
             Kind::Str(s) => put!(self, "nz::text({s:?})"),
             Kind::Local(n) if self.behind.contains(n) => put!(self, "(*{n})"),
             Kind::Local(n) => put!(self, "{n}"),
+            // A borrow has no such field, only where the items are and how many.
+            Kind::Field(b, n) if n == "count" && behind_wide(b).is_some() => {
+                self.items(b);
+                put!(self, ".len()");
+            }
             Kind::Field(b, n) => {
                 let f = self.field_path(&b.ty, n);
                 put!(self, "(");
@@ -2149,13 +2210,7 @@ impl{args} nz::Show for {name}{args} {{
 
                 put!(self, "(*nz::{}(", if is_inside(i) { "inside" } else { "at" });
 
-                match self.borrowed(b) {
-                    Some(items) => put!(self, "{items}"),
-                    None => {
-                        put!(self, "&");
-                        self.expr(b);
-                    }
-                }
+                self.items(b);
 
                 put!(self, ", ");
                 self.expr(i);
@@ -2165,13 +2220,13 @@ impl{args} nz::Show for {name}{args} {{
             Kind::Deref(b) => {
                 put!(self, "(*");
                 self.expr(b);
-                put!(self, ")");
+                put!(self, "{})", if is_wide(&b.ty) { ".whole()" } else { "" });
             }
             Kind::Copy(p) | Kind::Move(p) => self.expr(p),
             // The text of a literal is never freed, so a borrow of it can last.
             Kind::Ref(p) if matches!(p.kind, Kind::Str(_)) => {
                 let Kind::Str(s) = &p.kind else { unreachable!() };
-                put!(self, "{{ static TEXT: nz::Literal = nz::literal({s:?}); &TEXT.0 }}");
+                put!(self, "nz::Str({s:?})");
             }
             Kind::Ref(p) if matches!(p.ty, Ty::Stored(_)) && matches!(e.ty.strip(), Ty::Fn(..)) => {
                 put!(self, "(");
@@ -2179,6 +2234,7 @@ impl{args} nz::Show for {name}{args} {{
                 put!(self, ").0.as_ref()");
             }
             Kind::Ref(p) if self.lend_from_rust(p) || self.lend_part_of_text(p) => {}
+            Kind::Ref(p) if is_wide(&e.ty) => self.lend_whole(p),
             Kind::Ref(p) => {
                 let is_made = self.make_borrowed(p);
                 put!(self, "(&");
@@ -2229,6 +2285,16 @@ impl{args} nz::Show for {name}{args} {{
             Kind::Call(f, xs) if self.push_parts(f, xs, e) || self.extend_by_steps(f, xs, e) => {}
             Kind::Call(f, xs) => {
                 self.next_call = self.called(f, &e.span);
+
+                // Only a Vector itself knows this.
+                if let ("vector_capacity", [Expr { kind: Kind::Ref(p), .. }]) = (f.as_str(), &xs[..]) {
+                    if behind_wide(p).is_none() && bytes_of(p).is_none() {
+                        put!(self, "(");
+                        self.expr(p);
+                        return put!(self, ".f_block.f_size)");
+                    }
+                }
+
                 self.call(f, xs, None);
             }
             Kind::CallValue(f, xs) => {
@@ -2559,6 +2625,7 @@ impl{args} nz::Show for {name}{args} {{
             BinOp::Le if is_float => "is_le",
             BinOp::Gt if is_float => "is_gt",
             BinOp::Ge if is_float => "is_ge",
+            _ if is_wide(of) => return ("(".into(), format!(" {} ", op.text()), ")".into()),
             _ => return ("(*".into(), format!(" {} *", op.text()), ")".into()),
         };
 
@@ -2576,9 +2643,10 @@ impl{args} nz::Show for {name}{args} {{
             put!(self, " {{ nz::not_true({text:?}, None, {at}) }}");
             return;
         };
-        put!(self, "match (");
+        let and = if is_wide(&a.ty) { "&" } else { "" };
+        put!(self, "match ({and}");
         self.expr(a);
-        put!(self, ", ");
+        put!(self, ", {and}");
         self.expr(b);
         let (before, between, after) = self.comparison(*op, &a.ty, &what.span);
         put!(self, ") {{ (left, right) => if !{before}left{between}right{after} ");
@@ -2645,7 +2713,7 @@ impl{args} nz::Show for {name}{args} {{
                 Part::Hole(x, spec) => {
                     // A `match` keeps what `v` is a part of until its end, such
                     // as the guard of a lock.
-                    put!(self, "match ");
+                    put!(self, "match {}", if is_wide(&x.ty) { "&" } else { "" });
                     self.expr(x);
                     let show = |out: &str, debug: bool| {
                         format!("nz::Show::{}(v, {out})", if debug { "debug" } else { "display" })
@@ -2724,7 +2792,7 @@ impl{args} nz::Show for {name}{args} {{
                 if *xs[0].ty.strip() == Ty::Str
                     && !matches!(&xs[0].kind, Kind::Ref(x) if matches!(x.kind, Kind::Format(_))) =>
             {
-                put!(self, "nz::print_text(");
+                put!(self, "nz::print_text(&");
                 self.expr(&xs[0]);
                 put!(self, ")");
             }
@@ -2737,7 +2805,7 @@ impl{args} nz::Show for {name}{args} {{
                         self.parts(parts);
                     }
                     _ => {
-                        put!(self, "nz::Show::display(");
+                        put!(self, "nz::Show::display({}", if is_wide(&xs[0].ty) { "&" } else { "" });
                         self.expr(&xs[0]);
                         put!(self, ", text); ");
                     }
@@ -2767,7 +2835,7 @@ impl{args} nz::Show for {name}{args} {{
                 if self.copied.contains(&e.span) {
                     if n == "string.each_line_with" {
                         self.call("string_lines", &xs[..1], None);
-                        put!(self, ".into_iter().filter(|line| string_contains(line, ");
+                        put!(self, ".into_iter().filter(|line| string_contains(nz::lend(line), ");
                         self.expr(&xs[1]);
                         return put!(self, "))");
                     }
@@ -2786,14 +2854,42 @@ impl{args} nz::Show for {name}{args} {{
             }
             "vector.header" | "vector.lent_header" => {
                 let Kind::Local(name) = &xs[0].kind else { unreachable!("a header has a name") };
+                put!(self, "{name}");
+            }
+            "vector.lent" | "vector.lent_from" => {
+                let part = n.replace("lent", "part").replace('.', "_");
+                self.call(&format!("nz::{part}"), xs, Some(&e.span));
+            }
+            "clone" if is_wide(&xs[0].ty) => self.method(&xs[0], ".own()"),
+            "cmp" | "hash" if is_wide(&xs[0].ty) => {
+                put!(self, "nz::{n}(");
 
-                let borrow = if n == "vector.header" {
-                    self.with_lasting_items(format!("&*{name}"), &e.ty)
-                } else {
-                    self.lent_header(name, &e.ty)
-                };
+                for x in xs {
+                    put!(self, "{}", if is_wide(&x.ty) { "&" } else { "" });
+                    self.expr(x);
+                    put!(self, ", ");
+                }
 
-                put!(self, "{borrow}");
+                put!(self, ")");
+            }
+            "steps.filter" | "steps.take_while" | "steps.skip_while" | "items.find" | "items.position"
+            | "items.partition" | "items.max_by" | "items.min_by" | "items.max_with" | "items.min_with"
+            | "vector.sort_by" | "vector.sort_with"
+                if takes_wide(&xs[1]) =>
+            {
+                let (before, after) = if n == "items.partition" { self.two_vectors(&e.ty) } else { Default::default() };
+                put!(self, "{before}nz::{}(", n.replace('.', "_"));
+                self.expr(&xs[0]);
+                put!(self, ", nz::by_lend{}(", if n.ends_with("_with") { "_2" } else { "" });
+                self.expr(&xs[1]);
+                put!(self, ")){after}");
+            }
+            "items.contains" if is_wide(&xs[1].ty) => {
+                put!(self, "match (");
+                self.expr(&xs[0]);
+                put!(self, ", ");
+                self.expr(&xs[1]);
+                put!(self, ") {{ (items, x) => nz::items_any(items, |item| nz::lend(&item) == x) }}");
             }
             "index.inside" => self.expr(&xs[0]),
             "items.count" if let Some((bytes, test)) = filtered_bytes(&xs[0]) => {
@@ -2804,9 +2900,15 @@ impl{args} nz::Show for {name}{args} {{
                 put!(self, ")");
             }
             "items.owned" => self.method(&xs[0], ".into_iter()"),
-            "items.copied" => self.method(&xs[0], ".iter().copied()"),
-            "option.lent" => self.method(&xs[0], ".as_ref()"),
-            "items.borrowed" => self.method(&xs[0], ".iter()"),
+            "items.copied" => self.method(&xs[0], ".0.iter().copied()"),
+            "option.lent" => {
+                let is_wide = matches!(&e.ty, Ty::Option(t) if is_wide(t));
+                self.method(&xs[0], if is_wide { ".as_ref().map(nz::lend)" } else { ".as_ref()" });
+            }
+            "items.borrowed" => {
+                let is_wide = matches!(&e.ty, Ty::Vector(t) if is_wide(t));
+                self.method(&xs[0], if is_wide { ".0.iter().map(nz::lend)" } else { ".0.iter()" });
+            }
             "range.start" => self.method(&xs[0], ".start"),
             "range.end" => self.method(&xs[0], ".end"),
             "items.range" => self.method(&xs[0], ".iter()"),
@@ -2875,28 +2977,13 @@ impl{args} nz::Show for {name}{args} {{
                         | "result.expect"
                 );
                 let f = format!("nz::{}{turbofish}", n.replace('.', "_"));
-                // A part is a place, and its header is what is lent. A variable
-                // has the header itself.
-                let is_kept = std::mem::take(&mut self.keeps_part);
-                let items = if let Ty::Vector(t) = e.ty.strip() { self.lasting_items(t) } else { None };
-
-                let (before, after) = match (n, items) {
-                    ("string.part" | "vector.part" | "vector.part_from", None) if is_kept => (String::new(), ""),
-                    ("vector.part" | "vector.part_from", Some(t)) if is_kept => {
-                        (format!("nz::borrows_part::<_, {t}>("), ")")
-                    }
-                    ("string.part" | "vector.part" | "vector.part_from", None) => ("(*".to_string(), ")"),
-                    ("vector.part" | "vector.part_from", Some(t)) => (format!("(*nz::borrows_part::<_, {t}>("), "))"),
-                    ("vector.lent" | "vector.lent_from", None) => ("nz::lend(&".to_string(), ")"),
-                    ("vector.lent" | "vector.lent_from", Some(t)) => {
-                        (format!("nz::lent_borrows::<_, {t}>(nz::lend(&"), "))")
-                    }
-                    ("items.partition" | "items.partition_copied", _) => self.two_vectors(&e.ty),
+                // Both Vectors can have borrows in them.
+                let (before, after) = match n {
+                    "items.partition" | "items.partition_copied" => self.two_vectors(&e.ty),
                     _ => (String::new(), ""),
                 };
-
                 put!(self, "{before}");
-                self.call(&f.replace("lent", "part"), xs, traps.then_some(&e.span));
+                self.call(&f, xs, traps.then_some(&e.span));
                 put!(self, "{after}");
 
                 if n.starts_with("steps.zip")
@@ -2935,6 +3022,44 @@ impl{args} nz::Show for {name}{args} {{
         self.expr(x);
         put!(self, "){m}");
     }
+}
+
+/// Is a borrow of this type a place and a length, `nz::Str` or `nz::List`?
+fn lends_wide(t: &Ty) -> bool {
+    matches!(t, Ty::Str | Ty::Vector(_))
+        || matches!(t, Ty::Named(n, _) if n == crate::link::CORE_STRING || n == crate::link::CORE_VECTOR)
+}
+fn is_text(t: &Ty) -> bool {
+    matches!(t, Ty::Str) || matches!(t, Ty::Named(n, _) if n == crate::link::CORE_STRING)
+}
+/// Is it such a borrow?
+fn is_wide(t: &Ty) -> bool {
+    matches!(t, Ty::Ref(t) if lends_wide(t))
+}
+fn wide(lifetime: &str, of: &Ty, ty: &dyn Fn(&Ty) -> String) -> String {
+    match of {
+        Ty::Vector(t) => format!("nz::List<{lifetime}, {}>", ty(t)),
+        Ty::Named(n, of) if n == crate::link::CORE_VECTOR => format!("nz::List<{lifetime}, {}>", ty(&of[0])),
+        _ => format!("nz::Str<{lifetime}>"),
+    }
+}
+/// The borrow that this place is behind.
+fn behind_wide(place: &Expr) -> Option<&Expr> {
+    match &place.kind {
+        Kind::Deref(x) if is_wide(&x.ty) => Some(x),
+        _ => None,
+    }
+}
+/// The borrowed text that this is the `utf8` of.
+fn bytes_of(place: &Expr) -> Option<&Expr> {
+    match &place.kind {
+        Kind::Field(text, name) if name == "utf8" && lends_wide(&text.ty) => behind_wide(text),
+        _ => None,
+    }
+}
+/// Does this function take such a borrow?
+fn takes_wide(f: &Expr) -> bool {
+    matches!(f.ty.strip(), Ty::Fn(ps, _) if ps.iter().any(is_wide))
 }
 
 /// The functions that are called in `e`.
@@ -3036,11 +3161,15 @@ pub(crate) fn is_checkable(item: &Expr) -> bool {
 /// it does. Not those that Rust sees to, which it does if `is_let`.
 fn find_borrowed(e: &Expr, is_let: bool, all: &mut Vec<*const Expr>) {
     match &e.kind {
+        // Such a borrow is a value, which needs no place of its own.
+        Kind::Ref(p) if behind_wide(p).is_some() => find_borrowed(behind_wide(p).unwrap(), is_let, all),
+        Kind::Ref(p) if is_part(p) => {}
         Kind::Ref(p) | Kind::RefMut(p) => {
             let (of, lasts) = borrowed_value(p);
 
-            if lasts {
-                if !is_let {
+            if lasts && !is_part(of) {
+                // Rust only sees to a `&` itself.
+                if !is_let || lends_wide(&p.ty) && matches!(e.kind, Kind::Ref(_)) {
                     all.push(of);
                 }
 

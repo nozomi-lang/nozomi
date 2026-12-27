@@ -14,7 +14,7 @@ pub struct Flags<const N: usize>([sixteen::Bytes; 4]);
 #[inline(always)]
 pub fn lanes_all<T, const N: usize>(x: u8) -> Lanes<T, N> { Lanes([sixteen::all(x); 4], std::marker::PhantomData) }
 #[inline(always)]
-pub fn lanes_load<T, const N: usize>(items: &[u8], at: usize, place: &str) -> Lanes<T, N> {
+pub fn lanes_load<T, const N: usize>(items: List<'_, u8>, at: usize, place: &str) -> Lanes<T, N> {
     if items.len().checked_sub(N).is_none_or(|last| at > last) {
         trap("a search went past the end of its text", place)
     }

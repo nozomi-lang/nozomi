@@ -163,15 +163,15 @@ thread_local! { static LISTENERS: RefCell<Vec<(usize, Rc<Socket>)>> = const { Re
 
 /// `std/net.nz` has it as a number, which is where it is in memory.
 fn listener(at: usize) -> &'static Listener { unsafe { &*(at as *const Listener) } }
-pub fn net_listen(address: &String) -> usize {
+pub fn net_listen(address: Str<'_>) -> usize {
     static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let make = || {
-        let socket = TcpListener::bind(&**address)?;
+        let socket = TcpListener::bind(address.0)?;
         socket.set_nonblocking(true)?;
         let number = MADE.fetch_add(1, Order::Relaxed);
         Ok(Box::into_raw(Box::new(Listener { socket, number })) as usize)
     };
-    or_problem(make().map_err(|e| of_address(address, e)), 0)
+    or_problem(make().map_err(|e| of_address(address.0, e)), 0)
 }
 pub fn net_listener_address(at: usize) -> String { shown(listener(at).socket.local_addr().ok()) }
 pub fn net_stop_listening(at: usize) {
@@ -202,7 +202,7 @@ pub async fn net_accept(at: usize) -> *mut u8 {
     });
     given(accepted.await)
 }
-pub async fn net_connect(address: &String) -> *mut u8 { given(connect(address).await) }
+pub async fn net_connect(address: Str<'_>) -> *mut u8 { given(connect(address.0).await) }
 async fn connect(address: &str) -> Result<Rc<Socket>, Problem> {
     let mut why = Problem(6, std::string::String::new());
 
@@ -282,8 +282,8 @@ pub async fn net_read(from: *mut u8, buffer: &mut Vector<u8>) -> bool {
     });
     or_problem(result, false)
 }
-pub async fn net_write(to: *mut u8, bytes: &Vector<u8>) -> bool { or_problem(write(to, bytes).await, false) }
-pub async fn net_write_text(to: *mut u8, text: &String) -> bool { or_problem(write(to, text.as_bytes()).await, false) }
+pub async fn net_write(to: *mut u8, bytes: List<'_, u8>) -> bool { or_problem(write(to, bytes.0).await, false) }
+pub async fn net_write_text(to: *mut u8, text: Str<'_>) -> bool { or_problem(write(to, text.as_bytes()).await, false) }
 async fn write(to: *mut u8, mut bytes: &[u8]) -> Result<bool, Problem> {
     let to = socket(to);
 

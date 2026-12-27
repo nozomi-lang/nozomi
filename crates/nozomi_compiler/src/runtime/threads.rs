@@ -55,13 +55,13 @@ impl<'a, T: Send> Work for &'a mut [T] {
 }
 impl<T: Send> Work for Vector<T> {
     type Item = T;
-    fn len(&self) -> usize { super::vector_len(self) }
+    fn len(&self) -> usize { super::vector_len(List(self)) }
     fn cut(&mut self, n: usize) -> Self { let start = self.f_count - n; super::vector_split_off(self, start) }
     fn run(self, f: impl FnMut(T)) { self.into_iter().for_each(f) }
 }
 impl<T: Send, E: Send> Work for Borrows<T, E> {
     type Item = T;
-    fn len(&self) -> usize { super::vector_len(self) }
+    fn len(&self) -> usize { super::vector_len(List(self)) }
     fn cut(&mut self, n: usize) -> Self { let start = self.f_count - n; borrows(super::vector_split_off(self, start)) }
     fn run(self, f: impl FnMut(T)) { self.into_iter().for_each(f) }
 }

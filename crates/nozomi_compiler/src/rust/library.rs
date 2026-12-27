@@ -25,8 +25,7 @@ const LINTS: &str = "\
 #![cfg_attr(rustfmt, rustfmt::skip)]
 #![allow(warnings, clippy::all, clippy::pedantic, clippy::nursery, clippy::restriction, clippy::cargo)]
 ";
-const BITS: &str =
-    "this crate is from Nozomi, where a `usize` has 64 bits, so it can't run on a computer with 32 bits";
+const BITS: &str = "this crate is from Nozomi, where a `usize` has 64 bits, so it can't run on a computer with 32 bits";
 /// What Rust gets for the library's `Error`, and the way there and back.
 const ERROR: &str = "
 /// Why something went wrong, as text.
@@ -667,28 +666,32 @@ impl Printer<'_> {
                 (Passed::Value(self.crates.inside(t)), None, format!("&mut {name}.0"))
             }
             Ty::Ref(of) => {
-                let is = self.crates.inside(t);
-                let made = match &**of {
-                    Ty::Str => Some(format!("nz::lend_text({name})")),
+                let is = Passed::Value(self.crates.inside(t));
+                let (made, given) = match &**of {
+                    Ty::Str => (None, format!("nz::Str({name})")),
                     Ty::Vector(item) => {
                         let item = self.crates.inside(item);
-                        Some(match self.is_same(&item) {
-                            true => format!("nz::lend_list({name})"),
-                            false => self.take(&format!("{name}.iter().cloned()"), &RustTy::Iter(item.boxed())),
-                        })
+
+                        if self.is_same(&item) {
+                            (None, format!("nz::List({name})"))
+                        } else {
+                            let items = RustTy::Iter(item.boxed());
+                            (Some(self.take(&format!("{name}.iter().cloned()"), &items)), format!("nz::lend(&{name})"))
+                        }
                     }
-                    of => {
-                        let of = self.crates.inside(of);
-                        let copied = match &of {
-                            RustTy::Map(..) => format!("{name}.iter().map(|(k, v)| (k.clone(), v.clone()))"),
-                            RustTy::Set(..) => format!("{name}.iter().cloned()"),
-                            _ => format!("{name}.clone()"),
-                        };
-                        (!self.is_same(&of)).then(|| self.take(&copied, &of))
-                    }
+                    of => match self.crates.inside(of) {
+                        of if self.is_same(&of) => (None, name.clone()),
+                        of => {
+                            let copied = match &of {
+                                RustTy::Map(..) => format!("{name}.iter().map(|(k, v)| (k.clone(), v.clone()))"),
+                                RustTy::Set(..) => format!("{name}.iter().cloned()"),
+                                _ => format!("{name}.clone()"),
+                            };
+                            (Some(self.take(&copied, &of)), format!("&{name}"))
+                        }
+                    },
                 };
-                let given = if made.is_some() { format!("&{name}") } else { name.clone() };
-                (Passed::Value(is), made, given)
+                (is, made, given)
             }
             Ty::RefMut(of) => {
                 let own = self.crates.inside(of);

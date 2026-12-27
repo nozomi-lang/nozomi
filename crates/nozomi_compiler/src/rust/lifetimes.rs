@@ -272,6 +272,7 @@ impl Printer<'_> {
     fn lasting(&self, t: &Ty, outer: &str, inner: Lifetimes) -> String {
         match t {
             Ty::Option(t) if is_borrow(t) => format!("Option<{}>", self.lasting(t, outer, inner)),
+            Ty::Ref(of) if super::is_wide(t) => super::wide(outer, of, &|t| self.ty_with(t, inner)),
             Ty::Ref(t) => format!("&{outer} {}", self.ty_with(t, inner)),
             Ty::RefMut(t) => format!("&{outer} mut {}", self.ty_with(t, inner)),
             t => self.ty_with(t, inner),

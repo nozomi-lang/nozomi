@@ -330,9 +330,9 @@ pub fn int_rotate_right<T: Int>(x: T, n: u32) -> T { x.turn(n.wrapping_neg()) }
 pub fn int_to_le_bytes<T: Int>(x: T) -> Vector<u8> { x.bytes(true) }
 pub fn int_to_be_bytes<T: Int>(x: T) -> Vector<u8> { x.bytes(false) }
 #[inline(always)]
-pub fn int_from_le_bytes<T: Int>(bytes: &Vector<u8>, at: &str) -> T { of_bytes(bytes, "le", at) }
+pub fn int_from_le_bytes<T: Int>(bytes: List<'_, u8>, at: &str) -> T { of_bytes(bytes.0, "le", at) }
 #[inline(always)]
-pub fn int_from_be_bytes<T: Int>(bytes: &Vector<u8>, at: &str) -> T { of_bytes(bytes, "be", at) }
+pub fn int_from_be_bytes<T: Int>(bytes: List<'_, u8>, at: &str) -> T { of_bytes(bytes.0, "be", at) }
 #[inline(always)]
 fn of_bytes<T: Int>(bytes: &[u8], order: &str, at: &str) -> T {
     match T::of_bytes(bytes, order == "le") {
@@ -471,7 +471,7 @@ impl Show for char {
 }
 impl Show for String {
     fn debug(&self, out: &mut String) { out.push_str(&format!("{:?}", &**self)) }
-    fn display(&self, out: &mut String) { super::string_push_str(out, self) }
+    fn display(&self, out: &mut String) { super::string_push_str(out, Str(self)) }
 }
 fn list<T: Show>(items: impl Iterator<Item = T>, out: &mut String) {
     for (i, x) in items.enumerate() {
@@ -483,7 +483,7 @@ impl<T: Show> Show for Vector<T> {
     fn debug(&self, out: &mut String) { out.push('['); list(self.iter(), out); out.push(']') }
 }
 /// What `{:?}` shows of a `Map`.
-pub fn show_map<'a, K: Show + 'a, V: Show + 'a>(entries: impl Iterator<Item = (&'a K, &'a V)>, out: &mut String) {
+pub fn show_map<K: Show, V: Show>(entries: impl Iterator<Item = (K, V)>, out: &mut String) {
     out.push('{');
 
     for (i, (k, v)) in entries.enumerate() {
@@ -698,11 +698,6 @@ pub(super) fn borrows<T, E>(items: impl Into<Vector<T>>) -> Borrows<T, E> {
     Borrows(unsafe { same(items.into()) }, std::marker::PhantomData)
 }
 pub(super) fn both_borrow<T, E>((a, b): (Vector<T>, Vector<T>)) -> (Borrows<T, E>, Borrows<T, E>) { (borrows(a), borrows(b)) }
-#[inline(always)]
-pub(super) fn lent_borrows<T, E>(items: &Vector<T>) -> &Borrows<T, E> {
-    // SAFETY: as in `borrows`, and it is nothing but a Vector.
-    unsafe { &*std::ptr::from_ref(items).cast() }
-}
 /// The same value as another type.
 #[inline(always)]
 unsafe fn same<A, B>(x: A) -> B {
@@ -749,6 +744,83 @@ impl<T: Ord, E> Ord for Borrows<T, E> { fn cmp(&self, o: &Self) -> Ordering { (*
 impl<T: Hash, E> Hash for Borrows<T, E> { fn hash<H: std::hash::Hasher>(&self, h: &mut H) { (**self).hash(h) } }
 impl<T: Show, E> Show for Borrows<T, E> { fn debug(&self, out: &mut String) { (**self).debug(out) } }
 
+// ---- borrows of a String and a Vector
+
+/// `&String`: where the text is and how long. So a part of a text is one too,
+/// and Rust checks how long it lasts.
+#[derive(Clone, Copy, Eq, PartialOrd, Ord)]
+pub struct Str<'a>(pub &'a str);
+/// `&Vector<T>`, the same for items.
+#[derive(PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct List<'a, T>(pub &'a [T]);
+impl<T> Clone for List<'_, T> { #[inline(always)] fn clone(&self) -> Self { *self } }
+impl<T> Copy for List<'_, T> {}
+impl PartialEq for Str<'_> {
+    #[inline(always)]
+    fn eq(&self, o: &Self) -> bool { same_bytes(self.0.as_bytes(), o.0.as_bytes()) }
+}
+impl std::ops::Deref for Str<'_> { type Target = str; #[inline(always)] fn deref(&self) -> &str { self.0 } }
+impl<T> std::ops::Deref for List<'_, T> { type Target = [T]; #[inline(always)] fn deref(&self) -> &[T] { self.0 } }
+impl Hash for Str<'_> { #[inline(always)] fn hash<H: std::hash::Hasher>(&self, h: &mut H) { h.write(self.0.as_bytes()) } }
+impl Show for Str<'_> {
+    fn debug(&self, out: &mut String) { out.push_str(&format!("{:?}", self.0)) }
+    fn display(&self, out: &mut String) { super::string_push_str(out, *self) }
+}
+impl<T: Show> Show for List<'_, T> {
+    fn debug(&self, out: &mut String) { out.push('['); list(self.0.iter(), out); out.push(']') }
+}
+impl<'a> Str<'a> {
+    #[inline(always)]
+    pub fn as_str(self) -> &'a str { self.0 }
+    #[inline(always)]
+    pub fn bytes(self) -> List<'a, u8> { List(self.0.as_bytes()) }
+    /// For generic code, which only knows a `&T`.
+    #[inline(always)]
+    pub fn whole(self) -> Lent<'a, String> { lend_text(self.0) }
+    #[inline(always)]
+    pub fn own(self) -> String { super::string_clone(self) }
+}
+impl<'a, T> List<'a, T> {
+    #[inline(always)]
+    pub fn whole(self) -> Lent<'a, Vector<T>> { lend_list(self.0) }
+    #[inline(always)]
+    pub fn own(self) -> Vector<T> where T: Clone { super::vector_clone(self) }
+}
+/// Rust's own borrow of a String or a Vector as one of these, which stay as they are.
+pub trait Lend { type To; fn lend(self) -> Self::To; }
+impl<'a> Lend for &'a String { type To = Str<'a>; #[inline(always)] fn lend(self) -> Str<'a> { Str(self) } }
+impl<'a> Lend for &'a mut String { type To = Str<'a>; #[inline(always)] fn lend(self) -> Str<'a> { Str(self) } }
+// What is inside a Rust value stays as it is.
+impl<'a> Lend for &'a std::string::String { type To = Self; #[inline(always)] fn lend(self) -> Self { self } }
+impl<'a, T> Lend for &'a Vec<T> { type To = Self; #[inline(always)] fn lend(self) -> Self { self } }
+impl<'a, T> Lend for &'a [T] { type To = Self; #[inline(always)] fn lend(self) -> Self { self } }
+impl<'a, T, const N: usize> Lend for &'a [T; N] { type To = Self; #[inline(always)] fn lend(self) -> Self { self } }
+impl<'a> Lend for &'a str { type To = Self; #[inline(always)] fn lend(self) -> Self { self } }
+impl<'b, 'a> Lend for &'b Str<'a> { type To = Str<'a>; #[inline(always)] fn lend(self) -> Str<'a> { *self } }
+impl<'a> Lend for Str<'a> { type To = Str<'a>; #[inline(always)] fn lend(self) -> Str<'a> { self } }
+impl<'a, T> Lend for &'a Vector<T> { type To = List<'a, T>; #[inline(always)] fn lend(self) -> List<'a, T> { List(self) } }
+impl<'a, T> Lend for &'a mut Vector<T> { type To = List<'a, T>; #[inline(always)] fn lend(self) -> List<'a, T> { List(self) } }
+impl<'a, T, E> Lend for &'a Borrows<T, E> { type To = List<'a, T>; #[inline(always)] fn lend(self) -> List<'a, T> { List(self) } }
+impl<'a, T, E> Lend for &'a mut Borrows<T, E> { type To = List<'a, T>; #[inline(always)] fn lend(self) -> List<'a, T> { List(self) } }
+impl<'a, T> Lend for List<'a, T> { type To = List<'a, T>; #[inline(always)] fn lend(self) -> List<'a, T> { self } }
+#[inline(always)]
+pub fn lend<L: Lend>(x: L) -> L::To { x.lend() }
+/// The borrow behind a borrow.
+pub trait Behind { type To; fn behind(self) -> Self::To; }
+impl<'b, 'a, T: ?Sized> Behind for &'b &'a T { type To = &'a T; #[inline(always)] fn behind(self) -> &'a T { self } }
+impl<'b, 'a, T: ?Sized> Behind for &'b &'a mut T { type To = &'b T; #[inline(always)] fn behind(self) -> &'b T { self } }
+impl<'b, 'a> Behind for &'b Str<'a> { type To = Str<'a>; #[inline(always)] fn behind(self) -> Str<'a> { *self } }
+impl<'b, 'a, T> Behind for &'b List<'a, T> { type To = List<'a, T>; #[inline(always)] fn behind(self) -> List<'a, T> { *self } }
+#[inline(always)]
+pub fn behind<B: Behind>(x: B) -> B::To { x.behind() }
+/// A function that takes such a borrow, for the ones of Rust that give a `&T`.
+pub fn by_lend<X, R, F>(mut f: F) -> impl FnMut(&X) -> R where for<'x> &'x X: Lend, F: for<'x> FnMut(<&'x X as Lend>::To) -> R {
+    move |x| f(lend(x))
+}
+pub fn by_lend_2<X, R, F>(mut f: F) -> impl FnMut(&X, &X) -> R where for<'x> &'x X: Lend, F: for<'x, 'y> FnMut(<&'x X as Lend>::To, <&'y X as Lend>::To) -> R {
+    move |a, b| f(lend(a), lend(b))
+}
+
 // ---- String: what Rust needs to know about `std/core/string.nz`
 
 impl std::ops::Deref for String {
@@ -769,11 +841,6 @@ impl Hash for String { fn hash<H: std::hash::Hasher>(&self, h: &mut H) { h.write
 /// never writes to the text or frees it.
 #[inline(always)]
 pub const fn text(text: &str) -> String { with_room(text.as_ptr().cast_mut(), text.len(), 0) }
-/// The text of a literal that the program only borrows.
-pub struct Literal(pub String);
-// SAFETY: nothing changes it.
-unsafe impl Sync for Literal {}
-pub const fn literal(text: &'static str) -> Literal { Literal(self::text(text)) }
 /// Takes over the memory of Rust's String. That of its Vec is all of it, and that of its
 /// `str` is only what is in use.
 impl From<std::string::String> for String {
@@ -788,8 +855,8 @@ const fn with_room(start: *mut u8, len: usize, room: usize) -> String {
 
 /// The parts of a String for a loop, which come one at a time and stay where
 /// they are.
-pub fn string_each_char(text: &String) -> impl DoubleEndedIterator<Item = char> + '_ { text.as_str().chars() }
-pub fn string_each_word(text: &String) -> impl Iterator<Item = Lent<'_, String>> {
+pub fn string_each_char(text: Str<'_>) -> impl DoubleEndedIterator<Item = char> + '_ { text.0.chars() }
+pub fn string_each_word(text: Str<'_>) -> impl Iterator<Item = Str<'_>> {
     let mut at = 0;
     std::iter::from_fn(move || {
         let (start, end) = super::string_next_word(text, at)?;
@@ -797,22 +864,22 @@ pub fn string_each_word(text: &String) -> impl Iterator<Item = Lent<'_, String>>
         Some(part(text, start, end))
     })
 }
-pub fn string_each_line(text: &String) -> impl Iterator<Item = Lent<'_, String>> {
+pub fn string_each_line(text: Str<'_>) -> impl Iterator<Item = Str<'_>> {
     let mut start = 0;
     std::iter::from_fn(move || {
-        let (end, after) = super::string_next_line(text, start, &self::text("\n"))?;
+        let (end, after) = super::string_next_line(text, start, Str("\n"))?;
         Some(part(text, std::mem::replace(&mut start, after), end))
     })
 }
 /// Only the lines with a word in them.
-pub fn string_each_line_with<'a>(text: &'a String, word: &'a String) -> impl Iterator<Item = Lent<'a, String>> {
+pub fn string_each_line_with<'a>(text: Str<'a>, word: Str<'a>) -> impl Iterator<Item = Str<'a>> {
     let mut start = 0;
     std::iter::from_fn(move || {
         while start < text.len() {
             let place = super::string_find_from(text, start, word)?;
             let before = text.as_bytes()[start..place].iter().rposition(|byte| *byte == b'\n');
             let line = before.map_or(start, |i| start + i + 1);
-            let (end, after) = super::string_next_line(text, place, &self::text("\n"))?;
+            let (end, after) = super::string_next_line(text, place, Str("\n"))?;
             start = after;
             // Not if it goes on after the line, or is a part of its end.
             if place + word.len() <= end { return Some(part(text, line, end)) }
@@ -820,16 +887,16 @@ pub fn string_each_line_with<'a>(text: &'a String, word: &'a String) -> impl Ite
         None
     })
 }
-pub fn string_each_part<'a>(text: &'a String, separator: &'a String) -> impl Iterator<Item = Lent<'a, String>> {
+pub fn string_each_part<'a>(text: Str<'a>, separator: Str<'a>) -> impl Iterator<Item = Str<'a>> {
     let places = match separator.as_bytes() { [byte] => Some(BytePlaces::of(*byte)), _ => None };
     Parts { text, separator, start: 0, from: Some(0), places }
 }
 /// The next part begins at `start`, and the search for its end goes on at `from`.
-struct Parts<'a> { text: &'a String, separator: &'a String, start: usize, from: Option<usize>, places: Option<BytePlaces> }
+struct Parts<'a> { text: Str<'a>, separator: Str<'a>, start: usize, from: Option<usize>, places: Option<BytePlaces> }
 impl<'a> Iterator for Parts<'a> {
-    type Item = Lent<'a, String>;
+    type Item = Str<'a>;
     #[inline]
-    fn next(&mut self) -> Option<Lent<'a, String>> {
+    fn next(&mut self) -> Option<Str<'a>> {
         self.from?;
         let Some(places) = &mut self.places else { return self.next_after_text() };
         let found = places.next(self.text, self.separator);
@@ -842,13 +909,13 @@ impl<'a> Iterator for Parts<'a> {
     }
 }
 impl<'a> Parts<'a> {
-    fn next_after_text(&mut self) -> Option<Lent<'a, String>> {
+    fn next_after_text(&mut self) -> Option<Str<'a>> {
         let Parts { text, separator, start, .. } = *self;
         let found = super::string_find_from(text, self.from?, separator);
         let end = found.unwrap_or(text.len());
         self.start = end + separator.len();
         // Empty text is around every character, so the next one is after it.
-        let skipped = if !separator.is_empty() { 0 } else { text.as_str()[end..].chars().next().map_or(1, char::len_utf8) };
+        let skipped = if !separator.is_empty() { 0 } else { text.0[end..].chars().next().map_or(1, char::len_utf8) };
         self.from = found.map(|_| self.start + skipped);
         Some(part(text, start, end))
     }
@@ -865,7 +932,7 @@ struct BytePlaces {
 impl BytePlaces {
     fn of(byte: u8) -> Self { BytePlaces { byte: byte as u64 * 0x0101_0101_0101_0101, at: 0, found: 0 } }
     #[inline(always)]
-    fn next(&mut self, text: &String, byte: &String) -> Option<usize> {
+    fn next(&mut self, text: Str<'_>, byte: Str<'_>) -> Option<usize> {
         const LOW: u64 = 0x7f7f_7f7f_7f7f_7f7f;
         let long = self.at + 64;
 
@@ -899,19 +966,17 @@ fn last_bytes(bytes: &[u8], count: usize, mask: u64) -> u64 {
     (last ^ mask) | !0 << (count * 8)
 }
 /// What `index_text` of the library found, or the index and the length.
-pub type Found<'a> = Result<(&'a String, usize, usize), (usize, usize)>;
+pub type Found<'a> = Result<(Str<'a>, usize, usize), (usize, usize)>;
 #[inline(always)]
-pub fn string_part<'a>(found: Found<'a>, at: &str) -> Lent<'a, String> {
+pub fn string_part<'a>(found: Found<'a>, at: &str) -> Str<'a> {
     let (text, start, end) = found.unwrap_or_else(|(i, len)| out_of_bounds(i, len, at));
-    lend_text(&text.as_str()[start..end])
+    Str(&text.0[start..end])
 }
 /// `String.get`, without a copy.
-pub fn string_lent_part(text: &String, range: Range<usize>) -> Option<Lent<'_, String>> {
-    text.as_str().get(range.start..range.end).map(lend_text)
-}
-fn part(text: &String, start: usize, end: usize) -> Lent<'_, String> {
+pub fn string_lent_part(text: Str<'_>, range: Range<usize>) -> Option<Str<'_>> { text.0.get(range.start..range.end).map(Str) }
+fn part(text: Str<'_>, start: usize, end: usize) -> Str<'_> {
     // SAFETY: both are where a character starts, or the end.
-    lend_text(unsafe { text.as_str().get_unchecked(start..end) })
+    Str(unsafe { text.0.get_unchecked(start..end) })
 }
 
 /// Makes the text longer by `size` bytes. `write` has to fill them, and gets a place with
@@ -920,7 +985,7 @@ fn part(text: &String, start: usize, end: usize) -> Lent<'_, String> {
 fn write_more(out: &mut String, size: usize, room: usize, write: impl FnOnce(&mut [std::mem::MaybeUninit<u8>])) {
     let start = out.len();
 
-    if start + room > super::vector_capacity(&out.f_utf8) {
+    if start + room > out.f_utf8.f_block.f_size {
         vector_grow(&mut out.f_utf8, room, "decimal");
     }
 
@@ -942,7 +1007,7 @@ impl String {
     pub fn new() -> Self { text("") }
     pub fn as_str(&self) -> &str { self }
     #[inline]
-    pub fn push_str(&mut self, more: &str) { super::string_push_str(self, &text(more)) }
+    pub fn push_str(&mut self, more: &str) { super::string_push_str(self, Str(more)) }
     pub fn push(&mut self, c: char) { super::string_push(self, c) }
 }
 impl std::fmt::Write for String {
@@ -961,7 +1026,6 @@ impl<T> std::ops::Deref for Lent<'_, T> {
     #[inline(always)]
     fn deref(&self) -> &T { &self.0 }
 }
-impl std::borrow::Borrow<String> for Lent<'_, String> { fn borrow(&self) -> &String { self } }
 #[inline(always)]
 pub fn lend_text(x: &str) -> Lent<'_, String> { Lent(std::mem::ManuallyDrop::new(text(x)), std::marker::PhantomData) }
 #[inline(always)]
@@ -1023,20 +1087,20 @@ pub fn rust_error(e: Error) -> Box<dyn std::error::Error + Send + Sync> { rust_t
 pub fn clone<T: Clone>(x: &T) -> T { x.clone() }
 pub fn drop<T>(_: T) {}
 
-pub fn string_from_utf8(bytes: &Vector<u8>) -> Option<String> {
+pub fn string_from_utf8(bytes: List<'_, u8>) -> Option<String> {
     // SAFETY: it was checked right here.
-    is_utf8(bytes).then(|| text(unsafe { std::str::from_utf8_unchecked(bytes) }).clone())
+    is_utf8(bytes.0).then(|| Str(unsafe { std::str::from_utf8_unchecked(bytes.0) }).own())
 }
-pub fn string_lower(s: &String) -> String { s.to_lowercase().into() }
-pub fn string_upper(s: &String) -> String { s.to_uppercase().into() }
+pub fn string_lower(s: Str<'_>) -> String { s.to_lowercase().into() }
+pub fn string_upper(s: Str<'_>) -> String { s.to_uppercase().into() }
 #[inline]
-pub fn string_parse<T: std::str::FromStr>(s: &String) -> Result<T, String> {
+pub fn string_parse<T: std::str::FromStr>(s: Str<'_>) -> Result<T, String> {
     // Looking for spaces takes longer than reading the number, so only when an
     // end isn't a visible ASCII character.
     let may_be_space = |end: Option<&u8>| end.is_some_and(|b| !b.is_ascii_graphic());
     let bytes = s.as_bytes();
-    let number = if may_be_space(bytes.first()) || may_be_space(bytes.last()) { s.trim() } else { s };
-    number.parse().map_err(|_| not_a_number(s))
+    let number = if may_be_space(bytes.first()) || may_be_space(bytes.last()) { s.0.trim() } else { s.0 };
+    number.parse().map_err(|_| not_a_number(s.0))
 }
 #[cold]
 fn not_a_number(s: &str) -> String { format!("`{s}` is not a number").into() }
@@ -1127,53 +1191,24 @@ pub fn vector_cut_from<T>(v: impl Into<Vector<T>>, start: usize, at: &str) -> Ve
     let end = v.len();
     vector_cut(v, Range { start, end }, at)
 }
-pub fn vector_slice<T: Copy>(v: &Vector<T>, r: Range<usize>, at: &str) -> Vector<T> {
+pub fn vector_slice<T: Copy>(v: List<'_, T>, r: Range<usize>, at: &str) -> Vector<T> {
     is_inside(&r, v.len(), at);
     super::vector_slice(v, r.start, r.end)
 }
-pub fn vector_slice_from<T: Copy>(v: &Vector<T>, start: usize, at: &str) -> Vector<T> {
+pub fn vector_slice_from<T: Copy>(v: List<'_, T>, start: usize, at: &str) -> Vector<T> {
     vector_slice(v, Range { start, end: v.len() }, at)
 }
-/// The items of a part, with a header that makes them a Vector to read. The
-/// block isn't its own, so it isn't freed.
-pub(super) struct Part<'a, T>(std::mem::ManuallyDrop<Vector<T>>, std::marker::PhantomData<&'a T>);
-impl<T> std::ops::Deref for Part<'_, T> {
-    type Target = Vector<T>;
-    #[inline(always)]
-    fn deref(&self) -> &Vector<T> { &self.0 }
+#[inline(always)]
+pub fn vector_part<'a, T>(v: List<'a, T>, r: Range<usize>, at: &str) -> List<'a, T> {
+    is_inside(&r, v.0.len(), at);
+    // SAFETY: checked just now.
+    List(unsafe { v.0.get_unchecked(r.start..r.end) })
 }
 #[inline(always)]
-pub(super) fn vector_part<'a, T>(v: &'a Vector<T>, r: Range<usize>, at: &str) -> Part<'a, T> {
-    is_inside(&r, v.len(), at);
-    let mut part: Vector<T> = Vector::default();
-    // SAFETY: the items from `start` on are in the block of `v`. A `&mut` part changes them,
-    // so this doesn't go through a `&[T]`.
-    part.f_block.f_start = unsafe { v.f_block.f_start.add(r.start) };
-    (part.f_block.f_size, part.f_count) = (r.end - r.start, r.end - r.start);
-    Part(std::mem::ManuallyDrop::new(part), std::marker::PhantomData)
+pub fn vector_part_from<'a, T>(v: List<'a, T>, start: usize, at: &str) -> List<'a, T> {
+    vector_part(v, Range { start, end: v.0.len() }, at)
 }
-#[inline(always)]
-pub(super) fn vector_part_from<'a, T>(v: &'a Vector<T>, start: usize, at: &str) -> Part<'a, T> {
-    vector_part(v, Range { start, end: v.len() }, at)
-}
-/// The same for items with borrows in them. It has the header itself, so a
-/// `let` of a borrow of it keeps that.
-pub(super) struct BorrowsPart<'a, T, E>(Part<'a, T>, std::marker::PhantomData<E>);
-#[inline(always)]
-pub(super) fn borrows_part<'a, T, E>(part: Part<'a, T>) -> BorrowsPart<'a, T, E> { BorrowsPart(part, std::marker::PhantomData) }
-impl<T, E> std::ops::Deref for BorrowsPart<'_, T, E> {
-    type Target = Borrows<T, E>;
-    #[inline(always)]
-    fn deref(&self) -> &Borrows<T, E> { lent_borrows(&self.0) }
-}
-/// The compiler only writes this where what comes out can't have the borrow
-/// of the header in it, by its type.
-#[inline(always)]
-pub(super) fn lend<'a, T>(part: &Part<'a, T>) -> &'a Vector<T> {
-    // SAFETY: the header lasts longer than the call it is an argument of.
-    unsafe { &*std::ptr::from_ref::<Vector<T>>(part) }
-}
-pub fn vector_append<T: Copy>(v: &mut Vector<T>, from: &Vector<T>, start: usize, end: usize, at: &str) {
+pub fn vector_append<T: Copy>(v: &mut Vector<T>, from: List<'_, T>, start: usize, end: usize, at: &str) {
     let items = from.get(start..end).unwrap_or_else(|| trap("these items aren't in the Vector", at));
     super::vector_append(v, items.as_ptr().cast_mut(), items.len())
 }
@@ -1247,9 +1282,12 @@ pub fn steps_map<I: Iterator, U, F: FnMut(I::Item) -> U>(it: I, f: F) -> Mapped<
 pub fn steps_filter<I: Iterator, F: FnMut(&I::Item) -> bool>(it: I, f: F) -> Filter<I, F> { it.filter(f) }
 pub fn steps_filter_copied<I: Iterator<Item: Copy>, F: FnMut(I::Item) -> bool>(it: I, f: F) -> FilterCopied<I, F> { FilterCopied(it, f) }
 /// For the parts of a text, or copies of them.
-pub fn steps_filter_parts<T: std::borrow::Borrow<String>>(it: impl Iterator<Item = T>, mut f: impl FnMut(&String) -> bool) -> impl Iterator<Item = T> {
-    it.filter(move |part| f(<T as std::borrow::Borrow<String>>::borrow(part)))
+pub fn steps_filter_parts<T: PartOfText>(it: impl Iterator<Item = T>, mut f: impl FnMut(Str<'_>) -> bool) -> impl Iterator<Item = T> {
+    it.filter(move |part| f(part.text()))
 }
+pub trait PartOfText { fn text(&self) -> Str<'_>; }
+impl PartOfText for Str<'_> { fn text(&self) -> Str<'_> { *self } }
+impl PartOfText for String { fn text(&self) -> Str<'_> { Str(self) } }
 pub fn steps_enumerate<I: Iterator>(it: I) -> Enumerate<I> { it.enumerate() }
 pub fn steps_reversed<I: DoubleEndedIterator>(it: I) -> std::iter::Rev<I> { it.rev() }
 pub fn steps_take<I: Iterator>(it: I, n: usize) -> Take<I> { it.take(n) }
@@ -1372,11 +1410,11 @@ impl<A: Iterator, B: Iterator> Iterator for InTurn<A, B> {
 }
 /// All the steps run for every item, where `items_last` starts at the end.
 pub fn steps_last<T>(it: impl Iterator<Item = T>) -> Option<T> { it.last() }
-pub fn items_join<T: Show>(it: impl Iterator<Item = T>, sep: &String) -> String {
+pub fn items_join<T: Show>(it: impl Iterator<Item = T>, sep: Str<'_>) -> String {
     let mut s = String::new();
 
     for (i, x) in it.enumerate() {
-        if i > 0 { s.push_str(sep) }
+        if i > 0 { s.push_str(sep.0) }
         x.display(&mut s);
     }
 
@@ -1421,7 +1459,7 @@ pub fn items_fold<T, A>(it: impl Iterator<Item = T>, a: A, f: impl FnMut(A, T) -
 pub fn option_is_some<T>(x: &Option<T>) -> bool { x.is_some() }
 pub fn option_is_none<T>(x: &Option<T>) -> bool { x.is_none() }
 pub fn option_unwrap<T>(x: Option<T>, at: &str) -> T { x.unwrap_or_else(|| trap("called `unwrap` on None", at)) }
-pub fn option_expect<T>(x: Option<T>, m: &String, at: &str) -> T { x.unwrap_or_else(|| trap(m, at)) }
+pub fn option_expect<T>(x: Option<T>, m: Str<'_>, at: &str) -> T { x.unwrap_or_else(|| trap(m.0, at)) }
 pub fn option_unwrap_or<T>(x: Option<T>, d: T) -> T { x.unwrap_or(d) }
 pub fn option_unwrap_or_else<T>(x: Option<T>, f: impl FnOnce() -> T) -> T { x.unwrap_or_else(f) }
 pub fn option_map<T, U>(x: Option<T>, f: impl FnOnce(T) -> U) -> Option<U> { x.map(f) }
@@ -1434,7 +1472,7 @@ pub fn result_unwrap<T, E: Show>(x: Result<T, E>, at: &str) -> T {
         trap(&s, at)
     })
 }
-pub fn result_expect<T, E>(x: Result<T, E>, m: &String, at: &str) -> T { x.unwrap_or_else(|_| trap(m, at)) }
+pub fn result_expect<T, E>(x: Result<T, E>, m: Str<'_>, at: &str) -> T { x.unwrap_or_else(|_| trap(m.0, at)) }
 pub fn result_unwrap_or<T, E>(x: Result<T, E>, d: T) -> T { x.unwrap_or(d) }
 pub fn result_unwrap_or_else<T, E>(x: Result<T, E>, f: impl FnOnce(E) -> T) -> T { x.unwrap_or_else(f) }
 pub fn result_map<T, U, E>(x: Result<T, E>, f: impl FnOnce(T) -> U) -> Result<U, E> { x.map(f) }
@@ -1536,7 +1574,7 @@ impl<T> Show for *const T { fn debug(&self, out: &mut String) { out.push_str("*m
 pub fn default<T: Default>() -> T { T::default() }
 pub fn replace<T>(place: &mut T, new: T) -> T { std::mem::replace(place, new) }
 
-pub fn io_write_bytes(bytes: &Vector<u8>) { print_bytes(bytes) }
+pub fn io_write_bytes(bytes: List<'_, u8>) { print_bytes(bytes.0) }
 pub fn io_read_all() -> String {
     flush();
     std::io::read_to_string(std::io::stdin()).unwrap_or_else(|e| trap(&e.to_string(), "standard input")).into()
@@ -1622,7 +1660,7 @@ pub fn hash<K: Hash>(key: &K, seed: u64) -> u64 {
     h.0
 }
 /// The 8 bytes from `at` on, the first one in the lowest place.
-pub fn eight_bytes(bytes: &[u8], at: usize) -> u64 { u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap()) }
+pub fn eight_bytes(bytes: List<'_, u8>, at: usize) -> u64 { u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap()) }
 pub fn trailing_zeros(x: u64) -> u32 { x.trailing_zeros() }
 /// Fewer than eight bytes as a number. For so few, a call of `memcpy` takes longer than the
 /// rest of a hash.
@@ -1647,7 +1685,7 @@ fn same_bytes(a: &[u8], b: &[u8]) -> bool {
         _ if n != b.len() => false,
         0..8 => few_bytes(a) == few_bytes(b),
         8..=16 => {
-            let differs = |at| eight_bytes(a, at) ^ eight_bytes(b, at);
+            let differs = |at| eight_bytes(List(a), at) ^ eight_bytes(List(b), at);
             differs(0) | differs(n - 8) == 0
         }
         _ => a == b,

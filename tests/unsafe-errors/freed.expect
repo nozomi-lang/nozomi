@@ -1,2 +1,2 @@
 error[undefined-behaviour]: this uses memory that was already freed
---> freed.nz:10:5
+--> freed.nz:10:14

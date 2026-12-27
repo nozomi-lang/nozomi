@@ -15,7 +15,7 @@ pub struct Flags<const N: usize>(Mask<i8, N>);
 #[inline(always)]
 pub fn lanes_all<T: SimdElement, const N: usize>(x: T) -> Lanes<T, N> { Lanes(Simd::splat(x)) }
 #[inline(always)]
-pub fn lanes_load<T: SimdElement, const N: usize>(items: &[T], at: usize, place: &str) -> Lanes<T, N> {
+pub fn lanes_load<T: SimdElement, const N: usize>(items: List<'_, T>, at: usize, place: &str) -> Lanes<T, N> {
     match items.len().checked_sub(N) {
         // SAFETY: there are N items from here on.
         Some(last) if at <= last => Lanes(unsafe { items.as_ptr().add(at).cast::<Simd<T, N>>().read_unaligned() }),

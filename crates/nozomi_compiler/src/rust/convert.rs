@@ -407,7 +407,16 @@ impl Printer<'_> {
             let typed: Vec<String> = names.iter().zip(ps).map(|(n, t)| format!("{n}: {}", self.rust_ty(t))).collect();
             put!(self, "{}|{}| {{ let r = (", if moves { "move " } else { "" }, typed.join(", "));
             self.expr(x);
-            let args: Vec<String> = names.iter().zip(ps).map(|(n, t)| self.take(n, t)).collect();
+            let mut args: Vec<String> = names.iter().zip(ps).map(|(n, t)| self.take(n, t)).collect();
+
+            if let Ty::Fn(own, _) = x.ty.strip() {
+                for (arg, t) in args.iter_mut().zip(own) {
+                    if super::is_wide(t) {
+                        *arg = format!("nz::lend({arg})");
+                    }
+                }
+            }
+
             let ret = self.give("r", ret);
             return put!(self, ")({}); {ret} }}", args.join(", "));
         }
@@ -504,13 +513,13 @@ impl Printer<'_> {
             RustTy::Ref(_, t) if t.is_unboxed() => x.to_string(),
             RustTy::Ref(m, t) if t.is_object() => format!("&{}**{x}", if *m { "mut " } else { "" }),
             RustTy::Ref(false, t) => match &**t {
-                RustTy::Text(Text::Str) => format!("&**{x}"),
-                RustTy::Text(Text::Path) => format!("::std::path::Path::new(&**{x})"),
-                RustTy::Text(Text::OsStr) => format!("::std::ffi::OsStr::new(&**{x})"),
+                RustTy::Text(Text::Str) => format!("nz::lend({x}).0"),
+                RustTy::Text(Text::Path) => format!("::std::path::Path::new(nz::lend({x}).0)"),
+                RustTy::Text(Text::OsStr) => format!("::std::ffi::OsStr::new(nz::lend({x}).0)"),
                 RustTy::Slice(t) if self.is_same(t) && (!t.holds_borrow() || t.is_item_of(Some(from))) => {
-                    format!("&(*{x})[..]")
+                    format!("nz::lend({x}).0")
                 }
-                RustTy::Slice(t) => format!("&{x}.iter().map(|x| {}).{RUST_LIST}[..]", each(t)),
+                RustTy::Slice(t) => format!("&nz::lend({x}).0.iter().map(|x| {}).{RUST_LIST}[..]", each(t)),
                 t if self.is_same(t) && !t.holds_borrow() => x.to_string(),
                 t => format!("&{}", self.lend(x, t, from)),
             },
@@ -518,7 +527,7 @@ impl Printer<'_> {
                 RustTy::Slice(_) => format!("&mut (*{x})[..]"),
                 _ => x.to_string(),
             },
-            RustTy::Text(_) => self.give(&format!("{x}.clone()"), t),
+            RustTy::Text(_) => self.give(&format!("nz::lend({x}).own()"), t),
             RustTy::Set(_, t) => {
                 format!("{x}.f_items.iter().map(|(x, _)| {}).collect::<::std::collections::HashSet<_>>()", each(t))
             }
@@ -527,9 +536,11 @@ impl Printer<'_> {
                 part("k", 0, k),
                 part("v", 1, v)
             ),
-            RustTy::Vec(t) => format!("{x}.iter().map(|x| {}).{RUST_LIST}", each(t)),
-            RustTy::Iter(t) => format!("{x}.iter().map(|x| {})", each(t)),
-            RustTy::Array(t, n) => format!("nz::rust_array::<_, {n}>({x}.iter().map(|x| {}).{RUST_LIST})", each(t)),
+            RustTy::Vec(t) => format!("nz::lend({x}).0.iter().map(|x| {}).{RUST_LIST}", each(t)),
+            RustTy::Iter(t) => format!("nz::lend({x}).0.iter().map(|x| {})", each(t)),
+            RustTy::Array(t, n) => {
+                format!("nz::rust_array::<_, {n}>(nz::lend({x}).0.iter().map(|x| {}).{RUST_LIST})", each(t))
+            }
             RustTy::Option(t) => match &**t {
                 RustTy::Ref(false, own) if t.is_lent_as_copy(None) => {
                     format!("{x}.as_ref().map(|x| {}).as_ref()", each(own))
@@ -556,9 +567,9 @@ impl Printer<'_> {
         let RustTy::Ref(false, t) = t else { return None };
 
         match &**t {
-            RustTy::Text(Text::Str | Text::String) => Some(format!("nz::lend_text(&{x}[..])")),
+            RustTy::Text(Text::Str | Text::String) => Some(format!("nz::Str(&{x}[..])")),
             RustTy::Vec(t) | RustTy::Slice(t) | RustTy::Array(t, _) if matches!(**t, RustTy::Prim(_)) => {
-                Some(format!("nz::lend_list(&{x}[..])"))
+                Some(format!("nz::List(&{x}[..])"))
             }
             _ => None,
         }
@@ -570,7 +581,7 @@ impl Printer<'_> {
         }
 
         let start = self.out.len();
-        put!(self, "(&*");
+        put!(self, "(");
 
         match &e.kind {
             Kind::Rust(f, xs) => self.rust_call(f, xs, true, &e.span),
@@ -686,9 +697,12 @@ impl Printer<'_> {
                 let mut typed = String::new();
 
                 for (x, t) in names.iter().zip(ps) {
-                    let lent = if let RustTy::Ref(true, _) = t { "&mut " } else { "&" };
-                    let lent = if t.holds_borrow() { lent } else { "" };
-                    typed += &format!("{x}: {lent}{}, ", self.ty(&owned(t)));
+                    let lent = |of: Ty| match t {
+                        RustTy::Ref(true, _) => Ty::RefMut(Box::new(of)),
+                        _ if t.holds_borrow() => of.by_ref(),
+                        _ => of,
+                    };
+                    typed += &format!("{x}: {}, ", self.ty(&lent(owned(t))));
                 }
 
                 format!("{{ let mut f = {x}; move |{typed}| {{ {result} }} }}")
