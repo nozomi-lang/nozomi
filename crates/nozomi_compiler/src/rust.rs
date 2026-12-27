@@ -1703,17 +1703,7 @@ impl{args} nz::Show for {name}{args} {{
     /// `text.push_str "#{n}, "` writes the parts right into the text, unless one of them
     /// leaves the function halfway, or needs the text.
     fn push_parts(&mut self, name: &str, given: &[Expr], e: &Expr) -> bool {
-        let ("string_push_str", [Expr { kind: Kind::RefMut(text), .. }, Expr { kind: Kind::Ref(more), .. }]) =
-            (name, given)
-        else {
-            return false;
-        };
-        let Kind::Format(parts) = &more.kind else { return false };
-        let leaves = |p: &Part| matches!(p, Part::Hole(x, _) if !is_quiet(x) && may_leave(&mut x.clone()));
-
-        if !is_variable(text) || parts.iter().any(leaves) || self.copied.contains(&e.span) {
-            return false;
-        }
+        let Some(parts) = pushed_parts(name, given).filter(|_| !self.copied.contains(&e.span)) else { return false };
 
         let start = self.out.len();
         put!(self, "{{ let text: &mut String = ");
@@ -1726,16 +1716,11 @@ impl{args} nz::Show for {name}{args} {{
     }
     /// `xs.extend (ys.map f)` adds the items one by one, unless a step needs `xs`.
     fn extend_by_steps(&mut self, name: &str, given: &[Expr], e: &Expr) -> bool {
-        let ("vector_extend", [xs, Expr { kind: Kind::RefMut(more), .. }]) = (name, given) else { return false };
-        let Kind::Std("items.collect", steps) = &more.kind else { return false };
-
-        if self.copied.contains(&e.span) {
-            return false;
-        }
-
+        let steps = extended_by_steps(name, given).filter(|_| !self.copied.contains(&e.span));
+        let Some(steps) = steps else { return false };
         let start = self.out.len();
         put!(self, "nz::vector_extend(");
-        self.expr(xs);
+        self.expr(&given[0]);
         put!(self, ", ");
         self.list(steps);
         put!(self, ")");
@@ -3099,7 +3084,7 @@ fn is_text(t: &Ty) -> bool {
     matches!(t, Ty::Str) || matches!(t, Ty::Named(n, _) if n == crate::link::CORE_STRING)
 }
 /// Is it such a borrow?
-fn is_wide(t: &Ty) -> bool {
+pub(crate) fn is_wide(t: &Ty) -> bool {
     matches!(t, Ty::Ref(t) if lends_wide(t))
 }
 fn wide(lifetime: &str, of: &Ty, ty: &dyn Fn(&Ty) -> String) -> String {
@@ -3124,6 +3109,23 @@ fn bytes_of(place: &Expr) -> Option<&Expr> {
     }
 }
 /// Does this function take such a borrow?
+/// The parts of `text.push_str "#{n} items"`, when they can go into `text` one by one.
+pub(crate) fn pushed_parts<'e>(name: &str, given: &'e [Expr]) -> Option<&'e [Part]> {
+    let ("string_push_str", [Expr { kind: Kind::RefMut(text), .. }, Expr { kind: Kind::Ref(more), .. }]) =
+        (name, given)
+    else {
+        return None;
+    };
+    let Kind::Format(parts) = &more.kind else { return None };
+    let leaves = |p: &Part| matches!(p, Part::Hole(x, _) if !is_quiet(x) && may_leave(&mut x.clone()));
+    (is_variable(text) && !parts.iter().any(leaves)).then_some(parts)
+}
+/// The steps of `xs.extend (ys.map f)`, whose items can go into `xs` one by one.
+pub(crate) fn extended_by_steps<'e>(name: &str, given: &'e [Expr]) -> Option<&'e [Expr]> {
+    let ("vector_extend", [_, Expr { kind: Kind::RefMut(more), .. }]) = (name, given) else { return None };
+    let Kind::Std("items.collect", steps) = &more.kind else { return None };
+    Some(steps)
+}
 fn takes_wide(f: &Expr) -> bool {
     matches!(f.ty.strip(), Ty::Fn(ps, _) if ps.iter().any(is_wide))
 }

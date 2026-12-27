@@ -1,0 +1,211 @@
+//! `nozomi why alloc` says what a function gets memory for. Each function here also runs, and has
+//! to get memory exactly when there is something in that list.
+
+use nozomi_compiler::build::BuildError;
+use nozomi_compiler::disk::for_test;
+use nozomi_compiler::rust::print;
+use nozomi_compiler::toolchain::{find, Needs};
+use nozomi_compiler::why::{allocations, Why};
+use std::collections::HashSet;
+
+/// Counts how often the program gets memory, and prints that at its end.
+const COUNTING: &str = r#"
+struct Counting;
+static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+fn count() { COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
+unsafe impl std::alloc::GlobalAlloc for Counting {
+    unsafe fn alloc(&self, l: std::alloc::Layout) -> *mut u8 { count(); unsafe { std::alloc::System.alloc(l) } }
+    unsafe fn dealloc(&self, p: *mut u8, l: std::alloc::Layout) { unsafe { std::alloc::System.dealloc(p, l) } }
+    unsafe fn realloc(&self, p: *mut u8, l: std::alloc::Layout, n: usize) -> *mut u8 {
+        count();
+        unsafe { std::alloc::System.realloc(p, l, n) }
+    }
+}
+#[global_allocator]
+static COUNTING: Counting = Counting;
+extern "C" fn show_count() { eprintln!("{}", COUNT.load(std::sync::atomic::Ordering::Relaxed)) }
+unsafe extern "C" { fn atexit(f: extern "C" fn()) -> i32; }
+"#;
+
+/// What the functions below use.
+const SHARED: &str = "use Nozomi.Set
+
+struct Tree
+  size: usize
+  left: Tree?
+
+struct Bag
+  names: Vector<String>
+
+impl Bag
+  let count &self = self.names.len
+  let copied &self = self.names.clone
+
+trait Shape
+  val name : &self -> String
+  val sides : &self -> usize
+
+struct Square
+  size: usize
+
+impl Shape for Square
+  let name &self = \"square #{self.size}\"
+  let sides &self = 4
+
+struct Rule
+  test: usize -> bool
+
+impl Rule
+  let passes &self (n: usize) : usize = if (self.test) n then 1 else 0
+
+struct Countdown
+  left: usize
+
+impl Iterator for Countdown
+  type Item = usize
+  let next &mut self =
+    return None if self.left == 0
+    self.left -= 1
+    Some self.left
+
+const NAMES: Vector<&String> = [\"a\", \"b\"]
+
+let counted (left: usize) =
+  let mut sum: usize = 0
+  for x in Countdown { left }
+    sum += x
+  sum
+
+let labels (n: usize) : Vector<String> = Vector.filled n \"label\"
+let by_label (n: usize) = (labels n).len
+let plus (f: usize -> usize) (n: usize) = f n
+let name_of (shape: &dyn Shape) = shape.name.len
+let sides_of (shape: &dyn Shape) = shape.sides
+";
+
+/// Bodies of functions that get memory: `n` is 100, `text` is a text and `xs` and `names` are lists.
+const GETS: &[&str] = &[
+    "[n, n + 1].len",
+    "\"#{n} items\".len",
+    "text.upper.len",
+    "text.clone.len",
+    "text.repeat 3 |> .len",
+    "text.replace \"a\" \"b\" |> .len",
+    "names.clone.len",
+    "names.join \", \" |> .len",
+    "xs.sorted.len",
+    "\n  let other = xs.reversed\n  other.len + other[0]",
+    "\n  let more = xs.iter.map (_ + 1) |> .collect\n  more.len + more[0]",
+    "\n  let mut more = xs[0..2].clone\n  more.extend (xs.iter.map (_ + n))\n  more.len",
+    "\n  let mut tree = Tree { size: n, left: None }\n  tree = Tree { size: 1, left: Some tree }\n  tree.size",
+    "\n  print \"#{n}\"\n  n",
+    "\n  let mut seen: Set<usize> = Set.new\n  _ = seen.insert n\n  seen.len",
+    "(Rule { test: fun x -> x > n }).passes n",
+    "if NAMES[n % 2] == \"a\" then 1 else 0",
+    "text.split \" \" |> .collect |> .sorted |> .len",
+    "\n  let mut all = \"\"\n  all.push_str (if n > 5 then \"#{n}\" else \"few\")\n  all.len",
+    "xs[1..3].clone.len",
+    "(Vector.filled n true).len",
+    "(Vector.filled (n * 50) (n - n)).len",
+    "by_label n",
+    "plus (fun n -> (labels n).len) n",
+    "(Bag { names: labels n }).count",
+    "name_of (dyn &Square { size: n })",
+    "(Tree { size: n, left: None }).size",
+    "\n  let mut all: Vector<usize> = []\n  for i in 0..n\n    all.push i\n  all.len",
+    "\n  let mut all = \"\"\n  for i in 0..n\n    all.push_str \"#{i},\"\n  all.len",
+    "\n  let mut ages: Map<usize, usize> = Map.new\n  _ = ages.insert n 1\n  ages.len",
+    "\n  let bag = Bag { names: [] }\n  let copy = bag.copied\n  copy.len + (labels copy.len).len + [n].len",
+    "\n  let empty: Vector<usize> = Vector.with_capacity n\n  empty.len",
+];
+
+/// And of functions that get none.
+const GETS_NONE: &[&str] = &[
+    "n * 2",
+    "text.len",
+    "\"abc\".len",
+    "text.trim.len",
+    "if text.starts_with \"a\" then 1 else 0",
+    "xs[1..3].len",
+    "xs.sum",
+    "xs.iter.map (_ * 2) |> .max |> .unwrap_or 0",
+    "if xs.contains 3 then 1 else 0",
+    "names[0].len",
+    "names.iter.filter (_.len > 3) |> .count",
+    "plus (fun n -> n + 1) n",
+    "\n  let mut sum = 0\n  for part in text.split \" \"\n    sum += part.len\n  sum",
+    "\n  let mut sum = 0\n  for (i, x) in xs.iter.enumerate\n    sum += i * x\n  sum",
+    "counted n",
+    "\n  let double = fun (x: usize) -> x * 2\n  double n",
+    "sides_of (dyn &Square { size: n })",
+    "(Square { size: n }).sides",
+    "\n  let mut sum = 0\n  for x in [n, 2, 3]\n    sum += x\n  sum",
+    "\n  let mut sum = 0\n  for word in text.words\n    sum += word.len\n  sum",
+    "\n  let mut all: Vector<usize> = []\n  all.pop.unwrap_or n",
+    "\n  let empty: Vector<usize> = Vector.new\n  empty.len",
+    "\n  let empty: Map<usize, usize> = Map.new\n  empty.len",
+    "\n  let empty: Set<usize> = Set.new\n  empty.len",
+];
+
+fn show(e: BuildError) -> String {
+    match e {
+        BuildError::Program(errors, sources) => {
+            errors.iter().map(|e| nozomi_compiler::report::message(&sources, e, "error")).collect()
+        }
+        BuildError::Tool(m) | BuildError::Elsewhere(m) => m,
+    }
+}
+
+/// One function for each body, and a `main` that calls one of them so many times.
+fn program(bodies: &[&str]) -> String {
+    let mut text = SHARED.to_string();
+    let mut arms = String::new();
+
+    for (i, body) in bodies.iter().enumerate() {
+        text.push_str(&format!(
+            "\nlet case{i} (n: usize) (text: &String) (xs: &Vector<usize>) (names: &Vector<String>) : usize = {body}\n"
+        ));
+        arms.push_str(&format!("      | {i} -> case{i} n &text &xs &names\n"));
+    }
+
+    text + &format!(
+        "\nlet main (which: usize) (times: usize) =\n  let n: usize = 100\n  let text = \"a few words here\"\n  let xs: Vector<usize> = [5, 3, 1, 4]\n  let names = labels 3\n  let mut sum: usize = 0\n  for _ in 0..times\n    sum += match which with\n{arms}      | _ -> 0\n  print sum\n"
+    )
+}
+
+#[test]
+fn a_function_gets_memory_when_it_says_so() {
+    let bodies: Vec<&str> = GETS.iter().chain(GETS_NONE).copied().collect();
+    let Why { functions, sources, program } =
+        allocations("cases.nz", &program(&bodies)).unwrap_or_else(|e| panic!("{}", show(e)));
+    let rust = print(&program, &sources, &HashSet::new()).source;
+    let rust = rust.replacen("fn main() {", "fn main() {\n    unsafe { atexit(show_count) };", 1) + COUNTING;
+    let work = for_test("why-alloc");
+    std::fs::write(work.join("main.rs"), rust).unwrap();
+    let mut rustc = find(Needs::Rustc).unwrap().rustc();
+    rustc.args(["--edition=2024", "-Cpanic=abort", "-Cdebug-assertions=on", "-o"]).arg(work.join("program"));
+    let built = rustc.arg(work.join("main.rs")).output().unwrap();
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+
+    let count = |which: usize, times: usize| {
+        let mut run = std::process::Command::new(work.join("program"));
+        let out = run.args([which.to_string(), times.to_string()]).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        text.parse::<usize>().unwrap_or_else(|_| panic!("case {which}: {text}"))
+    };
+    let mut wrong = Vec::new();
+
+    for (i, body) in bodies.iter().enumerate() {
+        let f = functions.iter().find(|f| f.name == format!("case{i}")).unwrap();
+        let said: Vec<String> = f.found.iter().map(|f| format!("{}: {}", f.what, f.why)).collect();
+        let gets = count(i, 30) > count(i, 10);
+
+        if gets != (i < GETS.len()) {
+            wrong.push(format!("the test is wrong: {body} gets memory: {gets}"));
+        } else if gets == said.is_empty() {
+            wrong.push(format!("{body} gets memory: {gets}, and says {said:?}"));
+        }
+    }
+
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

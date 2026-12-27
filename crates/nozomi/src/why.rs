@@ -1,16 +1,28 @@
 //! `nozomi why [function] [file.nz]`: the overflow and index checks that a function keeps, and
-//! why (`nozomi_compiler::why`).
+//! why. `nozomi why alloc` shows what it gets memory for (`nozomi_compiler::why`).
 
 use crate::{project, read, refused, report, write_out};
 use nozomi_compiler::check::nearest;
 use nozomi_compiler::program::{main_file, same_file};
-use nozomi_compiler::why::{checks, Function, Why};
+use nozomi_compiler::why::{allocations, checks, Function, Why};
 use std::path::Path;
 use std::process::ExitCode;
 
+#[derive(Clone, Copy, PartialEq)]
+enum About {
+    Checks,
+    Memory,
+}
+
 pub fn command(args: &[String]) -> ExitCode {
+    let (about, args) = match args {
+        [first, rest @ ..] if first == "alloc" => (About::Memory, rest),
+        _ => (About::Checks, args),
+    };
+    let command = if about == About::Memory { "nozomi why alloc" } else { "nozomi why" };
+
     if let Some(flag) = args.iter().find(|a| a.starts_with('-')) {
-        return refused(&format!("`nozomi why` has no `{flag}`"));
+        return refused(&format!("`{command}` has no `{flag}`"));
     }
 
     let (name, path) = match args {
@@ -35,7 +47,12 @@ pub fn command(args: &[String]) -> ExitCode {
         Err(failure) => return failure,
     };
 
-    let mut found = match checks(&path, &source) {
+    let found = match about {
+        About::Checks => checks(&path, &source),
+        About::Memory => allocations(&path, &source),
+    };
+
+    let mut found = match found {
         Ok(found) => found,
         Err(e) => return report::build_failed(e),
     };
@@ -47,7 +64,7 @@ pub fn command(args: &[String]) -> ExitCode {
     }
 
     let Some(name) = name else {
-        write_out(&overview(&found, &path));
+        write_out(&overview(&found, &path, about, command));
         return ExitCode::SUCCESS;
     };
 
@@ -58,25 +75,34 @@ pub fn command(args: &[String]) -> ExitCode {
         let near = nearest(name, found.functions.iter().map(|f| f.name.as_str()));
         let help = match near {
             Some(near) => format!("did you mean `{near}`?"),
-            None => format!("`nozomi why {path}` shows which functions there are"),
+            None => format!("`{command} {path}` shows the ones with something to show"),
         };
         return refused(&format!("there is no function `{name}` in `{path}`\n  = help: {help}"));
     }
 
-    let all: Vec<String> = asked.into_iter().map(|f| shown(f, &found)).collect();
+    let all: Vec<String> = asked.into_iter().map(|f| shown(f, &found, about)).collect();
     write_out(&all.join("\n"));
     ExitCode::SUCCESS
 }
 
-/// The checks of one function, those in loops first.
-fn shown(f: &Function, found: &Why) -> String {
+/// What was found in one function, first what is in loops.
+fn shown(f: &Function, found: &Why, about: About) -> String {
     let (often, once): (Vec<_>, Vec<_>) = f.found.iter().partition(|c| c.in_loop);
-    let count = |n: usize| if n == 1 { "1 check".to_string() } else { format!("{n} checks") };
+    let count = |n: usize| match about {
+        About::Checks if n == 1 => "keeps 1 check".to_string(),
+        About::Checks => format!("keeps {n} checks"),
+        About::Memory if n == 1 => "can get memory in 1 place".to_string(),
+        About::Memory => format!("can get memory in {n} places"),
+    };
+    let nothing = match about {
+        About::Checks => "keeps no overflow or index checks",
+        About::Memory => "gets no memory",
+    };
     let mut text = match (often.len(), once.len()) {
-        (0, 0) => format!("`{}` keeps no overflow or index checks\n", f.name),
-        (0, all) => format!("`{}` keeps {}, and none in a loop\n", f.name, count(all)),
-        (all, 0) => format!("`{}` keeps {} in loops\n", f.name, count(all)),
-        (often, once) => format!("`{}` keeps {} in loops, and {once} outside of them\n", f.name, count(often)),
+        (0, 0) => format!("`{}` {nothing}\n", f.name),
+        (0, all) => format!("`{}` {}, and none in a loop\n", f.name, count(all)),
+        (all, 0) => format!("`{}` {} in loops\n", f.name, count(all)),
+        (often, once) => format!("`{}` {} in loops, and {once} outside of them\n", f.name, count(often)),
     };
 
     for (list, title) in [(&often, ""), (&once, "Outside of loops:\n")] {
@@ -92,8 +118,8 @@ fn shown(f: &Function, found: &Why) -> String {
     text
 }
 
-/// How many checks each function keeps, those with the most in loops first.
-fn overview(found: &Why, path: &str) -> String {
+/// How much was found in each function, those with the most in loops first.
+fn overview(found: &Why, path: &str, about: About, command: &str) -> String {
     let count = |f: &Function| {
         let often = f.found.iter().filter(|c| c.in_loop).count();
         (often, f.found.len() - often)
@@ -103,15 +129,22 @@ fn overview(found: &Why, path: &str) -> String {
     rows.sort_by_key(|r| (std::cmp::Reverse(r.0), std::cmp::Reverse(r.1)));
 
     let Some((_, _, most)) = rows.first() else {
-        return format!("no function in `{path}` keeps an overflow or index check\n");
+        return match about {
+            About::Checks => format!("no function in `{path}` keeps an overflow or index check\n"),
+            About::Memory => format!("no function in `{path}` gets memory\n"),
+        };
     };
 
+    let (title, end) = match about {
+        About::Checks => ("Overflow and index checks that stay", "and why they stay"),
+        About::Memory => ("Places that can get memory", "and what they need it for"),
+    };
     let width = rows.iter().map(|r| r.2.name.chars().count()).max().unwrap_or(0);
-    let mut text = "Overflow and index checks that stay:\n\n in loops  outside\n".to_string();
+    let mut text = format!("{title}:\n\n in loops  outside\n");
 
     for (often, once, f) in &rows {
         text.push_str(&format!("{often:>9}{once:>9}  {:<width$}  {}\n", f.name, found.sources.place(&f.at)));
     }
 
-    text + &format!("\n`nozomi why {} {path}` shows the ones in `{}`, and why they stay\n", most.name, most.name)
+    text + &format!("\n`{command} {} {path}` shows the ones in `{}`, {end}\n", most.name, most.name)
 }

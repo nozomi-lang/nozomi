@@ -330,14 +330,18 @@ pub fn has_here(p: &Program, t: &Ty, seen: &mut Vec<Ty>) -> bool {
 }
 /// Is a `part` in a value of this type, other than behind a reference?
 pub fn has_part(p: &Program, t: &Ty, part: &Ty, seen: &mut Vec<Ty>) -> bool {
-    t == part
+    has_any_part(p, t, &|t| t == part, seen)
+}
+/// Is there one that `is_part` is true for?
+pub fn has_any_part(p: &Program, t: &Ty, is_part: &dyn Fn(&Ty) -> bool, seen: &mut Vec<Ty>) -> bool {
+    is_part(t)
         || match t {
-            Ty::Vector(t) | Ty::Option(t) | Ty::Ptr(t, _) => has_part(p, t, part, seen),
-            Ty::Map(a, b) | Ty::Result(a, b) => has_part(p, a, part, seen) || has_part(p, b, part, seen),
-            Ty::Tuple(ts) => ts.iter().any(|t| has_part(p, t, part, seen)),
+            Ty::Vector(t) | Ty::Option(t) | Ty::Ptr(t, _) => has_any_part(p, t, is_part, seen),
+            Ty::Map(a, b) | Ty::Result(a, b) => has_any_part(p, a, is_part, seen) || has_any_part(p, b, is_part, seen),
+            Ty::Tuple(ts) => ts.iter().any(|t| has_any_part(p, t, is_part, seen)),
             Ty::Named(..) if !seen.contains(t) => {
                 seen.push(t.clone());
-                p.fields(t).iter().any(|f| has_part(p, &f.ty, part, seen))
+                p.fields(t).iter().any(|f| has_any_part(p, &f.ty, is_part, seen))
             }
             _ => false,
         }

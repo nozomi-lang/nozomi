@@ -3,6 +3,7 @@
 //! All of it is read from the program that the build prints as Rust, after `ranges.rs`. So this
 //! is what Nozomi leaves to `rustc`, which may still remove some of it.
 
+mod allocations;
 mod checks;
 
 use crate::ast::Span;
@@ -44,6 +45,13 @@ pub fn checks(path: &str, source: &str) -> Result<Why, BuildError> {
     let mut t = with_notes(path, source)?;
     let notes = t.program.notes.take().unwrap_or_default();
     Ok(in_functions(t, |f, sources, program| checks::find(f, notes.get(&f.name), sources, program)))
+}
+
+/// What the functions of that program get memory for.
+pub fn allocations(path: &str, source: &str) -> Result<Why, BuildError> {
+    let t = with_notes(path, source)?;
+    let all = allocations::Allocating::of(&t.program);
+    Ok(in_functions(t, |f, sources, program| allocations::find(f, &all, sources, program)))
 }
 
 fn in_functions(t: Translated, find: impl Fn(&core::Function, &Sources, &Program) -> Vec<Found>) -> Why {

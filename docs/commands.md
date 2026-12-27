@@ -22,6 +22,7 @@
 | `nozomi explain code` | Explains an error or a warning, such as `use-after-move`. `--last` takes the last one |
 | `nozomi guide` | Prints [the whole language](language.md) on one page, for an AI. There is a [skill](../skills/nozomi/SKILL.md) that uses it |
 | `nozomi why function file.nz` | Shows the overflow and index checks that stay in a function, and why. See [below](#which-checks-stay) |
+| `nozomi why alloc function file.nz` | Shows what a function gets memory for. See [below](#what-gets-memory) |
 | `nozomi types file.nz` | Shows the inferred types that can be named in the file |
 | `nozomi interface file.nz` | Shows a draft of a module's `.nzi`, with `_` where the code doesn't say the type |
 | `nozomi fmt file.nz` | Formats a file, and never changes what the program does. What only the types can say, such as an `&` that a call doesn't need, `nozomi check` finds and `nozomi fix` changes |
@@ -126,6 +127,39 @@ a loop that goes on while `low < high`, and `high` only gets smaller there. So a
 - `+%`, `-%` and `*%` wrap around instead of stopping the program, so they have no check.
 
 These are the checks that Nozomi leaves to `rustc`, which may still remove some of them.
+
+## What Gets Memory
+
+To ask for memory takes time, most of all in a loop. `nozomi why alloc` shows where a function
+does that, or calls something that can:
+
+```sh
+nozomi why alloc main benches/fannkuch.nz
+```
+
+```
+`main` can get memory in 2 places in loops, and 2 outside of them
+
+benches/fannkuch.nz:7:5: `order.push i`
+    it gets more memory when there is no room left
+benches/fannkuch.nz:21:21: `order.clone`
+    it makes a copy of a `Vector<usize>`, with all that is in it
+
+Outside of loops:
+benches/fannkuch.nz:9:19: `Vector.filled size 0`
+    it makes a new `Vector<usize>`
+…
+```
+
+- Here `order.clone` runs for each order of the cards. One list that is made before the loop,
+  and filled again in it, needs memory only once.
+- "Can" means that it depends on the values: `push` only gets memory when the list is full.
+- What a closure gets memory for is shown where the closure is written, and not where it is
+  called.
+- Nozomi can't look into Rust code, so a call of that is always shown.
+- Without a function, it shows how many such places each one has.
+
+As with the checks, this is what Nozomi leaves to `rustc`.
 
 ## A Small Program
 

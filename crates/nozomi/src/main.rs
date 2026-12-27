@@ -62,7 +62,8 @@
 //! (`fix.rs`), and `nozomi explain <code>` explains an error (`explain.rs`).
 //! `nozomi guide` teaches the language to an AI (`guide.rs`).
 //!
-//! `nozomi why [function] [file.nz]` — the overflow and index checks that stay (`why.rs`).
+//! `nozomi why [function] [file.nz]` — the overflow and index checks that stay, and
+//! `nozomi why alloc` — what a function gets memory for (`why.rs`).
 
 mod bench;
 mod explain;
@@ -132,6 +133,8 @@ nozomi guide                    the whole language, for an AI: a name, such as
 nozomi why <function> <file.nz> show the overflow and index checks that stay in
                                 a function, and why: without a function, how
                                 many there are in each
+nozomi why alloc <function> <file.nz>
+                                show what a function gets memory for
 nozomi types <file.nz>          show the file with every type written out
 nozomi interface <file.nz>      show a draft of its `.nzi`, with `_` for what
                                 the code doesn't say: --all, when it has one
