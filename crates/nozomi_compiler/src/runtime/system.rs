@@ -4,6 +4,7 @@
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
@@ -28,7 +29,16 @@ fn as_text(name: OsString) -> Answer<String> {
 // ---- files
 
 pub fn read(path: &str) -> Answer<String> {
-    about(path, fs::read_to_string(path))
+    text_of(path, about(path, fs::read(path))?)
+}
+/// What a file has, without a copy.
+fn text_of(path: &str, bytes: Vec<u8>) -> Answer<String> {
+    if !super::is_utf8(&bytes) {
+        return Err(format!("{path}: stream did not contain valid UTF-8"));
+    }
+
+    // SAFETY: it was checked right here.
+    Ok(unsafe { String::from_utf8_unchecked(bytes) })
 }
 pub fn write(path: &str, text: &str) -> Answer<()> {
     about(path, fs::write(path, text))
@@ -38,6 +48,89 @@ pub fn read_bytes(path: &str) -> Answer<Vec<u8>> {
 }
 pub fn write_bytes(path: &str, bytes: &[u8]) -> Answer<()> {
     about(path, fs::write(path, bytes))
+}
+
+/// An open file.
+pub struct Open {
+    file: fs::File,
+    path: String,
+    /// The start of a line that was read already, but not the end of it.
+    rest: Vec<u8>,
+}
+
+/// The least that a part of a file has room for.
+const PART: usize = 1 << 17;
+
+pub fn open(path: &str) -> Answer<Open> {
+    Ok(Open { file: about(path, fs::File::open(path))?, path: path.into(), rest: Vec::new() })
+}
+impl Open {
+    /// Puts the next lines into the memory of `text`, all of them whole.
+    pub fn read(&mut self, text: &mut String) -> Answer<()> {
+        let mut bytes = std::mem::take(text).into_bytes();
+        bytes.clear();
+        bytes.append(&mut self.rest);
+        bytes.reserve_exact(PART.saturating_sub(bytes.len()));
+
+        let end = loop {
+            if bytes.len() == bytes.capacity() {
+                bytes.reserve(bytes.len());
+            }
+
+            let start = bytes.len();
+            let count = self.fill(&mut bytes)?;
+
+            match bytes[start..].iter().rposition(|b| *b == b'\n') {
+                Some(at) => break start + at + 1,
+                None if count == 0 => break start,
+                None => {}
+            }
+        };
+
+        self.rest.extend_from_slice(&bytes[end..]);
+        bytes.truncate(end);
+        *text = text_of(&self.path, bytes)?;
+        Ok(())
+    }
+    /// Puts the next bytes into the memory of `bytes`.
+    pub fn read_bytes(&mut self, bytes: &mut Vec<u8>) -> Answer<()> {
+        bytes.clear();
+
+        if !self.rest.is_empty() {
+            bytes.append(&mut self.rest);
+            return Ok(());
+        }
+
+        bytes.reserve_exact(PART);
+        self.fill(bytes).map(|_| ())
+    }
+    /// Reads once, as much as `bytes` still has room for, and says how much it was. Rust's own
+    /// `read` would need zeros there first, for each small file again.
+    fn fill(&self, bytes: &mut Vec<u8>) -> Answer<usize> {
+        let room = bytes.spare_capacity_mut();
+
+        loop {
+            // SAFETY: the system writes no more than there is room for.
+            let count = unsafe { read_file(self.file.as_raw_fd(), room.as_mut_ptr().cast(), room.len().min(1 << 30)) };
+
+            if let Ok(count) = usize::try_from(count) {
+                // SAFETY: that many were written.
+                unsafe { bytes.set_len(bytes.len() + count) };
+                return Ok(count);
+            }
+
+            let why = io::Error::last_os_error();
+
+            if why.kind() != io::ErrorKind::Interrupted {
+                return about(&self.path, Err(why));
+            }
+        }
+    }
+}
+
+unsafe extern "C" {
+    #[link_name = "read"]
+    fn read_file(file: i32, to: *mut std::ffi::c_void, size: usize) -> isize;
 }
 
 const OTHER: u8 = 0;

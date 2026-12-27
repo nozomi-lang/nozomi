@@ -487,6 +487,35 @@ does a `(x: T)` that gets `&a`. A function that returns a borrow says so with
 - Ignoring a `Result`, or any other value, is an error. `_ = x` ignores it, as in
   `_ = seen.insert word` and `_ = ages.remove name`.
 
+## Large Files
+
+`Fs.read` gives a whole file. `Fs.open` reads one in parts, each into the same memory, so
+its size doesn't matter:
+
+```nozomi
+let main () =
+  try Fs.write "big.log" "start\nERROR disk\nstop\n"
+
+  let mut file = try Fs.open "big.log"
+  let mut part = ""
+
+  while true
+    break if (try file.read &mut part).is_empty
+
+    for line in part.lines
+      if line.contains "ERROR" then print line
+
+  try Fs.remove "big.log"
+```
+
+```text
+ERROR disk
+```
+
+A part always ends at the end of a line, and is empty after the last one. `file.read_bytes`
+fills a `Vector<u8>` with bytes, which may end anywhere. The file closes when it goes out of
+scope.
+
 ## Threads
 
 `par for` runs a loop on every core. The compiler refuses a data race.
@@ -936,7 +965,7 @@ value is marked with `!`, which isn't part of its name.
 | `Verify` | Needs `use Nozomi.Verify`. `Verify.check` tries every state of a model, and gives `Proved` with its `states`, or a `Problem`: [Every State of a Model](#every-state-of-a-model) |
 | `Time` | `secs n`, `millis n`, `micros n` and `nanos n` make a Duration (`as_secs`, `as_millis`, `as_micros`, `as_nanos`), with `+`, `-` and an order: `start.elapsed > secs 1 + millis 500`. `Time.now` gives an Instant (`elapsed`) for measuring, `Time.unix_secs` and `Time.unix_millis` the time since 1970 for logs, and `await Time.sleep d` waits |
 | `Io` | `Io.read_all`, `Io.read_line` (an Option) |
-| `Fs` | `read path`, `write path text`, `read_bytes path`, `write_bytes path bytes`, `read_dir path` (a sorted Vector of entries with `name`, `path`, `is_file`, `is_dir` and `is_link`), `mkdir_all path`, `remove path` (never a full folder), `rename from to`, `copy from to`: all give a Result. `exists path`, `is_file path` and `is_dir path` give a bool |
+| `Fs` | `read path`, `write path text`, `read_bytes path`, `write_bytes path bytes`, `open path` (a File, for `file.read text`! and `file.read_bytes bytes`! in parts, [below](#large-files)), `read_dir path` (a sorted Vector of entries with `name`, `path`, `is_file`, `is_dir` and `is_link`), `mkdir_all path`, `remove path` (never a full folder), `rename from to`, `copy from to`: all give a Result. `exists path`, `is_file path` and `is_dir path` give a bool |
 | `Path` | A path is a String. `join folder name`, `parent path`, `file_name path`, `stem path`, `extension path` (Options), `canonicalize path` (a Result) |
 | `Env` | `get name` (an Option), `vars` (a Map), `args`, `current_dir` and `set_current_dir path` (Results) |
 | `Process` | `try Process.read "git" ["log", "-1"]` is the text it prints, and an error if it fails. `Process.run` takes the same, and gives `code`, `is_ok`, `stdout` and `stderr`. Both can take `~dir:folder`, `~env:[("LANG", "C")]` and `~input:text`, in this order. There is no shell |

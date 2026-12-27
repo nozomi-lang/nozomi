@@ -5,6 +5,8 @@ use crate::builtins::as_int;
 use crate::eval::{err, Interp, R};
 use crate::system;
 use crate::value::Value;
+use std::cell::RefCell;
+use std::rc::Rc;
 
 pub fn system<'a>(it: &mut Interp<'a>, name: &str, args: &[Value<'a>], span: &Span) -> R<'a, Value<'a>> {
     let text = |i: usize| as_str(&args[i], span);
@@ -17,6 +19,23 @@ pub fn system<'a>(it: &mut Interp<'a>, name: &str, args: &[Value<'a>], span: &Sp
         "fs_write_bytes" => {
             let bytes = items(&args[1], span)?.iter().map(|b| Ok(as_int(b, span)? as u8)).collect::<R<Vec<u8>>>()?;
             result(system::write_bytes(&text(0)?, &bytes), done)
+        }
+        "fs_open" => result(system::open(&text(0)?), |file| Value::Opened(Rc::new(RefCell::new(file)))),
+        "fs_read_part" | "fs_read_byte_part" => {
+            let Value::Opened(file) = &args[0] else { return err(span, "expected an open file") };
+            let mut file = file.borrow_mut();
+            let Some(file) = file.downcast_mut::<system::Open>() else { return err(span, "expected an open file") };
+
+            match &args[1] {
+                Value::Str(text) => result(file.read(&mut text.borrow_mut()), done),
+                Value::List(list) => {
+                    let mut bytes = Vec::new();
+                    let read = file.read_bytes(&mut bytes);
+                    *list.borrow_mut() = bytes.into_iter().map(|b| Value::Int(b.into())).collect();
+                    result(read, done)
+                }
+                other => return err(span, format!("can't read into {}", other.type_name())),
+            }
         }
         "fs_kind" => Value::Int(system::kind(&text(0)?).into()),
         "fs_read_dir" => result(system::read_dir(&text(0)?), |entries| {

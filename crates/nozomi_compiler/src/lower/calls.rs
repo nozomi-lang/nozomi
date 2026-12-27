@@ -689,7 +689,7 @@ impl<'a> Lowerer<'a> {
                     pointer @ Ty::Ptr(..) => self.own_as(x, &pointer),
                     Ty::Bool | Ty::Int(_) => self.take(x),
                     future @ Ty::Future(_) => self.own_as(x, &future),
-                    _ if call == "net.read" => self.borrow_mut(x),
+                    _ if matches!(call, "net.read" | "fs.read_part" | "fs.read_byte_part") => self.borrow_mut(x),
                     _ => self.borrow(x),
                 };
                 std(Kind::Std(call, given.into_iter().map(as_needed).collect()))
@@ -1154,6 +1154,10 @@ fn runtime_call(name: &str) -> Option<&'static str> {
         "fs_write" => "fs.write",
         "fs_read_bytes" => "fs.read_bytes",
         "fs_write_bytes" => "fs.write_bytes",
+        "fs_open" => "fs.open",
+        "fs_read_part" => "fs.read_part",
+        "fs_read_byte_part" => "fs.read_byte_part",
+        "fs_close" => "fs.close",
         "fs_kind" => "fs.kind",
         "fs_read_dir" => "fs.read_dir",
         "fs_mkdir_all" => "fs.mkdir_all",

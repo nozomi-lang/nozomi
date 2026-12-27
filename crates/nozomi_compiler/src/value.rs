@@ -342,6 +342,8 @@ pub enum Value<'a> {
     Atomic(Rc<RefCell<Value<'a>>>),
     /// A raw pointer: some allocated slots, and which one. No slots is null.
     Ptr(Option<Slots<'a>>, usize),
+    /// An open file. It closes when no value has it any more.
+    Opened(Rc<RefCell<dyn std::any::Any>>),
     /// A SIMD type.
     Lanes(Rc<LanesVal<'a>>),
     Struct(Rc<Obj<'a>>),
@@ -571,7 +573,7 @@ impl<'a> Value<'a> {
             Value::Range(_) => "Range".into(),
             Value::Steps(_) => "Vector".into(),
             Value::Atomic(_) => "Atomic".into(),
-            Value::Ptr(..) => "raw pointer".into(),
+            Value::Ptr(..) | Value::Opened(_) => "raw pointer".into(),
             Value::Lanes(l) => l.ty.clone(),
             Value::Struct(o) => o.ty.name.clone(),
             Value::Variant(v) => match &v.ty {

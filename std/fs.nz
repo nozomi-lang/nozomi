@@ -3,6 +3,23 @@ let write path value = Intrinsics.fs_write path "#{value}"
 let read_bytes path = Intrinsics.fs_read_bytes path
 let write_bytes path bytes = Intrinsics.fs_write_bytes path bytes
 
+struct File
+  file: *mut u8
+
+impl Drop for File
+  let drop &mut self = Intrinsics.fs_close self.file
+
+let open path = Ok File { file: try Intrinsics.fs_open path }
+
+impl File
+  let read &mut self (text: &mut String) =
+    try Intrinsics.fs_read_part self.file &mut text
+    Ok &text
+
+  let read_bytes &mut self (bytes: &mut Vector<u8>) =
+    try Intrinsics.fs_read_byte_part self.file &mut bytes
+    Ok &bytes
+
 // The numbers that an intrinsic gives.
 const FILE: u8 = 1
 const FOLDER: u8 = 2

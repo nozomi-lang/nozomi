@@ -10,6 +10,22 @@ pub fn fs_read(path: &String) -> Result<String, Error> { known(system::read(path
 pub fn fs_write(path: &String, text: &String) -> Result<(), Error> { known(system::write(path, text), |x| x) }
 pub fn fs_read_bytes(path: &String) -> Result<Vector<u8>, Error> { known(system::read_bytes(path), vector_from) }
 pub fn fs_write_bytes(path: &String, bytes: &Vector<u8>) -> Result<(), Error> { known(system::write_bytes(path, bytes), |x| x) }
+pub fn fs_open(path: &String) -> Result<*mut u8, Error> { known(system::open(path), |file| Box::into_raw(Box::new(file)).cast()) }
+/// `std/fs.nz` has the only pointer to it, and closes it last.
+fn opened<'a>(file: *mut u8) -> &'a mut system::Open { unsafe { &mut *file.cast() } }
+pub fn fs_read_part(file: *mut u8, text: &mut String) -> Result<(), Error> {
+    let mut part = rust_text(std::mem::take(text));
+    let done = opened(file).read(&mut part);
+    *text = part.into();
+    known(done, |x| x)
+}
+pub fn fs_read_byte_part(file: *mut u8, bytes: &mut Vector<u8>) -> Result<(), Error> {
+    let mut part = rust_vec(std::mem::take(bytes));
+    let done = opened(file).read_bytes(&mut part);
+    *bytes = vector_from(part);
+    known(done, |x| x)
+}
+pub fn fs_close(file: *mut u8) { drop(unsafe { Box::<system::Open>::from_raw(file.cast()) }) }
 pub fn fs_kind(path: &String) -> u8 { system::kind(path) }
 pub fn fs_read_dir(path: &String) -> Result<Vector<(String, u8)>, Error> {
     known(system::read_dir(path), |all| all.into_iter().map(|(name, kind)| (name.into(), kind)).collect())

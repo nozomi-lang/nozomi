@@ -13,6 +13,32 @@ val read_bytes : &String -> Result<Vector<u8>, Io.Error>
 /// Like `write`, for bytes as they are.
 val write_bytes : &String -> &Vector<u8> -> Result<(), Io.Error>
 
+/// Opens a file to read it in parts, so that a large one never has to fit into
+/// memory:
+///
+/// ```nozomi
+/// let mut file = try Fs.open "big.log"
+/// let mut part = ""
+///
+/// while true
+///   break if (try file.read &mut part).is_empty
+///   for line in part.lines
+///     if line.contains "ERROR" then print line
+/// ```
+val open : &String -> Result<File, Io.Error>
+
+/// An open file. It closes when it goes out of scope.
+struct File
+
+impl File
+  /// The next lines, always whole, as many as fit into `text`. It is empty at the end
+  /// of the file. The old contents of `text` are gone, and its capacity is the most that
+  /// one `read` gives, but at least 128 KiB. Only for a longer line it grows. It is an
+  /// error if the lines aren't UTF-8.
+  val read : &mut self -> &mut String -> Result<&String, Io.Error>
+  /// The same for bytes as they are, which may end anywhere.
+  val read_bytes : &mut self -> &mut Vector<u8> -> Result<&Vector<u8>, Io.Error>
+
 /// Is there anything? It is `false` too if the system doesn't let this program
 /// look, and for a link to something that is gone.
 val exists : &String -> bool

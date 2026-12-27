@@ -44,6 +44,7 @@ const LOCKS: &str = include_str!("runtime/locks.rs");
 const SMALL_BLOCKS: &str = include_str!("runtime/small_blocks.rs");
 const SORT_GROUPS: &str = include_str!("runtime/sort_groups.rs");
 const CALLS: &str = include_str!("runtime/calls.rs");
+const UTF8: &str = include_str!("runtime/utf8.rs");
 const TUPLES: &str = include_str!("runtime/tuples.rs");
 /// Not for debug builds, whose tools must see every block.
 const MEMORY: &str =
@@ -356,6 +357,7 @@ impl<'a> Printer<'a> {
         let has_tasks = self.out.contains("nz::run(") || !self.async_calls.is_empty() || self.out.contains("nz::Fut<");
         self.out.push_str(RUNTIME);
         self.out.push_str(SORT_GROUPS);
+        self.out.push_str(UTF8);
         put!(self, "mod arguments {{\n{ARGUMENTS}}}\nmod decimals {{\n{DECIMALS}}}\n");
         parts.iter().for_each(|part| self.out.push_str(part));
 

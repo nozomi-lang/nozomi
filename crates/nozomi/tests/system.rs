@@ -187,6 +187,96 @@ fn errors_name_the_path() {
     }
 }
 
+/// One file with short lines, one with a line that is longer than a part and no line
+/// break at its end, and what can go wrong.
+const PARTS: &str = r##"
+let count_lines (path: &String) : Result<(usize, usize, usize), Io.Error> =
+  let mut file = try Fs.open path
+  let mut part = ""
+  let (mut parts, mut lines, mut size) = (0, 0, 0)
+
+  while true
+    let text = try file.read &mut part
+    break if text.is_empty
+    parts += 1
+    size += text.len
+    assert text.ends_with "\n" || size == (try Fs.read path).len
+    for line in text.lines
+      assert line.starts_with "é" && line.ends_with "."
+      lines += 1
+
+  // It stays at the end.
+  assert (try file.read &mut part).is_empty
+  Ok (parts, lines, size)
+
+let main () =
+  let mut text = ""
+  let count: u32 = 20000
+  for i in 0..count
+    text.push_str "é#{i}.\n"
+  try Fs.write "short" text
+  let (parts, lines, size) = try count_lines "short"
+  print "#{parts > 1} #{lines} #{size == text.len}"
+
+  let long = "é".repeat 100000
+  try Fs.write "long" "é.\né#{long}.\né."
+  let (_, lines, size) = try count_lines "long"
+  print "#{lines} #{size}"
+
+  try Fs.write "empty" ""
+  print "#{try count_lines "empty":?}"
+
+  // The memory that was given is the most that one read gives.
+  let mut file = try Fs.open "short"
+  let mut part = "é".repeat 100000
+  print "#{(try file.read &mut part).len > 100000}"
+  let mut bytes: Vector<u8> = Vector.with_capacity 200000
+  let mut all = part.bytes.clone
+  while true
+    let more = try file.read_bytes &mut bytes
+    break if more.is_empty
+    all.extend more.clone
+  print "#{all == text.bytes}"
+
+  let start: Vector<u8> = [104, 105, 10, 255, 10]
+  try Fs.write_bytes "binary" start
+  let mut file = try Fs.open "binary"
+  if let Err why = file.read &mut part then print "read: #{why}"
+  print "#{part.is_empty}"
+  let mut file = try Fs.open "binary"
+  print "#{try file.read_bytes &mut bytes:?}"
+  if let Err why = Fs.open "gone" then print "open: #{why}"
+  let mut folder = try Fs.open "."
+  if let Err why = folder.read &mut part then print "a folder: #{why}"
+
+  // More files than may be open at once.
+  let count: u32 = 3000
+  for i in 0..count
+    let mut file = try Fs.open "short"
+    if i % 1000 == 0 then print ((try file.read &mut part).len > 100000)
+"##;
+
+#[test]
+fn a_file_in_parts() {
+    let shown = works("parts", PARTS, |_| {});
+    let expected = "\
+true 20000 true
+3 200011
+(0, 0, 0)
+true
+true
+read: binary: stream did not contain valid UTF-8
+true
+[104, 105, 10, 255, 10]
+open: gone: No such file or directory (os error 2)
+a folder: .: Is a directory (os error 21)
+true
+true
+true
+";
+    assert_eq!(shown, expected);
+}
+
 /// The second `try` has another kind of error than the first.
 #[test]
 fn main_passes_on_any_error() {

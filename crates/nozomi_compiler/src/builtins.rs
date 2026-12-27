@@ -197,7 +197,7 @@ pub fn debug(v: &Value) -> String {
         Value::Range(r) => format!("{}..{}", r.0, r.1),
         Value::Steps(_) => "a chain".into(),
         Value::Atomic(a) => format!("Atomic {}", debug(&a.borrow())),
-        Value::Ptr(..) => "*mut".into(),
+        Value::Ptr(..) | Value::Opened(_) => "*mut".into(),
         Value::Lanes(l) => format!("[{}]", l.items.iter().map(debug).collect::<Vec<_>>().join(", ")),
         Value::Lent(at) => debug(&at.get()),
         Value::Struct(o) => {
