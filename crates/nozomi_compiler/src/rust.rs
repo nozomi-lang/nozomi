@@ -2860,7 +2860,7 @@ impl{args} nz::Show for {name}{args} {{
             }
             "steps.filter" | "steps.take_while" | "steps.skip_while" | "items.find" | "items.position"
             | "items.partition" | "items.max_by" | "items.min_by" | "items.max_with" | "items.min_with"
-            | "vector.sort_by" | "vector.sort_with"
+            | "vector.sort_by"
                 if takes_wide(&xs[1]) =>
             {
                 let (before, after) = if n == "items.partition" { self.two_vectors(&e.ty) } else { Default::default() };
@@ -2869,6 +2869,20 @@ impl{args} nz::Show for {name}{args} {{
                 put!(self, ", nz::by_lend{}(", if n.ends_with("_with") { "_2" } else { "" });
                 self.expr(&xs[1]);
                 put!(self, ")){after}");
+            }
+            "vector.sort" | "vector.sort_with" => {
+                let has_borrows = matches!(xs[0].ty.strip(), Ty::Vector(t) if self.program.holds(t));
+                put!(self, "nz::{}(", n.replace('.', "_"));
+                self.expr(&xs[0]);
+
+                if let Some(order) = xs.get(1) {
+                    let (before, after) = if takes_wide(order) { ("nz::by_lend_2(", ")") } else { ("", "") };
+                    put!(self, ", {before}");
+                    self.expr(order);
+                    put!(self, "{after}");
+                }
+
+                put!(self, ", {has_borrows})");
             }
             "items.contains" if is_wide(&xs[1].ty) => {
                 put!(self, "match (");

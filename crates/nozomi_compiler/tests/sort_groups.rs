@@ -21,7 +21,7 @@ fn is_sorted_like_rust(texts: impl Iterator<Item = String>, in_groups: bool) {
     expected.sort_by(|a, b| a.0.cmp(&b.0));
     let before = items.clone();
 
-    assert_eq!(sort_in_groups(&mut items, |a, b| a.0.cmp(&b.0)), in_groups);
+    assert_eq!(sort_in_groups(&mut items, |a, b| a.0.cmp(&b.0), false), in_groups);
     assert!(items == if in_groups { expected } else { before });
 }
 
@@ -53,7 +53,19 @@ fn rust_sorts_the_rest() {
     is_sorted_like_rust(std::iter::empty(), false);
 
     let mut plain: Vec<u64> = numbers().take(MANY).collect();
-    assert!(!sort_in_groups(&mut plain, u64::cmp));
+    assert!(!sort_in_groups(&mut plain, u64::cmp, false));
+}
+
+#[test]
+fn borrowed_texts_are_sorted_in_groups_too() {
+    let texts: Vec<String> = numbers().map(|n| (n % 100_000).to_string()).take(MANY).collect();
+    let mut items: Vec<(&str, usize)> = texts.iter().map(|t| &**t).zip(0..).collect();
+    let mut expected = items.clone();
+    expected.sort_by_key(|item| item.0);
+
+    assert!(!sort_in_groups(&mut items, |a, b| a.0.cmp(b.0), false));
+    assert!(sort_in_groups(&mut items, |a, b| a.0.cmp(b.0), true));
+    assert!(items == expected);
 }
 
 /// Rust may refuse an order that contradicts itself, but no item gets lost.
@@ -63,7 +75,7 @@ fn a_wrong_order_loses_nothing() {
     let mut items: Vec<String> = numbers().map(|n| n.to_string()).take(MANY).collect();
     let mut before = items.clone();
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        sort_in_groups(&mut items, |_, _| random.next().cmp(&Some(1 << 63)))
+        sort_in_groups(&mut items, |_, _| random.next().cmp(&Some(1 << 63)), false)
     }));
     items.sort();
     before.sort();

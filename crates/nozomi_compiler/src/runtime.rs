@@ -1233,8 +1233,9 @@ fn grown(start: *mut u8, size: usize, count: usize, more: usize, at: &str) -> (*
     unsafe { std::ptr::copy_nonoverlapping(start, own, count) };
     (own, new)
 }
-pub fn vector_sort<T: Ord>(v: &mut Vector<T>) {
-    if !sort_in_groups(v, T::cmp) {
+/// `has_borrows` is about the items.
+pub fn vector_sort<T: Ord>(v: &mut Vector<T>, has_borrows: bool) {
+    if !sort_in_groups(v, T::cmp, has_borrows) {
         v.sort()
     }
 }
@@ -1245,9 +1246,9 @@ pub fn vector_sort_numbers<T: Ord + Copy>(v: &mut Vector<T>) {
     if falls < v.len() / 8 { v.sort() } else { v.sort_unstable() }
 }
 pub fn vector_sort_by<T, K: Ord>(v: &mut Vector<T>, key: impl FnMut(&T) -> K) { v.sort_by_cached_key(key) }
-pub fn vector_sort_with<T>(v: &mut Vector<T>, mut order: impl FnMut(&T, &T) -> i32) {
+pub fn vector_sort_with<T>(v: &mut Vector<T>, mut order: impl FnMut(&T, &T) -> i32, has_borrows: bool) {
     let mut order = |a: &T, b: &T| order(a, b).cmp(&0);
-    if !sort_in_groups(v, &mut order) {
+    if !sort_in_groups(v, &mut order, has_borrows) {
         v.sort_by(order)
     }
 }

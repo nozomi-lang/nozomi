@@ -1,5 +1,5 @@
 
-// ---- Sorting many items that have memory of their own
+// ---- Sorting many items that lead to other memory
 
 /// Comparing two texts reads memory that is far from the texts' own places in
 /// the Vector. With more of them than fit in the cache, a sort mostly waits for
@@ -7,14 +7,15 @@
 /// of the order, and then sorts each group. It keeps the order of equal items.
 ///
 /// Returns false, with nothing moved, if an ordinary sort is as fast.
-pub fn sort_in_groups<T>(items: &mut [T], mut order: impl FnMut(&T, &T) -> Ordering) -> bool {
+pub fn sort_in_groups<T>(items: &mut [T], mut order: impl FnMut(&T, &T) -> Ordering, has_borrows: bool) -> bool {
     // Miri would take hours for the real sizes.
     const FEWEST: usize = if cfg!(miri) { 64 } else { 350_000 };
     const GROUP: usize = if cfg!(miri) { 8 } else { 16_384 };
     /// For each group, to find where it starts.
     const SAMPLES: usize = 8;
 
-    if !std::mem::needs_drop::<T>() || items.len() < FEWEST {
+    let has_memory = has_borrows || std::mem::needs_drop::<T>();
+    if !has_memory || items.len() < FEWEST {
         return false;
     }
 
