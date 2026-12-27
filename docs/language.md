@@ -28,48 +28,61 @@ there. `nozomi types file.nz` shows every type that was inferred.
 ## A Whole Program
 
 ```fsharp
-/// Why an order can't be read.
+/// Why a line can't be read.
 enum Problem
-  | Empty
-  | BadPrice String
+  | NoPrice String
+  | BadPrice { name: String, price: String }
 
-struct Order deriving Clone, Debug
-  name: String
+impl Display for Problem
+  let fmt &self =
+    match self with
+      | .NoPrice name -> "#{name} has no price"
+      | .BadPrice { name, price } -> "#{name} can't cost #{price:?}"
+
+struct Item deriving Clone, Debug
   price: u32
+  count: u32
 
-impl Order
-  let parse (line: &String) : Result<Self, Problem> =
-    fail .Empty if line.trim.is_empty
-    let (name, price) = line.split_once "=" |> .unwrap_or (line, "0")
-    let Ok price = price.parse else fail .BadPrice price.clone
-    Ok Self { name: name.clone, price }
+impl Item
+  let parse (line: &String) : Result<(String, Self), Problem> =
+    let (name, price) = try line.split_once "=" else .NoPrice line.clone
+    let Ok price = price.parse else fail .BadPrice { name: name.clone, price: price.clone }
+    Ok (name.clone, Self { price, count: 1 })
 
-  let is_big &self = self.price > 100
-
-impl Display for Order
-  let fmt &self = "#{self.name} for #{self.price}"
+  let total &self = self.price * self.count
 
 let read_all text =
-  let mut orders = Vector.new
+  let mut items: Map<String, Item> = Map.new
   for line in text.lines
-    orders.push (try Order.parse line)
-  Ok orders
+    continue if line.trim.is_empty
+    let (name, item) = try Item.parse line
+    if let Some known = items.get_mut name then
+      known.count += 1
+    else
+      // `insert` gives the old value, and a value that nobody uses is an error.
+      _ = items.insert name item
+  Ok items
 
 let main () =
-  for text in ["tea=5\nlamp=250", "tea=x"]
+  for text in ["tea=5\nlamp=250\n\ntea=5", "tea=x", "tea"]
     match read_all text with
-      | Ok orders ->
-        for order in orders.filter .is_big
-          print order
-        print "#{orders.len} orders, #{orders.map .price |> .sum} in total"
-      | Err .Empty -> print "an empty line"
-      | Err (.BadPrice price) -> print "#{price:?} isn't a price"
+      | Ok items ->
+        let mut total: u32 = 0
+        for (name, item) in items
+          total += item.total
+          print "#{item.count} #{name}"
+        match items.get "lamp" with
+          | Some lamp when lamp.price > 100 -> print "a lamp for #{lamp.price}, and #{total} in total"
+          | _ -> print "no big lamp"
+      | Err problem -> print problem
 ```
 
 ```text
-lamp for 250
-2 orders, 255 in total
-"x" isn't a price
+2 tea
+1 lamp
+a lamp for 250, and 260 in total
+tea can't cost "x"
+tea has no price
 ```
 
 ## Functions and Calls
@@ -80,9 +93,11 @@ lamp for 250
   `f (g a) b`.
 - A function without arguments is `let greet () = …`, and is called by its name:
   `greet`. The same goes for methods: `xs.len`, `text.trim`.
-- Types can mostly be left out. Numbers have no suffix and no default type: if
-  nothing says which one it is, write `let n: u32 = 5`. Floats are `f64`. Numbers can
-  be `1_000`, `0xff`, `0o17`, `0b1010` or `1e-5`, and a character `'\u{41}'`.
+- Types can mostly be left out. Numbers have no suffix and no default type, so a
+  counter needs one: `let mut count: u32 = 0`. Floats are `f64`. A `len` and the place in
+  a list are a `usize`, and two types don't mix: write `u64.from n` if every `n` fits,
+  and else `usize.try_from n |> .unwrap`. A negative argument needs parentheses: `f (-4)`.
+  Numbers can be `1_000`, `0xff`, `0o17`, `0b1010` or `1e-5`, and a character `'\u{41}'`.
 - `~name` is a named argument, `~(name = 3)` has a default.
 
 ```fsharp
@@ -106,11 +121,14 @@ Hi, Ada!
 18
 ```
 
-After a call, use `|>` to go on with its result: `text.split "," |> .len`. In a
-chain over several lines, each line starts with its `.method`.
+After a call, use `|>` to go on with its result: `text.split "," |> .len`. It comes after
+every operator and after `try`, so these need parentheses: `(xs.get i |> .unwrap_or 0) + 1`
+and `try (text.parse |> .ok)`. In a chain over several lines, each line starts with its
+`.method`.
 
 Short ways to write a function: `.name` is `fun x -> x.name`, `_ * 2` is
-`fun x -> x * 2`, `(+)` adds, and `f >> g` is first `f`, then `g`.
+`fun x -> x * 2`, `(+)` adds, and `f >> g` is first `f`, then `g`. For a part of a tuple
+write `fun pair -> pair.1`.
 
 ```fsharp
 let main () =
@@ -165,7 +183,8 @@ Dear Ada,
 `if … then … else` gives a value. A line with `if` always has `then`, and one with
 `match` always has `with`, also when a block follows. Loops have no such word.
 `continue` goes on with the next round and `break` stops, and both can take an `if`
-behind them, like `return` and `fail`. Nothing else can.
+behind them, like `return` and `fail`. Nothing else can. An `if let` has one pattern and no
+`&&`. There is no `while let`: write `while true`, and `let Some x = f else break` in it.
 
 ```fsharp
 let first_even (numbers: &Vector<u32>) =
@@ -270,12 +289,47 @@ Field { side: 3.0, name: "north" } 15.0
   that the value is a `Shape`.
 - Patterns: `| 0 -> …`, `| n when n > 9 -> …`, `| "a" | "b" -> …`, `| (x, _) -> …`,
   `| Some (.Circle r) -> …`, `| _ -> …`. Every case must be covered, and an arm
-  that can't match is an error.
+  that can't match is an error. A pattern has no types and no ranges:
+  `let (name, n): (String, u32) = …`, and `| n when (1..=9).contains n -> …`.
+- What a type parameter must have stands where it is named first:
+  `impl<K, V: Eq> Pair<K, V>`.
 - `type Row = Vector<u32>` is another name for a type. `type UserId = distinct u64`
   is a type of its own, which can't be mixed up with an `OrderId`: make one with
   `UserId.from 5`, and `id.value` is the number in it.
 - `if let Some x = place then …` and `let Some x = place else return` take one
   case.
+
+A type can have itself in it, without a `Box`. To change what a pattern finds, match on
+`&mut`, also if the value is a `&mut` already. `&mut Option<Node>` borrows an Option, but
+`&mut Node?` is an Option with a borrow in it:
+
+```fsharp
+struct Node
+  value: i64
+  left: Node?
+  right: Node?
+
+let add (tree: &mut Option<Node>) (value: i64) =
+  match &mut tree with
+    | None -> tree = Some Node { value, left: None, right: None }
+    | Some node when value < node.value -> add &mut node.left value
+    | Some node -> add &mut node.right value
+
+let sum (tree: &Option<Node>) : i64 =
+  match tree with
+    | None -> 0
+    | Some node -> node.value + sum node.left + sum node.right
+
+let main () =
+  let mut tree = None
+  for n in [5, 2, 8, -1]
+    add (&mut tree) n
+  print (sum tree)
+```
+
+```text
+14
+```
 
 `for` loops over a type of your own that is an `Iterator`, or that has an
 `iter &self` which gives something to loop over:
@@ -368,9 +422,8 @@ differences:
   through all steps before the next one starts, and no Vector is made in between, also
   not in `ys.extend (xs.map f)`. When the answer is known, no more items are asked for.
   Only `sorted`, `top`, `group_by`, `tally`, `to_set` and `clone` collect all items of
-  the steps before them first, and so does `reversed` after a step. Right after
-  a Vector or a range, as in `for i in (0..n).reversed`, it starts at the end. A name for
-  a step, `let ys = xs.map f`, makes it a Vector.
+  the steps before them first, and so does `reversed` after a step. A name for a step,
+  `let ys = xs.map f`, makes it a Vector.
 - `for mut x in xs` changes the items of `xs`. A chain such as `xs.zip ys` gives copies of
   numbers, so there it is an error to change them: write `for i in 0..xs.len`.
 - A closure captures by borrow, and `move fun` takes what it uses.
@@ -415,21 +468,21 @@ let main () =
 ["be2", "not1", "or1", "to2"]
 ```
 
-`map[key] += 1` starts at 0, `map[key].push x` at an empty Vector, and
-`map[key] = x` puts something in. The key is worked out before `x`, and so is the index
-in `xs[i] = x`. Reading is `map.get key`, which gives an Option. To change what is there,
-write `if let Some p = map.get_mut key then p.score += 1`: it adds no key, and nothing
-else can use the map until the last use of `p`.
+`map[key] += 1` starts at 0, and `map[key].push x` at an empty Vector.
+`map[key.clone] = x` puts something in, and keeps the key. The key is worked out before
+`x`, and so is the index in `xs[i] = x`. Reading is `map.get key`, which gives an Option.
+To change what is there, write `if let Some p = map.get_mut key then p.score += 1`: it
+adds no key, and nothing else can use the map until the last use of `p`. For all of
+them, write `for mut (key, p) in map`.
 
 What a borrow holds can't be given away: `pairs.map fun p -> p.1.clone`, and
 `self.names.first.unwrap.clone`. An Option behind a borrow lends what is in it to `map`, as
-in `self.title.map .len`. `pair.clone` copies all parts of a tuple. A value that you
-go on using after passing it to something that takes it needs a `.clone` too.
+in `self.title.map .len`. A value that you go on using after passing it to something that
+takes it needs a `.clone` too.
 
 ### Parts
 
-What gives a part of a text or a Vector copies nothing. A written type doesn't change
-that: only `.clone` makes a copy.
+What gives a part of a text or a Vector copies nothing: only `.clone` makes a copy.
 
 | Lent | A copy |
 | --- | --- |
@@ -470,8 +523,7 @@ let main () =
 ```
 
 A part is right for as long as what it is a part of is there and stays the same. The
-compiler checks that, says where it goes wrong, and `nozomi fix` writes the `.clone` that is
-missing. These need one:
+compiler checks that, and `nozomi fix` writes a missing `.clone`. These need one:
 
 - `text = text.trim.clone`, as the old text is gone after it. `let text = text.trim` needs
   none.
@@ -483,10 +535,8 @@ missing. These need one:
 `let part = xs[2..5]` is an error, like `let name = names[0]`: write `&xs[2..5]` or
 `xs[2..5].clone`.
 
-The methods of a Vector lend its items in the same way, so `tasks.sorted` is a
-`Vector<&Task>`, and `tasks.max_by .hours` is a `&Task?`. What should last longer than
-`tasks`, or change on its own, is a copy, and `|> .map .clone` makes it. Where nothing needs
-the list any more, `move` gives the items away and copies nothing:
+The methods of a Vector lend its items in the same way: `tasks.max_by .hours` is a `&Task?`.
+Where nothing needs the list any more, `move` gives the items away and copies nothing:
 
 ```fsharp
 struct Task deriving Debug
@@ -525,8 +575,8 @@ cook
   step of a chain there is no list to lend from, so `chunks` gives lists of their own.
   `windows` has to copy there, as an item is in more than one window.
 
-There is one exception, for Maps: in `counts[word] += 1` and `groups[word].push x`, a key
-that is lent is copied if it is new.
+There is one exception: `counts[word] += 1` and `groups[word].push x` copy a key that is
+lent, if it is new.
 
 ### Taking a value out
 
@@ -591,12 +641,14 @@ a borrow says so with `: &T`, and `let mut found = []` needs its type written wh
 ## Errors
 
 - `try x` gives what is in an `Ok` or `Some`, or returns the `Err` or `None`.
-- `try x else error` returns `error` instead.
+- `try x else .Empty` returns this variant instead, and `try x else "no words"` an `Error`
+  with the text. An Option needs one of them in a function that gives a Result. If the
+  errors are a `String`, write `let Some x = words.first else fail "no words"`.
 - `fail error` returns `Err error`.
 - A `main` without a `val` line, and a script, can `try` errors of different types.
 - `.unwrap` and `.expect "why"` stop the program.
 - Ignoring a `Result`, or any other value, is an error. `_ = x` ignores it, as in
-  `_ = seen.insert word` and `_ = ages.remove name`.
+  `_ = seen.insert word`, `_ = ages.remove name` and `_ = xs.remove 0`.
 
 ## Large Files
 
@@ -653,9 +705,8 @@ let main () =
 1053761
 ```
 
-The rest is written when the file goes out of scope, but nobody hears of an error then, such
-as a full disk. So end with `file.flush`. `Fs.append path text` adds to a file at once, as a
-log needs it.
+End with `file.flush`: without it, nobody hears of an error such as a full disk.
+`Fs.append path text` adds to a file at once, as a log needs it.
 
 ## Threads
 
@@ -847,6 +898,35 @@ Some 3
 - Sockets, channels and futures stay on the thread that made them. The tasks around
   a `par for` go on when it has ended.
 
+## Several Numbers at Once
+
+`f32x8` is eight `f32`, and each operator works on all of them. There are such types for
+`i8` to `i64`, `u8` to `u64`, `f32` and `f64`, with 2 to 64 numbers in at most 64 bytes:
+
+```fsharp
+let dot (a: &Vector<f32>) (b: &Vector<f32>) : f32 =
+  let mut sums = f32x8.all 0.0
+  let whole = a.len / 8
+  for i in 0..whole
+    sums += f32x8.load a (i * 8) * f32x8.load b (i * 8)
+  let mut sum = sums.sum
+  for i in whole * 8..a.len
+    sum += a[i] * b[i]
+  sum
+
+let main () =
+  let xs = Vector.filled 10 1.5
+  print (dot xs xs)
+```
+
+```text
+22.5
+```
+
+`x.store (&mut xs) i` writes them back. `x.less y`, `x.greater y` and `x.equal y` give a
+mask such as `boolx8`, with `any`, `all`, `count` and `places`, and `mask.choose x y` takes
+each number from one of the two.
+
 ## Files, Modules and Crates
 
 A file is either a script, with statements at the top level, or it has a `main`.
@@ -948,11 +1028,8 @@ use Crate.Shapes.*
 ```
 
 A name that the file declares, or uses by itself, comes before one from a `*`. If
-two places have the name, the compiler asks which one you mean where you use it.
-This includes the language's own names. If `use Crate.Tools.*` brings a `drop`,
-write `use Crate.Tools.drop` for that one or `use Nozomi.drop` for the language's.
-Likewise, `use Nozomi.Result` keeps the ordinary `Result` when a Rust crate has
-one too.
+two places have the name, also when one is the language's own, say which one you mean:
+`use Crate.Tools.drop` or `use Nozomi.drop`.
 
 Everything in it is public, unless there is a `shapes.nzi` with the public
 types: `val double : u32 -> u32`, and `struct Square` to hide its fields.
@@ -962,7 +1039,7 @@ names the fields: `val note : &mut self { log } -> String -> ()`.
 
 `Set`, `Json`, `Math`, `Random`, `Time`, `Channel`, `Mutex`, `Net`, `Fs`, `Path`,
 `Env`, `Process` and `Io` need no `use`. `SortedMap`, `Deque`, `Heap`, `List`, `Pool`, `Texts`, `Block` and `Verify` do: `use Nozomi.Heap`. For a Rust
-crate, list it under `[rust]` in `package.toml`, and write `use Rust.regex.Regex`. Rust's own library
+crate, `nozomi add regex` writes it into `package.toml`, and `use Rust.regex.Regex` names it. Rust's own library
 is there without that, as in `use Rust.std.time.Instant`. A Rust type can have
 a number in it: `Matrix<f64, 2, 3>`. Call a function through the name that says the
 most, `Matrix3.identity`, or annotate the result, so that all of its type is known.
@@ -1088,14 +1165,10 @@ test passes.
 - **What "proved" means:** the rules hold in every state that this model can reach from
   its start. It is about the model, and not about the real program: what you left out of
   the model isn't checked.
-- The number of `states` shows that the model does something. If it is smaller than you
-  expect, some action can never happen.
+- If `states` is smaller than you expect, some action can never happen. Keep a model small:
+  two threads and three places in a queue find most mistakes.
 - A state in which no action is possible is a deadlock, and a problem too. Say where it is
   fine to stop: `~can_stop:(fun now -> now.is_done)`.
-- A model that never ends gives the error "not finished", and never "proved". The search
-  stops at 100,000 states, or earlier if they take a lot of memory, as when a list in them
-  only grows. `~limit:1_000_000` comes last and allows more.
-- Keep a model small: two threads and three places in a queue find most mistakes.
 
 `nozomi guide Verify` shows the rest, and
 [`examples/payments.nz`](../examples/payments.nz) is a longer one.
@@ -1105,12 +1178,13 @@ test passes.
 Arguments follow the name. `T?` is an `Option<T>`. Write `&mut Option<T>` to
 borrow an Option and `&mut T?` for an optional borrow. An optional function is
 `(A -> B)?`, and an optional future is `(async T)?`. A method that changes its
-value is marked with `!`, which isn't part of its name.
+value is marked with `!`, which isn't part of its name. Rust's other
+methods, such as `step_by`, aren't there: write a loop.
 
 | Type | What it has |
 | --- | --- |
 | `String` | `String.from_utf8 bytes` (an Option), `len` (bytes), `is_empty`, `trim`, `trim_start`, `trim_end`, `lower`, `upper`, `chars`, `bytes`, `words`, `lines`, `split sep`, `split_where f` (at the characters that pass), `split_once sep`, `contains s`, `find s` (a place), `get (0..place)`, `starts_with s`, `ends_with s`, `strip_prefix s`, `strip_suffix s`, `replace old new`, `repeat n`, `parse`, `push c`!, `push_str s`!, `clear`!. `String.with_capacity n` has memory for so many bytes. The `sep` or `s` that a method looks for can be a `char` too: `vowels.contains c`. A written one is a text, as in `text.split ","` |
-| `Vector<T>` | `len`, `is_empty`, `first`, `last`, `get i`, `xs[2..5]`, `xs[2..]`, `xs[..5]`, `contains x`, `push x`!, `pop`!, `insert i x`!, `remove i`!, `swap i j`!, `extend ys`!, `clear`!, `fill x`!, `truncate n`!, `split_off n`!, `retain f`!, `dedup`!, `sort`!, `sort_by key`!, `sort_with order`!, `reverse`!, `sorted`, `reversed`, `map f`, `filter f`, `filter_map f`, `flat_map f`, `fold start f`, `any f`, `all f`, `find f`, `position f`, `sum`, `min`, `max`, `min_by key`, `max_by key`, `min_with order`, `max_with order`, `top n`, `top_by n key`, `take n`, `skip n`, `take_while f`, `skip_while f`, `zip ys`, `enumerate`, `chunks n`, `windows n`, `partition f`, `group_by key`, `tally`, `to_set`, `join sep` |
+| `Vector<T>` | `Vector.filled 3 x` has `x` three times, `len`, `is_empty`, `first`, `last`, `get i`, `xs[2..5]`, `xs[2..]`, `xs[..5]`, `contains x`, `push x`!, `pop`!, `insert i x`!, `remove i`!, `swap i j`!, `extend ys`!, `clear`!, `fill x`!, `truncate n`!, `split_off n`!, `retain f`!, `dedup`!, `sort`!, `sort_by key`!, `sort_with order`!, `reverse`!, `sorted`, `reversed`, `map f`, `filter f`, `filter_map f`, `flat_map f`, `fold start f`, `any f`, `all f`, `find f`, `position f`, `sum`, `min`, `max`, `min_by key`, `max_by key`, `min_with order`, `max_with order`, `top n`, `top_by n key`, `take n`, `skip n`, `take_while f`, `skip_while f`, `zip ys`, `enumerate`, `chunks n`, `windows n`, `partition f`, `group_by key`, `tally`, `to_set`, `join sep` |
 | `Map<K, V>` | `len`, `is_empty`, `get k`, `get_mut k`! (an Option of the value, to change it), `contains_key k`, `insert k v`!, `remove k`!, `keys`, `values`, `to_vector`, `top n`, `retain f`!, `clear`!. It keeps the order in which things were added, and `==` ignores it |
 | `SortedMap<K, V>` | Needs `use Nozomi.SortedMap`. What a Map has up to `to_vector` and its `m[k]`, and `first`, `last`, `pop_first`!, `pop_last`!, `before k`, `after k`, `starting k`, `between k l`. It keeps its keys in order |
 | `Set<T>` | `from xs` (it takes the items, and `xs.to_set` lends them), `len`, `contains x`, `insert x`!, `remove x`!, `union s`, `intersection s`, `difference s`, `to_vector`, and `==` in any order |
@@ -1123,7 +1197,7 @@ value is marked with `!`, which isn't part of its name.
 | `List<T>` | Needs `use Nozomi.List`. A linked list: `from xs`, `len`, `is_empty`, `first`, `last`, `push_front x`!, `push_back x`!, `pop_front`!, `pop_back`!, `append list`!, and `cursor`! to change it in the middle (`nozomi guide List`). Prefer a Vector |
 | `Option<T>` | `is_some`, `is_none`, `unwrap`, `unwrap_or x`, `unwrap_or_else f`, `expect why`, `map f`, `and_then f`, `or other`, `ok_or error`, `take`! (leaves `None`) |
 | `Result<T, E>` | `is_ok`, `is_err`, `unwrap`, `unwrap_or x`, `unwrap_or_else f` (`f` gets the error), `expect why`, `map f`, `and_then f`, `map_err f`, `or other`, `ok` (an Option) |
-| Whole numbers | `abs`, `pow n`, `min n`, `max n`, `u32.from x` (always fits), `u8.try_from x` (a Result), `u8.truncate_from x`, `u32.MAX`, `+%` wraps around. For bits `count_ones`, `leading_zeros`, `trailing_zeros`, `rotate_left n`, `rotate_right n`. For bytes `to_le_bytes` and `to_be_bytes` (a `Vector<u8>`), and `u16.from_be_bytes bytes[0..2]` and `from_le_bytes`, which need as many as the type has |
+| Whole numbers | `abs`, `pow n`, `min n`, `max n`, `u32.from x` (always fits), `u8.try_from x` (a Result), `u8.truncate_from x`, `u32.MAX`. Too large a number stops the program: `+%` wraps around, and to find out, calculate with `i128.from x` and use `i64.try_from`. For bits `count_ones`, `leading_zeros`, `trailing_zeros`, `rotate_left n`, `rotate_right n`. For bytes `to_le_bytes` and `to_be_bytes` (a `Vector<u8>`), and `u16.from_be_bytes bytes[0..2]` and `from_le_bytes`, which need as many as the type has |
 | Floats | `sqrt`, `abs`, `floor`, `ceil`, `round`, `min x`, `max x`, `pow x`, `exp`, `ln`, `log2`, `log10`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `y.atan2 x`, `x.mul_add a b` (`x * a + b`, rounded once), `is_nan`, `is_infinite`, `is_finite`, `total_cmp x`, `f64.from n`, `f64.PI`, `f64.MAX`, `f64.MIN` and `f64.INFINITY`. They have no `Ord`: `xs.sort_with f64.total_cmp` |
 | `char` | `is_digit`, `is_alphabetic`, `is_alphanumeric`, `is_whitespace`, `is_uppercase`, `is_lowercase`, `to_digit`, `lower`, `upper` |
 | `Verify` | Needs `use Nozomi.Verify`. `Verify.check` tries every state of a model, and gives `Proved` with its `states`, or a `Problem`: [Every State of a Model](#every-state-of-a-model) |
@@ -1151,17 +1225,11 @@ value is marked with `!`, which isn't part of its name.
 | `vec![1, 2]`, `HashMap::new()` | `[1, 2]`, `Map.new` |
 | `Shape::Circle(r) => …` | `\| .Circle r -> …` |
 | `\|x\| x + 1` | `fun x -> x + 1` or `_ + 1` |
-| `next` to skip a round | `continue` |
 | a variable called `then`, `with`, `type` or `continue` | another name: these are words of the language |
 | `if x > 3 { … }`, `match x { … }` | `if x > 3 then`, `match x with`, and a block |
-| `while let Some x = f` | `while true`, and `let Some x = f else break` in it |
-| `total = 0 if late` | `if late then total = 0` |
-| `\| Some n if n > 9 -> …` | `\| Some n when n > 9 -> …` |
 | `5u32`, `x as u64` | `let n: u32 = 5`, `u64.from x` |
 | `&'a str`, `*x += 1` | `&String`, `x += 1` |
-| `let _ = f x` | `_ = f x` |
 | `let name &self` in a struct with a field `name` | another name: `cat.name` could be either |
-| `#[derive(Clone)]` | `struct Order deriving Clone` |
 | `let rec f x = …`, `let x = 1 in …` | `let f x = …`, and a new line |
 | `begin … end`, `x :: rest`, `fst p` | indentation, a loop, `p.0` |
 | `a & b`, `a \| b` on numbers | `a && b`, `a \|\| b` |
