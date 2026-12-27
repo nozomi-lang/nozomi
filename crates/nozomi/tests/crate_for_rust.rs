@@ -74,7 +74,7 @@ fn small(name: &str, interface: &str, code: &str) -> PathBuf {
 #[test]
 fn a_cargo_project_uses_it() {
     let folder = copy("tests/crate-for-rust", "project");
-    ["pricing", "greeting", "network", "system", "tables", "problems", "constants", "hidden", "traits"]
+    ["pricing", "greeting", "network", "system", "tables", "problems", "constants", "hidden", "traits", "generic"]
         .iter()
         .for_each(|name| make(&folder, name));
     let app = folder.join("app");
@@ -260,7 +260,24 @@ fn a_type_can_have_rust_derives() {
 
 /// The interface, the code, where the error is, and what it says.
 const REFUSED: &[(&str, &str, &str, &str)] = &[
-    ("val f<T> : &Vector<T> -> usize", "let f xs = xs.len", "a.nzi:1:1", "`f` can't be in a crate for Rust: it is generic"),
+    (
+        "val f<A, B> : A -> B -> A",
+        "let f a _ = a",
+        "a.nzi:1:1",
+        "`f` can't be in a crate for Rust: it has more than one type parameter",
+    ),
+    (
+        "struct Longest\n  n: u32\n\nval longest<T> : &Vector<T> -> usize",
+        "let longest xs = xs.len",
+        "a.nzi:4:1",
+        "`longest` can't be in a crate for Rust: Rust gets a trait `Longest` with it, and there is another `Longest`",
+    ),
+    (
+        "val total<T: Area> : &Vector<T> -> usize",
+        "trait Area\n  val area : &self -> u32\n\nlet total xs = xs.len",
+        "a.nzi:1:1",
+        "`total` can't be in a crate for Rust: no type here has Area",
+    ),
     ("struct Pair<T>\n  a: T", "", "a.nzi:1:1", "`Pair` can't be in a crate for Rust: it is generic"),
     ("trait Shape\n  val area : &self -> f64", "", "a.nzi:1:1", "`Shape` can't be in a crate for Rust: it is a trait"),
     (

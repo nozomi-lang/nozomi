@@ -1,0 +1,26 @@
+/// Functions that work with many types.
+
+struct Square deriving Copy, Eq
+  side: u32
+
+struct Field deriving Clone, Eq, Ord, Hash
+  width: u32
+  height: u32
+  name: String
+
+struct Ticket deriving Clone, Eq, Ord
+
+/// The largest one, if there is any.
+val largest<T: Ord> : &Vector<T> -> &T?
+val smaller<T: Ord> : T -> T -> T
+val has<T: Eq> : &Vector<T> -> &T -> bool
+val keep<T> : &Vector<T> -> (&T -> bool) -> Vector<&T>
+val each<T> : &Vector<T> -> &mut (&T -> ()) -> ()
+val counts<T: Eq + Hash> : Vector<T> -> Map<T, u32>
+val line<T: Display> : &Vector<T> -> String
+val turn<T> : &mut Vector<T> -> ()
+val try_all<T> : Vector<T> -> (T -> Result<T, String>) -> Result<Vector<T>, String>
+val total_area<T: Area> : &Vector<T> -> u32
+
+val ticket : u32 -> Ticket
+val number_of : &Ticket -> u32

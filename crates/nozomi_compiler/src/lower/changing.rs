@@ -555,7 +555,7 @@ impl Lowerer<'_> {
         let mut work: Vec<usize> = (0..p.fns.len()).collect();
 
         // Rust may give these a function that changes something.
-        for f in &p.listed {
+        for f in p.all_listed() {
             for (i, _) in f.params.iter().enumerate().filter(|(_, (_, t))| matches!(t, Ty::RefMut(_)) && is_fn(t)) {
                 let changes = Some(("things in Rust".to_string(), f.span.clone()));
                 let value = FnValue { changes, ..FnValue::default() };

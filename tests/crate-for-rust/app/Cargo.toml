@@ -19,5 +19,6 @@ system = { path = "../system" }
 tables = { path = "../tables" }
 problems = { path = "../problems" }
 constants = { path = "../constants" }
+generic = { path = "../generic" }
 hidden = { path = "../hidden" }
 traits = { path = "../traits" }

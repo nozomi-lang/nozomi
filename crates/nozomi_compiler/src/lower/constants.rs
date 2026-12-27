@@ -15,7 +15,7 @@ impl Lowerer<'_> {
         let x = self.take(x);
         let (core, ret) = (self.fresh_for(crate::link::short_name(name)), x.ty.clone());
         let constant = self.settled(&x, false);
-        let listed = ListedFn { core, params: vec![], ret, constant, span: span.clone() };
+        let listed = ListedFn { constant, ..ListedFn::new(core, vec![], ret, span) };
 
         if listed.constant.is_some() {
             return (listed, None);

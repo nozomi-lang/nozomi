@@ -131,7 +131,10 @@ pub fn print_crate<'a>(
 
         match e {
             Export::Type { name, .. } => w.shown_type(w.types[&Ty::Named(name.clone(), vec![])]),
-            Export::Fn { name, docs, number } => w.shown_fn(name, docs, &p.listed[*number]),
+            Export::Fn { name, docs, number } if p.listed[*number].instances.is_empty() => {
+                w.shown_fn(name, docs, &p.listed[*number]);
+            }
+            Export::Fn { name, docs, number } => w.shown_generic(name, docs, &p.listed[*number]),
             Export::Const { name, docs, number } => match &p.listed[*number] {
                 ListedFn { constant: Some(value), .. } => w.shown_const(name, docs, value),
                 f => w.shown_fn(&name.to_lowercase(), docs, f),
@@ -156,7 +159,14 @@ pub fn print_crate<'a>(
     for e in exports {
         match e {
             Export::Type { .. } => {}
-            Export::Fn { name, number, .. } => w.from_rust(name, &p.listed[*number]),
+            Export::Fn { name, number, .. } if p.listed[*number].instances.is_empty() => {
+                w.from_rust(name, &p.listed[*number]);
+            }
+            Export::Fn { name, number, .. } => {
+                for (t, f) in &p.listed[*number].instances {
+                    w.from_rust(&instance_name(name, t), f);
+                }
+            }
             Export::Const { name, number, .. } if p.listed[*number].constant.is_none() => {
                 w.from_rust(&name.to_lowercase(), &p.listed[*number]);
             }
@@ -220,7 +230,9 @@ impl Printer<'_> {
         let is_doc = |text: &str| text.starts_with("///");
         self.attributes_of(derives, "", "", is_doc);
         let own = OWN_TRAITS.iter().filter(|tr| !derives.is_hidden || **tr != "Debug");
-        let own = own.filter(|tr| !self.has_impl(n, tr) && self.has_trait(&t.ty, tr, &mut Vec::new())).map(|tr| tr.to_string());
+        let own = own
+            .filter(|tr| !self.has_impl(n, tr) && self.has_trait(&t.ty, tr, &mut Vec::new()))
+            .map(|tr| tr.to_string());
         let all: Vec<String> = own.chain(derives.paths.iter().map(|p| p[2..].to_string())).collect();
 
         if !all.is_empty() {
@@ -355,6 +367,7 @@ impl Printer<'_> {
             RustTy::Slice(t) => format!("[{}]", one(t)),
             RustTy::Ref(true, t) => format!("&mut {}", one(t)),
             RustTy::Ref(false, t) => format!("&{}", one(t)),
+            RustTy::Param(name) | RustTy::Core(Ty::Param(name)) => name.clone(),
             RustTy::Twin(Ty::Error) => "Error".into(),
             RustTy::Twin(Ty::Named(n, _)) => rust_word(crate::link::short_name(n)),
             RustTy::Named(n, args) if !args.is_empty() => {
@@ -424,24 +437,61 @@ impl Printer<'_> {
     }
     fn shown_fn(&mut self, name: &str, docs: &[String], f: &ListedFn) {
         docs.iter().for_each(|line| put!(self, "{line}\n"));
-        let params = self.params_from_rust(f);
-        let (names, types): (Vec<_>, Vec<_>) =
-            params.iter().map(|p| (p.name.as_str(), self.passed(&p.is, |t| self.shown_ty(t)))).unzip();
-        let typed: Vec<String> = names.iter().zip(types).map(|(n, t)| format!("{n}: {t}")).collect();
-        let ret = self.crates.inside(&without_borrows(&f.ret));
-        let ret = if ret == RustTy::Unit { String::new() } else { format!(" -> {}", self.shown_ty(&ret)) };
         let name = rust_word(name);
-        let line = format!("pub fn {name}({}){ret} {{", typed.join(", "));
+        let (names, typed, ret) = self.signature(f, |t| self.shown_ty(t));
+        self.shown_head(&format!("pub fn {name}"), &typed, &ret);
+        put!(self, "    nozomi::from_rust::{name}({})\n}}\n", names.join(", "));
+    }
+    /// The names of the parameters, those with their types, and `-> u32`.
+    fn signature(&self, f: &ListedFn, ty: impl Fn(&RustTy) -> String) -> (Vec<String>, Vec<String>, String) {
+        let params = self.params_from_rust(f);
+        let typed = params.iter().map(|p| format!("{}: {}", p.name, self.passed(&p.is, &ty))).collect();
+        let ret = self.crates.inside(&without_borrows(&f.ret));
+        let ret = if ret == RustTy::Unit { String::new() } else { format!(" -> {}", ty(&ret)) };
+        (params.into_iter().map(|p| p.name).collect(), typed, ret)
+    }
+    fn shown_head(&mut self, start: &str, typed: &[String], ret: &str) {
+        let line = format!("{start}({}){ret} {{", typed.join(", "));
 
         if line.len() <= WIDTH {
             put!(self, "{line}\n");
         } else {
-            put!(self, "pub fn {name}(\n");
+            put!(self, "{start}(\n");
             typed.iter().for_each(|p| put!(self, "    {p},\n"));
             put!(self, "){ret} {{\n");
         }
+    }
+    /// A function with a type parameter, and a trait that knows the instance for each type.
+    fn shown_generic(&mut self, name: &str, docs: &[String], f: &ListedFn) {
+        docs.iter().for_each(|line| put!(self, "{line}\n"));
+        let mut params = Vec::new();
+        f.params.iter().map(|p| &p.1).chain([&f.ret]).for_each(|t| t.params(&mut params));
+        let (bound, plain, name) = (crate::lower::trait_name(name), name, rust_word(name));
+        let (names, typed, ret) = self.signature(f, |t| self.shown_ty(t));
+        self.shown_head(&format!("pub fn {name}<{}: {bound}>", params[0]), &typed, &ret);
+        put!(self, "    {}::{name}({})\n}}\n", params[0], names.join(", "));
 
-        put!(self, "    nozomi::from_rust::{name}({})\n}}\n", names.join(", "));
+        let (_, typed, ret) = self.signature(f, |t| self.shown_ty(&with_self(t)));
+        let is_changing = |(_, t): &&(String, Ty)| matches!(t, Ty::RefMut(of) if matches!(**of, Ty::Fn(..)));
+        let own = typed.iter().zip(&f.params).map(|(p, of)| {
+            // A closure around a function that changes something calls it.
+            if is_changing(&of) {
+                format!("mut {p}")
+            } else {
+                p.clone()
+            }
+        });
+        let (own, typed) = (own.collect::<Vec<_>>().join(", "), typed.join(", "));
+        put!(self, "\n/// What [`{plain}`] works with.\npub trait {bound}: Sized {{\n");
+        put!(self, "    #[doc(hidden)]\n    fn {name}({typed}){ret};\n}}\n");
+
+        for (t, instance) in &f.instances {
+            let given = f.params.iter().zip(&instance.params).zip(&names);
+            let given: Vec<String> = given.map(|((any, own), name)| given_to(name, &any.1, &own.1)).collect();
+            let (ty, from) = (self.shown_ty(&self.crates.inside(t)), rust_word(&instance_name(plain, t)));
+            put!(self, "\nimpl {bound} for {ty} {{\n    fn {name}({own}){ret} {{\n");
+            put!(self, "        nozomi::from_rust::{from}({})\n    }}\n}}\n", given.join(", "));
+        }
     }
     fn shown_const(&mut self, name: &str, docs: &[String], value: &Expr) {
         docs.iter().for_each(|line| put!(self, "{line}\n"));
@@ -528,7 +578,7 @@ impl Printer<'_> {
         let is_it = |e: &RustTy| *e == RustTy::Twin(t.clone());
         let fails = |t: &Ty| self.crates.inside(t).any(&|t| matches!(t, RustTy::Result(_, e) if is_it(e)));
 
-        self.program.listed.iter().any(|f| {
+        self.program.all_listed().any(|f| {
             let given =
                 f.params.iter().filter_map(|(_, t)| if let Ty::Fn(_, ret) = t.strip() { Some(&**ret) } else { None });
             given.chain([&without_borrows(&f.ret)]).any(fails)
@@ -663,6 +713,44 @@ impl Printer<'_> {
             }
         };
         Param { name, is, made, given }
+    }
+}
+
+/// What `from_rust` calls the instance of a function for a type: `largest_for_u32`.
+fn instance_name(function: &str, t: &Ty) -> String {
+    match t {
+        Ty::Named(n, _) => format!("{function}_for_{}", crate::link::short_name(n)),
+        t => format!("{function}_for_{t}"),
+    }
+}
+
+/// The type in a trait, where `Self` is the type parameter.
+fn with_self(t: &RustTy) -> RustTy {
+    match t {
+        RustTy::Core(Ty::Param(_)) => RustTy::Param("Self".into()),
+        t => t.map(&mut with_self),
+    }
+}
+
+/// An argument of a generic function, as the instance for one type wants it: a small value
+/// itself where others are borrowed, and a `&str` for a `&String`.
+fn given_to(name: &str, any: &Ty, own: &Ty) -> String {
+    let is_small = |any: &Ty, own: &Ty| matches!(any, Ty::Ref(_)) && !matches!(own, Ty::Ref(_));
+
+    let (Ty::Fn(any, _), Ty::Fn(own, _)) = (any.strip(), own.strip()) else {
+        return if is_small(any, own) { format!("*{name}") } else { name.into() };
+    };
+    let names: Vec<String> = (0..own.len()).map(|i| format!("x{i}")).collect();
+    let given = any.iter().zip(own).zip(&names).map(|((any, own), x)| match (any, own) {
+        _ if is_small(any, own) => format!("&{x}"),
+        (Ty::Ref(any), Ty::Ref(own)) if **own == Ty::Str && **any != Ty::Str => format!("&{x}.to_string()"),
+        _ => x.clone(),
+    });
+    let given: Vec<String> = given.collect();
+    if given == names {
+        name.into()
+    } else {
+        format!("|{}| {name}({})", names.join(", "), given.join(", "))
     }
 }
 

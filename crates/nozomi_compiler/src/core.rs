@@ -173,7 +173,17 @@ pub struct Program {
 /// Fields of `self`, by the names of the type and the method.
 pub type MethodFields = HashMap<[String; 2], Vec<String>>;
 
+impl ListedFn {
+    pub fn new(core: String, params: Vec<(String, Ty)>, ret: Ty, span: &Span) -> ListedFn {
+        ListedFn { core, params, ret, constant: None, instances: vec![], span: span.clone() }
+    }
+}
+
 impl Program {
+    /// What Rust can call, with each instance of a generic function.
+    pub fn all_listed(&self) -> impl Iterator<Item = &ListedFn> {
+        self.listed.iter().flat_map(|f| f.instances.iter().map(|i| &i.1).chain([f]))
+    }
     /// Does a value of this type have a borrow in it?
     pub fn holds(&self, t: &Ty) -> bool {
         self.holds_in(t, &mut Vec::new())
@@ -320,6 +330,8 @@ pub struct ListedFn {
     pub ret: Ty,
     /// The value of a `pub const`, instead of the function `core`.
     pub constant: Option<Expr>,
+    /// A generic function has no `core`, but one of these for each type.
+    pub instances: Vec<(Ty, ListedFn)>,
     /// Its line in the `.nzi`.
     pub span: Span,
 }

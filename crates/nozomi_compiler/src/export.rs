@@ -289,7 +289,7 @@ fn kept_borrows(p: &Program) -> Vec<CheckError> {
     let keeps = |t: &Ty| p.crates.inside(t).any(&|t| matches!(t, RustTy::Twin(t) if p.holds(t)));
     let mut wrong = Vec::new();
 
-    for shown in &p.listed {
+    for shown in p.all_listed() {
         let Some(f) = p.fns.iter().find(|f| f.name == shown.core) else { continue };
         // A function that is kept is refused already.
         let is_lent = |i: usize| matches!(&f.params[i].1, Ty::Ref(t) | Ty::RefMut(t) if !matches!(**t, Ty::Fn(..)));

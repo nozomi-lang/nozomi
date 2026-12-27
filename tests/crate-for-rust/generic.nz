@@ -1,0 +1,52 @@
+trait Area
+  val area : &self -> u32
+
+impl Area for Square
+  let area &self = self.side * self.side
+
+impl Area for Field
+  let area &self = self.width * self.height
+
+struct Ticket deriving Clone, Eq, Ord
+  number: u32
+
+let largest xs = xs.max
+let smaller a b = if a < b then a else b
+let has xs x = xs.any fun y -> y == x
+let keep xs is_good = xs.filter is_good
+
+let each xs act =
+  for x in xs
+    act x
+
+let counts xs =
+  let mut all = Map.new
+
+  for x in move xs
+    let n = all.get x |> .unwrap_or 0
+    _ = all.insert x (n + 1)
+
+  all
+
+let line xs = xs.map (fun x -> "#{x}") |> .join ", "
+
+let turn xs = xs.reverse
+
+let try_all xs change =
+  let mut out = []
+
+  for x in move xs
+    out.push (try change x)
+
+  Ok out
+
+let total_area shapes =
+  let mut sum = 0
+
+  for shape in shapes
+    sum += shape.area
+
+  sum
+
+let ticket number = Ticket { number }
+let number_of (ticket: &Ticket) = ticket.number

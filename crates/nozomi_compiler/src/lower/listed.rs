@@ -27,6 +27,25 @@ pub enum ListedAs {
 /// Help for a value that Rust gets a copy of, or that is borrowed.
 const OWNED: &str = "give Rust the value itself";
 
+/// The parameters with their names, or an empty one for a pattern.
+pub(super) fn named(def: &FnDef, types: Vec<Ty>, listed: &Listed) -> Vec<(String, Ty)> {
+    let own = def.receiver.map(|_| "self".to_string());
+    let names = def.params.iter().map(|p| match (&p.pat.kind, &p.label) {
+        (_, Some(label)) => label.clone(),
+        (ast::PatKind::Bind { name, .. }, _) => name.clone(),
+        _ => String::new(),
+    });
+    let mut params: Vec<(String, Ty)> = own.into_iter().chain(names).zip(types).collect();
+
+    for (_, i) in listed.changing.iter().filter(|(name, _)| *name == def.name) {
+        if let Some((_, t)) = params.get_mut(*i).filter(|p| matches!(p.1.strip(), Ty::Fn(..))) {
+            *t = Ty::RefMut(bx(t.strip().clone()));
+        }
+    }
+
+    params
+}
+
 impl<'a> Lowerer<'a> {
     /// The parts of a crate for Rust, and the functions for constants that aren't one there.
     pub(super) fn listed(&mut self, listed: &Listed) -> (Vec<ListedFn>, Vec<Function>) {
@@ -87,17 +106,17 @@ impl<'a> Lowerer<'a> {
     }
 
     fn free_function(&mut self, def: &'a FnDef, span: &Span, listed: &Listed) -> ListedFn {
-        let is_generic = !functions::is_concrete(&self.t.fns[&(def as *const _)]);
-
         let (why, help) = match () {
-            _ if is_generic => ("it is generic", "list one for the type that Rust needs"),
             _ if def.is_async => ("it is `async`", "list a function that waits for it"),
             _ if def.is_unsafe => ("it is `unsafe`", "list a safe function that calls it"),
-            _ => return self.listed_function(def, None, &def.name, span, listed),
+            _ if functions::is_concrete(&self.t.fns[&(def as *const _)]) => {
+                return self.listed_function(def, None, &def.name, span, listed);
+            }
+            _ => return self.generic_function(def, span, listed),
         };
 
         self.refuse(&def.name, span, why, help);
-        ListedFn { core: String::new(), params: vec![], ret: Ty::Unit, constant: None, span: span.clone() }
+        ListedFn::new(String::new(), vec![], Ty::Unit, span)
     }
 
     /// A function, or a method of the type `of`. `shown` is its name in errors.
@@ -110,34 +129,24 @@ impl<'a> Lowerer<'a> {
         listed: &Listed,
     ) -> ListedFn {
         let (core, types, ret) = self.root(of.cloned(), def);
-        let own = def.receiver.map(|_| "self".to_string());
-        let names = def.params.iter().map(|p| match (&p.pat.kind, &p.label) {
-            (_, Some(label)) => label.clone(),
-            (ast::PatKind::Bind { name, .. }, _) => name.clone(),
-            _ => String::new(),
-        });
-        let mut params: Vec<(String, Ty)> = own.into_iter().chain(names).zip(types).collect();
-
-        for (_, i) in listed.changing.iter().filter(|(name, _)| *name == def.name) {
-            if let Some((_, t)) = params.get_mut(*i).filter(|p| matches!(p.1.strip(), Ty::Fn(..))) {
-                *t = Ty::RefMut(bx(t.strip().clone()));
-            }
-        }
-
-        for (_, t) in &params {
-            if let Some((why, help)) = self.param_not_for_rust(t, listed) {
-                self.refuse(shown, span, &why, &help);
-                break;
-            }
-
-            // What comes from Rust: a Map there is made with `insert`.
-            let taken = if let Ty::Fn(_, ret) = t.strip() { ret } else { t };
-            self.plain(&self.crates.inside(taken), span);
-        }
-
-        let f = ListedFn { core, params, ret, constant: None, span: span.clone() };
-        self.check_result(&f, shown, listed);
+        let f = ListedFn::new(core, named(def, types, listed), ret, span);
+        self.check_listed(&f, shown, listed);
+        self.take_from_rust(&f);
         f
+    }
+    pub(super) fn check_listed(&mut self, f: &ListedFn, shown: &str, listed: &Listed) {
+        if let Some((why, help)) = f.params.iter().find_map(|p| self.param_not_for_rust(&p.1, listed)) {
+            self.refuse(shown, &f.span, &why, &help);
+        }
+
+        self.check_result(f, shown, listed);
+    }
+    /// What comes from Rust: a Map there is made with `insert`.
+    pub(super) fn take_from_rust(&mut self, f: &ListedFn) {
+        for (_, t) in &f.params {
+            let taken = if let Ty::Fn(_, ret) = t.strip() { ret } else { t };
+            self.plain(&self.crates.inside(taken), &f.span);
+        }
     }
     fn check_result(&mut self, f: &ListedFn, shown: &str, listed: &Listed) {
         if let Some((why, help)) = self.result_not_for_rust(&f.ret, listed) {
@@ -145,7 +154,7 @@ impl<'a> Lowerer<'a> {
         }
     }
 
-    fn refuse(&mut self, name: &str, span: &Span, why: &str, help: &str) {
+    pub(super) fn refuse(&mut self, name: &str, span: &Span, why: &str, help: &str) {
         let message = format!("`{name}` can't be in a crate for Rust: {why}");
         self.error("not-for-rust", span, message).help = Some(help.into());
     }
@@ -195,7 +204,7 @@ impl<'a> Lowerer<'a> {
         }
     }
 
-    fn not_copied(&mut self, t: &Ty) -> Option<(String, String)> {
+    pub(super) fn not_copied(&mut self, t: &Ty) -> Option<(String, String)> {
         let is_copied = self.cloneable(t, &mut HashSet::new()) && !self.is_single(t, &mut HashSet::new());
         (!is_copied)
             .then(|| (format!("Rust and Nozomi each need their own `{t}`, which can't be copied"), OWNED.into()))
@@ -208,7 +217,7 @@ impl<'a> Lowerer<'a> {
         let is_known = |n: &String| listed.types.iter().any(|t| t.0 == *n);
 
         let (why, help) = match t {
-            Ty::Unit | Ty::Bool | Ty::Char | Ty::Int(_) | Ty::Float(_) | Ty::Str => return None,
+            Ty::Unit | Ty::Bool | Ty::Char | Ty::Int(_) | Ty::Float(_) | Ty::Str | Ty::Param(_) => return None,
             Ty::Vector(t) | Ty::Option(t) => return self.not_for_rust(t, listed),
             Ty::Result(a, b) | Ty::Map(a, b) => {
                 return self.not_for_rust(a, listed).or_else(|| self.not_for_rust(b, listed));
