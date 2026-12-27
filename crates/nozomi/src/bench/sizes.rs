@@ -35,7 +35,8 @@ pub fn hello(target: &Target, work: &Path, build: impl Fn(&Path, &Path) -> Resul
             build(&source, &out)?;
             let (rivals, missing_rivals) = languages::rivals(target, HELLO, &[], work)?;
             let new = Program::built(out, Vec::new());
-            let programs = Programs { new, tuned: None, wrapping: None, before: None, rivals, missing_rivals };
+            let programs =
+                Programs { new, tuned: None, wrapping: None, before: None, rivals, missing_rivals, bytes: None };
             let all: Vec<_> = programs.rivals.iter().map(|r| (r.library.as_str(), &r.program)).collect();
             let (sha256, _) = same_output(&[&[("Nozomi", &programs.new)], &all[..]].concat())?;
             race(&programs, sha256, work)

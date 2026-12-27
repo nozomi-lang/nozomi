@@ -1,12 +1,13 @@
 //! Flagship benchmark metadata and deterministic fixed-seed input generators.
 //!
 //! Large inputs are generated on demand into `target/bench/inputs/` from fixed
-//! seeds so nothing large is committed or downloaded, and every rival reads the
-//! exact same file.
+//! seeds so nothing large is committed, and every rival reads the exact same file.
+//! Only the four JSON files that everybody measures with are downloaded.
 
 use std::fmt::Write as _;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 /// The program that writes a DNA for its own race.
 #[allow(dead_code)]
@@ -113,12 +114,73 @@ pub const FLAGSHIP: &[Flagship] = &[
     },
 ];
 
+/// One program, `benches/json_files.nz`, reads and writes all of these.
+struct JsonFile {
+    name: &'static str,
+    file: &'static str,
+    /// How often, so that it takes long enough to measure.
+    rounds: u32,
+}
+
+const JSON_PROGRAM: &str = "json_files";
+const JSON_FILES: &[JsonFile] = &[
+    JsonFile { name: "json_canada", file: "canada.json", rounds: 20 },
+    JsonFile { name: "json_citm", file: "citm_catalog.json", rounds: 60 },
+    JsonFile { name: "json_gsoc", file: "gsoc-2018.json", rounds: 60 },
+    JsonFile { name: "json_twitter", file: "twitter.json", rounds: 200 },
+];
+/// Downloads them, and checks that they are the ones we know.
+const JSON_SCRIPT: &str = "benches/inputs/json_files.py";
+
+/// The file in `benches` that a benchmark runs, without its ending.
+pub fn program(name: &str) -> &str {
+    if JSON_FILES.iter().any(|f| f.name == name) {
+        JSON_PROGRAM
+    } else {
+        name
+    }
+}
+
+/// The benchmarks that run this program of `benches`.
+pub fn benchmarks(program: String) -> Vec<String> {
+    match program.as_str() {
+        JSON_PROGRAM => JSON_FILES.iter().map(|f| f.name.to_string()).collect(),
+        _ => vec![program],
+    }
+}
+
+/// What the programs of a benchmark get.
+#[derive(Default)]
+pub struct Input {
+    pub path: Option<PathBuf>,
+    pub args: Vec<String>,
+    /// How much of its file it reads in all, where the speed is known by its MB/s.
+    pub bytes: Option<u64>,
+}
+
+impl Input {
+    /// `folder` keeps the files for the next time.
+    pub fn of(name: &str, folder: &Path) -> Result<Input, String> {
+        let Some(json) = JSON_FILES.iter().find(|f| f.name == name) else {
+            let path = ensure_input(name, folder)?;
+            let args = path.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+            return Ok(Input { path, args, bytes: None });
+        };
+        super::run(Command::new("python3").arg(JSON_SCRIPT).arg(folder).arg(json.file))
+            .map_err(|e| format!("cannot get `{}`:\n{e}", json.file))?;
+        let path = folder.join(json.file);
+        let size = std::fs::metadata(&path).map_err(|e| e.to_string())?.len();
+        let args = vec![path.to_string_lossy().into_owned(), json.rounds.to_string()];
+        Ok(Input { path: Some(path), args, bytes: Some(size * u64::from(json.rounds)) })
+    }
+}
+
 pub fn find(name: &str) -> Option<&'static Flagship> {
     FLAGSHIP.iter().find(|f| f.name == name)
 }
 
 /// Ensures the deterministic input file for `name` exists in `dir`.
-pub fn ensure_input(name: &str, dir: &Path) -> Result<Option<PathBuf>, String> {
+fn ensure_input(name: &str, dir: &Path) -> Result<Option<PathBuf>, String> {
     let Some(spec) = find(name) else { return Ok(None) };
     let Some(file_name) = spec.input_file else { return Ok(None) };
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -402,5 +464,16 @@ mod tests {
         write_ndjson(&mut b).unwrap();
         assert_eq!(sha256(&a), sha256(&b));
         assert!(a.len() > 500_000);
+    }
+
+    /// It isn't run here: a test downloads nothing.
+    #[test]
+    fn the_script_knows_every_json_file() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../");
+        let script = std::fs::read_to_string(Path::new(folder).join(JSON_SCRIPT)).unwrap();
+        assert!(JSON_FILES.iter().all(|f| script.contains(&format!("\"{}\": \"", f.file))));
+        assert_eq!(benchmarks(JSON_PROGRAM.into()).len(), JSON_FILES.len());
+        assert!(benchmarks(JSON_PROGRAM.into()).iter().all(|name| program(name) == JSON_PROGRAM));
+        assert_eq!((benchmarks("json".into()), program("json")), (vec!["json".to_string()], "json"));
     }
 }

@@ -246,7 +246,7 @@ fn runs_json(runs: &Runs, unit: Unit) -> String {
     let show = |value: f64| format!("{:.digits$}", value * unit.scale());
     let samples: Vec<String> = runs.seconds.iter().map(|s| show(*s)).collect();
     format!(
-        "\"median\":{},\"unit\":\"{}\",\"p95\":{},\"peak_rss_bytes\":{},\"size_bytes\":{},\"instructions\":{},\"samples\":[{}]{}",
+        "\"median\":{},\"unit\":\"{}\",\"p95\":{},\"peak_rss_bytes\":{},\"size_bytes\":{},\"instructions\":{},\"samples\":[{}]{}{}",
         show(runs.median()),
         unit.name(),
         show(runs.p95()),
@@ -254,6 +254,7 @@ fn runs_json(runs: &Runs, unit: Unit) -> String {
         number(runs.size),
         number(runs.instructions),
         samples.join(","),
+        runs.speed().map_or(String::new(), |speed| format!(",\"mb_per_second\":{speed:.1}")),
         sizes_json(runs, unit)
     )
 }

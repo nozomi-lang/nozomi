@@ -169,6 +169,19 @@ Nobody edits a number by hand.
 To look first, `nozomi bench word_freq --report` times one benchmark and writes the same kind
 of file to `target/bench/report`.
 
+## The JSON Files
+
+`json_twitter`, `json_citm`, `json_canada` and `json_gsoc` read the files that most people compare
+JSON libraries with, so our numbers can be put next to theirs. `benches/inputs/json_files.py`
+downloads them once, from a fixed commit, and checks their SHA-256. This needs `python3` and `curl`.
+
+- **All of it.** Every program reads the whole file into a tree of values, and writes the whole tree
+  again. A library that reads only the fields that you ask for has another job, and isn't here.
+- **Every bit.** At the end each program adds up all numbers and texts of the tree, and of what it
+  wrote. If one reads a single decimal slightly wrong, the sums differ, and there is no result.
+- **MB/s** is the size of the file, times how often it was read and written, divided by the whole
+  time. So it is lower than the number of a library that only counts the reading.
+
 ## The Result File
 
 It is JSON. At the top are `schema_version`, the version and the commit of Nozomi, the day
@@ -197,6 +210,7 @@ and the numbers of a program are
 | `ratio_low`, `ratio_high` | The range that we are 95% sure of |
 | `verdict` | What Nozomi is: `faster`, `slower` or `no clear difference`, and for a size `smaller` or `larger` |
 | `samples` | Every single number, in the order of the runs |
+| `mb_per_second` | Only for [the JSON files](#the-json-files) |
 | `stripped_bytes`, `gzip_bytes` | Only for a size: without symbols, and that packed with `gzip`. `null` without these tools |
 
 New fields may come at any time. If one goes away or gets another meaning, `schema_version`

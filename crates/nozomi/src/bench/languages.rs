@@ -1,6 +1,7 @@
 //! The rivals that are published: plain languages, each with only what it comes with.
 //! `benches/x.rs`, `x.cpp`, `x.go` and `x.py` do the job of `benches/x.nz`.
 
+use super::inputs::program;
 use super::measure::{Program, Rival};
 use super::{run, which};
 use nozomi_compiler::toolchain::{self, Needs};
@@ -22,7 +23,7 @@ pub fn is_plain(rival: &str) -> bool {
 }
 
 fn source(name: &str, kind: &str) -> PathBuf {
-    PathBuf::from(format!("benches/{name}.{kind}"))
+    PathBuf::from(format!("benches/{}.{kind}", program(name)))
 }
 
 /// Is there a plain language that does the same as this benchmark?

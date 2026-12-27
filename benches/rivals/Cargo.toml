@@ -17,7 +17,9 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 memchr = "2.8"
 regex = "1"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# Without `float_roundtrip`, it reads some decimals of `canada.json` slightly wrong.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+simd-json = "0.19"
 tokio = { version = "1.55", features = ["net", "rt", "rt-multi-thread", "time", "io-util", "macros", "sync"] }
 
 [build-dependencies]

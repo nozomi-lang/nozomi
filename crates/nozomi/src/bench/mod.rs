@@ -32,6 +32,7 @@ mod report;
 mod sha256;
 mod sizes;
 
+use inputs::Input;
 use languages::Target;
 use measure::{measure, Program, Programs, Rival, Times, GOAL};
 use nozomi_compiler::toolchain::{self, Needs, Rust};
@@ -140,9 +141,8 @@ fn bench(args: &[String]) -> Result<bool, String> {
         eprintln!("note: tuned flags ({}) are not available in this compiler", TUNED_FLAGS.join(" "));
     }
 
-    // Generate deterministic inputs once before building/measuring.
-    let input_paths: Vec<Option<PathBuf>> =
-        names.iter().map(|name| inputs::ensure_input(name, &inputs_dir)).collect::<Result<_, _>>()?;
+    // Once, before building and measuring.
+    let inputs: Vec<Result<Input, String>> = names.iter().map(|name| Input::of(name, &inputs_dir)).collect();
 
     eprintln!("building {} programs…", names.len() + races.len());
     // Only plain languages are published.
@@ -156,10 +156,12 @@ fn bench(args: &[String]) -> Result<bool, String> {
         Libraries::default()
     });
 
-    let pairs: Vec<(&String, &Option<PathBuf>)> = names.iter().zip(&input_paths).collect();
+    let pairs: Vec<(&String, &Result<Input, String>)> = names.iter().zip(&inputs).collect();
     let built = in_parallel(&pairs, |(name, input)| -> Result<Programs, String> {
-        let extra_args: Vec<String> = input.iter().map(|p| p.to_string_lossy().into_owned()).collect();
-        let source = PathBuf::from(format!("benches/{name}.nz"));
+        let input = input.as_ref()?;
+        let extra_args = input.args.clone();
+        let file = inputs::program(name);
+        let source = PathBuf::from(format!("benches/{file}.nz"));
         let program_path = build(&this, &source, &new.join(name), target.nozomi)?;
 
         let tuned = if tuned_available {
@@ -168,7 +170,7 @@ fn bench(args: &[String]) -> Result<bool, String> {
             None
         };
 
-        let wrapping_source = PathBuf::from(format!("benches/{name}.wrapping.nz"));
+        let wrapping_source = PathBuf::from(format!("benches/{file}.wrapping.nz"));
         let wrapping = if wrapping_source.exists() {
             Some(Program::built(
                 build(&this, &wrapping_source, &wrap_dir.join(name), target.nozomi)?,
@@ -180,7 +182,7 @@ fn bench(args: &[String]) -> Result<bool, String> {
 
         let before = match &old {
             // An older compiler may not know what the program uses.
-            Some(old) => build(&old.compiler, &old.benches.join(format!("{name}.nz")), &old.programs.join(name), &[])
+            Some(old) => build(&old.compiler, &old.benches.join(format!("{file}.nz")), &old.programs.join(name), &[])
                 .ok()
                 .map(|path| Program::built(path, extra_args.clone())),
             None if publish => None,
@@ -190,12 +192,13 @@ fn bench(args: &[String]) -> Result<bool, String> {
         let (mut rivals, mut missing_rivals) = languages::rivals(&target, name, &extra_args, &work)?;
 
         if !publish {
-            let (tools, missing) = tools(name, input.as_deref());
+            let (tools, missing) = tools(name, input.path.as_deref());
             rivals.extend(libraries.rivals(name, &extra_args).into_iter().chain(tools));
             missing_rivals.extend(missing);
         }
 
-        Ok(Programs { new: Program::built(program_path, extra_args), tuned, wrapping, before, rivals, missing_rivals })
+        let new = Program::built(program_path, extra_args);
+        Ok(Programs { new, tuned, wrapping, before, rivals, missing_rivals, bytes: input.bytes })
     });
     let races = real_tools::ready(&races, &work, |source, out| build(&this, source, out, &[]));
 
@@ -344,6 +347,7 @@ fn names(wanted: &[String], flagship_only: bool) -> Result<Vec<String>, String> 
         .filter(|p| p.extension().is_some_and(|e| e == "nz"))
         .filter_map(|p| Some(p.file_stem()?.to_str()?.to_string()))
         .filter(|stem| !stem.ends_with(".wrapping"))
+        .flat_map(inputs::benchmarks)
         .collect();
     all.sort();
 

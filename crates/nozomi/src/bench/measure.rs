@@ -35,6 +35,8 @@ pub struct Programs {
     pub before: Option<Program>,
     pub rivals: Vec<Rival>,
     pub missing_rivals: Vec<String>,
+    /// How much each of them reads in all, where the speed is known by its MB/s.
+    pub bytes: Option<u64>,
 }
 
 #[derive(Clone)]
@@ -100,6 +102,8 @@ pub struct Runs {
     pub packed: Option<u64>,
     /// Only on Linux, with `perf`.
     pub instructions: Option<u64>,
+    /// How much it reads in one run (`Programs::bytes`).
+    pub bytes: Option<u64>,
 }
 
 fn median(numbers: &mut [f64]) -> f64 {
@@ -121,6 +125,16 @@ impl Runs {
 
     pub fn median(&self) -> f64 {
         median(&mut self.seconds.clone())
+    }
+
+    /// Millions of bytes in a second.
+    pub fn speed(&self) -> Option<f64> {
+        Some(self.bytes? as f64 / 1e6 / self.median())
+    }
+
+    /// The speed at the end of a row, if there is one.
+    fn speed_text(&self) -> String {
+        self.speed().map_or(String::new(), |speed| format!("  {speed:>6.0} MB/s"))
     }
 
     /// Between which two numbers `self.median() / other.median()` is, with a
@@ -289,7 +303,11 @@ impl Times {
     pub fn against(&self, rival: &Runs) -> String {
         let ratio = self.new.median() / rival.median();
         let (med, p95, noise) = (rival.median() * 1000.0, rival.p95() * 1000.0, rival.noise() * 100.0);
-        format!("{med:>7.1} ms  {p95:>7.1} ms  {noise:>5.1}%  {ratio:.2}x  {}", self.memory_against(rival))
+        format!(
+            "{med:>7.1} ms  {p95:>7.1} ms  {noise:>5.1}%  {ratio:.2}x  {}{}",
+            self.memory_against(rival),
+            rival.speed_text()
+        )
     }
 
     /// A rival's memory, and how many times more Nozomi has. It is empty where
@@ -326,8 +344,9 @@ impl Times {
         let (med, p95, noise) = (self.new.median() * 1000.0, self.new.p95() * 1000.0, self.new.noise() * 100.0);
         let rival_memory = self.best_rival().map_or("-".into(), |(_, runs)| self.memory_against(runs));
         format!(
-            "{med:>6.1} ms  {p95:>6.1} ms  {noise:>5.1}%  {before} {rival} {tax}  {}  {rival_memory}",
-            megabytes(self.new.memory)
+            "{med:>6.1} ms  {p95:>6.1} ms  {noise:>5.1}%  {before} {rival} {tax}  {}  {rival_memory}{}",
+            megabytes(self.new.memory),
+            self.new.speed_text()
         )
     }
 }
@@ -372,7 +391,7 @@ pub fn measure(programs: &Programs, careful: bool) -> Result<Times, String> {
     let mut schedule = abba_schedule(all.len(), clamped);
     leave_out_slow(&mut schedule, &slow);
     let rounds = schedule.len();
-    let mut runs: Vec<Runs> = all.iter().map(|_| Runs::default()).collect();
+    let mut runs: Vec<Runs> = all.iter().map(|_| Runs { bytes: programs.bytes, ..Runs::default() }).collect();
 
     let start = Moment::now();
 

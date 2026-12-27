@@ -18,6 +18,10 @@ const BENCHMARKS: &[(&str, &str, &str)] = &[
     ("search", "Search", "Search, split and replace in a text of 4 MB"),
     ("json", "JSON", "Read a large JSON text"),
     ("json_write", "JSON", "Write a large JSON text"),
+    ("json_canada", "JSON", "Read and write a map with 111,000 decimals (`canada.json`)"),
+    ("json_citm", "JSON", "Read and write a list of concerts with many small objects (`citm_catalog.json`)"),
+    ("json_gsoc", "JSON", "Read and write long texts (`gsoc-2018.json`)"),
+    ("json_twitter", "JSON", "Read and write 100 tweets, many in Japanese (`twitter.json`)"),
     ("json_filter", "JSON", "Find the slow requests in a file with JSON on each line"),
     ("word_freq", "Words", "Find the 20 most common words of a file"),
     ("wordcount", "Words", "Count the words of a text"),
@@ -140,7 +144,7 @@ pub fn kind(benchmark: &str, rival: &str) -> Kind {
 pub fn language(rival: &str) -> &'static str {
     match rival {
         "C++" | "simdjson" | "unordered_dense" | "vqsort" => "C++",
-        "jq" | "sort" | "cut" | "awk" | "mawk" | "wc" | "grep" | "find" | "sha256sum" => "C",
+        "yyjson" | "jq" | "sort" | "cut" | "awk" | "mawk" | "wc" | "grep" | "find" | "sha256sum" => "C",
         _ if rival.starts_with("GNU ") || rival.ends_with(" of macOS") => "C",
         "Go" => "Go",
         "Python" => "Python",
@@ -157,7 +161,8 @@ mod tests {
         let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../benches");
         let files = std::fs::read_dir(folder).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap());
         let programs = files.filter(|f| !f.ends_with(".wrapping.nz"));
-        let mut names: Vec<String> = programs.filter_map(|f| Some(f.strip_suffix(".nz")?.to_string())).collect();
+        let names = programs.filter_map(|f| Some(f.strip_suffix(".nz")?.to_string()));
+        let mut names: Vec<String> = names.flat_map(super::super::inputs::benchmarks).collect();
         let mut listed: Vec<&str> = BENCHMARKS.iter().map(|b| b.0).collect();
         names.sort();
         listed.sort();

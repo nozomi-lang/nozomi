@@ -1,0 +1,50 @@
+/// Reads a JSON file and writes it again, some rounds long. Then it adds up all that is
+/// in there, and in what was written, so that a single wrong bit shows.
+use Nozomi.Json
+
+struct Sum deriving Default
+  values: u64
+  numbers: i64
+  bytes: u64
+
+impl Sum
+  let text &mut self (text: &String) =
+    self.bytes = text.bytes.fold self.bytes (fun sum byte -> sum + u64.from byte)
+
+  let value &mut self (value: &Json.Value) =
+    self.values += 1
+
+    match value with
+      | .Null -> ()
+      | .Bool is_true -> self.bytes += u64.from is_true
+      | .Number n -> self.numbers = self.numbers +% whole n
+      | .Text text -> self.text text
+      | .List items ->
+        for item in items
+          self.value item
+      | .Object fields ->
+        for (name, field) in fields
+          self.text name
+          self.value field
+
+/// Another number if a single bit of `n` is another. In these files, the numbers from 512
+/// on are whole. 2^53 times one below that is whole too, so nothing is cut off.
+let whole (n: f64) = i64.truncate_from (if n.abs < 512.0 then n * 9007199254740992.0 else n)
+
+let show (value: &Json.Value) =
+  let mut sum = Sum.default
+  sum.value value
+  print "#{sum.values} #{sum.numbers} #{sum.bytes}"
+
+let main path (rounds: u32) =
+  let text = try Fs.read path
+  let mut value = Json.Value.Null
+  let mut json = ""
+
+  for _ in 0..rounds
+    value = try Json.parse text.clone
+    json = value.to_text
+
+  show value
+  show (try Json.parse json)
+  Ok ()

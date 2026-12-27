@@ -1,10 +1,11 @@
-//! The programs in `benches/`, written with the best libraries of Rust and
-//! C++. `rivals` lists what there is, `rivals map_get hashbrown` runs one, and
+//! The programs in `benches/`, written with the best libraries of Rust, C
+//! and C++. `rivals` lists what there is, `rivals map_get hashbrown` runs one, and
 //! `rivals versions` lists the libraries.
 
 mod flagship;
 mod flagship_http;
 mod json;
+mod json_files;
 mod maps;
 mod tasks;
 mod texts;
@@ -26,7 +27,7 @@ impl Random {
 fn main() {
     let all: Vec<Race> =
         [json::races(), maps::races(), tasks::races(), texts::races(), vectors::races(), verify::races()].concat();
-    let arg_all: Vec<ArgRace> = [flagship::races(), flagship_http::races()].concat();
+    let arg_all: Vec<ArgRace> = [flagship::races(), flagship_http::races(), json_files::races()].concat();
     let args: Vec<String> = std::env::args().skip(1).collect();
 
     if let [bench, library, rest @ ..] = args.as_slice() {

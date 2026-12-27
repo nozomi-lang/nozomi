@@ -335,6 +335,7 @@ fn read_runs(json: &Json, unit: Unit) -> Option<Runs> {
         stripped: number("stripped_bytes"),
         packed: number("gzip_bytes"),
         instructions: number("instructions"),
+        bytes: None,
     })
 }
 

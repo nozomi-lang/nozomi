@@ -391,7 +391,7 @@ fn get_ready(
             }
         }
 
-        Ok(Programs { new, tuned: None, wrapping: None, before: None, rivals, missing_rivals })
+        Ok(Programs { new, tuned: None, wrapping: None, before: None, rivals, missing_rivals, bytes: None })
     };
     let programs = programs();
     Ready { name: race.name, title: race.title, caveats: race.caveats, commands, programs }
