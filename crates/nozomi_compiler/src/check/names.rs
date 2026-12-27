@@ -8,6 +8,54 @@ pub fn names_in(e: &Expr, names: &mut Vec<String>) {
     refs_expr(e, names, &mut Vec::new());
 }
 
+/// The names that the rest of `body` uses once the part at `at` is done, and `false` if that
+/// part can come more often than once.
+pub fn names_after(body: &Expr, at: &Span, names: &mut Vec<String>) -> bool {
+    let has = |e: &Expr| e.span.start <= at.start && at.end <= e.span.end;
+
+    if body.span == *at {
+        return true;
+    }
+
+    let parts: Vec<&Expr> = match &body.kind {
+        ExprKind::Block(stmts) => {
+            let value = |s: &Stmt| match s {
+                Stmt::Let { value, .. } | Stmt::Assign { value, .. } | Stmt::Expr(value) => has(value),
+                Stmt::Return { value: Some(value), .. } => has(value),
+                _ => false,
+            };
+            let Some(i) = stmts.iter().position(value) else { return false };
+            stmts[i + 1..].iter().for_each(|s| refs_stmt(s, names, &mut Vec::new()));
+
+            match &stmts[i] {
+                Stmt::Let { value, else_, .. } => [value].into_iter().chain(else_).collect(),
+                Stmt::Assign { value, .. } | Stmt::Expr(value) => vec![value],
+                Stmt::Return { value, .. } => value.iter().collect(),
+                _ => return false,
+            }
+        }
+        ExprKind::If { then, else_, .. } | ExprKind::IfLet { then, else_, .. } => {
+            let branches = [&**then].into_iter().chain(else_.as_deref());
+            let Some(branch) = branches.into_iter().find(|e| has(e)) else { return false };
+            return names_after(branch, at, names);
+        }
+        ExprKind::Match { arms, .. } => {
+            let Some(arm) = arms.iter().find(|a| has(&a.body)) else { return false };
+            return names_after(&arm.body, at, names);
+        }
+        ExprKind::Call(f, args) => [&**f].into_iter().chain(args.iter().map(|a| &a.value)).collect(),
+        ExprKind::Binary(_, a, b) => vec![a, b],
+        ExprKind::Field(of, _) => vec![of],
+        ExprKind::Tuple(items) | ExprKind::Array(items) => items.iter().collect(),
+        ExprKind::Struct { fields, .. } => fields.iter().map(|f| &f.1).collect(),
+        _ => return false,
+    };
+
+    let Some(i) = parts.iter().position(|e| has(e)) else { return false };
+    parts.iter().enumerate().filter(|(n, _)| *n != i).for_each(|(_, e)| names_in(e, names));
+    names_after(parts[i], at, names)
+}
+
 /// The same for a function. Its own parameters aren't among them.
 pub fn names_in_fn(f: &FnDef, names: &mut Vec<String>) {
     refs_fn(f, names, &mut Vec::new());

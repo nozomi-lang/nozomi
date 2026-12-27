@@ -1,0 +1,10 @@
+13: error[move-out-of-borrow]: this holds borrowed values, but owned ones are needed here
+15: error[move-out-of-borrow]: this holds borrowed values, but owned ones are needed here
+17: error[move-out-of-borrow]: this holds borrowed values, but owned ones are needed here
+20: error[move-out-of-borrow]: this holds borrowed values, but owned ones are needed here
+21: error[move-out-of-borrow]: this holds borrowed values, but owned ones are needed here
+22: error[move-out-of-borrow]: this holds borrowed values, but owned ones are needed here
+29: error[move-out-of-borrow]: this holds borrowed values, but owned ones are needed here
+30: error[move-out-of-borrow]: this holds borrowed values, but owned ones are needed here
+31: error[move-out-of-borrow]: this holds borrowed values, but owned ones are needed here
+32: error[move-out-of-borrow]: this holds borrowed values, but owned ones are needed here

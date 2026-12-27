@@ -1,0 +1,38 @@
+/// The methods of a Map, a SortedMap and a Set lend what is in it. What keeps that needs
+/// copies, or has to give the Map or the Set away.
+use Nozomi.SortedMap
+
+struct Task deriving Clone, Debug, Eq, Hash
+  name: String
+
+struct Shop deriving Debug
+  names: Vector<String>
+
+let first (all: &Vector<Task>) : Task? =
+  let mut numbers = Random.Rng.seeded 1
+  numbers.pick all
+
+let inner (value: &Json.Value) : Json.Value? = value.get "a"
+
+let both (a: &Set<Task>) (b: &Set<Task>) : Set<Task> = a.union b
+
+let kept (all: &Map<String, Task>) =
+  let shop = Shop { names: all.keys }
+  let pairs: Vector<(String, Task)> = all.to_vector
+  let best: Vector<Task> = all.values
+  print "#{shop:?} #{pairs:?} #{best:?}"
+
+let sets () =
+  let mut a = Set.from [Task { name: "a" }]
+  let b = Set.from [Task { name: "b" }]
+  let c = Set.from [Task { name: "c" }]
+  let list: Vector<Task> = c.to_vector
+  let again: Set<Task> = a.union c
+  a = a.union b
+  let only: Set<Task> = a.difference c
+  print "#{list:?} #{again:?} #{only:?} #{c.len}"
+
+let main () =
+  kept Map.new
+  sets
+  print "#{both (Set.from []) (Set.from []):?} #{first []:?} #{inner .Null:?}"

@@ -131,6 +131,7 @@ struct Ctx<'a> {
     lost: HashMap<String, String>,
     /// The names for places inside Rust values, and what is there.
     in_rust: HashMap<String, RustTy>,
+    body: Option<E<'a>>,
 }
 
 #[derive(Default, Clone)]

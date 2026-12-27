@@ -1,0 +1,4 @@
+12: error[borrow-conflict]: `ages` is still borrowed, so it can't be changed or moved here
+15: error[borrow-conflict]: `ages` is still borrowed, so it can't be changed or moved here
+18: error[borrow-conflict]: `counts` is still borrowed, so it can't be changed or moved here
+21: error[use-after-move]: `names` was moved, so it can't be used here

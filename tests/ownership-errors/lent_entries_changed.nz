@@ -1,0 +1,21 @@
+/// A map can't change while what it lends is in use, and `Set.from` takes the items of a list.
+use Nozomi.SortedMap
+
+struct Task deriving Clone, Debug
+  name: String
+
+let main () =
+  let mut ages: SortedMap<String, Task> = SortedMap.new
+  ages["a"] = Task { name: "a" }
+
+  for name in ages.keys
+    _ = ages.remove name
+
+  let pairs = ages.to_vector
+  ages["b"] = Task { name: "b" }
+  let mut counts: Map<String, u32> = Map.new
+  let best = counts.top 1
+  counts.clear
+  let names = ["a", "b"]
+  let set = Set.from names
+  print "#{pairs:?} #{best:?} #{names:?} #{set:?}"

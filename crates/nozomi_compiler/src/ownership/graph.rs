@@ -236,6 +236,8 @@ pub struct Node {
     pub lent: Option<Lent>,
     /// What the borrow of a text is for, if that gives parts of it.
     pub part: Option<TextPart>,
+    /// What copies the items that `ages.keys` lends.
+    pub copy: Option<Fix>,
     pub act: Act,
     pub span: Span,
     pub next: Vec<usize>,
@@ -530,6 +532,7 @@ impl Builder<'_> {
             is_for_later: false,
             lent: None,
             part: None,
+            copy: None,
             act,
             span,
             next,
@@ -1643,6 +1646,10 @@ impl Builder<'_> {
                 b.check_items(&walk.ty, body, &e.span);
             }
 
+            if is_step || name == "items.collect" {
+                b.mark_items(first, xs, e);
+            }
+
             // The steps of a chain keep all they use until the last one.
             if is_step {
                 let from = values.iter().flatten().map(|v| From::Same(*v)).chain(lent.clone()).collect();
@@ -1681,6 +1688,19 @@ impl Builder<'_> {
             let is_made = xs.iter().any(|x| matches!(x.ty.strip(), Ty::Fn(..)));
             Some(if is_made { b.made(from, &e.ty, &e.span) } else { b.held(from, &e.span) })
         })
+    }
+
+    /// Remembers how to copy what a chain lends.
+    fn mark_items(&mut self, first: usize, xs: &[Expr], e: &Expr) {
+        let of = &xs[0].span;
+        let is_step = e.span.start == of.start && e.span.end > of.end || e.span == *of;
+        let copy = copier(&e.ty).and_then(|copy| Fix::after(&e.span, &copy)).filter(|_| is_step);
+
+        for node in &mut self.nodes[first..] {
+            if matches!(node.act, Act::Borrow { .. }) && of.start <= node.span.start && node.span.end <= of.end {
+                node.copy = copy.clone();
+            }
+        }
     }
 
     /// Remembers what the borrows of a text in the first argument are for. The last call of
@@ -1994,7 +2014,7 @@ impl Builder<'_> {
             };
 
             let (span, is_call) = (node.span.clone(), node.is_call);
-            let (is_for_later, part) = (node.is_for_later, node.part.clone());
+            let (is_for_later, part, copy) = (node.is_for_later, node.part.clone(), node.copy.clone());
             self.nodes.push(Node {
                 clone_until: None,
                 is_inside: true,
@@ -2003,6 +2023,7 @@ impl Builder<'_> {
                 is_for_later,
                 lent: None,
                 part,
+                copy,
                 act,
                 span,
                 next,

@@ -462,6 +462,7 @@ impl<'a> Lowerer<'a> {
             subst: job.subst,
             ret: vec![job.ret.clone()],
             self_name: job.self_name,
+            body: Some(&def.body),
             ..Ctx::default()
         };
         let is_promised = self.t.promised.contains_key(&(def as *const _));

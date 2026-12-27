@@ -41,7 +41,7 @@ use expressions::*;
 use hints::{nearest, own_word};
 pub use members::{builtin_members, builtin_signature};
 use module::*;
-pub use names::{names_in, names_in_fn};
+pub use names::{names_after, names_in, names_in_fn};
 pub(crate) use names::{refs_expr, refs_fn, refs_stmt};
 use nozomi_syntax::parser::{is_made_up, parse_type, EVENT, SELECT};
 use open_types::{is_shorthand, Place};

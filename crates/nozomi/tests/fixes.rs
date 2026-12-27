@@ -573,6 +573,63 @@ let main () =
     assert_eq!(out, "2 2 1 3\ntrue 2 1 2 [\"a\", \"b\"] [[1, 5], [3, 4]] [\"a\", \"b\"]\n");
 }
 
+/// The same for a Map, a SortedMap and a Set. Two Sets that nothing uses later give their
+/// items away.
+#[test]
+fn lent_entries_that_are_kept_are_copied() {
+    let text = "\
+use Nozomi.SortedMap
+
+struct Shop deriving Debug
+  names: Vector<String>
+  best: Vector<(String, u32)>
+
+let main () =
+  let mut counts: Map<String, u32> = Map.new
+  let mut ages: SortedMap<String, u32> = SortedMap.new
+
+  for word in \"b a b\".words
+    counts[word] += 1
+    ages[word] += 1
+
+  let shop = Shop { names: counts.keys, best: counts.top 1 }
+
+  for name in ages.keys
+    _ = ages.remove name
+
+  let mut a = Set.from [\"a\"]
+  let b = Set.from [\"b\"]
+  let c = Set.from [\"c\", \"a\"]
+  let all: Set<String> = a.union c
+  a = a.union b
+  let left: Set<String> = a.difference c
+  let list: Vector<String> = c.to_vector
+  print \"#{shop:?} #{ages.len} #{all.len} #{left.to_vector:?} #{list:?}\"
+";
+    let path = file("lent_entries", text);
+    let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{err}");
+    let mut fixed = text.to_string();
+
+    for (old, new) in [
+        ("counts.keys", "counts.keys |> .map .clone"),
+        ("counts.top 1", "counts.top 1 |> .map fun (a, b) -> (a.clone, b)"),
+        ("ages.keys", "ages.keys |> .map .clone"),
+        ("a.union c", "a.union c |> .map .clone |> .to_set"),
+        ("a.union b", "(move a).union (move b)"),
+        ("a.difference c", "(move a).difference c"),
+        ("c.to_vector", "c.to_vector |> .map .clone"),
+    ] {
+        fixed = fixed.replace(old, new);
+    }
+
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), fixed);
+    let (is_good, out, err) = nozomi(&["run", path.to_str().unwrap()]);
+    assert!(is_good, "{err}");
+    let shop = "Shop { names: [\"b\", \"a\"], best: [(\"b\", 2)] }";
+    assert_eq!(out, format!("{shop} 0 2 [\"b\"] [\"c\", \"a\"]\n"));
+}
+
 /// `lines` has parts, so it can't get a list of texts later.
 #[test]
 fn a_variable_with_parts_gets_copies_from_the_start() {

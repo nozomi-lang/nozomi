@@ -126,6 +126,10 @@ impl<'a> Lowerer<'a> {
             return (help.into(), None);
         }
 
+        if let Some(both) = self.copy_of_both(e) {
+            return both;
+        }
+
         if let Some(fix) = self.copy_in_fun(e) {
             return ("copy each one in the `fun`, with `.clone`".into(), Some(fix));
         }

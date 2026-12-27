@@ -3,6 +3,7 @@
 use super::library::{collect, lazy, step};
 use super::text_parts::{has_borrow_in, lent_list};
 use super::*;
+use crate::fix::Edit;
 
 /// The elements of a list that this makes, or the ones of a Set.
 fn element(t: &Ty) -> Option<&Ty> {
@@ -239,5 +240,59 @@ impl<'a> Lowerer<'a> {
         let item = element(&items.ty).cloned().unwrap_or(Ty::Unit);
         let (ty, actual) = (Ty::Named(set.into(), vec![item]), vec![items.ty.clone()]);
         self.library_method(set, "from", vec![items], actual, &ty.clone(), ty, span)
+    }
+
+    /// How to keep what `a.union b` lends: give both Sets away, or copy the items.
+    pub(super) fn copy_of_both(&self, e: &Expr) -> Option<(String, Option<Fix>)> {
+        let Kind::Call(called, xs) = &e.kind else { return None };
+        let name = ["union", "intersection", "difference"].into_iter().find(|n| source_name(called) == Some(n))?;
+        let (Kind::Ref(a), Kind::Ref(b)) = (&xs.first()?.kind, &xs.get(1)?.kind) else { return None };
+
+        if !self.is_set(&e.ty) || a.span.start != e.span.start {
+            return None;
+        }
+
+        let copy = " |> .map .clone |> .to_set";
+        let written = "`.map .clone |> .to_set`";
+        let sets = if name == "union" { vec![a, b] } else { vec![a] };
+        let names: Vec<&str> = [a, b].iter().filter_map(|x| source_name(root(x)?)).collect();
+        let [first, second] = names[..] else {
+            return Some((format!("copy the items with {written}"), Fix::after(&e.span, copy)));
+        };
+        let given = match name {
+            "union" => format!("`(move {first}).union (move {second})`"),
+            _ => format!("`(move {first}).{name} {second}`"),
+        };
+
+        let mut later = Vec::new();
+        let is_once = self.cx.body.is_some_and(|body| check::names_after(body, &e.span, &mut later));
+        let is_replaced = |x: &Expr| matches!(&x.kind, Kind::Local(n) if self.assigned.as_ref() == Some(n));
+        let is_last = |x: &Expr| {
+            let name = root(x).and_then(source_name);
+            is_own(x) && is_once && (is_replaced(x) || !later.iter().any(|n| Some(n.as_str()) == name))
+        };
+
+        if first != second && sets.iter().all(|x| is_last(x)) {
+            let edits = sets.iter().zip([first, second]).map(|(x, name)| Edit {
+                span: x.span.clone(),
+                new: format!("(move {name})"),
+                from: None,
+                after: None,
+            });
+            let fix = Fix { applies: Applies::Machine, edits: edits.collect() };
+            return Some((
+                format!("write {given}, which gives the items away, or copy them with {written}"),
+                Some(fix),
+            ));
+        }
+
+        let mut help = format!("copy the items with {written}");
+
+        if sets.iter().all(|x| is_own(x)) {
+            let gives = if name == "union" { "neither Set is" } else { "the Set isn't" };
+            help += &format!(". If {gives} used again, {given} gives them away without copies");
+        }
+
+        Some((help, Fix::after(&e.span, copy)))
     }
 }

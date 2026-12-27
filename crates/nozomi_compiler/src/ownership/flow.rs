@@ -1421,6 +1421,19 @@ impl<'a> Flow<'a> {
             _ => format!("{name} is still borrowed, so it can't be changed or moved here"),
         };
 
+        let copy = self.nodes[borrow].copy.as_ref().filter(|_| is_here && borrow != i);
+
+        if let Some(fix) = copy {
+            let written = fix.edits[0].new.trim_start_matches(" |> ");
+            self.errors.push(CheckError {
+                notes: self.note(borrow, i, "its items are lent here"),
+                help: Some(format!("finish using the items first, or copy them with `{written}`")),
+                fix: Some(fix.clone()),
+                ..CheckError::new("borrow-conflict", &self.nodes[i].span, message)
+            });
+            return;
+        }
+
         let e = CheckError {
             notes: self.note(borrow, i, "it is borrowed here"),
             help: Some(if borrow == i {
