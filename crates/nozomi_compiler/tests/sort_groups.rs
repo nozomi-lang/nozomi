@@ -2,7 +2,7 @@
 
 use nozomi_compiler::sort_groups::sort_in_groups;
 
-const MANY: usize = 300_000;
+const MANY: usize = 400_000;
 
 /// Numbers that look random, but are the same each time.
 fn numbers() -> impl Iterator<Item = u64> {

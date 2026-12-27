@@ -9,7 +9,7 @@
 /// Returns false, with nothing moved, if an ordinary sort is as fast.
 pub fn sort_in_groups<T>(items: &mut [T], mut order: impl FnMut(&T, &T) -> Ordering) -> bool {
     // Miri would take hours for the real sizes.
-    const FEWEST: usize = if cfg!(miri) { 64 } else { 250_000 };
+    const FEWEST: usize = if cfg!(miri) { 64 } else { 350_000 };
     const GROUP: usize = if cfg!(miri) { 8 } else { 16_384 };
     /// For each group, to find where it starts.
     const SAMPLES: usize = 8;
