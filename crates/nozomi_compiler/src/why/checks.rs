@@ -2,6 +2,7 @@
 
 use super::{text, walk, Found, Node};
 use crate::ast::{BinOp, Span};
+use crate::constants::LENT;
 use crate::core::{Expr, Function, Kind, Program, Stmt, Ty};
 use crate::link::Sources;
 use crate::ranges::{arith, range_of, within, Index, Notes, Number, Range};
@@ -206,6 +207,9 @@ impl Finder<'_> {
                 let test = format!("a test for `{i} < {name}.len` before it removes the check");
                 format!("nothing shows that the index is less than `{name}.len`: {test}")
             }
+            Some(Index::UnknownList) if is_constant(list) => {
+                "Nozomi doesn't compare an index with the length of a constant list".into()
+            }
             Some(Index::UnknownList) => {
                 format!("Nozomi only knows how long a variable or a field is, so `{name}` needs a name of its own")
             }
@@ -288,6 +292,11 @@ fn is_behind_a_borrow(e: &Expr) -> bool {
         Kind::Copy(x) => is_behind_a_borrow(x),
         _ => false,
     }
+}
+
+/// Is it a list that is in the program itself?
+fn is_constant(list: &Expr) -> bool {
+    matches!(&list.kind, Kind::Deref(x) if matches!(x.kind, Kind::Std(LENT, _)))
 }
 
 fn literal(e: &Expr) -> Option<i128> {

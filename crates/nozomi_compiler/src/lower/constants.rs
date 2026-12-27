@@ -100,7 +100,7 @@ impl Lowerer<'_> {
 }
 
 /// `a op b` on two whole numbers, unless it overflows.
-fn whole(op: BinOp, a: &Expr, b: &Expr) -> Option<Whole> {
+pub(crate) fn whole(op: BinOp, a: &Expr, b: &Expr) -> Option<Whole> {
     let Ty::Int(ty) = a.ty else { return None };
     let limit = |e: &Expr| match &e.kind {
         Kind::Int(n) => Some(*n),

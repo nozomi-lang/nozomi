@@ -19,6 +19,7 @@ mod calls;
 mod changing;
 mod constants;
 pub(crate) use calls::{is_method_step, mentions, section};
+pub(crate) use constants::whole;
 mod dyn_values;
 mod empty;
 mod expressions;

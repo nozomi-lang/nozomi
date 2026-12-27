@@ -69,6 +69,17 @@ impl Iterator for Countdown
     Some self.left
 
 const NAMES: Vector<&String> = [\"a\", \"b\"]
+const LETTERS: Vector<char> = ['A', 'C', 'T', 'G']
+const WORDS: Vector<String> = [\"one\", \"three\"]
+const ROWS: Vector<Vector<usize>> = [[1, 2], [], [4 - 1]]
+const SQUARES: Vector<(&String, Square)> = [(\"small\", Square { size: 2 }), (\"large\", Square { size: 9 })]
+const PLACES: Vector<Place> = [.In \"a box\", .Nowhere]
+
+enum Place
+  | In String
+  | Nowhere
+
+let total (rows: &Vector<Vector<usize>>) = rows.iter.map (_.len) |> .sum
 
 let counted (left: usize) =
   let mut sum: usize = 0
@@ -85,6 +96,10 @@ let sides_of (shape: &dyn Shape) = shape.sides
 
 /// Bodies of functions that get memory: `n` is 100, `text` is a text and `xs` and `names` are lists.
 const GETS: &[&str] = &[
+    // What changes a constant list, or keeps it, needs one of its own.
+    "\n  let mut mine = LETTERS\n  mine.push 'U'\n  mine.len",
+    "\n  let mut row = ROWS[n % 2]\n  row.push n\n  row.len",
+    "\n  let mut sum = 0\n  for mut row in ROWS\n    row.push n\n    sum += row.len\n  sum",
     "[n, n + 1].len",
     "\"#{n} items\".len",
     "text.upper.len",
@@ -101,7 +116,6 @@ const GETS: &[&str] = &[
     "\n  print \"#{n}\"\n  n",
     "\n  let mut seen: Set<usize> = Set.new\n  _ = seen.insert n\n  seen.len",
     "(Rule { test: fun x -> x > n }).passes n",
-    "if NAMES[n % 2] == \"a\" then 1 else 0",
     "text.split \" \" |> .collect |> .sorted |> .len",
     "\n  let mut all = \"\"\n  all.push_str (if n > 5 then \"#{n}\" else \"few\")\n  all.len",
     "xs[1..3].clone.len",
@@ -121,6 +135,17 @@ const GETS: &[&str] = &[
 
 /// And of functions that get none.
 const GETS_NONE: &[&str] = &[
+    "if NAMES[n % 2] == \"a\" then 1 else 0",
+    "if LETTERS[n % 4] == 'A' then 1 else 0",
+    "LETTERS.len + WORDS[n % 2].len",
+    "\n  let word = WORDS[n % 2]\n  word.len",
+    "ROWS[n % 2][0] + total ROWS",
+    "SQUARES[n % 2].1.size + SQUARES[1].0.len",
+    "\n  match PLACES[n % 2] with\n    | .In what -> what.len\n    | .Nowhere -> 0",
+    "\n  let mut sum = 0\n  for c in LETTERS\n    if c > 'C' then sum += 1\n  sum",
+    "\n  let mut sum = 0\n  for word in WORDS\n    sum += word.len\n  sum",
+    "\n  let mut sum = 0\n  for row in ROWS\n    sum += row.len\n    if row.len > 1 then sum += row[1]\n  sum",
+    "\n  let mut sum = 0\n  for (name, square) in SQUARES\n    sum += name.len + square.size\n  sum",
     "n * 2",
     "text.len",
     "\"abc\".len",

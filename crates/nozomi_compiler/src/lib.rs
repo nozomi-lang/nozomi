@@ -8,6 +8,7 @@ pub mod asm;
 pub mod build;
 pub mod builtins;
 pub mod check;
+mod constants;
 pub mod core;
 pub mod disk;
 mod dyn_traits;

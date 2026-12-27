@@ -635,6 +635,18 @@ impl<T: Ord> Ord for Vector<T> { fn cmp(&self, o: &Self) -> Ordering { (**self).
 impl<T: Hash> Hash for Vector<T> { fn hash<H: std::hash::Hasher>(&self, h: &mut H) { (**self).hash(h) } }
 impl<T> Default for Vector<T> { fn default() -> Self { super::vector_new() } }
 
+/// A Vector in a list of constants. It is only read, and never dropped.
+pub const fn constant<T>(items: &'static [T]) -> Vector<T> {
+    use std::marker::PhantomData as P;
+    let block = super::Block { f_start: start_of(items.as_ptr().cast_mut()), f_size: items.len(), items: P };
+    Vector { f_block: block, f_count: items.len(), items: P }
+}
+/// An item in a list of constants, for someone who keeps it.
+pub fn constant_item<T>(item: &'static T) -> T {
+    // SAFETY: `constants.rs` only does this for numbers and literal texts, which don't own the
+    // memory that they point to.
+    unsafe { std::ptr::read(item) }
+}
 /// The Vector a literal makes.
 pub fn vector<T, const N: usize>(items: [T; N]) -> Vector<T> {
     let mut v: Vector<T> = super::vector_with_capacity(N);

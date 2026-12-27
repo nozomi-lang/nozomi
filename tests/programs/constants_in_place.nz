@@ -1,0 +1,95 @@
+// The items of a constant list are read where they are. Whoever keeps one gets a value of its
+// own, and what it does with that never reaches the list.
+struct Team deriving Clone
+  name: String
+  size: u32
+
+enum Kind deriving Clone
+  | Word String
+  | Many (Vector<String>)
+  | Nothing
+
+struct Counted
+  name: String
+
+impl Clone for Counted
+  let clone &self = Counted { name: "copy of #{self.name}" }
+
+const TEAMS: Vector<Team> = [Team { name: "red", size: 1 }, Team { name: "blue", size: 2 + 3 }]
+const KINDS: Vector<Kind> = [.Word "one", .Many ["two", "three"], .Nothing]
+const ROWS: Vector<Vector<i32>> = [[1, -2], [], [i32.MAX]]
+const TABLE: Vector<(String, Vector<&String>, f64)> = [("a", ["b", "c"], 0.5), ("d", [], -1.5)]
+const COUNTED: Vector<Counted> = [Counted { name: "x" }]
+const MAYBE: Vector<String?> = [Some "here", None]
+
+let words (kind: &Kind) =
+  match kind with
+    | .Word w -> w.clone
+    | .Many ws -> ws.join "+"
+    | .Nothing -> "-"
+
+let keep (i: usize) : Team = TEAMS[i]
+
+let texts () =
+  let mut team = keep 1
+  team.name.push '!'
+  team.size += 1
+  let mut name = TEAMS[1].name
+  name.push_str " team"
+  print "#{team.name} #{team.size} #{name} #{TEAMS[1].name} #{TEAMS[1].size}"
+
+  let mut all: Vector<String?> = []
+  for i in 0..4
+    all.push MAYBE[i % 2]
+  all.push (MAYBE[0].map fun text -> "#{text}?")
+  print "#{all:?} #{MAYBE:?}"
+
+  for i in 0..3
+    match KINDS[i] with
+      | .Word mut w ->
+        w.push '.'
+        print w
+      | .Many mut ws ->
+        ws.push "four"
+        print "#{ws:?}"
+      | .Nothing -> print "nothing"
+    print (words KINDS[i])
+
+let rows () =
+  let mut row = ROWS[0]
+  row.push 3
+  row[0] = 9
+  print "#{row:?} #{ROWS[0]:?} #{ROWS[2][0]} #{ROWS[1].len}"
+
+  for row in ROWS
+    let size = row.len
+    if size > 1 then print "#{row[0]} #{row[size - 1]} #{row:?}"
+
+  for mut row in ROWS
+    row.push 7
+    print "#{row:?}"
+
+  let mut kept: Vector<Vector<i32>> = []
+  for row in ROWS
+    kept.push row
+  kept[1].push 5
+  print "#{kept:?} #{ROWS:?} #{kept == ROWS}"
+
+  for (name, others, weight) in TABLE
+    let double = weight * 2.0
+    print "#{name} #{others:?} #{double} #{others.len}"
+
+  for (mut name, others, _) in TABLE
+    name.push '~'
+    print "#{name} #{others.join "/"}"
+
+let own_types () =
+  print COUNTED[0].name
+  print COUNTED[0].clone.name
+
+let main () =
+  texts
+  rows
+  own_types
+  let functions = ROWS.map (fun row -> row.len) |> .map (fun n -> ROWS[n % 3].len + n)
+  print "#{functions:?}"

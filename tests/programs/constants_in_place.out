@@ -1,0 +1,21 @@
+blue! 6 blue team blue 5
+[Some "here", None, Some "here", None, Some "here?"] [Some "here", None]
+one.
+one
+["two", "three", "four"]
+two+three
+nothing
+-
+[9, -2, 3] [1, -2] 2147483647 0
+1 -2 [1, -2]
+[1, -2, 7]
+[7]
+[2147483647, 7]
+[[1, -2], [5], [2147483647]] [[1, -2], [], [2147483647]] false
+a ["b", "c"] 1.0 2
+d [] -3.0 0
+a~ b/c
+d~ 
+x
+copy of x
+[3, 2, 1]

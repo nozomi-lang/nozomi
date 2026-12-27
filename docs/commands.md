@@ -156,6 +156,8 @@ benches/fannkuch.nz:9:19: `Vector.filled size 0`
 - Here `order.clone` runs for each order of the cards. One list that is made before the loop,
   and filled again in it, needs memory only once.
 - "Can" means that it depends on the values: `push` only gets memory when the list is full.
+- A `const` list is a part of the program. To index it, to loop over it or to pass it as a `&`
+  needs no memory, but `let mut own = PRIMES` makes a new list.
 - What a closure gets memory for is shown where the closure is written, and not where it is
   called.
 - Nozomi can't look into Rust code, so a call of that is always shown.

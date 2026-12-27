@@ -105,6 +105,8 @@ struct Printer<'a> {
     unmade: HashMap<*const Expr, String>,
     /// The same once it does.
     made: HashMap<*const Expr, String>,
+    /// Is this inside of a list that Rust keeps in the program itself?
+    is_constant: bool,
     /// The names that are a `&mut` here, and a variable in the program.
     behind: HashSet<String>,
     /// The Rust types that have an `impl` to show them.
@@ -237,6 +239,7 @@ impl<'a> Printer<'a> {
             inline: None,
             unmade: HashMap::new(),
             made: HashMap::new(),
+            is_constant: false,
             behind: HashSet::new(),
             shown: HashSet::new(),
             async_calls: p.fns.iter().filter(|f| f.is_async).map(|f| (f.name.as_str(), HashSet::new())).collect(),
@@ -1852,7 +1855,8 @@ impl{args} nz::Show for {name}{args} {{
             return self.map.push((start..self.out.len(), e.span.clone()));
         }
 
-        let items = if let Ty::Vector(t) = &e.ty { self.lasting_items(t).filter(|_| makes_vector(e)) } else { None };
+        let makes_vector = makes_vector(e) && !self.is_constant;
+        let items = if let Ty::Vector(t) = &e.ty { self.lasting_items(t).filter(|_| makes_vector) } else { None };
 
         if let Some(items) = &items {
             put!(self, "nz::borrows::<_, {items}>(");
@@ -2207,13 +2211,6 @@ impl{args} nz::Show for {name}{args} {{
                 let Kind::Str(s) = &p.kind else { unreachable!() };
                 put!(self, "nz::Str({s:?})");
             }
-            // Nor are its numbers: a `const` with a table costs nothing where it is used.
-            Kind::Ref(p) if p.is_list_of_numbers() && is_wide(&e.ty) => {
-                let Kind::Vector(xs) = &p.kind else { unreachable!() };
-                put!(self, "nz::List(&[");
-                self.list(xs);
-                put!(self, "])");
-            }
             Kind::Ref(p) if matches!(p.ty, Ty::Stored(_)) && matches!(e.ty.strip(), Ty::Fn(..)) => {
                 put!(self, "(");
                 self.expr(p);
@@ -2367,6 +2364,11 @@ impl{args} nz::Show for {name}{args} {{
                 }
 
                 put!(self, "}}");
+            }
+            Kind::Vector(xs) if self.is_constant => {
+                put!(self, "nz::constant(const {{ &[");
+                self.list(xs);
+                put!(self, "] }})");
             }
             Kind::Vector(xs) => {
                 let Ty::Vector(t) = &e.ty else { return put!(self, "()") };
@@ -2880,6 +2882,20 @@ impl{args} nz::Show for {name}{args} {{
 
                 self.call("nz::string_each_char", xs, None);
                 self.lent.push((start..self.out.len(), e.span.clone()));
+            }
+            crate::constants::LENT => {
+                let Kind::Vector(items) = &xs[0].kind else { unreachable!() };
+                put!(self, "nz::List(const {{ &[");
+                self.is_constant = true;
+                self.list(items);
+                self.is_constant = false;
+                put!(self, "] }})");
+            }
+            crate::constants::COPIED => {
+                let Kind::Ref(item) = &xs[0].kind else { unreachable!() };
+                put!(self, "nz::constant_item(&");
+                self.expr(item);
+                put!(self, ")");
             }
             "clone" if is_wide(&xs[0].ty) => self.method(&xs[0], ".own()"),
             "cmp" | "hash" if is_wide(&xs[0].ty) => {

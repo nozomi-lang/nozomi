@@ -8,6 +8,7 @@ mod checks;
 
 use crate::ast::Span;
 use crate::build::{with_notes, BuildError, Translated};
+use crate::constants::LENT;
 use crate::core::{self, Expr, Iter, Kind, Program, Stmt};
 use crate::link::Sources;
 use crate::rust::without_parens;
@@ -128,6 +129,8 @@ fn walk(e: &mut Expr, in_loop: bool, see: &mut dyn FnMut(Node, bool)) {
         }
         // It may be called for each item of a list.
         Kind::Closure { body, .. } => walk(body, true, see),
+        // It is in the program itself, and nothing is left to do.
+        Kind::Std(LENT, _) => {}
         // The list is only there for the ownership check.
         Kind::Std("index.first", xs) => walk(&mut xs[1], in_loop, see),
         _ => e.parts(&mut |x| walk(x, in_loop, see)),

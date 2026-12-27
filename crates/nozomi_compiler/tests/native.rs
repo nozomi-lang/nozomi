@@ -507,10 +507,12 @@ fn texts_write_and_lend_without_a_temporary_string() {
 #[test]
 fn a_constant_list_is_made_once() {
     let source = "const PRIMES: Vector<u32> = [2, 3, 5]
+const STEPS: Vector<(char, i32)> = [('a', 1), ('b', -2)]
 let pick (i: usize) = PRIMES[i]
-let main () = print \"#{pick 1} #{PRIMES.contains 5} #{(u32x2.load PRIMES 1).sum}\"";
+let main () = print \"#{pick 1} #{PRIMES.contains 5} #{(u32x2.load PRIMES 1).sum} #{STEPS[usize.from (pick 0) - 1].1}\"";
     let rust = nozomi_compiler::build::to_rust("primes.nz", source).map_err(show).unwrap().source;
     assert!(!rust.contains("nz::vector([2_u32"), "it is made where it is used");
+    assert!(!rust.contains("vector_remove((&mut nz::vector("), "it is made to take one item");
 }
 
 #[test]

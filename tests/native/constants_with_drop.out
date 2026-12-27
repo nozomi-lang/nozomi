@@ -1,0 +1,10 @@
+second
+drop second
+drop first
+first second
+drop first
+drop second
+in the loop: first
+drop first
+in the loop: second
+drop second

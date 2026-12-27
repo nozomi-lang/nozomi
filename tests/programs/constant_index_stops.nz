@@ -1,0 +1,5 @@
+const NAMES: Vector<String> = ["a", "b"]
+
+let main () =
+  for i in 0..=NAMES.len
+    print NAMES[i]

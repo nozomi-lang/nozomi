@@ -2,6 +2,9 @@
 const PRIMES: Vector<u32> = [2, 3, 5, 7]
 const PARTS: Vector<f64> = [0.5, 0.25]
 
+const STEPS: Vector<(char, (i8, bool))> = [('a', (-1, true)), ('b', (2, false)), ('c', (3, true))]
+const FLAGS: Vector<bool> = [true, false]
+
 let pick (i: usize) = PRIMES[i]
 let ends (xs: &Vector<u32>) = (xs[0], xs[xs.len - 1])
 
@@ -21,3 +24,16 @@ let main () =
     sum += pick i * [1, 10, 100, 1000][i]
 
   print sum
+
+  // The same for lists of tuples.
+  let (letter, (step, _)) = STEPS[1]
+  let mut steps = STEPS
+  steps[0].0 = 'z'
+  print "#{letter} #{step} #{STEPS[0].1:?} #{steps[0]:?} #{(&STEPS).len} #{STEPS[1..]:?} #{FLAGS[1]}"
+
+  for (letter, (step, is_last)) in STEPS
+    if is_last then print "#{letter} #{step}"
+
+  match STEPS[2] with
+    | ('c', (n, true)) -> print n
+    | _ -> print "another one"

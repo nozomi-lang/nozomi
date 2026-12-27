@@ -6,7 +6,7 @@
 use super::{text, walk, Found, Node};
 use crate::core::{has_any_part, DynType, Expr, Function, Iter, Kind, Program, Stmt, Ty, TypeKind};
 use crate::link::Sources;
-use crate::rust::{extended_by_steps, is_wide, pushed_parts};
+use crate::rust::{extended_by_steps, pushed_parts};
 use std::collections::{HashMap, HashSet};
 
 /// The functions that can get memory.
@@ -201,10 +201,6 @@ impl<'a> Places<'a> {
         match &e.kind {
             Kind::Vector(xs) if !xs.is_empty() => new(),
             Kind::Format(_) => Some("it puts a new text together".into()),
-            Kind::Ref(p) if p.is_list_of_numbers() && is_wide(&e.ty) => {
-                self.free(p);
-                None
-            }
             Kind::Struct(_) | Kind::Variant(..) if self.has_box(e) => {
                 Some(format!("a `{ty}` can have another one in it, so its fields are in memory of their own"))
             }
