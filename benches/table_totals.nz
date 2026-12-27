@@ -1,0 +1,62 @@
+/// Totals and counts over the columns of a table with a million orders.
+struct Orders
+  /// In cents.
+  prices: Vector<i32>
+  /// Below zero for those that came back.
+  units: Vector<i32>
+
+let random (seed: &mut u32) (most: u32) : i32 =
+  seed = (seed * 3877 + 29573) % 139968
+  i32.truncate_from (seed % most)
+
+let make_orders (count: usize) =
+  let mut seed: u32 = 42
+  let mut orders = Orders { prices: [], units: [] }
+
+  for _ in 0..count
+    orders.prices.push (random (&mut seed) 20000 + 1)
+    orders.units.push (random (&mut seed) 12 - 2)
+
+  orders
+
+/// What all orders are worth.
+let revenue (orders: &Orders) =
+  let mut total: i64 = 0
+
+  for (price, units) in orders.prices.iter.zip orders.units
+    total += i64.from price * i64.from units
+
+  total
+
+/// How many orders have a price of at least `limit`.
+let count_from (prices: &Vector<i32>) (limit: i32) =
+  let mut count: u32 = 0
+
+  for price in prices
+    if price >= limit then count += 1
+
+  count
+
+let total_from (prices: &Vector<i32>) (limit: i32) =
+  let mut total: i64 = 0
+
+  for price in prices
+    if price >= limit then total += i64.from price
+
+  total
+
+let total_units (units: &Vector<i32>) =
+  let mut total: i32 = 0
+
+  for one in units
+    total += one
+
+  total
+
+let main () =
+  let orders = make_orders 1_000_000
+  print "#{total_units orders.units} units for #{revenue orders}"
+
+  for step in 0..100
+    let limit = step * 200
+    print "from #{limit}: #{count_from orders.prices limit} orders, #{total_from orders.prices limit}"

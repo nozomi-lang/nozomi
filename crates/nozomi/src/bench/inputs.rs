@@ -59,6 +59,12 @@ pub const FLAGSHIP: &[Flagship] = &[
         libraries: "",
     },
     Flagship {
+        name: "table_totals",
+        input_file: None,
+        caveats: "All make the same table with a million orders, and go through it again for each question. Nozomi checks every sum and count for overflow. Rust, C++ and Go don't, and in Python whole numbers have no limit.",
+        libraries: "",
+    },
+    Flagship {
         name: "http_echo",
         input_file: None,
         caveats: "The server and its clients are in one program, and understand only as much HTTP as this test needs. All have the same connections and requests. Nozomi and Go have light tasks on all processors. Rust and C++ come without them, so they have a thread for each connection. Python has tasks on one processor.",

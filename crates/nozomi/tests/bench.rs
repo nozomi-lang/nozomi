@@ -115,6 +115,7 @@ fn flagship_benchmarks_lint_and_are_canonical() {
         "benches/csv_stats.nz",
         "benches/binary_hash.nz",
         "benches/binary_hash.wrapping.nz",
+        "benches/table_totals.nz",
         "benches/http_echo.nz",
         "benches/graph_arena.nz",
         "benches/graph_arena.wrapping.nz",

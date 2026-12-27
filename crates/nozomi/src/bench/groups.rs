@@ -42,6 +42,7 @@ const BENCHMARKS: &[(&str, &str, &str)] = &[
     ("read_floats", "Numbers", "Read a million decimals"),
     ("sieve", "Numbers", "Find the primes below 5 million"),
     ("spectral_norm", "Numbers", "Work with a matrix without an end"),
+    ("table_totals", "Numbers", "Add up and count the orders in a table"),
     ("write_floats", "Numbers", "Write a million decimals, each as short as it can be"),
     ("characters", "Text", "Walk over the characters of a text and build a new one"),
     ("fasta", "Text", "Make up a DNA, and write its 10 million letters"),
