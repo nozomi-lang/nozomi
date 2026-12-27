@@ -31,9 +31,9 @@ let text_of error = "#{error}"
 
 let order text =
   fail .Empty if text.trim.is_empty
-  let (name, price) = text.split_once "=" |> .unwrap_or (text.clone, "0")
-  let Ok price = price.parse else fail .BadPrice price
-  fail .TooMany { name, count: 100 } if price > 1000
-  Ok (name, price)
+  let (name, price) = text.split_once "=" |> .unwrap_or (text, "0")
+  let Ok price = price.parse else fail .BadPrice price.clone
+  fail .TooMany { name: name.clone, count: 100 } if price > 1000
+  Ok (name.clone, price)
 
 let place line column = Place { line, column }

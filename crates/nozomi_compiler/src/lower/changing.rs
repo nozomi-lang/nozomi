@@ -491,7 +491,7 @@ impl Walk<'_, '_> {
                         self.value(a);
                         self.value(b);
                     }
-                    Iter::Items(x) | Iter::User(x, _) | Iter::Rust(x, _) | Iter::Parts(x) => {
+                    Iter::Items(x) | Iter::User(x, _) | Iter::Rust(x, _) => {
                         self.value(x);
                     }
                 }

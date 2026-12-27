@@ -62,10 +62,10 @@ let files_in (folder: &String) (rules: &Vector<Rule>) : Result<Vector<String>, I
 let read_rule folder (line: &String) : Rule? =
   return None if line.trim.is_empty || line.starts_with "#"
   let kept = line.strip_prefix "!"
-  let name = kept.clone |> .unwrap_or line.clone |> .trim_end
-  let place = name.strip_suffix "/" |> .unwrap_or name.clone
+  let name = kept.unwrap_or line |> .trim_end
+  let place = name.strip_suffix "/" |> .unwrap_or name
   // With a `/` in it, it is a path from here. Without, a name in any folder.
-  let inside = if place.contains "/" then place.strip_prefix "/" |> .unwrap_or place else "**/#{place}"
+  let inside = if place.contains "/" then place.strip_prefix "/" |> .unwrap_or place |> .clone else "**/#{place}"
   let glob = GlobBuilder.new "#{folder}/#{inside}" |> .literal_separator true |> .build
   let Ok glob = glob else return None
   Some Rule { names: glob.compile_matcher, is_for_folders: name.ends_with "/", keeps: kept.is_some }

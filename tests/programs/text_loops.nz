@@ -1,15 +1,15 @@
-/// Loops go through a text without copying its parts, except where the program
-/// keeps one or changes the text.
+/// Loops go through a text without copying its parts. A program that keeps one for
+/// longer than the text, or changes the text, says where the copy is.
 let first_long (text: String) =
   for word in text.words
-    return word if word.len > 3
+    return word.clone if word.len > 3
   "none"
 
 let main () =
   let mut text = "one two  thrée\nfour,five,,six\r\n\nlast line"
   let mut kept: Vector<String> = []
   for word in text.words
-    kept.push word
+    kept.push word.clone
     let same = word
     if same == "two" then print "two!"
   print (kept.join "|")
@@ -24,16 +24,16 @@ let main () =
   for word in "a b a c a".words
     counts[word] += 1
   for word in "a b z".words
-    _ = counts.insert word 9
+    _ = counts.insert word.clone 9
   print "#{counts:?}"
   // These change the text they go through.
-  for word in text.words
+  for word in text.clone.words
     text.push_str word
   for c in text.chars
     if c == 'x' then text.push '!'
   print text
-  for line in text.lines
-    text = line
+  for line in text.clone.lines
+    text = line.clone
   print text
   print "#{first_long "a bc defg h"} #{first_long ""}"
   print "#{text.words.len} #{text.chars.len} #{text.chars.filter (fun c -> c == 'e') |> .len} #{text.lines.count}"

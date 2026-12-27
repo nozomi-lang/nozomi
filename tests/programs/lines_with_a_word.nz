@@ -68,7 +68,7 @@ let main () =
 
   // The text changes on the way.
   let mut text = "a1\nb\na2\n"
-  for line in text.lines
+  for line in text.clone.lines
     if line.contains "a" then
       count += 1
       text = "#{text}#{line}\n"

@@ -861,18 +861,18 @@ pub fn string_each_word(text: Str<'_>) -> impl Iterator<Item = Str<'_>> {
     std::iter::from_fn(move || {
         let (start, end) = super::string_next_word(text, at)?;
         at = end;
-        Some(part(text, start, end))
+        Some(string_part_of(text, start, end))
     })
 }
 pub fn string_each_line(text: Str<'_>) -> impl Iterator<Item = Str<'_>> {
     let mut start = 0;
     std::iter::from_fn(move || {
         let (end, after) = super::string_next_line(text, start, Str("\n"))?;
-        Some(part(text, std::mem::replace(&mut start, after), end))
+        Some(string_part_of(text, std::mem::replace(&mut start, after), end))
     })
 }
 /// Only the lines with a word in them.
-pub fn string_each_line_with<'a>(text: Str<'a>, word: Str<'a>) -> impl Iterator<Item = Str<'a>> {
+pub fn string_each_line_with<'a>(text: Str<'a>, word: Str<'_>) -> impl Iterator<Item = Str<'a>> {
     let mut start = 0;
     std::iter::from_fn(move || {
         while start < text.len() {
@@ -882,18 +882,18 @@ pub fn string_each_line_with<'a>(text: Str<'a>, word: Str<'a>) -> impl Iterator<
             let (end, after) = super::string_next_line(text, place, Str("\n"))?;
             start = after;
             // Not if it goes on after the line, or is a part of its end.
-            if place + word.len() <= end { return Some(part(text, line, end)) }
+            if place + word.len() <= end { return Some(string_part_of(text, line, end)) }
         }
         None
     })
 }
-pub fn string_each_part<'a>(text: Str<'a>, separator: Str<'a>) -> impl Iterator<Item = Str<'a>> {
+pub fn string_each_part<'a>(text: Str<'a>, separator: Str<'_>) -> impl Iterator<Item = Str<'a>> {
     let places = match separator.as_bytes() { [byte] => Some(BytePlaces::of(*byte)), _ => None };
     Parts { text, separator, start: 0, from: Some(0), places }
 }
 /// The next part begins at `start`, and the search for its end goes on at `from`.
-struct Parts<'a> { text: Str<'a>, separator: Str<'a>, start: usize, from: Option<usize>, places: Option<BytePlaces> }
-impl<'a> Iterator for Parts<'a> {
+struct Parts<'a, 's> { text: Str<'a>, separator: Str<'s>, start: usize, from: Option<usize>, places: Option<BytePlaces> }
+impl<'a> Iterator for Parts<'a, '_> {
     type Item = Str<'a>;
     #[inline]
     fn next(&mut self) -> Option<Str<'a>> {
@@ -905,10 +905,10 @@ impl<'a> Iterator for Parts<'a> {
             self.from = None;
             self.text.len()
         });
-        Some(part(self.text, std::mem::replace(&mut self.start, end + 1), end))
+        Some(string_part_of(self.text, std::mem::replace(&mut self.start, end + 1), end))
     }
 }
-impl<'a> Parts<'a> {
+impl<'a> Parts<'a, '_> {
     fn next_after_text(&mut self) -> Option<Str<'a>> {
         let Parts { text, separator, start, .. } = *self;
         let found = super::string_find_from(text, self.from?, separator);
@@ -917,7 +917,7 @@ impl<'a> Parts<'a> {
         // Empty text is around every character, so the next one is after it.
         let skipped = if !separator.is_empty() { 0 } else { text.0[end..].chars().next().map_or(1, char::len_utf8) };
         self.from = found.map(|_| self.start + skipped);
-        Some(part(text, start, end))
+        Some(string_part_of(text, start, end))
     }
 }
 /// The places of a byte in a text. It looks at eight bytes at a time, which is best for
@@ -972,9 +972,8 @@ pub fn string_part<'a>(found: Found<'a>, at: &str) -> Str<'a> {
     let (text, start, end) = found.unwrap_or_else(|(i, len)| out_of_bounds(i, len, at));
     Str(&text.0[start..end])
 }
-/// `String.get`, without a copy.
-pub fn string_lent_part(text: Str<'_>, range: Range<usize>) -> Option<Str<'_>> { text.0.get(range.start..range.end).map(Str) }
-fn part(text: Str<'_>, start: usize, end: usize) -> Str<'_> {
+#[inline(always)]
+pub fn string_part_of(text: Str<'_>, start: usize, end: usize) -> Str<'_> {
     // SAFETY: both are where a character starts, or the end.
     Str(unsafe { text.0.get_unchecked(start..end) })
 }
@@ -1085,6 +1084,7 @@ pub fn rust_error(e: Error) -> Box<dyn std::error::Error + Send + Sync> { rust_t
 // ---- standard library stand-ins
 
 pub fn clone<T: Clone>(x: &T) -> T { x.clone() }
+pub fn alike<A, B>(a: A, b: B, test: impl FnOnce(A, B) -> bool) -> bool { test(a, b) }
 pub fn drop<T>(_: T) {}
 
 pub fn string_from_utf8(bytes: List<'_, u8>) -> Option<String> {
@@ -1281,13 +1281,6 @@ use std::iter::{Enumerate, Filter, FilterMap, FlatMap, Map as Mapped, Skip, Take
 pub fn steps_map<I: Iterator, U, F: FnMut(I::Item) -> U>(it: I, f: F) -> Mapped<I, F> { it.map(f) }
 pub fn steps_filter<I: Iterator, F: FnMut(&I::Item) -> bool>(it: I, f: F) -> Filter<I, F> { it.filter(f) }
 pub fn steps_filter_copied<I: Iterator<Item: Copy>, F: FnMut(I::Item) -> bool>(it: I, f: F) -> FilterCopied<I, F> { FilterCopied(it, f) }
-/// For the parts of a text, or copies of them.
-pub fn steps_filter_parts<T: PartOfText>(it: impl Iterator<Item = T>, mut f: impl FnMut(Str<'_>) -> bool) -> impl Iterator<Item = T> {
-    it.filter(move |part| f(part.text()))
-}
-pub trait PartOfText { fn text(&self) -> Str<'_>; }
-impl PartOfText for Str<'_> { fn text(&self) -> Str<'_> { *self } }
-impl PartOfText for String { fn text(&self) -> Str<'_> { Str(self) } }
 pub fn steps_enumerate<I: Iterator>(it: I) -> Enumerate<I> { it.enumerate() }
 pub fn steps_reversed<I: DoubleEndedIterator>(it: I) -> std::iter::Rev<I> { it.rev() }
 pub fn steps_take<I: Iterator>(it: I, n: usize) -> Take<I> { it.take(n) }

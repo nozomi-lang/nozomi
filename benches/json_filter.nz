@@ -1,7 +1,7 @@
 /// Filters an NDJSON event stream for slow errors and prints key fields.
 let whole (n: f64) =
   let text = "#{n}"
-  (text.strip_suffix ".0").unwrap_or text
+  text.strip_suffix ".0" |> .unwrap_or text |> .clone
 
 let main path =
   let text = try Fs.read path

@@ -22,9 +22,9 @@ let main () =
   print (text.get (0..6) |> .unwrap)
   if (text.get (0..2) |> .unwrap) == "Ž" then print "same"
 
-  // The part is kept, and the text changes.
-  let part = text.get (0..6) |> .unwrap
-  text.push_str (text.get (6..8) |> .unwrap)
+  // The text changes, so what is kept of it is a copy.
+  let part = text.get (0..6) |> .unwrap |> .clone
+  text.push_str (text.get (6..8) |> .unwrap |> .clone)
   text.push_str part
   print "#{part} #{text}"
   let lent = &(text.get (8..13) |> .unwrap)

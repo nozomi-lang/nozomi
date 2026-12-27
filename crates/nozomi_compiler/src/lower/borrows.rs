@@ -241,6 +241,15 @@ impl<'a> Lowerer<'a> {
         filled(&held.unwrap_or(plain.clone()), &plain)
     }
 
+    /// The same, or `Ty::Error` if any text in it is written there.
+    pub(super) fn held_or_text(&mut self, e: E<'a>) -> Ty {
+        if is_written_text(e) {
+            return Ty::Error;
+        }
+
+        self.held_type(e)
+    }
+
     /// The same for what a closure gives, if it takes `params`.
     pub(super) fn held_result(&mut self, f: &Arg<'a>, params: &[Ty], plain: &Ty) -> Ty {
         let Arg::Ast(f) = f else { return plain.clone() };
@@ -330,9 +339,7 @@ impl<'a> Lowerer<'a> {
                     }
 
                     // The function decides whether it takes such a parameter.
-                    let is_plain = param.is_some() && !self.keeps_borrow(&core)
-                        || matches!(ty, Ty::RefMut(_))
-                        || self.cx.parts.contains(&core);
+                    let is_plain = param.is_some() && !self.keeps_borrow(&core) || matches!(ty, Ty::RefMut(_));
 
                     if is_plain {
                         plain
@@ -364,6 +371,8 @@ impl<'a> Lowerer<'a> {
                 let given = fields.iter().map(|(n, x)| (n.clone(), x)).collect();
                 self.held_named(plain, name.last()?.trim_start_matches('.'), given)?
             }
+            // It is there until the program ends, so it can be a borrow too.
+            _ if is_written_text(e) => Ty::Error,
             ExprKind::RecordUpdate { .. } | ExprKind::Str(_) | ExprKind::Bytes(_) => plain,
             _ => self.expr(e, None).ty,
         })
@@ -421,6 +430,11 @@ impl<'a> Lowerer<'a> {
 
         Some(found)
     }
+}
+
+/// A text without holes.
+fn is_written_text(e: E) -> bool {
+    matches!(&e.kind, ExprKind::Str(parts) if matches!(parts.as_slice(), [] | [StrPart::Text(_)]))
 }
 
 /// The fields of a variant, or the numbers of what is in it.

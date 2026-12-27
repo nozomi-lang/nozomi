@@ -1596,24 +1596,36 @@ impl Builder<'_> {
 
             // The steps of a chain keep all they use until the last one.
             if is_step {
-                let from = values.iter().flatten().map(|v| From::Same(*v)).chain(lent).collect();
+                let from = values.iter().flatten().map(|v| From::Same(*v)).chain(lent.clone()).collect();
                 let steps = b.held(from, &e.span);
                 let of = if name.starts_with("steps.zip") { &given[..] } else { &given[..given.len().min(1)] };
-                let items = of.iter().map(|(x, v)| b.items_of(x, *v)).collect();
+                let items = of.iter().map(|(x, v)| b.items_of(x, *v)).chain(lent).collect();
                 let items = b.held(items, &e.span);
                 b.items.insert(steps, items);
                 return Some(steps);
             }
 
-            // The words of a text are copied if a borrow of them is in the way.
-            if !b.holds(&e.ty) && !is_part(e) || name.starts_with("string.each_") {
+            // The characters are copied if a borrow of the text is in the way.
+            if !b.holds(&e.ty) && !is_part(e) {
                 return None;
             }
 
-            let lends = is_part(e) || matches!(name, "map.keys" | "map.values" | "option.lent");
+            if name.starts_with("string.each_") {
+                // The loop needs the text and what it looks for, and a part only the text.
+                let all = b.held(given.iter().map(|(_, v)| From::Same(*v)).collect(), &e.span);
+                let parts = b.held(vec![From::Same(given[0].1)], &e.span);
+                b.items.insert(all, parts);
+                return Some(all);
+            }
+
+            let lends = is_part(e) || matches!(name, "map.keys" | "map.values" | "option.lent" | "string.part_of");
             // `unwrap_or` can give back its default as it is.
             let is_same = |x: &Expr| lends || x.ty == e.ty;
-            let from = given.iter().map(|(x, v)| if is_same(x) { From::Same(*v) } else { inside(x, *v) });
+            let from = given.iter().map(|(x, v)| match b.items.get(v) {
+                Some(items) => From::Same(*items),
+                None if is_same(x) => From::Same(*v),
+                None => inside(x, *v),
+            });
             let from = from.chain(lent).collect();
             let is_made = xs.iter().any(|x| matches!(x.ty.strip(), Ty::Fn(..)));
             Some(if is_made { b.made(from, &e.ty, &e.span) } else { b.held(from, &e.span) })
@@ -2175,8 +2187,6 @@ impl Builder<'_> {
 
                 (value, item)
             }
-            // Steps before the loop keep what their closures use.
-            Iter::Parts(x) => (self.value(x), Ty::Str.by_ref()),
             Iter::Rust(x, _) => {
                 self.value(x);
                 (None, Ty::Unit)
@@ -2188,15 +2198,8 @@ impl Builder<'_> {
         let head = self.at;
         self.use_all(&[items], span);
         self.repeat(head, true, |b| {
-            let value = if let Iter::Parts(x) = iter {
-                // Each part lasts for one round.
-                let part = b.temporary(None, &Ty::Str, &x.span, Some(b.scopes.len() - 1));
-                b.locals[part].is_part = true;
-                b.borrow_local(part, &x.span)
-            } else {
-                b.held(items.map(From::Same).into_iter().collect(), span)
-            };
-
+            let from = items.map(|all| From::Same(*b.items.get(&all).unwrap_or(&all)));
+            let value = b.held(from.into_iter().collect(), span);
             b.bind(pat, Place::of(value), &item, span);
             b.scope(true, |b| b.value(body));
         });

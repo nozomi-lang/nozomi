@@ -1,0 +1,154 @@
+/// The methods of a text lend its parts: in names, loops, chains, structs, lists, maps
+/// and results of functions. Nothing here copies a text without `.clone`.
+use Nozomi.Deque
+use Nozomi.Path
+use Nozomi.Set
+
+struct Setting
+  name: &String
+  value: &String
+
+let read_setting (line: &String) : Setting? =
+  let (name, value) = try line.split_once "="
+  Some Setting { name: name.trim, value: value.trim }
+
+let first_word (text: &String) : &String = text.words.first |> .unwrap_or "nothing"
+let known (name: &String) (is_known: bool) : &String = if is_known then name.trim else "nobody"
+
+let errors_of (text: &String) : Vector<&String> =
+  let mut errors = []
+
+  for line in text.lines
+    if line.starts_with "error" then errors.push line
+
+  errors
+
+let copies_of (text: &String) : Vector<String> =
+  let mut errors = []
+
+  for line in text.lines
+    if line.starts_with "error" then errors.push line.clone
+
+  errors
+
+let add_words (text: &String) (all: &mut Vector<&String>) =
+  for word in text.words
+    all.push word
+
+/// Its type isn't written, so it takes texts and parts of them.
+let count_letters words =
+  let mut count: usize = 0
+
+  for word in words
+    count += word.len
+
+  count
+
+let names () =
+  let text = "  one two=2 three  "
+  let text = text.trim
+  print "<#{text}> <#{text.trim_start}> <#{" x ".trim_end}>"
+  print "#{first_word text} #{first_word ""} #{known " ann " true} #{known "ann" false}"
+  print "#{text.split_once "=":?} #{text.strip_prefix "one ":?} #{text.strip_suffix "!":?} #{text.get (0..3):?}"
+  print "#{Path.file_name "src/main.nz":?} #{Path.extension "a.tar.gz":?} #{Path.parent "main.nz":?}"
+
+  let shown = if text.len > 3 then text.trim else "short"
+  print shown
+
+  let mut longest = &""
+
+  for word in text.words
+    if word.len > longest.len then longest = word
+
+  print longest
+
+let structs () =
+  let file = "name = ann\nwidth=3\n# a comment\n"
+  let mut settings = []
+
+  for line in file.lines
+    if let Some setting = read_setting line then settings.push setting
+
+  for setting in settings
+    print "#{setting.name}: #{setting.value}"
+
+/// What starts empty holds the borrows that it gets.
+let lists () =
+  let log = "ok\nerror 1\nok\nerror 2"
+  print "#{errors_of log:?} #{copies_of log:?}"
+
+  let text = "b a c a"
+  let mut last = None
+  let mut queue = Deque.new
+  let mut seen = Set.new
+  let mut counts: Map<_, u32> = Map.new
+  let mut pairs = []
+  let mut rows = []
+  let mut place: usize = 0
+
+  for word in text.words
+    last = Some word
+    queue.push_back word
+    _ = seen.insert word
+    counts[word] += 1
+    pairs.push (word, place)
+    rows.push [word, if word == "a" then "A" else word]
+    place += 1
+
+  print "#{last:?} #{queue.pop_front:?} #{seen.len} #{counts:?} #{pairs:?} #{rows:?}"
+
+  let mut more = []
+  more.extend text.words
+  add_words "x y" &mut more
+  more.sort
+  more.dedup
+  more.reverse
+  print (more.join "|")
+  print "#{count_letters more} #{count_letters ["one", "two"]} #{text.words |> count_letters}"
+
+let chains () =
+  let text = "a-b c-dd"
+  print "#{text.words.flat_map (fun word -> word.split "-"):?}"
+  print "#{text.split " " |> .map (fun word -> word.trim):?} #{text.words.map .len |> .sum}"
+  print "#{text.words.filter (fun word -> word.ends_with "dd") |> .first:?} #{text.split "-" |> .last:?}"
+  print "#{text.words == ["a-b", "c-dd"]} #{text.words == text.split " "}"
+
+  print "#{fields "a::b::::c" 2:?}"
+
+  let owned: Vector<String> = text.words |> .map .clone
+  let mut changed = text.trim.clone
+  changed.push '!'
+  print "#{owned:?} #{changed}"
+
+/// The parts outlive what the text was split by.
+let fields (text: &String) (n: usize) : Vector<&String> =
+  let separator = ":".repeat n
+  let mut all = text.split separator |> .filter (fun field -> field.len > 0)
+
+  for field in text.split separator
+    if field.is_empty then all.push "none"
+
+  all
+
+/// Texts are the same as parts of a text, wherever they are.
+let equal () =
+  let text = "b a"
+  let names = ["b", "a"]
+  let owned: Vector<String> = names.map .clone
+  let pair: (String, String) = ("b", "a")
+  let nested: Vector<Vector<String>> = [["b", "a"], ["c"]]
+  let numbered: Vector<(usize, String)> = [(0, "b"), (1, "x")]
+  let rows = ["b a", "c"]
+
+  print "#{owned == text.words} #{text.words != owned} #{["b"] == text.words}"
+  print "#{(text.split_once " " |> .unwrap) == pair} #{text.split_once " " == Some pair}"
+  print "#{nested == rows.map .words} #{nested[0] == text.words} #{owned.enumerate == numbered}"
+  assert owned == text.words
+
+let main () =
+  names
+  structs
+  equal
+  structs
+  lists
+  chains

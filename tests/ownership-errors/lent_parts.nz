@@ -1,4 +1,4 @@
-/// A loop over the parts of a text has each one only for one round.
+/// A part of a text can be kept for as long as the text is there and stays the same.
 let parts () =
   let text = "one two"
   let mut all: Vector<&String> = []
@@ -20,7 +20,24 @@ let copies () =
     all.push same.clone
   print all.len
 
+let gone (names: &Vector<String>) =
+  let mut all = []
+  for name in names
+    let line = "#{name}, too"
+    all.push line.trim
+  print "#{all:?}"
+
+let changed () =
+  let mut text = "one two"
+  for word in text.words
+    text.push_str word
+  let first = text.trim
+  text = first.clone
+  print first
+
 let main () =
+  gone ["ann"]
+  changed
   parts
   lines "a\nb"
   copies

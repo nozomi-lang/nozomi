@@ -445,6 +445,29 @@ let main () =
     }
 }
 
+/// The word is looked for in the whole text, and not in each line.
+#[test]
+fn a_loop_over_the_lines_with_a_word_searches_the_whole_text() {
+    let source = "
+let main () =
+  let text = \"a b\\nc d\\ne f\"
+  for line in text.lines
+    if line.contains \"d\" then print line
+  lines_with &text \"e\"
+
+let lines_with (text: &String) (word: &String) =
+  for line in text.lines
+    if line.contains word && line.len > 1 then print line
+";
+    let rust = nozomi_compiler::build::to_rust("lines.nz", source).map_err(show).unwrap().source;
+
+    for name in ["main_", "lines_with_"] {
+        let body = rust.split(&format!("\nfn {name}")).nth(1).unwrap().split("\nfn ").next().unwrap();
+        assert!(body.contains("nz::string_each_line_with("), "{body}");
+        assert!(!body.contains("string_contains("), "{body}");
+    }
+}
+
 /// A part that is only looked at is lent, and `push_str` writes right into the text.
 #[test]
 fn a_part_of_a_text_needs_no_copy() {
@@ -458,9 +481,10 @@ let main () =
 ";
     let rust = nozomi_compiler::build::to_rust("lent.nz", source).map_err(show).unwrap().source;
     let main = rust.split("fn main_").nth(1).unwrap().split("\nfn ").next().unwrap();
-    assert!(main.contains("nz::string_lent_part("), "{main}");
+    let get = rust.lines().find(|line| line.starts_with("fn string_get")).unwrap();
+    assert!(get.contains("-> Option<nz::Str<") && main.contains("string_get("), "{get} {main}");
 
-    for copies in ["string_get(", "string_clone(", "nz::line(", "with_capacity("] {
+    for copies in ["string_clone(", "nz::line(", "with_capacity("] {
         assert!(!main.contains(copies), "{copies} in {main}");
     }
 }

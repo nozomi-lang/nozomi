@@ -1,11 +1,11 @@
 //! Methods on `String` that need nothing but its other methods.
 
 impl String
-  let split_once &self (separator: &String) : (String, String)? =
+  let split_once &self (separator: &String) : (&String, &String)? =
     let at = try self.find separator
     Some (try self.get (0..at), try self.get ((at + separator.len)..self.len))
 
-  let split_where &self (is_cut: char -> bool) =
+  let split_where &self (is_cut: char -> bool) : Vector<&String> =
     // How many bytes a character takes.
     let width (c: char) : usize =
       if c < '\u{80}' then 1 else if c < '\u{800}' then 2 else if c < '\u{10000}' then 3 else 4
@@ -26,8 +26,8 @@ impl String
     parts.push (self.get (start..self.len)).unwrap
     parts
 
-  let strip_prefix &self (prefix: &String) : String? =
+  let strip_prefix &self (prefix: &String) : &String? =
     if self.starts_with prefix then self.get (prefix.len..self.len) else None
 
-  let strip_suffix &self (suffix: &String) : String? =
+  let strip_suffix &self (suffix: &String) : &String? =
     if self.ends_with suffix then self.get (0..self.len - suffix.len) else None

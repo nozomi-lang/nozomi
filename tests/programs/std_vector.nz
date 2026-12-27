@@ -23,8 +23,10 @@ let main () =
     print p.name
   for (word, n) in "b a c a b a".words.tally.top 2
     print "#{word} #{n}"
-  print "#{["1", "x", "3"].filter_map (fun s -> s.split_once "x"):?}"
-  print "#{["a b", "c"].flat_map (fun s -> s.words):?}"
+  let texts = ["1", "x", "3"]
+  print "#{texts.filter_map (fun s -> s.split_once "x"):?}"
+  let texts = ["a b", "c"]
+  print "#{texts.flat_map (fun s -> s.words):?}"
   let mut start = ["a", "b", "c"]
   let end = start.split_off 1
   print "#{start:?} #{end:?} #{start.split_off 1:?} #{start.split_off 0:?} #{start:?}"

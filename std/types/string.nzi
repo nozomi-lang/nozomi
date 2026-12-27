@@ -3,6 +3,10 @@
 /// `contains`, `starts_with`, `ends_with`, `find`, `split`, `split_once`, `strip_prefix`
 /// and `strip_suffix` also look for a `char`: `vowels.contains c`. A written one is a
 /// text, as in `text.split ","`.
+///
+/// What gives a part of a text lends it, without a copy: `text.trim` is a `&String`,
+/// and `text.lines` a `Vector<&String>`. The text can't change or go while a part is in
+/// use. `text.trim.clone` is a text of its own.
 struct String
 
 impl String
@@ -31,35 +35,34 @@ impl String
   val find : &self -> &String -> usize?
   /// A part of it: `text.get (0..3)`. `None` if it ends before that, or if the part
   /// would cut a character.
-  val get : &self -> Range<usize> -> String?
+  val get : &self -> Range<usize> -> &String?
 
   /// The characters.
   val chars : &self -> Vector<char>
-  /// The bytes it is made of, without a copy. To keep or change them, use
-  /// `text.bytes.clone`.
+  /// The bytes it is made of. To keep or change them, use `text.bytes.clone`.
   val bytes : &self -> &Vector<u8>
   /// The parts between spaces and line breaks, without empty ones.
-  val words : &self -> Vector<String>
+  val words : &self -> Vector<&String>
   /// The lines, without their line breaks.
-  val lines : &self -> Vector<String>
+  val lines : &self -> Vector<&String>
   /// The parts between a separator, also empty ones: `"a,,b".split ","` has three.
-  val split : &self -> &String -> Vector<String>
+  val split : &self -> &String -> Vector<&String>
   /// The parts between the characters that pass a test, also empty ones:
   /// `text.split_where (fun c -> !c.is_alphanumeric)`.
-  val split_where : &self -> (char -> bool) -> Vector<String>
+  val split_where : &self -> (char -> bool) -> Vector<&String>
   /// What is before and after the first separator, or `None` if there is none.
-  val split_once : &self -> &String -> (String, String)?
+  val split_once : &self -> &String -> (&String, &String)?
 
-  /// A copy without the spaces and line breaks at both ends.
-  val trim : &self -> String
-  /// A copy without the spaces and line breaks at the start.
-  val trim_start : &self -> String
-  /// A copy without the spaces and line breaks at the end.
-  val trim_end : &self -> String
+  /// The text without the spaces and line breaks at both ends.
+  val trim : &self -> &String
+  /// The text without the spaces and line breaks at the start.
+  val trim_start : &self -> &String
+  /// The text without the spaces and line breaks at the end.
+  val trim_end : &self -> &String
   /// What comes after this start, or `None` if it starts in another way.
-  val strip_prefix : &self -> &String -> String?
+  val strip_prefix : &self -> &String -> &String?
   /// What comes before this end, or `None` if it ends in another way.
-  val strip_suffix : &self -> &String -> String?
+  val strip_suffix : &self -> &String -> &String?
   /// A copy in lower case.
   val lower : &self -> String
   /// A copy in upper case.

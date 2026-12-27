@@ -20,6 +20,7 @@ mod changing;
 mod constants;
 pub(crate) use calls::{is_method_step, mentions, section};
 mod dyn_values;
+mod empty;
 mod expressions;
 mod functions;
 mod generic;
@@ -122,9 +123,6 @@ struct Ctx<'a> {
     shared: HashSet<String>,
     /// The variables a `move fun` around this has a copy of.
     copied: HashSet<String>,
-    /// The words of a loop, which are a part of the text it goes through. One is
-    /// copied where the program keeps it.
-    parts: HashSet<String>,
     /// The names for places inside Rust values, and what is there.
     in_rust: HashMap<String, RustTy>,
 }
@@ -208,6 +206,7 @@ struct Lowerer<'a> {
     twins: HashSet<Ty>,
     /// The types read now are in the brackets of a Rust one.
     is_exact: bool,
+    empty: empty::Empty,
 }
 
 /// Lower a checked file. The checker must have found no errors.
@@ -284,6 +283,7 @@ fn lower_from<'a>(
         filled: HashMap::new(),
         twins: HashSet::new(),
         is_exact: false,
+        empty: empty::Empty::default(),
     };
     let mut main = None;
     let mut top_level = None;
@@ -344,6 +344,7 @@ fn lower_from<'a>(
         l.changed = false;
         l.is_used = true;
         l.errors.clear();
+        l.forget_reasons();
         l.names.clear();
         l.borrows.clear();
         l.warnings.clear();

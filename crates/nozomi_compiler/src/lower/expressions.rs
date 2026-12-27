@@ -119,7 +119,7 @@ impl<'a> Lowerer<'a> {
             ExprKind::Move(x)
                 if matches!(x.kind, ExprKind::Closure { .. } | ExprKind::Function(_)) && as_operator(x).is_none() =>
             {
-                self.with_own_parts(x, |l| l.move_closure(x, want))
+                self.move_closure(x, want)
             }
             ExprKind::Move(x) => {
                 self.by_name_alone(x, "move", span);
@@ -530,13 +530,26 @@ impl<'a> Lowerer<'a> {
         if matches!(op, BinOp::Eq | BinOp::Ne) {
             // `ages.get name == Some age`, where `age` is a borrow too.
             let is_some =
-                matches!(&a.kind, ExprKind::Call(f, _) if matches!(&f.kind, ExprKind::Name(n) if n == "Some"));
-            let (x, y) = if is_some {
+                |e: E| matches!(&e.kind, ExprKind::Call(f, _) if matches!(&f.kind, ExprKind::Name(n) if n == "Some"));
+            // A tuple with texts can't become one with borrows: `line.split_once "=" == Some pair`.
+            let like = |l: &mut Self, e: E<'a>, x: &Expr| {
+                let is_pair = match &e.kind {
+                    ExprKind::Call(_, args) if is_some(e) => args.iter().any(|a| {
+                        !matches!(a.value.kind, ExprKind::Tuple(_)) && matches!(l.type_of(&a.value), Ty::Tuple(_))
+                    }),
+                    _ => false,
+                };
+                (!is_pair).then(|| x.ty.strip().clone())
+            };
+
+            let (x, y) = if is_some(a) {
                 let y = self.expr(b, None);
-                (self.expr(a, Some(y.ty.strip())), y)
+                let want = like(self, a, &y);
+                (self.expr(a, want.as_ref()), y)
             } else {
                 let x = self.expr(a, None);
-                let y = self.expr(b, Some(x.ty.strip()));
+                let want = like(self, b, &x);
+                let y = self.expr(b, want.as_ref());
                 (x, y)
             };
 

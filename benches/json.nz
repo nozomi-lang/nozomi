@@ -50,7 +50,7 @@ let main () =
   let mut json = ""
 
   for round in 0..rounds
-    let Ok value = Json.parse text.clone else return print "this isn't JSON"
+    let Ok value = Json.parse text else return print "this isn't JSON"
     if round == rounds - 1 then json = value.to_text
 
   let sum = json.bytes.fold 0 (fun sum byte -> sum *% 31 +% u64.from byte)

@@ -619,7 +619,7 @@ impl Expr {
                                     f(a);
                                     f(b);
                                 }
-                                Iter::Items(x) | Iter::User(x, _) | Iter::Rust(x, _) | Iter::Parts(x) => f(x),
+                                Iter::Items(x) | Iter::User(x, _) | Iter::Rust(x, _) => f(x),
                             }
 
                             f(body);
@@ -827,6 +827,4 @@ pub enum Iter {
     User(Expr, String),
     /// A Rust iterator, and the type of its items.
     Rust(Expr, RustTy),
-    /// The parts of a String, which are borrowed from it.
-    Parts(Expr),
 }

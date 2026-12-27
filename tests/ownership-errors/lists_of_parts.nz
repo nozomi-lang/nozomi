@@ -1,0 +1,39 @@
+/// A list that starts empty holds borrows if it only gets borrows. If it gets a value too,
+/// or values are needed later, the borrows need a copy where they are put into it.
+let mixed (text: &String) =
+  let mut all = []
+  for word in text.words
+    all.push word
+  all.push "literal"
+  all.push "#{text}!"
+  print "#{all:?}"
+
+let returned (text: &String) : Vector<String> =
+  let mut all = []
+  for word in text.words
+    all.push word
+  all
+
+let unwritten (text: &String) =
+  let mut counts = Map.new
+  for word in text.words
+    counts[word] = word.len
+  counts
+
+let written (text: &String) =
+  let mut all: Vector<String> = []
+  for word in text.words
+    all.push word
+  print "#{all:?}"
+
+let allowed (text: &String) : Vector<&String> =
+  let mut all = []
+  for word in text.words
+    all.push word
+  all.push "literal"
+  all
+
+let main () =
+  mixed "a b"
+  print "#{returned "a b":?} #{unwritten "a b":?} #{allowed "a b":?}"
+  written "a b"

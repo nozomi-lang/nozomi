@@ -7,7 +7,7 @@ use crate::check::{impl_args, refs_expr, refs_fn, refs_stmt, INTS};
 use crate::eval::type_last_name;
 use std::collections::HashSet;
 
-const ONLY_BUILT: &[&str] = &["from_mut", "from_ref", "hash", "eight_bytes", "trailing_zeros"];
+const ONLY_BUILT: &[&str] = &["from_mut", "from_ref", "hash", "eight_bytes", "part_of", "trailing_zeros"];
 
 pub fn must_build(file: &File) -> bool {
     let is_library = |span: &Span| file.library.iter().any(|r| r.contains(&span.start));

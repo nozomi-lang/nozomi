@@ -1,6 +1,6 @@
 /// The corners of String: empty text, letters of 1 to 4 bytes, every kind of
 /// space, and literals that grow.
-let show (label: String) (parts: &Vector<String>) = print "#{label}: #{parts.len} #{parts:?}"
+let show (label: String) (parts: &Vector<&String>) = print "#{label}: #{parts.len} #{parts:?}"
 
 let main () =
   let empty = ""

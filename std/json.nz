@@ -4,8 +4,8 @@ use Nozomi.Core.String.skip_spaces
 impl Display for Problem
   let fmt &self = "line #{self.line}: #{self.message}"
 
-let parse text =
-  let mut reader = Reader { bytes: text.bytes, text: &text, at: 0 }
+let parse (text: &String) =
+  let mut reader = Reader { bytes: text.bytes, text, at: 0 }
   let value = try reader.value
   reader.skip_space
   fail reader.problem "there is more text after the value" if reader.at < reader.bytes.len
@@ -278,7 +278,7 @@ impl Reader
 
   /// What comes after a `"`, up to the next one.
   let string &mut self =
-    let text = (self.text.get self.plain).unwrap
+    let text = (self.text.get self.plain).unwrap.clone
     if self.skip '"' then Ok text else self.long_string text
 
   /// The rest of a text with an escape, or without an end.

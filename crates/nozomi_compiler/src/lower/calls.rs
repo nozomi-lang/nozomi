@@ -134,6 +134,22 @@ impl<'a> Lowerer<'a> {
         let span = c.span.clone();
         Some(ex(Kind::Std("char.as_text", vec![c]), Ty::Str, &span))
     }
+    /// `count text.words`: only the call says that these are borrows of texts.
+    fn items_first(&mut self, a: &mut Arg<'a>) {
+        let Arg::Ast(e) = a else { return };
+
+        if !matches!(e.kind, ExprKind::Call(..) | ExprKind::Field(..)) || is_made_here(e) || super::empty::is_empty(e) {
+            return;
+        }
+
+        let ty = self.type_of(e);
+        let has_items = matches!(ty, Ty::Vector(_) | Ty::Option(_) | Ty::Map(..) | Ty::Tuple(_) | Ty::Result(..));
+
+        if has_items && !self.is_copy(&ty) {
+            *a = Arg::Core(self.expr(e, None));
+        }
+    }
+
     /// An argument's type, with the borrows it holds.
     pub(super) fn arg_type(&mut self, a: &Arg<'a>) -> Ty {
         match a {
@@ -509,6 +525,7 @@ impl<'a> Lowerer<'a> {
             }
         }
 
+        given.iter_mut().flatten().for_each(|a| self.items_first(a));
         let sig = self.t.fns[&(def as *const _)].clone();
         let check::Ty::Fn(ps, _) = &sig else { unreachable!() };
         let mut actual = Vec::new();
@@ -784,6 +801,13 @@ impl<'a> Lowerer<'a> {
                 let (bytes, at) = (self.borrow(bytes), self.arg_as(&args[1].1, &usize_));
                 std(Kind::Std("eight_bytes", vec![bytes, at]))
             }
+            ("Intrinsics", "part_of") => {
+                let text = self.arg(&args[0].1, None);
+                let ends = [&args[1].1, &args[2].1].map(|end| self.arg_as(end, &usize_));
+                let text = self.borrow(text);
+                let ty = text.ty.clone();
+                ex(Kind::Std("string.part_of", [vec![text], ends.to_vec()].concat()), ty, span)
+            }
             ("Intrinsics", "trailing_zeros") => {
                 let x = self.arg_as(&args[0].1, &Ty::Int("u64"));
                 std(Kind::Std("trailing_zeros", vec![x]))
@@ -1049,6 +1073,7 @@ impl<'a> Lowerer<'a> {
         want: Option<&Ty>,
     ) -> Expr {
         let span = &site.span;
+        self.fill(&recv, name, &args);
         let base = recv.ty.strip().clone();
         let is_rust_iterator = matches!(recv.from_rust(), Some(RustTy::Iter(_)));
         let mut recv = if is_rust_iterator { self.as_items(recv) } else { recv };

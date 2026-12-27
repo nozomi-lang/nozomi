@@ -15,7 +15,7 @@ struct Problem
 
 impl Display for Problem
 
-val parse : String -> Result<Value, Problem>
+val parse : &String -> Result<Value, Problem>
 
 impl Value
   /// The value under a name, if this is an object that has one.

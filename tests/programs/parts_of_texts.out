@@ -1,0 +1,23 @@
+<one two=2 three> <one two=2 three> < x>
+one nothing ann nobody
+Some ("one two", "2 three") Some "two=2 three" None Some "one"
+Some "main.nz" Some "gz" Some ""
+one two=2 three
+two=2
+name: ann
+width: 3
+true false false
+true true
+true true false
+name: ann
+width: 3
+["error 1", "error 2"] ["error 1", "error 2"]
+Some "a" Some "b" 3 {"b": 1, "a": 2, "c": 1} [("b", 0), ("a", 1), ("c", 2), ("a", 3)] [["b", "b"], ["a", "A"], ["c", "c"], ["a", "A"]]
+y|x|c|b|a
+5 6 4
+["a", "b", "c", "dd"]
+["a-b", "c-dd"] 7
+Some "c-dd" Some "dd"
+true true
+["a", "b", "c", "none"]
+["a-b", "c-dd"] a-b c-dd!

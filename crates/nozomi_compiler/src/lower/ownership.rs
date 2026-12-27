@@ -75,39 +75,6 @@ impl<'a> Lowerer<'a> {
         }
     }
 
-    /// What a loop lends ends with the round, but a task or a stored function that
-    /// uses it can last longer. So it gets a copy to take along.
-    pub(super) fn with_own_parts(&mut self, user: &'a crate::ast::Expr, f: impl FnOnce(&mut Self) -> Expr) -> Expr {
-        let mut names = Vec::new();
-        check::names_in(user, &mut names);
-        names.sort();
-        names.dedup();
-
-        let mut copies = Vec::new();
-
-        for name in names {
-            let Some(Entry::Var(core)) = self.lookup(&name) else { continue };
-
-            if self.cx.parts.contains(&core) {
-                let part = self.local(&core, &user.span);
-                copies.push((name, self.take(part)));
-            }
-        }
-
-        if copies.is_empty() {
-            return f(self);
-        }
-
-        self.scoped(|l| {
-            let own =
-                |(name, value): (String, Expr)| Stmt::Let { pat: l.bind(&name, false, &Ty::Str), value, else_: None };
-            let copies = copies.into_iter().map(own).collect();
-            let x = f(l);
-            let ty = x.ty.clone();
-            ex(Kind::Block(copies, Some(bx(x))), ty, &user.span)
-        })
-    }
-
     /// Check that a place can be moved out of.
     pub(super) fn need_own(&mut self, place: &Expr) {
         if let Some(n) = root(place).filter(|n| self.cx.shared.contains(*n)) {
@@ -150,6 +117,7 @@ impl<'a> Lowerer<'a> {
             _ => "take it out with `replace`, which leaves another value there",
         });
         let or_way_out = way_out.map(|way| format!(", or {way}")).unwrap_or_default();
+        let needed_by = self.needed_by(&place.span);
         let lent_from = root(place).and_then(|n| self.bound.get(n)).and_then(|at| self.lent_from.get(at)).cloned();
         let err = self.error(
             "move-out-of-borrow",
@@ -168,6 +136,8 @@ impl<'a> Lowerer<'a> {
         if let Some(from) = &lent_from {
             err.notes.push((from.clone(), format!("{name} is borrowed from here")));
         }
+
+        err.notes.extend(needed_by);
 
         if is_dyn_value {
             err.help = Some("a `dyn` is only ever a borrow: take it as `&x`".into());
@@ -359,12 +329,6 @@ impl<'a> Lowerer<'a> {
             return e;
         }
 
-        if self.is_part(&e) {
-            let span = e.span.clone();
-            let text = self.borrow(e);
-            return self.core_string("clone", vec![text], Ty::Str, &span);
-        }
-
         let (ty, span) = (e.ty.clone(), e.span.clone());
 
         if self.is_copy(&ty) {
@@ -379,21 +343,8 @@ impl<'a> Lowerer<'a> {
         ex(Kind::Move(bx(e)), ty, &span)
     }
 
-    /// Is this a word of the text that a loop goes through?
-    fn is_part(&self, e: &Expr) -> bool {
-        match &e.kind {
-            Kind::Local(n) => self.cx.parts.contains(n),
-            Kind::Deref(b) => self.is_part(b),
-            _ => false,
-        }
-    }
-
     /// A value of exactly type `want`.
     pub(super) fn own_as(&mut self, e: Expr, want: &Ty) -> Expr {
-        if matches!(want, Ty::Ref(_)) && self.is_part(&e) {
-            return self.borrow(e);
-        }
-
         if let Ty::RefMut(to) = want {
             if is_place(&e) {
                 let e = self.borrow_mut_to(e, to);
@@ -466,6 +417,10 @@ impl<'a> Lowerer<'a> {
             return e;
         }
 
+        if self.is_settled(&e, want) {
+            return e;
+        }
+
         let label = format!("this is a `{}`", e.ty);
         let err =
             self.error("move-out-of-borrow", &e.span, "this holds borrowed values, but owned ones are needed here");
@@ -481,6 +436,10 @@ impl<'a> Lowerer<'a> {
         if is != needed && has_brackets(is) && has_brackets(needed) {
             self.other_brackets(&e, needed);
         } else if is != needed && without_borrows(is) == without_borrows(needed) {
+            if self.is_settled(&e, needed) {
+                return e;
+            }
+
             let message = format!("expected `{needed}`, found `{is}`");
             self.error("type-mismatch", &e.span, message).help =
                 Some("a `&` inside a type counts too: copy what is in it, as in `.map (fun x -> x.clone)`, or write the same type in both places".into());

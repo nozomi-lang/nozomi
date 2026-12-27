@@ -269,7 +269,7 @@ impl Printer<'_> {
     }
 
     /// A type whose first borrow lasts `outer`, and the ones in that `inner`.
-    fn lasting(&self, t: &Ty, outer: &str, inner: Lifetimes) -> String {
+    pub(super) fn lasting(&self, t: &Ty, outer: &str, inner: Lifetimes) -> String {
         match t {
             Ty::Option(t) if is_borrow(t) => format!("Option<{}>", self.lasting(t, outer, inner)),
             Ty::Ref(of) if super::is_wide(t) => super::wide(outer, of, &|t| self.ty_with(t, inner)),

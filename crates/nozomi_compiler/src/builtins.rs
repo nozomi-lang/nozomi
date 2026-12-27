@@ -883,8 +883,8 @@ pub fn associated<'a>(it: &mut Interp<'a>, ty: &str, name: &str, span: &Span) ->
         ("Ptr", "from_mut" | "from_ref") => format!("Ptr.{name}"),
         (
             "Intrinsics",
-            "alloc" | "free" | "resize" | "cast" | "fit" | "hash" | "debug_check" | "eight_bytes" | "trailing_zeros"
-            | "nearest",
+            "alloc" | "free" | "resize" | "cast" | "fit" | "hash" | "debug_check" | "eight_bytes" | "part_of"
+            | "trailing_zeros" | "nearest",
         ) => {
             format!("Intrinsics.{name}")
         }

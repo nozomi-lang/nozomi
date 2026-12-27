@@ -1,5 +1,5 @@
 /// `get` gives a part of a text, by the places of its bytes.
-let after (text: &String) (mark: &String) : String? =
+let after (text: &String) (mark: &String) : &String? =
   let at = try text.find mark
   text.get (at + mark.len..text.len)
 

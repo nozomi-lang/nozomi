@@ -68,10 +68,14 @@ impl<'a> Lowerer<'a> {
                 let x = match ty {
                     Some(ty) => {
                         let found = self.type_of(value);
-                        let want = self.with_borrows(ty, found);
+                        let want =
+                            self.starts_with(pat, Some(ty), value).unwrap_or_else(|| self.with_borrows(ty, found));
                         self.tail(value, &want)
                     }
-                    None => self.expr(value, None),
+                    None => match self.starts_with(pat, None, value) {
+                        Some(ty) => self.tail(value, &ty),
+                        None => self.expr(value, None),
+                    },
                 };
 
                 if let Some(named) = self.name_in_rust(pat, &x, value) {
@@ -265,6 +269,10 @@ impl<'a> Lowerer<'a> {
 
         self.need_mut(&place);
 
+        if op.is_none() {
+            self.fill_whole(&place, value);
+        }
+
         if let Some(op) = op.filter(|_| is_rust(&place.ty)) {
             let x = self.expr(value, None);
             let changes = format!("{}=", op.text());
@@ -351,6 +359,10 @@ impl<'a> Lowerer<'a> {
 
     /// `map[key] = value` and `map[key] += value`, of a Map or a SortedMap
     fn assign_entry(&mut self, m: Expr, key: E<'a>, op: Option<BinOp>, value: E<'a>, span: &Span, out: &mut Vec<Stmt>) {
+        if op.is_none() {
+            self.fill_with(&m, &[(0, key), (1, value)]);
+        }
+
         let Some((k, v)) = self.entries_of(&m.ty) else { return };
         let x = self.tail(value, &v);
         let key = self.expr(key, None);
@@ -463,14 +475,7 @@ impl<'a> Lowerer<'a> {
             let Ty::Vector(elem) = &x.ty else { unreachable!() };
 
             if self.is_copy(elem) {
-                let stmt = self.for_body(par, pat, elem, Iter::Items(each), body);
-                return out.push(stmt);
-            }
-        }
-
-        if let (PatKind::Bind { .. } | PatKind::Wild, false) = (&pat.kind, par || in_place) {
-            if let Some(parts) = Self::parts_of_text(&x) {
-                let mut stmt = self.for_body(par, pat, &Ty::Str.by_ref(), Iter::Parts(parts), body);
+                let mut stmt = self.for_body(par, pat, elem, Iter::Items(each), body);
                 self.only_lines_with(&mut stmt);
                 return out.push(stmt);
             }
@@ -557,7 +562,7 @@ impl<'a> Lowerer<'a> {
     /// If all that a loop over `text.lines` does is behind `if line.contains word`, it needs only
     /// the lines with the word. To look for it in the whole text is faster than in each line.
     fn only_lines_with(&self, stmt: &mut Stmt) {
-        let Stmt::For { pat: Pat::Bind(line, ..), iter: Iter::Parts(lines), body, .. } = stmt else { return };
+        let Stmt::For { pat: Pat::Bind(line, ..), iter: Iter::Items(lines), body, .. } = stmt else { return };
         let Kind::Std(each @ "string.each_line", from) = &mut lines.kind else { return };
 
         let inside = match &body.kind {
@@ -627,7 +632,7 @@ impl<'a> Lowerer<'a> {
         }
 
         let over = match &iter {
-            Iter::Items(x) | Iter::Parts(x) | Iter::Rust(x, _) | Iter::User(x, _) => Some(x.span.clone()),
+            Iter::Items(x) | Iter::Rust(x, _) | Iter::User(x, _) => Some(x.span.clone()),
             _ => None,
         };
 
@@ -636,10 +641,6 @@ impl<'a> Lowerer<'a> {
             l.from = over;
             let pat = l.arm_pat(pat, elem, is_part && matches!(elem, Ty::Ref(_)));
             l.from = None;
-
-            if let (Iter::Parts(_), Pat::Bind(name, ..)) = (&iter, &pat) {
-                l.cx.parts.insert(name.clone());
-            }
 
             Stmt::For { par, pat, iter, body: l.tail(body, &Ty::Unit) }
         });

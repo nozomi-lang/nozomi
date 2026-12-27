@@ -24,7 +24,7 @@ let main () =
         text.push_str (text_of piece)
         chars.extend piece
       | 4 ->
-        text = text.trim
+        text = text.trim.clone
         while !chars.is_empty && chars[chars.len - 1].is_whitespace
           _ = chars.pop
         while !chars.is_empty && chars[0].is_whitespace

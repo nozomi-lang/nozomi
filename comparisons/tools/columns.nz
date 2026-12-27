@@ -13,7 +13,7 @@ let main (columns: String) path ~(separator = ",") ~(total: usize = 0) =
   while true
     let text = try file.read &mut part
     break if text.is_empty
-    let text = text.strip_suffix "\n" |> .unwrap_or_else (fun () -> text.clone)
+    let text = text.strip_suffix "\n" |> .unwrap_or &text
     if total > 0 then add_totals &mut totals text separator wanted[0] total
     else print (keep_columns text separator wanted)
 

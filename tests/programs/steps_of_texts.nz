@@ -32,7 +32,8 @@ let main () =
   print "#{words.map .upper |> .filter_map (fun w -> if w.len > 3 then Some w else None):?}"
   print "#{words.filter_map (fun w -> if w.len > 3 then Some w else None) |> .first:?}"
   print "#{words.flat_map (fun w -> [w, w]) |> .skip 1 |> .take 2:?}"
-  print "#{["a b", "c", "d e f"].flat_map .words |> .take 4 |> .join "|"}"
+  let lines = ["a b", "c", "d e f"]
+  print "#{lines.flat_map .words |> .take 4 |> .join "|"}"
   print "#{"a b\nc\n\nd".lines |> .take_while (fun line -> line != "") |> .flat_map .words:?}"
 
   // The ends of a chain.

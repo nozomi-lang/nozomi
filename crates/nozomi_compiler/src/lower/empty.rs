@@ -1,0 +1,229 @@
+//! What a variable that starts empty holds. `let mut errors = []` doesn't say whether
+//! these are values or borrows of them: what the program puts there does.
+
+use super::*;
+
+/// The place of its `let`, and its type without borrows.
+type Started = (usize, Ty);
+
+#[derive(Default)]
+pub(super) struct Empty {
+    /// Where the variables are that start empty, with their type arguments that are
+    /// written: `Map<_, u32>` leaves one open.
+    lets: HashMap<usize, Vec<usize>>,
+    /// The types that have borrows in them.
+    lends: HashMap<Started, Ty>,
+    /// The ones that need values, and where that shows.
+    owns: HashMap<Started, Span>,
+    /// What is put into one of those now, with the name of the variable.
+    into: Vec<(Span, String, Span)>,
+}
+
+impl<'a> Lowerer<'a> {
+    /// The type of a variable with nothing in it yet, if it gets borrows later.
+    pub(super) fn starts_with(&mut self, pat: &APat, written: Option<&Type>, value: E<'a>) -> Option<Ty> {
+        let PatKind::Bind { .. } = &pat.kind else { return None };
+        let is_open = |t: &Type| matches!(t, Type::Infer);
+
+        let known: Vec<usize> = match written {
+            None => Vec::new(),
+            Some(Type::Path { args, .. }) => (0..args.len()).filter(|&i| !is_open(&args[i])).collect(),
+            Some(Type::Option(t) | Type::Array { elem: t, .. }) if is_open(t) => Vec::new(),
+            Some(_) => return None,
+        };
+
+        if !is_empty(value) {
+            return None;
+        }
+
+        self.empty.lets.insert(pat.span.start, known);
+        let ty = self.type_of(value);
+        self.empty.lends.get(&(pat.span.start, ty)).cloned()
+    }
+
+    fn started(&self, e: &Expr) -> Option<Started> {
+        let mut e = e;
+
+        while let Kind::Deref(b) | Kind::Ref(b) | Kind::RefMut(b) | Kind::Move(b) = &e.kind {
+            e = b;
+        }
+
+        let Kind::Local(name) = &e.kind else { return None };
+        let at = *self.bound.get(name)?;
+        self.empty.lets.contains_key(&at).then(|| (at, borrows::without_borrows(&e.ty)))
+    }
+
+    /// `errors.push line`: now `errors` holds borrows of texts, if `line` is one.
+    pub(super) fn fill(&mut self, into: &Expr, name: &str, args: &Args<'a>) {
+        let Some(at) = self.started(into) else { return };
+        let of = into.ty.strip().clone();
+
+        let puts: Vec<(usize, &Arg<'a>)> = match (&of, name, args.as_slice()) {
+            (Ty::Vector(_), "push" | "fill_next", [x]) | (Ty::Vector(_), "insert", [_, x]) => vec![(0, &x.1)],
+            (Ty::Vector(_), "extend", [more]) => {
+                if let Ty::Vector(t) = self.arg_held(&more.1).strip() {
+                    self.fill_one(&at, &of, 0, (**t).clone(), &more.1);
+                }
+
+                return;
+            }
+            (Ty::Map(..), "insert", [k, v]) => vec![(0, &k.1), (1, &v.1)],
+            (Ty::Named(n, _), ..) => {
+                let Some(def) = self.method_of(n, name).filter(|d| d.receiver == Some(Receiver::RefMut)) else {
+                    return;
+                };
+                return self.fill_named(&at, &of, def, args);
+            }
+            _ => return,
+        };
+
+        for (i, arg) in puts {
+            let held = self.arg_held(arg);
+            self.fill_one(&at, &of, i, held, arg);
+        }
+    }
+    /// `best = Some line` and `counts[word] = 1`.
+    pub(super) fn fill_with(&mut self, into: &Expr, parts: &[(usize, E<'a>)]) {
+        let Some(at) = self.started(into) else { return };
+        let of = into.ty.strip().clone();
+
+        for (i, x) in parts {
+            let arg = Arg::Ast(x);
+            let held = self.arg_held(&arg);
+            self.fill_one(&at, &of, *i, held, &arg);
+        }
+    }
+    pub(super) fn fill_whole(&mut self, into: &Expr, value: E<'a>) {
+        let Some(at) = self.started(into) else { return };
+        let of = into.ty.strip().clone();
+        let arg = Arg::Ast(value);
+        let held = self.arg_held(&arg);
+
+        if let (Ty::Option(_), Ty::Option(t)) = (&of, &held) {
+            self.fill_one(&at, &of, 0, (**t).clone(), &arg);
+        }
+    }
+
+    /// The parameters say which type argument each value belongs to.
+    fn fill_named(&mut self, at: &Started, of: &Ty, def: &'a FnDef, args: &Args<'a>) {
+        let check::Ty::Fn(params, _) = self.t.fns[&(def as *const _)].clone() else { return };
+        let check::Ty::Con(_, own) = &params[0].ty else { return };
+
+        for ((_, arg), p) in args.iter().zip(&params[1..]) {
+            let held = self.arg_held(arg);
+            let mut found = Subst::default();
+            self.learn_inside(&p.ty, &held, &mut found);
+
+            for (i, t) in own.iter().enumerate() {
+                let check::Ty::Param(id) = t else { continue };
+
+                if let Some(t) = found.params.get(id) {
+                    self.fill_one(at, of, i, t.clone(), arg);
+                }
+            }
+        }
+    }
+
+    fn arg_held(&mut self, arg: &Arg<'a>) -> Ty {
+        match arg {
+            Arg::Core(x) => x.ty.clone(),
+            Arg::Ast(e) => self.held_or_text(e),
+        }
+    }
+
+    /// `of` gets a `held` as its type argument `i`.
+    fn fill_one(&mut self, at: &Started, of: &Ty, i: usize, held: Ty, arg: &Arg<'a>) {
+        let span = match arg {
+            Arg::Ast(e) => &e.span,
+            Arg::Core(x) => &x.span,
+        };
+
+        if self.empty.lets[&at.0].contains(&i) {
+            return;
+        }
+
+        if held == Ty::Error || self.is_copy(&borrows::without_borrows(&held)) {
+            return;
+        }
+
+        if let Some(owns) = self.empty.owns.get(at) {
+            let name = self.empty_name(at);
+            self.empty.into.push((span.clone(), name, owns.clone()));
+            return;
+        }
+
+        let holds = self.holds(&held);
+        let mut ty = of.clone();
+
+        let slot = match &mut ty {
+            Ty::Vector(t) | Ty::Option(t) => &mut **t,
+            Ty::Map(k, _) if i == 0 => &mut **k,
+            Ty::Map(_, v) => &mut **v,
+            Ty::Named(_, ts) => &mut ts[i],
+            _ => return,
+        };
+
+        if *slot == held || borrows::without_borrows(slot) != borrows::without_borrows(&held) {
+            return;
+        }
+
+        if holds && *slot == borrows::without_borrows(slot) {
+            *slot = held;
+            self.empty.lends.insert(at.clone(), ty);
+            self.changed = true;
+        } else {
+            // It gets values too, so the borrows need a copy.
+            self.keep_values(at.clone(), span);
+        }
+    }
+
+    fn keep_values(&mut self, at: Started, span: &Span) {
+        self.empty.lends.remove(&at);
+        self.empty.owns.insert(at, span.clone());
+        self.changed = true;
+    }
+
+    /// A `want` is needed here. A variable that got borrows can need values, so there they
+    /// need a copy. One that got nothing can take borrows, as in `add_words text &mut all`.
+    pub(super) fn is_settled(&mut self, e: &Expr, want: &Ty) -> bool {
+        let (is, want) = (e.ty.strip(), want.strip());
+        let Some(at) = self.started(e).filter(|at| at.1 == borrows::without_borrows(want)) else { return false };
+
+        if *want == at.1 && self.empty.lends.get(&at) == Some(is) {
+            self.keep_values(at, &e.span);
+        } else if *is == at.1 && !self.empty.owns.contains_key(&at) && self.empty.lets[&at.0].is_empty() {
+            self.empty.lends.entry(at).or_insert_with(|| want.clone());
+            self.changed = true;
+        } else {
+            return false;
+        }
+
+        true
+    }
+
+    fn empty_name(&self, at: &Started) -> String {
+        let name = self.bound.iter().find(|(_, place)| **place == at.0).map(|(n, _)| n.as_str());
+        name.map_or("this".into(), shown)
+    }
+
+    /// Why a value is needed at this place, if a variable that started empty is the reason.
+    pub(super) fn needed_by(&self, place: &Span) -> Option<(Span, String)> {
+        let into = self.empty.into.iter().rev().find(|(x, ..)| x.start <= place.start && place.end <= x.end);
+        into.map(|(_, name, at)| (at.clone(), format!("{name} needs values of its own because of this")))
+    }
+    pub(super) fn forget_reasons(&mut self) {
+        self.empty.into.clear();
+    }
+}
+
+/// `[]`, `None`, `Map.new` or `Vector.with_capacity 8`.
+pub(super) fn is_empty(e: &ast::Expr) -> bool {
+    let is_new = |f: &ast::Expr| matches!(&f.kind, ExprKind::Field(of, n) if matches!(&of.kind, ExprKind::Name(t) if t.starts_with(char::is_uppercase)) && matches!(n.as_str(), "new" | "with_capacity"));
+
+    match &e.kind {
+        ExprKind::Array(items) => items.is_empty(),
+        ExprKind::Name(n) => n == "None",
+        ExprKind::Call(f, _) => is_new(f),
+        _ => is_new(e),
+    }
+}

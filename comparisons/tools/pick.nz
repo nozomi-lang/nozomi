@@ -20,7 +20,7 @@ let read_steps (place: &String) : Result<Vector<Step>, String> =
   for part in place.split "."
     for (i, step) in part.split "[" |> .enumerate
       if i > 0 then steps.push (try read_index step)
-      else if !step.is_empty then steps.push (.Field step)
+      else if !step.is_empty then steps.push (.Field step.clone)
 
   Ok steps
 

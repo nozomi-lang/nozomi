@@ -22,6 +22,9 @@ pub(super) fn lazy(e: Expr) -> Expr {
 pub(super) fn is_chain(e: &Expr) -> bool {
     matches!(e.kind, Kind::Std("items.collect", _))
 }
+fn is_parts(e: &Expr) -> bool {
+    matches!(&e.kind, Kind::Std("string.each_word" | "string.each_line" | "string.each_part", _))
+}
 fn is_lazy(e: &Expr) -> bool {
     match &e.kind {
         Kind::Std(name, _) => name.starts_with("steps."),
@@ -94,7 +97,9 @@ impl<'a> Lowerer<'a> {
                     "lower" => std("string.lower", xs, ty),
                     "upper" => std("string.upper", xs, ty),
                     "parse" => std("string.parse", xs, ty),
-                    "bytes" => self.core_string(name, xs, ty.by_ref(), span),
+                    "bytes" | "trim" | "trim_start" | "trim_end" => self.core_string(name, xs, ty.by_ref(), span),
+                    "lines" | "words" | "split" => self.core_string(name, xs, vector(Ty::Str.by_ref()), span),
+                    "get" => self.core_string(name, xs, option(Ty::Str.by_ref()), span),
                     "push_str" if parts::writes_scalars(&xs) => std("string.write", xs, ty),
                     _ => self.core_string(name, xs, ty, span),
                 }
@@ -122,10 +127,7 @@ impl<'a> Lowerer<'a> {
 
                 std(n, xs, ty)
             }
-            Ty::Tasks(_) => match a(0) {
-                Arg::Ast(future) => self.with_own_parts(future, |l| l.spawn(recv, name, &Arg::Ast(future), span)),
-                future => self.spawn(recv, name, &future, span),
-            },
+            Ty::Tasks(_) => self.spawn(recv, name, &a(0), span),
             Ty::Atomic(t) => {
                 let n = match name {
                     "load" => "atomic.load",
@@ -533,15 +535,21 @@ impl<'a> Lowerer<'a> {
             "sum" => std("items.sum", vec![items], elem.strip().clone()),
             "max" | "min" => std(if name == "max" { "items.max" } else { "items.min" }, vec![items], option(elem)),
             "first" => std("items.first", vec![items], option(elem)),
-            "last" => std(if is_lazy(&items) { "steps.last" } else { "items.last" }, vec![items], option(elem)),
+            // The parts of a text can only be found from its start.
+            "last" => std(
+                if is_lazy(&items) || is_parts(&items) { "steps.last" } else { "items.last" },
+                vec![items],
+                option(elem),
+            ),
             "get" => {
                 let i = self.arg_as(&a(0), &usize_);
                 std("items.get", vec![items, i], option(elem))
             }
             "enumerate" => step("steps.enumerate", vec![items], Ty::Tuple(vec![usize_, elem]), span),
             "reversed" => {
-                // Steps, and the places of a mask, only go forwards.
-                let has_end = !is_lazy(&items) && !matches!(items.kind, Kind::Std("lanes.each_place", _));
+                // Steps, the parts of a text and the places of a mask only go forwards.
+                let only_forwards = is_lazy(&items) || is_parts(&items);
+                let has_end = !only_forwards && !matches!(items.kind, Kind::Std("lanes.each_place", _));
                 let items = match has_end {
                     true => items,
                     false => ex(Kind::Std("items.owned", vec![collect(items)]), vector(elem.clone()), span),
@@ -762,23 +770,6 @@ impl<'a> Lowerer<'a> {
         };
 
         Some(ex(Kind::Std(each, xs.clone()), e.ty.clone(), &e.span))
-    }
-
-    /// The parts of a text for a loop that copies none of them, also after steps
-    /// that pass them on as they are: `text.lines.skip 1`.
-    pub(super) fn parts_of_text(e: &Expr) -> Option<Expr> {
-        let Kind::Std(name, xs) = &e.kind else { return Self::one_by_one(e) };
-
-        let name = match *name {
-            "items.collect" | "items.owned" => return Self::parts_of_text(&xs[0]),
-            "steps.filter" => "steps.filter_parts",
-            name @ ("steps.skip" | "steps.take") => name,
-            _ => return None,
-        };
-
-        let mut xs = xs.clone();
-        xs[0] = Self::parts_of_text(&xs[0])?;
-        Some(ex(Kind::Std(name, xs), e.ty.clone(), &e.span))
     }
 
     /// An iterator over a Vector's or a Range's elements, and their type.

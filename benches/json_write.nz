@@ -46,7 +46,7 @@ impl Random
 let main () =
   let rounds: u32 = 100
   let text = sample 5000
-  let Ok value = Json.parse text.clone else return print "this isn't JSON"
+  let Ok value = Json.parse text else return print "this isn't JSON"
   let mut json = ""
 
   for _ in 0..rounds

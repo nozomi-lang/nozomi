@@ -623,7 +623,7 @@ impl Prover<'_> {
                     (None, (is_stored && self.takes_memory(x.ty.strip())).then_some(LONGEST))
                 }
             },
-            Iter::User(x, _) | Iter::Rust(x, _) | Iter::Parts(x) => {
+            Iter::User(x, _) | Iter::Rust(x, _) => {
                 self.value(x, st);
                 (None, None)
             }

@@ -1,8 +1,7 @@
-/// `skip`, `take` and `filter` between a text and a loop copy no parts either,
-/// except where the program keeps one or changes the text.
+/// `skip`, `take` and `filter` between a text and a loop copy no parts either.
 let after_header (text: String) =
   for line in text.lines.skip 1
-    return line if !line.is_empty
+    return line.clone if !line.is_empty
   "none"
 
 let main () =
@@ -10,7 +9,7 @@ let main () =
   let mut kept: Vector<String> = []
   for line in text.lines.skip 1
     continue if line.is_empty
-    kept.push line
+    kept.push line.clone
     for part in line.split "," |> .take 1
       print "[#{part}]"
   print "#{kept:?}"
@@ -26,7 +25,7 @@ let main () =
   for word in "tea oak lamp toast".words.filter (fun w -> w.starts_with wanted) |> .skip 1
     print word
   for word in "tea oak lamp".words.filter (fun w -> w.len > 3)
-    wanted = word
+    wanted = word.clone
   let looks (word: &String) =
     looked_at += 1
     word.len == 3
@@ -42,13 +41,13 @@ let main () =
   // These change the text they go through.
   for word in "#{text}!".words.take 1
     print word
-  for word in text.words.skip 1
+  for word in text.clone.words.skip 1
     text.push_str word
   print text
-  for line in text.lines.filter (fun l -> l.len > 2)
-    text = line
+  for line in text.clone.lines.filter (fun l -> l.len > 2)
+    text = line.clone
   print text
-  for word in text.words.take 1
+  for word in text.clone.words.take 1
     let given = text
     print "#{given} #{word}"
     text = ""

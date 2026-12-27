@@ -15,7 +15,7 @@ let main path ~(reverse = false) ~(unique = false) ~(numeric = false) =
 
 /// Lines with the same number are in the order of their bytes. If each number should be
 /// there only once, the first line that has it stays.
-let in_order_of_numbers (lines: Vector<String>) unique : Vector<String> =
+let in_order_of_numbers (lines: Vector<&String>) unique : Vector<&String> =
   let mut numbered = []
   for line in move lines
     numbered.push (read_number line, line)

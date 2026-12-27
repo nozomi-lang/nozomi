@@ -930,7 +930,8 @@ impl<'a> Printer<'a> {
         let [block, table] = ["block", "table"].map(|f| self.names[&field(self.types[&entries], f)].clone());
         let words = self.names[&field(self.types[&field(self.types[&entries], "table")], "words")].clone();
         let entries = self.names[&entries].clone();
-        let (key, value) = (self.ty(&kv[0].clone().by_ref()), self.ty(&kv[1].clone().by_ref()));
+        // A `&String` in the Map can outlive it.
+        let [key, value] = kv.map(|t| self.lasting(&t.clone().by_ref(), "'_", long));
         let [lent_key, lent_value] = [0, 1].map(|i| {
             let part = ["&e.f_key", "&e.f_value"][i];
             if lends_wide(kv[i]) {
@@ -1254,12 +1255,6 @@ impl{args} nz::Show for {name}{args} {{
                         put!(self, " {{\nlet {v} = {converted};\n");
                         Ty::Unit
                     }
-                    Iter::Parts(x) => {
-                        put!(self, "{label}: for {v} in ");
-                        self.expr(x);
-                        put!(self, " {{\nlet {v} = nz::lend(&{v});\n");
-                        Ty::Str.by_ref()
-                    }
                     Iter::User(x, next) => {
                         let it = self.fresh("iter_");
                         put!(self, "let mut {it} = ");
@@ -1346,7 +1341,7 @@ impl{args} nz::Show for {name}{args} {{
                 put!(self, ", {next}");
                 Ty::Unit
             }
-            Iter::Rust(..) | Iter::Parts(..) => unreachable!("reported while lowering"),
+            Iter::Rust(..) => unreachable!("reported while lowering"),
         };
 
         let (start, end) = if waits { ("nz::run(async ", ")") } else { ("", "") };
@@ -1695,25 +1690,6 @@ impl{args} nz::Show for {name}{args} {{
         }
     }
 
-    /// `text.get (0..3) |> .unwrap` where it is only looked at: without a copy, unless that is
-    /// in the way.
-    fn lend_part_of_text(&mut self, part: &Expr) -> bool {
-        let Kind::Std("option.unwrap", got) = &part.kind else { return false };
-        let Kind::Call(get, given) = &got[0].kind else { return false };
-        let is_named = |names: &HashMap<*const Expr, String>| names.contains_key(&std::ptr::from_ref(part));
-
-        if get != "string_get" || is_named(&self.unmade) || is_named(&self.made) || self.copied.contains(&part.span) {
-            return false;
-        }
-
-        let start = self.out.len();
-        put!(self, "(nz::option_unwrap(");
-        self.call("nz::string_lent_part", given, None);
-        let at = self.at(&part.span);
-        put!(self, ", {at}))");
-        self.lent.push((start..self.out.len(), part.span.clone()));
-        true
-    }
     /// `text.push_str "#{n}, "` writes the parts right into the text, unless one of them
     /// leaves the function halfway, or needs the text.
     fn push_parts(&mut self, name: &str, given: &[Expr], e: &Expr) -> bool {
@@ -2223,7 +2199,7 @@ impl{args} nz::Show for {name}{args} {{
                 self.expr(p);
                 put!(self, ").0.as_ref()");
             }
-            Kind::Ref(p) if self.lend_from_rust(p) || self.lend_part_of_text(p) => {}
+            Kind::Ref(p) if self.lend_from_rust(p) => {}
             Kind::Ref(p) if is_wide(&e.ty) => self.lend_whole(p),
             Kind::Ref(p) => {
                 let is_made = self.make_borrowed(p);
@@ -2246,7 +2222,7 @@ impl{args} nz::Show for {name}{args} {{
                 put!(self, "{after}");
             }
             Kind::Compare(op, a, b) => {
-                let (before, between, after) = self.comparison(*op, &a.ty, &e.span);
+                let (before, between, after) = self.comparison(*op, [&a.ty, &b.ty], &e.span);
                 put!(self, "{before}");
                 self.expr(a);
                 put!(self, "{between}");
@@ -2607,7 +2583,12 @@ impl{args} nz::Show for {name}{args} {{
     }
 
     /// What stands around the two sides of a comparison, which are borrows.
-    fn comparison(&mut self, op: BinOp, of: &Ty, span: &Span) -> (String, String, String) {
+    fn comparison(&mut self, op: BinOp, [of, with]: [&Ty; 2], span: &Span) -> (String, String, String) {
+        if of.strip() != with.strip() && matches!(op, BinOp::Eq | BinOp::Ne) {
+            let not = if op == BinOp::Ne { "!" } else { "" };
+            return (format!("({not}nz::alike("), ", ".into(), format!(", |a, b| {}))", self.alike(of, with)));
+        }
+
         let is_float = matches!(of.strip(), Ty::Float(_));
 
         let test = match op {
@@ -2621,6 +2602,41 @@ impl{args} nz::Show for {name}{args} {{
 
         let at = self.at(span);
         ("(nz::order(*".into(), ", *".into(), format!(", {at}).{test}())"))
+    }
+
+    /// Are `a` and `b` the same? They are borrows, and one of them has borrows in it where the
+    /// other one has values: `["a", "b"] == text.words`.
+    fn alike(&self, of: &Ty, with: &Ty) -> String {
+        // From a borrow of what is inside to a borrow of the value itself.
+        let part = |name: &str, t: &Ty| match t {
+            Ty::Ref(_) | Ty::RefMut(_) if !lends_wide(t.strip()) => format!("&**{name}"),
+            _ if lends_wide(t.strip()) => format!("nz::lend({name})"),
+            _ => name.to_string(),
+        };
+        let inside = |s: &Self, a: &Ty, b: &Ty| {
+            format!("{{ let (a, b) = ({}, {}); {} }}", part("a", a), part("b", b), s.alike(a, b))
+        };
+
+        match (of.strip(), with.strip()) {
+            (a, b) if a == b => "a == b".to_string(),
+            (Ty::Vector(a), Ty::Vector(b)) => {
+                format!("a.len() == b.len() && a.iter().zip(b.iter()).all(|(a, b)| {})", inside(self, a, b))
+            }
+            (Ty::Option(a), Ty::Option(b)) => {
+                format!(
+                    "match (a, b) {{ (Some(a), Some(b)) => {}, (None, None) => true, _ => false }}",
+                    inside(self, a, b)
+                )
+            }
+            (Ty::Tuple(xs), Ty::Tuple(ys)) => {
+                let same = |i: usize| {
+                    let [x, y] = [of, with].map(|t| self.field_path(t, &i.to_string()));
+                    format!("({{ let (a, b) = (&a.{x}, &b.{y}); {} }})", inside(self, &xs[i], &ys[i]))
+                };
+                (0..xs.len().min(ys.len())).map(same).collect::<Vec<_>>().join(" && ")
+            }
+            _ => "a == b".to_string(),
+        }
     }
 
     fn assert(&mut self, what: &Expr) {
@@ -2638,7 +2654,7 @@ impl{args} nz::Show for {name}{args} {{
         self.expr(a);
         put!(self, ", {and}");
         self.expr(b);
-        let (before, between, after) = self.comparison(*op, &a.ty, &what.span);
+        let (before, between, after) = self.comparison(*op, [&a.ty, &b.ty], &what.span);
         put!(self, ") {{ (left, right) => if !{before}left{between}right{after} ");
         put!(self, "{{ nz::not_true({text:?}, Some([left, right]), {at}) }} }}");
     }
@@ -2818,28 +2834,16 @@ impl{args} nz::Show for {name}{args} {{
             "map.keys_copied" => self.method(&xs[0], ".iter().map(|e| *e.0).collect::<Vector<_>>()"),
             "map.values" => self.method(&xs[0], ".iter().map(|e| e.1).collect::<Vector<_>>()"),
             "map.values_copied" => self.method(&xs[0], ".iter().map(|e| *e.1).collect::<Vector<_>>()"),
-            // They are borrowed from the text, unless that is in the way.
-            _ if n.starts_with("string.each_") => {
+            // They are read from the text, unless a change of it is in the way.
+            "string.each_char" => {
                 let start = self.out.len();
 
                 if self.copied.contains(&e.span) {
-                    if n == "string.each_line_with" {
-                        self.call("string_lines", &xs[..1], None);
-                        put!(self, ".into_iter().filter(|line| string_contains(nz::lend(line), ");
-                        self.expr(&xs[1]);
-                        return put!(self, "))");
-                    }
-
-                    let all = match n {
-                        "string.each_part" => "string_split".to_string(),
-                        _ => format!("{}s", n.replace(".each", "")),
-                    };
-
-                    self.call(&all, xs, None);
+                    self.call("string_chars", xs, None);
                     return put!(self, ".into_iter()");
                 }
 
-                self.call(&format!("nz::{}", n.replace('.', "_")), xs, None);
+                self.call("nz::string_each_char", xs, None);
                 self.lent.push((start..self.out.len(), e.span.clone()));
             }
             "clone" if is_wide(&xs[0].ty) => self.method(&xs[0], ".own()"),
@@ -3169,7 +3173,7 @@ fn find_borrowed(e: &Expr, is_let: bool, all: &mut Vec<*const Expr>) {
 /// `nz::Borrows`? Steps are only an iterator, and a part is a place.
 fn makes_vector(e: &Expr) -> bool {
     match &e.kind {
-        Kind::Std(n, _) if n.starts_with("steps.") => false,
+        Kind::Std(n, _) if n.starts_with("steps.") || n.starts_with("string.each_") => false,
         Kind::Std("items.owned" | "items.copied" | "items.borrowed" | "items.range", _) => false,
         Kind::Std(..) => !is_part(e),
         Kind::Vector(_) | Kind::Call(..) | Kind::Await(_) => true,

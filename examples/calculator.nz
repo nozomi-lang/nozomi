@@ -27,7 +27,7 @@ let read_tokens (source: &String) : Vector<Token> =
     match word.parse with
       | Ok number -> Token.Number number
       | Err _ when "+-*/()=".contains word -> Token.Symbol word.chars.first.unwrap
-      | Err _ -> Token.Word word
+      | Err _ -> Token.Word word.clone
 
 struct Parser
   /// What is still to be read, with the next one last.

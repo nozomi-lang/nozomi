@@ -122,7 +122,7 @@ let count_words text =
   for word in text.words
     counts[word] = (counts.get word).unwrap_or 0 + 1
 
-  counts.to_vector
+  counts.to_vector |> .map fun (word, count) -> (word.clone, count)
 
 let say text = print text
 let pick numbers place = numbers[place]

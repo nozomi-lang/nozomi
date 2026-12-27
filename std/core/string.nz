@@ -101,18 +101,15 @@ impl String
 
     chars
 
-  /// A copy of the bytes from `start` up to `end`.
-  let part &self (start: usize) (end: usize) =
-    let mut part = Self.with_capacity (end - start)
-    part.utf8.append self.utf8 start end
-    part
+  /// The text from `start` up to `end`. Both are where a character starts, or the end.
+  let part &self (start: usize) (end: usize) : &Self = Intrinsics.part_of self start end
 
-  let trim &self =
+  let trim &self : &Self =
     let start = self.spaces_before
     self.part start (self.end_of_text start)
 
-  let trim_start &self = self.part self.spaces_before self.len
-  let trim_end &self = self.part 0 (self.end_of_text 0)
+  let trim_start &self : &Self = self.part self.spaces_before self.len
+  let trim_end &self : &Self = self.part 0 (self.end_of_text 0)
 
   let spaces_before &self : usize =
     let mut start = 0
@@ -159,8 +156,8 @@ impl String
 
     at
 
-  let words &self =
-    let mut words: Vector<Self> = []
+  let words &self : Vector<&Self> =
+    let mut words: Vector<&Self> = []
     let mut at: usize = 0
 
     while true
@@ -177,8 +174,8 @@ impl String
     let Some end = self.find_from at newline else return Some (self.len, self.len)
     if at < end && self.utf8[end - 1] == 13 then Some (end - 1, end + 1) else Some (end, end + 1)
 
-  let lines &self =
-    let mut lines: Vector<Self> = []
+  let lines &self : Vector<&Self> =
+    let mut lines: Vector<&Self> = []
     let newline = Self.of_char '\n'
     let mut start: usize = 0
 
@@ -309,7 +306,7 @@ impl String
 
   let find &self (text: &Self) = self.find_from 0 text
 
-  let get &self (range: Range<usize>) : Self? =
+  let get &self (range: Range<usize>) : &Self? =
     let (start, end) = (range.start, range.end)
     let is_inside = start <= end && end <= self.len
     if is_inside && self.is_edge start && self.is_edge end then Some (self.part start end) else None
@@ -333,9 +330,9 @@ impl String
 
     places
 
-  let split &self (separator: &Self) =
+  let split &self (separator: &Self) : Vector<&Self> =
     return self.split_at_byte separator.utf8[0] if separator.len == 1
-    let mut parts: Vector<Self> = []
+    let mut parts: Vector<&Self> = []
     let mut start: usize = 0
 
     for at in self.places_of separator
@@ -347,9 +344,9 @@ impl String
 
   /// Cuts in one go through the text, sixteen bytes at a time, and 64 inside a
   /// long part.
-  let split_at_byte &self (byte: u8) =
+  let split_at_byte &self (byte: u8) : Vector<&Self> =
     // Enough for most lines, and never more parts than there can be.
-    let mut parts: Vector<Self> = Vector.with_capacity ((self.len + 1).min 8)
+    let mut parts: Vector<&Self> = Vector.with_capacity ((self.len + 1).min 8)
     let mut start: usize = 0
     let mut at: usize = 0
 
@@ -401,7 +398,10 @@ impl String
     all
 
 impl Clone for String
-  let clone &self = self.part 0 self.len
+  let clone &self =
+    let mut copy = Self.with_capacity self.len
+    copy.utf8.append self.utf8 0 self.len
+    copy
 
 impl Drop for String
   /// Bytes need no destructor, and those of a literal aren't its own.

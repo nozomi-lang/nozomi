@@ -6,26 +6,26 @@ let join base path =
   else
     "#{base}/#{path}"
 
-let parent path =
+let parent (path: &String) : &String? =
   let path = trimmed path
   let name = last_part path
   return None if name.is_empty
   Some (trimmed (start path (path.len - name.len)))
 
-let file_name path =
+let file_name (path: &String) : &String? =
   let name = last_part (trimmed path)
   if ["", ".", ".."].contains name then None else Some name
 
-let stem path = file_name path |> .map (fun name -> start name (stem_len name))
+let stem (path: &String) : &String? = file_name path |> .map (fun name -> start name (stem_len name))
 
-let extension path =
+let extension (path: &String) : &String? =
   let name = try file_name path
   name.get (stem_len name + 1..name.len)
 
 let canonicalize path = Intrinsics.fs_canonicalize path
 
 /// Without each `/` and `/.` at the end, which mean nothing.
-let trimmed (path: &String) =
+let trimmed (path: &String) : &String =
   let mut len = path.len
 
   while len > 1 && ((start path len).ends_with "/" || (start path len).ends_with "/.")
@@ -34,9 +34,9 @@ let trimmed (path: &String) =
   start path len
 
 /// What follows the last `/`.
-let last_part (path: &String) = path.split "/" |> .last |> .unwrap_or ""
+let last_part (path: &String) : &String = path.split "/" |> .last |> .unwrap_or ""
 
-let start (text: &String) len = text.get (0..len) |> .unwrap_or ""
+let start (text: &String) len : &String = text.get (0..len) |> .unwrap_or ""
 
 /// Up to the last dot, unless the name starts with that one.
 let stem_len (name: &String) =
