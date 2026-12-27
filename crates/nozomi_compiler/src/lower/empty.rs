@@ -3,7 +3,7 @@
 
 use super::*;
 
-/// The place of its `let`, and its type without borrows.
+/// The place of its `let`, and its type without the borrows that it gets.
 type Started = (usize, Ty);
 
 #[derive(Default)]
@@ -11,6 +11,9 @@ pub(super) struct Empty {
     /// Where the variables are that start empty, with their type arguments that are
     /// written: `Map<_, u32>` leaves one open.
     lets: HashMap<usize, Vec<usize>>,
+    /// Their types in the function that is being lowered. For `Held<&String>`, the items of
+    /// its `Vector<V>` are borrows from the start.
+    types: HashMap<usize, Ty>,
     /// The types that have borrows in them.
     lends: HashMap<Started, Ty>,
     /// The ones that need values, and where that shows.
@@ -36,6 +39,7 @@ impl<'a> Lowerer<'a> {
 
         self.empty.lets.insert(pat.span.start, known);
         let ty = self.type_of(value);
+        self.empty.types.insert(pat.span.start, ty.clone());
         self.empty.lends.get(&(pat.span.start, ty)).cloned()
     }
 
@@ -48,7 +52,7 @@ impl<'a> Lowerer<'a> {
 
         let Kind::Local(name) = &e.kind else { return None };
         let at = *self.bound.get(name)?;
-        self.empty.lets.contains_key(&at).then(|| (at, borrows::without_borrows(&e.ty)))
+        Some((at, self.empty.types.get(&at)?.clone()))
     }
 
     /// `errors.push line`: now `errors` holds borrows of texts, if `line` is one.
@@ -140,7 +144,12 @@ impl<'a> Lowerer<'a> {
             return;
         }
 
-        if held == Ty::Error || self.is_copy(&borrows::without_borrows(&held)) {
+        let is_written = match arg {
+            Arg::Ast(e) => borrows::lends_mut(e),
+            Arg::Core(_) => false,
+        };
+
+        if held == Ty::Error || self.is_copy(&borrows::without_borrows(&held)) && !is_written {
             return;
         }
 
@@ -153,19 +162,19 @@ impl<'a> Lowerer<'a> {
         let holds = self.holds(&held);
         let mut ty = of.clone();
 
-        let slot = match &mut ty {
-            Ty::Vector(t) | Ty::Option(t) => &mut **t,
-            Ty::Map(k, _) if i == 0 => &mut **k,
-            Ty::Map(_, v) => &mut **v,
-            Ty::Named(_, ts) => &mut ts[i],
-            _ => return,
-        };
+        let mut first = at.1.clone();
+        let (Some(slot), Some(first)) = (argument(&mut ty, i), argument(&mut first, i)) else { return };
+
+        // A copy of a borrow, as of a number.
+        if self.is_copy(first) && !is_written && matches!(arg, Arg::Ast(_)) {
+            return;
+        }
 
         if *slot == held || borrows::without_borrows(slot) != borrows::without_borrows(&held) {
             return;
         }
 
-        if holds && *slot == borrows::without_borrows(slot) {
+        if holds && *slot == *first {
             *slot = held;
             self.empty.lends.insert(at.clone(), ty);
             self.changed = true;
@@ -185,7 +194,7 @@ impl<'a> Lowerer<'a> {
     /// need a copy. One that got nothing can take borrows, as in `add_words text &mut all`.
     pub(super) fn is_settled(&mut self, e: &Expr, want: &Ty) -> bool {
         let (is, want) = (e.ty.strip(), want.strip());
-        let Some(at) = self.started(e).filter(|at| at.1 == borrows::without_borrows(want)) else { return false };
+        let Some(at) = self.started(e).filter(|at| borrows::adds_borrows(want, &at.1)) else { return false };
 
         if *want == at.1 && self.empty.lends.get(&at) == Some(is) {
             self.keep_values(at, &e.span);
@@ -202,6 +211,17 @@ impl<'a> Lowerer<'a> {
     fn empty_name(&self, at: &Started) -> String {
         let name = self.bound.iter().find(|(_, place)| **place == at.0).map(|(n, _)| n.as_str());
         name.map_or("this".into(), shown)
+    }
+}
+
+/// The type argument `i`.
+fn argument(t: &mut Ty, i: usize) -> Option<&mut Ty> {
+    match t {
+        Ty::Vector(t) | Ty::Option(t) => Some(&mut **t),
+        Ty::Map(k, _) if i == 0 => Some(&mut **k),
+        Ty::Map(_, v) => Some(&mut **v),
+        Ty::Named(_, ts) => ts.get_mut(i),
+        _ => None,
     }
 }
 

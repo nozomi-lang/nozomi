@@ -1,0 +1,87 @@
+use Nozomi.Deque
+
+struct Held<V>
+  values: Vector<V>
+
+impl<V: Clone> Held<V>
+  let lent &mut self : Vector<&mut V> =
+    let mut all = []
+    for mut value in self.values
+      all.push &mut value
+    all
+
+  let numbered &mut self : Vector<(usize, &mut V)> =
+    let mut all = Vector.with_capacity self.values.len
+    for mut value in self.values
+      all.push (all.len, &mut value)
+    all
+
+  let last &mut self : &mut V? =
+    let mut all = Vector.new
+    for mut value in self.values
+      all.push &mut value
+    all.pop
+
+  let set_all &mut self (new: &V) =
+    for value in self.lent
+      value = new.clone
+
+  let set_first &mut self (new: &V) =
+    for pair in self.numbered
+      if pair.0 == 0 then pair.1 = new.clone
+
+let texts () =
+  let mut held = Held { values: ["a", "b", "c"] }
+
+  for value in held.lent
+    value.push '!'
+
+  if let Some value = held.last then value = "last"
+  print "#{held.values:?}"
+
+  held.set_first "first"
+  print "#{held.values:?}"
+
+  held.set_all "all"
+  print "#{held.values:?}"
+
+let numbers () =
+  let mut held: Held<u32> = Held { values: [1, 2, 3] }
+
+  for value in held.lent
+    value += 10
+
+  if let Some value = held.last then value = 0
+  print "#{held.values:?}"
+
+  held.set_first 7
+  print "#{held.values:?}"
+
+let borrows () =
+  let (a, b) = ("a", "b")
+  let (first, second) = (&a, &b)
+  let mut held = Held { values: [&a, &a, &a] }
+
+  if let Some value = held.last then value = &b
+  print "#{held.values:?}"
+
+  held.set_all second
+  held.set_first first
+  print "#{held.values:?}"
+
+let deque () =
+  let mut values = ["a", "b"]
+  let mut all: Deque<&mut String> = Deque.new
+
+  for mut value in values
+    all.push_back &mut value
+
+  if let Some value = all.pop_front then value = "c"
+  drop all
+  print "#{values:?}"
+
+let main () =
+  texts
+  numbers
+  borrows
+  deque

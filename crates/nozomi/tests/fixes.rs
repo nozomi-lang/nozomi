@@ -453,6 +453,53 @@ fn the_syntax_of_other_languages_gives_a_hint() {
     assert_eq!(types.iter().filter(|h| *h == "`char.from b` makes a character of a byte `b`").count(), 2, "{types:?}");
 }
 
+/// There are two ways to write `(a: u32, b: u32)`, and both hints are accepted.
+#[test]
+fn types_inside_a_tuple_of_parameters_show_both_ways() {
+    let path = format!("{}/../../tests/type-errors/parameters_with_commas.nz", env!("CARGO_MANIFEST_DIR"));
+    let (_, _, err) = nozomi(&["check", &path]);
+    let help: Vec<&str> = err.lines().filter_map(|l| l.trim().strip_prefix("= help: ")).collect();
+    let both = |one: &str, tuple: &str, n: usize| format!("write `{one}` for {n} parameters, or `{tuple}` for a tuple");
+
+    let expected = [
+        both("(a: u32) (b: u32)", "((a, b): (u32, u32))", 2),
+        both("a (b: String)", "((a, b): (_, String))", 2),
+        both("(a: Map<String, u32>) (mut b: u32) c", "((a, mut b, c): (Map<String, u32>, u32, _))", 3),
+        both("(a, b) (c: u32)", "(((a, b), c): (_, u32))", 2),
+        both("(a: Map<String, u32>) (b: u32)", "((a, b): (Map<String, u32>, u32))", 2),
+        "write `(a: u32)`".to_string(),
+        both("(a: u32) (_: &u32)", "((a, _): (u32, &u32))", 2),
+        both("(a: u32) b", "((a, b): (u32, _))", 2),
+    ];
+    assert_eq!(help, expected, "{err}");
+
+    let text = "\
+let add (a: u32) (b: u32) = a + b
+
+let both ((a, b): (u32, u32)) = a + b
+
+let three (a: u32) (mut b: u32) c =
+  b += c
+  a + b
+
+let all ((a, mut b, c): (u32, u32, u32)) =
+  b += c
+  a + b
+
+let nested (a, b) (c: u32) = a + b + c
+
+let tuple (((a, b), c): (_, u32)) = a + b + c
+
+let main () =
+  let first = fun (a: u32) b -> a + b
+  let second = fun ((a, b): (u32, _)) -> a + b
+  print \"#{add 1 2} #{both (1, 2)} #{three 1 2 3} #{all (1, 2, 3)} #{nested (1, 2) 3} #{tuple ((1, 2), 3)}\"
+  print \"#{first 1 2} #{second (1, 2)}\"
+";
+    let (_, out, err) = nozomi(&["run", file("tuple_parameters", text).to_str().unwrap()]);
+    assert_eq!(out, "3 3 6 6 6 6\n3 3\n", "{err}");
+}
+
 /// What these hints say to write is accepted.
 #[test]
 fn what_the_syntax_hints_suggest_is_right() {
@@ -1506,4 +1553,23 @@ let main () =
     assert_eq!(std::fs::read_to_string(&path).unwrap(), fixed);
     let printed = "[Some \"a\", Some \"bcd\", Some \"no\"] Some [\"bcd\", \"no\"] [\"bcd\", \"no\"] Some \"x\" [\"bcd\"] [\"a\"]\n";
     assert_eq!(nozomi(&["run", path.to_str().unwrap()]).1, printed);
+}
+
+/// `len` borrows all of a SortedMap, and its `val` line can't be changed by the user.
+#[test]
+fn a_hint_never_changes_the_library() {
+    let text = "\
+use Nozomi.SortedMap
+
+let main () =
+  let mut counts: SortedMap<String, String> = SortedMap.new
+  for mut (_, name) in counts
+    name.push '!'
+    print counts.len
+    name.push '?'
+";
+    let (_, _, err) = nozomi(&["check", file("library_hint", text).to_str().unwrap()]);
+    assert!(err.contains("`counts` is still borrowed"), "{err}");
+    assert!(err.contains("= help: finish using the borrow first"), "{err}");
+    assert!(!err.contains("val"), "{err}");
 }

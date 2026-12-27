@@ -73,7 +73,7 @@ impl<'a> Lowerer<'a> {
             return None;
         }
 
-        (without_borrows(want) == self.type_of(e)).then(|| want.clone())
+        adds_borrows(want, &self.type_of(e)).then(|| want.clone())
     }
 
     /// Does a value of this type have a borrow in it?
@@ -155,6 +155,24 @@ pub(super) fn without_borrows(t: &Ty) -> Ty {
     }
 }
 
+/// Is `want` the type `t`, or `t` with more borrows in it?
+pub(super) fn adds_borrows(want: &Ty, t: &Ty) -> bool {
+    let all = |xs: &[Ty], ys: &[Ty]| xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| adds_borrows(x, y));
+
+    match (want, t) {
+        _ if want == t || without_borrows(want) == *t => true,
+        (Ty::Ref(a), Ty::Ref(b)) | (Ty::RefMut(a), Ty::RefMut(b)) if adds_borrows(a, b) => true,
+        (Ty::Ref(a) | Ty::RefMut(a), _) => adds_borrows(a, t),
+        (Ty::Vector(a), Ty::Vector(b)) | (Ty::Option(a), Ty::Option(b)) => adds_borrows(a, b),
+        (Ty::Map(a, b), Ty::Map(c, d)) | (Ty::Result(a, b), Ty::Result(c, d)) => {
+            adds_borrows(a, c) && adds_borrows(b, d)
+        }
+        (Ty::Tuple(xs), Ty::Tuple(ys)) => all(xs, ys),
+        (Ty::Named(n, xs), Ty::Named(m, ys)) => n == m && all(xs, ys),
+        _ => false,
+    }
+}
+
 /// Where the borrows in a type are, without the names in it.
 pub(super) fn borrows_in(t: &Ty) -> Type {
     if let Some(near) = near(t) {
@@ -199,7 +217,7 @@ pub(super) fn borrow_count(t: &Type) -> usize {
 
 /// Is there a `&mut` in the value that `e` gives? It counts for a number too,
 /// where a `&` is only a copy.
-fn lends_mut(e: E) -> bool {
+pub(super) fn lends_mut(e: E) -> bool {
     match &e.kind {
         ExprKind::Ref { mutable, .. } => *mutable,
         ExprKind::Array(items) | ExprKind::Tuple(items) => items.iter().any(lends_mut),

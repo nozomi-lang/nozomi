@@ -1,0 +1,2 @@
+9: error[borrow-conflict]: `self.values` is still borrowed, so it can't be changed or moved here
+16: error[borrow-conflict]: `self.values` is still borrowed, so it can't be changed or moved here

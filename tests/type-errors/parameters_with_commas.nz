@@ -1,0 +1,30 @@
+let add (a: u32, b: u32) : u32 = a + b
+
+let both (a, b: String) c = "#{a}#{b}#{c}"
+
+let three (a: Map<String, u32>, mut b: u32, c) =
+  b += c
+
+let one (a: u32) (b, c) = a + b + c
+
+let nested ((a, b), c: u32) = a + b + c
+
+let lines (
+  a: Map<String,
+    u32>,
+  b: u32
+) = b
+
+let single (a: u32,) = a
+
+struct Held
+  n: u32
+
+impl Held
+  let add &mut self (a: u32, _: &u32) =
+    self.n += a
+
+let main () =
+  let first = fun (a: u32, b) -> a
+  let f = fun ((a, b): (u32, u32)) (_, _) -> a + b
+  print (add 1 2)

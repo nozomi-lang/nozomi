@@ -33,8 +33,9 @@ pub struct Methods {
     uses: HashMap<String, Uses>,
     /// What the body uses, of a method whose `val` line lists fields.
     bodies: HashMap<String, Uses>,
-    /// The ones that borrow all of `self`, because their `val` line says so.
-    listed: HashMap<String, Span>,
+    /// The ones that borrow all of `self`, because their `val` line says so. The line,
+    /// if it isn't one of the library.
+    listed: HashMap<String, Option<Span>>,
     /// The second versions that are in the program.
     made: HashSet<String>,
 }
@@ -107,7 +108,10 @@ impl Methods {
             match &f.own_fields {
                 OwnFields::Used => {}
                 OwnFields::All(None) => continue,
-                OwnFields::All(Some(line)) => drop(m.listed.insert(f.name.clone(), line.clone())),
+                OwnFields::All(Some(line)) => {
+                    let line = super::is_own(f, library).then(|| line.clone());
+                    m.listed.insert(f.name.clone(), line);
+                }
                 OwnFields::Listed(fields, line) => {
                     let is_changed = matches!(f.params[0].1, Ty::RefMut(_));
                     uses.fields = fields.iter().map(|name| (name.clone(), (is_changed, line.clone()))).collect();
@@ -310,7 +314,7 @@ impl Methods {
         let mut found = None;
         let mut look = |name: &str, span: &Span| {
             if at.contains(&span) && self.split(name, true).is_some() {
-                found = self.listed.get(name).map(|line| (name.to_string(), line.clone()));
+                found = self.listed.get(name).cloned().flatten().map(|line| (name.to_string(), line));
             }
         };
         each_call(&mut p.fns[i].body, &mut look);

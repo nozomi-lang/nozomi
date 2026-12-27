@@ -828,6 +828,38 @@ impl Parser<'_> {
         Ok(())
     }
 
+    /// `(a: u32, b: u32)` can mean two parameters or a tuple. Each of the `types` starts
+    /// with its `:`.
+    fn types_in_tuple(&mut self, start: usize, items: &[Pat], types: &[Option<Span>]) {
+        if types.iter().all(Option::is_none) {
+            return;
+        }
+
+        let code = |span: &Span| self.src[span.clone()].split_whitespace().collect::<Vec<_>>().join(" ");
+        let type_of = |t: &Option<Span>| {
+            t.as_ref().map_or("_".to_string(), |t| code(t).trim_start_matches([' ', ':']).to_string())
+        };
+        let needs_none = |p: &Pat| matches!(p.kind, PatKind::Bind { .. } | PatKind::Wild | PatKind::Tuple(_));
+
+        let alone = items.iter().zip(types).map(|(p, t)| match t {
+            None if needs_none(p) => code(&p.span),
+            None => format!("({})", code(&p.span)),
+            Some(t) => format!("({}{})", code(&p.span), code(t)),
+        });
+        let alone = alone.collect::<Vec<_>>().join(" ");
+        let range = start..self.peek().span.end;
+
+        if items.len() == 1 {
+            self.mistake(range, "a single parameter has no comma", &format!("write `{alone}`"), Vec::new());
+            return;
+        }
+
+        let names = items.iter().map(|p| code(&p.span)).collect::<Vec<_>>().join(", ");
+        let types = types.iter().map(type_of).collect::<Vec<_>>().join(", ");
+        let help = format!("write `{alone}` for {} parameters, or `(({names}): ({types}))` for a tuple", items.len());
+        self.mistake(range, "the parts of a tuple can't have types of their own", &help, Vec::new());
+    }
+
     /// A pattern in parentheses and its type, or `()`.
     pub(super) fn pattern_group(&mut self) -> PResult<Option<(Pat, Option<Type>)>> {
         let start = self.peek().span.start;
@@ -837,17 +869,19 @@ impl Parser<'_> {
         }
 
         let mut pat = self.pattern()?;
-        let mut ty = None;
+        let mut ty = self.annotation()?;
 
-        if self.eat_p(Punct::Colon) {
-            ty = Some(self.ty()?);
-        } else if self.at_p(Punct::Comma) {
+        if self.at_p(Punct::Comma) {
+            let mut types = vec![ty.take().map(|_| self.span_from(pat.span.end))];
             let mut items = vec![pat];
 
             while self.eat_p(Punct::Comma) && !self.at_p(Punct::RParen) {
-                items.push(self.pattern()?);
+                let item = self.pattern()?;
+                types.push(self.annotation()?.map(|_| self.span_from(item.span.end)));
+                items.push(item);
             }
 
+            self.types_in_tuple(start, &items, &types);
             pat = Pat { kind: PatKind::Tuple(items), span: start..self.peek().span.end };
         }
 

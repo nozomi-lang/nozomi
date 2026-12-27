@@ -1,0 +1,35 @@
+struct Held<V>
+  values: Vector<V>
+
+impl<V: Clone> Held<V>
+  let add &mut self (new: &V) : usize =
+    let mut all = []
+    for mut value in self.values
+      all.push &mut value
+    self.values.push new.clone
+    all.len
+
+  let twice &mut self : usize =
+    let mut all = Vector.with_capacity 4
+    for mut value in self.values
+      all.push &mut value
+    for mut value in self.values
+      all.push &mut value
+    all.len
+
+let numbers () =
+  let mut held: Held<u32> = Held { values: [1] }
+  let new = 2
+  print (held.add &new)
+  print held.twice
+
+let borrows () =
+  let a = "a"
+  let mut held = Held { values: [&a] }
+  let new = &a
+  print (held.add &new)
+  print held.twice
+
+let main () =
+  numbers
+  borrows

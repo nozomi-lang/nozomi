@@ -35,12 +35,13 @@ fn graphs<'a>(p: &'a Program, library: &'a [Span]) -> impl Iterator<Item = graph
     p.fns.iter().filter(|f| is_own(f, library)).map(|f| graph::build(p, f))
 }
 
-/// Does the program keep a `&mut` in a variable, pass a `&mut &T`, or take what
+/// Does the program keep a `&mut` in a variable or a list, pass a `&mut &T`, or take what
 /// `get_mut` gives out of its Option?
 pub fn keeps_mut_borrow(p: &Program, library: &[Span]) -> bool {
     let is_twice = |t: &Ty| matches!(t, Ty::RefMut(t) if matches!(**t, Ty::Ref(_)));
     p.fns.iter().any(|f| f.params.iter().any(|(_, t)| is_twice(t)))
-        || graphs(p, library).any(|g| g.keeps_mut_borrow)
+        || graphs(p, library)
+            .any(|g| g.keeps_mut_borrow || g.locals.iter().any(|l| l.name.is_some() && stores_mut(&l.ty)))
         || takes_entry_out(p, library)
 }
 
@@ -75,6 +76,16 @@ fn takes_entry_out(p: &Program, library: &[Span]) -> bool {
 fn each(e: &mut Expr, f: &mut dyn FnMut(&Expr)) {
     f(e);
     e.parts(&mut |part| each(part, f));
+}
+
+/// Is there a `&mut` in a list or a named type? One in a tuple is no different from
+/// one in a variable.
+fn stores_mut(t: &Ty) -> bool {
+    match t {
+        Ty::Tuple(parts) => parts.iter().any(stores_mut),
+        Ty::Ref(t) | Ty::RefMut(t) | Ty::Option(t) => stores_mut(t),
+        t => has_mut(t),
+    }
 }
 
 fn has_mut(t: &Ty) -> bool {
