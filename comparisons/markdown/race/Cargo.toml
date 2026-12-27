@@ -1,0 +1,25 @@
+# The two Rust programs that the race needs. They aren't part of the compiler.
+[package]
+name = "markdown-race"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+comrak = { version = "=1.4.0", default-features = false }
+pulldown-cmark = { version = "=0.13.6", default-features = false, features = ["html", "simd"] }
+
+[[bin]]
+name = "comrak"
+path = "comrak.rs"
+
+[[bin]]
+name = "pulldown-cmark"
+path = "pulldown_cmark.rs"
+
+[profile.release]
+codegen-units = 1
+lto = true
+panic = "abort"

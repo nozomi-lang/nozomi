@@ -130,7 +130,9 @@ impl Page
         self.html.push '\n'
       | .Code code ->
         self.write_tag "<code>"
-        self.escape (code.replace "\n" " ")
+        for (i, line) in code.split "\n" |> .enumerate
+          if i > 0 then self.html.push ' '
+          self.escape line
         self.write_tag "</code>"
       | .Html html -> if self.images == 0 then self.html.push_str html else self.escape html
       | .Address { url, is_mail } ->

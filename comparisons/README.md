@@ -102,6 +102,9 @@ the same tools in Rust, C++, Go and Python.
 `comparisons/ray_tracer/race.py` checks that Nozomi, Rust, C++ and Go draw the same picture, byte
 by byte, and races them.
 
+[markdown](markdown) turns Markdown into HTML, and passes every example of CommonMark.
+`comparisons/markdown/race.py` races it against `pulldown-cmark`, `comrak` and `md4c`.
+
 [find_files](find_files) finds files by their name, on all processors.
 
 [billion_rows](billion_rows) and [related_posts](related_posts) are the tasks of two public
