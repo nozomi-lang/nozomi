@@ -620,9 +620,24 @@ fn json_values_are_small() {
 }
 
 /// Copy the files of a folder that differ, so Cargo doesn't rebuild the rest.
-/// What was built there stays there.
+/// What was built there stays there, and what was copied from another branch goes.
 fn copy_folder(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
+
+    for entry in std::fs::read_dir(to).unwrap() {
+        let old = entry.unwrap().path();
+        let name = old.file_name().unwrap();
+
+        if from.join(name).exists() || name == "target" || name == "package.lock" {
+            continue;
+        }
+
+        if old.is_dir() {
+            std::fs::remove_dir_all(&old).unwrap();
+        } else {
+            std::fs::remove_file(&old).unwrap();
+        }
+    }
 
     for entry in std::fs::read_dir(from).unwrap() {
         let path = entry.unwrap().path();
@@ -638,6 +653,24 @@ fn copy_folder(from: &Path, to: &Path) {
             std::fs::copy(&path, &copy).unwrap();
         }
     }
+}
+
+#[test]
+fn a_copy_has_no_programs_of_another_branch() {
+    let folder = std::env::temp_dir().join(format!("nozomi-copy-{}", std::process::id()));
+    let (from, to) = (folder.join("from"), folder.join("to"));
+    let write = |path: PathBuf| {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "").unwrap();
+    };
+    ["main.nz", "crate/lib.rs"].iter().for_each(|file| write(from.join(file)));
+    let built = ["target/built", "package.lock", "crate/target/built"];
+    built.iter().chain(&["old.nz", "crate/old.rs", "old/lib.rs"]).for_each(|file| write(to.join(file)));
+    copy_folder(&from, &to);
+    let is_there = |file: &&str| to.join(file).exists();
+    assert!(["main.nz", "crate/lib.rs"].iter().chain(&built).all(is_there));
+    assert!(!["old.nz", "crate/old.rs", "old"].iter().any(|file| is_there(&file)));
+    let _ = std::fs::remove_dir_all(&folder);
 }
 
 /// A package's crates are built in its own `target/`, so this works on a copy
