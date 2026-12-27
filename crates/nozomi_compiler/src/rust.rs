@@ -2224,6 +2224,13 @@ impl{args} nz::Show for {name}{args} {{
                 let Kind::Str(s) = &p.kind else { unreachable!() };
                 put!(self, "nz::Str({s:?})");
             }
+            // Nor are its numbers: a `const` with a table costs nothing where it is used.
+            Kind::Ref(p) if p.is_list_of_numbers() && is_wide(&e.ty) => {
+                let Kind::Vector(xs) = &p.kind else { unreachable!() };
+                put!(self, "nz::List(&[");
+                self.list(xs);
+                put!(self, "])");
+            }
             Kind::Ref(p) if matches!(p.ty, Ty::Stored(_)) && matches!(e.ty.strip(), Ty::Fn(..)) => {
                 put!(self, "(");
                 self.expr(p);

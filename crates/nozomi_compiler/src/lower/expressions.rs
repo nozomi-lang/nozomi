@@ -175,6 +175,8 @@ impl<'a> Lowerer<'a> {
                     return self.part_of(b, i, false, span);
                 }
 
+                let b = if b.is_list_of_numbers() { deref(self.borrow(b)) } else { b };
+
                 if is_place(&b) {
                     return ex(Kind::Index(bx(b), bx(i)), *t, span);
                 }

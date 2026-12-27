@@ -502,6 +502,15 @@ fn texts_write_and_lend_without_a_temporary_string() {
 
 /// Rust can only look at many bytes at a time if no byte decides what runs next.
 #[test]
+fn a_constant_list_is_made_once() {
+    let source = "const PRIMES: Vector<u32> = [2, 3, 5]
+let pick (i: usize) = PRIMES[i]
+let main () = print \"#{pick 1} #{PRIMES.contains 5} #{(u32x2.load PRIMES 1).sum}\"";
+    let rust = nozomi_compiler::build::to_rust("primes.nz", source).map_err(show).unwrap().source;
+    assert!(!rust.contains("nz::vector([2_u32"), "it is made where it is used");
+}
+
+#[test]
 fn counting_bytes_has_no_jumps() {
     let source = include_str!("../../../comparisons/tools/count.nz");
     let rust = nozomi_compiler::build::to_rust("count.nz", source).map_err(show).unwrap().source;

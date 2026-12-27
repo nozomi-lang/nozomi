@@ -591,6 +591,12 @@ pub struct Expr {
 }
 
 impl Expr {
+    /// `[2, 3, 5]`, where nothing is left to work out.
+    pub fn is_list_of_numbers(&self) -> bool {
+        let is_number = |x: &Expr| matches!(x.kind, Kind::Int(_) | Kind::Float(_));
+        matches!(&self.kind, Kind::Vector(xs) if !xs.is_empty() && xs.iter().all(is_number))
+    }
+
     /// The expressions right inside it, in the order they run.
     pub fn parts(&mut self, f: &mut dyn FnMut(&mut Expr)) {
         match &mut self.kind {
