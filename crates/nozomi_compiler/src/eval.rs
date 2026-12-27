@@ -38,7 +38,17 @@ const TOO_LARGE: &str = "`nozomi run` can't make a range of numbers this large: 
 
 pub type R<'a, T> = Result<T, Ctrl<'a>>;
 
+thread_local! {
+    /// Whether an error stopped the program. A program can't catch one.
+    static HAS_STOPPED: Cell<bool> = const { Cell::new(false) };
+}
+
+pub fn has_stopped() -> bool {
+    HAS_STOPPED.get()
+}
+
 pub fn err<'a, T>(span: &Span, msg: impl Into<String>) -> R<'a, T> {
+    HAS_STOPPED.set(true);
     Err(Ctrl::Err(RtError { msg: msg.into(), span: span.clone(), calls: Vec::new(), more_calls: 0 }))
 }
 
@@ -239,6 +249,7 @@ impl<'a> Interp<'a> {
     }
 
     fn run_file(&mut self, file: &'a File, start: &str) -> Result<i32, RtError> {
+        HAS_STOPPED.set(false);
         let globals = self.globals.clone();
         self.library = file.library.clone();
         self.register_items(&file.items, &globals);

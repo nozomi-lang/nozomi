@@ -50,6 +50,33 @@ pub fn write_bytes(path: &str, bytes: &[u8]) -> Answer<()> {
     about(path, fs::write(path, bytes))
 }
 
+pub fn append(path: &str, text: &str) -> Answer<()> {
+    append_bytes(path, text.as_bytes())
+}
+pub fn append_bytes(path: &str, bytes: &[u8]) -> Answer<()> {
+    let file = fs::OpenOptions::new().append(true).create(true).open(path);
+    about(path, file.and_then(|mut file| file.write_all(bytes)))
+}
+
+/// A new file. What it was given waits until there is enough of it for the system.
+pub struct Writer {
+    file: io::BufWriter<fs::File>,
+    path: String,
+}
+
+pub fn create(path: &str) -> Answer<Writer> {
+    let file = about(path, fs::File::create(path))?;
+    Ok(Writer { file: io::BufWriter::with_capacity(1 << 16, file), path: path.into() })
+}
+impl Writer {
+    pub fn write(&mut self, bytes: &[u8]) -> Answer<()> {
+        about(&self.path, self.file.write_all(bytes))
+    }
+    pub fn flush(&mut self) -> Answer<()> {
+        about(&self.path, self.file.flush())
+    }
+}
+
 /// An open file.
 pub struct Open {
     file: fs::File,
@@ -151,6 +178,14 @@ fn kind_of(of: fs::FileType) -> u8 {
 pub fn kind(path: &str) -> u8 {
     fs::metadata(path).map_or(NOTHING, |found| kind_of(found.file_type()))
 }
+/// The size, what it is, whether the path itself is a link, and the time of the last change
+/// in milliseconds since 1970.
+pub fn metadata(path: &str) -> Answer<(u64, u8, bool, i64)> {
+    let found = about(path, fs::metadata(path))?;
+    let is_link = about(path, fs::symlink_metadata(path))?.is_symlink();
+    let modified = found.mtime() * 1000 + found.mtime_nsec() / 1_000_000;
+    Ok((found.len(), kind_of(found.file_type()), is_link, modified))
+}
 /// Each name, and what it is. A link is a link.
 pub fn read_dir(path: &str) -> Answer<Vec<(String, u8)>> {
     let mut entries = Vec::new();
@@ -168,6 +203,13 @@ pub fn mkdir_all(path: &str) -> Answer<()> {
 }
 /// `remove_dir` refuses a folder with something in it.
 pub fn remove(path: &str) -> Answer<()> {
+    remove_with(path, |path| fs::remove_dir(path))
+}
+/// `remove_dir_all` removes the links in a folder, and not what they point to.
+pub fn remove_all(path: &str) -> Answer<()> {
+    remove_with(path, |path| fs::remove_dir_all(path))
+}
+fn remove_with(path: &str, remove_folder: fn(&str) -> io::Result<()>) -> Answer<()> {
     // With a `/` at the end, the system would follow a link.
     let name = path.trim_end_matches('/');
     let is = |path: &str, what: fn(&fs::Metadata) -> bool| fs::symlink_metadata(path).is_ok_and(|m| what(&m));
@@ -175,7 +217,7 @@ pub fn remove(path: &str) -> Answer<()> {
         path,
         match path {
             _ if is(name, fs::Metadata::is_symlink) => fs::remove_file(name),
-            _ if is(path, fs::Metadata::is_dir) => fs::remove_dir(path),
+            _ if is(path, fs::Metadata::is_dir) => remove_folder(path),
             _ => fs::remove_file(path),
         },
     )

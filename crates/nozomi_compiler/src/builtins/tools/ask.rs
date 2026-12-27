@@ -2,7 +2,7 @@
 
 use super::{as_str, Span};
 use crate::builtins::as_int;
-use crate::eval::{err, Interp, R};
+use crate::eval::{err, has_stopped, Interp, R};
 use crate::system;
 use crate::value::Value;
 use std::cell::RefCell;
@@ -16,9 +16,22 @@ pub fn system<'a>(it: &mut Interp<'a>, name: &str, args: &[Value<'a>], span: &Sp
         "fs_read_bytes" => result(system::read_bytes(&text(0)?), |bytes| {
             Value::list(bytes.into_iter().map(|b| Value::Int(b.into())).collect())
         }),
-        "fs_write_bytes" => {
-            let bytes = items(&args[1], span)?.iter().map(|b| Ok(as_int(b, span)? as u8)).collect::<R<Vec<u8>>>()?;
-            result(system::write_bytes(&text(0)?, &bytes), done)
+        "fs_write_bytes" => result(system::write_bytes(&text(0)?, &bytes(&args[1], span)?), done),
+        "fs_append" => result(system::append(&text(0)?, &text(1)?), done),
+        "fs_append_bytes" => result(system::append_bytes(&text(0)?, &bytes(&args[1], span)?), done),
+        "fs_create" => {
+            result(system::create(&text(0)?), |file| Value::Opened(Rc::new(RefCell::new(NewFile(Some(file))))))
+        }
+        "fs_write_part" | "fs_write_byte_part" | "fs_flush" => {
+            let Value::Opened(file) = &args[0] else { return err(span, "expected an open file") };
+            let mut file = file.borrow_mut();
+            let Some(NewFile(Some(file))) = file.downcast_mut() else { return err(span, "expected a new file") };
+            let done_now = match name {
+                "fs_write_part" => file.write(text(1)?.as_bytes()),
+                "fs_write_byte_part" => file.write(&bytes(&args[1], span)?),
+                _ => file.flush(),
+            };
+            result(done_now, done)
         }
         "fs_open" => result(system::open(&text(0)?), |file| Value::Opened(Rc::new(RefCell::new(file)))),
         "fs_read_part" | "fs_read_byte_part" => {
@@ -38,12 +51,17 @@ pub fn system<'a>(it: &mut Interp<'a>, name: &str, args: &[Value<'a>], span: &Sp
             }
         }
         "fs_kind" => Value::Int(system::kind(&text(0)?).into()),
+        "fs_metadata" => result(system::metadata(&text(0)?), |(size, kind, is_link, modified)| {
+            let numbers = [Value::whole(size), Value::Int(kind.into()), Value::Bool(is_link), Value::Int(modified)];
+            Value::tuple(numbers.into())
+        }),
         "fs_read_dir" => result(system::read_dir(&text(0)?), |entries| {
             let entry = |(name, kind): (String, u8)| Value::tuple(vec![Value::str(name), Value::Int(kind.into())]);
             Value::list(entries.into_iter().map(entry).collect())
         }),
         "fs_mkdir_all" => result(system::mkdir_all(&text(0)?), done),
         "fs_remove" => result(system::remove(&text(0)?), done),
+        "fs_remove_all" => result(system::remove_all(&text(0)?), done),
         "fs_rename" => result(system::rename(&text(0)?, &text(1)?), done),
         "fs_copy" => result(system::copy(&text(0)?, &text(1)?), done),
         "fs_canonicalize" => result(system::canonicalize(&text(0)?), Value::str),
@@ -75,6 +93,18 @@ pub fn system<'a>(it: &mut Interp<'a>, name: &str, args: &[Value<'a>], span: &Sp
     })
 }
 
+/// Always there until it closes.
+struct NewFile(Option<system::Writer>);
+
+/// An error ends a built program at once, so what waits is never written.
+impl Drop for NewFile {
+    fn drop(&mut self) {
+        if has_stopped() {
+            std::mem::forget(self.0.take());
+        }
+    }
+}
+
 fn done<'a>((): ()) -> Value<'a> {
     Value::Unit
 }
@@ -95,6 +125,10 @@ fn items<'a>(list: &Value<'a>, span: &Span) -> R<'a, Vec<Value<'a>>> {
         Value::List(items) => Ok(items.borrow().clone()),
         other => err(span, format!("expected a Vector, found {}", other.type_name())),
     }
+}
+
+fn bytes<'a>(list: &Value<'a>, span: &Span) -> R<'a, Vec<u8>> {
+    items(list, span)?.iter().map(|b| Ok(as_int(b, span)? as u8)).collect()
 }
 
 fn texts<'a>(list: &Value<'a>, span: &Span) -> R<'a, Vec<String>> {

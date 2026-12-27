@@ -2,6 +2,8 @@ let read path = Intrinsics.fs_read path
 let write path value = Intrinsics.fs_write path "#{value}"
 let read_bytes path = Intrinsics.fs_read_bytes path
 let write_bytes path bytes = Intrinsics.fs_write_bytes path bytes
+let append path value = Intrinsics.fs_append path "#{value}"
+let append_bytes path bytes = Intrinsics.fs_append_bytes path bytes
 
 struct File
   file: *mut u8
@@ -20,6 +22,19 @@ impl File
     try Intrinsics.fs_read_byte_part self.file &mut bytes
     Ok &bytes
 
+struct Writer
+  file: *mut u8
+
+impl Drop for Writer
+  let drop &mut self = Intrinsics.fs_finish self.file
+
+let create path = Ok Writer { file: try Intrinsics.fs_create path }
+
+impl Writer
+  let write &mut self value = Intrinsics.fs_write_part self.file "#{value}"
+  let write_bytes &mut self bytes = Intrinsics.fs_write_byte_part self.file bytes
+  let flush &mut self = Intrinsics.fs_flush self.file
+
 // The numbers that an intrinsic gives.
 const FILE: u8 = 1
 const FOLDER: u8 = 2
@@ -29,6 +44,10 @@ const NOTHING: u8 = 4
 let exists path = Intrinsics.fs_kind path != NOTHING
 let is_file path = Intrinsics.fs_kind path == FILE
 let is_dir path = Intrinsics.fs_kind path == FOLDER
+
+let metadata path =
+  let (size, kind, is_link, modified) = try Intrinsics.fs_metadata path
+  Ok Metadata { size, is_file: kind == FILE, is_dir: kind == FOLDER, is_link, modified }
 
 let read_dir path =
   let mut found = try Intrinsics.fs_read_dir path
@@ -48,5 +67,6 @@ let read_dir path =
 
 let mkdir_all path = Intrinsics.fs_mkdir_all path
 let remove path = Intrinsics.fs_remove path
+let remove_all path = Intrinsics.fs_remove_all path
 let rename from to = Intrinsics.fs_rename from to
 let copy from to = Intrinsics.fs_copy from to

@@ -13,6 +13,14 @@ val read_bytes : &String -> Result<Vector<u8>, Io.Error>
 /// Like `write`, for bytes as they are.
 val write_bytes : &String -> &Vector<u8> -> Result<(), Io.Error>
 
+/// Like `write`, but after what the file has already.
+///
+/// ```nozomi
+/// try Fs.append "events.log" "started\n"
+/// ```
+val append<T: Display> : &String -> &T -> Result<(), Io.Error>
+val append_bytes : &String -> &Vector<u8> -> Result<(), Io.Error>
+
 /// Opens a file to read it in parts, so that a large one never has to fit into
 /// memory:
 ///
@@ -39,11 +47,51 @@ impl File
   /// The same for bytes as they are, which may end anywhere.
   val read_bytes : &mut self -> &mut Vector<u8> -> Result<&Vector<u8>, Io.Error>
 
+/// Makes a file to write it in parts, so that a large one never has to fit into memory. The
+/// old contents of a file that is there already are gone.
+///
+/// ```nozomi
+/// let mut file = try Fs.create "copy.txt"
+///
+/// for line in text.lines
+///   try file.write "#{line}\n"
+///
+/// try file.flush
+/// ```
+val create : &String -> Result<Writer, Io.Error>
+
+/// A new file. Small parts wait in memory until there are 64 KiB, so that writing many of
+/// them is fast. The rest is written when it goes out of scope, but an error is lost then:
+/// end with `flush`. A program that stops, as at a failed `assert`, doesn't write the rest.
+struct Writer
+
+impl Writer
+  /// Writes anything that can be printed, after what was written before.
+  val write<T: Display> : &mut self -> &T -> Result<(), Io.Error>
+  /// The same for bytes as they are.
+  val write_bytes : &mut self -> &Vector<u8> -> Result<(), Io.Error>
+  /// Gives the system everything that waits. Then other programs see it in the file.
+  val flush : &mut self -> Result<(), Io.Error>
+
 /// Is there anything? It is `false` too if the system doesn't let this program
 /// look, and for a link to something that is gone.
 val exists : &String -> bool
 val is_file : &String -> bool
 val is_dir : &String -> bool
+
+/// What the system knows about a file or a folder. For a link, that is what it points to.
+struct Metadata deriving Clone, Copy, Eq
+  /// In bytes. What a folder has here depends on the system.
+  size: u64
+  is_file: bool
+  is_dir: bool
+  /// Is the path itself a link?
+  is_link: bool
+  /// When the contents changed last, as `Time.unix_millis` counts.
+  modified: i64
+
+/// It is an error if nothing is there.
+val metadata : &String -> Result<Metadata, Io.Error>
 
 /// Something in a folder. At most one of the three is true, so a link is neither a
 /// file nor a folder: a program that goes into every `is_dir` never runs in
@@ -65,6 +113,9 @@ val mkdir_all : &String -> Result<(), Io.Error>
 /// Removes a file, a link or an empty folder. A folder with something in it is
 /// an error. Of a link, only the link itself is removed.
 val remove : &String -> Result<(), Io.Error>
+/// The same, but a folder goes with everything in it, and nobody asks again. Of the links in
+/// it, only the links are removed. It is an error if nothing is there.
+val remove_all : &String -> Result<(), Io.Error>
 /// Gives a file or a folder another path: `Fs.rename old new`. A file that is at
 /// the new path is replaced. Both must be on the same disk.
 val rename : &String -> &String -> Result<(), Io.Error>

@@ -277,6 +277,227 @@ true
     assert_eq!(shown, expected);
 }
 
+/// A file that is written in parts, more than what waits in memory at once.
+const WRITER: &str = r##"
+let write_lines (path: &String) (count: u32) : Result<(), Io.Error> =
+  let mut file = try Fs.create path
+  for i in 0..count
+    try file.write "é#{i}\n"
+  // The rest goes out here, without a `flush`.
+  Ok ()
+
+let main () =
+  try Fs.write "lines" "something that is there already"
+  try write_lines "lines" 50000
+  let text = try Fs.read "lines"
+  print "#{text.lines.count} #{text.starts_with "é0\né1\n"} #{text.ends_with "é49999\n"}"
+
+  let mut file = try Fs.create "mixed"
+  assert (try Fs.read "mixed").is_empty
+  try file.write 1.5
+  let bytes: Vector<u8> = [32, 0, 255, 10]
+  try file.write_bytes bytes
+  assert (try Fs.read_bytes "mixed").is_empty
+  try file.flush
+  try file.flush
+  print "#{try Fs.read_bytes "mixed":?}"
+  let large = "x".repeat 200000
+  try file.write large
+  try file.write 'c'
+  try file.flush
+  print (try Fs.metadata "mixed").size
+
+  // Two at once, each with its own file.
+  let mut files = [try Fs.create "a", try Fs.create "b"]
+  try files[0].write "file 0"
+  try files[1].write "file 1"
+  _ = files.pop
+  print (try Fs.read "b")
+  try files[0].flush
+  print (try Fs.read "a")
+
+  if let Err why = Fs.create "gone/file" then print "create: #{why}"
+  if let Err why = Fs.create "." then print "create: #{why}"
+
+  // More files than may be open at once.
+  let count: u32 = 3000
+  for i in 0..count
+    let mut file = try Fs.create "again"
+    try file.write i
+  print (try Fs.read "again")
+"##;
+
+#[test]
+fn a_file_written_in_parts() {
+    let shown = works("writer", WRITER, |_| {});
+    let expected = "\
+50000 true true
+[49, 46, 53, 32, 0, 255, 10]
+200008
+file 1
+file 0
+create: gone/file: No such file or directory (os error 2)
+create: .: Is a directory (os error 21)
+2999
+";
+    assert_eq!(shown, expected);
+}
+
+/// The second run shows what the first one left in the file.
+#[test]
+fn a_program_that_stops_writes_no_more() {
+    let source = "
+let main () =
+  if let Ok text = Fs.read \"file\" then return Ok (print \"#{text:?}\")
+  let mut file = try Fs.create \"file\"
+  try file.write \"flushed\"
+  try file.flush
+  try file.write \"waits\"
+  assert (try Fs.read \"file\").is_empty
+";
+    let out = both(
+        "stops",
+        source,
+        |_| {},
+        |command| {
+            assert_eq!(command.output().unwrap().status.code(), Some(1));
+            command.output().unwrap()
+        },
+    );
+    assert_eq!(said(&out), "\"flushed\"\n");
+}
+
+/// The system takes nothing for this file, as on a full disk.
+#[test]
+#[cfg(target_os = "linux")]
+fn a_full_disk() {
+    let source = "
+let main () =
+  let mut file = try Fs.create \"/dev/full\"
+  try file.write \"waits\"
+  if let Err why = file.flush then print why
+  if let Err why = Fs.append \"/dev/full\" \"x\" then print why
+";
+    let shown = works("full", source, |_| {});
+    assert_eq!(shown, "/dev/full: No space left on device (os error 28)\n".repeat(2));
+}
+
+const APPEND: &str = r##"
+let main () =
+  let last: u32 = 3
+  for i in 1..=last
+    try Fs.append "events.log" "event #{i}\n"
+  try Fs.append "events.log" 4.5
+  let bytes: Vector<u8> = [10, 195, 169]
+  try Fs.append_bytes "events.log" bytes
+  print (try Fs.read "events.log")
+
+  if let Err why = Fs.append "gone/file" "x" then print why
+  if let Err why = Fs.append_bytes "." bytes then print why
+"##;
+
+#[test]
+fn text_at_the_end_of_a_file() {
+    let expected = "event 1\nevent 2\nevent 3\n4.5\né\n\
+gone/file: No such file or directory (os error 2)\n.: Is a directory (os error 21)\n";
+    assert_eq!(works("append", APPEND, |_| {}), expected);
+}
+
+const METADATA: &str = r##"
+use Nozomi.Time
+
+let show (path: &String) =
+  match Fs.metadata path with
+    | Ok info ->
+      let size = if info.is_dir then "" else "#{info.size} "
+      print "#{path}: #{size}#{info.is_file} #{info.is_dir} #{info.is_link}"
+    | Err why -> print why
+
+let main () =
+  for path in ["file", "folder", "to_file", "to_folder", "to_nothing", "gone", ""]
+    show path
+
+  print (try Fs.metadata "file").modified
+  let file = try Fs.metadata "file"
+  print (try Fs.metadata "to_file" == { file with is_link: true })
+
+  let before = Time.unix_millis
+  try Fs.write "new" "now"
+  let age = (try Fs.metadata "new").modified - before
+  print (age.abs < 60000)
+"##;
+
+#[test]
+fn what_the_system_knows_about_a_file() {
+    let shown = works("metadata", METADATA, |work| {
+        std::fs::write(work.join("file"), "12345").unwrap();
+        let time = std::time::UNIX_EPOCH + std::time::Duration::from_millis(1_234_567_890_987);
+        std::fs::File::options().append(true).open(work.join("file")).unwrap().set_modified(time).unwrap();
+        std::fs::create_dir(work.join("folder")).unwrap();
+        symlink("file", work.join("to_file")).unwrap();
+        symlink("folder", work.join("to_folder")).unwrap();
+        symlink("gone", work.join("to_nothing")).unwrap();
+    });
+    let expected = "file: 5 true false false
+folder: false true false
+to_file: 5 true false true
+to_folder: false true true
+to_nothing: No such file or directory (os error 2)
+gone: No such file or directory (os error 2)
+an empty path: No such file or directory (os error 2)
+1234567890987
+true
+true
+";
+    assert_eq!(shown, expected);
+}
+
+const REMOVE_ALL: &str = r##"
+let main () =
+  try Fs.mkdir_all "tmp/out/deep"
+  try Fs.write "tmp/out/deep/file" "x"
+  try Fs.write "tmp/out/file" "x"
+  assert (Fs.remove "tmp/out").is_err
+  try Fs.remove_all "tmp/out"
+  print "#{Fs.exists "tmp/out"} #{Fs.exists "tmp"}"
+
+  // Only the links are gone.
+  try Fs.remove_all "with_links"
+  print "#{Fs.exists "with_links"} #{try Fs.read "kept/file"}"
+  try Fs.remove_all "to_kept/"
+  print "#{Fs.exists "to_kept"} #{try Fs.read "kept/file"}"
+
+  try Fs.remove_all "file"
+  print (Fs.exists "file")
+  for path in ["gone", "gone/", ""]
+    if let Err why = Fs.remove_all path then print why
+"##;
+
+#[test]
+fn a_folder_with_everything_in_it() {
+    let shown = works("remove-all", REMOVE_ALL, |work| {
+        for folder in ["kept", "with_links"] {
+            std::fs::create_dir(work.join(folder)).unwrap();
+        }
+
+        std::fs::write(work.join("kept/file"), "kept").unwrap();
+        std::fs::write(work.join("file"), "text").unwrap();
+        symlink("../kept", work.join("with_links/folder")).unwrap();
+        symlink("../kept/file", work.join("with_links/file")).unwrap();
+        symlink("kept", work.join("to_kept")).unwrap();
+    });
+    let expected = "\
+false true
+false kept
+false kept
+false
+gone: No such file or directory (os error 2)
+gone/: No such file or directory (os error 2)
+an empty path: No such file or directory (os error 2)
+";
+    assert_eq!(shown, expected);
+}
+
 /// Small texts wait for each other, and a large one goes out right after them.
 const LARGE_TEXTS: &str = r##"
 let main () =

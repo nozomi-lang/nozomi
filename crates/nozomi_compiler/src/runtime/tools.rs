@@ -10,6 +10,15 @@ pub fn fs_read(path: &String) -> Result<String, Error> { known(system::read(path
 pub fn fs_write(path: &String, text: &String) -> Result<(), Error> { known(system::write(path, text), |x| x) }
 pub fn fs_read_bytes(path: &String) -> Result<Vector<u8>, Error> { known(system::read_bytes(path), vector_from) }
 pub fn fs_write_bytes(path: &String, bytes: &Vector<u8>) -> Result<(), Error> { known(system::write_bytes(path, bytes), |x| x) }
+pub fn fs_append(path: &String, text: &String) -> Result<(), Error> { known(system::append(path, text), |x| x) }
+pub fn fs_append_bytes(path: &String, bytes: &Vector<u8>) -> Result<(), Error> { known(system::append_bytes(path, bytes), |x| x) }
+pub fn fs_create(path: &String) -> Result<*mut u8, Error> { known(system::create(path), |file| Box::into_raw(Box::new(file)).cast()) }
+/// As for `opened`, the only pointer to it is in `std/fs.nz`.
+fn created<'a>(file: *mut u8) -> &'a mut system::Writer { unsafe { &mut *file.cast() } }
+pub fn fs_write_part(file: *mut u8, text: &String) -> Result<(), Error> { known(created(file).write(text.as_bytes()), |x| x) }
+pub fn fs_write_byte_part(file: *mut u8, bytes: &Vector<u8>) -> Result<(), Error> { known(created(file).write(bytes), |x| x) }
+pub fn fs_flush(file: *mut u8) -> Result<(), Error> { known(created(file).flush(), |x| x) }
+pub fn fs_finish(file: *mut u8) { drop(unsafe { Box::<system::Writer>::from_raw(file.cast()) }) }
 pub fn fs_open(path: &String) -> Result<*mut u8, Error> { known(system::open(path), |file| Box::into_raw(Box::new(file)).cast()) }
 /// `std/fs.nz` has the only pointer to it, and closes it last.
 fn opened<'a>(file: *mut u8) -> &'a mut system::Open { unsafe { &mut *file.cast() } }
@@ -27,11 +36,13 @@ pub fn fs_read_byte_part(file: *mut u8, bytes: &mut Vector<u8>) -> Result<(), Er
 }
 pub fn fs_close(file: *mut u8) { drop(unsafe { Box::<system::Open>::from_raw(file.cast()) }) }
 pub fn fs_kind(path: &String) -> u8 { system::kind(path) }
+pub fn fs_metadata(path: &String) -> Result<(u64, u8, bool, i64), Error> { known(system::metadata(path), |x| x) }
 pub fn fs_read_dir(path: &String) -> Result<Vector<(String, u8)>, Error> {
     known(system::read_dir(path), |all| all.into_iter().map(|(name, kind)| (name.into(), kind)).collect())
 }
 pub fn fs_mkdir_all(path: &String) -> Result<(), Error> { known(system::mkdir_all(path), |x| x) }
 pub fn fs_remove(path: &String) -> Result<(), Error> { known(system::remove(path), |x| x) }
+pub fn fs_remove_all(path: &String) -> Result<(), Error> { known(system::remove_all(path), |x| x) }
 pub fn fs_rename(from: &String, to: &String) -> Result<(), Error> { known(system::rename(from, to), |x| x) }
 pub fn fs_copy(from: &String, to: &String) -> Result<(), Error> { known(system::copy(from, to), |x| x) }
 pub fn fs_canonicalize(path: &String) -> Result<String, Error> { known(system::canonicalize(path), String::from) }

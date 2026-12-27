@@ -1009,16 +1009,24 @@ pub(super) fn builtin_static(tn: &str, name: &str) -> Option<&'static str> {
         ("Intrinsics", "net_problem") => "u8",
         ("Intrinsics", "net_message") => "String",
         ("Intrinsics", "fs_read" | "fs_canonicalize") => "String -> Result<String, Io.Error>",
-        ("Intrinsics", "fs_write" | "fs_rename" | "fs_copy") => "String -> String -> Result<(), Io.Error>",
+        ("Intrinsics", "fs_write" | "fs_append" | "fs_rename" | "fs_copy") => {
+            "String -> String -> Result<(), Io.Error>"
+        }
         ("Intrinsics", "fs_read_bytes") => "String -> Result<Vector<u8>, Io.Error>",
-        ("Intrinsics", "fs_write_bytes") => "String -> Vector<u8> -> Result<(), Io.Error>",
-        ("Intrinsics", "fs_open") => "String -> Result<MutPtr<u8>, Io.Error>",
-        ("Intrinsics", "fs_read_part") => "MutPtr<u8> -> String -> Result<(), Io.Error>",
-        ("Intrinsics", "fs_read_byte_part") => "MutPtr<u8> -> Vector<u8> -> Result<(), Io.Error>",
-        ("Intrinsics", "fs_close") => "MutPtr<u8> -> ()",
+        ("Intrinsics", "fs_write_bytes" | "fs_append_bytes") => "String -> Vector<u8> -> Result<(), Io.Error>",
+        ("Intrinsics", "fs_open" | "fs_create") => "String -> Result<MutPtr<u8>, Io.Error>",
+        ("Intrinsics", "fs_read_part" | "fs_write_part") => "MutPtr<u8> -> String -> Result<(), Io.Error>",
+        ("Intrinsics", "fs_read_byte_part" | "fs_write_byte_part") => {
+            "MutPtr<u8> -> Vector<u8> -> Result<(), Io.Error>"
+        }
+        ("Intrinsics", "fs_flush") => "MutPtr<u8> -> Result<(), Io.Error>",
+        ("Intrinsics", "fs_close" | "fs_finish") => "MutPtr<u8> -> ()",
+        ("Intrinsics", "fs_metadata") => "String -> Result<(u64, u8, bool, i64), Io.Error>",
         ("Intrinsics", "fs_kind") => "String -> u8",
         ("Intrinsics", "fs_read_dir") => "String -> Result<Vector<(String, u8)>, Io.Error>",
-        ("Intrinsics", "fs_mkdir_all" | "fs_remove" | "env_set_current_dir") => "String -> Result<(), Io.Error>",
+        ("Intrinsics", "fs_mkdir_all" | "fs_remove" | "fs_remove_all" | "env_set_current_dir") => {
+            "String -> Result<(), Io.Error>"
+        }
         ("Intrinsics", "env_get") => "String -> String?",
         ("Intrinsics", "env_vars") => "Vector<(String, String)>",
         ("Intrinsics", "env_current_dir") => "Result<String, Io.Error>",

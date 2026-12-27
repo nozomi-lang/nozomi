@@ -518,6 +518,31 @@ A part always ends at the end of a line, and is empty after the last one. `file.
 fills a `Vector<u8>` with bytes, which may end anywhere. The file closes when it goes out of
 scope.
 
+`Fs.create` makes a file to write in parts. Small ones wait in memory until there are enough
+of them:
+
+```nozomi
+let main () =
+  let mut file = try Fs.create "squares.txt"
+  let last: u64 = 100000
+
+  for i in 1..=last
+    try file.write "#{i * i}\n"
+
+  try file.flush
+  print (try Fs.metadata "squares.txt").size
+
+  try Fs.remove "squares.txt"
+```
+
+```text
+1053761
+```
+
+The rest is written when the file goes out of scope, but nobody hears of an error then, such
+as a full disk. So end with `file.flush`. `Fs.append path text` adds to a file at once, as a
+log needs it.
+
 ## Threads
 
 `par for` runs a loop on every core. The compiler refuses a data race.
@@ -967,7 +992,7 @@ value is marked with `!`, which isn't part of its name.
 | `Verify` | Needs `use Nozomi.Verify`. `Verify.check` tries every state of a model, and gives `Proved` with its `states`, or a `Problem`: [Every State of a Model](#every-state-of-a-model) |
 | `Time` | `secs n`, `millis n`, `micros n` and `nanos n` make a Duration (`as_secs`, `as_millis`, `as_micros`, `as_nanos`), with `+`, `-` and an order: `start.elapsed > secs 1 + millis 500`. `Time.now` gives an Instant (`elapsed`) for measuring, `Time.unix_secs` and `Time.unix_millis` the time since 1970 for logs, and `await Time.sleep d` waits |
 | `Io` | `Io.read_all`, `Io.read_line` (an Option) |
-| `Fs` | `read path`, `write path text`, `read_bytes path`, `write_bytes path bytes`, `open path` (a File, for `file.read text`! and `file.read_bytes bytes`! in parts, [below](#large-files)), `read_dir path` (a sorted Vector of entries with `name`, `path`, `is_file`, `is_dir` and `is_link`), `mkdir_all path`, `remove path` (never a full folder), `rename from to`, `copy from to`: all give a Result. `exists path`, `is_file path` and `is_dir path` give a bool |
+| `Fs` | `read path`, `write path text`, `read_bytes path`, `write_bytes path bytes`, `append path text`, `append_bytes path bytes`, `open path` (a File, for `file.read text`! and `file.read_bytes bytes`! in parts, [below](#large-files)), `create path` (a Writer, for `file.write text`!, `file.write_bytes bytes`! and `file.flush`!), `metadata path` (`size`, `is_file`, `is_dir`, `is_link` and `modified`), `read_dir path` (a sorted Vector of entries with `name`, `path`, `is_file`, `is_dir` and `is_link`), `mkdir_all path`, `remove path` (never a full folder), `remove_all path` (a folder with everything in it), `rename from to`, `copy from to`: all give a Result. `exists path`, `is_file path` and `is_dir path` give a bool |
 | `Path` | A path is a String. `join folder name`, `parent path`, `file_name path`, `stem path`, `extension path` (Options), `canonicalize path` (a Result) |
 | `Env` | `get name` (an Option), `vars` (a Map), `args`, `current_dir` and `set_current_dir path` (Results) |
 | `Process` | `try Process.read "git" ["log", "-1"]` is the text it prints, and an error if it fails. `Process.run` takes the same, and gives `code`, `is_ok`, `stdout` and `stderr`. Both can take `~dir:folder`, `~env:[("LANG", "C")]` and `~input:text`, in this order. There is no shell |
