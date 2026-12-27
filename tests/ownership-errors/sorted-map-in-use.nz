@@ -1,0 +1,12 @@
+use Nozomi.SortedMap
+
+let main () =
+  let mut counts: SortedMap<String, u32> = SortedMap.new
+  for mut (_, n) in counts
+    n += 1
+    _ = counts.remove "a"
+  let mut last: Vector<&mut u32> = []
+  for mut (_, n) in counts
+    last.push n
+  counts["a"] += 1
+  print "#{last:?}"

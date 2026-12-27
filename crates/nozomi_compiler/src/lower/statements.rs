@@ -494,6 +494,19 @@ impl<'a> Lowerer<'a> {
             _ => super::library::lazy(self.borrow_place(x)),
         };
 
+        let is_kept = is_place(&x) || matches!(x.ty, Ty::RefMut(_));
+        let is_changed = in_place && is_kept || matches!(iter.kind, ExprKind::Ref { mutable: true, .. });
+
+        // `for mut (key, value) in map`: the keys stay, and the values can change.
+        if let (true, ref t @ Ty::Named(ref n, _)) = (is_changed, x.ty.strip().clone()) {
+            if self.t.sorted_map.as_ref() == Some(n) {
+                let map = if matches!(x.ty, Ty::RefMut(_)) { x } else { self.borrow_mut(x) };
+                let def = self.method_of(n, "changing").expect("a method of the library");
+                let (name, _, entries) = self.instance(def, Some(n.clone().into()), None, vec![t.clone()], None);
+                x = ex(Kind::Call(name, vec![map]), entries, &iter.span);
+            }
+        }
+
         // What has to last as long as the loop.
         let mut kept = Vec::new();
 

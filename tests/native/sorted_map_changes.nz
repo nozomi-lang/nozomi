@@ -1,0 +1,74 @@
+/// A loop that changes the values of a SortedMap, where they are borrows, in a lock, in
+/// something generic, or on every core.
+use Nozomi.SortedMap
+
+struct Shop deriving Clone
+  counts: SortedMap<String, u32>
+
+/// The list has places for a `V` that is itself a borrow.
+struct Held<V>
+  values: Vector<V>
+
+impl<V> Held<V>
+  let places &mut self : Vector<(usize, &mut V)> =
+    let mut all: Vector<(usize, &mut V)> = []
+    self.lend_to &mut all
+    all
+
+  let lend_to &mut self (all: &mut Vector<(usize, &mut V)>) =
+    let mut place = 0
+    for mut value in self.values
+      all.push (place, &mut value)
+      place += 1
+
+let make () : SortedMap<u8, u32> =
+  let mut m: SortedMap<u8, u32> = SortedMap.new
+  m[1] = 5
+  m
+
+let raise<K: Ord, V: Clone> (m: &mut SortedMap<K, V>) (value: &V) =
+  for mut (_, v) in m
+    v = value.clone
+
+let main () =
+  let mut shops: Vector<Shop> = [Shop { counts: SortedMap.new }]
+  shops[0].counts["a"] = 1
+  for mut shop in shops
+    for (_, n) in &mut shop.counts
+      n += 1
+  let mut m = shops[0].counts.clone
+  raise (&mut m) 9
+  print "#{shops[0].counts.to_vector:?} #{m.to_vector:?}"
+
+  let text = "a b"
+  let words = text.words
+  let mut lent: SortedMap<u8, &String> = SortedMap.new
+  lent[1] = words[0]
+  for mut (_, word) in lent
+    word = words[1]
+  print "#{lent.to_vector:?}"
+
+  let mut held = Held { values: [words[0], words[0]] }
+  for mut (place, word) in held.places
+    if place == 1 then word = words[1]
+  print "#{held.values:?}"
+
+  let locked: Mutex<SortedMap<u8, u32>> = Mutex.new make
+  let mut guard = locked.lock
+  for mut (_, n) in guard.value
+    n *= 3
+  print "#{guard.value.to_vector:?}"
+
+  let mut some: SortedMap<u8, u32>? = Some make
+  if let Some inside = &mut some then
+    for mut (_, n) in inside
+      n += 1
+  print "#{some.unwrap.get 1:?}"
+
+  let mut many: SortedMap<u64, u64> = SortedMap.new
+  let last: u64 = 1000
+  for i in 0..last
+    many[i] = i
+  par for mut (key, n) in many
+    n += key
+  print many.values.sum

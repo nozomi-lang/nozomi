@@ -161,6 +161,12 @@ impl<K: Ord, V> SortedMap<K, V>
     (move self.root).move_to (&mut all)
     all
 
+  /// The compiler calls this for `for mut (key, value) in map`.
+  let changing &mut self : Vector<(&K, &mut V)> =
+    let mut all: Vector<(&K, &mut V)> = []
+    self.root.lend_to (&mut all)
+    all
+
 impl<K, V> Iterator for SortedItems<K, V>
   type Item = (&K, &V)
 
@@ -207,6 +213,21 @@ impl<K, V> Node<K, V>
       all.push entry
 
     if let Some node = nodes.pop then node.move_to &mut all
+
+  /// Lends all entries, so that their values can be changed.
+  let lend_to &mut self (all: &mut Vector<(&K, &mut V)>) =
+    let mut nodes: Vector<&mut Node<K, V>> = []
+    for mut node in self.nodes
+      nodes.push node
+    nodes.reverse
+    let mut place = 0
+
+    for mut value in self.values
+      if let Some node = nodes.pop then node.lend_to &mut all
+      all.push (&self.keys[place], &mut value)
+      place += 1
+
+    if let Some node = nodes.pop then node.lend_to &mut all
 
   /// Moves the entry in the middle of the node at `place` up into this one,
   /// and what comes after it into a new node.

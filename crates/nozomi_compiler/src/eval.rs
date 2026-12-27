@@ -716,6 +716,32 @@ impl<'a> Interp<'a> {
             return Ok(());
         }
 
+        if by_place && self.is_sorted_map(&it) {
+            let mut walk = self.items_of(it.clone(), span)?;
+            let mut entries = Vec::new();
+
+            while let Some(entry) = self.next_item(&mut walk, span)? {
+                entries.push(entry);
+            }
+
+            for entry in entries {
+                let held = Container::List(Rc::new(RefCell::new(vec![entry.clone()])));
+                let goes_on = run(self, entry, Some((held.clone(), 0)));
+
+                // Written back also when the body leaves the loop.
+                if let Value::Tuple(entry) = held.get(0) {
+                    let (key, value) = (entry.borrow()[0].clone(), entry.borrow()[1].clone());
+                    self.sorted_insert(&it, key, value, span)?;
+                }
+
+                if !goes_on? {
+                    break;
+                }
+            }
+
+            return Ok(());
+        }
+
         // A walk that is changed goes back to where it came from.
         let at = at.filter(|_| self.has_method(&it, "next"));
         let it = self.items_of(it, span)?;
@@ -2287,6 +2313,12 @@ impl<'a> Interp<'a> {
             Value::Variant(v) if v.name == "Some" => Some(v.fields.borrow()[0].clone()),
             _ => None,
         })
+    }
+
+    fn is_sorted_map(&self, v: &Value<'a>) -> bool {
+        let Value::Struct(o) = v else { return false };
+        let methods = o.ty.methods.borrow();
+        methods.get("changing").is_some_and(|f| self.library.iter().any(|l| l.contains(&f.span.start)))
     }
 
     /// `m.insert k v` of a SortedMap: `m[k] = v`.

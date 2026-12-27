@@ -1,0 +1,2 @@
+7: error[not-mutable]: `name` is a read-only borrow, so it can't be changed
+8: error[not-mutable]: `fixed` can't be changed

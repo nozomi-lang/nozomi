@@ -1,0 +1,3 @@
+7: error[borrow-conflict]: `counts` is still borrowed, so it can't be changed or moved here
+10: error[borrow-conflict]: this value is still borrowed, so it can't be changed or moved here
+11: error[borrow-conflict]: `counts.root` is still borrowed, so it can't be changed or moved here

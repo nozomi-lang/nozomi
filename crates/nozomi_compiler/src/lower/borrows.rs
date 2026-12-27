@@ -11,7 +11,10 @@ impl<'a> Lowerer<'a> {
     /// `Copy` value is the value.
     pub(super) fn with_borrows(&mut self, written: &Type, ty: Ty) -> Ty {
         match (written, ty) {
-            (Type::Ref { mutable: true, inner }, t) => Ty::RefMut(bx(self.with_borrows(inner, t))),
+            (Type::Ref { mutable: true, inner }, t) => {
+                let t = if let Ty::RefMut(t) = t { *t } else { t };
+                Ty::RefMut(bx(self.with_borrows(inner, t)))
+            }
             (Type::Ref { inner, .. }, t) => {
                 let t = self.with_borrows(inner, t);
                 self.lent(t)

@@ -1,0 +1,101 @@
+/// A loop that changes the values of a SortedMap, as one over a Map does.
+use Nozomi.SortedMap
+
+struct Point deriving Clone, Debug
+  x: u32
+  name: String
+
+struct Shop
+  items: SortedMap<String, Vector<u32>>
+
+impl Shop
+  let add_to_all &mut self (n: u32) =
+    for mut (_, item) in self.items
+      item.push n
+
+let double (counts: &mut SortedMap<String, u32>) =
+  for mut (_, n) in counts
+    n *= 2
+
+let first_large (counts: &mut SortedMap<String, u32>) : String? =
+  for mut (name, n) in counts
+    n += 100
+    return Some name.clone if n > 103
+  None
+
+let small () =
+  let mut counts: SortedMap<String, u32> = SortedMap.new
+  for mut (_, n) in counts
+    n += 1
+  print "#{counts.to_vector:?}"
+
+  for (i, name) in ["cy", "ann", "bob"].enumerate
+    counts[name] = u32.truncate_from i + 1
+
+  let mut names = ""
+  for mut (name, n) in counts
+    names.push_str name
+    continue if name == "bob"
+    n += 10
+  print "#{names} #{counts.to_vector:?}"
+
+  double &mut counts
+  for (_, n) in &mut counts
+    n += 1
+  for mut entry in counts
+    entry.1 *= 10
+    break if entry.0 == "bob"
+  print "#{counts.to_vector:?}"
+
+  counts["ann"] = 1
+  print "#{first_large &mut counts:?} #{counts.to_vector:?}"
+
+let shared () =
+  let mut shop = Shop { items: SortedMap.new }
+  shop.items["tea"].push 1
+  shop.items["oak"].push 2
+  shop.add_to_all 7
+  print "#{shop.items.to_vector:?}"
+
+  let mut points: SortedMap<u8, Point> = SortedMap.new
+  points[2] = Point { x: 1, name: "b" }
+  points[1] = Point { x: 2, name: "a" }
+  let old = points.clone
+  for mut (key, point) in points
+    point.x += u32.from key
+    point.name.push '!'
+  for mut (_, Point { x, .. }) in points
+    x *= 2
+  for mut (key, point) in points
+    if key == 2 then point = Point { x: 0, name: "new" }
+  print "#{points.to_vector:?} #{old.to_vector:?}"
+
+  let mut nested: SortedMap<u8, SortedMap<u8, u32>> = SortedMap.new
+  for a in 0..2
+    let mut inner: SortedMap<u8, u32> = SortedMap.new
+    for b in 0..3
+      inner[b] = 0
+    nested[a] = inner
+  for mut (a, inner) in nested
+    for mut (b, n) in inner
+      n += u32.from a * 10 + u32.from b
+  for (a, inner) in nested
+    print "#{a} #{inner.to_vector:?}"
+
+/// Enough keys for three levels, and in the same order as without a change.
+let big () =
+  let mut sorted: SortedMap<u32, u64> = SortedMap.new
+  let last: u32 = 5000
+  for i in 0..last
+    sorted[i * 7919 % last] = 0
+  let mut before: Vector<u32> = []
+  for mut (key, n) in sorted
+    n += u64.from key * 2
+    before.push key
+  let is_same = sorted.to_vector.all fun (key, n) -> n == u64.from key * 2
+  print "#{is_same} #{before == (0..last).map (_ + 0)} #{sorted.values.sum}"
+
+let main () =
+  small
+  shared
+  big

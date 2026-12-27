@@ -29,6 +29,15 @@ pub(super) fn can_hold(def: &FnDef, ps: &[check::FnParam], i: usize) -> bool {
     is_written && matches!(ps.get(first + i), Some(p) if matches!(p.ty, check::Ty::Param(_)))
 }
 
+/// Is a type parameter in this type known to be a borrow?
+fn takes_borrow(t: &check::Ty, known: &Subst) -> bool {
+    match t {
+        check::Ty::Param(p) => matches!(known.params.get(p), Some(Ty::Ref(_))),
+        check::Ty::Con(_, args) | check::Ty::Tuple(args) => args.iter().any(|t| takes_borrow(t, known)),
+        _ => false,
+    }
+}
+
 impl<'a> Lowerer<'a> {
     pub(super) fn program(
         &mut self,
@@ -321,10 +330,20 @@ impl<'a> Lowerer<'a> {
             }
         }
 
-        for (p, a) in def.params.iter().zip(actual.iter_mut().skip(first)) {
+        let mut of_impl = subst.clone();
+
+        if let (Some(p), Some(a), true) = (ps.first(), actual.first(), def.receiver.is_some()) {
+            self.learn_inside(&p.ty, a, &mut of_impl);
+        }
+
+        for ((p, scheme), a) in def.params.iter().zip(&ps[first..]).zip(actual.iter_mut().skip(first)) {
             if let Some(written) = p.ty.as_ref().filter(|t| has_borrow(t)) {
-                // A `T` can be a borrow.
-                let given = if mentions(written, &def.generics) { a.clone() } else { without_borrows(a) };
+                // A `T` can be a borrow, also that of an `impl<T>`.
+                let given = if mentions(written, &def.generics) || takes_borrow(&scheme.ty, &of_impl) {
+                    a.clone()
+                } else {
+                    without_borrows(a)
+                };
                 let found = self.with_borrows(written, given);
                 *a = borrow_there(&found).unwrap_or(found.strip()).clone();
             }

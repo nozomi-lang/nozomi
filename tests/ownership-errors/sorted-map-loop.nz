@@ -1,0 +1,9 @@
+use Nozomi.SortedMap
+
+let main () =
+  let mut counts: SortedMap<String, u32> = SortedMap.new
+  let fixed: SortedMap<String, u32> = SortedMap.new
+  for mut (name, _) in counts
+    name.push 'a'
+  for mut (_, n) in fixed
+    n += 1
