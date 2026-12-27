@@ -1,0 +1,30 @@
+use Rust.gen.size_of
+use Rust.shapes.{
+  Meters,
+  Notebook,
+  Shape,
+  area_of,
+  labels,
+  largest,
+  pack,
+  show_values,
+}
+use Rust.std.fmt.Display
+
+/// Types that have the trait which a Rust function asks for.
+let count part = (pack part).count
+
+let main () =
+  let small: u8 = 1
+  let n: u32 = 2
+  let row: Vector<(u32, String?)> = [(1, Some "a"), (2, None)]
+  let mut ages: Map<String, Vector<f64>> = Map.new
+  ages["ada"] = [36.5]
+  print "#{count n} #{count "text"} #{count row.clone} #{count ages.clone}"
+  print "#{(pack row).show} #{(pack ages).show}"
+  print "#{labels [Shape.Dot] "dot"} #{area_of (Meters 2.0)}"
+  print "#{show_values [n, 3]}, #{show_values ["a"]}, #{show_values []}"
+  print "#{(Notebook.new).at 1} #{(Notebook.new).at "first"}"
+  print "#{largest [(1.5, small), (2.5, small)]:?}"
+  // An impl that the crate hides.
+  print "#{size_of small} #{size_of n}"

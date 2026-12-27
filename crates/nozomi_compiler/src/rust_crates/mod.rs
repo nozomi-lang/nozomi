@@ -19,6 +19,10 @@ use crate::lower::INTS;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
+/// Before the name of a trait that a function of a crate asks for. A program that asks
+/// for one itself writes only the name.
+pub const ASKED: &str = "asked ";
+
 /// The crates a program uses, and what the backend needs to call them.
 #[derive(Debug, Clone, Default)]
 pub struct Crates {

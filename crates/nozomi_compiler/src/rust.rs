@@ -3044,7 +3044,7 @@ pub fn translate_error(
             vec![],
             None,
         ),
-        // The checker doesn't know the bounds of a Rust function.
+        // The checker doesn't know every bound of a Rust function.
         "E0277" if out.uses_crates => {
             ("missing-impl", format!("this Rust call needs something its types don't have: {message}"), vec![], None)
         }

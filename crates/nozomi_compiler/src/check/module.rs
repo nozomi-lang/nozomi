@@ -306,6 +306,7 @@ impl<'a> Checker<'a> {
         self.unnamed = Some(&file.unnamed);
         self.aliased = Some(&file.aliased);
         self.shapes = Some(&file.shapes);
+        self.rust_traits = Some(&file.rust_traits);
         self.collect_language_traits();
         self.collect(&file.items);
         self.check_declared_once(&file.items);

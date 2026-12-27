@@ -38,10 +38,22 @@ pub struct File {
     /// The function that some type parameters of Rust functions can be, by the
     /// name of a bound on them.
     pub shapes: HashMap<String, Type>,
+    /// Which types have a trait of a Rust crate that a function asks for, by the name
+    /// of the bound: `asked Rust.serde.Serialize`.
+    pub rust_traits: HashMap<String, Vec<Having>>,
     /// The associated types of Rust's traits, by a name such as
     /// `Rust.<shapes.Shape>.Side`, and what each impl says they are.
     pub families: HashMap<String, Vec<Family>>,
     pub tests: Vec<Test>,
+}
+
+/// The types that an `impl` of a Rust trait is for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Having {
+    /// All that have these traits.
+    With(Vec<String>),
+    /// `Vector`, and what goes for the types in its brackets.
+    Type(String, Vec<Having>),
 }
 
 /// `impl<T> Store<T> for Rows { type Buffer = Vector<T> }`: with `Rows` and `T`

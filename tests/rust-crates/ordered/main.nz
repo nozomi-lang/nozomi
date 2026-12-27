@@ -1,4 +1,4 @@
-use Rust.indexmap.IndexSet
+use Rust.indexmap.{IndexMap, IndexSet}
 
 let grow (set: &mut IndexSet<usize>) =
   _ = set.insert set.len
@@ -8,3 +8,9 @@ let main () =
   _ = set.insert set.len
   grow &mut set
   print set.len
+
+  let mut ages: IndexMap<String, u32> = IndexMap.new
+  _ = ages.insert "Ada" 36
+  _ = ages.insert "Bob" 40
+  _ = ages.insert "Cy" 7
+  print "#{ages.get_range (1..3) |> .map .len:?} #{(ages.get_range (2..4)).is_none}"

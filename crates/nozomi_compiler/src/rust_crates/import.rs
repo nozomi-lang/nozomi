@@ -4,7 +4,7 @@
 //! their signatures, and the methods whose names appear in the program.
 
 use super::cargo::{find_manifest, rust, std_docs, CratesFor, Package};
-use super::docs::{id, ids, inner, name, Docs, Id, SEEN};
+use super::docs::{id, ids, inner, name, Declared, Docs, Id, SEEN};
 use super::*;
 use crate::ast::*;
 use crate::json::Json;
@@ -59,6 +59,8 @@ pub struct Importer {
     /// The types that the program names.
     named: HashSet<String>,
     shapes: HashMap<String, Type>,
+    /// See `File::rust_traits`.
+    asked: HashMap<String, Vec<Having>>,
     /// What the parameters stand for that a type here leaves out: the `S` of an
     /// `IndexSet<T, S>`.
     usual: HashMap<String, RustTy>,
@@ -78,6 +80,7 @@ pub struct Imported {
     /// The types that the program never names.
     pub unnamed: HashSet<String>,
     pub shapes: HashMap<String, Type>,
+    pub asked: HashMap<String, Vec<Having>>,
     pub crates: Crates,
 }
 
@@ -159,6 +162,9 @@ const OWN_TYPES: &[(&str, &str)] = &[
     ("OsString", "String"),
 ];
 const STD: &[&str] = &["core", "alloc", "std"];
+/// Traits of Rust's library that the checker knows for Nozomi's own types.
+const ASKED_OF_STD: &[&str] =
+    &["Copy", "Display", "Eq", "Fn", "FnMut", "FnOnce", "Hash", "IntoIterator", "Iterator", "Ord", "ToString"];
 /// Traits that say something about a value, and give it no methods.
 const AUTO: &[&str] = &["Send", "Sync", "Unpin", "UnwindSafe", "RefUnwindSafe", "Sized"];
 
@@ -184,6 +190,7 @@ impl Importer {
             items: Vec::new(),
             named: HashSet::new(),
             shapes: HashMap::new(),
+            asked: HashMap::new(),
             usual: HashMap::new(),
             refused: HashMap::new(),
             span: 0..0,
@@ -575,7 +582,14 @@ impl Importer {
         }
 
         let unnamed = self.crates.types.keys().filter(|n| !self.named.contains(*n)).cloned().collect();
-        Imported { items: self.items, refused: self.refused, unnamed, shapes: self.shapes, crates: self.crates }
+        Imported {
+            items: self.items,
+            refused: self.refused,
+            unnamed,
+            shapes: self.shapes,
+            asked: self.asked,
+            crates: self.crates,
+        }
     }
 
     // ------------------------------------------------------------- types
@@ -1221,8 +1235,9 @@ impl Importer {
                         return Ok(Some(RustTy::Text(Text::String)));
                     }
                 }
-                _ => {
-                    if b.id.is_some_and(|id| only_ranges(&scope.docs, id)) {
+                name => {
+                    // Rust's own `RangeBounds` is there for a pair of ends too.
+                    if name == "RangeBounds" || b.id.is_some_and(|id| only_ranges(&scope.docs, id)) {
                         if let Some(t) = first(self) {
                             return Ok(Some(RustTy::AnyRange(t.boxed())));
                         }
@@ -1527,11 +1542,15 @@ impl Importer {
         let mut receiver = None;
         let mut params = Vec::new();
         let mut texts = HashMap::new();
+        // The trait of each `&dyn Trait`.
+        let mut objects = Vec::new();
         self.usual.clear();
 
         for (i, input) in inputs.iter().enumerate() {
             let [pname, t] = input.items() else { return Err("its signature is unknown".into()) };
             let pname = pname.str().unwrap_or("");
+
+            let written = t;
 
             // `impl Trait` that isn't one of the known shapes is one more
             // type parameter.
@@ -1557,6 +1576,7 @@ impl Importer {
                         let own = format!("Any{i}");
                         generics.push(own.clone());
                         texts.insert(own.clone(), text);
+                        objects.extend(dyn_traits(written).map(|t| (own.clone(), t)));
                         around(RustTy::Param(own).boxed())
                     }
                     (t, _) => t?,
@@ -1617,28 +1637,34 @@ impl Importer {
         let generics = shaped;
         let mut bounds = Vec::new();
 
-        for (own, all) in &open {
-            if !generics.iter().any(|g| g.name == *own) {
-                continue;
-            }
+        for g in &generics {
+            let asked = open.iter().filter(|o| o.0 == g.name).flat_map(|o| o.1.iter().copied());
+            let asked: Vec<&Json> = asked.chain(objects.iter().filter(|o| o.0 == g.name).map(|o| o.1)).collect();
+            let mut traits = Vec::new();
 
-            for tr in all.iter().filter_map(|b| bound(b)?.id) {
+            for tr in asked.iter().filter_map(|b| bound(b)?.id) {
                 let [alone, inside] = self.integers_for(&scope.docs, tr);
 
                 for (integer, place) in [(alone, "integer"), (inside, "integers")] {
                     let Some(integer) = integer else { continue };
                     let key = format!("{place} {integer}");
                     self.shapes.insert(key.clone(), written_type(&RustTy::Prim(integer)));
-                    bounds.push(Bound { param: own.clone(), traits: vec![key], items: vec![] });
+                    traits.push(key);
                 }
             }
-        }
 
-        for g in &generics {
             if let Some(t) = &g.function {
                 let key = format!("function {}", self.shapes.len());
                 self.shapes.insert(key.clone(), written_type(t));
-                bounds.push(Bound { param: g.name.clone(), traits: vec![key], items: vec![] });
+                traits.push(key);
+            }
+
+            // A list for one of `is_array` is passed as an array, which can be `Copy`.
+            let known = asked.iter().filter_map(|b| bound(b)).filter(|b| !(g.is_array && b.trait_ == "Copy"));
+            traits.extend(known.filter_map(|b| self.asked_trait(&scope.docs, &b, true)));
+
+            if !traits.is_empty() {
+                bounds.push(Bound { param: g.name.clone(), traits, items: vec![] });
             }
         }
 
@@ -1668,6 +1694,63 @@ impl Importer {
         let lends = sig.has("output").map(|to| lends(&inputs, to, &scope.lifetimes)).unwrap_or_default();
         let keeps = keeps(&inputs, &scope.lifetimes);
         Ok((def, RustFn { path, params, ret, generics, is_unsafe, is_value: false, lends, keeps }))
+    }
+
+    /// The name of a trait that a function asks for, if it can be known here which
+    /// types don't have it. `far`: also one of another crate.
+    fn asked_trait(&mut self, docs: &Rc<Docs>, asked: &Bounded, far: bool) -> Option<String> {
+        let id = asked.id?;
+        let declared = docs.declared(id)?;
+
+        if STD.contains(&declared.path[0].as_str()) {
+            let is_known = ASKED_OF_STD.contains(&asked.trait_.as_str());
+            return is_known.then(|| self.trait_path(docs, id)).flatten().map(|p| asked_name(&p));
+        }
+
+        // The impls of a `From<T>` can be in the crate of the `T`.
+        let args =
+            asked.args.and_then(|a| a.get("angle_bracketed")?.get("args")).map(|a| a.items()).unwrap_or_default();
+
+        if !(declared.own || far) || args.iter().any(|a| a.get("lifetime").is_none()) {
+            return None;
+        }
+
+        let (home, id) = self.origin(docs, id).ok()?;
+        let name = asked_name(&self.trait_path(&home, id)?);
+
+        if !self.asked.contains_key(&name) {
+            // An impl can ask for the same trait again.
+            self.asked.insert(name.clone(), vec![]);
+            let all = self.impls_of(&home, id);
+            self.asked.insert(name.clone(), all);
+        }
+
+        Some(name)
+    }
+
+    /// The types that have this trait. Only its own crate can give it to those of
+    /// Rust's library.
+    fn impls_of(&mut self, docs: &Rc<Docs>, tr: Id) -> Vec<Having> {
+        if docs.hides_impls {
+            return vec![Having::With(vec![])];
+        }
+
+        let mut all = Vec::new();
+
+        for id in ids(docs.item(tr).and_then(|i| inner(i).1.get("implementations"))) {
+            let Some(imp) = docs.item(id).map(|i| inner(i).1) else { continue };
+            let Some(of) = imp.get("for") else { continue };
+            let mut params = HashMap::new();
+
+            for (own, bounds) in bounds_of(imp) {
+                let traits = bounds.iter().filter_map(|b| self.asked_trait(docs, &bound(b)?, false)).collect();
+                params.insert(own, traits);
+            }
+
+            all.push(having(of, &params, docs));
+        }
+
+        all
     }
 
     /// The only type of number that has this trait of a crate, if there is one and
@@ -2806,6 +2889,12 @@ fn dyn_param(t: &Json) -> Option<(fn(Box<RustTy>) -> RustTy, TextAs)> {
     let boxed = path.get("path")?.str()?.ends_with("Box") && dyn_inside(path).is_some();
     boxed.then_some((RustTy::Box, TextAs::Owned))
 }
+/// The traits of the `dyn Trait` in a parameter.
+fn dyn_traits(t: &Json) -> impl Iterator<Item = &Json> {
+    let behind = t.get("borrowed_ref").and_then(|r| r.get("type")?.get("dyn_trait"));
+    let of = behind.or_else(|| dyn_inside(t.get("resolved_path")?));
+    of.and_then(|d| d.get("traits")).map(|t| t.items()).unwrap_or_default().iter()
+}
 /// The `dyn Trait` that is the first type in the brackets of a path.
 fn dyn_inside(path: &Json) -> Option<&Json> {
     path.has("args")?.get("angle_bracketed")?.get("args")?.items().first()?.get("type")?.get("dyn_trait")
@@ -2889,6 +2978,59 @@ fn bound(b: &Json) -> Option<Bounded<'_>> {
     let path = tr.get("path")?.str()?;
     let trait_ = path.rsplit("::").next().unwrap_or(path).to_string();
     Some(Bounded { trait_, id: tr.get("id").and_then(id), args: tr.has("args") })
+}
+
+/// `asked Rust.serde.Serialize` for `serde::Serialize`.
+fn asked_name(path: &str) -> String {
+    format!("{ASKED}Rust.{}", path.replace("::", "."))
+}
+
+/// What the `impl` of a trait is for. A borrow has what the value has. `params` are
+/// the traits that the type parameters of the impl need.
+fn having(t: &Json, params: &HashMap<String, Vec<String>>, docs: &Docs) -> Having {
+    let any = Having::With(vec![]);
+    let Some((kind, about)) = t.only() else { return any };
+    let one = |t: Option<&Json>| t.map_or(any.clone(), |t| having(t, params, docs));
+
+    match kind {
+        "generic" => Having::With(about.str().and_then(|p| params.get(p)).cloned().unwrap_or_default()),
+        "borrowed_ref" => one(about.get("type")),
+        "slice" => Having::Type("Vector".into(), vec![one(Some(about))]),
+        // An empty list is passed as a Vec too.
+        "array" if about.get("len").and_then(Json::str) == Some("0") => Having::Type(kind.into(), vec![]),
+        "array" => Having::Type("Vector".into(), vec![one(about.get("type"))]),
+        "tuple" => {
+            let items: Vec<Having> = about.items().iter().map(|t| one(Some(t))).collect();
+            Having::Type(format!("({})", items.len()), items)
+        }
+        "primitive" => {
+            let name = about.str().unwrap_or_default();
+            Having::Type(if name == "str" { "String" } else { name }.into(), vec![])
+        }
+        "resolved_path" => {
+            let declared = about.get("id").and_then(id).and_then(|id| docs.declared(id));
+            let path = about.get("path").and_then(Json::str).unwrap_or_default();
+            let name = path.rsplit("::").next().unwrap_or(path);
+
+            // Any type can be behind another name, but not behind Rust's `NonZeroU8` and `AtomicU8`.
+            let is_open = |d: &Declared| {
+                let is_number = name.starts_with("NonZero") || name.starts_with("Atomic");
+                d.kind == "type_alias" && !(is_number && STD.contains(&d.path[0].as_str()))
+            };
+
+            if declared.is_none_or(is_open) {
+                return any;
+            }
+
+            let own = OWN_TYPES.iter().find(|t| t.0 == name).map_or(name, |t| t.1);
+            let args = about.has("args").and_then(|a| a.get("angle_bracketed")?.get("args"));
+            let args = args.map(|a| a.items()).unwrap_or_default().iter().filter_map(|a| a.get("type"));
+            Having::Type(own.into(), args.map(|t| one(Some(t))).collect())
+        }
+        // No value of Nozomi's own is one of these.
+        "dyn_trait" | "function_pointer" | "raw_pointer" => Having::Type(kind.into(), vec![]),
+        _ => any,
+    }
 }
 
 /// Do only ranges have this trait? Then a parameter with it is a range.

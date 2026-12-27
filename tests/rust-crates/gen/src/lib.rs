@@ -44,3 +44,22 @@ pub trait Named {
     }
 }
 impl Named for Counter {}
+
+/// `rustdoc` says nothing about the second `impl`.
+pub trait Size {
+    fn size(&self) -> u32;
+}
+impl Size for u32 {
+    fn size(&self) -> u32 {
+        *self
+    }
+}
+#[doc(hidden)]
+impl Size for u8 {
+    fn size(&self) -> u32 {
+        *self as u32
+    }
+}
+pub fn size_of<T: Size>(value: T) -> u32 {
+    value.size()
+}

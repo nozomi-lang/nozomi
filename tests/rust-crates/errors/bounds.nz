@@ -1,0 +1,38 @@
+use Rust.shapes.{
+  Notebook,
+  Part,
+  Shape,
+  area_of,
+  between,
+  labels,
+  largest,
+  pack,
+  show_values,
+}
+
+struct Plain
+  x: u32
+
+/// A function of the program can ask for the trait too.
+let count<T: Part> (part: T) = (pack part).count
+
+/// Types that lack a trait which a Rust function asks for.
+let main () =
+  let plain = Plain { x: 1 }
+  let small: u8 = 1
+  let pages: Vector<Plain?> = [Some plain]
+  let ids: Map<u32, u32> = Map.new
+  let row: (u32, u8) = (1, 2)
+  print (pack plain).count
+  print (pack small).count
+  print (count small)
+  print (pack pages).count
+  print (pack ids).count
+  print (pack row).count
+  print (labels [Shape.Dot] small)
+  print (area_of small)
+  print (show_values small)
+  print ((Notebook.new).at small)
+  print "#{largest [[small]]:?}"
+  print "#{largest [Some "a"]:?}"
+  print "#{between [1, 2] small:?}"

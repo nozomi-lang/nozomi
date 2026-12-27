@@ -33,7 +33,7 @@ use crate::lanes::lanes;
 use crate::link::written_name;
 use crate::lint::Found;
 use crate::rust_crates::{
-    is_family, is_foreign, is_version_of, operator_key, trait_method, INDEX, ITEM, LENT_ITEM, NEG, NOT,
+    is_family, is_foreign, is_version_of, operator_key, trait_method, ASKED, INDEX, ITEM, LENT_ITEM, NEG, NOT,
 };
 use crate::Whole;
 use exhaustive::*;
@@ -510,6 +510,8 @@ pub struct Checker<'a> {
     is_scheme: bool,
     /// See `File::shapes`.
     shapes: Option<&'a HashMap<String, Type>>,
+    /// See `File::rust_traits`.
+    rust_traits: Option<&'a HashMap<String, Vec<Having>>>,
     /// Methods of Rust traits for Nozomi's own types, by name.
     trait_methods: HashMap<String, Vec<NodeId>>,
     /// Where they are used.
@@ -699,6 +701,7 @@ impl<'a> Checker<'a> {
             refused: None,
             unnamed: None,
             shapes: None,
+            rust_traits: None,
             trait_methods: HashMap::new(),
             trait_calls: HashSet::new(),
             versions: HashMap::new(),

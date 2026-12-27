@@ -2518,3 +2518,15 @@ let async main () =
     assert!(shown.contains("let x: String ="), "{shown}");
     assert_eq!(c.shutdown_and_exit(), 0);
 }
+
+#[test]
+fn hover_shows_what_a_rust_function_asks_for() {
+    let dir = workspace("rust-bounds");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let uri = path_to_uri(&dir.join("main.nz"));
+    c.did_open(&uri, 1, "use Rust.std.cmp.max\n\nlet main () =\n  let n: u32 = 1\n  print (max n 2)\n");
+    let hover = format!("{:?}", c.call("textDocument/hover", td_pos(&uri, 4, 10)));
+    assert!(hover.contains("<T: Ord>"), "{hover}");
+    assert_eq!(c.shutdown_and_exit(), 0);
+}

@@ -1363,3 +1363,8 @@ impl Extent for [i64; 3] {
 pub fn room<T: Extent>(of: T) -> i64 {
     of.sides().iter().product()
 }
+
+/// Any kind of range, as `drain` and `get_range` take.
+pub fn between(items: &[u32], range: impl std::ops::RangeBounds<usize>) -> Vec<u32> {
+    items[(range.start_bound().cloned(), range.end_bound().cloned())].to_vec()
+}

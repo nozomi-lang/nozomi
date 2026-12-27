@@ -582,6 +582,8 @@ impl<'a> Checker<'a> {
                     self.free_vars(a, &mut locked);
                     self.free_vars(b, &mut locked);
                 }
+                // A function without annotations stays open to every type.
+                Deferred::Impl { tr, .. } if tr.starts_with(ASKED) => {}
                 Deferred::Impl { ty, .. } | Deferred::Logic { sides: ty, .. } => self.free_vars(ty, &mut locked),
                 Deferred::Variant { ty, payload, .. } => {
                     self.free_vars(ty, &mut locked);

@@ -417,6 +417,7 @@ fn link_with(
 
     l.errors.sort_by_key(|e| e.span.start);
     let (refused, unnamed, shapes) = (imported.refused, imported.unnamed, imported.shapes);
+    let rust_traits = imported.asked;
     let tests = l.modules.iter().flat_map(|m| m.tests.iter().map(|t| Test { name: m.full(&t.name), ..t.clone() }));
     let mut tests: Vec<Test> = tests.collect();
     tests.sort_by_key(|t| t.span.start);
@@ -428,7 +429,19 @@ fn link_with(
     };
     let families = &imported.crates.families;
     let families = families.iter().map(|(name, all)| (name.clone(), all.iter().map(written).collect())).collect();
-    let file = File { items, interfaces, library, other_packages, refused, unnamed, aliased, shapes, families, tests };
+    let file = File {
+        items,
+        interfaces,
+        library,
+        other_packages,
+        refused,
+        unnamed,
+        aliased,
+        shapes,
+        rust_traits,
+        families,
+        tests,
+    };
     Linked {
         file,
         sources: l.sources,

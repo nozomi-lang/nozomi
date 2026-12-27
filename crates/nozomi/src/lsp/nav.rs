@@ -9,6 +9,7 @@ use nozomi_compiler::link::{
     short_name, written_name, ModuleScope, Sources, UseTarget, CORE_MAP, CORE_STRING, CORE_VECTOR,
 };
 use nozomi_compiler::program::same_file;
+use nozomi_compiler::rust_crates::ASKED;
 use nozomi_syntax::lexer::{lex, Keyword, TokenKind};
 use nozomi_syntax::parser::is_made_up;
 use std::borrow::Cow;
@@ -2405,11 +2406,16 @@ pub fn fn_val_parts(analysis: &Analysis, f: &FnDef, owner: Option<&str>) -> (Str
         .generics
         .iter()
         .map(|g| {
-            let bounds = f.bounds.iter().find(|b| b.param == *g).map(|b| &b.traits);
+            let bounds = f.bounds.iter().find(|b| b.param == *g).map(|b| &b.traits[..]).unwrap_or_default();
+            // `integer usize` is a name that only the compiler knows.
+            let bounds = bounds.iter().map(|t| if t.starts_with(ASKED) { short_name(t) } else { t });
+            let bounds = bounds.filter(|t| !t.contains(' '));
+            let bounds = bounds.collect::<Vec<_>>().join(" + ");
 
-            match bounds {
-                Some(ts) if !ts.is_empty() => format!("{g}: {}", ts.join(" + ")),
-                _ => g.clone(),
+            if bounds.is_empty() {
+                g.clone()
+            } else {
+                format!("{g}: {bounds}")
             }
         })
         .collect();

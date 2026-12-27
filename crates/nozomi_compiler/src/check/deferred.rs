@@ -388,6 +388,17 @@ impl<'a> Checker<'a> {
 
                 None
             }
+            Deferred::Impl { ty, tr, span, param } if tr.starts_with(ASKED) => {
+                if self.has_open(&ty) {
+                    return Some(Deferred::Impl { ty, tr, span, param });
+                }
+
+                if !self.may_have(&ty, &tr, &mut Vec::new()) {
+                    self.no_rust_trait(&ty, &tr, &span);
+                }
+
+                None
+            }
             Deferred::Impl { ty, tr, span, param } => match self.implements(&ty, &tr) {
                 None => Some(Deferred::Impl { ty, tr, span, param }),
                 Some(true) => None,

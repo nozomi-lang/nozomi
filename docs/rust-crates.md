@@ -323,6 +323,14 @@ unless both take it from the same Rust crate.
 - A value whose type has no name, such as one with a closure or a `ParseIntError` in
   its brackets, can be used only where it is made. It can't be shown, stored or
   given to a function of yours, and what is in it can't be taken out.
-- `check` doesn't know which traits a Rust function wants of its arguments. If one is
-  missing, `run` and `build` say so. A Nozomi range isn't a Rust `RangeBounds`, for
-  example, so `get_range` of an `IndexMap` can't be called.
+- `check` doesn't know everything that a Rust function wants of its arguments. It finds
+  a value of Nozomi's own type that lacks a trait of the crate, or one of `Copy`,
+  `Display`, `ToString`, `Eq`, `Ord`, `Hash`, `Iterator`, `IntoIterator` and `Fn`. The rest
+  is found by `run` and `build`:
+  - other traits of Rust's library, such as `Debug` and `Send`, and those with a type in
+    their brackets, such as `Into<T>`;
+  - what the type of a method wants, such as the `Ord` keys of a `BTreeMap`;
+  - values of a type from a crate, or of one with a Rust derive;
+  - a function of yours without types in its signature that passes its argument on;
+  - text where only one of `&str` and `String` will do;
+  - traits of a crate that hides an `impl` with `#[doc(hidden)]`.

@@ -10,6 +10,9 @@ pub(super) struct Operator {
     waits: Vec<Deferred>,
 }
 
+/// The types that Rust has one of its own for.
+const RUST_HAS: [&str; 6] = ["String", "Vector", "Option", "Result", "Map", "Range"];
+
 /// Is a type of the kind an impl is for?
 #[derive(PartialEq)]
 enum Fits {
@@ -22,6 +25,130 @@ enum Fits {
 impl<'a> Checker<'a> {
     pub(super) fn is_rust(&self, t: &Ty) -> bool {
         matches!(self.resolve(t), Ty::Con(n, _) if n.starts_with("Rust."))
+    }
+
+    /// `false` if this type surely lacks a trait that a Rust function asks for.
+    /// `asked` are the questions that lead to this one.
+    pub(super) fn may_have(&self, t: &Ty, tr: &str, asked: &mut Vec<(Ty, String)>) -> bool {
+        let t = self.resolve(t);
+
+        if is_of_std(tr) {
+            return self.may_have_of_std(&t, crate::link::short_name(tr));
+        }
+
+        let Some(all) = self.rust_traits.and_then(|traits| traits.get(tr)) else { return true };
+        let question = (t, tr.to_string());
+
+        if asked.contains(&question) {
+            return false;
+        }
+
+        asked.push(question.clone());
+        let has = !self.is_our_own(&question.0) || all.iter().any(|of| self.may_be(&question.0, of, asked));
+        asked.pop();
+        // `rustdoc` can hide the impls for longer tuples.
+        let is_listed =
+            |n: usize| all.iter().any(|of| matches!(of, Having::Type(name, _) if *name == format!("({n})")));
+        has || matches!(&question.0, Ty::Tuple(ts) if !is_listed(ts.len()))
+    }
+
+    /// Could an impl for `of` be for this type?
+    fn may_be(&self, t: &Ty, of: &Having, asked: &mut Vec<(Ty, String)>) -> bool {
+        let t = self.resolve(t);
+
+        let (name, needs) = match of {
+            Having::With(traits) => return traits.iter().all(|tr| self.may_have(&t, tr, asked)),
+            Having::Type(name, needs) => (name, needs),
+        };
+
+        if !self.is_our_own(&t) {
+            return true;
+        }
+
+        let (is_it, parts) = match &t {
+            Ty::Con(n, parts) => (n == name || *name == "HashSet" && self.set.as_ref() == Some(n), parts),
+            Ty::Tuple(parts) => (*name == format!("({})", parts.len()), parts),
+            _ => return true,
+        };
+        is_it && parts.iter().zip(needs).all(|(t, of)| self.may_be(t, of, asked))
+    }
+
+    /// Is it known which traits of a crate this type has? Not for a type of a crate, or
+    /// one with a Rust derive, which can give it several.
+    fn is_our_own(&self, t: &Ty) -> bool {
+        match t {
+            Ty::Tuple(_) => true,
+            Ty::Con(n, _) if n.starts_with("Rust.") => false,
+            Ty::Con(n, _) if self.structs.contains_key(n) || self.enums.contains_key(n) => !self.has_rust_derive(n),
+            Ty::Con(n, _) => is_scalar(n) || RUST_HAS.contains(&n.as_str()),
+            _ => false,
+        }
+    }
+
+    fn has_rust_derive(&self, name: &str) -> bool {
+        self.impls.get(name).is_some_and(|all| all.iter().any(|tr| tr.starts_with("Rust.")))
+    }
+
+    /// The same for a trait of Rust's library, for the types that are Rust's there too.
+    fn may_have_of_std(&self, t: &Ty, tr: &str) -> bool {
+        let t = self.resolve(t);
+
+        let (name, parts) = match &t {
+            Ty::Con(n, parts) => (n.as_str(), parts),
+            Ty::Tuple(parts) => ("()", parts),
+            _ => return true,
+        };
+        let is_float = FLOATS.contains(&name);
+        let is_list = matches!(name, "Vector" | "Map") || self.set.as_deref() == Some(name);
+        let is_own = is_list || matches!(name, "()" | "String" | "Option" | "Result" | "Range") || is_scalar(name);
+
+        if !is_own {
+            return true;
+        }
+
+        let all = || parts.iter().all(|t| self.may_have_of_std(t, tr));
+
+        match tr {
+            "Display" | "ToString" => is_scalar(name) || name == "String",
+            // Text on its own can be a `&str`, and inside another type it is a `String`.
+            "Copy" => {
+                let has_text = parts.iter().any(|t| matches!(self.resolve(t), Ty::Con(n, _) if n == "String"));
+                !is_list && name != "Range" && !has_text && all()
+            }
+            "Eq" => !is_float && all(),
+            "Hash" => !is_float && (name == "Vector" || !is_list) && all(),
+            "Ord" => !is_float && (name == "Vector" || !is_list) && name != "Range" && all(),
+            "Fn" | "FnMut" | "FnOnce" => false,
+            "Iterator" => name == "Range",
+            "IntoIterator" => is_list || matches!(name, "Option" | "Result" | "Range"),
+            _ => true,
+        }
+    }
+
+    pub(super) fn no_rust_trait(&mut self, t: &Ty, tr: &str, span: &Span) {
+        let (shown, short) = (self.show(t), crate::link::short_name(tr));
+        let lacks = self.first_without_derive(t).filter(|_| !is_of_std(tr));
+        let e = self.error(
+            "missing-impl",
+            span,
+            format!("`{shown}` doesn't implement `{short}`, which this Rust function needs"),
+        );
+        e.help = lacks.map(|name| {
+            format!("if a crate has a derive for `{short}`, add it to `{name}`: `deriving Rust.<crate>.{short}`")
+        });
+    }
+
+    /// A type of the program in this one that has no Rust derive.
+    fn first_without_derive(&self, t: &Ty) -> Option<String> {
+        let (Ty::Con(_, parts) | Ty::Tuple(parts)) = self.resolve(t) else { return None };
+
+        match self.resolve(t) {
+            Ty::Con(n, _) if RUST_HAS.contains(&n.as_str()) => parts.iter().find_map(|t| self.first_without_derive(t)),
+            Ty::Con(n, _) if self.structs.contains_key(&n) || self.enums.contains_key(&n) => {
+                (!self.has_rust_derive(&n)).then_some(n)
+            }
+            _ => parts.iter().find_map(|t| self.first_without_derive(t)),
+        }
     }
 
     pub(super) fn is_open(&self, t: &Ty) -> bool {
@@ -369,4 +496,14 @@ impl<'a> Checker<'a> {
         self.expect(&params[0].ty, &t, span);
         Some(*ret)
     }
+}
+
+/// Is this a trait of Rust's own library that a function asks for?
+fn is_of_std(asked: &str) -> bool {
+    asked.strip_prefix(ASKED).is_some_and(|tr| tr.starts_with("Rust.std."))
+}
+
+/// Is this a number, a `bool` or a `char`?
+fn is_scalar(name: &str) -> bool {
+    INTS.contains(&name) || FLOATS.contains(&name) || matches!(name, "bool" | "char")
 }

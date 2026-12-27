@@ -313,8 +313,8 @@ impl Package {
         // Of one in a folder that is only macros, or that another crate shows as its own,
         // there is no such file: then `rustdoc` has to look.
         let written = local.then(|| self.written(name));
-        let built =
-            format!("{}\n{id}\n{}{}", rust()?.version, self.stamp, written.clone().flatten().unwrap_or_default());
+        let when = written.clone().flatten().unwrap_or_default();
+        let built = format!("{}\n{id}\n{}{when}\n{}", rust()?.version, self.stamp, super::docs::SLIM_VERSION);
 
         if written != Some(None) && std::fs::read_to_string(&stamp).is_ok_and(|s| s == built) {
             if let Ok(text) = std::fs::read_to_string(&kept) {
