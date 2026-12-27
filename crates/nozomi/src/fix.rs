@@ -15,9 +15,18 @@ use std::path::Path;
 use std::process::{Command, ExitCode};
 
 pub fn command(args: &[String]) -> ExitCode {
-    let paths: Vec<&String> = args.iter().filter(|a| *a != "--allow-dirty").collect();
+    let mut paths: Vec<String> = args.iter().filter(|a| *a != "--allow-dirty").cloned().collect();
+    let is_dirty_fine = paths.len() < args.len();
+
+    if paths.is_empty() {
+        match crate::project::main_file("fix") {
+            Ok(path) => paths.push(path),
+            Err(failure) => return failure,
+        }
+    }
+
     let [path] = paths.as_slice() else {
-        eprintln!("usage: nozomi fix <file.nz> [--allow-dirty]");
+        eprintln!("usage: nozomi fix [file.nz] [--allow-dirty]");
         return ExitCode::FAILURE;
     };
 
@@ -32,7 +41,7 @@ pub fn command(args: &[String]) -> ExitCode {
     let mut files = vec![path.to_string()];
     files.extend(modules(path, &source));
 
-    if paths.len() == args.len() {
+    if !is_dirty_fine {
         if let Some(path) = files.iter().find(|f| is_dirty(f)) {
             eprintln!("error: `{path}` has changes that aren't committed: commit them, or add `--allow-dirty`");
             return ExitCode::FAILURE;
@@ -44,7 +53,7 @@ pub fn command(args: &[String]) -> ExitCode {
         let mut count = 0;
 
         for file in &files {
-            match fix_file(file, file == *path) {
+            match fix_file(file, *file == *path) {
                 Ok(solved) => count += solved,
                 Err(err) => {
                     eprintln!("{file}: {err}");

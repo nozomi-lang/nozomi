@@ -3,6 +3,7 @@
 use super::tokens::{layout, Tok, K};
 use super::{is_layout, PResult, Parser};
 use crate::ast::*;
+use crate::lexer::Punct;
 
 impl Parser<'_> {
     pub(super) fn literal(&mut self, t: Tok) -> PResult<ExprKind> {
@@ -218,13 +219,29 @@ impl Parser<'_> {
         let mut p = Parser { depth: self.depth, ..Parser::new(self.src, toks, errors) };
         let e = p.expr();
 
-        if e.is_ok() && p.kind() != K::Eof {
+        if e.is_ok() && p.at_p(Punct::Colon) {
+            let spec = &self.src[p.peek().span.end..end];
+            let message = format!("`{spec}` is not a format spec");
+            p.mistake(p.peek().span.start..end, &message, &spec_help(spec), vec![]);
+        } else if e.is_ok() && p.kind() != K::Eof {
             let _ = p.error_here("expected the end of the hole");
         }
 
         self.errors.append(&mut p.errors);
         e
     }
+}
+
+/// What can be after the `:` in a hole.
+pub fn spec_help(spec: &str) -> String {
+    if spec.ends_with('X') {
+        let small = spec.replace('X', "x");
+        return format!("there is only `x`, with small letters: write `\"#{{n:{small}}}\".upper` for large ones");
+    }
+
+    "there can be a width (`8`, `<8`, `>8`, `^8` or `08`), then places after the point (`.2`), and then `x` for \
+     hexadecimal or `?` for how it looks in the code"
+        .into()
 }
 
 /// Where the `}` of a hole is.

@@ -168,10 +168,29 @@ fn no_git_repository_inside_another() {
 }
 
 #[test]
+fn fix_goes_through_the_project() {
+    let shop = folder("fix");
+    fs::create_dir(shop.join("src")).unwrap();
+    fs::write(shop.join("package.toml"), "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n").unwrap();
+    fs::write(shop.join("src/main.nz"), "mod Way\n\nlet main () = print (Way.pick 2)\n").unwrap();
+    fs::write(shop.join("src/way.nz"), "let pick (n: i32) : i32 =\n  return if n > 1 then 1 else 2\n").unwrap();
+
+    let (done, said) = nozomi(&shop.join("src"), &["fix", "--allow-dirty"]);
+    assert!(done && said.starts_with("fixed "), "{said}");
+    assert!(read(shop.join("src/way.nz")).ends_with("=\n  (if n > 1 then 1 else 2)\n"));
+    assert_eq!(nozomi(&shop, &["run"]), ok("1\n"));
+
+    fs::rename(shop.join("src/main.nz"), shop.join("src/lib.nz")).unwrap();
+    fs::write(shop.join("src/lib.nz"), "enum Way =\n  | Up\n  | Down\n").unwrap();
+    assert!(nozomi(&shop, &["fix", "--allow-dirty"]).0);
+    assert_eq!(read(shop.join("src/lib.nz")), "enum Way\n  | Up\n  | Down\n");
+}
+
+#[test]
 fn outside_a_project_a_file_is_needed() {
     let here = folder("outside");
 
-    for command in ["run", "build", "check", "lint", "fmt"] {
+    for command in ["run", "build", "check", "lint", "fmt", "fix"] {
         let (done, said) = nozomi(&here, &[command]);
         assert!(!done && said.contains("`nozomi new <name>`"), "{said}");
     }

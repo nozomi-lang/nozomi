@@ -156,11 +156,11 @@ pub fn main_file(verb: &str) -> Result<String, ExitCode> {
     let library = root.join("src/lib.nz");
 
     if !main.is_file() && library.is_file() {
-        if verb == "check" {
+        if verb == "check" || verb == "fix" {
             return Ok(library.to_string_lossy().into_owned());
         }
 
-        let help = "`nozomi check` and `nozomi test` work here, and a program can use it as a package";
+        let help = "`nozomi check`, `nozomi fix` and `nozomi test` work here, and a program can use it as a package";
         eprintln!("error: this is a library, without a `{}` to {verb}\n   = help: {help}", main.display());
         return Err(ExitCode::FAILURE);
     }

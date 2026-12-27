@@ -18,7 +18,7 @@
 | `nozomi build --crate file.nz -o folder` | Makes a Rust crate of what the file's `.nzi` lists, for [a Cargo project](rust-crates.md#calling-nozomi-from-rust). With `--check` it writes nothing, and fails when the crate in the folder isn't what the file makes now |
 | `nozomi check file.nz` | Reports every error and warning, without running anything |
 | `nozomi lint file.nz` | The same, but a warning fails too, for CI. `--pedantic` adds stricter ones |
-| `nozomi fix file.nz` | Makes the fixes that need no decision, for errors and warnings. With the main file of a program, in its modules too. The files must be committed, or add `--allow-dirty` |
+| `nozomi fix file.nz` | Makes the fixes that need no decision, for errors and warnings. With the main file of a program, in its modules too, and without a file in all of a project. The files must be committed, or add `--allow-dirty` |
 | `nozomi explain code` | Explains an error or a warning, such as `use-after-move`. `--last` takes the last one |
 | `nozomi guide` | Prints [the whole language](language.md) on one page, for an AI. There is a [skill](../skills/nozomi/SKILL.md) that uses it |
 | `nozomi types file.nz` | Shows the inferred types that can be named in the file |

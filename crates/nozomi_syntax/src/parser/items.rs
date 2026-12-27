@@ -356,6 +356,7 @@ impl Parser<'_> {
         let name = self.ident()?;
         let generics = self.generic_names()?;
         let deriving = self.deriving()?;
+        self.no_equals("struct");
         let mut fields = Vec::new();
         self.lines("field", |p| {
             let first = attributes.len();
@@ -390,6 +391,7 @@ impl Parser<'_> {
         let name = self.ident()?;
         let generics = self.generic_names()?;
         let deriving = self.deriving()?;
+        self.no_equals("enum");
         let mut variants = Vec::new();
         self.lines("variant", |p| {
             let first = attributes.len();
@@ -446,6 +448,24 @@ impl Parser<'_> {
             })
         });
         Ok(Stmt::Enum(EnumDef { name, generics, variants, attributes, deriving, span: self.span_from(start) }))
+    }
+
+    /// `enum Shape =`, as for a `let`.
+    fn no_equals(&mut self, word: &str) {
+        if !self.at_p(Punct::Assign) {
+            return;
+        }
+
+        let before = self.src[..self.peek().span.start].trim_end().len();
+        let equals = self.bump().span;
+        let message = format!("a line with `{word}` has no `=` at its end");
+
+        if self.at_line_end() || self.kind() == K::Indent {
+            self.mistake(equals.clone(), &message, "leave it out", vec![(before..equals.end, String::new())]);
+        } else {
+            self.mistake(equals, &message, "leave it out, and put what comes next on lines of its own below", vec![]);
+            self.rest_of_line();
+        }
     }
 
     /// The lines of a `struct` or `enum`, when it has any.
@@ -519,6 +539,7 @@ impl Parser<'_> {
         let bounds = self.generic_params()?;
         let first = self.ty()?;
         let (trait_name, ty) = if self.eat_kw(Keyword::For) { (Some(first), self.ty()?) } else { (None, first) };
+        self.no_equals("impl");
         let items = self.item_block();
         Ok(Stmt::Impl(ImplDef { trait_name, ty, bounds, items, span: self.span_from(start) }))
     }
@@ -533,6 +554,8 @@ impl Parser<'_> {
         if !given.is_empty() {
             self.error(at.start..self.peek().span.start, "a trait can't give a type to a trait it builds on yet");
         }
+
+        self.no_equals("trait");
 
         while !self.at_line_end() && self.kind() != K::Indent {
             self.bump();

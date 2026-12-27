@@ -1208,3 +1208,80 @@ fn fix_writes_a_character_as_a_text() {
     let (is_good, out, err) = nozomi(&["run", path.to_str().unwrap()]);
     assert!(is_good && out == "true\ntrue\nfalse\nfalse\nfalse\nfalse\nfalse\n", "{out}{err}");
 }
+
+#[test]
+fn fix_leaves_out_the_equals_after_a_type() {
+    let text = "\
+enum Block =
+  | Empty
+  | Full i32
+
+struct Point =
+  x: i32
+
+trait Shape =
+  val area : &self -> i32
+
+impl Shape for Point =
+  let area &self = self.x
+
+let main () =
+  let block: Block = .Full 2
+  let area = Point { x: 3 } |> .area
+  match block with
+    | .Empty -> print area
+    | .Full n -> print (n + area)
+";
+    let path = file("equals", text);
+    let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{err}");
+    assert!(out.contains("a line with `enum` has no `=` at its end"), "{out}");
+    let expected = ["Block", "Point", "Shape"]
+        .iter()
+        .fold(text.to_string(), |text, name| text.replace(&format!("{name} =\n"), &format!("{name}\n")));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), expected);
+
+    let path = file("equals_in_a_line", "enum Way = | Up | Down\n\nlet main () = ()\n");
+    let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+    assert!(err.contains("put what comes next on lines of its own below") && err.contains("1 error"), "{err}");
+}
+
+#[test]
+fn fix_puts_an_if_that_is_returned_in_parentheses() {
+    let text = "\
+let pick (n: i32) : i32 =
+  return 0 if n == 0
+  return if n > 1 then 1 else if n > 0 then 2 else 3
+
+let first (names: &Vector<String>) : usize =
+  return if let Some name = names.first then name.len else 0
+
+let main () = print \"#{pick 3} #{first []}\"
+";
+    let path = file("return_if", text);
+    let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{err}");
+    assert!(out.contains("an `if` behind `return` is a condition, and not its value"), "{out}");
+    // The last `return` of a function is left out too.
+    let fixed = std::fs::read_to_string(&path).unwrap();
+    assert!(fixed.contains("  (if n > 1 then 1 else if n > 0 then 2 else 3)\n"), "{fixed}");
+    assert!(fixed.contains("  (if let Some name = names.first then name.len else 0)\n"), "{fixed}");
+
+    // Here the `then` belongs to the condition.
+    let path =
+        file("return_if_condition", "let main () =\n  return if (if 'a' < 'b' then true else false)\n  print 'c'\n");
+    assert_eq!(nozomi(&["run", path.to_str().unwrap()]), (true, String::new(), String::new()));
+}
+
+#[test]
+fn a_wrong_format_says_which_there_are() {
+    for (spec, help) in [
+        ("k", "there can be a width (`8`, `<8`, `>8`, `^8` or `08`)"),
+        (".2f", "then places after the point (`.2`)"),
+        ("02X", "write `\"#{n:02x}\".upper` for large ones"),
+    ] {
+        let path = file("format", &format!("let main () =\n  let n: u8 = 200\n  print \"#{{n:{spec}}}\"\n"));
+        let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+        assert!(err.contains(&format!("`{spec}` is not a format spec")) && err.contains(help), "{err}");
+    }
+}

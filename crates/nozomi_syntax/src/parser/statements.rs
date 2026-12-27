@@ -392,7 +392,13 @@ impl Parser<'_> {
         let start = self.peek().span.start;
         let (word, value, guard) = self.node(NodeKind::Jump, |p| {
             let word = p.bump_text();
-            let value = if p.at_jump_end() { None } else { Some(p.expr()?) };
+            let value = if p.at_if_value(&word) {
+                Some(p.if_without_parentheses(&word)?)
+            } else if p.at_jump_end() {
+                None
+            } else {
+                Some(p.expr()?)
+            };
             let guard = if p.eat_kw(Keyword::If) { Some(p.node(NodeKind::Guard, |p| p.expr())?) } else { None };
             Ok((word, value, guard))
         })?;
@@ -419,6 +425,37 @@ impl Parser<'_> {
                 }
             },
         })
+    }
+
+    /// The `if … then … else …` in `return if a then b else c`, where an `if` is a condition.
+    fn at_if_value(&self, word: &str) -> bool {
+        if !self.at_kw(Keyword::If) || !matches!(word, "return" | "fail") {
+            return false;
+        }
+
+        let mut depth = 0;
+
+        for i in 1.. {
+            match self.peek_at(i).kind {
+                K::Kw(Keyword::Let) if i == 1 => return true,
+                K::Kw(Keyword::Then) if depth == 0 => return true,
+                K::P(Punct::LParen | Punct::LBracket | Punct::LBrace) => depth += 1,
+                K::P(Punct::RParen | Punct::RBracket | Punct::RBrace) => depth -= 1,
+                K::Newline | K::Indent | K::Dedent | K::Eof => return false,
+                _ => {}
+            }
+        }
+
+        false
+    }
+
+    fn if_without_parentheses(&mut self, word: &str) -> PResult<Expr> {
+        let value = self.if_expr()?;
+        let range = value.span.clone();
+        let edits = vec![(range.start..range.start, "(".to_string()), (range.end..range.end, ")".to_string())];
+        let help = format!("put the value in parentheses: `{word} (if … then … else …)`");
+        self.mistake(range, &format!("an `if` behind `{word}` is a condition, and not its value"), &help, edits);
+        Ok(value)
     }
 
     /// Nothing that could be the value of a jump.

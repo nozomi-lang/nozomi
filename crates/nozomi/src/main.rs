@@ -58,7 +58,7 @@
 //! `--watch` runs `check`, `test` or `build` again whenever a file changes (`watch.rs`).
 //!
 //! `nozomi check --json <file.nz>` — one line of JSON for each error, with its
-//! fix as edits. `nozomi fix <file.nz>` makes the fixes that need no decision
+//! fix as edits. `nozomi fix [file.nz]` makes the fixes that need no decision
 //! (`fix.rs`), and `nozomi explain <code>` explains an error (`explain.rs`).
 //! `nozomi guide` teaches the language to an AI (`guide.rs`).
 
@@ -121,7 +121,7 @@ nozomi check <file.nz>          look for errors: --canonical also shows what
                                 one line of JSON for each error
 nozomi lint <file.nz>           the same, but a warning fails too: --pedantic
                                 adds stricter ones
-nozomi fix <file.nz>            make the fixes that need no decision
+nozomi fix [file.nz]            make the fixes that need no decision
 nozomi explain <code>           explain an error, such as `use-after-move`:
                                 --last explains the last one you got
 nozomi guide                    the whole language, for an AI: a name, such as
