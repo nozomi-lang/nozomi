@@ -1,0 +1,13 @@
+/// The largest and the smallest lane are found wherever they are.
+let main () =
+  for place in 0..16
+    let mut numbers: Vector<f32> = Vector.filled 16 1.0
+    numbers[place] = 0.5
+    let mut other: Vector<f64> = Vector.filled 16 1.0
+    other[place] = 1.5
+    print "#{(f32x16.load numbers 0).smallest} #{(f32x8.load numbers 8).smallest} #{(f32x4.load numbers 12).smallest} #{(f64x8.load other 8).largest} #{(f64x2.load other 14).largest}"
+
+  // As with `min`, NaN counts only if there is nothing else.
+  let nan: f32 = 0.0 / 0.0
+  let lanes = f32x4.load [nan, 3.0, nan, 2.0] 0
+  print "#{lanes.smallest} #{lanes.largest} #{(f32x4.all nan).largest.is_nan}"

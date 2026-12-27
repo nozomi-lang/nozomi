@@ -75,14 +75,24 @@ pub trait Lane: SimdElement + Num {
     fn smallest<const N: usize>(a: Simd<Self, N>) -> Self;
     fn choose<const N: usize>(which: Mask<i8, N>, a: Simd<Self, N>, b: Simd<Self, N>) -> Simd<Self, N>;
 }
+/// One half with the other until a lane is left. For floats, `reduce_min` takes one lane after
+/// the other.
+macro_rules! in_halves { ($a:ident $min:ident) => { {
+    let a = if N > 32 { $a.$min($a.rotate_elements_left::<32>()) } else { $a };
+    let a = if N > 16 { a.$min(a.rotate_elements_left::<16>()) } else { a };
+    let a = if N > 8 { a.$min(a.rotate_elements_left::<8>()) } else { a };
+    let a = if N > 4 { a.$min(a.rotate_elements_left::<4>()) } else { a };
+    let a = if N > 2 { a.$min(a.rotate_elements_left::<2>()) } else { a };
+    a.$min(a.rotate_elements_left::<1>())[0]
+} } }
 macro_rules! lane { ($t:ident $min:ident $max:ident) => {
     impl Lane for $t {
         #[inline(always)] fn equal<const N: usize>(a: Simd<$t, N>, b: Simd<$t, N>) -> Mask<i8, N> { a.simd_eq(b).cast() }
         #[inline(always)] fn less<const N: usize>(a: Simd<$t, N>, b: Simd<$t, N>) -> Mask<i8, N> { a.simd_lt(b).cast() }
         #[inline(always)] fn min<const N: usize>(a: Simd<$t, N>, b: Simd<$t, N>) -> Simd<$t, N> { a.$min(b) }
         #[inline(always)] fn max<const N: usize>(a: Simd<$t, N>, b: Simd<$t, N>) -> Simd<$t, N> { a.$max(b) }
-        #[inline(always)] fn largest<const N: usize>(a: Simd<$t, N>) -> $t { a.reduce_max() }
-        #[inline(always)] fn smallest<const N: usize>(a: Simd<$t, N>) -> $t { a.reduce_min() }
+        #[inline(always)] fn largest<const N: usize>(a: Simd<$t, N>) -> $t { in_halves!(a $max) }
+        #[inline(always)] fn smallest<const N: usize>(a: Simd<$t, N>) -> $t { in_halves!(a $min) }
         #[inline(always)] fn choose<const N: usize>(which: Mask<i8, N>, a: Simd<$t, N>, b: Simd<$t, N>) -> Simd<$t, N> {
             which.cast::<<$t as SimdElement>::Mask>().select(a, b)
         }
