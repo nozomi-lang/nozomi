@@ -62,3 +62,9 @@ pub mod small_blocks {
     use std::sync::atomic::{AtomicBool, Ordering as Order};
     include!("runtime/small_blocks.rs");
 }
+
+/// How built programs sort many items.
+pub mod sort_groups {
+    use std::cmp::Ordering;
+    include!("runtime/sort_groups.rs");
+}

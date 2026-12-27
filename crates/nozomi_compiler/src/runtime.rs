@@ -1014,7 +1014,11 @@ pub fn vector_append<T: Copy>(v: &mut Vector<T>, from: &Vector<T>, start: usize,
     let items = from.get(start..end).unwrap_or_else(|| trap("these items aren't in the Vector", at));
     super::vector_append(v, items.as_ptr().cast_mut(), items.len())
 }
-pub fn vector_sort<T: Ord>(v: &mut Vector<T>) { v.sort() }
+pub fn vector_sort<T: Ord>(v: &mut Vector<T>) {
+    if !sort_in_groups(v, T::cmp) {
+        v.sort()
+    }
+}
 /// Equal numbers can't be told apart, so their order doesn't matter. The sort
 /// that keeps it is only faster for numbers that are mostly in order.
 pub fn vector_sort_numbers<T: Ord + Copy>(v: &mut Vector<T>) {
@@ -1023,7 +1027,10 @@ pub fn vector_sort_numbers<T: Ord + Copy>(v: &mut Vector<T>) {
 }
 pub fn vector_sort_by<T, K: Ord>(v: &mut Vector<T>, key: impl FnMut(&T) -> K) { v.sort_by_cached_key(key) }
 pub fn vector_sort_with<T>(v: &mut Vector<T>, mut order: impl FnMut(&T, &T) -> i32) {
-    v.sort_by(|a, b| order(a, b).cmp(&0))
+    let mut order = |a: &T, b: &T| order(a, b).cmp(&0);
+    if !sort_in_groups(v, &mut order) {
+        v.sort_by(order)
+    }
 }
 pub fn range_len<T: Int>(r: Range<T>, at: &str) -> usize {
     usize::try_from(r.start.count_to(r.end)).unwrap_or_else(|_| trap("this range has too many numbers to count", at))
