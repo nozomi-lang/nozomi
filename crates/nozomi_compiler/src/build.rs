@@ -904,6 +904,9 @@ fn compile(
         Goal::Program(out, options) => {
             // A crash shows the calls that led to it.
             rustc.args(["-Cpanic=abort", "-Cdebuginfo=line-tables-only"]).args(&options.flags);
+            // This index of addresses can claim too many for a joined crate. Rust's
+            // backtrace then names the wrong file, and without it the right one.
+            rustc.arg("-Cllvm-args=-generate-arange-section=false");
 
             if !cfg!(target_os = "macos") {
                 // A Mac finds the calls without these, and is faster for it.
