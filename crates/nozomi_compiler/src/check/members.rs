@@ -166,6 +166,10 @@ impl<'a> Checker<'a> {
             return self.cmp(rt, span);
         }
 
+        if name == "clone" && matches!(rt, Ty::Tuple(_)) {
+            return rt;
+        }
+
         let Ty::Con(tn, _) = &rt else {
             let s = self.show(&rt);
             self.error("type-mismatch", span, format!("a `{s}` has no field or method `{name}`"));

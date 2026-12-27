@@ -1,0 +1,10 @@
+let first (pairs: &Vector<(u8, String)>) : (u8, String) = pairs[0].clone
+
+let main () =
+  let mut pairs: Vector<(u8, String)> = [(1, "a"), (2, "c")]
+  let both = pairs.take 2 |> .map .clone
+  let nested: Vector<(String, (Vector<u8>, String))> = [("a", ([1], "b"))]
+  let mut copy = nested[0].clone
+  copy.1.0.push 2
+  pairs[0].1 = "z"
+  print "#{first &pairs:?} #{both:?} #{nested:?} #{copy:?}"
