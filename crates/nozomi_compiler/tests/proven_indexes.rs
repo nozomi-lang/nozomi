@@ -5,6 +5,7 @@
 
 use nozomi_compiler::build::{build, to_rust, BuildError};
 use nozomi_compiler::check::check_file_facts;
+use nozomi_compiler::disk::for_test;
 use nozomi_compiler::eval::{run_checked, Output};
 use nozomi_compiler::link::{link, Linked};
 use std::process::Command;
@@ -623,7 +624,7 @@ fn a_proof_ends_in_time() {
     let shown: Vec<String> = errors.iter().map(|e| format!("{}: {}", sources.place(&e.span), e.message)).collect();
     assert!(shown.is_empty(), "{}", shown.join("\n"));
 
-    let work = std::env::temp_dir().join(format!("nozomi-test-{}-indexes", std::process::id()));
+    let work = for_test("test-indexes");
     let built = work.join("program");
     build("main.nz", &source, &work, &built, false).unwrap_or_else(|e| panic!("{}", messages(e)));
     let mut wrong = Vec::new();
@@ -643,7 +644,6 @@ fn a_proof_ends_in_time() {
         }
     }
 
-    let _ = std::fs::remove_dir_all(&work);
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 

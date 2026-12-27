@@ -2,6 +2,7 @@
 //! `PATH` has a `curl` that fails. The downloads themselves are tested in
 //! `toolchain/tests.rs` of the compiler.
 
+use nozomi_compiler::disk::for_test;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::os::fd::FromRawFd;
@@ -22,12 +23,6 @@ let main () =
 /// A computer without Rust.
 struct Place(PathBuf);
 
-impl Drop for Place {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
 fn script(file: PathBuf, text: &str) {
     fs::write(&file, format!("#!/bin/sh\n{text}\n")).unwrap();
     fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
@@ -35,8 +30,7 @@ fn script(file: PathBuf, text: &str) {
 
 impl Place {
     fn new(name: &str) -> Place {
-        let root = std::env::temp_dir().join(format!("nozomi-no-rust-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
+        let root = for_test(&format!("no-rust-{name}"));
         fs::create_dir_all(root.join("bin")).unwrap();
 
         for tool in ["cc", "tar", "xz"] {

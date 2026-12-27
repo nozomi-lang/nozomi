@@ -491,14 +491,15 @@ fn once(program: &Program) -> Result<(Duration, u64, Vec<u8>), String> {
 /// system. That hardly changes from run to run, so one is enough.
 #[cfg(target_os = "linux")]
 fn instructions(program: &Program) -> Option<u64> {
-    let counts = std::env::temp_dir().join(format!("nozomi-perf-{}", std::process::id()));
+    let work = nozomi_compiler::disk::Work::new("perf");
+    std::fs::create_dir_all(&work.folder).ok()?;
+    let counts = work.folder.join("counts");
     let mut perf = Command::new("perf");
     perf.args(["stat", "-x,", "-e", "instructions:u", "-o"]).arg(&counts).arg("--");
     perf.arg(&program.path).args(&program.args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     program.settle(&mut perf);
     let worked = perf.status().is_ok_and(|status| status.success());
     let text = std::fs::read_to_string(&counts);
-    _ = std::fs::remove_file(&counts);
     worked.then(|| counted(&text.ok()?))?
 }
 

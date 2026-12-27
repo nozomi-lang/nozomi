@@ -5,6 +5,7 @@
 //! These need `rustc`.
 
 use nozomi_compiler::build::{build, BuildError};
+use nozomi_compiler::disk::for_test;
 use nozomi_compiler::link::library_modules;
 use std::path::Path;
 use std::process::Command;
@@ -201,7 +202,7 @@ fn all_work(programs: &[Vec<&Part>]) {
                 while let Some(parts) = programs.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let names: Vec<_> = parts.iter().map(|p| p.name).collect();
                     let names = names.join("-");
-                    let work = std::env::temp_dir().join(format!("nozomi-together-{}-{names}", std::process::id()));
+                    let work = for_test(&format!("together-{names}"));
 
                     if let Err(e) = works_together(parts, &work) {
                         failures.lock().unwrap().push(format!("== {names}\n{e}"));

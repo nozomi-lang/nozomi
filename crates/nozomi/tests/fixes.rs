@@ -1,5 +1,6 @@
 //! `nozomi check --json`, `nozomi fix` and `nozomi explain`.
 
+use nozomi_compiler::disk::for_test;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -11,8 +12,7 @@ fn nozomi(args: &[&str]) -> (bool, String, String) {
 
 /// A file with this text, outside the repository.
 fn file(name: &str, text: &str) -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("nozomi-fixes-{}-{name}", std::process::id()));
-    std::fs::create_dir_all(&folder).unwrap();
+    let folder = for_test(&format!("fixes-{name}"));
     let path = folder.join("main.nz");
     std::fs::write(&path, text).unwrap();
     path

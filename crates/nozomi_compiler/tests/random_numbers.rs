@@ -7,6 +7,7 @@
 
 use nozomi_compiler::build::{build, to_rust, BuildError};
 use nozomi_compiler::check::check_file_facts;
+use nozomi_compiler::disk::for_test;
 use nozomi_compiler::eval::{run_checked, Output};
 use nozomi_compiler::link::{link, Linked};
 use std::fmt::Write;
@@ -355,7 +356,7 @@ fn built_programs_stop_where_the_interpreter_stops() {
     let shown: Vec<String> = errors.iter().map(|e| format!("{}: {}", sources.place(&e.span), e.message)).collect();
     assert!(shown.is_empty(), "{}", shown.join("\n"));
 
-    let work = std::env::temp_dir().join(format!("nozomi-test-{}-numbers", std::process::id()));
+    let work = for_test("test-numbers");
     let built = work.join("program");
 
     if let Err(e) = build("main.nz", &source, &work, &built, false) {
@@ -394,7 +395,6 @@ fn built_programs_stop_where_the_interpreter_stops() {
         stopped.fetch_add(expected.starts_with("error") as usize, Ordering::Relaxed);
     };
     std::thread::scope(|s| (0..4).for_each(|_| drop(s.spawn(check_some))));
-    let _ = std::fs::remove_dir_all(&work);
     // Not much is compared if nearly all of them stop, or none.
     let stopped = stopped.into_inner();
     println!("{all} runs, {stopped} of them stop");

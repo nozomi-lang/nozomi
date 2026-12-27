@@ -1,6 +1,7 @@
 //! `[dependencies]` in `package.toml`: `tests/packages/`, and Git repositories
 //! that are made here.
 
+use nozomi_compiler::disk::for_test;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -11,9 +12,7 @@ fn packages() -> PathBuf {
 
 /// An empty folder.
 fn folder(name: &str) -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("nozomi-packages-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&folder);
-    fs::create_dir_all(&folder).unwrap();
+    let folder = for_test(&format!("packages-{name}"));
     folder.canonicalize().unwrap()
 }
 

@@ -1,5 +1,6 @@
 //! `nozomi test`, on the programs in `tests/testing`.
 
+use nozomi_compiler::disk::for_test;
 use std::path::Path;
 use std::process::Command;
 
@@ -96,8 +97,7 @@ fn what_it_cannot_do() {
 /// the text of the condition is all of it.
 #[test]
 fn a_wrong_assert_without_parentheses() {
-    let folder = std::env::temp_dir().join(format!("nozomi-testing-{}-assert", std::process::id()));
-    std::fs::create_dir_all(&folder).unwrap();
+    let folder = for_test("testing-assert");
     let source = "let main () =\n  let a: u32 = 1\n  assert (a + 1) * 2 == 5\n";
     std::fs::write(folder.join("main.nz"), source).unwrap();
     let run = |program: &Path, args: &[&str]| {
@@ -114,14 +114,12 @@ fn a_wrong_assert_without_parentheses() {
     assert!(is_good, "{err}");
     let (is_good, err) = run(&folder.join("program"), &[]);
     assert!(!is_good && err.starts_with("error: this isn't true: `(a + 1) * 2 == 5`\n  left:  4\n"), "{err}");
-    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 /// The number that a built program gets isn't one of them.
 #[test]
 fn a_test_has_no_arguments() {
-    let folder = std::env::temp_dir().join(format!("nozomi-testing-{}-arguments", std::process::id()));
-    std::fs::create_dir_all(&folder).unwrap();
+    let folder = for_test("testing-arguments");
     let is_empty = "#[test]\nlet no_arguments () = assert Env.args.is_empty\n";
     let waits = format!("{is_empty}\n#[test]\nlet async waits () = await Time.sleep (millis 1)\n");
 
@@ -136,15 +134,12 @@ fn a_test_has_no_arguments() {
             String::from_utf8_lossy(&out.stderr)
         );
     }
-
-    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 /// The way to a broken rule is what a failing test shows, and what `main` does.
 #[test]
 fn a_model_that_breaks_a_rule() {
-    let folder = std::env::temp_dir().join(format!("nozomi-testing-{}-verify", std::process::id()));
-    std::fs::create_dir_all(&folder).unwrap();
+    let folder = for_test("testing-verify");
     let source = "\
 use Nozomi.Verify
 
@@ -173,14 +168,12 @@ let main () =
     assert_eq!(run(nozomi, &["run", "main.nz"]), (Some(1), way.to_string()));
     assert_eq!(run(nozomi, &["build", "main.nz", "-o", "program"]).0, Some(0));
     assert_eq!(run(&folder.join("program"), &[]), (Some(1), way.to_string()));
-    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 /// The examples in the docs of `Verify` run as those of any other file do.
 #[test]
 fn the_examples_of_verify() {
-    let folder = std::env::temp_dir().join(format!("nozomi-testing-{}-examples", std::process::id()));
-    std::fs::create_dir_all(&folder).unwrap();
+    let folder = for_test("testing-examples");
     let docs = nozomi_compiler::link::library_types("Verify").unwrap();
     let docs: Vec<&str> = docs.lines().filter(|line| line.starts_with("///")).collect();
     let source = format!("use Nozomi.Verify\n\n{}\nlet check () = ()\n\nlet main () = check\n", docs.join("\n"));
@@ -189,5 +182,4 @@ fn the_examples_of_verify() {
         Command::new(env!("CARGO_BIN_EXE_nozomi")).args(["test", "main.nz"]).current_dir(&folder).output().unwrap();
     let said = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
     assert_eq!(said, "3 tests passed\n");
-    std::fs::remove_dir_all(&folder).unwrap();
 }

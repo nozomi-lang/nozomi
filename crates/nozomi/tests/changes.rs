@@ -1,6 +1,7 @@
 //! `nozomi build --debug` compiles only what changed since the last time. The program has to
 //! be the one that a build from nothing makes.
 
+use nozomi_compiler::disk::for_test;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -9,15 +10,9 @@ use std::time::SystemTime;
 /// A project in a folder of its own, so what is kept of it is in its `target`.
 struct Project(PathBuf);
 
-impl Drop for Project {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 impl Project {
     fn new(name: &str) -> Project {
-        let root = std::env::temp_dir().join(format!("nozomi-changes-{}-{name}", std::process::id()));
+        let root = for_test(&format!("changes-{name}"));
         std::fs::create_dir_all(root.join("src")).unwrap();
         std::fs::write(root.join("package.toml"), "[package]\nname = \"big\"\n").unwrap();
         Project(root)

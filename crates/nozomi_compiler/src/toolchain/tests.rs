@@ -2,6 +2,7 @@
 
 use super::install::{folder_name, Archive, TARGETS};
 use super::*;
+use crate::disk::for_test;
 use std::fs;
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::Path;
@@ -11,12 +12,6 @@ use std::path::Path;
 struct Place {
     root: PathBuf,
     system: System,
-}
-
-impl Drop for Place {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
-    }
 }
 
 fn script(file: &Path, text: &str) {
@@ -29,8 +24,7 @@ const NEW: &str = "echo 'rustc 1.100.1 (made for a test)'";
 impl Place {
     /// `PATH` has a linker and what `install` runs, but no Rust.
     fn new(name: &str) -> Place {
-        let root = std::env::temp_dir().join(format!("nozomi-toolchain-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
+        let root = for_test(&format!("toolchain-{name}"));
         let (server, bin) = (root.join("server"), root.join("bin"));
         fs::create_dir_all(&server).unwrap();
         fs::create_dir_all(&bin).unwrap();

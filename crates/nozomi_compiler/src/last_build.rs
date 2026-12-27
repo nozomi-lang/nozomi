@@ -132,18 +132,18 @@ fn remove_old_lines(lines: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::disk::tests::{make_older, store, Own};
+    use crate::disk::tests::{make_older, store};
     use std::time::Duration;
 
     /// Starts to build a program there that needs so many bytes.
-    fn start(all: &Own, name: &str, bytes: u64) -> Option<LastBuild> {
-        let folder = &all.0.folder;
+    fn start(all: &Store, name: &str, bytes: u64) -> Option<LastBuild> {
+        let folder = &all.folder;
         fs::write(folder.join(name), "").unwrap();
-        LastBuild::within(&all.0, folder, &folder.join(name), bytes)
+        LastBuild::within(all, folder, &folder.join(name), bytes)
     }
 
     /// Programs that were built so many seconds ago, and keep 1,000 bytes each.
-    fn built<const N: usize>(all: &Own, programs: [(&str, u64); N]) -> [PathBuf; N] {
+    fn built<const N: usize>(all: &Store, programs: [(&str, u64); N]) -> [PathBuf; N] {
         programs.map(|(name, seconds)| {
             let build = start(all, name, 0).unwrap();
             fs::create_dir_all(build.compiled()).unwrap();
@@ -173,7 +173,7 @@ mod tests {
     fn a_program_whose_file_is_gone_goes_too() {
         let all = store("gone", MOST_BYTES);
         let [a, b] = built(&all, [("a.nz", 100), ("b.nz", 300)]);
-        fs::remove_file(all.0.folder.join("a.nz")).unwrap();
+        fs::remove_file(all.folder.join("a.nz")).unwrap();
         assert!(start(&all, "own.nz", 0).is_some());
         assert_eq!([a.exists(), b.exists()], [false, true]);
     }
@@ -196,8 +196,8 @@ mod tests {
     #[test]
     fn a_very_big_program_keeps_nothing() {
         let all = store("big", MOST_BYTES);
-        let main = all.0.folder.join("main.nz");
-        fs::write(all.0.folder.join("package.toml"), "").unwrap();
+        let main = all.folder.join("main.nz");
+        fs::write(all.folder.join("package.toml"), "").unwrap();
         fs::write(&main, "").unwrap();
         let of = |rust| LastBuild::of(&main, rust, OLDEST_RUSTC).is_some();
         assert_eq!([of(100_000), of(9_000_000), of(10_000_000)], [true, true, false]);
@@ -205,7 +205,7 @@ mod tests {
 
     #[test]
     fn only_the_newest_builds_keep_their_lines() {
-        let lines = &store("lines", MOST_BYTES).0.folder.clone();
+        let lines = &store("lines", MOST_BYTES).folder;
         fs::create_dir_all(lines).unwrap();
 
         for build in 0..MOST_LINES as u64 + 3 {

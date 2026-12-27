@@ -1,6 +1,7 @@
 //! `nozomi build --crate`: a Nozomi file as a crate that Rust code uses.
 //! `tests/crate-for-rust` has two of those, and a Cargo project that calls them.
 
+use nozomi_compiler::disk::for_test;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -25,9 +26,7 @@ fn nozomi(folder: &Path, args: &[&str]) -> (bool, String) {
 
 /// A new folder with a copy of what is in `from`.
 fn copy(from: &str, name: &str) -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("nozomi-crate-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&folder);
-    fs::create_dir_all(&folder).unwrap();
+    let folder = for_test(&format!("crate-{name}"));
     let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(from);
     copy_into(&from, &folder);
     folder.canonicalize().unwrap()
@@ -64,8 +63,7 @@ fn files(folder: &Path, name: &str) -> Vec<String> {
 
 /// A folder with `a.nz` and its interface.
 fn small(name: &str, interface: &str, code: &str) -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("nozomi-crate-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&folder);
+    let folder = for_test(&format!("crate-{name}"));
     write(&folder, "a.nzi", interface);
     write(&folder, "a.nz", code);
     folder.canonicalize().unwrap()
@@ -87,7 +85,6 @@ fn a_cargo_project_uses_it() {
     assert_eq!(run("cargo", &app, &["clippy", "--offline", "--quiet", "--all-targets", "--", "-Dwarnings"]), silent);
     assert_eq!(run("cargo", &folder.join("pricing"), &["clippy", "--offline", "--quiet", "--", "-Dwarnings"]), silent);
     assert_eq!(run("cargo", &folder.join("pricing"), &["doc", "--offline", "--quiet"]), silent);
-    let _ = fs::remove_dir_all(folder);
 }
 
 /// What Rust code sees, without the bodies.
@@ -109,7 +106,6 @@ fn it_shows_only_what_the_interface_lists() {
     // An example in Nozomi isn't a test in Rust.
     shown("/// ```text\n/// assert find [] \"tea\" == None\n/// ```");
     assert!(!lib.contains("hidden") && !lib.contains("package") && !lib.contains("pub mod"), "{lib}");
-    let _ = fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -122,8 +118,6 @@ fn a_panic_can_be_caught() {
         let (ok, said) = run("cargo", &app, &[&["test", "--offline", "--quiet"], more].concat());
         assert!(ok, "{said}");
     }
-
-    let _ = fs::remove_dir_all(folder);
 }
 
 /// Miri looks at each byte that a panic leaves behind.
@@ -163,7 +157,6 @@ fn a_panic_leaves_memory_as_it_should_be() {
         "all_cores",
     ];
     std::thread::scope(|threads| tests.iter().for_each(|test| drop(threads.spawn(|| miri(test)))));
-    let _ = fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -181,8 +174,6 @@ fn it_says_why_not_on_32_bits() {
         let (ok, said) = run("cargo", &folder.join("a"), &target);
         assert!(!ok && said.contains(&format!("error: {why}\n")) && said.contains("due to 1 previous error"), "{said}");
     }
-
-    let _ = fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -214,7 +205,6 @@ fn check_finds_an_older_crate() {
     assert_eq!(check(&folder, "a"), old("src/lib.rs"));
     make(&folder, "a");
     assert_eq!(check(&folder, "a"), (true, String::new()));
-    let _ = fs::remove_dir_all(folder);
 }
 
 /// So they can be committed, and `--check` works on another computer.
@@ -240,7 +230,6 @@ fn the_files_are_the_same_everywhere() {
 
     let manifest = files(&one.join("stops"), "stops").remove(0);
     assert!(manifest.ends_with("\n[dependencies]\ntouchy = { path = \"../touchy\" }\n"), "{manifest}");
-    let _ = (fs::remove_dir_all(one), fs::remove_dir_all(two));
 }
 
 /// `examples/shop` has a program in Rust that uses a crate from Nozomi, and both know the
@@ -260,7 +249,6 @@ fn the_example_works() {
     assert_eq!(checkout(), (true, pays));
     let clippy = ["clippy", "--offline", "--quiet", "--workspace", "--", "-Dwarnings"];
     assert_eq!(run("cargo", &shop, &clippy), silent);
-    let _ = fs::remove_dir_all(shop);
 }
 
 #[test]
@@ -274,7 +262,6 @@ fn a_type_can_have_rust_derives() {
     assert!(manifest.ends_with(crates), "{manifest}");
     let (ok, said) = run("cargo", &folder.join("app"), &["test", "--quiet"]);
     assert!(ok, "{said}");
-    let _ = fs::remove_dir_all(folder);
 }
 
 /// The interface, the code, where the error is, and what it says.
@@ -439,7 +426,6 @@ fn it_says_what_rust_cannot_have() {
     let (ok, said) = check(&folder, "a");
     assert!(!ok && said.contains("so it can't change things in Rust\n --> a.nzi:1:1\n"), "{said}");
     assert!(said.contains("= help: leave out the `&mut` in the `.nzi`"), "{said}");
-    let _ = fs::remove_dir_all(folder);
 }
 
 #[test]
@@ -468,5 +454,4 @@ fn it_asks_for_what_it_needs() {
     refused(&["--crate", "a.nz", "-o", "own"], "`own/src/lib.rs` isn't from `nozomi build --crate`, and would be lost");
     assert!(!folder.join("own/Cargo.toml").exists());
     assert_eq!(fs::read_to_string(folder.join("own/src/lib.rs")).unwrap(), "pub fn mine() {}\n");
-    let _ = fs::remove_dir_all(folder);
 }

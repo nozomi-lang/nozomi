@@ -2,16 +2,17 @@
 //! it back in place. It has no options, and formats broken code too. The tests copy each fixture to a
 //! unique path in the temp dir so parallel tests don't race on one file.
 
+use nozomi_compiler::disk::for_test;
 use std::process::Command;
 
 fn fixture(name: &str) -> String {
     format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))
 }
 
-/// Copy a fixture to a unique path in the temp dir, run `nozomi fmt` on it,
+/// Copy a fixture to a folder of its own, run `nozomi fmt` on it,
 /// and return the file's content after the run.
 fn fmt_copy(name: &str, tag: &str) -> String {
-    let path = std::env::temp_dir().join(format!("nozomi-fmt-{tag}.nz"));
+    let path = for_test(&format!("fmt-{tag}")).join("main.nz");
     std::fs::copy(fixture(name), &path).expect("copy fixture");
     let out = Command::new(env!("CARGO_BIN_EXE_nozomi"))
         .args(["fmt", path.to_str().unwrap()])
@@ -36,7 +37,7 @@ fn fmt_is_stable() {
     // format(format(x)) == format(x): running fmt on already-formatted
     // output changes nothing.
     let once = fmt_copy("fmt-bad.nz", "stable-1");
-    let path = std::env::temp_dir().join("nozomi-fmt-stable-2.nz");
+    let path = for_test("fmt-stable-2").join("main.nz");
     std::fs::write(&path, &once).expect("write first pass");
     let out = Command::new(env!("CARGO_BIN_EXE_nozomi"))
         .args(["fmt", path.to_str().unwrap()])

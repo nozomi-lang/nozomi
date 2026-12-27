@@ -2,8 +2,10 @@
 //! has a limit in bytes, and what nobody used for the longest time goes first.
 
 use crate::rust_crates::cache;
+use std::cell::RefCell;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
 /// All that is outside the folders of projects may take so many bytes together, and so may
@@ -141,6 +143,22 @@ impl Drop for Work {
     }
 }
 
+/// An empty folder for the test that runs on this thread. It is gone when the test ends, also
+/// if it fails, and after a test run that was stopped, the next one removes it.
+pub fn for_test(name: &str) -> PathBuf {
+    thread_local!(static FOLDERS: RefCell<Vec<Work>> = const { RefCell::new(Vec::new()) });
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+
+    let store = Store::new(std::env::temp_dir().join("nozomi-tests"));
+    let number = COUNT.fetch_add(1, Ordering::Relaxed);
+    let work = Work::within(&store, &number.to_string()).expect("cannot make a folder for the test");
+    // Not beside the lock, which may have the same name.
+    let folder = work.folder.join("test").join(name);
+    fs::create_dir_all(&folder).unwrap();
+    FOLDERS.with_borrow_mut(|all| all.push(work));
+    folder.canonicalize().unwrap()
+}
+
 /// When it was used for the last time.
 fn used_at(thing: &Path) -> Option<SystemTime> {
     let time = |file: &Path| file.metadata().and_then(|m| m.modified()).ok();
@@ -190,19 +208,8 @@ fn names_of(_: &fs::Metadata) -> u64 {
 pub mod tests {
     use super::*;
 
-    /// A store in a folder of its own, which is gone afterwards.
-    pub struct Own(pub Store);
-
-    impl Drop for Own {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0.folder);
-        }
-    }
-
-    pub fn store(name: &str, most: u64) -> Own {
-        let folder = std::env::temp_dir().join(format!("nozomi-disk-{}-{name}", std::process::id()));
-        fs::create_dir_all(&folder).unwrap();
-        Own(Store { folder, most })
+    pub fn store(name: &str, most: u64) -> Store {
+        Store { folder: for_test(name), most }
     }
 
     pub fn make_older(file: &Path, seconds: u64) {
@@ -220,8 +227,7 @@ pub mod tests {
 
     #[test]
     fn everything_has_one_limit_and_the_oldest_goes_first() {
-        let own = store("limit", 3000);
-        let store = &own.0;
+        let store = &store("limit", 3000);
         let names = ["lines/a-1", "packages/b-2", "rustc-1.90.0", "std/0.1.0", "changes/c-3"];
         let things = [500, 900, 800, 600, 700].into_iter().zip(names).map(|(age, name)| add(store, name, age));
         let mut things: Vec<PathBuf> = things.collect();
@@ -245,22 +251,33 @@ pub mod tests {
     fn what_someone_uses_stays() {
         let own = store("used", 100);
         let (new, busy, used) =
-            (add(&own.0, "lines/new", 5), add(&own.0, "work/busy", 900), add(&own.0, "packages/used", 900));
+            (add(&own, "lines/new", 5), add(&own, "work/busy", 900), add(&own, "packages/used", 900));
         let lock = Locked::now(File::create(busy.join("lock")).unwrap()).unwrap();
         lock.0.set_modified(SystemTime::now() - Duration::from_secs(900)).unwrap();
         assert!(use_now(&used));
-        own.0.tidy();
+        own.tidy();
         assert_eq!([&new, &busy, &used].map(|t| t.exists()), [true, true, true]);
         drop(lock);
-        own.0.tidy();
+        own.tidy();
         assert_eq!([&new, &busy, &used].map(|t| t.exists()), [true, false, true]);
+    }
+
+    #[test]
+    fn the_folder_of_a_test_goes_away_when_it_fails() {
+        let test = std::thread::spawn(|| {
+            let folder = for_test("fails");
+            fs::write(folder.join("a"), "").unwrap();
+            std::panic::resume_unwind(Box::new(folder));
+        });
+        let folder = test.join().unwrap_err().downcast::<PathBuf>().unwrap();
+        assert!(folder.ends_with("test/fails") && !folder.ancestors().nth(2).unwrap().exists());
     }
 
     /// `copy` is what a process has that another thread starts just now.
     #[test]
     fn a_lock_ends_when_it_is_dropped() {
         let own = store("lock", MOST_BYTES);
-        let thing = add(&own.0, "work/a", 1);
+        let thing = add(&own, "work/a", 1);
         let lock = Locked::now(File::create(thing.join("lock")).unwrap()).unwrap();
         let copy = lock.0.try_clone().unwrap();
         assert!(!is_free(&thing));
@@ -272,10 +289,10 @@ pub mod tests {
     #[test]
     fn what_a_stopped_command_left_is_removed() {
         let own = store("work", MOST_BYTES);
-        let left = add(&own.0, "work/build-1", 1);
-        let first = Work::within(&own.0, "run").unwrap();
+        let left = add(&own, "work/build-1", 1);
+        let first = Work::within(&own, "run").unwrap();
         assert!(!left.exists() && first.folder.exists());
-        let second = Work::within(&own.0, "build").unwrap();
+        let second = Work::within(&own, "build").unwrap();
         assert!(first.folder.exists() && second.folder.exists());
         let folder = first.folder.clone();
         drop(first);
@@ -286,7 +303,7 @@ pub mod tests {
     #[test]
     fn a_file_with_two_names_counts_once() {
         let own = store("names", MOST_BYTES);
-        let folder = add(&own.0, "lines/a", 1);
+        let folder = add(&own, "lines/a", 1);
         fs::hard_link(folder.join("a.o"), folder.join("b.o")).unwrap();
         assert_eq!(bytes_in(&folder), 1000);
     }

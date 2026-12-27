@@ -1,6 +1,7 @@
 //! What makes the programs of `nozomi build` fast, and that the quick builds of
 //! `nozomi run` and `nozomi test` do none of it.
 
+use nozomi_compiler::disk::for_test;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -28,16 +29,9 @@ const SHAPES: &str = "pub fn pick(n: u32) -> u32 { [1, 2, 3][n as usize] }\n";
 /// A folder for a program, with a `rustc` that notes how it is called.
 struct Place(PathBuf);
 
-impl Drop for Place {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
 impl Place {
     fn new(name: &str) -> Place {
-        let root = std::env::temp_dir().join(format!("nozomi-release-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
+        let root = for_test(&format!("release-{name}"));
         fs::create_dir_all(root.join("bin")).unwrap();
         let root = root.canonicalize().unwrap();
         let path = std::env::var_os("PATH").unwrap();

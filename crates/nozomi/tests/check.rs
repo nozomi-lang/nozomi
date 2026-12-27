@@ -1,6 +1,7 @@
 //! `nozomi check <file.nz>`: exit 0 and no output for a good file, exit 1
 //! and every error for a broken one.
 
+use nozomi_compiler::disk::for_test;
 use std::path::Path;
 use std::process::Command;
 
@@ -203,8 +204,7 @@ fn run_allows_what_cant_be_built_yet() {
 #[test]
 fn run_keeps_what_it_built() {
     use std::os::unix::fs::PermissionsExt;
-    let folder = std::env::temp_dir().join(format!("nozomi-kept-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).unwrap();
+    let folder = for_test("kept");
     // A `rustc` that knows its version and can't compile.
     let version = Command::new("rustc").arg("-V").output().unwrap().stdout;
     let script = format!("#!/bin/sh\n[ \"$1\" = -V ] && echo '{}'\n", String::from_utf8_lossy(&version).trim());
@@ -233,7 +233,6 @@ fn run_keeps_what_it_built() {
     write(&two);
     assert_eq!(run(false), "");
     assert_eq!(run(true), format!("x a-b {two}\nbye\n"));
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 /// `nozomi fmt` turns it into `deriving Eq`, but until then it does nothing.
@@ -274,8 +273,7 @@ let main () =
   let mut bank = Bank { rows: [1] }
   print (last &mut bank 3)
 ";
-    let folder = std::env::temp_dir().join(format!("nozomi-calls-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).unwrap();
+    let folder = for_test("calls");
     let path = folder.join("bank.nz");
     std::fs::write(&path, source).unwrap();
     let out =
@@ -287,7 +285,6 @@ let main () =
   in `last`, called at bank.nz:11:9
 ";
     assert!(!out.status.success() && errors.ends_with(calls), "{errors}");
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 /// The same calls as `run`, also where the optimizer would like to make one crash
@@ -338,8 +335,7 @@ let wait (seconds: f64) = Duration.from_secs_f64 seconds
 
 let main () = print (wait (-1.0)).as_millis
 ";
-    let folder = std::env::temp_dir().join(format!("nozomi-built-calls-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).unwrap();
+    let folder = for_test("built-calls");
     std::fs::write(folder.join("crash.nz"), source).unwrap();
     std::fs::write(folder.join("in_rust.nz"), in_rust).unwrap();
     let errors = |command: &mut Command| {
@@ -364,7 +360,6 @@ let main () = print (wait (-1.0)).as_millis
     let (start, end) = shown.split_once("\n  in Rust, at library/core/src/time.rs:").expect(&shown);
     assert!(start.ends_with("\n --> in_rust.nz:3:27"), "{shown}");
     assert!(end.ends_with("\n  in `wait`, called at in_rust.nz:5:21"), "{shown}");
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 /// A method of the library that stops says the same in `run` and in a built program.
@@ -380,8 +375,7 @@ fn a_method_that_stops_says_why() {
     let source = format!(
         "let main (which: u32) =\n  let bytes: Vector<u8> = [1, 2, 3]\n  match which with\n{arms}    | _ -> ()\n"
     );
-    let folder = std::env::temp_dir().join(format!("nozomi-stops-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).unwrap();
+    let folder = for_test("stops");
     std::fs::write(folder.join("stops.nz"), source).unwrap();
     let errors = |program: &str, args: &[&str]| {
         let out = Command::new(program).args(args).current_dir(&folder).output().unwrap();
@@ -399,8 +393,6 @@ fn a_method_that_stops_says_why() {
         assert_eq!(errors(nozomi, &["run", "stops.nz", &which]), expected);
         assert_eq!(errors(built.to_str().unwrap(), &[&which]), expected);
     }
-
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 /// The functions of a big program are in several modules of the Rust that it becomes.
@@ -413,8 +405,7 @@ fn a_crash_in_a_big_program_shows_the_calls() {
     }
 
     source.push_str("let main (i: usize) =\n  let xs: Vector<u32> = [1, 2]\n  print (step299 xs i)\n");
-    let folder = std::env::temp_dir().join(format!("nozomi-big-calls-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).unwrap();
+    let folder = for_test("big-calls");
     std::fs::write(folder.join("big.nz"), &source).unwrap();
     let nozomi =
         |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_nozomi")).args(args).current_dir(&folder).output().unwrap();
@@ -432,14 +423,11 @@ fn a_crash_in_a_big_program_shows_the_calls() {
         assert!(shown[0].starts_with("  in `step0`, called at big.nz:3:"), "{shown:?}");
         assert_eq!(shown, when_run, "{build:?}");
     }
-
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]
 fn run_checks_a_program_once() {
-    let folder = std::env::temp_dir().join(format!("nozomi-checks-once-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).unwrap();
+    let folder = for_test("checks-once");
     std::fs::write(folder.join("main.nz"), "let main () = print \"hi\"\n").unwrap();
     let mut run = Command::new(env!("CARGO_BIN_EXE_nozomi"));
     let run = run.args(["run", "main.nz"]).current_dir(&folder).env("NOZOMI_STEPS", folder.join("steps"));
@@ -447,7 +435,6 @@ fn run_checks_a_program_once() {
     let steps = std::fs::read_to_string(folder.join("steps")).unwrap();
     let steps: Vec<&str> = steps.lines().filter_map(|l| l.split(' ').next()).filter(|s| *s != "parse").collect();
     assert_eq!(steps, ["link", "check", "lower", "ownership"]);
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 /// `run` and a built program stop at the same index, after the same calls.
@@ -481,8 +468,7 @@ let main (which: u32) =
     | _ -> m[at 0].swap (at 0) (at 1)
   print \"#{m:?} #{rows.len}\"
 ";
-    let folder = std::env::temp_dir().join(format!("nozomi-indices-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).unwrap();
+    let folder = for_test("indices");
     std::fs::write(folder.join("rows.nz"), source).unwrap();
     let run = |program: &str, args: &[&str]| {
         let out = Command::new(program).args(args).current_dir(&folder).output().unwrap();
@@ -502,7 +488,6 @@ let main (which: u32) =
 
     let first = run(nozomi, &["run", "rows.nz", "4"]);
     assert_eq!(first, "at 2\nerror: index 2 is out of bounds for length 1\n--> rows.nz:21:17");
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[test]

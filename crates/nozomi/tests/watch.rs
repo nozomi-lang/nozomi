@@ -1,5 +1,6 @@
 //! `--watch`: `check`, `test` and `build` run again when a file changes.
 
+use nozomi_compiler::disk::for_test;
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -14,9 +15,7 @@ const A_WHILE: Duration = Duration::from_millis(700);
 
 /// An empty folder.
 fn folder(name: &str) -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("nozomi-watch-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&folder);
-    fs::create_dir_all(&folder).unwrap();
+    let folder = for_test(&format!("watch-{name}"));
     folder
 }
 

@@ -1,14 +1,13 @@
 //! `nozomi new`, `nozomi init`, and the commands that need no file in a project.
 
+use nozomi_compiler::disk::for_test;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// An empty folder that is in no git repository.
 fn folder(name: &str) -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("nozomi-project-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&folder);
-    fs::create_dir_all(&folder).unwrap();
+    let folder = for_test(&format!("project-{name}"));
     folder.canonicalize().unwrap()
 }
 
@@ -63,8 +62,6 @@ fn a_new_project_runs_and_is_clean() {
     for built in ["target/release/my-shop", "target/debug/my-shop"] {
         assert_eq!(Command::new(shop.join(built)).output().unwrap().stdout, b"Hello, world!\n");
     }
-
-    let _ = fs::remove_dir_all(here);
 }
 
 #[test]
@@ -93,7 +90,6 @@ fn a_project_with_modules_and_arguments() {
     fs::remove_file(tool.join("src/main.nz")).unwrap();
     let (ran, said) = nozomi(&tool, &["run"]);
     assert!(!ran && said.starts_with("error: there is no `src/main.nz`\n"), "{said}");
-    let _ = fs::remove_dir_all(here);
 }
 
 #[test]
@@ -110,7 +106,6 @@ fn a_module_in_a_folder() {
     assert!(!ran && said.contains(help), "{said}");
     write("src/lib.nz", "mod Copy\n");
     assert_eq!(nozomi(&texts, &["run"]), ok("tea tea\n"));
-    let _ = fs::remove_dir_all(here);
 }
 
 #[test]
@@ -130,7 +125,6 @@ fn init_overwrites_nothing() {
     assert!(old.join("package.toml").is_file());
     let (done, said) = nozomi(&old, &["init"]);
     assert!(done && said.starts_with("`package.toml` was there already"), "{said}");
-    let _ = fs::remove_dir_all(here);
 }
 
 #[test]
@@ -140,7 +134,6 @@ fn init_makes_a_name_from_the_folder() {
     fs::create_dir(&shop).unwrap();
     assert_eq!(nozomi(&shop, &["init"]), ok("made the project `my-shop-v2`\n"));
     assert!(read(shop.join("package.toml")).contains("name = \"my-shop-v2\""));
-    let _ = fs::remove_dir_all(here);
 }
 
 #[test]
@@ -161,7 +154,6 @@ fn names_and_folders_that_are_refused() {
     fs::create_dir(here.join("1é")).unwrap();
     assert!(!nozomi(&here.join("1é"), &["init"]).0);
     assert_eq!(fs::read_dir(here.join("1é")).unwrap().count(), 0);
-    let _ = fs::remove_dir_all(here);
 }
 
 #[test]
@@ -173,8 +165,6 @@ fn no_git_repository_inside_another() {
         nozomi(&here.join("outer"), &["new", "inner"]);
         assert!(!here.join("outer/inner/.git").exists());
     }
-
-    let _ = fs::remove_dir_all(here);
 }
 
 #[test]
@@ -185,6 +175,4 @@ fn outside_a_project_a_file_is_needed() {
         let (done, said) = nozomi(&here, &[command]);
         assert!(!done && said.contains("`nozomi new <name>`"), "{said}");
     }
-
-    let _ = fs::remove_dir_all(here);
 }

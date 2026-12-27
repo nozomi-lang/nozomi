@@ -1,5 +1,6 @@
 //! What programs read and write, interpreted and built.
 
+use nozomi_compiler::disk::for_test;
 use std::io::Write;
 use std::process::{Command, Stdio};
 
@@ -21,8 +22,7 @@ let main () =
 
 /// It with `nozomi run`, and built.
 fn both(name: &str, program: &str) -> [Command; 2] {
-    let folder = std::env::temp_dir().join(format!("nozomi-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).unwrap();
+    let folder = for_test(name);
     let (source, built) = (folder.join("main.nz"), folder.join("main"));
     std::fs::write(&source, program).unwrap();
     let mut build = Command::new(env!("CARGO_BIN_EXE_nozomi"));

@@ -8,6 +8,7 @@
 
 use nozomi_compiler::build::{build, check, BuildError};
 use nozomi_compiler::check::check_file_facts;
+use nozomi_compiler::disk::for_test;
 use nozomi_compiler::eval::{run_checked, Output};
 use nozomi_compiler::link::{link, Linked};
 use std::path::{Path, PathBuf};
@@ -44,11 +45,7 @@ fn each_program(folder: &str, check: impl Fn(&Path, &Path) -> Result<(), String>
                         .unwrap()
                         .to_string_lossy()
                         .into_owned();
-                    let work = std::env::temp_dir().join(format!(
-                        "nozomi-test-{}-{}-{name}",
-                        std::process::id(),
-                        folder.replace('/', "-")
-                    ));
+                    let work = for_test(&format!("test-{}-{name}", folder.replace('/', "-")));
                     let result = check(p, &work);
                     let _ = std::fs::remove_dir_all(&work);
 
@@ -153,7 +150,7 @@ fn arguments_are_read_as_the_interpreter_reads_them() {
         ("let main (n: i32) = print n", &[&["-5"], &["--", "-5"], &["--5"]]),
         (WITH_DOCS, &[&["--help"], &["x", "--help", "--loud"], &["x"], &["x", "--lowd"]]),
     ];
-    let work = std::env::temp_dir().join(format!("nozomi-test-{}-arguments", std::process::id()));
+    let work = for_test("test-arguments");
 
     for (source, calls) in programs {
         let program = work.join("program");
@@ -178,8 +175,6 @@ fn arguments_are_read_as_the_interpreter_reads_them() {
             );
         }
     }
-
-    let _ = std::fs::remove_dir_all(&work);
 }
 
 const WITH_DOCS: &str = r##"/// Repeats a "word".
@@ -305,8 +300,7 @@ fn only_simd_types_need_unstable_rust() {
 /// `RUSTC_BOOTSTRAP=-1` makes a nightly `rustc` as strict as a stable one.
 #[test]
 fn stable_rust_is_enough() {
-    let work = std::env::temp_dir().join(format!("nozomi-stable-{}", std::process::id()));
-    std::fs::create_dir_all(&work).unwrap();
+    let work = for_test("stable");
 
     for name in ["programs/vectors_of_borrows", "programs/string_search", "native/async_tasks", "native/net"] {
         let path = root().join("tests").join(name).with_extension("nz");
@@ -321,8 +315,6 @@ fn stable_rust_is_enough() {
             .unwrap();
         assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
     }
-
-    let _ = std::fs::remove_dir_all(&work);
 }
 
 /// `Vector` is `std/core/vector.nz`, never Rust's `Vec`.
@@ -409,19 +401,18 @@ fn a_pushed_number_needs_no_temporary_string() {
 /// A long text isn't kept until the end, but stays between what is printed around it.
 #[test]
 fn a_long_text_is_printed_in_its_place() {
-    let work = std::env::temp_dir().join(format!("nozomi-test-{}-long-text", std::process::id()));
+    let work = for_test("test-long-text");
     let source = "let main () =\n  let long = \"0123456789\".repeat 100_000\n  print \"before\"\n  print long\n  print \"after\"\n";
     let program = work.join("program");
     build("long.nz", source, &work, &program, false).map_err(show).unwrap();
     let out = Command::new(&program).output().unwrap();
-    let _ = std::fs::remove_dir_all(&work);
     assert!(out.stdout == format!("before\n{}\nafter\n", "0123456789".repeat(100_000)).into_bytes());
 }
 
 /// What a program doesn't need for its arguments isn't in it, because that isn't small.
 #[test]
 fn a_program_has_only_what_its_arguments_need() {
-    let work = std::env::temp_dir().join(format!("nozomi-test-{}-no-usage", std::process::id()));
+    let work = for_test("test-no-usage");
     let has = |name: &str, source: &str| {
         let program = work.join(name).join("program");
         build("main.nz", source, &work.join(name), &program, true).map_err(show).unwrap();
@@ -431,7 +422,6 @@ fn a_program_has_only_what_its_arguments_need() {
     let none = has("none", "let main () = print \"hello\"\n");
     let word = has("word", "let main (name: String) = print name\n");
     let flag = has("flag", "let main ~(name: String) = print name\n");
-    let _ = std::fs::remove_dir_all(&work);
     assert_eq!([none, word, flag], [[false, false], [true, false], [true, true]]);
 }
 
@@ -439,11 +429,10 @@ fn a_program_has_only_what_its_arguments_need() {
 #[cfg(target_os = "macos")]
 #[test]
 fn a_program_offers_no_functions_to_others() {
-    let work = std::env::temp_dir().join(format!("nozomi-test-{}-offers", std::process::id()));
+    let work = for_test("test-offers");
     let program = work.join("program");
     build("main.nz", "let main () = print \"hello\"\n", &work, &program, true).map_err(show).unwrap();
     let out = Command::new("nm").arg("-gU").arg(&program).output().unwrap();
-    let _ = std::fs::remove_dir_all(&work);
     let names: Vec<String> =
         String::from_utf8_lossy(&out.stdout).lines().map(|line| line.rsplit(' ').next().unwrap().into()).collect();
     assert_eq!(names, ["_main"]);
@@ -471,7 +460,7 @@ fn a_divided_program_prints_the_same() {
         let source = std::fs::read_to_string(&path).unwrap();
         let rust = nozomi_compiler::build::to_rust(&path.to_string_lossy(), &source).map_err(show).unwrap().source;
         assert!(rust.contains("\nmod part_"), "{name} is too small for this test now");
-        let work = std::env::temp_dir().join(format!("nozomi-test-{}-divided-{name}", std::process::id()));
+        let work = for_test(&format!("test-divided-{name}"));
         let program = work.join("program");
         build(&path.to_string_lossy(), &source, &work, &program, true).map_err(show).unwrap();
         let out = Command::new(&program).current_dir(root()).output().unwrap();
@@ -607,15 +596,13 @@ fn type_is(source: &str, start: &str, check: &str) {
     let name =
         rust.lines().find(|line| line.starts_with(start)).unwrap().split_whitespace().nth(1).unwrap().to_string();
     rust.push_str(&format!("const _: () = {{ type X = {name}; assert!({check}); }};"));
-    let work = std::env::temp_dir().join(format!("nozomi-type-{}-{}", std::process::id(), name.trim_end_matches('{')));
-    std::fs::create_dir_all(&work).unwrap();
+    let work = for_test(&format!("type-{}", name.trim_end_matches('{')));
     std::fs::write(work.join("main.rs"), rust).unwrap();
     let out = Command::new("rustc")
         .args(["--edition=2024", "--emit=metadata", "main.rs"])
         .current_dir(&work)
         .output()
         .unwrap();
-    let _ = std::fs::remove_dir_all(&work);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
 }
 
@@ -667,7 +654,7 @@ fn programs_can_use_rust_crates() {
 /// Cargo gives the whole path of each crate, which changes with the folder.
 #[test]
 fn a_moved_project_finds_its_crates() {
-    let folder = std::env::temp_dir().join(format!("nozomi-moved-{}", std::process::id()));
+    let folder = for_test("moved");
     let (old, new) = (folder.join("old"), folder.join("new"));
     std::fs::create_dir_all(&old).unwrap();
     std::fs::write(old.join("package.toml"), "[package]\nname = \"moved\"\n\n[rust]\nitoa = \"1\"\n").unwrap();
@@ -684,7 +671,6 @@ fn a_moved_project_finds_its_crates() {
 
         prints_what_it_should(&project.join("main.nz"), &folder.join("work"))
     });
-    let _ = std::fs::remove_dir_all(&folder);
     assert_eq!(found, [Ok(()), Ok(())]);
 }
 

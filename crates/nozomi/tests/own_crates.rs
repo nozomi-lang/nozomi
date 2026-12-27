@@ -1,6 +1,7 @@
 //! `my-crate = { path = "../my-crate" }` under `[rust]`: a team's own Rust crates,
 //! in a Cargo workspace with a Nozomi tool next to it.
 
+use nozomi_compiler::disk::for_test;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -69,8 +70,7 @@ const TEAM: &[(&str, &str)] = &[
 const PRINTED: &str = "30 EUR 42 1.4.0\n";
 
 fn team(name: &str) -> PathBuf {
-    let team = std::env::temp_dir().join(format!("nozomi-own-crates-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&team);
+    let team = for_test(&format!("own-crates-{name}"));
     TEAM.iter().for_each(|(path, text)| write(&team, path, text));
     team.canonicalize().unwrap()
 }
@@ -149,7 +149,6 @@ fn a_tool_uses_the_crates_of_a_workspace() {
     assert_eq!(printed(&tool), PRINTED);
     assert_eq!(nozomi(&tool, &["check"]), ok(""));
     assert_eq!(theirs(&team), before);
-    let _ = fs::remove_dir_all(team);
 }
 
 #[test]
@@ -194,7 +193,6 @@ fn a_change_in_a_crate_is_seen_and_the_rest_is_kept() {
     write(&tool, "src/main.nz", &main.replace("numbers.next", "numbers.last"));
     write(&team, "Cargo.toml", &TEAM[0].1.replace("1.4.0", "1.5.0"));
     assert_eq!(printed(&tool), "300 EUR 7 1.5.0\n");
-    let _ = fs::remove_dir_all(team);
 }
 
 /// The first line of the error, and the help.
@@ -266,7 +264,6 @@ fn a_wrong_folder_is_an_error() {
     write(&tool, "package.toml", "[rust]\ncash = { package = \"money\", path = \"../crates/money\" }\n");
     write(&tool, "src/main.nz", "use Rust.cash.Money\n\nlet main () = print Money { cents: 5 }.cents\n");
     assert_eq!(nozomi(&tool, &["run"]), ok("5\n"));
-    let _ = fs::remove_dir_all(team);
 }
 
 /// `rustup` would take another Rust in the folder of the team than where the command
@@ -277,14 +274,12 @@ fn one_rust_builds_the_program_and_its_crates() {
     write(&team, "rust-toolchain.toml", "[toolchain]\nchannel = \"nozomi-has-no-such-rust\"\n");
     let main = team.join("tool/src/main.nz");
     assert_eq!(nozomi(&std::env::temp_dir(), &["run", main.to_str().unwrap()]), ok(PRINTED));
-    let _ = fs::remove_dir_all(team);
 }
 
 #[test]
 fn the_example_works() {
     let shop = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/shop").canonicalize().unwrap();
-    let copy = std::env::temp_dir().join(format!("nozomi-own-crates-{}-shop", std::process::id()));
-    let _ = fs::remove_dir_all(&copy);
+    let copy = for_test("own-crates-shop");
 
     // Someone may have built it.
     for path in files(&shop).into_keys().filter(|path| !path.iter().any(|part| part == "target")) {
@@ -305,5 +300,4 @@ fn the_example_works() {
     assert_eq!(nozomi(&report, &["lint", "--pedantic"]), ok(""));
     let lock = |folder: &Path| fs::read_to_string(folder.join("report/package.lock")).unwrap();
     assert_eq!(lock(&copy), lock(&shop));
-    let _ = fs::remove_dir_all(copy);
 }

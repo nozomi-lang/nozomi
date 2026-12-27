@@ -1,5 +1,6 @@
 //! End-to-end tests speaking LSP over stdin/stdout to the real `nozomi lsp` binary.
 
+use nozomi_compiler::disk::for_test;
 use nozomi_compiler::json::{self, Json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -7,7 +8,6 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 fn workspace(name: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("lsp-tests").join(format!("{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -2450,8 +2450,7 @@ fn changed_outside(c: &mut Client, path: &Path) {
 #[test]
 fn a_change_in_an_own_rust_crate_is_seen() {
     // Not in our own `target`, where files don't count.
-    let dir = std::env::temp_dir().join(format!("nozomi-lsp-{}-own-crate", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = for_test("lsp-own-crate");
     let krate = dir.join("prices");
     std::fs::create_dir_all(krate.join("src")).unwrap();
     let manifest = "[package]\nname = \"prices\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n";
@@ -2491,7 +2490,6 @@ fn a_change_in_an_own_rust_crate_is_seen() {
     changed_outside(&mut c, &library);
     assert!(c.next_diagnostics_for(&uri).is_empty());
     assert_eq!(c.shutdown_and_exit(), 0);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

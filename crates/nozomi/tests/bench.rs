@@ -1,10 +1,11 @@
 //! `nozomi bench`, in a folder of its own with one small benchmark.
 
+use nozomi_compiler::disk::for_test;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn project(tag: &str, nozomi: &str, rust: &str) -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("nozomi-bench-{}-{tag}", std::process::id()));
+    let folder = for_test(&format!("bench-{tag}"));
     std::fs::create_dir_all(folder.join("benches")).expect("make the folder");
     std::fs::write(folder.join("benches/small.nz"), nozomi).expect("write the Nozomi");
     std::fs::write(folder.join("benches/small.rs"), rust).expect("write the Rust");
@@ -213,7 +214,6 @@ fn a_long_program_is_checked_as_fast_as_a_short_one() {
         times.fold(f64::MAX, f64::min)
     };
     let (short, long) = (seconds(40), seconds(320));
-    let _ = std::fs::remove_dir_all(&folder);
     assert!(long < short * 16.0, "8 times as many lines took {:.1} times as long", long / short);
 }
 
@@ -265,7 +265,7 @@ fn the_long_program_lints_and_is_canonical() {
 
 /// A folder with a result file, whose numbers are made up, and nothing to time.
 fn results(tag: &str, change: impl Fn(String) -> String) -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("nozomi-bench-{}-{tag}", std::process::id()));
+    let folder = for_test(&format!("bench-{tag}"));
     let kept = folder.join("benches/results/0.0.1");
     std::fs::create_dir_all(&kept).unwrap();
     std::fs::write(kept.join("2026-01-02-0304.json"), change(include_str!("fixtures/bench/result.json").into()))
@@ -445,7 +445,7 @@ fn the_page_in_the_repository_is_what_its_result_file_says() {
         return;
     }
 
-    let folder = std::env::temp_dir().join(format!("nozomi-bench-{}-repository", std::process::id()));
+    let folder = for_test("bench-repository");
 
     for version in std::fs::read_dir(benches.join("results")).unwrap().map(|e| e.unwrap()) {
         let to = folder.join("benches/results").join(version.file_name());
