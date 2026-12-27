@@ -4,8 +4,8 @@
 /// again.
 let main path =
   for text in try Fs.read path |> .lines
-    let number: f64 = try text.parse
+    let number: f64 = text.parse |> .unwrap
     let written = "#{number}"
-    let again: f64 = try written.parse
+    let again: f64 = written.parse |> .unwrap
     assert number.total_cmp again == 0
     print "#{text} is #{written}"
