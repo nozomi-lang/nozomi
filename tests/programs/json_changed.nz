@@ -1,0 +1,35 @@
+/// What `Json.parse` makes has no room to spare. It can still grow.
+use Nozomi.Json.Value
+
+let object (size: u32) =
+  let fields = (0..size).map (fun i -> "\"k#{i}\": [#{i}]") |> .join ", "
+  (Json.parse "{#{fields}}").unwrap
+
+let main () =
+  let (largest_object, largest_list, new): (u32, u32, u32) = (20, 9, 5)
+
+  for size in 0..=largest_object
+    let .Object mut fields = object size else return print "not an object"
+
+    for i in 0..size
+      if i % 3 == 0 then _ = fields.remove "k#{i}"
+
+    // New ones, and one that was there before.
+    for i in 0..new
+      _ = fields.insert "new#{i}" (.Bool true)
+      _ = fields.insert "k0" (.Number (f64.from i))
+
+    print "#{size}: #{(Value.Object fields.clone).to_text}"
+    print "#{fields.len} #{fields.contains_key "k3"} #{fields.contains_key "k4"} #{fields.get "k1" |> .is_some}"
+
+    let mut names = ""
+    for (name, _) in fields
+      names.push_str name
+    print names
+
+  for size in 0..=largest_list
+    let numbers = (0..size).map (fun i -> "#{i}") |> .join ","
+    let .List mut items = (Json.parse "[#{numbers}]").unwrap else return print "not a list"
+    items.push .Null
+    items.insert 0 (.Text "first")
+    print (Value.List items).to_text

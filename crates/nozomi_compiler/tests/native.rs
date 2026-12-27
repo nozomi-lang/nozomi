@@ -445,23 +445,36 @@ let main () =
     }
 }
 
-#[test]
-fn optional_pool_ids_use_four_bytes() {
-    let source = include_str!("../../../tests/programs/pool.nz");
-    let mut rust = nozomi_compiler::build::to_rust("pool.nz", source).map_err(show).unwrap().source;
-    let id = rust.lines().find(|line| line.starts_with("struct Pool_Id_")).unwrap().split_whitespace().nth(1).unwrap();
-    let checks = format!("const _: () = assert!(size_of::<{id}>() == 4 && size_of::<Option<{id}>>() == 4);");
-    rust.push_str(&checks);
-    let work = std::env::temp_dir().join(format!("nozomi-pool-{}", std::process::id()));
+/// Compiles the Rust of a program with a check of the type whose line starts with
+/// `start`. The check calls it `X`.
+fn type_is(source: &str, start: &str, check: &str) {
+    let mut rust = nozomi_compiler::build::to_rust("main.nz", source).map_err(show).unwrap().source;
+    let name =
+        rust.lines().find(|line| line.starts_with(start)).unwrap().split_whitespace().nth(1).unwrap().to_string();
+    rust.push_str(&format!("const _: () = {{ type X = {name}; assert!({check}); }};"));
+    let work = std::env::temp_dir().join(format!("nozomi-type-{}-{}", std::process::id(), name.trim_end_matches('{')));
     std::fs::create_dir_all(&work).unwrap();
-    std::fs::write(work.join("pool.rs"), rust).unwrap();
+    std::fs::write(work.join("main.rs"), rust).unwrap();
     let out = Command::new("rustc")
-        .args(["--edition=2024", "--emit=metadata", "pool.rs"])
+        .args(["--edition=2024", "--emit=metadata", "main.rs"])
         .current_dir(&work)
         .output()
         .unwrap();
     let _ = std::fs::remove_dir_all(&work);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
+fn optional_pool_ids_use_four_bytes() {
+    let source = include_str!("../../../tests/programs/pool.nz");
+    type_is(source, "struct Pool_Id_", "size_of::<X>() == 4 && size_of::<Option<X>>() == 4");
+}
+
+/// JSON of 24 MB has a million of these, and most of them hold much less.
+#[test]
+fn json_values_are_small() {
+    let source = include_str!("../../../tests/programs/json_changed.nz");
+    type_is(source, "enum Json_Value_", "size_of::<X>() <= 56");
 }
 
 /// Copy the files of a folder that differ, so Cargo doesn't rebuild the rest.

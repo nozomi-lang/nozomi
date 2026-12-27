@@ -293,6 +293,7 @@ pub fn owns_items(name: &str) -> bool {
 const CORE: &[(&str, &str, &str)] = &[
     ("Nozomi.Core.NonZeroU32", "std/core/non_zero_u32.nz", include_str!("../../../std/core/non_zero_u32.nz")),
     ("Nozomi.Core.Eight", "std/core/eight.nz", include_str!("../../../std/core/eight.nz")),
+    ("Nozomi.Core.Table", "std/core/table.nz", include_str!("../../../std/core/table.nz")),
     ("Nozomi.Core.Entries", "std/core/entries.nz", include_str!("../../../std/core/entries.nz")),
     (CORE_MAP, "std/core/map.nz", include_str!("../../../std/core/map.nz")),
     (CORE_VECTOR, "std/core/vector.nz", include_str!("../../../std/core/vector.nz")),

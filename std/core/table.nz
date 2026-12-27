@@ -1,0 +1,83 @@
+use Nozomi.Block
+use Nozomi.Core.Eight
+
+/// The hash table of a Map, which has the place of each entry. Its slots are in
+/// groups of eight, of which at most six are used when the table is made.
+///
+/// All of it is one block, so that a Map without a table stays small:
+///
+/// - the tags, with those of a group in one word. A tag is 0 for a free slot, and seven
+///   bits of the hash and the upper bit for a key. A search only looks at the keys with
+///   the same tag.
+/// - the places, two in a word
+/// - how many gaps the entries have, and a bit for each entry, which is set for a gap
+struct Table
+  words: Block<u64>
+  /// For the hashes. This and the next one aren't in the block, since every search
+  /// needs them.
+  seed: u32
+  last_group: u32
+
+/// How many entries there are for a group.
+const FILLED: usize = 6
+
+/// Where the number of gaps is.
+let gaps_at (groups: usize) = groups * 5
+
+impl Table
+  let none () = Self { words: Block.new 0, seed: 0, last_group: 0 }
+
+  let new (groups: usize) (seed: u32) =
+    let size = gaps_at groups + 1 + groups * FILLED / 64 + 1
+    let mut words = Block.new size
+
+    for i in 0..size
+      // SAFETY: there is room for `size` words.
+      unsafe words.write i 0
+
+    Self { words, seed, last_group: u32.truncate_from (groups - 1) }
+
+  let is_none &self = self.words.len == 0
+  let last &self = usize.from self.last_group
+
+  // Whoever calls these checks that there is a table with this group, slot or entry.
+
+  unsafe let tags &self (group: usize) : u64 = unsafe *self.words.at group
+  /// Where the place of a slot is.
+  unsafe let place_at &self (slot: usize) : *mut u32 =
+    unsafe (Intrinsics.cast (self.words.place (self.last +% 1))).add slot
+  unsafe let place &self (slot: usize) : usize = usize.from (unsafe (self.place_at slot).read)
+
+  /// Fills a free slot of a group.
+  unsafe let fill &mut self (group: usize) (tag: u64) (place: u32) =
+    unsafe
+      let tags = self.tags group
+      let i = Eight.first (Eight.ascii tags)
+      self.words.write group (Eight.replace tags i tag)
+      (self.place_at (group *% 8 +% i)).write place
+
+  unsafe let set_tag &mut self (slot: usize) (tag: u64) =
+    unsafe self.words.write (slot / 8) (Eight.replace (self.tags (slot / 8)) (slot % 8) tag)
+
+  unsafe let gaps &self : u64 = unsafe *self.words.at (gaps_at (self.last + 1))
+  unsafe let bits_of &self (entry: usize) : usize = gaps_at (self.last + 1) + 1 + entry / 64
+
+  unsafe let is_gap &self (entry: usize) =
+    unsafe
+      self.gaps > 0 && (*self.words.at (self.bits_of entry) >> u64.from (entry % 64)) % 2 == 1
+
+  unsafe let add_gap &mut self (entry: usize) =
+    unsafe
+      let (count, bits) = (gaps_at (self.last + 1), self.bits_of entry)
+      self.words.write count (self.gaps + 1)
+      self.words.write bits (*self.words.at bits || (1 << u64.from (entry % 64)))
+
+impl Clone for Table
+  let clone &self =
+    let mut words = Block.new self.words.len
+
+    for i in 0..self.words.len
+      // SAFETY: all words are filled.
+      unsafe words.write i (*self.words.at i)
+
+    Self { words, seed: self.seed, last_group: self.last_group }

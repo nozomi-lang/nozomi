@@ -810,7 +810,10 @@ pub fn associated<'a>(it: &mut Interp<'a>, ty: &str, name: &str, span: &Span) ->
         ("String", "new" | "default") => return Ok(Some(Value::str(""))),
         ("Ptr", "null" | "null_mut") => return Ok(Some(Value::Ptr(None, 0))),
         ("Ptr", "from_mut" | "from_ref") => format!("Ptr.{name}"),
-        ("Intrinsics", "alloc" | "free" | "resize" | "hash" | "debug_check" | "eight_bytes" | "trailing_zeros") => {
+        (
+            "Intrinsics",
+            "alloc" | "free" | "resize" | "cast" | "fit" | "hash" | "debug_check" | "eight_bytes" | "trailing_zeros",
+        ) => {
             format!("Intrinsics.{name}")
         }
         ("Intrinsics", "replace") => "replace".to_string(),
@@ -1051,6 +1054,8 @@ pub fn call<'a>(
         "Intrinsics.alloc" => {
             Ok(Value::Ptr(Some(Rc::new(RefCell::new(vec![None; size(as_int(&a(0)?, span)?.max(0))]))), 0))
         }
+        // `Vec` and `MapData` see to their room themselves.
+        "Intrinsics.fit" => Ok(Value::Unit),
         "Intrinsics.debug_check" => match a(0)? {
             Value::Bool(true) => Ok(Value::Unit),
             _ => err(span, "an unsafe operation was used outside its rules"),
@@ -1068,6 +1073,7 @@ pub fn call<'a>(
         }
         "Ptr.from_mut"
         | "Ptr.from_ref"
+        | "Intrinsics.cast"
         | "Intrinsics.hash"
         | "Intrinsics.eight_bytes"
         | "Intrinsics.trailing_zeros" => {

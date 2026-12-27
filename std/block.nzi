@@ -31,3 +31,6 @@ impl Block<T>
   /// Gives it another size, which may move everything. The slots that no longer
   /// fit are lost, and what was in them isn't dropped.
   val resize : &mut self -> usize -> ()
+  /// Gives back the slots after the first `count`, if they are more than a quarter of
+  /// it. For fewer, moving the rest costs more time than the memory is worth.
+  package val fit : &mut self -> usize -> ()

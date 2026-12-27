@@ -34,6 +34,9 @@ impl Vector<T>
     return () if needed <= self.block.len
     self.block.resize (next_size self.block.len needed)
 
+  /// Gives back most of the room that has no items. A literal has none.
+  let fit &mut self = self.block.fit self.count
+
   let pop &mut self =
     return None if self.is_empty
     self.count -= 1

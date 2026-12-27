@@ -722,6 +722,21 @@ impl<'a> Lowerer<'a> {
                 std(Kind::Std("resize", vec![p, old, new]))
             }
             ("Intrinsics", "replace") => self.replace(&args, span),
+            ("Intrinsics", "cast") => {
+                let p = self.arg(&args[0].1, None);
+                let t = p.ty.strip().clone();
+                let p = self.own_as(p, &t);
+                std(Kind::Std("ptr.cast", vec![p]))
+            }
+            // Leaves a Vector or a Map no more room than it needs.
+            ("Intrinsics", "fit") => {
+                let list = self.arg(&args[0].1, None);
+
+                match list.ty.strip() {
+                    Ty::Map(..) => self.core_map("fit", vec![list], ty, span),
+                    _ => self.core_vector("fit", vec![list], ty, span),
+                }
+            }
             ("Intrinsics", "hash") => {
                 let key = self.arg(&args[0].1, None);
                 let (key, seed) = (self.borrow(key), self.arg_as(&args[1].1, &Ty::Int("u64")));

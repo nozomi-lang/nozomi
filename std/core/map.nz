@@ -1,23 +1,15 @@
 use Nozomi.Core.Eight
 use Nozomi.Core.Entries
+use Nozomi.Core.Table
 
 struct Entry<K, V> deriving Clone
   key: K
   value: V
 
-/// The entries in the order they were added, and a hash table that has the
-/// place of each. Its slots are in groups of eight, of which at most six are
-/// used when the table is made. A Map with few entries has no table, since
-/// looking at each key is faster, and no gaps either.
+/// The entries in the order they were added. A Map with few entries has no table,
+/// since looking at each key is faster, and no gaps either.
 struct Map<K, V> deriving Clone
-  seed: u64
   entries: Entries<Entry<K, V>>
-  /// Eight tags for each group: 0 for a free slot, and seven bits of the hash
-  /// and the upper bit for a key. A search only looks at the keys with the same
-  /// tag.
-  tags: Vector<u64>
-  /// For each slot, where its entry is.
-  places: Vector<u32>
 
 /// Has the tag of a slot whose key was removed, in a group without a free slot.
 /// A search must not stop there.
@@ -29,23 +21,25 @@ const FEW: usize = 8
 let tag_of (hash: u64) : u64 = (hash >> 57 |> .max 1) || 0x80
 
 impl<K: Eq + Hash, V> Map<K, V>
-  let new () = Self { seed: u64.from Intrinsics.entropy, entries: Entries.new, tags: [], places: [] }
+  let new () = Self { entries: Entries.new }
 
   let len &self = self.entries.len
   let is_empty &self = self.len == 0
 
-  let has_table &self = !self.tags.is_empty
+  let has_table &self = self.entries.has_table
   /// Only a table needs the hash of a key.
-  let hash &self (key: &K) = if self.has_table then Intrinsics.hash key self.seed else 0
+  let hash &self (key: &K) =
+    if self.has_table then Intrinsics.hash key (u64.from self.entries.table.seed) else 0
 
-  // SAFETY: a slot with a tag has the place of an entry that is there.
-  let entry_of &self (slot: usize) : &Entry<K, V> = unsafe self.entries.at (usize.from self.places[slot])
   // SAFETY: the caller got the place from `place_of` or `add`.
   let value_at &mut self (place: usize) : &mut V = &mut (unsafe self.entries.at_mut place).value
 
   /// The place of a key.
   let place_of &self (key: &K) (hash: u64) : usize? =
-    if self.has_table then Some (usize.from self.places[try self.find key hash]) else self.find_in_few key
+    return self.find_in_few key if !self.has_table
+    let slot = try self.find key hash
+    // SAFETY: there is a table with this slot.
+    Some (unsafe self.entries.table.place slot)
 
   let find_in_few &self (key: &K) : usize? =
     for place in 0..self.entries.end
@@ -54,28 +48,32 @@ impl<K: Eq + Hash, V> Map<K, V>
 
     None
 
-  /// The slot of a key.
+  /// The slot of a key in the table. The caller checks that there is one.
   let find &self (key: &K) (hash: u64) : usize? =
-    return None if self.tags.is_empty
+    let table = &self.entries.table
     let tag = tag_of hash
-    let last = self.tags.len - 1
-    let mut group = usize.from hash && last
-    // The table is in memory, so none of this overflows, and this loop is too hot
-    // for checks.
-    let mut step = 0
 
-    while true
-      let tags = self.tags[group]
-      let mut same = Eight.equal tags tag
+    // SAFETY: `last` keeps the group inside the table, and a slot with a tag has the
+    // place of an entry that is there.
+    unsafe
+      let last = table.last
+      let mut group = usize.from hash && last
+      // The table is in memory, so none of this overflows, and this loop is too hot
+      // for checks.
+      let mut step = 0
 
-      while same != 0
-        let slot = group *% 8 +% Eight.first same
-        return Some slot if (self.entry_of slot).key == key
-        same = Eight.without_first same
+      while true
+        let tags = table.tags group
+        let mut same = Eight.equal tags tag
 
-      break if Eight.ascii tags != 0
-      step = step +% 1
-      group = (group +% step) && last
+        while same != 0
+          let slot = group *% 8 +% Eight.first same
+          return Some slot if (self.entries.at (table.place slot)).key == key
+          same = Eight.without_first same
+
+        break if Eight.ascii tags != 0
+        step = step +% 1
+        group = (group +% step) && last
 
     None
 
@@ -139,17 +137,19 @@ impl<K: Eq + Hash, V> Map<K, V>
 
   /// Writes a place into the first free slot for this hash.
   let put &mut self (hash: u64) (place: u32) =
-    let last = self.tags.len - 1
-    let mut group = usize.from hash && last
-    let mut step = 0
+    let table = &mut self.entries.table
 
-    while Eight.ascii self.tags[group] == 0
-      step = step +% 1
-      group = (group +% step) && last
+    // SAFETY: the caller checks that there is a table, and it always has a free slot.
+    unsafe
+      let last = table.last
+      let mut group = usize.from hash && last
+      let mut step = 0
 
-    let i = Eight.first (Eight.ascii self.tags[group])
-    self.tags[group] = Eight.replace self.tags[group] i (tag_of hash)
-    self.places[group * 8 + i] = place
+      while Eight.ascii (table.tags group) == 0
+        step = step +% 1
+        group = (group +% step) && last
+
+      table.fill group (tag_of hash) place
 
   let remove &mut self (key: &K) : V? =
     if !self.has_table then
@@ -157,20 +157,31 @@ impl<K: Eq + Hash, V> Map<K, V>
       return Some (unsafe self.entries.remove (try self.find_in_few key)).value
 
     let slot = try self.find key (self.hash key)
-    let tags = self.tags[slot / 8]
-    let tag = if Eight.ascii tags == 0 then REMOVED else 0
-    self.tags[slot / 8] = Eight.replace tags (slot % 8) tag
-    // SAFETY: as in `entry_of`, and the slot is free now.
-    Some (unsafe self.entries.take (usize.from self.places[slot])).value
+
+    // SAFETY: there is a table, and the slot has the place of an entry. It is free
+    // before the entry goes.
+    unsafe
+      let place = self.entries.table.place slot
+      let is_group_full = Eight.ascii (self.entries.table.tags (slot / 8)) == 0
+      self.entries.table.set_tag slot (if is_group_full then REMOVED else 0)
+      Some (self.entries.take place).value
+
+  /// Gives back most of the room that has no entries. If there are gaps, the table
+  /// still needs every entry where it is.
+  let fit &mut self =
+    if self.entries.gaps == 0 then self.entries.block.fit self.entries.end
 
   /// Doubles the room, unless many of the entries were removed.
   let make_room &mut self =
-    return self.entries.resize ((self.entries.end * 2).max 4) if self.entries.end < FEW
-    let groups = if self.entries.gaps * 4 > self.entries.end then self.tags.len else (self.tags.len * 2).max 2
+    return self.entries.resize (self.entries.end * 2 |> .max 4 |> .min FEW) if self.entries.end < FEW
+    let table = &self.entries.table
+    let (groups, seed) = if table.is_none then (0, Intrinsics.entropy) else (table.last + 1, table.seed)
+    let groups = if self.entries.gaps * 4 > self.entries.end then groups else (groups * 2).max 2
     let room = (u32.try_from (groups * 6)).expect "a Map can't have more than 4 billion entries"
     self.entries.resize (usize.from room)
-    self.tags = Vector.filled groups 0
-    self.places = Vector.filled (groups * 8) 0
+    // The old one goes first, so that both don't need memory at once.
+    self.entries.table = Table.none
+    self.entries.table = Table.new groups seed
 
     for place in 0..u32.truncate_from self.entries.end
       // SAFETY: there are no gaps now.

@@ -55,6 +55,9 @@ impl Block<T>
     self.start = unsafe Intrinsics.resize self.start self.size size
     self.size = size
 
+  let fit &mut self count =
+    if count + self.size / 4 < self.size then self.resize count
+
 impl Drop for Block<T>
   let drop &mut self =
     // SAFETY: the memory came from `alloc` with this size, and dies here.

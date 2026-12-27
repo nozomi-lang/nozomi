@@ -508,16 +508,24 @@ pub fn error_new(text: String) -> Error { Error(text) }
 
 // ---- Map: loops over `std/core/entries.nz`
 
+/// The bits of a table that say which entries are gaps, or nothing if there are none.
+/// `std/core/table.nz` says where they are.
+pub fn gaps(words: &[u64], last_group: u32) -> &[u64] {
+    match words.get((last_group as usize + 1) * 5..) {
+        Some([count, bits @ ..]) if *count > 0 => bits,
+        _ => &[],
+    }
+}
 /// The places of the entries, without the gaps.
-pub fn places(end: usize, gaps: usize, gone: &[u64]) -> impl Iterator<Item = usize> + '_ {
-    (0..end).filter(move |i| gaps == 0 || gone.get(i / 64).is_none_or(|bits| bits >> (i % 64) & 1 == 0))
+pub fn places(end: usize, gaps: &[u64]) -> impl Iterator<Item = usize> + '_ {
+    (0..end).filter(move |i| gaps.is_empty() || gaps[i / 64] >> (i % 64) & 1 == 0)
 }
 /// Moves the entries out. The memory from `start` on is no longer the caller's.
-pub unsafe fn together<T>(start: *mut T, size: usize, end: usize, gaps: usize, gone: Vector<u64>) -> Items<T> {
+pub unsafe fn together<T>(start: *mut T, size: usize, end: usize, gaps: &[u64]) -> Items<T> {
     let mut items: Vector<T> = Vector::default();
     (items.f_block.f_start, items.f_block.f_size) = (start_of(start), size);
 
-    for i in places(end, gaps, &gone) {
+    for i in places(end, gaps) {
         // SAFETY: the entry is there, and it stays or moves into a gap.
         unsafe { start.add(items.f_count).copy_from(start.add(i), 1) }
         items.f_count += 1;
@@ -1187,6 +1195,8 @@ pub fn ptr_null_mut<T>() -> *mut T { std::ptr::null_mut() }
 pub fn ptr_from_mut<T>(x: &mut T) -> *mut T { x }
 pub fn ptr_from_ref<T>(x: &T) -> *const T { x }
 pub fn ptr_as_const<T>(p: *mut T) -> *const T { p }
+/// A Table keeps its places, which are smaller, in a block of words.
+pub fn ptr_cast<T, U>(p: *mut T) -> *mut U { p.cast() }
 pub fn ptr_is_null<P: Pointer>(p: P) -> bool { p.at().is_null() }
 pub fn ptr_add<P: Pointer>(p: P, n: usize) -> P { p.add(n) }
 pub fn ptr_read<P: Pointer>(p: P) -> P::To { unsafe { p.at().read() } }

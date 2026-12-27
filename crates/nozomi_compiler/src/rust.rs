@@ -902,8 +902,9 @@ impl<'a> Printer<'a> {
         let (map, k, v) = (self.types[&of], self.ty_with(k, long), self.ty_with(v, long));
         // Its entries, and their memory.
         let entries = field(map, "entries");
-        let block = field(self.types[&entries], "block");
-        let (entries, block) = (self.names[&entries].clone(), self.names[&block].clone());
+        let [block, table] = ["block", "table"].map(|f| self.names[&field(self.types[&entries], f)].clone());
+        let words = self.names[&field(self.types[&field(self.types[&entries], "table")], "words")].clone();
+        let entries = self.names[&entries].clone();
         put!(
             self,
             "}}
@@ -911,25 +912,33 @@ impl{args} {name}{args} {{
     fn iter(&self) -> impl Iterator<Item = (&{k}, &{v})> {{
         let e = &self.f_entries;
         // SAFETY: these are the entries that are there, and `self` is borrowed as long.
-        nz::places(e.f_end, e.f_gaps, &e.f_gone).map(|i| unsafe {{ &*e.f_block.f_start.add(i) }}).map(|e| (&e.f_key, &e.f_value))
+        nz::places(e.f_end, e.gaps()).map(|i| unsafe {{ &*e.f_block.f_start.add(i) }}).map(|e| (&e.f_key, &e.f_value))
     }}
     fn iter_mut(&mut self) -> impl Iterator<Item = (&{k}, &mut {v})> {{
         let e = &self.f_entries;
         // SAFETY: as in `iter`, and each one is lent once.
-        nz::places(e.f_end, e.f_gaps, &e.f_gone).map(|i| unsafe {{ &mut *e.f_block.f_start.cast_mut().add(i) }}).map(|e| (&e.f_key, &mut e.f_value))
+        nz::places(e.f_end, e.gaps()).map(|i| unsafe {{ &mut *e.f_block.f_start.cast_mut().add(i) }}).map(|e| (&e.f_key, &mut e.f_value))
     }}
     fn into_iter(self) -> impl Iterator<Item = {item}> {{
         let e = std::mem::ManuallyDrop::new(self.f_entries);
-        let gone = unsafe {{ std::ptr::read(&e.f_gone) }};
-        // SAFETY: nothing else uses or drops what `e` has.
-        unsafe {{ nz::together(e.f_block.f_start.cast_mut(), e.f_block.f_size, e.f_end, e.f_gaps, gone) }}.map(|e| {owned})
+        // SAFETY: nothing else uses or drops what `e` has, and these two free all of it.
+        let _table = unsafe {{ std::ptr::read(&e.f_table) }};
+        unsafe {{ nz::together(e.f_block.f_start.cast_mut(), e.f_block.f_size, e.f_end, e.gaps()) }}.map(|e| {owned})
+    }}
+}}
+impl{args} {entries}{args} {{
+    fn gaps(&self) -> &[u64] {{
+        let words = &self.f_table.f_words;
+        // SAFETY: a table fills all of its words.
+        let words = unsafe {{ std::slice::from_raw_parts(words.f_start.as_ptr(), words.f_size) }};
+        nz::gaps(words, self.f_table.f_last_group)
     }}
 }}
 impl{args} Default for {name}{args} {{
     fn default() -> Self {{
         let f_block = {block} {{ f_start: std::ptr::dangling(), f_size: 0 }};
-        let f_entries = {entries} {{ f_block, f_end: 0, f_gaps: 0, f_gone: nz::vector([]) }};
-        {name} {{ f_seed: nz::entropy() as u64, f_entries: f_entries.into(), f_tags: nz::vector([]), f_places: nz::vector([]) }}
+        let f_table = {table} {{ f_words: {words} {{ f_start: std::ptr::NonNull::dangling(), f_size: 0 }}, f_seed: 0, f_last_group: 0 }};
+        {name} {{ f_entries: {entries} {{ f_block, f_end: 0, f_table }}.into() }}
     }}
 }}
 impl{args} nz::Show for {name}{args} {{

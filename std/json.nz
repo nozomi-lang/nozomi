@@ -198,6 +198,7 @@ impl Reader
       items.push (try self.item)
 
     try self.expect ']'
+    Intrinsics.fit &mut items
     Ok (.List items)
 
   /// A list in a list takes much less of the stack without `value` in between.
@@ -217,6 +218,7 @@ impl Reader
       break if !(self.eat ',')
 
     try self.expect '}'
+    Intrinsics.fit &mut fields
     Ok (.Object fields)
 
   /// Skips a word, if no other letter follows.

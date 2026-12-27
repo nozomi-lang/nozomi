@@ -1,25 +1,25 @@
 use Nozomi.Block
+use Nozomi.Core.Table
 
 /// The entries of a Map, in the order they were added. Taking one out leaves a
-/// gap, so the others stay where they are.
+/// gap, so the others stay where they are, and the table knows where the gaps are.
 struct Entries<T>
   block: Block<T>
   /// Where the next item goes.
   end: usize
-  gaps: usize
-  /// A bit for each place, set where there is a gap.
-  gone: Vector<u64>
-
-let bit (i: usize) : u64 = 1 << u64.from (i % 64)
+  /// `Table.none` in a Map with few entries, which has no gaps.
+  table: Table
 
 impl Entries<T>
-  let new () = Self { block: Block.new 0, end: 0, gaps: 0, gone: [] }
+  let new () = Self { block: Block.new 0, end: 0, table: Table.none }
 
+  let has_table &self = !self.table.is_none
+  // SAFETY: there is a table, here and in `is_gap`.
+  let gaps &self = if self.has_table then usize.truncate_from (unsafe self.table.gaps) else 0
   let len &self = self.end - self.gaps
   let is_full &self = self.end == self.block.len
 
-  let is_gap &self i =
-    self.gaps > 0 && i / 64 < self.gone.len && (self.gone[i / 64] && bit i) != 0
+  let is_gap &self (i: usize) = self.has_table && unsafe self.table.is_gap i
 
   /// The caller checks that there is room.
   unsafe let push &mut self item =
@@ -31,14 +31,12 @@ impl Entries<T>
   unsafe let at &self (i: usize) : &T = unsafe self.block.at i
   unsafe let at_mut &mut self (i: usize) : &mut T = unsafe self.block.at_mut i
 
+  /// The caller also checks that there is a table.
   unsafe let take &mut self i =
-    while self.gone.len <= i / 64
-      self.gone.push 0
-
-    self.gone[i / 64] += bit i
-    self.gaps += 1
     // SAFETY: from now on this place is a gap.
-    unsafe self.block.take i
+    unsafe
+      self.table.add_gap i
+      self.block.take i
 
   /// Takes out an item, and moves the ones after it into the gap. The caller
   /// checks that there are no other gaps.
@@ -52,7 +50,7 @@ impl Entries<T>
       item
 
   /// Moves the items together, into a block of another size that has room for
-  /// them.
+  /// them. If there were gaps, the caller makes a new table.
   let resize &mut self (size: usize) =
     if self.gaps > 0 then self.close_gaps
     if size != self.block.len then self.block.resize size
@@ -67,8 +65,6 @@ impl Entries<T>
         end += 1
 
     self.end = end
-    self.gaps = 0
-    self.gone = []
 
 impl<T: Clone> Clone for Entries<T>
   /// Every item keeps its place.
@@ -80,7 +76,7 @@ impl<T: Clone> Clone for Entries<T>
         // SAFETY: the item is there, and its place in the new block is free.
         unsafe block.write i (self.block.at i).clone
 
-    Self { block, end: self.end, gaps: self.gaps, gone: self.gone.clone }
+    Self { block, end: self.end, table: self.table.clone }
 
 impl Drop for Entries<T>
   let drop &mut self =

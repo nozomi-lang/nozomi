@@ -22,6 +22,9 @@ const FULL: usize = 256;
 /// How much to ask the system for at a time.
 const CHUNK: usize = 1 << 18;
 
+/// Up to this size, a block that gets smaller moves.
+const MOVES: usize = 1 << 12;
+
 /// From this size on, `realloc` looks at what was freed before.
 const HUGE: usize = 1 << 22;
 /// The largest block of `HUGE` or more that was ever freed.
@@ -193,11 +196,17 @@ unsafe impl GlobalAlloc for SmallBlocks {
     /// program that grows a large Vector many times would get new memory each
     /// time, which is slow and adds up. So when it has freed a block this large
     /// before, it asks for one like that, and copies.
+    ///
+    /// The system also makes a block smaller where it is. The end that this leaves is
+    /// often too small for anything else, so a smaller block moves, and the whole old
+    /// one is free again.
     unsafe fn realloc(&self, block: *mut u8, old: Layout, size: usize) -> *mut u8 {
         // SAFETY: the caller vouches for the size.
         let new = unsafe { Layout::from_size_align_unchecked(size, old.align()) };
         let is_ready = size >= HUGE && size <= LARGEST_FREED.load(Order::Relaxed);
-        if !is_small(old) && !is_small(new) && !is_ready { return unsafe { System.realloc(block, old, size) } }
+        let gets_smaller = size < old.size() && old.size() <= MOVES;
+        let moves = is_small(old) || is_small(new) || is_ready || gets_smaller;
+        if !moves { return unsafe { System.realloc(block, old, size) } }
         if is_small(old) && is_small(new) && size_of_block(old) == size_of_block(new) { return block }
 
         unsafe {
