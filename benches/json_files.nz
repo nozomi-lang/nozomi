@@ -42,7 +42,7 @@ let main path (rounds: u32) =
   let mut json = ""
 
   for _ in 0..rounds
-    value = try Json.parse text.clone
+    value = try Json.parse text
     json = value.to_text
 
   show value
