@@ -929,7 +929,7 @@ value is marked with `!`, which isn't part of its name.
 | `Block<T>` | Needs `use Nozomi.Block`. Raw memory that the library's own types are made of, mostly `unsafe` (`nozomi guide Block`). Prefer a Vector |
 | `List<T>` | Needs `use Nozomi.List`. A linked list: `from xs`, `len`, `is_empty`, `first`, `last`, `push_front x`!, `push_back x`!, `pop_front`!, `pop_back`!, `append list`!, and `cursor`! to change it in the middle (`nozomi guide List`). Prefer a Vector |
 | `Option<T>` | `is_some`, `is_none`, `unwrap`, `unwrap_or x`, `unwrap_or_else f`, `expect why`, `map f`, `and_then f`, `or other`, `ok_or error`, `take`! (leaves `None`) |
-| `Result<T, E>` | `is_ok`, `is_err`, `unwrap`, `unwrap_or x`, `expect why`, `map f`, `map_err f` |
+| `Result<T, E>` | `is_ok`, `is_err`, `unwrap`, `unwrap_or x`, `unwrap_or_else f` (`f` gets the error), `expect why`, `map f`, `and_then f`, `map_err f`, `or other`, `ok` (an Option) |
 | Whole numbers | `abs`, `pow n`, `min n`, `max n`, `u32.from x` (always fits), `u8.try_from x` (a Result), `u8.truncate_from x`, `u32.MAX`, `+%` wraps around |
 | Floats | `sqrt`, `abs`, `floor`, `ceil`, `round`, `min x`, `max x`, `total_cmp x`, `f64.from n`, `f64.PI`. They have no `Ord`: `xs.sort_with f64.total_cmp` |
 | `char` | `is_digit`, `is_alphabetic`, `is_alphanumeric`, `is_whitespace`, `is_uppercase`, `is_lowercase`, `to_digit`, `lower`, `upper` |

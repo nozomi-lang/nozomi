@@ -73,6 +73,7 @@ const STD_METHODS: &[(&str, &str)] = &[
     ("String", include_str!("../../../std/string.nz")),
     ("Map", include_str!("../../../std/map.nz")),
     ("Option", include_str!("../../../std/option.nz")),
+    ("Result", include_str!("../../../std/result.nz")),
 ];
 
 /// What the compiler itself has, written down as a module would be.

@@ -521,7 +521,7 @@ pub struct Closures {
 
 /// Does this function of the library call the one that it gets only once?
 pub fn is_called_once(std: &str) -> bool {
-    matches!(std, "option.map" | "option.unwrap_or_else" | "result.map" | "result.map_err")
+    matches!(std, "option.map" | "option.unwrap_or_else" | "result.map" | "result.map_err" | "result.unwrap_or_else")
 }
 
 /// `xs[2..5]`: a place inside `xs`, as `xs[2]` is.

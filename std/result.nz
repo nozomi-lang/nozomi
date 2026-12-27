@@ -1,0 +1,17 @@
+//! Methods on `Result` that need little more than `match`.
+
+impl Result<T, E>
+  let ok self =
+    match move self with
+      | Ok value -> Some value
+      | Err _ -> None
+
+  let and_then<U> self (then_do: T -> Result<U, E>) =
+    match move self with
+      | Ok value -> then_do value
+      | Err error -> Err error
+
+  let or<F> self (other: Result<T, F>) =
+    match move self with
+      | Ok value -> Ok value
+      | Err _ -> other

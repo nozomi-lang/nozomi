@@ -306,8 +306,9 @@ impl<'a> Lowerer<'a> {
                     }
                     "unwrap_or_else" => {
                         let r = self.own_as(recv, &base);
-                        let f = self.arg(&a(0), Some(&Ty::Fn(vec![], bx(t.clone()))));
-                        std("option.unwrap_or_else", vec![r, f], t)
+                        let given = if let Ty::Result(_, e) = &base { vec![(**e).clone()] } else { vec![] };
+                        let f = self.arg(&a(0), Some(&Ty::Fn(given, bx(t.clone()))));
+                        std(if is_option { "option.unwrap_or_else" } else { "result.unwrap_or_else" }, vec![r, f], t)
                     }
                     "map" | "map_err" => {
                         let r = self.own_as(recv, &base);

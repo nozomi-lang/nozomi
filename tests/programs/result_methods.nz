@@ -1,0 +1,67 @@
+enum Problem deriving Debug
+  | Missing String
+  | NotANumber String
+
+let setting name =
+  match name with
+    | "port" -> Ok "8080"
+    | "host" -> Ok "localhost"
+    | _ -> Err (.Missing name.clone)
+
+let number (text: &String) : Result<u32, Problem> = text.parse |> .map_err fun _ -> .NotANumber text.clone
+
+/// A value that can't be copied, for the moves.
+struct Ticket deriving Debug
+  seat: String
+
+let book (seat: String) : Result<Ticket, String> =
+  fail "no seat" if seat.is_empty
+  Ok Ticket { seat }
+
+let main () =
+  // `ok`: the value, without the reason.
+  print "#{number "7" |> .ok:?} #{number "x" |> .ok:?}"
+  print "#{["1", "b", "3"].filter_map (fun text -> (number text).ok) |> .sum}"
+
+  // `and_then`: the next step, if there was no error.
+  for name in ["port", "host", "colour"]
+    print "#{setting name |> .and_then (fun text -> number &text):?}"
+
+  // `or`: another result, which can have another kind of error.
+  let second: Result<u32, String> = Err "none at all"
+  print "#{number "5" |> .or second.clone:?} #{number "x" |> .or second:?} #{number "x" |> .or (number "6"):?}"
+
+  // `unwrap_or_else`: it gets the error, and only runs if there is one.
+  let mut wrong = Vector.new
+  for text in ["1", "two", "3", "four"]
+    let n = number text |> .unwrap_or_else fun problem ->
+      wrong.push "#{problem:?}"
+      0
+    print n
+  print (wrong.join ", ")
+
+  // A function that changes something around it.
+  let mut steps: u32 = 0
+  let last =
+    (number "2")
+      .and_then fun n ->
+        steps += 1
+        if n > 1 then Ok (n * 10) else Err (.Missing "more")
+      .and_then fun n ->
+        steps += 1
+        if n > 99 then Ok n else Err (.Missing "#{n}")
+      .and_then fun n ->
+        steps += 1
+        Ok (n + 1)
+  print "#{last:?} after #{steps}"
+
+  // Everything is moved, and nothing is copied.
+  let spare = Ticket { seat: "9Z" }
+  let mine = book "" |> .unwrap_or_else fun _ -> spare
+  let yours = book "1A" |> .or (book "2B") |> .and_then (fun ticket -> book "#{ticket.seat}!")
+  print "#{mine:?} #{yours:?} #{(book "").ok.is_none}"
+
+  // An error can hold a borrow.
+  let names = ["tea", "lamp"]
+  let found: Result<u32, &String> = Err &names[1]
+  print (found.unwrap_or_else fun name -> u32.try_from name.len |> .unwrap)

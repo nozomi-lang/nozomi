@@ -1143,6 +1143,7 @@ pub fn result_unwrap<T, E: Show>(x: Result<T, E>, at: &str) -> T {
 }
 pub fn result_expect<T, E>(x: Result<T, E>, m: &String, at: &str) -> T { x.unwrap_or_else(|_| trap(m, at)) }
 pub fn result_unwrap_or<T, E>(x: Result<T, E>, d: T) -> T { x.unwrap_or(d) }
+pub fn result_unwrap_or_else<T, E>(x: Result<T, E>, f: impl FnOnce(E) -> T) -> T { x.unwrap_or_else(f) }
 pub fn result_map<T, U, E>(x: Result<T, E>, f: impl FnOnce(T) -> U) -> Result<U, E> { x.map(f) }
 pub fn result_map_err<T, E, F>(x: Result<T, E>, f: impl FnOnce(E) -> F) -> Result<T, F> { x.map_err(f) }
 

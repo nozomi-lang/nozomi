@@ -116,7 +116,7 @@ fn functions(source: &str) -> Vec<FnDef> {
 fn every_method_in_nozomi_is_there() {
     let data = data();
 
-    for of in ["Vector", "String", "Map", "Option"] {
+    for of in ["Vector", "String", "Map", "Option", "Result"] {
         for f in functions(library_methods(of).unwrap()) {
             let item = named(items(type_(&data, of)), &f.name);
             assert!(!string(item, "doc").is_empty(), "{of}.{} has no doc", f.name);

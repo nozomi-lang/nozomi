@@ -923,6 +923,7 @@ pub(super) fn builtin_method(key: &str, name: &str) -> Option<&'static str> {
         ("Result", "unwrap") => "Result<T, E> -> T",
         ("Result", "expect") => "Result<T, E> -> String -> T",
         ("Result", "unwrap_or") => "Result<T, E> -> T -> T",
+        ("Result", "unwrap_or_else") => "Result<T, E> -> (E -> T) -> T",
         ("Result", "map") => "Result<T, E> -> (T -> U) -> Result<U, E>",
         ("Result", "map_err") => "Result<T, E> -> (E -> F) -> Result<T, F>",
         _ => return None,

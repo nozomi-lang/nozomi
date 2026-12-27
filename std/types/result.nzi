@@ -17,7 +17,15 @@ impl Result<T, E>
   val expect : self -> &String -> T
   /// The value, or this one if there is an error.
   val unwrap_or : self -> T -> T
+  /// The value, or what the function makes of the error.
+  val unwrap_or_else : self -> (E -> T) -> T
   /// What a function makes of the value. An error stays as it is.
   val map<U> : self -> (T -> U) -> Result<U, E>
+  /// What a function makes of the value. It can give an error too.
+  val and_then<U> : self -> (T -> Result<U, E>) -> Result<U, E>
   /// What a function makes of the error. A value stays as it is.
   val map_err<F> : self -> (E -> F) -> Result<T, F>
+  /// The Result itself if it has a value, or else the other one.
+  val or<F> : self -> Result<T, F> -> Result<T, F>
+  /// The value, if there is no error.
+  val ok : self -> T?

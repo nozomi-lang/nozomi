@@ -2404,6 +2404,7 @@ impl<'a> Interp<'a> {
             Value::Variant(var) if var.ty.is_some() => var.ty.clone(),
             // Methods the standard library adds.
             Value::Variant(var) if matches!(var.name.as_str(), "Some" | "None") => Some(self.builtin_type("Option")),
+            Value::Variant(var) if matches!(var.name.as_str(), "Ok" | "Err") => Some(self.builtin_type("Result")),
             Value::List(_) => Some(self.builtin_type("Vector")),
             Value::Map(_) => Some(self.builtin_type("Map")),
             Value::Str(_) => Some(self.builtin_type("String")),

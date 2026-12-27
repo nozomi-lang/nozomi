@@ -1,0 +1,14 @@
+Some 7 None
+4
+Ok 8080
+Err (NotANumber "localhost")
+Err (Missing "colour")
+Ok 5 Err "none at all" Ok 6
+1
+0
+3
+0
+NotANumber "two", NotANumber "four"
+Err (Missing "20") after 2
+Ticket { seat: "9Z" } Ok Ticket { seat: "1A!" } true
+4

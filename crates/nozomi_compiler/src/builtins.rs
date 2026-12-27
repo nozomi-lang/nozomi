@@ -762,6 +762,7 @@ const WITH_ARGS: &[&str] = &[
     "opt.map",
     "res.expect",
     "res.unwrap_or",
+    "res.unwrap_or_else",
     "res.map",
     "res.map_err",
     "range.contains",
@@ -1578,14 +1579,14 @@ pub fn call<'a>(
 
             a(0)
         }
-        "opt.unwrap_or_else" => {
+        "opt.unwrap_or_else" | "res.unwrap_or_else" => {
             let Value::Variant(v) = &r else { unreachable!() };
+            let inner = v.fields.borrow().first().cloned();
 
-            if v.name == "Some" {
-                return Ok(v.fields.borrow()[0].read());
+            match inner {
+                Some(value) if v.name != "Err" => Ok(value.read()),
+                error => it.apply(&a(0)?, vec![(None, error.unwrap_or(Value::Unit))], span),
             }
-
-            it.apply(&a(0)?, vec![(None, Value::Unit)], span)
         }
         "opt.map" | "res.map" | "res.map_err" => {
             let Value::Variant(v) = &r else { unreachable!() };
