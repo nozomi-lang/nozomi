@@ -3,7 +3,7 @@
 use Nozomi.Pool
 use Crate.Ray.Ray
 use Crate.Shape.Shape
-use Crate.Tree.{FAR, Hit, Node, Tree}
+use Crate.Tree.{Hit, Node, Tree}
 use Crate.Vec.Vec
 
 struct Wide
@@ -53,7 +53,7 @@ impl Eight
     Self { x: along .x, y: along .y, z: along .z }
 
 impl Boxes
-  /// How far it is to each box, or `FAR` where the ray misses it.
+  /// How far it is to each box, or `INFINITY` where the ray misses it.
   let distances &self (ray: &Lanes) : f32x8 =
     let along = fun (low: f32x8) (high: f32x8) (from: f32x8) (inverse: f32x8) ->
       let (one, other) = ((low - from) * inverse, (high - from) * inverse)
@@ -64,7 +64,7 @@ impl Boxes
     let (from_z, to_z) = along self.low.z self.high.z ray.from.z ray.inverse.z
     let from = from_x.max from_y |> .max from_z |> .max (f32x8.all 0.0)
     let to = to_x.min to_y |> .min to_z
-    from.greater to |> .choose (f32x8.all (f32.from FAR)) from
+    from.greater to |> .choose (f32x8.all f32.INFINITY) from
 
 impl Wide
   /// The boxes become a little larger, because `f32` is less exact. `camera` is where rays
@@ -97,7 +97,8 @@ impl Wide
 
     let number = self.boxes.len
     let around = Vec.new room room room
-    let (mut lows, mut highs) = (Vector.filled 8 (Vec.new FAR FAR FAR), Vector.filled 8 (Vec.new FAR FAR FAR))
+    let nowhere = Vec.new f64.INFINITY f64.INFINITY f64.INFINITY
+    let (mut lows, mut highs) = (Vector.filled 8 nowhere, Vector.filled 8 nowhere)
 
     for (i, part) in parts.enumerate
       lows[i] = tree.nodes[part].low.minus around
@@ -115,9 +116,9 @@ impl Wide
 
   /// The nearest shape that a ray hits.
   let hit &self (shapes: &Vector<Shape>) (ray: &Ray) : Hit? =
-    let mut best = Hit { distance: FAR, shape: 0 }
+    let mut best = Hit { distance: f64.INFINITY, shape: 0 }
     self.look 0 shapes ray (Lanes.new ray) (&mut best)
-    if best.distance < FAR then Some best else None
+    if best.distance < f64.INFINITY then Some best else None
 
   let look &self (node: usize) (shapes: &Vector<Shape>) (ray: &Ray) (lanes: &Lanes) (best: &mut Hit) =
     let mut distances = self.boxes[node].distances lanes
@@ -131,7 +132,7 @@ impl Wide
       while !(distances[usize.from place].ieee_eq nearest)
         place += 1
 
-      distances = (u32x8.load NUMBERS 0).equal (u32x8.all place) |> .choose (f32x8.all (f32.from FAR)) distances
+      distances = (u32x8.load NUMBERS 0).equal (u32x8.all place) |> .choose (f32x8.all f32.INFINITY) distances
 
       match self.inside[node * 8 + usize.from place] with
         | .Nothing -> return

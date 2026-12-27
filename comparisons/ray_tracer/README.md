@@ -60,8 +60,10 @@ most of all those with 14 threads.
   to round those in the same way. A sine may differ in the last digit, so only `train.nz` uses one.
 - **Nobody may round `a * b + c` once instead of twice.** Nozomi and Rust never do that by
   themselves. C++ needs `-ffp-contract=off`, and Go a `float64` around each product.
-- **Where two shapes meet, the first one counts**, and not the one that was found first. The boxes
-  in `f32` are a little larger than the real ones, so the tree in lanes finds the same shapes.
+- **Where two shapes meet, the first one counts**, and not the one that was found first. So the
+  tree in lanes finds the same shapes, in another order.
+- **A box is a little larger than what is in it.** Without that, rounding could lose a flat shape
+  that is just at the edge of its box, and most of all with the numbers of `f32`.
 
 Python isn't here, because it would be too slow: its test of a box alone, written by hand, would take
 about seven minutes for the large picture, with one thread.

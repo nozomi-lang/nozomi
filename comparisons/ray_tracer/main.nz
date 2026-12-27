@@ -52,8 +52,8 @@ let main
     let mut image = "P6\n#{width} #{height}\n255\n".bytes.clone
     let mut rays = 0
 
-    for row in rows
-      image.extend row.pixels.clone
+    for row in move rows
+      image.extend row.pixels
       rays += row.rays
 
     Io.write_bytes image

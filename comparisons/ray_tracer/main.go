@@ -26,9 +26,6 @@ const bounces = 12
 // Anything nearer is where the ray starts.
 const nearest = 0.000001
 
-// Farther than anything in a scene.
-const farthest = 1000000000.0
-
 type axis uint8
 
 const (
@@ -237,8 +234,11 @@ type loose struct {
 
 func newTree(shapes []shape) *tree {
 	all := make([]loose, len(shapes))
+	room := vec{nearest, nearest, nearest}
 	for i, one := range shapes {
+		// A little larger, or rounding can put a flat shape just outside of its box.
 		box := one.form.bounds()
+		box.low, box.high = box.low.minus(room), box.high.plus(room)
 		all[i] = loose{one, i, box, box.low.plus(box.high)}
 	}
 	t := &tree{}
@@ -289,7 +289,7 @@ func bestCut(shapes []loose) int {
 		costs[i] = float64(around.surface() * float64(count-i))
 	}
 
-	best, least := 1, farthest*farthest
+	best, least := 1, math.Inf(1)
 	around = shapes[0].box
 	for i := 1; i < count; i++ {
 		around = around.with(shapes[i-1].box)
@@ -303,9 +303,9 @@ func bestCut(shapes []loose) int {
 
 // The nearest shape that a ray hits.
 func (t *tree) hit(r *ray) (hit, bool) {
-	best := hit{farthest, 0}
+	best := hit{math.Inf(1), 0}
 	t.look(t.root, r, &best)
-	return best, best.distance < farthest
+	return best, !math.IsInf(best.distance, 1)
 }
 
 func (t *tree) look(at int, r *ray, best *hit) {

@@ -2,7 +2,7 @@
 //! that misses a box misses all that is in it.
 use Nozomi.Pool
 use Crate.Ray.Ray
-use Crate.Shape.Shape
+use Crate.Shape.{NEAR, Shape}
 use Crate.Vec.{Axis, Vec}
 
 struct Tree
@@ -21,9 +21,6 @@ enum Inside deriving Copy
   | Shapes usize usize
   /// The half with the lower numbers on the axis is the first.
   | Halves Id<Node> Id<Node> Axis
-
-/// Farther than anything in a scene.
-const FAR: f64 = 1000000000.0
 
 /// The nearest shape so far.
 struct Hit deriving Copy
@@ -50,9 +47,12 @@ struct Loose
 impl Tree
   let new (shapes: Vector<Shape>) =
     let mut loose: Vector<Loose> = []
+    let room = Vec.new NEAR NEAR NEAR
 
     for shape in move shapes
+      // A little larger, or rounding can put a flat shape just outside of its box.
       let (low, high) = shape.bounds
+      let (low, high) = (low.minus room, high.plus room)
       loose.push (Loose { shape, number: loose.len, low, high, middle: low.plus high })
 
     let mut nodes = Pool.new
@@ -62,9 +62,9 @@ impl Tree
 
   /// The nearest shape that a ray hits.
   let hit &self (ray: &Ray) : Hit? =
-    let mut best = Hit { distance: FAR, shape: 0 }
+    let mut best = Hit { distance: f64.INFINITY, shape: 0 }
     self.look self.root ray (&mut best)
-    if best.distance < FAR then Some best else None
+    if best.distance < f64.INFINITY then Some best else None
 
   let look &self (id: Id<Node>) (ray: &Ray) (best: &mut Hit) =
     let node = &self.nodes[id]
@@ -137,7 +137,7 @@ let best_cut (shapes: &Vector<Loose>) : usize =
     high = high.max shapes[i].high
     costs[i] = surface low high * f64.from (shapes.len - i)
 
-  let (mut best, mut least) = (1, FAR * FAR)
+  let (mut best, mut least) = (1, f64.INFINITY)
   low = shapes[0].low
   high = shapes[0].high
 

@@ -11,8 +11,6 @@ use std::thread;
 const BOUNCES: usize = 12;
 /// Anything nearer is where the ray starts.
 const NEAR: f64 = 0.000001;
-/// Farther than anything in a scene.
-const FAR: f64 = 1000000000.0;
 
 /// A place, a direction or a colour.
 #[derive(Clone, Copy)]
@@ -288,8 +286,11 @@ struct Loose {
 
 impl Tree {
     fn new(shapes: Vec<Shape>) -> Self {
+        let room = vec3(NEAR, NEAR, NEAR);
         let loose = shapes.into_iter().enumerate().map(|(number, shape)| {
+            // A little larger, or rounding can put a flat shape just outside of its box.
             let (low, high) = shape.bounds();
+            let (low, high) = (low - room, high + room);
             Loose { shape, number, low, high, middle: low + high }
         });
         let mut tree = Self { shapes: Vec::new(), nodes: Vec::new(), root: 0 };
@@ -329,9 +330,9 @@ impl Tree {
 
     /// The nearest shape that a ray hits.
     fn hit(&self, ray: &Ray) -> Option<Hit> {
-        let mut best = Hit { distance: FAR, shape: 0 };
+        let mut best = Hit { distance: f64::INFINITY, shape: 0 };
         self.look(self.root, ray, &mut best);
-        (best.distance < FAR).then_some(best)
+        (best.distance < f64::INFINITY).then_some(best)
     }
 
     fn look(&self, node: usize, ray: &Ray, best: &mut Hit) {
@@ -392,7 +393,7 @@ fn best_cut(shapes: &[Loose]) -> usize {
         costs[i] = surface(low, high) * (shapes.len() - i) as f64;
     }
 
-    let (mut best, mut least) = (1, FAR * FAR);
+    let (mut best, mut least) = (1, f64::INFINITY);
     (low, high) = (shapes[0].low, shapes[0].high);
 
     for i in 1..shapes.len() {
@@ -450,7 +451,7 @@ impl Eight {
 }
 
 impl Boxes {
-    /// How far it is to each box, or `FAR` where the ray misses it.
+    /// How far it is to each box, or `INFINITY` where the ray misses it.
     fn distances(&self, ray: &Lanes) -> [f32; 8] {
         let (mut from, mut to) = ([0.0_f32; 8], [f32::INFINITY; 8]);
 
@@ -467,7 +468,7 @@ impl Boxes {
             }
         }
 
-        std::array::from_fn(|i| if from[i] > to[i] { FAR as f32 } else { from[i] })
+        std::array::from_fn(|i| if from[i] > to[i] { f32::INFINITY } else { from[i] })
     }
 }
 
@@ -509,7 +510,8 @@ impl Wide {
 
         let number = self.boxes.len();
         let around = vec3(room, room, room);
-        let (mut lows, mut highs) = ([vec3(FAR, FAR, FAR); 8], [vec3(FAR, FAR, FAR); 8]);
+        let nowhere = vec3(f64::INFINITY, f64::INFINITY, f64::INFINITY);
+        let (mut lows, mut highs) = ([nowhere; 8], [nowhere; 8]);
 
         for (i, part) in parts.iter().enumerate() {
             lows[i] = tree.nodes[*part].low - around;
@@ -531,10 +533,10 @@ impl Wide {
 
     /// The nearest shape that a ray hits.
     fn hit(&self, shapes: &[Shape], ray: &Ray) -> Option<Hit> {
-        let mut best = Hit { distance: FAR, shape: 0 };
+        let mut best = Hit { distance: f64::INFINITY, shape: 0 };
         let lanes = Lanes { from: Eight::new(&[ray.from; 8]), inverse: Eight::new(&[ray.inverse; 8]) };
         self.look(0, shapes, ray, &lanes, &mut best);
-        (best.distance < FAR).then_some(best)
+        (best.distance < f64::INFINITY).then_some(best)
     }
 
     fn look(&self, node: usize, shapes: &[Shape], ray: &Ray, lanes: &Lanes, best: &mut Hit) {
@@ -542,14 +544,14 @@ impl Wide {
 
         loop {
             // The nearest box first. After that one it counts as far.
-            let nearest = distances.into_iter().fold(FAR as f32, f32::min);
+            let nearest = distances.into_iter().fold(f32::INFINITY, f32::min);
 
             if nearest as f64 >= best.distance {
                 return;
             }
 
             let Some(place) = distances.iter().position(|distance| *distance == nearest) else { return };
-            distances[place] = FAR as f32;
+            distances[place] = f32::INFINITY;
 
             match self.inside[node][place] {
                 InBox::Nothing => return,

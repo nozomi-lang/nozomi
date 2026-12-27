@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
-#include <iostream>
+#include <limits>
 #include <optional>
 #include <print>
 #include <sstream>
@@ -22,8 +22,7 @@
 constexpr int BOUNCES = 12;
 // Anything nearer is where the ray starts.
 constexpr double NEAR = 0.000001;
-// Farther than anything in a scene.
-constexpr double FAR = 1000000000.0;
+constexpr double INF = std::numeric_limits<double>::infinity();
 
 enum class Axis { X, Y, Z };
 
@@ -229,7 +228,7 @@ class Tree {
         }
 
         size_t best = 1;
-        double least = FAR * FAR;
+        double least = INF;
         box = loose[0].box;
 
         for (size_t i = 1; i < count; ++i) {
@@ -272,8 +271,11 @@ public:
 
     explicit Tree(const std::vector<Shape>& all) {
         std::vector<Loose> loose;
+        const Vec room{NEAR, NEAR, NEAR};
         for (const Shape& shape : all) {
-            const Box box = std::visit([](const auto& form) { return form.bounds(); }, shape.form);
+            // A little larger, or rounding can put a flat shape just outside of its box.
+            Box box = std::visit([](const auto& form) { return form.bounds(); }, shape.form);
+            box = {box.low - room, box.high + room};
             loose.push_back({shape, loose.size(), box, box.low + box.high});
         }
         root = grow(std::move(loose));
@@ -281,9 +283,9 @@ public:
 
     // The nearest shape that a ray hits.
     std::optional<Hit> hit(const Ray& ray) const {
-        Hit best{FAR, 0};
+        Hit best{INF, 0};
         look(root, ray, best);
-        return best.distance < FAR ? std::optional(best) : std::nullopt;
+        return best.distance < INF ? std::optional(best) : std::nullopt;
     }
 };
 

@@ -42,24 +42,28 @@ def write_scene():
     (WORK / "train.txt").write_bytes(subprocess.run([program], check=True, capture_output=True).stdout)
 
 
-def count_rays(command):
-    """What a program says after it has drawn, such as `17521250 rays`."""
-    done = subprocess.run(command, check=True, capture_output=True, text=True, errors="replace", cwd=WORK)
-    return int(done.stderr.split()[0])
+def command(program, size):
+    language, *options = program.split()
+    return [str(WORK / language), *options, *size, "train.txt"]
 
 
-def table(languages, *options):
+def check(size):
+    """Every program draws the same picture, also with lanes. How many rays did it follow?"""
+    programs = [*BUILD, "Nozomi --lanes", "Rust --lanes"]
+    drawn = [subprocess.run(command(one, size), check=True, capture_output=True, cwd=WORK) for one in programs]
+    for name, one in zip(programs, drawn):
+        assert (one.stdout, one.stderr) == (drawn[0].stdout, drawn[0].stderr), f"another picture: {name} {size}"
+    return int(drawn[0].stderr.split()[0])
+
+
+def table(languages, rays, option=""):
     print(racing.head(["", *languages, "against the fastest other"]))
 
     for name, size in RACES.items():
-        tools = {language: [str(WORK / language), *options, *size, "train.txt"] for language in languages}
-        rays = {language: count_rays(command) for language, command in tools.items()}
-        assert len(set(rays.values())) == 1, rays
-
-        # This also compares the pictures.
+        tools = {language: command(f"{language} {option}", size) for language in languages}
         times, _, _ = racing.race(tools, WORK, os.environ)
         medians = {language: statistics.median(times[language]) for language in languages}
-        cells = [f"{medians[one]:.0f} ms, {rays[one] / medians[one] / 1000:.1f}" for one in languages]
+        cells = [f"{medians[one]:.0f} ms, {rays[name] / medians[one] / 1000:.1f}" for one in languages]
         best = min((one for one in languages if one != "Nozomi"), key=medians.get)
         print(racing.line([name, *cells, f"{best}: {racing.verdict(times['Nozomi'], times[best])}"]), flush=True)
 
@@ -78,10 +82,11 @@ def main():
             subprocess.run([WORK / "Nozomi", "--lanes", "--samples", "1000", WORK / "train.txt"], check=True, stdout=file)
         return print(picture)
 
+    rays = {name: check(size) for name, size in RACES.items()}
     print("The time, and millions of rays in a second. All pictures are the same, byte by byte.\n")
-    table(list(BUILD))
+    table(list(BUILD), rays)
     print("\nWith eight boxes at once, in `f32x8` and in `[f32; 8]`:\n")
-    table(["Nozomi", "Rust"], "--lanes")
+    table(["Nozomi", "Rust"], rays, "--lanes")
 
     versions = [racing.version("rustc"), racing.version("c++"), racing.said("go", "version")]
     print(f"\n{racing.computer()}, load {os.getloadavg()[0]:.1f} at the end; {'; '.join(versions)}")
