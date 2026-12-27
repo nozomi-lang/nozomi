@@ -2947,6 +2947,28 @@ impl{args} nz::Show for {name}{args} {{
                 put!(self, ") {{ (items, x) => nz::items_any(items, |item| nz::lend(&item) == x) }}");
             }
             "index.inside" => self.expr(&xs[0]),
+            "sum.add_all" => {
+                put!(self, "nz::add_all(");
+                self.expr(&xs[0]);
+                put!(self, ", ");
+
+                if let Kind::Range(a, b, inclusive) = &xs[1].kind {
+                    put!(self, "nz::SumRange::new(");
+                    self.expr(a);
+                    put!(self, ", ");
+                    self.expr(b);
+                    put!(self, ", {inclusive})");
+                } else {
+                    self.method(&xs[1], ".0");
+                }
+
+                put!(self, ", ");
+                self.expr(&xs[2]);
+                put!(self, ", ");
+                self.expr(&xs[3]);
+                let at = self.at(&e.span);
+                put!(self, ", {at})");
+            }
             "items.count" if let Some((bytes, test)) = filtered_bytes(&xs[0]) => {
                 put!(self, "nz::items_count_bytes(");
                 self.method(bytes, ".iter()");

@@ -1264,6 +1264,122 @@ pub fn items_count_bytes<T: Copy>(items: std::slice::Iter<T>, mut test: impl FnM
     parts.map(|part| part.iter().map(|x| test(*x) as u8).sum::<u8>() as usize).sum()
 }
 pub fn items_sum<T: Num>(it: impl Iterator<Item = T>, at: &str) -> T { it.fold(T::zero(), |a, x| a.add(x, at)) }
+/// `sum += item(x)` for each of the items, for an `item` that only reads and never stops the
+/// program, see `ranges/sums.rs`. The size of what it gives is at most `most`.
+///
+/// It adds a block of items without checks, which a processor does many at a time, and looks at
+/// how large they are. When there was no room for that many of this size, a sum on the way may have
+/// been too large, so it adds the same ones again with checks.
+#[inline(always)]
+pub fn add_all<T: Addable, B: InBlocks>(mut sum: T, mut items: B, item: impl Fn(B::Item) -> T, most: T, at: &str) -> T {
+    if items.has_block() { (sum, items) = add_blocks(sum, items, &item, most, at) }
+
+    // For the few at the end, a block takes longer than what it saves.
+    let last = items.last();
+    for x in items.rest() { sum = sum.add(item(x), at) }
+    match last { Some(x) => sum.add(item(x), at), None => sum }
+}
+/// Not inlined, so that a loop with few items stays as fast as without blocks.
+#[inline(never)]
+fn add_blocks<T: Addable, B: InBlocks>(mut sum: T, mut items: B, item: &impl Fn(B::Item) -> T, most: T, at: &str) -> (T, B) {
+    let is_known = most <= T::SMALL;
+
+    while let Some(block) = items.block() {
+        let (mut whole, mut size) = (sum, if is_known { most } else { T::zero() });
+
+        for x in block.clone() {
+            let x = item(x);
+            whole = whole.wrap_add(x, at);
+            if !is_known { size = size.or(x.size()) }
+        }
+
+        let has_room = sum.has_room(size);
+
+        if has_room && !cfg!(debug_assertions) {
+            sum = whole;
+        } else {
+            for x in block { sum = sum.add(item(x), at) }
+            if has_room && sum != whole { trap("a bug in the compiler: this sum is wrong", at) }
+        }
+    }
+
+    (sum, items)
+}
+const BLOCK: usize = 256;
+pub trait Addable: Int {
+    /// A sum with room for a block of numbers of this size has room for each sum on the way.
+    const SMALL: Self;
+    /// At least as far from 0 as the number is, or one less for a negative one.
+    fn size(self) -> Self;
+    fn or(self, o: Self) -> Self;
+    fn has_room(self, size: Self) -> bool;
+}
+pub trait InBlocks {
+    type Item;
+    fn has_block(&self) -> bool;
+    /// The next `BLOCK` ones, if there are so many.
+    fn block(&mut self) -> Option<impl Iterator<Item = Self::Item> + Clone>;
+    /// The others, and one that comes after them.
+    fn rest(self) -> impl Iterator<Item = Self::Item>;
+    fn last(&self) -> Option<Self::Item>;
+}
+impl<'a, T> InBlocks for &'a [T] {
+    type Item = &'a T;
+    #[inline(always)]
+    fn has_block(&self) -> bool { self.len() >= BLOCK }
+    #[inline(always)]
+    fn block(&mut self) -> Option<impl Iterator<Item = &'a T> + Clone> {
+        let (block, rest) = self.split_at_checked(BLOCK)?;
+        *self = rest;
+        Some(block.iter())
+    }
+    #[inline(always)]
+    fn rest(self) -> impl Iterator<Item = &'a T> { self.iter() }
+    #[inline(always)]
+    fn last(&self) -> Option<&'a T> { None }
+}
+/// The numbers of a range. The last one may be the largest of its type, so no range ends after it.
+#[derive(Clone)]
+pub struct SumRange<T> { next: T, end: T, last: Option<T> }
+impl<T: Int> SumRange<T> {
+    #[inline(always)]
+    pub fn new(next: T, end: T, inclusive: bool) -> Self {
+        SumRange { next, end, last: if inclusive && next <= end { Some(end) } else { None } }
+    }
+}
+macro_rules! in_blocks { ($($t:ident)*) => { $(
+    impl Addable for $t {
+        const SMALL: $t = $t::MAX / (4 * BLOCK as $t);
+        #[inline(always)] fn size(self) -> $t { if $t::MIN == 0 { self } else { self ^ (self >> ($t::BITS - 1)) } }
+        #[inline(always)] fn or(self, o: $t) -> $t { self | o }
+        #[inline(always)]
+        fn has_room(self, size: $t) -> bool {
+            if size > <$t as Addable>::SMALL { return false }
+            let room = (size + 1) * BLOCK as $t;
+            self <= $t::MAX - room && ($t::MIN == 0 || self >= $t::MIN + room)
+        }
+    }
+)* } }
+in_blocks! { i32 i64 isize u32 u64 usize }
+macro_rules! numbers_in_blocks { ($($t:ident)*) => { $(
+    impl InBlocks for SumRange<$t> {
+        type Item = $t;
+        #[inline(always)]
+        fn has_block(&self) -> bool { self.clone().block().is_some() }
+        #[inline(always)]
+        fn block(&mut self) -> Option<impl Iterator<Item = $t> + Clone> {
+            let end = self.next.checked_add($t::try_from(BLOCK).ok()?).filter(|end| *end <= self.end)?;
+            let block = self.next..end;
+            self.next = end;
+            Some(block)
+        }
+        #[inline(always)]
+        fn rest(self) -> impl Iterator<Item = $t> { self.next..self.end }
+        #[inline(always)]
+        fn last(&self) -> Option<$t> { self.last }
+    }
+)* } }
+numbers_in_blocks! { i8 i16 i32 i64 isize u8 u16 u32 u64 usize }
 pub fn items_sum_fits<T: Num + Fits>(it: impl Iterator<Item = T>, at: &str) -> T { it.fold(T::zero(), |a, x| Fits::add(a, x, at)) }
 pub fn items_max<T: PartialOrd>(it: impl Iterator<Item = T>, at: &str) -> Option<T> {
     it.reduce(|a, x| if order(&x, &a, at).is_gt() { x } else { a })

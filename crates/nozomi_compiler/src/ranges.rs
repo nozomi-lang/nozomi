@@ -13,10 +13,12 @@
 //! A loop is read twice: first as if the names it changes could be anything,
 //! and then with what that leaves for the start of each round.
 //!
-//! On the way, `lengths.rs` finds the indices that are inside their Vector.
+//! On the way, `lengths.rs` finds the indices that are inside their Vector. `sums.rs` then finds
+//! the sums that still need a check, but not one after each item.
 
 mod chains;
 mod lengths;
+mod sums;
 
 use crate::ast::BinOp;
 use crate::check::INTS;
@@ -47,6 +49,7 @@ pub fn prove(program: &mut Program) {
         };
         p.value(&mut f.body, &mut State::default());
         chains::prove(&mut f.body, &p.names);
+        sums::find(&mut f.body, &p.names);
         program.reassigned.extend(p.names.reassigned);
     }
 }
