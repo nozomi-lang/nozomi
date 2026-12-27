@@ -236,14 +236,15 @@ impl Reader
   /// Reads the digits here and adds them to the ones before. It may wrap around
   /// after the 19th digit.
   let digits &mut self (before: u64) : u64 =
-    let mut all = before
+    let (mut all, mut at) = (before, self.at)
 
-    while self.at < self.bytes.len
-      let digit = self.bytes[self.at] -% 48
+    while at < self.bytes.len
+      let digit = self.bytes[at] -% 48
       break if digit > 9
       all = all *% 10 +% u64.from digit
-      self.at += 1
+      at += 1
 
+    self.at = at
     all
 
   /// A number with few digits is a whole number that a `f64` has exactly, divided
