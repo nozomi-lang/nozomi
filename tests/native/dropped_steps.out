@@ -56,6 +56,16 @@ make 4
 drop 4
 drop 2
 Some 2
+top_by
+make 1
+make 2
+drop 1
+make 3
+drop 3
+make 4
+drop 4
+drop 2
+[2]
 partition
 make 1
 make 2

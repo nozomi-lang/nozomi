@@ -109,14 +109,19 @@ impl Vector<T>
       // After every item that is at least as large, so ties keep their order.
       let mut place = best.len
 
-      while place > 0 && new > key best[place - 1]
+      while place > 0 && new > best[place - 1].0
         place -= 1
 
       if place < count then
-        best.insert place item
+        best.insert place (new, item)
         best.truncate count
 
-    best
+    let mut items = []
+
+    for (_, item) in move best
+      items.push item
+
+    items
 
 impl<T: Ord> Vector<T>
   let sorted self =

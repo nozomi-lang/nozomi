@@ -366,8 +366,8 @@ differences:
 - The steps of a chain are lazy: in `xs.map f |> .filter g |> .first`, each item goes
   through all steps before the next one starts, and no Vector is made in between, also
   not in `ys.extend (xs.map f)`. When the answer is known, no more items are asked for.
-  Only `sorted`, `top`, `top_by`, `group_by`, `tally`, `to_set` and `clone` collect all
-  items of the steps before them first, and so does `reversed` after a step. Right after
+  Only `sorted`, `top`, `group_by`, `tally`, `to_set` and `clone` collect all items of
+  the steps before them first, and so does `reversed` after a step. Right after
   a Vector or a range, as in `for i in (0..n).reversed`, it starts at the end. A name for
   a step, `let ys = xs.map f`, makes it a Vector.
 - A closure captures by borrow, and `move fun` takes what it uses.

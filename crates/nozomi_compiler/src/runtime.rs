@@ -1473,6 +1473,25 @@ fn best_by<T, K: Ord>(it: impl Iterator<Item = T>, mut key: impl Look<T, K>, bet
     let keyed = it.map(|x| (key.at(&x), x));
     keyed.reduce(|best, new| if new.0.cmp(&best.0) == better { new } else { best }).map(|best| best.1)
 }
+pub fn items_top_by<T, K: Ord>(it: impl Iterator<Item = T>, count: usize, key: impl FnMut(&T) -> K) -> Vector<T> { top_by(it, count, ByBorrow(key)) }
+pub fn items_top_by_copied<T: Copy, K: Ord>(it: impl Iterator<Item = T>, count: usize, key: impl FnMut(T) -> K) -> Vector<T> { top_by(it, count, ByCopy(key)) }
+/// As `top_by` in `std/vector.nz` does it.
+fn top_by<T, K: Ord>(it: impl Iterator<Item = T>, count: usize, mut key: impl Look<T, K>) -> Vector<T> {
+    let mut best: Vec<(K, T)> = Vec::new();
+    it.for_each(|x| {
+        let new = key.at(&x);
+
+        // Most items aren't among the best.
+        if best.len() >= count && best.last().is_none_or(|last| new <= last.0) {
+            return;
+        }
+
+        let place = best.iter().rposition(|old| new <= old.0).map_or(0, |at| at + 1);
+        best.insert(place, (new, x));
+        best.truncate(count);
+    });
+    best.into_iter().map(|(_, x)| x).collect()
+}
 pub fn items_max_with<T>(it: impl Iterator<Item = T>, mut order: impl FnMut(&T, &T) -> i32) -> Option<T> {
     it.reduce(|best, x| if order(&x, &best) > 0 { x } else { best })
 }

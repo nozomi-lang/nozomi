@@ -633,6 +633,12 @@ impl<'a> Lowerer<'a> {
                 };
                 std(name, vec![items, f], option(elem))
             }
+            "top_by" => {
+                let Ty::Fn(_, key) = self.arg_type(&a(1)).strip().clone() else { return self.no_std(name, span) };
+                let n = self.arg_as(&a(0), &usize_);
+                let f = self.arg(&a(1), Some(&Ty::Fn(vec![looked_at], key)));
+                std(if copy { "items.top_by_copied" } else { "items.top_by" }, vec![items, n, f], vector(elem))
+            }
             "max_with" | "min_with" => {
                 let f = self.arg(&a(0), Some(&Ty::Fn(vec![looked_at; 2], bx(Ty::Int("i32")))));
                 let name = match (name, copy) {

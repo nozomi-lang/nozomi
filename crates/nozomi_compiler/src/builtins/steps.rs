@@ -38,6 +38,7 @@ pub fn takes_steps(name: &str) -> bool {
             | "min"
             | "max_by"
             | "min_by"
+            | "top_by"
             | "max_with"
             | "min_with"
             | "first"
