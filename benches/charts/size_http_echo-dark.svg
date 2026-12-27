@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="160" viewBox="0 0 760 160" role="img">
+  <title>How big the program `http_echo` is: Nozomi 736 KB, Rust 457 KB, Go 3.4 MB, C++ 40 KB</title>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14">
+    <text x="0" y="15" fill="#F8FAFC" font-weight="600">Nozomi</text>
+    <path d="M140 0h111.6a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-111.6z" fill="#649FE3"/>
+    <text x="263.6" y="15" fill="#F8FAFC" font-weight="600">736 KB</text>
+    <text x="0" y="46" fill="#9FB0C6" font-size="12">own style</text>
+    <text x="0" y="71" fill="#9FB0C6">Rust</text>
+    <path d="M140 56h67.7a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-67.7z" fill="#5F708C"/>
+    <text x="219.7" y="71" fill="#9FB0C6">457 KB</text>
+    <text x="0" y="99" fill="#9FB0C6">Go</text>
+    <path d="M140 84h526.0a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-526.0z" fill="#5F708C"/>
+    <text x="678.0" y="99" fill="#9FB0C6">3.4 MB</text>
+    <text x="0" y="130" fill="#9FB0C6" font-size="12">unsafe</text>
+    <text x="0" y="155" fill="#9FB0C6">C++</text>
+    <path d="M140 140h2.3a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-2.3z" fill="#5F708C"/>
+    <text x="154.3" y="155" fill="#9FB0C6">40 KB</text>
+  </g>
+</svg>

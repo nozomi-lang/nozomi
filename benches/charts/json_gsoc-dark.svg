@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="104" viewBox="0 0 760 104" role="img">
+  <title>Read and write long texts (`gsoc-2018.json`): Nozomi 119.3 ms, Go 574.3 ms, Python 683.9 ms</title>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14">
+    <text x="0" y="15" fill="#F8FAFC" font-weight="600">Nozomi</text>
+    <path d="M140 0h88.5a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-88.5z" fill="#649FE3"/>
+    <text x="240.5" y="15" fill="#F8FAFC" font-weight="600">119.3 ms</text>
+    <text x="0" y="46" fill="#9FB0C6" font-size="12">same steps</text>
+    <text x="0" y="71" fill="#9FB0C6">Go</text>
+    <path d="M140 56h441.1a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-441.1z" fill="#5F708C"/>
+    <text x="593.1" y="71" fill="#9FB0C6">574.3 ms</text>
+    <text x="0" y="99" fill="#9FB0C6">Python</text>
+    <path d="M140 84h526.0a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-526.0z" fill="#5F708C"/>
+    <text x="678.0" y="99" fill="#9FB0C6">683.9 ms</text>
+  </g>
+</svg>

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="104" viewBox="0 0 760 104" role="img">
+  <title>Count the lines, words and bytes of a text of 41 MB: Nozomi 12.9 ms, wc of macOS 49.4 ms, GNU wc 63.6 ms</title>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14">
+    <text x="0" y="15" fill="#0F172A" font-weight="600">Nozomi</text>
+    <path d="M140 0h103.2a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-103.2z" fill="#2E5A94"/>
+    <text x="255.2" y="15" fill="#0F172A" font-weight="600">12.9 ms</text>
+    <text x="0" y="46" fill="#52617A" font-size="12">real tool</text>
+    <text x="0" y="71" fill="#52617A">wc of macOS</text>
+    <path d="M140 56h407.4a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-407.4z" fill="#8594A8"/>
+    <text x="559.4" y="71" fill="#52617A">49.4 ms</text>
+    <text x="0" y="99" fill="#52617A">GNU wc</text>
+    <path d="M140 84h526.0a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-526.0z" fill="#8594A8"/>
+    <text x="678.0" y="99" fill="#52617A">63.6 ms</text>
+  </g>
+</svg>

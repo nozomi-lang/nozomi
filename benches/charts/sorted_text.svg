@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="76" viewBox="0 0 760 76" role="img">
-  <title>Use a sorted map whose keys are texts: Nozomi 141.5 ms, Rust 137.4 ms</title>
+  <title>Use a sorted map whose keys are texts: Nozomi 136.9 ms, Rust 133.5 ms</title>
   <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14">
     <text x="0" y="15" fill="#0F172A" font-weight="600">Nozomi</text>
     <path d="M140 0h526.0a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-526.0z" fill="#2E5A94"/>
-    <text x="678.0" y="15" fill="#0F172A" font-weight="600">141.5 ms</text>
+    <text x="678.0" y="15" fill="#0F172A" font-weight="600">136.9 ms</text>
     <text x="0" y="46" fill="#52617A" font-size="12">same steps</text>
     <text x="0" y="71" fill="#52617A">Rust</text>
-    <path d="M140 56h510.6a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-510.6z" fill="#8594A8"/>
-    <text x="662.6" y="71" fill="#52617A">137.4 ms</text>
+    <path d="M140 56h512.8a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-512.8z" fill="#8594A8"/>
+    <text x="664.8" y="71" fill="#52617A">133.5 ms</text>
   </g>
 </svg>

@@ -1,15 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="104" viewBox="0 0 760 104" role="img">
-  <title>Find the slow requests in a file with JSON on each line: Nozomi 19.4 ms, Go 28.4 ms, Python 72.8 ms</title>
+  <title>Find the slow requests in a file with JSON on each line: Nozomi 13.2 ms, Go 27.2 ms, Python 70.3 ms</title>
   <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14">
     <text x="0" y="15" fill="#F8FAFC" font-weight="600">Nozomi</text>
-    <path d="M140 0h137.4a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-137.4z" fill="#649FE3"/>
-    <text x="289.4" y="15" fill="#F8FAFC" font-weight="600">19.4 ms</text>
+    <path d="M140 0h95.3a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-95.3z" fill="#649FE3"/>
+    <text x="247.3" y="15" fill="#F8FAFC" font-weight="600">13.2 ms</text>
     <text x="0" y="46" fill="#9FB0C6" font-size="12">own style</text>
     <text x="0" y="71" fill="#9FB0C6">Go</text>
-    <path d="M140 56h203.1a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-203.1z" fill="#5F708C"/>
-    <text x="355.1" y="71" fill="#9FB0C6">28.4 ms</text>
+    <path d="M140 56h200.7a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-200.7z" fill="#5F708C"/>
+    <text x="352.7" y="71" fill="#9FB0C6">27.2 ms</text>
     <text x="0" y="99" fill="#9FB0C6">Python</text>
     <path d="M140 84h526.0a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-526.0z" fill="#5F708C"/>
-    <text x="678.0" y="99" fill="#9FB0C6">72.8 ms</text>
+    <text x="678.0" y="99" fill="#9FB0C6">70.3 ms</text>
   </g>
 </svg>

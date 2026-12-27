@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="76" viewBox="0 0 760 76" role="img">
-  <title>Add and remove in the middle of a linked list: Nozomi 27.7 ms, C++ 35.2 ms</title>
+  <title>Add and remove in the middle of a linked list: Nozomi 26.0 ms, C++ 33.2 ms</title>
   <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14">
     <text x="0" y="15" fill="#0F172A" font-weight="600">Nozomi</text>
-    <path d="M140 0h412.7a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-412.7z" fill="#2E5A94"/>
-    <text x="564.7" y="15" fill="#0F172A" font-weight="600">27.7 ms</text>
+    <path d="M140 0h411.9a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-411.9z" fill="#2E5A94"/>
+    <text x="563.9" y="15" fill="#0F172A" font-weight="600">26.0 ms</text>
     <text x="0" y="46" fill="#52617A" font-size="12">unsafe</text>
     <text x="0" y="71" fill="#52617A">C++</text>
     <path d="M140 56h526.0a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-526.0z" fill="#8594A8"/>
-    <text x="678.0" y="71" fill="#52617A">35.2 ms</text>
+    <text x="678.0" y="71" fill="#52617A">33.2 ms</text>
   </g>
 </svg>

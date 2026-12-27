@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="188" viewBox="0 0 760 188" role="img">
+  <title>Write a million decimals, each as short as it can be: Nozomi 27.4 ms, Go 42.4 ms, Rust 45.7 ms, Python 524.6 ms, C++ 33.8 ms</title>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14">
+    <text x="0" y="15" fill="#F8FAFC" font-weight="600">Nozomi</text>
+    <path d="M140 0h23.7a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-23.7z" fill="#649FE3"/>
+    <text x="175.7" y="15" fill="#F8FAFC" font-weight="600">27.4 ms</text>
+    <text x="0" y="46" fill="#9FB0C6" font-size="12">same steps</text>
+    <text x="0" y="71" fill="#9FB0C6">Go</text>
+    <path d="M140 56h38.8a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-38.8z" fill="#5F708C"/>
+    <text x="190.8" y="71" fill="#9FB0C6">42.4 ms</text>
+    <text x="0" y="99" fill="#9FB0C6">Rust</text>
+    <path d="M140 84h42.2a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-42.2z" fill="#5F708C"/>
+    <text x="194.2" y="99" fill="#9FB0C6">45.7 ms</text>
+    <text x="0" y="127" fill="#9FB0C6">Python</text>
+    <path d="M140 112h526.0a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-526.0z" fill="#5F708C"/>
+    <text x="678.0" y="127" fill="#9FB0C6">524.6 ms</text>
+    <text x="0" y="158" fill="#9FB0C6" font-size="12">unsafe</text>
+    <text x="0" y="183" fill="#9FB0C6">C++</text>
+    <path d="M140 168h30.1a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-30.1z" fill="#5F708C"/>
+    <text x="182.1" y="183" fill="#9FB0C6">33.8 ms</text>
+  </g>
+</svg>

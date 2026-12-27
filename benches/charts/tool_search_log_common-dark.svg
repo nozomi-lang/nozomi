@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="104" viewBox="0 0 760 104" role="img">
+  <title>Find a common word in a log of 59 MB: `INFO`: Nozomi 35.6 ms, ripgrep 46.5 ms, grep of macOS 110.2 ms</title>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14">
+    <text x="0" y="15" fill="#F8FAFC" font-weight="600">Nozomi</text>
+    <path d="M140 0h167.2a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-167.2z" fill="#649FE3"/>
+    <text x="319.2" y="15" fill="#F8FAFC" font-weight="600">35.6 ms</text>
+    <text x="0" y="46" fill="#9FB0C6" font-size="12">real tool</text>
+    <text x="0" y="71" fill="#9FB0C6">ripgrep</text>
+    <path d="M140 56h220.0a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-220.0z" fill="#5F708C"/>
+    <text x="372.0" y="71" fill="#9FB0C6">46.5 ms</text>
+    <text x="0" y="99" fill="#9FB0C6">grep of macOS</text>
+    <path d="M140 84h526.0a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-526.0z" fill="#5F708C"/>
+    <text x="678.0" y="99" fill="#9FB0C6">110.2 ms</text>
+  </g>
+</svg>

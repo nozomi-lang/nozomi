@@ -2,7 +2,9 @@
 
 Nozomi 0.1.0 against Rust, C++, Go and Python, each with only what it comes with. The computer: Apple M4 Max with macOS 27.2.1.
 
-**Of 56 races, Nozomi wins 35 and loses 15. In 6 there is no clear difference.**
+**Of 75 races, Nozomi wins 51 and loses 11. In 13 there is no clear difference.**
+
+Those are about time. In 29 more, about the size of the finished program, Nozomi's is smaller in 1 and larger in 28. In 0 there is no clear difference.
 
 All programs of a race get the same input and print exactly the same. Each one ran at least 20 times, or 4 times if it needs more than two seconds, in turns with the others, and its time is the one in the middle. `2.00x (1.95 to 2.04)` means: Nozomi takes twice as long as the best rival, and we are 95% sure that the real number is between 1.95 and 2.04. If that could as well be 1, or is less than 3% away from it, there is no clear difference.
 
@@ -12,17 +14,17 @@ There are three kinds of race, and each has a row of its own:
 - **own style**: each program is written the way its own people write it.
 - **unsafe**: the rival is C++, where nothing checks for wrong memory or for numbers that got too large. Nozomi always checks.
 
-[How we measure](METHOD.md) says more, and [the result file](results/0.1.0/2026-12-26-2220.json) has every single time. This page is written from that file by `nozomi bench --page`.
+[How we measure](METHOD.md) says more, and [the result file](results/0.1.0/2026-12-27-0734.json) has every single time. This page is written from that file by `nozomi bench --page`.
 
 ## Search
 
 | Program | Race | Nozomi | Rust | C++ | Go | Python | Nozomi / best rival | Nozomi is |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [`find_long`](#find_long) | same steps | 15.6 ms | 36.6 ms | - | - | - | 0.42x (0.42 to 0.43) | 2.35x faster |
-| [`find_short`](#find_short) | same steps | 16.3 ms | 34.6 ms | - | - | - | 0.47x (0.46 to 0.48) | 2.12x faster |
-| [`log_search`](#log_search) | same steps | 8.54 ms | 9.03 ms | - | 10.2 ms | 53.9 ms | 0.95x (0.94 to 0.96) | 1.06x faster |
-| [`log_search`](#log_search) | unsafe | 8.54 ms | - | 10.2 ms | - | - | 0.84x (0.83 to 0.85) | 1.19x faster |
-| [`search`](#search) | same steps | 34.2 ms | 58.4 ms | - | - | - | 0.59x (0.58 to 0.59) | 1.71x faster |
+| [`find_long`](#find_long) | same steps | 15.3 ms | 35.7 ms | - | - | - | 0.43x (0.43 to 0.43) | 2.33x faster |
+| [`find_short`](#find_short) | same steps | 12.5 ms | 33.6 ms | - | - | - | 0.37x (0.36 to 0.38) | 2.68x faster |
+| [`log_search`](#log_search) | same steps | 4.45 ms | 8.42 ms | - | 9.76 ms | 51.5 ms | 0.53x (0.52 to 0.53) | 1.89x faster |
+| [`log_search`](#log_search) | unsafe | 4.45 ms | - | 9.54 ms | - | - | 0.47x (0.46 to 0.47) | 2.14x faster |
+| [`search`](#search) | same steps | 31.1 ms | 56.6 ms | - | - | - | 0.55x (0.54 to 0.56) | 1.82x faster |
 
 ### find_long
 
@@ -30,18 +32,18 @@ Find a text near the end of 4 MB.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/find_long-dark.svg">
-  <img src="charts/find_long.svg" width="640" alt="Find a text near the end of 4 MB: Nozomi 15.6 ms, Rust 36.6 ms">
+  <img src="charts/find_long.svg" width="640" alt="Find a text near the end of 4 MB: Nozomi 15.3 ms, Rust 35.7 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 15.6 ms | 15.8 ms | - | 6.3 MB | 584 KB |
-| Nozomi, the same program again | - | 15.6 ms | 16.3 ms | 1.00x (0.99 to 1.00) | 6.3 MB | 584 KB |
-| Nozomi, tuned for this processor | - | 15.7 ms | 15.8 ms | 0.99x (0.99 to 1.00) | 6.2 MB | 489 KB |
-| Rust (LTO) | same steps | 36.6 ms | 38.1 ms | 0.42x (0.42 to 0.43) | 6.1 MB | 409 KB |
-| Rust | same steps | 40.1 ms | 41.8 ms | 0.39x (0.38 to 0.39) | 6.2 MB | 471 KB |
+| Nozomi | - | 15.3 ms | 15.5 ms | - | 6.3 MB | 559 KB |
+| Nozomi, the same program again | - | 15.2 ms | 15.5 ms | 1.01x (1.00 to 1.02) | 6.3 MB | 559 KB |
+| Nozomi, tuned for this processor | - | 15.4 ms | 15.9 ms | 0.99x (0.99 to 1.01) | 6.2 MB | 486 KB |
+| Rust (LTO) | same steps | 35.7 ms | 36.3 ms | 0.43x (0.43 to 0.43) | 6.1 MB | 409 KB |
+| Rust | same steps | 39.7 ms | 41.0 ms | 0.39x (0.38 to 0.39) | 6.2 MB | 471 KB |
 
 </details>
 
@@ -51,18 +53,18 @@ Find a text in many short lines.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/find_short-dark.svg">
-  <img src="charts/find_short.svg" width="640" alt="Find a text in many short lines: Nozomi 16.3 ms, Rust 34.6 ms">
+  <img src="charts/find_short.svg" width="640" alt="Find a text in many short lines: Nozomi 12.5 ms, Rust 33.6 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 16.3 ms | 17.4 ms | - | 10.0 MB | 602 KB |
-| Nozomi, the same program again | - | 16.4 ms | 16.7 ms | 0.99x (0.98 to 1.02) | 10.0 MB | 602 KB |
-| Nozomi, tuned for this processor | - | 18.7 ms | 19.4 ms | 0.87x (0.86 to 0.89) | 9.9 MB | 490 KB |
-| Rust (LTO) | same steps | 34.6 ms | 35.1 ms | 0.47x (0.46 to 0.48) | 9.2 MB | 410 KB |
-| Rust | same steps | 35.4 ms | 36.8 ms | 0.46x (0.45 to 0.47) | 9.3 MB | 489 KB |
+| Nozomi | - | 12.5 ms | 13.5 ms | - | 9.9 MB | 559 KB |
+| Nozomi, the same program again | - | 12.3 ms | 12.9 ms | 1.02x (0.98 to 1.04) | 9.9 MB | 559 KB |
+| Nozomi, tuned for this processor | - | 11.6 ms | 12.4 ms | 1.08x (1.06 to 1.11) | 9.8 MB | 486 KB |
+| Rust (LTO) | same steps | 33.6 ms | 34.2 ms | 0.37x (0.36 to 0.38) | 9.2 MB | 410 KB |
+| Rust | same steps | 34.5 ms | 35.9 ms | 0.36x (0.36 to 0.37) | 9.3 MB | 489 KB |
 
 </details>
 
@@ -72,21 +74,21 @@ Find the errors in the log of a server. All read the whole file, go through its 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/log_search-dark.svg">
-  <img src="charts/log_search.svg" width="640" alt="Find the errors in the log of a server: Nozomi 8.54 ms, Rust 9.03 ms, Go 10.2 ms, Python 53.9 ms, C++ 10.2 ms">
+  <img src="charts/log_search.svg" width="640" alt="Find the errors in the log of a server: Nozomi 4.45 ms, Rust 8.42 ms, Go 9.76 ms, Python 51.5 ms, C++ 9.54 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 8.54 ms | 8.87 ms | - | 31.2 MB | 603 KB |
-| Nozomi, the same program again | - | 8.56 ms | 8.73 ms | 1.00x (0.99 to 1.01) | 31.2 MB | 603 KB |
-| Nozomi, tuned for this processor | - | 8.65 ms | 8.92 ms | 0.99x (0.98 to 1.00) | 31.2 MB | 506 KB |
-| Rust (LTO) | same steps | 9.03 ms | 9.28 ms | 0.95x (0.94 to 0.96) | 30.9 MB | 411 KB |
-| Rust | same steps | 9.30 ms | 9.53 ms | 0.92x (0.91 to 0.93) | 30.9 MB | 492 KB |
-| Go | same steps | 10.2 ms | 10.5 ms | 0.84x (0.83 to 0.85) | 63.3 MB | 2.2 MB |
-| Python | same steps | 53.9 ms | 56.3 ms | 0.16x (0.16 to 0.16) | 120.1 MB | - |
-| C++ | unsafe | 10.2 ms | 10.4 ms | 0.84x (0.83 to 0.85) | 30.8 MB | 37 KB |
+| Nozomi | - | 4.45 ms | 4.54 ms | - | 31.2 MB | 603 KB |
+| Nozomi, the same program again | - | 4.50 ms | 4.62 ms | 0.99x (0.97 to 1.00) | 31.2 MB | 603 KB |
+| Nozomi, tuned for this processor | - | 4.47 ms | 4.64 ms | 1.00x (0.98 to 1.01) | 31.1 MB | 506 KB |
+| Rust (LTO) | same steps | 8.42 ms | 8.56 ms | 0.53x (0.52 to 0.53) | 30.9 MB | 411 KB |
+| Rust | same steps | 8.65 ms | 8.76 ms | 0.51x (0.51 to 0.52) | 30.9 MB | 492 KB |
+| Go | same steps | 9.76 ms | 10.0 ms | 0.46x (0.45 to 0.46) | 63.4 MB | 2.2 MB |
+| Python | same steps | 51.5 ms | 53.2 ms | 0.09x (0.08 to 0.09) | 120.1 MB | - |
+| C++ | unsafe | 9.54 ms | 9.66 ms | 0.47x (0.46 to 0.47) | 30.8 MB | 37 KB |
 
 </details>
 
@@ -96,18 +98,1001 @@ Search, split and replace in a text of 4 MB.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/search-dark.svg">
-  <img src="charts/search.svg" width="640" alt="Search, split and replace in a text of 4 MB: Nozomi 34.2 ms, Rust 58.4 ms">
+  <img src="charts/search.svg" width="640" alt="Search, split and replace in a text of 4 MB: Nozomi 31.1 ms, Rust 56.6 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 34.2 ms | 35.5 ms | - | 11.2 MB | 601 KB |
-| Nozomi, the same program again | - | 34.1 ms | 34.9 ms | 1.00x (1.00 to 1.02) | 11.2 MB | 601 KB |
-| Nozomi, tuned for this processor | - | 35.5 ms | 36.5 ms | 0.96x (0.95 to 0.97) | 11.1 MB | 489 KB |
-| Rust (LTO) | same steps | 58.4 ms | 61.1 ms | 0.59x (0.58 to 0.59) | 87.5 MB | 410 KB |
-| Rust | same steps | 62.5 ms | 64.5 ms | 0.55x (0.54 to 0.55) | 87.6 MB | 488 KB |
+| Nozomi | - | 31.1 ms | 32.3 ms | - | 11.1 MB | 576 KB |
+| Nozomi, the same program again | - | 31.6 ms | 33.1 ms | 0.99x (0.96 to 1.01) | 11.1 MB | 576 KB |
+| Nozomi, tuned for this processor | - | 30.0 ms | 31.6 ms | 1.04x (1.01 to 1.06) | 11.1 MB | 486 KB |
+| Rust (LTO) | same steps | 56.6 ms | 59.0 ms | 0.55x (0.54 to 0.56) | 87.5 MB | 410 KB |
+| Rust | same steps | 60.7 ms | 63.6 ms | 0.51x (0.50 to 0.53) | 87.6 MB | 488 KB |
+
+</details>
+
+## Tools
+
+Tools written in Nozomi against the real ones for the same job: the one that everybody knows, and the fastest that we know. **These races aren't equal.** The real tools can do much more, and those in Nozomi have only some of their options. `sha256sum` uses instructions that the processor has for SHA-256, and in Nozomi it is written by hand. The search tool uses the crates `regex` and `memchr`, as `ripgrep` does. `find_files` only knows a part of a name and an ending, and `fd` knows patterns.
+
+All run with `LC_ALL=C`, so letters are bytes, and with one thread. A name with `_threads` at its end is the same race again for a tool that can use more, with as many threads as it takes by itself. Each tool has a row of its own, and these races don't count in the numbers at the top.
+
+**Against the fastest tool of each race, Nozomi wins 21 and loses 11. In 1 there is no clear difference.**
+
+| Race | Against | Nozomi | The tool | Nozomi / the tool | Nozomi is |
+| --- | --- | ---: | ---: | ---: | --- |
+| [`tool_checksum`](#tool_checksum) | GNU sha256sum | 102.9 ms | 16.2 ms | 6.37x (6.24 to 6.61) | 6.37x slower |
+| [`tool_checksum`](#tool_checksum) | sha256sum of macOS | 102.9 ms | 18.3 ms | 5.61x (5.54 to 5.78) | 5.61x slower |
+| [`tool_count_all`](#tool_count_all) | wc of macOS | 12.9 ms | 49.4 ms | 0.26x (0.26 to 0.26) | 3.84x faster |
+| [`tool_count_all`](#tool_count_all) | GNU wc | 12.9 ms | 63.6 ms | 0.20x (0.20 to 0.20) | 4.94x faster |
+| [`tool_count_lines`](#tool_count_lines) | GNU wc | 5.72 ms | 7.65 ms | 0.75x (0.74 to 0.77) | 1.34x faster |
+| [`tool_count_lines`](#tool_count_lines) | wc of macOS | 5.72 ms | 30.6 ms | 0.19x (0.19 to 0.19) | 5.35x faster |
+| [`tool_csv_columns`](#tool_csv_columns) | xan | 43.6 ms | 51.3 ms | 0.85x (0.85 to 0.85) | 1.18x faster |
+| [`tool_csv_columns`](#tool_csv_columns) | GNU cut | 43.6 ms | 106.0 ms | 0.41x (0.41 to 0.41) | 2.43x faster |
+| [`tool_csv_columns`](#tool_csv_columns) | cut of macOS | 43.6 ms | 368.7 ms | 0.12x (0.12 to 0.12) | 8.46x faster |
+| [`tool_csv_totals`](#tool_csv_totals) | xan | 56.0 ms | 140.8 ms | 0.40x (0.39 to 0.40) | 2.51x faster |
+| [`tool_csv_totals`](#tool_csv_totals) | GNU awk | 56.0 ms | 270.0 ms | 0.21x (0.21 to 0.21) | 4.82x faster |
+| [`tool_csv_totals`](#tool_csv_totals) | awk of macOS | 56.0 ms | 826.3 ms | 0.07x (0.07 to 0.07) | 14.75x faster |
+| [`tool_csv_totals_threads`](#tool_csv_totals_threads) | xan | 56.2 ms | 43.3 ms | 1.30x (1.21 to 1.37) | 1.30x slower |
+| [`tool_find_ending`](#tool_find_ending) | fd | 55.2 ms | 74.7 ms | 0.74x (0.73 to 0.74) | 1.35x faster |
+| [`tool_find_ending`](#tool_find_ending) | find of macOS | 55.2 ms | 132.4 ms | 0.42x (0.41 to 0.42) | 2.40x faster |
+| [`tool_find_ending_threads`](#tool_find_ending_threads) | fd | 48.6 ms | 51.7 ms | 0.94x (0.93 to 0.95) | 1.06x faster |
+| [`tool_find_name`](#tool_find_name) | fd | 54.9 ms | 62.8 ms | 0.87x (0.87 to 0.88) | 1.14x faster |
+| [`tool_find_name`](#tool_find_name) | find of macOS | 54.9 ms | 132.5 ms | 0.41x (0.40 to 0.42) | 2.41x faster |
+| [`tool_find_name_threads`](#tool_find_name_threads) | fd | 49.2 ms | 50.5 ms | 0.97x (0.96 to 0.99) | no clear difference |
+| [`tool_json_names`](#tool_json_names) | jaq | 95.0 ms | 299.7 ms | 0.32x (0.32 to 0.32) | 3.16x faster |
+| [`tool_json_names`](#tool_json_names) | jq of macOS | 95.0 ms | 371.5 ms | 0.26x (0.25 to 0.26) | 3.91x faster |
+| [`tool_json_objects`](#tool_json_objects) | jaq | 114.5 ms | 342.9 ms | 0.33x (0.33 to 0.34) | 2.99x faster |
+| [`tool_json_objects`](#tool_json_objects) | jq of macOS | 114.5 ms | 506.7 ms | 0.23x (0.22 to 0.23) | 4.42x faster |
+| [`tool_search_code_any`](#tool_search_code_any) | ripgrep | 53.6 ms | 55.8 ms | 0.96x (0.95 to 0.97) | 1.04x faster |
+| [`tool_search_code_any`](#tool_search_code_any) | grep of macOS | 53.6 ms | 1414.1 ms | 0.04x (0.04 to 0.04) | 26.39x faster |
+| [`tool_search_code_any_threads`](#tool_search_code_any_threads) | ripgrep | 69.2 ms | 62.2 ms | 1.11x (1.10 to 1.13) | 1.11x slower |
+| [`tool_search_code_common`](#tool_search_code_common) | ripgrep | 45.2 ms | 79.2 ms | 0.57x (0.57 to 0.57) | 1.75x faster |
+| [`tool_search_code_common`](#tool_search_code_common) | grep of macOS | 45.2 ms | 115.7 ms | 0.39x (0.39 to 0.39) | 2.56x faster |
+| [`tool_search_code_common_threads`](#tool_search_code_common_threads) | ripgrep | 70.5 ms | 94.1 ms | 0.75x (0.74 to 0.75) | 1.34x faster |
+| [`tool_search_code_ignore_case`](#tool_search_code_ignore_case) | ripgrep | 49.0 ms | 51.0 ms | 0.96x (0.95 to 0.97) | 1.04x faster |
+| [`tool_search_code_ignore_case`](#tool_search_code_ignore_case) | grep of macOS | 49.0 ms | 518.6 ms | 0.09x (0.09 to 0.10) | 10.59x faster |
+| [`tool_search_code_ignore_case_threads`](#tool_search_code_ignore_case_threads) | ripgrep | 69.7 ms | 62.9 ms | 1.11x (1.10 to 1.12) | 1.11x slower |
+| [`tool_search_code_pattern`](#tool_search_code_pattern) | ripgrep | 53.1 ms | 55.4 ms | 0.96x (0.95 to 0.97) | 1.04x faster |
+| [`tool_search_code_pattern`](#tool_search_code_pattern) | grep of macOS | 53.1 ms | 296.9 ms | 0.18x (0.18 to 0.18) | 5.59x faster |
+| [`tool_search_code_pattern_threads`](#tool_search_code_pattern_threads) | ripgrep | 69.0 ms | 62.6 ms | 1.10x (1.10 to 1.11) | 1.10x slower |
+| [`tool_search_code_rare`](#tool_search_code_rare) | ripgrep | 46.1 ms | 48.1 ms | 0.96x (0.95 to 0.97) | 1.04x faster |
+| [`tool_search_code_rare`](#tool_search_code_rare) | grep of macOS | 46.1 ms | 230.7 ms | 0.20x (0.20 to 0.20) | 5.01x faster |
+| [`tool_search_code_rare_threads`](#tool_search_code_rare_threads) | ripgrep | 70.0 ms | 63.1 ms | 1.11x (1.11 to 1.12) | 1.11x slower |
+| [`tool_search_log_any`](#tool_search_log_any) | ripgrep | 92.3 ms | 89.5 ms | 1.03x (1.03 to 1.04) | 1.03x slower |
+| [`tool_search_log_any`](#tool_search_log_any) | grep of macOS | 92.3 ms | 2012.0 ms | 0.05x (0.04 to 0.05) | 21.80x faster |
+| [`tool_search_log_common`](#tool_search_log_common) | ripgrep | 35.6 ms | 46.5 ms | 0.76x (0.76 to 0.77) | 1.31x faster |
+| [`tool_search_log_common`](#tool_search_log_common) | grep of macOS | 35.6 ms | 110.2 ms | 0.32x (0.32 to 0.33) | 3.09x faster |
+| [`tool_search_log_ignore_case`](#tool_search_log_ignore_case) | ripgrep | 12.5 ms | 11.9 ms | 1.05x (1.02 to 1.07) | 1.05x slower |
+| [`tool_search_log_ignore_case`](#tool_search_log_ignore_case) | grep of macOS | 12.5 ms | 680.6 ms | 0.02x (0.02 to 0.02) | 54.41x faster |
+| [`tool_search_log_pattern`](#tool_search_log_pattern) | ripgrep | 9.51 ms | 9.09 ms | 1.05x (1.04 to 1.06) | 1.05x slower |
+| [`tool_search_log_pattern`](#tool_search_log_pattern) | grep of macOS | 9.51 ms | 111.3 ms | 0.09x (0.08 to 0.09) | 11.71x faster |
+| [`tool_search_log_rare`](#tool_search_log_rare) | ripgrep | 7.93 ms | 7.61 ms | 1.04x (1.04 to 1.06) | 1.04x slower |
+| [`tool_search_log_rare`](#tool_search_log_rare) | grep of macOS | 7.93 ms | 165.8 ms | 0.05x (0.05 to 0.05) | 20.92x faster |
+| [`tool_sort_in_order`](#tool_sort_in_order) | GNU sort | 19.8 ms | 37.3 ms | 0.53x (0.53 to 0.53) | 1.88x faster |
+| [`tool_sort_in_order`](#tool_sort_in_order) | sort of macOS | 19.8 ms | 61.7 ms | 0.32x (0.32 to 0.32) | 3.11x faster |
+| [`tool_sort_in_order_threads`](#tool_sort_in_order_threads) | GNU sort | 19.8 ms | 29.0 ms | 0.68x (0.68 to 0.69) | 1.46x faster |
+| [`tool_sort_in_order_threads`](#tool_sort_in_order_threads) | sort of macOS | 19.8 ms | 62.0 ms | 0.32x (0.32 to 0.32) | 3.13x faster |
+| [`tool_sort_numbers`](#tool_sort_numbers) | GNU sort | 336.8 ms | 731.0 ms | 0.46x (0.46 to 0.46) | 2.17x faster |
+| [`tool_sort_numbers`](#tool_sort_numbers) | sort of macOS | 336.8 ms | 1096.6 ms | 0.31x (0.31 to 0.31) | 3.26x faster |
+| [`tool_sort_numbers_threads`](#tool_sort_numbers_threads) | GNU sort | 338.1 ms | 208.7 ms | 1.62x (1.59 to 1.64) | 1.62x slower |
+| [`tool_sort_numbers_threads`](#tool_sort_numbers_threads) | sort of macOS | 338.1 ms | 1100.0 ms | 0.31x (0.31 to 0.31) | 3.25x faster |
+| [`tool_sort_text`](#tool_sort_text) | sort of macOS | 85.6 ms | 183.2 ms | 0.47x (0.47 to 0.47) | 2.14x faster |
+| [`tool_sort_text`](#tool_sort_text) | GNU sort | 85.6 ms | 224.7 ms | 0.38x (0.38 to 0.40) | 2.63x faster |
+| [`tool_sort_text_threads`](#tool_sort_text_threads) | GNU sort | 86.0 ms | 89.5 ms | 0.96x (0.96 to 0.96) | 1.04x faster |
+| [`tool_sort_text_threads`](#tool_sort_text_threads) | sort of macOS | 86.0 ms | 184.0 ms | 0.47x (0.46 to 0.47) | 2.14x faster |
+
+### tool_checksum
+
+Work out the SHA-256 of a file of 41 MB.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_checksum-dark.svg">
+  <img src="charts/tool_checksum.svg" width="640" alt="Work out the SHA-256 of a file of 41 MB: Nozomi 102.9 ms, GNU sha256sum 16.2 ms, sha256sum of macOS 18.3 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [sum](../comparisons/tools/sum.nz), with 61 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `sum text.txt` | - |
+| sha256sum of macOS | `sha256sum text.txt` | sha256sum (Darwin) 1.0 |
+| GNU sha256sum | `gsha256sum text.txt` | sha256sum (GNU coreutils) 9.13 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 102.9 ms | 114.3 ms | - | 42.8 MB | 603 KB |
+| Nozomi, the same program again | - | 102.0 ms | 119.1 ms | 1.01x (0.99 to 1.04) | 42.8 MB | 603 KB |
+| GNU sha256sum | real tool | 16.2 ms | 16.5 ms | 6.37x (6.24 to 6.61) | 2.2 MB | - |
+| sha256sum of macOS | real tool | 18.3 ms | 18.5 ms | 5.61x (5.54 to 5.78) | 1.8 MB | - |
+
+</details>
+
+### tool_count_all
+
+Count the lines, words and bytes of a text of 41 MB. GNU's `wc` puts other spaces between the numbers, so they don't count.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_count_all-dark.svg">
+  <img src="charts/tool_count_all.svg" width="640" alt="Count the lines, words and bytes of a text of 41 MB: Nozomi 12.9 ms, wc of macOS 49.4 ms, GNU wc 63.6 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [count](../comparisons/tools/count.nz), with 17 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `count text.txt` | - |
+| wc of macOS | `wc text.txt` | it doesn't say |
+| GNU wc | `gwc text.txt` | wc (GNU coreutils) 9.13 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 12.9 ms | 13.5 ms | - | 42.7 MB | 603 KB |
+| Nozomi, the same program again | - | 12.8 ms | 12.9 ms | 1.01x (1.00 to 1.02) | 42.7 MB | 603 KB |
+| wc of macOS | real tool | 49.4 ms | 50.1 ms | 0.26x (0.26 to 0.26) | 2.3 MB | - |
+| GNU wc | real tool | 63.6 ms | 65.7 ms | 0.20x (0.20 to 0.20) | 2.1 MB | - |
+
+</details>
+
+### tool_count_lines
+
+Count the lines of a log of 42 MB. GNU's `wc` puts other spaces between the numbers, so they don't count.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_count_lines-dark.svg">
+  <img src="charts/tool_count_lines.svg" width="640" alt="Count the lines of a log of 42 MB: Nozomi 5.72 ms, GNU wc 7.65 ms, wc of macOS 30.6 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [count](../comparisons/tools/count.nz), with 17 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `count --lines server.log` | - |
+| wc of macOS | `wc -l server.log` | it doesn't say |
+| GNU wc | `gwc -l server.log` | wc (GNU coreutils) 9.13 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 5.72 ms | 6.07 ms | - | 43.7 MB | 603 KB |
+| Nozomi, the same program again | - | 5.61 ms | 5.75 ms | 1.02x (1.01 to 1.03) | 43.7 MB | 603 KB |
+| GNU wc | real tool | 7.65 ms | 7.83 ms | 0.75x (0.74 to 0.77) | 2.1 MB | - |
+| wc of macOS | real tool | 30.6 ms | 30.8 ms | 0.19x (0.19 to 0.19) | 2.3 MB | - |
+
+</details>
+
+### tool_csv_columns
+
+Print two columns of a CSV file with 1.1 million lines. `xan` knows quotes in CSV. `cut` and `columns` don't.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_csv_columns-dark.svg">
+  <img src="charts/tool_csv_columns.svg" width="640" alt="Print two columns of a CSV file with 1.1 million lines: Nozomi 43.6 ms, xan 51.3 ms, GNU cut 106.0 ms, cut of macOS 368.7 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [columns](../comparisons/tools/columns.nz), with 40 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `columns 2,5 orders.csv` | - |
+| cut of macOS | `cut -d, -f2,5 orders.csv` | it doesn't say |
+| GNU cut | `gcut -d, -f2,5 orders.csv` | cut (GNU coreutils) 9.13 |
+| xan | `xan select region,price orders.csv` | 0.61.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 43.6 ms | 44.0 ms | - | 2.6 MB | 683 KB |
+| Nozomi, the same program again | - | 43.7 ms | 44.2 ms | 1.00x (0.99 to 1.00) | 2.7 MB | 683 KB |
+| xan | real tool | 51.3 ms | 51.7 ms | 0.85x (0.85 to 0.85) | 12.2 MB | - |
+| GNU cut | real tool | 106.0 ms | 107.6 ms | 0.41x (0.41 to 0.41) | 2.2 MB | - |
+| cut of macOS | real tool | 368.7 ms | 382.7 ms | 0.12x (0.12 to 0.12) | 1.2 MB | - |
+
+</details>
+
+### tool_csv_totals
+
+Add up a column of a CSV file with 1.1 million lines, for each of 200 names. `xan` gives the names in another order and calls the column something else, so that doesn't count. `awk` and `columns` don't know quotes in CSV.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_csv_totals-dark.svg">
+  <img src="charts/tool_csv_totals.svg" width="640" alt="Add up a column of a CSV file with 1.1 million lines, for each of 200 names: Nozomi 56.0 ms, xan 140.8 ms, GNU awk 270.0 ms, awk of macOS 826.3 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [columns](../comparisons/tools/columns.nz), with 40 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `columns --total 5 2 orders.csv` | - |
+| awk of macOS | `awk -F, '!($2 in total) { names[++n] = $2 } { total[$2] += $5 } END { for (i = 1; i <= n; i++) printf "%s,%.2f\n", names[i], total[names[i]] }' orders.csv` | awk version 20200816 |
+| GNU awk | `gawk -F, '!($2 in total) { names[++n] = $2 } { total[$2] += $5 } END { for (i = 1; i <= n; i++) printf "%s,%.2f\n", names[i], total[names[i]] }' orders.csv` | GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0) |
+| xan | `xan groupby region 'sum(price)' orders.csv` | 0.61.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 56.0 ms | 56.5 ms | - | 2.4 MB | 683 KB |
+| Nozomi, the same program again | - | 56.0 ms | 56.8 ms | 1.00x (0.99 to 1.01) | 2.4 MB | 683 KB |
+| xan | real tool | 140.8 ms | 142.6 ms | 0.40x (0.39 to 0.40) | 13.1 MB | - |
+| GNU awk | real tool | 270.0 ms | 276.7 ms | 0.21x (0.21 to 0.21) | 7.4 MB | - |
+| awk of macOS | real tool | 826.3 ms | 863.3 ms | 0.07x (0.07 to 0.07) | 1.4 MB | - |
+
+</details>
+
+### tool_csv_totals_threads
+
+Add up a column of a CSV file with 1.1 million lines, for each of 200 names. The program in Nozomi has only one thread here too.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_csv_totals_threads-dark.svg">
+  <img src="charts/tool_csv_totals_threads.svg" width="640" alt="Add up a column of a CSV file with 1.1 million lines, for each of 200 names: Nozomi 56.2 ms, xan 43.3 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [columns](../comparisons/tools/columns.nz), with 40 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `columns --total 5 2 orders.csv` | - |
+| xan | `xan groupby --parallel region 'sum(price)' orders.csv` | 0.61.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 56.2 ms | 56.7 ms | - | 2.4 MB | 683 KB |
+| Nozomi, the same program again | - | 56.1 ms | 57.4 ms | 1.00x (0.99 to 1.01) | 2.4 MB | 683 KB |
+| xan | real tool | 43.3 ms | 51.9 ms | 1.30x (1.21 to 1.37) | 16.2 MB | - |
+
+</details>
+
+### tool_find_ending
+
+Find some of 50,000 files by the ending. Each tool finds the files in another order, so the lines are sorted before they are compared.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_find_ending-dark.svg">
+  <img src="charts/tool_find_ending.svg" width="640" alt="Find some of 50,000 files by the ending: Nozomi 55.2 ms, fd 74.7 ms, find of macOS 132.4 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [find_files](../comparisons/find_files/main.nz), with 26 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `find_files '' tree --extension rs --threads 1` | - |
+| find of macOS | `find tree -name '.?*' -prune -o -type f -name '*.rs' -print` | it doesn't say |
+| fd | `fd --no-ignore --case-sensitive --fixed-strings --type file --threads 1 --extension rs '' tree` | fd 10.5.2 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 55.2 ms | 55.8 ms | - | 4.0 MB | 699 KB |
+| Nozomi, the same program again | - | 54.8 ms | 56.0 ms | 1.01x (1.00 to 1.02) | 4.1 MB | 699 KB |
+| fd | real tool | 74.7 ms | 75.3 ms | 0.74x (0.73 to 0.74) | 8.7 MB | - |
+| find of macOS | real tool | 132.4 ms | 143.5 ms | 0.42x (0.41 to 0.42) | 1.3 MB | - |
+
+</details>
+
+### tool_find_ending_threads
+
+Find some of 50,000 files by the ending. Each tool finds the files in another order, so the lines are sorted before they are compared.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_find_ending_threads-dark.svg">
+  <img src="charts/tool_find_ending_threads.svg" width="640" alt="Find some of 50,000 files by the ending: Nozomi 48.6 ms, fd 51.7 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [find_files](../comparisons/find_files/main.nz), with 26 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `find_files '' tree --extension rs` | - |
+| fd | `fd --no-ignore --case-sensitive --fixed-strings --type file --extension rs '' tree` | fd 10.5.2 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 48.6 ms | 50.4 ms | - | 5.4 MB | 699 KB |
+| Nozomi, the same program again | - | 49.1 ms | 50.2 ms | 0.99x (0.98 to 1.00) | 5.6 MB | 699 KB |
+| fd | real tool | 51.7 ms | 53.9 ms | 0.94x (0.93 to 0.95) | 11.0 MB | - |
+
+</details>
+
+### tool_find_name
+
+Find some of 50,000 files by a part of the name. Each tool finds the files in another order, so the lines are sorted before they are compared.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_find_name-dark.svg">
+  <img src="charts/tool_find_name.svg" width="640" alt="Find some of 50,000 files by a part of the name: Nozomi 54.9 ms, fd 62.8 ms, find of macOS 132.5 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [find_files](../comparisons/find_files/main.nz), with 26 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `find_files invoice tree --threads 1` | - |
+| find of macOS | `find tree -name '.?*' -prune -o -type f -name '*invoice*' -print` | it doesn't say |
+| fd | `fd --no-ignore --case-sensitive --fixed-strings --type file --threads 1 invoice tree` | fd 10.5.2 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 54.9 ms | 55.4 ms | - | 3.0 MB | 699 KB |
+| Nozomi, the same program again | - | 54.4 ms | 55.9 ms | 1.01x (1.00 to 1.02) | 3.0 MB | 699 KB |
+| fd | real tool | 62.8 ms | 63.1 ms | 0.87x (0.87 to 0.88) | 8.1 MB | - |
+| find of macOS | real tool | 132.5 ms | 142.7 ms | 0.41x (0.40 to 0.42) | 1.3 MB | - |
+
+</details>
+
+### tool_find_name_threads
+
+Find some of 50,000 files by a part of the name. Each tool finds the files in another order, so the lines are sorted before they are compared.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_find_name_threads-dark.svg">
+  <img src="charts/tool_find_name_threads.svg" width="640" alt="Find some of 50,000 files by a part of the name: Nozomi 49.2 ms, fd 50.5 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [find_files](../comparisons/find_files/main.nz), with 26 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `find_files invoice tree` | - |
+| fd | `fd --no-ignore --case-sensitive --fixed-strings --type file invoice tree` | fd 10.5.2 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 49.2 ms | 50.7 ms | - | 4.0 MB | 699 KB |
+| Nozomi, the same program again | - | 48.8 ms | 50.1 ms | 1.01x (1.00 to 1.02) | 3.9 MB | 699 KB |
+| fd | real tool | 50.5 ms | 52.9 ms | 0.97x (0.96 to 0.99) | 9.8 MB | - |
+
+</details>
+
+### tool_json_names
+
+Print the name of each of 250,000 things in a JSON file.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_json_names-dark.svg">
+  <img src="charts/tool_json_names.svg" width="640" alt="Print the name of each of 250,000 things in a JSON file: Nozomi 95.0 ms, jaq 299.7 ms, jq of macOS 371.5 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [pick](../comparisons/tools/pick.nz), with 65 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `pick --raw '.items[].name' orders.json` | - |
+| jq of macOS | `jq -r '.items[].name' orders.json` | jq-1.7.1-apple |
+| jaq | `jaq -r '.items[].name' orders.json` | jaq 3.2.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 95.0 ms | 95.5 ms | - | 230.7 MB | 723 KB |
+| Nozomi, the same program again | - | 95.1 ms | 95.9 ms | 1.00x (1.00 to 1.00) | 230.7 MB | 723 KB |
+| jaq | real tool | 299.7 ms | 301.9 ms | 0.32x (0.32 to 0.32) | 452.2 MB | - |
+| jq of macOS | real tool | 371.5 ms | 374.6 ms | 0.26x (0.25 to 0.26) | 440.7 MB | - |
+
+</details>
+
+### tool_json_objects
+
+Print an object from each of 250,000 things in a JSON file.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_json_objects-dark.svg">
+  <img src="charts/tool_json_objects.svg" width="640" alt="Print an object from each of 250,000 things in a JSON file: Nozomi 114.5 ms, jaq 342.9 ms, jq of macOS 506.7 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [pick](../comparisons/tools/pick.nz), with 65 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `pick '.items[].stock' orders.json` | - |
+| jq of macOS | `jq '.items[].stock' orders.json` | jq-1.7.1-apple |
+| jaq | `jaq '.items[].stock' orders.json` | jaq 3.2.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 114.5 ms | 116.9 ms | - | 230.8 MB | 723 KB |
+| Nozomi, the same program again | - | 114.3 ms | 115.0 ms | 1.00x (1.00 to 1.01) | 230.8 MB | 723 KB |
+| jaq | real tool | 342.9 ms | 346.6 ms | 0.33x (0.33 to 0.34) | 452.2 MB | - |
+| jq of macOS | real tool | 506.7 ms | 520.7 ms | 0.23x (0.22 to 0.23) | 448.0 MB | - |
+
+</details>
+
+### tool_search_code_any
+
+Find a pattern without a fixed part in 3,000 files of code: `[a-z]+_[a-z]+[(][0-9]+[)]`. Each tool finds the files in another order, so the lines are sorted before they are compared. `grep` doesn't know `.gitignore`, and is told what to leave out.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_any-dark.svg">
+  <img src="charts/tool_search_code_any.svg" width="640" alt="Find a pattern without a fixed part in 3,000 files of code: `[a-z]+_[a-z]+[(][0-9]+[)]`: Nozomi 53.6 ms, ripgrep 55.8 ms, grep of macOS 1414.1 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search '[a-z]+_[a-z]+[(][0-9]+[)]' source --threads 1` | - |
+| grep of macOS | `grep -rInH -E --exclude='*.min.js' --exclude=.gitignore -e '[a-z]+_[a-z]+[(][0-9]+[)]' source` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
+| ripgrep | `rg -j1 --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -e '[a-z]+_[a-z]+[(][0-9]+[)]' source` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 53.6 ms | 54.5 ms | - | 4.1 MB | 2.5 MB |
+| Nozomi, the same program again | - | 52.9 ms | 54.0 ms | 1.01x (1.00 to 1.02) | 4.1 MB | 2.5 MB |
+| ripgrep | real tool | 55.8 ms | 56.6 ms | 0.96x (0.95 to 0.97) | 5.7 MB | - |
+| grep of macOS | real tool | 1414.1 ms | 1576.0 ms | 0.04x (0.04 to 0.04) | 1.5 MB | - |
+
+</details>
+
+### tool_search_code_any_threads
+
+Find a pattern without a fixed part in 3,000 files of code: `[a-z]+_[a-z]+[(][0-9]+[)]`. Each tool finds the files in another order, so the lines are sorted before they are compared.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_any_threads-dark.svg">
+  <img src="charts/tool_search_code_any_threads.svg" width="640" alt="Find a pattern without a fixed part in 3,000 files of code: `[a-z]+_[a-z]+[(][0-9]+[)]`: Nozomi 69.2 ms, ripgrep 62.2 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search '[a-z]+_[a-z]+[(][0-9]+[)]' source` | - |
+| ripgrep | `rg --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -e '[a-z]+_[a-z]+[(][0-9]+[)]' source` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 69.2 ms | 70.1 ms | - | 5.5 MB | 2.5 MB |
+| Nozomi, the same program again | - | 69.3 ms | 69.9 ms | 1.00x (0.99 to 1.00) | 5.6 MB | 2.5 MB |
+| ripgrep | real tool | 62.2 ms | 63.0 ms | 1.11x (1.10 to 1.13) | 7.5 MB | - |
+
+</details>
+
+### tool_search_code_common
+
+Find the files with a common word in 3,000 files of code: `import`. Each tool finds the files in another order, so the lines are sorted before they are compared. `grep` doesn't know `.gitignore`, and is told what to leave out.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_common-dark.svg">
+  <img src="charts/tool_search_code_common.svg" width="640" alt="Find the files with a common word in 3,000 files of code: `import`: Nozomi 45.2 ms, ripgrep 79.2 ms, grep of macOS 115.7 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search 'import' source --files-with-matches --threads 1` | - |
+| grep of macOS | `grep -rInH -F --exclude='*.min.js' --exclude=.gitignore -l -e 'import' source` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
+| ripgrep | `rg -j1 --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -l -e 'import' source` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 45.2 ms | 45.6 ms | - | 4.0 MB | 2.5 MB |
+| Nozomi, the same program again | - | 44.7 ms | 45.8 ms | 1.01x (1.00 to 1.02) | 4.1 MB | 2.5 MB |
+| ripgrep | real tool | 79.2 ms | 80.4 ms | 0.57x (0.57 to 0.57) | 5.7 MB | - |
+| grep of macOS | real tool | 115.7 ms | 117.1 ms | 0.39x (0.39 to 0.39) | 1.4 MB | - |
+
+</details>
+
+### tool_search_code_common_threads
+
+Find the files with a common word in 3,000 files of code: `import`. Each tool finds the files in another order, so the lines are sorted before they are compared.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_common_threads-dark.svg">
+  <img src="charts/tool_search_code_common_threads.svg" width="640" alt="Find the files with a common word in 3,000 files of code: `import`: Nozomi 70.5 ms, ripgrep 94.1 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search 'import' source --files-with-matches` | - |
+| ripgrep | `rg --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -l -e 'import' source` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 70.5 ms | 70.9 ms | - | 5.4 MB | 2.5 MB |
+| Nozomi, the same program again | - | 70.3 ms | 71.2 ms | 1.00x (1.00 to 1.01) | 5.3 MB | 2.5 MB |
+| ripgrep | real tool | 94.1 ms | 94.7 ms | 0.75x (0.74 to 0.75) | 7.5 MB | - |
+
+</details>
+
+### tool_search_code_ignore_case
+
+Find a word in small or capital letters in 3,000 files of code: `todo`. Each tool finds the files in another order, so the lines are sorted before they are compared. `grep` doesn't know `.gitignore`, and is told what to leave out.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_ignore_case-dark.svg">
+  <img src="charts/tool_search_code_ignore_case.svg" width="640" alt="Find a word in small or capital letters in 3,000 files of code: `todo`: Nozomi 49.0 ms, ripgrep 51.0 ms, grep of macOS 518.6 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search 'todo' source --ignore-case --threads 1` | - |
+| grep of macOS | `grep -rInH -F --exclude='*.min.js' --exclude=.gitignore -i -e 'todo' source` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
+| ripgrep | `rg -j1 --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -i -e 'todo' source` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 49.0 ms | 51.2 ms | - | 4.3 MB | 2.5 MB |
+| Nozomi, the same program again | - | 48.5 ms | 49.6 ms | 1.01x (1.00 to 1.03) | 4.2 MB | 2.5 MB |
+| ripgrep | real tool | 51.0 ms | 51.4 ms | 0.96x (0.95 to 0.97) | 5.8 MB | - |
+| grep of macOS | real tool | 518.6 ms | 523.1 ms | 0.09x (0.09 to 0.10) | 1.5 MB | - |
+
+</details>
+
+### tool_search_code_ignore_case_threads
+
+Find a word in small or capital letters in 3,000 files of code: `todo`. Each tool finds the files in another order, so the lines are sorted before they are compared.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_ignore_case_threads-dark.svg">
+  <img src="charts/tool_search_code_ignore_case_threads.svg" width="640" alt="Find a word in small or capital letters in 3,000 files of code: `todo`: Nozomi 69.7 ms, ripgrep 62.9 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search 'todo' source --ignore-case` | - |
+| ripgrep | `rg --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -i -e 'todo' source` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 69.7 ms | 70.5 ms | - | 5.6 MB | 2.5 MB |
+| Nozomi, the same program again | - | 69.7 ms | 70.6 ms | 1.00x (1.00 to 1.00) | 5.7 MB | 2.5 MB |
+| ripgrep | real tool | 62.9 ms | 63.7 ms | 1.11x (1.10 to 1.12) | 7.8 MB | - |
+
+</details>
+
+### tool_search_code_pattern
+
+Find a pattern with a fixed part in 3,000 files of code: `let [a-z_]+ = parse_[a-z]+`. Each tool finds the files in another order, so the lines are sorted before they are compared. `grep` doesn't know `.gitignore`, and is told what to leave out.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_pattern-dark.svg">
+  <img src="charts/tool_search_code_pattern.svg" width="640" alt="Find a pattern with a fixed part in 3,000 files of code: `let [a-z_]+ = parse_[a-z]+`: Nozomi 53.1 ms, ripgrep 55.4 ms, grep of macOS 296.9 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search 'let [a-z_]+ = parse_[a-z]+' source --threads 1` | - |
+| grep of macOS | `grep -rInH -E --exclude='*.min.js' --exclude=.gitignore -e 'let [a-z_]+ = parse_[a-z]+' source` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
+| ripgrep | `rg -j1 --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -e 'let [a-z_]+ = parse_[a-z]+' source` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 53.1 ms | 53.6 ms | - | 4.1 MB | 2.5 MB |
+| Nozomi, the same program again | - | 52.4 ms | 53.3 ms | 1.01x (1.01 to 1.02) | 4.1 MB | 2.5 MB |
+| ripgrep | real tool | 55.4 ms | 57.2 ms | 0.96x (0.95 to 0.97) | 5.7 MB | - |
+| grep of macOS | real tool | 296.9 ms | 298.6 ms | 0.18x (0.18 to 0.18) | 1.5 MB | - |
+
+</details>
+
+### tool_search_code_pattern_threads
+
+Find a pattern with a fixed part in 3,000 files of code: `let [a-z_]+ = parse_[a-z]+`. Each tool finds the files in another order, so the lines are sorted before they are compared.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_pattern_threads-dark.svg">
+  <img src="charts/tool_search_code_pattern_threads.svg" width="640" alt="Find a pattern with a fixed part in 3,000 files of code: `let [a-z_]+ = parse_[a-z]+`: Nozomi 69.0 ms, ripgrep 62.6 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search 'let [a-z_]+ = parse_[a-z]+' source` | - |
+| ripgrep | `rg --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -e 'let [a-z_]+ = parse_[a-z]+' source` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 69.0 ms | 69.8 ms | - | 5.6 MB | 2.5 MB |
+| Nozomi, the same program again | - | 69.5 ms | 70.2 ms | 0.99x (0.99 to 1.00) | 5.8 MB | 2.5 MB |
+| ripgrep | real tool | 62.6 ms | 64.2 ms | 1.10x (1.10 to 1.11) | 7.6 MB | - |
+
+</details>
+
+### tool_search_code_rare
+
+Find a rare word in 3,000 files of code: `fix_rounding`. Each tool finds the files in another order, so the lines are sorted before they are compared. `grep` doesn't know `.gitignore`, and is told what to leave out.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_rare-dark.svg">
+  <img src="charts/tool_search_code_rare.svg" width="640" alt="Find a rare word in 3,000 files of code: `fix_rounding`: Nozomi 46.1 ms, ripgrep 48.1 ms, grep of macOS 230.7 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search 'fix_rounding' source --threads 1` | - |
+| grep of macOS | `grep -rInH -F --exclude='*.min.js' --exclude=.gitignore -e 'fix_rounding' source` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
+| ripgrep | `rg -j1 --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -e 'fix_rounding' source` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 46.1 ms | 48.0 ms | - | 3.9 MB | 2.5 MB |
+| Nozomi, the same program again | - | 45.5 ms | 46.5 ms | 1.01x (1.00 to 1.02) | 3.9 MB | 2.5 MB |
+| ripgrep | real tool | 48.1 ms | 48.5 ms | 0.96x (0.95 to 0.97) | 5.6 MB | - |
+| grep of macOS | real tool | 230.7 ms | 232.4 ms | 0.20x (0.20 to 0.20) | 1.5 MB | - |
+
+</details>
+
+### tool_search_code_rare_threads
+
+Find a rare word in 3,000 files of code: `fix_rounding`. Each tool finds the files in another order, so the lines are sorted before they are compared.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_rare_threads-dark.svg">
+  <img src="charts/tool_search_code_rare_threads.svg" width="640" alt="Find a rare word in 3,000 files of code: `fix_rounding`: Nozomi 70.0 ms, ripgrep 63.1 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search 'fix_rounding' source` | - |
+| ripgrep | `rg --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -e 'fix_rounding' source` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 70.0 ms | 70.9 ms | - | 5.3 MB | 2.5 MB |
+| Nozomi, the same program again | - | 70.2 ms | 70.7 ms | 1.00x (1.00 to 1.00) | 5.3 MB | 2.5 MB |
+| ripgrep | real tool | 63.1 ms | 63.8 ms | 1.11x (1.11 to 1.12) | 7.4 MB | - |
+
+</details>
+
+### tool_search_log_any
+
+Find a pattern without a fixed part in a log of 59 MB: `[a-z]+[3-9]/[a-z]+`.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_log_any-dark.svg">
+  <img src="charts/tool_search_log_any.svg" width="640" alt="Find a pattern without a fixed part in a log of 59 MB: `[a-z]+[3-9]/[a-z]+`: Nozomi 92.3 ms, ripgrep 89.5 ms, grep of macOS 2012.0 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search '[a-z]+[3-9]/[a-z]+' log --threads 1` | - |
+| grep of macOS | `grep -nH -E -e '[a-z]+[3-9]/[a-z]+' log` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
+| ripgrep | `rg --no-config -nH -j1 -e '[a-z]+[3-9]/[a-z]+' log` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 92.3 ms | 93.5 ms | - | 3.8 MB | 2.5 MB |
+| Nozomi, the same program again | - | 92.5 ms | 93.6 ms | 1.00x (0.99 to 1.01) | 3.9 MB | 2.5 MB |
+| ripgrep | real tool | 89.5 ms | 89.7 ms | 1.03x (1.03 to 1.04) | 5.7 MB | - |
+| grep of macOS | real tool | 2012.0 ms | 2223.9 ms | 0.05x (0.04 to 0.05) | 1.3 MB | - |
+
+</details>
+
+### tool_search_log_common
+
+Find a common word in a log of 59 MB: `INFO`.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_log_common-dark.svg">
+  <img src="charts/tool_search_log_common.svg" width="640" alt="Find a common word in a log of 59 MB: `INFO`: Nozomi 35.6 ms, ripgrep 46.5 ms, grep of macOS 110.2 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search 'INFO' log --threads 1` | - |
+| grep of macOS | `grep -nH -F -e 'INFO' log` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
+| ripgrep | `rg --no-config -nH -j1 -e 'INFO' log` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 35.6 ms | 35.8 ms | - | 3.2 MB | 2.5 MB |
+| Nozomi, the same program again | - | 35.5 ms | 36.0 ms | 1.00x (0.99 to 1.01) | 3.2 MB | 2.5 MB |
+| ripgrep | real tool | 46.5 ms | 47.1 ms | 0.76x (0.76 to 0.77) | 5.6 MB | - |
+| grep of macOS | real tool | 110.2 ms | 115.8 ms | 0.32x (0.32 to 0.33) | 1.3 MB | - |
+
+</details>
+
+### tool_search_log_ignore_case
+
+Find two words in small or capital letters in a log of 59 MB: `connection lost`.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_log_ignore_case-dark.svg">
+  <img src="charts/tool_search_log_ignore_case.svg" width="640" alt="Find two words in small or capital letters in a log of 59 MB: `connection lost`: Nozomi 12.5 ms, ripgrep 11.9 ms, grep of macOS 680.6 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search 'connection lost' log --ignore-case --threads 1` | - |
+| grep of macOS | `grep -nH -F -i -e 'connection lost' log` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
+| ripgrep | `rg --no-config -nH -j1 -i -e 'connection lost' log` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 12.5 ms | 13.1 ms | - | 4.0 MB | 2.5 MB |
+| Nozomi, the same program again | - | 12.4 ms | 13.1 ms | 1.01x (0.96 to 1.02) | 4.0 MB | 2.5 MB |
+| ripgrep | real tool | 11.9 ms | 12.0 ms | 1.05x (1.02 to 1.07) | 6.1 MB | - |
+| grep of macOS | real tool | 680.6 ms | 685.7 ms | 0.02x (0.02 to 0.02) | 1.3 MB | - |
+
+</details>
+
+### tool_search_log_pattern
+
+Find a pattern with a fixed part in a log of 59 MB: `ERROR .* timeout`.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_log_pattern-dark.svg">
+  <img src="charts/tool_search_log_pattern.svg" width="640" alt="Find a pattern with a fixed part in a log of 59 MB: `ERROR .* timeout`: Nozomi 9.51 ms, ripgrep 9.09 ms, grep of macOS 111.3 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search 'ERROR .* timeout' log --threads 1` | - |
+| grep of macOS | `grep -nH -E -e 'ERROR .* timeout' log` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
+| ripgrep | `rg --no-config -nH -j1 -e 'ERROR .* timeout' log` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 9.51 ms | 9.77 ms | - | 3.8 MB | 2.5 MB |
+| Nozomi, the same program again | - | 9.55 ms | 9.95 ms | 1.00x (0.99 to 1.00) | 3.8 MB | 2.5 MB |
+| ripgrep | real tool | 9.09 ms | 9.28 ms | 1.05x (1.04 to 1.06) | 6.1 MB | - |
+| grep of macOS | real tool | 111.3 ms | 112.9 ms | 0.09x (0.08 to 0.09) | 1.3 MB | - |
+
+</details>
+
+### tool_search_log_rare
+
+Find a rare word in a log of 59 MB: `deadlock`.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_log_rare-dark.svg">
+  <img src="charts/tool_search_log_rare.svg" width="640" alt="Find a rare word in a log of 59 MB: `deadlock`: Nozomi 7.93 ms, ripgrep 7.61 ms, grep of macOS 165.8 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search 'deadlock' log --threads 1` | - |
+| grep of macOS | `grep -nH -F -e 'deadlock' log` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
+| ripgrep | `rg --no-config -nH -j1 -e 'deadlock' log` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 7.93 ms | 8.51 ms | - | 2.8 MB | 2.5 MB |
+| Nozomi, the same program again | - | 7.91 ms | 8.11 ms | 1.00x (0.99 to 1.02) | 2.8 MB | 2.5 MB |
+| ripgrep | real tool | 7.61 ms | 7.65 ms | 1.04x (1.04 to 1.06) | 5.6 MB | - |
+| grep of macOS | real tool | 165.8 ms | 167.0 ms | 0.05x (0.05 to 0.05) | 1.3 MB | - |
+
+</details>
+
+### tool_sort_in_order
+
+Sort a log of 42 MB that is in order already.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_sort_in_order-dark.svg">
+  <img src="charts/tool_sort_in_order.svg" width="640" alt="Sort a log of 42 MB that is in order already: Nozomi 19.8 ms, GNU sort 37.3 ms, sort of macOS 61.7 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [sort_lines](../comparisons/tools/sort_lines.nz), with 53 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `sort_lines server.log` | - |
+| sort of macOS | `sort --parallel=1 server.log` | 2.3-Apple (201) |
+| GNU sort | `gsort --parallel=1 server.log` | sort (GNU coreutils) 9.13 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 19.8 ms | 20.2 ms | - | 97.5 MB | 697 KB |
+| Nozomi, the same program again | - | 19.8 ms | 20.2 ms | 1.00x (1.00 to 1.01) | 97.5 MB | 697 KB |
+| GNU sort | real tool | 37.3 ms | 38.7 ms | 0.53x (0.53 to 0.53) | 63.8 MB | - |
+| sort of macOS | real tool | 61.7 ms | 64.5 ms | 0.32x (0.32 to 0.32) | 70.6 MB | - |
+
+</details>
+
+### tool_sort_in_order_threads
+
+Sort a log of 42 MB that is in order already. The program in Nozomi has only one thread here too.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_sort_in_order_threads-dark.svg">
+  <img src="charts/tool_sort_in_order_threads.svg" width="640" alt="Sort a log of 42 MB that is in order already: Nozomi 19.8 ms, GNU sort 29.0 ms, sort of macOS 62.0 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [sort_lines](../comparisons/tools/sort_lines.nz), with 53 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `sort_lines server.log` | - |
+| sort of macOS | `sort server.log` | 2.3-Apple (201) |
+| GNU sort | `gsort server.log` | sort (GNU coreutils) 9.13 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 19.8 ms | 20.2 ms | - | 97.5 MB | 697 KB |
+| Nozomi, the same program again | - | 19.9 ms | 20.2 ms | 1.00x (0.99 to 1.00) | 97.5 MB | 697 KB |
+| GNU sort | real tool | 29.0 ms | 29.8 ms | 0.68x (0.68 to 0.69) | 84.1 MB | - |
+| sort of macOS | real tool | 62.0 ms | 65.1 ms | 0.32x (0.32 to 0.32) | 70.6 MB | - |
+
+</details>
+
+### tool_sort_numbers
+
+Sort two million numbers.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_sort_numbers-dark.svg">
+  <img src="charts/tool_sort_numbers.svg" width="640" alt="Sort two million numbers: Nozomi 336.8 ms, GNU sort 731.0 ms, sort of macOS 1096.6 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [sort_lines](../comparisons/tools/sort_lines.nz), with 53 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `sort_lines --numeric numbers.txt` | - |
+| sort of macOS | `sort --parallel=1 -n numbers.txt` | 2.3-Apple (201) |
+| GNU sort | `gsort --parallel=1 -n numbers.txt` | sort (GNU coreutils) 9.13 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 336.8 ms | 338.4 ms | - | 299.5 MB | 697 KB |
+| Nozomi, the same program again | - | 336.6 ms | 337.9 ms | 1.00x (1.00 to 1.00) | 301.6 MB | 697 KB |
+| GNU sort | real tool | 731.0 ms | 744.7 ms | 0.46x (0.46 to 0.46) | 117.9 MB | - |
+| sort of macOS | real tool | 1096.6 ms | 1102.9 ms | 0.31x (0.31 to 0.31) | 195.9 MB | - |
+
+</details>
+
+### tool_sort_numbers_threads
+
+Sort two million numbers. The program in Nozomi has only one thread here too.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_sort_numbers_threads-dark.svg">
+  <img src="charts/tool_sort_numbers_threads.svg" width="640" alt="Sort two million numbers: Nozomi 338.1 ms, GNU sort 208.7 ms, sort of macOS 1100.0 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [sort_lines](../comparisons/tools/sort_lines.nz), with 53 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `sort_lines --numeric numbers.txt` | - |
+| sort of macOS | `sort -n numbers.txt` | 2.3-Apple (201) |
+| GNU sort | `gsort -n numbers.txt` | sort (GNU coreutils) 9.13 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 338.1 ms | 339.8 ms | - | 300.5 MB | 697 KB |
+| Nozomi, the same program again | - | 339.8 ms | 342.1 ms | 1.00x (0.99 to 1.00) | 301.7 MB | 697 KB |
+| GNU sort | real tool | 208.7 ms | 217.7 ms | 1.62x (1.59 to 1.64) | 278.1 MB | - |
+| sort of macOS | real tool | 1100.0 ms | 1106.9 ms | 0.31x (0.31 to 0.31) | 195.9 MB | - |
+
+</details>
+
+### tool_sort_text
+
+Sort the 700,000 lines of a text.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_sort_text-dark.svg">
+  <img src="charts/tool_sort_text.svg" width="640" alt="Sort the 700,000 lines of a text: Nozomi 85.6 ms, sort of macOS 183.2 ms, GNU sort 224.7 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [sort_lines](../comparisons/tools/sort_lines.nz), with 53 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `sort_lines text.txt` | - |
+| sort of macOS | `sort --parallel=1 text.txt` | 2.3-Apple (201) |
+| GNU sort | `gsort --parallel=1 text.txt` | sort (GNU coreutils) 9.13 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 85.6 ms | 86.4 ms | - | 96.9 MB | 697 KB |
+| Nozomi, the same program again | - | 85.6 ms | 86.4 ms | 1.00x (0.99 to 1.00) | 99.1 MB | 697 KB |
+| sort of macOS | real tool | 183.2 ms | 184.3 ms | 0.47x (0.47 to 0.47) | 80.4 MB | - |
+| GNU sort | real tool | 224.7 ms | 227.3 ms | 0.38x (0.38 to 0.40) | 76.4 MB | - |
+
+</details>
+
+### tool_sort_text_threads
+
+Sort the 700,000 lines of a text. The program in Nozomi has only one thread here too.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_sort_text_threads-dark.svg">
+  <img src="charts/tool_sort_text_threads.svg" width="640" alt="Sort the 700,000 lines of a text: Nozomi 86.0 ms, GNU sort 89.5 ms, sort of macOS 184.0 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [sort_lines](../comparisons/tools/sort_lines.nz), with 53 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `sort_lines text.txt` | - |
+| sort of macOS | `sort text.txt` | 2.3-Apple (201) |
+| GNU sort | `gsort text.txt` | sort (GNU coreutils) 9.13 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 86.0 ms | 87.2 ms | - | 96.9 MB | 697 KB |
+| Nozomi, the same program again | - | 86.3 ms | 87.5 ms | 1.00x (0.99 to 1.00) | 96.9 MB | 697 KB |
+| GNU sort | real tool | 89.5 ms | 91.1 ms | 0.96x (0.96 to 0.96) | 132.5 MB | - |
+| sort of macOS | real tool | 184.0 ms | 192.5 ms | 0.47x (0.46 to 0.47) | 80.4 MB | - |
 
 </details>
 
@@ -115,7 +1100,53 @@ Search, split and replace in a text of 4 MB.
 
 | Program | Race | Nozomi | Rust | C++ | Go | Python | Nozomi / best rival | Nozomi is |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [`json_filter`](#json_filter) | own style | 19.4 ms | - | - | 28.4 ms | 72.8 ms | 0.68x (0.68 to 0.69) | 1.46x faster |
+| [`json_canada`](#json_canada) | same steps | 100.7 ms | - | - | 494.5 ms | 1011.4 ms | 0.20x (0.20 to 0.20) | 4.91x faster |
+| [`json_citm`](#json_citm) | same steps | 87.8 ms | - | - | 482.1 ms | 409.7 ms | 0.21x (0.21 to 0.22) | 4.67x faster |
+| [`json_filter`](#json_filter) | own style | 13.2 ms | - | - | 27.2 ms | 70.3 ms | 0.48x (0.48 to 0.49) | 2.06x faster |
+| [`json_gsoc`](#json_gsoc) | same steps | 119.3 ms | - | - | 574.3 ms | 683.9 ms | 0.21x (0.21 to 0.21) | 4.81x faster |
+| [`json_twitter`](#json_twitter) | same steps | 153.3 ms | - | - | 827.2 ms | 580.8 ms | 0.26x (0.26 to 0.27) | 3.79x faster |
+
+### json_canada
+
+Read and write a map with 111,000 decimals (`canada.json`).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/json_canada-dark.svg">
+  <img src="charts/json_canada.svg" width="640" alt="Read and write a map with 111,000 decimals (`canada.json`): Nozomi 100.7 ms, Go 494.5 ms, Python 1011.4 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 100.7 ms | 101.9 ms | - | 25.3 MB | 722 KB |
+| Nozomi, the same program again | - | 100.9 ms | 101.3 ms | 1.00x (0.99 to 1.00) | 33.8 MB | 722 KB |
+| Nozomi, tuned for this processor | - | 101.5 ms | 102.2 ms | 0.99x (0.99 to 1.00) | 25.3 MB | 604 KB |
+| Go | same steps | 494.5 ms | 502.7 ms | 0.20x (0.20 to 0.20) | 44.8 MB | 3.8 MB |
+| Python | same steps | 1011.4 ms | 1015.8 ms | 0.10x (0.10 to 0.10) | 47.5 MB | - |
+
+</details>
+
+### json_citm
+
+Read and write a list of concerts with many small objects (`citm_catalog.json`).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/json_citm-dark.svg">
+  <img src="charts/json_citm.svg" width="640" alt="Read and write a list of concerts with many small objects (`citm_catalog.json`): Nozomi 87.8 ms, Python 409.7 ms, Go 482.1 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 87.8 ms | 88.6 ms | - | 14.4 MB | 722 KB |
+| Nozomi, the same program again | - | 88.1 ms | 89.0 ms | 1.00x (0.99 to 1.00) | 17.2 MB | 722 KB |
+| Nozomi, tuned for this processor | - | 89.1 ms | 91.7 ms | 0.99x (0.98 to 0.99) | 14.4 MB | 604 KB |
+| Python | same steps | 409.7 ms | 414.0 ms | 0.21x (0.21 to 0.22) | 32.9 MB | - |
+| Go | same steps | 482.1 ms | 487.5 ms | 0.18x (0.18 to 0.18) | 26.7 MB | 3.8 MB |
+
+</details>
 
 ### json_filter
 
@@ -123,18 +1154,60 @@ Find the slow requests in a file with JSON on each line. Go and Python come with
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/json_filter-dark.svg">
-  <img src="charts/json_filter.svg" width="640" alt="Find the slow requests in a file with JSON on each line: Nozomi 19.4 ms, Go 28.4 ms, Python 72.8 ms">
+  <img src="charts/json_filter.svg" width="640" alt="Find the slow requests in a file with JSON on each line: Nozomi 13.2 ms, Go 27.2 ms, Python 70.3 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 19.4 ms | 19.7 ms | - | 8.0 MB | 704 KB |
-| Nozomi, the same program again | - | 19.5 ms | 19.9 ms | 0.99x (0.99 to 1.00) | 8.0 MB | 704 KB |
-| Nozomi, tuned for this processor | - | 19.4 ms | 19.7 ms | 1.00x (1.00 to 1.01) | 7.9 MB | 584 KB |
-| Go | own style | 28.4 ms | 29.2 ms | 0.68x (0.68 to 0.69) | 18.1 MB | 3.8 MB |
-| Python | own style | 72.8 ms | 73.7 ms | 0.27x (0.27 to 0.27) | 34.9 MB | - |
+| Nozomi | - | 13.2 ms | 13.4 ms | - | 7.9 MB | 681 KB |
+| Nozomi, the same program again | - | 13.2 ms | 13.5 ms | 1.00x (0.99 to 1.00) | 7.9 MB | 681 KB |
+| Nozomi, tuned for this processor | - | 13.0 ms | 13.3 ms | 1.01x (1.00 to 1.02) | 7.9 MB | 581 KB |
+| Go | own style | 27.2 ms | 27.5 ms | 0.48x (0.48 to 0.49) | 18.3 MB | 3.8 MB |
+| Python | own style | 70.3 ms | 71.0 ms | 0.19x (0.19 to 0.19) | 34.8 MB | - |
+
+</details>
+
+### json_gsoc
+
+Read and write long texts (`gsoc-2018.json`).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/json_gsoc-dark.svg">
+  <img src="charts/json_gsoc.svg" width="640" alt="Read and write long texts (`gsoc-2018.json`): Nozomi 119.3 ms, Go 574.3 ms, Python 683.9 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 119.3 ms | 120.4 ms | - | 31.6 MB | 722 KB |
+| Nozomi, the same program again | - | 119.6 ms | 120.7 ms | 1.00x (0.99 to 1.00) | 31.6 MB | 722 KB |
+| Nozomi, tuned for this processor | - | 123.7 ms | 124.3 ms | 0.96x (0.96 to 0.97) | 33.8 MB | 604 KB |
+| Go | same steps | 574.3 ms | 580.3 ms | 0.21x (0.21 to 0.21) | 53.8 MB | 3.8 MB |
+| Python | same steps | 683.9 ms | 687.9 ms | 0.17x (0.17 to 0.18) | 187.6 MB | - |
+
+</details>
+
+### json_twitter
+
+Read and write 100 tweets, many in Japanese (`twitter.json`).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/json_twitter-dark.svg">
+  <img src="charts/json_twitter.svg" width="640" alt="Read and write 100 tweets, many in Japanese (`twitter.json`): Nozomi 153.3 ms, Python 580.8 ms, Go 827.2 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 153.3 ms | 155.4 ms | - | 9.6 MB | 722 KB |
+| Nozomi, the same program again | - | 153.4 ms | 154.9 ms | 1.00x (0.99 to 1.00) | 9.6 MB | 722 KB |
+| Nozomi, tuned for this processor | - | 157.6 ms | 158.8 ms | 0.97x (0.97 to 0.98) | 7.8 MB | 604 KB |
+| Python | same steps | 580.8 ms | 585.7 ms | 0.26x (0.26 to 0.27) | 37.7 MB | - |
+| Go | same steps | 827.2 ms | 832.5 ms | 0.19x (0.18 to 0.19) | 18.5 MB | 3.8 MB |
 
 </details>
 
@@ -142,9 +1215,9 @@ Find the slow requests in a file with JSON on each line. Go and Python come with
 
 | Program | Race | Nozomi | Rust | C++ | Go | Python | Nozomi / best rival | Nozomi is |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [`word_freq`](#word_freq) | own style | 29.1 ms | 30.9 ms | - | 52.4 ms | 123.0 ms | 0.94x (0.94 to 0.95) | 1.06x faster |
-| [`word_freq`](#word_freq) | unsafe | 29.1 ms | - | 40.2 ms | - | - | 0.72x (0.72 to 0.73) | 1.38x faster |
-| [`wordcount`](#wordcount) | same steps | 32.0 ms | 63.7 ms | - | - | - | 0.50x (0.50 to 0.51) | 1.99x faster |
+| [`word_freq`](#word_freq) | own style | 18.7 ms | 30.0 ms | - | 51.4 ms | 119.9 ms | 0.63x (0.62 to 0.64) | 1.60x faster |
+| [`word_freq`](#word_freq) | unsafe | 18.7 ms | - | 39.2 ms | - | - | 0.48x (0.47 to 0.48) | 2.09x faster |
+| [`wordcount`](#wordcount) | same steps | 22.8 ms | 61.1 ms | - | - | - | 0.37x (0.37 to 0.38) | 2.68x faster |
 
 ### word_freq
 
@@ -152,21 +1225,21 @@ Find the 20 most common words of a file. All read the file, make it lower case, 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/word_freq-dark.svg">
-  <img src="charts/word_freq.svg" width="640" alt="Find the 20 most common words of a file: Nozomi 29.1 ms, Rust 30.9 ms, Go 52.4 ms, Python 123.0 ms, C++ 40.2 ms">
+  <img src="charts/word_freq.svg" width="640" alt="Find the 20 most common words of a file: Nozomi 18.7 ms, Rust 30.0 ms, Go 51.4 ms, Python 119.9 ms, C++ 39.2 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 29.1 ms | 29.7 ms | - | 26.2 MB | 630 KB |
-| Nozomi, the same program again | - | 29.1 ms | 29.6 ms | 1.00x (1.00 to 1.01) | 26.2 MB | 630 KB |
-| Nozomi, tuned for this processor | - | 29.7 ms | 30.1 ms | 0.98x (0.97 to 0.99) | 26.1 MB | 529 KB |
-| Rust (LTO) | own style | 30.9 ms | 31.8 ms | 0.94x (0.94 to 0.95) | 25.6 MB | 433 KB |
-| Rust | own style | 33.8 ms | 34.8 ms | 0.86x (0.85 to 0.87) | 25.7 MB | 515 KB |
-| Go | own style | 52.4 ms | 53.3 ms | 0.56x (0.55 to 0.56) | 54.1 MB | 2.5 MB |
-| Python | own style | 123.0 ms | 124.9 ms | 0.24x (0.24 to 0.24) | 131.2 MB | - |
-| C++ | unsafe | 40.2 ms | 40.7 ms | 0.72x (0.72 to 0.73) | 14.6 MB | 39 KB |
+| Nozomi | - | 18.7 ms | 18.9 ms | - | 26.0 MB | 674 KB |
+| Nozomi, the same program again | - | 18.6 ms | 19.2 ms | 1.01x (1.00 to 1.01) | 26.0 MB | 674 KB |
+| Nozomi, tuned for this processor | - | 19.7 ms | 19.9 ms | 0.95x (0.94 to 0.96) | 25.9 MB | 568 KB |
+| Rust (LTO) | own style | 30.0 ms | 30.6 ms | 0.63x (0.62 to 0.64) | 25.6 MB | 433 KB |
+| Rust | own style | 32.7 ms | 33.0 ms | 0.57x (0.57 to 0.58) | 25.7 MB | 515 KB |
+| Go | own style | 51.4 ms | 52.0 ms | 0.36x (0.36 to 0.37) | 53.9 MB | 2.5 MB |
+| Python | own style | 119.9 ms | 121.0 ms | 0.16x (0.15 to 0.16) | 131.3 MB | - |
+| C++ | unsafe | 39.2 ms | 39.5 ms | 0.48x (0.47 to 0.48) | 14.6 MB | 39 KB |
 
 </details>
 
@@ -176,18 +1249,18 @@ Count the words of a text.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/wordcount-dark.svg">
-  <img src="charts/wordcount.svg" width="640" alt="Count the words of a text: Nozomi 32.0 ms, Rust 63.7 ms">
+  <img src="charts/wordcount.svg" width="640" alt="Count the words of a text: Nozomi 22.8 ms, Rust 61.1 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 32.0 ms | 32.6 ms | - | 4.4 MB | 606 KB |
-| Nozomi, the same program again | - | 32.0 ms | 32.8 ms | 1.00x (0.98 to 1.01) | 4.4 MB | 606 KB |
-| Nozomi, tuned for this processor | - | 33.3 ms | 33.6 ms | 0.96x (0.95 to 0.97) | 4.8 MB | 508 KB |
-| Rust (LTO) | same steps | 63.7 ms | 67.2 ms | 0.50x (0.50 to 0.51) | 5.0 MB | 411 KB |
-| Rust | same steps | 72.2 ms | 74.2 ms | 0.44x (0.44 to 0.45) | 4.8 MB | 491 KB |
+| Nozomi | - | 22.8 ms | 23.2 ms | - | 4.5 MB | 578 KB |
+| Nozomi, the same program again | - | 22.6 ms | 23.1 ms | 1.01x (1.00 to 1.02) | 4.5 MB | 578 KB |
+| Nozomi, tuned for this processor | - | 23.0 ms | 23.3 ms | 0.99x (0.98 to 1.00) | 4.4 MB | 488 KB |
+| Rust (LTO) | same steps | 61.1 ms | 63.3 ms | 0.37x (0.37 to 0.38) | 4.7 MB | 411 KB |
+| Rust | same steps | 69.7 ms | 72.3 ms | 0.33x (0.32 to 0.33) | 4.8 MB | 491 KB |
 
 </details>
 
@@ -195,8 +1268,8 @@ Count the words of a text.
 
 | Program | Race | Nozomi | Rust | C++ | Go | Python | Nozomi / best rival | Nozomi is |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [`http_echo`](#http_echo) | own style | 190.0 ms | 159.5 ms | - | 209.2 ms | 366.6 ms | 1.19x (1.18 to 1.20) | 1.19x slower |
-| [`http_echo`](#http_echo) | unsafe | 190.0 ms | - | 156.5 ms | - | - | 1.21x (1.21 to 1.22) | 1.21x slower |
+| [`http_echo`](#http_echo) | own style | 188.8 ms | 158.1 ms | - | 208.2 ms | 360.2 ms | 1.19x (1.18 to 1.20) | 1.19x slower |
+| [`http_echo`](#http_echo) | unsafe | 188.8 ms | - | 155.8 ms | - | - | 1.21x (1.20 to 1.22) | 1.21x slower |
 
 ### http_echo
 
@@ -204,21 +1277,21 @@ Answer HTTP requests on all processors. The server and its clients are in one pr
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/http_echo-dark.svg">
-  <img src="charts/http_echo.svg" width="640" alt="Answer HTTP requests on all processors: Nozomi 190.0 ms, Rust 159.5 ms, Go 209.2 ms, Python 366.6 ms, C++ 156.5 ms">
+  <img src="charts/http_echo.svg" width="640" alt="Answer HTTP requests on all processors: Nozomi 188.8 ms, Rust 158.1 ms, Go 208.2 ms, Python 360.2 ms, C++ 155.8 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 190.0 ms | 192.8 ms | - | 4.1 MB | 745 KB |
-| Nozomi, the same program again | - | 189.7 ms | 192.1 ms | 1.00x (0.99 to 1.01) | 4.1 MB | 745 KB |
-| Nozomi, tuned for this processor | - | 190.8 ms | 193.0 ms | 1.00x (0.99 to 1.00) | 4.0 MB | 602 KB |
-| Rust (LTO) | own style | 159.5 ms | 162.7 ms | 1.19x (1.18 to 1.20) | 4.1 MB | 457 KB |
-| Rust | own style | 160.8 ms | 163.4 ms | 1.18x (1.17 to 1.19) | 4.3 MB | 544 KB |
-| Go | own style | 209.2 ms | 210.6 ms | 0.91x (0.90 to 0.91) | 9.7 MB | 3.4 MB |
-| Python | own style | 366.6 ms | 368.8 ms | 0.52x (0.52 to 0.52) | 25.0 MB | - |
-| C++ | unsafe | 156.5 ms | 158.8 ms | 1.21x (1.21 to 1.22) | 4.0 MB | 40 KB |
+| Nozomi | - | 188.8 ms | 190.5 ms | - | 4.1 MB | 736 KB |
+| Nozomi, the same program again | - | 189.0 ms | 191.6 ms | 1.00x (0.99 to 1.00) | 4.1 MB | 736 KB |
+| Nozomi, tuned for this processor | - | 188.8 ms | 190.5 ms | 1.00x (0.99 to 1.01) | 4.0 MB | 599 KB |
+| Rust (LTO) | own style | 158.1 ms | 161.4 ms | 1.19x (1.18 to 1.20) | 4.1 MB | 457 KB |
+| Rust | own style | 158.3 ms | 162.8 ms | 1.19x (1.18 to 1.20) | 4.3 MB | 544 KB |
+| Go | own style | 208.2 ms | 209.3 ms | 0.91x (0.90 to 0.91) | 9.7 MB | 3.4 MB |
+| Python | own style | 360.2 ms | 363.8 ms | 0.52x (0.52 to 0.53) | 24.9 MB | - |
+| C++ | unsafe | 155.8 ms | 157.8 ms | 1.21x (1.20 to 1.22) | 4.0 MB | 40 KB |
 
 </details>
 
@@ -226,19 +1299,28 @@ Answer HTTP requests on all processors. The server and its clients are in one pr
 
 | Program | Race | Nozomi | Rust | C++ | Go | Python | Nozomi / best rival | Nozomi is |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [`binary_hash`](#binary_hash) | same steps | 200.0 ms | 193.5 ms | - | 204.0 ms | 10108.3 ms | 1.03x (1.03 to 1.04) | 1.03x slower |
-| [`binary_hash`](#binary_hash) | unsafe | 200.0 ms | - | 197.5 ms | - | - | 1.01x (1.01 to 1.02) | no clear difference |
-| [`csv_stats`](#csv_stats) | own style | 31.7 ms | 17.5 ms | - | 33.5 ms | 190.8 ms | 1.81x (1.80 to 1.84) | 1.81x slower |
-| [`csv_stats`](#csv_stats) | unsafe | 31.7 ms | - | 20.9 ms | - | - | 1.51x (1.51 to 1.53) | 1.51x slower |
-| [`dot`](#dot) | same steps | 15.9 ms | 15.6 ms | - | - | - | 1.02x (1.00 to 1.03) | no clear difference |
-| [`fannkuch`](#fannkuch) | same steps | 118.7 ms | 177.3 ms | - | - | - | 0.67x (0.67 to 0.67) | 1.49x faster |
-| [`format`](#format) | same steps | 302.9 ms | 388.5 ms | - | - | - | 0.78x (0.77 to 0.78) | 1.28x faster |
-| [`formula`](#formula) | same steps | 104.3 ms | 108.8 ms | - | - | - | 0.96x (0.93 to 1.00) | 1.04x faster |
-| [`life`](#life) | same steps | 20.4 ms | 18.1 ms | - | - | - | 1.13x (1.11 to 1.15) | 1.13x slower |
-| [`matrix`](#matrix) | same steps | 64.9 ms | 65.1 ms | - | - | - | 1.00x (0.99 to 1.00) | no clear difference |
-| [`nbody`](#nbody) | same steps | 25.2 ms | 25.0 ms | - | - | - | 1.01x (1.00 to 1.02) | no clear difference |
-| [`parts`](#parts) | same steps | 25.3 ms | 24.3 ms | - | - | - | 1.04x (1.04 to 1.05) | 1.04x slower |
-| [`sieve`](#sieve) | same steps | 57.2 ms | 55.4 ms | - | - | - | 1.03x (1.03 to 1.04) | 1.03x slower |
+| [`binary_hash`](#binary_hash) | same steps | 200.2 ms | 192.9 ms | - | 203.7 ms | 10047.8 ms | 1.04x (1.03 to 1.04) | 1.04x slower |
+| [`binary_hash`](#binary_hash) | unsafe | 200.2 ms | - | 197.2 ms | - | - | 1.01x (1.01 to 1.02) | no clear difference |
+| [`csv_stats`](#csv_stats) | own style | 12.4 ms | 17.3 ms | - | 33.3 ms | 189.7 ms | 0.71x (0.71 to 0.72) | 1.40x faster |
+| [`csv_stats`](#csv_stats) | unsafe | 12.4 ms | - | 20.9 ms | - | - | 0.59x (0.59 to 0.60) | 1.69x faster |
+| [`dot`](#dot) | same steps | 15.6 ms | 15.3 ms | - | - | - | 1.01x (1.01 to 1.02) | no clear difference |
+| [`fannkuch`](#fannkuch) | same steps | 118.1 ms | 174.8 ms | - | - | - | 0.68x (0.67 to 0.68) | 1.48x faster |
+| [`format`](#format) | same steps | 263.5 ms | 379.5 ms | - | - | - | 0.69x (0.69 to 0.70) | 1.44x faster |
+| [`formula`](#formula) | same steps | 101.5 ms | 102.3 ms | - | - | - | 0.99x (0.96 to 1.04) | no clear difference |
+| [`life`](#life) | same steps | 18.3 ms | 17.6 ms | - | - | - | 1.04x (1.02 to 1.05) | 1.04x slower |
+| [`mandelbrot`](#mandelbrot) | same steps | 14.1 ms | 13.5 ms | - | 38.3 ms | - | 1.04x (1.04 to 1.05) | 1.04x slower |
+| [`mandelbrot`](#mandelbrot) | own style | 14.1 ms | - | - | - | 1597.2 ms | 0.01x (0.01 to 0.01) | 113.68x faster |
+| [`mandelbrot`](#mandelbrot) | unsafe | 14.1 ms | - | 13.8 ms | - | - | 1.02x (1.01 to 1.02) | no clear difference |
+| [`matrix`](#matrix) | same steps | 64.2 ms | 64.5 ms | - | - | - | 1.00x (0.99 to 1.00) | no clear difference |
+| [`nbody`](#nbody) | same steps | 24.7 ms | 24.5 ms | - | - | - | 1.01x (1.00 to 1.01) | no clear difference |
+| [`parts`](#parts) | same steps | 24.4 ms | 24.0 ms | - | - | - | 1.02x (1.00 to 1.03) | no clear difference |
+| [`read_floats`](#read_floats) | same steps | 17.5 ms | 20.1 ms | - | 45.6 ms | 256.0 ms | 0.87x (0.86 to 0.88) | 1.15x faster |
+| [`read_floats`](#read_floats) | unsafe | 17.5 ms | - | 30.4 ms | - | - | 0.58x (0.57 to 0.58) | 1.73x faster |
+| [`sieve`](#sieve) | same steps | 54.5 ms | 54.5 ms | - | - | - | 1.00x (1.00 to 1.00) | no clear difference |
+| [`spectral_norm`](#spectral_norm) | same steps | 24.6 ms | 23.3 ms | - | 22.7 ms | 2908.0 ms | 1.08x (1.06 to 1.10) | 1.08x slower |
+| [`spectral_norm`](#spectral_norm) | unsafe | 24.6 ms | - | 23.0 ms | - | - | 1.07x (1.05 to 1.09) | 1.07x slower |
+| [`write_floats`](#write_floats) | same steps | 27.4 ms | 45.7 ms | - | 42.4 ms | 524.6 ms | 0.65x (0.64 to 0.65) | 1.55x faster |
+| [`write_floats`](#write_floats) | unsafe | 27.4 ms | - | 33.8 ms | - | - | 0.81x (0.81 to 0.82) | 1.23x faster |
 
 ### binary_hash
 
@@ -246,22 +1328,22 @@ Work out checksums of a file, and make it smaller. Nozomi checks every sum for o
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/binary_hash-dark.svg">
-  <img src="charts/binary_hash.svg" width="640" alt="Work out checksums of a file, and make it smaller: Nozomi 200.0 ms, Rust 193.5 ms, Go 204.0 ms, Python 10108.3 ms, C++ 197.5 ms">
+  <img src="charts/binary_hash.svg" width="640" alt="Work out checksums of a file, and make it smaller: Nozomi 200.2 ms, Rust 192.9 ms, Go 203.7 ms, Python 10047.8 ms, C++ 197.2 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 200.0 ms | 201.5 ms | - | 32.6 MB | 604 KB |
-| Nozomi, the same program again | - | 199.7 ms | 202.8 ms | 1.00x (0.99 to 1.01) | 32.7 MB | 604 KB |
-| Nozomi, tuned for this processor | - | 201.3 ms | 202.8 ms | 0.99x (0.99 to 1.00) | 32.6 MB | 507 KB |
-| Nozomi, without overflow checks | - | 198.4 ms | 199.8 ms | 1.01x (1.00 to 1.01) | 32.7 MB | 604 KB |
-| Rust (LTO) | same steps | 193.5 ms | 195.8 ms | 1.03x (1.03 to 1.04) | 32.4 MB | 410 KB |
-| Rust | same steps | 193.7 ms | 195.2 ms | 1.03x (1.03 to 1.04) | 32.5 MB | 491 KB |
-| Go | same steps | 204.0 ms | 208.8 ms | 0.98x (0.97 to 0.98) | 67.9 MB | 2.4 MB |
-| Python | same steps | 10108.3 ms | 10116.2 ms | 0.02x (0.02 to 0.02) | 44.5 MB | - |
-| C++ | unsafe | 197.5 ms | 198.8 ms | 1.01x (1.01 to 1.02) | 47.0 MB | 37 KB |
+| Nozomi | - | 200.2 ms | 206.7 ms | - | 32.6 MB | 603 KB |
+| Nozomi, the same program again | - | 199.2 ms | 204.2 ms | 1.00x (0.99 to 1.01) | 32.6 MB | 603 KB |
+| Nozomi, tuned for this processor | - | 200.6 ms | 204.7 ms | 1.00x (0.99 to 1.01) | 32.6 MB | 506 KB |
+| Nozomi, without overflow checks | - | 197.3 ms | 205.2 ms | 1.01x (1.01 to 1.02) | 32.6 MB | 603 KB |
+| Rust (LTO) | same steps | 192.9 ms | 199.6 ms | 1.04x (1.03 to 1.04) | 32.4 MB | 410 KB |
+| Rust | same steps | 193.7 ms | 199.6 ms | 1.03x (1.03 to 1.04) | 32.5 MB | 491 KB |
+| Go | same steps | 203.7 ms | 212.0 ms | 0.98x (0.98 to 0.99) | 68.2 MB | 2.4 MB |
+| Python | same steps | 10047.8 ms | 11287.5 ms | 0.02x (0.02 to 0.02) | 44.6 MB | - |
+| C++ | unsafe | 197.2 ms | 202.7 ms | 1.01x (1.01 to 1.02) | 47.0 MB | 37 KB |
 
 </details>
 
@@ -271,21 +1353,21 @@ Add up the sales in a CSV file. All read the same file, and add up whole cents f
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/csv_stats-dark.svg">
-  <img src="charts/csv_stats.svg" width="640" alt="Add up the sales in a CSV file: Nozomi 31.7 ms, Rust 17.5 ms, Go 33.5 ms, Python 190.8 ms, C++ 20.9 ms">
+  <img src="charts/csv_stats.svg" width="640" alt="Add up the sales in a CSV file: Nozomi 12.4 ms, Rust 17.3 ms, Go 33.3 ms, Python 189.7 ms, C++ 20.9 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 31.7 ms | 32.2 ms | - | 30.7 MB | 627 KB |
-| Nozomi, the same program again | - | 31.5 ms | 31.9 ms | 1.01x (1.00 to 1.02) | 30.7 MB | 627 KB |
-| Nozomi, tuned for this processor | - | 33.7 ms | 34.1 ms | 0.94x (0.94 to 0.95) | 30.7 MB | 528 KB |
-| Rust (LTO) | own style | 17.5 ms | 17.9 ms | 1.81x (1.80 to 1.84) | 12.0 MB | 433 KB |
-| Rust | own style | 21.2 ms | 21.7 ms | 1.49x (1.49 to 1.51) | 12.1 MB | 514 KB |
-| Go | own style | 33.5 ms | 34.1 ms | 0.95x (0.94 to 0.96) | 27.2 MB | 2.5 MB |
-| Python | own style | 190.8 ms | 194.8 ms | 0.17x (0.16 to 0.17) | 59.9 MB | - |
-| C++ | unsafe | 20.9 ms | 21.3 ms | 1.51x (1.51 to 1.53) | 11.8 MB | 40 KB |
+| Nozomi | - | 12.4 ms | 12.7 ms | - | 12.4 MB | 670 KB |
+| Nozomi, the same program again | - | 12.4 ms | 12.7 ms | 1.00x (0.99 to 1.01) | 12.4 MB | 670 KB |
+| Nozomi, tuned for this processor | - | 12.2 ms | 12.3 ms | 1.02x (1.01 to 1.02) | 12.3 MB | 549 KB |
+| Rust (LTO) | own style | 17.3 ms | 17.7 ms | 0.71x (0.71 to 0.72) | 12.0 MB | 433 KB |
+| Rust | own style | 21.2 ms | 21.6 ms | 0.58x (0.58 to 0.59) | 12.1 MB | 514 KB |
+| Go | own style | 33.3 ms | 33.9 ms | 0.37x (0.37 to 0.37) | 27.0 MB | 2.5 MB |
+| Python | own style | 189.7 ms | 193.1 ms | 0.07x (0.06 to 0.07) | 59.9 MB | - |
+| C++ | unsafe | 20.9 ms | 21.1 ms | 0.59x (0.59 to 0.60) | 11.9 MB | 40 KB |
 
 </details>
 
@@ -295,18 +1377,18 @@ Multiply two lists of decimals, sixteen at a time.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/dot-dark.svg">
-  <img src="charts/dot.svg" width="640" alt="Multiply two lists of decimals, sixteen at a time: Nozomi 15.9 ms, Rust 15.6 ms">
+  <img src="charts/dot.svg" width="640" alt="Multiply two lists of decimals, sixteen at a time: Nozomi 15.6 ms, Rust 15.3 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 15.9 ms | 16.1 ms | - | 2.5 MB | 622 KB |
-| Nozomi, the same program again | - | 15.9 ms | 16.7 ms | 1.00x (0.99 to 1.01) | 2.5 MB | 622 KB |
-| Nozomi, tuned for this processor | - | 15.7 ms | 16.1 ms | 1.01x (1.00 to 1.02) | 2.4 MB | 509 KB |
-| Rust | same steps | 15.6 ms | 16.5 ms | 1.02x (1.00 to 1.03) | 2.2 MB | 492 KB |
-| Rust (LTO) | same steps | 15.6 ms | 16.8 ms | 1.02x (1.00 to 1.03) | 2.1 MB | 429 KB |
+| Nozomi | - | 15.6 ms | 15.8 ms | - | 2.4 MB | 576 KB |
+| Nozomi, the same program again | - | 15.6 ms | 15.8 ms | 1.00x (0.99 to 1.01) | 2.4 MB | 576 KB |
+| Nozomi, tuned for this processor | - | 15.7 ms | 15.8 ms | 0.99x (0.99 to 1.01) | 2.3 MB | 487 KB |
+| Rust (LTO) | same steps | 15.3 ms | 15.7 ms | 1.01x (1.01 to 1.02) | 2.1 MB | 429 KB |
+| Rust | same steps | 15.4 ms | 15.7 ms | 1.01x (1.01 to 1.02) | 2.2 MB | 492 KB |
 
 </details>
 
@@ -316,18 +1398,18 @@ Flip cards in every order of ten.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/fannkuch-dark.svg">
-  <img src="charts/fannkuch.svg" width="640" alt="Flip cards in every order of ten: Nozomi 118.7 ms, Rust 177.3 ms">
+  <img src="charts/fannkuch.svg" width="640" alt="Flip cards in every order of ten: Nozomi 118.1 ms, Rust 174.8 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 118.7 ms | 119.9 ms | - | 2.4 MB | 584 KB |
-| Nozomi, the same program again | - | 119.2 ms | 120.1 ms | 1.00x (0.99 to 1.00) | 2.4 MB | 584 KB |
-| Nozomi, tuned for this processor | - | 120.7 ms | 121.9 ms | 0.98x (0.98 to 0.99) | 2.3 MB | 489 KB |
-| Rust (LTO) | same steps | 177.3 ms | 180.1 ms | 0.67x (0.67 to 0.67) | 1.9 MB | 409 KB |
-| Rust | same steps | 181.7 ms | 183.7 ms | 0.65x (0.65 to 0.66) | 2.0 MB | 471 KB |
+| Nozomi | - | 118.1 ms | 119.0 ms | - | 2.4 MB | 559 KB |
+| Nozomi, the same program again | - | 118.2 ms | 119.6 ms | 1.00x (0.99 to 1.00) | 2.4 MB | 559 KB |
+| Nozomi, tuned for this processor | - | 119.0 ms | 120.0 ms | 0.99x (0.99 to 1.00) | 2.3 MB | 485 KB |
+| Rust (LTO) | same steps | 174.8 ms | 177.7 ms | 0.68x (0.67 to 0.68) | 1.9 MB | 409 KB |
+| Rust | same steps | 178.3 ms | 181.0 ms | 0.66x (0.66 to 0.67) | 2.0 MB | 471 KB |
 
 </details>
 
@@ -337,18 +1419,18 @@ Turn numbers into text and back.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/format-dark.svg">
-  <img src="charts/format.svg" width="640" alt="Turn numbers into text and back: Nozomi 302.9 ms, Rust 388.5 ms">
+  <img src="charts/format.svg" width="640" alt="Turn numbers into text and back: Nozomi 263.5 ms, Rust 379.5 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 302.9 ms | 309.3 ms | - | 2.5 MB | 623 KB |
-| Nozomi, the same program again | - | 301.2 ms | 307.5 ms | 1.01x (1.00 to 1.01) | 2.4 MB | 623 KB |
-| Nozomi, tuned for this processor | - | 288.2 ms | 294.8 ms | 1.05x (1.04 to 1.06) | 2.3 MB | 511 KB |
-| Rust (LTO) | same steps | 388.5 ms | 396.7 ms | 0.78x (0.77 to 0.78) | 2.0 MB | 430 KB |
-| Rust | same steps | 409.5 ms | 414.1 ms | 0.74x (0.74 to 0.75) | 2.1 MB | 510 KB |
+| Nozomi | - | 263.5 ms | 265.2 ms | - | 2.4 MB | 597 KB |
+| Nozomi, the same program again | - | 263.5 ms | 265.8 ms | 1.00x (1.00 to 1.00) | 2.4 MB | 597 KB |
+| Nozomi, tuned for this processor | - | 251.0 ms | 253.2 ms | 1.05x (1.04 to 1.05) | 2.3 MB | 507 KB |
+| Rust (LTO) | same steps | 379.5 ms | 384.8 ms | 0.69x (0.69 to 0.70) | 2.0 MB | 430 KB |
+| Rust | same steps | 399.5 ms | 402.9 ms | 0.66x (0.66 to 0.66) | 2.1 MB | 510 KB |
 
 </details>
 
@@ -358,18 +1440,18 @@ Work out a formula for many points.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/formula-dark.svg">
-  <img src="charts/formula.svg" width="640" alt="Work out a formula for many points: Nozomi 104.3 ms, Rust 108.8 ms">
+  <img src="charts/formula.svg" width="640" alt="Work out a formula for many points: Nozomi 101.5 ms, Rust 102.3 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 104.3 ms | 116.4 ms | - | 2.2 MB | 621 KB |
-| Nozomi, the same program again | - | 104.8 ms | 114.7 ms | 1.00x (0.95 to 1.03) | 2.2 MB | 621 KB |
-| Nozomi, tuned for this processor | - | 164.6 ms | 165.3 ms | 0.63x (0.62 to 0.65) | 2.1 MB | 508 KB |
-| Rust | same steps | 108.8 ms | 112.6 ms | 0.96x (0.93 to 1.00) | 2.1 MB | 492 KB |
-| Rust (LTO) | same steps | 158.2 ms | 158.8 ms | 0.66x (0.64 to 0.68) | 2.0 MB | 429 KB |
+| Nozomi | - | 101.5 ms | 109.0 ms | - | 2.2 MB | 595 KB |
+| Nozomi, the same program again | - | 102.9 ms | 113.2 ms | 0.99x (0.96 to 1.03) | 2.2 MB | 595 KB |
+| Nozomi, tuned for this processor | - | 160.9 ms | 162.0 ms | 0.63x (0.62 to 0.65) | 2.1 MB | 507 KB |
+| Rust | same steps | 102.3 ms | 107.1 ms | 0.99x (0.96 to 1.04) | 2.1 MB | 492 KB |
+| Rust (LTO) | same steps | 154.5 ms | 155.5 ms | 0.66x (0.64 to 0.68) | 2.0 MB | 429 KB |
 
 </details>
 
@@ -379,18 +1461,42 @@ Play the Game of Life.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/life-dark.svg">
-  <img src="charts/life.svg" width="640" alt="Play the Game of Life: Nozomi 20.4 ms, Rust 18.1 ms">
+  <img src="charts/life.svg" width="640" alt="Play the Game of Life: Nozomi 18.3 ms, Rust 17.6 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 20.4 ms | 21.6 ms | - | 4.6 MB | 601 KB |
-| Nozomi, the same program again | - | 20.5 ms | 20.8 ms | 1.00x (0.99 to 1.01) | 4.6 MB | 601 KB |
-| Nozomi, tuned for this processor | - | 17.4 ms | 18.5 ms | 1.17x (1.15 to 1.19) | 4.5 MB | 489 KB |
-| Rust (LTO) | same steps | 18.1 ms | 18.5 ms | 1.13x (1.11 to 1.15) | 4.4 MB | 409 KB |
-| Rust | same steps | 19.2 ms | 19.6 ms | 1.07x (1.05 to 1.08) | 4.5 MB | 471 KB |
+| Nozomi | - | 18.3 ms | 19.1 ms | - | 4.6 MB | 557 KB |
+| Nozomi, the same program again | - | 18.3 ms | 18.8 ms | 1.00x (0.98 to 1.01) | 4.6 MB | 557 KB |
+| Nozomi, tuned for this processor | - | 17.1 ms | 17.8 ms | 1.07x (1.06 to 1.08) | 4.5 MB | 486 KB |
+| Rust (LTO) | same steps | 17.6 ms | 18.3 ms | 1.04x (1.02 to 1.05) | 4.4 MB | 409 KB |
+| Rust | same steps | 18.7 ms | 19.1 ms | 0.98x (0.97 to 0.99) | 4.5 MB | 471 KB |
+
+</details>
+
+### mandelbrot
+
+Draw the Mandelbrot set, on all processors. From the Benchmarks Game, with a smaller picture. All use every processor. Nozomi, Rust, C++ and Go take eight points at once. Python takes one after the other, which is faster there, and has processes instead of threads, so its memory is that of the first one. Nozomi and Rust say where to multiply and add in one step, C++ and Go do that by themselves, and Python doesn't.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/mandelbrot-dark.svg">
+  <img src="charts/mandelbrot.svg" width="640" alt="Draw the Mandelbrot set, on all processors: Nozomi 14.1 ms, Rust 13.5 ms, Go 38.3 ms, Python 1597.2 ms, C++ 13.8 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 14.1 ms | 14.2 ms | - | 8.0 MB | 608 KB |
+| Nozomi, the same program again | - | 14.1 ms | 14.2 ms | 1.00x (1.00 to 1.00) | 8.0 MB | 608 KB |
+| Nozomi, tuned for this processor | - | 14.1 ms | 14.1 ms | 1.00x (1.00 to 1.00) | 8.0 MB | 513 KB |
+| Rust (LTO) | same steps | 13.5 ms | 13.6 ms | 1.04x (1.04 to 1.05) | 4.5 MB | 435 KB |
+| Rust | same steps | 13.5 ms | 13.7 ms | 1.04x (1.04 to 1.05) | 4.5 MB | 501 KB |
+| Go | same steps | 38.3 ms | 39.1 ms | 0.37x (0.36 to 0.37) | 7.7 MB | 2.4 MB |
+| Python | own style | 1597.2 ms | 1641.3 ms | 0.01x (0.01 to 0.01) | 24.6 MB | - |
+| C++ | unsafe | 13.8 ms | 14.0 ms | 1.02x (1.01 to 1.02) | 4.3 MB | 35 KB |
 
 </details>
 
@@ -400,18 +1506,18 @@ Multiply two matrices.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/matrix-dark.svg">
-  <img src="charts/matrix.svg" width="640" alt="Multiply two matrices: Nozomi 64.9 ms, Rust 65.1 ms">
+  <img src="charts/matrix.svg" width="640" alt="Multiply two matrices: Nozomi 64.2 ms, Rust 64.5 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 64.9 ms | 65.2 ms | - | 10.6 MB | 621 KB |
-| Nozomi, the same program again | - | 64.7 ms | 65.1 ms | 1.00x (1.00 to 1.01) | 10.6 MB | 621 KB |
-| Nozomi, tuned for this processor | - | 65.0 ms | 65.5 ms | 1.00x (1.00 to 1.00) | 10.5 MB | 509 KB |
-| Rust | same steps | 65.1 ms | 65.4 ms | 1.00x (0.99 to 1.00) | 10.5 MB | 509 KB |
-| Rust (LTO) | same steps | 65.1 ms | 65.4 ms | 1.00x (0.99 to 1.00) | 10.4 MB | 429 KB |
+| Nozomi | - | 64.2 ms | 64.4 ms | - | 10.5 MB | 596 KB |
+| Nozomi, the same program again | - | 64.2 ms | 64.5 ms | 1.00x (1.00 to 1.00) | 10.5 MB | 596 KB |
+| Nozomi, tuned for this processor | - | 64.5 ms | 64.8 ms | 1.00x (0.99 to 1.00) | 10.5 MB | 507 KB |
+| Rust (LTO) | same steps | 64.5 ms | 65.1 ms | 1.00x (0.99 to 1.00) | 10.4 MB | 429 KB |
+| Rust | same steps | 64.6 ms | 65.0 ms | 0.99x (0.99 to 1.00) | 10.5 MB | 509 KB |
 
 </details>
 
@@ -421,18 +1527,18 @@ Move the planets around the sun.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/nbody-dark.svg">
-  <img src="charts/nbody.svg" width="640" alt="Move the planets around the sun: Nozomi 25.2 ms, Rust 25.0 ms">
+  <img src="charts/nbody.svg" width="640" alt="Move the planets around the sun: Nozomi 24.7 ms, Rust 24.5 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 25.2 ms | 25.7 ms | - | 2.2 MB | 621 KB |
-| Nozomi, the same program again | - | 25.0 ms | 25.6 ms | 1.01x (0.99 to 1.02) | 2.2 MB | 621 KB |
-| Nozomi, tuned for this processor | - | 26.9 ms | 27.5 ms | 0.94x (0.93 to 0.95) | 2.1 MB | 508 KB |
-| Rust | same steps | 25.0 ms | 25.4 ms | 1.01x (1.00 to 1.02) | 2.0 MB | 509 KB |
-| Rust (LTO) | same steps | 25.1 ms | 25.5 ms | 1.00x (0.99 to 1.02) | 1.9 MB | 429 KB |
+| Nozomi | - | 24.7 ms | 25.2 ms | - | 2.1 MB | 595 KB |
+| Nozomi, the same program again | - | 24.7 ms | 25.2 ms | 1.00x (0.99 to 1.01) | 2.1 MB | 595 KB |
+| Nozomi, tuned for this processor | - | 27.5 ms | 27.8 ms | 0.90x (0.89 to 0.91) | 2.1 MB | 506 KB |
+| Rust (LTO) | same steps | 24.5 ms | 25.0 ms | 1.01x (1.00 to 1.01) | 1.9 MB | 429 KB |
+| Rust | same steps | 24.9 ms | 25.2 ms | 0.99x (0.98 to 1.01) | 2.0 MB | 509 KB |
 
 </details>
 
@@ -442,18 +1548,42 @@ Find the part of a list with the largest sum.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/parts-dark.svg">
-  <img src="charts/parts.svg" width="640" alt="Find the part of a list with the largest sum: Nozomi 25.3 ms, Rust 24.3 ms">
+  <img src="charts/parts.svg" width="640" alt="Find the part of a list with the largest sum: Nozomi 24.4 ms, Rust 24.0 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 25.3 ms | 27.9 ms | - | 20.3 MB | 584 KB |
-| Nozomi, the same program again | - | 25.4 ms | 25.6 ms | 1.00x (0.99 to 1.01) | 20.3 MB | 584 KB |
-| Nozomi, tuned for this processor | - | 25.4 ms | 26.3 ms | 1.00x (0.99 to 1.00) | 20.3 MB | 489 KB |
-| Rust (LTO) | same steps | 24.3 ms | 24.9 ms | 1.04x (1.04 to 1.05) | 20.1 MB | 409 KB |
-| Rust | same steps | 24.5 ms | 25.5 ms | 1.03x (1.01 to 1.04) | 20.2 MB | 472 KB |
+| Nozomi | - | 24.4 ms | 25.2 ms | - | 20.3 MB | 558 KB |
+| Nozomi, the same program again | - | 24.4 ms | 24.8 ms | 1.00x (1.00 to 1.01) | 20.3 MB | 558 KB |
+| Nozomi, tuned for this processor | - | 24.5 ms | 25.7 ms | 1.00x (0.99 to 1.01) | 20.2 MB | 486 KB |
+| Rust (LTO) | same steps | 24.0 ms | 25.4 ms | 1.02x (1.00 to 1.03) | 20.1 MB | 409 KB |
+| Rust | same steps | 24.1 ms | 24.8 ms | 1.01x (1.00 to 1.03) | 20.2 MB | 472 KB |
+
+</details>
+
+### read_floats
+
+Read a million decimals. Half of the numbers are places on a map, such as `-122.4194155`, and half have all 17 digits. All keep every number, and then compute one number from all of their bits, so that a single wrong bit shows. C++ finds the end of a line while it reads the number, and the others look for it first. For Python, that check takes about as long as the reading.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/read_floats-dark.svg">
+  <img src="charts/read_floats.svg" width="640" alt="Read a million decimals: Nozomi 17.5 ms, Rust 20.1 ms, Go 45.6 ms, Python 256.0 ms, C++ 30.4 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 17.5 ms | 17.8 ms | - | 28.1 MB | 646 KB |
+| Nozomi, the same program again | - | 17.5 ms | 17.8 ms | 1.01x (0.99 to 1.01) | 28.1 MB | 646 KB |
+| Nozomi, tuned for this processor | - | 16.5 ms | 16.7 ms | 1.06x (1.05 to 1.07) | 28.0 MB | 546 KB |
+| Rust (LTO) | same steps | 20.1 ms | 20.6 ms | 0.87x (0.86 to 0.88) | 27.9 MB | 428 KB |
+| Rust | same steps | 21.5 ms | 21.8 ms | 0.82x (0.81 to 0.82) | 28.0 MB | 510 KB |
+| Go | same steps | 45.6 ms | 46.6 ms | 0.38x (0.38 to 0.39) | 56.4 MB | 2.4 MB |
+| Python | same steps | 256.0 ms | 262.6 ms | 0.07x (0.07 to 0.07) | 160.3 MB | - |
+| C++ | unsafe | 30.4 ms | 30.9 ms | 0.58x (0.57 to 0.58) | 34.1 MB | 37 KB |
 
 </details>
 
@@ -463,18 +1593,66 @@ Find the primes below 5 million.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/sieve-dark.svg">
-  <img src="charts/sieve.svg" width="640" alt="Find the primes below 5 million: Nozomi 57.2 ms, Rust 55.4 ms">
+  <img src="charts/sieve.svg" width="640" alt="Find the primes below 5 million: Nozomi 54.5 ms, Rust 54.5 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 57.2 ms | 57.5 ms | - | 7.2 MB | 583 KB |
-| Nozomi, the same program again | - | 57.2 ms | 57.7 ms | 1.00x (1.00 to 1.00) | 7.2 MB | 583 KB |
-| Nozomi, tuned for this processor | - | 60.0 ms | 60.2 ms | 0.95x (0.95 to 0.96) | 7.1 MB | 488 KB |
-| Rust | same steps | 55.4 ms | 56.0 ms | 1.03x (1.03 to 1.04) | 7.1 MB | 471 KB |
-| Rust (LTO) | same steps | 58.6 ms | 59.0 ms | 0.98x (0.97 to 0.98) | 7.0 MB | 408 KB |
+| Nozomi | - | 54.5 ms | 55.5 ms | - | 7.2 MB | 556 KB |
+| Nozomi, the same program again | - | 54.5 ms | 54.9 ms | 1.00x (1.00 to 1.00) | 7.2 MB | 556 KB |
+| Nozomi, tuned for this processor | - | 54.4 ms | 54.9 ms | 1.00x (1.00 to 1.01) | 7.1 MB | 485 KB |
+| Rust | same steps | 54.5 ms | 55.0 ms | 1.00x (1.00 to 1.00) | 7.1 MB | 471 KB |
+| Rust (LTO) | same steps | 57.8 ms | 58.1 ms | 0.94x (0.94 to 0.95) | 7.0 MB | 408 KB |
+
+</details>
+
+### spectral_norm
+
+Work with a matrix without an end. From the Benchmarks Game, with a smaller size. All work out each cell of the matrix again when they need it, one after the other, and use one thread.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/spectral_norm-dark.svg">
+  <img src="charts/spectral_norm.svg" width="640" alt="Work with a matrix without an end: Nozomi 24.6 ms, Go 22.7 ms, Rust 23.3 ms, Python 2908.0 ms, C++ 23.0 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 24.6 ms | 25.2 ms | - | 2.2 MB | 596 KB |
+| Nozomi, the same program again | - | 24.7 ms | 25.4 ms | 1.00x (0.98 to 1.01) | 2.2 MB | 596 KB |
+| Nozomi, tuned for this processor | - | 24.9 ms | 25.6 ms | 0.99x (0.97 to 1.01) | 2.2 MB | 507 KB |
+| Go | same steps | 22.7 ms | 23.3 ms | 1.08x (1.06 to 1.10) | 5.0 MB | 2.4 MB |
+| Rust (LTO) | same steps | 23.3 ms | 23.8 ms | 1.05x (1.04 to 1.07) | 2.0 MB | 429 KB |
+| Rust | same steps | 23.7 ms | 24.0 ms | 1.04x (1.02 to 1.05) | 2.1 MB | 492 KB |
+| Python | same steps | 2908.0 ms | 2941.5 ms | 0.01x (0.01 to 0.01) | 13.1 MB | - |
+| C++ | unsafe | 23.0 ms | 23.4 ms | 1.07x (1.05 to 1.09) | 1.9 MB | 35 KB |
+
+</details>
+
+### write_floats
+
+Write a million decimals, each as short as it can be. The same numbers as in `read_floats`. All make them first, and then write the shortest text that reads back the same. For Python, making them takes about a third of the time.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/write_floats-dark.svg">
+  <img src="charts/write_floats.svg" width="640" alt="Write a million decimals, each as short as it can be: Nozomi 27.4 ms, Go 42.4 ms, Rust 45.7 ms, Python 524.6 ms, C++ 33.8 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 27.4 ms | 27.6 ms | - | 27.8 MB | 560 KB |
+| Nozomi, the same program again | - | 27.4 ms | 28.0 ms | 1.00x (0.99 to 1.00) | 27.8 MB | 560 KB |
+| Nozomi, tuned for this processor | - | 26.1 ms | 26.5 ms | 1.05x (1.05 to 1.06) | 27.7 MB | 486 KB |
+| Go | same steps | 42.4 ms | 43.1 ms | 0.65x (0.64 to 0.65) | 76.5 MB | 2.1 MB |
+| Rust (LTO) | same steps | 45.7 ms | 46.9 ms | 0.60x (0.60 to 0.60) | 27.6 MB | 431 KB |
+| Rust | same steps | 50.3 ms | 50.8 ms | 0.55x (0.54 to 0.55) | 27.7 MB | 510 KB |
+| Python | same steps | 524.6 ms | 532.1 ms | 0.05x (0.05 to 0.05) | 144.9 MB | - |
+| C++ | unsafe | 33.8 ms | 34.4 ms | 0.81x (0.81 to 0.82) | 52.7 MB | 36 KB |
 
 </details>
 
@@ -482,10 +1660,14 @@ Find the primes below 5 million.
 
 | Program | Race | Nozomi | Rust | C++ | Go | Python | Nozomi / best rival | Nozomi is |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [`characters`](#characters) | same steps | 20.7 ms | 17.0 ms | - | - | - | 1.21x (1.18 to 1.24) | 1.21x slower |
-| [`many_texts`](#many_texts) | same steps | 21.7 ms | 53.2 ms | - | - | - | 0.41x (0.40 to 0.42) | 2.45x faster |
-| [`short_texts`](#short_texts) | same steps | 39.4 ms | 84.5 ms | - | - | - | 0.47x (0.46 to 0.47) | 2.14x faster |
-| [`texts`](#texts) | same steps | 23.2 ms | 23.9 ms | - | - | - | 0.97x (0.93 to 0.99) | 1.03x faster |
+| [`characters`](#characters) | same steps | 14.5 ms | 16.9 ms | - | - | - | 0.86x (0.85 to 0.88) | 1.17x faster |
+| [`fasta`](#fasta) | same steps | 80.6 ms | 77.7 ms | - | 99.9 ms | 701.3 ms | 1.04x (1.01 to 1.05) | 1.04x slower |
+| [`fasta`](#fasta) | unsafe | 80.6 ms | - | 81.6 ms | - | - | 0.99x (0.98 to 1.00) | no clear difference |
+| [`many_texts`](#many_texts) | same steps | 15.3 ms | 52.9 ms | - | - | - | 0.29x (0.29 to 0.29) | 3.45x faster |
+| [`reverse_complement`](#reverse_complement) | same steps | 21.2 ms | 19.0 ms | - | 26.0 ms | 83.1 ms | 1.11x (1.11 to 1.12) | 1.11x slower |
+| [`reverse_complement`](#reverse_complement) | unsafe | 21.2 ms | - | 24.1 ms | - | - | 0.88x (0.87 to 0.88) | 1.14x faster |
+| [`short_texts`](#short_texts) | same steps | 36.9 ms | 82.2 ms | - | - | - | 0.45x (0.44 to 0.45) | 2.22x faster |
+| [`texts`](#texts) | same steps | 14.3 ms | 23.4 ms | - | - | - | 0.61x (0.59 to 0.62) | 1.64x faster |
 
 ### characters
 
@@ -493,18 +1675,42 @@ Walk over the characters of a text and build a new one.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/characters-dark.svg">
-  <img src="charts/characters.svg" width="640" alt="Walk over the characters of a text and build a new one: Nozomi 20.7 ms, Rust 17.0 ms">
+  <img src="charts/characters.svg" width="640" alt="Walk over the characters of a text and build a new one: Nozomi 14.5 ms, Rust 16.9 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 20.7 ms | 21.6 ms | - | 3.6 MB | 583 KB |
-| Nozomi, the same program again | - | 20.4 ms | 21.5 ms | 1.01x (0.98 to 1.04) | 3.6 MB | 583 KB |
-| Nozomi, tuned for this processor | - | 22.7 ms | 23.5 ms | 0.91x (0.89 to 0.93) | 3.5 MB | 488 KB |
-| Rust (LTO) | same steps | 17.0 ms | 17.4 ms | 1.21x (1.18 to 1.24) | 3.4 MB | 409 KB |
-| Rust | same steps | 17.2 ms | 17.5 ms | 1.20x (1.17 to 1.23) | 3.5 MB | 471 KB |
+| Nozomi | - | 14.5 ms | 15.8 ms | - | 3.5 MB | 558 KB |
+| Nozomi, the same program again | - | 14.7 ms | 15.5 ms | 0.99x (0.97 to 1.01) | 3.5 MB | 558 KB |
+| Nozomi, tuned for this processor | - | 15.3 ms | 15.9 ms | 0.95x (0.94 to 0.98) | 3.5 MB | 485 KB |
+| Rust (LTO) | same steps | 16.9 ms | 17.2 ms | 0.86x (0.85 to 0.88) | 3.4 MB | 409 KB |
+| Rust | same steps | 17.2 ms | 17.4 ms | 0.85x (0.84 to 0.87) | 3.5 MB | 471 KB |
+
+</details>
+
+### fasta
+
+Make up a DNA, and write its 10 million letters. From the Benchmarks Game, with a smaller size. All work out one random number after the other, find its letter in a list, and write lines of 60 letters.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/fasta-dark.svg">
+  <img src="charts/fasta.svg" width="640" alt="Make up a DNA, and write its 10 million letters: Nozomi 80.6 ms, Rust 77.7 ms, Go 99.9 ms, Python 701.3 ms, C++ 81.6 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 80.6 ms | 81.9 ms | - | 2.3 MB | 559 KB |
+| Nozomi, the same program again | - | 80.4 ms | 81.0 ms | 1.00x (1.00 to 1.01) | 2.3 MB | 559 KB |
+| Nozomi, tuned for this processor | - | 80.3 ms | 82.0 ms | 1.00x (0.99 to 1.01) | 2.2 MB | 486 KB |
+| Rust | same steps | 77.7 ms | 80.0 ms | 1.04x (1.01 to 1.05) | 2.1 MB | 489 KB |
+| Rust (LTO) | same steps | 78.4 ms | 80.5 ms | 1.03x (1.02 to 1.04) | 2.0 MB | 409 KB |
+| Go | same steps | 99.9 ms | 100.6 ms | 0.81x (0.80 to 0.81) | 4.6 MB | 2.1 MB |
+| Python | same steps | 701.3 ms | 707.3 ms | 0.11x (0.11 to 0.12) | 13.0 MB | - |
+| C++ | unsafe | 81.6 ms | 82.4 ms | 0.99x (0.98 to 1.00) | 1.9 MB | 35 KB |
 
 </details>
 
@@ -514,18 +1720,42 @@ Make 2 million short texts.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/many_texts-dark.svg">
-  <img src="charts/many_texts.svg" width="640" alt="Make 2 million short texts: Nozomi 21.7 ms, Rust 53.2 ms">
+  <img src="charts/many_texts.svg" width="640" alt="Make 2 million short texts: Nozomi 15.3 ms, Rust 52.9 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 21.7 ms | 22.6 ms | - | 82.5 MB | 585 KB |
-| Nozomi, the same program again | - | 21.6 ms | 23.0 ms | 1.00x (0.96 to 1.02) | 82.5 MB | 585 KB |
-| Nozomi, tuned for this processor | - | 20.8 ms | 21.8 ms | 1.05x (1.02 to 1.06) | 82.4 MB | 489 KB |
-| Rust (LTO) | same steps | 53.2 ms | 56.3 ms | 0.41x (0.40 to 0.42) | 83.8 MB | 409 KB |
-| Rust | same steps | 58.5 ms | 61.0 ms | 0.37x (0.37 to 0.38) | 83.9 MB | 472 KB |
+| Nozomi | - | 15.3 ms | 15.6 ms | - | 82.5 MB | 557 KB |
+| Nozomi, the same program again | - | 15.4 ms | 15.8 ms | 0.99x (0.99 to 1.00) | 82.5 MB | 557 KB |
+| Nozomi, tuned for this processor | - | 10.9 ms | 11.2 ms | 1.40x (1.39 to 1.41) | 82.4 MB | 486 KB |
+| Rust (LTO) | same steps | 52.9 ms | 56.5 ms | 0.29x (0.29 to 0.29) | 83.8 MB | 409 KB |
+| Rust | same steps | 56.7 ms | 58.3 ms | 0.27x (0.27 to 0.27) | 83.9 MB | 472 KB |
+
+</details>
+
+### reverse_complement
+
+Turn a DNA of 25 million letters round. From the Benchmarks Game, with a smaller input. All read the whole file, join the lines of a sequence, and write it backwards with other letters. All use one thread.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/reverse_complement-dark.svg">
+  <img src="charts/reverse_complement.svg" width="640" alt="Turn a DNA of 25 million letters round: Nozomi 21.2 ms, Rust 19.0 ms, Go 26.0 ms, Python 83.1 ms, C++ 24.1 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 21.2 ms | 21.7 ms | - | 71.6 MB | 603 KB |
+| Nozomi, the same program again | - | 21.1 ms | 21.7 ms | 1.00x (0.99 to 1.01) | 71.6 MB | 603 KB |
+| Nozomi, tuned for this processor | - | 20.1 ms | 20.7 ms | 1.05x (1.05 to 1.06) | 71.6 MB | 507 KB |
+| Rust (LTO) | same steps | 19.0 ms | 19.2 ms | 1.11x (1.11 to 1.12) | 67.4 MB | 409 KB |
+| Rust | same steps | 19.3 ms | 19.7 ms | 1.10x (1.09 to 1.11) | 67.6 MB | 490 KB |
+| Go | same steps | 26.0 ms | 26.6 ms | 0.81x (0.81 to 0.83) | 142.6 MB | 2.1 MB |
+| Python | same steps | 83.1 ms | 83.9 ms | 0.25x (0.25 to 0.26) | 198.7 MB | - |
+| C++ | unsafe | 24.1 ms | 24.2 ms | 0.88x (0.87 to 0.88) | 122.6 MB | 37 KB |
 
 </details>
 
@@ -535,18 +1765,18 @@ Make, compare, copy and grow texts of a few bytes.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/short_texts-dark.svg">
-  <img src="charts/short_texts.svg" width="640" alt="Make, compare, copy and grow texts of a few bytes: Nozomi 39.4 ms, Rust 84.5 ms">
+  <img src="charts/short_texts.svg" width="640" alt="Make, compare, copy and grow texts of a few bytes: Nozomi 36.9 ms, Rust 82.2 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 39.4 ms | 41.3 ms | - | 122.9 MB | 583 KB |
-| Nozomi, the same program again | - | 39.3 ms | 39.7 ms | 1.00x (0.99 to 1.01) | 122.6 MB | 583 KB |
-| Nozomi, tuned for this processor | - | 37.8 ms | 39.1 ms | 1.04x (1.03 to 1.05) | 122.5 MB | 488 KB |
-| Rust (LTO) | same steps | 84.5 ms | 90.9 ms | 0.47x (0.46 to 0.47) | 123.9 MB | 409 KB |
-| Rust | same steps | 90.5 ms | 92.6 ms | 0.44x (0.43 to 0.45) | 124.0 MB | 471 KB |
+| Nozomi | - | 36.9 ms | 37.5 ms | - | 122.6 MB | 559 KB |
+| Nozomi, the same program again | - | 36.7 ms | 37.3 ms | 1.01x (1.00 to 1.01) | 122.6 MB | 559 KB |
+| Nozomi, tuned for this processor | - | 34.4 ms | 35.1 ms | 1.07x (1.06 to 1.08) | 122.5 MB | 485 KB |
+| Rust (LTO) | same steps | 82.2 ms | 89.9 ms | 0.45x (0.44 to 0.45) | 123.9 MB | 409 KB |
+| Rust | same steps | 87.3 ms | 90.2 ms | 0.42x (0.42 to 0.43) | 124.0 MB | 471 KB |
 
 </details>
 
@@ -556,18 +1786,18 @@ Keep 2 million short texts in one piece of memory.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/texts-dark.svg">
-  <img src="charts/texts.svg" width="640" alt="Keep 2 million short texts in one piece of memory: Nozomi 23.2 ms, Rust 23.9 ms">
+  <img src="charts/texts.svg" width="640" alt="Keep 2 million short texts in one piece of memory: Nozomi 14.3 ms, Rust 23.4 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 23.2 ms | 24.0 ms | - | 23.6 MB | 602 KB |
-| Nozomi, the same program again | - | 23.0 ms | 23.8 ms | 1.01x (0.98 to 1.04) | 23.6 MB | 602 KB |
-| Nozomi, tuned for this processor | - | 20.0 ms | 20.8 ms | 1.16x (1.12 to 1.19) | 23.6 MB | 490 KB |
-| Rust | same steps | 23.9 ms | 25.1 ms | 0.97x (0.93 to 0.99) | 33.8 MB | 472 KB |
-| Rust (LTO) | same steps | 24.4 ms | 25.3 ms | 0.95x (0.92 to 0.98) | 33.7 MB | 410 KB |
+| Nozomi | - | 14.3 ms | 14.7 ms | - | 23.6 MB | 560 KB |
+| Nozomi, the same program again | - | 14.4 ms | 14.8 ms | 0.99x (0.97 to 1.01) | 23.6 MB | 560 KB |
+| Nozomi, tuned for this processor | - | 13.5 ms | 14.1 ms | 1.06x (1.04 to 1.07) | 23.5 MB | 486 KB |
+| Rust | same steps | 23.4 ms | 24.7 ms | 0.61x (0.59 to 0.62) | 33.8 MB | 472 KB |
+| Rust (LTO) | same steps | 23.9 ms | 25.2 ms | 0.60x (0.58 to 0.61) | 33.7 MB | 410 KB |
 
 </details>
 
@@ -575,15 +1805,15 @@ Keep 2 million short texts in one piece of memory.
 
 | Program | Race | Nozomi | Rust | C++ | Go | Python | Nozomi / best rival | Nozomi is |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [`chains`](#chains) | same steps | 17.7 ms | 18.5 ms | - | - | - | 0.96x (0.95 to 0.97) | 1.04x faster |
-| [`heap`](#heap) | same steps | 82.1 ms | 78.3 ms | - | - | - | 1.05x (1.04 to 1.06) | 1.05x slower |
-| [`heap_text`](#heap_text) | same steps | 107.7 ms | 110.0 ms | - | - | - | 0.98x (0.97 to 0.98) | no clear difference |
-| [`list`](#list) | unsafe | 27.7 ms | - | 35.2 ms | - | - | 0.79x (0.78 to 0.79) | 1.27x faster |
-| [`sort`](#sort) | same steps | 30.6 ms | 40.8 ms | - | - | - | 0.75x (0.75 to 0.76) | 1.33x faster |
-| [`sort_numbers`](#sort_numbers) | same steps | 110.9 ms | 111.7 ms | - | - | - | 0.99x (0.99 to 1.00) | no clear difference |
-| [`sort_texts`](#sort_texts) | same steps | 29.7 ms | 42.2 ms | - | - | - | 0.70x (0.62 to 0.72) | 1.42x faster |
-| [`vector_push`](#vector_push) | same steps | 33.1 ms | 130.1 ms | - | - | - | 0.25x (0.25 to 0.26) | 3.93x faster |
-| [`vectors`](#vectors) | same steps | 36.5 ms | 113.0 ms | - | - | - | 0.32x (0.32 to 0.32) | 3.10x faster |
+| [`chains`](#chains) | same steps | 16.9 ms | 17.9 ms | - | - | - | 0.94x (0.93 to 0.95) | 1.06x faster |
+| [`heap`](#heap) | same steps | 78.3 ms | 75.9 ms | - | - | - | 1.03x (1.02 to 1.04) | 1.03x slower |
+| [`heap_text`](#heap_text) | same steps | 101.4 ms | 106.8 ms | - | - | - | 0.95x (0.94 to 0.95) | 1.05x faster |
+| [`list`](#list) | unsafe | 26.0 ms | - | 33.2 ms | - | - | 0.78x (0.77 to 0.79) | 1.27x faster |
+| [`sort`](#sort) | same steps | 29.0 ms | 39.7 ms | - | - | - | 0.73x (0.73 to 0.74) | 1.37x faster |
+| [`sort_numbers`](#sort_numbers) | same steps | 109.1 ms | 109.8 ms | - | - | - | 0.99x (0.99 to 1.00) | no clear difference |
+| [`sort_texts`](#sort_texts) | same steps | 27.5 ms | 41.0 ms | - | - | - | 0.67x (0.67 to 0.68) | 1.49x faster |
+| [`vector_push`](#vector_push) | same steps | 32.0 ms | 127.8 ms | - | - | - | 0.25x (0.25 to 0.25) | 4.00x faster |
+| [`vectors`](#vectors) | same steps | 35.9 ms | 111.8 ms | - | - | - | 0.32x (0.31 to 0.33) | 3.12x faster |
 
 ### chains
 
@@ -591,18 +1821,18 @@ Filter and change lists in several steps.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/chains-dark.svg">
-  <img src="charts/chains.svg" width="640" alt="Filter and change lists in several steps: Nozomi 17.7 ms, Rust 18.5 ms">
+  <img src="charts/chains.svg" width="640" alt="Filter and change lists in several steps: Nozomi 16.9 ms, Rust 17.9 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 17.7 ms | 18.3 ms | - | 14.2 MB | 588 KB |
-| Nozomi, the same program again | - | 17.5 ms | 18.6 ms | 1.01x (0.99 to 1.02) | 14.2 MB | 588 KB |
-| Nozomi, tuned for this processor | - | 20.6 ms | 21.7 ms | 0.86x (0.85 to 0.87) | 14.1 MB | 488 KB |
-| Rust (LTO) | same steps | 18.5 ms | 19.1 ms | 0.96x (0.95 to 0.97) | 14.0 MB | 409 KB |
-| Rust | same steps | 18.5 ms | 19.7 ms | 0.96x (0.94 to 0.97) | 14.1 MB | 472 KB |
+| Nozomi | - | 16.9 ms | 17.3 ms | - | 14.1 MB | 559 KB |
+| Nozomi, the same program again | - | 16.7 ms | 16.9 ms | 1.01x (1.00 to 1.02) | 14.1 MB | 559 KB |
+| Nozomi, tuned for this processor | - | 19.6 ms | 19.8 ms | 0.86x (0.85 to 0.87) | 14.1 MB | 486 KB |
+| Rust (LTO) | same steps | 17.9 ms | 18.1 ms | 0.94x (0.93 to 0.95) | 14.0 MB | 409 KB |
+| Rust | same steps | 18.1 ms | 18.6 ms | 0.93x (0.92 to 0.94) | 14.1 MB | 472 KB |
 
 </details>
 
@@ -612,18 +1842,18 @@ Always take the largest of many numbers.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/heap-dark.svg">
-  <img src="charts/heap.svg" width="640" alt="Always take the largest of many numbers: Nozomi 82.1 ms, Rust 78.3 ms">
+  <img src="charts/heap.svg" width="640" alt="Always take the largest of many numbers: Nozomi 78.3 ms, Rust 75.9 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 82.1 ms | 83.1 ms | - | 3.9 MB | 583 KB |
-| Nozomi, the same program again | - | 82.4 ms | 82.9 ms | 1.00x (0.99 to 1.01) | 5.6 MB | 583 KB |
-| Nozomi, tuned for this processor | - | 81.8 ms | 82.3 ms | 1.00x (1.00 to 1.01) | 3.8 MB | 488 KB |
-| Rust | same steps | 78.3 ms | 80.1 ms | 1.05x (1.04 to 1.06) | 3.8 MB | 471 KB |
-| Rust (LTO) | same steps | 78.7 ms | 79.6 ms | 1.04x (1.04 to 1.05) | 3.7 MB | 409 KB |
+| Nozomi | - | 78.3 ms | 78.9 ms | - | 5.6 MB | 555 KB |
+| Nozomi, the same program again | - | 78.2 ms | 79.1 ms | 1.00x (0.99 to 1.01) | 3.9 MB | 555 KB |
+| Nozomi, tuned for this processor | - | 78.8 ms | 79.3 ms | 0.99x (0.99 to 1.00) | 3.8 MB | 485 KB |
+| Rust | same steps | 75.9 ms | 76.4 ms | 1.03x (1.02 to 1.04) | 3.8 MB | 471 KB |
+| Rust (LTO) | same steps | 76.2 ms | 76.5 ms | 1.03x (1.02 to 1.03) | 3.7 MB | 409 KB |
 
 </details>
 
@@ -633,18 +1863,18 @@ Always take the last of many texts, by the alphabet.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/heap_text-dark.svg">
-  <img src="charts/heap_text.svg" width="640" alt="Always take the last of many texts, by the alphabet: Nozomi 107.7 ms, Rust 110.0 ms">
+  <img src="charts/heap_text.svg" width="640" alt="Always take the last of many texts, by the alphabet: Nozomi 101.4 ms, Rust 106.8 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 107.7 ms | 108.6 ms | - | 6.7 MB | 584 KB |
-| Nozomi, the same program again | - | 107.5 ms | 108.6 ms | 1.00x (1.00 to 1.01) | 6.7 MB | 584 KB |
-| Nozomi, tuned for this processor | - | 107.4 ms | 111.8 ms | 1.00x (1.00 to 1.01) | 7.9 MB | 488 KB |
-| Rust (LTO) | same steps | 110.0 ms | 112.3 ms | 0.98x (0.97 to 0.98) | 4.9 MB | 409 KB |
-| Rust | same steps | 113.0 ms | 114.5 ms | 0.95x (0.95 to 0.96) | 5.0 MB | 472 KB |
+| Nozomi | - | 101.4 ms | 101.8 ms | - | 6.7 MB | 556 KB |
+| Nozomi, the same program again | - | 101.5 ms | 102.0 ms | 1.00x (1.00 to 1.00) | 6.7 MB | 556 KB |
+| Nozomi, tuned for this processor | - | 101.6 ms | 102.2 ms | 1.00x (1.00 to 1.00) | 7.8 MB | 485 KB |
+| Rust (LTO) | same steps | 106.8 ms | 107.9 ms | 0.95x (0.94 to 0.95) | 4.9 MB | 409 KB |
+| Rust | same steps | 109.6 ms | 111.2 ms | 0.92x (0.92 to 0.93) | 5.0 MB | 472 KB |
 
 </details>
 
@@ -654,17 +1884,17 @@ Add and remove in the middle of a linked list.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/list-dark.svg">
-  <img src="charts/list.svg" width="640" alt="Add and remove in the middle of a linked list: Nozomi 27.7 ms, C++ 35.2 ms">
+  <img src="charts/list.svg" width="640" alt="Add and remove in the middle of a linked list: Nozomi 26.0 ms, C++ 33.2 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 27.7 ms | 28.1 ms | - | 36.4 MB | 584 KB |
-| Nozomi, the same program again | - | 27.7 ms | 28.2 ms | 1.00x (0.99 to 1.01) | 36.4 MB | 584 KB |
-| Nozomi, tuned for this processor | - | 28.0 ms | 28.3 ms | 0.99x (0.98 to 0.99) | 36.3 MB | 488 KB |
-| C++ | unsafe | 35.2 ms | 36.2 ms | 0.79x (0.78 to 0.79) | 41.5 MB | 34 KB |
+| Nozomi | - | 26.0 ms | 26.5 ms | - | 36.3 MB | 557 KB |
+| Nozomi, the same program again | - | 26.1 ms | 26.5 ms | 1.00x (0.99 to 1.00) | 36.3 MB | 557 KB |
+| Nozomi, tuned for this processor | - | 26.5 ms | 26.9 ms | 0.98x (0.98 to 0.99) | 36.2 MB | 485 KB |
+| C++ | unsafe | 33.2 ms | 35.0 ms | 0.78x (0.77 to 0.79) | 40.1 MB | 34 KB |
 
 </details>
 
@@ -674,18 +1904,18 @@ Sort a million numbers, then 200,000 texts.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/sort-dark.svg">
-  <img src="charts/sort.svg" width="640" alt="Sort a million numbers, then 200,000 texts: Nozomi 30.6 ms, Rust 40.8 ms">
+  <img src="charts/sort.svg" width="640" alt="Sort a million numbers, then 200,000 texts: Nozomi 29.0 ms, Rust 39.7 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 30.6 ms | 31.5 ms | - | 23.7 MB | 606 KB |
-| Nozomi, the same program again | - | 30.7 ms | 31.0 ms | 1.00x (0.99 to 1.01) | 23.7 MB | 606 KB |
-| Nozomi, tuned for this processor | - | 30.4 ms | 30.8 ms | 1.01x (1.00 to 1.02) | 23.7 MB | 507 KB |
-| Rust (LTO) | same steps | 40.8 ms | 41.1 ms | 0.75x (0.75 to 0.76) | 31.2 MB | 412 KB |
-| Rust | same steps | 41.3 ms | 42.0 ms | 0.74x (0.73 to 0.75) | 31.4 MB | 491 KB |
+| Nozomi | - | 29.0 ms | 29.4 ms | - | 23.7 MB | 621 KB |
+| Nozomi, the same program again | - | 29.0 ms | 29.2 ms | 1.00x (1.00 to 1.01) | 23.7 MB | 621 KB |
+| Nozomi, tuned for this processor | - | 28.1 ms | 28.5 ms | 1.03x (1.03 to 1.04) | 23.6 MB | 489 KB |
+| Rust (LTO) | same steps | 39.7 ms | 40.4 ms | 0.73x (0.73 to 0.74) | 31.2 MB | 412 KB |
+| Rust | same steps | 40.3 ms | 41.1 ms | 0.72x (0.71 to 0.73) | 31.3 MB | 491 KB |
 
 </details>
 
@@ -695,18 +1925,18 @@ Sort a million numbers, ten times.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/sort_numbers-dark.svg">
-  <img src="charts/sort_numbers.svg" width="640" alt="Sort a million numbers, ten times: Nozomi 110.9 ms, Rust 111.7 ms">
+  <img src="charts/sort_numbers.svg" width="640" alt="Sort a million numbers, ten times: Nozomi 109.1 ms, Rust 109.8 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 110.9 ms | 112.0 ms | - | 18.8 MB | 604 KB |
-| Nozomi, the same program again | - | 110.8 ms | 111.8 ms | 1.00x (1.00 to 1.01) | 18.8 MB | 604 KB |
-| Nozomi, tuned for this processor | - | 108.2 ms | 109.1 ms | 1.02x (1.02 to 1.03) | 16.6 MB | 490 KB |
-| Rust | same steps | 111.7 ms | 112.7 ms | 0.99x (0.99 to 1.00) | 84.6 MB | 472 KB |
-| Rust (LTO) | same steps | 112.4 ms | 112.8 ms | 0.99x (0.98 to 0.99) | 84.5 MB | 410 KB |
+| Nozomi | - | 109.1 ms | 109.9 ms | - | 16.6 MB | 576 KB |
+| Nozomi, the same program again | - | 109.1 ms | 109.9 ms | 1.00x (0.99 to 1.01) | 16.6 MB | 576 KB |
+| Nozomi, tuned for this processor | - | 106.4 ms | 107.3 ms | 1.03x (1.02 to 1.03) | 18.7 MB | 487 KB |
+| Rust | same steps | 109.8 ms | 110.3 ms | 0.99x (0.99 to 1.00) | 86.7 MB | 472 KB |
+| Rust (LTO) | same steps | 110.5 ms | 111.1 ms | 0.99x (0.98 to 0.99) | 84.5 MB | 410 KB |
 
 </details>
 
@@ -716,18 +1946,18 @@ Sort 300,000 texts.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/sort_texts-dark.svg">
-  <img src="charts/sort_texts.svg" width="640" alt="Sort 300,000 texts: Nozomi 29.7 ms, Rust 42.2 ms">
+  <img src="charts/sort_texts.svg" width="640" alt="Sort 300,000 texts: Nozomi 27.5 ms, Rust 41.0 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 29.7 ms | 38.2 ms | - | 21.6 MB | 603 KB |
-| Nozomi, the same program again | - | 29.8 ms | 38.4 ms | 1.00x (0.99 to 1.01) | 21.6 MB | 603 KB |
-| Nozomi, tuned for this processor | - | 29.9 ms | 38.3 ms | 0.99x (0.99 to 1.00) | 21.6 MB | 489 KB |
-| Rust (LTO) | same steps | 42.2 ms | 53.8 ms | 0.70x (0.62 to 0.72) | 25.6 MB | 411 KB |
-| Rust | same steps | 42.7 ms | 54.2 ms | 0.69x (0.66 to 0.70) | 25.7 MB | 490 KB |
+| Nozomi | - | 27.5 ms | 27.8 ms | - | 21.6 MB | 601 KB |
+| Nozomi, the same program again | - | 27.3 ms | 27.5 ms | 1.01x (1.00 to 1.01) | 21.6 MB | 601 KB |
+| Nozomi, tuned for this processor | - | 26.7 ms | 27.2 ms | 1.03x (1.02 to 1.04) | 21.6 MB | 487 KB |
+| Rust (LTO) | same steps | 41.0 ms | 41.5 ms | 0.67x (0.67 to 0.68) | 25.6 MB | 411 KB |
+| Rust | same steps | 41.3 ms | 42.5 ms | 0.67x (0.66 to 0.67) | 25.7 MB | 490 KB |
 
 </details>
 
@@ -737,18 +1967,18 @@ Grow a list to a million numbers, 100 times.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/vector_push-dark.svg">
-  <img src="charts/vector_push.svg" width="640" alt="Grow a list to a million numbers, 100 times: Nozomi 33.1 ms, Rust 130.1 ms">
+  <img src="charts/vector_push.svg" width="640" alt="Grow a list to a million numbers, 100 times: Nozomi 32.0 ms, Rust 127.8 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 33.1 ms | 33.5 ms | - | 16.6 MB | 584 KB |
-| Nozomi, the same program again | - | 33.2 ms | 33.5 ms | 1.00x (0.98 to 1.01) | 16.6 MB | 584 KB |
-| Nozomi, tuned for this processor | - | 32.9 ms | 33.6 ms | 1.01x (0.99 to 1.01) | 18.7 MB | 488 KB |
-| Rust | same steps | 130.1 ms | 132.2 ms | 0.25x (0.25 to 0.26) | 526.1 MB | 471 KB |
-| Rust (LTO) | same steps | 131.5 ms | 133.5 ms | 0.25x (0.25 to 0.25) | 526.1 MB | 409 KB |
+| Nozomi | - | 32.0 ms | 33.0 ms | - | 16.6 MB | 556 KB |
+| Nozomi, the same program again | - | 31.9 ms | 32.5 ms | 1.00x (0.99 to 1.01) | 16.6 MB | 556 KB |
+| Nozomi, tuned for this processor | - | 32.0 ms | 32.7 ms | 1.00x (0.99 to 1.01) | 16.5 MB | 486 KB |
+| Rust | same steps | 127.8 ms | 129.3 ms | 0.25x (0.25 to 0.25) | 528.3 MB | 471 KB |
+| Rust (LTO) | same steps | 129.7 ms | 131.0 ms | 0.25x (0.24 to 0.25) | 528.2 MB | 409 KB |
 
 </details>
 
@@ -758,18 +1988,18 @@ Grow many small lists and a few large ones.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/vectors-dark.svg">
-  <img src="charts/vectors.svg" width="640" alt="Grow many small lists and a few large ones: Nozomi 36.5 ms, Rust 113.0 ms">
+  <img src="charts/vectors.svg" width="640" alt="Grow many small lists and a few large ones: Nozomi 35.9 ms, Rust 111.8 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 36.5 ms | 36.9 ms | - | 164.6 MB | 583 KB |
-| Nozomi, the same program again | - | 36.4 ms | 36.8 ms | 1.00x (1.00 to 1.01) | 164.6 MB | 583 KB |
-| Nozomi, tuned for this processor | - | 36.1 ms | 36.7 ms | 1.01x (1.00 to 1.01) | 164.5 MB | 488 KB |
-| Rust (LTO) | same steps | 113.0 ms | 121.0 ms | 0.32x (0.32 to 0.32) | 164.2 MB | 409 KB |
-| Rust | same steps | 117.0 ms | 121.8 ms | 0.31x (0.31 to 0.31) | 164.3 MB | 471 KB |
+| Nozomi | - | 35.9 ms | 36.4 ms | - | 164.6 MB | 556 KB |
+| Nozomi, the same program again | - | 35.8 ms | 36.5 ms | 1.00x (0.99 to 1.01) | 164.6 MB | 556 KB |
+| Nozomi, tuned for this processor | - | 34.3 ms | 35.1 ms | 1.05x (1.03 to 1.05) | 164.5 MB | 485 KB |
+| Rust (LTO) | same steps | 111.8 ms | 121.1 ms | 0.32x (0.31 to 0.33) | 164.2 MB | 409 KB |
+| Rust | same steps | 117.5 ms | 121.9 ms | 0.31x (0.30 to 0.31) | 164.3 MB | 471 KB |
 
 </details>
 
@@ -777,20 +2007,46 @@ Grow many small lists and a few large ones.
 
 | Program | Race | Nozomi | Rust | C++ | Go | Python | Nozomi / best rival | Nozomi is |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [`map_big`](#map_big) | same steps | 71.4 ms | 154.1 ms | - | - | - | 0.46x (0.46 to 0.46) | 2.16x faster |
-| [`map_get`](#map_get) | same steps | 18.8 ms | 36.3 ms | - | - | - | 0.52x (0.51 to 0.52) | 1.94x faster |
-| [`map_insert`](#map_insert) | same steps | 34.9 ms | 61.7 ms | - | - | - | 0.56x (0.56 to 0.57) | 1.77x faster |
-| [`map_loop`](#map_loop) | same steps | 17.8 ms | 124.0 ms | - | - | - | 0.14x (0.14 to 0.15) | 6.95x faster |
-| [`map_missing`](#map_missing) | same steps | 11.8 ms | 52.9 ms | - | - | - | 0.22x (0.22 to 0.23) | 4.47x faster |
-| [`map_remove`](#map_remove) | same steps | 13.6 ms | 24.2 ms | - | - | - | 0.56x (0.56 to 0.57) | 1.78x faster |
-| [`map_small`](#map_small) | same steps | 16.7 ms | 79.9 ms | - | - | - | 0.21x (0.21 to 0.21) | 4.80x faster |
-| [`map_text`](#map_text) | same steps | 21.0 ms | 45.6 ms | - | - | - | 0.46x (0.46 to 0.46) | 2.18x faster |
-| [`sorted_get`](#sorted_get) | same steps | 181.6 ms | 222.3 ms | - | - | - | 0.82x (0.81 to 0.82) | 1.22x faster |
-| [`sorted_insert`](#sorted_insert) | same steps | 130.4 ms | 142.5 ms | - | - | - | 0.92x (0.91 to 0.92) | 1.09x faster |
-| [`sorted_loop`](#sorted_loop) | same steps | 24.9 ms | 32.6 ms | - | - | - | 0.76x (0.76 to 0.77) | 1.31x faster |
-| [`sorted_remove`](#sorted_remove) | same steps | 127.0 ms | 143.1 ms | - | - | - | 0.89x (0.88 to 0.89) | 1.13x faster |
-| [`sorted_text`](#sorted_text) | same steps | 141.5 ms | 137.4 ms | - | - | - | 1.03x (1.03 to 1.04) | 1.03x slower |
-| [`verify`](#verify) | same steps | 50.4 ms | 76.2 ms | - | - | - | 0.66x (0.66 to 0.66) | 1.51x faster |
+| [`k_nucleotide`](#k_nucleotide) | same steps | 37.7 ms | 30.5 ms | - | 130.0 ms | 1113.6 ms | 1.24x (1.23 to 1.24) | 1.24x slower |
+| [`k_nucleotide`](#k_nucleotide) | unsafe | 37.7 ms | - | 88.4 ms | - | - | 0.43x (0.42 to 0.43) | 2.34x faster |
+| [`map_big`](#map_big) | same steps | 65.3 ms | 152.4 ms | - | - | - | 0.43x (0.43 to 0.43) | 2.33x faster |
+| [`map_get`](#map_get) | same steps | 17.3 ms | 36.7 ms | - | - | - | 0.47x (0.47 to 0.48) | 2.11x faster |
+| [`map_insert`](#map_insert) | same steps | 31.9 ms | 61.7 ms | - | - | - | 0.52x (0.51 to 0.52) | 1.94x faster |
+| [`map_loop`](#map_loop) | same steps | 17.5 ms | 124.1 ms | - | - | - | 0.14x (0.14 to 0.14) | 7.08x faster |
+| [`map_missing`](#map_missing) | same steps | 10.7 ms | 52.2 ms | - | - | - | 0.20x (0.20 to 0.21) | 4.90x faster |
+| [`map_remove`](#map_remove) | same steps | 11.8 ms | 24.0 ms | - | - | - | 0.49x (0.48 to 0.49) | 2.03x faster |
+| [`map_small`](#map_small) | same steps | 15.2 ms | 79.3 ms | - | - | - | 0.19x (0.19 to 0.20) | 5.21x faster |
+| [`map_text`](#map_text) | same steps | 20.0 ms | 45.5 ms | - | - | - | 0.44x (0.44 to 0.44) | 2.28x faster |
+| [`sorted_get`](#sorted_get) | same steps | 184.9 ms | 217.4 ms | - | - | - | 0.85x (0.84 to 0.86) | 1.18x faster |
+| [`sorted_insert`](#sorted_insert) | same steps | 125.8 ms | 138.6 ms | - | - | - | 0.91x (0.90 to 0.91) | 1.10x faster |
+| [`sorted_loop`](#sorted_loop) | same steps | 23.9 ms | 31.9 ms | - | - | - | 0.75x (0.74 to 0.75) | 1.33x faster |
+| [`sorted_remove`](#sorted_remove) | same steps | 125.4 ms | 139.5 ms | - | - | - | 0.90x (0.90 to 0.90) | 1.11x faster |
+| [`sorted_text`](#sorted_text) | same steps | 136.9 ms | 133.5 ms | - | - | - | 1.03x (1.02 to 1.03) | no clear difference |
+| [`verify`](#verify) | same steps | 48.8 ms | 73.6 ms | - | - | - | 0.66x (0.66 to 0.67) | 1.51x faster |
+
+### k_nucleotide
+
+Count the short parts of a DNA. From the Benchmarks Game, with a smaller input. All pack a part into one number, count with the map that their language comes with, and use one thread. Rust has a hash function of its own in the program, since the one it comes with takes about three times as long here.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/k_nucleotide-dark.svg">
+  <img src="charts/k_nucleotide.svg" width="640" alt="Count the short parts of a DNA: Nozomi 37.7 ms, Rust 30.5 ms, Go 130.0 ms, Python 1113.6 ms, C++ 88.4 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 37.7 ms | 38.2 ms | - | 14.7 MB | 694 KB |
+| Nozomi, the same program again | - | 37.7 ms | 38.0 ms | 1.00x (1.00 to 1.01) | 14.7 MB | 694 KB |
+| Nozomi, tuned for this processor | - | 37.7 ms | 38.0 ms | 1.00x (1.00 to 1.01) | 14.6 MB | 570 KB |
+| Rust | same steps | 30.5 ms | 30.7 ms | 1.24x (1.23 to 1.24) | 18.9 MB | 516 KB |
+| Rust (LTO) | same steps | 30.7 ms | 31.0 ms | 1.23x (1.22 to 1.24) | 18.8 MB | 450 KB |
+| Go | same steps | 130.0 ms | 134.6 ms | 0.29x (0.29 to 0.29) | 21.7 MB | 2.5 MB |
+| Python | same steps | 1113.6 ms | 1127.2 ms | 0.03x (0.03 to 0.03) | 39.3 MB | - |
+| C++ | unsafe | 88.4 ms | 89.1 ms | 0.43x (0.42 to 0.43) | 18.1 MB | 56 KB |
+
+</details>
 
 ### map_big
 
@@ -798,18 +2054,18 @@ Use a map with 3 million keys.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/map_big-dark.svg">
-  <img src="charts/map_big.svg" width="640" alt="Use a map with 3 million keys: Nozomi 71.4 ms, Rust 154.1 ms">
+  <img src="charts/map_big.svg" width="640" alt="Use a map with 3 million keys: Nozomi 65.3 ms, Rust 152.4 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 71.4 ms | 75.6 ms | - | 83.5 MB | 604 KB |
-| Nozomi, the same program again | - | 71.3 ms | 71.9 ms | 1.00x (0.99 to 1.00) | 83.5 MB | 604 KB |
-| Nozomi, tuned for this processor | - | 70.9 ms | 71.9 ms | 1.01x (1.00 to 1.01) | 83.4 MB | 489 KB |
-| Rust | same steps | 154.1 ms | 154.6 ms | 0.46x (0.46 to 0.46) | 145.0 MB | 489 KB |
-| Rust (LTO) | same steps | 154.2 ms | 154.8 ms | 0.46x (0.46 to 0.46) | 144.9 MB | 409 KB |
+| Nozomi | - | 65.3 ms | 65.8 ms | - | 92.8 MB | 559 KB |
+| Nozomi, the same program again | - | 65.5 ms | 66.2 ms | 1.00x (0.99 to 1.00) | 92.8 MB | 559 KB |
+| Nozomi, tuned for this processor | - | 65.7 ms | 66.3 ms | 0.99x (0.99 to 1.00) | 92.7 MB | 486 KB |
+| Rust (LTO) | same steps | 152.4 ms | 154.1 ms | 0.43x (0.43 to 0.43) | 144.9 MB | 409 KB |
+| Rust | same steps | 153.2 ms | 154.0 ms | 0.43x (0.42 to 0.43) | 145.0 MB | 489 KB |
 
 </details>
 
@@ -819,18 +2075,18 @@ Look up keys that are in a map.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/map_get-dark.svg">
-  <img src="charts/map_get.svg" width="640" alt="Look up keys that are in a map: Nozomi 18.8 ms, Rust 36.3 ms">
+  <img src="charts/map_get.svg" width="640" alt="Look up keys that are in a map: Nozomi 17.3 ms, Rust 36.7 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 18.8 ms | 19.3 ms | - | 8.9 MB | 606 KB |
-| Nozomi, the same program again | - | 18.8 ms | 19.1 ms | 1.00x (0.99 to 1.01) | 8.9 MB | 606 KB |
-| Nozomi, tuned for this processor | - | 18.9 ms | 19.2 ms | 0.99x (0.99 to 1.01) | 8.8 MB | 491 KB |
-| Rust | same steps | 36.3 ms | 37.2 ms | 0.52x (0.51 to 0.52) | 6.7 MB | 490 KB |
-| Rust (LTO) | same steps | 36.4 ms | 37.2 ms | 0.52x (0.51 to 0.52) | 6.6 MB | 411 KB |
+| Nozomi | - | 17.3 ms | 17.6 ms | - | 9.5 MB | 580 KB |
+| Nozomi, the same program again | - | 17.3 ms | 17.5 ms | 1.00x (1.00 to 1.02) | 9.5 MB | 580 KB |
+| Nozomi, tuned for this processor | - | 17.1 ms | 17.4 ms | 1.01x (1.00 to 1.02) | 9.5 MB | 488 KB |
+| Rust (LTO) | same steps | 36.7 ms | 37.3 ms | 0.47x (0.47 to 0.48) | 6.6 MB | 411 KB |
+| Rust | same steps | 36.9 ms | 37.3 ms | 0.47x (0.47 to 0.48) | 6.7 MB | 490 KB |
 
 </details>
 
@@ -840,18 +2096,18 @@ Fill a map with 100,000 keys.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/map_insert-dark.svg">
-  <img src="charts/map_insert.svg" width="640" alt="Fill a map with 100,000 keys: Nozomi 34.9 ms, Rust 61.7 ms">
+  <img src="charts/map_insert.svg" width="640" alt="Fill a map with 100,000 keys: Nozomi 31.9 ms, Rust 61.7 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 34.9 ms | 35.2 ms | - | 7.9 MB | 602 KB |
-| Nozomi, the same program again | - | 34.8 ms | 35.2 ms | 1.00x (1.00 to 1.00) | 7.9 MB | 602 KB |
-| Nozomi, tuned for this processor | - | 34.8 ms | 35.2 ms | 1.00x (1.00 to 1.01) | 7.8 MB | 490 KB |
-| Rust (LTO) | same steps | 61.7 ms | 62.5 ms | 0.56x (0.56 to 0.57) | 6.7 MB | 409 KB |
-| Rust | same steps | 61.8 ms | 62.5 ms | 0.56x (0.56 to 0.57) | 9.1 MB | 473 KB |
+| Nozomi | - | 31.9 ms | 32.1 ms | - | 6.4 MB | 558 KB |
+| Nozomi, the same program again | - | 31.9 ms | 32.1 ms | 1.00x (1.00 to 1.00) | 6.4 MB | 558 KB |
+| Nozomi, tuned for this processor | - | 31.8 ms | 32.1 ms | 1.00x (1.00 to 1.00) | 6.3 MB | 486 KB |
+| Rust (LTO) | same steps | 61.7 ms | 62.3 ms | 0.52x (0.51 to 0.52) | 6.7 MB | 409 KB |
+| Rust | same steps | 61.9 ms | 62.6 ms | 0.51x (0.51 to 0.52) | 6.8 MB | 473 KB |
 
 </details>
 
@@ -861,18 +2117,18 @@ Walk over all of a map.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/map_loop-dark.svg">
-  <img src="charts/map_loop.svg" width="640" alt="Walk over all of a map: Nozomi 17.8 ms, Rust 124.0 ms">
+  <img src="charts/map_loop.svg" width="640" alt="Walk over all of a map: Nozomi 17.5 ms, Rust 124.1 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 17.8 ms | 18.8 ms | - | 7.7 MB | 603 KB |
-| Nozomi, the same program again | - | 17.9 ms | 18.4 ms | 1.00x (0.98 to 1.01) | 7.7 MB | 603 KB |
-| Nozomi, tuned for this processor | - | 74.8 ms | 75.9 ms | 0.24x (0.23 to 0.24) | 7.5 MB | 489 KB |
-| Rust (LTO) | same steps | 124.0 ms | 125.1 ms | 0.14x (0.14 to 0.15) | 6.6 MB | 409 KB |
-| Rust | same steps | 125.8 ms | 126.9 ms | 0.14x (0.14 to 0.14) | 6.7 MB | 473 KB |
+| Nozomi | - | 17.5 ms | 17.7 ms | - | 6.2 MB | 558 KB |
+| Nozomi, the same program again | - | 17.5 ms | 18.3 ms | 1.00x (0.99 to 1.01) | 6.2 MB | 558 KB |
+| Nozomi, tuned for this processor | - | 51.3 ms | 51.7 ms | 0.34x (0.34 to 0.34) | 6.1 MB | 486 KB |
+| Rust (LTO) | same steps | 124.1 ms | 125.1 ms | 0.14x (0.14 to 0.14) | 6.6 MB | 409 KB |
+| Rust | same steps | 126.2 ms | 127.2 ms | 0.14x (0.14 to 0.14) | 6.7 MB | 473 KB |
 
 </details>
 
@@ -882,18 +2138,18 @@ Look up keys that aren't in a map.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/map_missing-dark.svg">
-  <img src="charts/map_missing.svg" width="640" alt="Look up keys that aren't in a map: Nozomi 11.8 ms, Rust 52.9 ms">
+  <img src="charts/map_missing.svg" width="640" alt="Look up keys that aren't in a map: Nozomi 10.7 ms, Rust 52.2 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 11.8 ms | 12.0 ms | - | 8.8 MB | 606 KB |
-| Nozomi, the same program again | - | 12.0 ms | 12.3 ms | 0.99x (0.97 to 1.00) | 8.8 MB | 606 KB |
-| Nozomi, tuned for this processor | - | 11.8 ms | 12.1 ms | 1.00x (0.99 to 1.01) | 8.8 MB | 491 KB |
-| Rust (LTO) | same steps | 52.9 ms | 54.5 ms | 0.22x (0.22 to 0.23) | 6.6 MB | 411 KB |
-| Rust | same steps | 53.6 ms | 54.1 ms | 0.22x (0.22 to 0.22) | 6.7 MB | 490 KB |
+| Nozomi | - | 10.7 ms | 10.9 ms | - | 9.5 MB | 580 KB |
+| Nozomi, the same program again | - | 10.7 ms | 11.0 ms | 1.00x (0.99 to 1.01) | 9.5 MB | 580 KB |
+| Nozomi, tuned for this processor | - | 10.5 ms | 10.8 ms | 1.01x (1.00 to 1.02) | 9.5 MB | 488 KB |
+| Rust (LTO) | same steps | 52.2 ms | 53.7 ms | 0.20x (0.20 to 0.21) | 6.6 MB | 411 KB |
+| Rust | same steps | 53.5 ms | 54.6 ms | 0.20x (0.20 to 0.20) | 6.7 MB | 490 KB |
 
 </details>
 
@@ -903,18 +2159,18 @@ Add a key and remove the oldest, again and again.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/map_remove-dark.svg">
-  <img src="charts/map_remove.svg" width="640" alt="Add a key and remove the oldest, again and again: Nozomi 13.6 ms, Rust 24.2 ms">
+  <img src="charts/map_remove.svg" width="640" alt="Add a key and remove the oldest, again and again: Nozomi 11.8 ms, Rust 24.0 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 13.6 ms | 14.9 ms | - | 12.5 MB | 604 KB |
-| Nozomi, the same program again | - | 13.7 ms | 14.2 ms | 1.00x (0.99 to 1.01) | 12.5 MB | 604 KB |
-| Nozomi, tuned for this processor | - | 13.5 ms | 14.7 ms | 1.01x (1.00 to 1.02) | 12.4 MB | 489 KB |
-| Rust | same steps | 24.2 ms | 24.6 ms | 0.56x (0.56 to 0.57) | 10.3 MB | 473 KB |
-| Rust (LTO) | same steps | 24.3 ms | 24.8 ms | 0.56x (0.56 to 0.56) | 10.2 MB | 409 KB |
+| Nozomi | - | 11.8 ms | 12.0 ms | - | 12.4 MB | 559 KB |
+| Nozomi, the same program again | - | 11.7 ms | 11.9 ms | 1.01x (0.99 to 1.01) | 12.4 MB | 559 KB |
+| Nozomi, tuned for this processor | - | 11.7 ms | 12.1 ms | 1.01x (0.98 to 1.01) | 12.3 MB | 486 KB |
+| Rust | same steps | 24.0 ms | 24.5 ms | 0.49x (0.48 to 0.49) | 10.3 MB | 473 KB |
+| Rust (LTO) | same steps | 24.0 ms | 24.3 ms | 0.49x (0.48 to 0.49) | 10.2 MB | 409 KB |
 
 </details>
 
@@ -924,18 +2180,18 @@ Make many maps with eight keys.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/map_small-dark.svg">
-  <img src="charts/map_small.svg" width="640" alt="Make many maps with eight keys: Nozomi 16.7 ms, Rust 79.9 ms">
+  <img src="charts/map_small.svg" width="640" alt="Make many maps with eight keys: Nozomi 15.2 ms, Rust 79.3 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 16.7 ms | 17.3 ms | - | 2.4 MB | 603 KB |
-| Nozomi, the same program again | - | 16.9 ms | 17.4 ms | 0.98x (0.98 to 1.00) | 2.4 MB | 603 KB |
-| Nozomi, tuned for this processor | - | 17.2 ms | 17.7 ms | 0.97x (0.96 to 0.99) | 2.3 MB | 489 KB |
-| Rust (LTO) | same steps | 79.9 ms | 81.0 ms | 0.21x (0.21 to 0.21) | 2.0 MB | 409 KB |
-| Rust | same steps | 80.2 ms | 82.5 ms | 0.21x (0.21 to 0.21) | 2.1 MB | 473 KB |
+| Nozomi | - | 15.2 ms | 16.8 ms | - | 2.4 MB | 558 KB |
+| Nozomi, the same program again | - | 15.1 ms | 15.9 ms | 1.01x (0.98 to 1.04) | 2.4 MB | 558 KB |
+| Nozomi, tuned for this processor | - | 17.7 ms | 18.9 ms | 0.86x (0.83 to 0.89) | 2.3 MB | 486 KB |
+| Rust (LTO) | same steps | 79.3 ms | 80.8 ms | 0.19x (0.19 to 0.20) | 2.0 MB | 409 KB |
+| Rust | same steps | 80.0 ms | 81.7 ms | 0.19x (0.19 to 0.20) | 2.1 MB | 473 KB |
 
 </details>
 
@@ -945,18 +2201,18 @@ Use a map whose keys are texts.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/map_text-dark.svg">
-  <img src="charts/map_text.svg" width="640" alt="Use a map whose keys are texts: Nozomi 21.0 ms, Rust 45.6 ms">
+  <img src="charts/map_text.svg" width="640" alt="Use a map whose keys are texts: Nozomi 20.0 ms, Rust 45.5 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 21.0 ms | 21.2 ms | - | 11.2 MB | 604 KB |
-| Nozomi, the same program again | - | 21.1 ms | 21.3 ms | 1.00x (0.99 to 1.01) | 11.2 MB | 604 KB |
-| Nozomi, tuned for this processor | - | 32.1 ms | 32.7 ms | 0.65x (0.65 to 0.66) | 11.1 MB | 491 KB |
-| Rust (LTO) | same steps | 45.6 ms | 47.1 ms | 0.46x (0.46 to 0.46) | 13.0 MB | 411 KB |
-| Rust | same steps | 46.8 ms | 47.9 ms | 0.45x (0.44 to 0.45) | 12.5 MB | 491 KB |
+| Nozomi | - | 20.0 ms | 20.2 ms | - | 11.1 MB | 577 KB |
+| Nozomi, the same program again | - | 20.0 ms | 20.4 ms | 1.00x (0.99 to 1.01) | 11.1 MB | 577 KB |
+| Nozomi, tuned for this processor | - | 21.8 ms | 22.1 ms | 0.92x (0.91 to 0.92) | 11.0 MB | 486 KB |
+| Rust (LTO) | same steps | 45.5 ms | 46.3 ms | 0.44x (0.44 to 0.44) | 12.4 MB | 411 KB |
+| Rust | same steps | 46.7 ms | 47.3 ms | 0.43x (0.42 to 0.43) | 12.5 MB | 491 KB |
 
 </details>
 
@@ -966,18 +2222,18 @@ Look up keys in a sorted map, and the ones after them.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/sorted_get-dark.svg">
-  <img src="charts/sorted_get.svg" width="640" alt="Look up keys in a sorted map, and the ones after them: Nozomi 181.6 ms, Rust 222.3 ms">
+  <img src="charts/sorted_get.svg" width="640" alt="Look up keys in a sorted map, and the ones after them: Nozomi 184.9 ms, Rust 217.4 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 181.6 ms | 184.2 ms | - | 7.6 MB | 602 KB |
-| Nozomi, the same program again | - | 181.3 ms | 183.4 ms | 1.00x (1.00 to 1.01) | 7.6 MB | 602 KB |
-| Nozomi, tuned for this processor | - | 182.0 ms | 183.5 ms | 1.00x (0.99 to 1.00) | 7.5 MB | 489 KB |
-| Rust | same steps | 222.3 ms | 223.9 ms | 0.82x (0.81 to 0.82) | 5.7 MB | 488 KB |
-| Rust (LTO) | same steps | 226.0 ms | 227.5 ms | 0.80x (0.80 to 0.81) | 5.6 MB | 409 KB |
+| Nozomi | - | 184.9 ms | 185.8 ms | - | 7.6 MB | 560 KB |
+| Nozomi, the same program again | - | 184.7 ms | 186.5 ms | 1.00x (1.00 to 1.00) | 7.6 MB | 560 KB |
+| Nozomi, tuned for this processor | - | 183.7 ms | 185.0 ms | 1.01x (1.00 to 1.01) | 7.5 MB | 487 KB |
+| Rust | same steps | 217.4 ms | 220.4 ms | 0.85x (0.84 to 0.86) | 5.7 MB | 488 KB |
+| Rust (LTO) | same steps | 220.4 ms | 221.9 ms | 0.84x (0.84 to 0.84) | 5.6 MB | 409 KB |
 
 </details>
 
@@ -987,18 +2243,18 @@ Fill a sorted map with 100,000 keys.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/sorted_insert-dark.svg">
-  <img src="charts/sorted_insert.svg" width="640" alt="Fill a sorted map with 100,000 keys: Nozomi 130.4 ms, Rust 142.5 ms">
+  <img src="charts/sorted_insert.svg" width="640" alt="Fill a sorted map with 100,000 keys: Nozomi 125.8 ms, Rust 138.6 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 130.4 ms | 132.1 ms | - | 7.0 MB | 602 KB |
-| Nozomi, the same program again | - | 130.6 ms | 131.0 ms | 1.00x (0.99 to 1.00) | 7.0 MB | 602 KB |
-| Nozomi, tuned for this processor | - | 137.0 ms | 138.9 ms | 0.95x (0.95 to 0.96) | 6.8 MB | 489 KB |
-| Rust | same steps | 142.5 ms | 144.2 ms | 0.92x (0.91 to 0.92) | 4.9 MB | 471 KB |
-| Rust (LTO) | same steps | 145.0 ms | 146.2 ms | 0.90x (0.89 to 0.90) | 4.8 MB | 408 KB |
+| Nozomi | - | 125.8 ms | 127.1 ms | - | 6.9 MB | 559 KB |
+| Nozomi, the same program again | - | 126.6 ms | 128.0 ms | 0.99x (0.99 to 1.00) | 6.9 MB | 559 KB |
+| Nozomi, tuned for this processor | - | 133.0 ms | 133.5 ms | 0.95x (0.94 to 0.95) | 6.8 MB | 486 KB |
+| Rust | same steps | 138.6 ms | 140.2 ms | 0.91x (0.90 to 0.91) | 4.9 MB | 471 KB |
+| Rust (LTO) | same steps | 141.5 ms | 142.7 ms | 0.89x (0.89 to 0.90) | 4.8 MB | 408 KB |
 
 </details>
 
@@ -1008,18 +2264,18 @@ Walk over a sorted map, and over parts of it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/sorted_loop-dark.svg">
-  <img src="charts/sorted_loop.svg" width="640" alt="Walk over a sorted map, and over parts of it: Nozomi 24.9 ms, Rust 32.6 ms">
+  <img src="charts/sorted_loop.svg" width="640" alt="Walk over a sorted map, and over parts of it: Nozomi 23.9 ms, Rust 31.9 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 24.9 ms | 25.1 ms | - | 6.6 MB | 602 KB |
-| Nozomi, the same program again | - | 24.8 ms | 25.2 ms | 1.00x (1.00 to 1.01) | 6.6 MB | 602 KB |
-| Nozomi, tuned for this processor | - | 25.2 ms | 25.5 ms | 0.99x (0.98 to 0.99) | 6.5 MB | 490 KB |
-| Rust (LTO) | same steps | 32.6 ms | 33.1 ms | 0.76x (0.76 to 0.77) | 4.7 MB | 408 KB |
-| Rust | same steps | 32.7 ms | 33.5 ms | 0.76x (0.75 to 0.76) | 4.8 MB | 487 KB |
+| Nozomi | - | 23.9 ms | 24.2 ms | - | 6.5 MB | 559 KB |
+| Nozomi, the same program again | - | 23.9 ms | 24.1 ms | 1.00x (1.00 to 1.01) | 6.5 MB | 559 KB |
+| Nozomi, tuned for this processor | - | 23.8 ms | 24.2 ms | 1.00x (1.00 to 1.01) | 6.4 MB | 486 KB |
+| Rust (LTO) | same steps | 31.9 ms | 32.5 ms | 0.75x (0.74 to 0.75) | 4.7 MB | 408 KB |
+| Rust | same steps | 32.0 ms | 32.5 ms | 0.75x (0.74 to 0.75) | 4.8 MB | 487 KB |
 
 </details>
 
@@ -1029,18 +2285,18 @@ Take the first out of a sorted map, and add a later one.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/sorted_remove-dark.svg">
-  <img src="charts/sorted_remove.svg" width="640" alt="Take the first out of a sorted map, and add a later one: Nozomi 127.0 ms, Rust 143.1 ms">
+  <img src="charts/sorted_remove.svg" width="640" alt="Take the first out of a sorted map, and add a later one: Nozomi 125.4 ms, Rust 139.5 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 127.0 ms | 128.0 ms | - | 2.8 MB | 604 KB |
-| Nozomi, the same program again | - | 126.7 ms | 127.7 ms | 1.00x (1.00 to 1.01) | 2.8 MB | 604 KB |
-| Nozomi, tuned for this processor | - | 137.5 ms | 138.6 ms | 0.92x (0.92 to 0.93) | 2.8 MB | 490 KB |
-| Rust (LTO) | same steps | 143.1 ms | 146.9 ms | 0.89x (0.88 to 0.89) | 2.3 MB | 410 KB |
-| Rust | same steps | 143.5 ms | 145.9 ms | 0.88x (0.88 to 0.89) | 2.4 MB | 489 KB |
+| Nozomi | - | 125.4 ms | 126.4 ms | - | 2.8 MB | 578 KB |
+| Nozomi, the same program again | - | 125.5 ms | 126.4 ms | 1.00x (1.00 to 1.00) | 2.8 MB | 578 KB |
+| Nozomi, tuned for this processor | - | 136.4 ms | 137.3 ms | 0.92x (0.92 to 0.92) | 2.7 MB | 487 KB |
+| Rust (LTO) | same steps | 139.5 ms | 141.0 ms | 0.90x (0.90 to 0.90) | 2.2 MB | 410 KB |
+| Rust | same steps | 139.9 ms | 142.1 ms | 0.90x (0.89 to 0.90) | 2.4 MB | 489 KB |
 
 </details>
 
@@ -1050,18 +2306,18 @@ Use a sorted map whose keys are texts.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/sorted_text-dark.svg">
-  <img src="charts/sorted_text.svg" width="640" alt="Use a sorted map whose keys are texts: Nozomi 141.5 ms, Rust 137.4 ms">
+  <img src="charts/sorted_text.svg" width="640" alt="Use a sorted map whose keys are texts: Nozomi 136.9 ms, Rust 133.5 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 141.5 ms | 142.9 ms | - | 34.4 MB | 603 KB |
-| Nozomi, the same program again | - | 141.8 ms | 143.0 ms | 1.00x (1.00 to 1.01) | 34.4 MB | 603 KB |
-| Nozomi, tuned for this processor | - | 141.2 ms | 146.7 ms | 1.00x (1.00 to 1.01) | 34.3 MB | 491 KB |
-| Rust (LTO) | same steps | 137.4 ms | 144.2 ms | 1.03x (1.03 to 1.04) | 30.1 MB | 409 KB |
-| Rust | same steps | 139.5 ms | 141.2 ms | 1.01x (1.01 to 1.02) | 30.1 MB | 489 KB |
+| Nozomi | - | 136.9 ms | 137.6 ms | - | 34.3 MB | 577 KB |
+| Nozomi, the same program again | - | 137.2 ms | 137.8 ms | 1.00x (0.99 to 1.00) | 34.3 MB | 577 KB |
+| Nozomi, tuned for this processor | - | 137.0 ms | 138.2 ms | 1.00x (0.99 to 1.00) | 34.3 MB | 487 KB |
+| Rust (LTO) | same steps | 133.5 ms | 134.5 ms | 1.03x (1.02 to 1.03) | 30.0 MB | 409 KB |
+| Rust | same steps | 135.6 ms | 137.1 ms | 1.01x (1.00 to 1.01) | 30.1 MB | 489 KB |
 
 </details>
 
@@ -1071,18 +2327,18 @@ Find all million states of a model.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/verify-dark.svg">
-  <img src="charts/verify.svg" width="640" alt="Find all million states of a model: Nozomi 50.4 ms, Rust 76.2 ms">
+  <img src="charts/verify.svg" width="640" alt="Find all million states of a model: Nozomi 48.8 ms, Rust 73.6 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 50.4 ms | 51.6 ms | - | 43.5 MB | 624 KB |
-| Nozomi, the same program again | - | 50.2 ms | 50.7 ms | 1.00x (1.00 to 1.01) | 43.5 MB | 624 KB |
-| Nozomi, tuned for this processor | - | 50.4 ms | 50.8 ms | 1.00x (0.99 to 1.01) | 43.4 MB | 508 KB |
-| Rust (LTO) | same steps | 76.2 ms | 76.7 ms | 0.66x (0.66 to 0.66) | 73.4 MB | 411 KB |
-| Rust | same steps | 77.7 ms | 78.3 ms | 0.65x (0.64 to 0.65) | 73.4 MB | 490 KB |
+| Nozomi | - | 48.8 ms | 49.9 ms | - | 52.2 MB | 596 KB |
+| Nozomi, the same program again | - | 48.8 ms | 49.6 ms | 1.00x (1.00 to 1.01) | 48.0 MB | 596 KB |
+| Nozomi, tuned for this processor | - | 48.9 ms | 50.1 ms | 1.00x (0.99 to 1.01) | 47.9 MB | 505 KB |
+| Rust (LTO) | same steps | 73.6 ms | 74.3 ms | 0.66x (0.66 to 0.67) | 73.4 MB | 411 KB |
+| Rust | same steps | 75.5 ms | 76.2 ms | 0.65x (0.64 to 0.65) | 73.5 MB | 490 KB |
 
 </details>
 
@@ -1090,11 +2346,11 @@ Find all million states of a model.
 
 | Program | Race | Nozomi | Rust | C++ | Go | Python | Nozomi / best rival | Nozomi is |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [`graph_arena`](#graph_arena) | same steps | 15.7 ms | 15.0 ms | - | 14.9 ms | 306.3 ms | 1.05x (1.03 to 1.07) | 1.05x slower |
-| [`graph_arena`](#graph_arena) | unsafe | 15.7 ms | - | 10.7 ms | - | - | 1.46x (1.43 to 1.49) | 1.46x slower |
-| [`pool`](#pool) | same steps | 15.0 ms | 13.7 ms | - | - | - | 1.09x (1.08 to 1.10) | 1.09x slower |
-| [`tree_in_vector`](#tree_in_vector) | same steps | 21.7 ms | 17.2 ms | - | - | - | 1.26x (1.25 to 1.27) | 1.26x slower |
-| [`trees`](#trees) | same steps | 6.83 ms | 27.2 ms | - | - | - | 0.25x (0.25 to 0.25) | 3.98x faster |
+| [`graph_arena`](#graph_arena) | same steps | 9.38 ms | 14.4 ms | - | 14.5 ms | 301.2 ms | 0.65x (0.64 to 0.66) | 1.54x faster |
+| [`graph_arena`](#graph_arena) | unsafe | 9.38 ms | - | 10.4 ms | - | - | 0.90x (0.89 to 0.92) | 1.11x faster |
+| [`pool`](#pool) | same steps | 13.2 ms | 13.4 ms | - | - | - | 0.99x (0.97 to 1.00) | no clear difference |
+| [`tree_in_vector`](#tree_in_vector) | same steps | 16.2 ms | 16.6 ms | - | - | - | 0.97x (0.96 to 0.98) | no clear difference |
+| [`trees`](#trees) | same steps | 6.61 ms | 26.5 ms | - | - | - | 0.25x (0.24 to 0.25) | 4.01x faster |
 
 ### graph_arena
 
@@ -1102,22 +2358,22 @@ Walk through 300,000 things that depend on each other. All keep the 300,000 thin
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/graph_arena-dark.svg">
-  <img src="charts/graph_arena.svg" width="640" alt="Walk through 300,000 things that depend on each other: Nozomi 15.7 ms, Go 14.9 ms, Rust 15.0 ms, Python 306.3 ms, C++ 10.7 ms">
+  <img src="charts/graph_arena.svg" width="640" alt="Walk through 300,000 things that depend on each other: Nozomi 9.38 ms, Rust 14.4 ms, Go 14.5 ms, Python 301.2 ms, C++ 10.4 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 15.7 ms | 16.5 ms | - | 26.2 MB | 603 KB |
-| Nozomi, the same program again | - | 15.6 ms | 15.8 ms | 1.01x (0.99 to 1.01) | 26.2 MB | 603 KB |
-| Nozomi, tuned for this processor | - | 15.4 ms | 16.2 ms | 1.02x (1.00 to 1.03) | 26.5 MB | 489 KB |
-| Nozomi, without overflow checks | - | 15.3 ms | 15.6 ms | 1.03x (1.01 to 1.03) | 26.1 MB | 603 KB |
-| Go | same steps | 14.9 ms | 15.4 ms | 1.05x (1.03 to 1.07) | 53.5 MB | 2.4 MB |
-| Rust (LTO) | same steps | 15.0 ms | 15.5 ms | 1.05x (1.03 to 1.06) | 24.2 MB | 410 KB |
-| Rust | same steps | 15.1 ms | 15.3 ms | 1.04x (1.03 to 1.05) | 24.3 MB | 472 KB |
-| Python | same steps | 306.3 ms | 308.1 ms | 0.05x (0.05 to 0.05) | 154.3 MB | - |
-| C++ | unsafe | 10.7 ms | 11.1 ms | 1.46x (1.43 to 1.49) | 23.3 MB | 36 KB |
+| Nozomi | - | 9.38 ms | 9.58 ms | - | 28.2 MB | 576 KB |
+| Nozomi, the same program again | - | 9.40 ms | 9.59 ms | 1.00x (0.99 to 1.01) | 28.2 MB | 576 KB |
+| Nozomi, tuned for this processor | - | 9.21 ms | 9.45 ms | 1.02x (1.01 to 1.03) | 31.6 MB | 486 KB |
+| Nozomi, without overflow checks | - | 9.36 ms | 9.56 ms | 1.00x (0.99 to 1.01) | 28.1 MB | 576 KB |
+| Rust | same steps | 14.4 ms | 14.8 ms | 0.65x (0.64 to 0.66) | 24.3 MB | 472 KB |
+| Rust (LTO) | same steps | 14.5 ms | 14.8 ms | 0.65x (0.64 to 0.66) | 24.2 MB | 410 KB |
+| Go | same steps | 14.5 ms | 15.6 ms | 0.65x (0.63 to 0.66) | 58.5 MB | 2.4 MB |
+| Python | same steps | 301.2 ms | 303.4 ms | 0.03x (0.03 to 0.03) | 152.4 MB | - |
+| C++ | unsafe | 10.4 ms | 10.7 ms | 0.90x (0.89 to 0.92) | 23.3 MB | 36 KB |
 
 </details>
 
@@ -1127,18 +2383,18 @@ Build and drop many trees, in a pool of memory.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/pool-dark.svg">
-  <img src="charts/pool.svg" width="640" alt="Build and drop many trees, in a pool of memory: Nozomi 15.0 ms, Rust 13.7 ms">
+  <img src="charts/pool.svg" width="640" alt="Build and drop many trees, in a pool of memory: Nozomi 13.2 ms, Rust 13.4 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 15.0 ms | 15.3 ms | - | 52.7 MB | 584 KB |
-| Nozomi, the same program again | - | 15.0 ms | 15.2 ms | 1.00x (0.99 to 1.01) | 52.7 MB | 584 KB |
-| Nozomi, tuned for this processor | - | 15.0 ms | 15.5 ms | 1.00x (0.98 to 1.01) | 52.6 MB | 489 KB |
-| Rust (LTO) | same steps | 13.7 ms | 14.3 ms | 1.09x (1.08 to 1.10) | 53.9 MB | 409 KB |
-| Rust | same steps | 13.9 ms | 14.1 ms | 1.08x (1.07 to 1.09) | 54.0 MB | 471 KB |
+| Nozomi | - | 13.2 ms | 13.6 ms | - | 54.1 MB | 556 KB |
+| Nozomi, the same program again | - | 13.3 ms | 13.6 ms | 1.00x (0.99 to 1.01) | 54.1 MB | 556 KB |
+| Nozomi, tuned for this processor | - | 13.3 ms | 13.6 ms | 0.99x (0.99 to 1.01) | 54.0 MB | 486 KB |
+| Rust (LTO) | same steps | 13.4 ms | 13.9 ms | 0.99x (0.97 to 1.00) | 53.9 MB | 409 KB |
+| Rust | same steps | 13.5 ms | 13.9 ms | 0.98x (0.97 to 1.00) | 54.0 MB | 471 KB |
 
 </details>
 
@@ -1148,18 +2404,18 @@ Build one large tree inside a list.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/tree_in_vector-dark.svg">
-  <img src="charts/tree_in_vector.svg" width="640" alt="Build one large tree inside a list: Nozomi 21.7 ms, Rust 17.2 ms">
+  <img src="charts/tree_in_vector.svg" width="640" alt="Build one large tree inside a list: Nozomi 16.2 ms, Rust 16.6 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 21.7 ms | 22.3 ms | - | 54.1 MB | 585 KB |
-| Nozomi, the same program again | - | 21.8 ms | 21.9 ms | 1.00x (0.99 to 1.00) | 54.1 MB | 585 KB |
-| Nozomi, tuned for this processor | - | 23.1 ms | 23.4 ms | 0.94x (0.93 to 0.94) | 54.1 MB | 489 KB |
-| Rust (LTO) | same steps | 17.2 ms | 17.6 ms | 1.26x (1.25 to 1.27) | 54.0 MB | 409 KB |
-| Rust | same steps | 17.3 ms | 18.0 ms | 1.25x (1.24 to 1.26) | 54.0 MB | 471 KB |
+| Nozomi | - | 16.2 ms | 16.5 ms | - | 54.1 MB | 556 KB |
+| Nozomi, the same program again | - | 16.0 ms | 16.3 ms | 1.01x (1.00 to 1.01) | 54.1 MB | 556 KB |
+| Nozomi, tuned for this processor | - | 16.3 ms | 16.8 ms | 0.99x (0.98 to 1.00) | 54.0 MB | 486 KB |
+| Rust (LTO) | same steps | 16.6 ms | 17.0 ms | 0.97x (0.96 to 0.98) | 53.9 MB | 409 KB |
+| Rust | same steps | 16.7 ms | 17.4 ms | 0.97x (0.96 to 0.98) | 54.0 MB | 471 KB |
 
 </details>
 
@@ -1169,18 +2425,364 @@ Build and drop many trees.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/trees-dark.svg">
-  <img src="charts/trees.svg" width="640" alt="Build and drop many trees: Nozomi 6.83 ms, Rust 27.2 ms">
+  <img src="charts/trees.svg" width="640" alt="Build and drop many trees: Nozomi 6.61 ms, Rust 26.5 ms">
 </picture>
 
 <details><summary>All the numbers</summary>
 
 | Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 6.83 ms | 7.08 ms | - | 6.9 MB | 583 KB |
-| Nozomi, the same program again | - | 6.76 ms | 7.07 ms | 1.01x (0.99 to 1.02) | 6.9 MB | 583 KB |
-| Nozomi, tuned for this processor | - | 6.46 ms | 6.63 ms | 1.06x (1.04 to 1.08) | 6.8 MB | 489 KB |
-| Rust (LTO) | same steps | 27.2 ms | 29.7 ms | 0.25x (0.25 to 0.25) | 10.9 MB | 409 KB |
-| Rust | same steps | 30.2 ms | 32.7 ms | 0.23x (0.22 to 0.23) | 11.0 MB | 471 KB |
+| Nozomi | - | 6.61 ms | 6.98 ms | - | 6.9 MB | 557 KB |
+| Nozomi, the same program again | - | 6.66 ms | 6.79 ms | 0.99x (0.98 to 1.01) | 6.9 MB | 557 KB |
+| Nozomi, tuned for this processor | - | 6.18 ms | 6.52 ms | 1.07x (1.05 to 1.08) | 6.8 MB | 486 KB |
+| Rust (LTO) | same steps | 26.5 ms | 28.6 ms | 0.25x (0.24 to 0.25) | 10.9 MB | 409 KB |
+| Rust | same steps | 29.3 ms | 34.2 ms | 0.23x (0.22 to 0.23) | 11.0 MB | 471 KB |
+
+</details>
+
+## Size
+
+| Program | Race | Nozomi | Rust | C++ | Go | Python | Nozomi / best rival | Nozomi is |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| [`size_binary_hash`](#size_binary_hash) | same steps | 603 KB | 410 KB | - | 2.4 MB | - | 1.47x | 1.47x larger |
+| [`size_binary_hash`](#size_binary_hash) | unsafe | 603 KB | - | 37 KB | - | - | 16.24x | 16.24x larger |
+| [`size_csv_stats`](#size_csv_stats) | own style | 670 KB | 433 KB | - | 2.5 MB | - | 1.55x | 1.55x larger |
+| [`size_csv_stats`](#size_csv_stats) | unsafe | 670 KB | - | 40 KB | - | - | 16.76x | 16.76x larger |
+| [`size_fasta`](#size_fasta) | same steps | 559 KB | 409 KB | - | 2.1 MB | - | 1.37x | 1.37x larger |
+| [`size_fasta`](#size_fasta) | unsafe | 559 KB | - | 35 KB | - | - | 15.75x | 15.75x larger |
+| [`size_graph_arena`](#size_graph_arena) | same steps | 576 KB | 410 KB | - | 2.4 MB | - | 1.41x | 1.41x larger |
+| [`size_graph_arena`](#size_graph_arena) | unsafe | 576 KB | - | 36 KB | - | - | 15.93x | 15.93x larger |
+| [`size_hello`](#size_hello) | same steps | 555 KB | 408 KB | - | 2.4 MB | - | 1.36x | 1.36x larger |
+| [`size_hello`](#size_hello) | unsafe | 555 KB | - | 36 KB | - | - | 15.46x | 15.46x larger |
+| [`size_http_echo`](#size_http_echo) | own style | 736 KB | 457 KB | - | 3.4 MB | - | 1.61x | 1.61x larger |
+| [`size_http_echo`](#size_http_echo) | unsafe | 736 KB | - | 40 KB | - | - | 18.38x | 18.38x larger |
+| [`size_json_filter`](#size_json_filter) | own style | 681 KB | - | - | 3.8 MB | - | 0.18x | 5.58x smaller |
+| [`size_k_nucleotide`](#size_k_nucleotide) | same steps | 694 KB | 450 KB | - | 2.5 MB | - | 1.54x | 1.54x larger |
+| [`size_k_nucleotide`](#size_k_nucleotide) | unsafe | 694 KB | - | 56 KB | - | - | 12.33x | 12.33x larger |
+| [`size_log_search`](#size_log_search) | same steps | 603 KB | 411 KB | - | 2.2 MB | - | 1.47x | 1.47x larger |
+| [`size_log_search`](#size_log_search) | unsafe | 603 KB | - | 37 KB | - | - | 16.45x | 16.45x larger |
+| [`size_mandelbrot`](#size_mandelbrot) | same steps | 608 KB | 435 KB | - | 2.4 MB | - | 1.40x | 1.40x larger |
+| [`size_mandelbrot`](#size_mandelbrot) | unsafe | 608 KB | - | 35 KB | - | - | 17.22x | 17.22x larger |
+| [`size_read_floats`](#size_read_floats) | same steps | 646 KB | 428 KB | - | 2.4 MB | - | 1.51x | 1.51x larger |
+| [`size_read_floats`](#size_read_floats) | unsafe | 646 KB | - | 37 KB | - | - | 17.30x | 17.30x larger |
+| [`size_reverse_complement`](#size_reverse_complement) | same steps | 603 KB | 409 KB | - | 2.1 MB | - | 1.48x | 1.48x larger |
+| [`size_reverse_complement`](#size_reverse_complement) | unsafe | 603 KB | - | 37 KB | - | - | 16.44x | 16.44x larger |
+| [`size_spectral_norm`](#size_spectral_norm) | same steps | 596 KB | 429 KB | - | 2.4 MB | - | 1.39x | 1.39x larger |
+| [`size_spectral_norm`](#size_spectral_norm) | unsafe | 596 KB | - | 35 KB | - | - | 17.21x | 17.21x larger |
+| [`size_word_freq`](#size_word_freq) | own style | 674 KB | 433 KB | - | 2.5 MB | - | 1.56x | 1.56x larger |
+| [`size_word_freq`](#size_word_freq) | unsafe | 674 KB | - | 39 KB | - | - | 17.11x | 17.11x larger |
+| [`size_write_floats`](#size_write_floats) | same steps | 560 KB | 431 KB | - | 2.1 MB | - | 1.30x | 1.30x larger |
+| [`size_write_floats`](#size_write_floats) | unsafe | 560 KB | - | 36 KB | - | - | 15.70x | 15.70x larger |
+
+### size_binary_hash
+
+How big the program `binary_hash` is. This is the file as it is built, with the command at the end of the page. `strip` then takes out the names of the functions. Go brings along what runs its tasks and cleans up its memory, and Nozomi what shows the lines of a crash. C++ uses the library of the system, which isn't counted here.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/size_binary_hash-dark.svg">
+  <img src="charts/size_binary_hash.svg" width="640" alt="How big the program `binary_hash` is: Nozomi 603 KB, Rust 410 KB, Go 2.4 MB, C++ 37 KB">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+| Program | Race | Size | Without symbols | Then packed with `gzip` | Nozomi / this |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Nozomi | - | 603 KB | 429 KB | 195 KB | - |
+| Rust (LTO) | same steps | 410 KB | 303 KB | 141 KB | 1.47x |
+| Rust | same steps | 491 KB | 360 KB | 157 KB | 1.23x |
+| Go | same steps | 2.4 MB | 2.3 MB | 1.4 MB | 0.25x |
+| C++ | unsafe | 37 KB | 36 KB | 4 KB | 16.24x |
+
+</details>
+
+### size_csv_stats
+
+How big the program `csv_stats` is. This is the file as it is built, with the command at the end of the page. `strip` then takes out the names of the functions. Go brings along what runs its tasks and cleans up its memory, and Nozomi what shows the lines of a crash. C++ uses the library of the system, which isn't counted here.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/size_csv_stats-dark.svg">
+  <img src="charts/size_csv_stats.svg" width="640" alt="How big the program `csv_stats` is: Nozomi 670 KB, Rust 433 KB, Go 2.5 MB, C++ 40 KB">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+| Program | Race | Size | Without symbols | Then packed with `gzip` | Nozomi / this |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Nozomi | - | 670 KB | 479 KB | 216 KB | - |
+| Rust (LTO) | own style | 433 KB | 319 KB | 151 KB | 1.55x |
+| Rust | own style | 514 KB | 377 KB | 167 KB | 1.30x |
+| Go | own style | 2.5 MB | 2.4 MB | 1.4 MB | 0.27x |
+| C++ | unsafe | 40 KB | 37 KB | 9 KB | 16.76x |
+
+</details>
+
+### size_fasta
+
+How big the program `fasta` is. This is the file as it is built, with the command at the end of the page. `strip` then takes out the names of the functions. Go brings along what runs its tasks and cleans up its memory, and Nozomi what shows the lines of a crash. C++ uses the library of the system, which isn't counted here.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/size_fasta-dark.svg">
+  <img src="charts/size_fasta.svg" width="640" alt="How big the program `fasta` is: Nozomi 559 KB, Rust 409 KB, Go 2.1 MB, C++ 35 KB">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+| Program | Race | Size | Without symbols | Then packed with `gzip` | Nozomi / this |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Nozomi | - | 559 KB | 395 KB | 181 KB | - |
+| Rust (LTO) | same steps | 409 KB | 303 KB | 141 KB | 1.37x |
+| Rust | same steps | 489 KB | 359 KB | 156 KB | 1.14x |
+| Go | same steps | 2.1 MB | 2.1 MB | 1.2 MB | 0.26x |
+| C++ | unsafe | 35 KB | 35 KB | 4 KB | 15.75x |
+
+</details>
+
+### size_graph_arena
+
+How big the program `graph_arena` is. This is the file as it is built, with the command at the end of the page. `strip` then takes out the names of the functions. Go brings along what runs its tasks and cleans up its memory, and Nozomi what shows the lines of a crash. C++ uses the library of the system, which isn't counted here.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/size_graph_arena-dark.svg">
+  <img src="charts/size_graph_arena.svg" width="640" alt="How big the program `graph_arena` is: Nozomi 576 KB, Rust 410 KB, Go 2.4 MB, C++ 36 KB">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+| Program | Race | Size | Without symbols | Then packed with `gzip` | Nozomi / this |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Nozomi | - | 576 KB | 412 KB | 181 KB | - |
+| Rust (LTO) | same steps | 410 KB | 303 KB | 140 KB | 1.41x |
+| Rust | same steps | 472 KB | 343 KB | 155 KB | 1.22x |
+| Go | same steps | 2.4 MB | 2.3 MB | 1.4 MB | 0.24x |
+| C++ | unsafe | 36 KB | 35 KB | 5 KB | 15.93x |
+
+</details>
+
+### size_hello
+
+How big the program `hello` is. This is the file as it is built, with the command at the end of the page. `strip` then takes out the names of the functions. Go brings along what runs its tasks and cleans up its memory, and Nozomi what shows the lines of a crash. C++ uses the library of the system, which isn't counted here.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/size_hello-dark.svg">
+  <img src="charts/size_hello.svg" width="640" alt="How big the program `hello` is: Nozomi 555 KB, Rust 408 KB, Go 2.4 MB, C++ 36 KB">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+| Program | Race | Size | Without symbols | Then packed with `gzip` | Nozomi / this |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Nozomi | - | 555 KB | 395 KB | 176 KB | - |
+| Rust (LTO) | same steps | 408 KB | 303 KB | 138 KB | 1.36x |
+| Rust | same steps | 471 KB | 343 KB | 153 KB | 1.18x |
+| Go | same steps | 2.4 MB | 2.3 MB | 1.4 MB | 0.23x |
+| C++ | unsafe | 36 KB | 35 KB | 2 KB | 15.46x |
+
+</details>
+
+### size_http_echo
+
+How big the program `http_echo` is. This is the file as it is built, with the command at the end of the page. `strip` then takes out the names of the functions. Go brings along what runs its tasks and cleans up its memory, and Nozomi what shows the lines of a crash. C++ uses the library of the system, which isn't counted here.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/size_http_echo-dark.svg">
+  <img src="charts/size_http_echo.svg" width="640" alt="How big the program `http_echo` is: Nozomi 736 KB, Rust 457 KB, Go 3.4 MB, C++ 40 KB">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+| Program | Race | Size | Without symbols | Then packed with `gzip` | Nozomi / this |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Nozomi | - | 736 KB | 516 KB | 231 KB | - |
+| Rust (LTO) | own style | 457 KB | 337 KB | 154 KB | 1.61x |
+| Rust | own style | 544 KB | 396 KB | 173 KB | 1.35x |
+| Go | own style | 3.4 MB | 3.2 MB | 1.9 MB | 0.22x |
+| C++ | unsafe | 40 KB | 37 KB | 7 KB | 18.38x |
+
+</details>
+
+### size_json_filter
+
+How big the program `json_filter` is. This is the file as it is built, with the command at the end of the page. `strip` then takes out the names of the functions. Go brings along what runs its tasks and cleans up its memory, and Nozomi what shows the lines of a crash. C++ uses the library of the system, which isn't counted here.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/size_json_filter-dark.svg">
+  <img src="charts/size_json_filter.svg" width="640" alt="How big the program `json_filter` is: Nozomi 681 KB, Go 3.8 MB">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+| Program | Race | Size | Without symbols | Then packed with `gzip` | Nozomi / this |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Nozomi | - | 681 KB | 496 KB | 233 KB | - |
+| Go | own style | 3.8 MB | 3.6 MB | 2.2 MB | 0.18x |
+
+</details>
+
+### size_k_nucleotide
+
+How big the program `k_nucleotide` is. This is the file as it is built, with the command at the end of the page. `strip` then takes out the names of the functions. Go brings along what runs its tasks and cleans up its memory, and Nozomi what shows the lines of a crash. C++ uses the library of the system, which isn't counted here.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/size_k_nucleotide-dark.svg">
+  <img src="charts/size_k_nucleotide.svg" width="640" alt="How big the program `k_nucleotide` is: Nozomi 694 KB, Rust 450 KB, Go 2.5 MB, C++ 56 KB">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+| Program | Race | Size | Without symbols | Then packed with `gzip` | Nozomi / this |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Nozomi | - | 694 KB | 496 KB | 230 KB | - |
+| Rust (LTO) | same steps | 450 KB | 336 KB | 158 KB | 1.54x |
+| Rust | same steps | 516 KB | 377 KB | 175 KB | 1.34x |
+| Go | same steps | 2.5 MB | 2.4 MB | 1.4 MB | 0.28x |
+| C++ | unsafe | 56 KB | 53 KB | 11 KB | 12.33x |
+
+</details>
+
+### size_log_search
+
+How big the program `log_search` is. This is the file as it is built, with the command at the end of the page. `strip` then takes out the names of the functions. Go brings along what runs its tasks and cleans up its memory, and Nozomi what shows the lines of a crash. C++ uses the library of the system, which isn't counted here.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/size_log_search-dark.svg">
+  <img src="charts/size_log_search.svg" width="640" alt="How big the program `log_search` is: Nozomi 603 KB, Rust 411 KB, Go 2.2 MB, C++ 37 KB">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+| Program | Race | Size | Without symbols | Then packed with `gzip` | Nozomi / this |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Nozomi | - | 603 KB | 429 KB | 194 KB | - |
+| Rust (LTO) | same steps | 411 KB | 303 KB | 142 KB | 1.47x |
+| Rust | same steps | 492 KB | 360 KB | 158 KB | 1.23x |
+| Go | same steps | 2.2 MB | 2.1 MB | 1.2 MB | 0.28x |
+| C++ | unsafe | 37 KB | 36 KB | 3 KB | 16.45x |
+
+</details>
+
+### size_mandelbrot
+
+How big the program `mandelbrot` is. This is the file as it is built, with the command at the end of the page. `strip` then takes out the names of the functions. Go brings along what runs its tasks and cleans up its memory, and Nozomi what shows the lines of a crash. C++ uses the library of the system, which isn't counted here.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/size_mandelbrot-dark.svg">
+  <img src="charts/size_mandelbrot.svg" width="640" alt="How big the program `mandelbrot` is: Nozomi 608 KB, Rust 435 KB, Go 2.4 MB, C++ 35 KB">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+| Program | Race | Size | Without symbols | Then packed with `gzip` | Nozomi / this |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Nozomi | - | 608 KB | 430 KB | 197 KB | - |
+| Rust (LTO) | same steps | 435 KB | 319 KB | 147 KB | 1.40x |
+| Rust | same steps | 501 KB | 361 KB | 163 KB | 1.21x |
+| Go | same steps | 2.4 MB | 2.3 MB | 1.4 MB | 0.25x |
+| C++ | unsafe | 35 KB | 35 KB | 3 KB | 17.22x |
+
+</details>
+
+### size_read_floats
+
+How big the program `read_floats` is. This is the file as it is built, with the command at the end of the page. `strip` then takes out the names of the functions. Go brings along what runs its tasks and cleans up its memory, and Nozomi what shows the lines of a crash. C++ uses the library of the system, which isn't counted here.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/size_read_floats-dark.svg">
+  <img src="charts/size_read_floats.svg" width="640" alt="How big the program `read_floats` is: Nozomi 646 KB, Rust 428 KB, Go 2.4 MB, C++ 37 KB">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+| Program | Race | Size | Without symbols | Then packed with `gzip` | Nozomi / this |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Nozomi | - | 646 KB | 463 KB | 223 KB | - |
+| Rust (LTO) | same steps | 428 KB | 319 KB | 158 KB | 1.51x |
+| Rust | same steps | 510 KB | 377 KB | 173 KB | 1.27x |
+| Go | same steps | 2.4 MB | 2.3 MB | 1.4 MB | 0.26x |
+| C++ | unsafe | 37 KB | 37 KB | 3 KB | 17.30x |
+
+</details>
+
+### size_reverse_complement
+
+How big the program `reverse_complement` is. This is the file as it is built, with the command at the end of the page. `strip` then takes out the names of the functions. Go brings along what runs its tasks and cleans up its memory, and Nozomi what shows the lines of a crash. C++ uses the library of the system, which isn't counted here.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/size_reverse_complement-dark.svg">
+  <img src="charts/size_reverse_complement.svg" width="640" alt="How big the program `reverse_complement` is: Nozomi 603 KB, Rust 409 KB, Go 2.1 MB, C++ 37 KB">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+| Program | Race | Size | Without symbols | Then packed with `gzip` | Nozomi / this |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Nozomi | - | 603 KB | 429 KB | 195 KB | - |
+| Rust (LTO) | same steps | 409 KB | 303 KB | 142 KB | 1.48x |
+| Rust | same steps | 490 KB | 360 KB | 157 KB | 1.23x |
+| Go | same steps | 2.1 MB | 2.1 MB | 1.2 MB | 0.28x |
+| C++ | unsafe | 37 KB | 36 KB | 5 KB | 16.44x |
+
+</details>
+
+### size_spectral_norm
+
+How big the program `spectral_norm` is. This is the file as it is built, with the command at the end of the page. `strip` then takes out the names of the functions. Go brings along what runs its tasks and cleans up its memory, and Nozomi what shows the lines of a crash. C++ uses the library of the system, which isn't counted here.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/size_spectral_norm-dark.svg">
+  <img src="charts/size_spectral_norm.svg" width="640" alt="How big the program `spectral_norm` is: Nozomi 596 KB, Rust 429 KB, Go 2.4 MB, C++ 35 KB">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+| Program | Race | Size | Without symbols | Then packed with `gzip` | Nozomi / this |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Nozomi | - | 596 KB | 429 KB | 193 KB | - |
+| Rust (LTO) | same steps | 429 KB | 319 KB | 150 KB | 1.39x |
+| Rust | same steps | 492 KB | 360 KB | 165 KB | 1.21x |
+| Go | same steps | 2.4 MB | 2.3 MB | 1.4 MB | 0.25x |
+| C++ | unsafe | 35 KB | 34 KB | 2 KB | 17.21x |
+
+</details>
+
+### size_word_freq
+
+How big the program `word_freq` is. This is the file as it is built, with the command at the end of the page. `strip` then takes out the names of the functions. Go brings along what runs its tasks and cleans up its memory, and Nozomi what shows the lines of a crash. C++ uses the library of the system, which isn't counted here.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/size_word_freq-dark.svg">
+  <img src="charts/size_word_freq.svg" width="640" alt="How big the program `word_freq` is: Nozomi 674 KB, Rust 433 KB, Go 2.5 MB, C++ 39 KB">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+| Program | Race | Size | Without symbols | Then packed with `gzip` | Nozomi / this |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Nozomi | - | 674 KB | 479 KB | 220 KB | - |
+| Rust (LTO) | own style | 433 KB | 319 KB | 152 KB | 1.56x |
+| Rust | own style | 515 KB | 377 KB | 168 KB | 1.31x |
+| Go | own style | 2.5 MB | 2.4 MB | 1.4 MB | 0.27x |
+| C++ | unsafe | 39 KB | 37 KB | 9 KB | 17.11x |
+
+</details>
+
+### size_write_floats
+
+How big the program `write_floats` is. This is the file as it is built, with the command at the end of the page. `strip` then takes out the names of the functions. Go brings along what runs its tasks and cleans up its memory, and Nozomi what shows the lines of a crash. C++ uses the library of the system, which isn't counted here.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/size_write_floats-dark.svg">
+  <img src="charts/size_write_floats.svg" width="640" alt="How big the program `write_floats` is: Nozomi 560 KB, Rust 431 KB, Go 2.1 MB, C++ 36 KB">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+| Program | Race | Size | Without symbols | Then packed with `gzip` | Nozomi / this |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Nozomi | - | 560 KB | 395 KB | 181 KB | - |
+| Rust (LTO) | same steps | 431 KB | 319 KB | 150 KB | 1.30x |
+| Rust | same steps | 510 KB | 376 KB | 166 KB | 1.10x |
+| Go | same steps | 2.1 MB | 2.0 MB | 1.2 MB | 0.26x |
+| C++ | unsafe | 36 KB | 35 KB | 3 KB | 15.70x |
 
 </details>
 
@@ -1191,11 +2793,11 @@ Build and drop many trees.
 | Processor | Apple M4 Max, 14 cores (aarch64) |
 | Memory | 36 GiB |
 | System | macOS 27.2.1 |
-| Day | 2026-12-26 |
-| Commit | `25a4f8e88ebcc96bb5acfed99a8f9a1cc01f1ec5` |
-| Used by other programs | at most 8% of the processors |
-| Measured again | 2 times: 2 because the computer was busy |
-| Nozomi against itself | no clear difference, at most 1.6% apart |
+| Day | 2026-12-27 |
+| Commit | `411ef15ccd1163b786ab0f623969f0f0fb9c62d3` |
+| Used by other programs | at most 7% of the processors |
+| Measured again | never |
+| Nozomi against itself | no clear difference, at most 1.9% apart |
 | nozomi | nozomi 0.1.0 |
 | rustc | rustc 1.100.1 (20ddd0171 2026-11-25) |
 | c++ | Apple clang version 21.0.0 (clang-2100.4.1.1) |

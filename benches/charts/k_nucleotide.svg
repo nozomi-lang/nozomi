@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="188" viewBox="0 0 760 188" role="img">
+  <title>Count the short parts of a DNA: Nozomi 37.7 ms, Rust 30.5 ms, Go 130.0 ms, Python 1113.6 ms, C++ 88.4 ms</title>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14">
+    <text x="0" y="15" fill="#0F172A" font-weight="600">Nozomi</text>
+    <path d="M140 0h14.0a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-14.0z" fill="#2E5A94"/>
+    <text x="166.0" y="15" fill="#0F172A" font-weight="600">37.7 ms</text>
+    <text x="0" y="46" fill="#52617A" font-size="12">same steps</text>
+    <text x="0" y="71" fill="#52617A">Rust</text>
+    <path d="M140 56h10.5a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-10.5z" fill="#8594A8"/>
+    <text x="162.5" y="71" fill="#52617A">30.5 ms</text>
+    <text x="0" y="99" fill="#52617A">Go</text>
+    <path d="M140 84h57.9a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-57.9z" fill="#8594A8"/>
+    <text x="209.9" y="99" fill="#52617A">130.0 ms</text>
+    <text x="0" y="127" fill="#52617A">Python</text>
+    <path d="M140 112h526.0a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-526.0z" fill="#8594A8"/>
+    <text x="678.0" y="127" fill="#52617A">1113.6 ms</text>
+    <text x="0" y="158" fill="#52617A" font-size="12">unsafe</text>
+    <text x="0" y="183" fill="#52617A">C++</text>
+    <path d="M140 168h38.1a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-38.1z" fill="#8594A8"/>
+    <text x="190.1" y="183" fill="#52617A">88.4 ms</text>
+  </g>
+</svg>

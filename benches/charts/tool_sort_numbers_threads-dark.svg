@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="104" viewBox="0 0 760 104" role="img">
+  <title>Sort two million numbers: Nozomi 338.1 ms, GNU sort 208.7 ms, sort of macOS 1100.0 ms</title>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14">
+    <text x="0" y="15" fill="#F8FAFC" font-weight="600">Nozomi</text>
+    <path d="M140 0h158.9a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-158.9z" fill="#649FE3"/>
+    <text x="310.9" y="15" fill="#F8FAFC" font-weight="600">338.1 ms</text>
+    <text x="0" y="46" fill="#9FB0C6" font-size="12">real tool</text>
+    <text x="0" y="71" fill="#9FB0C6">GNU sort</text>
+    <path d="M140 56h96.5a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-96.5z" fill="#5F708C"/>
+    <text x="248.5" y="71" fill="#9FB0C6">208.7 ms</text>
+    <text x="0" y="99" fill="#9FB0C6">sort of macOS</text>
+    <path d="M140 84h526.0a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-526.0z" fill="#5F708C"/>
+    <text x="678.0" y="99" fill="#9FB0C6">1100.0 ms</text>
+  </g>
+</svg>

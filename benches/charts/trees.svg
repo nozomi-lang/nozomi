@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="76" viewBox="0 0 760 76" role="img">
-  <title>Build and drop many trees: Nozomi 6.83 ms, Rust 27.2 ms</title>
+  <title>Build and drop many trees: Nozomi 6.61 ms, Rust 26.5 ms</title>
   <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14">
     <text x="0" y="15" fill="#0F172A" font-weight="600">Nozomi</text>
-    <path d="M140 0h129.1a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-129.1z" fill="#2E5A94"/>
-    <text x="281.1" y="15" fill="#0F172A" font-weight="600">6.83 ms</text>
+    <path d="M140 0h128.0a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-128.0z" fill="#2E5A94"/>
+    <text x="280.0" y="15" fill="#0F172A" font-weight="600">6.61 ms</text>
     <text x="0" y="46" fill="#52617A" font-size="12">same steps</text>
     <text x="0" y="71" fill="#52617A">Rust</text>
     <path d="M140 56h526.0a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-526.0z" fill="#8594A8"/>
-    <text x="678.0" y="71" fill="#52617A">27.2 ms</text>
+    <text x="678.0" y="71" fill="#52617A">26.5 ms</text>
   </g>
 </svg>

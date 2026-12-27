@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="104" viewBox="0 0 760 104" role="img">
+  <title>Work out the SHA-256 of a file of 41 MB: Nozomi 102.9 ms, GNU sha256sum 16.2 ms, sha256sum of macOS 18.3 ms</title>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14">
+    <text x="0" y="15" fill="#0F172A" font-weight="600">Nozomi</text>
+    <path d="M140 0h526.0a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-526.0z" fill="#2E5A94"/>
+    <text x="678.0" y="15" fill="#0F172A" font-weight="600">102.9 ms</text>
+    <text x="0" y="46" fill="#52617A" font-size="12">real tool</text>
+    <text x="0" y="71" fill="#52617A">GNU sha256sum</text>
+    <path d="M140 56h79.2a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-79.2z" fill="#8594A8"/>
+    <text x="231.2" y="71" fill="#52617A">16.2 ms</text>
+    <text x="0" y="99" fill="#52617A">sha256sum of macOS</text>
+    <path d="M140 84h90.5a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-90.5z" fill="#8594A8"/>
+    <text x="242.5" y="99" fill="#52617A">18.3 ms</text>
+  </g>
+</svg>

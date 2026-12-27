@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="104" viewBox="0 0 760 104" role="img">
+  <title>Sort a log of 42 MB that is in order already: Nozomi 19.8 ms, GNU sort 37.3 ms, sort of macOS 61.7 ms</title>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14">
+    <text x="0" y="15" fill="#F8FAFC" font-weight="600">Nozomi</text>
+    <path d="M140 0h166.5a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-166.5z" fill="#649FE3"/>
+    <text x="318.5" y="15" fill="#F8FAFC" font-weight="600">19.8 ms</text>
+    <text x="0" y="46" fill="#9FB0C6" font-size="12">real tool</text>
+    <text x="0" y="71" fill="#9FB0C6">GNU sort</text>
+    <path d="M140 56h316.8a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-316.8z" fill="#5F708C"/>
+    <text x="468.8" y="71" fill="#9FB0C6">37.3 ms</text>
+    <text x="0" y="99" fill="#9FB0C6">sort of macOS</text>
+    <path d="M140 84h526.0a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-526.0z" fill="#5F708C"/>
+    <text x="678.0" y="99" fill="#9FB0C6">61.7 ms</text>
+  </g>
+</svg>

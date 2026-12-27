@@ -1,22 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="188" viewBox="0 0 760 188" role="img">
-  <title>Walk through 300,000 things that depend on each other: Nozomi 15.7 ms, Go 14.9 ms, Rust 15.0 ms, Python 306.3 ms, C++ 10.7 ms</title>
+  <title>Walk through 300,000 things that depend on each other: Nozomi 9.38 ms, Rust 14.4 ms, Go 14.5 ms, Python 301.2 ms, C++ 10.4 ms</title>
   <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14">
     <text x="0" y="15" fill="#0F172A" font-weight="600">Nozomi</text>
-    <path d="M140 0h23.2a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-23.2z" fill="#2E5A94"/>
-    <text x="175.2" y="15" fill="#0F172A" font-weight="600">15.7 ms</text>
+    <path d="M140 0h12.5a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-12.5z" fill="#2E5A94"/>
+    <text x="164.5" y="15" fill="#0F172A" font-weight="600">9.38 ms</text>
     <text x="0" y="46" fill="#52617A" font-size="12">same steps</text>
-    <text x="0" y="71" fill="#52617A">Go</text>
-    <path d="M140 56h21.8a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-21.8z" fill="#8594A8"/>
-    <text x="173.8" y="71" fill="#52617A">14.9 ms</text>
-    <text x="0" y="99" fill="#52617A">Rust</text>
-    <path d="M140 84h22.0a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-22.0z" fill="#8594A8"/>
-    <text x="174.0" y="99" fill="#52617A">15.0 ms</text>
+    <text x="0" y="71" fill="#52617A">Rust</text>
+    <path d="M140 56h21.4a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-21.4z" fill="#8594A8"/>
+    <text x="173.4" y="71" fill="#52617A">14.4 ms</text>
+    <text x="0" y="99" fill="#52617A">Go</text>
+    <path d="M140 84h21.6a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-21.6z" fill="#8594A8"/>
+    <text x="173.6" y="99" fill="#52617A">14.5 ms</text>
     <text x="0" y="127" fill="#52617A">Python</text>
     <path d="M140 112h526.0a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-526.0z" fill="#8594A8"/>
-    <text x="678.0" y="127" fill="#52617A">306.3 ms</text>
+    <text x="678.0" y="127" fill="#52617A">301.2 ms</text>
     <text x="0" y="158" fill="#52617A" font-size="12">unsafe</text>
     <text x="0" y="183" fill="#52617A">C++</text>
-    <path d="M140 168h14.6a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-14.6z" fill="#8594A8"/>
-    <text x="166.6" y="183" fill="#52617A">10.7 ms</text>
+    <path d="M140 168h14.3a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-14.3z" fill="#8594A8"/>
+    <text x="166.3" y="183" fill="#52617A">10.4 ms</text>
   </g>
 </svg>
