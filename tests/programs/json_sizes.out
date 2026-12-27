@@ -1,0 +1,14 @@
+true
+{"n20":20}
+{"n59":59}
+{"n21":21}
+[{"a":1,"b":2,"c":3},{"a":2},{"a":3}]
+"\n"
+"a\\"
+"\"\""
+"é and 😀!"
+line 1: this text has no closing `"`
+line 1: this text has no closing `"`
+line 1: this text has no closing `"`
+line 1: `\x` is not an escape
+line 1: a control character must be escaped

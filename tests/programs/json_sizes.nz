@@ -1,0 +1,46 @@
+/// `Json.parse` guesses how many names an object has from the last one like it. A wrong
+/// guess must not show.
+use Nozomi.Json
+
+let object (count: usize) =
+  let names = (0..count).map (fun i -> "\"n#{i}\":#{i}") |> .join ","
+  "{#{names}}"
+
+let is_right (value: &Json.Value) (count: usize) =
+  let .Object fields = value else return false
+  let mut next = 0
+
+  for (name, value) in fields
+    return false if name != "n#{next}" || value.to_text != "#{next}"
+    next += 1
+
+  next == count && (0..count).all (fun i -> fields.contains_key "n#{i}") && !(fields.contains_key "n#{count}")
+
+let main () =
+  let sizes: Vector<usize> = [1, 40, 2, 300, 1, 8, 9, 8, 0, 9, 12, 13, 24, 25, 300, 9, 256, 255, 3]
+  let Ok (.List all) = Json.parse "[#{sizes.map (fun n -> object n) |> .join ", "}]" else return print "no list"
+  print (all.enumerate |> .all (fun (i, value) -> is_right value sizes[i]))
+
+  // They can still grow and shrink.
+  for i in 0..all.len
+    let .Object mut fields = all[i].clone else return print "no object"
+    let count = fields.len
+
+    for n in count..count + 20
+      fields["n#{n}"] = .Number (f64.from n)
+
+    if !(is_right (.Object fields.clone) (count + 20)) then print "#{count} grew wrong"
+
+    for n in 0..count + 19
+      _ = fields.remove "n#{n}"
+
+    if i < 3 then print (Json.Value.Object fields).to_text
+
+  // The last value of a name counts, also if the guess was more names.
+  print (Json.parse "[{\"a\":1,\"b\":2,\"c\":3},{\"a\":1,\"a\":2},{\"a\":3}]").unwrap.to_text
+
+  // Texts with escapes get their memory at once too.
+  for text in ["\"\\n\"", "\"a\\\\\"", "\"\\\"\\\"\"", "\"\\u00e9 and \\ud83d\\ude00!\"", "\"a\\", "\"a\\\"", "\"a\\n", "\"\\x\"", "\"a\\nb\u{1}\""]
+    match Json.parse text with
+      | Ok value -> print value.to_text
+      | Err problem -> print problem

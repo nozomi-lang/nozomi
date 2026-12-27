@@ -893,7 +893,7 @@ pub fn associated<'a>(it: &mut Interp<'a>, ty: &str, name: &str, span: &Span) ->
         (
             "Intrinsics",
             "alloc" | "free" | "resize" | "cast" | "fit" | "hash" | "debug_check" | "eight_bytes" | "part_of"
-            | "trailing_zeros" | "nearest",
+            | "trailing_zeros" | "nearest" | "room_for",
         ) => {
             format!("Intrinsics.{name}")
         }
@@ -1150,7 +1150,7 @@ pub fn call<'a>(
             Ok(Value::Ptr(Some(Rc::new(RefCell::new(vec![None; size(as_int(&a(0)?, span)?.max(0))]))), 0))
         }
         // `Vec` and `MapData` see to their room themselves.
-        "Intrinsics.fit" => Ok(Value::Unit),
+        "Intrinsics.fit" | "Intrinsics.room_for" => Ok(Value::Unit),
         // The library then reads the text of the number.
         "Intrinsics.nearest" => Ok(Value::none()),
         "Intrinsics.debug_check" => match a(0)? {

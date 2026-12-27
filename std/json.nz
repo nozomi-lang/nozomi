@@ -1,3 +1,4 @@
+use Nozomi.Core.Eight
 use Nozomi.Core.String.skip_plain
 use Nozomi.Core.String.skip_spaces
 
@@ -5,7 +6,7 @@ impl Display for Problem
   let fmt &self = "line #{self.line}: #{self.message}"
 
 let parse (text: &String) =
-  let mut reader = Reader { bytes: text.bytes, text, at: 0 }
+  let mut reader = Reader { bytes: text.bytes, text, at: 0, sizes: 0 }
   let value = try reader.value
   reader.skip_space
   fail reader.problem "there is more text after the value" if reader.at < reader.bytes.len
@@ -106,6 +107,9 @@ struct Reader
   text: &String
   bytes: &Vector<u8>
   at: usize
+  /// How many names the last objects had, up to 255. There is a byte for the ones whose
+  /// first name has 0, 8 or 16 bytes, one for 1, 9 or 17 bytes, and so on.
+  sizes: u64
 
 impl Reader
   let peek &self = self.bytes.get self.at
@@ -193,16 +197,23 @@ impl Reader
   let object &mut self =
     let mut fields = Map.new
     return Ok (.Object fields) if self.eat '}'
+    let mut like: usize = 0
 
     while true
       try self.expect '"'
       let name = try self.string
+
+      if fields.is_empty then
+        like = name.len % 8
+        Intrinsics.room_for (&mut fields) (Eight.at self.sizes like)
+
       try self.expect ':'
       fields[name] = try self.value
       break if !(self.eat ',')
 
     try self.expect '}'
     Intrinsics.fit &mut fields
+    self.sizes = Eight.replace self.sizes like (u64.from (fields.len.min 255))
     Ok (.Object fields)
 
   /// Skips a word, if no other letter follows.

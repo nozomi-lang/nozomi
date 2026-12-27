@@ -1,6 +1,7 @@
 use Nozomi.Core.Eight
 use Nozomi.Core.Entries
 use Nozomi.Core.Table
+use Nozomi.Core.Table.FILLED
 
 struct Entry<K, V> deriving Clone
   key: K
@@ -175,18 +176,34 @@ impl<K: Eq + Hash, V> Map<K, V>
       self.entries.table.empty slot
       Some (self.entries.take place).value
 
+  /// Makes room for this many entries, in a Map that has none.
+  let room_for &mut self (count: usize) =
+    return self.entries.resize count if count <= FEW
+    let mut groups = 2
+
+    while groups * FILLED < count
+      groups *= 2
+
+    self.make_table groups Intrinsics.entropy
+
   /// Gives back most of the room that has no entries. If there are gaps, the table
   /// still needs every entry where it is.
   let fit &mut self =
-    if self.entries.gaps == 0 then self.entries.block.fit self.entries.end
+    return () if self.entries.gaps > 0
+    return self.entries.block.fit self.entries.end if !self.has_table || self.entries.end > FEW
+    self.entries.table = Table.none
+    // Without a table there must be no room for more than a few.
+    self.entries.block.resize self.entries.end
 
   /// Doubles the room, unless many of the entries were removed.
   let make_room &mut self =
     return self.entries.resize (self.entries.end * 2 |> .max 4 |> .min FEW) if self.entries.end < FEW
     let table = &self.entries.table
     let (groups, seed) = if table.is_none then (0, Intrinsics.entropy) else (table.last + 1, table.seed)
-    let groups = if self.entries.gaps * 4 > self.entries.end then groups else (groups * 2).max 2
-    let room = (u32.try_from (groups * 6)).expect "a Map can't have more than 4 billion entries"
+    self.make_table (if self.entries.gaps * 4 > self.entries.end then groups else (groups * 2).max 2) seed
+
+  let make_table &mut self (groups: usize) (seed: u32) =
+    let room = (u32.try_from (groups * FILLED)).expect "a Map can't have more than 4 billion entries"
     self.entries.resize (usize.from room)
     // The old one goes first, so that both don't need memory at once.
     self.entries.table = Table.none

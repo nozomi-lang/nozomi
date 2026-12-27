@@ -805,6 +805,11 @@ impl<'a> Lowerer<'a> {
                 let (bytes, at) = (self.borrow(bytes), self.arg_as(&args[1].1, &usize_));
                 std(Kind::Std("eight_bytes", vec![bytes, at]))
             }
+            // Room for this many entries, in a Map that has none.
+            ("Intrinsics", "room_for") => {
+                let (map, count) = (self.arg(&args[0].1, None), self.arg_as(&args[1].1, &usize_));
+                self.core_map("room_for", vec![map, count], ty, span)
+            }
             ("Intrinsics", "part_of") => {
                 let text = self.arg(&args[0].1, None);
                 let ends = [&args[1].1, &args[2].1].map(|end| self.arg_as(end, &usize_));

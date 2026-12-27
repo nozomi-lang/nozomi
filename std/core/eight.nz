@@ -21,6 +21,8 @@ let maybe_space (bytes: u64) : u64 = ((ONES * 0xa0 - (bytes && !UPPER_BITS)) || 
 let first (answer: u64) : usize = usize.from (Intrinsics.trailing_zeros answer / 8)
 let without_first (answer: u64) = answer && (answer - 1)
 
+let at (bytes: u64) (i: usize) : usize = usize.from (bytes >> u64.from (i * 8) && 0xff)
+
 /// The number with another byte at `i`.
 let replace (bytes: u64) (i: usize) (byte: u64) : u64 =
   let shift = u64.from (i * 8)
