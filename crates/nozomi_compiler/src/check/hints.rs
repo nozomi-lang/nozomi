@@ -96,7 +96,7 @@ fn instead(kind: &str, name: &str) -> Option<String> {
         }
         ("char", "to_u32" | "as_u32" | "ord" | "code" | "code_point") => "`u32.from x` gives its number",
         ("Vector", "index_of") => "`.position (_ == x)` says where `x` is",
-        ("Vector", "reversed" | "rev") => "`.reverse` changes the Vector itself: reverse a `.clone` to keep both",
+        ("Vector", "rev") => "`.reversed` gives the items from the last one to the first",
         ("Vector", "shift" | "pop_front") => "`.remove 0` takes the first one out, and a `Deque` has `pop_front`",
         ("Vector", "unshift" | "push_front") => "`.insert 0 x` puts it first, and a `Deque` has `push_front`",
         ("Vector", "set") => "write `xs[i] = x`",

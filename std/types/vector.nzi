@@ -71,6 +71,9 @@ impl Vector<T>
 
   /// A sorted copy, smallest first. In a chain, it needs all items before it gives one.
   val sorted : &self -> Vector<T>
+  /// The items from the last one to the first. A loop or a chain copies none of them:
+  /// `for i in (0..10).reversed`. After other steps, it needs all items before it gives one.
+  val reversed : &self -> Vector<&T>
   /// The items, one after another. A loop does this by itself.
   val iter : &self -> Vector<&T>
   /// The items of a chain as a Vector.

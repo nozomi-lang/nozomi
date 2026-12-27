@@ -1,0 +1,77 @@
+struct Point deriving Clone, Eq
+  x: i32
+  name: String
+
+/// The Vector ends here, so its items move out of it.
+let backwards (names: Vector<String>) = names.reversed
+
+let count_down (last: u8) =
+  let mut count: u32 = 0
+  let mut first = None
+
+  for i in (0..=last).reversed
+    if first == None then first = Some i
+    count += 1
+
+  print "#{first:?} #{count}"
+
+let main () =
+  let xs: Vector<i32> = [3, 1, 2]
+  for x in xs.reversed
+    print x
+  let back = xs.reversed
+  print "#{back:?} #{xs:?} #{back.reversed == xs}"
+
+  let points = [Point { x: 1, name: "a" }, Point { x: 2, name: "b" }, Point { x: 3, name: "c" }]
+  for point in points.reversed
+    print point.name
+  print "#{points.reversed |> .take 2 |> .map .name.clone:?}"
+  print "#{points.reversed.map .x |> .sum} #{(points.reversed.find (_.x < 3)).is_some}"
+  print "#{backwards ["x", "y", "z"]:?}"
+  let mut names = points.map .name.clone
+  names = names.reversed.map .clone
+  names.push "end"
+  print "#{names:?}"
+
+  // Ranges
+  let n: u32 = 5
+  for i in (0..n).reversed
+    print i
+  for i in (n..n).reversed
+    print i
+  for i in (n..2).reversed
+    print i
+  let from: i64 = -3
+  print "#{(from..=2).reversed:?} #{(from..2).reversed |> .take 2:?}"
+  let whole = 1..= n
+  print "#{whole.reversed:?} #{whole.reversed.first:?} #{whole.reversed.last:?} #{whole.reversed.len}"
+  count_down 255
+  count_down 0
+  let low: i8 = -128
+  let high: i8 = 127
+  print "#{(low..=high).reversed.len} #{(low..=high).reversed |> .skip 254:?}"
+
+  // The steps before it run first, and those after it one by one.
+  let say (step: &String) (x: i32) =
+    print "#{step} #{x}"
+    x
+  print "#{xs.map (say "before" _) |> .reversed |> .map (say "after" _) |> .take 1:?}"
+  print "#{xs.enumerate.reversed:?} #{xs.reversed.enumerate:?}"
+  print "#{xs.filter (_ > 1) |> .reversed |> .reversed:?}"
+  print "#{"aé🎉".chars.reversed:?} #{"a b c".words.reversed:?} #{xs.reversed.reversed:?}"
+  print "#{xs.zip xs.reversed:?} #{(0..n).reversed.contains 3}"
+
+  let nothing: Vector<String> = []
+  print "#{nothing.reversed:?}"
+
+  // Places in a list, from the last one on.
+  let mut sorted: Vector<u32> = [5, 1, 4, 2]
+  for end in (1..sorted.len).reversed
+    for i in 0..end
+      if sorted[i] > sorted[i + 1] then sorted.swap i (i + 1)
+  print "#{sorted:?}"
+
+  for (i, x) in xs.enumerate.reversed
+    continue if i == 1
+    print "#{i} #{x}"
+    break if i == 0

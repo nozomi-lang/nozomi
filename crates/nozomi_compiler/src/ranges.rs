@@ -590,26 +590,39 @@ impl Prover<'_> {
         }
     }
 
+    /// The numbers that a loop from `a` to `b` goes through, and how many they are at most.
+    fn numbers(
+        &mut self,
+        a: &mut Expr,
+        b: &mut Expr,
+        inclusive: bool,
+        rooms: &mut lengths::Rooms,
+        st: &mut State,
+    ) -> (Option<Range>, Option<i128>) {
+        let width = self.offset(a, false).zip(self.offset(b, true)).and_then(|((x, lo), (y, hi))| {
+            (x == y).then_some(hi.checked_sub(lo)?.checked_add(i128::from(inclusive))?.max(0))
+        });
+        let first = self.value(a, st);
+        let last = self.value(b, st);
+        *rooms = lengths::shifted(self.rooms(b, st), i128::from(!inclusive));
+        let end = last.map(|b| if inclusive { b.1 } else { b.1 - 1 });
+        let item = first.zip(end).map(|(a, end)| (a.0, end)).filter(|r| r.0 <= r.1);
+        (item, width.or_else(|| item.map(|r| r.1 - r.0 + 1)))
+    }
+
     fn for_loop(&mut self, pat: &mut Pat, iter: &mut Iter, body: &mut Expr, st: &mut State) {
         let mut rooms = lengths::Rooms::new();
         let (item, times) = match iter {
-            Iter::Range(a, b, inclusive) => {
-                let width = self.offset(a, false).zip(self.offset(b, true)).and_then(|((x, lo), (y, hi))| {
-                    (x == y).then_some(hi.checked_sub(lo)?.checked_add(i128::from(*inclusive))?.max(0))
-                });
-                let (a, last) = (self.value(a, st), b);
-                let b = self.value(last, st);
-                rooms = lengths::shifted(self.rooms(last, st), i128::from(!*inclusive));
-                let end = b.map(|b| if *inclusive { b.1 } else { b.1 - 1 });
-                let item = a.zip(end).map(|(a, end)| (a.0, end)).filter(|r| r.0 <= r.1);
-                (item, width.or_else(|| item.map(|r| r.1 - r.0 + 1)))
-            }
-            Iter::Items(x) => {
-                self.value(x, st);
-                // The steps of a chain aren't in the memory.
-                let is_stored = !matches!(x.kind, Kind::Std(..) | Kind::Each(..));
-                (None, (is_stored && self.takes_memory(x.ty.strip())).then_some(LONGEST))
-            }
+            Iter::Range(a, b, inclusive) => self.numbers(a, b, *inclusive, &mut rooms, st),
+            Iter::Items(x) => match range_backwards(x) {
+                Some((a, b, inclusive)) => self.numbers(a, b, inclusive, &mut rooms, st),
+                None => {
+                    self.value(x, st);
+                    // The steps of a chain aren't in the memory.
+                    let is_stored = !matches!(x.kind, Kind::Std(..) | Kind::Each(..));
+                    (None, (is_stored && self.takes_memory(x.ty.strip())).then_some(LONGEST))
+                }
+            },
             Iter::User(x, _) | Iter::Rust(x, _) | Iter::Parts(x) => {
                 self.value(x, st);
                 (None, None)
@@ -807,6 +820,14 @@ impl Prover<'_> {
 
         Some(found.map_or(any, |r| (r.0.clamp(any.0, any.1), r.1.clamp(any.0, any.1))))
     }
+}
+
+/// The start and the end of `(a..b).reversed`, and whether the end is in it.
+fn range_backwards(steps: &mut Expr) -> Option<(&mut Expr, &mut Expr, bool)> {
+    let Kind::Std("steps.reversed", xs) = &mut steps.kind else { return None };
+    let Kind::Std("items.range", xs) = &mut xs[0].kind else { return None };
+    let Kind::Range(a, b, inclusive) = &mut xs[0].kind else { return None };
+    Some((a, b, *inclusive))
 }
 
 /// The lists in `place` may have another length from here on.

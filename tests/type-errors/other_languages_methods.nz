@@ -13,6 +13,9 @@ let main () =
   print 'a'.isDigit
   print xs.indexOf
   print xs.set
+  print xs.rev
+  print xs.iter.rev
+  print (0..n).rev
   print xs.some
   print (xs.first).unwrap_or_default
   print m.getOrDefault

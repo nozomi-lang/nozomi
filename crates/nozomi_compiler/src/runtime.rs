@@ -1244,6 +1244,7 @@ pub fn steps_filter_parts<T: std::borrow::Borrow<String>>(it: impl Iterator<Item
     it.filter(move |part| f(<T as std::borrow::Borrow<String>>::borrow(part)))
 }
 pub fn steps_enumerate<I: Iterator>(it: I) -> Enumerate<I> { it.enumerate() }
+pub fn steps_reversed<I: DoubleEndedIterator>(it: I) -> std::iter::Rev<I> { it.rev() }
 pub fn steps_take<I: Iterator>(it: I, n: usize) -> Take<I> { it.take(n) }
 pub fn steps_skip<I: Iterator>(it: I, n: usize) -> Skip<I> { it.skip(n) }
 pub fn steps_zip<A: Iterator, B: Iterator>(a: A, b: B) -> Zip<A, B> { a.zip(b) }

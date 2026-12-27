@@ -284,6 +284,9 @@ fn a_method_of_another_language_gives_a_hint() {
         "it is called `is_digit`",
         "`.position (_ == x)` says where `x` is",
         "write `xs[i] = x`",
+        "`.reversed` gives the items from the last one to the first",
+        "`.reversed` gives the items from the last one to the first",
+        "`.reversed` gives the items from the last one to the first",
         "it is called `any`",
         "write `.unwrap_or other`",
         "write `.get key |> .unwrap_or other`",
@@ -305,7 +308,7 @@ let main () =
   let s = \"ab\"
   let mut m: Map<u32, u32> = Map.new
   _ = m.insert 1 2
-  let mut sorted = xs.clone
+  let mut sorted = xs.reversed
   sorted.sort
   xs[0] = 3
   for d in s.chars

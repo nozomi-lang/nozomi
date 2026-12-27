@@ -9,6 +9,9 @@ error[type-mismatch]: a `char` has no field or method `ord`
 error[type-mismatch]: a `char` has no field or method `isDigit`
 error[type-mismatch]: a `Vector<u32>` has no field or method `indexOf`
 error[type-mismatch]: a `Vector<u32>` has no field or method `set`
+error[type-mismatch]: a `Vector<u32>` has no field or method `rev`
+error[type-mismatch]: a `Vector<u32>` has no field or method `rev`
+error[type-mismatch]: a `Range<u32>` has no field or method `rev`
 error[type-mismatch]: a `Vector<u32>` has no field or method `some`
 error[type-mismatch]: a `u32?` has no field or method `unwrap_or_default`
 error[type-mismatch]: a `Map<u32, u32>` has no field or method `getOrDefault`

@@ -113,9 +113,10 @@ impl Chains<'_> {
                 let hi = self.bound(b)?.number()?.1 - i128::from(!*inclusive);
                 (lo <= hi).then(|| Items(Box::new(Number((lo, hi))), hi - lo + 1))
             }
-            Kind::Std("items.range" | "items.collect" | "items.copied" | "steps.filter_copied", xs) => {
-                self.bound(&mut xs[0])
-            }
+            Kind::Std(
+                "items.range" | "items.collect" | "items.copied" | "steps.filter_copied" | "steps.reversed",
+                xs,
+            ) => self.bound(&mut xs[0]),
             Kind::Std("steps.zip" | "steps.zip_in_turn", xs) => {
                 let (a, n) = self.bound(&mut xs[0])?.items()?;
                 let (b, m) = self.bound(&mut xs[1])?.items()?;

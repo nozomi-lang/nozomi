@@ -2786,6 +2786,14 @@ impl{args} nz::Show for {name}{args} {{
             "range.start" => self.method(&xs[0], ".start"),
             "range.end" => self.method(&xs[0], ".end"),
             "items.range" => self.method(&xs[0], ".iter()"),
+            // As in a loop, its end can be the largest number of the type.
+            "steps.reversed" if let Some((a, b, true)) = backwards(&xs[0]) => {
+                put!(self, "nz::steps_reversed(");
+                self.expr(a);
+                put!(self, "..=");
+                self.expr(b);
+                put!(self, ")");
+            }
             _ => {
                 let turbofish = match (n, &e.ty) {
                     ("string.parse", Ty::Result(t, _)) => format!("::<{}>", self.ty(t)),
@@ -2948,6 +2956,12 @@ fn is_quiet(e: &Expr) -> bool {
         Kind::Std("index.inside", xs) => is_quiet(&xs[0]),
         _ => false,
     }
+}
+/// The start and the end of a range that is written right here, and whether the end is in it.
+fn backwards(items: &Expr) -> Option<(&Expr, &Expr, bool)> {
+    let Kind::Std("items.range", xs) = &items.kind else { return None };
+    let Kind::Range(a, b, inclusive) = &xs[0].kind else { return None };
+    Some((a, b, *inclusive))
 }
 /// The bytes of a Vector and the test, if this keeps those that pass.
 fn filtered_bytes(e: &Expr) -> Option<(&Expr, &Expr)> {

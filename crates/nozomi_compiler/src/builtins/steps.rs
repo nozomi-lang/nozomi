@@ -17,6 +17,7 @@ pub fn takes_steps(name: &str) -> bool {
             | "filter_map"
             | "flat_map"
             | "enumerate"
+            | "reversed"
             | "take"
             | "skip"
             | "take_while"
@@ -55,6 +56,8 @@ type Before<'a> = Rc<Steps<'a>>;
 enum Step<'a> {
     Items(std::vec::IntoIter<Value<'a>>),
     Range(i128, i128),
+    /// The same, from its end on.
+    Down(i128, i128),
     /// A value with a `next`.
     Next(Value<'a>, Span),
     Map(Before<'a>, Value<'a>, Span),
@@ -87,6 +90,20 @@ impl<'a> Steps<'a> {
         };
 
         Ok(Rc::new(Steps(RefCell::new(first))))
+    }
+
+    /// Only a range knows its last items without the ones before them.
+    pub fn reversed(&self, it: &mut Interp<'a>) -> R<'a, Value<'a>> {
+        let range = if let Step::Range(start, end) = &*self.0.borrow() { Some((*start, *end)) } else { None };
+        let step = match range {
+            Some((start, end)) => Step::Down(start, end),
+            None => {
+                let mut items = self.collect(it)?;
+                items.reverse();
+                Step::Items(items.into_iter())
+            }
+        };
+        Ok(Value::Steps(Rc::new(Steps(RefCell::new(step)))))
     }
 
     /// `before.name args`, for the methods that make a step.
@@ -122,6 +139,10 @@ impl<'a> Steps<'a> {
             Step::Range(start, end) => (start < end).then(|| {
                 *start += 1;
                 Value::number(*start - 1)
+            }),
+            Step::Down(start, end) => (start < end).then(|| {
+                *end -= 1;
+                Value::number(*end)
             }),
             Step::Next(walk, span) => it.next_item(walk, span)?,
             Step::Map(before, f, span) => match before.next(it)? {

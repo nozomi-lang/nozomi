@@ -68,6 +68,18 @@ const ENDED: &[(&str, &str)] = &[
     i += 1",
     ),
     (
+        "pop, from the end",
+        "for i in (0..xs.len).reversed
+  _ = xs.pop
+  _ = xs.pop
+  print xs[i]",
+    ),
+    (
+        "the length itself, from the end",
+        "for i in (0..=xs.len).reversed
+  print xs[i]",
+    ),
+    (
         "pop",
         "for i in 0..xs.len
   _ = xs.pop
@@ -646,6 +658,12 @@ const PROVEN: &[(&str, &str)] = &[
     (
         "a range up to the length",
         "for i in 0..xs.len
+  xs[i] += 1
+  print xs[i]",
+    ),
+    (
+        "a range from its end",
+        "for i in (0..xs.len).reversed
   xs[i] += 1
   print xs[i]",
     ),

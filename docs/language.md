@@ -370,7 +370,9 @@ differences:
   through all steps before the next one starts, and no Vector is made in between. When
   the answer is known, no more items are asked for. Only `sorted`, `top`, `top_by`,
   `group_by`, `tally`, `to_set` and `clone` collect all items of the steps before them
-  first. A name for a step, `let ys = xs.map f`, makes it a Vector.
+  first, and so does `reversed` after a step. Right after a Vector or a range, as in
+  `for i in (0..n).reversed`, it starts at the end. A name for a step,
+  `let ys = xs.map f`, makes it a Vector.
 - A closure captures by borrow, and `move fun` takes what it uses.
 - A closure can change a variable around it, also when it is passed to a function. It can
   then be in only one place at a time, and a `par for` can't call it.
@@ -973,11 +975,11 @@ value is marked with `!`, which isn't part of its name.
 | Type | What it has |
 | --- | --- |
 | `String` | `String.from_utf8 bytes` (an Option), `len` (bytes), `is_empty`, `trim`, `trim_start`, `trim_end`, `lower`, `upper`, `chars`, `bytes`, `words`, `lines`, `split sep`, `split_once sep`, `contains s`, `find s` (a place), `get (0..place)`, `starts_with s`, `ends_with s`, `strip_prefix s`, `strip_suffix s`, `replace old new`, `repeat n`, `parse`, `push c`!, `push_str s`! |
-| `Vector<T>` | `len`, `is_empty`, `first`, `last`, `get i`, `xs[2..5]`, `xs[2..]`, `xs[..5]`, `contains x`, `push x`!, `pop`!, `insert i x`!, `remove i`!, `swap i j`!, `extend ys`!, `clear`!, `truncate n`!, `split_off n`!, `retain f`!, `dedup`!, `sort`!, `sort_by key`!, `sort_with order`!, `reverse`!, `sorted`, `map f`, `filter f`, `filter_map f`, `flat_map f`, `fold start f`, `any f`, `all f`, `find f`, `position f`, `sum`, `min`, `max`, `min_by key`, `max_by key`, `min_with order`, `max_with order`, `top n`, `top_by n key`, `take n`, `skip n`, `take_while f`, `skip_while f`, `zip ys`, `enumerate`, `chunks n`, `windows n`, `partition f`, `group_by key`, `tally`, `to_set`, `join sep` |
+| `Vector<T>` | `len`, `is_empty`, `first`, `last`, `get i`, `xs[2..5]`, `xs[2..]`, `xs[..5]`, `contains x`, `push x`!, `pop`!, `insert i x`!, `remove i`!, `swap i j`!, `extend ys`!, `clear`!, `truncate n`!, `split_off n`!, `retain f`!, `dedup`!, `sort`!, `sort_by key`!, `sort_with order`!, `reverse`!, `sorted`, `reversed`, `map f`, `filter f`, `filter_map f`, `flat_map f`, `fold start f`, `any f`, `all f`, `find f`, `position f`, `sum`, `min`, `max`, `min_by key`, `max_by key`, `min_with order`, `max_with order`, `top n`, `top_by n key`, `take n`, `skip n`, `take_while f`, `skip_while f`, `zip ys`, `enumerate`, `chunks n`, `windows n`, `partition f`, `group_by key`, `tally`, `to_set`, `join sep` |
 | `Map<K, V>` | `len`, `is_empty`, `get k`, `get_mut k`! (an Option of the value, to change it), `contains_key k`, `insert k v`!, `remove k`!, `keys`, `values`, `to_vector`, `top n`, `retain f`!, `clear`!. It keeps the order in which things were added, and `==` ignores it |
 | `SortedMap<K, V>` | Needs `use Nozomi.SortedMap`. What a Map has up to `to_vector` and its `m[k]`, and `first`, `last`, `pop_first`!, `pop_last`!, `before k`, `after k`, `starting k`, `between k l`. It keeps its keys in order |
 | `Set<T>` | `from xs`, `len`, `contains x`, `insert x`!, `remove x`!, `union s`, `intersection s`, `difference s`, `to_vector`, and `==` in any order |
-| `Range<T>` | `start`, `end` (the one after the last), and what a Vector has that doesn't change it. As an argument it needs parentheses: `text.get (2..5)` |
+| `Range<T>` | `start`, `end` (the one after the last), and what a Vector has that doesn't change it, as in `(0..n).reversed`. As an argument it needs parentheses: `text.get (2..5)` |
 | `Deque<T>` | Needs `use Nozomi.Deque`. A queue with two ends: `new`, `len`, `is_empty`, `push_front x`!, `push_back x`!, `pop_front`!, `pop_back`!, `iter` |
 | `Pool<T>` | Needs `use Nozomi.Pool`. `Pool.new`, `nodes.add item`! gives an `Id<T>`, `nodes.len`, `nodes[id]` for reading or changing, `for node in nodes` in insertion order. Use an id only with its own pool. Both `Id<T>` and `Id<T>?` take four bytes |
 | `Texts` | Needs `use Nozomi.Texts`. Many short texts in one block. `Texts.new`, `words.push text`!, `words.len`, `words[i]`, `for word in words` in insertion order. A read borrows the list. Use `words[i].clone` to keep a copy across a push |

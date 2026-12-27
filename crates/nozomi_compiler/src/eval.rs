@@ -800,6 +800,21 @@ impl<'a> Interp<'a> {
         }
     }
 
+    /// The range of `(0..=255).reversed`. As in a loop, its end can be the largest number
+    /// of a type.
+    fn range_backwards(&mut self, e: &'a Expr, name: Option<&str>, env: &Env<'a>) -> R<'a, Option<Value<'a>>> {
+        let (ExprKind::Range { start, end, inclusive: true }, Some("reversed")) = (&e.kind, name) else {
+            return Ok(None);
+        };
+        std::mem::take(&mut self.wants_steps);
+        let (a, b) = self.bounds(start, end, env, &e.span)?;
+
+        match (i128::try_from(a).ok(), i128::try_from(b).ok().and_then(|b| b.checked_add(1))) {
+            (Some(a), Some(b)) => Ok(Some(Value::range(a, b))),
+            _ => err(&e.span, TOO_LARGE),
+        }
+    }
+
     /// `place = value`, where the place has an index. As in a built program, its indices come
     /// first, then the value, and only then the place. A Map comes before its key.
     fn assign_in_order(&mut self, target: &'a Expr, value: &'a Expr, env: &Env<'a>, span: &Span) -> R<'a, ()> {
@@ -1302,7 +1317,10 @@ impl<'a> Interp<'a> {
                     return self.eval_binary(BinOp::Pipe, a, b, env, &e.span);
                 };
                 self.wants_steps = name.is_some_and(takes_steps);
-                let (v, at) = self.locate_borrow(a, env)?;
+                let (v, at) = match self.range_backwards(a, name, env)? {
+                    Some(range) => (range, None),
+                    None => self.locate_borrow(a, env)?,
+                };
                 let scope = Scope::new(Some(env.clone()));
                 scope.define(it, at.unwrap_or_else(|| Slot::own(v.copied())));
                 self.wants_steps = wants_steps;
@@ -2119,7 +2137,11 @@ impl<'a> Interp<'a> {
             self.entry(base, env)?
         } else {
             self.wants_steps = takes_steps(name);
-            self.locate(base, env)?
+
+            match self.range_backwards(base, Some(name), env)? {
+                Some(range) => (range, None),
+                None => self.locate(base, env)?,
+            }
         };
 
         self.member_at(e, b, at, name, wants_steps)

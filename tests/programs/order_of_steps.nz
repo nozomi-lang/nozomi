@@ -110,6 +110,8 @@ let ends (xs: &Vector<i64>) =
 let all_first (xs: &Vector<i64>) =
   title "sorted"
   print "#{xs.map a |> .sorted |> .map c |> .take 1:?}"
+  title "reversed"
+  print "#{xs.map a |> .reversed |> .map c |> .take 1:?}"
   title "top"
   print "#{xs.map a |> .top 2:?}"
   title "top_by"
@@ -152,5 +154,6 @@ let main () =
   title "a range"
   let far: Range<u64> = 0..1000000000000
   print "#{far.skip_while (_ < 5) |> .take_while (_ < 8):?} #{far.position (_ == 7):?}"
+  print "#{far.reversed |> .take 2:?} #{far.reversed.find (_ % 10 == 7):?}"
   print "#{far.chunks 2 |> .get 3:?} #{far.windows 2 |> .first:?}"
   print "#{far.filter_map (fun n -> if n > 4 then Some (n * 2) else None) |> .first:?}"

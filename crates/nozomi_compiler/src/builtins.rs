@@ -26,7 +26,7 @@ pub type Span = std::ops::Range<usize>;
 pub const STAND_INS: &[&str] = &[
     "print x", "eprint x", "log x", "drop x", "replace &mut x y",
     "String: len is_empty lower upper trim trim_start trim_end lines words chars bytes parse clone share push_str push contains starts_with ends_with split replace repeat find get",
-    "Vector: len is_empty pop first last clone share sum count max min reverse sort enumerate push get contains insert remove swap split_off map filter fold any all find join zip sort_by sort_with extend take skip",
+    "Vector: len is_empty pop first last clone share sum count max min reverse reversed sort enumerate push get contains insert remove swap split_off map filter fold any all find join zip sort_by sort_with extend take skip",
     "Map: len is_empty keys values clone get get_mut insert remove contains_key",
     "integers: abs pow min max; floats: sqrt abs floor ceil round ieee_eq min max total_cmp; char: is_digit is_alphabetic is_alphanumeric is_whitespace is_uppercase is_lowercase to_digit lower upper",
     "Option: is_some is_none unwrap expect unwrap_or unwrap_or_else map; Result: is_ok is_err unwrap expect unwrap_or map map_err",
@@ -613,6 +613,7 @@ const ZERO_ARG: &[&str] = &[
     "list.reverse",
     "list.sort",
     "list.enumerate",
+    "list.reversed",
     "list.collect",
     "list.iter",
     "map.len",
@@ -669,6 +670,7 @@ const ZERO_ARG: &[&str] = &[
     "range.iter",
     "range.sum",
     "range.enumerate",
+    "range.reversed",
     "range.count",
     "any.clone",
     "any.share",
@@ -1349,6 +1351,7 @@ pub fn call<'a>(
             let step = name.split_once('.').expect("the type stands before the dot").1;
             Steps::add(Steps::of(&r, span)?, step, || a(0), span)
         }
+        "list.reversed" | "range.reversed" => Steps::of(&r, span)?.reversed(it),
         "list.sum" | "range.sum" => {
             let items = Steps::of(&r, span)?;
 

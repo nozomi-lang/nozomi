@@ -503,10 +503,10 @@ impl<'a> Lowerer<'a> {
             _ => false,
         };
 
-        if is_given_away && matches!(name, "take" | "skip" | "filter") && !self.is_copy(&t) {
+        if is_given_away && matches!(name, "take" | "skip" | "filter" | "reversed") && !self.is_copy(&t) {
             let given = self.take(recv);
 
-            if name == "filter" {
+            if matches!(name, "filter" | "reversed") {
                 return self.vector_method(given, t, name, args, ty, span);
             }
 
@@ -536,6 +536,15 @@ impl<'a> Lowerer<'a> {
                 std("items.get", vec![items, i], option(elem))
             }
             "enumerate" => step("steps.enumerate", vec![items], Ty::Tuple(vec![usize_, elem]), span),
+            "reversed" => {
+                // Steps, and the places of a mask, only go forwards.
+                let has_end = !is_lazy(&items) && !matches!(items.kind, Kind::Std("lanes.each_place", _));
+                let items = match has_end {
+                    true => items,
+                    false => ex(Kind::Std("items.owned", vec![collect(items)]), vector(elem.clone()), span),
+                };
+                step("steps.reversed", vec![items], elem, span)
+            }
             "take" | "skip" => {
                 let n = self.arg_as(&a(0), &usize_);
                 step(if name == "take" { "steps.take" } else { "steps.skip" }, vec![items, n], elem, span)

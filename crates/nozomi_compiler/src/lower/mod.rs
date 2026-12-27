@@ -540,7 +540,7 @@ fn last_steps(body: &ast::Expr, out: &mut HashSet<Span>) {
     }
 }
 
-/// `xs` and the arguments, for `xs.take 2` and `xs |> .take 2`.
+/// `xs` and the arguments, for `xs.take 2`, `xs |> .take 2` and `xs.reversed`.
 fn step(e: &ast::Expr) -> Option<(&ast::Expr, &[ast::Arg])> {
     match &e.kind {
         ExprKind::Call(f, args) => match &f.kind {
@@ -551,6 +551,7 @@ fn step(e: &ast::Expr) -> Option<(&ast::Expr, &[ast::Arg])> {
             ExprKind::Call(_, args) => Some((from, args)),
             _ => Some((from, &[])),
         },
+        ExprKind::Field(from, name) if name == "reversed" => Some((from, &[])),
         _ => None,
     }
 }
