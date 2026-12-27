@@ -754,6 +754,8 @@ impl<'a> Printer<'a> {
             TypeKind::Struct(fields) => {
                 let is_map = matches!(&t.ty, Ty::Named(n, _) if n == crate::link::CORE_MAP);
                 let mut inside = "self.".to_string();
+                // `lib.rs` has a type around it.
+                let seen = if self.crates.is_hidden(&t.ty) { "pub(super) " } else { "" };
 
                 if is_ordered {
                     let of = if is_boxed(fields) { format!("{name}_parts") } else { name.clone() };
@@ -763,11 +765,11 @@ impl<'a> Printer<'a> {
                 if is_boxed(fields) {
                     // The type itself is the box: a `Node?` in it needs no more
                     // memory than a pointer, and `&node.left` is a `&Option<Node>`.
-                    put!(self, "{all_derives}struct {name}{args} {{ parts: Box<{name}_parts{args}> }}\n");
+                    put!(self, "{all_derives}{seen}struct {name}{args} {{ parts: Box<{name}_parts{args}> }}\n");
                     put!(self, "{derives}struct {name}_parts{args} {{\n");
                     inside += "parts.";
                 } else {
-                    put!(self, "{derives}struct {name}{args} {{\n");
+                    put!(self, "{derives}{seen}struct {name}{args} {{\n");
                 }
 
                 let is_reversed = self.is_reversed(&t.ty, "");

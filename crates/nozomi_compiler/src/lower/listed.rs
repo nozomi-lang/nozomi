@@ -32,6 +32,12 @@ impl<'a> Lowerer<'a> {
     pub(super) fn listed(&mut self, listed: &Listed) -> (Vec<ListedFn>, Vec<Function>) {
         for (name, span) in &listed.types {
             let ty = self.named(name, vec![]);
+
+            if self.crates.is_hidden(&ty) {
+                self.need_twin(&ty);
+                continue;
+            }
+
             let fields: Vec<Field> = self.variants(&ty).into_iter().flat_map(|v| v.fields).collect();
             let wrong = fields.iter().find_map(|f| Some((f, self.not_for_rust(&f.ty, listed)?)));
 
@@ -151,7 +157,10 @@ impl<'a> Lowerer<'a> {
                 return Some(("it keeps a function that it is given".into(), help));
             }
             Ty::Ref(t) | Ty::RefMut(t) if matches!(**t, Ty::Fn(..)) => t,
-            Ty::Ref(t) if is_rust(t) => return self.not_for_rust(t, listed),
+            // The value that Rust has is Nozomi's own.
+            Ty::Ref(t) | Ty::RefMut(t) if is_rust(t) || self.crates.is_hidden(t) => {
+                return self.not_for_rust(t, listed);
+            }
             Ty::Ref(t) | Ty::RefMut(t) => return self.not_for_rust(t, listed).or_else(|| self.not_copied(t)),
             t => return self.not_for_rust(t, listed),
         };
@@ -187,7 +196,7 @@ impl<'a> Lowerer<'a> {
     }
 
     fn not_copied(&mut self, t: &Ty) -> Option<(String, String)> {
-        let is_copied = self.cloneable(t, &mut HashSet::new());
+        let is_copied = self.cloneable(t, &mut HashSet::new()) && !self.is_single(t, &mut HashSet::new());
         (!is_copied)
             .then(|| (format!("Rust and Nozomi each need their own `{t}`, which can't be copied"), OWNED.into()))
     }

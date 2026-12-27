@@ -1,0 +1,39 @@
+/// Types that keep their fields for themselves.
+
+/// Counts things by their names.
+struct Counter deriving Clone
+struct Version deriving Clone, Copy, Eq, Ord, Hash
+struct Rules
+struct Ticket
+
+struct Shelf deriving Clone
+  label: String
+  counter: Counter
+  versions: Vector<Version>
+
+val FIRST : Version
+
+impl Display for Version
+
+val new_counter : () -> Counter
+val add : &mut Counter -> &String -> u32 -> ()
+val count : &Counter -> &String -> u32
+val steps : &Counter -> usize
+val together : Vector<Counter> -> Counter
+val largest : &Vector<Counter> -> usize?
+
+val next : Version -> Version
+val is_any : &Vector<Counter> -> (&Counter -> bool) -> bool
+val newest : &Set<Version> -> Version?
+
+val new_rules : () -> Rules
+val with_length : Rules -> usize -> Rules
+val allows : &Rules -> &String -> bool
+
+val ticket : String -> Ticket
+val name_of : &Ticket -> String
+
+val shelf : String -> Counter -> Shelf
+
+val chosen : (u32 -> Rules) -> &String -> bool
+val many_rules : u32 -> Vector<(String, Rules)>

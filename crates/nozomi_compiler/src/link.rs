@@ -1729,7 +1729,7 @@ impl Linker {
         }
 
         if !paths.is_empty() {
-            self.derives.insert(name.to_string(), Derives { paths, attributes, span: span.clone() });
+            self.derives.insert(name.to_string(), Derives { paths, attributes, span: span.clone(), is_hidden: false });
         }
     }
     /// What reads the Rust crates, unless they can't be built.

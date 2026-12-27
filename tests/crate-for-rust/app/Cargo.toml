@@ -19,3 +19,4 @@ system = { path = "../system" }
 tables = { path = "../tables" }
 problems = { path = "../problems" }
 constants = { path = "../constants" }
+hidden = { path = "../hidden" }

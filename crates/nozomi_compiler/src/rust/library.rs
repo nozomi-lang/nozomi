@@ -45,6 +45,15 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 ";
+const HIDDEN: &str = "\
+pub struct {name}(nozomi::{inside});
+
+impl std::fmt::Debug for {name} {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct(\"{name}\").finish_non_exhaustive()
+    }
+}
+";
 const DISPLAY: &str = "\
 impl std::fmt::Display for {name} {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -176,12 +185,24 @@ impl Printer<'_> {
         let start = self.out.len();
         let is_doc = |text: &str| text.starts_with("///");
         self.attributes_of(derives, "", "", is_doc);
-        let own = OWN_TRAITS.iter().filter(|tr| self.has_trait(&t.ty, tr, &mut Vec::new())).map(|tr| tr.to_string());
+        let own = OWN_TRAITS.iter().filter(|tr| !derives.is_hidden || **tr != "Debug");
+        let own = own.filter(|tr| self.has_trait(&t.ty, tr, &mut Vec::new())).map(|tr| tr.to_string());
         let all: Vec<String> = own.chain(derives.paths.iter().map(|p| p[2..].to_string())).collect();
-        put!(self, "#[derive({})]\n", all.join(", "));
+
+        if !all.is_empty() {
+            put!(self, "#[derive({})]\n", all.join(", "));
+        }
+
         // They belong to a derive, which has to come first.
         self.attributes_of(derives, "", "", |text| !is_doc(text));
         let name = rust_word(crate::link::short_name(n));
+
+        if derives.is_hidden {
+            let text = HIDDEN.replace("{name}", &name).replace("{inside}", &self.ty_for_rust(&t.ty));
+            self.out.push_str(&text);
+            self.map.push((start..self.out.len(), derives.span.clone()));
+            return;
+        }
 
         match &t.kind {
             TypeKind::Struct(fields) if self.shown_types[n] => {
@@ -335,6 +356,21 @@ impl Printer<'_> {
                 seen.push(t.clone());
                 let Some(def) = self.types.get(t) else { return false };
                 let derives = |tr: &str| def.deriving.iter().any(|d| d == tr);
+
+                if self.crates.is_hidden(t) {
+                    return match tr {
+                        "Debug" => true,
+                        "Clone" => def.cloneable && !def.is_single,
+                        "Copy" => def.copy,
+                        "PartialEq" => derives("Eq"),
+                        "Eq" => derives("Eq") && !self.has_float(def),
+                        "PartialOrd" => derives("Ord"),
+                        "Ord" => derives("Ord") && !self.has_float(def),
+                        "Hash" => derives("Hash"),
+                        _ => false,
+                    };
+                }
+
                 let has_it = match tr {
                     "Debug" => true,
                     "Clone" => def.cloneable,
@@ -465,10 +501,11 @@ impl Printer<'_> {
         let params = self.params_from_rust(f);
         let typed: Vec<String> =
             params.iter().map(|p| format!("{}: {}", p.name, self.passed(&p.is, |t| self.rust_ty(t)))).collect();
-        let ret = self.crates.inside(&without_borrows(&f.ret));
-        let result = match self.program.holds(&f.ret) {
-            true => self.lend("(&result)", &ret, &f.ret),
-            false => self.give("result", &ret),
+        let own = without_borrows(&f.ret);
+        let ret = self.crates.inside(&own);
+        let result = match own == f.ret {
+            true => self.give("result", &ret),
+            false => self.lend("(&result)", &ret, &f.ret),
         };
         put!(
             self,
@@ -518,6 +555,12 @@ impl Printer<'_> {
                 let (how, end) = if changes { ("FnMut", "") } else { ("Fn", " + Sync") };
                 // Nozomi may have it as a function that changes something, also if Rust's doesn't.
                 (Passed::Function { name: how, params, ret, end }, Some(made), format!("&mut {name}"))
+            }
+            Ty::Ref(of) if self.crates.is_hidden(of) => {
+                (Passed::Value(self.crates.inside(t)), None, format!("&{name}.0"))
+            }
+            Ty::RefMut(of) if self.crates.is_hidden(of) => {
+                (Passed::Value(self.crates.inside(t)), None, format!("&mut {name}.0"))
             }
             Ty::Ref(of) => {
                 let is = self.crates.inside(t);

@@ -74,7 +74,7 @@ fn small(name: &str, interface: &str, code: &str) -> PathBuf {
 #[test]
 fn a_cargo_project_uses_it() {
     let folder = copy("tests/crate-for-rust", "project");
-    ["pricing", "greeting", "network", "system", "tables", "problems", "constants"]
+    ["pricing", "greeting", "network", "system", "tables", "problems", "constants", "hidden"]
         .iter()
         .for_each(|name| make(&folder, name));
     let app = folder.join("app");
@@ -324,10 +324,30 @@ const REFUSED: &[(&str, &str, &str, &str)] = &[
         "`AGES` can't be in a crate for Rust: Rust gets it as a function, and there is another `ages`",
     ),
     (
-        "struct Secret",
-        "struct Secret\n  n: u32",
-        "a.nzi:1:1",
-        "`Secret` can't be in a crate for Rust: it hides its fields",
+        "struct View\n\nval view : &String -> View",
+        "struct View\n  text: &String\n\nlet view text = View { text }",
+        "a.nzi:3:1",
+        "`view` can't be in a crate for Rust: a value that Rust can keep has a borrow of its argument `text`",
+    ),
+    (
+        "struct Rules\n\nval ban : &mut Rules -> &String -> ()",
+        "struct Rules\n  checks: Vector<(&String -> bool)>\n\n\
+         let ban (rules: &mut Rules) (text: &String) =\n  rules.checks.push (move fun other -> text != other)",
+        "a.nzi:3:1",
+        "`ban` can't be in a crate for Rust: a value that Rust can keep has a borrow of its argument `text`",
+    ),
+    (
+        "struct Rules\n\nval change : (Rules -> Rules) -> Rules",
+        "struct Rules\n  checks: Vector<(&String -> bool)>\n\nlet change by = by (Rules { checks: [] })",
+        "a.nzi:3:1",
+        "`change` can't be in a crate for Rust: it calls a function with a `Rules`, which has a function or a borrow in it",
+    ),
+    (
+        "struct Handle\n\nval all : &Vector<Handle> -> usize",
+        "struct Handle\n  n: u32\n\nimpl Drop for Handle\n  let drop &mut self = print self.n\n\n\
+         let all (handles: &Vector<Handle>) = handles.len",
+        "a.nzi:3:1",
+        "`all` can't be in a crate for Rust: Rust and Nozomi each need their own `Vector<Handle>`, which can't be copied",
     ),
     (
         "val f : u32 -> Other",

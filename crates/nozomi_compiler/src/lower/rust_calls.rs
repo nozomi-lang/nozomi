@@ -209,6 +209,10 @@ impl<'a> Lowerer<'a> {
             return;
         }
 
+        if self.crates.is_hidden(t) {
+            return;
+        }
+
         let span = self.crates.derives[n].span.clone();
         let fields: Vec<Field> = self.variants(t).into_iter().flat_map(|v| v.fields).collect();
 
@@ -1199,6 +1203,21 @@ impl<'a> Lowerer<'a> {
             Ty::Tuple(ts) => ts.iter().all(|t| self.cloneable(t, seen)),
             Ty::RefMut(_) | Ty::Stored(_) | Ty::Future(_) | Ty::Tasks(_) => false,
             _ => true,
+        }
+    }
+    /// Has it, or something in it, an `impl Drop` and no `impl Clone`?
+    pub(super) fn is_single(&mut self, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
+        match t {
+            Ty::Named(..) if !seen.insert(t.clone()) || self.trait_fn(t, "Clone").is_some() => false,
+            Ty::Named(..) if self.trait_fn(t, "Drop").is_some() => true,
+            Ty::Named(..) => {
+                let fields: Vec<Ty> = self.variants(t).into_iter().flat_map(|v| v.fields).map(|f| f.ty).collect();
+                fields.iter().any(|f| self.is_single(f, seen))
+            }
+            Ty::Vector(t) | Ty::Option(t) => self.is_single(t, seen),
+            Ty::Map(a, b) | Ty::Result(a, b) => self.is_single(a, seen) || self.is_single(b, seen),
+            Ty::Tuple(ts) => ts.iter().any(|t| self.is_single(t, seen)),
+            _ => false,
         }
     }
 }

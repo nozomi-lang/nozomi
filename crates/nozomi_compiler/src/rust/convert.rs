@@ -718,12 +718,25 @@ impl Printer<'_> {
 
         format!("{}::rust_{}::{short}", self.root, self.names[t])
     }
+    /// The type in the translated program. Rust can keep a value for ever, so there is nothing
+    /// borrowed in it.
+    pub(super) fn ty_for_rust(&self, t: &Ty) -> String {
+        self.ty_with(t, Lifetimes::all("'static"))
+    }
     /// The Rust type that has the derives of `t`, and the way there and back.
     pub(super) fn twin(&mut self, t: &TypeDef) {
         let Ty::Named(n, _) = &t.ty else { return };
         let Some(derives) = self.crates.derives.get(n).filter(|_| self.program.twins.contains(&t.ty)) else { return };
         let (start, parts, found) = (self.out.len(), self.map.len(), self.attributes.len());
         let (name, twin, short) = (self.names[&t.ty].clone(), self.twin_path(&t.ty), crate::link::short_name(n));
+        let own = self.ty_for_rust(&t.ty);
+
+        if derives.is_hidden {
+            put!(self, "fn to_rust_{name}(x: {own}) -> {twin} {{ {twin}(x) }}\n");
+            put!(self, "fn from_rust_{name}(x: {twin}) -> {own} {{ x.0 }}\n\n");
+            return;
+        }
+
         let paths = derives.paths.iter().map(|p| p.as_str());
         let paths: Vec<&str> = paths.chain(t.cloneable.then_some("Clone")).collect();
         let attributes = |s: &mut Self, member: &str| {
@@ -854,8 +867,8 @@ impl Printer<'_> {
             self.attributes.truncate(found);
         }
 
-        put!(self, "fn to_rust_{name}(x: {name}) -> {twin} {{ {there} }}\n");
-        put!(self, "fn from_rust_{name}(x: {twin}) -> {name} {{ {back} }}\n\n");
+        put!(self, "fn to_rust_{name}(x: {own}) -> {twin} {{ {there} }}\n");
+        put!(self, "fn from_rust_{name}(x: {twin}) -> {own} {{ {back} }}\n\n");
         self.map.push((start..self.out.len(), derives.span.clone()));
     }
     /// The name of the Map that a `HashMap` turns into.

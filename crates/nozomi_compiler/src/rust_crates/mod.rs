@@ -59,9 +59,15 @@ pub struct Derives {
     pub attributes: HashMap<String, Vec<(String, crate::ast::Span)>>,
     /// The type that has them.
     pub span: crate::ast::Span,
+    /// A crate for Rust shows it without its fields.
+    pub is_hidden: bool,
 }
 
 impl Crates {
+    /// Does a crate for Rust show this type without its fields?
+    pub fn is_hidden(&self, t: &Ty) -> bool {
+        matches!(t, Ty::Named(n, _) if self.derives.get(n).is_some_and(|d| d.is_hidden))
+    }
     /// Does the program use any Rust? Then only `rustc` can run it.
     pub fn is_used(&self) -> bool {
         !self.fns.is_empty() || !self.types.is_empty()

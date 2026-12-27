@@ -1,0 +1,63 @@
+struct Counter deriving Clone
+  counts: Map<String, u32>
+  history: Vector<Step>
+
+struct Step deriving Clone, Copy
+  by: u32
+
+struct Version deriving Clone, Copy, Eq, Ord, Hash
+  number: u32
+
+struct Rules
+  checks: Vector<(&String -> bool)>
+
+struct Ticket
+  name: String
+
+const FIRST = Version { number: 1 }
+
+impl Display for Version
+  let fmt &self = "v#{self.number}"
+
+impl Drop for Ticket
+  let drop &mut self = print "#{self.name} is back"
+
+let new_counter () = Counter { counts: Map.new, history: [] }
+
+let add (counter: &mut Counter) (name: &String) (by: u32) =
+  _ = counter.counts.insert name.clone (by + count counter name)
+  counter.history.push (Step { by })
+
+let count (counter: &Counter) (name: &String) = counter.counts.get name |> .unwrap_or 0
+let steps (counter: &Counter) = counter.history.len
+
+let together (counters: Vector<Counter>) =
+  let mut all = new_counter
+
+  for counter in &counters
+    for (name, n) in &counter.counts
+      add &mut all name n
+
+  all
+
+let largest (counters: &Vector<Counter>) = counters.map steps |> .max
+
+let next (version: Version) = Version { number: version.number + 1 }
+let is_any (counters: &Vector<Counter>) (is_it: (&Counter -> bool)) = counters.any is_it
+let newest (versions: &Set<Version>) = versions.iter.max
+
+let new_rules () = Rules { checks: [] }
+let with_length (rules: Rules) (most: usize) : Rules =
+  let mut rules = rules
+  rules.checks.push (move fun text -> text.len <= most)
+  rules
+
+let allows (rules: &Rules) (text: &String) = rules.checks.all fun check -> check text
+
+let ticket name = Ticket { name }
+let name_of (ticket: &Ticket) = ticket.name.clone
+
+let shelf label counter = Shelf { label, counter, versions: [FIRST] }
+
+let chosen make text = allows (make 4) text
+let many_rules n = (0..n).map (fun i -> ("rules #{i}", new_rules)) |> .collect

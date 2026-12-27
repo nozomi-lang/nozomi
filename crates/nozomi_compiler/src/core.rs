@@ -339,6 +339,9 @@ pub struct TypeDef {
     pub copy: bool,
     /// Can all its fields be copied? Some Rust types can't.
     pub cloneable: bool,
+    /// It has a destructor in it without an `impl Clone`, so a copy stops the program. Only
+    /// for a type that a crate for Rust shows without its fields.
+    pub is_single: bool,
     pub deriving: Vec<String>,
     pub kind: TypeKind,
     /// The functions of its `impl Drop`, `impl Clone`, `impl Eq` and

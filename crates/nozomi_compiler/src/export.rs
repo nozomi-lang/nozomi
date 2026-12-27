@@ -7,12 +7,13 @@
 use crate::ast::{Attribute, File, ImplDef, Span, Stmt, Type, ValParam};
 use crate::build::{checked_crate, translate_with, BuildError};
 use crate::check::{CheckError, Typed};
+use crate::core::{Program, Ty};
 use crate::eval::type_last_name;
 use crate::link::{embedded_std_files, short_name, Sources};
 use crate::lower::{lower_listed, Listed, ListedAs};
 use crate::packages::Packages;
 use crate::rust::{print_crate, Export};
-use crate::rust_crates::{dependencies, find_manifest, version_in, Crates, CratesFor, Derives};
+use crate::rust_crates::{dependencies, find_manifest, version_in, Crates, CratesFor, Derives, RustTy};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -43,6 +44,12 @@ pub fn to_crate(path: &str, source: &str, out: &Path, work: &Path) -> Result<Mad
         lower_listed(file, typed, &crates, &listed)
     };
     let t = translate_with(path, source, lower, false, None, CratesFor::Run)?;
+    let kept = kept_borrows(&t.program);
+
+    if !kept.is_empty() {
+        return Err(BuildError::Program(kept, t.sources));
+    }
+
     let exports = exports.take();
 
     if exports.is_empty() {
@@ -148,6 +155,8 @@ fn crate_name(out: &Path) -> Result<String, String> {
 #[derive(Clone, Copy, PartialEq)]
 enum What {
     Type,
+    /// `struct Counter`, without its fields.
+    Hidden,
     /// `type Id = distinct u32`
     Distinct,
     /// A constant is a function here, until the program says so.
@@ -199,10 +208,7 @@ fn listed_items(file: &str, text: &str) -> Result<(Vec<String>, Vec<Item>), Buil
                 refuse(&e.name, &e.span, "it is generic", one_type);
                 continue;
             }
-            Stmt::Struct(s) if s.fields.is_empty() => {
-                refuse(&s.name, &s.span, "it hides its fields", "write its fields here, and not in the `.nz`");
-                continue;
-            }
+            Stmt::Struct(s) if s.fields.is_empty() => (s.name, What::Hidden, s.span, s.attributes),
             Stmt::Struct(s) => (s.name, What::Type, s.span, s.attributes),
             Stmt::Enum(e) => (e.name, What::Type, e.span, e.attributes),
             Stmt::Type(t) if t.is_distinct && !t.generics.is_empty() => {
@@ -255,7 +261,7 @@ fn listed_items(file: &str, text: &str) -> Result<(Vec<String>, Vec<Item>), Buil
         }
 
         let attributes = match what {
-            What::Type => with_text(&attributes, text),
+            What::Type | What::Hidden => with_text(&attributes, text),
             _ => docs_above(text, span.start).into_iter().map(|line| (String::new(), line, span.clone())).collect(),
         };
         items.push(Item { name, what, span, attributes, changing });
@@ -271,6 +277,40 @@ fn listed_items(file: &str, text: &str) -> Result<(Vec<String>, Vec<Item>), Buil
 fn changing(params: &[ValParam]) -> Vec<usize> {
     let is_changing = |t: &Type| matches!(t, Type::Ref { mutable: true, inner } if matches!(**inner, Type::Fn { .. }));
     (0..params.len()).filter(|&i| is_changing(&params[i].ty)).collect()
+}
+
+/// Rust can keep a value whose fields it doesn't see for as long as it wants, so there can't
+/// be a borrow of an argument in it.
+fn kept_borrows(p: &Program) -> Vec<CheckError> {
+    let keeps = |t: &Ty| p.crates.inside(t).any(&|t| matches!(t, RustTy::Twin(t) if p.holds(t)));
+    let mut wrong = Vec::new();
+
+    for shown in &p.listed {
+        let Some(f) = p.fns.iter().find(|f| f.name == shown.core) else { continue };
+        // A function that is kept is refused already.
+        let is_lent = |i: usize| matches!(&f.params[i].1, Ty::Ref(t) | Ty::RefMut(t) if !matches!(**t, Ty::Fn(..)));
+        let given = f.lending.returned.iter().filter(|_| keeps(&f.ret)).copied();
+        let kept = f.lending.kept.iter().filter(|k| keeps(&f.params[k.into].1)).map(|k| (k.from, k.inside));
+        let mut all = given.chain(kept).filter(|&(i, inside)| is_lent(i) && !inside);
+
+        if let Some((i, _)) = all.next() {
+            let name = f.written.as_deref().unwrap_or(&f.name);
+            let why = format!("a value that Rust can keep has a borrow of its argument `{}`", shown.params[i].0);
+            wrong.push(refused(name, &shown.span, &why, "keep the value itself, or a copy made with `.clone`"));
+        }
+    }
+
+    for shown in &p.listed {
+        let functions = shown.params.iter().filter_map(|p| if let Ty::Fn(ts, _) = p.1.strip() { Some(ts) } else { None });
+
+        if let Some(t) = functions.flatten().find(|t| keeps(t)) {
+            let name = p.fns.iter().find(|f| f.name == shown.core).and_then(|f| f.written.as_deref());
+            let why = format!("it calls a function with a `{}`, which has a function or a borrow in it", t.strip());
+            wrong.push(refused(name.unwrap_or_default(), &shown.span, &why, "give Rust the value as a result instead"));
+        }
+    }
+
+    wrong
 }
 
 /// What the interface lists, by the names that the program has for it. Each type gets a
@@ -291,7 +331,7 @@ fn with_items(
 
     for item in items {
         let (name, span) = (item.name.clone(), there(&item.span));
-        let is_type = |i: &Item| matches!(i.what, What::Type | What::Distinct);
+        let is_type = |i: &Item| !matches!(i.what, What::Part(_));
         let docs = || item.attributes.iter().map(|a| a.1.clone()).collect();
         let number = listed.parts.len();
 
@@ -322,13 +362,20 @@ fn with_items(
         }
 
         let paths = crates.derives.remove(&name).map_or(Vec::new(), |d| d.paths);
+        let is_hidden = item.what == What::Hidden;
+
+        if is_hidden && !paths.is_empty() {
+            let why = "it hides its fields, and a Rust derive needs them";
+            return Err(vec![refused(&item.name, &span, why, &format!("write its fields in `{}`", listed.file))]);
+        }
+
         let mut attributes: HashMap<String, Vec<(String, Span)>> = HashMap::new();
 
         for (member, text, span) in &item.attributes {
             attributes.entry(member.clone()).or_default().push((text.clone(), there(span)));
         }
 
-        crates.derives.insert(name.clone(), Derives { paths, attributes, span: span.clone() });
+        crates.derives.insert(name.clone(), Derives { paths, attributes, span: span.clone(), is_hidden });
         exports.push(Export::Type { name: name.clone(), is_distinct: item.what == What::Distinct });
         listed.types.push((name, span));
     }

@@ -118,7 +118,8 @@ impl<'a> Lowerer<'a> {
             let (copy, deriving) = (self.is_copy(&ty), self.deriving(n).to_vec());
             let [drop, clone, eq, cmp] = glue.remove(&ty).unwrap_or_default();
             let cloneable = self.cloneable(&ty, &mut HashSet::new());
-            p.types.push(TypeDef { ty, copy, cloneable, deriving, kind, drop, clone, eq, cmp });
+            let is_single = self.crates.is_hidden(&ty) && self.is_single(&ty, &mut HashSet::new());
+            p.types.push(TypeDef { ty, copy, cloneable, is_single, deriving, kind, drop, clone, eq, cmp });
         }
 
         p.index_places = std::mem::take(&mut self.index_places);

@@ -276,6 +276,7 @@ has one in a Cargo workspace, next to a Rust program that uses it.
 | `(&Item -> bool)`, a function as an argument | `impl Fn(&Item) -> bool + Sync` |
 | `&mut (&Item -> ())`, one that may change things | `impl FnMut(&Item)`. A `par for` can't call it |
 | A struct or an enum that the `.nzi` shows | The same, with public fields. `deriving Eq` is `PartialEq` and `Eq`, and so on. All have `Debug` |
+| `struct Counter`, without its fields | A struct with private fields. Rust has the value that Nozomi works with, so `&Counter` and `&mut Counter` copy nothing. It can hold what Rust can't have, such as functions |
 | `impl Display for Problem` | `Display`, with the same text. If a function can fail with it, `std::error::Error` too |
 | `val LIMIT : u32`, a constant | `pub const LIMIT: u32`, with text as a `&str` and a Vector as a `&[T]`. One that Rust can't have as a constant, such as a Map, is a function: `ages()` for `AGES` |
 | `type Id = distinct u32` | `pub struct Id(pub u32)` |
@@ -305,9 +306,8 @@ the message and the line in the `.nz`, and `catch_unwind` can catch it.
 ### What a Crate Can't Have
 
 Not yet: generic functions and types, your own traits, methods, `async` functions, functions that are
-kept or given back, and types that hide their fields. Nor
-SIMD types, which Rust has only in its nightly version. `nozomi build` says where one is, and
-what to do instead. A function that isn't in the `.nzi` can use all of them but the last.
+kept or given back. Nor SIMD types, which Rust has only in its nightly version. `nozomi build`
+says where one is, and what to do instead. A function that isn't in the `.nzi` can use all of them but the last.
 
 The crate works on computers with 64 bits. A function that calls itself very often needs a
 thread with a large stack: a program in Nozomi has one, and here it is the thread that
