@@ -34,7 +34,7 @@ const DEEP: usize = 3;
 pub fn prove(program: &mut Program) {
     let empty: HashSet<Ty> = program.types.iter().filter(|t| is_empty(t)).map(|t| t.ty.clone()).collect();
 
-    for f in &mut program.fns {
+    for f in program.fns.iter_mut() {
         let mut names = Names::default();
         names.read(&mut f.body, false);
         let mut p = Prover {

@@ -7,7 +7,7 @@ use crate::lower::is_method_step;
 impl<'a> Checker<'a> {
     pub(super) fn infer(&mut self, e: &'a Expr) -> Ty {
         let t = self.infer_kind(e);
-        self.expr_types.push((e, t.clone()));
+        self.expr_types.insert(e, t.clone());
         t
     }
 
@@ -63,16 +63,12 @@ impl<'a> Checker<'a> {
             }
             ExprKind::Bytes(_) => Ty::Con("Vector".into(), vec![con("u8")]),
             ExprKind::Name(n) => self.name(n, span),
-            ExprKind::Variant(name)
-                if is_ordering(name) && !self.enums.values().any(|e| e.variants.iter().any(|v| v.name == *name)) =>
-            {
-                con("Ordering")
-            }
+            ExprKind::Variant(name) if is_ordering(name) && !self.enums_with.contains_key(name) => con("Ordering"),
             ExprKind::Variant(name) => {
                 let given = std::mem::take(&mut self.variant_args);
                 let t = self.fresh(Kind::Any, span);
 
-                if self.enums.values().filter(|e| e.variants.iter().any(|v| v.name == *name)).count() > 1 {
+                if self.enums_with.get(name).is_some_and(|enums| enums.len() > 1) {
                     let payload: Vec<Ty> = (0..given).map(|_| self.fresh(Kind::Any, span)).collect();
                     self.deferred.push(Deferred::Variant {
                         name: name.clone(),
@@ -798,7 +794,7 @@ impl<'a> Checker<'a> {
                     self.bind_all(binds, &step.span);
                     let r = self.infer(body);
                     self.scopes.pop();
-                    self.expr_types.push((step, fn_ty(vec![lt], r.clone())));
+                    self.expr_types.insert(step, fn_ty(vec![lt], r.clone()));
                     r
                 }
                 _ => {
@@ -827,12 +823,12 @@ impl<'a> Checker<'a> {
 
             if awaits {
                 // `x |> await f`: the type before the `await`.
-                self.expr_types.push((step, r.clone()));
+                self.expr_types.insert(step, r.clone());
                 r = self.awaited(&r, &awaiting.span, step);
             }
 
             if label.is_some() {
-                self.expr_types.push((b, r.clone()));
+                self.expr_types.insert(b, r.clone());
             }
 
             return match label {
@@ -951,9 +947,7 @@ impl<'a> Checker<'a> {
     /// Is this `print`, `eprint`, `log` or `String.from`?
     fn makes_text(&self, f: &Expr) -> bool {
         match &f.kind {
-            ExprKind::Name(n) => {
-                matches!(n.as_str(), "print" | "eprint" | "log") && self.free_fns.iter().all(|f| f.name != *n)
-            }
+            ExprKind::Name(n) => matches!(n.as_str(), "print" | "eprint" | "log") && self.free_fn(n).is_none(),
             ExprKind::Field(of, name) => name == "from" && matches!(&of.kind, ExprKind::Name(n) if n == "String"),
             _ => false,
         }
@@ -1205,6 +1199,10 @@ impl<'a> Checker<'a> {
         st
     }
 
+    pub(super) fn free_fn(&self, name: &str) -> Option<&'a FnDef> {
+        self.free_by_name.get(name).map(|&i| self.free_fns[i])
+    }
+
     pub(super) fn is_type_name(&self, n: &str) -> bool {
         self.structs.contains_key(n) || self.enums.contains_key(n) || crate::builtins::is_builtin_type(n) || n == "Self"
     }
@@ -1213,7 +1211,7 @@ impl<'a> Checker<'a> {
         if let Some(b) = self.lookup(n) {
             // A top-level function: its node's type (generalised once checked).
             if self.scopes[0].get(n).is_some_and(|g| matches!(g.scheme.ty, Ty::Error)) && self.lookup_is_global(n) {
-                if let Some(i) = self.free_fns.iter().position(|f| f.name == n) {
+                if let Some(&i) = self.free_by_name.get(n) {
                     if self.free_fns[i].is_unsafe {
                         self.need_unsafe(span, &format!("calling `{n}`"));
                     }
@@ -1272,8 +1270,7 @@ impl<'a> Checker<'a> {
         }
 
         let near = self.nearest_name(n);
-        let has_variant = |e: &&EnumInfo| e.variants.iter().any(|v| v.name == n);
-        let is_variant = self.enums.values().filter(has_variant).count() == 1;
+        let is_variant = self.enums_with.get(n).is_some_and(|enums| enums.len() == 1);
         let e = self.error("unknown-name", span, format!("`{n}` is not defined"));
 
         if is_variant {

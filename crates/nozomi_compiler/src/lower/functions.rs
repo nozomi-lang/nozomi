@@ -41,7 +41,9 @@ impl<'a> Lowerer<'a> {
         p.tests = tests.iter().map(|test| self.instance(test, None, None, vec![], None).0).collect();
 
         if let Some(listed) = listed {
-            (p.listed, p.fns) = self.listed(listed);
+            let (all, made) = self.listed(listed);
+            p.listed = all;
+            made.into_iter().for_each(|f| p.fns.push(f.name.clone(), f));
         }
 
         // All of the core Vector and String, since the runtime uses them too.
@@ -52,24 +54,25 @@ impl<'a> Lowerer<'a> {
         let mut glue: HashMap<Ty, [Option<String>; 4]> = HashMap::new();
         let mut as_dyn = Vec::new();
         let mut roots = roots.iter();
+        let mut fns = Vec::new();
         // How many functions `main` needs.
         let mut used = None;
 
         loop {
             while let Some(job) = self.jobs.pop() {
                 let f = self.function(job);
-                p.fns.push(f);
+                fns.push(f);
             }
 
             // After everything `main` needs.
             if let Some((self_name, def)) = roots.next() {
                 self.is_used = false;
-                used.get_or_insert(p.fns.len());
+                used.get_or_insert(fns.len());
                 self.root(self_name.clone(), def);
                 continue;
             }
 
-            for ty in self.types.clone().into_iter().skip(glue.len()) {
+            for ty in self.types[glue.len()..].to_vec() {
                 let of = ["Drop", "Clone", "Eq", "Ord"].map(|tr| self.trait_fn(&ty, tr));
                 glue.insert(ty, of);
             }
@@ -84,8 +87,8 @@ impl<'a> Lowerer<'a> {
             }
         }
 
-        p.fns.reverse();
-        let used = used.unwrap_or(p.fns.len());
+        let used = used.unwrap_or(fns.len());
+        fns.into_iter().rev().for_each(|f| p.fns.push(f.name.clone(), f));
         let mut i = 0;
 
         while i < self.types.len() {
@@ -120,7 +123,8 @@ impl<'a> Lowerer<'a> {
             let [drop, clone, eq, cmp] = glue.remove(&ty).unwrap_or_default();
             let cloneable = self.cloneable(&ty, &mut HashSet::new());
             let is_single = self.crates.is_hidden(&ty) && self.is_single(&ty, &mut HashSet::new());
-            p.types.push(TypeDef { ty, copy, cloneable, is_single, deriving, kind, drop, clone, eq, cmp });
+            let def = TypeDef { ty, copy, cloneable, is_single, deriving, kind, drop, clone, eq, cmp };
+            p.types.push(def.ty.clone(), def);
         }
 
         p.index_places = std::mem::take(&mut self.index_places);
@@ -224,13 +228,19 @@ impl<'a> Lowerer<'a> {
     }
     /// The one instance of a method that works for every type: its name.
     pub(super) fn generic(&mut self, tn: String, def: &'a FnDef) -> String {
+        if let Some(name) = self.generic_names.get(&(def as *const _)) {
+            return name.clone();
+        }
+
         let params = self.t.params.iter().enumerate();
         let params = params.map(|(i, (name, _))| (i as u32, Ty::Param(name.clone()))).collect();
         let any = Subst { params, ..Subst::default() };
         let check::Ty::Fn(ps, r) = self.t.fns[&(def as *const _)].clone() else { unreachable!() };
         let actual = ps.iter().map(|p| self.ty_with(&p.ty, &any)).collect();
         let ret = self.ty_with(&r, &any);
-        self.instance(def, Some(tn.into()), None, actual, Some(&ret)).0
+        let name = self.instance(def, Some(tn.into()), None, actual, Some(&ret)).0;
+        self.generic_names.insert(def, name.clone());
+        name
     }
     /// The type parameters of an instance, with their bounds.
     fn generics(&self, actual: &[Ty], ret: &Ty, subst: &Subst) -> Vec<(String, Vec<String>)> {

@@ -465,9 +465,15 @@ pub struct Checker<'a> {
     scopes: Vec<HashMap<String, Binding>>,
     structs: HashMap<String, StructInfo<'a>>,
     enums: HashMap<String, EnumInfo>,
+    /// The enums that have a variant with this name.
+    enums_with: HashMap<String, Vec<String>>,
     /// Methods by type name: (method name, its node).
     methods: HashMap<String, Vec<(String, NodeId)>>,
+    /// The names of those with a `&mut self`.
+    changing: HashSet<&'a str>,
     free_fns: Vec<&'a FnDef>,
+    /// Where each of them is.
+    free_by_name: HashMap<&'a str, usize>,
     /// The impls of Rust's operators, by operator.
     operators: HashMap<&'static str, Vec<NodeId>>,
     /// Methods in impls: (type name, def, the impl's trait).
@@ -551,7 +557,7 @@ pub struct Checker<'a> {
     variant_args: usize,
     jumps: Jumps,
     self_ty: Vec<Ty>,
-    expr_types: Vec<(*const Expr, Ty)>,
+    expr_types: HashMap<*const Expr, Ty>,
     local_fns: Vec<(*const FnDef, Ty)>,
     /// What is written without a type; only collected for `open_types`.
     open: Option<Vec<open_types::Open>>,
@@ -768,7 +774,10 @@ impl<'a> Checker<'a> {
             structs: HashMap::new(),
             enums: HashMap::new(),
             methods: HashMap::new(),
+            changing: HashSet::new(),
             free_fns: Vec::new(),
+            free_by_name: HashMap::new(),
+            enums_with: HashMap::new(),
             operators: HashMap::new(),
             method_defs: Vec::new(),
             method_impls: Vec::new(),
@@ -782,7 +791,7 @@ impl<'a> Checker<'a> {
             holes: Vec::new(),
             ret: Vec::new(),
             self_ty: Vec::new(),
-            expr_types: Vec::new(),
+            expr_types: HashMap::new(),
             local_fns: Vec::new(),
             open: None,
             errors: Vec::new(),

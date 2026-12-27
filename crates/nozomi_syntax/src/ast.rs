@@ -5,6 +5,7 @@
 
 use crate::whole::Whole;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 pub type Span = std::ops::Range<usize>;
 
@@ -84,9 +85,9 @@ pub struct Interface {
     /// nothing.
     pub file: String,
     /// Where everything is visible: the module's own files.
-    pub inside: Vec<Span>,
-    /// Where a `package val` is: the files of its package.
-    pub package: Vec<Span>,
+    pub inside: Arc<[Span]>,
+    /// Where a `package val` is: the files of its package. Its modules share the list.
+    pub package: Arc<[Span]>,
     pub types: HashMap<String, Listed>,
     /// The functions and constants it lists.
     pub functions: HashSet<String>,

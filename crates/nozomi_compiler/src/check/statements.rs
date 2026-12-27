@@ -282,9 +282,7 @@ impl<'a> Checker<'a> {
 
     /// Is there a method with this name that changes its value?
     pub(super) fn can_change(&self, name: &str) -> bool {
-        let mut named = self.methods.values().flatten().filter(|(m, _)| m == name);
-        ["Vector", "Map", "String"].iter().any(|of| changes_builtin(of, name))
-            || named.any(|(_, id)| matches!(self.node_def(*id).receiver, Some(crate::ast::Receiver::RefMut)))
+        self.changing.contains(name) || ["Vector", "Map", "String"].iter().any(|of| changes_builtin(of, name))
     }
 
     /// The type of an assignment target. `m[k]` is a place on a Map or a
@@ -374,7 +372,7 @@ impl<'a> Checker<'a> {
                 known => self.index_type(&known, &it, &e.span),
             };
 
-            self.expr_types.push((e, t.clone()));
+            self.expr_types.insert(e, t.clone());
             return t;
         }
 

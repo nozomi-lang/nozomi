@@ -180,6 +180,43 @@ fn bench_times_the_compiler() {
     assert!(!folder.join("target/bench/compile").exists(), "the programs are still there");
 }
 
+/// No step may look through the whole program for each of its lines.
+#[test]
+fn a_long_program_is_checked_as_fast_as_a_short_one() {
+    let folder = long_program("compile-grows");
+    let read = |name: &str| std::fs::read_to_string(folder.join("benches/compile").join(name)).unwrap();
+    let (part, shared) = (read("part.nz"), read("shared.nz"));
+
+    let seconds = |parts: usize| {
+        let program = folder.join(format!("of{parts}"));
+        std::fs::create_dir_all(&program).unwrap();
+        std::fs::write(program.join("shared.nz"), &shared).unwrap();
+        let (mut mods, mut calls) = (String::new(), String::new());
+
+        for n in 0..parts {
+            let text = part.replace("NNNN", &format!("{n:04}")).replace("EDIT", "3");
+            std::fs::write(program.join(format!("part{n:04}.nz")), text).unwrap();
+            mods.push_str(&format!("mod Part{n:04}\n"));
+            calls.push_str(&format!("  sum = Part{n:04}.run{n:04} sum\n"));
+        }
+
+        let main = format!("mod Shared\n{mods}\nlet main () =\n  let mut sum: u64 = 1\n{calls}  print sum\n");
+        std::fs::write(program.join("main.nz"), main).unwrap();
+        // The fastest of a few, since the tests next to this one take time too.
+        let times = (0..3).map(|_| {
+            let start = std::time::Instant::now();
+            let mut command = Command::new(env!("CARGO_BIN_EXE_nozomi"));
+            let out = command.args(["check", "main.nz"]).current_dir(&program).output().unwrap();
+            assert!(out.status.success() && out.stdout.is_empty(), "{}", String::from_utf8_lossy(&out.stderr));
+            start.elapsed().as_secs_f64()
+        });
+        times.fold(f64::MAX, f64::min)
+    };
+    let (short, long) = (seconds(40), seconds(320));
+    let _ = std::fs::remove_dir_all(&folder);
+    assert!(long < short * 16.0, "8 times as many lines took {:.1} times as long", long / short);
+}
+
 #[test]
 fn bench_says_when_the_languages_compute_something_else() {
     let folder = long_program("compile-differs");

@@ -41,7 +41,7 @@ impl<'a> Lowerer<'a> {
         let mut f = self.instance_for(def, param, Ty::Param(name), span, listed);
         // Only its types count: nothing calls it.
         self.jobs.truncate(jobs);
-        self.types.truncate(types);
+        self.types.drain(types..).for_each(|t| _ = self.known_types.remove(&t));
         self.names.retain(|_, core| *core != f.core);
         self.check_listed(&f, &def.name, listed);
 

@@ -338,8 +338,6 @@ struct Loop {
 struct Builder<'a> {
     program: &'a Program,
     function: &'a Function,
-    fns: HashMap<&'a str, &'a Function>,
-    types: HashMap<&'a Ty, &'a TypeDef>,
     /// What is known of `uses`.
     uses: HashMap<Ty, Uses>,
     /// The types of values that a function of the program can change. Its type has
@@ -394,8 +392,6 @@ fn build_as<'a>(p: &'a Program, f: &'a Function, is_open: bool) -> Graph {
     let mut b = Builder {
         program: p,
         function: f,
-        fns: p.fns.iter().map(|f| (f.name.as_str(), f)).collect(),
-        types: p.types.iter().map(|t| (&t.ty, t)).collect(),
         uses: HashMap::new(),
         changed: HashSet::new(),
         lent_types: &p.lent_types,
@@ -614,12 +610,12 @@ impl Builder<'_> {
             Ty::Option(t) => self.is_moved(t),
             Ty::Result(a, b) => self.is_moved(a) || self.is_moved(b),
             Ty::Tuple(ts) => ts.iter().any(|t| self.is_moved(t)),
-            Ty::Named(..) => self.types.get(ty).is_some_and(|t| !t.copy),
+            Ty::Named(..) => self.program.types.get(ty).is_some_and(|t| !t.copy),
             _ => false,
         }
     }
     fn fields(&self, ty: &Ty) -> Vec<&Field> {
-        match self.types.get(ty).map(|t| &t.kind) {
+        match self.program.types.get(ty).map(|t| &t.kind) {
             Some(TypeKind::Struct(fields)) => fields.iter().collect(),
             Some(TypeKind::Enum(variants)) => variants.iter().flat_map(|v| &v.fields).collect(),
             None => self.program.kept_in(ty),
@@ -635,7 +631,7 @@ impl Builder<'_> {
             Ty::Tuple(ts) => ts.iter().any(|t| self.drop_uses(t, seen)),
             Ty::Named(..) if !seen.contains(ty) => {
                 seen.push(ty.clone());
-                let has_own = self.types.get(ty).is_some_and(|t| t.drop.is_some());
+                let has_own = self.program.types.get(ty).is_some_and(|t| t.drop.is_some());
                 has_own && self.holds(ty) || self.fields(ty).iter().any(|f| self.drop_uses(&f.ty, seen))
             }
             _ => false,
@@ -652,7 +648,7 @@ impl Builder<'_> {
             Ty::Result(a, b) => each(a) && each(b),
             Ty::Tuple(ts) => ts.iter().all(each),
             Ty::Named(_, args) => {
-                let has_own = self.types.get(ty).is_some_and(|t| t.drop.is_some());
+                let has_own = self.program.types.get(ty).is_some_and(|t| t.drop.is_some());
                 has_own || self.drop_uses(ty, &mut Vec::new()) && args.iter().all(each)
             }
             _ => false,
@@ -680,7 +676,7 @@ impl Builder<'_> {
             Ty::Tuple(ts) => ts.iter().any(|t| self.has_end(t, seen)),
             Ty::Named(..) if !seen.contains(ty) => {
                 seen.push(ty.clone());
-                let has_own = self.types.get(ty).is_some_and(|t| t.drop.is_some());
+                let has_own = self.program.types.get(ty).is_some_and(|t| t.drop.is_some());
                 has_own || self.fields(ty).iter().any(|f| f.boxed || self.has_end(&f.ty, seen))
             }
             _ => false,
@@ -694,7 +690,7 @@ impl Builder<'_> {
             let Step::Field(name) = step else { return None };
             ty = match &ty {
                 Ty::Tuple(ts) => ts.get(name.parse::<usize>().ok()?)?.clone(),
-                _ => match &self.types.get(&ty)?.kind {
+                _ => match &self.program.types.get(&ty)?.kind {
                     TypeKind::Struct(fields) => fields.iter().find(|f| f.name == *name)?.ty.clone(),
                     TypeKind::Enum(_) => return None,
                 },
@@ -1302,7 +1298,7 @@ impl Builder<'_> {
 
         if !is_early(xs) {
             let mut values = Vec::new();
-            let split = self.fns.get(name).map_or(0, |f| f.split);
+            let split = self.program.fns.get(name).map_or(0, |f| f.split);
             let own = &xs[xs.len() - split..];
             let lent: Vec<usize> = own.iter().map(|x| self.lend_place(x)).collect();
             let mut borrows = Vec::new();
@@ -1314,7 +1310,7 @@ impl Builder<'_> {
 
                 let first = self.nodes.len();
                 self.given = is_closure(x).then(|| self.given_by(name, i, xs, &values));
-                self.is_for_std = is_closure(x) && !self.fns.contains_key(name);
+                self.is_for_std = is_closure(x) && self.program.fns.get(name).is_none();
                 self.is_for_one_call = is_closure(x) && is_called_once(name);
                 let mut value = self.value(x);
 
@@ -1362,7 +1358,7 @@ impl Builder<'_> {
     }
     /// Does this function keep the parameter, or return a borrow of it?
     fn is_kept(&self, name: &str, i: usize) -> bool {
-        let Some(f) = self.fns.get(name) else { return false };
+        let Some(f) = self.program.fns.get(name) else { return false };
         let returned = f.lending.returned.contains(&(i, false));
         returned || f.lending.kept.iter().any(|k| (k.from, k.inside) == (i, false))
     }
@@ -1382,7 +1378,7 @@ impl Builder<'_> {
 
     /// What a call with these arguments gives to the closure `xs[i]`.
     fn given_by(&mut self, name: &str, i: usize, xs: &[Expr], values: &[Option<usize>]) -> Calls {
-        let f = self.fns.get(name).copied().filter(|f| f.lending.given.is_some());
+        let f = self.program.fns.get(name).filter(|f| f.lending.given.is_some());
 
         let mut all: Vec<From> = match f {
             // The type parameters can stand for borrows too.
@@ -1539,7 +1535,7 @@ impl Builder<'_> {
             });
         }
 
-        let f = self.fns.get(name).copied();
+        let f = self.program.fns.get(name);
         self.scope(false, |b| {
             let first = b.nodes.len();
             let values = b.arguments(name, xs);
@@ -1753,7 +1749,7 @@ impl Builder<'_> {
     fn check_items(&mut self, of: &Ty, next: &Expr, span: &Span) {
         let Kind::Call(next, _) = &next.kind else { return };
 
-        if self.fns.get(next.as_str()).is_some_and(|f| f.lending.returned.contains(&(0, false))) {
+        if self.program.fns.get(next).is_some_and(|f| f.lending.returned.contains(&(0, false))) {
             let message = format!("the items of a `{of}` are borrowed from it only until the next one");
             self.errors.push(CheckError {
                 help: Some("use a loop, which is done with an item before it asks for the next".into()),
@@ -2271,7 +2267,7 @@ impl Builder<'_> {
             Iter::User(x, next) => {
                 let value = self.value(x);
 
-                let item = match self.fns.get(next.as_str()).map(|f| &f.ret) {
+                let item = match self.program.fns.get(next).map(|f| &f.ret) {
                     Some(Ty::Option(item)) => (**item).clone(),
                     _ => Ty::Unit,
                 };

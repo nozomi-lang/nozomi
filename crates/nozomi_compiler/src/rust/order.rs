@@ -24,7 +24,7 @@ impl Printer<'_> {
             return;
         }
 
-        for t in &p.types {
+        for t in p.types.iter() {
             let several =
                 |fields: &[Field]| fields.iter().filter(|f| self.runs_code(&f.ty, &mut Vec::new())).count() > 1;
             let names: Vec<&str> = match &t.kind {

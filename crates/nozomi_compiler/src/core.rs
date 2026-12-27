@@ -15,7 +15,9 @@ use crate::check::CheckError;
 use crate::lower::source_name;
 use crate::rust_crates::{Crates, RustFn, RustTy};
 use crate::Whole;
+use std::borrow::Borrow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::hash::Hash;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Ty {
@@ -133,11 +135,51 @@ impl std::fmt::Display for Ty {
     }
 }
 
+/// A list in which a big program finds something as fast as a small one does.
+#[derive(Debug)]
+pub struct Table<K, T> {
+    items: Vec<T>,
+    places: HashMap<K, usize>,
+}
+
+impl<K: Eq + Hash, T> Table<K, T> {
+    pub fn push(&mut self, key: K, item: T) {
+        self.places.insert(key, self.items.len());
+        self.items.push(item);
+    }
+    pub fn get<Q: Eq + Hash + ?Sized>(&self, key: &Q) -> Option<&T>
+    where
+        K: Borrow<Q>,
+    {
+        self.places.get(key).map(|&i| &self.items[i])
+    }
+}
+
+impl<K, T> Default for Table<K, T> {
+    fn default() -> Self {
+        Table { items: Vec::new(), places: HashMap::new() }
+    }
+}
+
+impl<K, T> std::ops::Deref for Table<K, T> {
+    type Target = [T];
+
+    fn deref(&self) -> &[T] {
+        &self.items
+    }
+}
+
+impl<K, T> std::ops::DerefMut for Table<K, T> {
+    fn deref_mut(&mut self) -> &mut [T] {
+        &mut self.items
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Program {
-    pub types: Vec<TypeDef>,
+    pub types: Table<Ty, TypeDef>,
     pub dyns: Vec<DynType>,
-    pub fns: Vec<Function>,
+    pub fns: Table<String, Function>,
     /// The function `main` became, and how to fill its parameters from the
     /// command line.
     pub main: String,
@@ -207,7 +249,7 @@ impl Program {
         }
     }
     fn fields(&self, t: &Ty) -> Vec<&Field> {
-        match self.types.iter().find(|d| d.ty == *t).map(|d| &d.kind) {
+        match self.types.get(t).map(|d| &d.kind) {
             Some(TypeKind::Struct(fields)) => fields.iter().collect(),
             Some(TypeKind::Enum(variants)) => variants.iter().flat_map(|v| &v.fields).collect(),
             None => self.kept_in(t),

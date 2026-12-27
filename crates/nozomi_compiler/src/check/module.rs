@@ -310,6 +310,7 @@ impl<'a> Checker<'a> {
         self.rust_traits = Some(&file.rust_traits);
         self.collect_language_traits();
         self.collect(&file.items);
+        self.index_names();
         self.check_declared_once(&file.items);
         self.check_fields(&file.items);
 
@@ -520,12 +521,29 @@ impl<'a> Checker<'a> {
                                 // Only the end of a value calls its destructor.
                                 if tr.as_deref() != Some("Drop") {
                                     self.methods.entry(tname.clone()).or_default().push((f.name.clone(), id));
+
+                                    if f.receiver == Some(Receiver::RefMut) {
+                                        self.changing.insert(&f.name);
+                                    }
                                 }
                             }
                         }
                     }
                 }
                 _ => {}
+            }
+        }
+    }
+
+    /// So that a name is found as fast in a big program as in a small one.
+    fn index_names(&mut self) {
+        for (i, f) in self.free_fns.iter().enumerate() {
+            self.free_by_name.entry(&f.name).or_insert(i);
+        }
+
+        for (name, info) in &self.enums {
+            for v in &info.variants {
+                self.enums_with.entry(v.name.clone()).or_default().push(name.clone());
             }
         }
     }

@@ -16,6 +16,9 @@ pub type Env<'a> = Rc<Scope<'a>>;
 
 pub struct Scope<'a> {
     pub vars: RefCell<Vec<(String, Slot<'a>)>>,
+    /// The last place of each name in `vars`, for the names of the whole program: a big one
+    /// has thousands.
+    places: Option<RefCell<HashMap<String, usize>>>,
     pub parent: Option<Env<'a>>,
     /// How many of the parent's variables this scope sees: those that were
     /// there when it was made. So a later `let` doesn't reach a closure.
@@ -25,17 +28,24 @@ pub struct Scope<'a> {
 impl<'a> Scope<'a> {
     pub fn new(parent: Option<Env<'a>>) -> Env<'a> {
         let seen = parent.as_ref().map_or(0, |p| p.vars.borrow().len());
-        Rc::new(Scope { vars: RefCell::new(Vec::new()), parent, seen })
+        let places = parent.is_none().then(RefCell::default);
+        Rc::new(Scope { vars: RefCell::default(), places, parent, seen })
     }
 
     /// An empty scope that sees the first `seen` variables of `parent`, also
     /// those that are still to come.
     pub fn seeing(parent: Env<'a>, seen: usize) -> Env<'a> {
-        Rc::new(Scope { vars: RefCell::new(Vec::new()), parent: Some(parent), seen })
+        Rc::new(Scope { vars: RefCell::default(), places: None, parent: Some(parent), seen })
     }
 
     pub fn define(&self, name: &str, slot: Slot<'a>) {
-        self.vars.borrow_mut().push((name.to_string(), slot));
+        let mut vars = self.vars.borrow_mut();
+
+        if let Some(places) = &self.places {
+            places.borrow_mut().insert(name.to_string(), vars.len());
+        }
+
+        vars.push((name.to_string(), slot));
     }
 
     pub fn lookup(&self, name: &str) -> Option<Slot<'a>> {
@@ -44,6 +54,15 @@ impl<'a> Scope<'a> {
 
     fn find(&self, name: &str, seen: usize) -> Option<Slot<'a>> {
         let vars = self.vars.borrow();
+
+        if let Some(places) = &self.places {
+            match places.borrow().get(name) {
+                None => return None,
+                Some(&at) if at < seen => return Some(vars[at].1.clone()),
+                // A later one hides the one that is seen.
+                Some(_) => {}
+            }
+        }
 
         // Latest first: a `let` shadows an earlier one.
         if let Some((_, slot)) = vars[..seen.min(vars.len())].iter().rev().find(|(n, _)| n == name) {
@@ -608,5 +627,31 @@ impl<'a> Value<'a> {
             }
             _ => return None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_of_the_whole_program_is_the_last_one_that_was_there() {
+        let define = |scope: &Env, name: &str, is_first: bool| {
+            scope.define(name, Slot::Const(Rc::new(Value::Bool(is_first))));
+        };
+        let is_first = |scope: &Env, name: &str| match scope.lookup(name) {
+            Some(Slot::Const(value)) => Some(matches!(*value, Value::Bool(true))),
+            _ => None,
+        };
+        let program = Scope::new(None);
+        define(&program, "a", true);
+        let before = Scope::new(Some(program.clone()));
+        define(&program, "a", false);
+        define(&program, "b", true);
+        let after = Scope::new(Some(program.clone()));
+
+        assert_eq!((is_first(&before, "a"), is_first(&before, "b")), (Some(true), None));
+        assert_eq!((is_first(&after, "a"), is_first(&after, "b")), (Some(false), Some(true)));
+        assert_eq!((is_first(&program, "a"), is_first(&program, "c")), (Some(false), None));
     }
 }

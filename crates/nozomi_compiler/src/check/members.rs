@@ -20,8 +20,8 @@ impl<'a> Checker<'a> {
             _ => return,
         };
 
-        let receiver = self.expr_types.iter().rev().find(|(e, _)| std::ptr::eq(*e, &**of));
-        let Some(Ty::Con(int, _)) = receiver.map(|(_, t)| self.resolve(t)) else { return };
+        let receiver = self.expr_types.get(&(&**of as *const _));
+        let Some(Ty::Con(int, _)) = receiver.map(|t| self.resolve(t)) else { return };
 
         let fits = match self.resolve(given) {
             Ty::Con(other, _) => other == int,

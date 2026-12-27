@@ -2305,9 +2305,12 @@ impl<'a> Interp<'a> {
 
     /// The enum the checker chose for this variant, and its place there.
     fn variant_named(&self, name: &str, span: &Span) -> Option<(Rc<TypeInfo<'a>>, usize)> {
-        let found = self.variants.get(name)?;
-        let chosen = self.variant_enums.get(span);
-        found.iter().find(|(t, _)| Some(&t.name) == chosen).or(found.first()).cloned()
+        let chosen = self.variant_enums.get(span).and_then(|chosen| {
+            let ty = self.types.get(chosen)?;
+            let TypeKind::Enum { variants } = &ty.kind else { return None };
+            Some((ty.clone(), variants.iter().position(|v| v.name == name)?))
+        });
+        chosen.or_else(|| self.variants.get(name)?.first().cloned())
     }
 
     pub fn variant_value(&mut self, name: &str, span: &Span) -> R<'a, Value<'a>> {

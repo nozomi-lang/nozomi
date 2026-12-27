@@ -71,7 +71,7 @@ impl<'a> Checker<'a> {
         };
 
         let def = match &f.kind {
-            ExprKind::Name(n) if self.lookup_is_global(n) => self.free_fns.iter().find(|d| d.name == *n).copied(),
+            ExprKind::Name(n) if self.lookup_is_global(n) => self.free_fn(n),
             ExprKind::Field(of, name) => {
                 let of = match &of.kind {
                     ExprKind::Name(n) if self.lookup(n).is_none() => Some(n.clone()),
@@ -92,7 +92,7 @@ impl<'a> Checker<'a> {
 
     /// The name of the type that was found for `e`.
     fn type_of(&self, e: &Expr) -> Option<String> {
-        let (_, t) = self.expr_types.iter().rev().find(|(p, _)| std::ptr::eq(*p, e))?;
+        let t = self.expr_types.get(&(e as *const _))?;
 
         match self.resolve(t) {
             Ty::Con(n, _) => Some(n),

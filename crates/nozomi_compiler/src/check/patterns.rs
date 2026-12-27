@@ -192,13 +192,9 @@ impl<'a> Checker<'a> {
         let enum_name = match self.enum_with_variant(name, t) {
             Some(n) => n,
             None => {
-                let mut cands: Vec<String> = self
-                    .enums
-                    .iter()
-                    .filter(|(_, e)| e.variants.iter().any(|v| v.name == name))
-                    .map(|(n, _)| n.clone())
-                    .filter(|n| !self.unnamed.is_some_and(|u| u.contains(n)))
-                    .collect();
+                let all = self.enums_with.get(name).into_iter().flatten();
+                let mut cands: Vec<String> =
+                    all.filter(|n| !self.unnamed.is_some_and(|u| u.contains(*n))).cloned().collect();
                 // `None` is that of `Option`, whatever else has one.
                 if let ("Some" | "None" | "Ok" | "Err", true) = (name, cands.len() > 1) {
                     cands.retain(|n| matches!(n.as_str(), "Option" | "Result"));

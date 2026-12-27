@@ -38,6 +38,7 @@ use crate::steps::step;
 use nozomi_syntax::lexer::{lex, TokenKind};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 const TEST: &str = "#[test]";
 
@@ -219,7 +220,8 @@ impl Sources {
         start
     }
     fn file(&self, offset: usize) -> &Source {
-        self.files.iter().rev().find(|f| f.start <= offset).unwrap_or(&self.files[0])
+        let after = self.files.partition_point(|f| f.start <= offset);
+        &self.files[after.saturating_sub(1)]
     }
     /// The file a span is in, its text, and the span in that text.
     pub fn locate(&self, span: &Span) -> (&str, &str, Span) {
@@ -651,6 +653,8 @@ enum Place {
 struct Linker {
     sources: Sources,
     modules: Vec<Module>,
+    /// The first module of each name, without those of the library.
+    own_modules: HashMap<String, usize>,
     errors: Vec<CheckError>,
     loaded_std: HashMap<&'static str, usize>,
     edited: Vec<(String, String)>,
@@ -758,8 +762,14 @@ impl Linker {
             interface,
             tests: if package == Some(0) { tests } else { Vec::new() },
         });
-        self.add_aliases(self.modules.len() - 1);
-        self.modules.len() - 1
+        let at = self.modules.len() - 1;
+        self.add_aliases(at);
+
+        if package.is_some() && !name.is_empty() {
+            self.own_modules.entry(short_name(name).to_string()).or_insert(at);
+        }
+
+        at
     }
 
     fn parse(&mut self, part: Span) -> Vec<Stmt> {
@@ -1273,13 +1283,17 @@ impl Linker {
     /// What the checker needs to know about private fields and methods.
     fn interfaces(&self) -> Vec<Interface> {
         let mut out = Vec::new();
+        let mut packages: HashMap<Option<usize>, Arc<[Span]>> = HashMap::new();
 
         for (m, module) in self.modules.iter().enumerate() {
             let ranges = |of: &dyn Fn(usize) -> bool| -> Vec<Span> {
                 let modules = (0..self.modules.len()).filter(|a| of(*a));
                 modules.flat_map(|a| self.modules[a].ranges()).chain(self.written_for_types.clone()).collect()
             };
-            let package = ranges(&|a| self.modules[a].package == module.package);
+            let package = packages
+                .entry(module.package)
+                .or_insert_with(|| ranges(&|a| self.modules[a].package == module.package).into())
+                .clone();
             let Some(l) = &module.interface else {
                 // Other packages see nothing of it.
                 if module.package.is_some_and(|p| p > 0) {
@@ -1290,7 +1304,7 @@ impl Linker {
 
                 continue;
             };
-            let inside = ranges(&|a| self.within(a, m));
+            let inside = ranges(&|a| self.within(a, m)).into();
             let types = l.types.iter().map(|(n, t)| (module.full(n), t.clone())).collect();
             let functions = l.names.iter().map(|n| module.full(n)).collect();
             out.push(Interface { file: l.file.clone(), inside, package, types, functions });
@@ -1847,10 +1861,8 @@ impl Linker {
             return self.visible(m, name, span);
         }
 
-        let is_it = |m: &&Module| !m.std() && !m.name.is_empty() && m.name.rsplit('.').next() == Some(name);
-
-        let (line, help) = if let Some(m) = self.modules.iter().find(is_it) {
-            let line = format!("use Crate.{}", m.name);
+        let (line, help) = if let Some(&m) = self.own_modules.get(name) {
+            let line = format!("use Crate.{}", self.modules[m].name);
             let help = format!("add `{line}`");
             (line, help)
         } else if STD.iter().any(|s| s.0 == name) {

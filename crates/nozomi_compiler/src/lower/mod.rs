@@ -169,8 +169,11 @@ struct Lowerer<'a> {
     is_used: bool,
     errors: Vec<CheckError>,
     names: HashMap<Key, String>,
+    /// See `generic`.
+    generic_names: HashMap<*const FnDef, String>,
     jobs: Vec<Job<'a>>,
     types: Vec<Ty>,
+    known_types: HashSet<Ty>,
     /// The types that become a `dyn`, and which.
     dyns: Vec<(Ty, Ty)>,
     counter: usize,
@@ -275,8 +278,10 @@ fn lower_from<'a>(
         is_used: true,
         errors: Vec::new(),
         names: HashMap::new(),
+        generic_names: HashMap::new(),
         jobs: Vec::new(),
         types: Vec::new(),
+        known_types: HashSet::new(),
         dyns: Vec::new(),
         counter: 0,
         at: 0..0,
@@ -368,11 +373,13 @@ fn lower_from<'a>(
         l.reasons.clear();
         l.results.clear();
         l.names.clear();
+        l.generic_names.clear();
         l.borrows.clear();
         l.warnings.clear();
         l.mutable.clear();
         l.changed_names.clear();
         l.types.clear();
+        l.known_types.clear();
         l.counter = 0;
         let (mut program, used) = l.program(main, &tests, &roots, listed);
 

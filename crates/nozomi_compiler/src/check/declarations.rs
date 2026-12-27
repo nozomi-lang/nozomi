@@ -322,6 +322,12 @@ impl<'a> Checker<'a> {
 
     /// A field and a method with one name: `x.len` would be either.
     pub(super) fn check_field_names(&mut self, items: &[Stmt]) {
+        let mut methods: HashMap<String, Vec<&FnDef>> = HashMap::new();
+
+        for (of, f, _) in &self.method_defs {
+            methods.entry(of.clone()).or_default().push(f);
+        }
+
         for item in items {
             let Stmt::Struct(s) = item else { continue };
 
@@ -331,8 +337,8 @@ impl<'a> Checker<'a> {
             }
 
             for (field, _) in &s.fields {
-                let is_it = |of: &String, f: &FnDef| *of == s.name && f.name == *field && f.receiver.is_some();
-                let own = self.method_defs.iter().find(|(of, f, _)| is_it(of, f)).map(|m| (m.1.span.clone(), None));
+                let mut own = methods.get(&s.name).into_iter().flatten();
+                let own = own.find(|f| f.name == *field && f.receiver.is_some()).map(|f| (f.span.clone(), None));
                 let traits = self.impls.get(&s.name).into_iter().flatten();
                 let has_it = |tr: &&String| match tr.as_str() {
                     "Clone" | "Copy" => field == "clone",

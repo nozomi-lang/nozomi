@@ -119,7 +119,7 @@ impl<'a> Lowerer<'a> {
 
                 let t = Ty::Named(n.to_string(), args);
 
-                if !crate::rust_crates::is_number(n) && !self.types.contains(&t) {
+                if !crate::rust_crates::is_number(n) && self.known_types.insert(t.clone()) {
                     self.types.push(t.clone());
                     // Find the types its fields use.
                     self.variants(&t);
@@ -240,13 +240,6 @@ impl<'a> Lowerer<'a> {
             return vec![];
         }
 
-        // Each enum on the way already has a box of its own.
-        let broken: HashSet<String> = if self.structs.contains_key(n) {
-            self.enums.keys().map(|n| n.to_string()).collect()
-        } else {
-            HashSet::new()
-        };
-
         let map: HashMap<String, Ty> = generics.into_iter().zip(args.iter().cloned()).collect();
         raw.into_iter()
             .map(|(name, record, fields)| Variant {
@@ -256,7 +249,7 @@ impl<'a> Lowerer<'a> {
                     .into_iter()
                     .map(|(name, ft)| {
                         let ty = self.written(ft, &map);
-                        let mut boxed = self.contains(&ty, n, &mut broken.clone());
+                        let mut boxed = self.contains(&ty, n, &mut HashSet::new());
 
                         if let (Ty::Map(_, value), true) = (&ty, self.enums.contains_key(n)) {
                             boxed = self.contains(value, n, &mut HashSet::new());
@@ -279,7 +272,10 @@ impl<'a> Lowerer<'a> {
                     return true;
                 }
 
-                if !seen.insert(n.clone()) {
+                // An enum on the way to a struct already has a box of its own.
+                let is_boxed = self.enums.contains_key(n) && self.structs.contains_key(target);
+
+                if is_boxed || !seen.insert(n.clone()) {
                     return false;
                 }
 

@@ -58,8 +58,8 @@ fn short_name(of: &Ty) -> String {
     crate::link::short_name(name).to_string()
 }
 
-fn fields_of<'a>(types: &'a [TypeDef], of: &Ty) -> &'a [Field] {
-    match types.iter().find(|t| t.ty == *of).map(|t| &t.kind) {
+fn fields_of<'a>(types: &'a Table<Ty, TypeDef>, of: &Ty) -> &'a [Field] {
+    match types.get(of).map(|t| &t.kind) {
         Some(TypeKind::Struct(fields)) => fields,
         _ => &[],
     }
@@ -97,7 +97,7 @@ impl Methods {
     pub fn find(p: &mut Program, library: &[Span]) -> Methods {
         let mut m =
             Methods { uses: HashMap::new(), bodies: HashMap::new(), listed: HashMap::new(), made: HashSet::new() };
-        for f in &p.fns {
+        for f in p.fns.iter() {
             let is_struct = |of| !fields_of(&p.types, of).is_empty();
             let Some(_) = self_of(f).filter(|s| is_struct(s.1) && !super::lending::is_core(f, library)) else {
                 continue;
@@ -122,7 +122,7 @@ impl Methods {
         loop {
             let mut is_done = true;
 
-            for f in &mut p.fns {
+            for f in p.fns.iter_mut() {
                 if !m.uses.contains_key(&f.name) {
                     continue;
                 }
@@ -147,7 +147,7 @@ impl Methods {
     pub fn check_listed(&self, p: &Program) -> Vec<CheckError> {
         let mut errors = Vec::new();
 
-        for f in &p.fns {
+        for f in p.fns.iter() {
             let (OwnFields::Listed(fields, line), Some((_, of))) = (&f.own_fields, self_of(f)) else { continue };
             let known = fields_of(&p.types, of);
 
@@ -253,7 +253,7 @@ impl Methods {
                 continue;
             }
 
-            let Some(f) = p.fns.iter().find(|f| f.name == name) else { continue };
+            let Some(f) = p.fns.get(&name) else { continue };
             let mut f = f.clone();
             let (own, of) = self_of(&f).map(|(own, of)| (own.to_string(), of.clone())).expect("it has uses");
             self.calls(&mut f.body, &p.types, Some(&own), ignore_listed, &mut needed);
@@ -274,12 +274,19 @@ impl Methods {
                 p.own_fields.insert([short_name(&of), method.to_string()], fields);
             }
 
-            p.fns.push(f);
+            p.fns.push(f.name.clone(), f);
         }
     }
 
     /// Calls the second versions. With `own`, only for calls on that `self`.
-    fn calls(&self, e: &mut Expr, types: &[TypeDef], own: Option<&str>, ignore: bool, needed: &mut Vec<String>) {
+    fn calls(
+        &self,
+        e: &mut Expr,
+        types: &Table<Ty, TypeDef>,
+        own: Option<&str>,
+        ignore: bool,
+        needed: &mut Vec<String>,
+    ) {
         e.parts(&mut |x| self.calls(x, types, own, ignore, needed));
         let Kind::Call(name, xs) = &mut e.kind else { return };
         let Some(uses) = self.split(name, ignore) else { return };

@@ -197,7 +197,7 @@ fn holds_behind(p: &Program, t: &Ty) -> bool {
 /// Does a `t` keep things behind a pointer, where a shared borrow can change
 /// them?
 fn points(p: &Program, t: &Ty) -> bool {
-    let kind = p.types.iter().find(|d| d.ty == *t).map(|d| &d.kind);
+    let kind = p.types.get(t).map(|d| &d.kind);
     matches!(kind, Some(TypeKind::Struct(fields)) if fields.iter().any(|f| matches!(&f.ty, Ty::Ptr(t, _) if p.holds(t))))
 }
 

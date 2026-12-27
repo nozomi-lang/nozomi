@@ -54,7 +54,7 @@ impl<'a> Checker<'a> {
     }
     /// A type that is already known.
     pub(super) fn known(&self, e: &Expr) -> Option<Ty> {
-        let (_, t) = self.expr_types.iter().rev().find(|(p, _)| std::ptr::eq(*p, e))?;
+        let t = self.expr_types.get(&(e as *const _))?;
         Some(self.resolve(t))
     }
     fn is_own_method(&self, t: &Ty, name: &str) -> bool {
@@ -130,42 +130,42 @@ impl<'a> Checker<'a> {
         let is_library = |n: NodeId| library.iter().any(|part| part.contains(&self.node_def(n).span.start));
         let in_library: Vec<bool> = nodes.iter().map(|n| is_library(*n)).collect();
         let index_of: HashMap<NodeId, usize> = nodes.iter().enumerate().map(|(i, n)| (*n, i)).collect();
-        let free_by_name: HashMap<&str, NodeId> =
-            self.free_fns.iter().enumerate().map(|(i, f)| (f.name.as_str(), NodeId::Free(i))).collect();
         let mut methods_by_name: HashMap<&str, Vec<NodeId>> = HashMap::new();
 
         for (i, (_, f, _)) in self.method_defs.iter().enumerate() {
             methods_by_name.entry(f.name.as_str()).or_default().push(NodeId::Method(i));
         }
 
-        let edges: Vec<Vec<usize>> = nodes
-            .iter()
-            .enumerate()
-            .map(|(i, n)| {
-                let mut names = Vec::new();
-                let mut members = Vec::new();
-                refs_fn(self.node_def(*n), &mut names, &mut members);
-                let mut out = Vec::new();
+        let mut edges: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
+        // After the functions comes a node for all methods of one name, so that a program
+        // with many of them doesn't need an edge from each call to each method.
+        let mut all_called: HashMap<(String, bool, Option<&str>), usize> = HashMap::new();
 
-                for nm in names {
-                    if let Some(t) = free_by_name.get(nm.as_str()) {
-                        out.push(index_of[t]);
-                    }
-                }
+        for (i, n) in nodes.iter().enumerate() {
+            let mut names = Vec::new();
+            let mut members = Vec::new();
+            refs_fn(self.node_def(*n), &mut names, &mut members);
+            let is_seen = |to: &usize| in_library[*to] || !in_library[i];
+            let named = names.iter().filter_map(|name| self.free_by_name.get(name.as_str()));
+            edges[i].extend(named.map(|&f| index_of[&NodeId::Free(f)]).filter(is_seen));
 
-                for m in members {
+            for name in members {
+                let Some(methods) = methods_by_name.get(name.as_str()) else { continue };
+                let file = self.core_file(*n);
+                let all = *all_called.entry((name, in_library[i], file)).or_insert_with(|| {
                     // Other files see the built-in `Vector`, not the one in
                     // `std/core/vector.nz`.
-                    let ts = methods_by_name.get(m.as_str()).into_iter().flatten();
-                    let ts = ts.filter(|t| self.core_file(**t).is_none_or(|f| self.core_file(*n) == Some(f)));
-                    out.extend(ts.map(|t| index_of[t]));
-                }
+                    let methods = methods.iter().filter(|m| self.core_file(**m).is_none_or(|f| file == Some(f)));
+                    edges.push(methods.map(|m| index_of[m]).filter(is_seen).collect());
+                    edges.len() - 1
+                });
+                edges[i].push(all);
+            }
+        }
 
-                out.retain(|to| in_library[*to] || !in_library[i]);
-                out
-            })
-            .collect();
-        tarjan(nodes.len(), &edges).into_iter().map(|g| g.into_iter().map(|i| nodes[i]).collect()).collect()
+        let groups = tarjan(edges.len(), &edges).into_iter();
+        let groups = groups.map(|g| g.into_iter().filter_map(|i| nodes.get(i).copied()).collect::<Vec<_>>());
+        groups.filter(|g| !g.is_empty()).collect()
     }
 
     /// The file in `std/core` that a method is from.

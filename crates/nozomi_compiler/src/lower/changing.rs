@@ -622,7 +622,7 @@ impl Lowerer<'_> {
 
         let given: HashSet<Param> = calls.given.keys().cloned().collect();
 
-        for f in &mut p.fns {
+        for f in p.fns.iter_mut() {
             if given.is_empty() && f.functions.is_empty() {
                 continue;
             }

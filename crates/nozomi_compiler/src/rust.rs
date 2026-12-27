@@ -188,12 +188,21 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
     w.output(vec![("main.rs", 0)], uses_simd)
 }
 
-/// Where `x` is in `all`, which gets it if it isn't there yet.
-fn number_of<T: PartialEq>(all: &mut Vec<T>, x: T) -> usize {
-    all.iter().position(|a| *a == x).unwrap_or_else(|| {
-        all.push(x);
-        all.len() - 1
-    })
+/// Texts, each only once, and the number of each.
+#[derive(Default)]
+struct Numbered {
+    all: Vec<String>,
+    numbers: HashMap<String, usize>,
+}
+
+impl Numbered {
+    fn number(&mut self, text: &str) -> usize {
+        self.numbers.get(text).copied().unwrap_or_else(|| {
+            self.numbers.insert(text.to_string(), self.all.len());
+            self.all.push(text.to_string());
+            self.all.len() - 1
+        })
+    }
 }
 
 /// What Rust code with SIMD types has in it.
@@ -294,7 +303,7 @@ impl<'a> Printer<'a> {
     fn code(&mut self) -> Option<Span> {
         let p = self.program;
 
-        for t in &p.types {
+        for t in p.types.iter() {
             self.type_def(t);
             self.twin(t);
         }
@@ -309,7 +318,7 @@ impl<'a> Printer<'a> {
 
         let mut simd = names_lanes(&self.out).then_some(0..0);
 
-        for f in &p.fns {
+        for f in p.fns.iter() {
             let start = self.out.len();
             self.function(f);
             let is_first = simd.as_ref().is_none_or(Span::is_empty);
@@ -414,7 +423,7 @@ impl<'a> Printer<'a> {
             let line = starts.partition_point(|s| *s <= at);
             (line, at - starts[line - 1] + 1)
         };
-        let (mut names, mut files) = (Vec::new(), Vec::new());
+        let (mut names, mut files) = (Numbered::default(), Numbered::default());
         let (calls, rust_calls) = (std::mem::take(&mut self.calls), std::mem::take(&mut self.rust_calls));
 
         let mut own: Vec<[usize; 6]> = calls
@@ -422,7 +431,7 @@ impl<'a> Printer<'a> {
             .map(|(at, span, name)| {
                 let (line, column) = place(*at);
                 let (file, own_line, own_column) = span.as_ref().map_or((0, 0, 0), |s| self.numbers(s, &mut files));
-                [line, column, number_of(&mut names, *name), file, own_line, own_column]
+                [line, column, names.number(name), file, own_line, own_column]
             })
             .collect();
         own.sort();
@@ -437,16 +446,17 @@ impl<'a> Printer<'a> {
             .collect();
         from_rust.sort();
 
+        let (names, files) = (names.all, files.all);
         put!(self, "static NAMES: &[&str] = &{names:?};\nstatic FILES: &[&str] = &{files:?};\n");
         put!(self, "static CALLS: &[[u32; 6]] = &{own:?};\nstatic FROM_RUST: &[[u32; 7]] = &{from_rust:?};\n");
     }
     /// A place in the program: the number of its file, the line and the column.
-    fn numbers(&self, span: &Span, files: &mut Vec<String>) -> (usize, usize, usize) {
+    fn numbers(&self, span: &Span, files: &mut Numbered) -> (usize, usize, usize) {
         let place = self.sources.place(span);
         let mut parts = place.rsplitn(3, ':');
         let mut number = || parts.next().and_then(|n| n.parse().ok()).expect("`file:line:column`");
         let (column, line) = (number(), number());
-        (number_of(files, parts.next().expect("a file").to_string()), line, column)
+        (files.number(parts.next().expect("a file")), line, column)
     }
 
     fn at(&self, span: &Span) -> String {
@@ -641,7 +651,7 @@ impl<'a> Printer<'a> {
     }
     /// `of_trait` has the lifetimes that the trait declares.
     fn dyn_method(&self, m: &DynMethod, of_trait: &str) -> String {
-        let f = self.program.fns.iter().find(|f| f.name == m.call).unwrap();
+        let f = self.program.fns.get(&m.call).unwrap();
         let all = self.lifetimes(f);
         let names = all.iter().map(|l| l.split(':').next().unwrap());
         let names: Vec<_> = names.filter(|l| !of_trait.contains(l)).map(String::from).collect();
@@ -1678,7 +1688,7 @@ impl{args} nz::Show for {name}{args} {{
 
     /// The arguments of `f`. Its generic parameters are a `&T` of Rust.
     fn given(&mut self, f: &str, xs: &[Expr]) {
-        let f = self.program.fns.iter().find(|g| g.name == f && !g.generics.is_empty());
+        let f = self.program.fns.get(f).filter(|f| !f.generics.is_empty());
 
         for (i, x) in xs.iter().enumerate() {
             let is_thin = f.is_some_and(|f| matches!(&f.params[i].1, Ty::Ref(t) if matches!(**t, Ty::Param(_))));
@@ -3410,11 +3420,13 @@ fn rust_name(ty: &str) -> String {
 fn start(p: &Program, name: &str, args: &str) -> String {
     let mut call = format!("{name}({args})");
 
-    if p.fns.iter().any(|f| f.name == name && f.is_async) {
+    let f = p.fns.get(name);
+
+    if f.is_some_and(|f| f.is_async) {
         call = format!("nz::run({call})");
     }
 
-    match p.fns.iter().any(|f| f.name == name && matches!(f.ret, Ty::Result(..))) {
+    match f.is_some_and(|f| matches!(f.ret, Ty::Result(..))) {
         true => format!("if let Err(e) = {call} {{ nz::fail(&e) }}"),
         false => call,
     }
