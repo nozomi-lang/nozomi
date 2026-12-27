@@ -167,6 +167,25 @@ fn a_panic_leaves_memory_as_it_should_be() {
 }
 
 #[test]
+fn it_says_why_not_on_32_bits() {
+    let folder = small("bits", "val twice : u32 -> u32", "let twice n = n * 2");
+    make(&folder, "a");
+    let why = "this crate is from Nozomi, where a `usize` has 64 bits, so it can't run on a computer with 32 bits";
+    assert!(files(&folder, "a")[2].contains(why));
+
+    // Only with this target can Cargo say it.
+    let (_, libraries) = run("rustc", &folder, &["--print", "target-libdir", "--target", "wasm32-unknown-unknown"]);
+
+    if Path::new(libraries.trim()).is_dir() {
+        let target = ["check", "--offline", "--target", "wasm32-unknown-unknown"];
+        let (ok, said) = run("cargo", &folder.join("a"), &target);
+        assert!(!ok && said.contains(&format!("error: {why}\n")) && said.contains("due to 1 previous error"), "{said}");
+    }
+
+    let _ = fs::remove_dir_all(folder);
+}
+
+#[test]
 fn check_finds_an_older_crate() {
     let folder = small("check", "val twice : u32 -> u32\n", "let twice n = n * 2\n");
     let old = |file: &str| {

@@ -312,11 +312,13 @@ Not yet: generic types, functions with more than one type parameter, your own tr
 only in its nightly version. `nozomi build` says where one is, and what to do instead. A
 function that isn't in the `.nzi` can use all of them but the last.
 
-The crate works on computers with 64 bits. A function that calls itself very often needs a
-thread with a large stack: a program in Nozomi has one, and here it is the thread that
-calls. The crate uses the memory allocator of the program that it is in, and two crates
-from Nozomi know nothing of each other: an `Item` of one isn't an `Item` of the other,
-unless both take it from the same Rust crate.
+The crate works on computers with 64 bits. With 32 it doesn't build, and the error says why: in
+Nozomi a `usize` has 64 bits everywhere, and a program may count on that.
+
+A function that calls itself very often needs a thread with a large stack: a program in Nozomi
+has one, and here it is the thread that calls. The crate uses the memory allocator of the
+program that it is in, and two crates from Nozomi know nothing of each other: an `Item` of one
+isn't an `Item` of the other, unless both take it from the same Rust crate.
 
 ## What Is Missing
 

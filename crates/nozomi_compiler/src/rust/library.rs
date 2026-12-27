@@ -25,6 +25,8 @@ const LINTS: &str = "\
 #![cfg_attr(rustfmt, rustfmt::skip)]
 #![allow(warnings, clippy::all, clippy::pedantic, clippy::nursery, clippy::restriction, clippy::cargo)]
 ";
+const BITS: &str =
+    "this crate is from Nozomi, where a `usize` has 64 bits, so it can't run on a computer with 32 bits";
 /// What Rust gets for the library's `Error`, and the way there and back.
 const ERROR: &str = "
 /// Why something went wrong, as text.
@@ -153,7 +155,7 @@ pub fn print_crate<'a>(
     let second = w.out.len();
     put!(w, "{head}\n{LINTS}\n");
     put!(w, "#[cfg(not(target_pointer_width = \"64\"))]\n");
-    put!(w, "compile_error!(\"code from Nozomi needs a computer with 64 bits\");\n\n");
+    put!(w, "compile_error!(\"{BITS}\");\n\n");
     put!(w, "pub mod from_rust {{\n    use super::*;\n");
 
     for e in exports {
