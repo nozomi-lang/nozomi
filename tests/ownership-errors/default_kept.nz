@@ -2,13 +2,13 @@
 let changed () =
   let xs: Vector<String> = []
   let mut other = "b"
-  let first = xs.first |> .unwrap_or &other
+  let first = xs.first |> .unwrap_or other
   other.push_str "c"
   print first
 
 let gone (xs: &Vector<String>) : &String =
   let other = "b".upper
-  xs.first |> .unwrap_or &other
+  xs.first |> .unwrap_or other
 
 let main () =
   changed
