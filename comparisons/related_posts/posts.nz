@@ -10,7 +10,7 @@ let read_posts path : Result<Vector<Post>, Error> =
   let all = try Json.parse (try Fs.read path)
   let mut posts = []
 
-  for item in try items_of (Some all) else "expected a list of posts"
+  for item in try items_of (Some &all) else "expected a list of posts"
     let id = try text_of (item.get "_id") else "a post without an `_id`"
     let title = try text_of (item.get "title") else "a post without a title"
     let mut tags = []
@@ -22,11 +22,11 @@ let read_posts path : Result<Vector<Post>, Error> =
 
   Ok posts
 
-let text_of (value: Json.Value?) = match move value with
-  | Some (.Text text) -> Some text
+let text_of (value: &Json.Value?) = match value with
+  | Some (.Text text) -> Some text.clone
   | _ -> None
 
-let items_of (value: Json.Value?) = match move value with
+let items_of (value: &Json.Value?) : &Vector<Json.Value>? = match value with
   | Some (.List items) -> Some items
   | _ -> None
 

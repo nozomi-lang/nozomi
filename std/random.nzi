@@ -9,8 +9,8 @@ impl Rng
   val below : &mut self -> usize -> usize
   /// A number from 0 up to, but not including, 1.
   val float : &mut self -> f64
-  /// One of the items, or `None` if there are none.
-  val pick<T> : &mut self -> &Vector<T> -> T?
+  /// One of the items, lent from the Vector, or `None` if there are none.
+  val pick<T> : &mut self -> &Vector<T> -> &T?
   /// Puts the items in a random order.
   val shuffle<T> : &mut self -> &mut Vector<T> -> ()
 

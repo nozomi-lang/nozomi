@@ -2,6 +2,10 @@
 /// added. `m[k] = v` puts one in, `m[k] += 1` starts at 0, and `m[k].push x` at an
 /// empty Vector. Two Maps are equal if they have the same keys with the same values, in
 /// any order.
+///
+/// `keys`, `values`, `to_vector` and `top` copy nothing. A Map that stays lends what is in
+/// it; one that is given away, as in `(move ages).keys`, gives the keys and values
+/// themselves. `.map .clone` makes copies.
 struct Map<K, V>
 
 impl Map<K, V>
@@ -34,9 +38,9 @@ impl Map<K, V>
   /// All values.
   val values : &self -> Vector<&V>
   /// All entries, as pairs of a key and a value.
-  val to_vector : &self -> Vector<(K, V)>
+  val to_vector : &self -> Vector<(&K, &V)>
   /// The so many entries with the largest values, largest first. Entries with equal
   /// values keep their order.
-  val top : &self -> usize -> Vector<(K, V)>
+  val top : &self -> usize -> Vector<(&K, &V)>
   /// A copy with copies of all entries.
   val clone : &self -> Map<K, V>

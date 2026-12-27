@@ -1,0 +1,54 @@
+// A loop over copies can change what they were made of.
+use Nozomi.SortedMap
+
+struct Shop deriving Debug
+  counts: Map<String, u32>
+
+let keep_only (ages: &mut Map<String, u32>) (kept: &String) =
+  for name in ages.keys |> .map .clone
+    if name != kept then _ = ages.remove name
+
+let main () =
+  let mut ages: Map<String, u32> = Map.new
+  let mut ids: SortedMap<usize, String> = SortedMap.new
+
+  for (i, name) in "a b c".words.enumerate
+    ages[name.clone] = 1
+    ids[i] = name.clone
+
+  for name in ages.keys |> .filter (fun name -> name != "a") |> .map .clone
+    ages["#{name}x"] = 2
+
+  print "#{ages:?}"
+  let mut shop = Shop { counts: ages.clone }
+
+  for (name, count) in shop.counts.to_vector |> .map fun (a, b) -> (a.clone, b)
+    shop.counts[name] += count
+
+  print "#{shop:?}"
+
+  for (name, count) in shop.counts.top 2 |> .map fun (a, b) -> (a.clone, b)
+    shop.counts = Map.new
+    shop.counts[name] = count
+
+  keep_only &mut ages "b"
+
+  for id in ids.keys
+    _ = ids.remove id
+
+  print "#{ages:?} #{shop:?} #{ids.len}"
+  let mut names = ["b", "a"]
+
+  for name in names.take 1 |> .map .clone
+    names.push name
+
+  for name in names.sorted |> .map .clone
+    names.push name
+
+  let mut pairs: Vector<(u8, String)> = [(1, "a"), (2, "c")]
+
+  for pair in pairs.take 1 |> .map .clone
+    pairs.push pair
+
+  let (number, text) = pairs[1].clone
+  print "#{names:?} #{pairs:?} #{number} #{text}"

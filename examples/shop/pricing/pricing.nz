@@ -6,7 +6,7 @@ let bills orders =
   for order in orders
     if order.status == .Open then sums[order.customer] += order.cents
 
-  let mut bills = sums.to_vector.map fun (customer, cents) -> bill customer cents
+  let mut bills = (move sums).to_vector.map fun (customer, cents) -> bill customer cents
   bills.sort_by fun bill -> bill.cents
   bills.reverse
   bills

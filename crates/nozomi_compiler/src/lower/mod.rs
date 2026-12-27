@@ -27,6 +27,7 @@ mod generic;
 mod library;
 mod lints;
 mod listed;
+mod maps;
 mod ownership;
 mod parts;
 mod patterns;
@@ -628,7 +629,12 @@ fn step(e: &ast::Expr) -> Option<(&ast::Expr, &str, &[ast::Arg])> {
             }
             _ => Some((from, "", &[])),
         },
-        ExprKind::Field(from, name) if matches!(name.as_str(), "reversed" | "sorted" | "tally" | "to_set") => {
+        ExprKind::Field(from, name)
+            if matches!(
+                name.as_str(),
+                "reversed" | "sorted" | "tally" | "to_set" | "to_vector" | "keys" | "values"
+            ) =>
+        {
             Some((from, name, &[]))
         }
         _ => None,

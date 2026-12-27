@@ -1,0 +1,81 @@
+//! No method of a Map, a SortedMap or a Set copies what is in it: one that stays lends it,
+//! and one that is given away moves it.
+
+use Nozomi.SortedMap
+
+struct Task deriving Debug, Eq, Ord, Hash
+  name: String
+
+impl Clone for Task
+  let clone &self =
+    print "copy #{self.name}"
+    Task { name: self.name.clone }
+
+let task (name: &String) = Task { name: name.clone }
+
+let two () : Map<String, Task> =
+  let mut all = Map.new
+  all["b"] = task "b"
+  all["a"] = task "a"
+  all
+
+let sorted_two () : SortedMap<String, Task> =
+  let mut all = SortedMap.new
+  all["b"] = task "b"
+  all["a"] = task "a"
+  all
+
+// A map of its own is gone after the last step, so these give its entries away.
+let names (all: Map<String, Task>) : Vector<String> = all.keys
+let tasks (all: Map<String, Task>) : Vector<Task> = all.values
+let pairs (all: Map<String, Task>) : Vector<(String, Task)> = all.to_vector
+let best (all: Map<String, Task>) : Vector<(String, Task)> = all.top (all.len / 2)
+let sorted_names (all: SortedMap<String, Task>) : Vector<String> = all.keys
+let sorted_pairs (all: SortedMap<String, Task>) : Vector<(String, Task)> = all.to_vector
+let items (all: Set<Task>) : Vector<Task> = all.to_vector
+let both (a: Set<Task>) (b: Set<Task>) : Set<Task> = a.union b
+let without (a: Set<Task>) (b: &Set<Task>) : Set<Task> = a.difference b
+
+// These lend from the one that is lent to them.
+let lent_names (all: &Map<String, Task>) : Vector<&String> = all.keys
+let lent_best (all: &Map<String, Task>) : Vector<(&String, &Task)> = all.top 1
+
+let main () =
+  let all = two
+  print "#{all.keys:?} #{all.values:?} #{all.to_vector:?} #{all.top 1:?}"
+  print "#{lent_names all:?} #{lent_best all:?}"
+
+  for (name, one) in all.top 9
+    print "#{name} #{one.name}"
+
+  for name in all.keys
+    print name
+
+  print "#{names all.clone:?} #{tasks two:?} #{pairs two:?} #{best two:?}"
+  print "#{(move all).values:?} #{two.top 1:?} #{two.keys:?}"
+
+  let sorted = sorted_two
+  print "#{sorted.keys:?} #{sorted.values:?} #{sorted.to_vector:?}"
+  print "#{sorted.values |> .map .name.clone |> .join " "} #{sorted_names sorted_two:?} #{sorted_pairs sorted_two:?}"
+  print "#{(move sorted).values:?}"
+
+  let one = Set.from [task "x", task "y"]
+  let other = Set.from [task "y", task "z"]
+  print "#{one.to_vector:?} #{(one.union other).to_vector:?}"
+  print "#{(one.intersection other).to_vector:?} #{(one.difference other).to_vector:?}"
+  print "#{(one.union other |> .difference other).to_vector:?}"
+  print "#{without (Set.from [task "x", task "y"]) other |> .to_vector:?}"
+  print "#{(both one other).to_vector:?} #{items (Set.from [task "w"]):?}"
+  print "#{(Set.from [task "p"]).union (Set.from [task "q"]) |> .to_vector:?}"
+
+  let mut kept = two
+  kept.retain fun name _ -> name != "a"
+  print "#{kept.keys:?}"
+
+  let mut numbers = Random.Rng.seeded 1
+  let mut cards = [task "1", task "2", task "3"]
+  numbers.shuffle &mut cards
+  print "#{cards.len} #{numbers.pick cards |> .is_some}"
+
+  let value = (Json.parse "{\"a\": {\"b\": [1, 2]}}").unwrap
+  print "#{value.get "a" |> .unwrap |> .get "b":?} #{(value.get "c").is_none}"

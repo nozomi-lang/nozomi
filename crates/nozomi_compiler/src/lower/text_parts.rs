@@ -1,6 +1,7 @@
 //! What to say where a part of a text, such as `line.trim`, can't be kept, and the edit that
 //! copies it.
 
+use super::maps::lent_map;
 use super::*;
 
 /// The text that something borrows from, for messages.
@@ -143,7 +144,7 @@ impl<'a> Lowerer<'a> {
         // Nothing after `group_by` can copy the items, so it gets copies.
         match lent_items(e) {
             Some((list, copy)) => {
-                let fix = Fix::after(&list.span, copy).filter(|_| is_all_written(list));
+                let fix = Fix::after(&list.span, &copy).filter(|_| is_all_written(list));
                 (format!("copy the items before this step, with `{}`", copy.trim_start_matches(" |> ")), fix)
             }
             None => ("copy them first, as in `.map .clone`".into(), None),
@@ -322,24 +323,27 @@ fn list_of_parts(e: &Expr) -> Option<&Expr> {
 }
 /// What a method such as `tasks.group_by .hours` gets items from that are lent, and what
 /// copies them, written after it.
-fn lent_items(e: &Expr) -> Option<(&Expr, &'static str)> {
+fn lent_items(e: &Expr) -> Option<(&Expr, String)> {
     let (Kind::Call(_, xs) | Kind::Std(_, xs)) = &e.kind else { return None };
     let from = xs.first()?;
 
     match &from.kind {
         Kind::Std("items.collect", _) => lent_items(from),
-        Kind::Std("items.borrowed", _) => Some((lent_list(from)?, ".clone")),
-        Kind::Std(name, _) if name.starts_with("steps.") => lent_list(from).map(|_| (from, " |> .map .clone")),
+        Kind::Std("items.borrowed", _) => Some((lent_list(from)?, ".clone".into())),
+        Kind::Std(name, _) if name.starts_with("steps.") => {
+            lent_list(from).and_then(|_| Some((from, copier(&from.ty)?)))
+        }
         _ => None,
     }
 }
 /// The list that a chain starts with, if that only lends its items.
-fn lent_list(e: &Expr) -> Option<&Expr> {
+pub(super) fn lent_list(e: &Expr) -> Option<&Expr> {
     match &e.kind {
         Kind::Std("items.borrowed" | "steps.chunks_of" | "steps.windows_of", xs) => match &xs[0].kind {
             Kind::Ref(list) => Some(list),
             _ => Some(&xs[0]),
         },
+        Kind::Std("steps.entries", _) => lent_map(e),
         Kind::Call(_, xs) | Kind::Std(_, xs) => lent_list(xs.first()?),
         _ => None,
     }
@@ -366,7 +370,7 @@ fn takes_items(list: &Expr) -> bool {
 fn is_one_borrow(t: &Ty) -> bool {
     matches!(t, Ty::Ref(t) if !has_borrow_in(t))
 }
-fn has_borrow_in(t: &Ty) -> bool {
+pub(super) fn has_borrow_in(t: &Ty) -> bool {
     let mut lent = Vec::new();
     lent_types(t, &mut lent);
     !lent.is_empty()

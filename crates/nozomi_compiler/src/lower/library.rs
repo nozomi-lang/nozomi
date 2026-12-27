@@ -4,7 +4,7 @@ use super::*;
 
 /// The items of a step such as `.map f`, one by one: it does nothing until
 /// something asks for them. `items.collect` around it makes the Vector.
-fn step(name: &'static str, xs: Vec<Expr>, item: Ty, span: &Span) -> Expr {
+pub(super) fn step(name: &'static str, xs: Vec<Expr>, item: Ty, span: &Span) -> Expr {
     collect(ex(Kind::Std(name, xs), vector(item), span))
 }
 pub(super) fn collect(items: Expr) -> Expr {
@@ -160,22 +160,6 @@ impl<'a> Lowerer<'a> {
                     "len" | "is_empty" => {
                         let r = self.borrow(recv);
                         self.core_map(name, vec![r], ty, span)
-                    }
-                    "keys" | "values" => {
-                        let of = if name == "keys" { &k } else { &v };
-                        // A `&String` in the Map is copied too.
-                        let (t, copied) = (seen(self, of), self.is_copy(of));
-                        let r = self.borrow(recv);
-                        std(
-                            match (name, copied) {
-                                ("keys", true) => "map.keys_copied",
-                                ("keys", _) => "map.keys",
-                                (_, true) => "map.values_copied",
-                                _ => "map.values",
-                            },
-                            vec![r],
-                            vector(t),
-                        )
                     }
                     "get" => {
                         let t = seen(self, &v);

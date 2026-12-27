@@ -1,0 +1,48 @@
+//! Numbers from a Map, a SortedMap or a Set stay values, so a loop over them can change it.
+//! Texts are lent, also together with those of a Set that has borrows itself.
+
+use Nozomi.SortedMap
+
+let words () = Set.from ["c", "a", "b", "a"]
+
+let numbers () =
+  let mut ages: SortedMap<u32, u32> = SortedMap.new
+  let mut plain: Map<u32, u32> = Map.new
+  let mut small: Set<u32> = Set.from [1, 2]
+  for i in 0..100
+    ages[i] = i
+    plain[i] = i
+  for id in ages.keys
+    if id % 3 == 0 then _ = ages.remove id
+  for (id, n) in ages.to_vector
+    ages[id] = n + 1
+  for id in plain.keys |> .filter (fun n -> n > 90)
+    _ = plain.remove id
+  for n in plain.values
+    plain[n] = 1
+  for (id, n) in plain.top 2
+    plain[id] = n + 1
+  for x in small.to_vector
+    _ = small.insert (x + 10)
+  print "#{ages.values.sum} #{ages.len} #{plain.values.sum} #{plain.len} #{small:?} #{ages.keys.max:?}"
+  print "#{ages.keys.reversed.take 3:?} #{plain.keys |> .last:?} #{plain.keys.len} #{plain.values[3]} #{ages.keys[2]}"
+  par for k in ages.keys
+    assert k % 3 != 0
+  let mut keys = ages.keys
+  keys.push 7
+  print "#{keys.len} #{ages.keys == ages.keys} #{ages.keys.contains 4} #{ages.keys.first:?} #{ages.keys |> .chunks 60 |> .len}"
+  print "#{small.union (Set.from [5]) == Set.from [1, 2, 11, 12, 5]} #{(small.intersection (Set.from [2, 3])):?}"
+
+let texts () =
+  let set = Set.from ["x", "a"]
+  let text = "a b c d"
+  print "#{set.union words:?} #{words.union set:?} #{set.intersection words:?} #{words.difference set:?}"
+  let parts = text.words.to_set
+  print "#{set.union parts:?} #{parts.union set:?} #{parts.intersection set:?} #{set.difference parts:?} #{set.difference text.words.to_set:?}"
+  print "#{parts.union parts:?} #{set.union parts |> .union set |> .difference set:?}"
+  let own: Set<String> = set.union parts |> .map .clone |> .to_set
+  print "#{own.len}"
+
+let main () =
+  numbers
+  texts

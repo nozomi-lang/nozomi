@@ -47,7 +47,7 @@ let answer ask =
 let unique numbers = Set.from numbers
 let has names name = names.contains name
 let add names name = names.insert name.clone
-let shared these those = these.intersection those
+let shared these those = these.intersection those |> .map .clone |> .to_set
 
 let restock shelf name =
   shelf.prices[name] += 1

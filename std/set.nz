@@ -8,11 +8,11 @@ struct SetItems<T>
 impl<T: Eq + Hash> Set<T>
   let new () = Self { items: Map.new }
 
-  let from values =
+  let from (values: Vector<T>) =
     let mut items = Map.new
 
-    for value in values
-      items[value.clone] = ()
+    for value in move values
+      _ = items.insert value ()
 
     Self { items }
 
@@ -24,31 +24,48 @@ impl<T: Eq + Hash> Set<T>
 
   let iter &self = SetItems { items: &self.items, at: 0 }
 
-  let to_vector &self = self.map fun value -> value.clone
+  let to_vector &self : Vector<&T> = self.map fun value -> value
 
-  let union &self other =
-    let mut items = self.items.clone
+  let union &self (other: &Set<T>) : Set<&T> =
+    let mut items = Map.new
+
+    for value in self
+      _ = items.insert value ()
 
     for value in other
-      items[value.clone] = ()
+      _ = items.insert value ()
 
-    Self { items }
+    Set { items }
 
-  let intersection &self other =
+  let intersection &self (other: &Set<T>) : Set<&T> = self.lent_if other true
+  let difference &self (other: &Set<T>) : Set<&T> = self.lent_if other false
+
+  let lent_if &self (other: &Set<T>) (is_there: bool) : Set<&T> =
     let mut items = Map.new
 
     for value in self
-      if other.contains value then
-        items[value.clone] = ()
+      if other.contains value == is_there then
+        _ = items.insert value ()
 
-    Self { items }
+    Set { items }
 
-  let difference &self other =
+  // The compiler calls these for a Set that is given away.
+  let given self : Vector<T> = (move self.items).keys
+
+  let with_all self (values: Vector<T>) : Self =
+    let mut all = self
+
+    for value in move values
+      _ = all.insert value
+
+    all
+
+  let kept_if self (other: &Set<T>) (is_there: bool) : Self =
     let mut items = Map.new
 
-    for value in self
-      if !(other.contains value) then
-        items[value.clone] = ()
+    for (value, _) in move self.items
+      if other.contains value == is_there then
+        _ = items.insert value ()
 
     Self { items }
 

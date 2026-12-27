@@ -151,9 +151,15 @@ impl<K: Ord, V> SortedMap<K, V>
 
   let between &self (start: &K) (end: &K) : SortedPart<K, V> = SortedPart { items: self.starting start, end }
 
-  let keys &self : Vector<K> = self.map fun (key, _) -> key.clone
-  let values &self : Vector<V> = self.map fun (_, value) -> value.clone
-  let to_vector &self : Vector<(K, V)> = self.map fun (key, value) -> (key.clone, value.clone)
+  let keys &self : Vector<&K> = self.map fun (key, _) -> key
+  let values &self : Vector<&V> = self.map fun (_, value) -> value
+  let to_vector &self : Vector<(&K, &V)> = self.map fun entry -> entry
+
+  /// The compiler calls this for a map that is given away.
+  let given self : Vector<(K, V)> =
+    let mut all = Vector.with_capacity self.count
+    (move self.root).move_to (&mut all)
+    all
 
 impl<K, V> Iterator for SortedItems<K, V>
   type Item = (&K, &V)
@@ -190,6 +196,17 @@ impl<K, V> Node<K, V>
 
   let is_leaf &self = self.nodes.is_empty
   let entry &self (place: usize) : (&K, &V) = (&self.keys[place], &self.values[place])
+
+  /// Moves all entries to the end of a Vector.
+  let move_to self (all: &mut Vector<(K, V)>) =
+    let { keys, values, nodes } = move self
+    let mut nodes = (move nodes).reversed
+
+    for entry in (move keys).zip (move values)
+      if let Some node = nodes.pop then node.move_to &mut all
+      all.push entry
+
+    if let Some node = nodes.pop then node.move_to &mut all
 
   /// Moves the entry in the middle of the node at `place` up into this one,
   /// and what comes after it into a new node.

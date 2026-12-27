@@ -570,7 +570,8 @@ impl<'a> Lowerer<'a> {
             self.chain_of = copied_from(x).map(|name| (shown(name), in_place));
         }
 
-        let stmt = self.for_body(par, pat, &elem, iter, body);
+        let mut stmt = self.for_body(par, pat, &elem, iter, body);
+        self.list_copies(&mut stmt);
         out.push(with_kept(kept, stmt, &span));
     }
     /// If all that a loop over `text.lines` does is behind `if line.contains word`, it needs only

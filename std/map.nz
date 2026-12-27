@@ -1,11 +1,11 @@
 //! Methods on `Map` that need nothing but its other methods.
 
 impl<K: Eq + Hash> Map<K, V>
-  let to_vector &self =
+  let to_vector &self : Vector<(&K, &V)> =
     let mut pairs = []
 
     for (key, value) in self
-      pairs.push (key.clone, value.clone)
+      pairs.push (key, value)
 
     pairs
 
@@ -13,15 +13,13 @@ impl<K: Eq + Hash> Map<K, V>
     self = Map.new
 
   let retain &mut self (test: &K -> &V -> bool) =
-    let mut kept = Map.new
+    let all = Intrinsics.replace (&mut self) Map.new
 
-    for (key, value) in self
+    for (key, value) in move all
       if test key value then
-        kept[key.clone] = value.clone
-
-    self = kept
+        _ = self.insert key value
 
 impl<K: Eq + Hash, V: Ord> Map<K, V>
   /// The `count` entries with the largest values, largest first. Entries
   /// with equal values keep their order.
-  let top &self (count: usize) = self.to_vector.top_by count (fun (_, value) -> value.clone)
+  let top &self (count: usize) : Vector<(&K, &V)> = self.to_vector.top_by count (fun (_, value) -> value)

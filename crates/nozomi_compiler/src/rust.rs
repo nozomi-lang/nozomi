@@ -2870,10 +2870,25 @@ impl{args} nz::Show for {name}{args} {{
                 self.expr(&xs[0]);
                 put!(self, ")");
             }
-            "map.keys" => self.method(&xs[0], ".iter().map(|e| e.0).collect::<Vector<_>>()"),
-            "map.keys_copied" => self.method(&xs[0], ".iter().map(|e| *e.0).collect::<Vector<_>>()"),
-            "map.values" => self.method(&xs[0], ".iter().map(|e| e.1).collect::<Vector<_>>()"),
-            "map.values_copied" => self.method(&xs[0], ".iter().map(|e| *e.1).collect::<Vector<_>>()"),
+            // What the `iter` of a SortedMap or a Set gives.
+            "steps.entries" if matches!(xs[0].kind, Kind::Std(..)) => self.expr(&xs[0]),
+            "steps.entries" => {
+                self.method(&xs[0], if matches!(xs[0].ty, Ty::Ref(_)) { ".iter()" } else { ".into_iter()" });
+
+                if let (Ty::Ref(map), Ty::Vector(entry)) = (&xs[0].ty, &e.ty) {
+                    let (Ty::Map(k, v), Ty::Tuple(seen)) = (&**map, &**entry) else { unreachable!("a Map") };
+                    let [key, value] = [(k, "e.0", 0), (v, "e.1", 1)].map(|(own, part, i)| {
+                        if seen[i] == **own {
+                            format!("*{part}")
+                        } else {
+                            part.into()
+                        }
+                    });
+                    put!(self, ".map(|e| ({key}, {value}))");
+                }
+            }
+            "steps.keys" => self.method(&xs[0], ".map(|e| e.0)"),
+            "steps.values" => self.method(&xs[0], ".map(|e| e.1)"),
             // They are read from the text, unless a change of it is in the way.
             "string.each_char" => {
                 let start = self.out.len();

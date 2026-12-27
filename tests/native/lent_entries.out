@@ -1,0 +1,22 @@
+["b", "a"] [Task { name: "b" }, Task { name: "a" }] [("b", Task { name: "b" }), ("a", Task { name: "a" })] [("b", Task { name: "b" })]
+["b", "a"] [("b", Task { name: "b" })]
+b b
+a a
+b
+a
+copy b
+copy a
+["b", "a"] [Task { name: "b" }, Task { name: "a" }] [("b", Task { name: "b" }), ("a", Task { name: "a" })] [("b", Task { name: "b" })]
+[Task { name: "b" }, Task { name: "a" }] [("b", Task { name: "b" })] ["b", "a"]
+["a", "b"] [Task { name: "a" }, Task { name: "b" }] [("a", Task { name: "a" }), ("b", Task { name: "b" })]
+a b ["a", "b"] [("a", Task { name: "a" }), ("b", Task { name: "b" })]
+[Task { name: "a" }, Task { name: "b" }]
+[Task { name: "x" }, Task { name: "y" }] [Task { name: "x" }, Task { name: "y" }, Task { name: "z" }]
+[Task { name: "y" }] [Task { name: "x" }]
+[Task { name: "x" }]
+[Task { name: "x" }]
+[Task { name: "x" }, Task { name: "y" }, Task { name: "z" }] [Task { name: "w" }]
+[Task { name: "p" }, Task { name: "q" }]
+["b"]
+3 true
+Some (List [Number 1.0, Number 2.0]) true

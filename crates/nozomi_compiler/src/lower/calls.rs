@@ -977,7 +977,7 @@ impl<'a> Lowerer<'a> {
     }
     /// A call of a method of a type in the library: `owner.name args`.
     #[allow(clippy::too_many_arguments)]
-    fn library_method(
+    pub(super) fn library_method(
         &mut self,
         owner: &str,
         name: &str,
@@ -1098,6 +1098,10 @@ impl<'a> Lowerer<'a> {
             }
         }
 
+        if self.lends_entries(&base, name, &args) {
+            return self.entries_method(recv, name, args, span);
+        }
+
         if let Ty::Named(n, _) = &base {
             if self.structs.contains_key(n) {
                 let field =
@@ -1148,14 +1152,7 @@ impl<'a> Lowerer<'a> {
                 return self.member(given, name, f, args, hint, site, want);
             }
 
-            // The count can ask the Vector for its length, so it comes first.
-            let (mut args, count, usize_) = (args, self.fresh("count"), Ty::Int("usize"));
-            let value = self.arg_as(&args[0].1, &usize_);
-            args[0].1 = Arg::Core(ex(Kind::Local(count.clone()), usize_.clone(), span));
-            let part = self.member(given, name, f, args, hint, site, want);
-            let first = Stmt::Let { pat: Pat::Bind(count, usize_, false), value, else_: None };
-            let of = part.ty.clone();
-            return ex(Kind::Block(vec![first], Some(bx(part))), of, span);
+            return self.count_first(args, span, |l, args| l.member(given, name, f, args, hint, site, want));
         }
 
         let def = self.method_of("Vector", name).filter(|d| !args.is_empty() || d.params.is_empty());
@@ -1213,6 +1210,23 @@ impl<'a> Lowerer<'a> {
         }
 
         self.std_method(recv, name, args, t, span)
+    }
+
+    /// The count of `tasks.top (tasks.len / 2)` can ask for the length of what is given
+    /// away, so it comes before that.
+    pub(super) fn count_first(
+        &mut self,
+        mut args: Args<'a>,
+        span: &Span,
+        call: impl FnOnce(&mut Self, Args<'a>) -> Expr,
+    ) -> Expr {
+        let (count, usize_) = (self.fresh("count"), Ty::Int("usize"));
+        let value = self.arg_as(&args[0].1, &usize_);
+        args[0].1 = Arg::Core(ex(Kind::Local(count.clone()), usize_.clone(), span));
+        let part = call(self, args);
+        let first = Stmt::Let { pat: Pat::Bind(count, usize_, false), value, else_: None };
+        let of = part.ty.clone();
+        ex(Kind::Block(vec![first], Some(bx(part))), of, span)
     }
 
     /// A function that ends in `tasks.sorted`, with `tasks` its own, gives the items away.

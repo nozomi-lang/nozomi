@@ -1,6 +1,9 @@
 /// A set of values. It keeps the order they were added in. In a map of sets,
 /// `_ = m[k].insert x` makes the set of a new key first. Two sets with the same values are
 /// equal, in any order.
+///
+/// Its methods copy no items. A Set that stays lends them; one that is given away, as in
+/// `(move names).to_vector`, gives the items themselves. `.map .clone` makes copies.
 struct Set<T> deriving Eq
 
 /// The values of a set, one after another.
@@ -8,7 +11,8 @@ struct SetItems<T>
 
 impl Set<T>
   val new : () -> Self
-  val from : &Vector<T> -> Self
+  /// It takes the items of the Vector. `names.to_set` lends them from a Vector that stays.
+  val from : Vector<T> -> Self
   val len : &self -> usize
   val is_empty : &self -> bool
   val contains : &self -> &T -> bool
@@ -18,11 +22,12 @@ impl Set<T>
   val remove : &mut self -> &T -> bool
   /// What a loop over the set uses: `for value in set`.
   val iter : &self -> SetItems<T>
-  val to_vector : &self -> Vector<T>
+  val to_vector : &self -> Vector<&T>
 
-  /// What is in either set.
-  val union : &self -> &Set<T> -> Self
+  /// What is in either set. `(move a).union (move b)` gives a set with the items
+  /// themselves.
+  val union : &self -> &Set<T> -> Set<&T>
   /// What is in both sets.
-  val intersection : &self -> &Set<T> -> Self
+  val intersection : &self -> &Set<T> -> Set<&T>
   /// What is in this set but not in the other.
-  val difference : &self -> &Set<T> -> Self
+  val difference : &self -> &Set<T> -> Set<&T>

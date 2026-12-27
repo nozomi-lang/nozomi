@@ -1,6 +1,9 @@
 /// A map that keeps its keys in order. It also finds the keys next to another
 /// one, and all between two others. `m[k] += 1`, `m[k] = v` and `m[k].push x`
 /// change an entry, as in a Map.
+///
+/// `keys`, `values` and `to_vector` copy nothing: a map that stays lends what is in it, and
+/// one that is given away, as in `(move ages).keys`, gives the keys and values themselves.
 struct SortedMap<K, V>
 
 /// The entries of a sorted map, one after another.
@@ -39,6 +42,6 @@ impl SortedMap<K, V>
   /// The entries from the first key on, up to but not with the second.
   val between : &self -> &K -> &K -> SortedPart<K, V>
 
-  val keys : &self -> Vector<K>
-  val values : &self -> Vector<V>
-  val to_vector : &self -> Vector<(K, V)>
+  val keys : &self -> Vector<&K>
+  val values : &self -> Vector<&V>
+  val to_vector : &self -> Vector<(&K, &V)>

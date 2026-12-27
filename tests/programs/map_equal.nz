@@ -32,7 +32,7 @@ let shop (names: &Vector<String>) : Shop =
   for name in names
     prices[name.clone] = name.len |> u32.truncate_from
     states[name.len |> u32.truncate_from] = [State.Open, State.Sent 1]
-  Shop { prices, names: Set.from names, states }
+  Shop { prices, names: Set.from names.clone, states }
 
 let main () =
   let empty = of []

@@ -14,7 +14,7 @@ let parse (text: &String) =
 impl Value
   let get &self name =
     match self with
-      | .Object fields -> fields.get name |> .map (fun value -> value.clone)
+      | .Object fields -> fields.get name
       | _ -> None
 
   let to_text &self =

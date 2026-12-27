@@ -81,7 +81,7 @@ let map_loops items =
   found
 
 let sets items =
-  let all = Set.from items
+  let all = items.to_set
   let mut few = Set.new
   _ = few.insert items[0].clone
   _ = few.remove items[1]
