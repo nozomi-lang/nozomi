@@ -159,7 +159,9 @@ impl<'a> Lowerer<'a> {
             return;
         }
 
-        let can_follow = is_written || called.is_some_and(is_bytes_of_name);
+        // `.name` is all of a function here: `tasks.map .name`.
+        let is_section = !is_written && matches!(place.kind, Kind::Field(..)) && root(place).is_some();
+        let can_follow = is_written || is_section || called.is_some_and(is_bytes_of_name);
         // A part is only copied to be kept, so the copy is what was meant.
         let applies = if is_part(place) || place.ty == Ty::Str { Applies::Machine } else { Applies::Maybe };
         err.fix = Fix::insert(applies, place.span.end, ".clone").filter(|_| can_follow);
@@ -167,7 +169,7 @@ impl<'a> Lowerer<'a> {
             "borrow it with `&` where a borrow is enough, or copy it with `.clone`"
         } else if lent_from.is_some() {
             "copy it with `.clone`, or take the value with `move` in the `match` or `for` that borrows it"
-        } else if is_written || called.is_some_and(is_call_written) {
+        } else if can_follow || called.is_some_and(is_call_written) {
             "copy it with `.clone`"
         } else {
             err.help = Some("copy it in a closure that names it, as in `fun x -> f x.clone`".into());
@@ -301,7 +303,16 @@ impl<'a> Lowerer<'a> {
             None => "this is a read-only borrow, so the value behind it can't be changed".into(),
         };
 
+        let made = root(borrow).and_then(|n| self.made.get(self.bound.get(n)?)).filter(|_| is_part).cloned();
         let e = self.error("not-mutable", &borrow.span, message);
+
+        if let (Some((span, fix)), Some(n)) = (made, name) {
+            e.notes.push((span, format!("`{n}` gets the borrows here")));
+            e.help = Some(format!("copy what `{n}` gets, with `.clone`"));
+            e.fix = Some(fix);
+            return;
+        }
+
         e.help = Some(if is_stored {
             "to change the value, store a `&mut` borrow of it instead, as in `[&mut a]`".into()
         } else {
@@ -424,11 +435,16 @@ impl<'a> Lowerer<'a> {
         }
 
         let label = format!("this is a `{}`", e.ty);
-        let (copy, fix) = self.copy_texts(&e);
+        let (mut copy, fix) = self.copy_borrowed(&e);
+
+        if self.is_result(&e.span) && Self::lends_of_caller(&e) {
+            copy += &format!(", or write that the function gives a `{}`", e.ty);
+        }
+
         let err =
             self.error("move-out-of-borrow", &e.span, "this holds borrowed values, but owned ones are needed here");
         err.label = Some(label);
-        err.help = Some(if fix.is_some() { copy } else { "copy them first, as in `.map (fun x -> x.clone)`".into() });
+        err.help = Some(copy);
         err.fix = fix;
         e
     }
@@ -449,9 +465,11 @@ impl<'a> Lowerer<'a> {
             }
 
             let message = format!("expected `{needed}`, found `{is}`");
-            let (copy, fix) = self.copy_texts(&e);
-            let fix = fix.filter(|_| !has_text_borrow(needed));
-            let copy = if fix.is_some() { &copy } else { "copy what is in it, as in `.map (fun x -> x.clone)`" };
+            let (copy, fix) = self.copy_borrowed(&e);
+            // Copies don't help where borrows are needed.
+            let is_plain = without_borrows(needed) == *needed;
+            let fix = fix.filter(|_| is_plain);
+            let copy = if is_plain { &copy } else { "take the borrows of all items, as in `.map (fun x -> x)`" };
             let help = format!("a `&` inside a type counts too: {copy}, or write the same type in both places");
             let err = self.error("type-mismatch", &e.span, message);
             (err.help, err.fix) = (Some(help), fix);

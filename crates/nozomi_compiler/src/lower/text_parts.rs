@@ -97,7 +97,7 @@ impl<'a> Lowerer<'a> {
             format!("{what} is {relation}, and texts of their own are needed here")
         };
 
-        let (copy, fix) = self.copy_texts(e);
+        let (copy, fix) = self.copy_borrowed(e);
         let help = if self.is_result(&e.span) {
             format!("{copy}, or write that the function gives a `{ty}`")
         } else {
@@ -109,8 +109,22 @@ impl<'a> Lowerer<'a> {
         true
     }
 
-    /// How to copy the texts that a value borrows.
-    pub(super) fn copy_texts(&self, e: &Expr) -> (String, Option<Fix>) {
+    /// How to copy what a value borrows.
+    pub(super) fn copy_borrowed(&mut self, e: &Expr) -> (String, Option<Fix>) {
+        if let Some((list, name)) = self.replaced(e).and_then(|list| Some((list, source_name(root(list)?)?))) {
+            let fix = Fix::replace(Applies::Machine, list.span.clone(), format!("(move {name})"));
+            return (format!("write `(move {name})`, which gives its items away, as `{name}` is replaced"), fix);
+        }
+
+        let mut lent = Vec::new();
+        lent_types(&e.ty, &mut lent);
+
+        if !lent.iter().all(|t| self.cloneable(t, &mut HashSet::new())) {
+            let help =
+                "these values can't be copied: keep the borrows, or give the values away, as `(move xs).take 2` does";
+            return (help.into(), None);
+        }
+
         if let Some(fix) = self.copy_in_fun(e) {
             return ("copy each one in the `fun`, with `.clone`".into(), Some(fix));
         }
@@ -121,8 +135,37 @@ impl<'a> Lowerer<'a> {
             return (format!("copy what it borrows with `{}`", copy.trim_start_matches(" |> ")), fix);
         }
 
-        let first = list_of_parts(e).and_then(|list| Fix::after(&list.span, " |> .map .clone"));
-        ("copy the texts first, as in `.map .clone`".into(), first)
+        if let Some(list) = list_of_parts(e) {
+            let first = Fix::after(&list.span, " |> .map .clone");
+            return ("copy the texts first, as in `.map .clone`".into(), first);
+        }
+
+        // Nothing after `group_by` can copy the items, so it gets copies.
+        match lent_items(e) {
+            Some((list, copy)) => {
+                let fix = Fix::after(&list.span, copy).filter(|_| is_all_written(list));
+                (format!("copy the items before this step, with `{}`", copy.trim_start_matches(" |> ")), fix)
+            }
+            None => ("copy them first, as in `.map .clone`".into(), None),
+        }
+    }
+
+    /// Are they the items of a list that is still there after the function?
+    pub(super) fn lends_of_caller(e: &Expr) -> bool {
+        let mut place = lent_list(e);
+
+        while let Some(Kind::Field(of, _) | Kind::Index(of, _)) = place.map(|p| &p.kind) {
+            place = Some(of);
+        }
+
+        matches!(place.map(|p| &p.kind), Some(Kind::Deref(_)))
+    }
+
+    /// The `names` in `names = names.sorted`, a list that is gone after it.
+    fn replaced<'e>(&self, e: &'e Expr) -> Option<&'e Expr> {
+        let list = lent_list(e)?;
+        let is_same = matches!(&list.kind, Kind::Local(n) if self.assigned.as_ref() == Some(n));
+        (is_same && matches!(list.ty, Ty::Vector(_))).then_some(list)
     }
 
     /// `["a "].map .trim`: the list is gone after it, so each text is copied before that.
@@ -171,18 +214,20 @@ impl<'a> Lowerer<'a> {
         err.fix = Some(fix);
         true
     }
-    /// Remembers how the parts that a variable gets could be copied.
+    /// Remembers how the parts or the items that a variable gets could be copied.
     pub(super) fn note_made(&mut self, pat: &ast::Pat, value: &Expr) {
         let copy = if value.ty == Ty::Str.by_ref() { Some(copy_of_one(value).into()) } else { copier(&value.ty) };
 
-        if let (PatKind::Bind { .. }, Some(copy), Some(_)) = (&pat.kind, copy, self.whole_of(value)) {
+        let is_lent = self.whole_of(value).is_some() || is_lent(value);
+
+        if let (PatKind::Bind { .. }, Some(copy), true) = (&pat.kind, copy, is_lent) {
             if let Some(fix) = Fix::after(&value.span, &copy) {
                 self.made.insert(pat.span.start, (value.span.clone(), fix));
             }
         }
     }
 
-    fn is_result(&self, span: &Span) -> bool {
+    pub(super) fn is_result(&self, span: &Span) -> bool {
         self.results.contains(span)
     }
     pub(super) fn reason(&self, place: &Span) -> Option<(Span, String)> {
@@ -224,10 +269,10 @@ fn copy_of_one(e: &Expr) -> &'static str {
     }
 }
 
-/// What copies the texts in a value of this type, written after it.
+/// What copies the borrowed values in a value of this type, written after it.
 pub(crate) fn copier(t: &Ty) -> Option<String> {
     match t.strip() {
-        Ty::Vector(item) | Ty::Option(item) if has_text_borrow(item) => {
+        Ty::Vector(item) | Ty::Option(item) if has_borrow_in(item) => {
             Some(format!(" |> .map {}", copying_fun(item, &mut ('a'..='z'))?))
         }
         _ => None,
@@ -235,7 +280,7 @@ pub(crate) fn copier(t: &Ty) -> Option<String> {
 }
 /// `.clone`, or `fun (a, b) -> (a.clone, b)`.
 fn copying_fun(t: &Ty, names: &mut impl Iterator<Item = char>) -> Option<String> {
-    if *t == Ty::Str.by_ref() {
+    if is_one_borrow(t) {
         return Some(".clone".into());
     }
 
@@ -253,12 +298,12 @@ fn copied(t: &Ty, names: &mut impl Iterator<Item = char>) -> Option<(String, Str
     let name = names.next()?;
 
     let value = match t {
-        Ty::Vector(item) | Ty::Option(item) if has_text_borrow(item) => {
+        Ty::Vector(item) | Ty::Option(item) if has_borrow_in(item) => {
             let fun = copying_fun(item, names)?;
             let is_long = fun.starts_with("fun");
             format!("{name}.map {}", if is_long { format!("({fun})") } else { fun })
         }
-        _ if *t != Ty::Str.by_ref() && has_text_borrow(t) => return None,
+        _ if !is_one_borrow(t) && has_borrow_in(t) => return None,
         Ty::Bool | Ty::Char | Ty::Int(_) | Ty::Float(_) => name.to_string(),
         _ => format!("{name}.clone"),
     };
@@ -275,6 +320,39 @@ fn list_of_parts(e: &Expr) -> Option<&Expr> {
         _ => None,
     }
 }
+/// What a method such as `tasks.group_by .hours` gets items from that are lent, and what
+/// copies them, written after it.
+fn lent_items(e: &Expr) -> Option<(&Expr, &'static str)> {
+    let (Kind::Call(_, xs) | Kind::Std(_, xs)) = &e.kind else { return None };
+    let from = xs.first()?;
+
+    match &from.kind {
+        Kind::Std("items.collect", _) => lent_items(from),
+        Kind::Std("items.borrowed", _) => Some((lent_list(from)?, ".clone")),
+        Kind::Std(name, _) if name.starts_with("steps.") => lent_list(from).map(|_| (from, " |> .map .clone")),
+        _ => None,
+    }
+}
+/// The list that a chain starts with, if that only lends its items.
+fn lent_list(e: &Expr) -> Option<&Expr> {
+    match &e.kind {
+        Kind::Std("items.borrowed" | "steps.chunks_of" | "steps.windows_of", xs) => match &xs[0].kind {
+            Kind::Ref(list) => Some(list),
+            _ => Some(&xs[0]),
+        },
+        Kind::Call(_, xs) | Kind::Std(_, xs) => lent_list(xs.first()?),
+        _ => None,
+    }
+}
+/// Does it give items, or parts, of a list that stays?
+fn is_lent(e: &Expr) -> bool {
+    match &e.kind {
+        Kind::Std("items.collect" | "items.borrowed" | "steps.chunks_of" | "steps.windows_of", _) => {
+            lent_list(e).is_some()
+        }
+        _ => lent_items(e).is_some(),
+    }
+}
 /// Does this step give the items of a list that is gone after it?
 fn takes_items(list: &Expr) -> bool {
     match &list.kind {
@@ -284,6 +362,25 @@ fn takes_items(list: &Expr) -> bool {
     }
 }
 
+/// A `&T`, with nothing else that is borrowed in the `T`.
+fn is_one_borrow(t: &Ty) -> bool {
+    matches!(t, Ty::Ref(t) if !has_borrow_in(t))
+}
+fn has_borrow_in(t: &Ty) -> bool {
+    let mut lent = Vec::new();
+    lent_types(t, &mut lent);
+    !lent.is_empty()
+}
+/// The `T` of each `&T` in a type.
+fn lent_types(t: &Ty, out: &mut Vec<Ty>) {
+    match t {
+        Ty::Ref(t) | Ty::RefMut(t) => out.push((**t).clone()),
+        Ty::Vector(t) | Ty::Option(t) => lent_types(t, out),
+        Ty::Tuple(ts) | Ty::Named(_, ts) => ts.iter().for_each(|t| lent_types(t, out)),
+        Ty::Map(a, b) | Ty::Result(a, b) => [a, b].into_iter().for_each(|t| lent_types(t, out)),
+        _ => {}
+    }
+}
 pub(crate) fn has_text_borrow(t: &Ty) -> bool {
     match t {
         Ty::Ref(t) if **t == Ty::Str => true,

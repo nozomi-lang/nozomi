@@ -39,6 +39,25 @@ let main () =
   print "#{(read text).name} #{shorten text} #{texts.len}"
 ```
 
+The methods of a list lend its items as well: `tasks.sorted` is a `Vector<&Task>`. Copy
+them with `.map .clone` to keep them, or give them away with `move` if nothing uses the list
+after that:
+
+```nozomi
+struct Task
+  name: String
+  hours: u32
+
+struct Plan
+  tasks: Vector<Task>
+
+let main () =
+  let tasks = [Task { name: "sew", hours: 3 }, Task { name: "cook", hours: 1 }]
+  let two = Plan { tasks: tasks.take 2 |> .map .clone }
+  let long = Plan { tasks: (move tasks).filter (fun t -> t.hours > 2) }
+  print "#{two.tasks.len} #{long.tasks[0].name}"
+```
+
 Where a borrow is enough, `&names[0]` copies nothing. To take the items instead of
 copying them, loop with `for name in move names`.
 

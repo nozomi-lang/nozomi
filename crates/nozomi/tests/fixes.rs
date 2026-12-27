@@ -514,6 +514,65 @@ fn what_has_parts_of_a_text_in_it_is_copied_as_a_whole() {
     );
 }
 
+/// What keeps lent items gets copies, and what is replaced gives its own away.
+#[test]
+fn lent_items_that_are_kept_are_copied() {
+    let text = "\
+struct Task deriving Eq, Ord, Hash
+  name: String
+  hours: u32
+
+struct Plan
+  tasks: Vector<Task>
+  grid: Vector<Vector<u32>>
+
+let read (tasks: &Vector<Task>) = tasks.len
+
+let longest (tasks: &Vector<Task>) = tasks.top_by 2 .hours
+
+let main () =
+  let tasks = [Task { name: \"a\", hours: 1 }, Task { name: \"b\", hours: 2 }]
+  let cells: Vector<u32> = [1, 2, 3, 4]
+  let plan = Plan { tasks: tasks.filter (fun t -> t.hours > 1), grid: cells.windows 2 }
+  let best: Task? = tasks.max_by .hours
+  let groups: Map<u32, Vector<Task>> = tasks.group_by .hours
+  let counts: Map<Task, usize> = tasks.skip 1 |> .tally
+  let numbered: Vector<(usize, Task)> = tasks.enumerate
+  let names = tasks.sorted |> .map .name
+  let mut rows = cells.chunks 2
+  rows[0][1] = 5
+  let mut all = [\"b\", \"a\"]
+  all = all.sorted
+  print \"#{read tasks.sorted} #{(longest &tasks).len} #{plan.tasks.len} #{plan.grid.len}\"
+  print \"#{best.is_some} #{groups.len} #{counts.len} #{numbered.len} #{names:?} #{rows:?} #{all:?}\"
+";
+    let path = file("lent_items", text);
+    let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{err}");
+    let mut fixed = text.to_string();
+
+    for (old, new) in [
+        ("top_by 2 .hours", "top_by 2 .hours |> .map .clone"),
+        ("t.hours > 1), grid", "t.hours > 1) |> .map .clone, grid"),
+        ("cells.windows 2", "cells.windows 2 |> .map .clone"),
+        ("max_by .hours", "max_by .hours |> .map .clone"),
+        ("tasks.group_by", "tasks.clone.group_by"),
+        ("tasks.skip 1", "tasks.skip 1 |> .map .clone"),
+        ("tasks.enumerate", "tasks.enumerate |> .map fun (a, b) -> (a, b.clone)"),
+        (".map .name\n", ".map .name.clone\n"),
+        ("cells.chunks 2", "cells.chunks 2 |> .map .clone"),
+        ("all.sorted", "(move all).sorted"),
+        ("read tasks.sorted", "read (tasks.sorted |> .map .clone)"),
+    ] {
+        fixed = fixed.replace(old, new);
+    }
+
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), fixed);
+    let (is_good, out, err) = nozomi(&["run", path.to_str().unwrap()]);
+    assert!(is_good, "{err}");
+    assert_eq!(out, "2 2 1 3\ntrue 2 1 2 [\"a\", \"b\"] [[1, 5], [3, 4]] [\"a\", \"b\"]\n");
+}
+
 /// `lines` has parts, so it can't get a list of texts later.
 #[test]
 fn a_variable_with_parts_gets_copies_from_the_start() {

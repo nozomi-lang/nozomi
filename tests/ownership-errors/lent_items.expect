@@ -1,0 +1,12 @@
+15: error[move-out-of-borrow]: this holds borrowed values, but owned ones are needed here
+16: error[move-out-of-borrow]: this holds borrowed values, but owned ones are needed here
+16: error[move-out-of-borrow]: this holds borrowed values, but owned ones are needed here
+17: error[move-out-of-borrow]: this holds borrowed values, but owned ones are needed here
+18: error[move-out-of-borrow]: this holds borrowed values, but owned ones are needed here
+19: error[move-out-of-borrow]: this holds borrowed values, but owned ones are needed here
+20: error[type-mismatch]: expected `Vector<Task>`, found `Vector<&Task>`
+21: error[move-out-of-borrow]: this value is borrowed here, so it can't be moved
+22: error[move-out-of-borrow]: this holds borrowed values, but owned ones are needed here
+24: error[not-mutable]: `rows` holds a read-only borrow here, so the value behind it can't be changed
+26: error[move-out-of-borrow]: this holds borrowed values, but owned ones are needed here
+28: error[move-out-of-borrow]: this holds borrowed values, but owned ones are needed here

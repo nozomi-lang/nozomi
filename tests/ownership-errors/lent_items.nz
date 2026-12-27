@@ -1,0 +1,31 @@
+/// The methods of a Vector lend its items. What keeps them needs copies, or has to say `&`.
+struct Task deriving Clone, Debug, Eq, Ord, Hash
+  name: String
+  hours: u32
+
+struct Plan deriving Debug
+  tasks: Vector<Task>
+  grid: Vector<Vector<u32>>
+
+let read (tasks: &Vector<Task>) = tasks.len
+
+let main () =
+  let tasks = [Task { name: "a", hours: 1 }, Task { name: "b", hours: 2 }]
+  let cells: Vector<u32> = [1, 2, 3, 4]
+  let first: Vector<Task> = tasks.sorted
+  let plan = Plan { tasks: tasks.filter (fun t -> t.hours > 1), grid: cells.chunks 2 }
+  let best: Task? = tasks.max_by .hours
+  let groups: Map<u32, Vector<Task>> = tasks.group_by .hours
+  let (long, short): (Vector<Task>, Vector<Task>) = tasks.partition fun t -> t.hours > 1
+  print (read tasks.sorted)
+  let names = tasks.sorted |> .map .name
+  let numbered: Vector<(usize, Task)> = tasks.enumerate
+  let mut rows = cells.chunks 2
+  rows[0][1] = 5
+  let mut all = ["b", "a"]
+  all = all.sorted
+  let mut few = ["b", "a"]
+  few = few.take 1
+  let counts = tasks.tally
+  drop tasks
+  print "#{first:?} #{plan:?} #{best:?} #{groups:?} #{long:?} #{short:?} #{names:?} #{numbered:?} #{rows:?} #{all:?} #{few:?} #{counts:?}"
