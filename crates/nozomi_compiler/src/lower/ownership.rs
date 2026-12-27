@@ -186,7 +186,9 @@ impl<'a> Lowerer<'a> {
         }
 
         let can_follow = is_written || called.is_some_and(is_bytes_of_name);
-        err.fix = Fix::insert(Applies::Maybe, place.span.end, ".clone").filter(|_| can_follow);
+        // A part is only copied to be kept, so the copy is what was meant.
+        let applies = if is_part(place) { Applies::Machine } else { Applies::Maybe };
+        err.fix = Fix::insert(applies, place.span.end, ".clone").filter(|_| can_follow);
         let help = if in_vector {
             "borrow it with `&` where a borrow is enough, or copy it with `.clone`"
         } else if lent_from.is_some() {
@@ -269,7 +271,7 @@ impl<'a> Lowerer<'a> {
                 e.fix = bound.and_then(|at| Fix::insert(Applies::Machine, at, "mut "));
             }
             Kind::Field(b, ..) | Kind::Index(b, _) => self.need_mut(b),
-            _ if is_part(place) || matches!(&place.kind, Kind::Deref(b) if is_lent_part(b)) => {
+            _ if is_part(place) => {
                 let e = self.error("not-mutable", &place.span, "a part of a Vector can only be read");
                 e.help = Some("change the items one by one, as in `for i in 2..5` with `xs[i] = …`".into());
             }
@@ -371,10 +373,6 @@ impl<'a> Lowerer<'a> {
 
         if matches!(ty, Ty::RefMut(_)) {
             return self.take(deref(e));
-        }
-
-        if matches!(&ty, Ty::Vector(t) if is_part(&e) && self.is_copy(t)) {
-            return copied(e);
         }
 
         self.need_own(&e);

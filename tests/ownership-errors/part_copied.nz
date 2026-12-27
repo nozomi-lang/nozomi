@@ -1,0 +1,13 @@
+/// What is in a part belongs to the Vector, so a Vector of its own is a copy.
+let half (xs: &Vector<u32>) : Vector<u32> = xs[..1]
+
+struct Row
+  cells: Vector<u32>
+
+let main () =
+  let xs: Vector<u32> = [1, 2, 3, 4]
+  let part = xs[0..2]
+  let mut own = [0]
+  own = xs[1..]
+  let row = Row { cells: xs[1..2] }
+  print "#{part:?} #{own:?} #{row.cells:?} #{half xs:?}"

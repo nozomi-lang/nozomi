@@ -1966,17 +1966,7 @@ impl{args} nz::Show for {name}{args} {{
                 let is_inside_itself = self.leads_to(f, self.current);
                 put!(self, "{}", if is_inside_itself { "nz::fut(" } else { "" });
 
-                if is_early(xs) && xs.iter().any(is_lent_part) {
-                    // The future outlives the block with the arguments, so it takes them along.
-                    let names = self.early(Some(&xs[0]), &xs[1..]);
-                    let first = self.fresh("a");
-                    put!(self, "let {first} = ");
-                    self.expr(&xs[0]);
-                    put!(self, "; async move {{ {f}({first}, {names}).await }} }}");
-                } else {
-                    self.call(f, xs, None);
-                }
-
+                self.call(f, xs, None);
                 put!(self, "{}", if is_inside_itself { ")" } else { "" });
             }
             Kind::Std(name, xs) => {
@@ -2852,14 +2842,6 @@ impl{args} nz::Show for {name}{args} {{
                 self.call(&format!("nz::{}", n.replace('.', "_")), xs, None);
                 self.lent.push((start..self.out.len(), e.span.clone()));
             }
-            "vector.header" | "vector.lent_header" => {
-                let Kind::Local(name) = &xs[0].kind else { unreachable!("a header has a name") };
-                put!(self, "{name}");
-            }
-            "vector.lent" | "vector.lent_from" => {
-                let part = n.replace("lent", "part").replace('.', "_");
-                self.call(&format!("nz::{part}"), xs, Some(&e.span));
-            }
             "clone" if is_wide(&xs[0].ty) => self.method(&xs[0], ".own()"),
             "cmp" | "hash" if is_wide(&xs[0].ty) => {
                 put!(self, "nz::{n}(");
@@ -2947,8 +2929,6 @@ impl{args} nz::Show for {name}{args} {{
                         | "string.part"
                         | "vector.part"
                         | "vector.part_from"
-                        | "vector.lent"
-                        | "vector.lent_from"
                         | "vector.append"
                         | "vector.grow"
                         | "lanes.load"

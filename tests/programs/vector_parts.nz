@@ -26,7 +26,7 @@ let main () =
   print "#{xs[1..].sum} #{xs[1..4].len} #{xs[4..].max:?} #{xs[1..4][1]} #{xs[1..][..2]:?} #{xs[..2] == [1, 2]}"
   for x in xs[4..]
     print x
-  let mut own = xs[1..3]
+  let mut own = xs[1..3].clone
   own.push 9
   print "#{own:?} #{xs.len}"
 

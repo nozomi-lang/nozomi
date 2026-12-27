@@ -537,10 +537,6 @@ pub fn is_called_once(std: &str) -> bool {
 pub fn is_part(e: &Expr) -> bool {
     matches!(e.kind, Kind::Std("string.part" | "vector.part" | "vector.part_from", _))
 }
-/// A borrow of one whose items can be borrowed for longer.
-pub fn is_lent_part(e: &Expr) -> bool {
-    matches!(e.kind, Kind::Std("vector.lent" | "vector.lent_from", _))
-}
 
 #[derive(Debug, Clone)]
 pub struct Expr {

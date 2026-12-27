@@ -41,7 +41,7 @@ let main () =
         chars = changed
       | _ ->
         if chars.len > 80 then
-          chars = chars[0..30]
+          chars = chars[0..30].clone
           text = text_of chars
     if text.chars != chars then print "step #{step}: #{text:?} #{chars:?}"
     if text != text_of chars then print "step #{step}: not equal"

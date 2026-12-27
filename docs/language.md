@@ -364,8 +364,9 @@ differences:
   them, or to change the text meanwhile, copy them: `text.bytes.clone`.
 - `xs[i]` stops the program when `i` doesn't exist; `xs.get i` gives an Option.
 - `xs[2..5]` is a place inside `xs`: `sum xs[2..5]` and `let part = &xs[2..5]` copy
-  nothing. A part can only be read, and needs a name to be kept in something. A future
-  can keep one without: `futures.push (total xs[2..5])`.
+  nothing. `parts.push &xs[2..5]` keeps a part, also without a name. A part can only be
+  read, and `xs` can't change while one is in use. A Vector of its own is
+  `xs[2..5].clone`: `let part = xs[2..5]` is an error, like `let name = names[0]`.
 - The steps of a chain are lazy: in `xs.map f |> .filter g |> .first`, each item goes
   through all steps before the next one starts, and no Vector is made in between, also
   not in `ys.extend (xs.map f)`. When the answer is known, no more items are asked for.

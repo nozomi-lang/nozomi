@@ -374,6 +374,30 @@ fn bytes_that_a_program_keeps_need_a_copy() {
     assert!(!is_good && out.contains("\"new\":\".clone\""), "{err}{out}");
 }
 
+/// Nothing is copied without a `.clone`, and `nozomi fix` writes it where a part is kept.
+#[test]
+fn a_part_of_a_vector_that_is_kept_gets_a_clone() {
+    let text = "\
+struct Row
+  cells: Vector<u32>
+
+let half (xs: &Vector<u32>) : Vector<u32> = xs[..xs.len / 2]
+
+let main () =
+  let xs: Vector<u32> = [1, 2, 3, 4]
+  let mut part = xs[1..]
+  part.push 5
+  let row = Row { cells: xs[2..] }
+  print \"#{part:?} #{row.cells:?} #{half xs:?}\"
+";
+    let path = file("parts", text);
+    let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{err}");
+    let fixed = std::fs::read_to_string(&path).unwrap();
+    let copied = text.replace("/ 2]", "/ 2].clone").replace("[1..]", "[1..].clone").replace("[2..]", "[2..].clone");
+    assert_eq!(fixed, copied);
+}
+
 /// Where a place can get another value, the help says how to take the old one.
 #[test]
 fn a_value_behind_a_mut_borrow_can_be_replaced() {

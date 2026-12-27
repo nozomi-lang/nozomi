@@ -1,0 +1,4 @@
+2: error[move-out-of-borrow]: this would move a part out of `xs`
+9: error[move-out-of-borrow]: this would move a part out of `xs`
+11: error[move-out-of-borrow]: this would move a part out of `xs`
+12: error[move-out-of-borrow]: this would move a part out of `xs`

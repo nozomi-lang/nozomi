@@ -47,7 +47,6 @@ use futures::number;
 pub(crate) use generic::trait_name;
 pub use listed::{Listed, ListedAs};
 use nozomi_syntax::parser::{is_made_up, SELECT};
-use parts::copied;
 use patterns::{alternatives, is_looked_at};
 use rust_calls::{has_brackets, is_rust, lent_items, starts_in_rust};
 use std::collections::{HashMap, HashSet};
@@ -444,7 +443,7 @@ fn root(e: &Expr) -> Option<&str> {
     match &e.kind {
         Kind::Local(n) => Some(n),
         Kind::Field(b, ..) | Kind::Index(b, _) | Kind::Deref(b) | Kind::Ref(b) | Kind::RefMut(b) => root(b),
-        Kind::Std(_, xs) if is_part(e) || is_lent_part(e) => root(&xs[0]),
+        Kind::Std(_, xs) if is_part(e) => root(&xs[0]),
         _ => None,
     }
 }

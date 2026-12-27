@@ -1,0 +1,31 @@
+let pairs (xs: &Vector<u32>) : Vector<&Vector<u32>> =
+  let mut parts: Vector<&Vector<u32>> = []
+  for i in 0..xs.len / 2
+    parts.push xs[i * 2..i * 2 + 2]
+  parts
+
+struct Halves
+  left: &Vector<u32>
+  right: &Vector<u32>
+
+let halve (xs: &Vector<u32>) : Halves =
+  let middle = xs.len / 2
+  Halves { left: &xs[..middle], right: &xs[middle..] }
+
+let main () =
+  let xs: Vector<u32> = [1, 2, 3, 4, 5, 6]
+  let parts = pairs xs
+  print "#{parts:?} #{parts.len} #{parts.map .sum:?}"
+  let halves = halve xs
+  print "#{halves.left:?} #{halves.right:?}"
+  let both = [&xs[..1], &xs[5..]]
+  let maybe = if xs.len > 3 then Some &xs[3..] else None
+  let mut names: Map<&Vector<u32>, u32> = Map.new
+  names[&xs[1..3]] = 1
+  print "#{both:?} #{maybe:?} #{names:?}"
+
+  let mut long: Vector<&Vector<u32>> = []
+  for start in 0..xs.len
+    let end = (start + 3).min xs.len
+    if xs[start..end].sum > 10 then long.push xs[start..end]
+  print "#{long:?}"

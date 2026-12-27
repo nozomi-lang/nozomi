@@ -878,6 +878,8 @@ impl Builder<'_> {
                 value
             }
             Kind::Ref(p) if matches!(p.kind, Kind::Str(_)) => Some(self.held(vec![], span)),
+            // It is a borrow of what the part is in, and needs nothing that ends here.
+            Kind::Ref(p) if is_part(p) => self.value(p),
             Kind::Ref(p) => Some(self.borrow(p, false, lasts, span)),
             Kind::RefMut(p) => Some(self.borrow(p, true, lasts, span)),
             Kind::Arith(_, a, b, _) | Kind::Compare(_, a, b) | Kind::Range(a, b, _) => {
@@ -1568,7 +1570,7 @@ impl Builder<'_> {
         self.scope_as(Scope { locals: Vec::new(), is_statement, is_std: !is_step }, |b| {
             let first = b.nodes.len();
             let values = b.arguments(name, xs);
-            let is_of_part = |x: &Expr| is_lent_part(x) || matches!(&x.kind, Kind::Ref(p) if is_part(p));
+            let is_of_part = |x: &Expr| matches!(&x.kind, Kind::Ref(p) if is_part(p));
 
             if name == "clone" && !is_of_part(&xs[0]) {
                 let borrow = b.nodes[first..].iter_mut().rfind(|n| matches!(n.act, Act::Borrow { .. }));
@@ -1608,7 +1610,7 @@ impl Builder<'_> {
                 return None;
             }
 
-            let lends = is_part(e) || is_lent_part(e) || matches!(name, "map.keys" | "map.values" | "option.lent");
+            let lends = is_part(e) || matches!(name, "map.keys" | "map.values" | "option.lent");
             // `unwrap_or` can give back its default as it is.
             let is_same = |x: &Expr| lends || x.ty == e.ty;
             let from = given.iter().map(|(x, v)| if is_same(x) { From::Same(*v) } else { inside(x, *v) });

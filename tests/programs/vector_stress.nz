@@ -35,7 +35,7 @@ let main () =
       | _ ->
         if words.len > 60 then
           words = words.take 20 |> .map (fun w -> w.clone)
-          numbers = numbers[0..20]
+          numbers = numbers[0..20].clone
     sum = (sum *% 31) +% u64.from words.len
     for (i, word) in words.enumerate
       sum = (sum *% 31) +% u64.from (word.len + i)

@@ -807,7 +807,7 @@ impl<'a> Lowerer<'a> {
             return (ex(Kind::Std("items.owned", vec![recv]), vector(t.clone()), &span), t.clone());
         }
 
-        let r = self.borrow_items(recv);
+        let r = self.borrow(recv);
 
         if self.is_copy(t) {
             (ex(Kind::Std("items.copied", vec![r]), vector(t.clone()), &span), t.clone())

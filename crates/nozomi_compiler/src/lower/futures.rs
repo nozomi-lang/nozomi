@@ -128,13 +128,10 @@ impl<'a> Lowerer<'a> {
         };
 
         e.parts(&mut |x| self.settle_futures(x, is_for_await));
-        let Ty::Future(result) = &e.ty else { return };
 
-        if !is_awaited {
+        if !is_awaited && matches!(e.ty, Ty::Future(_)) {
             let future = std::mem::replace(e, unit(&(0..0)));
             *e = self.kept(future, None);
-        } else if let Kind::Call(_, xs) = &mut e.kind {
-            self.lend_parts(xs, result);
         }
     }
 
@@ -169,7 +166,6 @@ impl<'a> Lowerer<'a> {
                 x
             }
             Kind::Call(_, xs) if taken.contains(&true) => {
-                let lasts = matches!(&x.ty, Ty::Future(t) if self.holds(t));
                 let mut values = Vec::new();
 
                 for (x, is_taken) in xs.iter_mut().zip(taken) {
@@ -187,9 +183,7 @@ impl<'a> Lowerer<'a> {
                     let of = value.ty.clone();
                     let local = ex(Kind::Local(name.clone()), of.clone(), &at);
                     *x = match *value {
-                        value if is_part(&value) => {
-                            self.keep_part(value, (name, local), made_after, lasts, &mut values)
-                        }
+                        value if is_part(&value) => self.keep_part(value, (name, local), &mut values),
                         value => {
                             let value = if is_place(&value) { ex(Kind::Move(bx(value)), of, &at) } else { value };
                             values.push((name, value));
@@ -205,24 +199,9 @@ impl<'a> Lowerer<'a> {
         }
     }
 
-    /// The header of a part, which a future takes along. If the future also takes the Vector,
-    /// that is what it has the part of.
-    fn keep_part(
-        &mut self,
-        part: Expr,
-        (name, local): (String, Expr),
-        made_after: Option<usize>,
-        lasts: bool,
-        values: &mut Vec<(String, Expr)>,
-    ) -> Expr {
+    /// A part of a Vector that a future takes along, which then has the part of its own.
+    fn keep_part(&mut self, part: Expr, (name, local): (String, Expr), values: &mut Vec<(String, Expr)>) -> Expr {
         let (at, of) = (part.span.clone(), part.ty.clone());
-
-        if !is_part_of_taken(&part, made_after) {
-            values.push((name, part));
-            let how = if lasts { "vector.lent_header" } else { "vector.header" };
-            return ex(Kind::Std(how, vec![local]), of.by_ref(), &at);
-        }
-
         let Kind::Std(how, mut xs) = part.kind else { unreachable!("a part") };
         let (places, vector) = (xs.remove(1), xs.remove(0));
         let Kind::Ref(vector) = vector.kind else { unreachable!("checked by `is_part_of_taken`") };
@@ -250,10 +229,10 @@ impl<'a> Lowerer<'a> {
         match &value.kind {
             Kind::Str(_) => false,
             _ if matches!(value.ty, Ty::Fn(..)) => false,
-            _ if is_part(value) && !is_part_of_taken(value, made_after) => !self.stays(xs, i, result),
             _ if self.holds(result) => false,
+            _ if is_part(value) => is_part_of_taken(value, made_after),
             Kind::Local(name) => made_after.is_some_and(|n| number(name) > n),
-            _ => is_part(value) || !is_place(value),
+            _ => !is_place(value),
         }
     }
 }
