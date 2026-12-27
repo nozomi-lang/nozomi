@@ -470,7 +470,8 @@ impl<'a> Lowerer<'a> {
 
         if let (PatKind::Bind { .. } | PatKind::Wild, false) = (&pat.kind, par || in_place) {
             if let Some(parts) = Self::parts_of_text(&x) {
-                let stmt = self.for_body(par, pat, &Ty::Str.by_ref(), Iter::Parts(parts), body);
+                let mut stmt = self.for_body(par, pat, &Ty::Str.by_ref(), Iter::Parts(parts), body);
+                self.only_lines_with(&mut stmt);
                 return out.push(stmt);
             }
         }
@@ -552,6 +553,50 @@ impl<'a> Lowerer<'a> {
 
         let stmt = self.for_body(par, pat, &elem, iter, body);
         out.push(stmt);
+    }
+    /// If all that a loop over `text.lines` does is behind `if line.contains word`, it needs only
+    /// the lines with the word. To look for it in the whole text is faster than in each line.
+    fn only_lines_with(&self, stmt: &mut Stmt) {
+        let Stmt::For { pat: Pat::Bind(line, ..), iter: Iter::Parts(lines), body, .. } = stmt else { return };
+        let Kind::Std(each @ "string.each_line", from) = &mut lines.kind else { return };
+
+        let inside = match &body.kind {
+            Kind::Block(stmts, Some(x)) if stmts.is_empty() => x,
+            Kind::Block(stmts, None) => match &stmts[..] {
+                [Stmt::Expr(x)] => x,
+                _ => return,
+            },
+            _ => body,
+        };
+        let Kind::If(test, then, None) = &inside.kind else { return };
+        let (first, rest) = match &test.kind {
+            Kind::And(first, rest) => (first, Some(rest)),
+            _ => (test, None),
+        };
+        let Kind::Call(name, given) = &first.kind else { return };
+        let (true, [of, word]) = (name == "string_contains", &given[..]) else { return };
+
+        // The word has to stay the same for the whole loop.
+        let stays = match borrowed_name(word) {
+            Some(name) => {
+                let is_lent = |var: &Var| !var.mutable && matches!(var.ty, Ty::Ref(_));
+                name != line && self.cx.vars.get(name).is_some_and(is_lent)
+            }
+            None => matches!(&word.kind, Kind::Ref(x) if matches!(x.kind, Kind::Str(_))),
+        };
+
+        if !stays || borrowed_name(of) != Some(line) {
+            return;
+        }
+
+        *each = "string.each_line_with";
+        from.push(word.clone());
+
+        let inside = match rest {
+            Some(rest) => ex(Kind::If(rest.clone(), then.clone(), None), Ty::Unit, &inside.span),
+            None => (**then).clone(),
+        };
+        *body = inside;
     }
     /// What a loop over `x` goes over, if `x` has an `iter`.
     fn lasting_items(&mut self, x: &Expr, out: &mut Vec<Stmt>) -> Option<Expr> {
@@ -694,5 +739,14 @@ fn indices_of<'e>(place: &'e mut Expr, all: &mut Vec<&'e mut Expr>) {
             all.push(i);
         }
         _ => {}
+    }
+}
+
+/// The variable, if it is nothing but that, or what that borrows.
+fn borrowed_name(e: &Expr) -> Option<&str> {
+    match &e.kind {
+        Kind::Local(name) => Some(name),
+        Kind::Ref(x) | Kind::Deref(x) | Kind::Copy(x) => borrowed_name(x),
+        _ => None,
     }
 }

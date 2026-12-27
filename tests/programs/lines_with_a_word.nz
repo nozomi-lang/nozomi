@@ -1,0 +1,76 @@
+//! A loop over lines that only looks at those with a word finds the same ones as a loop
+//! that looks at all of them.
+
+let found (text: &String) (word: &String) =
+  let mut lines: Vector<String> = []
+
+  for line in text.lines
+    if line.contains word then lines.push line.clone
+
+  lines
+
+let checked (text: &String) (word: &String) =
+  let mut lines: Vector<String> = []
+
+  for line in text.lines
+    let has_it = line.contains word
+    if has_it then lines.push line.clone
+
+  lines
+
+let first_long (text: &String) (word: &String) : String? =
+  for line in text.lines
+    if line.contains word && line.len > 5 then return Some line.clone
+
+  None
+
+let main () =
+  let texts = [
+    "",
+    "\n",
+    "\n\n\n",
+    "ab",
+    "ab\n",
+    "ab\nab ab\n\nb\nxab",
+    "ab\r\nb\r\n\r\nxab\r\n",
+    "a\rb\r\nab\r",
+    "a\nb\nab\n\nba",
+    "日本\né ab\n日",
+    "#{"x".repeat 100}ab#{"y".repeat 100}\n#{"z".repeat 100}\n#{"ab".repeat 40}",
+  ]
+
+  for text in texts
+    for word in ["ab", "b", "", "\n", "\r", "a\nb", "b\r", "\r\n", "日", "zzz", "b\n", "not there"]
+      if found text word != checked text word then
+        print "wrong for #{text:?} and #{word:?}: #{found text word:?}"
+
+    print "#{found text "ab":?}"
+
+  let log = "INFO a\nERROR b\nINFO c\nERROR d\nERROR e\n"
+  print "#{first_long log "ERROR":?} #{first_long log "FATAL":?}"
+
+  for line in log.lines
+    if line.contains "ERROR" then
+      if line.ends_with "b" then continue
+      print line
+      if line.ends_with "d" then break
+
+  // The word changes on the way, or is the line itself.
+  let mut word = "INFO"
+  for line in log.lines
+    if line.contains word then
+      print "#{word} in #{line}"
+      word = "ERROR"
+
+  let mut count: usize = 0
+  for line in log.lines
+    if line.contains line then count += 1
+
+  // The text changes on the way.
+  let mut text = "a1\nb\na2\n"
+  for line in text.lines
+    if line.contains "a" then
+      count += 1
+      text = "#{text}#{line}\n"
+
+  print "#{count} #{text:?}"

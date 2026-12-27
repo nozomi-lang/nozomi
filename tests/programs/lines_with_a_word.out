@@ -1,0 +1,18 @@
+[]
+[]
+[]
+["ab"]
+["ab"]
+["ab", "ab ab", "xab"]
+["ab", "xab"]
+["ab\r"]
+["ab"]
+["é ab"]
+["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxabyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy", "abababababababababababababababababababababababababababababababababababababababab"]
+Some "ERROR b" None
+ERROR d
+INFO in INFO a
+ERROR in ERROR b
+ERROR in ERROR d
+ERROR in ERROR e
+7 "a1\nb\na2\na1\na2\n"

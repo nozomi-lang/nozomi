@@ -789,6 +789,22 @@ pub fn string_each_line(text: &String) -> impl Iterator<Item = Lent<'_, String>>
         Some(part(text, std::mem::replace(&mut start, after), end))
     })
 }
+/// Only the lines with a word in them.
+pub fn string_each_line_with<'a>(text: &'a String, word: &'a String) -> impl Iterator<Item = Lent<'a, String>> {
+    let mut start = 0;
+    std::iter::from_fn(move || {
+        while start < text.len() {
+            let place = super::string_find_from(text, start, word)?;
+            let before = text.as_bytes()[start..place].iter().rposition(|byte| *byte == b'\n');
+            let line = before.map_or(start, |i| start + i + 1);
+            let (end, after) = super::string_next_line(text, place, &self::text("\n"))?;
+            start = after;
+            // Not if it goes on after the line, or is a part of its end.
+            if place + word.len() <= end { return Some(part(text, line, end)) }
+        }
+        None
+    })
+}
 pub fn string_each_part<'a>(text: &'a String, separator: &'a String) -> impl Iterator<Item = Lent<'a, String>> {
     let places = match separator.as_bytes() { [byte] => Some(BytePlaces::of(*byte)), _ => None };
     Parts { text, separator, start: 0, from: Some(0), places }

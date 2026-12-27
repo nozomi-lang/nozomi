@@ -2739,6 +2739,13 @@ impl{args} nz::Show for {name}{args} {{
                 let start = self.out.len();
 
                 if self.copied.contains(&e.span) {
+                    if n == "string.each_line_with" {
+                        self.call("string_lines", &xs[..1], None);
+                        put!(self, ".into_iter().filter(|line| string_contains(line, ");
+                        self.expr(&xs[1]);
+                        return put!(self, "))");
+                    }
+
                     let all = match n {
                         "string.each_part" => "string_split".to_string(),
                         _ => format!("{}s", n.replace(".each", "")),
