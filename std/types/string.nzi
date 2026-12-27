@@ -1,4 +1,8 @@
 /// Text, as UTF-8. Lengths and places count bytes: `"é".len` is 2.
+///
+/// `contains`, `starts_with`, `ends_with`, `find`, `split`, `split_once`, `strip_prefix`
+/// and `strip_suffix` also look for a `char`: `vowels.contains c`. A written one is a
+/// text, as in `text.split ","`.
 struct String
 
 impl String

@@ -39,6 +39,50 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// What `f` is in this call. `text.contains c` looks for a text or a character. This
+    /// is decided by what the call is known to give, so without a type it is a text.
+    pub(super) fn search(&mut self, f: &Expr, ft: Ty, last: Option<&Expr>, given: &[(Option<String>, Ty, Span)]) -> Ty {
+        let (ExprKind::Field(_, name), Some(last)) = (&f.kind, last) else { return ft };
+
+        if !SEARCHES.contains(&name.as_str()) {
+            return ft;
+        }
+
+        if let ExprKind::Char(c) = last.kind {
+            self.written_chars.insert(f.span.clone(), (last.span.clone(), c));
+        }
+
+        if given.last().is_some_and(|g| self.is_open(&g.1)) {
+            self.solve(false);
+        }
+
+        self.fit_char(&f.span, ft, given)
+    }
+
+    pub(super) fn fit_char(&mut self, f: &Span, ft: Ty, given: &[(Option<String>, Ty, Span)]) -> Ty {
+        let is_char = given.last().is_some_and(|g| self.resolve(&g.1) == con("char"));
+
+        if !is_char || !self.searches.contains(f) {
+            return ft;
+        }
+
+        let Ty::Fn(mut params, ret) = self.resolve(&ft) else { return ft };
+
+        if params.len() == given.len() {
+            params.last_mut().expect("as many as are given").ty = con("char");
+
+            // One that is written has one form.
+            if let Some((at, c)) = self.written_chars.remove(f) {
+                let text = format!("{:?}", c.to_string());
+                let e = self.error("type-mismatch", &at, "expected `String`, found `char`");
+                e.help = Some(format!("write it as a text: `{text}`"));
+                e.fix = Fix::replace(Applies::Machine, at, text);
+            }
+        }
+
+        Ty::Fn(params, ret)
+    }
+
     /// `text.split (fun c -> …)`: where the function is. It takes a character,
     /// so what it does with it is right.
     pub(super) fn cuts_where(&mut self, f: &Expr, ft: &Ty, args: &[(Option<String>, Ty, Span)]) -> Option<Span> {
@@ -127,6 +171,10 @@ impl<'a> Checker<'a> {
             self.error("type-mismatch", span, format!("a `{s}` has no field or method `{name}`"));
             return Ty::Error;
         };
+
+        if tn == "String" && SEARCHES.contains(&name) {
+            self.searches.insert(span.clone());
+        }
 
         if self.structs.get(tn).is_some_and(|s| s.fields.iter().any(|(f, _)| f == name)) {
             return self.field_type(&rt, name, span);
@@ -473,6 +521,10 @@ impl<'a> Checker<'a> {
             tn.to_string()
         };
 
+        if tn == "String" && SEARCHES.contains(&name) {
+            self.searches.insert(span.clone());
+        }
+
         let found = if tn.starts_with("Rust.") {
             let of = self.aliased.and_then(|a| a.get(base)).map(|(open, t)| {
                 let open = open.iter().map(|p| (p.clone(), self.fresh(Kind::Any, base))).collect();
@@ -810,6 +862,10 @@ impl<'a> Checker<'a> {
         }
     }
 }
+
+/// The methods of a String that look for a text or a character.
+const SEARCHES: &[&str] =
+    &["contains", "starts_with", "ends_with", "find", "split", "split_once", "strip_prefix", "strip_suffix"];
 
 /// Every name that `builtin_method` or `builtin_static` knows, without those of
 /// `Intrinsics`, which only the library uses.

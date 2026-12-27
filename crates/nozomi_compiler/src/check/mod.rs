@@ -533,6 +533,10 @@ pub struct Checker<'a> {
     late_calls: Vec<(Ty, Vec<(Option<String>, Ty, Span)>)>,
     /// The arguments that are a name or a literal.
     plain_args: HashSet<Span>,
+    /// Each `text.contains` and the like.
+    searches: HashSet<Span>,
+    /// The `','` in `text.split ','`, by its `text.split`.
+    written_chars: HashMap<Span, (Span, char)>,
     is_parallel: bool,
     is_async: bool,
     awaits_at_top: bool,
@@ -719,6 +723,8 @@ impl<'a> Checker<'a> {
             changed_entries: HashSet::new(),
             late_calls: Vec::new(),
             plain_args: HashSet::new(),
+            searches: HashSet::new(),
+            written_chars: HashMap::new(),
             is_parallel: false,
             is_async: false,
             is_scope: false,

@@ -109,10 +109,30 @@ impl<'a> Lowerer<'a> {
         ex(Kind::Closure { params: names, body: bx(b), moves: false }, want.clone(), &span)
     }
     pub(super) fn arg_as(&mut self, a: &Arg<'a>, want: &Ty) -> Expr {
+        if let Some(text) = (*want == Ty::Str.by_ref()).then(|| self.char_as_text(a)).flatten() {
+            return self.borrow(text);
+        }
+
         match a {
             Arg::Ast(e) => self.tail(e, want),
             Arg::Core(x) => self.own_as(x.clone(), want),
         }
+    }
+    /// The `c` in `text.contains c` as a text, for as long as the call takes. The checker
+    /// lets a character through only for such a method.
+    fn char_as_text(&mut self, a: &Arg<'a>) -> Option<Expr> {
+        let of = match a {
+            Arg::Ast(e) => self.type_of(e),
+            Arg::Core(x) => x.ty.clone(),
+        };
+
+        if *of.strip() != Ty::Char {
+            return None;
+        }
+
+        let c = self.arg_as(a, &Ty::Char);
+        let span = c.span.clone();
+        Some(ex(Kind::Std("char.as_text", vec![c]), Ty::Str, &span))
     }
     /// An argument's type, with the borrows it holds.
     pub(super) fn arg_type(&mut self, a: &Arg<'a>) -> Ty {
@@ -473,7 +493,7 @@ impl<'a> Lowerer<'a> {
 
         // Match arguments to parameters.
         let mut positional = args.iter().filter(|a| a.0.is_none()).map(|a| &a.1);
-        let given: Vec<Option<Arg<'a>>> = def
+        let mut given: Vec<Option<Arg<'a>>> = def
             .params
             .iter()
             .map(|p| match &p.label {
@@ -481,6 +501,14 @@ impl<'a> Lowerer<'a> {
                 Some(l) => args.iter().find(|a| a.0.as_ref() == Some(l)).map(|a| a.1.clone()),
             })
             .collect();
+
+        // `text.split_once c`
+        if let ([Some(a)], [ast::Param { ty: Some(t), .. }]) = (given.as_mut_slice(), def.params.as_slice()) {
+            if let Some(text) = t.is_lent_text().then(|| self.char_as_text(a)).flatten() {
+                *a = Arg::Core(text);
+            }
+        }
+
         let sig = self.t.fns[&(def as *const _)].clone();
         let check::Ty::Fn(ps, _) = &sig else { unreachable!() };
         let mut actual = Vec::new();

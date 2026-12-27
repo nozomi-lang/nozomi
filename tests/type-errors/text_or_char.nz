@@ -1,0 +1,29 @@
+struct Shelf
+  names: String
+
+impl Shelf
+  let find &self (name: &String) = self.names.find name
+
+let main () =
+  let text = "a, b"
+  let c = ','
+
+  // A character that is written here has one form, a text.
+  print (text.split ',').len
+  print (text |> .starts_with 'a')
+  print (',' |> text.contains)
+  print (String.contains text 'b')
+  print ([text].filter (fun t -> t.ends_with 'b')).len
+
+  // Only the methods of a String that look for something take a character.
+  print (text.replace c "b")
+  print ((Shelf { names: "a" }).find c).is_some
+  print (text.contains 1)
+  print (text.contains c c)
+
+  // As a value, `text.contains` takes a text.
+  print ("abc".chars.filter text.contains).len
+
+  // These are right.
+  print (text.contains c)
+  print ([c].contains 'a')

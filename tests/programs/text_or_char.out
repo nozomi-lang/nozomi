@@ -1,0 +1,39 @@
+one byte ',' in ",a,b,"
+  true true true Some 0
+  ["", "a", "b", ""] Some ("", "a,b,")
+  Some "a,b," Some ",a,b"
+two bytes 'é' in "éaéb"
+  true true false Some 0
+  ["", "a", "b"] Some ("", "aéb")
+  Some "aéb" None
+three bytes '€' in "a€b€"
+  true false true Some 1
+  ["a", "b", ""] Some ("a", "b€")
+  None Some "a€b"
+four bytes '😀' in "a😀"
+  true false true Some 1
+  ["a", ""] Some ("a", "")
+  None Some "a"
+none 'x' in "abc"
+  false false false None
+  ["abc"] None
+  None None
+nothing 'x' in ""
+  false false false None
+  [""] None
+  None None
+true 2
+true true ["k=v", "w=x"]
+["k", "v;w", "x"]
+true true true Some ("k=v", "w=x")
+2 true
+["k", "v;w", "x"]
+['e', 'o']
+3
+["A", "B", "C"]
+[Some ("k", "v"), Some ("w", "x")]
+[k]
+[v]
+[w]
+[x]
+["c", "b", "a"]

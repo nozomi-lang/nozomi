@@ -894,3 +894,20 @@ fn fix_makes_a_function_of_main() {
     assert!(err.contains("+ let main () = \"hi\""), "{err}");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
 }
+
+/// Where a text or a character can stand, a written one is a text.
+#[test]
+fn fix_writes_a_character_as_a_text() {
+    let program = |of: [&str; 6]| {
+        let calls: String = of.iter().map(|c| format!("  print (text.contains {c})\n")).collect();
+        format!("let main () =\n  let text = \"a,b\"\n  print (['a'].contains 'a')\n{calls}")
+    };
+
+    let path = file("fix-char", &program(["','", "'\"'", "'\\''", "'\\n'", "'\\u{0}'", "'é'"]));
+    let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{out}{err}");
+    let fixed = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(fixed, program(["\",\"", "\"\\\"\"", "\"'\"", "\"\\n\"", "\"\\0\"", "\"é\""]));
+    let (is_good, out, err) = nozomi(&["run", path.to_str().unwrap()]);
+    assert!(is_good && out == "true\ntrue\nfalse\nfalse\nfalse\nfalse\nfalse\n", "{out}{err}");
+}

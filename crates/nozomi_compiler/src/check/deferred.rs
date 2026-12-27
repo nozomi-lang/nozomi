@@ -231,6 +231,11 @@ impl<'a> Checker<'a> {
                 let mut t = self.member(&recv, &name, &span);
                 self.trusted = outer;
 
+                if let Ty::Fn(params, _) = self.resolve(&result) {
+                    let given: Vec<_> = params.into_iter().map(|p| (p.label, p.ty, span.clone())).collect();
+                    t = self.fit_char(&span, t, &given);
+                }
+
                 // A call of it was checked without knowing what it takes.
                 if let Ty::Fn(params, _) = self.resolve(&t) {
                     let calls = std::mem::take(&mut self.late_calls);

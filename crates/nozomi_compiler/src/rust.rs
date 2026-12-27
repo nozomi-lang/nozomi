@@ -2685,6 +2685,12 @@ impl{args} nz::Show for {name}{args} {{
                     put!(self, "list }}");
                 }
             }
+            // A text of one character, in a place of its own for as long as the call takes.
+            "char.as_text" => {
+                put!(self, "*nz::lend_text((");
+                self.expr(&xs[0]);
+                put!(self, ").encode_utf8(&mut [0; 4]))");
+            }
             "function.store" => {
                 let ty = self.ty(&e.ty);
                 put!(self, "{{ let f: {ty} = nz::Stored(Box::new(");

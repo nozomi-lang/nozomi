@@ -302,6 +302,12 @@ impl Type {
     pub fn is_async(&self) -> bool {
         matches!(self, Type::Path { segments, .. } if *segments == [ASYNC])
     }
+
+    /// `&String`
+    pub fn is_lent_text(&self) -> bool {
+        let Type::Ref { mutable: false, inner } = self else { return false };
+        matches!(&**inner, Type::Path { segments, .. } if *segments == ["String"])
+    }
 }
 
 // ------------------------------------------------------------- statements

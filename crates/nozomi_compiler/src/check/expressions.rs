@@ -136,6 +136,7 @@ impl<'a> Checker<'a> {
                 let ft = self.infer(f);
                 self.is_scope = is_scope(&ft) && matches!(args[0].value.kind, ExprKind::Closure { .. });
                 let argv = self.arguments(&ft, None, args);
+                let ft = self.search(f, ft, args.last().map(|a| &a.value), &argv);
                 self.atomic_call(f, args, span);
 
                 if let ([given], true) = (args.as_slice(), self.makes_text(f)) {
@@ -796,20 +797,25 @@ impl<'a> Checker<'a> {
                     r
                 }
                 _ => {
-                    let (ft, mut argv) = match &step.kind {
+                    let (f, ft, mut argv) = match &step.kind {
                         ExprKind::Call(f, args) => {
                             let ft = self.infer(f);
                             let argv = self.arguments(&ft, Some((&lt, &a.span)), args);
-                            (ft, argv)
+                            (&**f, ft, argv)
                         }
                         ExprKind::Closure { .. } => {
                             self.closure_params = vec![lt.clone()];
-                            (self.infer(step), Vec::new())
+                            (step, self.infer(step), Vec::new())
                         }
-                        _ => (self.infer(step), Vec::new()),
+                        _ => (step, self.infer(step), Vec::new()),
                     };
 
                     argv.insert(0, (None, lt, a.span.clone()));
+                    let last = match &step.kind {
+                        ExprKind::Call(_, args) => args.last().map(|a| &a.value),
+                        _ => Some(a),
+                    };
+                    let ft = self.search(f, ft, last, &argv);
                     self.call(&ft, argv, span)
                 }
             };

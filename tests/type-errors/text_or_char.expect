@@ -1,0 +1,10 @@
+error[type-mismatch]: expected `String`, found `char`
+error[type-mismatch]: expected `String`, found `char`
+error[type-mismatch]: expected `String`, found `char`
+error[type-mismatch]: expected `String`, found `char`
+error[type-mismatch]: expected `String`, found `char`
+error[type-mismatch]: expected `String`, found `char`
+error[type-mismatch]: expected `String`, found `char`
+error[type-mismatch]: expected `String`, found `{integer}`
+error[type-mismatch]: this takes 1 argument, but 2 were given
+error[type-mismatch]: expected `char -> bool`, found `String -> bool`

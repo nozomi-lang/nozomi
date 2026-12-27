@@ -920,6 +920,8 @@ fn bytes_of<'a>(v: &Value<'a>, span: &Span) -> R<'a, Vec<u8>> {
 fn as_str<'a>(v: &Value<'a>, span: &Span) -> R<'a, String> {
     match v {
         Value::Str(s) => Ok(s.borrow().to_string()),
+        // `text.contains c`: the checker lets nothing else through.
+        Value::Char(c) => Ok(c.to_string()),
         other => err(span, format!("expected a String, found {}", other.type_name())),
     }
 }

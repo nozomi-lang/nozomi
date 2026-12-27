@@ -1,0 +1,73 @@
+let show (name: &String) (c: char) (text: &String) =
+  print "#{name} #{c:?} in #{text:?}"
+  print "  #{text.contains c} #{text.starts_with c} #{text.ends_with c} #{text.find c:?}"
+  print "  #{text.split c:?} #{text.split_once c:?}"
+  print "  #{text.strip_prefix c:?} #{text.strip_suffix c:?}"
+
+/// A character gives what its text gives.
+let same (c: char) (text: &String) =
+  let s = "#{c}"
+  assert text.contains c == text.contains s
+  assert text.starts_with c == text.starts_with s
+  assert text.ends_with c == text.ends_with s
+  assert text.find c == text.find s
+  assert text.split c == text.split s
+  assert text.split_once c == text.split_once s
+  assert text.strip_prefix c == text.strip_prefix s
+  assert text.strip_suffix c == text.strip_suffix s
+
+/// Without a type, it is a text as before.
+let has text x = text.contains x
+let count_in text x = (text.split x).len - 1
+
+let separator () = ';'
+
+struct Reader
+  separator: char
+  text: String
+
+impl Reader
+  let count &self = (self.text.split self.separator).len
+  let is_open &self = !(self.text.ends_with self.separator)
+
+let main () =
+  // Characters of one to four bytes.
+  show "one byte" ',' ",a,b,"
+  show "two bytes" 'é' "éaéb"
+  show "three bytes" '€' "a€b€"
+  show "four bytes" '😀' "a😀"
+  show "none" 'x' "abc"
+  show "nothing" 'x' ""
+
+  let long = "ab€d,é".repeat 40
+  for c in ['a', ',', 'é', '€', '😀', '"', '\n', '\u{0}']
+    for text in ["", "a", "é", "a,b", "€€", "\n\"", long.clone]
+      same c text
+
+  print "#{has "abc" "b"} #{count_in "a, b, c" ", "}"
+
+  // Where the character comes from.
+  let text = "k=v;w=x"
+  let c = ';'
+  let r = &c
+  print "#{text.contains c} #{text.contains r} #{text.split separator:?}"
+  print "#{text.split (if text.is_empty then ',' else '='):?}"
+  print "#{c |> text.contains} #{text |> .contains c} #{String.contains text c} #{String.split_once text c:?}"
+  print "#{Reader { separator: ';', text: "a;b" }.count} #{Reader { separator: ';', text: "a;b" }.is_open}"
+
+  let first = (text.chars.get 1).unwrap
+  print "#{text.split first:?}"
+
+  // In closures, chains and loops.
+  print "#{"aeiou".chars.filter (fun c -> "hello".contains c) |> .collect:?}"
+  print "#{["a-b", "c", "-"].filter (fun t -> t.contains "-" || t.starts_with "c") |> .len}"
+  print "#{["a;b", "c"].flat_map (fun t -> t.split c |> .map .upper):?}"
+  print "#{text.split c |> .map (fun part -> part.split_once "=") |> .collect:?}"
+
+  for part in text.split c
+    for side in part.split "="
+      print "[#{side}]"
+
+  let mut it = "a;b;c".split c
+  it.reverse
+  print "#{it:?}"

@@ -2825,6 +2825,12 @@ impl<'a> Interp<'a> {
                 },
             };
 
+            // `text.split_once c`: the checker lets nothing else through.
+            let v = match (&v, &p.ty) {
+                (Value::Char(c), Some(t)) if t.is_lent_text() => Value::str(c.to_string()),
+                _ => v,
+            };
+
             let mut binds = Vec::new();
 
             if !self.match_pat(&p.pat, &v, None, false, &mut binds)? {
