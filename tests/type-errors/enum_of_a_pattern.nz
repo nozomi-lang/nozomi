@@ -1,0 +1,41 @@
+enum A
+  | Up
+  | Left i32
+
+enum B
+  | Up
+  | Left i32
+  | Box { width: i32 }
+
+struct Point
+  x: i32
+
+let of_another_enum (b: &B) =
+  match b with
+    | A.Up -> 0
+    | .Left n -> n
+    | .Box { width } -> width
+
+let with_a_value (b: B?) =
+  match b with
+    | Some A.Up -> 0
+    | Some (A.Left n) -> n
+    | _ -> 1
+
+let without_such_a_variant (a: &A) : i32 =
+  match a with
+    | A.Down -> 0
+    | A.Box { width } -> width
+    | Point.Up -> 1
+    | Nowhere.Up -> 2
+    | _ -> 3
+
+let in_an_if (b: &B) =
+  if let A.Up = b then print "up"
+
+let not_an_enum (n: i32) =
+  match n with
+    | A.Up -> n
+    | _ -> n
+
+let main () = ()

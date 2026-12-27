@@ -1,0 +1,9 @@
+error[type-mismatch]: `A.Up` is a variant of `A`, but this value has the type `B`
+error[type-mismatch]: `A.Up` is a variant of `A`, but this value has the type `B`
+error[type-mismatch]: `A.Left` is a variant of `A`, but this value has the type `B`
+error[unknown-name]: `A` has no variant `Down`
+error[unknown-name]: `A` has no variant `Box`
+error[unknown-name]: `Point` has no variant `Up`
+error[unknown-name]: `Nowhere` has no variant `Up`
+error[type-mismatch]: `A.Up` is a variant of `A`, but this value has the type `B`
+error[type-mismatch]: `A.Up` is a variant of `A`, but this value has the type `i32`

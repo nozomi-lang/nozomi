@@ -214,7 +214,7 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
                 self.bind(name, &p.span, what, ty);
             }
             PatKind::Tuple(items) => items.iter().for_each(|i| self.pat(i, what, None)),
-            PatKind::Variant { name, args, record } => {
+            PatKind::Variant { name, args, record, .. } => {
                 // It can be a constant.
                 self.uses.insert(name.clone());
                 args.iter().for_each(|i| self.pat(i, what, None));

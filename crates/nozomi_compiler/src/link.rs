@@ -2679,17 +2679,20 @@ impl Linker {
             PatKind::Bind { name, .. } => self.bind(name),
             PatKind::Lit(e) => self.expr(e),
             PatKind::Tuple(ps) | PatKind::Or(ps) => ps.iter_mut().for_each(|p| self.pat(p)),
-            PatKind::Variant { name, args, record } => {
+            PatKind::Variant { path, name, args, record } => {
                 // A leading dot or a qualified case doesn't use an imported name.
-                if is_case(name)
-                    && self.sources.text(&p.span).strip_prefix(name.as_str()).is_some_and(|s| !s.starts_with('.'))
-                {
+                if path.is_empty() && is_case(name) && self.sources.text(&p.span).starts_with(name.as_str()) {
                     self.global(name, &p.span);
                 }
+
+                self.path_of_case(path, name, &p.span);
                 args.iter_mut().for_each(|p| self.pat(p));
 
                 if let Some((fields, _)) = record {
-                    self.struct_name(name, &p.span);
+                    if path.is_empty() {
+                        self.struct_name(name, &p.span);
+                    }
+
                     fields.iter_mut().for_each(|(_, p)| self.pat(p));
                 }
             }
@@ -2710,6 +2713,27 @@ impl Linker {
             }
         }
     }
+    /// The whole name of the enum in `Job.Queued`, or of the struct in `Shapes.Point { x }`.
+    fn path_of_case(&mut self, path: &mut Vec<String>, name: &mut String, span: &Span) {
+        if path.is_empty() || path[0] == "Self" {
+            return;
+        }
+
+        let names: Vec<&str> = path.iter().chain([&*name]).map(|n| n.as_str()).collect();
+        let len = names.len();
+
+        match self.path(&names, span) {
+            Some((Target::Item(full, _), used)) if used == len => {
+                *name = self.item_meaning(full);
+                path.clear();
+            }
+            Some((Target::Item(full, _), used)) => {
+                path.splice(..used, [self.item_meaning(full)]);
+            }
+            _ => {}
+        }
+    }
+
     fn struct_name(&mut self, name: &mut String, span: &Span) {
         let target = match self.global(name, span) {
             Some(Target::Module(m)) => self.main_type(m),

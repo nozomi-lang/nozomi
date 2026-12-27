@@ -1071,7 +1071,7 @@ impl<'a> Interp<'a> {
 
                 Ok(true)
             }
-            PatKind::Variant { name, args, record } => match v {
+            PatKind::Variant { name, args, record, .. } => match v {
                 Value::Variant(var) => {
                     if &var.name != name {
                         return Ok(false);

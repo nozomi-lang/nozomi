@@ -249,7 +249,7 @@ pub fn pat(p: &Pat) -> String {
         }
         PatKind::Lit(e) => expr(e),
         PatKind::Tuple(items) => format!("(tuple {})", items.iter().map(pat).collect::<Vec<_>>().join(" ")),
-        PatKind::Variant { name, args, record } => {
+        PatKind::Variant { name, args, record, .. } => {
             let mut s = format!("(.{name}");
 
             for a in args {

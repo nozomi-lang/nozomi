@@ -1,0 +1,11 @@
+enum Shape
+  | Box i32
+  | Dot
+
+enum Other
+  | Box i32
+  | Dot
+
+struct Point
+  x: i32
+  y: i32

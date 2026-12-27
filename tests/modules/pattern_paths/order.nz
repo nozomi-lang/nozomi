@@ -1,0 +1,3 @@
+enum Order
+  | Queued
+  | Sent i32

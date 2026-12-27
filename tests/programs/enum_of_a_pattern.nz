@@ -1,0 +1,55 @@
+// The enum in a pattern says what the value is, where nothing else does.
+enum A
+  | Up
+  | Left i32
+  | Box { width: i32 }
+
+enum B
+  | Up
+  | Left i32
+  | Box { width: i32 }
+
+type Way = B
+
+let show &a =
+  match a with
+    | A.Up -> "up"
+    | .Left n -> "left #{n}"
+    | A.Box { width } -> "a box, #{width} wide"
+
+let show_way &way =
+  match way with
+    | Way.Up -> "way up"
+    | Way.Left n when n > 2 -> "far left"
+    | Way.Left _ | Way.Box { .. } -> "elsewhere"
+
+let inside (value: (A?, Result<B, String>)) =
+  match value with
+    | (Some A.Up, Ok B.Up) -> "both up"
+    | (Option.Some (A.Left n), Ok (B.Left m)) -> "both left, #{n + m}"
+    | (Option.None, Result.Err problem) -> problem.clone
+    | _ -> "different"
+
+impl A
+  let is_up &self =
+    match self with
+      | Self.Up -> true
+      | _ -> false
+
+let main () =
+  let a: Vector<A> = [.Up, .Left 1, .Box { width: 3 }]
+  print (a.map show |> .join ", ")
+  print "#{a.map .is_up:?}"
+
+  let b: Vector<B> = [.Up, .Left 1, .Left 3, .Box { width: 3 }]
+  print (b.map show_way |> .join ", ")
+
+  print (inside (Some .Up, Ok .Up))
+  print (inside (Some (.Left 1), Ok (.Left 2)))
+  print (inside (None, Err "nothing here"))
+  print (inside (None, Ok .Up))
+
+  let last: B? = Some .Up
+  if let Some B.Up = last then print "the last is up"
+  let A.Left n = A.Left 4 else return
+  print n

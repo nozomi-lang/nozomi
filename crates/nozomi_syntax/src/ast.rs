@@ -616,6 +616,8 @@ pub enum PatKind {
     Tuple(Vec<Pat>),
     /// `.Shipped at`, `Some x`, `Job.Queued`; `record` for `.Rect { w, .. }`.
     Variant {
+        /// What is before the name: `Job`. Later the whole name of that enum.
+        path: Vec<String>,
         name: String,
         args: Vec<Pat>,
         record: Option<(Vec<(String, Pat)>, bool)>,

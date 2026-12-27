@@ -70,8 +70,10 @@ fn waits_for_one(events: Vec<Event>, span: &Span) -> Expr {
     let the = |i| Box::new(e(ExprKind::Name(name(i))));
     let taken = |i| Box::new(e(ExprKind::Move(the(i))));
     let bind = |i| Pat { kind: PatKind::Bind { name: name(i), mutable: false }, span: span.clone() };
-    let variant =
-        |name: &str, args| Pat { kind: PatKind::Variant { name: name.into(), args, record: None }, span: span.clone() };
+    let variant = |name: &str, args| Pat {
+        kind: PatKind::Variant { path: Vec::new(), name: name.into(), args, record: None },
+        span: span.clone(),
+    };
     let count = events.len();
     let (mut waits, arms): (Vec<Expr>, Vec<Vec<Arm>>) = events.into_iter().map(|e| (e.waits_for, e.arms)).unzip();
     let spans: Vec<Span> = waits.iter().map(|event| event.span.clone()).collect();

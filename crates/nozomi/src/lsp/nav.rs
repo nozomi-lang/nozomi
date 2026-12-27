@@ -1679,7 +1679,7 @@ fn bind_pat<'a>(
                 bind_pat(sources, sub, tys.get(i).cloned(), None, scope);
             }
         }
-        PatKind::Variant { name, args, record } => {
+        PatKind::Variant { name, args, record, .. } => {
             let inner = match (name.as_str(), &ty) {
                 ("Some" | "Ok", Some(Ty::Con(_, a))) => a.first().cloned(),
                 ("Err", Some(Ty::Con(_, a))) => a.get(1).cloned(),
@@ -1782,7 +1782,7 @@ fn resolve_pat_at<'a>(
                 .enumerate()
                 .find_map(|(i, sub)| resolve_pat_at(analysis, idx, sub, tys.get(i).cloned(), None, global))
         }
-        PatKind::Variant { name, args, record } => {
+        PatKind::Variant { name, args, record, .. } => {
             let inner = match (name.as_str(), &ty) {
                 ("Some" | "Ok", Some(Ty::Con(_, a))) => a.first().cloned(),
                 ("Err", Some(Ty::Con(_, a))) => a.get(1).cloned(),

@@ -64,7 +64,7 @@ impl<'a> Checker<'a> {
             PatKind::Tuple(items) => {
                 SPat::Ctor(format!("({})", items.len()), items.iter().map(|i| self.simplify(i)).collect())
             }
-            PatKind::Variant { name, args, record } => {
+            PatKind::Variant { name, args, record, .. } => {
                 if let Some((fields, _)) = record {
                     if self.structs.contains_key(name) {
                         return self.simplify_fields(fields);

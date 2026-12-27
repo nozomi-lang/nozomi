@@ -21,7 +21,15 @@ impl<'a> Checker<'a> {
                     self.pat(i, &it, binds);
                 }
             }
-            PatKind::Variant { name, args, record } => {
+            PatKind::Variant { path, name, args, record } => {
+                if !path.is_empty() && !self.enum_of_path(path, name, t, &p.span) {
+                    self.broken_pats(args, binds);
+                    record.iter().for_each(|(fields, _)| {
+                        fields.iter().for_each(|(_, p)| self.broken_pats(std::slice::from_ref(p), binds))
+                    });
+                    return;
+                }
+
                 // A struct pattern written with its name: `Point { x, .. }`.
                 if self.structs.contains_key(name) && !self.enum_with_variant(name, t).is_some() {
                     let st = self.struct_type(name, &p.span);
@@ -180,6 +188,47 @@ impl<'a> Checker<'a> {
         }
 
         None
+    }
+
+    /// `A.Up` is a variant of `A`, so the value is an `A`. Does it hold?
+    fn enum_of_path(&mut self, path: &[String], variant: &str, t: &Ty, span: &Span) -> bool {
+        let full = path.join(".");
+        let written = crate::link::short_name(&full);
+        let own = match self.self_ty.last() {
+            Some(Ty::Con(n, _)) if written == "Self" => n.clone(),
+            _ => full.clone(),
+        };
+
+        let Some(of) = self.enums.get(&own).filter(|e| e.variants.iter().any(|v| v.name == variant)) else {
+            self.error("unknown-name", span, format!("`{written}` has no variant `{variant}`"));
+            return false;
+        };
+
+        let count = of.params.len();
+
+        match self.resolve(t) {
+            Ty::Con(n, _) if n == own => {}
+            Ty::Var(_) => {
+                let args = (0..count).map(|_| self.fresh(Kind::Any, span)).collect();
+                self.expect(t, &Ty::Con(own, args), span);
+            }
+            Ty::Error => {}
+            other => {
+                let has_too = matches!(&other, Ty::Con(n, _) if self.enum_with_variant(variant, t).as_ref() == Some(n));
+                let value = self.show(&other);
+                let message =
+                    format!("`{written}.{variant}` is a variant of `{written}`, but this value has the type `{value}`");
+                let e = self.error("type-mismatch", span, message);
+
+                if has_too {
+                    e.help = Some(format!("write `.{variant}` for the variant of `{value}`"));
+                }
+
+                return false;
+            }
+        }
+
+        true
     }
 
     /// The payload types of variant `name` of the enum `t` is (or, if `t`

@@ -79,30 +79,14 @@ impl Parser<'_> {
         let start = self.peek().span.start;
 
         // `.Variant args` or `Name args` / `Path.Variant args`
-        let variant_name = if self.at_p(Punct::Dot) && self.peek_at(1).kind == K::Ident {
-            self.bump();
-            Some(self.bump_text())
-        } else if self.kind() == K::Ident && is_upper(self.text()) {
-            let mut name = self.bump_text();
-
-            while self.at_p(Punct::Dot) && self.peek().touches && self.peek_at(1).kind == K::Ident {
-                self.bump();
-                name = self.bump_text(); // `Job.Queued`: the variant name decides
-            }
-
-            Some(name)
-        } else {
-            None
-        };
-
-        let Some(name) = variant_name else {
+        let Some((path, name)) = self.variant_name() else {
             return self.pattern_atom();
         };
 
         if self.at_p(Punct::LBrace) {
             let (fields, rest) = self.record_pattern_fields()?;
             return Ok(Pat {
-                kind: PatKind::Variant { name, args: Vec::new(), record: Some((fields, rest)) },
+                kind: PatKind::Variant { path, name, args: Vec::new(), record: Some((fields, rest)) },
                 span: self.span_from(start),
             });
         }
@@ -113,7 +97,29 @@ impl Parser<'_> {
             args.push(self.pattern_atom()?);
         }
 
-        Ok(Pat { kind: PatKind::Variant { name, args, record: None }, span: self.span_from(start) })
+        Ok(Pat { kind: PatKind::Variant { path, name, args, record: None }, span: self.span_from(start) })
+    }
+
+    /// `.Queued`, `Queued` or `Job.Queued`: the path before the name, and the name.
+    fn variant_name(&mut self) -> Option<(Vec<String>, String)> {
+        if self.at_p(Punct::Dot) && self.peek_at(1).kind == K::Ident {
+            self.bump();
+            return Some((Vec::new(), self.bump_text()));
+        }
+
+        if self.kind() != K::Ident || !is_upper(self.text()) {
+            return None;
+        }
+
+        let mut path = Vec::new();
+        let mut name = self.bump_text();
+
+        while self.at_p(Punct::Dot) && self.peek().touches && self.peek_at(1).kind == K::Ident {
+            self.bump();
+            path.push(std::mem::replace(&mut name, self.bump_text()));
+        }
+
+        Some((path, name))
     }
 
     pub(super) fn pattern_arg_starts(&self) -> bool {
@@ -175,15 +181,16 @@ impl Parser<'_> {
     pub(super) fn pattern_atom_inner(&mut self) -> PResult<Pat> {
         let start = self.peek().span.start;
 
+        // A variant with no payload in argument position: `Some None`
+        if let Some((path, name)) = self.variant_name() {
+            let kind = PatKind::Variant { path, name, args: Vec::new(), record: None };
+            return Ok(Pat { kind, span: self.span_from(start) });
+        }
+
         let kind = match self.kind() {
             K::Ident if self.text() == "_" => {
                 self.bump();
                 PatKind::Wild
-            }
-            K::Ident if is_upper(self.text()) => {
-                // A variant with no payload in argument position: `Some None`
-                let name = self.bump_text();
-                PatKind::Variant { name, args: Vec::new(), record: None }
             }
             K::Ident => PatKind::Bind { name: self.bump_text(), mutable: false },
             K::Kw(Keyword::Mut) => {
@@ -202,11 +209,6 @@ impl Parser<'_> {
             K::P(Punct::Minus) => {
                 let e = self.unary()?;
                 PatKind::Lit(Box::new(e))
-            }
-            K::P(Punct::Dot) if self.peek_at(1).kind == K::Ident => {
-                self.bump();
-                let name = self.bump_text();
-                PatKind::Variant { name, args: Vec::new(), record: None }
             }
             K::P(Punct::LParen) => {
                 self.bump();

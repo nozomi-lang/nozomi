@@ -266,7 +266,8 @@ Field { side: 3.0, name: "north" } 15.0
 - A trait can have a function without `self`, `val zero : () -> Self`. In
   `<T: Default>` it is called on the type: `T.default`.
 - A variant is written with its dot, `.Point`, or with its type, `Shape.Point`. Its
-  values follow it as in a call, without commas.
+  values follow it as in a call, without commas. In a pattern, `Shape.Point` also says
+  that the value is a `Shape`.
 - Patterns: `| 0 -> …`, `| n when n > 9 -> …`, `| "a" | "b" -> …`, `| (x, _) -> …`,
   `| Some (.Circle r) -> …`, `| _ -> …`. Every case must be covered, and an arm
   that can't match is an error.

@@ -86,7 +86,7 @@ impl<'a> Lowerer<'a> {
                 Pat::Tuple(ts, parts)
             }
             PatKind::Struct { fields, .. } => self.struct_pat(fields, base, through),
-            PatKind::Variant { name, args, record } => {
+            PatKind::Variant { name, args, record, .. } => {
                 let vs = self.variants(base);
                 let is_struct = matches!(base, Ty::Named(n, _) if self.structs.contains_key(n));
 
@@ -315,13 +315,20 @@ pub(super) fn alternatives(p: &APat) -> Vec<APat> {
     match &p.kind {
         PatKind::Or(ps) => ps.iter().flat_map(alternatives).collect(),
         PatKind::Tuple(ps) => product(ps).into_iter().map(|r| with(PatKind::Tuple(r))).collect(),
-        PatKind::Variant { name, args, record: None } => product(args)
+        PatKind::Variant { path, name, args, record: None } => product(args)
             .into_iter()
-            .map(|r| with(PatKind::Variant { name: name.clone(), args: r, record: None }))
+            .map(|r| with(PatKind::Variant { path: path.clone(), name: name.clone(), args: r, record: None }))
             .collect(),
-        PatKind::Variant { name, record: Some((fs, open)), .. } => fields(fs)
+        PatKind::Variant { path, name, record: Some((fs, open)), .. } => fields(fs)
             .into_iter()
-            .map(|r| with(PatKind::Variant { name: name.clone(), args: vec![], record: Some((r, *open)) }))
+            .map(|r| {
+                with(PatKind::Variant {
+                    path: path.clone(),
+                    name: name.clone(),
+                    args: vec![],
+                    record: Some((r, *open)),
+                })
+            })
             .collect(),
         PatKind::Struct { name, fields: fs, rest } => fields(fs)
             .into_iter()
