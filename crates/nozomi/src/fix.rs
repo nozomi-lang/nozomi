@@ -113,7 +113,8 @@ fn fix(path: &str, source: &str) -> (String, Vec<String>) {
     let mut result = check(path, &text);
 
     while let Some((all, sources)) = problems(&result) {
-        let name = |e: &CheckError| (e.code, e.message.clone());
+        // The same message can be about another part of the text.
+        let name = |e: &CheckError| (e.code, e.message.clone() + &e.notes.iter().map(|n| &*n.1).collect::<String>());
         let next = all.iter().find_map(|e| {
             let edits = e.fix.as_ref().filter(|f| f.applies == Applies::Machine && !refused.contains(&name(e)))?;
             Some((e, edited(path, &text, sources, &edits.edits)?))

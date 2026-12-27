@@ -535,7 +535,12 @@ impl<'a> Checker<'a> {
         let is_plain = args[first..=last].iter().all(|a| self.plain_args.contains(&a.2));
         let edits = moved
             .iter()
-            .map(|&i| Edit { span: args[i].2.clone(), new: String::new(), from: Some(args[order[i]].2.clone()) })
+            .map(|&i| Edit {
+                span: args[i].2.clone(),
+                new: String::new(),
+                from: Some(args[order[i]].2.clone()),
+                after: None,
+            })
             .collect();
         let message = "arguments are written in the order of the parameters";
         let e = self.error("type-mismatch", &args[first].2, message);

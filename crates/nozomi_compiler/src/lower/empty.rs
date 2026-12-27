@@ -15,8 +15,6 @@ pub(super) struct Empty {
     lends: HashMap<Started, Ty>,
     /// The ones that need values, and where that shows.
     owns: HashMap<Started, Span>,
-    /// What is put into one of those now, with the name of the variable.
-    into: Vec<(Span, String, Span)>,
 }
 
 impl<'a> Lowerer<'a> {
@@ -147,8 +145,8 @@ impl<'a> Lowerer<'a> {
         }
 
         if let Some(owns) = self.empty.owns.get(at) {
-            let name = self.empty_name(at);
-            self.empty.into.push((span.clone(), name, owns.clone()));
+            let why = (owns.clone(), format!("{} needs values of its own because of this", self.empty_name(at)));
+            self.reasons.push((span.clone(), why));
             return;
         }
 
@@ -204,15 +202,6 @@ impl<'a> Lowerer<'a> {
     fn empty_name(&self, at: &Started) -> String {
         let name = self.bound.iter().find(|(_, place)| **place == at.0).map(|(n, _)| n.as_str());
         name.map_or("this".into(), shown)
-    }
-
-    /// Why a value is needed at this place, if a variable that started empty is the reason.
-    pub(super) fn needed_by(&self, place: &Span) -> Option<(Span, String)> {
-        let into = self.empty.into.iter().rev().find(|(x, ..)| x.start <= place.start && place.end <= x.end);
-        into.map(|(_, name, at)| (at.clone(), format!("{name} needs values of its own because of this")))
-    }
-    pub(super) fn forget_reasons(&mut self) {
-        self.empty.into.clear();
     }
 }
 

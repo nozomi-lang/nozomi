@@ -18,6 +18,9 @@ pub struct Edit {
     /// The new text is what stands here, for whoever has the text: both this
     /// and `span` are the value of an argument, without its label.
     pub from: Option<Span>,
+    /// Where the expression starts that `new` comes after. An argument needs parentheses
+    /// around both.
+    pub after: Option<usize>,
 }
 
 /// Make the fixes that need the text of the program: those that move an
@@ -49,6 +52,60 @@ pub fn write_fixes(errors: &mut [crate::check::CheckError], sources: &crate::lin
     }
 }
 
+/// The last step for the fixes of errors about ownership, which has the text of the program.
+pub fn write_copies(errors: &mut [crate::check::CheckError], sources: &crate::link::Sources) {
+    let text = sources.whole();
+
+    for error in errors {
+        let Some(mut fix) = error.fix.take().map(|f| f.name_fields(text)) else { continue };
+
+        if let [edit] = &mut fix.edits[..] {
+            let end = edit.span.end;
+
+            if let Some(start) = edit.after.take() {
+                if has_parentheses(&text[start..end]) {
+                    edit.span = end - 1..end - 1;
+                } else if is_inside(&text[..start], &text[end..]) {
+                    edit.new.push(')');
+                    let open = Edit { span: start..start, new: "(".into(), from: None, after: None };
+                    fix.edits.insert(0, open);
+                }
+            }
+        }
+
+        // `(.split "=")` keeps its own parentheses.
+        if let [open, close] = &mut fix.edits[..] {
+            let at = open.span.start + text[open.span.start..].starts_with('(') as usize;
+
+            if open.new.starts_with("(fun") && text[..at].ends_with('(') && text[close.span.end..].starts_with(')') {
+                open.span = at..at;
+                open.new.remove(0);
+                close.new.pop();
+            }
+        }
+
+        error.fix = Some(fix);
+    }
+}
+
+/// `(a b)`, and not `(a) (b)`.
+fn has_parentheses(text: &str) -> bool {
+    let mut depth = 0;
+
+    let closes = |c: char| {
+        depth += (c == '(') as i32 - (c == ')') as i32;
+        depth == 0
+    };
+    text.starts_with('(') && text.find(closes) == Some(text.len() - 1)
+}
+
+/// Would `a |> .clone`, written here, take more than `a`, or less?
+fn is_inside(before: &str, after: &str) -> bool {
+    let line = before.rsplit('\n').next().unwrap_or_default().trim_end();
+    let starts = ["(", "[", "{", ",", ":", "=", "->", "|>", " then", " in", " else", "return"];
+    after.starts_with('.') || !line.trim().is_empty() && !starts.iter().any(|s| line.ends_with(s))
+}
+
 #[derive(Debug, Clone)]
 pub struct Fix {
     pub applies: Applies,
@@ -57,7 +114,7 @@ pub struct Fix {
 
 impl Fix {
     pub fn replace(applies: Applies, span: Span, new: impl Into<String>) -> Option<Fix> {
-        Some(Fix { applies, edits: vec![Edit { span, new: new.into(), from: None }] })
+        Some(Fix { applies, edits: vec![Edit { span, new: new.into(), from: None, after: None }] })
     }
     /// `(move f)` without its `move` keeps both parentheses.
     pub fn keep_parens(mut self, text: impl Fn(&Span) -> String) -> Fix {
@@ -75,22 +132,44 @@ impl Fix {
     /// Does a fix that adds `.clone` to a variable still have that variable's
     /// name before it?
     pub fn fits(&self, text: impl Fn(&Span) -> String) -> bool {
-        self.edits.iter().all(|e| e.new.strip_suffix(".clone").is_none_or(|name| text(&e.span) == name))
+        self.edits
+            .iter()
+            .filter(|e| !e.new.starts_with(" |>"))
+            .all(|e| e.new.strip_suffix(".clone").is_none_or(|name| text(&e.span) == name))
     }
 
     /// `Both { a }` can't become `Both { a.clone }`, but `Both { a: a.clone }`.
     pub fn name_fields(mut self, text: &str) -> Fix {
-        for edit in self.edits.iter_mut().filter(|e| e.new.ends_with(".clone")) {
+        for edit in self.edits.iter_mut().filter(|e| e.new.ends_with(".clone") || e.new.starts_with(" |>")) {
             let (before, after) = (&text[..edit.span.end], &text[edit.span.end..]);
             let start = before.rfind(|c: char| !c.is_alphanumeric() && c != '_').map_or(0, |i| i + 1);
 
-            if is_short_field(&before[..start], after) {
+            if is_short_field(&before[..start], after) && edit.new.starts_with(" |>") {
+                edit.new = format!(": {}{}", &before[start..], edit.new);
+                edit.after = None;
+            } else if is_short_field(&before[..start], after) {
                 let kept = if edit.span.is_empty() { "" } else { &before[start..] };
                 edit.new = format!("{kept}: {}.clone", &before[start..]);
             }
         }
 
         self
+    }
+
+    /// Writes `new` after an expression: `text.trim.clone`, or `text.words |> .map .clone`.
+    pub fn after(of: &Span, new: &str) -> Option<Fix> {
+        let mut fix = Fix::insert(Applies::Machine, of.end, new)?;
+        fix.edits[0].after = Some(of.start).filter(|_| new.starts_with(' '));
+        Some(fix)
+    }
+
+    /// The same after `.words`, which gets a name for the text: `(fun text -> text.words …)`.
+    pub fn with_fun(mut self, start: usize) -> Option<Fix> {
+        let last = self.edits.last_mut()?;
+        last.after = None;
+        last.new.push(')');
+        self.edits.splice(..0, Fix::insert(Applies::Machine, start, "(fun text -> text")?.edits);
+        Some(self)
     }
 
     pub fn insert(applies: Applies, at: usize, new: impl Into<String>) -> Option<Fix> {

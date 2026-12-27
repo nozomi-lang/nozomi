@@ -89,7 +89,7 @@ fn the_page_about_ownership_is_right() {
 
 #[test]
 fn a_module_of_the_library() {
-    assert!(nozomi(&["guide", "Json"]).1.contains("val parse : String"));
+    assert!(nozomi(&["guide", "Json"]).1.contains("val parse : &String"));
     let (is_good, out) = nozomi(&["guide", "Vector"]);
     assert!(!is_good && out.contains("Set, Json"), "{out}");
 }

@@ -230,9 +230,9 @@ fn translate_program(
         Err(mut errors) => {
             for e in &mut errors {
                 e.fix = e.fix.take().map(|f| f.keep_parens(|span| sources.text(span).to_string()));
-                e.fix = e.fix.take().map(|f| f.name_fields(sources.whole()));
             }
 
+            crate::fix::write_copies(&mut errors, &sources);
             return Err(BuildError::Program(errors, sources));
         }
     };
@@ -243,9 +243,10 @@ fn translate_program(
     if !errors.is_empty() {
         for e in &mut errors {
             let text = |span: &Span| sources.text(span).to_string();
-            e.fix = e.fix.take().filter(|f| f.fits(text)).map(|f| f.name_fields(sources.whole()));
+            e.fix = e.fix.take().filter(|f| f.fits(text));
         }
 
+        crate::fix::write_copies(&mut errors, &sources);
         return Err(BuildError::Program(errors, sources));
     }
 
@@ -410,9 +411,9 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
                 Err(mut lower_errors) => {
                     for e in &mut lower_errors {
                         e.fix = e.fix.take().map(|f| f.keep_parens(|span| sources.text(span).to_string()));
-                        e.fix = e.fix.take().map(|f| f.name_fields(sources.whole()));
                     }
 
+                    crate::fix::write_copies(&mut lower_errors, &sources);
                     errors = lower_errors;
                 }
                 Ok(mut program) => {
@@ -424,9 +425,10 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
                     if !own_errors.is_empty() {
                         for e in &mut own_errors {
                             let text = |span: &Span| sources.text(span).to_string();
-                            e.fix = e.fix.take().filter(|f| f.fits(text)).map(|f| f.name_fields(sources.whole()));
+                            e.fix = e.fix.take().filter(|f| f.fits(text));
                         }
 
+                        crate::fix::write_copies(&mut own_errors, &sources);
                         errors = own_errors;
                     } else {
                         found.warnings.extend(link_warnings);

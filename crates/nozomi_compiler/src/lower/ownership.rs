@@ -104,6 +104,10 @@ impl<'a> Lowerer<'a> {
             }
         }
 
+        if let Some(whole) = self.whole_of(place).filter(|_| place.ty == Ty::Str) {
+            return self.need_text(place, &whole);
+        }
+
         let in_vector = matches!(e.kind, Kind::Index(..)) || is_part(e);
         let is_written = root(place).is_some_and(is_written);
         let called = called(e);
@@ -117,7 +121,7 @@ impl<'a> Lowerer<'a> {
             _ => "take it out with `replace`, which leaves another value there",
         });
         let or_way_out = way_out.map(|way| format!(", or {way}")).unwrap_or_default();
-        let needed_by = self.needed_by(&place.span);
+        let needed_by = self.reason(&place.span);
         let lent_from = root(place).and_then(|n| self.bound.get(n)).and_then(|at| self.lent_from.get(at)).cloned();
         let err = self.error(
             "move-out-of-borrow",
@@ -157,7 +161,7 @@ impl<'a> Lowerer<'a> {
 
         let can_follow = is_written || called.is_some_and(is_bytes_of_name);
         // A part is only copied to be kept, so the copy is what was meant.
-        let applies = if is_part(place) { Applies::Machine } else { Applies::Maybe };
+        let applies = if is_part(place) || place.ty == Ty::Str { Applies::Machine } else { Applies::Maybe };
         err.fix = Fix::insert(applies, place.span.end, ".clone").filter(|_| can_follow);
         let help = if in_vector {
             "borrow it with `&` where a borrow is enough, or copy it with `.clone`"
@@ -421,11 +425,17 @@ impl<'a> Lowerer<'a> {
             return e;
         }
 
+        if self.has_own_texts(&e, want) || self.need_texts(&e, "move-out-of-borrow") {
+            return e;
+        }
+
         let label = format!("this is a `{}`", e.ty);
+        let (copy, fix) = self.copy_texts(&e);
         let err =
             self.error("move-out-of-borrow", &e.span, "this holds borrowed values, but owned ones are needed here");
         err.label = Some(label);
-        err.help = Some("copy them first, as in `.map (fun x -> x.clone)`".into());
+        err.help = Some(if fix.is_some() { copy } else { "copy them first, as in `.map (fun x -> x.clone)`".into() });
+        err.fix = fix;
         e
     }
 
@@ -440,9 +450,17 @@ impl<'a> Lowerer<'a> {
                 return e;
             }
 
+            if self.has_own_texts(&e, want) || self.need_texts(&e, "type-mismatch") {
+                return e;
+            }
+
             let message = format!("expected `{needed}`, found `{is}`");
-            self.error("type-mismatch", &e.span, message).help =
-                Some("a `&` inside a type counts too: copy what is in it, as in `.map (fun x -> x.clone)`, or write the same type in both places".into());
+            let (copy, fix) = self.copy_texts(&e);
+            let fix = fix.filter(|_| !has_text_borrow(needed));
+            let copy = if fix.is_some() { &copy } else { "copy what is in it, as in `.map (fun x -> x.clone)`" };
+            let help = format!("a `&` inside a type counts too: {copy}, or write the same type in both places");
+            let err = self.error("type-mismatch", &e.span, message);
+            (err.help, err.fix) = (Some(help), fix);
         }
 
         e

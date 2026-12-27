@@ -1172,8 +1172,8 @@ fn put_in_ok(e: &Expr, edits: &mut Vec<Edit>) {
             let is_one_word =
                 matches!(kind, ExprKind::Name(_) | ExprKind::Int(_) | ExprKind::Str(_) | ExprKind::Tuple(_));
             let (open, close) = if is_one_word { ("Ok ", "") } else { ("Ok (", ")") };
-            edits.push(Edit { span: e.span.start..e.span.start, new: open.into(), from: None });
-            edits.push(Edit { span: e.span.end..e.span.end, new: close.into(), from: None });
+            edits.push(Edit { span: e.span.start..e.span.start, new: open.into(), from: None, after: None });
+            edits.push(Edit { span: e.span.end..e.span.end, new: close.into(), from: None, after: None });
         }
     }
 }

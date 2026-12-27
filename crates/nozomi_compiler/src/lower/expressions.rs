@@ -320,7 +320,9 @@ impl<'a> Lowerer<'a> {
                 for p in alternatives(pat) {
                     let sty = subject.ty.clone();
                     arms.push(self.scoped(|l| {
+                        l.from_text = l.whole_of(&subject);
                         let pat = l.arm_pat(&p, &sty, is_copy);
+                        l.from_text = None;
                         crate::core::Arm { pat, guard: None, body: l.tail(then, &ty) }
                     }));
                 }
@@ -363,7 +365,15 @@ impl<'a> Lowerer<'a> {
     pub(super) fn branch_type(&mut self, e: E<'a>, want: Option<&Ty>) -> Ty {
         match want {
             Some(t) => t.clone(),
-            None => self.held_type(e),
+            None => {
+                let ty = self.held_type(e);
+
+                if ty == Ty::Str {
+                    self.sides(e);
+                }
+
+                ty
+            }
         }
         .stored()
     }

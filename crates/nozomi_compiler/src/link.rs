@@ -320,7 +320,7 @@ pub fn core_files() -> impl Iterator<Item = &'static str> {
 }
 
 pub fn syntax_error(e: nozomi_syntax::tree::ParseError) -> CheckError {
-    let edits: Vec<Edit> = e.edits.into_iter().map(|(span, new)| Edit { span, new, from: None }).collect();
+    let edits: Vec<Edit> = e.edits.into_iter().map(|(span, new)| Edit { span, new, from: None, after: None }).collect();
     let fix = (!edits.is_empty()).then_some(Fix { applies: Applies::Machine, edits });
     CheckError { help: e.help, fix, ..CheckError::new("syntax", &e.range, e.message) }
 }
@@ -1879,7 +1879,11 @@ impl Linker {
                     let (_, path, text) = CORE.iter().find(|c| c.0 == name).expect("a module of `std/core`");
                     self.add(&name, path.to_string(), text, PathBuf::new(), None, None)
                 });
-                if path.len() > 3 { self.inside(m, last)? } else { self.std_target(m, last) }
+                if path.len() > 3 {
+                    self.inside(m, last)?
+                } else {
+                    self.std_target(m, last)
+                }
             }
             "Nozomi" if path.len() == 2 && is_built_in(last) => {
                 let value = crate::builtins::is_prelude_fn(last) || is_case(last);

@@ -1,6 +1,6 @@
 //! The program: one copy of each function for each set of argument types.
 
-use super::borrows::{borrows_in, has_borrow, without_borrows};
+use super::borrows::{borrow_count, borrows_in, has_borrow, without_borrows};
 use super::calls::mentions;
 use super::*;
 use crate::core::DynType;
@@ -523,6 +523,7 @@ impl<'a> Lowerer<'a> {
             && self.type_of(&def.body) == Ty::Unit;
         let is_method_of_dyn = self.cx.self_name.as_deref().is_some_and(is_dyn);
         last_steps(&def.body, &mut self.last_steps);
+        last_values(&def.body, &mut self.results);
 
         let mut body = if is_method_of_dyn {
             let names = params.iter().map(|p| p.0.clone()).collect();
@@ -595,7 +596,14 @@ impl<'a> Lowerer<'a> {
         if chosen.iter().any(|t| self.holds(t)) {
             self.borrows.entry(pat.span.start).or_insert_with(|| borrows_in(ty));
         } else {
-            self.borrows.insert(pat.span.start, borrows_in(ty));
+            // A function is lowered once for the types it has alone, and those say nothing
+            // about the borrows that its callers give: `tally text.words`.
+            let new = borrows_in(ty);
+            let known = self.borrows.entry(pat.span.start).or_insert_with(|| new.clone());
+
+            if borrow_count(known) < borrow_count(&new) {
+                *known = new;
+            }
         }
     }
     pub(super) fn lookup(&self, name: &str) -> Option<Entry<'a>> {

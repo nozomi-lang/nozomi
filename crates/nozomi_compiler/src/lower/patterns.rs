@@ -35,6 +35,10 @@ impl<'a> Lowerer<'a> {
                         self.lent_from.insert(p.span.start, from.clone());
                     }
 
+                    if let Some(whole) = self.from_text.clone().filter(|_| self.holds(ty)) {
+                        self.texts.insert(p.span.start, whole);
+                    }
+
                     if self.sees_copies {
                         self.copied_parts.insert(p.span.start);
                     }
@@ -237,6 +241,7 @@ impl<'a> Lowerer<'a> {
                 });
                 let arm = self.scoped(|l| {
                     l.from = Some(subject.span.clone());
+                    l.from_text = l.whole_of(&subject);
 
                     let pat = match borrow_there(&sty) {
                         // A name for a whole borrow is a copy of it, as in a `let`.
@@ -247,7 +252,7 @@ impl<'a> Lowerer<'a> {
                         _ => l.arm_pat(&p, &sty, is_copy),
                     };
 
-                    l.from = None;
+                    (l.from, l.from_text) = (None, None);
                     crate::core::Arm { pat, guard, body: l.tail(&arm.body, want) }
                 });
                 out.push(arm);

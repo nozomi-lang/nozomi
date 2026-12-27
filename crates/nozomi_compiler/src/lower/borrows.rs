@@ -176,14 +176,19 @@ pub(super) fn borrows_in(t: &Ty) -> Type {
 }
 
 pub(crate) fn has_borrow(t: &Type) -> bool {
+    borrow_count(t) > 0
+}
+pub(super) fn borrow_count(t: &Type) -> usize {
+    let all = |ts: &[Type]| ts.iter().map(borrow_count).sum();
+
     match t {
-        Type::Ref { .. } => true,
-        Type::Fn { params, ret } => params.iter().any(has_borrow) || has_borrow(ret),
-        Type::Option(t) | Type::Slice(t) => has_borrow(t),
-        Type::Array { elem, .. } => has_borrow(elem),
-        Type::Tuple(ts) => ts.iter().any(has_borrow),
-        Type::Path { args, .. } => args.iter().any(has_borrow),
-        _ => false,
+        Type::Ref { inner, .. } => 1 + borrow_count(inner),
+        Type::Fn { params, ret } => all(params) + borrow_count(ret),
+        Type::Option(t) | Type::Slice(t) => borrow_count(t),
+        Type::Array { elem, .. } => borrow_count(elem),
+        Type::Tuple(ts) => all(ts),
+        Type::Path { args, .. } => all(args),
+        _ => 0,
     }
 }
 

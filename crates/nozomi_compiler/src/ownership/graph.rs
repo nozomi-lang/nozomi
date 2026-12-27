@@ -3,7 +3,8 @@
 use super::CheckError;
 use crate::ast::Span;
 use crate::core::*;
-use crate::lower::source_name;
+use crate::fix::Fix;
+use crate::lower::{copier, gives_parts, has_no_arguments, has_text_borrow, source_name};
 use crate::rust_crates::{RustFn, RustTy};
 use std::collections::{HashMap, HashSet};
 
@@ -231,11 +232,35 @@ pub struct Node {
     /// Is it the borrow of something that has to stay as it is while the rest of a call, or
     /// its index, is worked out?
     pub lent: Option<Lent>,
-    /// Is it the borrow of a text that `text.bytes` makes?
-    pub is_of_bytes: bool,
+    /// What the borrow of a text is for, if that gives parts of it.
+    pub part: Option<TextPart>,
     pub act: Act,
     pub span: Span,
     pub next: Vec<usize>,
+}
+
+/// `text.trim` borrows `text`, and gives a part of it.
+#[derive(Clone)]
+pub struct TextPart {
+    pub kind: PartKind,
+    /// All of `text.trim`.
+    pub span: Span,
+    /// What copies it.
+    pub copy: Option<Fix>,
+    /// Is it given to a field that is a `&String`?
+    pub is_field: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum PartKind {
+    Bytes,
+    One,
+    List,
+    Option,
+    /// The parts that a loop goes through.
+    Loop,
+    /// They are inside something else.
+    Other,
 }
 
 #[derive(Clone, Copy)]
@@ -263,6 +288,10 @@ pub struct Capture {
 }
 
 pub struct Body {
+    /// Is it a `fun`, and not the function itself?
+    pub is_closure: bool,
+    /// `.words`, which has no name for the text.
+    pub is_short: bool,
     pub nodes: Vec<Node>,
     /// Nothing, if it isn't a closure.
     pub captures: Vec<Capture>,
@@ -391,7 +420,7 @@ fn build_as<'a>(p: &'a Program, f: &'a Function, is_open: bool) -> Graph {
     };
     b.body(&f.params, &f.body);
     let nodes = std::mem::take(&mut b.nodes);
-    b.bodies.push(Body { nodes, captures: Vec::new() });
+    b.bodies.push(Body { nodes, captures: Vec::new(), is_closure: false, is_short: false });
     let mut has_mixed = false;
 
     for l in b.locals.iter_mut().filter(|l| l.drop_uses == Uses::Part && l.has_drop) {
@@ -502,7 +531,7 @@ impl Builder<'_> {
             is_capture: false,
             is_for_later: false,
             lent: None,
-            is_of_bytes: false,
+            part: None,
             act,
             span,
             next,
@@ -952,7 +981,17 @@ impl Builder<'_> {
             Kind::Keeping(values, _) => self.parts(values.iter().map(|v| &v.1), e, None),
             Kind::Tuple(xs) | Kind::Variant(_, xs) => self.parts(xs.iter(), e, lasts),
             Kind::Vector(xs) => self.parts(xs.iter(), e, None),
-            Kind::Struct(fields) => self.parts(fields.iter().map(|f| &f.1), e, lasts),
+            Kind::Struct(fields) => {
+                let first = self.nodes.len();
+                let value = self.parts(fields.iter().map(|f| &f.1), e, lasts);
+                let is_text = |span: &Span| fields.iter().any(|(_, x)| x.span == *span && x.ty == Ty::Str.by_ref());
+
+                for part in self.nodes[first..].iter_mut().filter_map(|n| n.part.as_mut()) {
+                    part.is_field |= is_text(&part.span);
+                }
+
+                value
+            }
             Kind::Update(base, fields) => self.parts([&**base].into_iter().chain(fields.iter().map(|f| &f.1)), e, None),
             Kind::Format(parts) => {
                 self.holes(parts, span);
@@ -1548,10 +1587,7 @@ impl Builder<'_> {
                 node.is_for_later |= matches!(node.act, Act::Borrow { to, .. } if from.contains(&From::Same(to)));
             }
 
-            if name == "string_bytes" {
-                let borrow = b.nodes[first..].iter_mut().rfind(|n| matches!(n.act, Act::Borrow { .. }));
-                borrow.into_iter().for_each(|n| n.is_of_bytes = true);
-            }
+            b.mark_parts(first, name, xs, e);
 
             Some(if is_generic { b.held(from, &e.span) } else { b.made(from, &e.ty, &e.span) })
         })
@@ -1610,6 +1646,8 @@ impl Builder<'_> {
                 return None;
             }
 
+            b.mark_parts(first, name, xs, e);
+
             if name.starts_with("string.each_") {
                 // The loop needs the text and what it looks for, and a part only the text.
                 let all = b.held(given.iter().map(|(_, v)| From::Same(*v)).collect(), &e.span);
@@ -1630,6 +1668,37 @@ impl Builder<'_> {
             let is_made = xs.iter().any(|x| matches!(x.ty.strip(), Ty::Fn(..)));
             Some(if is_made { b.made(from, &e.ty, &e.span) } else { b.held(from, &e.span) })
         })
+    }
+
+    /// Remembers what the borrows of a text in the first argument are for. The last call of
+    /// `text.trim.words` says it best.
+    fn mark_parts(&mut self, first: usize, name: &str, xs: &[Expr], e: &Expr) {
+        let Some(of) = xs.first() else { return };
+        let is_new = gives_parts(name);
+
+        let kind = match &e.ty {
+            _ if name == "string_bytes" => PartKind::Bytes,
+            _ if name.starts_with("string.each_") => PartKind::Loop,
+            Ty::Ref(t) if **t == Ty::Str => PartKind::One,
+            Ty::Vector(t) if **t == Ty::Str.by_ref() => PartKind::List,
+            Ty::Option(t) if **t == Ty::Str.by_ref() => PartKind::Option,
+            t if has_text_borrow(t) => PartKind::Other,
+            _ => return,
+        };
+        let copy = match kind {
+            PartKind::One => Fix::after(&e.span, if has_no_arguments(e) { ".clone" } else { " |> .clone" }),
+            _ => copier(&e.ty).and_then(|copy| Fix::after(&e.span, &copy)),
+        };
+
+        for node in &mut self.nodes[first..] {
+            let is_there = of.span.start <= node.span.start && node.span.end <= of.span.end;
+
+            if is_there && matches!(node.act, Act::Borrow { .. }) && (is_new || node.part.is_some()) {
+                // In `text.words |> .tally` the words can be copied, but not a Map with them.
+                let copy = copy.clone().or(node.part.take().and_then(|p| p.copy));
+                node.part = Some(TextPart { kind, span: e.span.clone(), copy, is_field: false });
+            }
+        }
     }
 
     /// What the library gets from the functions in `xs`.
@@ -1798,7 +1867,9 @@ impl Builder<'_> {
             }
         }
 
-        self.bodies.push(Body { nodes: inner, captures });
+        // It can have parentheses: `(.split_once "=")`.
+        let is_short = body.span.start <= span.start + 1;
+        self.bodies.push(Body { nodes: inner, captures, is_closure: true, is_short });
         to
     }
 
@@ -1907,7 +1978,7 @@ impl Builder<'_> {
             };
 
             let (span, is_call) = (node.span.clone(), node.is_call);
-            let (is_for_later, is_of_bytes) = (node.is_for_later, node.is_of_bytes);
+            let (is_for_later, part) = (node.is_for_later, node.part.clone());
             self.nodes.push(Node {
                 clone_until: None,
                 is_inside: true,
@@ -1915,7 +1986,7 @@ impl Builder<'_> {
                 is_capture: false,
                 is_for_later,
                 lent: None,
-                is_of_bytes,
+                part,
                 act,
                 span,
                 next,

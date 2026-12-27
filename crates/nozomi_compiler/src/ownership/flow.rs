@@ -1,13 +1,14 @@
 //! What was moved before each step, and which borrows are used after it.
 
 use super::graph::{
-    short_capture, Act, Body, Capture, From, Given, Graph, How, LentTo, Local, Node, Origin, Place, Step, Uses,
+    short_capture, Act, Body, Capture, From, Given, Graph, How, LentTo, Local, Node, Origin, PartKind, Place, Step,
+    TextPart, Uses,
 };
 use crate::ast::Span;
 use crate::check::CheckError;
 use crate::core::{Closures, Kept, Lending, Ty};
 use crate::fix::{Applies, Fix};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::rc::Rc;
 
 /// Borrows, by the step that makes them.
@@ -131,6 +132,8 @@ struct Flow<'a> {
     locals: &'a [Local],
     nodes: &'a [Node],
     captures: &'a [Capture],
+    is_closure: bool,
+    is_short: bool,
     /// The variables from outside a closure that can hold borrows. What they
     /// hold lasts longer than the closure.
     outside: BTreeSet<usize>,
@@ -155,7 +158,7 @@ struct Flow<'a> {
 }
 
 impl<'a> Flow<'a> {
-    fn new(graph: &'a Graph, Body { nodes, captures }: &'a Body) -> Flow<'a> {
+    fn new(graph: &'a Graph, Body { nodes, captures, is_closure, is_short }: &'a Body) -> Flow<'a> {
         let locals = &graph.locals[..];
         let mut before = vec![Vec::new(); nodes.len()];
 
@@ -172,6 +175,8 @@ impl<'a> Flow<'a> {
             locals,
             nodes,
             captures,
+            is_closure: *is_closure,
+            is_short: *is_short,
             outside,
             before,
             used_after,
@@ -808,8 +813,9 @@ impl<'a> Flow<'a> {
                 Act::End(_) => {
                     let mut dropped = self.dropped_after[i].difference(&self.used_after[i]);
                     let user = dropped.find(|&&l| self.used_by_drop(l, state, Borrows::new()).contains(&b));
-                    self.outlives(b, &place, user.copied())
+                    self.outlives(i, b, &place, user.copied())
                 }
+                _ if how != Use::Look && self.part_in_use(i, b, &place, state) => {}
                 _ => self.conflict(i, b, &place, how, here.contains(&b)),
             }
         }
@@ -943,8 +949,13 @@ impl<'a> Flow<'a> {
             let is_short = !place.is_behind_reference() && is_own(place.local) && !lasts;
 
             if is_short && self.reported.insert((b, place.local)) {
-                let mut e = self.too_short(b, place, &self.nodes[i].span);
-                e.notes = self.note(b, i, "it is borrowed here");
+                let e = match self.text_part(b, place) {
+                    Some(part) => self.part_returned(part, &self.nodes[i].span, place),
+                    None => CheckError {
+                        notes: self.note(b, i, "it is borrowed here"),
+                        ..self.too_short(b, place, &self.nodes[i].span)
+                    },
+                };
                 self.errors.push(e);
             }
         }
@@ -1101,20 +1112,25 @@ impl<'a> Flow<'a> {
                 let is_later = place.local > user && self.locals[place.local].has_end;
 
                 if is_later && !place.is_behind_reference() && self.reported.insert((b, place.local)) {
-                    self.outlives(b, &Place { local: place.local, path: vec![] }, Some(user));
+                    self.outlives(self.nodes.len(), b, &Place { local: place.local, path: vec![] }, Some(user));
                 }
             }
         }
     }
 
     /// `user` is what still uses the borrow in its `drop`.
-    fn outlives(&mut self, borrow: usize, place: &Place, user: Option<usize>) {
-        let mut e = self.too_short(borrow, place, &self.nodes[borrow].span);
+    fn outlives(&mut self, i: usize, borrow: usize, place: &Place, user: Option<usize>) {
+        let mut e = match self.text_part(borrow, place) {
+            Some(part) if self.is_result(i) => self.part_returned(part, &part.span, place),
+            Some(part) => self.part_too_long(part, i, place),
+            None => self.too_short(borrow, place, &self.nodes[borrow].span),
+        };
 
         if let (Some(user), Some(_)) = (user, &self.locals[place.local].name) {
             let (user, name) = (self.name(&Place { local: user, path: vec![] }), self.name(place));
             e.help =
                 Some(format!("{user} was made before {name}, and its `drop` still uses {name}: make {name} first"));
+            e.fix = None;
         }
 
         self.errors.push(e);
@@ -1138,9 +1154,13 @@ impl<'a> Flow<'a> {
             e.message =
                 format!("Rust gets a copy of this `{}`, which doesn't live long enough for this borrow", local.ty);
             e.help = Some("use the result in the same statement, and keep only a `.clone` of what is in it".into());
-        } else if self.nodes[borrow].is_of_bytes {
+        } else if self.nodes[borrow].part.as_ref().is_some_and(|p| p.kind == PartKind::Bytes) {
             let or_name = if local.name.is_none() { ", or give the text a name first" } else { "" };
             e.help = Some(format!("the bytes are gone when the text is: copy them with `.clone`{or_name}"));
+        } else if let Some(fix) = self.needless_copy(borrow).filter(|_| local.name.is_none()) {
+            e.message = "this copy is gone while a borrow of it is still in use".into();
+            e.help = Some("a borrow is enough here: leave out the `.clone`".into());
+            e.fix = Some(fix);
         } else if local.name.is_none() {
             e.help = Some("give the value a name first, in a `let` of its own".into());
 
@@ -1156,6 +1176,168 @@ impl<'a> Flow<'a> {
         }
 
         e
+    }
+
+    /// The part of a text that this borrow is for. The bytes of one have their own messages.
+    fn text_part(&self, borrow: usize, place: &Place) -> Option<&'a TextPart> {
+        let is_part = self.locals[place.local].is_part;
+        self.nodes[borrow].part.as_ref().filter(|p| p.kind != PartKind::Bytes && !is_part)
+    }
+    /// What has this borrow at a step.
+    fn holders_of<'s>(&'s self, borrow: usize, state: &'s State) -> impl Iterator<Item = usize> + 's {
+        let has = move |l: &usize| self.reached(*l, state, Borrows::new()).contains(&borrow);
+        state.holds.keys().copied().filter(has)
+    }
+
+    /// `text.push 'c'` while `first`, which is `text.trim`, is used after it.
+    fn part_in_use(&mut self, i: usize, borrow: usize, place: &Place, state: &State) -> bool {
+        let Some(part) = self.text_part(borrow, place) else { return false };
+
+        if self.nodes[borrow].lent.is_some_and(|l| i <= l.until) {
+            return false;
+        }
+
+        let name = self.name(place);
+        let holders = self.holders_of(borrow, state).filter(|l| self.used_after[i].contains(l));
+        let (named, others): (BTreeSet<_>, BTreeSet<_>) = holders.partition(|&l| self.locals[l].name.is_some());
+        let is_loop = part.kind == PartKind::Loop && !others.is_empty();
+        let next = if is_loop { None } else { self.next_use(i, &named) };
+
+        let what = match &self.nodes[i].act {
+            Act::Move(_) => "be given away",
+            _ => "change",
+        };
+        let why = if is_loop { "a loop still goes through it" } else { "a part of it is still in use" };
+        let note = match part.kind {
+            _ if is_loop => "the loop goes through it here",
+            PartKind::One | PartKind::Option => "this is a part of it",
+            _ => "these are parts of it",
+        };
+
+        let (help, fix) = if is_loop {
+            let end = self.nodes[borrow].span.end;
+            let fix = Fix::insert(Applies::Machine, end, ".clone");
+            ("go through a copy of the text, made with `.clone`".to_string(), fix)
+        } else {
+            let (help, fix) = self.copy_part(part);
+            (format!("{help}, or finish using it first"), fix)
+        };
+
+        let mut notes = vec![(part.span.clone(), note.to_string())];
+
+        if let Some((local, step)) = next {
+            let user = self.name(&Place { local, path: vec![] });
+            notes.push((self.nodes[step].span.clone(), format!("{user} is still used here")));
+        }
+
+        let message = format!("{name} can't {what} here, because {why}");
+        let e = CheckError::new("borrow-conflict", &self.nodes[i].span, message);
+        self.errors.push(CheckError { notes, help: Some(help), fix, ..e });
+        true
+    }
+    /// The first step after `i` that uses one of these.
+    fn next_use(&self, i: usize, holders: &BTreeSet<usize>) -> Option<(usize, usize)> {
+        let mut seen = HashSet::new();
+        let mut work: VecDeque<usize> = self.nodes[i].next.iter().copied().collect();
+
+        while let Some(step) = work.pop_front() {
+            if !seen.insert(step) {
+                continue;
+            }
+
+            if let Some(local) = uses(&self.nodes[step].act).into_iter().find(|l| holders.contains(l)) {
+                return Some((local, step));
+            }
+
+            work.extend(&self.nodes[step].next);
+        }
+
+        None
+    }
+
+    /// The steps that always follow this one, up to a loop or a branch.
+    fn steps_from(&self, i: usize) -> impl Iterator<Item = &'a Act> + '_ {
+        let next = |&i: &usize| match self.nodes.get(i).map(|n| &n.next[..]) {
+            Some(&[one]) if one > i => Some(one),
+            _ => None,
+        };
+        std::iter::successors(next(&i), next).map(|i| &self.nodes[i].act)
+    }
+    /// Does the function give its value right after this step?
+    fn is_result(&self, i: usize) -> bool {
+        let is_quiet = |a: &&Act| matches!(a, Act::End(_) | Act::Hold { .. } | Act::Use(_) | Act::Nothing);
+        self.steps_from(i).find(|a| !is_quiet(a)).is_some_and(|a| matches!(a, Act::Return(_)))
+    }
+    /// Is this the end of a `let`, and not of `all.push …`?
+    fn is_let(&self, i: usize) -> bool {
+        let to = self.steps_from(i).find_map(|act| match act {
+            Act::Store { .. } => Some(None),
+            Act::Hold { to, .. } | Act::StoreAt { into: Place { local: to, .. }, .. } => {
+                self.locals[*to].name.as_ref().map(Some)
+            }
+            _ => None,
+        });
+        to.flatten().is_some()
+    }
+
+    /// `all.push line.trim`, where `line` is gone before `all` is.
+    fn part_too_long(&self, part: &TextPart, i: usize, place: &Place) -> CheckError {
+        let has_name = self.locals[place.local].name.is_some();
+        let (mut help, fix) = self.copy_part(part);
+
+        if !has_name && self.is_let(i) {
+            help += ", or give the text a name first, in a `let` of its own";
+        }
+
+        let message = match has_name {
+            true => format!("a part of {} is still in use after the text is gone", self.name(place)),
+            false => "a part of this text is still in use after the text is gone".into(),
+        };
+        let e = CheckError::new("borrow-outlives-value", &part.span, message);
+        CheckError { help: Some(help), fix, ..e }
+    }
+    /// A function gives a part of a text that it made.
+    fn part_returned(&self, part: &TextPart, span: &Span, place: &Place) -> CheckError {
+        let name = if self.locals[place.local].name.is_some() { self.name(place) } else { "a text".into() };
+        let (copy, fix) = self.copy_part(part);
+        let function = if self.is_closure { "`fun`" } else { "function" };
+        let message = format!("this gives a part of {name}, which is gone when the {function} is done");
+        let own = match part.kind {
+            PartKind::List => "a `Vector<String>`",
+            PartKind::Option => "a `String?`",
+            _ => "a `String`",
+        };
+        let notes = if part.span == *span { vec![] } else { vec![(part.span.clone(), "the part is made here".into())] };
+        let e = CheckError::new("borrow-outlives-value", span, message);
+
+        // What a `fun` gives is seldom written.
+        if self.is_closure {
+            let fix = match self.is_short {
+                true => fix.and_then(|f| f.with_fun(part.span.start)),
+                false => fix.filter(|_| self.locals[place.local].name.is_some()),
+            };
+            return CheckError { notes, help: Some(copy), fix, ..e };
+        }
+
+        CheckError { notes, help: Some(format!("{copy}, and let the function give {own}")), ..e }
+    }
+    fn copy_part(&self, part: &TextPart) -> (String, Option<Fix>) {
+        let copy = part.copy.as_ref().map_or("", |f| f.edits[0].new.trim_start_matches(" |> "));
+
+        match part.kind {
+            _ if part.is_field => ("make the field a `String`, and copy the part with `.clone`".into(), None),
+            PartKind::One | PartKind::Option => (format!("copy the part with `{copy}`"), part.copy.clone()),
+            PartKind::Loop => ("copy the parts that you keep with `.clone`".into(), None),
+            _ if copy.is_empty() => ("copy the parts with `.clone`".into(), None),
+            _ => (format!("copy the parts with `{copy}`"), part.copy.clone()),
+        }
+    }
+    /// `names.first |> .unwrap_or other.clone`, where a borrow of `other` is what is needed.
+    fn needless_copy(&self, borrow: usize) -> Option<Fix> {
+        let span = &self.nodes[borrow].span;
+        let is_copied = |n: &&Node| n.clone_until == Some(span.end) && n.span.start == span.start;
+        let copied = self.nodes.iter().find(is_copied)?;
+        Fix::replace(Applies::Machine, copied.span.end..span.end, "")
     }
 
     fn conflict(&mut self, i: usize, borrow: usize, place: &Place, how: Use, is_here: bool) {

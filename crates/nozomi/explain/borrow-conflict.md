@@ -22,6 +22,17 @@ let main () =
 Use the borrow for the last time before the change, or copy what you need with
 `.clone`.
 
+A part of a text, such as `text.trim` or a word of `text.words`, borrows that text. So the
+text can't change while the part is in use, unless the part is a copy:
+
+```nozomi
+let main () =
+  let mut text = " ann "
+  let name = text.trim.clone
+  text.push_str "and bob"
+  print "#{name} #{text}"
+```
+
 A method borrows only the fields of `self` that it uses, so a loop over
 `self.orders` can call one that changes `self.log`. One that a `.nzi` file lists
 borrows all of them, unless its line names them:

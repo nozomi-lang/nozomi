@@ -1,0 +1,55 @@
+/// A part of a text, where a text of its own is needed.
+struct User
+  name: String
+
+let in_struct (line: &String) = User { name: line.trim }
+
+let in_list (line: &String) : Vector<String> = [line.trim, line.clone]
+
+let all_of_it (line: &String) : Vector<String> = line.words
+
+let an_option (line: &String) : String? = line.words.first
+
+let of_itself () =
+  let mut text = " a "
+  text = text.trim
+  print text
+
+let one_side (is_short: bool) (name: &String) =
+  let shown = if is_short then name.trim else "#{name}…"
+  print shown
+
+let one_arm (n: u32) (name: &String) =
+  match n with
+    | 0 -> name.trim
+    | _ -> "#{name} #{n}"
+
+let result (line: &String) = line.trim
+
+let result_with_type (line: &String) : String =
+  let part = line.trim
+  part
+
+let with_arguments (line: &String) : String =
+  line.get (0..3) |> .unwrap_or ""
+
+let of_a_vector (xs: &Vector<String>) =
+  let part = xs[0..2]
+  print part.len
+
+/// A copy, or a borrow, is right in each of them.
+let right (line: &String) : &String =
+  let mut text = line.trim.clone
+  text = text.trim.clone
+  let user = User { name: line.trim.clone }
+  let all: Vector<String> = line.words |> .map .clone
+  let part = &all[0..1]
+  print "#{text} #{user.name} #{part.len}"
+  line.trim
+
+let main () =
+  print "#{(in_struct "a").name} #{in_list "a":?} #{all_of_it "a":?} #{an_option "a":?}"
+  print "#{one_arm 0 "a"} #{result "a"} #{result_with_type "a"} #{with_arguments "abc"} #{right "a"}"
+  of_itself
+  one_side true "a"
+  of_a_vector ["a", "b"]

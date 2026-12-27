@@ -19,6 +19,26 @@ let main () =
   print "#{kept.len} #{names.len}"
 ```
 
+A part of a text is a borrow of that text too. `line.trim`, `text.lines` and the other
+methods that give parts copy nothing, so a part needs a `.clone` where a `String` of its
+own is wanted:
+
+```nozomi
+struct User
+  name: String
+
+let read (line: &String) = User { name: line.trim.clone }
+
+let shorten (name: &String) =
+  if name.len < 10 then name.trim.clone else "#{name.get (0..9) |> .unwrap_or ""}…"
+
+let main () =
+  let mut text = " ann "
+  text = text.trim.clone
+  let texts: Vector<String> = "a b".words |> .map .clone
+  print "#{(read text).name} #{shorten text} #{texts.len}"
+```
+
 Where a borrow is enough, `&names[0]` copies nothing. To take the items instead of
 copying them, loop with `for name in move names`.
 

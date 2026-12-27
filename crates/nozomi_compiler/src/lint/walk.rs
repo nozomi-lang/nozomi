@@ -534,7 +534,8 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
         };
 
         let edits = sides.into_iter().zip(new).filter(|(s, new)| !s.is_empty() || !new.is_empty());
-        let edits = edits.map(|(span, new)| crate::fix::Edit { span, new: new.into(), from: None }).collect();
+        let edits =
+            edits.map(|(span, new)| crate::fix::Edit { span, new: new.into(), from: None, after: None }).collect();
         let w = self.warn("bool-comparison", &e.span, format!("comparing with `{constant}` isn't needed"));
         w.help = Some(if is_same { "use the value itself" } else { "use `!` in front of the value" }.into());
         w.fix = Some(Fix { applies: Applies::Machine, edits });

@@ -1,0 +1,70 @@
+/// The text changes, or is gone, while a part of it is in use.
+struct Held
+  name: &String
+
+let changed () =
+  let mut text = "a b"
+  let first = text.trim
+  text.push 'c'
+  print first
+
+let changed_in_loop () =
+  let mut text = "a b"
+  for word in text.words
+    text.push_str word
+  print text
+
+let new_value () =
+  let mut text = "a b"
+  let words = text.words
+  text = "new"
+  print words.len
+
+let given_away () : Vector<String> =
+  let text = "a b"
+  let first = text.trim
+  let all = [text]
+  print first
+  all
+
+let gone_in_loop (names: &Vector<String>) =
+  let mut all = []
+  for name in names
+    let line = "#{name}, too"
+    all.push line.trim
+  print "#{all:?}"
+
+let gone_in_struct (names: &Vector<String>) =
+  let mut held = None
+  for name in names
+    let line = "#{name}, too"
+    held = Some Held { name: line.trim }
+  if let Some h = held then print h.name
+
+let without_name () =
+  let first = "A b".lower.trim
+  print first
+
+let made_here (path: &String) : Vector<&String> =
+  let text = path.lower
+  text.words
+
+let part_of_made (path: &String) : &String? =
+  let text = path.lower
+  text.words.first
+
+let in_fun (names: &Vector<String>) =
+  let all = names.map (fun name -> 
+    let line = name.lower
+    line.trim)
+  print all.len
+
+let main () =
+  changed
+  changed_in_loop
+  new_value
+  gone_in_loop ["a"]
+  gone_in_struct ["a"]
+  without_name
+  in_fun ["a"]
+  print "#{given_away:?} #{made_here "a":?} #{part_of_made "a":?}"

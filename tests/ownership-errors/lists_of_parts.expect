@@ -1,4 +1,4 @@
-6: error[move-out-of-borrow]: `word` is borrowed here, so its value can't be moved
-14: error[move-out-of-borrow]: `word` is borrowed here, so its value can't be moved
-20: error[move-out-of-borrow]: `word` is borrowed here, so its value can't be moved
-26: error[move-out-of-borrow]: `word` is borrowed here, so its value can't be moved
+6: error[move-out-of-borrow]: `word` is only a part of `text`, and a text of its own is needed here
+14: error[move-out-of-borrow]: `word` is only a part of `text`, and a text of its own is needed here
+20: error[move-out-of-borrow]: `word` is only a part of `text`, and a text of its own is needed here
+26: error[move-out-of-borrow]: `word` is only a part of `text`, and a text of its own is needed here

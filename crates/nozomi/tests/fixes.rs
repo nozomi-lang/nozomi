@@ -360,7 +360,7 @@ fn a_value_that_cant_be_moved_out_has_a_copy_only_if_there_is_one() {
 /// `text.bytes` is only lent, so each error about it has to say how to get a copy.
 #[test]
 fn bytes_that_a_program_keeps_need_a_copy() {
-    for (name, count) in [("text_bytes_gone", 9), ("text_bytes_kept", 9)] {
+    for (name, count) in [("text_bytes_gone", 7), ("text_bytes_kept", 9)] {
         let path = format!("{}/../../tests/ownership-errors/{name}.nz", env!("CARGO_MANIFEST_DIR"));
         let (_, out, _) = nozomi(&["check", "--json", &path]);
         assert_eq!(out.lines().count(), count, "{out}");
@@ -396,6 +396,163 @@ let main () =
     let fixed = std::fs::read_to_string(&path).unwrap();
     let copied = text.replace("/ 2]", "/ 2].clone").replace("[1..]", "[1..].clone").replace("[2..]", "[2..].clone");
     assert_eq!(fixed, copied);
+}
+
+/// Each of these needs a text of its own, or a part that outlives its text.
+#[test]
+fn a_part_of_a_text_that_is_kept_gets_a_clone() {
+    let text = "\
+struct User
+  name: String
+
+let short (name: &String) (is_short: bool) =
+  if is_short then name.trim<clone> else \"#{name}...\"
+
+let first_of (line: &String) : String = line.trim<clone>
+
+let cut (line: &String) : Vector<String> =
+  line.split \", \"<map>
+
+let main () =
+  let mut text = \" ann,bob \"
+  text = text.trim<clone>
+  let user = User { name: text.trim<clone> }
+  let all: Vector<String> = [text.trim<clone>, user.name]
+  let first = text.trim<clone>
+  text.push 'c'
+  let words = text.words<map>
+  text.push 'd'
+  let mut kept = []
+  for word in text<clone>.words
+    text.push_str word
+    let line = \"#{word}!\"
+    kept.push line.trim<clone>
+  let last = \"A b\".lower.trim<clone>
+  print \"#{first} #{words:?} #{kept:?} #{all:?} #{last}\"
+  print \"#{short text true} #{first_of text} #{cut text:?}\"
+";
+    let wrong = text.replace("<clone>", "").replace("<map>", "");
+    let right = text.replace("<clone>", ".clone").replace("<map>", " |> .map .clone");
+    let path = file("parts_of_texts", &wrong);
+    let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), right, "{err}");
+    assert!(is_good, "{err}");
+}
+
+/// Both parts give the same message, one after the other.
+#[test]
+fn two_parts_in_one_line_are_both_copied() {
+    let text = "\
+let main () =
+  let mut text = \"one two\"
+  let part = text.get (0..3) |> .unwrap<clone>
+  text.push_str (text.get (3..5) |> .unwrap<clone>)
+  print \"#{text} #{part}\"
+";
+    let path = file("two_parts", &text.replace("<clone>", ""));
+    let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text.replace("<clone>", " |> .clone"), "{err}");
+    assert!(is_good, "{err}");
+}
+
+/// Lists, pairs and Maps of parts. All of these were right when each part was a copy.
+#[test]
+fn what_has_parts_of_a_text_in_it_is_copied_as_a_whole() {
+    let copied = |head: &str, body: &str, expected: &str| {
+        let main = "\nlet main () = print \"#{made \"a=b c\":?}\"\n";
+        let path = file("in_a_value", &format!("let made (text: &String) : {head} = {body}\n{main}"));
+        let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+        assert!(is_good, "{body}: {err}");
+        let fixed = std::fs::read_to_string(&path).unwrap();
+        assert!(fixed.contains(&format!(" = {expected}\n")), "{fixed}");
+    };
+
+    copied("Map<String, usize>", "text.words |> .tally", "text.words |> .map .clone |> .tally");
+    copied("Set<String>", "Set.from text.words", "Set.from (text.words |> .map .clone)");
+    copied(
+        "usize",
+        "text.words.len + size text.words\n\nlet size (all: &Vector<String>) = all.len",
+        "text.words.len + size (text.words |> .map .clone)\n\nlet size (all: &Vector<String>) = all.len",
+    );
+    copied(
+        "(String, String)?",
+        "text.split_once \"=\"",
+        "text.split_once \"=\" |> .map fun (a, b) -> (a.clone, b.clone)",
+    );
+    copied(
+        "Vector<(usize, String)>",
+        "text.words.enumerate",
+        "text.words.enumerate |> .map fun (a, b) -> (a, b.clone)",
+    );
+    copied(
+        "Vector<String>",
+        "text.split_where (fun c -> c == ' ')",
+        "text.split_where (fun c -> c == ' ') |> .map .clone",
+    );
+    copied("Vector<Vector<String>>", "text.lines.map .words", "text.lines.map .words |> .map fun a -> a.map .clone");
+    copied("Map<usize, Vector<String>>", "text.words.group_by .len", "(text.words |> .map .clone).group_by .len");
+    copied(
+        "Vector<String>",
+        "[\"a \", text.clone].map .trim",
+        "[\"a \", text.clone].map (fun text -> text.trim.clone)",
+    );
+    copied(
+        "Vector<String>",
+        "[\"a b\", text.clone].flat_map .words",
+        "[\"a b\", text.clone].flat_map (fun text -> text.words |> .map .clone)",
+    );
+    copied(
+        "Vector<String>",
+        "[\"a b\", text.clone].flat_map (.split \"=\")",
+        "[\"a b\", text.clone].flat_map (fun text -> text.split \"=\" |> .map .clone)",
+    );
+    // Here the copy is what has to go.
+    copied(
+        "usize",
+        "text.split_once \"=\" |> .unwrap_or (text.clone, \"\") |> fun (a, _) -> a.len",
+        "text.split_once \"=\" |> .unwrap_or (text, \"\") |> fun (a, _) -> a.len",
+    );
+}
+
+/// `lines` has parts, so it can't get a list of texts later.
+#[test]
+fn a_variable_with_parts_gets_copies_from_the_start() {
+    let text = "\
+let longer (all: &Vector<String>) : Vector<String> = all.map fun one -> \"#{one}!\"
+
+let main () =
+  let text = \"a b\"
+  let mut words = text.words
+  if words.len > 1 then words = longer [\"c\"]
+  print \"#{words:?}\"
+";
+    let path = file("copies_from_the_start", text);
+    let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{err}");
+    let fixed = text.replace("text.words", "text.words |> .map .clone");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), fixed);
+}
+
+/// The error is at the one place, and the reason is at another one.
+#[test]
+fn an_error_about_a_part_of_a_text_shows_why() {
+    let err = |body: &str| {
+        let main = "let main () =\n  shown \"a\"\n";
+        let path = file("why_of_a_part", &format!("let shown (name: &String) =\n{body}\n{main}"));
+        nozomi(&["check", path.to_str().unwrap()]).2
+    };
+
+    let side = err("  let long = if name.len < 9 then name.trim else \"#{name}...\"\n  print long\n");
+    assert!(side.contains("only a part of `name`"), "{side}");
+    assert!(side.contains("this is a text of its own, so the other side must be one too"), "{side}");
+
+    let changed = err("  let mut text = name.clone\n  let first = text.trim\n  text.push 'c'\n  print first\n");
+    assert!(changed.contains("--------- this is a part of it"), "{changed}");
+    assert!(changed.contains("----- `first` is still used here"), "{changed}");
+
+    // A name of its own wouldn't help in the loop.
+    let gone = err("  let mut all = []\n  for c in name.chars\n    all.push \"#{c}!\".trim\n  print all.len\n");
+    assert!(gone.contains("= help: copy the part with `.clone`\n"), "{gone}");
 }
 
 /// Where a place can get another value, the help says how to take the old one.

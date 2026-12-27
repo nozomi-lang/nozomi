@@ -1,0 +1,11 @@
+5: error[move-out-of-borrow]: this is only a part of `line`, and a text of its own is needed here
+7: error[move-out-of-borrow]: this is only a part of `line`, and a text of its own is needed here
+9: error[move-out-of-borrow]: each text in this is only a part of `line`, and texts of their own are needed here
+11: error[move-out-of-borrow]: this is only a part of `line`, and a text of its own is needed here
+15: error[move-out-of-borrow]: this is only a part of `text`, and a text of its own is needed here
+19: error[move-out-of-borrow]: this is only a part of `name`, and a text of its own is needed here
+24: error[move-out-of-borrow]: this is only a part of `name`, and a text of its own is needed here
+27: error[move-out-of-borrow]: this is only a part of `line`, and a text of its own is needed here
+31: error[move-out-of-borrow]: `part` is only a part of `line`, and a text of its own is needed here
+34: error[move-out-of-borrow]: this is only a part of `line`, and a text of its own is needed here
+37: error[move-out-of-borrow]: this would move a part out of `xs`

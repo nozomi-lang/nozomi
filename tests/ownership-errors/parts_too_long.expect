@@ -1,0 +1,10 @@
+8: error[borrow-conflict]: `text` can't change here, because a part of it is still in use
+14: error[borrow-conflict]: `text` can't change here, because a loop still goes through it
+20: error[borrow-conflict]: `text` can't change here, because a part of it is still in use
+26: error[borrow-conflict]: `text` can't be given away here, because a part of it is still in use
+34: error[borrow-outlives-value]: a part of `line` is still in use after the text is gone
+41: error[borrow-outlives-value]: a part of `line` is still in use after the text is gone
+45: error[borrow-outlives-value]: a part of this text is still in use after the text is gone
+50: error[borrow-outlives-value]: this gives a part of `text`, which is gone when the function is done
+54: error[borrow-outlives-value]: this gives a part of `text`, which is gone when the function is done
+59: error[borrow-outlives-value]: this gives a part of `line`, which is gone when the `fun` is done

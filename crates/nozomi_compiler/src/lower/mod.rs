@@ -32,6 +32,7 @@ mod parts;
 mod patterns;
 mod rust_calls;
 mod statements;
+mod text_parts;
 mod types;
 
 use crate::ast::{
@@ -51,6 +52,8 @@ use nozomi_syntax::parser::{is_made_up, SELECT};
 use patterns::{alternatives, is_looked_at};
 use rust_calls::{has_brackets, is_rust, lent_items, starts_in_rust};
 use std::collections::{HashMap, HashSet};
+use text_parts::Whole;
+pub(crate) use text_parts::{copier, gives_parts, has_no_arguments, has_text_borrow};
 
 type E<'a> = &'a ast::Expr;
 
@@ -207,6 +210,18 @@ struct Lowerer<'a> {
     /// The types read now are in the brackets of a Rust one.
     is_exact: bool,
     empty: empty::Empty,
+    /// The names of parts of a text, by place, with what they borrow from. And the same for
+    /// the pattern being read.
+    texts: HashMap<usize, Whole>,
+    from_text: Option<Whole>,
+    /// Where a variable gets parts of a text, and the fix that copies them, by its place.
+    made: HashMap<usize, (Span, Fix)>,
+    /// The variable that gets a new value now.
+    assigned: Option<String>,
+    /// Why values are needed at a place: where that shows, and what to say there.
+    reasons: Vec<(Span, (Span, String))>,
+    /// What the functions give back.
+    results: Vec<Span>,
 }
 
 /// Lower a checked file. The checker must have found no errors.
@@ -284,6 +299,12 @@ fn lower_from<'a>(
         twins: HashSet::new(),
         is_exact: false,
         empty: empty::Empty::default(),
+        texts: HashMap::new(),
+        from_text: None,
+        made: HashMap::new(),
+        assigned: None,
+        reasons: Vec::new(),
+        results: Vec::new(),
     };
     let mut main = None;
     let mut top_level = None;
@@ -344,7 +365,8 @@ fn lower_from<'a>(
         l.changed = false;
         l.is_used = true;
         l.errors.clear();
-        l.forget_reasons();
+        l.reasons.clear();
+        l.results.clear();
         l.names.clear();
         l.borrows.clear();
         l.warnings.clear();
@@ -537,6 +559,23 @@ fn last_steps(body: &ast::Expr, out: &mut HashSet<Span>) {
                 out.insert(at.span.clone());
             }
         }
+    }
+}
+
+/// Where the values are that a body gives.
+fn last_values(body: &ast::Expr, out: &mut Vec<Span>) {
+    match &body.kind {
+        ExprKind::Block(statements) => {
+            if let Some(ast::Stmt::Expr(e)) = statements.last() {
+                last_values(e, out);
+            }
+        }
+        ExprKind::If { then, else_, .. } | ExprKind::IfLet { then, else_, .. } => {
+            last_values(then, out);
+            else_.iter().for_each(|e| last_values(e, out));
+        }
+        ExprKind::Match { arms, .. } => arms.iter().for_each(|a| last_values(&a.body, out)),
+        _ => out.push(body.span.clone()),
     }
 }
 

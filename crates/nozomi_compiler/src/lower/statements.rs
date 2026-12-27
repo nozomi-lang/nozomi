@@ -111,7 +111,10 @@ impl<'a> Lowerer<'a> {
 
                 // The `else` can't see the names the pattern binds.
                 let else_ = else_.as_ref().map(|e| self.tail(e, &Ty::Unit));
+                self.note_made(pat, &value);
+                self.from_text = self.whole_of(&value);
                 let pat = self.pat(pat, &value.ty.clone());
+                self.from_text = None;
                 out.push(Stmt::Let { pat, value, else_ });
             }
             ast::Stmt::Fns { fns, .. } => self.local_fns(fns),
@@ -145,6 +148,7 @@ impl<'a> Lowerer<'a> {
                         // A closure can run again.
                         if self.cx.ret.len() == 1 {
                             last_steps(v, &mut self.last_steps);
+                            last_values(v, &mut self.results);
                         }
 
                         self.tail(v, &ret)
@@ -288,7 +292,9 @@ impl<'a> Lowerer<'a> {
             return out.push(Stmt::Assign(place, x));
         }
 
+        self.assigned = if let Kind::Local(name) = &place.kind { Some(name.clone()) } else { None };
         let mut x = self.tail(value, &place.ty.clone());
+        self.assigned = None;
 
         if op.is_none() {
             self.indices_first(&mut place, &mut x, out);
@@ -636,11 +642,13 @@ impl<'a> Lowerer<'a> {
             _ => None,
         };
 
+        let whole = if let Iter::Items(x) = &iter { self.whole_of(x) } else { None };
+
         let stmt = self.scoped(|l| {
             let is_part = !matches!(pat.kind, PatKind::Bind { .. });
-            l.from = over;
+            (l.from, l.from_text) = (over, whole);
             let pat = l.arm_pat(pat, elem, is_part && matches!(elem, Ty::Ref(_)));
-            l.from = None;
+            (l.from, l.from_text) = (None, None);
 
             Stmt::For { par, pat, iter, body: l.tail(body, &Ty::Unit) }
         });

@@ -1,3 +1,3 @@
-27: error[borrow-outlives-value]: `line` doesn't live long enough for this borrow
-33: error[borrow-conflict]: `text` is still borrowed, so it can't be changed or moved here
-35: error[borrow-conflict]: `text` is still borrowed, so it can't be changed or moved here
+27: error[borrow-outlives-value]: a part of `line` is still in use after the text is gone
+33: error[borrow-conflict]: `text` can't change here, because a loop still goes through it
+35: error[borrow-conflict]: `text` can't change here, because a part of it is still in use
