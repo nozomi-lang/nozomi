@@ -2,7 +2,7 @@
 //! program must do the same in `nozomi run` and when it is built.
 
 use std::ffi::OsStr;
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -978,4 +978,38 @@ fn errors_in_a_script_have_the_right_place() {
     let fixed = std::fs::read_to_string(&file).unwrap();
     assert!(fixed.starts_with("#!/usr/bin/env -S nozomi run\n\nuse Nozomi.Heap\n"), "{fixed}");
     assert_eq!(nozomi("run"), "1\n");
+}
+
+/// The system gives memory that is 0 already, and only counts what a program then writes. So 2 GB
+/// of zeros take hardly any, for every type whose 0 has no bits set.
+#[test]
+fn a_vector_of_zeros_takes_memory_only_where_it_is_written() {
+    let folder = Folder::new("zeros");
+    let (file, program) = (folder.0.join("main.nz"), folder.0.join("program"));
+    let source = r##"
+let zeros<T: Clone> (count: usize) (zero: T) : Vector<T> = Vector.filled count zero
+
+let main () =
+  let mut bytes: Vector<u8> = zeros 400_000_000 0
+  let numbers: Vector<i64> = Vector.filled 50_000_000 0
+  let halves: Vector<f64> = Vector.filled 50_000_000 0.0
+  let flags = Vector.filled 400_000_000 false
+  let letters = Vector.filled 100_000_000 '\0'
+  bytes[123_456_789] = 7
+  print "#{bytes[123_456_789]} #{bytes[399_999_999]} #{numbers[49_999_999]} #{halves[1]} #{flags[5]} #{letters[9] == '\0'}"
+  let _ = Io.read_line
+"##;
+    std::fs::write(&file, source).unwrap();
+    let built = Command::new(NOZOMI).arg("build").arg(&file).arg("-o").arg(&program).output().unwrap();
+    assert!(built.status.success(), "{}", said(&built));
+
+    let mut child = Command::new(&program).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    let used = Command::new("ps").args(["-o", "rss=", "-p", &child.id().to_string()]).output().unwrap();
+    child.stdin.take().unwrap().write_all(b"\n").unwrap();
+    assert!(child.wait().unwrap().success());
+    assert_eq!(line, "7 0 0 0.0 false true\n");
+    let kilobytes: u64 = said(&used).trim().parse().unwrap();
+    assert!(kilobytes < 50_000, "{kilobytes} KB");
 }

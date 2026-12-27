@@ -759,6 +759,16 @@ impl<'a> Lowerer<'a> {
                 let n = self.arg_as(&args[0].1, &usize_);
                 std(Kind::Std("alloc", vec![n]))
             }
+            ("Intrinsics", "alloc_filled") => {
+                let Ty::Ptr(t, _) = &ty else { return unit(span) };
+                let (n, x) = (self.arg_as(&args[0].1, &usize_), self.arg_as(&args[1].1, t));
+                std(Kind::Std("alloc_filled", vec![n, x]))
+            }
+            ("Intrinsics", "fills_page") => {
+                let item = self.arg(&args[0].1, None);
+                let (item, n) = (self.borrow(item), self.arg_as(&args[1].1, &usize_));
+                std(Kind::Std("fills_page", vec![item, n]))
+            }
             ("Intrinsics", "debug_check") => {
                 let ok = self.scalar(match &args[0].1 {
                     Arg::Ast(e) => e,

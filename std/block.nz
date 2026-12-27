@@ -58,6 +58,9 @@ impl Block<T>
   let fit &mut self count =
     if count + self.size / 4 < self.size then self.resize count
 
+impl<T: Clone> Block<T>
+  let filled size (item: T) = Self { start: Intrinsics.alloc_filled size item, size }
+
 impl Drop for Block<T>
   let drop &mut self =
     // SAFETY: the memory came from `alloc` with this size, and dies here.

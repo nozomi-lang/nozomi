@@ -109,6 +109,7 @@ impl Vector<T>
 
 impl<T: Clone> Vector<T>
   let filled count (item: T) =
+    if Intrinsics.fills_page item count then return Self { block: Block.filled count item, count }
     let mut all = Self.with_capacity count
 
     for i in 0..count

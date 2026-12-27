@@ -1,0 +1,41 @@
+//! Vectors that are filled, with sizes around a page of memory. Large ones with zeros take
+//! memory that is 0 already.
+
+struct Point deriving Clone, Eq, Debug
+  x: i32
+  is_far: bool
+
+/// Fills it, looks at both ends, changes it, and lets it grow and shrink.
+let try_out<T: Clone + Eq + Debug> (name: String) (count: usize) (item: T) (other: T) =
+  let mut all = Vector.filled count item.clone
+  assert all.len == count
+  assert all.all fun one -> one == item
+  if count > 0 then all[count / 2] = other.clone
+  all.push other
+  all.push item
+  all.truncate (count / 2 + 1)
+  print "#{name} #{count}: #{all.len} left, the last is #{all[all.len - 1]:?}"
+
+let main () =
+  let zero: u8 = 0
+  let large_zero: i64 = 0
+
+  for bytes in [0, 1, 4095, 4096, 4097, 10000]
+    try_out "u8" bytes zero 7
+    try_out "i64" (bytes / 8) large_zero (-1)
+
+  for count in [3, 1000, 1024]
+    try_out "char" count '\0' 'x'
+    try_out "pair" count (zero, false) (1, true)
+    try_out "struct" count (Point { x: 0, is_far: false }) (Point { x: 9, is_far: true })
+    try_out "text" count "" "some text"
+    try_out "none" count None (Some true)
+    try_out "unit" count () ()
+
+  // This zero has a bit that is set.
+  let below: Vector<f64> = Vector.filled 1000 (-0.0)
+  let halves: Vector<f64> = Vector.filled 1000 0.0
+  print "#{1.0 / below[999]} #{1.0 / halves[999]} #{halves.sum}"
+
+  let rows: Vector<Vector<u16>> = Vector.filled 3 (Vector.filled 3000 0)
+  print "#{rows.map fun row -> row.len + usize.from row[2999]:?}"

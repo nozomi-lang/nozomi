@@ -1,0 +1,32 @@
+u8 0: 1 left, the last is 7
+i64 0: 1 left, the last is -1
+u8 1: 1 left, the last is 7
+i64 0: 1 left, the last is -1
+u8 4095: 2048 left, the last is 7
+i64 511: 256 left, the last is -1
+u8 4096: 2049 left, the last is 7
+i64 512: 257 left, the last is -1
+u8 4097: 2049 left, the last is 7
+i64 512: 257 left, the last is -1
+u8 10000: 5001 left, the last is 7
+i64 1250: 626 left, the last is -1
+char 3: 2 left, the last is 'x'
+pair 3: 2 left, the last is (1, true)
+struct 3: 2 left, the last is Point { x: 9, is_far: true }
+text 3: 2 left, the last is "some text"
+none 3: 2 left, the last is Some true
+unit 3: 2 left, the last is ()
+char 1000: 501 left, the last is 'x'
+pair 1000: 501 left, the last is (1, true)
+struct 1000: 501 left, the last is Point { x: 9, is_far: true }
+text 1000: 501 left, the last is "some text"
+none 1000: 501 left, the last is Some true
+unit 1000: 501 left, the last is ()
+char 1024: 513 left, the last is 'x'
+pair 1024: 513 left, the last is (1, true)
+struct 1024: 513 left, the last is Point { x: 9, is_far: true }
+text 1024: 513 left, the last is "some text"
+none 1024: 513 left, the last is Some true
+unit 1024: 513 left, the last is ()
+-inf inf 0.0
+[3000, 3000, 3000]

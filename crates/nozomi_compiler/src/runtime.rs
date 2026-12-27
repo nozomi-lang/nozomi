@@ -1713,6 +1713,20 @@ pub fn alloc<T>(count: usize) -> *mut T {
     if p.is_null() { std::alloc::handle_alloc_error(layout) }
     p.cast()
 }
+/// Do so many of an item fill a page of memory, without anything to drop? Then `alloc_filled`
+/// is worth a call.
+#[inline(always)]
+pub fn fills_page<T>(_: &T, count: usize) -> bool {
+    !std::mem::needs_drop::<T>() && count.saturating_mul(size_of::<T>()) >= 4096
+}
+/// Memory with `count` copies of an item. For the 0 of a number, `vec!` asks for memory that
+/// is 0 already, which the system gives without writing to it.
+#[inline(never)]
+pub fn alloc_filled<T: Clone>(count: usize, item: T) -> *mut T {
+    if std::alloc::Layout::array::<T>(count).is_err() { trap("this is too much memory", "alloc") }
+    // `vec!` promises room for exactly `count` items, so `free` gives back all of it.
+    std::mem::ManuallyDrop::new(vec![item; count]).as_mut_ptr()
+}
 /// For the start of a `Block`: `alloc` never gives a null pointer. So Rust can
 /// use null for the `None` of a `String?`.
 #[inline(always)]

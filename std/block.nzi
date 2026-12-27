@@ -34,3 +34,8 @@ impl Block<T>
   /// Gives back the slots after the first `count`, if they are more than a quarter of
   /// it. For fewer, moving the rest costs more time than the memory is worth.
   package val fit : &mut self -> usize -> ()
+
+impl<T: Clone> Block<T>
+  /// Every slot holds a copy of the item. For the 0 of a number the memory comes from the
+  /// system as 0, and nothing is written.
+  package val filled : usize -> T -> Self
