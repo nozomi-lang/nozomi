@@ -1,0 +1,20 @@
+/// Decimals of all sizes, the smallest and the largest too: a built program and
+/// `nozomi run` have to write each of them alike.
+let main () =
+  let mut random: u64 = 192
+
+  let steps: i32 = 110
+
+  for step in 0..steps
+    random = random *% 6364136223846793005 +% 1442695040888963407
+    let digits = random >> (random % 53 + 11)
+    let large: f64 = try "#{digits}e#{step * 6 - 340}".parse
+    let small: f32 = try "-#{digits}e#{step - 60}".parse
+    let usual: f32 = try "#{digits}e-3".parse
+    print "#{large} #{small:?} #{usual}"
+
+  // Whole ones have a point up to 10^15, which an `f32` can't have exactly.
+  for text in ["999999999999999", "1e15", "9007199254740993", "1e16", "0.1", "-0.0", "inf", "-inf", "NaN"]
+    let double: f64 = try text.parse
+    let single: f32 = try text.parse
+    print "#{double} #{single}"

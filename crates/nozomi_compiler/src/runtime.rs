@@ -4,6 +4,7 @@
 // for a crate that Rust code uses.
 
 use super::{Items, String, Vector};
+use decimals::{digits_of, write_digits, Decimal};
 use std::cell::Cell;
 use std::cmp::Ordering;
 use std::hash::{BuildHasher, Hash, RandomState};
@@ -193,12 +194,28 @@ macro_rules! floats { ($($t:ident)*) => { $(
     }
     impl Show for $t {
         fn debug(&self, out: &mut String) {
-            use std::fmt::Write;
-            if self.is_finite() && self.fract() == 0.0 && self.abs() < 1e15 { write!(out, "{self:.1}") } else { write!(out, "{self}") }.unwrap()
+            if !self.is_finite() { return out.push_str(if self.is_nan() { "NaN" } else if *self > 0.0 { "inf" } else { "-inf" }) }
+            if self.is_sign_negative() { out.push_str("-") }
+            if self.fract() == 0.0 && self.abs() < 1e15 {
+                decimal(out, self.abs() as u64);
+                return out.push_str(".0")
+            }
+            const SIZE: u32 = $t::MANTISSA_DIGITS - 1;
+            let bits = self.to_bits() as u64;
+            let (whole, power) = (bits & ((1 << SIZE) - 1), (bits >> SIZE) as i32 & (2 * $t::MAX_EXP - 1));
+            // The smallest numbers have no first bit that is left out.
+            let first = ((power > 0) as u64) << SIZE;
+            float(out, whole | first, power.max(1) - $t::MAX_EXP + 1 - SIZE as i32, whole == 0 && power > 1)
         }
         fn compound(&self) -> bool { *self < 0.0 }
     }
 )* } }
+#[inline(never)]
+fn float(out: &mut String, whole: u64, power: i32, is_near: bool) {
+    let number = Decimal::new(whole, power, is_near);
+    let (size, room) = number.size();
+    write_more(out, size, room, |place| number.write(place))
+}
 ints!(i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 usize isize);
 floats!(f32 f64);
 
@@ -735,46 +752,27 @@ fn part(text: &String, start: usize, end: usize) -> Lent<'_, String> {
     lend_text(unsafe { text.as_str().get_unchecked(start..end) })
 }
 
-/// The digits of 0 to 99.
-static PAIRS: [[u8; 2]; 100] = {
-    let mut pairs = [[0; 2]; 100];
-    let mut n = 0;
-
-    while n < 100 {
-        pairs[n] = [b'0' + n as u8 / 10, b'0' + n as u8 % 10];
-        n += 1;
-    }
-
-    pairs
-};
-
-/// Adds the digits of a number, two at a time and right where they belong.
+/// Makes the text longer by `size` bytes. `write` has to fill them, and gets a place with
+/// `room` for more.
 #[inline]
-fn decimal(out: &mut String, mut n: u64) {
-    let size = n.checked_ilog10().unwrap_or(0) as usize + 1;
+fn write_more(out: &mut String, size: usize, room: usize, write: impl FnOnce(&mut [std::mem::MaybeUninit<u8>])) {
     let start = out.len();
 
-    if start + size > super::vector_capacity(&out.f_utf8) {
-        super::string_grow(out, size);
+    if start + room > super::vector_capacity(&out.f_utf8) {
+        super::string_grow(out, room);
     }
 
     // SAFETY: there is room for this many bytes after the text.
-    let digits = unsafe {
+    write(unsafe {
         let place = out.f_utf8.f_block.f_start.as_ptr().add(start);
-        std::slice::from_raw_parts_mut(place.cast::<std::mem::MaybeUninit<u8>>(), size)
-    };
-    let mut pairs = digits.rchunks_exact_mut(2);
-
-    for pair in &mut pairs {
-        pair.write_copy_of_slice(&PAIRS[(n % 100) as usize]);
-        n /= 100;
-    }
-
-    if let [first] = pairs.into_remainder() {
-        first.write(b'0' + n as u8);
-    }
-
+        std::slice::from_raw_parts_mut(place.cast(), room)
+    });
     out.f_utf8.f_count = start + size;
+}
+#[inline]
+fn decimal(out: &mut String, n: u64) {
+    let size = digits_of(n);
+    write_more(out, size, size, |place| write_digits(place, n))
 }
 
 /// So that the text of a value can be written as Rust's own is.

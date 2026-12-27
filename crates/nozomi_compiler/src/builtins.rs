@@ -148,11 +148,12 @@ pub fn some_int_type(of: &[Whole]) -> &'static str {
 
 // ------------------------------------------------------------- formatting
 
-fn fmt_float(f: f64, digits: impl std::fmt::Display) -> String {
-    if f.is_finite() && f.fract() == 0.0 && f.abs() < 1e15 {
+/// A built program does this with `runtime/decimals.rs`.
+fn fmt_float(is_whole: bool, f: impl std::fmt::Display) -> String {
+    if is_whole {
         format!("{f:.1}")
     } else {
-        digits.to_string()
+        f.to_string()
     }
 }
 
@@ -170,8 +171,8 @@ pub fn debug(v: &Value) -> String {
         Value::Bool(b) => b.to_string(),
         Value::Int(n) => n.to_string(),
         Value::Large(n) => n.to_string(),
-        Value::Float(f) => fmt_float(*f, f),
-        Value::Single(f) => fmt_float(*f as f64, f),
+        Value::Float(f) => fmt_float(f.fract() == 0.0 && f.abs() < 1e15, f),
+        Value::Single(f) => fmt_float(f.fract() == 0.0 && f.abs() < 1e15, f),
         Value::Char(c) => format!("{c:?}"),
         Value::Str(s) => format!("{:?}", s.borrow()),
         Value::Tuple(t) => format!("({})", t.borrow().iter().map(debug).collect::<Vec<_>>().join(", ")),

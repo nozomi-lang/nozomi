@@ -31,6 +31,7 @@ const RUNTIME: &str = include_str!("runtime.rs");
 const PROGRAM: &str = include_str!("runtime/program.rs");
 const LIBRARY: &str = include_str!("runtime/library.rs");
 const ARGUMENTS: &str = include_str!("runtime/arguments.rs");
+const DECIMALS: &str = include_str!("runtime/decimals.rs");
 const LANES: &str = include_str!("runtime/lanes.rs");
 const TEXT_LANES: &str = include_str!("runtime/text_lanes.rs");
 const THREADS: &str = include_str!("runtime/threads.rs");
@@ -349,7 +350,7 @@ impl<'a> Printer<'a> {
         let has_threads = self.out.contains("nz::par_");
         let has_tasks = self.out.contains("nz::run(") || !self.async_calls.is_empty() || self.out.contains("nz::Fut<");
         self.out.push_str(RUNTIME);
-        put!(self, "mod arguments {{\n{ARGUMENTS}}}\n");
+        put!(self, "mod arguments {{\n{ARGUMENTS}}}\nmod decimals {{\n{DECIMALS}}}\n");
         parts.iter().for_each(|part| self.out.push_str(part));
 
         if has_threads || self.out.contains("nz::cores(") {

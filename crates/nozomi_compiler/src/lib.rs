@@ -54,6 +54,9 @@ pub mod arguments;
 #[path = "runtime/system.rs"]
 pub mod system;
 
+#[cfg(test)]
+mod decimals;
+
 /// The allocator of built programs, for the compiler and the interpreter too.
 pub mod small_blocks {
     use std::sync::atomic::{AtomicBool, Ordering as Order};
