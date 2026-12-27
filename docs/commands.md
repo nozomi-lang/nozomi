@@ -193,7 +193,10 @@ see that `rustc` removed all of them.
   function, `nozomi asm` shows its instructions there.
 - A generic function is shown once for each type that it is used with.
 - `L1e4` is a place in the function that a jump goes to.
-- It reads the program with `otool` and `atos` on a Mac, and with `objdump` and `addr2line`
+- On x86-64, it uses Intel syntax: `mov rax, rbx` puts `rbx` into `rax`.
+- It has no flags. The processor is the one that `package.toml` names, or else the usual one
+  for `nozomi build`. What `--target-cpu`, `--lto=fat` and `--pgo` change isn't shown.
+- It reads the program with `otool` or `objdump`, and `atos` on a Mac or `addr2line`
   on Linux. They come with the linker that `nozomi build` needs.
 
 ## A Small Program

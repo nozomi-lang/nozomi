@@ -11,7 +11,9 @@ use crate::build::{build_to_read, BuildError, Translated, CRATE};
 use crate::core::Program;
 use crate::link::Sources;
 use crate::lower::source_name;
+use crate::release::arch;
 use crate::rust::Output;
+use crate::toolchain::{find, Needs};
 use std::collections::{HashMap, HashSet};
 use std::ops::RangeInclusive;
 use std::path::Path;
@@ -45,7 +47,8 @@ pub struct Instruction {
 pub fn assembly(path: &str, source: &str, work: &Path) -> Result<Assembly, BuildError> {
     let program = work.join("program");
     let (t, rust) = build_to_read(path, source, work, &program)?;
-    let text = disassembled(&program).map_err(BuildError::Tool)?;
+    let arch = find(Needs::Rustc).and_then(|rust| arch(&rust)).map_err(BuildError::Tool)?;
+    let text = disassembled(&program, arch == "x86_64").map_err(BuildError::Tool)?;
     let mut found = functions(&text);
     // Rust's library has thousands that no code of the program is in.
     found.retain(|f| f.symbol.contains(CRATE));
@@ -82,19 +85,17 @@ impl Found<'_> {
     }
 }
 
-fn disassembled(program: &Path) -> Result<String, String> {
-    let mut tool = if cfg!(target_os = "macos") {
-        // Its `objdump` doesn't know the newer instructions of ARM.
-        let mut otool = Command::new("otool");
-        otool.arg("-tV");
-        otool
-    } else {
-        let mut objdump = Command::new("objdump");
-        objdump.args(["-d", "--no-show-raw-insn"]);
-        objdump
+fn disassembled(program: &Path, is_x86: bool) -> Result<String, String> {
+    let (tool, args): (_, &[&str]) = match (cfg!(target_os = "macos"), is_x86) {
+        // `objdump` doesn't know the newer instructions of ARM there, and `otool` no Intel syntax.
+        (true, false) => ("otool", &["-tV"]),
+        // With `--macho` it writes the same as `otool`.
+        (true, true) => ("objdump", &["--macho", "-d", "--no-show-raw-insn", "-M", "intel"]),
+        (false, false) => ("objdump", &["-d", "--no-show-raw-insn"]),
+        (false, true) => ("objdump", &["-d", "--no-show-raw-insn", "-M", "intel"]),
     };
 
-    output(tool.arg(program))
+    output(Command::new(tool).args(args).arg(program))
 }
 
 /// For each address the line that it is for, and then the calls around that if it was inlined, as
@@ -121,7 +122,8 @@ fn lines(program: &Path, addresses: &[u64], work: &Path) -> Result<Vec<Vec<Strin
 /// `main_01 (in program) (/tmp/main.rs:12)`, and an empty line after each address.
 fn of_atos(text: String) -> Vec<Vec<String>> {
     let line = |l: &str| Some(l.rsplit_once(" (")?.1.strip_suffix(')')?.to_string());
-    text.trim_end().split("\n\n").map(|all| all.lines().filter_map(line).collect()).collect()
+    let text = text.strip_suffix("\n\n").unwrap_or(&text);
+    text.split("\n\n").map(|all| all.lines().filter_map(line).collect()).collect()
 }
 
 /// The address, and then lines such as `/tmp/main.rs:12 (discriminator 3)`.
@@ -212,9 +214,10 @@ impl Names<'_> {
         while let Some(start) = rest.find(is_in_name) {
             let end = rest[start..].find(|c| !is_in_name(c)).map_or(rest.len(), |n| start + n);
             let word = &rest[start..end];
-            // `401150 <main+0x1a>`, and only `0x401150` on a Mac, where `#0x10` is a number.
+            // `401150 <main+0x1a>`, and only `0x401150` on a Mac. `#0x10` is a number.
             let place = rest[end..].strip_prefix(" <").and_then(|after| after.split_once('>'));
-            let is_address = place.is_some() || word.starts_with("0x") && !rest[..start].ends_with('#');
+            let is_address =
+                place.is_some() || is_jump(name) && word.starts_with("0x") && !rest[..start].ends_with('#');
             let to = address(word).filter(|to| is_address && inside.addresses().contains(to));
 
             text.push_str(&rest[..start]);
@@ -279,6 +282,12 @@ fn of_library(name: &str) -> String {
         Some(("string", method)) => format!("String.{method}"),
         _ => source_name(name).unwrap_or(name).to_string(),
     }
+}
+
+/// `jne` and `call`, or `b.ne`, `bl`, `cbz` and `tbnz` on ARM. For another instruction, `0x401150`
+/// is a number.
+fn is_jump(name: &str) -> bool {
+    matches!(name, "call" | "b" | "bl") || ["j", "b.", "cb", "tb"].iter().any(|start| name.starts_with(start))
 }
 
 /// Can this be in the name of a symbol?
@@ -356,20 +365,20 @@ mod tests {
 program:     file format elf64-x86-64
 
 0000000000001139 <_RNvNtCs6s6vOFra1WD_14nozomi_program2nz5flush>:
-    1139:\tpush   %rbp
-    113a:\tcmpq   $0x1139,(%rsi)
+    1139:\tpush   rbp
+    113a:\tcmp    QWORD PTR [rsi],0x1139
     113e:\tje     1143 <_RNvNtCs6s6vOFra1WD_14nozomi_program2nz5flush+0xa>
-    1140:\tlea    0xeac(%rip),%rdi        # 2004 <_IO_stdin_used+0x4>
+    1140:\tlea    rdi,[rip+0xeac]        # 2004 <_IO_stdin_used+0x4>
     1143:\tcall   1030 <puts@plt>
     1148:\tcall   1200 <_RNvNtCs6s6vOFra1WD_14nozomi_program2nz4stop>
     114d:\tret
 ";
         let shown = [
             "nz::flush",
-            "push    %rbp",
-            "cmpq    $0x1139,(%rsi)",
+            "push    rbp",
+            "cmp     QWORD PTR [rsi],0x1139",
             "je      La",
-            "lea     0xeac(%rip),%rdi",
+            "lea     rdi,[rip+0xeac]",
             "La: call    puts@plt",
             "call    nz::stop",
             "ret",
@@ -377,6 +386,31 @@ program:     file format elf64-x86-64
         assert_eq!(read(text), shown);
         let lines = "0x0000000000001139\n/tmp/main.rs:3 (discriminator 2)\n/tmp/main.rs:7\n0x000000000000113a\n??:?\n";
         assert_eq!(of_addr2line(lines.into()), [vec!["/tmp/main.rs:3", "/tmp/main.rs:7"], vec!["??:?"]]);
+    }
+
+    #[test]
+    fn it_reads_what_a_mac_with_x86_64_shows() {
+        let text = "
+program:
+(__TEXT,__text) section
+__RNvNtCs6s6vOFra1WD_14nozomi_program2nz5flush:
+100000470:\tpush\trbp
+100000471:\tcmp\trbx, 0x100000470
+100000478:\tje\t0x100000484
+10000047a:\tlea\trdi, [rip + 0x8e] ## literal pool for: \"x\"
+10000047f:\tcall\t0x100000516 ## symbol stub for: _rand
+100000484:\tcall\t__RNvNtCs6s6vOFra1WD_14nozomi_program2nz4stop
+";
+        let shown = [
+            "nz::flush",
+            "push    rbp",
+            "cmp     rbx, 0x100000470",
+            "je      L14",
+            "lea     rdi, [rip + 0x8e]  ; \"x\"",
+            "call    _rand",
+            "L14: call    nz::stop",
+        ];
+        assert_eq!(read(text)[1..], shown);
     }
 
     #[test]
@@ -403,7 +437,8 @@ __RNvNtCs6s6vOFra1WD_14nozomi_program2nz5flush:
         ];
         assert_eq!(read(text)[1..], shown);
         let lines =
-            "add (in program) (/tmp/a b/main.rs:3)\nmain (in program) (/tmp/main.rs:7)\n\nmain (in program) + 8\n";
-        assert_eq!(of_atos(lines.into()), [vec!["/tmp/a b/main.rs:3", "/tmp/main.rs:7"], vec![]]);
+            "add (in program) (/tmp/a b/main.rs:3)\nmain (in program) (/tmp/main.rs:7)\n\nmain (in program) + 8\n\n\n\n";
+        // The last one is after a function, where `atos` knows nothing.
+        assert_eq!(of_atos(lines.into()), [vec!["/tmp/a b/main.rs:3", "/tmp/main.rs:7"], vec![], vec![]]);
     }
 }
