@@ -5,7 +5,7 @@ use super::again::Reason;
 use super::languages::is_plain;
 use super::measure::{Runs, Times, Verdict};
 use super::page;
-use super::report::{self, Entry, Hardware, Report, Unit};
+use super::report::{self, Commands, Entry, Hardware, Report, Unit};
 use nozomi_compiler::json::{self, Json};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -35,7 +35,19 @@ pub fn problems(report: &Report) -> Vec<String> {
     let good: Vec<(&str, &Times)> =
         report.entries.iter().filter_map(|e| Some((e.name.as_str(), e.times.as_ref().ok()?))).collect();
 
-    for (name, times) in &good {
+    for entry in &report.entries {
+        let Ok(times) = &entry.times else { continue };
+        let name = &entry.name;
+
+        // These have a group of their own, and anybody can see which tool it was.
+        if let Some(commands) = &entry.commands {
+            if let Some((tool, _)) = times.rivals.iter().find(|r| commands.of(&r.0).is_none()) {
+                all.push(format!("`{name}` was raced against `{tool}`, and doesn't say how."));
+            }
+
+            continue;
+        }
+
         let mut rivals = times.rivals.iter().map(|r| &r.0).chain(&times.missing_rivals);
 
         if let Some(rival) = rivals.find(|rival| !is_plain(rival)) {
@@ -266,6 +278,7 @@ fn read_entry(json: &Json) -> Option<Entry> {
         unit: Unit::Time,
         times: Err(text("error").unwrap_or_default()),
         measured_again: again.iter().map(|reason| Reason::named(reason.str()?)).collect::<Option<_>>()?,
+        commands: read_commands(json),
     };
 
     if text("status")? != "ok" {
@@ -298,6 +311,17 @@ fn read_entry(json: &Json) -> Option<Entry> {
         rounds: json.get("rounds")?.usize()?,
     });
     Some(entry)
+}
+
+fn read_commands(json: &Json) -> Option<Commands> {
+    let text = |json: &Json, key: &str| Some(json.get(key)?.str()?.to_string());
+    let rivals = json.get("rivals")?.clone().fields().into_iter();
+    Some(Commands {
+        source: text(json, "source")?,
+        lines: json.get("lines")?.usize()?,
+        nozomi: text(json.get("nozomi")?, "command")?,
+        rivals: rivals.filter_map(|(name, r)| Some((name, text(&r, "command")?, text(&r, "version")?))).collect(),
+    })
 }
 
 fn read_runs(json: &Json, unit: Unit) -> Option<Runs> {

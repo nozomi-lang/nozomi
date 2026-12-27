@@ -43,18 +43,29 @@ pub struct Program {
     pub args: Vec<String>,
     /// The bytes of the file, if it was built for this benchmark alone.
     pub size: Option<u64>,
+    /// In a race against real tools: the folder to run in, and what to change in the
+    /// output before it is compared.
+    pub place: Option<(PathBuf, fn(Vec<u8>) -> Vec<u8>)>,
 }
 
 impl Program {
     /// One that was built for this benchmark alone.
     pub fn built(path: PathBuf, args: Vec<String>) -> Program {
         let size = std::fs::metadata(&path).ok().map(|m| m.len());
-        Program { path, args, size }
+        Program { path, args, size, place: None }
     }
 
     /// A tool, or a program that does more than this benchmark.
     pub fn shared(path: PathBuf, args: Vec<String>) -> Program {
-        Program { path, args, size: None }
+        Program { path, args, size: None, place: None }
+    }
+
+    /// With `LC_ALL=C`, `sort` and `grep` look at bytes, as Nozomi does. What a tool says about
+    /// files that it skips isn't part of the race.
+    fn settle(&self, command: &mut Command) {
+        if let Some((folder, _)) = &self.place {
+            command.current_dir(folder).env("LC_ALL", "C").stderr(Stdio::null());
+        }
     }
 }
 
@@ -416,6 +427,10 @@ pub fn same_output(programs: &[(&str, &Program)]) -> Result<(String, Vec<Duratio
     for (label, program) in programs {
         let (time, _, output) = once(program)?;
         times.push(time);
+        let output = match &program.place {
+            Some((_, same)) => same(output),
+            None => output,
+        };
         let digest = sha256(&output);
 
         match &expected {
@@ -436,13 +451,11 @@ pub fn same_output(programs: &[(&str, &Program)]) -> Result<(String, Vec<Duratio
 
 /// One run: how long it took, peak RSS in bytes, and what it printed.
 fn once(program: &Program) -> Result<(Duration, u64, Vec<u8>), String> {
+    let mut command = Command::new(&program.path);
+    command.args(&program.args).stdin(Stdio::null()).stdout(Stdio::piped());
+    program.settle(&mut command);
     let start = Instant::now();
-    let mut child = Command::new(&program.path)
-        .args(&program.args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("cannot run {program}: {e}"))?;
+    let mut child = command.spawn().map_err(|e| format!("cannot run {program}: {e}"))?;
     let mut output = Vec::new();
     child.stdout.take().unwrap().read_to_end(&mut output).map_err(|e| e.to_string())?;
     let (ok, memory) = wait(child)?;
@@ -463,6 +476,7 @@ fn instructions(program: &Program) -> Option<u64> {
     let mut perf = Command::new("perf");
     perf.args(["stat", "-x,", "-e", "instructions:u", "-o"]).arg(&counts).arg("--");
     perf.arg(&program.path).args(&program.args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    program.settle(&mut perf);
     let worked = perf.status().is_ok_and(|status| status.success());
     let text = std::fs::read_to_string(&counts);
     _ = std::fs::remove_file(&counts);

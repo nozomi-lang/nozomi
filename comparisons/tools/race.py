@@ -11,11 +11,11 @@ small files that are hard to get right. After that the programs take turns. It n
 makes is in `target/comparisons`, and the results also go to `results.json` here.
 """
 
-import concurrent.futures, datetime, json, os, pathlib, random, shutil, statistics, subprocess, sys
+import concurrent.futures, datetime, os, pathlib, shutil, statistics, subprocess, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-import racing
+import inputs, racing
 
 WORK = racing.ROOT / "target/comparisons/tools"
 # Without `LC_ALL=C`, `sort` and `wc` look at characters and not at bytes.
@@ -89,68 +89,6 @@ HARD_JSON = r"""{"numbers": [0, -0, 1.0, 1.50, -2.25, 12345678901234567890, 3.14
 "deep": [{"z": 1, "a": [{"b": {"c": [[], {}, [1, [2]]]}}]}, {"a": []}, {}], "nothing": null, "empty": {}, "東京": true}"""
 
 
-def write_text(path):
-    """Lines of up to 18 words. A few words are common and most are rare, as in real text."""
-    pick = random.Random(1)
-    words = some_words(pick)
-    with path.open("w") as file:
-        for _ in range(700_000):
-            file.write(" ".join(words[int(len(words) * pick.random() ** 4)] for _ in range(pick.randint(0, 18))) + "\n")
-
-
-def some_words(pick):
-    return ["".join(pick.choices("etaoinshrdlu", k=pick.randint(2, 9))) for _ in range(50_000)] + ["Zürich", "東京"]
-
-
-def write_numbers(path):
-    pick = random.Random(2)
-    with path.open("w") as file:
-        for _ in range(2_000_000):
-            file.write(f"{pick.randrange(-5_000_000, 90_000_000) / 100:.2f}\n")
-
-
-def write_csv(path):
-    pick = random.Random(3)
-    words = some_words(pick)
-    with path.open("w") as file:
-        file.write("id,region,product,units,price,note\n")
-        for i in range(1_100_000):
-            price = pick.randrange(-5000, 90_000) / 100
-            file.write(f"{i},{pick.choice(words[:200])},{pick.choice(words)},{pick.randrange(40)},{price:.2f},{pick.choice(words)}\n")
-
-
-def write_json(path):
-    pick = random.Random(4)
-    names = ["lamp", "tea", "chair", "Zürich", "東京", 'a "big" cup']
-    with path.open("w") as file:
-        for i in range(250_000):
-            stock = {"here": pick.randrange(50), "is_new": pick.random() < 0.5}
-            name = json.dumps(f"{pick.choice(names)} {pick.randrange(9999)}", ensure_ascii=pick.random() < 0.1)
-            item = f'"id": {i}, "name": {name}, "price": {pick.randrange(90_000) / 100:.2f}, "tags": {json.dumps(pick.sample(names[:3], 2))}'
-            file.write(f'{",\n" if i else '{"items": [\n'}{{{item}, "stock": {json.dumps(stock)}}}')
-        file.write("\n]}\n")
-
-
-def write_log(path):
-    racing.write_log(path, 420_000)
-
-
-def write_part(path):
-    """A few MB for SHA-256, which takes Python seconds for each of them when it is written by hand."""
-    pick = random.Random(5)
-    path.write_bytes(pick.randbytes(2_500_000).hex().encode())
-
-
-INPUTS = {
-    "part.txt": write_part,
-    "text.txt": write_text,
-    "server.log": write_log,
-    "numbers.txt": write_numbers,
-    "orders.csv": write_csv,
-    "orders.json": write_json,
-}
-
-
 def build(tool, language):
     """The start of the command that runs a program, or nothing if there is no such program."""
     source, program = HERE / f"{tool}.{LANGUAGES[language]}", str(WORK / f"{tool}-{language}")
@@ -208,7 +146,7 @@ def main():
     WORK.mkdir(parents=True)
 
     with concurrent.futures.ProcessPoolExecutor(8) as pool:
-        written = [pool.submit(write, WORK / file) for file, write in INPUTS.items()]
+        written = [pool.submit(inputs.write, WORK, file) for file in {file for _, file, _, _ in RACES}]
         built = {(tool, language): pool.submit(build, tool, language) for tool in TOOLS for language in LANGUAGES}
         built = {names: one.result() for names, one in built.items()}
         for one in written:

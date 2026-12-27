@@ -84,23 +84,25 @@ pub fn place(group: &str) -> usize {
 }
 
 /// The kinds of race, which a table never mixes in one row. The last one is for our own
-/// work, and never published.
+/// work, and never published. `Tool` has a table of its own (`real_tools`).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Kind {
     SameSteps,
     OwnStyle,
     Unsafe,
+    Tool,
     Library,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 4] = [Kind::SameSteps, Kind::OwnStyle, Kind::Unsafe, Kind::Library];
+    pub const ALL: [Kind; 5] = [Kind::SameSteps, Kind::OwnStyle, Kind::Unsafe, Kind::Tool, Kind::Library];
 
     pub fn name(self) -> &'static str {
         match self {
             Kind::SameSteps => "same steps",
             Kind::OwnStyle => "own style",
             Kind::Unsafe => "unsafe",
+            Kind::Tool => "real tool",
             Kind::Library => "library or tool",
         }
     }
@@ -108,6 +110,8 @@ impl Kind {
 
 /// `size_csv_stats` is how big the program `csv_stats` is.
 pub const SIZE: &str = "size_";
+/// `tool_sort_text` is a race against the real `sort`.
+pub const TOOL: &str = "tool_";
 
 /// The rivals of these do the job in another way than the Nozomi. For example, they keep
 /// parts of the text where Nozomi makes new ones, or have a thread for each connection.
@@ -117,6 +121,7 @@ pub fn kind(benchmark: &str, rival: &str) -> Kind {
     let benchmark = benchmark.strip_prefix(SIZE).unwrap_or(benchmark);
 
     match rival {
+        _ if !is_plain(rival) && benchmark.starts_with(TOOL) => Kind::Tool,
         _ if !is_plain(rival) => Kind::Library,
         "C++" => Kind::Unsafe,
         _ if OWN_STYLE.contains(&benchmark) => Kind::OwnStyle,
@@ -128,7 +133,8 @@ pub fn kind(benchmark: &str, rival: &str) -> Kind {
 pub fn language(rival: &str) -> &'static str {
     match rival {
         "C++" | "simdjson" | "unordered_dense" | "vqsort" => "C++",
-        "jq" => "C",
+        "jq" | "sort" | "cut" | "awk" | "mawk" | "wc" | "grep" | "find" | "sha256sum" => "C",
+        _ if rival.starts_with("GNU ") || rival.ends_with(" of macOS") => "C",
         "Go" => "Go",
         "Python" => "Python",
         _ => "Rust",

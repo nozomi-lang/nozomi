@@ -1,7 +1,7 @@
 """What the races in this folder share: they build a tool, make its input, let it
 take turns with other tools, and print a table. Import it, there is nothing to run."""
 
-import json, os, pathlib, platform, random, shutil, statistics, subprocess, sys, time
+import json, os, pathlib, platform, shutil, statistics, subprocess, sys, time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 NOZOMI = str(ROOT / "target/release/nozomi")
@@ -23,24 +23,6 @@ def build(source, work):
     for file in (source, source.parent / "package.toml", source.parent / "package.lock"):
         shutil.copy(file, work)
     subprocess.run([NOZOMI, "build", work / source.name, "-o", work / source.parent.name], check=True)
-
-
-def write_log(path, lines):
-    """The lines of a server's log, about 97 bytes each."""
-    pick = random.Random(1)
-    cities = ["Zagreb", "Zürich", "ZÜRICH", "München", "東京", "Oslo", "Porto", "Lyon"]
-    services = ["gateway", "payments", "auth", "search", "billing", "orders", "cache", "mailer"]
-    usual = ["INFO request served", "INFO cache hit", "INFO session renewed", "DEBUG pool has room"]
-    rare = ["ERROR upstream timeout", "ERROR Connection lost", "WARN token expired", "ERROR connection refused"]
-
-    with path.open("w") as file:
-        for i in range(lines):
-            chance = pick.random()
-            what = "ERROR deadlock found" if chance < 0.0002 else pick.choice(rare if chance < 0.02 else usual)
-            when = f"2026-12-{i // 86400 + 1:02}T{i // 3600 % 24:02}:{i // 60 % 60:02}:{i % 60:02}Z"
-            service, city = pick.choice(services), pick.choice(cities) if chance > 0.9 else "Split"
-            path = f"/api/v{'12'[chance < 0.05]}/items" if chance > 0.03 else "/node7/health"
-            file.write(f"{when} {service} {what} city={city} path={path} req={i} took {pick.randrange(900)}ms\n")
 
 
 def lines(path):

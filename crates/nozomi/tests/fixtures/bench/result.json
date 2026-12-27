@@ -179,6 +179,57 @@
    }
   },
   {
+   "name": "tool_find_name",
+   "group": "Tools",
+   "title": "Find some files",
+   "caveats": null,
+   "flagship": false,
+   "source": "comparisons/find_files/main.nz",
+   "lines": 29,
+   "status": "ok",
+   "rounds": 20,
+   "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "others_busy_pct": 1.5,
+   "nozomi": {
+    "command": "find_files 'a|b' tree",
+    "unit": "ms",
+    "peak_rss_bytes": 20000000,
+    "size_bytes": null,
+    "samples": [34.93,34.979,35.028,34.937,34.986,35.035,34.944,34.993,35.042,34.951,35.0,35.049,34.958,35.007,35.056,34.965,35.014,35.063,34.972,35.021]
+   },
+   "itself": {
+    "unit": "ms",
+    "peak_rss_bytes": 20000000,
+    "size_bytes": null,
+    "samples": [34.93,34.979,35.028,34.937,34.986,35.035,34.944,34.993,35.042,34.951,35.0,35.049,34.958,35.007,35.056,34.965,35.014,35.063,34.972,35.021]
+   },
+   "tuned": "not available",
+   "wrapping": null,
+   "rivals": {
+    "find of macOS": {
+     "status": "ok",
+     "command": "find tree -name '*a|b*'",
+     "version": "says no version",
+     "unit": "ms",
+     "peak_rss_bytes": 20000000,
+     "size_bytes": null,
+     "samples": [69.86,69.958,70.056,69.874,69.972,70.07,69.888,69.986,70.084,69.902,70.0,70.098,69.916,70.014,70.112,69.93,70.028,70.126,69.944,70.042]
+    },
+    "GNU find": {
+     "status": "ok",
+     "command": "gfind tree -name '*a|b*'",
+     "version": "find (GNU findutils) 4.10.0",
+     "unit": "ms",
+     "peak_rss_bytes": 20000000,
+     "size_bytes": null,
+     "samples": [27.944,27.983,28.022,27.95,27.989,28.028,27.955,27.994,28.034,27.961,28.0,28.039,27.966,28.006,28.045,27.972,28.011,28.05,27.978,28.017]
+    },
+    "fd": {
+     "status": "not installed"
+    }
+   }
+  },
+  {
    "name": "size_hello",
    "group": "Size",
    "title": "How big `hello` is",

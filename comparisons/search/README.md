@@ -28,6 +28,9 @@ and runs every search with all three tools. The input is the same every time. Al
 have to print exactly the same through a pipe. In a folder each finds the files in another
 order, so there the lines are sorted before they are compared.
 
+Some of these searches are also in the group "Tools" of
+[the official results](../../benches/RESULTS.md).
+
 | In the log | lines | Nozomi | rg | grep | against rg | Nozomi, all | rg, all | against rg |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | a rare word: `deadlock` | 119 | 18.3 ms | 10.5 ms | 197.1 ms | 1.74x slower | 18.2 ms | 10.6 ms | 1.72x slower |

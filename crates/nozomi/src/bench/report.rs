@@ -101,6 +101,26 @@ pub struct Entry {
     pub unit: Unit,
     pub times: Result<Times, String>,
     pub measured_again: Vec<Reason>,
+    /// Only in a race against real tools.
+    pub commands: Option<Commands>,
+}
+
+/// What was run against a real tool, as one would type it.
+#[derive(Clone)]
+pub struct Commands {
+    /// The file with the program in Nozomi, and how many lines it has.
+    pub source: String,
+    pub lines: usize,
+    pub nozomi: String,
+    /// The name of each tool, its command, and what it says about its version.
+    pub rivals: Vec<(String, String, String)>,
+}
+
+impl Commands {
+    /// The command and the version of a tool.
+    pub fn of(&self, tool: &str) -> Option<(&str, &str)> {
+        self.rivals.iter().find(|r| r.0 == tool).map(|r| (&*r.1, &*r.2))
+    }
 }
 
 impl Entry {
@@ -117,6 +137,7 @@ impl Entry {
             unit: Unit::Time,
             times,
             measured_again: Vec::new(),
+            commands: None,
         }
     }
 }
@@ -309,10 +330,14 @@ fn entry_json(entry: &Entry) -> String {
         ("flagship", entry.flagship.to_string()),
         ("measured_again", format!("[{}]", again.join(","))),
     ];
+    let commands = entry.commands.as_ref();
+
+    if let Some(commands) = commands {
+        fields.extend([("source", quoted(&commands.source)), ("lines", commands.lines.to_string())]);
+    }
 
     match &entry.times {
         Ok(times) => {
-            let runs = |runs: &Runs| format!("{{{}}}", runs_json(runs, unit));
             let compared =
                 |runs: &Runs| format!("{{{},{}}}", against_json(&times.new, runs, unit), runs_json(runs, unit));
             let or = |runs: &Option<Runs>, none: &str| runs.as_ref().map_or(none.to_string(), compared);
@@ -322,7 +347,10 @@ fn entry_json(entry: &Entry) -> String {
                 ("rounds", times.rounds.to_string()),
                 ("sha256", quoted(&times.output_sha256)),
                 ("others_busy_pct", times.busy.map_or("null".into(), |busy| format!("{:.2}", busy * 100.0))),
-                ("nozomi", runs(&times.new)),
+                ("nozomi", {
+                    let command = commands.map(|c| format!("\"command\":{},", quoted(&c.nozomi)));
+                    format!("{{{}{}}}", command.unwrap_or_default(), runs_json(&times.new, unit))
+                }),
                 ("itself", or(&times.itself, "null")),
                 ("tuned", or(&times.tuned, "\"not available\"")),
                 ("wrapping", or(&times.wrapping, "null")),
@@ -332,11 +360,16 @@ fn entry_json(entry: &Entry) -> String {
             ]);
 
             let rivals = times.rivals.iter().map(|(name, runs)| {
+                let command = commands.and_then(|c| c.of(name));
+                let command = command.map(|(command, version)| {
+                    format!("\"command\":{},\"version\":{},", quoted(command), quoted(version))
+                });
                 format!(
-                    "        {}: {{\"status\":\"ok\",\"language\":\"{}\",\"kind\":\"{}\",{},{}}}",
+                    "        {}: {{\"status\":\"ok\",\"language\":\"{}\",\"kind\":\"{}\",{}{},{}}}",
                     quoted(name),
                     groups::language(name),
                     groups::kind(&entry.name, name).name(),
+                    command.unwrap_or_default(),
                     against_json(&times.new, runs, unit),
                     runs_json(runs, unit)
                 )

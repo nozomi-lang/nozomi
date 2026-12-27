@@ -98,6 +98,11 @@ all versions print the same, and prints the tables above.
 `comparisons/tools/race.py` checks them against the tools of the system, and races them against
 the same tools in Rust, C++, Go and Python.
 
+[find_files](find_files) finds files by their name, on all processors.
+
+The group "Tools" of [the official results](../benches/RESULTS.md) has all of these against the
+real ones, such as `sort`, `jq` and `fd`. `nozomi bench tool_sort_text` runs one of these races.
+
 There are also seven larger programs that do a real job, such as searching a log or
 answering HTTP requests. They race `ripgrep`, `jq`, `simdjson`, `tokio` and others:
 

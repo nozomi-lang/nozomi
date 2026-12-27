@@ -7,9 +7,12 @@
 //! compared with the program the previous run built, or with the one from
 //! another git revision, and with its rivals: the same job in plain languages,
 //! `benches/x.rs`, `x.cpp`, `x.go` and `x.py`, and, for our own work, the Rust and
-//! C++ libraries of the Cargo package `benches/rivals` and tools (`rg`, `jq`). Only
-//! plain languages are published. Every rival must produce the exact same output,
-//! verified by SHA-256 before timing.
+//! C++ libraries of the Cargo package `benches/rivals` and tools (`rg`, `jq`). Of
+//! these, only plain languages are published. Every rival must produce the exact same
+//! output, verified by SHA-256 before timing.
+//!
+//! The tools in `comparisons` race against the real ones, such as `sort`. They are a
+//! group of their own, and `real_tools` has them.
 //!
 //! If `benches/x.wrapping.nz` exists next to `benches/x.nz`, it is timed in the
 //! same ABBA rounds to measure the always-on overflow check tax against
@@ -24,6 +27,7 @@ mod languages;
 mod measure;
 mod page;
 mod publish;
+mod real_tools;
 mod report;
 mod sha256;
 mod sizes;
@@ -94,7 +98,11 @@ fn bench(args: &[String]) -> Result<bool, String> {
         }
     }
 
-    let mut names = names(&wanted, flagship_only)?;
+    let is_all = wanted.is_empty();
+    let known = if flagship_only { Vec::new() } else { real_tools::names() };
+    let (races, wanted) =
+        if is_all { (known, wanted) } else { wanted.into_iter().partition(|name| known.contains(name)) };
+    let mut names = if is_all || !wanted.is_empty() { names(&wanted, flagship_only)? } else { Vec::new() };
 
     if publish {
         publish::check_first()?;
@@ -134,9 +142,13 @@ fn bench(args: &[String]) -> Result<bool, String> {
     let input_paths: Vec<Option<PathBuf>> =
         names.iter().map(|name| inputs::ensure_input(name, &inputs_dir)).collect::<Result<_, _>>()?;
 
-    eprintln!("building {} programs…", names.len());
+    eprintln!("building {} programs…", names.len() + races.len());
     // Only plain languages are published.
-    let libraries = if publish { Ok(Libraries::default()) } else { Libraries::build(&work.join("rivals"), &rust) };
+    let libraries = if publish || names.is_empty() {
+        Ok(Libraries::default())
+    } else {
+        Libraries::build(&work.join("rivals"), &rust)
+    };
     let libraries = libraries.unwrap_or_else(|e| {
         eprintln!("cannot compare with the libraries in `benches/rivals`:\n{e}");
         Libraries::default()
@@ -180,6 +192,7 @@ fn bench(args: &[String]) -> Result<bool, String> {
 
         Ok(Programs { new: Program::built(program_path, extra_args), tuned, wrapping, before, rivals, missing_rivals })
     });
+    let races = real_tools::ready(&races, &work, |source, out| build(&this, source, out, &[]));
 
     let before_label = against.map_or("last run".to_string(), |r| r.to_string());
     println!(
@@ -187,13 +200,16 @@ fn bench(args: &[String]) -> Result<bool, String> {
         "", "median", "p95", "noise", before_label, "the best rival", "check tax", "memory", "the rival's"
     );
     let (mut fine, mut compared, mut reached) = (true, 0, 0);
-    let mut entries = Vec::with_capacity(names.len());
+    let mut entries = Vec::new();
     let mut sizes = Vec::new();
     let careful = report_dir.is_some();
-    let verbose = !wanted.is_empty() || flagship_only || report_dir.is_some();
+    let verbose = !is_all || flagship_only || report_dir.is_some();
 
-    for (name, programs) in names.iter().zip(built) {
-        let (row, measured_again) = match &programs {
+    let benchmarks = names.iter().zip(&built).map(|(name, programs)| (name, programs, None));
+    let races = races.iter().map(|tool| (&tool.name, &tool.programs, Some(tool)));
+
+    for (name, programs, tool) in benchmarks.chain(races) {
+        let (row, measured_again) = match programs {
             Ok(p) if publish => again::until_good(name, again::wait_until_quiet, || measure(p, careful))?,
             Ok(p) => (measure(p, careful), Vec::new()),
             Err(message) => (Err(message.clone()), Vec::new()),
@@ -204,7 +220,7 @@ fn bench(args: &[String]) -> Result<bool, String> {
                 println!("{name:<16} {}", times.row());
 
                 if verbose {
-                    print_details(times, want_tuned);
+                    print_details(times, want_tuned && tool.is_none());
                 }
 
                 if let Some((_, best)) = times.best_rival() {
@@ -212,7 +228,7 @@ fn bench(args: &[String]) -> Result<bool, String> {
                     reached += (times.new.median() / best.median() <= GOAL) as usize;
                 }
 
-                if old.is_none() || !last.join(name).exists() {
+                if tool.is_none() && (old.is_none() || !last.join(name).exists()) {
                     keep(&new, &last, name)?;
                 }
             }
@@ -223,12 +239,16 @@ fn bench(args: &[String]) -> Result<bool, String> {
         }
 
         if want_tuned && sizes::has_size(name) {
-            if let (Ok(programs), Ok(times)) = (&programs, &row) {
+            if let (Ok(programs), Ok(times)) = (programs, &row) {
                 sizes.push(sizes::of(name, programs, times, &work));
             }
         }
 
-        entries.push(Entry { measured_again, ..Entry::timed(name, row) });
+        let entry = match tool {
+            Some(tool) => tool.entry(row),
+            None => Entry::timed(name, row),
+        };
+        entries.push(Entry { measured_again, ..entry });
         let _ = std::io::stdout().flush();
     }
 
@@ -236,7 +256,7 @@ fn bench(args: &[String]) -> Result<bool, String> {
         println!("\n{reached} of {compared} are at most {:.0}% slower than the best", (GOAL - 1.0) * 100.0);
     }
 
-    if want_tuned && wanted.is_empty() {
+    if want_tuned && is_all {
         sizes.extend(sizes::hello(&work, |source, out| build(&this, source, out, &[]).map(drop)));
     }
 

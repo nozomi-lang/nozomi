@@ -52,7 +52,7 @@ fn works(name: &str) {
 
 #[test]
 fn they_work() {
-    let names = ["word_count", "todos", "json", "primes", "expressions", "search"];
+    let names = ["word_count", "todos", "json", "primes", "expressions", "search", "find_files"];
     std::thread::scope(|s| names.iter().for_each(|name| drop(s.spawn(|| works(name)))));
 }
 

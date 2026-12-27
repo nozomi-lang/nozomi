@@ -6,7 +6,8 @@ the run behind it, and this page says how that run was made.
 ## Who Races
 
 Nozomi races against Rust, C++, Go and Python, each with only what the language comes with: no
-crates, no other libraries, modules or packages, and no finished tools such as `ripgrep` or `jq`.
+crates, no other libraries, modules or packages. Finished tools such as `ripgrep` and `jq` have a
+[group of their own](#real-tools).
 Nozomi's programs use no crate either. So each program is short, and you can read it: `x.rs`,
 `x.cpp`, `x.go` and `x.py` in `benches` do the job of `x.nz`.
 
@@ -16,6 +17,28 @@ what a job needs, it isn't in that race, and the page says so.
 
 For our own work, `nozomi bench` also races against some of the best libraries and tools. It
 calls them `library or tool`, and a run with one of them is never published.
+
+## Real Tools
+
+The group "Tools" answers another question: how fast is a tool that I write in Nozomi, next to the
+one that I would install? The programs are in `comparisons`. Each races against the tool that
+everybody knows, such as `grep`, and the fastest that we know for the same job, such as `ripgrep`.
+
+These races aren't equal, and the page says so above them. A real tool can do much more. Some use
+what the processor has for just this job. And the search tool in Nozomi uses crates, as `ripgrep`
+does. So they have their own numbers, and don't count at the top of the page.
+
+- **Which one it was.** macOS and Linux have different tools with the same name. The page says
+  `sort of macOS` or `GNU sort`, with the version. If both are installed, both race.
+- **The same output.** Where tools don't agree on spaces or on the order of files, that is left out
+  before we compare, and the race says so.
+- **One thread each.** If a tool can use more, there is a second race, with as many as it takes by
+  itself. Its name ends with `_threads`.
+- **Each tool has a row**, also if Nozomi is slower. The numbers above the table only count the
+  fastest tool of each race.
+- All run with `LC_ALL=C`, so that letters are bytes for all of them.
+
+`comparisons/inputs.py` writes the files that they read. It needs Python 3.12.
 
 ## The Rules
 
@@ -57,7 +80,7 @@ It refuses the run, and changes nothing, if
 - a benchmark still wasn't good enough after the fifth repeat;
 - the computer wasn't quiet after ten minutes of waiting;
 - a program failed;
-- a rival wasn't a plain language;
+- a rival wasn't a plain language, or a real tool in the group "Tools";
 - something in the folder wasn't committed, because then nobody else could run the same.
 
 A refused run may be repeated. A good run may not be thrown away because we don't like its
@@ -117,6 +140,9 @@ has, which isn't counted. A Python program isn't a file of its own, so it isn't 
 | Checking that the arguments are UTF-8, and memory for small things | 2 KB |
 | The rest: what several of these share, printing and texts, and the names of all these functions | 48 KB |
 
+Races about size have a sentence of their own at the top of the page. The number of races that
+Nozomi wins is only about time.
+
 ## What Else Is in the File
 
 The memory is the most that a program had at one moment. The size of a program is given if it
@@ -154,13 +180,15 @@ It never has the name of the computer, of its user or of a folder. Each of the `
 | `nozomi` | The numbers of Nozomi |
 | `itself` | Those of the same program once more |
 | `rivals` | Those of each rival, by its name |
+| `source`, `lines` | Only in the group "Tools": the program in Nozomi, and its lines without empty ones and comments |
 
 and the numbers of a program are
 
 | Field | What it is |
 | --- | --- |
 | `status` | For a rival: `ok`, or `not installed`, and then there is nothing else |
-| `language`, `kind` | For a rival: such as `Go`, and one of the three kinds above, or `library or tool` in a run that isn't published |
+| `language`, `kind` | For a rival: such as `Go`, and one of the three kinds above, `real tool` in the group "Tools", or `library or tool` in a run that isn't published |
+| `command`, `version` | Only in the group "Tools": what was run, and for a rival the version of the tool |
 | `median`, `unit` | The number to show, in `ms` for a time or `bytes` for a size |
 | `ratio` | Nozomi's number divided by this one: `2` is twice as slow, and `0.5` twice as fast |
 | `ratio_low`, `ratio_high` | The range that we are 95% sure of |
@@ -177,3 +205,6 @@ Put `x.nz` in `benches`, and give it a line in `crates/nozomi/src/bench/groups.r
 group and a title in plain words. Next to it, `x.rs`, `x.cpp`, `x.go` and `x.py` do the same
 with what those languages come with, and a test fails if one needs more. A benchmark with none of
 them isn't published. `benches/rivals` has the libraries.
+
+The races against real tools are in `crates/nozomi/src/bench/real_tools.rs`, with the commands as
+you would type them.

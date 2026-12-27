@@ -65,6 +65,9 @@ already in memory: an Apple M4 Max with 14 cores, macOS 27.2.1, rustc 1.100.1, A
 about 13. The last column compares Nozomi with the fastest of the others.
 [results.json](results.json) has every single run.
 
+The group "Tools" of [the official results](../../benches/RESULTS.md) has the times of the real
+tools themselves. `nozomi bench tool_sort_text` runs one of these races.
+
 ## Why Nozomi Is Slower Where It Is
 
 - **`sort_lines`**: the other compiled programs sort places in the text. A Nozomi program can't

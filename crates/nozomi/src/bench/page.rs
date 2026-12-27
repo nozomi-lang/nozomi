@@ -4,7 +4,8 @@ use super::again::Reason;
 use super::chart::{self, escape, Bar, Section};
 use super::groups::{self, Kind};
 use super::measure::{Runs, Times, Verdict, SMALL};
-use super::report::{Entry, Report, Unit};
+use super::real_tools;
+use super::report::{Commands, Entry, Report, Unit};
 use std::fmt::Write as _;
 
 pub struct Page {
@@ -59,10 +60,17 @@ pub fn write(report: &Report, file: &str) -> Page {
 
     let mut races = String::new();
     let mut charts = Vec::new();
-    let (mut won, mut lost, mut open) = (0, 0, 0);
+    let (mut speeds, mut sizes) = (Vec::new(), Vec::new());
 
     for group in entries.chunk_by(|a, b| a.0.group == b.0.group) {
         let _ = writeln!(races, "## {}\n", group[0].0.group);
+
+        if group[0].0.commands.is_some() {
+            races.push_str(&against_tools(group));
+            group.iter().for_each(|(entry, times)| races.push_str(&details(entry, times, &mut charts)));
+            continue;
+        }
+
         let _ =
             writeln!(races, "| Program | Race | Nozomi | {} | Nozomi / best rival | Nozomi is |", COLUMNS.join(" | "));
         let _ = writeln!(races, "| --- | --- | ---: |{} ---: | --- |", " ---: |".repeat(COLUMNS.len()));
@@ -71,12 +79,8 @@ pub fn write(report: &Report, file: &str) -> Page {
             for (row, verdict) in rows(entry, times) {
                 races.push_str(&row);
 
-                match verdict {
-                    Some(Verdict::Better) => won += 1,
-                    Some(Verdict::Worse) => lost += 1,
-                    Some(Verdict::Same) => open += 1,
-                    None => {}
-                }
+                let about = if entry.unit == Unit::Size { &mut sizes } else { &mut speeds };
+                about.extend(verdict);
             }
         }
 
@@ -88,7 +92,8 @@ pub fn write(report: &Report, file: &str) -> Page {
     }
 
     let mut md = String::from("# How Fast Nozomi Is\n\n");
-    let (hardware, sum) = (&report.hardware, won + lost + open);
+    let hardware = &report.hardware;
+    let (won, lost, open) = count(&speeds);
     let runs = entries.iter().filter(|e| e.0.unit == Unit::Time).map(|e| e.1.new.seconds.len()).min().unwrap_or(0);
     let _ = writeln!(
         md,
@@ -99,8 +104,20 @@ pub fn write(report: &Report, file: &str) -> Page {
     );
     let _ = writeln!(
         md,
-        "**Of {sum} races, Nozomi wins {won} and loses {lost}. In {open} there is no clear difference.**\n"
+        "**Of {} races, Nozomi wins {won} and loses {lost}. In {open} there is no clear difference.**\n",
+        speeds.len()
     );
+
+    if !sizes.is_empty() {
+        let (smaller, larger, same) = count(&sizes);
+        let _ = writeln!(
+            md,
+            "Those are about time. In {} more, about the size of the finished program, Nozomi's is smaller in \
+             {smaller} and larger in {larger}. In {same} there is no clear difference.\n",
+            sizes.len()
+        );
+    }
+
     let _ = writeln!(
         md,
         "All programs of a race get the same input and print exactly the same. Each one ran at least {runs} times, or 4 \
@@ -124,6 +141,13 @@ pub fn write(report: &Report, file: &str) -> Page {
     md.push_str(&races);
     md.push_str(&computer(report, &entries));
     Page { markdown: md, charts }
+}
+
+/// How many were better, worse and the same.
+fn count(all: &[Verdict]) -> (usize, usize, usize) {
+    let [better, worse, same] =
+        [Verdict::Better, Verdict::Worse, Verdict::Same].map(|verdict| all.iter().filter(|v| **v == verdict).count());
+    (better, worse, same)
 }
 
 fn system(report: &Report) -> String {
@@ -198,6 +222,64 @@ fn rows(entry: &Entry, times: &Times) -> Vec<(String, Option<Verdict>)> {
     rows
 }
 
+/// The races against real tools. Each tool has a row, because even one that is far
+/// behind the fastest can be the one that everybody uses. Only the fastest of each race
+/// counts above the table.
+fn against_tools(group: &[(&Entry, &Times)]) -> String {
+    let mut table = String::from(
+        "| Race | Against | Nozomi | The tool | Nozomi / the tool | Nozomi is |\n| --- | --- | ---: | ---: | ---: | --- |\n",
+    );
+    let mut against_fastest = Vec::new();
+
+    for (entry, times) in group {
+        let (name, unit) = (&entry.name, entry.unit);
+        let start = |tool: &str| format!("| [`{name}`](#{name}) | {tool} | {} |", unit.show(times.new.median()));
+
+        for (place, tool) in shown(name, times).iter().enumerate() {
+            let won = times.new.verdict(tool.runs);
+            let how_much = times.new.median() / tool.runs.median();
+            let (time, word) = (unit.show(tool.runs.median()), verdict(unit, how_much, won));
+            let _ = writeln!(table, "{} {time} | {} | {word} |", start(tool.name), ratio(&times.new, tool.runs));
+
+            if place == 0 {
+                against_fastest.push(won);
+            }
+        }
+
+        for tool in &times.missing_rivals {
+            let _ = writeln!(table, "{} not installed | - | - |", start(tool));
+        }
+    }
+
+    let (won, lost, open) = count(&against_fastest);
+    format!(
+        "{}\n\n**Against the fastest tool of each race, Nozomi wins {won} and loses {lost}. In {open} there is no clear \
+         difference.**\n\n{table}\n",
+        real_tools::ABOUT
+    )
+}
+
+/// What was run, and which version of each tool.
+fn commands(commands: &Commands) -> String {
+    let file = commands.source.rsplit('/').find(|part| *part != "main.nz").unwrap_or_default();
+    let name = file.trim_end_matches(".nz");
+    let code = |command: &str| format!("`{}`", command.replace('|', "\\|"));
+    let mut md = format!(
+        "The program in Nozomi is [{name}](../{}), with {} lines.\n\n| Program | Command | Version |\n| --- | --- | --- |\n\
+         | Nozomi | {} | - |\n",
+        commands.source,
+        commands.lines,
+        code(&commands.nozomi)
+    );
+
+    for (tool, command, version) in &commands.rivals {
+        let _ = writeln!(md, "| {tool} | {} | {version} |", code(command));
+    }
+
+    md.push('\n');
+    md
+}
+
 /// The chart of a benchmark, and all its numbers.
 fn details(entry: &Entry, times: &Times, charts: &mut Vec<(String, String)>) -> String {
     let (name, unit) = (&entry.name, entry.unit);
@@ -230,6 +312,7 @@ fn details(entry: &Entry, times: &Times, charts: &mut Vec<(String, String)>) -> 
          <img src=\"charts/{name}.svg\" width=\"640\" alt=\"{alt}\">\n</picture>\n\n\
          <details><summary>All the numbers</summary>\n\n"
     );
+    md.push_str(&entry.commands.as_ref().map(commands).unwrap_or_default());
     md.push_str(&numbers(entry, times));
     md.push_str("\n</details>\n\n");
     md

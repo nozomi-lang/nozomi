@@ -54,6 +54,7 @@ fn entry(name: &str, times: Result<Times, String>) -> Entry {
         unit: Unit::Size,
         times,
         measured_again: Vec::new(),
+        commands: None,
     }
 }
 

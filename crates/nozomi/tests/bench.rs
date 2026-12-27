@@ -171,18 +171,31 @@ fn the_page_is_written_from_the_result_file_alone() {
 
     let files = page(&folder.join("benches"));
     let names: Vec<&str> = files.iter().map(|f| f.0.as_str()).collect();
-    let charts =
-        ["count_b", "json_filter", "size_hello", "word_freq"].map(|n| [format!("{n}-dark.svg"), format!("{n}.svg")]);
+    let charts = ["count_b", "json_filter", "size_hello", "tool_find_name", "word_freq"]
+        .map(|n| [format!("{n}-dark.svg"), format!("{n}.svg")]);
     assert_eq!(names, [&["RESULTS.md".to_string()], &charts.concat()[..]].concat());
 
     let text = &files[0].1;
     let at = |row: &str| text.find(row).unwrap_or_else(|| panic!("no {row} in {text}"));
     // Groups have an order of their own, and programs that of the alphabet.
-    let order =
-        ["## JSON", "| [`json_filter`]", "## Words", "| [`count_b`]", "| [`word_freq`]", "## Size", "| [`size_hello`]"];
+    let order = [
+        "## Tools",
+        "| [`tool_find_name`]",
+        "## JSON",
+        "| [`json_filter`]",
+        "## Words",
+        "| [`count_b`]",
+        "| [`word_freq`]",
+        "## Size",
+        "| [`size_hello`]",
+    ];
     assert!(order.windows(2).all(|two| at(two[0]) < at(two[1])), "{text}");
     assert!(!text.contains("## Search"), "a group without a benchmark: {text}");
-    assert!(text.contains("Of 6 races, Nozomi wins 2 and loses 3. In 1 there is no clear difference."), "{text}");
+    assert!(text.contains("Of 5 races, Nozomi wins 2 and loses 2. In 1 there is no clear difference."), "{text}");
+    assert!(
+        text.contains("In 1 more, about the size of the finished program, Nozomi's is smaller in 0 and larger in 1."),
+        "{text}"
+    );
     assert!(text.contains("results/0.0.1/2026-01-02-0304.json") && text.contains("Go: not installed"), "{text}");
     // The faster of the two ways to build the Rust, and a size.
     at("| [`word_freq`](#word_freq) | own style | 35.0 ms | 45.0 ms | - | 70.0 ms | 200.0 ms | 0.78x");
@@ -190,6 +203,53 @@ fn the_page_is_written_from_the_result_file_alone() {
     at("| [`size_hello`](#size_hello) | same steps | 583 KB | 471 KB | - | 1.6 MB | - | 1.24x | 1.24x larger |");
     at("| Rust | same steps | 471 KB | 343 KB | 153 KB | 1.24x |");
     at("| Go | same steps | 1.6 MB | - | - | 0.36x |");
+}
+
+/// They have a table of their own, with a row for each tool, and don't count at the top.
+#[test]
+fn real_tools_are_apart_from_the_languages() {
+    let folder = results("tools", |text| text);
+    assert!(bench(&folder, &["--page"]).status.success());
+    let text = &page(&folder.join("benches"))[0].1;
+    let (_, tools) = text.split_once("## Tools\n").unwrap();
+    let (tools, _) = tools.split_once("## JSON\n").unwrap();
+
+    for part in [
+        "**Against the fastest tool of each race, Nozomi wins 0 and loses 1. In 0 there is no clear difference.**",
+        "| [`tool_find_name`](#tool_find_name) | GNU find | 35.0 ms | 28.0 ms | 1.25x (1.25 to 1.25) | 1.25x slower |",
+        "| [`tool_find_name`](#tool_find_name) | find of macOS | 35.0 ms | 70.0 ms | 0.50x (0.50 to 0.50) | 2.00x faster |",
+        "| [`tool_find_name`](#tool_find_name) | fd | 35.0 ms | not installed | - | - |",
+        "The program in Nozomi is [find_files](../comparisons/find_files/main.nz), with 29 lines.",
+        "| GNU find | `gfind tree -name '*a\\|b*'` | find (GNU findutils) 4.10.0 |",
+        "| GNU find | real tool | 28.0 ms |",
+    ] {
+        assert!(tools.contains(part), "no {part} in {tools}");
+    }
+
+    assert!(text.contains("Of 5 races, Nozomi wins 2 and loses 2."), "{text}");
+}
+
+/// With an input of one small file, instead of the large ones.
+#[test]
+fn bench_races_a_tool_against_the_real_one() {
+    let folder = project("tool", "let main () = print \"42\"\n", "fn main() { println!(\"42\") }\n");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../comparisons/tools/count.nz");
+    std::fs::create_dir_all(folder.join("comparisons/tools")).unwrap();
+    std::fs::copy(source, folder.join("comparisons/tools/count.nz")).unwrap();
+    let script = "import pathlib, sys\nfolder = pathlib.Path(sys.argv[1])\nfolder.mkdir(parents=True)\n\
+                  (folder / 'server.log').write_text('a\\nb\\n')\n";
+    std::fs::write(folder.join("comparisons/inputs.py"), script).unwrap();
+    let report = format!("--report={}", folder.join("report").display());
+    let out = bench(&folder, &["tool_count_lines", &report]);
+    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success(), "{stdout}{stderr}");
+    assert!(stdout.contains("tool_count_lines") && !stdout.contains("small"), "{stdout}");
+
+    let json = std::fs::read_to_string(folder.join("report/report.json")).unwrap();
+    assert!(json.contains("\"group\": \"Tools\"") && json.contains("\"lines\": 17"), "{json}");
+    assert!(json.contains("\"command\":\"count --lines server.log\""), "{json}");
+    assert!(json.contains("wc -l server.log\",\"version\":") && json.contains("\"kind\":\"real tool\""), "{json}");
+    assert!(!json.contains("only plain languages") && !json.contains(&*folder.to_string_lossy()), "{json}");
 }
 
 #[test]
@@ -213,7 +273,7 @@ fn twice_as_slow_as_itself(text: String) -> String {
 #[test]
 fn a_bad_run_never_becomes_a_page() {
     type Change = fn(String) -> String;
-    let bad: [(&str, Change, &str); 5] = [
+    let bad: [(&str, Change, &str); 6] = [
         ("busy", |t| t.replace("\"others_busy_pct\": 1.5", "\"others_busy_pct\": 41.5"), "used 42% of the processors"),
         (
             "unknown",
@@ -222,6 +282,7 @@ fn a_bad_run_never_becomes_a_page() {
         ),
         ("dirty", |t| t.replace("changes\": false", "changes\": true"), "aren't committed"),
         ("itself", twice_as_slow_as_itself, "against itself"),
+        ("tool", |t| t.replace("\"version\": \"says no version\",", ""), "doesn't say how"),
         ("library", |t| t.replace("\"C++\": {", "\"hashbrown\": {"), "only plain languages are published"),
     ];
 

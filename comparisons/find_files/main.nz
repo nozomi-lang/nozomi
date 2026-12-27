@@ -1,0 +1,35 @@
+/// Prints the files in a folder whose name has a text in it, as `fd` does.
+let main text folder ~(extension = "") ~(ignore_case = false) ~(hidden = false) ~(threads = Task.cores) =
+  let text = if ignore_case then text.lower else text
+  let end = if extension.is_empty then "" else ".#{extension}"
+  let mut folders: Vector<String> = [folder]
+
+  // First this folder, then all folders in it, then all that are in those.
+  while !folders.is_empty
+    let next = Atomic.new 0
+    let deeper: Mutex<Vector<String>> = Mutex.new []
+
+    par for _ in 0..threads.min folders.len
+      let mut inside = []
+      let mut found = []
+
+      while true
+        let Some folder = folders.get (next.fetch_add 1 .Relaxed) else break
+        let Ok entries = Fs.read_dir folder else
+          eprint "can't read #{folder}"
+          continue
+
+        for entry in move entries
+          continue if entry.name.starts_with "." && !hidden
+          if entry.is_dir then
+            inside.push entry.path
+          else if entry.is_file && has entry.name text end ignore_case then
+            found.push entry.path
+
+      if !found.is_empty then print (found.join "\n")
+      deeper.lock.value.extend inside
+
+    folders = replace &mut deeper.lock.value []
+
+let has (name: &String) (text: &String) (end: &String) ignore_case =
+  name.ends_with end && (if ignore_case then name.lower.contains text else name.contains text)

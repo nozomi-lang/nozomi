@@ -10,11 +10,11 @@ pipe. It needs `rg`, `grep` and Python 3.12 or newer. What it makes is in
 `target/comparisons`.
 """
 
-import itertools, os, pathlib, random, shutil, sys
+import itertools, os, pathlib, shutil, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-import racing
+import inputs, racing
 from racing import CORES, ms, verdict
 
 WORK = racing.ROOT / "target/comparisons/search"
@@ -46,46 +46,6 @@ SEARCHES = [
 SHORT = {"--count": "-c", "--ignore-case": "-i", "--files-with-matches": "-l"}
 
 
-def write_source(folder):
-    """3,000 files of code in 100 folders, about 40 MB, and some that a search leaves out."""
-    pick = random.Random(2)
-    words = "order price total item user name date count index value cache event token field".split()
-    name = lambda: f"{pick.choice(words)}_{pick.choice(words)}"
-    lines = [
-        lambda: f"let {name()} = {name()}({pick.randrange(100)}, {name()});",
-        lambda: f"if {name()} > {pick.randrange(1000)} {{ return {name()}; }}",
-        lambda: f"{name()}.push({name()});",
-        lambda: f"// The {pick.choice(words)} of each {pick.choice(words)}, as the {pick.choice(words)} has it.",
-        lambda: "}",
-        lambda: "",
-    ]
-    rare = [
-        lambda: f"let {name()} = parse_{pick.choice(words)}({name()});",
-        lambda: f"{name()}({pick.randrange(100)});",
-        lambda: f"// {pick.choice(['TODO', 'todo', 'Todo'])}: {name()}",
-        lambda: "fix_rounding(total);",
-    ]
-
-    def code(count):
-        for _ in range(count):
-            chance = pick.random()
-            line = rare[3] if chance < 0.0001 else pick.choice(rare[:3] if chance < 0.005 else lines)
-            yield "    " * pick.randrange(4) + line() + "\n"
-
-    for i in range(100):
-        part = folder / f"{words[i % 10]}{i}" / "src"
-        part.mkdir(parents=True)
-
-        for j in range(30):
-            imports = f"import {name()};\n" if j % 3 else ""
-            (part / f"{pick.choice(words)}{j}.rs").write_text(imports + "".join(code(pick.randrange(20, 700))))
-
-        (part / "bundle.min.js").write_text("segfault fix_rounding import todo\n" * 1000)
-        (part / "logo.png").write_bytes(b"\x89PNG\0segfault fix_rounding import todo\n" * 100)
-
-    (folder / ".gitignore").write_text("*.min.js\n")
-
-
 def commands(pattern, option, place):
     """The same search with each tool. All of them print the path and the number of a line."""
     options = [option] if option else []
@@ -108,10 +68,10 @@ def in_order(printed):
 ENV = {**os.environ, "LC_ALL": "en_US.UTF-8" if sys.platform == "darwin" else "C.UTF-8"}
 racing.need("rg", "grep")
 shutil.rmtree(WORK, ignore_errors=True)
-(WORK / "source").mkdir(parents=True)
+WORK.mkdir(parents=True)
 racing.build(HERE / "main.nz", WORK)
-racing.write_log(WORK / "log", 600_000)
-write_source(WORK / "source")
+inputs.write(WORK, "log")
+inputs.write(WORK, "source")
 
 columns = ["Nozomi", "rg", "grep", "against rg", "Nozomi, all", "rg, all", "against rg"]
 used = {}
