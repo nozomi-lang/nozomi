@@ -40,13 +40,21 @@ pub fn digits_of(n: u64) -> usize {
     about + usize::from(n >= TENS[about])
 }
 
+/// Rust has `write_copy_of_slice` for this, but not yet in 1.85.
+#[inline(always)]
+fn copy(place: &mut [MaybeUninit<u8>], text: &[u8]) {
+    for (place, byte) in place.iter_mut().zip(text) {
+        place.write(*byte);
+    }
+}
+
 /// Fills all of `place` with the digits of a number, two at a time.
 #[inline]
 pub fn write_digits(place: &mut [MaybeUninit<u8>], mut n: u64) {
     let mut pairs = place.rchunks_exact_mut(2);
 
     for pair in &mut pairs {
-        pair.write_copy_of_slice(&PAIRS[(n % 100) as usize]);
+        copy(pair, &PAIRS[(n % 100) as usize]);
         n /= 100;
     }
 
@@ -109,15 +117,15 @@ impl Decimal {
         let point = self.before.max(1) as usize;
 
         if (1..=DIGITS as i32).contains(&self.before) {
-            place[..24].write_copy_of_slice(&digits[..24]);
+            copy(&mut place[..24], &digits[..24]);
 
             if self.shown > point {
                 place[point].write(b'.');
-                place[point + 1..point + 17].write_copy_of_slice(&digits[point..point + 16]);
+                copy(&mut place[point + 1..point + 17], &digits[point..point + 16]);
             }
         } else if self.before > 0 {
             let (start, zeros) = place.split_at_mut(DIGITS);
-            start.write_copy_of_slice(&digits[..DIGITS]);
+            copy(start, &digits[..DIGITS]);
             zeros.fill(MaybeUninit::new(b'0'));
         } else {
             let zeros = self.before.unsigned_abs() as usize;
@@ -125,10 +133,10 @@ impl Decimal {
             place[1].write(b'.');
 
             if zeros <= ZEROS {
-                place[2..26].write_copy_of_slice(&self.text[ZEROS - zeros..][..24]);
+                copy(&mut place[2..26], &self.text[ZEROS - zeros..][..24]);
             } else {
                 place[2..2 + zeros].fill(MaybeUninit::new(b'0'));
-                place[2 + zeros..][..self.shown].write_copy_of_slice(&digits[..self.shown]);
+                copy(&mut place[2 + zeros..][..self.shown], &digits[..self.shown]);
             }
         }
     }

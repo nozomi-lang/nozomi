@@ -2993,7 +2993,7 @@ impl{args} nz::Show for {name}{args} {{
                     ("string.parse", Ty::Result(t, _)) => format!("::<{}>", self.ty(t)),
                     ("alloc" | "ptr.null" | "ptr.null_mut", Ty::Ptr(t, _)) => format!("::<{}>", self.ty(t)),
                     ("lanes.all" | "lanes.load", Ty::Lanes(of, n)) => format!("::<{of}, {n}>"),
-                    ("lanes.from", Ty::Lanes(of, _)) => format!("::<{of}, _, _>"),
+                    ("lanes.from", Ty::Lanes(of, count)) => format!("::<{of}, _, {count}>"),
                     ("int.from" | "int.truncate_from" | "int.from_le_bytes" | "int.from_be_bytes", t) => {
                         format!("::<{}>", self.ty(t))
                     }
