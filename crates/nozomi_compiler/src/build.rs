@@ -1048,7 +1048,8 @@ fn compile(
             rustc.arg("-o").arg(&made);
         }
         Goal::ToRead(out, _) => {
-            rustc.arg("-o").arg(out);
+            // `asm` reads these names. Older versions of `rustc` have others by default.
+            rustc.arg("-Csymbol-mangling-version=v0").arg("-o").arg(out);
         }
         Goal::Library => {
             // The libraries that it uses are made this way too.

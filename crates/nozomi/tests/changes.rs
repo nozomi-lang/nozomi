@@ -43,8 +43,16 @@ impl Project {
     /// The machine code that `rustc` keeps, and when it was made.
     fn machine_code(&self) -> HashMap<String, SystemTime> {
         let is_code = |f: &PathBuf| f.extension().is_some_and(|e| e == "o") && f.iter().any(|part| part == "compiled");
-        let files = files_in(&self.kept()).into_iter().filter(is_code);
-        files.map(|f| (name_of(&f), f.metadata().unwrap().modified().unwrap())).collect()
+        let mut code = HashMap::new();
+
+        // The files of the build before may still be there.
+        for file in files_in(&self.kept()).into_iter().filter(is_code) {
+            let made = file.metadata().unwrap().modified().unwrap();
+            let newest = code.entry(name_of(&file)).or_insert(made);
+            *newest = made.max(*newest);
+        }
+
+        code
     }
 }
 

@@ -346,7 +346,7 @@ fn status_says_which_rust_is_used() {
     let problem = "Rust crates need `rustc` 1.95 or newer, and this one is 1.90.0";
     assert_eq!(place.system.status(), format!("{old}\n{problem}\n{offer}"));
     place.install().unwrap();
-    assert_eq!(place.system.status(), format!("{old}\nfor SIMD types and Rust crates: {own}"));
+    assert_eq!(place.system.status(), format!("{old}\nfor Rust crates: {own}"));
     fs::remove_file(rustc).unwrap();
     assert_eq!(place.system.status(), own);
 }

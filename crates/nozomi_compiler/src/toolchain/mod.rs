@@ -371,7 +371,7 @@ impl System {
                 [Some(format!("{}, in {}", rust.version, place.display())), unused]
             }
             (None, Some(problem), OnPath::Works(rust), own) => {
-                let rest = own.map_or(problem, |own| format!("for SIMD types and Rust crates: {own}"));
+                let rest = own.map_or(problem, |own| format!("for Rust crates: {own}"));
                 [Some(format!("{}, in {}", rust.version, place.display())), Some(rest)]
             }
             (_, _, _, Some(own)) => [Some(own), None],

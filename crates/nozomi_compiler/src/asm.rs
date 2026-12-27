@@ -218,7 +218,9 @@ impl Names<'_> {
             let place = rest[end..].strip_prefix(" <").and_then(|after| after.split_once('>'));
             let is_address =
                 place.is_some() || is_jump(name) && word.starts_with("0x") && !rest[..start].ends_with('#');
-            let to = address(word).filter(|to| is_address && inside.addresses().contains(to));
+            // A function that calls itself: its name says more than the label of its start.
+            let calls = matches!(name, "call" | "bl") && place.is_some_and(|(symbol, _)| !symbol.contains('+'));
+            let to = address(word).filter(|to| is_address && !calls && inside.addresses().contains(to));
 
             text.push_str(&rest[..start]);
             text.push_str(&match (to, place) {
@@ -371,7 +373,8 @@ program:     file format elf64-x86-64
     1140:\tlea    rdi,[rip+0xeac]        # 2004 <_IO_stdin_used+0x4>
     1143:\tcall   1030 <puts@plt>
     1148:\tcall   1200 <_RNvNtCs6s6vOFra1WD_14nozomi_program2nz4stop>
-    114d:\tret
+    114d:\tcall   1139 <_RNvNtCs6s6vOFra1WD_14nozomi_program2nz5flush>
+    1152:\tret
 ";
         let shown = [
             "nz::flush",
@@ -381,6 +384,7 @@ program:     file format elf64-x86-64
             "lea     rdi,[rip+0xeac]",
             "La: call    puts@plt",
             "call    nz::stop",
+            "call    nz::flush",
             "ret",
         ];
         assert_eq!(read(text), shown);
