@@ -1,0 +1,39 @@
+// A function that stays on its thread can use values that only one thread may have.
+use Rust.std.cell.Cell
+use Rust.std.rc.Rc
+
+struct Shelf
+  sizes: Map<Rc<i32>, u32>
+
+impl Shelf
+  let keep &mut self (test: &Rc<i32> -> bool) = self.sizes.retain fun key _ -> test key
+
+let twice (step: u32 -> u32) : u32 = step 1 + step 2
+let more (step: u32 -> u32) : u32 = twice step + twice (fun n -> step (n * 10))
+let each (xs: &Vector<u32>) (change: &u32 -> u32) : Vector<u32> = xs.map change
+let down (n: u32) (step: u32 -> u32) : u32 = if n == 0 then 0 else step n + down (n - 1) step
+
+let main () =
+  let one = Rc.new 1
+  let two = Rc.new 2
+  let mut sizes: Map<Rc<i32>, u32> = Map.new
+  sizes[one.clone] = 10
+  sizes[two.clone] = 20
+  let mut wanted: Map<Rc<i32>, bool> = Map.new
+  wanted[two.clone] = true
+
+  let mut all = [one.clone, two.clone]
+  all.retain fun item -> wanted.contains_key item
+  sizes.retain fun key _ -> wanted.contains_key key
+  print "#{all.len} #{sizes.len} #{sizes.get &two:?}"
+
+  let mut shelf = Shelf { sizes }
+  shelf.keep fun key -> !(wanted.contains_key key)
+  print shelf.sizes.len
+
+  let calls: Cell<u32> = Cell.new 0
+  let count = fun (n: u32) ->
+    calls.set (calls.get + 1)
+    n
+
+  print "#{more count} #{down 3 count} #{each &[1, 2] (fun n -> count (*n)):?} #{calls.get}"

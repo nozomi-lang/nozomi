@@ -23,6 +23,7 @@ mod library;
 mod lifetimes;
 mod order;
 mod parts;
+mod threads;
 
 use crate::ownership::graph::{indexed, is_early, is_late};
 pub use library::{print_crate, Export};
@@ -117,6 +118,8 @@ struct Printer<'a> {
     /// have the first one, see `has_here`.
     with_behind: HashMap<Ty, bool>,
     reversed: order::Reversed,
+    /// The parameters that need a function for any thread.
+    shared: HashSet<(String, usize)>,
     /// Where each call of the program's own functions is in `out`, its place in
     /// the program, and which function it calls. A method that a `dyn` value
     /// picked has no place of its own.
@@ -262,6 +265,7 @@ impl<'a> Printer<'a> {
             generics: Vec::new(),
             with_behind: HashMap::new(),
             reversed: HashSet::new(),
+            shared: threads::shared(p),
             sees_drops: false,
             calls: Vec::new(),
             next_call: None,

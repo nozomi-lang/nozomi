@@ -1,0 +1,11 @@
+use Rust.std.cell.Cell
+
+let on_all (xs: &Vector<i32>) (work: i32 -> ()) =
+  par for x in xs
+    work x
+
+let pass_on (xs: &Vector<i32>) (work: i32 -> ()) = on_all xs fun x -> work (x + 1)
+
+let main () =
+  let n: Cell<i32> = Cell.new 0
+  pass_on [1, 2] fun x -> n.set x
