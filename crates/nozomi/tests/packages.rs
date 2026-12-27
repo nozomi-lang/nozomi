@@ -166,11 +166,13 @@ fn a_wrong_package_is_an_error() {
     );
 }
 
-#[test]
-fn git_packages_stay_at_their_commit() {
-    let here = folder("git");
+fn library(mark: &str) -> String {
+    format!("let shout (text: String) = \"#{{text.upper}}{mark}\"\n")
+}
+
+/// A repository with the package `words`, whose first commit is `v1`.
+fn words(here: &Path) -> PathBuf {
     let words = here.join("words");
-    let library = |mark: &str| format!("let shout (text: String) = \"#{{text.upper}}{mark}\"\n");
     write(
         &words,
         &[
@@ -183,6 +185,13 @@ fn git_packages_stay_at_their_commit() {
     git(&words, &["add", "-A"]);
     git(&words, &["commit", "--quiet", "-m", "one"]);
     git(&words, &["tag", "v1"]);
+    words
+}
+
+#[test]
+fn git_packages_stay_at_their_commit() {
+    let here = folder("git");
+    let words = words(&here);
     let app = here.join("app");
     write(&app, &[("src/main.nz", "use Words.shout\n\nlet main () = print (shout \"hi\")\n")]);
     let wants = |rest: &str| {
@@ -209,4 +218,243 @@ fn git_packages_stay_at_their_commit() {
     wants(", branch = \"nowhere\"");
     let (is_run, out) = nozomi(&app, &["run"]);
     assert!(!is_run && out.contains("cannot fetch the package `words`"), "{out}");
+}
+
+/// A version of the Rust crate `greet`, in a folder that Cargo takes for crates.io.
+fn greet(here: &Path, version: &str) {
+    write(
+        &here.join(format!("crates/greet-{version}")),
+        &[
+            (".cargo-checksum.json", "{\"files\":{}}"),
+            ("Cargo.toml", &format!("[package]\nname = \"greet\"\nversion = \"{version}\"\nedition = \"2021\"\n")),
+            ("src/lib.rs", "pub fn version() -> &'static str { env!(\"CARGO_PKG_VERSION\") }\n"),
+        ],
+    );
+}
+
+const MANIFEST: &str = "\
+# Our program.
+[package]
+name = \"app\"   # not `application`
+
+[build] # for this one computer
+target-cpu = \"native\"
+";
+
+/// The package `words`, the crate `greet` 1.0.0, and a program without any.
+fn app(name: &str) -> (PathBuf, PathBuf) {
+    let here = folder(name);
+    words(&here);
+    greet(&here, "1.0.0");
+    let source = format!(
+        "[source.crates-io]\nreplace-with = \"here\"\n[source.here]\ndirectory = '{}'\n",
+        here.join("crates").display()
+    );
+    let main = "let main () = print 1.5\n";
+    write(&here, &[(".cargo/config.toml", &source), ("app/package.toml", MANIFEST), ("app/src/main.nz", main)]);
+    (here.clone(), here.join("app"))
+}
+
+/// `package.toml` and `package.lock`.
+fn both(app: &Path) -> [Option<String>; 2] {
+    ["package.toml", "package.lock"].map(|name| fs::read_to_string(app.join(name)).ok())
+}
+
+const BOTH: &str = "use Words.shout\n\n#[test]\nlet shouts () = assert shout \"a\" != \"a\"\n\n\
+                    let main () = print \"#{shout \"hi\"} #{Rust.greet.version}\"\n";
+
+/// Adding, updating and building without a look at `package.lock`.
+#[test]
+fn commands_change_what_a_project_needs() {
+    let (here, app) = app("commands");
+    let url = here.join("words").display().to_string();
+    let added = "added `greet = \"1.0.0\"` to `[rust]` in `package.toml` (`package.lock`: 1 new)\n";
+    assert_eq!(nozomi(&app, &["add", "greet"]), ok(added));
+    let line = format!("words = {{ git = \"{url}\" }}");
+    let added = format!("added `{line}` to `[dependencies]` in `package.toml` (`package.lock`: 1 new)\n");
+    assert_eq!(nozomi(&app.join("src"), &["add", "--git", &url]), ok(&added));
+    let manifest = format!("{MANIFEST}\n[rust]\ngreet = \"1.0.0\"\n\n[dependencies]\n{line}\n");
+    let [now, lock] = both(&app);
+    assert_eq!(now, Some(manifest));
+
+    write(&app, &[("src/main.nz", BOTH)]);
+    let strict = ["--locked", "--offline"];
+    let with = |args: &[&'static str]| [args, &strict].concat();
+    assert_eq!(nozomi(&app, &with(&["run"])), ok("HI! 1.0.0\n"));
+    assert_eq!(nozomi(&app, &with(&["check"])), ok(""));
+    assert_eq!(nozomi(&app, &with(&["test"])), ok("1 test passed\n"));
+    assert_eq!(nozomi(&app, &with(&["build"])), ok("built target/release/app\n"));
+    assert_eq!(run("target/release/app", &app, &[]), ok("HI! 1.0.0\n"));
+
+    // Newer ones are for `update` only.
+    greet(&here, "1.1.0");
+    write(&here, &[("words/src/lib.nz", &library("!!"))]);
+    git(&here.join("words"), &["commit", "--quiet", "-am", "two"]);
+    assert_eq!(nozomi(&app, &["run"]), ok("HI! 1.0.0\n"));
+    assert_eq!(both(&app)[1], lock);
+    assert_eq!(nozomi(&app, &["update", "greet"]), ok("`greet`: 1.0.0 is now 1.1.0\n"));
+    assert_eq!(nozomi(&app, &with(&["run"])), ok("HI! 1.1.0\n"));
+    let commit = |lock: &Option<String>| {
+        lock.as_ref().unwrap().lines().find_map(|l| Some(l.strip_prefix("rev = \"")?[..7].to_string())).unwrap()
+    };
+    let (is_done, out) = nozomi(&app, &["update"]);
+    assert!(is_done, "{out}");
+    assert_eq!(out, format!("`words`: {} is now {}\n", commit(&lock), commit(&both(&app)[1])));
+    assert_eq!(nozomi(&app, &with(&["run"])), ok("HI!! 1.1.0\n"));
+    assert_eq!(nozomi(&app, &["update"]), ok("everything is up to date\n"));
+    assert_eq!(nozomi(&app, &["update", "words"]), ok("`words` is up to date\n"));
+
+    let removed = "removed `greet` from `[rust]` in `package.toml` (`package.lock`: 1 gone)\n";
+    assert_eq!(nozomi(&app, &["remove", "greet"]), ok(removed));
+    assert!(both(&app)[1].as_ref().unwrap().starts_with("[[nozomi]]"));
+    let removed = "removed `words` from `[dependencies]` in `package.toml` (`package.lock`: 1 gone)\n";
+    assert_eq!(nozomi(&app, &["remove", "words"]), ok(removed));
+    assert_eq!(both(&app), [Some(MANIFEST.to_string()), None]);
+}
+
+#[test]
+fn a_package_is_added_with_its_place() {
+    let (here, app) = app("places");
+    write(
+        &here,
+        &[
+            ("shop/package.toml", "[package]\nname = \"my-shop\"\n\n[rust]\ngreet = \"1\"\n"),
+            ("shop/src/lib.nz", ""),
+            ("bare/package.toml", ""),
+            ("bare/src/lib.nz", ""),
+        ],
+    );
+    let url = here.join("words").display().to_string();
+    // The path is from here, and what a package needs comes with it.
+    let added =
+        "added `my-shop = { path = \"../shop\" }` to `[dependencies]` in `package.toml` (`package.lock`: 1 new)\n";
+    assert_eq!(nozomi(&app.join("src"), &["add", "--path", "../../shop"]), ok(added));
+    let added = "added `plain = { path = \"../bare\" }` to `[dependencies]` in `package.toml`\n";
+    assert_eq!(nozomi(&app, &["add", "plain", "--path=../bare"]), ok(added));
+    let (is_added, out) = nozomi(&app, &["add", "loud", "--git", &url, "--tag", "v1"]);
+    assert!(is_added && out.contains(&format!("`loud = {{ git = \"{url}\", tag = \"v1\" }}`")), "{out}");
+    assert_eq!(nozomi(&app, &["add", "greet@=1.0.0"]).1, "added `greet = \"=1.0.0\"` to `[rust]` in `package.toml`\n");
+    write(&app, &[("src/main.nz", "use Loud.shout\n\nlet main () = print (shout \"hi\")\n")]);
+    assert_eq!(nozomi(&app, &["run", "--offline", "--locked", "src/main.nz"]), ok("HI!\n"));
+    let folder = "error: `plain` is in the folder `../bare`: a program always uses it as it is there\n";
+    assert_eq!(nozomi(&app, &["update", "plain"]), (false, folder.into()));
+}
+
+/// Whatever goes wrong, `package.toml` and `package.lock` are as they were.
+#[test]
+fn a_change_that_fails_changes_nothing() {
+    let (here, app) = app("fails");
+    write(
+        &here,
+        &[("crate/Cargo.toml", "[package]\nname = \"krate\"\n"), ("empty/readme", ""), ("noname/package.toml", "")],
+    );
+    // Its own package is missing, so nothing can be locked.
+    write(
+        &here,
+        &[("half/package.toml", "[package]\nname = \"half\"\n\n[dependencies]\ngone = { path = \"../gone\" }\n")],
+    );
+    write(
+        &here,
+        &[("back/package.toml", "[package]\nname = \"back\"\n\n[dependencies]\napp = { path = \"../app\" }\n")],
+    );
+    write(&here, &[("wants/package.toml", "[package]\nname = \"wants\"\n\n[rust]\nmissing = \"1\"\n")]);
+    // A first package that isn't there makes no file.
+    let (is_added, out) = nozomi(&app, &["add", "greet@7"]);
+    assert!(!is_added && out.contains("error: Cargo can't"), "{out}");
+    assert_eq!(both(&app), [Some(MANIFEST.to_string()), None]);
+    let url = here.join("words").display().to_string();
+    assert!(nozomi(&app, &["add", "greet"]).0 && nozomi(&app, &["add", "--git", &url]).0);
+    let before = both(&app);
+    let fails = |args: &[&str], message: &str| {
+        let (is_done, out) = nozomi(&app, args);
+        assert!(!is_done && out.contains(message), "{args:?}: {out}");
+        assert_eq!(both(&app), before, "{args:?}");
+        let files: Vec<_> = fs::read_dir(&app).unwrap().map(|f| f.unwrap().file_name()).collect();
+        assert!(files.len() == 4, "{args:?}: {files:?}");
+    };
+    fails(
+        &["add", "missing"],
+        "error: Cargo can't add the crate `missing`:\nerror: the crate `missing` could not be found",
+    );
+    fails(&["add", "https://x.org/words"], "= help: a folder needs `--path` before it, and a Git repository `--git`");
+    fails(&["add", "greet"], "error: `[rust]` in `package.toml` has `greet` already\n   = help: change its line there, or `nozomi remove greet` first");
+    fails(&["add", "--git", &url, "--tag", "v1"], "error: `[dependencies]` in `package.toml` has `words` already");
+    fails(&["add", "loud", "--git", &url, "--tag", "v9"], "cannot fetch the package `loud`");
+    fails(&["add", "--git", &url, "--tag", "v1", "--branch", "main"], "a package can have only one of");
+    fails(&["add", "--path", "../nowhere"], "error: there is no folder `../nowhere`");
+    fails(&["add", "--path", "../empty"], "error: there is no `package.toml` in `../empty`");
+    fails(
+        &["add", "--path", "../crate"],
+        "= help: it is a Rust crate: write its name and `{ path = \"../crate\" }` under `[rust]`",
+    );
+    fails(&["add", "--path", "../noname"], "= help: say one before it, as in `nozomi add shop --path ../shop`");
+    fails(&["add", "No Name", "--path", "../noname"], "`No Name` can't be the name of a package");
+    fails(&["add", "--path", "../half"], "where `gone` should be");
+    fails(&["add", "--path", "../back"], "needs itself");
+    fails(
+        &["add", "--path", "../wants"],
+        "error: Cargo can't lock the Rust crates:\nerror: no matching package named `missing` found",
+    );
+    fails(&["add", "a", "b"], "takes one name");
+    fails(&["add"], "usage:");
+    fails(&["remove", "word"], "error: `package.toml` lists no `word`\n   = help: it lists `greet`, `words`");
+    fails(&["update", "word"], "error: `package.toml` lists no `word`");
+
+    // Words that are gone can still be removed.
+    fs::remove_dir_all(here.join("words")).unwrap();
+    fails(&["update"], "cannot fetch the package `words`");
+    let (is_removed, out) = nozomi(&app, &["remove", "words"]);
+    assert!(is_removed, "{out}");
+    let (is_added, out) = nozomi(&here, &["add", "greet"]);
+    assert!(!is_added && out.contains("there is no `package.toml` here or above"), "{out}");
+}
+
+#[test]
+fn locked_changes_nothing_and_offline_fetches_nothing() {
+    let (here, app) = app("strict");
+    let url = here.join("words").display().to_string();
+    let test = "\n#[test]\nlet works () = assert true\n";
+    let program = &format!("use Words.shout\n\nlet main () = print (shout \"hi\")\n{test}");
+    let words = format!("[dependencies]\nwords = {{ git = \"{url}\" }}\n");
+    write(&app, &[("src/main.nz", program), ("package.toml", &words)]);
+    let missing = "there is no `package.lock`, and `--locked` doesn't make one";
+    let other = "`package.lock` doesn't fit `package.toml`, and `--locked` doesn't change it";
+    let help = "run the same without `--locked` once, and commit `package.lock`";
+    let is_refused = |flag: &str, message: &str, help: &str| {
+        for command in ["run", "check", "test", "build"] {
+            let before = both(&app);
+            let (is_done, out) = nozomi(&app, &[command, flag]);
+            assert!(!is_done && out.contains(message) && out.contains(help), "{command} {flag}: {out}");
+            assert_eq!(both(&app), before);
+        }
+    };
+    is_refused("--locked", missing, help);
+    let not_here = format!("the package `words` from `{url}` isn't on this computer, and `--offline` fetches nothing");
+    is_refused("--offline", &not_here, "run the same without `--offline` once");
+    assert_eq!(nozomi(&app, &["run"]), ok("HI!\n"));
+    assert_eq!(nozomi(&app, &["run", "--offline", "--locked"]), ok("HI!\n"));
+
+    // Another tag, and one package less.
+    fs::write(app.join("package.toml"), words.replace(" }", ", tag = \"v1\" }")).unwrap();
+    is_refused("--locked", other, help);
+
+    // The same for Rust crates.
+    fs::remove_file(app.join("package.lock")).unwrap();
+    let program = &format!("let main () = print \"#{{Rust.greet.version}}\"\n{test}");
+    write(&app, &[("src/main.nz", program), ("package.toml", "[rust]\ngreet = \"1\"\n")]);
+    is_refused("--locked", missing, help);
+    assert_eq!(nozomi(&app, &["run", "--offline"]), ok("1.0.0\n"));
+    assert_eq!(nozomi(&app, &["run", "--locked"]), ok("1.0.0\n"));
+    greet(&here, "2.0.0");
+    fs::write(app.join("package.toml"), "[rust]\ngreet = \"2\"\n").unwrap();
+    is_refused("--locked", other, help);
+    // Cargo knows best what is missing, so its words are there too.
+    fs::remove_file(app.join("package.lock")).unwrap();
+    fs::write(app.join("package.toml"), format!("[rust]\ngreet = {{ git = \"file://{url}\" }}\n")).unwrap();
+    let not_here = "a Rust crate isn't on this computer, and `--offline` fetches nothing:\nerror: ";
+    is_refused("--offline", not_here, "run the same without `--offline` once");
+    // What follows the file is for the program.
+    write(&app, &[("src/main.nz", "let main (args: Vector<String>) = print args.len\n")]);
+    let (is_run, out) = nozomi(&app, &["run", "src/main.nz", "--locked"]);
+    assert!(!is_run && out.contains("there is no flag `--locked`"), "{out}");
 }

@@ -4,6 +4,9 @@
 | --- | --- |
 | `nozomi new name` | Starts a project in a new folder, with `git init` |
 | `nozomi init` | Makes a project of this folder, and overwrites nothing |
+| `nozomi add regex` | Adds a Rust crate to `package.toml`. With `--path folder` or `--git address` it adds a [package](packages.md) |
+| `nozomi remove name` | Removes a package or a Rust crate from `package.toml` |
+| `nozomi update` | Gets newer versions of the packages and Rust crates, and prints them. A name chooses one |
 | `nozomi run file.nz` | Checks and runs a program. It compiles only what the interpreter can't run, such as Rust crates, `async` and `par for` |
 | `nozomi run --check-unsafe file.nz` | Runs a program slowly, and stops at the first wrong use of memory. It needs Miri, and says how to install it |
 | `nozomi eval 'expression'` | Prints what an expression gives, such as `7` for `1 + 2 * 3`. See [below](#one-expression) |
@@ -46,6 +49,13 @@ them from the standard input:
 ```sh
 echo '[3, 1, 2].sorted' | nozomi eval -
 ```
+
+## Without Surprises
+
+`nozomi run`, `build`, `check` and `test` download the packages and Rust crates that a program
+needs, and write down their versions in `package.lock`. With `--locked` they fail if that file
+would change, and with `--offline` they never use the network. [Using
+Packages](packages.md#the-same-everywhere) says more.
 
 ## Again After Each Change
 

@@ -503,7 +503,7 @@ fn real(path: &Path) -> PathBuf {
 }
 
 /// The way from one folder to another, as Cargo writes it on every system.
-fn way(from: &Path, to: &Path) -> String {
+pub fn way(from: &Path, to: &Path) -> String {
     let same = from.components().zip(to.components()).take_while(|(a, b)| a == b).count();
     let up = from.components().skip(same).map(|_| "..".to_string());
     let down = to.components().skip(same).map(|c| c.as_os_str().to_string_lossy().into_owned());

@@ -3,12 +3,13 @@
 
 use super::{Libraries, Problem};
 use crate::json::{parse, Json};
-use crate::packages::{lock_of_cargo, shown, with_cargo, without_comment};
+use crate::packages::{lock_of_cargo, not_here, shown, with_cargo, without_comment, would_change, LOCKED, OFFLINE};
 use crate::release;
 use crate::toolchain::{find, missing_linker, Needs, Rust};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::atomic::Ordering::Relaxed;
 use std::time::UNIX_EPOCH;
 
 /// What a program needs its crates for, which decides how Cargo compiles them.
@@ -86,10 +87,24 @@ impl Package {
         let root = manifest.parent().unwrap_or(Path::new(""));
         let crates = all_crates(&text, root, others).map_err(failed)?;
 
-        match crates.iter().find_map(Listed::problem) {
-            Some(problem) => Err(problem),
-            None => Package::build_listed(&text, root, &crates, crates_for).map_err(failed),
+        if let Some(problem) = crates.iter().find_map(Listed::problem) {
+            return Err(problem);
         }
+
+        let lock = std::fs::read_to_string(root.join("package.lock")).unwrap_or_default();
+
+        if LOCKED.load(Relaxed) && lock_of_cargo(&lock).is_empty() {
+            return Err(would_change(&lock));
+        }
+
+        Package::build_listed(&text, root, &crates, crates_for).map_err(|e| match e {
+            e if LOCKED.load(Relaxed) && e.contains("--locked was passed") => would_change(&lock),
+            e if OFFLINE.load(Relaxed) && e.contains("--offline") => {
+                let (message, help) = not_here("a Rust crate");
+                (format!("{message}:\n{e}"), help)
+            }
+            e => failed(e),
+        })
     }
 
     fn build_listed(text: &str, root: &Path, crates: &[Listed], crates_for: &CratesFor) -> Result<Package, String> {
@@ -113,7 +128,7 @@ impl Package {
         // Cargo's lock file is kept as `package.lock`, next to `package.toml`.
         let lock = root.join("package.lock");
         let cargo = format!(
-            "[package]\nname = \"nozomi-crates\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[lib]\npath = \"lib.rs\"\n\n\
+            "{HEAD}\
              [profile.release]\npanic = \"abort\"\n\n\
              [profile.{JOINED}]\ninherits = \"release\"\nlto = \"thin\"\n\n[workspace]\n\n{table}"
         );
@@ -188,9 +203,8 @@ impl Package {
     /// The Cargo that writes to this folder of ours only. It also reads the settings in
     /// a `.cargo` above it, and those of a team's workspace are for the team's own builds.
     fn cargo_into(&self, target: &str) -> Result<Command, String> {
-        let mut cargo = rust()?.same_cargo()?;
+        let mut cargo = cargo_in(&self.dir)?;
         // Not as variables: a build script that starts another Cargo would get them too.
-        cargo.current_dir(&self.dir).env_remove("CARGO_TARGET_DIR");
         cargo.args(["--config", &format!("build.target-dir='{target}'")]);
         cargo.args(["--config", &format!("build.build-dir='{target}'")]);
         // `read_build` knows the crates of the program by this.
@@ -346,6 +360,91 @@ impl Package {
         let time = file.metadata().ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
         Some(format!("\n{} {}", file.display(), time.as_nanos()))
     }
+}
+
+/// Cargo for one of our folders. It has the settings in a `.cargo` above that.
+fn cargo_in(folder: &Path) -> Result<Command, String> {
+    let mut cargo = rust()?.same_cargo()?;
+    cargo.current_dir(folder).env_remove("CARGO_TARGET_DIR");
+    cargo.args(LOCKED.load(Relaxed).then_some("--locked")).args(OFFLINE.load(Relaxed).then_some("--offline"));
+    Ok(cargo)
+}
+
+/// The start of the `Cargo.toml` that we make.
+const HEAD: &str =
+    "[package]\nname = \"nozomi-crates\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[lib]\npath = \"lib.rs\"\n\n";
+
+/// Which newer versions Cargo looks for.
+pub enum Newer<'a> {
+    None,
+    All,
+    Of(&'a str),
+}
+
+/// What Cargo's part of `package.lock` is for a `package.toml` with this text. It downloads
+/// the crates too, and works in `folder`, away from what a build has.
+pub fn new_lock(
+    folder: &Path,
+    (text, root): (&str, &Path),
+    others: &[(PathBuf, String)],
+    old: &str,
+    newer: Newer,
+) -> Result<String, Problem> {
+    let failed = |e: String| (format!("Cargo can't lock the Rust crates:\n{e}"), None);
+    let crates = all_crates(text, root, others).map_err(failed)?;
+
+    if crates.is_empty() {
+        return Ok(String::new());
+    }
+
+    if let Some(problem) = crates.iter().find_map(Listed::problem) {
+        return Err(problem);
+    }
+
+    let run = |args: &[&str]| output(cargo_in(folder)?.args(args).output());
+    let work = || {
+        write_package(folder, &cargo_table(&crates))?;
+        let lock = folder.join("Cargo.lock");
+        // One from the last time would decide too.
+        let _ = std::fs::remove_file(&lock);
+
+        if !old.is_empty() {
+            std::fs::write(&lock, old).map_err(|e| format!("cannot write `{}`: {e}", lock.display()))?;
+
+            match newer {
+                Newer::None => {}
+                Newer::All => _ = run(&["update"])?,
+                Newer::Of(name) => _ = run(&["update", name])?,
+            }
+        }
+
+        run(&["fetch"])?;
+        std::fs::read_to_string(&lock).map_err(|e| format!("cannot read `{}`: {e}", lock.display()))
+    };
+    work().map_err(failed)
+}
+
+/// The line for a crate, as in `regex = "1.12"`: `cargo add` knows the newest version that
+/// works with this Rust. `wanted` can say which: `regex@1.10`.
+pub fn line_for(folder: &Path, wanted: &str) -> Result<String, Problem> {
+    let work = || {
+        write_package(folder, "")?;
+        output(cargo_in(folder)?.args(["add", wanted]).output())?;
+        let file = folder.join("Cargo.toml");
+        let text = std::fs::read_to_string(&file).map_err(|e| format!("cannot read `{}`: {e}", file.display()))?;
+        let line = text.lines().skip_while(|l| *l != "[dependencies]").nth(1);
+        line.map(String::from).ok_or_else(|| "it added no line".to_string())
+    };
+    work().map_err(|e| (format!("Cargo can't add the crate `{wanted}`:\n{e}"), None))
+}
+
+fn write_package(folder: &Path, table: &str) -> Result<(), String> {
+    let write = |name: &str, text: &str| {
+        let file = folder.join(name);
+        std::fs::write(&file, text).map_err(|e| format!("cannot write `{}`: {e}", file.display()))
+    };
+    write("Cargo.toml", &format!("{HEAD}[workspace]\n\n{table}"))?;
+    write("lib.rs", "")
 }
 
 /// How Cargo is called.
@@ -562,6 +661,11 @@ pub fn dependencies(
 /// The version of a package.
 pub fn version_in(manifest: &str) -> Option<String> {
     in_package(manifest, "version")?.str().map(String::from)
+}
+
+/// Its name.
+pub fn name_in(manifest: &str) -> Option<String> {
+    in_package(manifest, "name")?.str().map(String::from)
 }
 
 /// What a `package.toml` says about one Rust crate.

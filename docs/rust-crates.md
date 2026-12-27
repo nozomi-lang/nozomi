@@ -10,6 +10,8 @@ name = "ids"
 regex = "1"
 ```
 
+`nozomi add regex` does that too, with the newest version.
+
 Then use it as if it were written in Nozomi:
 
 ```fsharp

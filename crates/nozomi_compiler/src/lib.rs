@@ -25,7 +25,7 @@ pub mod miri;
 pub mod must_build;
 mod names;
 pub mod ownership;
-mod packages;
+pub mod packages;
 pub mod print;
 pub mod program;
 mod ranges;

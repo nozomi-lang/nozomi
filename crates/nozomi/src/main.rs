@@ -1,6 +1,9 @@
 //! `nozomi new <name>` and `nozomi init` make a project (`project.rs`). In one,
 //! `run`, `build`, `check`, `lint` and `fmt` need no file.
 //!
+//! `nozomi add`, `remove` and `update` change the packages and Rust crates of a project
+//! (`packages.rs`).
+//!
 //! `nozomi check <file.nz>` — parse a file and report every parse error as
 //! `file:line:column: error: message`, exiting 1 if there were errors.
 //!
@@ -64,6 +67,7 @@ mod explain;
 mod fix;
 mod guide;
 mod lsp;
+mod packages;
 mod paint;
 mod project;
 mod report;
@@ -90,6 +94,12 @@ const USAGE: &str = "\
 usage:
 nozomi new <name>               start a project in a new folder
 nozomi init                     make a project of this folder
+nozomi add <crate>              add a Rust crate to `package.toml`, such as `regex`
+                                or `regex@1.10`: --path <folder> adds a package
+                                in a folder, and --git <address> one in a Git
+                                repository, at a --tag, --branch or --rev
+nozomi remove <name>            remove a package or a Rust crate from it
+nozomi update [name]            get newer versions of all of them, or of one
 nozomi run <file.nz> [args…]    run a program: --check-unsafe, before the
                                 file, stops at a wrong use of memory
 nozomi eval <expression>        print what an expression gives: `-` reads it
@@ -135,6 +145,8 @@ nozomi bench [name…]            time the benchmarks: --against <commit>
 
 In a project, `run`, `build` and `check` need no file: they take `src/main.nz`.
 `lint` and `fmt` then take all of its files.
+With `--locked`, `run`, `build`, `check` and `test` fail if `package.lock` would change,
+and with `--offline` they never use the network. For `run`, these go before the file.
 With `--watch`, `check`, `test` and `build` run again whenever a file changes, and clear
 the terminal between two runs: --no-clear leaves what was there.
 `nozomi --version` says which one this is.";
@@ -146,7 +158,7 @@ fn main() -> ExitCode {
     keep_blocks();
     let args: Result<Vec<String>, _> = std::env::args_os().skip(1).map(|arg| arg.into_string()).collect();
 
-    let args = match args {
+    let mut args = match args {
         Ok(args) => args,
         Err(arg) => {
             // As a built program says it.
@@ -159,8 +171,15 @@ fn main() -> ExitCode {
     // anything in it.
     let is_run = args.first().is_some_and(|a| a == "run");
 
-    if is_run && args.get(1).is_some_and(|a| a == "--check-unsafe") {
-        return check_unsafe(&args[2..]);
+    if is_run {
+        let is_own = |a: &&String| *a == "--check-unsafe" || packages::is_flag(a);
+        let own = args[1..].iter().take_while(is_own).count();
+        let flags: Vec<String> = args.drain(1..=own).collect();
+        packages::set(&flags);
+
+        if flags.iter().any(|f| f == "--check-unsafe") {
+            return check_unsafe(&args[1..]);
+        }
     }
 
     let own = if is_run || args.first().is_some_and(|a| a == "eval") { 2 } else { args.len() };
@@ -185,6 +204,12 @@ fn main() -> ExitCode {
         if !clears {
             return refused("`--no-clear` is for `--watch`: without that, nothing is cleared");
         }
+
+        let own = rest.iter().position(|a| a == "--").unwrap_or(rest.len());
+        let after = rest.split_off(own);
+        let (flags, own): (Vec<_>, Vec<_>) = rest.into_iter().partition(packages::is_flag);
+        packages::set(&flags);
+        args = own.into_iter().chain(after).collect();
     }
 
     if args.first().is_some_and(|a| a == "--version") {
@@ -197,8 +222,17 @@ fn main() -> ExitCode {
     }
 
     // Those that need Rust may ask whether to download it.
-    if matches!(args.first().map(String::as_str), Some("run" | "eval" | "build" | "test" | "bench")) {
+    let needs_rust = ["run", "eval", "build", "test", "bench", "add", "remove", "update"];
+
+    if args.first().is_some_and(|a| needs_rust.contains(&a.as_str())) && !packages::is_offline() {
         nozomi_compiler::toolchain::ask();
+    }
+
+    match args.first().map(String::as_str) {
+        Some("add") => return packages::add(&args[1..]),
+        Some("remove") => return packages::remove(&args[1..]),
+        Some("update") => return packages::update(&args[1..]),
+        _ => {}
     }
 
     if args.first().is_some_and(|a| a == "new") {

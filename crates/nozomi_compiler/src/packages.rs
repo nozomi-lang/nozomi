@@ -6,13 +6,25 @@ use crate::rust_crates::{cache, find_manifest};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Mutex;
 use std::time::Instant;
+
+mod change;
+mod manifest;
+
+pub use change::{Changes, Place, Project};
+pub use manifest::Table;
 
 /// What is wrong, and what helps.
 pub type Problem = (String, Option<String>);
 
 const SOURCES: &str = "`shop = { path = \"../shop\" }` or `shop = { git = \"https://…\", tag = \"v1\" }`";
+/// `--locked`: nothing changes `package.lock`.
+pub static LOCKED: AtomicBool = AtomicBool::new(false);
+/// `--offline`: nothing uses the network.
+pub static OFFLINE: AtomicBool = AtomicBool::new(false);
+
 /// What a `use` path can start with already.
 const TAKEN: [&str; 3] = ["Crate", "Nozomi", "Rust"];
 
@@ -34,15 +46,17 @@ pub struct Packages {
 impl Packages {
     /// The packages of the program that starts at this file.
     pub fn of(program: &Path) -> Result<Packages, Problem> {
-        let mut found = Packages { all: Vec::new(), lock: Lock::default() };
-        let Some(manifest) = find_manifest(program) else { return Ok(found) };
+        let Some(manifest) = find_manifest(program) else { return Ok(Packages::default()) };
         let root = manifest.parent().unwrap_or(Path::new("")).to_path_buf();
         let path = root.join("package.lock");
         let read = || std::fs::read_to_string(&path).unwrap_or_default();
-        found.lock = Lock::read(&read());
-        found.add(root.clone(), &mut Vec::new())?;
+        let found = Packages::with(&root, None, Lock::read(&read()))?;
 
         if found.lock.write(&read()) != read() {
+            if LOCKED.load(Relaxed) {
+                return Err(would_change(&read()));
+            }
+
             let write = || {
                 // Cargo's part changes only while this is held.
                 let folder = root.join("target/nozomi");
@@ -57,10 +71,19 @@ impl Packages {
         Ok(found)
     }
 
+    /// The packages of the program in the folder `root`, and `manifest` if its `package.toml`
+    /// is about to change.
+    fn with(root: &Path, manifest: Option<&str>, lock: Lock) -> Result<Packages, Problem> {
+        let mut found = Packages { all: Vec::new(), lock };
+        found.add(root.to_path_buf(), manifest, &mut Vec::new())?;
+        Ok(found)
+    }
+
     /// `around` has the packages that need this one.
-    fn add(&mut self, folder: PathBuf, around: &mut Vec<PathBuf>) -> Result<usize, Problem> {
+    fn add(&mut self, folder: PathBuf, manifest: Option<&str>, around: &mut Vec<PathBuf>) -> Result<usize, Problem> {
         let file = folder.join("package.toml");
-        let manifest = std::fs::read_to_string(&file)
+        let manifest = manifest
+            .map_or_else(|| std::fs::read_to_string(&file), |text| Ok(text.to_string()))
             .map_err(|e| (format!("cannot read `{}` of a package: {e}", shown(&file)), None))?;
         let place = folder.canonicalize().unwrap_or(folder);
 
@@ -82,7 +105,7 @@ impl Packages {
         for (name, keys) in listed {
             let folder = match source(&name, &keys).map_err(wrong)? {
                 Source::Folder(path) => place.join(path),
-                Source::Git(url, wanted) => self.lock.fetch(&name, &url, &wanted).map_err(|e| (e, None))?,
+                Source::Git(url, wanted) => self.lock.fetch(&name, &url, &wanted)?,
             };
 
             if !folder.join("package.toml").is_file() {
@@ -90,7 +113,7 @@ impl Packages {
                 return Err((message, None));
             }
 
-            let package = self.add(folder, around)?;
+            let package = self.add(folder, None, around)?;
             self.all[at].uses.push((in_code(&name), package));
         }
 
@@ -102,6 +125,21 @@ impl Packages {
     pub fn others(&self) -> Vec<(PathBuf, String)> {
         self.all.iter().skip(1).map(|p| (p.folder.clone(), p.manifest.clone())).collect()
     }
+}
+
+/// What `--locked` says about a `package.lock` with this text.
+pub fn would_change(lock: &str) -> Problem {
+    let message = match lock {
+        "" => "there is no `package.lock`, and `--locked` doesn't make one",
+        _ => "`package.lock` doesn't fit `package.toml`, and `--locked` doesn't change it",
+    };
+    let help = "run the same without `--locked` once, and commit `package.lock`";
+    (message.into(), Some(help.into()))
+}
+/// What `--offline` says about something that isn't on this computer.
+pub fn not_here(what: &str) -> Problem {
+    let help = "run the same without `--offline` once";
+    (format!("{what} isn't on this computer, and `--offline` fetches nothing"), Some(help.into()))
 }
 
 /// The folder of the program's own package, and of each other one that is in a folder. What is
@@ -310,6 +348,8 @@ fn source(name: &str, keys: &Keys) -> Result<Source, String> {
 /// The rest of `package.lock` is Cargo's.
 #[derive(Default)]
 struct Lock {
+    /// The whole file.
+    text: String,
     old: Vec<Locked>,
     used: Vec<Locked>,
 }
@@ -321,11 +361,11 @@ struct Locked {
     rev: String,
 }
 
-const LOCKED: &str = "[[nozomi]]";
+const ENTRY: &str = "[[nozomi]]";
 
 /// Cargo's part of a `package.lock`.
 pub fn lock_of_cargo(text: &str) -> &str {
-    match text.find(LOCKED) {
+    match text.find(ENTRY) {
         // Without the blank line between the two.
         Some(at) => text[..at].strip_suffix('\n').unwrap_or(&text[..at]),
         None => text,
@@ -333,7 +373,7 @@ pub fn lock_of_cargo(text: &str) -> &str {
 }
 /// The other part.
 fn lock_of_nozomi(text: &str) -> &str {
-    text.find(LOCKED).map_or("", |at| &text[at..])
+    text.find(ENTRY).map_or("", |at| &text[at..])
 }
 /// The `package.lock` with another part for Cargo.
 pub fn with_cargo(text: &str, cargo: &str) -> String {
@@ -352,7 +392,8 @@ impl Lock {
             let rev = get("rev").filter(|r| r.len() == 40 && r.chars().all(|c| c.is_ascii_hexdigit()))?;
             Some(Locked { git: get("git")?, wanted: get("wanted")?, rev })
         };
-        Lock { old: lock_of_nozomi(file).split(LOCKED).filter_map(one).collect(), used: Vec::new() }
+        let old = lock_of_nozomi(file).split(ENTRY).filter_map(one).collect();
+        Lock { text: file.into(), old, used: Vec::new() }
     }
 
     fn write(&self, file: &str) -> String {
@@ -361,14 +402,14 @@ impl Lock {
         for l in &self.used {
             let gap = if out.is_empty() { "" } else { "\n" };
             let Locked { git, wanted, rev } = l;
-            out.push_str(&format!("{gap}{LOCKED}\ngit = \"{git}\"\nwanted = \"{wanted}\"\nrev = \"{rev}\"\n"));
+            out.push_str(&format!("{gap}{ENTRY}\ngit = \"{git}\"\nwanted = \"{wanted}\"\nrev = \"{rev}\"\n"));
         }
 
         out
     }
 
     /// The folder with the files of a commit.
-    fn fetch(&mut self, name: &str, url: &str, wanted: &str) -> Result<PathBuf, String> {
+    fn fetch(&mut self, name: &str, url: &str, wanted: &str) -> Result<PathBuf, Problem> {
         let is_it = |l: &&Locked| l.git == url && l.wanted == wanted;
         let known = self.used.iter().chain(&self.old).find(is_it).map(|l| l.rev.clone());
         let folder = cache().join("packages");
@@ -378,6 +419,14 @@ impl Lock {
             folder.join(format!("{name}-{:016x}", hasher.finish()))
         };
 
+        if known.is_none() && LOCKED.load(Relaxed) {
+            return Err(would_change(&self.text));
+        }
+
+        if OFFLINE.load(Relaxed) && !known.as_ref().is_some_and(|rev| place(rev).is_dir()) {
+            return Err(not_here(&format!("the package `{name}` from `{url}`")));
+        }
+
         let (rev, place) = match known {
             Some(rev) if place(&rev).is_dir() => (rev.clone(), place(&rev)),
             known => {
@@ -385,7 +434,7 @@ impl Lock {
                 let is_it = |t: &&Tried| t.url == url && t.wanted == wanted && t.at.elapsed().as_secs() < 30;
 
                 if let Some(last) = tried.iter().find(is_it) {
-                    return Err(last.problem.clone());
+                    return Err((last.problem.clone(), None));
                 }
 
                 let mut failed = |e: String| {
@@ -395,7 +444,7 @@ impl Lock {
                     problem
                 };
                 let part = folder.join(format!("{name}-{}", std::process::id()));
-                std::fs::create_dir_all(&part).map_err(|e| failed(e.to_string()))?;
+                std::fs::create_dir_all(&part).map_err(|e| (failed(e.to_string()), None))?;
                 let found = clone(&part, url, &known.map_or(wanted.to_string(), |rev| format!("rev {rev}")));
                 let done = found.and_then(|rev| {
                     let place = place(&rev);
@@ -406,7 +455,7 @@ impl Lock {
                     }
                 });
                 let _ = std::fs::remove_dir_all(&part);
-                let done = done.map_err(failed)?;
+                let done = done.map_err(|e| (failed(e), None))?;
                 Store::shared().tidy();
                 done
             }

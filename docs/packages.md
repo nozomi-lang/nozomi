@@ -12,6 +12,15 @@ shop = { path = "../shop" }
 words = { git = "https://example.org/words", tag = "v1" }
 ```
 
+`nozomi add` writes such a line for you:
+
+```sh
+nozomi add --path ../shop
+nozomi add --git https://example.org/words --tag v1
+```
+
+The package says its name itself. For another one, put it first: `nozomi add my-words --git …`.
+
 Then `use` what you need. A name like `my-shop` is `MyShop` in code:
 
 ```text
@@ -22,7 +31,40 @@ use Words.shout
 There is no registry of packages yet. A `git` package can say which `tag`,
 `branch` or `rev` it wants, and is otherwise the newest commit. `package.lock`
 keeps the commit that was found, so everyone who works on the program gets the
-same one. To move to a newer one, remove its lines from `package.lock`.
+same one.
+
+## Changing What a Program Uses
+
+These also work for [Rust crates](rust-crates.md), and keep `package.lock` up to date:
+
+```sh
+nozomi add regex       # the newest version, or `regex@1.10`
+nozomi remove words
+nozomi update          # newer versions of everything
+nozomi update regex    # only of this one
+```
+
+Each says what it changed. The rest of `package.toml` stays as you wrote it, with its
+comments. If something goes wrong, such as a package that isn't there, both files stay as
+they were.
+
+`nozomi update` moves a Git package to the newest commit of its branch, and a crate to the
+newest version that its line allows: for `regex = "1"`, that is never `2.0`. A package in a
+folder is always used as it is there.
+
+## The Same Everywhere
+
+Commit `package.lock`. Then two flags of `run`, `build`, `check` and `test` make sure that a
+program is built from exactly that, in CI for example:
+
+- `--locked` fails if there is no `package.lock`, or if it doesn't fit `package.toml`.
+- `--offline` never uses the network, and fails if something isn't on this computer yet.
+
+```sh
+nozomi build --locked --offline
+```
+
+For `nozomi run`, they go before the file: what follows it is for the program.
 
 ## Writing a Package
 
