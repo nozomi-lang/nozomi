@@ -10,7 +10,8 @@ use std::collections::BTreeSet;
 
 /// Names that `lib.rs` uses for what Rust means by them.
 const TAKEN: [&str; 14] = [
-    "Box", "Err", "Error", "Fn", "FnMut", "HashMap", "HashSet", "None", "Ok", "Option", "Result", "Some", "String", "Vec",
+    "Box", "Err", "Error", "Fn", "FnMut", "HashMap", "HashSet", "None", "Ok", "Option", "Result", "Some", "String",
+    "Vec",
 ];
 
 impl<'a> Lowerer<'a> {

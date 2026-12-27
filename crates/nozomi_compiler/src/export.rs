@@ -306,7 +306,8 @@ fn kept_borrows(p: &Program) -> Vec<CheckError> {
     }
 
     for shown in &p.listed {
-        let functions = shown.params.iter().filter_map(|p| if let Ty::Fn(ts, _) = p.1.strip() { Some(ts) } else { None });
+        let functions =
+            shown.params.iter().filter_map(|p| if let Ty::Fn(ts, _) = p.1.strip() { Some(ts) } else { None });
 
         if let Some(t) = functions.flatten().find(|t| keeps(t)) {
             let name = p.fns.iter().find(|f| f.name == shown.core).and_then(|f| f.written.as_deref());

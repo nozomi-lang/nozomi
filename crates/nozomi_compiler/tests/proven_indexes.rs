@@ -3,10 +3,10 @@
 //! program here reads outside if a proof is kept for too long. It has to stop
 //! with the error that the interpreter gives.
 
-use nozomi_compiler::build::{BuildError, build, to_rust};
+use nozomi_compiler::build::{build, to_rust, BuildError};
 use nozomi_compiler::check::check_file_facts;
-use nozomi_compiler::eval::{Output, run_checked};
-use nozomi_compiler::link::{Linked, link};
+use nozomi_compiler::eval::{run_checked, Output};
+use nozomi_compiler::link::{link, Linked};
 use std::process::Command;
 
 /// What the programs below use.

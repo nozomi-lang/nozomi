@@ -52,9 +52,7 @@ impl Lowerer<'_> {
             Kind::Variant(name, xs) if matches!(e.ty, Ty::Option(_)) => {
                 Kind::Variant(name.clone(), self.all_settled(xs, in_type)?)
             }
-            Kind::Variant(name, xs) if !self.has_box(&e.ty) => {
-                Kind::Variant(name.clone(), self.all_settled(xs, true)?)
-            }
+            Kind::Variant(name, xs) if !self.has_box(&e.ty) => Kind::Variant(name.clone(), self.all_settled(xs, true)?),
             Kind::Struct(fields) if !self.has_box(&e.ty) && !self.crates.is_hidden(&e.ty) => {
                 let settled = fields.iter().map(|(name, x)| Some((name.clone(), self.settled(x, true)?)));
                 Kind::Struct(settled.collect::<Option<_>>()?)
@@ -71,7 +69,11 @@ impl Lowerer<'_> {
 
                 let field = |x: &Expr| {
                     let x = if let Kind::Copy(x) | Kind::Move(x) = &x.kind { x } else { x };
-                    if let Kind::Local(n) = &x.kind { fields.remove(n) } else { None }
+                    if let Kind::Local(n) = &x.kind {
+                        fields.remove(n)
+                    } else {
+                        None
+                    }
                 };
                 Kind::Variant(name.clone(), parts.iter().map(field).collect::<Option<_>>()?)
             }
