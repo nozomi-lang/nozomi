@@ -14,9 +14,11 @@
 //! and then with what that leaves for the start of each round.
 //!
 //! On the way, `lengths.rs` finds the indices that are inside their Vector. `sums.rs` then finds
-//! the sums that still need a check, but not one after each item.
+//! the sums that still need a check, but not one after each item, and `changes.rs` the loops that
+//! only change each item.
 
 mod chains;
+mod changes;
 mod lengths;
 mod sums;
 
@@ -39,17 +41,11 @@ pub fn prove(program: &mut Program) {
     for f in program.fns.iter_mut() {
         let mut names = Names::default();
         names.read(&mut f.body, false);
-        let mut p = Prover {
-            offsets: HashMap::new(),
-            names,
-            empty: &empty,
-            loops: Vec::new(),
-            returns: None,
-            added: HashMap::new(),
-        };
+        let mut p = Prover::new(names, &empty);
         p.value(&mut f.body, &mut State::default());
         chains::prove(&mut f.body, &p.names);
         sums::find(&mut f.body, &p.names);
+        changes::find(&mut f.body, &empty);
     }
 }
 
@@ -242,7 +238,11 @@ struct Prover<'p> {
     added: HashMap<String, Option<Range>>,
 }
 
-impl Prover<'_> {
+impl<'p> Prover<'p> {
+    fn new(names: Names, empty: &'p HashSet<Ty>) -> Self {
+        Prover { offsets: HashMap::new(), names, empty, loops: Vec::new(), returns: None, added: HashMap::new() }
+    }
+
     /// Go through `e`, and find what it can be when it is a whole number.
     fn value(&mut self, e: &mut Expr, st: &mut State) -> Option<Range> {
         let any = range_of(&e.ty);

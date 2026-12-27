@@ -1306,12 +1306,63 @@ fn add_blocks<T: Addable, B: InBlocks>(mut sum: T, mut items: B, item: &impl Fn(
     (sum, items)
 }
 const BLOCK: usize = 256;
-pub trait Addable: Int {
-    /// A sum with room for a block of numbers of this size has room for each sum on the way.
-    const SMALL: Self;
+/// `x = checked(x)` for each of the items. `quick` does the same without checks, for an item and
+/// `others` whose size is at most `most`, see `ranges/changes.rs`. Neither does anything else.
+///
+/// It looks at a whole block first. So a block with an item that stops the program is still as it
+/// was, and changes one by one up to that item. After a block with large numbers there are often
+/// more, so it doesn't look at the next ones.
+#[inline(always)]
+pub fn change_all<T: HasSize>(
+    items: std::slice::IterMut<T>, quick: impl Fn(T) -> T, checked: impl Fn(T) -> T, most: T, others: &[T], at: &str,
+) {
+    let mut items = items.into_slice();
+    if items.len() >= BLOCK { items = change_blocks(items, &quick, &checked, most, others, at) }
+    for x in items { *x = checked(*x) }
+}
+/// Not inlined, for the same reason as `add_blocks`. It gives back the few at the end.
+#[inline(never)]
+fn change_blocks<'a, T: HasSize>(
+    mut items: &'a mut [T], quick: &impl Fn(T) -> T, checked: &impl Fn(T) -> T, most: T, others: &[T], at: &str,
+) -> &'a mut [T] {
+    let of_others = others.iter().fold(T::zero(), |size, x| size.or(x.size()));
+
+    while items.len() >= BLOCK {
+        let is_large = items[..BLOCK].iter().fold(of_others, |size, x| size.or(x.size())) > most;
+        let count = if is_large { items.len().min(16 * BLOCK) } else { BLOCK };
+        let (block, rest) = items.split_at_mut(count);
+        items = rest;
+
+        if is_large {
+            for x in block { *x = checked(*x) }
+        } else if cfg!(debug_assertions) {
+            for x in block {
+                let new = checked(*x);
+                if quick(*x) != new { trap("a bug in the compiler: this change is wrong", at) }
+                *x = new;
+            }
+        } else {
+            for x in block { *x = quick(*x) }
+        }
+    }
+
+    items
+}
+pub trait HasSize: Int {
     /// At least as far from 0 as the number is, or one less for a negative one.
     fn size(self) -> Self;
     fn or(self, o: Self) -> Self;
+}
+macro_rules! has_size { ($($t:ident)*) => { $(
+    impl HasSize for $t {
+        #[inline(always)] fn size(self) -> $t { if $t::MIN == 0 { self } else { self ^ (self >> ($t::BITS - 1)) } }
+        #[inline(always)] fn or(self, o: $t) -> $t { self | o }
+    }
+)* } }
+has_size! { i8 i16 i32 i64 isize u8 u16 u32 u64 usize }
+pub trait Addable: HasSize {
+    /// A sum with room for a block of numbers of this size has room for each sum on the way.
+    const SMALL: Self;
     fn has_room(self, size: Self) -> bool;
 }
 pub trait InBlocks {
@@ -1350,8 +1401,6 @@ impl<T: Int> SumRange<T> {
 macro_rules! in_blocks { ($($t:ident)*) => { $(
     impl Addable for $t {
         const SMALL: $t = $t::MAX / (4 * BLOCK as $t);
-        #[inline(always)] fn size(self) -> $t { if $t::MIN == 0 { self } else { self ^ (self >> ($t::BITS - 1)) } }
-        #[inline(always)] fn or(self, o: $t) -> $t { self | o }
         #[inline(always)]
         fn has_room(self, size: $t) -> bool {
             if size > <$t as Addable>::SMALL { return false }

@@ -169,3 +169,7 @@ let wait_for numbers most =
     _ = total.fetch_add n .Relaxed
 
   total.load .Relaxed
+
+let triple (numbers: &mut Vector<i32>) =
+  for mut n in numbers
+    n = n * 3 + 1

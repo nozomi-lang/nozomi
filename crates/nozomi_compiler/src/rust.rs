@@ -2981,6 +2981,20 @@ impl{args} nz::Show for {name}{args} {{
                 let at = self.at(&e.span);
                 put!(self, ", {at})");
             }
+            "items.change_all" => {
+                put!(self, "nz::change_all(");
+                self.method(&xs[0], ".iter_mut()");
+
+                for x in &xs[1..4] {
+                    put!(self, ", ");
+                    self.expr(x);
+                }
+
+                put!(self, ", &[");
+                self.list(&xs[4..]);
+                let at = self.at(&e.span);
+                put!(self, "], {at})");
+            }
             "items.count" if let Some((bytes, test)) = filtered_bytes(&xs[0]) => {
                 put!(self, "nz::items_count_bytes(");
                 self.method(bytes, ".iter()");

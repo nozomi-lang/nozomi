@@ -19,5 +19,7 @@ val sort_by : Vector<Touchy> -> &(&Touchy -> u32) -> Vector<Touchy>
 
 /// Adds a line, and then looks for one that isn't there.
 val write : &mut String -> &mut Vector<String> -> ()
+/// Stops at a number that gets too large.
+val triple : &mut Vector<i32> -> ()
 val on_all_cores : &Vector<u64> -> u64 -> u64
 val wait_for : &Vector<u64> -> u64 -> u64

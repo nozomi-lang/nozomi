@@ -121,6 +121,28 @@ fn what_was_changed_stays() {
     assert_eq!((&*text, &lines[..]), ("a žaba", &["a žaba".to_string()][..]));
 }
 
+/// The program changes 256 numbers at a time, but nobody can see that.
+#[test]
+fn numbers_change_up_to_the_one_that_stops() {
+    let _alone = alone();
+
+    for place in [0, 5, 255, 256, 511, 600, 5000] {
+        let mut numbers = vec![1; place + 300];
+        numbers[place] = 715_827_883;
+        numbers[place + 1] = -715_827_882;
+        let mut expected = numbers.clone();
+        expected[..place].fill(4);
+
+        let said = caught(|| stops::triple(&mut numbers));
+        assert!(said.starts_with("integer overflow in `*`"), "{said}");
+        assert_eq!(numbers, expected, "{place}");
+
+        numbers[place] = 715_827_882;
+        stops::triple(&mut numbers);
+        assert_eq!(numbers[place..place + 3], [i32::MAX, -2_147_483_645, 4]);
+    }
+}
+
 /// The threads of a `par for` are still there afterwards.
 #[test]
 fn all_cores() {

@@ -139,7 +139,7 @@ fn with(name: &str, ty: &Ty, copies: bool, param: Ty, body: Expr) -> Expr {
     closure(vec![(borrow, param)], false, Expr { kind, ty, span })
 }
 
-fn closure(params: Vec<(String, Ty)>, moves: bool, body: Expr) -> Expr {
+pub(super) fn closure(params: Vec<(String, Ty)>, moves: bool, body: Expr) -> Expr {
     let types = params.iter().map(|p| p.1.clone()).collect();
     let (ty, span) = (Ty::Fn(types, Box::new(body.ty.clone())), body.span.clone());
     Expr { kind: Kind::Closure { params, body: Box::new(body), moves }, ty, span }
@@ -186,14 +186,14 @@ fn can_copy(ty: &Ty) -> bool {
 }
 
 /// Does it only read, and never stop the program? `sum` is what it may not read.
-fn is_simple(e: &Expr, sum: &str) -> bool {
+pub(super) fn is_simple(e: &Expr, sum: &str) -> bool {
     let all = |xs: &[&Expr]| xs.iter().all(|x| is_simple(x, sum));
 
     match &e.kind {
         Kind::Bool(_) | Kind::Int(_) | Kind::Float(_) | Kind::Char(_) | Kind::Limit(_) => true,
         Kind::Local(name) => name != sum,
         Kind::Copy(x) | Kind::Ref(x) | Kind::Field(x, _) | Kind::Not(x) => is_simple(x, sum),
-        Kind::Deref(x) => matches!(x.ty, Ty::Ref(_)) && is_simple(x, sum),
+        Kind::Deref(x) => matches!(x.ty, Ty::Ref(_) | Ty::RefMut(_)) && is_simple(x, sum),
         Kind::Index(list, index) => match &index.kind {
             Kind::Std("index.inside", xs) => all(&[list, &xs[0]]),
             _ => false,
