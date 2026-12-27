@@ -13,6 +13,8 @@ pub enum Export {
     Type { name: String, is_distinct: bool },
     /// The number of the function in `Program::listed`.
     Fn { name: String, docs: Vec<String>, number: usize },
+    /// The same for the method of `impl Display for Item`.
+    Impl { of: String, tr: &'static str, number: usize },
 }
 
 /// Clippy and `rustfmt` are for people, and a warning here would help nobody. `cargo fmt`
@@ -41,6 +43,13 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 ";
+const DISPLAY: &str = "\
+impl std::fmt::Display for {name} {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.pad(&nozomi::from_rust::{method}({self}))
+    }
+}
+";
 const ERROR_THERE_AND_BACK: &str = "\
 fn to_rust_Error(x: nz::Error) -> crate::Error { crate::Error(nz::message(x)) }
 fn from_rust_Error(x: crate::Error) -> nz::Error { nz::error_new(nz::text_from(x.0)) }
@@ -59,7 +68,7 @@ pub fn print_crate<'a>(
 ) -> (Output, Option<Span>) {
     let types = exports.iter().filter_map(|e| match e {
         Export::Type { name, is_distinct } => Some((name.clone(), *is_distinct)),
-        Export::Fn { .. } => None,
+        _ => None,
     });
     let types: Vec<_> = types.collect();
     let mut w = Printer::new(p, sources, copied);
@@ -78,6 +87,7 @@ pub fn print_crate<'a>(
         match e {
             Export::Type { name, .. } => w.shown_type(w.types[&Ty::Named(name.clone(), vec![])]),
             Export::Fn { name, docs, number } => w.shown_fn(name, docs, &p.listed[*number]),
+            Export::Impl { of, tr, number } => w.shown_impl(of, tr, &p.listed[*number]),
         }
     }
 
@@ -95,8 +105,10 @@ pub fn print_crate<'a>(
     put!(w, "pub mod from_rust {{\n    use super::*;\n");
 
     for e in exports {
-        if let Export::Fn { name, number, .. } = e {
-            w.from_rust(name, &p.listed[*number]);
+        match e {
+            Export::Type { .. } => {}
+            Export::Fn { name, number, .. } => w.from_rust(name, &p.listed[*number]),
+            Export::Impl { of, tr, number } => w.from_rust(&method_name(of, tr), &p.listed[*number]),
         }
     }
 
@@ -211,7 +223,7 @@ impl Printer<'_> {
 
         exports.iter().any(|e| match e {
             Export::Type { name, .. } => fields(self.types[&Ty::Named(name.clone(), vec![])]).any(|f| has_one(&f.ty)),
-            Export::Fn { number, .. } => {
+            Export::Fn { number, .. } | Export::Impl { number, .. } => {
                 let f = &self.program.listed[*number];
                 has_one(&without_borrows(&f.ret)) || f.params.iter().any(|(_, t)| has_one(t))
             }
@@ -347,6 +359,28 @@ impl Printer<'_> {
 
         put!(self, "    nozomi::from_rust::{name}({})\n}}\n", names.join(", "));
     }
+    fn shown_impl(&mut self, of: &str, tr: &str, f: &ListedFn) {
+        let (name, method) = (rust_word(crate::link::short_name(of)), method_name(of, tr));
+        // A small type is given by value.
+        let own = if matches!(f.params[0].1, Ty::Ref(_)) { "self" } else { "*self" };
+        let text = DISPLAY.replace("{name}", &name).replace("{method}", &method).replace("{self}", own);
+        self.out.push_str(&text);
+
+        if self.is_error(&Ty::Named(of.into(), vec![])) {
+            put!(self, "\nimpl std::error::Error for {name} {{}}\n");
+        }
+    }
+    /// Is it what a function can fail with?
+    fn is_error(&self, t: &Ty) -> bool {
+        let is_it = |e: &RustTy| *e == RustTy::Twin(t.clone());
+        let fails = |t: &Ty| self.crates.inside(t).any(&|t| matches!(t, RustTy::Result(_, e) if is_it(e)));
+
+        self.program.listed.iter().any(|f| {
+            let given =
+                f.params.iter().filter_map(|(_, t)| if let Ty::Fn(_, ret) = t.strip() { Some(&**ret) } else { None });
+            given.chain([&without_borrows(&f.ret)]).any(fails)
+        })
+    }
     fn passed(&self, is: &Passed, ty: impl Fn(&RustTy) -> String) -> String {
         match is {
             Passed::Value(t) => ty(t),
@@ -470,6 +504,11 @@ impl Printer<'_> {
         };
         Param { name, is, made, given }
     }
+}
+
+/// What `from_rust` calls the method of a trait: `Item_Display`.
+fn method_name(of: &str, tr: &str) -> String {
+    format!("{}_{tr}", crate::link::short_name(of))
 }
 
 fn fields(t: &TypeDef) -> impl Iterator<Item = &Field> {

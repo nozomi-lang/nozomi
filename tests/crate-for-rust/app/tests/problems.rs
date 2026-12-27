@@ -1,6 +1,6 @@
 //! Errors from Nozomi, as a Rust program handles its own.
 
-use problems::{Error, Report};
+use problems::{Error, Place, Problem, Report};
 
 /// `?` needs `std::error::Error`.
 fn sum(texts: &[&str]) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
@@ -40,4 +40,25 @@ fn an_error_is_inside_other_values() {
     assert_eq!(prices, [Ok(1), Err(Error::new("the price: `x` is not a number"))]);
     let Report { line, why } = problems::first_report(&["1".into(), "x".into()]).unwrap();
     assert_eq!((line, why.to_string()), (1, "the price: `x` is not a number".into()));
+}
+
+fn total(orders: &[&str]) -> Result<u64, Box<dyn std::error::Error>> {
+    orders.iter().try_fold(0, |sum, text| Ok(sum + problems::order(text)?.1))
+}
+
+/// The text is what Nozomi prints.
+#[test]
+fn an_own_error_works_like_any_other() {
+    assert_eq!(total(&["tea=2", "jam=40"]).unwrap(), 42);
+    assert_eq!(total(&["tea=x"]).unwrap_err().to_string(), "\"x\" isn't a price");
+    assert_eq!(Problem::Empty.to_string(), "the order is empty");
+    let many = Problem::TooMany { name: "tea".into(), count: 100 };
+    assert_eq!(problems::order("tea=5000"), Err(many.clone()));
+    assert_eq!(format!("{many}, {many:>30}"), "100 times tea is too much,      100 times tea is too much");
+}
+
+#[test]
+fn a_type_can_be_printed() {
+    let place = problems::place(2, 3);
+    assert_eq!((place.to_string(), format!("{:<5}|", Place { line: 1, column: 2 })), ("2:3".into(), "1:2  |".into()));
 }

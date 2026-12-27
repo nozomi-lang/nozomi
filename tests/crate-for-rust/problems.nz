@@ -1,3 +1,13 @@
+impl Display for Problem
+  let fmt &self =
+    match self with
+      | Empty -> "the order is empty"
+      | BadPrice text -> "#{text:?} isn't a price"
+      | TooMany { name, count } -> "#{count} times #{name} is too much"
+
+impl Display for Place
+  let fmt &self = "#{self.line}:#{self.column}"
+
 let price (text: &String) : Result<u64, Error> =
   Ok (try text.parse else "the price")
 
@@ -25,3 +35,5 @@ let order text =
   let Ok price = price.parse else fail .BadPrice price
   fail .TooMany { name, count: 100 } if price > 1000
   Ok (name, price)
+
+let place line column = Place { line, column }

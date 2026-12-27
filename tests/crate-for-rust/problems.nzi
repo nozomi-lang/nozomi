@@ -6,6 +6,15 @@ enum Problem deriving Clone, Eq
   | BadPrice String
   | TooMany { name: String, count: u32 }
 
+impl Display for Problem
+
+/// A place in a text, which isn't an error.
+struct Place deriving Copy
+  line: usize
+  column: usize
+
+impl Display for Place
+
 struct Report
   line: usize
   why: Error
@@ -18,3 +27,4 @@ val attempt : (u32 -> Result<u32, Error>) -> Result<u32, Error>
 val same : &Error -> &Error -> bool
 val text_of : Error -> String
 val order : &String -> Result<(String, u64), Problem>
+val place : usize -> usize -> Place

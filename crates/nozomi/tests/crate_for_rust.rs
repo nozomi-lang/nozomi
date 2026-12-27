@@ -268,6 +268,18 @@ const REFUSED: &[(&str, &str, &str, &str)] = &[
         "`P.twice` can't be in a crate for Rust: it is a method",
     ),
     (
+        "struct P\n  x: u32\n\nimpl Shape for P",
+        "trait Shape\n  val area : &self -> u32\n\nimpl Shape for P\n  let area &self = self.x",
+        "a.nzi:4:1",
+        "`impl Shape for P` can't be in a crate for Rust: Rust doesn't have this trait",
+    ),
+    (
+        "val f : u32 -> u32\nimpl Display for P",
+        "struct P\n  x: u32\n\nimpl Display for P\n  let fmt &self = \"#{self.x}\"\n\nlet f x = x",
+        "a.nzi:2:1",
+        "`impl Display for P` can't be in a crate for Rust: `a.nzi` doesn't show the type `P`",
+    ),
+    (
         "val load : String -> async String",
         "let async load path = path",
         "a.nzi:1:1",

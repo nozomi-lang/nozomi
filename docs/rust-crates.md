@@ -276,6 +276,7 @@ has one in a Cargo workspace, next to a Rust program that uses it.
 | `(&Item -> bool)`, a function as an argument | `impl Fn(&Item) -> bool + Sync` |
 | `&mut (&Item -> ())`, one that may change things | `impl FnMut(&Item)`. A `par for` can't call it |
 | A struct or an enum that the `.nzi` shows | The same, with public fields. `deriving Eq` is `PartialEq` and `Eq`, and so on. All have `Debug` |
+| `impl Display for Problem` | `Display`, with the same text. If a function can fail with it, `std::error::Error` too |
 | `type Id = distinct u32` | `pub struct Id(pub u32)` |
 | A type from a Rust crate, such as `Rust.orders.Order` | That type, `orders::Order` |
 
@@ -302,7 +303,7 @@ the message and the line in the `.nz`, and `catch_unwind` can catch it.
 
 ### What a Crate Can't Have
 
-Not yet: generic functions and types, traits, methods, `async` functions, functions that are
+Not yet: generic functions and types, your own traits, methods, `async` functions, functions that are
 kept or given back, constants, and types that hide their fields. Nor
 SIMD types, which Rust has only in its nightly version. `nozomi build` says where one is, and
 what to do instead. A function that isn't in the `.nzi` can use all of them but the last.

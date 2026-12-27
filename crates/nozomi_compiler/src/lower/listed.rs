@@ -11,6 +11,8 @@ pub struct Listed {
     pub file: String,
     pub types: Vec<(String, Span)>,
     pub functions: Vec<(String, Span)>,
+    /// `impl Display for Item`: the type and the trait.
+    pub impls: Vec<(String, &'static str, Span)>,
     /// The parameters that are a `&mut (u32 -> ())`: a function, and their number.
     pub changing: Vec<(String, usize)>,
 }
@@ -50,24 +52,40 @@ impl<'a> Lowerer<'a> {
                 _ if def.is_async => ("it is `async`", "list a function that waits for it"),
                 _ if def.is_unsafe => ("it is `unsafe`", "list a safe function that calls it"),
                 _ => {
-                    out.push(self.listed_function(def, span, listed));
+                    out.push(self.listed_function(def, None, &def.name, span, listed));
                     continue;
                 }
             };
             self.refuse(&def.name, span, why, help);
         }
 
+        for (name, tr, span) in &listed.impls {
+            let methods = self.t.methods.get(name).into_iter().flatten();
+            let def = methods.filter(|m| m.1.as_deref() == Some(tr)).map(|m| m.0).next();
+            let (def, shown) = (def.expect("the linker found it"), format!("impl {tr} for {name}"));
+            out.push(self.listed_function(def, Some(name), &shown, span, listed));
+        }
+
         out
     }
 
-    fn listed_function(&mut self, def: &'a FnDef, span: &Span, listed: &Listed) -> ListedFn {
-        let (core, types, ret) = self.root(None, def);
+    /// A function, or a method of the type `of`. `shown` is its name in errors.
+    fn listed_function(
+        &mut self,
+        def: &'a FnDef,
+        of: Option<&String>,
+        shown: &str,
+        span: &Span,
+        listed: &Listed,
+    ) -> ListedFn {
+        let (core, types, ret) = self.root(of.cloned(), def);
+        let own = def.receiver.map(|_| "self".to_string());
         let names = def.params.iter().map(|p| match (&p.pat.kind, &p.label) {
             (_, Some(label)) => label.clone(),
             (ast::PatKind::Bind { name, .. }, _) => name.clone(),
             _ => String::new(),
         });
-        let mut params: Vec<(String, Ty)> = names.zip(types).collect();
+        let mut params: Vec<(String, Ty)> = own.into_iter().chain(names).zip(types).collect();
 
         for (_, i) in listed.changing.iter().filter(|(name, _)| *name == def.name) {
             if let Some((_, t)) = params.get_mut(*i).filter(|p| matches!(p.1.strip(), Ty::Fn(..))) {
@@ -77,7 +95,7 @@ impl<'a> Lowerer<'a> {
 
         for (_, t) in &params {
             if let Some((why, help)) = self.param_not_for_rust(t, listed) {
-                self.refuse(&def.name, span, &why, &help);
+                self.refuse(shown, span, &why, &help);
                 break;
             }
 
@@ -87,7 +105,7 @@ impl<'a> Lowerer<'a> {
         }
 
         if let Some((why, help)) = self.result_not_for_rust(&ret, listed) {
-            self.refuse(&def.name, span, &why, &help);
+            self.refuse(shown, span, &why, &help);
         }
 
         ListedFn { core, params, ret, span: span.clone() }

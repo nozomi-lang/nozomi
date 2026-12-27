@@ -4,9 +4,10 @@
 //! The files are the same each time for the same source, wherever it is, so
 //! they can be committed, and `--check` can compare them.
 
-use crate::ast::{Attribute, File, Span, Stmt, Type, ValParam};
+use crate::ast::{Attribute, File, ImplDef, Span, Stmt, Type, ValParam};
 use crate::build::{checked_crate, translate_with, BuildError};
 use crate::check::{CheckError, Typed};
+use crate::eval::type_last_name;
 use crate::link::{embedded_std_files, short_name, Sources};
 use crate::lower::{lower_listed, Listed};
 use crate::packages::Packages;
@@ -150,7 +151,12 @@ enum What {
     Type,
     /// `type Id = distinct u32`
     Distinct,
+    /// `impl Display for Item`, which has the name of the type.
+    Impl(&'static str),
 }
+
+/// The traits that Rust has too.
+const TRAITS: [&str; 1] = ["Display"];
 
 struct Item {
     name: String,
@@ -211,19 +217,28 @@ fn listed_items(file: &str, text: &str) -> Result<(Vec<String>, Vec<Item>), Buil
                 refuse(&t.name, &t.span, "it is a trait", "list functions for each type that Rust needs");
                 continue;
             }
+            Stmt::Impl(ImplDef { trait_name: Some(tr), ty, span, .. }) => {
+                let known = type_last_name(&tr).and_then(|tr| TRAITS.into_iter().find(|t| *t == tr));
+
+                match (known, &ty) {
+                    (Some(tr), Type::Path { args, .. }) if args.is_empty() => {
+                        (type_last_name(&ty).unwrap_or_default(), What::Impl(tr), span, vec![])
+                    }
+                    _ => {
+                        let name = format!("impl {} for {}", crate::print::ty(&tr), crate::print::ty(&ty));
+                        refuse(&name, &span, "Rust doesn't have this trait", no_methods);
+                        continue;
+                    }
+                }
+            }
             Stmt::Impl(i) => {
                 let methods = i.items.iter().find_map(|m| match m {
                     Stmt::Val(v) if !v.in_package => Some((format!("{}.{}", crate::print::ty(&i.ty), v.name), &v.span)),
                     _ => None,
                 });
 
-                match (&i.trait_name, methods) {
-                    (Some(tr), _) => {
-                        let name = format!("impl {} for {}", crate::print::ty(tr), crate::print::ty(&i.ty));
-                        refuse(&name, &i.span, "it is for a trait", no_methods);
-                    }
-                    (None, Some((name, span))) => refuse(&name, span, "it is a method", no_methods),
-                    _ => {}
+                if let Some((name, span)) = methods {
+                    refuse(&name, span, "it is a method", no_methods);
                 }
 
                 continue;
@@ -275,6 +290,7 @@ fn with_items(
     let functions = file.items.iter().filter_map(|i| if let Stmt::Fns { fns, .. } = i { Some(fns) } else { None });
     let functions: HashSet<&str> = functions.flatten().map(|f| f.name.as_str()).collect();
 
+    let count = items.iter().filter(|item| item.what == What::Fn).count();
     crates.shows_error = !items.iter().any(|item| item.name == "Error");
 
     for item in items {
@@ -293,6 +309,20 @@ fn with_items(
         }
 
         let name = interface.types.keys().find(|full| short_name(full) == name).cloned().unwrap_or(name);
+
+        if let What::Impl(tr) = item.what {
+            if !items.iter().any(|i| i.name == item.name && matches!(i.what, What::Type | What::Distinct)) {
+                let (file, short) = (&listed.file, &item.name);
+                let why = format!("`{file}` doesn't show the type `{short}`");
+                let help = format!("write its fields in `{file}`");
+                return Err(vec![refused(&format!("impl {tr} for {short}"), &span, &why, &help)]);
+            }
+
+            exports.push(Export::Impl { of: name.clone(), tr, number: count + listed.impls.len() });
+            listed.impls.push((name, tr, span));
+            continue;
+        }
+
         let paths = crates.derives.remove(&name).map_or(Vec::new(), |d| d.paths);
         let mut attributes: HashMap<String, Vec<(String, Span)>> = HashMap::new();
 
