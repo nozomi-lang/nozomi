@@ -4,9 +4,9 @@
 //! command line. Every later stage (checker, Cranelift, LLVM) must pass
 //! the same corpus. Every program must type-check first.
 
-use nozomi_compiler::check::check_file_facts;
+use nozomi_compiler::build::{check_to_run, BuildError, ToRun};
+use nozomi_compiler::check::CheckError;
 use nozomi_compiler::eval::{run_checked, Output};
-use nozomi_compiler::link::{link, Linked};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -21,25 +21,14 @@ fn run_program(path: &std::path::Path, change: fn(&str) -> String) -> Result<(),
     }
 
     let source = change(&std::fs::read_to_string(path).unwrap());
-    let Linked { file, sources, errors, .. } = link(&path.to_string_lossy(), &source);
-
-    if !errors.is_empty() {
-        let lines: Vec<String> = errors
-            .iter()
-            .map(|e| format!("  error[{}] at {}: {}", e.code, sources.place(&e.span), e.message))
-            .collect();
-        return Err(lines.join("\n"));
-    }
-
-    let (type_errors, facts) = check_file_facts(&file);
-
-    if !type_errors.is_empty() {
-        let lines: Vec<String> = type_errors
-            .iter()
-            .map(|e| format!("  error[{}] at {}: {}", e.code, sources.place(&e.span), e.message))
-            .collect();
-        return Err(format!("type errors:\n{}", lines.join("\n")));
-    }
+    let ToRun { file, sources, facts, .. } = match check_to_run(&path.to_string_lossy(), &source, false) {
+        Ok(checked) => checked,
+        Err(BuildError::Program(errors, sources)) => {
+            let shown = |e: &CheckError| format!("  error[{}] at {}: {}", e.code, sources.place(&e.span), e.message);
+            return Err(errors.iter().map(shown).collect::<Vec<_>>().join("\n"));
+        }
+        Err(BuildError::Tool(e) | BuildError::Elsewhere(e)) => return Err(e),
+    };
 
     let args: Vec<String> = std::fs::read_to_string(path.with_extension("args"))
         .map(|s| s.split_whitespace().map(String::from).collect())

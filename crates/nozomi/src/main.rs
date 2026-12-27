@@ -71,15 +71,15 @@ mod testing;
 mod watch;
 
 use nozomi_compiler::ast::File;
-use nozomi_compiler::build::BuildError;
+use nozomi_compiler::build::{check_to_run, BuildError, ToRun};
 use nozomi_compiler::check::Facts;
 use nozomi_compiler::link::Sources;
 use nozomi_compiler::lint::PEDANTIC;
+use nozomi_compiler::must_build::must_build;
 use nozomi_compiler::release::Release;
 use nozomi_compiler::report::{line_and_column, stopped_at};
 use nozomi_compiler::small_blocks::{keep_blocks, SmallBlocks};
-use nozomi_compiler::steps::step;
-use report::{build_failed, print_diagnostic, print_error};
+use report::{build_failed, print_diagnostic};
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::path::PathBuf;
@@ -580,32 +580,14 @@ fn ready(path: &str, source: &str, with_examples: bool) -> Result<Ready, ExitCod
         return Ok(Ready::Build);
     }
 
-    let link = if with_examples { nozomi_compiler::link::link_tests } else { nozomi_compiler::link::link };
-    let nozomi_compiler::link::Linked { file, sources, errors, crates, .. } = step("link", || link(path, source));
+    let ToRun { file, sources, facts, uses_rust, changes_copy } =
+        check_to_run(path, source, with_examples).map_err(build_failed)?;
 
-    if !errors.is_empty() {
-        errors.iter().for_each(|e| print_error(&sources, e));
-        return Err(ExitCode::FAILURE);
-    }
-
-    let (mut type_errors, facts) = step("check", || nozomi_compiler::check::check_file_facts(&file));
-
-    if !type_errors.is_empty() {
-        nozomi_compiler::fix::write_fixes(&mut type_errors, &sources);
-        type_errors.iter().for_each(|e| print_error(&sources, e));
-        report::count(type_errors.len());
-        return Err(ExitCode::FAILURE);
-    }
-
-    if crates.is_used() || facts.is_parallel || facts.is_async || nozomi_compiler::must_build::must_build(&file) {
+    if uses_rust || facts.is_parallel || facts.is_async || changes_copy || must_build(&file) {
         return Ok(Ready::Build);
     }
 
-    match nozomi_compiler::build::check_to_run(path, source, with_examples) {
-        Ok(true) => Ok(Ready::Interpret(Box::new(file), sources, facts)),
-        Ok(false) => Ok(Ready::Build),
-        Err(e) => Err(build_failed(e)),
-    }
+    Ok(Ready::Interpret(Box::new(file), sources, facts))
 }
 
 /// `run` for a program that the interpreter can't run, or not as fast as its

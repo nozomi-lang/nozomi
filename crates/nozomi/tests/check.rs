@@ -436,6 +436,20 @@ fn a_crash_in_a_big_program_shows_the_calls() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+#[test]
+fn run_checks_a_program_once() {
+    let folder = std::env::temp_dir().join(format!("nozomi-checks-once-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("main.nz"), "let main () = print \"hi\"\n").unwrap();
+    let mut run = Command::new(env!("CARGO_BIN_EXE_nozomi"));
+    let run = run.args(["run", "main.nz"]).current_dir(&folder).env("NOZOMI_STEPS", folder.join("steps"));
+    assert_eq!(String::from_utf8_lossy(&run.output().unwrap().stdout), "hi\n");
+    let steps = std::fs::read_to_string(folder.join("steps")).unwrap();
+    let steps: Vec<&str> = steps.lines().filter_map(|l| l.split(' ').next()).filter(|s| *s != "parse").collect();
+    assert_eq!(steps, ["link", "check", "lower", "ownership"]);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// `run` and a built program stop at the same index, after the same calls.
 #[test]
 fn an_index_out_of_bounds_stops_at_once() {

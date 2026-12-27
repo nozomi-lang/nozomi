@@ -3,11 +3,11 @@
 use crate::diagnostics::Places;
 use crate::{diagnostics, errors_of, fields, object, text, MAIN};
 use nozomi_compiler::ast::File;
-use nozomi_compiler::build::check_main;
-use nozomi_compiler::check::{check_file_facts, Facts};
+use nozomi_compiler::build::{check_to_run, ToRun};
+use nozomi_compiler::check::Facts;
 use nozomi_compiler::eval::{run_in, Output, RtError, Stream, World, USUAL_COST};
 use nozomi_compiler::json::{parse, Json};
-use nozomi_compiler::link::{link, link_tests, Linked, Sources};
+use nozomi_compiler::link::{link, Sources};
 use nozomi_compiler::must_build::{must_build, uses_tasks};
 use nozomi_compiler::report;
 use std::io::Cursor;
@@ -119,35 +119,10 @@ fn ready(source: &str, with_examples: bool) -> Result<Ready, Not> {
         return Err(Not::Interpreted("crates"));
     }
 
-    let wrong = |errors: &[_], sources: &Sources| Not::Right(diagnostics(sources, errors, "error"));
-
-    let changes_copy = match check_main(MAIN, source, with_examples) {
-        Ok((.., changes_copy)) => changes_copy,
-        Err(e) => {
-            let (mut errors, sources) = errors_of(e);
-            // The interpreter runs some things that `nozomi build` can't yet.
-            errors.retain(|e| e.code != "unsupported");
-
-            if !errors.is_empty() {
-                return Err(wrong(&errors, &sources));
-            }
-
-            false
-        }
-    };
-
-    let link = if with_examples { link_tests } else { link };
-    let Linked { file, sources, errors, .. } = link(MAIN, source);
-
-    if !errors.is_empty() {
-        return Err(wrong(&errors, &sources));
-    }
-
-    let (errors, facts) = check_file_facts(&file);
-
-    if !errors.is_empty() {
-        return Err(wrong(&errors, &sources));
-    }
+    let ToRun { file, sources, facts, changes_copy, .. } = check_to_run(MAIN, source, with_examples).map_err(|e| {
+        let (errors, sources) = errors_of(e);
+        Not::Right(diagnostics(&sources, &errors, "error"))
+    })?;
 
     match only_built(&file, changes_copy) {
         Some(why) => Err(Not::Interpreted(why)),

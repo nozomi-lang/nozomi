@@ -287,6 +287,9 @@ pub struct Linked {
     pub use_targets: Vec<(Span, UseTarget)>,
     /// Per-module imports and submodules.
     pub module_scopes: Vec<ModuleScope>,
+    /// The parts of the library that only a built program needs: the interpreter has its
+    /// own Vector, Map and String.
+    pub only_built: Vec<Span>,
 }
 
 /// The type `nozomi build` uses for `Map`. `nozomi run` has its own.
@@ -456,6 +459,7 @@ fn link_with(
     imported.crates.derives = std::mem::take(&mut l.derives);
     items.splice(..0, imported.items);
     let interfaces = l.interfaces();
+    let only_built = l.only_built();
     let library =
         l.modules.iter().filter(|m| m.std()).map(|m| m.range.clone()).chain(l.written_for_types.clone()).collect();
     let other_packages =
@@ -508,6 +512,7 @@ fn link_with(
         mod_targets: l.mod_targets,
         use_targets: l.use_targets,
         module_scopes: l.module_scopes,
+        only_built,
     }
 }
 
@@ -657,6 +662,8 @@ struct Linker {
     own_modules: HashMap<String, usize>,
     errors: Vec<CheckError>,
     loaded_std: HashMap<&'static str, usize>,
+    /// Which modules of the library each module uses.
+    uses_std: HashSet<(usize, usize)>,
     edited: Vec<(String, String)>,
     crates_for: CratesFor,
     loaded_methods: HashSet<&'static str>,
@@ -1475,6 +1482,7 @@ impl Linker {
         let (name, _, text, nzi) = STD.iter().find(|s| s.0 == name)?;
 
         if let Some(m) = self.loaded_std.get(name) {
+            self.uses_std.insert((self.at, *m));
             return Some(*m);
         }
 
@@ -1490,6 +1498,7 @@ impl Linker {
             Some((format!("std/{}.nzi", snake(name)), nzi.to_string())),
         );
         self.loaded_std.insert(name, m);
+        self.uses_std.insert((self.at, m));
         Some(m)
     }
     /// A library module named like its one type stands for the type: `Set`.
@@ -1507,6 +1516,28 @@ impl Linker {
         let name = short_name(&module.name);
         let item = module.declared.get(name).filter(|item| **item != Item::Value)?;
         Some(Target::Item(module.full(name), *item))
+    }
+
+    /// Where the modules are that only `std/core` uses, and `std/core` itself.
+    fn only_built(&self) -> Vec<Span> {
+        let used: HashSet<usize> = self.uses_std.iter().map(|(_, m)| *m).collect();
+        let is_core = |m: usize| CORE.iter().any(|c| c.0 == self.modules[m].name);
+        let mut is_needed: Vec<bool> = (0..self.modules.len()).map(|m| !used.contains(&m) && !is_core(m)).collect();
+        let mut finds_more = true;
+
+        while finds_more {
+            finds_more = false;
+
+            for (at, m) in &self.uses_std {
+                if is_needed[*at] && !is_needed[*m] {
+                    is_needed[*m] = true;
+                    finds_more = true;
+                }
+            }
+        }
+
+        let modules = self.modules.iter().zip(is_needed);
+        modules.filter(|(_, is_needed)| !is_needed).map(|(m, _)| m.range.clone()).collect()
     }
 
     fn add_std_methods(&mut self) {
@@ -1934,6 +1965,8 @@ impl Linker {
                     let (_, path, text) = CORE.iter().find(|c| c.0 == name).expect("a module of `std/core`");
                     self.add(&name, path.to_string(), text, PathBuf::new(), None, None)
                 });
+                self.uses_std.insert((self.at, m));
+
                 if path.len() > 3 {
                     self.inside(m, last)?
                 } else {

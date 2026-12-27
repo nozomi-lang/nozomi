@@ -1,7 +1,7 @@
 //! `nozomi build`: Nozomi source to a native program, through Rust.
 
 use crate::ast::{Expr, ExprKind, File, FnDef, Pat, PatKind, Span, Stmt, StrPart, Test, TryLabel, Type};
-use crate::check::{check_file_typed, CheckError, Ty, Typed};
+use crate::check::{check_file_typed, CheckError, Facts, Ty, Typed};
 use crate::core::{MethodFields, Program};
 use crate::kept;
 use crate::link::{link_for_build, link_with_open, ModuleScope, Names, Sources, UseTarget};
@@ -152,22 +152,51 @@ pub fn check_main(
     Ok((t.warnings, t.sources, changes_copy))
 }
 
-/// The same before the interpreter runs a program, which is allowed to use
-/// what `nozomi build` can't compile yet. Can the interpreter run it?
-pub fn check_to_run(path: &str, source: &str, with_examples: bool) -> Result<bool, BuildError> {
-    match check_main(path, source, with_examples) {
-        Ok((.., changes_copy)) => Ok(!changes_copy),
-        Err(BuildError::Program(mut errors, sources)) => {
-            errors.retain(|e| e.code != "unsupported");
+/// A program without errors, for the interpreter.
+pub struct ToRun {
+    pub file: File,
+    pub sources: Sources,
+    pub facts: Facts,
+    pub uses_rust: bool,
+    /// Would the interpreter change a copy where the program means to change the value itself?
+    pub changes_copy: bool,
+}
 
-            if errors.is_empty() {
-                Ok(true)
-            } else {
-                Err(BuildError::Program(errors, sources))
+/// Check a program before the interpreter runs it. That is allowed to use what
+/// `nozomi build` can't compile yet.
+pub fn check_to_run(path: &str, source: &str, with_examples: bool) -> Result<ToRun, BuildError> {
+    let crate::link::Linked { mut file, sources, mut errors, crates, only_built, .. } =
+        step("link", || link_for_build(path, source, with_examples, None, CratesFor::Run));
+    let uses_rust = crates.is_used() || !crates.libraries.crates.is_empty();
+    let (mut facts, mut changes_copy) = (Facts::default(), false);
+
+    if errors.is_empty() {
+        let typed;
+        (errors, facts, typed, _) = step("check", || check_file_typed(&file));
+
+        if errors.is_empty() {
+            match lowered(&file, typed, &crates, &sources, &crate::lower::lower_all) {
+                Ok(program) => changes_copy = crate::ownership::keeps_mut_borrow(&program, &file.library),
+                Err(found) => errors = found,
             }
+
+            // These are always built.
+            if !uses_rust && !facts.is_async {
+                errors.retain(|e| e.code != "unsupported");
+            }
+        } else {
+            crate::fix::write_fixes(&mut errors, &sources);
         }
-        Err(e) => Err(e),
     }
+
+    if !errors.is_empty() {
+        errors.iter_mut().for_each(CheckError::with_written_names);
+        return Err(BuildError::Program(errors, sources));
+    }
+
+    let is_needed = |item: &Stmt| !only_built.iter().any(|part| part.contains(&crate::link::stmt_span(item).start));
+    file.items.retain(is_needed);
+    Ok(ToRun { file, sources, facts, uses_rust, changes_copy })
 }
 
 pub(crate) struct Translated {
@@ -226,32 +255,10 @@ fn translate_program(
         return Err(BuildError::Program(errors, sources));
     }
 
-    let mut program = match step("lower", || lower(&file, typed, &crates)) {
+    let mut program = match lowered(&file, typed, &crates, &sources, lower) {
         Ok(program) => program,
-        Err(mut errors) => {
-            for e in &mut errors {
-                e.fix = e.fix.take().map(|f| f.keep_parens(|span| sources.text(span).to_string()));
-            }
-
-            crate::fix::write_copies(&mut errors, &sources);
-            return Err(BuildError::Program(errors, sources));
-        }
+        Err(errors) => return Err(BuildError::Program(errors, sources)),
     };
-
-    let mut errors = step("ownership", || {
-        crate::ownership::find_lending(&mut program, &file.library);
-        crate::ownership::check(&mut program, &file.library)
-    });
-
-    if !errors.is_empty() {
-        for e in &mut errors {
-            let text = |span: &Span| sources.text(span).to_string();
-            e.fix = e.fix.take().filter(|f| f.fits(text));
-        }
-
-        crate::fix::write_copies(&mut errors, &sources);
-        return Err(BuildError::Program(errors, sources));
-    }
 
     step("ranges", || crate::ranges::prove(&mut program));
     found.warnings.extend(warnings);
@@ -262,6 +269,42 @@ fn translate_program(
     });
     let uses_rust = crates.is_used() || !crates.libraries.crates.is_empty();
     Ok(Translated { program, sources, crates: crates.libraries, uses_rust, file, names, warnings })
+}
+
+/// The core of a program that the type checker found nothing wrong in, or what is wrong
+/// with who owns what.
+fn lowered<'a>(
+    file: &'a File,
+    typed: Typed<'a>,
+    crates: &'a Crates,
+    sources: &Sources,
+    lower: &Lower,
+) -> Result<Program, Vec<CheckError>> {
+    let mut program = step("lower", || lower(file, typed, crates)).map_err(|mut errors| {
+        for e in &mut errors {
+            e.fix = e.fix.take().map(|f| f.keep_parens(|span| sources.text(span).to_string()));
+        }
+
+        crate::fix::write_copies(&mut errors, sources);
+        errors
+    })?;
+
+    let mut errors = step("ownership", || {
+        crate::ownership::find_lending(&mut program, &file.library);
+        crate::ownership::check(&mut program, &file.library)
+    });
+
+    for e in &mut errors {
+        let text = |span: &Span| sources.text(span).to_string();
+        e.fix = e.fix.take().filter(|f| f.fits(text));
+    }
+
+    crate::fix::write_copies(&mut errors, sources);
+
+    match errors.is_empty() {
+        true => Ok(program),
+        false => Err(errors),
+    }
 }
 
 /// Owned results of checking a program once, for editor features (`nozomi lsp`).
@@ -365,6 +408,7 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
         mod_targets,
         use_targets,
         module_scopes,
+        ..
     } = link_with_open(&main_path, &main_source, &edited);
 
     let mut expr_types = HashMap::new();
