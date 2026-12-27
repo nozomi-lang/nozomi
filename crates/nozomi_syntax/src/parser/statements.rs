@@ -107,12 +107,6 @@ impl Parser<'_> {
                     self.rest_of_line();
                 }
 
-                if self.at_ident_text("as") {
-                    let help = "`u64.from n` for a type that holds every `n`, and `u8.try_from n` gives a Result";
-                    self.mistake(self.peek().span.clone(), "numbers aren't converted with `as`", help, Vec::new());
-                    self.skip_line();
-                }
-
                 out.push(stmt);
 
                 if !self.at_line_end() {
@@ -339,6 +333,16 @@ impl Parser<'_> {
                 })?;
                 Ok(Stmt::While { cond, body: Box::new(body), span: self.span_from(start) })
             }
+            K::Ident if self.text() == "loop" && self.at_block_after(1) => {
+                let body = self.node(NodeKind::WhileStmt, |p| {
+                    let word = p.bump().span;
+                    let edits = vec![(word.clone(), "while true".to_string())];
+                    p.mistake(word, "there is no `loop`", "write `while true`", edits);
+                    p.loop_body(start)
+                })?;
+                let cond = Expr { kind: ExprKind::Bool(true), span: start..start };
+                Ok(Stmt::While { cond, body: Box::new(body), span: self.span_from(start) })
+            }
             K::Kw(Keyword::Return) | K::Kw(Keyword::Continue) => self.jump(),
             K::Ident if matches!(self.text(), "break" | "fail") => self.jump(),
             K::Ident if self.text() == "next" && self.peek_at(1).kind == K::Kw(Keyword::If) => self.jump(),
@@ -484,6 +488,12 @@ impl Parser<'_> {
         let iter = self.expr()?;
         let body = self.loop_body(start)?;
         Ok(Stmt::For { par, mutable, pat, iter, body: Box::new(body), span: self.span_from(start) })
+    }
+
+    /// Does a block start `n` tokens from here, or a `:` before one?
+    pub(super) fn at_block_after(&self, n: usize) -> bool {
+        let has_colon = self.peek_at(n).kind == K::P(Punct::Colon);
+        self.peek_at(if has_colon { n + 1 } else { n }).kind == K::Indent
     }
 
     /// The block of the loop that starts at `start`. Ruby and OCaml have a

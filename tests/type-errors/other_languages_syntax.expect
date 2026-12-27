@@ -1,0 +1,45 @@
+error[syntax]: a line has no `;` at its end
+error[syntax]: a line has no `;` at its end
+error[syntax]: `elif` is `else if` here
+error[syntax]: `elsif` is `else if` here
+error[syntax]: `if` needs `then` at the end of its line
+error[syntax]: `elif` is `else if` here
+error[syntax]: `if` needs `then` at the end of its line
+error[syntax]: a pattern can't be a range
+error[syntax]: `=>` is `->` here
+error[syntax]: a pattern can't be a range
+error[syntax]: `=>` is `->` here
+error[syntax]: a line has no `;` at its end
+error[syntax]: `=>` is `->` here
+error[syntax]: a line has no `;` at its end
+error[syntax]: a pattern can't be a range
+error[syntax]: `=>` is `->` here
+error[syntax]: a pattern can't be a range
+error[syntax]: `=>` is `->` here
+error[syntax]: a pattern can't be a range
+error[syntax]: `=>` is `->` here
+error[syntax]: a pattern can't be a range
+error[syntax]: `=>` is `->` here
+error[syntax]: a part of a pattern has no type
+error[syntax]: `=>` is `->` here
+error[syntax]: a part of a pattern has no type
+error[syntax]: a line has no `;` at its end
+error[syntax]: a part of a pattern has no type
+error[syntax]: a part of a pattern has no type
+error[syntax]: there is no `loop`
+error[syntax]: numbers aren't converted with `as`
+error[syntax]: there is no `loop`
+error[syntax]: a loop has no `:` before its block
+error[syntax]: a line has no `;` at its end
+error[syntax]: numbers aren't converted with `as`
+error[syntax]: numbers aren't converted with `as`
+error[syntax]: numbers aren't converted with `as`
+error[syntax]: a list has no `; n` in it
+error[syntax]: a list has no `; n` in it
+error[syntax]: a list has no `; n` in it
+error[syntax]: a list has no `; n` in it
+error[syntax]: numbers aren't converted with `as`
+error[syntax]: a line has no `;` at its end
+error[syntax]: `=>` is `->` here
+error[syntax]: a line has no `;` at its end
+error[syntax]: a line has no `;` at its end

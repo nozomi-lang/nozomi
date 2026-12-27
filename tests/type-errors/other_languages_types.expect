@@ -1,0 +1,15 @@
+error[unknown-name]: no trait named `Show`
+error[unknown-name]: no trait named `PartialEq`
+error[unknown-name]: no trait named `ToString`
+error[unknown-name]: no trait named `PartialOrd`
+error[unknown-name]: no trait named `Shap`
+error[unknown-name]: no trait named `Nozomi.Show`
+error[unknown-name]: no trait named `Numeric`
+error[annotation-needed]: the type of this number isn't known
+error[type-mismatch]: expected `u8`, found `char`
+error[type-mismatch]: expected `char`, found `u8`
+error[type-mismatch]: expected `u8`, found `char`
+error[type-mismatch]: expected `u8`, found `char`
+error[type-mismatch]: expected `u8`, found `char`
+error[type-mismatch]: expected `u8`, found `char`
+error[type-mismatch]: expected `char`, found `u8`

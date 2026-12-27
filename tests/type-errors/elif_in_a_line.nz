@@ -1,0 +1,11 @@
+let size (n: u32) = if n > 100 then "large" elif n > 10 then "middle" else "small"
+
+let print_size (n: u32) =
+  if n > 100 then print "large" elif n > 10 then print "middle"
+  elif n > 1 then print "small"
+  else print "none"
+
+let main () =
+  let elif = 3
+  print_size elif
+  print (size (if elif > 4 then 2 else elif))

@@ -857,6 +857,12 @@ impl<'a> Checker<'a> {
         let is_float = matches!(&rt, Ty::Con(n, _) if FLOATS.contains(&n.as_str()))
             || matches!(&rt, Ty::Var(v) if self.vars[*v as usize].kind == Kind::Float);
         let is_param = matches!(rt, Ty::Param(_));
+        let bounds = if let Ty::Param(p) = &rt { self.params[*p as usize].bounds.as_slice() } else { &[] };
+
+        // A bound that is no trait has told so.
+        if bounds.iter().map(String::as_str).chain([tr]).any(|b| self.errors.iter().any(|e| e.message == no_trait(b))) {
+            return;
+        }
 
         // `Held<Plain>` would have it if `Plain` had what the `impl` asks.
         if let Some((part, needed)) = self.missing_in(&rt, tr) {

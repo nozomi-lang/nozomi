@@ -1,8 +1,10 @@
 //! What someone most likely meant by a method or function that isn't there.
 
 use super::members::{builtin_key, builtin_members, builtin_method};
-use super::{Checker, Ty, INTS};
+use super::{Checker, Ty, INTS, STD_TRAITS};
 use crate::arguments::distance;
+use crate::ast::Span;
+use crate::fix::{Applies, Fix};
 use crate::link::built_in_methods;
 
 /// Names from other languages. Several can be right: the type decides.
@@ -154,7 +156,53 @@ pub(super) fn own_word(name: &str) -> Option<&'static str> {
     }
 }
 
+pub(super) fn no_trait(name: &str) -> String {
+    format!("no trait named `{name}`")
+}
+
+/// The trait that a name of another language stands for, and what it is for.
+fn own_trait(name: &str) -> Option<(&'static str, &'static str)> {
+    match name {
+        "Show" | "ToString" => Some(("Display", "`#{…}`")),
+        "PartialEq" => Some(("Eq", "`==`")),
+        "PartialOrd" => Some(("Ord", "`<` and sorting")),
+        _ => None,
+    }
+}
+
 impl Checker<'_> {
+    /// Is there a trait with this name? If not, it has told so. The name alone is at `span`
+    /// if `is_name`.
+    pub(super) fn is_known_trait(&mut self, name: &str, span: &Span, is_name: bool) -> bool {
+        if STD_TRAITS.contains(&name) || self.traits.contains_key(name) {
+            return true;
+        }
+
+        let message = no_trait(name);
+
+        if self.errors.iter().any(|e| e.span == *span && e.message == message) {
+            return false;
+        }
+
+        let near = nearest(name, STD_TRAITS.iter().copied().chain(self.traits.keys().map(String::as_str)));
+        let near = near.map(|near| format!("did you mean `{near}`?"));
+        let own = own_trait(name);
+        let e = self.error("unknown-name", span, message);
+
+        match own {
+            Some((own, of)) => {
+                e.help = Some(format!("the trait for {of} is `{own}`"));
+
+                if is_name && own == "Display" {
+                    e.fix = Fix::replace(Applies::Machine, span.clone(), own);
+                }
+            }
+            None => e.help = near,
+        }
+
+        false
+    }
+
     pub(super) fn member_hint(&self, t: &Ty, name: &str) -> Option<String> {
         let Ty::Con(tn, args) = t else { return None };
         let has_in = |tn: &str, m: &str| {

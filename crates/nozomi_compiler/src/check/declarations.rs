@@ -234,9 +234,7 @@ impl<'a> Checker<'a> {
 
     fn check_trait(&mut self, t: &'a TraitDef) {
         for s in &t.supers {
-            if !STD_TRAITS.contains(&s.as_str()) && !self.traits.contains_key(s) {
-                self.error("unknown-name", &t.span, format!("no trait named `{s}`"));
-            }
+            self.is_known_trait(s, &t.span, false);
         }
 
         let supers = self.with_supers(&t.supers);
@@ -283,10 +281,7 @@ impl<'a> Checker<'a> {
 
             self.check_items(imp, &tr);
             let Some(info) = self.traits.get(&tr) else {
-                if !STD_TRAITS.contains(&tr.as_str()) {
-                    self.error("unknown-name", &imp.span, format!("no trait named `{tr}`"));
-                }
-
+                self.is_known_trait(&tr, &imp.span, false);
                 continue;
             };
 

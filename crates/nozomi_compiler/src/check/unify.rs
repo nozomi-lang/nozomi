@@ -205,6 +205,12 @@ impl<'a> Checker<'a> {
                 err.help = Some(format!("it needs an argument, a `{argument}`"));
             } else if let Some(wrapper) = wrapper {
                 err.help = Some(format!("make one with `{wrapper} (…)`"));
+            } else if (es.as_str(), fs.as_str()) == ("u8", "char") {
+                let help = "`char.from b` makes a character of a byte `b`, and `u8.try_from c` a byte of a \
+                            character `c`, as a Result";
+                err.help = Some(help.into());
+            } else if (es.as_str(), fs.as_str()) == ("char", "u8") {
+                err.help = Some("`char.from b` makes a character of a byte `b`".into());
             }
 
             if let Some(o) = origin {
@@ -410,6 +416,13 @@ impl<'a> Checker<'a> {
     /// `<T: Container<Item = u32>, U>`: a parameter for each name.
     pub(super) fn new_params(&mut self, bounds: &[Bound], names: &mut HashMap<String, Ty>, span: &Span) {
         for b in bounds {
+            for (name, place) in b.traits.iter().zip(&b.places) {
+                // `link` has looked for the trait of a Rust crate.
+                if !name.starts_with("Rust.") {
+                    self.is_known_trait(name, place, true);
+                }
+            }
+
             let p = self.new_param(&b.param, b.traits.clone());
             names.insert(b.param.clone(), p);
         }

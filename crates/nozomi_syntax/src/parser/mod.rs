@@ -217,6 +217,11 @@ impl<'s> Parser<'s> {
     fn at_p(&self, p: Punct) -> bool {
         self.kind() == K::P(p) && !(p == Punct::Pipe && self.text() == "||")
     }
+    /// `=>`, as in Rust.
+    fn at_fat_arrow(&self) -> bool {
+        let next = self.peek_at(1);
+        self.at_p(Punct::Assign) && next.kind == K::P(Punct::Gt) && next.touches
+    }
     fn at_kw(&self, k: Keyword) -> bool {
         self.kind() == K::Kw(k)
     }
@@ -276,6 +281,12 @@ impl<'s> Parser<'s> {
     fn expect_p(&mut self, p: Punct) -> PResult<Tok> {
         if self.at_p(p) {
             Ok(self.bump())
+        } else if p == Punct::Arrow && self.at_fat_arrow() {
+            let start = self.bump().span.start;
+            let last = self.bump();
+            let span = start..last.span.end;
+            self.mistake(span.clone(), "`=>` is `->` here", "write `->`", vec![(span, "->".to_string())]);
+            Ok(last)
         } else {
             self.error_here(format!("expected `{}`", p.text()))?;
             unreachable!()

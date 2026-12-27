@@ -6,9 +6,16 @@ use crate::ast::*;
 use crate::lexer::{Keyword, Punct};
 use crate::tree::NodeKind;
 
+const A_RANGE: &str = "a pattern can't be a range";
+const A_TYPE: &str = "a part of a pattern has no type";
+
+fn name_and_test(test: &str) -> String {
+    format!("put a name there, and test it in an arm of a `match`: `when {test}`")
+}
+
 impl Parser<'_> {
     pub(super) fn pattern(&mut self) -> PResult<Pat> {
-        let start = self.peek().span.start;
+        let (start, errors) = (self.peek().span.start, self.errors.len());
         let first = self.pattern_app()?;
 
         let mut pat = if self.at_p(Punct::Pipe) && !self.pipe_starts_arm() {
@@ -21,6 +28,7 @@ impl Parser<'_> {
                 })?);
             }
 
+            self.ranges_in_one(start, &alts, errors);
             Pat { kind: PatKind::Or(alts), span: self.span_from(start) }
         } else {
             first
@@ -35,6 +43,113 @@ impl Parser<'_> {
         }
 
         Ok(pat)
+    }
+
+    /// `1..=9`, whose first value `from` has been read.
+    fn range_pattern(&mut self, from: Option<Span>) -> PResult<PatKind> {
+        let start = from.as_ref().map_or(self.peek().span.start, |s| s.start);
+        self.bump();
+        self.bump();
+        self.eat_p(Punct::Assign);
+
+        if self.kind() == K::Lit || self.at_p(Punct::Minus) {
+            self.unary()?;
+        }
+
+        let range = self.span_from(start);
+        let help = name_and_test(&self.test_of(&range));
+        self.mistake(range, A_RANGE, &help, Vec::new());
+        Ok(PatKind::Wild)
+    }
+
+    /// `..=9`, and not the `..` of a list.
+    fn at_range_end(&self) -> bool {
+        self.at_two_dots() && matches!(self.peek_at(2).kind, K::Lit | K::P(Punct::Assign | Punct::Minus))
+    }
+
+    /// `'a'..='z' | 'A'..='Z'` takes one name and one test.
+    fn ranges_in_one(&mut self, start: usize, alts: &[Pat], errors: usize) {
+        let is_test = |p: &Pat| matches!(p.kind, PatKind::Lit(_)) || self.is_range(&p.span);
+
+        if !alts.iter().any(|p| self.is_range(&p.span)) || !alts.iter().all(is_test) {
+            return;
+        }
+
+        let tests: Vec<String> = alts.iter().map(|p| self.test_of(&p.span)).collect();
+        self.errors.truncate(errors);
+        self.mistake(self.span_from(start), A_RANGE, &name_and_test(&tests.join(" || ")), Vec::new());
+    }
+
+    fn is_range(&self, span: &Span) -> bool {
+        self.errors.iter().any(|e| e.message == A_RANGE && e.range == *span)
+    }
+
+    /// `n >= 1 && n <= 9` for the pattern `1..=9`, `n == 1` for `1`.
+    fn test_of(&self, span: &Span) -> String {
+        let code = &self.src[span.clone()];
+        let name = if code.contains('\'') { 'c' } else { 'n' };
+        let from = self.toks.partition_point(|t| t.span.start < span.start);
+        let mut inside = self.toks[from..].iter().take_while(|t| t.span.end <= span.end);
+        let Some(dots) = inside.find(|t| t.kind == K::P(Punct::Dot)) else { return format!("{name} == {code}") };
+        let first = self.src[span.start..dots.span.start].trim();
+        let last = self.src[dots.span.end + 1..span.end].trim();
+        let mut tests = Vec::new();
+
+        if !first.is_empty() {
+            tests.push(format!("{name} >= {first}"));
+        }
+
+        if let Some(last) = last.strip_prefix('=') {
+            tests.push(format!("{name} <= {}", last.trim()));
+        } else if !last.is_empty() {
+            tests.push(format!("{name} < {last}"));
+        }
+
+        tests.join(" && ")
+    }
+
+    /// `: u32` behind a part of a pattern.
+    fn no_type(&mut self) -> PResult<()> {
+        if self.at_p(Punct::Colon) {
+            let start = self.toks[self.pos - 1].span.end;
+            self.bump();
+            self.ty()?;
+            let range = self.span_from(start);
+            let edits = vec![(range.clone(), String::new())];
+            self.mistake(range.start + 1..range.end, A_TYPE, "leave it out", edits);
+        }
+
+        Ok(())
+    }
+
+    /// The types in the pattern of a `let` go behind it.
+    pub(super) fn types_behind(&mut self, pat: &Pat, errors: usize) {
+        let (typed, rest): (Vec<_>, Vec<_>) =
+            self.errors.split_off(errors).into_iter().partition(|e| e.message == A_TYPE);
+        self.errors.extend(rest);
+        let Some(first) = typed.first() else { return };
+        let edits: Vec<(Span, String)> = typed.iter().flat_map(|e| e.edits.clone()).collect();
+        let types: Vec<&str> = typed.iter().map(|e| self.src[e.range.clone()].trim()).collect();
+        let end = pat.span.end;
+        let is_part = |p: &Pat| edits.iter().any(|(span, _)| span.start == p.span.end);
+
+        let (help, edits) = match &pat.kind {
+            PatKind::Tuple(items) if items.len() == types.len() && items.iter().all(is_part) => {
+                let mut left = self.src[pat.span.clone()].to_string();
+                edits.iter().rev().for_each(|(at, _)| {
+                    left.replace_range(at.start - pat.span.start..at.end - pat.span.start, "");
+                });
+                let types = format!(": ({})", types.join(", "));
+                let help = format!("write `let {left}{types} = …`");
+                (help, edits.iter().cloned().chain([(end..end, types)]).collect())
+            }
+            _ => {
+                let help = "leave it out, or write the type of the whole value: `let (a, b): (u32, String) = …`";
+                (help.to_string(), Vec::new())
+            }
+        };
+
+        self.mistake(first.range.clone(), A_TYPE, &help, edits);
     }
 
     /// A pattern that isn't in brackets, where `.Rect w, h` and `a, b` are
@@ -127,7 +242,7 @@ impl Parser<'_> {
             K::Ident => !matches!(self.text(), "as" | "when"),
             K::Lit | K::P(Punct::LParen) | K::P(Punct::LBracket) | K::Kw(Keyword::Mut) => true,
             K::Kw(Keyword::True) | K::Kw(Keyword::False) => true,
-            K::P(Punct::Dot) => self.peek_at(1).kind == K::Ident,
+            K::P(Punct::Dot) => self.peek_at(1).kind == K::Ident || self.at_range_end(),
             K::P(Punct::Minus) => self.peek_at(1).kind == K::Lit,
             _ => false,
         }
@@ -204,11 +319,21 @@ impl Parser<'_> {
             }
             K::Lit | K::Kw(Keyword::True) | K::Kw(Keyword::False) => {
                 let e = self.atom()?;
-                PatKind::Lit(Box::new(e))
+
+                if self.at_two_dots() {
+                    self.range_pattern(Some(e.span))?
+                } else {
+                    PatKind::Lit(Box::new(e))
+                }
             }
             K::P(Punct::Minus) => {
                 let e = self.unary()?;
-                PatKind::Lit(Box::new(e))
+
+                if self.at_two_dots() {
+                    self.range_pattern(Some(e.span))?
+                } else {
+                    PatKind::Lit(Box::new(e))
+                }
             }
             K::P(Punct::LParen) => {
                 self.bump();
@@ -217,6 +342,7 @@ impl Parser<'_> {
                     PatKind::Unit
                 } else {
                     let first = self.pattern()?;
+                    self.no_type()?;
 
                     if self.at_p(Punct::Comma) {
                         let mut items = vec![first];
@@ -227,6 +353,7 @@ impl Parser<'_> {
                             }
 
                             items.push(self.pattern()?);
+                            self.no_type()?;
                         }
 
                         self.expect_p(Punct::RParen)?;
@@ -256,6 +383,7 @@ impl Parser<'_> {
                         rest = Some(Some(name));
                     } else {
                         let p = self.pattern()?;
+                        self.no_type()?;
 
                         if rest.is_some() {
                             after.push(p)
@@ -272,6 +400,7 @@ impl Parser<'_> {
                 self.expect_p(Punct::RBracket)?;
                 PatKind::Slice { before, rest, after }
             }
+            K::P(Punct::Dot) if self.at_range_end() => self.range_pattern(None)?,
             K::P(Punct::LBrace) => {
                 let (fields, rest) = self.record_pattern_fields()?;
                 PatKind::Struct { name: String::new(), fields, rest }

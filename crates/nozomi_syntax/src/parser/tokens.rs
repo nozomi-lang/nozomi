@@ -42,7 +42,30 @@ fn token_kind(kind: TokenKind) -> K {
 
 /// Lex and lay out `source`, starting byte offsets at `base`.
 pub(super) fn layout(source: &str, base: usize, errors: &mut Vec<ParseError>) -> Vec<Tok> {
-    layout_lexed(&lexer::lex(source), source, base, errors)
+    let mut toks = layout_lexed(&lexer::lex(source), source, base, errors);
+    leave_out_semicolons(&mut toks, errors);
+    toks
+}
+
+/// A `;` at the end of a line, as in C.
+fn leave_out_semicolons(toks: &mut Vec<Tok>, errors: &mut Vec<ParseError>) {
+    let mut is_last = false;
+    let mut found = Vec::new();
+
+    for i in (0..toks.len()).rev() {
+        let is_semi = toks[i].kind == K::P(Punct::Semicolon);
+        is_last = matches!(toks[i].kind, K::Newline | K::Indent | K::Dedent | K::Eof) || is_last && is_semi;
+
+        if is_last && is_semi {
+            found.push(toks.remove(i).span);
+        }
+    }
+
+    errors.extend(found.into_iter().rev().map(|span| ParseError {
+        help: Some("leave it out".into()),
+        edits: vec![(span.clone(), String::new())],
+        ..ParseError::new(span, "a line has no `;` at its end")
+    }));
 }
 
 pub(super) fn layout_lexed(lexed: &Lexed, source: &str, base: usize, errors: &mut Vec<ParseError>) -> Vec<Tok> {

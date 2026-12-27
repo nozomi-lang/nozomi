@@ -80,12 +80,12 @@ impl Parser<'_> {
                         self.ty_atom()?;
                     }
 
-                    out.push(Bound { param, traits: Vec::new(), items: Vec::new() });
+                    out.push(Bound { param, traits: Vec::new(), places: Vec::new(), items: Vec::new() });
                 }
                 K::Ident => {
                     let param = self.bump_text();
-                    let (traits, items) = self.trait_list()?;
-                    out.push(Bound { param, traits, items });
+                    let bound = self.trait_list()?;
+                    out.push(Bound { param, ..bound });
                 }
                 _ => {
                     self.bump();
@@ -98,11 +98,12 @@ impl Parser<'_> {
 
     /// `: Shape + Iterator<Item = u32>`, up to a comma, a `>`, an `=` or the
     /// end of the line: the traits, and the types they are given.
-    pub(super) fn trait_list(&mut self) -> PResult<(Vec<String>, Vec<(String, Type)>)> {
-        let (mut traits, mut items, mut depth, mut is_new) = (Vec::<String>::new(), Vec::new(), 0, true);
+    pub(super) fn trait_list(&mut self) -> PResult<Bound> {
+        let mut bound = Bound { param: String::new(), traits: Vec::new(), places: Vec::new(), items: Vec::new() };
+        let (mut depth, mut is_new) = (0, true);
 
         if !self.eat_p(Punct::Colon) {
-            return Ok((traits, items));
+            return Ok(bound);
         }
 
         loop {
@@ -112,17 +113,23 @@ impl Parser<'_> {
                 K::Ident if depth == 1 && self.peek_at(1).kind == K::P(Punct::Assign) => {
                     let name = self.bump_text();
                     self.bump(); // =
-                    items.push((name, self.ty()?));
+                    bound.items.push((name, self.ty()?));
                     continue;
                 }
                 K::P(Punct::Gt) => depth -= 1,
                 K::P(Punct::Plus) if depth == 0 => is_new = true,
                 K::Ident if depth == 0 => {
-                    let name = self.text().to_string();
+                    let (name, span) = (self.text().to_string(), self.peek().span.clone());
 
-                    match traits.last_mut() {
-                        Some(last) if !is_new => *last = format!("{last}.{name}"),
-                        _ => traits.push(name),
+                    match (bound.traits.last_mut(), bound.places.last_mut()) {
+                        (Some(last), Some(place)) if !is_new => {
+                            *last = format!("{last}.{name}");
+                            place.end = span.end;
+                        }
+                        _ => {
+                            bound.traits.push(name);
+                            bound.places.push(span);
+                        }
                     }
 
                     is_new = false;
@@ -134,7 +141,7 @@ impl Parser<'_> {
             self.bump();
         }
 
-        Ok((traits, items))
+        Ok(bound)
     }
 
     /// `type Item: Eq` in a trait, `type Item = u32` elsewhere.
@@ -142,7 +149,7 @@ impl Parser<'_> {
         self.bump(); // type
         let name = self.ident()?;
         let generics = self.generic_names()?;
-        let (bounds, _) = self.trait_list()?;
+        let bounds = self.trait_list()?.traits;
         let has_type = self.eat_p(Punct::Assign);
         // `distinct` is a word only here.
         let is_distinct = has_type && self.at_ident_text("distinct");
@@ -549,7 +556,7 @@ impl Parser<'_> {
         let name = self.ident()?;
         self.generic_names()?;
         let at = self.peek().span.clone();
-        let (supers, given) = self.trait_list()?;
+        let Bound { traits: supers, items: given, .. } = self.trait_list()?;
 
         if !given.is_empty() {
             self.error(at.start..self.peek().span.start, "a trait can't give a type to a trait it builds on yet");
@@ -616,7 +623,9 @@ impl Parser<'_> {
         } else {
             let from = self.peek().span.start;
             let mutable = self.eat_kw(Keyword::Mut);
+            let errors = self.errors.len();
             let mut pat = self.node(NodeKind::Pattern, |p| p.pattern())?;
+            self.types_behind(&pat, errors);
 
             if mutable {
                 let PatKind::Bind { mutable, .. } = &mut pat.kind else {

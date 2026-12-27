@@ -352,6 +352,133 @@ let main () =
     assert!(is_good, "{err}");
 }
 
+/// `loop`, `elif`, `=>`, `;`, `[0; n]` and the types in a `let`.
+#[test]
+fn fix_translates_the_syntax_of_other_languages() {
+    let text = "\
+struct Point
+  x: u32;
+  y: u32;
+
+let size (n: u32) : String =
+  if n > 100 then \"large\"
+  elif n > 10 then \"middle\"
+  elsif n > 1
+    \"small\"
+  elif n == 1:
+    \"one\"
+  else \"none\"
+
+let show<T: Show> (x: T) : String = \"<#{x}>\"
+
+let main () =
+  let (word: String, count: u32) = (size 11, 2);
+  let mut round = count
+  loop
+    round += 1
+    break if round > 4
+  loop:
+    break;
+  let number = match (word.len, round) with
+    | (6, n: u32) => n
+    | _ => 0;
+  let table = [[count; 2]; word.len - 3]
+  let add = fun x => x + number;
+  print \"#{table:?} #{[true; 2].len} #{add count} #{size 5} #{size 1} #{show 'a'}\"
+";
+    let path = file("syntax", text);
+    let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{out}{err}");
+    let fixed = std::fs::read_to_string(&path).unwrap();
+    assert!(fixed.contains("  let (word, count): (String, u32) = (size 11, 2)\n"), "{fixed}");
+    assert!(fixed.contains("  let table = Vector.filled (word.len - 3) (Vector.filled 2 count)\n"), "{fixed}");
+    let (_, out, err) = nozomi(&["run", path.to_str().unwrap()]);
+    assert_eq!(out, "[[2, 2], [2, 2], [2, 2]] 2 7 small one <a>\n", "{err}");
+}
+
+/// These have more than one fix, so the help shows the code to choose from.
+#[test]
+fn the_syntax_of_other_languages_gives_a_hint() {
+    let hints = |name: &str| {
+        let path = format!("{}/../../tests/type-errors/{name}.nz", env!("CARGO_MANIFEST_DIR"));
+        let (_, _, err) = nozomi(&["check", &path]);
+        let hints = err.lines().filter_map(|l| l.trim().strip_prefix("= help: ")).map(str::to_string);
+        hints.collect::<Vec<_>>()
+    };
+
+    let name = "put a name there, and test it in an arm of a `match`: ";
+    let tests = [
+        "`when c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_'`",
+        "`when c >= '0' && c <= '9'`",
+        "`when n >= 1 && n < 10`",
+        "`when n >= -5 && n <= 0`",
+        "`when n >= 90`",
+        "`when n <= -5`",
+    ];
+    let syntax = hints("other_languages_syntax");
+    let found: Vec<&str> = syntax.iter().filter_map(|h| h.strip_prefix(name)).collect();
+    assert_eq!(found, tests);
+
+    let conversion = |of: &str, to: &str| {
+        format!(
+            "write `{to}.from {of}` if every value fits, `{to}.try_from {of}` for a Result, or \
+             `{to}.truncate_from {of}` to cut off a float or a larger number"
+        )
+    };
+    let conversions = [
+        conversion("round", "usize"),
+        conversion("round", "u64"),
+        conversion("n", "u8"),
+        "write `f64.from round`".to_string(),
+        conversion("[1; 2].len", "u32"),
+    ];
+    let found: Vec<&String> = syntax.iter().filter(|h| h.contains(".from ")).collect();
+    assert_eq!(found, conversions.iter().collect::<Vec<_>>());
+    assert!(syntax.iter().any(|h| h == "write `Vector.filled (limit + 1) [0; 2]`"), "{syntax:?}");
+    let types = "leave it out, or write the type of the whole value: `let (a, b): (u32, String) = …`";
+    assert!(syntax.iter().any(|h| h == types), "{syntax:?}");
+
+    let types = hints("other_languages_types");
+    let expected = [
+        "the trait for `#{…}` is `Display`",
+        "the trait for `==` is `Eq`",
+        "the trait for `#{…}` is `Display`",
+        "the trait for `<` and sorting is `Ord`",
+        "did you mean `Shape`?",
+    ];
+    assert_eq!(types[..5], expected);
+    let to_byte =
+        "`char.from b` makes a character of a byte `b`, and `u8.try_from c` a byte of a character `c`, as a Result";
+    assert_eq!(types.iter().filter(|h| *h == to_byte).count(), 5, "{types:?}");
+    assert_eq!(types.iter().filter(|h| *h == "`char.from b` makes a character of a byte `b`").count(), 2, "{types:?}");
+}
+
+/// What these hints say to write is accepted.
+#[test]
+fn what_the_syntax_hints_suggest_is_right() {
+    let text = "\
+let kind (c: char) : u32 =
+  match c with
+    | c when c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' -> 1
+    | _ -> 2
+
+let grade (n: i32?) : u32 =
+  match n with
+    | Some n when n >= 1 && n < 10 -> 1
+    | Some n when n >= -5 && n <= 0 -> 2
+    | Some n when n >= 90 -> 3
+    | _ -> 4
+
+let main () =
+  let (n, byte): (i64, u8) = (300, 42)
+  print \"#{kind 'Q'} #{kind '9'} #{grade (Some (-5))} #{grade (Some 90)}\"
+  print \"#{u64.from byte} #{(u8.try_from n).is_ok} #{u8.truncate_from n} #{f64.from n} #{char.from byte == '*'}\"
+  print \"#{(char.try_from n).is_ok} #{u8.try_from '*' |> .unwrap}\"
+";
+    let (_, out, err) = nozomi(&["run", file("syntax_hints", text).to_str().unwrap()]);
+    assert_eq!(out, "1 2 2 3\n42 false 44 300.0 true\ntrue 42\n", "{err}");
+}
+
 /// `.clone` is only offered for what can be copied.
 #[test]
 fn a_value_that_cant_be_moved_out_has_a_copy_only_if_there_is_one() {

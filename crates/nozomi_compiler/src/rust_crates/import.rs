@@ -1113,7 +1113,8 @@ impl Importer {
         }));
         let ty = written_type(&self_ty);
         let items = vec![Stmt::Fns { rec: false, fns }];
-        let bounds = generics.into_iter().map(|param| Bound { param, traits: vec![], items: vec![] }).collect();
+        let bounds =
+            generics.into_iter().map(|param| Bound { param, traits: vec![], places: vec![], items: vec![] }).collect();
         self.items.push(Stmt::Impl(ImplDef { trait_name: None, ty, bounds, items, span }));
     }
 
@@ -1665,7 +1666,7 @@ impl Importer {
             traits.extend(known.filter_map(|b| self.asked_trait(&scope.docs, &b, true)));
 
             if !traits.is_empty() {
-                bounds.push(Bound { param: g.name.clone(), traits, items: vec![] });
+                bounds.push(Bound { param: g.name.clone(), traits, places: vec![], items: vec![] });
             }
         }
 
@@ -2335,7 +2336,10 @@ impl Importer {
             self.items.push(Stmt::Impl(ImplDef {
                 trait_name: None,
                 ty: written_type(&self_ty),
-                bounds: generics.into_iter().map(|param| Bound { param, traits: vec![], items: vec![] }).collect(),
+                bounds: generics
+                    .into_iter()
+                    .map(|param| Bound { param, traits: vec![], places: vec![], items: vec![] })
+                    .collect(),
                 items: vec![Stmt::Fns { rec: false, fns: loops }],
                 span: self.span.clone(),
             }));
@@ -2639,7 +2643,10 @@ impl Importer {
         self.items.push(Stmt::Impl(ImplDef {
             trait_name: None,
             ty: written_type(&of),
-            bounds: params.into_iter().map(|param| Bound { param, traits: vec![], items: vec![] }).collect(),
+            bounds: params
+                .into_iter()
+                .map(|param| Bound { param, traits: vec![], places: vec![], items: vec![] })
+                .collect(),
             items: vec![Stmt::Fns { rec: false, fns }],
             span: self.span.clone(),
         }));

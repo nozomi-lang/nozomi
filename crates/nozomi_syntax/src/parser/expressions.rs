@@ -4,6 +4,7 @@
 use super::tokens::K;
 use super::{is_layout, is_upper, PResult, Parser};
 use crate::ast::*;
+use crate::layout::ELIF;
 use crate::lexer::{Keyword, Punct};
 use crate::tree::NodeKind;
 
@@ -38,7 +39,7 @@ impl Parser<'_> {
     }
 
     /// Exactly two dots: `...` is a body that isn't written yet.
-    fn at_two_dots(&self) -> bool {
+    pub(super) fn at_two_dots(&self) -> bool {
         self.at_p(Punct::Dot)
             && self.peek_at(1).kind == K::P(Punct::Dot)
             && self.peek_at(1).touches
@@ -101,6 +102,7 @@ impl Parser<'_> {
     pub(super) fn binary(&mut self, min: u8) -> PResult<Expr> {
         let start = self.peek().span.start;
         let mut lhs = self.unary()?;
+        self.conversions(&lhs);
 
         loop {
             let Some((op, prec)) = self.binop() else { break };
@@ -119,6 +121,56 @@ impl Parser<'_> {
         }
 
         Ok(lhs)
+    }
+
+    /// `n as u64`
+    fn conversions(&mut self, value: &Expr) {
+        while self.at_ident_text("as") && is_number(self.text_of(self.peek_at(1))) {
+            let start = self.bump().span.start;
+            let ty = self.bump_text();
+            let from = self.toks.partition_point(|t| t.span.start < value.span.start);
+            let is_piped = from > 0 && self.toks[from - 1].kind == K::P(Punct::PipeArrow);
+            let value = if is_piped { "x".to_string() } else { self.as_argument(&value.span) };
+
+            let help = match ty.as_str() {
+                "f32" | "f64" => format!("write `{ty}.from {value}`"),
+                "char" => format!("write `char.from {value}`, or `char.try_from {value}` if not every value is one"),
+                _ => format!(
+                    "write `{ty}.from {value}` if every value fits, `{ty}.try_from {value}` for a Result, or \
+                     `{ty}.truncate_from {value}` to cut off a float or a larger number"
+                ),
+            };
+
+            self.mistake(self.span_from(start), "numbers aren't converted with `as`", &help, Vec::new());
+        }
+    }
+
+    /// The code at `span` as an argument of a call.
+    fn as_argument(&self, span: &Span) -> String {
+        let code = &self.src[span.clone()];
+        let from = self.toks.partition_point(|t| t.span.start < span.start);
+        let tokens = self.toks[from..].iter().take_while(|t| t.span.end <= span.end);
+        let mut level = 0;
+
+        let is_one = tokens.filter(|t| !is_layout(t.kind)).all(|t| {
+            let is_inside = level > 0;
+
+            match t.kind {
+                K::P(Punct::LParen | Punct::LBracket | Punct::LBrace) => level += 1,
+                K::P(Punct::RParen | Punct::RBracket | Punct::RBrace) => level -= 1,
+                K::Ident | K::Lit | K::Kw(Keyword::True | Keyword::False) | K::P(Punct::Dot | Punct::Question) => {}
+                _ if !is_inside => return false,
+                _ => {}
+            }
+
+            is_inside || t.touches || t.span.start == span.start
+        });
+
+        if is_one {
+            code.to_string()
+        } else {
+            format!("({code})")
+        }
     }
 
     pub(super) fn unary(&mut self) -> PResult<Expr> {
@@ -195,7 +247,7 @@ impl Parser<'_> {
         }
 
         match t.kind {
-            K::Ident => !matches!(self.text(), "as" | "deriving" | "do"),
+            K::Ident => !matches!(self.text(), "as" | "deriving" | "do") && !(self.else_taken && self.at_elif()),
             K::Lit | K::P(Punct::LParen) | K::P(Punct::LBracket) | K::P(Punct::Amp) | K::P(Punct::Tilde) => true,
             K::P(Punct::LBrace) => true,
             // `.1` is a mistake, which `atom` explains.
@@ -774,6 +826,11 @@ impl Parser<'_> {
                     while !p.at_p(Punct::RBracket) {
                         items.push(p.expr()?);
 
+                        if p.at_p(Punct::Semicolon) && items.len() == 1 {
+                            p.filled(start, &items[0])?;
+                            break;
+                        }
+
                         if !p.eat_p(Punct::Comma) {
                             break;
                         }
@@ -817,6 +874,37 @@ impl Parser<'_> {
         Ok(Expr { kind, span: self.span_from(start) })
     }
 
+    /// The `; n` of `[0; n]`, whose `[` is at `start`.
+    fn filled(&mut self, start: usize, value: &Expr) -> PResult<()> {
+        let errors = self.errors.len();
+        let before = self.toks[..self.pos].iter().rfind(|t| t.span.end <= start).map(|t| t.kind);
+        self.bump(); // ;
+        let count = self.expr()?;
+        let (value, count) = (self.as_argument(&value.span), self.as_argument(&count.span));
+
+        if !self.at_p(Punct::RBracket) {
+            return self.expect_p(Punct::RBracket).map(drop);
+        }
+
+        let range = start..self.peek().span.end;
+        let is_whole = match before {
+            None => true,
+            Some(K::P(p)) => matches!(p, Punct::Assign | Punct::Arrow | Punct::LParen | Punct::Comma),
+            Some(k) => is_layout(k),
+        } && match self.peek_at(1).kind {
+            K::P(p) => matches!(p, Punct::RParen | Punct::Comma),
+            k => is_layout(k) || k == K::Eof,
+        };
+
+        let call = format!("Vector.filled {count} {value}");
+        let help = format!("write `{call}`");
+        let new = if is_whole { call } else { format!("({call})") };
+        // What is wrong inside it comes first.
+        let edits = if self.errors.len() == errors { vec![(range.clone(), new)] } else { Vec::new() };
+        self.mistake(range, "a list has no `; n` in it", &help, edits);
+        Ok(())
+    }
+
     /// `{ order with status: … }`
     pub(super) fn record_update(&mut self) -> PResult<ExprKind> {
         self.bump();
@@ -843,7 +931,7 @@ impl Parser<'_> {
         self.bump(); // fun
         let (mut params, mut types, mut unit) = (Vec::new(), Vec::new(), false);
 
-        while !self.at_p(Punct::Arrow) {
+        while !self.at_p(Punct::Arrow) && !self.at_fat_arrow() {
             let group = matches!(self.kind(), K::P(Punct::LParen | Punct::LBracket | Punct::LBrace));
             let param = self.flat_node(if group { NodeKind::Params } else { NodeKind::Param }, |p| {
                 if p.at_p(Punct::LParen) {
@@ -941,6 +1029,14 @@ impl Parser<'_> {
             self.skip_newlines();
         }
 
+        if self.at_elif() {
+            self.skip_newlines();
+            let word = self.peek().span.clone();
+            let message = format!("`{}` is `else if` here", self.text());
+            self.mistake(word.clone(), &message, "write `else if`", vec![(word, "else if".to_string())]);
+            return Ok(Some(Box::new(self.nested(|p| p.node(NodeKind::IfStmt, |p| p.if_expr()))?)));
+        }
+
         let end = self.peek().span.end;
 
         if !self.eat_kw(Keyword::Else) {
@@ -958,6 +1054,19 @@ impl Parser<'_> {
         }
 
         Ok(Some(Box::new(self.body()?)))
+    }
+
+    /// Is this an `elif` with a condition, here or on the next line?
+    fn at_elif(&self) -> bool {
+        let rest = &self.toks[self.pos..];
+        let Some(at) = rest.iter().position(|t| t.kind != K::Newline) else { return false };
+
+        if rest[at].kind != K::Ident || !ELIF.contains(&self.text_of(&rest[at])) {
+            return false;
+        }
+
+        let mut line = rest[at + 1..].iter().take_while(|t| !matches!(t.kind, K::Newline | K::Dedent | K::Eof));
+        line.any(|t| matches!(t.kind, K::Kw(Keyword::Then) | K::Indent))
     }
 
     /// `| pat [when guard] -> body`, inline or one per line in a block.
@@ -1174,6 +1283,11 @@ impl Parser<'_> {
 
         NodeKind::Parens
     }
+}
+
+fn is_number(name: &str) -> bool {
+    let is_int = name.starts_with(['i', 'u']) && matches!(&name[1..], "8" | "16" | "32" | "64" | "128" | "size");
+    is_int || matches!(name, "f32" | "f64" | "char")
 }
 
 const OPERANDS: [&str; 2] = [" left", " right"];

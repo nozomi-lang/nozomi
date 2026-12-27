@@ -22,6 +22,9 @@
 
 use crate::lexer::{Keyword, Lexed, Punct, Token, TokenKind};
 
+/// `else if` in other languages.
+pub(crate) const ELIF: [&str; 3] = ["elif", "elsif", "elseif"];
+
 /// What a layout event is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EventKind {
@@ -172,7 +175,8 @@ impl<'a> Layout<'a> {
         let head = &self.lexed.tokens[self.head as usize];
         let (top, _) = *self.blocks.last().unwrap();
         let deeper = line.indent > top;
-        let opens = deeper && (self.opens_block(head, prev_tokens) || self.lacks_word(prev_tokens, line));
+        let opens = deeper
+            && (self.opens_block(head, prev_tokens) || self.lacks_word(prev_tokens, line) || self.is_loop(prev_tokens));
 
         if opens {
             self.push_event(EventKind::Newline, NO_TOKEN, prev.indent);
@@ -228,7 +232,32 @@ impl<'a> Layout<'a> {
 
     fn start_line(&mut self, line: &Line) {
         self.head = line.first;
-        self.open_word = None;
+        let is_elif = self.is_foreign(&self.lexed.tokens[line.first as usize], &ELIF);
+        self.open_word = is_elif.then_some(Keyword::If);
+    }
+
+    /// `loop` as in Rust, alone on its line: the parser reports it.
+    fn is_loop(&self, line: &[Token]) -> bool {
+        let is_alone = match line {
+            [_] => true,
+            [_, last] => last.kind == TokenKind::Punct(Punct::Colon),
+            _ => false,
+        };
+        is_alone && self.is_foreign(&line[0], &["loop"])
+    }
+
+    /// Is this one of these words of other languages? A program that has it anywhere but
+    /// at the start of a line may use it as a name.
+    fn is_foreign(&self, token: &Token, words: &[&str]) -> bool {
+        let text = |t: &Token| t.text(&self.lexed.source);
+
+        token.kind == TokenKind::Ident
+            && words.contains(&text(token))
+            && self
+                .lexed
+                .tokens
+                .windows(2)
+                .all(|t| self.lexed.last_line(&t[0]) != t[1].line || text(&t[1]) != text(token))
     }
 
     /// Is this deeper line the block of an `if` without `then`, or of a

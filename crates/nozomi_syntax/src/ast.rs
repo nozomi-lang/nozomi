@@ -209,6 +209,8 @@ pub struct ListedSelf {
 pub struct Bound {
     pub param: String,
     pub traits: Vec<String>,
+    /// Where each of the `traits` is written.
+    pub places: Vec<Span>,
     /// `T: Container<Item = u32>`
     pub items: Vec<(String, Type)>,
 }

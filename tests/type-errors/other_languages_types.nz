@@ -1,0 +1,33 @@
+struct Pair<T>
+  one: T
+
+trait Shape
+  val area : &self -> u32
+
+impl<T: Show> Pair<T>
+  let text &self = "#{self.one}"
+
+impl<T: PartialEq + Clone> Shape for Pair<T>
+  let area &self = 1
+
+let line<T: ToString> (x: &T) : String = "#{x}"
+
+let largest<T: PartialOrd, U: Shap> (x: T) (_: &U) : T = x
+
+let first<T: Nozomi.Show> (x: T) : T = x
+
+let sum<T: Numeric> (x: T) : T = x
+
+let main () =
+  print (line 1)
+  let text = "*a"
+  let first = text.bytes[0]
+  if first == '*' then print "star"
+  if '*' == first then print "star"
+  if first >= 'a' && first < 'z' then print "small"
+  if text.bytes.contains 'a' then print "a"
+  match first with
+    | 'x' -> print "x"
+    | _ -> ()
+  let mark: char = first
+  print mark
