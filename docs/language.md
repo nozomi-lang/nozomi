@@ -367,12 +367,12 @@ differences:
   nothing. A part can only be read, and needs a name to be kept in something. A future
   can keep one without: `futures.push (total xs[2..5])`.
 - The steps of a chain are lazy: in `xs.map f |> .filter g |> .first`, each item goes
-  through all steps before the next one starts, and no Vector is made in between. When
-  the answer is known, no more items are asked for. Only `sorted`, `top`, `top_by`,
-  `group_by`, `tally`, `to_set` and `clone` collect all items of the steps before them
-  first, and so does `reversed` after a step. Right after a Vector or a range, as in
-  `for i in (0..n).reversed`, it starts at the end. A name for a step,
-  `let ys = xs.map f`, makes it a Vector.
+  through all steps before the next one starts, and no Vector is made in between, also
+  not in `ys.extend (xs.map f)`. When the answer is known, no more items are asked for.
+  Only `sorted`, `top`, `top_by`, `group_by`, `tally`, `to_set` and `clone` collect all
+  items of the steps before them first, and so does `reversed` after a step. Right after
+  a Vector or a range, as in `for i in (0..n).reversed`, it starts at the end. A name for
+  a step, `let ys = xs.map f`, makes it a Vector.
 - A closure captures by borrow, and `move fun` takes what it uses.
 - A closure can change a variable around it, also when it is passed to a function. It can
   then be in only one place at a time, and a `par for` can't call it.

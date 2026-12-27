@@ -36,6 +36,12 @@ nested
   bye 1
   bye 2
   bye 3
+extend with steps
+  bye n
 end
+  bye k
+  bye l
+  bye m
+  bye o
   bye u
   bye v

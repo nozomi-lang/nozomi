@@ -643,19 +643,25 @@ pub fn vector<T, const N: usize>(items: [T; N]) -> Vector<T> {
 }
 impl<T> FromIterator<T> for Vector<T> {
     fn from_iter<I: IntoIterator<Item = T>>(items: I) -> Self {
-        let mut items = items.into_iter();
-        let known = items.size_hint().0;
-        let mut v: Vector<T> = super::vector_with_capacity(known);
-        // There is room for the ones that were announced, so they need no check.
-        let (start, mut count) = (v.f_block.f_start.as_ptr(), 0);
-        items.by_ref().take(known).for_each(|x| {
-            unsafe { start.add(count).write(x) }
-            count += 1;
-        });
-        v.f_count = count;
-        items.for_each(|x| super::vector_push(&mut v, x));
+        let items = items.into_iter();
+        let mut v = super::vector_with_capacity(items.size_hint().0);
+        vector_extend(&mut v, items);
         v
     }
+}
+/// `xs.extend (ys.map f)`: without a Vector in between.
+pub fn vector_extend<T>(v: &mut Vector<T>, items: impl IntoIterator<Item = T>) {
+    let mut items = items.into_iter();
+    let known = items.size_hint().0;
+    super::vector_reserve(v, known);
+    // There is room for the ones that were announced, so they need no check.
+    let (start, mut count) = (v.f_block.f_start.as_ptr(), v.f_count);
+    items.by_ref().take(known).for_each(|x| {
+        unsafe { start.add(count).write(x) }
+        count += 1;
+    });
+    v.f_count = count;
+    items.for_each(|x| super::vector_push(v, x));
 }
 impl<T> IntoIterator for Vector<T> {
     type Item = T;

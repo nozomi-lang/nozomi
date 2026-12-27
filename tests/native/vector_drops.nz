@@ -41,4 +41,8 @@ let main () =
   print "empty: #{other.len}, two: #{two.len}"
   print "nested"
   drop [some ["1", "2"], some [], some ["3"]]
+  print "extend with steps"
+  let mut more = some ["k"]
+  more.extend (["l", "m"].map fun name -> Noisy { name })
+  more.extend ((some ["n", "o"]).filter fun item -> item.name == "o")
   print "end"

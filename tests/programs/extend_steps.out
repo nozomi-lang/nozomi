@@ -1,0 +1,14 @@
+[0, 2, 4, 7, 8, 9, 1, 3, 5]
+it needs itself
+[0, 2, 4, 7, 8, 9, 1, 3, 5, 0, 20, 40, 70, 80, 90, 10, 30, 50, 18, 20, 1, 2]
+a field, and an item
+[1, 1, 3]
+[2, 2]
+texts
+["a", "B", "C", "aa", "BB", "CC", "aa", "BB", "CC", "x", "X", "y", "Y"]
+["aa", "BB", "CC", "aa", "BB", "CC", "a"]
+chunks and pairs
+[[0, 1], [2, 3], [4]] [(9, "z"), (0, "a"), (2, "B")]
+it leaves, or waits
+Some [1, 2, 3] None
+[5, 6]

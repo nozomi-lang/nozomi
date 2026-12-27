@@ -1719,6 +1719,24 @@ impl{args} nz::Show for {name}{args} {{
         self.lent.push((start..self.out.len(), e.span.clone()));
         true
     }
+    /// `xs.extend (ys.map f)` adds the items one by one, unless a step needs `xs`.
+    fn extend_by_steps(&mut self, name: &str, given: &[Expr], e: &Expr) -> bool {
+        let ("vector_extend", [xs, Expr { kind: Kind::RefMut(more), .. }]) = (name, given) else { return false };
+        let Kind::Std("items.collect", steps) = &more.kind else { return false };
+
+        if self.copied.contains(&e.span) {
+            return false;
+        }
+
+        let start = self.out.len();
+        put!(self, "nz::vector_extend(");
+        self.expr(xs);
+        put!(self, ", ");
+        self.list(steps);
+        put!(self, ")");
+        self.lent.push((start..self.out.len(), e.span.clone()));
+        true
+    }
     /// A call's arguments. When the first one is borrowed mutably, the
     /// others are worked out before it: `xs.push xs.len`.
     fn call(&mut self, f: &str, xs: &[Expr], at: Option<&Span>) {
@@ -2208,7 +2226,7 @@ impl{args} nz::Show for {name}{args} {{
                 let at = self.at(&e.span);
                 put!(self, ", {at})");
             }
-            Kind::Call(f, xs) if self.push_parts(f, xs, e) => {}
+            Kind::Call(f, xs) if self.push_parts(f, xs, e) || self.extend_by_steps(f, xs, e) => {}
             Kind::Call(f, xs) => {
                 self.next_call = self.called(f, &e.span);
                 self.call(f, xs, None);
