@@ -1,0 +1,20 @@
+/// Fast without `unsafe`: looks at 32 bytes at once for those that JSON must escape.
+const QUOTE: u8 = 34
+const BACKSLASH: u8 = 92
+const SPACE: u8 = 32
+
+let must_escape (text: &Vector<u8>) =
+  let mut at = 0
+
+  while at + 32 <= text.len
+    let bytes = u8x32.load text at
+    let marks = bytes.equal (u8x32.all QUOTE) || bytes.equal (u8x32.all BACKSLASH)
+    return true if (marks || bytes.less (u8x32.all SPACE)).any
+    at += 32
+
+  text[at..].iter.any fun byte -> byte == QUOTE || byte == BACKSLASH || byte < SPACE
+
+let main () =
+  let plain = "The next train to Kyoto leaves at 9:12. ".repeat 1000
+  let quoted = "#{plain}\"Mind the gap!\""
+  print "#{must_escape plain.bytes} #{must_escape quoted.bytes}"

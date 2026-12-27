@@ -1,0 +1,16 @@
+/// A Rust crate is one line in `package.toml`: here `serde_json`, with the derive of `serde`.
+use Rust.serde_json.from_str
+
+struct Station deriving Rust.serde.Deserialize
+  name: String
+  opened: u32
+
+let main () =
+  let text =
+    "
+    [{\"name\": \"Tokyo\", \"opened\": 1914}, {\"name\": \"Shin-Osaka\", \"opened\": 1964}]
+    "
+  let stations: Vector<Station> = try from_str text
+
+  for station in stations
+    print "#{station.name} opened in #{station.opened}"

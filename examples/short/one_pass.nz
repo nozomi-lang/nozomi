@@ -1,0 +1,8 @@
+/// A chain makes no list in between: it takes only as many years as it needs.
+let is_leap (year: u64) = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+
+let main () =
+  let days =
+    (2026..1000000000000).filter is_leap |> .map (fun year -> "Feb 29, #{year}") |> .take 3
+
+  print (days.join "; ")

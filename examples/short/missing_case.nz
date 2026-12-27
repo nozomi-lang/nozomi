@@ -1,0 +1,14 @@
+/// The compiler finds the `match` that forgets one of the states a parcel can be in.
+enum Parcel
+  | Ordered
+  | Sent String
+  | Delivered
+  | Lost
+
+let status parcel =
+  match parcel with
+    | .Ordered -> "We are packing it."
+    | .Sent number -> "It is on the way: #{number}"
+    | .Delivered -> "It has arrived."
+
+let main () = print (status (Parcel.Sent "JP-4711"))

@@ -1,0 +1,20 @@
+/// The type says what can go wrong, `try` shows where, and the caller decides what to do.
+enum BookingError
+  | NoFile Io.Error from
+  | BadNumber String
+
+let seats path : Result<u32, BookingError> =
+  let text = try Fs.read path
+  let count = try text.trim.parse else .BadNumber text.trim.clone
+  Ok count
+
+let main () =
+  try Fs.write "seats.txt" "four\n"
+
+  for path in ["seats.txt", "no_such_file.txt"]
+    match seats path with
+      | Ok count -> print "#{count} seats"
+      | Err (.BadNumber text) -> print "`#{text}` is not a number"
+      | Err (.NoFile error) -> print error
+
+  try Fs.remove "seats.txt"

@@ -1,0 +1,9 @@
+error[non-exhaustive]: this `match` doesn't cover every `Parcel`
+ --> missing_case.nz:9:3
+  |
+9 |   match parcel with
+  |   ^^^^^^^^^^^^ not matched: `.Lost`
+  |
+  = help: add the missing arm, with a typed hole for its result: `| .Lost -> ???`
+  = run `nozomi explain non-exhaustive` to learn more
+1 error

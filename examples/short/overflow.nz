@@ -1,0 +1,5 @@
+/// A number that gets too large stops the program, unless you write that it may wrap around.
+let main () =
+  let views: i32 = 2147483647
+  print "may wrap around: #{views +% 1}"
+  print "may not: #{views + 1}"

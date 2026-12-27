@@ -1,0 +1,18 @@
+/// Tasks end together: when one of them fails, the others stop, and none is left behind.
+let async load (name: String) time =
+  let Ok () = await Time.sleep time else fail "#{name}: stopped"
+  fail "#{name}: not found" if name == "prices"
+  print "#{name}: here"
+  Ok ()
+
+let async main () =
+  let start = Time.now
+
+  let result = await Task.scope fun tasks ->
+    tasks.spawn (load "seats" (millis 5))
+    tasks.spawn (load "prices" (millis 20))
+    tasks.spawn (load "photos" (secs 60))
+    Ok ()
+
+  if let Err error = result then print error
+  print "waited a minute for the photos: #{start.elapsed >= secs 60}"

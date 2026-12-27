@@ -1,0 +1,65 @@
+# The Rust next to the short examples: `cargo run --bin tasks`. The compiler refuses the ones
+# with the feature `refused`, as it should: `cargo check --bin data_race --features refused`.
+[package]
+name = "short"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+
+[features]
+refused = []
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+rayon = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+
+[[bin]]
+name = "command"
+path = "command.rs"
+
+[[bin]]
+name = "must_escape"
+path = "must_escape.rs"
+
+[[bin]]
+name = "errors_as_values"
+path = "errors_as_values.rs"
+
+[[bin]]
+name = "every_core"
+path = "every_core.rs"
+
+[[bin]]
+name = "one_pass"
+path = "one_pass.rs"
+
+[[bin]]
+name = "overflow"
+path = "overflow.rs"
+
+[[bin]]
+name = "tasks"
+path = "tasks.rs"
+
+[[bin]]
+name = "rust_crate"
+path = "rust_crate/main.rs"
+
+[[bin]]
+name = "data_race"
+path = "data_race.rs"
+required-features = ["refused"]
+
+[[bin]]
+name = "missing_case"
+path = "missing_case.rs"
+required-features = ["refused"]
+
+[[bin]]
+name = "no_lifetimes"
+path = "no_lifetimes.rs"
+required-features = ["refused"]

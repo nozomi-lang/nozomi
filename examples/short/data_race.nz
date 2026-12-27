@@ -1,0 +1,9 @@
+/// The compiler refuses a loop where two cores could change the same number at once.
+let main () =
+  let votes = ["tea", "coffee", "tea", "tea"]
+  let mut tea: u32 = 0
+
+  par for vote in votes
+    if vote == "tea" then tea += 1
+
+  print tea

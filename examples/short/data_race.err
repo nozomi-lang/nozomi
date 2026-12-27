@@ -1,0 +1,9 @@
+error[data-race]: `tea` is shared by every thread of this `par for`, so it can't be changed here
+ --> data_race.nz:7:27
+  |
+7 |     if vote == "tea" then tea += 1
+  |                           ^^^
+  |
+  = help: count in an `Atomic`, or change the item itself with `par for mut`
+  = run `nozomi explain data-race` to learn more
+1 error

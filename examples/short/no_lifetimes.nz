@@ -1,0 +1,10 @@
+/// No lifetimes to write: the compiler sees that `best` may be a borrow of `name`.
+let longer (x: &String) (y: &String) : &String =
+  if x.len >= y.len then x else y
+
+let main () =
+  let name = "Shinkansen"
+  let other = "Tokaido"
+  let best = longer name other
+  drop name
+  print best

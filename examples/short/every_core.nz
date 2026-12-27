@@ -1,0 +1,21 @@
+/// One word, `par`, and the loop uses every core: each photo gets brighter.
+struct Photo
+  name: String
+  pixels: Vector<u8>
+
+impl Photo
+  let brighten &mut self =
+    for mut pixel in self.pixels
+      pixel = 255 - (255 - pixel) / 2
+
+let main () =
+  let mut photos: Vector<Photo> = []
+
+  for (name, light) in [("fuji", 40), ("kyoto", 90), ("nara", 200)]
+    photos.push (Photo { name, pixels: Vector.filled 1000000 light })
+
+  par for mut photo in photos
+    photo.brighten
+
+  for photo in photos
+    print "#{photo.name}: #{photo.pixels[0]}"

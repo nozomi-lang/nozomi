@@ -1,0 +1,10 @@
+/// The parameters of `main` are the options of the command, with their types and defaults.
+let main
+  /// The file to show.
+  (path: String)
+  /// How many lines, from the start.
+  ~(lines: usize = 10)
+  /// Puts its number before each line.
+  ~(numbers = false) =
+    for (i, line) in (try Fs.read path).lines.enumerate.take lines
+      print (if numbers then "#{i + 1}: #{line}" else line.clone)

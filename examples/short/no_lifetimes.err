@@ -1,0 +1,11 @@
+error[borrow-conflict]: `name` is still borrowed, so it can't be changed or moved here
+ --> no_lifetimes.nz:9:8
+  |
+8 |   let best = longer name other
+  |                     ---- it is borrowed here
+9 |   drop name
+  |        ^^^^
+  |
+  = help: finish using the borrow first, or copy what you need with `.clone`
+  = run `nozomi explain borrow-conflict` to learn more
+1 error
