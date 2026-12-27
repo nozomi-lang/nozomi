@@ -5,15 +5,29 @@ let main (columns: String) path ~(separator = ",") ~(total: usize = 0) =
   for column in columns.split ","
     wanted.push (try column.parse)
 
-  let text = try Fs.read path
-  return Ok () if text.is_empty
-  let text = text.strip_suffix "\n" |> .unwrap_or text
-  if total > 0 then print_totals text separator wanted[0] total else print_columns text separator wanted
+  let mut file = try Fs.open path
+  let mut part = ""
+  let mut totals: Map<String, f64> = Map.new
 
-/// A line without a separator is printed as it is.
-let print_columns (text: &String) separator wanted =
+  // Whole lines, but not all of them at once.
+  while true
+    let text = try file.read &mut part
+    break if text.is_empty
+    let text = text.strip_suffix "\n" |> .unwrap_or_else (fun () -> text.clone)
+    if total > 0 then add_totals &mut totals text separator wanted[0] total
+    else print (keep_columns text separator wanted)
+
+  for (name, total) in totals
+    print "#{name}#{separator}#{total:.2}"
+
+/// A line without a separator stays as it is.
+let keep_columns (text: &String) separator wanted =
+  let mut kept = ""
+  let mut lines: usize = 0
+
   for line in text.split "\n"
-    let mut kept = ""
+    if lines > 0 then kept.push '\n'
+    lines += 1
     let (mut column, mut count): (usize, usize) = (0, 0)
 
     for field in line.split separator
@@ -22,12 +36,13 @@ let print_columns (text: &String) separator wanted =
         if count > 0 then kept.push_str separator
         kept.push_str field
         count += 1
+        break if count == wanted.len
 
-    print (if line.contains separator then kept else line)
+    if column == 1 && count == 0 then kept.push_str line
 
-let print_totals (text: &String) separator (names: usize) (amounts: usize) =
-  let mut totals: Map<String, f64> = Map.new
+  kept
 
+let add_totals (totals: &mut Map<String, f64>) (text: &String) separator (names: usize) (amounts: usize) =
   for line in text.split "\n"
     let (mut name, mut amount) = ("", 0.0)
     let mut column: usize = 0
@@ -38,6 +53,3 @@ let print_totals (text: &String) separator (names: usize) (amounts: usize) =
       if column == names then name = field.clone
 
     totals[name] += amount
-
-  for (name, total) in totals
-    print "#{name}#{separator}#{total:.2}"

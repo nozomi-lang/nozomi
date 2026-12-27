@@ -789,18 +789,83 @@ pub fn string_each_line(text: &String) -> impl Iterator<Item = Lent<'_, String>>
         Some(part(text, std::mem::replace(&mut start, after), end))
     })
 }
-pub fn string_each_part<'a>(text: &'a String, separator: &String) -> impl Iterator<Item = Lent<'a, String>> {
-    // Empty text is around every character, so the next one is after it.
-    let (mut start, mut from) = (0, Some(0));
-    std::iter::from_fn(move || {
-        let found = super::string_find_from(text, from?, separator);
+pub fn string_each_part<'a>(text: &'a String, separator: &'a String) -> impl Iterator<Item = Lent<'a, String>> {
+    let places = match separator.as_bytes() { [byte] => Some(BytePlaces::of(*byte)), _ => None };
+    Parts { text, separator, start: 0, from: Some(0), places }
+}
+/// The next part begins at `start`, and the search for its end goes on at `from`.
+struct Parts<'a> { text: &'a String, separator: &'a String, start: usize, from: Option<usize>, places: Option<BytePlaces> }
+impl<'a> Iterator for Parts<'a> {
+    type Item = Lent<'a, String>;
+    #[inline]
+    fn next(&mut self) -> Option<Lent<'a, String>> {
+        self.from?;
+        let Some(places) = &mut self.places else { return self.next_after_text() };
+        let found = places.next(self.text, self.separator);
+
+        let end = found.unwrap_or_else(|| {
+            self.from = None;
+            self.text.len()
+        });
+        Some(part(self.text, std::mem::replace(&mut self.start, end + 1), end))
+    }
+}
+impl<'a> Parts<'a> {
+    fn next_after_text(&mut self) -> Option<Lent<'a, String>> {
+        let Parts { text, separator, start, .. } = *self;
+        let found = super::string_find_from(text, self.from?, separator);
         let end = found.unwrap_or(text.len());
-        let part = part(text, start, end);
-        start = end + separator.len();
+        self.start = end + separator.len();
+        // Empty text is around every character, so the next one is after it.
         let skipped = if !separator.is_empty() { 0 } else { text.as_str()[end..].chars().next().map_or(1, char::len_utf8) };
-        from = found.map(|_| start + skipped);
-        Some(part)
-    })
+        self.from = found.map(|_| self.start + skipped);
+        Some(part(text, start, end))
+    }
+}
+/// The places of a byte in a text. It looks at eight bytes at a time, which is best for
+/// short parts: those that it finds in them don't have to be looked for again.
+struct BytePlaces {
+    /// The byte, eight times.
+    byte: u64,
+    at: usize,
+    /// The top bit of each of the eight bytes before `at` that is the byte.
+    found: u64,
+}
+impl BytePlaces {
+    fn of(byte: u8) -> Self { BytePlaces { byte: byte as u64 * 0x0101_0101_0101_0101, at: 0, found: 0 } }
+    #[inline(always)]
+    fn next(&mut self, text: &String, byte: &String) -> Option<usize> {
+        const LOW: u64 = 0x7f7f_7f7f_7f7f_7f7f;
+        let long = self.at + 64;
+
+        while self.found == 0 {
+            if self.at >= long {
+                self.at = super::string_find_from(text, self.at, byte)?;
+            }
+
+            let rest = text.as_bytes().get(self.at..).filter(|rest| !rest.is_empty())?;
+            let other = match rest.first_chunk() {
+                Some(eight) => u64::from_le_bytes(*eight) ^ self.byte,
+                None => last_bytes(text.as_bytes(), rest.len(), self.byte),
+            };
+            // Bytes that are zero now.
+            self.found = !(((other & LOW) + LOW) | other | LOW);
+            self.at += 8;
+        }
+
+        let place = self.at - 8 + self.found.trailing_zeros() as usize / 8;
+        self.found &= self.found - 1;
+        Some(place)
+    }
+}
+/// The last `count` bytes with `mask` changed in them, and then ones. There are fewer than eight.
+#[inline(always)]
+fn last_bytes(bytes: &[u8], count: usize, mask: u64) -> u64 {
+    let last = match bytes.last_chunk() {
+        Some(eight) => u64::from_le_bytes(*eight) >> (64 - count * 8),
+        None => bytes[bytes.len() - count..].iter().rev().fold(0, |all, byte| all << 8 | *byte as u64),
+    };
+    (last ^ mask) | !0 << (count * 8)
 }
 /// What `index_text` of the library found, or the index and the length.
 pub type Found<'a> = Result<(&'a String, usize, usize), (usize, usize)>;

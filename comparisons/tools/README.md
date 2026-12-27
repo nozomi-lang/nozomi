@@ -10,7 +10,7 @@ In Nozomi, the options are the parameters of `main`.
 | `sort_lines` | [53](sort_lines.nz) | [77](sort_lines.rs) | [92](sort_lines.cpp) | [102](sort_lines.go) | [33](sort_lines.py) | `sort_lines --numeric --unique prices.txt` |
 | `sum` | [61](sum.nz) | [64](sum.rs) | [76](sum.cpp) | [74](sum.go) | [41](sum.py) | `sum notes.txt` |
 | `pick` | [65](pick.nz) | | | [110](pick.go) | [37](pick.py) | `pick --raw ".items[].name" orders.json` |
-| `columns` | [31](columns.nz) | [65](columns.rs) | [80](columns.cpp) | [82](columns.go) | [40](columns.py) | `columns 2,5 orders.csv` and `columns --total 5 2 orders.csv` |
+| `columns` | [40](columns.nz) | [65](columns.rs) | [80](columns.cpp) | [82](columns.go) | [40](columns.py) | `columns 2,5 orders.csv` and `columns --total 5 2 orders.csv` |
 
 Lines are counted without empty ones and comments.
 
@@ -35,34 +35,34 @@ with signs and decimals. Then the programs take turns, with one thread, and writ
 
 |  | Nozomi | Rust | C++ | Go | Python | against the fastest other |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `count`: lines, words and bytes of a text | 60.2 ms | 59.9 ms | 25.5 ms | 64.0 ms | 195.1 ms | C++: 2.36x slower |
-| `count`: lines of a log | 12.8 ms | 12.8 ms | 17.5 ms | 8.9 ms | 40.8 ms | Go: 1.43x slower |
-| `sort_lines`: sort a text | 216.1 ms | 109.1 ms | 145.1 ms | 151.8 ms | 293.3 ms | Rust: 1.98x slower |
-| `sort_lines`: sort a log that is in order | 38.7 ms | 27.8 ms | 31.2 ms | 33.2 ms | 88.2 ms | Rust: 1.39x slower |
-| `sort_lines`: sort numbers | 626.5 ms | 398.0 ms | 401.5 ms | 928.5 ms | 1660.8 ms | Rust: 1.57x slower |
-| `sum`: SHA-256, written by hand | 17.7 ms | 16.7 ms | 16.2 ms | 22.1 ms | 5932.5 ms | C++: 1.09x slower |
-| `pick`: all names in JSON | 199.8 ms |  |  | 403.8 ms | 384.5 ms | Python: 1.92x faster |
-| `pick`: all objects under a name | 252.9 ms |  |  | 572.6 ms | 1561.6 ms | Go: 2.26x faster |
-| `columns`: two columns | 106.1 ms | 99.8 ms | 80.3 ms | 101.5 ms | 447.4 ms | C++: 1.32x slower |
-| `columns`: a total for each name | 99.6 ms | 109.7 ms | 92.7 ms | 121.4 ms | 387.3 ms | C++: 1.07x slower |
+| `count`: lines, words and bytes of a text | 16.1 ms | 58.6 ms | 24.6 ms | 63.0 ms | 190.1 ms | C++: 1.53x faster |
+| `count`: lines of a log | 7.7 ms | 11.8 ms | 16.6 ms | 8.0 ms | 38.9 ms | Go: no clear difference |
+| `sort_lines`: sort a text | 124.7 ms | 104.8 ms | 141.6 ms | 144.5 ms | 281.3 ms | Rust: 1.19x slower |
+| `sort_lines`: sort a log that is in order | 32.6 ms | 25.4 ms | 28.7 ms | 29.5 ms | 82.6 ms | Rust: 1.28x slower |
+| `sort_lines`: sort numbers | 440.0 ms | 416.7 ms | 407.5 ms | 1040.8 ms | 1601.0 ms | C++: no clear difference |
+| `sum`: SHA-256, written by hand | 17.4 ms | 16.6 ms | 16.1 ms | 21.8 ms | 5984.7 ms | C++: 1.08x slower |
+| `pick`: all names in JSON | 137.0 ms |  |  | 413.3 ms | 390.7 ms | Python: 2.85x faster |
+| `pick`: all objects under a name | 158.0 ms |  |  | 517.3 ms | 672.3 ms | Go: 3.27x faster |
+| `columns`: two columns | 55.3 ms | 102.9 ms | 79.5 ms | 109.7 ms | 430.8 ms | C++: 1.44x faster |
+| `columns`: a total for each name | 68.8 ms | 108.0 ms | 92.9 ms | 122.1 ms | 348.5 ms | C++: 1.35x faster |
 
 | The most memory | Nozomi | Rust | C++ | Go | Python |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `count`: lines, words and bytes of a text | 41 MB | 41 MB | 41 MB | 44 MB | 395 MB |
 | `count`: lines of a log | 42 MB | 42 MB | 41 MB | 45 MB | 56 MB |
-| `sort_lines`: sort a text | 210 MB | 98 MB | 106 MB | 161 MB | 228 MB |
-| `sort_lines`: sort a log that is in order | 163 MB | 90 MB | 96 MB | 164 MB | 201 MB |
-| `sort_lines`: sort numbers | 350 MB | 244 MB | 221 MB | 235 MB | 422 MB |
+| `sort_lines`: sort a text | 163 MB | 98 MB | 106 MB | 161 MB | 227 MB |
+| `sort_lines`: sort a log that is in order | 157 MB | 90 MB | 96 MB | 164 MB | 201 MB |
+| `sort_lines`: sort numbers | 352 MB | 244 MB | 221 MB | 235 MB | 423 MB |
 | `sum`: SHA-256, written by hand | 7 MB | 7 MB | 7 MB | 10 MB | 24 MB |
-| `pick`: all names in JSON | 734 MB |  |  | 288 MB | 275 MB |
-| `pick`: all objects under a name | 734 MB |  |  | 306 MB | 275 MB |
-| `columns`: two columns | 78 MB | 40 MB | 78 MB | 81 MB | 303 MB |
-| `columns`: a total for each name | 78 MB | 40 MB | 40 MB | 81 MB | 303 MB |
+| `pick`: all names in JSON | 258 MB |  |  | 288 MB | 275 MB |
+| `pick`: all objects under a name | 258 MB |  |  | 306 MB | 275 MB |
+| `columns`: two columns | 3 MB | 40 MB | 78 MB | 81 MB | 303 MB |
+| `columns`: a total for each name | 3 MB | 40 MB | 40 MB | 82 MB | 303 MB |
 
 Medians of 6 to 30 runs in turns, two of Python, and one of Python for `sum`, with the files
 already in memory: an Apple M4 Max with 14 cores, macOS 27.2.1, rustc 1.100.1, Apple clang
 21.0.0, Go 1.27.5 and Python 3.15.3. The computer had other work at the time, with a load of
-about 13. The last column compares Nozomi with the fastest of the others.
+about 5. The last column compares Nozomi with the fastest of the others.
 [results.json](results.json) has every single run.
 
 The group "Tools" of [the official results](../../benches/RESULTS.md) has the times of the real
@@ -71,13 +71,11 @@ tools themselves. `nozomi bench tool_sort_text` runs one of these races.
 ## Why Nozomi Is Slower Where It Is
 
 - **`sort_lines`**: the other compiled programs sort places in the text. A Nozomi program can't
-  keep parts of a String, so each line is a String of its own. With such copies, the Rust
-  program takes as long as ours for text. For numbers, about 1.3x is left.
-- **`count`** takes as long as in Rust. Clang looks at many bytes at a time to find words,
-  and Go has a routine in assembly that counts line breaks.
+  keep parts of a String, so each line is a String of its own, and that needs more time and memory.
 - **`sum`**: the loop that takes most of the time has no checks left in it.
-- **`columns`** copies the text once, only to leave out the last line break.
-- **`pick`** is the fastest, but needs the most memory: every object in the file is a Map.
+
+`columns` reads the file in parts with `Fs.open`, and the others read all of it at once. So it needs
+only 3 MB.
 
 ## What They Don't Do
 

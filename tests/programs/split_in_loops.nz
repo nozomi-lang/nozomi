@@ -1,0 +1,25 @@
+//! A loop over `split` takes the parts from the text. They have to be the same as in a Vector.
+
+let show (text: &String) separator =
+  let mut parts: Vector<String> = []
+  for part in text.split separator
+    parts.push part.clone
+  print "#{parts:?} #{parts == text.split separator}"
+
+let main () =
+  for text in ["", ",", "a", "a,", ",a", "a,b", ",,,,,,,,,", "12345678", "1234567,", "12345678,", "é,ü,日本", "abcdefgh,ijklmnopq,,r"]
+    show text ","
+  let long = "x".repeat 200
+  let mut text = ""
+  for size in 0..200
+    text.push_str (long.get (0..size) |> .unwrap)
+    text.push ','
+  let mut sizes: Vector<usize> = []
+  for part in text.split ","
+    sizes.push part.len
+  print "#{sizes.len} #{sizes[..5]:?} #{sizes[195..]:?} #{(0..200).all (fun i -> sizes[i] == i)}"
+  show "a--b---c" "--"
+  show "aé日" ""
+  show "" ""
+  let zeros = "a\u{0}b\u{0}\u{0}c"
+  show zeros "\u{0}"
