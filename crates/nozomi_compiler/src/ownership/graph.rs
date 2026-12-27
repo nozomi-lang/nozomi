@@ -1609,7 +1609,9 @@ impl Builder<'_> {
             }
 
             let lends = is_part(e) || is_lent_part(e) || matches!(name, "map.keys" | "map.values" | "option.lent");
-            let from = given.iter().map(|(x, v)| if lends { From::Same(*v) } else { inside(x, *v) });
+            // `unwrap_or` can give back its default as it is.
+            let is_same = |x: &Expr| lends || x.ty == e.ty;
+            let from = given.iter().map(|(x, v)| if is_same(x) { From::Same(*v) } else { inside(x, *v) });
             let from = from.chain(lent).collect();
             let is_made = xs.iter().any(|x| matches!(x.ty.strip(), Ty::Fn(..)));
             Some(if is_made { b.made(from, &e.ty, &e.span) } else { b.held(from, &e.span) })

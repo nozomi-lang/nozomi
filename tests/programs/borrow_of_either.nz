@@ -1,0 +1,53 @@
+struct Page
+  title: String
+
+let first_or (xs: &Vector<String>) (other: &String) : &String = xs.first |> .unwrap_or other
+
+let with_match (xs: &Vector<String>) (other: &String) : &String =
+  match xs.first with
+    | Some x -> x
+    | None -> other
+
+let with_if (xs: &Vector<String>) (other: &String) : &String =
+  if xs.is_empty then other else &xs[0]
+
+let with_else (xs: &Vector<String>) (other: &String) : &String =
+  xs.first |> .unwrap_or_else (fun () -> other)
+
+let from_result (xs: &Vector<String>) (other: &String) : &String =
+  xs.first |> .ok_or "nothing" |> .unwrap_or other
+
+let from_map (names: &Map<u32, String>) (key: u32) (other: &String) : &String =
+  names.get key |> .unwrap_or other
+
+let in_tuple (xs: &Vector<String>) (other: &String) : (&String, u32) =
+  (xs.first |> .unwrap_or other, 1)
+
+let of_page (pages: &Map<u32, Page>) (page: &Page) : &String =
+  pages.get 1 |> .map (fun p -> &p.title) |> .unwrap_or page.title
+
+let of_any<T> (xs: &Vector<T>) (other: &T) : &T = xs.first |> .unwrap_or other
+
+let longest (xs: &Vector<String>) (start: &String) : &String =
+  xs.fold start (fun best x -> if x.len > best.len then x else best)
+
+let main () =
+  let full = ["a", "long"]
+  let empty: Vector<String> = []
+  let other = "b"
+
+  for xs in [&full, &empty]
+    print (first_or xs other)
+    print (with_match xs other)
+    print (with_if xs other)
+    print (with_else xs other)
+    print (from_result xs other)
+    print "#{(in_tuple xs &other).0}"
+    print (of_any xs other)
+    print (longest xs other)
+
+  let mut names = Map.new
+  _ = names.insert 1 "one"
+  print (from_map names 1 other)
+  print (from_map names 2 other)
+  print (of_page Map.new (Page { title: "page" }))

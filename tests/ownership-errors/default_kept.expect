@@ -1,0 +1,2 @@
+6: error[borrow-conflict]: `other` is still borrowed, so it can't be changed or moved here
+11: error[borrow-outlives-value]: `other` doesn't live long enough for this borrow
