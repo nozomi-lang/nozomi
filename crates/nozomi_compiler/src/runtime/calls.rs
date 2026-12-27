@@ -1,7 +1,7 @@
 
 // ---- The calls that led to where a program stops
 
-/// Rust's own backtrace says which line of `main.rs` each call is on, and
+/// Rust's own backtrace says which line of `main.rs` or `part_0.rs` each call is on, and
 /// `CALLS` which line of the program that is. Without its line tables, as after
 /// `strip`, nothing is shown.
 mod calls {
@@ -11,8 +11,10 @@ mod calls {
     const MOST: usize = 8;
     /// Finding the lines of more takes too long.
     const DEEPEST: usize = 100_000;
+    /// Line 5 of `part_0.rs` is this and 5 in `CALLS`, and line 5 of `main.rs` is 5.
+    const LINES_OF_FILE: u32 = 1 << 24;
 
-    /// The line and column in `main.rs` of each call, from the last one.
+    /// The line and column of each call, from the last one.
     pub fn lines() -> Vec<(u32, u32)> {
         if cfg!(miri) || depth() > DEEPEST {
             return Vec::new();
@@ -24,7 +26,11 @@ mod calls {
             .filter_map(|place| {
                 let mut parts = place.rsplitn(3, ':');
                 let (column, line, file) = (parts.next()?, parts.next()?, parts.next()?);
-                file.ends_with("main.rs").then_some((line.parse().ok()?, column.parse().ok()?))
+                let before = match file.rsplit('/').next()? {
+                    "main.rs" => 0,
+                    part => part.strip_prefix("part_")?.strip_suffix(".rs")?.parse::<u32>().ok()? + 1,
+                };
+                Some((before * LINES_OF_FILE + line.parse::<u32>().ok()?, column.parse().ok()?))
             })
             .collect()
     }

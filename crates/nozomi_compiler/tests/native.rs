@@ -433,6 +433,38 @@ fn a_program_without_parameters_has_no_usage_text() {
     assert!(with && !without, "{with} {without}");
 }
 
+/// `rustc` optimizes modules at the same time, and a small program needs none.
+#[test]
+fn only_a_big_program_is_divided_into_modules() {
+    let modules = |functions: usize| {
+        let all = (1..functions).map(|n| format!("let f{n} (x: u32) : u32 = f{} x + 1\n\n", n - 1));
+        let all: String = all.collect();
+        let source = format!("let f0 (x: u32) : u32 = x\n\n{all}let main () = print (f{} 1)\n", functions - 1);
+        let rust = nozomi_compiler::build::to_rust("big.nz", &source).map_err(show).unwrap().source;
+        rust.matches("\nmod part_").count()
+    };
+    assert_eq!(modules(100), 0);
+    assert!((1..10).contains(&modules(300)), "{}", modules(300));
+    assert!((16..=100).contains(&modules(5000)), "{}", modules(5000));
+}
+
+#[test]
+fn a_divided_program_prints_the_same() {
+    for name in ["borrows_in_structs", "get_mut", "library"] {
+        let path = root().join(format!("tests/programs/{name}.nz"));
+        let source = std::fs::read_to_string(&path).unwrap();
+        let rust = nozomi_compiler::build::to_rust(&path.to_string_lossy(), &source).map_err(show).unwrap().source;
+        assert!(rust.contains("\nmod part_"), "{name} is too small for this test now");
+        let work = std::env::temp_dir().join(format!("nozomi-test-{}-divided-{name}", std::process::id()));
+        let program = work.join("program");
+        build(&path.to_string_lossy(), &source, &work, &program, true).map_err(show).unwrap();
+        let out = Command::new(&program).current_dir(root()).output().unwrap();
+        let _ = std::fs::remove_dir_all(&work);
+        let expected = std::fs::read_to_string(path.with_extension("out")).unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout), expected, "{name}");
+    }
+}
+
 /// The empty places of a tree need no memory of their own, and a value has one
 /// box, however many trees are in it.
 #[test]

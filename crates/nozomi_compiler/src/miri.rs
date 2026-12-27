@@ -183,24 +183,25 @@ fn problem(built: &Built, message: &Json) -> Option<CheckError> {
 }
 
 /// Where it happened, and the calls that led there. Miri writes them as text:
-/// `at main.rs:62:22: 62:39`.
+/// `at main.rs:62:22: 62:39`, or `at part_3.rs:62:22: 62:39` in a big program.
 fn places(built: &Built, message: &Json) -> Vec<Span> {
-    let mut starts = vec![0];
-    starts.extend(built.rust.source.match_indices('\n').map(|(i, _)| i + 1));
-    let offset = |line: &str, column: &str| {
-        let start = *starts.get(line.trim().parse::<usize>().ok()?.checked_sub(1)?)?;
+    let files = built.rust.files();
+    let offset = |file: &str, line: &str, column: &str| {
+        let text = &files.iter().find(|f| f.0 == file)?.1;
+        let before = line.trim().parse::<usize>().ok()?.checked_sub(1)?;
+        let start = text.split_inclusive('\n').take(before).map(str::len).sum::<usize>();
         let column = column.trim().parse::<usize>().ok()?.checked_sub(1)?;
-        let text = &built.rust.source[start..];
-        Some(start + text.char_indices().nth(column).map_or(text.len(), |c| c.0))
+        let rest = &text[start..];
+        built.rust.in_source(file, start + rest.char_indices().nth(column).map_or(rest.len(), |c| c.0))
     };
     let children = message.get("children").map(|c| c.items()).unwrap_or_default();
     let lines = children.iter().filter_map(|c| c.get("message")?.str()).flat_map(str::lines);
     lines
         .filter_map(|l| {
-            let place = l.trim().strip_prefix("at ")?.split_once("main.rs:")?.1;
-            let parts: Vec<&str> = place.split(':').collect();
-            let [line, column, end_line, end_column] = parts[..] else { return None };
-            built.rust.nozomi_span(&(offset(line, column)?..offset(end_line, end_column)?))
+            let parts: Vec<&str> = l.trim().strip_prefix("at ")?.rsplitn(5, ':').collect();
+            let [end_column, end_line, column, line, path] = parts[..] else { return None };
+            let file = path.rsplit('/').next()?;
+            built.rust.nozomi_span(&(offset(file, line, column)?..offset(file, end_line, end_column)?))
         })
         .collect()
 }

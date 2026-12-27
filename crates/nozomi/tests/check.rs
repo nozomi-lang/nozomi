@@ -403,6 +403,39 @@ fn a_method_that_stops_says_why() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// The functions of a big program are in several modules of the Rust that it becomes.
+#[test]
+fn a_crash_in_a_big_program_shows_the_calls() {
+    let mut source = String::from("let step0 (xs: &Vector<u32>) (i: usize) : u32 = xs[i]\n\n");
+
+    for n in 1..300 {
+        source.push_str(&format!("let step{n} (xs: &Vector<u32>) (i: usize) : u32 = step{} xs i + {n}\n\n", n - 1));
+    }
+
+    source.push_str("let main (i: usize) =\n  let xs: Vector<u32> = [1, 2]\n  print (step299 xs i)\n");
+    let folder = std::env::temp_dir().join(format!("nozomi-big-calls-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("big.nz"), &source).unwrap();
+    let nozomi =
+        |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_nozomi")).args(args).current_dir(&folder).output().unwrap();
+    let calls = |text: &[u8]| -> Vec<String> {
+        String::from_utf8_lossy(text).lines().filter(|l| l.starts_with("  in ")).map(String::from).collect()
+    };
+    let when_run = calls(&nozomi(&["run", "big.nz", "7"]).stderr);
+
+    for build in [&["build", "big.nz", "-o", "big"][..], &["build", "--debug", "big.nz", "-o", "big"]] {
+        let built = nozomi(build);
+        assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+        let big = |i: &str| Command::new(folder.join("big")).arg(i).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&big("1").stdout), "44852\n");
+        let shown = calls(&big("7").stderr);
+        assert!(shown[0].starts_with("  in `step0`, called at big.nz:3:"), "{shown:?}");
+        assert_eq!(shown, when_run, "{build:?}");
+    }
+
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// `run` and a built program stop at the same index, after the same calls.
 #[test]
 fn an_index_out_of_bounds_stops_at_once() {

@@ -1,7 +1,7 @@
 //! The typed core as Rust source.
 //!
-//! The output is one file: the program, then `runtime.rs` as the module
-//! `nz`. Each piece of output remembers the Nozomi code it came from, so an
+//! The output is one text: the program, then `runtime.rs` as the module
+//! `nz`. `parts.rs` makes several files of a big one. Each piece of output remembers the Nozomi code it came from, so an
 //! ownership error `rustc` finds is reported on the Nozomi line
 //! (`translate_error`).
 
@@ -22,6 +22,7 @@ mod early;
 mod library;
 mod lifetimes;
 mod order;
+mod parts;
 
 use crate::ownership::graph::{indexed, is_early, is_late};
 pub use library::{print_crate, Export};
@@ -55,6 +56,8 @@ pub struct Output {
     pub source: String,
     /// Their names, and where each starts.
     pub files: Vec<(&'static str, usize)>,
+    /// What is in the modules of a big program. Each is a file of its own: see `files()`.
+    parts: Vec<Span>,
     /// Ranges of `source` and the Nozomi code they came from, inner first.
     map: Vec<(Span, Span)>,
     uses_crates: bool,
@@ -64,14 +67,6 @@ pub struct Output {
     pub lent: Vec<(Span, Span)>,
     /// The attributes for Rust derives, in Nozomi.
     pub attributes: Vec<Span>,
-}
-
-impl Output {
-    /// The name and the text of each file.
-    pub fn files(&self) -> impl Iterator<Item = (&'static str, &str)> {
-        let ends = self.files.iter().skip(1).map(|f| f.1).chain([self.source.len()]);
-        self.files.iter().zip(ends).map(|((name, start), end)| (*name, &self.source[*start..end]))
-    }
 }
 
 static NO_CLOSURES: Closures = Closures { kept: BTreeSet::new(), returned: BTreeMap::new(), lending: Vec::new() };
@@ -135,6 +130,9 @@ struct Printer<'a> {
     sees_drops: bool,
     /// See `stored_type`.
     stored_types: RefCell<Vec<(Ty, String)>>,
+    has_parts: bool,
+    /// See `Output::parts`.
+    parts: Vec<Span>,
     /// Where the made code is in its crate.
     root: &'static str,
     /// For a crate that Rust code uses: see `library::Export::Type`.
@@ -156,6 +154,7 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
     w.out.push_str("// Made by `nozomi build`. Changes here are lost.\n#![allow(warnings)]\n");
     let feature_at = w.out.len();
     w.out.push('\n');
+    w.has_parts = parts::has_parts(p.fns.len());
     let uses_simd = w.code().is_some();
 
     if p.main.is_empty() {
@@ -173,6 +172,10 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
 
         for (span, _) in w.map.iter_mut().chain(&mut w.lent) {
             *span = span.start + FEATURE.len()..span.end + FEATURE.len();
+        }
+
+        for part in &mut w.parts {
+            *part = part.start + FEATURE.len()..part.end + FEATURE.len();
         }
 
         for (at, ..) in &mut w.calls {
@@ -265,6 +268,8 @@ impl<'a> Printer<'a> {
             rust_calls: Vec::new(),
             written: p.fns.iter().filter_map(|f| Some((f.name.as_str(), f.written.as_deref()?))).collect(),
             stored_types: RefCell::new(Vec::new()),
+            has_parts: false,
+            parts: Vec::new(),
             root: "crate",
             shown_types: BTreeMap::new(),
             shown_impls: HashSet::new(),
@@ -318,15 +323,22 @@ impl<'a> Printer<'a> {
 
         let mut simd = names_lanes(&self.out).then_some(0..0);
 
+        let mut functions = Vec::new();
+
         for f in p.fns.iter() {
             let start = self.out.len();
             self.function(f);
+            functions.push(start..self.out.len());
             let is_first = simd.as_ref().is_none_or(Span::is_empty);
 
             // Searches in text have a way without Rust's own types.
             if is_first && names_lanes(&self.out[start..]) && self.sources.locate(&f.span).0 != "std/core/string.nz" {
                 simd = Some(self.first_lanes(start).unwrap_or(f.span.clone()));
             }
+        }
+
+        if self.has_parts {
+            self.divide(&functions);
         }
 
         for (i, (t, written)) in self.stored_types.take().into_iter().enumerate() {
@@ -398,6 +410,7 @@ impl<'a> Printer<'a> {
         Output {
             source: self.out,
             files,
+            parts: self.parts,
             map: self.map,
             uses_crates,
             uses_simd,
@@ -416,13 +429,7 @@ impl<'a> Printer<'a> {
     }
     /// What `runtime/calls.rs` needs, at the end of the program.
     fn table_of_calls(&mut self) {
-        let mut starts: Vec<usize> = vec![0];
-        starts.extend(self.out.match_indices('\n').map(|(i, _)| i + 1));
-        // As rustc counts them.
-        let place = |at: usize| {
-            let line = starts.partition_point(|s| *s <= at);
-            (line, at - starts[line - 1] + 1)
-        };
+        let place = self.place_in_files();
         let (mut names, mut files) = (Numbered::default(), Numbered::default());
         let (calls, rust_calls) = (std::mem::take(&mut self.calls), std::mem::take(&mut self.rust_calls));
 
@@ -687,6 +694,8 @@ impl<'a> Printer<'a> {
 
             angled(&params.iter().map(|p| format!("{p}: {bound}")).collect::<Vec<_>>())
         };
+        // Functions in modules use these as well as those beside them.
+        let inline = if self.has_parts { "#[inline] " } else { "" };
         // A type with a destructor is never copied field by field: that would
         // run it twice.
         let mut derives = vec![];
@@ -714,11 +723,11 @@ impl<'a> Printer<'a> {
             };
 
             let bounds = bounded("Clone");
-            put!(self, "impl{bounds} Clone for {name}{args} {{ fn clone(&self) -> Self {{ {body} }} }}\n");
+            put!(self, "impl{bounds} Clone for {name}{args} {{ {inline}fn clone(&self) -> Self {{ {body} }} }}\n");
         }
 
         if let Some(f) = &t.drop {
-            put!(self, "impl{args} Drop for {name}{args} {{ fn drop(&mut self) {{ {f}(self) }} }}\n");
+            put!(self, "impl{args} Drop for {name}{args} {{ {inline}fn drop(&mut self) {{ {f}(self) }} }}\n");
         }
 
         if t.copy {
@@ -735,15 +744,15 @@ impl<'a> Printer<'a> {
             let (partial, whole) = (bounded("PartialEq"), bounded("Eq"));
             put!(
                 self,
-                "impl{partial} PartialEq for {name}{args} {{ fn eq(&self, o: &Self) -> bool {{ {f}({both}) }} }}\n"
+                "impl{partial} PartialEq for {name}{args} {{ {inline}fn eq(&self, o: &Self) -> bool {{ {f}({both}) }} }}\n"
             );
             put!(self, "impl{whole} Eq for {name}{args} {{}}\n");
         }
 
         if let Some(f) = &t.cmp {
             let (partial, whole) = (bounded("PartialOrd"), bounded("Ord"));
-            put!(self, "impl{partial} PartialOrd for {name}{args} {{ fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> {{ Some({f}({both}).cmp(&0)) }} }}\n");
-            put!(self, "impl{whole} Ord for {name}{args} {{ fn cmp(&self, o: &Self) -> std::cmp::Ordering {{ {f}({both}).cmp(&0) }} }}\n");
+            put!(self, "impl{partial} PartialOrd for {name}{args} {{ {inline}fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> {{ Some({f}({both}).cmp(&0)) }} }}\n");
+            put!(self, "impl{whole} Ord for {name}{args} {{ {inline}fn cmp(&self, o: &Self) -> std::cmp::Ordering {{ {f}({both}).cmp(&0) }} }}\n");
         }
 
         for (tr, rust) in [("Eq", "PartialEq"), ("Ord", "PartialOrd"), ("Hash", "Hash")] {
@@ -1084,7 +1093,9 @@ impl{args} nz::Show for {name}{args} {{
     }
 
     fn signature(&mut self, f: &Function, end_of_name: &str, generics: &[String]) {
-        put!(self, "{}fn {}{end_of_name}{}(", if f.is_async { "async " } else { "" }, f.name, angled(generics));
+        let visible = if self.has_parts { "pub(crate) " } else { "" };
+        let is_async = if f.is_async { "async " } else { "" };
+        put!(self, "{visible}{is_async}fn {}{end_of_name}{}(", f.name, angled(generics));
 
         for (i, (n, t)) in f.params.iter().enumerate() {
             put!(self, "mut {n}: {}, ", self.param_type(f, i, t));

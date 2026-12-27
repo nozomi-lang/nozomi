@@ -884,9 +884,9 @@ fn compile(
     std::fs::create_dir_all(work).map_err(|e| tool("cannot make the build folder", e))?;
     let extra = if let Goal::Program(_, options) = goal { options.extra } else { "" };
 
-    for (name, text) in rust.files() {
-        std::fs::write(work.join(name), [text, extra].concat())
-            .map_err(|e| tool("cannot write the generated Rust", e))?;
+    for (i, (name, text)) in rust.files().into_iter().enumerate() {
+        let text = if i == 0 { text + extra } else { text };
+        std::fs::write(work.join(name), &*text).map_err(|e| tool("cannot write the generated Rust", e))?;
     }
 
     let mut found = Vec::new();
@@ -915,8 +915,8 @@ fn compile(
             // backtrace then names the wrong file, and without it the right one.
             rustc.arg("-Cllvm-args=-generate-arange-section=false");
 
-            if !cfg!(target_os = "macos") {
-                // A Mac finds the calls without these, and is faster for it.
+            if !cfg!(target_os = "macos") || rust.is_divided() {
+                // A Mac finds the calls in a single file without these, and is faster for it.
                 rustc.arg("-Cforce-unwind-tables=yes");
             }
 
@@ -961,17 +961,15 @@ fn compile(
         let spans = d.get("spans").map(|s| s.items()).unwrap_or_default();
         let range = |mut s: &crate::json::Json| {
             // What a macro of a crate wrote is where that macro was used.
-            let start = loop {
-                let file = Path::new(s.get("file_name")?.str()?).strip_prefix(work).ok();
+            loop {
+                let file = Path::new(s.get("file_name")?.str()?).strip_prefix(work).ok().and_then(Path::to_str);
+                let at = |key: &str| rust.in_source(file?, s.get(key)?.number()? as usize);
 
-                match rust.files.iter().find(|(name, _)| file.is_some_and(|f| f == Path::new(name))) {
-                    Some((_, start)) => break *start,
+                match at("byte_start").zip(at("byte_end")) {
+                    Some((start, end)) => break Some(start..end),
                     None => s = s.get("expansion")?.get("span")?,
                 }
-            };
-
-            let at = |key: &str| Some(start + s.get(key)?.number()? as usize);
-            Some(at("byte_start")?..at("byte_end")?)
+            }
         };
         let Some(primary) = spans.iter().find(|s| s.get("is_primary").is_some_and(|p| p.is_true())) else {
             let message = d.get("message").and_then(|m| m.str()).unwrap_or("");

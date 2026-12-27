@@ -69,6 +69,37 @@ fn it_finds_wrong_unsafe_code() {
     });
 }
 
+/// The generated Rust of a big program is in several files.
+#[test]
+fn it_finds_wrong_unsafe_code_in_a_big_program() {
+    if !has_miri() {
+        return;
+    }
+
+    let mut source = String::from(
+        "let step0 (n: u32) : u32 =
+  let mut a = n
+  let p = Ptr.from_mut &mut a
+  a += 1
+  unsafe p.write 3
+  a
+
+",
+    );
+
+    for n in 1..300 {
+        source.push_str(&format!("let step{n} (n: u32) : u32 = step{} n + {n}\n\n", n - 1));
+    }
+
+    source.push_str("let main () = print (step299 1)\n");
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("big_and_wrong.nz");
+    std::fs::write(&file, source).unwrap();
+    let (is_good, _, err) = nozomi(&["run", "--check-unsafe", file.to_str().unwrap()]);
+    assert!(!is_good);
+    assert!(err.contains("error[undefined-behaviour]: this pointer isn't valid any more"), "{err}");
+    assert!(err.contains("big_and_wrong.nz:5:10"), "{err}");
+}
+
 /// Loops that Miri needs minutes for, and how to make them shorter.
 const SHORTER: &[(&str, &str, &str)] = &[
     ("find_everywhere", ", 23, 24, 25, 31, 32, 33, 63, 64, 65, 79, 80, 81, 130, 200]", ", 33]"),

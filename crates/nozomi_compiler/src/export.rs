@@ -72,7 +72,8 @@ pub fn to_crate(path: &str, source: &str, out: &Path, work: &Path) -> Result<Mad
     }
 
     let rust = checked_crate(&t, |copied| print(copied).0, work)?;
-    let parts: Vec<&str> = rust.files().map(|f| f.1).collect();
+    let files = rust.files();
+    let parts: Vec<&str> = files.iter().map(|f| &*f.1).collect();
     let manifest = manifest(path, &head, &name, &out, &parts).map_err(BuildError::Tool)?;
     let files =
         vec![("Cargo.toml", manifest), ("src/lib.rs", parts[0].to_string()), ("src/nozomi.rs", parts[1].to_string())];
