@@ -278,6 +278,7 @@ has one in a Cargo workspace, next to a Rust program that uses it.
 | A struct or an enum that the `.nzi` shows | The same, with public fields. `deriving Eq` is `PartialEq` and `Eq`, and so on. All have `Debug` |
 | `struct Counter`, without its fields | A struct with private fields. Rust has the value that Nozomi works with, so `&Counter` and `&mut Counter` copy nothing. It can hold what Rust can't have, such as functions |
 | `impl Display for Problem` | `Display`, with the same text. If a function can fail with it, `std::error::Error` too |
+| `impl Eq for Word`, and `Ord` or `Default` | `PartialEq` and `Eq`, `PartialOrd` and `Ord`, or `Default`, which call yours. A struct that shows its fields is copied for each `==`, and one that hides them isn't |
 | `val LIMIT : u32`, a constant | `pub const LIMIT: u32`, with text as a `&str` and a Vector as a `&[T]`. One that Rust can't have as a constant, such as a Map, is a function: `ages()` for `AGES` |
 | `type Id = distinct u32` | `pub struct Id(pub u32)` |
 | A type from a Rust crate, such as `Rust.orders.Order` | That type, `orders::Order` |

@@ -143,6 +143,8 @@ struct Printer<'a> {
     root: &'static str,
     /// For a crate that Rust code uses: see `library::Export::Type`.
     shown_types: BTreeMap<String, bool>,
+    /// The types with an `impl` in the `.nzi`, and the trait.
+    shown_impls: HashSet<(String, &'static str)>,
 }
 
 /// The type of a struct's field.
@@ -262,6 +264,7 @@ impl<'a> Printer<'a> {
             stored_types: RefCell::new(Vec::new()),
             root: "crate",
             shown_types: BTreeMap::new(),
+            shown_impls: HashSet::new(),
         };
 
         for f in p.fns.iter().filter(|f| f.is_async) {

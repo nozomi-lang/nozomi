@@ -1,0 +1,56 @@
+/// Traits that are written by hand.
+
+struct Task deriving Clone
+  name: String
+  priority: u32
+
+impl Ord for Task
+
+/// Two are the same if they only differ in capitals.
+struct Word deriving Clone
+  text: String
+
+impl Eq for Word
+
+struct Level deriving Copy
+  number: u32
+
+impl Eq for Level
+impl Ord for Level
+
+enum Shape deriving Clone
+  | Round
+  | Corners u32
+  | Named { name: String, corners: u32 }
+
+impl Eq for Shape
+
+struct Options deriving Clone
+  width: u32
+  title: String
+
+impl Default for Options
+
+/// It has all of them inside, and derives its own.
+struct Page deriving Clone, Eq
+  word: Word
+  shapes: Vector<Shape>
+
+struct Book deriving Clone, Default
+  options: Options
+  size: u8
+
+struct Money
+
+impl Eq for Money
+impl Ord for Money
+impl Default for Money
+impl Clone for Money
+impl Drop for Money
+
+struct Settings deriving Clone, Default
+
+val money : u64 -> Money
+val cents_of : &Money -> u64
+val is_rounded : &Money -> bool
+val most : &Settings -> u32

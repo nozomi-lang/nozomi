@@ -54,6 +54,35 @@ impl std::fmt::Debug for {name} {
     }
 }
 ";
+const EQ: &str = "\
+impl std::cmp::PartialEq for {name} {
+    fn eq(&self, other: &Self) -> bool {
+        nozomi::from_rust::{method}({self}, {other})
+    }
+}
+
+impl std::cmp::Eq for {name} {}
+";
+const ORD: &str = "\
+impl std::cmp::PartialOrd for {name} {
+    fn partial_cmp(&self, other: &Self) -> std::option::Option<std::cmp::Ordering> {
+        std::option::Option::Some(std::cmp::Ord::cmp(self, other))
+    }
+}
+
+impl std::cmp::Ord for {name} {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        nozomi::from_rust::{method}({self}, {other}).cmp(&0)
+    }
+}
+";
+const DEFAULT: &str = "\
+impl std::default::Default for {name} {
+    fn default() -> Self {
+        nozomi::from_rust::{method}()
+    }
+}
+";
 const DISPLAY: &str = "\
 impl std::fmt::Display for {name} {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -82,9 +111,14 @@ pub fn print_crate<'a>(
         _ => None,
     });
     let types: Vec<_> = types.collect();
+    let impls = exports.iter().filter_map(|e| match e {
+        Export::Impl { of, tr, .. } => Some((of.clone(), *tr)),
+        _ => None,
+    });
     let mut w = Printer::new(p, sources, copied);
     w.root = "crate::nozomi";
     w.shown_types = types.iter().cloned().collect();
+    w.shown_impls = impls.collect();
     w.names.insert(Ty::Error, "Error".into());
     put!(w, "{head}\n");
     docs.iter().for_each(|line| put!(w, "{}\n", line.replacen("///", "//!", 1)));
@@ -186,7 +220,7 @@ impl Printer<'_> {
         let is_doc = |text: &str| text.starts_with("///");
         self.attributes_of(derives, "", "", is_doc);
         let own = OWN_TRAITS.iter().filter(|tr| !derives.is_hidden || **tr != "Debug");
-        let own = own.filter(|tr| self.has_trait(&t.ty, tr, &mut Vec::new())).map(|tr| tr.to_string());
+        let own = own.filter(|tr| !self.has_impl(n, tr) && self.has_trait(&t.ty, tr, &mut Vec::new())).map(|tr| tr.to_string());
         let all: Vec<String> = own.chain(derives.paths.iter().map(|p| p[2..].to_string())).collect();
 
         if !all.is_empty() {
@@ -352,10 +386,14 @@ impl Printer<'_> {
                 _ => true,
             },
             Ty::Named(..) if seen.contains(t) => true,
-            Ty::Named(..) => {
+            Ty::Named(n, _) => {
                 seen.push(t.clone());
                 let Some(def) = self.types.get(t) else { return false };
                 let derives = |tr: &str| def.deriving.iter().any(|d| d == tr);
+
+                if self.has_impl(n, tr) {
+                    return true;
+                }
 
                 if self.crates.is_hidden(t) {
                     return match tr {
@@ -464,14 +502,26 @@ impl Printer<'_> {
     }
     fn shown_impl(&mut self, of: &str, tr: &str, f: &ListedFn) {
         let (name, method) = (rust_word(crate::link::short_name(of)), method_name(of, tr));
+        let text = match tr {
+            "Eq" => EQ,
+            "Ord" => ORD,
+            "Default" => DEFAULT,
+            _ => DISPLAY,
+        };
         // A small type is given by value.
-        let own = if matches!(f.params[0].1, Ty::Ref(_)) { "self" } else { "*self" };
-        let text = DISPLAY.replace("{name}", &name).replace("{method}", &method).replace("{self}", own);
-        self.out.push_str(&text);
+        let is_small = f.params.first().is_some_and(|p| !matches!(p.1, Ty::Ref(_)));
+        let [own, other] = if is_small { ["*self", "*other"] } else { ["self", "other"] };
+        let text = text.replace("{name}", &name).replace("{method}", &method);
+        self.out.push_str(&text.replace("{self}", own).replace("{other}", other));
 
-        if self.is_error(&Ty::Named(of.into(), vec![])) {
+        if tr == "Display" && self.is_error(&Ty::Named(of.into(), vec![])) {
             put!(self, "\nimpl std::error::Error for {name} {{}}\n");
         }
+    }
+    /// Does the `.nzi` list an `impl` of this trait, by its name in Rust?
+    fn has_impl(&self, of: &str, tr: &str) -> bool {
+        let is_it = |own: &str| own == tr || tr.strip_prefix("Partial") == Some(own);
+        self.shown_impls.iter().any(|(name, own)| name == of && is_it(own))
     }
     /// Is it what a function can fail with?
     fn is_error(&self, t: &Ty) -> bool {

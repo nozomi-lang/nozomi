@@ -164,7 +164,7 @@ enum What {
 }
 
 /// The traits that Rust has too.
-const TRAITS: [&str; 1] = ["Display"];
+const TRAITS: [&str; 6] = ["Display", "Eq", "Ord", "Default", "Clone", "Drop"];
 
 struct Item {
     name: String,
@@ -231,7 +231,11 @@ fn listed_items(file: &str, text: &str) -> Result<(Vec<String>, Vec<Item>), Buil
                     }
                     _ => {
                         let name = format!("impl {} for {}", crate::print::ty(&tr), crate::print::ty(&ty));
-                        refuse(&name, &span, "Rust doesn't have this trait", no_methods);
+                        let why = match type_last_name(&tr).as_deref() {
+                            Some("Iterator") => "Rust can't go over it yet",
+                            _ => "Rust doesn't have this trait",
+                        };
+                        refuse(&name, &span, why, no_methods);
                         continue;
                     }
                 }
@@ -327,6 +331,13 @@ fn with_items(
     let there = |span: &Span| span.start + start..span.end + start;
     let mut listed = Listed { file: interface.file.clone(), ..Listed::default() };
     let is_const = |name: &str| file.items.iter().any(|i| matches!(i, Stmt::Const { name: n, .. } if n == name));
+    let deriving = |name: &str| {
+        file.items.iter().find_map(|i| match i {
+            Stmt::Struct(s) if s.name == name => Some(&s.deriving),
+            Stmt::Enum(e) if e.name == name => Some(&e.deriving),
+            _ => None,
+        })
+    };
     crates.shows_error = !items.iter().any(|item| item.name == "Error");
 
     for item in items {
@@ -349,16 +360,22 @@ fn with_items(
         let name = interface.types.keys().find(|full| short_name(full) == name).cloned().unwrap_or(name);
 
         if let What::Part(ListedAs::Impl(tr)) = item.what {
-            if !items.iter().any(|i| i.name == item.name && is_type(i)) {
-                let (file, short) = (&listed.file, &item.name);
-                let why = format!("`{file}` doesn't show the type `{short}`");
-                let help = format!("write its fields in `{file}`");
-                return Err(vec![refused(&format!("impl {tr} for {short}"), &span, &why, &help)]);
-            }
+            let (file, short) = (&listed.file, &item.name);
+            let of = items.iter().find(|i| i.name == item.name && is_type(i)).map(|i| i.what);
 
-            exports.push(Export::Impl { of: name.clone(), tr, number });
-            listed.parts.push((name, ListedAs::Impl(tr), span));
-            continue;
+            let (why, help) = match (of, tr) {
+                (None, _) => (format!("`{file}` doesn't show the type `{short}`"), "write its fields in"),
+                // The value in it is Nozomi's own, which does both.
+                (Some(What::Hidden), "Clone" | "Drop") => continue,
+                (_, "Clone") => ("Rust copies the fields that it sees itself".into(), "leave out its fields in"),
+                (_, "Drop") => ("Rust would take the value apart".into(), "leave out its fields in"),
+                _ => {
+                    exports.push(Export::Impl { of: name.clone(), tr, number });
+                    listed.parts.push((name, ListedAs::Impl(tr), span));
+                    continue;
+                }
+            };
+            return Err(vec![refused(&format!("impl {tr} for {short}"), &span, &why, &format!("{help} `{file}`"))]);
         }
 
         let paths = crates.derives.remove(&name).map_or(Vec::new(), |d| d.paths);
@@ -377,7 +394,19 @@ fn with_items(
 
         crates.derives.insert(name.clone(), Derives { paths, attributes, span: span.clone(), is_hidden });
         exports.push(Export::Type { name: name.clone(), is_distinct: item.what == What::Distinct });
-        listed.types.push((name, span));
+        listed.types.push((name.clone(), span.clone()));
+
+        // What Nozomi has without an `impl` in the `.nzi`, and Rust can't derive.
+        let is_listed = |tr| items.iter().any(|i| i.name == item.name && i.what == What::Part(ListedAs::Impl(tr)));
+        let derives = |tr: &str| deriving(&name).is_some_and(|all| all.iter().any(|d| d == tr));
+        let is_ordered = is_listed("Ord") || derives("Ord");
+        let needs_eq = is_ordered && !is_listed("Eq") && !derives("Eq");
+        let needs_default = is_hidden && derives("Default");
+
+        for tr in [("Eq", needs_eq), ("Default", needs_default)].into_iter().filter(|t| t.1).map(|t| t.0) {
+            exports.push(Export::Impl { of: name.clone(), tr, number: listed.parts.len() });
+            listed.parts.push((name.clone(), ListedAs::Impl(tr), span.clone()));
+        }
     }
 
     Ok(listed)

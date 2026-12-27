@@ -74,7 +74,7 @@ fn small(name: &str, interface: &str, code: &str) -> PathBuf {
 #[test]
 fn a_cargo_project_uses_it() {
     let folder = copy("tests/crate-for-rust", "project");
-    ["pricing", "greeting", "network", "system", "tables", "problems", "constants", "hidden"]
+    ["pricing", "greeting", "network", "system", "tables", "problems", "constants", "hidden", "traits"]
         .iter()
         .for_each(|name| make(&folder, name));
     let app = folder.join("app");
@@ -280,6 +280,18 @@ const REFUSED: &[(&str, &str, &str, &str)] = &[
         "struct P\n  x: u32\n\nimpl Display for P\n  let fmt &self = \"#{self.x}\"\n\nlet f x = x",
         "a.nzi:2:1",
         "`impl Display for P` can't be in a crate for Rust: `a.nzi` doesn't show the type `P`",
+    ),
+    (
+        "struct P\n  x: u32\n\nimpl Clone for P",
+        "impl Clone for P\n  let clone &self = P { x: self.x + 1 }",
+        "a.nzi:4:1",
+        "`impl Clone for P` can't be in a crate for Rust: Rust copies the fields that it sees itself",
+    ),
+    (
+        "struct P\n\nimpl Iterator for P\n  type Item = u32",
+        "struct P\n  x: u32\n\nimpl Iterator for P\n  type Item = u32\n  let next &mut self = Some self.x",
+        "a.nzi:3:1",
+        "`impl Iterator for P` can't be in a crate for Rust: Rust can't go over it yet",
     ),
     (
         "val load : String -> async String",

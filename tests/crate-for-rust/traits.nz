@@ -1,0 +1,54 @@
+struct Money
+  cents: u64
+  is_rounded: bool
+
+struct Settings deriving Clone, Default
+  names: Vector<String>
+  most: u32
+
+/// The most urgent one comes first.
+impl Ord for Task
+  let cmp &self other = other.priority.cmp self.priority
+
+impl Eq for Word
+  let eq &self other = self.text.lower == other.text.lower
+
+impl Eq for Level
+  let eq &self other = self.number / 10 == other.number / 10
+
+impl Ord for Level
+  let cmp &self other = (self.number / 10).cmp (other.number / 10)
+
+impl Eq for Shape
+  let eq &self other = self.corners == other.corners
+
+impl Shape
+  let corners &self =
+    match self with
+      | Round -> 0
+      | Corners n -> n
+      | Named { name: _, corners } -> corners
+
+impl Default for Options
+  let default () = Options { width: 80, title: "untitled" }
+
+impl Eq for Money
+  let eq &self other = self.cents == other.cents
+
+impl Ord for Money
+  let cmp &self other = self.cents.cmp other.cents
+
+impl Default for Money
+  let default () = Money { cents: 100, is_rounded: true }
+
+impl Clone for Money
+  let clone &self = Money { cents: self.cents, is_rounded: true }
+
+impl Drop for Money
+  let drop &mut self =
+    self.cents = 0
+
+let money cents = Money { cents, is_rounded: false }
+let cents_of (money: &Money) = money.cents
+let is_rounded (money: &Money) = money.is_rounded
+let most (settings: &Settings) = settings.most
