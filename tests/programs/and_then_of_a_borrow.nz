@@ -1,0 +1,29 @@
+// `and_then` hands on what is inside, also when that is a borrow.
+let first_byte (text: &String) = text.bytes.first
+
+let shout (word: &String) : Result<String, String> =
+  if word.is_empty then Err "no word" else Ok word.upper
+
+let hand_on<T, U> (given: T?) (then_do: T -> U?) : U? =
+  match move given with
+    | Some value -> then_do value
+    | None -> None
+
+let main () =
+  let words = ["one", "two"]
+  let none: Vector<String> = []
+
+  print "#{words.first |> .and_then (fun word -> word.bytes.first):?}"
+  print "#{words.first |> .and_then first_byte:?}"
+  print "#{none.first |> .and_then (fun word -> word.bytes.first):?}"
+
+  let last = words.last
+  let longer = last.and_then (fun word -> if word.len > 2 then Some "#{word}!" else None)
+  print "#{longer:?}"
+
+  let found = words.first |> .ok_or "nothing" |> .and_then (fun word -> Ok word.len)
+  print "#{found:?}"
+  print "#{hand_on words.first (fun word -> Some word.len):?}"
+  let four: i32? = Some 4
+  print "#{hand_on four (fun n -> Some (n + 1)):?}"
+  print "#{shout words[1]:?}"

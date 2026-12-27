@@ -343,6 +343,8 @@ impl<'a> Lowerer<'a> {
                 for (p, found) in given.iter_mut().zip(taken) {
                     if matches!(p, Ty::Ref(_)) && without_borrows(p) == without_borrows(&found) {
                         *p = found.strip().clone().by_ref();
+                    } else if *p == without_borrows(&found) {
+                        *p = found;
                     }
                 }
             }
