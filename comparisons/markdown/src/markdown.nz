@@ -4,10 +4,10 @@ use Crate.Blocks
 use Crate.Page
 
 let to_html (text: &String) : String =
-  let text = clean text
-  // As in CommonMark's own program.
-  Page.write (Blocks.read text) (text.len.max 100_000)
+  return write text if !(text.contains "\r" || text.contains "\0")
+  // Each line ends with `\n`, and the character 0 isn't allowed.
+  write (text.replace "\r\n" "\n" |> .replace "\r" "\n" |> .replace "\0" "\u{fffd}")
 
-/// The text with `\n` at the end of each line, and without the character 0.
-let clean (text: &String) : String =
-  text.replace "\r\n" "\n" |> .replace "\r" "\n" |> .replace "\0" "\u{fffd}"
+/// Links can add as much text as there is, and at least so much. CommonMark's own program has
+/// the same limit.
+let write (text: &String) : String = Page.write (Blocks.read text) (text.len.max 100_000)
