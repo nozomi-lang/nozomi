@@ -58,22 +58,19 @@ impl Writer
 
         self.json.push '}'
 
+  /// Copies the parts between the characters that need an escape.
   let string &mut self (text: &String) =
     self.json.push '"'
-    if is_plain text then self.json.push_str text else self.parts text
-    self.json.push '"'
-
-  /// Copies the parts between the characters that need an escape.
-  let parts &mut self (text: &String) =
     let mut start = 0
 
-    for (at, byte) in text.bytes.enumerate
-      if needs_escape byte then
-        if start < at then self.json.push_str (text.get (start..at)).unwrap
-        self.escape (char.from byte)
-        start = at + 1
+    while true
+      let end = skip_plain text.bytes start
+      self.json.push_str (text.get (start..end)).unwrap
+      break if end == text.len
+      self.escape (char.from text.bytes[end])
+      start = end + 1
 
-    self.json.push_str (text.get (start..text.len)).unwrap
+    self.json.push '"'
 
   let escape &mut self (c: char) =
     match c with
@@ -86,42 +83,15 @@ impl Writer
       | '\u{c}' -> self.json.push_str "\\f"
       | _ -> self.json.push_str "\\u#{u32.from c:04x}"
 
-  /// If up to 15 digits give this number, no others that few do, so they are the
-  /// shortest way to write it. Up to 22 zeros, a power of ten is exact.
+  /// The shortest text that is read as the same number. A whole number has no `.0`.
   let number &mut self (n: f64) =
-    let size = n.abs
-    let mut power = 1.0
-
-    for decimals in 0..=22
-      let digits = (size * power).round
-      break if !(digits < 1e15)
-
-      if (digits / power).ieee_eq size then
-        if n.total_cmp 0.0 < 0 then self.json.push '-'
-        return self.digits (u64.truncate_from digits) decimals
-
-      power *= 10.0
-
-    let text = "#{n}"
-    self.json.push_str ((text.strip_suffix ".0").unwrap_or text)
-
-  /// Writes a whole number, with a point before the last `decimals` digits.
-  let digits &mut self (n: u64) (decimals: usize) : () =
-    if decimals > 0 then
-      self.digits (n / 10) (decimals - 1)
-      if decimals == 1 then self.json.push '.'
-    else if n >= 10 then
-      self.digits (n / 10) 0
-
-    self.json.push (char.from (48 + u8.truncate_from (n % 10)))
-
-let needs_escape (byte: u8) = byte < 32 || byte == 34 || byte == 92
-
-/// Looks at all bytes, without an early end, so that the processor can take many
-/// at a time.
-let is_plain (text: &String) =
-  let found: u8 = text.bytes.fold 0 (fun found byte -> found || u8.from (needs_escape byte))
-  found == 0
+    if !(n.round.ieee_eq n) then
+      self.json.push_str "#{n}"
+    else if n.abs < 1e15 && n.total_cmp (-0.0) != 0 then
+      self.json.push_str "#{i64.truncate_from n}"
+    else
+      let text = "#{n}"
+      self.json.push_str ((text.strip_suffix ".0").unwrap_or text)
 
 /// The JSON and how far it was read.
 struct Reader

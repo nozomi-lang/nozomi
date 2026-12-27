@@ -420,6 +420,17 @@ let skip_plain (bytes: &Vector<u8>) (start: usize) : usize =
 
     at += 16
 
+  // For 8 to 15 bytes. The last 8 may overlap the first 8.
+  while at + 8 <= bytes.len
+    let part = u8x8.load bytes at
+    let special = part.equal (u8x8.all 34) || part.equal (u8x8.all 92) || part.less (u8x8.all 32)
+
+    for i in special.places
+      return at + i
+
+    return bytes.len if at + 8 == bytes.len
+    at = bytes.len - 8
+
   while at < bytes.len && bytes[at] >= 32 && bytes[at] != 34 && bytes[at] != 92
     at += 1
 

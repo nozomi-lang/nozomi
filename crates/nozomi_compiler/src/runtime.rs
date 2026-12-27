@@ -258,7 +258,9 @@ macro_rules! float_numbers { ($($t:ident)*) => { $(
         fn to_int<T: Int>(self) -> Option<T> { self.truncate() }
         fn truncate<T: Int>(self) -> Option<T> {
             let n = self.trunc() as f64;
-            if n >= 0.0 && n < u128::MAX as f64 { T::narrow_unsigned(n as u128) }
+            // Up to 2^63, which is much faster than with 128 bits.
+            if n.abs() < 9223372036854775808.0 { T::narrow(i128::from(n as i64)) }
+            else if n >= 0.0 && n < u128::MAX as f64 { T::narrow_unsigned(n as u128) }
             else if n < 0.0 && n >= i128::MIN as f64 { T::narrow(n as i128) }
             else { None }
         }
