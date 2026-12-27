@@ -13,7 +13,7 @@ let main () =
   s.push_str "at"
   print s
   let mut xs: Vector<u32> = [3, 1, 2, 2]
-  print "#{xs.len} #{xs.is_empty} #{xs.first:?} #{xs.last:?} #{xs.get 9:?} #{xs[1..3]:?} #{xs.contains (&3)}"
+  print "#{xs.len} #{xs.is_empty} #{xs.first:?} #{xs.last:?} #{xs.get 9:?} #{xs[1..3]:?} #{xs.contains 3}"
   xs.push 9
   _ = xs.pop
   xs.insert 0 7

@@ -30,7 +30,7 @@ let main () =
   let words = ["one", "two"]
   print "#{wrap &word:?} #{pair &word &other:?} #{same &word} #{shown &word}"
   print (larger &word &other)
-  print "#{&word |> wrap:?} #{wrap (first &words):?}"
+  print "#{&word |> wrap:?} #{wrap (first words):?}"
   print "#{apply &word (fun w -> w.len)}"
   let h = Held.of &word
   print h.item

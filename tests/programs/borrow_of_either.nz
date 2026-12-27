@@ -42,7 +42,7 @@ let main () =
     print (with_if xs other)
     print (with_else xs other)
     print (from_result xs other)
-    print "#{(in_tuple xs &other).0}"
+    print "#{(in_tuple xs other).0}"
     print (of_any xs other)
     print (longest xs other)
 

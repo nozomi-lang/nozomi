@@ -53,5 +53,10 @@ pub(crate) fn settle(found: Found, file: &File, sources: &Sources) -> Vec<CheckE
     warnings.sort_by_key(|w| (w.span.start, w.span.end));
     // A generic function is lowered once for each type.
     warnings.dedup_by(|a, b| a.span == b.span && a.code == b.code);
+
+    for w in &mut warnings {
+        w.fix = w.fix.take().map(|f| f.keep_parens(|span| sources.text(span).to_string()));
+    }
+
     warnings
 }

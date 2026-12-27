@@ -22,7 +22,7 @@ let give (f: &String -> Held) : usize =
 let main () =
   let words = ["a", "bcd"]
   print "#{make fun () -> [Held { word: &words[0] }]:?}"
-  print "#{pairs &words (fun x y -> if x.len > y.len then hold x else hold y):?}"
+  print "#{pairs words (fun x y -> if x.len > y.len then hold x else hold y):?}"
   print (give (fun word -> hold word))
   print (give hold)
 

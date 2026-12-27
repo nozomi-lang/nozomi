@@ -119,6 +119,13 @@ impl<'a> Lowerer<'a> {
             Arg::Core(x) => self.own_as(x.clone(), want),
         }
     }
+
+    /// The same, for a method that only borrows it.
+    pub(super) fn lent_arg(&mut self, a: &Arg<'a>, want: &Ty) -> Expr {
+        self.check_borrow(a);
+        self.arg_as(a, want)
+    }
+
     /// The `c` in `text.contains c` as a text, for as long as the call takes. The checker
     /// lets a character through only for such a method.
     fn char_as_text(&mut self, a: &Arg<'a>) -> Option<Expr> {
@@ -302,6 +309,7 @@ impl<'a> Lowerer<'a> {
                             _ => "log",
                         };
 
+                        self.check_borrow(&args[0].1);
                         let x = self.arg(&args[0].1, None);
                         let x = self.displayed(x);
                         ex(Kind::Std(name, vec![x]), Ty::Unit, span)
@@ -600,8 +608,15 @@ impl<'a> Lowerer<'a> {
             });
         }
 
-        for (g, p) in given.iter().zip(&def.params) {
+        for (i, (g, p)) in given.iter().zip(&def.params).enumerate() {
             let t = tys.next().unwrap();
+
+            if let (Some(a), false) = (g, can_hold(i)) {
+                if matches!(t, Ty::Ref(_)) || self.is_copy(&t) {
+                    self.check_borrow(a);
+                }
+            }
+
             out.push(match g {
                 Some(a) if matches!(t, Ty::RefMut(_)) => {
                     let x = self.arg(a, None);
@@ -771,7 +786,7 @@ impl<'a> Lowerer<'a> {
                 std(Kind::Std(call, given.into_iter().map(as_needed).collect()))
             }
             ("Io", "write_bytes") => {
-                let bytes = self.arg_as(&args[0].1, &Ty::Vector(bx(Ty::Int("u8"))).by_ref());
+                let bytes = self.lent_arg(&args[0].1, &Ty::Vector(bx(Ty::Int("u8"))).by_ref());
                 std(Kind::Std("io.write_bytes", vec![bytes]))
             }
             ("String", "with_capacity") => {

@@ -22,7 +22,7 @@ let main () =
   print "#{page.count} #{page.name:?} #{page.loud:?}"
   print "#{page.long:?} #{page.title:?}"
   let names = [Some "one", None]
-  print "#{find &names:?}"
+  print "#{find names:?}"
   for name in &names
     print "#{name.map fun n -> n.len:?}"
   let own = Some "own"

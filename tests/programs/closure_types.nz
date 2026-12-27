@@ -10,7 +10,7 @@ let main () =
   print "#{n}"
   let sums = xs.map (fun x -> x * x)
   print "#{sums:?}"
-  print "#{largest (&[1.0, 3.0, 2.0])}"
+  print "#{largest [1.0, 3.0, 2.0]}"
   let all = xs |> .map (fun x -> x + x)
   print "#{all:?}"
   print "#{xs.fold (f32x4.all 1.0) (*):?}"

@@ -1,0 +1,8 @@
+borrows.nz:19:17: warning[needless-borrow]: a call borrows this by itself
+borrows.nz:19:23: warning[needless-borrow]: a call borrows this by itself
+borrows.nz:20:19: warning[needless-borrow]: a call borrows this by itself
+borrows.nz:20:34: warning[needless-borrow]: a call borrows this by itself
+borrows.nz:20:54: warning[needless-borrow]: a call borrows this by itself
+borrows.nz:21:27: warning[needless-borrow]: a call borrows this by itself
+borrows.nz:21:50: warning[needless-borrow]: a call borrows this by itself
+borrows.nz:22:9: warning[needless-borrow]: a call borrows this by itself

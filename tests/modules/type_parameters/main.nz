@@ -1,0 +1,20 @@
+/// What a function of another file does with `&x` is only in that file, so
+/// `nozomi fmt` leaves the `&` as it is written.
+mod Tools
+use Crate.Tools.wrap
+
+/// The same name as in `Tools`, but this one borrows.
+let show (text: &String) = print text
+
+#[expect(needless-borrow)]
+let main () =
+  let word = "abc"
+  let other = "abd"
+  let wrapped = wrap &word
+  let both = Tools.pair &word &other
+  let mut bag = Tools.Bag.of &word
+  bag.add &other
+  Tools.show &word
+  show word
+  print "#{wrapped:?} #{both:?} #{bag.items:?}"
+  print "#{word} #{other}"

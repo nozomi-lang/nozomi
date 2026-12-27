@@ -1226,7 +1226,8 @@ fn a_borrow_in_a_variant_stays() {
         assert_eq!(format(source), source);
     }
 
-    assert_eq!(format("let f x = Some (g &x)\n"), "let f x = Some (g x)\n");
+    let other = "let g (n: &String) = n.len\n\nlet f x = Some (g &x)\n";
+    assert_eq!(format(other), other.replace("g &x", "g x"));
 }
 
 /// A borrow inside a value is written: the value holds it.
@@ -1246,51 +1247,76 @@ fn a_borrow_in_a_value_stays() {
 
     let other = "let show<T: Display> (x: &T) = print x\n\nlet f x = show &x\n";
     assert_eq!(format(other), other.replace("show &x", "show x"));
-    let other = "impl Held<T>\n  let add &self (n: u32) = n\n\nlet f x = x.add &x\n";
-    assert_eq!(format(other), other.replace("add &x", "add x"));
 }
 
-/// A read-only borrow is not written at the call: a written `&`
-/// on an argument is removed, `&mut` is always written, and a `&` that
-/// is not an argument keeps its spelling.
+/// The formatter sees one file and no types, so an `&` for anything else stays: without it
+/// the value could be moved.
+#[test]
+fn a_borrow_for_an_unknown_parameter_stays() {
+    for source in [
+        "let f x = other &x\n",
+        "let f x = Tools.other &x\n",
+        "let f x = x.add &x\n",
+        "impl Held\n  let add &self (n: &u32) = n\n\nlet f x = x.add &x\n",
+        // It takes a value, so this is an error that the formatter doesn't hide.
+        "let take (s: String) = s\n\nlet f x = take &x\n",
+        "let take (n: &u32) (s: String) = s\n\nlet f x = x |> take &x\n",
+        "let take (s: String) ~by = s\n\nlet f x = take ~by:x &x\n",
+        // `show` is a parameter or a variable here, and not the function.
+        "let show (n: &u32) = n\n\nlet f show x = show &x\n",
+        "let show (n: &u32) = n\n\nlet f x =\n  let show = Tools.show\n  show &x\n",
+        "let show (n: &u32) = n\n\nlet f x =\n  let show (n: u32) = n\n  show &x\n",
+    ] {
+        assert_eq!(format(source), source);
+    }
+
+    for source in [
+        "let show (n: &u32) (m: u32) = n\n\nlet f x = show &x x\n",
+        "let show n = n.len\n\nlet f x = show &x\n",
+        "let show (n: u32) (m: &u32) = n\n\nlet f x = x |> show &x\n",
+        "let show<T: Display> (s: &T) ~by = s\n\nlet f x = show ~by:x &x\n",
+    ] {
+        let without = source.replace("show &x", "show x").replace("~by:x &x", "~by:x x");
+        assert_eq!(format(source), without);
+        assert_eq!(format(&without), without);
+    }
+}
+
+/// A read-only borrow is not written at the call of a function of this file:
+/// a written `&` on an argument is removed, `&mut` is always written, and a
+/// `&` that is not an argument keeps its spelling.
 #[test]
 fn read_only_argument_borrows_are_removed() {
-    // The plain case: the call borrows without writing `&`.
-    let bad = "report &order carrier\n";
-    let canonical = "report order carrier\n";
-    assert_eq!(format(bad), canonical);
-    assert_eq!(format(canonical), canonical); // stable
+    let becomes = |bad: &str, canonical: &str| {
+        let own = "let f a b = a\nlet report a b = a\nlet serve (a: &Order) = a\n\n";
+        assert_eq!(format(&format!("{own}{bad}")), format!("{own}{canonical}"));
+        assert_eq!(format(&format!("{own}{canonical}")), format!("{own}{canonical}"));
+    };
 
-    // The spaced spelling: the gap is consumed, never a double space.
-    let spaced = "report & order carrier\n";
-    assert_eq!(format(spaced), canonical);
+    becomes("report &order carrier\n", "report order carrier\n");
+    // The gap is consumed, never a double space.
+    becomes("report & order carrier\n", "report order carrier\n");
 
     // `&mut` is always written — at the call and in any position.
-    let mut_call = "apply_discount &mut order 10\n";
-    assert_eq!(format(mut_call), mut_call);
-    let mut_paren = "apply_discount(&mut order, 10)\n";
-    assert_eq!(format(mut_paren), "apply_discount &mut order 10\n");
+    becomes("report &mut order 10\n", "report &mut order 10\n");
+    becomes("report(&mut order, 10)\n", "report &mut order 10\n");
 
     // A parenthesised call: call_spacing juxtaposes first, then the `&`
     // goes.
-    let paren = "f(&x, y)\n";
-    assert_eq!(format(paren), "f x y\n");
-    assert_eq!(format("f x y\n"), "f x y\n");
-
-    // A method keeps its parentheses and loses its `&`.
-    let method = "carrier.label_for(&order)\n";
-    assert_eq!(format(method), "carrier.label_for order\n");
-    assert_eq!(format("carrier.label_for order\n"), "carrier.label_for order\n");
+    becomes("f(&x, y)\n", "f x y\n");
+    becomes("f(a, &b)\n", "f a b\n");
 
     // A parenthesised argument: the `&` goes, then the parentheses
     // around the atom go — `serve order`.
-    let paren_arg = "serve (&order)\n";
-    assert_eq!(format(paren_arg), "serve order\n");
-    assert_eq!(format("serve order\n"), "serve order\n");
+    becomes("serve (&order)\n", "serve order\n");
 
-    // A `&` nested in an argument expression is still at the call.
-    let nested = "f(a, &b)\n";
-    assert_eq!(format(nested), "f a b\n");
+    // A comment in the gap between `&` and the operand keeps its bytes
+    // (the rewrite would eat it); only the `&` token goes. The gap holds
+    // a line break too, which also keeps its bytes.
+    becomes("serve & // why\n  order\n", "serve  // why\n  order\n");
+
+    // A method keeps its `&`: only the types say whose method it is.
+    becomes("carrier.label_for(&order)\n", "carrier.label_for &order\n");
 
     // Kept: a `&` that is not an argument — a binding's value, a
     // `&self` receiver and a `for` collection — keeps its spelling.
@@ -1300,13 +1326,6 @@ fn read_only_argument_borrows_are_removed() {
     assert_eq!(format(receiver), receiver);
     let for_place = "for mut item in orders\n  log item\n";
     assert_eq!(format(for_place), for_place);
-
-    // A comment in the gap between `&` and the operand keeps its bytes
-    // (the rewrite would eat it); only the `&` token goes. The gap holds
-    // a line break too, which also keeps its bytes.
-    let comment = "report & // why\n  order\n";
-    assert_eq!(format(comment), "report  // why\n  order\n");
-    assert_eq!(format("report  // why\n  order\n"), "report  // why\n  order\n");
 
     // A `match` scrutinee inside an argument loses its `&` the same way
     // as the bare `match &x` case (match_borrow_removal owns that one);
@@ -1687,8 +1706,9 @@ fn a_needless_last_ok_goes() {
 fn a_dyn_keeps_its_borrow() {
     let source = "show (dyn &rect)\nlet shapes = [dyn &square, dyn &mut rect]\nshow (dyn &cart.items) (area rect)\n";
     assert_eq!(format(source), source);
-    let bad = "show(dyn &rect)\nshow (dyn &cart.items) (area &rect)\n";
-    assert_eq!(format(bad), "show (dyn &rect)\nshow (dyn &cart.items) (area rect)\n");
+    let own = "let area (r: &Rect) = r.w\nlet show (a: &dyn Shape) = a\n\n";
+    let bad = format!("{own}show(dyn &rect)\nshow (dyn &cart.items) (area &rect)\n");
+    assert_eq!(format(&bad), format!("{own}show (dyn &rect)\nshow (dyn &cart.items) (area rect)\n"));
 }
 
 /// A text over several lines moves with its block, and keeps what it says.

@@ -28,7 +28,7 @@ let make () : Team = Team { names: ["x", "y"], points: [1, 2] }
 let words () = Set.from ["c", "a", "b", "a"]
 
 let main () =
-  print "#{count &(Shape.Line [1, 2])} #{count &Shape.Dot}"
+  print "#{count (Shape.Line [1, 2])} #{count Shape.Dot}"
   for word in words
     print word
   let mut set = words

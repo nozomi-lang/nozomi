@@ -17,7 +17,7 @@ let halves (words: Vector<String>) : Vector<Vector<String>> = words.chunks (word
 let main () =
   let grid = Grid { cells: [1, 2, 3, 4, 5, 6, 7], width: 3 }
   let rows = grid.rows
-  print "#{rows:?} #{sums &rows:?} #{rows[1][0]} #{rows == [[1, 2, 3], [4, 5, 6], [7]]}"
+  print "#{rows:?} #{sums rows:?} #{rows[1][0]} #{rows == [[1, 2, 3], [4, 5, 6], [7]]}"
   print "#{grid.cells.windows 3 |> .map .sum:?} #{grid.cells.windows 7 |> .len} #{grid.cells.windows 8 |> .len}"
 
   for pair in grid.cells.windows 2

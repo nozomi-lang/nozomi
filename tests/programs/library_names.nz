@@ -24,7 +24,7 @@ let main () =
   let mut areas = []
   for top in 0..3
     insert &mut areas top
-  print "#{best &areas:?}"
+  print "#{best areas:?}"
   let mut stack = Stack { items: [3, 1, 2] }
   print "#{stack.top 2:?} #{stack.top 9:?} #{stack.sorted:?}"
   stack.truncate 1

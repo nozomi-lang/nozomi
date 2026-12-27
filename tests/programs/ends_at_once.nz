@@ -57,7 +57,7 @@ let main () =
   clear_all (&mut texts) 2
   print "#{texts:?}"
   let xs: Vector<u32> = [3, 8, 5]
-  print "#{largest xs &xs[0] 3} #{largest xs &xs[2] 0}"
+  print "#{largest xs xs[0] 3} #{largest xs xs[2] 0}"
   let mut all = []
   times "ho" 3 (&mut all)
   print "#{all:?}"

@@ -37,4 +37,16 @@ impl<'a> Lowerer<'a> {
         w.fix = Fix::replace(Applies::Machine, value.span.end..span.end, "");
         self.warnings.push(w);
     }
+
+    /// `f &x`, where the function borrows `x` without the `&` too.
+    pub(super) fn check_borrow(&mut self, a: &Arg<'a>) {
+        let Arg::Ast(e) = a else { return };
+        let ExprKind::Ref { mutable: false, expr } = &e.kind else { return };
+        let sign = e.span.start..expr.span.start;
+
+        let mut w = CheckError::new("needless-borrow", &sign, "a call borrows this by itself");
+        w.help = Some("leave out the `&`".into());
+        w.fix = Fix::replace(Applies::Machine, sign, "");
+        self.warnings.push(w);
+    }
 }

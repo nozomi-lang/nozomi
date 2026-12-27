@@ -17,7 +17,7 @@ let main () =
       | [names, ..] -> names.clone
       | [] -> "#{count}"
   names.push "c"
-  print "#{first &names} #{add_all names.clone}"
+  print "#{first names} #{add_all names.clone}"
   let is_long = move fun names -> names > 2
   names.push "d"
   print "#{is_long names.len} #{names:?}"

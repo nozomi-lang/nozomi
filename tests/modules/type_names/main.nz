@@ -41,7 +41,7 @@ let main () =
   print "#{ada} #{ada:?} #{ada == bob} #{ada < bob} #{ada.value + 1}"
   let mut names: Lookup = Lookup.new
   names[ada] = "Ada"
-  print "#{names.get (&ada):?} #{names.get (&bob):?}"
+  print "#{names.get ada:?} #{names.get bob:?}"
   let row: Row<u8> = [Some 1, None, Some 3]
   print (count_some row)
   let spot = Spot { x: 3, y: 4 }

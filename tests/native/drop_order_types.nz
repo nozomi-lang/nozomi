@@ -46,7 +46,7 @@ let main () =
     for b in &trees
       print "#{label a} < #{label b}: #{a < b}"
   let node = Tree.Node (.Leaf (make "left")) (make "own") .Empty
-  print "#{label &node} #{node:?}"
+  print "#{label node} #{node:?}"
   match move node with
     | .Node left own _ ->
       print "took #{own.name}"

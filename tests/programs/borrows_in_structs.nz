@@ -24,11 +24,11 @@ let main () =
   let twice = xs.flat_map (fun x -> [x, x])
   print twice.len
   let counts = xs.tally
-  print "#{counts.get &(Held { word: &words[0] }):?} #{counts.len}"
+  print "#{counts.get (Held { word: &words[0] }):?} #{counts.len}"
   print "#{xs.map (fun x -> x.word) |> .tally |> .len}"
 
   let found = index words
-  print "#{found.all.get &words[0]:?}"
+  print "#{found.all.get words[0]:?}"
 
   let numbers: Vector<u32> = [1, 2, 3]
   let some = Some &numbers[1..]

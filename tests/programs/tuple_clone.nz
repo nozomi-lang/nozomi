@@ -7,4 +7,4 @@ let main () =
   let mut copy = nested[0].clone
   copy.1.0.push 2
   pairs[0].1 = "z"
-  print "#{first &pairs:?} #{both:?} #{nested:?} #{copy:?}"
+  print "#{first pairs:?} #{both:?} #{nested:?} #{copy:?}"

@@ -58,7 +58,7 @@ impl<'a> Lowerer<'a> {
         }
 
         if name == "cmp" {
-            let other = self.arg_as(&a(0), &base.clone().by_ref());
+            let other = self.lent_arg(&a(0), &base.clone().by_ref());
             return std("cmp", vec![self.borrow(recv), other], ty);
         }
 
@@ -90,7 +90,7 @@ impl<'a> Lowerer<'a> {
                         _ => Ty::Str.by_ref(),
                     };
 
-                    xs.push(self.arg_as(&a(i), &t));
+                    xs.push(if m == 'r' { self.lent_arg(&a(i), &t) } else { self.arg_as(&a(i), &t) });
                 }
 
                 match name {
@@ -163,11 +163,11 @@ impl<'a> Lowerer<'a> {
                     }
                     "get" => {
                         let t = seen(self, &v);
-                        let (r, key) = (self.borrow(recv), self.arg_as(&a(0), &k.by_ref()));
+                        let (r, key) = (self.borrow(recv), self.lent_arg(&a(0), &k.by_ref()));
                         self.core_map("get", vec![r, key], option(t), span)
                     }
                     "get_mut" => {
-                        let (r, key) = (self.borrow_mut(recv), self.arg_as(&a(0), &k.by_ref()));
+                        let (r, key) = (self.borrow_mut(recv), self.lent_arg(&a(0), &k.by_ref()));
                         self.core_map("get_mut", vec![r, key], option(Ty::RefMut(bx(v))), span)
                     }
                     "entry_from" => {
@@ -176,11 +176,11 @@ impl<'a> Lowerer<'a> {
                         self.core_map("entry_from", vec![r, start], option(found), span)
                     }
                     "contains_key" => {
-                        let (r, key) = (self.borrow(recv), self.arg_as(&a(0), &k.by_ref()));
+                        let (r, key) = (self.borrow(recv), self.lent_arg(&a(0), &k.by_ref()));
                         self.core_map("contains_key", vec![r, key], ty, span)
                     }
                     "remove" => {
-                        let (r, key) = (self.borrow_mut(recv), self.arg_as(&a(0), &k.by_ref()));
+                        let (r, key) = (self.borrow_mut(recv), self.lent_arg(&a(0), &k.by_ref()));
                         self.core_map("remove", vec![r, key], option(v), span)
                     }
                     "insert" => {
@@ -315,7 +315,7 @@ impl<'a> Lowerer<'a> {
                     }
                     "expect" => {
                         let r = self.own_as(recv, &base);
-                        let m = self.arg_as(&a(0), &Ty::Str.by_ref());
+                        let m = self.lent_arg(&a(0), &Ty::Str.by_ref());
                         std(if is_option { "option.expect" } else { "result.expect" }, vec![r, m], t)
                     }
                     "unwrap_or" => {
@@ -403,7 +403,7 @@ impl<'a> Lowerer<'a> {
             }
             "contains" if range || is_chain(&recv) => {
                 let items = self.items(recv, &t).0;
-                let x = self.arg_as(&a(0), &t.by_ref());
+                let x = self.lent_arg(&a(0), &t.by_ref());
                 return std("items.contains", vec![items, x], ty);
             }
             // For `std/core/string.nz` only.
@@ -427,7 +427,7 @@ impl<'a> Lowerer<'a> {
                 return std("vector.grow", vec![v, more], Ty::Unit);
             }
             "append" => {
-                let (v, from) = (self.borrow_mut(recv), self.arg_as(&a(0), &vector(t).by_ref()));
+                let (v, from) = (self.borrow_mut(recv), self.lent_arg(&a(0), &vector(t).by_ref()));
                 let (start, end) = (self.arg_as(&a(1), &usize_), self.arg_as(&a(2), &usize_));
                 return std("vector.append", vec![v, from, start, end], Ty::Unit);
             }
@@ -486,7 +486,7 @@ impl<'a> Lowerer<'a> {
             }
             "contains" => {
                 let v = self.borrow(recv);
-                let x = self.arg_as(&a(0), &t.by_ref());
+                let x = self.lent_arg(&a(0), &t.by_ref());
                 return self.core_vector("contains", vec![v, x], Ty::Bool, span);
             }
             _ => {}
@@ -546,7 +546,7 @@ impl<'a> Lowerer<'a> {
                 step(name, vec![items, other], Ty::Tuple(vec![elem, oe]), span)
             }
             "join" => {
-                let sep = self.arg_as(&a(0), &Ty::Str.by_ref());
+                let sep = self.lent_arg(&a(0), &Ty::Str.by_ref());
                 let Some(fmt) = self.own_display(&elem) else {
                     return std("items.join", vec![items, sep], Ty::Str);
                 };

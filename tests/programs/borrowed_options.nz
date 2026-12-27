@@ -19,7 +19,7 @@ let main () =
   if let Some name = changed &mut node then name.push '!'
   print node.name
   let mut name = Some "abc"
-  print "#{len_of name} #{len_of None} #{len_inside &name}"
+  print "#{len_of name} #{len_of None} #{len_inside name}"
   if let Some x = name then print (len_of (Some &x))
   clear &mut name
   print (len_inside name)

@@ -44,16 +44,16 @@ let opened (tree: Tree) : Map<String, Tree>? =
 let main () =
   let mut tree = branch ["a", "b"] 1
   let copy = tree.clone
-  print "#{total &tree} #{tree == copy}"
+  print "#{total tree} #{tree == copy}"
   grow &mut tree
-  print "#{total &tree} #{tree == copy}"
+  print "#{total tree} #{tree == copy}"
 
   let mut outer = Map.new
   outer["a"] = tree
   outer["text"] = .Name "four"
   let mut named = Tree.Named { inside: outer, name: "outer" }
   grow &mut named
-  print "#{total &named} #{named:?}"
+  print "#{total named} #{named:?}"
 
   let Some inside = opened named else return print "it has no Map"
   print inside.len

@@ -41,19 +41,19 @@ let main () =
   print (names (first_two tasks))
   print (names (tasks.top_by 2 .hours))
   let (long, short) = tasks.partition fun t -> t.hours > 2
-  print "#{names &long}, #{names &short}"
+  print "#{names long}, #{names short}"
   print "#{tasks.max_by .hours |> .map .name.clone:?} #{tasks.min_by .hours |> .map .name.clone:?}"
   print "#{tasks.max_with (fun a b -> a.cmp b) |> .map .name.clone:?} #{tasks.min_with (fun a b -> a.cmp b) |> .map .name.clone:?}"
 
   for (hours, group) in tasks.group_by .hours
-    print "#{hours}: #{names &group}"
+    print "#{hours}: #{names group}"
 
   for (task, count) in tasks.tally
     print "#{task.name} #{count}"
 
-  print "#{tasks.to_set.len} #{tasks.tally.get &tasks[1]:?}"
+  print "#{tasks.to_set.len} #{tasks.tally.get tasks[1]:?}"
   let board = Board { tasks: some_tasks }
-  print "#{shortest &board |> .map .name.clone:?} #{names board.tasks.sorted}"
+  print "#{shortest board |> .map .name.clone:?} #{names board.tasks.sorted}"
 
   print "chain"
   let made = some_tasks |> .sorted

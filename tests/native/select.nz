@@ -45,13 +45,13 @@ let async visit address (stop: &Channel<()>) : Result<(), Net.Error> =
 let async main () =
   let jobs: Channel<u32> = Channel.new 2
   let stop: Channel<bool> = Channel.new 1
-  print "#{await join (sum_of &jobs &stop) (feed &jobs):?}"
+  print "#{await join (sum_of jobs stop) (feed jobs):?}"
 
   // The first arm wins when several events are ready.
   let jobs: Channel<u32> = Channel.new 2
   _ = jobs.try_send 1
   _ = stop.try_send true
-  print "#{await sum_of &jobs &stop:?} #{jobs.len}"
+  print "#{await sum_of jobs stop:?} #{jobs.len}"
 
   let text =
     select
@@ -73,4 +73,4 @@ let async main () =
   let listener = (Net.listen "127.0.0.1:0").unwrap
   let address = listener.address
   let ended: Channel<()> = Channel.new 1
-  print "#{await join (serve &listener &ended) (visit address &ended):?}"
+  print "#{await join (serve listener ended) (visit address ended):?}"

@@ -43,7 +43,7 @@ let dot (a: &Vector<u32>) (b: &Vector<u32>) =
 
 let main () =
   let mut xs: Vector<u32> = [3, 1, 4, 1, 5]
-  print "#{total &xs} #{dot &xs &xs}"
+  print "#{total xs} #{dot xs xs}"
 
   // Backwards, and with a neighbour.
   let mut i = xs.len

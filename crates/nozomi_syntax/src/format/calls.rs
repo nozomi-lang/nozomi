@@ -1,47 +1,49 @@
 //! Calls and their arguments: `f(x)` is `f x`, and what the language does by
 //! itself (`.iter()`, a borrow, needless parentheses) goes.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::view::{gives_name, has_type};
 use super::*;
 use crate::tree::Tree;
 
-/// A read-only borrow is not written at the call:
-/// `report order carrier`, `Response::json .Ok user`,
-/// `apply_discount &mut order 10` — `&mut` is always written, and a written
-/// `&` on a read-only argument is non-canonical. Every `Prefix` whose
-/// operator token is `&`, whose next non-trivia token is not `mut`, and which
-/// is an argument (an `Arg` node, or in parentheses right inside one) loses
-/// the `&` and the same-line whitespace-only gap between it and the operand,
-/// so `f(&x)` becomes `f x`, never `f  x`. A comment or a line break in the
-/// gap keeps its bytes (the rewrite would eat them).
+/// A read-only borrow is not written at the call, where this file says that it is one:
+/// after `let report (order: &Order) = …`, `report &order` is `report order`. The gap
+/// between the `&` and what it borrows goes too, and stays if it has a comment or a line
+/// break.
 ///
-/// Everywhere else a `&` says that a value holds a borrow, so it stays: in
-/// `let y = &x`, `Some &x`, `join [&a, &b]`, `people.map fun p -> &p.name`,
-/// and for a parameter that takes any type (`takes_anything`).
+/// Every other `&` stays as it is written. It can be what a value holds, as in `Some &x`,
+/// or lend something to a `(x: T)` that would otherwise take it, and only the types say
+/// so for a method or a function of another file. There `nozomi lint` finds the ones
+/// that aren't needed.
 pub(super) fn call_borrow_removal(source: &str) -> String {
     let parse = crate::parse(source);
     let tree = &parse.tree;
     let text = |r: &std::ops::Range<usize>| &tree.source[r.clone()];
     let mut edits: Vec<(usize, usize, &str)> = Vec::new();
 
-    let keeps = takes_anything(tree);
-    // The flag says that the node is an argument.
+    let functions = own_functions(tree);
+    // The flag says that the node is an argument that the function only borrows.
     let mut stack: Vec<(u32, bool)> = vec![(tree.root, false)];
 
     while let Some((id, in_arg)) = stack.pop() {
         let children = tree.child_ids(id).to_vec();
-        let mut stores = false;
+        let mut borrows: &[bool] = &[];
+        let mut is_step = false;
 
         for &c in &children {
             match tree.node(c).kind {
-                NodeKind::Arg => stack.push((c, !stores)),
                 NodeKind::Trivia(_) => {}
+                NodeKind::Arg if text(&tree.node(c).range).trim_start().starts_with('~') => stack.push((c, false)),
+                NodeKind::Arg => {
+                    let (first, rest) = borrows.split_first().unwrap_or((&false, &[]));
+                    stack.push((c, *first));
+                    borrows = rest;
+                }
                 _ => {
-                    let head = text(&tree.node(c).range);
-                    let name = head.rsplit(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or("");
-                    stores = name.starts_with(char::is_uppercase) || keeps.contains(name);
+                    let head = text(&tree.node(c).range).trim();
+                    borrows = functions.get(head).map_or(&[], |all| &all[(is_step as usize).min(all.len())..]);
+                    is_step = head == "|>";
                     stack.push((
                         c,
                         in_arg && matches!(tree.node(id).kind, NodeKind::Arg | NodeKind::Path | NodeKind::Parens),
@@ -104,43 +106,47 @@ pub(super) fn call_borrow_removal(source: &str) -> String {
     apply_edits(source, dedupe_by_range(edits))
 }
 
-/// The functions with a parameter of any type, `(x: T)`: there `&x` lends the
-/// value and `x` gives it away. The formatter sees one file, so of the others
-/// it knows only the library's `fold`.
-fn takes_anything(tree: &Tree) -> HashSet<&str> {
-    let text = |id: u32| &tree.source[tree.node(id).range.clone()];
-    let mut names = HashSet::from(["fold"]);
-    // Each node, and the `<T>` of the `impl` that it is in.
-    let mut stack = vec![(tree.root, "")];
+/// The functions of this file, and which of their parameters only borrow: `(x: &T)`, and an
+/// `x` without a type, where `&x` is right only if the function borrows it. Where a name can
+/// mean something else too, nothing is known.
+fn own_functions(tree: &Tree) -> HashMap<&str, Vec<bool>> {
+    let text = |id: u32| tree.source[tree.node(id).range.clone()].trim();
+    let mut functions = HashMap::new();
+    let mut others = HashSet::new();
+    // Each node, and whether it is in an `impl` or a `trait`.
+    let mut stack = vec![(tree.root, false)];
 
-    while let Some((id, of_impl)) = stack.pop() {
-        let of_impl = match tree.node(id).kind {
-            NodeKind::ImplItem => {
-                text(id).trim_start().lines().next().and_then(|line| line.rsplit_once('<')).map_or("", |(_, t)| t)
-            }
-            _ => of_impl,
-        };
-        stack.extend(tree.child_ids(id).iter().map(|&c| (c, of_impl)));
+    while let Some((id, is_method)) = stack.pop() {
+        let kind = tree.node(id).kind;
+        let is_method = is_method || matches!(kind, NodeKind::ImplItem | NodeKind::TraitItem);
+        stack.extend(tree.child_ids(id).iter().map(|&c| (c, is_method)));
 
-        let part = |kind| tree.child_ids(id).iter().copied().filter(move |&c| tree.node(c).kind == kind);
-        let Some(def) = part(NodeKind::DefName).next().map(text) else { continue };
-        let (name, generics) = def.split_once('<').unwrap_or((def, ""));
+        if matches!(kind, NodeKind::Pattern | NodeKind::Param | NodeKind::Params | NodeKind::LabeledParam) {
+            others.extend(text(id).split(|c: char| !c.is_alphanumeric() && c != '_'));
+        }
 
-        let types: Vec<&str> = [generics, of_impl]
-            .iter()
-            .flat_map(|all| all.trim_end().trim_end_matches('>').split(','))
-            .map(|t| t.split(':').next().unwrap_or("").trim())
-            .filter(|t| !t.is_empty())
-            .collect();
-        let is_any =
-            |param: &str| param.trim_end_matches(')').split_once(':').is_some_and(|(_, t)| types.contains(&t.trim()));
+        let children = tree.child_ids(id);
+        let Some(&name) = children.iter().find(|&&c| tree.node(c).kind == NodeKind::DefName) else { continue };
+        let name = text(name).split('<').next().unwrap_or("").trim_end();
 
-        if part(NodeKind::Params).any(|c| is_any(text(c))) {
-            names.insert(name.trim());
+        if is_method {
+            continue;
+        }
+
+        let borrows = children.iter().filter_map(|&c| match tree.node(c).kind {
+            NodeKind::Param => Some(true),
+            NodeKind::Params if text(c).starts_with("(~") => None,
+            NodeKind::Params => Some(text(c).split_once(':').is_none_or(|(_, ty)| ty.trim_start().starts_with('&'))),
+            _ => None,
+        });
+
+        if functions.insert(name, borrows.collect()).is_some() {
+            others.insert(name);
         }
     }
 
-    names
+    functions.retain(|name, _| !others.contains(name));
+    functions
 }
 
 /// Pass 0: `Box::new` around a recursive enum's payload is removed.

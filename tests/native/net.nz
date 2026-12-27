@@ -85,10 +85,10 @@ let async run_all () : Result<(), Net.Error> =
   print (show there)
   let (_, answer) = await join (quiet listener) (no_answer address)
   print "#{answer:?}"
-  print "#{await join (mirror &listener) (caller &address):?}"
-  print "#{await join (gone &listener) (hang_up &address):?}"
+  print "#{await join (mirror listener) (caller address):?}"
+  print "#{await join (gone listener) (hang_up address):?}"
   let questions = ["one", "zwölf", "twenty"].map fun text -> ask address text
-  print "#{await join (serve &listener 3) (join_all questions):?}"
+  print "#{await join (serve listener 3) (join_all questions):?}"
   let waited = await within (millis 20) listener.accept
   print (show waited)
   Ok ()

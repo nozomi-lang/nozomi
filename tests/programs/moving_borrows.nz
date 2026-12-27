@@ -50,4 +50,4 @@ let main () =
   print walk.node.name
   let mut n = 1
   reset (&mut n) (&mut list)
-  print "#{n} #{list.name} #{last &list}"
+  print "#{n} #{list.name} #{last list}"

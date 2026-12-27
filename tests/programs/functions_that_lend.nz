@@ -43,7 +43,7 @@ let main () =
   show columns people
 
   for column in &columns
-    print "#{column.title}: #{longest column &people:?}"
+    print "#{column.title}: #{longest column people:?}"
 
   let names = ["a", "b", "c"]
   print (second names)

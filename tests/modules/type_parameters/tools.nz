@@ -1,0 +1,10 @@
+struct Bag<T>
+  items: Vector<T>
+
+impl Bag<T>
+  let of (first: T) : Bag<T> = Bag { items: [first] }
+  let add &mut self (item: T) = self.items.push item
+
+let wrap<T> (x: T) : T? = Some x
+let pair<T> (a: T) (b: T) : Vector<T> = [a, b]
+let show<T: Display> (x: &T) = print "<#{x}>"

@@ -1,0 +1,26 @@
+struct Page
+  title: String
+
+impl Page
+  let is_named &self (name: &String) = self.title == name
+  let hold<T> &self (x: T) : T? = Some x
+
+let longer (a: &String) (b: &String) = a.len > b.len
+let len_of text = text.len
+let twice (n: u32) = n * 2
+let wrap<T> (x: T) : T? = Some x
+let fill (names: &mut Vector<String>) = names.push "x"
+
+let main () =
+  let name = "ann"
+  let page = Page { title: "a" }
+  let mut names = ["bo"]
+  let n: u32 = 2
+  print (longer &name (&names[0]))
+  print "#{len_of &name} #{twice &n} #{page.is_named &name}"
+  print "#{names.contains &name} #{name.contains &page.title}"
+  print &name
+  fill &mut names
+  print "#{wrap &name:?} #{page.hold &name:?} #{Some &name:?}"
+  let lent: Vector<&String> = [&name]
+  print "#{lent.len} #{names.map (fun n -> n.len):?}"

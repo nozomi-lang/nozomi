@@ -3,6 +3,7 @@
 //! unique path in the temp dir so parallel tests don't race on one file.
 
 use nozomi_compiler::disk::for_test;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn fixture(name: &str) -> String {
@@ -54,4 +55,55 @@ fn fmt_formats_broken_code_too() {
     // a parse error still formats and exits 0.
     let after = fmt_copy("check-broken.nz", "broken");
     assert!(!after.is_empty());
+}
+
+/// `nozomi fmt` sees one file at a time, and never changes what the whole program does. The
+/// programs in `tests/modules` are in `programs.rs` of the compiler.
+#[test]
+fn projects_do_the_same_after_fmt() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let projects = [
+        ("tests/packages", "app", &["run"][..]),
+        ("examples/shop", "report", &["run", "../orders.txt"]),
+        ("tests/testing", "", &["test", "main.nz"]),
+    ];
+
+    for (from, folder, args) in projects {
+        let copy = for_test(&format!("fmt-{}", from.replace('/', "-")));
+        let mut code = Vec::new();
+        copy_project(&root.join(from), &copy, &mut code);
+        assert!(code.len() > 2, "{from}");
+
+        let output = || {
+            let out = Command::new(env!("CARGO_BIN_EXE_nozomi")).args(args).current_dir(copy.join(folder)).output();
+            let out = out.expect("failed to run nozomi");
+            [out.stdout, out.stderr].map(|text| String::from_utf8_lossy(&text).into_owned())
+        };
+        let before = output();
+        assert!(!before[0].is_empty(), "{from}: {}", before[1]);
+
+        for path in &code {
+            let done = Command::new(env!("CARGO_BIN_EXE_nozomi")).arg("fmt").arg(path).status();
+            assert!(done.expect("failed to run nozomi").success(), "{}", path.display());
+        }
+
+        assert_eq!(output(), before, "{from}");
+    }
+}
+
+/// Copies the files that git has, and lists the code among them.
+fn copy_project(from: &Path, to: &Path, code: &mut Vec<PathBuf>) {
+    std::fs::create_dir_all(to).unwrap();
+
+    for entry in std::fs::read_dir(from).unwrap() {
+        let path = entry.unwrap().path();
+        let copy = to.join(path.file_name().unwrap());
+
+        if path.is_file() {
+            std::fs::copy(&path, &copy).unwrap();
+            code.extend(copy.extension().is_some_and(|e| e == "nz" || e == "nzi").then_some(copy.clone()));
+        } else if !path.ends_with("target") {
+            copy_project(&path, &copy, code);
+        }
+    }
 }

@@ -563,6 +563,7 @@ let main () =
         ("cells.chunks 2", "cells.chunks 2 |> .map .clone"),
         ("all.sorted", "(move all).sorted"),
         ("read tasks.sorted", "read (tasks.sorted |> .map .clone)"),
+        ("longest &tasks", "longest tasks"),
     ] {
         fixed = fixed.replace(old, new);
     }

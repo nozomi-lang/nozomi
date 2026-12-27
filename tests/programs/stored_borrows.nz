@@ -92,4 +92,4 @@ let main () =
   let mut lengths: Map<&String, usize> = Map.new
   for name in names
     _ = lengths.insert name name.len
-  print "#{lengths:?} #{lengths.get &names[0]:?}"
+  print "#{lengths:?} #{lengths.get names[0]:?}"

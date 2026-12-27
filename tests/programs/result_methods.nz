@@ -25,7 +25,7 @@ let main () =
 
   // `and_then`: the next step, if there was no error.
   for name in ["port", "host", "colour"]
-    print "#{setting name |> .and_then (fun text -> number &text):?}"
+    print "#{setting name |> .and_then (fun text -> number text):?}"
 
   // `or`: another result, which can have another kind of error.
   let second: Result<u32, String> = Err "none at all"

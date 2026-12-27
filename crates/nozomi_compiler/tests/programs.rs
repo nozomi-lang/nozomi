@@ -122,6 +122,34 @@ fn formatted_programs_print_the_same() {
     run_all(paths, nozomi_syntax::format::format);
 }
 
+/// All files of a program are formatted, and it prints the same: `nozomi fmt` sees one file
+/// at a time, so it can't know what the others say.
+#[test]
+fn formatted_programs_in_several_files_print_the_same() {
+    let tests = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/modules");
+    let copies = nozomi_compiler::disk::for_test("formatted-modules");
+    copy_formatted(&tests, &copies);
+    let mains = std::fs::read_dir(&copies).unwrap().map(|e| e.unwrap().path().join("main.nz"));
+    run_all(mains.filter(|p| p.exists()).collect(), str::to_string);
+}
+
+fn copy_formatted(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+
+    for entry in std::fs::read_dir(from).unwrap() {
+        let path = entry.unwrap().path();
+        let copy = to.join(path.file_name().unwrap());
+
+        if path.is_dir() {
+            copy_formatted(&path, &copy);
+        } else {
+            let text = std::fs::read_to_string(&path).unwrap();
+            let is_code = path.extension().is_some_and(|e| e == "nz" || e == "nzi");
+            std::fs::write(copy, if is_code { nozomi_syntax::format::format(&text) } else { text }).unwrap();
+        }
+    }
+}
+
 /// The guide says which steps of a chain are lazy, so the program that shows it
 /// has to have them all.
 #[test]
