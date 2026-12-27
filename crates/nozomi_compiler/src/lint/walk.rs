@@ -59,6 +59,11 @@ pub(crate) fn walk<'a>(file: &'a File, typed: &'a Typed<'a>, show: impl Fn(&crat
             Stmt::Fns { fns, .. } => {
                 for f in fns {
                     w.function(f, false);
+
+                    if crate::lower::is_script(f) {
+                        w.main_value(f);
+                    }
+
                     items.insert(&f.name, (&f.span, std::mem::take(&mut w.uses)));
                 }
             }
@@ -157,6 +162,31 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
             w.help = Some(format!("remove it, or call it `_{name}` if this is on purpose"));
             let is_alone = l.span.len() == name.len();
             w.fix = Fix::insert(Applies::Maybe, l.span.start, "_").filter(|_| is_alone);
+        }
+    }
+
+    /// `let main =` in a script was meant to be the function `main`.
+    fn main_value(&mut self, script: &FnDef) {
+        let ExprKind::Block(statements) = &script.body.kind else { return };
+
+        for s in statements {
+            let Stmt::Let { pat, value, .. } = s else { continue };
+            let is_main = matches!(&pat.kind, PatKind::Bind { name, .. } if name == "main");
+            let mut unused = self.out.warnings.iter_mut().filter(|w| w.code == "unused-variable");
+            let Some(w) = unused.find(|w| is_main && w.span == pat.span) else { continue };
+            w.message = "nothing uses `main`: it is a value here, not the function that a program starts with".into();
+
+            if statements.len() > 1 {
+                w.help = Some("write `let main () =`, and move the other statements into it".into());
+                w.fix = None;
+                continue;
+            }
+
+            let ty = self.typed.exprs.get(&(value as *const Expr));
+            let is_unit = matches!(ty, Some(crate::check::Ty::Tuple(parts)) if parts.is_empty());
+            let applies = if is_unit { Applies::Machine } else { Applies::Maybe };
+            w.help = Some("write `let main () =`".into());
+            w.fix = Fix::replace(applies, pat.span.clone(), "main ()");
         }
     }
 

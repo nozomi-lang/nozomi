@@ -1,0 +1,1 @@
+main_inside.nz:3:7: warning[unused-variable]: nothing uses `main`

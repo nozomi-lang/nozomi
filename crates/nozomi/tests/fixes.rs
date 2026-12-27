@@ -855,3 +855,29 @@ fn fix_removes_only_the_names_that_nothing_uses() {
     let fixed = std::fs::read_to_string(path).unwrap();
     assert!(fixed.starts_with("use Nozomi.{Deque, List}\n\nlet main"), "{fixed}");
 }
+
+#[test]
+fn fix_makes_a_function_of_main() {
+    let cases = [
+        ("value", "let main =", "let main () ="),
+        ("typed", "let main: () =", "let main () : () ="),
+        ("mut", "let mut main =", "let main () ="),
+    ];
+
+    for (name, before, after) in cases {
+        let path = file(&format!("fix-main-{name}"), &format!("{before}\n  print \"hi\"\n"));
+        let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+        assert!(is_good, "{out}{err}");
+        let fixed = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(fixed, format!("{after}\n  print \"hi\"\n"));
+        let (is_good, out, err) = nozomi(&["run", path.to_str().unwrap()]);
+        assert!(is_good && out == "hi\n" && err.is_empty(), "{out}{err}");
+    }
+
+    // Its value would be lost, so that is for a person.
+    let text = "let main = \"hi\"\n";
+    let path = file("fix-main-text", text);
+    let (_, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(err.contains("+ let main () = \"hi\""), "{err}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+}

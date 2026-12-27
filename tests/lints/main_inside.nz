@@ -1,0 +1,4 @@
+// This one has nothing to do with the function it is in.
+let main () =
+  let main = 1.5
+  print "hi"

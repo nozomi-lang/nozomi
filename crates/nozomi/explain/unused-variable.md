@@ -17,3 +17,11 @@ let main () =
   let _checked = area 1.0 1.0
   print "#{area 3.0 4.0}"
 ```
+
+A program starts with the function `main`, and a function has a `()`. Without it, `main` is
+only a name for a value:
+
+```nozomi
+let main () =
+  print "hello"
+```

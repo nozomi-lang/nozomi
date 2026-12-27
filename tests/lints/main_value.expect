@@ -1,0 +1,1 @@
+main_value.nz:2:5: warning[unused-variable]: nothing uses `main`: it is a value here, not the function that a program starts with

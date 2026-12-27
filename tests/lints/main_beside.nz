@@ -1,0 +1,5 @@
+let name = "Ada"
+print name
+
+let main =
+  print "hi"
