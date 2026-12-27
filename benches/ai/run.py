@@ -4,6 +4,9 @@
     benches/ai/run.py haiku                 30 tasks in 4 languages
     benches/ai/run.py haiku nozomi          one language
     benches/ai/run.py haiku nozomi rpn csv  some of the tasks
+    benches/ai/run.py haiku --runs=3        everything three times: one run says little
+    benches/ai/run.py haiku nozomi --guide=old.md
+                                            with another text than `nozomi guide`
 
 The model gets a task and one example. When its program doesn't compile or
 prints the wrong thing, it sees why and tries again, up to four times. For
@@ -12,6 +15,9 @@ Nozomi it also gets `nozomi guide`, because it has never seen the language.
 Needs `claude` (logged in), `rustc`, `go`, `python3` and `target/release/nozomi`.
 Every answer is kept in `target/ai`, and a second run only asks for what isn't
 there yet.
+
+`written` is what the model writes for a task, with its thoughts and every try.
+`read` is what it reads: for Nozomi, that is mostly the guide.
 """
 
 import collections, concurrent.futures, json, os, pathlib, re, subprocess, sys
@@ -62,10 +68,9 @@ def read_task(name):
     return text, [case.removesuffix("\n").split("\n--- out\n") for case in cases]
 
 
-def ask_model(model, language, prompt):
+def ask_model(model, language, prompt, guide):
     system = SYSTEM.format(language=language.capitalize())
     if language == "nozomi":
-        guide = subprocess.run([NOZOMI, "guide"], capture_output=True, text=True, check=True).stdout
         system += "\n\n" + guide
     command = ["claude", "-p", "--model", model, "--system-prompt", system, "--tools", "", "--setting-sources", ""]
     command += ["--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"]
@@ -76,7 +81,9 @@ def ask_model(model, language, prompt):
     answer = json.loads(out.stdout)
     if answer.get("is_error"):
         raise RuntimeError(answer.get("result"))
-    return answer["result"], answer["usage"]["output_tokens"], answer["total_cost_usd"]
+    usage = answer["usage"]
+    read = sum(usage.get(k, 0) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+    return answer["result"], usage["output_tokens"], read, answer["total_cost_usd"]
 
 
 def code_in(answer):
@@ -121,24 +128,27 @@ def problem_with(language, folder, program, cases):
     return None
 
 
-def solve(model, language, name):
-    folder = WORK / model / language / name
+def solve(model, language, name, run, guide, label):
+    folder = WORK / model / label / name / f"run{run}"
     kept = folder / "result.json"
     if kept.exists():
         return json.loads(kept.read_text())
     folder.mkdir(parents=True, exist_ok=True)
     task, cases = read_task(name)
     ask = prompt = ASK.format(task=task, given=cases[0][0], wanted=cases[0][1])
-    result = {"language": language, "task": name, "solved": False, "problems": [], "tokens": 0, "dollars": 0}
+    result = {"language": language, "task": name, "solved": False, "problems": []}
+    result |= {"written": 0, "read": 0, "dollars": 0, "characters": 0}
     for attempt in range(1, ATTEMPTS + 1):
-        answer, tokens, dollars = ask_model(model, language, prompt)
-        result["tokens"] += tokens
+        answer, written, read, dollars = ask_model(model, language, prompt, guide)
+        result["written"] += written
+        result["read"] += read
         result["dollars"] += dollars
         program = code_in(answer)
         (folder / f"try{attempt}.txt").write_text(program)
         problem = problem_with(language, folder, program, cases)
         if problem is None:
             result["solved"] = True
+            result["characters"] = len(program)
             break
         kind, text = problem
         result["problems"].append(kind)
@@ -149,7 +159,7 @@ def solve(model, language, name):
 
 
 def report(results):
-    print(f"{'':10}{'first try':>10}{'solved':>8}{'tries':>7}{'tokens':>8}{'dollars':>9}   what went wrong")
+    print(f"{'':10}{'first try':>10}{'solved':>8}{'tries':>7}{'written':>9}{'read':>8}{'length':>8}{'dollars':>9}   what went wrong")
     for language in LANGUAGES:
         rows = [r for r in results if r["language"] == language]
         if not rows:
@@ -158,12 +168,13 @@ def report(results):
         solved = sum(r["solved"] for r in rows)
         first = sum(not r["problems"] for r in rows)
         tries = sum(len(r["problems"]) + r["solved"] for r in rows) / count
-        tokens = sum(r["tokens"] for r in rows) / count
+        written, read = (sum(r[key] for r in rows) / count for key in ("written", "read"))
+        length = sum(r["characters"] for r in rows) / max(solved, 1)
         dollars = sum(r["dollars"] for r in rows)
         kinds = collections.Counter(p for r in rows for p in r["problems"])
         wrong = ", ".join(f"{n} {kind}" for kind, n in kinds.most_common())
         ratio = lambda n: f"{n}/{count}"
-        print(f"{language:10}{ratio(first):>10}{ratio(solved):>8}{tries:7.2f}{tokens:8.0f}{dollars:9.2f}   {wrong}")
+        print(f"{language:10}{ratio(first):>10}{ratio(solved):>8}{tries:7.2f}{written:9.0f}{read:8.0f}{length:8.0f}{dollars:9.2f}   {wrong}")
     left = sorted((r["language"], r["task"]) for r in results if not r["solved"])
     for language, task in left:
         print(f"not solved: {task} in {language}")
@@ -173,12 +184,28 @@ def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     model, *rest = sys.argv[1:]
+    options = dict(a[2:].split("=", 1) for a in rest if a.startswith("--"))
+    rest = [a for a in rest if not a.startswith("--")]
+    runs = int(options.get("runs", 1))
+    other_guide = options.get("guide")
     languages = [a for a in rest if a in LANGUAGES] or list(LANGUAGES)
     all_tasks = sorted(p.stem for p in (HERE / "tasks").glob("*.txt"))
     tasks = [a for a in rest if a not in LANGUAGES] or all_tasks
+    guide = ""
+    if other_guide:
+        guide = pathlib.Path(other_guide).read_text()
+    elif "nozomi" in languages:
+        guide = subprocess.run([NOZOMI, "guide"], capture_output=True, text=True, check=True).stdout
+    # Answers for another guide are kept apart.
+    label = lambda l: f"{l}-{pathlib.Path(other_guide).stem}" if other_guide and l == "nozomi" else l
     results = []
     with concurrent.futures.ThreadPoolExecutor(16) as pool:
-        jobs = {pool.submit(solve, model, l, t): (l, t) for t in tasks for l in languages}
+        jobs = {
+            pool.submit(solve, model, l, t, run, guide, label(l)): (l, t)
+            for run in range(1, runs + 1)
+            for t in tasks
+            for l in languages
+        }
         for job in concurrent.futures.as_completed(jobs):
             language, task = jobs[job]
             try:
