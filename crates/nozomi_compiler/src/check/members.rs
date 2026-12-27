@@ -1085,8 +1085,13 @@ pub(super) fn builtin_static(tn: &str, name: &str) -> Option<&'static str> {
         ("Intrinsics", "lock_take" | "lock_give_back" | "lock_free") => "usize -> ()",
         ("Intrinsics", "net_connect") => "String -> async MutPtr<u8>",
         ("Intrinsics", "net_accept") => "usize -> async MutPtr<u8>",
-        ("Intrinsics", "net_read" | "net_write") => "MutPtr<u8> -> Vector<u8> -> async bool",
-        ("Intrinsics", "net_write_text") => "MutPtr<u8> -> String -> async bool",
+        ("Intrinsics", "net_read" | "net_write" | "net_send" | "net_receive") => {
+            "MutPtr<u8> -> Vector<u8> -> async bool"
+        }
+        ("Intrinsics", "net_write_text" | "net_connect_to") => "MutPtr<u8> -> String -> async bool",
+        ("Intrinsics", "net_bind") => "String -> MutPtr<u8>",
+        ("Intrinsics", "net_send_to") => "MutPtr<u8> -> Vector<u8> -> String -> async bool",
+        ("Intrinsics", "net_receive_from") => "MutPtr<u8> -> Vector<u8> -> async String",
         ("Intrinsics", "net_finish") => "MutPtr<u8> -> bool",
         ("Intrinsics", "net_address" | "net_peer") => "MutPtr<u8> -> String",
         ("Intrinsics", "net_close") => "MutPtr<u8> -> ()",

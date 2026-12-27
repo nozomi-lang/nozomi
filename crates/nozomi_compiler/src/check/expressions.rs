@@ -644,7 +644,13 @@ impl<'a> Checker<'a> {
             ExprKind::Name(name) => name == "Time.sleep",
             ExprKind::Field(of, name) => match self.known(of) {
                 Some(Ty::Con(of, _)) => {
-                    let events = [("Channel", "recv"), ("Net.TcpListener", "accept"), ("Net.TcpStream", "read")];
+                    let events = [
+                        ("Channel", "recv"),
+                        ("Net.TcpListener", "accept"),
+                        ("Net.TcpStream", "read"),
+                        ("Net.UdpSocket", "recv"),
+                        ("Net.UdpSocket", "recv_from"),
+                    ];
                     events.contains(&(of.as_str(), name))
                 }
                 _ => matches!(&of.kind, ExprKind::Name(n) if n == "Time") && name == "sleep",

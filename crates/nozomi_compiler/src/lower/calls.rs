@@ -774,16 +774,15 @@ impl<'a> Lowerer<'a> {
             }
             ("Intrinsics" | SELECT, _) if let Some(call) = runtime_call(name) => {
                 let given: Vec<Expr> = args.iter().map(|a| self.arg(&a.1, None)).collect();
+                let ty = if tn == SELECT { first_of(&given) } else { ty.clone() };
                 let as_needed = |x: Expr| match x.ty.strip().clone() {
                     pointer @ Ty::Ptr(..) => self.own_as(x, &pointer),
                     Ty::Bool | Ty::Int(_) => self.take(x),
                     future @ Ty::Future(_) => self.own_as(x, &future),
-                    _ if matches!(call, "net.read" | "fs.read_part" | "fs.read_byte_part" | "fs.read_byte_lines") => {
-                        self.borrow_mut(x)
-                    }
+                    _ if fills_buffer(call) => self.borrow_mut(x),
                     _ => self.borrow(x),
                 };
-                std(Kind::Std(call, given.into_iter().map(as_needed).collect()))
+                ex(Kind::Std(call, given.into_iter().map(as_needed).collect()), ty, span)
             }
             ("Io", "write_bytes") => {
                 let bytes = self.lent_arg(&args[0].1, &Ty::Vector(bx(Ty::Int("u8"))).by_ref());
@@ -1314,6 +1313,22 @@ impl<'a> Lowerer<'a> {
     }
 }
 
+/// What a `select` gives: the result of one of the futures, with the borrows it holds.
+fn first_of(futures: &[Expr]) -> Ty {
+    let result = |f: &Expr| match f.ty.strip() {
+        Ty::Future(t) => Ty::Option(t.clone()),
+        t => Ty::Option(bx(t.clone())),
+    };
+    Ty::Future(bx(Ty::Tuple(futures.iter().map(result).collect())))
+}
+
+/// Is a parameter of this one a `&mut Vector<u8>`?
+fn fills_buffer(call: &str) -> bool {
+    let calls =
+        ["net.read", "net.receive", "net.receive_from", "fs.read_part", "fs.read_byte_part", "fs.read_byte_lines"];
+    calls.contains(&call)
+}
+
 /// What the runtime has for `std/channel.nz`, `std/net.nz` and those of the system.
 fn runtime_call(name: &str) -> Option<&'static str> {
     Some(match name {
@@ -1342,6 +1357,12 @@ fn runtime_call(name: &str) -> Option<&'static str> {
         "net_address" => "net.address",
         "net_peer" => "net.peer",
         "net_close" => "net.close",
+        "net_bind" => "net.bind",
+        "net_connect_to" => "net.connect_to",
+        "net_send" => "net.send",
+        "net_send_to" => "net.send_to",
+        "net_receive" => "net.receive",
+        "net_receive_from" => "net.receive_from",
         "fs_read" => "fs.read",
         "fs_write" => "fs.write",
         "fs_read_bytes" => "fs.read_bytes",

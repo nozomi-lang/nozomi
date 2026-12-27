@@ -1,1 +1,4 @@
 5: error[borrow-conflict]: `buffer` is still borrowed, so it can't be changed or moved here
+15: error[borrow-conflict]: `buffer` is still borrowed, so it can't be changed or moved here
+18: error[borrow-conflict]: `other` is still borrowed, so it can't be changed or moved here
+24: error[borrow-conflict]: `other` is still borrowed, so it can't be changed or moved here

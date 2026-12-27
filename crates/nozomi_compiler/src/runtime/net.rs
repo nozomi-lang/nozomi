@@ -4,7 +4,7 @@
 
 use std::io;
 use std::mem::ManuallyDrop;
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 
@@ -15,6 +15,8 @@ pub struct Socket {
     file: ManuallyDrop<OwnedFd>,
     /// The file of a listener belongs to its `Listener`.
     closes: bool,
+    /// An error of a UDP socket is about one datagram, and others still come.
+    can_end: bool,
     /// The one at the other end.
     peer: Option<SocketAddr>,
     ends: [End; 2],
@@ -44,12 +46,12 @@ impl Socket {
     /// The system tells about it until its file is closed. It stays at one
     /// place until then.
     fn new(file: OwnedFd, peer: Option<SocketAddr>, is_ready: bool) -> io::Result<Rc<Socket>> {
-        Socket::watched(file, true, peer, is_ready)
+        Socket::watched(file, true, true, peer, is_ready)
     }
-    fn watched(file: OwnedFd, closes: bool, peer: Option<SocketAddr>, is_ready: bool) -> io::Result<Rc<Socket>> {
+    fn watched(file: OwnedFd, closes: bool, can_end: bool, peer: Option<SocketAddr>, is_ready: bool) -> io::Result<Rc<Socket>> {
         let file = ManuallyDrop::new(file);
         let end = || End { is_ready: Cell::new(is_ready), is_over: Cell::new(false), waiting: RefCell::default() };
-        let socket = Rc::new(Socket { file, closes, peer, ends: [end(), end()] });
+        let socket = Rc::new(Socket { file, closes, can_end, peer, ends: [end(), end()] });
         EVENTS.with(|events| events.watch(&socket))?;
         HERE.with(|h| h.look.set(Some(|time| EVENTS.with(|events| events.look(time)))));
         Ok(socket)
@@ -62,11 +64,13 @@ impl Socket {
         Socket::new(stream.into(), peer, is_ready)
     }
     fn stream(&self) -> ManuallyDrop<TcpStream> { ManuallyDrop::new(unsafe { FromRawFd::from_raw_fd(self.file.as_raw_fd()) }) }
+    /// SAFETY: the file is open as long as the `Socket`, and this doesn't close it.
+    fn udp(&self) -> ManuallyDrop<UdpSocket> { ManuallyDrop::new(unsafe { FromRawFd::from_raw_fd(self.file.as_raw_fd()) }) }
 
     fn event(&self, side: usize, is_over: bool) {
         let end = &self.ends[side];
         end.is_ready.set(true);
-        end.is_over.set(end.is_over.get() || is_over);
+        end.is_over.set(end.is_over.get() || is_over && self.can_end);
         end.waiting.take().iter().for_each(wake);
     }
     /// Waits until one of the ends may be ready.
@@ -185,7 +189,7 @@ fn here(listener: &Listener) -> io::Result<Rc<Socket>> {
         }
 
         let file = unsafe { OwnedFd::from_raw_fd(listener.socket.as_raw_fd()) };
-        let socket = Socket::watched(file, false, None, true)?;
+        let socket = Socket::watched(file, false, true, None, true)?;
         all.borrow_mut().push((listener.number, socket.clone()));
         Ok(socket)
     })
@@ -302,6 +306,79 @@ pub fn net_address(at: *mut u8) -> String { shown(socket(at).stream().local_addr
 pub fn net_peer(at: *mut u8) -> String { shown(socket(at).peer) }
 fn shown(address: Option<SocketAddr>) -> String { address.map_or_else(String::default, |a| a.to_string().into()) }
 pub fn net_close(at: *mut u8) { drop(ManuallyDrop::into_inner(socket(at))) }
+
+// ---- UDP
+
+pub fn net_bind(address: Str<'_>) -> *mut u8 {
+    let make = || {
+        let socket = UdpSocket::bind(address.0)?;
+        socket.set_nonblocking(true)?;
+        Socket::watched(socket.into(), true, false, None, true)
+    };
+    given(make().map_err(|e| of_address(address.0, e)))
+}
+pub async fn net_connect_to(at: *mut u8, address: Str<'_>) -> bool {
+    let at = socket(at);
+    let connect = async {
+        let to = reachable(&at, address.0).await?;
+        at.attempt(WRITE, || at.udp().connect(to)).await
+    };
+    or_problem(connect.await.map(|()| true), false)
+}
+pub async fn net_send(from: *mut u8, bytes: List<'_, u8>) -> bool {
+    let from = socket(from);
+    or_problem(from.attempt(WRITE, || from.udp().send(bytes.0)).await.map(|_| true), false)
+}
+pub async fn net_send_to(from: *mut u8, bytes: List<'_, u8>, address: Str<'_>) -> bool {
+    let from = socket(from);
+    let send = async {
+        let to = reachable(&from, address.0).await?;
+        from.attempt(WRITE, || from.udp().send_to(bytes.0, to)).await
+    };
+    or_problem(send.await.map(|_| true), false)
+}
+/// The first address of a name that the socket can send to: IPv4 or IPv6, as its own.
+async fn reachable(from: &Socket, address: &str) -> Result<SocketAddr, Problem> {
+    if let Ok(known) = address.parse() {
+        return Ok(known);
+    }
+
+    let own = from.udp().local_addr()?;
+    let found = find(address).await?.into_iter().find(|a| a.is_ipv4() == own.is_ipv4());
+    found.ok_or(Problem(6, std::string::String::new()))
+}
+
+pub async fn net_receive(at: *mut u8, buffer: &mut Vector<u8>) -> bool {
+    or_problem(receive(at, buffer).await.map(|_| true), false)
+}
+/// Where it came from. This is empty if there was a problem.
+pub async fn net_receive_from(at: *mut u8, buffer: &mut Vector<u8>) -> String {
+    or_problem(receive(at, buffer).await.map(|from| shown(Some(from))), String::default())
+}
+/// The system cuts off what has no room. Every datagram fits in here, so a `buffer`
+/// needs no more than what has arrived.
+async fn receive(at: *mut u8, buffer: &mut Vector<u8>) -> Result<SocketAddr, Problem> {
+    thread_local! { static ROOM: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) }; }
+    let at = socket(at);
+    let receive = || {
+        ROOM.with_borrow_mut(|room| {
+            room.resize(1 << 16, 0);
+            let (count, from) = at.udp().recv_from(room)?;
+            fill(buffer, &room[..count]);
+            Ok(from)
+        })
+    };
+    at.attempt(READ, receive).await
+}
+fn fill(buffer: &mut Vector<u8>, bytes: &[u8]) {
+    if buffer.f_block.f_size < bytes.len() {
+        *buffer = super::vector_with_capacity(bytes.len());
+    }
+
+    // SAFETY: `buffer` has room for `bytes`, and they aren't in it.
+    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), buffer.f_block.f_start.as_ptr(), bytes.len()) }
+    buffer.f_count = bytes.len();
+}
 
 // ---- events
 

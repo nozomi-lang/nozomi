@@ -1,0 +1,23 @@
+Some "one" true
+Some "" true
+Some "zwölf" true
+true
+[1]
+5
+timed out
+timed out
+timed out
+Some "a"
+Some "b"
+timed out
+Some "late"
+nothing yet
+[5] true
+[1, 2]
+[3]
+nothing listens at this address
+timed out
+another program listens at this address
+`127.0.0.1` needs a port up to 65535, as in `example.org:80`
+message too long
+end

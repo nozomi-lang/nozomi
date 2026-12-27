@@ -826,8 +826,8 @@ big job 3
 - `select` waits for the first of several events and runs its arm: `| pattern <- event`,
   and a condition comes after the event (`when job > 2`). If several are ready, the
   first arm wins. The arms of one event must cover all it can give.
-- An event is `recv`, `accept` or `read`, or a `Time.sleep`. The ones that lose have
-  taken nothing.
+- An event is `recv`, `recv_from`, `accept` or `read`, or a `Time.sleep`. The ones that
+  lose have taken nothing.
 
 ## Network
 
@@ -866,6 +866,27 @@ Some "hello"
 
 `read` gives what has arrived, which may be a part of a message, and nothing (an
 empty Vector) when the other side has finished. `nozomi guide Net` shows the rest.
+
+A `Net.UdpSocket` sends datagrams without a connection. Each one arrives as a whole,
+or gets lost, so a program that waits for one should use `within`:
+
+```fsharp
+let async greet (peer: &String) : Result<(), Net.Error> =
+  let socket = try Net.UdpSocket.bind "127.0.0.1:0"
+  try await socket.send_to "hello".bytes peer
+
+let async main () : Result<(), Net.Error> =
+  let socket = try Net.UdpSocket.bind "127.0.0.1:0"
+  try await greet socket.address
+  let mut buffer = []
+  let (bytes, from) = try await within (secs 5) (socket.recv_from &mut buffer)
+  print "#{String.from_utf8 bytes:?} from this computer: #{from.starts_with "127.0.0.1:"}"
+  Ok ()
+```
+
+```text
+Some "hello" from this computer: true
+```
 
 ## Every Core
 

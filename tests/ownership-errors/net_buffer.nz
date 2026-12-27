@@ -6,6 +6,27 @@ let async use_after (socket: &Net.TcpStream) : Result<(), Net.Error> =
   print bytes.len
   Ok ()
 
+/// It is the same for an arm of a `select`, and for a datagram.
+let async select_after (socket: &Net.TcpStream) (udp: &Net.UdpSocket) : Result<(), Net.Error> =
+  let mut buffer = []
+  let mut other = []
+  select
+    | Ok bytes <- socket.read &mut buffer ->
+      buffer.clear
+      print bytes.len
+    | Ok (bytes, from) <- udp.recv_from &mut other ->
+      other.clear
+      print "#{bytes.len} #{from}"
+    | Err e <- socket.read &mut buffer -> print e
+    | Err e <- udp.recv_from &mut other -> print e
+    | _ <- Time.sleep (secs 1) -> print "nothing"
+  let (bytes, _) = try await udp.recv_from &mut other
+  other.clear
+  print bytes.len
+  Ok ()
+
 let async main () =
   let socket = await Net.connect "127.0.0.1:1" |> .unwrap
   _ = await use_after socket
+  let udp = Net.UdpSocket.bind "127.0.0.1:0" |> .unwrap
+  _ = await select_after socket udp

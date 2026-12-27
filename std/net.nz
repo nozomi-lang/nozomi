@@ -5,10 +5,16 @@ struct TcpListener
 struct TcpStream
   socket: *mut u8
 
+struct UdpSocket
+  socket: *mut u8
+
 impl Drop for TcpListener
   let drop &mut self = Intrinsics.net_stop_listening self.number
 
 impl Drop for TcpStream
+  let drop &mut self = Intrinsics.net_close self.socket
+
+impl Drop for UdpSocket
   let drop &mut self = Intrinsics.net_close self.socket
 
 impl Display for Error
@@ -67,3 +73,20 @@ impl TcpStream
   let finish &self = checked (Intrinsics.net_finish self.socket)
   let peer &self = Intrinsics.net_peer self.socket
   let address &self = Intrinsics.net_address self.socket
+
+impl UdpSocket
+  let bind address =
+    let socket = Intrinsics.net_bind address
+    if socket.is_null then Err problem else Ok UdpSocket { socket }
+
+  let address &self = Intrinsics.net_address self.socket
+  let async connect &self address = checked (await Intrinsics.net_connect_to self.socket address)
+  let async send &self bytes = checked (await Intrinsics.net_send self.socket bytes)
+  let async send_to &self bytes address = checked (await Intrinsics.net_send_to self.socket bytes address)
+
+  let async recv &self (buffer: &mut Vector<u8>) =
+    if await Intrinsics.net_receive self.socket &mut buffer then Ok &buffer else Err problem
+
+  let async recv_from &self (buffer: &mut Vector<u8>) =
+    let from = await Intrinsics.net_receive_from self.socket &mut buffer
+    if from.is_empty then Err problem else Ok (&buffer, from)

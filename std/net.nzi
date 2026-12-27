@@ -46,3 +46,22 @@ impl TcpStream
   /// The address of the other side.
   val peer : &self -> String
   val address : &self -> String
+
+/// Sends and receives datagrams: each one arrives as a whole or not at all, and they
+/// may arrive in another order. It closes when it goes out of scope.
+struct UdpSocket
+
+impl UdpSocket
+  /// Port 0 means any free port. `0.0.0.0` lets other computers reach it too.
+  val bind : &String -> Result<UdpSocket, Error>
+  val address : &self -> String
+  /// Ends when the system has taken it, which doesn't mean that it arrives.
+  val send_to : &self -> &Vector<u8> -> &String -> async Result<(), Error>
+  /// Waits for a datagram, and gives it and the address it came from. It may be
+  /// empty. The old contents of the buffer are gone, and it grows if it has to.
+  val recv_from : &self -> &mut Vector<u8> -> async Result<(&Vector<u8>, String), Error>
+  /// From now on, `send` sends to this address, and only what comes from there
+  /// arrives. `Refused` tells later that nothing listens there.
+  val connect : &self -> &String -> async Result<(), Error>
+  val send : &self -> &Vector<u8> -> async Result<(), Error>
+  val recv : &self -> &mut Vector<u8> -> async Result<&Vector<u8>, Error>
