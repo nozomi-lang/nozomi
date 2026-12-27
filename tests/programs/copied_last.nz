@@ -1,0 +1,43 @@
+//! Chains that pass on a struct, an enum or a tuple as a copy. `rustc` writes such a copy in
+//! pieces if it comes before `enumerate` or `filter`, so it comes last there.
+
+struct Order deriving Copy, Debug
+  id: u32
+  price: u32
+  is_buy: bool
+
+enum Message deriving Copy, Debug
+  | Buy u32 u32
+  | Cancel u32
+
+let main () =
+  let orders = [Order { id: 1, price: 2, is_buy: true }, Order { id: 3, price: 4, is_buy: false }]
+  let messages = [Message.Buy 1 2, Message.Cancel 3, Message.Buy 4 5]
+  let numbers: Vector<u32> = [1, 2]
+
+  for (i, order) in orders.enumerate
+    print "#{i} #{order:?}"
+
+  for (n, order) in numbers.zip &orders
+    print "#{n} #{order:?}"
+
+  for order in orders.filter (fun o -> o.price > 2)
+    print "#{order:?}"
+
+  for (i, n) in numbers.enumerate
+    print "#{i} #{n}"
+
+  // Both sides, the last ones first, and a chain that goes on.
+  for (message, order) in messages.zip &orders
+    print "#{message:?} #{order.id}"
+
+  for (i, message) in messages.enumerate.reversed
+    print "#{i} #{message:?}"
+
+  print "#{messages.enumerate.skip 1 |> .len} #{[(1.5, 2), (2.5, 3)].enumerate.map (fun (i, (a, b)) -> a * f64.from (b + i)) |> .sum}"
+
+  let mut seen: usize = 0
+  let cheap = orders.filter fun o ->
+    seen += 1
+    o.price < 3
+  print "#{cheap.len} of #{seen}"

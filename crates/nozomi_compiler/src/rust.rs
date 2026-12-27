@@ -3019,6 +3019,18 @@ impl{args} nz::Show for {name}{args} {{
                 self.expr(test);
                 put!(self, ")");
             }
+            // `rustc` writes a copy in pieces if one of these comes after it. So it does with `zip`,
+            // but that isn't faster with the copy at its end.
+            "steps.enumerate" if let Some(items) = copied_parts(&xs[0]) => {
+                self.method(items, ".0.iter().enumerate().map(|(i, x)| (i, *x))");
+            }
+            "steps.filter_copied" if let Some(items) = copied_parts(&xs[0]) => {
+                put!(self, "nz::steps_filter_late(");
+                self.method(items, ".0.iter()");
+                put!(self, ", ");
+                self.expr(&xs[1]);
+                put!(self, ")");
+            }
             "items.owned" => self.method(&xs[0], ".into_iter()"),
             "items.copied" => self.method(&xs[0], ".0.iter().copied()"),
             "option.lent" => {
@@ -3246,6 +3258,12 @@ fn backwards(items: &Expr) -> Option<(&Expr, &Expr, bool)> {
     let Kind::Std("items.range", xs) = &items.kind else { return None };
     let Kind::Range(a, b, inclusive) = &xs[0].kind else { return None };
     Some((a, b, *inclusive))
+}
+/// The Vector, if this copies its items and they have more than one part.
+fn copied_parts(e: &Expr) -> Option<&Expr> {
+    let Kind::Std("items.copied", xs) = &e.kind else { return None };
+    let Ty::Vector(item) = e.ty.strip() else { return None };
+    matches!(**item, Ty::Named(..) | Ty::Tuple(_) | Ty::Option(_) | Ty::Result(..)).then(|| &xs[0])
 }
 /// The bytes of a Vector and the test, if this keeps those that pass.
 fn filtered_bytes(e: &Expr) -> Option<(&Expr, &Expr)> {

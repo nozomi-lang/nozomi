@@ -45,41 +45,41 @@ large one.
 
 |  | Nozomi | Rust | C++ |
 | --- | ---: | ---: | ---: |
-| million messages in a second | 81 | 92 | 93 |
-| a message | 12.3 ns | 10.8 ns | 10.7 ns |
-| Nozomi against it |  | 1.14x slower | 1.15x slower |
+| million messages in a second | 83 | 96 | 94 |
+| a message | 12.0 ns | 10.4 ns | 10.7 ns |
+| Nozomi against it |  | 1.16x slower | 1.13x slower |
 
 Each message, on average over 50 days:
 
 |  | mean | median | p99 | p99.9 | p99.99 | slowest |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | 27 ns | 26 ns | 64 ns | 90 ns | 117 ns | 194 ns |
-| Rust | 22 ns | 22 ns | 32 ns | 58 ns | 83 ns | 114 ns |
-| C++ | 17 ns | 17 ns | 33 ns | 57 ns | 79 ns | 114 ns |
+| Nozomi | 24 ns | 23 ns | 43 ns | 72 ns | 95 ns | 125 ns |
+| Rust | 22 ns | 22 ns | 32 ns | 57 ns | 82 ns | 112 ns |
+| C++ | 17 ns | 17 ns | 33 ns | 57 ns | 77 ns | 109 ns |
 
 Only the clock, on average:
 
 |  | mean | median | p99 | p99.9 | p99.99 | slowest |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | 20 ns | 20 ns | 27 ns | 29 ns | 32 ns | 89 ns |
-| Rust | 20 ns | 20 ns | 27 ns | 29 ns | 31 ns | 71 ns |
-| C++ | 14 ns | 14 ns | 21 ns | 23 ns | 25 ns | 46 ns |
+| Nozomi | 19 ns | 19 ns | 27 ns | 28 ns | 31 ns | 82 ns |
+| Rust | 19 ns | 19 ns | 26 ns | 28 ns | 30 ns | 78 ns |
+| C++ | 13 ns | 13 ns | 20 ns | 22 ns | 24 ns | 63 ns |
 
 Each message, once:
 
 |  | mean | median | p99 | p99.9 | p99.99 | slowest |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | 29 ns | 41 ns | 83 ns | 125 ns | 167 ns | 32,709 ns |
-| Rust | 27 ns | 41 ns | 42 ns | 84 ns | 166 ns | 20,792 ns |
-| C++ | 20 ns | 0 ns | 42 ns | 84 ns | 125 ns | 21,417 ns |
+| Nozomi | 28 ns | 41 ns | 42 ns | 84 ns | 125 ns | 20,083 ns |
+| Rust | 27 ns | 41 ns | 42 ns | 84 ns | 125 ns | 20,375 ns |
+| C++ | 20 ns | 0 ns | 42 ns | 84 ns | 125 ns | 20,583 ns |
 
 64 messages at once:
 
 |  | mean | median | p99 | p99.9 | p99.99 | slowest |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | 778 ns | 750 ns | 1,083 ns | 1,250 ns | 5,666 ns | 11,875 ns |
-| Rust | 678 ns | 667 ns | 917 ns | 1,042 ns | 4,166 ns | 21,625 ns |
-| C++ | 679 ns | 667 ns | 875 ns | 1,000 ns | 4,833 ns | 19,084 ns |
+| Nozomi | 752 ns | 750 ns | 1,000 ns | 1,125 ns | 5,709 ns | 19,792 ns |
+| Rust | 666 ns | 666 ns | 917 ns | 1,041 ns | 5,791 ns | 21,209 ns |
+| C++ | 675 ns | 667 ns | 875 ns | 1,000 ns | 6,125 ns | 22,208 ns |
 
 These are medians of 7 turns, on an Apple M4 Max with macOS 27.2.1, rustc 1.100.1 and Apple's clang
 21, while nothing else was measured.
@@ -97,7 +97,7 @@ A message takes about 12 nanoseconds, and that is less than the clock of this co
 
 - **How fine it is.** The clock counts in steps of 41.7 ns (`sysctl hw.tbfrequency` says 24 million in a
   second). So a single reading is 0, 41 or 42, 83 and so on, and says little about one message.
-- **What it costs.** One look takes about 20 ns in Nozomi and Rust, and 14 in C++. All times but
+- **What it costs.** One look takes about 19 ns in Nozomi and Rust, and 13 in C++. All times but
   those of the first table have one look in them.
 
 That is why there are several tables:
@@ -127,26 +127,24 @@ that an order can have, so a real exchange would start again from 0 now and then
 
 ## Where Nozomi Loses
 
-Nozomi needs about 1.5 ns more for a message on average, and its p99.9 is 90 ns, against 58 ns in Rust
-and 57 in C++. Most messages are 1 to 3 ns behind. Those that trade are further behind, by
-13 ns with one trade and more with each further one, and changes that move an order by 8 ns. This is
-the average of each kind in the first million messages, with one look at the clock. The script
-doesn't print this table:
+Nozomi needs about 1.6 ns more for a message on average, and its p99.9 is 72 ns, against 57 ns in Rust
+and in C++. Most messages are 1 to 1.5 ns behind. Those that trade are further behind, by 3 ns with
+one trade and more with each further one, and so are changes that move an order. This is the average
+of each kind in the first million messages, with one look at the clock. The script doesn't print this
+table:
 
 |  | messages | Nozomi | Rust |
 | --- | ---: | ---: | ---: |
-| cancel | 459,924 | 23.7 ns | 22.6 ns |
-| limit order, no trade | 425,984 | 27.2 ns | 23.9 ns |
-| limit order, 1 trade | 19,715 | 36.6 ns | 23.5 ns |
-| limit order, 2 trades | 25,011 | 44.5 ns | 25.9 ns |
-| limit order, 3 trades | 10,716 | 60.8 ns | 32.8 ns |
-| limit order, 4 or more | 3,441 | 82.1 ns | 49.9 ns |
-| change that moves an order | 24,761 | 33.8 ns | 25.6 ns |
+| cancel | 459,924 | 22.5 ns | 21.5 ns |
+| limit order, no trade | 425,984 | 24.7 ns | 23.3 ns |
+| limit order, 1 trade | 19,715 | 25.7 ns | 22.7 ns |
+| limit order, 2 trades | 25,011 | 29.8 ns | 24.9 ns |
+| limit order, 3 trades | 10,716 | 41.2 ns | 31.1 ns |
+| limit order, 4 or more | 3,441 | 60.7 ns | 47.3 ns |
+| change that moves an order | 24,761 | 27.0 ns | 24.3 ns |
 
 - **The function that hears of each trade** is called through a pointer in the Rust that Nozomi makes.
-  If we change that Rust by hand so that the compiler knows the function, the gap at trades is gone.
-  That can't be all of it, since the Rust program stays fast with such a pointer. We don't
-  know the rest yet.
+  If we change that Rust by hand so that the compiler knows the function, a message takes 0.6 ns less.
 - **The three layers of the prices** are a `Vector` of `Vector`s, because Nozomi has no lists of a
   fixed size. With the same in Rust, a message takes 0.6 ns more there.
 - **Checks.** Nozomi stops if a number overflows or a place isn't in a list. Rust checks only the

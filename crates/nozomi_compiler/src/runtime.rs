@@ -1534,6 +1534,18 @@ impl<I: Iterator<Item: Copy>, F: FnMut(I::Item) -> bool> Iterator for FilterCopi
         self.0.fold(start, |all, x| if (self.1)(x) { add(all, x) } else { all })
     }
 }
+/// The same, but an item is only copied for good after the test.
+pub struct FilterLate<'a, T, F>(std::slice::Iter<'a, T>, F);
+pub fn steps_filter_late<T: Copy, F: FnMut(T) -> bool>(items: std::slice::Iter<'_, T>, f: F) -> FilterLate<'_, T, F> { FilterLate(items, f) }
+impl<T: Copy, F: FnMut(T) -> bool> Iterator for FilterLate<'_, T, F> {
+    type Item = T;
+    #[inline]
+    fn next(&mut self) -> Option<T> { let f = &mut self.1; self.0.find(|x| f(**x)).copied() }
+    #[inline]
+    fn fold<A, G: FnMut(A, T) -> A>(mut self, start: A, mut add: G) -> A {
+        self.0.fold(start, |all, x| if (self.1)(*x) { add(all, *x) } else { all })
+    }
+}
 /// A function that looks at an item: it gets a borrow, or a copy if that is as cheap.
 pub trait Look<T, R> {
     fn at(&mut self, x: &T) -> R;

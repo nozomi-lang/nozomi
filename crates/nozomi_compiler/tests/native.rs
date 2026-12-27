@@ -555,6 +555,19 @@ fn counting_bytes_has_no_jumps() {
     assert!(!words.contains("&&") && !words.contains("||"), "{words}");
 }
 
+/// If a struct or an enum is copied before `enumerate` or `filter`, `rustc` writes it in pieces
+/// that overlap, and to read it then can mean to wait for them.
+#[test]
+fn a_chain_copies_an_item_at_its_end() {
+    let source = include_str!("../../../tests/programs/copied_last.nz");
+    let rust = nozomi_compiler::build::to_rust("copied_last.nz", source).map_err(show).unwrap().source;
+    let main = rust.split("fn main_").nth(1).unwrap().split("\nfn ").next().unwrap();
+    assert_eq!(main.matches(".iter().enumerate().map(|(i, x)| (i, *x))").count(), 3, "{main}");
+    assert_eq!(main.matches("nz::steps_filter_late(").count(), 2, "{main}");
+    // Numbers are still copied first.
+    assert_eq!(main.matches("nz::steps_enumerate((nz::lend(&numbers_").count(), 1, "{main}");
+}
+
 /// `skip`, `take` and `filter` pass the parts of a text on as they are.
 #[test]
 fn a_loop_over_some_parts_of_a_text_copies_none() {

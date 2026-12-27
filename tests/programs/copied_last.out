@@ -1,0 +1,14 @@
+0 Order { id: 1, price: 2, is_buy: true }
+1 Order { id: 3, price: 4, is_buy: false }
+1 Order { id: 1, price: 2, is_buy: true }
+2 Order { id: 3, price: 4, is_buy: false }
+Order { id: 3, price: 4, is_buy: false }
+0 1
+1 2
+Buy 1 2 1
+Cancel 3 3
+2 Buy 4 5
+1 Cancel 3
+0 Buy 1 2
+2 13.0
+1 of 2
