@@ -13,7 +13,7 @@ let main (columns: String) path ~(separator = ",") ~(total: usize = 0) =
   while true
     let text = try file.read &mut part
     break if text.is_empty
-    let text = text.strip_suffix "\n" |> .unwrap_or &text
+    let text = text.strip_suffix "\n" |> .unwrap_or text
     if total > 0 then add_totals &mut totals text separator wanted[0] total
     else print (keep_columns text separator wanted)
 
@@ -44,12 +44,12 @@ let keep_columns (text: &String) separator wanted =
 
 let add_totals (totals: &mut Map<String, f64>) (text: &String) separator (names: usize) (amounts: usize) =
   for line in text.split "\n"
-    let (mut name, mut amount) = ("", 0.0)
+    let (mut name, mut amount) = (&"", 0.0)
     let mut column: usize = 0
 
     for field in line.split separator
       column += 1
       if column == amounts then amount = field.trim.parse |> .unwrap_or 0.0
-      if column == names then name = field.clone
+      if column == names then name = field
 
     totals[name] += amount

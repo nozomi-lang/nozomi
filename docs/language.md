@@ -40,9 +40,9 @@ struct Order deriving Clone, Debug
 impl Order
   let parse (line: &String) : Result<Self, Problem> =
     fail .Empty if line.trim.is_empty
-    let (name, price) = line.split_once "=" |> .unwrap_or (line.clone, "0")
-    let Ok price = price.parse else fail .BadPrice price
-    Ok Self { name, price }
+    let (name, price) = line.split_once "=" |> .unwrap_or (line, "0")
+    let Ok price = price.parse else fail .BadPrice price.clone
+    Ok Self { name: name.clone, price }
 
   let is_big &self = self.price > 100
 
@@ -360,13 +360,9 @@ differences:
   `for order in self.orders`, `self.note "…"` can change `self.log`.
 - `for x in xs` borrows. `for x in move xs` takes the items out.
 - Text in quotes is a `String`, and there is no `&str`.
-- `text.bytes` is a borrow of the bytes in `text`, so it copies nothing. To keep or change
-  them, or to change the text meanwhile, copy them: `text.bytes.clone`.
+- A part of something is always lent, and a copy is always written `.clone`. See
+  [Parts](#parts).
 - `xs[i]` stops the program when `i` doesn't exist; `xs.get i` gives an Option.
-- `xs[2..5]` is a place inside `xs`: `sum xs[2..5]` and `let part = &xs[2..5]` copy
-  nothing. `parts.push &xs[2..5]` keeps a part, also without a name. A part can only be
-  read, and `xs` can't change while one is in use. A Vector of its own is
-  `xs[2..5].clone`: `let part = xs[2..5]` is an error, like `let name = names[0]`.
 - The steps of a chain are lazy: in `xs.map f |> .filter g |> .first`, each item goes
   through all steps before the next one starts, and no Vector is made in between, also
   not in `ys.extend (xs.map f)`. When the answer is known, no more items are asked for.
@@ -397,7 +393,7 @@ impl Counter
 
 let add_all (counter: &mut Counter) text =
   for word in text.words
-    counter.add word
+    counter.add word.clone
 
 let main () =
   let mut counter = Counter.new
@@ -424,6 +420,70 @@ else can use the map until the last use of `p`.
 What a borrow holds can't be given away: `pairs.map fun p -> p.1.clone`, and
 `self.names.first.unwrap.clone`. A value that you go on using after passing it to
 something that takes it needs a `.clone` too.
+
+### Parts
+
+What gives a part of a text or a Vector copies nothing. A written type doesn't change
+that: only `.clone` makes a copy.
+
+| Lent | A copy |
+| --- | --- |
+| `line.trim` is a `&String` | `line.trim.clone` |
+| `text.get (2..5)` and `line.strip_prefix "#"` are a `&String?` | `text.get (2..5) \|> .map .clone` |
+| `text.words`, `text.lines` and `text.split ","` are a `Vector<&String>` | `text.words \|> .map .clone` |
+| `line.split_once "="` is a `(&String, &String)?` | `.clone` on each side that you keep |
+| `&xs[2..5]` | `xs[2..5].clone` |
+| `text.bytes` | `text.bytes.clone` |
+
+Parts can be kept in a list, a Map or a struct with a `&String`:
+
+```fsharp
+struct Entry
+  level: &String
+  message: &String
+
+let read (line: &String) : Entry? =
+  let (level, message) = try line.split_once " "
+  Some Entry { level, message: message.trim }
+
+let main () =
+  let log = "info  started\nerror disk is full\nerror no network"
+  let mut errors = []
+  for line in log.lines
+    if let Some entry = read line then
+      if entry.level == "error" then errors.push entry.message
+  let mut name = " Ann "
+  name = name.trim.clone
+  print "#{errors:?} #{name}"
+```
+
+```text
+["disk is full", "no network"] Ann
+```
+
+A part is right for as long as what it is a part of is there and stays the same. The
+compiler checks that, says where it goes wrong, and `nozomi fix` writes the `.clone` that is
+missing. These need one:
+
+- `text = text.trim.clone`, as the old text is gone after it. `let text = text.trim` needs
+  none.
+- A text of its own on the other side: `if is_short then name.trim.clone else "#{name}…"`.
+- A field, a list or a result that is a `String`. A function that gives a part says so:
+  `let first (line: &String) : &String = line.trim`.
+- What outlives the text, such as a part of a `line` that a loop makes in each round.
+
+`let part = xs[2..5]` is an error, like `let name = names[0]`: write `&xs[2..5]` or
+`xs[2..5].clone`.
+
+Some methods of a Vector make new lists, with copies of the items: `sorted`, `chunks`,
+`windows`, `take_while`, `skip_while`, `partition`, `group_by`, `tally`, `top` and `top_by`.
+`max_by`, `min_by`, `max_with` and `min_with` give a copy of one item. In a `Vector<&String>`
+the items are borrows, and only those are copied.
+
+There is one exception, for Maps: in `counts[word] += 1` and `groups[word].push x`, a key
+that is lent is copied if it is new.
+
+### Taking a value out
 
 To take a value out of something that is only borrowed, leave another in its place.
 `replace` puts a value there and gives the old one, and needs no `use`. For an Option
