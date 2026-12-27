@@ -277,6 +277,85 @@ true
     assert_eq!(shown, expected);
 }
 
+/// Ranges next to each other have each line once, wherever the cuts are: in a character, at
+/// a line break, or in a line that is longer than a range.
+const RANGES: &str = r##"
+let lines_of (path: &String) (range: Range<u64>) : Result<String, Io.Error> =
+  let mut file = try Fs.open_range path range
+  let (mut part, mut all) = ("", "")
+  while true
+    let text = try file.read &mut part
+    break if text.is_empty
+    all.push_str text
+  Ok all
+
+let bytes_of (path: &String) (range: Range<u64>) : Result<Vector<u8>, Io.Error> =
+  let mut file = try Fs.open_range path range
+  let (mut part, mut all): (Vector<u8>, Vector<u8>) = ([], [])
+  while true
+    let bytes = try file.read_bytes &mut part
+    break if bytes.is_empty
+    all.extend bytes.clone
+  Ok all
+
+let test (path: &String) (text: &String) (size: u64) : Result<(), Io.Error> =
+  try Fs.write path text
+  let (mut all, mut found): (String, u32) = ("", 0)
+  let mut start: u64 = 0
+  while start < u64.from text.len + size
+    let lines = try lines_of path (start..start + size)
+    let bytes = try bytes_of path (start..start + size)
+    assert lines.bytes == bytes
+    if !lines.is_empty then found += 1
+    all.push_str lines
+    start += size
+  print "#{all == text} #{found}"
+  Ok ()
+
+let main () =
+  for size in [1, 2, 3, 5, 7, 100]
+    try test "short" "é\n\nab\n東京 1\n#{"é".repeat 30}\n\nend" size
+  try test "ends" "a\nbc\n" 2
+
+  let mut many = ""
+  let count: u32 = 60000
+  for i in 0..count
+    many.push_str "é#{i}\n"
+  for size in [131072, 131073, 200000, 10000000]
+    try test "many" many size
+  let long = "é".repeat 200000
+  for size in [100000, 300000]
+    try test "long" "a\n#{long}\nb\n#{long}" size
+
+  try Fs.write "few" "a\nb\nc\n"
+  print "#{try lines_of "few" (2..4):?} #{try lines_of "few" (1..4):?} #{try lines_of "few" (3..3):?}"
+  print "#{try lines_of "few" (6..9):?} #{try lines_of "few" (1000..u64.MAX):?} #{try lines_of "few" (0..u64.MAX):?}"
+  if let Err why = Fs.open_range "gone" (0..9) then print "open: #{why}"
+"##;
+
+#[test]
+fn a_file_in_ranges() {
+    let shown = works("ranges", RANGES, |_| {});
+    let expected = r#"true 7
+true 7
+true 6
+true 4
+true 4
+true 1
+true 2
+true 4
+true 4
+true 3
+true 1
+true 2
+true 2
+"b\n" "b\n" ""
+"" "" "a\nb\nc\n"
+open: gone: No such file or directory (os error 2)
+"#;
+    assert_eq!(shown, expected);
+}
+
 /// A file that is written in parts, more than what waits in memory at once.
 const WRITER: &str = r##"
 let write_lines (path: &String) (count: u32) : Result<(), Io.Error> =

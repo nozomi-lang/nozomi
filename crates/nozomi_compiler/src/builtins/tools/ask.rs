@@ -1,7 +1,7 @@
 //! Asks the system: `runtime/system.rs`, with the values of the interpreter.
 
 use super::{as_str, Span};
-use crate::builtins::as_int;
+use crate::builtins::{as_int, as_place};
 use crate::eval::{err, has_stopped, Interp, R};
 use crate::system;
 use crate::value::Value;
@@ -33,7 +33,10 @@ pub fn system<'a>(it: &mut Interp<'a>, name: &str, args: &[Value<'a>], span: &Sp
             };
             result(done_now, done)
         }
-        "fs_open" => result(system::open(&text(0)?), |file| Value::Opened(Rc::new(RefCell::new(file)))),
+        "fs_open" => {
+            let range = as_place(&args[1], span)? as u64..as_place(&args[2], span)? as u64;
+            result(system::open(&text(0)?, range), |file| Value::Opened(Rc::new(RefCell::new(file))))
+        }
         "fs_read_part" | "fs_read_byte_part" => {
             let Value::Opened(file) = &args[0] else { return err(span, "expected an open file") };
             let mut file = file.borrow_mut();

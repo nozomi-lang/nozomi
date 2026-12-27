@@ -19,7 +19,9 @@ pub fn fs_write_part(file: *mut u8, text: Str<'_>) -> Result<(), Error> { known(
 pub fn fs_write_byte_part(file: *mut u8, bytes: List<'_, u8>) -> Result<(), Error> { known(created(file).write(bytes.0), |x| x) }
 pub fn fs_flush(file: *mut u8) -> Result<(), Error> { known(created(file).flush(), |x| x) }
 pub fn fs_finish(file: *mut u8) { drop(unsafe { Box::<system::Writer>::from_raw(file.cast()) }) }
-pub fn fs_open(path: Str<'_>) -> Result<*mut u8, Error> { known(system::open(path.0), |file| Box::into_raw(Box::new(file)).cast()) }
+pub fn fs_open(path: Str<'_>, start: u64, end: u64) -> Result<*mut u8, Error> {
+    known(system::open(path.0, start..end), |file| Box::into_raw(Box::new(file)).cast())
+}
 /// `std/fs.nz` has the only pointer to it, and closes it last.
 fn opened<'a>(file: *mut u8) -> &'a mut system::Open { unsafe { &mut *file.cast() } }
 pub fn fs_read_part(file: *mut u8, text: &mut String) -> Result<(), Error> {

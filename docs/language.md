@@ -616,6 +616,10 @@ A part always ends at the end of a line, and is empty after the last one. `file.
 fills a `Vector<u8>` with bytes, which may end anywhere. The file closes when it goes out of
 scope.
 
+`Fs.open_range path (from..to)` reads only the lines that start in that range of bytes. Of
+ranges next to each other, exactly one has each line, so a `par for` can read a large file on
+every core.
+
 `Fs.create` makes a file to write in parts. Small ones wait in memory until there are enough
 of them:
 

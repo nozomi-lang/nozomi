@@ -3,7 +3,7 @@
 
 use std::ffi::OsString;
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Seek, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::ExitStatusExt;
@@ -77,25 +77,64 @@ impl Writer {
     }
 }
 
-/// An open file.
+/// An open file, or the lines of it that start in a range.
 pub struct Open {
     file: fs::File,
     path: String,
-    /// The start of a line that was read already, but not the end of it.
+    /// What was read already, but not given yet.
     rest: Vec<u8>,
+    /// How many bytes there are until the end of the range.
+    left: u64,
 }
 
 /// The least that a part of a file has room for.
 const PART: usize = 1 << 17;
 
-pub fn open(path: &str) -> Answer<Open> {
-    Ok(Open { file: about(path, fs::File::open(path))?, path: path.into(), rest: Vec::new() })
+pub fn open(path: &str, range: std::ops::Range<u64>) -> Answer<Open> {
+    let file = about(path, fs::File::open(path))?;
+    let mut open = Open { file, path: path.into(), rest: Vec::new(), left: range.end.saturating_sub(range.start) };
+
+    // The first line starts after a line break, which may be the byte before the range.
+    if range.start > 0 && open.left > 0 {
+        about(path, open.file.seek(io::SeekFrom::Start(range.start - 1)))?;
+        open.left += 1;
+        open.skip_line()?;
+    }
+
+    Ok(open)
 }
 impl Open {
+    fn skip_line(&mut self) -> Answer<()> {
+        let mut bytes = Vec::with_capacity(PART);
+
+        loop {
+            bytes.clear();
+            let count = self.fill(&mut bytes)?;
+            let found = bytes.iter().position(|b| *b == b'\n');
+            let end = found.map_or(count, |at| at + 1);
+            self.left = self.left.saturating_sub(end as u64);
+
+            if found.is_some() || count == 0 || self.left == 0 {
+                self.rest.extend_from_slice(&bytes[end..]);
+                return Ok(());
+            }
+        }
+    }
+    /// Where the last line of the range ends, if `bytes` has that.
+    fn last_end(&self, bytes: &[u8]) -> Option<usize> {
+        let last = usize::try_from(self.left).ok()? - 1;
+        let after = bytes.get(last..)?.iter().position(|b| *b == b'\n')?;
+        Some(last + after + 1)
+    }
     /// Puts the next lines into the memory of `text`, all of them whole.
     pub fn read(&mut self, text: &mut String) -> Answer<()> {
+        text.clear();
+
+        if self.left == 0 {
+            return Ok(());
+        }
+
         let mut bytes = std::mem::take(text).into_bytes();
-        bytes.clear();
         bytes.append(&mut self.rest);
         bytes.reserve_exact(PART.saturating_sub(bytes.len()));
 
@@ -107,6 +146,10 @@ impl Open {
             let start = bytes.len();
             let count = self.fill(&mut bytes)?;
 
+            if let Some(end) = self.last_end(&bytes) {
+                break end;
+            }
+
             match bytes[start..].iter().rposition(|b| *b == b'\n') {
                 Some(at) => break start + at + 1,
                 None if count == 0 => break start,
@@ -114,6 +157,7 @@ impl Open {
             }
         };
 
+        self.left = self.left.saturating_sub(end as u64);
         self.rest.extend_from_slice(&bytes[end..]);
         bytes.truncate(end);
         *text = text_of(&self.path, bytes)?;
@@ -123,22 +167,36 @@ impl Open {
     pub fn read_bytes(&mut self, bytes: &mut Vec<u8>) -> Answer<()> {
         bytes.clear();
 
-        if !self.rest.is_empty() {
-            bytes.append(&mut self.rest);
+        if self.left == 0 {
             return Ok(());
         }
 
-        bytes.reserve_exact(PART);
-        self.fill(bytes).map(|_| ())
+        bytes.append(&mut self.rest);
+
+        if bytes.is_empty() {
+            bytes.reserve_exact(PART);
+            self.fill(bytes)?;
+        }
+
+        if let Some(end) = self.last_end(bytes) {
+            bytes.truncate(end);
+            self.left = 0;
+        } else {
+            // One that is left waits for the end of the last line.
+            self.left = self.left.saturating_sub(bytes.len() as u64).max(1);
+        }
+
+        Ok(())
     }
-    /// Reads once, as much as `bytes` still has room for, and says how much it was. Rust's own
-    /// `read` would need zeros there first, for each small file again.
+    /// Reads once, as much as `bytes` still has room for but not far beyond the range, and says
+    /// how much it was. Rust's own `read` would need zeros there first, for each small file again.
     fn fill(&self, bytes: &mut Vec<u8>) -> Answer<usize> {
+        let most = self.left.saturating_sub(bytes.len() as u64).saturating_add(1 << 12).min(1 << 30) as usize;
         let room = bytes.spare_capacity_mut();
 
         loop {
             // SAFETY: the system writes no more than there is room for.
-            let count = unsafe { read_file(self.file.as_raw_fd(), room.as_mut_ptr().cast(), room.len().min(1 << 30)) };
+            let count = unsafe { read_file(self.file.as_raw_fd(), room.as_mut_ptr().cast(), room.len().min(most)) };
 
             if let Ok(count) = usize::try_from(count) {
                 // SAFETY: that many were written.

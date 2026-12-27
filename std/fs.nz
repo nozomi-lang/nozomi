@@ -11,7 +11,8 @@ struct File
 impl Drop for File
   let drop &mut self = Intrinsics.fs_close self.file
 
-let open path = Ok File { file: try Intrinsics.fs_open path }
+let open path = open_range path (0..u64.MAX)
+let open_range path range = Ok File { file: try Intrinsics.fs_open path range.start range.end }
 
 impl File
   let read &mut self (text: &mut String) =
