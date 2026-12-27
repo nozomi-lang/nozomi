@@ -167,6 +167,9 @@ fn arguments_are_read_as_the_interpreter_reads_them() {
             let (code, said) = run_checked(&file, args_owned, Output::Capture(String::new()), facts.clone());
             let Output::Capture(said) = said else { unreachable!() };
             let built = Command::new(&program).args(*args).output().unwrap();
+            // What was asked for is output, and a wrong argument is an error.
+            assert!(built.stdout.is_empty() || built.status.success(), "{source} {args:?}");
+            assert!(built.stderr.is_empty() || !built.status.success(), "{source} {args:?}");
             let printed = [built.stdout, built.stderr].concat();
             assert_eq!(
                 (code.unwrap(), said),
@@ -207,16 +210,16 @@ usage: main WORD [--loud] [--max-n] [--end]
   WORD           The \word\, or `#{word}`.
   --loud
   --max-n VALUE  How often,
-                 from 0 on.
-  --end VALUE
+                 from 0 on. [default: 1]
+  --end VALUE    [default: "."]
 "##;
     let only_about = "/// Says a word.\nlet main (word: String) = print word\n";
 
     for (source, args, code, said) in [
-        (WITH_DOCS, vec!["--help"], 2, help),
+        (WITH_DOCS, vec!["--help"], 0, help),
         (WITH_DOCS, vec![], 2, usage),
         (WITH_DOCS, vec!["hi"], 0, "hi false 1.\n"),
-        (only_about, vec!["--help"], 2, "Says a word.\n\nusage: main WORD\n"),
+        (only_about, vec!["--help"], 0, "Says a word.\n\nusage: main WORD\n"),
     ] {
         let Linked { file, .. } = link("main.nz", source);
         let (errors, facts) = check_file_facts(&file);
@@ -244,7 +247,7 @@ fn a_wrong_flag_is_named() {
         ("hi --max-n=4", 2, format!("there is no flag `--max-n=4`: did you mean `--max-n 4`?\n{usage}")),
         ("hi --max-n", 2, format!("`--max-n` needs a value\n{usage}")),
         ("-- --lowd", 0, "--lowd false 1\n".to_string()),
-        ("hi --help", 2, usage.to_string()),
+        ("hi --help", 0, format!("{usage}\n  WORD\n  --loud\n  --max-n VALUE  [default: 1]\n")),
     ] {
         let args = args.split(' ').map(String::from).collect();
         let (result, Output::Capture(out)) = run_checked(&file, args, Output::Capture(String::new()), facts.clone())

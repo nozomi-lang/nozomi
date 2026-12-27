@@ -4,7 +4,7 @@
 //! the program on borrows and types, which `nozomi run` checks first, and
 //! reports the mistakes it meets as run-time errors.
 
-use crate::arguments;
+use crate::arguments::{self, Stop};
 use crate::ast::*;
 use crate::builtins;
 use crate::builtins::steps::{takes_steps, Steps};
@@ -280,8 +280,12 @@ impl<'a> Interp<'a> {
 
         let argv = match self.main_args(def, &args) {
             Ok(a) => a,
-            Err(msg) => {
-                self.write_err(&msg);
+            Err(stop) if stop.is_help => {
+                self.write_out(&(stop.text + "\n"));
+                return Ok(0);
+            }
+            Err(stop) => {
+                self.write_err(&(stop.text + "\n"));
                 return Ok(2);
             }
         };
@@ -322,7 +326,7 @@ impl<'a> Interp<'a> {
 
     /// `main`'s parameters are the command line: positional
     /// parameters are arguments, labelled ones are `--flags`.
-    fn main_args(&mut self, def: &'a FnDef, args: &[String]) -> Result<Vec<(Option<String>, Value<'a>)>, String> {
+    fn main_args(&mut self, def: &'a FnDef, args: &[String]) -> Result<Vec<(Option<String>, Value<'a>)>, Stop> {
         let mut out = Vec::new();
 
         if def.unit_param || def.params.is_empty() {
@@ -344,10 +348,10 @@ impl<'a> Interp<'a> {
                 is_switch: is_switch(p, ty),
             })
             .collect();
-        let usage = || format!("{}\n", arguments::usage(&parameters));
-        let given = arguments::read(&def.docs[0], &parameters, args.to_vec()).map_err(|message| message + "\n")?;
+        let usage = || Stop::from(arguments::usage(&parameters));
+        let given = arguments::read(&def.docs[0], &parameters, args.to_vec())?;
         let mut pos = given.positional.iter();
-        let wrong = |m: String| format!("{m}\n{}", usage());
+        let wrong = |m: String| Stop::from(format!("{m}\n{}", usage().text));
 
         for ((p, name), ty) in def.params.iter().zip(&names).zip(types) {
             let read = |text: &str, ty: &Ty| parse_arg(text, ty, name).map_err(wrong);

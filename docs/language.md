@@ -824,7 +824,7 @@ Greets someone.
 usage: main NAME [--times]
 
   NAME           Who to greet.
-  --times VALUE  How often.
+  --times VALUE  How often. [default: 1]
 ```
 
 What is typed or piped in comes from `Io`: `Io.read_all` gives all of it as text, and

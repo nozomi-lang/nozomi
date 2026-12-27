@@ -133,8 +133,12 @@ impl Args {
 
         let given = match arguments::read(about, spec, std::env::args().skip(1).collect()) {
             Ok(given) => given,
-            Err(message) => {
-                eprintln!("{message}");
+            Err(stop) if stop.is_help => {
+                write_out(&mut OUT.lock().unwrap(), stop.text.as_bytes(), b"\n");
+                std::process::exit(0)
+            }
+            Err(stop) => {
+                eprintln!("{}", stop.text);
                 std::process::exit(2)
             }
         };

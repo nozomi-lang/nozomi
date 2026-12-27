@@ -728,7 +728,16 @@ impl Parser<'_> {
             }
 
             if is_main && def.docs.len() == def.params.len() {
-                def.docs.push(self.doc_text(param));
+                let mut docs = self.doc_text(param);
+                let default = def.params.last().and_then(|p| p.default.as_ref());
+                let default = default.map(|d| &self.src[d.span.clone()]);
+
+                // `false` and `None` are what everyone expects without the flag.
+                if let Some(text) = default.filter(|t| !["false", "None"].contains(t) && !t.contains('\n')) {
+                    docs = format!("{docs} [default: {text}]").trim_start().to_string();
+                }
+
+                def.docs.push(docs);
             }
         }
 

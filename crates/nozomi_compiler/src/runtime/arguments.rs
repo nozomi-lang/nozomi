@@ -11,6 +11,18 @@ pub struct Parameter<'a> {
     pub is_switch: bool,
 }
 
+/// Why the program doesn't run: it was asked for help, or the arguments don't fit.
+pub struct Stop {
+    pub text: String,
+    pub is_help: bool,
+}
+
+impl From<String> for Stop {
+    fn from(text: String) -> Stop {
+        Stop { text, is_help: false }
+    }
+}
+
 pub struct Given {
     pub positional: Vec<String>,
     /// The value of each flag, but none for a switch.
@@ -62,9 +74,9 @@ fn help(about: &str, parameters: &[Parameter]) -> String {
 }
 
 /// If the arguments don't fit, what to print.
-pub fn read(about: &str, parameters: &[Parameter], arguments: Vec<String>) -> Result<Given, String> {
+pub fn read(about: &str, parameters: &[Parameter], arguments: Vec<String>) -> Result<Given, Stop> {
     if arguments.iter().take_while(|a| *a != "--").any(|a| a == "--help") {
-        return Err(help(about, parameters));
+        return Err(Stop { text: help(about, parameters), is_help: true });
     }
 
     let mut given = Given { positional: Vec::new(), flags: Vec::new() };
@@ -82,12 +94,12 @@ pub fn read(about: &str, parameters: &[Parameter], arguments: Vec<String>) -> Re
         };
         let name = name.replace('-', "_");
         let Some(p) = parameters.iter().find(|p| p.is_flag && p.name == name) else {
-            return Err(format!("{}\n{}", unknown(parameters, &argument), usage(parameters)));
+            return Err(format!("{}\n{}", unknown(parameters, &argument), usage(parameters)).into());
         };
         let value = if p.is_switch { None } else { left.next() };
 
         if value.is_none() && !p.is_switch {
-            return Err(format!("`{argument}` needs a value\n{}", usage(parameters)));
+            return Err(format!("`{argument}` needs a value\n{}", usage(parameters)).into());
         }
 
         given.flags.push((name, value));
