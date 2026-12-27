@@ -22,6 +22,13 @@ pub(crate) fn is_script(def: &FnDef) -> bool {
     def.name == "main" && def.span == def.body.span
 }
 
+/// Is this parameter a `(x: T)`? Then `T` can be a borrow.
+pub(super) fn can_hold(def: &FnDef, ps: &[check::FnParam], i: usize) -> bool {
+    let first = def.receiver.is_some() as usize;
+    let is_written = matches!(def.params.get(i).map(|p| &p.ty), Some(Some(Type::Path { .. })));
+    is_written && matches!(ps.get(first + i), Some(p) if matches!(p.ty, check::Ty::Param(_)))
+}
+
 impl<'a> Lowerer<'a> {
     pub(super) fn program(
         &mut self,
@@ -289,6 +296,7 @@ impl<'a> Lowerer<'a> {
             .enumerate()
             .map(|(i, t)| match t {
                 Ty::Ref(_) if i >= last => t,
+                Ty::Ref(of) if i >= first && can_hold(def, ps, i - first) && !self.is_copy(of) => t,
                 _ => borrow_there(t).filter(|_| is_open(i)).unwrap_or(t.strip()),
             })
             .cloned()
@@ -299,6 +307,8 @@ impl<'a> Lowerer<'a> {
         {
             self.learn(own, ty, &mut subst);
         }
+
+        self.only_known_borrows(def, ps, &mut actual, &subst);
 
         // `(key: &T -> K)`: the function is lent its arguments.
         for (p, a) in def.params.iter().zip(actual.iter_mut().skip(first)) {
@@ -448,6 +458,28 @@ impl<'a> Lowerer<'a> {
             local: local.cloned(),
         });
         (name, params, given(ret))
+    }
+
+    /// A `(x: T)` that gets `&a` holds the borrow, unless something else says that `T` is
+    /// the value.
+    fn only_known_borrows(&self, def: &FnDef, ps: &[check::FnParam], actual: &mut [Ty], known: &Subst) {
+        let first = def.receiver.is_some() as usize;
+        let is_lent = |i: usize, a: &Ty| i >= first && can_hold(def, ps, i - first) && matches!(a, Ty::Ref(_));
+        let mut known = known.clone();
+
+        for (i, (p, a)) in ps.iter().zip(actual.iter()).enumerate() {
+            if !is_lent(i, a) && !matches!(a, Ty::Fn(..)) {
+                self.learn_inside(&p.ty, a, &mut known);
+            }
+        }
+
+        for (i, (p, a)) in ps.iter().zip(actual).enumerate() {
+            let check::Ty::Param(id) = &p.ty else { continue };
+
+            if is_lent(i, a) && known.params.get(id).is_some_and(|t| !matches!(t, Ty::Ref(_))) {
+                *a = a.strip().clone();
+            }
+        }
     }
 
     pub(super) fn function(&mut self, job: Job<'a>) -> Function {

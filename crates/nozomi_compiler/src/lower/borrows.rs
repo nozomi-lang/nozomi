@@ -271,12 +271,26 @@ impl<'a> Lowerer<'a> {
                     l.held(body)
                 }
                 ExprKind::Function(arms) => l.held_arms(arms.iter().map(|a| (&a.pat, &a.body)), &params[0]),
+                ExprKind::Name(n) if l.lookup(n).is_none() => l.given_by(f, params, plain),
                 _ => None,
             });
             l.cx.ret.pop();
             held
         });
         filled(&held.unwrap_or(plain.clone()), plain)
+    }
+
+    /// What the function `f` gives for these arguments.
+    fn given_by(&mut self, f: E<'a>, params: &[Ty], plain: &Ty) -> Option<Ty> {
+        let mut args = Vec::new();
+
+        for t in params {
+            let name = self.fresh("arg");
+            self.cx.vars.insert(name.clone(), Var { ty: t.clone(), mutable: false, param: None });
+            args.push((None, Arg::Core(self.local(&name, &f.span))));
+        }
+
+        Some(self.apply(f, args, Some(plain.clone()), f, None).ty)
     }
 
     /// Lowers something only to see its type.

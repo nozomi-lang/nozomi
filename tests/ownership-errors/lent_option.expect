@@ -1,0 +1,5 @@
+9: error[move-out-of-borrow]: this value is borrowed here, so it can't be moved
+10: error[move-out-of-borrow]: `self` is borrowed here, so its value can't be moved
+11: error[move-out-of-borrow]: this value is borrowed here, so it can't be moved
+12: error[move-out-of-borrow]: this value is borrowed here, so it can't be moved
+13: error[move-out-of-borrow]: this value is borrowed here, so it can't be moved

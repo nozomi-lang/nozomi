@@ -1,0 +1,25 @@
+let wrap<T> (x: T) : T? = Some x
+let pair<T> (a: T) (b: T) : Vector<T> = [a, b]
+let keep<T> (x: T) (all: &mut Vector<T>) = all.push x
+let take (s: String) = print s
+
+let copy (s: &String) : String? = wrap s
+
+let made (letter: char) : &String? =
+  let s = "#{letter}!"
+  wrap &s
+
+let main () =
+  let mut word = "abc"
+  let held = wrap &word
+  word.push 'x'
+  print "#{held:?} #{made 'x':?} #{copy &word:?}"
+  let kept = wrap &word
+  let moved = word
+  print "#{kept:?} #{moved}"
+  let other = "abd"
+  let mut all = ["x"]
+  keep &other &mut all
+  keep &other.clone &mut all
+  print "#{all:?} #{pair &other moved:?}"
+  take other

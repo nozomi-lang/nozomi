@@ -1285,3 +1285,37 @@ fn a_wrong_format_says_which_there_are() {
         assert!(err.contains(&format!("`{spec}` is not a format spec")) && err.contains(help), "{err}");
     }
 }
+
+#[test]
+fn a_borrow_where_a_value_is_needed_loses_its_sign() {
+    let text = "let take (s: String) = print s
+
+let main () =
+  let words = [\"a\", \"b\"]
+  let word = \"abc\"
+  take &word
+  take &word.clone
+  take (&words[0])
+  print \"#{word} #{words.len}\"
+";
+    let path = file("signs", text);
+    let (_, _, said) = nozomi(&["fix", path.to_str().unwrap()]);
+    let fixed = std::fs::read_to_string(&path).unwrap();
+    assert!(fixed.contains("  take word.clone\n  take word.clone\n  take words[0].clone\n"), "{fixed}{said}");
+    assert!(nozomi(&["check", path.to_str().unwrap()]).0);
+}
+
+#[test]
+fn a_step_that_takes_an_option_gets_a_copy_before_it() {
+    let text = "struct Page
+  title: String?
+
+impl Page
+  let name &self : String = self.title |> .unwrap_or \"none\"
+
+let main () = print (Page { title: None }).name
+";
+    let path = file("steps", text);
+    let (_, _, said) = nozomi(&["check", path.to_str().unwrap()]);
+    assert!(said.contains("+   let name &self : String = self.title |> .clone |> .unwrap_or \"none\""), "{said}");
+}

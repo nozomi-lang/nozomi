@@ -1,0 +1,54 @@
+/// A `(x: T)` that gets `&a` holds a borrow.
+struct Held<T>
+  item: T
+  times: usize
+
+struct Word
+  text: String
+
+impl Held<T>
+  let of (item: T) : Held<T> = Held { item, times: 1 }
+  let next self (item: T) : Held<T> = Held { item, times: self.times + 1 }
+
+let wrap<T> (x: T) : T? = Some x
+let pair<T> (a: T) (b: T) : Vector<T> = [a, b]
+let same<T> (x: T) : T = x
+let shown<T: Display> (x: T) : String = "<#{x}>"
+let larger<T: Ord> (a: T) (b: T) : T = if a > b then a else b
+let keep<T> (x: T) (all: &mut Vector<T>) = all.push x
+let apply<T, U> (x: T) (f: T -> U) : U = f x
+let through x = wrap x
+let first<T> (xs: &Vector<T>) : &T = &xs[0]
+let later<T> (x: T?) : T? =
+  match move x with
+    | Some v -> wrap v
+    | None -> None
+
+let main () =
+  let word = "abc"
+  let other = "abd"
+  let words = ["one", "two"]
+  print "#{wrap &word:?} #{pair &word &other:?} #{same &word} #{shown &word}"
+  print (larger &word &other)
+  print "#{&word |> wrap:?} #{wrap (first &words):?}"
+  print "#{apply &word (fun w -> w.len)}"
+  let h = Held.of &word
+  print h.item
+  let h = h.next &other
+  print "#{h.item} #{h.times}"
+  let mut all: Vector<&String> = []
+  keep &word &mut all
+  keep &other &mut all
+  print "#{all:?}"
+  for w in words
+    print "#{wrap w:?}"
+  let found = words.map wrap
+  print "#{found:?}"
+  match words.first with
+    | Some w -> print "#{wrap w:?}"
+    | None -> ()
+  let n: i32 = 3
+  print "#{wrap &n:?} #{larger &n &4}"
+  let w = Word { text: "deep" }
+  print "#{wrap &w.text:?} #{(wrap &w).unwrap.text}"
+  print "#{through word:?} #{later (Some other):?}"

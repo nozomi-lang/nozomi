@@ -110,16 +110,31 @@ pub(super) fn call_borrow_removal(source: &str) -> String {
 fn takes_anything(tree: &Tree) -> HashSet<&str> {
     let text = |id: u32| &tree.source[tree.node(id).range.clone()];
     let mut names = HashSet::from(["fold"]);
+    // Each node, and the `<T>` of the `impl` that it is in.
+    let mut stack = vec![(tree.root, "")];
 
-    for id in 0..tree.nodes.len() as u32 {
-        let part = |kind| tree.child_ids(id).iter().copied().filter(move |&c| tree.node(c).kind == kind);
-        let Some((name, generics)) = part(NodeKind::DefName).next().and_then(|c| text(c).split_once('<')) else {
-            continue;
+    while let Some((id, of_impl)) = stack.pop() {
+        let of_impl = match tree.node(id).kind {
+            NodeKind::ImplItem => {
+                text(id).trim_start().lines().next().and_then(|line| line.rsplit_once('<')).map_or("", |(_, t)| t)
+            }
+            _ => of_impl,
         };
-        let types: Vec<&str> =
-            generics.trim_end_matches('>').split(',').map(|t| t.split(':').next().unwrap_or("").trim()).collect();
+        stack.extend(tree.child_ids(id).iter().map(|&c| (c, of_impl)));
+
+        let part = |kind| tree.child_ids(id).iter().copied().filter(move |&c| tree.node(c).kind == kind);
+        let Some(def) = part(NodeKind::DefName).next().map(text) else { continue };
+        let (name, generics) = def.split_once('<').unwrap_or((def, ""));
+
+        let types: Vec<&str> = [generics, of_impl]
+            .iter()
+            .flat_map(|all| all.trim_end().trim_end_matches('>').split(','))
+            .map(|t| t.split(':').next().unwrap_or("").trim())
+            .filter(|t| !t.is_empty())
+            .collect();
         let is_any =
             |param: &str| param.trim_end_matches(')').split_once(':').is_some_and(|(_, t)| types.contains(&t.trim()));
+
         if part(NodeKind::Params).any(|c| is_any(text(c))) {
             names.insert(name.trim());
         }

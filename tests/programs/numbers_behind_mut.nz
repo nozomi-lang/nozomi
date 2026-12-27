@@ -1,0 +1,34 @@
+/// A name for a `&mut` to a number copies it into a value, and doesn't lend it.
+struct Item deriving Debug
+  list: usize
+  is_empty: bool
+  name: String
+
+let parts () =
+  let mut items = [Item { list: 1, is_empty: true, name: "a" }]
+  let Item { list, is_empty, name } = &mut items[0]
+  let all = [is_empty]
+  is_empty = false
+  let some = Some list
+  list = 4
+  let held = Item { list, is_empty, name: name.clone }
+  is_empty = true
+  let deep = ("d", (list, is_empty))
+  list = 5
+  name.push 'x'
+  print "#{all:?} #{some:?} #{held:?} #{deep:?}"
+  print "#{items:?}"
+
+let change (n: &mut i32) =
+  let pair = (n, "n")
+  n += 1
+  print "#{pair:?}"
+
+let main () =
+  parts
+  let mut a = 1
+  change &mut a
+  let mut s = "x"
+  let t = &mut s
+  let p = (t, "t")
+  print "#{p:?} #{a}"

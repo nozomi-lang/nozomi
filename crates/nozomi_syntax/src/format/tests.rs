@@ -1238,12 +1238,16 @@ fn a_borrow_in_a_value_stays() {
         "let f x = x.map fun p -> &p.name\n",
         "let f x = x.fold &x[0] longer\n",
         "let pick<T> (n: u32) (x: T) = x\n\nlet f x = pick 1 &x\n",
+        "impl Held<T>\n  let of (item: T) : Held<T> = Held { item }\n\nlet f x = Held.of &x\n",
+        "struct A\n\nimpl Held<K, V>\n  let next self (item: V) = item\n\nlet f x = x.next &x\n",
     ] {
         assert_eq!(format(source), source);
     }
 
     let other = "let show<T: Display> (x: &T) = print x\n\nlet f x = show &x\n";
     assert_eq!(format(other), other.replace("show &x", "show x"));
+    let other = "impl Held<T>\n  let add &self (n: u32) = n\n\nlet f x = x.add &x\n";
+    assert_eq!(format(other), other.replace("add &x", "add x"));
 }
 
 /// A read-only borrow is not written at the call: a written `&`

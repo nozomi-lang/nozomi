@@ -1,0 +1,35 @@
+/// `map` lends what is in an Option that is itself only borrowed.
+struct Page
+  title: String?
+  links: Vector<String>?
+  size: Result<String, String>
+
+impl Page
+  let count &self = self.links |> .map (fun links -> links.len) |> .unwrap_or 0
+  let name &self : &String? = self.title.map fun t -> t
+  let loud &self = self.title.map (_.upper)
+  let long &mut self =
+    let n = self.title.map .len
+    self.title = None
+    n
+
+let half x = x.map fun (s: String) -> s
+
+let find (all: &Vector<String?>) = all[0].map .len
+
+let main () =
+  let mut page = Page { title: Some "Home", links: Some ["a", "b"], size: Ok "x" }
+  print "#{page.count} #{page.name:?} #{page.loud:?}"
+  print "#{page.long:?} #{page.title:?}"
+  let names = [Some "one", None]
+  print "#{find &names:?}"
+  for name in &names
+    print "#{name.map fun n -> n.len:?}"
+  let own = Some "own"
+  let moved = own.map fun s -> s
+  print "#{moved:?} #{half (Some "h"):?}"
+  let kept = Some "kept"
+  let lent = &kept
+  let len = lent.map .len
+  let same = lent.map fun s -> s
+  print "#{len:?} #{same:?} #{kept:?}"

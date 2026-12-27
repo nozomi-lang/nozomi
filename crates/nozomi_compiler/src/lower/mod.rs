@@ -199,6 +199,10 @@ struct Lowerer<'a> {
     /// of the name, and the same for the pattern being read.
     lent_from: HashMap<usize, Span>,
     from: Option<Span>,
+    /// Where the `&` before each borrowed value is, by the place of the value.
+    and_signs: HashMap<usize, Span>,
+    /// What `x` is in `x |> .name`, by the name that it gets.
+    piped: HashMap<String, Span>,
     /// See `Program::borrows`.
     borrows: HashMap<usize, Type>,
     /// Where each `mut` is, with its pattern and name, and which of those
@@ -298,6 +302,8 @@ fn lower_from<'a>(
         copied_parts: HashSet::new(),
         stored_borrows: HashSet::new(),
         lent_from: HashMap::new(),
+        and_signs: HashMap::new(),
+        piped: HashMap::new(),
         from: None,
         sees_copies: false,
         chain_of: None,

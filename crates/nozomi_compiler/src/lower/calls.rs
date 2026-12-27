@@ -1,5 +1,6 @@
 //! Calls of functions, methods and variants.
 
+use super::functions::can_hold;
 use super::library::{collect, is_chain};
 use super::types::builtin_name;
 use super::*;
@@ -135,7 +136,7 @@ impl<'a> Lowerer<'a> {
         Some(ex(Kind::Std("char.as_text", vec![c]), Ty::Str, &span))
     }
     /// `count text.words`: only the call says that these are borrows of texts.
-    fn items_first(&mut self, a: &mut Arg<'a>) {
+    fn items_first(&mut self, a: &mut Arg<'a>, can_hold: bool) {
         let Arg::Ast(e) = a else { return };
 
         if !matches!(e.kind, ExprKind::Call(..) | ExprKind::Field(..)) || is_made_here(e) || super::empty::is_empty(e) {
@@ -145,8 +146,23 @@ impl<'a> Lowerer<'a> {
         let ty = self.type_of(e);
         let has_items = matches!(ty, Ty::Vector(_) | Ty::Option(_) | Ty::Map(..) | Ty::Tuple(_) | Ty::Result(..));
 
-        if has_items && !self.is_copy(&ty) {
+        if (has_items || can_hold) && !matches!(ty, Ty::Fn(..)) && !self.is_copy(&ty) {
             *a = Arg::Core(self.expr(e, None));
+        }
+    }
+
+    /// The type of an argument for a `(x: T)`, which can hold a borrow.
+    fn lent_type(&mut self, a: &Arg<'a>) -> Ty {
+        match a {
+            Arg::Ast(e) if matches!(e.kind, ExprKind::Name(_) | ExprKind::Ref { mutable: false, .. }) => {
+                self.held_type(e)
+            }
+            Arg::Core(Expr { kind: Kind::Local(n), ty, .. })
+                if self.cx.vars[n].param.is_some() && !self.keeps_borrow(n) =>
+            {
+                ty.strip().clone()
+            }
+            a => self.arg_type(a),
         }
     }
 
@@ -368,6 +384,11 @@ impl<'a> Lowerer<'a> {
                         let x = l.arg(a, None);
                         let value = l.borrow_place(x);
                         let pat = l.pat(p, &value.ty.clone());
+
+                        if let (Pat::Bind(name, ..), false) = (&pat, is_closure) {
+                            l.piped.insert(name.clone(), value.span.clone());
+                        }
+
                         stmts.push(Stmt::Let { pat, value, else_: None });
                     }
 
@@ -526,9 +547,14 @@ impl<'a> Lowerer<'a> {
             }
         }
 
-        given.iter_mut().flatten().for_each(|a| self.items_first(a));
         let sig = self.t.fns[&(def as *const _)].clone();
         let check::Ty::Fn(ps, _) = &sig else { unreachable!() };
+        let can_hold = |i: usize| can_hold(def, ps, i);
+
+        for (i, a) in given.iter_mut().enumerate() {
+            a.iter_mut().for_each(|a| self.items_first(a, can_hold(i)));
+        }
+
         let mut actual = Vec::new();
 
         if let Some(r) = &recv {
@@ -546,7 +572,8 @@ impl<'a> Lowerer<'a> {
                         let ret = self.held_result(a, &ps, &ret);
                         Ty::Fn(ps, bx(ret))
                     }
-                    (t, _) => t,
+                    (t, _) if !can_hold(i) => t,
+                    _ => self.lent_type(a),
                 },
                 None => {
                     // A default: its type is the parameter's.

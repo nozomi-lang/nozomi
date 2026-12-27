@@ -1,0 +1,17 @@
+struct Page
+  title: String?
+  size: Result<String, String>
+  links: Vector<String>
+
+let shout (s: String) : String = s.upper
+
+impl Page
+  let name &self : String = self.title |> .unwrap_or "none"
+  let must &self : String = self.title.unwrap
+  let loud &self = self.title |> .map shout
+  let louder &self = self.links |> .map shout
+  let len &self = self.size |> .map .len
+
+let main () =
+  let page = Page { title: Some "a", size: Ok "x", links: ["a"] }
+  print "#{page.name} #{page.must} #{page.loud:?} #{page.louder:?} #{page.len:?}"

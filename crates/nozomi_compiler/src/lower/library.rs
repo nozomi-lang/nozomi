@@ -330,7 +330,7 @@ impl<'a> Lowerer<'a> {
                         std(if is_option { "option.unwrap_or_else" } else { "result.unwrap_or_else" }, vec![r, f], t)
                     }
                     "map" | "map_err" => {
-                        let r = self.own_as(recv, &base);
+                        let (r, base) = self.owned_or_lent(recv, base);
 
                         let (from, to) = match (&base, &ty) {
                             (Ty::Option(t), Ty::Option(u)) => (t, u),

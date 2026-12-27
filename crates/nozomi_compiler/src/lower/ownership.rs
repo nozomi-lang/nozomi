@@ -108,6 +108,22 @@ impl<'a> Lowerer<'a> {
             return self.need_text(place, &whole);
         }
 
+        let and_sign = match &place.kind {
+            Kind::Deref(b) if matches!(b.kind, Kind::Ref(_)) => self.and_signs.get(&place.span.start).cloned(),
+            _ => None,
+        };
+
+        if let (Kind::Deref(b), Some(sign)) = (&place.kind, &and_sign) {
+            if matches!(&b.kind, Kind::Ref(x) if !is_place(x)) {
+                let err = self.error("move-out-of-borrow", &place.span, "this is a borrow, because of the `&`");
+                err.label = Some("an owned value is needed here".into());
+                err.help = Some("leave out the `&`".into());
+                err.fix = Fix::replace(Applies::Machine, sign.clone(), "");
+                return;
+            }
+        }
+
+        let piped = root(place).and_then(|n| self.piped.get(n)).cloned();
         let in_vector = matches!(e.kind, Kind::Index(..)) || is_part(e);
         let is_written = root(place).is_some_and(is_written);
         let called = called(e);
@@ -165,17 +181,42 @@ impl<'a> Lowerer<'a> {
         // A part is only copied to be kept, so the copy is what was meant.
         let applies = if is_part(place) || place.ty == Ty::Str { Applies::Machine } else { Applies::Maybe };
         err.fix = Fix::insert(applies, place.span.end, ".clone").filter(|_| can_follow);
+
+        if let (Some(fix), Some(sign)) = (&mut err.fix, and_sign) {
+            let without = Fix::replace(applies, sign, "").map(|f| f.edits);
+            fix.edits.splice(0..0, without.into_iter().flatten());
+        }
+
         let help = if in_vector {
             "borrow it with `&` where a borrow is enough, or copy it with `.clone`"
         } else if lent_from.is_some() {
             "copy it with `.clone`, or take the value with `move` in the `match` or `for` that borrows it"
         } else if can_follow || called.is_some_and(is_call_written) {
             "copy it with `.clone`"
+        } else if let Some(value) = piped {
+            err.help = Some("copy it before this step, with `|> .clone`".into());
+            err.fix = Fix::after(&value, " |> .clone").map(|fix| Fix { applies, ..fix });
+            return;
         } else {
             err.help = Some("copy it in a closure that names it, as in `fun x -> f x.clone`".into());
             return;
         };
         err.help = Some(format!("{help}{or_way_out}"));
+    }
+
+    /// An Option that can't be moved lends what is in it.
+    pub(super) fn owned_or_lent(&mut self, e: Expr, ty: Ty) -> (Expr, Ty) {
+        let errors = self.errors.len();
+        let owned = self.own_as(e.clone(), &ty);
+
+        match &ty {
+            Ty::Option(t) if self.errors.len() > errors => {
+                self.errors.truncate(errors);
+                let lent = Ty::Option(bx((**t).clone().by_ref()));
+                (self.own_as(e, &lent), lent)
+            }
+            _ => (owned, ty),
+        }
     }
 
     /// Can the program put another value in this place?

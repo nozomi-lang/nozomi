@@ -422,7 +422,8 @@ write `if let Some p = map.get_mut key then p.score += 1`: it adds no key, and n
 else can use the map until the last use of `p`.
 
 What a borrow holds can't be given away: `pairs.map fun p -> p.1.clone`, and
-`self.names.first.unwrap.clone`. `pair.clone` copies all parts of a tuple. A value that you
+`self.names.first.unwrap.clone`. An Option behind a borrow lends what is in it to `map`, as
+in `self.title.map .len`. `pair.clone` copies all parts of a tuple. A value that you
 go on using after passing it to something that takes it needs a `.clone` too.
 
 ### Parts
@@ -583,8 +584,9 @@ let main () =
 
 Inside a value the `&` is written: `[&a, &b]`, `Some &a`,
 `if a > b then &a else &b` and `people.map fun p -> &p.name` hold borrows. So
-does a `(x: T)` that gets `&a`. A function that returns a borrow says so with
-`: &T`, and `let mut found = []` needs its type written when it gets borrows.
+does a `(x: T)` that gets `&a`, if nothing else says that `T` is the value: with
+`let wrap<T> (x: T) : T? = Some x`, `wrap &word` is a `&String?`. A function that returns
+a borrow says so with `: &T`, and `let mut found = []` needs its type written when it gets borrows.
 
 ## Errors
 

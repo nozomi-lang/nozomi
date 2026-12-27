@@ -1,0 +1,4 @@
+6: error[move-out-of-borrow]: this is borrowed from `s`, and a text of its own is needed here
+22: error[move-out-of-borrow]: `other` is borrowed here, so its value can't be moved
+23: error[move-out-of-borrow]: this is a borrow, because of the `&`
+24: error[move-out-of-borrow]: `other` is borrowed here, so its value can't be moved

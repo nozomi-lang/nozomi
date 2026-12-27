@@ -107,6 +107,7 @@ impl<'a> Lowerer<'a> {
                 if *mutable {
                     self.borrow_mut_of_place(x)
                 } else {
+                    self.and_signs.insert(x.span.start, span.start..x.span.start);
                     self.borrow(x)
                 }
             }
@@ -199,7 +200,11 @@ impl<'a> Lowerer<'a> {
                         match w {
                             Some(w) => self.own_as(y, &w),
                             None => {
-                                let t = y.ty.clone().stored();
+                                let t = match &y.ty {
+                                    // A number behind a name is copied, as in `let x = n`.
+                                    Ty::RefMut(t) if is_place(&y) && self.is_copy(t) => (**t).clone(),
+                                    t => t.clone().stored(),
+                                };
                                 self.own_as(y, &t)
                             }
                         }
