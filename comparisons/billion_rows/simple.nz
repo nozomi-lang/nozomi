@@ -1,0 +1,40 @@
+/// The lowest, mean and highest temperature of each weather station, from lines such as
+/// `Hamburg;12.0`: https://github.com/gunnarmorling/1brc
+
+/// In tenths of a degree, so that a sum is exact.
+struct Station deriving Clone
+  lowest: i64
+  highest: i64
+  sum: i64
+  count: i64
+
+let main path =
+  let mut stations: Map<String, Station> = Map.new
+  let mut file = try Fs.open path
+  let mut part = ""
+
+  while true
+    break if (try file.read &mut part).is_empty
+
+    for line in part.lines
+      let (name, number) = try line.split_once ";" else "no `;` in #{line:?}"
+      let degrees: f64 = try number.parse
+      let tenths = i64.truncate_from (degrees * 10.0).round
+
+      if let Some station = stations.get_mut name then
+        station.lowest = station.lowest.min tenths
+        station.highest = station.highest.max tenths
+        station.sum += tenths
+        station.count += 1
+      else
+        stations[name.clone] = Station { lowest: tenths, highest: tenths, sum: tenths, count: 1 }
+
+  let mut rows = stations.to_vector
+  rows.sort_with fun a b -> a.0.cmp b.0
+  let shown = rows.map fun (name, station) -> show name station
+  print "{#{shown.join ", "}}"
+
+let show name station =
+  // The contest rounds a half up.
+  let mean = (f64.from station.sum / f64.from station.count + 0.5).floor
+  "#{name}=#{f64.from station.lowest / 10.0:.1}/#{mean / 10.0:.1}/#{f64.from station.highest / 10.0:.1}"

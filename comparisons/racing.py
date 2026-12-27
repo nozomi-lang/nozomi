@@ -25,6 +25,26 @@ def build(source, work):
     subprocess.run([NOZOMI, "build", work / source.name, "-o", work / source.parent.name], check=True)
 
 
+def build_all(folder, names, work):
+    """Builds each program of a folder in every language it is there in, as they are built for
+    `benches`: `{"simple.rs": "…/simple.rs.out"}`."""
+    built = {}
+    for name in names:
+        for language in ("nz", "rs", "go"):
+            source, program = folder / f"{name}.{language}", str(work / f"{name}.{language}.out")
+            if source.exists():
+                built[source.name] = program
+                subprocess.run(
+                    {
+                        "nz": [NOZOMI, "build", source, "-o", program],
+                        "rs": ["rustc", "--edition=2021", "-Copt-level=3", "-Cpanic=abort", source, "-o", program],
+                        "go": ["go", "build", "-o", program, source],
+                    }[language],
+                    check=True,
+                )
+    return built
+
+
 def lines(path):
     """The lines of a program, without empty ones and comments."""
     text = path.read_text()

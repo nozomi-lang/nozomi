@@ -100,6 +100,9 @@ the same tools in Rust, C++, Go and Python.
 
 [find_files](find_files) finds files by their name, on all processors.
 
+[billion_rows](billion_rows) is a public contest, the One Billion Row Challenge. It has a simple
+program and a fast one, in Nozomi and in Rust.
+
 The group "Tools" of [the official results](../benches/RESULTS.md) has all of these against the
 real ones, such as `sort`, `jq` and `fd`. `nozomi bench tool_sort_text` runs one of these races.
 

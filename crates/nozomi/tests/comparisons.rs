@@ -57,6 +57,12 @@ fn they_work() {
 }
 
 #[test]
+fn contests_give_the_right_answer() {
+    let names = ["billion_rows/simple", "billion_rows/fast"];
+    std::thread::scope(|s| names.iter().for_each(|name| drop(s.spawn(|| works(name)))));
+}
+
+#[test]
 fn tools_print_what_the_system_ones_do() {
     let names = ["tools/count", "tools/sort_lines", "tools/sum", "tools/pick", "tools/columns"];
     std::thread::scope(|s| names.iter().for_each(|name| drop(s.spawn(|| works(name)))));

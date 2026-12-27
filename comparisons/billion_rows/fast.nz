@@ -1,0 +1,181 @@
+/// The same as `simple.nz`, but on every core, and eight bytes at a time. It checks each row.
+use Nozomi.SortedMap
+
+/// How much of the file a core takes at a time, and how much of that it reads at once.
+const PIECE: u64 = 8388608
+const PART: usize = 1048576
+/// No row is as long as this, and some bytes after it are read too.
+const ROW: usize = 128
+const MIX: u64 = 0x9e3779b97f4a7c15
+const SEMICOLON: u8 = 59
+const MINUS: u64 = 45
+const DOT: u64 = 46
+const ZERO: u64 = 48
+
+/// In tenths of a degree.
+struct Station deriving Clone, Default
+  name: Vector<u8>
+  /// The name and zeros up to 16 bytes, or a hash of a longer one.
+  key: (u64, u64)
+  lowest: i32
+  highest: i32
+  sum: i64
+  count: u32
+
+impl Station
+  let add &mut self lowest highest sum count =
+    self.lowest = self.lowest.min lowest
+    self.highest = self.highest.max highest
+    self.sum += sum
+    self.count += count
+
+let main path =
+  let size = (try Fs.metadata path).size
+  let all: Mutex<SortedMap<Vector<u8>, Station>> = Mutex.new SortedMap.new
+  let problems: Mutex<Vector<Error>> = Mutex.new []
+
+  par for i in 0..size / PIECE + 1
+    match read_piece path (i * PIECE..(i + 1) * PIECE) with
+      | Err why -> problems.lock.value.push why
+      | Ok table ->
+        let mut held = all.lock
+        for station in move table.slots
+          continue if station.count == 0
+          match held.value.get_mut station.name with
+            | Some same -> same.add station.lowest station.highest station.sum station.count
+            | None -> held.value[station.name.clone] = station
+
+  if let Some why = problems.lock.value.pop then fail why
+  let mut held = all.lock
+  let mut shown = []
+
+  for (name, station) in held.value
+    let name = try String.from_utf8 name else "a name isn't UTF-8"
+    shown.push (show name station)
+
+  print "{#{shown.join ", "}}"
+
+let show name station =
+  // The contest rounds a half up.
+  let mean = (f64.from station.sum / f64.from station.count + 0.5).floor
+  "#{name}=#{f64.from station.lowest / 10.0:.1}/#{mean / 10.0:.1}/#{f64.from station.highest / 10.0:.1}"
+
+let read_piece path range : Result<Table, Error> =
+  let mut table = Table.new 4096
+  let mut file = try Fs.open_range path range
+  let mut part = String.with_capacity PART
+
+  while true
+    break if (try file.read &mut part).is_empty
+    let done = try table.add_rows part.bytes part.len
+    // The rows near the end get some bytes after them, and the last one may need a line break.
+    let last = try part.get (done..part.len) else "a character is cut"
+    let size = last.len
+    let mut rest = last.clone
+    rest.push_str ("\n".repeat ROW)
+    _ = try table.add_rows rest.bytes size
+
+  Ok table
+
+/// Each station is where its hash says, or in the next free place. A free one has no name,
+/// and at least half of them are free.
+struct Table
+  slots: Vector<Station>
+  used: usize
+
+impl Table
+  let new size = Table { slots: Vector.filled size Station.default, used: 0 }
+
+  /// Adds the rows that start before `end`, up to the last `ROW` bytes, and says where it stopped.
+  let add_rows &mut self (bytes: &Vector<u8>) (end: usize) : Result<usize, Error> =
+    let mut at: usize = 0
+
+    while at < end && at + ROW <= bytes.len
+      at += try self.add_row bytes[at..at + ROW] else "a wrong row: #{first_line bytes[at..]}"
+
+    Ok at
+
+  /// Adds the row at the start of these bytes, and says how long it is.
+  let add_row &mut self (row: &Vector<u8>) : usize? =
+    let (a, b) = (word row 0, word row 8)
+    let (in_a, in_b) = (semicolons a, semicolons b)
+
+    let (length, key) =
+      if (in_a || in_b) == 0 then
+        let length = try row.position (fun b -> b == SEMICOLON)
+        (length, (a, hash row[8..length]))
+      else
+        // Without an `if`, since the processor would often guess wrong.
+        let is_long = in_a == 0
+        let length = usize.from (in_a.trailing_zeros + u32.from is_long * in_b.trailing_zeros) / 8
+        (length, (a && before in_a, b && before in_b && (0 -% u64.from is_long)))
+
+    return None if length == 0 || length + 9 > row.len
+    let (tenths, width) = try number (word row (length + 1))
+    let name = &row[0..length]
+    let mut place = self.find name key
+    if self.slots[place].count == 0 then place = self.insert name key place
+    self.slots[place].add tenths tenths (i64.from tenths) 1
+    Some (length + 1 + width)
+
+  /// The place of a station, or a free one for it.
+  let find &self (name: &Vector<u8>) (key: (u64, u64)) =
+    let last = self.slots.len - 1
+    let mut place = usize.from ((key.0 ^ key.1.rotate_left 29) *% MIX >> 32) && last
+
+    while true
+      let slot = &self.slots[place]
+      break if slot.key == key && slot.name.len == name.len && (name.len <= 16 || slot.name == name)
+      break if slot.name.is_empty
+      place = (place + 1) && last
+
+    place
+
+  let insert &mut self (name: &Vector<u8>) (key: (u64, u64)) (place: usize) =
+    let mut place = place
+
+    if self.used * 2 == self.slots.len then
+      let mut bigger = Table.new (self.slots.len * 2)
+
+      for station in self.slots.filter (fun station -> station.count > 0)
+        let place = bigger.find station.name station.key
+        bigger.slots[place] = station.clone
+
+      self.slots = bigger.slots
+      place = self.find name key
+
+    self.used += 1
+    self.slots[place] = Station { name: name.clone, key, lowest: i32.MAX, highest: i32.MIN, sum: 0, count: 0 }
+    place
+
+let first_line (bytes: &Vector<u8>) =
+  let text = String.from_utf8 bytes |> .unwrap_or ""
+  text.lines.first |> .unwrap_or "" |> .clone
+
+let hash (bytes: &Vector<u8>) = bytes.fold 0 (fun hash b -> (hash ^ u64.from b) *% MIX)
+
+/// Eight bytes from a place on, the first one in the lowest bits.
+let word (bytes: &Vector<u8>) (at: usize) = u64.from_le_bytes bytes[at..at + 8]
+
+/// The top bit of the first byte that is a `;`. Bytes after it may have theirs too.
+let semicolons (word: u64) =
+  let zeros = word ^ 0x3b3b3b3b3b3b3b3b
+  (zeros -% 0x0101010101010101) && !zeros && 0x8080808080808080
+
+/// All bits of the bytes before the first one that is marked, or of all if none is.
+let before (marks: u64) = ((marks && (0 -% marks)) >> 7) -% 1
+
+/// The number of a row in tenths, and its width with the line break.
+let number (word: u64) : (i32, usize)? =
+  let minus = u64.from ((word && 0xff) == MINUS)
+  let word = word >> (8 * minus)
+  let is_short = (word >> 8 && 0xff) == DOT
+  // `5.3` is `05.3`, so the digits always have the same places.
+  let word = if is_short then (word && 0xffffffff) << 8 || ZERO else word
+  // `00.0` and a line break.
+  let digits = (word && 0xffffffffff) ^ 0x0a302e3030
+
+  // Each digit is less than 10, and the other bytes are what they have to be.
+  return None if ((digits || digits + 0x06000606) && 0xfff0fff0f0) != 0
+  let tenths = i32.truncate_from ((digits && 15) * 100 + (digits >> 8 && 15) * 10 + (digits >> 24 && 15))
+  Some (if minus == 1 then -tenths else tenths, 5 + usize.from minus - usize.from is_short)
