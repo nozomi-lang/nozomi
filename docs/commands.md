@@ -23,6 +23,7 @@
 | `nozomi guide` | Prints [the whole language](language.md) on one page, for an AI. There is a [skill](../skills/nozomi/SKILL.md) that uses it |
 | `nozomi why function file.nz` | Shows the overflow and index checks that stay in a function, and why. See [below](#which-checks-stay) |
 | `nozomi why alloc function file.nz` | Shows what a function gets memory for. See [below](#what-gets-memory) |
+| `nozomi asm function file.nz` | Shows the instructions of a function in the built program. See [below](#the-instructions-of-a-function) |
 | `nozomi types file.nz` | Shows the inferred types that can be named in the file |
 | `nozomi interface file.nz` | Shows a draft of a module's `.nzi`, with `_` where the code doesn't say the type |
 | `nozomi fmt file.nz` | Formats a file, and never changes what the program does. What only the types can say, such as an `&` that a call doesn't need, `nozomi check` finds and `nozomi fix` changes |
@@ -127,6 +128,7 @@ a loop that goes on while `low < high`, and `high` only gets smaller there. So a
 - `+%`, `-%` and `*%` wrap around instead of stopping the program, so they have no check.
 
 These are the checks that Nozomi leaves to `rustc`, which may still remove some of them.
+[`nozomi asm`](#the-instructions-of-a-function) shows what is really there.
 
 ## What Gets Memory
 
@@ -160,6 +162,39 @@ benches/fannkuch.nz:9:19: `Vector.filled size 0`
 - Without a function, it shows how many such places each one has.
 
 As with the checks, this is what Nozomi leaves to `rustc`.
+
+## The Instructions of a Function
+
+`nozomi asm` builds the program as `nozomi build` does, and shows the instructions that are
+really in it for one function, below the lines that they are for:
+
+```sh
+nozomi asm main benches/fannkuch.nz
+```
+
+```
+main: 560 instructions
+…
+    L1e4:
+benches/fannkuch.nz:18: count[left - 1] = left
+        str     x24, [x23, x24, lsl #3]
+        sub     x24, x24, #0x1
+    L1ec:
+benches/fannkuch.nz:17: while left != 1
+        cmp     x24, #0x1
+        b.ne    L1e4
+…
+```
+
+This is the whole loop that sets `count`. `nozomi why` lists three checks in it, and here you
+see that `rustc` removed all of them.
+
+- `rustc` puts many functions into the ones that call them. If nothing else is left of a
+  function, `nozomi asm` shows its instructions there.
+- A generic function is shown once for each type that it is used with.
+- `L1e4` is a place in the function that a jump goes to.
+- It reads the program with `otool` and `atos` on a Mac, and with `objdump` and `addr2line`
+  on Linux. They come with the linker that `nozomi build` needs.
 
 ## A Small Program
 

@@ -50,6 +50,22 @@ pub(crate) fn with_notes(path: &str, source: &str) -> Result<Translated, BuildEr
     translate_with(&main, &text, &lower, false, None, CratesFor::Run)
 }
 
+/// Builds the program that a file belongs to as `nozomi build` does, to `out`, but with all line
+/// numbers beside it.
+pub(crate) fn build_to_read(
+    path: &str,
+    source: &str,
+    work: &Path,
+    out: &Path,
+) -> Result<(Translated, crate::rust::Output), BuildError> {
+    let (main, text) = program_of(path, source)?;
+    let release = Release::default().for_program(Path::new(&main)).map_err(BuildError::Tool)?;
+    let t = translate(&main, &text, CratesFor::Release { cpu: release.cpu.clone() })?;
+    let print = |copied: &HashSet<Span>| print(&t.program, &t.sources, copied);
+    let rust = compiled(&t, print, work, &Goal::ToRead(out, &release))?;
+    Ok((t, rust))
+}
+
 /// The text of a file, with the type of everything it leaves without one.
 pub fn types(path: &str, source: &str) -> Result<String, BuildError> {
     types_and_fields(path, source).map(|found| found.0)
@@ -922,12 +938,21 @@ pub(crate) fn checked_crate(
     print: impl Fn(&HashSet<Span>) -> crate::rust::Output,
     work: &Path,
 ) -> Result<crate::rust::Output, BuildError> {
+    compiled(t, print, work, &Goal::Library)
+}
+
+fn compiled(
+    t: &Translated,
+    print: impl Fn(&HashSet<Span>) -> crate::rust::Output,
+    work: &Path,
+    goal: &Goal,
+) -> Result<crate::rust::Output, BuildError> {
     let mut copied = HashSet::new();
 
     loop {
         let rust = print(&copied);
         let toolchain = toolchain(t.uses_rust)?;
-        let (mut errors, borrowed) = compile(&rust, &toolchain, &t.crates, work, &Goal::Library)?;
+        let (mut errors, borrowed) = compile(&rust, &toolchain, &t.crates, work, goal)?;
 
         if errors.is_empty() {
             return Ok(rust);
@@ -947,6 +972,8 @@ pub(crate) fn checked_crate(
 /// What `rustc` is to make.
 enum Goal<'a> {
     Program(&'a Path, &'a Options, Option<&'a LastBuild>),
+    /// A release build whose line numbers aren't kept for later runs.
+    ToRead(&'a Path, &'a Release),
     /// Nothing: it only looks for errors.
     Library,
 }
@@ -961,15 +988,19 @@ fn compile(
     goal: &Goal,
 ) -> Result<(Vec<CheckError>, Vec<Span>), BuildError> {
     let tool = |what: &str, e: std::io::Error| BuildError::Tool(format!("{what}: {e}"));
-    let (extra, last) = match goal {
-        Goal::Program(_, options, last) => (options.extra, *last),
-        Goal::Library => ("", None),
+    let last = if let Goal::Program(_, _, last) = goal { *last } else { None };
+    let options = match goal {
+        Goal::Program(_, options, _) => (*options).clone(),
+        Goal::ToRead(_, release) => {
+            release.options(toolchain, !libraries.crates.is_empty()).map_err(BuildError::Tool)?
+        }
+        Goal::Library => Options { flags: Vec::new(), extra: "" },
     };
     let work = &*last.map_or(work.to_path_buf(), LastBuild::code);
     std::fs::create_dir_all(work).map_err(|e| tool("cannot make the build folder", e))?;
 
     for (i, (name, text)) in rust.files().into_iter().enumerate() {
-        let text = if i == 0 { text + extra } else { text };
+        let text = if i == 0 { text + options.extra } else { text };
         std::fs::write(work.join(name), &*text).map_err(|e| tool("cannot write the generated Rust", e))?;
     }
 
@@ -983,21 +1014,24 @@ fn compile(
     found.extend(libraries.native.iter().cloned());
     let mut rustc = toolchain.rustc();
     rustc.args(["--edition=2024", "--error-format=json", "--crate-name", CRATE]);
+    rustc.arg("-Cpanic=abort").args(&options.flags);
     let mut made = PathBuf::new();
 
+    if !matches!(goal, Goal::Library) {
+        // A crash shows the calls that led to it.
+        rustc.arg("-Cdebuginfo=line-tables-only");
+        // This index of addresses can claim too many for a joined crate. Rust's
+        // backtrace then names the wrong file, and without it the right one.
+        rustc.arg("-Cllvm-args=-generate-arange-section=false");
+
+        if !cfg!(target_os = "macos") || rust.is_divided() {
+            // A Mac finds the calls in a single file without these, and is faster for it.
+            rustc.arg("-Cforce-unwind-tables=yes");
+        }
+    }
+
     match goal {
-        Goal::Program(out, options, _) => {
-            // A crash shows the calls that led to it.
-            rustc.args(["-Cpanic=abort", "-Cdebuginfo=line-tables-only"]).args(&options.flags);
-            // This index of addresses can claim too many for a joined crate. Rust's
-            // backtrace then names the wrong file, and without it the right one.
-            rustc.arg("-Cllvm-args=-generate-arange-section=false");
-
-            if !cfg!(target_os = "macos") || rust.is_divided() {
-                // A Mac finds the calls in a single file without these, and is faster for it.
-                rustc.arg("-Cforce-unwind-tables=yes");
-            }
-
+        Goal::Program(out, ..) => {
             made = match last {
                 Some(last) => {
                     rustc.arg(format!("-Cincremental={}", last.compiled().display()));
@@ -1012,9 +1046,12 @@ fn compile(
 
             rustc.arg("-o").arg(&made);
         }
+        Goal::ToRead(out, _) => {
+            rustc.arg("-o").arg(out);
+        }
         Goal::Library => {
             // The libraries that it uses are made this way too.
-            rustc.args(["--crate-type=lib", "--emit=metadata", "-Cpanic=abort", "--out-dir"]).arg(work);
+            rustc.args(["--crate-type=lib", "--emit=metadata", "--out-dir"]).arg(work);
         }
     }
 

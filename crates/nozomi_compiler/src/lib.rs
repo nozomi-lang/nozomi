@@ -4,6 +4,7 @@
 //! `eval` runs the program or `lower`, `rust` and `build` compile it.
 
 pub mod annotate;
+pub mod asm;
 pub mod build;
 pub mod builtins;
 pub mod check;

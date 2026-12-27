@@ -221,6 +221,7 @@ mod tests {
             files: vec![("main.rs", 0)],
             parts: vec![body("b\n", "b\n"), body("d\n", "e\n")],
             map: vec![],
+            statements: vec![],
             uses_crates: false,
             lent: vec![],
             attributes: vec![],

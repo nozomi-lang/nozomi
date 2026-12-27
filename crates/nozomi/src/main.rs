@@ -63,8 +63,10 @@
 //! `nozomi guide` teaches the language to an AI (`guide.rs`).
 //!
 //! `nozomi why [function] [file.nz]` — the overflow and index checks that stay, and
-//! `nozomi why alloc` — what a function gets memory for (`why.rs`).
+//! `nozomi why alloc` — what a function gets memory for (`why.rs`). `nozomi asm <function>` —
+//! the instructions of a function (`asm.rs`).
 
+mod asm;
 mod bench;
 mod explain;
 mod fix;
@@ -135,6 +137,8 @@ nozomi why <function> <file.nz> show the overflow and index checks that stay in
                                 many there are in each
 nozomi why alloc <function> <file.nz>
                                 show what a function gets memory for
+nozomi asm <function> <file.nz> show the instructions of a function, as `build`
+                                makes them, below the lines they are for
 nozomi types <file.nz>          show the file with every type written out
 nozomi interface <file.nz>      show a draft of its `.nzi`, with `_` for what
                                 the code doesn't say: --all, when it has one
@@ -231,7 +235,7 @@ fn main() -> ExitCode {
     }
 
     // Those that need Rust may ask whether to download it.
-    let needs_rust = ["run", "eval", "build", "test", "bench", "add", "remove", "update"];
+    let needs_rust = ["run", "eval", "build", "test", "bench", "asm", "add", "remove", "update"];
 
     if args.first().is_some_and(|a| needs_rust.contains(&a.as_str())) && !packages::is_offline() {
         nozomi_compiler::toolchain::ask();
@@ -278,6 +282,10 @@ fn main() -> ExitCode {
 
     if args.first().is_some_and(|a| a == "guide") {
         return guide::command(&args[1..]);
+    }
+
+    if args.first().is_some_and(|a| a == "asm") {
+        return asm::command(&args[1..]);
     }
 
     if args.first().is_some_and(|a| a == "why") {

@@ -62,6 +62,8 @@ pub struct Output {
     parts: Vec<Span>,
     /// Ranges of `source` and the Nozomi code they came from, inner first.
     map: Vec<(Span, Span)>,
+    /// The same for whole statements. Errors name something smaller.
+    statements: Vec<(Span, Span)>,
     uses_crates: bool,
     /// Where it borrows text or a list from Rust, in `source` and in Nozomi.
     pub lent: Vec<(Span, Span)>,
@@ -82,6 +84,7 @@ enum Held {
 struct Printer<'a> {
     out: String,
     map: Vec<(Span, Span)>,
+    statements: Vec<(Span, Span)>,
     program: &'a Program,
     sources: &'a crate::link::Sources,
     /// Rust names of the program's types.
@@ -219,6 +222,7 @@ impl<'a> Printer<'a> {
         let mut w = Printer {
             out: String::new(),
             map: Vec::new(),
+            statements: Vec::new(),
             program: p,
             sources,
             names: HashMap::new(),
@@ -383,6 +387,7 @@ impl<'a> Printer<'a> {
             files,
             parts: self.parts,
             map: self.map,
+            statements: self.statements,
             uses_crates,
             lent: self.lent,
             attributes: self.attributes,
@@ -1081,7 +1086,20 @@ impl{args} nz::Show for {name}{args} {{
         put!(self, "{{\n");
 
         for s in stmts {
+            let start = self.out.len();
             self.stmt(s);
+
+            let from = match s {
+                Stmt::Let { value, .. } => &value.span,
+                Stmt::Assign(place, _) => &place.span,
+                Stmt::Update(_, _, _, span, _) => span,
+                Stmt::While(test, _) => &test.span,
+                Stmt::For {
+                    iter: Iter::Range(x, ..) | Iter::Items(x) | Iter::User(x, _) | Iter::Rust(x, _), ..
+                } => &x.span,
+                Stmt::Expr(x) => &x.span,
+            };
+            self.statements.push((start..self.out.len(), from.clone()));
         }
 
         if let Some(x) = last {
@@ -3459,6 +3477,16 @@ impl Output {
             .filter(|(o, s)| o.start <= span.start && o.end >= span.end && !s.is_empty())
             .min_by_key(|(o, _)| o.len())
             .map(|m| m.1.clone())
+    }
+
+    /// The Nozomi code that a line of `source` is for: of the first piece that starts in it, or
+    /// else of the one around it.
+    pub(crate) fn nozomi_line(&self, line: &Span) -> Option<Span> {
+        let all = || self.map.iter().chain(&self.statements).filter(|(_, s)| !s.is_empty());
+        let starting = all().filter(|(o, _)| line.contains(&o.start));
+        let around = all().filter(|(o, _)| o.start <= line.start && o.end >= line.end);
+        let first = starting.min_by_key(|(o, _)| (o.start, std::cmp::Reverse(o.end)));
+        first.or(around.min_by_key(|(o, _)| o.len())).map(|m| m.1.clone())
     }
 }
 

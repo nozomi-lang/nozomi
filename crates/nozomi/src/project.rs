@@ -161,7 +161,7 @@ pub fn main_file(verb: &str) -> Result<String, ExitCode> {
         }
 
         let help = "`nozomi check`, `nozomi fix` and `nozomi test` work here, and a program can use it as a package";
-        eprintln!("error: this is a library, without a `{}` to {verb}\n   = help: {help}", main.display());
+        eprintln!("error: this is a library, without a `{}` to {}\n   = help: {help}", main.display(), act(verb));
         return Err(ExitCode::FAILURE);
     }
 
@@ -173,15 +173,20 @@ pub fn main_file(verb: &str) -> Result<String, ExitCode> {
     Ok(main.to_string_lossy().into_owned())
 }
 
-pub fn no_file(verb: &str) -> ExitCode {
-    let act = match verb {
+/// What a command does with a file.
+fn act(verb: &str) -> &str {
+    match verb {
         "fmt" => "format",
-        "why" => "look at",
+        "why" | "asm" => "look at",
         _ => verb,
-    };
+    }
+}
+
+pub fn no_file(verb: &str) -> ExitCode {
     eprintln!(
-        "error: there is no file to {act}, and no `package.toml` here or above\n   \
-         = help: name a file, as in `nozomi {verb} file.nz`, or start a project with `nozomi new <name>`"
+        "error: there is no file to {}, and no `package.toml` here or above\n   \
+         = help: name a file, as in `nozomi {verb} file.nz`, or start a project with `nozomi new <name>`",
+        act(verb)
     );
     ExitCode::FAILURE
 }

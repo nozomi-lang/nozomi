@@ -68,21 +68,26 @@ pub fn command(args: &[String]) -> ExitCode {
         return ExitCode::SUCCESS;
     };
 
-    let is_asked = |f: &&Function| f.name == *name || f.name.rsplit('.').next() == Some(name);
-    let asked: Vec<&Function> = found.functions.iter().filter(is_asked).collect();
+    let asked: Vec<&Function> = found.functions.iter().filter(|f| is_named(&f.name, name)).collect();
 
     if asked.is_empty() {
-        let near = nearest(name, found.functions.iter().map(|f| f.name.as_str()));
-        let help = match near {
-            Some(near) => format!("did you mean `{near}`?"),
-            None => format!("`{command} {path}` shows the ones with something to show"),
-        };
-        return refused(&format!("there is no function `{name}` in `{path}`\n  = help: {help}"));
+        let help = format!("`{command} {path}` shows the ones with something to show");
+        return unknown(name, &path, found.functions.iter().map(|f| f.name.as_str()), &help);
     }
 
     let all: Vec<String> = asked.into_iter().map(|f| shown(f, &found, about)).collect();
     write_out(&all.join("\n"));
     ExitCode::SUCCESS
+}
+
+/// `Order.total` can also be asked for as `total`.
+pub fn is_named(function: &str, asked: &str) -> bool {
+    function == asked || function.rsplit('.').next() == Some(asked)
+}
+
+pub fn unknown<'a>(name: &str, path: &str, all: impl Iterator<Item = &'a str>, help: &str) -> ExitCode {
+    let help = nearest(name, all).map_or(help.to_string(), |near| format!("did you mean `{near}`?"));
+    refused(&format!("there is no function `{name}` in `{path}`\n  = help: {help}"))
 }
 
 /// What was found in one function, first what is in loops.
