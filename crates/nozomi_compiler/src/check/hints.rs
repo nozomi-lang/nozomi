@@ -3,6 +3,7 @@
 use super::members::{builtin_key, builtin_members, builtin_method};
 use super::{Checker, Ty, INTS};
 use crate::arguments::distance;
+use crate::link::built_in_methods;
 
 /// Names from other languages. Several can be right: the type decides.
 fn known_as(name: &str) -> &'static [&'static str] {
@@ -100,6 +101,9 @@ fn instead(kind: &str, name: &str) -> Option<String> {
         ("Vector", "shift" | "pop_front") => "`.remove 0` takes the first one out, and a `Deque` has `pop_front`",
         ("Vector", "unshift" | "push_front") => "`.insert 0 x` puts it first, and a `Deque` has `push_front`",
         ("Vector", "set") => "write `xs[i] = x`",
+        ("Vector", "get_mut" | "first_mut" | "last_mut") => {
+            "change an item in its place: `xs[i] += 1`, or `let x = &mut xs[i]`"
+        }
         ("Vector", "tail" | "rest") => "`.skip 1` gives all but the first",
         ("Vector", "count_if") => "write `.filter f |> .len`",
         ("Vector", "product") => "write `.fold 1 (*)`",
@@ -112,7 +116,12 @@ fn instead(kind: &str, name: &str) -> Option<String> {
             "write `.unwrap_or other`"
         }
         ("Option", "get" | "value") => "`.unwrap` takes it out, and stops if there is none",
+        ("Option", "filter") => "write `match x with`, and an arm such as `| Some n when n > 3 -> …`",
+        ("Option", "is_some_and") => "write `x.map f |> .unwrap_or false`",
         ("Option", "if_present") => "write `if let Some v = x then …`",
+        ("int", "checked_add" | "checked_sub" | "checked_mul" | "overflowing_add" | "overflowing_mul") => {
+            "too large a number stops the program: calculate with `i128.from x`, and `i64.try_from` says if it fits"
+        }
         ("int", "is_even" | "even") => "write `x % 2 == 0`",
         ("int", "is_odd" | "odd") => "write `x % 2 != 0`",
         ("int", "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "exp" | "ln" | "log2" | "log10" | "sqrt") => {
@@ -148,7 +157,11 @@ pub(super) fn own_word(name: &str) -> Option<&'static str> {
 impl Checker<'_> {
     pub(super) fn member_hint(&self, t: &Ty, name: &str) -> Option<String> {
         let Ty::Con(tn, args) = t else { return None };
-        let has_in = |tn: &str, m: &str| self.has_method(tn, m) || builtin_method(builtin_key(tn), m).is_some();
+        let has_in = |tn: &str, m: &str| {
+            self.has_method(tn, m)
+                || builtin_method(builtin_key(tn), m).is_some()
+                || built_in_methods(builtin_key(tn)).any(|b| b == m)
+        };
         let has = |m: &str| has_in(tn, m);
         let as_here = snake(name);
 
@@ -171,7 +184,8 @@ impl Checker<'_> {
 
         match as_here.as_str() {
             "to_string" | "to_s" | "to_str" => return Some("write `\"#{x}\"`, which makes text of any value".into()),
-            "iter" | "into_iter" | "iter_mut" | "collect" | "copied" | "cloned" | "as_str" | "to_owned" | "to_vec" => {
+            "iter" | "into_iter" | "iter_mut" | "collect" | "copied" | "cloned" | "as_str" | "to_owned" | "to_vec"
+            | "to_vector" => {
                 return Some(format!("leave out `.{name}`"));
             }
             "each" | "for_each" => return Some("write a `for` loop".into()),
@@ -180,7 +194,9 @@ impl Checker<'_> {
 
         let fields = self.structs.get(tn).into_iter().flat_map(|s| s.fields.iter().map(|f| f.0.as_str()));
         let methods = self.methods.get(tn).into_iter().flatten().map(|m| m.0.as_str());
-        let near = nearest(name, fields.chain(methods).chain(builtin_members(tn, false).map(|m| m.0)));
+        let known = builtin_members(tn, false).map(|m| m.0);
+        let listed: Vec<&str> = built_in_methods(builtin_key(tn)).collect();
+        let near = nearest(name, fields.chain(methods).chain(known).chain(listed));
 
         if let Some(near) = near {
             return Some(format!("did you mean `{near}`?"));

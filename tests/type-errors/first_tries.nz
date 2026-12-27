@@ -9,3 +9,8 @@ let main () =
 
   let pair: (u32, u32) = (1, 2)
   pair |> .1 |> print
+  print (pair |> .1)
+
+  let pairs = [pair]
+  print "#{pairs.map .1:?}"
+  let largest = pairs.max_by .1 |> .unwrap

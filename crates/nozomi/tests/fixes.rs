@@ -294,6 +294,13 @@ fn a_method_of_another_language_gives_a_hint() {
         "write `u64.from x`",
         "write `x % 2 == 0`",
         "`i64.truncate_from x` drops what is after the point",
+        "it is called `strip_prefix`",
+        "change an item in its place: `xs[i] += 1`, or `let x = &mut xs[i]`",
+        "leave out `.to_vector`",
+        "write `match x with`, and an arm such as `| Some n when n > 3 -> …`",
+        "write `x.map f |> .unwrap_or false`",
+        "too large a number stops the program: calculate with `i128.from x`, and `i64.try_from` says if it fits",
+        "did you mean `partition`?",
     ];
     assert_eq!(hints, expected, "{err}");
 }
@@ -335,6 +342,10 @@ let main () =
   print (m.values.contains 2)
   print (m.get 1 |> .unwrap_or 0)
   print sorted.len
+  let first = &mut xs[0]
+  first += 1
+  print (xs.first |> .map (_ > 3) |> .unwrap_or false)
+  print (i64.try_from (i128.from xs[0] * 2)).is_ok
 ";
     let path = file("instead", text);
     let (is_good, _, err) = nozomi(&["check", path.to_str().unwrap()]);

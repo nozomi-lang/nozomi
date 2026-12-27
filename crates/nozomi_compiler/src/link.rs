@@ -139,6 +139,13 @@ pub fn library_methods(of: &str) -> Option<&'static str> {
     STD_METHODS.iter().find(|m| m.0 == of).map(|m| m.1)
 }
 
+/// The names of all methods of a built-in type, also of those that this program doesn't use.
+pub fn built_in_methods(of: &str) -> impl Iterator<Item = &'static str> {
+    let interface = BUILT_IN.iter().find(|t| t.0 == of).map_or("", |t| t.1);
+    let signatures = interface.lines().filter_map(|line| line.trim_start().strip_prefix("val ")?.split_once(':'));
+    signatures.filter(|(_, takes)| takes.contains("self")).filter_map(|(name, _)| name.split(['<', ' ']).next())
+}
+
 /// The modules that need no `use`, and the names that need no module.
 pub fn library_names() -> impl Iterator<Item = (&'static str, Option<&'static str>)> {
     let modules = STD.iter().filter(|m| m.1).map(|m| (m.0, None));

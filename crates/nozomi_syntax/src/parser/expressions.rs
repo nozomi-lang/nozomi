@@ -198,7 +198,8 @@ impl Parser<'_> {
             K::Ident => !matches!(self.text(), "as" | "deriving" | "do"),
             K::Lit | K::P(Punct::LParen) | K::P(Punct::LBracket) | K::P(Punct::Amp) | K::P(Punct::Tilde) => true,
             K::P(Punct::LBrace) => true,
-            K::P(Punct::Dot) => !t.first_on_line && self.peek_at(1).kind == K::Ident,
+            // `.1` is a mistake, which `atom` explains.
+            K::P(Punct::Dot) => !t.first_on_line && matches!(self.peek_at(1).kind, K::Ident | K::Lit),
             K::Kw(Keyword::Fun | Keyword::Function | Keyword::Move) => true,
             K::Kw(Keyword::Async) => self.peek_at(1).kind == K::Kw(Keyword::Fun),
             K::Kw(Keyword::True) | K::Kw(Keyword::False) | K::Kw(Keyword::Unsafe) => true,
@@ -733,9 +734,18 @@ impl Parser<'_> {
                 ExprKind::Todo
             }
             K::P(Punct::Dot) if self.peek_at(1).kind == K::Lit => {
-                let help = "a part of a tuple is `pair.1`, and a number below one is `0.5`";
                 let span = self.peek().span.start..self.peek_at(1).span.end;
-                self.mistake(span, "there is nothing before this `.`", help, vec![]);
+                let is_piped = self.pos > 0 && self.toks[self.pos - 1].kind == K::P(Punct::PipeArrow);
+
+                let (message, help) = if is_piped {
+                    ("a part of a tuple needs no `|>`", "write `pair.1`, or `(f x).1` for the result of a call")
+                } else {
+                    let help = "`pair.1` is a part of a tuple, `fun pair -> pair.1` a function that gives it, \
+                                and `0.5` a number below one";
+                    ("there is nothing before this `.`", help)
+                };
+
+                self.mistake(span, message, help, vec![]);
                 return Err(());
             }
             K::P(Punct::Dot) => {

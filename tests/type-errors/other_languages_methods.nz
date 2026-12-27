@@ -23,3 +23,10 @@ let main () =
   print n.to_u64
   print n.is_even
   print 2.5.to_i
+  print "--a".trimStartMatches
+  print xs.lastMut
+  print xs.to_vector
+  print (xs.first).filter
+  print (xs.first).is_some_and
+  print n.checked_add
+  print xs.partitoin

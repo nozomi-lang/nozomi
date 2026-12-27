@@ -19,3 +19,10 @@ error[type-mismatch]: a `Map<u32, u32>` has no field or method `put`
 error[type-mismatch]: a `u32` has no field or method `to_u64`
 error[type-mismatch]: a `u32` has no field or method `is_even`
 error[type-mismatch]: a `f64` has no field or method `to_i`
+error[type-mismatch]: a `String` has no field or method `trimStartMatches`
+error[type-mismatch]: a `Vector<u32>` has no field or method `lastMut`
+error[type-mismatch]: a `Vector<u32>` has no field or method `to_vector`
+error[type-mismatch]: a `u32?` has no field or method `filter`
+error[type-mismatch]: a `u32?` has no field or method `is_some_and`
+error[type-mismatch]: a `u32` has no field or method `checked_add`
+error[type-mismatch]: a `Vector<u32>` has no field or method `partitoin`
