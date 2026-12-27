@@ -6,6 +6,7 @@
 | `nozomi init` | Makes a project of this folder, and overwrites nothing |
 | `nozomi run file.nz` | Checks and runs a program. It compiles only what the interpreter can't run, such as Rust crates, `async` and `par for` |
 | `nozomi run --check-unsafe file.nz` | Runs a program slowly, and stops at the first wrong use of memory. It needs Miri, and says how to install it |
+| `nozomi eval 'expression'` | Prints what an expression gives, such as `7` for `1 + 2 * 3`. See [below](#one-expression) |
 | `nozomi build file.nz` | Makes a native program. When it crashes, it shows the line and the calls that led there, as `run` does. It still exits with code 1 if the reader of its error output has closed the pipe. On a Mac it needs files in `~/Library/Caches/nozomi` for the calls, so another computer shows only the line |
 | `nozomi build --target-cpu=native file.nz` | Makes a program for the processor of this computer, which may not start on another. See [below](#for-which-processor) |
 | `nozomi build --lto=fat file.nz` | Optimizes the program, its Rust crates and Rust's library as one. It takes longer than the usual way, and is only sometimes faster |
@@ -25,6 +26,24 @@
 | `nozomi bench` | Times the programs in the folder `benches` against the last run, and shows their memory. `--against <commit>` compares with an older version. In this repository it also compares with Rust, C++, Go and Python, and with the best Rust and C++ libraries: `--flagship` times only the programs that do a real job, and shows how big they are, and `--report` writes the results to a file |
 | `nozomi bench --publish` | Times those that have a rival in plain Rust, C++, Go or Python carefully, without the libraries, and the tools in `comparisons` against real ones such as `grep`, and writes a file to `benches/results` and the page `benches/RESULTS.md`. It waits until the computer is quiet, and measures a benchmark again if other programs were busy meanwhile, or if Nozomi raced against itself and one looked faster. [How we measure](../benches/METHOD.md) says more |
 | `nozomi bench --page` | Writes that page and its charts again from the newest result file, without measuring |
+
+## One Expression
+
+`nozomi eval` is for a quick look at what something gives. Put the expression in single
+quotes, so that the shell leaves it alone:
+
+```sh
+nozomi eval '"a,b,c".split "," |> .reversed'
+```
+
+It prints the value as `print` does, or as `#{x:?}` does for a type without `Display`, and
+nothing for `()`. A whole number is an `i64` here if nothing says otherwise. It can also be a
+few lines, with `use` and `let`, and then the last one is printed. `nozomi eval -` reads
+them from the standard input:
+
+```sh
+echo '[3, 1, 2].sorted' | nozomi eval -
+```
 
 ## For Which Processor
 

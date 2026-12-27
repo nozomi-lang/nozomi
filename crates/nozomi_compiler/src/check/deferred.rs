@@ -25,6 +25,11 @@ impl<'a> Checker<'a> {
         }
 
         self.settle_logic();
+
+        if self.is_eval {
+            self.numbers_are_i64();
+        }
+
         // A number with a point is an `f64`, if nothing says otherwise.
         let floats: Vec<(Ty, Span)> = self
             .deferred
@@ -167,6 +172,29 @@ impl<'a> Checker<'a> {
                 left => self.deferred.extend(left),
             }
         }
+    }
+
+    /// Makes an `i64` of each whole number that nothing says the type of. One with a method
+    /// comes first: in `3.pow 4`, that tells what the 4 is.
+    fn numbers_are_i64(&mut self) {
+        let receiver = |d: &Deferred| if let Deferred::Member { recv, .. } = d { Some(recv.clone()) } else { None };
+
+        while let Some(t) = self.deferred.iter().filter_map(receiver).find(|t| self.is_open_number(t)) {
+            self.expect(&con("i64"), &t, &NOWHERE);
+            self.solve(false);
+        }
+
+        for v in 0..self.vars.len() as u32 {
+            if self.is_open_number(&Ty::Var(v)) {
+                self.expect(&con("i64"), &Ty::Var(v), &NOWHERE);
+            }
+        }
+
+        self.solve(false);
+    }
+
+    fn is_open_number(&self, t: &Ty) -> bool {
+        matches!(self.resolve(t), Ty::Var(v) if matches!(self.vars[v as usize].kind, Kind::Int | Kind::Num))
     }
 
     /// An `&&` or `||` between values that nothing says the type of is one

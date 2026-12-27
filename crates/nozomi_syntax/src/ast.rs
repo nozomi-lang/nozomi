@@ -45,6 +45,9 @@ pub struct File {
     /// `Rust.<shapes.Shape>.Side`, and what each impl says they are.
     pub families: HashMap<String, Vec<Family>>,
     pub tests: Vec<Test>,
+    /// An expression from the command line, where a whole number is an `i64` if nothing
+    /// says otherwise.
+    pub is_eval: bool,
 }
 
 /// The types that an `impl` of a Rust trait is for.

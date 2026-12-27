@@ -23,6 +23,9 @@
 //! `nozomi run --check-unsafe <file.nz>` — run it in Miri, which finds wrong
 //! `unsafe` code (`nozomi_compiler::miri`).
 //!
+//! `nozomi eval <expression>` — run an expression, or a few lines, and print what the last
+//! one gives. `-` reads it from the standard input.
+//!
 //! `nozomi types <file.nz>` — print the file with the type of everything that
 //! has none in it (`nozomi_compiler::annotate`).
 //!
@@ -84,6 +87,8 @@ nozomi new <name>               start a project in a new folder
 nozomi init                     make a project of this folder
 nozomi run <file.nz> [args…]    run a program: --check-unsafe, before the
                                 file, stops at a wrong use of memory
+nozomi eval <expression>        print what an expression gives: `-` reads it
+                                from the standard input
 nozomi test                     run the tests in this folder: a file, a folder
                                 or a part of a name chooses some of them, and
                                 --check-unsafe is as for `run`
@@ -141,14 +146,15 @@ fn main() -> ExitCode {
         }
     };
 
-    // What follows the file of `nozomi run` is for the program.
+    // What follows the file of `nozomi run` is for the program, and an expression can have
+    // anything in it.
     let is_run = args.first().is_some_and(|a| a == "run");
 
     if is_run && args.get(1).is_some_and(|a| a == "--check-unsafe") {
         return check_unsafe(&args[2..]);
     }
 
-    let own = if is_run { 2 } else { args.len() };
+    let own = if is_run || args.first().is_some_and(|a| a == "eval") { 2 } else { args.len() };
 
     if args.iter().take(own).any(|a| a == "--help" || a == "-h") || args.first().is_some_and(|a| a == "help") {
         println!("{USAGE}");
@@ -165,7 +171,7 @@ fn main() -> ExitCode {
     }
 
     // Those that need Rust may ask whether to download it.
-    if matches!(args.first().map(String::as_str), Some("run" | "build" | "test" | "bench")) {
+    if matches!(args.first().map(String::as_str), Some("run" | "eval" | "build" | "test" | "bench")) {
         nozomi_compiler::toolchain::ask();
     }
 
@@ -179,6 +185,10 @@ fn main() -> ExitCode {
 
     if matches!(args.first().map(String::as_str), Some("run" | "ast" | "tokens")) {
         return compiler_command(&args);
+    }
+
+    if args.first().is_some_and(|a| a == "eval") {
+        return eval_command(&args[1..]);
     }
 
     if args.first().is_some_and(|a| a == "build") {
@@ -466,9 +476,44 @@ fn compiler_command(args: &[String]) -> ExitCode {
         return if errors.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
     }
 
-    let (file, sources, facts) = match ready(path, &source, false) {
+    run(path, &source, rest)
+}
+
+/// `eval`: print what an expression gives. It is a program of its own, checked once to know
+/// how its value is printed.
+fn eval_command(args: &[String]) -> ExitCode {
+    use nozomi_compiler::link::{link, EVAL};
+
+    let source = match args {
+        [from] if from == "-" => match std::io::read_to_string(std::io::stdin()) {
+            Ok(source) => source,
+            Err(e) => return refused(&format!("can't read the expression: {e}")),
+        },
+        [source] => source.clone(),
+        _ => {
+            eprintln!("usage: nozomi eval '<expression>'\n\n`nozomi eval -` reads it from the standard input");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let linked = link(EVAL, &source);
+
+    let checked = match linked.errors.is_empty() {
+        true => nozomi_compiler::check::printed_as(&linked.file),
+        false => Err(linked.errors),
+    };
+
+    match checked {
+        Ok(printed_as) => run(&format!("{EVAL}{printed_as}"), &source, &[]),
+        Err(errors) => build_failed(BuildError::Program(errors, linked.sources)),
+    }
+}
+
+/// Checks a program and runs it.
+fn run(path: &str, source: &str, rest: &[String]) -> ExitCode {
+    let (file, sources, facts) = match ready(path, source, false) {
         Ok(Ready::Interpret(file, sources, facts)) => (file, sources, facts),
-        Ok(Ready::Build) => return run_built(path, &source, rest),
+        Ok(Ready::Build) => return run_built(path, source, rest),
         Err(failure) => return failure,
     };
 

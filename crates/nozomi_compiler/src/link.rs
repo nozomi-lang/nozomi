@@ -344,6 +344,39 @@ fn function(name: &str, body: Expr) -> FnDef {
     }
 }
 
+/// The path of a program that is an expression from the command line. With `:` or `:?` after
+/// it, the program prints what its last line gives, as `#{x}` or `#{x:?}` does. Without them
+/// nothing uses it.
+pub const EVAL: &str = "<eval>";
+
+fn use_last(items: &mut [Stmt], spec: &str) {
+    let Some(last) = items.last_mut() else { return };
+    let Stmt::Expr(value) = last else { return };
+    let (span, end) = (value.span.clone(), value.span.end..value.span.end);
+    let expr = |kind| Expr { kind, span: end.clone() };
+    let value = std::mem::replace(value, expr(ExprKind::Unit));
+
+    *last = match spec.strip_prefix(':') {
+        Some(spec) => {
+            let spec = (!spec.is_empty()).then(|| spec.to_string());
+            let text = expr(ExprKind::Str(vec![StrPart::Hole { expr: value, spec }]));
+            let print = Box::new(expr(ExprKind::Name("print".into())));
+            Stmt::Expr(expr(ExprKind::Call(print, vec![Arg { label: None, value: text }])))
+        }
+        None => Stmt::Let { pat: Pat { kind: PatKind::Wild, span: end }, ty: None, value, else_: None, span },
+    };
+}
+
+/// The value of the last line, if nothing uses it.
+pub(crate) fn last_value(main: &FnDef) -> Option<&Expr> {
+    let ExprKind::Block(statements) = &main.body.kind else { return None };
+
+    match statements.last()? {
+        Stmt::Let { pat, value, .. } if pat.span.is_empty() => Some(value),
+        _ => None,
+    }
+}
+
 /// Read a program that starts at the file `path`.
 pub fn link(path: &str, source: &str) -> Linked {
     link_with(path, source, &[], false, &[], CratesFor::Run)
@@ -382,7 +415,13 @@ fn link_with(
     let dir = Path::new(path).parent().unwrap_or(Path::new("")).to_path_buf();
     // What the rest of a library's own package sees of it, or a crate for Rust shows.
     let interface = l.interface(Path::new(path), &(0..0));
-    let main = l.add("", path.to_string(), source, dir, Some(0), interface);
+    let shown = path.strip_prefix(EVAL);
+    let name = if shown.is_some() { EVAL } else { path };
+    let main = l.add("", name.to_string(), source, dir, Some(0), interface);
+
+    if let Some(spec) = shown {
+        use_last(&mut l.modules[main].items, spec);
+    }
 
     for (name, path, text) in core {
         l.add(name, path.to_string(), text, PathBuf::new(), None, None);
@@ -453,6 +492,7 @@ fn link_with(
         rust_traits,
         families,
         tests,
+        is_eval: shown.is_some(),
     };
     Linked {
         file,

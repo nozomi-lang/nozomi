@@ -68,7 +68,9 @@ pub fn stopped_at(sources: &Sources, e: &RtError) -> String {
 /// `nozomi explain` pointer.
 pub fn message(sources: &Sources, e: &CheckError, level: &str) -> String {
     let (text, gutter) = draw(sources, e, level);
-    let machine = e.fix.as_ref().is_some_and(|f| f.applies == Applies::Machine);
+    // There is no file to fix for `nozomi eval`.
+    let is_file = sources.locate(&e.span).0 != crate::link::EVAL;
+    let machine = is_file && e.fix.as_ref().is_some_and(|f| f.applies == Applies::Machine);
     let apply = if machine { "`nozomi fix` to apply this, or " } else { "" };
     format!("{text}{:gutter$} = run {apply}`nozomi explain {}` to learn more\n", "", e.code)
 }

@@ -537,6 +537,7 @@ pub struct Checker<'a> {
     searches: HashSet<Span>,
     /// The `','` in `text.split ','`, by its `text.split`.
     written_chars: HashMap<Span, (Span, char)>,
+    is_eval: bool,
     is_parallel: bool,
     is_async: bool,
     awaits_at_top: bool,
@@ -568,6 +569,27 @@ pub fn check_file_facts(file: &File) -> (Vec<CheckError>, Facts) {
     (errors, facts)
 }
 
+/// What comes after `link::EVAL` to print the value of this expression, once it has no error.
+pub fn printed_as(file: &File) -> Result<&'static str, Vec<CheckError>> {
+    let mut c = Checker::new();
+    c.check(file);
+
+    if !c.errors.is_empty() {
+        c.errors.sort_by_key(|e| e.span.start);
+        return Err(c.errors);
+    }
+
+    let main = c.free_fns.iter().find(|f| f.name == "main").copied();
+    let typed = c.typed();
+    let value = main.and_then(crate::link::last_value).map(|value| &typed.exprs[&(value as *const _)]);
+
+    Ok(match value.filter(|t| **t != unit()) {
+        Some(t) if c.implements(t, "Display") == Some(true) => ":",
+        Some(_) => ":?",
+        None => "",
+    })
+}
+
 /// Check a whole file and keep every type, for the backends.
 pub fn check_file_typed(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Found) {
     let mut c = Checker::new();
@@ -578,7 +600,7 @@ pub fn check_file_typed(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Foun
         _ => None,
     });
 
-    if let Some(main) = main {
+    if let Some(main) = main.filter(|_| !file.is_eval) {
         c.check_main(main, &typed);
     }
 
@@ -725,6 +747,7 @@ impl<'a> Checker<'a> {
             plain_args: HashSet::new(),
             searches: HashSet::new(),
             written_chars: HashMap::new(),
+            is_eval: false,
             is_parallel: false,
             is_async: false,
             is_scope: false,

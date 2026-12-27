@@ -292,6 +292,7 @@ impl<'a> Checker<'a> {
     pub(super) fn check(&mut self, file: &'a File) {
         self.interfaces = &file.interfaces;
         self.library = &file.library;
+        self.is_eval = file.is_eval;
         let library_type = |name: &str| {
             file.items.iter().find_map(|item| match item {
                 Stmt::Struct(d) if crate::link::short_name(&d.name) == name => {
