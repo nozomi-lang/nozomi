@@ -1,0 +1,50 @@
+// Two enums have a `Rec` and an `At` with named values. What a value is used
+// for says which one is meant, also when that is only known later.
+enum Block
+  | Rec { size: i32 }
+  | At { line: i32, column: i32 }
+  | Blank
+
+enum Item
+  | Rec { size: i32 }
+  | At { line: i32 }
+  | Nothing
+
+let show_block (block: &Block) =
+  match block with
+    | .Rec { size } -> "block #{size}"
+    | .At { line, column } -> "block at #{line}:#{column}"
+    | .Blank -> "blank"
+
+let show_item (item: &Item) =
+  match item with
+    | .Rec { size } -> "item #{size}"
+    | .At { line } -> "item at #{line}"
+    | .Nothing -> "nothing"
+
+let block_for n : Block =
+  match n with
+    | 0 -> .Blank
+    | 1 -> .Rec { size: n }
+    | _ -> .At { line: n, column: n + 1 }
+
+let main () =
+  let mut blocks: Vector<Block> = []
+  blocks.push (.Rec { size: 1 })
+  blocks.push (.At { line: 2, column: 3 })
+  blocks.push (match blocks.len with
+    | 0 -> .Blank
+    | _ -> .Rec { size: 4 })
+  blocks.push (block_for 7)
+
+  for block in &blocks
+    print (show_block block)
+
+  let mut later = []
+  later.push (.At { line: 5 })
+  later.push Item.Nothing
+  let written: Item = .Rec { size: 6 }
+  later.push written
+
+  for item in &later
+    print (show_item item)

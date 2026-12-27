@@ -1140,21 +1140,17 @@ impl<'a> Checker<'a> {
                     Ty::Con(of.to_string(), (0..count).map(|_| self.fresh(Kind::Any, span)).collect())
                 }
             };
-            let Some((payload, names)) = self.variant_payload(vname, &t, span) else { return Ty::Error };
-            let names = names.unwrap_or_default();
+            let given: Vec<GivenField> =
+                fields.iter().map(|(f, fe)| (f.clone(), self.infer(fe), fe.span.clone())).collect();
+            let is_unclear = name.len() == 1 && self.enums_with.get(vname).is_some_and(|enums| enums.len() > 1);
 
-            for (f, fe) in fields {
-                let vt = self.infer(fe);
-
-                match names.iter().position(|n| n == f) {
-                    Some(i) => self.expect(&payload[i].clone(), &vt, &fe.span),
-                    None => {
-                        self.error("type-mismatch", &fe.span, format!("`.{vname}` has no field `{f}`"));
-                    }
-                }
+            if is_unclear {
+                let (name, ty, span) = (vname.to_string(), t.clone(), span.clone());
+                self.deferred.push(Deferred::RecordVariant { name, ty, fields: given, span });
+                return t;
             }
 
-            return t;
+            return if self.record_variant(vname, &t, &given, span) { t } else { Ty::Error };
         }
 
         let tname = name.last().unwrap();
@@ -1197,6 +1193,23 @@ impl<'a> Checker<'a> {
         }
 
         st
+    }
+
+    /// Checks the fields that a variant of the enum `t` was given. Is there such a variant?
+    pub(super) fn record_variant(&mut self, variant: &str, t: &Ty, given: &[GivenField], span: &Span) -> bool {
+        let Some((payload, names)) = self.variant_payload(variant, t, span) else { return false };
+        let names = names.unwrap_or_default();
+
+        for (field, ty, place) in given {
+            match names.iter().position(|n| n == field) {
+                Some(i) => self.expect(&payload[i], ty, place),
+                None => {
+                    self.error("type-mismatch", place, format!("`.{variant}` has no field `{field}`"));
+                }
+            }
+        }
+
+        true
     }
 
     pub(super) fn free_fn(&self, name: &str) -> Option<&'a FnDef> {

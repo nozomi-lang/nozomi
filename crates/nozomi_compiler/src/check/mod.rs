@@ -221,6 +221,9 @@ enum NodeId {
     Default(usize),
 }
 
+/// A field in a literal, with the type and the place of its value.
+type GivenField = (String, Ty, Span);
+
 enum Deferred {
     Member {
         recv: Ty,
@@ -264,6 +267,13 @@ enum Deferred {
         name: String,
         ty: Ty,
         payload: Vec<Ty>,
+        span: Span,
+    },
+    /// The same for one with named values.
+    RecordVariant {
+        name: String,
+        ty: Ty,
+        fields: Vec<GivenField>,
         span: Span,
     },
     /// `try` without a label: the error converts into the function's error

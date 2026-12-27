@@ -589,6 +589,10 @@ impl<'a> Checker<'a> {
                     self.free_vars(ty, &mut locked);
                     payload.iter().for_each(|t| self.free_vars(t, &mut locked));
                 }
+                Deferred::RecordVariant { ty, fields, .. } => {
+                    self.free_vars(ty, &mut locked);
+                    fields.iter().for_each(|(_, t, _)| self.free_vars(t, &mut locked));
+                }
             }
         }
 

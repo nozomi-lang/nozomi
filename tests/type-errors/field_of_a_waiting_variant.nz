@@ -1,0 +1,11 @@
+enum Block
+  | At { line: i32, column: i32 }
+
+enum Item
+  | At { line: i32 }
+
+let main () =
+  let mut items: Vector<Item> = []
+  items.push (.At { line: 1, column: 2 })
+  items.push (.At { line: "one" })
+  print items.len

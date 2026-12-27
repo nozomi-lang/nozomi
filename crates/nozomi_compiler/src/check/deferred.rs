@@ -114,7 +114,9 @@ impl<'a> Checker<'a> {
                     self.error("type-mismatch", &span, format!("`try` can't turn a `{f}` error into `{t}`"));
                 }
                 // Still unknown: this reports it.
-                Deferred::Variant { name, ty, span, .. } => drop(self.variant_payload(&name, &ty, &span)),
+                Deferred::Variant { name, ty, span, .. } | Deferred::RecordVariant { name, ty, span, .. } => {
+                    drop(self.variant_payload(&name, &ty, &span))
+                }
                 Deferred::Spawn { child, span, .. } => self.expect(&unit(), &child, &span),
                 // Still unknown: another error already covers the type.
                 Deferred::Family { name, args, span, .. } => {
@@ -248,6 +250,14 @@ impl<'a> Checker<'a> {
                     }
                 }
 
+                None
+            }
+            Deferred::RecordVariant { name, ty, fields, span } => {
+                if matches!(self.resolve(&ty), Ty::Var(_)) {
+                    return Some(Deferred::RecordVariant { name, ty, fields, span });
+                }
+
+                self.record_variant(&name, &ty, &fields, &span);
                 None
             }
             Deferred::Member { recv, name, result, span, trusted } => {
