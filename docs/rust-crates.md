@@ -312,7 +312,7 @@ the message and the line in the `.nz`, and `catch_unwind` can catch it.
 Not yet: generic types, functions with more than one type parameter, your own traits, methods,
 `async` functions, and functions that are kept or given back. Nor SIMD types, which Rust has
 only in its nightly version. `nozomi build` says where one is, and what to do instead. A
-function that isn't in the `.nzi` can use all of them but the last.
+function can use all of them inside.
 
 The crate works on computers with 64 bits. With 32 it doesn't build, and the error says why: in
 Nozomi a `usize` has 64 bits everywhere, and a program may count on that.

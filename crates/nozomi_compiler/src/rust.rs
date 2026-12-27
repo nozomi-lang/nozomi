@@ -156,7 +156,7 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
     w.out.push_str("// Made by `nozomi build`. Changes here are lost.\n#![allow(warnings)]\n");
     w.out.push('\n');
     w.has_parts = parts::has_parts(p.fns.len());
-    let has_lanes = w.code().is_some();
+    let has_lanes = w.code();
 
     if p.main.is_empty() {
         w.tests(p);
@@ -284,8 +284,8 @@ impl<'a> Printer<'a> {
         w.find_reversed(p);
         w
     }
-    /// The types and functions, and the first place that has a SIMD type.
-    fn code(&mut self) -> Option<Span> {
+    /// The types and functions. Do they have SIMD types of their own?
+    fn code(&mut self) -> bool {
         let p = self.program;
 
         for t in p.types.iter() {
@@ -301,20 +301,17 @@ impl<'a> Printer<'a> {
             self.show_rust(t);
         }
 
-        let mut simd = names_lanes(&self.out).then_some(0..0);
-
+        let mut has_lanes = names_lanes(&self.out);
         let mut functions = Vec::new();
 
         for f in p.fns.iter() {
             let start = self.out.len();
             self.function(f);
             functions.push(start..self.out.len());
-            let is_first = simd.as_ref().is_none_or(Span::is_empty);
 
             // Searches in text have a smaller part of the runtime.
-            if is_first && names_lanes(&self.out[start..]) && self.sources.locate(&f.span).0 != "std/core/string.nz" {
-                simd = Some(self.first_lanes(start).unwrap_or(f.span.clone()));
-            }
+            has_lanes =
+                has_lanes || names_lanes(&self.out[start..]) && self.sources.locate(&f.span).0 != "std/core/string.nz";
         }
 
         if self.has_parts {
@@ -326,13 +323,7 @@ impl<'a> Printer<'a> {
             put!(self, "type Stored_{i}{} = {written};\n", angled(&args));
         }
 
-        simd
-    }
-    /// Where the first SIMD type after `start` is from.
-    fn first_lanes(&self, start: usize) -> Option<Span> {
-        let at = start + LANE_NAMES.iter().filter_map(|n| self.out[start..].find(n)).min()?;
-        let around = self.map.iter().filter(|(range, _)| range.contains(&at));
-        around.min_by_key(|(range, _)| range.len()).map(|(_, span)| span.clone())
+        has_lanes
     }
     /// The module `nz`, with the `parts` that not every one has.
     fn runtime(&mut self, parts: &[&str], has_lanes: bool) {

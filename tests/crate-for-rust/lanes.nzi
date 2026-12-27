@@ -1,0 +1,4 @@
+/// Several numbers at once, inside.
+
+/// The sum of the products.
+val dot : &Vector<f32> -> &Vector<f32> -> f32

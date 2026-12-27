@@ -1,0 +1,11 @@
+let dot a b =
+  let mut sum = f32x4.all 0.0
+  let mut i: usize = 0
+  while i + 4 <= a.len
+    sum += f32x4.load a i * f32x4.load b i
+    i += 4
+  let mut all = sum.sum
+  while i < a.len
+    all += a[i] * b[i]
+    i += 1
+  all

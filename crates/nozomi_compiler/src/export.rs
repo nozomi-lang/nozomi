@@ -63,15 +63,7 @@ pub fn to_crate(path: &str, source: &str, out: &Path, work: &Path) -> Result<Mad
     let file = Path::new(path).file_name().unwrap_or_default().to_string_lossy();
     let head = format!("{MADE} {file}`. Changes here are lost.");
     let print = |copied: &_| print_crate(&t.program, &shown, copied, (&format!("// {head}"), &docs), &exports);
-
-    if let (_, Some(span)) = print(&Default::default()) {
-        let message = "this uses SIMD types, which Rust has only in its nightly version";
-        let help = "a crate for Rust can't have them yet: work on one value at a time".to_string();
-        let error = CheckError { help: Some(help), ..CheckError::new("not-for-rust", &span, message) };
-        return Err(BuildError::Program(vec![error], t.sources));
-    }
-
-    let rust = checked_crate(&t, |copied| print(copied).0, work)?;
+    let rust = checked_crate(&t, print, work)?;
     let files = rust.files();
     let parts: Vec<&str> = files.iter().map(|f| &*f.1).collect();
     let manifest = manifest(path, &head, &name, &out, &parts).map_err(BuildError::Tool)?;

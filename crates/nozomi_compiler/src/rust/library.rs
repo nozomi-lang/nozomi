@@ -99,14 +99,14 @@ fn from_rust_Error(x: crate::Error) -> nz::Error { nz::error_new(nz::text_from(x
 /// From this on, a function has a line for each parameter.
 const WIDTH: usize = 100;
 
-/// `head` is what both files start with. The span is where the program uses SIMD types.
+/// `head` is what both files start with.
 pub fn print_crate<'a>(
     p: &'a Program,
     sources: &'a crate::link::Sources,
     copied: &'a HashSet<Span>,
     (head, docs): (&str, &[String]),
     exports: &[Export],
-) -> (Output, Option<Span>) {
+) -> Output {
     let types = exports.iter().filter_map(|e| match e {
         Export::Type { name, is_distinct } => Some((name.clone(), *is_distinct)),
         _ => None,
@@ -182,9 +182,9 @@ pub fn print_crate<'a>(
         w.out.push_str(ERROR_THERE_AND_BACK);
     }
 
-    let simd = w.code();
-    w.runtime(&[LIBRARY], simd.is_some());
-    (w.output(vec![("lib.rs", 0), ("nozomi.rs", second)]), simd)
+    let has_lanes = w.code();
+    w.runtime(&[LIBRARY], has_lanes);
+    w.output(vec![("lib.rs", 0), ("nozomi.rs", second)])
 }
 
 /// How a parameter comes from Rust.

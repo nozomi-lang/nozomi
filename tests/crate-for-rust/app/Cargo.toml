@@ -22,3 +22,4 @@ constants = { path = "../constants" }
 generic = { path = "../generic" }
 hidden = { path = "../hidden" }
 traits = { path = "../traits" }
+lanes = { path = "../lanes" }
