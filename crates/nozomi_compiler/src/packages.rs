@@ -103,6 +103,31 @@ impl Packages {
     }
 }
 
+/// The folder of the program's own package, and of each other one that is in a folder. What is
+/// wrong with one is for `Packages::of` to say.
+pub fn folders(program: &Path) -> Vec<PathBuf> {
+    let root = find_manifest(program).and_then(|manifest| Some(manifest.parent()?.to_path_buf()));
+    let mut found: Vec<PathBuf> = root.into_iter().collect();
+    let mut at = 0;
+
+    while let Some(folder) = found.get(at).cloned() {
+        let manifest = std::fs::read_to_string(folder.join("package.toml")).unwrap_or_default();
+
+        for (name, keys) in dependencies(&manifest).unwrap_or_default() {
+            let Ok(Source::Folder(path)) = source(&name, &keys) else { continue };
+            let folder = folder.join(path);
+
+            if !found.iter().any(|f| f.canonicalize().ok() == folder.canonicalize().ok()) {
+                found.push(folder);
+            }
+        }
+
+        at += 1;
+    }
+
+    found
+}
+
 /// `my-shop` is `MyShop` in a `use` line.
 fn in_code(name: &str) -> String {
     let word = |w: &str| w[..1].to_uppercase() + &w[1..];

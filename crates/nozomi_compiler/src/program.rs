@@ -2,6 +2,7 @@
 
 use crate::ast::Stmt;
 use crate::link::snake;
+pub use crate::packages::folders as package_folders;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 

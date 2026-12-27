@@ -52,6 +52,8 @@
 //! `nozomi lint <file.nz>` — like `check`, but a warning fails too, as CI wants
 //! it. `--pedantic` adds the ones that fire on good code (`lint/`).
 //!
+//! `--watch` runs `check`, `test` or `build` again whenever a file changes (`watch.rs`).
+//!
 //! `nozomi check --json <file.nz>` — one line of JSON for each error, with its
 //! fix as edits. `nozomi fix <file.nz>` makes the fixes that need no decision
 //! (`fix.rs`), and `nozomi explain <code>` explains an error (`explain.rs`).
@@ -66,6 +68,7 @@ mod paint;
 mod project;
 mod report;
 mod testing;
+mod watch;
 
 use nozomi_compiler::ast::File;
 use nozomi_compiler::build::BuildError;
@@ -128,6 +131,8 @@ nozomi bench [name…]            time the benchmarks: --against <commit>
 
 In a project, `run`, `build` and `check` need no file: they take `src/main.nz`.
 `lint` and `fmt` then take all of its files.
+With `--watch`, `check`, `test` and `build` run again whenever a file changes, and clear
+the terminal between two runs: --no-clear leaves what was there.
 `nozomi --version` says which one this is.";
 
 #[global_allocator]
@@ -159,6 +164,23 @@ fn main() -> ExitCode {
     if args.iter().take(own).any(|a| a == "--help" || a == "-h") || args.first().is_some_and(|a| a == "help") {
         println!("{USAGE}");
         return ExitCode::SUCCESS;
+    }
+
+    if matches!(args.first().map(String::as_str), Some("check" | "test" | "build")) {
+        // What follows `--` is for the program that `build --pgo` runs.
+        let own = args.iter().position(|a| a == "--").unwrap_or(args.len());
+        let is_for_watch = |a: &String| a == "--watch" || a == "--no-clear";
+        let (flags, mut rest): (Vec<_>, Vec<_>) = args[..own].iter().cloned().partition(is_for_watch);
+        rest.extend_from_slice(&args[own..]);
+        let clears = !flags.iter().any(|f| f == "--no-clear");
+
+        if flags.iter().any(|f| f == "--watch") {
+            return watch::command(&rest, clears);
+        }
+
+        if !clears {
+            return refused("`--no-clear` is for `--watch`: without that, nothing is cleared");
+        }
     }
 
     if args.first().is_some_and(|a| a == "--version") {

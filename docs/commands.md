@@ -45,6 +45,20 @@ them from the standard input:
 echo '[3, 1, 2].sorted' | nozomi eval -
 ```
 
+## Again After Each Change
+
+With `--watch`, `nozomi check`, `nozomi test` and `nozomi build` don't end: they run again
+whenever you save a file, until you press Ctrl-C.
+
+```sh
+nozomi test --watch
+```
+
+They watch the `.nz` and `.nzi` files and the `package.toml` of the program, and of the
+packages that it has from a folder. They leave out `target` and folders that start with a dot.
+A last line says how long it took. The terminal is cleared between two runs, and `--no-clear`
+leaves what was there.
+
 ## For Which Processor
 
 On x86-64, `nozomi build` makes programs for processors with AVX2 (`x86-64-v3`). Most have

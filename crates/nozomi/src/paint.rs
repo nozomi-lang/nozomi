@@ -29,6 +29,16 @@ pub fn problem(text: &str) -> String {
     text.split_inclusive('\n').map(|line| painted(line, main)).collect()
 }
 
+/// `ok` or `failed`, for how a command ended.
+pub fn result(is_ok: bool) -> String {
+    let (word, color) = if is_ok { ("ok", GREEN) } else { ("failed", RED) };
+    if wanted() {
+        with(color, word)
+    } else {
+        word.to_string()
+    }
+}
+
 fn painted(line: &str, main: &str) -> String {
     for level in ["error", "warning"] {
         if let Some((head, message)) = line.strip_prefix(level).and_then(|_| line.split_once(": ")) {
