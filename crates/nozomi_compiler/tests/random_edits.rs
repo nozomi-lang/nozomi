@@ -10,6 +10,7 @@ use nozomi_compiler::build;
 use nozomi_syntax::{format::format, lexer::lex};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Mutex};
@@ -120,8 +121,10 @@ fn run(name: String, path: PathBuf, text: String) -> Option<(String, String)> {
         let _ = done.send(PANIC.take());
     });
     thread.expect("cannot start a thread");
-    wait.recv_timeout(Duration::from_secs(20)).unwrap_or_else(|_| {
-        eprintln!("{name} never ends");
+    // Long, because `cargo` waits while another program builds crates.
+    wait.recv_timeout(Duration::from_secs(120)).unwrap_or_else(|_| {
+        // `eprintln` would keep this for the end of the test, which never comes.
+        let _ = writeln!(std::io::stderr(), "{name} never ends");
         std::process::abort()
     })
 }
