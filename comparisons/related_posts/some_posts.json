@@ -1,0 +1,10 @@
+[
+  {"_id": "a1", "title": "Tea and lamps", "tags": ["home", "tea", "light"]},
+  {"_id": "b2", "title": "A \"big\" cup", "tags": ["tea", "home", "cups"]},
+  {"_id": "c3", "title": "Čaj u Zagrebu \ud83c\udf75", "tags": ["tea", "travel"]},
+  {"_id": "d4", "title": "Trains\nand boats", "tags": ["travel", "light"]},
+  {"_id": "e5", "title": "Nothing here", "tags": []},
+  {"_id": "f6", "title": "Everything", "tags": ["home", "tea", "light", "cups", "travel"], "likes": 3},
+  {"_id": "g7", "title": "Oak", "tags": ["wood"]},
+  {"_id": "h8", "title": "Tables", "tags": ["wood", "home"]}
+]

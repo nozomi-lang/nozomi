@@ -1,0 +1,52 @@
+/// Reads and writes the posts, for `simple.nz` and `fast.nz`.
+use Nozomi.Json
+
+struct Post
+  id: String
+  title: String
+  tags: Vector<String>
+
+let read_posts path : Result<Vector<Post>, Error> =
+  let all = try Json.parse (try Fs.read path)
+  let mut posts = []
+
+  for item in try items_of (Some all) else "expected a list of posts"
+    let id = try text_of (item.get "_id") else "a post without an `_id`"
+    let title = try text_of (item.get "title") else "a post without a title"
+    let mut tags = []
+
+    for tag in try items_of (item.get "tags") else "a post without tags"
+      tags.push (try text_of (Some tag) else "a tag that isn't text")
+
+    posts.push (Post { id, title, tags })
+
+  Ok posts
+
+let text_of (value: Json.Value?) = match move value with
+  | Some (.Text text) -> Some text
+  | _ -> None
+
+let items_of (value: Json.Value?) = match move value with
+  | Some (.List items) -> Some items
+  | _ -> None
+
+/// Each post with those that `related` has for it, by their places in `posts`.
+let write_related path (posts: &Vector<Post>) (related: &Vector<Vector<usize>>) : Result<(), Error> =
+  let ids = posts.map fun post -> quoted post.id
+  let tags = posts.map fun post -> list_of (post.tags.map quoted)
+  let shown = posts.enumerate.map fun (i, post) ->
+    "{\"_id\":#{ids[i]},\"title\":#{quoted post.title},\"tags\":#{tags[i]}}"
+  let mut file = try Fs.create path
+
+  for (i, places) in related.enumerate
+    let start = if i == 0 then "[" else ",\n"
+    let found = list_of (places.map fun place -> shown[place].clone)
+    try file.write "#{start}{\"_id\":#{ids[i]},\"tags\":#{tags[i]},\"related\":#{found}}"
+
+  try file.write "]\n"
+  try file.flush
+  Ok ()
+
+let quoted (text: &String) = (Json.Value.Text text.clone).to_text
+
+let list_of (items: &Vector<String>) = "[#{items.join ","}]"

@@ -1,0 +1,131 @@
+/// The same as `simple.nz`, but on every core, and for 64 posts at a time. A tag has one bit
+/// for each post, and to add up the tags of a post is to add up such rows of bits.
+mod Posts
+
+use Crate.Posts.Post
+
+/// How many posts a core takes at a time.
+const PART: usize = 256
+
+struct Part
+  start: usize
+  related: Vector<Vector<usize>>
+
+let main from to =
+  let posts = try Posts.read_posts from
+  let start = Time.now
+  let related = find_related posts
+  print "Processing time (w/o IO): #{start.elapsed.as_secs * 1000.0:.2}ms"
+  try Posts.write_related to posts related
+
+let find_related (posts: &Vector<Post>) : Vector<Vector<usize>> =
+  let mut numbers: Map<&String, usize> = Map.new
+  let mut rows: Vector<Vector<u64>> = []
+  let mut tags: Vector<Vector<usize>> = []
+
+  for (i, post) in posts.enumerate
+    let mut own = Vector.with_capacity post.tags.len
+
+    for tag in post.tags
+      let number = numbers.get tag |> .unwrap_or rows.len
+
+      if number == rows.len then
+        numbers[tag] = number
+        rows.push (Vector.filled (words_for posts.len) 0)
+
+      rows[number][i / 64] = rows[number][i / 64] || 1 << u64.from (i % 64)
+      own.push number
+
+    tags.push own
+
+  let mut parts: Vector<Part> = []
+  let mut start: usize = 0
+
+  while start < posts.len
+    parts.push (Part { start, related: [] })
+    start += PART
+
+  par for mut part in parts
+    let mut sums = Sums.default
+
+    for i in part.start..(part.start + PART).min posts.len
+      sums.add_all tags[i] rows
+      part.related.push (sums.top_five i tags[i].len posts.len)
+
+  let mut related = Vector.with_capacity posts.len
+  for part in move parts
+    related.extend part.related
+  related
+
+let words_for (posts: usize) = (posts + 63) / 64
+
+/// How often each post is in some rows. A number has its lowest bit in the first of `bits`,
+/// the next one in the second, and so on, so 64 numbers are added at once.
+struct Sums deriving Default
+  bits: Vector<Vector<u64>>
+  carry: Vector<u64>
+  same: Vector<u64>
+
+impl Sums
+  let add_all &mut self (tags: &Vector<usize>) (rows: &Vector<Vector<u64>>) =
+    for mut bits in self.bits
+      for mut bit in bits
+        bit = 0
+
+    for (added, tag) in tags.enumerate
+      self.carry.clear
+      self.carry.extend (rows[tag].map fun word -> word)
+      let mut level: usize = 0
+
+      // As many bits as the largest number needs now.
+      while (added + 1) >> level != 0
+        if level == self.bits.len then self.bits.push (Vector.filled rows[tag].len 0)
+
+        add_bits &mut self.bits[level] &mut self.carry
+        level += 1
+
+  /// The first posts with the largest numbers, which are at most `most`.
+  let top_five &mut self (post: usize) (most: usize) (posts: usize) : Vector<usize> =
+    let mut top = []
+
+    for count in (0..=most).reversed
+      // The posts with just this number.
+      self.same.clear
+      self.same.extend ((0..words_for posts).map fun _ -> u64.MAX)
+
+      for (level, bits) in self.bits.enumerate
+        let flip = if (count >> level && 1) == 1 then 0 else u64.MAX
+        keep_same &mut self.same bits flip
+
+      add_places &mut top self.same post posts
+      break if top.len == 5
+
+    top
+
+/// Adds one bit to each number, and leaves in `carry` what the next bits have to add.
+let add_bits (bits: &mut Vector<u64>) (carry: &mut Vector<u64>) =
+  assert bits.len == carry.len
+
+  for i in 0..bits.len
+    let both = bits[i] && carry[i]
+    bits[i] = bits[i] ^ carry[i]
+    carry[i] = both
+
+let keep_same (same: &mut Vector<u64>) (bits: &Vector<u64>) (flip: u64) =
+  assert same.len == bits.len
+
+  for i in 0..bits.len
+    same[i] = same[i] && (bits[i] ^ flip)
+
+/// Adds the posts whose bit is set, until there are five, but not `post` itself.
+let add_places (top: &mut Vector<usize>) (same: &Vector<u64>) (post: usize) (posts: usize) =
+  for (word, same) in same.enumerate
+    let mut same = same
+
+    while same != 0
+      let place = word * 64 + usize.from same.trailing_zeros
+      same = same && (same - 1)
+
+      if place != post && place < posts then
+        top.push place
+        return if top.len == 5

@@ -1,0 +1,34 @@
+/// Finds the five posts that share the most tags with each post of a blog:
+/// https://github.com/jinyus/related_post_gen
+mod Posts
+
+use Crate.Posts.Post
+
+let main from to =
+  let posts = try Posts.read_posts from
+  let start = Time.now
+  let related = find_related posts
+  print "Processing time (w/o IO): #{start.elapsed.as_secs * 1000.0:.2}ms"
+  try Posts.write_related to posts related
+
+let find_related (posts: &Vector<Post>) : Vector<Vector<usize>> =
+  let mut tagged: Map<String, Vector<usize>> = Map.new
+
+  for (i, post) in posts.enumerate
+    for tag in post.tags
+      tagged[tag.clone].push i
+
+  let mut related = []
+  let mut shared: Vector<u32> = Vector.filled posts.len 0
+
+  for (i, post) in posts.enumerate
+    for mut count in shared
+      count = 0
+
+    for tag in post.tags
+      for other in tagged.get tag |> .unwrap
+        shared[other] += 1
+
+    related.push ((0..posts.len).filter (fun other -> other != i) |> .top_by 5 (fun other -> shared[other]))
+
+  related
