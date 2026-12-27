@@ -171,7 +171,9 @@ fn an_old_rust_gets_the_same_offer() {
     assert!(refused(Needs::Rustc).starts_with("building needs `rustc` 1.85 or newer, and this one is 1.84.1: `nozomi"));
     place.program("rustc", "echo 'rustc 1.94.0-nightly (8d670b93d 2025-12-31)'");
     assert!(place.find(Needs::Rustc, None).0.is_ok());
-    assert!(refused(Needs::Crates).starts_with("Rust crates need `rustc` 1.95 or newer, and this one is 1.94.0: `nozomi"));
+    assert!(
+        refused(Needs::Crates).starts_with("Rust crates need `rustc` 1.95 or newer, and this one is 1.94.0: `nozomi")
+    );
     // `rustup` without a Rust.
     place.program("rustc", "exit 1");
     assert!(refused(Needs::Rustc).contains("the `rustc` on `PATH` doesn't work"));
