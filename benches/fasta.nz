@@ -1,0 +1,68 @@
+/// Writes 10 MB of made-up DNA: random numbers, a short search for each, and many lines.
+const WIDTH: usize = 60
+
+/// A letter, and how likely it or one before it is.
+struct Letter
+  letter: char
+  limit: f64
+
+let letters (all: &Vector<(char, f64)>) : Vector<Letter> =
+  let mut limit = 0.0
+
+  all.map fun (letter, chance) ->
+    limit += chance
+    Letter { letter, limit }
+
+let random (seed: &mut u32) : f64 =
+  seed = (seed * 3877 + 29573) % 139968
+  f64.from seed / 139968.0
+
+let pick (letters: &Vector<Letter>) (at: f64) : char =
+  for one in letters
+    return one.letter if at < one.limit
+
+  letters[letters.len - 1].letter
+
+/// Writes a text again and again.
+let write_repeated (text: &String) (count: usize) =
+  let twice = text.repeat 2
+  let (mut at, mut left) = (0, count)
+
+  while left > 0
+    let size = left.min WIDTH
+    print (twice.get (at..at + size) |> .unwrap)
+    at = (at + size) % text.len
+    left -= size
+
+/// Gives the last random number, for the next text.
+let write_random (letters: &Vector<Letter>) (count: usize) (start: u32) : u32 =
+  let (mut left, mut seed) = (count, start)
+
+  while left > 0
+    let size = left.min WIDTH
+    let mut line = ""
+
+    for _ in 0..size
+      line.push (pick letters (random &mut seed))
+
+    print line
+    left -= size
+
+  seed
+
+let main () =
+  let n: usize = 1_000_000
+  let alu = "GGCCGGGCGCGGTGGCTCACGCCTGTAATCCCAGCACTTTGGGAGGCCGAGGCGGGCGGATCACCTGAGGTCAGGAGTTCGAGACCAGCCTGGCCAACATGGTGAAACCCCGTCTCTACTAAAAATACAAAAATTAGCCGGGCGTGGTGGCGCGCGCCTGTAATCCCAGCTACTCGGGAGGCTGAGGCAGGAGAATCGCTTGAACCCGGGAGGCGGAGGTTGCAGTGAGCCGAGATCGCGCCACTGCACTCCAGCCTGGGCGACAGAGCGAGACTCCGTCTCAAAAA"
+  let codes =
+    [
+      ('a', 0.27), ('c', 0.12), ('g', 0.12), ('t', 0.27), ('B', 0.02), ('D', 0.02), ('H', 0.02), ('K', 0.02), ('M', 0.02),
+      ('N', 0.02), ('R', 0.02), ('S', 0.02), ('V', 0.02), ('W', 0.02), ('Y', 0.02),
+    ]
+  let human = [('a', 0.302954942668), ('c', 0.1979883004921), ('g', 0.1975473066391), ('t', 0.3015094502008)]
+
+  print ">ONE Homo sapiens alu"
+  write_repeated alu (n * 2)
+  print ">TWO IUB ambiguity codes"
+  let seed = write_random (letters codes) (n * 3) 42
+  print ">THREE Homo sapiens frequency"
+  _ = write_random (letters human) (n * 5) seed

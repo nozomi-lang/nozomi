@@ -8,6 +8,11 @@ use std::fmt::Write as _;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+/// The program that writes a DNA for its own race.
+#[allow(dead_code)]
+#[path = "../../../../benches/fasta.rs"]
+mod fasta;
+
 /// Bump when any input generator changes so cached files are rebuilt.
 const INPUT_VERSION: &str = "flagship-v3";
 
@@ -76,6 +81,36 @@ pub const FLAGSHIP: &[Flagship] = &[
         caveats: "The same numbers as in `read_floats`. All make them first, and then write the shortest text that reads back the same. For Python, making them takes about a third of the time.",
         libraries: "",
     },
+    Flagship {
+        name: "fasta",
+        input_file: None,
+        caveats: "From the Benchmarks Game, with a smaller size. All work out one random number after the other, find its letter in a list, and write lines of 60 letters.",
+        libraries: "",
+    },
+    Flagship {
+        name: "k_nucleotide",
+        input_file: Some("k_nucleotide.txt"),
+        caveats: "From the Benchmarks Game, with a smaller input. All pack a part into one number, count with the map that their language comes with, and use one thread. Rust has a hash function of its own in the program, since the one it comes with takes about three times as long here.",
+        libraries: "",
+    },
+    Flagship {
+        name: "mandelbrot",
+        input_file: None,
+        caveats: "From the Benchmarks Game, with a smaller picture. All use every processor. Nozomi, Rust, C++ and Go take eight points at once. Python takes one after the other, which is faster there, and has processes instead of threads, so its memory is that of the first one. C++ and Go may multiply and add in one step, and the others don't.",
+        libraries: "",
+    },
+    Flagship {
+        name: "reverse_complement",
+        input_file: Some("reverse_complement.txt"),
+        caveats: "From the Benchmarks Game, with a smaller input. All read the whole file, join the lines of a sequence, and write it backwards with other letters. All use one thread.",
+        libraries: "",
+    },
+    Flagship {
+        name: "spectral_norm",
+        input_file: None,
+        caveats: "From the Benchmarks Game, with a smaller size. All work out each cell of the matrix again when they need it, one after the other, and use one thread.",
+        libraries: "",
+    },
 ];
 
 pub fn find(name: &str) -> Option<&'static Flagship> {
@@ -104,6 +139,8 @@ pub fn ensure_input(name: &str, dir: &Path) -> Result<Option<PathBuf>, String> {
         "csv_stats" => write_csv(&mut file).map_err(|e| e.to_string())?,
         "read_floats" => write_floats(&mut file).map_err(|e| e.to_string())?,
         "binary_hash" => write_binary(&mut file).map_err(|e| e.to_string())?,
+        "k_nucleotide" => fasta::write(&mut file, 500_000).map_err(|e| e.to_string())?,
+        "reverse_complement" => fasta::write(&mut file, 2_500_000).map_err(|e| e.to_string())?,
         _ => return Ok(None),
     }
 

@@ -31,14 +31,18 @@ const BENCHMARKS: &[(&str, &str, &str)] = &[
     ("format", "Numbers", "Turn numbers into text and back"),
     ("formula", "Numbers", "Work out a formula for many points"),
     ("life", "Numbers", "Play the Game of Life"),
+    ("mandelbrot", "Numbers", "Draw the Mandelbrot set, on all processors"),
     ("matrix", "Numbers", "Multiply two matrices"),
     ("nbody", "Numbers", "Move the planets around the sun"),
     ("parts", "Numbers", "Find the part of a list with the largest sum"),
     ("read_floats", "Numbers", "Read a million decimals"),
     ("sieve", "Numbers", "Find the primes below 5 million"),
+    ("spectral_norm", "Numbers", "Work with a matrix without an end"),
     ("write_floats", "Numbers", "Write a million decimals, each as short as it can be"),
     ("characters", "Text", "Walk over the characters of a text and build a new one"),
+    ("fasta", "Text", "Make up a DNA, and write its 10 million letters"),
     ("many_texts", "Text", "Make 2 million short texts"),
+    ("reverse_complement", "Text", "Turn a DNA of 25 million letters round"),
     ("short_texts", "Text", "Make, compare, copy and grow texts of a few bytes"),
     ("texts", "Text", "Keep 2 million short texts in one piece of memory"),
     ("chains", "Lists", "Filter and change lists in several steps"),
@@ -50,6 +54,7 @@ const BENCHMARKS: &[(&str, &str, &str)] = &[
     ("sort_texts", "Lists", "Sort 300,000 texts"),
     ("vector_push", "Lists", "Grow a list to a million numbers, 100 times"),
     ("vectors", "Lists", "Grow many small lists and a few large ones"),
+    ("k_nucleotide", "Maps", "Count the short parts of a DNA"),
     ("map_big", "Maps", "Use a map with 3 million keys"),
     ("map_get", "Maps", "Look up keys that are in a map"),
     ("map_insert", "Maps", "Fill a map with 100,000 keys"),
@@ -124,6 +129,8 @@ pub fn kind(benchmark: &str, rival: &str) -> Kind {
         _ if !is_plain(rival) && benchmark.starts_with(TOOL) => Kind::Tool,
         _ if !is_plain(rival) => Kind::Library,
         "C++" => Kind::Unsafe,
+        // It has nothing that works on several numbers at once.
+        "Python" if benchmark == "mandelbrot" => Kind::OwnStyle,
         _ if OWN_STYLE.contains(&benchmark) => Kind::OwnStyle,
         _ => Kind::SameSteps,
     }
@@ -162,6 +169,8 @@ mod tests {
     fn a_rival_without_checks_and_a_library_are_apart() {
         assert_eq!(kind("matrix", "Rust (LTO)"), Kind::SameSteps);
         assert_eq!(kind("word_freq", "Rust"), Kind::OwnStyle);
+        assert_eq!(kind("mandelbrot", "Go"), Kind::SameSteps);
+        assert_eq!(kind("mandelbrot", "Python"), Kind::OwnStyle);
         assert_eq!(kind("word_freq", "C++"), Kind::Unsafe);
         assert_eq!(kind("json_filter", "serde_json"), Kind::Library);
         assert_eq!(kind("json_filter", "simdjson"), Kind::Library);

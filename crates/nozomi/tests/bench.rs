@@ -119,6 +119,11 @@ fn flagship_benchmarks_lint_and_are_canonical() {
         "benches/graph_arena.wrapping.nz",
         "benches/read_floats.nz",
         "benches/write_floats.nz",
+        "benches/fasta.nz",
+        "benches/k_nucleotide.nz",
+        "benches/mandelbrot.nz",
+        "benches/reverse_complement.nz",
+        "benches/spectral_norm.nz",
         "benches/size/hello.nz",
     ];
     for file in files {

@@ -1,0 +1,49 @@
+/// The spectral norm of a matrix without an end: whole numbers, divisions and sums of floats.
+let cell (row: usize) (column: usize) : f64 =
+  1.0 / f64.from ((row + column) * (row + column + 1) / 2 + row + 1)
+
+let times (v: &Vector<f64>) =
+  let mut out: Vector<f64> = []
+
+  for row in 0..v.len
+    let mut sum = 0.0
+
+    for (column, x) in v.enumerate
+      sum += cell row column * x
+
+    out.push sum
+
+  out
+
+/// The same with rows and columns the other way round.
+let times_turned (v: &Vector<f64>) =
+  let mut out: Vector<f64> = []
+
+  for row in 0..v.len
+    let mut sum = 0.0
+
+    for (column, x) in v.enumerate
+      sum += cell column row * x
+
+    out.push sum
+
+  out
+
+let times_both (v: &Vector<f64>) = times_turned (times v)
+
+let main () =
+  let size: usize = 1000
+  let mut u = Vector.filled size 1.0
+  let mut v: Vector<f64> = []
+
+  for _ in 0..10
+    v = times_both u
+    u = times_both v
+
+  let (mut uv, mut vv) = (0.0, 0.0)
+
+  for (i, x) in v.enumerate
+    uv += u[i] * x
+    vv += x * x
+
+  print "#{(uv / vv).sqrt:.9}"

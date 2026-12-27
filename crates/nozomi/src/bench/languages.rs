@@ -146,7 +146,7 @@ mod tests {
     /// What C++ programs need of the system to use the network.
     const SYSTEM: [&str; 4] = ["netinet/in.h", "netinet/tcp.h", "sys/socket.h", "unistd.h"];
     /// The modules that Python comes with, as far as a benchmark needs them.
-    const PYTHON: [&str; 6] = ["asyncio", "collections", "json", "os", "pathlib", "sys"];
+    const PYTHON: [&str; 7] = ["asyncio", "collections", "json", "multiprocessing", "os", "pathlib", "sys"];
 
     /// The first thing in this source that the language doesn't come with.
     fn foreign(kind: &str, source: &str) -> Option<String> {

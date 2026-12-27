@@ -1,0 +1,48 @@
+/// Turns each sequence of a DNA file round, with the letters of the other strand.
+use Rust.std.io.Write
+use Rust.std.io.stdout
+
+const WIDTH: usize = 60
+
+/// The letter on the other strand, for every byte. All others stay as they are.
+let complements () =
+  let mut out: Vector<u8> = []
+
+  for byte in 0..=255
+    out.push byte
+
+  for (from, to) in "ACGTUMRWSYKVHDBN".bytes.zip "TGCAAKYWSRMBDHVN".bytes
+    out[usize.from from] = to
+    out[usize.from from + 32] = to
+
+  out
+
+let write_turned (out: &mut Vector<u8>) (sequence: &Vector<u8>) (complements: &Vector<u8>) =
+  let mut left = sequence.len
+
+  while left > 0
+    let size = left.min WIDTH
+
+    for i in 1..=size
+      out.push complements[usize.from sequence[left - i]]
+
+    out.push 10
+    left -= size
+
+let main path =
+  let text = try Fs.read path
+  let complements = complements
+  let mut out: Vector<u8> = []
+  let mut sequence = ""
+
+  for line in text.lines
+    if line.starts_with ">" then
+      write_turned (&mut out) sequence.bytes complements
+      sequence = ""
+      out.extend line.bytes.clone
+      out.push 10
+    else
+      sequence.push_str line
+
+  write_turned (&mut out) sequence.bytes complements
+  try stdout.write_all out
