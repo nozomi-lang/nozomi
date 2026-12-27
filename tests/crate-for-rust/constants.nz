@@ -1,0 +1,24 @@
+const LIMIT: u32 = 2 * 1_000
+const HALF_LIMIT: u32 = LIMIT / 2
+const LOWEST: i64 = i64.MIN
+const TAX = 0.25
+const SMALL_TAX: f32 = -0.1
+const LETTER = '\''
+const IS_OPEN = true
+
+const SHOP = "Tea & \"Co\""
+const SIZES: Vector<u32> = [1, 2, LIMIT]
+const NAMES = ["ada", SHOP]
+const ROWS: Vector<Vector<u8>> = [[1], [], [2, 3]]
+const PAIR: (String, u32) = ("tea", 5)
+const MAYBE = Some "tea"
+const NOBODY: String? = None
+const START = Size { width: 3, height: LIMIT }
+const KIND = Kind.Other { size: START, most: Some 4 }
+
+const TEAM = Team { names: ["ada"], size: 1 }
+const AGES: Map<String, u32> = Map.new
+const LONG_NAME = "#{SHOP} #{LIMIT}"
+const TOO_MUCH: u8 = 200 + 100
+
+let is_too_many count = count > LIMIT

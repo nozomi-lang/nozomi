@@ -144,7 +144,7 @@ pub struct Program {
     /// The same for tests, which are there instead of a `main`.
     pub tests: Vec<String>,
     pub args: Vec<MainArg>,
-    /// The functions that a crate for Rust code has, as its `.nzi` lists them.
+    /// The functions and constants that a crate for Rust code has, as its `.nzi` lists them.
     pub listed: Vec<ListedFn>,
     /// The types of Rust crates it uses, and those crates.
     pub rust_types: Vec<Ty>,
@@ -318,6 +318,8 @@ pub struct ListedFn {
     /// The name of each parameter, or none if it is a pattern.
     pub params: Vec<(String, Ty)>,
     pub ret: Ty,
+    /// The value of a `pub const`, instead of the function `core`.
+    pub constant: Option<Expr>,
     /// Its line in the `.nzi`.
     pub span: Span,
 }

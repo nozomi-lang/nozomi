@@ -96,7 +96,7 @@ pub fn is_builtin_type(n: &str) -> bool {
 }
 
 /// `a op b` on numbers of this type, unless it overflows.
-fn int_op(op: BinOp, a: Whole, b: Whole, ty: &str) -> Option<Whole> {
+pub fn int_op(op: BinOp, a: Whole, b: Whole, ty: &str) -> Option<Whole> {
     use BinOp::*;
     by_int_type!(ty, T => {
         let shift = u32::try_from(b).ok();

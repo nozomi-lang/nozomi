@@ -17,6 +17,7 @@ pub(crate) use borrows::has_borrow;
 pub(crate) use functions::is_script;
 mod calls;
 mod changing;
+mod constants;
 pub(crate) use calls::{is_method_step, mentions, section};
 mod dyn_values;
 mod expressions;
@@ -42,7 +43,7 @@ use crate::fix::{Applies, Fix};
 use crate::lanes::lanes;
 use crate::rust_crates::{Crates, RustTy, NEG, NOT};
 use futures::number;
-pub use listed::Listed;
+pub use listed::{Listed, ListedAs};
 use nozomi_syntax::parser::{is_made_up, SELECT};
 use parts::copied;
 use patterns::{alternatives, is_looked_at};
@@ -330,8 +331,6 @@ fn lower_from<'a>(
     }
 
     let listed = if let What::Listed(listed) = what { Some(listed) } else { None };
-    let named = |name: &String| functions.iter().find(|def| def.name == *name).copied();
-    let listed = listed.map(|l| (l, l.functions.iter().filter_map(|(name, _)| named(name)).collect::<Vec<_>>()));
 
     if matches!(what, What::Tests | What::Listed(_)) {
         main = None;
@@ -351,7 +350,7 @@ fn lower_from<'a>(
         l.changed_names.clear();
         l.types.clear();
         l.counter = 0;
-        let (mut program, used) = l.program(main, &tests, &roots, listed.as_ref().map(|(l, fns)| (*l, &fns[..])));
+        let (mut program, used) = l.program(main, &tests, &roots, listed);
 
         if !l.changed {
             if l.errors.is_empty() {

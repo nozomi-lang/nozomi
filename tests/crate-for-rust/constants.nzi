@@ -1,0 +1,41 @@
+/// Constants of all kinds.
+
+struct Size deriving Clone, Copy, Eq
+  width: u32
+  height: u32
+
+enum Kind deriving Clone, Copy, Eq
+  | Small
+  | Other { size: Size, most: u8? }
+
+struct Team deriving Clone, Eq
+  names: Vector<String>
+  size: u32
+
+/// The most items of one order.
+val LIMIT : u32
+val HALF_LIMIT : u32
+val LOWEST : i64
+val TAX : f64
+val SMALL_TAX : f32
+val LETTER : char
+val IS_OPEN : bool
+
+/// The name of the shop.
+val SHOP : String
+val SIZES : Vector<u32>
+val NAMES : Vector<String>
+val ROWS : Vector<Vector<u8>>
+val PAIR : (String, u32)
+val MAYBE : String?
+val NOBODY : String?
+val START : Size
+val KIND : Kind
+
+/// The people who work there.
+val TEAM : Team
+val AGES : Map<String, u32>
+val LONG_NAME : String
+val TOO_MUCH : u8
+
+val is_too_many : u32 -> bool

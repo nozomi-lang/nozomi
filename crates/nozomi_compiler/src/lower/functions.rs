@@ -28,7 +28,7 @@ impl<'a> Lowerer<'a> {
         main: Option<&'a FnDef>,
         tests: &[&'a FnDef],
         roots: &[Root<'a>],
-        listed: Option<(&Listed, &[&'a FnDef])>,
+        listed: Option<&Listed>,
     ) -> (Program, usize) {
         let mut p = Program { crates: self.crates.clone(), ..Program::default() };
         self.cx = Ctx { scopes: vec![HashMap::new()], ..Ctx::default() };
@@ -39,8 +39,8 @@ impl<'a> Lowerer<'a> {
 
         p.tests = tests.iter().map(|test| self.instance(test, None, None, vec![], None).0).collect();
 
-        if let Some((listed, functions)) = listed {
-            p.listed = self.listed(listed, functions);
+        if let Some(listed) = listed {
+            (p.listed, p.fns) = self.listed(listed);
         }
 
         // All of the core Vector and String, since the runtime uses them too.

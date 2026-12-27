@@ -10,18 +10,26 @@ use crate::rust_crates::near;
 pub struct Listed {
     pub file: String,
     pub types: Vec<(String, Span)>,
-    pub functions: Vec<(String, Span)>,
-    /// `impl Display for Item`: the type and the trait.
-    pub impls: Vec<(String, &'static str, Span)>,
+    pub parts: Vec<(String, ListedAs, Span)>,
     /// The parameters that are a `&mut (u32 -> ())`: a function, and their number.
     pub changing: Vec<(String, usize)>,
+}
+
+/// What a name in the interface is, other than a type.
+#[derive(Clone, Copy, PartialEq)]
+pub enum ListedAs {
+    Fn,
+    Const,
+    /// `impl Display for Item`, which has the name of the type.
+    Impl(&'static str),
 }
 
 /// Help for a value that Rust gets a copy of, or that is borrowed.
 const OWNED: &str = "give Rust the value itself";
 
 impl<'a> Lowerer<'a> {
-    pub(super) fn listed(&mut self, listed: &Listed, functions: &[&'a FnDef]) -> Vec<ListedFn> {
+    /// The parts of a crate for Rust, and the functions for constants that aren't one there.
+    pub(super) fn listed(&mut self, listed: &Listed) -> (Vec<ListedFn>, Vec<Function>) {
         for (name, span) in &listed.types {
             let ty = self.named(name, vec![]);
             let fields: Vec<Field> = self.variants(&ty).into_iter().flat_map(|v| v.fields).collect();
@@ -36,37 +44,54 @@ impl<'a> Lowerer<'a> {
             }
         }
 
-        let mut out = Vec::new();
+        let (mut out, mut made) = (Vec::new(), Vec::new());
 
         // What is wrong with a type is also wrong with each function that has it.
         if !self.errors.is_empty() {
-            return out;
+            return (out, made);
         }
 
-        for def in functions {
-            let span = &listed.functions.iter().find(|(name, _)| *name == def.name).expect("a listed function").1;
-            let is_generic = !functions::is_concrete(&self.t.fns[&(*def as *const _)]);
+        for (name, part, span) in &listed.parts {
+            let part = match part {
+                ListedAs::Fn => self.free_function(self.t.free_fns[name], span, listed),
+                ListedAs::Const => {
+                    let (constant, f) = self.constant(name, span);
+                    let function = name.to_lowercase();
 
-            let (why, help) = match () {
-                _ if is_generic => ("it is generic", "list one for the type that Rust needs"),
-                _ if def.is_async => ("it is `async`", "list a function that waits for it"),
-                _ if def.is_unsafe => ("it is `unsafe`", "list a safe function that calls it"),
-                _ => {
-                    out.push(self.listed_function(def, None, &def.name, span, listed));
-                    continue;
+                    if f.is_some() && listed.parts.iter().any(|p| p.1 == ListedAs::Fn && p.0 == function) {
+                        let why = format!("Rust gets it as a function, and there is another `{function}`");
+                        self.refuse(name, span, &why, "give one of them another name");
+                    }
+
+                    made.extend(f);
+                    self.check_result(&constant, name, listed);
+                    constant
+                }
+                ListedAs::Impl(tr) => {
+                    let methods = self.t.methods.get(name).into_iter().flatten();
+                    let def = methods.filter(|m| m.1.as_deref() == Some(tr)).map(|m| m.0).next();
+                    let (def, shown) = (def.expect("the linker found it"), format!("impl {tr} for {name}"));
+                    self.listed_function(def, Some(name), &shown, span, listed)
                 }
             };
-            self.refuse(&def.name, span, why, help);
+            out.push(part);
         }
 
-        for (name, tr, span) in &listed.impls {
-            let methods = self.t.methods.get(name).into_iter().flatten();
-            let def = methods.filter(|m| m.1.as_deref() == Some(tr)).map(|m| m.0).next();
-            let (def, shown) = (def.expect("the linker found it"), format!("impl {tr} for {name}"));
-            out.push(self.listed_function(def, Some(name), &shown, span, listed));
-        }
+        (out, made)
+    }
 
-        out
+    fn free_function(&mut self, def: &'a FnDef, span: &Span, listed: &Listed) -> ListedFn {
+        let is_generic = !functions::is_concrete(&self.t.fns[&(def as *const _)]);
+
+        let (why, help) = match () {
+            _ if is_generic => ("it is generic", "list one for the type that Rust needs"),
+            _ if def.is_async => ("it is `async`", "list a function that waits for it"),
+            _ if def.is_unsafe => ("it is `unsafe`", "list a safe function that calls it"),
+            _ => return self.listed_function(def, None, &def.name, span, listed),
+        };
+
+        self.refuse(&def.name, span, why, help);
+        ListedFn { core: String::new(), params: vec![], ret: Ty::Unit, constant: None, span: span.clone() }
     }
 
     /// A function, or a method of the type `of`. `shown` is its name in errors.
@@ -104,11 +129,14 @@ impl<'a> Lowerer<'a> {
             self.plain(&self.crates.inside(taken), span);
         }
 
-        if let Some((why, help)) = self.result_not_for_rust(&ret, listed) {
-            self.refuse(shown, span, &why, &help);
+        let f = ListedFn { core, params, ret, constant: None, span: span.clone() };
+        self.check_result(&f, shown, listed);
+        f
+    }
+    fn check_result(&mut self, f: &ListedFn, shown: &str, listed: &Listed) {
+        if let Some((why, help)) = self.result_not_for_rust(&f.ret, listed) {
+            self.refuse(shown, &f.span, &why, &help);
         }
-
-        ListedFn { core, params, ret, span: span.clone() }
     }
 
     fn refuse(&mut self, name: &str, span: &Span, why: &str, help: &str) {

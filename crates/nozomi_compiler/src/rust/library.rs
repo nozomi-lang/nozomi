@@ -13,6 +13,8 @@ pub enum Export {
     Type { name: String, is_distinct: bool },
     /// The number of the function in `Program::listed`.
     Fn { name: String, docs: Vec<String>, number: usize },
+    /// A `pub const`, or a function if the value can't be one.
+    Const { name: String, docs: Vec<String>, number: usize },
     /// The same for the method of `impl Display for Item`.
     Impl { of: String, tr: &'static str, number: usize },
 }
@@ -87,6 +89,10 @@ pub fn print_crate<'a>(
         match e {
             Export::Type { name, .. } => w.shown_type(w.types[&Ty::Named(name.clone(), vec![])]),
             Export::Fn { name, docs, number } => w.shown_fn(name, docs, &p.listed[*number]),
+            Export::Const { name, docs, number } => match &p.listed[*number] {
+                ListedFn { constant: Some(value), .. } => w.shown_const(name, docs, value),
+                f => w.shown_fn(&name.to_lowercase(), docs, f),
+            },
             Export::Impl { of, tr, number } => w.shown_impl(of, tr, &p.listed[*number]),
         }
     }
@@ -108,6 +114,10 @@ pub fn print_crate<'a>(
         match e {
             Export::Type { .. } => {}
             Export::Fn { name, number, .. } => w.from_rust(name, &p.listed[*number]),
+            Export::Const { name, number, .. } if p.listed[*number].constant.is_none() => {
+                w.from_rust(&name.to_lowercase(), &p.listed[*number]);
+            }
+            Export::Const { .. } => {}
             Export::Impl { of, tr, number } => w.from_rust(&method_name(of, tr), &p.listed[*number]),
         }
     }
@@ -223,7 +233,7 @@ impl Printer<'_> {
 
         exports.iter().any(|e| match e {
             Export::Type { name, .. } => fields(self.types[&Ty::Named(name.clone(), vec![])]).any(|f| has_one(&f.ty)),
-            Export::Fn { number, .. } | Export::Impl { number, .. } => {
+            Export::Fn { number, .. } | Export::Const { number, .. } | Export::Impl { number, .. } => {
                 let f = &self.program.listed[*number];
                 has_one(&without_borrows(&f.ret)) || f.params.iter().any(|(_, t)| has_one(t))
             }
@@ -358,6 +368,63 @@ impl Printer<'_> {
         }
 
         put!(self, "    nozomi::from_rust::{name}({})\n}}\n", names.join(", "));
+    }
+    fn shown_const(&mut self, name: &str, docs: &[String], value: &Expr) {
+        docs.iter().for_each(|line| put!(self, "{line}\n"));
+        let (ty, value) = (self.const_ty(&value.ty), self.const_value(value));
+        put!(self, "pub const {}: {ty} = {value};\n", rust_word(name));
+    }
+    fn const_ty(&self, t: &Ty) -> String {
+        match t {
+            Ty::Str => "&str".into(),
+            Ty::Vector(t) => format!("&[{}]", self.const_ty(t)),
+            Ty::Option(t) => format!("{}<{}>", self.known("Option", "::std::option::Option"), self.const_ty(t)),
+            Ty::Tuple(ts) => format!("({})", ts.iter().map(|t| self.const_ty(t)).collect::<Vec<_>>().join(", ")),
+            t => self.shown_ty(&self.crates.inside(t)),
+        }
+    }
+    /// What `lower/constants.rs` leaves of a value.
+    fn const_value(&self, e: &Expr) -> String {
+        let all = |xs: &[Expr]| xs.iter().map(|x| self.const_value(x)).collect::<Vec<_>>().join(", ");
+        let name = || self.shown_ty(&self.crates.inside(&e.ty));
+        let named = |fields: Vec<(&String, String)>| {
+            let fields: Vec<String> = fields.iter().map(|(n, x)| format!("{}: {x}", rust_word(n))).collect();
+            format!("{{ {} }}", fields.join(", "))
+        };
+
+        match &e.kind {
+            Kind::Unit => "()".into(),
+            Kind::Bool(x) => x.to_string(),
+            Kind::Int(n) => n.to_string(),
+            Kind::Float(n) if e.ty == Ty::Float("f32") => format!("{:?}", *n as f32),
+            Kind::Float(n) => format!("{n:?}"),
+            Kind::Char(c) => format!("{c:?}"),
+            Kind::Str(text) => format!("{text:?}"),
+            Kind::Limit(n) => match &e.ty {
+                Ty::Float(t) => format!("std::{t}::consts::{n}"),
+                t => format!("{t}::{n}"),
+            },
+            Kind::Vector(xs) => format!("&[{}]", all(xs)),
+            Kind::Tuple(xs) => format!("({})", all(xs)),
+            Kind::Struct(fields) => {
+                let fields = fields.iter().map(|(n, x)| (n, self.const_value(x))).collect();
+                format!("{} {}", name(), named(fields))
+            }
+            Kind::Variant(v, xs) => {
+                let of = if let Ty::Option(_) = e.ty { String::new() } else { format!("{}::", name()) };
+                let fields = self.fields_of(&e.ty, Some(v));
+
+                match &self.types.get(&e.ty).map(|t| &t.kind) {
+                    _ if xs.is_empty() => format!("{of}{}", rust_word(v)),
+                    Some(TypeKind::Enum(variants)) if variants.iter().any(|x| x.name == *v && x.record) => {
+                        let parts = fields.iter().zip(xs).map(|(f, x)| (&f.name, self.const_value(x))).collect();
+                        format!("{of}{} {}", rust_word(v), named(parts))
+                    }
+                    _ => format!("{of}{}({})", rust_word(v), all(xs)),
+                }
+            }
+            _ => unreachable!("not a constant"),
+        }
     }
     fn shown_impl(&mut self, of: &str, tr: &str, f: &ListedFn) {
         let (name, method) = (rust_word(crate::link::short_name(of)), method_name(of, tr));

@@ -9,12 +9,12 @@ use crate::build::{checked_crate, translate_with, BuildError};
 use crate::check::{CheckError, Typed};
 use crate::eval::type_last_name;
 use crate::link::{embedded_std_files, short_name, Sources};
-use crate::lower::{lower_listed, Listed};
+use crate::lower::{lower_listed, Listed, ListedAs};
 use crate::packages::Packages;
 use crate::rust::{print_crate, Export};
 use crate::rust_crates::{dependencies, find_manifest, version_in, Crates, CratesFor, Derives};
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// The files of a crate, and what `nozomi check` would say about the source.
@@ -147,12 +147,11 @@ fn crate_name(out: &Path) -> Result<String, String> {
 
 #[derive(Clone, Copy, PartialEq)]
 enum What {
-    Fn,
     Type,
     /// `type Id = distinct u32`
     Distinct,
-    /// `impl Display for Item`, which has the name of the type.
-    Impl(&'static str),
+    /// A constant is a function here, until the program says so.
+    Part(ListedAs),
 }
 
 /// The traits that Rust has too.
@@ -212,7 +211,7 @@ fn listed_items(file: &str, text: &str) -> Result<(Vec<String>, Vec<Item>), Buil
             }
             Stmt::Type(t) if t.is_distinct => (t.name, What::Distinct, t.span, vec![]),
             Stmt::Val(v) if v.in_package => continue,
-            Stmt::Val(v) => (v.name, What::Fn, v.span, vec![]),
+            Stmt::Val(v) => (v.name, What::Part(ListedAs::Fn), v.span, vec![]),
             Stmt::Trait(t) => {
                 refuse(&t.name, &t.span, "it is a trait", "list functions for each type that Rust needs");
                 continue;
@@ -222,7 +221,7 @@ fn listed_items(file: &str, text: &str) -> Result<(Vec<String>, Vec<Item>), Buil
 
                 match (known, &ty) {
                     (Some(tr), Type::Path { args, .. }) if args.is_empty() => {
-                        (type_last_name(&ty).unwrap_or_default(), What::Impl(tr), span, vec![])
+                        (type_last_name(&ty).unwrap_or_default(), What::Part(ListedAs::Impl(tr)), span, vec![])
                     }
                     _ => {
                         let name = format!("impl {} for {}", crate::print::ty(&tr), crate::print::ty(&ty));
@@ -287,39 +286,38 @@ fn with_items(
     let start = interface.inside[1].start;
     let there = |span: &Span| span.start + start..span.end + start;
     let mut listed = Listed { file: interface.file.clone(), ..Listed::default() };
-    let functions = file.items.iter().filter_map(|i| if let Stmt::Fns { fns, .. } = i { Some(fns) } else { None });
-    let functions: HashSet<&str> = functions.flatten().map(|f| f.name.as_str()).collect();
-
-    let count = items.iter().filter(|item| item.what == What::Fn).count();
+    let is_const = |name: &str| file.items.iter().any(|i| matches!(i, Stmt::Const { name: n, .. } if n == name));
     crates.shows_error = !items.iter().any(|item| item.name == "Error");
 
     for item in items {
         let (name, span) = (item.name.clone(), there(&item.span));
+        let is_type = |i: &Item| matches!(i.what, What::Type | What::Distinct);
+        let docs = || item.attributes.iter().map(|a| a.1.clone()).collect();
+        let number = listed.parts.len();
 
-        if item.what == What::Fn {
-            if !functions.contains(name.as_str()) {
-                return Err(vec![refused(&name, &span, "it is a constant", "list a function that returns it")]);
-            }
-
-            let docs = item.attributes.iter().map(|a| a.1.clone()).collect();
-            exports.push(Export::Fn { name: name.clone(), docs, number: listed.functions.len() });
+        if let What::Part(ListedAs::Fn) = item.what {
+            let (part, export) = match is_const(&name) {
+                true => (ListedAs::Const, Export::Const { name: name.clone(), docs: docs(), number }),
+                false => (ListedAs::Fn, Export::Fn { name: name.clone(), docs: docs(), number }),
+            };
+            exports.push(export);
             listed.changing.extend(item.changing.iter().map(|&i| (name.clone(), i)));
-            listed.functions.push((name, span));
+            listed.parts.push((name, part, span));
             continue;
         }
 
         let name = interface.types.keys().find(|full| short_name(full) == name).cloned().unwrap_or(name);
 
-        if let What::Impl(tr) = item.what {
-            if !items.iter().any(|i| i.name == item.name && matches!(i.what, What::Type | What::Distinct)) {
+        if let What::Part(ListedAs::Impl(tr)) = item.what {
+            if !items.iter().any(|i| i.name == item.name && is_type(i)) {
                 let (file, short) = (&listed.file, &item.name);
                 let why = format!("`{file}` doesn't show the type `{short}`");
                 let help = format!("write its fields in `{file}`");
                 return Err(vec![refused(&format!("impl {tr} for {short}"), &span, &why, &help)]);
             }
 
-            exports.push(Export::Impl { of: name.clone(), tr, number: count + listed.impls.len() });
-            listed.impls.push((name, tr, span));
+            exports.push(Export::Impl { of: name.clone(), tr, number });
+            listed.parts.push((name, ListedAs::Impl(tr), span));
             continue;
         }
 

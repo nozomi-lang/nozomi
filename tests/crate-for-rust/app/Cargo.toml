@@ -18,3 +18,4 @@ network = { path = "../network" }
 system = { path = "../system" }
 tables = { path = "../tables" }
 problems = { path = "../problems" }
+constants = { path = "../constants" }

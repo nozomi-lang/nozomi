@@ -74,7 +74,9 @@ fn small(name: &str, interface: &str, code: &str) -> PathBuf {
 #[test]
 fn a_cargo_project_uses_it() {
     let folder = copy("tests/crate-for-rust", "project");
-    ["pricing", "greeting", "network", "system", "tables", "problems"].iter().for_each(|name| make(&folder, name));
+    ["pricing", "greeting", "network", "system", "tables", "problems", "constants"]
+        .iter()
+        .for_each(|name| make(&folder, name));
     let app = folder.join("app");
     let (ok, said) = run("cargo", &app, &["test", "--offline", "--quiet"]);
     assert!(ok, "{said}");
@@ -315,7 +317,12 @@ const REFUSED: &[(&str, &str, &str, &str)] = &[
         "a.nz:2:3",
         "this uses SIMD types, which Rust has only in its nightly version",
     ),
-    ("val LIMIT : u32", "const LIMIT: u32 = 5", "a.nzi:1:1", "`LIMIT` can't be in a crate for Rust: it is a constant"),
+    (
+        "val AGES : Map<String, u32>\nval ages : () -> u32",
+        "const AGES: Map<String, u32> = Map.new\nlet ages () = 5",
+        "a.nzi:1:1",
+        "`AGES` can't be in a crate for Rust: Rust gets it as a function, and there is another `ages`",
+    ),
     (
         "struct Secret",
         "struct Secret\n  n: u32",
