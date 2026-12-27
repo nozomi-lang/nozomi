@@ -89,6 +89,7 @@ pub fn lines_beside(out: &Path, rust: &str) -> PathBuf {
 
     own.join("program")
 }
+
 /// Moves a program that was made there to where it belongs.
 pub fn put(made: &Path, out: &Path) -> std::io::Result<()> {
     if made == out {
@@ -97,6 +98,13 @@ pub fn put(made: &Path, out: &Path) -> std::io::Result<()> {
 
     let files = std::fs::read_dir(made.parent().unwrap_or(made)).into_iter().flatten().flatten().map(|f| f.path());
     files.filter(|f| f.extension().is_some_and(|e| e == "o")).for_each(|f| _ = with_own_names(&f));
+    rename(made, out)
+}
+
+pub fn rename(made: &Path, out: &Path) -> std::io::Result<()> {
+    if made == out {
+        return Ok(());
+    }
 
     if std::fs::rename(made, out).is_ok() {
         return Ok(());

@@ -149,10 +149,16 @@ fn tools(this: &Path, before: Option<(&str, &Path)>, rust: &Rust) -> Vec<Tool> {
             Job::Run => &["run"],
         };
         let written = format!("nozomi {}", nozomi.join(" "));
-        add(&written, Language::Nozomi, this, "no", nozomi);
+        add(&written, Language::Nozomi, this, if job == Job::BuildDebug { "yes" } else { "no" }, nozomi);
 
         if let Some((revision, compiler)) = before {
-            add(&format!("{written} ({revision})"), Language::Nozomi, compiler, "no", nozomi);
+            add(
+                &format!("{written} ({revision})"),
+                Language::Nozomi,
+                compiler,
+                if job == Job::BuildDebug { "?" } else { "no" },
+                nozomi,
+            );
         }
 
         match job {
@@ -234,7 +240,11 @@ impl Source {
         let shared = templates.shared[&language].clone();
 
         match language {
-            Language::Nozomi => source.put("shared.nz", shared)?,
+            Language::Nozomi => {
+                source.put("shared.nz", shared)?;
+                // With this, what a build keeps is in `target` here.
+                std::fs::write(folder.join("package.toml"), "[package]\nname = \"big\"\n").map_err(text)?;
+            }
             Language::Rust => {
                 source.put("src/shared.rs", shared)?;
                 let package = "[package]\nname = \"big\"\nedition = \"2021\"\n\n[workspace]\n";
@@ -372,6 +382,11 @@ fn measure(
                 }
 
                 std::fs::remove_dir_all(&cache).map_err(text)?;
+                let target = folder.join("target");
+
+                if target.exists() {
+                    std::fs::remove_dir_all(&target).map_err(text)?;
+                }
             }
 
             std::fs::remove_dir_all(&folder).map_err(text)?;

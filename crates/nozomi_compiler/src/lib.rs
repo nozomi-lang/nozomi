@@ -15,6 +15,7 @@ pub mod fix;
 mod interface;
 pub mod json;
 mod kept;
+mod last_build;
 pub mod lanes;
 pub mod link;
 pub mod lint;

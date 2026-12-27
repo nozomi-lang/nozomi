@@ -708,7 +708,7 @@ fn build_command(args: &[String]) -> ExitCode {
         return crate_command(args);
     }
 
-    use nozomi_compiler::build::{build, build_release, to_rust};
+    use nozomi_compiler::build::{build_changes, build_release, to_rust};
     let (mut path, mut out, mut debug, mut rust) = (None, None, false, false);
     // What `--pgo` runs the program with.
     let end = args.iter().position(|a| a == "--").unwrap_or(args.len());
@@ -782,7 +782,7 @@ fn build_command(args: &[String]) -> ExitCode {
 
         let work = std::env::temp_dir().join(format!("nozomi-build-{}", std::process::id()));
         let result = if debug {
-            build(path, &source, &work, &out, false)
+            build_changes(path, &source, &work, &out)
         } else {
             build_release(path, &source, &work, &out, &release)
         };

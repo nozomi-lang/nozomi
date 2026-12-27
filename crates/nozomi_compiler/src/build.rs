@@ -4,6 +4,7 @@ use crate::ast::{Expr, ExprKind, File, FnDef, Pat, PatKind, Span, Stmt, StrPart,
 use crate::check::{check_file_typed, CheckError, Facts, Ty, Typed};
 use crate::core::{MethodFields, Program};
 use crate::kept;
+use crate::last_build::LastBuild;
 use crate::link::{link_for_build, link_with_open, ModuleScope, Names, Sources, UseTarget};
 use crate::program::{main_file_with, same_file};
 use crate::release::{Lesson, Options, Release};
@@ -769,6 +770,11 @@ pub fn build(path: &str, source: &str, work: &Path, out: &Path, optimize: bool) 
     build_translated(translate(path, source, CratesFor::Run)?, work, out, None)
 }
 
+/// The same as `build`, but `rustc` compiles only what changed in a big program.
+pub fn build_changes(path: &str, source: &str, work: &Path, out: &Path) -> Result<Built, BuildError> {
+    build_with(translate(path, source, CratesFor::Run)?, work, out, None, Some(Path::new(path)))
+}
+
 /// The same, for a program that has to be fast.
 pub fn build_release(
     path: &str,
@@ -828,14 +834,31 @@ fn toolchain(rust: &crate::rust::Output, uses_rust: bool) -> Result<Rust, BuildE
 }
 
 fn build_translated(t: Translated, work: &Path, out: &Path, release: Option<&Release>) -> Result<Built, BuildError> {
+    build_with(t, work, out, release, None)
+}
+
+/// `changes_of` is the file of a program whose last build helps with this one.
+fn build_with(
+    t: Translated,
+    work: &Path,
+    out: &Path,
+    release: Option<&Release>,
+    changes_of: Option<&Path>,
+) -> Result<Built, BuildError> {
     let Translated { program, sources, crates, uses_rust, file, warnings, .. } = t;
     let mut copied = HashSet::new();
 
     loop {
         let rust = step("print", || print(&program, &sources, &copied));
         let toolchain = toolchain(&rust, uses_rust)?;
-        let compile =
-            |options: &Options, out: &Path| compile(&rust, &toolchain, &crates, work, &Goal::Program(out, options));
+        // For a small program, `rustc` needs longer to keep something than it saves.
+        let last = changes_of
+            .filter(|_| rust.is_divided())
+            .and_then(|program| LastBuild::of(program, rust.source.len(), rustc_number(&toolchain.version)?.1));
+        let compile_with = |options: &Options, out: &Path, last: Option<&LastBuild>| {
+            compile(&rust, &toolchain, &crates, work, &Goal::Program(out, options, last))
+        };
+        let compile = |options: &Options, out: &Path| compile_with(options, out, None);
 
         let options = match release {
             Some(release) => release.options(&toolchain, !crates.crates.is_empty()).map_err(BuildError::Tool)?,
@@ -843,7 +866,14 @@ fn build_translated(t: Translated, work: &Path, out: &Path, release: Option<&Rel
         };
 
         let (mut errors, borrowed) = match release.and_then(|r| r.pgo.as_ref()) {
-            None => compile(&options, out)?,
+            None => match &last {
+                // If it isn't a mistake in the program, the last build may be broken.
+                Some(last) => compile_with(&options, out, Some(last)).or_else(|_| {
+                    last.forget();
+                    compile(&options, out)
+                })?,
+                None => compile(&options, out)?,
+            },
             Some(args) => {
                 let lesson = Lesson::new(args, &toolchain, work).map_err(BuildError::Tool)?;
                 let counting = compile(&lesson.counting(&options), &lesson.program())?;
@@ -910,7 +940,7 @@ pub(crate) fn checked_crate(
 
 /// What `rustc` is to make.
 enum Goal<'a> {
-    Program(&'a Path, &'a Options),
+    Program(&'a Path, &'a Options, Option<&'a LastBuild>),
     /// Nothing: it only looks for errors.
     Library,
 }
@@ -925,8 +955,12 @@ fn compile(
     goal: &Goal,
 ) -> Result<(Vec<CheckError>, Vec<Span>), BuildError> {
     let tool = |what: &str, e: std::io::Error| BuildError::Tool(format!("{what}: {e}"));
+    let (extra, last) = match goal {
+        Goal::Program(_, options, last) => (options.extra, *last),
+        Goal::Library => ("", None),
+    };
+    let work = &*last.map_or(work.to_path_buf(), LastBuild::code);
     std::fs::create_dir_all(work).map_err(|e| tool("cannot make the build folder", e))?;
-    let extra = if let Goal::Program(_, options) = goal { options.extra } else { "" };
 
     for (i, (name, text)) in rust.files().into_iter().enumerate() {
         let text = if i == 0 { text + extra } else { text };
@@ -952,7 +986,7 @@ fn compile(
     let mut made = PathBuf::new();
 
     match goal {
-        Goal::Program(out, options) => {
+        Goal::Program(out, options, _) => {
             // A crash shows the calls that led to it.
             rustc.args(["-Cpanic=abort", "-Cdebuginfo=line-tables-only"]).args(&options.flags);
             // This index of addresses can claim too many for a joined crate. Rust's
@@ -964,7 +998,13 @@ fn compile(
                 rustc.arg("-Cforce-unwind-tables=yes");
             }
 
-            made = kept::lines_beside(out, &rust.source);
+            made = match last {
+                Some(last) => {
+                    rustc.arg(format!("-Cincremental={}", last.compiled().display()));
+                    last.program(out)
+                }
+                None => kept::lines_beside(out, &rust.source),
+            };
 
             if made != *out {
                 rustc.arg("-Csplit-debuginfo=unpacked");
@@ -983,8 +1023,9 @@ fn compile(
         step("rustc", || rustc.output()).map_err(|e| tool("cannot run `rustc`, which `nozomi build` needs", e))?;
 
     if result.status.success() {
-        if let Goal::Program(out, _) = goal {
-            kept::put(&made, out).map_err(|e| tool("cannot write the program", e))?;
+        if let Goal::Program(out, ..) = goal {
+            let put = if last.is_some() { kept::rename } else { kept::put };
+            put(&made, out).map_err(|e| tool("cannot write the program", e))?;
         }
 
         return Ok((vec![], vec![]));
