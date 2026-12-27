@@ -21,7 +21,8 @@ impl Vector<T>
     if self.count == self.block.len then self.block.resize (next_size self.count (self.count + 1))
     // SAFETY: there is room, and the first slot after the items is empty.
     unsafe self.block.write self.count item
-    self.count += 1
+    // It is at most the size of the memory, so this can't overflow.
+    self.count = self.count +% 1
 
   /// Makes room for this many more items.
   let reserve &mut self (more: usize) =
