@@ -13,14 +13,14 @@ task, and sent none to the contest.
 
 |  | lines | 5,000 posts | 20,000 posts | 60,000 posts | against Rust | whole run | memory |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| [simple.nz](simple.nz) | 23 | 26.6 ms | 376.7 ms | 3591.3 ms | 1.10x slower | 3683.4 ms | 73 MB |
-| [simple.rs](simple.rs) | 46 | 25.2 ms | 341.2 ms | 3252.9 ms |  | 3358.8 ms | 117 MB |
-| [simple.go](simple.go) | 84 | 23.9 ms | 324.0 ms | 3257.7 ms | no clear difference | 3506.6 ms | 222 MB |
-| [fast.nz](fast.nz) | 88 | 1.3 ms | 4.1 ms | 25.1 ms | no clear difference | 114.3 ms | 80 MB |
-| [fast.rs](fast.rs) | 100 | 1.3 ms | 4.9 ms | 26.8 ms |  | 138.3 ms | 119 MB |
+| [simple.nz](simple.nz) | 23 | 26.4 ms | 361.4 ms | 3168.7 ms | 1.05x slower | 3250.8 ms | 76 MB |
+| [simple.rs](simple.rs) | 46 | 23.8 ms | 348.3 ms | 3004.8 ms |  | 3100.5 ms | 118 MB |
+| [simple.go](simple.go) | 84 | 23.8 ms | 304.1 ms | 2986.7 ms | no clear difference | 3132.1 ms | 222 MB |
+| [fast.nz](fast.nz) | 88 | 0.7 ms | 3.5 ms | 20.6 ms | 1.04x faster | 101.7 ms | 80 MB |
+| [fast.rs](fast.rs) | 100 | 0.9 ms | 4.2 ms | 21.5 ms |  | 123.1 ms | 119 MB |
 
-An Apple M4 Max with 14 cores, macOS 27.2, rustc 1.100.1 and Go 1.27.5. The computer had other
-work at the time. "Against Rust" is for 60,000 posts. Reading and writing JSON is 37 more lines in
+An Apple M4 Max with 14 cores, macOS 27.2, rustc 1.100.1 and Go 1.27.5. The computer had no
+other work. "Against Rust" is for 60,000 posts. Reading and writing JSON is 37 more lines in
 [posts.nz](posts.nz), for both programs, and 186 in [posts.rs](posts.rs).
 
 The times are what the programs print, as in the contest: without reading and writing JSON. The

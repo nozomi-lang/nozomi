@@ -37,20 +37,19 @@ The numbers are the time, and the millions of rays in a second:
 
 |  | Nozomi | Rust | C++ | Go | against the fastest other |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| one thread | 805 ms, 4.8 | 766 ms, 5.1 | 832 ms, 4.7 | 963 ms, 4.0 | Rust: 1.05x slower |
-| 14 threads | 713 ms, 49.1 | 704 ms, 49.8 | 777 ms, 45.1 | 1135 ms, 30.9 | Rust: no clear difference |
+| one thread | 770 ms, 5.1 | 744 ms, 5.2 | 782 ms, 5.0 | 904 ms, 4.3 | Rust: 1.03x slower |
+| 14 threads | 599 ms, 58.5 | 608 ms, 57.6 | 660 ms, 53.1 | 1013 ms, 34.6 | Rust: no clear difference |
 
 With eight boxes at once, in `f32x8` and in `[f32; 8]`:
 
 |  | Nozomi | Rust | against the fastest other |
 | --- | ---: | ---: | ---: |
-| one thread | 552 ms, 7.1 | 588 ms, 6.6 | Rust: 1.07x faster |
-| 14 threads | 655 ms, 53.5 | 791 ms, 44.3 | Rust: 1.21x faster |
+| one thread | 521 ms, 7.5 | 564 ms, 6.9 | Rust: 1.08x faster |
+| 14 threads | 399 ms, 87.8 | 474 ms, 73.9 | Rust: 1.19x faster |
 
 The first picture has 400 x 200 pixels and the second one 1200 x 600, with 20 rays starting in
 each pixel. The computer was an Apple M4 Max with 14 cores, macOS 27.2.1, rustc 1.100.1, Apple
-clang 21.0.0 and Go 1.27.5. It had other work at the time, so read small differences as none,
-most of all those with 14 threads.
+clang 21.0.0 and Go 1.27.5. It had no other work.
 
 ## Why the Pictures Are the Same
 

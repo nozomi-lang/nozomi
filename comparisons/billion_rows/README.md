@@ -13,14 +13,14 @@ task, and sent none to the contest.
 
 | 100,000,000 rows | lines | median | fastest | against Rust | memory |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [simple.nz](simple.nz) | 29 | 3237.0 ms | 3225.4 ms | 1.46x faster | 3 MB |
-| [simple.rs](simple.rs) | 40 | 4722.9 ms | 4683.9 ms |  | 2 MB |
-| [simple.go](simple.go) | 56 | 4792.4 ms | 4788.2 ms | no clear difference | 5 MB |
-| [fast.nz](fast.nz) | 125 | 119.3 ms | 113.0 ms | 1.14x slower | 37 MB |
-| [fast.rs](fast.rs) | 180 | 104.7 ms | 101.4 ms |  | 20 MB |
+| [simple.nz](simple.nz) | 29 | 2154.4 ms | 2147.2 ms | 2.09x faster | 3 MB |
+| [simple.rs](simple.rs) | 40 | 4504.9 ms | 4495.7 ms |  | 2 MB |
+| [simple.go](simple.go) | 56 | 4633.3 ms | 4619.5 ms | no clear difference | 5 MB |
+| [fast.nz](fast.nz) | 126 | 99.2 ms | 98.1 ms | 1.05x slower | 37 MB |
+| [fast.rs](fast.rs) | 180 | 94.6 ms | 94.1 ms |  | 20 MB |
 
-An Apple M4 Max with 14 cores, macOS 27.2, rustc 1.100.1 and Go 1.27.5. The computer had other
-work at the time. At the pace of `fast.nz`, a billion rows would take about 1.2 s if the 13 GB
+An Apple M4 Max with 14 cores, macOS 27.2, rustc 1.100.1 and Go 1.27.5. The computer had no other
+work. At the pace of `fast.nz`, a billion rows would take about 1.0 s if the 13 GB
 fit into memory. That is an estimate: we haven't run it.
 
 ## The Race
@@ -47,6 +47,6 @@ python3 comparisons/billion_rows/race.py 100000000
 - **`Fs.open` could only start at the start of a file.** `Fs.open_range` is new: it reads the
   lines that start in a range of bytes, so every core can take its own.
 - **Checking that a text is UTF-8 was half as fast as it could be** when some of it isn't ASCII,
-  and now takes blocks of 64 bytes without a branch. `file.read` does it for the whole file. The
-  fast Rust program reads bytes and checks just the names, and that is most of what is left
-  between the two.
+  and now takes blocks of 64 bytes without a branch.
+- **A program couldn't read whole lines as bytes.** `read_byte_lines` is new. The fast programs
+  check only the names, once each, and not the whole file.
