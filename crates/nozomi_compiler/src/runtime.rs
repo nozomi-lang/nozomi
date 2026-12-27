@@ -1425,6 +1425,24 @@ pub fn entropy() -> u32 {
     std::collections::hash_map::RandomState::new().build_hasher().finish() as u32
 }
 
+/// The milliseconds since 1970, which are below zero for a clock that is before it.
+pub fn time_unix_millis() -> i64 {
+    match std::time::UNIX_EPOCH.elapsed() {
+        Ok(time) => time.as_millis() as i64,
+        Err(before) => -(before.duration().as_millis() as i64),
+    }
+}
+/// `Time.Duration`, for its operators.
+pub trait Length: Copy {
+    fn nanos(self) -> u64;
+    fn of(nanos: u64) -> Self;
+    fn add(self, o: Self, at: &str) -> Self {
+        match self.nanos().checked_add(o.nanos()) { Some(n) => Self::of(n), None => trap("a Duration can't be longer than 584 years", at) }
+    }
+    fn sub(self, o: Self, at: &str) -> Self {
+        match self.nanos().checked_sub(o.nanos()) { Some(n) => Self::of(n), None => trap("a Duration can't be below zero", at) }
+    }
+}
 /// The nanoseconds since the first time that a program asked.
 pub fn time_now() -> u64 {
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();

@@ -934,7 +934,7 @@ value is marked with `!`, which isn't part of its name.
 | Floats | `sqrt`, `abs`, `floor`, `ceil`, `round`, `min x`, `max x`, `pow x`, `exp`, `ln`, `log2`, `log10`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `y.atan2 x`, `is_nan`, `is_infinite`, `is_finite`, `total_cmp x`, `f64.from n`, `f64.PI`. They have no `Ord`: `xs.sort_with f64.total_cmp` |
 | `char` | `is_digit`, `is_alphabetic`, `is_alphanumeric`, `is_whitespace`, `is_uppercase`, `is_lowercase`, `to_digit`, `lower`, `upper` |
 | `Verify` | Needs `use Nozomi.Verify`. `Verify.check` tries every state of a model, and gives `Proved` with its `states`, or a `Problem`: [Every State of a Model](#every-state-of-a-model) |
-| `Time` | `secs n` and `millis n` make a Duration (`as_secs`, `as_millis`), `Time.now` an Instant (`elapsed`), `await Time.sleep d` |
+| `Time` | `secs n`, `millis n`, `micros n` and `nanos n` make a Duration (`as_secs`, `as_millis`, `as_micros`, `as_nanos`), with `+`, `-` and an order: `start.elapsed > secs 1 + millis 500`. `Time.now` gives an Instant (`elapsed`) for measuring, `Time.unix_secs` and `Time.unix_millis` the time since 1970 for logs, and `await Time.sleep d` waits |
 | `Io` | `Io.read_all`, `Io.read_line` (an Option) |
 | `Fs` | `read path`, `write path text`, `read_bytes path`, `write_bytes path bytes`, `read_dir path` (a sorted Vector of entries with `name`, `path`, `is_file`, `is_dir` and `is_link`), `mkdir_all path`, `remove path` (never a full folder), `rename from to`, `copy from to`: all give a Result. `exists path`, `is_file path` and `is_dir path` give a bool |
 | `Path` | A path is a String. `join folder name`, `parent path`, `file_name path`, `stem path`, `extension path` (Options), `canonicalize path` (a Result) |

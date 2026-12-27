@@ -8,7 +8,7 @@ thread_local!(static WRITTEN: RefCell<Vec<(Stream, String)>> = const { RefCell::
 
 fn page(max_depth: usize) -> Page {
     let write = |stream, text: &str| WRITTEN.with_borrow_mut(|all| all.push((stream, text.to_string())));
-    Page { write, clock: || 42_000_000, max_depth }
+    Page { write, clock: || 42_000_000, unix_millis: || 1_700_000_000_123, max_depth }
 }
 
 /// The result of a program, what it printed, and its errors.
@@ -182,6 +182,12 @@ let main (name: String) ~(loud: bool = false) =
     assert_eq!((result, errors.as_str()), (json(r#"{"exit": 1}"#), "to x\nerror: no more\n"));
     let (result, _, errors) = run(source);
     assert_eq!((result, errors.as_str()), (json(r#"{"exit": 2}"#), "usage: main NAME [--loud]\n"));
+}
+
+#[test]
+fn a_page_supplies_the_time() {
+    let (.., out, _) = run("let main () = print \"#{Time.unix_secs} #{Time.unix_millis}\"\n");
+    assert_eq!(out, "1700000000 1700000000123\n");
 }
 
 #[test]

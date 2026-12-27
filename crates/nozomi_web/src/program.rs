@@ -17,6 +17,8 @@ pub struct Page {
     pub write: fn(Stream, &str),
     /// Nanoseconds since any moment.
     pub clock: fn() -> i64,
+    /// Milliseconds since 1970.
+    pub unix_millis: fn() -> i64,
     /// How many calls can be inside each other.
     pub max_depth: usize,
 }
@@ -34,6 +36,7 @@ impl Page {
             out,
             input: Some(Cursor::new(input)),
             clock: self.clock,
+            unix_millis: self.unix_millis,
             has_system: false,
             max_calls: self.max_depth,
             max_nested: self.max_depth.saturating_mul(USUAL_COST),

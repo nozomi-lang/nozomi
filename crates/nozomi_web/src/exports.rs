@@ -13,8 +13,10 @@ use std::cell::{Cell, RefCell};
 extern "C" {
     /// Text of the program as it runs: stream 1 is its output, 2 its errors.
     fn write(stream: i32, text: *const u8, len: usize);
-    /// Milliseconds since any moment.
+    /// Milliseconds since any moment, such as `performance.now()`.
     fn now() -> f64;
+    /// Milliseconds since 1970: `Date.now()`.
+    fn unix_now() -> f64;
 }
 
 /// Text waits for more of it, but not longer than this.
@@ -41,6 +43,11 @@ fn milliseconds() -> f64 {
 
 fn nanoseconds() -> i64 {
     (milliseconds() * 1e6) as i64
+}
+
+fn unix_millis() -> i64 {
+    // SAFETY: it takes nothing and gives a number.
+    unsafe { unix_now() as i64 }
 }
 
 impl Waiting {
@@ -72,7 +79,7 @@ fn send(stream: Stream, text: &str) {
 }
 
 fn page() -> Page {
-    Page { write: send, clock: nanoseconds, max_depth: MAX_DEPTH.get() }
+    Page { write: send, clock: nanoseconds, unix_millis, max_depth: MAX_DEPTH.get() }
 }
 
 /// # Safety

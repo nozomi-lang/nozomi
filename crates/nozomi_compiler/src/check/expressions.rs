@@ -751,6 +751,12 @@ impl<'a> Checker<'a> {
         out
     }
 
+    /// `secs 1 + millis 500`
+    pub(super) fn adds_durations(&mut self, op: BinOp, a: &Ty, b: &Ty) -> bool {
+        let is_duration = |t: Ty| matches!(t, Ty::Con(name, _) if name == crate::link::DURATION);
+        matches!(op, BinOp::Add | BinOp::Sub) && (is_duration(self.resolve(a)) || is_duration(self.resolve(b)))
+    }
+
     pub(super) fn binary(&mut self, op: BinOp, a: &'a Expr, b: &'a Expr, span: &Span) -> Ty {
         use BinOp::*;
 
@@ -832,6 +838,11 @@ impl<'a> Checker<'a> {
 
         if let Some(t) = self.lanes_operator(op, &lt, &rt, span) {
             return t;
+        }
+
+        if self.adds_durations(op, &lt, &rt) {
+            self.expect(&lt, &rt, &b.span);
+            return lt;
         }
 
         match op {

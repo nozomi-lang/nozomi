@@ -64,6 +64,8 @@ pub struct World {
     pub input: Option<Cursor<String>>,
     /// Nanoseconds since any moment, for `Time.now`.
     pub clock: fn() -> i64,
+    /// Milliseconds since 1970, for `Time.unix_millis`.
+    pub unix_millis: fn() -> i64,
     /// Are there files, other programs and an environment?
     pub has_system: bool,
     /// How many calls can be inside each other.
@@ -80,6 +82,7 @@ impl World {
             out,
             input: None,
             clock: builtins::nanos_since_start,
+            unix_millis: builtins::unix_millis,
             has_system: true,
             max_calls: MAX_CALLS,
             max_nested: usize::MAX,

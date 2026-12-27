@@ -123,7 +123,7 @@ impl<'a> Checker<'a> {
                     return;
                 }
 
-                if let Some(op) = op {
+                if let Some(op) = op.filter(|op| !self.adds_durations(*op, &tt, &vt)) {
                     self.require_kind(&tt, Kind::Num, span, &format!("`{}=`", op.text()));
                     self.int_ops.push((span.clone(), tt.clone()));
                 }

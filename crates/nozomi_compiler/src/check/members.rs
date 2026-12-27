@@ -967,6 +967,7 @@ pub(super) fn builtin_static(tn: &str, name: &str) -> Option<&'static str> {
         ("Intrinsics", "fit") => "T -> ()",
         ("Intrinsics", "entropy") => "u32",
         ("Intrinsics", "now") => "u64",
+        ("Intrinsics", "unix_millis") => "i64",
         ("Intrinsics", "sleep") => "u64 -> async u8",
         (SELECT, "select_2") => "async A -> async B -> async (A?, B?)",
         (SELECT, "select_3") => "async A -> async B -> async C -> async (A?, B?, C?)",

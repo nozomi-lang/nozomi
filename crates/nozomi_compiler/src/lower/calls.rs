@@ -641,6 +641,7 @@ impl<'a> Lowerer<'a> {
             ("Ptr", "null_mut") => return std(Kind::Std("ptr.null_mut", vec![])),
             ("Ptr", "null") => return std(Kind::Std("ptr.null", vec![])),
             ("Intrinsics", "now") => return std(Kind::Std("time.now", vec![])),
+            ("Intrinsics", "unix_millis") => return std(Kind::Std("time.unix_millis", vec![])),
             ("Intrinsics", "entropy") => return std(Kind::Std("entropy", vec![])),
             ("Intrinsics", "turn") => return std(Kind::Std("turn", vec![])),
             ("Task", "cores") => return std(Kind::Std("cores", vec![])),

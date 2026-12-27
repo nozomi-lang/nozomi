@@ -373,6 +373,8 @@ fn a_method_that_stops_says_why() {
     let cases = [
         ("print (u32.from_be_bytes bytes)", "`u32.from_be_bytes` needs 4 bytes, found 3"),
         ("print (u8.from_le_bytes bytes[1..])", "`u8.from_le_bytes` needs 1 byte, found 2"),
+        ("print (millis 1 - millis 2)", "a Duration can't be below zero"),
+        ("print (nanos u64.MAX + nanos 1)", "a Duration can't be longer than 584 years"),
     ];
     let arms: String = cases.iter().enumerate().map(|(i, (call, _))| format!("    | {i} -> {call}\n")).collect();
     let source = format!(

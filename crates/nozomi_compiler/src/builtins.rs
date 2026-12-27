@@ -42,6 +42,14 @@ pub fn nanos_since_start() -> i64 {
     START.get_or_init(std::time::Instant::now).elapsed().as_nanos() as i64
 }
 
+/// Below zero for a clock that is before 1970.
+pub fn unix_millis() -> i64 {
+    match std::time::UNIX_EPOCH.elapsed() {
+        Ok(time) => time.as_millis() as i64,
+        Err(before) => -(before.duration().as_millis() as i64),
+    }
+}
+
 /// The functions that need no module, and what they take.
 pub const PRELUDE: &[(&str, &str)] = &[
     ("print", "T -> ()"),
@@ -513,6 +521,19 @@ pub fn binop<'a>(it: &mut Interp<'a>, op: BinOp, a: Value<'a>, b: Value<'a>, spa
         }
         (Value::Float(x), Value::Float(y)) => float_op(op, *x, *y, span).map(Value::Float),
         (Value::Single(x), Value::Single(y)) => float_op(op, *x, *y, span).map(Value::Single),
+        (Value::Struct(x), Value::Struct(y)) if x.ty.name == crate::link::DURATION && matches!(op, Add | Sub) => {
+            let nanos = |of: &Obj<'a>| of.fields.borrow()[0].as_whole().and_then(|n| u64::try_from(n).ok());
+            let (a, b) = nanos(x).zip(nanos(y)).expect("two Durations");
+
+            let sum = match op {
+                Add => a.checked_add(b).ok_or("a Duration can't be longer than 584 years"),
+                _ => a.checked_sub(b).ok_or("a Duration can't be below zero"),
+            };
+
+            let sum = sum.or_else(|why| err(span, why))?;
+            let fields = RefCell::new(vec![Value::whole(Whole::from(sum))]);
+            Ok(Value::Struct(Rc::new(Obj { ty: x.ty.clone(), fields })))
+        }
         (Value::Bool(x), Value::Bool(y)) if op == Xor => Ok(Value::Bool(x ^ y)),
         (Value::Str(_), Value::Str(_)) if op == Add => err(span, "String has no `+`: write \"#{a}#{b}\""),
         (x, y)
@@ -841,6 +862,7 @@ pub fn associated<'a>(it: &mut Interp<'a>, ty: &str, name: &str, span: &Span) ->
         }
         ("Intrinsics", "replace") => "replace".to_string(),
         ("Intrinsics", "now") => return Ok(Some(Value::Int((it.world.clock)()))),
+        ("Intrinsics", "unix_millis") => return Ok(Some(Value::Int((it.world.unix_millis)()))),
         ("Intrinsics", "entropy") => return Ok(Some(Value::Int(entropy((it.world.clock)()) as i64))),
         ("Io", "read_line" | "read_all") => return call(it, &format!("Io.{name}"), None, vec![], span).map(Some),
         ("Vector", "from" | "filled" | "with_capacity") => format!("Vector.{name}"),

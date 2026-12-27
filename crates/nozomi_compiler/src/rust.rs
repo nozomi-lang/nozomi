@@ -816,6 +816,13 @@ impl<'a> Printer<'a> {
                 }
 
                 let bounds = bounded("nz::Show");
+
+                if is_duration(&t.ty) {
+                    put!(self, "}}\nimpl nz::Length for {name} {{\n");
+                    put!(self, "    fn nanos(self) -> u64 {{ self.f_nanos }}\n");
+                    put!(self, "    fn of(f_nanos: u64) -> Self {{ {name} {{ f_nanos }} }}\n");
+                }
+
                 put!(self, "}}\nimpl{bounds} nz::Show for {name}{args} {{\n    fn debug(&self, out: &mut String) {{\n        out.push_str(\"{source} {{ \");\n");
                 self.show_fields(fields, |f| format!("{inside}f_{}{}", f.name, start_as_ptr(&t.ty, &f.name)));
                 put!(self, "        out.push_str(\" }}\");\n    }}\n}}\n\n");
@@ -1612,7 +1619,11 @@ impl{args} nz::Show for {name}{args} {{
             _ => "Int",
         };
 
-        let of = if fits { "Fits" } else { of };
+        let of = match ty.strip() {
+            t if is_duration(t) => "Length",
+            _ if fits => "Fits",
+            _ => of,
+        };
         (format!("nz::{of}::{f}("), ", ", format!(", {})", self.at(span)))
     }
 
@@ -2803,6 +2814,9 @@ fn borrowed_value(place: &Expr) -> (&Expr, bool) {
         Kind::Index(x, _) => (borrowed_value(x).0, false),
         _ => (place, !matches!(place.kind, Kind::Local(_) | Kind::Str(_))),
     }
+}
+fn is_duration(t: &Ty) -> bool {
+    matches!(t, Ty::Named(name, _) if name == crate::link::DURATION)
 }
 /// Can this only read what is there, so nobody sees when it runs?
 fn is_quiet(e: &Expr) -> bool {

@@ -64,8 +64,17 @@ const STD: &[(&str, bool, &str, &str)] = &[
     ("Verify", false, include_str!("../../../std/verify.nz"), include_str!("../../../std/verify.nzi")),
 ];
 /// The names of library modules that need no module before them.
-const STD_NAMES: &[(&str, &str)] =
-    &[("secs", "Time"), ("millis", "Time"), ("Duration", "Time"), ("Stopped", "Time"), ("Id", "Pool")];
+const STD_NAMES: &[(&str, &str)] = &[
+    ("secs", "Time"),
+    ("millis", "Time"),
+    ("micros", "Time"),
+    ("nanos", "Time"),
+    ("Duration", "Time"),
+    ("Stopped", "Time"),
+    ("Id", "Pool"),
+];
+/// The type that `+` and `-` know as well as numbers.
+pub const DURATION: &str = "Time.Duration";
 /// Methods the standard library adds to the built-in types. A file is read
 /// when the program uses the name of one of its methods.
 const STD_METHODS: &[(&str, &str)] = &[

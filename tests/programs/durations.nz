@@ -1,0 +1,36 @@
+struct Step
+  time: Duration
+
+let total (steps: &Vector<Step>) = steps.map .time |> .fold (secs 0) (_ + _)
+
+let left (limit: &Duration) (used: &Duration) = if used > limit then nanos 0 else limit - used
+
+let main () =
+  let limit = secs 1 + millis 500
+  print "#{limit} #{limit.as_secs} #{limit.as_millis} #{limit.as_micros} #{limit.as_nanos}"
+  print "#{micros 1500} #{nanos 999} #{(nanos 1999).as_micros} #{millis 2 - micros 1}"
+  print "#{limit > secs 1} #{limit == millis 1500} #{limit <= millis 1499} #{(secs 2).cmp limit}"
+
+  let mut time = secs 3
+  time += millis 20
+  time -= secs 1
+  print time
+
+  let mut steps = [Step { time: millis 5 }, Step { time: secs 2 }, Step { time: micros 7 }]
+  let mut at = 0
+  steps[at].time += secs 1
+  at += 1
+  steps[at].time -= steps[0].time
+  print "#{total steps} #{steps.map .time |> .max:?}"
+  print "#{left limit (millis 400)} #{left limit (secs 9)}"
+
+  // The largest one.
+  let longest = nanos u64.MAX
+  print "#{longest - longest} #{(longest - nanos 1 + nanos 1).as_nanos == u64.MAX}"
+
+  let start = Time.now
+  print "#{start.elapsed < secs 60} #{start.elapsed + secs 1 > secs 1}"
+
+  // After this was written, and before the year 2100.
+  let (whole, parts) = (Time.unix_secs, Time.unix_millis)
+  print "#{whole > 1760000000 && whole < 4102444800} #{parts / 1000 - whole <= 1}"

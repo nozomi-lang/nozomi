@@ -15,9 +15,13 @@ impl Display for Duration
 impl Duration
   let as_secs &self = f64.from self.nanos / 1000000000.0
   let as_millis &self = self.nanos / 1000000
+  let as_micros &self = self.nanos / 1000
+  let as_nanos &self = self.nanos
 
 let secs count = Duration { nanos: count * 1000000000 }
 let millis count = Duration { nanos: count * 1000000 }
+let micros count = Duration { nanos: count * 1000 }
+let nanos count = Duration { nanos: count }
 
 struct Instant deriving Copy, Eq, Ord
   nanos: u64
@@ -26,6 +30,9 @@ impl Instant
   let elapsed &self = Duration { nanos: Intrinsics.now - self.nanos }
 
 let now () = Instant { nanos: Intrinsics.now }
+
+let unix_secs () = Intrinsics.unix_millis / 1000
+let unix_millis () = Intrinsics.unix_millis
 
 impl Display for Stopped
   let fmt &self =
