@@ -1,0 +1,285 @@
+//! Decompresses DEFLATE, as RFC 1951 describes it: a list of blocks, each with bytes and with
+//! copies of what came before.
+
+use Crate.Bits.{Bits, last_bytes}
+use Crate.Codes.{BYTE, END, LONGER, SPECIAL, Table}
+use Crate.Problem.Problem
+
+/// For each symbol of a length: the shortest one, and how many more bits it has.
+const LENGTH_STEPS: Vector<(u32, u32)> = [
+  (3, 0), (4, 0), (5, 0), (6, 0), (7, 0), (8, 0), (9, 0), (10, 0), (11, 1), (13, 1), (15, 1), (17, 1), (19, 2), (23, 2),
+  (27, 2), (31, 2), (35, 3), (43, 3), (51, 3), (59, 3), (67, 4), (83, 4), (99, 4), (115, 4), (131, 5), (163, 5), (195, 5),
+  (227, 5), (258, 0),
+]
+
+/// The same for how far back a copy starts.
+const DISTANCE_STEPS: Vector<(u32, u32)> = [
+  (1, 0), (2, 0), (3, 0), (4, 0), (5, 1), (7, 1), (9, 2), (13, 2), (17, 3), (25, 3), (33, 4), (49, 4), (65, 5), (97, 5),
+  (129, 6), (193, 6), (257, 7), (385, 7), (513, 8), (769, 8), (1025, 9), (1537, 9), (2049, 10), (3073, 10), (4097, 11),
+  (6145, 11), (8193, 12), (12289, 12), (16385, 13), (24577, 13),
+]
+
+/// The order in which a block has the lengths of the codes for lengths.
+const ORDER: Vector<usize> = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
+
+/// Each round of `block` writes at most this much: three bytes, a copy, and what `copy` writes
+/// after its end.
+const ROOM: usize = 3 + 258 + WIDE
+const WIDE: usize = 32
+/// How much more room there is each time.
+const STEP: usize = 1 << 16
+
+/// The result so far.
+struct Out
+  /// It is larger than the result, so that there is room to write.
+  bytes: Vector<u8>
+  /// How many bytes of it are the result.
+  len: usize
+  limit: usize
+
+/// Makes room for `more` bytes, and a little more at once.
+let grow (bytes: Vector<u8>) (len: usize) (more: usize) (limit: usize) : Result<Vector<u8>, Problem> =
+  fail .TooLarge if len > limit
+  let mut bytes = bytes
+  bytes.extend ((0..more + STEP).map fun _ -> 0)
+  Ok bytes
+
+/// What the start of `input` stands for, and how many bytes of it that took. `expected` is a guess
+/// how large the result gets, to have the right room from the start.
+let inflate (input: &Vector<u8>) (limit: usize) (expected: usize) : Result<(Vector<u8>, usize), Problem> =
+  let meanings = Meanings.new
+  let mut bits = Bits.new input
+  let mut out = Out { bytes: Vector.with_capacity (expected.min limit + 2 * STEP), len: 0, limit }
+  // The codes for blocks that bring none.
+  let mut usual: (Table, Table)? = None
+  let mut is_last = false
+
+  while !is_last
+    is_last = try bits.take 1 == 1
+
+    match try bits.take 2 with
+      | 0 -> try stored (&mut bits) (&mut out)
+      | 1 ->
+        if usual.is_none then usual = Some (try fixed meanings)
+        if let Some (symbols, distances) = &usual then try block (&mut bits) (&mut out) symbols distances
+      | 2 ->
+        let (symbols, distances) = try read_codes (&mut bits) meanings
+        try block (&mut bits) (&mut out) symbols distances
+      | _ -> fail .WrongBlock
+
+  fail .TooLarge if out.len > limit
+  let used = try bits.to_byte
+  out.bytes.truncate out.len
+  Ok (out.bytes, used)
+
+/// A block that is just bytes.
+let stored (bits: &mut Bits) (out: &mut Out) : Result<(), Problem> =
+  let start = try bits.to_byte + 4
+  fail .CutOff if start > bits.input.len
+  let len = usize.from (u16.from_le_bytes bits.input[start - 4..start - 2])
+  let check = usize.from (u16.from_le_bytes bits.input[start - 2..start])
+  fail .WrongBlock if len + check != 0xffff
+  fail .CutOff if start + len > bits.input.len
+  if out.len + len > out.bytes.len then out.bytes = try grow (replace (&mut out.bytes) []) out.len len out.limit
+
+  for (i, byte) in bits.input[start..start + len].enumerate
+    out.bytes[out.len + i] = byte
+
+  out.len += len
+  bits.start_at (start + len)
+  Ok ()
+
+/// A block with codes, up to its end.
+///
+/// This loop is where the time goes. It has all that changes in variables of its own, which a
+/// processor can keep in its registers, and not in `bits` and `out`, which are in memory.
+let block (bits: &mut Bits) (out: &mut Out) (symbols: &Table) (distances: &Table) : Result<(), Problem> =
+  try bits.load
+  let input = bits.input
+  let (mut next, mut loaded, mut count) = (bits.next, bits.loaded, bits.count)
+  let mut bytes = replace (&mut out.bytes) []
+  let mut len = out.len
+  // With a length that is known here, the program needs no checks to read them.
+  let first_symbols = &symbols.entries[..SYMBOLS]
+  let first_distances = &distances.entries[..DISTANCES]
+
+  while true
+    // As this is a loop, the program knows after it that there is room.
+    while len + ROOM > bytes.len
+      bytes = try grow (move bytes) len ROOM out.limit
+
+    // There are always enough bits for the first part of the table. The processor can look
+    // there while it loads more.
+    let mut entry = first_symbols[usize.from loaded && SYMBOLS - 1]
+
+    let word = if next + 8 <= input.len then u64.from_le_bytes input[next..next + 8] else try last_bytes input next
+    loaded = loaded || word *% (1 << (count && 63))
+    next += usize.from ((63 ^ count) >> 3)
+    count = count || 56
+
+    if entry >= BYTE then
+      bytes[len] = u8.truncate_from (entry >> 16)
+      len += 1
+      loaded = loaded >> u64.from (entry && 63)
+      count -= u64.from (entry && 63)
+      entry = first_symbols[usize.from loaded && SYMBOLS - 1]
+
+      if entry >= BYTE then
+        bytes[len] = u8.truncate_from (entry >> 16)
+        len += 1
+        loaded = loaded >> u64.from (entry && 63)
+        count -= u64.from (entry && 63)
+        entry = first_symbols[usize.from loaded && SYMBOLS - 1]
+
+        if entry >= BYTE then
+          bytes[len] = u8.truncate_from (entry >> 16)
+          len += 1
+          loaded = loaded >> u64.from (entry && 63)
+          count -= u64.from (entry && 63)
+          continue
+
+    if (entry && SPECIAL) != 0 then
+      if (entry && LONGER) != 0 then
+        loaded = loaded >> u64.from (entry && 63)
+        count -= u64.from (entry && 63)
+        entry = symbols.entries[longer loaded entry]
+
+      if entry >= BYTE then
+        bytes[len] = u8.truncate_from (entry >> 16)
+        len += 1
+        loaded = loaded >> u64.from (entry && 63)
+        count -= u64.from (entry && 63)
+        continue
+
+      if (entry && SPECIAL) != 0 then
+        fail .WrongCode if (entry && END) == 0
+        bits.next = next
+        bits.loaded = loaded >> u64.from (entry && 63)
+        bits.count = count - u64.from (entry && 63)
+        out.bytes = bytes
+        out.len = len
+        return Ok ()
+
+    let length = number loaded entry
+    loaded = loaded >> u64.from (entry && 63)
+    count -= u64.from (entry && 63)
+
+    let word = if next + 8 <= input.len then u64.from_le_bytes input[next..next + 8] else try last_bytes input next
+    loaded = loaded || word *% (1 << (count && 63))
+    next += usize.from ((63 ^ count) >> 3)
+    count = count || 56
+
+    entry = first_distances[usize.from loaded && DISTANCES - 1]
+
+    if (entry && LONGER) != 0 then
+      loaded = loaded >> u64.from (entry && 63)
+      count -= u64.from (entry && 63)
+      entry = distances.entries[longer loaded entry]
+
+    fail .WrongCode if (entry && SPECIAL) != 0
+    let distance = number loaded entry
+    loaded = loaded >> u64.from (entry && 63)
+    count -= u64.from (entry && 63)
+    fail .WrongDistance if distance > len
+    copy (&mut bytes) len distance length
+    len += length
+
+/// Where the entry of a longer code is, after its first part was skipped.
+let longer (loaded: u64) (entry: u32) : usize =
+  usize.from (entry >> 16) + usize.from (loaded && (1 << u64.from (entry >> 8 && 15)) - 1)
+
+/// A length or a distance: the shortest one, and the bits after the code.
+let number (loaded: u64) (entry: u32) : usize =
+  let more = (loaded && (1 << u64.from (entry && 63)) - 1) >> u64.from (entry >> 8 && 15)
+  usize.from (entry >> 16) + usize.from more
+
+/// Copies 32 bytes at a time, and may write up to 31 more than it has to. The copy can start less
+/// than 16 bytes back. Then the bytes that are there already are a pattern, which grows to twice
+/// its size each time.
+let copy (bytes: &mut Vector<u8>) (at: usize) (distance: usize) (length: usize) =
+  let (mut from, mut to) = (at - distance, at)
+  let end = at + length
+
+  while to - from < 16 && to < end
+    let size = to - from
+    let part = u8x16.load bytes from
+    part.store (&mut bytes) to
+    to += size
+
+  while to < end
+    let first = u8x16.load bytes from
+    first.store (&mut bytes) to
+    let second = u8x16.load bytes (from + 16)
+    second.store (&mut bytes) (to + 16)
+    from += WIDE
+    to += WIDE
+
+/// What the symbols stand for, in the form of an entry.
+struct Meanings
+  symbols: Vector<u32>
+  distances: Vector<u32>
+
+impl Meanings
+  let new () =
+    let number (pair: &(u32, u32)) = pair.0 << 16 || pair.1
+    let mut symbols: Vector<u32> = (0..256).map fun byte -> BYTE || byte << 16
+    symbols.push (SPECIAL || END)
+    symbols.extend (LENGTH_STEPS.map number)
+    let mut distances = DISTANCE_STEPS.map number
+
+    // The last two of both stand for nothing.
+    for _ in 0..2
+      symbols.push SPECIAL
+      distances.push SPECIAL
+
+    Self { symbols, distances }
+
+/// How many bits the first part of a table is for.
+const SYMBOL_BITS: u32 = 11
+const DISTANCE_BITS: u32 = 8
+/// How many entries that makes.
+const SYMBOLS: usize = 2048
+const DISTANCES: usize = 256
+
+/// The codes that a block uses if it brings none.
+let fixed (meanings: &Meanings) : Result<(Table, Table), Problem> =
+  let length (symbol: u32) : u8 =
+    if symbol < 144 then 8 else if symbol < 256 then 9 else if symbol < 280 then 7 else 8
+
+  let symbols = try Table.new ((0..288).map length) meanings.symbols SYMBOL_BITS
+  Ok (symbols, try Table.new (Vector.filled 32 5) meanings.distances DISTANCE_BITS)
+
+/// The codes at the start of a block. Their lengths are compressed too.
+let read_codes (bits: &mut Bits) (meanings: &Meanings) : Result<(Table, Table), Problem> =
+  let symbols = try bits.take 5 + 257
+  let distances = try bits.take 5 + 1
+  let count = try bits.take 4 + 4
+  fail .WrongLengths if symbols > 286 || distances > 30
+
+  let mut lengths: Vector<u8> = Vector.filled ORDER.len 0
+
+  for place in ORDER[..count]
+    lengths[place] = u8.truncate_from (try bits.take 3)
+
+  let codes = try Table.new lengths ((0..19).map fun symbol -> symbol << 16) 7
+  let mut lengths: Vector<u8> = []
+
+  while lengths.len < symbols + distances
+    try bits.load
+    let entry = codes.entries[usize.from (bits.loaded && 127)]
+    fail .WrongCode if (entry && SPECIAL) != 0
+    bits.skip (u64.from (entry && 255))
+
+    let (length, times) =
+      match entry >> 16 with
+        | 16 -> (try lengths.last else .WrongLengths, 3 + try bits.take 2)
+        | 17 -> (0, 3 + try bits.take 3)
+        | 18 -> (0, 11 + try bits.take 7)
+        | symbol -> (u8.truncate_from symbol, 1)
+
+    for _ in 0..times
+      lengths.push length
+
+  fail .WrongLengths if lengths.len > symbols + distances || lengths[256] == 0
+  let codes = try Table.new lengths[..symbols] meanings.symbols SYMBOL_BITS
+  Ok (codes, try Table.new lengths[symbols..] meanings.distances DISTANCE_BITS)

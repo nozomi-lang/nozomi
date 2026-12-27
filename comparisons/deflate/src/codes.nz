@@ -1,0 +1,114 @@
+//! Huffman codes: often used symbols have short codes, and no code is the start of another one.
+//! A block only gives the length of each code. The codes themselves follow from that.
+//!
+//! A table has an entry for everything that the next bits can be. With one for all 15 bits it
+//! wouldn't fit into the fastest memory, so it is for fewer of them. An entry for the start of
+//! longer codes says where the rest of the table is that has their other bits.
+//!
+//! An entry has all that is known about a symbol:
+//!
+//! ```text
+//! 0 to 7    how many bits to skip: the code, and the number after it
+//! 8 to 11   how many of them are the code, or how many bits a longer code has left
+//! 12        SPECIAL: this isn't a length or a distance
+//! 13        LONGER: the code is longer
+//! 14        END: the block ends here
+//! 16 to 30  the byte, the shortest length or distance, or the place of the rest
+//! 31        BYTE
+//! ```
+
+use Crate.Problem.Problem
+
+const SPECIAL: u32 = 1 << 12
+const LONGER: u32 = 1 << 13
+const END: u32 = 1 << 14
+const BYTE: u32 = 1 << 31
+
+struct Table
+  entries: Vector<u32>
+
+impl Table
+  /// The codes for symbols with these lengths, where 0 means that a symbol isn't used. A symbol
+  /// becomes `meanings[symbol]`, which has the bits of the number after the code in place 0 to 7.
+  let new (lengths: &Vector<u8>) (meanings: &Vector<u32>) (bits: u32) : Result<Table, Problem> =
+    let mut counts: Vector<usize> = Vector.filled 16 0
+
+    for length in lengths
+      counts[usize.from length] += 1
+
+    let unused = counts[0]
+    // Where the symbols of each length start in the list of all, the short ones first.
+    let mut places: Vector<usize> = Vector.filled 16 0
+    // How many codes of a length are left.
+    let mut free: usize = 1
+    let mut longest = 0
+
+    for i in 1..16
+      if i > 1 then places[i] = places[i - 1] + counts[i - 1]
+      fail .WrongLengths if counts[i] > free * 2
+      free = free * 2 - counts[i]
+      if counts[i] > 0 then longest = u32.truncate_from i
+
+    // No bits may be left without a symbol. But there may be only one code, of one bit, or none.
+    let used = lengths.len - unused
+    fail .WrongLengths if free > 0 && (used > 1 || longest > 1)
+
+    let mut order: Vector<usize> = Vector.filled used 0
+
+    for (symbol, length) in lengths.enumerate
+      if length != 0 then
+        order[places[usize.from length]] = symbol
+        places[usize.from length] += 1
+
+    // Now each place is where the symbols of a length end.
+    let mut entries: Vector<u32> = Vector.filled (1 << usize.from bits) SPECIAL
+    let mut code: usize = 0
+
+    // A table for one more bit is the one for fewer bits two times, with the codes of that length
+    // written over it.
+    for length in 1..=bits
+      let size = 1 << usize.from (length - 1)
+
+      for i in 0..size
+        entries[size + i] = entries[i]
+
+      let end = places[usize.from length]
+
+      for symbol in order[end - counts[usize.from length]..end]
+        entries[code] = meanings[symbol] + (length << 8 || length)
+        code = after code length
+
+    // The rest has one size for all of them, that of the longest code.
+    for length in bits + 1..=longest
+      let end = places[usize.from length]
+
+      for symbol in order[end - counts[usize.from length]..end]
+        let start = code && (1 << usize.from bits) - 1
+        let size = longest - bits
+
+        if (entries[start] && LONGER) == 0 then
+          entries[start] = u32.truncate_from entries.len << 16 || SPECIAL || LONGER || size << 8 || bits
+          entries.extend (Vector.filled (1 << usize.from size) SPECIAL)
+
+        let left = length - bits
+        let mut at = code >> usize.from bits
+
+        while at < 1 << usize.from size
+          entries[usize.from (entries[start] >> 16) + at] = meanings[symbol] + (left << 8 || left)
+          at += 1 << usize.from left
+
+        code = after code length
+
+    Ok Self { entries }
+
+/// The next code of this length. The first bit of a code is its highest one, but the lowest one
+/// here, so this adds 1 from the other end.
+let after (code: usize) (length: u32) : usize =
+  let mut bit = 1 << usize.from (length - 1)
+  let mut code = code
+
+  while (code && bit) != 0
+    code = code ^ bit
+    bit = bit >> 1
+
+  code || bit

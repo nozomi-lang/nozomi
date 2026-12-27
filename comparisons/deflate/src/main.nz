@@ -1,0 +1,20 @@
+//! Decompresses a file, as `gunzip` does.
+
+mod Bits
+mod Checksum
+mod Codes
+mod Formats
+mod Inflate
+mod Problem
+mod Tests
+
+/// Decompresses a file that was made with gzip or zlib.
+let main
+  /// The file.
+  (path: String)
+  /// Where the result goes. Without it, the program prints it.
+  ~(out = "")
+  /// The most bytes that the result may have.
+  ~(limit: usize = usize.MAX) =
+    let result = try Formats.decompress (try Fs.read_bytes path) ~limit
+    if out.is_empty then Io.write_bytes result else try Fs.write_bytes out result

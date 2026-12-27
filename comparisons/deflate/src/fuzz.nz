@@ -1,0 +1,31 @@
+//! Decompresses many small files for `fuzz.py`. They are in one file. Before each there are its size
+//! in 4 bytes, and a byte that says if there is a format around the DEFLATE. It prints a line for
+//! each: the size and the CRC-32 of the result, or what is wrong.
+
+mod Bits
+mod Checksum
+mod Codes
+mod Formats
+mod Inflate
+mod Problem
+
+let main (path: String) (limit: usize) =
+  let all = try Fs.read_bytes path
+  let mut start = 0
+
+  while start < all.len
+    let end = start + 5 + usize.from (u32.from_le_bytes all[start..start + 4])
+    let input = &all[start + 5..end]
+    let result = if all[start + 4] == 0 then raw input limit else Formats.decompress input ~limit
+
+    match result with
+      | Ok out -> print "#{out.len} #{Checksum.crc32 out}"
+      | Err problem -> print "#{problem:?}"
+
+    start = end
+
+/// DEFLATE that has to be all of the input.
+let raw (input: &Vector<u8>) (limit: usize) =
+  let (out, used) = try Inflate.inflate input limit input.len
+  fail Problem.Problem.MoreBytes if used < input.len
+  Ok out

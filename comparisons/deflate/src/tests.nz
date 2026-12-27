@@ -1,0 +1,110 @@
+//! What is right, what is wrong, and what is damaged.
+
+use Crate.Checksum
+use Crate.Formats.decompress
+use Crate.Inflate.inflate
+use Crate.Problem.Problem
+
+/// Decompresses DEFLATE that has nothing around it.
+let raw (input: &Vector<u8>) =
+  let (out, _) = try inflate input 1000 0
+  Ok out
+
+/// "hello hello hello hello" and an end of line, as zlib.
+let hello () : Vector<u8> =
+  [0x78, 0x9c, 0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x57, 0xc8, 0x40, 0x27, 0xb9, 0x00, 0x70, 0xbe, 0x08, 0xbb]
+
+/// It has two parts. The first one has all that can be in a header, and blocks of all three kinds,
+/// with codes of up to 15 bits. After the second one there are some zeros.
+let kinds () = Fs.read_bytes "samples/kinds.gz" |> .unwrap
+
+#[test]
+let small_ones_are_right () =
+  assert try decompress hello == "hello hello hello hello\n".bytes
+  assert try raw [3, 0] == []
+  assert try raw [1, 0, 0, 255, 255] == []
+  assert try raw [1, 2, 0, 253, 255, 7, 8] == [7, 8]
+  assert try raw [0x63, 0, 2, 0] == [0, 0, 0, 0]
+  Ok ()
+
+#[test]
+let every_kind_of_block_is_right () =
+  let out = try decompress kinds
+  assert out.len == 11682
+  assert Checksum.crc32 out == 499841066
+  Ok ()
+
+#[test]
+let wrong_ones_say_why () =
+  let hello = hello
+  let changed (at: usize) (byte: u8) = hello.enumerate.map (fun (i, old) -> if i == at then byte else old) |> .collect
+
+  assert raw [] == Err Problem.CutOff
+  assert raw [7] == Err Problem.WrongBlock
+  assert raw [1, 0, 0, 255, 254] == Err Problem.WrongBlock
+  assert raw [1, 9, 0, 246, 255, 1] == Err Problem.CutOff
+  assert raw [0x4b, 0x04, 0x12, 0] == Err Problem.WrongDistance
+  assert raw [0xfd, 0xff, 0xff] == Err Problem.WrongLengths
+  assert decompress [] == Err Problem.CutOff
+  assert decompress "just a text".bytes == Err Problem.WrongHeader
+  assert decompress [0x78, 0xf9, 6, 0x2c, 2, 0x15] == Err Problem.NeedsDictionary
+  assert decompress (changed 16 0) == Err Problem.WrongChecksum
+  assert decompress hello[..14] == Err Problem.CutOff
+  let mut longer = hello
+  longer.push 1
+  assert decompress longer == Err Problem.MoreBytes
+
+/// There can be 286 codes for symbols and 30 for distances. More of them would mean nothing.
+#[test]
+let a_block_has_no_more_codes_than_symbols () =
+  // Two numbers of 5 bits say how many there are. Then only the end of the block has a code.
+  assert raw [0xed, 0xfd, 0x81, 0, 0, 0, 0, 0, 0x10, 0xfc, 0x5f, 0x0b, 3] == Ok []
+  assert raw [0xf5, 0xfd, 0x81, 0, 0, 0, 0, 0, 0x10, 0xfc, 0x5f, 0x1b, 3] == Err Problem.WrongLengths
+  assert raw [0xed, 0xfe, 0x81, 0, 0, 0, 0, 0, 0x10, 0xfc, 0x5f, 0x1b, 3] == Err Problem.WrongLengths
+
+#[test]
+let the_result_has_a_limit () =
+  let kinds = kinds
+  assert (try decompress kinds ~limit:11682).len == 11682
+  assert decompress kinds ~limit:11681 == Err Problem.TooLarge
+  assert decompress kinds ~limit:0 == Err Problem.TooLarge
+  assert decompress hello ~limit:23 == Err Problem.TooLarge
+  Ok ()
+
+/// The fast way starts at 16 KB, and has to give the same as the table.
+#[test]
+let checksums_are_right () =
+  assert Checksum.crc32 "123456789".bytes == 0xcbf43926
+  assert Checksum.adler32 "123456789".bytes == 0x091e01de
+  assert Checksum.adler32 (Vector.filled 100000 255) == 345649196
+  let square (i: u32) = u8.truncate_from (i * i / 7)
+  let bytes: Vector<u8> = (0..40000).map square
+  assert Checksum.crc32 bytes == 888569790
+
+/// Cuts the file and changes some of its bits at random, always in the same way.
+#[test]
+let damaged_ones_give_an_error () =
+  let kinds = kinds
+  let good = try decompress kinds
+  let mut random: u64 = 131
+  let mut wrong: u32 = 0
+
+  for _ in 0..60
+    let mut damaged = kinds.clone
+
+    for _ in 0..3
+      random = random ^ random *% (1 << 13)
+      random = random ^ random >> 7
+      random = random ^ random *% (1 << 17)
+      let at = usize.from (random >> 8) % kinds.len
+      damaged[at] = damaged[at] ^ 1 << u8.truncate_from (random && 7)
+
+    if random >> 60 < 4 then damaged.truncate (usize.from (random >> 20) % kinds.len)
+
+    // A change in the name of the file doesn't matter.
+    match decompress damaged ~limit:100_000 with
+      | Ok out -> assert out == good
+      | Err _ -> wrong += 1
+
+  assert wrong > 40
+  Ok ()

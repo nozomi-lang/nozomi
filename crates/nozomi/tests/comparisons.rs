@@ -229,3 +229,75 @@ fn markdown_takes_linear_time() {
         assert!(large < small * 20, "`{name}`: {small:?}, and {large:?} for eight times as much");
     }
 }
+
+/// Its own tests run interpreted. Here a file with all kinds of blocks comes out the same, and then
+/// thousands of files that were made from it, each with a few wrong bits or cut off.
+#[test]
+fn deflate_is_right_and_survives_damaged_files() {
+    let nozomi = env!("CARGO_BIN_EXE_nozomi");
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../comparisons/deflate");
+    let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join("comparisons/deflate");
+    std::fs::create_dir_all(&work).unwrap();
+    let made = |name: &str| work.join(name).to_str().unwrap().to_string();
+    let start = |program: &str, args: &[&str]| {
+        let out = Command::new(program).args(args).current_dir(&folder).output().unwrap();
+        assert!(out.status.success(), "{program} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        out.stdout
+    };
+
+    for args in [&["lint"][..], &["check", "--canonical"], &["test"]] {
+        start(nozomi, args);
+    }
+
+    for source in ["src/fuzz.nz", "src/timed.nz"] {
+        start(nozomi, &["lint", source]);
+        start(nozomi, &["check", "--canonical", source]);
+    }
+
+    let (main, fuzz, files) = (made("main"), made("fuzz"), made("damaged"));
+    start(nozomi, &["build", "src/main.nz", "-o", &main]);
+    start(nozomi, &["build", "src/fuzz.nz", "-o", &fuzz]);
+    let sample = "samples/kinds.gz";
+    let whole = start(&main, &[sample]);
+    assert!(whole.starts_with(b"kept as it is\none two one two") && whole.ends_with(b"the second part\n"));
+    assert!(whole == start(nozomi, &["run", "src/main.nz", sample]));
+
+    let good = std::fs::read(folder.join(sample)).unwrap();
+    let mut random = 131u64;
+    let mut next = |end: usize| {
+        random ^= random << 13;
+        random ^= random >> 7;
+        random ^= random << 17;
+        (random >> 8) as usize % end
+    };
+    let mut write = |count: usize| {
+        let mut all = vec![];
+
+        for _ in 0..count {
+            let mut damaged = good.clone();
+            (0..1 + next(4)).for_each(|_| damaged[next(good.len())] ^= 1 << next(8));
+
+            if next(4) == 0 {
+                damaged.truncate(next(good.len()));
+            }
+
+            all.extend((damaged.len() as u32).to_le_bytes());
+            all.push(1);
+            all.extend(damaged);
+        }
+
+        std::fs::write(&files, all).unwrap();
+    };
+
+    write(20);
+    assert!(start(&fuzz, &[&files, "100000"]) == start(nozomi, &["run", "src/fuzz.nz", &files, "100000"]));
+    write(5000);
+    let printed = String::from_utf8(start(&fuzz, &[&files, "100000"])).unwrap();
+    std::fs::remove_file(&files).unwrap();
+    let is_problem = |line: &&str| line.chars().all(char::is_alphabetic);
+    let (wrong, right): (Vec<&str>, Vec<&str>) = printed.lines().partition(is_problem);
+    assert_eq!(wrong.len() + right.len(), 5000);
+    assert!(wrong.len() > 4000, "{}", wrong.len());
+    // Those with a change that doesn't matter, such as one in the name of the file.
+    right.iter().for_each(|line| assert_eq!(*line, "11682 499841066"));
+}

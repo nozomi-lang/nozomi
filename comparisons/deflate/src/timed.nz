@@ -1,0 +1,25 @@
+//! Decompresses a gzip file many times, for `race.py`. It prints the size and the CRC-32 of the
+//! result, and then how many nanoseconds each time took.
+
+mod Bits
+mod Checksum
+mod Codes
+mod Formats
+mod Inflate
+mod Problem
+
+let main (path: String) (rounds: usize) =
+  let input = try Fs.read_bytes path
+  let mut times = []
+  let mut result = ""
+
+  for _ in 0..rounds
+    let start = Time.now
+    let out = try Formats.decompress input
+    times.push start.elapsed.as_nanos
+    result = "#{out.len} #{Checksum.crc32 out}"
+
+  print result
+
+  for time in times
+    print time

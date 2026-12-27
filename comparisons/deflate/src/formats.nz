@@ -1,0 +1,74 @@
+//! The formats around DEFLATE: a start that says what it is, and a checksum at the end.
+
+use Crate.Checksum
+use Crate.Inflate
+use Crate.Problem.Problem
+
+/// Finds out which format it is. DEFLATE by itself has no mark, so it has to be asked for.
+let decompress (input: &Vector<u8>) ~(limit = usize.MAX) : Result<Vector<u8>, Problem> =
+  if input.len >= 2 && input[0] == 0x1f && input[1] == 0x8b then gzip input ~limit else zlib input ~limit
+
+/// RFC 1950.
+let zlib (input: &Vector<u8>) ~(limit = usize.MAX) : Result<Vector<u8>, Problem> =
+  fail .CutOff if input.len < 2
+  let (method, flags) = (input[0], input[1])
+  let is_known = (method && 15) == 8 && method >> 4 <= 7
+  fail .WrongHeader if !is_known || (u32.from method * 256 + u32.from flags) % 31 != 0
+  fail .NeedsDictionary if (flags && 32) != 0
+
+  let (out, used) = try Inflate.inflate input[2..] limit (input.len * 4)
+  let end = used + 2
+  fail .CutOff if end + 4 > input.len
+  fail .WrongChecksum if u32.from_be_bytes input[end..end + 4] != Checksum.adler32 out
+  fail .MoreBytes if input.len > end + 4
+  Ok out
+
+/// RFC 1952. A file can have several parts, one after the other, which belong together.
+let gzip (input: &Vector<u8>) ~(limit = usize.MAX) : Result<Vector<u8>, Problem> =
+  let mut out = []
+  let mut start = 0
+  // The last 4 bytes are the size, if there is only one part. But they can be wrong.
+  let mut expected = if input.len < 4 then 0 else usize.from (u32.from_le_bytes input[input.len - 4..])
+  expected = expected.min (input.len * 16)
+
+  while true
+    start += try header input[start..]
+    let (part, used) = try Inflate.inflate input[start..] (limit - out.len) expected
+    expected = 0
+    let end = start + used
+    fail .CutOff if end + 8 > input.len
+    fail .WrongChecksum if u32.from_le_bytes input[end..end + 4] != Checksum.crc32 part
+    fail .WrongSize if u32.from_le_bytes input[end + 4..end + 8] != u32.truncate_from part.len
+
+    if out.is_empty then out = part else out.extend part
+    start = end + 8
+    // Some tools fill up the last part of a file with zeros.
+    return Ok out if input[start..].all fun byte -> byte == 0
+
+/// How long the start of a part is.
+let header (part: &Vector<u8>) : Result<usize, Problem> =
+  fail .WrongHeader if part.len >= 2 && (part[0] != 0x1f || part[1] != 0x8b)
+  fail .CutOff if part.len < 10
+  let flags = part[3]
+  fail .WrongHeader if part[2] != 8 || (flags && 0xe0) != 0
+  let mut at = 10
+
+  // More fields, such as the time in another form.
+  if (flags && 4) != 0 then
+    fail .CutOff if at + 2 > part.len
+    at += 2 + usize.from (u16.from_le_bytes part[at..at + 2])
+
+  // The name of the file, and then a comment. Each ends with a 0.
+  for flag in [8, 16]
+    if (flags && flag) != 0 then
+      fail .CutOff if at > part.len
+      at += 1 + try part[at..].position (fun byte -> byte == 0) else .CutOff
+
+  if (flags && 2) != 0 then
+    fail .CutOff if at + 2 > part.len
+    let check = u32.from (u16.from_le_bytes part[at..at + 2])
+    fail .WrongChecksum if check != (Checksum.crc32 part[..at] && 0xffff)
+    at += 2
+
+  fail .CutOff if at > part.len
+  Ok at

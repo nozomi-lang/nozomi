@@ -1,0 +1,60 @@
+//! Reads bits from bytes, the lowest bit of each byte first.
+
+use Crate.Problem.Problem
+
+struct Bits
+  input: &Vector<u8>
+  /// The next byte to load. It may be after the end, where all bits are 0.
+  next: usize
+  /// The bits that are loaded and not used yet, and how many of them count.
+  loaded: u64
+  count: u64
+
+impl Bits
+  let new (input: &Vector<u8>) = Self { input, next: 0, loaded: 0, count: 0 }
+
+  /// Loads as many whole bytes as there is room for. Then there are at least 56 bits.
+  let load &mut self : Result<(), Problem> =
+    // This is `word << count`, but the bits that fall out don't stop the program. Bits above the
+    // new `count` are loaded too. The next time, the same ones come to the same place.
+    self.loaded = self.loaded || (try word self.input self.next) *% (1 << (self.count && 63))
+    self.next += usize.from ((63 ^ self.count) >> 3)
+    self.count = self.count || 56
+
+  let skip &mut self (count: u64) =
+    self.loaded = self.loaded >> (count && 63)
+    self.count -= count
+
+  /// Uses up to 32 bits.
+  let take &mut self (count: u64) : Result<usize, Problem> =
+    try self.load
+    let bits = self.loaded && (1 << count) - 1
+    self.skip count
+    Ok (usize.from bits)
+
+  /// Goes to the start of the next byte, and says where in the input that is.
+  let to_byte &mut self : Result<usize, Problem> =
+    let at = self.next - usize.from (self.count >> 3)
+    fail .CutOff if at > self.input.len
+    self.start_at at
+    Ok at
+
+  let start_at &mut self (at: usize) =
+    self.next = at
+    self.loaded = 0
+    self.count = 0
+
+/// The 8 bytes from `next` on as one number.
+let word (input: &Vector<u8>) (next: usize) : Result<u64, Problem> =
+  if next + 8 <= input.len then Ok (u64.from_le_bytes input[next..next + 8]) else last_bytes input next
+
+/// What is left of the input, with zeros behind it.
+let last_bytes (input: &Vector<u8>) (next: usize) : Result<u64, Problem> =
+  // More than 63 of the bits that were used came after the end.
+  fail .CutOff if next > input.len + 8
+  let mut word = 0
+
+  for (i, byte) in input[next.min input.len..].enumerate
+    word = word || u64.from byte << u64.from (8 * i)
+
+  Ok word

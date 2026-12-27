@@ -1,0 +1,12 @@
+# The rival of race.py in Rust. It isn't part of the compiler.
+[package]
+name = "timed"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+crc32fast = "1"
+miniz_oxide = "0.8"

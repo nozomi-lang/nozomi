@@ -1,0 +1,102 @@
+//! The checksums at the end of a file, which show if a byte is wrong.
+
+/// How many bytes `crc32` takes at once.
+const STEP: usize = 16
+
+/// What a byte does to a CRC-32, for each of the 256 bytes. After that, the same again for a byte
+/// that has one more byte after it, then two, and so on.
+let table () : Vector<u32> =
+  let mut table: Vector<u32> = Vector.with_capacity (STEP * 256)
+
+  for byte in 0..256
+    let mut crc: u32 = byte
+
+    for _ in 0..8
+      crc = if (crc && 1) == 1 then crc >> 1 ^ 0xedb88320 else crc >> 1
+
+    table.push crc
+
+  for i in 256..STEP * 256
+    let before = table[i - 256]
+    table.push (before >> 8 ^ table[usize.from (before && 255)])
+
+  table
+
+/// How far apart, in blocks of 16 bytes, the parts of a pattern are that has no effect on a CRC-32:
+/// its polynomial divides 1 + y^89 + y^117 + y^155 + y^300, where y is x^128.
+const LAGS: Vector<usize> = [145, 183, 211, 300]
+/// As many blocks as `crc32` has to remember, and a power of 2.
+const KEPT: usize = 512
+
+/// For gzip.
+///
+/// Most of the bytes need no table. The pattern above can be XORed into them anywhere, so each
+/// block can be made 0 if it is XORed into four later ones. In the end only the last 300 blocks
+/// are left, and have the same CRC as all of them had.
+let crc32 (bytes: &Vector<u8>) : u32 =
+  let blocks = bytes.len / 16
+  return !(with_table u32.MAX bytes) if blocks < 2 * KEPT
+
+  let mut kept: Vector<u8> = Vector.filled (KEPT * 16) 0
+  let mut left: Vector<u8> = Vector.filled (300 * 16) 0
+  let ends = blocks - 300
+
+  for i in 0..blocks
+    let mut block = u8x16.load bytes (16 * i)
+
+    for lag in LAGS
+      block = block ^ u8x16.load kept ((i + KEPT - lag) % KEPT * 16)
+
+    // The CRC starts with 32 ones, which is the same as turning the first 32 bits round.
+    if i == 0 then block = block ^ u8x16.load [255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] 0
+
+    if i < ends then
+      block.store (&mut kept) (i % KEPT * 16)
+    else
+      block.store (&mut left) ((i - ends) * 16)
+      (u8x16.all 0).store (&mut kept) (i % KEPT * 16)
+
+  !(with_table (with_table 0 left) bytes[blocks * 16..])
+
+/// Goes on with a CRC-32 for more bytes.
+let with_table (crc: u32) (bytes: &Vector<u8>) : u32 =
+  let table = table
+  // With a length that is known here, the program needs no checks to read it.
+  let table = &table[..STEP * 256]
+  let whole = bytes.len / STEP * STEP
+  let mut crc = crc
+
+  for part in bytes[..whole].chunks STEP
+    let first = u64.from_le_bytes part[..8] ^ u64.from crc
+    let second = u64.from_le_bytes part[8..]
+    crc = 0
+
+    for i in 0..8
+      let shift = u64.from (8 * i)
+      crc = crc ^ table[(15 - i) * 256 + usize.from (first >> shift && 255)]
+      crc = crc ^ table[(7 - i) * 256 + usize.from (second >> shift && 255)]
+
+  for byte in bytes[whole..]
+    crc = crc >> 8 ^ table[usize.from ((crc ^ u32.from byte) && 255)]
+
+  crc
+
+/// For zlib: the sum of all bytes plus 1, and the sum of all these sums. Both are the rest of a
+/// division, which only has to be done now and then, before the numbers get too large.
+let adler32 (bytes: &Vector<u8>) : u32 =
+  let (mut sum, mut sums): (u32, u32) = (1, 0)
+
+  for part in bytes.chunks 4096
+    let len = u32.truncate_from part.len
+    sums += len * sum
+
+    // The first byte is in all of the sums, the last one in one. `+%` has no check, so that the
+    // program can add many at once.
+    for (i, byte) in part.enumerate
+      sum = sum +% u32.from byte
+      sums = sums +% (len -% u32.truncate_from i) *% u32.from byte
+
+    sum = sum % 65521
+    sums = sums % 65521
+
+  sums << 16 || sum

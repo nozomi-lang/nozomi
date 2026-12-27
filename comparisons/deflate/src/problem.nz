@@ -1,0 +1,34 @@
+/// Why some bytes can't be decompressed.
+enum Problem deriving Clone, Eq, Debug
+  /// The input ends too early.
+  | CutOff
+  /// It would be larger than the caller allows.
+  | TooLarge
+  | WrongHeader
+  /// It needs a text that both sides know, which nobody gave.
+  | NeedsDictionary
+  | WrongBlock
+  /// The lengths of the codes of a block don't make a code.
+  | WrongLengths
+  | WrongCode
+  /// A copy starts before the first byte.
+  | WrongDistance
+  | WrongChecksum
+  | WrongSize
+  /// There is something after the end that isn't compressed.
+  | MoreBytes
+
+impl Display for Problem
+  let fmt &self =
+    match self with
+      | .CutOff -> "the file ends too early"
+      | .TooLarge -> "the result is larger than the limit"
+      | .WrongHeader -> "this isn't compressed, or in a way that isn't known"
+      | .NeedsDictionary -> "this can only be read with the dictionary it was made with"
+      | .WrongBlock -> "a block has a wrong start"
+      | .WrongLengths -> "a block has wrong code lengths"
+      | .WrongCode -> "there is a code that stands for nothing"
+      | .WrongDistance -> "a copy starts before the first byte"
+      | .WrongChecksum -> "the checksum is wrong, so the file is damaged"
+      | .WrongSize -> "the size is wrong, so the file is damaged"
+      | .MoreBytes -> "something else follows the compressed part"

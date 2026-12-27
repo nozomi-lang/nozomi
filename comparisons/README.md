@@ -107,6 +107,9 @@ by byte, and races them.
 
 [find_files](find_files) finds files by their name, on all processors.
 
+[deflate](deflate) decompresses gzip and zlib files. `comparisons/deflate/race.py` races it against
+Go, Python and three libraries, with the files of the Silesia corpus.
+
 [billion_rows](billion_rows) and [related_posts](related_posts) are the tasks of two public
 contests, the One Billion Row Challenge and `related_post_gen`. Each has a simple program and a
 fast one, in Nozomi and in Rust.
