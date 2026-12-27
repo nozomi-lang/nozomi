@@ -1,0 +1,293 @@
+//! What Nozomi keeps on the disk without being asked, so that the next command is faster. It
+//! has a limit in bytes, and what nobody used for the longest time goes first.
+
+use crate::rust_crates::cache;
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+/// All that is outside the folders of projects may take so many bytes together, and so may
+/// the last builds of one project.
+pub const MOST_BYTES: u64 = 1_000_000_000;
+/// What is newer always stays: another command may need it now.
+const NEW: Duration = Duration::from_secs(60);
+/// The folders in the cache of this computer with a thing in each folder or file of theirs.
+/// Another folder is a thing itself.
+const GROUPS: [&str; 6] = ["changes", "lines", "packages", "programs", "std", "work"];
+
+/// A folder with things that can be made again. One of them that is in use has a locked file
+/// `lock` in it.
+pub struct Store {
+    pub folder: PathBuf,
+    most: u64,
+}
+
+/// A file that this command has locked. A process that another thread starts has a copy of
+/// each open file for a moment, so closing the file would not always unlock it at once.
+pub struct Locked(File);
+
+impl Locked {
+    /// Waits for others that have it.
+    fn wait(file: File) -> Option<Locked> {
+        file.lock().ok()?;
+        Some(Locked(file))
+    }
+    /// `None` if someone else has it.
+    pub fn now(file: File) -> Option<Locked> {
+        file.try_lock().ok()?;
+        Some(Locked(file))
+    }
+    pub fn use_now(&self) {
+        let _ = self.0.set_modified(SystemTime::now());
+    }
+}
+
+impl Drop for Locked {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+impl Store {
+    pub fn new(folder: PathBuf) -> Store {
+        Store { folder, most: MOST_BYTES }
+    }
+    /// The cache of this computer.
+    pub fn shared() -> Store {
+        Store::new(cache())
+    }
+
+    /// While it is held, nobody else adds or removes a thing.
+    pub fn lock(&self) -> Option<Locked> {
+        fs::create_dir_all(&self.folder).ok()?;
+        Locked::wait(File::create(self.folder.join("lock")).ok()?)
+    }
+
+    /// Removes the oldest if all of it is too much now.
+    pub fn tidy(&self) {
+        if let Some(_one_at_a_time) = self.lock() {
+            self.make_room(0, Path::new(""));
+        }
+    }
+
+    /// Removes the oldest until there is space for so many bytes, and says whether there is.
+    /// What `own` has doesn't count. Hold the lock for this.
+    pub fn make_room(&self, bytes: u64, own: &Path) -> bool {
+        let things = self.things().into_iter().filter(|t| t != own);
+        let mut things: Vec<_> = things.map(|t| (used_at(&t), bytes_in(&t), t)).collect();
+        things.sort();
+        let mut all = bytes + things.iter().map(|t| t.1).sum::<u64>();
+
+        for (used, size, thing) in things {
+            let is_new = used.and_then(|at| at.elapsed().ok()).is_none_or(|age| age < NEW);
+            let is_wanted = all <= self.most && !is_left_over(&thing);
+
+            if !is_wanted && !is_new && is_free(&thing) && remove(&thing).is_ok() {
+                all -= size;
+            }
+        }
+
+        all <= self.most
+    }
+
+    fn things(&self) -> Vec<PathBuf> {
+        let is_group = |f: &Path| GROUPS.iter().any(|g| f.file_name().is_some_and(|name| name == *g));
+        let folders = files_in(&self.folder).into_iter().filter(|f| f.is_dir());
+        let things = folders.flat_map(|f| if is_group(&f) { files_in(&f) } else { vec![f] });
+        things.filter(|f| !f.ends_with("lock")).collect()
+    }
+}
+
+/// Notes that a thing is used now.
+pub fn use_now(thing: &Path) -> bool {
+    let is_there = File::open(thing).and_then(|file| file.set_modified(SystemTime::now()));
+    is_there.is_ok()
+}
+
+/// The folder in which one command works. It is gone when this is dropped, or if the command
+/// was stopped, after the next one.
+pub struct Work {
+    pub folder: PathBuf,
+    /// `None` outside the cache of this computer.
+    lock: Option<Locked>,
+}
+
+impl Work {
+    pub fn new(command: &str) -> Work {
+        Work::within(&Store::shared(), command).unwrap_or_else(|| {
+            // Nobody may write in the cache.
+            let folder = std::env::temp_dir().join(format!("nozomi-{command}-{}", std::process::id()));
+            Work { folder, lock: None }
+        })
+    }
+
+    fn within(store: &Store, command: &str) -> Option<Work> {
+        let folder = std::path::absolute(store.folder.join("work")).ok()?;
+        let _one_at_a_time = store.lock()?;
+        files_in(&folder).iter().filter(|f| is_free(f)).for_each(|f| _ = remove(f));
+
+        let folder = folder.join(format!("{command}-{}", std::process::id()));
+        fs::create_dir_all(&folder).ok()?;
+        let lock = Locked::now(File::create(folder.join("lock")).ok()?)?;
+        Some(Work { folder, lock: Some(lock) })
+    }
+}
+
+impl Drop for Work {
+    fn drop(&mut self) {
+        // Windows removes no open file.
+        self.lock = None;
+        let _ = fs::remove_dir_all(&self.folder);
+    }
+}
+
+/// When it was used for the last time.
+fn used_at(thing: &Path) -> Option<SystemTime> {
+    let time = |file: &Path| file.metadata().and_then(|m| m.modified()).ok();
+    time(&thing.join("lock")).or_else(|| time(thing))
+}
+
+fn is_free(thing: &Path) -> bool {
+    File::open(thing.join("lock")).map_or(true, |lock| Locked::now(lock).is_some())
+}
+
+/// Was it made from a file that is gone? Then nobody will use it.
+fn is_left_over(thing: &Path) -> bool {
+    fs::read_to_string(thing.join("made-from")).is_ok_and(|file| !Path::new(&file).exists())
+}
+
+fn remove(thing: &Path) -> std::io::Result<()> {
+    if thing.is_dir() {
+        fs::remove_dir_all(thing)
+    } else {
+        fs::remove_file(thing)
+    }
+}
+
+pub fn files_in(folder: &Path) -> Vec<PathBuf> {
+    fs::read_dir(folder).into_iter().flatten().flatten().map(|f| f.path()).collect()
+}
+
+pub fn bytes_in(thing: &Path) -> u64 {
+    match thing.symlink_metadata() {
+        Ok(m) if m.is_dir() => files_in(thing).iter().map(|f| bytes_in(f)).sum(),
+        Ok(m) => m.len() / names_of(&m),
+        Err(_) => 0,
+    }
+}
+
+/// `rustc` gives a file that didn't change one more name, and that takes no space.
+#[cfg(unix)]
+fn names_of(file: &fs::Metadata) -> u64 {
+    std::os::unix::fs::MetadataExt::nlink(file).max(1)
+}
+#[cfg(not(unix))]
+fn names_of(_: &fs::Metadata) -> u64 {
+    1
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+
+    /// A store in a folder of its own, which is gone afterwards.
+    pub struct Own(pub Store);
+
+    impl Drop for Own {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0.folder);
+        }
+    }
+
+    pub fn store(name: &str, most: u64) -> Own {
+        let folder = std::env::temp_dir().join(format!("nozomi-disk-{}-{name}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        Own(Store { folder, most })
+    }
+
+    pub fn make_older(file: &Path, seconds: u64) {
+        File::open(file).unwrap().set_modified(SystemTime::now() - Duration::from_secs(seconds)).unwrap();
+    }
+
+    /// Something of 1,000 bytes that was used so many seconds ago.
+    fn add(store: &Store, thing: &str, seconds: u64) -> PathBuf {
+        let thing = store.folder.join(thing);
+        fs::create_dir_all(&thing).unwrap();
+        fs::write(thing.join("a.o"), [0; 1000]).unwrap();
+        make_older(&thing, seconds);
+        thing
+    }
+
+    #[test]
+    fn everything_has_one_limit_and_the_oldest_goes_first() {
+        let own = store("limit", 3000);
+        let store = &own.0;
+        let names = ["lines/a-1", "packages/b-2", "rustc-1.90.0", "std/0.1.0", "changes/c-3"];
+        let things = [500, 900, 800, 600, 700].into_iter().zip(names).map(|(age, name)| add(store, name, age));
+        let mut things: Vec<PathBuf> = things.collect();
+        fs::create_dir_all(store.folder.join("programs")).unwrap();
+        things.push(store.folder.join("programs/0a1b"));
+        fs::write(&things[5], [0; 1000]).unwrap();
+        make_older(&things[5], 1000);
+        fs::write(store.folder.join("last-error.txt"), "backend\n").unwrap();
+
+        store.tidy();
+        let are_there = || things.iter().map(|t| t.exists()).collect::<Vec<_>>();
+        assert_eq!(are_there(), [true, false, false, true, true, false]);
+        assert!(store.folder.join("last-error.txt").exists());
+
+        assert!(store.make_room(1500, &things[4]), "its own bytes don't count");
+        assert_eq!(are_there(), [true, false, false, false, true, false]);
+        assert!(!store.make_room(3001, &things[4]));
+    }
+
+    #[test]
+    fn what_someone_uses_stays() {
+        let own = store("used", 100);
+        let (new, busy, used) =
+            (add(&own.0, "lines/new", 5), add(&own.0, "work/busy", 900), add(&own.0, "packages/used", 900));
+        let lock = Locked::now(File::create(busy.join("lock")).unwrap()).unwrap();
+        lock.0.set_modified(SystemTime::now() - Duration::from_secs(900)).unwrap();
+        assert!(use_now(&used));
+        own.0.tidy();
+        assert_eq!([&new, &busy, &used].map(|t| t.exists()), [true, true, true]);
+        drop(lock);
+        own.0.tidy();
+        assert_eq!([&new, &busy, &used].map(|t| t.exists()), [true, false, true]);
+    }
+
+    /// `copy` is what a process has that another thread starts just now.
+    #[test]
+    fn a_lock_ends_when_it_is_dropped() {
+        let own = store("lock", MOST_BYTES);
+        let thing = add(&own.0, "work/a", 1);
+        let lock = Locked::now(File::create(thing.join("lock")).unwrap()).unwrap();
+        let copy = lock.0.try_clone().unwrap();
+        assert!(!is_free(&thing));
+        drop(lock);
+        assert!(is_free(&thing));
+        drop(copy);
+    }
+
+    #[test]
+    fn what_a_stopped_command_left_is_removed() {
+        let own = store("work", MOST_BYTES);
+        let left = add(&own.0, "work/build-1", 1);
+        let first = Work::within(&own.0, "run").unwrap();
+        assert!(!left.exists() && first.folder.exists());
+        let second = Work::within(&own.0, "build").unwrap();
+        assert!(first.folder.exists() && second.folder.exists());
+        let folder = first.folder.clone();
+        drop(first);
+        assert!(!folder.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_with_two_names_counts_once() {
+        let own = store("names", MOST_BYTES);
+        let folder = add(&own.0, "lines/a", 1);
+        fs::hard_link(folder.join("a.o"), folder.join("b.o")).unwrap();
+        assert_eq!(bytes_in(&folder), 1000);
+    }
+}

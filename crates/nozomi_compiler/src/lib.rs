@@ -8,6 +8,7 @@ pub mod build;
 pub mod builtins;
 pub mod check;
 pub mod core;
+pub mod disk;
 mod dyn_traits;
 pub mod eval;
 pub mod export;

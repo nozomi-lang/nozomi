@@ -1,6 +1,7 @@
 //! The Nozomi packages that a program uses: `[dependencies]` in `package.toml`.
 //! Each is in a folder, or in a Git repository that is fetched once.
 
+use crate::disk::{use_now, Store};
 use crate::rust_crates::{cache, find_manifest};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -405,7 +406,9 @@ impl Lock {
                     }
                 });
                 let _ = std::fs::remove_dir_all(&part);
-                done.map_err(failed)?
+                let done = done.map_err(failed)?;
+                Store::shared().tidy();
+                done
             }
         };
 
@@ -415,6 +418,7 @@ impl Lock {
             self.used.push(locked);
         }
 
+        use_now(&place);
         Ok(place)
     }
 }

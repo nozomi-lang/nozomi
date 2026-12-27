@@ -403,6 +403,7 @@ pub fn std_docs(name: &str) -> Result<String, String> {
     let kept = dir.join(format!("{name}.json"));
 
     if let Ok(text) = std::fs::read_to_string(&kept) {
+        crate::disk::use_now(&dir);
         return Ok(text);
     }
 
@@ -460,6 +461,7 @@ pub fn std_docs(name: &str) -> Result<String, String> {
     let done = std::fs::write(&file, &text).and_then(|_| std::fs::rename(&file, &kept));
     done.map_err(|e| format!("cannot write `{}`: {e}", kept.display()))?;
     let _ = std::fs::remove_dir_all(&work);
+    crate::disk::Store::shared().tidy();
     Ok(text)
 }
 

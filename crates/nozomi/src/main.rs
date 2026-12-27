@@ -73,6 +73,7 @@ mod watch;
 use nozomi_compiler::ast::File;
 use nozomi_compiler::build::{check_to_run, BuildError, ToRun};
 use nozomi_compiler::check::Facts;
+use nozomi_compiler::disk::Work;
 use nozomi_compiler::link::Sources;
 use nozomi_compiler::lint::PEDANTIC;
 use nozomi_compiler::must_build::must_build;
@@ -593,9 +594,9 @@ fn ready(path: &str, source: &str, with_examples: bool) -> Result<Ready, ExitCod
 /// `run` for a program that the interpreter can't run, or not as fast as its
 /// `par for` asks for.
 fn run_built(path: &str, source: &str, args: &[String]) -> ExitCode {
-    let work = std::env::temp_dir().join(format!("nozomi-run-{}", std::process::id()));
+    let work = Work::new("run");
 
-    let code = match nozomi_compiler::build::build_to_run(path, source, &work) {
+    let code = match nozomi_compiler::build::build_to_run(path, source, &work.folder) {
         Ok(program) => match started_as(&project::program_name(path), &program).args(args).status() {
             Ok(status) => {
                 if status.code().is_none() {
@@ -612,7 +613,6 @@ fn run_built(path: &str, source: &str, args: &[String]) -> ExitCode {
         Err(e) => build_failed(e),
     };
 
-    let _ = std::fs::remove_dir_all(&work);
     code
 }
 
@@ -638,9 +638,8 @@ fn check_unsafe(args: &[String]) -> ExitCode {
         Err(failure) => return failure,
     };
 
-    let work = std::env::temp_dir().join(format!("nozomi-check-{}", std::process::id()));
-    let result = nozomi_compiler::miri::run(path, &source, rest, &work);
-    let _ = std::fs::remove_dir_all(&work);
+    let work = Work::new("check");
+    let result = nozomi_compiler::miri::run(path, &source, rest, &work.folder);
 
     match result {
         Ok(code) => ExitCode::from(code.clamp(0, 255) as u8),
@@ -678,9 +677,8 @@ fn crate_command(args: &[String]) -> ExitCode {
     };
 
     let out = Path::new(folder);
-    let work = std::env::temp_dir().join(format!("nozomi-crate-{}", std::process::id()));
-    let made = nozomi_compiler::export::to_crate(path, &source, out, &work);
-    let _ = std::fs::remove_dir_all(&work);
+    let work = Work::new("crate");
+    let made = nozomi_compiler::export::to_crate(path, &source, out, &work.folder);
 
     let mut made = match made {
         Ok(made) => made,
@@ -780,13 +778,12 @@ fn build_command(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
 
-        let work = std::env::temp_dir().join(format!("nozomi-build-{}", std::process::id()));
+        let work = Work::new("build");
         let result = if debug {
-            build_changes(path, &source, &work, &out)
+            build_changes(path, &source, &work.folder, &out)
         } else {
-            build_release(path, &source, &work, &out, &release)
+            build_release(path, &source, &work.folder, &out, &release)
         };
-        let _ = std::fs::remove_dir_all(&work);
         result.map(|mut built| {
             built.warnings.retain(|w| !PEDANTIC.contains(&w.code));
             report::warnings(&built.sources, &built.warnings);

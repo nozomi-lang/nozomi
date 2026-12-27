@@ -1,6 +1,7 @@
 //! Materializes embedded standard library `.nz`/`.nzi` files read-only in a
 //! versioned cache folder so editors can open them on go-to-definition.
 
+use nozomi_compiler::disk::{use_now, Store};
 use nozomi_compiler::link::embedded_std_files;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -41,17 +42,25 @@ impl StdCache {
             files.insert(rel, content);
         }
 
+        use_now(&root);
+        Store::shared().tidy();
         StdCache { root, files }
     }
 
     /// Map a compiler `Sources` path (`"std/core/vector.nz"`, or a workspace
     /// file path) to a real filesystem path an editor can open.
     pub fn resolve_path(&self, compiler_path: &str) -> PathBuf {
-        if compiler_path.starts_with("std/") && self.files.contains_key(compiler_path) {
-            self.root.join(compiler_path)
-        } else {
-            PathBuf::from(compiler_path)
+        let Some(content) = self.files.get(compiler_path).filter(|_| compiler_path.starts_with("std/")) else {
+            return PathBuf::from(compiler_path);
+        };
+        let file = self.root.join(compiler_path);
+
+        // An editor may be open for days, and others need space too.
+        if !file.exists() {
+            let _ = write_readonly(&file, content);
         }
+
+        file
     }
 
     /// Return the embedded `std/...` relative key if `path` points into our std cache.

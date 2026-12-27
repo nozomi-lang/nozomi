@@ -6,6 +6,7 @@ use crate::{ready, Ready};
 use nozomi_compiler::ast::{File, Test};
 use nozomi_compiler::build::{build_tests, BuildError};
 use nozomi_compiler::check::Facts;
+use nozomi_compiler::disk::Work;
 use nozomi_compiler::link::Sources;
 use nozomi_compiler::program::{files_with_tests, main_file, same_file};
 use nozomi_compiler::report::{drawn, stopped_at};
@@ -105,8 +106,8 @@ fn run_all(program: &Chosen, names: &[&str], in_miri: bool) -> Result<(usize, us
         eprintln!("{path}: {e}");
         ExitCode::FAILURE
     })?;
-    let work = std::env::temp_dir().join(format!("nozomi-test-{}", std::process::id()));
-    let prepared = prepare(path, &source, &work, in_miri);
+    let work = Work::new("test");
+    let prepared = prepare(path, &source, &work.folder, in_miri);
     let result = prepared.map(|(runner, tests, sources)| {
         let is_chosen = |test: &Test| {
             // An example can be in `order.nzi`.
@@ -117,10 +118,9 @@ fn run_all(program: &Chosen, names: &[&str], in_miri: bool) -> Result<(usize, us
             is_here && (names.is_empty() || names.iter().any(|name| test.name.contains(name)))
         };
         let tests: Vec<(usize, &Test)> = tests.iter().enumerate().filter(|(_, t)| is_chosen(t)).collect();
-        let failed = run_each(&runner, &tests, &sources, &work);
+        let failed = run_each(&runner, &tests, &sources, &work.folder);
         (tests.len() - failed, failed)
     });
-    let _ = std::fs::remove_dir_all(&work);
     result
 }
 

@@ -1,13 +1,13 @@
 //! The programs that `nozomi run` had to build, kept so that an unchanged one
 //! starts at once.
 
+use crate::disk::{use_now, Store};
 use crate::rust_crates::{cache, Libraries};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-/// How many programs stay, and on a Mac the lines of how many. Each takes about
-/// a megabyte.
+/// How many programs stay, and on a Mac the lines of how many. `disk` has the limit in bytes.
 const MOST: usize = 100;
 /// What is newer always stays: many programs may be built at the same time.
 const NEW: Duration = Duration::from_secs(60);
@@ -37,11 +37,7 @@ pub fn is_there(program: &Path) -> bool {
         needed.push(own.path());
     }
 
-    needed.iter().all(|path| {
-        let Ok(file) = std::fs::File::open(path) else { return false };
-        let _ = file.set_modified(SystemTime::now());
-        true
-    })
+    needed.iter().all(|path| use_now(path))
 }
 
 /// Keeps a new program at its place, and throws away those that nobody ran for
@@ -61,6 +57,7 @@ pub fn keep(built: PathBuf, place: PathBuf) -> PathBuf {
         let _ = std::fs::remove_file(old);
     }
 
+    Store::shared().tidy();
     place
 }
 
@@ -98,7 +95,9 @@ pub fn put(made: &Path, out: &Path) -> std::io::Result<()> {
 
     let files = std::fs::read_dir(made.parent().unwrap_or(made)).into_iter().flatten().flatten().map(|f| f.path());
     files.filter(|f| f.extension().is_some_and(|e| e == "o")).for_each(|f| _ = with_own_names(&f));
-    rename(made, out)
+    rename(made, out)?;
+    Store::shared().tidy();
+    Ok(())
 }
 
 pub fn rename(made: &Path, out: &Path) -> std::io::Result<()> {
