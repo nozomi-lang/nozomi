@@ -1,0 +1,16 @@
+mod Clone
+mod Lib
+
+use Crate.Lib.Copy
+
+struct Place deriving Copy, Clone, Eq
+  row: u32
+
+let twice<T: Copy> (x: T) = (x, x)
+
+let main () =
+  let place = Place { row: 2 }
+  let mut rows: Vector<u32> = Vector.new
+  rows.push (twice place).1.row
+  let first = Some rows[0] |> .ok_or "none"
+  print "#{Copy.copy "tea"} #{Lib.Option.pick true} #{Clone.count rows} #{first:?} #{Lib.Vector.last rows}"

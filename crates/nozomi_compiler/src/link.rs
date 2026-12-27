@@ -1274,7 +1274,13 @@ impl Linker {
                         format!("cannot read `{}`: {e}", path.display())
                     };
 
-                    self.error("missing-module", &span, message, None);
+                    let folder = self.modules[at].dir.join(&file);
+                    let help = (missing && folder.is_dir()).then(|| {
+                        let (folder, path) = (folder.display(), path.display());
+                        format!("make `{path}`, with a `mod` line for each file in `{folder}` that you want to use")
+                    });
+
+                    self.error("missing-module", &span, message, help);
                     continue;
                 }
             };
@@ -1616,7 +1622,15 @@ impl Linker {
         }
 
         let Some(mut t) = self.global(names[0], span) else {
-            self.suggest(names[0], span);
+            // A word of the language needs no `use`, also if a module has the same name.
+            // Only a trait has nothing after a dot: `Copy.twice` is from a module.
+            let is_own = is_built_in(names[0]);
+            let is_from_module = names.len() > 1 && crate::check::STD_TRAITS.contains(&names[0]);
+
+            if !is_own || is_from_module {
+                self.suggest(names[0], span);
+            }
+
             return None;
         };
         let mut used = 1;

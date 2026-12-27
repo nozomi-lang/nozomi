@@ -28,9 +28,18 @@ let total_with_a_chain (orders: &[Order]) =
 ## No garbage collector, and little ceremony
 
 Memory works as it does in Rust: every value has one owner, and is freed when
-its owner goes away. Types are inferred, also for most parameters, and there
-are no braces, semicolons or empty `()` after a call. When something is wrong,
-the compiler points at both ends of the problem. This is
+its owner goes away. There are no braces, semicolons or empty `()` after a call, and
+types are inferred, also for most parameters:
+
+```fsharp
+let note train = print "#{train.name} is here"
+```
+
+The compiler reads the whole program, so it knows the type of `train` from what the
+function does with it and from its callers. Writing `(train: &Train)` is allowed and
+changes nothing, and it is needed only where nothing else says the type.
+
+When something is wrong, the compiler points at both ends of the problem. This is
 [`errors.nz`](../examples/errors.nz) with a `.clone` left out:
 
 ```text
@@ -47,6 +56,45 @@ error[use-after-move]: `name` was moved, so it can't be used here
 19 -     match port name with
 19 +     match port name.clone with
 ```
+
+## Every file is a module
+
+`mod` names a file that belongs to the program, and `use` makes a name shorter. In a
+project of `nozomi new`, this is `src/copy.nz`:
+
+```fsharp
+let twice text = "#{text} #{text}"
+```
+
+And this is `src/main.nz`:
+
+```fsharp
+mod Copy
+
+let main () = print (Copy.twice "tea")
+```
+
+A module has its own modules in a folder with its name, and needs a `mod` line for each.
+To have `copy.nz` in `src/lib/`, add a file `src/lib.nz`:
+
+```text
+src/main.nz        mod Lib
+src/lib.nz         mod Copy
+src/lib/copy.nz    let twice text = …
+```
+
+Now it is `Lib.Copy.twice`. A path that starts with `Crate` begins at `main.nz`, in
+every file of the program:
+
+```fsharp
+mod Lib
+
+use Crate.Lib.Copy
+
+let main () = print (Copy.twice "tea")
+```
+
+After `use Crate.Lib.Copy.twice`, the name `twice` is enough.
 
 ## Errors are values you can see
 

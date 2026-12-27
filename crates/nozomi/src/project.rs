@@ -9,6 +9,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
 const MAIN: &str = "\
+// Another file is a module. For `src/prices.nz`, write `mod Prices` in this one, and
+// `Prices.total` for the `total` in it. `nozomi guide` says more.
+
 let greeting name = \"Hello, #{name}!\"
 
 #[test]

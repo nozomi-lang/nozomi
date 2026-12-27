@@ -735,6 +735,18 @@ let main () =
 8
 ```
 
+The modules of a module are in a folder with its name, and it has the `mod` lines for
+them:
+
+```text
+main.nz            mod Lib
+lib.nz             mod Copy
+lib/copy.nz        let twice text = …
+```
+
+That is `Lib.Copy.twice` in `main.nz`. `Crate` begins at the main file, so
+`use Crate.Lib.Copy` works in every file, and then `Copy.twice` does.
+
 One `use` line can take several names, or all of them:
 
 ```text

@@ -1,0 +1,1 @@
+let pick is_first = if is_first then "a" else "b"

@@ -1,0 +1,1 @@
+let count (rows: &Vector<u32>) = rows.clone.len

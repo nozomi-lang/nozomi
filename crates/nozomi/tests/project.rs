@@ -97,6 +97,23 @@ fn a_project_with_modules_and_arguments() {
 }
 
 #[test]
+fn a_module_in_a_folder() {
+    let here = folder("nested");
+    nozomi(&here, &["new", "texts"]);
+    let texts = here.join("texts");
+    let write = |file: &str, text: &str| fs::write(texts.join(file), text).unwrap();
+    fs::create_dir(texts.join("src/lib")).unwrap();
+    write("src/lib/copy.nz", "let twice text = \"#{text} #{text}\"\n");
+    write("src/main.nz", "mod Lib\n\nuse Crate.Lib.Copy\n\nlet main () = print (Copy.twice \"tea\")\n");
+    let (ran, said) = nozomi(&texts, &["run"]);
+    let help = "= help: make `src/lib.nz`, with a `mod` line for each file in `src/lib` that you want to use\n";
+    assert!(!ran && said.contains(help), "{said}");
+    write("src/lib.nz", "mod Copy\n");
+    assert_eq!(nozomi(&texts, &["run"]), ok("tea tea\n"));
+    let _ = fs::remove_dir_all(here);
+}
+
+#[test]
 fn init_overwrites_nothing() {
     let here = folder("init");
     let old = here.join("old");

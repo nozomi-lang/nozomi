@@ -1,0 +1,1 @@
+let last (rows: &Vector<u32>) = rows.last.unwrap
