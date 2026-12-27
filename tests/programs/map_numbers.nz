@@ -1,0 +1,37 @@
+/// Maps whose keys are numbers, against a Vector that has the count of every key.
+let check (keys: usize) (steps: usize) =
+  let mut rng = Random.Rng.seeded 11
+  let mut map: Map<usize, u32> = Map.new
+  let mut plain: Vector<u32> = Vector.filled keys 0
+  let mut wrong: u32 = 0
+
+  for _ in 0..steps
+    let key = rng.below keys
+
+    if rng.below 4 == 0 then
+      if (map.remove key).unwrap_or 0 != plain[key] then wrong += 1
+      plain[key] = 0
+    else
+      map[key] += 1
+      plain[key] += 1
+
+  for key in 0..keys
+    if (map.get key |> .unwrap_or 0) != plain[key] then wrong += 1
+    if map.contains_key key != (plain[key] > 0) then wrong += 1
+
+  let used = plain.filter (_ > 0) |> .len
+  print "#{keys} keys: #{map.len == used} #{wrong} wrong"
+
+let main () =
+  for keys in [1, 2, 4, 8, 9, 12, 100, 2000]
+    check keys 10000
+
+  let mut letters: Map<char, usize> = Map.new
+  for letter in "hello world, how do you do".chars
+    letters[letter] += 1
+  print "#{letters:?}"
+
+  let mut signed: Map<i8, Vector<usize>> = Map.new
+  for i in 0..20
+    signed[i8.truncate_from (i % 7) - 3].push i
+  print "#{signed:?}"

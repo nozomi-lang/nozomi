@@ -1,0 +1,10 @@
+1 keys: true 0 wrong
+2 keys: true 0 wrong
+4 keys: true 0 wrong
+8 keys: true 0 wrong
+9 keys: true 0 wrong
+12 keys: true 0 wrong
+100 keys: true 0 wrong
+2000 keys: true 0 wrong
+{'h': 2, 'e': 1, 'l': 3, 'o': 6, ' ': 5, 'w': 2, 'r': 1, 'd': 3, ',': 1, 'y': 1, 'u': 1}
+{-3: [0, 7, 14], -2: [1, 8, 15], -1: [2, 9, 16], 0: [3, 10, 17], 1: [4, 11, 18], 2: [5, 12, 19], 3: [6, 13]}

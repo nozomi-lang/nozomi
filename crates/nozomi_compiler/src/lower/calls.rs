@@ -1003,7 +1003,14 @@ impl<'a> Lowerer<'a> {
             _ => ex(Kind::Std("default", vec![]), v.clone(), span),
         };
 
-        deref(self.map_method("entry", vec![m, key, start], Ty::RefMut(bx(v.clone())), span))
+        // Only a Map wants to know whether its keys are numbers, and not a SortedMap.
+        let is_number = match m.ty.strip() {
+            Ty::Map(k, _) => Some(matches!(**k, Ty::Int(_) | Ty::Char)),
+            _ => None,
+        };
+        let is_number = is_number.map(|yes| ex(Kind::Bool(yes), Ty::Bool, span));
+        let args = [m, key, start].into_iter().chain(is_number).collect();
+        deref(self.map_method("entry", args, Ty::RefMut(bx(v.clone())), span))
     }
 
     /// `m[k].push x` changes the entry of `k`, and makes one first when there

@@ -11,14 +11,10 @@ struct Entry<K, V> deriving Clone
 struct Map<K, V> deriving Clone
   entries: Entries<Entry<K, V>>
 
-/// Has the tag of a slot whose key was removed, in a group without a free slot.
-/// A search must not stop there.
-const REMOVED: u64 = 0x80
-
 /// The most entries of a Map without a table.
 const FEW: usize = 8
 
-let tag_of (hash: u64) : u64 = (hash >> 57 |> .max 1) || 0x80
+let tag_of (hash: u64) : u64 = hash >> 57
 
 impl<K: Eq + Hash, V> Map<K, V>
   let new () = Self { entries: Entries.new }
@@ -48,6 +44,18 @@ impl<K: Eq + Hash, V> Map<K, V>
 
     None
 
+  /// The same for a number. It looks at every key, because the processor would often
+  /// guess wrong where to stop, and that takes longer.
+  let find_number_in_few &self (key: &K) : usize? =
+    let mut found = self.entries.end
+
+    // `end` is at most `FEW`, and the compiler makes a shorter loop if it knows that.
+    for place in 0..self.entries.end.min FEW
+      // SAFETY: there are no gaps.
+      if (unsafe self.entries.at place).key == key then found = place
+
+    if found == self.entries.end then None else Some found
+
   /// The slot of a key in the table. The caller checks that there is one.
   let find &self (key: &K) (hash: u64) : usize? =
     let table = &self.entries.table
@@ -71,7 +79,7 @@ impl<K: Eq + Hash, V> Map<K, V>
           return Some slot if (self.entries.at (table.place slot)).key == key
           same = Eight.without_first same
 
-        break if Eight.ascii tags != 0
+        break if Table.free_in tags != 0
         step = step +% 1
         group = (group +% step) && last
 
@@ -114,9 +122,11 @@ impl<K: Eq + Hash, V> Map<K, V>
     None
 
   /// The value under the key, which is `start` if the key is new.
-  let entry &mut self (key: &K) (start: V) : &mut V =
+  let entry &mut self (key: &K) (start: V) (is_number: bool) : &mut V =
     let hash = self.hash key
-    let place = match self.place_of key hash with
+    let few_numbers = is_number && !self.has_table
+    let found = if few_numbers then self.find_number_in_few key else self.place_of key hash
+    let place = match found with
       | Some place -> place
       | None -> self.add hash key.clone start
     self.value_at place
@@ -145,7 +155,7 @@ impl<K: Eq + Hash, V> Map<K, V>
       let mut group = usize.from hash && last
       let mut step = 0
 
-      while Eight.ascii (table.tags group) == 0
+      while Table.free_in (table.tags group) == 0
         step = step +% 1
         group = (group +% step) && last
 
@@ -162,8 +172,7 @@ impl<K: Eq + Hash, V> Map<K, V>
     // before the entry goes.
     unsafe
       let place = self.entries.table.place slot
-      let is_group_full = Eight.ascii (self.entries.table.tags (slot / 8)) == 0
-      self.entries.table.set_tag slot (if is_group_full then REMOVED else 0)
+      self.entries.table.empty slot
       Some (self.entries.take place).value
 
   /// Gives back most of the room that has no entries. If there are gaps, the table

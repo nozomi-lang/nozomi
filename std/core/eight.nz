@@ -4,14 +4,15 @@
 const ONES: u64 = 0x0101010101010101
 const UPPER_BITS: u64 = ONES * 0x80
 
-/// Which bytes are this one?
+/// Which bytes are this one? By mistake, the answer can also be true for the byte above
+/// one of them, if that differs only in its lowest bit.
 let equal (bytes: u64) (byte: u64) : u64 =
   let difference = bytes ^ (byte * ONES)
-  // Subtracting from 0x80 leaves the upper bit only for a 0.
-  (UPPER_BITS - (difference && !UPPER_BITS)) && !difference && UPPER_BITS
+  // Subtracting 1 sets the upper bit of a 0, and takes 1 more from the byte above it.
+  (difference -% ONES) && !difference && UPPER_BITS
 
-/// Which bytes are below 0x80?
-let ascii (bytes: u64) : u64 = !bytes && UPPER_BITS
+/// Which bytes are at least 0xc0?
+let from_0xc0 (bytes: u64) : u64 = bytes && (bytes *% 2) && UPPER_BITS
 
 /// Which bytes are a space or less, or at least 0x80? Those may be a space.
 let maybe_space (bytes: u64) : u64 = ((ONES * 0xa0 - (bytes && !UPPER_BITS)) || bytes) && UPPER_BITS

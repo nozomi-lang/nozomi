@@ -6,9 +6,9 @@ use Nozomi.Core.Eight
 ///
 /// All of it is one block, so that a Map without a table stays small:
 ///
-/// - the tags, with those of a group in one word. A tag is 0 for a free slot, and seven
-///   bits of the hash and the upper bit for a key. A search only looks at the keys with
-///   the same tag.
+/// - the tags, with those of a group in one word. A tag is seven bits of the hash, or
+///   `FREE`, or `REMOVED`. A search only looks at the keys with the same tag, and at
+///   some with another one, but never at a slot without a key.
 /// - the places, two in a word
 /// - how many gaps the entries have, and a bit for each entry, which is set for a gap
 struct Table
@@ -17,6 +17,12 @@ struct Table
   /// needs them.
   seed: u32
   last_group: u32
+
+/// The tag of a slot without a key.
+const FREE: u64 = 0xff
+/// The tag of a slot whose key was removed, in a group without a free slot. A search
+/// must not stop there.
+const REMOVED: u64 = 0x80
 
 /// How many entries there are for a group.
 const FILLED: usize = 6
@@ -33,12 +39,15 @@ impl Table
 
     for i in 0..size
       // SAFETY: there is room for `size` words.
-      unsafe words.write i 0
+      unsafe words.write i (if i < groups then u64.MAX else 0)
 
     Self { words, seed, last_group: u32.truncate_from (groups - 1) }
 
   let is_none &self = self.words.len == 0
   let last &self = usize.from self.last_group
+
+  /// Which slots with these tags are free?
+  let free_in (tags: u64) : u64 = Eight.from_0xc0 tags
 
   // Whoever calls these checks that there is a table with this group, slot or entry.
 
@@ -52,12 +61,16 @@ impl Table
   unsafe let fill &mut self (group: usize) (tag: u64) (place: u32) =
     unsafe
       let tags = self.tags group
-      let i = Eight.first (Eight.ascii tags)
+      let i = Eight.first (Self.free_in tags)
       self.words.write group (Eight.replace tags i tag)
       (self.place_at (group *% 8 +% i)).write place
 
-  unsafe let set_tag &mut self (slot: usize) (tag: u64) =
-    unsafe self.words.write (slot / 8) (Eight.replace (self.tags (slot / 8)) (slot % 8) tag)
+  /// The key of a slot is gone.
+  unsafe let empty &mut self (slot: usize) =
+    unsafe
+      let tags = self.tags (slot / 8)
+      let tag = if Self.free_in tags == 0 then REMOVED else FREE
+      self.words.write (slot / 8) (Eight.replace tags (slot % 8) tag)
 
   unsafe let gaps &self : u64 = unsafe *self.words.at (gaps_at (self.last + 1))
   unsafe let bits_of &self (entry: usize) : usize = gaps_at (self.last + 1) + 1 + entry / 64
