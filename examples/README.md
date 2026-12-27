@@ -1,5 +1,26 @@
 # Examples
 
+## Short ones
+
+Each shows one thing in at most 25 lines, and has the same in Rust next to it. A test runs all
+of them.
+
+| Program | What it shows |
+| --- | --- |
+| [`no_lifetimes.nz`](short/no_lifetimes.nz) | The compiler works out how long a borrow lives |
+| [`data_race.nz`](short/data_race.nz) | A loop that isn't safe on several cores doesn't compile |
+| [`missing_case.nz`](short/missing_case.nz) | A `match` that forgets a case doesn't compile |
+| [`every_core.nz`](short/every_core.nz) | One word, `par`, and a loop uses every core |
+| [`command.nz`](short/command.nz) | The parameters of `main` are the options of the command |
+| [`errors_as_values.nz`](short/errors_as_values.nz) | The type says what can go wrong, and `try` shows where |
+| [`overflow.nz`](short/overflow.nz) | A number that gets too large stops the program |
+| [`one_pass.nz`](short/one_pass.nz) | A chain makes no list in between |
+| [`must_escape.nz`](short/must_escape.nz) | 32 bytes at once, without `unsafe` |
+| [`tasks.nz`](short/tasks.nz) | When one task fails, the others stop |
+| [`rust_crate`](short/rust_crate) | `serde_json`, with the derive of `serde` |
+
+## Longer ones
+
 Each is a whole program, and its `.out` file has what it prints. Start one with
 `nozomi run examples/orders.nz`.
 

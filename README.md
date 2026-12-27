@@ -151,9 +151,9 @@ crate `hashbrown`, Rust is about level: 110 ms, next to 118 ms for Nozomi. Count
 every core, Nozomi is the slowest of three: 307 ms, next to 292 ms for Rust and 259 ms for Go.
 [Here are the programs and the numbers](comparisons#time-and-memory).
 
-`nozomi bench` races 50 programs against plain Rust, C++, Go and Python, each with only what
-it comes with. Nozomi is more than 5% faster than the best rival in 30 of them, and more than
-10% slower in 6. Its overflow checks stay on. [All results](benches/RESULTS.md) and
+`nozomi bench` races 61 programs against plain Rust, C++, Go and Python, each with only what
+it comes with. Nozomi is more than 5% faster than the best rival in 42 of them, and more than
+10% slower in 3. Its overflow checks stay on. [All results](benches/RESULTS.md) and
 [how we measure](benches/METHOD.md) are in the repository.
 
 ## Errors that show the way out
@@ -177,7 +177,8 @@ type fits there.
 
 ## Rust crates, without bindings
 
-Add a crate to `package.toml` and call it as if it were written in Nozomi:
+`nozomi add regex` writes a crate into `package.toml`, and you call it as if it were written
+in Nozomi:
 
 ```toml
 [rust]
@@ -202,6 +203,9 @@ let find_ids (text: &String) : Result<Vector<String>, Error> =
 attributes, such as `#[arg(short, long)]`. [The crates we test](docs/rust-crates.md#examples)
 each have a small program to copy from. Macros and async crates such as `tokio` don't work yet.
 
+`nozomi add --git <address>` adds a package written in Nozomi. To build exactly what is in
+`package.lock`, write `nozomi build --locked --offline`.
+
 Rust can call Nozomi too: `nozomi build --crate pricing.nz -o ../pricing` writes an
 [ordinary Rust crate](docs/rust-crates.md#calling-nozomi-from-rust) for your Cargo project.
 
@@ -225,8 +229,14 @@ in the [standard library](std).
 
 Take [the tour](docs/tour.md) for a first look, or read [the whole language](docs/language.md)
 on one page. [How the compiler works](ARCHITECTURE.md) follows a program from text to machine
-code. [`calculator.nz`](examples/calculator.nz) is a lexer, a parser and an interpreter in one
-file, and [five programs](comparisons) stand side by side with Rust, Go and Python.
+code.
+
+The [short examples](examples/short) show one thing each, with the same in Rust beside it, and
+[`calculator.nz`](examples/calculator.nz) is a lexer, a parser and an interpreter in one file.
+[`comparisons`](comparisons) has larger programs next to other languages: an
+[order book](comparisons/order_book) that handles 81 million messages in a second (92 million
+in Rust), a [ray tracer](comparisons/ray_tracer), and two public contests, the One Billion Row
+Challenge and `related_post_gen`.
 
 ## Install
 
