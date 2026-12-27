@@ -50,7 +50,6 @@ pub fn prove(program: &mut Program) {
         p.value(&mut f.body, &mut State::default());
         chains::prove(&mut f.body, &p.names);
         sums::find(&mut f.body, &p.names);
-        program.reassigned.extend(p.names.reassigned);
     }
 }
 
@@ -169,8 +168,6 @@ struct Names {
     lists: HashSet<String>,
     /// The places that a raw pointer leads to. No borrow says when it is used.
     addresses: HashSet<String>,
-    /// The borrows of a Vector that change to one of another Vector.
-    reassigned: HashSet<String>,
 }
 
 impl Names {
@@ -185,11 +182,6 @@ impl Names {
             if let Kind::Local(name) = &root.kind {
                 let names = if is_shared { &mut self.shared } else { &mut self.assigned };
                 names.insert(name.clone());
-
-                if matches!(&place.ty, Ty::Ref(t) if matches!(**t, Ty::Vector(_))) {
-                    self.reassigned.insert(name.clone());
-                }
-
                 return Some(name.clone());
             }
 

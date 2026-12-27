@@ -204,8 +204,6 @@ pub struct Program {
     /// The borrows in the type of each name that has any, by where it is
     /// written.
     pub borrows: HashMap<usize, crate::ast::Type>,
-    /// The variables that borrow a Vector and later another one.
-    pub reassigned: std::collections::HashSet<String>,
     /// Stored signatures that need an exclusive borrow when called.
     pub changing_stored: std::collections::HashSet<Ty>,
     /// The methods that a call has to borrow only some fields for.
