@@ -81,3 +81,33 @@ fn whole_numbers_have_the_right_digits() {
         assert_eq!(text, n.to_string());
     }
 }
+
+/// Is it known? Then it has to be right.
+fn is_read(digits: u64, decimals: usize) -> bool {
+    let expected: f64 = format!("{digits}e-{decimals}").parse().unwrap();
+    let found = nearest(digits, decimals);
+    assert!(found.is_none_or(|x| x.to_bits() == expected.to_bits()), "{digits}e-{decimals}: {found:?}");
+    found.is_some()
+}
+
+#[test]
+fn digits_are_read_as_rust_reads_them() {
+    let mut seed = 132;
+    let mut known = 0;
+
+    for _ in 0..500_000 {
+        let bits = random(&mut seed);
+        // As long as a `u64`, and as long as a decimal in a file.
+        known += usize::from(is_read(bits, 1 + bits as usize % 250));
+        known += usize::from(is_read(bits % 100_000_000_000_000_000, 1 + (bits >> 32) as usize % 20));
+        // Exactly in the middle of two numbers.
+        assert!(!is_read(1 << 53 | bits >> 11 | 1, 0));
+    }
+
+    // Leaving many to Rust would be right too, but slow. These here are whole: `250.0`.
+    assert!(known > 990_000, "{known}");
+
+    for digits in [0, 1, 5, 9007199254740993, 9007199254740995, 90071992547409930, 1 << 63, u64::MAX] {
+        (0..=260).for_each(|decimals| _ = is_read(digits, decimals));
+    }
+}

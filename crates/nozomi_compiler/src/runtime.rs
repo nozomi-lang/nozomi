@@ -5,6 +5,7 @@
 
 use super::{Items, String, Vector};
 use decimals::{digits_of, write_digits, Decimal};
+pub use decimals::nearest;
 use std::cell::Cell;
 use std::cmp::Ordering;
 use std::hash::{BuildHasher, Hash, RandomState};

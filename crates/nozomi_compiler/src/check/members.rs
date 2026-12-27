@@ -1032,6 +1032,7 @@ pub(super) fn builtin_static(tn: &str, name: &str) -> Option<&'static str> {
         ("Intrinsics", "replace") => "T -> T -> T",
         ("Intrinsics", "eight_bytes") => "Vector<u8> -> usize -> u64",
         ("Intrinsics", "trailing_zeros") => "u64 -> u32",
+        ("Intrinsics", "nearest") => "u64 -> usize -> f64?",
         (t, "from") if INTS.contains(&t) || FLOATS.contains(&t) || t == "char" => "A -> Self",
         (t, "truncate_from") if INTS.contains(&t) => "A -> Self",
         (t, "from_le_bytes" | "from_be_bytes") if INTS.contains(&t) => "Vector<u8> -> Self",

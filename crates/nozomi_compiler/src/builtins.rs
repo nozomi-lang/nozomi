@@ -879,7 +879,8 @@ pub fn associated<'a>(it: &mut Interp<'a>, ty: &str, name: &str, span: &Span) ->
         ("Ptr", "from_mut" | "from_ref") => format!("Ptr.{name}"),
         (
             "Intrinsics",
-            "alloc" | "free" | "resize" | "cast" | "fit" | "hash" | "debug_check" | "eight_bytes" | "trailing_zeros",
+            "alloc" | "free" | "resize" | "cast" | "fit" | "hash" | "debug_check" | "eight_bytes" | "trailing_zeros"
+            | "nearest",
         ) => {
             format!("Intrinsics.{name}")
         }
@@ -1127,6 +1128,8 @@ pub fn call<'a>(
         }
         // `Vec` and `MapData` see to their room themselves.
         "Intrinsics.fit" => Ok(Value::Unit),
+        // The library then reads the text of the number.
+        "Intrinsics.nearest" => Ok(Value::none()),
         "Intrinsics.debug_check" => match a(0)? {
             Value::Bool(true) => Ok(Value::Unit),
             _ => err(span, "an unsafe operation was used outside its rules"),

@@ -753,6 +753,10 @@ impl<'a> Lowerer<'a> {
                 let x = self.arg_as(&args[0].1, &Ty::Int("u64"));
                 std(Kind::Std("trailing_zeros", vec![x]))
             }
+            ("Intrinsics", "nearest") => {
+                let (digits, decimals) = (self.arg_as(&args[0].1, &Ty::Int("u64")), self.arg_as(&args[1].1, &usize_));
+                std(Kind::Std("nearest", vec![digits, decimals]))
+            }
             (_, "all") if let Ty::Lanes(of, _) = ty => {
                 let of = self.named(of, vec![]);
                 let x = self.arg_as(&args[0].1, &of);

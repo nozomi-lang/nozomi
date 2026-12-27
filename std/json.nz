@@ -93,6 +93,14 @@ impl Writer
       let text = "#{n}"
       self.json.push_str ((text.strip_suffix ".0").unwrap_or text)
 
+let power_of_10 (n: usize) =
+  let mut power = 1.0
+
+  for _ in 0..n
+    power *= 10.0
+
+  power
+
 /// The JSON and how far it was read.
 struct Reader
   text: &String
@@ -229,6 +237,7 @@ impl Reader
 
   /// A number with few digits is a whole number that a `f64` has exactly, divided
   /// by a power of ten that it has too. Then the result is the nearest `f64`.
+  /// With more digits, up to 19, `nearest` mostly knows it.
   let number &mut self =
     let start = self.at
     let is_negative = self.skip '-'
@@ -243,14 +252,10 @@ impl Reader
       decimals = self.at - first - whole - 1
       is_valid = is_valid && decimals > 0
 
-    let is_short = self.at - first <= 19 && digits <= EXACT
+    let is_short = self.at - first <= 19
     return self.long_number start is_valid if !is_valid || !is_short || self.is_in_number
-    let mut power = 1.0
-
-    for _ in 0..decimals
-      power *= 10.0
-
-    let n = f64.from digits / power
+    let known = if digits <= EXACT then Some (f64.from digits / power_of_10 decimals) else Intrinsics.nearest digits decimals
+    let Some n = known else return self.long_number start is_valid
     Ok (.Number (if is_negative then -n else n))
 
   /// Any other number, and what looks like one.

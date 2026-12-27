@@ -1,6 +1,6 @@
 // Writes numbers as text. For a decimal that is the shortest one that is the same number
 // when it is read again, digit by digit what Rust writes. Raffaello Giulietti's Schubfach
-// finds the digits.
+// finds the digits. And it reads most of them back, the way of Daniel Lemire.
 
 use std::mem::MaybeUninit;
 
@@ -212,6 +212,35 @@ fn power_of_10(k: i32) -> (u64, u64) {
 
     let top = top + u128::from(rest != 0 || low as u64 != 0);
     ((top >> 64) as u64, top as u64)
+}
+
+/// The number that is nearest to the digits with a point before the last `decimals` of them.
+/// `None` if this isn't exact enough to tell, or too close to the middle of two numbers.
+#[inline]
+pub fn nearest(digits: u64, decimals: usize) -> Option<f64> {
+    if digits == 0 || decimals > 250 {
+        return None;
+    }
+
+    // Both factors have their first bit set now, and are whole numbers times a power of two.
+    let k = -(decimals as i32);
+    let (high, low) = power_of_10(k);
+    let zeros = digits.leading_zeros();
+    let digits = u128::from(digits << zeros);
+    let product = digits * u128::from(high) + (digits * u128::from(low) >> 64);
+    let (top, rest) = ((product >> 64) as u64, product as u64);
+
+    // The power was rounded up, so the last bit of the product can be one too large. That only
+    // matters if all bits after `top` are 0.
+    if rest == 0 {
+        return None;
+    }
+
+    // 53 bits are the number, and the next one says whether to round it up.
+    let extra = 11 - top.leading_zeros();
+    let whole = (top >> extra) + (top >> (extra - 1) & 1);
+    let power = (k * 1_741_647 >> 19) + 1 + extra as i32 - zeros as i32;
+    Some(whole as f64 * f64::from_bits(((power + 1023) as u64) << 52))
 }
 
 /// The shortest digits, and the power of 10 of the last one, for `whole * 2^power`.

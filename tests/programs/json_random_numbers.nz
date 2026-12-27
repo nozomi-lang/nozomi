@@ -10,6 +10,13 @@ let main () =
     let written = check text read.unwrap
     if let Some problem = written then wrong.push problem.clone
 
+  // Decimals with as many digits as one can need.
+  for _ in 0..3000
+    let whole = random.next 1000
+    let text = "#{100 + whole}.#{random.digits 14}"
+    let read: Result<f64, String> = text.parse
+    if let Some problem = check text read.unwrap then wrong.push problem
+
   // The numbers next to each other where the short way ends.
   let first: u64 = 9007199254740985
 
