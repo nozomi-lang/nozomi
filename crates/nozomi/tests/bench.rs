@@ -189,7 +189,7 @@ fn a_long_program_is_checked_as_fast_as_a_short_one() {
     let read = |name: &str| std::fs::read_to_string(folder.join("benches/compile").join(name)).unwrap();
     let (part, shared) = (read("part.nz"), read("shared.nz"));
 
-    let seconds = |parts: usize| {
+    let program = |parts: usize| {
         let program = folder.join(format!("of{parts}"));
         std::fs::create_dir_all(&program).unwrap();
         std::fs::write(program.join("shared.nz"), &shared).unwrap();
@@ -204,18 +204,42 @@ fn a_long_program_is_checked_as_fast_as_a_short_one() {
 
         let main = format!("mod Shared\n{mods}\nlet main () =\n  let mut sum: u64 = 1\n{calls}  print sum\n");
         std::fs::write(program.join("main.nz"), main).unwrap();
-        // The fastest of a few, since the tests next to this one take time too.
-        let times = (0..3).map(|_| {
-            let start = std::time::Instant::now();
-            let mut command = Command::new(env!("CARGO_BIN_EXE_nozomi"));
-            let out = command.args(["check", "main.nz"]).current_dir(&program).output().unwrap();
-            assert!(out.status.success() && out.stdout.is_empty(), "{}", String::from_utf8_lossy(&out.stderr));
-            start.elapsed().as_secs_f64()
-        });
-        times.fold(f64::MAX, f64::min)
+        program
     };
-    let (short, long) = (seconds(40), seconds(320));
-    assert!(long < short * 16.0, "8 times as many lines took {:.1} times as long", long / short);
+    let programs = [program(40), program(320)];
+    let mut least = [f64::MAX; 2];
+
+    // Other programs can make one run slower, but never faster: so take the least of several, in
+    // turns. On a busy computer that needs more of them.
+    for turn in 0..8 {
+        for (least, program) in least.iter_mut().zip(&programs) {
+            *least = least.min(seconds_of_check(program));
+        }
+
+        if turn >= 2 && least[1] < least[0] * 12.0 {
+            break;
+        }
+    }
+
+    let times = least[1] / least[0];
+    assert!(times < 12.0, "8 times as many lines took {times:.1} times as long: {least:?} seconds");
+}
+
+/// How long processors worked on `nozomi check`, without the time that it waited for one.
+fn seconds_of_check(program: &Path) -> f64 {
+    let mut shell = Command::new("sh");
+    shell.args(["-c", "\"$0\" check main.nz && times", env!("CARGO_BIN_EXE_nozomi")]).current_dir(program);
+    let out = shell.output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    // A line for the shell and one for what it ran, as `0m1.250s 0m0.031s`.
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(out.status.success() && lines.len() == 2, "{text}{}", String::from_utf8_lossy(&out.stderr));
+    let line = lines[1];
+    let seconds = |time: &str| {
+        let (minutes, seconds) = time.trim_end_matches('s').split_once('m')?;
+        Some(minutes.parse::<f64>().ok()? * 60.0 + seconds.replace(',', ".").parse::<f64>().ok()?)
+    };
+    line.split_whitespace().map(|time| seconds(time).unwrap_or_else(|| panic!("no time: {line}"))).sum()
 }
 
 #[test]
