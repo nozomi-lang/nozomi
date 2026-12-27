@@ -16,7 +16,7 @@ let lcm a b =
 let lerp a b t =
   // A NaN can't be compared.
   let sum = a + b + t
-  return sum if !(sum.ieee_eq sum)
+  return sum if sum.is_nan
   // On both sides of 0, `b - a` could overflow.
   let is_apart = (a <= 0.0 && b >= 0.0) || (a >= 0.0 && b <= 0.0)
   return t * b + (1.0 - t) * a if is_apart

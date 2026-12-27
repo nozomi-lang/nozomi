@@ -273,6 +273,7 @@ impl<'a> Checker<'a> {
             // What the interpreter needs to know about numbers.
             match (name, &ret) {
                 ("abs" | "pow" | "sum", _) => self.int_ops.push((span.clone(), (*ret).clone())),
+                _ if key == "int" => self.int_ops.push((span.clone(), rt.clone())),
                 ("parse", t) => {
                     if let Ty::Con(_, parts) = &**t {
                         self.int_ops.push((span.clone(), parts[0].clone()));
@@ -804,7 +805,9 @@ const BUILT_IN: &str =
     fetch_add fetch_sub keys values contains_key abs pow sqrt floor ceil round ieee_eq total_cmp is_digit \
     is_alphabetic is_alphanumeric is_whitespace is_uppercase is_lowercase to_digit is_some is_none unwrap expect \
     unwrap_or unwrap_or_else is_ok is_err map_err new default from filled with_capacity from_utf8 cores scope \
-    read_line read_all null_mut null from_mut from_ref truncate_from try_from MAX MIN PI get_mut";
+    read_line read_all null_mut null from_mut from_ref truncate_from try_from MAX MIN PI get_mut sin cos tan asin \
+    acos atan atan2 exp ln log2 log10 is_nan is_infinite is_finite count_ones leading_zeros trailing_zeros \
+    rotate_left rotate_right to_le_bytes to_be_bytes from_le_bytes from_be_bytes";
 
 /// The names and signatures of what a built-in type has: its methods, or what
 /// comes after its own name.
@@ -903,9 +906,14 @@ pub(super) fn builtin_method(key: &str, name: &str) -> Option<&'static str> {
         ("int", "abs") => "N -> N",
         ("int", "pow") => "N -> u32 -> N",
         ("int", "min" | "max") => "N -> N -> N",
+        ("int", "count_ones" | "leading_zeros" | "trailing_zeros") => "N -> u32",
+        ("int", "rotate_left" | "rotate_right") => "N -> u32 -> N",
+        ("int", "to_le_bytes" | "to_be_bytes") => "N -> Vector<u8>",
         ("float", "sqrt" | "abs" | "floor" | "ceil" | "round") => "N -> N",
+        ("float", "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "exp" | "ln" | "log2" | "log10") => "N -> N",
+        ("float", "is_nan" | "is_infinite" | "is_finite") => "N -> bool",
         ("float", "ieee_eq") => "N -> N -> bool",
-        ("float", "min" | "max") => "N -> N -> N",
+        ("float", "min" | "max" | "pow" | "atan2") => "N -> N -> N",
         ("float", "total_cmp") => "N -> N -> i32",
         (
             "char",
@@ -1016,6 +1024,7 @@ pub(super) fn builtin_static(tn: &str, name: &str) -> Option<&'static str> {
         ("Intrinsics", "trailing_zeros") => "u64 -> u32",
         (t, "from") if INTS.contains(&t) || FLOATS.contains(&t) || t == "char" => "A -> Self",
         (t, "truncate_from") if INTS.contains(&t) => "A -> Self",
+        (t, "from_le_bytes" | "from_be_bytes") if INTS.contains(&t) => "Vector<u8> -> Self",
         (t, "try_from") if INTS.contains(&t) || t == "char" => "A -> Result<Self, String>",
         (t, "default") if INTS.contains(&t) || FLOATS.contains(&t) => "Self",
         (t, "MAX" | "MIN") if INTS.contains(&t) => "Self",

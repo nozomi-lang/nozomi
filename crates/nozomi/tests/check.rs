@@ -367,6 +367,40 @@ let main () = print (wait (-1.0)).as_millis
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// A method of the library that stops says the same in `run` and in a built program.
+#[test]
+fn a_method_that_stops_says_why() {
+    let cases = [
+        ("print (u32.from_be_bytes bytes)", "`u32.from_be_bytes` needs 4 bytes, found 3"),
+        ("print (u8.from_le_bytes bytes[1..])", "`u8.from_le_bytes` needs 1 byte, found 2"),
+    ];
+    let arms: String = cases.iter().enumerate().map(|(i, (call, _))| format!("    | {i} -> {call}\n")).collect();
+    let source = format!(
+        "let main (which: u32) =\n  let bytes: Vector<u8> = [1, 2, 3]\n  match which with\n{arms}    | _ -> ()\n"
+    );
+    let folder = std::env::temp_dir().join(format!("nozomi-stops-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("stops.nz"), source).unwrap();
+    let errors = |program: &str, args: &[&str]| {
+        let out = Command::new(program).args(args).current_dir(&folder).output().unwrap();
+        let errors = String::from_utf8_lossy(&out.stderr);
+        errors.lines().take(2).map(str::trim).collect::<Vec<_>>().join("\n")
+    };
+    let nozomi = env!("CARGO_BIN_EXE_nozomi");
+    assert_eq!(errors(nozomi, &["build", "stops.nz", "-o", "stops"]), "");
+    let built = folder.join("stops");
+
+    for (which, (call, why)) in cases.iter().enumerate() {
+        let place = format!("--> stops.nz:{}:{}", which + 4, if call.starts_with("print (") { 18 } else { 12 });
+        let expected = format!("error: {why}\n{place}");
+        let which = which.to_string();
+        assert_eq!(errors(nozomi, &["run", "stops.nz", &which]), expected);
+        assert_eq!(errors(built.to_str().unwrap(), &[&which]), expected);
+    }
+
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// `run` and a built program stop at the same index, after the same calls.
 #[test]
 fn an_index_out_of_bounds_stops_at_once() {

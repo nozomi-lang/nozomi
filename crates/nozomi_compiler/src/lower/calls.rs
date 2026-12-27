@@ -795,6 +795,11 @@ impl<'a> Lowerer<'a> {
                 let x = self.displayed(x);
                 std(Kind::Format(vec![Part::Hole(x, None)]))
             }
+            (_, "from_le_bytes" | "from_be_bytes") if int => {
+                let bytes = self.arg(&args[0].1, None);
+                let from = if name == "from_le_bytes" { "int.from_le_bytes" } else { "int.from_be_bytes" };
+                std(Kind::Std(from, vec![self.borrow(bytes)]))
+            }
             (_, "from" | "try_from" | "truncate_from") if int || float || tn == "char" => {
                 let x = self.arg(&args[0].1, None);
                 let t = x.ty.strip().clone();

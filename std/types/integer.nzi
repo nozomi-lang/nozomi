@@ -19,6 +19,12 @@ impl Integer
   /// part before the point, which must fit.
   val truncate_from<A> : A -> Self
 
+  /// The number in these bytes, the lowest one first. It needs as many as the type has.
+  val from_le_bytes : &Vector<u8> -> Self
+  /// The number in these bytes, the highest one first, as networks send it. It needs as
+  /// many as the type has: `u16.from_be_bytes bytes[0..2]`.
+  val from_be_bytes : &Vector<u8> -> Self
+
   /// The number without its sign.
   val abs : self -> Self
   /// The number times itself so many times: `x.pow 2`.
@@ -27,3 +33,18 @@ impl Integer
   val min : self -> Self -> Self
   /// The larger one of two.
   val max : self -> Self -> Self
+
+  /// How many bits are set.
+  val count_ones : self -> u32
+  /// How many bits are 0 before the highest one that is set.
+  val leading_zeros : self -> u32
+  /// How many bits are 0 after the lowest one that is set.
+  val trailing_zeros : self -> u32
+  /// Moves all bits up by so many places. Those that fall out come in at the other end.
+  val rotate_left : self -> u32 -> Self
+  /// Moves all bits down by so many places. Those that fall out come in at the other end.
+  val rotate_right : self -> u32 -> Self
+  /// Its bytes, the lowest one first.
+  val to_le_bytes : self -> Vector<u8>
+  /// Its bytes, the highest one first, as networks send it.
+  val to_be_bytes : self -> Vector<u8>

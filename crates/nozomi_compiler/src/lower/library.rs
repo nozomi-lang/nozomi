@@ -241,11 +241,33 @@ impl<'a> Lowerer<'a> {
                     (Ty::Int(_), "pow") => "int.pow",
                     (Ty::Int(_), "min") => "int.min",
                     (Ty::Int(_), "max") => "int.max",
+                    (Ty::Int(_), "count_ones") => "int.count_ones",
+                    (Ty::Int(_), "leading_zeros") => "int.leading_zeros",
+                    (Ty::Int(_), "trailing_zeros") => "int.trailing_zeros",
+                    (Ty::Int(_), "rotate_left") => "int.rotate_left",
+                    (Ty::Int(_), "rotate_right") => "int.rotate_right",
+                    (Ty::Int(_), "to_le_bytes") => "int.to_le_bytes",
+                    (Ty::Int(_), "to_be_bytes") => "int.to_be_bytes",
                     (Ty::Float(_), "sqrt") => "float.sqrt",
                     (Ty::Float(_), "abs") => "float.abs",
                     (Ty::Float(_), "floor") => "float.floor",
                     (Ty::Float(_), "ceil") => "float.ceil",
                     (Ty::Float(_), "round") => "float.round",
+                    (Ty::Float(_), "sin") => "float.sin",
+                    (Ty::Float(_), "cos") => "float.cos",
+                    (Ty::Float(_), "tan") => "float.tan",
+                    (Ty::Float(_), "asin") => "float.asin",
+                    (Ty::Float(_), "acos") => "float.acos",
+                    (Ty::Float(_), "atan") => "float.atan",
+                    (Ty::Float(_), "atan2") => "float.atan2",
+                    (Ty::Float(_), "exp") => "float.exp",
+                    (Ty::Float(_), "ln") => "float.ln",
+                    (Ty::Float(_), "log2") => "float.log2",
+                    (Ty::Float(_), "log10") => "float.log10",
+                    (Ty::Float(_), "pow") => "float.pow",
+                    (Ty::Float(_), "is_nan") => "float.is_nan",
+                    (Ty::Float(_), "is_infinite") => "float.is_infinite",
+                    (Ty::Float(_), "is_finite") => "float.is_finite",
                     (Ty::Float(_), "ieee_eq") => "float.ieee_eq",
                     (Ty::Float(_), "min") => "float.min",
                     (Ty::Float(_), "max") => "float.max",
@@ -263,7 +285,11 @@ impl<'a> Lowerer<'a> {
                 };
 
                 let mut xs = vec![self.own_as(recv, &base)];
-                let t = if n == "int.pow" { Ty::Int("u32") } else { base.clone() };
+                let t = if matches!(n, "int.pow" | "int.rotate_left" | "int.rotate_right") {
+                    Ty::Int("u32")
+                } else {
+                    base.clone()
+                };
 
                 for (_, x) in &args {
                     xs.push(self.arg_as(x, &t));

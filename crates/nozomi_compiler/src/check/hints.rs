@@ -49,6 +49,8 @@ fn known_as(name: &str) -> &'static [&'static str] {
         "peek" => &["first", "last"],
         "sort_unstable" => &["sort"],
         "sort_by_key" => &["sort_by"],
+        "powf" | "powi" => &["pow"],
+        "popcount" | "bit_count" => &["count_ones"],
         _ => &[],
     }
 }
@@ -113,7 +115,10 @@ fn instead(kind: &str, name: &str) -> Option<String> {
         ("Option", "if_present") => "write `if let Some v = x then …`",
         ("int", "is_even" | "even") => "write `x % 2 == 0`",
         ("int", "is_odd" | "odd") => "write `x % 2 != 0`",
-        ("int", "sqrt") => "write `f64.from x |> .sqrt`",
+        ("int", "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "exp" | "ln" | "log2" | "log10" | "sqrt") => {
+            return Some(format!("write `f64.from x |> .{name}`"));
+        }
+        ("float", "log") => "`.ln` is the natural logarithm, and there are `.log2` and `.log10`",
         ("int" | "float", "clamp") => "write `x.max low |> .min high`",
         ("int", "times") => "write `for _ in 0..x`",
         ("int", "to_f" | "to_float") => "write `f64.from x`",

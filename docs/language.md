@@ -930,8 +930,8 @@ value is marked with `!`, which isn't part of its name.
 | `List<T>` | Needs `use Nozomi.List`. A linked list: `from xs`, `len`, `is_empty`, `first`, `last`, `push_front x`!, `push_back x`!, `pop_front`!, `pop_back`!, `append list`!, and `cursor`! to change it in the middle (`nozomi guide List`). Prefer a Vector |
 | `Option<T>` | `is_some`, `is_none`, `unwrap`, `unwrap_or x`, `unwrap_or_else f`, `expect why`, `map f`, `and_then f`, `or other`, `ok_or error`, `take`! (leaves `None`) |
 | `Result<T, E>` | `is_ok`, `is_err`, `unwrap`, `unwrap_or x`, `unwrap_or_else f` (`f` gets the error), `expect why`, `map f`, `and_then f`, `map_err f`, `or other`, `ok` (an Option) |
-| Whole numbers | `abs`, `pow n`, `min n`, `max n`, `u32.from x` (always fits), `u8.try_from x` (a Result), `u8.truncate_from x`, `u32.MAX`, `+%` wraps around |
-| Floats | `sqrt`, `abs`, `floor`, `ceil`, `round`, `min x`, `max x`, `total_cmp x`, `f64.from n`, `f64.PI`. They have no `Ord`: `xs.sort_with f64.total_cmp` |
+| Whole numbers | `abs`, `pow n`, `min n`, `max n`, `u32.from x` (always fits), `u8.try_from x` (a Result), `u8.truncate_from x`, `u32.MAX`, `+%` wraps around. For bits `count_ones`, `leading_zeros`, `trailing_zeros`, `rotate_left n`, `rotate_right n`. For bytes `to_le_bytes` and `to_be_bytes` (a `Vector<u8>`), and `u16.from_be_bytes bytes[0..2]` and `from_le_bytes`, which need as many as the type has |
+| Floats | `sqrt`, `abs`, `floor`, `ceil`, `round`, `min x`, `max x`, `pow x`, `exp`, `ln`, `log2`, `log10`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `y.atan2 x`, `is_nan`, `is_infinite`, `is_finite`, `total_cmp x`, `f64.from n`, `f64.PI`. They have no `Ord`: `xs.sort_with f64.total_cmp` |
 | `char` | `is_digit`, `is_alphabetic`, `is_alphanumeric`, `is_whitespace`, `is_uppercase`, `is_lowercase`, `to_digit`, `lower`, `upper` |
 | `Verify` | Needs `use Nozomi.Verify`. `Verify.check` tries every state of a model, and gives `Proved` with its `states`, or a `Problem`: [Every State of a Model](#every-state-of-a-model) |
 | `Time` | `secs n` and `millis n` make a Duration (`as_secs`, `as_millis`), `Time.now` an Instant (`elapsed`), `await Time.sleep d` |

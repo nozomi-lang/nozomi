@@ -20,10 +20,42 @@ impl Float
   val ceil : self -> Self
   /// The nearest whole number. A half goes away from zero.
   val round : self -> Self
+  /// The number to the power of another one: `2.0.pow 0.5`.
+  val pow : self -> Self -> Self
+  /// e to the power of the number. `1.0.exp` is e itself.
+  val exp : self -> Self
+  /// The natural logarithm, which undoes `exp`. NaN for a number below zero.
+  val ln : self -> Self
+  /// The logarithm to the base 2.
+  val log2 : self -> Self
+  /// The logarithm to the base 10.
+  val log10 : self -> Self
+
+  /// The sine of an angle in radians: a full turn is `2.0 * f64.PI`.
+  val sin : self -> Self
+  /// The cosine of an angle in radians.
+  val cos : self -> Self
+  /// The tangent of an angle in radians.
+  val tan : self -> Self
+  /// The angle with this sine, from `-PI / 2` to `PI / 2`. NaN if there is none.
+  val asin : self -> Self
+  /// The angle with this cosine, from 0 to `PI`. NaN if there is none.
+  val acos : self -> Self
+  /// The angle with this tangent, from `-PI / 2` to `PI / 2`.
+  val atan : self -> Self
+  /// The angle of the point `x`, `y`, seen from 0: `y.atan2 x`, from `-PI` to `PI`.
+  val atan2 : self -> Self -> Self
+
   /// The smaller one of two. If one is NaN, the other one.
   val min : self -> Self -> Self
   /// The larger one of two. If one is NaN, the other one.
   val max : self -> Self -> Self
+  /// Is it no number, as `0.0 / 0.0` is?
+  val is_nan : self -> bool
+  /// Is it above or below all numbers, as `1.0 / 0.0` is?
+  val is_infinite : self -> bool
+  /// Is it a number, and not NaN or infinite?
+  val is_finite : self -> bool
   /// Are both the same number? NaN isn't, not even as itself.
   val ieee_eq : self -> Self -> bool
   /// An order in which NaN has a place too, for `sort_with`: below zero if `self` comes

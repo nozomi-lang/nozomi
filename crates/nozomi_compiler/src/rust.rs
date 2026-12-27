@@ -2692,7 +2692,9 @@ impl{args} nz::Show for {name}{args} {{
                     ("alloc" | "ptr.null" | "ptr.null_mut", Ty::Ptr(t, _)) => format!("::<{}>", self.ty(t)),
                     ("lanes.all" | "lanes.load", Ty::Lanes(of, n)) => format!("::<{of}, {n}>"),
                     ("lanes.from", Ty::Lanes(of, _)) => format!("::<{of}, _, _>"),
-                    ("int.from" | "int.truncate_from", t) => format!("::<{}>", self.ty(t)),
+                    ("int.from" | "int.truncate_from" | "int.from_le_bytes" | "int.from_be_bytes", t) => {
+                        format!("::<{}>", self.ty(t))
+                    }
                     ("int.try_from", Ty::Result(t, _)) => format!("::<{}>", self.ty(t)),
                     _ => String::new(),
                 };
@@ -2729,6 +2731,8 @@ impl{args} nz::Show for {name}{args} {{
                         | "int.pow"
                         | "int.from"
                         | "int.truncate_from"
+                        | "int.from_le_bytes"
+                        | "int.from_be_bytes"
                         | "char.from"
                         | "option.unwrap"
                         | "atomic.fetch_add"

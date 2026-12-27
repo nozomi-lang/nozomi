@@ -69,6 +69,11 @@ pub trait Int: Num + Ord {
     fn shr(self, o: Self, at: &str) -> Self;
     fn abs(self, at: &str) -> Self;
     fn pow(self, e: u32, at: &str) -> Self;
+    fn ones(self) -> u32;
+    fn zeros(self) -> [u32; 2];
+    fn turn(self, left: u32) -> Self;
+    fn bytes(self, is_little: bool) -> Vector<u8>;
+    fn of_bytes(bytes: &[u8], is_little: bool) -> Option<Self>;
     fn narrow(n: i128) -> Option<Self>;
     fn narrow_unsigned(n: u128) -> Option<Self>;
     /// The low bits of `n`.
@@ -153,6 +158,17 @@ macro_rules! ints { ($($t:ident)*) => { $(
         fn abs(self, at: &str) -> Self { if self < Self::zero() { Num::neg(self, at) } else { self } }
         fn pow(self, e: u32, at: &str) -> Self {
             match self.checked_pow(e) { Some(x) => x, None => trap("integer overflow in `pow`", at) }
+        }
+        #[inline(always)] fn ones(self) -> u32 { self.count_ones() }
+        /// Before the first bit that is set, and after the last one.
+        #[inline(always)] fn zeros(self) -> [u32; 2] { [self.leading_zeros(), self.trailing_zeros()] }
+        #[inline(always)] fn turn(self, left: u32) -> Self { self.rotate_left(left) }
+        fn bytes(self, is_little: bool) -> Vector<u8> {
+            (if is_little { self.to_le_bytes() } else { self.to_be_bytes() }).into_iter().collect()
+        }
+        #[inline(always)] fn of_bytes(bytes: &[u8], is_little: bool) -> Option<Self> {
+            let bytes = bytes.try_into().ok()?;
+            Some(if is_little { Self::from_le_bytes(bytes) } else { Self::from_be_bytes(bytes) })
         }
         fn narrow(n: i128) -> Option<Self> { n.try_into().ok() }
         fn narrow_unsigned(n: u128) -> Option<Self> { n.try_into().ok() }
@@ -302,6 +318,31 @@ pub fn char_try_from(x: impl Number) -> Result<char, String> {
 }
 pub fn int_abs<T: Int>(x: T, at: &str) -> T { x.abs(at) }
 pub fn int_pow<T: Int>(x: T, e: u32, at: &str) -> T { x.pow(e, at) }
+pub fn int_count_ones<T: Int>(x: T) -> u32 { x.ones() }
+pub fn int_leading_zeros<T: Int>(x: T) -> u32 { x.zeros()[0] }
+pub fn int_trailing_zeros<T: Int>(x: T) -> u32 { x.zeros()[1] }
+pub fn int_rotate_left<T: Int>(x: T, n: u32) -> T { x.turn(n) }
+/// Every number of bits is a power of 2, so a turn to the left by `-n` is one to the right.
+pub fn int_rotate_right<T: Int>(x: T, n: u32) -> T { x.turn(n.wrapping_neg()) }
+pub fn int_to_le_bytes<T: Int>(x: T) -> Vector<u8> { x.bytes(true) }
+pub fn int_to_be_bytes<T: Int>(x: T) -> Vector<u8> { x.bytes(false) }
+#[inline(always)]
+pub fn int_from_le_bytes<T: Int>(bytes: &Vector<u8>, at: &str) -> T { of_bytes(bytes, "le", at) }
+#[inline(always)]
+pub fn int_from_be_bytes<T: Int>(bytes: &Vector<u8>, at: &str) -> T { of_bytes(bytes, "be", at) }
+#[inline(always)]
+fn of_bytes<T: Int>(bytes: &[u8], order: &str, at: &str) -> T {
+    match T::of_bytes(bytes, order == "le") {
+        Some(x) => x,
+        None => wrong_size(T::NAME, size_of::<T>(), order, bytes.len(), at),
+    }
+}
+stops! {
+    fn wrong_size(name: &str, size: usize, order: &str, found: usize, at: &str) {
+        let s = if size == 1 { "" } else { "s" };
+        trap(&format!("`{name}.from_{order}_bytes` needs {size} byte{s}, found {found}"), at)
+    }
+}
 pub fn int_min<T: Ord>(a: T, b: T) -> T { a.min(b) }
 pub fn int_max<T: Ord>(a: T, b: T) -> T { a.max(b) }
 macro_rules! float_fns { ($($name:ident $f:ident)*) => { $(pub fn $name<T: Float>(x: T) -> T { T::of(x.f64().$f()) })* } }
@@ -309,6 +350,18 @@ pub trait Float: Copy { fn f64(self) -> f64; fn of(x: f64) -> Self; }
 impl Float for f64 { fn f64(self) -> f64 { self } fn of(x: f64) -> f64 { x } }
 impl Float for f32 { fn f64(self) -> f64 { self as f64 } fn of(x: f64) -> f32 { x as f32 } }
 float_fns!(float_sqrt sqrt float_abs abs float_floor floor float_ceil ceil float_round round);
+float_fns!(float_sin sin float_cos cos float_tan tan float_asin asin float_acos acos float_atan atan);
+float_fns!(float_exp exp float_ln ln float_log2 log2 float_log10 log10);
+pub fn float_atan2<T: Float>(a: T, b: T) -> T { T::of(a.f64().atan2(b.f64())) }
+/// LLVM would make `x * x` of `x.pow 2.0`, which can have another last digit than what
+/// `nozomi run` gives.
+pub fn float_pow<T: Float>(a: T, b: T) -> T {
+    use std::hint::black_box;
+    T::of(black_box(a.f64()).powf(black_box(b.f64())))
+}
+pub fn float_is_nan<T: Float>(x: T) -> bool { x.f64().is_nan() }
+pub fn float_is_infinite<T: Float>(x: T) -> bool { x.f64().is_infinite() }
+pub fn float_is_finite<T: Float>(x: T) -> bool { x.f64().is_finite() }
 pub fn float_min<T: Float>(a: T, b: T) -> T { T::of(a.f64().min(b.f64())) }
 pub fn float_max<T: Float>(a: T, b: T) -> T { T::of(a.f64().max(b.f64())) }
 pub fn float_ieee_eq<T: Float>(a: T, b: T) -> bool { a.f64() == b.f64() }

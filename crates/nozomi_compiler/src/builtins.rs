@@ -584,6 +584,24 @@ const ZERO_ARG: &[&str] = &[
     "map.clone",
     "map.share",
     "int.abs",
+    "int.count_ones",
+    "int.leading_zeros",
+    "int.trailing_zeros",
+    "int.to_le_bytes",
+    "int.to_be_bytes",
+    "float.sin",
+    "float.cos",
+    "float.tan",
+    "float.asin",
+    "float.acos",
+    "float.atan",
+    "float.exp",
+    "float.ln",
+    "float.log2",
+    "float.log10",
+    "float.is_nan",
+    "float.is_infinite",
+    "float.is_finite",
     "float.sqrt",
     "float.abs",
     "float.floor",
@@ -752,6 +770,10 @@ const WITH_ARGS: &[&str] = &[
     "int.pow",
     "int.min",
     "int.max",
+    "int.rotate_left",
+    "int.rotate_right",
+    "float.atan2",
+    "float.pow",
     "float.ieee_eq",
     "float.min",
     "float.max",
@@ -829,7 +851,7 @@ pub fn associated<'a>(it: &mut Interp<'a>, ty: &str, name: &str, span: &Span) ->
         (t, "from" | "try_from") if INTS.contains(&t) || matches!(t, "f32" | "f64" | "char") => {
             format!("{t}.{name}")
         }
-        (t, "truncate_from") if INTS.contains(&t) => format!("{t}.{name}"),
+        (t, "truncate_from" | "from_le_bytes" | "from_be_bytes") if INTS.contains(&t) => format!("{t}.{name}"),
         _ => return Ok(None),
     };
 
@@ -841,6 +863,10 @@ fn arg<'a>(args: &[(Option<String>, Value<'a>)], i: usize, name: &str, span: &Sp
         Some((_, v)) => Ok(v.read()),
         None => err(span, format!("`{name}` needs more arguments")),
     }
+}
+
+fn bytes_of<'a>(v: &Value<'a>, span: &Span) -> R<'a, Vec<u8>> {
+    items_of(v, span)?.iter().map(|b| as_int(b, span).map(|b| b as u8)).collect()
 }
 
 fn as_str<'a>(v: &Value<'a>, span: &Span) -> R<'a, String> {
@@ -1033,8 +1059,7 @@ pub fn call<'a>(
             Ok(Value::list((0..n.max(0)).map(|_| x.deep_clone()).collect()))
         }
         "String.from_utf8" => {
-            let bytes =
-                items_of(&a(0)?, span)?.iter().map(|b| as_int(b, span).map(|b| b as u8)).collect::<Result<_, _>>()?;
+            let bytes = bytes_of(&a(0)?, span)?;
             Ok(Value::option(String::from_utf8(bytes).ok().map(Value::str)))
         }
         "Atomic.new" => Ok(Value::Atomic(Rc::new(RefCell::new(a(0)?)))),
@@ -1432,10 +1457,50 @@ pub fn call<'a>(
             };
             of.map(Value::whole).ok_or(()).or_else(|_| err(span, what()))
         }
+        "int.count_ones" | "int.leading_zeros" | "int.trailing_zeros" | "int.rotate_left" | "int.rotate_right"
+        | "int.to_le_bytes" | "int.to_be_bytes" => {
+            let n = as_whole(&r, span)?;
+            let ty = it.int_ops.get(span).map_or_else(|| some_int_type(&[n]), |t| t.name);
+            let times = || a(0).and_then(|n| as_int(&n, span)).map(|n| n as u32);
+            let count = |n: u32| Ok(Value::Int(n.into()));
+            let list = |bytes: &[u8]| Ok(Value::list(bytes.iter().map(|b| Value::Int((*b).into())).collect()));
+
+            by_int_type!(ty, T => {
+                let x = n.bits() as T;
+
+                match name {
+                    "int.count_ones" => count(x.count_ones()),
+                    "int.leading_zeros" => count(x.leading_zeros()),
+                    "int.trailing_zeros" => count(x.trailing_zeros()),
+                    "int.rotate_left" => Ok(Value::whole(Whole::from(x.rotate_left(times()?)))),
+                    "int.rotate_right" => Ok(Value::whole(Whole::from(x.rotate_right(times()?)))),
+                    "int.to_le_bytes" => list(&x.to_le_bytes()),
+                    _ => list(&x.to_be_bytes()),
+                }
+            })
+        }
+        n if n.ends_with(".from_le_bytes") || n.ends_with(".from_be_bytes") => {
+            let ty = n.split('.').next().unwrap();
+            let bytes = bytes_of(&a(0)?, span)?;
+            let is_little = n.ends_with(".from_le_bytes");
+
+            let (whole, size) = by_int_type!(ty, T => {
+                let given = bytes.as_slice().try_into().ok();
+                let whole = given.map(|b| Whole::from(if is_little { T::from_le_bytes(b) } else { T::from_be_bytes(b) }));
+                (whole, size_of::<T>())
+            });
+
+            whole.map(Value::whole).ok_or(()).or_else(|_| {
+                let s = if size == 1 { "" } else { "s" };
+                err(span, format!("`{n}` needs {size} byte{s}, found {}", bytes.len()))
+            })
+        }
         "int.min" => Ok(Value::whole(as_whole(&r, span)?.min(as_whole(&a(0)?, span)?))),
         "int.max" => Ok(Value::whole(as_whole(&r, span)?.max(as_whole(&a(0)?, span)?))),
         "float.sqrt" | "float.abs" | "float.floor" | "float.ceil" | "float.round" | "float.ieee_eq" | "float.min"
-        | "float.max" | "float.total_cmp" => {
+        | "float.max" | "float.total_cmp" | "float.sin" | "float.cos" | "float.tan" | "float.asin" | "float.acos"
+        | "float.atan" | "float.atan2" | "float.exp" | "float.ln" | "float.log2" | "float.log10" | "float.pow"
+        | "float.is_nan" | "float.is_infinite" | "float.is_finite" => {
             let Some(x) = r.as_float() else { return err(span, format!("`{}` needs a float", &name[6..])) };
             let other = || {
                 let v = a(0)?;
@@ -1448,6 +1513,21 @@ pub fn call<'a>(
                 "float.floor" => float(x.floor()),
                 "float.ceil" => float(x.ceil()),
                 "float.round" => float(x.round()),
+                "float.sin" => float(x.sin()),
+                "float.cos" => float(x.cos()),
+                "float.tan" => float(x.tan()),
+                "float.asin" => float(x.asin()),
+                "float.acos" => float(x.acos()),
+                "float.atan" => float(x.atan()),
+                "float.exp" => float(x.exp()),
+                "float.ln" => float(x.ln()),
+                "float.log2" => float(x.log2()),
+                "float.log10" => float(x.log10()),
+                "float.atan2" => float(x.atan2(other()?)),
+                "float.pow" => float(x.powf(other()?)),
+                "float.is_nan" => Value::Bool(x.is_nan()),
+                "float.is_infinite" => Value::Bool(x.is_infinite()),
+                "float.is_finite" => Value::Bool(x.is_finite()),
                 "float.ieee_eq" => Value::Bool(x == other()?),
                 "float.min" => float(x.min(other()?)),
                 "float.max" => float(x.max(other()?)),
