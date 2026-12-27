@@ -1,6 +1,7 @@
 /// Values that are found by their key. It keeps the order in which the keys were
 /// added. `m[k] = v` puts one in, `m[k] += 1` starts at 0, and `m[k].push x` at an
-/// empty Vector.
+/// empty Vector. Two Maps are equal if they have the same keys with the same values, in
+/// any order.
 struct Map<K, V>
 
 impl Map<K, V>

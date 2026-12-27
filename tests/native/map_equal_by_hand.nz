@@ -1,0 +1,19 @@
+// Two Maps use the `==` that their keys and values have.
+struct Word
+  text: String
+
+impl Eq for Word
+  let eq &self (other: &Word) : bool = self.text.lower == other.text.lower
+
+struct Page deriving Eq
+  words: Map<u32, Word>
+
+let main () =
+  let mut quiet: Map<u32, Word> = Map.new
+  quiet[1] = Word { text: "tea" }
+  let mut loud: Map<u32, Word> = Map.new
+  loud[1] = Word { text: "TEA" }
+  print (quiet == loud)
+  loud[1] = Word { text: "COFFEE" }
+  print (quiet == loud)
+  print (Page { words: quiet } == Page { words: loud })

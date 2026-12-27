@@ -1,0 +1,79 @@
+// Two Maps are equal if they have the same keys with the same values, in any order. So are
+// two Sets.
+enum State deriving Eq
+  | Open
+  | Sent u32
+
+struct Shop deriving Eq
+  prices: Map<String, u32>
+  names: Set<String>
+  states: Map<u32, Vector<State>>
+
+type Ages = distinct Map<String, u32>
+
+let of (entries: &Vector<(u32, u32)>) : Map<u32, u32> =
+  let mut all = Map.new
+  for (key, value) in entries
+    all[key] = value
+  all
+
+let up_to (count: u32) (is_reversed: bool) : Map<u32, u32> =
+  let mut all = Map.new
+  for i in 0..count
+    let key = if is_reversed then count - 1 - i else i
+    all[key] = key * key
+  all
+
+let same<T: Eq> (a: &T) (b: &T) = a == b
+
+let shop (names: &Vector<String>) : Shop =
+  let mut prices = Map.new
+  let mut states = Map.new
+  for name in names
+    prices[name.clone] = name.len |> u32.truncate_from
+    states[name.len |> u32.truncate_from] = [State.Open, State.Sent 1]
+  Shop { prices, names: Set.from names, states }
+
+let main () =
+  let empty = of []
+  print "#{empty == of []} #{empty == of [(1, 2)]} #{of [(1, 2)] == empty}"
+  let few = of [(1, 2), (3, 4)]
+  print "#{few == of [(3, 4), (1, 2)]} #{few == of [(1, 2), (3, 5)]} #{few == of [(1, 2), (4, 4)]}"
+  print "#{few != of [(3, 4), (1, 2)]} #{few != empty}"
+
+  // With a table, and with gaps in it.
+  for count in [8, 9, 100]
+    let (mut a, mut b) = (up_to count false, up_to count true)
+    let is_same = a == b
+    _ = a.remove 3
+    let without = a == b
+    _ = b.remove 3
+    let both_without = a == b
+    a[3] = 9
+    b[3] = 8
+    let other_value = a == b
+    b[3] = 9
+    print "#{count} #{is_same} #{without} #{both_without} #{other_value} #{a == b}"
+
+  // Borrows, and Maps in other values.
+  let lent = &few
+  print "#{lent == lent} #{same few (of [(3, 4), (1, 2)])} #{Some few.clone == Some (of [(3, 4), (1, 2)])}"
+  print "#{[few.clone] == [few.clone]} #{[few.clone, empty.clone].contains empty} #{(few.clone, "a") == (few.clone, "b")}"
+  let mut nested: Map<String, Map<u32, u32>> = Map.new
+  nested["a"] = few
+  let mut other = nested.clone
+  print "#{nested == other}"
+  other["a"] = empty
+  print "#{nested == other}"
+  print "#{Ages.from Map.new == Ages.from Map.new}"
+
+  let numbers: Vector<u32> = [1, 2, 3]
+  print "#{Set.from numbers == Set.from [3, 1, 2]} #{Set.from ["a"] == Set.from ["b"]}"
+  print "#{shop ["a", "bcd"] == shop ["bcd", "a"]} #{shop ["a"] == shop ["b"]}"
+
+  // What can't be compared is still fine in a Map.
+  let mut steps: Map<String, u32 -> u32> = Map.new
+  steps["add"] = fun n -> n + 1
+  let mut sizes: Map<String, f64> = Map.new
+  sizes["a"] = 1.5
+  print "#{steps.len} #{sizes.len}"

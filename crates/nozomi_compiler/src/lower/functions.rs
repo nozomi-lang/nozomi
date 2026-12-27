@@ -192,9 +192,26 @@ impl<'a> Lowerer<'a> {
             return None;
         }
 
+        // And a Map can be compared only if what is in it can.
+        if tr == "Eq" && n == crate::link::CORE_MAP && !args.iter().all(|t| self.has_eq(t)) {
+            return None;
+        }
+
         let def = self.t.methods.get(n)?.iter().find(|m| m.1.as_deref() == Some(tr))?.0;
         let actual = vec![ty.clone(); 1 + def.params.len()];
         Some(self.instance(def, Some(n.clone().into()), None, actual, None).0)
+    }
+
+    /// Has the type that Rust gets for this one a `PartialEq`?
+    fn has_eq(&self, t: &Ty) -> bool {
+        match t {
+            Ty::Named(n, _) => self.t.impls.get(n).is_some_and(|all| all.iter().any(|tr| tr == "Eq")),
+            Ty::Vector(t) | Ty::Option(t) | Ty::Range(t) | Ty::Ref(t) => self.has_eq(t),
+            Ty::Map(a, b) | Ty::Result(a, b) => self.has_eq(a) && self.has_eq(b),
+            Ty::Tuple(ts) => ts.iter().all(|t| self.has_eq(t)),
+            Ty::Unit | Ty::Bool | Ty::Int(_) | Ty::Float(_) | Ty::Char | Ty::Str => true,
+            _ => false,
+        }
     }
 
     /// The methods of the types in `std/core/vector.nz` and

@@ -187,3 +187,15 @@ impl<K: Eq + Hash, V> Map<K, V>
       // SAFETY: there are no gaps now.
       let hash = self.hash (unsafe self.entries.at (usize.from place)).key
       self.put hash place
+
+/// The same keys with the same values, in any order.
+impl<K: Eq + Hash, V: Eq> Eq for Map<K, V>
+  let eq &self other =
+    return false if self.len != other.len
+    let mut start = 0
+
+    while true
+      let Some (place, key, value) = self.entry_from start else return true
+      let Some same = other.get key else return false
+      return false if value != same
+      start = place + 1

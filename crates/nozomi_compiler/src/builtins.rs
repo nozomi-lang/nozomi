@@ -346,6 +346,23 @@ pub fn values_eq<'a>(a: &Value<'a>, b: &Value<'a>, span: &Span) -> R<'a, bool> {
 
             true
         }
+        (Value::Map(x), Value::Map(y)) => {
+            let (x, y) = (x.borrow(), y.borrow());
+
+            if x.entries.len() != y.entries.len() {
+                return Ok(false);
+            }
+
+            for (key, place) in &x.index {
+                let Some(other) = y.get(key) else { return Ok(false) };
+
+                if !values_eq(&x.entries[*place].1, other, span)? {
+                    return Ok(false);
+                }
+            }
+
+            true
+        }
         (Value::Variant(x), Value::Variant(y)) => {
             if x.name != y.name {
                 return Ok(false);

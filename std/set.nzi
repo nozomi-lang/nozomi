@@ -1,6 +1,7 @@
 /// A set of values. It keeps the order they were added in. In a map of sets,
-/// `_ = m[k].insert x` makes the set of a new key first.
-struct Set<T>
+/// `_ = m[k].insert x` makes the set of a new key first. Two sets with the same values are
+/// equal, in any order.
+struct Set<T> deriving Eq
 
 /// The values of a set, one after another.
 struct SetItems<T>
