@@ -1049,6 +1049,7 @@ pub(super) fn builtin_static(tn: &str, name: &str) -> Option<&'static str> {
         ("Intrinsics", "alloc_filled") => "usize -> T -> MutPtr<T>",
         ("Intrinsics", "fills_page") => "T -> usize -> bool",
         ("Intrinsics", "debug_check") => "bool -> ()",
+        ("Intrinsics", "refuse") => "String -> ()",
         ("Intrinsics", "free") => "MutPtr<T> -> usize -> ()",
         ("Intrinsics", "resize") => "MutPtr<T> -> usize -> usize -> MutPtr<T>",
         ("Intrinsics", "cast") => "MutPtr<T> -> MutPtr<U>",

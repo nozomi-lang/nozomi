@@ -819,6 +819,12 @@ impl<'a> Lowerer<'a> {
                 });
                 std(Kind::Std("debug_check", vec![ok]))
             }
+            ("Intrinsics", "refuse") => {
+                let why = self.arg(&args[0].1, None);
+                let name = self.cx.key.as_ref().and_then(|key| self.names.get(key));
+                self.refusing.extend(name.cloned());
+                std(Kind::Std("refuse", vec![self.borrow(why)]))
+            }
             ("Intrinsics", "free") => {
                 let p = self.arg(&args[0].1, None);
                 let t = p.ty.strip().clone();

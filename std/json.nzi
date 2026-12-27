@@ -21,5 +21,6 @@ impl Value
   /// The value under a name, if this is an object that has one. It is lent from the
   /// object: `|> .map .clone` makes a copy.
   val get : &self -> &String -> &Value?
-  /// JSON on one line.
+  /// JSON on one line. JSON has no NaN and no infinity, so the program stops with an
+  /// error if there is one in the value.
   val to_text : &self -> String

@@ -206,6 +206,9 @@ pub struct Program {
     pub borrows: HashMap<usize, crate::ast::Type>,
     /// Stored signatures that need an exclusive borrow when called.
     pub changing_stored: std::collections::HashSet<Ty>,
+    /// The functions of the library that can refuse what they get. The error is then at
+    /// the call, so each call says where it is.
+    pub refusing: std::collections::HashSet<String>,
     /// The methods that a call has to borrow only some fields for.
     pub own_fields: MethodFields,
     /// Code that could be simpler (`lint/`).

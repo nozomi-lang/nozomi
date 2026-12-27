@@ -1082,6 +1082,10 @@ impl{args} nz::Show for {name}{args} {{
             put!(self, "mut {n}: {}, ", self.param_type(f, i, t));
         }
 
+        if self.program.refusing.contains(&f.name) {
+            put!(self, "at: &str");
+        }
+
         put!(self, ") -> {} {{\n", self.returned(f));
     }
 
@@ -2278,7 +2282,7 @@ impl{args} nz::Show for {name}{args} {{
                     }
                 }
 
-                self.call(f, xs, None);
+                self.call(f, xs, self.program.refusing.contains(f).then_some(&e.span));
             }
             Kind::CallValue(f, xs) => {
                 let early = if is_late(f, xs) { Some(self.early(None, xs)) } else { None };
@@ -2769,6 +2773,11 @@ impl{args} nz::Show for {name}{args} {{
 
     fn std(&mut self, n: &str, xs: &[Expr], e: &Expr) {
         match n {
+            "refuse" => {
+                put!(self, "nz::trap(&");
+                self.expr(&xs[0]);
+                put!(self, ", at)");
+            }
             "string.write" => {
                 let Kind::Ref(arg) = &xs[1].kind else { unreachable!() };
                 let Kind::Format(parts) = &arg.kind else { unreachable!() };

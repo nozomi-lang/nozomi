@@ -26,6 +26,8 @@ pub struct RtError {
     pub calls: Vec<(String, Span, usize)>,
     /// How many are left out of `calls`.
     pub more_calls: usize,
+    /// Is it the fault of the call that led into the library?
+    of_call: bool,
 }
 
 pub enum Ctrl<'a> {
@@ -50,7 +52,15 @@ pub fn has_stopped() -> bool {
 
 pub fn err<'a, T>(span: &Span, msg: impl Into<String>) -> R<'a, T> {
     HAS_STOPPED.set(true);
-    Err(Ctrl::Err(RtError { msg: msg.into(), span: span.clone(), calls: Vec::new(), more_calls: 0 }))
+    Err(Ctrl::Err(RtError { msg: msg.into(), span: span.clone(), calls: Vec::new(), more_calls: 0, of_call: false }))
+}
+
+/// `Intrinsics.refuse`: a function of the library doesn't take what it got.
+pub fn refuse<'a, T>(span: &Span, msg: String) -> R<'a, T> {
+    err(span, msg).map_err(|e| match e {
+        Ctrl::Err(e) => Ctrl::Err(RtError { of_call: true, ..e }),
+        e => e,
+    })
 }
 
 pub enum Output {
@@ -2666,6 +2676,10 @@ impl<'a> Interp<'a> {
         let is_library = |at: &Span| self.library.iter().any(|part| part.contains(&at.start));
 
         if is_library(&def.span) || is_library(span) {
+            if e.of_call && !is_library(span) {
+                (e.span, e.of_call) = (span.clone(), false);
+            }
+
             return;
         }
 

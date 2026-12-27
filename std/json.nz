@@ -19,8 +19,9 @@ impl Value
       | _ -> None
 
   let to_text &self =
-    let mut writer = Writer { json: "" }
+    let mut writer = Writer { json: "", refused: None }
     writer.value self
+    if let Some n = writer.refused then Intrinsics.refuse "JSON has no `#{n}`: write `.Null` or a text instead"
     writer.json
 
 /// Up to here a `f64` has every whole number: 2 to the power of 53.
@@ -29,6 +30,8 @@ const EXACT: u64 = 9007199254740992
 /// The JSON that was written so far.
 struct Writer
   json: String
+  /// A NaN or an infinity.
+  refused: f64?
 
 impl Writer
   let value &mut self (value: &Value) =
@@ -86,7 +89,9 @@ impl Writer
 
   /// The shortest text that is read as the same number. A whole number has no `.0`.
   let number &mut self (n: f64) =
-    if !(n.round.ieee_eq n) then
+    if !n.is_finite then
+      self.refused = Some n
+    else if !(n.round.ieee_eq n) then
       self.json.push_str "#{n}"
     else if n.abs < 1e15 && n.total_cmp (-0.0) != 0 then
       self.json.push_str "#{i64.truncate_from n}"

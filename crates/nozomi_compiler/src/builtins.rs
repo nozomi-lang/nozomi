@@ -4,7 +4,7 @@
 
 use crate::ast::BinOp;
 use crate::check::{by_int_type, int_range, INTS};
-use crate::eval::{err, Interp, R};
+use crate::eval::{err, refuse, Interp, R};
 use crate::lanes::lanes;
 use crate::value::*;
 use crate::Whole;
@@ -893,7 +893,7 @@ pub fn associated<'a>(it: &mut Interp<'a>, ty: &str, name: &str, span: &Span) ->
         (
             "Intrinsics",
             "alloc" | "free" | "resize" | "cast" | "fit" | "hash" | "debug_check" | "eight_bytes" | "part_of"
-            | "trailing_zeros" | "nearest" | "room_for",
+            | "trailing_zeros" | "nearest" | "room_for" | "refuse",
         ) => {
             format!("Intrinsics.{name}")
         }
@@ -1157,6 +1157,7 @@ pub fn call<'a>(
             Value::Bool(true) => Ok(Value::Unit),
             _ => err(span, "an unsafe operation was used outside its rules"),
         },
+        "Intrinsics.refuse" => refuse(span, as_str(&a(0)?, span)?),
         "Intrinsics.free" => {
             let (slots, _) = pointer(&a(0)?, span)?;
             slots.borrow_mut().clear();
