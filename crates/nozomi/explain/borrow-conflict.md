@@ -22,6 +22,20 @@ let main () =
 Use the borrow for the last time before the change, or copy what you need with
 `.clone`.
 
+A loop over the keys of a map borrows the map until the last round. It can change the map if
+it goes over copies:
+
+```nozomi
+let main () =
+  let mut ages: Map<String, u32> = Map.new
+  ages["ann"] = 30
+
+  for name in ages.keys |> .map .clone
+    _ = ages.remove name
+
+  print ages.len
+```
+
 A part of a text, such as `text.trim` or a word of `text.words`, borrows that text. So the
 text can't change while the part is in use, unless the part is a copy:
 

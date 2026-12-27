@@ -58,6 +58,11 @@ let main () =
   print "#{two.tasks.len} #{long.tasks[0].name}"
 ```
 
+A Map and a Set do the same: `ages.keys` is a `Vector<&String>`, and `(move ages).keys`
+gives the keys themselves. `these.union those` is a `Set<&String>`. Write
+`(move these).union (move those)` if nothing uses the two after that, and
+`these.union those |> .map .clone |> .to_set` otherwise.
+
 Where a borrow is enough, `&names[0]` copies nothing. To take the items instead of
 copying them, loop with `for name in move names`.
 

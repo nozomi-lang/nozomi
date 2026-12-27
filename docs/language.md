@@ -421,8 +421,8 @@ write `if let Some p = map.get_mut key then p.score += 1`: it adds no key, and n
 else can use the map until the last use of `p`.
 
 What a borrow holds can't be given away: `pairs.map fun p -> p.1.clone`, and
-`self.names.first.unwrap.clone`. A value that you go on using after passing it to
-something that takes it needs a `.clone` too.
+`self.names.first.unwrap.clone`. `pair.clone` copies all parts of a tuple. A value that you
+go on using after passing it to something that takes it needs a `.clone` too.
 
 ### Parts
 
@@ -437,6 +437,8 @@ that: only `.clone` makes a copy.
 | `line.split_once "="` is a `(&String, &String)?` | `.clone` on each side that you keep |
 | `&xs[2..5]` | `xs[2..5].clone` |
 | `tasks.sorted` and `tasks.take 2` are a `Vector<&Task>` | `tasks.sorted \|> .map .clone` |
+| `ages.keys` is a `Vector<&String>`, and `counts.top 3` a `Vector<(&String, u32)>` | `ages.keys \|> .map .clone` |
+| `these.union those` is a `Set<&String>` | `these.union those \|> .map .clone \|> .to_set` |
 | `text.bytes` | `text.bytes.clone` |
 
 Parts can be kept in a list, a Map or a struct with a `&String`:
@@ -509,6 +511,10 @@ cook
 1 [Task { name: "cook", hours: 1 }] 1
 ```
 
+- `keys`, `values`, `to_vector` and `top` of a Map, and `to_vector`, `union`, `intersection`
+  and `difference` of a Set do the same. `(move ages).keys` gives the keys themselves, and
+  `(move these).union (move those)` a `Set<String>`.
+- A loop over `ages.keys |> .map .clone` can change `ages`, as it has copies of the keys.
 - Items that a chain has made move on: `names.map .upper |> .sorted` is a `Vector<String>`.
 - A function that ends in `tasks.sorted`, with a `tasks` of its own, gives the items away.
 - Numbers and other values that are as cheap to copy as a borrow stay values:
@@ -1104,7 +1110,7 @@ value is marked with `!`, which isn't part of its name.
 | `Vector<T>` | `len`, `is_empty`, `first`, `last`, `get i`, `xs[2..5]`, `xs[2..]`, `xs[..5]`, `contains x`, `push x`!, `pop`!, `insert i x`!, `remove i`!, `swap i j`!, `extend ys`!, `clear`!, `fill x`!, `truncate n`!, `split_off n`!, `retain f`!, `dedup`!, `sort`!, `sort_by key`!, `sort_with order`!, `reverse`!, `sorted`, `reversed`, `map f`, `filter f`, `filter_map f`, `flat_map f`, `fold start f`, `any f`, `all f`, `find f`, `position f`, `sum`, `min`, `max`, `min_by key`, `max_by key`, `min_with order`, `max_with order`, `top n`, `top_by n key`, `take n`, `skip n`, `take_while f`, `skip_while f`, `zip ys`, `enumerate`, `chunks n`, `windows n`, `partition f`, `group_by key`, `tally`, `to_set`, `join sep` |
 | `Map<K, V>` | `len`, `is_empty`, `get k`, `get_mut k`! (an Option of the value, to change it), `contains_key k`, `insert k v`!, `remove k`!, `keys`, `values`, `to_vector`, `top n`, `retain f`!, `clear`!. It keeps the order in which things were added, and `==` ignores it |
 | `SortedMap<K, V>` | Needs `use Nozomi.SortedMap`. What a Map has up to `to_vector` and its `m[k]`, and `first`, `last`, `pop_first`!, `pop_last`!, `before k`, `after k`, `starting k`, `between k l`. It keeps its keys in order |
-| `Set<T>` | `from xs`, `len`, `contains x`, `insert x`!, `remove x`!, `union s`, `intersection s`, `difference s`, `to_vector`, and `==` in any order |
+| `Set<T>` | `from xs` (it takes the items, and `xs.to_set` lends them), `len`, `contains x`, `insert x`!, `remove x`!, `union s`, `intersection s`, `difference s`, `to_vector`, and `==` in any order |
 | `Range<T>` | `start`, `end` (the one after the last), and what a Vector has that doesn't change it, as in `(0..n).reversed`. As an argument it needs parentheses: `text.get (2..5)` |
 | `Deque<T>` | Needs `use Nozomi.Deque`. A queue with two ends: `new`, `len`, `is_empty`, `push_front x`!, `push_back x`!, `pop_front`!, `pop_back`!, `iter` |
 | `Pool<T>` | Needs `use Nozomi.Pool`. `Pool.new`, `nodes.add item`! gives an `Id<T>`, `nodes.len`, `nodes[id]` for reading or changing, `for node in nodes` in insertion order. Use an id only with its own pool. Both `Id<T>` and `Id<T>?` take four bytes |
