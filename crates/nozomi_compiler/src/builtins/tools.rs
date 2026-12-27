@@ -16,6 +16,7 @@ pub const NAMES: &[&str] = &[
     "fs_open",
     "fs_read_part",
     "fs_read_byte_part",
+    "fs_read_byte_lines",
     "fs_append",
     "fs_append_bytes",
     "fs_create",

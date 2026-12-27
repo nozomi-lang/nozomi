@@ -1094,7 +1094,7 @@ pub(super) fn builtin_static(tn: &str, name: &str) -> Option<&'static str> {
         ("Intrinsics", "fs_open") => "String -> u64 -> u64 -> Result<MutPtr<u8>, Io.Error>",
         ("Intrinsics", "fs_create") => "String -> Result<MutPtr<u8>, Io.Error>",
         ("Intrinsics", "fs_read_part" | "fs_write_part") => "MutPtr<u8> -> String -> Result<(), Io.Error>",
-        ("Intrinsics", "fs_read_byte_part" | "fs_write_byte_part") => {
+        ("Intrinsics", "fs_read_byte_part" | "fs_read_byte_lines" | "fs_write_byte_part") => {
             "MutPtr<u8> -> Vector<u8> -> Result<(), Io.Error>"
         }
         ("Intrinsics", "fs_flush") => "MutPtr<u8> -> Result<(), Io.Error>",

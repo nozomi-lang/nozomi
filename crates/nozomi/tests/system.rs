@@ -298,6 +298,19 @@ let bytes_of (path: &String) (range: Range<u64>) : Result<Vector<u8>, Io.Error> 
     all.extend bytes.clone
   Ok all
 
+let byte_lines_of (path: &String) (range: Range<u64>) : Result<Vector<u8>, Io.Error> =
+  let mut file = try Fs.open_range path range
+  let (mut part, mut all): (Vector<u8>, Vector<u8>) = ([], [])
+  let mut is_whole = true
+  while true
+    let lines = try file.read_byte_lines &mut part
+    break if lines.is_empty
+    // Only the last line of the file may have no end.
+    assert is_whole
+    is_whole = lines.last == Some 10
+    all.extend lines.clone
+  Ok all
+
 let test (path: &String) (text: &String) (size: u64) : Result<(), Io.Error> =
   try Fs.write path text
   let (mut all, mut found): (String, u32) = ("", 0)
@@ -306,6 +319,7 @@ let test (path: &String) (text: &String) (size: u64) : Result<(), Io.Error> =
     let lines = try lines_of path (start..start + size)
     let bytes = try bytes_of path (start..start + size)
     assert lines.bytes == bytes
+    assert bytes == try byte_lines_of path (start..start + size)
     if !lines.is_empty then found += 1
     all.push_str lines
     start += size
@@ -330,6 +344,9 @@ let main () =
   try Fs.write "few" "a\nb\nc\n"
   print "#{try lines_of "few" (2..4):?} #{try lines_of "few" (1..4):?} #{try lines_of "few" (3..3):?}"
   print "#{try lines_of "few" (6..9):?} #{try lines_of "few" (1000..u64.MAX):?} #{try lines_of "few" (0..u64.MAX):?}"
+  try Fs.write_bytes "binary" [255, 10, 254]
+  print "#{try byte_lines_of "binary" (0..9):?} #{try byte_lines_of "binary" (1..9):?}"
+  if let Err why = lines_of "binary" (0..9) then print "read: #{why}"
   if let Err why = Fs.open_range "gone" (0..9) then print "open: #{why}"
 "##;
 
@@ -351,6 +368,8 @@ true 2
 true 2
 "b\n" "b\n" ""
 "" "" "a\nb\nc\n"
+[255, 10, 254] [254]
+read: binary: stream did not contain valid UTF-8
 open: gone: No such file or directory (os error 2)
 "#;
     assert_eq!(shown, expected);

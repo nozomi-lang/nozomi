@@ -30,9 +30,11 @@ pub fn fs_read_part(file: *mut u8, text: &mut String) -> Result<(), Error> {
     *text = part.into();
     known(done, |x| x)
 }
-pub fn fs_read_byte_part(file: *mut u8, bytes: &mut Vector<u8>) -> Result<(), Error> {
+pub fn fs_read_byte_part(file: *mut u8, bytes: &mut Vector<u8>) -> Result<(), Error> { read_into(bytes, |part| opened(file).read_bytes(part)) }
+pub fn fs_read_byte_lines(file: *mut u8, bytes: &mut Vector<u8>) -> Result<(), Error> { read_into(bytes, |part| opened(file).read_byte_lines(part)) }
+fn read_into(bytes: &mut Vector<u8>, read: impl FnOnce(&mut Vec<u8>) -> Result<(), std::string::String>) -> Result<(), Error> {
     let mut part = rust_vec(std::mem::take(bytes));
-    let done = opened(file).read_bytes(&mut part);
+    let done = read(&mut part);
     *bytes = vector_from(part);
     known(done, |x| x)
 }

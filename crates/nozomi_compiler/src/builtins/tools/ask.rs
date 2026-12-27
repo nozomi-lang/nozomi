@@ -37,7 +37,7 @@ pub fn system<'a>(it: &mut Interp<'a>, name: &str, args: &[Value<'a>], span: &Sp
             let range = as_place(&args[1], span)? as u64..as_place(&args[2], span)? as u64;
             result(system::open(&text(0)?, range), |file| Value::Opened(Rc::new(RefCell::new(file))))
         }
-        "fs_read_part" | "fs_read_byte_part" => {
+        "fs_read_part" | "fs_read_byte_part" | "fs_read_byte_lines" => {
             let Value::Opened(file) = &args[0] else { return err(span, "expected an open file") };
             let mut file = file.borrow_mut();
             let Some(file) = file.downcast_mut::<system::Open>() else { return err(span, "expected an open file") };
@@ -46,7 +46,10 @@ pub fn system<'a>(it: &mut Interp<'a>, name: &str, args: &[Value<'a>], span: &Sp
                 Value::Str(text) => result(file.read(&mut text.borrow_mut()), done),
                 Value::List(list) => {
                     let mut bytes = Vec::new();
-                    let read = file.read_bytes(&mut bytes);
+                    let read = match name {
+                        "fs_read_byte_lines" => file.read_byte_lines(&mut bytes),
+                        _ => file.read_bytes(&mut bytes),
+                    };
                     *list.borrow_mut() = bytes.into_iter().map(|b| Value::Int(b.into())).collect();
                     result(read, done)
                 }

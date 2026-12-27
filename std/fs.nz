@@ -23,6 +23,10 @@ impl File
     try Intrinsics.fs_read_byte_part self.file &mut bytes
     Ok &bytes
 
+  let read_byte_lines &mut self (bytes: &mut Vector<u8>) =
+    try Intrinsics.fs_read_byte_lines self.file &mut bytes
+    Ok &bytes
+
 struct Writer
   file: *mut u8
 

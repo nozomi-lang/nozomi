@@ -64,6 +64,8 @@ impl File
   val read : &mut self -> &mut String -> Result<&String, Io.Error>
   /// The same for bytes as they are, which may end anywhere.
   val read_bytes : &mut self -> &mut Vector<u8> -> Result<&Vector<u8>, Io.Error>
+  /// Whole lines, as `read` gives them, but as bytes: nothing checks that they are UTF-8.
+  val read_byte_lines : &mut self -> &mut Vector<u8> -> Result<&Vector<u8>, Io.Error>
 
 /// Makes a file to write it in parts, so that a large one never has to fit into memory. The
 /// old contents of a file that is there already are gone.

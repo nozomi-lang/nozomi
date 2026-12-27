@@ -7,6 +7,7 @@ const PART: usize = 1048576
 /// No row is as long as this, and some bytes after it are read too.
 const ROW: usize = 128
 const MIX: u64 = 0x9e3779b97f4a7c15
+const LINE_BREAK: u8 = 10
 const SEMICOLON: u8 = 59
 const MINUS: u64 = 45
 const DOT: u64 = 46
@@ -63,17 +64,16 @@ let show name station =
 let read_piece path range : Result<Table, Error> =
   let mut table = Table.new 4096
   let mut file = try Fs.open_range path range
-  let mut part = String.with_capacity PART
+  let mut part = Vector.with_capacity PART
 
   while true
-    break if (try file.read &mut part).is_empty
-    let done = try table.add_rows part.bytes part.len
+    break if (try file.read_byte_lines &mut part).is_empty
+    let done = try table.add_rows part part.len
     // The rows near the end get some bytes after them, and the last one may need a line break.
-    let last = try part.get (done..part.len) else "a character is cut"
-    let size = last.len
-    let mut rest = last.clone
-    rest.push_str ("\n".repeat ROW)
-    _ = try table.add_rows rest.bytes size
+    let mut rest = part[done..].clone
+    let size = rest.len
+    rest.extend (Vector.filled ROW LINE_BREAK)
+    _ = try table.add_rows rest size
 
   Ok table
 

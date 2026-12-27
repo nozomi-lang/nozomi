@@ -128,13 +128,19 @@ impl Open {
     }
     /// Puts the next lines into the memory of `text`, all of them whole.
     pub fn read(&mut self, text: &mut String) -> Answer<()> {
-        text.clear();
+        let mut bytes = std::mem::take(text).into_bytes();
+        self.read_byte_lines(&mut bytes)?;
+        *text = text_of(&self.path, bytes)?;
+        Ok(())
+    }
+    /// The same, whatever the bytes are.
+    pub fn read_byte_lines(&mut self, bytes: &mut Vec<u8>) -> Answer<()> {
+        bytes.clear();
 
         if self.left == 0 {
             return Ok(());
         }
 
-        let mut bytes = std::mem::take(text).into_bytes();
         bytes.append(&mut self.rest);
         bytes.reserve_exact(PART.saturating_sub(bytes.len()));
 
@@ -144,9 +150,9 @@ impl Open {
             }
 
             let start = bytes.len();
-            let count = self.fill(&mut bytes)?;
+            let count = self.fill(bytes)?;
 
-            if let Some(end) = self.last_end(&bytes) {
+            if let Some(end) = self.last_end(bytes) {
                 break end;
             }
 
@@ -160,7 +166,6 @@ impl Open {
         self.left = self.left.saturating_sub(end as u64);
         self.rest.extend_from_slice(&bytes[end..]);
         bytes.truncate(end);
-        *text = text_of(&self.path, bytes)?;
         Ok(())
     }
     /// Puts the next bytes into the memory of `bytes`.
