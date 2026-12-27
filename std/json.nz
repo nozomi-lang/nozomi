@@ -289,27 +289,37 @@ impl Reader
 
   /// What comes after a `"`, up to the next one.
   let string &mut self =
-    let text = (self.text.get self.plain).unwrap.clone
-    if self.skip '"' then Ok text else self.long_string text
+    let start = self.at
+    self.at = skip_plain self.bytes start
+    return self.long_string start if !(self.is_at '"')
+    let text = (self.text.get (start..self.at)).unwrap.clone
+    self.at += 1
+    Ok text
 
-  /// The rest of a text with an escape, or without an end.
-  let long_string &mut self (start: String) =
-    let mut text = start
+  /// A text with an escape, or without an end. It is never longer than its JSON.
+  let long_string &mut self (start: usize) =
+    let mut text = String.with_capacity (self.end_of_string - start)
+    text.push_str (self.text.get (start..self.at)).unwrap
 
     while !(self.skip '"')
       let Some byte = self.peek else fail self.problem "this text has no closing `\"`"
       fail self.problem "a control character must be escaped" if byte < 32
       self.at += 1
       text.push (try self.escape)
-      text.push_str (self.text.get self.plain).unwrap
+      let start = self.at
+      self.at = skip_plain self.bytes start
+      text.push_str (self.text.get (start..self.at)).unwrap
 
     Ok text
 
-  /// Where the text up to the next quote, escape or control character is.
-  let plain &mut self =
-    let start = self.at
-    self.at = skip_plain self.bytes start
-    start..self.at
+  /// Where the closing `"` is, if there is one.
+  let end_of_string &self =
+    let mut end = self.at
+
+    while end + 1 < self.bytes.len && char.from self.bytes[end] == '\\'
+      end = skip_plain self.bytes (end + 2)
+
+    end
 
   /// What comes after a `\`.
   let escape &mut self =
