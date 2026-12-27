@@ -215,6 +215,8 @@ in the [standard library](std).
 - Numbers that overflow stop the program, in release builds too. `+%` wraps around when you
   want that.
 - Tests sit next to the code, and `nozomi test` shows both sides of a wrong `assert`.
+- `nozomi why` shows which overflow and index checks stay in a function and what removes them,
+  `nozomi why alloc` what gets memory, and `nozomi asm` the instructions.
 - The formatter, linter, language server and benchmarks are all in the one `nozomi` command.
 - Even [`Vector`](std/core/vector.nz) and the [hash map](std/core/map.nz) are written in Nozomi.
   Open one: they are short.
