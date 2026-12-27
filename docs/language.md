@@ -434,6 +434,7 @@ that: only `.clone` makes a copy.
 | `text.words`, `text.lines` and `text.split ","` are a `Vector<&String>` | `text.words \|> .map .clone` |
 | `line.split_once "="` is a `(&String, &String)?` | `.clone` on each side that you keep |
 | `&xs[2..5]` | `xs[2..5].clone` |
+| `tasks.sorted` and `tasks.take 2` are a `Vector<&Task>` | `tasks.sorted \|> .map .clone` |
 | `text.bytes` | `text.bytes.clone` |
 
 Parts can be kept in a list, a Map or a struct with a `&String`:
@@ -476,10 +477,43 @@ missing. These need one:
 `let part = xs[2..5]` is an error, like `let name = names[0]`: write `&xs[2..5]` or
 `xs[2..5].clone`.
 
-Some methods of a Vector make new lists, with copies of the items: `sorted`, `chunks`,
-`windows`, `take_while`, `skip_while`, `partition`, `group_by`, `tally`, `top` and `top_by`.
-`max_by`, `min_by`, `max_with` and `min_with` give a copy of one item. In a `Vector<&String>`
-the items are borrows, and only those are copied.
+The methods of a Vector lend its items in the same way, so `tasks.sorted` is a
+`Vector<&Task>`, and `tasks.max_by .hours` is a `&Task?`. What should last longer than
+`tasks`, or change on its own, is a copy, and `|> .map .clone` makes it. Where nothing needs
+the list any more, `move` gives the items away and copies nothing:
+
+```fsharp
+struct Task deriving Debug
+  name: String
+  hours: u32
+
+struct Plan deriving Debug
+  long: Vector<Task>
+
+let main () =
+  let tasks = [Task { name: "sew", hours: 3 }, Task { name: "cook", hours: 1 }]
+  // Lent: no task is copied.
+  for task in tasks.top_by 2 .hours
+    print task.name
+
+  let plan = Plan { long: tasks.filter (fun t -> t.hours > 2) |> .map .clone }
+  let (short, long) = (move tasks).partition fun t -> t.hours < 3
+  print "#{plan.long.len} #{short:?} #{long.len}"
+```
+
+```text
+sew
+cook
+1 [Task { name: "cook", hours: 1 }] 1
+```
+
+- Items that a chain has made move on: `names.map .upper |> .sorted` is a `Vector<String>`.
+- A function that ends in `tasks.sorted`, with a `tasks` of its own, gives the items away.
+- Numbers and other values that are as cheap to copy as a borrow stay values:
+  `[3, 1].sorted` is a `Vector<u32>`.
+- `xs.chunks 2` and `xs.windows 2` give parts such as `&xs[0..2]`, also of numbers. After a
+  step of a chain there is no list to lend from, so `chunks` gives lists of their own.
+  `windows` has to copy there, as an item is in more than one window.
 
 There is one exception, for Maps: in `counts[word] += 1` and `groups[word].push x`, a key
 that is lent is copied if it is new.
