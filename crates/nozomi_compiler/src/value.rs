@@ -230,7 +230,6 @@ pub struct VariantInfo {
     pub name: String,
     pub arity: usize,
     pub record: Option<Vec<String>>,
-    pub from_type: Option<String>,
 }
 
 pub struct TypeInfo<'a> {

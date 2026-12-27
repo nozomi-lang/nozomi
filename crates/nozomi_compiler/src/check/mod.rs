@@ -370,6 +370,8 @@ pub struct Facts {
     /// The enum of each `.Variant`, by its span: two enums can have
     /// variants of the same name.
     pub variants: HashMap<Span, String>,
+    /// The enum and the variant that each `try` wraps its error in, if it does.
+    pub wrapped_errors: HashMap<Span, (String, String)>,
     /// The types of `main`'s parameters: what the command line is read as.
     pub main: Vec<Ty>,
     /// The type each `m[k].push x` starts an entry with.
@@ -447,6 +449,8 @@ pub struct Checker<'a> {
     items: Items<'a>,
     int_ops: Vec<(Span, Ty)>,
     variant_enums: HashMap<Span, String>,
+    /// See `Facts::wrapped_errors`.
+    wrapped_errors: HashMap<Span, (String, String)>,
     int_lits: Vec<(Span, Whole, Ty)>,
     /// The `let`s of a name without a type, which is where a number gets one.
     untyped: Vec<(Span, Ty)>,
@@ -616,7 +620,11 @@ pub fn check_file_typed(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Foun
         found = crate::lint::walk(file, &typed, |t| c.show(t));
     }
 
-    let mut facts = Facts { variants: std::mem::take(&mut c.variant_enums), ..Facts::default() };
+    let mut facts = Facts {
+        variants: std::mem::take(&mut c.variant_enums),
+        wrapped_errors: std::mem::take(&mut c.wrapped_errors),
+        ..Facts::default()
+    };
 
     for (span, t) in std::mem::take(&mut c.int_ops) {
         if let Ty::Con(n, _) = c.resolve(&t) {
@@ -724,6 +732,7 @@ impl<'a> Checker<'a> {
             items: HashMap::new(),
             int_ops: Vec::new(),
             variant_enums: HashMap::new(),
+            wrapped_errors: HashMap::new(),
             par_depth: 0,
             breaks: false,
             is_endless: false,

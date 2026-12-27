@@ -120,6 +120,7 @@ pub struct Interp<'a> {
     pub singles: HashSet<Span>,
     pub doubles: HashSet<Span>,
     variant_enums: HashMap<Span, String>,
+    wrapped_errors: HashMap<Span, (String, String)>,
     map_entries: HashMap<Span, String>,
     map_targets: HashSet<Span>,
     main_types: Vec<Ty>,
@@ -178,6 +179,7 @@ pub fn run_in(world: World, file: &File, start: &str, facts: crate::check::Facts
     it.doubles = facts.doubles;
     it.main_types = facts.main;
     it.variant_enums = facts.variants;
+    it.wrapped_errors = facts.wrapped_errors;
     it.map_entries = facts.map_entries;
     it.map_targets = facts.map_targets;
     let result = it.run_file(file, start);
@@ -203,6 +205,7 @@ impl<'a> Interp<'a> {
             singles: HashSet::new(),
             doubles: HashSet::new(),
             variant_enums: HashMap::new(),
+            wrapped_errors: HashMap::new(),
             map_entries: HashMap::new(),
             map_targets: HashSet::new(),
             main_types: Vec::new(),
@@ -409,10 +412,6 @@ impl<'a> Interp<'a> {
                             },
                             record: match &v.payload {
                                 VariantPayload::Record(r) => Some(r.iter().map(|f| f.0.clone()).collect()),
-                                _ => None,
-                            },
-                            from_type: match (&v.payload, v.from) {
-                                (VariantPayload::Tuple(t), true) if t.len() == 1 => type_last_name(&t[0]),
                                 _ => None,
                             },
                         })
@@ -1552,7 +1551,7 @@ impl<'a> Interp<'a> {
         };
 
         let returned = match (label, failure) {
-            (None, Some(e)) => Value::err(self.convert_error(e)),
+            (None, Some(e)) => Value::err(self.convert_error(e, span)),
             (None, None) => Value::none(),
             (Some(TryLabel::Context(c)), failure) => {
                 let ctx = self.eval(c, env)?;
@@ -1584,27 +1583,16 @@ impl<'a> Interp<'a> {
         Err(Ctrl::Return(returned))
     }
 
-    /// `try` on an `Err` whose type a `from` variant names wraps it in that
-    /// variant.
-    fn convert_error(&self, e: Value<'a>) -> Value<'a> {
-        let tname = e.type_name();
+    /// `try` wraps an error if the function returns an enum with a `from` variant for it.
+    fn convert_error(&self, e: Value<'a>, span: &Span) -> Value<'a> {
+        let Some((of, variant)) = self.wrapped_errors.get(span) else { return e };
 
-        for (ty, idx) in self.variants.values().flatten() {
-            if let TypeKind::Enum { variants } = &ty.kind {
-                let info = &variants[*idx];
-
-                if info.from_type.as_deref() == Some(tname.as_str()) {
-                    return Value::Variant(Rc::new(VariantVal {
-                        ty: Some(ty.clone()),
-                        name: info.name.clone(),
-                        fields: RefCell::new(vec![e]),
-                        field_names: None,
-                    }));
-                }
-            }
-        }
-
-        e
+        Value::Variant(Rc::new(VariantVal {
+            ty: self.types.get(of).cloned(),
+            name: variant.clone(),
+            fields: RefCell::new(vec![e]),
+            field_names: None,
+        }))
     }
 
     fn eval_prefix(&mut self, op: UnOp, v: &Value<'a>, span: &Span) -> R<'a, Value<'a>> {

@@ -1,0 +1,68 @@
+// Many enums can hold the same error. `try` takes the one that the function returns.
+
+struct Broken deriving Debug
+  line: u32
+
+impl Display for Broken
+  let fmt &self = "line #{self.line} is broken"
+
+enum A deriving Debug
+  | InA Broken from
+
+enum B deriving Debug
+  | InB Broken from
+
+enum C deriving Debug
+  | InC Broken from
+
+enum D deriving Debug
+  | InD Broken from
+
+enum Many deriving Debug
+  | Numbers Vector<u32> from
+  | Texts Vector<String> from
+  | Text String from
+
+enum Either<E> deriving Debug
+  | Own E from
+  | Other
+
+let read (n: u32) : Result<u32, Broken> =
+  if n > 1 then Err (Broken { line: n }) else Ok n
+
+let as_a (n: u32) : Result<u32, A> = Ok (try read n)
+let as_b (n: u32) : Result<u32, B> = Ok (try read n)
+let as_c (n: u32) : Result<u32, C> = Ok (n |> try read)
+let as_d (n: u32) : Result<u32, D> = Ok (try read n)
+
+// Here nothing needs an enum.
+let as_it_is (n: u32) : Result<u32, Broken> = Ok ((try read n) + 1)
+
+let any (n: u32) : Result<u32, Error> = Ok (try read n)
+
+let texts (n: u32) : Result<u32, Vector<String>> =
+  if n > 1 then Err ["a", "b"] else Ok n
+
+let numbers (n: u32) : Result<u32, Vector<u32>> =
+  if n > 1 then Err [n] else Ok n
+
+let many (n: u32) (is_text: bool) : Result<u32, Many> =
+  if is_text then Ok (try texts n) else Ok (try numbers n)
+
+let own<E> (found: Result<u32, E>) : Result<u32, Either<E>> =
+  let n = try found
+  Ok n
+
+let main () =
+  print "#{as_a 3:?} #{as_b 4:?} #{as_c 5:?} #{as_d 6:?}"
+  print "#{as_it_is 7:?} #{as_it_is 1:?}"
+  print "#{many 8 true:?} #{many 9 false:?}"
+  print "#{own (read 10):?} #{own (texts 11):?}"
+
+  match any 11 with
+    | Ok n -> print n
+    | Err e -> print "#{e}"
+
+  match as_b 12 with
+    | Ok n -> print n
+    | Err (.InB b) -> print "B #{b.line}"

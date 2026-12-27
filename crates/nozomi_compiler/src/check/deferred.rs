@@ -454,18 +454,19 @@ impl<'a> Checker<'a> {
                 if let Ty::Con(en, args) = &t {
                     if let Some(info) = self.enums.get(en) {
                         let params = info.params.clone();
-                        let froms: Vec<Type> = info
+                        let froms: Vec<(String, Type)> = info
                             .variants
                             .iter()
                             .filter(|v| v.from && v.payload.len() == 1)
-                            .map(|v| v.payload[0].clone())
+                            .map(|v| (v.name.clone(), v.payload[0].clone()))
                             .collect();
                         let map: HashMap<String, Ty> = params.into_iter().zip(args.iter().cloned()).collect();
 
-                        for p in froms {
+                        for (variant, p) in froms {
                             let pt = self.conv_type(&p, &map, &span);
 
                             if self.unify(&pt, &f, &span).is_ok() {
+                                self.wrapped_errors.insert(span, (en.clone(), variant));
                                 return None;
                             }
                         }

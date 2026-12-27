@@ -1,0 +1,6 @@
+Err (InA Broken { line: 3 }) Err (InB Broken { line: 4 }) Err (InC Broken { line: 5 }) Err (InD Broken { line: 6 })
+Err Broken { line: 7 } Ok 2
+Err (Texts ["a", "b"]) Err (Numbers [9])
+Err (Own Broken { line: 10 }) Err (Own ["a", "b"])
+line 11 is broken
+B 12
