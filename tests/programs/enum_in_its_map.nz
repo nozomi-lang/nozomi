@@ -1,0 +1,66 @@
+/// A value that is a Map of others like it. The Map is in a memory block of its own, and
+/// that must not show.
+enum Tree deriving Clone, Eq
+  | Leaf u32
+  | Name String
+  | Branch Map<String, Tree>
+  | Both Map<String, Tree> u32
+  | Named { inside: Map<String, Tree>, name: String }
+
+let branch (names: Vector<String>) (size: u32) =
+  let mut inside = Map.new
+
+  for (i, name) in names.enumerate
+    inside[name.clone] = .Leaf (size + u32.truncate_from i)
+
+  Tree.Branch inside
+
+let total (tree: &Tree) : u32 =
+  match tree with
+    | .Leaf n -> n
+    | .Name name -> u32.truncate_from name.len
+    | .Branch inside -> inside.values.map total |> .sum
+    | .Both inside more -> (inside.values.map total |> .sum) + more
+    | .Named { inside, .. } -> inside.values.map total |> .sum
+
+let grow (tree: &mut Tree) =
+  match &mut tree with
+    | .Leaf n -> n += 1
+    | .Name name -> name.push '!'
+    | .Branch inside ->
+      _ = inside.insert "new" (.Leaf 100)
+    | .Both inside more ->
+      more += u32.truncate_from inside.len
+    | .Named { inside, name } ->
+      name.push '?'
+      if let Some first = inside.get_mut "a" then grow &mut first
+
+/// Takes the Map out, without a copy.
+let opened (tree: Tree) : Map<String, Tree>? =
+  match move tree with
+    | .Branch inside | .Both inside _ | .Named { inside, .. } -> Some inside
+    | _ -> None
+
+let main () =
+  let mut tree = branch ["a", "b"] 1
+  let copy = tree.clone
+  print "#{total &tree} #{tree == copy}"
+  grow &mut tree
+  print "#{total &tree} #{tree == copy}"
+
+  let mut outer = Map.new
+  outer["a"] = tree
+  outer["text"] = .Name "four"
+  let mut named = Tree.Named { inside: outer, name: "outer" }
+  grow &mut named
+  print "#{total &named} #{named:?}"
+
+  let Some inside = opened named else return print "it has no Map"
+  print inside.len
+  let mut both = Tree.Both inside 7
+  grow &mut both
+  print (total both)
+  print (opened (.Leaf 1)).is_none
+
+  let trees = [both, .Leaf 1, copy]
+  print "#{trees.map total:?}"

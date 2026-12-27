@@ -1,7 +1,7 @@
 //! Maps and sets, which are Rust's own `HashMap` and `HashSet`.
 
 use std::collections::{HashMap, HashSet};
-use tables::{Kind, Shelf};
+use tables::{Folder, Kind, Shelf};
 
 fn prices() -> HashMap<String, u64> {
     [("tea", 2), ("jam", 40)].map(|(name, price)| (name.to_string(), price)).into()
@@ -64,4 +64,13 @@ fn sets_go_in_and_out() {
 fn a_function_in_rust_gets_them() {
     assert_eq!(tables::cheap(&prices(), |_, price| price < 10), set(&["tea"]));
     assert_eq!(tables::answer(|prices, small| prices["jam"] + u64::from(small.contains(&2))), 41);
+}
+
+#[test]
+fn a_map_in_its_own_enum_is_a_plain_one() {
+    let files = HashMap::from([("a".to_string(), Folder::File(3)), ("b".to_string(), Folder::File(4))]);
+    let folder = tables::inside(Folder::Folder(files), "home".into());
+    assert_eq!(tables::size(&folder), 7);
+    let Folder::Folder(outer) = folder else { panic!() };
+    assert!(matches!(&outer["home"], Folder::Folder(files) if files.len() == 2));
 }

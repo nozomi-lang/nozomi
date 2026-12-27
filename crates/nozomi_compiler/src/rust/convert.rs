@@ -754,19 +754,19 @@ impl Printer<'_> {
         // The parts of a value, their names in Rust, and what is in them. In
         // Rust, each field that needs a box has its own: `Option<Box<Node>>`.
         let given = |s: &Self, f: &Field, x: &str| match s.crates.inside(&f.ty) {
-            RustTy::Option(t) if f.boxed => format!("{x}.map(|x| Box::new({}))", s.give("x", &t)),
-            t if f.boxed => format!("Box::new({})", s.give(x, &t)),
+            RustTy::Option(t) if f.has_box_in_rust() => format!("{x}.map(|x| Box::new({}))", s.give("x", &t)),
+            t if f.has_box_in_rust() => format!("Box::new({})", s.give(x, &t)),
             t => s.give(x, &t),
         };
         let taken = |s: &Self, f: &Field, x: &str| match s.crates.inside(&f.ty) {
-            RustTy::Option(t) if f.boxed => format!("{x}.map(|x| {})", s.take("(*x)", &t)),
-            t if f.boxed => s.take(&format!("(*{x})"), &t),
+            RustTy::Option(t) if f.has_box_in_rust() => format!("{x}.map(|x| {})", s.take("(*x)", &t)),
+            t if f.has_box_in_rust() => s.take(&format!("(*{x})"), &t),
             t => s.take(x, &t),
         };
         let ty = |s: &Self, f: &Field| {
             let mut ty = match s.crates.inside(&f.ty) {
-                RustTy::Option(t) if f.boxed => format!("Option<Box<{}>>", s.rust_ty(&t)),
-                t if f.boxed => format!("Box<{}>", s.rust_ty(&t)),
+                RustTy::Option(t) if f.has_box_in_rust() => format!("Option<Box<{}>>", s.rust_ty(&t)),
+                t if f.has_box_in_rust() => format!("Box<{}>", s.rust_ty(&t)),
                 t => s.rust_ty(&t),
             };
 

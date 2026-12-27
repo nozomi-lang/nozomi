@@ -338,8 +338,10 @@ impl Printer<'_> {
         let boxed = |t: &RustTy| format!("{}<{}>", self.known("Box", "::std::boxed::Box"), self.shown_ty(t));
 
         match self.crates.inside(&f.ty) {
-            RustTy::Option(t) if f.boxed => format!("{}<{}>", self.known("Option", "::std::option::Option"), boxed(&t)),
-            t if f.boxed => boxed(&t),
+            RustTy::Option(t) if f.has_box_in_rust() => {
+                format!("{}<{}>", self.known("Option", "::std::option::Option"), boxed(&t))
+            }
+            t if f.has_box_in_rust() => boxed(&t),
             t => self.shown_ty(&t),
         }
     }

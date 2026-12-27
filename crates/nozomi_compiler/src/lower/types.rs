@@ -256,7 +256,12 @@ impl<'a> Lowerer<'a> {
                     .into_iter()
                     .map(|(name, ft)| {
                         let ty = self.written(ft, &map);
-                        let boxed = self.contains(&ty, n, &mut broken.clone());
+                        let mut boxed = self.contains(&ty, n, &mut broken.clone());
+
+                        if let (Ty::Map(_, value), true) = (&ty, self.enums.contains_key(n)) {
+                            boxed = self.contains(value, n, &mut HashSet::new());
+                        }
+
                         Field { name, ty, boxed }
                     })
                     .collect(),

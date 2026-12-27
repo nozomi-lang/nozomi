@@ -1,0 +1,7 @@
+3 true
+103 false
+107 Named { inside: {"a": Branch {"a": Leaf 1, "b": Leaf 2, "new": Leaf 100}, "text": Name "four"}, name: "outer?" }
+2
+116
+true
+[116, 1, 3]

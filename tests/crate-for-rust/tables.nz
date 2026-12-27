@@ -54,3 +54,13 @@ let restock shelf name =
   _ = shelf.tags.insert "new"
 
 let shelves tables = tables.map fun prices -> Shelf { prices: prices.clone, tags: Set.new }
+
+let size folder =
+  match folder with
+    | .File size -> size
+    | .Folder inside -> inside.values.map size |> .sum
+
+let inside folder ~name =
+  let mut outer = Map.new
+  outer[name] = folder
+  Folder.Folder outer

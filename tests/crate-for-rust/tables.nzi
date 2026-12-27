@@ -8,6 +8,11 @@ struct Shelf
   prices: Map<String, u64>
   tags: Set<String>
 
+/// A Map of others like it.
+enum Folder
+  | File u32
+  | Folder Map<String, Folder>
+
 /// How often each word is there.
 val count : &String -> Map<String, u32>
 val total : &Map<String, u64> -> u64
@@ -23,4 +28,6 @@ val has : &Set<String> -> &String -> bool
 val add : &mut Set<String> -> &String -> bool
 val shared : &Set<(u8, String)> -> &Set<(u8, String)> -> Set<(u8, String)>
 val restock : &mut Shelf -> &String -> ()
+val size : &Folder -> u32
+val inside : Folder -> ~name:String -> Folder
 val shelves : &Vector<Map<String, u64>> -> Vector<Shelf>

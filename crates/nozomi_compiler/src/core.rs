@@ -375,8 +375,17 @@ pub struct Field {
     pub name: String,
     pub ty: Ty,
     /// The type contains itself through this field, so all the fields of its
-    /// struct or variant are stored together, in one box.
+    /// struct or variant are stored together, in one box. So does an enum with a
+    /// Map of itself, as `Json.Value` is: a Map takes much more room than a text or
+    /// a number, and most of the values have none.
     pub boxed: bool,
+}
+
+impl Field {
+    /// Whether Rust code that uses the type sees a box around it.
+    pub fn has_box_in_rust(&self) -> bool {
+        self.boxed && !matches!(self.ty, Ty::Map(..))
+    }
 }
 
 #[derive(Debug, Clone)]
