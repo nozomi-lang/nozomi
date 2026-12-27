@@ -27,3 +27,26 @@ let main () =
   for n in numbers
     n += 1
   print pairs.len
+  let mut counts: Vector<u32> = [1, 2]
+  for mut (a, b) in counts.zip numbers
+    a += b
+  for (a, b) in counts.zip numbers
+    a += b
+  for mut pair in counts.zip numbers
+    pair.0 += pair.1
+  for mut n in counts.skip 1
+    n += 1
+  for mut n in counts.filter (fun n -> n > 1)
+    n = 0
+  for (i, n) in counts.enumerate
+    n += counts[i]
+  for mut n in counts.reversed
+    n += 1
+  // What a `map` makes is new, and so is what no variable has.
+  for mut n in counts.map (fun n -> n + 1)
+    n += 1
+    print n
+  for mut n in [1, 2].skip 1
+    n += numbers[0]
+    print n
+  counts.push 1

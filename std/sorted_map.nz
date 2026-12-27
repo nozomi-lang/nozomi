@@ -205,7 +205,7 @@ impl<K, V> Node<K, V>
     self.nodes.insert (place + 1) end
 
   /// Joins the node at `place` with the one next to it if it has become small.
-  let fill &mut self (place: usize) =
+  let fill_child &mut self (place: usize) =
     return if self.nodes[place].keys.len >= FEWEST
     let left = if place == 0 then 0 else place - 1
     let { keys, values, nodes } = self.nodes.remove (left + 1)
@@ -220,14 +220,14 @@ impl<K, V> Node<K, V>
   let take_first &mut self : (K, V) =
     return (self.keys.remove 0, self.values.remove 0) if self.is_leaf
     let entry = self.nodes[0].take_first
-    self.fill 0
+    self.fill_child 0
     entry
 
   let take_last &mut self : (K, V) =
     return (self.keys.pop.unwrap, self.values.pop.unwrap) if self.is_leaf
     let last = self.nodes.len - 1
     let entry = self.nodes[last].take_last
-    self.fill last
+    self.fill_child last
     entry
 
 impl<K: Ord, V> Node<K, V>
@@ -270,5 +270,5 @@ impl<K: Ord, V> Node<K, V>
       Some (Intrinsics.replace (&mut self.keys[place]) before, Intrinsics.replace (&mut self.values[place]) value)
     else
       self.nodes[place].remove key
-    self.fill place
+    self.fill_child place
     entry

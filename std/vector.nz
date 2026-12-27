@@ -11,6 +11,10 @@ impl Vector<T>
     while self.len > count
       drop self.pop
 
+  let fill &mut self (item: T) =
+    for mut old in self
+      old = item.clone
+
   let retain &mut self (test: &T -> bool) =
     let mut kept: usize = 0
 

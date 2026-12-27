@@ -159,7 +159,7 @@ impl<K: Eq + Hash, V> Map<K, V>
         step = step +% 1
         group = (group +% step) && last
 
-      table.fill group (tag_of hash) place
+      table.occupy group (tag_of hash) place
 
   let remove &mut self (key: &K) : V? =
     if !self.has_table then

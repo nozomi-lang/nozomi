@@ -1,0 +1,13 @@
+let main () =
+  let mut counts: Vector<u32> = [1, 2, 3]
+  counts.fill 0
+  print "#{counts:?}"
+
+  let mut words: Vector<String> = ["a", "b"]
+  words.fill "tea"
+  words[0].push_str "!"
+  print "#{words:?}"
+
+  let mut none: Vector<u32> = []
+  none.fill 1
+  print none.len

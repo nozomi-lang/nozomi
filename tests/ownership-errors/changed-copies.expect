@@ -4,3 +4,10 @@
 23: error[not-mutable]: `age` can't be changed
 25: error[not-mutable]: `a` can't be changed
 28: error[not-mutable]: `n` can't be changed
+32: error[changed-copy]: `a` is a copy of an item, so `counts` wouldn't change
+34: error[changed-copy]: `a` is a copy of an item, so `counts` wouldn't change
+36: error[changed-copy]: `pair` is a copy of an item, so `counts` wouldn't change
+38: error[changed-copy]: `n` is a copy of an item, so `counts` wouldn't change
+40: error[changed-copy]: `n` is a copy of an item, so `counts` wouldn't change
+42: error[changed-copy]: `n` is a copy of an item, so `counts` wouldn't change
+44: error[changed-copy]: `n` is a copy of an item, so `counts` wouldn't change

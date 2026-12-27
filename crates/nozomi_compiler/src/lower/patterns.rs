@@ -15,7 +15,7 @@ impl<'a> Lowerer<'a> {
             Ty::Ref(t) => (t, |t| t.by_ref()),
             // A name is one for the place, which can get another borrow.
             Ty::RefMut(t) if matches!(**t, Ty::Ref(_)) && !matches!(p.kind, PatKind::Bind { .. }) => {
-                return Pat::Deref(false, bx(self.pat(p, t)))
+                return Pat::Deref(false, bx(self.pat(p, t)));
             }
             Ty::RefMut(t) => (t, |t| Ty::RefMut(Box::new(t))),
             t => (t, |t| t),
@@ -41,6 +41,12 @@ impl<'a> Lowerer<'a> {
 
                     if self.sees_copies {
                         self.copied_parts.insert(p.span.start);
+                    }
+
+                    if let Some((items, in_place)) = &self.chain_of {
+                        if (*in_place || !*mutable) && !matches!(ty, Ty::RefMut(_)) {
+                            self.cx.lost.insert(core.clone(), items.clone());
+                        }
                     }
 
                     // A loop over a Map gives a key and a `&mut` to its value.

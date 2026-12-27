@@ -494,7 +494,10 @@ impl<'a> Lowerer<'a> {
             _ => super::library::lazy(self.borrow_place(x)),
         };
 
-        while let Some(items) = self.lasting_items(&x, out) {
+        // What has to last as long as the loop.
+        let mut kept = Vec::new();
+
+        while let Some(items) = self.lasting_items(&mut x, &mut kept) {
             if in_place || matches!(iter.kind, ExprKind::Move(_)) {
                 let word = if in_place { "mut" } else { "move" };
                 let e = self.error(
@@ -519,7 +522,7 @@ impl<'a> Lowerer<'a> {
             if let Some((x, item)) = self.rust_loop(x.clone(), &t) {
                 let elem = self.taken(&item, &iter.span);
                 let stmt = self.for_body(par, pat, &elem, Iter::Rust(x, item), body);
-                return out.push(stmt);
+                return out.push(with_kept(kept, stmt, &iter.span));
             }
 
             // What a `Deref` leads to: the list of a guard.
@@ -533,6 +536,7 @@ impl<'a> Lowerer<'a> {
             _ => |t| t,
         };
 
+        let span = iter.span.clone();
         let (iter, elem) = match x.ty.strip().clone() {
             Ty::Vector(t) => (Iter::Items(x), wrap(*t)),
             Ty::Range(t) => (Iter::Items(x), *t),
@@ -562,8 +566,12 @@ impl<'a> Lowerer<'a> {
             _ => return self.unsupported(&iter.span, "this loop"),
         };
 
+        if let Iter::Items(x @ Expr { kind: Kind::Std(..), .. }) = &iter {
+            self.chain_of = copied_from(x).map(|name| (shown(name), in_place));
+        }
+
         let stmt = self.for_body(par, pat, &elem, iter, body);
-        out.push(stmt);
+        out.push(with_kept(kept, stmt, &span));
     }
     /// If all that a loop over `text.lines` does is behind `if line.contains word`, it needs only
     /// the lines with the word. To look for it in the whole text is faster than in each line.
@@ -610,19 +618,44 @@ impl<'a> Lowerer<'a> {
         *body = inside;
     }
     /// What a loop over `x` goes over, if `x` has an `iter`.
-    fn lasting_items(&mut self, x: &Expr, out: &mut Vec<Stmt>) -> Option<Expr> {
+    fn lasting_items(&mut self, x: &mut Expr, out: &mut Vec<Stmt>) -> Option<Expr> {
         let has_iter = matches!(x.ty.strip(), Ty::Named(n, _) if self.method_of(n, "iter").is_some());
 
-        if !has_iter || matches!(x.ty, Ty::Ref(_) | Ty::RefMut(_)) {
+        if !has_iter {
             return self.items_of(x);
         }
 
-        // It has to last as long as the loop.
+        if matches!(x.ty, Ty::Ref(_) | Ty::RefMut(_)) {
+            self.keep_owner(x, out);
+            return self.items_of(x);
+        }
+
         let name = self.fresh("items");
         let kept = ex(Kind::Local(name.clone()), x.ty.clone(), &x.span);
         let items = self.items_of(&kept)?;
         out.push(Stmt::Let { pat: Pat::Bind(name, x.ty.clone(), false), value: x.clone(), else_: None });
         Some(items)
+    }
+
+    /// Gives the value that `borrow` borrows from a name, if it has none, such as the
+    /// guard in `all.lock.value`.
+    fn keep_owner(&mut self, borrow: &mut Expr, out: &mut Vec<Stmt>) {
+        let is_borrow = matches!(borrow.ty, Ty::Ref(_) | Ty::RefMut(_));
+
+        match &mut borrow.kind {
+            Kind::Local(_) => {}
+            Kind::Ref(x) | Kind::RefMut(x) | Kind::Deref(x) | Kind::Field(x, _) | Kind::Index(x, _) => {
+                self.keep_owner(x, out)
+            }
+            Kind::Call(_, xs) if is_borrow => xs.first_mut().into_iter().for_each(|x| self.keep_owner(x, out)),
+            _ if is_borrow => {}
+            _ => {
+                let name = self.fresh("owner");
+                let kept = ex(Kind::Local(name.clone()), borrow.ty.clone(), &borrow.span);
+                let value = std::mem::replace(borrow, kept);
+                out.push(Stmt::Let { pat: Pat::Bind(name, value.ty.clone(), false), value, else_: None });
+            }
+        }
     }
 
     pub(super) fn for_body(&mut self, par: bool, pat: &'a APat, elem: &Ty, iter: Iter, body: E<'a>) -> Stmt {
@@ -644,11 +677,12 @@ impl<'a> Lowerer<'a> {
 
         let whole = if let Iter::Items(x) = &iter { self.whole_of(x) } else { None };
 
+        let chain_of = self.chain_of.take();
         let stmt = self.scoped(|l| {
             let is_part = !matches!(pat.kind, PatKind::Bind { .. });
-            (l.from, l.from_text) = (over, whole);
+            (l.from, l.from_text, l.chain_of) = (over, whole, chain_of);
             let pat = l.arm_pat(pat, elem, is_part && matches!(elem, Ty::Ref(_)));
-            (l.from, l.from_text) = (None, None);
+            (l.from, l.from_text, l.chain_of) = (None, None, None);
 
             Stmt::For { par, pat, iter, body: l.tail(body, &Ty::Unit) }
         });
@@ -704,6 +738,27 @@ impl<'a> Lowerer<'a> {
             let entry = Entry::Fn(LocalFn { def: f, captures: captures.clone(), fns: siblings.clone() });
             self.cx.scopes.last_mut().unwrap().insert(f.name.clone(), entry);
         }
+    }
+}
+
+/// The loop, in a block with what it needs until its end.
+fn with_kept(mut kept: Vec<Stmt>, stmt: Stmt, span: &Span) -> Stmt {
+    if kept.is_empty() {
+        return stmt;
+    }
+
+    kept.push(stmt);
+    Stmt::Expr(ex(Kind::Block(kept, None), Ty::Unit, span))
+}
+
+/// The variable whose items a chain gives, as copies or borrows, such as `xs` in `xs.zip ys |> .skip 1`.
+/// What a `map` gives is new.
+fn copied_from(chain: &Expr) -> Option<&str> {
+    match &chain.kind {
+        Kind::Std("items.collect" | "items.copied" | "items.borrowed", xs) => copied_from(&xs[0]),
+        Kind::Std(step, xs) if step.starts_with("steps.") && !step.contains("map") => copied_from(&xs[0]),
+        Kind::Ref(x) if is_place(x) => root(x),
+        _ => None,
     }
 }
 

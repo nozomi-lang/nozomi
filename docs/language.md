@@ -370,6 +370,8 @@ differences:
   the steps before them first, and so does `reversed` after a step. Right after
   a Vector or a range, as in `for i in (0..n).reversed`, it starts at the end. A name for
   a step, `let ys = xs.map f`, makes it a Vector.
+- `for mut x in xs` changes the items of `xs`. A chain such as `xs.zip ys` gives copies of
+  numbers, so there it is an error to change them: write `for i in 0..xs.len`.
 - A closure captures by borrow, and `move fun` takes what it uses.
 - A closure can change a variable around it, also when it is passed to a function. It can
   then be in only one place at a time, and a `par for` can't call it.
@@ -1099,7 +1101,7 @@ value is marked with `!`, which isn't part of its name.
 | Type | What it has |
 | --- | --- |
 | `String` | `String.from_utf8 bytes` (an Option), `len` (bytes), `is_empty`, `trim`, `trim_start`, `trim_end`, `lower`, `upper`, `chars`, `bytes`, `words`, `lines`, `split sep`, `split_where f` (at the characters that pass), `split_once sep`, `contains s`, `find s` (a place), `get (0..place)`, `starts_with s`, `ends_with s`, `strip_prefix s`, `strip_suffix s`, `replace old new`, `repeat n`, `parse`, `push c`!, `push_str s`!, `clear`!. `String.with_capacity n` has memory for so many bytes. The `sep` or `s` that a method looks for can be a `char` too: `vowels.contains c`. A written one is a text, as in `text.split ","` |
-| `Vector<T>` | `len`, `is_empty`, `first`, `last`, `get i`, `xs[2..5]`, `xs[2..]`, `xs[..5]`, `contains x`, `push x`!, `pop`!, `insert i x`!, `remove i`!, `swap i j`!, `extend ys`!, `clear`!, `truncate n`!, `split_off n`!, `retain f`!, `dedup`!, `sort`!, `sort_by key`!, `sort_with order`!, `reverse`!, `sorted`, `reversed`, `map f`, `filter f`, `filter_map f`, `flat_map f`, `fold start f`, `any f`, `all f`, `find f`, `position f`, `sum`, `min`, `max`, `min_by key`, `max_by key`, `min_with order`, `max_with order`, `top n`, `top_by n key`, `take n`, `skip n`, `take_while f`, `skip_while f`, `zip ys`, `enumerate`, `chunks n`, `windows n`, `partition f`, `group_by key`, `tally`, `to_set`, `join sep` |
+| `Vector<T>` | `len`, `is_empty`, `first`, `last`, `get i`, `xs[2..5]`, `xs[2..]`, `xs[..5]`, `contains x`, `push x`!, `pop`!, `insert i x`!, `remove i`!, `swap i j`!, `extend ys`!, `clear`!, `fill x`!, `truncate n`!, `split_off n`!, `retain f`!, `dedup`!, `sort`!, `sort_by key`!, `sort_with order`!, `reverse`!, `sorted`, `reversed`, `map f`, `filter f`, `filter_map f`, `flat_map f`, `fold start f`, `any f`, `all f`, `find f`, `position f`, `sum`, `min`, `max`, `min_by key`, `max_by key`, `min_with order`, `max_with order`, `top n`, `top_by n key`, `take n`, `skip n`, `take_while f`, `skip_while f`, `zip ys`, `enumerate`, `chunks n`, `windows n`, `partition f`, `group_by key`, `tally`, `to_set`, `join sep` |
 | `Map<K, V>` | `len`, `is_empty`, `get k`, `get_mut k`! (an Option of the value, to change it), `contains_key k`, `insert k v`!, `remove k`!, `keys`, `values`, `to_vector`, `top n`, `retain f`!, `clear`!. It keeps the order in which things were added, and `==` ignores it |
 | `SortedMap<K, V>` | Needs `use Nozomi.SortedMap`. What a Map has up to `to_vector` and its `m[k]`, and `first`, `last`, `pop_first`!, `pop_last`!, `before k`, `after k`, `starting k`, `between k l`. It keeps its keys in order |
 | `Set<T>` | `from xs`, `len`, `contains x`, `insert x`!, `remove x`!, `union s`, `intersection s`, `difference s`, `to_vector`, and `==` in any order |

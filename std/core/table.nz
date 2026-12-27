@@ -58,7 +58,7 @@ impl Table
   unsafe let place &self (slot: usize) : usize = usize.from (unsafe (self.place_at slot).read)
 
   /// Fills a free slot of a group.
-  unsafe let fill &mut self (group: usize) (tag: u64) (place: u32) =
+  unsafe let occupy &mut self (group: usize) (tag: u64) (place: u32) =
     unsafe
       let tags = self.tags group
       let i = Eight.first (Self.free_in tags)

@@ -51,10 +51,13 @@ impl Vector<T>
   val remove : &mut self -> usize -> T
   /// Lets the items at two places change places.
   val swap : &mut self -> usize -> usize -> ()
-  /// Moves all items of another Vector to the end of this one.
+  /// Moves all items of another Vector to the end of this one. `xs.extend ys.iter` leaves
+  /// `ys` as it is, if its items are as cheap to copy as numbers.
   val extend : &mut self -> Vector<T> -> ()
   /// Takes out all items from a place on, and gives them.
   val split_off : &mut self -> usize -> Vector<T>
+  /// Puts a copy of this one in the place of every item: `counts.fill 0`.
+  val fill : &mut self -> T -> ()
   /// Removes all items.
   val clear : &mut self -> ()
   /// Removes the items after the first so many.

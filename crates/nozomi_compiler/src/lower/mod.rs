@@ -126,6 +126,8 @@ struct Ctx<'a> {
     shared: HashSet<String>,
     /// The variables a `move fun` around this has a copy of.
     copied: HashSet<String>,
+    /// The names of a loop for the items of a chain, and the variable that has them.
+    lost: HashMap<String, String>,
     /// The names for places inside Rust values, and what is there.
     in_rust: HashMap<String, RustTy>,
 }
@@ -187,6 +189,8 @@ struct Lowerer<'a> {
     /// Names for a `&` that another value holds, by place.
     stored_borrows: HashSet<usize>,
     sees_copies: bool,
+    /// The variable that the chain of a loop starts with, and whether it is a `for mut`.
+    chain_of: Option<(String, bool)>,
     /// What each name of a `for` or a `match` is borrowed from, by the place
     /// of the name, and the same for the pattern being read.
     lent_from: HashMap<usize, Span>,
@@ -291,6 +295,7 @@ fn lower_from<'a>(
         lent_from: HashMap::new(),
         from: None,
         sees_copies: false,
+        chain_of: None,
         borrows: HashMap::new(),
         warnings: Vec::new(),
         last_steps: HashSet::new(),

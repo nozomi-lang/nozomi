@@ -20,3 +20,15 @@ let main () =
   add
   print "#{count}"
 ```
+
+A loop over a chain, such as `xs.zip ys` or `xs.skip 1`, gets copies of numbers too, also
+with `for mut`. To change the items, go over their places:
+
+```nozomi
+let main () =
+  let mut totals: Vector<u32> = [1, 2]
+  let more: Vector<u32> = [10, 20]
+  for i in 0..totals.len
+    totals[i] += more[i]
+  print "#{totals:?}"
+```

@@ -1,0 +1,23 @@
+let all (rows: &Vector<Vector<u64>>) : Vector<u64> =
+  let mut found = []
+  for i in 0..rows.len
+    found.extend rows[i].iter
+  found
+
+let main () =
+  let rows: Vector<Vector<u64>> = [[1, 2], [], [3]]
+  let mut numbers: Vector<u64> = [0]
+  numbers.extend rows[0].iter
+  numbers.extend rows[2].iter
+  print "#{numbers:?} #{all rows:?} #{rows:?}"
+
+  let more: Vector<u64> = [8, 9]
+  numbers.extend more.iter
+  numbers.extend more.iter
+  print "#{numbers:?} #{more:?}"
+
+  let words: Vector<String> = ["tea", "lamp"]
+  let mut lent: Vector<&String> = []
+  lent.extend words.iter
+  lent.extend words.iter
+  print "#{lent:?} #{words:?}"

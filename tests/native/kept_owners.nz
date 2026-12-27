@@ -1,0 +1,41 @@
+use Nozomi.Deque
+use Nozomi.SortedMap
+
+struct Shelf
+  books: SortedMap<String, u32>
+
+let make () =
+  let mut books = SortedMap.new
+  books["b"] = 2
+  books["a"] = 1
+  Shelf { books }
+
+let first_large (all: &Mutex<SortedMap<String, u32>>) : String? =
+  for (name, n) in all.lock.value
+    return Some name.clone if n > 1
+  None
+
+let main () =
+  let all: Mutex<SortedMap<String, u32>> = Mutex.new make.books
+
+  for (name, n) in all.lock.value
+    print "#{name} #{n}"
+
+  // The lock is free again after the loop.
+  all.lock.value["c"] = 3
+
+  for (name, _) in all.lock.value
+    continue if name == "a"
+    print name
+    break
+
+  print "#{first_large all:?} #{all.lock.value.len}"
+
+  for (name, n) in make.books
+    print "#{name} #{n}"
+
+  let waiting: Mutex<Deque<u32>> = Mutex.new Deque.new
+  waiting.lock.value.push_back 7
+  for n in waiting.lock.value
+    print n
+  print waiting.lock.value.len

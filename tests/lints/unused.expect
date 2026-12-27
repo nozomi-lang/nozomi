@@ -14,3 +14,4 @@ unused.nz:42:3: warning[unused-function]: nothing uses `helper`
 unused.nz:43:3: warning[unused-function]: nothing uses `recursive`
 unused.nz:44:19: warning[unused-variable]: nothing uses `y`
 unused.nz:45:7: warning[unused-mut]: `block` never changes
+unused.nz:47:8: warning[unused-variable]: `x` gets a value, but nothing reads it

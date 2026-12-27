@@ -44,3 +44,8 @@ let main () =
   let add = fun x y -> x + 1.0
   let mut block: Block<f64> = Block.new 1
   print "#{block.len} #{add 1.0 2.0} #{a} #{b}"
+  for (mut x, y) in [1.0].zip [2.0]
+    x += y
+  for (mut x, y) in [1.0].zip [2.0]
+    x += y
+    print x

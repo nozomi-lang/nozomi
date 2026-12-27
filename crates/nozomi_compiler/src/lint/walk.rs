@@ -242,6 +242,19 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
         }
     }
 
+    /// Those with a `mut` in the pattern: to change them isn't to use them.
+    fn own_variables(&mut self, p: &Pat) {
+        match &p.kind {
+            PatKind::Bind { name, mutable: true } => {
+                if let Some(l) = self.find(name) {
+                    l.what = What::Variable(true);
+                }
+            }
+            PatKind::Tuple(items) => items.iter().for_each(|i| self.own_variables(i)),
+            _ => {}
+        }
+    }
+
     fn field(&mut self, (field, p): &(String, Pat), what: What) {
         let is_short = matches!(&p.kind, PatKind::Bind { name, .. } if name == field);
         self.pat(p, if is_short && what != What::Fixed { What::Field } else { what }, None);
@@ -357,10 +370,18 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
 
                 self.expr(target);
             }
-            Stmt::For { pat, iter, body, .. } => {
+            Stmt::For { mutable, pat, iter, body, .. } => {
                 self.expr(iter);
+                // In `for (mut x, y) in …`, `x` is a variable of its own.
+                let items = self.typed.exprs.get(&(iter as *const Expr)).map(&self.show);
+                let has_own = !mutable && items.is_some_and(|t| !t.contains("&mut"));
                 self.scope(|w| {
                     w.pat(pat, What::Variable(false), None);
+
+                    if has_own {
+                        w.own_variables(pat);
+                    }
+
                     w.expr(body);
                 });
             }

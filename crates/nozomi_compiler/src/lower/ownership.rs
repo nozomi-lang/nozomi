@@ -213,6 +213,19 @@ impl<'a> Lowerer<'a> {
             return;
         }
 
+        let is_borrow = |n: &str| matches!(self.cx.vars[n].ty, Ty::Ref(_) | Ty::RefMut(_));
+
+        if let Some((n, items)) = root(place).filter(|n| !is_borrow(n)).and_then(|n| self.cx.lost.get_key_value(n)) {
+            let (name, items) = (shown(n), items.clone());
+            let e = self.error(
+                "changed-copy",
+                &place.span,
+                format!("{name} is a copy of an item, so {items} wouldn't change"),
+            );
+            e.help = Some(by_place(&items) + ". To change the copy, give it a name with `let mut`");
+            return;
+        }
+
         match &place.kind {
             Kind::Local(n) => {
                 let v = self.cx.vars[n].clone();
@@ -304,6 +317,7 @@ impl<'a> Lowerer<'a> {
         };
 
         let made = root(borrow).and_then(|n| self.made.get(self.bound.get(n)?)).filter(|_| is_part).cloned();
+        let items = root(borrow).and_then(|n| self.cx.lost.get(n)).cloned();
         let e = self.error("not-mutable", &borrow.span, message);
 
         if let (Some((span, fix)), Some(n)) = (made, name) {
@@ -313,7 +327,9 @@ impl<'a> Lowerer<'a> {
             return;
         }
 
-        e.help = Some(if is_stored {
+        e.help = Some(if let Some(items) = items {
+            by_place(&items)
+        } else if is_stored {
             "to change the value, store a `&mut` borrow of it instead, as in `[&mut a]`".into()
         } else {
             "borrow it mutably: `for mut`, `match &mut` or a `&mut` parameter, or change a copy made with `.clone`"
@@ -582,4 +598,10 @@ fn is_call_written(call: &Expr) -> bool {
 fn is_bytes_of_name(call: &Expr) -> bool {
     let Kind::Call(name, xs) = &call.kind else { return false };
     name == "string_bytes" && is_call_written(call) && xs[0].span.start == call.span.start
+}
+
+/// How to change the items that a chain only gives.
+fn by_place(items: &str) -> String {
+    let name = items.trim_matches('`');
+    format!("to change {items}, go over its places, as in `for i in 0..{name}.len` with `{name}[i]`")
 }

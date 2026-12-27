@@ -481,7 +481,7 @@ impl<'a> Lowerer<'a> {
                                 let x = self.arg(&a(0), None);
                                 Arg::Core(self.as_items(x))
                             }
-                            _ => a(0),
+                            _ => self.lent_iter(&a(0), &t).map_or_else(|| a(0), Arg::Core),
                         };
 
                         let x = self.arg_as(&more, &vector(t));
@@ -711,6 +711,25 @@ impl<'a> Lowerer<'a> {
         let x = self.own_as(x, &of);
         let items = vector(self.taken(&item, &span));
         collect(ex(Kind::Each(item, bx(x)), items, &span))
+    }
+
+    /// `ys.iter` in `xs.extend ys.iter`, if `ys` can keep its items: they are as cheap to copy
+    /// as a number, or `xs` has borrows.
+    fn lent_iter(&mut self, given: &Arg<'a>, item: &Ty) -> Option<Expr> {
+        let Arg::Ast(e) = given else { return None };
+        let ExprKind::Field(of, name) = &e.kind else { return None };
+        let Ty::Vector(t) = self.type_of(of).strip().clone() else { return None };
+
+        if name != "iter"
+            || !self.is_copy(item)
+            || !matches!(of.kind, ExprKind::Name(_) | ExprKind::Field(..) | ExprKind::Index(..))
+        {
+            return None;
+        }
+
+        let from = self.expr(of, None);
+        let (items, given) = self.items(from, &t);
+        (given == *item).then(|| collect(items))
     }
 
     /// What the `iter` of a type gives.
