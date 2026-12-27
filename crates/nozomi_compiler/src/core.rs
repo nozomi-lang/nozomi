@@ -210,6 +210,8 @@ pub struct Program {
     pub own_fields: MethodFields,
     /// Code that could be simpler (`lint/`).
     pub warnings: Vec<CheckError>,
+    /// For `nozomi why`: `ranges.rs` fills it in for each function, if it is there.
+    pub notes: Option<HashMap<String, crate::ranges::Notes>>,
 }
 
 /// Fields of `self`, by the names of the type and the method.

@@ -21,6 +21,7 @@
 | `nozomi fix file.nz` | Makes the fixes that need no decision, for errors and warnings. With the main file of a program, in its modules too, and without a file in all of a project. The files must be committed, or add `--allow-dirty` |
 | `nozomi explain code` | Explains an error or a warning, such as `use-after-move`. `--last` takes the last one |
 | `nozomi guide` | Prints [the whole language](language.md) on one page, for an AI. There is a [skill](../skills/nozomi/SKILL.md) that uses it |
+| `nozomi why function file.nz` | Shows the overflow and index checks that stay in a function, and why. See [below](#which-checks-stay) |
 | `nozomi types file.nz` | Shows the inferred types that can be named in the file |
 | `nozomi interface file.nz` | Shows a draft of a module's `.nzi`, with `_` where the code doesn't say the type |
 | `nozomi fmt file.nz` | Formats a file, and never changes what the program does. What only the types can say, such as an `&` that a call doesn't need, `nozomi check` finds and `nozomi fix` changes |
@@ -90,6 +91,41 @@ target-cpu = "x86-64"
 
 On ARM, programs run on every 64-bit processor, and on a Mac on every one since the M1.
 `nozomi run`, `nozomi test` and `nozomi build --debug` ignore this: they are quick to build.
+
+## Which Checks Stay
+
+A sum that gets too large stops the program, and so does an index outside of a list. Nozomi
+leaves out the checks for that where it can show that they never fail. When a loop is slower
+than you expect, `nozomi why` shows the ones that stay:
+
+```sh
+nozomi why main benches/fannkuch.nz
+```
+
+```
+`main` keeps 21 checks in loops
+
+benches/fannkuch.nz:19:7: overflow in `left -= 1`
+    nothing shows that `left` is at least 1: a test for `left >= 1` before it removes the check
+benches/fannkuch.nz:28:26: index in `cards[low]`
+    nothing shows that the index is less than `cards.len`: a test for `low < cards.len` before it removes the check
+…
+```
+
+Here `while left > 1` instead of `while left != 1` removes the first one. The second one is in
+a loop that goes on while `low < high`, and `high` only gets smaller there. So a single
+`if high < cards.len` before the loop removes all four checks of `cards` in it.
+
+- Without a function, `nozomi why file.nz` shows how many checks each one keeps. In a project
+  it needs no file either.
+- A method is `Order.total`, or only `total`.
+- The code in a closure counts as a loop, since it may run for each item of a list.
+- For a function that is used with several types, it shows what stays for any of them.
+- What the library checks inside its own functions isn't shown, nor what you test yourself,
+  such as with `assert` or `.unwrap`.
+- `+%`, `-%` and `*%` wrap around instead of stopping the program, so they have no check.
+
+These are the checks that Nozomi leaves to `rustc`, which may still remove some of them.
 
 ## A Small Program
 

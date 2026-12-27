@@ -20,6 +20,7 @@
 mod chains;
 mod changes;
 mod lengths;
+mod notes;
 mod sums;
 
 use crate::ast::BinOp;
@@ -27,8 +28,10 @@ use crate::check::INTS;
 use crate::core::*;
 use std::collections::{HashMap, HashSet};
 
+pub use notes::{Index, Notes, Number};
+
 /// The least and the greatest value.
-type Range = (i128, i128);
+pub(crate) type Range = (i128, i128);
 
 /// No Vector or text is longer: its bytes have to fit in the memory.
 const LONGEST: i128 = i64::MAX as i128;
@@ -42,10 +45,12 @@ pub fn prove(program: &mut Program) {
         let mut names = Names::default();
         names.read(&mut f.body, false);
         let mut p = Prover::new(names, &empty);
+        p.notes = program.notes.as_ref().map(|_| Notes::default());
         p.value(&mut f.body, &mut State::default());
         chains::prove(&mut f.body, &p.names);
         sums::find(&mut f.body, &p.names);
         changes::find(&mut f.body, &empty);
+        program.notes.iter_mut().zip(p.notes).for_each(|(all, notes)| drop(all.insert(f.name.clone(), notes)));
     }
 }
 
@@ -57,7 +62,7 @@ fn is_empty(t: &TypeDef) -> bool {
     }
 }
 
-fn range_of(ty: &Ty) -> Option<Range> {
+pub(crate) fn range_of(ty: &Ty) -> Option<Range> {
     let Ty::Int(name) = ty.strip() else { return None };
     debug_assert!(INTS.contains(name));
 
@@ -71,12 +76,12 @@ fn range_of(ty: &Ty) -> Option<Range> {
     Some(if name.starts_with('i') { (-half, half - 1) } else { (0, half * 2 - 1) })
 }
 
-fn within(inner: Range, outer: Range) -> bool {
+pub(crate) fn within(inner: Range, outer: Range) -> bool {
     outer.0 <= inner.0 && inner.1 <= outer.1
 }
 
 /// Every whole number that `a op b` can be, if it could be any size.
-fn arith(op: BinOp, a: Range, b: Range) -> Option<Range> {
+pub(crate) fn arith(op: BinOp, a: Range, b: Range) -> Option<Range> {
     use BinOp::*;
     let of_ends = |f: fn(i128, i128) -> Option<i128>| {
         let all = [f(a.0, b.0)?, f(a.0, b.1)?, f(a.1, b.0)?, f(a.1, b.1)?];
@@ -236,11 +241,21 @@ struct Prover<'p> {
     /// The most that one round of the loop adds to a name and takes from it.
     /// `None` when it changes in another way.
     added: HashMap<String, Option<Range>>,
+    /// For `nozomi why`.
+    notes: Option<Notes>,
 }
 
 impl<'p> Prover<'p> {
     fn new(names: Names, empty: &'p HashSet<Ty>) -> Self {
-        Prover { offsets: HashMap::new(), names, empty, loops: Vec::new(), returns: None, added: HashMap::new() }
+        Prover {
+            offsets: HashMap::new(),
+            names,
+            empty,
+            loops: Vec::new(),
+            returns: None,
+            added: HashMap::new(),
+            notes: None,
+        }
     }
 
     /// Go through `e`, and find what it can be when it is a whole number.
@@ -261,11 +276,13 @@ impl<'p> Prover<'p> {
                 self.operands(e, st);
                 let Kind::Index(list, index) = &mut e.kind else { unreachable!() };
                 self.settle_index(list, index, st);
+                self.note_index(list, index, st);
                 None
             }
             Kind::Arith(op, a, b, fits) => {
-                let (a, b) = (self.value(a, st), self.value(b, st));
-                let found = a.zip(b).and_then(|(a, b)| arith(*op, a, b));
+                let (x, y) = (self.value(a, st), self.value(b, st));
+                self.note_numbers(&e.span, [(a, x), (b, y)]);
+                let found = x.zip(y).and_then(|(x, y)| arith(*op, x, y));
                 self.settle(*op, found, any, fits)
             }
             Kind::Std(name @ ("int.from" | "int.truncate_from"), xs) => {
@@ -501,9 +518,10 @@ impl<'p> Prover<'p> {
                     self.added.insert(name.clone(), None);
                 }
             }
-            Stmt::Update(place, op, value, _, fits) => {
+            Stmt::Update(place, op, value, span, fits) => {
                 let by = self.value(value, st);
                 let before = self.value(place, st);
+                self.note_numbers(span, [(place, before), (value, by)]);
                 let rooms = before
                     .zip(by)
                     .map(|(a, b)| lengths::rooms_after(*op, (self.rooms(place, st), a), (self.rooms(value, st), b)));

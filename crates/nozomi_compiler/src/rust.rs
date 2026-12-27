@@ -3482,7 +3482,7 @@ fn start(p: &Program, name: &str, args: &str) -> String {
 }
 
 /// `(a == b)` without the parentheses, but not `(a).b == (c)`.
-fn without_parens(text: &str) -> &str {
+pub(crate) fn without_parens(text: &str) -> &str {
     let inside = text.strip_prefix('(').and_then(|t| t.strip_suffix(')'));
     let mut depth = 0;
     let is_whole = inside.is_some_and(|inside| {

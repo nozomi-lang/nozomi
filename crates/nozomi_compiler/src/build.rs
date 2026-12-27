@@ -39,6 +39,17 @@ pub fn check(path: &str, source: &str) -> Result<(Vec<CheckError>, Sources), Bui
     checked(path, source).map(|t| (t.warnings, t.sources))
 }
 
+/// The program that a file belongs to, with what `ranges.rs` knew about its numbers.
+pub(crate) fn with_notes(path: &str, source: &str) -> Result<Translated, BuildError> {
+    let (main, text) = program_of(path, source)?;
+    let lower = |file: &File, typed: Typed, crates: &Crates| {
+        let mut program = crate::lower::lower_all(file, typed, crates)?;
+        program.notes = Some(HashMap::new());
+        Ok(program)
+    };
+    translate_with(&main, &text, &lower, false, None, CratesFor::Run)
+}
+
 /// The text of a file, with the type of everything it leaves without one.
 pub fn types(path: &str, source: &str) -> Result<String, BuildError> {
     types_and_fields(path, source).map(|found| found.0)
@@ -205,7 +216,7 @@ pub(crate) struct Translated {
     pub sources: Sources,
     pub crates: Libraries,
     pub uses_rust: bool,
-    file: File,
+    pub file: File,
     names: Names,
     pub warnings: Vec<CheckError>,
 }

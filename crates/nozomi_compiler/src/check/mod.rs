@@ -38,7 +38,8 @@ use crate::rust_crates::{
 use crate::Whole;
 use exhaustive::*;
 use expressions::*;
-use hints::{nearest, own_word};
+pub use hints::nearest;
+use hints::own_word;
 pub use members::{builtin_members, builtin_signature};
 use module::*;
 pub use names::{names_after, names_in, names_in_fn};

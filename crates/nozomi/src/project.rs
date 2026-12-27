@@ -156,7 +156,7 @@ pub fn main_file(verb: &str) -> Result<String, ExitCode> {
     let library = root.join("src/lib.nz");
 
     if !main.is_file() && library.is_file() {
-        if verb == "check" || verb == "fix" {
+        if matches!(verb, "check" | "fix" | "why") {
             return Ok(library.to_string_lossy().into_owned());
         }
 
@@ -174,7 +174,11 @@ pub fn main_file(verb: &str) -> Result<String, ExitCode> {
 }
 
 pub fn no_file(verb: &str) -> ExitCode {
-    let act = if verb == "fmt" { "format" } else { verb };
+    let act = match verb {
+        "fmt" => "format",
+        "why" => "look at",
+        _ => verb,
+    };
     eprintln!(
         "error: there is no file to {act}, and no `package.toml` here or above\n   \
          = help: name a file, as in `nozomi {verb} file.nz`, or start a project with `nozomi new <name>`"

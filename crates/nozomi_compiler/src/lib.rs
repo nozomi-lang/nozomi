@@ -37,6 +37,7 @@ pub mod steps;
 pub mod toolchain;
 mod usage;
 pub mod value;
+pub mod why;
 
 pub use nozomi_syntax::{ast, whole::Whole};
 

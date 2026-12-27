@@ -106,7 +106,7 @@ pub(super) fn is_related(a: &str, b: &str) -> bool {
 
 /// A variable or a field of one, as `world.rows`. A borrow stands for what it
 /// borrows, which nothing else can change while it is used.
-fn path(place: &Expr) -> Option<String> {
+pub(super) fn path(place: &Expr) -> Option<String> {
     match &place.kind {
         Kind::Local(name) => Some(name.clone()),
         Kind::Field(of, name) => Some(format!("{}.{name}", path(of)?)),
@@ -261,12 +261,14 @@ impl Prover<'_> {
         }
     }
 
+    pub(super) fn fits_in(&self, list: &Expr, index: &Expr, st: &State) -> bool {
+        matches!(list.ty, Ty::Vector(_))
+            && path(list).is_some_and(|list| self.rooms(index, st).iter().any(|r| *r.0 == *list && r.1 >= 1))
+    }
+
     /// Leaves out the check of `list[index]`, or puts it back.
     pub(super) fn settle_index(&self, list: &Expr, index: &mut Expr, st: &State) {
-        let is_inside = matches!(list.ty, Ty::Vector(_))
-            && path(list).is_some_and(|list| self.rooms(index, st).iter().any(|r| *r.0 == *list && r.1 >= 1));
-
-        if is_inside {
+        if self.fits_in(list, index, st) {
             let bare = Expr { kind: Kind::Unit, ty: index.ty.clone(), span: index.span.clone() };
             let inner = std::mem::replace(index, bare);
             index.kind = Kind::Std("index.inside", vec![inner]);

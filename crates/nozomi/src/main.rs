@@ -61,6 +61,8 @@
 //! fix as edits. `nozomi fix [file.nz]` makes the fixes that need no decision
 //! (`fix.rs`), and `nozomi explain <code>` explains an error (`explain.rs`).
 //! `nozomi guide` teaches the language to an AI (`guide.rs`).
+//!
+//! `nozomi why [function] [file.nz]` — the overflow and index checks that stay (`why.rs`).
 
 mod bench;
 mod explain;
@@ -73,6 +75,7 @@ mod project;
 mod report;
 mod testing;
 mod watch;
+mod why;
 
 use nozomi_compiler::ast::File;
 use nozomi_compiler::build::{check_to_run, BuildError, ToRun};
@@ -126,6 +129,9 @@ nozomi explain <code>           explain an error, such as `use-after-move`:
                                 --last explains the last one you got
 nozomi guide                    the whole language, for an AI: a name, such as
                                 `Json`, shows a module of the library
+nozomi why <function> <file.nz> show the overflow and index checks that stay in
+                                a function, and why: without a function, how
+                                many there are in each
 nozomi types <file.nz>          show the file with every type written out
 nozomi interface <file.nz>      show a draft of its `.nzi`, with `_` for what
                                 the code doesn't say: --all, when it has one
@@ -143,7 +149,7 @@ nozomi bench [name…]            time the benchmarks: --against <commit>
                                 --compile times `check`, `build` and `run` for
                                 programs of up to a million lines
 
-In a project, `run`, `build` and `check` need no file: they take `src/main.nz`.
+In a project, `run`, `build`, `check` and `why` need no file: they take `src/main.nz`.
 `lint` and `fmt` then take all of its files.
 With `--locked`, `run`, `build`, `check` and `test` fail if `package.lock` would change,
 and with `--offline` they never use the network. For `run`, these go before the file.
@@ -269,6 +275,10 @@ fn main() -> ExitCode {
 
     if args.first().is_some_and(|a| a == "guide") {
         return guide::command(&args[1..]);
+    }
+
+    if args.first().is_some_and(|a| a == "why") {
+        return why::command(&args[1..]);
     }
 
     if args.first().is_some_and(|a| a == "interface") {

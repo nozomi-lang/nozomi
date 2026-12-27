@@ -221,7 +221,7 @@ impl Checker<'_> {
 }
 
 /// The name closest to `name`, if one is a typo away.
-pub(super) fn nearest<'n>(name: &str, names: impl Iterator<Item = &'n str>) -> Option<&'n str> {
+pub fn nearest<'n>(name: &str, names: impl Iterator<Item = &'n str>) -> Option<&'n str> {
     names
         .map(|other| (distance(name, other), other))
         .filter(|(distance, _)| *distance <= 2 && distance * 2 <= name.len())
