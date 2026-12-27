@@ -1,0 +1,26 @@
+mod Blocks
+mod Entities
+mod Inlines
+mod Line
+mod Links
+mod Markdown
+mod Page
+mod Punctuation
+mod RawHtml
+mod Scan
+mod Spec
+mod Tags
+
+/// Prints Markdown files as one HTML text. Without a file, it reads what is piped in.
+let main (files: Vector<String>) =
+  let text = if files.is_empty then Io.read_all else try read_all files
+  Io.write_bytes (Markdown.to_html text).bytes
+  Ok ()
+
+let read_all (files: &Vector<String>) =
+  let mut text = ""
+
+  for file in files
+    text.push_str (try Fs.read file)
+
+  Ok text

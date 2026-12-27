@@ -1,0 +1,36 @@
+//! Compares the HTML of every example in the specification of CommonMark.
+
+use Crate.Markdown.to_html
+
+struct Example
+  number: usize
+  markdown: String
+  html: String
+
+/// An example has 32 backticks around it, and a `.` between the text and its HTML. A `→` is
+/// a tab.
+let examples (spec: &String) : Vector<Example> =
+  let fence = "`".repeat 32
+  let mut examples = []
+
+  for part in spec.replace "→" "\t" |> .split "#{fence} example\n" |> .skip 1
+    let (markdown, rest) = part.split_once "\n.\n" |> .unwrap_or ("", "")
+    let (html, _) = rest.split_once fence |> .unwrap_or ("", "")
+    examples.push Example { number: examples.len + 1, markdown: "#{markdown}\n", html: html.clone }
+
+  examples
+
+#[test]
+let every_example_of_the_specification () =
+  let examples = examples (try Fs.read "spec/spec.txt")
+  let mut wrong: Vector<usize> = []
+
+  for example in examples
+    let html = to_html example.markdown
+    if html != example.html then
+      eprint "example #{example.number}\n#{example.markdown}\nwanted:\n#{example.html}\nfound:\n#{html}"
+      wrong.push example.number
+
+  assert examples.len == 652
+  assert wrong == []
+  Ok ()

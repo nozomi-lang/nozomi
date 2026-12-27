@@ -1,0 +1,39 @@
+//! Small steps through a text. A place is a number of bytes from its start.
+
+/// The character at a place, if it is one byte long. After the end it is `'\0'`, which
+/// no text has here.
+let char_at (text: &String) (at: usize) : char = char.from (text.bytes.get at |> .unwrap_or 0)
+
+/// The next place where a character doesn't pass the test.
+let skip (text: &String) (at: usize) (test: char -> bool) : usize =
+  let mut at = at
+  while at < text.len && test (char.from text.bytes[at])
+    at += 1
+  at
+
+let skip_spaces (text: &String) (at: usize) : usize = skip text at is_space
+
+/// Is there nothing after this place but spaces?
+let is_blank (text: &String) (at: usize) = skip_spaces text at == text.len
+
+/// Without the spaces around it. `.trim` takes others away too, as the one of `&nbsp;`.
+let trim (text: &String) : &String =
+  let start = skip_spaces text 0
+  let mut end = text.len
+  while end > start && is_space (char_at text (end - 1))
+    end -= 1
+  text.get (start..end) |> .unwrap_or ""
+
+let is_space (c: char) = c == ' ' || c == '\t' || c == '\n'
+
+/// Is it one of the marks that a backslash makes ordinary?
+let is_ascii_mark (c: char) =
+  let n = u32.from c
+  n > 32 && n < 127 && !c.is_alphanumeric
+
+let from (text: &String) (at: usize) : &String = text.get (at..text.len) |> .unwrap_or ""
+
+/// The place of a text, from another place on.
+let find_from (text: &String) (at: usize) (wanted: &String) : usize? = from text at |> .find wanted |> .map (_ + at)
+
+let line_breaks (bytes: &Vector<u8>) : usize = bytes.filter (fun b -> char.from b == '\n') |> .count

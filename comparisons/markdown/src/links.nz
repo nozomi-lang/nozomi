@@ -1,0 +1,126 @@
+//! The parts of a link: `[label](destination "title")`, and `[label]: destination "title"`.
+//! Each function takes a place, and gives what is there with the place after it.
+
+use Crate.Scan.{char_at, is_ascii_mark, is_blank, is_space, skip, skip_spaces}
+use Nozomi.SortedMap
+
+/// Where a link goes. Both are as written, with their backslashes and entities.
+struct Target deriving Copy, Clone
+  url: &String
+  title: &String?
+
+struct Definition
+  url: String
+  title: String?
+
+/// By their labels. A Map would be faster, but someone could choose labels that all have
+/// the same hash.
+type Definitions = SortedMap<String, Definition>
+
+const LONGEST_LABEL: usize = 999
+/// How deep parentheses can be in a destination.
+const DEEPEST: usize = 32
+
+let lent (definition: &Definition) : Target =
+  let title: &String? = if let Some title = &definition.title then Some title else None
+  Target { url: definition.url, title }
+
+/// Two labels are the same if only the case and the spaces differ. `ß` is `SS` in upper case,
+/// and `ẞ` only after it was in lower case.
+let normal (label: &String) : String =
+  label.split_where is_space |> .filter (!_.is_empty) |> .join " " |> .lower |> .upper
+
+/// `[label]`. A bracket in it needs a backslash.
+let label (text: &String) (at: usize) : (&String, usize)? =
+  return None if char_at text at != '['
+  let end = try skip_to text (at + 1) ']' (_ == '[')
+  let label = try text.get (at + 1..end)
+  if label.len <= LONGEST_LABEL then Some (label, end + 1) else None
+
+/// Goes to a character that has no backslash before it. There is none if something that is
+/// `wrong` comes first.
+let skip_to (text: &String) (at: usize) (wanted: char) (wrong: char -> bool) : usize? =
+  let mut at = at
+
+  while at < text.len
+    let c = char_at text at
+    return Some at if c == wanted
+    return None if wrong c
+    at += if c == '\\' && is_ascii_mark (char_at text (at + 1)) then 2 else 1
+
+  None
+
+let destination (text: &String) (at: usize) : (&String, usize)? =
+  if char_at text at == '<' then
+    let end = try skip_to text (at + 1) '>' (fun c -> c == '<' || c == '\n')
+    return Some (try text.get (at + 1..end), end + 1)
+
+  let mut end = at
+  let mut depth: usize = 0
+
+  while end < text.len
+    match char_at text end with
+      | '\\' when is_ascii_mark (char_at text (end + 1)) -> end += 1
+      | '(' -> depth += 1
+      | ')' when depth == 0 -> break
+      | ')' -> depth -= 1
+      | c when u32.from c <= 32 || u32.from c == 127 -> break
+      | _ -> ()
+    return None if depth > DEEPEST
+    end += 1
+
+  if end > at && depth == 0 then Some (try text.get (at..end), end) else None
+
+/// `"title"`, `'title'` or `(title)`.
+let title (text: &String) (at: usize) : (&String, usize)? =
+  let end =
+    match char_at text at with
+      | '(' -> try skip_to text (at + 1) ')' (_ == '(')
+      | '"' -> try skip_to text (at + 1) '"' (fun _ -> false)
+      | '\'' -> try skip_to text (at + 1) '\'' (fun _ -> false)
+      | _ -> return None
+  Some (try text.get (at + 1..end), end + 1)
+
+/// `(destination "title")`, both of which can be left out.
+let target (text: &String) (at: usize) : (Target, usize)? =
+  return None if char_at text at != '('
+  let start = skip_spaces text (at + 1)
+  let (url, end) = destination text start |> .unwrap_or ("", start)
+  let next = skip_spaces text end
+  let titled = if next > end then title text next else None
+  let (title, end) = if let Some (title, end) = titled then (Some title, end) else (None, end)
+  let end = skip_spaces text end
+  if char_at text end == ')' then Some (Target { url, title }, end + 1) else None
+
+/// `[label]: destination "title"`, alone on its lines.
+let definition (text: &String) (at: usize) : (String, Definition, usize)? =
+  let (label, end) = try label text at
+  return None if char_at text end != ':' || is_blank label 0
+  let (url, end) = try destination text (skip_spaces text (end + 1))
+  let next = skip_spaces text end
+  let titled = if next > end then title text next else None
+
+  if let Some (title, end) = titled then
+    if let Some end = line_end text end then
+      return Some (normal label, Definition { url: url.clone, title: Some title.clone }, end)
+
+  // What looked like a title on the next line belongs to the paragraph.
+  Some (normal label, Definition { url: url.clone, title: None }, try line_end text end)
+
+/// The start of the next line, if there are only spaces before it.
+let line_end (text: &String) (at: usize) : usize? =
+  let end = skip text at (fun c -> c == ' ' || c == '\t')
+  return Some end if end == text.len
+  if char_at text end == '\n' then Some (end + 1) else None
+
+#[test]
+let destinations_can_have_parentheses () =
+  assert destination "a(b)c d" 0 == Some ("a(b)c", 5)
+  assert destination "a(b" 0 == None
+  assert destination "<a b>" 0 == Some ("a b", 5)
+  assert destination "a\\)b)" 0 == Some ("a\\)b", 4)
+
+#[test]
+let labels_ignore_case_and_spaces () =
+  assert normal "  Foo\n bar " == normal "FOO BAR"
+  assert normal "ẞ" == normal "SS"

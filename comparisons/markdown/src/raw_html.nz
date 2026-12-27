@@ -1,0 +1,59 @@
+//! Blocks of HTML. A line starts one of seven kinds, and the kind says where it ends.
+
+use Crate.Scan.{char_at, from, is_blank, skip}
+use Crate.Tags.{is_letter, tag_end}
+
+/// What the last line of the block has.
+enum End deriving Copy, Clone
+  /// It comes before the next empty line.
+  | EmptyLine
+  /// One of the closing tags of `<pre>` and others like it.
+  | ClosingTag
+  | Mark &String
+
+impl End
+  let is_in &self (line: &String) =
+    match self with
+      | .EmptyLine -> false
+      | .Mark mark -> line.contains mark
+      | .ClosingTag ->
+        let line = line.lower
+        ["</script>", "</pre>", "</style>", "</textarea>"].any (line.contains _)
+
+/// How the block ends that this line starts, if it starts one.
+let start (line: &String) (is_in_paragraph: bool) : End? =
+  return Some (.Mark "-->") if line.starts_with "<!--"
+  return Some (.Mark "?>") if line.starts_with "<?"
+  return Some (.Mark "]]>") if line.starts_with "<![CDATA["
+  return Some (.Mark ">") if line.starts_with "<!" && is_letter (char_at line 2)
+
+  let is_closing = char_at line 1 == '/'
+  let at: usize = if is_closing then 2 else 1
+  let end = skip line at (fun c -> is_letter c || c.is_digit)
+  let name = line.get (at..end) |> .unwrap_or "" |> .lower
+  let next = char_at line end
+  let is_name = next == '\0' || " \t>".contains next
+
+  return Some .ClosingTag if is_name && !is_closing && is_raw name
+  return Some .EmptyLine if (is_name || from line end |> .starts_with "/>") && is_block name
+  return None if is_in_paragraph
+  let end = try tag_end line 0
+  if is_blank line end then Some .EmptyLine else None
+
+/// Markdown isn't read in these, also after an empty line.
+let is_raw (name: &String) =
+  match name with
+    | "pre" | "script" | "style" | "textarea" -> true
+    | _ -> false
+
+let is_block (name: &String) =
+  match name with
+    | "address" | "article" | "aside" | "base" | "basefont" | "blockquote" | "body" -> true
+    | "caption" | "center" | "col" | "colgroup" | "dd" | "details" | "dialog" | "dir" -> true
+    | "div" | "dl" | "dt" | "fieldset" | "figcaption" | "figure" | "footer" | "form" -> true
+    | "frame" | "frameset" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "head" -> true
+    | "header" | "hr" | "html" | "iframe" | "legend" | "li" | "link" | "main" -> true
+    | "menu" | "menuitem" | "nav" | "noframes" | "ol" | "optgroup" | "option" | "p" -> true
+    | "param" | "search" | "section" | "summary" | "table" | "tbody" | "td" -> true
+    | "tfoot" | "th" | "thead" | "title" | "tr" | "track" | "ul" -> true
+    | _ -> false

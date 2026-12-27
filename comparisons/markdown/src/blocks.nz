@@ -1,0 +1,378 @@
+//! Reads a text line by line, and finds its blocks: paragraphs, lists, code and so on.
+//!
+//! The result is one flat list and no tree, so that no text, however deeply its quotes and
+//! lists are nested, can fill the stack.
+
+use Crate.Line.Line
+use Crate.Links
+use Crate.Links.Definitions
+use Crate.RawHtml
+use Crate.Scan
+use Crate.Scan.{from, is_blank, skip, trim}
+
+enum Block
+  /// These three have in them what follows, up to their `End`.
+  | Quote
+  | List { start: u32?, is_loose: bool }
+  | Item
+  | End
+  /// The lines of the others are in `Document.lines`.
+  | Paragraph Range<usize>
+  | Heading usize Range<usize>
+  | Code { info: &String, lines: Range<usize> }
+  | Html Range<usize>
+  | Rule
+
+/// What a block has of a line.
+struct Part deriving Copy, Clone
+  /// So many spaces come first, if a list ends in the middle of a tab.
+  spaces: usize
+  text: &String
+
+struct Document
+  blocks: Vector<Block>
+  lines: Vector<Part>
+  definitions: Definitions
+
+/// A quote or an item that isn't closed yet.
+enum Container
+  | Quote
+  /// `list` is the place of its list in `blocks`. What is in the item starts at the column
+  /// `width`.
+  | Item { list: usize, marker: Marker, width: usize, is_empty: bool }
+
+/// Items with the same kind are in the same list: `-`, `+`, `*`, `.` or `)`.
+struct Marker deriving Copy, Clone
+  kind: char
+  number: u32?
+  len: usize
+
+/// The block without others in it that isn't closed yet.
+enum Leaf
+  | Nothing
+  | Paragraph
+  | Indented
+  | Fenced { fence: char, len: usize, indent: usize, info: &String }
+  | Html RawHtml.End
+
+struct Reader
+  document: Document
+  open: Vector<Container>
+  /// Where the quotes are in `open`.
+  quotes: Vector<usize>
+  leaf: Leaf
+  /// The first of the document's lines that is in the leaf.
+  first: usize
+  /// If the last line was empty: how many quotes it was in.
+  empty_in: usize?
+  /// No thematic break starts before this place of the line.
+  no_rule_before: usize
+
+let read (text: &String) : Document =
+  let document = Document { blocks: [], lines: [], definitions: Definitions.new }
+  let mut reader =
+    Reader { document, open: [], quotes: [], leaf: .Nothing, first: 0, empty_in: None, no_rule_before: 0 }
+
+  for line in text.lines
+    reader.read_line (Line.new line)
+
+  reader.close_to 0
+  reader.document
+
+impl Reader
+  let read_line &mut self (line: Line) =
+    let mut line = line
+    self.no_rule_before = 0
+    let depth = self.follow &mut line
+    let is_blank = line.is_blank
+
+    if depth < self.open.len || !self.goes_on &mut line then self.start_blocks (&mut line) depth
+
+    let is_raw =
+      match self.leaf with
+        | .Fenced { .. } | .Html _ -> true
+        | _ -> false
+    self.empty_in = if is_blank && !is_raw then Some self.quotes.len else None
+
+  /// Uses the markers of the open quotes and items, and says how many of them go on.
+  let follow &mut self (line: &mut Line) : usize =
+    for depth in 0..self.open.len
+      return self.follow_empty (&mut line) depth if line.is_blank
+
+      match self.open[depth] with
+        | .Quote ->
+          return depth if !starts_quote line
+          use_quote &mut line
+        | .Item { width, .. } ->
+          return depth if line.indent < width
+          line.use_columns width
+
+    self.open.len
+
+  /// All items go on after an empty line, and quotes don't. Without a look at each, as many
+  /// empty lines can follow many items.
+  let follow_empty &mut self (line: &mut Line) (depth: usize) : usize =
+    let end = self.quotes.find (_ >= depth) |> .unwrap_or self.open.len
+    let mut next = depth
+
+    // Code in an item can have more spaces than the item.
+    while next < end && line.indent > 0
+      if let .Item { width, .. } = &self.open[next] then line.use_columns width
+      next += 1
+
+    // An item that starts with an empty line can't have a second one.
+    if end == self.open.len && end > 0 then
+      if let .Item { width, is_empty: true, .. } = &mut self.open[end - 1] then width = usize.MAX
+
+    end
+
+  /// Gives the line to the leaf, if it goes on with that.
+  let goes_on &mut self (line: &mut Line) : bool =
+    match self.leaf with
+      | .Fenced { fence, len, indent, .. } ->
+        if ends_fence line fence len then self.close_leaf
+        else
+          line.use_columns indent
+          self.add_part line
+        true
+      | .Html .EmptyLine when line.is_blank -> false
+      | .Html end ->
+        self.add_part line
+        if end.is_in line.rest then self.close_leaf
+        true
+      | .Indented when line.indent > 3 || line.is_blank ->
+        line.use_columns 4
+        self.add_part line
+        true
+      | _ -> false
+
+  let add_part &mut self (line: &Line) =
+    self.document.lines.push Part { spaces: line.spaces, text: line.left }
+
+  /// Opens the quotes and items that start here, and then a leaf.
+  let start_blocks &mut self (line: &mut Line) (depth: usize) =
+    let mut depth = depth
+
+    while line.indent < 4 && !line.is_blank
+      return () if self.start_leaf (&mut line) depth
+      break if !(self.open_container (&mut line) depth)
+      depth += 1
+
+    self.add_text (&mut line) depth
+
+  /// What starts no other block is a paragraph or code, or goes on with a paragraph. That
+  /// one can be in quotes and items that the line has no markers for.
+  let add_text &mut self (line: &mut Line) (depth: usize) =
+    if line.is_blank then
+      self.close_leaf
+      self.close_to depth
+    else if self.is_in_paragraph then
+      self.document.lines.push Part { spaces: 0, text: line.rest }
+    else if line.indent > 3 then
+      self.start_child depth
+      self.leaf = .Indented
+      line.use_columns 4
+      self.add_part line
+    else
+      self.start_child depth
+      self.leaf = .Paragraph
+      self.document.lines.push Part { spaces: 0, text: line.rest }
+
+  let is_in_paragraph &self =
+    match self.leaf with
+      | .Paragraph -> true
+      | _ -> false
+
+  /// Starts a heading, a rule, fenced code or HTML, if this is one.
+  let start_leaf &mut self (line: &mut Line) (depth: usize) : bool =
+    let text = line.rest
+
+    match line.first with
+      | '=' | '-' when depth == self.open.len && self.is_in_paragraph && self.underline text -> true
+      | '#' -> self.add_heading text depth
+      | '-' | '_' | '*' when self.is_rule text line.start ->
+        self.start_child depth
+        self.document.blocks.push .Rule
+        true
+      | '`' | '~' -> self.open_fence line depth
+      | '<' ->
+        let Some end = RawHtml.start text self.is_in_paragraph else return false
+        self.start_child depth
+        self.leaf = .Html end
+        self.add_part line
+        if end.is_in text then self.close_leaf
+        true
+      | _ -> false
+
+  /// Makes a heading of the paragraph before this line, if there is more in that than links.
+  let underline &mut self (text: &String) : bool =
+    let mark = Scan.char_at text 0
+    return false if !is_blank text (skip text 0 (_ == mark))
+    self.take_definitions
+    let lines = self.first..self.document.lines.len
+    self.leaf = .Nothing
+    return false if lines.is_empty
+    self.document.blocks.push (.Heading (if mark == '=' then 1 else 2) lines)
+    true
+
+  let add_heading &mut self (text: &String) (depth: usize) : bool =
+    let level = skip text 0 (_ == '#')
+    let left = from text level
+    return false if level > 6 || !(left.is_empty || " \t".contains (Scan.char_at left 0))
+    self.start_child depth
+    let line = self.document.lines.len
+    self.document.lines.push Part { spaces: 0, text: without_closing (trim left) }
+    self.document.blocks.push (.Heading level (line..line + 1))
+    true
+
+  /// Three or more of the same mark, and nothing else.
+  let is_rule &mut self (text: &String) (start: usize) : bool =
+    return false if start < self.no_rule_before
+    let mark = Scan.char_at text 0
+    let end = skip text 0 (fun c -> c == mark || c == ' ' || c == '\t')
+    self.no_rule_before = start + end
+    end == text.len && (text.bytes.filter (fun b -> char.from b == mark) |> .count) > 2
+
+  let open_fence &mut self (line: &Line) (depth: usize) : bool =
+    let text = line.rest
+    let fence = line.first
+    let len = skip text 0 (_ == fence)
+    let info = trim (from text len)
+    return false if len < 3 || fence == '`' && info.contains "`"
+    self.start_child depth
+    self.leaf = .Fenced { fence, len, indent: line.indent, info }
+    true
+
+  /// Starts a quote or an item, if this is one.
+  let open_container &mut self (line: &mut Line) (depth: usize) : bool =
+    if starts_quote line then
+      self.start_child depth
+      self.quotes.push depth
+      self.open.push .Quote
+      self.document.blocks.push .Quote
+      use_quote &mut line
+      return true
+
+    let Some marker = read_marker line.rest else return false
+    let is_empty = is_blank line.rest marker.len
+    // Few people who write `14.` at the start of a line in a paragraph want a list.
+    let interrupts = depth == self.open.len && self.is_in_paragraph
+    return false if interrupts && (is_empty || marker.number.unwrap_or 1 != 1)
+
+    let indent = line.indent + marker.len
+    line.use_marker marker.len
+    // With five spaces, code starts after the first one.
+    let spaces = if is_empty || line.indent > 4 then 1 else line.indent
+    line.use_columns spaces
+    self.open_item depth marker (indent + spaces)
+    true
+
+  let open_item &mut self (depth: usize) (marker: Marker) (width: usize) =
+    let before = self.list_at depth marker.kind
+
+    if let Some list = before then
+      self.close_to (depth + 1)
+      self.document.blocks.push .End
+      if self.empty_in == Some self.quotes.len then self.loosen list
+      _ = self.open.pop
+    else
+      self.start_child depth
+      self.document.blocks.push (.List { start: marker.number, is_loose: false })
+
+    let list = before.unwrap_or (self.document.blocks.len - 1)
+    self.document.blocks.push .Item
+    self.open.push (.Item { list, marker, width, is_empty: true })
+
+  /// The list that another item with this marker belongs to.
+  let list_at &self (depth: usize) (kind: char) : usize? =
+    match try self.open.get depth with
+      | .Item { list, marker, .. } when marker.kind == kind -> Some list
+      | _ -> None
+
+  let loosen &mut self (list: usize) =
+    if let .List { is_loose, .. } = &mut self.document.blocks[list] then is_loose = true
+
+  /// Closes what is deeper, before a new block starts there.
+  let start_child &mut self (depth: usize) =
+    self.close_to depth
+    self.first = self.document.lines.len
+    return () if depth == 0
+
+    if let .Item { list, is_empty, .. } = &mut self.open[depth - 1] then
+      let list = list
+      let was_empty = replace &mut is_empty false
+      if !was_empty && self.empty_in == Some self.quotes.len then self.loosen list
+
+  let close_to &mut self (depth: usize) =
+    self.close_leaf
+
+    while self.open.len > depth
+      match self.open.pop with
+        | Some .Quote -> _ = self.quotes.pop
+        // Its list ends too.
+        | _ -> self.document.blocks.push .End
+      self.document.blocks.push .End
+
+  let close_leaf &mut self =
+    let leaf = replace &mut self.leaf .Nothing
+
+    match leaf with
+      | .Nothing -> return ()
+      | .Paragraph -> self.take_definitions
+      | .Indented ->
+        while self.document.lines.last |> .map (fun part -> is_blank part.text 0) |> .unwrap_or false
+          _ = self.document.lines.pop
+      | _ -> ()
+
+    let lines = self.first..self.document.lines.len
+    let block =
+      match leaf with
+        | .Fenced { info, .. } -> .Code { info, lines }
+        | .Html _ -> .Html lines
+        | .Paragraph -> .Paragraph lines
+        | _ -> .Code { info: "", lines }
+    self.document.blocks.push block
+
+  /// Takes the definitions of links from the start of a paragraph.
+  let take_definitions &mut self =
+    let lines = &self.document.lines[self.first..]
+    return () if !(lines.first |> .map (fun part -> part.text.starts_with "[") |> .unwrap_or false)
+    let text = lines.map .text |> .join "\n"
+    let mut at: usize = 0
+
+    while Scan.char_at text at == '['
+      let Some (label, definition, end) = Links.definition text at else break
+      at = end
+      // The first definition of a label counts.
+      if !(self.document.definitions.contains_key label) then self.document.definitions[label] = definition
+
+    // The last line has no line break.
+    self.first += if at == text.len then lines.len else Scan.line_breaks text.bytes[..at]
+
+let starts_quote (line: &Line) = line.indent < 4 && line.first == '>'
+
+let use_quote (line: &mut Line) =
+  line.use_marker 1
+  line.use_columns 1
+
+let ends_fence (line: &Line) (fence: char) (len: usize) : bool =
+  let end = skip line.rest 0 (_ == fence)
+  line.indent < 4 && end >= len && is_blank line.rest end
+
+/// A heading can end with more of its `#`.
+let without_closing (text: &String) : &String =
+  let mut end = text.len
+  while end > 0 && Scan.char_at text (end - 1) == '#'
+    end -= 1
+  return text if end > 0 && !(" \t".contains (Scan.char_at text (end - 1)))
+  trim (text.get (0..end) |> .unwrap_or "")
+
+/// `-`, `+` or `*`, or up to 9 digits and `.` or `)`. A space or the end comes next.
+let read_marker (text: &String) : Marker? =
+  let digits = skip text 0 (fun c -> c.is_digit)
+  let kind = Scan.char_at text digits
+  let is_marker = if digits == 0 then "-+*".contains kind else digits < 10 && ".)".contains kind
+  let next = Scan.char_at text (digits + 1)
+  return None if !is_marker || !(next == '\0' || " \t".contains next)
+  let number: Result<u32, String> = text.get (0..digits) |> .unwrap_or "" |> .parse
+  Some Marker { kind, number: number.ok, len: digits + 1 }

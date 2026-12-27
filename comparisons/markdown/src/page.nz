@@ -1,0 +1,205 @@
+//! Writes the HTML.
+
+use Crate.Blocks.{Document, Part}
+use Crate.Entities.entity
+use Crate.Inlines
+use Crate.Inlines.{Mark, What, escaped}
+use Crate.Links.{Definitions, Target}
+use Crate.Scan.{trim, char_at, is_ascii_mark, is_space, skip}
+
+struct Page
+  html: String
+  /// The tags that close the open blocks, and whether paragraphs in them have no tags.
+  open: Vector<(&String, bool)>
+  /// How many images are around the text. What is in them becomes text without tags.
+  images: usize
+
+let write (document: &Document) (allowance: usize) : String =
+  let mut page = Page { html: "", open: [], images: 0 }
+  let mut allowance = allowance
+  let mut text = ""
+
+  for block in document.blocks
+    match block with
+      | .Quote -> page.open_block "<blockquote>\n" "</blockquote>" false
+      | .List { start: None, is_loose } -> page.open_block "<ul>\n" "</ul>" (!is_loose)
+      | .List { start: Some 1, is_loose } -> page.open_block "<ol>\n" "</ol>" (!is_loose)
+      | .List { start: Some n, is_loose } -> page.open_block "<ol start=\"#{n}\">\n" "</ol>" (!is_loose)
+      | .Item -> page.open_block "<li>" "</li>" page.is_tight
+      | .End ->
+        let (tag, _) = page.open.pop |> .unwrap_or ("", false)
+        page.html.push_str tag
+        page.html.push '\n'
+      | .Rule -> page.start_line "<hr />\n"
+      | .Html lines ->
+        page.start_line ""
+        page.write_lines document.lines[lines]
+      | .Code { info, lines } ->
+        page.open_code info
+        for part in document.lines[lines]
+          page.write_spaces part.spaces
+          page.escape part.text
+          page.html.push '\n'
+        page.html.push_str "</code></pre>\n"
+      | .Heading level lines ->
+        page.start_line "<h#{level}>"
+        join (&mut text) document.lines[lines]
+        page.write_text (trim text) document.definitions &mut allowance
+        page.html.push_str "</h#{level}>\n"
+      | .Paragraph lines when !lines.is_empty ->
+        let is_tight = page.is_tight
+        if !is_tight then page.start_line "<p>"
+        join (&mut text) document.lines[lines]
+        page.write_text (trim text) document.definitions &mut allowance
+        if !is_tight then page.html.push_str "</p>\n"
+      | .Paragraph _ -> ()
+
+  page.html
+
+/// Puts the lines of a paragraph in `text`, which had another one before.
+let join (text: &mut String) (lines: &Vector<Part>) =
+  text.clear
+  for (i, line) in lines.enumerate
+    if i > 0 then text.push '\n'
+    text.push_str line.text
+
+impl Page
+  let is_tight &self = self.open.last |> .map (_.1) |> .unwrap_or false
+
+  let open_block &mut self (tag: &String) (end: &String) (is_tight: bool) =
+    self.start_line tag
+    self.open.push (end, is_tight)
+
+  let start_line &mut self (text: &String) =
+    if !self.html.is_empty && !(self.html.ends_with "\n") then self.html.push '\n'
+    self.html.push_str text
+
+  let write_spaces &mut self (count: usize) =
+    for _ in 0..count
+      self.html.push ' '
+
+  let write_lines &mut self (lines: &Vector<Part>) =
+    for line in lines
+      self.write_spaces line.spaces
+      self.html.push_str line.text
+      self.html.push '\n'
+
+  let open_code &mut self (info: &String) =
+    let end = skip info 0 (fun c -> !is_space c)
+    let language = info.get (0..end) |> .unwrap_or ""
+
+    if language.is_empty then self.start_line "<pre><code>"
+    else
+      self.start_line "<pre><code class=\"language-"
+      self.escape (plain language)
+      self.html.push_str "\">"
+
+  let write_text &mut self (text: &String) (definitions: &Definitions) (allowance: &mut usize) =
+    self.write_marks text (Inlines.read text definitions &mut allowance)
+
+  let write_marks &mut self (text: &String) (marks: Vector<Mark>) =
+    let mut done: usize = 0
+
+    for mark in marks
+      if let .Literal = mark.what then continue
+      self.html.push_str (text.get (done..mark.start) |> .unwrap_or "")
+      self.write_mark mark.what
+      done = mark.end
+
+    self.html.push_str (text.get (done..text.len) |> .unwrap_or "")
+
+  let write_mark &mut self (what: &What) =
+    match what with
+      | .Literal | .LeftOut -> ()
+      | .Text text -> self.html.push_str text
+      | .Characters (first, second) ->
+        self.write_char first
+        if let Some second = second then self.write_char second
+      | .Image target ->
+        self.write_tag "<img src=\""
+        if self.images == 0 then self.write_url target.url
+        self.write_tag "\" alt=\""
+        self.images += 1
+      | .ImageEnd target ->
+        self.images -= 1
+        self.write_tag "\""
+        self.write_title target
+        self.write_tag " />"
+      | .Break ->
+        self.write_tag "<br />"
+        self.html.push '\n'
+      | .Code code ->
+        self.write_tag "<code>"
+        self.escape (code.replace "\n" " ")
+        self.write_tag "</code>"
+      | .Html html -> if self.images == 0 then self.html.push_str html else self.escape html
+      | .Address { url, is_mail } ->
+        self.write_tag (if is_mail then "<a href=\"mailto:" else "<a href=\"")
+        if self.images == 0 then self.encode url
+        self.write_tag "\">"
+        self.escape url
+        self.write_tag "</a>"
+      | .Link target ->
+        self.write_tag "<a href=\""
+        if self.images == 0 then self.write_url target.url
+        self.write_tag "\""
+        self.write_title target
+        self.write_tag ">"
+      | .LinkEnd -> self.write_tag "</a>"
+      | .Tag tag -> self.write_tag tag
+
+  let write_tag &mut self (tag: &String) =
+    if self.images == 0 then self.html.push_str tag
+
+  let write_title &mut self (target: &Target) =
+    let Some title = target.title else return
+    return () if self.images > 0
+    self.html.push_str " title=\""
+    self.escape (plain title)
+    self.html.push '"'
+
+  let write_char &mut self (c: char) =
+    if let Some text = escaped c then self.html.push_str text else self.html.push c
+
+  let escape &mut self (text: &String) =
+    let mut done: usize = 0
+
+    while true
+      let at = skip text done (fun c -> escaped c |> .is_none)
+      self.html.push_str (text.get (done..at) |> .unwrap_or "")
+      break if at == text.len
+      self.write_char (char_at text at)
+      done = at + 1
+
+  let write_url &mut self (url: &String) = self.encode (plain url)
+
+  /// Writes every byte that an address can't have as `%` and its number.
+  let encode &mut self (url: &String) =
+    for byte in url.bytes
+      let c = char.from byte
+      if byte > 127 || !(c.is_alphanumeric || "-_.+!*'(),%#@?=;:/$~&".contains c) then
+        self.html.push_str "%#{byte:02x}".upper
+      else
+        self.write_char c
+
+/// The text without its backslashes, and with the characters that its entities stand for.
+let plain (text: &String) : String =
+  let mut out = ""
+  let mut at: usize = 0
+
+  while at < text.len
+    let next = skip text at (fun c -> c != '\\' && c != '&')
+    out.push_str (text.get (at..next) |> .unwrap_or "")
+    at = next + 1
+
+    if let Some ((first, second), end) = entity text next then
+      out.push first
+      if let Some second = second then out.push second
+      at = end
+    else if next < text.len && !(char_at text next == '\\' && is_ascii_mark (char_at text at)) then
+      out.push (char_at text next)
+    else if next < text.len then
+      out.push (char_at text at)
+      at += 1
+
+  out

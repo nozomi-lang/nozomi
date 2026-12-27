@@ -1,0 +1,13 @@
+//! CommonMark to HTML.
+
+use Crate.Blocks
+use Crate.Page
+
+let to_html (text: &String) : String =
+  let text = clean text
+  // As in CommonMark's own program.
+  Page.write (Blocks.read text) (text.len.max 100_000)
+
+/// The text with `\n` at the end of each line, and without the character 0.
+let clean (text: &String) : String =
+  text.replace "\r\n" "\n" |> .replace "\r" "\n" |> .replace "\0" "\u{fffd}"

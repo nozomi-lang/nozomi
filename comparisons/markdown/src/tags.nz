@@ -1,0 +1,52 @@
+//! Tags of HTML, which Markdown passes on as they are.
+
+use Crate.Scan.{char_at, skip, skip_spaces}
+
+/// Where the tag ends that starts here, as in `<a href="x">` and `</a>`.
+let tag_end (text: &String) (at: usize) : usize? =
+  if char_at text (at + 1) == '/' then
+    let end = skip_spaces text (try name_end text (at + 2))
+    return (if char_at text end == '>' then Some (end + 1) else None)
+
+  let mut at = try name_end text (at + 1)
+
+  while true
+    let next = skip_spaces text at
+    match char_at text next with
+      | '>' -> return Some (next + 1)
+      | '/' when char_at text (next + 1) == '>' -> return Some (next + 2)
+      | _ when next > at -> at = try attribute_end text next
+      | _ -> break
+
+  None
+
+let name_end (text: &String) (at: usize) : usize? =
+  let starts = is_letter (char_at text at)
+  if starts then Some (skip text at (fun c -> is_letter c || c.is_digit || c == '-')) else None
+
+let is_letter (c: char) = 'a' <= c.lower && c.lower <= 'z'
+
+/// An attribute has a name, and may have a value.
+let attribute_end (text: &String) (at: usize) : usize? =
+  let first = char_at text at
+  return None if !(is_letter first || first == '_' || first == ':')
+  let end = skip text at (fun c -> is_letter c || c.is_digit || "_.:-".contains c)
+  let equals = skip_spaces text end
+  return Some end if char_at text equals != '='
+  value_end text (skip_spaces text (equals + 1))
+
+let value_end (text: &String) (at: usize) : usize? =
+  match char_at text at with
+    | '"' | '\'' ->
+      let quote = char_at text at
+      let end = skip text (at + 1) (_ != quote)
+      if end < text.len then Some (end + 1) else None
+    | _ ->
+      let end = skip text at (fun c -> !(" \t\n\"'=<>`".contains c))
+      if end > at then Some end else None
+
+#[test]
+let tags_end_where_html_says () =
+  let is_tag text = tag_end text 0 == Some text.len
+  assert ["<a>", "<b2 />", "</a >", "<a x y=1 z='<' _b=\"\n\">", "<a\nb>"].all is_tag
+  assert !(["a", "<", "<33>", "<a", "<a*b>", "<a h*#r=\"x\">", "<a b='c'd>", "<a b=>", "</a b>", "< a>"].any is_tag)

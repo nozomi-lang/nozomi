@@ -1,0 +1,381 @@
+//! Finds what is in the text of a paragraph or a heading: emphasis, links, code and so on.
+//!
+//! The result is a list of marks, in the order of the text. What is between two marks stays as
+//! it is. A `*` or a `[` gets a mark that says nothing, until the other one is found.
+
+use Crate.Entities.{Characters, entity}
+use Crate.Links
+use Crate.Links.{Definitions, Target, normal}
+use Crate.Punctuation.is_punctuation
+use Crate.Scan.{char_at, find_from, from, is_ascii_mark, is_blank, skip}
+use Crate.Tags.{is_letter, tag_end}
+
+/// Something in the text that is written in another way.
+struct Mark
+  start: usize
+  end: usize
+  what: What
+
+enum What
+  /// It stays as it is after all.
+  | Literal
+  | LeftOut
+  | Text &String
+  | Characters Characters
+  | Tag &String
+  | Break
+  | Code &String
+  | Html &String
+  /// What is between `<` and `>`.
+  | Address { url: &String, is_mail: bool }
+  | Link Target
+  | LinkEnd
+  | Image Target
+  | ImageEnd Target
+
+/// Some of the same `*` or `_`, that may start or end emphasis.
+struct Run deriving Copy, Clone
+  kind: char
+  start: usize
+  /// How many there are, and how many still have no other one.
+  len: usize
+  left: usize
+  /// The mark of the first of those.
+  mark: usize
+  can_open: bool
+  can_close: bool
+
+/// A `[` or `![` without its `]`.
+struct Bracket
+  is_image: bool
+  mark: usize
+  /// The place after it.
+  start: usize
+  /// How many runs are before it.
+  runs: usize
+  /// There is another one in it, so this can't be a label.
+  has_bracket: bool
+
+struct Reader
+  text: &String
+  definitions: &Definitions
+  /// How many bytes links may still add. Otherwise a long definition that is used often
+  /// makes a small text huge.
+  allowance: &mut usize
+  at: usize
+  marks: Vector<Mark>
+  runs: Vector<Run>
+  brackets: Vector<Bracket>
+  /// Brackets before this one are around a link, and a link can't be in another.
+  no_link_before: usize
+  /// What was looked for, and isn't in the rest of the text.
+  missing: Vector<&String>
+  /// The last place that has so many backticks in a row, once that was looked for.
+  backticks: Vector<usize>
+
+let read (text: &String) (definitions: &Definitions) (allowance: &mut usize) : Vector<Mark> =
+  let mut reader =
+    Reader {
+      text,
+      definitions,
+      allowance,
+      at: 0,
+      marks: [],
+      runs: [],
+      brackets: [],
+      no_link_before: 0,
+      missing: [],
+      backticks: [],
+    }
+  reader.read_all
+  reader.marks
+
+let is_special (c: char) =
+  match c with
+    | '\n' | '\\' | '`' | '*' | '_' | '[' | ']' | '!' | '<' | '>' | '&' | '"' -> true
+    | _ -> false
+
+impl Reader
+  let read_all &mut self =
+    while true
+      let start = skip self.text self.at (fun c -> !is_special c)
+      break if start == self.text.len
+      self.at = start + 1
+
+      match char_at self.text start with
+        | '\n' -> self.read_line_break start
+        | '\\' -> self.read_backslash start
+        | '`' -> self.read_code start
+        | '*' | '_' -> self.read_run start
+        | '[' -> self.open_bracket start false
+        | '!' when char_at self.text self.at == '[' ->
+          self.at += 1
+          self.open_bracket start true
+        | ']' -> self.close_bracket start
+        | '<' -> self.read_angle start
+        | '&' -> self.read_entity start
+        | '>' -> self.add start (.Text "&gt;")
+        | '"' -> self.add start (.Text "&quot;")
+        | _ -> ()
+
+    self.match_runs 0
+
+  /// Adds a mark that ends here.
+  let add &mut self (start: usize) (what: What) = self.marks.push Mark { start, end: self.at, what }
+
+  /// Two spaces before it make it a break that is seen.
+  let read_line_break &mut self (end: usize) =
+    let mut start = end
+    while start > 0 && " \t".contains (char_at self.text (start - 1))
+      start -= 1
+    let is_seen = self.text.get (start..end) |> .unwrap_or "" |> .ends_with "  "
+    if is_seen then self.add start .Break else if start < end then self.add start (.Text "\n")
+
+  let read_backslash &mut self (start: usize) =
+    let next = char_at self.text self.at
+
+    if next == '\n' then
+      self.at += 1
+      self.add start .Break
+    else if is_ascii_mark next then
+      self.add start .LeftOut
+      self.at += 1
+      if let Some text = escaped next then self.add (start + 1) (.Text text)
+
+  let read_entity &mut self (start: usize) =
+    if let Some (characters, end) = entity self.text start then
+      self.at = end
+      self.add start (.Characters characters)
+    else
+      self.add start (.Text "&amp;")
+
+  /// Code ends with as many backticks as it started with.
+  let read_code &mut self (start: usize) =
+    let inside = skip self.text start (_ == '`')
+    self.at = inside
+    let len = inside - start
+    let last = self.last_backticks len
+    let mut at = inside
+
+    while at <= last
+      let next = skip self.text at (_ != '`')
+      at = skip self.text next (_ == '`')
+      continue if at - next != len
+      self.at = at
+      let code = self.text.get (inside..next) |> .unwrap_or ""
+      self.add start (.Code (without_spaces code))
+      break
+
+  /// The last place with so many backticks, or 0. All places are found once, as a search to
+  /// the end of the text for each would take too long.
+  let last_backticks &mut self (len: usize) : usize =
+    if self.backticks.is_empty then self.backticks = find_backticks self.text
+    self.backticks.get len |> .unwrap_or 0
+
+  let read_run &mut self (start: usize) =
+    let kind = char_at self.text start
+    let end = skip self.text start (_ == kind)
+    self.at = end
+    let (before, after) = (Side.of (char_before self.text start), Side.of (char_after self.text end))
+    let left = after.is_word || after.is_mark && !before.is_word
+    let right = before.is_word || before.is_mark && !after.is_word
+    let is_star = kind == '*'
+    let can_open = left && (is_star || !right || before.is_mark)
+    let can_close = right && (is_star || !left || after.is_mark)
+    return () if !can_open && !can_close
+
+    let len = end - start
+    self.runs.push Run { kind, start, len, left: len, mark: self.marks.len, can_open, can_close }
+    for at in start..end
+      self.marks.push Mark { start: at, end: at + 1, what: .Literal }
+
+  /// Finds the pairs among the runs from this one on, and removes the runs.
+  let match_runs &mut self (first: usize) =
+    // The runs that are still open are moved to the front, so this is where they end.
+    let mut open = first
+    // Nothing before these places starts what a run of that kind ends.
+    let mut none_before: Vector<usize> = Vector.filled 12 0
+
+    for i in first..self.runs.len
+      let mut run = self.runs[i]
+
+      while run.can_close && run.left > 0
+        let kind = run.group
+        let opener =
+          self.runs[first..open]
+            .reversed
+            .take_while (fun other -> other.start >= none_before[kind])
+            .position (_.fits run)
+        let Some skipped = opener else
+          none_before[kind] = run.start
+          break
+        let at = open - 1 - skipped
+        self.runs[at] = self.pair_up self.runs[at] &mut run
+        open = if self.runs[at].left > 0 then at + 1 else at
+
+      if run.can_open && run.left > 0 then
+        self.runs[open] = run
+        open += 1
+
+    self.runs.truncate first
+
+  /// Makes emphasis of the last marks of a run and the first ones of another.
+  let pair_up &mut self (opener: Run) (closer: &mut Run) : Run =
+    let is_strong = opener.left > 1 && closer.left > 1
+    let used = if is_strong then 2 else 1
+    let start = opener.mark + opener.left - used
+    self.marks[start].what = .Tag (if is_strong then "<strong>" else "<em>")
+    self.marks[closer.mark].what = .Tag (if is_strong then "</strong>" else "</em>")
+    if is_strong then
+      self.marks[start + 1].what = .LeftOut
+      self.marks[closer.mark + 1].what = .LeftOut
+    closer.mark += used
+    closer.left -= used
+    { opener with left: opener.left - used }
+
+  let open_bracket &mut self (start: usize) (is_image: bool) =
+    let around = self.brackets.len
+    if around > 0 then self.brackets[around - 1].has_bracket = true
+    let (mark, runs) = (self.marks.len, self.runs.len)
+    self.brackets.push Bracket { is_image, mark, start: self.at, runs, has_bracket: false }
+    self.add start .Literal
+
+  let close_bracket &mut self (end: usize) =
+    let Some bracket = self.brackets.pop else return
+    let around = self.brackets.len
+    let is_in_link = !bracket.is_image && around < self.no_link_before
+    self.no_link_before = self.no_link_before.min around
+    return () if is_in_link
+    let Some (target, next) = self.find_target bracket end else return
+    self.at = next
+    self.marks[bracket.mark].what = if bracket.is_image then .Image target else .Link target
+    self.add end (if bracket.is_image then .ImageEnd target else .LinkEnd)
+    self.match_runs bracket.runs
+    if !bracket.is_image then self.no_link_before = around
+
+  /// `(destination)`, `[label]`, `[]` or nothing comes after the `]`.
+  let find_target &mut self (bracket: &Bracket) (end: usize) : (Target, usize)? =
+    let found = Links.target self.text self.at
+    return found if found.is_some || self.definitions.is_empty
+    let own = try self.text.get (bracket.start..end)
+
+    let (label, next) =
+      match Links.label self.text self.at with
+        | Some (label, next) when !is_blank label 0 -> (label, next)
+        | other ->
+          return None if bracket.has_bracket || own.len > Links.LONGEST_LABEL
+          (own, if let Some ("", next) = other then next else self.at)
+
+    let target = Links.lent (try self.definitions.get (normal label))
+    let len = target.url.len + (target.title |> .map .len |> .unwrap_or 0)
+    return None if len > self.allowance
+    self.allowance -= len
+    Some (target, next)
+
+  /// An address, a tag, or only a `<`.
+  let read_angle &mut self (start: usize) =
+    let end = skip self.text self.at (fun c -> u32.from c > 32 && c != '<' && c != '>')
+    let inside = self.text.get (self.at..end) |> .unwrap_or ""
+    let is_closed = char_at self.text end == '>'
+
+    if is_closed && (is_url inside || is_mail inside) then
+      self.at = end + 1
+      self.add start (.Address { url: inside, is_mail: !(is_url inside) })
+    else if let Some end = self.html_end start then
+      self.at = end
+      self.add start (.Html (self.text.get (start..end) |> .unwrap_or ""))
+    else
+      self.add start (.Text "&lt;")
+
+  let html_end &mut self (start: usize) : usize? =
+    let tag = from self.text start
+    return tag_end self.text start if !(tag.starts_with "<!" || tag.starts_with "<?")
+    return self.after "?>" (start + 2) if tag.starts_with "<?"
+    return self.after "]]>" (start + 9) if tag.starts_with "<![CDATA["
+    return Some (start + 5) if tag.starts_with "<!-->"
+    return Some (start + 6) if tag.starts_with "<!--->"
+    return self.after "-->" (start + 4) if tag.starts_with "<!--"
+    if is_letter (char_at self.text (start + 2)) then self.after ">" (start + 2) else None
+
+  /// The place after the next `end`. A text that has none is searched only once.
+  let after &mut self (end: &String) (at: usize) : usize? =
+    return None if self.missing.contains end
+    let found = find_from self.text at end
+    if found.is_none then self.missing.push end
+    found |> .map (_ + end.len)
+
+impl Run
+  /// Runs of the same group find the same others.
+  let group &self : usize =
+    let opens: usize = if self.can_open then 3 else 0
+    let kind: usize = if self.kind == '*' then 6 else 0
+    kind + opens + self.len % 3
+
+  /// Can emphasis start here and end at the other one? In `*a**b*`, the `**` can't be the end.
+  let fits &self (closer: &Run) =
+    let is_unclear = self.can_close || closer.can_open
+    let both = self.len + closer.len
+    self.kind == closer.kind && !(is_unclear && both % 3 == 0 && self.len % 3 != 0)
+
+/// What is next to a run.
+struct Side
+  is_word: bool
+  is_mark: bool
+
+impl Side
+  let of (c: char) : Self =
+    let is_mark = is_punctuation c
+    Self { is_word: !is_mark && !c.is_whitespace, is_mark }
+
+/// The ends of a text count as spaces.
+let char_before (text: &String) (at: usize) : char =
+  for len in 1..=at.min 4
+    if let Some part = text.get (at - len..at) then return part.chars.first |> .unwrap_or ' '
+  ' '
+
+let char_after (text: &String) (at: usize) : char = (from text at).chars.first |> .unwrap_or ' '
+
+/// How HTML writes a character that means something there.
+let escaped (c: char) : &String? =
+  match c with
+    | '&' -> Some "&amp;"
+    | '<' -> Some "&lt;"
+    | '>' -> Some "&gt;"
+    | '"' -> Some "&quot;"
+    | _ -> None
+
+let find_backticks (text: &String) : Vector<usize> =
+  let mut places = []
+  let mut at: usize = 0
+
+  while at < text.len
+    let start = skip text at (_ != '`')
+    at = skip text start (_ == '`')
+    let len = at - start
+    while places.len <= len
+      places.push 0
+    places[len] = start
+
+  places
+
+/// Code can start or end with a backtick if there is a space next to it.
+let without_spaces (code: &String) : &String =
+  let is_space c = c == ' ' || c == '\n'
+  let is_padded = is_space (char_at code 0) && is_space (char_at code (code.len - 1))
+  return code if !is_padded || skip code 0 is_space == code.len
+  code.get (1..code.len - 1) |> .unwrap_or code
+
+let is_url (text: &String) : bool =
+  let end = skip text 0 (fun c -> is_letter c || c.is_digit || "+.-".contains c)
+  is_letter (char_at text 0) && 2 <= end && end <= 32 && char_at text end == ':'
+
+let is_mail (text: &String) : bool =
+  let Some (name, host) = text.split_once "@" else return false
+  let is_in_name c = is_letter c || c.is_digit || ".!#$%&'*+/=?^_`{|}~-".contains c
+  !name.is_empty && name.chars.all is_in_name && (host.split ".").all is_host
+
+/// One part of the name of a computer.
+let is_host (part: &String) : bool =
+  let is_allowed c = is_letter c || c.is_digit || c == '-'
+  let has_dash = part.starts_with "-" || part.ends_with "-"
+  !part.is_empty && part.len < 64 && !has_dash && part.chars.all is_allowed

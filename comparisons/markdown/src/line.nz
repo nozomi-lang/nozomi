@@ -1,0 +1,84 @@
+//! One line of the text, and how much of it the blocks around it have used.
+
+struct Line
+  text: &String
+  /// Where the part begins that nothing has used yet.
+  at: usize
+  column: usize
+  /// What is left of a tab before `at`, if a block used only some of its columns.
+  spaces: usize
+  /// The first byte from there on that isn't a space or a tab.
+  start: usize
+  /// How many columns there are before that.
+  indent: usize
+
+impl Line
+  let new (text: &String) : Self =
+    let mut line = Line { text, at: 0, column: 0, spaces: 0, start: 0, indent: 0 }
+    line.measure
+    line
+
+  /// Finds the next byte that isn't a space or a tab.
+  let measure &mut self =
+    let mut column = self.column
+    self.start = self.at
+
+    while self.start < self.text.len
+      match char.from self.text.bytes[self.start] with
+        | ' ' -> column += 1
+        | '\t' -> column += 4 - column % 4
+        | _ -> break
+      self.start += 1
+
+    self.indent = self.spaces + column - self.column
+
+  let is_blank &self = self.start == self.text.len
+
+  /// Everything from the first byte on that isn't a space or a tab.
+  let rest &self : &String = self.text.get (self.start..self.text.len) |> .unwrap_or ""
+
+  /// Everything that nothing has used yet.
+  let left &self : &String = self.text.get (self.at..self.text.len) |> .unwrap_or ""
+
+  /// The next character, if it is one byte long.
+  let first &self : char = char.from (self.text.bytes.get self.start |> .unwrap_or 0)
+
+  /// Uses the spaces, and as many bytes as a marker has.
+  let use_marker &mut self (len: usize) =
+    self.column += self.indent - self.spaces + len
+    self.at = self.start + len
+    self.spaces = 0
+    self.measure
+
+  /// Uses columns of the spaces and tabs, but not more than there are.
+  let use_columns &mut self (count: usize) =
+    let mut left = count.min self.indent
+    self.indent -= left
+    let used = left.min self.spaces
+    self.spaces -= used
+    left -= used
+
+    while left > 0
+      let is_tab = char.from self.text.bytes[self.at] == '\t'
+      let width = if is_tab then 4 - self.column % 4 else 1
+      self.at += 1
+      self.column += width
+      self.spaces = width - width.min left
+      left -= width.min left
+
+#[test]
+let a_tab_goes_to_the_next_fourth_column () =
+  let mut line = Line.new " \t  a"
+  assert line.indent == 6
+  line.use_columns 2
+  assert (line.at, line.spaces, line.indent) == (2, 2, 4)
+  line.use_columns 9
+  assert (line.at, line.spaces, line.indent) == (4, 0, 0)
+  assert line.rest == "a"
+
+#[test]
+let a_marker_is_followed_by_what_is_left () =
+  let mut line = Line.new "  >\tb"
+  line.use_marker 1
+  assert (line.indent, line.first) == (1, 'b')
+  assert !line.is_blank
