@@ -304,7 +304,7 @@ pub const BLOCK: [&str; 2] = ["Block", "Nozomi.Block"];
 /// Does this type of the library own what its pointers lead to? Then threads
 /// can share it if they can share its items.
 pub fn owns_items(name: &str) -> bool {
-    BLOCK.contains(&name) || ["Pool", "Nozomi.Pool"].contains(&name)
+    BLOCK.contains(&name)
 }
 const CORE: &[(&str, &str, &str)] = &[
     ("Nozomi.Core.NonZeroU32", "std/core/non_zero_u32.nz", include_str!("../../../std/core/non_zero_u32.nz")),
