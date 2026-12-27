@@ -270,6 +270,7 @@ has one in a Cargo workspace, next to a Rust program that uses it.
 | Numbers, `bool`, `char`, `()`, tuples | The same |
 | `String`, `Vector<T>`, `T?`, `Result<T, E>` | `String`, `Vec<T>`, `Option<T>`, `Result<T, E>` |
 | `Map<K, V>`, `Set<T>` | `HashMap<K, V>`, `HashSet<T>` of `std::collections` |
+| `Error` | A type `Error` of the crate, for `?` and `Box<dyn Error>`. `Error::new("no tea")` makes one |
 | `&String`, `&Vector<T>`, `&Item` | `&str`, `&[T]`, `&Item`. A small type with `deriving Copy` is given by value |
 | `&mut Vector<T>`, `&mut Item` | `&mut Vec<T>`, `&mut Item` |
 | `(&Item -> bool)`, a function as an argument | `impl Fn(&Item) -> bool + Sync` |
@@ -302,7 +303,7 @@ the message and the line in the `.nz`, and `catch_unwind` can catch it.
 ### What a Crate Can't Have
 
 Not yet: generic functions and types, traits, methods, `async` functions, functions that are
-kept or given back, an `Error`, constants, and types that hide their fields. Nor
+kept or given back, constants, and types that hide their fields. Nor
 SIMD types, which Rust has only in its nightly version. `nozomi build` says where one is, and
 what to do instead. A function that isn't in the `.nzi` can use all of them but the last.
 

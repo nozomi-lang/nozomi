@@ -179,7 +179,11 @@ impl<'a> Lowerer<'a> {
                 (format!("`{t}` is a SIMD type, which Rust has only in its nightly version"), help)
             }
             Ty::Ref(_) | Ty::RefMut(_) => (format!("there is a borrow inside another type, `{t}`"), OWNED.into()),
-            Ty::Error => ("an `Error` can't cross yet".into(), "use an enum of your own, or a String".into()),
+            Ty::Error if self.crates.shows_error => return None,
+            Ty::Error => {
+                let why = "it has the library's `Error`, and the crate has another type of that name";
+                (why.into(), "give your own type another name".into())
+            }
             Ty::Fn(..) | Ty::Stored(_) => {
                 (format!("`{t}` is a function, which can only be an argument"), "give Rust what it returns".into())
             }

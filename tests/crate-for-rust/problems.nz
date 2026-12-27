@@ -1,0 +1,27 @@
+let price (text: &String) : Result<u64, Error> =
+  Ok (try text.parse else "the price")
+
+let prices texts = texts.map fun text -> price text
+
+let first_report texts =
+  for (line, text) in texts.enumerate
+    if let Err why = price text then
+      return Some Report { line, why }
+
+  None
+
+let attempt run =
+  for n in 0..3
+    _ = try run n
+
+  Ok 3
+
+let same these those = "#{these}" == "#{those}"
+let text_of error = "#{error}"
+
+let order text =
+  fail .Empty if text.trim.is_empty
+  let (name, price) = text.split_once "=" |> .unwrap_or (text.clone, "0")
+  let Ok price = price.parse else fail .BadPrice price
+  fail .TooMany { name, count: 100 } if price > 1000
+  Ok (name, price)

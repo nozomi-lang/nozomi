@@ -21,6 +21,31 @@ const LINTS: &str = "\
 #![cfg_attr(rustfmt, rustfmt::skip)]
 #![allow(warnings, clippy::all, clippy::pedantic, clippy::nursery, clippy::restriction, clippy::cargo)]
 ";
+/// What Rust gets for the library's `Error`, and the way there and back.
+const ERROR: &str = "
+/// Why something went wrong, as text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Error(std::string::String);
+
+impl Error {
+    pub fn new(message: impl Into<std::string::String>) -> Error {
+        Error(message.into())
+    }
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.pad(&self.0)
+    }
+}
+
+impl std::error::Error for Error {}
+";
+const ERROR_THERE_AND_BACK: &str = "\
+fn to_rust_Error(x: nz::Error) -> crate::Error { crate::Error(nz::message(x)) }
+fn from_rust_Error(x: crate::Error) -> nz::Error { nz::error_new(nz::text_from(x.0)) }
+
+";
 /// From this on, a function has a line for each parameter.
 const WIDTH: usize = 100;
 
@@ -40,6 +65,7 @@ pub fn print_crate<'a>(
     let mut w = Printer::new(p, sources, copied);
     w.root = "crate::nozomi";
     w.shown_types = types.iter().cloned().collect();
+    w.names.insert(Ty::Error, "Error".into());
     put!(w, "{head}\n");
     docs.iter().for_each(|line| put!(w, "{}\n", line.replacen("///", "//!", 1)));
     put!(w, "{}{LINTS}#![allow(rustdoc::all)]\n\n", if docs.is_empty() { "" } else { "\n" });
@@ -53,6 +79,12 @@ pub fn print_crate<'a>(
             Export::Type { name, .. } => w.shown_type(w.types[&Ty::Named(name.clone(), vec![])]),
             Export::Fn { name, docs, number } => w.shown_fn(name, docs, &p.listed[*number]),
         }
+    }
+
+    let shows_error = w.shows_error(exports);
+
+    if shows_error {
+        w.out.push_str(ERROR);
     }
 
     w.use_tables(start);
@@ -69,6 +101,11 @@ pub fn print_crate<'a>(
     }
 
     put!(w, "}}\n\n");
+
+    if shows_error {
+        w.out.push_str(ERROR_THERE_AND_BACK);
+    }
+
     let simd = w.code();
     w.runtime(&[LIBRARY], simd.is_some());
     (w.output(vec![("lib.rs", 0), ("nozomi.rs", second)], simd.is_some()), simd)
@@ -168,6 +205,18 @@ impl Printer<'_> {
 
         self.map.push((start..self.out.len(), derives.span.clone()));
     }
+    /// Does a type or a function of the crate have the library's `Error` in it?
+    fn shows_error(&self, exports: &[Export]) -> bool {
+        let has_one = |t: &Ty| self.crates.inside(t).any(&|t| *t == RustTy::Twin(Ty::Error));
+
+        exports.iter().any(|e| match e {
+            Export::Type { name, .. } => fields(self.types[&Ty::Named(name.clone(), vec![])]).any(|f| has_one(&f.ty)),
+            Export::Fn { number, .. } => {
+                let f = &self.program.listed[*number];
+                has_one(&without_borrows(&f.ret)) || f.params.iter().any(|(_, t)| has_one(t))
+            }
+        })
+    }
     /// A `use` line at `start` for the maps and sets after it.
     fn use_tables(&mut self, start: usize) {
         let is_used = |name: &&str| self.out[start..].contains(&format!("{name}<")) && self.known(name, "") == *name;
@@ -229,6 +278,7 @@ impl Printer<'_> {
             RustTy::Slice(t) => format!("[{}]", one(t)),
             RustTy::Ref(true, t) => format!("&mut {}", one(t)),
             RustTy::Ref(false, t) => format!("&{}", one(t)),
+            RustTy::Twin(Ty::Error) => "Error".into(),
             RustTy::Twin(Ty::Named(n, _)) => rust_word(crate::link::short_name(n)),
             RustTy::Named(n, args) if !args.is_empty() => {
                 let path = self.crates.types[n].path.trim_start_matches("::");
@@ -271,12 +321,7 @@ impl Printer<'_> {
                     "PartialOrd" | "Ord" => derives("Ord") && def.cmp.is_none(),
                     tr => derives(tr),
                 };
-                let mut fields = match &def.kind {
-                    TypeKind::Struct(fields) => fields.iter().collect::<Vec<_>>(),
-                    TypeKind::Enum(variants) => variants.iter().flat_map(|v| &v.fields).collect(),
-                }
-                .into_iter();
-                has_it && fields.all(|f| self.has_trait(&f.ty, tr, seen))
+                has_it && fields(def).all(|f| self.has_trait(&f.ty, tr, seen))
             }
             _ => true,
         }
@@ -425,6 +470,14 @@ impl Printer<'_> {
         };
         Param { name, is, made, given }
     }
+}
+
+fn fields(t: &TypeDef) -> impl Iterator<Item = &Field> {
+    let (own, variants) = match &t.kind {
+        TypeKind::Struct(fields) => (&fields[..], &[][..]),
+        TypeKind::Enum(variants) => (&[][..], &variants[..]),
+    };
+    own.iter().chain(variants.iter().flat_map(|v| &v.fields))
 }
 
 /// In the order that people write them.

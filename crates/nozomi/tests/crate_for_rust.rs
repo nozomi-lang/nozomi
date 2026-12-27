@@ -74,7 +74,7 @@ fn small(name: &str, interface: &str, code: &str) -> PathBuf {
 #[test]
 fn a_cargo_project_uses_it() {
     let folder = copy("tests/crate-for-rust", "project");
-    ["pricing", "greeting", "network", "system", "tables"].iter().for_each(|name| make(&folder, name));
+    ["pricing", "greeting", "network", "system", "tables", "problems"].iter().for_each(|name| make(&folder, name));
     let app = folder.join("app");
     let (ok, said) = run("cargo", &app, &["test", "--offline", "--quiet"]);
     assert!(ok, "{said}");

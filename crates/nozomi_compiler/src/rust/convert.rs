@@ -705,6 +705,10 @@ impl Printer<'_> {
     // ------------------------------------------------------------- twins
 
     fn twin_path(&self, t: &Ty) -> String {
+        if let Ty::Error = t {
+            return "crate::Error".into();
+        }
+
         let Ty::Named(n, _) = t else { unreachable!("only a type with a name has a derive") };
         let short = crate::link::short_name(n);
 

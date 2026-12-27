@@ -35,6 +35,8 @@ pub struct Crates {
     pub derives: HashMap<String, Derives>,
     /// The library Set may be called Nozomi.Set if the program has a Set too.
     pub set: Option<String>,
+    /// A crate for Rust has a type for `Error`.
+    pub shows_error: bool,
     pub libraries: Libraries,
     /// The associated types of traits, by the name of a `RustTy::Assoc`, and what
     /// each impl says they are.
@@ -122,6 +124,7 @@ impl Crates {
                 RustTy::Named(n.clone(), args.iter().map(|t| self.inside(t)).collect())
             }
             Ty::Named(n, _) if self.derives.contains_key(n) => RustTy::Twin(t.clone()),
+            Ty::Error if self.shows_error => RustTy::Twin(Ty::Error),
             t => RustTy::Core(t.clone()),
         }
     }

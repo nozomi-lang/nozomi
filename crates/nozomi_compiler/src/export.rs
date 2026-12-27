@@ -275,6 +275,8 @@ fn with_items(
     let functions = file.items.iter().filter_map(|i| if let Stmt::Fns { fns, .. } = i { Some(fns) } else { None });
     let functions: HashSet<&str> = functions.flatten().map(|f| f.name.as_str()).collect();
 
+    crates.shows_error = !items.iter().any(|item| item.name == "Error");
+
     for item in items {
         let (name, span) = (item.name.clone(), there(&item.span));
 

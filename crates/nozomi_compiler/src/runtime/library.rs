@@ -1,15 +1,29 @@
 // ---- What a crate for Rust code has instead of `program.rs`: an error is a
 // panic, and all else is up to the program that uses it.
 
-pub fn flush() { _ = std::io::stdout().flush(); }
-pub fn line() -> String { super::string_with_capacity(64) }
-pub fn print(text: String) { println!("{}", &*text) }
-pub fn eprint(text: String) { eprintln!("{}", &*text) }
-pub fn log(text: String) { eprintln!("[log] {}", &*text) }
+pub fn flush() {
+    _ = std::io::stdout().flush();
+}
+pub fn line() -> String {
+    super::string_with_capacity(64)
+}
+pub fn print(text: String) {
+    println!("{}", &*text)
+}
+pub fn eprint(text: String) {
+    eprintln!("{}", &*text)
+}
+pub fn log(text: String) {
+    eprintln!("[log] {}", &*text)
+}
 
 fn stop(message: &str, at: &str, more: &str) -> ! {
     let place = if at.is_empty() { std::string::String::new() } else { format!("\n --> {at}") };
     panic!("{message}{place}{more}")
+}
+
+pub fn message(e: Error) -> std::string::String {
+    rust_text(e.0)
 }
 
 /// For `Env.args`.
@@ -33,7 +47,9 @@ fn with_panics(job: &(dyn Fn() + Sync), run: impl FnOnce(&(dyn Fn() + Sync))) {
         }
     });
 
-    if let Some(panic) = first.into_inner().unwrap() { resume_unwind(panic) }
+    if let Some(panic) = first.into_inner().unwrap() {
+        resume_unwind(panic)
+    }
 }
 
 /// Tasks borrow from each other, so a panic can't leave them one by one: with it, the

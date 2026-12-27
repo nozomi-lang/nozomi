@@ -1,0 +1,20 @@
+/// What goes wrong, as Rust sees it.
+
+/// Why an order can't be read.
+enum Problem deriving Clone, Eq
+  | Empty
+  | BadPrice String
+  | TooMany { name: String, count: u32 }
+
+struct Report
+  line: usize
+  why: Error
+
+val price : &String -> Result<u64, Error>
+val prices : &Vector<String> -> Vector<Result<u64, Error>>
+val first_report : &Vector<String> -> Report?
+/// Runs it, and says what went wrong.
+val attempt : (u32 -> Result<u32, Error>) -> Result<u32, Error>
+val same : &Error -> &Error -> bool
+val text_of : Error -> String
+val order : &String -> Result<(String, u64), Problem>
