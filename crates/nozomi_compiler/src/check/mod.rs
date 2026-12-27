@@ -207,6 +207,8 @@ struct VariantSig {
 }
 
 struct EnumInfo {
+    /// Where it is, or 0 for one of the language itself.
+    at: usize,
     params: Vec<String>,
     variants: Vec<VariantSig>,
 }
@@ -809,6 +811,7 @@ impl<'a> Checker<'a> {
         c.enums.insert(
             "Option".into(),
             EnumInfo {
+                at: 0,
                 params: vec!["T".into()],
                 variants: vec![
                     VariantSig { name: "Some".into(), payload: vec![t("T")], record: None, from: false },
@@ -819,6 +822,7 @@ impl<'a> Checker<'a> {
         c.enums.insert(
             "Result".into(),
             EnumInfo {
+                at: 0,
                 params: vec!["T".into(), "E".into()],
                 variants: vec![
                     VariantSig { name: "Ok".into(), payload: vec![t("T")], record: None, from: false },

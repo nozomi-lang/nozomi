@@ -457,7 +457,8 @@ impl<'a> Checker<'a> {
                             from: v.from,
                         })
                         .collect();
-                    self.enums.insert(e.name.clone(), EnumInfo { params: e.generics.clone(), variants });
+                    let info = EnumInfo { at: e.span.start, params: e.generics.clone(), variants };
+                    self.enums.insert(e.name.clone(), info);
                     self.impls.entry(e.name.clone()).or_default().extend(derived(&e.deriving));
                 }
                 Stmt::Trait(t) => {
@@ -1311,6 +1312,16 @@ fn list(names: &[impl AsRef<str>]) -> String {
     match names.split_last() {
         Some((last, others)) if !others.is_empty() => format!("{} and {last}", others.join(", ")),
         _ => names.concat(),
+    }
+}
+
+/// The first three, and how many more there are: `A, B, C and 7 others`. A long program
+/// must not make an error long.
+pub(super) fn few(names: &[String]) -> String {
+    match names.len() {
+        0..=3 => list(names),
+        4 => format!("{} and one other", names[..3].join(", ")),
+        all => format!("{} and {} others", names[..3].join(", "), all - 3),
     }
 }
 

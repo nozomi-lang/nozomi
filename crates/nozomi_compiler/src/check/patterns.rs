@@ -1,5 +1,6 @@
 //! Patterns.
 
+use super::module::few;
 use super::*;
 
 impl<'a> Checker<'a> {
@@ -207,14 +208,18 @@ impl<'a> Checker<'a> {
                     }
                     1 => cands[0].clone(),
                     _ => {
-                        let mut c = cands;
-                        c.sort();
+                        // The nearest first: those of this file are, and the library's aren't.
+                        let far = |n: &String| {
+                            let at = self.enums[n].at;
+                            (self.library.iter().any(|part| part.contains(&at)), at.abs_diff(span.start))
+                        };
+                        cands.sort_by_key(|n| (far(n), n.clone()));
                         let e = self.error(
                             "annotation-needed",
                             span,
-                            format!("more than one enum has a variant `{name}`: {}", c.join(", ")),
+                            format!("more than one enum has a variant `{name}`: {}", few(&cands)),
                         );
-                        e.help = Some(format!("write the path, as in `{}.{name}`", c[0]));
+                        e.help = Some(format!("write the path, as in `{}.{name}`", cands[0]));
                         return None;
                     }
                 }

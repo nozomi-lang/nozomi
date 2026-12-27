@@ -1,5 +1,6 @@
 //! Operators and `Deref` on the types of Rust crates.
 
+use super::module::few;
 use super::*;
 
 /// The impl of an operator: what it takes and returns.
@@ -224,7 +225,7 @@ impl<'a> Checker<'a> {
                 (
                     "annotation-needed",
                     format!("the type of one side of this `{op}` isn't known"),
-                    Some(format!("it can be {}: annotate the binding it comes from", types.join(", "))),
+                    Some(format!("it can be {}: annotate the binding it comes from", few(&types))),
                 )
             };
 
@@ -352,11 +353,7 @@ impl<'a> Checker<'a> {
     pub(super) fn kinds_with(&self, tn: &str, name: &str) -> String {
         let ms = self.methods.get(tn).into_iter().flatten().filter(|(m, _)| is_version_of(m, name));
         let kinds: Vec<String> = ms.map(|m| format!("`{}`", crate::print::ty(&self.impl_of(m.1).ty))).collect();
-
-        match kinds.split_last() {
-            Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
-            _ => kinds.concat(),
-        }
+        few(&kinds)
     }
 
     /// The type of a method, and the type it is for.

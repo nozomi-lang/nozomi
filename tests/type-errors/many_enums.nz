@@ -1,0 +1,40 @@
+enum Order
+  | Open
+  | Paid
+
+enum Door
+  | Open
+  | Shut
+
+enum Shop
+  | Open
+  | Closed
+
+enum File
+  | Open
+  | Gone
+
+enum Window
+  | Open
+
+enum Mind
+  | Open
+  | Paid
+
+let opened () : u32 =
+  let it = .Open
+  let that = .Paid
+  0
+
+enum Valve
+  | Open
+
+enum Tap
+  | Closed
+
+enum Pipe
+  | Closed
+
+let closed () : u32 =
+  let it = .Closed
+  0

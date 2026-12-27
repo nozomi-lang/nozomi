@@ -1,0 +1,3 @@
+error[annotation-needed]: more than one enum has a variant `Open`: Valve, Mind, Window and 4 others
+error[annotation-needed]: more than one enum has a variant `Paid`: Mind and Order
+error[annotation-needed]: more than one enum has a variant `Closed`: Pipe, Tap and Shop
