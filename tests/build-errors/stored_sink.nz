@@ -1,0 +1,12 @@
+struct Sink
+  out: &mut Vector<&String>
+
+struct Rule
+  run: Sink -> ()
+
+let main () =
+  let rule = Rule { run: fun sink -> sink.out.clear }
+  let one = "one"
+  let mut names = [&one]
+  rule.run (Sink { out: &mut names })
+  print names.len

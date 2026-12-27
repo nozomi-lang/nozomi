@@ -67,6 +67,8 @@ pub struct Given {
     pub is_exact: bool,
     /// What the closure does with the variables around it.
     pub how: How,
+    /// What it borrows, if it is a borrow of a value with more of them.
+    pub origins: Vec<(usize, Origin)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -780,10 +782,12 @@ impl Builder<'_> {
 
     // ------------------------------------------------------------- functions
 
-    fn body(&mut self, params: &[(String, Ty)], body: &Expr) {
+    /// Gives what its parameters borrow, as in `origins`.
+    fn body(&mut self, params: &[(String, Ty)], body: &Expr) -> Vec<(usize, usize, Origin)> {
         self.at = self.add(Act::Nothing, &body.span);
         self.scopes.push(Scope { locals: Vec::new(), is_statement: false, is_std: false });
         let is_open = std::mem::take(&mut self.is_open);
+        let before = self.origins.len();
 
         for (i, (name, ty)) in params.iter().enumerate() {
             let local = self.declare(name, ty, &body.span);
@@ -799,16 +803,19 @@ impl Builder<'_> {
             }
 
             // A copy of a shared borrow leads to the same value.
-            if is_open && self.holds(ty) || is_kept && matches!(ty, Ty::Ref(_)) {
+            if is_open && self.holds(ty) || is_kept {
                 self.origin(i, local, ty, &body.span);
             }
         }
+
+        let origins = self.origins[before..].to_vec();
 
         let result = self.tail(body);
         self.use_lasting();
         self.give_back(result, &last(body).span);
         self.then(Act::Nothing, &body.span);
         self.scopes.pop();
+        origins
     }
     /// Lets a parameter start with a borrow of something outside.
     fn origin(&mut self, i: usize, param: usize, ty: &Ty, span: &Span) {
@@ -934,6 +941,16 @@ impl Builder<'_> {
                     Ty::Fn(params, _) => params.iter().map(|t| lends(self.program, t)).collect(),
                     _ => vec![],
                 };
+
+                if let Ty::Fn(params, _) = xs[0].ty.strip() {
+                    if params.iter().any(|t| param_has_behind(self.program, t)) {
+                        let message = "`nozomi build` can't compile a stored function that gets a `&mut` to borrows \
+                                       inside another value yet";
+                        let runs = !self.program.crates.is_used();
+                        let help = runs.then(|| "`nozomi run` can still run this program".to_string());
+                        self.errors.push(CheckError { help, ..CheckError::new("unsupported", span, message) });
+                    }
+                }
 
                 self.then(Act::Stored { function: value, lends }, span);
 
@@ -1779,7 +1796,7 @@ impl Builder<'_> {
         let inline = self.inline.take();
         let lasting = std::mem::take(&mut self.lasting);
         let is_async = std::mem::replace(&mut self.is_async, once);
-        self.body(params, body);
+        let origins = self.body(params, body);
         self.is_async = is_async;
         let inner = std::mem::replace(&mut self.nodes, nodes);
         self.scopes = scopes;
@@ -1844,7 +1861,10 @@ impl Builder<'_> {
         let how = captures.iter().map(|c| c.how).fold(How::Look, |a, b| if b > a { b } else { a });
         let how = if moves && how == How::Take { How::Look } else { how };
         let is_exact = params.iter().any(|(_, t)| is_exact(self.program, t));
-        let of = |number, name: &str| Given { number, name: name.into(), first, result, is_exact, how };
+        let of = |number, name: &str| {
+            let origins = origins.iter().filter(|o| o.1 == number).map(|o| (o.0, o.2)).collect();
+            Given { number, name: name.into(), first, result, is_exact, how, origins }
+        };
         let params = self.given_params(params, given, to, of, span);
         self.store_captured(&inner, first, &captures, &params, result, span);
 

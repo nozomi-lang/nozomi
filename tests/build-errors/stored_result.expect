@@ -1,2 +1,1 @@
-8: error[unsupported]: `nozomi build` can't compile a stored function whose parameter contains a borrow yet
-13: error[unsupported]: `nozomi build` can't compile a function value that takes a function which gives a borrow or a function yet
+5: error[unsupported]: `nozomi build` can't compile a function value that takes a function which gives a borrow or a function yet

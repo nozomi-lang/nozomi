@@ -1,0 +1,64 @@
+// What a stored function is called with, and what is in that, is only there for the call.
+struct Put
+  put: &mut Vector<&String> -> &String -> ()
+
+struct Join
+  join: &mut Vector<&String> -> &mut Vector<&String> -> ()
+
+struct Pick
+  of: &Vector<&String> -> &Vector<&String> -> &String
+
+let push_to (all: &mut Vector<&String>) (word: &String) = all.push word
+
+let from_outside () =
+  let word = "word"
+  let steps: Vector<&mut Vector<&String> -> ()> = [fun v -> v.push word]
+  let more: Vector<&mut Vector<&String> -> ()> = [fun v -> push_to (&mut v) word]
+  let mut all: Vector<&String> = []
+  steps[0] &mut all
+  more[0] &mut all
+
+let from_another () =
+  let put = Put { put: fun v word -> v.push word }
+  let join = Join { join: fun a b -> a.extend b.clone }
+  drop put
+  drop join
+
+let kept () =
+  let mut kept: Vector<&String> = []
+  let mut keep: Vector<&Vector<&String> -> ()> = [fun v -> kept.push v[0]]
+  let word = "word"
+  keep[0] [&word]
+  drop keep
+  print kept.len
+
+let gone () =
+  let long = "long"
+  let pick = Pick { of: fun a _ -> a[0] }
+  let two = [&long]
+  let mut last: &String = "x"
+  if true then
+    let short = "short"
+    last = (pick.of) two [&short]
+  print last
+
+let other () =
+  let word = "word"
+  let get: Vector<&Vector<&String> -> &String> = [fun v -> if v.is_empty then &word else v[0]]
+  drop get
+
+let still_borrowed () =
+  let word = "word"
+  let take: Vector<&mut Vector<&String> -> &String?> = [fun v -> v.pop]
+  let mut all = [&word, &word]
+  let last = take[0] &mut all
+  all.push word
+  print "#{last:?}"
+
+let main () =
+  from_outside
+  from_another
+  kept
+  gone
+  other
+  still_borrowed

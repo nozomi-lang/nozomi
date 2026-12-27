@@ -1,0 +1,8 @@
+15: error[borrow-outlives-value]: a stored function can't put another borrow in what it changes
+16: error[borrow-outlives-value]: a stored function can't put another borrow in what it changes
+22: error[borrow-outlives-value]: a stored function can't put another borrow in what it changes
+23: error[borrow-outlives-value]: a stored function can't put another borrow in what it changes
+29: error[borrow-outlives-value]: a stored function can't keep a borrow of its argument
+42: error[borrow-outlives-value]: this value doesn't live long enough for this borrow
+47: error[borrow-outlives-value]: a stored function that takes a borrow can only give a borrow of that one
+55: error[borrow-conflict]: `all` is still borrowed, so it can't be changed or moved here

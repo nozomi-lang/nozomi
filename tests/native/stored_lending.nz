@@ -1,0 +1,107 @@
+/// Stored functions whose parameters have borrows inside, or change where borrows are kept.
+struct Text
+  words: Vector<&String>
+  title: &String
+
+struct Rule
+  name: String
+  apply: &mut Vector<&String> -> ()
+
+struct Pick
+  of: &Vector<&String> -> &Vector<&String> -> &String
+
+struct Hook<T>
+  run: &Vector<&T> -> usize
+
+impl Hook<T>
+  let call &self (all: &Vector<&T>) = (self.run) all
+
+enum Shape
+  | One (&String)
+  | Two (&String) (&String)
+
+let longest_first (all: &mut Vector<&String>) = all.sort_by (fun s -> 100 - s.len)
+
+let start_with (all: &mut Vector<&String>) (word: &String) =
+  all[0] = word
+
+let retitle (t: &mut Text) =
+  t.title = t.words[0]
+
+let first_of (picks: &Vector<&Vector<&String> -> &String>) (words: &Vector<&String>) : &String = picks[0] words
+
+let changing () =
+  let words = ["one", "three", "four"]
+  let mut some = [&words[0], &words[1], &words[2]]
+  let rules = [
+    Rule { name: "sort", apply: fun v -> longest_first &mut v },
+    Rule { name: "pop", apply: fun v ->
+      _ = v.pop },
+    Rule { name: "turn", apply: fun v -> v.reverse },
+    Rule { name: "again", apply: fun v -> v.push v[0] },
+    Rule { name: "start", apply: fun v -> start_with (&mut v) "zero" },
+  ]
+  for rule in &rules
+    (rule.apply) (&mut some)
+    print "#{rule.name}: #{some:?}"
+  print words.len
+
+let structs () =
+  let title = "title"
+  let a = "aa".upper
+  let mut find: Map<String, &Text -> &String> = Map.new
+  find["title"] = fun t -> t.title
+  find["first"] = fun t -> t.words[0]
+  let mut text = Text { words: [&a, &title], title: &title }
+  for (name, f) in &find
+    print "#{name}: #{f &text}"
+  let edits: Vector<&mut Text -> ()> = [fun t -> retitle &mut t, fun t -> t.words.clear]
+  for f in &edits
+    f &mut text
+    print "#{text.title} #{text.words.len}"
+
+let given_back () =
+  let a = "aa".upper
+  let take: Vector<&mut Vector<&String> -> &String?> = [fun v -> v.pop]
+  let mut all = [&a, &a]
+  let last = take[0] &mut all
+  print "#{last:?} #{all.len}"
+  let owned: Vector<Vector<&String> -> Vector<&String>> = [fun v -> v]
+  print "#{owned[0] [&a]:?}"
+  let pairs: Vector<(&String, u32) -> &String> = [fun p -> p.0]
+  print (pairs[0] (&a, 1))
+  let shapes: Vector<Shape -> &String> = [fun s -> match s with | Shape.One a -> a | Shape.Two _ b -> b]
+  print (shapes[0] (Shape.Two &a "b"))
+  let name: (&String? -> &String)? = Some (fun s -> match s with | Some s -> s | None -> "none")
+  let Some name = &name else return
+  print "#{name (Some &a)} #{name None}"
+
+let two_arguments () =
+  let long = "long"
+  let two = [&long, &long]
+  let picks = [Pick { of: fun a _ -> a[0] }, Pick { of: fun a b -> if a.len > b.len then a[1] else b[0] }]
+  for p in &picks
+    let short = "short"
+    print ((p.of) two [&short])
+  let nested: Vector<&Vector<&Vector<&String>> -> &String> = [fun v -> v[0][0]]
+  print (nested[0] [&two])
+
+let main () =
+  changing
+  structs
+  given_back
+  two_arguments
+  let a = "a"
+  let words = [&a, &a]
+  let mut count: usize = 0
+  let mut hooks: Vector<&Vector<&String> -> ()> = [fun v ->
+    count += v.len]
+  for mut h in hooks
+    h words
+    h words
+  drop hooks
+  print count
+  let picks: Vector<&Vector<&String> -> &String> = [fun v -> v[1]]
+  print (first_of picks words)
+  let hook = Hook { run: fun (v: &Vector<&String>) -> v.len }
+  print (hook.call words)

@@ -1,15 +1,7 @@
-struct Rule
-  run: &Vector<&String> -> &String
-
 struct Lend
   run: (usize -> &String) -> &String
 
 let main () =
-  let rule = Rule { run: fun names -> names[0] }
-  let one = "one"
-  let names = [&one]
-  print (rule.run names)
-
   let lend = Lend { run: fun f -> f 1 }
   let words = ["a", "b"]
   print (lend.run (fun i -> &words[i]))

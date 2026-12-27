@@ -702,6 +702,7 @@ impl<'a> Lowerer<'a> {
             }
         }
 
+        let want_stored = want.map(Ty::strip);
         let want = want
             .map(|t| match t.strip() {
                 Ty::Stored(f) => *f.clone(),
@@ -719,7 +720,10 @@ impl<'a> Lowerer<'a> {
             return unit(&e.span);
         }
 
-        if ps.iter().any(|p| matches!(p, Ty::RefMut(t) if self.holds(t))) {
+        // What a stored function does with it is known where it is made.
+        let is_stored = matches!(want_stored, Some(Ty::Stored(_)));
+
+        if !is_stored && ps.iter().any(|p| matches!(p, Ty::RefMut(t) if self.holds(t))) {
             self.unsupported(&e.span, "a `fun` that can change where borrows are kept");
             // Its calls are fine.
             return Expr { ty: want, ..unit(&e.span) };

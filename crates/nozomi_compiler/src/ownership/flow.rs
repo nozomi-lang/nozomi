@@ -566,6 +566,15 @@ impl<'a> Flow<'a> {
             (*to == place.local).then_some(())?;
             Some((*to, self.locals[*to].given.as_ref()?))
         };
+        // What a stored function gives always lasts as long as what it is called with.
+        let steps = self.nodes.iter().zip(states).filter_map(|(node, state)| Some((&node.act, state.as_ref()?)));
+        let stored: BTreeSet<usize> = steps
+            .filter_map(
+                |(act, state)| if let Act::Stored { function, .. } = act { Some((*function, state)) } else { None },
+            )
+            .flat_map(|(function, state)| self.reached(function, state, Borrows::new()))
+            .map(|b| self.borrowed(b).0.local)
+            .collect();
         let mut all = BTreeMap::new();
 
         for (&local, held) in states.iter().flatten().flat_map(|s| &s.holds) {
@@ -574,8 +583,8 @@ impl<'a> Flow<'a> {
 
                 if is_result || local < given.first {
                     let is_own = |b| of(b).is_some_and(|o| o.1.result == Some(local));
-                    let is_kept = !is_result || given.is_exact || given.how == How::Take || !held.iter().all(is_own);
-                    *all.entry(holder).or_default() |= is_kept;
+                    let is_mixed = given.is_exact || given.how == How::Take || !held.iter().all(is_own);
+                    *all.entry(holder).or_default() |= !is_result || is_mixed && !stored.contains(&holder);
                 }
             }
         }
@@ -1000,8 +1009,17 @@ impl<'a> Flow<'a> {
                 self.errors.push(CheckError { help: Some("give a copy, made with `.clone`".into()), ..e });
             }
             Act::Stored { function, lends } => {
+                let reached = self.reached(*function, state, Borrows::new());
+                let params = reached.iter().filter_map(|&b| self.locals[self.borrowed(b).0.local].given.as_ref());
+                let params: Vec<&Given> = params.collect();
                 let given = |b: &usize| self.locals[self.borrowed(*b).0.local].given.as_ref();
-                let is_lent = |b: &usize| given(b).is_some_and(|g| lends.get(g.number) == Some(&true));
+                let is_lent = |b: &usize| {
+                    let of = self.borrowed(*b).0.local;
+                    let number = given(b).map(|g| g.number);
+                    let is_from = |g: &&Given| g.origins.iter().any(|o| o.0 == of);
+                    let number = number.or_else(|| params.iter().copied().find(is_from).map(|g| g.number));
+                    number.is_some_and(|n| lends.get(n) == Some(&true))
+                };
                 let lends_any = lends.contains(&true);
                 let is_wrong = |b: &usize| if lends_any { !is_lent(b) } else { given(b).is_some() };
                 let results = self.results_of(state, *function);
@@ -1015,10 +1033,14 @@ impl<'a> Flow<'a> {
                     return self.too_brief(b, i, message);
                 }
 
-                for b in self.reached(*function, state, Borrows::new()) {
+                for &b in &reached {
                     if self.closures.get(&self.borrowed(b).0.local) == Some(&true) {
                         return self.too_brief(b, i, "a stored function can't keep a borrow of its argument");
                     }
+                }
+
+                if let Some(b) = params.iter().find_map(|g| self.put_in(g, state)) {
+                    self.too_brief(b, i, "a stored function can't put another borrow in what it changes");
                 }
             }
             Act::Together(function) => {
@@ -1043,6 +1065,17 @@ impl<'a> Flow<'a> {
             }
             _ => {}
         }
+    }
+
+    /// A borrow that a function puts in what this parameter leads to, and that wasn't there.
+    fn put_in(&self, param: &Given, state: &State) -> Option<usize> {
+        let own = |b: &usize| {
+            let of = self.borrowed(*b).0.local;
+            let is_param = self.locals[of].given.as_ref().is_some_and(|g| std::ptr::eq(g, param));
+            is_param || param.origins.iter().any(|o| o.0 == of)
+        };
+        let into = param.origins.iter().filter(|o| o.1 != Origin::Inside);
+        into.flat_map(|o| state.held(o.0)).copied().find(|b| !own(b))
     }
 
     /// A function can call a closure with a borrow that ends before the call does.

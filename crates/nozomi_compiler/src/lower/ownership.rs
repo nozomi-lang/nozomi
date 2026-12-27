@@ -362,12 +362,6 @@ impl<'a> Lowerer<'a> {
 
         if let Ty::Stored(signature) = want {
             if e.ty == **signature {
-                if let Ty::Fn(ps, _) = &e.ty {
-                    if ps.iter().any(|t| self.holds(t.strip())) {
-                        self.unsupported(&e.span, "a stored function whose parameter contains a borrow");
-                    }
-                }
-
                 let span = e.span.clone();
                 let value = self.take(e);
                 return ex(Kind::Std("function.store", vec![value]), want.clone(), &span);
