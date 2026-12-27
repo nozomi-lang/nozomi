@@ -10,6 +10,7 @@ use crate::core::*;
 use crate::dyn_traits::is_dyn;
 use crate::lower::{parse_spec, source_name};
 use crate::rust_crates::{rust_word, RustTy};
+use crate::usage;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
@@ -1128,25 +1129,32 @@ impl{args} nz::Show for {name}{args} {{
     fn main(&mut self, p: &Program) {
         put!(self, "/// The name of the program.\nconst HIDDEN_ARGUMENTS: usize = 1;\n");
         put!(self, "fn main() {{\n    nz::start(|| {{\n");
-        let spec: Vec<String> = p
-            .args
-            .iter()
-            .map(|a| {
-                format!(
-                    "nz::arguments::Parameter {{ name: {:?}, docs: {:?}, is_flag: {}, has_default: {}, is_switch: {} }}",
-                    a.name,
-                    a.docs,
-                    a.flag,
-                    a.default.is_some(),
-                    a.flag && a.ty == Ty::Bool
-                )
+        let is_switch = |a: &MainArg| a.flag && a.ty == Ty::Bool;
+        let parameters: Vec<_> = (p.args.iter())
+            .map(|a| usage::Parameter {
+                name: &a.name,
+                docs: &a.docs,
+                is_flag: a.flag,
+                has_default: a.default.is_some(),
+                is_switch: is_switch(a),
             })
             .collect();
 
-        if spec.is_empty() {
+        if parameters.is_empty() {
             put!(self, "        nz::check_arguments();\n");
         } else {
-            put!(self, "        let mut args = nz::Args::read({:?}, &[{}]);\n", p.about, spec.join(", "));
+            let (usage, help) = (usage::usage(&parameters), usage::help(&p.about, &parameters));
+            let flags = p.args.iter().filter(|a| a.flag);
+            let flags: Vec<String> = flags
+                .map(|a| format!("nz::arguments::Flag {{ name: {:?}, is_switch: {} }}", a.name, is_switch(a)))
+                .collect();
+            let texts = format!("nz::arguments::Texts {{ usage: {usage:?}, help: {help:?} }}");
+            put!(
+                self,
+                "        let mut args = nz::Args::read::<{}>(&{texts}, &[{}]);\n",
+                !flags.is_empty(),
+                flags.join(", ")
+            );
         }
 
         for (i, a) in p.args.iter().enumerate() {

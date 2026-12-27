@@ -97,6 +97,11 @@ fn flags(cpu: Option<&str>, has_crates: bool, fat_lto: bool) -> Vec<String> {
         flags.push("-Clto=thin".into());
     }
 
+    if cfg!(target_os = "macos") {
+        // The linker of a Mac lists all public functions of Rust's library for others to use.
+        flags.push("-Clink-arg=-Wl,-exported_symbol,_main".into());
+    }
+
     flags.extend(cpu.map(|cpu| format!("-Ctarget-cpu={cpu}")));
     flags
 }
@@ -207,6 +212,10 @@ mod tests {
 
     #[test]
     fn rustc_gets_what_makes_a_program_fast() {
+        let flags = |cpu, has_crates, fat_lto| -> Vec<String> {
+            let all = flags(cpu, has_crates, fat_lto);
+            all.into_iter().filter(|flag| !flag.contains("-exported_symbol")).collect()
+        };
         let plain = ["-Copt-level=3"];
         assert_eq!(flags(None, false, false), plain);
         assert_eq!(flags(None, true, false), [&plain[..], &["-Clto=thin"]].concat());

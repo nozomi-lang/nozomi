@@ -1,14 +1,17 @@
 // What the arguments of a program say. `nozomi run` uses this file, and a
 // built program has it as a module, so both read them alike.
 
-/// A parameter of `main`.
-pub struct Parameter<'a> {
+/// A `~name` of `main`.
+pub struct Flag<'a> {
     pub name: &'a str,
-    pub docs: &'a str,
-    pub is_flag: bool,
-    pub has_default: bool,
-    /// A flag that takes no value.
+    /// It takes no value.
     pub is_switch: bool,
+}
+
+/// What a program says about its arguments. See `usage.rs`.
+pub struct Texts<'a> {
+    pub usage: &'a str,
+    pub help: &'a str,
 }
 
 /// Why the program doesn't run: it was asked for help, or the arguments don't fit.
@@ -29,54 +32,10 @@ pub struct Given {
     pub flags: Vec<(String, Option<String>)>,
 }
 
-pub fn usage(parameters: &[Parameter]) -> String {
-    let mut text = String::from("usage: main");
-
-    for p in parameters {
-        text.push_str(&match (p.is_flag, p.has_default) {
-            (true, true) => format!(" [{}]", dashed(p.name)),
-            (true, false) => format!(" {} VALUE", dashed(p.name)),
-            _ => format!(" {}", p.name.to_uppercase()),
-        });
-    }
-
-    text
-}
-
-/// What `--help` prints. `about` is what the docs of `main` say.
-fn help(about: &str, parameters: &[Parameter]) -> String {
-    let mut text = usage(parameters);
-
-    if !about.is_empty() {
-        text = format!("{about}\n\n{text}");
-    }
-
-    if parameters.iter().all(|p| p.docs.is_empty()) {
-        return text;
-    }
-
-    let written = |p: &Parameter| match (p.is_flag, p.is_switch) {
-        (true, true) => dashed(p.name),
-        (true, false) => format!("{} VALUE", dashed(p.name)),
-        _ => p.name.to_uppercase(),
-    };
-    let width = parameters.iter().map(|p| written(p).chars().count()).max().unwrap_or(0);
-    text.push('\n');
-
-    for p in parameters {
-        // Each line of the docs starts at the same place.
-        let docs = p.docs.replace('\n', &format!("\n{:width$}", "", width = width + 4));
-        let line = format!("\n  {:width$}  {docs}", written(p));
-        text.push_str(line.trim_end());
-    }
-
-    text
-}
-
-/// If the arguments don't fit, what to print.
-pub fn read(about: &str, parameters: &[Parameter], arguments: Vec<String>) -> Result<Given, Stop> {
+/// If the arguments don't fit, what to print. Without `HAS_FLAGS`, a program is smaller.
+pub fn read<const HAS_FLAGS: bool>(texts: &Texts, flags: &[Flag], arguments: Vec<String>) -> Result<Given, Stop> {
     if arguments.iter().take_while(|a| *a != "--").any(|a| a == "--help") {
-        return Err(Stop { text: help(about, parameters), is_help: true });
+        return Err(Stop { text: texts.help.into(), is_help: true });
     }
 
     let mut given = Given { positional: Vec::new(), flags: Vec::new() };
@@ -92,14 +51,20 @@ pub fn read(about: &str, parameters: &[Parameter], arguments: Vec<String>) -> Re
             given.positional.push(argument);
             continue;
         };
-        let name = name.replace('-', "_");
-        let Some(p) = parameters.iter().find(|p| p.is_flag && p.name == name) else {
-            return Err(format!("{}\n{}", unknown(parameters, &argument), usage(parameters)).into());
-        };
-        let value = if p.is_switch { None } else { left.next() };
+        let usage = texts.usage;
 
-        if value.is_none() && !p.is_switch {
-            return Err(format!("`{argument}` needs a value\n{}", usage(parameters)).into());
+        if !HAS_FLAGS {
+            return Err(format!("there is no flag `{argument}`\n{usage}").into());
+        }
+
+        let name = name.replace('-', "_");
+        let Some(flag) = flags.iter().find(|flag| flag.name == name) else {
+            return Err(format!("there is no flag `{argument}`{}\n{usage}", near(flags, &argument)).into());
+        };
+        let value = if flag.is_switch { None } else { left.next() };
+
+        if value.is_none() && !flag.is_switch {
+            return Err(format!("`{argument}` needs a value\n{usage}").into());
         }
 
         given.flags.push((name, value));
@@ -108,23 +73,22 @@ pub fn read(about: &str, parameters: &[Parameter], arguments: Vec<String>) -> Re
     Ok(given)
 }
 
-fn unknown(parameters: &[Parameter], argument: &str) -> String {
+/// The flag that was probably meant.
+fn near(flags: &[Flag], argument: &str) -> String {
     let (written, value) = argument.split_once('=').unwrap_or((argument, ""));
-    let flags = parameters.iter().filter(|p| p.is_flag).map(|p| (distance(written, &dashed(p.name)), p));
+    let flags = flags.iter().map(|flag| (distance(written, &dashed(flag.name)), flag));
     let near = flags.filter(|(distance, _)| *distance <= 2 && distance * 2 <= written.len() - 2);
 
-    let hint = match near.min_by_key(|(distance, p)| (*distance, p.name)) {
-        Some((_, p)) if !p.is_switch && !value.is_empty() => {
-            format!(": did you mean `{} {value}`?", dashed(p.name))
+    match near.min_by_key(|(distance, flag)| (*distance, flag.name)) {
+        Some((_, flag)) if !flag.is_switch && !value.is_empty() => {
+            format!(": did you mean `{} {value}`?", dashed(flag.name))
         }
-        Some((_, p)) => format!(": did you mean `{}`?", dashed(p.name)),
+        Some((_, flag)) => format!(": did you mean `{}`?", dashed(flag.name)),
         None => String::new(),
-    };
-
-    format!("there is no flag `{argument}`{hint}")
+    }
 }
 
-fn dashed(name: &str) -> String {
+pub fn dashed(name: &str) -> String {
     format!("--{}", name.replace('_', "-"))
 }
 

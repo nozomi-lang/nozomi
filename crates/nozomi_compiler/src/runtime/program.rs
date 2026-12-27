@@ -123,15 +123,15 @@ pub fn check_arguments() {
     }
 }
 pub struct Args {
-    spec: &'static [arguments::Parameter<'static>],
+    usage: &'static str,
     positional: std::vec::IntoIter<std::string::String>,
     flags: Vec<(std::string::String, Option<std::string::String>)>,
 }
 impl Args {
-    pub fn read(about: &str, spec: &'static [arguments::Parameter<'static>]) -> Args {
+    pub fn read<const HAS_FLAGS: bool>(texts: &arguments::Texts<'static>, flags: &[arguments::Flag]) -> Args {
         check_arguments();
 
-        let given = match arguments::read(about, spec, std::env::args().skip(1).collect()) {
+        let given = match arguments::read::<HAS_FLAGS>(texts, flags, std::env::args().skip(1).collect()) {
             Ok(given) => given,
             Err(stop) if stop.is_help => {
                 write_out(&mut OUT.lock().unwrap(), stop.text.as_bytes(), b"\n");
@@ -143,14 +143,14 @@ impl Args {
             }
         };
 
-        Args { spec, positional: given.positional.into_iter(), flags: given.flags }
+        Args { usage: texts.usage, positional: given.positional.into_iter(), flags: given.flags }
     }
     fn stop(&self, message: &str) -> ! {
         if !message.is_empty() {
             eprintln!("{message}");
         }
 
-        eprintln!("{}", arguments::usage(self.spec));
+        eprintln!("{}", self.usage);
         std::process::exit(2)
     }
     fn parse<T: FromArg>(&self, text: &str) -> T {

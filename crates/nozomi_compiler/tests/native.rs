@@ -418,19 +418,35 @@ fn a_long_text_is_printed_in_its_place() {
     assert!(out.stdout == format!("before\n{}\nafter\n", "0123456789".repeat(100_000)).into_bytes());
 }
 
-/// What reads the arguments isn't in a program that takes none, and isn't small.
+/// What a program doesn't need for its arguments isn't in it, because that isn't small.
 #[test]
-fn a_program_without_parameters_has_no_usage_text() {
+fn a_program_has_only_what_its_arguments_need() {
     let work = std::env::temp_dir().join(format!("nozomi-test-{}-no-usage", std::process::id()));
-    let has_usage = |name: &str, source: &str| {
+    let has = |name: &str, source: &str| {
         let program = work.join(name).join("program");
         build("main.nz", source, &work.join(name), &program, true).map_err(show).unwrap();
-        std::fs::read(&program).unwrap().windows(11).any(|bytes| bytes == b"usage: main")
+        let bytes = std::fs::read(&program).unwrap();
+        ["usage: main", "did you mean"].map(|text| bytes.windows(text.len()).any(|part| part == text.as_bytes()))
     };
-    let without = has_usage("without", "let main () = print \"hello\"\n");
-    let with = has_usage("with", "let main (name: String) = print name\n");
+    let none = has("none", "let main () = print \"hello\"\n");
+    let word = has("word", "let main (name: String) = print name\n");
+    let flag = has("flag", "let main ~(name: String) = print name\n");
     let _ = std::fs::remove_dir_all(&work);
-    assert!(with && !without, "{with} {without}");
+    assert_eq!([none, word, flag], [[false, false], [true, false], [true, true]]);
+}
+
+/// The linker of a Mac would list each public function of Rust's library, and that isn't small.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_program_offers_no_functions_to_others() {
+    let work = std::env::temp_dir().join(format!("nozomi-test-{}-offers", std::process::id()));
+    let program = work.join("program");
+    build("main.nz", "let main () = print \"hello\"\n", &work, &program, true).map_err(show).unwrap();
+    let out = Command::new("nm").arg("-gU").arg(&program).output().unwrap();
+    let _ = std::fs::remove_dir_all(&work);
+    let names: Vec<String> =
+        String::from_utf8_lossy(&out.stdout).lines().map(|line| line.rsplit(' ').next().unwrap().into()).collect();
+    assert_eq!(names, ["_main"]);
 }
 
 /// `rustc` optimizes modules at the same time, and a small program needs none.

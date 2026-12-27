@@ -35,6 +35,7 @@ pub mod rust;
 pub mod rust_crates;
 pub mod steps;
 pub mod toolchain;
+mod usage;
 pub mod value;
 
 pub use nozomi_syntax::{ast, whole::Whole};

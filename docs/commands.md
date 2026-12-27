@@ -81,6 +81,22 @@ target-cpu = "x86-64"
 On ARM, programs run on every 64-bit processor, and on a Mac on every one since the M1.
 `nozomi run`, `nozomi test` and `nozomi build --debug` ignore this: they are quick to build.
 
+## A Small Program
+
+A program that prints one line has about 530 KB on a Mac, and most of that is Rust's library.
+About 150 KB of it read the line numbers for a crash, and a program in Rust has that too.
+If the size matters, there are two ways to get less:
+
+```sh
+nozomi build --lto=fat shop.nz
+strip shop
+```
+
+`--lto=fat` leaves out more of Rust's library, but the build of a small program then takes
+two seconds more. `strip` removes the names of the functions. A crash still says what went
+wrong and where, but no longer which calls led there. Together they make a program about a
+third smaller.
+
 ## What Nozomi Keeps
 
 To be faster the next time, Nozomi keeps some files outside your projects, in the cache of

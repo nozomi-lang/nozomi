@@ -4,11 +4,12 @@
 //! the program on borrows and types, which `nozomi run` checks first, and
 //! reports the mistakes it meets as run-time errors.
 
-use crate::arguments::{self, Stop};
+use crate::arguments::{self, Flag, Stop, Texts};
 use crate::ast::*;
 use crate::builtins;
 use crate::builtins::steps::{takes_steps, Steps};
 use crate::check::{by_int_type, Ty, INTS};
+use crate::usage::{self, Parameter};
 use crate::value::*;
 use crate::Whole;
 use std::cell::{Cell, RefCell};
@@ -343,7 +344,7 @@ impl<'a> Interp<'a> {
             def.params.iter().map(|p| p.label.clone().unwrap_or_else(|| crate::print::pat(&p.pat))).collect();
         let is_switch = |p: &Param, ty: &Ty| p.label.is_some() && is_named(ty, "bool");
         let parameters: Vec<_> = (def.params.iter().zip(&names).zip(&types).zip(def.docs.iter().skip(1)))
-            .map(|(((p, name), ty), docs)| arguments::Parameter {
+            .map(|(((p, name), ty), docs)| Parameter {
                 name,
                 docs,
                 is_flag: p.label.is_some(),
@@ -351,8 +352,11 @@ impl<'a> Interp<'a> {
                 is_switch: is_switch(p, ty),
             })
             .collect();
-        let usage = || Stop::from(arguments::usage(&parameters));
-        let given = arguments::read(&def.docs[0], &parameters, args.to_vec())?;
+        let (usage, help) = (usage::usage(&parameters), usage::help(&def.docs[0], &parameters));
+        let flags: Vec<Flag> =
+            (parameters.iter().filter(|p| p.is_flag)).map(|p| Flag { name: p.name, is_switch: p.is_switch }).collect();
+        let given = arguments::read::<true>(&Texts { usage: &usage, help: &help }, &flags, args.to_vec())?;
+        let usage = || Stop::from(usage.clone());
         let mut pos = given.positional.iter();
         let wrong = |m: String| Stop::from(format!("{m}\n{}", usage().text));
 
