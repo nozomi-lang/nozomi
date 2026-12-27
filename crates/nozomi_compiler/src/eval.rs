@@ -2777,6 +2777,11 @@ impl<'a> Interp<'a> {
         if let Some(r) = recv {
             let slot = match def.receiver {
                 Some(Receiver::RefMut) => Slot::own(r).lent(),
+                // `tasks.sorted` puts its own list in order.
+                Some(Receiver::Value) => Slot::own(match &r {
+                    Value::List(items) => Value::list(items.borrow().clone()),
+                    _ => r.copied(),
+                }),
                 _ => Slot::own(r.copied()),
             };
 

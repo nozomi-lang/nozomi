@@ -48,7 +48,7 @@ let main () =
   let (odd, even) = ids.map guard |> .partition fun g -> g.id % 2 == 1
   print "#{odd.len} #{even.len}"
 
-  // These two give copies of what is in a Vector.
-  print "copies"
-  let copies = rest.take_while fun g -> g.id == 3
-  print "#{copies.len}"
+  // The items of a Vector that stays are lent, so there is no copy to drop.
+  print "lent"
+  let lent = rest.take_while fun g -> g.id == 3
+  print "#{lent.len}"

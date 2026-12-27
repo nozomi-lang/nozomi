@@ -11,7 +11,7 @@ struct Kept deriving Debug
 let is_short (word: &String) = word.len < 4
 
 /// The function gives them away, and they are copies.
-let short_ones (words: &Vector<String>) : Vector<String> = words.take_while is_short
+let short_ones (words: &Vector<String>) : Vector<String> = words.take_while is_short |> .map .clone
 
 let first_long (words: Vector<String>) : Vector<String> = words.skip_while is_short
 
@@ -19,7 +19,7 @@ let names_of (people: &Vector<Person>) = people.filter_map fun p -> if p.name.le
 
 let main () =
   let words: Vector<String> = ["one", "two", "three", "of", "seven"]
-  let kept = Kept { words: words.take_while is_short, pairs: words.chunks 2 }
+  let kept = Kept { words: words.take_while is_short |> .map .clone, pairs: words.chunks 2 |> .map .clone }
   print "#{kept:?} #{short_ones &words:?} #{first_long words.clone:?}"
   print "#{words.skip_while is_short |> .map .upper:?} #{words.windows 4 |> .last:?}"
 
@@ -60,7 +60,7 @@ let main () =
     Person { name: "Bo", city: "Rome" },
     Person { name: "Cy", city: "Oslo" },
   ]
-  print "#{names_of &people:?} #{people.skip_while (fun p -> p.city == "Oslo") |> .map .name:?}"
+  print "#{names_of &people:?} #{people.skip_while (fun p -> p.city == "Oslo") |> .map .name.clone:?}"
   let near = people.filter fun p -> p.city == "Oslo"
   print "#{near.chunks 1 |> .map (fun c -> c[0].name.clone) |> .join ","}"
 

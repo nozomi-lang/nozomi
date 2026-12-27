@@ -435,7 +435,7 @@ impl<'a> Checker<'a> {
     /// Does an iterator have this method of a Vector?
     fn is_iterator_method(&self, name: &str) -> bool {
         match self.methods.get("Vector").and_then(|ms| ms.iter().find(|(m, _)| m == name)) {
-            Some((_, id)) => self.node_def(*id).receiver == Some(Receiver::Ref),
+            Some((_, id)) => self.node_def(*id).receiver != Some(Receiver::RefMut),
             None => takes_steps(name) && !matches!(name, "len" | "get" | "iter"),
         }
     }

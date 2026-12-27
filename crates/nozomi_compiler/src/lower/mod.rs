@@ -549,21 +549,26 @@ fn last_steps(body: &ast::Expr, out: &mut HashSet<Span>) {
             // The first step gives the elements away, so no later one may use
             // the Vector.
             let (mut at, mut later) = (body, Vec::new());
-            let Some((mut from, mut args)) = step(at) else { return };
+            let Some((mut from, mut name, mut args)) = step(at) else { return };
 
             while let Some(next) = step(from) {
                 args.iter().for_each(|a| check::names_in(&a.value, &mut later));
                 at = from;
-                (from, args) = next;
+                (from, name, args) = next;
             }
 
-            if matches!(&at.kind, ExprKind::Call(f, _) if matches!(&f.kind, ExprKind::Field(_, name) if name == "filter"))
-            {
-                args.iter().for_each(|a| check::names_in(&a.value, &mut later));
-            }
+            let of_items = if takes_count(name) { args.get(1..).unwrap_or_default() } else { args };
+            of_items.iter().for_each(|a| check::names_in(&a.value, &mut later));
 
             if matches!(&from.kind, ExprKind::Name(n) if !later.contains(n)) {
-                out.insert(at.span.clone());
+                // The call in `xs |> .take 2` is what comes after the `|>`.
+                out.insert(match &at.kind {
+                    ExprKind::Binary(_, _, to) => match &to.kind {
+                        ExprKind::Closure { body, .. } => body.span.clone(),
+                        _ => to.span.clone(),
+                    },
+                    _ => at.span.clone(),
+                });
             }
         }
     }
@@ -586,20 +591,31 @@ fn last_values(body: &ast::Expr, out: &mut Vec<Span>) {
     }
 }
 
-/// `xs` and the arguments, for `xs.take 2`, `xs |> .take 2` and `xs.reversed`.
-fn step(e: &ast::Expr) -> Option<(&ast::Expr, &[ast::Arg])> {
+/// `xs`, the name and the arguments, for `xs.take 2`, `xs |> .take 2` and `xs.reversed`.
+fn step(e: &ast::Expr) -> Option<(&ast::Expr, &str, &[ast::Arg])> {
     match &e.kind {
         ExprKind::Call(f, args) => match &f.kind {
-            ExprKind::Field(from, _) => Some((from, args)),
+            ExprKind::Field(from, name) => Some((from, name, args)),
             _ => None,
         },
         ExprKind::Binary(BinOp::Pipe, from, to) => match &to.kind {
-            ExprKind::Call(_, args) => Some((from, args)),
-            _ => Some((from, &[])),
+            ExprKind::Call(_, args) => Some((from, "", args)),
+            ExprKind::Closure { params, body, .. } => {
+                let (_, name, args) = section(params, body)?;
+                Some((from, name, args))
+            }
+            _ => Some((from, "", &[])),
         },
-        ExprKind::Field(from, name) if name == "reversed" => Some((from, &[])),
+        ExprKind::Field(from, name) if matches!(name.as_str(), "reversed" | "sorted" | "tally" | "to_set") => {
+            Some((from, name, &[]))
+        }
         _ => None,
     }
+}
+
+/// Is the first argument a number, and not a function that looks at the items?
+fn takes_count(name: &str) -> bool {
+    matches!(name, "take" | "skip" | "chunks" | "windows" | "top" | "top_by")
 }
 
 fn diverges(e: &Expr) -> bool {

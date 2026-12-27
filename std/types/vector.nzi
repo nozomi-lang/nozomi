@@ -1,5 +1,9 @@
 /// Items in a row. `xs[i]` is one of them, and stops the program if there is none
 /// at `i`. `xs[2..5]` is a part, which can only be read.
+///
+/// Methods such as `filter` and `sorted` never copy the items. A Vector that stays lends
+/// them, which is the `&T` here. The items of a chain and of `(move xs).sorted` move on, so
+/// there it is a `T`. `.map .clone` makes copies.
 struct Vector<T>
 
 impl Vector<T>
@@ -69,8 +73,8 @@ impl Vector<T>
   /// if the first one comes first: `xs.sort_with f64.total_cmp`.
   val sort_with : &mut self -> (&T -> &T -> i32) -> ()
 
-  /// A sorted copy, smallest first. In a chain, it needs all items before it gives one.
-  val sorted : &self -> Vector<T>
+  /// The items in order, smallest first. In a chain, it needs all items before it gives one.
+  val sorted : &self -> Vector<&T>
   /// The items from the last one to the first. A loop or a chain copies none of them:
   /// `for i in (0..10).reversed`. After other steps, it needs all items before it gives one.
   val reversed : &self -> Vector<&T>
@@ -95,42 +99,45 @@ impl Vector<T>
   /// The smallest item.
   val min : &self -> &T?
   /// The item with the largest key. If several have it, the first of them.
-  val max_by<K: Ord> : &self -> (&T -> K) -> T?
+  val max_by<K: Ord> : &self -> (&T -> K) -> &T?
   /// The item with the smallest key. If several have it, the first of them.
-  val min_by<K: Ord> : &self -> (&T -> K) -> T?
+  val min_by<K: Ord> : &self -> (&T -> K) -> &T?
   /// The largest item in the order that a function says, as in `sort_with`.
-  val max_with : &self -> (&T -> &T -> i32) -> T?
+  val max_with : &self -> (&T -> &T -> i32) -> &T?
   /// The smallest item in the order that a function says, as in `sort_with`.
-  val min_with : &self -> (&T -> &T -> i32) -> T?
+  val min_with : &self -> (&T -> &T -> i32) -> &T?
   /// The largest so many items, largest first.
-  val top : &self -> usize -> Vector<T>
+  val top : &self -> usize -> Vector<&T>
   /// The so many items with the largest keys, largest first.
-  val top_by<K: Ord> : &self -> usize -> (&T -> K) -> Vector<T>
+  val top_by<K: Ord> : &self -> usize -> (&T -> K) -> Vector<&T>
 
   /// The first so many items, or all if there are fewer.
   val take : &self -> usize -> Vector<&T>
   /// All but the first so many items.
   val skip : &self -> usize -> Vector<&T>
   /// The items before the first one that doesn't pass the test.
-  val take_while : &self -> (&T -> bool) -> Vector<T>
+  val take_while : &self -> (&T -> bool) -> Vector<&T>
   /// The items from the first one on that doesn't pass the test.
-  val skip_while : &self -> (&T -> bool) -> Vector<T>
+  val skip_while : &self -> (&T -> bool) -> Vector<&T>
   /// Pairs of the items at the same place, until one of the two ends.
   val zip<U> : &self -> &Vector<U> -> Vector<(&T, &U)>
   /// Pairs of a place, from 0 on, and the item there.
   val enumerate : &self -> Vector<(usize, &T)>
-  /// Groups of so many items. The last one may be smaller.
-  val chunks : &self -> usize -> Vector<Vector<T>>
+  /// Groups of so many items. The last one may be smaller. Those of a Vector that stays are
+  /// parts of it, as in `&xs[0..2]`.
+  val chunks : &self -> usize -> Vector<&Vector<T>>
   /// Every run of so many neighbours: `[1, 2, 3].windows 2` is `[[1, 2], [2, 3]]`.
-  val windows : &self -> usize -> Vector<Vector<T>>
+  /// They are parts, as in `chunks`. In a chain they are copies, as an item is in more than
+  /// one of them.
+  val windows : &self -> usize -> Vector<&Vector<T>>
   /// The items that pass the test, and those that don't.
-  val partition : &self -> (&T -> bool) -> (Vector<T>, Vector<T>)
+  val partition : &self -> (&T -> bool) -> (Vector<&T>, Vector<&T>)
   /// The items with the same key together, in a Map.
-  val group_by<K: Eq + Hash> : &self -> (&T -> K) -> Map<K, Vector<T>>
+  val group_by<K: Eq + Hash> : &self -> (&T -> K) -> Map<K, Vector<&T>>
   /// How many times each item is there.
-  val tally : &self -> Map<T, usize>
+  val tally : &self -> Map<&T, usize>
   /// The items as a Set, each only once.
-  val to_set : &self -> Set<T>
+  val to_set : &self -> Set<&T>
   /// The items as one text, with another one between them: `words.join ", "`.
   val join : &self -> &String -> String
   /// A copy with copies of all items.

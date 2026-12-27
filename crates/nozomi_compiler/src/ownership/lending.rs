@@ -244,7 +244,8 @@ fn of_core(p: &Program, f: &Function) -> Lending {
             Some(Ty::RefMut(of)) => [(0, p.holds(of) && !has_mut(&f.ret))].into(),
             // `clone` makes a new value, and `get` lends one. `split` lends parts of a text.
             Some(Ty::Ref(of)) => [(0, p.holds(of) && !matches!(f.ret, Ty::Ref(_) | Ty::Option(_)))].into(),
-            _ => holding(p, f).into_iter().collect(),
+            // Functions come next.
+            _ => holding(p, f).into_iter().filter(|(i, _)| !matches!(f.params[*i].1.strip(), Ty::Fn(..))).collect(),
         };
         let functions = f.params.iter().enumerate().filter(|(_, (_, t))| gives_borrow(p, t));
         lending.returned.extend(functions.map(|(i, _)| (i, true)));

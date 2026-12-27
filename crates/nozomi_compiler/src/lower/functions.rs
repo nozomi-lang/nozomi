@@ -336,8 +336,15 @@ impl<'a> Lowerer<'a> {
         for (p, a) in ps.iter().zip(&mut actual) {
             let found = self.ty_with(&p.ty, &subst);
 
-            if *a != found && *a == without_borrows(&found) {
+            if *a == *found.strip() || *a == without_borrows(&found) {
                 *a = found;
+            } else if let (Ty::Fn(given, _), Ty::Fn(taken, _)) = (a, found) {
+                // A `&T` where `T` has borrows in it.
+                for (p, found) in given.iter_mut().zip(taken) {
+                    if matches!(p, Ty::Ref(_)) && without_borrows(p) == without_borrows(&found) {
+                        *p = found.strip().clone().by_ref();
+                    }
+                }
             }
         }
 

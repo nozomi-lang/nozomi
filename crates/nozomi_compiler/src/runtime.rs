@@ -1303,6 +1303,8 @@ pub fn steps_skip_while<I: Iterator, F: FnMut(&I::Item) -> bool>(it: I, f: F) ->
 pub fn steps_skip_while_copied<I: Iterator<Item: Copy>, F: FnMut(I::Item) -> bool>(it: I, f: F) -> SkipWhile<I, ByCopy<F>> { SkipWhile(it, ByCopy(f), true) }
 pub(super) fn steps_chunks<I: Iterator>(it: I, size: usize) -> Chunks<I> { Chunks(Some(it), size) }
 pub(super) fn steps_windows<I: Iterator<Item: Clone>>(it: I, size: usize) -> Windows<I> { Windows(it, size, None) }
+pub fn steps_chunks_of<T>(items: List<'_, T>, size: usize) -> ChunksOf<'_, T> { ChunksOf(items.0, size) }
+pub fn steps_windows_of<T>(items: List<'_, T>, size: usize) -> WindowsOf<'_, T> { WindowsOf(items.0, size) }
 pub fn items_collect<T>(it: impl Iterator<Item = T>) -> Vector<T> { it.collect() }
 
 pub struct FilterCopied<I, F>(I, F);
@@ -1391,6 +1393,43 @@ impl<I: Iterator<Item: Clone>> Iterator for Windows<I> {
         }
 
         Some(window.iter().cloned().collect())
+    }
+}
+/// Parts of a list that stays, with the items that are left.
+pub struct ChunksOf<'a, T>(&'a [T], usize);
+impl<'a, T> Iterator for ChunksOf<'a, T> {
+    type Item = List<'a, T>;
+    #[inline]
+    fn next(&mut self) -> Option<List<'a, T>> {
+        if self.0.is_empty() { return None }
+        let size = if self.1 == 0 { self.0.len() } else { self.1.min(self.0.len()) };
+        let (chunk, rest) = self.0.split_at(size);
+        self.0 = rest;
+        Some(List(chunk))
+    }
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let count = if self.1 == 0 { self.0.len().min(1) } else { self.0.len().div_ceil(self.1) };
+        (count, Some(count))
+    }
+}
+pub struct WindowsOf<'a, T>(&'a [T], usize);
+impl<'a, T> Iterator for WindowsOf<'a, T> {
+    type Item = List<'a, T>;
+    #[inline]
+    fn next(&mut self) -> Option<List<'a, T>> {
+        let window = self.0.get(..self.1)?;
+        match self.0.split_first() {
+            Some((_, rest)) => self.0 = rest,
+            // No other window of none of the items.
+            None => self.1 = 1,
+        }
+        Some(List(window))
+    }
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let count = (self.0.len() + 1).saturating_sub(self.1);
+        (count, Some(count))
     }
 }
 /// Rust's `zip` may leave out the last `next` of the longer one, and the steps

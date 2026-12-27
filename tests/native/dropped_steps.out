@@ -62,9 +62,8 @@ make 2
 make 3
 make 4
 2 2
-copies
+lent
 1
-drop 103
 drop 2
 drop 4
 drop 1

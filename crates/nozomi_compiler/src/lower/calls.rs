@@ -346,8 +346,9 @@ impl<'a> Lowerer<'a> {
                     // `x |> .iter` on a Rust value: a name for `x` would end
                     // what the result borrows from too soon.
                     let x = self.arg(a, None);
-                    // And the steps of a chain have to follow each other.
-                    let is_new = !is_place(&x);
+                    // And the steps of a chain have to follow each other, or give the items
+                    // of `x` away.
+                    let is_new = !is_place(&x) || self.last_steps.contains(&body.span);
 
                     if let (true, Some((f, name, rest))) = (is_new || is_rust(x.ty.strip()), section(params, body)) {
                         let rest = rest.iter().map(|a| (a.label.clone(), Arg::Ast(&a.value))).collect();
@@ -1137,6 +1138,37 @@ impl<'a> Lowerer<'a> {
             }
         }
 
+        if self.is_given_away(&recv, name, span) {
+            let given = self.take(recv);
+
+            if !takes_count(name) || args.is_empty() {
+                return self.member(given, name, f, args, hint, site, want);
+            }
+
+            // The count can ask the Vector for its length, so it comes first.
+            let (mut args, count, usize_) = (args, self.fresh("count"), Ty::Int("usize"));
+            let value = self.arg_as(&args[0].1, &usize_);
+            args[0].1 = Arg::Core(ex(Kind::Local(count.clone()), usize_.clone(), span));
+            let part = self.member(given, name, f, args, hint, site, want);
+            let first = Stmt::Let { pat: Pat::Bind(count, usize_, false), value, else_: None };
+            let of = part.ty.clone();
+            return ex(Kind::Block(vec![first], Some(bx(part))), of, span);
+        }
+
+        let def = self.method_of("Vector", name).filter(|d| !args.is_empty() || d.params.is_empty());
+
+        if let (Ty::Vector(t), Some(def), true) = (&base, def, self.gets_items(name)) {
+            if takes_steps(name) {
+                let t = (**t).clone();
+                let ty = hint.unwrap_or_else(|| self.type_of(site));
+                return self.vector_method(recv, t, name, args, ty, span);
+            }
+
+            let items = collect(self.items(recv, t).0);
+            let t = hint.unwrap_or_else(|| self.type_of(site));
+            return self.call_fn(def, Some("Vector".into()), None, Some(items), args, Some(t), span);
+        }
+
         if let (Ty::Range(t), Some(_)) = (&base, self.method_of("Vector", name)) {
             let (items, _) = self.items(recv, t);
             return self.member(collect(items), name, f, args, hint, site, want);
@@ -1178,6 +1210,24 @@ impl<'a> Lowerer<'a> {
         }
 
         self.std_method(recv, name, args, t, span)
+    }
+
+    /// A function that ends in `tasks.sorted`, with `tasks` its own, gives the items away.
+    fn is_given_away(&mut self, recv: &Expr, name: &str, span: &Span) -> bool {
+        let (Kind::Local(_), Ty::Vector(t)) = (&recv.kind, &recv.ty) else { return false };
+        let is_step = matches!(
+            name,
+            "take" | "skip" | "filter" | "reversed" | "take_while" | "skip_while" | "chunks" | "windows"
+        );
+        self.last_steps.contains(span) && !self.is_copy(t) && (is_step || self.gets_items(name))
+    }
+
+    /// Is it a method of the library that gets the items of a Vector, and not the Vector?
+    fn gets_items(&self, name: &str) -> bool {
+        self.method_of("Vector", name).is_some_and(|def| {
+            let is_library = self.library.iter().any(|l| l.contains(&def.span.start));
+            is_library && def.receiver == Some(ast::Receiver::Value)
+        })
     }
 
     /// A method of a type, or one that a trait of the type gives it.

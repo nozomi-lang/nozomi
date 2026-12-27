@@ -1,0 +1,49 @@
+//! `chunks` and `windows` give parts of a list that stays, also of numbers.
+
+struct Grid
+  cells: Vector<u32>
+  width: usize
+
+impl Grid
+  /// The rows are there as long as the grid.
+  let rows &self : Vector<&Vector<u32>> = self.cells.chunks self.width
+
+let sums (rows: &Vector<&Vector<u32>>) = rows.map .sum
+
+/// The list is gone at the end, so it gives its items away.
+let pairs (words: Vector<String>) : Vector<Vector<String>> = words.chunks 2
+let halves (words: Vector<String>) : Vector<Vector<String>> = words.chunks (words.len / 2)
+
+let main () =
+  let grid = Grid { cells: [1, 2, 3, 4, 5, 6, 7], width: 3 }
+  let rows = grid.rows
+  print "#{rows:?} #{sums &rows:?} #{rows[1][0]} #{rows == [[1, 2, 3], [4, 5, 6], [7]]}"
+  print "#{grid.cells.windows 3 |> .map .sum:?} #{grid.cells.windows 7 |> .len} #{grid.cells.windows 8 |> .len}"
+
+  for pair in grid.cells.windows 2
+    print "#{pair[1] - pair[0]} #{pair:?}"
+    break if pair[0] == 2
+
+  // With no item, all, or more than there are.
+  let none: Vector<u32> = []
+  print "#{none.chunks 2:?} #{none.windows 2:?} #{none.windows 0:?} #{none.chunks 0:?}"
+  print "#{grid.cells.chunks 0:?} #{grid.cells[..2].windows 0:?} #{grid.cells.chunks 100:?}"
+  let numbers: Range<u32> = 0..3
+  print "#{numbers.chunks 0:?} #{numbers.windows 0:?} #{numbers.windows 2:?}"
+
+  // Parts of parts, and of a text's bytes.
+  print "#{grid.cells[1..6].chunks 2 |> .map (fun c -> c.windows 2 |> .len):?}"
+  print "#{"hello".bytes.chunks 2 |> .map .len:?} #{"abc".bytes.windows 2 |> .map .sum |> .max:?}"
+
+  let words = ["a", "b", "c", "d", "e"]
+  let kept = words.chunks 2 |> .filter (fun c -> c.len == 2) |> .skip 1
+  print "#{kept:?} #{words.windows 4 |> .last:?} #{words.chunks 2 |> .enumerate |> .last:?}"
+  print "#{words.chunks 3 |> .map (fun c -> c.join "+") |> .join " "}"
+  print "#{pairs words.clone:?} #{halves words.clone:?}"
+  print "#{words.map .upper |> .windows 4:?} #{words.chunks 2 |> .zip (words.windows 2) |> .len}"
+
+  // A copy can change.
+  let mut own = grid.cells.chunks 3 |> .map .clone
+  own[0][0] = 10
+  own[2].push 8
+  print "#{own:?} #{grid.cells[0]}"

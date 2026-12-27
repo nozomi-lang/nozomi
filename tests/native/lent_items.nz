@@ -1,0 +1,78 @@
+//! No method of a Vector copies its items: those of a list that stays are lent, and those
+//! of a chain, or of a list that is given away, move.
+
+struct Task deriving Eq, Ord, Hash
+  name: String
+  hours: u32
+
+/// A copy says so.
+impl Clone for Task
+  let clone &self =
+    print "copy #{self.name}"
+    Task { name: self.name.clone, hours: self.hours }
+
+struct Board
+  tasks: Vector<Task>
+
+let task (name: &String) (hours: u32) = Task { name: name.clone, hours }
+let some_tasks () = [task "b" 2, task "a" 3, task "c" 1, task "a" 3]
+let names (tasks: &Vector<&Task>) = tasks.map .name.clone |> .join " "
+
+/// They give the items of their own list away.
+let in_order (tasks: Vector<Task>) : Vector<Task> = tasks.sorted
+let long_ones (tasks: Vector<Task>) : Vector<Task> = tasks.skip_while (fun t -> t.hours < 3)
+let split (tasks: Vector<Task>) : (Vector<Task>, Vector<Task>) = tasks.partition (fun t -> t.hours > 2)
+let longest (tasks: Vector<Task>) : Task? = tasks.max_by .hours
+let by_hours (tasks: Vector<Task>) : Map<u32, Vector<Task>> = tasks.group_by .hours
+let counted (tasks: Vector<Task>) : Map<Task, usize> = tasks.tally
+let first_ones (tasks: Vector<Task>) : Vector<Task> = tasks |> .top (tasks.len / 2)
+let pairs (tasks: Vector<Task>) : Vector<Vector<Task>> = tasks.chunks 2
+
+/// They lend those of a list that isn't theirs.
+let first_two (tasks: &Vector<Task>) : Vector<&Task> = tasks.top 2
+let shortest (board: &Board) : &Task? = board.tasks.min_by .hours
+
+let main () =
+  let tasks = some_tasks
+  print "lent"
+  print (names (tasks.take_while fun t -> t.hours > 1))
+  print (names (tasks.skip_while fun t -> t.hours > 1))
+  print (names tasks.sorted)
+  print (names (first_two tasks))
+  print (names (tasks.top_by 2 .hours))
+  let (long, short) = tasks.partition fun t -> t.hours > 2
+  print "#{names &long}, #{names &short}"
+  print "#{tasks.max_by .hours |> .map .name.clone:?} #{tasks.min_by .hours |> .map .name.clone:?}"
+  print "#{tasks.max_with (fun a b -> a.cmp b) |> .map .name.clone:?} #{tasks.min_with (fun a b -> a.cmp b) |> .map .name.clone:?}"
+
+  for (hours, group) in tasks.group_by .hours
+    print "#{hours}: #{names &group}"
+
+  for (task, count) in tasks.tally
+    print "#{task.name} #{count}"
+
+  print "#{tasks.to_set.len} #{tasks.tally.get &tasks[1]:?}"
+  let board = Board { tasks: some_tasks }
+  print "#{shortest &board |> .map .name.clone:?} #{names board.tasks.sorted}"
+
+  print "chain"
+  let made = some_tasks |> .sorted
+  print "#{made[0].name} #{some_tasks |> .top 1 |> .map .hours:?} #{some_tasks |> .top_by 3 .hours |> .len}"
+  print "#{some_tasks |> .group_by .hours |> .len} #{some_tasks |> .tally |> .len} #{some_tasks |> .to_set |> .len}"
+  print "#{some_tasks |> .chunks 3 |> .map .len:?}"
+
+  print "given away"
+  print "#{(in_order some_tasks)[0].name} #{(long_ones some_tasks).len} #{(split some_tasks).0.len}"
+  print "#{longest some_tasks |> .map .name.clone:?} #{(by_hours some_tasks).len}"
+  print "#{(counted some_tasks).len} #{(pairs some_tasks).len}"
+  print "#{(first_ones some_tasks).len}"
+  let tasks = (move tasks).sorted
+  print tasks[3].name
+
+  // A method without its arguments is a function.
+  let best = [3, 1, 2].max_by
+  print "#{best (fun (n: u32) -> n % 3):?} #{tasks.top_by 1 (fun t -> &t.name) |> .len}"
+
+  // An item is in more than one window, so a chain has to copy it.
+  print "windows of a chain"
+  print "#{some_tasks |> .take 3 |> .windows 2 |> .map .len:?}"
