@@ -222,7 +222,6 @@ mod tests {
             parts: vec![body("b\n", "b\n"), body("d\n", "e\n")],
             map: vec![],
             uses_crates: false,
-            uses_simd: false,
             lent: vec![],
             attributes: vec![],
         };

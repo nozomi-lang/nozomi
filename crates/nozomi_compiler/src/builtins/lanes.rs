@@ -141,18 +141,24 @@ pub fn method<'a>(
 
             Ok(new(&a.ty, items))
         }
-        "sum" | "largest" | "smallest" => {
-            let mut all = a.items[0].clone();
+        "sum" => {
+            let first = a.items[0].clone();
+            a.items[1..].iter().try_fold(first, |sum, x| binop(it, BinOp::Add, sum, x.clone(), span))
+        }
+        "largest" | "smallest" => {
+            let method = format!("{one}.{}", if name == "largest" { "max" } else { "min" });
+            let mut items = a.items.clone();
 
-            for x in &a.items[1..] {
-                all = match name {
-                    "sum" => binop(it, BinOp::Add, all, x.clone(), span)?,
-                    "largest" => call(it, &format!("{one}.max"), Some(all), vec![(None, x.clone())], span)?,
-                    _ => call(it, &format!("{one}.min"), Some(all), vec![(None, x.clone())], span)?,
-                };
+            // One half with the other, as in a built program: which of 0.0 and -0.0 it is can depend on that.
+            while items.len() > 1 {
+                let other = items.split_off(items.len() / 2);
+
+                for (x, y) in items.iter_mut().zip(other) {
+                    *x = call(it, &method, Some(x.clone()), vec![(None, y)], span)?;
+                }
             }
 
-            Ok(all)
+            Ok(items.remove(0))
         }
         "any" => Ok(Value::Bool(a.items.iter().any(is_true))),
         "all" => Ok(Value::Bool(a.items.iter().all(is_true))),

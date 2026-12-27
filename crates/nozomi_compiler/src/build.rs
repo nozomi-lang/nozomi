@@ -810,7 +810,7 @@ pub(crate) fn build_tests_in(path: &str, source: &str, work: &Path) -> Result<Bu
 
 fn build_and_keep(t: Translated, work: &Path) -> Result<PathBuf, BuildError> {
     let rust = print(&t.program, &t.sources, &HashSet::new());
-    let place = kept::place(&rust.source, &toolchain(&rust, t.uses_rust)?.version, &t.crates);
+    let place = kept::place(&rust.source, &toolchain(t.uses_rust)?.version, &t.crates);
 
     if kept::is_there(&place) {
         return Ok(place);
@@ -823,13 +823,8 @@ fn build_and_keep(t: Translated, work: &Path) -> Result<PathBuf, BuildError> {
 }
 
 /// The Rust that compiles this program.
-fn toolchain(rust: &crate::rust::Output, uses_rust: bool) -> Result<Rust, BuildError> {
-    let needs = match (uses_rust, rust.uses_simd) {
-        (true, _) => Needs::Crates,
-        (_, true) => Needs::Simd,
-        _ => Needs::Rustc,
-    };
-
+fn toolchain(uses_rust: bool) -> Result<Rust, BuildError> {
+    let needs = if uses_rust { Needs::Crates } else { Needs::Rustc };
     toolchain::find(needs).map_err(BuildError::Tool)
 }
 
@@ -850,7 +845,7 @@ fn build_with(
 
     loop {
         let rust = step("print", || print(&program, &sources, &copied));
-        let toolchain = toolchain(&rust, uses_rust)?;
+        let toolchain = toolchain(uses_rust)?;
         // For a small program, `rustc` needs longer to keep something than it saves.
         let last = changes_of
             .filter(|_| rust.is_divided())
@@ -920,7 +915,7 @@ pub(crate) fn checked_crate(
 
     loop {
         let rust = print(&copied);
-        let toolchain = toolchain(&rust, t.uses_rust)?;
+        let toolchain = toolchain(t.uses_rust)?;
         let (mut errors, borrowed) = compile(&rust, &toolchain, &t.crates, work, &Goal::Library)?;
 
         if errors.is_empty() {
@@ -976,12 +971,6 @@ fn compile(
     found.extend(libraries.folders.iter().map(|f| format!("-Ldependency={}", f.display())));
     found.extend(libraries.native.iter().cloned());
     let mut rustc = toolchain.rustc();
-
-    if rust.uses_simd {
-        // Rust's own SIMD types are unstable. This allows them for this crate.
-        rustc.env("RUSTC_BOOTSTRAP", CRATE);
-    }
-
     rustc.args(["--edition=2024", "--error-format=json", "--crate-name", CRATE]);
     let mut made = PathBuf::new();
 
@@ -1096,13 +1085,6 @@ fn compile(
         errors.retain(is_in_attribute);
     }
 
-    if errors.is_empty() || errors.iter().any(|e| matches!(e.code, "backend" | "rust-crate")) {
-        if let Some(problem) = unfit(&toolchain.version, rust.uses_simd) {
-            let refused: Vec<_> = errors.iter().map(|e| format!("\n  {}", e.message)).collect();
-            return Err(BuildError::Tool(problem + &refused.concat()));
-        }
-    }
-
     if errors.is_empty() {
         let linker = toolchain::missing_linker();
         return Err(BuildError::Tool(linker.unwrap_or_else(|| format!("`rustc` failed:\n{text}"))));
@@ -1113,37 +1095,12 @@ fn compile(
 
 /// The oldest `rustc` that compiles what Nozomi makes: 1.85.
 pub(crate) const OLDEST: u32 = 85;
-/// The oldest one for SIMD types and Rust crates. They need unstable parts of
-/// Rust, which are different in older versions.
-pub(crate) const OLDEST_WITH_UNSTABLE: u32 = 95;
-/// The newest one that the tests for SIMD types passed with.
-pub(crate) const NEWEST_WITH_SIMD: u32 = 102;
+/// The oldest one for Rust crates. They need an unstable part of `rustdoc`, which is different in
+/// older versions.
+pub(crate) const OLDEST_WITH_CRATES: u32 = 95;
 
 /// The `1.95.0` that `rustc --version` says, and the 95 in it.
 pub(crate) fn rustc_number(version: &str) -> Option<(&str, u32)> {
     let number = version.strip_prefix("rustc ")?.split([' ', '-']).next()?;
     Some((number, number.split('.').nth(1)?.parse().ok()?))
-}
-
-/// Why a build may fail with this `rustc`, when the program is fine. `toolchain`
-/// has refused the ones that are too old.
-fn unfit(version: &str, uses_simd: bool) -> Option<String> {
-    let (number, minor) = rustc_number(version)?;
-
-    if uses_simd && minor > NEWEST_WITH_SIMD {
-        Some(format!(
-            "SIMD types use an unstable part of Rust, which may be different in `rustc` {number}: try 1.{NEWEST_WITH_SIMD}"
-        ))
-    } else {
-        None
-    }
-}
-
-#[test]
-fn says_when_rustc_does_not_fit() {
-    let new = "rustc 1.110.0 (aaaaaaaaa 2028-01-01)";
-    assert_eq!(unfit(new, false), None);
-    assert!(unfit(new, true).unwrap().contains("different in `rustc` 1.110.0"));
-    assert_eq!(unfit("rustc 1.100.1 (20ddd0171 2026-11-25)", true), None);
-    assert_eq!(unfit("", false), None);
 }

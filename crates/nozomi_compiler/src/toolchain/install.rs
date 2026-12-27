@@ -19,8 +19,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// - Each file has its sum next to it too, with `.sha256` at the end. Compare
 ///   both, and compare them with `shasum -a 256` of the files.
 /// - The size on the disk is what `du -sk` says after an installation.
-///
-/// It must not be newer than `NEWEST_WITH_SIMD` in `build.rs`.
 pub(super) const VERSION: &str = "1.100.1";
 const URL: &str = "https://static.rust-lang.org/dist/2026-11-27";
 

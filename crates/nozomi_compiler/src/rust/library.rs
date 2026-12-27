@@ -184,7 +184,7 @@ pub fn print_crate<'a>(
 
     let simd = w.code();
     w.runtime(&[LIBRARY], simd.is_some());
-    (w.output(vec![("lib.rs", 0), ("nozomi.rs", second)], simd.is_some()), simd)
+    (w.output(vec![("lib.rs", 0), ("nozomi.rs", second)]), simd)
 }
 
 /// How a parameter comes from Rust.

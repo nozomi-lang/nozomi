@@ -36,7 +36,7 @@ const PROGRAM: &str = include_str!("runtime/program.rs");
 const LIBRARY: &str = include_str!("runtime/library.rs");
 const ARGUMENTS: &str = include_str!("runtime/arguments.rs");
 const DECIMALS: &str = include_str!("runtime/decimals.rs");
-const LANES: &str = include_str!("runtime/lanes.rs");
+const LANES: &str = concat!(include_str!("runtime/lanes.rs"), include_str!("runtime/registers.rs"));
 const TEXT_LANES: &str = include_str!("runtime/text_lanes.rs");
 const THREADS: &str = include_str!("runtime/threads.rs");
 const NET: &str = include_str!("runtime/net.rs");
@@ -63,8 +63,6 @@ pub struct Output {
     /// Ranges of `source` and the Nozomi code they came from, inner first.
     map: Vec<(Span, Span)>,
     uses_crates: bool,
-    /// Does it need Rust's SIMD types, which are unstable?
-    pub uses_simd: bool,
     /// Where it borrows text or a list from Rust, in `source` and in Nozomi.
     pub lent: Vec<(Span, Span)>,
     /// The attributes for Rust derives, in Nozomi.
@@ -156,10 +154,9 @@ fn field(t: &TypeDef, name: &str) -> Ty {
 pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a HashSet<Span>) -> Output {
     let mut w = Printer::new(p, sources, copied);
     w.out.push_str("// Made by `nozomi build`. Changes here are lost.\n#![allow(warnings)]\n");
-    let feature_at = w.out.len();
     w.out.push('\n');
     w.has_parts = parts::has_parts(p.fns.len());
-    let uses_simd = w.code().is_some();
+    let has_lanes = w.code().is_some();
 
     if p.main.is_empty() {
         w.tests(p);
@@ -168,31 +165,9 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
     }
 
     w.out.push_str(MEMORY);
-    w.runtime(&[PROGRAM, SMALL_BLOCKS, CALLS], uses_simd);
-
-    if uses_simd {
-        const FEATURE: &str = "#![feature(portable_simd)]\n";
-        w.out.insert_str(feature_at, FEATURE);
-
-        for (span, _) in w.map.iter_mut().chain(&mut w.lent) {
-            *span = span.start + FEATURE.len()..span.end + FEATURE.len();
-        }
-
-        for part in &mut w.parts {
-            *part = part.start + FEATURE.len()..part.end + FEATURE.len();
-        }
-
-        for (at, ..) in &mut w.calls {
-            *at += FEATURE.len();
-        }
-
-        for (span, _) in &mut w.rust_calls {
-            *span = span.start + FEATURE.len()..span.end + FEATURE.len();
-        }
-    }
-
+    w.runtime(&[PROGRAM, SMALL_BLOCKS, CALLS], has_lanes);
     w.table_of_calls();
-    w.output(vec![("main.rs", 0)], uses_simd)
+    w.output(vec![("main.rs", 0)])
 }
 
 /// Texts, each only once, and the number of each.
@@ -336,7 +311,7 @@ impl<'a> Printer<'a> {
             functions.push(start..self.out.len());
             let is_first = simd.as_ref().is_none_or(Span::is_empty);
 
-            // Searches in text have a way without Rust's own types.
+            // Searches in text have a smaller part of the runtime.
             if is_first && names_lanes(&self.out[start..]) && self.sources.locate(&f.span).0 != "std/core/string.nz" {
                 simd = Some(self.first_lanes(start).unwrap_or(f.span.clone()));
             }
@@ -360,10 +335,10 @@ impl<'a> Printer<'a> {
         around.min_by_key(|(range, _)| range.len()).map(|(_, span)| span.clone())
     }
     /// The module `nz`, with the `parts` that not every one has.
-    fn runtime(&mut self, parts: &[&str], uses_simd: bool) {
+    fn runtime(&mut self, parts: &[&str], has_lanes: bool) {
         self.out.push_str("mod nz {\n");
 
-        let lanes = if uses_simd {
+        let lanes = if has_lanes {
             lanes_used(&self.out)
         } else if names_lanes(&self.out) {
             TEXT_LANES.to_string()
@@ -410,7 +385,7 @@ impl<'a> Printer<'a> {
         self.out.push_str(&lanes);
         self.out.push_str("}\n");
     }
-    fn output(self, files: Vec<(&'static str, usize)>, uses_simd: bool) -> Output {
+    fn output(self, files: Vec<(&'static str, usize)>) -> Output {
         let uses_crates = self.program.crates.is_used();
         Output {
             source: self.out,
@@ -418,7 +393,6 @@ impl<'a> Printer<'a> {
             parts: self.parts,
             map: self.map,
             uses_crates,
-            uses_simd,
             lent: self.lent,
             attributes: self.attributes,
         }

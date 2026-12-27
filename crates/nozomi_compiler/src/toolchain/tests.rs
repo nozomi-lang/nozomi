@@ -171,14 +171,13 @@ fn an_old_rust_gets_the_same_offer() {
     assert!(refused(Needs::Rustc).starts_with("building needs `rustc` 1.85 or newer, and this one is 1.84.1: `nozomi"));
     place.program("rustc", "echo 'rustc 1.94.0-nightly (8d670b93d 2025-12-31)'");
     assert!(place.find(Needs::Rustc, None).0.is_ok());
-    assert!(refused(Needs::Simd).starts_with("SIMD types need `rustc` 1.95 or newer, and this one is 1.94.0: `nozomi"));
-    assert!(refused(Needs::Crates).starts_with("Rust crates need `rustc` 1.95 or newer, and this one is 1.94.0"));
+    assert!(refused(Needs::Crates).starts_with("Rust crates need `rustc` 1.95 or newer, and this one is 1.94.0: `nozomi"));
     // `rustup` without a Rust.
     place.program("rustc", "exit 1");
     assert!(refused(Needs::Rustc).contains("the `rustc` on `PATH` doesn't work"));
     // Some systems have `cargo` in a package of its own.
     place.program("rustc", "echo 'rustc 1.95.0 (59807616e 2026-04-14)'");
-    assert!(place.find(Needs::Simd, None).0.is_ok());
+    assert!(place.find(Needs::Rustc, None).0.is_ok());
     assert!(refused(Needs::Crates).starts_with("Rust crates need `cargo`, which isn't installed"));
 
     place.program("rustc", "echo 'rustc 1.84.1 (e71f9a9a9 2025-01-27)'");
@@ -378,7 +377,7 @@ fn the_list_of_files_is_complete() {
     assert_eq!(sums.len(), 13, "three for each system, and the source");
     let version = format!("rustc {VERSION}");
     let minor = rustc_number(&version).unwrap().1;
-    assert!((OLDEST_WITH_UNSTABLE..=crate::build::NEWEST_WITH_SIMD).contains(&minor));
+    assert!(minor >= OLDEST_WITH_CRATES);
 }
 
 #[test]

@@ -280,20 +280,11 @@ fn all_generated() -> Vec<(PathBuf, String)> {
     programs.map(to_rust).collect()
 }
 
-/// Any `rustc` can compile a program, unless it has SIMD types itself: Rust's
-/// own are unstable. The library uses them too, to search text.
+/// Any `rustc` can compile a program, also one with SIMD types.
 #[test]
-fn only_simd_types_need_unstable_rust() {
-    let is_simd = |word: &str| {
-        let (of, count) = word.split_once('x').unwrap_or_default();
-        matches!(of, "bool" | "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64" | "f32" | "f64")
-            && count.parse::<u32>().is_ok()
-    };
-
+fn no_program_needs_unstable_rust() {
     for (path, rust) in all_generated() {
-        let source = std::fs::read_to_string(&path).unwrap();
-        let has_simd = source.split(|c: char| !c.is_alphanumeric()).any(is_simd);
-        assert_eq!(rust.contains("#![feature("), has_simd, "{}", path.display());
+        assert!(!rust.contains("#![feature("), "{}", path.display());
     }
 }
 
@@ -302,7 +293,14 @@ fn only_simd_types_need_unstable_rust() {
 fn stable_rust_is_enough() {
     let work = for_test("stable");
 
-    for name in ["programs/vectors_of_borrows", "programs/string_search", "native/async_tasks", "native/net"] {
+    for name in [
+        "programs/vectors_of_borrows",
+        "programs/string_search",
+        "programs/lanes",
+        "programs/lanes_everywhere",
+        "native/async_tasks",
+        "native/net",
+    ] {
         let path = root().join("tests").join(name).with_extension("nz");
         let source = std::fs::read_to_string(&path).unwrap();
         let rust = nozomi_compiler::build::to_rust(&path.to_string_lossy(), &source).map_err(show).unwrap().source;

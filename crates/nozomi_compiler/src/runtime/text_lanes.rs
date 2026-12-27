@@ -1,9 +1,8 @@
 
 // ---- the SIMD types that `std/core/string.nz` searches with
 
-// `lanes.rs` needs an unstable part of Rust. A program without SIMD types of
-// its own gets this instead, which any `rustc` can compile: only `u8x8`,
-// `u8x16` and `u8x64`, in one or four registers of sixteen bytes.
+// A program without SIMD types of its own gets this instead of `lanes.rs`: less for `rustc` to
+// compile, with only `u8x8`, `u8x16` and `u8x64`, in one or four registers of sixteen bytes.
 
 #[derive(Clone, Copy)]
 pub struct Lanes<T, const N: usize>([sixteen::Bytes; 4], std::marker::PhantomData<T>);

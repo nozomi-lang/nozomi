@@ -6,7 +6,7 @@ mod sha256;
 #[cfg(test)]
 mod tests;
 
-use crate::build::{rustc_number, OLDEST, OLDEST_WITH_UNSTABLE};
+use crate::build::{rustc_number, OLDEST, OLDEST_WITH_CRATES};
 use install::{Release, VERSION};
 use std::ffi::OsString;
 use std::io::{BufRead, IsTerminal, Write};
@@ -19,8 +19,6 @@ use std::sync::Mutex;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Needs {
     Rustc,
-    /// `rustc` with the unstable parts for SIMD types.
-    Simd,
     /// `cargo` and `rustdoc` too.
     Crates,
 }
@@ -30,13 +28,12 @@ impl Needs {
         if self == Needs::Rustc {
             OLDEST
         } else {
-            OLDEST_WITH_UNSTABLE
+            OLDEST_WITH_CRATES
         }
     }
     fn who(self) -> &'static str {
         match self {
             Needs::Rustc => "building needs",
-            Needs::Simd => "SIMD types need",
             Needs::Crates => "Rust crates need",
         }
     }
