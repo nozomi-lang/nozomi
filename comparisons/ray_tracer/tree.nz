@@ -1,0 +1,153 @@
+//! Finds what a ray hits without trying every shape. The shapes are in a tree of boxes: a ray
+//! that misses a box misses all that is in it.
+use Nozomi.Pool
+use Crate.Ray.Ray
+use Crate.Shape.Shape
+use Crate.Vec.{Axis, Vec}
+
+struct Tree
+  /// In the order of the tree, so that those next to each other are near each other.
+  shapes: Vector<Shape>
+  nodes: Pool<Node>
+  root: Id<Node>
+
+struct Node
+  low: Vec
+  high: Vec
+  inside: Inside
+
+enum Inside deriving Copy
+  /// The first of the shapes, and the one after the last.
+  | Shapes usize usize
+  /// The half with the lower numbers on the axis is the first.
+  | Halves Id<Node> Id<Node> Axis
+
+/// Farther than anything in a scene.
+const FAR: f64 = 1000000000.0
+
+/// The nearest shape so far.
+struct Hit deriving Copy
+  distance: f64
+  shape: usize
+
+impl Hit
+  /// Tries some of the shapes.
+  let look_at &mut self (shapes: &Vector<Shape>) (from: usize) (to: usize) (ray: &Ray) =
+    for i in from..to
+      let Some distance = shapes[i].distance ray else continue
+      // Where two shapes meet, the first of them counts.
+      let is_same = distance.ieee_eq self.distance
+      if distance < self.distance || is_same && i < self.shape then self = Self { distance, shape: i }
+
+/// A shape that has no place in the tree yet.
+struct Loose
+  shape: Shape
+  number: usize
+  low: Vec
+  high: Vec
+  middle: Vec
+
+impl Tree
+  let new (shapes: Vector<Shape>) =
+    let mut loose: Vector<Loose> = []
+
+    for shape in move shapes
+      let (low, high) = shape.bounds
+      loose.push (Loose { shape, number: loose.len, low, high, middle: low.plus high })
+
+    let mut nodes = Pool.new
+    let mut placed = []
+    let root = grow loose (&mut nodes) (&mut placed)
+    Self { shapes: placed, nodes, root }
+
+  /// The nearest shape that a ray hits.
+  let hit &self (ray: &Ray) : Hit? =
+    let mut best = Hit { distance: FAR, shape: 0 }
+    self.look self.root ray (&mut best)
+    if best.distance < FAR then Some best else None
+
+  let look &self (id: Id<Node>) (ray: &Ray) (best: &mut Hit) =
+    let node = &self.nodes[id]
+    return if !(node.is_hit ray best.distance)
+
+    match node.inside with
+      | .Shapes from to -> best.look_at self.shapes from to ray
+
+      | .Halves low high axis ->
+        // The nearer half first: often nothing in the other one can be nearer then.
+        let (first, second) = if ray.to.along axis > 0.0 then (low, high) else (high, low)
+        self.look first ray (&mut best)
+        self.look second ray (&mut best)
+
+impl Node
+  let surface &self = surface self.low self.high
+
+  /// Is any part of the box on the way, and nearer than the limit?
+  let is_hit &self (ray: &Ray) (limit: f64) =
+    let one = self.low.minus ray.from |> .on ray.inverse
+    let other = self.high.minus ray.from |> .on ray.inverse
+    let (enter, leave) = (one.min other, one.max other)
+    let from = enter.x.max enter.y |> .max enter.z |> .max 0.0
+    let to = leave.x.min leave.y |> .min leave.z |> .min limit
+    to - from >= 0.0
+
+/// The smallest box around some shapes.
+let around (shapes: &Vector<Loose>) =
+  let (mut low, mut high) = (shapes[0].low, shapes[0].high)
+
+  for shape in shapes
+    low = low.min shape.low
+    high = high.max shape.high
+
+  (low, high)
+
+/// How likely a ray is to hit a box: half of its surface.
+let surface low high =
+  let size = high.minus low
+  size.x * size.y + size.y * size.z + size.z * size.x
+
+/// Makes a node of these shapes, and puts them in `placed`.
+let grow (shapes: Vector<Loose>) (nodes: &mut Pool<Node>) (placed: &mut Vector<Shape>) : Id<Node> =
+  let mut shapes = shapes
+  let (low, high) = around shapes
+
+  if shapes.len <= 2 then
+    let from = placed.len
+    placed.extend (move shapes |> .map .shape)
+    return nodes.add (Node { low, high, inside: .Shapes from placed.len })
+
+  let size = high.minus low
+  let axis = if size.x > size.y && size.x > size.z then Axis.X else if size.y > size.z then Axis.Y else Axis.Z
+  shapes.sort_with fun a b ->
+    let order = a.middle.along axis |> .total_cmp (b.middle.along axis)
+    if order != 0 then order else a.number.cmp b.number
+  let rest = shapes.split_off (best_cut shapes)
+  let first = grow shapes (&mut nodes) (&mut placed)
+  let second = grow rest (&mut nodes) (&mut placed)
+  nodes.add (Node { low, high, inside: .Halves first second axis })
+
+/// Where to cut a row of shapes in two, so that a ray has the least to look at.
+let best_cut (shapes: &Vector<Loose>) : usize =
+  let last = shapes.len - 1
+  let mut costs = Vector.filled shapes.len 0.0
+  let (mut low, mut high) = (shapes[last].low, shapes[last].high)
+
+  for i in (1..shapes.len).reversed
+    low = low.min shapes[i].low
+    high = high.max shapes[i].high
+    costs[i] = surface low high * f64.from (shapes.len - i)
+
+  let (mut best, mut least) = (1, FAR * FAR)
+  low = shapes[0].low
+  high = shapes[0].high
+
+  for i in 1..shapes.len
+    low = low.min shapes[i - 1].low
+    high = high.max shapes[i - 1].high
+    let cost = costs[i] + surface low high * f64.from i
+
+    if cost < least then
+      best = i
+      least = cost
+
+  best

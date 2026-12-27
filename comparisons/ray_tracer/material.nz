@@ -1,0 +1,52 @@
+use Crate.Random.Random
+use Crate.Ray.Ray
+use Crate.Vec.Vec
+
+enum Material
+  /// Sends light in every direction, as paper does.
+  | Matte Vec
+  /// A mirror with a colour, and how rough it is.
+  | Metal Vec f64
+  /// How much it bends light: 1.5 for window glass.
+  | Glass f64
+  | Light Vec
+
+impl Material
+  /// Where a ray goes on from a place on this, and what is left of its light. `out` is the
+  /// direction straight away from the shape.
+  let scatter &self (ray: &Ray) (place: Vec) (out: Vec) (random: &mut Random) : (Ray, Vec)? =
+    let is_outside = ray.to.dot out < 0.0
+    let normal = if is_outside then out else out.times (-1.0)
+
+    match self with
+      | .Matte colour ->
+        // A little too long is better than a ray along the surface.
+        let to = normal.times 1.0001 |> .plus random.direction
+        Some (Ray.new place to.unit, colour)
+
+      | .Metal colour rough ->
+        let to = ray.to.mirrored normal |> .plus (random.direction.times rough)
+        if to.dot normal > 0.0 then Some (Ray.new place to.unit, colour) else None
+
+      | .Glass bend ->
+        let ratio = if is_outside then 1.0 / bend else bend
+        let cos = -(ray.to.dot normal)
+        let left = 1.0 - ratio * ratio * (1.0 - cos * cos)
+        let is_mirror = left < 0.0 || reflected cos ratio > random.float
+        let to =
+          if is_mirror then
+            ray.to.mirrored normal
+          else
+            ray.to.times ratio |> .plus (normal.times (ratio * cos - left.sqrt))
+        Some (Ray.new place to.unit, Vec.new 1.0 1.0 1.0)
+
+      | .Light _ -> None
+
+/// The part of the light that glass sends back: more at a flat angle. This is Schlick's
+/// formula.
+let reflected cos ratio =
+  let least = (1.0 - ratio) / (1.0 + ratio)
+  let start = least * least
+  let flat = 1.0 - cos
+  let square = flat * flat
+  start + (1.0 - start) * square * square * flat

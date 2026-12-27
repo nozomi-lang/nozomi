@@ -98,6 +98,10 @@ all versions print the same, and prints the tables above.
 `comparisons/tools/race.py` checks them against the tools of the system, and races them against
 the same tools in Rust, C++, Go and Python.
 
+[ray_tracer](ray_tracer) draws a steam train at dusk, with a tree of boxes and `par for`.
+`comparisons/ray_tracer/race.py` checks that Nozomi, Rust, C++ and Go draw the same picture, byte
+by byte, and races them.
+
 [find_files](find_files) finds files by their name, on all processors.
 
 [billion_rows](billion_rows) and [related_posts](related_posts) are the tasks of two public

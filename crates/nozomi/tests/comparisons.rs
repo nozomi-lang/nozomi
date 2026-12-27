@@ -94,3 +94,43 @@ fn tools_print_what_the_system_ones_do() {
     let names = ["tools/count", "tools/sort_lines", "tools/sum", "tools/pick", "tools/columns"];
     std::thread::scope(|s| names.iter().for_each(|name| drop(s.spawn(|| works(name)))));
 }
+
+/// Interpreted, built, with one thread, with lanes and in Rust: always the same bytes.
+#[test]
+fn the_ray_tracer_draws_the_same_picture() {
+    let nozomi = env!("CARGO_BIN_EXE_nozomi");
+    let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join("comparisons/ray_tracer");
+    std::fs::create_dir_all(&work).unwrap();
+    let source = |name: &str| format!("comparisons/ray_tracer/{name}");
+    let made = |name: &str| work.join(name).to_str().unwrap().to_string();
+    let (scene, tracer, rust) = (made("train.txt"), made("tracer"), made("rust"));
+    let print = |program: &str, args: &[&str]| {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let out = Command::new(program).args(args).current_dir(root).output().unwrap();
+        assert!(out.status.success(), "{program} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        out.stdout
+    };
+
+    for name in ["main.nz", "train.nz"] {
+        assert_eq!(run(nozomi, &["lint", &source(name)]), (true, String::new()), "{name}");
+        assert_eq!(run(nozomi, &["check", "--canonical", &source(name)]), (true, String::new()), "{name}");
+    }
+
+    std::fs::write(&scene, print(nozomi, &["run", &source("train.nz")])).unwrap();
+    print(nozomi, &["build", &source("main.nz"), "-o", &tracer]);
+    print("rustc", &["--edition=2024", "-Copt-level=1", &source("main.rs"), "-o", &rust]);
+
+    let size = [&*scene, "--width", "60", "--samples", "3"];
+    let picture = print(nozomi, &[&["run", &source("main.nz")], &size[..]].concat());
+    assert!(picture.starts_with(b"P6\n60 30\n255\n") && picture.len() == 13 + 60 * 30 * 3);
+
+    for (program, options) in [
+        (&tracer, vec![]),
+        (&tracer, vec!["--one-thread"]),
+        (&tracer, vec!["--lanes"]),
+        (&rust, vec![]),
+        (&rust, vec!["--lanes"]),
+    ] {
+        assert!(print(program, &[&size[..], &options].concat()) == picture, "{program} {options:?}");
+    }
+}

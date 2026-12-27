@@ -1,0 +1,139 @@
+//! The same tree with eight boxes in each node, which are tested at once in lanes of `f32`.
+//! The shapes stay as they are, so the picture does too.
+use Nozomi.Pool
+use Crate.Ray.Ray
+use Crate.Shape.Shape
+use Crate.Tree.{FAR, Hit, Node, Tree}
+use Crate.Vec.Vec
+
+struct Wide
+  boxes: Vector<Boxes>
+  /// What is in the boxes: eight for each node.
+  inside: Vector<Inside>
+
+enum Inside deriving Copy
+  | Nothing
+  /// The first of the shapes, and the one after the last.
+  | Shapes usize usize
+  | More usize
+
+struct Boxes
+  low: Eight
+  high: Eight
+
+/// Eight places or directions.
+struct Eight deriving Copy
+  x: f32x8
+  y: f32x8
+  z: f32x8
+
+const NUMBERS: Vector<u32> = [0, 1, 2, 3, 4, 5, 6, 7]
+
+/// The same ray for all eight.
+struct Lanes
+  from: Eight
+  inverse: Eight
+
+impl Lanes
+  let new (ray: &Ray) = Self { from: Eight.all ray.from, inverse: Eight.all ray.inverse }
+
+impl Eight
+  let all (v: Vec) =
+    Self { x: f32x8.all (f32.from v.x), y: f32x8.all (f32.from v.y), z: f32x8.all (f32.from v.z) }
+
+  let load (places: &Vector<Vec>) =
+    let along = fun (part: Vec -> f64) ->
+      let mut numbers: Vector<f32> = []
+
+      for place in places
+        numbers.push (f32.from (part place))
+
+      f32x8.load numbers 0
+
+    Self { x: along .x, y: along .y, z: along .z }
+
+impl Boxes
+  /// How far it is to each box, or `FAR` where the ray misses it.
+  let distances &self (ray: &Lanes) : f32x8 =
+    let along = fun (low: f32x8) (high: f32x8) (from: f32x8) (inverse: f32x8) ->
+      let (one, other) = ((low - from) * inverse, (high - from) * inverse)
+      (one.min other, one.max other)
+
+    let (from_x, to_x) = along self.low.x self.high.x ray.from.x ray.inverse.x
+    let (from_y, to_y) = along self.low.y self.high.y ray.from.y ray.inverse.y
+    let (from_z, to_z) = along self.low.z self.high.z ray.from.z ray.inverse.z
+    let from = from_x.max from_y |> .max from_z |> .max (f32x8.all 0.0)
+    let to = to_x.min to_y |> .min to_z
+    from.greater to |> .choose (f32x8.all (f32.from FAR)) from
+
+impl Wide
+  /// The boxes become a little larger, because `f32` is less exact. `camera` is where rays
+  /// start that don't start on a shape.
+  let new (tree: &Tree) (camera: Vec) =
+    let all = &tree.nodes[tree.root]
+    let largest = [all.low, all.high, camera].map (fun v -> v.x.abs.max v.y.abs |> .max v.z.abs) |> .fold 0.0 (fun a b -> a.max b)
+    let mut wide = Self { boxes: [], inside: [] }
+    _ = wide.grow tree tree.root (largest * 0.000001)
+    wide
+
+  /// Makes a node of all that is in a node of the other tree.
+  let grow &mut self (tree: &Tree) (id: Id<Node>) (room: f64) : usize =
+    let mut parts = [id]
+
+    // Opens the largest one until there are eight.
+    while parts.len < 8
+      let (mut largest, mut halves) = (0.0, None)
+
+      for (i, part) in parts.enumerate
+        let node = &tree.nodes[part]
+        if let .Halves low high _ = node.inside then
+          if node.surface > largest then
+            largest = node.surface
+            halves = Some (i, low, high)
+
+      let Some (i, low, high) = halves else break
+      parts[i] = low
+      parts.push high
+
+    let number = self.boxes.len
+    let around = Vec.new room room room
+    let (mut lows, mut highs) = (Vector.filled 8 (Vec.new FAR FAR FAR), Vector.filled 8 (Vec.new FAR FAR FAR))
+
+    for (i, part) in parts.enumerate
+      lows[i] = tree.nodes[part].low.minus around
+      highs[i] = tree.nodes[part].high.plus around
+
+    self.boxes.push (Boxes { low: Eight.load lows, high: Eight.load highs })
+    self.inside.extend (Vector.filled 8 Inside.Nothing)
+
+    for (i, part) in parts.enumerate
+      self.inside[number * 8 + i] = match tree.nodes[part].inside with
+        | .Shapes from to -> .Shapes from to
+        | .Halves _ _ _ -> .More (self.grow tree part room)
+
+    number
+
+  /// The nearest shape that a ray hits.
+  let hit &self (shapes: &Vector<Shape>) (ray: &Ray) : Hit? =
+    let mut best = Hit { distance: FAR, shape: 0 }
+    self.look 0 shapes ray (Lanes.new ray) (&mut best)
+    if best.distance < FAR then Some best else None
+
+  let look &self (node: usize) (shapes: &Vector<Shape>) (ray: &Ray) (lanes: &Lanes) (best: &mut Hit) =
+    let mut distances = self.boxes[node].distances lanes
+
+    while true
+      // The nearest box first. After that one it counts as far.
+      let nearest = distances.smallest
+      return if f64.from nearest >= best.distance
+      let mut place: u32 = 0
+
+      while !(distances[usize.from place].ieee_eq nearest)
+        place += 1
+
+      distances = (u32x8.load NUMBERS 0).equal (u32x8.all place) |> .choose (f32x8.all (f32.from FAR)) distances
+
+      match self.inside[node * 8 + usize.from place] with
+        | .Nothing -> return
+        | .Shapes from to -> best.look_at shapes from to ray
+        | .More next -> self.look next shapes ray lanes (&mut best)

@@ -1,0 +1,14 @@
+use Crate.Vec.Vec
+
+/// Light, followed backwards from the camera.
+struct Ray
+  from: Vec
+  /// A direction, with a length of 1.
+  to: Vec
+  /// 1 divided by each part of it, for the boxes of the tree.
+  inverse: Vec
+
+impl Ray
+  let new (from: Vec) (to: Vec) = Self { from, to, inverse: Vec.new (1.0 / to.x) (1.0 / to.y) (1.0 / to.z) }
+
+  let at &self (distance: f64) = self.from.plus (self.to.times distance)

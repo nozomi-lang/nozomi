@@ -1,0 +1,101 @@
+//! Reads a scene: a text with a thing on each line, and its name and numbers after it.
+use Crate.Material.Material
+use Crate.Ray.Ray
+use Crate.Shape.{Form, Shape}
+use Crate.Tree.{Hit, Tree}
+use Crate.Vec.Vec
+use Crate.Wide.Wide
+
+struct Scene
+  tree: Tree
+  /// The same tree in lanes, if someone wants it.
+  wide: Wide?
+  materials: Vector<Material>
+  camera: Camera
+  sky: Sky
+
+struct Camera
+  from: Vec
+  /// From there to the middle of the picture, to its right edge and to its upper edge.
+  ahead: Vec
+  right: Vec
+  up: Vec
+
+/// The light from everywhere else.
+struct Sky
+  horizon: Vec
+  top: Vec
+  /// Where the sun went down, and its light.
+  sun: Vec
+  glow: Vec
+
+impl Camera
+  /// `wide` is the width of the picture at a distance of 1, which is twice its height.
+  let new (from: Vec) (at: Vec) (wide: f64) =
+    let ahead = at.minus from |> .unit
+    let right = ahead.cross (Vec.new 0.0 1.0 0.0) |> .unit
+    let up = right.cross ahead
+    Self { from, ahead, right: right.times (wide / 2.0), up: up.times (wide / 4.0) }
+
+  /// Through a place in the picture. The middle is 0, and the edges are -1 and 1.
+  let ray &self x y =
+    Ray.new self.from (self.ahead.plus (self.right.times x) |> .plus (self.up.times y) |> .unit)
+
+impl Sky
+  let light &self (to: Vec) : Vec =
+    // It gets dark quickly on the way up.
+    let part = (to.y * 2.5).max 0.0 |> .min 1.0 |> .sqrt
+    let near = (to.dot self.sun).max 0.0
+    let square = near * near
+    let fourth = square * square
+    let glow = fourth * fourth * fourth
+    self.horizon.times (1.0 - part) |> .plus (self.top.times part) |> .plus (self.glow.times glow)
+
+impl Scene
+  /// The nearest shape that a ray hits.
+  let hit &self (ray: &Ray) : Hit? =
+    if let Some wide = &self.wide then wide.hit self.tree.shapes ray else self.tree.hit ray
+
+  let read (text: &String) : Result<Self, String> =
+    let mut shapes: Vector<Shape> = []
+    let mut materials: Vector<Material> = []
+    let mut names: Map<String, usize> = Map.new
+    let (mut camera, mut sky) = (None, None)
+
+    for (i, line) in text.lines.enumerate
+      let words = line.words
+      continue if words.is_empty
+
+      // `sphere` and `triangle` have the name of a material before the numbers.
+      let first: usize = if ["camera", "sky"].contains words[0] then 1 else 2
+      let mut n: Vector<f64> = []
+
+      for word in words.skip first
+        let Ok number = word.parse else fail "line #{i + 1}: `#{word}` is not a number"
+        n.push number
+
+      let at = fun (i: usize) -> Vec.new n[i] n[i + 1] n[i + 2]
+
+      match (words[0], n.len) with
+        | ("camera", 7) -> camera = Some (Camera.new (at 0) (at 3) n[6])
+        | ("sky", 12) -> sky = Some Sky { horizon: at 0, top: at 3, sun: (at 6).unit, glow: at 9 }
+        | ("sphere" | "triangle", count) ->
+          let Some material = names.get words[1] else fail "line #{i + 1}: there is no `#{words[1]}`"
+          let form = match count with
+            | 4 -> Form.Sphere (at 0) n[3]
+            | 9 -> Form.Triangle (at 0) (at 3 |> .minus (at 0)) (at 6 |> .minus (at 0))
+            | _ -> fail "line #{i + 1}: wrong count of numbers"
+          shapes.push (Shape { form, material })
+        | (kind, count) ->
+          let material = match (kind, count) with
+            | ("matte", 3) -> Material.Matte (at 0)
+            | ("metal", 4) -> Material.Metal (at 0) n[3]
+            | ("glass", 1) -> Material.Glass n[0]
+            | ("light", 3) -> Material.Light (at 0)
+            | _ -> fail "line #{i + 1}: what is this?"
+          names[words[1].clone] = materials.len
+          materials.push material
+
+    let (Some camera, Some sky) = (camera, sky) else fail "a scene needs a camera and a sky"
+    fail "there is nothing in the scene" if shapes.is_empty
+    Ok (Self { tree: Tree.new shapes, wide: None, materials, camera, sky })

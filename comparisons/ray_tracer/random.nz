@@ -1,0 +1,25 @@
+use Crate.Vec.Vec
+
+/// Random numbers, known as SplitMix64. Each row of the picture has its own, so it doesn't
+/// matter which processor draws it.
+struct Random
+  state: u64
+
+impl Random
+  let seeded (seed: u64) = Self { state: seed }
+
+  /// From 0 up to, but not including, 1.
+  let float &mut self =
+    self.state = self.state +% 0x9e3779b97f4a7c15
+    let mut bits = self.state
+    bits = (bits ^ bits >> 30) *% 0xbf58476d1ce4e5b9
+    bits = (bits ^ bits >> 27) *% 0x94d049bb133111eb
+    f64.from ((bits ^ bits >> 31) >> 11) / 9007199254740992.0
+
+  /// Any direction, each as likely as the others.
+  let direction &mut self =
+    while true
+      let (x, y) = (self.float, self.float)
+      let v = Vec.new (x * 2.0 - 1.0) (y * 2.0 - 1.0) (self.float * 2.0 - 1.0)
+      let square = v.dot v
+      return v.times (1.0 / square.sqrt) if square > 0.0001 && square <= 1.0

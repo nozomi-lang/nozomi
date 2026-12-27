@@ -1,0 +1,97 @@
+//! A ray tracer: it follows light backwards, from the camera to where it comes from.
+mod Material
+mod Random
+mod Ray
+mod Scene
+mod Shape
+mod Tree
+mod Vec
+mod Wide
+
+use Crate.Random.Random
+use Crate.Ray.Ray
+use Crate.Scene.Scene
+use Crate.Vec.Vec
+use Crate.Wide.Wide
+
+/// How often light can be sent on before it's too little to see.
+const BOUNCES: usize = 12
+
+struct Row
+  y: usize
+  pixels: Vector<u8>
+  rays: u64
+
+/// Draws a scene, and writes the picture as a PPM.
+let main
+  /// A file with a scene.
+  (path: String)
+  /// The picture is half as high.
+  ~(width: usize = 1200)
+  /// How many rays start in each pixel.
+  ~(samples: u32 = 100)
+  /// Without this, every processor draws.
+  ~(one_thread: bool = false)
+  /// Tests eight boxes at once.
+  ~(lanes: bool = false) =
+    let mut scene = try Scene.read (try Fs.read path)
+    if lanes then scene.wide = Some (Wide.new scene.tree scene.camera.from)
+    let height = width / 2
+    let mut rows: Vector<Row> = []
+
+    for y in 0..height
+      rows.push (Row { y, pixels: [], rays: 0 })
+
+    if one_thread then
+      for mut row in rows
+        row.draw scene width samples
+    else
+      par for mut row in rows
+        row.draw scene width samples
+
+    let mut image = "P6\n#{width} #{height}\n255\n".bytes.clone
+    let mut rays = 0
+
+    for row in rows
+      image.extend row.pixels.clone
+      rays += row.rays
+
+    Io.write_bytes image
+    eprint "#{rays} rays"
+
+impl Row
+  let draw &mut self (scene: &Scene) (width: usize) (samples: u32) =
+    let mut random = Random.seeded (u64.from self.y)
+    let half = f64.from width / 2.0
+
+    for x in 0..width
+      let mut sum = Vec.new 0.0 0.0 0.0
+
+      for _ in 0..samples
+        let across = (f64.from x + random.float) / half - 1.0
+        let up = 1.0 - (f64.from self.y + random.float) / (half / 2.0)
+        sum = sum.plus (self.follow scene (scene.camera.ray across up) (&mut random))
+
+      let light = sum.times (1.0 / f64.from samples)
+
+      for part in [light.x, light.y, light.z]
+        // The square root is close to how a screen shows light.
+        self.pixels.push (u8.truncate_from (part.sqrt.min 1.0 * 255.0 + 0.5))
+
+  /// The light that comes back along a ray.
+  let follow &mut self (scene: &Scene) (ray: Ray) (random: &mut Random) : Vec =
+    let mut ray = ray
+    let mut left = Vec.new 1.0 1.0 1.0
+
+    for _ in 0..BOUNCES
+      self.rays += 1
+      let Some hit = scene.hit ray else return left.on (scene.sky.light ray.to)
+      let shape = &scene.tree.shapes[hit.shape]
+      let material = &scene.materials[shape.material]
+      if let .Light light = material then return left.on light
+      let place = ray.at hit.distance
+      let Some (next, colour) = material.scatter ray place (shape.normal place) (&mut random) else break
+      ray = next
+      left = left.on colour
+
+    Vec.new 0.0 0.0 0.0

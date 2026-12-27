@@ -1,0 +1,252 @@
+//! Writes the scene: a steam train at dusk, on a stone bridge over still water. One unit is
+//! about a metre. The train goes to the right, along x. y is up, and z comes towards us.
+use Nozomi.Random.Rng
+
+const MATERIALS: String = "
+camera 9 7.5 47  -3 9.7 0  1.02
+sky 0.85 0.4 0.3  0.03 0.055 0.2  0.75 0.02 -1  1.3 0.5 0.12
+metal water 0.62 0.72 0.8 0.012
+matte stone 0.42 0.36 0.33
+matte edge 0.55 0.49 0.44
+matte hill 0.1 0.12 0.2
+matte near_hill 0.035 0.055 0.05
+matte pine 0.03 0.075 0.055
+matte black 0.03 0.03 0.035
+matte red 0.55 0.05 0.04
+matte cream 0.8 0.7 0.52
+matte roof 0.1 0.1 0.12
+matte smoke 0.82 0.8 0.82
+metal green 0.12 0.32 0.2 0.18
+metal brass 0.92 0.68 0.3 0.08
+metal steel 0.6 0.6 0.65 0.15
+glass glass 1.5
+light window 1.6 0.82 0.3
+light lamp 7 4.6 2.1
+light beam 9 7.8 5.4
+light moon 1.5 1.4 1.15
+light star 1.8 1.9 2.2
+"
+
+struct Vec deriving Copy
+  x: f64
+  y: f64
+  z: f64
+
+let at x y z = Vec { x, y, z }
+
+let up_to (n: i32) = 0..n
+
+let sphere (kind: &String) (centre: Vec) (radius: f64) =
+  print "sphere #{kind} #{centre.x} #{centre.y} #{centre.z} #{radius}"
+
+let triangle (kind: &String) (a: Vec) (b: Vec) (c: Vec) =
+  print "triangle #{kind} #{a.x} #{a.y} #{a.z} #{b.x} #{b.y} #{b.z} #{c.x} #{c.y} #{c.z}"
+
+/// A flat side with four corners, one after the other.
+let side (kind: &String) (a: Vec) (b: Vec) (c: Vec) (d: Vec) =
+  triangle kind a b c
+  triangle kind a c d
+
+let box (kind: &String) (a: Vec) (b: Vec) =
+  side kind (at a.x a.y b.z) (at b.x a.y b.z) (at b.x b.y b.z) (at a.x b.y b.z)
+  side kind (at a.x a.y a.z) (at b.x a.y a.z) (at b.x b.y a.z) (at a.x b.y a.z)
+  side kind (at a.x a.y a.z) (at a.x a.y b.z) (at a.x b.y b.z) (at a.x b.y a.z)
+  side kind (at b.x a.y a.z) (at b.x a.y b.z) (at b.x b.y b.z) (at b.x b.y a.z)
+  side kind (at a.x b.y a.z) (at b.x b.y a.z) (at b.x b.y b.z) (at a.x b.y b.z)
+  side kind (at a.x a.y a.z) (at b.x a.y a.z) (at b.x a.y b.z) (at a.x a.y b.z)
+
+enum Axis deriving Copy
+  | X
+  | Y
+  | Z
+
+/// A round thing along an axis, from `start` to `length` farther. It can become narrower.
+let round_thing (kind: &String) (axis: Axis) (start: Vec) (length: f64) (radius: f64) (end_radius: f64) =
+  let edges: i32 = 28
+
+  let place = fun (i: i32) (along: f64) (radius: f64) ->
+    let turn = f64.from i * 2.0 * f64.PI / f64.from edges
+    let (a, b) = (turn.cos * radius, turn.sin * radius)
+    match axis with
+      | .X -> at (start.x + along) (start.y + a) (start.z + b)
+      | .Y -> at (start.x + a) (start.y + along) (start.z + b)
+      | .Z -> at (start.x + a) (start.y + b) (start.z + along)
+
+  for i in 0..edges
+    let (a, b) = (place i 0.0 radius, place (i + 1) 0.0 radius)
+    let (c, d) = (place (i + 1) length end_radius, place i length end_radius)
+    side kind a b c d
+    triangle kind (place i 0.0 0.0) a b
+    triangle kind (place i length 0.0) c d
+
+/// The bridge: piers in the water, with a half circle between two of them.
+let bridge () =
+  let (deck, front, back) = (6.2, 2.4, -2.4)
+  let steps: i32 = 20
+  box "edge" (at (-90.0) deck (back - 0.25)) (at 90.0 (deck + 0.45) (front + 0.25))
+  box "edge" (at (-90.0) (deck + 0.45) (front - 0.1)) (at 90.0 (deck + 1.0) (front + 0.15))
+
+  for i in up_to 19
+    let middle = f64.from i * 9.0 - 81.0
+    let (radius, start) = (3.7, 1.9)
+    box "stone" (at (middle - 5.3) (-3.0) (back - 0.2)) (at (middle - 3.7) start (front + 0.2))
+    box "edge" (at (middle - 5.45) (start - 0.25) (back - 0.35)) (at (middle - 3.55) (start + 0.1) (front + 0.35))
+    side "stone" (at (middle - 5.3) start front) (at (middle - 3.7) start front) (at (middle - 3.7) deck front) (at (middle - 5.3) deck front)
+
+    for step in 0..steps
+      let turn = f64.from step * f64.PI / f64.from steps
+      let next = f64.from (step + 1) * f64.PI / f64.from steps
+      let (x, y) = (middle - turn.cos * radius, start + turn.sin * radius)
+      let (to_x, to_y) = (middle - next.cos * radius, start + next.sin * radius)
+      side "stone" (at x y front) (at to_x to_y front) (at to_x deck front) (at x deck front)
+      side "stone" (at x y front) (at to_x to_y front) (at to_x to_y back) (at x y back)
+
+/// Lamps with a light in a ball of glass.
+let lamps () =
+  for i in up_to 9
+    let x = f64.from i * 23.6 - 94.0
+    round_thing "black" .Y (at x 7.2 2.45) 4.2 0.09 0.06
+    round_thing "black" .Y (at x 11.35 2.45) 0.16 0.24 0.3
+    sphere "glass" (at x 11.95 2.45) 0.46
+    sphere "lamp" (at x 11.95 2.45) 0.27
+
+let wheel x radius =
+  round_thing "red" .Z (at x (7.05 + radius) 1.0) 0.22 radius radius
+  round_thing "steel" .Z (at x (7.05 + radius) 1.2) 0.1 (radius * 0.3) (radius * 0.22)
+
+let engine () =
+  // The boiler, with bands of brass.
+  round_thing "green" .X (at 7.6 9.75 0.0) 6.6 1.12 1.12
+  round_thing "black" .X (at 14.2 9.75 0.0) 1.1 1.14 1.14
+  round_thing "black" .X (at 15.3 9.75 0.0) 0.16 0.95 0.8
+  sphere "brass" (at 15.46 9.75 0.0) 0.14
+
+  for x in [8.6, 10.6, 12.6, 14.1]
+    round_thing "brass" .X (at x 9.75 0.0) 0.1 1.15 1.15
+
+  round_thing "black" .Y (at 14.7 10.7 0.0) 1.2 0.3 0.42
+  round_thing "brass" .Y (at 14.7 11.9 0.0) 0.14 0.5 0.5
+  sphere "brass" (at 11.6 10.8 0.0) 0.5
+  round_thing "black" .Y (at 9.6 10.7 0.0) 0.5 0.28 0.24
+
+  // The cab.
+  box "green" (at 5.3 8.6 (-1.4)) (at 7.7 11.3 1.4)
+  box "roof" (at 5.0 11.3 (-1.6)) (at 7.95 11.5 1.6)
+  box "window" (at 5.75 9.95 1.3) (at 7.2 10.95 1.43)
+  box "black" (at 5.3 8.25 (-1.45)) (at 15.9 8.6 1.45)
+  box "red" (at 15.7 7.75 (-1.4)) (at 16.0 8.5 1.4)
+
+  for z in [-0.95, 0.95]
+    round_thing "steel" .X (at 16.0 8.12 z) 0.45 0.12 0.12
+    round_thing "steel" .X (at 16.45 8.12 z) 0.08 0.3 0.3
+
+  // The light in front.
+  round_thing "brass" .X (at 15.0 11.05 0.0) 0.4 0.3 0.34
+  sphere "beam" (at 15.36 11.05 0.0) 0.24
+
+  for x in [7.4, 9.5, 11.6]
+    wheel x 0.95
+
+  wheel 13.7 0.55
+  wheel 15.0 0.55
+  box "steel" (at 7.4 7.85 1.32) (at 11.6 8.05 1.42)
+  round_thing "black" .X (at 13.3 8.35 1.35) 1.5 0.38 0.38
+
+let tender (rng: &mut Rng) =
+  box "green" (at 0.9 8.3 (-1.35)) (at 4.8 10.1 1.35)
+  box "brass" (at 0.9 9.95 1.3) (at 4.8 10.05 1.39)
+  box "black" (at 0.8 7.95 (-1.4)) (at 5.4 8.3 1.4)
+
+  for _ in up_to 60
+    let (x, z) = (1.3 + rng.float * 3.1, rng.float * 2.1 - 1.05)
+    sphere "black" (at x (10.05 + rng.float * 0.35) z) (0.16 + rng.float * 0.14)
+
+  for x in [1.6, 2.9, 4.2]
+    wheel x 0.6
+
+let carriage (start: f64) =
+  let end = start + 11.0
+  box "red" (at start 8.2 (-1.4)) (at end 9.6 1.4)
+  box "cream" (at start 9.6 (-1.38)) (at end 11.1 1.38)
+  box "brass" (at start 9.55 1.38) (at end 9.65 1.44)
+  box "black" (at (start + 0.1) 7.85 (-1.2)) (at (end - 0.1) 8.2 1.2)
+  box "black" (at (end - 0.1) 8.5 (-0.7)) (at (end + 0.7) 10.8 0.7)
+
+  // The roof is a part of a wide circle.
+  for i in up_to 8
+    let place = fun (i: i32) ->
+      let across = f64.from i / 4.0 - 1.0
+      (11.1 + (1.0 - across * across) * 0.55, across * 1.5)
+    let ((y, z), (to_y, to_z)) = (place i, place (i + 1))
+    side "roof" (at (start - 0.1) y z) (at (end + 0.1) y z) (at (end + 0.1) to_y to_z) (at (start - 0.1) to_y to_z)
+    triangle "roof" (at end 11.1 0.0) (at end y z) (at end to_y to_z)
+
+  for i in up_to 6
+    let x = start + 0.7 + f64.from i * 1.68
+    box "window" (at x 9.95 1.3) (at (x + 1.2) 10.8 1.41)
+    box "brass" (at (x - 0.07) 9.86 1.3) (at (x + 1.27) 9.95 1.45)
+
+  for x in [1.3, 2.7, 8.3, 9.7]
+    wheel (start + x) 0.55
+
+/// It leaves the chimney and stays behind: larger, higher and farther apart.
+let smoke (rng: &mut Rng) =
+  for i in up_to 150
+    let far = f64.from i / 150.0
+    let size = 0.3 + 2.1 * far
+    let place = fun (rng: &mut Rng) -> (rng.float - 0.5) * size * 1.7
+    let x = 14.6 - far * far * 44.0 - far * 6.0 + place &mut rng
+    let y = 12.5 + far.sqrt * 5.4 + place &mut rng
+    sphere "smoke" (at x y (place (&mut rng) - far * 2.0)) (size * (0.45 + rng.float * 0.35))
+
+/// Three cones on top of each other.
+let pine (foot: Vec) (height: f64) =
+  for i in up_to 3
+    let part = f64.from i
+    let start = at foot.x (foot.y + height * (0.12 + part * 0.25)) foot.z
+    round_cone "pine" start (height * 0.4) (height * (0.21 - part * 0.05))
+
+let round_cone (kind: &String) (start: Vec) (height: f64) (radius: f64) =
+  let edges: i32 = 9
+
+  for i in 0..edges
+    let turn = fun (i: i32) ->
+      let turn = f64.from i * 2.0 * f64.PI / f64.from edges
+      at (start.x + turn.cos * radius) start.y (start.z + turn.sin * radius)
+    triangle kind (turn i) (turn (i + 1)) (at start.x (start.y + height) start.z)
+
+/// A hill is the top of a large ball.
+let hill (kind: &String) (x: f64) (z: f64) (height: f64) (radius: f64) (pines: i32) (rng: &mut Rng) =
+  let centre = at x (height - radius) z
+  sphere kind centre radius
+  let wide = (radius * radius - centre.y * centre.y).sqrt
+
+  for _ in 0..pines
+    let (left, near) = ((rng.float * 2.0 - 1.0) * wide, rng.float * wide)
+    let square = radius * radius - left * left - near * near
+    if square > 0.0 then
+      let top = centre.y + square.sqrt
+      if top > 0.3 then pine (at (x + left) (top - 0.2) (z + near)) (2.6 + rng.float * 2.8)
+
+let main () =
+  let mut rng = Rng.seeded 7
+  print MATERIALS.trim
+  side "water" (at (-900.0) 0.0 200.0) (at 900.0 0.0 200.0) (at 900.0 0.0 (-900.0)) (at (-900.0) 0.0 (-900.0))
+  bridge
+  lamps
+  engine
+  tender &mut rng
+  carriage (-11.0)
+  carriage (-22.8)
+  carriage (-34.6)
+  smoke &mut rng
+  hill "hill" (-150.0) (-330.0) 62.0 300.0 0 (&mut rng)
+  hill "hill" 40.0 (-420.0) 48.0 420.0 0 (&mut rng)
+  hill "hill" 260.0 (-360.0) 74.0 300.0 0 (&mut rng)
+  hill "near_hill" (-95.0) (-95.0) 21.0 120.0 420 (&mut rng)
+  hill "near_hill" 88.0 (-80.0) 15.0 100.0 330 (&mut rng)
+  sphere "moon" (at (-66.0) 101.0 (-300.0)) 6.5
+
+  for _ in up_to 170
+    let (x, y) = (rng.float * 640.0 - 320.0, 105.0 + rng.float * 190.0)
+    sphere "star" (at x y (-560.0)) (0.25 + rng.float * 0.45)

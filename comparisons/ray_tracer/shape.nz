@@ -1,0 +1,59 @@
+use Crate.Ray.Ray
+use Crate.Vec.Vec
+
+/// Anything nearer is where the ray starts.
+const NEAR: f64 = 0.000001
+
+struct Shape
+  form: Form
+  /// Its place in the materials of the scene.
+  material: usize
+
+enum Form
+  /// The centre and the radius.
+  | Sphere Vec f64
+  /// A corner, and the way from there to the other two.
+  | Triangle Vec Vec Vec
+
+impl Shape
+  /// How far a ray goes until it hits this, if it does.
+  let distance &self (ray: &Ray) : f64? =
+    match self.form with
+      | .Sphere centre radius ->
+        let way = centre.minus ray.from
+        let middle = way.dot ray.to
+        let square = middle * middle - way.dot way + radius * radius
+        return None if square < 0.0
+        let half = square.sqrt
+        // The back of it, from the inside.
+        let distance = if middle - half > NEAR then middle - half else middle + half
+        if distance > NEAR then Some distance else None
+
+      | .Triangle corner one two ->
+        let across = ray.to.cross two
+        let scale = 1.0 / one.dot across
+        let way = ray.from.minus corner
+        let u = way.dot across * scale
+        return None if u < 0.0 || u > 1.0
+        let up = way.cross one
+        let v = ray.to.dot up * scale
+        return None if v < 0.0 || u + v > 1.0
+        let distance = two.dot up * scale
+        if distance > NEAR then Some distance else None
+
+  /// The direction straight away from it, at a place on it.
+  let normal &self (place: Vec) : Vec =
+    match self.form with
+      | .Sphere centre radius -> place.minus centre |> .times (1.0 / radius)
+      | .Triangle _ one two -> one.cross two |> .unit
+
+  /// The corners of the smallest box around it.
+  let bounds &self : (Vec, Vec) =
+    match self.form with
+      | .Sphere centre radius ->
+        let half = Vec.new radius radius radius
+        (centre.minus half, centre.plus half)
+
+      | .Triangle corner one two ->
+        let (second, third) = (corner.plus one, corner.plus two)
+        (corner.min second |> .min third, corner.max second |> .max third)
