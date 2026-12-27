@@ -478,6 +478,8 @@ pub struct Checker<'a> {
     impl_params: HashMap<*const ImplDef, HashMap<String, Ty>>,
     node_ty: HashMap<NodeId, Scheme>,
     checked: HashSet<NodeId>,
+    /// The constant that is being checked.
+    in_constant: Option<&'a str>,
     deferred: Vec<Deferred>,
     matches: Vec<MatchRecord<'a>>,
     only_patterns: Vec<OnlyPattern<'a>>,
@@ -744,6 +746,7 @@ impl<'a> Checker<'a> {
             impl_params: HashMap::new(),
             node_ty: HashMap::new(),
             checked: HashSet::new(),
+            in_constant: None,
             deferred: Vec::new(),
             matches: Vec::new(),
             only_patterns: Vec::new(),

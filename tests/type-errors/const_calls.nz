@@ -1,0 +1,28 @@
+// A constant can't call a function: a built program works it out at each use.
+struct Point
+  x: u32
+
+impl Point
+  let new x = Point { x }
+  let twice &self : u32 = self.x * 2
+
+type Port = distinct u32
+
+impl Port
+  let from (value: u32) = Port { value: value.max 1024 }
+
+let two () : u32 = 2
+let add (a: u32) (b: u32) = a + b
+
+const A = two
+const B = Point.new 4
+const C = Point { x: 1 }.twice
+const D = Port.from 80
+const E = Time.secs 3
+const F: Set<u32> = Set.new
+const G = fun (x: u32) -> Point.new x
+const H = [1, 2] |> .map (add 1)
+
+let main () =
+  print "#{A} #{B.x} #{C} #{D.value} #{E.as_secs} #{F.len} #{(G 1).x}"
+  print H.len

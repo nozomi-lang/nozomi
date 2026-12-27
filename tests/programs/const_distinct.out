@@ -1,0 +1,4 @@
+Id { value: 1 } Id { value: 2 } [Id { value: 1 }, Id { value: 2 }] Some Id { value: 3 } false
+User { id: Id { value: 0 }, name: "root" } false
+Id { value: 3 } Id { value: 3 }
+7 ["a"]

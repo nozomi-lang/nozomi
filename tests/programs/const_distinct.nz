@@ -1,0 +1,26 @@
+// The `from` that a `distinct` type gets by itself works in a constant.
+type Id = distinct u32
+type Boxes<T> = distinct Vector<T>
+
+struct User deriving Debug
+  id: Id
+  name: String
+
+const FIRST = Id.from 1
+const SECOND: Id = Id.from (FIRST.value + 1)
+const ALL = [FIRST, SECOND]
+const FOUND = Some (Id.from 3)
+const ROOT = User { id: Id.from 0, name: "root" }
+const IS_SAME = FIRST == SECOND
+const NEXT = fun (id: &Id) -> Id.from (id.value + 1)
+const NUMBERS = Boxes.from [1, 2]
+const WORDS = Boxes.from ["a"]
+
+let next (id: Id) = Id.from (id.value + 1)
+
+let main () =
+  print "#{FIRST:?} #{SECOND:?} #{ALL:?} #{FOUND:?} #{IS_SAME}"
+  print "#{ROOT:?} #{ROOT.id == FIRST}"
+  print "#{next SECOND:?} #{NEXT SECOND:?}"
+  let n: u32 = 5
+  print "#{NUMBERS.value[1] + n} #{WORDS.value:?}"

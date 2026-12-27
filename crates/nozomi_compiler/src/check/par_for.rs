@@ -174,11 +174,24 @@ impl<'a> Checker<'a> {
         crate::link::core_files().find(|f| self.method_defs[i].0.starts_with(f))
     }
 
+    /// A built program works out a constant at each use, and the interpreter only once.
+    pub(super) fn call_in_constant(&mut self, function: &str, span: &Span) -> Ty {
+        let constant = crate::link::short_name(self.in_constant.unwrap_or_default()).to_lowercase();
+        let message = format!("a `const` can't use the function `{}`", crate::link::short_name(function));
+        self.error("const-call", span, message).help =
+            Some(format!("write a function in place of the constant: `let {constant} () = …`"));
+        Ty::Error
+    }
+
     pub(super) fn node_scheme_ty(&mut self, n: NodeId, span: &Span) -> Ty {
         let s = self.node_ty[&n].clone();
 
         if self.checked.contains(&n) {
             return self.instantiate(&s, span);
+        }
+
+        if self.in_constant.is_some() {
+            return self.call_in_constant(&self.node_def(n).name.clone(), span);
         }
 
         // With every type written there is nothing to work out first, so a

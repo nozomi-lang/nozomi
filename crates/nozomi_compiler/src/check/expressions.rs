@@ -1232,6 +1232,10 @@ impl<'a> Checker<'a> {
             return self.sig(sig, span);
         }
 
+        if self.in_constant.is_some() && self.free_fns.iter().any(|f| f.name == n) {
+            return self.call_in_constant(n, span);
+        }
+
         if self.is_type_name(n) {
             let e = self.error("type-mismatch", span, format!("`{n}` is a type, not a value"));
             e.help = Some(format!("call one of its functions, as in `{n}.new`"));

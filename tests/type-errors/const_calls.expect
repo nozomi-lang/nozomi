@@ -1,0 +1,8 @@
+error[const-call]: a `const` can't use the function `two`
+error[const-call]: a `const` can't use the function `new`
+error[const-call]: a `const` can't use the function `twice`
+error[const-call]: a `const` can't use the function `from`
+error[const-call]: a `const` can't use the function `secs`
+error[const-call]: a `const` can't use the function `new`
+error[const-call]: a `const` can't use the function `new`
+error[const-call]: a `const` can't use the function `add`

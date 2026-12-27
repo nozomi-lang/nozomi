@@ -322,14 +322,6 @@ impl<'a> Checker<'a> {
             }
         }
 
-        // Constants first: functions may read them.
-        for item in &file.items {
-            if let Stmt::Const { name, ty, value, span } = item {
-                let vt = self.constant(ty.as_ref(), value, span);
-                self.scopes[0].insert(name.clone(), Binding { scheme: Scheme::mono(vt), auto_call: false });
-            }
-        }
-
         self.read_families(&file.families);
         // Function nodes: free functions and methods, callees first.
         let mut nodes: Vec<NodeId> = (0..self.free_fns.len()).map(NodeId::Free).collect();
@@ -371,6 +363,23 @@ impl<'a> Checker<'a> {
         }
 
         self.is_scheme = false;
+        // Constants before functions, which may read them. All they can call is the `from`
+        // of a `distinct` type.
+        for &n in &nodes {
+            if self.only_wraps(n) {
+                self.check_group(&[n]);
+            }
+        }
+
+        for item in &file.items {
+            if let Stmt::Const { name, ty, value, span } = item {
+                self.in_constant = Some(name);
+                let vt = self.constant(ty.as_ref(), value, span);
+                self.scopes[0].insert(name.clone(), Binding { scheme: Scheme::mono(vt), auto_call: false });
+            }
+        }
+
+        self.in_constant = None;
         self.check_impls();
         self.check_field_names(&file.items);
         self.check_endless(&file.items);
@@ -384,20 +393,8 @@ impl<'a> Checker<'a> {
         }
 
         for group in self.sccs(&nodes, &file.library) {
-            for &n in &group {
-                self.check_node(n);
-            }
-
-            self.solve(false);
-            self.settle_items(true);
-            self.solve(false);
-            self.settle_logic();
-
-            for &n in &group {
-                let t = self.node_ty[&n].ty.clone();
-                let s = self.generalize(&t);
-                self.node_ty.insert(n, s);
-                self.checked.insert(n);
+            if !group.iter().all(|n| self.checked.contains(n)) {
+                self.check_group(&group);
             }
         }
 
@@ -989,6 +986,33 @@ impl<'a> Checker<'a> {
         let ret = if def.is_async { future(ret) } else { ret };
         self.fn_generics.insert(def, generics);
         Ty::Fn(params, Box::new(ret))
+    }
+
+    /// Functions that call each other, or only one.
+    fn check_group(&mut self, group: &[NodeId]) {
+        for &n in group {
+            self.check_node(n);
+        }
+
+        self.solve(false);
+        self.settle_items(true);
+        self.solve(false);
+        self.settle_logic();
+
+        for &n in group {
+            let t = self.node_ty[&n].ty.clone();
+            let s = self.generalize(&t);
+            self.node_ty.insert(n, s);
+            self.checked.insert(n);
+        }
+    }
+
+    /// Is it the `from` that a `distinct` type gets by itself?
+    fn only_wraps(&self, n: NodeId) -> bool {
+        let NodeId::Method(i) = n else { return false };
+        let (of, def, _) = &self.method_defs[i];
+        let is_ours = self.library.iter().any(|part| part.contains(&def.span.start));
+        def.name == "from" && is_ours && self.structs.get(of).is_some_and(|s| s.is_distinct)
     }
 
     pub(super) fn check_node(&mut self, n: NodeId) {
