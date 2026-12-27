@@ -800,7 +800,8 @@ impl<'a> Checker<'a> {
 const BUILT_IN: &str =
     "len is_empty lower upper trim trim_start trim_end clone share lines words chars bytes parse push_str push \
     contains starts_with ends_with split replace repeat find get count pop first last iter collect sum max min \
-    reverse sort enumerate insert remove map filter fold any all join zip sort_by sort_with swap split_off \
+    reverse sort enumerate insert remove map filter filter_map flat_map take_while skip_while chunks windows \
+    fold any all join zip sort_by sort_with swap split_off \
     extend take skip read write drop_in_place add copy_from as_const is_null spawn spawn_isolated load store \
     fetch_add fetch_sub keys values contains_key abs pow sqrt floor ceil round ieee_eq total_cmp is_digit \
     is_alphabetic is_alphanumeric is_whitespace is_uppercase is_lowercase to_digit is_some is_none unwrap expect \
@@ -880,6 +881,10 @@ pub(super) fn builtin_method(key: &str, name: &str) -> Option<&'static str> {
         ("Vector", "split_off") => "Vector<T> -> usize -> Vector<T>",
         ("Vector", "extend") => "Vector<T> -> Vector<T> -> ()",
         ("Vector", "take" | "skip") => "Vector<T> -> usize -> Vector<T>",
+        ("Vector", "take_while" | "skip_while") => "Vector<T> -> (T -> bool) -> Vector<T>",
+        ("Vector", "filter_map") => "Vector<T> -> (T -> U?) -> Vector<U>",
+        ("Vector", "flat_map") => "Vector<T> -> (T -> Vector<U>) -> Vector<U>",
+        ("Vector", "chunks" | "windows") => "Vector<T> -> usize -> Vector<Vector<T>>",
         ("MutPtr", "read") => "MutPtr<T> -> T",
         ("MutPtr", "write") => "MutPtr<T> -> T -> ()",
         ("MutPtr", "drop_in_place") => "MutPtr<T> -> ()",

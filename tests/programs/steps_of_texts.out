@@ -1,0 +1,22 @@
+Kept { words: ["one", "two"], pairs: [["one", "two"], ["three", "of"], ["seven"]] } ["one", "two"] ["three", "of", "seven"]
+["THREE", "OF", "SEVEN"] Some ["two", "three", "of", "seven"]
+["two", "of"]
+[["one", "two"], ["of"]]
+["one+two", "two+of"]
+["one", "two"]
+[["THREE", "OF"], ["SEVEN"]]
+["THREE", "SEVEN"]
+Some "three"
+["one", "two"]
+a|b|c|d
+["a", "b", "c"]
+Some 3 true
+Some "THREE" Some "of"
+Some "TWO" Some "of"
+["ONE", "TWO", "OF"] ["THREE", "SEVEN"]
+["one", "two"] ["three", "seven"]
+6 3 3
+["Ann"] ["Bo", "Cy"]
+Ann,Cy
+loop ["one", "two"]
+loop ["three", "of"]

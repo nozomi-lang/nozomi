@@ -1,0 +1,156 @@
+//! Every method that can follow a step of a chain. `a` is the step before it: each
+//! item goes through it only when the method asks for the item, and `c` comes after.
+
+let seen (step: &String) (n: i64) =
+  print "#{step}#{n}"
+  n
+
+let a (n: i64) = seen "a" n
+let b (n: i64) = seen "b" n
+let c (n: i64) = seen "c" n
+
+let is_odd (n: i64) =
+  print "odd #{n}?"
+  n % 2 == 1
+
+let is_small (n: i64) =
+  print "small #{n}?"
+  n < 3
+
+/// Gives at most three items, and says when it is asked for one.
+struct Few
+  given: i64
+
+impl Iterator for Few
+  type Item = i64
+
+  let next &mut self =
+    print "next?"
+    return None if self.given == 3
+    self.given += 1
+    Some self.given
+
+let title (name: &String) = print "-- #{name}"
+
+let steps (xs: &Vector<i64>) =
+  title "map"
+  print "#{xs.map a |> .map b |> .map c |> .take 2:?}"
+  title "filter"
+  print "#{xs.map a |> .filter is_odd |> .map c |> .take 2:?}"
+  title "filter_map"
+  print "#{xs.map a |> .filter_map (fun n -> if is_odd n then Some (n * 10) else None) |> .map c |> .take 2:?}"
+  title "flat_map"
+  print "#{xs.map a |> .flat_map (fun n -> [b n, b (n * 10)]) |> .map c |> .take 3:?}"
+  title "take"
+  print "#{xs.map a |> .take 2 |> .map c:?}"
+  title "skip"
+  print "#{xs.map a |> .skip 1 |> .map c |> .take 2:?}"
+  title "take_while"
+  print "#{xs.map a |> .take_while is_small |> .map c:?}"
+  title "skip_while"
+  print "#{xs.map a |> .skip_while is_small |> .map c |> .take 1:?}"
+  title "zip"
+  print "#{xs.map a |> .zip (xs.map b) |> .map (fun (x, y) -> c (x + y)) |> .take 2:?}"
+  title "enumerate"
+  print "#{xs.map a |> .enumerate |> .map (fun (_, x) -> c x) |> .take 2:?}"
+  title "chunks"
+  print "#{xs.map a |> .chunks 2 |> .map (fun pair -> c pair[0]) |> .take 1:?}"
+  title "windows"
+  print "#{xs.map a |> .windows 2 |> .map (fun pair -> c pair[1]) |> .take 2:?}"
+  title "iter"
+  print "#{xs.map a |> .iter |> .map c |> .take 1:?}"
+  title "collect"
+  print "#{xs.map a |> .collect |> .map c |> .take 1:?}"
+
+let ends (xs: &Vector<i64>) =
+  title "len"
+  print "#{xs.map a |> .len}"
+  title "count"
+  print "#{xs.map a |> .count}"
+  title "is_empty"
+  print "#{xs.map a |> .is_empty}"
+  title "first"
+  print "#{xs.map a |> .first:?}"
+  title "last"
+  print "#{xs.map a |> .last:?}"
+  title "get"
+  print "#{xs.map a |> .get 1:?}"
+  title "contains"
+  print "#{xs.map a |> .contains 2}"
+  title "find"
+  print "#{xs.map a |> .find (fun n -> !(is_odd n)):?}"
+  title "position"
+  print "#{xs.map a |> .position (fun n -> !(is_odd n)):?}"
+  title "any"
+  print "#{xs.map a |> .any (fun n -> !(is_odd n))}"
+  title "all"
+  print "#{xs.map a |> .all is_odd}"
+  title "fold"
+  print "#{xs.map a |> .fold 0 (fun sum n -> b (sum + n))}"
+  title "sum"
+  print "#{xs.map a |> .sum}"
+  title "max"
+  print "#{xs.map a |> .max:?}"
+  title "min"
+  print "#{xs.map a |> .min:?}"
+  title "max_by"
+  print "#{xs.map a |> .max_by (fun n -> b (n % 3)):?}"
+  title "min_by"
+  print "#{xs.map a |> .min_by (fun n -> b (n % 3)):?}"
+  title "max_with"
+  print "#{xs.map a |> .max_with (fun x y -> (b x % 3).cmp (b y % 3)):?}"
+  title "min_with"
+  print "#{xs.map a |> .min_with (fun x y -> (b x % 3).cmp (b y % 3)):?}"
+  title "partition"
+  print "#{xs.map a |> .partition is_odd:?}"
+  title "join"
+  print (xs.map a |> .join " ")
+
+/// These need all items first.
+let all_first (xs: &Vector<i64>) =
+  title "sorted"
+  print "#{xs.map a |> .sorted |> .map c |> .take 1:?}"
+  title "top"
+  print "#{xs.map a |> .top 2:?}"
+  title "top_by"
+  print "#{xs.map a |> .top_by 1 (fun n -> b (n % 3)):?}"
+  title "group_by"
+  print "#{xs.map a |> .group_by (fun n -> b (n % 2)) |> .len}"
+  title "tally"
+  print "#{xs.map a |> .tally |> .len}"
+  title "to_set"
+  print "#{xs.map a |> .to_set |> .len}"
+  title "clone"
+  print "#{xs.map a |> .clone |> .map c |> .take 1:?}"
+
+let main () =
+  let xs: Vector<i64> = [1, 2, 3, 4]
+  steps xs
+  ends xs
+  all_first xs
+
+  title "a loop"
+  for n in xs.map a |> .skip_while is_small |> .take_while (_ < 9)
+    print "loop #{n}"
+    break
+
+  for pair in xs.map a |> .windows 2
+    print "loop #{pair:?}"
+    break if pair[1] == 3
+
+  title "a chain in another"
+  print "#{xs.map a |> .zip (xs.map b |> .chunks 2) |> .take 1:?}"
+
+  // Nobody asks again after the last item.
+  title "a type with a `next`"
+  print "#{Few { given: 0 } |> .take_while is_small |> .map c:?}"
+  print "#{Few { given: 0 } |> .chunks 2:?}"
+  print "#{Few { given: 0 } |> .windows 3 |> .len}"
+  print "#{Few { given: 0 } |> .flat_map (fun n -> [n, n]) |> .len}"
+  print "#{Few { given: 1 } |> .position (fun n -> n == 9):?}"
+
+  title "a range"
+  let far: Range<u64> = 0..1000000000000
+  print "#{far.skip_while (_ < 5) |> .take_while (_ < 8):?} #{far.position (_ == 7):?}"
+  print "#{far.chunks 2 |> .get 3:?} #{far.windows 2 |> .first:?}"
+  print "#{far.filter_map (fun n -> if n > 4 then Some (n * 2) else None) |> .first:?}"

@@ -69,7 +69,7 @@ impl Vector<T>
   /// if the first one comes first: `xs.sort_with f64.total_cmp`.
   val sort_with : &mut self -> (&T -> &T -> i32) -> ()
 
-  /// A sorted copy, smallest first.
+  /// A sorted copy, smallest first. In a chain, it needs all items before it gives one.
   val sorted : &self -> Vector<T>
   /// The items, one after another. A loop does this by itself.
   val iter : &self -> Vector<&T>

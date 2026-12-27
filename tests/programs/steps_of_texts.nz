@@ -1,0 +1,68 @@
+//! Steps that keep, copy or lend values that own memory.
+
+struct Person deriving Debug, Clone
+  name: String
+  city: String
+
+struct Kept deriving Debug
+  words: Vector<String>
+  pairs: Vector<Vector<String>>
+
+let is_short (word: &String) = word.len < 4
+
+/// The function gives them away, and they are copies.
+let short_ones (words: &Vector<String>) : Vector<String> = words.take_while is_short
+
+let first_long (words: Vector<String>) : Vector<String> = words.skip_while is_short
+
+let names_of (people: &Vector<Person>) = people.filter_map fun p -> if p.name.len > 2 then Some p.name.clone else None
+
+let main () =
+  let words: Vector<String> = ["one", "two", "three", "of", "seven"]
+  let kept = Kept { words: words.take_while is_short, pairs: words.chunks 2 }
+  print "#{kept:?} #{short_ones &words:?} #{first_long words.clone:?}"
+  print "#{words.skip_while is_short |> .map .upper:?} #{words.windows 4 |> .last:?}"
+
+  // Items of the steps before, borrowed and made on the way.
+  print "#{words.filter is_short |> .skip_while (fun w -> w == "one"):?}"
+  print "#{words.filter is_short |> .chunks 2:?}"
+  print "#{words.filter is_short |> .windows 2 |> .map (fun pair -> pair.join "+"):?}"
+  print "#{words.map .upper |> .take_while (fun w -> w.len == 3) |> .map (fun w -> w.lower):?}"
+  print "#{words.map .upper |> .skip_while (fun w -> w.len == 3) |> .chunks 2:?}"
+  print "#{words.map .upper |> .filter_map (fun w -> if w.len > 3 then Some w else None):?}"
+  print "#{words.filter_map (fun w -> if w.len > 3 then Some w else None) |> .first:?}"
+  print "#{words.flat_map (fun w -> [w, w]) |> .skip 1 |> .take 2:?}"
+  print "#{["a b", "c", "d e f"].flat_map .words |> .take 4 |> .join "|"}"
+  print "#{"a b\nc\n\nd".lines |> .take_while (fun line -> line != "") |> .flat_map .words:?}"
+
+  // The ends of a chain.
+  print "#{words.map .upper |> .position (fun w -> w == "OF"):?} #{words.map .upper |> .contains "SEVEN"}"
+  print "#{words.map .upper |> .max_by .len:?} #{words.filter is_short |> .min_by .len:?}"
+  print "#{words.map .upper |> .max_with (fun a b -> a.cmp b):?} #{words.filter is_short |> .min_with (fun a b -> a.cmp b):?}"
+  let (short, long) = words.map .upper |> .partition (fun w -> w.len < 4)
+  print "#{short:?} #{long:?}"
+  let (short, long) = words.filter (fun w -> w != "of") |> .partition is_short
+  print "#{short:?} #{long:?}"
+
+  // Closures that change what is around them, each its own.
+  let mut looked: usize = 0
+  let mut made: usize = 0
+  let far = words.map (fun w ->
+    made += 1
+    w.len) |> .take_while (fun n ->
+      looked += 1
+      n < 4) |> .sum
+  print "#{far} #{made} #{looked}"
+
+  let people = [
+    Person { name: "Ann", city: "Oslo" },
+    Person { name: "Bo", city: "Rome" },
+    Person { name: "Cy", city: "Oslo" },
+  ]
+  print "#{names_of &people:?} #{people.skip_while (fun p -> p.city == "Oslo") |> .map .name:?}"
+  let near = people.filter fun p -> p.city == "Oslo"
+  print "#{near.chunks 1 |> .map (fun c -> c[0].name.clone) |> .join ","}"
+
+  for pair in words.chunks 2
+    print "loop #{pair:?}"
+    break if pair.len == 2 && pair[0] == "three"

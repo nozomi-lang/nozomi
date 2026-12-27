@@ -2850,6 +2850,7 @@ impl{args} nz::Show for {name}{args} {{
                     ("vector.lent" | "vector.lent_from", Some(t)) => {
                         (format!("nz::lent_borrows::<_, {t}>(nz::lend(&"), "))")
                     }
+                    ("items.partition" | "items.partition_copied", _) => self.two_vectors(&e.ty),
                     _ => (String::new(), ""),
                 };
 
@@ -2862,7 +2863,30 @@ impl{args} nz::Show for {name}{args} {{
                 {
                     put!(self, ".map(nz::Tuple2::from)");
                 }
+                if matches!(n, "steps.chunks" | "steps.windows") {
+                    let chunk = if let Ty::Vector(chunk) = &e.ty { chunk.strip() } else { &e.ty };
+                    let items = if let Ty::Vector(t) = chunk { self.lasting_items(t) } else { None };
+
+                    if let Some(t) = items {
+                        put!(self, ".map(nz::borrows::<_, {t}>)");
+                    }
+                }
             }
+        }
+    }
+    /// What goes around a call that gives two plain Vectors.
+    fn two_vectors(&self, t: &Ty) -> (String, &'static str) {
+        let Ty::Tuple(ts) = t else { return (String::new(), "") };
+        let borrows = match &ts[0] {
+            Ty::Vector(t) => self.lasting_items(t),
+            _ => None,
+        };
+
+        match (borrows, self.is_last_first(ts)) {
+            (Some(t), true) => (format!("nz::Tuple2::from(nz::both_borrow::<_, {t}>("), "))"),
+            (Some(t), false) => (format!("nz::both_borrow::<_, {t}>("), ")"),
+            (None, true) => ("nz::Tuple2::from(".to_string(), ")"),
+            (None, false) => (String::new(), ""),
         }
     }
     fn method(&mut self, x: &Expr, m: &str) {

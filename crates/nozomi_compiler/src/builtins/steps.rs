@@ -14,17 +14,31 @@ pub fn takes_steps(name: &str) -> bool {
         name,
         "map"
             | "filter"
+            | "filter_map"
+            | "flat_map"
             | "enumerate"
             | "take"
             | "skip"
+            | "take_while"
+            | "skip_while"
+            | "chunks"
+            | "windows"
             | "zip"
             | "iter"
             | "collect"
             | "len"
             | "count"
+            | "is_empty"
+            | "contains"
+            | "position"
+            | "partition"
             | "sum"
             | "max"
             | "min"
+            | "max_by"
+            | "min_by"
+            | "max_with"
+            | "min_with"
             | "first"
             | "last"
             | "get"
@@ -45,9 +59,20 @@ enum Step<'a> {
     Next(Value<'a>, Span),
     Map(Before<'a>, Value<'a>, Span),
     Filter(Before<'a>, Value<'a>, Span),
+    FilterMap(Before<'a>, Value<'a>, Span),
+    /// The last one is where the items come from now.
+    FlatMap(Before<'a>, Value<'a>, Span, Option<Before<'a>>),
     Enumerate(Before<'a>, i64),
     Take(Before<'a>, i64),
     Skip(Before<'a>, i64),
+    /// Without the step before it at the end.
+    TakeWhile(Option<Before<'a>>, Value<'a>, Span),
+    /// Without the test when an item didn't pass it.
+    SkipWhile(Before<'a>, Option<Value<'a>>, Span),
+    /// Without the step before it at the end.
+    Chunks(Option<Before<'a>>, i64),
+    /// The last one is the window before.
+    Windows(Before<'a>, i64, Option<Vec<Value<'a>>>),
     Zip(Before<'a>, Before<'a>),
 }
 
@@ -69,9 +94,15 @@ impl<'a> Steps<'a> {
         let step = match name {
             "map" => Step::Map(before, arg()?, span.clone()),
             "filter" => Step::Filter(before, arg()?, span.clone()),
+            "filter_map" => Step::FilterMap(before, arg()?, span.clone()),
+            "flat_map" => Step::FlatMap(before, arg()?, span.clone(), None),
             "enumerate" => Step::Enumerate(before, 0),
             "take" => Step::Take(before, as_place(&arg()?, span)?),
             "skip" => Step::Skip(before, as_place(&arg()?, span)?),
+            "take_while" => Step::TakeWhile(Some(before), arg()?, span.clone()),
+            "skip_while" => Step::SkipWhile(before, Some(arg()?), span.clone()),
+            "chunks" => Step::Chunks(Some(before), as_place(&arg()?, span)?),
+            "windows" => Step::Windows(before, as_place(&arg()?, span)?, None),
             "zip" => Step::Zip(before, Steps::of(&arg()?, span)?),
             _ => unreachable!("not a step: {name}"),
         };
@@ -104,6 +135,27 @@ impl<'a> Steps<'a> {
                     break Some(x);
                 }
             },
+            Step::FilterMap(before, f, span) => loop {
+                let Some(x) = before.next(it)? else { break None };
+
+                match it.apply(f, vec![(None, x)], span)? {
+                    Value::Variant(found) if found.name == "Some" => break Some(found.fields.borrow()[0].clone()),
+                    _ => {}
+                }
+            },
+            Step::FlatMap(before, f, span, now) => loop {
+                if let Some(items) = now {
+                    if let Some(x) = items.next(it)? {
+                        break Some(x);
+                    }
+                }
+
+                let Some(x) = before.next(it)? else {
+                    *now = None;
+                    break None;
+                };
+                *now = Some(Steps::of(&it.apply(f, vec![(None, x)], span)?, span)?);
+            },
             Step::Enumerate(before, i) => before.next(it)?.map(|x| {
                 *i += 1;
                 Value::tuple(vec![Value::Int(*i - 1), x])
@@ -124,6 +176,60 @@ impl<'a> Steps<'a> {
                 }
 
                 before.next(it)?
+            }
+            Step::TakeWhile(before, test, span) => {
+                let Some(from) = before else { return Ok(None) };
+                let Some(x) = from.next(it)? else { return Ok(None) };
+
+                if let Value::Bool(true) = it.apply(test, vec![(None, x.clone())], span)? {
+                    Some(x)
+                } else {
+                    *before = None;
+                    None
+                }
+            }
+            Step::SkipWhile(before, test, span) => loop {
+                let Some(x) = before.next(it)? else { break None };
+
+                if let Some(f) = test {
+                    if let Value::Bool(true) = it.apply(f, vec![(None, x.clone())], span)? {
+                        continue;
+                    }
+                }
+
+                *test = None;
+                break Some(x);
+            },
+            Step::Chunks(before, size) => {
+                let mut chunk = Vec::new();
+
+                while let Some(from) = before {
+                    match from.next(it)? {
+                        Some(x) => chunk.push(x),
+                        None => *before = None,
+                    }
+
+                    if chunk.len() as i64 == *size {
+                        break;
+                    }
+                }
+
+                (!chunk.is_empty()).then(|| Value::list(chunk))
+            }
+            Step::Windows(before, size, last) => {
+                let is_first = last.is_none();
+                let window = last.get_or_insert_default();
+
+                for _ in 0..if is_first { *size } else { 1 } {
+                    let Some(x) = before.next(it)? else { return Ok(None) };
+                    window.push(x);
+                }
+
+                if !is_first {
+                    window.remove(0);
+                }
+
+                Some(Value::list(window.iter().map(Value::copied).collect()))
             }
             Step::Zip(a, b) => match a.next(it)? {
                 Some(x) => b.next(it)?.map(|y| Value::tuple(vec![x, y])),

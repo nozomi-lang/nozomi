@@ -687,6 +687,7 @@ pub(super) fn borrows<T, E>(items: impl Into<Vector<T>>) -> Borrows<T, E> {
     // SAFETY: the types only differ in how long their borrows last.
     Borrows(unsafe { same(items.into()) }, std::marker::PhantomData)
 }
+pub(super) fn both_borrow<T, E>((a, b): (Vector<T>, Vector<T>)) -> (Borrows<T, E>, Borrows<T, E>) { (borrows(a), borrows(b)) }
 #[inline(always)]
 pub(super) fn lent_borrows<T, E>(items: &Vector<T>) -> &Borrows<T, E> {
     // SAFETY: as in `borrows`, and it is nothing but a Vector.
@@ -1139,13 +1140,13 @@ pub fn items_min<T: PartialOrd>(it: impl Iterator<Item = T>, at: &str) -> Option
     it.reduce(|a, x| if order(&x, &a, at).is_lt() { x } else { a })
 }
 pub fn items_is_empty<T>(mut it: impl Iterator<Item = T>) -> bool { it.next().is_none() }
-pub fn items_contains<T: PartialEq>(mut it: impl Iterator<Item = T>, x: T) -> bool { it.any(|y| y == x) }
+pub fn items_contains<T: PartialEq>(mut it: impl Iterator<Item = T>, x: &T) -> bool { it.any(|y| y == *x) }
 pub fn items_first<T>(mut it: impl Iterator<Item = T>) -> Option<T> { it.next() }
 pub fn items_last<T>(mut it: impl DoubleEndedIterator<Item = T>) -> Option<T> { it.next_back() }
 pub fn items_get<T>(mut it: impl Iterator<Item = T>, i: usize) -> Option<T> { it.nth(i) }
 // The steps of a chain. They do nothing until something asks for an item. Their
 // types have a name, so Rust knows that dropping one doesn't use what it borrows.
-use std::iter::{Enumerate, Filter, Map as Mapped, Skip, Take, Zip};
+use std::iter::{Enumerate, Filter, FilterMap, FlatMap, Map as Mapped, Skip, Take, Zip};
 pub fn steps_map<I: Iterator, U, F: FnMut(I::Item) -> U>(it: I, f: F) -> Mapped<I, F> { it.map(f) }
 pub fn steps_filter<I: Iterator, F: FnMut(&I::Item) -> bool>(it: I, f: F) -> Filter<I, F> { it.filter(f) }
 pub fn steps_filter_copied<I: Iterator<Item: Copy>, F: FnMut(I::Item) -> bool>(it: I, f: F) -> FilterCopied<I, F> { FilterCopied(it, f) }
@@ -1165,6 +1166,14 @@ impl<W, T, F: FnMut(&mut W) -> Option<T>> Iterator for Next<W, F> {
     #[inline]
     fn next(&mut self) -> Option<T> { (self.1)(&mut self.0) }
 }
+pub fn steps_filter_map<I: Iterator, U, F: FnMut(I::Item) -> Option<U>>(it: I, f: F) -> FilterMap<I, F> { it.filter_map(f) }
+pub fn steps_flat_map<I: Iterator, U: IntoIterator, F: FnMut(I::Item) -> U>(it: I, f: F) -> FlatMap<I, U, F> { it.flat_map(f) }
+pub fn steps_take_while<I: Iterator, F: FnMut(&I::Item) -> bool>(it: I, f: F) -> TakeWhile<I, ByBorrow<F>> { TakeWhile(Some(it), ByBorrow(f)) }
+pub fn steps_take_while_copied<I: Iterator<Item: Copy>, F: FnMut(I::Item) -> bool>(it: I, f: F) -> TakeWhile<I, ByCopy<F>> { TakeWhile(Some(it), ByCopy(f)) }
+pub fn steps_skip_while<I: Iterator, F: FnMut(&I::Item) -> bool>(it: I, f: F) -> SkipWhile<I, ByBorrow<F>> { SkipWhile(it, ByBorrow(f), true) }
+pub fn steps_skip_while_copied<I: Iterator<Item: Copy>, F: FnMut(I::Item) -> bool>(it: I, f: F) -> SkipWhile<I, ByCopy<F>> { SkipWhile(it, ByCopy(f), true) }
+pub(super) fn steps_chunks<I: Iterator>(it: I, size: usize) -> Chunks<I> { Chunks(Some(it), size) }
+pub(super) fn steps_windows<I: Iterator<Item: Clone>>(it: I, size: usize) -> Windows<I> { Windows(it, size, None) }
 pub fn items_collect<T>(it: impl Iterator<Item = T>) -> Vector<T> { it.collect() }
 
 pub struct FilterCopied<I, F>(I, F);
@@ -1175,6 +1184,84 @@ impl<I: Iterator<Item: Copy>, F: FnMut(I::Item) -> bool> Iterator for FilterCopi
     #[inline]
     fn fold<A, G: FnMut(A, I::Item) -> A>(mut self, start: A, mut add: G) -> A {
         self.0.fold(start, |all, x| if (self.1)(x) { add(all, x) } else { all })
+    }
+}
+/// A function that looks at an item: it gets a borrow, or a copy if that is as cheap.
+pub trait Look<T, R> {
+    fn at(&mut self, x: &T) -> R;
+}
+pub struct ByBorrow<F>(F);
+pub struct ByCopy<F>(F);
+impl<T, R, F: FnMut(&T) -> R> Look<T, R> for ByBorrow<F> {
+    #[inline(always)]
+    fn at(&mut self, x: &T) -> R { (self.0)(x) }
+}
+impl<T: Copy, R, F: FnMut(T) -> R> Look<T, R> for ByCopy<F> {
+    #[inline(always)]
+    fn at(&mut self, x: &T) -> R { (self.0)(*x) }
+}
+/// Without the items when one didn't pass the test.
+pub struct TakeWhile<I, F>(Option<I>, F);
+impl<I: Iterator, F: Look<I::Item, bool>> Iterator for TakeWhile<I, F> {
+    type Item = I::Item;
+    #[inline]
+    fn next(&mut self) -> Option<I::Item> {
+        let x = self.0.as_mut()?.next()?;
+        if self.1.at(&x) { return Some(x) }
+        self.0 = None;
+        None
+    }
+}
+/// With `true` as long as all items passed the test.
+pub struct SkipWhile<I, F>(I, F, bool);
+impl<I: Iterator, F: Look<I::Item, bool>> Iterator for SkipWhile<I, F> {
+    type Item = I::Item;
+    #[inline]
+    fn next(&mut self) -> Option<I::Item> {
+        while self.2 {
+            let x = self.0.next()?;
+            if !self.1.at(&x) {
+                self.2 = false;
+                return Some(x);
+            }
+        }
+        self.0.next()
+    }
+}
+/// Without the items when there are no more.
+pub(super) struct Chunks<I>(Option<I>, usize);
+impl<I: Iterator> Iterator for Chunks<I> {
+    type Item = Vector<I::Item>;
+    fn next(&mut self) -> Option<Vector<I::Item>> {
+        let mut chunk = Vector::default();
+
+        while let Some(items) = &mut self.0 {
+            match items.next() {
+                Some(x) => super::vector_push(&mut chunk, x),
+                None => self.0 = None,
+            }
+            if chunk.len() == self.1 { break }
+        }
+
+        (!chunk.is_empty()).then_some(chunk)
+    }
+}
+/// With the window before.
+pub(super) struct Windows<I: Iterator>(I, usize, Option<std::collections::VecDeque<I::Item>>);
+impl<I: Iterator<Item: Clone>> Iterator for Windows<I> {
+    type Item = Vector<I::Item>;
+    fn next(&mut self) -> Option<Vector<I::Item>> {
+        let is_first = self.2.is_none();
+        let window = self.2.get_or_insert_default();
+
+        for _ in 0..if is_first { self.1 } else { 1 } {
+            window.push_back(self.0.next()?);
+        }
+        if !is_first {
+            window.pop_front();
+        }
+
+        Some(window.iter().cloned().collect())
     }
 }
 /// Rust's `zip` may leave out the last `next` of the longer one, and the steps
@@ -1200,6 +1287,36 @@ pub fn items_join<T: Show>(it: impl Iterator<Item = T>, sep: &String) -> String 
 }
 pub fn items_find<T>(mut it: impl Iterator<Item = T>, f: impl FnMut(&T) -> bool) -> Option<T> { it.find(f) }
 pub fn items_find_copied<T: Copy>(mut it: impl Iterator<Item = T>, mut f: impl FnMut(T) -> bool) -> Option<T> { it.find(|x| f(*x)) }
+pub fn items_position<T>(it: impl Iterator<Item = T>, f: impl FnMut(&T) -> bool) -> Option<usize> { position(it, ByBorrow(f)) }
+pub fn items_position_copied<T: Copy>(it: impl Iterator<Item = T>, f: impl FnMut(T) -> bool) -> Option<usize> { position(it, ByCopy(f)) }
+fn position<T>(mut it: impl Iterator<Item = T>, mut f: impl Look<T, bool>) -> Option<usize> { it.position(|x| f.at(&x)) }
+pub fn items_partition<T>(it: impl Iterator<Item = T>, f: impl FnMut(&T) -> bool) -> (Vector<T>, Vector<T>) { partition(it, ByBorrow(f)) }
+pub fn items_partition_copied<T: Copy>(it: impl Iterator<Item = T>, f: impl FnMut(T) -> bool) -> (Vector<T>, Vector<T>) { partition(it, ByCopy(f)) }
+fn partition<T>(it: impl Iterator<Item = T>, mut f: impl Look<T, bool>) -> (Vector<T>, Vector<T>) {
+    let (mut passed, mut failed) = (Vector::default(), Vector::default());
+    it.for_each(|x| super::vector_push(if f.at(&x) { &mut passed } else { &mut failed }, x));
+    (passed, failed)
+}
+pub fn items_max_by<T, K: Ord>(it: impl Iterator<Item = T>, key: impl FnMut(&T) -> K) -> Option<T> { best_by(it, ByBorrow(key), Ordering::Greater) }
+pub fn items_max_by_copied<T: Copy, K: Ord>(it: impl Iterator<Item = T>, key: impl FnMut(T) -> K) -> Option<T> { best_by(it, ByCopy(key), Ordering::Greater) }
+pub fn items_min_by<T, K: Ord>(it: impl Iterator<Item = T>, key: impl FnMut(&T) -> K) -> Option<T> { best_by(it, ByBorrow(key), Ordering::Less) }
+pub fn items_min_by_copied<T: Copy, K: Ord>(it: impl Iterator<Item = T>, key: impl FnMut(T) -> K) -> Option<T> { best_by(it, ByCopy(key), Ordering::Less) }
+fn best_by<T, K: Ord>(it: impl Iterator<Item = T>, mut key: impl Look<T, K>, better: Ordering) -> Option<T> {
+    let keyed = it.map(|x| (key.at(&x), x));
+    keyed.reduce(|best, new| if new.0.cmp(&best.0) == better { new } else { best }).map(|best| best.1)
+}
+pub fn items_max_with<T>(it: impl Iterator<Item = T>, mut order: impl FnMut(&T, &T) -> i32) -> Option<T> {
+    it.reduce(|best, x| if order(&x, &best) > 0 { x } else { best })
+}
+pub fn items_max_with_copied<T: Copy>(it: impl Iterator<Item = T>, mut order: impl FnMut(T, T) -> i32) -> Option<T> {
+    items_max_with(it, |a, b| order(*a, *b))
+}
+pub fn items_min_with<T>(it: impl Iterator<Item = T>, mut order: impl FnMut(&T, &T) -> i32) -> Option<T> {
+    items_max_with(it, |a, b| order(b, a))
+}
+pub fn items_min_with_copied<T: Copy>(it: impl Iterator<Item = T>, mut order: impl FnMut(T, T) -> i32) -> Option<T> {
+    items_max_with(it, |a, b| order(*b, *a))
+}
 pub fn items_any<T>(mut it: impl Iterator<Item = T>, f: impl FnMut(T) -> bool) -> bool { it.any(f) }
 pub fn items_all<T>(mut it: impl Iterator<Item = T>, f: impl FnMut(T) -> bool) -> bool { it.all(f) }
 pub fn items_fold<T, A>(it: impl Iterator<Item = T>, a: A, f: impl FnMut(A, T) -> A) -> A { it.fold(a, f) }

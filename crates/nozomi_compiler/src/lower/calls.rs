@@ -1,8 +1,9 @@
 //! Calls of functions, methods and variants.
 
-use super::library::collect;
+use super::library::{collect, is_chain};
 use super::types::builtin_name;
 use super::*;
+use crate::builtins::steps::takes_steps;
 
 /// The `.name args` of `x |> .name args`, which the parser writes as a
 /// function.
@@ -1090,7 +1091,10 @@ impl<'a> Lowerer<'a> {
         // Methods that the program or the library adds to a built-in type.
         let builtin = builtin_name(&base);
 
-        if let Some(def) = builtin.and_then(|n| self.method_of(n, name)) {
+        // A step before it makes its items one by one, so the library's own loop is no help.
+        let is_end = is_chain(&recv) && takes_steps(name);
+
+        if let Some(def) = builtin.filter(|_| !is_end).and_then(|n| self.method_of(n, name)) {
             if args.is_empty() && def.params.iter().any(|p| p.default.is_none()) {
                 return self.function_value(f, want);
             }

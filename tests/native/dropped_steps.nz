@@ -1,0 +1,54 @@
+//! When the items between the steps of a chain are dropped.
+
+struct Guard
+  id: u32
+
+impl Drop for Guard
+  let drop &mut self = print "drop #{self.id}"
+
+/// A copy has a number that shows it.
+impl Clone for Guard
+  let clone &self = Guard { id: self.id + 100 }
+
+let guard (id: u32) =
+  print "make #{id}"
+  Guard { id }
+
+let main () =
+  let ids: Vector<u32> = [1, 2, 3, 4]
+  // An item that doesn't pass is dropped at once, and nobody makes the ones after it.
+  print "take_while"
+  let few = ids.map guard |> .take_while (fun g -> g.id < 2)
+  print "#{few.len}"
+
+  print "skip_while"
+  let rest = ids.map guard |> .skip_while (fun g -> g.id < 3)
+  print "#{rest.len}"
+
+  print "filter_map"
+  print "#{ids.map guard |> .filter_map (fun g -> if g.id == 2 then Some g.id else None) |> .first:?}"
+
+  print "flat_map"
+  print "#{ids.flat_map (fun id -> [guard id, guard (id * 10)]) |> .map .id |> .take 3:?}"
+
+  print "chunks"
+  let groups = ids.map guard |> .chunks 3 |> .take 1
+  print "#{groups.len} #{groups[0].len}"
+
+  print "windows"
+  print "#{ids.map guard |> .windows 2 |> .map .len |> .first:?}"
+
+  print "position"
+  print "#{ids.map guard |> .position (fun g -> g.id == 2):?}"
+
+  print "max_by"
+  print "#{ids.map guard |> .max_by (fun g -> g.id % 3) |> .map .id:?}"
+
+  print "partition"
+  let (odd, even) = ids.map guard |> .partition fun g -> g.id % 2 == 1
+  print "#{odd.len} #{even.len}"
+
+  // These two give copies of what is in a Vector.
+  print "copies"
+  let copies = rest.take_while fun g -> g.id == 3
+  print "#{copies.len}"

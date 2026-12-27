@@ -18,6 +18,10 @@ pub(super) fn lazy(e: Expr) -> Expr {
         _ => e,
     }
 }
+/// Is this the Vector that the steps of a chain would make?
+pub(super) fn is_chain(e: &Expr) -> bool {
+    matches!(e.kind, Kind::Std("items.collect", _))
+}
 fn is_lazy(e: &Expr) -> bool {
     match &e.kind {
         Kind::Std(name, _) => name.starts_with("steps."),
@@ -392,17 +396,18 @@ impl<'a> Lowerer<'a> {
             "len" | "count" if Self::one_by_one(&recv).is_some() => {
                 return std("items.count", vec![Self::one_by_one(&recv).unwrap()], ty);
             }
-            "len" | "count" if matches!(recv.kind, Kind::Std("items.collect", _)) => {
+            "len" | "count" if is_chain(&recv) => {
                 return std("items.count", vec![lazy(recv)], ty);
             }
+            "is_empty" if range || is_chain(&recv) => return std("items.is_empty", vec![self.items(recv, &t).0], ty),
             "len" | "count" | "is_empty" if !range => {
                 let r = self.borrow(recv);
                 return self.core_vector(if name == "is_empty" { name } else { "len" }, vec![r], ty, span);
             }
-            "is_empty" => return std("items.is_empty", vec![self.items(recv, &t).0], ty),
-            "contains" if range => {
-                let x = self.arg_as(&a(0), &t);
-                return std("items.contains", vec![self.items(recv, &t).0, x], ty);
+            "contains" if range || is_chain(&recv) => {
+                let items = self.items(recv, &t).0;
+                let x = self.arg_as(&a(0), &t.by_ref());
+                return std("items.contains", vec![items, x], ty);
             }
             // For `std/core/string.nz` only.
             "capacity" => {
@@ -572,6 +577,65 @@ impl<'a> Lowerer<'a> {
                     _ => std("items.find", vec![items, f], option(elem)),
                 }
             }
+            "filter_map" => {
+                let Ty::Vector(u) = &ty else { return self.no_std(name, span) };
+                let found = self.held_result(&a(0), &[elem.clone()], &option((**u).clone()));
+                let f = self.arg(&a(0), Some(&Ty::Fn(vec![elem], bx(found.clone()))));
+                let Ty::Option(u) = found else { return self.no_std(name, span) };
+                step("steps.filter_map", vec![items, f], *u, span)
+            }
+            "flat_map" => {
+                let all = self.held_result(&a(0), &[elem.clone()], &ty);
+                let f = self.arg(&a(0), Some(&Ty::Fn(vec![elem], bx(all.clone()))));
+                let Ty::Vector(u) = all else { return self.no_std(name, span) };
+                step("steps.flat_map", vec![items, f], *u, span)
+            }
+            "take_while" | "skip_while" => {
+                let f = self.arg(&a(0), Some(&Ty::Fn(vec![looked_at], bx(Ty::Bool))));
+                let name = match (name, copy) {
+                    ("take_while", true) => "steps.take_while_copied",
+                    ("take_while", false) => "steps.take_while",
+                    (_, true) => "steps.skip_while_copied",
+                    _ => "steps.skip_while",
+                };
+                let items = ex(Kind::Std(name, vec![items, f]), vector(elem), span);
+                self.own_values(items, &t)
+            }
+            "chunks" | "windows" => {
+                let items = lazy(self.own_values(items, &t));
+                let n = self.arg_as(&a(0), &usize_);
+                step(if name == "chunks" { "steps.chunks" } else { "steps.windows" }, vec![items, n], vector(t), span)
+            }
+            "position" | "partition" => {
+                let f = self.arg(&a(0), Some(&Ty::Fn(vec![looked_at], bx(Ty::Bool))));
+                match (name, copy) {
+                    ("position", true) => std("items.position_copied", vec![items, f], ty),
+                    ("position", false) => std("items.position", vec![items, f], ty),
+                    (_, true) => std("items.partition_copied", vec![items, f], Ty::Tuple(vec![vector(elem); 2])),
+                    _ => std("items.partition", vec![items, f], Ty::Tuple(vec![vector(elem); 2])),
+                }
+            }
+            "max_by" | "min_by" => {
+                let Ty::Fn(_, key) = self.arg_type(&a(0)) else { return self.no_std(name, span) };
+                let f = self.arg(&a(0), Some(&Ty::Fn(vec![looked_at], key)));
+                let name = match (name, copy) {
+                    ("max_by", true) => "items.max_by_copied",
+                    ("max_by", false) => "items.max_by",
+                    (_, true) => "items.min_by_copied",
+                    _ => "items.min_by",
+                };
+                std(name, vec![items, f], option(elem))
+            }
+            "max_with" | "min_with" => {
+                let f = self.arg(&a(0), Some(&Ty::Fn(vec![looked_at; 2], bx(Ty::Int("i32")))));
+                let name = match (name, copy) {
+                    ("max_with", true) => "items.max_with_copied",
+                    ("max_with", false) => "items.max_with",
+                    (_, true) => "items.min_with_copied",
+                    _ => "items.min_with",
+                };
+                std(name, vec![items, f], option(elem))
+            }
             "any" | "all" => {
                 let f = self.arg(&a(0), Some(&Ty::Fn(vec![elem], bx(Ty::Bool))));
                 std(if name == "any" { "items.any" } else { "items.all" }, vec![items, f], Ty::Bool)
@@ -588,6 +652,22 @@ impl<'a> Lowerer<'a> {
             }
             _ => self.no_std(name, span),
         }
+    }
+
+    /// Copies of the items, if a step only borrows them from a Vector of `t`.
+    fn own_values(&mut self, items: Expr, t: &Ty) -> Expr {
+        let Ty::Vector(elem) = items.ty.clone() else { unreachable!("items") };
+
+        if *elem == *t {
+            return collect(items);
+        }
+
+        let (item, span) = (self.fresh("arg"), items.span.clone());
+        let copy =
+            self.std_method(ex(Kind::Local(item.clone()), (*elem).clone(), &span), "clone", vec![], t.clone(), &span);
+        let to_copy = Ty::Fn(vec![(*elem).clone()], bx(t.clone()));
+        let f = ex(Kind::Closure { params: vec![(item, *elem)], body: bx(copy), moves: false }, to_copy, &span);
+        step("steps.map", vec![items, f], t.clone(), &span)
     }
 
     /// The items of a value of the program's own type, which has a `next`, or

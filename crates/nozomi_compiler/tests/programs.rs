@@ -132,3 +132,18 @@ fn formatted_programs_print_the_same() {
     paths.extend(programs_in("examples"));
     run_all(paths, nozomi_syntax::format::format);
 }
+
+/// The guide says which steps of a chain are lazy, so the program that shows it
+/// has to have them all.
+#[test]
+fn the_order_of_every_step_is_shown() {
+    let std = include_str!("../../../std/types/vector.nzi");
+    let shown = include_str!("../../../tests/programs/order_of_steps.nz");
+    let methods =
+        std.lines().filter(|line| line.contains(": &self ->")).filter_map(|line| line.trim().strip_prefix("val "));
+    let names: Vec<_> = methods.map(|line| line.split([' ', '<']).next().unwrap()).collect();
+    let missing: Vec<_> = names.iter().filter(|name| !shown.contains(&format!("|> .{name}"))).collect();
+
+    assert!(names.len() > 30, "found only {names:?}");
+    assert!(missing.is_empty(), "tests/programs/order_of_steps.nz doesn't show {missing:?}");
+}

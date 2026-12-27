@@ -2408,7 +2408,7 @@ impl<'a> Interp<'a> {
             // Methods the standard library adds.
             Value::Variant(var) if matches!(var.name.as_str(), "Some" | "None") => Some(self.builtin_type("Option")),
             Value::Variant(var) if matches!(var.name.as_str(), "Ok" | "Err") => Some(self.builtin_type("Result")),
-            Value::List(_) => Some(self.builtin_type("Vector")),
+            Value::List(_) | Value::Steps(_) => Some(self.builtin_type("Vector")),
             Value::Map(_) => Some(self.builtin_type("Map")),
             Value::Str(_) => Some(self.builtin_type("String")),
             _ => None,

@@ -769,6 +769,8 @@ const WITH_ARGS: &[&str] = &[
     "list.remove",
     "list.map",
     "list.filter",
+    "list.filter_map",
+    "list.flat_map",
     "list.fold",
     "list.any",
     "list.all",
@@ -782,6 +784,10 @@ const WITH_ARGS: &[&str] = &[
     "list.split_off",
     "list.take",
     "list.skip",
+    "list.take_while",
+    "list.skip_while",
+    "list.chunks",
+    "list.windows",
     "map.get",
     "map.get_mut",
     "map.insert",
@@ -1190,7 +1196,10 @@ pub fn call<'a>(
             }
         }
         "list.count" => Ok(Value::Int(Steps::of(&r, span)?.collect(it)?.len() as i64)),
-        "list.is_empty" => Ok(Value::Bool(items_of(&r, span)?.is_empty())),
+        "list.is_empty" => Ok(Value::Bool(match &r {
+            Value::List(l) => l.borrow().is_empty(),
+            _ => Steps::of(&r, span)?.next(it)?.is_none(),
+        })),
         "list.push" => {
             let Value::List(l) = &r else { unreachable!() };
             l.borrow_mut().push(a(0)?.copied());
@@ -1228,8 +1237,9 @@ pub fn call<'a>(
         }
         "list.contains" => {
             let x = a(0)?;
+            let items = Steps::of(&r, span)?;
 
-            for item in items_of(&r, span)? {
+            while let Some(item) = items.next(it)? {
                 if values_eq(&item, &x, span)? {
                     return Ok(Value::Bool(true));
                 }
@@ -1314,7 +1324,8 @@ pub fn call<'a>(
             Ok(Value::Unit)
         }
         "list.map" | "range.map" | "list.filter" | "range.filter" | "list.enumerate" | "range.enumerate"
-        | "list.zip" | "list.take" | "list.skip" => {
+        | "list.zip" | "list.take" | "list.skip" | "list.filter_map" | "list.flat_map" | "list.take_while"
+        | "list.skip_while" | "list.chunks" | "list.windows" => {
             let step = name.split_once('.').expect("the type stands before the dot").1;
             Steps::add(Steps::of(&r, span)?, step, || a(0), span)
         }
