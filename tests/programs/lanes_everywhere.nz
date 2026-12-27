@@ -11,8 +11,8 @@ let main () =
   print "#{x:?} #{x +% y:?} #{x -% y:?} #{x *% y:?} #{x && y:?} #{x || y:?} #{x ^ y:?} #{!x:?}"
   print "#{x.equal y:?} #{x.less y:?} #{x.greater y:?} #{x.min y:?} #{x.max y:?} #{x.largest} #{x.smallest}"
   print "#{(x.less y).choose x y:?} #{(x.less y).count} #{(x.less y).places:?} #{(x.less y).any} #{(x.equal x).all} #{x >> i8x8.all 1:?}"
-  let long = i8x64.all (-128)
-  print "#{long.largest} #{(long.equal (long +% long)).count} #{(long.max (i8x64.all 127)).smallest}"
+  let long_i8x64 = i8x64.all (-128)
+  print "#{long_i8x64.largest} #{(long_i8x64.equal (long_i8x64 +% long_i8x64)).count} #{(long_i8x64.max (i8x64.all 127)).smallest}"
   let shorts: Vector<i16> = [0, 1, 32767, -32768, 32766, -32767, 16383, 7]
   let shorts_2: Vector<i16> = [32767, 32767, 2, -32768, 3, -32767, 2, 1]
   let (x, y) = (i16x2.load shorts 2, i16x2.load shorts_2 2)
@@ -23,8 +23,8 @@ let main () =
   print "#{x:?} #{x +% y:?} #{x -% y:?} #{x *% y:?} #{x && y:?} #{x || y:?} #{x ^ y:?} #{!x:?}"
   print "#{x.equal y:?} #{x.less y:?} #{x.greater y:?} #{x.min y:?} #{x.max y:?} #{x.largest} #{x.smallest}"
   print "#{(x.less y).choose x y:?} #{(x.less y).count} #{(x.less y).places:?} #{(x.less y).any} #{(x.equal x).all} #{x >> i16x8.all 1:?}"
-  let long = i16x32.all (-32768)
-  print "#{long.largest} #{(long.equal (long +% long)).count} #{(long.max (i16x32.all 32767)).smallest}"
+  let long_i16x32 = i16x32.all (-32768)
+  print "#{long_i16x32.largest} #{(long_i16x32.equal (long_i16x32 +% long_i16x32)).count} #{(long_i16x32.max (i16x32.all 32767)).smallest}"
   let ints: Vector<i32> = [0, 1, 2147483647, -2147483648, 2147483646, -2147483647, 1073741823, 7]
   let ints_2: Vector<i32> = [2147483647, 2147483647, 2, -2147483648, 3, -2147483647, 2, 1]
   let (x, y) = (i32x2.load ints 2, i32x2.load ints_2 2)
@@ -35,8 +35,8 @@ let main () =
   print "#{x:?} #{x +% y:?} #{x -% y:?} #{x *% y:?} #{x && y:?} #{x || y:?} #{x ^ y:?} #{!x:?}"
   print "#{x.equal y:?} #{x.less y:?} #{x.greater y:?} #{x.min y:?} #{x.max y:?} #{x.largest} #{x.smallest}"
   print "#{(x.less y).choose x y:?} #{(x.less y).count} #{(x.less y).places:?} #{(x.less y).any} #{(x.equal x).all} #{x >> i32x8.all 1:?}"
-  let long = i32x16.all (-2147483648)
-  print "#{long.largest} #{(long.equal (long +% long)).count} #{(long.max (i32x16.all 2147483647)).smallest}"
+  let long_i32x16 = i32x16.all (-2147483648)
+  print "#{long_i32x16.largest} #{(long_i32x16.equal (long_i32x16 +% long_i32x16)).count} #{(long_i32x16.max (i32x16.all 2147483647)).smallest}"
   let longs: Vector<i64> = [0, 1, 9223372036854775807, -9223372036854775808, 9223372036854775806, -9223372036854775807, 4611686018427387903, 7]
   let longs_2: Vector<i64> = [9223372036854775807, 9223372036854775807, 2, -9223372036854775808, 3, -9223372036854775807, 2, 1]
   let (x, y) = (i64x2.load longs 2, i64x2.load longs_2 2)
@@ -47,8 +47,8 @@ let main () =
   print "#{x:?} #{x +% y:?} #{x -% y:?} #{x *% y:?} #{x && y:?} #{x || y:?} #{x ^ y:?} #{!x:?}"
   print "#{x.equal y:?} #{x.less y:?} #{x.greater y:?} #{x.min y:?} #{x.max y:?} #{x.largest} #{x.smallest}"
   print "#{(x.less y).choose x y:?} #{(x.less y).count} #{(x.less y).places:?} #{(x.less y).any} #{(x.equal x).all} #{x >> i64x4.all 1:?}"
-  let long = i64x8.all (-9223372036854775808)
-  print "#{long.largest} #{(long.equal (long +% long)).count} #{(long.max (i64x8.all 9223372036854775807)).smallest}"
+  let long_i64x8 = i64x8.all (-9223372036854775808)
+  print "#{long_i64x8.largest} #{(long_i64x8.equal (long_i64x8 +% long_i64x8)).count} #{(long_i64x8.max (i64x8.all 9223372036854775807)).smallest}"
   let plain_bytes: Vector<u8> = [0, 1, 255, 0, 254, 1, 127, 7]
   let plain_bytes_2: Vector<u8> = [255, 255, 2, 0, 3, 1, 2, 1]
   let (x, y) = (u8x2.load plain_bytes 2, u8x2.load plain_bytes_2 2)
@@ -59,8 +59,8 @@ let main () =
   print "#{x:?} #{x +% y:?} #{x -% y:?} #{x *% y:?} #{x && y:?} #{x || y:?} #{x ^ y:?} #{!x:?}"
   print "#{x.equal y:?} #{x.less y:?} #{x.greater y:?} #{x.min y:?} #{x.max y:?} #{x.largest} #{x.smallest}"
   print "#{(x.less y).choose x y:?} #{(x.less y).count} #{(x.less y).places:?} #{(x.less y).any} #{(x.equal x).all} #{x >> u8x8.all 1:?}"
-  let long = u8x64.all 0
-  print "#{long.largest} #{(long.equal (long +% long)).count} #{(long.max (u8x64.all 255)).smallest}"
+  let long_u8x64 = u8x64.all 0
+  print "#{long_u8x64.largest} #{(long_u8x64.equal (long_u8x64 +% long_u8x64)).count} #{(long_u8x64.max (u8x64.all 255)).smallest}"
   let plain_shorts: Vector<u16> = [0, 1, 65535, 0, 65534, 1, 32767, 7]
   let plain_shorts_2: Vector<u16> = [65535, 65535, 2, 0, 3, 1, 2, 1]
   let (x, y) = (u16x2.load plain_shorts 2, u16x2.load plain_shorts_2 2)
@@ -71,8 +71,8 @@ let main () =
   print "#{x:?} #{x +% y:?} #{x -% y:?} #{x *% y:?} #{x && y:?} #{x || y:?} #{x ^ y:?} #{!x:?}"
   print "#{x.equal y:?} #{x.less y:?} #{x.greater y:?} #{x.min y:?} #{x.max y:?} #{x.largest} #{x.smallest}"
   print "#{(x.less y).choose x y:?} #{(x.less y).count} #{(x.less y).places:?} #{(x.less y).any} #{(x.equal x).all} #{x >> u16x8.all 1:?}"
-  let long = u16x32.all 0
-  print "#{long.largest} #{(long.equal (long +% long)).count} #{(long.max (u16x32.all 65535)).smallest}"
+  let long_u16x32 = u16x32.all 0
+  print "#{long_u16x32.largest} #{(long_u16x32.equal (long_u16x32 +% long_u16x32)).count} #{(long_u16x32.max (u16x32.all 65535)).smallest}"
   let plain_ints: Vector<u32> = [0, 1, 4294967295, 0, 4294967294, 1, 2147483647, 7]
   let plain_ints_2: Vector<u32> = [4294967295, 4294967295, 2, 0, 3, 1, 2, 1]
   let (x, y) = (u32x2.load plain_ints 2, u32x2.load plain_ints_2 2)
@@ -83,8 +83,8 @@ let main () =
   print "#{x:?} #{x +% y:?} #{x -% y:?} #{x *% y:?} #{x && y:?} #{x || y:?} #{x ^ y:?} #{!x:?}"
   print "#{x.equal y:?} #{x.less y:?} #{x.greater y:?} #{x.min y:?} #{x.max y:?} #{x.largest} #{x.smallest}"
   print "#{(x.less y).choose x y:?} #{(x.less y).count} #{(x.less y).places:?} #{(x.less y).any} #{(x.equal x).all} #{x >> u32x8.all 1:?}"
-  let long = u32x16.all 0
-  print "#{long.largest} #{(long.equal (long +% long)).count} #{(long.max (u32x16.all 4294967295)).smallest}"
+  let long_u32x16 = u32x16.all 0
+  print "#{long_u32x16.largest} #{(long_u32x16.equal (long_u32x16 +% long_u32x16)).count} #{(long_u32x16.max (u32x16.all 4294967295)).smallest}"
   let plain_longs: Vector<u64> = [0, 1, 18446744073709551615, 0, 18446744073709551614, 1, 9223372036854775807, 7]
   let plain_longs_2: Vector<u64> = [18446744073709551615, 18446744073709551615, 2, 0, 3, 1, 2, 1]
   let (x, y) = (u64x2.load plain_longs 2, u64x2.load plain_longs_2 2)
@@ -95,8 +95,8 @@ let main () =
   print "#{x:?} #{x +% y:?} #{x -% y:?} #{x *% y:?} #{x && y:?} #{x || y:?} #{x ^ y:?} #{!x:?}"
   print "#{x.equal y:?} #{x.less y:?} #{x.greater y:?} #{x.min y:?} #{x.max y:?} #{x.largest} #{x.smallest}"
   print "#{(x.less y).choose x y:?} #{(x.less y).count} #{(x.less y).places:?} #{(x.less y).any} #{(x.equal x).all} #{x >> u64x4.all 1:?}"
-  let long = u64x8.all 0
-  print "#{long.largest} #{(long.equal (long +% long)).count} #{(long.max (u64x8.all 18446744073709551615)).smallest}"
+  let long_u64x8 = u64x8.all 0
+  print "#{long_u64x8.largest} #{(long_u64x8.equal (long_u64x8 +% long_u64x8)).count} #{(long_u64x8.max (u64x8.all 18446744073709551615)).smallest}"
   let nan_f32: f32 = 0.0 / 0.0
   let floats: Vector<f32> = [0.0, -0.0, nan_f32, 1.0 / 0.0, -1.0 / 0.0, 3.4028235e38, 1e-30, -2.5]
   let floats_2: Vector<f32> = [-0.0, 0.0, 1.0, nan_f32, 2.0, 3.4028235e38, 1e-30, nan_f32]
