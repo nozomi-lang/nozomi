@@ -340,6 +340,7 @@ fn function(name: &str, body: Expr) -> FnDef {
         body,
         bounds: vec![],
         listed_self: None,
+        docs: vec![],
     }
 }
 

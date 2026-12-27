@@ -335,11 +335,17 @@ impl<'a> Interp<'a> {
         let names: Vec<String> =
             def.params.iter().map(|p| p.label.clone().unwrap_or_else(|| crate::print::pat(&p.pat))).collect();
         let is_switch = |p: &Param, ty: &Ty| p.label.is_some() && is_named(ty, "bool");
-        let parameters: Vec<_> = (def.params.iter().zip(&names).zip(&types))
-            .map(|((p, name), ty)| (name.as_str(), p.label.is_some(), p.default.is_some(), is_switch(p, ty)))
+        let parameters: Vec<_> = (def.params.iter().zip(&names).zip(&types).zip(def.docs.iter().skip(1)))
+            .map(|(((p, name), ty), docs)| arguments::Parameter {
+                name,
+                docs,
+                is_flag: p.label.is_some(),
+                has_default: p.default.is_some(),
+                is_switch: is_switch(p, ty),
+            })
             .collect();
         let usage = || format!("{}\n", arguments::usage(&parameters));
-        let given = arguments::read(&parameters, args.to_vec()).map_err(|message| message + "\n")?;
+        let given = arguments::read(&def.docs[0], &parameters, args.to_vec()).map_err(|message| message + "\n")?;
         let mut pos = given.positional.iter();
         let wrong = |m: String| format!("{m}\n{}", usage());
 

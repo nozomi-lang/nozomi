@@ -19,8 +19,8 @@ def show(path: Path, mark: str) -> int:
 
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("folder", type=Path)
-parser.add_argument("--word", default="TODO")
+parser.add_argument("folder", type=Path, help="where to look, in the folders inside it too")
+parser.add_argument("--word", default="TODO", help="what to look for, with a `:` after it")
 args = parser.parse_args()
 
 files = sorted(path for path in args.folder.rglob("*") if path.is_file())

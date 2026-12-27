@@ -141,5 +141,6 @@ fn stub(v: &ValDef) -> FnDef {
         span: v.span.clone(),
         bounds: vec![],
         listed_self: None,
+        docs: vec![],
     }
 }

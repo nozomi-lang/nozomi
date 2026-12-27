@@ -35,6 +35,7 @@ impl<'a> Lowerer<'a> {
 
         if let Some(main) = main {
             (p.main, p.args) = self.main(main);
+            p.about = main.docs.first().cloned().unwrap_or_default();
         }
 
         p.tests = tests.iter().map(|test| self.instance(test, None, None, vec![], None).0).collect();
@@ -137,13 +138,13 @@ impl<'a> Lowerer<'a> {
         let text = |t: Ty| if t == Ty::Unit { Ty::Str } else { t };
         let tys: Vec<Ty> = ps.iter().map(|p| text(self.ty(&p.ty))).collect();
 
-        for (p, ty) in main.params.iter().zip(&tys) {
+        for ((p, ty), docs) in main.params.iter().zip(&tys).zip(main.docs.iter().skip(1)) {
             let default = p.default.as_ref().map(|d| {
                 let e = self.expr(d, Some(ty));
                 self.own_as(e, ty)
             });
             let name = p.label.clone().unwrap_or_else(|| crate::print::pat(&p.pat));
-            args.push(MainArg { name, ty: ty.clone(), flag: p.label.is_some(), default });
+            args.push(MainArg { name, docs: docs.clone(), ty: ty.clone(), flag: p.label.is_some(), default });
         }
 
         (self.instance(main, None, None, tys, None).0, args)

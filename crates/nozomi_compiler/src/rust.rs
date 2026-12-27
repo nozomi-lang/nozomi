@@ -350,7 +350,7 @@ impl<'a> Printer<'a> {
         self.out.push_str(RUNTIME);
         self.out.push_str(SORT_GROUPS);
         self.out.push_str(UTF8);
-        put!(self, "mod arguments {{\n{ARGUMENTS}}}\nmod decimals {{\n{DECIMALS}}}\n");
+        put!(self, "pub mod arguments {{\n{ARGUMENTS}}}\nmod decimals {{\n{DECIMALS}}}\n");
         parts.iter().for_each(|part| self.out.push_str(part));
 
         if has_threads || self.out.contains("nz::cores(") {
@@ -1103,13 +1103,22 @@ impl{args} nz::Show for {name}{args} {{
         let spec: Vec<String> = p
             .args
             .iter()
-            .map(|a| format!("({:?}, {}, {}, {})", a.name, a.flag, a.default.is_some(), a.flag && a.ty == Ty::Bool))
+            .map(|a| {
+                format!(
+                    "nz::arguments::Parameter {{ name: {:?}, docs: {:?}, is_flag: {}, has_default: {}, is_switch: {} }}",
+                    a.name,
+                    a.docs,
+                    a.flag,
+                    a.default.is_some(),
+                    a.flag && a.ty == Ty::Bool
+                )
+            })
             .collect();
 
         if spec.is_empty() {
             put!(self, "        nz::check_arguments();\n");
         } else {
-            put!(self, "        let mut args = nz::Args::read(&[{}]);\n", spec.join(", "));
+            put!(self, "        let mut args = nz::Args::read({:?}, &[{}]);\n", p.about, spec.join(", "));
         }
 
         for (i, a) in p.args.iter().enumerate() {

@@ -7,7 +7,7 @@ versions of a program print the same.
 | Lines | Nozomi | Rust | Go | Python |
 | --- | ---: | ---: | ---: | ---: |
 | [word_count](word_count) | 11 | 18 | 29 | 6 |
-| [todos](todos) | 17 | 35 |  | 20 |
+| [todos](todos) | 19 | 35 |  | 20 |
 | [json](json) | 20 | 26 |  | 11 |
 | [primes](primes) | 13 | 9 | 37 |  |
 | [expressions](expressions) | 20 | 33 |  | 19 |
@@ -35,8 +35,8 @@ with the settings of this repository, and `gofmt`. Python is formatted by hand.
 - **[todos](todos)** is a command with an option, `--word`, that searches the files in a
   folder. The parameters of `main` are the arguments of a Nozomi program, with their
   types and defaults, so it needs no library for them. Rust uses `clap`, and Python
-  `argparse`. Both of those write a better `--help`: they can explain each option, and
-  Nozomi only lists them.
+  `argparse`. All three explain each option in their `--help`, and `clap`
+  shows the defaults too.
 - **[json](json)** adds up the orders in a JSON file. Python is the shortest by far, and it
   finds a missing field only when it gets there. Nozomi uses `serde_json`, the same crate as
   the Rust program, so the two are nearly the same. Rust can move the names out of the

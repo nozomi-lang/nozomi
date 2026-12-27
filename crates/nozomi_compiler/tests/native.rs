@@ -121,7 +121,7 @@ fn native_programs_print_what_the_interpreter_does() {
 /// A program's arguments are read alike, also when they are wrong.
 #[test]
 fn arguments_are_read_as_the_interpreter_reads_them() {
-    let programs: [(&str, &[&[&str]]); 6] = [
+    let programs: [(&str, &[&[&str]]); 7] = [
         (
             "let main ~(n: u8 = 2) ~(on: bool = false) = print \"#{n} #{on}\"",
             &[&[], &["--n", "7", "--on"], &["--n", "256"], &["--n"], &["--help"]],
@@ -151,6 +151,7 @@ fn arguments_are_read_as_the_interpreter_reads_them() {
             &[&["x", "--", "y", "z"], &["--", "y"], &["--"], &["x", "-y"], &["x", "--y"], &["--", "x", "--", "--y"]],
         ),
         ("let main (n: i32) = print n", &[&["-5"], &["--", "-5"], &["--5"]]),
+        (WITH_DOCS, &[&["--help"], &["x", "--help", "--loud"], &["x"], &["x", "--lowd"]]),
     ];
     let work = std::env::temp_dir().join(format!("nozomi-test-{}-arguments", std::process::id()));
 
@@ -176,6 +177,56 @@ fn arguments_are_read_as_the_interpreter_reads_them() {
     }
 
     let _ = std::fs::remove_dir_all(&work);
+}
+
+const WITH_DOCS: &str = r##"/// Repeats a "word".
+///
+/// As often as it is told.
+let main
+  /// The \word\, or `#{word}`.
+  word
+  ~(loud = false)
+  /// How often,
+  /// from 0 on.
+  ~(max_n: u8 = 1)
+  // Not a doc.
+  ~(end: String = ".") =
+    print "#{word} #{loud} #{max_n}#{end}"
+"##;
+
+/// `--help` shows the docs of `main` and of its parameters, and a mistake only the usage.
+#[test]
+fn help_shows_the_docs() {
+    let usage = "usage: main WORD [--loud] [--max-n] [--end]\n";
+    let help = r##"Repeats a "word".
+
+As often as it is told.
+
+usage: main WORD [--loud] [--max-n] [--end]
+
+  WORD           The \word\, or `#{word}`.
+  --loud
+  --max-n VALUE  How often,
+                 from 0 on.
+  --end VALUE
+"##;
+    let only_about = "/// Says a word.\nlet main (word: String) = print word\n";
+
+    for (source, args, code, said) in [
+        (WITH_DOCS, vec!["--help"], 2, help),
+        (WITH_DOCS, vec![], 2, usage),
+        (WITH_DOCS, vec!["hi"], 0, "hi false 1.\n"),
+        (only_about, vec!["--help"], 2, "Says a word.\n\nusage: main WORD\n"),
+    ] {
+        let Linked { file, .. } = link("main.nz", source);
+        let (errors, facts) = check_file_facts(&file);
+        assert!(errors.is_empty(), "{errors:?}");
+        let args = args.into_iter().map(String::from).collect();
+        let (result, Output::Capture(out)) = run_checked(&file, args, Output::Capture(String::new()), facts) else {
+            unreachable!()
+        };
+        assert_eq!((result.unwrap(), out.as_str()), (code, said));
+    }
 }
 
 /// What the program says about its arguments, for a wrong one.

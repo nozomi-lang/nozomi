@@ -1,7 +1,11 @@
 /// Finds every TODO in the files under a folder.
-let main (folder: String) ~(word = "TODO") =
-  let count = try search folder "#{word}: "
-  print "#{count} found"
+let main
+  /// Where to look, in the folders inside it too.
+  (folder: String)
+  /// What to look for, with a `:` after it.
+  ~(word = "TODO") =
+    let count = try search folder "#{word}: "
+    print "#{count} found"
 
 let search folder mark : Result<u32, Io.Error> =
   let mut count = 0

@@ -805,6 +805,28 @@ runs as `nozomi run words.nz notes.txt --top 5`. For a list, write
 file that starts with the line `#!/usr/bin/env -S nozomi run` can be started by its
 name, after `chmod +x`. That name needs no `.nz`.
 
+`--help` shows the arguments, with the docs of `main` and of each parameter:
+
+```fsharp --help
+/// Greets someone.
+let main
+  /// Who to greet.
+  (name: String)
+  /// How often.
+  ~(times: u32 = 1) =
+    for _ in 0..times
+      print "Hello, #{name}!"
+```
+
+```text
+Greets someone.
+
+usage: main NAME [--times]
+
+  NAME           Who to greet.
+  --times VALUE  How often.
+```
+
 What is typed or piped in comes from `Io`: `Io.read_all` gives all of it as text, and
 `Io.read_line` the next line. `Io.write_bytes` writes bytes that aren't text, without a
 line break.

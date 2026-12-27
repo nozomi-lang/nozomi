@@ -6,7 +6,9 @@ use std::{fs, io};
 
 #[derive(Parser)]
 struct Args {
+    /// Where to look, in the folders inside it too.
     folder: PathBuf,
+    /// What to look for, with a `:` after it.
     #[arg(long, default_value = "TODO")]
     word: String,
 }

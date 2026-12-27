@@ -1,9 +1,15 @@
 // What the arguments of a program say. `nozomi run` uses this file, and a
 // built program has it as a module, so both read them alike.
 
-/// A parameter of `main`: its name, and whether it is a flag, has a default
-/// and is a switch, which takes no value.
-pub type Parameter<'a> = (&'a str, bool, bool, bool);
+/// A parameter of `main`.
+pub struct Parameter<'a> {
+    pub name: &'a str,
+    pub docs: &'a str,
+    pub is_flag: bool,
+    pub has_default: bool,
+    /// A flag that takes no value.
+    pub is_switch: bool,
+}
 
 pub struct Given {
     pub positional: Vec<String>,
@@ -14,21 +20,51 @@ pub struct Given {
 pub fn usage(parameters: &[Parameter]) -> String {
     let mut text = String::from("usage: main");
 
-    for &(name, is_flag, has_default, _) in parameters {
-        text.push_str(&match (is_flag, has_default) {
-            (true, true) => format!(" [{}]", dashed(name)),
-            (true, false) => format!(" {} VALUE", dashed(name)),
-            _ => format!(" {}", name.to_uppercase()),
+    for p in parameters {
+        text.push_str(&match (p.is_flag, p.has_default) {
+            (true, true) => format!(" [{}]", dashed(p.name)),
+            (true, false) => format!(" {} VALUE", dashed(p.name)),
+            _ => format!(" {}", p.name.to_uppercase()),
         });
     }
 
     text
 }
 
+/// What `--help` prints. `about` is what the docs of `main` say.
+fn help(about: &str, parameters: &[Parameter]) -> String {
+    let mut text = usage(parameters);
+
+    if !about.is_empty() {
+        text = format!("{about}\n\n{text}");
+    }
+
+    if parameters.iter().all(|p| p.docs.is_empty()) {
+        return text;
+    }
+
+    let written = |p: &Parameter| match (p.is_flag, p.is_switch) {
+        (true, true) => dashed(p.name),
+        (true, false) => format!("{} VALUE", dashed(p.name)),
+        _ => p.name.to_uppercase(),
+    };
+    let width = parameters.iter().map(|p| written(p).chars().count()).max().unwrap_or(0);
+    text.push('\n');
+
+    for p in parameters {
+        // Each line of the docs starts at the same place.
+        let docs = p.docs.replace('\n', &format!("\n{:width$}", "", width = width + 4));
+        let line = format!("\n  {:width$}  {docs}", written(p));
+        text.push_str(line.trim_end());
+    }
+
+    text
+}
+
 /// If the arguments don't fit, what to print.
-pub fn read(parameters: &[Parameter], arguments: Vec<String>) -> Result<Given, String> {
+pub fn read(about: &str, parameters: &[Parameter], arguments: Vec<String>) -> Result<Given, String> {
     if arguments.iter().take_while(|a| *a != "--").any(|a| a == "--help") {
-        return Err(usage(parameters));
+        return Err(help(about, parameters));
     }
 
     let mut given = Given { positional: Vec::new(), flags: Vec::new() };
@@ -45,12 +81,12 @@ pub fn read(parameters: &[Parameter], arguments: Vec<String>) -> Result<Given, S
             continue;
         };
         let name = name.replace('-', "_");
-        let Some(&(.., is_switch)) = parameters.iter().find(|p| p.1 && p.0 == name) else {
+        let Some(p) = parameters.iter().find(|p| p.is_flag && p.name == name) else {
             return Err(format!("{}\n{}", unknown(parameters, &argument), usage(parameters)));
         };
-        let value = if is_switch { None } else { left.next() };
+        let value = if p.is_switch { None } else { left.next() };
 
-        if value.is_none() && !is_switch {
+        if value.is_none() && !p.is_switch {
             return Err(format!("`{argument}` needs a value\n{}", usage(parameters)));
         }
 
@@ -62,12 +98,14 @@ pub fn read(parameters: &[Parameter], arguments: Vec<String>) -> Result<Given, S
 
 fn unknown(parameters: &[Parameter], argument: &str) -> String {
     let (written, value) = argument.split_once('=').unwrap_or((argument, ""));
-    let flags = parameters.iter().filter(|p| p.1).map(|p| (distance(written, &dashed(p.0)), p));
-    let near = flags.filter(|(distance, _)| *distance <= 2 && distance * 2 <= written.len() - 2).min();
+    let flags = parameters.iter().filter(|p| p.is_flag).map(|p| (distance(written, &dashed(p.name)), p));
+    let near = flags.filter(|(distance, _)| *distance <= 2 && distance * 2 <= written.len() - 2);
 
-    let hint = match near {
-        Some((_, &(name, .., false))) if !value.is_empty() => format!(": did you mean `{} {value}`?", dashed(name)),
-        Some((_, &(name, ..))) => format!(": did you mean `{}`?", dashed(name)),
+    let hint = match near.min_by_key(|(distance, p)| (*distance, p.name)) {
+        Some((_, p)) if !p.is_switch && !value.is_empty() => {
+            format!(": did you mean `{} {value}`?", dashed(p.name))
+        }
+        Some((_, p)) => format!(": did you mean `{}`?", dashed(p.name)),
         None => String::new(),
     };
 

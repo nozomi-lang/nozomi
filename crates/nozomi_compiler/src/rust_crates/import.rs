@@ -1344,6 +1344,7 @@ impl Importer {
             span: self.span.clone(),
             bounds: vec![],
             listed_self: None,
+            docs: vec![],
         }
     }
 
@@ -1688,6 +1689,7 @@ impl Importer {
             span: self.span.clone(),
             bounds,
             listed_self: None,
+            docs: vec![],
         };
         let params = params.into_iter().map(|p| p.1).collect();
         let is_unsafe = def.is_unsafe;

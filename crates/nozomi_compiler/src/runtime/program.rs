@@ -128,10 +128,10 @@ pub struct Args {
     flags: Vec<(std::string::String, Option<std::string::String>)>,
 }
 impl Args {
-    pub fn read(spec: &'static [arguments::Parameter<'static>]) -> Args {
+    pub fn read(about: &str, spec: &'static [arguments::Parameter<'static>]) -> Args {
         check_arguments();
 
-        let given = match arguments::read(spec, std::env::args().skip(1).collect()) {
+        let given = match arguments::read(about, spec, std::env::args().skip(1).collect()) {
             Ok(given) => given,
             Err(message) => {
                 eprintln!("{message}");

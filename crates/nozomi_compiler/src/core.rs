@@ -144,6 +144,8 @@ pub struct Program {
     /// The same for tests, which are there instead of a `main`.
     pub tests: Vec<String>,
     pub args: Vec<MainArg>,
+    /// What the docs of `main` say.
+    pub about: String,
     /// The functions and constants that a crate for Rust code has, as its `.nzi` lists them.
     pub listed: Vec<ListedFn>,
     /// The types of Rust crates it uses, and those crates.
@@ -339,6 +341,7 @@ pub struct ListedFn {
 #[derive(Debug, Clone)]
 pub struct MainArg {
     pub name: String,
+    pub docs: String,
     pub ty: Ty,
     pub flag: bool,
     pub default: Option<Expr>,

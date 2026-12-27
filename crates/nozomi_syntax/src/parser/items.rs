@@ -301,6 +301,14 @@ impl Parser<'_> {
         attributes[start..].reverse();
     }
 
+    /// What the docs above this place say.
+    fn doc_text(&self, at: usize) -> String {
+        let mut lines = Vec::new();
+        self.docs(at, &mut lines);
+        let text = |a: &Attribute| self.src[a.span.clone()].trim_start_matches('/').trim().to_string();
+        lines.iter().map(text).collect::<Vec<_>>().join("\n")
+    }
+
     pub(super) fn type_attributes(&self, out: &mut Vec<Stmt>, attributes: &mut Vec<Attribute>) {
         let mut above = Vec::new();
 
@@ -682,9 +690,16 @@ impl Parser<'_> {
             span: start..start,
             bounds,
             listed_self: None,
+            docs: Vec::new(),
         };
+        let is_main = def.name == "main";
+
+        if is_main {
+            def.docs.push(self.doc_text(start));
+        }
 
         loop {
+            let param = self.peek().span.start;
             let at = usize::from(self.at_p(Punct::Amp)) + usize::from(self.peek_at(1).kind == K::Kw(Keyword::Mut));
             let is_self = self.peek_at(at).kind == K::Ident && self.text_of(self.peek_at(at)) == "self";
 
@@ -710,6 +725,10 @@ impl Parser<'_> {
                     def.params.push(Param { pat, label: None, default: None, ty: None });
                 }
                 _ => self.error_here("expected a parameter or `=`")?,
+            }
+
+            if is_main && def.docs.len() == def.params.len() {
+                def.docs.push(self.doc_text(param));
             }
         }
 

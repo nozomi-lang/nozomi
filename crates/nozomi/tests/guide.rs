@@ -36,14 +36,17 @@ fn every_example_works() {
     let mut programs = 0;
 
     for (i, (kind, code)) in blocks.iter().enumerate() {
-        // A module that the next program uses.
-        if let Some(name) = kind.strip_prefix("nozomi ") {
-            std::fs::write(folder.join(name), format!("{code}\n")).unwrap();
-        }
-
-        if *kind != "nozomi" {
-            continue;
-        }
+        let args = match kind.split_once(' ') {
+            None if *kind == "nozomi" => vec![],
+            // What this program gets.
+            Some(("nozomi", args)) if args.starts_with("--") => args.split(' ').collect(),
+            // A module that the next program uses.
+            Some(("nozomi", name)) => {
+                std::fs::write(folder.join(name), format!("{code}\n")).unwrap();
+                continue;
+            }
+            _ => continue,
+        };
 
         let file = folder.join(format!("{i}.nz"));
         std::fs::write(&file, format!("{code}\n")).unwrap();
@@ -52,7 +55,7 @@ fn every_example_works() {
         assert_eq!(nozomi(&["check", "--canonical", path]), (true, String::new()), "{code}");
         let (after, expected) = blocks[i + 1];
         assert_eq!(after, "text", "the output follows: {code}");
-        assert_eq!(nozomi(&["run", path]).1.trim_end(), expected, "{code}");
+        assert_eq!(nozomi(&[&["run", path], &args[..]].concat()).1.trim_end(), expected, "{code}");
         programs += 1;
     }
 
