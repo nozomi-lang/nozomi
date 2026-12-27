@@ -1,6 +1,7 @@
 //! Edits that solve an error.
 
 use crate::ast::Span;
+use nozomi_syntax::lexer::{Keyword, Punct, TokenKind};
 
 /// Who has to look at an edit before it is made.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -63,13 +64,26 @@ pub fn write_copies(errors: &mut [crate::check::CheckError], sources: &crate::li
             let end = edit.span.end;
 
             if let Some(start) = edit.after.take() {
-                if has_parentheses(&text[start..end]) {
-                    edit.span = end - 1..end - 1;
+                let of = &text[start..end];
+                let is_whole = has_parentheses(of);
+                let inside = if is_whole { start + 1..end - 1 } else { start..end };
+                let mut opens = Vec::new();
+
+                if is_whole {
+                    edit.span = inside.end..inside.end;
                 } else if is_inside(&text[..start], &text[end..]) {
                     edit.new.push(')');
-                    let open = Edit { span: start..start, new: "(".into(), from: None, after: None };
-                    fix.edits.insert(0, open);
+                    opens.push(start);
                 }
+
+                // Behind `xs.map fun x -> x` it would belong to the `fun`.
+                if let Some(at) = open_end(&text[inside.clone()]) {
+                    edit.new.insert(0, ')');
+                    opens.push(inside.start + at);
+                }
+
+                let open = |at| Edit { span: at..at, new: "(".into(), from: None, after: None };
+                fix.edits.splice(..0, opens.into_iter().map(open));
             }
         }
 
@@ -86,6 +100,27 @@ pub fn write_copies(errors: &mut [crate::check::CheckError], sources: &crate::li
 
         error.fix = Some(fix);
     }
+}
+
+/// Where the `fun`, `if` or `match` starts that takes all that is written after `text`.
+fn open_end(text: &str) -> Option<usize> {
+    let mut depth = 0;
+    let mut moves = None;
+
+    for token in nozomi_syntax::lexer::lex(text).tokens {
+        match token.kind {
+            TokenKind::Punct(Punct::LParen | Punct::LBracket | Punct::LBrace) => depth += 1,
+            TokenKind::Punct(Punct::RParen | Punct::RBracket | Punct::RBrace) => depth -= 1,
+            TokenKind::Keyword(Keyword::Fun | Keyword::Function | Keyword::If | Keyword::Match) if depth == 0 => {
+                return moves.or(Some(token.range.start));
+            }
+            _ => {}
+        }
+
+        moves = (token.kind == TokenKind::Keyword(Keyword::Move)).then_some(token.range.start);
+    }
+
+    None
 }
 
 /// `(a b)`, and not `(a) (b)`.

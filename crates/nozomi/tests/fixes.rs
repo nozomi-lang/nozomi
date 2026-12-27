@@ -1320,3 +1320,52 @@ let main () = print (Page { title: None }).name
     let (_, _, said) = nozomi(&["check", path.to_str().unwrap()]);
     assert!(said.contains("+   let name &self : String = self.title |> .clone |> .unwrap_or \"none\""), "{said}");
 }
+
+/// Behind an open `fun`, a `|>` would belong to the `fun`.
+#[test]
+fn a_copy_after_a_closure_puts_it_in_parentheses() {
+    let text = "struct Page
+  title: String?
+  words: Vector<String>
+
+impl Page
+  let name &self : String? = self.title.map fun t -> t
+  let all &self : Vector<String> =
+    self.words.filter fun w ->
+      let long = w.len > 1
+      long && w != \"no\"
+
+let pick (words: &Vector<String>) (is_first: bool) : Vector<String> =
+  if is_first then words.take 1 else words.skip 1
+
+let main () =
+  let names = [\"a\", \"bcd\", \"no\"]
+  let all: Vector<String?> = names.map fun n -> Some &n
+  let some: Vector<String>? = Some (names.filter fun n -> n.len > 1)
+  let long: Vector<String> = names.filter fun n -> n.len > 1 && n != \"fun\"
+  let page = Page { title: Some \"x\", words: names.clone }
+  print \"#{all:?} #{some:?} #{long:?} #{page.name:?} #{page.all:?} #{pick names true:?}\"
+";
+    let path = file("open_fun", text);
+    let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{err}");
+    let mut fixed = text.to_string();
+
+    for (old, new) in [
+        ("map fun t -> t", "map (fun t -> t) |> .map .clone"),
+        ("filter fun w ->", "filter (fun w ->"),
+        ("long && w != \"no\"", "long && w != \"no\") |> .map .clone"),
+        ("words.take 1", "words.take 1 |> .map .clone"),
+        ("words.skip 1", "words.skip 1 |> .map .clone"),
+        ("fun n -> Some &n", "(fun n -> Some &n) |> .map fun a -> a.map .clone"),
+        ("filter fun n -> n.len > 1)", "filter (fun n -> n.len > 1) |> .map .clone)"),
+        ("fun n -> n.len > 1 && n != \"fun\"", "(fun n -> n.len > 1 && n != \"fun\") |> .map .clone"),
+    ] {
+        assert!(fixed.contains(old), "{old}");
+        fixed = fixed.replace(old, new);
+    }
+
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), fixed);
+    let printed = "[Some \"a\", Some \"bcd\", Some \"no\"] Some [\"bcd\", \"no\"] [\"bcd\", \"no\"] Some \"x\" [\"bcd\"] [\"a\"]\n";
+    assert_eq!(nozomi(&["run", path.to_str().unwrap()]).1, printed);
+}
