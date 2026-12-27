@@ -1573,3 +1573,67 @@ let main () =
     assert!(err.contains("= help: finish using the borrow first"), "{err}");
     assert!(!err.contains("val"), "{err}");
 }
+
+/// Each of these has one fix, and the program does what it says after that.
+#[test]
+fn fix_solves_what_an_order_book_ran_into() {
+    let text = "\
+struct Book
+  queues: Vector<Vector<u32>>
+
+impl Book
+  let each &self (f: &mut (u32 -> ())) =
+    for x in self.queues[0]
+      f x
+
+let same (b: &Book) : &Book = &b
+
+let size (text: &String) : Result<u64, String> =
+  let at = try text.parse |> .map_err fun _ -> \"no number\"
+  Ok (bit at)
+
+let bit (at: u32) : u64 = 1 << (at % 64)
+
+let main () =
+  let book = Book { queues: [[1, 2], [3]] }
+  let (mut sum, mut last): (u32, u32) = (0, 0)
+  book.each fun x -> sum += x
+  if sum > 0 then book.each (fun x -> last = x)
+  let i: usize = 1
+  let three = same book |> .queues[i][0]
+  print \"#{sum} #{last} #{three} #{size \"3\":?} #{size \"x\":?}\"
+";
+    let expected = "\
+struct Book
+  queues: Vector<Vector<u32>>
+
+impl Book
+  let each &self (f: &mut (u32 -> ())) =
+    for x in self.queues[0]
+      f x
+
+let same (b: &Book) : &Book = &b
+
+let size (text: &String) : Result<u64, String> =
+  let at = try (text.parse |> .map_err fun _ -> \"no number\")
+  Ok (bit at)
+
+let bit (at: u32) : u64 = 1 << u64.from (at % 64)
+
+let main () =
+  let book = Book { queues: [[1, 2], [3]] }
+  let (mut sum, mut last): (u32, u32) = (0, 0)
+  book.each fun x ->
+    sum += x
+  if sum > 0 then book.each (fun x ->
+    last = x)
+  let i: usize = 1
+  let three = (same book).queues[i][0]
+  print \"#{sum} #{last} #{three} #{size \"3\":?} #{size \"x\":?}\"
+";
+    let path = file("order_book", text);
+    let (_, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), expected, "{err}");
+    let (_, out, err) = nozomi(&["run", path.to_str().unwrap()]);
+    assert_eq!(out, "3 2 3 Ok 8 Err \"no number\"\n", "{err}");
+}

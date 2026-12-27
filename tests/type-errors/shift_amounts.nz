@@ -1,0 +1,9 @@
+let bit (at: u32) : u64 = 1 << (at % 64)
+let next (at: u32) : u64 = 1 << at + 1
+let without (bits: u64) (at: u8) : u64 = bits ^ (1 << at)
+let half (bits: u64) (at: &Vector<u32>) : u64 = bits >> at[0]
+let large (bits: u32) (at: u64) : u32 = bits << at
+let same (at: u32) : u32 = 1 << at
+
+let main () =
+  print "#{bit 3} #{next 3} #{without 9 3} #{half 8 [1]} #{large 1 2} #{same 3}"

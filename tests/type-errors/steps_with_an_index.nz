@@ -1,0 +1,19 @@
+struct Half
+  queues: Vector<Vector<u32>>
+
+let half (h: &Half) : &Half = &h
+
+let each (xs: &Vector<u32>) (f: &mut (u32 -> ())) =
+  for x in xs
+    f x
+
+let main () =
+  let h = Half { queues: [[1, 2], [3]] }
+  let i: usize = 1
+  let n = half h |> .queues[0][i] + 1
+  let len = h |> .queues[0].len
+  let first = half h |> half |> .queues[i - 1][0]
+  let mut sum: u32 = 0
+  let mut add = fun (x: u32) -> sum += x
+  each &h.queues[0] (fun x -> sum += x)
+  print "#{n} #{len} #{first} #{sum}"

@@ -99,36 +99,9 @@ impl<'a> Checker<'a> {
             | Stmt::Use { .. }
             | Stmt::Val(_) => {}
             Stmt::Assign { target, op, value, span } => {
-                self.note_change(target);
-                let tt = self.place(target);
-                self.check_race(target, &target.span);
-                let vt = self.infer(value);
-                let tt = self.assigned(tt, *op, &vt, span);
-
-                if let Some(op) = op.filter(|_| self.is_rust(&tt)) {
-                    let given = [tt.clone(), vt.clone()];
-                    let changes = operator_key(&format!("Rust.{}=.0", op.text())).unwrap_or("");
-
-                    if self.rust_impls(changes, &given, span).is_empty() {
-                        let t = self.rust_operator(op.text(), &given, span);
-                        self.expect(&tt, &t, span);
-                    } else {
-                        self.rust_operator(changes, &given, span);
-                    }
-
-                    return;
-                }
-
-                if op.is_some_and(|op| self.lanes_operator(op, &tt, &vt, span).is_some()) {
-                    return;
-                }
-
-                if let Some(op) = op.filter(|op| !self.adds_durations(*op, &tt, &vt)) {
-                    self.require_kind(&tt, Kind::Num, span, &format!("`{}=`", op.text()));
-                    self.int_ops.push((span.clone(), tt.clone()));
-                }
-
-                self.expect(&tt, &vt, &value.span);
+                let errors = self.errors.len();
+                self.assign(target, *op, value, span);
+                self.change_in_closure(errors, target, value);
             }
             Stmt::For { par, pat, iter, body, .. } => {
                 let ct = self.infer(iter);
@@ -283,6 +256,67 @@ impl<'a> Checker<'a> {
     /// Is there a method with this name that changes its value?
     pub(super) fn can_change(&self, name: &str) -> bool {
         self.changing.contains(name) || ["Vector", "Map", "String"].iter().any(|of| changes_builtin(of, name))
+    }
+
+    /// `x = 1` or `x += 1`
+    fn assign(&mut self, target: &'a Expr, op: Option<BinOp>, value: &'a Expr, span: &Span) {
+        self.note_change(target);
+        let tt = self.place(target);
+        self.check_race(target, &target.span);
+        let vt = self.infer(value);
+        let tt = self.assigned(tt, op, &vt, span);
+
+        if let Some(op) = op.filter(|_| self.is_rust(&tt)) {
+            let given = [tt.clone(), vt.clone()];
+            let changes = operator_key(&format!("Rust.{}=.0", op.text())).unwrap_or("");
+
+            if self.rust_impls(changes, &given, span).is_empty() {
+                let t = self.rust_operator(op.text(), &given, span);
+                self.expect(&tt, &t, span);
+            } else {
+                self.rust_operator(changes, &given, span);
+            }
+
+            return;
+        }
+
+        if op.is_some_and(|op| self.lanes_operator(op, &tt, &vt, span).is_some()) {
+            return;
+        }
+
+        if let Some(op) = op.filter(|op| !self.adds_durations(*op, &tt, &vt)) {
+            self.require_kind(&tt, Kind::Num, span, &format!("`{}=`", op.text()));
+            self.int_ops.push((span.clone(), tt.clone()));
+        }
+
+        self.expect(&tt, &vt, &value.span);
+    }
+
+    /// What is in `code` would have got its types from a line with an error.
+    pub(super) fn forget_types(&mut self, code: &Span) {
+        let is_open = |v: &&mut VarInfo| v.link.is_none() && code.contains(&v.born_at.start);
+        self.vars.iter_mut().filter(is_open).for_each(|v| v.link = Some(Ty::Error));
+    }
+
+    /// `f fun x -> sum += x` is read as a change of `f fun x -> sum`. That is right only for
+    /// an `f` that gives a `&mut`.
+    fn change_in_closure(&mut self, errors: usize, target: &Expr, value: &Expr) {
+        let Some(closure) = target.open_closure() else { return };
+        let ExprKind::Closure { params, body, .. } = &closure.kind else { return };
+        let uses_param = |e: &CheckError| {
+            let is_param =
+                |p: &Pat| matches!(&p.kind, PatKind::Bind { name, .. } if e.message.starts_with(&format!("`{name}` ")));
+            e.code == "unknown-name" && e.span.start >= value.span.start && params.iter().any(is_param)
+        };
+
+        if self.errors[errors..].iter().any(|e| e.span == closure.span || params.is_empty() || uses_param(e)) {
+            self.errors.truncate(errors);
+            let change = body.span.start..value.span.end;
+            self.forget_types(&change);
+            let e = self.error("type-mismatch", &change, "a change can't be the value of something");
+            e.help = Some(CHANGE_IN_CLOSURE.into());
+            e.fix = Fix::own_line(change);
+        }
     }
 
     /// The type of an assignment target. `m[k]` is a place on a Map or a

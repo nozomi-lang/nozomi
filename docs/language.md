@@ -642,8 +642,8 @@ a borrow says so with `: &T`, and `let mut found = []` needs its type written wh
 
 - `try x` gives what is in an `Ok` or `Some`, or returns the `Err` or `None`.
 - `try x else .Empty` returns this variant instead, and `try x else "no words"` an `Error`
-  with the text. An Option needs one of them in a function that gives a Result. If the
-  errors are a `String`, write `let Some x = words.first else fail "no words"`.
+  with the text, or the text if the errors of the function are a `String`. An Option needs
+  one of them in a function that gives a Result.
 - `fail error` returns `Err error`.
 - A `main` without a `val` line, and a script, can `try` errors of different types.
 - `.unwrap` and `.expect "why"` stop the program.

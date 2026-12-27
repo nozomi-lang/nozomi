@@ -1,0 +1,5 @@
+error[syntax]: a step after `|>` can't have an index
+error[syntax]: a step after `|>` can't have an index
+error[syntax]: a step after `|>` can't have an index
+error[syntax]: a change can't be the value of something
+error[syntax]: a change can't be the value of something

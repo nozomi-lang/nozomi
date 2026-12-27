@@ -1,0 +1,5 @@
+error[type-mismatch]: expected `u64`, found `u32`
+error[type-mismatch]: expected `u64`, found `u32`
+error[type-mismatch]: expected `u64`, found `u8`
+error[type-mismatch]: expected `u64`, found `u32`
+error[type-mismatch]: expected `u32`, found `u64`

@@ -626,7 +626,7 @@ impl<'a> Lowerer<'a> {
                 }
 
                 let m = ex(Kind::Format(parts), Ty::Str, span);
-                let e = ex(Kind::Std("error.new", vec![m]), Ty::Error, span);
+                let e = if target == Ty::Str { m } else { ex(Kind::Std("error.new", vec![m]), Ty::Error, span) };
                 ex(Kind::Variant("Err".into(), vec![e]), ret.clone(), span)
             }
             (Some(TryLabel::Variant { name, payload }), e) => {

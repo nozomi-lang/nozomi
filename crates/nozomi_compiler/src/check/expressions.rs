@@ -730,7 +730,12 @@ impl<'a> Checker<'a> {
             (Some(TryLabel::Context(c)), _) => {
                 self.infer(c);
                 let ok = self.fresh(Kind::Any, span);
-                let r = Ty::Con("Result".into(), vec![ok, con("Error")]);
+                let is_text = |t: &Ty| matches!(self.resolve(t), Ty::Con(name, _) if name == "String");
+                let failure = match self.resolve(&ret) {
+                    Ty::Con(name, args) if name == "Result" && is_text(&args[1]) => "String",
+                    _ => "Error",
+                };
+                let r = Ty::Con("Result".into(), vec![ok, con(failure)]);
                 self.expect(&ret, &r, span);
             }
             (Some(TryLabel::Variant { name, payload }), failure) => {
@@ -798,9 +803,15 @@ impl<'a> Checker<'a> {
                     let mut binds = Vec::new();
                     self.pat(&params[0], &lt, &mut binds);
                     self.bind_all(binds, &step.span);
+                    let errors = self.errors.len();
                     let r = self.infer(body);
                     self.scopes.pop();
                     self.expr_types.insert(step, fn_ty(vec![lt], r.clone()));
+
+                    if self.try_before_step(errors, a, body, span) {
+                        return Ty::Error;
+                    }
+
                     r
                 }
                 _ => {
@@ -882,7 +893,12 @@ impl<'a> Checker<'a> {
                 }
             }
             WrapAdd | WrapSub | WrapMul | Shl | Xor => {
-                self.expect(&lt, &rt, &b.span);
+                if op == Shl {
+                    self.same_sides(a, b, &lt, &rt, span);
+                } else {
+                    self.expect(&lt, &rt, &b.span);
+                }
+
                 self.int_ops.push((span.clone(), lt.clone()));
 
                 if op == Xor && matches!(self.resolve(&lt), Ty::Con(ref n, _) if n == "bool") {
@@ -908,7 +924,7 @@ impl<'a> Checker<'a> {
                     return fn_ty(vec![x], r);
                 }
 
-                self.expect(&lt, &rt, &b.span);
+                self.same_sides(a, b, &lt, &rt, span);
                 let fits = self.require_kind(&lt, Kind::Int, span, "`>>`");
                 self.int_ops.push((span.clone(), lt.clone()));
 
@@ -948,6 +964,67 @@ impl<'a> Checker<'a> {
             }
             Pipe => unreachable!(),
         }
+    }
+
+    /// `1 << at` gets its type from `at`, so a mistake shows later, at the whole shift.
+    fn same_sides(&mut self, value: &Expr, amount: &Expr, lt: &Ty, rt: &Ty, span: &Span) {
+        if matches!(value.kind, ExprKind::Int(_)) && matches!(self.resolve(lt), Ty::Var(_)) {
+            self.shifts.insert((span.start, span.end), amount.span.clone());
+        } else {
+            self.shifts.insert((amount.span.start, amount.span.end), amount.span.clone());
+        }
+
+        self.expect(lt, rt, &amount.span);
+    }
+
+    /// `try x |> .map_err f` is `(try x) |> .map_err f`. Says so if only the Result has
+    /// that method.
+    fn try_before_step(&mut self, errors: usize, value: &Expr, step: &Expr, span: &Span) -> bool {
+        let ExprKind::Try { expr, label: None } = &value.kind else { return false };
+        let mut head = step;
+
+        let name = loop {
+            match &head.kind {
+                ExprKind::Call(f, _) => head = f,
+                ExprKind::Field(of, name) if matches!(of.kind, ExprKind::Name(_)) => break name,
+                ExprKind::Field(of, _) => head = of,
+                _ => return false,
+            }
+        };
+
+        let missing = format!("has no field or method `{name}`");
+        let from = self.expr_types.get(&(&raw const **expr)).map(|t| self.resolve(t));
+        let Some(Ty::Con(from, args)) = from else { return false };
+        // `try text.parse` gives a number whose type isn't known yet.
+        let adds_it = INTS.iter().chain(FLOATS).any(|t| self.has_method(t, name));
+        let is_number = |t: Ty| matches!(t, Ty::Var(v) if self.vars[v as usize].kind != Kind::Any && !adds_it);
+        let is_missing = args.first().is_some_and(|t| is_number(self.resolve(t)))
+            || self.errors[errors..].iter().any(|e| e.message.ends_with(&missing));
+        let gives = members::builtin_method(&from, name).and_then(|sig| sig.rsplit(" -> ").next());
+
+        if !is_missing || !gives.is_some_and(|t| t.starts_with("Result") || t.ends_with('?')) {
+            return false;
+        }
+
+        self.errors.truncate(errors);
+        self.deferred.retain(|d| match d {
+            Deferred::Convert { span, .. } => *span != value.span,
+            Deferred::Member { span, .. } => !(step.span.start..step.span.end).contains(&span.start),
+            _ => true,
+        });
+        self.forget_types(span);
+        let e = self.error("type-mismatch", span, format!("`try` comes first here, so `.{name}` gets no {from}"));
+        e.help = Some(format!("put the parentheses around all of it: `try (… |> .{name} …)`"));
+
+        // `(try x) |> …` has its own.
+        if value.span.end == expr.span.end {
+            let mut fix = Fix::insert(Applies::Machine, expr.span.start, "(");
+            let close = Fix::insert(Applies::Machine, span.end, ")");
+            fix.iter_mut().for_each(|f| f.edits.extend(close.iter().flat_map(|c| c.edits.clone())));
+            e.fix = fix;
+        }
+
+        true
     }
 
     /// Is this `print`, `eprint`, `log` or `String.from`?

@@ -176,6 +176,13 @@ impl<'a> Checker<'a> {
 
         if let Err((e, f)) = self.unify(expected, found, span) {
             let (es, fs) = (self.show(&e), self.show(&f));
+
+            if let Some(amount) = self.shifts.get(&(span.start, span.end)).cloned() {
+                if is_int(&e) && is_int(&f) {
+                    return self.wrong_amount(&es, &fs, &amount);
+                }
+            }
+
             let (inside_e, inside_f) = (self.wraps(&e), self.wraps(&f));
             let has_items = self.has_items(&f);
             let wrapper = self.wrapper(&e, &f);
@@ -218,6 +225,22 @@ impl<'a> Checker<'a> {
                     err.notes.push((o, format!("this makes it a `{es}`")));
                 }
             }
+        }
+    }
+
+    /// The amount of a shift has the type of its value.
+    fn wrong_amount(&mut self, expected: &str, found: &str, amount: &Span) {
+        let e = self.error("type-mismatch", amount, format!("expected `{expected}`, found `{found}`"));
+        e.label = Some(format!("this is a `{found}`"));
+        let rule = "both sides of a shift have the same type";
+
+        if always_fits(found, expected) {
+            e.help = Some(format!("{rule}: write `{expected}.from` before the amount"));
+            e.fix = Fix::replace(Applies::Machine, amount.clone(), format!("{expected}.from "));
+        } else {
+            e.help = Some(format!(
+                "{rule}: `{expected}.truncate_from …` cuts off a larger number, and `{expected}.try_from …` gives a Result"
+            ));
         }
     }
 

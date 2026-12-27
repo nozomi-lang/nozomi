@@ -44,7 +44,7 @@ pub use members::{builtin_members, builtin_signature};
 use module::*;
 pub use names::{names_after, names_in, names_in_fn};
 pub(crate) use names::{refs_expr, refs_fn, refs_stmt};
-use nozomi_syntax::parser::{is_made_up, parse_type, EVENT, SELECT};
+use nozomi_syntax::parser::{is_made_up, parse_type, CHANGE_IN_CLOSURE, EVENT, SELECT};
 use open_types::{is_shorthand, Place};
 pub(crate) use par_for::RACE_HELP;
 use par_for::*;
@@ -504,6 +504,8 @@ pub struct Checker<'a> {
     /// The constant that is being checked.
     in_constant: Option<&'a str>,
     deferred: Vec<Deferred>,
+    /// From where a shift with the wrong type shows, to its amount.
+    shifts: HashMap<(usize, usize), Span>,
     matches: Vec<MatchRecord<'a>>,
     only_patterns: Vec<OnlyPattern<'a>>,
     holes: Vec<(Span, Ty)>,
@@ -808,6 +810,7 @@ impl<'a> Checker<'a> {
             checked: HashSet::new(),
             in_constant: None,
             deferred: Vec::new(),
+            shifts: HashMap::new(),
             matches: Vec::new(),
             only_patterns: Vec::new(),
             holes: Vec::new(),

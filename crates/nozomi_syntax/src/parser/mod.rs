@@ -28,6 +28,7 @@ pub use expressions::{as_operator, is_made_up};
 pub(crate) use literals::suffix_start;
 pub use literals::{hole_end, spec_help, split_spec};
 pub use select::{EVENT, SELECT};
+pub use statements::{own_line, CHANGE_IN_CLOSURE};
 pub use tokens::debug_tokens;
 
 pub fn parse_file(source: &str) -> (File, Vec<ParseError>) {

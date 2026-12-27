@@ -1,0 +1,27 @@
+/// `try … else "text"` in a function whose errors are a `String` gives this text, as
+/// `fail "text"` does. In one that gives an `Error` it is the text of that.
+let half (n: u32) : u32? =
+  if n % 2 == 0 then Some (n / 2) else None
+
+let quarter (n: u32) : Result<u32, String> =
+  fail "nothing to halve" if n == 0
+  let first = try half n else "#{n} is odd"
+  let second = first |> try half else "half of #{n} is odd"
+  Ok second
+
+/// A cause comes after the text.
+let sum (text: &String) : Result<u32, String> =
+  let mut sum: u32 = 0
+  for word in text.words
+    sum += try word.parse else "word #{word.len}"
+  Ok sum
+
+let with_error (text: &String) : Result<u32, Error> =
+  let n: u32 = try text.parse else "a number"
+  let halved = try half n else "odd"
+  Ok halved
+
+let main () =
+  print "#{quarter 8:?} #{quarter 0:?} #{quarter 3:?} #{quarter 6:?}"
+  print "#{sum "1 2 3":?} #{sum "1 two 3":?}"
+  print "#{with_error "4":?} #{with_error "x":?} #{with_error "3":?}"

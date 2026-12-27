@@ -1,0 +1,23 @@
+enum Bad deriving Debug
+  | Number String
+
+let half (n: u32) : Result<u32, String> =
+  fail "#{n} is odd" if n % 2 == 1
+  Ok (n / 2)
+
+let quarter (n: u32) : Result<u32, Bad> =
+  let first = try half n |> .map_err Bad.Number
+  let second = (try half first) |> .map_err Bad.Number
+  Ok second
+
+let first (words: &Vector<String>) : usize? =
+  let size = try words.first |> .map fun word -> word.len
+  Some size
+
+/// The number has no such method, and neither has the Result.
+let wrong (n: u32) : Result<u32, String> =
+  let a = try half n |> .halve
+  Ok a
+
+let main () =
+  print "#{quarter 4:?} #{first ["a"]:?} #{wrong 4:?}"

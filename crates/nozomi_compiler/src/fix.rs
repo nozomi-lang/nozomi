@@ -2,6 +2,7 @@
 
 use crate::ast::Span;
 use nozomi_syntax::lexer::{Keyword, Punct, TokenKind};
+use nozomi_syntax::parser::own_line;
 
 /// Who has to look at an edit before it is made.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -45,8 +46,19 @@ pub fn write_fixes(errors: &mut [crate::check::CheckError], sources: &crate::lin
         }
     }
 
+    for error in errors.iter_mut() {
+        // A change that has several lines would need more than a new line before it.
+        let is_long = |e: &Edit| e.new == "\n" && text[e.span.clone()].contains('\n');
+        error.fix.take_if(|f| f.edits.iter().any(is_long));
+    }
+
     for edit in errors.iter_mut().filter_map(|e| e.fix.as_mut()).flat_map(|f| &mut f.edits) {
-        if let Some(from) = edit.from.take() {
+        if edit.new == "\n" {
+            (edit.span, edit.new) = own_line(text, edit.span.start);
+        } else if edit.new.ends_with(".from ") {
+            let of = &text[edit.span.clone()];
+            edit.new += &if is_argument(of) { of.to_string() } else { format!("({of})") };
+        } else if let Some(from) = edit.from.take() {
             edit.new = text[argument(&from)].to_string();
             edit.span = argument(&edit.span);
         }
@@ -134,6 +146,16 @@ fn has_parentheses(text: &str) -> bool {
     text.starts_with('(') && text.find(closes) == Some(text.len() - 1)
 }
 
+/// `x`, `x.y`, `x[i + 1]` or `(a b)`
+fn is_argument(text: &str) -> bool {
+    let mut depth = 0;
+    has_parentheses(text)
+        || text.chars().all(|c| {
+            depth += matches!(c, '(' | '[') as i32 - matches!(c, ')' | ']') as i32;
+            depth > 0 || c.is_alphanumeric() || matches!(c, '_' | '.' | ']')
+        })
+}
+
 /// Would `a |> .clone`, written here, take more than `a`, or less?
 fn is_inside(before: &str, after: &str) -> bool {
     let line = before.rsplit('\n').next().unwrap_or_default().trim_end();
@@ -205,6 +227,11 @@ impl Fix {
         last.new.push(')');
         self.edits.splice(..0, Fix::insert(Applies::Machine, start, "(fun text -> text")?.edits);
         Some(self)
+    }
+
+    /// Moves a change to a line of its own: `write_fixes` knows the text around it.
+    pub fn own_line(change: Span) -> Option<Fix> {
+        Fix::replace(Applies::Machine, change, "\n")
     }
 
     pub fn insert(applies: Applies, at: usize, new: impl Into<String>) -> Option<Fix> {

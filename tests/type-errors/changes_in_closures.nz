@@ -1,0 +1,26 @@
+struct Book
+  sizes: Vector<u32>
+
+impl Book
+  let handle &self (more: u32) (f: &mut (u32 -> ())) =
+    for size in self.sizes
+      f (size + more)
+
+let twice (f: &mut (() -> ())) =
+  f ()
+  f ()
+
+/// Here it is a change of what the call gives.
+let same (x: &mut u32) (f: u32 -> u32) : &mut u32 = &mut x
+
+let main () =
+  let book = Book { sizes: [1, 2] }
+  let mut sum: u32 = 0
+  let mut last: Vector<u32> = [0]
+  book.handle 1 fun size -> sum += size
+  book.handle 1 fun size -> last[0] = size
+  if sum > 1 then book.handle 1 fun size -> sum += size
+  twice fun () -> sum += 1
+  same &mut sum fun x -> x += 4
+  same &mut sum fun x -> x += missing
+  print sum

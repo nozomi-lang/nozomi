@@ -1,0 +1,4 @@
+error[type-mismatch]: `try` comes first here, so `.map_err` gets no Result
+error[type-mismatch]: `try` comes first here, so `.map_err` gets no Result
+error[type-mismatch]: `try` comes first here, so `.map` gets no Option
+error[type-mismatch]: a `u32` has no field or method `halve`

@@ -1,0 +1,3 @@
+Ok 2 Err "nothing to halve" Err "3 is odd" Err "half of 6 is odd"
+Ok 6 Err "word 3: `two` is not a number"
+Ok 2 Err "a number: `x` is not a number" Err "odd"

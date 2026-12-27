@@ -418,6 +418,22 @@ pub struct Expr {
     pub span: Span,
 }
 
+impl Expr {
+    /// The closure without parentheses that takes what is written after this: `f x fun y -> y`.
+    pub fn open_closure(&self) -> Option<&Expr> {
+        let last = match &self.kind {
+            ExprKind::Closure { body, .. } if body.span.end == self.span.end => {
+                return body.open_closure().or(Some(self)).filter(|_| !matches!(body.kind, ExprKind::Block(_)));
+            }
+            ExprKind::Call(_, args) => &args.last()?.value,
+            ExprKind::Binary(_, _, right) => right,
+            ExprKind::Try { expr, label: None } | ExprKind::Await(expr) => expr,
+            _ => return None,
+        };
+        last.open_closure().filter(|_| last.span.end == self.span.end)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BinOp {
     Add,

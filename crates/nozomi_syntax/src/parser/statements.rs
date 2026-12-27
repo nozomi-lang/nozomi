@@ -102,9 +102,19 @@ impl Parser<'_> {
                 }
 
                 if self.assign_op().is_some() {
-                    let help = "put it on a line of its own, below the `=` or `->`";
-                    self.mistake(self.peek().span.clone(), "a change can't be the value of something", help, vec![]);
+                    let op = self.peek().span.clone();
                     self.rest_of_line();
+                    let end = self.peek().span.start;
+
+                    match &stmt {
+                        Stmt::Let { value, .. } if let Some(closure) = value.open_closure() => {
+                            self.change_as_value(op, closure, end);
+                        }
+                        _ => {
+                            let help = "put it on a line of its own, below the `=` or `->`";
+                            self.mistake(op, "a change can't be the value of something", help, vec![]);
+                        }
+                    }
                 }
 
                 out.push(stmt);
@@ -120,6 +130,14 @@ impl Parser<'_> {
         if self.pos == before {
             self.bump();
         }
+    }
+
+    /// `fun x -> sum += x`, up to `end`
+    pub(super) fn change_as_value(&mut self, op: Span, closure: &Expr, end: usize) {
+        let ExprKind::Closure { body, .. } = &closure.kind else { return };
+        let is_one_line = !self.src[body.span.start..end].trim_end().contains('\n');
+        let edits = if is_one_line { vec![own_line(self.src, body.span.start)] } else { vec![] };
+        self.mistake(op, "a change can't be the value of something", CHANGE_IN_CLOSURE, edits);
     }
 
     /// `x = 5 if late`
@@ -560,6 +578,16 @@ impl Parser<'_> {
             other => Expr { kind: ExprKind::Block(vec![other]), span: self.span_from(start) },
         })
     }
+}
+
+pub const CHANGE_IN_CLOSURE: &str = "put it on a line of its own, below the `->`";
+
+/// Moves what starts at `at` to a line of its own, a step further in than its line now.
+pub fn own_line(text: &str, at: usize) -> (Span, String) {
+    let before = text[..at].trim_end();
+    let line = &before[before.rfind('\n').map_or(0, |i| i + 1)..];
+    let indent = line.len() - line.trim_start().len();
+    (before.len()..at, format!("\n{:indent$}  ", ""))
 }
 
 /// A `next` that is all of a body stays a statement, so that the checker can

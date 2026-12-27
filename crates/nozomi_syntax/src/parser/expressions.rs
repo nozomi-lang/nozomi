@@ -113,7 +113,13 @@ impl Parser<'_> {
 
             let rhs = self.node(NodeKind::BinOp, |p| {
                 p.bump();
-                p.binary(prec + 1)
+                let rhs = p.binary(prec + 1)?;
+
+                if op == BinOp::Pipe && p.at_p(Punct::LBracket) && p.peek().touches {
+                    p.index_after_step(&lhs, &rhs)?;
+                }
+
+                Ok(rhs)
             })?;
             // `>>` between functions is composition; the run time
             // decides, since both read the same.
@@ -121,6 +127,18 @@ impl Parser<'_> {
         }
 
         Ok(lhs)
+    }
+
+    /// `half side |> .queues[i]`
+    fn index_after_step(&mut self, value: &Expr, step: &Expr) -> PResult<()> {
+        let index = self.peek().span.start;
+        let whole = self.chain_suffixes(step.clone(), step.span.start)?.span;
+        let is_field = self.src[whole.clone()].starts_with('.');
+        let new = format!("{}{}", self.as_argument(&value.span), &self.src[whole.clone()]);
+        let help = if is_field { format!("write `{new}`") } else { "give the value before it a name".to_string() };
+        let edits = if is_field { vec![(value.span.start..whole.end, new)] } else { Vec::new() };
+        self.mistake(index..whole.end, "a step after `|>` can't have an index", &help, edits);
+        Ok(())
     }
 
     /// `n as u64`
@@ -1219,6 +1237,12 @@ impl Parser<'_> {
             })
         };
         let first = item(self)?;
+
+        if let Some(closure) = first.open_closure().filter(|_| self.assign_op().is_some()) {
+            let op = self.peek().span.clone();
+            let end = self.assignment()?.span.end;
+            self.change_as_value(op, closure, end);
+        }
 
         let mut e = if self.at_p(Punct::Comma) {
             let mut items = vec![first];
