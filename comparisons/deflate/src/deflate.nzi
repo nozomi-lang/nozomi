@@ -1,0 +1,10 @@
+/// How hard to look for matches.
+enum Level deriving Clone, Eq, Debug
+  | Fast
+  | Normal
+
+/// Compresses all of `input`, and puts it after `before`.
+val deflate : &Vector<u8> -> &Level -> Vector<u8> -> Vector<u8>
+
+/// The codes for symbols with these lengths, each with its length in the lowest 8 bits.
+package val codes : &Vector<u8> -> Vector<u32>

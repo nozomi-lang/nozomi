@@ -97,7 +97,8 @@ fn tools_print_what_the_system_ones_do() {
     std::thread::scope(|s| names.iter().for_each(|name| drop(s.spawn(|| works(name)))));
 }
 
-/// Interpreted, built, with one thread, with lanes and in Rust: always the same bytes.
+/// Interpreted, built, with one thread, with lanes and in Rust: always the same bytes. As a PNG it
+/// still has the same pixels.
 #[test]
 fn the_ray_tracer_draws_the_same_picture() {
     let nozomi = env!("CARGO_BIN_EXE_nozomi");
@@ -135,7 +136,37 @@ fn the_ray_tracer_draws_the_same_picture() {
     ] {
         assert!(print(program, &[&size[..], &options].concat()) == picture, "{program} {options:?}");
     }
+
+    // Interpreted and built, `to_png` makes a PNG of it, and a program with the same package reads that.
+    let to_png = "comparisons/deflate/to_png/to_png.nz";
+    assert_eq!(run(nozomi, &["lint", to_png]), (true, String::new()));
+    assert_eq!(run(nozomi, &["check", "--canonical", to_png]), (true, String::new()));
+    let (ppm, png, program, reader) = (made("train.ppm"), made("train.png"), made("to_png"), work.join("reader"));
+    std::fs::write(&ppm, &picture).unwrap();
+    print(nozomi, &["build", to_png, "-o", &program]);
+
+    let deflate = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../comparisons/deflate");
+    std::fs::create_dir_all(reader.join("src")).unwrap();
+    let package = format!("[package]\nname = \"reader\"\n\n[dependencies]\ndeflate = {{ path = {deflate:?} }}\n");
+    std::fs::write(reader.join("package.toml"), package).unwrap();
+    std::fs::write(reader.join("src/main.nz"), READER).unwrap();
+
+    for (program, args) in [(&*program, &[][..]), (nozomi, &["run", to_png])] {
+        print(program, &[args, &[&ppm, &png]].concat());
+        let written = std::fs::read(&png).unwrap();
+        assert!(written.starts_with(b"\x89PNG") && written.len() < picture.len());
+        assert!(print(nozomi, &["run", reader.join("src/main.nz").to_str().unwrap(), &png]) == picture);
+    }
 }
+
+/// Prints a PNG as a PPM.
+const READER: &str = r#"use Deflate.Png
+
+let main (path: String) =
+  let { width, height, pixels, .. } = try Png.read (try Fs.read_bytes path)
+  Io.write_bytes "P6\n#{width} #{height}\n255\n".bytes
+  Io.write_bytes pixels
+"#;
 
 /// Gives `program` a text, and returns what it prints.
 fn printed(program: &str, text: &str) -> String {

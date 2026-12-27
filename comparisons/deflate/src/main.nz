@@ -9,6 +9,7 @@ mod Header
 mod Inflate
 mod Lengths
 mod Matches
+mod Png
 mod Problem
 mod Tests
 mod Writer

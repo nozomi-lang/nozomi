@@ -1,0 +1,16 @@
+use Crate.Deflate.Level
+use Crate.Problem.Problem
+
+/// What is around the DEFLATE.
+enum Format
+  | Gzip
+  | Zlib
+
+val compress : &Vector<u8> -> Format -> &Level -> Vector<u8>
+
+/// Finds out which format it is. DEFLATE by itself has no mark, so it has to be asked for. `limit` is the
+/// most bytes that the result may have.
+val decompress : &Vector<u8> -> ~limit:usize = usize.MAX -> Result<Vector<u8>, Problem>
+
+/// Decompresses only zlib.
+val zlib : &Vector<u8> -> ~limit:usize = usize.MAX -> Result<Vector<u8>, Problem>

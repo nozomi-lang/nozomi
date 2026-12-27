@@ -1,0 +1,36 @@
+//! Turns a picture from PPM, which many small programs write, into a PNG. The PPM has to have 8 bits
+//! for each number, as those of the ray tracer do.
+
+use Deflate.Level
+use Deflate.Png.{Color, Picture, write}
+
+let main
+  /// A picture that starts with `P6`.
+  (path: String)
+  /// Where the PNG goes.
+  (out: String) =
+    let picture = try read_ppm (try Fs.read_bytes path)
+    try Fs.write_bytes out (write picture Level.Normal)
+
+/// A PPM starts with four words: `P6`, the width, the height, and the highest number. After one more
+/// space or new line come the pixels.
+let read_ppm (input: &Vector<u8>) : Result<Picture, String> =
+  let mut words = []
+  let mut at = 0
+
+  while words.len < 4
+    let Some len = input[at..].position (fun byte -> byte <= 32) else fail "this isn't a whole PPM"
+    let Some word = String.from_utf8 input[at..at + len].clone else fail "this isn't a PPM"
+    if len > 0 then words.push word
+    at += len + 1
+
+  fail "this isn't a PPM with 8 bits for each number" if words[0] != "P6" || words[3] != "255"
+  let (Ok width, Ok height) = (words[1].parse<usize>, words[2].parse<usize>) else fail "the size isn't a number"
+  let pixels = input[at..].clone
+  fail "a side is 0" if width == 0 || height == 0
+
+  // In this order, no size is too large to calculate with.
+  if pixels.len / 3 / width != height || pixels.len % (3 * width) != 0 then
+    fail "there aren't as many pixels as #{width} x #{height}"
+
+  Ok Picture { width, height, color: Color.Rgb, pixels }

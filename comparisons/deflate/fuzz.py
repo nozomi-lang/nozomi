@@ -6,7 +6,8 @@
 
 First it damages compressed files. Both have to refuse the same ones, and make the same of the
 others. Then our program compresses files, and `zlib`, `gzip` and our program have to read them.
-The files are the same each time. What it makes is in `target/comparisons/deflate`.
+Last come pictures, for
+which there is a slow reader and writer here. The files are the same each time. What it makes is in `target/comparisons/deflate`.
 """
 
 import collections, pathlib, random, struct, subprocess, sys, time, zlib
@@ -173,6 +174,160 @@ def compressed(program, how_many):
     print(f"{len(cases)} files compressed in {took:.1f} s, and zlib, gzip and our program read all of them")
 
 
+MARK = b"\x89PNG\r\n\x1a\n"
+# How many numbers a pixel has in a file, for each of its colour types.
+NUMBERS = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
+
+
+def part(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
+def guess(filter, left, above, corner):
+    if filter == 4:
+        by_distance = lambda one: abs(left + above - corner - one)
+        # `min` takes the first of those that are as near.
+        return min((left, above, corner), key=by_distance)
+    return (0, left, above, (left + above) // 2)[filter]
+
+
+def filtered(line, above, filter, bytes_each, sign):
+    """Applies a filter to a row with sign -1, and takes it back with 1."""
+    out = bytearray()
+    known = out if sign == 1 else line
+    for i, byte in enumerate(line):
+        left, corner = (known[i - bytes_each], above[i - bytes_each]) if i >= bytes_each else (0, 0)
+        out.append((byte + sign * guess(filter, left, above[i], corner)) % 256)
+    return bytes(out)
+
+
+def draw(chance):
+    """A PNG with random filters, and what has to come out: the size, bytes for a pixel, and pixels."""
+    kind = chance.choice(list(NUMBERS))
+    each = NUMBERS[kind]
+    width, height = chance.choice([1, 2, 3, chance.randint(4, 40)]), chance.randint(1, 12)
+    palette = chance.randbytes(3 * chance.randint(1, 256))
+    # Close to each other, as in a picture, or from anywhere.
+    most = chance.choice([3, 40, 256])
+    pixels = bytes(chance.randrange(len(palette) // 3 if kind == 3 else most) for _ in range(width * height * each))
+    rows, above = b"", bytes(width * each)
+    for at in range(0, len(pixels), width * each):
+        line, filter = pixels[at : at + width * each], chance.randrange(5)
+        rows += bytes([filter]) + filtered(line, above, filter, each, -1)
+        above = line
+
+    one_by_one = [pixels[at : at + each] for at in range(0, len(pixels), each)]
+    parts = [part(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, kind, 0, 0, 0))]
+    clear = b""
+
+    if kind == 3:
+        parts.append(part(b"PLTE", palette))
+        clear = chance.choice([b"", chance.randbytes(chance.randint(1, len(palette) // 3))])
+        alpha = [clear[i : i + 1] or b"\xff" for i in range(256)]
+        one_by_one = [palette[3 * i : 3 * i + 3] + (alpha[i] if clear else b"") for (i,) in one_by_one]
+        each = 4 if clear else 3
+    elif kind in (0, 2) and chance.random() < 0.5:
+        color = chance.choice(one_by_one)
+        clear = b"".join(bytes([0, number]) for number in color)
+        one_by_one = [one + (b"\0" if one == color else b"\xff") for one in one_by_one]
+        each += 1
+
+    if clear:
+        parts.append(part(b"tRNS", clear))
+    if chance.random() < 0.3:
+        parts.append(part(b"tEXt", b"Title\0a picture"))
+
+    packed = zlib.compress(rows, chance.randrange(10))
+    cut = chance.randrange(len(packed) + 1)
+    parts += [part(b"IDAT", one) for one in chance.choice([[packed], [packed[:cut], packed[cut:]]])]
+    pixels = b"".join(one_by_one)
+    return MARK + b"".join(parts + [part(b"IEND", b"")]), f"{width} {height} {each} {zlib.crc32(pixels)}"
+
+
+def undraw(data):
+    """Reads a PNG that our program wrote: the size, bytes for a pixel, and pixels."""
+    assert data[:8] == MARK
+    at, parts = 8, []
+    while at < len(data):
+        (size,) = struct.unpack_from(">I", data, at)
+        parts.append((data[at + 4 : at + 8], data[at + 8 : at + 8 + size]))
+        assert data[at : at + 12 + size] == part(*parts[-1])
+        at += 12 + size
+    assert [kind for kind, _ in parts] == [b"IHDR", b"IDAT", b"IEND"]
+    width, height, bits, kind, *rest = struct.unpack(">IIBBBBB", parts[0][1])
+    assert (bits, rest) == (8, [0, 0, 0])
+    rows, row = zlib.decompress(parts[1][1]), width * NUMBERS[kind]
+    assert len(rows) == (row + 1) * height
+    pixels, above = b"", bytes(row)
+    for at in range(0, len(rows), row + 1):
+        above = filtered(rows[at + 1 : at + 1 + row], above, rows[at], NUMBERS[kind], 1)
+        pixels += above
+    return width, height, NUMBERS[kind], pixels
+
+
+def damage(data, chance):
+    """Changes a PNG anywhere, or a single part of it, which then has the right checksum."""
+    if chance.random() < 0.3:
+        return change(data, chance)
+    at, parts = 8, []
+    while at < len(data):
+        (size,) = struct.unpack_from(">I", data, at)
+        parts.append((data[at + 4 : at + 8], data[at + 8 : at + 8 + size]))
+        at += 12 + size
+    i = chance.randrange(len(parts))
+    kind, inside = parts[i]
+    match chance.randrange(8):
+        case 0:
+            del parts[i]
+        case 1:
+            parts.insert(chance.randrange(len(parts)), parts[i])
+        case 2 if kind == b"IDAT":
+            # The rows with another filter, or a few bytes more or less.
+            try:
+                inside = zlib.compress(change(zlib.decompress(inside), chance))
+            except zlib.error:
+                pass
+            parts[i] = kind, inside
+        case _:
+            parts[i] = kind, change(inside, chance)
+    return MARK + b"".join(part(*one) for one in parts)
+
+
+def pictures(program, how_many):
+    chance = random.Random(133)
+    drawn = [draw(chance) for _ in range(how_many // 50)]
+    damaged = [damage(data, chance) for data, _ in drawn for _ in range(10)]
+    ours, took = run(program, [(data, 6) for data in [data for data, _ in drawn] + damaged])
+
+    for i, ((data, wanted), one) in enumerate(zip(drawn, ours)):
+        assert one == wanted, f"picture {i}: {one}, but it is {wanted}: {data.hex()}"
+
+    kinds = collections.Counter(one if one.isalpha() else "right" for one in ours[len(drawn) :])
+    print(f"{len(ours)} pictures in {took:.1f} s: all {len(drawn)} good ones are right, and of the damaged ones")
+    print(", ".join(f"{count} {kind}" for kind, count in kinds.most_common()))
+
+    cases = []
+    for _ in range(how_many // 100):
+        size = width, height, each = chance.randint(1, 40), chance.randint(1, 12), chance.randint(1, 4)
+        most = chance.choice([1, 9, 256])
+        pixels = bytes(chance.randrange(most) for _ in range(width * height * each))
+        cases += [(struct.pack("<IIB", *size) + pixels, way) for way in (7, 8)]
+
+    out = WORK / "fuzz.out"
+    sizes, _ = run(program, cases, "--out", out)
+    written = out.read_bytes()
+    out.unlink()
+    at = 0
+
+    for (data, _), size in zip(cases, map(int, sizes)):
+        width, height, each, pixels = undraw(written[at : at + size])
+        assert struct.pack("<IIB", width, height, each) + pixels == data
+        at += size
+
+    assert at == len(written)
+    print(f"{len(cases)} pictures written, and all are right")
+
+
 def main():
     how_many = int(sys.argv[1]) if len(sys.argv) > 1 else 50_000
     WORK.mkdir(parents=True, exist_ok=True)
@@ -180,6 +335,7 @@ def main():
     subprocess.run([racing.NOZOMI, "build", HERE / "src/fuzz.nz", "-o", program], check=True)
     damaged(program, how_many)
     compressed(program, how_many)
+    pictures(program, how_many)
 
 
 main()

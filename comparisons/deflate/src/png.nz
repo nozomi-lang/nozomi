@@ -1,0 +1,235 @@
+//! Reads and writes pictures as PNG.
+//!
+//! A row starts with the number of its filter. Then come its bytes, each without what the filter takes
+//! for it from the bytes around it. What is left are mostly small numbers, which compress well.
+
+use Crate.Checksum
+use Crate.Deflate.Level
+use Crate.Formats
+use Crate.Problem.Problem
+
+impl Color
+  /// How many bytes a pixel has.
+  let bytes &self : usize =
+    match self with
+      | .Grey -> 1
+      | .GreyAlpha -> 2
+      | .Rgb -> 3
+      | .Rgba -> 4
+
+const MARK: Vector<u8> = [0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]
+
+/// The most that a side of a picture can have.
+const LONGEST: usize = 0x7fff_ffff
+
+/// Reads a picture with 8 bits for each number. `limit` is the most bytes that its pixels may have.
+let read (input: &Vector<u8>) ~(limit = usize.MAX) : Result<Picture, Problem> =
+  fail .WrongHeader if input.len < 8 || input[..8] != MARK
+  let mut at = 8
+  let (mut header, mut colors, mut clear, mut packed) = ([], [], [], [])
+
+  while true
+    fail .CutOff if at + 12 > input.len
+    let len = usize.from (u32.from_be_bytes input[at..at + 4])
+    fail .CutOff if len > input.len - at - 12
+    let end = at + 8 + len
+    let (kind, data) = (&input[at + 4..at + 8], &input[at + 8..end])
+    fail .WrongChecksum if u32.from_be_bytes input[end..end + 4] != Checksum.crc32 input[at + 4..end]
+    at = end + 4
+    // The header comes first, and only once.
+    fail .WrongPicture if header.is_empty != (kind == "IHDR".bytes) || header.is_empty && len != 13
+
+    if kind == "IHDR".bytes then
+      header = data.clone
+    else if kind == "PLTE".bytes then
+      colors = data.clone
+    else if kind == "tRNS".bytes then
+      clear = data.clone
+    else if kind == "IDAT".bytes then
+      packed.extend data.iter
+    else if kind == "IEND".bytes then
+      break
+    else
+      // A small letter says that a picture can be read without this part.
+      fail .NotKnown if (kind[0] && 32) == 0
+
+  let (width, height) = (u32.from_be_bytes header[..4], u32.from_be_bytes header[4..8])
+  let (width, height) = (usize.from width, usize.from height)
+  fail .WrongPicture if width == 0 || height == 0 || width > LONGEST || height > LONGEST
+  // The bits of a number, the method, the kind of filters, and if the rows are in another order.
+  fail .NotKnown if header[8] != 8 || header[10..] != [0, 0, 0]
+  let has_colors = header[9] == 3
+
+  let color =
+    match header[9] with
+      | 0 | 3 -> Color.Grey
+      | 2 -> Color.Rgb
+      | 4 -> Color.GreyAlpha
+      | 6 -> Color.Rgba
+      | _ -> fail .WrongPicture
+
+  // What comes out in the end can have up to four bytes for each pixel.
+  fail .TooLarge if height > limit / (width * 4)
+  let row = width * color.bytes
+
+  let rows =
+    match Formats.zlib packed ~limit:((row + 1) * height) with
+      | Err .TooLarge -> fail .WrongPicture
+      | rows -> try rows
+
+  fail .WrongPicture if rows.len != (row + 1) * height
+  let pixels = try without_filters rows row color.bytes
+  let picture = Picture { width, height, color, pixels }
+
+  if has_colors then
+    picture.with_colors colors clear
+  else if clear.is_empty then
+    Ok picture
+  else
+    picture.with_clear clear
+
+impl Picture
+  /// Puts a color from a list in place of each number.
+  let with_colors &self (colors: &Vector<u8>) (clear: &Vector<u8>) : Result<Picture, Problem> =
+    let count = colors.len / 3
+    fail .WrongPicture if colors.len % 3 != 0 || count == 0 || count > 256 || clear.len > count
+    fail .WrongPicture if self.pixels.any fun pixel -> usize.from pixel >= count
+    let color = if clear.is_empty then Color.Rgb else Color.Rgba
+    let mut pixels = Vector.with_capacity (self.pixels.len * color.bytes)
+
+    for pixel in self.pixels
+      let at = usize.from pixel
+      pixels.extend colors[3 * at..3 * at + 3].iter
+      if color == Color.Rgba then pixels.push (clear.get at |> .unwrap_or 255)
+
+    Ok Picture { width: self.width, height: self.height, color, pixels }
+
+  /// One color can be clear, and all others aren't. It is there with 16 bits for each number.
+  let with_clear &self (clear: &Vector<u8>) : Result<Picture, Problem> =
+    let bytes = self.color.bytes
+
+    let color =
+      match self.color with
+        | .Grey -> Color.GreyAlpha
+        | .Rgb -> Color.Rgba
+        | _ -> fail .WrongPicture
+
+    fail .WrongPicture if clear.len != 2 * bytes
+    let clear: Vector<u8> = (0..bytes).map fun i -> clear[2 * i + 1]
+    let mut pixels = Vector.with_capacity (self.width * self.height * color.bytes)
+
+    for at in 0..self.width * self.height
+      let pixel = &self.pixels[at * bytes..(at + 1) * bytes]
+      pixels.extend pixel.iter
+      pixels.push (if pixel == clear then 0 else 255)
+
+    Ok Picture { width: self.width, height: self.height, color, pixels }
+
+/// Takes back what the filters did.
+let without_filters (rows: &Vector<u8>) (row: usize) (bytes: usize) : Result<Vector<u8>, Problem> =
+  let mut pixels = Vector.with_capacity (rows.len / (row + 1) * row)
+  // The row above and this one. Each has a pixel of zeros before it.
+  let mut above: Vector<u8> = Vector.filled (row + bytes) 0
+  let mut now = above.clone
+  let mut at = 0
+
+  while at < rows.len
+    let filter = rows[at]
+    fail .WrongPicture if filter > 4
+    let line = &rows[at + 1..at + 1 + row]
+
+    for i in 0..row
+      now[bytes + i] = line[i] +% guess filter now[i] above[bytes + i] above[i]
+
+    pixels.extend now[bytes..].iter
+    at += row + 1
+    now = replace (&mut above) now
+
+  Ok pixels
+
+/// What a filter takes for a byte: from the byte of the pixel before it, the one above it, and the one
+/// of the pixel before that.
+let guess (filter: u8) (left: u8) (above: u8) (corner: u8) : u8 =
+  match filter with
+    | 0 -> 0
+    | 1 -> left
+    | 2 -> above
+    | 3 -> u8.truncate_from ((u32.from left + u32.from above) / 2)
+    | _ -> nearest left above corner
+
+/// The one that is nearest to `left + above - corner`. This is the filter of Alan Paeth.
+let nearest (left: u8) (above: u8) (corner: u8) : u8 =
+  let (a, b, c) = (i32.from left, i32.from above, i32.from corner)
+  let (to_left, to_above, to_corner) = ((b - c).abs, (a - c).abs, (a + b - 2 * c).abs)
+
+  if to_left <= to_above && to_left <= to_corner then
+    left
+  else if to_above <= to_corner then
+    above
+  else
+    corner
+
+/// Writes a picture. It has to have as many pixels as its size says.
+let write (picture: &Picture) (level: &Level) : Vector<u8> =
+  let { width, height, color, pixels } = picture
+  assert width >= 1 && width <= LONGEST && height >= 1 && height <= LONGEST
+  assert pixels.len == width * height * color.bytes
+
+  let color_type =
+    match color with
+      | .Grey -> 0
+      | .Rgb -> 2
+      | .GreyAlpha -> 4
+      | .Rgba -> 6
+
+  let mut header = (u32.truncate_from width).to_be_bytes.clone
+  header.extend (u32.truncate_from height).to_be_bytes
+  header.extend [8, color_type, 0, 0, 0]
+  let mut out = MARK.clone
+  part (&mut out) "IHDR" header
+  part (&mut out) "IDAT" (Formats.compress (with_filters picture) Formats.Format.Zlib level)
+  part (&mut out) "IEND" []
+  out
+
+let part (out: &mut Vector<u8>) (kind: String) (data: &Vector<u8>) =
+  out.extend (u32.truncate_from data.len).to_be_bytes
+  let start = out.len
+  out.extend kind.bytes.iter
+  out.extend data.iter
+  out.extend (Checksum.crc32 out[start..]).to_be_bytes
+
+/// Takes for each row the filter that leaves the smallest numbers.
+let with_filters (picture: &Picture) : Vector<u8> =
+  let bytes = picture.color.bytes
+  let row = picture.width * bytes
+  let mut rows = Vector.with_capacity ((row + 1) * picture.height)
+  let mut above: Vector<u8> = Vector.filled (row + bytes) 0
+  let mut now = above.clone
+  let mut line: Vector<u8> = Vector.filled row 0
+  let mut best = line.clone
+
+  for y in 0..picture.height
+    for i in 0..row
+      now[bytes + i] = picture.pixels[y * row + i]
+
+    let (mut smallest, mut chosen) = (usize.MAX, 0)
+
+    for filter in 0..5
+      let mut sum = 0
+
+      for i in 0..row
+        let left = now[bytes + i] -% guess filter now[i] above[bytes + i] above[i]
+        line[i] = left
+        // 255 is as near to 0 as 1 is.
+        sum += usize.from (left.min (0 -% left))
+
+      if sum < smallest then
+        smallest = sum
+        chosen = filter
+        line = replace (&mut best) line
+
+    rows.push chosen
+    rows.extend best.iter
+    now = replace (&mut above) now
+
+  rows

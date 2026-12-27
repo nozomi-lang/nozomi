@@ -1,0 +1,25 @@
+/// Why some bytes can't be decompressed, or aren't a picture.
+enum Problem deriving Clone, Eq, Debug
+  /// The input ends too early.
+  | CutOff
+  /// It would be larger than the caller allows.
+  | TooLarge
+  | WrongHeader
+  /// It needs a text that both sides know, which nobody gave.
+  | NeedsDictionary
+  | WrongBlock
+  /// The lengths of the codes of a block don't make a code.
+  | WrongLengths
+  | WrongCode
+  /// A copy starts before the first byte.
+  | WrongDistance
+  | WrongChecksum
+  | WrongSize
+  /// There is something after the end that isn't compressed.
+  | MoreBytes
+  /// It is right, but `Png` doesn't read this kind: other than 8 bits, or rows in another order.
+  | NotKnown
+  /// The parts of a picture don't fit together.
+  | WrongPicture
+
+impl Display for Problem

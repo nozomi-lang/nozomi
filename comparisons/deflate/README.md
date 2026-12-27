@@ -1,4 +1,4 @@
-# Compressing gzip and zlib
+# gzip, zlib and PNG
 
 This program compresses and decompresses files of gzip and zlib, as `gzip` and `gunzip` do. It is
 written in plain Nozomi, without a library, and has no `unsafe`.
@@ -36,6 +36,38 @@ And the other way:
   **[header.nz](src/header.nz)** writes these codes in front of a block.
 - **[writer.nz](src/writer.nz)** writes the bits.
 
+## Pictures
+
+[png.nz](src/png.nz) reads and writes PNG, which has zlib inside. The folder is also a package, so
+another program can use it. [to_png.nz](to_png/to_png.nz) does, and turns a PPM into a PNG, such as the
+picture of [the ray tracer](../ray_tracer):
+
+```sh
+nozomi run comparisons/deflate/to_png/to_png.nz train.ppm train.png
+```
+
+Its `package.toml` lists the folder:
+
+```toml
+[dependencies]
+deflate = { path = ".." }
+```
+
+```text
+use Deflate.Level
+use Deflate.Png
+
+let picture = try Png.read (try Fs.read_bytes "train.png")
+try Fs.write_bytes "copy.png" (Png.write picture Level.Normal)
+```
+
+It reads every kind of color with 8 bits for each number: grey, RGB, a list of up to 256 colors,
+and with or without transparency. What comes out has 1 to 4 bytes for each pixel. It doesn't read
+pictures with 1, 2, 4 or 16 bits, or those whose rows are in the order of Adam7, and says so.
+
+For each row, `write` tries all five filters and takes the one that leaves the smallest numbers.
+[lib.nzi](src/lib.nzi) lists what else the package has.
+
 ## Damaged Files
 
 A file that is cut off or damaged gives an error that says what is wrong. The program never
@@ -56,7 +88,10 @@ Then it compresses 11 000 files with this program, at both levels and in both fo
 zeros or only noise, and some have a size that is just at a limit of the format. No file may get more
 than 5 bytes larger for each 65535, plus what gzip needs around it.
 
-[A test of the compiler](../../crates/nozomi/tests/comparisons.rs) does both with some more files.
+Last come pictures: random ones with every kind of color and filter, damaged ones, and some that this
+program writes. There is a slow PNG reader and writer in the script to compare them with.
+
+[A test of the compiler](../../crates/nozomi/tests/comparisons.rs) does some of this with more files.
 
 ## The Race
 

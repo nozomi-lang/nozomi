@@ -7,11 +7,6 @@ use Crate.Lengths.code_lengths
 use Crate.Matches.{Effort, Seen, find_fast, find_well}
 use Crate.Writer.{Writer, store}
 
-/// How hard to look for matches.
-enum Level deriving Clone, Eq, Debug
-  | Fast
-  | Normal
-
 /// Compresses all of `input`, and puts it after `before`.
 let deflate (input: &Vector<u8>) (level: &Level) (before: Vector<u8>) : Vector<u8> =
   let mut out = Writer.new before

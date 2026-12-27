@@ -1,0 +1,14 @@
+//! What other programs can use: gzip, zlib and PNG.
+
+mod Bits
+mod Checksum
+mod Codes
+mod Deflate
+mod Formats
+mod Header
+mod Inflate
+mod Lengths
+mod Matches
+mod Png
+mod Problem
+mod Writer

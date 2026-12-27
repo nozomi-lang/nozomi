@@ -75,5 +75,6 @@ nozomi build comparisons/ray_tracer/main.nz -o tracer
 ./tracer train.txt --lanes --samples 1000 > train.ppm
 ```
 
-More samples make the picture less grainy. The one above has 1000 of them, and took half a
-minute on an Apple M4 Max with 14 threads. `./tracer --help` shows the other options.
+[to_png.nz](../deflate/to_png/to_png.nz) turns that into a PNG. More samples make the picture less
+grainy. The one above has 1000 of them, and took half a minute on an Apple M4 Max with 14 threads.
+`./tracer --help` shows the other options.

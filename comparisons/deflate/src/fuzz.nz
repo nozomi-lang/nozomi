@@ -8,10 +8,14 @@
 //! 3  compress into gzip
 //! 4  compress into zlib, fast
 //! 5  compress into zlib
+//! 6  read a PNG
+//! 7  write a PNG, fast
+//! 8  write a PNG
 //! ```
 //!
-//! For what it decompresses, it prints the size and the CRC-32 of the result, or what is wrong. What it
-//! compresses, it decompresses again to compare them. Then it prints the size, and puts all of them
+//! For what it reads, it prints the size and the CRC-32 of the result, or what is wrong. A picture to
+//! write is its width and height in 4 bytes each, its number of bytes for a pixel, and its pixels. What it
+//! writes, it reads again to compare them. Then it prints the size, and puts all of them
 //! into the file `out`.
 
 mod Bits
@@ -23,6 +27,7 @@ mod Header
 mod Inflate
 mod Lengths
 mod Matches
+mod Png
 mod Problem
 mod Writer
 
@@ -41,6 +46,16 @@ let main (path: String) (limit: usize) ~(out = "") =
     match all[start + 4] with
       | 0 -> show (raw input limit)
       | 1 -> show (decompress input ~limit)
+      | 6 ->
+        match Png.read input ~limit with
+          | Ok picture -> show_picture picture
+          | Err problem -> print "#{problem:?}"
+      | way when way > 6 ->
+        let picture = picture_of input
+        let one = Png.write picture (if way == 7 then Level.Fast else Level.Normal)
+        assert Png.read one == Ok picture
+        print one.len
+        packed.extend one
       | way ->
         let format = if way < 4 then Format.Gzip else Format.Zlib
         let one = compress input format (if way % 2 == 0 then Level.Fast else Level.Normal)
@@ -56,6 +71,22 @@ let show (result: Result<Vector<u8>, Problem.Problem>) =
   match result with
     | Ok out -> print "#{out.len} #{Checksum.crc32 out}"
     | Err problem -> print "#{problem:?}"
+
+let show_picture (picture: &Png.Picture) =
+  let { width, height, color, pixels } = picture
+  print "#{width} #{height} #{color.bytes} #{Checksum.crc32 pixels}"
+
+let picture_of (input: &Vector<u8>) : Png.Picture =
+  let number (at: usize) = usize.from (u32.from_le_bytes input[at..at + 4])
+
+  let color =
+    match input[8] with
+      | 1 -> Png.Color.Grey
+      | 2 -> Png.Color.GreyAlpha
+      | 3 -> Png.Color.Rgb
+      | _ -> Png.Color.Rgba
+
+  Png.Picture { width: number 0, height: number 4, color, pixels: input[9..].clone }
 
 /// DEFLATE that has to be all of the input.
 let raw (input: &Vector<u8>) (limit: usize) =

@@ -1,0 +1,26 @@
+use Crate.Deflate.Level
+use Crate.Problem.Problem
+
+/// What a pixel has, with one byte for each.
+enum Color deriving Copy, Eq, Debug
+  | Grey
+  | GreyAlpha
+  | Rgb
+  | Rgba
+
+impl Color
+  /// How many bytes a pixel has.
+  val bytes : &self -> usize
+
+struct Picture deriving Clone, Eq, Debug
+  width: usize
+  height: usize
+  color: Color
+  /// The rows from the top, with nothing between them.
+  pixels: Vector<u8>
+
+/// Reads a picture with 8 bits for each number. `limit` is the most bytes that its pixels may have.
+val read : &Vector<u8> -> ~limit:usize = usize.MAX -> Result<Picture, Problem>
+
+/// Writes a picture. It has to have as many pixels as its size says.
+val write : &Picture -> &Level -> Vector<u8>

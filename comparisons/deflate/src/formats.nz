@@ -46,11 +46,6 @@ let gzip (input: &Vector<u8>) ~(limit = usize.MAX) : Result<Vector<u8>, Problem>
     // Some tools fill up the last part of a file with zeros.
     return Ok out if input[start..].all fun byte -> byte == 0
 
-/// What is around the DEFLATE.
-enum Format
-  | Gzip
-  | Zlib
-
 let compress (input: &Vector<u8>) (format: Format) (level: &Level) : Vector<u8> =
   let is_fast = level == Level.Fast
 
