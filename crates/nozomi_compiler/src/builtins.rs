@@ -865,8 +865,17 @@ pub fn associated<'a>(it: &mut Interp<'a>, ty: &str, name: &str, span: &Span) ->
         return Ok(Some(Value::whole(if name == "MIN" { lo } else { hi })));
     }
 
-    if matches!(ty, "f32" | "f64") && name == "PI" {
-        return Ok(Some(Value::float(std::f64::consts::PI, ty == "f32")));
+    let is_f32 = ty == "f32";
+    let limit = match name {
+        "PI" => Some(std::f64::consts::PI),
+        "INFINITY" => Some(f64::INFINITY),
+        "MAX" => Some(if is_f32 { f32::MAX.into() } else { f64::MAX }),
+        "MIN" => Some(if is_f32 { f32::MIN.into() } else { f64::MIN }),
+        _ => None,
+    };
+
+    if let Some(limit) = limit.filter(|_| is_f32 || ty == "f64") {
+        return Ok(Some(Value::float(limit, is_f32)));
     }
 
     let full = match (ty, name) {

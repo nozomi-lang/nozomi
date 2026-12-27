@@ -528,7 +528,7 @@ impl Printer<'_> {
             Kind::Char(c) => format!("{c:?}"),
             Kind::Str(text) => format!("{text:?}"),
             Kind::Limit(n) => match &e.ty {
-                Ty::Float(t) => format!("std::{t}::consts::{n}"),
+                Ty::Float(t) if *n == "PI" => format!("std::{t}::consts::{n}"),
                 t => format!("{t}::{n}"),
             },
             Kind::Vector(xs) => format!("&[{}]", all(xs)),

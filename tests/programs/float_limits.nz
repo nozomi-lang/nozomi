@@ -1,0 +1,11 @@
+/// The largest and the smallest number of a float type, and what is beyond them.
+const NOTHING: f64 = f64.INFINITY
+
+/// The smallest of some numbers, or `f64.INFINITY` if there are none.
+let smallest (xs: &Vector<f64>) = xs.fold NOTHING fun a b -> a.min b
+
+let main () =
+  print "#{f64.MAX.ieee_eq 1.7976931348623157e308} #{f64.MIN < -1.7e308} #{f32.MAX} #{f32.MIN}"
+  print "#{(f64.MAX * 2.0).is_infinite} #{f64.MAX < f64.INFINITY} #{-f64.INFINITY < f64.MIN}"
+  print "#{smallest []} #{smallest [3.0, 1.5]} #{f32.INFINITY} #{-f32.INFINITY}"
+  print "#{(f32x4.all f32.INFINITY).smallest.is_infinite} #{(1.0 / f64.INFINITY).ieee_eq 0.0}"

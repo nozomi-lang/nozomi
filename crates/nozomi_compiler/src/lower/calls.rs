@@ -700,8 +700,9 @@ impl<'a> Lowerer<'a> {
             ("Intrinsics", "env_args") => return std(Kind::Std("env.args", vec![])),
             ("Io", "read_line") => return std(Kind::Std("io.read_line", vec![])),
             ("Io", "read_all") => return std(Kind::Std("io.read_all", vec![])),
-            (_, "MAX") if int => return std(Kind::Limit("MAX")),
-            (_, "MIN") if int => return std(Kind::Limit("MIN")),
+            (_, "MAX") if int || float => return std(Kind::Limit("MAX")),
+            (_, "MIN") if int || float => return std(Kind::Limit("MIN")),
+            (_, "INFINITY") if float => return std(Kind::Limit("INFINITY")),
             (_, "PI") if float => return std(Kind::Limit("PI")),
             _ => {}
         }

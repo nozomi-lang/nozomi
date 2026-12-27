@@ -2318,7 +2318,7 @@ impl{args} nz::Show for {name}{args} {{
             Kind::Std("index.first", xs) => self.expr(&xs[1]),
             Kind::Std(n, xs) => self.std(n, xs, e),
             Kind::Limit(n) => match &e.ty {
-                Ty::Float(t) => put!(self, "std::{t}::consts::{n}"),
+                Ty::Float(t) if *n == "PI" => put!(self, "std::{t}::consts::{n}"),
                 t => {
                     let ty = self.ty(t);
                     put!(self, "{ty}::{n}")

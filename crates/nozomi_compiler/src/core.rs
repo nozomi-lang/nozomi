@@ -736,7 +736,7 @@ pub enum Kind {
     CallValue(Box<Expr>, Vec<Expr>),
     /// A stand-in for the standard library, by name: `vector.push`.
     Std(&'static str, Vec<Expr>),
-    /// The largest or smallest value of an integer type, or `PI`.
+    /// The largest or smallest value of a type of numbers, `INFINITY` or `PI`.
     Limit(&'static str),
     /// The memory ordering of an atomic operation.
     Ordering(String),

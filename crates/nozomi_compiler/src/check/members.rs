@@ -878,8 +878,8 @@ const BUILT_IN: &str =
     fetch_add fetch_sub keys values contains_key abs pow mul_add sqrt floor ceil round ieee_eq total_cmp is_digit \
     is_alphabetic is_alphanumeric is_whitespace is_uppercase is_lowercase to_digit is_some is_none unwrap expect \
     unwrap_or unwrap_or_else is_ok is_err map_err new default from filled with_capacity from_utf8 cores scope \
-    read_line read_all write_bytes null_mut null from_mut from_ref truncate_from try_from MAX MIN PI get_mut sin cos tan \
-    asin acos atan atan2 exp ln log2 log10 is_nan is_infinite is_finite count_ones leading_zeros trailing_zeros \
+    read_line read_all write_bytes null_mut null from_mut from_ref truncate_from try_from MAX MIN INFINITY PI get_mut \
+    sin cos tan asin acos atan atan2 exp ln log2 log10 is_nan is_infinite is_finite count_ones leading_zeros trailing_zeros \
     rotate_left rotate_right to_le_bytes to_be_bytes from_le_bytes from_be_bytes";
 
 /// The names and signatures of what a built-in type has: its methods, or what
@@ -1126,7 +1126,7 @@ pub(super) fn builtin_static(tn: &str, name: &str) -> Option<&'static str> {
         (t, "try_from") if INTS.contains(&t) || t == "char" => "A -> Result<Self, String>",
         (t, "default") if INTS.contains(&t) || FLOATS.contains(&t) => "Self",
         (t, "MAX" | "MIN") if INTS.contains(&t) => "Self",
-        (t, "PI") if FLOATS.contains(&t) => "Self",
+        (t, "MAX" | "MIN" | "INFINITY" | "PI") if FLOATS.contains(&t) => "Self",
         _ => return None,
     })
 }

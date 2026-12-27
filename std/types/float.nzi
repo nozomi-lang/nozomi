@@ -5,6 +5,12 @@ struct Float
 impl Float
   /// 3.14159…
   val PI : Self
+  /// The largest number of the type. `f32.MAX` is about 3.4 with 38 zeros.
+  val MAX : Self
+  /// The number farthest below zero, which is `-f64.MAX`.
+  val MIN : Self
+  /// More than any number, as `1.0 / 0.0` is. A search for the smallest one can start with it.
+  val INFINITY : Self
   /// 0.0.
   val default : () -> Self
   /// The nearest number of this type: `f64.from count`.
