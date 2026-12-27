@@ -80,8 +80,7 @@ fn read(module: &LibraryModule) -> (String, Vec<Item>) {
             continue;
         }
 
-        if let Some(implemented) = code.strip_prefix("impl ") {
-            let name = word(implemented.rsplit(" for ").next().unwrap_or_default());
+        if let Some(name) = implemented(code) {
             of = items.iter().position(|i| i.kind == "type" && i.name == name);
             continue;
         }
@@ -111,6 +110,22 @@ fn read(module: &LibraryModule) -> (String, Vec<Item>) {
 fn word(text: &str) -> &str {
     let text = text.trim_start();
     text.split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or_default()
+}
+
+/// The type of an `impl`: `Block` in `impl<T: Clone> Block<T>`.
+fn implemented(code: &str) -> Option<&str> {
+    let mut rest = code.strip_prefix("impl").filter(|r| r.starts_with([' ', '<']))?;
+
+    if rest.starts_with('<') {
+        let mut depth = 0;
+        let end = rest.find(|c| {
+            depth += (c == '<') as i32 - (c == '>') as i32;
+            depth == 0
+        })?;
+        rest = &rest[end + 1..];
+    }
+
+    rest.rsplit(" for ").next().map(word)
 }
 
 fn kind(code: &str, is_inside: bool) -> (&'static str, &str) {
@@ -148,4 +163,12 @@ fn write_built_in(item: &mut Item) {
             name => name.to_string(),
         };
     }
+}
+
+#[test]
+fn an_impl_says_its_type() {
+    assert_eq!(implemented("impl Block<T>"), Some("Block"));
+    assert_eq!(implemented("impl<T: Clone> Block<T>"), Some("Block"));
+    assert_eq!(implemented("impl<K: Into<Text>, V> Show for Map<K, V>"), Some("Map"));
+    assert_eq!(implemented("implicit: bool"), None);
 }
