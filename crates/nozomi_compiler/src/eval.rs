@@ -148,7 +148,8 @@ pub struct Interp<'a> {
 #[derive(Default)]
 struct Lent<'a> {
     receiver: Option<Value<'a>>,
-    params: Vec<(Option<&'a str>, Value<'a>)>,
+    /// None for a parameter that isn't a `&mut`: nothing comes back from it.
+    params: Vec<(Option<&'a str>, Option<Value<'a>>)>,
 }
 
 const MAX_CALLS: usize = 100_000;
@@ -2002,7 +2003,7 @@ impl<'a> Interp<'a> {
 
             let Some((_, at)) = places.next_if(|p| p.0 == i) else { continue };
 
-            if let Some((_, v)) = left {
+            if let Some((_, Some(v))) = left {
                 if !v.is_shared() {
                     at.set(v.clone());
                 }
@@ -2811,7 +2812,7 @@ impl<'a> Interp<'a> {
 
                 // Its receiver is the first argument here.
                 let left = self.lent.receiver.take().unwrap_or(recv);
-                self.lent.params.insert(0, (None, left));
+                self.lent.params.insert(0, (None, Some(left)));
                 Ok(r)
             }
             Func::Compose(g, h) => {
@@ -2959,7 +2960,7 @@ impl<'a> Interp<'a> {
                     _ => None,
                 };
 
-                self.lent.params.push((p.label.as_deref(), v.unwrap_or(Value::Unit)));
+                self.lent.params.push((p.label.as_deref(), v));
             }
         }
 

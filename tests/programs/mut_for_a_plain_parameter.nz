@@ -1,0 +1,27 @@
+/// A function gets a copy of a number, also if the call writes `&mut`.
+let add (xs: &mut Vector<u32>) (x: u32) = xs.push x
+
+let add_to (total: &mut u32) (x: u32) ~(times: u32) =
+  total += x * times
+
+struct Bag
+  items: Vector<u32>
+
+impl Bag
+  let put &mut self (x: u32) = self.items.push x
+
+let main () =
+  let mut n: u32 = 1
+  let mut xs = []
+  add (&mut xs) &mut n
+  print "#{n} #{xs:?}"
+
+  let mut total: u32 = 0
+  let mut times: u32 = 3
+  add_to (&mut total) (&mut n) ~times:(&mut times)
+  print "#{total} #{n} #{times}"
+
+  let mut bag = Bag { items: [] }
+  bag.put &mut n
+  bag.put &mut n
+  print "#{bag.items:?} #{n}"
