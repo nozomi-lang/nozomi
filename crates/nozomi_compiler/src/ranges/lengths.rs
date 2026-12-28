@@ -24,6 +24,8 @@
 //!
 //! `xs[i] = x` changes an item, and not how many there are.
 //!
+//! After `let part = &xs[a..a + n]`, `n <= part.len`.
+//!
 //! Two more kinds of facts look the same:
 //!
 //! - `0 + room <= xs.len`, after a test like `xs.len > 0`. Then `xs[0]` needs no check.
@@ -223,6 +225,30 @@ fn is_plain(e: &Expr) -> bool {
     }
 }
 
+/// How many numbers `a..b` has: `n` in `a..a + n`, and `b` in `0..b`.
+fn count_between<'e>(a: &Expr, b: &'e Expr) -> Option<&'e Expr> {
+    match (&a.kind, &b.kind) {
+        _ if !is_plain(b) => None,
+        (Kind::Int(n), _) if n.to_string() == "0" => Some(b),
+        (_, Kind::Arith(BinOp::Add, start, n, _)) if is_same(a, start) => Some(n),
+        _ => None,
+    }
+}
+
+/// Do these two give the same number, one right after the other?
+fn is_same(a: &Expr, b: &Expr) -> bool {
+    match (&a.kind, &b.kind) {
+        (Kind::Copy(a) | Kind::Ref(a) | Kind::Deref(a), _) => is_same(a, b),
+        (_, Kind::Copy(b) | Kind::Ref(b) | Kind::Deref(b)) => is_same(a, b),
+        (Kind::Int(a), Kind::Int(b)) => a == b,
+        (Kind::Local(a), Kind::Local(b)) => a == b,
+        (Kind::Field(a, x), Kind::Field(b, y)) => x == y && is_same(a, b),
+        (Kind::Arith(x, a, b, _), Kind::Arith(y, c, d, _)) => x == y && is_same(a, c) && is_same(b, d),
+        (Kind::Call(..), Kind::Call(..)) => measured(a).is_some() && measured(a) == measured(b),
+        _ => false,
+    }
+}
+
 /// The same lists with this much more room.
 pub(super) fn shifted(rooms: Rooms, by: i128) -> Rooms {
     rooms.into_iter().filter_map(|(list, room)| Some((list, room.checked_add(by)?))).collect()
@@ -400,12 +426,21 @@ impl Prover<'_> {
         self.fit(a, rooms, st);
     }
 
-    /// `let name = value`: a Vector that is made with `count` items has them.
+    /// `let name = value`: a Vector that is made with `count` items has them, and so has a part.
     pub(super) fn learn_length(&self, name: &str, value: &Expr, st: &mut State) {
         match &value.kind {
             Kind::Vector(items) => self.learn_count(Some(name.into()), items.len() as i128, st),
             Kind::Call(f, xs) if f == "vector_filled" && !self.names.has_address(name) => {
                 self.fit(&xs[0], vec![(name.into(), 0)], st);
+            }
+            Kind::Copy(x) | Kind::Ref(x) => self.learn_length(name, x, st),
+            // `xs[a..a + n]` has stopped the program if there aren't as many.
+            Kind::Std("vector.part" | "vector.cut", xs) if !self.names.has_address(name) => {
+                let Kind::Range(a, b, inclusive) = &xs[1].kind else { return };
+
+                if let Some(count) = count_between(a, b) {
+                    self.fit(count, vec![(name.into(), i128::from(*inclusive))], st);
+                }
             }
             _ => {}
         }

@@ -449,6 +449,40 @@ for i in 0..xs.len
   print (&xs[1..3])[i]",
     ),
     (
+        "a part, after its last item",
+        "let part = &xs[one..one + 2]
+for i in 0..=2
+  print part[i]",
+    ),
+    (
+        "a part from another place",
+        "let part = &xs[one + 1..one + b]
+for i in 0..b
+  print part[i]",
+    ),
+    (
+        "a part, and a larger number of the same name",
+        "let mut n = one
+let part = &xs[one..one + n]
+n += 2
+for i in 0..n
+  print part[i]",
+    ),
+    (
+        "a part that is another one now",
+        "let mut part = &xs[one..one + b]
+for i in 0..b
+  part = &ys
+  print part[i]",
+    ),
+    (
+        "a part with a list of its own, which gets shorter",
+        "let mut part = (numbers 5)[0..b]
+_ = part.pop
+for i in 0..b
+  print part[i]",
+    ),
+    (
         "a borrow of another list",
         "let mut list = &xs
 for i in 0..list.len
@@ -1205,6 +1239,35 @@ for i in 0..text.len
   print text.bytes[i]
 for i in 0..text.bytes.len
   print text.bytes[i]",
+    ),
+    (
+        "a part of `n` items",
+        "let part = &xs[one..one + b]
+for i in 0..b
+  print part[i]",
+    ),
+    (
+        "a part of `n` items after a sum",
+        "let part = &xs[one + 1..one + 1 + one]
+for i in 0..one
+  print part[i]",
+    ),
+    (
+        "a part of a plain number of items",
+        "let part = &xs[one..one + 3]
+print (part[0] + part[2])",
+    ),
+    (
+        "the first items",
+        "let part = &xs[..b]
+for i in 0..b
+  print part[i]",
+    ),
+    (
+        "the first items, with the last one",
+        "let part = &xs[0..=b]
+for i in 0..=b
+  print part[i]",
     ),
     ("the first item", "if xs.len > 0 then print xs[0]"),
     ("the first item, with `!=`", "if xs.len != 0 then print xs[0]"),

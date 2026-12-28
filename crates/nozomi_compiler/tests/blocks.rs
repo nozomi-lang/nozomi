@@ -14,6 +14,8 @@ struct Order
   price: i64
   count: u32
 
+const SIZE: i64 = 1 << 2
+
 let ones (count: usize) : Vector<i64> = Vector.filled count 1
 struct Rates
   factor: i32
@@ -56,6 +58,26 @@ print sum",
 let mut sum: i64 = 0
 for i in 0..xs.len
   sum += xs[i]
+print sum",
+        "700",
+    ),
+    (
+        "an index in a part of `n` items",
+        "let xs = ones 900
+let n = one * 700
+let part = &xs[one..one + n]
+let mut sum: i64 = 0
+for i in 0..n
+  sum += part[i]
+print sum",
+        "700",
+    ),
+    (
+        "the rest after a division by a constant",
+        "let xs = ones 700
+let mut sum: i64 = 0
+for x in xs
+  sum += x % SIZE + x / SIZE
 print sum",
         "700",
     ),
@@ -272,7 +294,7 @@ print sum",
     (
         "a range that ends with the largest number",
         "let mut sum: i64 = 0
-for i in (i32.MAX - 300)..=i32.MAX
+for i in (i32.MAX - i32.truncate_from (one * 300))..=i32.MAX
   sum += i64.from i
 print sum",
         "646392532597",

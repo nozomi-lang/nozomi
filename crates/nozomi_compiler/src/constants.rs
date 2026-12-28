@@ -26,6 +26,12 @@ pub fn lend(program: &mut Program) {
 }
 
 fn in_code(e: &mut Expr, program: &Program) {
+    // `1 << 15`: a division by it needs no check, as by a plain number.
+    if let (Kind::Arith(..), Some(number)) = (&e.kind, constant(e, program)) {
+        *e = number;
+        return;
+    }
+
     if let Kind::Ref(x) = &mut e.kind {
         if let Some(item) = item(x, program) {
             **x = item;
