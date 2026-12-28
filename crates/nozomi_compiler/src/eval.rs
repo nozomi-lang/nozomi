@@ -358,7 +358,7 @@ impl<'a> Interp<'a> {
                 name,
                 docs,
                 is_flag: p.label.is_some(),
-                has_default: p.default.is_some(),
+                may_be_missing: p.default.is_some() || is_named(ty, "Option"),
                 is_switch: is_switch(p, ty),
             })
             .collect();
@@ -389,6 +389,7 @@ impl<'a> Interp<'a> {
                     Some(None) => out.push((Some(label.clone()), Value::Bool(true))),
                     Some(Some(text)) => out.push((Some(label.clone()), read(text, ty)?)),
                     None if p.default.is_some() => {}
+                    None if is_named(ty, "Option") => out.push((Some(label.clone()), Value::none())),
                     None => return Err(usage()),
                 },
             }
@@ -3140,12 +3141,13 @@ fn parse_arg<'a>(text: &str, ty: &Ty, name: &str) -> Result<Value<'a>, String> {
             let whole = by_int_type!(n.as_str(), T => text.parse::<T>().ok().map(Whole::from));
             whole.map(Value::whole).ok_or_else(|| not("a whole number"))
         }
-        Ty::Con(n, _) => match n.as_str() {
+        Ty::Con(n, of) => match n.as_str() {
             "String" | "str" => Ok(Value::str(text)),
             "f64" => text.parse().map(Value::Float).map_err(|_| not("a number")),
             "f32" => text.parse().map(Value::Single).map_err(|_| not("a number")),
             "bool" => text.parse().map(Value::Bool).map_err(|_| not("`true` or `false`")),
             "char" => text.parse().map(Value::Char).map_err(|_| not("a character")),
+            "Option" => parse_arg(text, &of[0], name).map(Value::some),
             _ => Err(format!("the command line can't give `main` its `{name}`")),
         },
         Ty::Tuple(parts) if parts.is_empty() => Ok(Value::str(text)),

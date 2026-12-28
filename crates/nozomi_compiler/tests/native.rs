@@ -118,7 +118,7 @@ fn native_programs_print_what_the_interpreter_does() {
 /// A program's arguments are read alike, also when they are wrong.
 #[test]
 fn arguments_are_read_as_the_interpreter_reads_them() {
-    let programs: [(&str, &[&[&str]]); 7] = [
+    let programs: [(&str, &[&[&str]]); 8] = [
         (
             "let main ~(n: u8 = 2) ~(on: bool = false) = print \"#{n} #{on}\"",
             &[&[], &["--n", "7", "--on"], &["--n", "256"], &["--n"], &["--help"]],
@@ -148,6 +148,18 @@ fn arguments_are_read_as_the_interpreter_reads_them() {
             &[&["x", "--", "y", "z"], &["--", "y"], &["--"], &["x", "-y"], &["x", "--y"], &["--", "x", "--", "--y"]],
         ),
         ("let main (n: i32) = print n", &[&["-5"], &["--", "-5"], &["--5"]]),
+        (
+            "let main (word: String) ~(file: String?) ~(max_n: u8?) ~(end: char? = Some '.') =\n  \
+             print \"#{word} #{file:?} #{max_n:?} #{end:?}\"",
+            &[
+                &["hi"],
+                &["hi", "--file", "a b", "--max-n", "3", "--end", "!"],
+                &["hi", "--max-n", "300"],
+                &["hi", "--file"],
+                &["--help"],
+                &[],
+            ],
+        ),
         (WITH_DOCS, &[&["--help"], &["x", "--help", "--loud"], &["x"], &["x", "--lowd"]]),
     ];
     let work = for_test("test-arguments");
@@ -195,12 +207,12 @@ let main
 /// `--help` shows the docs of `main` and of its parameters, and a mistake only the usage.
 #[test]
 fn help_shows_the_docs() {
-    let usage = "usage: main WORD [--loud] [--max-n] [--end]\n";
+    let usage = "usage: main WORD [--loud] [--max-n VALUE] [--end VALUE]\n";
     let help = r##"Repeats a "word".
 
 As often as it is told.
 
-usage: main WORD [--loud] [--max-n] [--end]
+usage: main WORD [--loud] [--max-n VALUE] [--end VALUE]
 
   WORD           The \word\, or `#{word}`.
   --loud
@@ -233,7 +245,7 @@ fn a_wrong_flag_is_named() {
     let source = "let main (word: String) ~(loud: bool = false) ~(max_n: u8 = 1) = print \"#{word} #{loud} #{max_n}\"";
     let Linked { file, .. } = link("main.nz", source);
     let (_, facts) = check_file_facts(&file);
-    let usage = "usage: main WORD [--loud] [--max-n]\n";
+    let usage = "usage: main WORD [--loud] [--max-n VALUE]\n";
 
     for (args, code, said) in [
         ("hi --loud", 0, "hi true 1\n".to_string()),

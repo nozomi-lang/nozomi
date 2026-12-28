@@ -1,2 +1,3 @@
-error[type-mismatch]: the command line can't give `main` a `String?` flag
+error[type-mismatch]: the command line can't give `main` a `String?` argument
 error[type-mismatch]: the command line can't give `main` a `Vector<String>` flag
+error[type-mismatch]: the command line can't give `main` a `bool?` flag

@@ -7,7 +7,8 @@ pub struct Parameter<'a> {
     pub name: &'a str,
     pub docs: &'a str,
     pub is_flag: bool,
-    pub has_default: bool,
+    /// Its default, or `None` without one.
+    pub may_be_missing: bool,
     /// A flag that takes no value.
     pub is_switch: bool,
 }
@@ -16,14 +17,21 @@ pub fn usage(parameters: &[Parameter]) -> String {
     let mut text = String::from("usage: main");
 
     for p in parameters {
-        text.push_str(&match (p.is_flag, p.has_default) {
-            (true, true) => format!(" [{}]", dashed(p.name)),
-            (true, false) => format!(" {} VALUE", dashed(p.name)),
-            _ => format!(" {}", p.name.to_uppercase()),
+        text.push_str(&match p.may_be_missing {
+            true => format!(" [{}]", written(p)),
+            false => format!(" {}", written(p)),
         });
     }
 
     text
+}
+
+fn written(p: &Parameter) -> String {
+    match (p.is_flag, p.is_switch) {
+        (true, true) => dashed(p.name),
+        (true, false) => format!("{} VALUE", dashed(p.name)),
+        _ => p.name.to_uppercase(),
+    }
 }
 
 /// What `--help` prints. `about` is what the docs of `main` say.
@@ -38,11 +46,6 @@ pub fn help(about: &str, parameters: &[Parameter]) -> String {
         return text;
     }
 
-    let written = |p: &Parameter| match (p.is_flag, p.is_switch) {
-        (true, true) => dashed(p.name),
-        (true, false) => format!("{} VALUE", dashed(p.name)),
-        _ => p.name.to_uppercase(),
-    };
     let width = parameters.iter().map(|p| written(p).chars().count()).max().unwrap_or(0);
     text.push('\n');
 

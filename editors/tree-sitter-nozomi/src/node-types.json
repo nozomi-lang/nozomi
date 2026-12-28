@@ -9883,6 +9883,14 @@
       "required": true,
       "types": [
         {
+          "type": "boolean",
+          "named": true
+        },
+        {
+          "type": "byte_string",
+          "named": true
+        },
+        {
           "type": "character",
           "named": true
         },
@@ -9896,6 +9904,14 @@
         },
         {
           "type": "negative_number",
+          "named": true
+        },
+        {
+          "type": "raw_string",
+          "named": true
+        },
+        {
+          "type": "string",
           "named": true
         }
       ]

@@ -1125,7 +1125,7 @@ impl{args} nz::Show for {name}{args} {{
                 name: &a.name,
                 docs: &a.docs,
                 is_flag: a.flag,
-                has_default: a.default.is_some(),
+                may_be_missing: a.default.is_some() || matches!(a.ty, Ty::Option(_)),
                 is_switch: is_switch(a),
             })
             .collect();
@@ -1153,10 +1153,12 @@ impl{args} nz::Show for {name}{args} {{
 
             match &a.default {
                 Some(d) => {
-                    put!(self, "match args.flag({:?}) {{ Some(x) => x, None => ", a.name);
+                    let given = if matches!(a.ty, Ty::Option(_)) { "given @ Some(_) => given" } else { "Some(x) => x" };
+                    put!(self, "match args.flag({:?}) {{ {given}, None => ", a.name);
                     self.expr(d);
                     put!(self, " }};\n");
                 }
+                None if matches!(a.ty, Ty::Option(_)) => put!(self, "args.flag({:?});\n", a.name),
                 None if a.flag => put!(self, "args.required({:?});\n", a.name),
                 None if matches!(a.ty, Ty::Vector(_)) => put!(self, "args.rest();\n"),
                 None => put!(self, "args.positional();\n"),

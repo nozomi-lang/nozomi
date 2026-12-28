@@ -713,7 +713,7 @@ module.exports = grammar({
 
     // `'a'..='z'`
     range_pattern: ($) => {
-      const end = choice($.integer, $.float, $.negative_number, $.character);
+      const end = choice($._literal, $.negative_number);
       return seq(end, choice('..', '..='), end);
     },
 

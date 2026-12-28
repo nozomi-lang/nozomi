@@ -979,6 +979,8 @@ impl<'a> Checker<'a> {
         for (p, param) in main.params.iter().zip(params) {
             let item = match &param.ty {
                 Ty::Con(n, args) if n == "Vector" && p.label.is_none() => &args[0],
+                // Without the flag, it's `None`. A `bool` is `false` without it.
+                Ty::Con(n, args) if n == "Option" && p.label.is_some() && args[0] != con("bool") => &args[0],
                 ty => ty,
             };
 

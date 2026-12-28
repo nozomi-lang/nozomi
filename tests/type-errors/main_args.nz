@@ -1,2 +1,2 @@
-let main ~(name: String?) ~(tags: Vector<String>) =
-  print "#{name:?} #{tags:?}"
+let main (first: String?) ~(tags: Vector<String>) ~(loud: bool?) ~(name: String?) =
+  print "#{first:?} #{tags:?} #{loud:?} #{name:?}"
