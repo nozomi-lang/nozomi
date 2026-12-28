@@ -75,7 +75,7 @@ fn without<'a>(pats: impl IntoIterator<Item = &'a Pat>, names: &mut Vec<String>,
     names.extend(found.into_iter().filter(|name| !bound.contains(name)));
 }
 
-pub(super) fn bound_by(p: &Pat, names: &mut Vec<String>) {
+pub(crate) fn bound_by(p: &Pat, names: &mut Vec<String>) {
     match &p.kind {
         PatKind::Wild | PatKind::Lit(_) | PatKind::Range { .. } | PatKind::Unit => {}
         PatKind::Bind { name, .. } => names.push(name.clone()),

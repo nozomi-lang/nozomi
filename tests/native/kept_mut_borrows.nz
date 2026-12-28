@@ -1,0 +1,118 @@
+/// A `&mut` that a call gives, or that is in a field, stays one in a new value, for a
+/// number as for a text. A name for a `&mut` to a number is copied.
+struct Held
+  count: &mut u32
+  is_done: &mut bool
+
+struct Box<A>
+  item: A
+
+let slot (all: &mut Vector<u32>) (i: usize) : &mut u32 = &mut all[i]
+
+let from_calls () =
+  let mut n: u32 = 1
+  let mut c = 'a'
+  let mut text = "a"
+  let mut numbers: Vector<&mut u32> = [&mut n]
+  let mut chars: Vector<&mut char> = [&mut c]
+  let mut texts: Vector<&mut String> = [&mut text]
+  let last = Some (numbers.pop.unwrap, true)
+  let of_char = [chars.pop.unwrap]
+  let of_text = Some (texts.pop.unwrap, true)
+  if let Some (v, _) = move last then v += 50
+
+  for v in move of_char
+    v = 'b'
+
+  if let Some (v, _) = move of_text then v.push '!'
+  print "#{n} #{c} #{text}"
+
+let from_functions () =
+  let mut all: Vector<u32> = [1, 2, 3, 4]
+  let box = Box { item: slot (&mut all) 0 }
+  box.item += 10
+  let (a, _) = (slot (&mut all) 1, true)
+  a += 20
+  let mut list = []
+  list.push (slot (&mut all) 2)
+
+  for v in move list
+    v += 30
+
+  let mut best = None
+  best = Some (slot (&mut all) 3)
+  if let Some v = move best then v += 40
+  print "#{all:?}"
+
+let from_fields () =
+  let mut n: u32 = 1
+  let mut yes = false
+  let held = Held { count: &mut n, is_done: &mut yes }
+  let pair = (held.count, held.is_done)
+  let (count, is_done) = move pair
+  count += 5
+  is_done = true
+  print "#{n} #{yes}"
+  let again = Held { count: &mut n, is_done: &mut yes }
+  let some = Some again.count
+  if let Some v = move some then v += 5
+  again.count += 1
+  print n
+
+let from_branches (is_first: bool) =
+  let mut a: u32 = 1
+  let mut b: u32 = 2
+  let mut all: Vector<&mut u32> = [&mut a, &mut b]
+  let some = if is_first then all.pop else Some all.pop.unwrap
+  if let Some v = move some then v += 7
+  print "#{a} #{b}"
+
+/// A name for a number is a number: it can change after it was put somewhere.
+let from_names (n: &mut u32) =
+  let mut seen = []
+  let mut best = None
+
+  while n > 0
+    seen.push n
+    if n % 2 == 0 then best = Some n
+    n -= 1
+
+  let both = [n, 9]
+  let pair = (n, true)
+  n += 3
+  print "#{seen:?} #{best:?} #{both:?} #{pair:?} #{n}"
+
+let from_closures () =
+  let mut a: u32 = 1
+  let mut b: u32 = 2
+  let all: Vector<&mut u32> = [&mut a, &mut b]
+  let pairs: Vector<(u32, bool)> = (move all).map fun v -> (v, true)
+  print "#{pairs:?}"
+  let mut yes = true
+  let held = [Held { count: &mut a, is_done: &mut yes }]
+  let counts = (move held).map fun one -> Some one.count
+
+  for some in move counts
+    if let Some v = move some then v += 6
+
+  print "#{a} #{b}"
+
+/// Where a number is asked for, it is read.
+let from_types () =
+  let mut n: u32 = 1
+  let mut yes = true
+  let held = Held { count: &mut n, is_done: &mut yes }
+  let some: u32? = Some held.count
+  held.count += 1
+  print "#{some:?} #{n}"
+
+let main () =
+  from_calls
+  from_functions
+  from_fields
+  from_branches true
+  from_branches false
+  let mut n: u32 = 4
+  from_names &mut n
+  from_closures
+  from_types

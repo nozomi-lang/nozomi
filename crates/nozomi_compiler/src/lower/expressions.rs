@@ -206,7 +206,9 @@ impl<'a> Lowerer<'a> {
                             None => {
                                 let t = match &y.ty {
                                     // A number behind a name is copied, as in `let x = n`.
-                                    Ty::RefMut(t) if is_place(&y) && self.is_copy(t) => (**t).clone(),
+                                    Ty::RefMut(t) if matches!(x.kind, ExprKind::Name(_)) && self.is_copy(t) => {
+                                        (**t).clone()
+                                    }
                                     t => t.clone().stored(),
                                 };
                                 self.own_as(y, &t)

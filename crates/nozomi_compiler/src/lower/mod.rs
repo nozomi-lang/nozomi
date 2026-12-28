@@ -172,6 +172,8 @@ struct Lowerer<'a> {
     consts: HashMap<String, E<'a>>,
     changing_stored: HashSet<Ty>,
     refusing: HashSet<String>,
+    /// The names of methods that give a `&mut`.
+    lending: HashSet<String>,
     modes: HashMap<Key, Vec<Mode>>,
     changed: bool,
     /// Does `main` need the function being lowered?
@@ -291,6 +293,7 @@ fn lower_from<'a>(
         consts: HashMap::new(),
         changing_stored: HashSet::new(),
         refusing: HashSet::new(),
+        lending: HashSet::new(),
         modes: HashMap::new(),
         changed: false,
         is_used: true,
@@ -333,6 +336,8 @@ fn lower_from<'a>(
         reasons: Vec::new(),
         results: Vec::new(),
     };
+    let methods = l.t.methods.values().flatten().map(|m| m.0).chain(l.t.defaults.values().flatten().copied());
+    l.lending = methods.filter(|f| borrows::gives_mut(f)).map(|f| f.name.clone()).collect();
     let mut main = None;
     let mut top_level = None;
 

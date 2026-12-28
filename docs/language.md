@@ -355,7 +355,8 @@ differences:
 - `text.len` and `sum xs` borrow by themselves when the parameter is a `&`. You
   write only `&mut`: `fill &mut xs`.
 - There are no lifetimes to write, no `*` to read a borrow, and no `ref`. A name
-  bound through `&mut` is the place itself: `x += 1` changes it.
+  bound through `&mut` is the place itself: `x += 1` changes it. In a new value, as in
+  `seen.push x` or `Some x`, such a name for a number is a copy.
 - Nothing in a call can change what the call already borrows: for `f (&mut n) (g &mut n)`,
   work out `g &mut n` first, in a `let`. The same goes for an index and its Vector. Reading
   is fine: `xs.push xs.len`.

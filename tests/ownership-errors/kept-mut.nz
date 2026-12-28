@@ -1,0 +1,20 @@
+/// A `&mut` from a field or a call stays one in a value, so nothing else can change its number
+/// while the value is in use. A copy is written `.clone`.
+struct Counter
+  hits: &mut u32
+
+let of_a_field (counter: Counter) =
+  let mut counter = counter
+  let all = [counter.hits]
+  counter.hits += 1
+  let copies = [counter.hits.clone]
+  counter.hits += 1
+  print "#{all:?} #{copies:?}"
+
+let main () =
+  let mut n: u32 = 1
+  let mut waiting: Vector<&mut u32> = [&mut n]
+  let last = Some waiting.pop.unwrap
+  n += 1
+  print "#{last:?}"
+  of_a_field Counter { hits: &mut n }

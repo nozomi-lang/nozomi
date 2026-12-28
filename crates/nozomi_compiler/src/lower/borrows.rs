@@ -247,7 +247,9 @@ impl<'a> Lowerer<'a> {
         let plain = self.type_of(e);
         let choice = matches!(e.kind, ExprKind::If { .. } | ExprKind::IfLet { .. } | ExprKind::Match { .. });
 
-        if self.is_copy(&plain) && !lends_mut(e) || matches!(plain, Ty::Fn(..)) && !choice {
+        let is_number = self.is_copy(&plain) && !lends_mut(e);
+
+        if is_number && !self.may_lend_mut(e, &mut Vec::new()) || matches!(plain, Ty::Fn(..)) && !choice {
             return plain;
         }
 
@@ -258,6 +260,10 @@ impl<'a> Lowerer<'a> {
             disagree = held.is_none() && l.errors.len() == errors;
             held
         });
+
+        if is_number && !held.as_ref().is_some_and(has_mut) {
+            return plain;
+        }
 
         if disagree && lends_mut(e) {
             self.error("type-mismatch", &e.span, "one branch gives a `&mut`, and another one a value").help =
@@ -273,14 +279,17 @@ impl<'a> Lowerer<'a> {
             return Ty::Error;
         }
 
-        self.held_type(e)
+        let ty = self.held_type(e);
+        self.mut_place(e).unwrap_or(ty)
     }
 
     /// The same for what a closure gives, if it takes `params`.
     pub(super) fn held_result(&mut self, f: &Arg<'a>, params: &[Ty], plain: &Ty) -> Ty {
         let Arg::Ast(f) = f else { return plain.clone() };
 
-        if self.is_copy(plain) {
+        let is_number = self.is_copy(plain);
+
+        if is_number && !params.iter().any(|t| self.has_mut_inside(t)) {
             return plain.clone();
         }
 
@@ -298,6 +307,11 @@ impl<'a> Lowerer<'a> {
             l.cx.ret.pop();
             held
         });
+
+        if is_number && !held.as_ref().is_some_and(has_mut) {
+            return plain.clone();
+        }
+
         filled(&held.unwrap_or(plain.clone()), plain)
     }
 
@@ -354,7 +368,7 @@ impl<'a> Lowerer<'a> {
                 });
             }
             ExprKind::Name(n) if n == "None" && self.lookup(n).is_none() => Ty::Option(bx(Ty::Error)),
-            _ if self.is_copy(&plain) && !lends_mut(e) => plain,
+            _ if self.is_copy(&plain) && !lends_mut(e) && !self.may_lend_mut(e, &mut Vec::new()) => plain,
             ExprKind::If { then, else_: Some(other), .. } => {
                 let (then, other) = (self.held(then)?, self.held(other)?);
                 same(&then, &other)?
@@ -369,7 +383,7 @@ impl<'a> Lowerer<'a> {
                 self.held_arms(arms.iter().map(|a| (&a.pat, &a.body)), &of)?
             }
             ExprKind::Array(items) => vector(self.held_all(items.iter())?),
-            ExprKind::Tuple(items) => Ty::Tuple(items.iter().map(|x| self.held(x)).collect::<Option<_>>()?),
+            ExprKind::Tuple(items) => Ty::Tuple(items.iter().map(|x| self.held_part(x)).collect::<Option<_>>()?),
             ExprKind::Name(n) => match self.lookup(n) {
                 Some(Entry::Var(core)) => {
                     let Var { ty, param, .. } = &self.cx.vars[&core];
@@ -391,13 +405,13 @@ impl<'a> Lowerer<'a> {
             },
             ExprKind::Call(f, args) => match (&f.kind, args.as_slice(), &plain) {
                 (ExprKind::Name(n) | ExprKind::Variant(n), [x], Ty::Option(_)) if n == "Some" => {
-                    Ty::Option(bx(self.held(&x.value)?))
+                    Ty::Option(bx(self.held_part(&x.value)?))
                 }
                 (ExprKind::Name(n) | ExprKind::Variant(n), [x], Ty::Result(..)) if n == "Ok" => {
-                    Ty::Result(bx(self.held(&x.value)?), bx(Ty::Error))
+                    Ty::Result(bx(self.held_part(&x.value)?), bx(Ty::Error))
                 }
                 (ExprKind::Name(n) | ExprKind::Variant(n), [x], Ty::Result(..)) if n == "Err" => {
-                    Ty::Result(bx(Ty::Error), bx(self.held(&x.value)?))
+                    Ty::Result(bx(Ty::Error), bx(self.held_part(&x.value)?))
                 }
                 (ExprKind::Variant(n) | ExprKind::Field(_, n), xs, Ty::Named(of, _)) if self.has_variant(of, n) => {
                     let given = xs.iter().enumerate().map(|(i, x)| (i.to_string(), &x.value)).collect();
@@ -414,8 +428,132 @@ impl<'a> Lowerer<'a> {
             // It is there until the program ends, so it can be a borrow too.
             _ if is_written_text(e) => Ty::Error,
             ExprKind::RecordUpdate { .. } | ExprKind::Str(_) | ExprKind::Bytes(_) => plain,
-            _ => self.expr(e, None).ty,
+            _ => {
+                let x = self.expr(e, None);
+
+                // A number is read where it is, and only a `&mut` that comes from a call is new.
+                if self.is_copy(&plain) && (is_place(&x) || !has_mut(&x.ty)) {
+                    plain
+                } else {
+                    x.ty
+                }
+            }
         })
+    }
+
+    /// The same for a part of a value that is built. A `&mut` in a field or an item stays one
+    /// there, also for a number. A name for one is a number by itself, so that is copied.
+    fn held_part(&mut self, e: E<'a>) -> Option<Ty> {
+        self.mut_place(e).or_else(|| self.held(e))
+    }
+
+    /// The type of a field or an item, if that is a `&mut`.
+    fn mut_place(&mut self, e: E<'a>) -> Option<Ty> {
+        if !matches!(e.kind, ExprKind::Field(..) | ExprKind::Index(..)) || !self.may_lend_mut(e, &mut Vec::new()) {
+            return None;
+        }
+
+        let ty = self.tried(|l| Some(l.expr(e, None).ty))?;
+        (matches!(ty, Ty::RefMut(_)) && borrow_there(&ty).is_none()).then_some(ty)
+    }
+
+    /// Is there a `&mut` in this type, or in the fields of its structs?
+    fn has_mut_inside(&mut self, t: &Ty) -> bool {
+        let mut types = vec![t.clone()];
+        let mut i = 0;
+
+        while let Some(t) = types.get(i).cloned() {
+            if has_mut(&t) {
+                return true;
+            }
+
+            let parts: Vec<Ty> = match &t {
+                Ty::Ref(t) | Ty::Vector(t) | Ty::Option(t) | Ty::Future(t) => vec![(**t).clone()],
+                Ty::Map(a, b) | Ty::Result(a, b) => vec![(**a).clone(), (**b).clone()],
+                Ty::Tuple(ts) => ts.clone(),
+                Ty::Named(n, _) if !is_rust(&t) && !is_dyn(n) => {
+                    self.variants(&t).into_iter().flat_map(|v| v.fields).map(|f| f.ty).collect()
+                }
+                _ => Vec::new(),
+            };
+
+            for part in parts {
+                if !types.contains(&part) {
+                    types.push(part);
+                }
+            }
+
+            i += 1;
+        }
+
+        false
+    }
+
+    /// Can there be a `&mut` in the value of `e`, though none is written there? This only
+    /// looks at names, since lowering each number of nested branches twice would take long.
+    /// `inner` has the names that `e` itself binds.
+    fn may_lend_mut(&mut self, e: E<'a>, inner: &mut Vec<String>) -> bool {
+        match &e.kind {
+            ExprKind::Name(n) if inner.contains(n) => true,
+            ExprKind::Name(n) => match self.lookup(n) {
+                Some(Entry::Var(core)) => {
+                    let ty = self.cx.vars[&core].ty.clone();
+                    matches!(ty, Ty::Fn(..) | Ty::Stored(_)) || self.has_mut_inside(&ty)
+                }
+                Some(Entry::Fn(f)) => gives_mut(f.def),
+                _ => self.t.free_fns.get(n).is_some_and(|f| gives_mut(f)),
+            },
+            ExprKind::Ref { mutable, .. } => *mutable,
+            ExprKind::Array(items) | ExprKind::Tuple(items) => items.iter().any(|x| self.may_lend_mut(x, inner)),
+            ExprKind::Struct { fields, .. } => fields.iter().any(|f| self.may_lend_mut(&f.1, inner)),
+            ExprKind::Field(of, name) => self.lending.contains(name) || self.may_lend_mut(of, inner),
+            ExprKind::Call(f, args) => {
+                let def = match &f.kind {
+                    ExprKind::Name(n) if inner.contains(n) => None,
+                    ExprKind::Name(n) => match self.lookup(n) {
+                        Some(Entry::Fn(f)) => Some(f.def),
+                        Some(_) => None,
+                        None => self.t.free_fns.get(n).copied(),
+                    },
+                    _ => None,
+                };
+
+                // `let double (n: u32) : u32` gives no `&mut`, whatever it gets.
+                if def.is_some_and(|f| !gives_mut(f) && f.ret.as_ref().is_some_and(|t| !mentions(t, &f.generics))) {
+                    return false;
+                }
+
+                self.may_lend_mut(f, inner) || args.iter().any(|a| self.may_lend_mut(&a.value, inner))
+            }
+            ExprKind::Index(of, _) => self.may_lend_mut(of, inner),
+            ExprKind::Move(e) | ExprKind::Unsafe(e) | ExprKind::Await(e) | ExprKind::Try { expr: e, .. } => {
+                self.may_lend_mut(e, inner)
+            }
+            ExprKind::Closure { .. } | ExprKind::Function(_) => true,
+            ExprKind::If { then, else_: Some(other), .. } => {
+                self.may_lend_mut(then, inner) || self.may_lend_mut(other, inner)
+            }
+            ExprKind::IfLet { pat, then, else_: Some(other), .. } => {
+                check::bound_by(pat, inner);
+                self.may_lend_mut(then, inner) || self.may_lend_mut(other, inner)
+            }
+            ExprKind::Match { arms, .. } => arms.iter().any(|a| {
+                check::bound_by(&a.pat, inner);
+                self.may_lend_mut(&a.body, inner)
+            }),
+            ExprKind::Block(stmts) => {
+                for s in stmts {
+                    match s {
+                        ast::Stmt::Let { pat, .. } => check::bound_by(pat, inner),
+                        ast::Stmt::Fns { fns, .. } => inner.extend(fns.iter().map(|f| f.name.clone())),
+                        _ => {}
+                    }
+                }
+
+                matches!(stmts.last(), Some(ast::Stmt::Expr(e)) if self.may_lend_mut(e, inner))
+            }
+            _ => false,
+        }
     }
 
     pub(super) fn has_variant(&self, of: &str, name: &str) -> bool {
@@ -438,7 +576,7 @@ impl<'a> Lowerer<'a> {
         let mut found = vec![Ty::Error; args.len()];
 
         for (name, x) in given {
-            let held = self.held(x)?;
+            let held = self.held_part(x)?;
             let written = fields.iter().find(|f| f.0 == name)?.1;
             find_args(written, &held, generics, &mut found)?;
         }
@@ -451,7 +589,7 @@ impl<'a> Lowerer<'a> {
         let mut found = Ty::Error;
 
         for e in all {
-            found = same(&found, &self.held(e)?)?;
+            found = same(&found, &self.held_part(e)?)?;
         }
 
         Some(found)
@@ -470,6 +608,30 @@ impl<'a> Lowerer<'a> {
 
         Some(found)
     }
+}
+
+/// Is there a `&mut` in this type? What a struct has in its fields doesn't count.
+pub(super) fn has_mut(t: &Ty) -> bool {
+    match t {
+        Ty::RefMut(_) => true,
+        Ty::Option(t) | Ty::Vector(t) | Ty::Future(t) => has_mut(t),
+        Ty::Map(a, b) | Ty::Result(a, b) => has_mut(a) || has_mut(b),
+        Ty::Tuple(ts) | Ty::Named(_, ts) => ts.iter().any(has_mut),
+        _ => false,
+    }
+}
+
+/// Does its result have a `&mut`, as far as is written?
+pub(super) fn gives_mut(f: &FnDef) -> bool {
+    fn is_mut(t: &Type) -> bool {
+        match t {
+            Type::Ref { mutable, inner, .. } => *mutable || is_mut(inner),
+            Type::Option(t) | Type::Array { elem: t, .. } | Type::Slice(t) => is_mut(t),
+            Type::Tuple(ts) | Type::Path { args: ts, .. } => ts.iter().any(is_mut),
+            _ => false,
+        }
+    }
+    f.ret.as_ref().is_none_or(is_mut)
 }
 
 /// A text without holes.

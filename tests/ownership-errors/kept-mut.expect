@@ -1,0 +1,2 @@
+9: error[borrow-conflict]: `counter.hits` is still borrowed, so it can't be changed or moved here
+18: error[borrow-conflict]: `n` is still borrowed, so it can't be changed or moved here

@@ -43,7 +43,7 @@ use hints::{no_trait, own_word};
 pub use members::{builtin_members, builtin_signature};
 use module::*;
 pub use names::{names_after, names_in, names_in_fn};
-pub(crate) use names::{refs_expr, refs_fn, refs_stmt};
+pub(crate) use names::{bound_by, refs_expr, refs_fn, refs_stmt};
 use nozomi_syntax::parser::{is_made_up, parse_type, CHANGE_IN_CLOSURE, EVENT, SELECT};
 use open_types::{is_shorthand, Place};
 pub(crate) use par_for::RACE_HELP;

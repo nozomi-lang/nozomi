@@ -144,12 +144,20 @@ impl<'a> Lowerer<'a> {
             return;
         }
 
-        let is_written = match arg {
-            Arg::Ast(e) => borrows::lends_mut(e),
-            Arg::Core(_) => false,
-        };
+        let has_mut = borrows::has_mut(&held);
 
-        if held == Ty::Error || self.is_copy(&borrows::without_borrows(&held)) && !is_written {
+        if held == Ty::Error {
+            return;
+        }
+
+        if self.is_copy(&borrows::without_borrows(&held)) && !has_mut {
+            // It gets numbers of its own too, so the others are read.
+            let mut lent = self.empty.lends.get(at).cloned();
+
+            if lent.as_mut().and_then(|t| argument(t, i)).is_some_and(|t| borrows::has_mut(t)) {
+                self.keep_values(at.clone(), span);
+            }
+
             return;
         }
 
@@ -166,7 +174,7 @@ impl<'a> Lowerer<'a> {
         let (Some(slot), Some(first)) = (argument(&mut ty, i), argument(&mut first, i)) else { return };
 
         // A copy of a borrow, as of a number.
-        if self.is_copy(first) && !is_written && matches!(arg, Arg::Ast(_)) {
+        if self.is_copy(first) && !has_mut && matches!(arg, Arg::Ast(_)) {
             return;
         }
 
