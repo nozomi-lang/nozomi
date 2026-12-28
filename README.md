@@ -234,9 +234,11 @@ code.
 The [short examples](examples/short) show one thing each, with the same in Rust beside it, and
 [`calculator.nz`](examples/calculator.nz) is a lexer, a parser and an interpreter in one file.
 [`comparisons`](comparisons) has larger programs next to other languages: an
-[order book](comparisons/order_book) that handles 81 million messages in a second (92 million
-in Rust), a [ray tracer](comparisons/ray_tracer), and two public contests, the One Billion Row
-Challenge and `related_post_gen`.
+[order book](comparisons/order_book) that handles 83 million messages in a second (96 million
+in Rust), a [ray tracer](comparisons/ray_tracer), two public contests, the One Billion Row
+Challenge and `related_post_gen`, and [gzip](comparisons/deflate) in plain Nozomi, without
+`unsafe`: it decompresses 212 MB in 0.2 s, 3.6 times as fast as Go's own. Python, which uses a
+library in C for it, takes 0.18 s.
 
 ## Install
 
