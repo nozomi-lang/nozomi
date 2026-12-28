@@ -17,7 +17,7 @@ The five [tools](tools) also exist in C++:
 | Lines | Nozomi | Rust | C++ | Go | Python |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | [count](tools/count.nz), like `wc` | 17 | 32 | 37 | 42 | 17 |
-| [sort_lines](tools/sort_lines.nz), like `sort` | 53 | 77 | 92 | 102 | 33 |
+| [sort_lines](tools/sort_lines.nz), like `sort` | 89 | 75 | 91 | 95 | 33 |
 | [sum](tools/sum.nz), like `sha256sum` | 61 | 64 | 76 | 74 | 41 |
 | [pick](tools/pick.nz), like `jq` | 65 |  |  | 110 | 37 |
 | [columns](tools/columns.nz), like `cut` and `awk` | 65 | 65 | 80 | 82 | 40 |

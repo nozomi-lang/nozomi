@@ -70,7 +70,7 @@ type number struct {
 	isNegative bool
 	// How many digits are before the point.
 	size int
-	// Without zeros at both ends: `size` says which number it is.
+	// Without zeros at both ends, and with the point.
 	digits string
 }
 
@@ -90,29 +90,22 @@ func (a number) compare(b number) int {
 
 // A line without a number counts as 0.
 func readNumber(line string) number {
-	line, isNegative := strings.CutPrefix(strings.TrimLeft(line, " \t"), "-")
-	digits := make([]byte, 0, 16)
-	size := 0
-	hasPoint := false
-scan:
-	for _, c := range []byte(line) {
-		switch {
-		case c == '.' && !hasPoint:
-			hasPoint = true
-		case c == '0' && len(digits) == 0 && !hasPoint:
-		case c >= '0' && c <= '9':
-			digits = append(digits, c)
-			if !hasPoint {
-				size++
-			}
-		default:
-			break scan
+	line, hasMinus := strings.CutPrefix(strings.TrimLeft(line, " \t"), "-")
+	line = strings.TrimLeft(line, "0")
+	size := countDigits(line)
+	digits := line[:size]
+	if size < len(line) && line[size] == '.' {
+		digits = line[:size+1+countDigits(line[size+1:])]
+		digits = strings.TrimSuffix(strings.TrimRight(digits, "0"), ".")
+	}
+	return number{hasMinus && digits != "", size, digits}
+}
+
+func countDigits(text string) int {
+	for i, c := range []byte(text) {
+		if c < '0' || c > '9' {
+			return i
 		}
 	}
-	trimmed := strings.TrimRight(string(digits), "0")
-	if trimmed == "" {
-		// `0.0` has the same size as `0`, and -0 is 0.
-		return number{}
-	}
-	return number{isNegative, size, trimmed}
+	return len(text)
 }

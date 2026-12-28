@@ -7,16 +7,16 @@ In Nozomi, the options are the parameters of `main`.
 | Lines | Nozomi | Rust | C++ | Go | Python | |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | `count` | [17](count.nz) | [32](count.rs) | [37](count.cpp) | [42](count.go) | [17](count.py) | `count --words notes.txt` |
-| `sort_lines` | [53](sort_lines.nz) | [77](sort_lines.rs) | [92](sort_lines.cpp) | [102](sort_lines.go) | [33](sort_lines.py) | `sort_lines --numeric --unique prices.txt` |
+| `sort_lines` | [89](sort_lines.nz) | [75](sort_lines.rs) | [91](sort_lines.cpp) | [95](sort_lines.go) | [33](sort_lines.py) | `sort_lines --numeric --unique prices.txt` |
 | `sum` | [61](sum.nz) | [64](sum.rs) | [76](sum.cpp) | [74](sum.go) | [41](sum.py) | `sum notes.txt` |
 | `pick` | [65](pick.nz) | | | [110](pick.go) | [37](pick.py) | `pick --raw ".items[].name" orders.json` |
 | `columns` | [65](columns.nz) | [65](columns.rs) | [80](columns.cpp) | [82](columns.go) | [40](columns.py) | `columns 2,5 orders.csv` and `columns --total 5 2 orders.csv` |
 
 Lines are counted without empty ones and comments.
 
-- **`columns --total` uses every core in Nozomi**, and has more lines for it. The others have one
-  thread. In the race below, `--threads 1` keeps it on one too. It adds up pieces of 2 MB, one
-  after another, so the totals are the same with any number of threads.
+- **`sort_lines` and `columns --total` use every core in Nozomi**, and have more lines for it. The
+  others have one thread. In the race below, `--threads 1` keeps them on one too. The output is
+  the same with any number of threads: `columns` adds up pieces of 2 MB, one after another.
 
 - **`pick` races Go and Python only**, because Rust and C++ come without JSON.
 - **`sum` is SHA-256 written by hand in every language**, because Rust and C++ come without it.

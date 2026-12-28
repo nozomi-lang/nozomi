@@ -37,27 +37,27 @@ struct Number {
     bool is_negative = false;
     // How many digits are before the point.
     size_t size = 0;
-    // Without zeros at both ends: `size` says which number it is.
-    std::string digits;
+    // Without zeros at both ends, and with the point.
+    std::string_view digits;
 
     // A line without a number counts as 0.
     explicit Number(std::string_view line) {
         line.remove_prefix(std::min(line.find_first_not_of(" \t"), line.size()));
-        bool has_point = false;
-        if (line.starts_with('-')) is_negative = true, line.remove_prefix(1);
-        for (char c : line) {
-            if (c == '.' && !has_point) {
-                has_point = true;
-            } else if (c >= '0' && c <= '9') {
-                if (c == '0' && digits.empty() && !has_point) continue;
-                digits.push_back(c);
-                size += !has_point;
-            } else {
-                break;
-            }
+        bool has_minus = line.starts_with('-');
+        if (has_minus) line.remove_prefix(1);
+        line.remove_prefix(std::min(line.find_first_not_of('0'), line.size()));
+        size = count_digits(line);
+        digits = line.substr(0, size);
+        if (line.substr(size).starts_with('.')) {
+            digits = line.substr(0, size + 1 + count_digits(line.substr(size + 1)));
+            while (digits.ends_with('0')) digits.remove_suffix(1);
+            if (digits.ends_with('.')) digits.remove_suffix(1);
         }
-        while (digits.ends_with('0')) digits.pop_back();
-        if (digits.empty()) is_negative = false;
+        is_negative = has_minus && !digits.empty();
+    }
+
+    static size_t count_digits(std::string_view text) {
+        return std::min(text.find_first_not_of("0123456789"), text.size());
     }
 
     bool operator==(const Number&) const = default;

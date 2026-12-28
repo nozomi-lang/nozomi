@@ -1,48 +1,94 @@
-/// Prints the lines of a file in the order of their bytes, as `sort` does.
-let main path ~(reverse = false) ~(unique = false) ~(numeric = false) =
+/// Prints the lines of a file in the order of their bytes, as `sort` does, on every core.
+let main path ~(reverse = false) ~(unique = false) ~(numeric = false) ~(threads = Task.cores) =
   let text = try Fs.read path
   return Ok () if text.is_empty
-  let mut lines = text.strip_suffix "\n" |> .unwrap_or text |> .split "\n"
+  let lines = text.strip_suffix "\n" |> .unwrap_or text |> .split "\n"
+  let parts = lines.chunks (lines.len / threads.max 1 + 1)
 
-  if numeric then
-    lines = in_order_of_numbers lines unique
-  else
-    lines.sort
-    if unique then lines.dedup
+  let mut sorted = if numeric then in_order_of_numbers parts unique else sort_parts (parts.map .clone)
+  if unique then sorted.dedup
+  if reverse then sorted.reverse
+  print (sorted.join "\n")
 
-  if reverse then lines.reverse
-  print (lines.join "\n")
+struct Numbered deriving Eq, Copy
+  number: Number
+  /// Where the line is in the file, if that matters.
+  place: usize
+  line: &String
 
-/// Lines with the same number are in the order of their bytes. If each number should be
-/// there only once, the first line that has it stays.
-let in_order_of_numbers (lines: Vector<&String>) unique : Vector<&String> =
-  let mut numbered = []
-  for line in move lines
-    numbered.push (read_number line, line)
+/// Lines with the same number are in the order of their bytes.
+impl Ord for Numbered
+  let cmp &self other =
+    let mut order = self.number.cmp other.number
+    if order == 0 then order = self.place.cmp other.place
+    if order == 0 then self.line.cmp other.line else order
 
-  numbered.sort_with fun a b ->
-    let order = a.0.cmp b.0
-    if order == 0 && !unique then a.1.cmp b.1 else order
+struct Part
+  /// How many lines are before it.
+  start: usize
+  lines: &Vector<&String>
+  numbered: Vector<Numbered>
+
+/// If each number should be there only once, the first line that has it stays.
+let in_order_of_numbers (parts: Vector<&Vector<&String>>) unique : Vector<&String> =
+  let mut start = 0
+  let mut read = []
+  for lines in parts
+    read.push (Part { start, lines, numbered: [] })
+    start += lines.len
+
+  par for mut part in read
+    for (i, line) in part.lines.enumerate
+      let place = if unique then part.start + i else 0
+      part.numbered.push (Numbered { number: read_number line, place, line })
 
   let mut sorted = []
-  let mut last = Number.zero
+  let mut last = None
 
-  for (number, line) in move numbered
-    if !unique || sorted.is_empty || number != last then sorted.push line
-    last = number
+  for numbered in sort_parts ((move read).map .numbered)
+    if !unique || last != Some numbered.number then sorted.push numbered.line
+    last = Some numbered.number
 
   sorted
 
+/// Each core sorts a part. Then each puts two parts together, until one is left.
+let sort_parts<T: Ord + Clone> (parts: Vector<Vector<T>>) : Vector<T> =
+  let mut parts = parts
+  par for mut part in parts
+    part.sort
+
+  while parts.len > 1
+    let mut pairs = (move parts).chunks 2
+    par for mut pair in pairs
+      if pair.len == 2 then pair = [merge pair[0] pair[1]]
+
+    parts = (move pairs).flat_map fun pair -> pair
+
+  parts.pop |> .unwrap_or []
+
+let merge<T: Ord + Clone> (a: &Vector<T>) (b: &Vector<T>) : Vector<T> =
+  let mut merged = Vector.with_capacity (a.len + b.len)
+  let (mut i, mut j): (usize, usize) = (0, 0)
+
+  while i < a.len && j < b.len
+    if a[i] <= b[j] then
+      merged.push a[i].clone
+      i += 1
+    else
+      merged.push b[j].clone
+      j += 1
+
+  merged.extend a[i..].clone
+  merged.extend b[j..].clone
+  merged
+
 /// The number at the start of a line, digit by digit, so that a long one isn't rounded.
-struct Number deriving Eq
+struct Number deriving Eq, Copy
   is_negative: bool
   /// How many digits are before the point.
   size: usize
-  /// Without zeros at both ends: `size` says which number it is.
-  digits: Vector<u8>
-
-impl Number
-  let zero () = Self { is_negative: false, size: 0, digits: [] }
+  /// Without zeros at both ends, and with the point.
+  digits: &Vector<u8>
 
 impl Ord for Number
   let cmp &self other =
@@ -54,21 +100,22 @@ impl Ord for Number
 
 /// A line without a number counts as 0.
 let read_number (line: &String) : Number =
-  let mut number = Number.zero
-  let mut has_point = false
+  let bytes = line.bytes
+  let start = bytes.position (fun byte -> byte != 32 && byte != 9) |> .unwrap_or bytes.len
+  let has_minus = bytes.get start == Some 45
+  let bytes = &bytes[start + usize.from has_minus..]
+  let zeros = bytes.position (fun byte -> byte != 48) |> .unwrap_or bytes.len
+  let bytes = &bytes[zeros..]
+  let size = count_digits bytes
+  let mut end = size
 
-  for (i, byte) in line.bytes.skip_while (fun byte -> byte == 32 || byte == 9) |> .enumerate
-    match char.from byte with
-      | '-' when i == 0 -> number.is_negative = true
-      | '.' when !has_point -> has_point = true
-      | '0' when number.digits.is_empty && !has_point -> continue
-      | c when c.is_digit ->
-        number.digits.push byte
-        if !has_point then number.size += 1
-      | _ -> break
+  if bytes.get size == Some 46 then
+    end += 1 + count_digits bytes[size + 1..]
+    while bytes[end - 1] == 48
+      end -= 1
+    if bytes[end - 1] == 46 then end -= 1
 
-  while number.digits.last == Some 48
-    _ = number.digits.pop
+  Number { is_negative: has_minus && end > 0, size, digits: &bytes[..end] }
 
-  if number.digits.is_empty then number.is_negative = false
-  number
+let count_digits (bytes: &Vector<u8>) =
+  bytes.position (fun byte -> !(char.from byte).is_digit) |> .unwrap_or bytes.len

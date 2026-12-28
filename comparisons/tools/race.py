@@ -28,8 +28,8 @@ BUILD = {
     "Go": ["go", "build", "-o"],
 }
 TOOLS = ["count", "sort_lines", "sum", "pick", "columns"]
-# It uses every core, unless it is told not to. The others have only one thread.
-ONE_THREAD = {"columns": ["--threads", "1"]}
+# These use every core, unless they are told not to. The others have only one thread.
+ONE_THREAD = {"sort_lines": ["--threads", "1"], "columns": ["--threads", "1"]}
 # Python is far behind. Two runs show that, and one is enough where it takes seconds.
 SELDOM, ONCE = {"Python": 2}, {"Python": 0}
 

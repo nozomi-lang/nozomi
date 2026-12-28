@@ -43,50 +43,49 @@ fn in_order_of_numbers<'a>(lines: &[&'a str], unique: bool) -> Vec<&'a str> {
 }
 
 /// The number at the start of a line, digit by digit, so that a long one isn't rounded.
-#[derive(Default, PartialEq, Eq)]
-struct Number {
+#[derive(PartialEq, Eq)]
+struct Number<'a> {
     is_negative: bool,
     /// How many digits are before the point.
     size: usize,
-    /// Without zeros at both ends: `size` says which number it is.
-    digits: Vec<u8>,
+    /// Without zeros at both ends, and with the point.
+    digits: &'a [u8],
 }
 
-impl Ord for Number {
+impl Ord for Number<'_> {
     fn cmp(&self, other: &Self) -> Ordering {
-        let order = self.size.cmp(&other.size).then_with(|| self.digits.cmp(&other.digits));
+        let order = self.size.cmp(&other.size).then_with(|| self.digits.cmp(other.digits));
         let order = if self.is_negative { order.reverse() } else { order };
         other.is_negative.cmp(&self.is_negative).then(order)
     }
 }
 
-impl PartialOrd for Number {
+impl PartialOrd for Number<'_> {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
 }
 
-impl Number {
+impl<'a> Number<'a> {
     /// A line without a number counts as 0.
-    fn read(line: &str) -> Self {
-        let mut number = Number::default();
-        let mut has_point = false;
-        for (i, byte) in line.trim_start_matches([' ', '\t']).bytes().enumerate() {
-            match byte {
-                b'-' if i == 0 => number.is_negative = true,
-                b'.' if !has_point => has_point = true,
-                b'0' if number.digits.is_empty() && !has_point => {}
-                b'0'..=b'9' => {
-                    number.digits.push(byte);
-                    number.size += usize::from(!has_point);
-                }
-                _ => break,
+    fn read(line: &'a str) -> Self {
+        let line = line.trim_start_matches([' ', '\t']);
+        let digits = line.strip_prefix('-').unwrap_or(line).trim_start_matches('0').as_bytes();
+        let size = count_digits(digits);
+        let mut end = size;
+        if digits.get(size) == Some(&b'.') {
+            end += 1 + count_digits(&digits[size + 1..]);
+            while digits[end - 1] == b'0' {
+                end -= 1;
+            }
+            if digits[end - 1] == b'.' {
+                end -= 1;
             }
         }
-        while number.digits.last() == Some(&b'0') {
-            number.digits.pop();
-        }
-        number.is_negative &= !number.digits.is_empty();
-        number
+        Number { is_negative: line.starts_with('-') && end > 0, size, digits: &digits[..end] }
     }
+}
+
+fn count_digits(bytes: &[u8]) -> usize {
+    bytes.iter().position(|byte| !byte.is_ascii_digit()).unwrap_or(bytes.len())
 }

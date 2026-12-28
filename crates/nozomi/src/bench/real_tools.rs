@@ -74,7 +74,6 @@ impl Ready {
 }
 
 const SPACES: &str = "GNU's `wc` puts other spaces between the numbers, so they don't count.";
-const FEWER: &str = "The program in Nozomi has only one thread here too.";
 const CSV: &str = "`xan` knows quotes in CSV. `cut` and `columns` don't.";
 const TOTALS: &str = "`xan` gives the names in another order and calls the column something else, so that doesn't \
                       count. `awk` and `columns` don't know quotes in CSV.";
@@ -131,8 +130,8 @@ fn races() -> Vec<Race> {
         ("sort_numbers", "Sort two million numbers", "--numeric numbers.txt", "-n numbers.txt"),
     ] {
         let nozomi = format!("sort_lines {args}");
-        add(name, what, "", as_it_is, &nozomi, &[&format!("sort --parallel=1 {sort}")]);
-        add(&threads(name), what, FEWER, as_it_is, &nozomi, &[&format!("sort {sort}")]);
+        add(name, what, "", as_it_is, &format!("{nozomi} --threads 1"), &[&format!("sort --parallel=1 {sort}")]);
+        add(&threads(name), what, "", as_it_is, &nozomi, &[&format!("sort {sort}")]);
     }
 
     let what = "Work out the SHA-256 of a file of 41 MB";
