@@ -1,0 +1,20 @@
+// A `fun` that changes a number, given to a generic function.
+struct Bag deriving Debug
+  count: u32
+
+let twice<T> (f: &mut T -> ()) (x: &mut T) =
+  f x
+  f x
+
+let part<T, U> (x: &mut T) (f: &mut T -> U) = f x
+
+let main () =
+  let mut n: u32 = 2
+  twice (fun v ->
+    v *= 3) &mut n
+  print n
+
+  let mut bag = Bag { count: 1 }
+  let count = part &mut bag fun b -> &mut b.count
+  count += 5
+  print "#{bag:?}"

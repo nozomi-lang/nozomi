@@ -1,0 +1,54 @@
+// A `fun` that changes what it gets, given to a generic function.
+struct Gen deriving Debug
+  n: u32
+
+impl Gen
+  let next &mut self : u32 =
+    self.n += 1
+    self.n
+
+  let three<T> &mut self (item: &mut Gen -> T) : Vector<T> =
+    let mut all = []
+
+    for _ in 0..3
+      all.push (item self)
+
+    all
+
+struct Item deriving Debug
+  name: String
+  price: u32
+
+let item (gen: &mut Gen) = Item { name: "n#{gen.next}", price: gen.next }
+
+let twice<T> (f: &mut T -> ()) (x: &mut T) =
+  f x
+  f x
+
+let given<K, T, U> (key: K) (x: &mut T) (f: &K -> &mut T -> U) = f key x
+
+let part<T, U> (x: &mut T) (f: &mut T -> U) = f x
+
+struct Bag deriving Debug
+  words: Vector<String>
+  count: u32
+
+let main () =
+  let mut gen = Gen { n: 0 }
+  print "#{gen.three (fun g -> g.next):?}"
+  print "#{gen.three (fun g -> item &mut g):?}"
+  print "#{gen.three (fun g -> g.three (fun h -> h.next)):?} #{gen:?}"
+
+  let mut bag = Bag { words: ["a"], count: 1 }
+  twice (fun b -> b.words.push "b") &mut bag
+  let len = given "k" (&mut bag) fun key b ->
+    b.words.push key.clone
+    b.words.len
+  print "#{len} #{bag:?}"
+
+  // It can also give a part of it back.
+  let last = part &mut bag fun b -> b.words.last
+  print "#{last:?}"
+  let words = part &mut bag fun b -> &mut b.words
+  words.push "c"
+  print "#{bag:?}"

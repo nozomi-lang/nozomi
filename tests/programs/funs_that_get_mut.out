@@ -1,0 +1,6 @@
+[1, 2, 3]
+[Item { name: "n4", price: 5 }, Item { name: "n6", price: 7 }, Item { name: "n8", price: 9 }]
+[[10, 11, 12], [13, 14, 15], [16, 17, 18]] Gen { n: 18 }
+4 Bag { words: ["a", "b", "b", "k"], count: 1 }
+Some "k"
+Bag { words: ["a", "b", "b", "k", "c"], count: 1 }
