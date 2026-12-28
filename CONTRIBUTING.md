@@ -5,25 +5,31 @@ all you need for a first pull request.
 
 ## Set Up
 
-You need macOS or Linux, and [Rust](https://rustup.rs) 1.95 or newer.
+You need macOS or Linux, and [Rust](https://rustup.rs) 1.95 or newer. Fork the
+repository on GitHub, and clone your fork:
 
 ```sh
-git clone https://github.com/nozomi-lang/nozomi && cd nozomi
-rustup component add rust-src
+git clone https://github.com/<your name>/nozomi && cd nozomi
+rustup component add rust-src rustfmt clippy
 ```
 
-Then run the tests:
+Then run some tests:
 
 ```sh
-cargo test                                     # all of them
 cargo test --test type_errors                  # one file of tests
 cargo test ownership_mistakes                  # those with this in their name
+cargo test                                     # all of them
 ```
 
-The first run compiles everything and takes two to four minutes. Later ones take
-about one. The first one needs the network, because some tests use Rust crates. The
-tests of `--check-unsafe` pass without checking anything if
+The first line takes about a minute, because it builds the compiler. All tests take
+about ten minutes on a fast laptop, since they build hundreds of programs. While you
+work, run the files that belong to your change, and all of them once before you send it.
+
+The first full run needs the network, because some tests use Rust crates. The tests of
+`--check-unsafe` pass without checking anything if
 [Miri](https://github.com/rust-lang/miri) isn't installed.
+
+`cargo run guide` shows the whole language on one page.
 
 ## Try a Change
 
@@ -47,6 +53,9 @@ Most tests are Nozomi programs, and need no Rust:
 | `tests/lints` | The same, for warnings |
 | `tests/build-errors` | `x.nz` that only the interpreter runs yet, `x.expect` with the errors of `nozomi build`, and `x.out` |
 
+You write the `.out` or `.expect` file yourself. If it's wrong, the failing test shows
+what it got instead.
+
 [ARCHITECTURE.md](ARCHITECTURE.md) says where to start for each kind of change.
 
 ## Pick Something
@@ -54,19 +63,23 @@ Most tests are Nozomi programs, and need no Rust:
 The [issues](https://github.com/nozomi-lang/nozomi/issues) have labels:
 
 - [`good first issue`](https://github.com/nozomi-lang/nozomi/labels/good%20first%20issue)
-  needs little knowledge of the compiler, and `size: small` is a change in one place.
+  needs little knowledge of the compiler. It says which files to open, and when it is
+  done. Start with one of these.
+- `size: small` is a change in one place.
 - [`help wanted`](https://github.com/nozomi-lang/nozomi/labels/help%20wanted) is
   bigger, and nobody is on it.
 - `area: …` says which part it is about.
 
-Say in the issue that you are working on it. These parts want help the most:
+Say in the issue that you are working on it, and ask there if you get stuck. These parts
+want help the most:
 
 - **The library**, in `std/`. It is written in Nozomi, so it is the best place to
   learn the language.
 - **Editors:** try the extensions in [`editors`](editors), and add more to the language
   server.
 - **Rust crates:** try one that you like, and report what doesn't work.
-- **Systems:** Linux today, and Windows later.
+- **Systems:** Linux on Intel and AMD processors, where the tests have hardly run, and
+  Windows later.
 - **The compiler:** wrong programs that it accepts, right ones that it refuses, and
   errors that don't help.
 
