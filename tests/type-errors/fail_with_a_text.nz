@@ -1,0 +1,17 @@
+enum Problem deriving Debug
+  | Empty
+
+let count (text: String) : Result<usize, Problem> =
+  fail "it is empty" if text.is_empty
+  Ok text.len
+
+let double (n: u32) : Result<u32, Error> =
+  fail 3u32 if n == 0
+  Ok (n * 2)
+
+let half (n: u32) : u32? =
+  fail "odd" if n % 2 == 1
+  Some (n / 2)
+
+let main () =
+  print "#{count "":?} #{double 0:?} #{half 1:?}"

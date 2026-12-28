@@ -1,0 +1,36 @@
+/// `fail "why"` gives an `Error`, as `try … else "why"` does.
+let half (n: u32) : Result<u32, Error> =
+  fail "#{n} is odd" if n % 2 == 1
+  Ok (n / 2)
+
+let quarter (n: u32) : Result<u32, Error> =
+  let first = try half n else "not once"
+  Ok (try half first)
+
+let checked (text: String) =
+  let n: u32 = try text.parse else "no number"
+  let why = "too large"
+  fail why if n > 9
+  Ok n
+
+let plain (n: u32) : Result<u32, String> =
+  fail "none" if n == 0
+  Ok n
+
+let passed (n: u32) : Result<u32, Error> =
+  match half n with
+    | Ok n -> Ok n
+    | Err e -> fail e
+
+let main () =
+  for n in [3u32, 4, 6]
+    match quarter n with
+      | Ok x -> print "#{x}"
+      | Err e -> print "#{e}"
+  for text in ["7", "12", "x"]
+    match checked text with
+      | Ok x -> print "#{x}"
+      | Err e -> print "#{e}"
+  print "#{plain 0:?} #{passed 5 |> .is_err}"
+  let each = [1u32, 2].map fun n -> half n |> .is_ok
+  print "#{each:?}"
