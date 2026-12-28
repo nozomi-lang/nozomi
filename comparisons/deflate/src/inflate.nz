@@ -113,7 +113,7 @@ let block (bits: &mut Bits) (out: &mut Out) (symbols: &Table) (distances: &Table
     let mut entry = first_symbols[usize.from loaded && SYMBOLS - 1]
 
     let word = if next + 8 <= input.len then u64.from_le_bytes input[next..next + 8] else try last_bytes input next
-    loaded = loaded || word *% (1 << (count && 63))
+    loaded = loaded || word <<% (count && 63)
     next += usize.from ((63 ^ count) >> 3)
     count = count || 56
 
@@ -165,7 +165,7 @@ let block (bits: &mut Bits) (out: &mut Out) (symbols: &Table) (distances: &Table
     count -= u64.from (entry && 63)
 
     let word = if next + 8 <= input.len then u64.from_le_bytes input[next..next + 8] else try last_bytes input next
-    loaded = loaded || word *% (1 << (count && 63))
+    loaded = loaded || word <<% (count && 63)
     next += usize.from ((63 ^ count) >> 3)
     count = count || 56
 

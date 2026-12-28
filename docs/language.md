@@ -211,7 +211,7 @@ some
 ```
 
 The bits are `&&`, `||`, `^`, `!`, `<<` and `>>` on numbers, the same operators
-as for `bool`.
+as for `bool`. `<<` stops the program if a bit that is set falls out: `<<%` lets it.
 
 ## Types, `match` and Traits
 

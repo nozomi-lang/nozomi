@@ -65,6 +65,7 @@ let main () =
   print "#{n + n:?} #{n - i32x4.all 1:?} #{n * n:?} #{-n:?} #{n.abs:?}"
   print "#{n && i32x4.all 7:?} #{n || i32x4.all 1:?} #{n ^ n:?} #{!n:?}"
   print "#{n << i32x4.all 2:?} #{n >> i32x4.all 1:?}"
+  print "#{n <<% i32x4.all 30:?} #{u8x4.load [250, 5, 128, 0] 0 <<% u8x4.all 1:?}"
   let bytes = u8x4.load [250, 5, 128, 0] 0
   print "#{bytes +% u8x4.all 10:?} #{bytes -% u8x4.all 10:?} #{bytes *% u8x4.all 3:?}"
   let wide = u32x4.from bytes

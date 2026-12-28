@@ -107,9 +107,9 @@ impl Finder<'_> {
             Add | Sub | Mul => Some(("overflow", self.overflow(op, ty, sides, at))),
             Div | Rem if by.is_some_and(|n| n > 0) => None,
             Div | Rem => always("division by 0", "only a division by a plain number needs no check"),
-            Shr if by.is_some_and(|n| (0..bits(ty)).contains(&n)) => None,
+            Shr | WrapShl if by.is_some_and(|n| (0..bits(ty)).contains(&n)) => None,
             Shl => always("overflow", "a shift to the left is always checked, so that it loses no bits"),
-            Shr => always("overflow", "only a shift by a plain number needs no check"),
+            Shr | WrapShl => always("overflow", "only a shift by a plain number needs no check"),
             _ => None,
         }
     }

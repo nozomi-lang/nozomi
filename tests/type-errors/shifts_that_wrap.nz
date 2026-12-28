@@ -1,0 +1,7 @@
+let f (bits: u32) (at: u64) : u32 = bits <<% at
+
+let main () =
+  print (1.5 <<% 2.0)
+  print (true <<% false)
+  print (1u8 <<% 1u32)
+  print (f 1 2)

@@ -159,6 +159,7 @@ pub enum Punct {
     PipeArrow,
     Caret,
     ShiftLeft,
+    ShiftLeftPercent,
     ShiftRight,
     EqEq,
     NotEq,
@@ -208,6 +209,7 @@ impl Punct {
             Punct::PipeArrow => "|>",
             Punct::Caret => "^",
             Punct::ShiftLeft => "<<",
+            Punct::ShiftLeftPercent => "<<%",
             Punct::ShiftRight => ">>",
             Punct::EqEq => "==",
             Punct::NotEq => "!=",
@@ -748,6 +750,14 @@ impl<'a> Lexer<'a> {
             return;
         }
 
+        if self.peek() == Some(b'<') && self.peek_at(1) == Some(b'<') && self.peek_at(2) == Some(b'%') {
+            self.bump();
+            self.bump();
+            self.bump();
+            self.push_token(TokenKind::Punct(Punct::ShiftLeftPercent), start);
+            return;
+        }
+
         // Two-character punctuation first.
         const TWO: &[(u8, u8, Punct)] = &[
             (b':', b':', Punct::ColonColon),
@@ -968,7 +978,7 @@ mod tests {
     #[test]
     fn multi_character_punctuation() {
         assert_eq!(
-            kinds(":: -> |> == != <= >= << >> && || += -= *= /= %= *% +% -%"),
+            kinds(":: -> |> == != <= >= << >> && || += -= *= /= %= *% +% -% <<%"),
             vec![
                 TokenKind::Punct(Punct::ColonColon),
                 TokenKind::Punct(Punct::Arrow),
@@ -989,6 +999,7 @@ mod tests {
                 TokenKind::Punct(Punct::StarPercent),
                 TokenKind::Punct(Punct::PlusPercent),
                 TokenKind::Punct(Punct::MinusPercent),
+                TokenKind::Punct(Punct::ShiftLeftPercent),
             ]
         );
     }

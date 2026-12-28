@@ -67,6 +67,7 @@ pub trait Int: Num + Ord {
     fn wrap_sub(self, o: Self, at: &str) -> Self;
     fn wrap_mul(self, o: Self, at: &str) -> Self;
     fn shl(self, o: Self, at: &str) -> Self;
+    fn wrap_shl(self, o: Self, at: &str) -> Self;
     fn shr(self, o: Self, at: &str) -> Self;
     fn abs(self, at: &str) -> Self;
     fn pow(self, e: u32, at: &str) -> Self;
@@ -93,6 +94,7 @@ stops! {
     fn overflow(op: &str, ty: &str, at: &str) {
         let wraps = match op {
             "+" | "-" | "*" => format!("; `{op}%` wraps"),
+            "<<" => format!("; `<<%` lets bits fall out"),
             _ => format!(""),
         };
     
@@ -152,6 +154,9 @@ macro_rules! ints { ($($t:ident)*) => { $(
             // A bit shifted out is an overflow.
             let r = u32::try_from(o).ok().and_then(|n| self.checked_shl(n).filter(|r| r >> n == self));
             match r { Some(x) => x, None => overflow("<<", stringify!($t), at) }
+        }
+        #[inline(always)] fn wrap_shl(self, o: Self, at: &str) -> Self {
+            match u32::try_from(o).ok().and_then(|n| self.checked_shl(n)) { Some(x) => x, None => overflow("<<%", stringify!($t), at) }
         }
         #[inline(always)] fn shr(self, o: Self, at: &str) -> Self {
             match u32::try_from(o).ok().and_then(|n| self.checked_shr(n)) { Some(x) => x, None => overflow(">>", stringify!($t), at) }

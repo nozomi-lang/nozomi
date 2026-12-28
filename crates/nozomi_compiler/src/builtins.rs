@@ -121,6 +121,7 @@ pub fn int_op(op: BinOp, a: Whole, b: Whole, ty: &str) -> Option<Whole> {
             WrapMul => Some(a.wrapping_mul(b)),
             // A bit shifted out is an overflow.
             Shl => shift.and_then(|n| a.checked_shl(n).filter(|r| r >> n == a)),
+            WrapShl => shift.and_then(|n| a.checked_shl(n)),
             Shr | Compose => shift.and_then(|n| a.checked_shr(n)),
             Xor => Some(a ^ b),
             And => Some(a & b),
@@ -531,7 +532,11 @@ pub fn binop<'a>(it: &mut Interp<'a>, op: BinOp, a: Value<'a>, b: Value<'a>, spa
                 None => {
                     let t = of.map(|t| format!(" on `{}`", t.name)).unwrap_or_default();
                     let op = op.text();
-                    let wraps = if matches!(op, "+" | "-" | "*") { format!("; `{op}%` wraps") } else { String::new() };
+                    let wraps = match op {
+                        "+" | "-" | "*" => format!("; `{op}%` wraps"),
+                        "<<" => "; `<<%` lets bits fall out".into(),
+                        _ => String::new(),
+                    };
                     err(span, format!("integer overflow in `{op}`{t} (it traps, always{wraps})"))
                 }
             }

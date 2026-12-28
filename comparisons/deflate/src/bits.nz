@@ -15,9 +15,9 @@ impl Bits
 
   /// Loads as many whole bytes as there is room for. Then there are at least 56 bits.
   let load &mut self : Result<(), Problem> =
-    // This is `word << count`, but the bits that fall out don't stop the program. Bits above the
-    // new `count` are loaded too. The next time, the same ones come to the same place.
-    self.loaded = self.loaded || (try word self.input self.next) *% (1 << (self.count && 63))
+    // Bits above the new `count` are loaded too. The next time, the same ones come to the same
+    // place.
+    self.loaded = self.loaded || (try word self.input self.next) <<% (self.count && 63)
     self.next += usize.from ((63 ^ self.count) >> 3)
     self.count = self.count || 56
 

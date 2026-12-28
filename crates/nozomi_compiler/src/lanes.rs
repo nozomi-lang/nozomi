@@ -79,7 +79,7 @@ pub fn has_operator(of: &str, op: BinOp) -> bool {
         Add | Sub | Mul => of != "bool",
         Div => is_float(of),
         And | Or | Xor => !is_float(of),
-        WrapAdd | WrapSub | WrapMul | Shl | Shr | Compose => of != "bool" && !is_float(of),
+        WrapAdd | WrapSub | WrapMul | Shl | WrapShl | Shr | Compose => of != "bool" && !is_float(of),
         _ => false,
     }
 }

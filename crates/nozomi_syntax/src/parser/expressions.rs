@@ -81,6 +81,7 @@ impl Parser<'_> {
             K::P(Punct::Caret) => (BinOp::Xor, 4),
             K::P(Punct::PipeArrow) => (BinOp::Pipe, 5),
             K::P(Punct::ShiftLeft) => (BinOp::Shl, 6),
+            K::P(Punct::ShiftLeftPercent) => (BinOp::WrapShl, 6),
             K::P(Punct::ShiftRight) => (BinOp::Shr, 6),
             K::P(Punct::Plus) => (BinOp::Add, 7),
             K::P(Punct::Minus) => (BinOp::Sub, 7),

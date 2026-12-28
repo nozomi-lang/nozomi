@@ -111,7 +111,7 @@ let distance_to (input: &Vector<u8>) (at: usize) (bytes: u32) (place: u32) : usi
 let see (recent: &mut Vector<u64>) (bytes: u32) (at: usize) : u64 =
   let hash = hash_of bytes
   let places = recent[hash]
-  recent[hash] = places *% (1 << 32) || u64.from at && 0xffff_ffff
+  recent[hash] = places <<% 32 || u64.from at && 0xffff_ffff
   places
 
 /// How hard to look.

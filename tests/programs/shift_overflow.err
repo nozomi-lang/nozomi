@@ -1,1 +1,1 @@
-integer overflow in `<<` on `u8` (it traps, always)
+integer overflow in `<<` on `u8` (it traps, always; `<<%` lets bits fall out)

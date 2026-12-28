@@ -902,8 +902,8 @@ impl<'a> Checker<'a> {
                     Ty::Error
                 }
             }
-            WrapAdd | WrapSub | WrapMul | Shl | Xor => {
-                if op == Shl {
+            WrapAdd | WrapSub | WrapMul | Shl | WrapShl | Xor => {
+                if matches!(op, Shl | WrapShl) {
                     self.same_sides(a, b, &lt, &rt, span);
                 } else {
                     self.expect(&lt, &rt, &b.span);

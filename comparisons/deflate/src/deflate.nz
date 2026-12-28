@@ -193,7 +193,7 @@ let write_codes (input: &Vector<u8>) (matches: &Vector<u64>) (lengths: &Lengths)
 
     for byte in input[at..at + literals]
       let code = symbols[usize.from byte]
-      bits = bits || u64.from (code >> 8) *% (1 << count)
+      bits = bits || u64.from (code >> 8) <<% count
       count += u64.from (code && 255)
       store (&mut bytes) len bits
       len += usize.from (count >> 3)
@@ -201,14 +201,14 @@ let write_codes (input: &Vector<u8>) (matches: &Vector<u64>) (lengths: &Lengths)
       count = count && 7
 
     let code = whole[length]
-    bits = bits || u64.from (code >> 8) *% (1 << count)
+    bits = bits || u64.from (code >> 8) <<% count
     count += u64.from (code && 255)
     let symbol = distance_symbol distance
     let code = distances[symbol]
     let (shortest, more) = DISTANCE_STEPS[symbol]
-    bits = bits || u64.from (code >> 8) *% (1 << count)
+    bits = bits || u64.from (code >> 8) <<% count
     count += u64.from (code && 255)
-    bits = bits || u64.from (distance + 1 - usize.from shortest) *% (1 << count)
+    bits = bits || u64.from (distance + 1 - usize.from shortest) <<% count
     count += u64.from more
     store (&mut bytes) len bits
     len += usize.from (count >> 3)

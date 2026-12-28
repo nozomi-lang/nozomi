@@ -1803,7 +1803,7 @@ fn a_closure_whose_arms_use_its_parameter_stays() {
 /// What the formatter writes for an operator has to be a value.
 #[test]
 fn every_operator_can_be_a_value() {
-    let all = "|| && == != < <= > >= ^ |> << >> + - +% -% * / % *%";
+    let all = "|| && == != < <= > >= ^ |> << <<% >> + - +% -% * / % *%";
 
     for op in all.split(' ') {
         let formatted = format(&format!("let f = fun a b -> a {op} b\n"));

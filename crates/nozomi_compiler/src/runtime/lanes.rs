@@ -384,6 +384,7 @@ pub trait WholeLanes: Sized {
     fn wrap_sub(self, o: Self, at: &str) -> Self;
     fn wrap_mul(self, o: Self, at: &str) -> Self;
     fn shl(self, o: Self, at: &str) -> Self;
+    fn wrap_shl(self, o: Self, at: &str) -> Self;
     fn shr(self, o: Self, at: &str) -> Self;
 }
 /// `$add` and `$sub` tell in which lanes the result `r` of `a` and `b` is wrong.
@@ -424,6 +425,10 @@ macro_rules! int_lanes { ($t:ident, |$a:ident, $b:ident, $r:ident| $add:expr, $s
             let back = by_register(&r, &o, <$t>::down);
             if too_far(&o, <$t>::BITS as $t) || any(&r, |i| registers::xor(register(&back, i), register(&self, i))) { overflow("<<", stringify!($t), at) }
             r
+        }
+        #[inline(always)] fn wrap_shl(self, o: Self, at: &str) -> Self {
+            if too_far(&o, <$t>::BITS as $t) { overflow("<<%", stringify!($t), at) }
+            by_register(&self, &o, <$t>::up)
         }
         #[inline(always)] fn shr(self, o: Self, at: &str) -> Self {
             if too_far(&o, <$t>::BITS as $t) { overflow(">>", stringify!($t), at) }

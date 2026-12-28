@@ -32,7 +32,7 @@ const OPERATORS = [
   [PREC.compare, ['==', '!=', '<', '<=', '>', '>=']],
   [PREC.xor, ['^']],
   [PREC.pipe, ['|>']],
-  [PREC.shift, ['<<', '>>']],
+  [PREC.shift, ['<<', '<<%', '>>']],
   [PREC.add, ['+', '-', '+%', '-%']],
   [PREC.multiply, ['*', '/', '%', '*%']],
 ];

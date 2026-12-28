@@ -133,7 +133,7 @@ fn kind(code: &str, is_inside: bool) -> (&'static str, &str) {
         return ("variant", word(variant));
     }
 
-    let start = code.strip_prefix("unsafe ").unwrap_or(code);
+    let start = ["unsafe ", "ignorable "].iter().find_map(|word| code.strip_prefix(word)).unwrap_or(code);
 
     if let Some(value) = start.strip_prefix("val ") {
         let name = word(value);

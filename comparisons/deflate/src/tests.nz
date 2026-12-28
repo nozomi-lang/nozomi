@@ -97,9 +97,9 @@ let damaged_ones_give_an_error () =
     let mut damaged = kinds.clone
 
     for _ in 0..3
-      random = random ^ random *% (1 << 13)
+      random = random ^ random <<% 13
       random = random ^ random >> 7
-      random = random ^ random *% (1 << 17)
+      random = random ^ random <<% 17
       let at = usize.from (random >> 8) % kinds.len
       damaged[at] = damaged[at] ^ 1 << u8.truncate_from (random && 7)
 
@@ -119,9 +119,9 @@ let noise (len: usize) : Vector<u8> =
   let mut out = []
 
   while out.len < len
-    random = random ^ random *% (1 << 13)
+    random = random ^ random <<% 13
     random = random ^ random >> 7
-    random = random ^ random *% (1 << 17)
+    random = random ^ random <<% 17
     out.push (u8.truncate_from (random >> 24))
 
   out

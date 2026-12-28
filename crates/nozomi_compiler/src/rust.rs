@@ -1688,6 +1688,7 @@ impl{args} nz::Show for {name}{args} {{
             WrapSub => "wrap_sub",
             WrapMul => "wrap_mul",
             Shl => "shl",
+            WrapShl => "wrap_shl",
             Shr | Compose => "shr",
             Xor => return ("(".into(), " ^ ", ")".into()),
             And => return ("(".into(), " & ", ")".into()),

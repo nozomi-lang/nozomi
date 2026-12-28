@@ -479,6 +479,7 @@ fn ends_with_binop(tokens: &[Token]) -> bool {
                 | Punct::MinusPercent
                 | Punct::Caret
                 | Punct::ShiftLeft
+                | Punct::ShiftLeftPercent
                 | Punct::ShiftRight
                 | Punct::PipeArrow
                 | Punct::EqEq

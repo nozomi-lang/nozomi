@@ -28,8 +28,10 @@ const CHECKS: &[(&str, &str)] = &[
     ("nz::Length::add(", "+"),
     ("nz::Length::sub(", "-"),
     ("nz::Int::shl(", "<<"),
+    ("nz::Int::wrap_shl(", "<<%"),
     ("nz::Int::shr(", ">>"),
     ("nz::WholeLanes::shl(", "<<"),
+    ("nz::WholeLanes::wrap_shl(", "<<%"),
     ("nz::WholeLanes::shr(", ">>"),
     ("nz::add_all(", "sum"),
     ("nz::items_sum(", "sum"),
@@ -99,10 +101,16 @@ fn written(rust: &str, file: &str) -> BTreeSet<(String, String)> {
             let given = arguments(&rust[at + call.len()..]);
             let Some(place) = given.last().and_then(|x| x.strip_prefix('"')?.strip_suffix('"')) else { continue };
             // `4_usize`
-            let is_number = |x: &str| x.split('_').next().is_some_and(|n| n.parse::<u64>().is_ok_and(|n| n > 0));
+            let number = |x: &str| x.split('_').next()?.parse::<u64>().ok();
 
             // By a plain number, there is nothing left of the check.
-            if place.starts_with(file) && !(matches!(*sign, "/" | "%" | ">>") && is_number(given[1])) {
+            let is_checked = match *sign {
+                "/" | "%" => number(given[1]).is_none_or(|n| n == 0),
+                ">>" | "<<%" => number(given[1]).is_none(),
+                _ => true,
+            };
+
+            if place.starts_with(file) && is_checked {
                 found.insert((sign.to_string(), place.to_string()));
             }
         }

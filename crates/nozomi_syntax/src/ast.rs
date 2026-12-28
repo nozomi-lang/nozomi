@@ -453,6 +453,8 @@ pub enum BinOp {
     WrapSub,
     WrapMul,
     Shl,
+    /// The bits that don't fit fall out.
+    WrapShl,
     Shr,
     Xor,
     And,
@@ -485,6 +487,7 @@ impl BinOp {
             WrapSub => "-%",
             WrapMul => "*%",
             Shl => "<<",
+            WrapShl => "<<%",
             Shr => ">>",
             Xor => "^",
             And => "&&",

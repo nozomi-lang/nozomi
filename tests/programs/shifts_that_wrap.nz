@@ -1,0 +1,14 @@
+/// `<<%` lets the bits that don't fit fall out.
+const HIGH = 0xffu8 <<% 4
+
+let mix (x: u64) = x ^ x <<% 13
+
+let main () =
+  let x = 0b1010_0001u8
+  print "#{x <<% 1} #{x <<% 7} #{x <<% 0} #{HIGH}"
+  print "#{1i32 <<% 31} #{-3i8 <<% 7} #{i128.MAX <<% 1} #{u128.MAX <<% 127}"
+  print "#{mix u64.MAX} #{[1u8, 200].map (_ <<% 1):?} #{[1u32, 2, 3].fold 1 (<<%)}"
+  let mut by = 0u32
+  while by < 32
+    if (3u32 <<% by) != 3 *% (1 << by) then print "wrong at #{by}"
+    by += 1
