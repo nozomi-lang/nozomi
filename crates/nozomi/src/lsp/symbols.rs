@@ -28,7 +28,7 @@ pub fn symbols(text: &str, encoding: PositionEncoding) -> Json {
 
 /// The text with a space for each bracket that nothing closes. Such a bracket is common while
 /// someone writes a call, and all that follows would be inside it.
-fn without_open_brackets(text: &str) -> String {
+pub fn without_open_brackets(text: &str) -> String {
     let lexed = lex(text);
     let mut source = text.to_string();
     let mut open = Vec::new();

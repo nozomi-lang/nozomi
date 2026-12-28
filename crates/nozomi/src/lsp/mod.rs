@@ -4,6 +4,7 @@ mod actions;
 mod completion;
 mod definition;
 mod diagnostics;
+mod folding;
 mod hints;
 mod hover;
 mod nav;
@@ -385,6 +386,7 @@ impl<W: Write> Server<W> {
             "textDocument/completion" => self.on_completion(params),
             "textDocument/inlayHint" => self.on_inlay_hint(params),
             "textDocument/documentSymbol" => self.on_document_symbol(params),
+            "textDocument/foldingRange" => self.on_folding_range(params),
             "textDocument/signatureHelp" => self.on_signature_help(params),
             "textDocument/formatting" => self.on_formatting(params),
             "textDocument/codeAction" => self.on_code_action(params),
@@ -447,6 +449,7 @@ impl<W: Write> Server<W> {
             ),
             ("inlayHintProvider".into(), Json::Bool(true)),
             ("documentSymbolProvider".into(), Json::Bool(true)),
+            ("foldingRangeProvider".into(), Json::Bool(true)),
             (
                 "signatureHelpProvider".into(),
                 Json::Object(vec![(
@@ -823,6 +826,11 @@ impl<W: Write> Server<W> {
     fn on_document_symbol(&mut self, params: &Json) -> Result<Json, (i64, String)> {
         let text = self.text_of(&parse_text_doc(params)?)?;
         Ok(symbols::symbols(&text, self.encoding))
+    }
+
+    fn on_folding_range(&mut self, params: &Json) -> Result<Json, (i64, String)> {
+        let text = self.text_of(&parse_text_doc(params)?)?;
+        Ok(folding::folds(&text))
     }
 
     fn on_signature_help(&mut self, params: &Json) -> Result<Json, (i64, String)> {

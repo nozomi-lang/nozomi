@@ -2537,3 +2537,49 @@ fn hover_shows_what_a_rust_function_asks_for() {
     assert!(hover.contains("<T: Ord>"), "{hover}");
     assert_eq!(c.shutdown_and_exit(), 0);
 }
+
+/// The folds of a file as `first-last kind`, one for each part that an editor can fold.
+fn folds(c: &mut Client, uri: &str, text: &str) -> Vec<String> {
+    c.did_open(uri, 1, text);
+    let document = Json::Object(vec![("uri".into(), Json::Str(uri.into()))]);
+    let answer = c.call("textDocument/foldingRange", Json::Object(vec![("textDocument".into(), document)]));
+    let folds = answer.get("result").unwrap_or_else(|| panic!("{answer:?}")).items();
+
+    folds
+        .iter()
+        .map(|f| {
+            let first = f.get("startLine").and_then(Json::i64).unwrap();
+            let last = f.get("endLine").and_then(Json::i64).unwrap();
+            let kind = f.get("kind").and_then(Json::str).unwrap_or("code");
+            format!("{first}-{last} {kind}")
+        })
+        .collect()
+}
+
+#[test]
+fn folding_ranges_have_items_arms_comments_and_imports() {
+    let dir = workspace("folding");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let uri = path_to_uri(&dir.join("main.nz"));
+    let source = "// First line.\n// Second line.\nuse Nozomi.Deque\nuse Nozomi.Core.Eight\n\n/// Doc.\n/// More.\nstruct Order\n  id: u32\n  name: String\n\nenum Shape\n  | Dot\n  | Box { w: u32 }\n\ntrait Named\n  val name : () -> String\n  default val twice : () -> String\n  let twice () = \"#{Self.name} #{Self.name}\"\n\nimpl Order\n  let label &self : String =\n    \"order\"\n\nlet main () =\n  match 1 with\n    | 1 ->\n      print \"one\"\n      print \"two\"\n    | _ -> print \"other\"\n  print \"done\"\n\nlet x = 1 // note\n// Block one.\n// Block two.\n\nlet broken = (1 +\n";
+    let shown = folds(&mut c, &uri, source);
+    assert_eq!(
+        shown,
+        [
+            "0-1 comment",
+            "2-3 imports",
+            "5-6 comment",
+            "7-9 code",
+            "11-13 code",
+            "15-18 code",
+            "20-22 code",
+            "21-22 code",
+            "24-30 code",
+            "26-28 code",
+            "33-34 comment",
+        ],
+        "{shown:?}"
+    );
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
