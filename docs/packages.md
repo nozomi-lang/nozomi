@@ -21,6 +21,16 @@ nozomi add --git https://example.org/words --tag v1
 
 The package says its name itself. For another one, put it first: `nozomi add my-words --git …`.
 
+A repository can have several packages, each in a folder of its own. Say its name, and
+Nozomi finds the folder:
+
+```sh
+nozomi add http --git https://example.org/tools
+```
+
+If no package there has the name, it is the one at the top. All packages that a program
+uses from one repository are at the same commit.
+
 Then `use` what you need. A name like `my-shop` is `MyShop` in code:
 
 ```text

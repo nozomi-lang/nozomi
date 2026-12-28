@@ -2,7 +2,7 @@
 //! Each is in a folder, or in a Git repository that is fetched once.
 
 use crate::disk::{use_now, Store};
-use crate::rust_crates::{cache, find_manifest};
+use crate::rust_crates::{cache, find_manifest, name_in};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -105,7 +105,7 @@ impl Packages {
         for (name, keys) in listed {
             let folder = match source(&name, &keys).map_err(wrong)? {
                 Source::Folder(path) => place.join(path),
-                Source::Git(url, wanted) => self.lock.fetch(&name, &url, &wanted)?,
+                Source::Git(url, wanted) => named(&self.lock.fetch(&name, &url, &wanted)?, &name, &url)?,
             };
 
             if !folder.join("package.toml").is_file() {
@@ -342,6 +342,75 @@ fn source(name: &str, keys: &Keys) -> Result<Source, String> {
     }
 }
 
+// ------------------------------------------------------------- In a Git repository
+
+/// The folder of the package with this name in the files of a repository, or the one at the
+/// top, which can have any.
+fn named(repository: &Path, name: &str, url: &str) -> Result<PathBuf, Problem> {
+    let name_of = |folder: &Path| name_in(&std::fs::read_to_string(folder.join("package.toml")).ok()?);
+    let is_at_top = repository.join("package.toml").is_file();
+
+    if is_at_top && name_of(repository).as_deref() == Some(name) {
+        return Ok(repository.into());
+    }
+
+    let all = libraries(repository);
+    let found: Vec<&PathBuf> = all.iter().filter(|(n, _)| n == name).map(|(_, folder)| folder).collect();
+
+    match found.as_slice() {
+        [folder] => Ok(repository.join(folder)),
+        [] if is_at_top => Ok(repository.into()),
+        [] => {
+            let help = (!all.is_empty()).then(|| format!("it has {}", names(&all)));
+            Err((format!("`{url}` has no package `{name}`"), help))
+        }
+        _ => {
+            let folders: Vec<String> = found.iter().map(|folder| format!("`{}`", folder.display())).collect();
+            let help = format!("they are in {}", folders.join(" and "));
+            Err((format!("`{url}` has several packages `{name}`"), Some(help)))
+        }
+    }
+}
+
+/// The packages in the folders of a repository: each name, and the way to it.
+fn libraries(repository: &Path) -> Vec<(String, PathBuf)> {
+    let mut found = Vec::new();
+    let mut folders = vec![PathBuf::new()];
+
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(repository.join(&folder)).into_iter().flatten().flatten() {
+            let name = entry.file_name();
+            // A link could lead out of the repository, or in circles.
+            let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
+
+            if is_folder && name != "target" && !name.as_encoded_bytes().starts_with(b".") {
+                folders.push(folder.join(name));
+            }
+        }
+
+        let place = repository.join(&folder);
+
+        // Without it, it is a program.
+        if place.join("src/lib.nz").is_file() {
+            let manifest = std::fs::read_to_string(place.join("package.toml")).unwrap_or_default();
+            found.extend(name_in(&manifest).map(|name| (name, folder)));
+        }
+    }
+
+    found.sort();
+    found
+}
+fn names(all: &[(String, PathBuf)]) -> String {
+    let mut names: Vec<String> = all.iter().map(|(name, _)| format!("`{name}`")).collect();
+    names.dedup();
+    names.join(", ")
+}
+/// `words` of `https://example.org/words.git`.
+fn last_part(url: &str) -> &str {
+    let last = url.trim_end_matches('/').rsplit(['/', ':', '\\']).next().unwrap_or(url);
+    last.strip_suffix(".git").unwrap_or(last)
+}
+
 // ------------------------------------------------------------- package.lock
 
 /// Which commit each Git package is at, so that every computer has the same.
@@ -408,7 +477,8 @@ impl Lock {
         out
     }
 
-    /// The folder with the files of a commit.
+    /// The folder with the files of a commit. Every package of the repository uses the same one,
+    /// so that they share what they need of each other.
     fn fetch(&mut self, name: &str, url: &str, wanted: &str) -> Result<PathBuf, Problem> {
         let is_it = |l: &&Locked| l.git == url && l.wanted == wanted;
         let known = self.used.iter().chain(&self.old).find(is_it).map(|l| l.rev.clone());
@@ -416,7 +486,7 @@ impl Lock {
         let place = |rev: &str| {
             let mut hasher = DefaultHasher::new();
             (url, rev).hash(&mut hasher);
-            folder.join(format!("{name}-{:016x}", hasher.finish()))
+            folder.join(format!("{}-{:016x}", last_part(url), hasher.finish()))
         };
 
         if known.is_none() && LOCKED.load(Relaxed) {

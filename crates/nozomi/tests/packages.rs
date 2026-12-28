@@ -220,6 +220,93 @@ fn git_packages_stay_at_their_commit() {
     assert!(!is_run && out.contains("cannot fetch the package `words`"), "{out}");
 }
 
+/// Two packages of one repository are at the same commit, and share the package that both need.
+#[test]
+fn a_repository_can_have_several_packages() {
+    let here = folder("several");
+    let many = here.join("many");
+    let needs_tea = |name: &str| {
+        format!("[package]\nname = \"{name}\"\n\n[dependencies]\ntea = {{ path = \"../../deep/er/tea\" }}\n")
+    };
+    write(
+        &many,
+        &[
+            ("deep/er/tea/package.toml", "[package]\nname = \"tea\"\n"),
+            ("deep/er/tea/src/lib.nzi", "struct Tea\n  grams: u32\n"),
+            ("deep/er/tea/src/lib.nz", ""),
+            ("packages/buy/package.toml", &needs_tea("buy")),
+            ("packages/buy/src/lib.nzi", "use Tea.Tea\n\nval buy : u32 -> Tea\n"),
+            ("packages/buy/src/lib.nz", "let buy grams = Tea { grams }\n"),
+            ("packages/drink/package.toml", &needs_tea("drink")),
+            ("packages/drink/src/lib.nzi", "use Tea.Tea\n\nval drink : &Tea -> String\n"),
+            ("packages/drink/src/lib.nz", "let drink tea = \"#{tea.grams} g\"\n"),
+            // A program isn't a package for others.
+            ("examples/buy/package.toml", "[package]\nname = \"buy\"\n"),
+            ("examples/buy/src/main.nz", "let main () = print 1.5\n"),
+            ("one/twice/package.toml", "[package]\nname = \"twice\"\n"),
+            ("one/twice/src/lib.nz", ""),
+            ("two/twice/package.toml", "[package]\nname = \"twice\"\n"),
+            ("two/twice/src/lib.nz", ""),
+        ],
+    );
+    git(&many, &["init", "--quiet", "-b", "main"]);
+    git(&many, &["add", "-A"]);
+    git(&many, &["commit", "--quiet", "-m", "one"]);
+
+    let app = here.join("app");
+    let main = "use Buy.buy\nuse Drink.drink\n\nlet main () = print (drink (buy 5))\n";
+    write(&app, &[("package.toml", "[package]\nname = \"app\"\n"), ("src/main.nz", main)]);
+    let url = many.display().to_string();
+
+    for name in ["buy", "drink"] {
+        let (is_added, out) = nozomi(&app, &["add", name, "--git", &url]);
+        assert!(is_added && out.contains(&format!("`{name} = {{ git = \"{url}\" }}`")), "{out}");
+    }
+
+    assert_eq!(nozomi(&app, &["run", "--locked", "--offline", "src/main.nz"]), ok("5 g\n"));
+    assert_eq!(both(&app)[1].as_ref().unwrap().matches("[[nozomi]]").count(), 1);
+
+    let before = both(&app);
+    let fails = |args: &[&str], message: &str| {
+        let (is_done, out) = nozomi(&app, &[&["add"], args, &["--git", &url]].concat());
+        assert!(!is_done && out == message.replace("URL", &url), "{out}");
+        assert_eq!(both(&app), before);
+    };
+    fails(
+        &[],
+        "error: `URL` has no `package.toml` at the top\n\
+         \x20  = help: say which of its packages, as in `nozomi add buy --git …`: `buy`, `drink`, `tea`, `twice`\n",
+    );
+    fails(&["milk"], "error: `URL` has no package `milk`\n   = help: it has `buy`, `drink`, `tea`, `twice`\n");
+    fails(
+        &["twice"],
+        "error: `URL` has several packages `twice`\n   = help: they are in `one/twice` and `two/twice`\n",
+    );
+}
+
+/// The name of a package in a folder comes before the package at the top, which can have any.
+#[test]
+fn a_repository_can_have_a_package_at_the_top_and_in_a_folder() {
+    let here = folder("top");
+    let words = words(&here);
+    write(
+        &words,
+        &[
+            ("more/whisper/package.toml", "[package]\nname = \"whisper\"\n"),
+            ("more/whisper/src/lib.nzi", "val whisper : String -> String\n"),
+            ("more/whisper/src/lib.nz", "let whisper (text: String) = text.lower\n"),
+        ],
+    );
+    git(&words, &["add", "-A"]);
+    git(&words, &["commit", "--quiet", "-m", "two"]);
+    let app = here.join("app");
+    let lines = ["loud", "whisper"].map(|name| format!("{name} = {{ git = \"{}\" }}\n", words.display()));
+    let main = "use Loud.shout\nuse Whisper.whisper\n\n\
+                let main () = print \"#{shout \"a\"} #{whisper \"B\"}\"\n";
+    write(&app, &[("package.toml", &format!("[dependencies]\n{}", lines.concat())), ("src/main.nz", main)]);
+    assert_eq!(nozomi(&app, &["run"]), ok("A! b\n"));
+}
+
 /// A version of the Rust crate `greet`, in a folder that Cargo takes for crates.io.
 fn greet(here: &Path, version: &str) {
     write(

@@ -4,7 +4,10 @@
 //! changes nothing.
 
 use super::manifest::{entries, with, without, Table};
-use super::{dependencies, lock_of_cargo, shown, source, with_cargo, Lock, Locked, Packages, Problem, Source};
+use super::{
+    dependencies, last_part, libraries, lock_of_cargo, names, shown, source, with_cargo, Lock, Locked, Packages,
+    Problem, Source,
+};
 use crate::export::way;
 use crate::rust_crates::{line_for, new_lock, Newer};
 use std::fs::{self, File};
@@ -89,7 +92,7 @@ impl Project {
             Place::Git(url, wanted) => {
                 let name = match name {
                     Some(name) => name.to_string(),
-                    None => name_in(&lock.fetch(last_part(url), url, wanted)?, url)?,
+                    None => name_at_top(&lock.fetch(last_part(url), url, wanted)?, url)?,
                 };
                 let version = match wanted.split_once(' ') {
                     Some((key, value)) => format!(", {key} = {}", quoted(value)?),
@@ -222,9 +225,12 @@ fn name_in(folder: &Path, place: &str) -> Result<String, Problem> {
         (format!("the `package.toml` in `{place}` has no `name`"), Some(help.into()))
     })
 }
-fn last_part(url: &str) -> &str {
-    let last = url.trim_end_matches('/').rsplit(['/', ':', '\\']).next().unwrap_or(url);
-    last.strip_suffix(".git").unwrap_or(last)
+/// The name of the package that a repository is, if it is one.
+fn name_at_top(repository: &Path, url: &str) -> Result<String, Problem> {
+    let all = if repository.join("package.toml").is_file() { Vec::new() } else { libraries(repository) };
+    let Some((one, _)) = all.first() else { return name_in(repository, url) };
+    let help = format!("say which of its packages, as in `nozomi add {one} --git …`: {}", names(&all));
+    Err((format!("`{url}` has no `package.toml` at the top"), Some(help)))
 }
 fn quoted(text: &str) -> Result<String, Problem> {
     match text.contains(['"', '\\', '\n']) {
