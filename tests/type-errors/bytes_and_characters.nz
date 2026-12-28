@@ -1,0 +1,15 @@
+let main () =
+  let byte = "a".bytes[0]
+  let mark = 'a'
+  if byte == 'é' then print "never"
+  if '→' > byte then print "always"
+  match byte with
+    | 'ß' -> print "never"
+    | _ -> ()
+  if byte == mark then print "a variable"
+  if "a".bytes.contains 'a' then print "no comparison"
+  match byte with
+    | 'a' -> print "once"
+    | 97 -> print "twice"
+    | _ -> ()
+  print (byte + '0')

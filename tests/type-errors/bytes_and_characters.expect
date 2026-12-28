@@ -1,0 +1,7 @@
+error[type-mismatch]: `'é'` takes 2 bytes, so it can't be compared with a `u8`
+error[type-mismatch]: `'→'` takes 3 bytes, so it can't be compared with a `u8`
+error[type-mismatch]: `'ß'` takes 2 bytes, so it can't be compared with a `u8`
+error[type-mismatch]: expected `u8`, found `char`
+error[type-mismatch]: expected `u8`, found `char`
+error[unreachable-arm]: this arm never matches
+error[type-mismatch]: expected `u8`, found `char`

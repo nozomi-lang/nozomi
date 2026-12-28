@@ -59,6 +59,9 @@ impl<'a> Checker<'a> {
             PatKind::Or(alts) => SPat::Or(alts.iter().map(|a| self.simplify(a)).collect()),
             PatKind::Lit(e) => match &e.kind {
                 ExprKind::Bool(b) => SPat::Ctor(b.to_string(), vec![]),
+                ExprKind::Char(c) if self.expr_types.get(&(&raw const **e)) == Some(&con("u8")) => {
+                    SPat::Lit(u32::from(*c).to_string())
+                }
                 _ => SPat::Lit(crate::print::expr(e)),
             },
             PatKind::Tuple(items) => {

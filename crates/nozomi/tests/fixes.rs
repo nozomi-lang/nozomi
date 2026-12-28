@@ -449,8 +449,8 @@ fn the_syntax_of_other_languages_gives_a_hint() {
     assert_eq!(types[..5], expected);
     let to_byte =
         "`char.from b` makes a character of a byte `b`, and `u8.try_from c` a byte of a character `c`, as a Result";
-    assert_eq!(types.iter().filter(|h| *h == to_byte).count(), 5, "{types:?}");
-    assert_eq!(types.iter().filter(|h| *h == "`char.from b` makes a character of a byte `b`").count(), 2, "{types:?}");
+    assert_eq!(types.iter().filter(|h| *h == to_byte).count(), 1, "{types:?}");
+    assert_eq!(types.iter().filter(|h| *h == "`char.from b` makes a character of a byte `b`").count(), 1, "{types:?}");
 }
 
 /// There are two ways to write `(a: u32, b: u32)`, and both hints are accepted.

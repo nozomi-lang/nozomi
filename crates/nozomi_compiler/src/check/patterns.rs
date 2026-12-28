@@ -11,7 +11,10 @@ impl<'a> Checker<'a> {
             PatKind::Unit => self.expect(t, &unit(), &p.span),
             PatKind::Lit(e) => {
                 let lt = self.infer(e);
-                self.expect(t, &lt, &p.span);
+
+                if !self.is_byte(e, t) {
+                    self.expect(t, &lt, &p.span);
+                }
             }
             PatKind::Tuple(items) => {
                 let ts: Vec<Ty> = items.iter().map(|i| self.fresh(Kind::Any, &i.span)).collect();

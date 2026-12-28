@@ -1,0 +1,30 @@
+// A byte can be compared with a written ASCII character.
+let kind (byte: u8) =
+  match byte with
+    | '*' | '_' -> "emphasis"
+    | '\n' -> "line"
+    | 48 -> "zero"
+    | b when b >= 'a' && b <= 'z' -> "small"
+    | _ -> "other"
+
+let count_spaces (text: &String) = text.bytes.filter (_ == ' ') |> .count
+
+let first_is_quote (bytes: &Vector<u8>) =
+  match bytes.first with
+    | Some '"' -> true
+    | _ -> false
+
+let main () =
+  let text = "*a b\n0"
+  print "#{text.bytes[0] == '*'} #{'*' == text.bytes[0]} #{text.bytes[1] != '*'}"
+  print "#{text.bytes[1] < 'b'} #{'b' <= text.bytes[1]} #{text.bytes[1] >= 'a'} #{'z' > text.bytes[1]}"
+  for byte in text.bytes
+    print (kind byte)
+  let quoted = "\"x"
+  print "#{count_spaces "a b c"} #{first_is_quote quoted.bytes} #{first_is_quote "x".bytes}"
+  let mut at = 0
+  while text.bytes[at] != '\n'
+    at += 1
+  print at
+  print (if let ('*', next) = (text.bytes[0], text.bytes[1]) then next else 0)
+  assert text.bytes[0] == '*'

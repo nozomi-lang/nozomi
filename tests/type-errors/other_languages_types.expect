@@ -8,8 +8,3 @@ error[unknown-name]: no trait named `Numeric`
 error[annotation-needed]: the type of this number isn't known
 error[type-mismatch]: expected `u8`, found `char`
 error[type-mismatch]: expected `char`, found `u8`
-error[type-mismatch]: expected `u8`, found `char`
-error[type-mismatch]: expected `u8`, found `char`
-error[type-mismatch]: expected `u8`, found `char`
-error[type-mismatch]: expected `u8`, found `char`
-error[type-mismatch]: expected `char`, found `u8`

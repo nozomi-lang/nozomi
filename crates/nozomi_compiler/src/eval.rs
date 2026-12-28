@@ -1283,6 +1283,8 @@ impl<'a> Interp<'a> {
             ExprKind::Int(n) => Ok(Value::whole(*n)),
             ExprKind::Float(_, f) if self.singles.contains(&e.span) => Ok(Value::Single(*f)),
             ExprKind::Float(f, _) => Ok(Value::Float(*f)),
+            // `byte == '*'`
+            ExprKind::Char(c) if self.int_ops.contains_key(&e.span) => Ok(Value::whole(u32::from(*c))),
             ExprKind::Char(c) => Ok(Value::Char(*c)),
             ExprKind::Str(parts) => Ok(Value::str(self.interpolate(parts, env)?)),
             ExprKind::Tagged { tag, .. } => err(

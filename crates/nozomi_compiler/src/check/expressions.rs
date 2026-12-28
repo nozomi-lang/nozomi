@@ -861,7 +861,17 @@ impl<'a> Checker<'a> {
             self.solve(false);
         }
 
-        if !matches!(op, Eq | Ne | Lt | Le | Gt | Ge) && (self.is_rust(&lt) || self.is_rust(&rt)) {
+        if op.is_comparison() {
+            if matches!(a.kind, ExprKind::Char(_)) && matches!(self.resolve(&rt), Ty::Var(..)) {
+                self.solve(false);
+            }
+
+            if self.is_byte(a, &rt) || self.is_byte(b, &lt) {
+                return con("bool");
+            }
+        }
+
+        if !op.is_comparison() && (self.is_rust(&lt) || self.is_rust(&rt)) {
             return self.rust_operator(op.text(), &[lt, rt], span);
         }
 
@@ -964,6 +974,26 @@ impl<'a> Checker<'a> {
             }
             Pipe => unreachable!(),
         }
+    }
+
+    /// Is this a written character that is compared with a `u8`, as in `byte == '*'`? Then it
+    /// is a byte too.
+    pub(super) fn is_byte(&mut self, written: &'a Expr, other: &Ty) -> bool {
+        let ExprKind::Char(c) = written.kind else { return false };
+
+        if self.resolve(other) != con("u8") {
+            return false;
+        }
+
+        if !c.is_ascii() {
+            let message = format!("`{c:?}` takes {} bytes, so it can't be compared with a `u8`", c.len_utf8());
+            self.error("type-mismatch", &written.span, message).help =
+                Some("compare characters, which `text.chars` gives, or look for it with `text.find`".into());
+        }
+
+        self.expr_types.insert(written, con("u8"));
+        self.int_ops.push((written.span.clone(), con("u8")));
+        true
     }
 
     /// `1 << at` gets its type from `at`, so a mistake shows later, at the whole shift.

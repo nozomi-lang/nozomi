@@ -30,7 +30,10 @@ impl<'a> Lowerer<'a> {
                 let f = if ty == Ty::Float("f32") { f64::from(*single) } else { *double };
                 ex(Kind::Float(f), ty, span)
             }
-            ExprKind::Char(c) => ex(Kind::Char(*c), Ty::Char, span),
+            ExprKind::Char(c) => match self.type_of(e) {
+                byte @ Ty::Int(_) => ex(Kind::Int(u32::from(*c).into()), byte, span),
+                _ => ex(Kind::Char(*c), Ty::Char, span),
+            },
             ExprKind::Str(parts) => self.string(parts, span),
             ExprKind::Bytes(b) => {
                 let items = b.iter().map(|b| ex(Kind::Int((*b).into()), Ty::Int("u8"), span)).collect();

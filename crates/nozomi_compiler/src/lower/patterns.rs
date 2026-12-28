@@ -66,6 +66,7 @@ impl<'a> Lowerer<'a> {
                     Pat::Int(-n)
                 }
                 ExprKind::Bool(b) => Pat::Bool(*b),
+                ExprKind::Char(c) if matches!(base, Ty::Int(_)) => Pat::Int(u32::from(*c).into()),
                 ExprKind::Char(c) => Pat::Char(*c),
                 ExprKind::Str(parts) => match parts.as_slice() {
                     [] => Pat::Str(String::new()),
