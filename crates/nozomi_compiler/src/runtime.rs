@@ -680,6 +680,7 @@ unsafe impl<T> Rounds for std::slice::Iter<'_, T> { fn rounds(&self) -> usize { 
 unsafe impl<T> Rounds for std::slice::IterMut<'_, T> { fn rounds(&self) -> usize { self.len() } }
 unsafe impl<T, const N: usize> Rounds for std::array::IntoIter<T, N> { fn rounds(&self) -> usize { self.len() } }
 unsafe impl<T> Rounds for Items<T> { fn rounds(&self) -> usize { self.size_hint().0 } }
+unsafe impl<T, E> Rounds for BorrowsLeft<T, E> { fn rounds(&self) -> usize { self.size_hint().0 } }
 /// A Vector that a loop pushes one item to in each round. It gets the memory for all rounds
 /// before the first one, and the number of its items after the last one.
 pub struct Room<'a, T> { v: &'a mut Vector<T>, start: *mut T, count: usize, end: usize }

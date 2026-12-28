@@ -1,0 +1,167 @@
+//! Every kind of loop that gets the memory for its pushes before the first round. Each one
+//! is another iterator in Rust, and `build` has to know how many rounds it has.
+
+struct Held
+  word: &String
+
+struct Row
+  words: Vector<&String>
+  names: Vector<String>
+
+const SIZES: Vector<u32> = [4, 6]
+
+let numbers () =
+  let mut small: Vector<u8> = []
+  for n in 1..3u8
+    small.push n
+
+  let mut below: Vector<i64> = []
+  for n in -2..=2i64
+    below.push n
+
+  let mut wide: Vector<u128> = []
+  for n in 1..=2u128
+    wide.push n
+
+  let mut fixed: Vector<u32> = []
+  for n in SIZES
+    fixed.push n
+
+  let mut written: Vector<u32> = []
+  for n in [7, 8]
+    written.push n
+
+  let mut bytes: Vector<u8> = []
+  for b in "ab".bytes
+    bytes.push b
+
+  print "#{small:?} #{below:?} #{wide:?} #{fixed:?} #{written:?} #{bytes:?}"
+
+let values () =
+  let mut names = ["tea".clone, "milk".clone]
+  let mut lent: Vector<&String> = []
+  for name in names
+    lent.push name
+  print "#{lent:?}"
+
+  let mut longer: Vector<usize> = []
+  for mut name in names
+    name.push_str "!"
+    longer.push name.len
+
+  let mut part: Vector<usize> = []
+  for name in &names[1..]
+    part.push name.len
+
+  let mut moved: Vector<String> = []
+  for name in move names
+    moved.push name
+
+  let mut nothing: Vector<u32> = []
+  let none: Vector<u32> = []
+  for n in move none
+    nothing.push n
+
+  print "#{longer:?} #{part:?} #{moved:?} #{nothing:?}"
+
+/// Vectors with borrows in them.
+let borrows (names: &Vector<String>) =
+  let all = [&names[0], &names[1]]
+
+  let mut read: Vector<usize> = []
+  for name in all
+    read.push name.len
+
+  let mut taken: Vector<&String> = []
+  for name in move all
+    taken.push name
+
+  let mut listed: Vector<&String> = []
+  for name in [&names[1], &names[0]]
+    listed.push name
+
+  let mut sizes: Vector<u32> = []
+  for (_, n) in move [(&names[0], 1u32), (&names[1], 2)]
+    sizes.push n
+
+  let mut held: Vector<&String> = []
+  for one in move [Held { word: &names[0] }]
+    held.push one.word
+
+  let mut options: Vector<&String?> = []
+  for one in move [Some &names[1], None]
+    options.push one
+
+  let mut flat: Vector<&String> = []
+  for row in move [[&names[0]], [&names[1], &names[0]]]
+    for name in move row
+      flat.push name
+
+  let mut pieces: Vector<&str> = []
+  let split = "a b".split " "
+  for piece in move split
+    pieces.push piece
+
+  let mut row = Row { words: [&names[1]], names: [] }
+  for name in names
+    row.words.push name
+  for name in names
+    row.names.push name.clone
+
+  let mut parts: Vector<&String> = []
+  for name in move row.words
+    parts.push name
+
+  print "#{read:?} #{taken:?} #{listed:?} #{sizes:?} #{held:?} #{options:?}"
+  print "#{flat:?} #{pieces:?} #{row.names:?} #{parts:?}"
+
+let changes () =
+  let (mut a, mut b) = (1u32, 2u32)
+
+  let mut mutable: Vector<&mut u32> = []
+  for n in move [&mut a, &mut b]
+    mutable.push n
+  mutable[0] += 5
+
+  let mut again: Vector<&mut u32> = []
+  for n in move mutable
+    again.push n
+  again[1] += 5
+  drop again
+
+  let mut rows = [[1u32], [2]]
+  let mut places: Vector<&mut Vector<u32>> = []
+  for mut row in rows
+    places.push row
+  places[0].push 9
+  drop places
+
+  print "#{a} #{b} #{rows:?}"
+
+let copy<T> (all: Vector<T>) : Vector<T> =
+  let mut generic = []
+
+  for x in move all
+    generic.push x
+
+  generic
+
+let add (given: &mut Vector<&String>) (all: Vector<&String>) =
+  for x in move all
+    given.push x
+
+let main () =
+  numbers
+  values
+  let names = ["b".clone, "cd".clone]
+  borrows names
+  changes
+
+  let mut n: u32 = 1
+  let kept = copy [&mut n]
+  kept[0] += 1
+  print "#{copy [1u32]:?} #{copy ["x".clone]:?} #{copy [&names[0]]:?} #{n}"
+
+  let mut given: Vector<&String> = []
+  add (&mut given) [&names[1], &names[0]]
+  print "#{given:?}"

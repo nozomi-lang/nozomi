@@ -327,11 +327,9 @@ fn stable_rust_is_enough() {
     }
 }
 
-/// The loops of this program that push exactly once each round, and no others: one that stops
-/// early or skips a round could get memory that it never needs.
-#[test]
-fn a_loop_that_pushes_each_round_gets_its_memory_at_once() {
-    let path = root().join("tests/programs/push_each_round.nz");
+/// The names of the Vectors that get the memory for all rounds of a loop at once.
+fn filled_at_once(program: &str) -> Vec<String> {
+    let path = root().join("tests").join(program);
     let source = std::fs::read_to_string(&path).unwrap();
     let rust = nozomi_compiler::build::to_rust(&path.to_string_lossy(), &source).map_err(show).unwrap().source;
     let name = |place: &str| {
@@ -342,7 +340,33 @@ fn a_loop_that_pushes_each_round_gets_its_memory_at_once() {
     let places = rust.lines().filter_map(|line| line.split_once("= nz::Room::new(")?.1.split_once(", &"));
     let mut places: Vec<String> = places.map(|(place, _)| name(place)).collect();
     places.sort_unstable();
+    places
+}
+
+/// The loops of this program that push exactly once each round, and no others: one that stops
+/// early or skips a round could get memory that it never needs.
+#[test]
+fn a_loop_that_pushes_each_round_gets_its_memory_at_once() {
+    let places = filled_at_once("programs/push_each_round.nz");
     assert_eq!(places, ["below", "below", "bytes", "chosen", "even", "lines", "odd", "out", "sizes"]);
+}
+
+/// Each loop of this program goes over something else, and all of them have to build.
+#[test]
+fn every_kind_of_loop_gets_its_memory_at_once() {
+    let path = root().join("tests/native/push_in_every_loop.nz");
+    let source = std::fs::read_to_string(path).unwrap();
+    let pushes = source.lines().filter_map(|line| line.trim().split_once(".push "));
+    let mut pushed: Vec<&str> = pushes.map(|(place, _)| place.rsplit('.').next().unwrap()).collect();
+    // `places[0].push 9` isn't in a loop.
+    pushed.retain(|name| !name.contains('['));
+    pushed.sort_unstable();
+
+    let mut places = filled_at_once("native/push_in_every_loop.nz");
+    // There is a `copy` for each type that it gets.
+    places.dedup();
+    pushed.dedup();
+    assert_eq!(places, pushed);
 }
 
 /// `Vector` is `std/core/vector.nz`, never Rust's `Vec`.
