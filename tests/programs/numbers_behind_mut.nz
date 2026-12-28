@@ -30,5 +30,5 @@ let main () =
   change &mut a
   let mut s = "x"
   let t = &mut s
-  let p = (t, "t")
+  let p = (&mut t, "t")
   print "#{p:?} #{a}"

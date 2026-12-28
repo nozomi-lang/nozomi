@@ -546,6 +546,7 @@ fn a_mut_that_a_value_keeps_is_written() {
     let fixed = std::fs::read_to_string(&path).unwrap();
     assert!(fixed.contains("= Held { count: &mut count }"), "{fixed}");
     assert!(fixed.contains("if is_first then &mut a else &mut b"), "{fixed}");
+    assert!(fixed.contains("let pair = (&mut text, 1.5)"), "{fixed}");
     let (is_good, _, err) = nozomi(&["check", path.to_str().unwrap()]);
     assert!(is_good, "{err}");
 }

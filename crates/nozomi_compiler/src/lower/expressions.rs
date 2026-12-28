@@ -207,6 +207,10 @@ impl<'a> Lowerer<'a> {
 
                         match w {
                             Some(w) => self.own_as(y, &w),
+                            // The same without a written type.
+                            None if matches!(&y.ty, Ty::RefMut(t) if !self.is_copy(t)) => {
+                                self.put(x, &y.ty, Inside::Tuple)
+                            }
                             None => {
                                 let t = match &y.ty {
                                     // A number behind a name is copied, as in `let x = n`.

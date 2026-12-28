@@ -128,6 +128,35 @@ fn its_output_is_the_same_program() {
     });
 }
 
+/// A `&mut` in a value is written in the program, so the written type changes nothing.
+#[test]
+fn a_mut_in_a_value_is_right_with_its_type() {
+    let file = folder("mut").join("main.nz");
+
+    for (value, ty) in [
+        ("(&mut name, 1.5)", "(&mut String, f64)"),
+        ("[&mut name]", "Vector<&mut String>"),
+        ("Some &mut name", "&mut String?"),
+        ("(count, 1.5)", "(u32, f64)"),
+        ("[names.pop.unwrap]", "Vector<&mut String>"),
+        ("Some (counts.pop.unwrap, 1.5)", "(&mut u32, f64)?"),
+    ] {
+        let program = format!(
+            "let keep (name: &mut String) (count: &mut u32) (names: &mut Vector<&mut String>) \
+             (counts: &mut Vector<&mut u32>) =\n  let kept = {value}\n  print \"#{{kept:?}} #{{name}} #{{count}} \
+             #{{names.len}} #{{counts.len}}\"\n\nlet main () =\n  let mut a = \"a\"\n  let mut b = \"b\"\n  \
+             let mut c: u32 = 1\n  let mut d: u32 = 2\n  let mut names = [&mut b]\n  \
+             let mut counts = [&mut d]\n  keep (&mut a) (&mut c) (&mut names) &mut counts\n"
+        );
+        std::fs::write(&file, &program).unwrap();
+        let written = types(&file);
+        assert!(written.contains(&format!("let kept: {ty} = {value}")), "{written}");
+        std::fs::write(&file, &written).unwrap();
+        let (ok, text) = nozomi(&["check", &file.to_string_lossy()]);
+        assert!(ok, "{text}{written}");
+    }
+}
+
 /// The files of a module, with the types of their interfaces.
 #[test]
 fn it_reads_modules() {

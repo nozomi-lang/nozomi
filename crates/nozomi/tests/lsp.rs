@@ -1686,6 +1686,15 @@ fn right_hinted(name: &str, source: &str) -> String {
     shown
 }
 
+/// The hint of a value that keeps a `&mut` asks for nothing more than the program has.
+#[test]
+fn a_hint_for_a_mut_in_a_value_is_right() {
+    let source =
+        "let main () =\n  let mut name = \"a\"\n  let kept = (&mut name, 1.5)\n  kept.0.push 'b'\n  print name\n";
+    let shown = right_hinted("hints-mut", source);
+    assert!(shown.contains("let kept: (&mut String, f64) = (&mut name, 1.5)"), "{shown}");
+}
+
 #[test]
 fn hints_put_types_in_parentheses_where_they_need_them() {
     let source = r##"let async one () : u32 = 1

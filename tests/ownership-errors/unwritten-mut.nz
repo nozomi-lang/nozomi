@@ -38,6 +38,11 @@ let variants (n: &mut u32) (m: &mut u32) =
 
 let of_a_tuple (n: &mut u32) : (&mut u32, bool) = (n, true)
 
+/// The same without a written type.
+let of_an_open_tuple (text: &mut String) =
+  let pair = (text, 1.5)
+  print pair.1
+
 let of_a_list (n: &mut u32) (m: &mut u32) : Vector<&mut u32> = [&mut n, m]
 
 let of_an_option (text: &mut String) : &mut String? = Some text
@@ -58,6 +63,7 @@ let main () =
   updated Held { count: &mut n } (&mut m) |> drop
   variants (&mut n) (&mut m)
   of_a_tuple &mut n |> drop
+  of_an_open_tuple &mut text
   of_a_list (&mut n) (&mut m) |> drop
   of_an_option &mut text |> drop
   of_a_type_parameter &mut text |> drop
