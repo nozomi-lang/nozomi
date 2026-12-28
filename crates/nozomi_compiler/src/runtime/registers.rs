@@ -30,6 +30,15 @@ mod registers {
         4 => transmute(vcombine_s16(vmovn_s32(transmute(a)), vmovn_s32(transmute(b)))),
         _ => transmute(vcombine_s32(vmovn_s64(transmute(a)), vmovn_s64(transmute(b)))),
     } } }
+    /// The answers of one register in the first half of another, which are half as wide.
+    #[inline(always)] pub fn narrow_one(size: usize, a: Register) -> Register { unsafe {
+        let half: uint32x2_t = match size {
+            2 => transmute(vmovn_s16(transmute(a))),
+            4 => transmute(vmovn_s32(transmute(a))),
+            _ => transmute(vmovn_s64(transmute(a))),
+        };
+        transmute(vcombine_u32(half, vdup_n_u32(0)))
+    } }
     /// Half of the answers in a register, twice as wide.
     #[inline(always)] pub fn widen(size: usize, a: Register, upper: bool) -> Register { unsafe { match (size, upper) {
         (1, false) => transmute(vmovl_s8(vget_low_s8(transmute(a)))),
@@ -61,17 +70,20 @@ mod registers {
     /// How many bytes of the answers are true?
     #[inline(always)] pub fn count(a: Register) -> usize { unsafe { -vaddvq_s8(transmute(a)) as usize } }
     /// Half of the numbers, which have `size` bytes, twice as wide.
-    #[inline(always)] pub fn longer(size: usize, is_signed: bool, a: Register, upper: bool) -> Register {
-        if is_signed { return widen(size, a, upper) }
-        unsafe { match (size, upper) {
-            (1, false) => transmute(vmovl_u8(vget_low_u8(a))),
-            (1, true) => transmute(vmovl_high_u8(a)),
-            (2, false) => transmute(vmovl_u16(vget_low_u16(transmute(a)))),
-            (2, true) => transmute(vmovl_high_u16(transmute(a))),
-            (_, false) => transmute(vmovl_u32(vget_low_u32(transmute(a)))),
-            (_, true) => transmute(vmovl_high_u32(transmute(a))),
-        } }
-    }
+    /// Half a register is two numbers of 32 bits here: LLVM makes more instructions of two steps if
+    /// it sees them as one.
+    #[inline(always)] pub fn longer(size: usize, is_signed: bool, a: Register, upper: bool) -> Register { unsafe {
+        let a: uint32x4_t = transmute(a);
+        let half = if upper { vget_high_u32(a) } else { vget_low_u32(a) };
+        match (size, is_signed) {
+            (1, false) => transmute(vmovl_u8(transmute(half))),
+            (1, true) => transmute(vmovl_s8(transmute(half))),
+            (2, false) => transmute(vmovl_u16(transmute(half))),
+            (2, true) => transmute(vmovl_s16(transmute(half))),
+            (_, false) => transmute(vmovl_u32(half)),
+            (_, true) => transmute(vmovl_s32(transmute(half))),
+        }
+    } }
     /// The lower halves of the numbers in two registers, which have `size` bytes.
     #[inline(always)] pub fn shorter(size: usize, a: Register, b: Register) -> Register { narrow(size, a, b) }
 
@@ -148,6 +160,7 @@ mod registers {
     /// Is one of the answers true?
     #[inline(always)] pub fn any_true(a: Register) -> bool { unsafe { _mm_movemask_epi8(a) != 0 } }
     #[inline(always)] pub fn narrow(_: usize, a: Register, b: Register) -> Register { unsafe { _mm_packs_epi16(a, b) } }
+    #[inline(always)] pub fn narrow_one(size: usize, a: Register) -> Register { narrow(size, a, ZERO) }
     #[inline(always)] pub fn widen(_: usize, a: Register, upper: bool) -> Register { unsafe { if upper { _mm_unpackhi_epi8(a, a) } else { _mm_unpacklo_epi8(a, a) } } }
     #[inline(always)] pub fn places(a: Register) -> Option<super::Places> {
         Some(super::Places { bits: unsafe { _mm_movemask_epi8(a) } as u64, shift: 0 })
@@ -281,6 +294,7 @@ mod registers {
         let (a, b) = (a.to_ne_bytes(), b.to_ne_bytes());
         Register::from_ne_bytes(std::array::from_fn(|i| if i < 8 { a[2 * i] } else { b[2 * i - 16] }))
     }
+    #[inline(always)] pub fn narrow_one(size: usize, a: Register) -> Register { narrow(size, a, ZERO) }
     #[inline(always)] pub fn widen(_: usize, a: Register, upper: bool) -> Register {
         let a = a.to_ne_bytes();
         Register::from_ne_bytes(std::array::from_fn(|i| a[8 * upper as usize + i / 2]))

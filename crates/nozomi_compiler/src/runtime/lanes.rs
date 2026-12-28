@@ -160,8 +160,8 @@ fn ask<T: Fills<N>, const N: usize>(a: &Lanes<T, N>, b: &Lanes<T, N>, f: impl Fn
 /// The first answers of a register in another width. The rest of it is as before, or 0.
 #[inline(always)]
 fn answers(mut a: Register, mut from: usize, to: usize) -> Register {
-    while from < to { (a, from) = (registers::widen(from, a, false), from * 2) }
-    while from > to { (a, from) = (registers::narrow(from, a, registers::ZERO), from / 2) }
+    while from < to { (a, from) = (registers::longer(from, true, a, false), from * 2) }
+    while from > to { (a, from) = (registers::narrow_one(from, a), from / 2) }
     a
 }
 
