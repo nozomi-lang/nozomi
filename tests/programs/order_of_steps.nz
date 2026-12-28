@@ -112,6 +112,8 @@ let ends (xs: &Vector<i64>) =
 let all_first (xs: &Vector<i64>) =
   title "sorted"
   print "#{xs.map a |> .sorted |> .map c |> .take 1:?}"
+  title "is_sorted"
+  print "#{xs.map a |> .is_sorted}"
   title "reversed"
   print "#{xs.map a |> .reversed |> .map c |> .take 1:?}"
   title "top"

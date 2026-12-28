@@ -138,6 +138,12 @@ impl<T: Ord> Vector<T>
     items.sort
     items
 
+  /// Stops at the first two items that are in the wrong order.
+  let is_sorted &self =
+    for i in 1..self.len
+      return false if self[i - 1] > self[i]
+    true
+
   /// Largest first.
   let top self (count: usize) =
     let mut items = self

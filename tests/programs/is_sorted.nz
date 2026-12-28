@@ -1,0 +1,11 @@
+let main () =
+  let none: Vector<u32> = []
+  let one: Vector<u32> = [1]
+  let equal: Vector<u32> = [2, 2, 2]
+  let ordered: Vector<u32> = [1, 2, 2, 3]
+  let wrong: Vector<u32> = [1, 3, 2]
+  print "#{none.is_sorted} #{one.is_sorted} #{equal.is_sorted} #{ordered.is_sorted} #{wrong.is_sorted}"
+  let words: Vector<String> = ["ada", "bob", "bob", "cy"]
+  let unsorted: Vector<String> = ["bob", "ada"]
+  print "#{words.is_sorted} #{unsorted.is_sorted}"
+  print "#{words.map .upper |> .is_sorted} #{unsorted.map .upper |> .is_sorted}"

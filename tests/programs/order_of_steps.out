@@ -264,6 +264,12 @@ a3
 a4
 c1
 [1]
+-- is_sorted
+a1
+a2
+a3
+a4
+true
 -- reversed
 a1
 a2

@@ -82,6 +82,8 @@ impl Vector<T>
 
   /// The items in order, smallest first. In a chain, it needs all items before it gives one.
   val sorted : &self -> Vector<&T>
+  /// Are the items in order, smallest first? It stops at the first two that aren't.
+  val is_sorted : &self -> bool
   /// The items from the last one to the first. A loop or a chain copies none of them:
   /// `for i in (0..10).reversed`. After other steps, it needs all items before it gives one.
   val reversed : &self -> Vector<&T>
