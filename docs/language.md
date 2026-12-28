@@ -353,7 +353,8 @@ As in Rust, a value moves when it is passed on, and `&` or `&mut` borrows it. Th
 differences:
 
 - `text.len` and `sum xs` borrow by themselves when the parameter is a `&`. You
-  write only `&mut`: `fill &mut xs`.
+  write only `&mut`: `fill &mut xs`, and `Log { lines: &mut lines }` where the field is a
+  `&mut`.
 - There are no lifetimes to write, no `*` to read a borrow, and no `ref`. A name
   bound through `&mut` is the place itself: `x += 1` changes it. In a new value, as in
   `seen.push x` or `Some x`, such a name for a number is a copy.

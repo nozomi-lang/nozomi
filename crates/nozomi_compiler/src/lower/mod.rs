@@ -47,6 +47,7 @@ use crate::dyn_traits::{dyn_type, is_dyn};
 use crate::fix::{Applies, Fix};
 use crate::lanes::lanes;
 use crate::rust_crates::{Crates, RustTy, NEG, NOT};
+use borrows::Inside;
 use futures::number;
 pub(crate) use generic::trait_name;
 pub use listed::{Listed, ListedAs};

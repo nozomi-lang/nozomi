@@ -78,7 +78,7 @@ let returned () : &mut u32? =
 
 let stored (m: &mut Map<String, Player>) =
   let Some a = m.get_mut "a" else return
-  let holder = Holder { held: a }
+  let holder = Holder { held: &mut a }
   m.clear
   holder.held.score += 1
 

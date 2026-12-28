@@ -1,0 +1,60 @@
+/// What needs no `&mut` of its own in a value, and what does.
+struct Held
+  count: &mut u32
+
+struct Named
+  name: &String
+
+struct Box<A>
+  item: A
+
+trait Shape
+  val grow : &mut self -> ()
+
+struct Square
+  side: u32
+
+impl Shape for Square
+  let grow &mut self =
+    self.side += 1
+
+struct Shown
+  shape: &mut dyn Shape
+
+/// An `A` can be a `&mut`, and the method doesn't know.
+impl Box<A>
+  let taken self (yes: bool) : A? =
+    let { item } = move self
+    if yes then Some item else None
+
+let last (all: Vector<&mut u32>) : &mut u32? =
+  let mut all = all
+  Some all.pop.unwrap
+
+let either (a: &mut u32) (b: &mut u32) (is_first: bool) = Held { count: if is_first then &mut a else &mut b }
+
+let main () =
+  // A `&` can be left out.
+  let name = "ann"
+  print Named { name }.name
+
+  let mut n: u32 = 1
+  let mut m: u32 = 1
+  let held = either (&mut n) (&mut m) false
+  held.count += 1
+  let again = Held { count: &mut held.count }
+  again.count += 1
+  if let Some v = last [&mut n] then v += 5
+  print "#{n} #{m}"
+
+  let mut text = "a"
+  let box = Box { item: &mut text }
+  if let Some v = box.taken true then v.push '!'
+  let count = Box { item: &mut n }
+  if let Some v = count.taken true then v += 5
+  print "#{text} #{n}"
+
+  let mut square = Square { side: 1 }
+  let shown = Shown { shape: dyn &mut square }
+  shown.shape.grow
+  print square.side

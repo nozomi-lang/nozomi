@@ -1,0 +1,14 @@
+12: error[missing-mut-borrow]: `count` takes a `&mut`, and this doesn't say so
+14: error[missing-mut-borrow]: `count` takes a `&mut`, and this doesn't say so
+18: error[missing-mut-borrow]: `count` takes a `&mut`, and this doesn't say so
+21: error[missing-mut-borrow]: `count` takes a `&mut`, and this doesn't say so
+23: error[missing-mut-borrow]: `count` takes a `&mut`, and this doesn't say so
+27: error[missing-mut-borrow]: `count` takes a `&mut`, and this doesn't say so
+29: error[missing-mut-borrow]: `count` takes a `&mut`, and this doesn't say so
+31: error[missing-mut-borrow]: `count` takes a `&mut`, and this doesn't say so
+34: error[missing-mut-borrow]: `Number` takes a `&mut`, and this doesn't say so
+35: error[missing-mut-borrow]: `x` takes a `&mut`, and this doesn't say so
+39: error[missing-mut-borrow]: this place in the tuple takes a `&mut`, and this doesn't say so
+41: error[missing-mut-borrow]: this list takes a `&mut`, and this doesn't say so
+43: error[missing-mut-borrow]: `Some` takes a `&mut`, and this doesn't say so
+45: error[missing-mut-borrow]: `item` takes a `&mut`, and this doesn't say so

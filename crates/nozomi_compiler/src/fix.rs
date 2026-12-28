@@ -197,6 +197,15 @@ impl Fix {
 
     /// `Both { a }` can't become `Both { a.clone }`, but `Both { a: a.clone }`.
     pub fn name_fields(mut self, text: &str) -> Fix {
+        for edit in self.edits.iter_mut().filter(|e| e.new == "&mut ") {
+            let (before, name) = text.split_at(edit.span.start);
+            let name = &name[..name.find(|c: char| !c.is_alphanumeric() && c != '_').unwrap_or(name.len())];
+
+            if !name.is_empty() && is_short_field(before, &text[edit.span.start + name.len()..]) {
+                edit.new = format!("{name}: &mut ");
+            }
+        }
+
         for edit in self.edits.iter_mut().filter(|e| e.new.ends_with(".clone") || e.new.starts_with(" |>")) {
             let (before, after) = (&text[..edit.span.end], &text[edit.span.end..]);
             let start = before.rfind(|c: char| !c.is_alphanumeric() && c != '_').map_or(0, |i| i + 1);

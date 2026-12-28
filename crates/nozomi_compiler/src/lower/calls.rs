@@ -489,7 +489,11 @@ impl<'a> Lowerer<'a> {
             return self.rust_variant(name, args, ty, span);
         }
 
-        let xs = args.iter().zip(&v.fields).map(|((_, a), f)| self.arg_as(a, &f.ty)).collect();
+        let xs = args.iter().zip(&v.fields).map(|((_, a), f)| match a {
+            Arg::Ast(e) => self.put(e, &f.ty, Inside::Field(&ty, name, &f.name)),
+            a => self.arg_as(a, &f.ty),
+        });
+        let xs = xs.collect();
         ex(Kind::Variant(name.to_string(), xs), ty, span)
     }
 

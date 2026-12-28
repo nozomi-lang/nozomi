@@ -16,7 +16,7 @@ impl Lexer
 let put (lexer: &mut Lexer) (token: &String) = lexer.tokens.push token
 
 let lex (text: &String) (tokens: &mut Vector<&String>) : usize =
-  let mut lexer = Lexer { text, tokens, errors: [] }
+  let mut lexer = Lexer { text, tokens: &mut tokens, errors: [] }
   lexer.run
   lexer.errors.len
 

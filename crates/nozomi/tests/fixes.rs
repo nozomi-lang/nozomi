@@ -535,6 +535,21 @@ fn a_value_that_cant_be_moved_out_has_a_copy_only_if_there_is_one() {
     assert!(lines[3].contains("it can't be copied: borrow it with `&`") && !lines[3].contains("\"fix\":{"), "{out}");
 }
 
+/// A `&mut` has to be written inside a value too, and `Held { count }` becomes
+/// `Held { count: &mut count }`.
+#[test]
+fn a_mut_that_a_value_keeps_is_written() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/ownership-errors/unwritten-mut.nz");
+    let path = file("unwritten_mut", &std::fs::read_to_string(path).unwrap());
+    let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{err}");
+    let fixed = std::fs::read_to_string(&path).unwrap();
+    assert!(fixed.contains("= Held { count: &mut count }"), "{fixed}");
+    assert!(fixed.contains("if is_first then &mut a else &mut b"), "{fixed}");
+    let (is_good, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+    assert!(is_good, "{err}");
+}
+
 /// `text.bytes` is only lent, so each error about it has to say how to get a copy.
 #[test]
 fn bytes_that_a_program_keeps_need_a_copy() {

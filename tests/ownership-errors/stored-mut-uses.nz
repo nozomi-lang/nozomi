@@ -6,7 +6,7 @@ enum Target
   | Number (&mut u32)
   | Nothing
 
-let edit (words: &mut Vector<String>) : Editor = Editor { words, count: 0 }
+let edit (words: &mut Vector<String>) : Editor = Editor { words: &mut words, count: 0 }
 
 let copied () =
   let mut words = ["a"]

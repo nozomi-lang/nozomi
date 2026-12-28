@@ -213,6 +213,93 @@ pub(super) fn borrow_count(t: &Type) -> usize {
     }
 }
 
+// ------------------------------------------------- the parts of a value
+
+/// Where a part of a value goes.
+#[derive(Clone, Copy)]
+pub(super) enum Inside<'t> {
+    Tuple,
+    List,
+    /// The type, its variant and the field.
+    Field(&'t Ty, &'t str, &'t str),
+}
+
+impl<'a> Lowerer<'a> {
+    /// A part of a value of type `want`. A `&mut` has to be written there, as in a call.
+    pub(super) fn put(&mut self, e: E<'a>, want: &Ty, at: Inside) -> Expr {
+        let (Ty::RefMut(_), Some(part)) = (want, not_lent(e)) else { return self.tail(e, want) };
+        let is_written = self.asks_mut(at);
+
+        // `Some value` with a `value: T`: the function doesn't know that it is a `&mut`.
+        if !is_written && self.cx.subst.params.values().any(|t| t == want) {
+            return self.tail(e, want);
+        }
+
+        let errors = self.errors.len();
+        let is_whole = std::ptr::eq(part, e);
+        let x = if is_whole { self.expr(e, None) } else { self.tail(e, want) };
+
+        // A `T` takes a `&mut` that is there already, as `(x: T)` does.
+        let is_there = matches!(x.ty, Ty::RefMut(_)) && !matches!(part.kind, ExprKind::Name(_));
+
+        if self.errors.len() > errors {
+            return x;
+        }
+
+        if is_there && !is_written {
+            return if is_whole { self.own_as(x, want) } else { x };
+        }
+
+        if is_whole && self.refuse_shared(&x) {
+            return x;
+        }
+
+        let place = match at {
+            Inside::Tuple => "this place in the tuple".to_string(),
+            Inside::List => "this list".to_string(),
+            Inside::Field(_, variant, field) if field.starts_with(|c: char| c.is_ascii_digit()) => {
+                format!("`{variant}`")
+            }
+            Inside::Field(_, _, field) => format!("`{field}`"),
+        };
+        let e =
+            self.error("missing-mut-borrow", &part.span, format!("{place} takes a `&mut`, and this doesn't say so"));
+        e.help = Some("write `&mut` before it, since a change can come back here".into());
+        e.fix = Fix::insert(Applies::Machine, part.span.start, "&mut ");
+        x
+    }
+
+    /// Is a `&mut` written in the type of this field, and not only in what a `T` stands for?
+    fn asks_mut(&self, at: Inside) -> bool {
+        let Inside::Field(Ty::Named(of, _), variant, field) = at else { return false };
+        let is_mut = |t: &Type| matches!(t, Type::Ref { mutable: true, .. });
+
+        if let Some(s) = self.structs.get(of) {
+            return s.fields.iter().any(|(n, t)| n == field && is_mut(t));
+        }
+
+        let variant = self.enums.get(of).and_then(|e| e.variants.iter().find(|v| v.name == variant));
+        variant.is_some_and(|v| payload(&v.payload).iter().any(|(n, t)| n == field && is_mut(t)))
+    }
+}
+
+/// The value in `e` that has no `&mut` before it. Each branch of an `if` can have its own.
+fn not_lent(e: E) -> Option<E> {
+    match &e.kind {
+        ExprKind::Ref { mutable: true, .. } | ExprKind::Todo => None,
+        ExprKind::Dyn(e) | ExprKind::Unsafe(e) => not_lent(e),
+        ExprKind::If { then, else_: Some(other), .. } | ExprKind::IfLet { then, else_: Some(other), .. } => {
+            not_lent(then).or_else(|| not_lent(other))
+        }
+        ExprKind::Match { arms, .. } => arms.iter().find_map(|a| not_lent(&a.body)),
+        ExprKind::Block(stmts) => match stmts.last() {
+            Some(ast::Stmt::Expr(e)) => not_lent(e),
+            _ => None,
+        },
+        _ => Some(e),
+    }
+}
+
 // ------------------------------------------------- without a written type
 
 /// Is there a `&mut` in the value that `e` gives? It counts for a number too,

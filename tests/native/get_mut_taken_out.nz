@@ -33,7 +33,7 @@ let main () =
   print "#{counts:?}"
 
   if let Some n = counts.get_mut "x" then
-    let slot = Slot { held: n }
+    let slot = Slot { held: &mut n }
     slot.held += 1
   let mut all: Vector<&mut u32> = []
   if let Some n = counts.get_mut "x" then all.push n

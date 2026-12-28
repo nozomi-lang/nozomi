@@ -32,7 +32,7 @@ impl Lexer
 
 let lex (tokens: &mut Vector<&String>) =
   let text = "text"
-  let mut lexer = Lexer { text: &text, tokens }
+  let mut lexer = Lexer { text: &text, tokens: &mut tokens }
   lexer.run
 
 let main () =

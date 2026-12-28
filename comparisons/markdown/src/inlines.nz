@@ -78,7 +78,7 @@ let read (text: &String) (definitions: &Definitions) (allowance: &mut usize) : V
     Reader {
       text,
       definitions,
-      allowance,
+      allowance: &mut allowance,
       at: 0,
       marks: [],
       runs: [],

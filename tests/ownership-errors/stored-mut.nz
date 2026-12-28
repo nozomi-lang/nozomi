@@ -2,7 +2,7 @@ struct Editor
   words: &mut Vector<String>
   count: usize
 
-let edit (words: &mut Vector<String>) : Editor = Editor { words, count: 0 }
+let edit (words: &mut Vector<String>) : Editor = Editor { words: &mut words, count: 0 }
 
 let used_while_stored () =
   let mut words = ["a"]

@@ -20,3 +20,19 @@ let main () =
   add_bob &mut names
   print "#{names.len}"
 ```
+
+A value that keeps a `&mut` says so where it is made, also for a name that is a `&mut`
+already. The same goes for a variant, a tuple and a list:
+
+```nozomi
+struct Log
+  lines: &mut Vector<String>
+
+let start (lines: &mut Vector<String>) : Log = Log { lines: &mut lines }
+
+let main () =
+  let mut lines: Vector<String> = []
+  let log = start &mut lines
+  log.lines.push "started"
+  print "#{lines.len}"
+```

@@ -4,7 +4,7 @@ struct Log
 
 impl Log
   let write &mut self (text: &String) = self.lines.push "#{self.depth}#{text}"
-  let deeper &mut self : Log = Log { lines: self.lines, depth: self.depth + 1 }
+  let deeper &mut self : Log = Log { lines: &mut self.lines, depth: self.depth + 1 }
 
 let walk (log: &mut Log) (n: u32) =
   log.write "n"

@@ -25,7 +25,7 @@ let swap_in (p: &mut Pair) (other: &mut String) =
   p.left.push_str p.right
   other.push_str p.name
 
-let editor<T> (items: &mut Vector<T>) : Editor<T> = Editor { items, at: 0 }
+let editor<T> (items: &mut Vector<T>) : Editor<T> = Editor { items: &mut items, at: 0 }
 
 let main () =
   let mut words = ["b", "a"]

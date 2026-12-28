@@ -1,7 +1,7 @@
 /// A `&mut` to a number in a Vector, a tuple and an Option isn't a copy.
-let both (a: &mut u32) (b: &mut u32) : Vector<&mut u32> = [a, b]
+let both (a: &mut u32) (b: &mut u32) : Vector<&mut u32> = [&mut a, &mut b]
 let larger (a: &mut u32) (b: &mut u32) : &mut u32 = if a > b then a else b
-let maybe (a: &mut u32) (yes: bool) : &mut u32? = if yes then Some a else None
+let maybe (a: &mut u32) (yes: bool) : &mut u32? = if yes then Some &mut a else None
 
 let main () =
   let mut n: u32 = 1

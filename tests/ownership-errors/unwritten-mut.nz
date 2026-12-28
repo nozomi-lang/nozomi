@@ -1,0 +1,63 @@
+/// Where a part of a value is a `&mut`, that has to be written, as in a call.
+struct Held
+  count: &mut u32
+
+struct Box<A>
+  item: A
+
+enum Target
+  | Number (&mut u32)
+  | Point { x: &mut u32 }
+
+let of_a_name (n: &mut u32) = Held { count: n }
+
+let of_a_short_field (count: &mut u32) = Held { count }
+
+let of_a_variable () =
+  let mut n: u32 = 1
+  let held = Held { count: n }
+  held.count += 1
+
+let of_a_number () = print Held { count: 1 }.count
+
+let of_a_field (held: Held) = Held { count: held.count }
+
+let of_a_call (all: Vector<&mut u32>) =
+  let mut all = all
+  Held { count: all.pop.unwrap }
+
+let of_a_branch (a: &mut u32) (b: &mut u32) (is_first: bool) = Held { count: if is_first then &mut a else b }
+
+let updated (held: Held) (n: &mut u32) = { held with count: n }
+
+let variants (n: &mut u32) (m: &mut u32) =
+  let a = Target.Number n
+  let b: Target = .Point { x: m }
+  if let .Number n = move a then n += 1
+  if let .Point { x } = move b then x += 1
+
+let of_a_tuple (n: &mut u32) : (&mut u32, bool) = (n, true)
+
+let of_a_list (n: &mut u32) (m: &mut u32) : Vector<&mut u32> = [&mut n, m]
+
+let of_an_option (text: &mut String) : &mut String? = Some text
+
+let of_a_type_parameter (text: &mut String) : Box<&mut String> = Box { item: text }
+
+let main () =
+  let mut n: u32 = 1
+  let mut m: u32 = 1
+  let mut text = "a"
+  of_a_name &mut n |> drop
+  of_a_short_field &mut n |> drop
+  of_a_variable
+  of_a_number
+  of_a_field Held { count: &mut n } |> drop
+  of_a_call [&mut n] |> drop
+  of_a_branch (&mut n) (&mut m) true |> drop
+  updated Held { count: &mut n } (&mut m) |> drop
+  variants (&mut n) (&mut m)
+  of_a_tuple &mut n |> drop
+  of_a_list (&mut n) (&mut m) |> drop
+  of_an_option &mut text |> drop
+  of_a_type_parameter &mut text |> drop
