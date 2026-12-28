@@ -418,8 +418,18 @@ impl<'a> Lowerer<'a> {
 
     /// Lowers something only to see its type.
     pub(super) fn tried(&mut self, f: impl FnOnce(&mut Self) -> Option<Ty>) -> Option<Ty> {
-        let (errors, warnings, jobs) = (self.errors.len(), self.warnings.len(), self.jobs.len());
-        let found = f(self).filter(|_| self.errors.len() == errors);
+        let before = self.so_far();
+        let found = f(self).filter(|_| self.errors.len() == before.0);
+        self.forget(before);
+        found
+    }
+
+    /// How many errors, warnings and jobs there are.
+    fn so_far(&self) -> (usize, usize, usize) {
+        (self.errors.len(), self.warnings.len(), self.jobs.len())
+    }
+
+    fn forget(&mut self, (errors, warnings, jobs): (usize, usize, usize)) {
         self.errors.truncate(errors);
         self.warnings.truncate(warnings);
 
@@ -427,8 +437,6 @@ impl<'a> Lowerer<'a> {
             self.names.remove(&job.key);
             self.filled.retain(|_, insert| *insert != job.name);
         }
-
-        found
     }
 
     /// `Ty::Error` stands for a part that can be anything, like what is in a
@@ -533,6 +541,25 @@ impl<'a> Lowerer<'a> {
     /// there, also for a number. A name for one is a number by itself, so that is copied.
     fn held_part(&mut self, e: E<'a>) -> Option<Ty> {
         self.mut_place(e).or_else(|| self.held(e))
+    }
+
+    /// What a call gives, if that is a `&mut`.
+    pub(super) fn mut_given(&mut self, e: E<'a>) -> Option<Expr> {
+        let is_call = matches!(e.kind, ExprKind::Call(..) | ExprKind::Field(..));
+
+        if !is_call || !self.may_lend_mut(e, &mut Vec::new()) {
+            return None;
+        }
+
+        let before = self.so_far();
+        let x = self.expr(e, None);
+
+        if matches!(x.ty, Ty::RefMut(_)) && !is_place(&x) {
+            return Some(x);
+        }
+
+        self.forget(before);
+        None
     }
 
     /// The type of a field or an item, if that is a `&mut`.

@@ -370,6 +370,8 @@ impl<'a> Lowerer<'a> {
             .map(|(i, t)| match t {
                 Ty::Ref(_) if i >= last => t,
                 Ty::Ref(of) if i >= first && can_hold(def, ps, i - first) && !self.is_copy(of) => t,
+                // `lent_type` leaves only one that the call hands over.
+                Ty::RefMut(_) if i >= first && can_hold(def, ps, i - first) => t,
                 _ => borrow_there(t).filter(|_| is_open(i)).unwrap_or(t.strip()),
             })
             .cloned()
@@ -413,9 +415,15 @@ impl<'a> Lowerer<'a> {
             }
         }
 
-        let (borrows, values): (Vec<_>, Vec<_>) = ps.iter().zip(&actual).partition(|(_, a)| matches!(a, Ty::Ref(_)));
+        let rank = |a: &Ty| match a {
+            Ty::Ref(_) => 0,
+            Ty::RefMut(_) => 1,
+            _ => 2,
+        };
+        let mut given_first: Vec<_> = ps.iter().zip(&actual).collect();
+        given_first.sort_by_key(|(_, a)| rank(a));
 
-        for (p, a) in borrows.into_iter().chain(values) {
+        for (p, a) in given_first {
             self.learn_inside(&p.ty, a, &mut subst);
         }
 
@@ -426,14 +434,26 @@ impl<'a> Lowerer<'a> {
         }
 
         // In a `Map<K, &V>` the value to insert is a borrow.
-        for (p, a) in ps.iter().zip(&mut actual) {
+        for (i, (p, a)) in ps.iter().zip(&mut actual).enumerate() {
             let found = self.ty_with(&p.ty, &subst);
 
             if *a == *found.strip() || *a == without_borrows(&found) {
                 *a = found;
             } else if let (Ty::Fn(given, _), Ty::Fn(taken, _)) = (a, found) {
                 // A `&T` where `T` has borrows in it.
-                for (p, found) in given.iter_mut().zip(taken) {
+                let written = match i.checked_sub(first).and_then(|i| def.params.get(i)).map(|p| &p.ty) {
+                    Some(Some(Type::Fn { params, .. })) => params.as_slice(),
+                    _ => &[],
+                };
+
+                for (i, (p, found)) in given.iter_mut().zip(taken).enumerate() {
+                    // The `&` of a `&mut` to a number is that number.
+                    let is_read = matches!(written.get(i), Some(Type::Ref { mutable: false, .. }));
+
+                    if is_read && matches!(&found, Ty::RefMut(t) if *p == **t) {
+                        continue;
+                    }
+
                     if matches!(p, Ty::Ref(_)) && without_borrows(p) == without_borrows(&found) {
                         *p = found.strip().clone().by_ref();
                     } else if *p == without_borrows(&found) {
@@ -551,15 +571,24 @@ impl<'a> Lowerer<'a> {
         (name, params, given(ret))
     }
 
-    /// A `(x: T)` that gets `&a` holds the borrow, unless something else says that `T` is
-    /// the value.
+    /// A `(x: T)` that gets `&a` or `&mut a` holds the borrow, unless something else says
+    /// that `T` is the value.
     fn only_known_borrows(&self, def: &FnDef, ps: &[check::FnParam], actual: &mut [Ty], known: &Subst) {
         let first = def.receiver.is_some() as usize;
-        let is_lent = |i: usize, a: &Ty| i >= first && can_hold(def, ps, i - first) && matches!(a, Ty::Ref(_));
+        let can_hold = |i: usize| i >= first && can_hold(def, ps, i - first);
+        let is_lent = |i: usize, a: &Ty| can_hold(i) && matches!(a, Ty::Ref(_) | Ty::RefMut(_));
+        // Beside a `&mut n`, a plain value is refused later.
+        let has_mut = |id| {
+            ps.iter()
+                .zip(actual.iter())
+                .any(|(p, a)| matches!((&p.ty, a), (check::Ty::Param(t), Ty::RefMut(_)) if t == id))
+        };
         let mut known = known.clone();
 
         for (i, (p, a)) in ps.iter().zip(actual.iter()).enumerate() {
-            if !is_lent(i, a) && !matches!(a, Ty::Fn(..)) {
+            let is_beside = can_hold(i) && matches!(&p.ty, check::Ty::Param(id) if has_mut(id));
+
+            if !is_lent(i, a) && !is_beside && !matches!(a, Ty::Fn(..)) {
                 self.learn_inside(&p.ty, a, &mut known);
             }
         }
@@ -567,7 +596,7 @@ impl<'a> Lowerer<'a> {
         for (i, (p, a)) in ps.iter().zip(actual).enumerate() {
             let check::Ty::Param(id) = &p.ty else { continue };
 
-            if is_lent(i, a) && known.params.get(id).is_some_and(|t| !matches!(t, Ty::Ref(_))) {
+            if is_lent(i, a) && known.params.get(id).is_some_and(|t| !matches!(t, Ty::Ref(_) | Ty::RefMut(_))) {
                 *a = a.strip().clone();
             }
         }

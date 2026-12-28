@@ -1,0 +1,8 @@
+let two<T> (a: T) (b: T) = [a, b]
+
+let main () =
+  let (n, mut m) = (1u32, 2u32)
+  let mut all = two n &mut m
+  all[1] += 5
+  let mut others = two &mut m 3
+  others[0] += 5

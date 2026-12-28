@@ -1,0 +1,110 @@
+//! A `&mut` that is given for a `(x: T)` stays one, also when it leads to a number.
+
+struct Box<T>
+  item: T
+
+struct Seat
+  count: u32
+
+trait Up
+  val up : &mut self -> ()
+
+impl Up for u32
+  let up &mut self =
+    self += 1
+
+let boxed<T> (item: T) = Box { item }
+let same<T> (item: T) : T = item
+let two<T> (a: T) (b: T) = [a, b]
+let swapped<T> (a: T) (b: T) = (b, a)
+let larger<T: Ord> (a: T) (b: T) : T = if a > b then a else b
+
+/// The names inside keep it too.
+let in_steps<T> (item: T) =
+  let again = item
+  let all = [boxed again]
+  all
+
+let raise<T: Up> (x: T) =
+  let mut x = x
+  x.up
+
+let edit<T, U> (x: T) (f: T -> U) = f x
+let look<T, U> (x: T) (f: &T -> U) = f &x
+
+let count_keys<K: Hash + Eq> (key: K) =
+  let mut seen = Map.new
+  seen.insert key true
+  seen.len
+
+let of_param (n: &mut u32) =
+  let b = boxed &mut n
+  b.item += 1
+
+/// A name for a `&mut` to a number is a number.
+let of_name (n: &mut u32) =
+  let mut b = boxed n
+  b.item += 1
+  b.item
+
+let in_a_field () =
+  let mut n: u32 = 1
+  let b = boxed &mut n
+  b.item += 5
+  let written: Box<&mut u32> = boxed &mut n
+  written.item += 1
+
+  let mut word = "a".clone
+  let of_text = boxed &mut word
+  of_text.item.push 'x'
+
+  let mut seat = Seat { count: 1 }
+  let after_pipe = &mut seat.count |> boxed
+  after_pipe.item += 1
+  print "a field: #{n} #{word} #{seat.count}"
+
+let two_of_them () =
+  let (mut x, mut y) = (1u32, 2u32)
+  let all = two &mut x &mut y
+  all[1] += 5
+  let (mut first, _) = swapped &mut x &mut y
+  first += 5
+  print "two of them: #{first} #{x}"
+  let mut most = larger &mut x &mut y
+  most += 5
+  print "the larger one: #{most} #{x}"
+
+let from_another_expression () =
+  let (mut x, mut y) = (1u32, 2u32)
+  let b = boxed (if y > 1 then &mut x else &mut y)
+  b.item += 1
+
+  let mut all = [&mut x]
+  let popped = boxed all.pop.unwrap
+  popped.item += 1
+
+  let mut m = same (same &mut x)
+  m += 1
+  print "from another expression: #{m}"
+
+  // Beside a value, a `&mut` that isn't written is only read.
+  let mut all = [&mut x]
+  print "the larger one: #{larger all.pop.unwrap 3}"
+
+let main () =
+  in_a_field
+  two_of_them
+  from_another_expression
+
+  let mut n: u32 = 1
+  let all = in_steps &mut n
+  all[0].item += 1
+  raise &mut n
+  edit (&mut n) fun n ->
+    n += 1
+  print "in other functions: #{n}"
+
+  let mut word = "a".clone
+  print "only read: #{look (&mut n) (fun n -> n + 1)} #{count_keys &mut n} #{count_keys &mut word}"
+  of_param &mut n
+  print "a parameter: #{n}, and its name: #{of_name &mut n} #{n}"

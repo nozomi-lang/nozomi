@@ -88,7 +88,14 @@ impl<'a> Lowerer<'a> {
                 let value = if simple {
                     // `let mut x = &mut xs[0]`, where the item is a borrow: `x`
                     // is that borrow, and can become another one.
-                    self.take(if borrow_there(&x.ty).is_some() { deref(x) } else { x })
+                    if borrow_there(&x.ty).is_some() {
+                        self.take(deref(x))
+                    } else if matches!(self.type_of(value), t @ Ty::RefMut(_) if t == x.ty) {
+                        // In a generic function, where this is a whole `T`.
+                        self.own_as(x.clone(), &x.ty)
+                    } else {
+                        self.take(x)
+                    }
                 } else {
                     match &value.kind {
                         ExprKind::Move(_) => self.take(x),

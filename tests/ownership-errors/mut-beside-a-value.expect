@@ -1,0 +1,2 @@
+5: error[missing-mut-borrow]: another argument of `two` is a `&mut`, and this one isn't
+7: error[missing-mut-borrow]: another argument of `two` is a `&mut`, and this one isn't

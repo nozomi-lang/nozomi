@@ -1,5 +1,6 @@
 //! Calls of functions, methods and variants.
 
+use super::borrows::lends_mut;
 use super::functions::can_hold;
 use super::library::{collect, is_chain};
 use super::types::builtin_name;
@@ -158,6 +159,25 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// `larger numbers.pop.unwrap 3`: beside a value, a `&mut` that isn't written is read.
+    fn read_beside_values(&self, given: &[Option<Arg<'a>>], ps: &[check::FnParam], actual: &mut [Ty]) {
+        let is_value = |t: &Ty| !matches!(t, Ty::Ref(_) | Ty::RefMut(_) | Ty::Error);
+        let beside: Vec<&check::Ty> =
+            ps.iter().zip(actual.iter()).filter(|(_, t)| is_value(t)).map(|(p, _)| &p.ty).collect();
+
+        for ((a, p), t) in given.iter().zip(ps).zip(actual) {
+            let is_written = match a {
+                Some(Arg::Ast(e)) => lends_mut(e),
+                Some(Arg::Core(x)) => matches!(x.kind, Kind::RefMut(_)),
+                None => false,
+            };
+
+            if matches!(t, Ty::RefMut(_)) && !is_written && beside.contains(&&p.ty) {
+                *t = t.strip().clone();
+            }
+        }
+    }
+
     /// The type of an argument for a `(x: T)`, which can hold a borrow.
     fn lent_type(&mut self, a: &Arg<'a>) -> Ty {
         match a {
@@ -169,6 +189,8 @@ impl<'a> Lowerer<'a> {
             {
                 ty.strip().clone()
             }
+            // A name for a `&mut` to a number is a number.
+            Arg::Core(Expr { kind: Kind::Local(_), ty: ty @ Ty::RefMut(_), .. }) => ty.strip().clone(),
             a => self.arg_type(a),
         }
     }
@@ -565,6 +587,12 @@ impl<'a> Lowerer<'a> {
 
         for (i, a) in given.iter_mut().enumerate() {
             a.iter_mut().for_each(|a| self.items_first(a, can_hold(i)));
+
+            if let (Some(Arg::Ast(e)), true) = (&a, can_hold(i)) {
+                if let Some(x) = self.mut_given(e) {
+                    *a = Some(Arg::Core(x));
+                }
+            }
         }
 
         let mut actual = Vec::new();
@@ -592,6 +620,8 @@ impl<'a> Lowerer<'a> {
                 }
             });
         }
+
+        self.read_beside_values(&given, &ps[first..], &mut actual[first..]);
 
         let captures: Vec<String> = local.map(|l| l.captures.iter().map(|c| c.1.clone()).collect()).unwrap_or_default();
 
@@ -625,12 +655,29 @@ impl<'a> Lowerer<'a> {
                     let x = self.arg(a, None);
                     // An `(x: T)` takes a `&mut` that is there already.
                     let is_given = can_hold(i) && matches!(x.ty, Ty::RefMut(_));
+                    let errors = self.errors.len();
                     let x = if is_given || self.said_mut(&x, &def.name) { self.own_as(x, &t) } else { x };
+
+                    let missing = self.errors[errors..].iter_mut().find(|e| e.code == "missing-mut-borrow");
+
+                    if let (Some(e), true, None) = (missing, can_hold(i), def.receiver) {
+                        e.message = format!("another argument of `{}` is a `&mut`, and this one isn't", def.name);
+                    }
+
                     self.same_borrows(x, &t)
                 }
                 Some(a) => match &t {
                     Ty::Ref(inner) => {
                         let x = self.arg(a, Some(inner));
+
+                        // The key of a `Map<&mut String, u32>` stays a `&mut`.
+                        if matches!(**inner, Ty::RefMut(_)) && matches!(x.ty, Ty::Ref(_) | Ty::RefMut(_)) {
+                            let is_lent = x.ty == t;
+                            let span = x.span.clone();
+                            out.push(if is_lent { self.take(x) } else { ex(Kind::Ref(bx(x)), t, &span) });
+                            continue;
+                        }
+
                         let mut x = self.borrow(x);
 
                         if matches!(x.ty.strip(), Ty::Stored(sig) if sig == inner) {
