@@ -21,7 +21,7 @@ struct Options
 let main pattern path ~(count = false) ~(files_with_matches = false) ~(ignore_case = false) ~(threads = Task.cores) =
   let wanted = try read_pattern pattern ignore_case
   let options = Options { count, files_with_matches }
-  let files = if Fs.is_file path then [path] else try files_in path []
+  let files = if Fs.is_file path then [path] else try files_in path threads
   let (next, skipped) = (Atomic.new 0, Atomic.new 0)
 
   par for _ in 0..threads.min files.len
@@ -45,17 +45,48 @@ let read_pattern (pattern: String) ignore_case : Result<Pattern, Error> =
     |> .build
     |> .map Pattern.Regex
 
-/// The files that aren't hidden, and that no `.gitignore` names.
-let files_in (folder: &String) (rules: &Vector<Rule>) : Result<Vector<String>, Io.Error> =
-  let mut rules = rules.clone
-  if let Ok text = Fs.read (Path.join folder ".gitignore") then
-    rules.extend (text.lines.filter_map (fun line -> read_rule folder line))
-  let mut files = []
+struct Folder
+  path: String
+  /// Those of the folders around it, until it is read.
+  rules: Vector<Rule>
+  files: Vector<String>
+  folders: Vector<Folder>
+  /// Why it can't be read.
+  problem: Result<(), Io.Error>
 
-  for entry in try Fs.read_dir folder
-    continue if entry.name.starts_with "." || is_ignored entry rules
-    if entry.is_dir then files.extend (try files_in entry.path rules)
-    if entry.is_file then files.push entry.path
+impl Folder
+  let new path rules = Self { path, rules, files: [], folders: [], problem: Ok () }
+
+  let read &mut self : Result<(), Io.Error> =
+    let mut rules = replace &mut self.rules []
+    if let Ok text = Fs.read (Path.join self.path ".gitignore") then
+      rules.extend (text.lines.filter_map (fun line -> read_rule self.path line))
+
+    for entry in try Fs.read_dir self.path
+      continue if entry.name.starts_with "." || is_ignored entry rules
+      if entry.is_dir then self.folders.push (Folder.new entry.path rules.clone)
+      else if entry.is_file then self.files.push entry.path
+
+/// The files that aren't hidden, and that no `.gitignore` names. The cores read this folder,
+/// then all folders in it, then all that are in those.
+let files_in (folder: String) (threads: usize) : Result<Vector<String>, Io.Error> =
+  let mut files = []
+  let mut folders = [Folder.new folder []]
+
+  while !folders.is_empty
+    let size = folders.len / threads.max 1 + 1
+    let mut parts = (move folders).chunks size
+    folders = []
+
+    par for mut part in parts
+      for mut folder in part
+        folder.problem = folder.read
+
+    for part in move parts
+      for folder in move part
+        try folder.problem
+        files.extend folder.files
+        folders.extend folder.folders
 
   Ok files
 
