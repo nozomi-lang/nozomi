@@ -263,7 +263,9 @@ impl<'a> Lowerer<'a> {
 pub(crate) fn gives_parts(name: &str) -> bool {
     name.starts_with("string_")
         || name.starts_with("string.each_")
-        || ["split_once_", "split_where_", "strip_prefix_", "strip_suffix_"].iter().any(|n| name.starts_with(n))
+        || ["split_once_", "rsplit_once_", "split_where_", "strip_prefix_", "strip_suffix_"]
+            .iter()
+            .any(|n| name.starts_with(n))
 }
 
 fn copy_of_one(e: &Expr) -> &'static str {

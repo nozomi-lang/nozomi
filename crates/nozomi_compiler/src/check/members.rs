@@ -884,6 +884,7 @@ const SEARCHES: &[&str] = &[
     "find_from",
     "split",
     "split_once",
+    "rsplit_once",
     "strip_prefix",
     "strip_suffix",
 ];

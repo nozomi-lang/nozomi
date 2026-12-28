@@ -1,8 +1,8 @@
 /// Text, as UTF-8. Lengths and places count bytes: `"é".len` is 2.
 ///
 /// `contains`, `starts_with`, `ends_with`, `find`, `find_from`, `split`, `split_once`,
-/// `strip_prefix` and `strip_suffix` also look for a `char`: `vowels.contains c`. A
-/// written one is a text, as in `text.split ","`.
+/// `rsplit_once`, `strip_prefix` and `strip_suffix` also look for a `char`:
+/// `vowels.contains c`. A written one is a text, as in `text.split ","`.
 ///
 /// What gives a part of a text lends it, without a copy: `text.trim` is a `&String`,
 /// and `text.lines` a `Vector<&String>`. The text can't change or go while a part is in
@@ -57,6 +57,8 @@ impl String
   val split_where : &self -> (char -> bool) -> Vector<&String>
   /// What is before and after the first separator, or `None` if there is none.
   val split_once : &self -> &String -> (&String, &String)?
+  /// What is before and after the last separator, or `None` if there is none.
+  val rsplit_once : &self -> &String -> (&String, &String)?
 
   /// The text without the spaces and line breaks at both ends.
   val trim : &self -> &String

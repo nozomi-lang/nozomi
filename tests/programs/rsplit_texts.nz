@@ -1,0 +1,15 @@
+/// `rsplit_once` cuts at the last separator, and lends both parts.
+let main () =
+  print "#{"photo.tar.gz".rsplit_once ".":?}"
+  print "#{"photo.tar.gz".rsplit_once "?":?}"
+  print "#{".hidden".rsplit_once ".":?} #{"trailing.".rsplit_once ".":?}"
+  print "#{"a, b, c".rsplit_once ", ":?}"
+  print "#{"é🎉é".rsplit_once "é":?} #{"🎉x🎉".rsplit_once "🎉":?}"
+  let cut = '='
+  let none = 'x'
+  print "#{"a=b=c".rsplit_once cut:?} #{"abc".rsplit_once none:?}"
+  print "#{"".rsplit_once "":?} #{"ab".rsplit_once "":?}"
+  print "#{"a".rsplit_once "a":?} #{"aa".rsplit_once "aa":?}"
+  let text = "one=two=three"
+  let (name, value) = text.rsplit_once "=" |> .unwrap
+  print "#{name} #{value}"

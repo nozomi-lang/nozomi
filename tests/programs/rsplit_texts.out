@@ -1,0 +1,9 @@
+Some ("photo.tar", "gz")
+None
+Some ("", "hidden") Some ("trailing", "")
+Some ("a, b", "c")
+Some ("é🎉", "") Some ("🎉x", "")
+Some ("a=b", "c") None
+Some ("", "") Some ("ab", "")
+Some ("", "") Some ("", "")
+one=two three
