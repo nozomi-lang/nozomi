@@ -21,6 +21,16 @@ impl Whole {
         let fits = size < u128::MAX as f64;
         fits.then(|| Whole { is_negative: n < 0.0 && size > 0.0, size: size as u128 })
     }
+    /// The next one, unless this is the largest `u128`.
+    pub fn next(self) -> Whole {
+        match self.is_negative {
+            true => Whole { is_negative: self.size > 1, size: self.size - 1 },
+            false => Whole { is_negative: false, size: self.size.saturating_add(1) },
+        }
+    }
+    pub fn previous(self) -> Whole {
+        -(-self).next()
+    }
     /// As the computer stores it.
     pub fn bits(self) -> u128 {
         if self.is_negative {

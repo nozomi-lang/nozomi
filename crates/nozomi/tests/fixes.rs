@@ -406,15 +406,8 @@ fn the_syntax_of_other_languages_gives_a_hint() {
         hints.collect::<Vec<_>>()
     };
 
-    let name = "put a name there, and test it in an arm of a `match`: ";
-    let tests = [
-        "`when c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_'`",
-        "`when c >= '0' && c <= '9'`",
-        "`when n >= 1 && n < 10`",
-        "`when n >= -5 && n <= 0`",
-        "`when n >= 90`",
-        "`when n <= -5`",
-    ];
+    let name = "write both, or put a name there and test it: ";
+    let tests = ["`when n >= 90`", "`when n <= -5`"];
     let syntax = hints("other_languages_syntax");
     let found: Vec<&str> = syntax.iter().filter_map(|h| h.strip_prefix(name)).collect();
     assert_eq!(found, tests);

@@ -1,0 +1,4 @@
+let one_end (n: u32) =
+  match n with
+    | ..=9 -> "few"
+    | 10.. -> "many"

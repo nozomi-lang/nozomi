@@ -1,5 +1,6 @@
 //! Which cases a `match` leaves out.
 
+use super::patterns::written_number;
 use super::*;
 
 /// A pattern reduced to what exhaustiveness needs.
@@ -11,8 +12,10 @@ pub(super) enum SPat {
     Ctor(String, Vec<SPat>),
     /// The fields of a struct that the pattern names.
     Fields(Vec<(String, SPat)>),
-    /// A number, a character or a text.
+    /// A text or a float.
     Lit(String),
+    /// The whole numbers or characters from the first to the last.
+    Range(Whole, Whole),
     /// `[a, .., b]`: at least `before + after` items.
     SliceRest(Vec<SPat>, Vec<SPat>),
     Or(Vec<SPat>),
@@ -38,7 +41,7 @@ pub(super) fn expand_or(p: &SPat) -> Vec<SPat> {
             let rows = each(&[before.as_slice(), after].concat()).into_iter();
             rows.map(|r| SPat::SliceRest(r[..before.len()].to_vec(), r[before.len()..].to_vec())).collect()
         }
-        SPat::Wild | SPat::Lit(_) => vec![p.clone()],
+        SPat::Wild | SPat::Lit(_) | SPat::Range(..) => vec![p.clone()],
     }
 }
 
@@ -50,6 +53,85 @@ fn struct_fields(ctor: &str) -> Option<Vec<&str>> {
     Some(ctor.strip_prefix('{')?.strip_suffix('}')?.split(',').collect())
 }
 
+type Piece = (Whole, Whole);
+
+/// All values of a type of whole numbers, or of characters.
+fn values_of(t: &Ty) -> Option<Vec<Piece>> {
+    let Ty::Con(name, _) = t else { return None };
+
+    match name.as_str() {
+        "char" => Some(vec![(0.into(), 0xd7ff.into()), (0xe000.into(), 0x10ffff.into())]),
+        name if INTS.contains(&name) => Some(vec![int_range(name)]),
+        _ => None,
+    }
+}
+
+/// Cuts the values where a range of the column starts or ends, so that a row has all of a
+/// piece or nothing of it. A piece that only the rows with `_` have speaks for all others,
+/// as those have the same rows and more.
+fn pieces(values: &[Piece], column: &[SPat]) -> Vec<Piece> {
+    let mut cuts = Vec::new();
+
+    for p in column {
+        if let SPat::Range(from, to) = p {
+            cuts.extend([*from, to.next()]);
+        }
+    }
+
+    cuts.sort_unstable();
+    cuts.dedup();
+    let mut pieces = Vec::new();
+
+    for &(first, last) in values {
+        let mut from = first;
+
+        for &cut in cuts.iter().filter(|&&cut| first < cut && cut <= last) {
+            pieces.push((from, cut.previous()));
+            from = cut;
+        }
+
+        pieces.push((from, last));
+    }
+
+    let is_open = |piece: &&Piece| !column.iter().any(|p| matches!(p, SPat::Range(..)) && has(p, **piece));
+    pieces.iter().find(is_open).map_or_else(|| pieces.clone(), |&piece| vec![piece])
+}
+
+/// Does `p` match the values of this piece?
+fn has(p: &SPat, piece: Piece) -> bool {
+    match p {
+        SPat::Wild => true,
+        SPat::Range(from, to) => (from..=to).contains(&&piece.0),
+        _ => false,
+    }
+}
+
+/// The rows that match this piece in their first column, without that column.
+fn rows_at(rows: &[Vec<SPat>], piece: Piece) -> Vec<Vec<SPat>> {
+    rows.iter().filter(|r| has(&r[0], piece)).map(|r| r[1..].to_vec()).collect()
+}
+
+/// `10..=255`, or `_` if that would be a number with many digits, or everything.
+fn show_piece(t: &Ty, values: &[Piece], (from, to): Piece) -> String {
+    let is_small = matches!(t, Ty::Con(n, _) if n == "u8" || n == "i8");
+    let (is_first, is_last) = (values.iter().any(|v| v.0 == from), values.iter().any(|v| v.1 == to));
+
+    if is_first && is_last || !is_small && (is_first && from.is_negative() || is_last) {
+        return "_".into();
+    }
+
+    let show = |n: Whole| match u32::try_from(n).ok().and_then(char::from_u32) {
+        Some(c) if *t == con("char") => format!("{c:?}"),
+        _ => n.to_string(),
+    };
+
+    if from == to {
+        show(from)
+    } else {
+        format!("{}..={}", show(from), show(to))
+    }
+}
+
 impl<'a> Checker<'a> {
     pub(super) fn simplify(&self, p: &Pat) -> SPat {
         match &p.kind {
@@ -59,11 +141,14 @@ impl<'a> Checker<'a> {
             PatKind::Or(alts) => SPat::Or(alts.iter().map(|a| self.simplify(a)).collect()),
             PatKind::Lit(e) => match &e.kind {
                 ExprKind::Bool(b) => SPat::Ctor(b.to_string(), vec![]),
-                ExprKind::Int(n, _) => SPat::Lit(n.to_string()),
-                ExprKind::Char(c) if self.expr_types.get(&(&raw const **e)) == Some(&con("u8")) => {
-                    SPat::Lit(u32::from(*c).to_string())
-                }
-                _ => SPat::Lit(crate::print::expr(e)),
+                _ => match written_number(e) {
+                    Some(n) => SPat::Range(n, n),
+                    None => SPat::Lit(crate::print::expr(e)),
+                },
+            },
+            PatKind::Range { start, end, inclusive } => match (written_number(start), written_number(end)) {
+                (Some(start), Some(end)) => SPat::Range(start, if *inclusive { end } else { end.previous() }),
+                _ => SPat::Wild,
             },
             PatKind::Tuple(items) => {
                 SPat::Ctor(format!("({})", items.len()), items.iter().map(|i| self.simplify(i)).collect())
@@ -173,6 +258,14 @@ impl<'a> Checker<'a> {
         let t = self.zonk(&tys[0]);
         let column: Vec<SPat> = rows.iter().map(|r| r[0].clone()).collect();
 
+        if let Some(values) = values_of(&t) {
+            return pieces(&values, &column).into_iter().find_map(|piece| {
+                let mut out = vec![show_piece(&t, &values, piece)];
+                out.extend(self.missing(&rows_at(rows, piece), &tys[1..])?);
+                Some(out)
+            });
+        }
+
         let max_len = match &t {
             Ty::Con(n, _) if n == "Vector" => self.ctors(&t, &column).map(|c| c.len() - 1).unwrap_or(0),
             _ => 0,
@@ -236,6 +329,16 @@ impl<'a> Checker<'a> {
         let Some(first) = row.first() else { return rows.is_empty() };
         let t = self.zonk(&tys[0]);
         let mut column: Vec<SPat> = rows.iter().map(|r| r[0].clone()).collect();
+
+        if let Some(mut values) = values_of(&t) {
+            if let SPat::Range(from, to) = first {
+                values = vec![(*from, *to)];
+            }
+
+            let mut pieces = pieces(&values, &column).into_iter();
+            return pieces.any(|p| self.is_useful(&rows_at(rows, p), &row[1..], &tys[1..]));
+        }
+
         column.push(first.clone());
         let is_wild = |p: &SPat| matches!(p, SPat::Wild);
         // As in `missing`, a type is only taken apart where a pattern does it.
@@ -331,7 +434,7 @@ pub(super) fn specialize(row: &[SPat], name: &str, arity: usize, max_len: usize)
     let mut out = match &row[0] {
         SPat::Wild => vec![SPat::Wild; arity],
         SPat::Ctor(c, subs) if c == name => subs.clone(),
-        SPat::Ctor(..) | SPat::Lit(_) => return None,
+        SPat::Ctor(..) | SPat::Lit(_) | SPat::Range(..) => return None,
         SPat::Fields(fields) => {
             let of = |name: &&str| fields.iter().find(|f| f.0 == *name).map_or(SPat::Wild, |f| f.1.clone());
             struct_fields(name)?.iter().map(of).collect()

@@ -699,6 +699,7 @@ module.exports = grammar({
         $.identifier,
         $.wildcard,
         $._variant_name,
+        $.range_pattern,
         $.mut_pattern,
         $.reference_pattern,
         $._literal,
@@ -708,6 +709,12 @@ module.exports = grammar({
         $.list_pattern,
         $.record_pattern,
       ),
+
+    // `'a'..='z'`
+    range_pattern: ($) => {
+      const end = choice($.integer, $.float, $.negative_number, $.character);
+      return seq(end, choice('..', '..='), end);
+    },
 
     mut_pattern: ($) => seq('mut', $.identifier),
 

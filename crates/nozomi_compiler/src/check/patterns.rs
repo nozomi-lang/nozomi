@@ -3,6 +3,15 @@
 use super::module::few;
 use super::*;
 
+/// The number of a written number or character.
+pub(super) fn written_number(e: &Expr) -> Option<Whole> {
+    match &e.kind {
+        ExprKind::Int(n, _) => Some(*n),
+        ExprKind::Char(c) => Some(u32::from(*c).into()),
+        _ => None,
+    }
+}
+
 impl<'a> Checker<'a> {
     pub(super) fn pat(&mut self, p: &'a Pat, t: &Ty, binds: &mut Vec<(String, Ty)>) {
         match &p.kind {
@@ -15,6 +24,21 @@ impl<'a> Checker<'a> {
                 if !self.is_byte(e, t) {
                     self.expect(t, &lt, &p.span);
                 }
+            }
+            PatKind::Range { start, end, inclusive } => {
+                for e in [start, end] {
+                    let found = self.infer(e);
+
+                    if !self.is_byte(e, t) {
+                        self.expect(t, &found, &e.span);
+                    }
+                }
+
+                if self.resolve(t) != con("char") {
+                    self.require_kind(t, Kind::Int, &p.span, "a range in a pattern");
+                }
+
+                self.not_empty(start, end, *inclusive, &p.span);
             }
             PatKind::Tuple(items) => {
                 let ts: Vec<Ty> = items.iter().map(|i| self.fresh(Kind::Any, &i.span)).collect();
@@ -157,6 +181,22 @@ impl<'a> Checker<'a> {
                 binds.push((name.clone(), t.clone()));
             }
         }
+    }
+
+    /// `9..=0` and `5..5` match nothing.
+    fn not_empty(&mut self, start: &Expr, end: &Expr, inclusive: bool, span: &Span) {
+        let (Some(from), Some(to)) = (written_number(start), written_number(end)) else { return };
+
+        if from < to || from == to && inclusive {
+            return;
+        }
+
+        let [start, end] = [start, end].map(crate::print::expr);
+        let help = match from == to {
+            true => format!("`..` leaves out the end: write `{start}`"),
+            false => format!("the smaller one comes first: `{end}..={start}`"),
+        };
+        self.error("unreachable-arm", span, "this range is empty, so nothing matches it").help = Some(help);
     }
 
     /// Patterns for values that aren't there: their names are still bound, so

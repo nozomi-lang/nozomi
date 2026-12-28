@@ -124,7 +124,7 @@ impl Walk<'_, '_> {
                 self.declare_all(a);
                 self.declare_all(b);
             }
-            Pat::Wild | Pat::Bool(_) | Pat::Int(_) | Pat::Char(_) | Pat::Str(_) => {}
+            Pat::Wild | Pat::Bool(_) | Pat::Int(_) | Pat::Char(_) | Pat::Range(..) | Pat::Str(_) => {}
         }
     }
     /// The closures and threads that this variable is outside of.

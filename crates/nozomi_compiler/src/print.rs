@@ -248,6 +248,9 @@ pub fn pat(p: &Pat) -> String {
             }
         }
         PatKind::Lit(e) => expr(e),
+        PatKind::Range { start, end, inclusive } => {
+            format!("({} {} {})", if *inclusive { "..=" } else { ".." }, expr(start), expr(end))
+        }
         PatKind::Tuple(items) => format!("(tuple {})", items.iter().map(pat).collect::<Vec<_>>().join(" ")),
         PatKind::Variant { name, args, record, .. } => {
             let mut s = format!("(.{name}");

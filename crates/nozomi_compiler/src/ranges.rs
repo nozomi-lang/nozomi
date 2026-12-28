@@ -916,6 +916,6 @@ fn bind(pat: &Pat, st: &mut State) {
         }
         Pat::Deref(_, p) | Pat::Rust(_, p) => bind(p, st),
         Pat::As(a, b) => [a, b].iter().for_each(|p| bind(p, st)),
-        Pat::Wild | Pat::Bool(_) | Pat::Int(_) | Pat::Char(_) | Pat::Str(_) => {}
+        Pat::Wild | Pat::Bool(_) | Pat::Int(_) | Pat::Char(_) | Pat::Range(..) | Pat::Str(_) => {}
     }
 }

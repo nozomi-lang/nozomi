@@ -1,0 +1,11 @@
+error[non-exhaustive]: this `match` doesn't cover every `u8`
+error[non-exhaustive]: this `match` doesn't cover every `char`
+error[non-exhaustive]: this `match` doesn't cover every `(u32, bool)`
+error[unreachable-arm]: this arm never matches
+error[unreachable-arm]: this range is empty, so nothing matches it
+error[unreachable-arm]: this range is empty, so nothing matches it
+error[type-mismatch]: a range in a pattern needs an integer, found `f64`
+error[type-mismatch]: a range in a pattern needs an integer, found `String`
+error[type-mismatch]: `'é'` takes 2 bytes, so it can't be compared with a `u8`
+error[type-mismatch]: `300` doesn't fit in a `u8`
+error[non-exhaustive]: this `match` doesn't cover every `u32`

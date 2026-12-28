@@ -2685,6 +2685,10 @@ impl Linker {
             PatKind::Wild | PatKind::Unit => {}
             PatKind::Bind { name, .. } => self.bind(name),
             PatKind::Lit(e) => self.expr(e),
+            PatKind::Range { start, end, .. } => {
+                self.expr(start);
+                self.expr(end);
+            }
             PatKind::Tuple(ps) | PatKind::Or(ps) => ps.iter_mut().for_each(|p| self.pat(p)),
             PatKind::Variant { path, name, args, record } => {
                 // A leading dot or a qualified case doesn't use an imported name.

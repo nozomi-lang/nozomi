@@ -5124,6 +5124,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "range_pattern"
+        },
+        {
+          "type": "SYMBOL",
           "name": "mut_pattern"
         },
         {
@@ -5153,6 +5157,66 @@
         {
           "type": "SYMBOL",
           "name": "record_pattern"
+        }
+      ]
+    },
+    "range_pattern": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "integer"
+            },
+            {
+              "type": "SYMBOL",
+              "name": "float"
+            },
+            {
+              "type": "SYMBOL",
+              "name": "negative_number"
+            },
+            {
+              "type": "SYMBOL",
+              "name": "character"
+            }
+          ]
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "STRING",
+              "value": ".."
+            },
+            {
+              "type": "STRING",
+              "value": "..="
+            }
+          ]
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "integer"
+            },
+            {
+              "type": "SYMBOL",
+              "name": "float"
+            },
+            {
+              "type": "SYMBOL",
+              "name": "negative_number"
+            },
+            {
+              "type": "SYMBOL",
+              "name": "character"
+            }
+          ]
         }
       ]
     },

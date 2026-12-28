@@ -6,16 +6,11 @@ use crate::ast::*;
 use crate::lexer::{Keyword, Punct};
 use crate::tree::NodeKind;
 
-const A_RANGE: &str = "a pattern can't be a range";
 const A_TYPE: &str = "a part of a pattern has no type";
-
-fn name_and_test(test: &str) -> String {
-    format!("put a name there, and test it in an arm of a `match`: `when {test}`")
-}
 
 impl Parser<'_> {
     pub(super) fn pattern(&mut self) -> PResult<Pat> {
-        let (start, errors) = (self.peek().span.start, self.errors.len());
+        let start = self.peek().span.start;
         let first = self.pattern_app()?;
 
         let mut pat = if self.at_p(Punct::Pipe) && !self.pipe_starts_arm() {
@@ -28,7 +23,6 @@ impl Parser<'_> {
                 })?);
             }
 
-            self.ranges_in_one(start, &alts, errors);
             Pat { kind: PatKind::Or(alts), span: self.span_from(start) }
         } else {
             first
@@ -46,66 +40,41 @@ impl Parser<'_> {
     }
 
     /// `1..=9`, whose first value `from` has been read.
-    fn range_pattern(&mut self, from: Option<Span>) -> PResult<PatKind> {
-        let start = from.as_ref().map_or(self.peek().span.start, |s| s.start);
+    fn range_pattern(&mut self, from: Option<Expr>) -> PResult<PatKind> {
+        let start = from.as_ref().map_or(self.peek().span.start, |e| e.span.start);
         self.bump();
         self.bump();
-        self.eat_p(Punct::Assign);
+        let inclusive = self.at_p(Punct::Assign) && self.peek().touches;
 
-        if self.kind() == K::Lit || self.at_p(Punct::Minus) {
-            self.unary()?;
+        if inclusive {
+            self.bump();
+        }
+
+        let has_end = self.kind() == K::Lit || self.at_p(Punct::Minus);
+        let end = if has_end { Some(self.unary()?) } else { None };
+
+        if let (Some(start), Some(end)) = (&from, &end) {
+            return Ok(PatKind::Range { start: Box::new(start.clone()), end: Box::new(end.clone()), inclusive });
         }
 
         let range = self.span_from(start);
-        let help = name_and_test(&self.test_of(&range));
-        self.mistake(range, A_RANGE, &help, Vec::new());
+        let code = |e: &Expr| &self.src[e.span.clone()];
+        let name = if self.src[range.clone()].contains('\'') { 'c' } else { 'n' };
+
+        let test = match (&from, &end) {
+            (Some(start), _) => format!("{name} >= {}", code(start)),
+            (_, Some(end)) => format!("{name} {} {}", if inclusive { "<=" } else { "<" }, code(end)),
+            _ => format!("{name} < 10"),
+        };
+
+        let help = format!("write both, or put a name there and test it: `when {test}`");
+        self.mistake(range, "a range in a pattern has a start and an end", &help, Vec::new());
         Ok(PatKind::Wild)
     }
 
     /// `..=9`, and not the `..` of a list.
     fn at_range_end(&self) -> bool {
         self.at_two_dots() && matches!(self.peek_at(2).kind, K::Lit | K::P(Punct::Assign | Punct::Minus))
-    }
-
-    /// `'a'..='z' | 'A'..='Z'` takes one name and one test.
-    fn ranges_in_one(&mut self, start: usize, alts: &[Pat], errors: usize) {
-        let is_test = |p: &Pat| matches!(p.kind, PatKind::Lit(_)) || self.is_range(&p.span);
-
-        if !alts.iter().any(|p| self.is_range(&p.span)) || !alts.iter().all(is_test) {
-            return;
-        }
-
-        let tests: Vec<String> = alts.iter().map(|p| self.test_of(&p.span)).collect();
-        self.errors.truncate(errors);
-        self.mistake(self.span_from(start), A_RANGE, &name_and_test(&tests.join(" || ")), Vec::new());
-    }
-
-    fn is_range(&self, span: &Span) -> bool {
-        self.errors.iter().any(|e| e.message == A_RANGE && e.range == *span)
-    }
-
-    /// `n >= 1 && n <= 9` for the pattern `1..=9`, `n == 1` for `1`.
-    fn test_of(&self, span: &Span) -> String {
-        let code = &self.src[span.clone()];
-        let name = if code.contains('\'') { 'c' } else { 'n' };
-        let from = self.toks.partition_point(|t| t.span.start < span.start);
-        let mut inside = self.toks[from..].iter().take_while(|t| t.span.end <= span.end);
-        let Some(dots) = inside.find(|t| t.kind == K::P(Punct::Dot)) else { return format!("{name} == {code}") };
-        let first = self.src[span.start..dots.span.start].trim();
-        let last = self.src[dots.span.end + 1..span.end].trim();
-        let mut tests = Vec::new();
-
-        if !first.is_empty() {
-            tests.push(format!("{name} >= {first}"));
-        }
-
-        if let Some(last) = last.strip_prefix('=') {
-            tests.push(format!("{name} <= {}", last.trim()));
-        } else if !last.is_empty() {
-            tests.push(format!("{name} < {last}"));
-        }
-
-        tests.join(" && ")
     }
 
     /// `: u32` behind a part of a pattern.
@@ -321,7 +290,7 @@ impl Parser<'_> {
                 let e = self.atom()?;
 
                 if self.at_two_dots() {
-                    self.range_pattern(Some(e.span))?
+                    self.range_pattern(Some(e))?
                 } else {
                     PatKind::Lit(Box::new(e))
                 }
@@ -330,7 +299,7 @@ impl Parser<'_> {
                 let e = self.unary()?;
 
                 if self.at_two_dots() {
-                    self.range_pattern(Some(e.span))?
+                    self.range_pattern(Some(e))?
                 } else {
                     PatKind::Lit(Box::new(e))
                 }

@@ -2129,7 +2129,7 @@ impl Builder<'_> {
     /// `seen` says if the part is behind a reference, and if that is a `&mut`.
     fn bind_part(&mut self, pat: &Pat, place: Place, seen: Option<bool>, span: &Span) {
         match pat {
-            Pat::Wild | Pat::Bool(_) | Pat::Int(_) | Pat::Char(_) | Pat::Str(_) => {}
+            Pat::Wild | Pat::Bool(_) | Pat::Int(_) | Pat::Char(_) | Pat::Range(..) | Pat::Str(_) => {}
             Pat::Rust(_, p) => {
                 let part = self.held(vec![], span);
                 self.bind_part(p, Place::of(part), None, span);

@@ -5,20 +5,16 @@ error[syntax]: `elsif` is `else if` here
 error[syntax]: `if` needs `then` at the end of its line
 error[syntax]: `elif` is `else if` here
 error[syntax]: `if` needs `then` at the end of its line
-error[syntax]: a pattern can't be a range
 error[syntax]: `=>` is `->` here
-error[syntax]: a pattern can't be a range
 error[syntax]: `=>` is `->` here
 error[syntax]: a line has no `;` at its end
 error[syntax]: `=>` is `->` here
 error[syntax]: a line has no `;` at its end
-error[syntax]: a pattern can't be a range
 error[syntax]: `=>` is `->` here
-error[syntax]: a pattern can't be a range
 error[syntax]: `=>` is `->` here
-error[syntax]: a pattern can't be a range
+error[syntax]: a range in a pattern has a start and an end
 error[syntax]: `=>` is `->` here
-error[syntax]: a pattern can't be a range
+error[syntax]: a range in a pattern has a start and an end
 error[syntax]: `=>` is `->` here
 error[syntax]: a part of a pattern has no type
 error[syntax]: `=>` is `->` here

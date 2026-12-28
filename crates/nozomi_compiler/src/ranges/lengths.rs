@@ -203,6 +203,13 @@ pub(super) fn written(list: &Expr) -> Option<i128> {
     }
 }
 
+/// `subject < 10`
+fn compared(subject: &Expr, op: BinOp, n: &nozomi_syntax::whole::Whole) -> Expr {
+    let (ty, span) = (Ty::clone(subject.ty.strip()), subject.span.clone());
+    let number = Expr { kind: Kind::Int(*n), ty, span: span.clone() };
+    Expr { kind: Kind::Compare(op, Box::new(subject.clone()), Box::new(number)), ty: Ty::Bool, span }
+}
+
 /// Is it made of names, numbers and lengths only? Then nothing in it changes
 /// what another part of it reads.
 fn is_plain(e: &Expr) -> bool {
@@ -359,10 +366,15 @@ impl Prover<'_> {
     pub(super) fn learn_pattern(&self, subject: &Expr, pat: &Pat, is_match: bool, st: &mut State) {
         match pat {
             Pat::Int(n) if is_plain(subject) => {
-                let ty = Ty::clone(subject.ty.strip());
-                let number = Expr { kind: Kind::Int(n.clone()), ty, span: subject.span.clone() };
-                let kind = Kind::Compare(BinOp::Eq, Box::new(subject.clone()), Box::new(number));
-                self.learn_from(&Expr { kind, ty: Ty::Bool, span: subject.span.clone() }, is_match, st);
+                self.learn_from(&compared(subject, BinOp::Eq, n), is_match, st);
+            }
+            Pat::Range(start, end, inclusive) if is_plain(subject) && is_match => {
+                let last = if *inclusive { BinOp::Le } else { BinOp::Lt };
+
+                for (op, end) in [(BinOp::Ge, start), (last, end)] {
+                    let Pat::Int(n) = &**end else { return };
+                    self.learn_from(&compared(subject, op, n), true, st);
+                }
             }
             Pat::Slice { before, after, .. } if is_match => {
                 self.learn_count(path(subject), (before.len() + after.len()) as i128, st);

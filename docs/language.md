@@ -269,9 +269,9 @@ Field { side: 3.0, name: "north" } 15.0
 - A variant is written with its dot, `.Point`, or with its type, `Shape.Point`. Its
   values follow it as in a call, without commas. In a pattern, `Shape.Point` also says
   that the value is a `Shape`.
-- Patterns: `| 0 -> …`, `| n when n > 9 -> …`, `| "a" | "b" -> …`, `| (x, _) -> …`,
-  `| Some (.Circle r) -> …`, `| _ -> …`. Every case must be covered, and an arm
-  that can't match is an error.
+- Patterns: `| 0 -> …`, `| 1..=9 -> …`, `| 'a'..='z' | '_' -> …`, `| n when n > 9 -> …`,
+  `| "a" | "b" -> …`, `| (x, _) -> …`, `| Some (.Circle r) -> …`, `| _ -> …`. Every case
+  must be covered, and an arm that can't match is an error.
 - `type Row = Vector<u32>` is another name for a type. `type UserId = distinct u64`
   is a type of its own, which can't be mixed up with an `OrderId`: make one with
   `UserId.from 5`, and `id.value` is the number in it.

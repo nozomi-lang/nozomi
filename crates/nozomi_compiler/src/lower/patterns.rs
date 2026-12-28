@@ -59,28 +59,10 @@ impl<'a> Lowerer<'a> {
 
                 bound
             }
-            PatKind::Lit(e) => match &e.kind {
-                ExprKind::Int(n, _) => Pat::Int(*n),
-                ExprKind::Unary(UnOp::Neg, x) if matches!(x.kind, ExprKind::Int(..)) => {
-                    let ExprKind::Int(n, _) = x.kind else { unreachable!() };
-                    Pat::Int(-n)
-                }
-                ExprKind::Bool(b) => Pat::Bool(*b),
-                ExprKind::Char(c) if matches!(base, Ty::Int(_)) => Pat::Int(u32::from(*c).into()),
-                ExprKind::Char(c) => Pat::Char(*c),
-                ExprKind::Str(parts) => match parts.as_slice() {
-                    [] => Pat::Str(String::new()),
-                    [StrPart::Text(s)] => Pat::Str(s.clone()),
-                    _ => {
-                        self.unsupported(&p.span, "a pattern with holes");
-                        Pat::Wild
-                    }
-                },
-                _ => {
-                    self.unsupported(&p.span, "this pattern");
-                    Pat::Wild
-                }
-            },
+            PatKind::Lit(e) => self.literal_pat(e, base),
+            PatKind::Range { start, end, inclusive } => {
+                Pat::Range(bx(self.literal_pat(start, base)), bx(self.literal_pat(end, base)), *inclusive)
+            }
             PatKind::Tuple(items) => {
                 let Ty::Tuple(ts) = base.clone() else { return Pat::Wild };
                 let parts = items.iter().zip(ts.clone()).map(|(i, t)| self.part(i, t, through)).collect();
@@ -155,7 +137,7 @@ impl<'a> Lowerer<'a> {
 
                 if !matches!(ty, Ty::Ref(_))
                     && !self.is_copy(ty)
-                    && !matches!(inner.kind, PatKind::Wild | PatKind::Lit(_))
+                    && !matches!(inner.kind, PatKind::Wild | PatKind::Lit(_) | PatKind::Range { .. })
                 {
                     self.unsupported(&p.span, "`as` on a value that is moved");
                 }
@@ -170,6 +152,31 @@ impl<'a> Lowerer<'a> {
                 }
 
                 self.unsupported(&p.span, "alternatives inside this pattern");
+                Pat::Wild
+            }
+        }
+    }
+    /// A number, a character, a `bool` or a text in a pattern for a `ty`.
+    fn literal_pat(&mut self, e: &ast::Expr, ty: &Ty) -> Pat {
+        match &e.kind {
+            ExprKind::Int(n, _) => Pat::Int(*n),
+            ExprKind::Unary(UnOp::Neg, x) if matches!(x.kind, ExprKind::Int(..)) => {
+                let ExprKind::Int(n, _) = x.kind else { unreachable!() };
+                Pat::Int(-n)
+            }
+            ExprKind::Bool(b) => Pat::Bool(*b),
+            ExprKind::Char(c) if matches!(ty, Ty::Int(_)) => Pat::Int(u32::from(*c).into()),
+            ExprKind::Char(c) => Pat::Char(*c),
+            ExprKind::Str(parts) => match parts.as_slice() {
+                [] => Pat::Str(String::new()),
+                [StrPart::Text(s)] => Pat::Str(s.clone()),
+                _ => {
+                    self.unsupported(&e.span, "a pattern with holes");
+                    Pat::Wild
+                }
+            },
+            _ => {
+                self.unsupported(&e.span, "this pattern");
                 Pat::Wild
             }
         }
@@ -298,7 +305,7 @@ pub(super) fn binds_names(p: &APat) -> bool {
         PatKind::Slice { before, rest, after } => {
             matches!(rest, Some(Some(_))) || before.iter().chain(after).any(binds_names)
         }
-        PatKind::Wild | PatKind::Lit(_) | PatKind::Unit => false,
+        PatKind::Wild | PatKind::Lit(_) | PatKind::Range { .. } | PatKind::Unit => false,
     }
 }
 

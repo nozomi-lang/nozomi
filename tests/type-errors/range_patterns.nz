@@ -1,0 +1,50 @@
+let bytes (n: u8) =
+  match n with
+    | 0..10 -> 1u8
+    | 11..=255 -> 2u8
+
+let letters (c: char) =
+  match c with
+    | '\0'..='y' -> 1u8
+    | '{'..='\u{10ffff}' -> 2u8
+
+let pairs (n: u32) (is_open: bool) =
+  match (n, is_open) with
+    | (0..=9, true) -> 1u8
+    | (5..100, false) -> 2u8
+    | (10..=4294967295, _) -> 3u8
+
+let twice (n: i32) =
+  match n with
+    | -5..=5 -> 1u8
+    | 0..=5 -> 2u8
+    | -9..=0 -> 3u8
+    | _ -> 4u8
+
+let empty (n: i32) =
+  match n with
+    | 9..=0 -> 1u8
+    | 5..5 -> 2u8
+    | _ -> 3u8
+
+let wrong (x: f64) (name: &String) (n: u8) =
+  match x with
+    | 0.0..=1.0 -> print "a part"
+    | _ -> ()
+  match name with
+    | "a"..="f" -> print "early"
+    | _ -> ()
+  match n with
+    | 'a'..='é' -> print "a letter"
+    | 200..=300 -> print "large"
+    | 'a'..=99 -> print "a mix"
+    | _ -> ()
+
+let some (n: u32) =
+  match n with
+    | 0..=9 -> 1u8
+
+let all (n: i64) =
+  match n with
+    | -9223372036854775808..=-1 -> 1u8
+    | 0..=9223372036854775807 -> 2u8

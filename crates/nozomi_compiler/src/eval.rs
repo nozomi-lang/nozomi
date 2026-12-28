@@ -1091,6 +1091,12 @@ impl<'a> Interp<'a> {
                 let lit = self.eval(e, &self.globals.clone())?;
                 builtins::values_eq(&lit, v, &pat.span)
             }
+            PatKind::Range { start, end, inclusive } => {
+                let env = self.globals.clone();
+                let from_start = builtins::compare(&self.eval(start, &env)?, v, &pat.span)?;
+                let to_end = builtins::compare(v, &self.eval(end, &env)?, &pat.span)?;
+                Ok(from_start.is_le() && if *inclusive { to_end.is_le() } else { to_end.is_lt() })
+            }
             PatKind::Tuple(items) => {
                 let Value::Tuple(t) = v else { return Ok(false) };
                 let parts = t.borrow().clone();

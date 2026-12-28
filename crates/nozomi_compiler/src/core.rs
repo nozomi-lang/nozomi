@@ -834,6 +834,8 @@ pub enum Pat {
     Bool(bool),
     Int(Whole),
     Char(char),
+    /// From one number or character to another; `true` with the last one.
+    Range(Box<Pat>, Box<Pat>, bool),
     Str(String),
     Tuple(Vec<Ty>, Vec<Pat>),
     Struct(Ty, Vec<(Field, Pat)>),

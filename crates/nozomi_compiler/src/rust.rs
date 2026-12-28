@@ -1399,6 +1399,10 @@ impl{args} nz::Show for {name}{args} {{
             Pat::Bool(b) => (b.to_string(), true),
             Pat::Int(n) => (n.to_string(), true),
             Pat::Char(c) => (format!("{c:?}"), true),
+            Pat::Range(start, end, inclusive) => {
+                let dots = if *inclusive { "..=" } else { ".." };
+                (format!("{}{dots}{}", self.rust_pat(start).0, self.rust_pat(end).0), true)
+            }
             Pat::Deref(_, p) | Pat::As(p, _) => self.rust_pat(p),
             Pat::Tuple(ts, ps) => {
                 let (parts, says_all) = all_parts(ps.iter().map(|p| self.rust_pat(p)));
@@ -1427,6 +1431,7 @@ impl{args} nz::Show for {name}{args} {{
             Pat::Bool(b) => format!("*({r}) == {b}"),
             Pat::Int(n) => format!("*({r}) == {n}"),
             Pat::Char(c) => format!("*({r}) == {c:?}"),
+            Pat::Range(..) => format!("matches!(*({r}), {})", self.rust_pat(p).0),
             Pat::Str(s) => format!("({r}).as_str() == {s:?}"),
             Pat::Deref(_, p) => self.test(p, &format!("nz::behind({r})")),
             Pat::As(p, _) => self.test(p, r),
@@ -1495,7 +1500,7 @@ impl{args} nz::Show for {name}{args} {{
     /// a reference as `held` says.
     fn binds(&mut self, p: &Pat, held: Held, v: &str) {
         match p {
-            Pat::Wild | Pat::Bool(_) | Pat::Int(_) | Pat::Char(_) | Pat::Str(_) => {}
+            Pat::Wild | Pat::Bool(_) | Pat::Int(_) | Pat::Char(_) | Pat::Range(..) | Pat::Str(_) => {}
             Pat::Rust(t, p) => {
                 let by_ref = if held == Held::Own && matches!(t, RustTy::Ref(..)) { "&" } else { "" };
                 let x = self.take(&format!("({by_ref}{v})"), t);

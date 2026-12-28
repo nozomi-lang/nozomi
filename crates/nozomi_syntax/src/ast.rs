@@ -636,6 +636,12 @@ pub enum PatKind {
         mutable: bool,
     },
     Lit(Box<Expr>),
+    /// `'a'..='z'`, of written numbers or characters.
+    Range {
+        start: Box<Expr>,
+        end: Box<Expr>,
+        inclusive: bool,
+    },
     Tuple(Vec<Pat>),
     /// `.Shipped at`, `Some x`, `Job.Queued`; `record` for `.Rect { w, .. }`.
     Variant {

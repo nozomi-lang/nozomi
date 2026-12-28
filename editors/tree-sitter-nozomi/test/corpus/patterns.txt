@@ -11,6 +11,7 @@ match x with
   | Job.Queued _ -> 6
   | Ok (Some (mut x)) -> 7
   | () -> ()
+  | -1..5 | 'a'..='z' -> 8
 
 ---
 
@@ -84,4 +85,14 @@ match x with
         (integer))
       (match_arm
         (unit)
-        (unit)))))
+        (unit))
+      (match_arm
+        (or_pattern
+          (range_pattern
+            (negative_number
+              (integer))
+            (integer))
+          (range_pattern
+            (character)
+            (character)))
+        (integer)))))

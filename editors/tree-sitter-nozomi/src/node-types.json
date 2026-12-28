@@ -291,6 +291,10 @@
           "named": true
         },
         {
+          "type": "range_pattern",
+          "named": true
+        },
+        {
           "type": "raw_string",
           "named": true
         },
@@ -994,6 +998,10 @@
         },
         {
           "type": "or_pattern",
+          "named": true
+        },
+        {
+          "type": "range_pattern",
           "named": true
         },
         {
@@ -3226,6 +3234,10 @@
           "named": true
         },
         {
+          "type": "range_pattern",
+          "named": true
+        },
+        {
           "type": "raw_string",
           "named": true
         },
@@ -3869,6 +3881,10 @@
             "named": true
           },
           {
+            "type": "range_pattern",
+            "named": true
+          },
+          {
             "type": "raw_string",
             "named": true
           },
@@ -4166,6 +4182,10 @@
           },
           {
             "type": "or_pattern",
+            "named": true
+          },
+          {
+            "type": "range_pattern",
             "named": true
           },
           {
@@ -4679,6 +4699,10 @@
         },
         {
           "type": "negative_number",
+          "named": true
+        },
+        {
+          "type": "range_pattern",
           "named": true
         },
         {
@@ -7236,6 +7260,10 @@
             "named": true
           },
           {
+            "type": "range_pattern",
+            "named": true
+          },
+          {
             "type": "raw_string",
             "named": true
           },
@@ -7688,6 +7716,10 @@
             "named": true
           },
           {
+            "type": "range_pattern",
+            "named": true
+          },
+          {
             "type": "raw_string",
             "named": true
           },
@@ -8020,6 +8052,10 @@
           "named": true
         },
         {
+          "type": "range_pattern",
+          "named": true
+        },
+        {
           "type": "raw_string",
           "named": true
         },
@@ -8302,6 +8338,10 @@
           },
           {
             "type": "or_pattern",
+            "named": true
+          },
+          {
+            "type": "range_pattern",
             "named": true
           },
           {
@@ -9333,6 +9373,10 @@
           "named": true
         },
         {
+          "type": "range_pattern",
+          "named": true
+        },
+        {
           "type": "raw_string",
           "named": true
         },
@@ -9823,6 +9867,33 @@
     }
   },
   {
+    "type": "range_pattern",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "character",
+          "named": true
+        },
+        {
+          "type": "float",
+          "named": true
+        },
+        {
+          "type": "integer",
+          "named": true
+        },
+        {
+          "type": "negative_number",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "receiver",
     "named": true,
     "fields": {},
@@ -10230,6 +10301,10 @@
         },
         {
           "type": "negative_number",
+          "named": true
+        },
+        {
+          "type": "range_pattern",
           "named": true
         },
         {
@@ -10747,6 +10822,10 @@
           },
           {
             "type": "or_pattern",
+            "named": true
+          },
+          {
+            "type": "range_pattern",
             "named": true
           },
           {
@@ -11781,6 +11860,10 @@
           "named": true
         },
         {
+          "type": "range_pattern",
+          "named": true
+        },
+        {
           "type": "raw_string",
           "named": true
         },
@@ -12290,6 +12373,10 @@
           },
           {
             "type": "or_pattern",
+            "named": true
+          },
+          {
+            "type": "range_pattern",
             "named": true
           },
           {
@@ -13028,6 +13115,10 @@
         },
         {
           "type": "negative_number",
+          "named": true
+        },
+        {
+          "type": "range_pattern",
           "named": true
         },
         {

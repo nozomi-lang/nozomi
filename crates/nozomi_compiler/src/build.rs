@@ -644,6 +644,10 @@ fn collect_typed_pat(
 ) {
     match &p.kind {
         PatKind::Lit(e) => collect_typed_expr(e, typed, exprs, fns, self_types),
+        PatKind::Range { start, end, .. } => {
+            collect_typed_expr(start, typed, exprs, fns, self_types);
+            collect_typed_expr(end, typed, exprs, fns, self_types);
+        }
         PatKind::Tuple(ps) | PatKind::Or(ps) => {
             ps.iter().for_each(|p| collect_typed_pat(p, typed, exprs, fns, self_types))
         }

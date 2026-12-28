@@ -238,6 +238,10 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
                 }
             }
             PatKind::Lit(e) => self.expr(e),
+            PatKind::Range { start, end, .. } => {
+                self.expr(start);
+                self.expr(end);
+            }
             PatKind::Wild | PatKind::Unit => {}
         }
     }

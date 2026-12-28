@@ -1738,7 +1738,7 @@ fn bind_pat<'a>(
                 bind_pat(sources, first, ty, written, scope);
             }
         }
-        PatKind::Wild | PatKind::Unit | PatKind::Lit(_) => {}
+        PatKind::Wild | PatKind::Unit | PatKind::Lit(_) | PatKind::Range { .. } => {}
     }
 }
 
