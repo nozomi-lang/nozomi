@@ -490,6 +490,23 @@ fn a_program_offers_no_functions_to_others() {
     assert_eq!(names, ["_main"]);
 }
 
+/// Each `alloc` and `dealloc` finds the blocks of its thread without a call.
+#[cfg(target_os = "macos")]
+#[test]
+fn small_blocks_are_found_without_a_call() {
+    let work = for_test("test-small-blocks");
+    let program = work.join("program");
+    let source =
+        "let main () =\n  let words: Vector<String> = [1u32, 2, 3].map (fun n -> \"word #{n}\")\n  print (words.join \" \")\n";
+    build("main.nz", source, &work, &program, true).map_err(show).unwrap();
+    let out = Command::new("otool").arg("-tV").arg(&program).output().unwrap();
+    let code = String::from_utf8_lossy(&out.stdout);
+    assert!(code.contains("nz4MINE"), "the blocks have another name now");
+    // The one is in `keep_blocks`, at the start of the program.
+    let calls = code.lines().filter(|line| line.contains("\tbl\t") && line.contains("nz4MINE")).count();
+    assert!(calls <= 1, "{calls} calls");
+}
+
 /// `rustc` optimizes modules at the same time, and a small program needs none.
 #[test]
 fn only_a_big_program_is_divided_into_modules() {

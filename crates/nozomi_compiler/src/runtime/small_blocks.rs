@@ -44,6 +44,8 @@ struct Blocks {
     start: *mut u8,
     left: usize,
 }
+// Every `alloc` and `dealloc` needs it, so they use `try_with`: `with` isn't `#[inline]`, and then
+// `rustc` may leave a call in all of them. It never fails, because nothing here is dropped.
 thread_local! {
     static MINE: UnsafeCell<Blocks> = const { UnsafeCell::new(Blocks::new()) };
 }
@@ -169,7 +171,7 @@ unsafe impl GlobalAlloc for SmallBlocks {
     #[inline]
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         if !is_small(layout) { return unsafe { System.alloc(layout) } }
-        MINE.with(|mine| unsafe { (*mine.get()).take(size_of_block(layout)) })
+        MINE.try_with(|mine| unsafe { (*mine.get()).take(size_of_block(layout)) }).unwrap_or(null_mut())
     }
 
     #[inline]
@@ -179,7 +181,7 @@ unsafe impl GlobalAlloc for SmallBlocks {
             return unsafe { System.dealloc(block, layout) };
         }
 
-        MINE.with(|mine| unsafe { (*mine.get()).put(block.cast(), size_of_block(layout)) })
+        let _ = MINE.try_with(|mine| unsafe { (*mine.get()).put(block.cast(), size_of_block(layout)) });
     }
 
     #[inline]
