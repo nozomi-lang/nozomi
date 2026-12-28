@@ -1,0 +1,5 @@
+let main () =
+  let x = 2.0.max .5
+  print x
+  print ([1u32].map .1).len
+  print ([(1u32, 2u32)].map .2).len

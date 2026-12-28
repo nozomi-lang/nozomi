@@ -109,8 +109,9 @@ Hi, Ada!
 After a call, use `|>` to go on with its result: `text.split "," |> .len`. In a
 chain over several lines, each line starts with its `.method`.
 
-Short ways to write a function: `.name` is `fun x -> x.name`, `_ * 2` is
-`fun x -> x * 2`, `(+)` adds, and `f >> g` is first `f`, then `g`.
+Short ways to write a function: `.name` is `fun x -> x.name`, `.1` gives a part
+of a tuple, `_ * 2` is `fun x -> x * 2`, `(+)` adds, and `f >> g` is first `f`,
+then `g`.
 
 ```fsharp
 let main () =

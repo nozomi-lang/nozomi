@@ -268,7 +268,6 @@ impl Parser<'_> {
             K::Ident => !matches!(self.text(), "as" | "deriving" | "do") && !(self.else_taken && self.at_elif()),
             K::Lit | K::P(Punct::LParen) | K::P(Punct::LBracket) | K::P(Punct::Amp) | K::P(Punct::Tilde) => true,
             K::P(Punct::LBrace) => true,
-            // `.1` is a mistake, which `atom` explains.
             K::P(Punct::Dot) => !t.first_on_line && matches!(self.peek_at(1).kind, K::Ident | K::Lit),
             K::Kw(Keyword::Fun | Keyword::Function | Keyword::Move) => true,
             K::Kw(Keyword::Async) => self.peek_at(1).kind == K::Kw(Keyword::Fun),
@@ -413,19 +412,55 @@ impl Parser<'_> {
         self.at_p(Punct::Dot) && self.peek_at(1).kind == K::Ident && !is_upper(self.text_of(self.peek_at(1)))
     }
 
+    /// `.1` as an argument: a function that gives this part of a tuple.
+    fn at_part(&self) -> bool {
+        self.at_p(Punct::Dot) && self.at_digits(1)
+    }
+
+    /// Is the token at this distance a `1`, or the `0.1` of `pair.0.1`?
+    fn at_digits(&self, distance: usize) -> bool {
+        let next = self.peek_at(distance);
+        next.kind == K::Lit && next.touches && self.text_of(next).starts_with(|c: char| c.is_ascii_digit())
+    }
+
+    /// `.1` or `.0.1` behind `e`.
+    fn parts(&mut self, mut e: Expr, start: usize) -> Expr {
+        let places = self.node(NodeKind::Member, |p| {
+            p.bump();
+            p.bump_text()
+        });
+
+        for place in places.split('.') {
+            e = Expr { kind: ExprKind::Field(Box::new(e), place.to_string()), span: self.span_from(start) };
+        }
+
+        e
+    }
+
     /// `.address.city` on the unnamed argument, and where its name is.
     pub(super) fn shorthand_head(&mut self) -> PResult<(Expr, Span)> {
         let start = self.peek().span.start;
-        let (name, at) = self.node(NodeKind::Variant, |p| {
-            p.bump();
-            let at = p.peek().span.clone();
-            Ok((p.ident()?, at))
-        })?;
+        let at = self.peek_at(1).span.clone();
         let it = Expr { kind: ExprKind::Name(SHORTHAND.into()), span: at.clone() };
-        let mut e = Expr { kind: ExprKind::Field(Box::new(it), name), span: self.span_from(start) };
 
-        while self.at_p(Punct::Dot) && self.peek().touches && self.peek_at(1).kind == K::Ident {
-            e = self.member(e, start)?;
+        let mut e = if self.at_part() {
+            self.parts(it, start)
+        } else {
+            let name = self.node(NodeKind::Variant, |p| {
+                p.bump();
+                p.ident()
+            })?;
+            Expr { kind: ExprKind::Field(Box::new(it), name), span: self.span_from(start) }
+        };
+
+        while self.at_p(Punct::Dot) && self.peek().touches {
+            if self.at_digits(1) {
+                e = self.parts(e, start);
+            } else if self.peek_at(1).kind == K::Ident {
+                e = self.member(e, start)?;
+            } else {
+                break;
+            }
         }
 
         Ok((e, at))
@@ -578,7 +613,7 @@ impl Parser<'_> {
             K::P(Punct::Amp) => return self.reference(),
             K::Kw(Keyword::Move) => ExprKind::Move(Box::new(self.word(NodeKind::Prefix, |p| p.arg_atom())?)),
             K::Kw(Keyword::Unsafe) => ExprKind::Unsafe(Box::new(self.word(NodeKind::Unsafe, |p| p.arg_atom())?)),
-            _ if self.at_shorthand() => {
+            _ if self.at_shorthand() || self.at_part() => {
                 // No arguments of its own: `.is_paid`, `.address.city`.
                 let (body, name) = self.node(NodeKind::Path, |p| p.shorthand_head())?;
                 return Ok(self.shorthand(body, name, start));
@@ -696,18 +731,7 @@ impl Parser<'_> {
                     }
                 }
                 // `pair.0`, and `t.0.1`, which lexes as `t` `.` `0.1`.
-                K::P(Punct::Dot)
-                    if next.kind == K::Lit && self.text_of(&next).starts_with(|c: char| c.is_ascii_digit()) =>
-                {
-                    let fields = self.node(NodeKind::Member, |p| {
-                        p.bump();
-                        p.bump_text()
-                    });
-
-                    for field in fields.split('.') {
-                        e = Expr { kind: ExprKind::Field(Box::new(e), field.to_string()), span: self.span_from(start) };
-                    }
-                }
+                K::P(Punct::Dot) if self.at_digits(1) => e = self.parts(e, start),
                 K::P(Punct::ColonColon) if matches!(next.kind, K::Ident | K::Kw(_)) => {
                     self.bump();
                     e = Expr { kind: ExprKind::Field(Box::new(e), self.bump_text()), span: self.span_from(start) };
@@ -810,8 +834,8 @@ impl Parser<'_> {
                 let (message, help) = if is_piped {
                     ("a part of a tuple needs no `|>`", "write `pair.1`, or `(f x).1` for the result of a call")
                 } else {
-                    let help = "`pair.1` is a part of a tuple, `fun pair -> pair.1` a function that gives it, \
-                                and `0.5` a number below one";
+                    let help = "`pair.1` is a part of a tuple, `pairs.map .1` gives that part of each one, \
+                                and `0.5` is a number below one";
                     ("there is nothing before this `.`", help)
                 };
 

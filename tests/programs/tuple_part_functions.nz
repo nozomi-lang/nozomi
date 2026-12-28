@@ -1,0 +1,23 @@
+struct Order
+  id: u32
+  size: (u32, u32)
+
+let apply (f: (u32, String) -> String) = f (7, "seven")
+
+let by_key<T, K> (xs: &Vector<T>) ~(key: &T -> K) : Vector<K> = xs.map key
+
+let main () =
+  let pairs = [("a", 3u32), ("b", 9), ("c", 5)]
+  print "#{pairs.map .1:?} #{pairs.map .1 |> .sum}"
+  print "#{pairs.max_by .1:?} #{pairs.map .0.len |> .sum}"
+  let nested = [((1u32, 2u32), "x"), ((3, 4), "yz")]
+  print "#{nested.map .0.1:?} #{nested.map .1.len:?}"
+  let orders = [Order { id: 1, size: (2, 3) }, Order { id: 2, size: (1, 8) }]
+  print "#{orders.map .size.1:?} #{orders.min_by .size.0 |> .map .id:?}"
+  print (apply .1)
+  print "#{by_key pairs ~key:.1:?}"
+  let groups = pairs.group_by .1
+  print "#{groups.len} #{pairs.enumerate.map .1.1:?}"
+  let mut sorted = pairs
+  sorted.sort_by .1
+  print "#{sorted:?} #{(3u32, 0.5).1}"

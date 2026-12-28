@@ -11,6 +11,5 @@ let main () =
   pair |> .1 |> print
   print (pair |> .1)
 
-  let pairs = [pair]
-  print "#{pairs.map .1:?}"
-  let largest = pairs.max_by .1 |> .unwrap
+  let half = .5
+  let other = .5 * 3.0

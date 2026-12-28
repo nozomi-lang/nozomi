@@ -449,8 +449,9 @@ module.exports = grammar({
 
     variant: ($) => seq('.', field('name', $.type_identifier)),
 
-    // `.name` is a function that takes a value and gives its `name`.
-    method_shorthand: ($) => seq('.', field('name', $.identifier)),
+    // `.name` is a function that takes a value and gives its `name`, and `.1` one
+    // that gives a part of a tuple.
+    method_shorthand: ($) => seq('.', field('name', choice($.identifier, $.integer, $.float))),
 
     member_expression: ($) =>
       prec(
