@@ -1,5 +1,6 @@
 //! A function of the core as a graph of steps.
 
+use super::threads::{self, Need};
 use super::CheckError;
 use crate::ast::Span;
 use crate::core::*;
@@ -691,16 +692,36 @@ impl Builder<'_> {
 
         for step in &place.path {
             let Step::Field(name) = step else { return None };
-            ty = match &ty {
-                Ty::Tuple(ts) => ts.get(name.parse::<usize>().ok()?)?.clone(),
-                _ => match &self.program.types.get(&ty)?.kind {
-                    TypeKind::Struct(fields) => fields.iter().find(|f| f.name == *name)?.ty.clone(),
-                    TypeKind::Enum(_) => return None,
-                },
-            };
+            ty = self.field_of(&ty, name)?;
         }
 
         Some(ty)
+    }
+    /// The type of the last part on the way to a place that is known.
+    fn type_within(&self, place: &Place) -> Ty {
+        let mut ty = self.locals[place.local].ty.clone();
+
+        for step in &place.path {
+            let part = match (step, &ty) {
+                (Step::Deref(_), Ty::Ref(t) | Ty::RefMut(t)) => Some((**t).clone()),
+                (Step::Field(name), ty) => self.field_of(ty, name),
+                _ => None,
+            };
+            let Some(part) = part else { break };
+            ty = part;
+        }
+
+        ty
+    }
+    fn field_of(&self, ty: &Ty, name: &str) -> Option<Ty> {
+        if let Ty::Tuple(ts) = ty {
+            return ts.get(name.parse::<usize>().ok()?).cloned();
+        }
+
+        match &self.program.types.get(ty)?.kind {
+            TypeKind::Struct(fields) => fields.iter().find(|f| f.name == *name).map(|f| f.ty.clone()),
+            TypeKind::Enum(_) => None,
+        }
     }
 
     // ------------------------------------------------------------- variables
@@ -2222,7 +2243,7 @@ impl Builder<'_> {
                     b.then(Act::Change(into), &place.span);
                 });
             }
-            Stmt::For { pat, iter, body, .. } => self.scope(true, |b| b.for_loop(pat, iter, body)),
+            Stmt::For { par, pat, iter, body } => self.scope(true, |b| b.for_loop(*par, pat, iter, body)),
             Stmt::While(test, body) => {
                 self.then(Act::Nothing, &test.span);
                 let head = self.at;
@@ -2259,7 +2280,7 @@ impl Builder<'_> {
         self.at = exit;
     }
 
-    fn for_loop(&mut self, pat: &Pat, iter: &Iter, body: &Expr) {
+    fn for_loop(&mut self, par: bool, pat: &Pat, iter: &Iter, body: &Expr) {
         let (items, item) = match iter {
             Iter::Range(a, b, _) => {
                 self.value(a);
@@ -2305,11 +2326,47 @@ impl Builder<'_> {
         self.then(Act::Nothing, span);
         let head = self.at;
         self.use_all(&[items], span);
+
+        if let (true, Iter::Items(x)) = (par, iter) {
+            self.goes_to_threads(None, &item, Need::Send, &x.span);
+        }
+
         self.repeat(head, true, |b| {
+            let (first, start) = (b.locals.len(), b.nodes.len());
             let from = items.map(|all| From::Same(*b.items.get(&all).unwrap_or(&all)));
             let value = b.held(from.into_iter().collect(), span);
             b.bind(pat, Place::of(value), &item, span);
             b.scope(true, |b| b.value(body));
+
+            if par {
+                for c in captures(&b.nodes[start..], first, false) {
+                    let name = b.locals[c.place.local].name.clone();
+                    b.goes_to_threads(name.as_deref(), &b.type_within(&c.place), Need::Sync, &c.span);
+                }
+            }
+        });
+    }
+
+    /// The body of a `par for` uses the variable `name`, or gets an item if there is no name.
+    fn goes_to_threads(&mut self, name: Option<&str>, ty: &Ty, need: Need, span: &Span) {
+        let Some(stays) = threads::stays(self.program, ty, need) else { return };
+        let is_rc = matches!(&stays, Ty::Named(n, _) if n == "Rust.std.rc.Rc");
+
+        let (why, help) = if threads::stays(self.program, &stays, Need::Send).is_some() {
+            let help = if is_rc { "use `Rust.std.sync.Arc`" } else { "use an ordinary `for`, or tasks" };
+            (format!("a `{stays}` stays on the thread that made it"), help)
+        } else {
+            let help = match name {
+                Some(_) => "put it in a `Mutex`",
+                None => "write `move` before the list, so that each item goes to one thread",
+            };
+            (format!("only one thread at a time can use a `{stays}`"), help)
+        };
+
+        let what = name.map_or("this".into(), |name| format!("`{name}`"));
+        self.errors.push(CheckError {
+            help: Some(help.into()),
+            ..CheckError::new("data-race", span, format!("{what} can't be used in a `par for`: {why}"))
         });
     }
 }

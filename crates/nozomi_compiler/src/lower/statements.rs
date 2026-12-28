@@ -699,12 +699,7 @@ impl<'a> Lowerer<'a> {
     }
 
     pub(super) fn for_body(&mut self, par: bool, pat: &'a APat, elem: &Ty, iter: Iter, body: E<'a>) -> Stmt {
-        let outside = if par {
-            self.no_threads("this", elem, &pat.span);
-            Some(std::mem::replace(&mut self.cx.shared, self.cx.vars.keys().cloned().collect()))
-        } else {
-            None
-        };
+        let outside = par.then(|| std::mem::replace(&mut self.cx.shared, self.cx.vars.keys().cloned().collect()));
 
         if matches!((&iter, elem), (Iter::Items(x), Ty::Ref(_)) if matches!(x.ty, Ty::Vector(_))) {
             self.stored_borrows.insert(pat.span.start);

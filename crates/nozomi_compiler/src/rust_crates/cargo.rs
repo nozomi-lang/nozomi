@@ -499,7 +499,7 @@ pub fn std_docs(name: &str) -> Result<String, String> {
     let rust = rust()?;
     let version: String = rust.version.chars().map(|c| if c.is_alphanumeric() || c == '.' { c } else { '-' }).collect();
     let dir = cache().join(version);
-    let kept = dir.join(format!("{name}.json"));
+    let kept = dir.join(format!("{name}-{}.json", super::docs::SLIM_VERSION));
 
     if let Ok(text) = std::fs::read_to_string(&kept) {
         crate::disk::use_now(&dir);

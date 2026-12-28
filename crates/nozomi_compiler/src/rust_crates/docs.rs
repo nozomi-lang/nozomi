@@ -14,7 +14,7 @@ const NEWEST_FORMAT: f64 = 61.0;
 pub const SEEN: &str = "is_seen";
 
 /// Goes up when `slim` writes something else, so that what older versions wrote isn't used.
-pub const SLIM_VERSION: u32 = 2;
+pub const SLIM_VERSION: u32 = 3;
 /// What `slim` adds to the JSON.
 const HIDES_IMPLS: &str = "hides_impls";
 
@@ -130,7 +130,12 @@ fn is_useful(item: &Json) -> bool {
     let flag = |key: &str| data.get(key).is_some_and(Json::is_true);
     level.and_then(Json::str) != Some("unstable")
         && !file.contains("/stdarch/")
-        && !(kind == "impl" && (flag("is_synthetic") || flag("is_negative")))
+        && !(kind == "impl" && (flag("is_synthetic") || flag("is_negative")) && !is_about_threads(data))
+}
+/// `rustdoc` works out itself for which types these are.
+fn is_about_threads(imp: &Json) -> bool {
+    let path = imp.has("trait").and_then(|t| t.get("path")).and_then(Json::str).unwrap_or("");
+    matches!(path.rsplit("::").next(), Some("Send" | "Sync"))
 }
 
 impl Docs {

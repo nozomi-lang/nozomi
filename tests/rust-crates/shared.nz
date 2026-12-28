@@ -1,0 +1,51 @@
+// Threads share a value of a Rust crate, in every kind of place, if Rust lets them.
+use Nozomi.Deque
+use Rust.shapes.Meters
+use Rust.std.cell.Cell
+use Rust.std.rc.Rc
+
+struct Drawing
+  name: String
+  sizes: Vector<Meters>
+
+struct Shelf
+  name: String
+  labels: Vector<Rc<String>>
+
+let main () =
+  let drawings: Mutex<Vector<Drawing>> = Mutex.new []
+  let by_size: Mutex<Map<u32, Meters>> = Mutex.new Map.new
+  // Only one thread at a time has a `Cell`, but it can go from one to the next.
+  let count: Mutex<Cell<u32>> = Mutex.new (Cell.new 0)
+
+  par for n in 1..=8
+    let size = Meters (f64.from n)
+    drawings.lock.value.push (Drawing { name: "#{n}", sizes: [size.clone] })
+    _ = by_size.lock.value.insert n size
+    let mut guard = count.lock
+    let last = guard.value.get
+    guard.value.set (last + 1)
+
+  print "#{drawings.lock.value.len} #{by_size.lock.value.len} #{count.lock.value.get}"
+
+  let mut waiting: Deque<Meters> = Deque.new
+  waiting.push_back (Meters 2.0)
+  let sizes = replace (&mut by_size.lock.value) Map.new
+  let total: Atomic<usize> = Atomic.new 0
+  par for _ in 0..4
+    _ = total.fetch_add (waiting.len + sizes.len) .Relaxed
+  print (total.load .Relaxed)
+
+  // An `Rc` stays here, but not the name next to it.
+  let shelf = Shelf { name: "tea", labels: [Rc.new "a"] }
+  let letters: Atomic<usize> = Atomic.new 0
+  par for _ in 0..3
+    _ = letters.fetch_add shelf.name.len .Relaxed
+  print "#{letters.load .Relaxed} #{shelf.labels.len}"
+
+  // Each `Cell` goes to one thread.
+  let cells: Vector<Cell<u32>> = [Cell.new 1, Cell.new 2]
+  let sum: Atomic<u32> = Atomic.new 0
+  par for cell in move cells
+    _ = sum.fetch_add cell.get .Relaxed
+  print (sum.load .Relaxed)

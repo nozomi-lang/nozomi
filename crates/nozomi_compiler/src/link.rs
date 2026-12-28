@@ -326,6 +326,15 @@ pub const CORE_STRING: &str = "Nozomi.Core.String";
 /// The type that holds memory for the others. The second name is for programs
 /// that have a `Block` of their own.
 pub const BLOCK: [&str; 2] = ["Block", "Nozomi.Block"];
+/// The same for the library's `Mutex`.
+pub const MUTEX: [&str; 2] = ["Mutex", "Nozomi.Mutex"];
+/// A program can have a `Mutex` of its own, but only the library has one with a `Block`.
+pub fn is_mutex(t: &crate::core::TypeDef) -> bool {
+    use crate::core::{Ty, TypeKind};
+    let is_block = |t: &Ty| matches!(t, Ty::Named(n, _) if owns_items(n));
+    let has_block = matches!(&t.kind, TypeKind::Struct(fields) if fields.first().is_some_and(|f| is_block(&f.ty)));
+    matches!(&t.ty, Ty::Named(n, _) if MUTEX.contains(&n.as_str())) && has_block && t.drop.is_some()
+}
 /// Does this type of the library own what its pointers lead to? Then threads
 /// can share it if they can share its items.
 pub fn owns_items(name: &str) -> bool {

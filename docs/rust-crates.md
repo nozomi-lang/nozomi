@@ -83,6 +83,10 @@ can't change a captured variable or share an `Rc` or `Cell`. Some of these
 errors are found only when the program is built. A parallel `map` that stores
 its callback in the iterator is still unsupported.
 
+The threads of a `par for` can share a value of a Rust crate if Rust allows it, also in a
+`Mutex` or a Map. An `Rc` stays on its thread, and a `Cell` needs a `Mutex` around it:
+`nozomi check` says so.
+
 ## Examples
 
 These programs run in the crate tests. The versions are the ones tried.

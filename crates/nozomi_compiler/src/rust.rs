@@ -588,28 +588,66 @@ impl<'a> Printer<'a> {
             None => code,
         }
     }
-    /// Can threads share this value? A program's own pointers and the values
-    /// of Rust crates may not allow it.
-    fn is_shareable(&self, t: &Ty, seen: &mut Vec<Ty>) -> bool {
+    /// Can threads share this value? A program's own pointers may not allow it. `None` if a
+    /// value of a Rust crate is in it: only `rustc` knows then.
+    fn is_shareable(&self, t: &Ty, seen: &mut Vec<Ty>) -> Option<bool> {
         if seen.contains(t) {
-            return true;
+            return Some(true);
         }
 
         seen.push(t.clone());
+        let mut all = |types: &[&Ty]| {
+            let each: Vec<_> = types.iter().map(|t| self.is_shareable(t, seen)).collect();
+            [Some(false), None].into_iter().find(|t| each.contains(t)).unwrap_or(Some(true))
+        };
 
         match t {
-            Ty::Vector(t) | Ty::Option(t) | Ty::Range(t) => self.is_shareable(t, seen),
-            Ty::Map(a, b) | Ty::Result(a, b) => self.is_shareable(a, seen) && self.is_shareable(b, seen),
-            Ty::Tuple(ts) => ts.iter().all(|t| self.is_shareable(t, seen)),
-            Ty::Named(n, args) if crate::link::owns_items(n) => args.iter().all(|t| self.is_shareable(t, seen)),
-            Ty::Named(..) => self.types.get(t).is_some_and(|def| match &def.kind {
-                TypeKind::Struct(fields) => fields.iter().all(|f| self.is_shareable(&f.ty, seen)),
-                TypeKind::Enum(vs) => vs.iter().flat_map(|v| &v.fields).all(|f| self.is_shareable(&f.ty, seen)),
-            }),
-            Ty::Ref(t) | Ty::RefMut(t) => self.is_shareable(t, seen),
-            Ty::Unit | Ty::Bool | Ty::Char | Ty::Int(_) | Ty::Float(_) | Ty::Lanes(..) => true,
-            Ty::Str | Ty::Error | Ty::Atomic(_) => true,
-            Ty::Ptr(..) | Ty::Param(_) | Ty::Stored(_) | Ty::Fn(..) | Ty::Future(_) | Ty::Tasks(_) => false,
+            Ty::Vector(t) | Ty::Option(t) | Ty::Range(t) | Ty::Ref(t) | Ty::RefMut(t) => all(&[t]),
+            Ty::Map(a, b) | Ty::Result(a, b) => all(&[a, b]),
+            Ty::Tuple(ts) => all(&ts.iter().collect::<Vec<_>>()),
+            Ty::Named(n, _) if n.starts_with("Rust.") => None,
+            Ty::Named(n, args) if crate::link::owns_items(n) => all(&args.iter().collect::<Vec<_>>()),
+            Ty::Named(..) => match self.types.get(t).map(|def| &def.kind) {
+                Some(TypeKind::Struct(fields)) => all(&fields.iter().map(|f| &f.ty).collect::<Vec<_>>()),
+                Some(TypeKind::Enum(vs)) => all(&vs.iter().flat_map(|v| &v.fields).map(|f| &f.ty).collect::<Vec<_>>()),
+                None => Some(false),
+            },
+            Ty::Unit | Ty::Bool | Ty::Char | Ty::Int(_) | Ty::Float(_) | Ty::Lanes(..) => Some(true),
+            Ty::Str | Ty::Error | Ty::Atomic(_) => Some(true),
+            Ty::Ptr(..) | Ty::Param(_) | Ty::Stored(_) | Ty::Fn(..) | Ty::Future(_) | Ty::Tasks(_) => Some(false),
+        }
+    }
+    /// Lets threads have a type of the library with a pointer in it.
+    fn on_threads(&mut self, t: &TypeDef) {
+        let Ty::Named(source, args) = &t.ty else { return };
+        let is_mutex = crate::link::is_mutex(t);
+
+        if !is_mutex && !crate::link::owns_items(source) {
+            return;
+        }
+
+        let here = self.ty(&t.ty);
+
+        match self.is_shareable(&t.ty, &mut Vec::new()) {
+            // The parts of a `Mutex` say it already.
+            Some(true) if is_mutex => {}
+            Some(true) => put!(self, "unsafe impl Send for {here} {{}}\nunsafe impl Sync for {here} {{}}\n"),
+            Some(false) => {}
+            None => {
+                let item = self.ty_with(&args[0], Lifetimes::all("'a"));
+                // Rust refuses a bound that is wrong for a type, but not with a `for<'a>`.
+                let mut can = |what: &str, item_can: &str| {
+                    put!(self, "unsafe impl {what} for {here} where for<'a> {item}: {item_can} {{}}\n");
+                };
+
+                if is_mutex {
+                    // One thread at a time has what is in it.
+                    can("Sync", "Send");
+                } else {
+                    can("Send", "Send");
+                    can("Sync", "Sync");
+                }
+            }
         }
     }
 
@@ -679,10 +717,7 @@ impl<'a> Printer<'a> {
         let name = self.names[&t.ty].clone();
         let Ty::Named(source, _) = &t.ty else { return };
 
-        if crate::link::owns_items(source) && self.is_shareable(&t.ty, &mut Vec::new()) {
-            let here = self.ty(&t.ty);
-            put!(self, "unsafe impl Send for {here} {{}}\nunsafe impl Sync for {here} {{}}\n");
-        }
+        self.on_threads(t);
 
         let is_string = source == crate::link::CORE_STRING;
         let source = crate::link::short_name(source);

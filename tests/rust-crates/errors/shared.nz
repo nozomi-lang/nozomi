@@ -1,0 +1,26 @@
+use Rust.std.cell.Cell
+use Rust.std.rc.Rc
+
+struct Shelf
+  name: String
+  sizes: Vector<Rc<u32>>
+
+let main () =
+  let shelf = Shelf { name: "a", sizes: [Rc.new 1] }
+  let locked = Mutex.new shelf
+  let other = Shelf { name: "b", sizes: [Rc.new 2] }
+  let count: Cell<u32> = Cell.new 0
+  let counts: Vector<Cell<u32>> = [Cell.new 1, Cell.new 2]
+  let sizes: Vector<Rc<u32>> = [Rc.new 1, Rc.new 2]
+
+  par for n in 0..4
+    // Threads can share the name.
+    print other.name
+    print locked.lock.value.sizes.len
+    count.set n
+
+  par for one in counts
+    print one.get
+
+  par for one in move sizes
+    print "#{one:?}"

@@ -96,39 +96,6 @@ impl<'a> Lowerer<'a> {
             _ => false,
         }
     }
-
-    /// The type in `t` that only the thread that made it can use, such as a
-    /// socket: it has a pointer to what belongs to that thread.
-    pub(super) fn stays_on_its_thread(&mut self, t: &Ty) -> Option<Ty> {
-        self.stays_in(t, &mut Vec::new())
-    }
-    fn stays_in(&mut self, t: &Ty, seen: &mut Vec<Ty>) -> Option<Ty> {
-        match t {
-            Ty::Ref(t) | Ty::RefMut(t) | Ty::Vector(t) | Ty::Option(t) => self.stays_in(t, seen),
-            Ty::Map(a, b) | Ty::Result(a, b) => self.stays_in(a, seen).or_else(|| self.stays_in(b, seen)),
-            Ty::Tuple(ts) => ts.iter().find_map(|t| self.stays_in(t, seen)),
-            Ty::Future(_) | Ty::Tasks(_) | Ty::Ptr(..) => Some(t.clone()),
-            Ty::Named(n, _) if is_rust(t) || is_dyn(n) => None,
-            Ty::Named(n, items) if crate::link::owns_items(n) => items.iter().find_map(|t| self.stays_in(t, seen)),
-            Ty::Named(..) if !seen.contains(t) => {
-                seen.push(t.clone());
-                let fields: Vec<Field> = self.variants(t).into_iter().flat_map(|v| v.fields).collect();
-
-                if fields.iter().any(|f| matches!(f.ty, Ty::Ptr(..))) {
-                    return Some(t.clone());
-                }
-
-                fields.iter().find_map(|f| self.stays_in(&f.ty, seen))
-            }
-            _ => None,
-        }
-    }
-    pub(super) fn no_threads(&mut self, name: &str, t: &Ty, span: &Span) {
-        if let Some(t) = self.stays_on_its_thread(t) {
-            let message = format!("{name} can't be used in a `par for`: a `{t}` stays on the thread that made it");
-            self.error("data-race", span, message).help = Some("use an ordinary `for`, or tasks".into());
-        }
-    }
 }
 
 pub(super) fn without_borrows(t: &Ty) -> Ty {

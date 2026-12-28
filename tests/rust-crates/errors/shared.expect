@@ -1,0 +1,4 @@
+19: error[data-race]: `locked` can't be used in a `par for`: a `Rust.std.rc.Rc<u32>` stays on the thread that made it
+20: error[data-race]: `count` can't be used in a `par for`: only one thread at a time can use a `Rust.std.cell.Cell<u32>`
+22: error[data-race]: this can't be used in a `par for`: only one thread at a time can use a `Rust.std.cell.Cell<u32>`
+25: error[data-race]: this can't be used in a `par for`: a `Rust.std.rc.Rc<u32>` stays on the thread that made it

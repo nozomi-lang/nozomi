@@ -10,6 +10,8 @@
 //!
 //! `fields.rs` lets a call borrow only a part of `self`.
 //!
+//! `threads.rs` finds values of Rust crates that have to stay on one thread.
+//!
 //! The checker finds what `rustc` finds in the generated code. `nozomi build` leaves
 //! to `rustc` only what the signatures of a Rust crate don't say: whether a value uses
 //! its borrows when it is dropped, or keeps one through a `&`.
@@ -18,6 +20,7 @@ mod fields;
 mod flow;
 pub(crate) mod graph;
 mod lending;
+mod threads;
 
 pub use lending::find as find_lending;
 

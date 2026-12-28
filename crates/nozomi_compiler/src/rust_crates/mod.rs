@@ -206,6 +206,15 @@ pub enum TextAs {
     Unsized,
 }
 
+/// What Rust says about `Send` or `Sync` of a type.
+#[derive(Debug, Clone, Default)]
+pub struct OnThreads {
+    pub never: bool,
+    /// Which of its type parameters have to be `Send`, and `Sync`, so that it is.
+    pub send_if: Vec<bool>,
+    pub sync_if: Vec<bool>,
+}
+
 #[derive(Debug, Clone)]
 pub struct RustType {
     /// `::regex::Regex`
@@ -222,6 +231,9 @@ pub struct RustType {
     /// Which of its type parameters have to be `Copy`, and `Clone`, so that it is.
     pub copy_if: Vec<bool>,
     pub clone_if: Vec<bool>,
+    /// Can it go to another thread (`Send`), and can threads share it (`Sync`)?
+    pub send: OnThreads,
+    pub sync: OnThreads,
     pub display: bool,
     pub debug: bool,
     /// Its fields, or those of each variant, by `field` or `Variant.0`.

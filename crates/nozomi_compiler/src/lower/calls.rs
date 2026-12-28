@@ -284,11 +284,6 @@ impl<'a> Lowerer<'a> {
                 match self.lookup(n) {
                     Some(Entry::Var(core)) => {
                         let x = self.local(&core, &f.span);
-
-                        if self.cx.shared.contains(&core) {
-                            self.no_threads(&shown(&core), &x.ty, &f.span);
-                        }
-
                         return if args.is_empty() { x } else { self.call_value(x, args, span) };
                     }
                     Some(Entry::Fn(lf)) => {

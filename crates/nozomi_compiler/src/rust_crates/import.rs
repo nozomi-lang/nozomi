@@ -643,6 +643,8 @@ impl Importer {
             clone: false,
             copy_if: vec![],
             clone_if: vec![],
+            send: OnThreads::default(),
+            sync: OnThreads::default(),
             display: false,
             debug: false,
             fields: HashMap::new(),
@@ -1028,6 +1030,8 @@ impl Importer {
                 clone: false,
                 copy_if: vec![],
                 clone_if: vec![],
+                send: OnThreads::default(),
+                sync: OnThreads::default(),
                 display: false,
                 debug: false,
                 fields: HashMap::new(),
@@ -2419,6 +2423,8 @@ impl Importer {
             match short {
                 "Copy" => ty.copy_if = parameters_with(imp, "Copy"),
                 "Clone" => (ty.clone, ty.clone_if) = (true, parameters_with(imp, "Clone")),
+                "Send" => ty.send = on_threads(imp),
+                "Sync" => ty.sync = on_threads(imp),
                 "Display" => ty.display = true,
                 "Debug" => ty.debug = true,
                 _ => {}
@@ -2700,6 +2706,14 @@ fn parameters_with(imp: &Json, tr: &str) -> Vec<bool> {
     let args = imp.get("for").and_then(|t| t.get("resolved_path")?.has("args")?.get("angle_bracketed")?.get("args"));
     let args = args.map(|a| a.items()).unwrap_or_default();
     args.iter().filter(|a| a.get("lifetime").is_none()).map(has).collect()
+}
+
+fn on_threads(imp: &Json) -> OnThreads {
+    OnThreads {
+        never: imp.get("is_negative").is_some_and(Json::is_true),
+        send_if: parameters_with(imp, "Send"),
+        sync_if: parameters_with(imp, "Sync"),
+    }
 }
 
 /// The type parameters of an item that a call works out, with their bounds.

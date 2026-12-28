@@ -36,4 +36,8 @@ function that calls it in one.
 A socket, a future or a raw pointer stays on the thread that made it, and so does
 everything that holds one. A `par for` can't use them at all.
 
+The same is true for some values of Rust crates, such as an `Rc`: use `Rust.std.sync.Arc` in
+its place. A `Cell` can go to another thread, but only one at a time can use it, so put it in
+a `Mutex`.
+
 To change the items themselves, write `par for mut item in items`.
