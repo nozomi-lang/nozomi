@@ -1,0 +1,26 @@
+/// Comparing texts without looking at upper and lower case.
+let main () =
+  let name: String = "Content-Type"
+  print (name.eq_ignore_case "content-type")
+  print (name.eq_ignore_case "CONTENT-TYPE")
+  print (name.eq_ignore_case "Content-Type")
+  print (name.eq_ignore_case "Content-Typo")
+  print (name.eq_ignore_case "content-type!")
+
+  print ("".eq_ignore_case "")
+  print ("".eq_ignore_case "a")
+  print ("a".eq_ignore_case "")
+
+  print ("[".eq_ignore_case "{")
+  print ("{".eq_ignore_case "[")
+  print ("A".eq_ignore_case "a")
+  print ("a".eq_ignore_case "A")
+  print ("Z".eq_ignore_case "z")
+  print ("@".eq_ignore_case "`")
+
+  print ("Ä".eq_ignore_case "ä")
+  print ("ä".eq_ignore_case "Ä")
+  print ("Straße".eq_ignore_case "STRASSE")
+  print ("é".eq_ignore_case "É")
+  print ("aÄb".eq_ignore_case "AÄB")
+  print ("aÄb".eq_ignore_case "aäb")

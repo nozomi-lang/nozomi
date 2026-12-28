@@ -54,3 +54,12 @@ impl String
 
   let strip_suffix &self (suffix: &String) : &String? =
     if self.ends_with suffix then self.get (0..self.len - suffix.len) else None
+
+  let eq_ignore_case &self (other: &String) : bool =
+    if self.len != other.len then return false
+    let lower (c: u8) = if c >= 65 && c <= 90 then c + 32 else c
+
+    for i in 0..self.len
+      return false if lower self.bytes[i] != lower other.bytes[i]
+
+    true

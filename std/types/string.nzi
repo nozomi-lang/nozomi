@@ -31,6 +31,9 @@ impl String
   val starts_with : &self -> &String -> bool
   /// Does it end with the other text?
   val ends_with : &self -> &String -> bool
+  /// Is it the other text, if letters from A to Z are the same in upper and lower case?
+  /// Other letters, such as `Ä` and `ä`, stay different.
+  val eq_ignore_case : &self -> &String -> bool
   /// The place where the other text is for the first time.
   val find : &self -> &String -> usize?
   /// The first place from this one on: `text.find_from (at + 1) ","` finds the next comma.
