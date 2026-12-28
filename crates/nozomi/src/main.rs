@@ -194,6 +194,24 @@ const COMMANDS: &[&str] = &[
     "help",
 ];
 
+/// The parts of `USAGE` about one command. A part starts at a line that begins
+/// with `nozomi `, and its lines that follow start with a space.
+fn usage_of(command: &str) -> Option<String> {
+    let mut lines = USAGE.lines().peekable();
+    let mut found = Vec::new();
+
+    while let Some(line) = lines.next() {
+        if line.starts_with("nozomi ") && line.split_whitespace().nth(1) == Some(command) {
+            found.push(line);
+            while lines.peek().is_some_and(|next| next.starts_with(' ')) {
+                found.push(lines.next().unwrap());
+            }
+        }
+    }
+
+    (!found.is_empty()).then(|| found.join("\n"))
+}
+
 #[global_allocator]
 static MEMORY: SmallBlocks = SmallBlocks;
 
@@ -228,7 +246,11 @@ fn main() -> ExitCode {
     let own = if is_run || args.first().is_some_and(|a| a == "eval") { 2 } else { args.len() };
 
     if args.iter().take(own).any(|a| a == "--help" || a == "-h") || args.first().is_some_and(|a| a == "help") {
-        println!("{USAGE}");
+        let command = if args.first().is_some_and(|a| a == "help") { args.get(1) } else { args.first() };
+        match command.and_then(|c| usage_of(c)) {
+            Some(usage) => println!("{usage}"),
+            None => println!("{USAGE}"),
+        }
         return ExitCode::SUCCESS;
     }
 

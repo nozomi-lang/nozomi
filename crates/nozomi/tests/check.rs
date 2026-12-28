@@ -43,11 +43,75 @@ fn missing_file_exits_one() {
 
 #[test]
 fn help_prints_usage() {
-    for args in [&["--help"][..], &["build", "--help"], &["fmt", "-h"], &["help"]] {
+    for args in [&["--help"][..], &["help"]] {
         let out = Command::new(env!("CARGO_BIN_EXE_nozomi")).args(args).output().expect("run nozomi");
         assert!(out.status.success());
         assert!(String::from_utf8_lossy(&out.stdout).starts_with("usage:"));
     }
+    for args in [&["build", "--help"][..], &["fmt", "-h"]] {
+        let out = Command::new(env!("CARGO_BIN_EXE_nozomi")).args(args).output().expect("run nozomi");
+        assert!(out.status.success());
+        assert!(String::from_utf8_lossy(&out.stdout).starts_with(&format!("nozomi {}", args[0])));
+    }
+}
+
+#[test]
+fn help_shows_only_one_command() {
+    let commands = [
+        "new",
+        "init",
+        "add",
+        "remove",
+        "update",
+        "run",
+        "eval",
+        "test",
+        "build",
+        "check",
+        "lint",
+        "fix",
+        "explain",
+        "guide",
+        "why",
+        "asm",
+        "types",
+        "interface",
+        "fmt",
+        "lsp",
+        "toolchain",
+        "bench",
+    ];
+    let run = "nozomi run <file.nz> [args…]    run a program: --check-unsafe, before the\n                                file, stops at a wrong use of memory";
+
+    for command in commands {
+        let by_flag = check(&[command, "--help"]);
+        let by_help = check(&["help", command]);
+        assert_eq!(by_flag, by_help, "{command}");
+        let (code, stdout, stderr) = by_flag;
+        assert_eq!(code, Some(0), "{command}: {stderr}");
+        assert!(stdout.starts_with(&format!("nozomi {command}")), "{command}: {stdout}");
+        assert!(
+            stdout.lines().all(|line| line.starts_with(' ') || line.split_whitespace().nth(1) == Some(command)),
+            "{command}: {stdout}"
+        );
+        if command == "run" {
+            assert_eq!(stdout.trim_end(), run);
+        }
+    }
+
+    let full = check(&["--help"]);
+    assert_eq!(full.0, Some(0));
+    for command in commands {
+        assert!(full.1.contains(&format!("nozomi {command}")), "{command}");
+    }
+}
+
+#[test]
+fn run_help_after_the_file_goes_to_the_program() {
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("help-args.nz");
+    std::fs::write(&file, "let main () = print \"#{Env.args:?}\"\n").unwrap();
+    let (code, stdout, stderr) = check(&["run", file.to_str().unwrap(), "--help"]);
+    assert_eq!((code, stdout.as_str()), (Some(0), "[\"--help\"]\n"), "{stderr}");
 }
 
 #[test]
