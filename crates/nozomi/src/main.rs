@@ -164,6 +164,35 @@ With `--watch`, `check`, `test` and `build` run again whenever a file changes, a
 the terminal between two runs: --no-clear leaves what was there.
 `nozomi --version` says which one this is.";
 
+/// The words that `nozomi` takes as a command.
+const COMMANDS: &[&str] = &[
+    "new",
+    "init",
+    "add",
+    "remove",
+    "update",
+    "run",
+    "eval",
+    "test",
+    "build",
+    "check",
+    "lint",
+    "fix",
+    "explain",
+    "guide",
+    "why",
+    "asm",
+    "types",
+    "interface",
+    "fmt",
+    "lsp",
+    "toolchain",
+    "bench",
+    "ast",
+    "tokens",
+    "help",
+];
+
 #[global_allocator]
 static MEMORY: SmallBlocks = SmallBlocks;
 
@@ -322,8 +351,18 @@ fn main() -> ExitCode {
             return all_files(cmd, &project::files(&root), canonical, json, pedantic);
         }
         [cmd, path] if ["check", "lint", "fmt", "types"].contains(&cmd.as_str()) => (cmd, path),
+        [path] if !path.ends_with(".nz") && !Path::new(path).is_file() && !COMMANDS.contains(&path.as_str()) => {
+            return unknown_command(path);
+        }
         [path] => ("check", path),
         _ => {
+            let unknown = args
+                .first()
+                .filter(|a| !a.starts_with('-') && !a.ends_with(".nz") && !Path::new(a).is_file())
+                .filter(|a| !COMMANDS.contains(&a.as_str()));
+            if let Some(word) = unknown {
+                return unknown_command(word);
+            }
             eprintln!("{USAGE}");
             return ExitCode::FAILURE;
         }
@@ -704,6 +743,16 @@ fn check_unsafe(args: &[String]) -> ExitCode {
 
 fn refused(why: &str) -> ExitCode {
     eprintln!("error: {why}");
+    ExitCode::FAILURE
+}
+
+/// A word that is not a command, and not a file: say which command it may be.
+fn unknown_command(word: &str) -> ExitCode {
+    let help = match nozomi_compiler::check::nearest(word, COMMANDS.iter().copied()) {
+        Some(near) => format!("did you mean `{near}`?"),
+        None => "`nozomi --help` lists them".into(),
+    };
+    eprintln!("error: there is no command `{word}`\n  = help: {help}");
     ExitCode::FAILURE
 }
 
