@@ -327,6 +327,24 @@ fn stable_rust_is_enough() {
     }
 }
 
+/// The loops of this program that push exactly once each round, and no others: one that stops
+/// early or skips a round could get memory that it never needs.
+#[test]
+fn a_loop_that_pushes_each_round_gets_its_memory_at_once() {
+    let path = root().join("tests/programs/push_each_round.nz");
+    let source = std::fs::read_to_string(&path).unwrap();
+    let rust = nozomi_compiler::build::to_rust(&path.to_string_lossy(), &source).map_err(show).unwrap().source;
+    let name = |place: &str| {
+        let names = place.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|name| !name.is_empty());
+        let name = names.last().unwrap().trim_start_matches("f_");
+        name.trim_end_matches(|c: char| c == '_' || c.is_ascii_digit()).to_string()
+    };
+    let places = rust.lines().filter_map(|line| line.split_once("= nz::Room::new(")?.1.split_once(", &"));
+    let mut places: Vec<String> = places.map(|(place, _)| name(place)).collect();
+    places.sort_unstable();
+    assert_eq!(places, ["below", "below", "bytes", "chosen", "even", "lines", "odd", "out", "sizes"]);
+}
+
 /// `Vector` is `std/core/vector.nz`, never Rust's `Vec`.
 #[test]
 fn programs_have_their_own_vector() {

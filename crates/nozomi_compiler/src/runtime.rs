@@ -667,6 +667,40 @@ impl<T> FromIterator<T> for Vector<T> {
         v
     }
 }
+/// What a loop goes over, if it is known how many rounds it has.
+///
+/// # Safety
+/// There are never more rounds than this.
+pub unsafe trait Rounds { fn rounds(&self) -> usize; }
+unsafe impl<T: Int> Rounds for std::ops::Range<T> where Self: Iterator { fn rounds(&self) -> usize { self.size_hint().0 } }
+unsafe impl<T: Int> Rounds for std::ops::RangeInclusive<T> where Self: Iterator { fn rounds(&self) -> usize { self.size_hint().0 } }
+unsafe impl<T> Rounds for std::slice::Iter<'_, T> { fn rounds(&self) -> usize { self.len() } }
+unsafe impl<T> Rounds for std::slice::IterMut<'_, T> { fn rounds(&self) -> usize { self.len() } }
+unsafe impl<T, const N: usize> Rounds for std::array::IntoIter<T, N> { fn rounds(&self) -> usize { self.len() } }
+unsafe impl<T> Rounds for Items<T> { fn rounds(&self) -> usize { self.size_hint().0 } }
+/// A Vector that a loop pushes one item to in each round. It gets the memory for all rounds
+/// before the first one, and the number of its items after the last one.
+pub struct Room<'a, T> { v: &'a mut Vector<T>, start: *mut T, count: usize, end: usize }
+impl<'a, T> Room<'a, T> {
+    #[inline]
+    pub fn new(v: &'a mut Vector<T>, items: &impl Rounds) -> Self {
+        let rounds = items.rounds();
+        super::vector_reserve(v, rounds);
+        let (start, count) = (v.f_block.f_start.as_ptr(), v.f_count);
+        Room { v, start, count, end: count + rounds }
+    }
+    #[inline(always)]
+    pub fn push(&mut self, x: T) {
+        debug_assert!(self.count < self.end);
+        // SAFETY: `rust/rooms.rs` only makes one push for each round, and there is room for that.
+        unsafe { self.start.add(self.count).write(x) };
+        self.count += 1;
+    }
+}
+impl<T> Drop for Room<'_, T> {
+    #[inline(always)]
+    fn drop(&mut self) { self.v.f_count = self.count }
+}
 /// `xs.extend (ys.map f)`: without a Vector in between.
 pub fn vector_extend<T>(v: &mut Vector<T>, items: impl IntoIterator<Item = T>) {
     let mut items = items.into_iter();

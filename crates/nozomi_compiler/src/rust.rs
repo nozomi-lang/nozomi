@@ -24,6 +24,7 @@ mod library;
 mod lifetimes;
 mod order;
 mod parts;
+mod rooms;
 mod threads;
 
 use crate::ownership::graph::{indexed, is_early, is_late};
@@ -98,6 +99,8 @@ struct Printer<'a> {
     attributes: Vec<Span>,
     /// The labels of the loops around this code.
     loops: Vec<String>,
+    /// The variables with a `nz::Room` in the loops around this code, and its name.
+    rooms: Vec<(String, String)>,
     /// The label of the `Kind::Inline` that a `return` here leaves.
     inline: Option<String>,
     /// The values without a name that a variable borrows, and the variable that
@@ -236,6 +239,7 @@ impl<'a> Printer<'a> {
             lent: Vec::new(),
             attributes: Vec::new(),
             loops: Vec::new(),
+            rooms: Vec::new(),
             inline: None,
             unmade: HashMap::new(),
             made: HashMap::new(),
@@ -1246,18 +1250,20 @@ impl{args} nz::Show for {name}{args} {{
             Stmt::For { pat, iter, body, .. } => {
                 let v = self.fresh("item_");
                 let label = self.fresh("'loop_");
+                let places = rooms::find(pat, iter, body);
+                let head = if places.is_empty() { format!("{label}: for {v} in ") } else { "match ".into() };
+                let mut first = String::new();
 
                 let ty = match iter {
                     Iter::Range(a, b, inclusive) => {
-                        put!(self, "{label}: for {v} in ");
+                        put!(self, "{head}");
                         self.expr(a);
                         put!(self, "{}", if *inclusive { "..=" } else { ".." });
                         self.expr(b);
-                        put!(self, " {{\n");
                         a.ty.clone()
                     }
                     Iter::Items(x) => {
-                        put!(self, "{label}: for {v} in ");
+                        put!(self, "{head}");
                         let start = self.out.len();
                         put!(self, "(");
 
@@ -1282,31 +1288,40 @@ impl{args} nz::Show for {name}{args} {{
 
                         put!(self, "){how}");
                         self.map.push((start..self.out.len(), x.span.clone()));
-                        put!(self, " {{\n");
                         ty
                     }
                     Iter::Rust(x, item) => {
                         put!(self, "{label}: for {v} in ");
                         self.expr(x);
                         let converted = self.take(&v, item);
-                        put!(self, " {{\nlet {v} = {converted};\n");
+                        first = format!("let {v} = {converted};\n");
                         Ty::Unit
                     }
                     Iter::User(x, next) => {
                         let it = self.fresh("iter_");
                         put!(self, "let mut {it} = ");
                         self.expr(x);
-                        put!(self, ";\n{label}: while let Some({v}) = {next}(&mut {it}) {{\n");
+                        put!(self, ";\n{label}: while let Some({v}) = {next}(&mut {it})");
                         Ty::Unit
                     }
                 };
 
+                // What the items borrow lives until the end of the `match`.
+                if !places.is_empty() {
+                    let rounds = self.fresh("rounds_");
+                    put!(self, " {{ {rounds} => {{\n");
+                    self.rooms_for(&places, &rounds);
+                    put!(self, "{label}: for {v} in {rounds}");
+                }
+
+                put!(self, " {{\n{first}");
                 let (held, _) = held(&ty, &v);
                 self.binds(pat, held, &v);
                 self.loops.push(label);
                 self.expr(body);
                 self.loops.pop();
-                put!(self, ";\n}}\n");
+                self.rooms.truncate(self.rooms.len() - places.len());
+                put!(self, ";\n}}{}\n", if places.is_empty() { "" } else { " }}" });
             }
             Stmt::While(c, b) => {
                 let label = self.fresh("'loop_");
@@ -2278,6 +2293,7 @@ impl{args} nz::Show for {name}{args} {{
                 put!(self, ", {at})");
             }
             Kind::Call(f, xs) if self.push_parts(f, xs, e) || self.extend_by_steps(f, xs, e) => {}
+            Kind::Call(f, xs) if self.push_with_room(f, xs) => {}
             Kind::Call(f, xs) => {
                 self.next_call = self.called(f, &e.span);
 

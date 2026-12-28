@@ -1,0 +1,109 @@
+/// Loops that push once each round get the memory for all rounds at once. The others can't.
+struct Totals
+  names: Vector<String>
+  sizes: Vector<usize>
+
+impl Totals
+  let add &mut self (words: &Vector<String>) =
+    for word in words
+      self.sizes.push word.len
+
+    // Both are parts of `self`.
+    for word in words
+      self.names.push word.clone
+      self.sizes.push word.len
+
+let squares (out: &mut Vector<u64>) (count: u64) =
+  for n in 1..=count
+    let square = n * n
+    out.push square
+
+let halves (numbers: &Vector<u64>) =
+  let (mut even, mut odd): (Vector<u64>, Vector<bool>) = ([], [])
+
+  for n in numbers
+    even.push (n / 2)
+    odd.push (n % 2 == 1)
+
+  (even, odd)
+
+let until (numbers: &Vector<u64>) last : Vector<u64> =
+  let mut out = []
+
+  for n in numbers
+    return out if n == last
+    out.push n
+
+  out
+
+let main () =
+  let mut numbers = [100]
+  squares (&mut numbers) 5
+  squares (&mut numbers) 0
+  print "#{numbers:?}"
+  print "#{halves numbers:?}"
+  print "#{until numbers 9:?} #{until numbers 7:?}"
+
+  let words = ["tea".clone, "lamp".clone, "".clone]
+  let mut totals = Totals { names: [], sizes: [] }
+  totals.add words
+  print "#{totals.names:?} #{totals.sizes:?}"
+
+  // The words move, and one item is made of another loop.
+  let mut lines = []
+  for word in move words
+    let mut line = word
+    for i in "ab".chars
+      line.push_str "#{i}"
+    lines.push line
+  print "#{lines:?}"
+
+  // Every byte, numbers below zero, and a range without anything in it.
+  let mut bytes: Vector<u8> = []
+  for b in 0..=255
+    bytes.push b
+  let mut below: Vector<i64> = []
+  for n in -3..2
+    below.push (n * 2)
+  for n in 5..2
+    below.push n
+  print "#{bytes.len} #{bytes[255]} #{below:?}"
+
+  // Not every round, more than once, and in the middle of it.
+  let mut some: Vector<u32> = []
+  for n in 0..6
+    if n % 2 == 0 then some.push n
+  for n in 0..2
+    some.push n
+    some.push (n + 10)
+  for n in 0..4
+    continue if n == 1
+    break if n == 3
+    some.push n
+  for n in 0..3
+    some.push (n + u32.truncate_from some.len)
+  print "#{some:?}"
+
+  // A round for each item of a chain has no known number of rounds.
+  let mut chosen: Vector<u32> = []
+  for n in some.filter (fun n -> n > 5)
+    chosen.push n
+  for row in [[1, 2], [3], []]
+    for n in row
+      chosen.push n
+  print "#{chosen:?}"
+
+  // A Vector that the loop itself makes, or that is a part of the item.
+  let mut pairs: Vector<(u32, Vector<u32>)> = [(1, []), (2, [7])]
+  for mut (n, own) in pairs
+    own.push n
+  for mut pair in pairs
+    let own = &mut pair.1
+    own.push 8
+  let mut nested: Vector<Vector<u32>> = [[1], []]
+  for mut row in nested
+    row.push 5
+  for n in 0..2
+    let mut own: Vector<u32> = []
+    own.push n
+  print "#{pairs:?} #{nested:?}"
