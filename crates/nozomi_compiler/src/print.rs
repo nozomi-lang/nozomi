@@ -103,8 +103,8 @@ pub fn expr(e: &Expr) -> String {
     match &e.kind {
         ExprKind::Unit => "()".into(),
         ExprKind::Bool(b) => b.to_string(),
-        ExprKind::Int(n) => n.to_string(),
-        ExprKind::Float(f, _) => format!("{f:?}"),
+        ExprKind::Int(n, ty) => format!("{n}{}", ty.unwrap_or_default()),
+        ExprKind::Float(f, _, ty) => format!("{f:?}{}", ty.unwrap_or_default()),
         ExprKind::Char(c) => format!("{c:?}"),
         ExprKind::Str(parts) => strparts(parts),
         ExprKind::Tagged { tag, parts } => format!("{tag}{}", strparts(parts)),

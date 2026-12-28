@@ -1,0 +1,7 @@
+error[type-mismatch]: `300` doesn't fit in a `u8`
+error[type-mismatch]: `-1` doesn't fit in a `u32`
+error[type-mismatch]: `129` doesn't fit in a `i8`
+error[type-mismatch]: expected `u64`, found `u32`
+error[type-mismatch]: expected `u8`, found `u16`
+error[type-mismatch]: `511` doesn't fit in a `u8`
+error[type-mismatch]: expected `f64`, found `f32`

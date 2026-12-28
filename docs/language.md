@@ -80,9 +80,9 @@ lamp for 250
   `f (g a) b`.
 - A function without arguments is `let greet () = …`, and is called by its name:
   `greet`. The same goes for methods: `xs.len`, `text.trim`.
-- Types can mostly be left out. Numbers have no suffix and no default type: if
-  nothing says which one it is, write `let n: u32 = 5`. Floats are `f64`. Numbers can
-  be `1_000`, `0xff`, `0o17`, `0b1010` or `1e-5`, and a character `'\u{41}'`.
+- Types can mostly be left out. Whole numbers have no default type: if nothing says which
+  one it is, write `5u32`. Floats are `f64`, or `2.5f32`. Numbers can be `1_000`, `0xff`,
+  `0o17`, `0b1010` or `1e-5`, and a character `'\u{41}'`.
 - `~name` is a named argument, `~(name = 3)` has a default.
 
 ```fsharp
@@ -1184,7 +1184,7 @@ value is marked with `!`, which isn't part of its name.
 | `while let Some x = f` | `while true`, and `let Some x = f else break` in it |
 | `total = 0 if late` | `if late then total = 0` |
 | `\| Some n if n > 9 -> …` | `\| Some n when n > 9 -> …` |
-| `5u32`, `x as u64` | `let n: u32 = 5`, `u64.from x` |
+| `x as u64` | `u64.from x` |
 | `&'a str`, `*x += 1` | `&String`, `x += 1` |
 | `let _ = f x` | `_ = f x` |
 | `let name &self` in a struct with a field `name` | another name: `cat.name` could be either |

@@ -1,0 +1,27 @@
+struct Wall
+  width: u16
+
+let next (n: u8) = n +% 1
+
+let kind (n: i64) =
+  match n with
+    | 0i64 -> "zero"
+    | -1i64 -> "minus one"
+    | _ -> "other"
+
+let main () =
+  let small = 10u8
+  let big = 1_000u64
+  let mask = 0xffu32
+  print "#{small} #{big} #{mask:x} #{0b101u8} #{0o17i16} #{7usize} #{-128i8} #{-5isize}"
+  print "#{340282366920938463463374607431768211455u128} #{-1i128}"
+  // `0x1f32` has four digits, and no type.
+  let digits: u32 = 0x1f32
+  print digits
+  let half = 2.5f32
+  let single = 0.1f32
+  print "#{half * 2.0} #{single} #{0.1f64} #{1f32 / 3.0} #{1e3f64} #{1.5e-3f32}"
+  for x in 0..3u8
+    print (next (x + 253))
+  print "#{[1u16, 2, 3].sum} #{Wall { width: 3u16 }.width} #{255u8 +% 1}"
+  print "#{kind 0} #{kind (-1)} #{kind 5}"

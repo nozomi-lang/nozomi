@@ -79,7 +79,7 @@ const PASSES: &[(&str, fn(&str) -> String)] = &[
     ("match_borrow_removal", match_borrow_removal),
     ("closure_canonicalization", closure_canonicalization),
     ("deref_assign_removal", deref_assign_removal),
-    ("literal_suffix_removal", literal_suffix_removal),
+    ("number_suffixes", number_suffixes),
     ("optional_type_removal", optional_type_removal),
     ("variant_path_removal", variant_path_removal),
     ("path_dots", path_dots),

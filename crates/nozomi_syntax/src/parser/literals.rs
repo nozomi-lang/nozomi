@@ -4,6 +4,7 @@ use super::tokens::{layout, Tok, K};
 use super::{is_layout, PResult, Parser};
 use crate::ast::*;
 use crate::lexer::Punct;
+use std::num::IntErrorKind;
 
 impl Parser<'_> {
     pub(super) fn literal(&mut self, t: Tok) -> PResult<ExprKind> {
@@ -50,92 +51,55 @@ impl Parser<'_> {
             return Ok(ExprKind::Char(c));
         }
 
-        // A number. Strip `_` separators and a type suffix (`0_u32`).
-        let mut digits = String::new();
-        let bytes: Vec<char> = text.chars().collect();
-        let mut i = 0;
+        self.number(t.span.clone(), text)
+    }
 
-        let (radix, skip) = if text.starts_with("0x") || text.starts_with("0X") {
-            (16, 2)
-        } else if text.starts_with("0b") {
-            (2, 2)
-        } else if text.starts_with("0o") {
-            (8, 2)
-        } else {
-            (10, 0)
+    /// `1_000`, `0xff`, `1.5e-3`, `10u8`
+    fn number(&mut self, span: Span, text: &str) -> PResult<ExprKind> {
+        let (radix, digits_of) = match text.get(..2) {
+            Some("0x" | "0X") => (16, "0 to 9 and a to f"),
+            Some("0b") => (2, "0 and 1"),
+            Some("0o") => (8, "0 to 7"),
+            _ => (10, ""),
         };
 
-        i += skip;
-        let mut float = false;
-        let suffix = suffix_start(text);
+        let (number, suffix) = text.split_at(suffix_start(text).unwrap_or(text.len()));
+        let suffix = suffix.trim_start_matches('_');
+        let ty = NUMBER_TYPES.into_iter().find(|t| *t == suffix);
 
-        while i < bytes.len() {
-            let c = bytes[i];
-
-            if Some(i) == suffix {
-                if bytes[i + 1] == 'f' {
-                    float = true;
-                }
-
-                break;
-            }
-
-            if c == '_' {
-                i += 1;
-                continue;
-            }
-
-            if radix == 10
-                && (c == '.'
-                    || c == 'e'
-                    || c == 'E'
-                    || ((c == '-' || c == '+') && i > 0 && matches!(bytes[i - 1], 'e' | 'E')))
-            {
-                float = true;
-                digits.push(c);
-                i += 1;
-                continue;
-            }
-
-            if c.is_digit(radix) {
-                digits.push(c);
-                i += 1;
-                continue;
-            }
-
-            break;
-        }
-
-        if i < bytes.len() && Some(i) != suffix {
-            let why = match radix {
-                2 => ": after `0b` come the digits 0 and 1",
-                8 => ": after `0o` come the digits 0 to 7",
-                _ => "",
-            };
-
-            self.error(t.span.clone(), format!("`{text}` is not a number{why}"));
+        if !suffix.is_empty() && ty.is_none() {
+            let message = format!("`{text}` is not a number: `{suffix}` is no type of a number");
+            let help = "only a type can follow the digits, as in `5u32` or `2.5f32`";
+            self.mistake(span, &message, help, Vec::new());
             return Err(());
         }
 
-        if float {
+        let is_float_type = ty.is_some_and(|t| t.starts_with('f'));
+        let digits = number[if radix == 10 { 0 } else { 2 }..].replace('_', "");
+        let has_point = radix == 10 && digits.contains(['.', 'e', 'E']);
+
+        if has_point && ty.is_some() && !is_float_type {
+            let message = format!("`{number}` is no whole number, so it can't be a `{suffix}`");
+            self.mistake(span, &message, "leave out the type, or write `f32` or `f64`", Vec::new());
+            return Err(());
+        }
+
+        if radix == 10 && (has_point || is_float_type) {
             // Each from the text: an `f64` made into an `f32` is rounded twice.
-            match (digits.parse(), digits.parse()) {
-                (Ok(double), Ok(single)) => Ok(ExprKind::Float(double, single)),
-                _ => {
-                    self.error(t.span.clone(), format!("`{text}` is not a number"));
-                    Err(())
-                }
-            }
-        } else {
-            match u128::from_str_radix(&digits, radix) {
-                Ok(n) => Ok(ExprKind::Int(n.into())),
-                Err(_) => {
-                    let why = if digits.is_empty() { "is not a number" } else { "is too large: a `u128` has 128 bits" };
-                    self.error(t.span.clone(), format!("`{text}` {why}"));
-                    Err(())
-                }
+            if let (Ok(double), Ok(single)) = (digits.parse(), digits.parse()) {
+                return Ok(ExprKind::Float(double, single, ty));
             }
         }
+
+        let why = match u128::from_str_radix(&digits, radix) {
+            Ok(n) if !is_float_type => return Ok(ExprKind::Int(n.into(), ty)),
+            Err(e) if *e.kind() == IntErrorKind::PosOverflow => "is too large: a `u128` has 128 bits".to_string(),
+            _ if radix == 10 => "is not a number".to_string(),
+            _ => format!("is not a number: after `{}` come the digits {digits_of}", &text[..2]),
+        };
+
+        self.error(span, format!("`{text}` {why}"));
+        Err(())
     }
 
     /// The text between a string's quotes, with `#{expr:spec}` holes. In a text
@@ -361,11 +325,24 @@ fn unicode_escape(s: &str) -> Result<(char, &str), String> {
     Ok((c, rest))
 }
 
-/// Where the `_u32` of `0_u32` starts. The `_` of `1_000` and of `0xdead_beef`
-/// is between two digits.
+/// Where the type of a number starts: at the `u` of `0u32`, or the `_` of `0_u32`. The `e` of
+/// `1e5` and the letters of `0xff` belong to the number.
 pub(crate) fn suffix_start(number: &str) -> Option<usize> {
     let bytes = number.as_bytes();
-    let is_hex = number.starts_with("0x") || number.starts_with("0X");
-    let is_suffix = |c: &u8| c.is_ascii_alphabetic() && !(is_hex && c.is_ascii_hexdigit());
-    (0..bytes.len()).find(|&i| bytes[i] == b'_' && bytes.get(i + 1).is_some_and(is_suffix))
+    let is_prefixed = matches!(bytes, [b'0', b'x' | b'X' | b'o' | b'b', ..]);
+    let from = if is_prefixed { 2 } else { 0 };
+
+    let is_exponent = |i: usize| {
+        let after = bytes.get(i + 1).filter(|c| !matches!(c, b'+' | b'-')).or(bytes.get(i + 2));
+        !is_prefixed && matches!(bytes[i], b'e' | b'E') && after.is_some_and(u8::is_ascii_digit)
+    };
+
+    let is_digit = |i: usize| match bytes[i] {
+        b'_' | b'.' | b'+' | b'-' => true,
+        c if is_prefixed => c.is_ascii_hexdigit(),
+        c => c.is_ascii_digit() || is_exponent(i),
+    };
+
+    let start = (from..bytes.len()).find(|&i| !is_digit(i))?;
+    Some(number[..start].trim_end_matches('_').len().max(from))
 }

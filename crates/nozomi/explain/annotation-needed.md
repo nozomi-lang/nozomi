@@ -11,9 +11,9 @@ Write this instead:
 
 ```nozomi
 let main () =
-  let n: u32 = 3
+  let n = 3u32
   print "#{n}"
 ```
 
-One annotation is enough: a number gets its type from the parameter, the field or
-the other number that it meets.
+`let n: u32 = 3` does the same. One type is enough: a number gets its own from the
+parameter, the field or the other number that it meets.

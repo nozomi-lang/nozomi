@@ -16,7 +16,7 @@ fn expr<'a>(e: &'a Expr, out: &mut Vec<&'a str>) {
         ExprKind::Name(n) => out.push(n),
         ExprKind::Unit
         | ExprKind::Bool(_)
-        | ExprKind::Int(_)
+        | ExprKind::Int(..)
         | ExprKind::Float(..)
         | ExprKind::Char(_)
         | ExprKind::Bytes(_)

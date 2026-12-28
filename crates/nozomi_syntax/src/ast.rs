@@ -9,6 +9,10 @@ use std::sync::Arc;
 
 pub type Span = std::ops::Range<usize>;
 
+/// What a number can end in: `5u32`.
+pub const NUMBER_TYPES: [&str; 14] =
+    ["i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "f32", "f64"];
+
 /// The last name of a `use` path that ends in `.*`.
 pub const EVERYTHING: &str = "*";
 
@@ -531,8 +535,9 @@ pub enum TryLabel {
 pub enum ExprKind {
     Unit,
     Bool(bool),
-    Int(Whole),
-    Float(f64, f32),
+    /// `5`, or `5u32` with its type.
+    Int(Whole, Option<&'static str>),
+    Float(f64, f32, Option<&'static str>),
     Char(char),
     Str(Vec<StrPart>),
     /// `sql"…"`, `re"…"`: a tag function and a raw string.

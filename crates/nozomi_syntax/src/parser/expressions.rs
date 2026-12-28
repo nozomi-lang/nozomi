@@ -59,7 +59,7 @@ impl Parser<'_> {
             }
 
             let end = Box::new(self.binary(0)?);
-            let zero = Box::new(Expr { kind: ExprKind::Int(0.into()), span: dots });
+            let zero = Box::new(Expr { kind: ExprKind::Int(0.into(), None), span: dots });
             return Ok(Expr { kind: ExprKind::Range { start: zero, end, inclusive }, span: self.span_from(start) });
         }
 
@@ -204,8 +204,8 @@ impl Parser<'_> {
 
                 match (op, inner.kind) {
                     // A negative literal stays a literal.
-                    (K::P(Punct::Minus), ExprKind::Int(n)) => ExprKind::Int(-n),
-                    (K::P(Punct::Minus), ExprKind::Float(double, single)) => ExprKind::Float(-double, -single),
+                    (K::P(Punct::Minus), ExprKind::Int(n, ty)) => ExprKind::Int(-n, ty),
+                    (K::P(Punct::Minus), ExprKind::Float(double, single, ty)) => ExprKind::Float(-double, -single, ty),
                     (op, kind) => {
                         let op = match op {
                             K::P(Punct::Minus) => UnOp::Neg,
@@ -476,7 +476,7 @@ impl Parser<'_> {
 
         let edits = match e.kind {
             // `load "a".await` awaits the text.
-            ExprKind::Str(_) | ExprKind::Int(_) => vec![],
+            ExprKind::Str(_) | ExprKind::Int(..) => vec![],
             _ => vec![(start..start, open.into()), (word.clone(), close.into())],
         };
 

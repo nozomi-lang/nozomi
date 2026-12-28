@@ -70,7 +70,7 @@ fn canonical_file_exits_zero_with_no_output() {
 fn non_canonical_file_exits_one_and_reports_regions() {
     // One `error[non-canonical]` line per changed region, naming the pass
     // that rewrote it: `.iter()` before `for` on line 1 and the
-    // literal suffix moving to the binding on line 3. Line 2 is
+    // `_` before the type of a number on line 3. Line 2 is
     // canonical, so it reports nothing.
     let path = fixture("check-noncanonical.nz");
     let (code, stdout, stderr) = check(&["check", "--canonical", &path]);
@@ -80,7 +80,7 @@ fn non_canonical_file_exits_one_and_reports_regions() {
         "unexpected output:\n{stdout}"
     );
     assert!(
-        stdout.contains(&format!("{path}:3:10: error[non-canonical]: `literal_suffix_removal`")),
+        stdout.contains(&format!("{path}:3:14: error[non-canonical]: `number_suffixes`")),
         "unexpected output:\n{stdout}"
     );
     assert_eq!(stdout.lines().count(), 2, "one line per changed region, nothing else:\n{stdout}");

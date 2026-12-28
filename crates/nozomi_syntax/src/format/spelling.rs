@@ -563,93 +563,27 @@ pub(super) fn deref_assign_removal(source: &str) -> String {
     apply_edits(source, dedupe_by_range(edits))
 }
 
-/// Pass 0: a literal's type suffix moves to the binding: types go on
-/// the binding (`let n: u32 = 0`) or come from context, and suffixes like
-/// `0_u32` don't exist canonically. The lexer keeps the suffix inside the Literal token
-/// (`0_u32` is one token), so this pass reads it from the token text. The
-/// suffix is deleted everywhere;
-/// when the literal is the direct value of a `let` binding with no type
-/// annotation, `: type` is inserted after the pattern (`let mut count =
-/// 0_u32` → `let mut count: u32 = 0`). When the binding already has an
-/// annotation, or the literal is not a binding's direct value, the suffix
-/// is only deleted (the type comes from context or the annotation).
-pub(super) fn literal_suffix_removal(source: &str) -> String {
-    let parse = crate::parse(source);
-    let tree = &parse.tree;
-    let mut edits: Vec<(usize, usize, String)> = Vec::new();
+/// `0_u32` is written `0u32`.
+pub(super) fn number_suffixes(source: &str) -> String {
+    let lexed = crate::lexer::lex(source);
+    let mut edits = Vec::new();
 
-    // (node, parent, grandparent).
-    let mut stack: Vec<(u32, u32, u32)> = vec![(tree.root, u32::MAX, u32::MAX)];
+    for token in lexed.tokens.iter().filter(|t| t.kind == TokenKind::Literal) {
+        let text = token.text(source);
 
-    while let Some((id, parent, grandparent)) = stack.pop() {
-        let children = tree.child_ids(id).to_vec();
-
-        for &c in &children {
-            stack.push((c, id, parent));
-        }
-
-        let node = tree.node(id);
-
-        if node.kind != NodeKind::Token {
+        if !text.starts_with(|c: char| c.is_ascii_digit()) {
             continue;
         }
 
-        let bytes = tree.source.as_bytes();
-        let range = node.range.clone();
+        let Some(start) = crate::parser::suffix_start(text) else { continue };
+        let gap = text[start..].bytes().take_while(|&c| c == b'_').count();
 
-        // A literal starts with a digit (`0_u32`, `0x_ff`, `1.5`).
-        if !bytes.get(range.start).is_some_and(|c| c.is_ascii_digit()) {
-            continue;
+        if gap > 0 {
+            edits.push((token.range.start + start, token.range.start + start + gap, ""));
         }
-
-        let text = &tree.source[range.clone()];
-        let Some(suffix) = crate::parser::suffix_start(text) else {
-            continue;
-        };
-        let type_name = &text[suffix + 1..];
-
-        // Move the type onto the binding when this literal is the value of
-        // a `let` that has no annotation yet. The parser wraps every atom
-        // in a `Path` node (pre-existing shape), so the literal's parent
-        // is that Path and the grandparent is the LetStmt.
-        if parent != u32::MAX
-            && grandparent != u32::MAX
-            && tree.node(parent).kind == NodeKind::Path
-            && tree.node(grandparent).kind == NodeKind::LetStmt
-        {
-            let siblings = tree.child_ids(grandparent).to_vec();
-            let has_annotation = siblings.iter().any(|&c| tree.node(c).kind == NodeKind::TypeAnnot);
-            // The Path must be the binding's value: every other child of the
-            // LetStmt is trivia, the pattern, a keyword (`let`/`mut`) or the
-            // `=` token — nothing else.
-            let is_value = siblings.contains(&parent)
-                && siblings.iter().copied().all(|c| {
-                    let n = tree.node(c);
-
-                    match n.kind {
-                        NodeKind::Trivia(_) | NodeKind::Pattern => true,
-                        NodeKind::Path => c == parent,
-                        NodeKind::Token => {
-                            let t = &tree.source[n.range.clone()];
-                            c == parent || t == "let" || t == "mut" || t == "="
-                        }
-                        _ => false,
-                    }
-                });
-            if !has_annotation && is_value {
-                if let Some(pattern) = siblings.iter().copied().find(|&c| tree.node(c).kind == NodeKind::Pattern) {
-                    edits.push((tree.node(pattern).range.end, tree.node(pattern).range.end, format!(": {type_name}")));
-                }
-            }
-        }
-
-        // Delete `_suffix`; the digits stay. `1_f64` is `1.0`: a `1` is whole.
-        let is_whole = !text[..suffix].contains(['.', 'e', 'E']);
-        let point = if type_name.starts_with('f') && is_whole { ".0" } else { "" };
-        edits.push((range.start + suffix, range.end, point.to_string()));
     }
 
-    apply_edits(source, dedupe_by_range(edits))
+    apply_edits(source, edits)
 }
 
 /// Rewrites **`.into()` → `Target::from x`**: there is no `.into()` and no
@@ -665,7 +599,7 @@ pub(super) fn literal_suffix_removal(source: &str) -> String {
 ///   (`LetStmt`), a definition or impl binding (`Def`, through its
 ///   `DefBody`) and a `const` item (`ConstItem`, whose annotation is a
 ///   `Type` node). A multi-line value — a deeper line after `=` opens a
-///   Block — keeps its spelling, like `literal_suffix_removal`.
+///   Block — keeps its spelling.
 /// - the touching form (`y.into()`: the empty `()` is an `Arg` inside the
 ///   `Member`) and the juxtaposed spaced form (`y.into ()`: the `()` is an
 ///   `Arg` sibling of the `Path` — `call_parens` leaves it alone,
@@ -788,7 +722,7 @@ pub(super) fn into_removal(source: &str) -> String {
         // The owner of the value position: a statement binding (`LetStmt`),
         // a definition's body (`DefBody`, under a `Def`) or a `const` item's
         // value (`ConstItem`). A multi-line value (a Block) keeps its
-        // spelling, like `literal_suffix_removal`.
+        // spelling.
         let path_parent = parent_of_node(tree, path);
 
         let owner = if path_parent != u32::MAX && tree.node(path_parent).kind == NodeKind::DefBody {

@@ -20,8 +20,8 @@ impl<'a> Lowerer<'a> {
         match &e.kind {
             ExprKind::Unit => unit(span),
             ExprKind::Bool(b) => ex(Kind::Bool(*b), Ty::Bool, span),
-            ExprKind::Int(n) => ex(Kind::Int(*n), self.type_of(e), span),
-            ExprKind::Float(double, single) => {
+            ExprKind::Int(n, _) => ex(Kind::Int(*n), self.type_of(e), span),
+            ExprKind::Float(double, single, _) => {
                 let ty = match self.type_of(e) {
                     Ty::Unit => Ty::Float("f64"),
                     t => t,
@@ -55,7 +55,7 @@ impl<'a> Lowerer<'a> {
             ExprKind::Binary(op, a, b) => self.binary(*op, a, b, e, want),
             ExprKind::Unary(op, a) => match op {
                 UnOp::Neg => {
-                    if let ExprKind::Int(n) = &a.kind {
+                    if let ExprKind::Int(n, _) = &a.kind {
                         return ex(Kind::Int(-*n), self.type_of(a), span);
                     }
 

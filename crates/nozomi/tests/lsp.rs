@@ -712,7 +712,7 @@ fn formatting_and_code_actions_preferred_vs_maybe_and_stale_guard() {
     let edits = fmt_resp.get("result").unwrap().items();
     assert!(!edits.is_empty(), "expected formatting edit");
     let expected_fmt = nozomi_syntax::format::format(unformatted);
-    assert!(expected_fmt.contains("let n: u32 = 1"), "{expected_fmt}");
+    assert!(expected_fmt.contains("let n = 1u32"), "{expected_fmt}");
     assert!(!expected_fmt.contains(".iter()"), "{expected_fmt}");
     let applied = apply_utf16_edits(unformatted, edits);
     assert_eq!(applied, expected_fmt, "applying LSP formatting edits must match `nozomi fmt`");

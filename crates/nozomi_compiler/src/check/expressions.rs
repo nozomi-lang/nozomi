@@ -17,13 +17,13 @@ impl<'a> Checker<'a> {
         match &e.kind {
             ExprKind::Unit => unit(),
             ExprKind::Bool(_) => con("bool"),
-            ExprKind::Int(n) => {
-                let v = self.fresh(Kind::Int, span);
+            ExprKind::Int(n, ty) => {
+                let v = ty.map_or_else(|| self.fresh(Kind::Int, span), con);
                 self.int_lits.push((span.clone(), *n, v.clone()));
                 v
             }
-            ExprKind::Float(..) => {
-                let t = self.fresh(Kind::Float, span);
+            ExprKind::Float(_, _, ty) => {
+                let t = ty.map_or_else(|| self.fresh(Kind::Float, span), con);
                 self.int_ops.push((span.clone(), t.clone()));
                 t
             }
@@ -176,7 +176,7 @@ impl<'a> Checker<'a> {
                         self.require_kind(&t, Kind::Num, span, "`-`");
 
                         // `-128` as an `i8`: the literal fits once negated.
-                        if let ExprKind::Int(n) = &a.kind {
+                        if let ExprKind::Int(n, _) = &a.kind {
                             if let Some(l) = self.int_lits.iter_mut().rev().find(|l| l.0 == a.span) {
                                 l.1 = -*n;
                             }
@@ -495,9 +495,9 @@ impl<'a> Checker<'a> {
     fn is_plain(&self, e: &Expr) -> bool {
         match &e.kind {
             ExprKind::Name(n) => self.lookup(n).is_some_and(|b| !b.auto_call),
-            ExprKind::Unit | ExprKind::Bool(_) | ExprKind::Int(_) | ExprKind::Float(..) | ExprKind::Char(_) => true,
+            ExprKind::Unit | ExprKind::Bool(_) | ExprKind::Int(..) | ExprKind::Float(..) | ExprKind::Char(_) => true,
             ExprKind::Str(parts) => parts.iter().all(|p| matches!(p, StrPart::Text(_))),
-            ExprKind::Unary(UnOp::Neg, of) => matches!(of.kind, ExprKind::Int(_) | ExprKind::Float(..)),
+            ExprKind::Unary(UnOp::Neg, of) => matches!(of.kind, ExprKind::Int(..) | ExprKind::Float(..)),
             _ => false,
         }
     }
@@ -998,7 +998,7 @@ impl<'a> Checker<'a> {
 
     /// `1 << at` gets its type from `at`, so a mistake shows later, at the whole shift.
     fn same_sides(&mut self, value: &Expr, amount: &Expr, lt: &Ty, rt: &Ty, span: &Span) {
-        if matches!(value.kind, ExprKind::Int(_)) && matches!(self.resolve(lt), Ty::Var(_)) {
+        if matches!(value.kind, ExprKind::Int(..)) && matches!(self.resolve(lt), Ty::Var(_)) {
             self.shifts.insert((span.start, span.end), amount.span.clone());
         } else {
             self.shifts.insert((amount.span.start, amount.span.end), amount.span.clone());

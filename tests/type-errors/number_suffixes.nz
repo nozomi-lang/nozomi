@@ -1,0 +1,9 @@
+let main () =
+  let a = 300u8
+  let b = -1u32
+  let c = 129i8
+  let d: u64 = 5u32
+  let e = 1u8 + 2u16
+  let f = 0x1ffu8
+  let g: f64 = 1.5f32
+  print "#{a} #{b} #{c} #{d} #{e} #{f} #{g}"

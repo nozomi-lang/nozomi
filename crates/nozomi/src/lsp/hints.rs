@@ -355,6 +355,7 @@ impl<'a> Hints<'a> {
     fn says_type(&self, value: &Expr, ty: &str) -> bool {
         match &value.kind {
             ExprKind::Unit | ExprKind::Bool(_) | ExprKind::Char(_) | ExprKind::Str(_) => true,
+            ExprKind::Int(_, Some(_)) => true,
             ExprKind::Float(..) => ty == "f64",
             ExprKind::Unary(UnOp::Neg, value) => self.says_type(value, ty),
             ExprKind::Struct { .. } => self.names_type(&value.span, ty),
@@ -457,7 +458,7 @@ impl<'a> Hints<'a> {
             }
             ExprKind::Unit
             | ExprKind::Bool(_)
-            | ExprKind::Int(_)
+            | ExprKind::Int(..)
             | ExprKind::Float(..)
             | ExprKind::Char(_)
             | ExprKind::Bytes(_)

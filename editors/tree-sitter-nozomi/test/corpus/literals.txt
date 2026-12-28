@@ -5,18 +5,20 @@ Numbers
 1_000
 0xff_ff
 0b1010
-0_u32
+0u32
+0xffu8
 0o17
 1e-5
 1E+5
 1.5
 1e6
 1.5e-3
-0.5_f64
+0.5f64
 
 ---
 
 (source_file
+  (integer)
   (integer)
   (integer)
   (integer)

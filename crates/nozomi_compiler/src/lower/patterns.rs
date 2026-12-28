@@ -60,9 +60,9 @@ impl<'a> Lowerer<'a> {
                 bound
             }
             PatKind::Lit(e) => match &e.kind {
-                ExprKind::Int(n) => Pat::Int(*n),
-                ExprKind::Unary(UnOp::Neg, x) if matches!(x.kind, ExprKind::Int(_)) => {
-                    let ExprKind::Int(n) = x.kind else { unreachable!() };
+                ExprKind::Int(n, _) => Pat::Int(*n),
+                ExprKind::Unary(UnOp::Neg, x) if matches!(x.kind, ExprKind::Int(..)) => {
+                    let ExprKind::Int(n, _) = x.kind else { unreachable!() };
                     Pat::Int(-n)
                 }
                 ExprKind::Bool(b) => Pat::Bool(*b),

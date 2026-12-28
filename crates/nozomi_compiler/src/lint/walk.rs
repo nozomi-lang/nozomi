@@ -474,7 +474,7 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
             }
             ExprKind::Unit
             | ExprKind::Bool(_)
-            | ExprKind::Int(_)
+            | ExprKind::Int(..)
             | ExprKind::Float(..)
             | ExprKind::Char(_)
             | ExprKind::Bytes(_)

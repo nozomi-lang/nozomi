@@ -44,14 +44,14 @@ fn fixtures_format_to_themselves() {
 fn format_report_names_the_pass_that_rewrote() {
     let source = "for x in xs.iter()\nlet count = 0_u32\n";
     let (formatted, changes) = format_report(source);
-    assert_eq!(formatted, "for x in xs\nlet count: u32 = 0\n");
+    assert_eq!(formatted, "for x in xs\nlet count = 0u32\n");
     assert_eq!(changes.len(), 2, "unexpected: {changes:?}");
     assert_eq!(changes[0].pass, "iter_removal");
     // "for x in xs" is 11 bytes; the `.iter()` starts there.
     assert_eq!(changes[0].start, 11, "unexpected: {changes:?}");
-    assert_eq!(changes[1].pass, "literal_suffix_removal");
-    // Line 1 is 19 bytes; "let count" is 9 more, then ` =`.
-    assert_eq!(changes[1].start, 28, "unexpected: {changes:?}");
+    assert_eq!(changes[1].pass, "number_suffixes");
+    // Line 1 is 19 bytes, and `let count = 0` is 13 more.
+    assert_eq!(changes[1].start, 32, "unexpected: {changes:?}");
     // The formatted output is what `format` returns.
     assert_eq!(format(source), formatted);
 }
@@ -233,40 +233,21 @@ fn deref_assign_becomes_plain() {
     assert_eq!(format(ptr), canonical);
 }
 
-/// A literal's type suffix moves to the binding (types go on the
-/// binding; suffixes like `0_u32` don't exist canonically).
+/// `0_u32` is `0u32`, and the `_` of `1_000` stays.
 #[test]
-fn literal_suffix_moves_to_the_binding() {
-    let bad = "let mut count = 0_u32\n";
-    let canonical = "let mut count: u32 = 0\n";
-    assert_eq!(format(bad), canonical);
-    assert_eq!(format(canonical), canonical); // stable
+fn a_number_touches_its_type() {
+    for (written, formatted) in [
+        ("let a = 0_u32\n", "let a = 0u32\n"),
+        ("log 1.5_f64 1e3_f32\n", "log 1.5f64 1e3f32\n"),
+        ("let a = 0xff__u8\n", "let a = 0xffu8\n"),
+        ("let a = 1_000_u64\n", "let a = 1_000u64\n"),
+    ] {
+        assert_eq!(format(written), formatted);
+        assert_eq!(format(formatted), formatted);
+    }
 
-    // Digit separators are not suffixes (`_`-then-digit).
-    let sep = "let a = 1_000\nlet b = 0b0000_1111\n";
-    assert_eq!(format(sep), sep);
-
-    // A float suffix works the same way.
-    let bad = "let y = 1.5_f64\n";
-    let canonical = "let y: f64 = 1.5\n";
-    assert_eq!(format(bad), canonical);
-
-    // An existing annotation stays; the suffix is only dropped (the
-    // type comes from the annotation).
-    let annotated = "let x: u8 = 0_u32\n";
-    assert_eq!(format(annotated), "let x: u8 = 0\n");
-
-    // Not a binding's direct value: the type comes from context, so the
-    // suffix is only dropped.
-    let ctx = "log 0_u32\n";
-    assert_eq!(format(ctx), "log 0\n");
-
-    // Inside a block, the annotation lands on the binding and the
-    // indentation stays.
-    let bad = "let make =\n  let mut n = 0_u32\n  n\n";
-    let canonical = "let make =\n  let mut n: u32 = 0\n  n\n";
-    assert_eq!(format(bad), canonical);
-    assert_eq!(format(canonical), canonical);
+    let same = "let a = 1_000\nlet b = 0b0000_1111\nlet c = 0xdead_beef\nlet d = 1f32\n";
+    assert_eq!(format(same), same);
 }
 
 /// `unless c` becomes `if !c` (`unless` is removed).
@@ -1523,8 +1504,7 @@ fn into_calls_become_target_from() {
     assert_eq!(format(stays), kept);
     assert_eq!(format(kept), kept); // stable
 
-    // A multi-line value (a Block) keeps its spelling, like
-    // `literal_suffix_removal`.
+    // A multi-line value (a Block) keeps its spelling.
     let multiline = "let x: String =\n  y.into\n";
     assert_eq!(format(multiline), multiline);
 
@@ -1863,10 +1843,6 @@ fn names_like_old_spellings_stay() {
 fn digits_after_an_underscore_stay() {
     let source = "let a = 0xdead_beef\nlet b = 0x_ff\nlet c = 0b1010_1010\n";
     assert_eq!(format(source), source);
-    assert_eq!(format("let a = 0xff_u32\n"), "let a: u32 = 0xff\n");
-    // `1` would be an integer.
-    assert_eq!(format("let a = 1_f64\nlet b = x + 2_f32\n"), "let a: f64 = 1.0\nlet b = x + 2.0\n");
-    assert_eq!(format("let a = 1e3_f64\n"), "let a: f64 = 1e3\n");
 }
 
 /// In `A -> B?`, the `?` is only for the `B`.

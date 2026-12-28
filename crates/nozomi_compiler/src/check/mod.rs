@@ -1082,13 +1082,15 @@ impl<'a> Checker<'a> {
             }
         }
 
-        for (span, n, t) in std::mem::take(&mut self.int_lits) {
-            if let Ty::Con(name, _) = self.resolve(&t) {
+        let literals = std::mem::take(&mut self.int_lits);
+
+        for (span, n, t) in &literals {
+            if let Ty::Con(name, _) = self.resolve(t) {
                 if INTS.contains(&name.as_str()) {
                     let (lo, hi) = int_range(&name);
 
-                    if n < lo || n > hi {
-                        let e = self.error("type-mismatch", &span, format!("`{n}` doesn't fit in a `{name}`"));
+                    if *n < lo || *n > hi {
+                        let e = self.error("type-mismatch", span, format!("`{n}` doesn't fit in a `{name}`"));
                         e.label = Some(format!("a `{name}` holds {lo} to {hi}"));
                     }
                 }
@@ -1180,12 +1182,14 @@ impl<'a> Checker<'a> {
 
                 let bound = self.untyped.iter().filter(|(_, t)| self.resolve(t) == Ty::Var(v as u32));
                 let span = bound.map(|(at, _)| at).min_by_key(|at| at.start).cloned().unwrap_or(span);
+                let literal = literals.iter().find(|(_, _, t)| self.resolve(t) == Ty::Var(v as u32));
+                let help = match literal {
+                    Some((_, n, _)) => format!("write its type after the digits, as in `{n}{}`", type_for(*n)),
+                    None => "write the type of a name or parameter that it flows into, as in `let n: u32 = …`".into(),
+                };
                 let e = self.error("annotation-needed", &span, "the type of this number isn't known");
                 e.label = Some("integers have no default type".into());
-                e.help = Some(
-                    "annotate a binding or parameter it flows into, as in `let n: u32 = …` or `let f (n: u32) = …`"
-                        .into(),
-                );
+                e.help = Some(help);
             }
         }
 
@@ -1194,6 +1198,13 @@ impl<'a> Checker<'a> {
         self.errors
             .retain(|e| e.code != "annotation-needed" || !e.message.contains("number") || lines.insert(e.span.start));
     }
+}
+
+/// A type for the example in a help: the usual one that `n` fits in.
+fn type_for(n: Whole) -> &'static str {
+    let types = if n.is_negative() { ["i32", "i64", "i128"] } else { ["u32", "u64", "u128"] };
+    let fits = |t: &&str| (int_range(t).0..=int_range(t).1).contains(&n);
+    types.into_iter().find(fits).unwrap_or("u128")
 }
 
 fn kind_name(k: Kind) -> &'static str {

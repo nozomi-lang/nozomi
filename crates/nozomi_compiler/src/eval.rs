@@ -1280,9 +1280,9 @@ impl<'a> Interp<'a> {
         match &e.kind {
             ExprKind::Unit => Ok(Value::Unit),
             ExprKind::Bool(b) => Ok(Value::Bool(*b)),
-            ExprKind::Int(n) => Ok(Value::whole(*n)),
-            ExprKind::Float(_, f) if self.singles.contains(&e.span) => Ok(Value::Single(*f)),
-            ExprKind::Float(f, _) => Ok(Value::Float(*f)),
+            ExprKind::Int(n, _) => Ok(Value::whole(*n)),
+            ExprKind::Float(_, f, _) if self.singles.contains(&e.span) => Ok(Value::Single(*f)),
+            ExprKind::Float(f, ..) => Ok(Value::Float(*f)),
             // `byte == '*'`
             ExprKind::Char(c) if self.int_ops.contains_key(&e.span) => Ok(Value::whole(u32::from(*c))),
             ExprKind::Char(c) => Ok(Value::Char(*c)),

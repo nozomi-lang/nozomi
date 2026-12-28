@@ -46,7 +46,8 @@ const KEYWORDS = [
 
 // Any byte from 0x80 on can be part of a name.
 const WORD = '[0-9A-Za-z_\\u{80}-\\u{10FFFF}]*';
-const NUMBER_SUFFIX = `(_[A-Za-z]${WORD})?`;
+// The type in `5u32`. The compiler says whether there is such a type.
+const NUMBER_SUFFIX = `([A-Za-z_]${WORD})?`;
 const EXPONENT = '[eE][+-]?[0-9][0-9_]*';
 
 /** @param {RuleOrLiteral} rule */
@@ -813,9 +814,7 @@ module.exports = grammar({
 
     boolean: (_) => choice('true', 'false'),
 
-    // The digits of `0b1010`, and the letters in it, are hex digits to the lexer.
-    integer: (_) =>
-      new RustRegex('(0[xXo][0-9A-Fa-f_]*|[0-9][0-9A-Fa-f_]*)' + NUMBER_SUFFIX),
+    integer: (_) => new RustRegex('[0-9][0-9_]*' + NUMBER_SUFFIX),
 
     float: (_) =>
       token(

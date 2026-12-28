@@ -1013,3 +1013,12 @@ let main () =
     let kilobytes: u64 = said(&used).trim().parse().unwrap();
     assert!(kilobytes < 50_000, "{kilobytes} KB");
 }
+
+/// The program of issue #253: only the suffix says what `f` takes.
+#[test]
+fn a_suffix_gives_a_parameter_its_type() {
+    let source =
+        "let dog f =\n  for x in 0..10u8\n    f x\n\nlet main () =\n  dog fun x -> print \"#{x} #{x +% 250}\"\n";
+    let expected: String = (0..10u8).map(|x| format!("{x} {}\n", x.wrapping_add(250))).collect();
+    assert_eq!(works("suffix", source, |_| ()), expected);
+}

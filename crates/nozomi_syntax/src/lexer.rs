@@ -655,26 +655,22 @@ impl<'a> Lexer<'a> {
     }
 
     fn lex_number(&mut self, start: usize) {
-        let prefixed = self.peek() == Some(b'0') && matches!(self.peek_at(1), Some(b'x' | b'X' | b'o'));
-        let is_binary = self.source[start..].starts_with("0b");
+        let prefixed = self.peek() == Some(b'0') && matches!(self.peek_at(1), Some(b'x' | b'X' | b'o' | b'b'));
 
         if prefixed {
             self.bump();
             self.bump();
         }
 
-        loop {
-            match self.peek() {
-                // A `_` followed by a letter starts a type suffix (`0_u32`);
-                // it is consumed below, after the whole number.
-                Some(b'_') if self.peek_at(1).is_some_and(|n| n.is_ascii_alphabetic()) => break,
-                // The `e` of `1e-5` is no hex digit.
-                Some(b'e' | b'E') if !prefixed && !is_binary && self.exponent_ahead() => break,
-                Some(c) if c.is_ascii_hexdigit() || c == b'_' => {
-                    self.bump();
-                }
-                _ => break,
+        // The letters of `0xff` are digits, and those of `5f32` are its type.
+        while let Some(c) = self.peek() {
+            let is_digit = if prefixed { c.is_ascii_hexdigit() } else { c.is_ascii_digit() };
+
+            if !is_digit && (c != b'_' || self.suffix_ahead()) {
+                break;
             }
+
+            self.bump();
         }
 
         // A float needs a digit after the dot; `1.foo()` is not a float.
@@ -709,25 +705,16 @@ impl<'a> Lexer<'a> {
             && (digit_at(1) || matches!(self.peek_at(1), Some(b'+' | b'-')) && digit_at(2))
     }
 
-    /// Is the next byte a `_` that starts a type suffix (`0_u32`)? A `_`
-    /// followed by a letter is the suffix; followed by a digit it is the
-    /// digit separator (`1_000`).
+    /// Is the next byte the `_` of `0_u32`, and not that of `1_000`?
     fn suffix_ahead(&self) -> bool {
         self.peek() == Some(b'_') && self.peek_at(1).is_some_and(|n| n.is_ascii_alphabetic())
     }
 
-    /// Consume a type suffix (`_u32`), keeping it part of the Literal token
-    /// (suffixes are accepted; the formatter moves them to the binding).
+    /// The type of a number, `5u32`, is part of its token. The parser says whether there is
+    /// such a type.
     fn suffix(&mut self) {
-        if self.suffix_ahead() {
-            self.bump(); // the `_`
-            while let Some(c) = self.peek() {
-                if is_ident_continue(c) {
-                    self.bump();
-                } else {
-                    break;
-                }
-            }
+        while self.peek().is_some_and(is_ident_continue) {
+            self.bump();
         }
     }
 
@@ -940,10 +927,8 @@ mod tests {
         assert_eq!(kinds("1 1.5 0x_ff 1e6 'a' '\\n'"), vec![TokenKind::Literal; 6]);
         assert_eq!(kinds("1e-5 1E+5 0o17 '\\u{41}' '\\''"), vec![TokenKind::Literal; 5]);
         assert_eq!(kinds("'a"), vec![TokenKind::Lifetime]);
-        // A type suffix (`0_u32`) is part of the literal token (the
-        // formatter moves the suffix to the binding).
-        assert_eq!(kinds("0_u32"), vec![TokenKind::Literal]);
-        assert_eq!(kinds("0.5_f64"), vec![TokenKind::Literal]);
+        // The type of a number is part of its token.
+        assert_eq!(kinds("0u32 0_u32 0.5f64 1e5f32 0xffu8 0b1i8 5f32 5xyz"), vec![TokenKind::Literal; 8]);
         // A `_`-then-digit stays a digit separator inside one literal.
         assert_eq!(kinds("1_000"), vec![TokenKind::Literal]);
         assert_eq!(kinds("\"hi #{name}\""), vec![TokenKind::Literal]);

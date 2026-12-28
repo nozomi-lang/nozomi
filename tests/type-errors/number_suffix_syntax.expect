@@ -1,0 +1,4 @@
+error[syntax]: `5abc` is not a number: `abc` is no type of a number
+error[syntax]: `5xyz` is not a number: `xyz` is no type of a number
+error[syntax]: `1.5` is no whole number, so it can't be a `u8`
+error[syntax]: `0b12u8` is not a number: after `0b` come the digits 0 and 1

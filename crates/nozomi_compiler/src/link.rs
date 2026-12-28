@@ -2844,7 +2844,7 @@ impl Linker {
         match &mut e.kind {
             ExprKind::Unit
             | ExprKind::Bool(_)
-            | ExprKind::Int(_)
+            | ExprKind::Int(..)
             | ExprKind::Float(..)
             | ExprKind::Char(_)
             | ExprKind::Bytes(_)

@@ -1,0 +1,5 @@
+let main () =
+  print 5abc
+  print 5xyz
+  print 1.5u8
+  print 0b12u8
