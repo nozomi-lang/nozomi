@@ -319,8 +319,18 @@ fn lowered<'a>(
     })?;
 
     let mut errors = step("ownership", || {
-        crate::ownership::find_lending(&mut program, &file.library);
-        crate::ownership::check(&mut program, &file.library)
+        let mut unused = program.unused.take();
+        let parts = std::iter::once(&mut program).chain(unused.as_deref_mut());
+        let mut errors = Vec::new();
+
+        for part in parts {
+            crate::ownership::find_lending(part, &file.library);
+            errors.extend(crate::ownership::check(part, &file.library));
+        }
+
+        errors.sort_by_key(|e| (e.span.start, e.span.end));
+        errors.dedup_by(|a, b| a.span == b.span && a.code == b.code);
+        errors
     });
 
     for e in &mut errors {

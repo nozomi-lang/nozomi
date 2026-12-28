@@ -461,3 +461,21 @@ fn it_asks_for_what_it_needs() {
     assert!(!folder.join("own/Cargo.toml").exists());
     assert_eq!(fs::read_to_string(folder.join("own/src/lib.rs")).unwrap(), "pub fn mine() {}\n");
 }
+
+/// Nothing in the crate calls `main`: `build` can't compile it yet, which is fine, but a
+/// mistake in it isn't.
+#[test]
+fn mistakes_in_what_it_leaves_out_are_errors() {
+    let not_yet = "\n  let mut n: u32 = 0\n  let twice: Vector<(u32 -> ()) -> ()> = [fun f ->\n    f 1\n    f 2]\n  \
+        for t in &twice\n    t fun x ->\n      n += x\n  print n\n";
+    let folder = small("left-out", "val one : () -> u32", &format!("let one () = 1\n\nlet main () ={not_yet}"));
+    make(&folder, "a");
+
+    write(
+        &folder,
+        "a.nz",
+        "let one () = 1\n\nlet main () =\n  let a = \"a\".clone\n  let b = a\n  print a\n  print b\n",
+    );
+    let (ok, said) = check(&folder, "a");
+    assert!(!ok && said.starts_with("error[use-after-move]: `a` was moved"), "{said}");
+}

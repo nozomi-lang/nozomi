@@ -389,6 +389,7 @@ fn lower_from<'a>(
     }
 
     let listed = if let What::Listed(listed) = what { Some(listed) } else { None };
+    let own_main = main;
 
     if matches!(what, What::Tests | What::Listed(_)) {
         main = None;
@@ -397,47 +398,16 @@ fn lower_from<'a>(
     // As `file.tests` has them.
     tests.sort_by_key(|def| def.span.start);
 
-    loop {
-        l.changed = false;
-        l.is_used = true;
-        l.errors.clear();
-        l.reasons.clear();
-        l.results.clear();
-        l.names.clear();
-        l.generic_names.clear();
-        l.borrows.clear();
-        l.borrows_of_params.clear();
-        l.warnings.clear();
-        l.mutable.clear();
-        l.changed_names.clear();
-        l.types.clear();
-        l.known_types.clear();
-        l.counter = 0;
-        l.functions = Names::default();
-        let (mut program, used) = l.program(main, &tests, &roots, listed);
+    let mut program = l.lowered(main, &tests, &roots, listed);
+    program.warnings = l.warnings();
 
-        if !l.changed {
-            if l.errors.is_empty() {
-                l.find_changing(&mut program, used);
-
-                if l.changed {
-                    continue;
-                }
-
-                program.changing_stored = l.changing_stored.clone();
-                program.refusing = l.refusing.clone();
-            }
-
-            l.errors.sort_by_key(|e| e.span.start);
-            l.errors.dedup_by(|a, b| a.span == b.span && a.message == b.message);
-
-            if !l.errors.is_empty() {
-                return Err(l.errors);
-            }
-
-            return Ok(Program { warnings: l.warnings(), ..program });
-        }
+    if !matches!(what, What::All) {
+        program.unused = l.unused_part(file, own_main).map(Box::new);
     }
+
+    l.errors.sort_by_key(|e| e.span.start);
+    l.errors.dedup_by(|a, b| a.span == b.span && a.message == b.message);
+    if l.errors.is_empty() { Ok(program) } else { Err(l.errors) }
 }
 
 fn stmt_span(s: &ast::Stmt) -> Span {
@@ -549,6 +519,75 @@ fn is_written(core: &str) -> bool {
 }
 
 impl<'a> Lowerer<'a> {
+    /// The program, once another round finds nothing new about its functions. Its errors are
+    /// in `self.errors`.
+    fn lowered(
+        &mut self,
+        main: Option<&'a FnDef>,
+        tests: &[&'a FnDef],
+        roots: &[Vec<functions::Root<'a>>; 2],
+        listed: Option<&Listed>,
+    ) -> Program {
+        loop {
+            self.changed = false;
+            self.is_used = true;
+            self.errors.clear();
+            self.reasons.clear();
+            self.results.clear();
+            self.names.clear();
+            self.generic_names.clear();
+            self.borrows.clear();
+            self.borrows_of_params.clear();
+            self.warnings.clear();
+            self.mutable.clear();
+            self.changed_names.clear();
+            self.types.clear();
+            self.known_types.clear();
+            self.counter = 0;
+            self.functions = Names::default();
+            let (mut program, used) = self.program(main, tests, roots, listed);
+
+            if self.changed {
+                continue;
+            }
+
+            if self.errors.is_empty() {
+                self.find_changing(&mut program, used);
+
+                if self.changed {
+                    continue;
+                }
+
+                program.changing_stored = self.changing_stored.clone();
+                program.refusing = self.refusing.clone();
+            }
+
+            return program;
+        }
+    }
+
+    /// The functions that the program doesn't have, for `build` to look for mistakes in. What
+    /// they call is there too.
+    fn unused_part(&mut self, file: &'a ast::File, main: Option<&'a FnDef>) -> Option<Program> {
+        let used: HashSet<*const FnDef> = self.names.keys().map(|key| key.0).collect();
+        let roots = self.roots(file).map(|mut all| {
+            all.retain(|(_, def)| !used.contains(&(*def as *const _)));
+            all
+        });
+
+        if roots.iter().all(Vec::is_empty) {
+            return None;
+        }
+
+        let main = main.filter(|def| !used.contains(&(*def as *const _)));
+        let errors = std::mem::take(&mut self.errors);
+        let unused = self.lowered(main, &[], &roots, None);
+        // The program doesn't need these, so `build` doesn't have to know how to compile them.
+        self.errors.retain(|e| e.code != "unsupported");
+        self.errors.extend(errors);
+        Some(unused)
+    }
+
     fn error(&mut self, code: &'static str, span: &Span, message: impl Into<String>) -> &mut CheckError {
         self.errors.push(CheckError::new(code, span, message));
         self.errors.last_mut().unwrap()

@@ -1,0 +1,7 @@
+18: error[use-after-move]: `self.items` was moved, so it can't be used here
+23: error[use-after-move]: `a` was moved, so it can't be used here
+27: error[use-after-move]: `items` was moved, so it can't be used here
+31: error[borrow-conflict]: `items` is still borrowed, so it can't be changed or moved here
+37: error[use-after-move]: `all` was moved, so it can't be used here
+43: error[use-after-move]: `x` was moved, so it can't be used here
+46: error[use-after-move]: `name` was moved, so it can't be used here

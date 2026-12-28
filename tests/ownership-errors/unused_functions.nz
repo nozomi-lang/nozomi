@@ -42,4 +42,9 @@ let apply<T, U> (x: Vector<T>) (f: Vector<T> -> U) : (U, Vector<T>) =
   let made = f x
   (made, x)
 
+let pair (name: String) : (String, String) =
+  (name, name)
+
+let calls_pair () = (pair "a").0
+
 let main () = print "a"

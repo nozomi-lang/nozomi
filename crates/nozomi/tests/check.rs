@@ -166,18 +166,6 @@ fn errors_are_found_everywhere() {
     for (file, errors) in [
         ("check-types.nz", &["error[type-mismatch]", "error[unknown-name]", "2 errors"][..]),
         ("check-ownership.nz", &["error[not-mutable]", "1 error"]),
-        (
-            "check-unused-generics.nz",
-            &[
-                "`self.items` was moved",
-                "`a` was moved",
-                "`items` was moved",
-                "`items` is still borrowed",
-                "`all` was moved",
-                "`x` was moved",
-                "6 errors",
-            ],
-        ),
     ] {
         let (code, _stdout, stderr) = check(&["check", &fixture(file)]);
         assert_eq!(code, Some(1));
