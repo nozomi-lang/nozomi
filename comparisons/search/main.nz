@@ -17,8 +17,11 @@ struct Options
   count: bool
   files_with_matches: bool
 
+/// More threads than this wait for each other when they open many small files.
+const THREADS: usize = 8
+
 /// Prints the lines that match a pattern, in a file or in all files of a folder.
-let main pattern path ~(count = false) ~(files_with_matches = false) ~(ignore_case = false) ~(threads = Task.cores) =
+let main pattern path ~(count = false) ~(files_with_matches = false) ~(ignore_case = false) ~(threads = Task.cores.min THREADS) =
   let wanted = try read_pattern pattern ignore_case
   let options = Options { count, files_with_matches }
   let files = if Fs.is_file path then [path] else try files_in path threads

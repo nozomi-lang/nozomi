@@ -4,10 +4,10 @@
     cargo build --release
     python3 comparisons/search/race.py
 
-It builds the tool, makes a log and a folder of source code, and runs every search
-in turns with one thread and with all. All tools have to print the same, through a
-pipe. It needs `rg`, `grep` and Python 3.12 or newer. What it makes is in
-`target/comparisons`.
+It builds the tool, makes a log and a folder of source code, and runs every search in
+turns, with one thread and with as many as each tool takes by itself. All tools have to
+print the same, through a pipe. It needs `rg`, `grep` and Python 3.12 or newer. What it
+makes is in `target/comparisons`.
 """
 
 import itertools, os, pathlib, shutil, sys
@@ -15,7 +15,7 @@ import itertools, os, pathlib, shutil, sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import inputs, racing
-from racing import CORES, ms, verdict
+from racing import ms, verdict
 
 WORK = racing.ROOT / "target/comparisons/search"
 TOOL = WORK / "search"
@@ -50,14 +50,15 @@ def commands(pattern, option, place):
     """The same search with each tool. All of them print the path and the number of a line."""
     options = [option] if option else []
     short = [SHORT[option]] if option else []
-    ours = lambda threads: [str(TOOL), pattern, place, *options, "--threads", str(threads)]
+    ours = lambda threads: [str(TOOL), pattern, place, *options, *threads]
     # Only `.gitignore` files in the folder count for the tool, so also for `rg`.
     rules = ["--no-require-git", "--no-ignore-global", "--no-ignore-parent", "--no-ignore-dot", "--no-ignore-exclude"]
-    rg = lambda threads: ["rg", "--no-config", "-nH", *rules, *short, f"-j{threads}", "-e", pattern, place]
+    rg = lambda threads: ["rg", "--no-config", "-nH", *rules, *short, *threads, "-e", pattern, place]
     # `grep` knows no `.gitignore`, so it is told what to leave out.
     kind = "-E" if set(pattern) & set("[|*$") else "-F"
     grep = ["grep", "-rInH", kind, "--exclude=*.min.js", "--exclude=.gitignore", *short, "-e", pattern, place]
-    return {"Nozomi": ours(1), "rg": rg(1), "grep": grep, "Nozomi, all": ours(CORES), "rg, all": rg(CORES)}
+    one = {"Nozomi": ours(["--threads", "1"]), "rg": rg(["-j1"]), "grep": grep}
+    return {**one, "Nozomi, many": ours([]), "rg, many": rg([])}
 
 
 def in_order(printed):
@@ -73,7 +74,7 @@ racing.build(HERE / "main.nz", WORK)
 inputs.write(WORK, "log")
 inputs.write(WORK, "source")
 
-columns = ["Nozomi", "rg", "grep", "against rg", "Nozomi, all", "rg, all", "against rg"]
+columns = ["Nozomi", "rg", "grep", "against rg", "Nozomi, many", "rg, many", "against rg"]
 used = {}
 for place, group in itertools.groupby(SEARCHES, key=lambda search: search[3]):
     print("\n" + racing.head([f"In the {place}", "lines", *columns]))
@@ -81,11 +82,11 @@ for place, group in itertools.groupby(SEARCHES, key=lambda search: search[3]):
 
     for what, pattern, option, _ in group:
         times, memory, first = racing.race(commands(pattern, option, place), WORK, ENV, as_same, SELDOM)
-        one, every = verdict(times["Nozomi"], times["rg"]), verdict(times["Nozomi, all"], times["rg, all"])
+        one, every = verdict(times["Nozomi"], times["rg"]), verdict(times["Nozomi, many"], times["rg, many"])
         took = {tool: ms(all_times) for tool, all_times in times.items()}
         shown = f"`{pattern}`".replace("|", "\\|")
         found = first["Nozomi"][2].count(b"\n")
-        cells = [took["Nozomi"], took["rg"], took["grep"], one, took["Nozomi, all"], took["rg, all"], every]
+        cells = [took["Nozomi"], took["rg"], took["grep"], one, took["Nozomi, many"], took["rg, many"], every]
         print(racing.line([f"{what}: {shown}", f"{found:,}", *cells]), flush=True)
         used = {tool: max(used.get(tool, 0), most) for tool, most in memory.items()}
 

@@ -78,6 +78,9 @@ const CSV: &str = "`xan` knows quotes in CSV. `cut` and `columns` don't.";
 const TOTALS: &str = "`xan` gives the names in another order and calls the column something else, so that doesn't \
                       count. `awk` and `columns` don't know quotes in CSV.";
 const ORDER: &str = "Each tool finds the files in another order, so the lines are sorted before they are compared.";
+const BY_ITSELF: &str =
+    "Each tool finds the files in another order, so the lines are sorted before they are compared. \
+                         Each uses as many threads as it takes by itself: `search` up to 8, and `ripgrep` up to 12.";
 const LEFT_OUT: &str = "Each tool finds the files in another order, so the lines are sorted before they are compared. \
                         `grep` doesn't know `.gitignore`, and is told what to leave out.";
 
@@ -173,7 +176,7 @@ fn races() -> Vec<Race> {
         let rg = format!("{RG} {short} -e '{pattern}' source");
         let tools = [&*grep, &format!("rg -j1 {rg}")];
         add(&name, &title, LEFT_OUT, in_order, &format!("{nozomi} --threads 1"), &tools);
-        add(&threads(&name), &title, ORDER, in_order, &nozomi, &[&format!("rg {rg}")]);
+        add(&threads(&name), &title, BY_ITSELF, in_order, &nozomi, &[&format!("rg {rg}")]);
     }
 
     for (name, what, args, find, fd) in [
