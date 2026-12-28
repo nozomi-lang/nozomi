@@ -153,9 +153,9 @@ fn races() -> Vec<Race> {
     let what = "Add up a column of a CSV file with 1.1 million lines, for each of 200 names";
     let nozomi = "columns --total 5 2 orders.csv";
     let tools = [&*format!("awk -F, {AWK} orders.csv"), "xan groupby region 'sum(price)' orders.csv"];
-    add("csv_totals", what, TOTALS, totals, nozomi, &tools);
+    add("csv_totals", what, TOTALS, totals, &format!("{nozomi} --threads 1"), &tools);
     let tools = ["xan groupby --parallel region 'sum(price)' orders.csv"];
-    add(&threads("csv_totals"), what, FEWER, totals, nozomi, &tools);
+    add(&threads("csv_totals"), what, TOTALS, totals, nozomi, &tools);
 
     for (name, what, pattern, long, short) in IN_THE_LOG {
         let title = format!("Find {what} in a log of 59 MB: `{pattern}`");

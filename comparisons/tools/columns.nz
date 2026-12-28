@@ -1,24 +1,29 @@
+/// How much of the file a core adds up at a time. It is always the same, so that the
+/// totals don't depend on the number of threads.
+const PIECE: u64 = 2097152
+
 /// Prints columns of a file, as `cut` does: `columns 2,5 orders.csv`. With `--total 5`
-/// it adds up column 5 for each name in the other one, as people do with `awk`.
-let main (columns: String) path ~(separator = ",") ~(total: usize = 0) =
+/// it adds up column 5 for each name in the other one, as people do with `awk`, on every
+/// core.
+let main (columns: String) path ~(separator = ",") ~(total: usize = 0) ~(threads = Task.cores) =
   let mut wanted: Vector<usize> = []
   for column in columns.split ","
     wanted.push (try column.parse)
 
+  if total > 0 then
+    for (name, total) in try add_all path separator wanted[0] total threads
+      print "#{name}#{separator}#{total:.2}"
+    return Ok ()
+
   let mut file = try Fs.open path
   let mut part = ""
-  let mut totals: Map<String, f64> = Map.new
 
   // Whole lines, but not all of them at once.
   while true
     let text = try file.read &mut part
     break if text.is_empty
     let text = text.strip_suffix "\n" |> .unwrap_or text
-    if total > 0 then add_totals &mut totals text separator wanted[0] total
-    else print (keep_columns text separator wanted)
-
-  for (name, total) in totals
-    print "#{name}#{separator}#{total:.2}"
+    print (keep_columns text separator wanted)
 
 /// A line without a separator stays as it is.
 let keep_columns (text: &String) separator wanted =
@@ -42,14 +47,47 @@ let keep_columns (text: &String) separator wanted =
 
   kept
 
-let add_totals (totals: &mut Map<String, f64>) (text: &String) separator (names: usize) (amounts: usize) =
-  for line in text.split "\n"
-    let (mut name, mut amount) = (&"", 0.0)
-    let mut column: usize = 0
+/// The totals of the whole file, in the order in which the names come.
+let add_all (path: &String) (separator: &String) names amounts (threads: usize) : Result<Map<String, f64>, Error> =
+  // Only a file has a size, and a pipe can't be read in pieces.
+  let piece = if Fs.is_file path then PIECE else u64.MAX
+  let pieces = (try Fs.metadata path).size / piece + 1
+  let next: Atomic<u64> = Atomic.new 0
+  let done: Mutex<Map<u64, Result<Map<String, f64>, Error>>> = Mutex.new Map.new
 
-    for field in line.split separator
-      column += 1
-      if column == amounts then amount = field.trim.parse |> .unwrap_or 0.0
-      if column == names then name = field
+  par for _ in 0..threads.max 1
+    while true
+      let i = next.fetch_add 1 .Relaxed
+      break if i >= pieces
+      let totals = add_piece path (i * piece..(i + 1) * piece) separator names amounts
+      done.lock.value[i] = totals
 
-    totals[name] += amount
+  let mut all: Map<String, f64> = Map.new
+  for i in 0..pieces
+    if let Some totals = done.lock.value.remove i then
+      for (name, total) in try totals
+        all[name] += total
+
+  Ok all
+
+let add_piece path range (separator: &String) (names: usize) (amounts: usize) : Result<Map<String, f64>, Error> =
+  let mut file = try Fs.open_range path range
+  let mut part = ""
+  let mut totals: Map<String, f64> = Map.new
+
+  while true
+    let text = try file.read &mut part
+    break if text.is_empty
+
+    for line in text.strip_suffix "\n" |> .unwrap_or text |> .split "\n"
+      let (mut name, mut amount) = (&"", 0.0)
+      let mut column: usize = 0
+
+      for field in line.split separator
+        column += 1
+        if column == amounts then amount = field.trim.parse |> .unwrap_or 0.0
+        if column == names then name = field
+
+      totals[name] += amount
+
+  Ok totals
