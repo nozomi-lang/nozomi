@@ -106,7 +106,13 @@ impl Socket {
             self.ready(side).await?;
 
             match work() {
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => self.is_empty(side),
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    self.is_empty(side);
+
+                    if side == WRITE {
+                        EVENTS.with(|events| events.watch_room(self))?;
+                    }
+                }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
                 result => return result.map_err(Problem::from),
             }
@@ -395,8 +401,9 @@ impl Events {
         Ok(self.queue.get().expect("it was just made").as_raw_fd())
     }
     fn watch(&self, socket: &Rc<Socket>) -> io::Result<()> {
-        events::watch(self.queue()?, socket.file.as_raw_fd(), Rc::as_ptr(socket))
+        events::watch(self.queue()?, socket.file.as_raw_fd(), Rc::as_ptr(socket), socket.ends[WRITE].is_ready.get())
     }
+    fn watch_room(&self, socket: &Socket) -> io::Result<()> { events::watch_room(self.queue()?, socket.file.as_raw_fd(), socket) }
     fn forget(&self, socket: &Socket) {
         if let Some(queue) = self.queue.get() {
             events::forget(queue.as_raw_fd(), socket.file.as_raw_fd());
@@ -412,8 +419,10 @@ impl Events {
 
 fn checked(result: i32) -> io::Result<i32> { if result == -1 { Err(io::Error::last_os_error()) } else { Ok(result) } }
 
-/// Both ends are watched from the start, and an event comes only when
-/// something is new, so waiting needs no call to the system.
+/// Reading is watched from the start, and an event comes only when something is
+/// new, so waiting for it needs no call to the system. Writing is watched only
+/// once there is no room, and for one event: here the system tells about room
+/// again after each message that the other side reads, and wakes us for nothing.
 #[cfg(target_os = "macos")]
 mod events {
     use super::*;
@@ -422,6 +431,7 @@ mod events {
     const FOR_READ: i16 = -1;
     const FOR_WRITE: i16 = -2;
     const ADD_AND_CLEAR: u16 = 0x1 | 0x20;
+    const ONCE: u16 = 0x10;
     const AT_END: u16 = 0x8000;
 
     #[repr(C)]
@@ -436,10 +446,17 @@ mod events {
     }
 
     pub fn queue() -> io::Result<OwnedFd> { checked(unsafe { kqueue() }).map(|q| unsafe { OwnedFd::from_raw_fd(q) }) }
-    pub fn watch(queue: i32, file: i32, socket: *const Socket) -> io::Result<()> {
-        let event = |filter| Event { file: file as usize, filter, flags: ADD_AND_CLEAR, more: 0, data: 0, socket };
-        let new = [event(FOR_READ), event(FOR_WRITE)];
-        checked(unsafe { kevent(queue, new.as_ptr(), 2, std::ptr::null_mut(), 0, std::ptr::null()) }).map(|_| ())
+    pub fn watch(queue: i32, file: i32, socket: *const Socket, has_room: bool) -> io::Result<()> {
+        add(queue, file, FOR_READ, ADD_AND_CLEAR, socket)?;
+        if has_room { Ok(()) } else { watch_room(queue, file, socket) }
+    }
+    /// The event comes at once if there is room by now.
+    pub fn watch_room(queue: i32, file: i32, socket: *const Socket) -> io::Result<()> {
+        add(queue, file, FOR_WRITE, ADD_AND_CLEAR | ONCE, socket)
+    }
+    fn add(queue: i32, file: i32, filter: i16, flags: u16, socket: *const Socket) -> io::Result<()> {
+        let new = Event { file: file as usize, filter, flags, more: 0, data: 0, socket };
+        checked(unsafe { kevent(queue, &new, 1, std::ptr::null_mut(), 0, std::ptr::null()) }).map(|_| ())
     }
     /// Closing the file does it.
     pub fn forget(_queue: i32, _file: i32) {}
@@ -482,10 +499,12 @@ mod events {
     pub fn queue() -> io::Result<OwnedFd> {
         checked(unsafe { epoll_create1(0x80000) }).map(|q| unsafe { OwnedFd::from_raw_fd(q) })
     }
-    pub fn watch(queue: i32, file: i32, socket: *const Socket) -> io::Result<()> {
+    pub fn watch(queue: i32, file: i32, socket: *const Socket, _has_room: bool) -> io::Result<()> {
         let mut event = Event { what: IN | OUT | PEER_DONE | ONLY_NEW, socket: socket as u64 };
         checked(unsafe { epoll_ctl(queue, 1, file, &mut event) }).map(|_| ())
     }
+    /// It is watched from the start: an event for room comes only after there was none.
+    pub fn watch_room(_queue: i32, _file: i32, _socket: *const Socket) -> io::Result<()> { Ok(()) }
     /// Closing the file isn't enough: a program that another thread is starting may
     /// have a copy of it for a moment, and then events for it still come.
     pub fn forget(queue: i32, file: i32) {
