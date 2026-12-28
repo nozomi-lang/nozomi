@@ -1,0 +1,42 @@
+use Nozomi.SortedMap
+
+struct Index
+  words: Map<String, Set<u32>>
+
+impl Index
+  let note &mut self (word: &String) (lines: Vector<u32>) =
+    for line in lines
+      self.words[word].insert line
+
+  let forget &mut self (word: &String) : () =
+    if self.words.contains_key word then self.words.remove word
+
+let main () =
+  let mut seen = Set.new
+  for word in "a b a c".split " "
+    seen.insert word
+  seen.remove "c"
+  print "#{seen:?}"
+
+  let mut ages = Map.new
+  ages.insert "ann" 1u32
+  ages.insert "ann" 2
+  if ages.len == 1 then ages.insert "bob" 3 else ages.remove "bob"
+  match ages.get "bob" with
+    | Some n when *n > 3 -> ages.remove "ann"
+    | _ -> ages.insert "cy" 4
+  print "#{ages:?} #{ages.insert "ann" 5:?}"
+
+  let mut sorted = SortedMap.new
+  let mut left = 3u32
+  while left > 0
+    left -= 1
+    sorted.insert left "#{left}"
+  if let Some n = ages.get "cy" then sorted.remove (*n - 3)
+  print "#{sorted:?}"
+
+  let mut index = Index { words: Map.new }
+  index.note "x" [1, 2, 1]
+  index.note "y" [3]
+  let nothing = index.forget "y"
+  print "#{index.words:?} #{nothing:?}"

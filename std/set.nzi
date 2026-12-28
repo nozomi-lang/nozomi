@@ -1,5 +1,5 @@
 /// A set of values. It keeps the order they were added in. In a map of sets,
-/// `_ = m[k].insert x` makes the set of a new key first. Two sets with the same values are
+/// `m[k].insert x` makes the set of a new key first. Two sets with the same values are
 /// equal, in any order.
 ///
 /// Its methods copy no items. A Set that stays lends them; one that is given away, as in
@@ -17,9 +17,9 @@ impl Set<T>
   val is_empty : &self -> bool
   val contains : &self -> &T -> bool
   /// Adds a value. The answer is `false` if it was already there.
-  val insert : &mut self -> T -> bool
+  ignorable val insert : &mut self -> T -> bool
   /// Takes a value out. The answer is `false` if it wasn't there.
-  val remove : &mut self -> &T -> bool
+  ignorable val remove : &mut self -> &T -> bool
   /// What a loop over the set uses: `for value in set`.
   val iter : &self -> SetItems<T>
   val to_vector : &self -> Vector<&T>

@@ -67,6 +67,7 @@ fn methods(name: &str, traits: &HashMap<&str, &TraitDef>) -> Result<Vec<ValDef>,
                 bounds: vec![],
                 default: false,
                 in_package: false,
+                is_ignorable: false,
                 receiver: Some(Receiver::Ref),
                 listed_self: None,
                 params: vec![],
@@ -141,6 +142,7 @@ fn stub(v: &ValDef) -> FnDef {
         span: v.span.clone(),
         bounds: vec![],
         listed_self: None,
+        is_ignorable: false,
         docs: vec![],
     }
 }

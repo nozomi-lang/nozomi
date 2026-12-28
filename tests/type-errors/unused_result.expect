@@ -1,5 +1,4 @@
 error[unused-result]: this gives a `u32` that nothing uses
-error[unused-result]: this gives a `u32?` that nothing uses
 error[unused-result]: this gives a `String?` that nothing uses
 error[unused-result]: this gives a `usize` that nothing uses
 error[unused-result]: this gives a `String?` that nothing uses

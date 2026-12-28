@@ -1,0 +1,10 @@
+/// `ignorable val` in `log.nzi`: a call may leave the result unused.
+mod Log
+
+use Crate.Log.Log
+
+let main () =
+  let mut log = Log.new
+  log.note "one"
+  if log.len == 1 then log.note "two"
+  print "#{log.note "three"}"

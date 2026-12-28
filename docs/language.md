@@ -605,7 +605,8 @@ a borrow says so with `: &T`, and `let mut found = []` needs its type written wh
 - A `main` without a `val` line, and a script, can `try` errors of different types.
 - `.unwrap` and `.expect "why"` stop the program.
 - Ignoring a `Result`, or any other value, is an error. `_ = x` ignores it, as in
-  `_ = seen.insert word` and `_ = ages.remove name`.
+  `_ = names.pop`. Only an `ignorable val` of an interface needs no `_ =`: `insert` and
+  `remove` of a Map, a SortedMap and a Set, as in `seen.insert word`.
 
 ## Large Files
 

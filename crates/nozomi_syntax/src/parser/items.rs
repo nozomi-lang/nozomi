@@ -253,6 +253,7 @@ impl Parser<'_> {
                 bounds,
                 default,
                 in_package: false,
+                is_ignorable: false,
                 receiver,
                 listed_self,
                 params,
@@ -722,6 +723,7 @@ impl Parser<'_> {
             span: start..start,
             bounds,
             listed_self: None,
+            is_ignorable: false,
             docs: Vec::new(),
         };
         let is_main = def.name == "main";

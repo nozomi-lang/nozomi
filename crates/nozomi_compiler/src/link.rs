@@ -38,7 +38,7 @@ use crate::steps::step;
 use nozomi_syntax::lexer::{lex, TokenKind};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 const TEST: &str = "#[test]";
 
@@ -107,6 +107,20 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("Io", include_str!("../../../std/types/io.nzi")),
     ("Ptr", include_str!("../../../std/types/ptr.nzi")),
 ];
+
+/// Does its line in `BUILT_IN` say `ignorable val`?
+pub fn is_ignorable(of: &str, name: &str) -> bool {
+    static NAMES: LazyLock<HashSet<(&str, &str)>> = LazyLock::new(|| {
+        let names = |(of, interface): &(&'static str, &'static str)| {
+            let of = *of;
+            let lines = interface.lines().filter_map(|line| line.trim_start().strip_prefix("ignorable val "));
+            lines.filter_map(move |line| Some((of, line.split_once(' ')?.0))).collect::<Vec<_>>()
+        };
+        BUILT_IN.iter().flat_map(names).collect()
+    });
+
+    NAMES.contains(&(of, name))
+}
 
 /// A part of the library, for those who show all of it.
 pub struct LibraryModule {
@@ -353,6 +367,7 @@ fn function(name: &str, body: Expr) -> FnDef {
         body,
         bounds: vec![],
         listed_self: None,
+        is_ignorable: false,
         docs: vec![],
     }
 }
@@ -1173,11 +1188,14 @@ impl Linker {
         }
     }
 
-    /// Give `def` the types of its `val` line, and compare what both write.
-    /// `of` is what `Self` stands for.
     /// A trait can't say `&mut self { log }`.
     fn no_fields_of_self(&mut self, items: &[Stmt]) {
         for item in items {
+            if let Stmt::Val(ValDef { is_ignorable: true, span, .. }) = item {
+                let help = "write it before the `val` of the function itself, in an interface".to_string();
+                self.error("unsupported", span, "a trait has no `ignorable` lines".into(), Some(help));
+            }
+
             let Stmt::Val(ValDef { listed_self: Some(own), .. }) = item else { continue };
 
             if own.fields.is_some() {
@@ -1188,6 +1206,8 @@ impl Linker {
         }
     }
 
+    /// Give `def` the types of its `val` line, and compare what both write.
+    /// `of` is what `Self` stands for.
     fn apply_val(&mut self, file: &str, v: ValDef, def: &mut FnDef, of: &str) {
         let is_hole =
             |t: &Type| crate::print::ty(t).split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == "_");
@@ -1232,6 +1252,16 @@ impl Linker {
             return;
         }
 
+        let is_result = |t: &Type| matches!(t, Type::Path { segments, .. } if segments == &["Result"]);
+
+        if v.is_ignorable && (is_async || is_result(&ret)) {
+            let (what, help) = match is_async {
+                true => ("future", "without `await`, the function doesn't run"),
+                false => ("`Result`", "it says what went wrong, which a call should always look at"),
+            };
+            self.error("unsupported", &v.span, format!("a {what} is never `ignorable`"), Some(help.into()));
+        }
+
         for (p, d) in params.into_iter().zip(&mut def.params) {
             d.ty = Some(p.ty);
 
@@ -1242,6 +1272,7 @@ impl Linker {
 
         def.ret = Some(ret);
         def.listed_self = v.listed_self;
+        def.is_ignorable = v.is_ignorable;
 
         for b in v.bounds {
             if !def.generics.contains(&b.param) {

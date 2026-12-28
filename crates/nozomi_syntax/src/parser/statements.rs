@@ -311,15 +311,19 @@ impl Parser<'_> {
                 Ok(stmt)
             }
             K::Kw(Keyword::Val) => Ok(self.node(NodeKind::ValLine, |p| p.val_or_skip(start, false))),
-            K::Ident if matches!(self.text(), "package" | "default") && self.peek_at(1).kind == K::Kw(Keyword::Val) => {
-                let default = self.text() == "default";
+            K::Ident
+                if matches!(self.text(), "package" | "default" | "ignorable")
+                    && self.peek_at(1).kind == K::Kw(Keyword::Val) =>
+            {
+                let word = self.text().to_string();
                 let mut line = self.node(NodeKind::ValLine, |p| {
                     p.bump();
-                    p.val_or_skip(start, default)
+                    p.val_or_skip(start, word == "default")
                 });
 
                 if let Stmt::Val(v) = &mut line {
-                    v.in_package = !default;
+                    v.in_package = word == "package";
+                    v.is_ignorable = word == "ignorable";
                 }
 
                 Ok(line)

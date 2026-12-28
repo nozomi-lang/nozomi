@@ -307,6 +307,10 @@ impl<'a> Checker<'a> {
         let key = builtin_key(tn);
 
         if let Some(sig) = builtin_method(key, name).or_else(|| self.core_method(key, name, span)) {
+            if crate::link::is_ignorable(key, name) {
+                self.ignorable.insert(span.clone());
+            }
+
             if key.ends_with("Ptr") && !matches!(name, "is_null" | "as_const") {
                 self.need_unsafe(span, &format!("`{name}` on a raw pointer"));
             }

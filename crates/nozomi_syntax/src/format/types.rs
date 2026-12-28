@@ -413,8 +413,8 @@ pub(super) fn where_clause_removal(source: &str) -> String {
         }
 
         // Walk back from `where` to the declaration's name: parameter
-        // tokens are skipped; a declaration keyword or a `package`/`default`
-        // modifier stops the walk.
+        // tokens are skipped; a declaration keyword or a word before `val`
+        // stops the walk.
         let mut depth = 0u32;
         let mut stop: Option<usize> = None;
         let mut i = index;
@@ -429,7 +429,7 @@ pub(super) fn where_clause_removal(source: &str) -> String {
                     stop = Some(i);
                     break;
                 }
-                TokenKind::Ident if t.text(source) == "package" || t.text(source) == "default" => {
+                TokenKind::Ident if matches!(t.text(source), "package" | "default" | "ignorable") => {
                     stop = Some(i);
                     break;
                 }
@@ -457,7 +457,7 @@ pub(super) fn where_clause_removal(source: &str) -> String {
         let mut j = stop + 1;
 
         if start.kind == TokenKind::Ident {
-            // `package`/`default`: a `val` keyword follows.
+            // `package`: a `val` keyword follows.
             if !matches!(tokens.get(j).map(|t| &t.kind), Some(TokenKind::Keyword(Keyword::Val))) {
                 continue;
             }

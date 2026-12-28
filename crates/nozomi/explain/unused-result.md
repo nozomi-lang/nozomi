@@ -16,3 +16,6 @@ let main () =
   _ = names.pop
   print "#{names.len}"
 ```
+
+A function whose line in an interface says `ignorable val` needs no `_ =`, such as
+`insert` and `remove` of a `Map`, a `SortedMap` and a `Set`.

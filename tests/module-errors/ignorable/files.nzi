@@ -1,0 +1,7 @@
+trait Store
+  ignorable val put : &self -> u32 -> bool
+  default val size : &self -> u32
+
+ignorable val save : u32 -> Result<u32, String>
+ignorable val load : u32 -> async u32
+val count : u32 -> u32

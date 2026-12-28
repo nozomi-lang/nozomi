@@ -1491,6 +1491,23 @@ pub(super) fn last_expr_span(e: &Expr) -> Span {
     e.span.clone()
 }
 
+/// What a call names, for each way in which `e` can end, or the end itself if it is no call.
+pub(super) fn last_calls(e: &Expr, out: &mut Vec<Span>) {
+    match &e.kind {
+        ExprKind::Call(f, _) => out.push(f.span.clone()),
+        ExprKind::If { then, else_: Some(other), .. } | ExprKind::IfLet { then, else_: Some(other), .. } => {
+            last_calls(then, out);
+            last_calls(other, out);
+        }
+        ExprKind::Match { arms, .. } => arms.iter().for_each(|a| last_calls(&a.body, out)),
+        ExprKind::Block(stmts) => match stmts.last() {
+            Some(Stmt::Expr(last)) => last_calls(last, out),
+            _ => out.push(e.span.clone()),
+        },
+        _ => out.push(e.span.clone()),
+    }
+}
+
 pub(super) fn is_int(t: &Ty) -> bool {
     matches!(t, Ty::Con(n, _) if INTS.contains(&n.as_str()))
 }

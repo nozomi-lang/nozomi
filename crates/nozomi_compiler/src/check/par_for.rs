@@ -186,6 +186,10 @@ impl<'a> Checker<'a> {
     pub(super) fn node_scheme_ty(&mut self, n: NodeId, span: &Span) -> Ty {
         let s = self.node_ty[&n].clone();
 
+        if self.node_def(n).is_ignorable {
+            self.ignorable.insert(span.clone());
+        }
+
         if self.checked.contains(&n) {
             return self.instantiate(&s, span);
         }

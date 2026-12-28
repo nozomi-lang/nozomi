@@ -1,0 +1,11 @@
+struct Log
+  lines: Vector<String>
+
+impl Log
+  let new () = Self { lines: [] }
+
+  let note &mut self (line: String) =
+    self.lines.push line
+    self.lines.len
+
+  let len &self = self.lines.len

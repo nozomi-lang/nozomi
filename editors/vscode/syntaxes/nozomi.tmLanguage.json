@@ -251,7 +251,7 @@
         },
         {
           "name": "storage.modifier.nozomi",
-          "match": "\\b(?:package|default)(?=\\s+val\\b)"
+          "match": "\\b(?:package|default|ignorable)(?=\\s+val\\b)"
         },
         {
           "name": "storage.modifier.nozomi",

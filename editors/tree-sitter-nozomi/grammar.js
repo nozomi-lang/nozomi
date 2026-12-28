@@ -175,7 +175,7 @@ module.exports = grammar({
 
     val_declaration: ($) =>
       seq(
-        optional(choice('package', 'default', 'unsafe')),
+        optional(choice('package', 'default', 'ignorable', 'unsafe')),
         'val',
         field('name', $._member_name),
         optional($.type_parameters),
@@ -429,7 +429,7 @@ module.exports = grammar({
       choice(
         $._literal,
         $.identifier,
-        alias(choice('select', 'mod', 'package', 'default'), $.identifier),
+        alias(choice('select', 'mod', 'package', 'default', 'ignorable'), $.identifier),
         $.type_identifier,
         $.self,
         $.wildcard,

@@ -1464,12 +1464,11 @@ impl<'a> Interp<'a> {
             ExprKind::If { cond, then, else_ } => {
                 let c = self.eval(cond, env)?;
 
-                if self.truthy(&c, &cond.span)? {
-                    self.eval(then, env)
-                } else if let Some(e) = else_ {
-                    self.eval(e, env)
-                } else {
-                    Ok(Value::Unit)
+                match (self.truthy(&c, &cond.span)?, else_) {
+                    (true, Some(_)) => self.eval(then, env),
+                    (false, Some(e)) => self.eval(e, env),
+                    (true, None) => self.eval(then, env).map(|_| Value::Unit),
+                    (false, None) => Ok(Value::Unit),
                 }
             }
             ExprKind::IfLet { pat, value, then, else_ } => {
@@ -1479,7 +1478,8 @@ impl<'a> Interp<'a> {
                 if let Some((name, slot)) = alias(pat, at) {
                     let scope = Scope::new(Some(env.clone()));
                     scope.define(name, slot);
-                    self.eval(then, &scope)
+                    let given = self.eval(then, &scope)?;
+                    Ok(if else_.is_some() { given } else { Value::Unit })
                 } else if self.match_pat(pat, &v, None, is_mut_ref(value), &mut binds)? {
                     let scope = Scope::new(Some(env.clone()));
 
@@ -1487,7 +1487,8 @@ impl<'a> Interp<'a> {
                         scope.define(&n, s);
                     }
 
-                    self.eval(then, &scope)
+                    let given = self.eval(then, &scope)?;
+                    Ok(if else_.is_some() { given } else { Value::Unit })
                 } else if let Some(e) = else_ {
                     self.eval(e, env)
                 } else {

@@ -1,0 +1,7 @@
+struct Log
+
+impl Log
+  val new : () -> Self
+  /// Adds a line, and gives how many there are.
+  ignorable val note : &mut self -> String -> usize
+  val len : &self -> usize

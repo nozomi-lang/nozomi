@@ -1,0 +1,6 @@
+trait Store
+  let size &self = 0u32
+
+let save (n: u32) : Result<u32, String> = if n > 3 then Err "too much" else Ok n
+let async load (n: u32) = n
+let count (n: u32) = n

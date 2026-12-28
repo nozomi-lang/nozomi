@@ -21,8 +21,8 @@ impl SortedMap<K, V>
   val get_mut : &mut self -> &K -> &mut V?
   val contains_key : &self -> &K -> bool
   /// Puts a value under a key, and gives the one that was there.
-  val insert : &mut self -> K -> V -> V?
-  val remove : &mut self -> &K -> V?
+  ignorable val insert : &mut self -> K -> V -> V?
+  ignorable val remove : &mut self -> &K -> V?
 
   /// The entry with the smallest key.
   val first : &self -> (&K, &V)?

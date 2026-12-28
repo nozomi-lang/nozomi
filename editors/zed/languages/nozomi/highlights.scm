@@ -218,6 +218,7 @@
   "dyn"
   "package"
   "default"
+  "ignorable"
   "extern"
 ] @keyword.modifier
 

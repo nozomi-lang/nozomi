@@ -26,9 +26,9 @@ impl Map<K, V>
   /// Is the key there?
   val contains_key : &self -> &K -> bool
   /// Puts a value in, and gives the one that the key had before.
-  val insert : &mut self -> K -> V -> V?
+  ignorable val insert : &mut self -> K -> V -> V?
   /// Takes a key out, and gives its value.
-  val remove : &mut self -> &K -> V?
+  ignorable val remove : &mut self -> &K -> V?
   /// Removes all entries.
   val clear : &mut self -> ()
   /// Removes the entries that don't pass the test.

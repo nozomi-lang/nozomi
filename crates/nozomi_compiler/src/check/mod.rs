@@ -471,7 +471,9 @@ pub struct Checker<'a> {
     /// to take away to leave the message out.
     message_of_assert: Option<(Span, Span)>,
     /// The values that nothing takes: a statement, or the end of a loop's body.
-    ignored: Vec<(Span, Ty)>,
+    ignored: Vec<(Span, Ty, Vec<Span>)>,
+    /// Where an `ignorable val` is named.
+    ignorable: HashSet<Span>,
     /// The items of `for _ in 0..10`.
     never_seen: Vec<Ty>,
     /// What the call around the next closure passes it.
@@ -790,6 +792,7 @@ impl<'a> Checker<'a> {
             untyped: Vec::new(),
             message_of_assert: None,
             ignored: Vec::new(),
+            ignorable: HashSet::new(),
             never_seen: Vec::new(),
             closure_params: Vec::new(),
             conversions: Vec::new(),
@@ -1038,7 +1041,7 @@ impl<'a> Checker<'a> {
         }
 
         // Literals that don't fit their type.
-        for (span, t) in std::mem::take(&mut self.ignored) {
+        for (span, t, calls) in std::mem::take(&mut self.ignored) {
             let t = self.resolve(&t);
 
             if t == unit() || matches!(t, Ty::Var(_) | Ty::Error) {
@@ -1055,6 +1058,10 @@ impl<'a> Checker<'a> {
 
             if self.is_future(&t) {
                 self.unused_future(&span, "run it here with `await`, or next to other tasks with `tasks.spawn`");
+                continue;
+            }
+
+            if calls.iter().all(|call| self.ignorable.contains(call)) {
                 continue;
             }
 

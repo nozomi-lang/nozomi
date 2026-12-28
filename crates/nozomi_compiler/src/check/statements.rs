@@ -220,7 +220,9 @@ impl<'a> Checker<'a> {
     }
 
     pub(super) fn ignore(&mut self, e: &Expr, t: Ty) {
-        self.ignored.push((last_expr_span(e), t));
+        let mut calls = Vec::new();
+        last_calls(e, &mut calls);
+        self.ignored.push((last_expr_span(e), t, calls));
     }
 
     pub(super) fn guard(&mut self, g: &'a Option<Expr>) {

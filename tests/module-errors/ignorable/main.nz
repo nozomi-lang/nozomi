@@ -1,0 +1,4 @@
+mod Files
+
+let main () =
+  Files.count 1

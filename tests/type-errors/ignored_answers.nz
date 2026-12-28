@@ -1,0 +1,16 @@
+let save (n: u32) : Result<u32, String> = if n > 3 then Err "too much" else Ok n
+
+let main () =
+  let mut seen = Set.new
+  seen.insert 1u32
+  seen.contains &1
+  seen.insert
+  let mut numbers = [1u32, 2]
+  numbers.remove 0
+  numbers.pop
+  let mut ages = Map.new
+  if seen.is_empty then ages.insert "a" 1u32 else ages.get "a"
+  save 3
+  let count = match seen.len with
+    | 0 -> seen.insert 2
+    | _ -> ()
