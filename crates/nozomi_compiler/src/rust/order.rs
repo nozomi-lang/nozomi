@@ -95,12 +95,13 @@ impl Printer<'_> {
         format!(" {{ {} }}", parts.join(", "))
     }
     /// The same where the type is declared.
-    pub(super) fn declared(&self, t: &Ty, variant: &str, types: &[String]) -> String {
+    pub(super) fn declared(&self, t: &Ty, variant: &str, types: &[String], open: &str) -> String {
         if types.is_empty() || !self.is_reversed(t, variant) {
-            return self.payload(t, variant, types);
+            let types: Vec<String> = types.iter().map(|t| format!("{open}{t}")).collect();
+            return self.payload(t, variant, &types);
         }
 
-        let parts: Vec<String> = types.iter().enumerate().rev().map(|(i, t)| format!("p{i}: {t}")).collect();
+        let parts: Vec<String> = types.iter().enumerate().rev().map(|(i, t)| format!("{open}p{i}: {t}")).collect();
         format!(" {{ {} }}", parts.join(", "))
     }
 

@@ -6,10 +6,11 @@
 //! which functions are in a module, and its number, depend only on the functions near them,
 //! and the runtime has a file of its own.
 
+use super::apart::named;
 use super::{Output, Printer};
 use crate::ast::Span;
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// A program with so many functions is one module, because that builds fast enough.
@@ -18,20 +19,20 @@ const FEW_FUNCTIONS: usize = 250;
 /// about as long as each other.
 const MOST_PARTS: usize = 64;
 /// In bytes, as the others.
-const LEAST_PART: usize = 32_000;
-/// A `u32` has room for the lines of so many parts. See `LINES_OF_FILE`.
+pub(super) const LEAST_PART: usize = 32_000;
+/// In a debug build there are more: see `rust/apart.rs`. A `u32` has room for the lines of 1023.
 const MOST_NUMBERS: usize = 255;
 /// `rustc` can put a smaller function than this into those that call it, also in other modules.
 const SMALL: usize = 1_500;
 
 /// Line 5 of the first part is this and 5 in the table of calls. See `runtime/calls.rs`.
-const LINES_OF_FILE: usize = 1 << 24;
+const LINES_OF_FILE: usize = 1 << 22;
 
 /// The number of a module and what is in it, or `None` for the runtime.
 pub(super) type Part = (Option<usize>, Span);
 
 /// The same for a name every time.
-fn number_of(name: &str) -> u64 {
+pub(super) fn number_of(name: &str) -> u64 {
     let mut hasher = DefaultHasher::new();
     name.hash(&mut hasher);
     hasher.finish()
@@ -86,11 +87,21 @@ impl Printer<'_> {
             }
         }
 
+        self.move_places(functions, &now_at);
+    }
+    /// The functions are somewhere else now.
+    pub(super) fn move_places(&mut self, functions: &[Span], now_at: &[usize]) {
         let moved = |at: usize| match functions.partition_point(|f| f.start <= at).checked_sub(1) {
             Some(i) => now_at[i] + at - functions[i].start,
             None => at,
         };
-        let spans = self.map.iter_mut().chain(&mut self.lent).chain(&mut self.rust_calls).map(|s| &mut s.0);
+        let spans = self
+            .map
+            .iter_mut()
+            .chain(&mut self.statements)
+            .chain(&mut self.lent)
+            .chain(&mut self.rust_calls)
+            .map(|s| &mut s.0);
         spans.for_each(|s| *s = moved(s.start)..moved(s.start) + s.len());
         self.calls.iter_mut().for_each(|call| call.0 = moved(call.0));
     }
@@ -103,13 +114,10 @@ impl Printer<'_> {
     }
     /// The functions of each module, and the one that it gets its number from. If only one function calls another, they stay together:
     /// `rustc` can then make one of them, as it does in a small program.
-    fn groups(&self, text: &str, functions: &[Span], size: usize) -> Vec<(usize, Vec<usize>)> {
+    pub(super) fn groups(&self, text: &str, functions: &[Span], size: usize) -> Vec<(usize, Vec<usize>)> {
         let all = &self.program.fns;
-        let numbers: HashMap<&str, usize> = all.iter().enumerate().map(|(i, f)| (f.name.as_str(), i)).collect();
-        let named = |text: &str| -> Vec<usize> {
-            let words = text.split(|c: char| !c.is_alphanumeric() && c != '_');
-            words.filter_map(|word| numbers.get(word).copied()).collect()
-        };
+        let numbers = self.numbers_of_functions();
+        let named = |text: &str| -> Vec<usize> { named(&numbers, text).collect() };
         let start = functions[0].start;
         let mut callers: Vec<HashSet<Option<usize>>> = vec![HashSet::new(); functions.len()];
         // The code before the functions stays out of the modules, and so does what starts them.
@@ -184,6 +192,9 @@ impl Printer<'_> {
             let line = starts.partition_point(|s| *s <= at);
             (line, at - starts[line - 1] + 1)
         };
+        // Each file of a debug build in pieces, its first line, and the number of that line.
+        let files = self.files.iter().map(|(name, start)| (*start, line_at(*start).0, first_line(name)));
+        let files: Vec<_> = files.collect();
         // Each part, its first line, and how many lines `main.rs` has less after it.
         let mut left_out = 0;
         let parts = self.parts.iter().map(|(number, part)| {
@@ -195,6 +206,11 @@ impl Printer<'_> {
 
         move |at| {
             let (line, column) = line_at(at);
+
+            if let Some((_, first, number)) = files.partition_point(|f| f.0 <= at).checked_sub(1).map(|i| files[i]) {
+                return (number + line - first, column);
+            }
+
             let n = parts.partition_point(|(part, ..)| part.start <= at);
 
             match n.checked_sub(1).map(|last| &parts[last]) {
@@ -206,8 +222,14 @@ impl Printer<'_> {
     }
 }
 
-fn file_name(number: Option<usize>) -> String {
+pub(super) fn file_name(number: Option<usize>) -> String {
     number.map_or("nz.rs".into(), |n| format!("part_{n}.rs"))
+}
+
+/// The number of the first line of a file, in the table of calls.
+fn first_line(file: &str) -> usize {
+    let number = file.strip_prefix("part_").and_then(|n| n.strip_suffix(".rs")?.parse::<usize>().ok());
+    number.map_or(0, |n| (n + 1) * LINES_OF_FILE) + 1
 }
 
 impl Output {
@@ -260,13 +282,14 @@ mod tests {
         let body = |from: &str, to: &str| source.find(from).unwrap() - 1..source.find(to).unwrap() + 2;
         let out = Output {
             source: source.into(),
-            files: vec![("main.rs", 0)],
+            files: vec![("main.rs".into(), 0)],
             parts: vec![(Some(7), body("b\n", "b\n")), (None, body("d\n", "e\n"))],
             map: vec![],
             statements: vec![],
             uses_crates: false,
             lent: vec![],
             attributes: vec![],
+            needs: Default::default(),
         };
         let files = out.files();
         let texts: Vec<(&str, &str)> = files.iter().map(|(name, text)| (name.as_str(), &**text)).collect();

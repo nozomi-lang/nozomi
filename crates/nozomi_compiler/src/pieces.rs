@@ -1,0 +1,498 @@
+//! Compiles the pieces of a debug build (see `rust/apart.rs`), and keeps what `rustc` made of
+//! each, so that the next build only compiles those that changed.
+//!
+//! The name of a kept file has a hash of all that went into it. A list next to the files says
+//! how long each has to be, so one that isn't in it, or was cut off, is made again.
+
+use crate::release::Options;
+use crate::rust::{Output, CORE, FILES_OF_CORE, FILES_OF_TYPES, TYPES};
+use crate::rust_crates::Libraries;
+use crate::toolchain::Rust;
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{mpsc, Mutex};
+
+/// So many builds keep their files. On a Mac the line numbers of a program are in them, and
+/// someone may have a copy of an older program.
+const MOST_BUILDS: usize = 10;
+/// But they are at most so many times as large as the newest build.
+const MOST_TIMES: u64 = 3;
+
+/// A crate that other pieces use. Its interface is in a folder of its own.
+struct Shared<'a> {
+    name: &'static str,
+    /// The last one is its root.
+    files: &'a [(String, String)],
+    folder: String,
+    needs: Option<&'a Shared<'a>>,
+}
+
+impl Shared<'_> {
+    fn object(&self) -> String {
+        format!("{}.o", self.folder)
+    }
+
+    fn interface(&self) -> String {
+        format!("{}/lib{}.rmeta", self.folder, self.name)
+    }
+}
+
+/// Why a program wasn't built.
+pub enum Failed {
+    /// What `rustc` says about the pieces.
+    Rustc(String),
+    /// Something with the kept files or the linker. A build without them may work.
+    Kept,
+}
+
+impl From<std::io::Error> for Failed {
+    fn from(_: std::io::Error) -> Failed {
+        Failed::Kept
+    }
+}
+
+pub struct Pieces<'a> {
+    pub rust: &'a Output,
+    pub toolchain: &'a Rust,
+    pub libraries: &'a Libraries,
+    pub options: &'a Options,
+    /// Where the Rust code goes, and where what `rustc` makes of it.
+    pub code: PathBuf,
+    pub compiled: PathBuf,
+}
+
+impl Pieces<'_> {
+    /// Makes the program `out`.
+    pub fn build(&self, out: &Path) -> Result<(), Failed> {
+        [&self.code, &self.compiled].into_iter().try_for_each(fs::create_dir_all)?;
+        let texts = self.texts();
+        let mut kept = Kept::read(&self.compiled);
+        let made = self.compile_and_keep(&mut kept, &texts)?;
+
+        if self.link(&made, out).is_ok() {
+            return Ok(());
+        }
+
+        // `rustc` doesn't make generic code again that it made with the types. A piece from
+        // before may still name some that isn't there any more.
+        kept.builds.clear();
+        let made = self.compile_and_keep(&mut kept, &texts)?;
+        self.link(&made, out)
+    }
+
+    fn compile_and_keep(&self, kept: &mut Kept, texts: &[(String, String)]) -> Result<Vec<Made>, Failed> {
+        let (mut made, errors) = self.compile(kept, texts);
+
+        if !errors.is_empty() {
+            return Err(Failed::Rustc(errors));
+        }
+
+        // The threads finish in another order each time.
+        made.sort_by(|a, b| a.file.cmp(&b.file));
+        kept.add(made.clone());
+        kept.save()?;
+        self.remove_old_code(texts);
+        Ok(made)
+    }
+
+    /// The files of the runtime, those of the types, and then one for each other piece. The
+    /// largest of these come first, so that nobody waits for one of them at the end.
+    fn texts(&self) -> Vec<(String, String)> {
+        let mut texts: Vec<_> = self.rust.files().into_iter().map(|(name, text)| (name, text.into_owned())).collect();
+        let shared = || FILES_OF_CORE.into_iter().chain(FILES_OF_TYPES);
+        texts.sort_by_key(|(name, text)| {
+            (shared().position(|file| file == name).unwrap_or(usize::MAX), std::cmp::Reverse(text.len()))
+        });
+        texts
+    }
+
+    /// Writes the code that `rustc` compiles now.
+    fn write(&self, files: &[(String, String)]) -> Result<(), String> {
+        let mut all = files.iter().map(|(name, text)| fs::write(self.code.join(name), text));
+        all.try_for_each(|written| written.map_err(|e| e.to_string()))
+    }
+
+    /// What isn't in the program any more.
+    fn remove_old_code(&self, files: &[(String, String)]) {
+        let is_old = |f: &PathBuf| !files.iter().any(|(name, _)| f.file_name().is_some_and(|n| n == name.as_str()));
+        crate::disk::files_in(&self.code).into_iter().filter(is_old).for_each(|f| _ = fs::remove_file(f));
+    }
+
+    /// Everything that is needed, whether it was there or not, and what `rustc` says if a piece
+    /// has a mistake.
+    fn compile(&self, kept: &Kept, files: &[(String, String)]) -> (Vec<Made>, String) {
+        let (core, others) = files.split_at(FILES_OF_CORE.len());
+        let (types, parts) = others.split_at(FILES_OF_TYPES.len());
+        let common = self.hash_of_all();
+        let core = Shared { files: core, folder: named(CORE, &(common, core)), name: CORE, needs: None };
+        let types = Shared {
+            files: types,
+            folder: named(TYPES, &(common, &core.folder, types)),
+            name: TYPES,
+            needs: Some(&core),
+        };
+        let (made, errors) = (Mutex::new(Vec::new()), Mutex::new(String::new()));
+        let next = AtomicUsize::new(0);
+
+        let one_part = || {
+            while let Some((file, text)) = parts.get(next.fetch_add(1, Ordering::Relaxed)) {
+                let piece = file.trim_end_matches(".rs");
+                let object = named(piece, &(common, self.rust.needs.get(file), text)) + ".o";
+
+                if let Some(old) = kept.find(&object) {
+                    made.lock().unwrap().push(old);
+                    continue;
+                }
+
+                if let Err(e) = self.write(&[(file.clone(), text.clone())]) {
+                    errors.lock().unwrap().push_str(&e);
+                    continue;
+                }
+
+                let mut rustc = self.rustc(piece, &self.code.join(file));
+                rustc.arg(self.emit(&[("obj", &object)], piece));
+                self.with_shared(&mut rustc, &types);
+
+                match rustc.output() {
+                    Ok(done) if done.status.success() => made.lock().unwrap().push(self.made(&object, piece)),
+                    Ok(done) => errors.lock().unwrap().push_str(&String::from_utf8_lossy(&done.stderr)),
+                    Err(e) => errors.lock().unwrap().push_str(&e.to_string()),
+                }
+            }
+        };
+
+        let shared = |of: &Shared, ready: mpsc::Sender<()>| match self.compile_shared(kept, of, ready) {
+            Ok(files) => made.lock().unwrap().extend(files),
+            Err(text) => errors.lock().unwrap().push_str(&text),
+        };
+
+        std::thread::scope(|threads| {
+            // Nothing comes if one of them has a mistake.
+            for of in [&core, &types] {
+                let (ready, is_ready) = mpsc::channel();
+                threads.spawn(move || shared(of, ready));
+
+                if is_ready.recv().is_err() {
+                    return;
+                }
+            }
+
+            let workers = std::thread::available_parallelism().map_or(4, |n| n.get());
+            (0..workers.min(parts.len())).for_each(|_| _ = threads.spawn(one_part));
+        });
+
+        (made.into_inner().unwrap(), errors.into_inner().unwrap())
+    }
+
+    /// Compiles a crate that others use, and says when they can start: they need only its
+    /// interface, which is there long before the machine code.
+    fn compile_shared(&self, kept: &Kept, of: &Shared, ready: mpsc::Sender<()>) -> Result<[Made; 2], String> {
+        let (object, interface) = (of.object(), of.interface());
+
+        if let (Some(object), Some(interface)) = (kept.find(&object), kept.find(&interface)) {
+            _ = ready.send(());
+            return Ok([object, interface]);
+        }
+
+        self.write(of.files)?;
+        fs::create_dir_all(self.compiled.join(&of.folder)).map_err(|e| e.to_string())?;
+        let root = self.code.join(&of.files[of.files.len() - 1].0);
+        let mut rustc = self.rustc(of.name, &root);
+        rustc.arg(self.emit(&[("metadata", &interface), ("obj", &object)], of.name)).arg("--json=artifacts");
+
+        if let Some(needs) = of.needs {
+            self.with_shared(&mut rustc, needs);
+        }
+
+        let failed = listen(&mut rustc, |line| {
+            if line.contains(".rmeta\"") && line.contains("\"artifact\"") {
+                _ = ready.send(());
+            }
+        });
+
+        match failed {
+            None => Ok([object, interface].map(|file| self.made(&file, of.name))),
+            Some(text) => Err(text),
+        }
+    }
+
+    fn with_shared(&self, rustc: &mut Command, of: &Shared) {
+        rustc.arg(format!("--extern={}={}", of.name, self.compiled.join(of.interface()).display()));
+
+        // `rustc` looks for what a crate needs in folders, and there must be only one there.
+        if let Some(needs) = of.needs {
+            rustc.arg(format!("-Ldependency={}", self.compiled.join(&needs.folder).display()));
+        }
+    }
+
+    /// What a piece depends on besides its text.
+    fn hash_of_all(&self) -> u64 {
+        let env = std::env::vars_os().filter(|(name, _)| {
+            let name = name.to_string_lossy();
+            name.starts_with("RUST") || name.ends_with("_DEPLOYMENT_TARGET")
+        });
+        let mut env: Vec<_> = env.collect();
+        env.sort();
+        let crates = self.libraries.crates.iter().map(|(name, file)| {
+            // Cargo writes a crate again when anything in it changed.
+            (name, file, file.metadata().and_then(|m| m.modified()).ok())
+        });
+        let crates: Vec<_> = crates.collect();
+        let libraries = (crates, &self.libraries.folders, &self.libraries.native, &self.libraries.package);
+        // The flags are in here too.
+        let command = format!("{:?}", self.rustc("", Path::new("")));
+        hash(&(&self.toolchain.version, command, env, libraries))
+    }
+
+    fn rustc(&self, name: &str, root: &Path) -> Command {
+        let mut rustc = self.toolchain.rustc();
+        rustc.args(["--edition=2024", "--error-format=json", "--crate-type=lib", "--crate-name", name]);
+        rustc.args(["-Cpanic=abort", "-Ccodegen-units=1", "-Cembed-bitcode=no"]).args(&self.options.flags);
+        // As in `compile`.
+        rustc.args(["-Cdebuginfo=line-tables-only", "-Cforce-unwind-tables=yes"]);
+        rustc.arg("-Cllvm-args=-generate-arange-section=false");
+        // Without it, `rustc` works in the current folder, where another build may run too.
+        rustc.arg("--out-dir").arg(&self.compiled);
+        self.with_libraries(&mut rustc);
+        rustc.arg(root);
+        rustc
+    }
+
+    fn with_libraries(&self, rustc: &mut Command) {
+        for (name, file) in &self.libraries.crates {
+            rustc.arg(format!("--extern={name}={}", file.display()));
+        }
+
+        rustc.args(self.libraries.folders.iter().map(|f| format!("-Ldependency={}", f.display())));
+        rustc.envs(self.libraries.package.iter().cloned());
+    }
+
+    fn emit(&self, files: &[(&str, &str)], piece: &str) -> String {
+        let mut all: Vec<String> =
+            files.iter().map(|(kind, file)| format!("{kind}={}", self.compiled.join(file).display())).collect();
+
+        if !self.libraries.crates.is_empty() {
+            all.push(format!("dep-info={}", self.reads(piece).display()));
+        }
+
+        format!("--emit={}", all.join(","))
+    }
+
+    /// The file that says what a piece was made from.
+    fn reads(&self, piece: &str) -> PathBuf {
+        self.compiled.join(format!("{piece}.d"))
+    }
+
+    fn made(&self, file: &str, piece: &str) -> Made {
+        let bytes = fs::metadata(self.compiled.join(file)).map_or(0, |m| m.len());
+        let can_stay = self.libraries.crates.is_empty() || self.reads_only_code(piece);
+        Made { file: file.to_string(), bytes, can_stay }
+    }
+
+    /// A macro of a Rust crate can read other files, which may change.
+    fn reads_only_code(&self, piece: &str) -> bool {
+        let Ok(text) = fs::read_to_string(self.reads(piece)) else { return false };
+        let is_known = |variable: &str| self.libraries.package.iter().any(|(name, _)| name == variable);
+
+        text.lines().all(|line| match line.strip_prefix("# env-dep:") {
+            Some(variable) => is_known(variable.split('=').next().unwrap_or_default()),
+            None => {
+                let file = line.strip_suffix(':').map(|file| file.replace("\\ ", " "));
+                file.is_none_or(|file| Path::new(&file).starts_with(&self.code))
+            }
+        })
+    }
+
+    /// `rustc` knows how to call the linker, with Rust's library and what the crates need.
+    fn link(&self, made: &[Made], out: &Path) -> Result<(), Failed> {
+        let crates = self.libraries.crates.iter().map(|(name, _)| format!("extern crate r#{name} as _;\n"));
+        let start = "unsafe extern \"Rust\" {\n    #[link_name = \"nozomi.main\"]\n    safe fn start();\n}\n";
+        let root = self.code.join("program.rs");
+        fs::write(&root, format!("{}{start}\nfn main() {{\n    start()\n}}\n", crates.collect::<String>()))?;
+
+        let mut rustc = self.toolchain.rustc();
+        rustc.args(["--edition=2024", "--crate-name", crate::build::CRATE, "-Cpanic=abort"]).args(&self.options.flags);
+        rustc.args(["-Cdebuginfo=line-tables-only", "-Cforce-unwind-tables=yes"]);
+
+        if cfg!(target_os = "macos") {
+            rustc.arg("-Csplit-debuginfo=unpacked");
+        }
+
+        // As libraries they come before Rust's own, which some linkers need.
+        rustc.arg(format!("-Lnative={}", self.compiled.display()));
+        let objects = made.iter().filter(|m| m.file.ends_with(".o"));
+        rustc.args(objects.map(|m| format!("-lstatic:+verbatim={}", m.file)));
+        self.with_libraries(&mut rustc);
+        rustc.args(&self.libraries.native).arg("-o").arg(out).arg(root);
+
+        match rustc.output()?.status.success() {
+            true => Ok(()),
+            false => Err(Failed::Kept),
+        }
+    }
+}
+
+/// Runs `rustc` and shows each line that it writes. Gives all of them if it fails.
+fn listen(rustc: &mut Command, mut see: impl FnMut(&str)) -> Option<String> {
+    let mut child = match rustc.stderr(Stdio::piped()).stdout(Stdio::null()).spawn() {
+        Ok(child) => child,
+        Err(e) => return Some(e.to_string()),
+    };
+    let mut text = String::new();
+
+    for line in BufReader::new(child.stderr.take()?).lines().map_while(Result::ok) {
+        see(&line);
+        text += &(line + "\n");
+    }
+
+    child.wait().is_ok_and(|status| status.success()).then_some(()).map_or(Some(text), |_| None)
+}
+
+fn hash(x: &impl Hash) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    x.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn named(piece: &str, from: &impl Hash) -> String {
+    format!("{piece}-{:016x}", hash(from))
+}
+
+/// A file that `rustc` made.
+#[derive(Clone, Debug, PartialEq)]
+struct Made {
+    file: String,
+    bytes: u64,
+    /// Can the next build use it?
+    can_stay: bool,
+}
+
+/// The files of the last builds, the newest first.
+struct Kept {
+    folder: PathBuf,
+    builds: Vec<Vec<Made>>,
+}
+
+const LIST: &str = "list";
+
+impl Kept {
+    /// A list that can't be read is an empty one.
+    fn read(folder: &Path) -> Kept {
+        let text = fs::read_to_string(folder.join(LIST)).unwrap_or_default();
+        let line = |line: &str| {
+            let mut words = line.splitn(3, ' ');
+            let (bytes, can_stay) = (words.next()?.parse().ok()?, words.next()? == "stays");
+            Some(Made { file: words.next()?.to_string(), bytes, can_stay })
+        };
+        let builds = text.split("\n\n").map(|build| build.lines().filter_map(line).collect());
+        Kept { folder: folder.to_path_buf(), builds: builds.collect() }
+    }
+
+    fn find(&self, file: &str) -> Option<Made> {
+        let found = self.builds.iter().flatten().find(|m| m.file == file && m.can_stay)?;
+        let bytes = fs::metadata(self.folder.join(file)).ok()?.len();
+        (bytes == found.bytes).then(|| found.clone())
+    }
+
+    fn add(&mut self, build: Vec<Made>) {
+        let most = build.iter().map(|m| m.bytes).sum::<u64>() * MOST_TIMES;
+        self.builds.insert(0, build);
+        self.builds.truncate(MOST_BUILDS);
+        let mut all = HashMap::new();
+
+        let count = self.builds.iter().take_while(|build| {
+            all.extend(build.iter().map(|m| (&m.file, m.bytes)));
+            all.values().sum::<u64>() <= most
+        });
+        let count = count.count().max(1);
+        self.builds.truncate(count);
+    }
+
+    /// Writes the list, and removes what isn't in it.
+    fn save(&self) -> std::io::Result<()> {
+        let line = |m: &Made| format!("{} {} {}\n", m.bytes, if m.can_stay { "stays" } else { "once" }, m.file);
+        let builds: Vec<String> = self.builds.iter().map(|b| b.iter().map(line).collect()).collect();
+        let new = self.folder.join("new-list");
+        fs::write(&new, builds.join("\n"))?;
+        fs::rename(new, self.folder.join(LIST))?;
+        let files = self.builds.iter().flatten().map(|m| m.file.split('/').next().unwrap_or_default());
+        let listed: HashSet<&str> = files.chain([LIST]).collect();
+
+        for file in crate::disk::files_in(&self.folder) {
+            if !file.file_name().and_then(|n| n.to_str()).is_some_and(|n| listed.contains(n)) {
+                _ = if file.is_dir() { fs::remove_dir_all(file) } else { fs::remove_file(file) };
+            }
+        }
+
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder(name: &str) -> PathBuf {
+        let folder = crate::disk::for_test(name);
+        fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    /// A build that made these files, with so many bytes each.
+    fn built(folder: &Path, files: &[(&str, usize)]) -> Vec<Made> {
+        let made = files.iter().map(|(file, bytes)| {
+            fs::write(folder.join(file), vec![1; *bytes]).unwrap();
+            Made { file: file.to_string(), bytes: *bytes as u64, can_stay: !file.starts_with("macro") }
+        });
+        made.collect()
+    }
+
+    #[test]
+    fn only_whole_files_are_used_again() {
+        let folder = &folder("kept-whole");
+        let mut kept = Kept::read(folder);
+        kept.add(built(folder, &[("a.o", 10), ("cut.o", 10), ("gone.o", 10), ("macro.o", 10)]));
+        kept.save().unwrap();
+        fs::write(folder.join("cut.o"), [1; 9]).unwrap();
+        fs::write(folder.join("unknown.o"), [1; 10]).unwrap();
+        fs::remove_file(folder.join("gone.o")).unwrap();
+        let is_found = |file: &&str| Kept::read(folder).find(file).is_some();
+        let files = ["a.o", "cut.o", "gone.o", "macro.o", "unknown.o"];
+        assert_eq!(files.iter().filter(|f| is_found(f)).collect::<Vec<_>>(), [&"a.o"]);
+
+        for list in ["", "10 stays", "x stays a.o\n", "\n\n\u{0}\u{0}"] {
+            fs::write(folder.join(LIST), list).unwrap();
+            assert!(!is_found(&"a.o"), "{list:?}");
+        }
+    }
+
+    #[test]
+    fn old_builds_go() {
+        let folder = &folder("kept-old");
+        let is_there = |file: &str| folder.join(file).exists();
+
+        // Each has one new file, and one that stays the same.
+        for build in 0..MOST_BUILDS + 2 {
+            let mut kept = Kept::read(folder);
+            kept.add(built(folder, &[("same.o", 1000), (&format!("{build}.o"), 10)]));
+            kept.save().unwrap();
+        }
+
+        assert!(is_there("same.o") && !is_there("1.o") && is_there("2.o"));
+        assert_eq!(crate::disk::files_in(folder).len(), MOST_BUILDS + 2);
+
+        // Of large ones there are fewer.
+        for build in 0..MOST_TIMES + 2 {
+            let mut kept = Kept::read(folder);
+            kept.add(built(folder, &[(&format!("large{build}.o"), 9000)]));
+            kept.save().unwrap();
+        }
+
+        assert!(!is_there("same.o") && !is_there("large1.o") && is_there("large2.o"));
+    }
+}

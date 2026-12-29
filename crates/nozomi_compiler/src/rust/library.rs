@@ -228,7 +228,7 @@ pub fn print_crate<'a>(
 
     let has_lanes = w.code();
     w.runtime(&[LIBRARY], has_lanes);
-    w.output(vec![("lib.rs", 0), ("nozomi.rs", second)])
+    w.output(vec![("lib.rs".into(), 0), ("nozomi.rs".into(), second)])
 }
 
 /// How a parameter comes from Rust.

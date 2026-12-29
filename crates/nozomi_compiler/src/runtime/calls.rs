@@ -12,7 +12,7 @@ mod calls {
     /// Finding the lines of more takes too long.
     const DEEPEST: usize = 100_000;
     /// Line 5 of `part_0.rs` is this and 5 in `CALLS`, and line 5 of `main.rs` is 5.
-    const LINES_OF_FILE: u32 = 1 << 24;
+    const LINES_OF_FILE: u32 = 1 << 22;
 
     /// The line and column of each call, from the last one.
     pub fn lines() -> Vec<(u32, u32)> {

@@ -6,7 +6,7 @@
 //!
 //! These need `rustc`. Builds aren't optimized here, to keep them fast.
 
-use nozomi_compiler::build::{build, check, BuildError};
+use nozomi_compiler::build::{build, build_changes_in, check, BuildError};
 use nozomi_compiler::check::check_file_facts;
 use nozomi_compiler::disk::for_test;
 use nozomi_compiler::eval::{run_checked, Output};
@@ -79,6 +79,24 @@ fn show(e: BuildError) -> String {
 
 /// Build a program and compare what it prints with its `.out` or `.err`.
 fn prints_what_it_should(path: &Path, work: &Path) -> Result<(), String> {
+    prints(path, |path, source, program| build(path, source, work, program, false).map(|_| ()), work)
+}
+
+/// The same for a program in pieces, as a big one is with `--debug`.
+fn prints_the_same_in_pieces(path: &Path, work: &Path) -> Result<(), String> {
+    prints(path, |path, source, program| in_pieces(path, source, work, program), work)
+}
+
+fn in_pieces(path: &str, source: &str, work: &Path, program: &Path) -> Result<(), BuildError> {
+    let kept = work.join("kept");
+    build_changes_in(&kept, path, source, work, program)?;
+    // If the pieces don't work, it is built as a whole, and nothing is kept.
+    let mut kept = std::fs::read_dir(kept).unwrap().map(|build| build.unwrap().path().join("compiled/list"));
+    assert!(kept.any(|list| list.exists()), "{path} can't be built in pieces");
+    Ok(())
+}
+
+fn prints(path: &Path, build: impl Fn(&str, &str, &Path) -> Result<(), BuildError>, work: &Path) -> Result<(), String> {
     // It counts the files that git has here, and an unpacked archive has no git.
     if path.ends_with("git_lines.nz") && !root().join(".git").exists() {
         return Ok(());
@@ -86,7 +104,7 @@ fn prints_what_it_should(path: &Path, work: &Path) -> Result<(), String> {
 
     let source = std::fs::read_to_string(path).unwrap();
     let program = work.join("program");
-    build(&path.to_string_lossy(), &source, work, &program, false).map_err(show)?;
+    build(&path.to_string_lossy(), &source, &program).map_err(show)?;
     let args = std::fs::read_to_string(path.with_extension("args")).unwrap_or_default();
     let out =
         Command::new(&program).args(args.split_whitespace()).current_dir(root()).output().map_err(|e| e.to_string())?;
@@ -113,6 +131,12 @@ fn prints_what_it_should(path: &Path, work: &Path) -> Result<(), String> {
 #[test]
 fn native_programs_print_what_the_interpreter_does() {
     each_program("tests/programs", prints_what_it_should);
+}
+
+#[test]
+fn programs_in_pieces_print_the_same() {
+    each_program("tests/programs", prints_the_same_in_pieces);
+    each_program("tests/native", prints_the_same_in_pieces);
 }
 
 /// A program's arguments are read alike, also when they are wrong.
@@ -392,6 +416,16 @@ fn programs_have_their_own_string() {
 #[test]
 fn ownership_mistakes_get_the_right_errors() {
     each_program("tests/ownership-errors", fails_as_it_should);
+}
+
+/// `rustc` finds some of them, each in another piece.
+#[test]
+fn mistakes_in_pieces_get_the_same_errors() {
+    each_program("tests/ownership-errors", |path, work| {
+        let source = std::fs::read_to_string(path).unwrap();
+        let built = in_pieces(&path.to_string_lossy(), &source, work, &work.join("program"));
+        is_expected(path, &built.err().map(show).unwrap_or_default())
+    });
 }
 
 #[test]
@@ -802,6 +836,7 @@ fn programs_can_use_rust_crates() {
     let copy = root().join("target/rust-crates");
     copy_folder(&root().join("tests/rust-crates"), &copy);
     each_program("target/rust-crates", prints_what_it_should);
+    each_program("target/rust-crates", prints_the_same_in_pieces);
     each_program("target/rust-crates/errors", fails_as_it_should);
     each_program("target/rust-crates/errors/build", fails_only_in_build);
     each_program("target/rust-crates/dice/errors", fails_as_it_should);

@@ -792,10 +792,11 @@ impl Printer<'_> {
         let (name, twin, short) = (self.names[&t.ty].clone(), self.twin_path(&t.ty), crate::link::short_name(n));
         let twin_expr = twin.replacen('<', "::<", 1);
         let own = self.ty_for_rust(&t.ty);
+        let open = self.open;
 
         if derives.is_hidden {
-            put!(self, "fn to_rust_{name}(x: {own}) -> {twin} {{ {twin}(x) }}\n");
-            put!(self, "fn from_rust_{name}(x: {twin}) -> {own} {{ x.0 }}\n\n");
+            put!(self, "{open}fn to_rust_{name}(x: {own}) -> {twin} {{ {twin}(x) }}\n");
+            put!(self, "{open}fn from_rust_{name}(x: {twin}) -> {own} {{ x.0 }}\n\n");
             return;
         }
 
@@ -810,7 +811,7 @@ impl Printer<'_> {
             }
         };
         // An attribute can have Rust code in it, as `default_value_t` has.
-        put!(self, "#[forbid(unsafe_code)]\nmod rust_{name} {{\n    #[derive({})]\n", paths.join(", "));
+        put!(self, "#[forbid(unsafe_code)]\n{open}mod rust_{name} {{\n    #[derive({})]\n", paths.join(", "));
         attributes(self, "");
         put!(self, "    pub ");
         // The parts of a value, their names in Rust, and what is in them. In
@@ -929,8 +930,8 @@ impl Printer<'_> {
             self.attributes.truncate(found);
         }
 
-        put!(self, "fn to_rust_{name}(x: {own}) -> {twin} {{ {there} }}\n");
-        put!(self, "fn from_rust_{name}(x: {twin}) -> {own} {{ {back} }}\n\n");
+        put!(self, "{open}fn to_rust_{name}(x: {own}) -> {twin} {{ {there} }}\n");
+        put!(self, "{open}fn from_rust_{name}(x: {twin}) -> {own} {{ {back} }}\n\n");
         self.map.push((start..self.out.len(), derives.span.clone()));
     }
     /// The name of the Map that a `HashMap` turns into.

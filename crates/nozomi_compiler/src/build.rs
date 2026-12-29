@@ -6,9 +6,10 @@ use crate::core::{MethodFields, Program};
 use crate::kept;
 use crate::last_build::LastBuild;
 use crate::link::{link_for_build, link_with_open, ModuleScope, Names, Sources, UseTarget};
+use crate::pieces::{Failed, Pieces};
 use crate::program::{main_file_with, same_file};
 use crate::release::{Lesson, Options, Release};
-use crate::rust::{print, translate_error};
+use crate::rust::{has_parts, print, print_apart, translate_error};
 use crate::rust_crates::{Crates, CratesFor, Libraries};
 use crate::steps::step;
 use crate::toolchain::{self, Needs, Rust};
@@ -816,7 +817,12 @@ pub fn build(path: &str, source: &str, work: &Path, out: &Path, optimize: bool) 
 
 /// The same as `build`, but `rustc` compiles only what changed in a big program.
 pub fn build_changes(path: &str, source: &str, work: &Path, out: &Path) -> Result<Built, BuildError> {
-    build_with(translate(path, source, CratesFor::Run)?, work, out, None, Some(Path::new(path)))
+    build_with(translate(path, source, CratesFor::Run)?, work, out, None, Last::Of(Path::new(path)))
+}
+
+/// The same for a program of any size, for tests. What it keeps goes into the folder `kept`.
+pub fn build_changes_in(kept: &Path, path: &str, source: &str, work: &Path, out: &Path) -> Result<Built, BuildError> {
+    build_with(translate(path, source, CratesFor::Run)?, work, out, None, Last::In(kept, Path::new(path)))
 }
 
 /// The same, for a program that has to be fast.
@@ -873,31 +879,52 @@ fn toolchain(uses_rust: bool) -> Result<Rust, BuildError> {
 }
 
 fn build_translated(t: Translated, work: &Path, out: &Path, release: Option<&Release>) -> Result<Built, BuildError> {
-    build_with(t, work, out, release, None)
+    build_with(t, work, out, release, Last::Nothing)
 }
 
-/// `changes_of` is the file of a program whose last build helps with this one.
+/// The last build of a program, which helps with this one.
+#[derive(Clone, Copy)]
+enum Last<'a> {
+    Nothing,
+    /// The one of this file, if it is a big program. For a small one, the first build would take
+    /// longer.
+    Of(&'a Path),
+    /// The one in this folder.
+    In(&'a Path, &'a Path),
+}
+
 fn build_with(
     t: Translated,
     work: &Path,
     out: &Path,
     release: Option<&Release>,
-    changes_of: Option<&Path>,
+    last: Last,
 ) -> Result<Built, BuildError> {
     let Translated { program, sources, crates, uses_rust, file, warnings, .. } = t;
     let mut copied = HashSet::new();
+    let mut is_apart = match last {
+        Last::Nothing => false,
+        Last::Of(_) => has_parts(program.fns.len()),
+        Last::In(..) => true,
+    };
 
     loop {
-        let rust = step("print", || print(&program, &sources, &copied));
+        let rust = step("print", || match is_apart {
+            true => print_apart(&program, &sources, &copied),
+            false => print(&program, &sources, &copied),
+        });
         let toolchain = toolchain(uses_rust)?;
-        // For a small program, `rustc` needs longer to keep something than it saves.
-        let last = changes_of
-            .filter(|_| rust.is_divided())
-            .and_then(|program| LastBuild::of(program, rust.source.len(), rustc_number(&toolchain.version)?.1));
-        let compile_with = |options: &Options, out: &Path, last: Option<&LastBuild>| {
-            compile(&rust, &toolchain, &crates, work, &Goal::Program(out, options, last))
+        let compile =
+            |options: &Options, out: &Path| compile(&rust, &toolchain, &crates, work, &Goal::Program(out, options));
+        let last = || {
+            let rustc = rustc_number(&toolchain.version)?.1;
+
+            match last {
+                Last::Nothing => None,
+                Last::Of(program) => LastBuild::of(program, rust.source.len(), rustc),
+                Last::In(folder, program) => LastBuild::in_folder(folder, program, rust.source.len(), rustc),
+            }
         };
-        let compile = |options: &Options, out: &Path| compile_with(options, out, None);
 
         let options = match release {
             Some(release) => release.options(&toolchain, !crates.crates.is_empty()).map_err(BuildError::Tool)?,
@@ -905,14 +932,17 @@ fn build_with(
         };
 
         let (mut errors, borrowed) = match release.and_then(|r| r.pgo.as_ref()) {
-            None => match &last {
-                // If it isn't a mistake in the program, the last build may be broken.
-                Some(last) => compile_with(&options, out, Some(last)).or_else(|_| {
-                    last.forget();
-                    compile(&options, out)
-                })?,
-                None => compile(&options, out)?,
-            },
+            None if is_apart => {
+                match last().and_then(|last| compile_pieces(&rust, &toolchain, &crates, &options, &last, out)) {
+                    Some(found) => found,
+                    // What is kept is of no use, so it is built without it.
+                    None => {
+                        is_apart = false;
+                        continue;
+                    }
+                }
+            }
+            None => compile(&options, out)?,
             Some(args) => {
                 let lesson = Lesson::new(args, &toolchain, work).map_err(BuildError::Tool)?;
                 let counting = compile(&lesson.counting(&options), &lesson.program())?;
@@ -988,7 +1018,7 @@ fn compiled(
 
 /// What `rustc` is to make.
 enum Goal<'a> {
-    Program(&'a Path, &'a Options, Option<&'a LastBuild>),
+    Program(&'a Path, &'a Options),
     /// A release build whose line numbers aren't kept for later runs.
     ToRead(&'a Path, &'a Release),
     /// Nothing: it only looks for errors.
@@ -1005,15 +1035,13 @@ fn compile(
     goal: &Goal,
 ) -> Result<(Vec<CheckError>, Vec<Span>), BuildError> {
     let tool = |what: &str, e: std::io::Error| BuildError::Tool(format!("{what}: {e}"));
-    let last = if let Goal::Program(_, _, last) = goal { *last } else { None };
     let options = match goal {
-        Goal::Program(_, options, _) => (*options).clone(),
+        Goal::Program(_, options) => (*options).clone(),
         Goal::ToRead(_, release) => {
             release.options(toolchain, !libraries.crates.is_empty()).map_err(BuildError::Tool)?
         }
         Goal::Library => Options { flags: Vec::new(), extra: "" },
     };
-    let work = &*last.map_or(work.to_path_buf(), LastBuild::code);
     std::fs::create_dir_all(work).map_err(|e| tool("cannot make the build folder", e))?;
 
     for (i, (name, text)) in rust.files().into_iter().enumerate() {
@@ -1049,13 +1077,7 @@ fn compile(
 
     match goal {
         Goal::Program(out, ..) => {
-            made = match last {
-                Some(last) => {
-                    rustc.arg(format!("-Cincremental={}", last.compiled().display()));
-                    last.program(out)
-                }
-                None => kept::lines_beside(out, &rust.source),
-            };
+            made = kept::lines_beside(out, &rust.source);
 
             if made != *out {
                 rustc.arg("-Csplit-debuginfo=unpacked");
@@ -1073,20 +1095,51 @@ fn compile(
         }
     }
 
-    rustc.args(found).envs(libraries.package.iter().cloned()).arg(work.join(rust.files[0].0));
+    rustc.args(found).envs(libraries.package.iter().cloned()).arg(work.join(&rust.files[0].0));
     let result =
         step("rustc", || rustc.output()).map_err(|e| tool("cannot run `rustc`, which `nozomi build` needs", e))?;
 
     if result.status.success() {
         if let Goal::Program(out, ..) = goal {
-            let put = if last.is_some() { kept::rename } else { kept::put };
-            put(&made, out).map_err(|e| tool("cannot write the program", e))?;
+            kept::put(&made, out).map_err(|e| tool("cannot write the program", e))?;
         }
 
         return Ok((vec![], vec![]));
     }
 
-    let text = String::from_utf8_lossy(&result.stderr);
+    mistakes(rust, &String::from_utf8_lossy(&result.stderr), work)
+}
+
+/// The same as `compile`, for a program in pieces. `None` if the last build can't help.
+fn compile_pieces(
+    rust: &crate::rust::Output,
+    toolchain: &Rust,
+    libraries: &Libraries,
+    options: &Options,
+    last: &LastBuild,
+    out: &Path,
+) -> Option<(Vec<CheckError>, Vec<Span>)> {
+    let pieces = Pieces { rust, toolchain, libraries, options, code: last.code(), compiled: last.compiled() };
+    let made = last.program(out);
+
+    let found = match step("rustc", || pieces.build(&made)) {
+        Ok(()) => kept::rename(&made, out).is_ok().then(|| (vec![], vec![])),
+        Err(Failed::Rustc(text)) => mistakes(rust, &text, &last.code()).ok(),
+        Err(Failed::Kept) => None,
+    };
+    // Rust code that doesn't compile may only be wrong in pieces.
+    let found = found.filter(|(errors, _)| errors.iter().all(|e| e.code != "backend"));
+
+    if found.is_none() {
+        last.forget();
+    }
+
+    found
+}
+
+/// What `rustc` says about the code in the folder `work`, as mistakes in the program, and the
+/// parts of the Rust source where something is borrowed for too long.
+fn mistakes(rust: &crate::rust::Output, text: &str, work: &Path) -> Result<(Vec<CheckError>, Vec<Span>), BuildError> {
     let (mut errors, mut borrowed) = (Vec::new(), Vec::new());
     // `extern location for serde does not exist`
     let mut without_place = String::new();

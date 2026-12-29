@@ -12,7 +12,7 @@ use std::time::SystemTime;
 /// So much is needed for a program, and for each byte of its Rust code. While `rustc` works,
 /// it has the files of the last build and the new ones.
 const BYTES_OF_PROGRAM: u64 = 15_000_000;
-const BYTES_FOR_EACH: u64 = 100;
+const BYTES_FOR_EACH: u64 = 40;
 /// On a Mac, so many builds of a program keep the files with their line numbers. Someone may
 /// have a copy of an older one.
 const MOST_LINES: usize = 10;
@@ -31,22 +31,18 @@ impl LastBuild {
     /// without one. `None` if another build uses it now, or if there is no space for the
     /// so many bytes of Rust code.
     pub fn of(program: &Path, rust: usize, rustc: u32) -> Option<LastBuild> {
-        if rustc < OLDEST_RUSTC {
-            return None;
+        if let Some(manifest) = find_manifest(program) {
+            let all = manifest.with_file_name("target").join("nozomi/changes");
+            return LastBuild::in_folder(&all, program, rust, rustc);
         }
 
-        let needs = BYTES_OF_PROGRAM + rust as u64 * BYTES_FOR_EACH;
+        let store = Store::shared();
+        LastBuild::within(&store, &store.folder.join("changes"), program, needs(rust, rustc)?)
+    }
 
-        match find_manifest(program) {
-            Some(manifest) => {
-                let all = manifest.with_file_name("target").join("nozomi/changes");
-                LastBuild::within(&Store::new(all.clone()), &all, program, needs)
-            }
-            None => {
-                let store = Store::shared();
-                LastBuild::within(&store, &store.folder.join("changes"), program, needs)
-            }
-        }
+    /// The same, with a folder for the last builds of all programs.
+    pub fn in_folder(all: &Path, program: &Path, rust: usize, rustc: u32) -> Option<LastBuild> {
+        LastBuild::within(&Store::new(all.to_path_buf()), all, program, needs(rust, rustc)?)
     }
 
     /// `all` has the last builds of all programs, and `store` has room for so many bytes.
@@ -109,6 +105,11 @@ impl Drop for LastBuild {
             self.forget();
         }
     }
+}
+
+/// So many bytes, if this version of `rustc` can do it.
+fn needs(rust: usize, rustc: u32) -> Option<u64> {
+    (rustc >= OLDEST_RUSTC).then_some(BYTES_OF_PROGRAM + rust as u64 * BYTES_FOR_EACH)
 }
 
 /// The files of one build are `program.….1r5fhbo.rcgu.o`, with the same word in each.
@@ -200,7 +201,7 @@ mod tests {
         fs::write(all.folder.join("package.toml"), "").unwrap();
         fs::write(&main, "").unwrap();
         let of = |rust| LastBuild::of(&main, rust, OLDEST_RUSTC).is_some();
-        assert_eq!([of(100_000), of(9_000_000), of(10_000_000)], [true, true, false]);
+        assert_eq!([of(100_000), of(24_000_000), of(25_000_000)], [true, true, false]);
     }
 
     #[test]

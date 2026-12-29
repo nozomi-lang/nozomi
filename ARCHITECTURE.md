@@ -60,6 +60,12 @@ The rest:
   with its Rust crates, and `--pgo`. `runtime/newer_cpu.rs` stops an x86-64 program on a
   processor that is too old. `nozomi run`, `test` and `--debug` use none of it, and
   `rust_crates/cargo.rs` keeps their crates apart from those of a release build.
+- **Debug builds in pieces**: `rust/apart.rs` prints a big program as many small crates that
+  only declare each other's functions, so a change in one of them doesn't touch the others.
+  `rust/needs.rs` finds what each needs from the types.
+  `pieces.rs` gives each to `rustc`, keeps the machine code under a hash of all that went into
+  it, and links. `last_build.rs` says where, for which programs, and how much. If anything goes
+  wrong there, `build.rs` builds the program as a whole.
 - **Finding Rust**, `toolchain/`: every `rustc`, `cargo` and `rustdoc` comes from
   `toolchain::find`, which takes the one on `PATH` or Nozomi's own. `install.rs` has
   the files that it downloads, their sums, and how to take a newer Rust.

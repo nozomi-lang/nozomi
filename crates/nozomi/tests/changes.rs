@@ -40,19 +40,13 @@ impl Project {
         self.0.join("target/nozomi/changes")
     }
 
-    /// The machine code that `rustc` keeps, and when it was made.
+    /// The machine code of the last build. A name says what it was made from.
     fn machine_code(&self) -> HashMap<String, SystemTime> {
-        let is_code = |f: &PathBuf| f.extension().is_some_and(|e| e == "o") && f.iter().any(|part| part == "compiled");
-        let mut code = HashMap::new();
-
-        // The files of the build before may still be there.
-        for file in files_in(&self.kept()).into_iter().filter(is_code) {
-            let made = file.metadata().unwrap().modified().unwrap();
-            let newest = code.entry(name_of(&file)).or_insert(made);
-            *newest = made.max(*newest);
-        }
-
-        code
+        let list = files_in(&self.kept()).into_iter().find(|f| f.ends_with("compiled/list")).unwrap();
+        let text = std::fs::read_to_string(&list).unwrap();
+        let newest = text.split("\n\n").next().unwrap().lines().map(|line| line.rsplit(' ').next().unwrap());
+        let made = |name: &str| list.with_file_name(name).metadata().unwrap().modified().unwrap();
+        newest.filter(|name| name.ends_with(".o")).map(|name| (name.to_string(), made(name))).collect()
     }
 }
 
@@ -138,8 +132,9 @@ fn what_did_not_change_is_not_compiled_again() {
     project.build_and_run();
     let after = project.machine_code();
     let same = after.iter().filter(|(name, made)| before.get(*name) == Some(made)).count();
-    assert!(after.len() > 10, "{}", after.len());
-    assert!(same * 10 >= after.len() * 7 && same < after.len(), "{same} of {}", after.len());
+    assert!(after.len() > 5, "{}", after.len());
+    // The function moves the places of others, so the table of calls is new too.
+    assert!((1..=2).contains(&(after.len() - same)), "{same} of {}", after.len());
 }
 
 /// The Rust code of a function doesn't depend on how many names the others have.
@@ -182,6 +177,7 @@ fn a_change_stays_in_its_part_of_a_big_program() {
         project.build_and_run();
         let files = files_in(&project.kept()).into_iter().filter(|f| f.extension().is_some_and(|e| e == "rs"));
         let rust: HashMap<_, _> = files.map(|f| (name_of(&f), std::fs::read_to_string(&f).unwrap())).collect();
+        assert!(["calls.rs", "needed.rs", "nz.rs", "part_1001.rs"].iter().all(|file| rust.contains_key(*file)));
         (rust, project.machine_code())
     };
     let put = "    book.put order\n";
@@ -224,10 +220,13 @@ fn a_change_stays_in_its_part_of_a_big_program() {
     for (what, edits) in changes {
         write(50, &changed(&edits));
         let after = build();
-        let parts = after.0.iter().filter(|(name, text)| before.0.get(*name) != Some(text)).count();
+        let different = after.0.iter().filter(|(name, text)| before.0.get(*name) != Some(text));
+        // `main`, the types and the tables count as one. They are one file of a release build.
+        let is_other = |name: &&String| name.starts_with("part_") && *name != "part_1001.rs";
+        let parts = different.map(|(name, _)| name).filter(is_other).count() + 1;
         let compiled = after.1.iter().filter(|(name, made)| before.1.get(*name) != Some(made)).count();
         let (all_parts, all) = (after.0.len(), after.1.len());
-        assert!(all_parts > 30 && all > 150, "{all_parts} parts and {all} of machine code");
+        assert!(all_parts > 30 && all > 30, "{all_parts} parts and {all} of machine code");
         assert!(parts <= 6, "{what}: {parts} of {all_parts} parts are different");
         assert!(compiled * 6 <= all, "{what}: {compiled} of {all} are compiled again");
         before = after;
@@ -289,4 +288,140 @@ fn a_program_with_a_mistake_builds_after_it_is_fixed() {
     assert!(!built.status.success() && text(&built.stderr).contains("`y`"), "{}", text(&built.stderr));
     project.write(&program(300, "  f149 x"));
     assert!(!project.build_and_run().0.is_empty());
+}
+
+/// A function of the program that random edits change.
+#[derive(Clone)]
+struct Function {
+    name: usize,
+    kind: usize,
+    number: usize,
+    calls: Option<usize>,
+}
+
+/// So many ways there are to write one.
+const KINDS: usize = 12;
+
+impl Function {
+    /// Each kind needs something else from the other pieces of the program.
+    fn source(&self, fields: usize) -> String {
+        let (n, name) = (self.number, self.name);
+        let x = self.calls.map_or("x".to_string(), |f| format!("(f{f} (x % 1000))"));
+        let body = match self.kind {
+            0 => format!("  {x} + {n}"),
+            1 => format!("  let all: Vector<u64> = [{x}, {n}]\n  largest all"),
+            2 => format!("  let all: Vector<u32> = [{n}, 4]\n  {x} + u64.from (largest all)"),
+            3 => format!("  let mut seen: Map<u64, String> = Map.new\n  seen[{n}] = \"a\"\n  seen[{x}] = \"b\"\n  u64.from seen.len"),
+            4 => format!("  let mut seen: Map<String, u{}> = Map.new\n  seen[\"n\"] = {n}\n  {x} + u64.from seen.len", [8, 16, 32][n % 3]),
+            5 => format!("  let shape = Square {{ side: {x} % 100 }}\n  let shape: &dyn Shape = dyn &shape\n  shape.area + {n}"),
+            6 => format!("  let shape = Circle {{ size: {n} }}\n  let shape: &dyn Shape = dyn &shape\n  shape.area + {x}"),
+            7 => format!("  let item = Item.new {x}\n  item.sum + {n}"),
+            8 => format!("  let words = [\"a\", \"b\"].map (fun w -> \"#{{w}}{n}\")\n  {x} + u64.from (words.join \", \").len"),
+            9 => format!("  let add = fun (y: u64) -> y + {n}\n  twice add {x}"),
+            10 => format!("  area_of &(Square {{ side: {x} % 50 }}) + area_of &(Circle {{ size: {n} }})"),
+            _ => format!("  let pair = ({x}, \"#{{x}}\")\n  pair.0 + u64.from pair.1.len + {n} + {fields}"),
+        };
+        format!("let f{name} (x: u64) : u64 =\n{body}\n\n")
+    }
+}
+
+/// What the functions use, with so many fields in one of the types.
+fn types(fields: usize) -> String {
+    let all = || 0..=fields;
+    let declared: String = all().map(|i| format!("  a{i}: u64\n")).collect();
+    let filled: Vec<String> = all().map(|i| format!("a{i}: x + {i}")).collect();
+    let sum: Vec<String> = all().map(|i| format!("self.a{i}")).collect();
+    format!(
+        "struct Item\n{declared}\nimpl Item\n  let new (x: u64) = Self {{ {} }}\n  let sum &self = {}\n\n\
+         trait Shape\n  val area : &self -> u64\n\n\
+         struct Square\n  side: u64\n\nimpl Shape for Square\n  let area &self = self.side * self.side\n\n\
+         struct Circle\n  size: u64\n\nimpl Shape for Circle\n  let area &self = self.size * 3 + {fields}\n\n\
+         let area_of<T: Shape> (shape: &T) : u64 = shape.area + 1\n\n\
+         let largest<T: Ord + Clone> (all: &Vector<T>) : T =\n  let mut best = all[0].clone\n\
+         \x20 for x in all\n    if x > &best then best = x.clone\n  best\n\n\
+         let twice (f: &u64 -> u64) (x: u64) : u64 = f (f x)\n\n",
+        filled.join(", "),
+        sum.join(" + ")
+    )
+}
+
+/// Changes a program in random ways, as a person does while working on it. Whatever was kept of
+/// the last builds, even if files of it are broken, the program does what `nozomi run` does.
+/// `NOZOMI_EDITS=300` makes more edits, and `NOZOMI_EDIT_SEED` others.
+#[test]
+fn random_edits_give_the_newest_program() {
+    let setting = |name: &str, usual: u64| std::env::var(name).map_or(usual, |n| n.parse().unwrap());
+    let (edits, mut state) = (setting("NOZOMI_EDITS", 24), setting("NOZOMI_EDIT_SEED", 1));
+    let mut below = |n: usize| {
+        state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (state >> 33) as usize % n
+    };
+    let project = Project::new("random");
+    let mut fields = 1;
+    let new = |name: usize, below: &mut dyn FnMut(usize) -> usize| Function {
+        name,
+        kind: below(KINDS),
+        number: below(100) + 1,
+        // Only older ones, so that nothing calls itself.
+        calls: (name > 0 && below(3) > 0).then(|| below(name)),
+    };
+    let mut functions: Vec<Function> = (0..260).map(|name| new(name, &mut below)).collect();
+
+    for edit in 0..edits {
+        let i = below(functions.len());
+        let what = match below(8) {
+            0 => {
+                functions.push(new(functions.len(), &mut below));
+                "a new function"
+            }
+            1 => {
+                functions[i] = new(functions[i].name, &mut below);
+                "another body"
+            }
+            2 => {
+                let j = below(functions.len());
+                functions.swap(i, j);
+                "another order"
+            }
+            3 => {
+                fields = below(4);
+                "another type"
+            }
+            4 => {
+                let kept = files_in(&project.kept());
+
+                if !kept.is_empty() {
+                    let file = &kept[below(kept.len())];
+                    let bytes = std::fs::read(file).unwrap();
+                    std::fs::remove_file(file).unwrap();
+
+                    if below(2) == 0 {
+                        std::fs::write(file, &bytes[..bytes.len() / 2]).unwrap();
+                    }
+                }
+
+                functions[i].number += 1;
+                "a broken file"
+            }
+            _ => {
+                functions[i].number = below(100) + 1;
+                "another number"
+            }
+        };
+
+        let all: String = functions.iter().map(|f| f.source(fields)).collect();
+        let calls: String = (0..functions.len()).map(|f| format!("  print (f{f} {f})\n")).collect();
+        // The end is a crash, which shows its lines.
+        let main = format!("let main () =\n{calls}  print (10 / (f0 0 - f0 0))\n");
+        project.write(&format!("{}{all}{main}", types(fields)));
+        let mut run = Command::new(env!("CARGO_BIN_EXE_nozomi"));
+        let run = run.args(["run", "src/main.nz"]).current_dir(&project.0).output().unwrap();
+        let built = project.build_and_run();
+        // `run` also shows the line itself.
+        let place = |stderr: &str| -> Vec<String> { stderr.lines().take(2).map(|l| l.trim().to_string()).collect() };
+        assert_eq!(built.0, text(&run.stdout), "edit {edit}: {what}");
+        assert_eq!(place(&built.1), place(&text(&run.stderr)), "edit {edit}: {what}");
+        // It was really built in pieces.
+        assert!(!project.machine_code().is_empty());
+    }
 }

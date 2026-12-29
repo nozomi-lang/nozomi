@@ -250,12 +250,23 @@ until you build it again.
 ### What a Debug Build Keeps
 
 For a program with more than 250 functions, counting those that it uses from the library,
-`nozomi build --debug` keeps what `rustc` made of it. The next build compiles only what
-changed. In a project that is in `target/nozomi/changes`, which takes 1 GB at most too, and
-where the programs that nobody built for the longest time go first.
+`nozomi build --debug` works in pieces: the runtime, the types, and many with some functions
+each. It keeps what `rustc` made of each piece. The next build compiles only the pieces that
+changed, and the linker joins them with the others. A change inside a function changes one or
+two small pieces. After a new or changed type, `rustc` compiles the types and the pieces that
+use this one.
 
-From about 60,000 lines, a single program would need more than 1 GB. It keeps nothing, and
+In a project that is in `target/nozomi/changes`, and for a file without a project in the
+[cache](#what-nozomi-keeps). It takes about 20 MB for 10,000 lines. The pieces of up to ten
+builds stay, if together they are at most three times as large as the newest build. All
+programs of a project may take 1 GB, and then those that nobody built for the longest time go
+first.
+
+From about 130,000 lines, a single program could need more than 1 GB. It keeps nothing, and
 `rustc` compiles all of it each time.
+
+A piece is used again only if its code, all that it uses, the version of `rustc`, its options
+and the Rust crates are the same. If a file is damaged or gone, it is made again.
 
 You can always delete this folder too. On a Mac, the line numbers of the program are in there.
 

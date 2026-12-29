@@ -18,18 +18,22 @@ use std::ops::Range;
 
 macro_rules! put { ($w:expr, $($t:tt)*) => { write!($w.out, $($t)*).unwrap() } }
 
+mod apart;
 mod convert;
 mod early;
 mod library;
 mod lifetimes;
+mod needs;
 mod order;
 mod parts;
 mod rooms;
 mod threads;
 
 use crate::ownership::graph::{indexed, is_early, is_late};
+pub use apart::{print_apart, CORE, FILES_OF_CORE, FILES_OF_TYPES, TYPES};
 pub use library::{print_crate, Export};
 use lifetimes::Lifetimes;
+pub use parts::has_parts;
 
 const RUNTIME: &str = include_str!("runtime.rs");
 /// The rest of it for a program, and for a crate that Rust code uses.
@@ -60,7 +64,7 @@ pub struct Output {
     /// The text of all its files, one after another.
     pub source: String,
     /// Their names, and where each starts.
-    pub files: Vec<(&'static str, usize)>,
+    pub files: Vec<(String, usize)>,
     /// What is in the modules of a big program. Each is a file of its own: see `files()`.
     parts: Vec<parts::Part>,
     /// Ranges of `source` and the Nozomi code they came from, inner first.
@@ -72,6 +76,8 @@ pub struct Output {
     pub lent: Vec<(Span, Span)>,
     /// The attributes for Rust derives, in Nozomi.
     pub attributes: Vec<Span>,
+    /// For the pieces of a debug build: see `rust/needs.rs`.
+    pub needs: HashMap<String, u64>,
 }
 
 static NO_CLOSURES: Closures = Closures { kept: BTreeSet::new(), returned: BTreeMap::new(), lending: Vec::new() };
@@ -144,6 +150,14 @@ struct Printer<'a> {
     stored_types: RefCell<Vec<(Ty, String, String)>>,
     stored_names: RefCell<Names>,
     has_parts: bool,
+    /// Is each part a crate of its own? See `rust/apart.rs`.
+    is_apart: bool,
+    /// Before what the other crates use: `pub `.
+    open: &'static str,
+    /// The name and the start of each file then.
+    files: Vec<(String, usize)>,
+    /// Where each type and generic function is then.
+    items: Vec<Span>,
     /// See `Output::parts`.
     parts: Vec<parts::Part>,
     /// Where the made code is in its crate.
@@ -166,7 +180,7 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
     let mut w = Printer::new(p, sources, copied);
     w.out.push_str("// Made by `nozomi build`. Changes here are lost.\n#![allow(warnings)]\n");
     w.out.push('\n');
-    w.has_parts = parts::has_parts(p.fns.len());
+    w.has_parts = has_parts(p.fns.len());
     let has_lanes = w.code();
 
     if p.main.is_empty() {
@@ -176,11 +190,37 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
     }
 
     w.out.push_str(MEMORY);
-    let thread = if w.starts_threads() { "rust" } else { "own" };
-    let start = format!("use on_{thread}_thread as on_large_stack;\n");
-    w.runtime(&[PROGRAM, &start, LARGE_STACK, SMALL_BLOCKS, CALLS], has_lanes);
+    w.runtime_of_program(has_lanes);
     w.table_of_calls();
-    w.output(vec![("main.rs", 0)])
+    w.output(vec![("main.rs".into(), 0)])
+}
+
+/// All that the runtime of a program can have.
+const RUNTIME_SOURCES: [&str; 19] = [
+    RUNTIME,
+    PROGRAM,
+    LARGE_STACK,
+    ARGUMENTS,
+    DECIMALS,
+    LANES,
+    TEXT_LANES,
+    THREADS,
+    NET,
+    RUNNING,
+    TOOLS,
+    SYSTEM,
+    TASKS,
+    LOCKS,
+    SMALL_BLOCKS,
+    SORT_GROUPS,
+    CALLS,
+    UTF8,
+    TUPLES,
+];
+
+/// Before a function or a table that another crate declares.
+fn export(name: &str) -> String {
+    format!("#[unsafe(export_name = \"nozomi.{name}\")]\n")
 }
 
 /// Texts, each only once, and the number of each.
@@ -266,6 +306,10 @@ impl<'a> Printer<'a> {
             stored_types: RefCell::new(Vec::new()),
             stored_names: RefCell::new(Names::default()),
             has_parts: false,
+            is_apart: false,
+            open: "",
+            files: Vec::new(),
+            items: Vec::new(),
             parts: Vec::new(),
             root: "crate",
             shown_types: BTreeMap::new(),
@@ -308,6 +352,17 @@ impl<'a> Printer<'a> {
     }
     /// The types and functions. Do they have SIMD types of their own?
     fn code(&mut self) -> bool {
+        let (functions, has_lanes) = self.types_and_functions();
+
+        if self.has_parts {
+            self.divide(&functions);
+        }
+
+        self.name_stored_types();
+        has_lanes
+    }
+    /// Where each function is, and the answer to the same question.
+    fn types_and_functions(&mut self) -> (Vec<Span>, bool) {
         let p = self.program;
 
         for t in p.types.iter() {
@@ -316,12 +371,15 @@ impl<'a> Printer<'a> {
             if !params.is_empty() && self.is_shown(&t.ty) {
                 continue;
             }
-            self.type_def(t);
-            self.twin(t);
+
+            self.item(|w| {
+                w.type_def(t);
+                w.twin(t);
+            });
         }
 
         for d in &p.dyns {
-            self.dyn_type(d);
+            self.item(|w| w.dyn_type(d));
         }
 
         for t in &p.rust_types {
@@ -341,24 +399,27 @@ impl<'a> Printer<'a> {
                 has_lanes || names_lanes(&self.out[start..]) && self.sources.locate(&f.span).0 != "std/core/string.nz";
         }
 
-        if self.has_parts {
-            self.divide(&functions);
-        }
-
+        (functions, has_lanes)
+    }
+    fn name_stored_types(&mut self) {
         for (_, _, definition) in self.stored_types.take() {
             self.out.push_str(&definition);
         }
-
-        has_lanes
     }
     /// Can the program have threads of Rust's library? A Rust crate may start some too.
     fn starts_threads(&self) -> bool {
         let starts_some = ["nz::par_", "nz::net_", "nz::running_", "nz::process_"];
         self.program.crates.is_used() || starts_some.iter().any(|name| self.out.contains(name))
     }
+    fn runtime_of_program(&mut self, has_lanes: bool) {
+        let thread = if self.starts_threads() { "rust" } else { "own" };
+        let start = format!("use on_{thread}_thread as on_large_stack;\n");
+        self.runtime(&[PROGRAM, &start, LARGE_STACK, SMALL_BLOCKS, CALLS], has_lanes);
+    }
     /// The module `nz`, with the `parts` that not every one has.
     fn runtime(&mut self, parts: &[&str], has_lanes: bool) {
-        self.out.push_str("mod nz {");
+        let is_file = self.is_apart;
+        self.out.push_str(if is_file { "" } else { "mod nz {" });
         let start = self.out.len();
         self.out.push('\n');
 
@@ -413,13 +474,20 @@ impl<'a> Printer<'a> {
 
         self.out.push_str(&lanes);
 
+        if is_file {
+            // The other crates write these names too.
+            let runtime = self.out.split_off(start);
+            self.out.push_str(&runtime.replace("pub(super)", "pub"));
+            return;
+        }
+
         if self.has_parts {
             self.parts.push((None, start..self.out.len()));
         }
 
         self.out.push_str("}\n");
     }
-    fn output(self, files: Vec<(&'static str, usize)>) -> Output {
+    fn output(self, files: Vec<(String, usize)>) -> Output {
         let uses_crates = self.program.crates.is_used();
         Output {
             source: self.out,
@@ -430,6 +498,7 @@ impl<'a> Printer<'a> {
             uses_crates,
             lent: self.lent,
             attributes: self.attributes,
+            needs: HashMap::new(),
         }
     }
     /// A variable of the program has a `_` before its number, and this has none.
@@ -469,8 +538,14 @@ impl<'a> Printer<'a> {
         from_rust.sort();
 
         let (names, files) = (names.all, files.all);
-        put!(self, "static NAMES: &[&str] = &{names:?};\nstatic FILES: &[&str] = &{files:?};\n");
-        put!(self, "static CALLS: &[[u32; 6]] = &{own:?};\nstatic FROM_RUST: &[[u32; 7]] = &{from_rust:?};\n");
+        let mut table = |name: &str, of: &str, all: String| {
+            let head = if self.is_apart { export(name) + "pub " } else { String::new() };
+            put!(self, "{head}static {name}: &[{of}] = &{all};\n");
+        };
+        table("NAMES", "&str", format!("{names:?}"));
+        table("FILES", "&str", format!("{files:?}"));
+        table("CALLS", "[u32; 6]", format!("{own:?}"));
+        table("FROM_RUST", "[u32; 7]", format!("{from_rust:?}"));
     }
     /// A place in the program: the number of its file, the line and the column.
     fn numbers(&self, span: &Span, files: &mut Numbered) -> (usize, usize, usize) {
@@ -557,7 +632,14 @@ impl<'a> Printer<'a> {
                     let call = |name, lifetime| self.call_type(name, ps, r, Lifetimes::all(lifetime));
                     let function = |lifetime| format!("dyn {sync}{} + {lifetime}", call(name, lifetime));
                     let marker = format!("({}, nz::Stored<dyn {sync}Fn() + 'a>)", call("fn", "'a"));
-                    stored_struct(&format!("{own_name}{args}"), args, &function("'a"), &function("'static"), &marker)
+                    stored_struct(
+                        self.open,
+                        &format!("{own_name}{args}"),
+                        args,
+                        &function("'a"),
+                        &function("'static"),
+                        &marker,
+                    )
                 })
             }
             Ty::Fn(ps, r) => format!("dyn Sync + {}", self.call_type("Fn", ps, r, lifetimes)),
@@ -685,7 +767,7 @@ impl<'a> Printer<'a> {
         };
 
         let name = rust_name(name);
-        put!(self, "trait {name}{args}: nz::Show + Sync {{\n");
+        put!(self, "{}trait {name}{args}: nz::Show + Sync {{\n", self.open);
         let heads: Vec<String> = d.methods.iter().map(|m| self.dyn_method(m, &args)).collect();
 
         for head in &heads {
@@ -842,13 +924,16 @@ impl<'a> Printer<'a> {
         }
 
         let derives = format!("#[derive({})]\n", derives.join(", "));
+        let open = self.open;
+
+        // `lib.rs` has a type around it.
+        let is_hidden = self.crates.is_hidden(&t.ty) && !self.is_apart;
+        let seen = if is_hidden { "pub(super) " } else { self.open };
 
         match &t.kind {
             TypeKind::Struct(fields) => {
                 let is_map = matches!(&t.ty, Ty::Named(n, _) if n == crate::link::CORE_MAP);
                 let mut inside = "self.".to_string();
-                // `lib.rs` has a type around it.
-                let seen = if self.crates.is_hidden(&t.ty) { "pub(super) " } else { "" };
 
                 if is_ordered {
                     let of = if is_boxed(fields) { format!("{name}_parts") } else { name.clone() };
@@ -858,8 +943,8 @@ impl<'a> Printer<'a> {
                 if is_boxed(fields) {
                     // The type itself is the box: a `Node?` in it needs no more
                     // memory than a pointer, and `&node.left` is a `&Option<Node>`.
-                    put!(self, "{all_derives}{seen}struct {name}{args} {{ parts: Box<{name}_parts{args}> }}\n");
-                    put!(self, "{derives}struct {name}_parts{args} {{\n");
+                    put!(self, "{all_derives}{seen}struct {name}{args} {{ {open}parts: Box<{name}_parts{args}> }}\n");
+                    put!(self, "{derives}{open}struct {name}_parts{args} {{\n");
                     inside += "parts.";
                 } else {
                     put!(self, "{derives}{seen}struct {name}{args} {{\n");
@@ -887,11 +972,11 @@ impl<'a> Printer<'a> {
                         _ => ty,
                     };
 
-                    put!(self, "    f_{}: {ty},\n", f.name);
+                    put!(self, "    {open}f_{}: {ty},\n", f.name);
                 }
 
                 if !params.is_empty() {
-                    put!(self, "    items: std::marker::PhantomData<({},)>,\n", params.join(", "));
+                    put!(self, "    {open}items: std::marker::PhantomData<({},)>,\n", params.join(", "));
                 }
 
                 if is_map {
@@ -920,9 +1005,9 @@ impl<'a> Printer<'a> {
             TypeKind::Enum(variants) => {
                 for v in variants.iter().filter(|v| is_boxed(&v.fields)) {
                     let tys: Vec<String> = v.fields.iter().map(|f| self.ty_with(&f.ty, long)).collect();
-                    let fields = self.declared(&t.ty, &v.name, &tys);
+                    let fields = self.declared(&t.ty, &v.name, &tys, open);
                     let end = if self.is_reversed(&t.ty, &v.name) { "" } else { ";" };
-                    put!(self, "{derives}struct {name}_{}{args}{fields}{end}\n", v.name);
+                    put!(self, "{derives}{open}struct {name}_{}{args}{fields}{end}\n", v.name);
 
                     if is_ordered {
                         self.orders(t, &format!("{name}_{}", v.name), &args);
@@ -933,15 +1018,18 @@ impl<'a> Printer<'a> {
                     self.orders(t, &name, &args);
                 }
 
-                let seen = if self.crates.is_hidden(&t.ty) { "pub(super) " } else { "" };
-                put!(self, "{derives}{seen}enum {name}{args} {{\n");
+                put!(
+                    self,
+                    "{derives}{seen}enum {name}{args} {{
+"
+                );
 
                 for v in variants {
                     let tys: Vec<String> = v.fields.iter().map(|f| self.ty_with(&f.ty, long)).collect();
 
                     let payload = match is_boxed(&v.fields) {
                         true => format!("(Box<{name}_{}{args}>)", v.name),
-                        false => self.declared(&t.ty, &v.name, &tys),
+                        false => self.declared(&t.ty, &v.name, &tys, ""),
                     };
 
                     put!(self, "    V_{}{payload},\n", v.name);
@@ -1003,7 +1091,7 @@ impl<'a> Printer<'a> {
         let [entry, owned] = [["k", "v"], ["e.f_key", "e.f_value"]]
             .map(|parts| self.tuple(&[k.clone(), v.clone()], &parts.map(String::from)));
         let item = self.ty_with(&Ty::Tuple(vec![k.clone(), v.clone()]), long);
-        let (map, v) = (self.types[&of], self.ty_with(v, long));
+        let (map, v, open) = (self.types[&of], self.ty_with(v, long), self.open);
         // Its entries, and their memory.
         let entries = field(map, "entries");
         let [block, table] = ["block", "table"].map(|f| self.names[&field(self.types[&entries], f)].clone());
@@ -1023,17 +1111,17 @@ impl<'a> Printer<'a> {
             self,
             "}}
 impl{args} {name}{args} {{
-    fn iter(&self) -> impl Iterator<Item = ({key}, {value})> {{
+    {open}fn iter(&self) -> impl Iterator<Item = ({key}, {value})> {{
         let e = &self.f_entries;
         // SAFETY: these are the entries that are there, and `self` is borrowed as long.
         nz::places(e.f_end, e.gaps()).map(|i| unsafe {{ &*e.f_block.f_start.add(i) }}).map(|e| ({lent_key}, {lent_value}))
     }}
-    fn iter_mut(&mut self) -> impl Iterator<Item = ({key}, &mut {v})> {{
+    {open}fn iter_mut(&mut self) -> impl Iterator<Item = ({key}, &mut {v})> {{
         let e = &self.f_entries;
         // SAFETY: as in `iter`, and each one is lent once.
         nz::places(e.f_end, e.gaps()).map(|i| unsafe {{ &mut *e.f_block.f_start.cast_mut().add(i) }}).map(|e| ({lent_key}, &mut e.f_value))
     }}
-    fn into_iter(self) -> impl Iterator<Item = {item}> {{
+    {open}fn into_iter(self) -> impl Iterator<Item = {item}> {{
         let e = std::mem::ManuallyDrop::new(self.f_entries);
         // SAFETY: nothing else uses or drops what `e` has, and these two free all of it.
         let _table = unsafe {{ std::ptr::read(&e.f_table) }};
@@ -1041,7 +1129,7 @@ impl{args} {name}{args} {{
     }}
 }}
 impl{args} {entries}{args} {{
-    fn gaps(&self) -> &[u64] {{
+    {open}fn gaps(&self) -> &[u64] {{
         let words = &self.f_table.f_words;
         // SAFETY: a table fills all of its words.
         let words = unsafe {{ std::slice::from_raw_parts(words.f_start.as_ptr(), words.f_size) }};
@@ -1160,7 +1248,11 @@ impl{args} nz::Show for {name}{args} {{
     }
 
     fn signature(&mut self, f: &Function, end_of_name: &str, generics: &[String]) {
-        let visible = if self.has_parts { "pub(crate) " } else { "" };
+        if self.is_apart && end_of_name.is_empty() && self.is_declarable(f) {
+            self.out.push_str(&export(&f.name));
+        }
+
+        let visible = if self.has_parts && !self.is_apart { "pub(crate) " } else { self.open };
         let is_async = if f.is_async { "async " } else { "" };
         put!(self, "{visible}{is_async}fn {}{end_of_name}{}(", f.name, angled(generics));
 
@@ -1202,13 +1294,31 @@ impl{args} nz::Show for {name}{args} {{
         put!(self, "\n}}");
     }
 
+    /// What the runtime has to know about the program.
+    fn facts(&mut self) {
+        let (are, hidden) = match self.program.main.is_empty() {
+            true => ("The name of the program, the number of the test, and what `Test.check` is asked for.", 3),
+            false => ("The name of the program.", 1),
+        };
+        let (open, uses_crates) = (self.open, self.program.crates.is_used());
+        put!(self, "/// {are}\n{open}const HIDDEN_ARGUMENTS: usize = {hidden};\n");
+        put!(self, "{open}const USES_CRATES: bool = {uses_crates};\n");
+    }
+
+    fn start_of_main(&self) -> String {
+        if self.is_apart {
+            export("main") + "pub "
+        } else {
+            String::new()
+        }
+    }
+
     fn main(&mut self, p: &Program) {
-        put!(
-            self,
-            "/// The name of the program.\nconst HIDDEN_ARGUMENTS: usize = 1;\nconst USES_CRATES: bool = {};\n",
-            p.crates.is_used()
-        );
-        put!(self, "fn main() {{\n    nz::start(|| {{\n");
+        if !self.is_apart {
+            self.facts();
+        }
+
+        put!(self, "{}fn main() {{\n    nz::start(|| {{\n", self.start_of_main());
         let is_switch = |a: &MainArg| a.flag && a.ty == Ty::Bool;
         let parameters: Vec<_> = (p.args.iter())
             .map(|a| usage::Parameter {
@@ -1262,8 +1372,15 @@ impl{args} nz::Show for {name}{args} {{
 
     /// The test with the number that the program is given.
     fn tests(&mut self, p: &Program) {
-        put!(self, "/// The name of the program, the number of the test, and what `Test.check` is asked for.\nconst HIDDEN_ARGUMENTS: usize = 3;\nconst USES_CRATES: bool = {};\n", p.crates.is_used());
-        put!(self, "fn main() {{\n    nz::start(|| {{\n        match std::env::args().nth(1).as_deref() {{\n");
+        if !self.is_apart {
+            self.facts();
+        }
+
+        put!(
+            self,
+            "{}fn main() {{\n    nz::start(|| {{\n        match std::env::args().nth(1).as_deref() {{\n",
+            self.start_of_main()
+        );
 
         for (i, name) in p.tests.iter().enumerate() {
             put!(self, "            Some(\"{i}\") => {},\n", start(p, name, ""));
@@ -3498,12 +3615,12 @@ fn all_last(ty: &str, lifetime: &str) -> String {
 /// could put one into a Map that holds others. This type can: it owns the function as if its
 /// borrows lasted `forever`, and only lends it as the `function` that it is. The marker says
 /// what depends on `'a`.
-fn stored_struct(ty: &str, args: &str, function: &str, forever: &str, marker: &str) -> String {
+fn stored_struct(open: &str, ty: &str, args: &str, function: &str, forever: &str, marker: &str) -> String {
     format!(
-        "struct {ty}(Box<{forever}>, std::marker::PhantomData<{marker}>);
+        "{open}struct {ty}(Box<{forever}>, std::marker::PhantomData<{marker}>);
 impl{args} {ty} {{
     // SAFETY: the types only differ in how long their borrows last.
-    fn new(f: Box<{function}>) -> Self {{ Self(unsafe {{ std::mem::transmute(f) }}, std::marker::PhantomData) }}
+    {open}fn new(f: Box<{function}>) -> Self {{ Self(unsafe {{ std::mem::transmute(f) }}, std::marker::PhantomData) }}
 }}
 impl{args} std::ops::Deref for {ty} {{
     type Target = {function};
