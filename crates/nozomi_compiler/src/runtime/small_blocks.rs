@@ -61,6 +61,10 @@ struct Shared { is_taken: AtomicBool, blocks: UnsafeCell<Blocks> }
 // SAFETY: only `with` uses the blocks, for one thread at a time.
 unsafe impl Sync for Shared {}
 static SHARED: Shared = Shared { is_taken: AtomicBool::new(false), blocks: UnsafeCell::new(Blocks::new()) };
+/// Is there a list of this size in `SHARED`? A thread looks here before it uses new memory, or
+/// one with a size that nobody else frees would never use what the others gave back. An old
+/// answer does no harm.
+static IS_SHARED: [AtomicBool; SIZES] = [const { AtomicBool::new(false) }; SIZES];
 impl Shared {
     /// For a few instructions only. A Mutex may ask for memory itself.
     fn with<T>(&self, f: impl FnOnce(&mut Blocks) -> T) -> T {
@@ -84,7 +88,8 @@ impl Blocks {
         let block = self.lists[size];
 
         if block.is_null() {
-            if self.left >= 16 * size { return unsafe { self.cut(size) } }
+            let is_shared = IS_SHARED[size].load(Order::Relaxed);
+            if self.left >= 16 * size && !is_shared { return unsafe { self.cut(size) } }
             return unsafe { self.take_more(size) };
         }
 
@@ -114,11 +119,15 @@ impl Blocks {
         unsafe {
             if self.most == 0 { return SHARED.with(|shared| shared.take_one(size)) }
             let list = SHARED.with(|shared| shared.take_list(size));
-            if list.is_null() { return self.ask(size) }
+            if list.is_null() { return self.cut_or_ask(size) }
             self.lists[size] = (*list).next;
             self.room[size] = self.most;
             list.cast()
         }
+    }
+
+    unsafe fn cut_or_ask(&mut self, size: usize) -> *mut u8 {
+        if self.left >= 16 * size { unsafe { self.cut(size) } } else { unsafe { self.ask(size) } }
     }
 
     /// Asks the system for a chunk. This gives null when it has no more.
@@ -143,19 +152,22 @@ impl Blocks {
     // For the ones in `SHARED`, whose lists are lists of lists.
     unsafe fn add_list(&mut self, size: usize, list: *mut Free) {
         unsafe { (*list).next_list = self.lists[size] }
+        if self.lists[size].is_null() { IS_SHARED[size].store(true, Order::Relaxed) }
         self.lists[size] = list;
     }
 
     unsafe fn take_list(&mut self, size: usize) -> *mut Free {
         let list = self.lists[size];
-        if !list.is_null() { self.lists[size] = unsafe { (*list).next_list } }
+        if list.is_null() { return list }
+        self.lists[size] = unsafe { (*list).next_list };
+        if self.lists[size].is_null() { IS_SHARED[size].store(false, Order::Relaxed) }
         list
     }
 
     unsafe fn take_one(&mut self, size: usize) -> *mut u8 {
         unsafe {
             let list = self.take_list(size);
-            if list.is_null() { return if self.left >= 16 * size { self.cut(size) } else { self.ask(size) } }
+            if list.is_null() { return self.cut_or_ask(size) }
             if !(*list).next.is_null() { self.add_list(size, (*list).next) }
             list.cast()
         }

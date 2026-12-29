@@ -87,11 +87,10 @@ fn threads_trade_blocks() {
     });
 }
 
-/// One thread only asks and another only frees. The blocks have to come back.
-#[test]
-fn blocks_go_round() {
+/// One thread only asks and another only frees. How many different blocks does it get?
+fn blocks_that_go_round(mut also: impl FnMut(usize) + Send) -> usize {
     let (send, receive) = sync_channel::<Marked>(100);
-    let seen = std::thread::scope(|scope| {
+    std::thread::scope(|scope| {
         scope.spawn(move || {
             keep_blocks();
             receive.iter().for_each(drop);
@@ -104,11 +103,32 @@ fn blocks_go_round() {
                 let block = Marked::new(248, i as u8);
                 seen.insert(block.start.addr());
                 send.send(block).unwrap();
+                also(i);
             }
 
             seen.len()
         });
         asks.join().unwrap()
+    })
+}
+
+#[test]
+fn blocks_go_round() {
+    let seen = blocks_that_go_round(|_| ());
+    assert!(seen < 6000, "{seen} blocks, where 100 were in use at a time");
+}
+
+/// Now and then it needs a block of a size that nobody freed. That takes new memory, but the
+/// others still have to come from what was freed.
+#[test]
+fn blocks_go_round_beside_a_rare_size() {
+    let mut rare = Vec::new();
+    let seen = blocks_that_go_round(move |i| {
+        if i % 1000 == 0 {
+            // At first many, because other tests freed some.
+            let count = if i == 0 { 50_000 } else { 1 };
+            rare.extend((0..count).map(|_| Marked::new(200, i as u8)));
+        }
     });
     assert!(seen < 6000, "{seen} blocks, where 100 were in use at a time");
 }
