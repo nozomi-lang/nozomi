@@ -730,8 +730,9 @@ impl<'a> Lowerer<'a> {
         let chain_of = self.chain_of.take();
         let stmt = self.scoped(|l| {
             let is_part = !matches!(pat.kind, PatKind::Bind { .. });
+            let is_borrowed_copy = matches!(&iter, Iter::Items(x) if matches!(x.ty, Ty::Ref(_)) && l.is_copy(elem));
             (l.from, l.from_text, l.chain_of) = (over, whole, chain_of);
-            let pat = l.arm_pat(pat, elem, is_part && matches!(elem, Ty::Ref(_)));
+            let pat = l.arm_pat(pat, elem, (is_part && matches!(elem, Ty::Ref(_))) || is_borrowed_copy);
             (l.from, l.from_text, l.chain_of) = (None, None, None);
 
             Stmt::For { par, pat, iter, body: l.tail(body, &Ty::Unit) }

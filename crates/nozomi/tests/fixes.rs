@@ -1688,3 +1688,12 @@ fn a_copy_that_needs_another_type_is_for_someone_to_decide() {
         assert!(found.is_some_and(|l| l.contains(&format!("\"applies\":\"{applies}\""))), "{line}: {out}");
     }
 }
+
+/// `for mut n in numbers` would change the numbers, and `numbers` may not even be `mut`.
+#[test]
+fn a_copy_of_an_item_has_no_safe_fix() {
+    let program = "let main () =\n  let numbers: Vector<u32> = [1, 2]\n  for n in numbers\n    n += 1\n    print n\n";
+    let path = file("item-copy", program);
+    let (_, out, _) = nozomi(&["check", "--json", path.to_str().unwrap()]);
+    assert!(out.contains("`n` can't be changed") && !out.contains("\"fix\""), "{out}");
+}
