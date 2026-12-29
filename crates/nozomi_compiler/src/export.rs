@@ -19,6 +19,8 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+pub mod c;
+
 /// The files of a crate, and what `nozomi check` would say about the source.
 pub struct Made {
     /// Where each file is in the folder of the crate, and what is in it.
@@ -36,7 +38,7 @@ pub fn to_crate(path: &str, source: &str, out: &Path, work: &Path) -> Result<Mad
     let out = real(out);
     let name = crate_name(&out).map_err(BuildError::Tool)?;
     let nzi = Path::new(path).with_extension("nzi");
-    let text = std::fs::read_to_string(&nzi).map_err(|e| BuildError::Tool(no_interface(path, &nzi, &e)))?;
+    let text = std::fs::read_to_string(&nzi).map_err(|e| BuildError::Tool(no_interface(path, &nzi, &e, "Rust")))?;
     let (docs, items) = listed_items(&nzi.to_string_lossy(), &text)?;
     let exports = RefCell::new(Vec::new());
     let lower = &|file: &'_ File, typed: Typed<'_>, crates: &'_ Crates| {
@@ -187,15 +189,15 @@ fn escape_dep(path: &str) -> String {
     out
 }
 
-fn no_interface(path: &str, nzi: &Path, e: &std::io::Error) -> String {
+fn no_interface(path: &str, nzi: &Path, e: &std::io::Error, who: &str) -> String {
     if e.kind() != std::io::ErrorKind::NotFound {
         return format!("cannot read `{}`: {e}", nzi.display());
     }
 
     let nzi = nzi.display();
     format!(
-        "`{nzi}` has to list what Rust can use, and there is no such file\n  = help: \
-         `nozomi interface {path} > {nzi}` makes one: remove what isn't for Rust"
+        "`{nzi}` has to list what {who} can use, and there is no such file\n  = help: \
+         `nozomi interface {path} > {nzi}` makes one: remove what isn't for {who}"
     )
 }
 

@@ -13,9 +13,6 @@ pub fn print(text: String) {
 pub fn print_text(text: &str) {
     println!("{text}")
 }
-pub fn print_bytes(bytes: &[u8]) {
-    _ = std::io::stdout().write_all(bytes);
-}
 pub fn exit(code: u8) -> ! {
     std::process::exit(code.into())
 }
@@ -24,11 +21,6 @@ pub fn eprint(text: String) {
 }
 pub fn log(text: String) {
     eprintln!("[log] {}", &*text)
-}
-
-fn stop(message: &str, at: &str, more: &str) -> ! {
-    let place = if at.is_empty() { std::string::String::new() } else { format!("\n --> {at}") };
-    panic!("{message}{place}{more}")
 }
 
 pub fn message(e: Error) -> std::string::String {

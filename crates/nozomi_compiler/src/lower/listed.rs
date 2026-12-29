@@ -13,6 +13,8 @@ pub struct Listed {
     pub parts: Vec<(String, ListedAs, Span)>,
     /// The parameters that are a `&mut (u32 -> ())`: the part number, and the parameter index.
     pub changing: Vec<(usize, usize)>,
+    /// It is for C, and not for Rust.
+    pub is_for_c: bool,
 }
 
 /// What a name in the interface is, other than a type.

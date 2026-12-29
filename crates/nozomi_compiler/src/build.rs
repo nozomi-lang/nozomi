@@ -247,7 +247,7 @@ fn translate_tests(path: &str, source: &str) -> Result<Translated, BuildError> {
 }
 
 /// Finds out where the C libraries of a program are, which only a build needs to know.
-fn with_c_libraries(mut t: Translated) -> Result<Translated, BuildError> {
+pub(crate) fn with_c_libraries(mut t: Translated) -> Result<Translated, BuildError> {
     let mut errors = Vec::new();
 
     for library in &mut t.crates.c {
@@ -1087,6 +1087,25 @@ pub(crate) fn checked_crate(
     compiled(t, print, work, &Goal::Library)
 }
 
+/// Two libraries that C code uses can't have the same name for Rust, and none can be `core`.
+fn crate_for_c(name: &str) -> String {
+    format!("{name}_for_c")
+}
+
+/// A library that C code can use, as `libpricing.a` and as a shared one. Gives the file that
+/// was made in the folder `work`, and the name for each.
+pub(crate) fn c_library(
+    t: &Translated,
+    print: impl Fn(&HashSet<Span>) -> crate::rust::Output,
+    work: &Path,
+    name: &str,
+) -> Result<Vec<(PathBuf, String)>, BuildError> {
+    compiled(t, print, work, &Goal::ForC(name))?;
+    let shared = if cfg!(target_os = "macos") { "dylib" } else { "so" };
+    let made = |end: &str| (work.join(format!("lib{}.{end}", crate_for_c(name))), format!("lib{name}.{end}"));
+    Ok(["a", shared].map(made).into())
+}
+
 fn compiled(
     t: &Translated,
     print: impl Fn(&HashSet<Span>) -> crate::rust::Output,
@@ -1126,6 +1145,8 @@ enum Goal<'a> {
     ToRead(&'a Path, &'a Release),
     /// Nothing: it only looks for errors.
     Library,
+    /// Both libraries with this name.
+    ForC(&'a str),
 }
 
 /// Run `rustc`. Its errors come back as Nozomi's, with the parts of the Rust
@@ -1144,6 +1165,8 @@ fn compile(
             release.options(toolchain, !libraries.crates.is_empty()).map_err(BuildError::Tool)?
         }
         Goal::Library => Options { flags: Vec::new(), extra: "" },
+        // It can be for other computers too, so there are no parts of a newer processor.
+        Goal::ForC(_) => Options { flags: vec!["-Copt-level=3".into(), "-Cstrip=debuginfo".into()], extra: "" },
     };
     std::fs::create_dir_all(work).map_err(|e| tool("cannot make the build folder", e))?;
 
@@ -1161,11 +1184,12 @@ fn compile(
     found.extend(libraries.folders.iter().map(|f| format!("-Ldependency={}", f.display())));
     found.extend(libraries.native.iter().cloned());
     let mut rustc = toolchain.rustc();
-    rustc.args(["--edition=2024", "--error-format=json", "--crate-name", CRATE]);
+    let name = if let Goal::ForC(name) = goal { crate_for_c(name) } else { CRATE.to_string() };
+    rustc.args(["--edition=2024", "--error-format=json", "--crate-name", &name]);
     rustc.arg("-Cpanic=abort").args(&options.flags);
     let mut made = PathBuf::new();
 
-    if !matches!(goal, Goal::Library) {
+    if !matches!(goal, Goal::Library | Goal::ForC(_)) {
         // A crash shows the calls that led to it.
         rustc.arg("-Cdebuginfo=line-tables-only");
         // This index of addresses can claim too many for a joined crate. Rust's
@@ -1195,6 +1219,14 @@ fn compile(
         Goal::Library => {
             // The libraries that it uses are made this way too.
             rustc.args(["--crate-type=lib", "--emit=metadata", "--out-dir"]).arg(work);
+        }
+        Goal::ForC(name) => {
+            rustc.args(["--crate-type=staticlib", "--crate-type=cdylib", "--out-dir"]).arg(work);
+            // A program looks for the shared one by this name.
+            rustc.arg(match cfg!(target_os = "macos") {
+                true => format!("-Clink-arg=-Wl,-install_name,@rpath/lib{name}.dylib"),
+                false => format!("-Clink-arg=-Wl,-soname,lib{name}.so"),
+            });
         }
     }
 

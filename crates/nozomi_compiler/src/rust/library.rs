@@ -227,7 +227,7 @@ pub fn print_crate<'a>(
     }
 
     let has_lanes = w.code();
-    w.runtime(&[LIBRARY], has_lanes);
+    w.runtime(&[LIBRARY, PANICS], has_lanes);
     w.output(vec![("lib.rs".into(), 0), ("nozomi.rs".into(), second)])
 }
 

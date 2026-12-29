@@ -182,6 +182,9 @@ impl<K: Eq + Hash, T> Table<K, T> {
         self.places.insert(key, self.items.len());
         self.items.push(item);
     }
+    pub fn iter_mut(&mut self) -> std::slice::IterMut<'_, T> {
+        self.items.iter_mut()
+    }
     pub fn get<Q: Eq + Hash + ?Sized>(&self, key: &Q) -> Option<&T>
     where
         K: Borrow<Q>,

@@ -1147,7 +1147,8 @@ its type. The module `C` turns texts and Vectors into pointers, and back. A para
 function that C calls, `(*mut () -> i32)`, but it can't use a variable from outside. `ignorable val`
 is for a result that a call may leave unused. Any library but `c` and `m` needs a line under `[c]`
 in `package.toml`: `sqlite3 = "3.40"` if `pkg-config` knows it, or
-`mine = { lib = "mine", path = "lib" }`.
+`mine = { lib = "mine", path = "lib" }`. The other way around,
+`nozomi build --c pricing.nz -o pricing` makes a library with a header of what `pricing.nzi` lists.
 
 A Rust derive is written by its path, with no `use`:
 `struct User deriving Rust.serde.Serialize, Rust.serde.Deserialize`. Then

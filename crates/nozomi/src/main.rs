@@ -127,6 +127,9 @@ nozomi build --crate <file.nz> -o <folder>
                                 the file's `.nzi` lists: --check only looks
                                 whether the one in the folder is up to date,
                                 and --depfile <path> writes the files it read
+nozomi build --c <file.nz> -o <folder>
+                                make a library with a header, for a program in
+                                C, with what the file's `.nzi` lists
 nozomi check <file.nz>          look for errors: --canonical also shows what
                                 `nozomi fmt` would change, and --json gives
                                 one line of JSON for each error
@@ -207,6 +210,7 @@ const BUILD_OPTIONS: &[&str] = &[
     "--lto=fat",
     "--target-cpu",
     "--crate",
+    "--c",
     "--locked",
     "--offline",
     "--watch",
@@ -215,6 +219,7 @@ const BUILD_OPTIONS: &[&str] = &[
 ];
 const CRATE_OPTIONS: &[&str] =
     &["--crate", "--check", "-o", "--depfile", "--locked", "--offline", "--watch", "--no-clear", "--help"];
+const C_OPTIONS: &[&str] = &["--c", "-o", "--locked", "--offline", "--watch", "--no-clear", "--help"];
 const RUN_OPTIONS: &[&str] = &["--check-unsafe", "--locked", "--offline", "--help"];
 const CHECK_OPTIONS: &[&str] = &["--canonical", "--json", "--locked", "--offline", "--watch", "--no-clear", "--help"];
 const LINT_OPTIONS: &[&str] = &["--pedantic", "--canonical", "--json", "--help"];
@@ -985,8 +990,53 @@ fn crate_command(args: &[String]) -> ExitCode {
     }
 }
 
+/// `build --c`: what C code can use of a file, as a library with a header.
+fn c_command(args: &[String]) -> ExitCode {
+    let (mut path, mut out) = (None, None);
+    let mut it = args.iter();
+
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--c" => {}
+            "-o" => out = it.next(),
+            "--crate" => return refused("`--crate` is for Rust and `--c` is for C: make them one after the other"),
+            a if is_program_build_flag(a) => {
+                return refused(&format!("`{a}` is for a program, and `--c` makes none"));
+            }
+            a if a.starts_with('-') => return unknown_option("build", a, C_OPTIONS),
+            _ => path = Some(a),
+        }
+    }
+
+    let (Some(path), Some(folder)) = (path, out) else {
+        return refused("`--c` needs a file and a folder, as in `nozomi build --c prices.nz -o prices`");
+    };
+
+    let source = match read(path) {
+        Ok(source) => source,
+        Err(failure) => return failure,
+    };
+
+    let work = Work::new("c");
+
+    let mut made = match nozomi_compiler::export::c::to_c(path, &source, &work.folder) {
+        Ok(made) => made,
+        Err(e) => return build_failed(e),
+    };
+
+    made.warnings.retain(|w| !PEDANTIC.contains(&w.code));
+    report::warnings(&made.sources, &made.warnings);
+    made.write(Path::new(folder)).map_or_else(|why| refused(&why), |()| ExitCode::SUCCESS)
+}
+
 fn build_command(args: &[String]) -> ExitCode {
-    if args.iter().take_while(|a| *a != "--").any(|a| a == "--crate") {
+    let has = |flag: &str| args.iter().take_while(|a| *a != "--").any(|a| a == flag);
+
+    if has("--c") {
+        return c_command(args);
+    }
+
+    if has("--crate") {
         return crate_command(args);
     }
 

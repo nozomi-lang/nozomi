@@ -78,7 +78,10 @@ impl<'a> Lowerer<'a> {
         p.tests = tests.iter().map(|test| self.instance(test, None, None, vec![], None).0).collect();
 
         if let Some(listed) = listed {
-            let (all, made) = self.listed(listed);
+            let (all, made) = match listed.is_for_c {
+                true => (self.listed_for_c(listed), vec![]),
+                false => self.listed(listed),
+            };
             p.listed = all;
             made.into_iter().for_each(|f| p.fns.push(f.name.clone(), f));
         }

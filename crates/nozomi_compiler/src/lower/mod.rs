@@ -32,6 +32,7 @@ mod implement;
 mod library;
 mod lints;
 mod listed;
+mod listed_for_c;
 mod maps;
 mod ownership;
 mod parts;

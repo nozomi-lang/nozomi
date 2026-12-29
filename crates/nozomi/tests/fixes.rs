@@ -1161,13 +1161,14 @@ fn fix_leaves_a_file_with_uncommitted_changes() {
 
 /// The codes that need several files, a Rust crate, Miri or a mistake in the
 /// compiler, so their pages have no program that `check` can try.
-const WITHOUT_EXAMPLE: [&str; 16] = [
+const WITHOUT_EXAMPLE: [&str; 17] = [
     "backend",
     "interface-mismatch",
     "memory-leak",
     "missing-module",
     "no-main",
     "non-canonical",
+    "not-for-c",
     "not-for-rust",
     "package",
     "private",

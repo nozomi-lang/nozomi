@@ -220,12 +220,78 @@ let code = unsafe Sqlite.sqlite3_exec db sql.start (Some add_row) (C.pointer &mu
 [`examples/cities`](../examples/cities) has a whole program with SQLite: statements that free
 themselves, and a function in Nozomi that the SQL calls.
 
+## Calling Nozomi From C
+
+`nozomi build --c` makes a library of a file, with a header. The `.nzi` next to the file lists what
+C can use:
+
+```fsharp
+// pricing.nzi
+
+/// Prices for a shop.
+
+struct Item deriving Copy, Clone
+  id: u32
+  cents: u64
+
+/// Adds tax to the price.
+val add_tax : &mut Item -> f64 -> ()
+val is_cheap : &Item -> bool
+```
+
+```fsharp
+// pricing.nz
+let add_tax item rate =
+  item.cents = u64.truncate_from (f64.from item.cents * (1.0 + rate))
+
+let is_cheap item = item.cents < 100
+```
+
+```sh
+nozomi build --c pricing.nz -o pricing
+```
+
+The folder then has `pricing.h`, `libpricing.a`, and a shared library, `libpricing.dylib` on a Mac
+and `libpricing.so` on Linux. Every name in the header starts with the name of the file, since C has
+one space for all names:
+
+```c
+/// Adds tax to the price.
+void pricing_add_tax(pricing_Item *item, double rate);
+
+bool pricing_is_cheap(const pricing_Item *item);
+```
+
+```c
+#include "pricing/pricing.h"
+
+int main(void) {
+    pricing_Item tea = { 1, 250 };
+    pricing_add_tax(&tea, 0.2);
+    return pricing_is_cheap(&tea);
+}
+```
+
+```sh
+cc main.c pricing/libpricing.a -lm -o main
+```
+
+- **Types** are those of the table above: numbers, `bool`, pointers, and structs of these, which
+  the `.nzi` shows with their fields. A `&Item` is a `const pricing_Item *`, and a `&mut Item` a
+  `pricing_Item *`. Anything else is an error at its line, which says what to write.
+- **When something stops**, such as an index that is too large, the process prints the message with
+  its line, and aborts. C can't catch it. Give back a number for what can go wrong.
+- **A null pointer** for a `&Item` stops too. A `*const Item` can be null, and the function asks it
+  `.is_null`.
+- A C library that the file uses has to be linked too: `-lsqlite3`.
+
 ## What Is Missing
 
 - A function as the result of a C function, or as a field of a struct.
 - Functions with any number of arguments such as `printf`, unions, arrays in a struct, and macros.
   Write a `const` for a number that a header gives with `#define`.
 - `nozomi run --check-unsafe` can't look into C.
+- A library for C gives and takes no texts, lists or structs that hide their fields yet.
 - A [crate for Rust](rust-crates.md#calling-nozomi-from-rust) can't use a C library.
 - C has its own buffer for what it prints. In a file or a pipe, its lines can come at another place
   than on a terminal.
