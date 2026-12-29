@@ -12,6 +12,7 @@
 - [The commands](commands.md)
 - [Packages](packages.md)
 - [Using Rust crates](rust-crates.md)
+- [Rust crates we tried](rust-crates-tried.md)
 
 **See how it works**
 

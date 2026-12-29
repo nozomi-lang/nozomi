@@ -89,7 +89,8 @@ Rust crate if Rust allows it, also in a `Mutex` or a Map. An `Rc` stays on its t
 
 ## Examples
 
-These programs run in the crate tests. The versions are the ones tried.
+These programs run in the crate tests. The versions are the ones tried. [Rust Crates We
+Tried](rust-crates-tried.md) has 40 more examples, and what to do where one needs another way.
 
 | Crate | Example |
 | --- | --- |
