@@ -1,0 +1,6 @@
+use Rust.shapes.pairs.pair
+
+let main () =
+  let word = "Tea"
+  let mixed = pair word.upper "tea"
+  print "#{mixed.sizes:?}"

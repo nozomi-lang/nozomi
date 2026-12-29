@@ -1,0 +1,13 @@
+use Rust.shapes.pairs.pair
+
+let sizes (old: &String) (new: &String) = (pair old new).sizes
+
+/// What a `Pair` is of follows from both arguments: `Input<Output = T>`.
+let main () =
+  let texts = pair "tea\nrice" "milk"
+  print "#{texts.sizes:?} #{texts.first}"
+
+  let old = ["a", "b"].join "\n"
+  let again = pair old "c"
+  print "#{again.sizes:?} #{again.first}"
+  print "#{sizes old "tea":?}"

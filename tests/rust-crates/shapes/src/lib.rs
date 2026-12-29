@@ -26,6 +26,7 @@ pub mod grids;
 mod hidden;
 pub mod lent;
 pub mod nets;
+pub mod pairs;
 pub mod piles;
 /// A module and a function in it with one name.
 pub mod search {

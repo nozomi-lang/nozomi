@@ -423,6 +423,12 @@ impl<'a> Checker<'a> {
                     item => self.subst_params(&item, &pmap),
                 };
 
+                if let (SAME, Ty::Tuple(both)) = (name.as_str(), &result) {
+                    let what = self.with_families(both[0].clone(), span);
+                    self.expect(&what, &both[1], span);
+                    continue;
+                }
+
                 self.deferred.push(Deferred::Item { of: pmap[p].clone(), name, result, span: span.clone() });
             }
         }

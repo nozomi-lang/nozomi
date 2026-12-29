@@ -26,6 +26,8 @@ pub const ITERATOR: &str = "Iterator";
 /// Before the name of a trait that a function of a crate asks for. A program that asks
 /// for one itself writes only the name.
 pub const ASKED: &str = "asked ";
+/// `Output = T` of a type parameter: a pair of types that are the same.
+pub const SAME: &str = "asked same";
 
 /// The crates a program uses, and what the backend needs to call them.
 #[derive(Debug, Clone, Default)]
@@ -534,7 +536,7 @@ pub const ITEM: &str = "(item)";
 pub const LENT_ITEM: &str = "(lent item)";
 
 /// `Rust.shapes.dyn Shape` is the type of a `Box<dyn Shape>`.
-const OBJECT: &str = ".dyn ";
+pub const OBJECT: &str = ".dyn ";
 /// Without the box, as in `&dyn Shape`, there is this after it.
 const UNBOXED: &str = " + ?Sized";
 

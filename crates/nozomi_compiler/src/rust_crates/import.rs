@@ -2090,9 +2090,10 @@ impl Importer {
         };
         let params = params.into_iter().map(|p| p.1).collect();
         let is_unsafe = def.is_unsafe;
-        let lends = sig.has("output").map(|to| lends(&inputs, to, &scope.lifetimes)).unwrap_or_default();
-        let keeps = keeps(&inputs, &scope.lifetimes);
-        let to_threads = to_threads(&inputs, &bounds_of(data), &scope.docs);
+        let around = bounds_of(data);
+        let lends = sig.has("output").map(|to| lends(&inputs, to, &scope.lifetimes, &around)).unwrap_or_default();
+        let keeps = keeps(&inputs, &scope.lifetimes, &around);
+        let to_threads = to_threads(&inputs, &around, &scope.docs);
         Ok((def, RustFn { path, params, ret, generics, is_unsafe, is_value: false, lends, keeps, to_threads }))
     }
 
@@ -2248,6 +2249,20 @@ impl Importer {
         }
 
         let mut related = Vec::new();
+
+        // `Old: IntoDiffInput<Output = T>`
+        for tr in bounds.iter().filter_map(|b| trait_of(b)) {
+            let all = tr.has("args").and_then(|a| a.get("angle_bracketed")?.get("constraints"));
+
+            for c in all.map(|c| c.items()).unwrap_or_default() {
+                let Some(is) = c.get("binding").and_then(|b| b.get("equality")?.get("type")) else { continue };
+                let what = self.associated_in(tr, vec![], RustTy::Param(own.into()), name(c), scope);
+
+                if let (Ok(Some(what)), Ok(is)) = (what, self.ty(is, scope)) {
+                    related.push((SAME.into(), written_type(&RustTy::Tuple(vec![what, is]))));
+                }
+            }
+        }
 
         for (name, t) in found {
             if let Ok(t) = self.ty(t, scope) {
@@ -3639,10 +3654,11 @@ fn borrows(t: &Json, of_self: &[String]) -> Vec<(Option<String>, bool)> {
 
 /// The arguments that a result borrows from, as the signature says it. A
 /// lifetime that is left out is the one of `self`, or the only one there is.
-fn lends(inputs: &[Json], to: &Json, of_self: &[String]) -> Vec<(usize, bool)> {
+fn lends(inputs: &[Json], to: &Json, of_self: &[String], generics: &[(String, Vec<&Json>)]) -> Vec<(usize, bool)> {
     let args = inputs.iter().enumerate().filter_map(|(i, x)| Some((i, x.items().get(1)?)));
-    let given: Vec<(usize, Option<String>, bool)> =
-        args.flat_map(|(i, t)| borrows(t, of_self).into_iter().map(move |(n, inside)| (i, n, inside))).collect();
+    let all: Vec<(usize, Option<String>, bool)> = args
+        .flat_map(|(i, t)| given(t, of_self, generics).into_iter().map(move |(n, inside)| (i, n, inside)))
+        .collect();
     let has_self = inputs.first().is_some_and(|x| x.items().first().and_then(Json::str) == Some("self"));
     let is_lifetime = |n: &Option<String>| n.as_ref().is_none_or(|n| n.starts_with('\''));
     let mut out = Vec::new();
@@ -3653,7 +3669,7 @@ fn lends(inputs: &[Json], to: &Json, of_self: &[String]) -> Vec<(usize, bool)> {
             None if has_self => g.0 == 0 && !g.2,
             None => is_lifetime(&g.1),
         };
-        let from: Vec<_> = given.iter().filter(is_from).collect();
+        let from: Vec<_> = all.iter().filter(is_from).collect();
 
         if name.is_some() || has_self || from.len() == 1 {
             out.extend(from.iter().map(|g| (g.0, g.2)));
@@ -3665,9 +3681,23 @@ fn lends(inputs: &[Json], to: &Json, of_self: &[String]) -> Vec<(usize, bool)> {
     out
 }
 
+/// What an argument of this type can borrow. An `Old: IntoDiffInput<'old>` can be a borrow
+/// for `'old`.
+fn given(t: &Json, of_self: &[String], generics: &[(String, Vec<&Json>)]) -> Vec<(Option<String>, bool)> {
+    let mut all = borrows(t, of_self);
+    let own = t.get("generic").and_then(Json::str);
+
+    for bound in generics.iter().filter(|g| Some(g.0.as_str()) == own).flat_map(|g| &g.1) {
+        let args = trait_of(bound).and_then(|t| t.has("args")).map(|args| borrows(args, &[])).unwrap_or_default();
+        all.extend(args.into_iter().filter(|b| b.0.as_ref().is_some_and(|n| n.starts_with('\''))));
+    }
+
+    all
+}
+
 /// The arguments that can stay in what a `&mut` argument leads to: those with a lifetime
 /// or a type parameter that is in there too, as in `put(&mut Sink<'a>, &'a str)`.
-fn keeps(inputs: &[Json], of_self: &[String]) -> Vec<(usize, usize, bool)> {
+fn keeps(inputs: &[Json], of_self: &[String], generics: &[(String, Vec<&Json>)]) -> Vec<(usize, usize, bool)> {
     let args: Vec<_> = inputs.iter().filter_map(|x| x.items().get(1)).collect();
     let mut out = Vec::new();
 
@@ -3679,7 +3709,8 @@ fn keeps(inputs: &[Json], of_self: &[String]) -> Vec<(usize, usize, bool)> {
         let has: Vec<_> = borrows(t, of_self).into_iter().filter(|b| b.1).filter_map(|b| b.0).collect();
 
         for (from, t) in args.iter().enumerate().filter(|(from, _)| *from != into) {
-            let kept = borrows(t, of_self).into_iter().filter(|b| b.0.as_ref().is_some_and(|n| has.contains(n)));
+            let kept =
+                given(t, of_self, generics).into_iter().filter(|b| b.0.as_ref().is_some_and(|n| has.contains(n)));
             out.extend(kept.map(|b| (into, from, b.1)));
         }
     }

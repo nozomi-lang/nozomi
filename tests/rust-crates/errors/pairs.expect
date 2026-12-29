@@ -1,0 +1,2 @@
+5: error[type-mismatch]: expected `Vector<u8>`, found `String`
+8: error[missing-impl]: `bool` doesn't implement `Input`, which this Rust function needs

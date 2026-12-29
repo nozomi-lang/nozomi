@@ -1,0 +1,22 @@
+use Rust.similar.{ChangeTag, TextDiff}
+
+/// Show which lines changed, and how alike both texts are.
+let show (old: &String) (new: &String) =
+  let diff = TextDiff.from_lines old new
+
+  for change in diff.iter_all_changes
+    let sign =
+      match change.tag with
+        | .Delete -> "-"
+        | .Insert -> "+"
+        | .Equal -> " "
+    print "#{sign} #{change.value.trim_end}"
+
+  print "#{diff.ratio:.2}"
+
+let main () =
+  show "tea\nrice\nmilk" "tea\nbread\nmilk"
+
+  let words = TextDiff.from_words "one two" "one three"
+  for change in words.iter_all_changes
+    print change

@@ -126,7 +126,11 @@ impl<'a> Checker<'a> {
                     // One for all types that this value leaves open.
                     let is_told = self.errors.iter().any(|e| e.span.start == span.start);
 
-                    if is_told || args.iter().any(|t| self.holds_error(t)) {
+                    // What a `dyn Handler<Out = u32>` has is in its own brackets.
+                    let of = args.first().map(|t| self.resolve(t));
+                    let is_object = matches!(of, Some(Ty::Con(n, _)) if n.contains(OBJECT));
+
+                    if is_told || is_object || args.iter().any(|t| self.holds_error(t)) {
                         continue;
                     }
 
@@ -383,7 +387,14 @@ impl<'a> Checker<'a> {
                 let Some(found) = self.family(&name, &args, &span) else {
                     return Some(Deferred::Family { name, args, is, span });
                 };
-                self.expect(&found, &is, &span);
+
+                // A value without the trait has no such type either.
+                if self.errors.iter().any(|e| e.span == span) {
+                    let _ = self.unify(&found, &is, &span);
+                } else {
+                    self.expect(&found, &is, &span);
+                }
+
                 None
             }
             Deferred::Item { of, name, result, span } if name.starts_with(ASKED) => {

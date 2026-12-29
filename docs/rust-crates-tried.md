@@ -1,8 +1,8 @@
 # Rust Crates We Tried
 
 We took 40 popular Rust crates and wrote a short program for each in Nozomi, most of them after
-an example in the documentation of the crate. This page says how that went: 30 work, 9 work if
-you write something in another way, and one doesn't work yet.
+an example in the documentation of the crate. This page says how that went: 31 work, and 9
+work if you write something in another way.
 
 This was tried on 29 December 2026, on macOS 27.2 with an Apple processor and Rust 1.100.1. Each
 program was checked, run with `nozomi run` and built with `nozomi build`, and both printed the
@@ -38,6 +38,7 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | semver 1.0.28 | See if a version fits `>=1.2.3, <1.8.0` |
 | serde_json 1.0.157 | Read JSON into a value and into a struct |
 | sha2 0.11.3 | Hash bytes at once and in parts |
+| similar 3.3.0 | Show which lines of two texts are different |
 | tempfile 3.27.0 | Write a file for a short time and read it |
 | thiserror 2.0.27 | Give each error of an enum its text |
 | time 0.3.55 | Get the time now, and make a date |
@@ -193,9 +194,3 @@ let main () =
   sorted.sort
   print "#{sorted:?}"
 ```
-
-## This Doesn't Work Yet
-
-| Crate | What doesn't work |
-| --- | --- |
-| similar 3.3.0 | Comparing two texts with `TextDiff.from_lines`: `check` accepts it, but it doesn't build ([#430](https://github.com/nozomi-lang/nozomi/issues/430)). Comparing two lists works, with `capture_diff_slices` |
