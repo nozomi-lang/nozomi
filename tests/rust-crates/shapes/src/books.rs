@@ -42,3 +42,16 @@ where
 {
     B::open(Cursor::new(text.to_string()))
 }
+
+/// A book that is read from any `From`, but only as what that has.
+#[derive(Debug)]
+pub struct Lazy<From>(From);
+impl Book<Cursor<String>> for Lazy<Cursor<String>> {
+    type Problem = PlainProblem;
+    fn open(from: Cursor<String>) -> Result<Self, PlainProblem> {
+        if from.get_ref().is_empty() { Err(PlainProblem::Empty) } else { Ok(Lazy(from)) }
+    }
+    fn pages(&self) -> Vec<String> {
+        self.0.get_ref().split('|').map(String::from).collect()
+    }
+}

@@ -60,6 +60,8 @@ impl<'a> Checker<'a> {
         }
 
         self.solve(false);
+        self.settle_families();
+        self.solve(false);
         // Converts with an open target: the function's error type is the
         // error it passes on.
         let pending = std::mem::take(&mut self.deferred);
@@ -190,6 +192,31 @@ impl<'a> Checker<'a> {
                 | Deferred::Logic { .. }
                 | Deferred::Scope { .. } => {}
                 Deferred::Within { of, result, span } => self.expect(&result, &of, &span),
+            }
+        }
+    }
+
+    /// `Xlsx<_>` is a `Reader<BufReader<File>>` only if the `_` is a `BufReader<File>`: a
+    /// type can be told by the only impl that fits.
+    fn settle_families(&mut self) {
+        let open = self.deferred.iter().filter_map(|d| match d {
+            Deferred::Family { name, args, span, .. } => Some((name.clone(), args.clone(), span.clone())),
+            _ => None,
+        });
+
+        for (name, args, span) in open.collect::<Vec<_>>() {
+            if args.first().is_none_or(|t| matches!(self.resolve(t), Ty::Var(_))) {
+                continue;
+            }
+
+            let Some(takes) = self.only_family(&name, &args) else { continue };
+            let mut params = Vec::new();
+            takes.iter().for_each(|t| self.free_params(t, &mut params));
+            let fresh = params.into_iter().map(|p| (p, self.fresh(Kind::Any, &span))).collect();
+
+            for (takes, given) in takes.iter().zip(&args) {
+                let takes = self.subst_params(takes, &fresh);
+                let _ = self.unify(&takes, given, &span);
             }
         }
     }

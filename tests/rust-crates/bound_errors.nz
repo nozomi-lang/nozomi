@@ -1,4 +1,4 @@
-use Rust.shapes.books.{open_book, Book, Plain, PlainProblem}
+use Rust.shapes.books.{open_book, Book, Lazy, Plain, PlainProblem}
 use Rust.shapes.Title
 
 // The error is the one that the trait in the bound names.
@@ -18,3 +18,7 @@ let main () =
 
   let title = Title.of "four"
   print "#{count &*title:?}"
+
+  // Only one kind of `Lazy` can be opened.
+  let lazy: Lazy<_> = (open_book "five|six").unwrap
+  print "#{lazy.pages:?}"

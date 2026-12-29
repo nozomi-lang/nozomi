@@ -771,6 +771,19 @@ impl<'a> Checker<'a> {
 
         None
     }
+    /// What the impl is for that has an associated type for these types, if just one can be
+    /// meant.
+    pub(super) fn only_family(&self, name: &str, args: &[Ty]) -> Option<Vec<Ty>> {
+        let is_open = |t: &Ty| matches!(t, Ty::Con(n, _) if is_family(n));
+        let may_fit = |takes: &[Ty]| {
+            let mut known = HashMap::new();
+            takes.iter().zip(args).all(|(a, b)| self.fits(a, b, &mut known) != Fits::No)
+        };
+        let mut all = self.families.get(name)?.iter().map(|f| &f.0).filter(|takes| may_fit(takes));
+        let only = all.next().filter(|takes| all.next().is_none() && !takes.iter().any(is_open))?;
+        Some(only.clone())
+    }
+
     fn fits(&self, wanted: &Ty, t: &Ty, known: &mut HashMap<u32, Ty>) -> Fits {
         let t = self.resolve(t);
 
