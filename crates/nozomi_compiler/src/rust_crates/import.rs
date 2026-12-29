@@ -2151,6 +2151,31 @@ impl Importer {
         false
     }
 
+    /// The type parameters that are only the futures of functions, and what these give: the `Fut`
+    /// of `fn on_upgrade<F: FnOnce(Socket) -> Fut, Fut: Future<Output = ()>>(self, f: F)`.
+    fn futures_of_functions(
+        &mut self,
+        open: &[(String, Vec<&Json>)],
+        sig: &Json,
+        scope: &Scope,
+    ) -> Result<Vec<(String, RustTy)>, Refused> {
+        let mut found = Vec::new();
+
+        for (own, bounds) in open {
+            let of_functions = open.iter().flat_map(|o| &o.1).filter_map(|b| bound(b)?.args?.get("parenthesized"));
+            let mut given = of_functions.filter_map(|f| f.has("output")?.get("generic")?.str());
+            // The `Then<Self, Fut, F>` that a function gives back needs its name.
+            let is_named = sig.any(&|t| t.get("generic").and_then(Json::str) == Some(own));
+            let is_given = !is_named && given.any(|t| t == own);
+
+            if let Some(t) = self.awaited_of(bounds, scope)?.filter(|_| is_given) {
+                found.push((own.clone(), t));
+            }
+        }
+
+        Ok(found)
+    }
+
     /// What a future gives: `impl Future<Output = T>`, or one in a box, with or without a
     /// name of its own, such as `BoxFuture<T>`.
     fn awaited(&mut self, t: &Json, scope: &Scope) -> Result<Option<RustTy>, Refused> {
@@ -2160,7 +2185,11 @@ impl Importer {
             Some(("resolved_path", path)) => return self.awaited_in(path, scope),
             _ => &[],
         };
-        let Some(future) = bounds.iter().filter_map(bound).find(|b| b.trait_ == "Future") else { return Ok(None) };
+        self.awaited_of(&bounds.iter().collect::<Vec<_>>(), scope)
+    }
+    fn awaited_of(&mut self, bounds: &[&Json], scope: &Scope) -> Result<Option<RustTy>, Refused> {
+        let mut bounds = bounds.iter().filter_map(|b| bound(b));
+        let Some(future) = bounds.find(|b| b.trait_ == "Future") else { return Ok(None) };
         let all = future.args.and_then(|a| a.get("angle_bracketed")?.get("constraints"));
         let output = all.and_then(|all| all.items().iter().find(|c| name(c) == "Output"));
         let output = output.and_then(|c| c.get("binding")?.get("equality")?.get("type"));
@@ -2218,10 +2247,21 @@ impl Importer {
             }
         }
 
+        let futures = self.futures_of_functions(&open, sig, &scope)?;
+
         // Once more, for the ones that named each other.
         for (own, bounds) in &open {
             match self.from_bounds(bounds, &scope)? {
+                Some(RustTy::Fn(ps, ret, called)) => {
+                    let gives = futures.iter().find(|f| *ret == RustTy::Param(f.0.clone()));
+                    let t = match gives {
+                        Some((_, t)) => RustTy::Fn(ps, t.clone().boxed(), Called { is_awaited: true, ..called }),
+                        None => RustTy::Fn(ps, ret, called),
+                    };
+                    scope.types.insert(own.clone(), t);
+                }
                 Some(t) => drop(scope.types.insert(own.clone(), t)),
+                None if futures.iter().any(|f| f.0 == *own) => {}
                 None => generics.push(items_of(own, bounds, data).unwrap_or_else(|| own.clone())),
             }
         }
@@ -4787,11 +4827,10 @@ fn written(t: &RustTy, inside: bool) -> Type {
         RustTy::SortedMap(n, k, v) => path(n, vec![written(k, inside), written(v, inside)]),
         RustTy::Map(k, v) => path("Map", vec![written(k, inside), written(v, inside)]),
         RustTy::Range(t) | RustTy::AnyRange(t) => path("Range", vec![written(t, inside)]),
-        RustTy::Fn(ps, r, _) if ps.is_empty() => {
-            Type::Fn { params: vec![Type::Tuple(vec![])], ret: Box::new(written(r, inside)) }
-        }
-        RustTy::Fn(ps, r, _) => {
-            Type::Fn { params: ps.iter().map(|t| written(t, inside)).collect(), ret: Box::new(written(r, inside)) }
+        RustTy::Fn(ps, r, called) => {
+            let ps = if ps.is_empty() { &[RustTy::Unit][..] } else { ps };
+            let ret = if called.is_awaited { path(ASYNC, vec![written(r, inside)]) } else { written(r, inside) };
+            Type::Fn { params: ps.iter().map(|t| written(t, inside)).collect(), ret: Box::new(ret) }
         }
         RustTy::Error => path("Error", vec![]),
         RustTy::Named(n, args) => path(n, args.iter().map(written_exact).collect()),

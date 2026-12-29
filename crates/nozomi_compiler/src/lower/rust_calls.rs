@@ -509,21 +509,30 @@ impl<'a> Lowerer<'a> {
                 let want = self.plain(t, span);
                 let work = self.arg(a, None);
 
+                if matches!(work.kind, Kind::Closure { .. }) {
+                    return with_await(work);
+                }
+
                 if !matches!(&work.kind, Kind::Call(_, xs) if xs.is_empty()) {
                     let e = self.error("type-mismatch", &work.span, "Rust calls this itself, for each request");
                     e.help = Some("give it the function, without its arguments".into());
                 }
 
                 let span = work.span.clone();
-                ex(Kind::Closure { params: vec![], body: bx(work), moves: false }, want, &span)
+                with_await(ex(Kind::Closure { params: vec![], body: bx(work), moves: false }, want, &span))
             }
-            RustTy::Fn(_, ret, _) => {
+            RustTy::Fn(_, ret, called) => {
                 if ret.holds_borrow() {
                     self.unsupported(span, "a function that returns a borrow to Rust");
                 }
 
                 let want = self.plain(t, span);
-                self.arg(a, Some(&want))
+                let work = self.arg(a, Some(&want));
+                if called.is_awaited {
+                    with_await(work)
+                } else {
+                    work
+                }
             }
             // `Some (&mut space)` isn't borrowed once more.
             RustTy::Option(inner) if matches!(**inner, RustTy::Ref(true, _)) => {
@@ -655,7 +664,14 @@ impl<'a> Lowerer<'a> {
                     return (name.clone(), shape.clone());
                 }
 
-                if own.is_some_and(|g| g.is_awaited) {
+                // `from_fn` of `axum` takes anything, and only what gets its result says more. All
+                // that Rust can do with an `async` function is to call it and await that.
+                let is_async = matches!(t, Ty::Fn(_, gives) if matches!(**gives, Ty::Future(_)));
+
+                // In a value of the crate, it is done already.
+                let is_given = f.params.iter().any(|t| matches!(t, RustTy::Param(p) if p == name));
+
+                if is_given && own.is_some_and(|g| g.is_awaited || g.is_free && is_async) {
                     // The name of a function without parameters is a call of it.
                     let (ps, gives) = if let Ty::Fn(ps, gives) = t { (ps.as_slice(), &**gives) } else { (&[][..], t) };
 
@@ -1967,3 +1983,28 @@ fn written_lengths(tuple: &Arg) -> Vec<Option<usize>> {
     }
 }
 
+/// A function that Rust awaits, with the `await` around the future that its body gives.
+fn with_await(mut work: Expr) -> Expr {
+    fn end(e: &mut Expr) {
+        let Ty::Future(gives) = e.ty.clone() else { return };
+
+        match &mut e.kind {
+            Kind::Block(_, Some(last)) => end(last),
+            Kind::If(_, a, Some(b)) => [a, b].into_iter().for_each(|x| end(x)),
+            Kind::Match(_, arms) => arms.iter_mut().for_each(|arm| end(&mut arm.body)),
+            _ => {
+                let span = e.span.clone();
+                let future = std::mem::replace(e, unit(&span));
+                *e = ex(Kind::Await(bx(future)), (*gives).clone(), &span);
+            }
+        }
+
+        e.ty = *gives;
+    }
+
+    if let Kind::Closure { body, .. } = &mut work.kind {
+        end(body);
+    }
+
+    work
+}

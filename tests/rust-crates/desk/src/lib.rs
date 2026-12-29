@@ -322,3 +322,66 @@ impl<T> Parcel<T> {
 
 /// Most parcels are letters.
 pub type Letter<T = Paper> = Parcel<T>;
+
+/// A line to somebody who asks more than once.
+#[derive(Debug)]
+pub struct Line(Vec<u32>);
+
+impl Line {
+    pub async fn next(&mut self) -> Option<u32> {
+        pause(1).await;
+        self.0.pop()
+    }
+}
+
+/// Runs what waits on a line, on a thread of its own.
+pub fn on_line<F, Fut>(numbers: Vec<u32>, work: F) -> std::thread::JoinHandle<()>
+where
+    F: FnOnce(Line) -> Fut + Send + 'static,
+    Fut: Future<Output = ()> + Send + 'static,
+{
+    std::thread::spawn(move || {
+        let task = Arc::new(Task {
+            work: Mutex::new(Some(Box::pin(async move { work(Line(numbers)).await.into_reply() }))),
+            answer: Mutex::new((None, None)),
+        });
+        task.clone().wake();
+
+        while task.answer.lock().unwrap().0.is_none() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    })
+}
+
+/// Runs before each handler of a desk. What `F` has to be is only said where a desk gets this.
+#[derive(Clone)]
+pub struct Before<F, T>(F, std::marker::PhantomData<fn(T)>);
+
+pub fn before<F, T>(work: F) -> Before<F, T> {
+    Before(work, std::marker::PhantomData)
+}
+
+pub trait Look<T>: Send + Sync + 'static {
+    fn look(&self, path: String) -> Boxed<String>;
+}
+
+impl<F, Fut, T: From<String> + Send> Look<T> for F
+where
+    F: Fn(T) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = String> + Send + 'static,
+{
+    fn look(&self, path: String) -> Boxed<String> {
+        Box::pin(self(path.into()))
+    }
+}
+
+impl Open {
+    /// The handlers get the path that `first` makes of each one.
+    pub fn after<F: Look<T>, T: 'static>(self, first: Before<F, T>) -> Open {
+        let first = Arc::new(first.0);
+        Open(Arc::new(move |path| {
+            let (first, next) = (first.clone(), self.0.clone());
+            Box::pin(async move { next(first.look(path).await).await })
+        }))
+    }
+}

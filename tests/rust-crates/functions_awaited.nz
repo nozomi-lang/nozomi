@@ -1,0 +1,38 @@
+// A crate calls a function and awaits what it gives, without a trait for that.
+
+use Rust.desk.{Desk, Last, Line, before, on_line, pause}
+use Rust.std.sync.Arc
+
+let async count (sum: Arc<Atomic<u32>>) (mut line: Line) =
+  while true
+    let Some n = await line.next else break
+    _ = sum.fetch_add n .Relaxed
+    await pause 1
+
+let async first (sum: &Atomic<u32>) (line: &mut Line) =
+  let n = await line.next |> .unwrap_or 0
+  _ = sum.fetch_add (n * 10) .Relaxed
+
+let async one (sum: Arc<Atomic<u32>>) (mut line: Line) =
+  await first (*sum) &mut line
+
+let async tea (name: Last<String>) : String = "a cup of #{name.0}"
+
+let async in_english (path: String) : String =
+  await pause 1
+  path.replace "/tee" "/tea"
+
+let async main () =
+  let sum: Arc<Atomic<u32>> = Arc.new (Atomic.new 0)
+  let own = sum.clone
+  let work = on_line [1, 2, 3] move fun line -> count own line
+  _ = work.join
+  print (sum.load .Relaxed)
+
+  let own = sum.clone
+  let work = on_line [5, 4] move fun line -> one own line
+  _ = work.join
+  print (sum.load .Relaxed)
+
+  let desk = Desk.new |> .on "/tea" tea |> .with_state () |> .after (before in_english)
+  print (await desk.ask "/tee/mint")

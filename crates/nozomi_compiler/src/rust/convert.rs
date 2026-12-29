@@ -525,7 +525,7 @@ impl Printer<'_> {
 
         let is_sent = std::mem::replace(&mut self.is_sent, true);
         put!(self, "let r = ");
-        self.expr(&Expr { kind: Kind::Await(Box::new(body.clone())), ty: owned(ret), span: body.span.clone() });
+        self.expr(body);
         put!(self, "; {} }}", self.give("r", ret));
         self.is_sent = is_sent;
     }

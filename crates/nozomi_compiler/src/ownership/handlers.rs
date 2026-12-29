@@ -8,7 +8,7 @@ use crate::ast::Span;
 use crate::check::CheckError;
 use crate::core::{Expr, Kind, Program, Ty};
 use crate::lower::source_name;
-use crate::rust_crates::{Path, RustTy};
+use crate::rust_crates::{Path, RustFn, RustTy};
 use nozomi_syntax::table::{HashMap, HashSet, New};
 
 /// A function that Rust gets, and which one of Rust gets it.
@@ -91,7 +91,9 @@ fn rename(e: &mut Expr, sent: &HashSet<String>) {
 }
 
 fn given(p: &Program) -> Vec<Given> {
-    if !p.crates.fns.values().flatten().any(|f| f.generics.iter().any(|g| g.is_awaited)) {
+    let awaits = |f: &RustFn| f.generics.iter().any(|g| g.is_awaited || g.is_free) || f.params.iter().any(is_awaited);
+
+    if !p.fns.iter().any(|f| f.is_async) || !p.crates.fns.values().flatten().any(awaits) {
         return vec![];
     }
 
@@ -152,7 +154,7 @@ pub fn check(p: &Program, library: &[Span]) -> Vec<CheckError> {
         look.current.clear();
 
         if let Kind::Closure { body, .. } = &mut given.work.kind {
-            look.future(body);
+            look.at(body);
         }
 
         while let Some(mut e) = left.pop() {
@@ -220,6 +222,11 @@ impl Look<'_> {
             // What is wrong is said where it is made.
             Kind::Local(_) => {}
             Kind::Move(x) | Kind::Copy(x) => self.at(x),
+            // A function that Rust awaits is looked at on its own.
+            Kind::Rust(of, xs) => {
+                let own = xs.iter_mut().zip(&of.params).filter(|(_, t)| !is_awaited(t));
+                own.for_each(|(x, _)| self.at(x));
+            }
             _ if matches!(e.ty, Ty::Future(_)) => self.found.push((A_VALUE.into(), e.span.clone())),
             _ => e.parts(&mut |x| self.at(x)),
         }
@@ -230,8 +237,8 @@ impl Look<'_> {
         // What the crate gives to its handler is the crate's own matter.
         let is_handler = self.current.is_empty();
 
-        if let (Kind::Call(_, xs) | Kind::Rust(_, xs), false) = (&e.kind, is_handler) {
-            xs.iter().for_each(|x| self.stays(x));
+        if let Kind::Call(_, xs) | Kind::Rust(_, xs) = &e.kind {
+            xs.iter().filter(|x| !is_handler || !is_variable(x)).for_each(|x| self.stays(x));
         }
 
         let what = match &mut e.kind {
@@ -308,9 +315,17 @@ impl Look<'_> {
     }
 }
 
+fn is_variable(e: &Expr) -> bool {
+    match &e.kind {
+        Kind::Move(x) | Kind::Copy(x) | Kind::Ref(x) | Kind::RefMut(x) => is_variable(x),
+        kind => matches!(kind, Kind::Local(_)),
+    }
+}
+
 fn called(e: &Expr) -> Option<&str> {
     match &e.kind {
-        Kind::Closure { body, .. } | Kind::Keeping(_, body) => called(body),
+        Kind::Closure { body, .. } | Kind::Keeping(_, body) | Kind::Await(body) => called(body),
+        Kind::Block(all, Some(last)) if all.is_empty() => called(last),
         Kind::Call(name, _) => Some(name),
         _ => None,
     }

@@ -537,6 +537,21 @@ Tokio runs these functions, as in a program in Rust. That is not how your other 
   request would fail.
 - They can't call themselves again, and a future has to be awaited right where it is made.
 
+The same goes for a middleware, and for a function that a crate awaits without a trait of its own.
+It can be a `fun` that calls an `async` function of yours. Here `follow` and `count` are two:
+
+```fsharp
+let async count (request: Request) (next: Next) : Response =
+  print request.uri.path
+  await next.run request
+
+let async live (upgrade: WebSocketUpgrade) : Response =
+  upgrade.on_upgrade move fun socket -> follow socket
+
+let router () : Router =
+  Router.new |> .route "/live" (get live) |> .layer (from_fn count)
+```
+
 [`examples/teas`](../examples/teas) is a small service with JSON.
 
 ## Derives
@@ -888,7 +903,7 @@ Nothing is lost if a crate ends the program with `std::process::exit`. Only
 - A derive for an operator or for a trait of Rust's library, such as `Add` of `derive_more` and
   `EnumString` of `strum`.
 - Your own crates under a `.cargo/config.toml` that sets `[build] target`.
-- Giving an `async` function to a crate, and [what else async crates can't do](#async-crates).
+- [Some things in the functions that an async crate calls](#handlers).
 - Some associated types of Rust's own traits. `J::Item` and `J::IntoIter` work
   if all that a function wants of `J` is that a `for` can go over it. A Map needs
   `.to_vector` first.
