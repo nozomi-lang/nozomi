@@ -1,0 +1,34 @@
+// A task that Rust awaits gives what Rust knows: its own text, list and `Tea`.
+
+use Rust.desk.{FlowExt, each, pause}
+
+struct Tea deriving Rust.shapes.Part, Debug
+  name: String
+  cups: u32
+
+let async greet (name: String) : String =
+  await pause 1
+  "hello #{name}"
+
+let async letters (name: &String) : Vector<String> =
+  await pause 1
+  name.chars.map (fun c -> "#{c}") |> .collect
+
+let async tea (name: &String) (cups: u32) : Result<Tea, String> =
+  await pause 1
+  if cups == 0 then Err "no #{name}" else Ok (Tea { name: name.clone, cups })
+
+let async wait (time: u64) : Duration =
+  await pause 1
+  millis time
+
+let main () =
+  let names = ["ada", "bo"]
+  print "#{each names.clone |> .changed (fun name -> greet name) |> .awaited |> .all:?}"
+  print "#{each names.clone |> .changed (fun name -> letters &names[0]) |> .awaited |> .all:?}"
+  print "#{each [3u64, 1500] |> .changed (fun time -> wait time) |> .awaited |> .all:?}"
+
+  for answer in each [2u32, 0] |> .changed (fun cups -> tea &names[1] cups) |> .awaited |> .all
+    match answer with
+      | Ok tea -> print "#{tea:?}"
+      | Err why -> print why

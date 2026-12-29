@@ -1,0 +1,5 @@
+["hello ada", "hello bo"]
+[["a", "d", "a"], ["a", "d", "a"]]
+[3ms, 1.50s]
+Tea { name: "bo", cups: 2 }
+no bo

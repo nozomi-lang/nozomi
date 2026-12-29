@@ -168,6 +168,7 @@ impl Printer<'_> {
                 inside.extend(args);
                 format!("{}{}", t.path, angled(&inside))
             }
+            RustTy::Core(Ty::Future(gives)) => format!("nz::Fut<'_, {}>", one(&self.crates.inside(gives))),
             RustTy::Core(t) => self.ty(t),
             RustTy::Twin(t) => self.twin_path(t),
             RustTy::Iter(_)
@@ -717,6 +718,7 @@ impl Printer<'_> {
             RustTy::Duration(_) => format!("nz::rust_duration({x})"),
             RustTy::Error => format!("nz::rust_error({x})"),
             RustTy::Twin(t) => format!("to_rust_{}({x})", self.names[t]),
+            RustTy::Core(Ty::Future(gives)) => changed_task(x, &self.give("x", &self.crates.inside(gives))),
             _ => x.to_string(),
         }
     }
@@ -990,6 +992,9 @@ impl Printer<'_> {
             RustTy::Duration(_) => format!("nz::duration_from::<{}>({x})", self.ty(&owned(t))),
             RustTy::Error => error_from(x),
             RustTy::Twin(t) => format!("from_rust_{}({x})", self.names[t]),
+            RustTy::Core(Ty::Future(gives)) if !self.is_same(t) => {
+                changed_task(x, &self.take("x", &self.crates.inside(gives)))
+            }
             _ => x.to_string(),
         }
     }
@@ -1344,7 +1349,15 @@ impl Printer<'_> {
     }
     /// Is a value of this type the same in Rust and in Nozomi?
     pub(super) fn is_same(&self, t: &RustTy) -> bool {
-        t.is_same() && !self.has_last_first(t)
+        t.is_same() && !self.has_last_first(t) && !self.has_other_task(t)
+    }
+    /// A task that gives something that Rust has in another form.
+    fn has_other_task(&self, t: &RustTy) -> bool {
+        match t {
+            RustTy::Named(..) => false,
+            RustTy::Core(Ty::Future(gives)) => !self.is_same(&self.crates.inside(gives)),
+            t => t.parts().into_iter().any(|t| self.has_other_task(t)),
+        }
     }
     /// A tuple in the brackets of a Rust type, as in `Arc<(A, B)>`, is Rust's own.
     fn has_last_first(&self, t: &RustTy) -> bool {
@@ -1354,6 +1367,11 @@ impl Printer<'_> {
             t => t.parts().into_iter().any(|t| self.has_last_first(t)),
         }
     }
+}
+
+/// The task `task`, which converts its result `x` at the end.
+fn changed_task(task: &str, x: &str) -> String {
+    format!("{{ let task = {task}; nz::fut(async move {{ let x = task.await; {x} }}) }}")
 }
 
 /// A name for each part of a tuple, and the converted part.
