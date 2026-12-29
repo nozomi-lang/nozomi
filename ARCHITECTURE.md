@@ -142,4 +142,9 @@ they must give. `crates/nozomi_compiler/tests` runs them. `native.rs` builds wha
 `programs.rs` interprets. Fuzzing is part of the tests: `random_edits.rs` and
 `crates/nozomi_syntax/tests/mutations.rs` break programs at random, and nothing may
 crash. `cargo run --release --example fuzz -- 1 10000` in `crates/nozomi_syntax` does
-that for longer.
+that for longer. `random_programs.rs` makes small typed programs and checks that `check`,
+`run` and `build` agree; to run it for longer locally:
+
+```sh
+NOZOMI_FUZZ_SECONDS=600 NOZOMI_FUZZ_SEED=1 cargo test --release -p nozomi_compiler --test random_programs -- --nocapture
+```

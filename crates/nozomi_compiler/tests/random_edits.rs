@@ -6,36 +6,19 @@
 //! `NOZOMI_EDIT_SHOW=tests/programs/x.nz:17` to print and check only that one,
 //! `NOZOMI_EDIT_SEED` for other edits and `NOZOMI_EDITS` for more of them.
 
+mod common;
+
+use common::{install_panic_hook, run_or_abort, setting, Rng};
 use nozomi_compiler::build;
 use nozomi_syntax::{format::format, lexer::lex};
-use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{mpsc, Mutex};
+use std::sync::Mutex;
 use std::time::Duration;
 
 const SEED: u64 = 1;
 const EDITS: usize = 3000;
-
-/// xorshift64: the same edits on every run.
-struct Rng(u64);
-
-impl Rng {
-    fn new(seed: u64, program: &str, edit: usize) -> Rng {
-        let mix = |h: u64, b: u64| (h ^ b).wrapping_mul(0x100_0000_01b3);
-        let start = program.bytes().fold(mix(seed, edit as u64), |h, b| mix(h, b.into()));
-        Rng(start | 1)
-    }
-
-    fn below(&mut self, n: usize) -> usize {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 % n.max(1) as u64) as usize
-    }
-}
 
 const TYPED: &str = "()[]{}<>|=-+*/:.,'\"#~?!&_\\ \n0azAé🙂";
 
@@ -108,25 +91,10 @@ fn check(path: &Path, text: &str) {
     }
 }
 
-thread_local! {
-    static PANIC: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
-}
-
 /// Where and why `check` panicked, if it did.
 fn run(name: String, path: PathBuf, text: String) -> Option<(String, String)> {
-    let (done, wait) = mpsc::channel();
-    let thread = std::thread::Builder::new().name(name.clone()).stack_size(8 << 20);
-    let thread = thread.spawn(move || {
-        let _ = std::panic::catch_unwind(|| check(&path, &text));
-        let _ = done.send(PANIC.take());
-    });
-    thread.expect("cannot start a thread");
     // Long, because `cargo` waits while another program builds crates.
-    wait.recv_timeout(Duration::from_secs(120)).unwrap_or_else(|_| {
-        // `eprintln` would keep this for the end of the test, which never comes.
-        let _ = writeln!(std::io::stderr(), "{name} never ends");
-        std::process::abort()
-    })
+    run_or_abort(name, Duration::from_secs(120), move || check(&path, &text))
 }
 
 fn programs(folder: &Path, found: &mut Vec<PathBuf>) {
@@ -141,10 +109,6 @@ fn programs(folder: &Path, found: &mut Vec<PathBuf>) {
     }
 }
 
-fn setting(name: &str) -> Option<u64> {
-    std::env::var(name).ok().map(|v| v.parse().unwrap_or_else(|_| panic!("{name} is not a number")))
-}
-
 #[test]
 fn random_edits_never_panic() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -154,10 +118,7 @@ fn random_edits_never_panic() {
     let seed = setting("NOZOMI_EDIT_SEED").unwrap_or(SEED);
     let edits = setting("NOZOMI_EDITS").map_or(EDITS, |n| n as usize);
     let show = std::env::var("NOZOMI_EDIT_SHOW").ok();
-    std::panic::set_hook(Box::new(|info| {
-        let at = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
-        PANIC.set(Some((at, info.to_string())));
-    }));
+    install_panic_hook();
 
     let next = AtomicUsize::new(0);
     // The shortest text that panics at each place.
@@ -170,7 +131,7 @@ fn random_edits_never_panic() {
 
         for n in 0..edits.div_ceil(paths.len()) {
             let which = format!("{program}:{n}");
-            let text = edit(&mut Rng::new(seed, &program, n), &source);
+            let text = edit(&mut Rng::for_program(seed, &program, n), &source);
 
             if show.as_ref().is_some_and(|s| *s != which) {
                 continue;

@@ -5,6 +5,9 @@
 //! Set `NOZOMI_NUMBERS_SEED` for other functions, `NOZOMI_NUMBERS` for more of
 //! them, and `NOZOMI_NUMBERS_SHOW` to print them.
 
+mod common;
+
+use common::{setting, Rng};
 use nozomi_compiler::build::{build, to_rust, BuildError};
 use nozomi_compiler::check::check_file_facts;
 use nozomi_compiler::disk::for_test;
@@ -17,21 +20,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 const FUNCTIONS: usize = 400;
 const INPUTS: [(i32, i32); 7] = [(0, 0), (3, 7), (60, 1), (100, 5), (127, 128), (200, 90), (255, 254)];
 const TYPES: [(&str, i64, i64); 4] = [("u8", 0, 255), ("i8", -128, 127), ("u16", 0, 65535), ("i16", -32768, 32767)];
-
-/// xorshift64: the same functions on every run.
-struct Rng(u64);
-
-impl Rng {
-    fn below(&mut self, n: usize) -> usize {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        ((self.0 >> 8) % n as u64) as usize
-    }
-    fn pick<'a, T>(&mut self, all: &'a [T]) -> &'a T {
-        &all[self.below(all.len())]
-    }
-}
 
 /// Writes one function. All of its numbers have the same type.
 struct Writer<'r> {
@@ -373,7 +361,7 @@ impl Writer<'_> {
 
 /// A program that calls the function with this number.
 fn program(seed: u64, count: usize) -> String {
-    let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
+    let mut rng = Rng::from_seed(seed);
     let (mut text, mut calls) = (String::new(), String::new());
 
     for (of, ..) in TYPES {
@@ -402,14 +390,10 @@ fn program(seed: u64, count: usize) -> String {
     text + "let main (which: u32) (a: i32) (b: i32) =\n  match which with\n" + &calls
 }
 
-fn setting(name: &str) -> Option<usize> {
-    std::env::var(name).ok()?.parse().ok()
-}
-
 #[test]
 fn built_programs_stop_where_the_interpreter_stops() {
-    let seed = setting("NOZOMI_NUMBERS_SEED").unwrap_or(1) as u64;
-    let count = setting("NOZOMI_NUMBERS").unwrap_or(FUNCTIONS);
+    let seed = setting("NOZOMI_NUMBERS_SEED").unwrap_or(1);
+    let count = setting("NOZOMI_NUMBERS").map_or(FUNCTIONS, |n| n as usize);
     let source = program(seed, count);
 
     if std::env::var("NOZOMI_NUMBERS_SHOW").is_ok() {
