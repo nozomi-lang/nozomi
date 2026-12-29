@@ -27,6 +27,7 @@ pub mod grids;
 mod hidden;
 pub mod iterators;
 pub mod lent;
+pub mod mut_str;
 pub mod nets;
 pub mod pairs;
 pub mod piles;

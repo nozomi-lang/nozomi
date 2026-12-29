@@ -236,7 +236,7 @@ impl<'a> Lowerer<'a> {
     pub(super) fn apply(&mut self, f: E<'a>, args: Args<'a>, hint: Option<Ty>, site: E<'a>, want: Option<&Ty>) -> Expr {
         let span = &site.span;
 
-        if let Some((i, place)) = self.lent_from_rust(&args) {
+        if let Some((i, place)) = self.lent_from_rust(f, &args) {
             // `add &mut card.lines card.lines.len`: the number is read first.
             let (mut args, mut first) = (args, Vec::new());
 

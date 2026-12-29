@@ -1,0 +1,14 @@
+/// A `&mut str` returned by a Rust method can be bound to a variable and passed to functions that read it.
+use Rust.shapes.mut_str.Holder
+use Rust.shapes.mut_str.len_of
+
+let show (text: String) = print text
+let show_ref (text: &String) = print text
+
+let main () =
+  let mut holder = Holder.new
+  let s = holder.alloc_str "hello"
+  print s
+  show s
+  show_ref s
+  print "#{s.len} #{len_of s}"

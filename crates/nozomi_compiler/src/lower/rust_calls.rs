@@ -1440,17 +1440,17 @@ impl<'a> Lowerer<'a> {
 
     /// The first `&mut` of text or a list inside a Rust value, and which
     /// argument it is.
-    pub(super) fn lent_from_rust(&mut self, args: &Args<'a>) -> Option<(usize, Expr)> {
+    pub(super) fn lent_from_rust(&mut self, f: E<'a>, args: &Args<'a>) -> Option<(usize, Expr)> {
         if !self.crates.is_used() {
             return None;
         }
 
-        args.iter().enumerate().find_map(|(i, (_, a))| {
+        args.iter().enumerate().find_map(|(i, (label, a))| {
             let Arg::Ast(e) = a else { return None };
 
             let expr: E<'a> = match &e.kind {
                 ExprKind::Ref { mutable: true, expr } => expr,
-                ExprKind::Name(_) if self.is_name_in_rust(e) => e,
+                ExprKind::Name(_) if self.is_name_in_rust(e) && self.param_is_mut(f, i, label.as_deref()) => e,
                 _ => return None,
             };
 
@@ -1458,6 +1458,52 @@ impl<'a> Lowerer<'a> {
             let is_there = can_be && self.is_in_rust(expr);
             is_there.then(|| (i, self.changing(expr)))
         })
+    }
+
+    fn param_is_mut(&mut self, f: E<'a>, index: usize, label: Option<&str>) -> bool {
+        let param_ty = |params: &'a [crate::ast::Param]| {
+            let p = match label {
+                Some(l) => params.iter().find(|p| p.label.as_deref() == Some(l)),
+                None => params.get(index),
+            };
+            matches!(p.and_then(|p| p.ty.as_ref()), Some(Type::Ref { mutable: true, .. }))
+        };
+
+        match &f.kind {
+            ExprKind::Name(n) => match self.lookup(n) {
+                Some(Entry::Var(core)) => match self.cx.vars[&core].ty.strip() {
+                    Ty::Fn(ps, _) => matches!(ps.get(index), Some(Ty::RefMut(_))),
+                    Ty::Stored(inner) => match inner.strip() {
+                        Ty::Fn(ps, _) => matches!(ps.get(index), Some(Ty::RefMut(_))),
+                        _ => false,
+                    },
+                    _ => false,
+                },
+                Some(Entry::Fn(lf)) => param_ty(&lf.def.params),
+                None => self.t.free_fns.get(n).is_some_and(|def| param_ty(&def.params)),
+            },
+            ExprKind::Field(base, name) => {
+                let name = self.t.versions.get(&f.span).unwrap_or(name).clone();
+                if let ExprKind::Name(tn) = &base.kind {
+                    if self.lookup(tn).is_none() {
+                        let tn = if tn == "Self" { self.cx.self_name.clone().unwrap_or_default() } else { tn.clone() };
+                        if let Some(def) = self.method_of(&tn, &name) {
+                            return param_ty(&def.params);
+                        }
+                    }
+                }
+                let of = self.type_of(base);
+                let tn = match of.strip() {
+                    Ty::Named(n, _) => Some(n.as_str()),
+                    t => super::types::builtin_name(t),
+                };
+                tn.and_then(|tn| self.method_of(tn, &name)).is_some_and(|def| param_ty(&def.params))
+            }
+            ExprKind::Closure { types, .. } => {
+                matches!(types.get(index).and_then(|t| t.as_ref()), Some(Type::Ref { mutable: true, .. }))
+            }
+            _ => false,
+        }
     }
 
     /// Does this method change the text, list or Map it is called on?
