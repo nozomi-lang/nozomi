@@ -1,0 +1,7 @@
+use Rust.shapes.layers.{Dot, Layer, overlay}
+
+/// The dots of both have to be of one type, which each layer says by itself.
+let main () =
+  let mut bottom = Layer.new (Dot [1, 2, 3])
+  overlay &mut bottom (Layer.new (Dot [4, 5, 6]))
+  print "#{bottom.dot:?}"

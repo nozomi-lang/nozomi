@@ -444,10 +444,10 @@ impl<'a> Checker<'a> {
                     Ty::Param(q) if self.params[q as usize].of.is_some() && !pmap.contains_key(&q) => continue,
                     item => self.subst_params(&item, &pmap),
                 };
+                let result = self.with_families(result, span);
 
                 if let (SAME, Ty::Tuple(both)) = (name.as_str(), &result) {
-                    let what = self.with_families(both[0].clone(), span);
-                    self.expect(&what, &both[1], span);
+                    self.expect(&both[0], &both[1], span);
                     continue;
                 }
 
