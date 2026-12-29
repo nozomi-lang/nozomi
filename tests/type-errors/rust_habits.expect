@@ -1,0 +1,4 @@
+error[type-mismatch]: this subtracts from a function
+error[type-mismatch]: `try` needs a Result or an Option, found `Pool`
+error[type-mismatch]: a `String` has no field or method `to_string_lossy`
+error[unknown-name]: `missing` is not defined

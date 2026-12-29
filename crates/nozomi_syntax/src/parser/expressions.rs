@@ -268,6 +268,15 @@ impl Parser<'_> {
             p.bump();
             let mutable = p.eat_kw(Keyword::Mut);
             let place = if p.at_p(Punct::Star) { p.unary()? } else { p.chain()? };
+
+            if matches!(&place.kind, ExprKind::Name(n) if matches!(n.as_str(), "Some" | "Ok" | "Err")) && p.starts_arg()
+            {
+                let ExprKind::Name(name) = &place.kind else { unreachable!() };
+                let message = format!("this `&` is only for `{name}`, without what comes after it");
+                p.mistake(p.span_from(start), &message, &format!("write `&({name} …)`"), vec![]);
+                p.args()?;
+            }
+
             Ok(ExprKind::Ref { mutable, expr: Box::new(place) })
         })?;
         Ok(Expr { kind, span: self.span_from(start) })
@@ -1553,6 +1562,14 @@ impl Parser<'_> {
 
         // Between the parentheses of `f(a, b)` each value is an argument.
         let item = |p: &mut Self| {
+            if p.at_two_dots() {
+                let at = p.peek().span.start;
+                let e = p.index()?;
+                let help = "only between `[` and `]` it can start with the `..`";
+                p.mistake(e.span.clone(), "this range needs its start", help, vec![(at..at, "0".into())]);
+                return Ok(e);
+            }
+
             if !args {
                 return p.expr();
             }

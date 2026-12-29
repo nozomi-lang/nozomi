@@ -1,0 +1,2 @@
+1: error[syntax]: a `use` has no `self`
+2: error[syntax]: a `use` can't give another name

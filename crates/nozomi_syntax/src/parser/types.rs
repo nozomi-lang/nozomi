@@ -124,6 +124,13 @@ impl Parser<'_> {
 
                 Type::Path { segments, args }
             }
+            K::P(Punct::Hash) => {
+                let help =
+                    "for Rust's `#[from]`, write `from` after the type: `| Name Type from`. Any other goes above \
+                            the field, if it has a name: `| Name { … }`";
+                self.mistake(self.peek().span.clone(), "a type can't have an attribute", help, vec![]);
+                return Err(());
+            }
             _ => {
                 self.error_here("expected a type")?;
                 unreachable!()

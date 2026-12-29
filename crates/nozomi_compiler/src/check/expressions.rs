@@ -4,6 +4,8 @@ use super::*;
 use crate::fix::Edit;
 use crate::lower::is_method_step;
 
+const TRY_NEEDS: &str = "`try` needs a Result or an Option";
+
 impl<'a> Checker<'a> {
     pub(super) fn infer(&mut self, e: &'a Expr) -> Ty {
         let t = self.infer_kind(e);
@@ -707,9 +709,14 @@ impl<'a> Checker<'a> {
             rt = self.resolve(&res);
         }
 
+        // There is an error for it already.
+        if matches!(rt, Ty::Error) {
+            return Ty::Error;
+        }
+
         let Ty::Con(n, args) = rt.clone() else {
             let s = self.show(&rt);
-            self.error("type-mismatch", span, format!("`try` needs a Result or an Option, found `{s}`"));
+            self.error("type-mismatch", span, format!("{TRY_NEEDS}, found `{s}`"));
             return Ty::Error;
         };
 
@@ -718,7 +725,7 @@ impl<'a> Checker<'a> {
             "Result" => (args[0].clone(), Some(args[1].clone())),
             _ => {
                 let s = self.show(&rt);
-                let e = self.error("type-mismatch", span, format!("`try` needs a Result or an Option, found `{s}`"));
+                let e = self.error("type-mismatch", span, format!("{TRY_NEEDS}, found `{s}`"));
                 e.help = (n == ASYNC).then(|| "`await` it first: `try await …`".into());
                 return Ty::Error;
             }
@@ -812,6 +819,7 @@ impl<'a> Checker<'a> {
             // `x |> f a` means `f x a`; `x |> try await f` applies, then
             // awaits, then `try`.
             let lt = self.infer(a);
+            self.try_before_pipe(a, b);
 
             let (awaiting, label) = match &b.kind {
                 ExprKind::Try { expr, label } => {
@@ -886,6 +894,18 @@ impl<'a> Checker<'a> {
 
         let lt = self.infer(a);
         let rt = self.infer(b);
+
+        // `.Move -1`
+        if op == Sub && matches!(b.kind, ExprKind::Int(..)) && matches!(self.resolve(&lt), Ty::Fn(..)) {
+            let e = self.error("type-mismatch", span, "this subtracts from a function");
+            e.help = Some("a negative number needs parentheses as an argument".into());
+            let mut fix = Fix::replace(Applies::Machine, a.span.end..b.span.start, " (-");
+            let close = Fix::insert(Applies::Machine, b.span.end, ")");
+            fix.iter_mut().for_each(|f| f.edits.extend(close.iter().flat_map(|c| c.edits.clone())));
+            e.fix = fix;
+            _ = self.unify(&rt, &Ty::Con("i32".into(), vec![]), span);
+            return Ty::Error;
+        }
 
         if matches!(self.resolve(&lt), Ty::Var(..)) {
             self.solve(false);
@@ -1064,6 +1084,17 @@ impl<'a> Checker<'a> {
         }
 
         self.expect(lt, rt, &amount.span);
+    }
+
+    /// The same if `x` has nothing to `try`: `try builder.size 3 |> .build`.
+    fn try_before_pipe(&mut self, value: &Expr, step: &Expr) {
+        if !matches!(value.kind, ExprKind::Try { label: None, .. }) || matches!(step.kind, ExprKind::Try { .. }) {
+            return;
+        }
+
+        if let Some(e) = self.errors.last_mut().filter(|e| e.span == value.span && e.message.starts_with(TRY_NEEDS)) {
+            e.help = Some("put the parentheses around all of it: `try (… |> …)`".into());
+        }
     }
 
     /// `try x |> .map_err f` is `(try x) |> .map_err f`. Says so if only the Result has

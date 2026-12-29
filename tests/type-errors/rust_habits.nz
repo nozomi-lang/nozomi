@@ -1,0 +1,22 @@
+enum Step
+  | Move i32
+  | Stay
+
+struct Pool
+  size: u32
+
+impl Pool
+  let sized self n = Self { size: n }
+  let build self : Result<Self, String> = if self.size == 0 then Err "empty" else Ok self
+
+let step (c: char) : Step =
+  if c == 'k' then .Move - 1 else .Stay
+
+let start () : Result<Pool, String> =
+  let pool = try (Pool { size: 1 }).sized 2 |> .build
+  Ok pool
+
+let main () =
+  let path = "a/b"
+  print path.to_string_lossy
+  print "#{try missing 1}"

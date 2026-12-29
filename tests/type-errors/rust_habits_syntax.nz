@@ -1,0 +1,9 @@
+enum Problem
+  | Missing i64
+  | Database #[from] String
+
+let main () =
+  let text = "tea and cake"
+  print "#{text.get (..3):?}"
+  let found = (&Some "tea")
+  print "#{found:?}"

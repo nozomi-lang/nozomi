@@ -89,7 +89,9 @@ fn instead(kind: &str, name: &str) -> Option<String> {
         ("String", "substring" | "substr" | "slice") => {
             "`.get (a..b)` gives a part of it as an Option, counted in bytes"
         }
-        ("String", "display") => "a path from Rust is a `String` too: leave out `.display`",
+        ("String", "display" | "to_string_lossy") => {
+            return Some(format!("a path from Rust is a `String` too: leave out `.{name}`"));
+        }
         ("String", "join") => "the list joins the text: `parts.join \", \"`",
         (
             "String",

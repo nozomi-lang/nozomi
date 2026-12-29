@@ -1,0 +1,3 @@
+error[syntax]: a type can't have an attribute
+error[syntax]: this range needs its start
+error[syntax]: this `&` is only for `Some`, without what comes after it

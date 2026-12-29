@@ -1,0 +1,4 @@
+use Rust.shapes.{self, Area}
+use Rust.shapes.Area as Size
+
+let main () = print "never"

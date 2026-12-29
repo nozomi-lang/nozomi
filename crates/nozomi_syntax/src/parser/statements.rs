@@ -1,7 +1,7 @@
 //! Statements, and how the parser goes on after a mistake.
 
 use super::tokens::K;
-use super::{PResult, Parser};
+use super::{is_upper, PResult, Parser};
 use crate::ast::*;
 use crate::lexer::{Keyword, Punct};
 use crate::tree::NodeKind;
@@ -265,6 +265,19 @@ impl Parser<'_> {
         Ok(vec![UsedName { path, span: self.span_from(start) }])
     }
 
+    /// `use Rust.toml.de.Error as TomlError`
+    fn other_name(&mut self, names: &[UsedName]) {
+        let start = self.bump().span.start;
+        let name = if self.kind() == K::Ident { self.bump_text() } else { "Name".into() };
+        let path = names.first().map_or(String::new(), |n| n.path.join("."));
+
+        let help = match is_upper(&name) {
+            true => format!("give a type another one with `type {name} = {path}`"),
+            false => "use it by its own name, or write the whole path where you need it".into(),
+        };
+        self.mistake(self.span_from(start), "a `use` can't give another name", &help, vec![]);
+    }
+
     /// `{open, close}`, from the module at `module`.
     fn use_group(&mut self, module: Vec<String>) -> PResult<Vec<UsedName>> {
         let mut names = Vec::new();
@@ -273,6 +286,20 @@ impl Parser<'_> {
         while !self.at_p(Punct::RBrace) {
             let span = self.peek().span.clone();
             let name = self.ident()?;
+
+            if name == "self" {
+                let help = match module[0].as_str() {
+                    "Rust" => "name what you need of the module: one of a crate has no short name".into(),
+                    _ => format!("write `use {}` on a line of its own", module.join(".")),
+                };
+                self.mistake(span, "a `use` has no `self`", &help, Vec::new());
+
+                if !self.eat_p(Punct::Comma) {
+                    break;
+                }
+
+                continue;
+            }
 
             if self.at_p(Punct::Dot) {
                 let message = format!("what is in `{name}` needs a `use` line of its own");
@@ -332,6 +359,10 @@ impl Parser<'_> {
                     p.node(NodeKind::Path, Self::use_path)
                 })?;
                 let span = self.span_from(start);
+
+                if self.at_ident_text("as") {
+                    self.other_name(&names);
+                }
 
                 if let [only] = &mut names[..] {
                     only.span = span.clone();
