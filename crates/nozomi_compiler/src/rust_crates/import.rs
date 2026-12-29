@@ -670,9 +670,7 @@ impl Importer {
                 .map(|p| format!("std::{}", p.1))
                 .or_else(|| self.docs.get("std")?.as_ref().ok()?.reexport(&declared.path).map(String::from))
         } else {
-            let listed = self.lists(&origin.name) || self.seen_in.contains_key(&origin.name);
-            let public = docs.public(id).or_else(|| origin.public(own_id).filter(|_| listed));
-            public.map(|p| self.as_seen(p.to_string()))
+            self.public_path(docs, id, &declared.path)
         };
 
         let Some(public) = public else {
@@ -1239,7 +1237,7 @@ impl Importer {
             return Some(format!("std::{}::{}", declared.path[1], declared.path.last()?));
         }
 
-        docs.public(id).map(String::from).or_else(|| self.public_elsewhere(&declared.path)).map(|p| self.as_seen(p))
+        self.public_path(docs, id, &declared.path)
     }
 
     /// The type that a list of bounds comes down to: a function, a list, text
@@ -2982,14 +2980,26 @@ impl Importer {
         Ok(())
     }
 
-    /// The public path of another crate's item, if the program lists it.
+    /// Where the program can name an item of a crate.
+    fn public_path(&mut self, docs: &Docs, id: Id, declared: &[String]) -> Option<String> {
+        let here = docs.public(id).filter(|_| self.is_known(&docs.name)).map(String::from);
+        here.or_else(|| self.public_elsewhere(declared)).map(|p| self.as_seen(p))
+    }
+
+    /// Can the program name what is in this crate?
+    fn is_known(&self, krate: &str) -> bool {
+        self.lists(krate) || self.seen_in.contains_key(krate)
+    }
+
     fn public_elsewhere(&mut self, declared: &[String]) -> Option<String> {
-        if !self.lists(&declared[0]) && !self.seen_in.contains_key(&declared[0]) {
-            return None;
+        if self.is_known(&declared[0]) {
+            let docs = self.docs(&declared[0]).ok()?;
+            return docs.find(declared).and_then(|id| docs.public(id)).map(String::from);
         }
 
-        let docs = self.docs(&declared[0]).ok()?;
-        docs.find(declared).and_then(|id| docs.public(id)).map(String::from)
+        // `toml` shows some types of `toml_datetime`, which the program doesn't list.
+        let known = self.docs.values().flatten().filter(|docs| self.is_known(&docs.name));
+        known.filter_map(|docs| docs.reexport(declared)).min().map(String::from)
     }
 }
 

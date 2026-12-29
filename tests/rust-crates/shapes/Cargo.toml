@@ -6,3 +6,4 @@ edition = "2024"
 [dependencies]
 shapes_derive = { path = "derive" }
 shapes_base = { path = "base" }
+shapes_dates = { path = "dates" }

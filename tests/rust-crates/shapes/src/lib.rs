@@ -11,6 +11,14 @@ use std::str::FromStr;
 pub use shapes_base::*;
 
 pub mod calls;
+/// Some types of a crate that a program doesn't list.
+pub mod dates {
+    pub use shapes_dates::{Day, Month};
+
+    pub fn first_day() -> Day {
+        Day { month: Month(1), number: 1, moon: None }
+    }
+}
 /// A shorter path, which no message should show.
 #[doc(hidden)]
 pub use calls::Answer as __Answer;

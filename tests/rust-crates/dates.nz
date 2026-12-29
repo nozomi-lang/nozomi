@@ -1,0 +1,8 @@
+use Rust.shapes.dates.{Day, Month, first_day}
+
+/// What a crate shows of another one has the path that it has there.
+let month_of (day: &Day) = day.month
+
+let main () =
+  let day = first_day
+  print "#{month_of day:?} #{day.number} #{day.month == Month 1}"
