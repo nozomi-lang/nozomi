@@ -712,7 +712,8 @@ impl Importer {
         Ok(match kind {
             "primitive" => match data.str().unwrap_or("") {
                 "str" => RustTy::Text(Text::Str),
-                "never" => return Err("it never returns".into()),
+                // `!`, which `rustdoc` writes for `Infallible` in newer versions.
+                "never" => RustTy::Prim("never".into()),
                 p @ ("f16" | "f128") => return Err(format!("Nozomi has no `{p}`")),
                 p => RustTy::Prim(p.into()),
             },
@@ -3528,6 +3529,7 @@ pub fn written_type(t: &RustTy) -> Type {
 
     match t {
         RustTy::Unit => Type::Tuple(vec![]),
+        RustTy::Prim(p) if p == "never" => Type::Tuple(vec![]),
         RustTy::Prim(p) | RustTy::Param(p) | RustTy::Number(p) => path(p, vec![]),
         RustTy::Text(_) => path("String", vec![]),
         RustTy::Vec(t) | RustTy::Slice(t) | RustTy::Array(t, _) | RustTy::Iter(t) => {

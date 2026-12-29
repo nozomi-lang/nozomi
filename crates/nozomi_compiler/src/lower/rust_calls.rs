@@ -160,10 +160,17 @@ impl<'a> Lowerer<'a> {
         could_be(t, is) && self.plain(t, span) == *is
     }
 
+    /// The same, with the borrows inside `is` taken out: `Option<&String>`
+    /// fits `Option<T>`.
+    fn is_type_ignoring_borrows(&mut self, t: &RustTy, is: &Ty, span: &Span) -> bool {
+        self.is_type(t, &super::borrows::without_borrows(is), span)
+    }
+
     /// The Nozomi type for a Rust one, without borrows.
     pub(super) fn plain(&mut self, t: &RustTy, span: &Span) -> Ty {
         match t {
             RustTy::Unit => Ty::Unit,
+            RustTy::Prim(n) if n == "never" => Ty::Unit,
             RustTy::Prim(n) => self.named(n, vec![]),
             RustTy::Text(_) => Ty::Str,
             RustTy::Vec(t) | RustTy::Slice(t) | RustTy::Array(t, _) | RustTy::Iter(t) => vector(self.plain(t, span)),
@@ -647,7 +654,7 @@ impl<'a> Lowerer<'a> {
             // `impl<T> Trait for T` comes after one for exactly this type.
             let any = matches!(&first, RustTy::Param(_))
                 || matches!(&first, RustTy::Ref(_, t) if matches!(**t, RustTy::Param(_)));
-            if known && self.is_type(&of, x.ty.strip(), span) && (best.is_none() || !any) {
+            if known && self.is_type_ignoring_borrows(&of, x.ty.strip(), span) && (best.is_none() || !any) {
                 best = Some(def);
             }
         }

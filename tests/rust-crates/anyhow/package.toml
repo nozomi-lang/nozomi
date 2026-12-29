@@ -1,0 +1,5 @@
+[package]
+name = "anyhow"
+
+[rust]
+anyhow = "1"

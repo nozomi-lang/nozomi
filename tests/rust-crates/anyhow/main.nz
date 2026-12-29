@@ -1,0 +1,18 @@
+use Rust.anyhow.{Context, Result}
+
+let first (words: &Vector<String>) : Result<String> =
+  let word = try words.first.context "no words"
+  Ok word
+
+let main () =
+  print (try first ["tea"])
+  let none: Vector<String> = []
+  match first none with
+    | Ok word -> print word
+    | Err error -> print "err #{error}"
+  let some: i32? = Some 7
+  print "#{some.context "missing":?}"
+  let missing: i32? = None
+  match missing.context "missing" with
+    | Ok n -> print n
+    | Err error -> print "err #{error}"

@@ -102,6 +102,7 @@ impl Printer<'_> {
 
         match t {
             RustTy::Unit => "()".into(),
+            RustTy::Prim(p) if p == "never" => "::core::convert::Infallible".into(),
             RustTy::Prim(p) => p.clone(),
             RustTy::Text(t) => match t {
                 Text::Str => "str",
