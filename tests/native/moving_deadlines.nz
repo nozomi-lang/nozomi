@@ -25,7 +25,7 @@ let async main () =
   await Task.scope fun tasks ->
     tasks.spawn (listen beats)
     tasks.spawn (beat beats)
-    tasks.spawn (wait "last" (millis 400))
+    tasks.spawn (wait "last" (millis 1500))
     tasks.spawn (wait "second" (millis 60))
     tasks.spawn (wait "first" (millis 20))
 

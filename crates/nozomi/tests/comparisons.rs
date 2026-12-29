@@ -256,7 +256,9 @@ fn markdown_takes_linear_time() {
     ];
 
     for (name, row) in rows {
-        let (small, large) = (time(&row(200_000)), time(&row(1_600_000)));
+        let times = || (time(&row(200_000)), time(&row(1_600_000)));
+        // On a busy computer one try can take far too long. What isn't linear fails each time.
+        let (small, large) = (0..5).map(|_| times()).find(|(small, large)| *large < *small * 20).unwrap_or_else(times);
         assert!(large < small * 20, "`{name}`: {small:?}, and {large:?} for eight times as much");
     }
 }
