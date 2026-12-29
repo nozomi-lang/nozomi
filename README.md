@@ -151,8 +151,8 @@ crate `hashbrown`, Rust is about level: 110 ms, next to 118 ms for Nozomi. Count
 every core, Nozomi is the slowest of three: 307 ms, next to 292 ms for Rust and 259 ms for Go.
 [Here are the programs and the numbers](comparisons#time-and-memory).
 
-`nozomi bench` races 75 programs against plain Rust, C++, Go and Python, each with only what
-it comes with. Nozomi wins 51 of the races and loses 11, with no clear difference in 13. Its
+`nozomi bench` runs 75 races against plain Rust, C++, Go and Python, each with only what
+it comes with. Nozomi wins 51 of them and loses 11, with no clear difference in 13. Its
 overflow checks stay on. [All results](benches/RESULTS.md) and
 [how we measure](benches/METHOD.md) are in the repository.
 
@@ -318,7 +318,7 @@ all: please [report](https://github.com/nozomi-lang/nozomi/issues/new/choose) th
 ## Taking Part
 
 There is plenty to do, and small changes count. [CONTRIBUTING.md](CONTRIBUTING.md) takes you
-to a first pull request. The compiler, the formatter and the language server are about 118,000
+to a first pull request. The compiler, the formatter and the language server are about 100,000
 lines of Rust, with their unit tests and the runtime, and use no crates at all. The library in
 [`std`](std) is about 5,200 lines of Nozomi, and the best place to learn the language.
 
