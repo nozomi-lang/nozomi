@@ -740,7 +740,9 @@ task 2
   fails stops the others, and the scope gives its error.
   `tasks.spawn_isolated` only writes the error to the log.
 - Being stopped is an ordinary `Err Stopped.Cancelled` or `Err Stopped.TimedOut` of
-  what is waiting, such as `Time.sleep`, so `try` cleans up.
+  what is waiting, such as `Time.sleep`, so `try` cleans up. `within d f` gives back the
+  same type as `f` and `Stopped` becomes one of its errors, so
+  `await within (secs 5) (Http.send "HEAD" url)` gives a `Result<Http.Response, Http.Error>`.
 - `join a b` runs two at once, `try_join a b` stops at the first error,
   `join_all xs` takes a Vector, and `race a b` gives the first result and stops the
   other. The type of a future is `async T`.
