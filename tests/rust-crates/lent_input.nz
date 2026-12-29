@@ -1,0 +1,18 @@
+/// `Input` is made only for a `&str`, so Rust gets a borrow of the text. The parts that it gives are copied.
+use Rust.shapes.lent_input.{digits, spaces}
+
+let number (input: &str) : Result<(String, u32), String> =
+  let (rest, found) = try digits input
+  Ok (rest, found.parse |> .unwrap_or 0)
+
+let both (input: &str) : Result<u32, String> =
+  let (rest, a) = try number input
+  let (_, b) = try number (spaces &rest)
+  Ok (a + b)
+
+let main () =
+  let text = "12  30 apples"
+  print "#{number text:?}"
+  print "#{both text:?} #{both "12 x":?}"
+  let (rest, found) = try digits text
+  print "#{found}|#{rest}"

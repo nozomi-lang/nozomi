@@ -322,6 +322,13 @@ pub enum Ask {
     OfText(String, [bool; 3]),
 }
 
+impl Ask {
+    /// Is it a trait that a `&str` has, and no `String`?
+    pub fn is_for_lent_text(&self) -> bool {
+        matches!(self, Ask::OfText(_, [_, true, false]))
+    }
+}
+
 /// An argument that can be any iterator: `numbers: impl Iterator<Item = u32>`.
 #[derive(Debug, Clone, Copy)]
 pub struct Walk {

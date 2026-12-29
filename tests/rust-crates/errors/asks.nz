@@ -7,7 +7,6 @@ use Rust.shapes.asks.{
   extended,
   plain,
   rich,
-  same_word,
   twice,
 }
 
@@ -38,5 +37,4 @@ let main () =
   extended (&mut text) 1u32
   let mut ages: Map<String, u32> = Map.new
   extended (&mut ages) "Kai"
-  print (same_word "tea")
   print (Held.new "tea").size

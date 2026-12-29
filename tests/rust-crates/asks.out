@@ -6,4 +6,4 @@ copy of Kim
 Rich(8) User { name: "Mia" } Some([9])
 Rich(10) tea
 [1, 2] abcd ["Kai", "Mia"]
-3 6
+3 6 tea

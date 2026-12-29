@@ -719,7 +719,15 @@ impl<'a> Lowerer<'a> {
 
                 // What is in the brackets of an argument stays what it is.
                 let text = own.filter(|_| !f.params.iter().any(is_inside)).map(|g| g.text);
+                // The `I: Input` of `nom` can be a `&str`, and no `String`.
+                let is_changed = |t: &RustTy| matches!(t, RustTy::Ref(true, t) if t.mentions(name));
+                let is_lent = f.asks.iter().any(|(of, ask)| of == name && ask.is_for_lent_text());
+                let is_lent = is_lent && !f.params.iter().any(is_changed);
+
                 let t = match (text, self.crates.inside(t)) {
+                    (Some(TextAs::Owned), RustTy::Text(_)) if is_lent => {
+                        RustTy::Ref(false, RustTy::Text(Text::Str).boxed())
+                    }
                     (Some(TextAs::Borrowed), RustTy::Text(_)) => RustTy::Ref(false, RustTy::Text(Text::Str).boxed()),
                     (Some(TextAs::Unsized), RustTy::Text(_)) => RustTy::Text(Text::Str),
                     (Some(TextAs::Unsized), RustTy::Vec(t)) => RustTy::Slice(t),

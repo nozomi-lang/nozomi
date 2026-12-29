@@ -9,6 +9,7 @@ use Rust.shapes.asks.{
   owned,
   plain,
   rich,
+  same_word,
   shared,
   twice,
   word,
@@ -49,4 +50,4 @@ let main () =
   let mut names = ["Kai"]
   extended (&mut names) "Mia"
   print "#{more:?} #{text} #{names:?}"
-  print "#{word "tea"} #{owned "coffee"}"
+  print "#{word "tea"} #{owned "coffee"} #{same_word "tea"}"

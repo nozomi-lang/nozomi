@@ -1,0 +1,3 @@
+Ok ("  30 apples", 12)
+Ok 42 Err "no digits"
+12|  30 apples
