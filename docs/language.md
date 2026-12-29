@@ -886,8 +886,47 @@ Some 3
 
 - A lock can't be held during an `await`. For a number or a `bool`, an `Atomic` is
   simpler and faster.
-- Sockets, channels and futures stay on the thread that made them. The tasks around
+- Sockets, futures and a `Channel` stay on the thread that made them. The tasks around
   a `par for` go on when it has ended.
+
+A `CoreChannel` hands work from core to core. It has all that a `Channel` has, and tasks on
+any thread can send to it and receive from it. Here one core makes the jobs, and all of them
+work:
+
+```fsharp
+let async make (jobs: &CoreChannel<u64>) =
+  for n in 1..=1000
+    _ = await jobs.send n
+  jobs.close
+
+let async work (jobs: &CoreChannel<u64>) (sum: &Atomic<u64>) =
+  while true
+    let Ok n = await jobs.recv else break
+    _ = sum.fetch_add (n * n) .Relaxed
+
+let main () =
+  let jobs: CoreChannel<u64> = CoreChannel.new 100
+  let sum: Atomic<u64> = Atomic.new 0
+  par for core in 0..Task.cores
+    await Task.scope fun tasks ->
+      if core == 0 then tasks.spawn (make jobs)
+      tasks.spawn (work jobs sum)
+  print (sum.load .Relaxed)
+```
+
+```text
+333833500
+```
+
+- **Give no round only one side.** A thread does one round to its end before it takes the next,
+  and there are at most as many threads as cores. With `par for side in 0..2`, a computer with
+  one core would first only send, and never receive. With `Task.cores` rounds, each has a thread.
+- If every thread waits for a `CoreChannel`, the program stops and says so, as when nobody calls
+  `close`. A program with Rust crates, or a crate for Rust, waits on: nobody knows there what
+  Rust's threads do.
+- What goes through it must be able to go to another thread. A socket can't, and a borrow can
+  if it lasts as long as the channel.
+- Tasks on one thread are faster with a `Channel`.
 
 ## Files, Modules and Crates
 
@@ -1003,8 +1042,8 @@ types: `val double : u32 -> u32`, and `struct Square` to hide its fields.
 write a type for each `_`. A listed method borrows all of `self`, unless its line
 names the fields: `val note : &mut self { log } -> String -> ()`.
 
-`Set`, `Json`, `Math`, `Random`, `Time`, `Channel`, `Mutex`, `Net`, `Fs`, `Path`,
-`Env`, `Process` and `Io` need no `use`. `SortedMap`, `Deque`, `Heap`, `List`, `Pool`, `Texts`, `Block`, `Test` and `Verify` do: `use Nozomi.Heap`. For a Rust
+`Set`, `Json`, `Math`, `Random`, `Time`, `Channel`, `CoreChannel`, `Mutex`, `Net`,
+`Fs`, `Path`, `Env`, `Process` and `Io` need no `use`. `SortedMap`, `Deque`, `Heap`, `List`, `Pool`, `Texts`, `Block`, `Test` and `Verify` do: `use Nozomi.Heap`. For a Rust
 crate, list it under `[rust]` in `package.toml`, and write `use Rust.regex.Regex`. Rust's own library
 is there without that, as in `use Rust.std.time.Instant`. A Rust type can have
 a number in it: `Matrix<f64, 2, 3>`. Call a function through the name that says the
@@ -1214,7 +1253,7 @@ value is marked with `!`, which isn't part of its name.
 | `Process` | `try Process.read "git" ["log", "-1"]` is the text it prints, and an error if it fails. `Process.run` takes the same, and gives `code`, `is_ok`, `stdout` and `stderr`. Both can take `~dir:folder`, `~env:[("LANG", "C")]` and `~input:text`, in this order. `Process.run_bytes` has bytes in place of the texts. `Process.start` takes the same as `run` and doesn't wait: `try await server.read_line` is an Option of the next line, `server.wait` gives what `run` gives, and `server.kill` ends it, as the end of its scope does. There is no shell. `await Process.asked_to_stop` waits for Ctrl-C or the signal of `kill`, so that a program can finish something first |
 
 `nozomi guide Json` shows the types and the docs of a library module: `Block`,
-`Channel`, `Deque`, `Env`, `Fs`, `Heap`, `Json`, `List`, `Math`, `Mutex`, `Net`, `Path`, `Pool`, `Process`,
+`Channel`, `CoreChannel`, `Deque`, `Env`, `Fs`, `Heap`, `Json`, `List`, `Math`, `Mutex`, `Net`, `Path`, `Pool`, `Process`,
 `Random`, `Set`, `SortedMap`, `Test`, `Texts`, `Time` or `Verify`.
 
 ## Habits That Give Errors

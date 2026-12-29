@@ -53,7 +53,8 @@ impl Socket {
         let end = || End { is_ready: Cell::new(is_ready), is_over: Cell::new(false), waiting: RefCell::default() };
         let socket = Rc::new(Socket { file, closes, can_end, peer, ends: [end(), end()] });
         EVENTS.with(|events| events.watch(&socket, sides))?;
-        HERE.with(|h| h.look.set(Some(|time| EVENTS.with(|events| events.look(time)))));
+        // `CoreChannel` may have its own way to look, which does this too.
+        HERE.with(|h| if h.look.get().is_none() { h.look.set(Some(|time| EVENTS.with(|events| events.look(time)))) });
         Ok(socket)
     }
     fn of_stream(stream: TcpStream, peer: Option<SocketAddr>, is_ready: bool) -> io::Result<Rc<Socket>> {
@@ -409,13 +410,13 @@ fn fill(buffer: &mut Vector<u8>, bytes: &[u8]) {
 // ---- events
 
 /// The queue is made at the first socket. If that fails, the next one tries again.
-struct Events { queue: std::cell::OnceCell<OwnedFd> }
+struct Events { queue: std::cell::OnceCell<std::sync::Arc<OwnedFd>> }
 thread_local! { static EVENTS: Events = const { Events { queue: std::cell::OnceCell::new() } }; }
 
 impl Events {
     fn queue(&self) -> io::Result<i32> {
         if self.queue.get().is_none() {
-            let _ = self.queue.set(events::queue()?);
+            let _ = self.queue.set(events::queue()?.into());
         }
 
         Ok(self.queue.get().expect("it was just made").as_raw_fd())
@@ -434,7 +435,10 @@ impl Events {
     /// tasks. A socket that is closed has no events, so all of these are there.
     fn look(&self, time: Option<Duration>) {
         let Some(queue) = self.queue.get() else { return };
-        events::look(queue.as_raw_fd(), time, |socket, side, is_over| unsafe { &*socket }.event(side, is_over));
+        events::look(queue.as_raw_fd(), time, |socket, side, is_over| {
+            // The bell of this thread has no socket.
+            if let Some(socket) = unsafe { socket.as_ref() } { socket.event(side, is_over) }
+        });
     }
 }
 
@@ -457,13 +461,13 @@ mod events {
 
     #[repr(C)]
     #[derive(Clone, Copy)]
-    struct Event { file: usize, filter: i16, flags: u16, more: u32, data: isize, socket: *const Socket }
+    pub struct Event { pub file: usize, pub filter: i16, pub flags: u16, pub more: u32, pub data: isize, pub socket: *const Socket }
     #[repr(C)]
-    struct Time { seconds: i64, nanos: i64 }
+    pub struct Time { seconds: i64, nanos: i64 }
 
     unsafe extern "C" {
         fn kqueue() -> i32;
-        fn kevent(queue: i32, new: *const Event, count: i32, out: *mut Event, room: i32, time: *const Time) -> i32;
+        pub fn kevent(queue: i32, new: *const Event, count: i32, out: *mut Event, room: i32, time: *const Time) -> i32;
     }
 
     pub fn queue() -> io::Result<OwnedFd> { checked(unsafe { kqueue() }).map(|q| unsafe { OwnedFd::from_raw_fd(q) }) }
@@ -513,11 +517,11 @@ mod events {
     #[cfg_attr(target_arch = "x86_64", repr(C, packed))]
     #[cfg_attr(not(target_arch = "x86_64"), repr(C))]
     #[derive(Clone, Copy)]
-    struct Event { what: u32, socket: u64 }
+    pub struct Event { pub what: u32, pub socket: u64 }
 
     unsafe extern "C" {
         fn epoll_create1(flags: i32) -> i32;
-        fn epoll_ctl(queue: i32, todo: i32, file: i32, event: *mut Event) -> i32;
+        pub fn epoll_ctl(queue: i32, todo: i32, file: i32, event: *mut Event) -> i32;
         fn epoll_wait(queue: i32, out: *mut Event, room: i32, millis: i32) -> i32;
     }
 

@@ -6,7 +6,7 @@
 //!
 //! These need `rustc`. Builds aren't optimized here, to keep them fast.
 
-use nozomi_compiler::build::{build, build_changes_in, check, BuildError};
+use nozomi_compiler::build::{build, build_changes_in, check, to_rust, BuildError};
 use nozomi_compiler::check::check_file_facts;
 use nozomi_compiler::disk::{for_test, run_new};
 use nozomi_compiler::eval::{run_checked, Output};
@@ -314,6 +314,69 @@ fn all_generated() -> Vec<(PathBuf, String)> {
         (path, rust.split("mod nz {").next().unwrap().to_string())
     };
     programs.map(to_rust).collect()
+}
+
+/// Two sides that need each other, with more items than room.
+const TWO_SIDES: &str = "\
+let main () =
+  let jobs: CoreChannel<u32> = CoreChannel.new 2
+  let sides: Range<u32> = 0..2
+  par for side in sides
+    if side == 0 then
+      for n in 0..5
+        _ = await jobs.send n
+      jobs.close
+    else
+      while true
+        let Ok n = await jobs.recv else break
+        print n
+";
+
+/// A program as on a computer with this many cores: what it prints, and its error.
+fn with_cores(name: &str, source: &str, cores: usize) -> (String, String) {
+    let work = for_test(&format!("test-{cores}-cores-{name}"));
+    let source = to_rust(&format!("{name}.nz"), source).map_err(show).unwrap().source;
+    let asks = "std::thread::available_parallelism().map_or(1, |n| n.get())";
+    assert!(source.contains(asks));
+    std::fs::write(work.join("main.rs"), source.replace(asks, &cores.to_string())).unwrap();
+    let out = Command::new("rustc")
+        .args(["--edition=2024", "-Awarnings", "-Copt-level=1", "main.rs", "-o", "program"])
+        .current_dir(&work)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = Command::new(work.join("program")).output().unwrap();
+    let _ = std::fs::remove_dir_all(&work);
+    (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
+}
+
+#[test]
+fn core_channels_work_with_any_number_of_cores() {
+    let folder = root().join("tests/native");
+    let read = |file: &str| std::fs::read_to_string(folder.join(file)).unwrap();
+
+    for cores in [1, 2] {
+        for name in ["core_channel", "core_channel_stress", "core_channel_rounds"] {
+            let (printed, error) = with_cores(name, &read(&format!("{name}.nz")), cores);
+            assert_eq!(printed, read(&format!("{name}.out")), "{name} with {cores} cores\n{error}");
+        }
+
+        let start = std::time::Instant::now();
+        let (_, error) = with_cores("forgot", &read("core_channel_waits_forever.nz"), cores);
+        assert!(start.elapsed().as_secs() < 500, "it waited for a deadline that nobody needs");
+        assert!(error.contains(read("core_channel_waits_forever.err").trim()), "{cores} cores\n{error}");
+        assert!(error.contains("help: call `close`"), "{error}");
+    }
+}
+
+/// With one core, the second side never starts.
+#[test]
+fn a_program_says_that_it_has_too_few_threads() {
+    assert_eq!(with_cores("sides", TWO_SIDES, 2), ("0\n1\n2\n3\n4\n".into(), String::new()));
+    let (_, error) = with_cores("sides", TWO_SIDES, 1);
+    let expected = "error: every thread waits for a `CoreChannel`, and 1 round of this `par for` hasn't started: \
+                    there is only 1 thread for 2 rounds\n --> sides.nz:4:19\n  help: put the sides";
+    assert!(error.starts_with(expected), "{error}");
 }
 
 /// Any `rustc` can compile a program, also one with SIMD types.

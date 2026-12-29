@@ -7,7 +7,7 @@
 use super::{flow, graph};
 use crate::ast::Span;
 use crate::core::*;
-use crate::link::CORE_MAP;
+use crate::link::{CORE_MAP, MUTEX};
 use crate::lower::source_name;
 use nozomi_syntax::table::{HashMap, New};
 use std::collections::BTreeSet;
@@ -224,11 +224,12 @@ fn holds_behind(p: &Program, t: &Ty) -> bool {
     matches!(t, Ty::Ref(t) if p.holds(t))
 }
 
-/// Does a `t` keep things behind a pointer, where a shared borrow can change
-/// them?
+/// Does a `t` keep things behind a pointer or in a `Mutex`, where a shared borrow can
+/// change them?
 fn points(p: &Program, t: &Ty) -> bool {
+    let is_shared = |t: &Ty| matches!(t, Ty::Ptr(..)) || matches!(t, Ty::Named(n, _) if MUTEX.contains(&n.as_str()));
     let kind = p.types.get(t).map(|d| &d.kind);
-    matches!(kind, Some(TypeKind::Struct(fields)) if fields.iter().any(|f| matches!(&f.ty, Ty::Ptr(t, _) if p.holds(t))))
+    matches!(kind, Some(TypeKind::Struct(fields)) if fields.iter().any(|f| is_shared(&f.ty) && p.holds(&f.ty)))
 }
 
 /// `jobs.try_send job` keeps the job, though it only borrows the channel.

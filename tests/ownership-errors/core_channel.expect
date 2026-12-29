@@ -1,0 +1,5 @@
+9: error[data-race]: `sockets` can't be used in a `par for`: a `Net.TcpStream` stays on the thread that made it
+12: error[data-race]: `pointers` can't be used in a `par for`: a `MutPtr<u8>` stays on the thread that made it
+16: error[data-race]: `channels` can't be used in a `par for`: a `Channel<u32>` stays on the thread that made it
+16: error[data-race]: `own` can't be used in a `par for`: a `Channel<u32>` stays on the thread that made it
+22: error[borrow-outlives-value]: `word` doesn't live long enough for this borrow

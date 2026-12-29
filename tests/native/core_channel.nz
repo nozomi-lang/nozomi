@@ -1,0 +1,99 @@
+// A `CoreChannel` between threads, and all that it has in common with a `Channel`.
+
+let async make (jobs: &CoreChannel<u64>) =
+  for n in 1..=1000
+    _ = await jobs.send n
+  jobs.close
+
+let async work (jobs: &CoreChannel<u64>) (sum: &Atomic<u64>) =
+  while true
+    let Ok n = await jobs.recv else break
+    _ = sum.fetch_add (n * n) .Relaxed
+
+let one_makes_all_work () =
+  for room in [1, 100]
+    let jobs: CoreChannel<u64> = CoreChannel.new room
+    let sum: Atomic<u64> = Atomic.new 0
+    par for core in 0..Task.cores
+      await Task.scope fun tasks ->
+        if core == 0 then tasks.spawn (make jobs)
+        tasks.spawn (work jobs sum)
+    print (sum.load .Relaxed)
+
+/// Borrows can go through it too.
+let lend () =
+  let words = ["a", "bb", "ccc"]
+  let jobs: CoreChannel<&String> = CoreChannel.new 10
+  let total: Atomic<usize> = Atomic.new 0
+  par for core in 0..Task.cores
+    if core == 0 then
+      for word in words
+        _ = await jobs.send word
+      jobs.close
+    while true
+      let Ok word = await jobs.recv else break
+      _ = total.fetch_add word.len .Relaxed
+  print (total.load .Relaxed)
+
+let async takes_one (name: &str) (texts: &CoreChannel<String>) (time: Duration) =
+  match await within time texts.recv with
+    | Ok text -> print "#{name} got #{text}"
+    | Err e -> print "#{name}: #{e}"
+
+let async sends_one (name: &str) (texts: &CoreChannel<String>) =
+  match await within (millis 20) (texts.send name.clone) with
+    | Ok () -> print "#{name} went"
+    | Err e -> print "#{name}: #{e}"
+
+struct Noisy
+  name: String
+
+impl Drop for Noisy
+  let drop &mut self = print "dropped #{self.name}"
+
+let async main () =
+  one_makes_all_work
+  lend
+
+  let few: CoreChannel<u32> = CoreChannel.new 0
+  print "#{few.try_send 1:?} #{few.try_send 2:?} #{few.len} #{few.is_empty}"
+  few.close
+  print "#{few.try_send 3:?} #{await few.send 4:?} #{few.is_closed}"
+  print "#{await few.recv:?} #{await few.recv:?} #{few.try_recv:?}"
+
+  // The one that waited longest gets it. If its time is over, the next one does.
+  let texts: CoreChannel<String> = CoreChannel.new 1
+  await Task.scope fun tasks ->
+    tasks.spawn (takes_one "first" texts (millis 50))
+    tasks.spawn (takes_one "second" texts (secs 60))
+    tasks.spawn (takes_one "third" texts (secs 60))
+    _ = await Time.sleep (millis 150)
+    _ = await texts.send "a"
+    _ = await texts.send "b"
+
+  // The first has room, and the second waits too long.
+  await sends_one "c" texts
+  await sends_one "d" texts
+  print "#{texts.try_recv:?} #{texts.len}"
+
+  // `close` wakes those that wait, and what is left goes with the channel.
+  await Task.scope fun tasks ->
+    tasks.spawn (takes_one "last" texts (secs 60))
+    _ = await Time.sleep (millis 5)
+    texts.close
+
+  let kept: CoreChannel<Noisy> = CoreChannel.new 2
+  _ = await kept.send (Noisy { name: "left inside" })
+
+  // Next to a socket and a timer, in one `select`.
+  let numbers: CoreChannel<u32> = CoreChannel.new 1
+  await Task.scope fun tasks ->
+    tasks.spawn (later numbers)
+    select
+      | Ok n <- numbers.recv -> print "got #{n}"
+      | Err e <- numbers.recv -> print "#{e}"
+      | _ <- Time.sleep (secs 60) -> print "slept"
+
+let async later (numbers: &CoreChannel<u32>) =
+  _ = await Time.sleep (millis 5)
+  _ = await numbers.send 7

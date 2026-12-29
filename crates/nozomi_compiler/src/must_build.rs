@@ -96,7 +96,7 @@ pub fn uses_tasks(file: &File) -> bool {
     }
 
     let is_library = |f: &FnDef| file.library.iter().any(|r| r.contains(&f.span.start));
-    let is_runtime = |m: &String| ["waiters_", "net_", "running_"].iter().any(|start| m.starts_with(start));
+    let is_runtime = |m: &String| ["waiters_", "core_", "net_", "running_"].iter().any(|start| m.starts_with(start));
     let is_own_task = file.items.iter().any(|item| match item {
         Stmt::Struct(s) => s.name == "Task",
         Stmt::Enum(e) => e.name == "Task",

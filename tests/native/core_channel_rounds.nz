@@ -1,0 +1,52 @@
+// Many short `par for`s, so that threads start, end and fall asleep in every order. None of
+// them waits for ever, so the program must never say so.
+
+let async ping (to: &CoreChannel<u32>) (back: &CoreChannel<u32>) =
+  for n in 0..3
+    _ = await to.send n
+    _ = await back.recv
+  to.close
+
+let async pong (to: &CoreChannel<u32>) (back: &CoreChannel<u32>) =
+  while true
+    let Ok n = await to.recv else break
+    _ = await back.send n
+
+let pairs () =
+  let to: CoreChannel<u32> = CoreChannel.new 1
+  let back: CoreChannel<u32> = CoreChannel.new 1
+  par for core in 0..Task.cores
+    if core == 0 then _ = await join (ping to back) (pong to back)
+    else if core % 2 == 1 then await pong to back
+    else _ = await Time.sleep (micros 3)
+
+let nested () =
+  let jobs: CoreChannel<u32> = CoreChannel.new 1
+  let done: Atomic<u32> = Atomic.new 0
+  let outer: Range<u32> = 0..2
+  par for side in outer
+    pairs
+    let inner: Range<u32> = 0..50
+    par for _ in inner
+      _ = done.fetch_add 1 .Relaxed
+    await Task.scope fun tasks ->
+      tasks.spawn (one jobs side)
+      tasks.spawn (other jobs)
+  assert done.load .Relaxed == 100
+
+let async one (jobs: &CoreChannel<u32>) (n: u32) =
+  _ = await jobs.send n
+let async other (jobs: &CoreChannel<u32>) =
+  _ = await jobs.recv
+
+let main () =
+  let rounds: Range<u32> = 0..400
+  for round in rounds
+    pairs
+    if round % 4 == 0 then nested
+    let few: Range<u32> = 0..20
+    let sum: Atomic<u32> = Atomic.new 0
+    par for n in few
+      _ = sum.fetch_add n .Relaxed
+    assert sum.load .Relaxed == 190
+  print "calm"

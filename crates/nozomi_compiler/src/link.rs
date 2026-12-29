@@ -50,6 +50,7 @@ const STD: &[(&str, bool, &str, &str)] = &[
     ("Random", true, include_str!("../../../std/random.nz"), include_str!("../../../std/random.nzi")),
     ("Time", true, include_str!("../../../std/time.nz"), include_str!("../../../std/time.nzi")),
     ("Channel", true, include_str!("../../../std/channel.nz"), include_str!("../../../std/channel.nzi")),
+    ("CoreChannel", true, include_str!("../../../std/core_channel.nz"), include_str!("../../../std/core_channel.nzi")),
     ("Mutex", true, include_str!("../../../std/mutex.nz"), include_str!("../../../std/mutex.nzi")),
     ("Net", true, include_str!("../../../std/net.nz"), include_str!("../../../std/net.nzi")),
     ("Fs", true, include_str!("../../../std/fs.nz"), include_str!("../../../std/fs.nzi")),

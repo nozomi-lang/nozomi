@@ -678,6 +678,7 @@ impl<'a> Checker<'a> {
                 Some(Ty::Con(of, _)) => {
                     let events = [
                         ("Channel", "recv"),
+                        ("CoreChannel", "recv"),
                         ("Net.TcpListener", "accept"),
                         ("Net.TcpStream", "read"),
                         ("Net.UdpSocket", "recv"),

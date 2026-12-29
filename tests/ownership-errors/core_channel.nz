@@ -1,0 +1,23 @@
+let async give (sockets: &CoreChannel<Net.TcpStream>) (address: &String) =
+  let Ok socket = await Net.connect address else return
+  _ = await sockets.send socket
+
+let main () =
+  let sockets: CoreChannel<Net.TcpStream> = CoreChannel.new 1
+  let address = "127.0.0.1:1"
+  par for _ in 0..Task.cores
+    await give sockets address
+  let pointers: CoreChannel<*mut u8> = CoreChannel.new 1
+  par for _ in 0..Task.cores
+    _ = pointers.try_send Ptr.null_mut
+  let own: Channel<u32> = Channel.new 1
+  let channels: CoreChannel<&Channel<u32>> = CoreChannel.new 1
+  par for _ in 0..Task.cores
+    _ = channels.try_send own
+
+let async lend () =
+  let words: CoreChannel<&String> = CoreChannel.new 10
+  par for n in 0..Task.cores
+    let word = "#{n}"
+    _ = await words.send word
+  print "#{await words.recv:?}"

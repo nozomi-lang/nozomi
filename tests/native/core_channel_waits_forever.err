@@ -1,0 +1,1 @@
+every thread waits for a `CoreChannel`, and nobody is left who could send to it or receive from it

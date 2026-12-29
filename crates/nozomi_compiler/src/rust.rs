@@ -53,6 +53,9 @@ const TEXT_LANES: &str = include_str!("runtime/text_lanes.rs");
 const THREADS: &str = include_str!("runtime/threads.rs");
 const NET: &str = include_str!("runtime/net.rs");
 const RUNNING: &str = include_str!("runtime/running.rs");
+const CORE_WAITERS: &str = include_str!("runtime/core_waiters.rs");
+const COUNTED_THREADS: &str = include_str!("runtime/counted_threads.rs");
+const UNCOUNTED_THREADS: &str = include_str!("runtime/uncounted_threads.rs");
 const SIGNALS: &str = include_str!("runtime/signals.rs");
 const TOOLS: &str = include_str!("runtime/tools.rs");
 const SYSTEM: &str = include_str!("runtime/system.rs");
@@ -209,7 +212,7 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
 }
 
 /// All that the runtime of a program can have.
-const RUNTIME_SOURCES: [&str; 20] = [
+const RUNTIME_SOURCES: [&str; 22] = [
     RUNTIME,
     PROGRAM,
     LARGE_STACK,
@@ -220,6 +223,8 @@ const RUNTIME_SOURCES: [&str; 20] = [
     TEXT_LANES,
     THREADS,
     NET,
+    CORE_WAITERS,
+    COUNTED_THREADS,
     RUNNING,
     TOOLS,
     SYSTEM,
@@ -462,12 +467,21 @@ impl<'a> Printer<'a> {
         put!(self, "pub mod arguments {{\n{ARGUMENTS}}}\nmod decimals {{\n{DECIMALS}}}\n");
         parts.iter().for_each(|part| self.out.push_str(part));
 
-        if has_threads || self.out.contains("nz::cores(") {
+        let has_threads = has_threads || self.out.contains("nz::cores(");
+        let has_core_waiters = self.out.contains("nz::core_");
+
+        if has_threads {
             self.out.push_str(THREADS);
         }
 
+        if has_threads || has_core_waiters {
+            // Threads of Rust can have a `CoreChannel` too, and nobody counts those.
+            let can_count = has_core_waiters && parts.contains(&PROGRAM) && !self.program.crates.is_used();
+            self.out.push_str(if can_count { COUNTED_THREADS } else { UNCOUNTED_THREADS });
+        }
+
         let has_running = self.out.contains("nz::running_");
-        let has_net = has_running || self.out.contains("nz::net_");
+        let has_net = has_running || has_core_waiters || self.out.contains("nz::net_");
         let has_tasks = has_tasks || self.out.contains("nz::waiters_");
 
         if has_tasks || has_net {
@@ -476,6 +490,10 @@ impl<'a> Printer<'a> {
 
         if has_net {
             self.out.push_str(NET);
+        }
+
+        if has_core_waiters {
+            self.out.push_str(CORE_WAITERS);
         }
 
         if has_running {
@@ -1582,6 +1600,9 @@ impl{args} nz::Show for {name}{args} {{
         put!(self, "nz::par_for{how}(");
         let start = self.out.len();
 
+        // Nobody knows how many rounds an iterator of the program's own has.
+        let is_own = matches!(iter, Iter::User(..));
+
         let ty = match iter {
             Iter::Range(a, b, inclusive) => {
                 put!(self, "nz::Numbers::new(");
@@ -1625,11 +1646,15 @@ impl{args} nz::Show for {name}{args} {{
         };
 
         let (start, end) = if waits { ("nz::run(async ", ")") } else { ("", "") };
+        let first = match iter {
+            Iter::Range(x, ..) | Iter::Items(x) | Iter::User(x, _) | Iter::Rust(x, _) => x,
+        };
+        let at = if waits && !is_own { format!(", {}", self.at(&first.span)) } else { String::new() };
         put!(self, ", |{v}| {start}{{\n");
         let (held, _) = held(&ty, &v);
         self.binds(pat, held, &v);
         self.expr(body);
-        put!(self, ";\n}}{end});\n");
+        put!(self, ";\n}}{end}{at});\n");
     }
 
     // ------------------------------------------------------------- patterns

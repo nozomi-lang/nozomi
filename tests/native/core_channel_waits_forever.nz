@@ -1,0 +1,17 @@
+let main () =
+  let jobs: CoreChannel<u32> = CoreChannel.new 2
+  par for side in 0..Task.cores
+    await Task.scope fun tasks ->
+      if side == 0 then tasks.spawn (send_all jobs)
+      tasks.spawn (take_all jobs)
+
+let async send_all (jobs: &CoreChannel<u32>) =
+  for n in 0..100
+    _ = await jobs.send n
+
+let async take_all (jobs: &CoreChannel<u32>) =
+  // A deadline that is no longer needed doesn't hide it.
+  let own: CoreChannel<u32> = CoreChannel.new 1
+  _ = await join (within (secs 600) own.recv) (own.send 1)
+  while true
+    let Ok _ = await jobs.recv else break

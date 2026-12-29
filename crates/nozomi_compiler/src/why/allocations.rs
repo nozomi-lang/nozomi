@@ -259,7 +259,7 @@ impl<'a> Places<'a> {
                 "a long list needs memory while it is sorted"
             }
             "steps.chunks" | "steps.windows" => "it makes a new list for each part",
-            "lock.new" | "waiters.new" => "a lock has memory of its own",
+            "lock.new" | "waiters.new" | "core.waiter" => "a lock has memory of its own",
             "tasks.spawn" | "tasks.spawn_fallible" | "tasks.spawn_isolated" => "a task has memory of its own",
             // The text goes straight to the output.
             "print" if *xs[0].ty.strip() == Ty::Str && !is_text_with_holes(&xs[0]) => return None,

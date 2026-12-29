@@ -1,0 +1,23 @@
+/// A queue between the threads of a `par for`, for work that some cores make and others do.
+/// For the tasks of one thread, `Channel` is faster.
+
+/// Any number of tasks, on any thread, can send to it and receive from it. It holds only so
+/// many items, so a fast sender waits for the others.
+struct CoreChannel<T>
+
+impl CoreChannel<T>
+  /// Room for this many items, and at least one.
+  val new : usize -> CoreChannel<T>
+  /// Waits until there is room.
+  val send : &self -> T -> async Result<(), Channel.Error>
+  /// Waits for the next item. Only one task gets it.
+  val recv : &self -> async Result<T, Channel.Error>
+  /// Gives the item back if there is no room now, or if the channel is closed.
+  val try_send : &self -> T -> Result<(), T>
+  val try_recv : &self -> T?
+  /// Nothing more can be sent. What is in it can still be received.
+  val close : &self -> ()
+  val is_closed : &self -> bool
+  /// How many items it has now. Another thread may change that at any time.
+  val len : &self -> usize
+  val is_empty : &self -> bool

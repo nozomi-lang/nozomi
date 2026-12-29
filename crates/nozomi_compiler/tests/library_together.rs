@@ -54,6 +54,15 @@ const MODULES: &[Part] = &[
     | Err _ -> print "closed""#,
         "5",
     ),
+    waiting(
+        "CoreChannel",
+        r#"let queue: CoreChannel<u32> = CoreChannel.new 1
+  _ = await queue.send 6
+  match await queue.recv with
+    | Ok n -> print n
+    | Err _ -> print "closed""#,
+        "6",
+    ),
     part(
         "Mutex",
         r#"let count: Mutex<u32> = Mutex.new 0

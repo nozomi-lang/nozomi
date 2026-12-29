@@ -1,0 +1,84 @@
+// Many tasks on every core send and receive, and some of them are stopped halfway. Each
+// item arrives once, unless its `send` said that it didn't go.
+
+const SENDERS: usize = 4
+const RECEIVERS: usize = 6
+const EACH: usize = 3000
+
+struct Tally
+  arrived: Vector<Atomic<u8>>
+  went: Vector<Atomic<bool>>
+  /// Senders that aren't done yet, on all threads.
+  busy: Atomic<usize>
+
+let async send_all (jobs: &CoreChannel<String>) (tally: &Tally) (from: usize) =
+  for n in from..(from + EACH)
+    let sent =
+      match n % 4 with
+        | 0 -> (await within (micros ((u64.try_from n).unwrap % 50)) (jobs.send "#{n}")).is_ok
+        | 1 -> await race (sends jobs n) (gives_up n)
+        | 2 -> jobs.try_send "#{n}" |> .is_ok
+        | _ -> await sends jobs n
+    tally.went[n].store sent .Relaxed
+
+  // The last one of all threads.
+  if (tally.busy.fetch_sub 1 .AcqRel) == 1 then jobs.close
+
+let async sends (jobs: &CoreChannel<String>) (n: usize) : bool = (await jobs.send "#{n}").is_ok
+
+let async gives_up (n: usize) : bool =
+  _ = await Time.sleep (micros ((u64.try_from n).unwrap % 70))
+  false
+
+let async receive_all (jobs: &CoreChannel<String>) (never: &CoreChannel<String>) (tally: &Tally) (me: usize) =
+  while true
+    let got =
+      match me % 3 with
+        | 0 -> await jobs.recv
+        | 1 -> await within (micros 30) jobs.recv
+        | _ ->
+          select
+            | Ok _ <- never.recv -> Err .Closed
+            | Err e <- never.recv -> Err e
+            | result <- jobs.recv -> result
+            | _ <- Time.sleep (micros 40) -> Err (.Stopped .TimedOut)
+
+    match got with
+      | Ok text -> _ = tally.arrived[text.parse<usize>.unwrap].fetch_add 1 .Relaxed
+      | Err (.Stopped _) -> _ = await Time.sleep (micros 5)
+      | Err .Closed -> break
+
+let run (room: usize) =
+  let threads = Task.cores
+  let items = threads * SENDERS * EACH
+  let numbers = 0..items
+  let tally = Tally {
+    arrived: (numbers.map fun _ -> Atomic.new 0u8).collect,
+    went: ((0..items).map fun _ -> Atomic.new false).collect,
+    busy: Atomic.new (threads * SENDERS),
+  }
+  let jobs: CoreChannel<String> = CoreChannel.new room
+  let never: CoreChannel<String> = CoreChannel.new 1
+
+  par for thread in 0..threads
+    await Task.scope fun tasks ->
+      for i in 0..SENDERS
+        tasks.spawn (send_all jobs tally ((thread * SENDERS + i) * EACH))
+      for i in 0..RECEIVERS
+        tasks.spawn (receive_all jobs never tally i)
+
+  let mut wrong: usize = 0
+  let mut went: usize = 0
+
+  for n in 0..items
+    let sent = tally.went[n].load .Relaxed
+    went += if sent then 1 else 0
+    wrong += if tally.arrived[n].load .Relaxed == (if sent then 1 else 0) then 0 else 1
+
+  let some_went = went >= items / 4
+  print "room #{room}: #{wrong} wrong, #{jobs.len} left, enough went: #{some_went}"
+
+let main () =
+  run 1
+  run 3
+  run 100

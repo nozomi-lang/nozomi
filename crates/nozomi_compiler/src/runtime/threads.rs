@@ -79,22 +79,25 @@ pub fn par_for<W: Work>(work: W, f: impl Fn(W::Item) + Sync) {
         return work.run(f);
     }
 
-    share_out(work, f, true)
+    share_out(work, f, true, "")
 }
 /// The same for a body that runs tasks. This thread may have tasks of its own,
 /// so it only waits.
-pub fn par_for_with_tasks<W: Work>(work: W, f: impl Fn(W::Item) + Sync) {
-    if work.len() > 0 { share_out(work, f, false) }
+pub fn par_for_with_tasks<W: Work>(work: W, f: impl Fn(W::Item) + Sync, at: &'static str) {
+    if work.len() > 0 { share_out(work, f, false, at) }
 }
-fn share_out<W: Work>(work: W, f: impl Fn(W::Item) + Sync, helps: bool) {
-    let threads = cores().min(work.len());
+fn share_out<W: Work>(work: W, f: impl Fn(W::Item) + Sync, helps: bool, at: &'static str) {
+    let rounds = work.len();
+    let threads = cores().min(rounds);
     let work = Mutex::new(work);
+    let key = std::ptr::from_ref(&work).addr();
     let next = || {
         // After a panic in the lock, there is no more work.
         let mut work: MutexGuard<W> = work.lock().ok()?;
         let n = work.len();
         // One that waits doesn't hold up the ones after it.
         let most = if helps { n / (threads * 4) } else { 1 };
+        if !helps && n > 0 { rounds_left(key, LoopRounds { at, all: rounds, threads, left: n - 1 }) }
         (n > 0).then(|| work.cut(most.max(1)))
     };
     with_panics(&|| {
@@ -102,6 +105,7 @@ fn share_out<W: Work>(work: W, f: impl Fn(W::Item) + Sync, helps: bool) {
             piece.run(&f);
         }
     }, |job| on_threads(threads, helps, job));
+    if !helps { rounds_are_done(key) }
 }
 /// The same for an iterator of the program's own. Nobody knows how much it
 /// has, so a thread takes one item, then two, and so on.
@@ -159,13 +163,15 @@ struct Pool {
     wanted: usize,
     working: usize,
     threads: usize,
+    /// How many of the threads that can go on are for this job.
+    counted: usize,
 }
 #[derive(Clone, Copy)]
 struct Job(*const (dyn Fn() + Sync));
 // SAFETY: what it points to is `Sync`.
 unsafe impl Send for Job {}
 
-static POOL: Mutex<Pool> = Mutex::new(Pool { job: None, wanted: 0, working: 0, threads: 0 });
+static POOL: Mutex<Pool> = Mutex::new(Pool { job: None, wanted: 0, working: 0, threads: 0, counted: 0 });
 static NEW_JOB: Condvar = Condvar::new();
 static ALL_DONE: Condvar = Condvar::new();
 
@@ -178,9 +184,13 @@ fn on_threads(threads: usize, helps: bool, job: &(dyn Fn() + Sync)) {
 
     if !is_free && !helps {
         drop(pool);
+        let left = std::sync::atomic::AtomicUsize::new(threads);
+        // One of them counts instead of this one, which gets that back from the last one.
+        threads_start(threads - 1);
         let job = || {
             WORKING.set(true);
-            job()
+            job();
+            if left.fetch_sub(1, Order::AcqRel) > 1 { thread_waits() }
         };
         let thread = || std::thread::Builder::new().stack_size(1 << 28);
         return std::thread::scope(|all| (0..threads).for_each(|_| { let _ = thread().spawn_scoped(all, job); }));
@@ -200,6 +210,9 @@ fn on_threads(threads: usize, helps: bool, job: &(dyn Fn() + Sync)) {
             pool.threads += 1;
         }
 
+        pool.counted = others.min(pool.threads);
+        // As above.
+        threads_start(pool.counted.saturating_sub(!helps as usize));
         NEW_JOB.notify_one();
     }
 
@@ -219,9 +232,24 @@ fn on_threads(threads: usize, helps: bool, job: &(dyn Fn() + Sync)) {
 
     if is_free {
         let mut pool = POOL.lock().unwrap();
-        if helps { pool.wanted = 0 }
+        let mut is_counted = helps;
+
+        if helps {
+            // These don't start any more.
+            let late = pool.wanted.min(pool.counted);
+            threads_end(late);
+            pool.counted -= late;
+            pool.wanted = 0;
+
+            if pool.working > 0 {
+                thread_waits();
+                is_counted = false;
+            }
+        }
+
         // Without this thread, one of the others has to start.
         while pool.working > 0 || !helps && pool.wanted == others { pool = ALL_DONE.wait(pool).unwrap() }
+        threads_end(pool.counted.saturating_sub(!is_counted as usize));
         pool.wanted = 0;
         pool.job = None;
     }
@@ -249,6 +277,12 @@ fn work_for_ever() {
         unsafe { (*job.0)() };
         pool = POOL.lock().unwrap();
         pool.working -= 1;
-        if pool.working == 0 { ALL_DONE.notify_one() }
+
+        if pool.working == 0 {
+            ALL_DONE.notify_one()
+        } else {
+            pool.counted -= 1;
+            thread_waits();
+        }
     }
 }

@@ -1,0 +1,150 @@
+use Nozomi.Deque
+
+let checked (why: u8) : Result<(), Channel.Error> =
+  match why with
+    | 0 -> Ok ()
+    | 1 -> Err (.Stopped .Cancelled)
+    | _ -> Err (.Stopped .TimedOut)
+
+/// An error if something has stopped this task. Lets the others go on after a while.
+let async turn () = checked (await Intrinsics.turn)
+
+/// Tasks that wait, each as a number of the runtime. Who takes one out of here wakes it.
+struct Line
+  all: Deque<usize>
+
+impl Line
+  let new () = Self { all: Deque.new }
+
+  let wake_one &mut self =
+    if let Some task = self.all.pop_front then Intrinsics.core_wake task
+
+  let wake_all &mut self =
+    while true
+      let Some task = self.all.pop_front else break
+      Intrinsics.core_wake task
+
+  /// A task that something has stopped leaves the line. If it isn't there, it was
+  /// woken just before that, and the next one goes on instead.
+  let leave &mut self (me: usize) =
+    let mut was_there = false
+
+    for _ in 0..self.all.len
+      let Some task = self.all.pop_front else break
+
+      if task == me then
+        was_there = true
+        Intrinsics.core_forget task
+      else self.all.push_back task
+
+    if !was_there then self.wake_one
+
+struct State<T>
+  items: Deque<T>
+  is_closed: bool
+  receivers: Line
+  senders: Line
+
+/// A task looks at the items and gets in line under one lock, so nothing can happen
+/// between the two.
+struct CoreChannel<T>
+  state: Mutex<State<T>>
+  room: usize
+
+enum Sent<T>
+  | Sent
+  | Closed
+  /// There is no room, and this is the number of the task in line.
+  | Waits T usize
+
+enum Received<T>
+  | Item T
+  | Closed
+  | Waits usize
+
+impl CoreChannel<T>
+  let new room =
+    let state = State { items: Deque.new, is_closed: false, receivers: Line.new, senders: Line.new }
+    Self { state: Mutex.new state, room: room.max 1 }
+
+  let try_send &self item =
+    let mut lock = self.state.lock
+    let state = lock.value
+    if state.is_closed || state.items.len == self.room then fail item
+    state.items.push_back item
+    state.receivers.wake_one
+    Ok ()
+
+  let try_recv &self =
+    let mut lock = self.state.lock
+    let state = lock.value
+    let item = try state.items.pop_front
+    state.senders.wake_one
+    Some item
+
+  let send_or_wait &self item =
+    let mut lock = self.state.lock
+    let state = lock.value
+    return Sent.Closed if state.is_closed
+
+    if state.items.len == self.room then
+      let me = Intrinsics.core_waiter
+      state.senders.all.push_back me
+      return .Waits item me
+
+    state.items.push_back item
+    state.receivers.wake_one
+    .Sent
+
+  let recv_or_wait &self =
+    let mut lock = self.state.lock
+    let state = lock.value
+
+    if let Some item = state.items.pop_front then
+      state.senders.wake_one
+      return Received.Item item
+
+    return .Closed if state.is_closed
+    let me = Intrinsics.core_waiter
+    state.receivers.all.push_back me
+    .Waits me
+
+  let async send &self item =
+    let mut left = item
+
+    while true
+      try await turn
+
+      match self.send_or_wait left with
+        | .Sent -> return Ok ()
+        | .Closed -> fail .Closed
+        | .Waits item me ->
+          left = item
+          let result = checked (await Intrinsics.core_wait me)
+          if result.is_err then self.state.lock.value.senders.leave me
+          Intrinsics.core_forget me
+          try result
+
+  let async recv &self =
+    while true
+      try await turn
+
+      match self.recv_or_wait with
+        | .Item item -> return Ok item
+        | .Closed -> fail .Closed
+        | .Waits me ->
+          let result = checked (await Intrinsics.core_wait me)
+          if result.is_err then self.state.lock.value.receivers.leave me
+          Intrinsics.core_forget me
+          try result
+
+  let close &self =
+    let mut lock = self.state.lock
+    let state = lock.value
+    state.is_closed = true
+    state.receivers.wake_all
+    state.senders.wake_all
+
+  let is_closed &self = self.state.lock.value.is_closed
+  let len &self = self.state.lock.value.items.len
+  let is_empty &self = self.len == 0

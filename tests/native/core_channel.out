@@ -1,0 +1,15 @@
+333833500
+333833500
+6
+Ok () Err 2 1 false
+Err 3 Err Closed true
+Ok 1 Err Closed None
+first: timed out
+second got a
+third got b
+c went
+d: timed out
+Some "c" 0
+last: the channel is closed
+got 7
+dropped left inside
