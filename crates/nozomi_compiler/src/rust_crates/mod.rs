@@ -402,6 +402,8 @@ pub struct RustType {
     pub object: Option<String>,
     /// Which of its type parameters are numbers.
     pub numbers: Vec<bool>,
+    /// The types in its brackets that aren't as usual, by place, if its crate has no name for it.
+    pub changed: Vec<(usize, RustTy)>,
     /// How many lifetimes it takes: it borrows from something if it has any.
     pub lifetimes: usize,
     pub is_struct: bool,

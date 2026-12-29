@@ -3037,7 +3037,14 @@ impl Linker {
                             return;
                         }
 
+                        let all = self.rust.as_mut().and_then(|rust| rust.with_all_types(&full, args));
                         segments.splice(..used, [full]);
+
+                        match all {
+                            Some(Ok((name, own))) => (*segments, *args) = (vec![name], own),
+                            Some(Err(problem)) => self.rust_error(span, problem),
+                            None => {}
+                        }
                     }
                     Some((Target::Module(m), _)) => {
                         let name = self.modules[m].name.clone();

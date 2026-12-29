@@ -1,7 +1,8 @@
-use Rust.shapes.lent.Group
+use Rust.shapes.states.{Quick, Table}
 
-/// No type here says that this group counts in another way.
+/// The second one counts with a `Box<Quick>`, and the third needs a type that says how.
 let main () =
-  let ones: Group<u32> = Group.new
-  let twos = ones.by_two
-  drop twos
+  let table: Table<u8, u32> = Table.new
+  drop table.boxed
+  let quick: Table<u8, u32> = Table.with_state Quick
+  drop quick

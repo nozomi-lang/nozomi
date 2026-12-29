@@ -457,6 +457,24 @@ A type parameter with a default is written only if a field or a variant has it: 
 for the type with another default, that is a type too: `petgraph`'s `UnGraph<N, E>` is a
 `Graph<N, E>` without directions, and neither can be used as the other.
 
+For another default, name the type in the program with all that is in its brackets. An
+`IndexMap` with the hasher of `rustc-hash`:
+
+```fsharp
+use Rust.indexmap.IndexMap
+use Rust.rustc_hash.FxBuildHasher
+
+type FastMap<K, V> = IndexMap<K, V, FxBuildHasher>
+
+let main () =
+  let mut prices: FastMap<String, u32> = FastMap.default
+  _ = prices.insert "tea" 3
+  print "#{prices:?}"
+```
+
+`FastMap.default` and `FastMap.with_hasher` make one, and `IndexMap.with_hasher` still wants the
+usual hasher.
+
 ## Async Crates
 
 `await` an `async` function of a crate like one of your own. Crates that are built on Tokio, such
@@ -962,8 +980,8 @@ Nothing is lost if a crate ends the program with `std::process::exit`. Only
 - Some associated types of Rust's own traits. `J::Item` and `J::IntoIter` work
   if all that a function wants of `J` is that a `for` can go over it. A Map needs
   `.to_vector` first.
-- A type with another default than the usual one, if its crate has no name for that, such as
-  an `IndexMap` with its own hasher.
+- A type with another default than the usual one that isn't a type of a crate, a number or a text,
+  as in `Table<K, V, Box<Quick>>`.
 - Functions that take lists of texts more than one borrow deep, as in `&[&[&[String]]]`.
   `&[&[String]]` works.
 - A value whose type has no name, such as one with a closure or a `Box<dyn Error>` in its

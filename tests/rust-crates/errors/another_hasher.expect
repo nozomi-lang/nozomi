@@ -1,1 +1,2 @@
-6: error[unsupported]: `Rust.shapes.lent.Group.by_two` can't be used yet: it needs a `Group` with another `S` than the usual one
+6: error[unsupported]: `Rust.shapes.states.Table.boxed` can't be used yet: it needs a `Table` with another `S` than the usual one
+7: error[type-mismatch]: expected `Rust.std.hash.RandomState`, found `Rust.shapes.states.Quick`

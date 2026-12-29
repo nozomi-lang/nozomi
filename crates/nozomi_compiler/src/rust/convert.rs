@@ -155,8 +155,14 @@ impl Printer<'_> {
                     return filled(&t.path, &all(args));
                 }
 
+                let mut args = all(args);
+
+                for (i, t) in &t.changed {
+                    args.insert(*i, one(t));
+                }
+
                 let mut inside = vec!["'_".to_string(); t.lifetimes];
-                inside.extend(all(args));
+                inside.extend(args);
                 format!("{}{}", t.path, angled(&inside))
             }
             RustTy::Core(t) => self.ty(t),

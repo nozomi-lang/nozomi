@@ -1,0 +1,35 @@
+use Rust.shapes.lent.Group
+use Rust.shapes.states.{Plain, Quick, Table, quick_table, rows}
+
+// A `Table` with another way to count than the usual one.
+type QuickTable<K, V> = Table<K, V, Quick>
+type PlainTable<V> = Table<u8, V, Plain>
+
+struct Shop
+  prices: QuickTable<u8, u32>
+
+let add (prices: &mut QuickTable<u8, u32>) (id: u8) (price: u32) : u64 = prices.insert id price
+
+let main () =
+  let mut prices: QuickTable<u8, u32> = QuickTable.with_state Quick
+  print (add (&mut prices) 3 30)
+  print (prices.insert 4 40)
+  print "#{prices.get 3:?} #{prices.get 5:?} #{prices.len}"
+
+  let shop = Shop { prices }
+  print (rows shop.prices)
+
+  let mut words: PlainTable<String> = PlainTable.default
+  print (words.insert 9 "nine")
+  print "#{words.get 9:?}"
+
+  // A crate gives one too.
+  let made = quick_table
+  print "#{made.get 7:?} #{rows made}"
+
+  let ones: Group<u32> = Group.new
+  drop ones.by_two
+
+  let mut usual: Table<u8, u32> = Table.new
+  _ = usual.insert 1 10
+  print usual.len

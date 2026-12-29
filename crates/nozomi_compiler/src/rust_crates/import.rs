@@ -174,7 +174,7 @@ struct Pending {
     span: Span,
 }
 
-/// A type with another default than the usual one, for which its crate has a name: `UnGraph` is
+/// A type with another default than the usual one. Its crate can have a name for it: `UnGraph` is
 /// a `Graph` with an `Undirected`.
 #[derive(Clone)]
 struct Kind {
@@ -184,6 +184,8 @@ struct Kind {
     path: String,
     /// The parameters that aren't as usual, by place.
     changed: Vec<(usize, RustTy)>,
+    /// Does its crate have a name for it?
+    is_named: bool,
 }
 
 /// Where a value is of which only its traits are known.
@@ -931,6 +933,7 @@ impl Importer {
             path: rust_path(path),
             object: None,
             numbers: vec![],
+            changed: vec![],
             lifetimes: 0,
             is_struct,
             clone: false,
@@ -999,8 +1002,81 @@ impl Importer {
             return None;
         }
 
-        Some(Kind { of: of.to_vec(), name: format!("Rust.{}", public.replace("::", ".")), path: public, changed })
+        Some(Kind {
+            of: of.to_vec(),
+            name: format!("Rust.{}", public.replace("::", ".")),
+            path: public,
+            changed,
+            is_named: true,
+        })
     }
+    /// The type `usual` with these other defaults. One without a name in its crate gets the name
+    /// `Rust.indexmap.IndexMap(fxhash::FxBuildHasher)`.
+    fn kind_with(&mut self, docs: &Rc<Docs>, id: Id, usual: &str, changed: Vec<(usize, RustTy)>) -> Option<Kind> {
+        let known = self.kinds(docs, id).into_iter().find(|k| k.changed == changed);
+
+        if known.is_some() {
+            return known;
+        }
+
+        let of = docs.declared(id)?.path.clone();
+        let path = self.public_path(docs, id, &of)?;
+        let shown = changed.iter().map(|(_, t)| in_a_name(t)).collect::<Option<Vec<_>>>()?;
+        let kind = Kind { name: format!("{usual}({})", shown.join(", ")), of, path, changed, is_named: false };
+        self.kinds.entry(kind.of.clone()).or_default().push(kind.clone());
+        Some(kind)
+    }
+    fn add_kind(&mut self, kind: &Kind, is_struct: bool, docs: Rc<Docs>, id: Id) {
+        if self.crates.types.contains_key(&kind.name) {
+            return;
+        }
+
+        self.add_type(&kind.name, &kind.path, is_struct, docs, id);
+
+        if !kind.is_named {
+            self.crates.types.get_mut(&kind.name).expect("it was just added").changed = kind.changed.clone();
+        }
+    }
+
+    /// `IndexMap<String, u32, FxBuildHasher>`: the type with these in its brackets, if the
+    /// program writes more of them than it has to.
+    pub fn with_all_types(&mut self, name: &str, args: &[Type]) -> Option<Result<(String, Vec<Type>), Problem>> {
+        let (docs, id) = self.homes.get(name)?.clone();
+        let about = inner(docs.item(id)?).1;
+        let params = type_params(about);
+
+        if args.len() != params.len() || params.iter().all(|p| !p.1) {
+            return None;
+        }
+
+        let mut types = Vec::new();
+
+        for (t, (param, keeps_default)) in args.iter().zip(&params) {
+            types.push(match from_written(t) {
+                Some(t) => t,
+                None if !keeps_default => RustTy::Param(param.clone()),
+                None => {
+                    let short = crate::link::short_name(name);
+                    let message = format!("the `{param}` of a `{short}` has to be a type of a crate, or a number");
+                    return Some(Err((message, None)));
+                }
+            });
+        }
+
+        let changed = self.changed(&docs, about, &types);
+        let own = args.iter().zip(&params).filter(|(_, p)| !p.1).map(|(t, _)| t.clone()).collect();
+
+        if changed.is_empty() {
+            return Some(Ok((name.to_string(), own)));
+        }
+
+        let is_struct = self.crates.types.get(name)?.is_struct;
+        let kind = self.kind_with(&docs, id, name, changed)?;
+        self.add_kind(&kind, is_struct, docs, id);
+        self.named.insert(kind.name.clone());
+        Some(Ok((kind.name, own)))
+    }
+
     fn kind_called(&self, name: &str) -> Option<&Kind> {
         self.kinds.values().flatten().find(|k| k.name == name)
     }
@@ -1527,16 +1603,11 @@ impl Importer {
 
             if let Some((first, _)) = changed.first() {
                 let own_id = own_id.expect("it was just found");
-                let kind = self.kinds(&origin, own_id).into_iter().find(|k| k.changed == changed);
-                let Some(kind) = kind else {
-                    let param = &params[*first].0;
+                let param = params[*first].0.clone();
+                let Some(kind) = self.kind_with(&origin, own_id, &name, changed) else {
                     return Err(format!("it needs a `{short}` with another `{param}` than the usual one"));
                 };
-
-                if !self.crates.types.contains_key(&kind.name) {
-                    self.add_type(&kind.name, &kind.path, declared.kind == "struct", origin.clone(), own_id);
-                }
-
+                self.add_kind(&kind, declared.kind == "struct", origin.clone(), own_id);
                 name = kind.name;
             }
 
@@ -1616,6 +1687,7 @@ impl Importer {
                 path: if kind.is_empty() { format!("Box<{object}>") } else { format!("({object})") },
                 object: Some(object),
                 numbers: vec![],
+                changed: vec![],
                 lifetimes: lent as usize,
                 is_struct: true,
                 clone: false,
@@ -5024,6 +5096,40 @@ fn having_of(t: &RustTy) -> Having {
         RustTy::Named(n, args) => Having::Type(n.clone(), args.iter().map(having_of).collect()),
         RustTy::Error => Having::Type("Error".into(), vec![]),
         _ => Having::With(vec![]),
+    }
+}
+
+/// This type in the name of another one, which a `.` would divide.
+fn in_a_name(t: &RustTy) -> Option<String> {
+    Some(match t {
+        RustTy::Prim(name) | RustTy::Number(name) => name.clone(),
+        RustTy::Text(Text::String) => "String".into(),
+        RustTy::Named(name, args) => {
+            let args = args.iter().map(in_a_name).collect::<Option<Vec<_>>>()?;
+            let args = if args.is_empty() { String::new() } else { format!("({})", args.join(", ")) };
+            format!("{}{args}", name.trim_start_matches("Rust.").replace('.', "::"))
+        }
+        _ => return None,
+    })
+}
+
+/// A type that the program writes in the brackets of a Rust one, if Rust has it too.
+fn from_written(t: &Type) -> Option<RustTy> {
+    let Type::Path { segments, args } = t else { return None };
+    let [name] = &segments[..] else { return None };
+
+    if name.starts_with("Rust.") {
+        return Some(RustTy::Named(name.clone(), args.iter().map(from_written).collect::<Option<_>>()?));
+    }
+
+    let is_prim = crate::check::INTS.contains(&name.as_str()) || crate::check::FLOATS.contains(&name.as_str());
+
+    match name.as_str() {
+        "String" => Some(RustTy::Text(Text::String)),
+        "bool" | "char" => Some(RustTy::Prim(name.clone())),
+        _ if is_prim => Some(RustTy::Prim(name.clone())),
+        _ if name.bytes().all(|b| b.is_ascii_digit()) => Some(RustTy::Number(name.clone())),
+        _ => None,
     }
 }
 
