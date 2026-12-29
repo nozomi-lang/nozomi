@@ -224,6 +224,7 @@ impl<F: Fn(&[u64], Instant) -> Option<Failure>> Search<F> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
 
     fn noted(tape: &[u64]) -> Failure {
         let note: String = tape.iter().map(|n| format!("(\n{n}\n)\n")).collect();
@@ -240,13 +241,18 @@ mod tests {
 
     #[test]
     fn it_says_when_the_time_is_up() {
-        let slow = |tape: &[u64], _| {
-            std::thread::sleep(Duration::from_millis(5));
+        let tries = Cell::new(0);
+        let last_is_slow = |tape: &[u64], until: Instant| {
+            tries.set(tries.get() + 1);
+            if tries.get() == 20 {
+                std::thread::sleep(until.saturating_duration_since(Instant::now()));
+            }
             (tape.len() >= 10).then(|| noted(tape))
         };
-        let until = Instant::now() + Duration::from_millis(20);
-        let (found, is_done) = smallest(noted(&[900; 50]), until, slow);
+        let until = Instant::now() + Duration::from_millis(500);
+        let (found, is_done) = smallest(noted(&[900; 50]), until, last_is_slow);
         assert!(!is_done && found.input.tape.len() < 50);
+        assert_eq!(tries.get(), 20);
     }
 
     #[test]
