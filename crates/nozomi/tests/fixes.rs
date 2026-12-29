@@ -1,8 +1,15 @@
 //! `nozomi check --json`, `nozomi fix` and `nozomi explain`.
 
+use nozomi_compiler::build::{check, check_to_run, BuildError};
+use nozomi_compiler::check::CheckError;
 use nozomi_compiler::disk::for_test;
+use nozomi_compiler::eval::{run_checked, Output};
+use nozomi_compiler::fix::Applies;
+use nozomi_compiler::link::Sources;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::Mutex;
 
 fn nozomi(args: &[&str]) -> (bool, String, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_nozomi")).args(args).output().expect("run nozomi");
@@ -1659,6 +1666,101 @@ let main () =
     assert_eq!(std::fs::read_to_string(&path).unwrap(), expected, "{err}");
     let (_, out, err) = nozomi(&["run", path.to_str().unwrap()]);
     assert_eq!(out, "3 2 3 Ok 8 Err \"no number\"\n", "{err}");
+}
+
+/// `nozomi fix` asks nobody, so each edit that it makes solves its problem and brings no other,
+/// and a program that ran before prints the same.
+#[test]
+fn every_safe_fix_solves_its_problem_and_changes_nothing_else() {
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");
+    let in_folder = |folder: &str| std::fs::read_dir(tests.join(folder)).unwrap().map(|f| f.unwrap().path());
+    let mut files: Vec<_> = ["type-errors", "ownership-errors", "lints"].into_iter().flat_map(in_folder).collect();
+    files.retain(|f| f.extension().is_some_and(|e| e == "nz"));
+    files.sort();
+
+    let (next, tried, wrong) = (AtomicUsize::new(0), AtomicUsize::new(0), Mutex::new(Vec::new()));
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| {
+                while let Some(file) = files.get(next.fetch_add(1, Relaxed)) {
+                    let (count, problems) = try_safe_fixes(file.to_str().unwrap());
+                    tried.fetch_add(count, Relaxed);
+                    wrong.lock().unwrap().extend(problems);
+                }
+            });
+        }
+    });
+    let (tried, wrong) = (tried.into_inner(), wrong.into_inner().unwrap());
+    assert!(tried > 200, "only {tried} fixes were tried");
+    assert!(wrong.is_empty(), "{} of {tried} safe fixes are wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// How many safe fixes a program has, and what is wrong with them.
+fn try_safe_fixes(path: &str) -> (usize, Vec<String>) {
+    let source = std::fs::read_to_string(path).unwrap();
+    let (is_good, problems, sources) = problems_of(path, &source);
+    let mut wrong = Vec::new();
+    let mut tried = 0;
+    let mut printed = None;
+
+    for problem in &problems {
+        let Some(fixed) = with_safe_fix(path, &source, problem, &sources) else { continue };
+        tried += 1;
+        let (mut is_good_now, mut left, sources) = problems_of(path, &fixed);
+
+        // `&mut n` needs a `let mut n`, which is a safe fix of its own.
+        if problem.code == "missing-mut-borrow" {
+            let next = left.iter().filter(|e| e.code == "not-mutable");
+
+            if let Some(both) = next.filter_map(|e| with_safe_fix(path, &fixed, e, &sources)).next() {
+                (is_good_now, left, _) = problems_of(path, &both);
+            }
+        }
+
+        let place = format!("{path}: {}: {}", problem.code, problem.message);
+
+        if is_good && !is_good_now || is_good == is_good_now && left.len() >= problems.len() {
+            let left: String = left.iter().map(|e| format!("\n    {}: {}", e.code, e.message)).collect();
+            wrong.push(format!("{place}{left}"));
+        } else if is_good && *printed.get_or_insert_with(|| output(path, &source)) != output(path, &fixed) {
+            wrong.push(format!("{place}\n    it prints something else"));
+        }
+    }
+
+    (tried, wrong)
+}
+
+/// Is it without errors? Then these are its warnings.
+fn problems_of(path: &str, text: &str) -> (bool, Vec<CheckError>, Sources) {
+    match check(path, text) {
+        Ok((warnings, sources)) => (true, warnings, sources),
+        Err(BuildError::Program(errors, sources)) => (false, errors, sources),
+        Err(BuildError::Tool(e) | BuildError::Elsewhere(e)) => panic!("{path}: {e}"),
+    }
+}
+
+fn with_safe_fix(path: &str, text: &str, problem: &CheckError, sources: &Sources) -> Option<String> {
+    let fix = problem.fix.as_ref().filter(|f| f.applies == Applies::Machine && !f.edits.is_empty())?;
+    let mut text = text.to_string();
+
+    for edit in fix.edits.iter().rev() {
+        let (file, _, at) = sources.locate(&edit.span);
+
+        if file != path {
+            return None;
+        }
+
+        text.replace_range(at, &edit.new);
+    }
+
+    Some(text)
+}
+
+fn output(path: &str, text: &str) -> String {
+    let checked = check_to_run(path, text, false).unwrap_or_else(|_| panic!("{path} has errors"));
+    let (result, out) = run_checked(&checked.file, Vec::new(), Output::Capture(String::new()), checked.facts);
+    let Output::Capture(out) = out else { unreachable!() };
+    format!("{out}{:?}", result.map_err(|e| e.msg))
 }
 
 /// Where a type with a borrow is written, a copy is no value for it.
