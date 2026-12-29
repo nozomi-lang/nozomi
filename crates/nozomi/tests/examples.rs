@@ -28,8 +28,9 @@ fn run(command: &mut Command) -> (bool, String) {
     (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr))
 }
 
+/// Its `package.lock` has to be up to date: a change of the copy would be lost.
 fn tests_pass(folder: &Path) {
-    let (is_good, out) = run(Command::new(env!("CARGO_BIN_EXE_nozomi")).arg("test").current_dir(folder));
+    let (is_good, out) = run(Command::new(env!("CARGO_BIN_EXE_nozomi")).args(["test", "--locked"]).current_dir(folder));
     assert!(is_good && out.ends_with(" tests passed\n"), "{out}");
 }
 

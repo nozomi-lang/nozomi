@@ -316,10 +316,18 @@ version = "0.0.0"
 dependencies = [
  "chrono",
  "clap",
+ "nozomi_tokio",
  "rusqlite",
  "serde",
  "serde_json",
  "thiserror",
+]
+
+[[package]]
+name = "nozomi_tokio"
+version = "0.0.0"
+dependencies = [
+ "tokio",
 ]
 
 [[package]]

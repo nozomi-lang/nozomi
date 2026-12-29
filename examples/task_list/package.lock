@@ -690,9 +690,17 @@ name = "nozomi-crates"
 version = "0.0.0"
 dependencies = [
  "crossterm",
+ "nozomi_tokio",
  "ratatui",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "nozomi_tokio"
+version = "0.0.0"
+dependencies = [
+ "tokio",
 ]
 
 [[package]]
