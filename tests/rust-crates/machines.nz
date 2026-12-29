@@ -1,0 +1,8 @@
+use Rust.shapes.machines.machine
+
+// Rust writes the two types before the changed one too.
+let main () =
+  let loud = machine |> .loud 3
+  let still = machine |> .without_sound
+  print "#{machine.about}, #{loud.about}, #{still.about}"
+  print "#{loud:?}"

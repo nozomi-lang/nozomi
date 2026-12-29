@@ -1,0 +1,2 @@
+Small Cold Quiet, Small Cold Loud(3), Small Cold ()
+Machine { size: Small, heat: Cold, sound: Loud(3) }

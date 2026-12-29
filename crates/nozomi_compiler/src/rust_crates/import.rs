@@ -1056,11 +1056,36 @@ impl Importer {
             return;
         }
 
-        self.add_type(&kind.name, &kind.path, is_struct, docs, id);
+        self.add_type(&kind.name, &kind.path, is_struct, docs.clone(), id);
 
         if !kind.is_named {
-            self.crates.types.get_mut(&kind.name).expect("it was just added").changed = kind.changed.clone();
+            let written = self.up_to_the_last(&kind.changed, &docs, id);
+            self.crates.types.get_mut(&kind.name).expect("it was just added").changed = written;
         }
+    }
+    /// The changed types of a kind, and the usual ones between them: Rust has no way to leave out
+    /// just the first of two.
+    fn up_to_the_last(&mut self, changed: &[(usize, RustTy)], docs: &Rc<Docs>, id: Id) -> Vec<(usize, RustTy)> {
+        let Some(about) = docs.item(id).map(|i| inner(i).1) else { return changed.to_vec() };
+        let last = changed.iter().map(|(i, _)| *i).max().unwrap_or(0);
+        let mut all: Vec<RustTy> = Vec::new();
+        let mut written = Vec::new();
+
+        for (i, (param, keeps_default)) in type_params(about).into_iter().enumerate().take(last + 1) {
+            let new = changed.iter().find(|(at, _)| *at == i).map(|(_, t)| t.clone());
+            let usual = |all: &[RustTy], me: &mut Self| {
+                me.with_defaults(docs, about, all.to_vec(), None).ok().and_then(|d| d.0.get(i).cloned())
+            };
+            let is = match new {
+                Some(t) => Some(t),
+                None if keeps_default => usual(&all, self),
+                None => None,
+            };
+            written.extend(is.clone().map(|t| (i, t)));
+            all.push(is.unwrap_or(RustTy::Param(param)));
+        }
+
+        written
     }
 
     /// `IndexMap<String, u32, FxBuildHasher>`: the type with these in its brackets, if the
@@ -5254,6 +5279,7 @@ fn having_of(t: &RustTy) -> Having {
 /// This type in the name of another one, which a `.` would divide.
 fn in_a_name(t: &RustTy) -> Option<String> {
     Some(match t {
+        RustTy::Unit => "()".into(),
         RustTy::Prim(name) | RustTy::Number(name) => name.clone(),
         RustTy::Text(Text::String) => "String".into(),
         RustTy::Named(name, args) => {

@@ -40,6 +40,7 @@ pub mod lent_input;
 pub mod lent_maps;
 pub mod letters;
 pub mod locks;
+pub mod machines;
 pub mod macros;
 pub mod mut_str;
 pub mod nameless;
