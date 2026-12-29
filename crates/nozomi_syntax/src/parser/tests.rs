@@ -351,6 +351,7 @@ fn wrong_numbers_and_escapes_are_errors() {
     }
 
     assert!(one("'\\q'").starts_with("unknown escape"));
+    assert!(one("\"\\x1b[1m\"").contains("`\\u{1b}`"));
     assert!(one("'\\nab'").contains("one character"));
     assert!(one("'\\n").contains("closing `'`"));
     assert!(one("''").contains("no character"));

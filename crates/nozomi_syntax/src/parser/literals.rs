@@ -278,6 +278,10 @@ fn unescape(s: &str) -> Result<String, String> {
                 out.push(c);
                 chars = rest.chars();
             }
+            Some(other @ ('x' | 'e' | 'a' | 'b' | 'f' | 'v' | 'U')) => {
+                let help = "a character with a number is written as in `\\u{1b}`";
+                return Err(format!("unknown escape `\\{other}`: {help}"));
+            }
             Some(other) => return Err(format!("unknown escape `\\{other}`")),
             None => return Err("a string ends in `\\`".into()),
         }
