@@ -7,7 +7,9 @@ use crate::json::{parse, Json};
 use crate::packages::{lock_of_cargo, not_here, shown, with_cargo, without_comment, would_change, LOCKED, OFFLINE};
 use crate::release;
 use crate::toolchain::{find, missing_linker, Needs, Rust};
-use nozomi_syntax::table::{HashMap, New};
+use nozomi_syntax::table::{HashMap, HashSet, New};
+use std::cell::RefCell;
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::Ordering::Relaxed;
@@ -47,6 +49,14 @@ pub struct Package {
     files: HashMap<String, PathBuf>,
     /// The crates of macros that each package uses.
     macros: HashMap<String, Vec<String>>,
+    /// The `lib.rs` of each package that `cargo doc` can read.
+    sources: HashMap<String, PathBuf>,
+    /// The crates that `docs` didn't know.
+    wanted: RefCell<Vec<String>>,
+    /// What `read_wanted` found out about each crate.
+    made: HashMap<String, Result<String, String>>,
+    /// The crates that `rustdoc` read before anything asked for them.
+    guessed: HashSet<String>,
 }
 
 /// What a manifest has in its `[package]`.
@@ -131,6 +141,10 @@ impl Package {
             uses: HashMap::new(),
             files: HashMap::new(),
             macros: HashMap::new(),
+            sources: HashMap::new(),
+            wanted: RefCell::default(),
+            made: HashMap::new(),
+            guessed: HashSet::new(),
         };
         // Cargo's lock file is kept as `package.lock`, next to `package.toml`.
         let lock = root.join("package.lock");
@@ -159,6 +173,7 @@ impl Package {
         package.stamp = stamp(locked);
 
         if !fresh {
+            say("building the Rust crates");
             let write = |name: &str, text: &str| {
                 std::fs::write(package.dir.join(name), text)
                     .map_err(|e| format!("cannot write to `{}`: {e}", package.dir.display()))
@@ -247,6 +262,11 @@ impl Package {
             }
 
             let id = p.get("id")?.str()?.to_string();
+
+            if let Some(t) = library.filter(|t| t.get("doc").is_none_or(Json::is_true)) {
+                self.sources.insert(id.clone(), PathBuf::from(t.get("src_path")?.str()?));
+            }
+
             self.own_names.insert(id.clone(), name.clone());
 
             if !self.ids.iter().any(|(n, _)| *n == name) {
@@ -278,6 +298,8 @@ impl Package {
 
     /// Where Cargo put each crate.
     fn read_build(&mut self, text: &str) {
+        let mut macros = HashSet::new();
+
         for line in text.lines() {
             let Some(message) = parse(line) else { continue };
             let list = |key: &str| -> Vec<String> {
@@ -291,6 +313,11 @@ impl Package {
                     // builds of their own crates.
                     let level = message.get("profile").and_then(|p| p.get("opt_level")).and_then(Json::str);
                     let id = message.get("package_id").and_then(Json::str).unwrap_or_default();
+                    let kinds = message.get("target").and_then(|t| t.get("kind")).map(Json::items).unwrap_or_default();
+
+                    if kinds.iter().any(|k| k.str() == Some("proc-macro")) {
+                        macros.insert(id.to_string());
+                    }
 
                     for file in list("filenames").into_iter().map(PathBuf::from) {
                         let folder = file.parent().unwrap_or(Path::new("")).to_path_buf();
@@ -320,6 +347,9 @@ impl Package {
 
         // A crate of macros has no `.rlib`.
         self.libraries.crates.retain(|(_, path)| path.as_os_str() != "");
+        // Cargo can't document a crate that only build scripts use, or only another platform.
+        let files = &self.files;
+        self.sources.retain(|id, _| files.contains_key(id) || macros.contains(id));
     }
 
     /// The crates `package.toml` lists, by their names in code.
@@ -368,47 +398,195 @@ impl Package {
         None
     }
 
-    /// What `rustdoc` says about a crate, as JSON.
+    /// What `rustdoc` says about a crate, as JSON. If that isn't known yet, the crate is noted for
+    /// `read_wanted`.
     pub fn docs(&self, name: &str) -> Result<String, String> {
-        let id = self.ids.iter().find(|(n, _)| n == name).map(|(_, id)| id.as_str());
-        let id = id.ok_or_else(|| format!("there is no crate `{name}`"))?;
-        let local = id.starts_with("path+");
-        let kept = self.dir.join("docs").join(format!("{name}.json"));
-        let stamp = self.dir.join("docs").join(format!("{name}.txt"));
+        if let Some(made) = self.made.get(name) {
+            return made.clone();
+        }
+
+        let id = self.id(name).ok_or_else(|| format!("there is no crate `{name}`"))?;
         // Of one in a folder that is only macros, or that another crate shows as its own,
         // there is no such file: then `rustdoc` has to look.
-        let written = local.then(|| self.written(name));
-        let when = written.clone().flatten().unwrap_or_default();
-        let built = format!("{}\n{id}\n{}{when}\n{}", rust()?.version, self.stamp, super::docs::SLIM_VERSION);
+        let can_be_kept = !id.starts_with("path+") || self.written(name).is_some();
+        let [kept, stamp] = self.kept(name);
 
-        if written != Some(None) && std::fs::read_to_string(&stamp).is_ok_and(|s| s == built) {
+        if can_be_kept && std::fs::read_to_string(&stamp).is_ok_and(|s| s == self.docs_stamp(name, id)) {
             if let Ok(text) = std::fs::read_to_string(&kept) {
                 return Ok(text);
             }
         }
 
+        if self.guessed.contains(name) {
+            return self.read_docs(name, &self.dir.join("target/doc"));
+        }
+
+        self.wanted.borrow_mut().push(name.to_string());
+        Err(format!("`{name}` isn't read yet"))
+    }
+
+    /// Reads the crates that `docs` was asked for and didn't know, many with one Cargo. Were
+    /// there any? Then what asked has to ask again, and may want to know more.
+    pub fn read_wanted(mut self) -> Option<Package> {
+        let mut left = std::mem::take(self.wanted.get_mut());
+
+        if left.is_empty() {
+            return None;
+        }
+
+        while !left.is_empty() {
+            // Two versions of a crate would write the same file.
+            let mut own_names = HashSet::new();
+            let (group, later): (Vec<String>, Vec<String>) =
+                left.into_iter().partition(|name| own_names.insert(self.own_name(name).to_string()));
+            left = later;
+            // Cargo can't do these together with others.
+            let (mut together, mut alone): (Vec<String>, Vec<String>) =
+                group.into_iter().partition(|name| self.id(name).is_some_and(|id| self.sources.contains_key(id)));
+            let asked = together.len();
+            let mut next = 0;
+
+            // What they show as their own is asked for next.
+            while let Some(name) = together.get(next) {
+                let shown = self.shown_by(name);
+                together.extend(shown.into_iter().filter(|name| own_names.insert(self.own_name(name).to_string())));
+                next += 1;
+            }
+
+            say(&format!("reading {}", [&together[..], &alone].concat().join(", ")));
+            let folder = self.document(&together);
+            let guessed = together.split_off(asked);
+
+            match folder {
+                Ok(folder) => {
+                    for name in together {
+                        let text = self.read_docs(&name, &folder);
+                        self.made.insert(name, text);
+                    }
+
+                    let mut before = std::mem::take(&mut self.guessed);
+                    before.retain(|name| !own_names.contains(self.own_name(name)));
+                    before.extend(guessed);
+                    self.guessed = before;
+                }
+                // One of them has a mistake, which only counts for that one.
+                Err(_) => alone.extend(together),
+            }
+
+            for name in alone {
+                let text = self.document_alone(&name).and_then(|folder| self.read_docs(&name, &folder));
+                self.made.insert(name, text);
+            }
+        }
+
+        Some(self)
+    }
+
+    /// The crates that this one shows as its own: `pub use ratatui_core::{buffer, layout};`.
+    fn shown_by(&self, name: &str) -> Vec<String> {
+        let id = self.id(name).unwrap_or(name);
+        let source = self.sources.get(id).and_then(|file| std::fs::read_to_string(file).ok()).unwrap_or_default();
+        let used = self.uses.get(id).into_iter().flatten().filter(|id| self.sources.contains_key(*id));
+        let named: HashSet<&str> = source
+            .lines()
+            .filter_map(|line| line.trim_start().strip_prefix("pub use "))
+            .filter_map(|path| path.split(|c: char| !c.is_alphanumeric() && c != '_').next())
+            .collect();
+        let shown = used.filter(|id| self.own_names.get(*id).is_some_and(|own| named.contains(own.as_str())));
+        shown.filter_map(|id| self.ids.iter().find(|(_, i)| i == id)).map(|(name, _)| name.clone()).collect()
+    }
+
+    /// `rustdoc` for these crates, as many at the same time as Cargo likes. It uses the macros and
+    /// build scripts that are already built.
+    fn document(&self, names: &[String]) -> Result<PathBuf, String> {
+        let folder = self.dir.join("target/doc");
+
+        if names.is_empty() {
+            return Ok(folder);
+        }
+
+        let mut cargo = self.cargo_into("target")?;
+
+        // Cargo reads the flags of only one place, and the user may have some there. A `--config`
+        // after `doc` would replace those before it.
+        match std::env::var("RUSTDOCFLAGS").ok().filter(|flags| !flags.trim().is_empty()) {
+            Some(flags) => cargo.env("RUSTDOCFLAGS", format!("{flags} {}", AS_JSON.join(" "))),
+            None => cargo.arg("--config").arg(format!("build.rustdocflags = {AS_JSON:?}")),
+        };
+        cargo.args(["doc", "--release", "--quiet", "--no-deps", "--lib"]);
+
+        for id in names.iter().filter_map(|name| self.id(name)) {
+            cargo.args(["-p", id]);
+        }
+
+        output(cargo.env("RUSTDOC", self.rustdoc()?).output())?;
+        // Flags for one `target` in the user's settings count more than ours.
+        let is_there = names.iter().all(|name| folder.join(format!("{}.json", self.own_name(name))).exists());
+        is_there.then_some(folder).ok_or_else(|| "there is no JSON".to_string())
+    }
+
+    /// A `rustdoc` that may use unstable options, which JSON needs. As a variable for all of
+    /// Cargo, build scripts would see it, and choose other code.
+    fn rustdoc(&self) -> Result<PathBuf, String> {
+        const SCRIPT: &str = "#!/bin/sh\nRUSTC_BOOTSTRAP=1 exec rustdoc \"$@\"\n";
+        let file = std::path::absolute(self.dir.join("rustdoc")).map_err(|e| e.to_string())?;
+
+        if std::fs::read_to_string(&file).is_ok_and(|s| s == SCRIPT) {
+            return Ok(file);
+        }
+
+        let failed = |e: std::io::Error| format!("cannot write `{}`: {e}", file.display());
+        std::fs::write(&file, SCRIPT).map_err(failed)?;
+        #[cfg(unix)]
+        std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o755)).map_err(failed)?;
+        Ok(file)
+    }
+
+    /// The same for one crate that has a mistake or that `cargo doc` leaves out, away from the
+    /// crates of the program.
+    fn document_alone(&self, name: &str) -> Result<PathBuf, String> {
         let out = self
             .cargo_into("target/docs")?
-            .args(["rustdoc", "--quiet", "--lib", "-p", id])
-            .args(["--", "-Zunstable-options", "--output-format=json", "--cap-lints=allow"])
-            // A public type that a crate says nothing about is still used: `state::Prepare`.
-            .arg("--document-hidden-items")
-            // `rustdoc` can only write JSON when unstable options are allowed.
+            .args(["rustdoc", "--quiet", "--lib", "-p", self.id(name).unwrap_or(name), "--"])
+            .args(AS_JSON)
             .env("RUSTC_BOOTSTRAP", "1")
             .output();
         output(out)?;
-        let own = self.own_names.get(id).map_or(name, |n| n.as_str());
-        let file = self.dir.join(format!("target/docs/doc/{own}.json"));
+        Ok(self.dir.join("target/docs/doc"))
+    }
+
+    /// What `rustdoc` wrote about a crate, without what nobody reads.
+    fn read_docs(&self, name: &str, folder: &Path) -> Result<String, String> {
+        let file = folder.join(format!("{}.json", self.own_name(name)));
         let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
         let text = super::docs::slim(&text).ok_or_else(super::docs::unknown_format)?;
         let docs = self.dir.join("docs");
         let _ = std::fs::create_dir_all(&docs);
+        let id = self.id(name).unwrap_or(name);
         let text = match self.files.get(id) {
             Some(file) => with_aliases(name, text, &|| self.rustc_with(name, file), &docs),
             None => text,
         };
-        let _ = std::fs::write(&kept, &text).and_then(|_| std::fs::write(&stamp, built));
+        let [kept, stamp] = self.kept(name);
+        let _ = std::fs::write(&kept, &text).and_then(|_| std::fs::write(&stamp, self.docs_stamp(name, id)));
         Ok(text)
+    }
+
+    fn id(&self, name: &str) -> Option<&str> {
+        self.ids.iter().find(|(n, _)| n == name).map(|(_, id)| id.as_str())
+    }
+    /// The name that the crate gives itself.
+    fn own_name<'n>(&'n self, name: &'n str) -> &'n str {
+        self.id(name).and_then(|id| self.own_names.get(id)).map_or(name, |n| n.as_str())
+    }
+    /// The docs that stay, and what they were made of.
+    fn kept(&self, name: &str) -> [PathBuf; 2] {
+        ["json", "txt"].map(|end| self.dir.join("docs").join(format!("{name}.{end}")))
+    }
+    fn docs_stamp(&self, name: &str, id: &str) -> String {
+        let written = if id.starts_with("path+") { self.written(name).unwrap_or_default() } else { String::new() };
+        let version = rust().map(|r| r.version).unwrap_or_default();
+        format!("{version}\n{id}\n{}{written}\n{}", self.stamp, super::docs::SLIM_VERSION)
     }
 
     /// The `rustc` of the crates, for a file that uses this one.
@@ -434,6 +612,17 @@ fn cargo_in(folder: &Path) -> Result<Command, String> {
     cargo.current_dir(folder).env_remove("CARGO_TARGET_DIR");
     cargo.args(LOCKED.load(Relaxed).then_some("--locked")).args(OFFLINE.load(Relaxed).then_some("--offline"));
     Ok(cargo)
+}
+
+/// For `rustdoc`. A public type that a crate says nothing about is still used: `state::Prepare`.
+const AS_JSON: [&str; 4] =
+    ["-Zunstable-options", "--output-format=json", "--cap-lints=allow", "--document-hidden-items"];
+
+/// What takes long, for a person who waits.
+fn say(what: &str) {
+    if std::io::stderr().is_terminal() {
+        eprintln!("{what}");
+    }
 }
 
 /// The start of the `Cargo.toml` that we make.

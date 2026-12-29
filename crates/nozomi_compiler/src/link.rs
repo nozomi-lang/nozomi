@@ -31,8 +31,8 @@ pub use examples::has_examples;
 use crate::packages::{self, Packages};
 use crate::program::same_file;
 use crate::rust_crates::{
-    is_number, written_type, Crates, CratesFor, Derives, Found, Implemented, Importer, Own, Problem, RustFamily,
-    RustFn, RustModule, RustTrait, RustTy, EQ, INDEX, INDEX_MUT, NEG, NOT,
+    is_number, written_type, Crates, CratesFor, Derives, Found, Implemented, Importer, Own, Package, Problem,
+    RustFamily, RustFn, RustModule, RustTrait, RustTy, EQ, INDEX, INDEX_MUT, NEG, NOT,
 };
 use crate::steps::step;
 use nozomi_syntax::lexer::{lex, TokenKind};
@@ -463,8 +463,31 @@ fn link_with(
     edited: &[(String, String)],
     crates_for: CratesFor,
 ) -> Linked {
-    let edited = edited.to_vec();
-    let mut l = Linker { program: path.to_string(), with_examples, edited, crates_for, ..Linker::default() };
+    let mut package = None;
+
+    // The first time, nothing is known about the crates. Each round finds out more, and the
+    // last one knows all that it asks for.
+    loop {
+        let (linked, used) = link_once(path, source, core, with_examples, edited, &crates_for, package.take());
+
+        package = used.and_then(Package::read_wanted);
+
+        if package.is_none() {
+            return linked;
+        }
+    }
+}
+fn link_once(
+    path: &str,
+    source: &str,
+    core: &[(&str, &str, &str)],
+    with_examples: bool,
+    edited: &[(String, String)],
+    crates_for: &CratesFor,
+    package: Option<Package>,
+) -> (Linked, Option<Package>) {
+    let (edited, crates_for) = (edited.to_vec(), crates_for.clone());
+    let mut l = Linker { program: path.to_string(), with_examples, edited, crates_for, package, ..Linker::default() };
     let dir = Path::new(path).parent().unwrap_or(Path::new("")).to_path_buf();
     // What the rest of a library's own package sees of it, or a crate for Rust shows.
     let interface = l.interface(Path::new(path), &(0..0));
@@ -592,7 +615,7 @@ fn link_with(
         tests,
         is_eval: shown.is_some(),
     };
-    Linked {
+    let linked = Linked {
         file,
         sources: l.sources,
         errors: l.errors,
@@ -604,7 +627,8 @@ fn link_with(
         use_targets: l.use_targets,
         module_scopes: l.module_scopes,
         only_built,
-    }
+    };
+    (linked, imported.package)
 }
 
 /// Puts each constant after those that it uses. They can be in any file.
@@ -811,6 +835,8 @@ struct Linker {
     program: String,
     with_examples: bool,
     rust: Option<Importer>,
+    /// Its crates, from the round before.
+    package: Option<Package>,
     /// Those of `package.toml`, once something may need them.
     packages: Option<Packages>,
     has_package_error: bool,
@@ -2054,7 +2080,7 @@ impl Linker {
     fn importer(&mut self) -> Option<&mut Importer> {
         if self.rust.is_none() {
             let others = self.packages(&(0..0)).others();
-            self.rust = Some(Importer::new(&self.program, others, self.crates_for.clone()));
+            self.rust = Some(Importer::new(&self.program, others, self.crates_for.clone(), self.package.take()));
         }
 
         let rust = self.rust.as_mut()?;

@@ -54,6 +54,10 @@ command-line tool in Nozomi that uses the crate's struct, enum and errors.
   its name. Its values work without that: you can keep them and call their methods.
 - Only a library can be used. A crate with only a `src/main.rs` needs a `src/lib.rs` too.
 
+The first `nozomi check`, `run` or `build` takes longest: it builds the crates, and reads what is
+in those that the program uses. In a terminal it says so, as in `reading serde, serde_json`.
+After that, it only does this for what changed.
+
 Nozomi builds the crates in `target/nozomi`, next to `package.toml`. It changes nothing
 in the workspace, neither its `Cargo.lock` nor its `target`. So three things are separate:
 

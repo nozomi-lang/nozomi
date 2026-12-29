@@ -41,6 +41,8 @@ pub struct Importer {
     others: Vec<(PathBuf, String)>,
     crates_for: CratesFor,
     package: Option<Package>,
+    /// The same one, from when the program was linked before.
+    built: Option<Package>,
     /// There is no Rust, or Cargo couldn't build the crates, and an error says so.
     pub failed: bool,
     /// What `rustdoc` says about each crate, or why there is nothing.
@@ -117,6 +119,7 @@ pub struct Imported {
     pub warnings: Vec<CheckError>,
     pub crates: Crates,
     pub problems: Vec<(Span, Problem)>,
+    pub package: Option<Package>,
 }
 
 /// What the program has itself.
@@ -244,12 +247,18 @@ const ASKED_OF_RUST: &[&str] = &["Default", "Display", "Eq", "Hash", "Ord", "Par
 const AUTO: &[&str] = &["Send", "Sync", "Unpin", "UnwindSafe", "RefUnwindSafe", "Sized"];
 
 impl Importer {
-    pub fn new(program: &str, others: Vec<(PathBuf, String)>, crates_for: CratesFor) -> Importer {
+    pub fn new(
+        program: &str,
+        others: Vec<(PathBuf, String)>,
+        crates_for: CratesFor,
+        built: Option<Package>,
+    ) -> Importer {
         Importer {
             program: program.into(),
             others,
             crates_for,
             package: None,
+            built,
             failed: false,
             docs: HashMap::new(),
             unread: Vec::new(),
@@ -287,6 +296,12 @@ impl Importer {
 
     /// Build the crates of the package that the program is in.
     fn build(&mut self) -> Result<(), Problem> {
+        if let Some(package) = self.built.take() {
+            self.crates.libraries = package.libraries.clone();
+            self.package = Some(package);
+            return Ok(());
+        }
+
         let Some(manifest) = find_manifest(File::new(&self.program)) else {
             return Err((
                 "there is no `package.toml` that says which Rust crates to use".into(),
@@ -736,6 +751,7 @@ impl Importer {
             asked: self.asked,
             crates: self.crates,
             problems: self.problems,
+            package: self.package,
         }
     }
 

@@ -375,3 +375,53 @@ fn what_was_printed_comes_out_when_a_crate_ends_the_program() {
         }
     }
 }
+
+/// The macros and build scripts that the program has are used for the docs too.
+#[test]
+fn the_crates_are_read_where_they_are_built() {
+    let team = team("read-together");
+    let tool = team.join("tool");
+    let kept = |name: &str| tool.join("target/nozomi/docs").join(format!("{name}.json")).exists();
+    // A crate that shows another one, which nothing asks for.
+    let add = |path: &str, text: &str| {
+        let before = fs::read_to_string(team.join(path)).unwrap();
+        write(&team, path, &(before + text));
+    };
+    add("crates/numbers/Cargo.toml", "\n[dependencies]\nmy-store = { path = \"../store\" }\n");
+    add("crates/numbers/src/lib.rs", "pub use my_store as shop;\n");
+    write(&tool, "package.toml", "[package]\nname = \"tool\"\n\n[rust]\nnumbers = { path = \"../crates/numbers\" }\n");
+    write(&tool, "src/main.nz", "let main () = print Rust.numbers.next\n");
+
+    assert_eq!(nozomi(&tool, &["check"]), ok(""));
+    assert!(kept("numbers") && !kept("my_store") && !kept("money"));
+    assert!(!tool.join("target/nozomi/target/docs").exists());
+
+    // Then something does.
+    write(&tool, "src/main.nz", "let main () = print Rust.numbers.shop.Store.new.total.cents\n");
+    assert_eq!(printed(&tool), "0\n");
+    assert!(kept("my_store") && kept("money"));
+    assert!(!tool.join("target/nozomi/target/docs").exists());
+}
+
+/// `rustdoc` writes both to one file.
+#[test]
+fn two_versions_of_a_crate_are_both_read() {
+    let folder = for_test("own-crates-two-versions");
+    let manifest = |name: &str, version: &str, uses: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"{version}\"\nedition = \"2021\"\n\n[dependencies]\n{uses}\n")
+    };
+
+    for (user, version, method) in [("one", "1.0.0", "first"), ("two", "2.0.0", "second")] {
+        write(&folder, &format!("{user}/shape/Cargo.toml"), &manifest("shape", version, ""));
+        let shape =
+            format!("pub struct Shape;\nimpl Shape {{ pub fn {method}(&self) -> u8 {{ {} }} }}\n", &version[..1]);
+        write(&folder, &format!("{user}/shape/src/lib.rs"), &shape);
+        write(&folder, &format!("{user}/Cargo.toml"), &manifest(user, "1.0.0", "shape = { path = \"shape\" }"));
+        write(&folder, &format!("{user}/src/lib.rs"), "pub use shape::Shape;\npub fn make() -> Shape { Shape }\n");
+    }
+
+    let listed = "[package]\nname = \"tool\"\n\n[rust]\none = { path = \"../one\" }\ntwo = { path = \"../two\" }\n";
+    write(&folder, "tool/package.toml", listed);
+    write(&folder, "tool/src/main.nz", "let main () = print \"#{Rust.one.make.first} #{Rust.two.make.second}\"\n");
+    assert_eq!(printed(&folder.join("tool")), "1 2\n");
+}

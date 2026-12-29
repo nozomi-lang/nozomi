@@ -11,7 +11,9 @@ mod cargo;
 mod docs;
 mod import;
 
-pub use cargo::{cache, dependencies, find_manifest, line_for, name_in, new_lock, version_in, CratesFor, Newer};
+pub use cargo::{
+    cache, dependencies, find_manifest, line_for, name_in, new_lock, version_in, CratesFor, Newer, Package,
+};
 pub use import::{written_type, Found, Implemented, Importer, Own, Problem, RustModule};
 
 use crate::ast::{Expr, ExprKind, FnDef};
