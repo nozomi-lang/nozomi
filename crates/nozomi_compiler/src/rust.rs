@@ -28,6 +28,7 @@ mod for_c;
 mod implement;
 mod library;
 mod lifetimes;
+mod needed;
 mod needs;
 mod order;
 mod parts;
@@ -563,6 +564,13 @@ impl<'a> Printer<'a> {
         }
 
         self.out.push_str(&lanes);
+
+        // Rust code can use all of a library.
+        if !is_file && parts.contains(&PROGRAM) {
+            let runtime = self.out.split_off(start);
+            let needed = needed::needed(&runtime, &self.out);
+            self.out.push_str(&needed);
+        }
 
         if is_file {
             // The other crates write these names too.
