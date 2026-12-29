@@ -22,6 +22,7 @@ use std::path::PathBuf;
 
 /// The program's own `impl Iterator`, in `Crates::traits`.
 pub const ITERATOR: &str = "Iterator";
+pub const TO_STRING: &str = "::std::string::ToString";
 
 /// Before the name of a trait that a function of a crate asks for. A program that asks
 /// for one itself writes only the name.
@@ -99,6 +100,8 @@ pub struct Derives {
     /// `::serde::Serialize`. A type that only a crate for Rust shows has none.
     pub paths: Vec<String>,
     pub attributes: HashMap<String, Vec<(String, crate::ast::Span)>>,
+    /// Those that write a text, as `::thiserror::Error` does, and what their attributes start with.
+    pub for_text: (Vec<String>, HashSet<String>),
     /// The type that has them.
     pub span: crate::ast::Span,
     /// A crate for Rust shows it without its fields.

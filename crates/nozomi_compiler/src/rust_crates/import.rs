@@ -1514,7 +1514,7 @@ impl Importer {
     /// The `Display` that a derive writes.
     fn derived_display(&mut self, of: &str) {
         let twin = RustTy::Twin(Ty::Named(of.to_string(), vec![]));
-        let path = Path::Method(twin.clone(), Some(("::std::string::ToString".into(), vec![])), "to_string".into());
+        let path = Path::Method(twin.clone(), Some((TO_STRING.into(), vec![])), "to_string".into());
         let (def, f) = self.value("fmt", path, RustTy::Text(Text::String));
         let def = FnDef { receiver: Some(Receiver::Ref), unit_param: false, ..def };
         let f = RustFn { params: vec![RustTy::Ref(false, twin.clone().boxed())], is_value: false, ..f };

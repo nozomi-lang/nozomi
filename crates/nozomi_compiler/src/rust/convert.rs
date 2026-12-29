@@ -94,6 +94,26 @@ fn filled(text: &str, args: &[String]) -> String {
 }
 const LIST: &str = "collect::<Vector<_>>()";
 const RUST_LIST: &str = "collect::<::std::vec::Vec<_>>()";
+/// Only `lend_rust_…` makes one, for a value that is asked for its text and dropped before what
+/// it points to can change.
+const LENT: &str = r#"
+pub struct Lent<T>(*const T);
+impl<T> std::ops::Deref for Lent<T> {
+    type Target = T;
+    // SAFETY: it points to a value that is borrowed for longer.
+    fn deref(&self) -> &T { unsafe { &*self.0 } }
+}
+impl<T: std::fmt::Display> std::fmt::Display for Lent<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { T::fmt(self, f) }
+}
+impl<T: std::fmt::Debug> std::fmt::Debug for Lent<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { T::fmt(self, f) }
+}
+impl<T: std::error::Error> std::error::Error for Lent<T> {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> { T::source(self) }
+}
+
+"#;
 
 impl Printer<'_> {
     pub(super) fn rust_ty(&self, t: &RustTy) -> String {
@@ -226,7 +246,10 @@ impl Printer<'_> {
             Path::Method(of, None, name) => format!("<{}>::{}", self.rust_ty(of), rust_word(name)),
             Path::Method(of, Some((tr, args)), name) => {
                 let args: Vec<String> = args.iter().map(|t| self.rust_ty(t)).collect();
-                let of = self.object(of).unwrap_or_else(|| self.rust_ty(of));
+                let of = match of {
+                    RustTy::Twin(t) if self.is_lent_for_text(t) => self.lent_path(t),
+                    of => self.object(of).unwrap_or_else(|| self.rust_ty(of)),
+                };
                 format!("<{of} as {tr}{}>::{}", angled(&args), rust_word(name))
             }
             Path::Variant(of, name) => {
@@ -613,6 +636,8 @@ impl Printer<'_> {
                     ts.iter().enumerate().map(|(i, t)| part(&format!("(&x.{p}{i})"), i, t)).collect();
                 format!("{{ let x = {x}; ({},) }}", parts.join(", "))
             }
+            // Only its text is asked for.
+            RustTy::Twin(t) if self.is_lent_for_text(t) => format!("lend_rust_{}({x})", self.names[t]),
             t => self.give(&format!("(*{x}).clone()"), t),
         }
     }
@@ -856,8 +881,7 @@ impl Printer<'_> {
         }
         let Some(derives) = self.crates.derives.get(n).filter(|_| self.program.twins.contains(&t.ty)) else { return };
         let (start, parts, found) = (self.out.len(), self.map.len(), self.attributes.len());
-        let (name, twin, short) = (self.names[&t.ty].clone(), self.twin_path(&t.ty), crate::link::short_name(n));
-        let twin_expr = twin.replacen('<', "::<", 1);
+        let (name, twin) = (self.names[&t.ty].clone(), self.twin_path(&t.ty));
         let own = self.ty_for_rust(&t.ty);
         let open = self.open;
 
@@ -867,12 +891,56 @@ impl Printer<'_> {
             return;
         }
 
-        let paths = derives.paths.iter().map(|p| p.as_str());
+        let (there, back) = self.twin_type(t, derives, false);
+
+        // `lib.rs` has the type.
+        if self.is_shown(&t.ty) {
+            self.out.truncate(start);
+            self.map.truncate(parts);
+            self.attributes.truncate(found);
+        }
+
+        put!(self, "{open}fn to_rust_{name}(x: {own}) -> {twin} {{ {there} }}\n");
+        put!(self, "{open}fn from_rust_{name}(x: {twin}) -> {own} {{ {back} }}\n\n");
+
+        if self.is_lent_for_text(&t.ty) {
+            let (there, _) = self.twin_type(t, derives, true);
+            let lent = self.lent_path(&t.ty);
+            put!(self, "{open}fn lend_rust_{name}(x: &{own}) -> {lent} {{ {there} }}\n\n");
+        }
+
+        // A crate for Rust writes it itself.
+        let has_default = derives.paths.iter().any(|p| p.ends_with("Default")) || self.is_shown(&t.ty);
+
+        if let Some(default) = t.default.as_ref().filter(|_| !has_default) {
+            put!(self, "impl Default for {twin} {{ fn default() -> Self {{ to_rust_{name}({default}()) }} }}\n\n");
+        }
+
+        self.map.push((start..self.out.len(), derives.span.clone()));
+    }
+    /// The type itself, and the code that makes one of `x` and the other way.
+    fn twin_type(&mut self, t: &TypeDef, derives: &Derives, is_lent: bool) -> (String, String) {
+        let Ty::Named(n, _) = &t.ty else { unreachable!() };
+        let (name, short) = (self.names[&t.ty].clone(), crate::link::short_name(n));
+        let (start, twin) = match is_lent {
+            true => ("lent", self.lent_path(&t.ty)),
+            false => ("rust", self.twin_path(&t.ty)),
+        };
+        let twin_expr = twin.replacen('<', "::<", 1);
+        let open = self.open;
+        let paths = if is_lent { &derives.for_text.0 } else { &derives.paths };
+        let paths = paths.iter().map(|p| p.as_str());
         let has_debug = derives.paths.iter().any(|p| p.ends_with("::Debug"));
         let debug = (!has_debug && self.is_in_error(&t.ty)).then_some("Debug");
         let paths: Vec<&str> = paths.chain(t.cloneable.then_some("Clone")).chain(debug).collect();
         let attributes = |s: &mut Self, member: &str| {
             for (text, span) in derives.attributes.get(member).into_iter().flatten() {
+                let key = text.trim_start_matches("#[").split(['(', ']', '=', ' ']).next().unwrap_or_default();
+
+                if is_lent && !derives.for_text.1.contains(key) {
+                    continue;
+                }
+
                 let start = s.out.len();
                 put!(s, "\n{text}\n");
                 s.map.push((start..s.out.len(), span.clone()));
@@ -880,7 +948,7 @@ impl Printer<'_> {
             }
         };
         // An attribute can have Rust code in it, as `default_value_t` has.
-        put!(self, "#[forbid(unsafe_code)]\n{open}mod rust_{name} {{\n");
+        put!(self, "#[forbid(unsafe_code)]\n{open}mod {start}_{name} {{\n");
         self.named_in_attributes(t, derives);
         put!(self, "    #[derive({})]\n", paths.join(", "));
         attributes(self, "");
@@ -888,6 +956,7 @@ impl Printer<'_> {
         // The parts of a value, their names in Rust, and what is in them. In
         // Rust, each field that needs a box has its own: `Option<Box<Node>>`.
         let given = |s: &Self, f: &Field, x: &str| match s.crates.inside(&f.ty) {
+            _ if is_lent => s.lent_part(f, x).1,
             RustTy::Option(t) if f.has_box_in_rust() => format!("{x}.map(|x| Box::new({}))", s.give("x", &t)),
             t if f.has_box_in_rust() => format!("Box::new({})", s.give(x, &t)),
             t => s.give(x, &t),
@@ -899,6 +968,7 @@ impl Printer<'_> {
         };
         let ty = |s: &Self, f: &Field| {
             let mut ty = match s.crates.inside(&f.ty) {
+                _ if is_lent => s.lent_part(f, "").0,
                 RustTy::Option(t) if f.has_box_in_rust() => format!("Option<Box<{}>>", s.rust_ty(&t)),
                 t if f.has_box_in_rust() => format!("Box<{}>", s.rust_ty(&t)),
                 t => s.rust_ty(&t),
@@ -912,6 +982,7 @@ impl Printer<'_> {
             ty
         };
         let (mut there, mut back) = (String::new(), String::new());
+        let by = if is_lent { "&" } else { "" };
 
         match &t.kind {
             TypeKind::Struct(fields) => {
@@ -921,7 +992,8 @@ impl Printer<'_> {
                     let (own, rust) = (&f.name, self.field_in_rust(&t.ty, &f.name));
                     attributes(self, own);
                     put!(self, "pub {rust}: {}, ", ty(self, f));
-                    there += &format!("{rust}: {}, ", given(self, f, &format!("x.{}", self.field_path(&t.ty, own))));
+                    there +=
+                        &format!("{rust}: {}, ", given(self, f, &format!("{by}x.{}", self.field_path(&t.ty, own))));
                     back += &format!("f_{own}: {}, ", taken(self, f, &format!("x.{rust}")));
                 }
 
@@ -938,7 +1010,7 @@ impl Printer<'_> {
                     let names: Vec<String> = (0..v.fields.len()).map(|i| format!("p{i}")).collect();
                     let boxed = is_boxed(&v.fields);
                     let place = |x: &String| if self.is_reversed(&t.ty, &v.name) { x.clone() } else { x[1..].into() };
-                    let own_part = |x: &String| if boxed { format!("parts.{}", place(x)) } else { x.clone() };
+                    let own_part = |x: &String| if boxed { format!("{by}parts.{}", place(x)) } else { x.clone() };
                     let all = || v.fields.iter().zip(&names);
                     let given: Vec<String> = all().map(|(f, x)| given(self, f, &own_part(x))).collect();
                     let taken: Vec<String> = all().map(|(f, x)| taken(self, f, x)).collect();
@@ -993,25 +1065,66 @@ impl Printer<'_> {
         }
 
         put!(self, "}}\n}}\n");
+        (there, back)
+    }
+    /// Does a Rust derive write its text, while a part of it has no `Clone`? Then there is one
+    /// more type for that text, which borrows those parts.
+    fn is_lent_for_text(&self, t: &Ty) -> bool {
+        let Ty::Named(n, _) = t else { return false };
+        let Some(derives) = self.crates.derives.get(n).filter(|d| !d.is_hidden) else { return false };
+        let has_text = derives.for_text.0.iter().any(|p| !p.ends_with("::Debug"));
+        has_text && self.types.get(t).is_some_and(|def| !def.cloneable)
+    }
+    fn lent_path(&self, t: &Ty) -> String {
+        self.twin_path(t).replacen("::rust_", "::lent_", 1)
+    }
+    /// The type of a field of that type, and its value from a borrow `x` of the program's field.
+    fn lent_part(&self, f: &Field, x: &str) -> (String, String) {
+        let boxed = |(ty, x): (String, String)| (format!("Box<{ty}>"), format!("Box::new({x})"));
 
-        // `lib.rs` has the type.
-        if self.is_shown(&t.ty) {
-            self.out.truncate(start);
-            self.map.truncate(parts);
-            self.attributes.truncate(found);
+        match &f.ty {
+            Ty::Option(t) if f.has_box_in_rust() => {
+                let (ty, value) = boxed(self.lent_value(t, "(&**x)"));
+                (format!("Option<{ty}>"), format!("({x}).as_ref().map(|x| {value})"))
+            }
+            t if f.has_box_in_rust() => boxed(self.lent_value(t, &format!("(&***({x}))"))),
+            t => self.lent_value(t, &format!("({x})")),
         }
+    }
+    fn lent_value(&self, t: &Ty, x: &str) -> (String, String) {
+        let rust = self.crates.inside(t);
 
-        put!(self, "{open}fn to_rust_{name}(x: {own}) -> {twin} {{ {there} }}\n");
-        put!(self, "{open}fn from_rust_{name}(x: {twin}) -> {own} {{ {back} }}\n\n");
-
-        // A crate for Rust writes it itself.
-        let has_default = derives.paths.iter().any(|p| p.ends_with("Default")) || self.is_shown(&t.ty);
-
-        if let Some(default) = t.default.as_ref().filter(|_| !has_default) {
-            put!(self, "impl Default for {twin} {{ fn default() -> Self {{ to_rust_{name}({default}()) }} }}\n\n");
+        match (t, &rust) {
+            _ if self.has_clone(t) => (self.rust_ty(&rust), self.give(&format!("(*{x}).clone()"), &rust)),
+            (_, RustTy::Twin(of)) => (self.lent_path(of), format!("lend_rust_{}({x})", self.names[of])),
+            (Ty::Option(t), _) => {
+                let (ty, value) = self.lent_value(t, "x");
+                (format!("Option<{ty}>"), format!("{x}.as_ref().map(|x| {value})"))
+            }
+            (Ty::Vector(t), _) => {
+                let (ty, value) = self.lent_value(t, "x");
+                (format!("::std::vec::Vec<{ty}>"), format!("nz::lend({x}).0.iter().map(|x| {value}).{RUST_LIST}"))
+            }
+            _ => (format!("{}::Lent<{}>", self.root, self.rust_ty(&rust)), format!("Lent({x})")),
         }
-
-        self.map.push((start..self.out.len(), derives.span.clone()));
+    }
+    fn has_clone(&self, t: &Ty) -> bool {
+        match t {
+            Ty::Named(n, args) if n.starts_with("Rust.") => self.crates.types.get(n).is_some_and(|of| {
+                of.clone && of.clone_if.iter().zip(args).all(|(is_needed, t)| !is_needed || self.has_clone(t))
+            }),
+            Ty::Named(..) => self.types.get(t).is_none_or(|def| def.cloneable),
+            Ty::Vector(t) | Ty::Option(t) => self.has_clone(t),
+            Ty::Map(a, b) | Ty::Result(a, b) => self.has_clone(a) && self.has_clone(b),
+            Ty::Tuple(ts) => ts.iter().all(|t| self.has_clone(t)),
+            _ => true,
+        }
+    }
+    /// What the types with a borrowed part have in place of it.
+    pub(super) fn lent_parts(&mut self) {
+        if self.program.types.iter().any(|t| self.program.twins.contains(&t.ty) && self.is_lent_for_text(&t.ty)) {
+            self.out += LENT;
+        }
     }
     /// `default_value_t = Format::Text` has the name of a type that a field has.
     fn named_in_attributes(&mut self, t: &TypeDef, derives: &Derives) {

@@ -1,0 +1,18 @@
+use Rust.serde_json.{from_str, to_string}
+
+struct Report deriving Rust.serde.Serialize
+  name: String
+  #[serde(skip)]
+  why: Rust.serde_json.Error?
+
+enum Problem deriving Rust.thiserror.Error, Debug
+  #[error("{0:?}")]
+  | Pair (u32, Rust.serde_json.Error)
+
+let main () : Result<(), Error> =
+  let report = Report { name: "tea", why: None }
+  print (try to_string report)
+  let read: Result<u32, _> = from_str "x"
+  let Err why = move read else return Ok ()
+  print (Problem.Pair (1, why))
+  Ok ()

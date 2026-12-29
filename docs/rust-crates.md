@@ -433,6 +433,10 @@ enum StoreError deriving Rust.thiserror.Error, Debug
 let main () = print (StoreError.Missing "tea")
 ```
 
+Most errors of crates have no `Clone`. Such a value can be a part of yours, as in
+`| Database Rust.rusqlite.Error from`, and a text shows it without a copy. For any other call,
+Rust gets a copy of what you lend it with a derive, so there a value without `Clone` is an error.
+
 A derive that needs the `Default` of a type, as `#[serde(default)]` does, takes the one that
 your own `impl Default` gives. An attribute can also name a variant of the field's type:
 `#[arg(long, value_enum, default_value_t = Format::Text)]`.

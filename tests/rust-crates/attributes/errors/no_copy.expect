@@ -1,0 +1,2 @@
+14: error[missing-impl]: Rust gets a copy of a `Report`, which can't be copied
+17: error[missing-impl]: Rust gets a copy of a `Problem`, which can't be copied

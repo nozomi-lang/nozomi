@@ -7,7 +7,7 @@
 use super::calls::is_made_here;
 use super::*;
 use crate::rust_crates::{
-    has_unnamed, is_version_of, near, Generic, Path, RustFn, Text, TextAs, INDEX, INDEX_MUT, ITEM, LENT_ITEM,
+    has_unnamed, is_version_of, near, Generic, Path, RustFn, Text, TextAs, INDEX, INDEX_MUT, ITEM, LENT_ITEM, TO_STRING,
 };
 
 pub(super) fn is_rust(t: &Ty) -> bool {
@@ -658,6 +658,11 @@ impl<'a> Lowerer<'a> {
                 _ => "write the type of an argument or the result, as in `let m: Matrix<f64, 3> = …`".into(),
             });
             return unit(span);
+        }
+
+        if let Some(t) = params.iter().find_map(|t| self.not_lent(t, &path)) {
+            let e = self.error("missing-impl", span, format!("Rust gets a copy of a `{t}`, which can't be copied"));
+            e.help = Some("it holds a Rust value without `Clone`".into());
         }
 
         let mut xs = Vec::new();
@@ -1489,6 +1494,41 @@ impl<'a> Lowerer<'a> {
             .filter_map(|(n, t)| if let RustTy::Param(p) = n { Some((p.clone(), self.crates.inside(t))) } else { None })
             .collect();
         Some(self.crates.settled(&f.ret.with(&types)))
+    }
+
+    /// The type of the program in this parameter that can't be lent to Rust: a twin is made
+    /// from a copy. Only for its text it can borrow the parts without `Clone`.
+    fn not_lent(&mut self, param: &RustTy, path: &Path) -> Option<Ty> {
+        let RustTy::Ref(false, lent) = param else { return None };
+        let is_text =
+            matches!((&**lent, path), (RustTy::Twin(_), Path::Method(_, Some((tr, _)), _)) if tr == TO_STRING);
+        let mut left = vec![&**lent];
+
+        while let Some(t) = left.pop() {
+            left.extend(t.parts());
+            let RustTy::Twin(t) = t else { continue };
+
+            if !(self.cloneable(t, &mut HashSet::new()) || is_text && self.is_lent_for_text(t, &mut HashSet::new())) {
+                return Some(t.clone());
+            }
+        }
+
+        None
+    }
+    fn is_lent_for_text(&mut self, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
+        if !seen.insert(t.clone()) || self.cloneable(t, &mut HashSet::new()) {
+            return true;
+        }
+
+        match t {
+            Ty::Vector(t) | Ty::Option(t) => self.is_lent_for_text(t, seen),
+            Ty::Named(..) if is_rust(t) => true,
+            Ty::Named(..) => {
+                let fields: Vec<Ty> = self.variants(t).into_iter().flat_map(|v| v.fields).map(|f| f.ty).collect();
+                self.own_display(t).is_some_and(is_foreign) && fields.iter().all(|t| self.is_lent_for_text(t, seen))
+            }
+            _ => false,
+        }
     }
 
     /// Can a value of this type be copied with `.clone`? Only a Rust type can

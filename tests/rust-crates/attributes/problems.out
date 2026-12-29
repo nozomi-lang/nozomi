@@ -1,0 +1,11 @@
+3
+no JSON: invalid type: sequence, expected u32 at line 1 column 0
+no JSON: invalid type: sequence, expected u32 at line 1 column 0
+line 7 is empty
+line 7 is empty
+nothing
+nothing
+line 4: invalid type: map, expected u32 at line 1 column 0
+a: 1 of [1, 2]
+3
+no JSON: expected ident at line 1 column 2

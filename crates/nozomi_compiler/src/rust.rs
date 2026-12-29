@@ -367,6 +367,7 @@ impl<'a> Printer<'a> {
     }
     /// The types and functions. Do they have SIMD types of their own?
     fn code(&mut self) -> bool {
+        self.lent_parts();
         let (functions, has_lanes) = self.types_and_functions();
 
         if self.has_parts {

@@ -1,0 +1,50 @@
+/// An error of a crate often has no `Clone`.
+enum Cause deriving Rust.thiserror.Error, Debug
+  #[error("no JSON: {0}")]
+  | Json Rust.serde_json.Error from
+  #[error("line {line}: {source}")]
+  | At { line: u32, source: Rust.serde_json.Error }
+  #[error("line {} is empty", .0 + 1)]
+  | Empty u32
+
+enum Problem deriving Rust.thiserror.Error, Debug
+  #[error(transparent)]
+  | Inside Cause from
+  #[error("{name}: {} of {all:?}", .causes.len())]
+  | Many { name: String, causes: Vector<Cause>, all: Vector<u32> }
+  #[error("nothing")]
+  | Nothing
+
+let read (text: &String) : Result<u32, Cause> =
+  fail .Empty 6 if text.is_empty
+  Ok (try Rust.serde_json.from_str text)
+
+let read_at (line: u32) (text: &String) : Result<u32, Cause> =
+  match Rust.serde_json.from_str text with
+    | Ok number -> Ok number
+    | Err source -> Err (.At { line, source })
+
+let sum (texts: &Vector<String>) : Result<u32, Problem> =
+  fail .Nothing if texts.is_empty
+  let mut sum = 0
+  for text in texts
+    sum += try read text
+  Ok sum
+
+let all () : Result<(), Error> =
+  print (try sum ["1", "2"])
+  print (try sum ["1", "two"])
+  Ok ()
+
+let main () =
+  for texts in [["3"], ["[3"], [""], []]
+    match sum texts with
+      | Ok n -> print n
+      | Err problem ->
+        print problem
+        print "#{problem}"
+  let Err cause = read_at 4 "{" else return
+  print cause
+  print (Problem.Many { name: "a", causes: [cause], all: [1, 2] })
+  let Err error = all else return
+  print error

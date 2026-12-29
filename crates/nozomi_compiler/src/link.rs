@@ -1966,6 +1966,7 @@ impl Linker {
     fn rust_derives(&mut self, name: &str, deriving: &[String], is_generic: bool, span: &Span, attrs: &[Attribute]) {
         let (short, mut helpers) = (short_name(name), HashSet::new());
         let mut paths = Vec::new();
+        let mut for_text = (Vec::new(), HashSet::new());
 
         for full in deriving {
             let path: Vec<&str> = full.split('.').collect();
@@ -1981,11 +1982,22 @@ impl Linker {
 
             let Some(rust) = self.importer() else { return };
 
-            match rust.derive(&path[1..], (!is_generic).then_some(name), span, &mut helpers) {
+            let mut own = HashSet::new();
+
+            match rust.derive(&path[1..], (!is_generic).then_some(name), span, &mut own) {
                 Ok(path) if paths.contains(&path) => {}
-                Ok(path) => paths.push(path),
+                Ok(path) => {
+                    if ["::Error", "::Display", "::Debug"].iter().any(|end| path.ends_with(end)) {
+                        for_text.0.push(path.clone());
+                        for_text.1.extend(own.iter().cloned());
+                    }
+
+                    paths.push(path);
+                }
                 Err(problem) => self.rust_error(span, problem),
             }
+
+            helpers.extend(own);
         }
 
         let mut attributes = HashMap::<_, Vec<_>>::new();
@@ -2032,7 +2044,10 @@ impl Linker {
         }
 
         if !paths.is_empty() {
-            self.derives.insert(name.to_string(), Derives { paths, attributes, span: span.clone(), is_hidden: false });
+            self.derives.insert(
+                name.to_string(),
+                Derives { paths, attributes, for_text, span: span.clone(), is_hidden: false },
+            );
         }
     }
     /// What reads the Rust crates, unless they can't be built.
