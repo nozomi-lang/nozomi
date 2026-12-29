@@ -52,6 +52,8 @@ pub struct Importer {
     crates: Crates,
     /// The Nozomi name of each type, by where it was declared.
     names: HashMap<Vec<String>, String>,
+    /// The public path of each trait of Rust's library, by where it was declared.
+    std_traits: HashMap<Vec<String>, String>,
     /// Where each type is described, by its Nozomi name.
     homes: HashMap<String, (Rc<Docs>, Id)>,
     /// The traits with an associated type that the program needs, by where they were
@@ -252,6 +254,7 @@ impl Importer {
             newer_docs: None,
             crates: Crates::default(),
             names: HashMap::new(),
+            std_traits: HashMap::new(),
             homes: HashMap::new(),
             family_traits: HashMap::new(),
             read_impls: HashSet::new(),
@@ -749,12 +752,7 @@ impl Importer {
         let is_std = STD.contains(&origin.name.as_str());
 
         let public = if is_std {
-            // `alloc::rc::Rc` is `std::rc::Rc`.
-            origin
-                .public(own_id)
-                .and_then(|p| p.split_once("::"))
-                .map(|p| format!("std::{}", p.1))
-                .or_else(|| self.docs.get("std")?.as_ref().ok()?.reexport(&declared.path).map(String::from))
+            self.path_in_std(&origin, own_id, &declared.path)
         } else {
             self.public_path(docs, id, &declared.path)
         };
@@ -1592,12 +1590,28 @@ impl Importer {
     fn trait_path(&mut self, docs: &Rc<Docs>, id: Id) -> Option<String> {
         let declared = docs.declared(id)?;
 
-        if STD.contains(&declared.path[0].as_str()) {
-            // `core::str::traits::FromStr` is `std::str::FromStr`.
-            return Some(format!("std::{}::{}", declared.path[1], declared.path.last()?));
+        if !STD.contains(&declared.path[0].as_str()) {
+            return self.public_path(docs, id, &declared.path);
         }
 
-        self.public_path(docs, id, &declared.path)
+        if let Some(known) = self.std_traits.get(&declared.path) {
+            return Some(known.clone());
+        }
+
+        let origin = if declared.own { docs.clone() } else { self.docs(&declared.path[0]).ok()? };
+        let own_id = if declared.own { Some(id) } else { origin.find(&declared.path) };
+        let public = own_id.and_then(|id| self.path_in_std(&origin, id, &declared.path));
+        // An unstable one isn't in the docs that Nozomi keeps, but a message can name it.
+        let public = public.unwrap_or(format!("std::{}::{}", declared.path[1], declared.path.last()?));
+        self.std_traits.insert(declared.path.clone(), public.clone());
+        Some(public)
+    }
+
+    /// Where a program finds an item of Rust's library: `alloc::rc::Rc` is `std::rc::Rc`, and
+    /// `core::str::traits::FromStr` is `std::str::FromStr`.
+    fn path_in_std(&self, origin: &Docs, id: Id, declared: &[String]) -> Option<String> {
+        let public = origin.public(id).and_then(|p| p.split_once("::")).map(|p| format!("std::{}", p.1));
+        public.or_else(|| self.docs.get("std")?.as_ref().ok()?.reexport(declared).map(String::from))
     }
 
     /// The type that a list of bounds comes down to: a function, a list, text

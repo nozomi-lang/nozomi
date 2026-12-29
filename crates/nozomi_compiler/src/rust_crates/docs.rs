@@ -254,7 +254,8 @@ impl Docs {
                     if data.get("is_glob").is_some_and(Json::is_true) {
                         self.add_whole(target, &path);
 
-                        modules.push_back((target, path.clone()));
+                        // What is in it has as short a path as what is here.
+                        modules.push_front((target, path.clone()));
                         continue;
                     }
 

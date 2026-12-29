@@ -1,0 +1,19 @@
+use Rust.std.env.temp_dir
+use Rust.std.fs.metadata
+use Rust.std.net.TcpListener
+use Rust.std.os.fd.AsRawFd
+use Rust.std.os.unix.fs.PermissionsExt
+use Rust.std.os.unix.process.ExitStatusExt
+use Rust.std.process.Command
+use Rust.std.sync.Arc
+
+/// The module of a trait can be in others, and Rust shows it where it wasn't declared.
+let main () =
+  let shared = Arc.new (TcpListener.bind "127.0.0.1:0").unwrap
+  print (shared.as_raw_fd > 2)
+
+  let folder = (metadata temp_dir).unwrap
+  print (folder.permissions.mode > 0)
+
+  let status = ((Command.new "sh").args ["-c", "kill -9 $$"]).status.unwrap
+  print "#{status.signal:?} #{status.code:?}"
