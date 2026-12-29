@@ -216,6 +216,7 @@ const OWN_WAY: &[&str] = &[
     "Error",
     "Borrow",
     "BorrowMut",
+    "IntoFuture",
 ];
 /// Types of Rust's library that Nozomi has its own for.
 const OWN_TYPES: &[(&str, &str)] = &[
@@ -2925,27 +2926,8 @@ impl Importer {
                 continue;
             }
 
-            let mut own = Scope { types: HashMap::new(), ..scope.clone() };
-            let kind = self.kind_called(&p.name).cloned();
             let of = lent.and_then(|r| r.get("type")).unwrap_or(of);
-            let Ok(is) = self.type_for(of, &mut own, kind) else { continue };
-            let RustTy::Named(_, names) = self.follow_bounds(imp, is, &mut own) else { continue };
-            let item = ids(imp.get("items")).into_iter().filter_map(|id| p.docs.item(id)).find(|i| name(i) == "Item");
-            let Some(Ok(item)) = item.and_then(|i| inner(i).1.get("type")).map(|t| self.ty(t, &own)) else {
-                continue;
-            };
-            // The impl has its own names for the type's parameters.
-            let Some(RustTy::Named(_, params)) = &scope.self_ty else { continue };
-            let names = names.iter().zip(params).filter_map(|(n, t)| match n {
-                RustTy::Param(n) => Some((n.clone(), t.clone())),
-                _ => None,
-            });
-            let item = item.with(&names.collect());
-
-            // `ArrayBase<OwnedRepr<A>, D>` has an `A` that other kinds of the type don't have.
-            if item.any(&|t| matches!(t, RustTy::Param(_)) && !params.contains(t)) {
-                continue;
-            }
+            let Ok(item) = self.said_in(p, imp, of, "Item", scope) else { continue };
 
             let key = if is_owned { ITEM } else { LENT_ITEM };
 
@@ -2962,6 +2944,63 @@ impl Importer {
         }
 
         out
+    }
+
+    /// What an impl for this type, or for a borrow `of` it, says that its type `wanted` is.
+    fn said_in(&mut self, p: &Pending, imp: &Json, of: &Json, wanted: &str, scope: &Scope) -> Result<RustTy, Refused> {
+        let mut own = Scope { types: HashMap::new(), ..scope.clone() };
+        let kind = self.kind_called(&p.name).cloned();
+        let is = self.type_for(of, &mut own, kind)?;
+        let is = self.follow_bounds(imp, is, &mut own);
+        let item = ids(imp.get("items")).into_iter().filter_map(|id| p.docs.item(id)).find(|i| name(i) == wanted);
+        let item = self.ty(item.and_then(|i| inner(i).1.get("type")).ok_or("a type is unknown")?, &own)?;
+
+        // The impl has its own names for the type's parameters.
+        let (RustTy::Named(_, names), Some(RustTy::Named(_, params))) = (is, &scope.self_ty) else {
+            return Err("a type is unknown".into());
+        };
+        let names = names.iter().zip(params).filter_map(|(n, t)| match n {
+            RustTy::Param(n) => Some((n.clone(), t.clone())),
+            _ => None,
+        });
+        let item = item.with(&names.collect());
+
+        // `ArrayBase<OwnedRepr<A>, D>` has an `A` that other kinds of the type don't have.
+        match item.any(&|t| matches!(t, RustTy::Param(_)) && !params.contains(t)) {
+            true => Err("one of its types is unknown".into()),
+            false => Ok(item),
+        }
+    }
+
+    /// The method that `await` calls, if this type is a future or becomes one.
+    fn future(&mut self, p: &Pending, data: &Json, scope: &Scope) -> Option<FnDef> {
+        let is_future = |imp: &&Json| {
+            let tr = imp.has("trait").and_then(|t| t.get("id")).and_then(id).and_then(|id| p.docs.declared(id));
+            let tr = tr.filter(|tr| STD.contains(&tr.path[0].as_str())).and_then(|tr| tr.path.last());
+            tr.is_some_and(|tr| tr == "Future" || tr == "IntoFuture")
+                && imp.has("blanket_impl").is_none()
+                && is_for_the_type(imp, p.id)
+        };
+        let impls = ids(data.get("impls")).into_iter().filter_map(|id| p.docs.item(id));
+        let imp = impls.map(|i| inner(i).1).find(is_future)?;
+        let full = format!("{}.{INTO_FUTURE}", p.name);
+        let scope = Scope { is_result: true, ..scope.clone() };
+
+        let gives = match self.said_in(p, imp, imp.get("for")?, "Output", &scope) {
+            Ok(t) => t,
+            Err(why) => {
+                self.refused.insert(full, why);
+                return None;
+            }
+        };
+
+        let of = scope.self_ty?;
+        let path = Path::Method(of.clone(), Some(("::std::future::IntoFuture".into(), vec![])), INTO_FUTURE.into());
+        let (def, f) = self.value(INTO_FUTURE, path, gives);
+        // The future holds the value.
+        let f = RustFn { params: vec![of], is_async: true, is_value: false, lends: vec![(0, false)], ..f };
+        self.crates.fns.insert(full, vec![f]);
+        Some(FnDef { receiver: Some(Receiver::Value), unit_param: false, is_async: true, ..def })
     }
 
     fn param(&self, name: String, t: &RustTy) -> Param {
@@ -3255,9 +3294,10 @@ impl Importer {
         }
 
         self.methods(p, data, &scope, members);
-        let loops = self.loops(p, data, &scope);
+        let mut by_syntax = self.loops(p, data, &scope);
+        by_syntax.extend(self.future(p, data, &scope));
 
-        if !loops.is_empty() {
+        if !by_syntax.is_empty() {
             self.items.push(Stmt::Impl(ImplDef {
                 trait_name: None,
                 ty: written_type(&self_ty),
@@ -3265,7 +3305,7 @@ impl Importer {
                     .into_iter()
                     .map(|param| Bound { param, traits: vec![], places: vec![], items: vec![] })
                     .collect(),
-                items: vec![Stmt::Fns { rec: false, fns: loops }],
+                items: vec![Stmt::Fns { rec: false, fns: by_syntax }],
                 span: self.span.clone(),
             }));
         }

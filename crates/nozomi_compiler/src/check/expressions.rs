@@ -644,6 +644,11 @@ impl<'a> Checker<'a> {
                 self.expect(&future(result.clone()), t, span);
                 result
             }
+            found @ Ty::Con(..) if self.becomes_future(&found) => {
+                let made = self.member(&found, INTO_FUTURE, span);
+                let Ty::Con(_, args) = self.resolve(&made) else { return Ty::Error };
+                args[0].clone()
+            }
             found => {
                 let found = self.show(&found);
                 let e = self.error("type-mismatch", span, format!("there is nothing to await: this is a `{found}`"));
@@ -669,6 +674,13 @@ impl<'a> Checker<'a> {
         }
 
         result
+    }
+
+    /// A Rust type with `Future` or `IntoFuture`, even if it can't be used yet.
+    fn becomes_future(&self, t: &Ty) -> bool {
+        let Ty::Con(n, _) = t else { return false };
+        let is_refused = || self.refused.is_some_and(|r| r.contains_key(&format!("{n}.{INTO_FUTURE}")));
+        n.starts_with("Rust.") && (self.has_method(n, INTO_FUTURE) || is_refused())
     }
 
     pub(super) fn is_future(&self, t: &Ty) -> bool {

@@ -1,6 +1,6 @@
 //! Async functions that need no runtime: another thread wakes them.
 
-use std::future::Future;
+use std::future::{Future, IntoFuture};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
@@ -73,4 +73,65 @@ impl Shop {
 /// Gives what it gets, whatever that is.
 pub async fn give<T>(value: T) -> T {
     value
+}
+
+/// It only becomes a future, and the type of that one has no name outside.
+pub struct Delivery<'a> {
+    shop: &'a Shop,
+    pub count: u32,
+}
+
+impl Shop {
+    pub fn delivery(&self) -> Delivery<'_> {
+        Delivery { shop: self, count: 1 }
+    }
+}
+
+impl Delivery<'_> {
+    pub fn of(mut self, count: u32) -> Self {
+        self.count = count;
+        self
+    }
+}
+
+mod private {
+    pub struct Arrives<'a>(pub super::Boxed<'a, Result<String, String>>);
+}
+
+impl<'a> IntoFuture for Delivery<'a> {
+    type Output = Result<String, String>;
+    type IntoFuture = private::Arrives<'a>;
+    fn into_future(self) -> private::Arrives<'a> {
+        private::Arrives(Box::pin(async move {
+            pause(1).await;
+            if self.count == 0 { Err("nothing to bring".into()) } else { Ok(format!("{} {}", self.count, self.shop.tea)) }
+        }))
+    }
+}
+
+impl Future for private::Arrives<'_> {
+    type Output = Result<String, String>;
+    fn poll(mut self: Pin<&mut Self>, context: &mut Context) -> Poll<Self::Output> {
+        self.0.as_mut().poll(context)
+    }
+}
+
+/// A future with a name, and with a method of its own, such as the `JoinHandle` of Tokio.
+pub struct Ticket<T>(Pause, Option<T>);
+
+impl<T: Unpin> Ticket<T> {
+    pub fn new(value: T) -> Ticket<T> {
+        Ticket(pause(1), Some(value))
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.1.is_some()
+    }
+}
+
+impl<T: Unpin> Future for Ticket<T> {
+    type Output = Vec<T>;
+    fn poll(mut self: Pin<&mut Self>, context: &mut Context) -> Poll<Vec<T>> {
+        Pin::new(&mut self.0).poll(context).map(|()| self.1.take().into_iter().collect())
+    }
 }

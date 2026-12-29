@@ -7,7 +7,8 @@
 use super::calls::is_made_here;
 use super::*;
 use crate::rust_crates::{
-    has_unnamed, is_version_of, near, Generic, Path, RustFn, Text, TextAs, INDEX, INDEX_MUT, ITEM, LENT_ITEM, TO_STRING,
+    has_unnamed, is_version_of, near, Generic, Path, RustFn, Text, TextAs, INDEX, INDEX_MUT, INTO_FUTURE, ITEM,
+    LENT_ITEM, TO_STRING,
 };
 
 pub(super) fn is_rust(t: &Ty) -> bool {
@@ -1135,6 +1136,15 @@ impl<'a> Lowerer<'a> {
         let name = if changes { "deref_mut" } else { "deref" };
         let def = self.rust_version(&n, name, x.ty.strip())?;
         Some(self.call_rust(def, Some(n.into()), Some(x.clone()), vec![], None, None, span))
+    }
+
+    /// The future that a value of a Rust type becomes, if it can.
+    pub(super) fn rust_future(&mut self, x: &Expr, span: &Span) -> Option<Expr> {
+        let of = x.ty.strip().clone();
+        let Ty::Named(n, _) = &of else { return None };
+        let def = self.rust_version(n, INTO_FUTURE, &of)?;
+        let x = self.own_as(x.clone(), &of);
+        Some(self.call_rust(def, Some(n.clone().into()), Some(x), vec![], None, None, span))
     }
 
     /// Does `Deref` lead from this Rust type to a Map?

@@ -448,6 +448,11 @@ let async load (url: String) : Result<String, Error> =
   await answer.text
 ```
 
+A value of a crate that is a future, or becomes one in an `await` (Rust's `IntoFuture`), can be
+awaited as it is: `await serve listener app` in `axum`, or `await handle` for the `JoinHandle` of
+a task. Where a function wants a future, write `handle.into_future`, as in
+`await join first.into_future second.into_future`.
+
 You don't have to list or start Tokio: a program with such a crate has one, with the usual number
 of threads. Your own tasks stay on their thread, next to `Time.sleep` and `Net`, so a future of a
 crate may borrow and doesn't have to be `Send`. Every core of a `par for` can use the same `Client`.
@@ -457,7 +462,6 @@ crate may borrow and doesn't have to be `Send`. Every core of a `par for` can us
   timeout: with `use Rust.std.time.Duration`, that is
   `(Client.builder.timeout (Duration.from_secs 5)).build` in `reqwest`.
 - Your own `async` functions can't be given to a crate, which `axum` needs for its handlers.
-- `await serve listener app` of `axum` doesn't work: its value only becomes a future.
 - A crate that calls `spawn_local` needs a Tokio with one thread, and stops the program.
 
 ## Derives

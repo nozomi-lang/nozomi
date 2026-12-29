@@ -1,4 +1,4 @@
-use Rust.later.{Shop, give}
+use Rust.later.{Shop, Ticket, give}
 
 struct Guest
   name: String
@@ -41,6 +41,14 @@ let async main () : Result<(), String> =
   // Rust has no value for one that is stopped, so it runs to its end.
   print (await within (millis 1) (shop.order "Lea"))
   print (await race (shop.order "Max") (shop.order "Max"))
+
+  // What only becomes a future is awaited too.
+  print (try await shop.delivery)
+  print "#{await (shop.delivery.of 0):?}"
+  let ticket = Ticket.new "seat 4"
+  print "#{ticket.is_open} #{await ticket:?}"
+  let (left, right) = await join (Ticket.new 1u8).into_future (shop.delivery.of 2).into_future
+  print "#{left:?} #{right:?}"
 
   // Each core waits for its own.
   let sum: Atomic<u32> = Atomic.new 0

@@ -10,6 +10,7 @@ pub(super) fn number(core: &str) -> usize {
 
 impl<'a> Lowerer<'a> {
     pub(super) fn awaited(&mut self, x: Expr, span: &Span) -> Expr {
+        let x = self.rust_future(&x, span).unwrap_or(x);
         let of = x.ty.strip().clone();
         let Ty::Future(t) = &of else {
             self.unsupported(span, "this `await`");

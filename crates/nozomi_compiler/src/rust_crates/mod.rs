@@ -597,6 +597,8 @@ pub fn is_version_of(version: &str, name: &str) -> bool {
 /// collection itself, and from a borrow of it.
 pub const ITEM: &str = "(item)";
 pub const LENT_ITEM: &str = "(lent item)";
+/// The method of a Rust type that `await` calls.
+pub const INTO_FUTURE: &str = "into_future";
 
 /// `Rust.shapes.dyn Shape` is the type of a `Box<dyn Shape>`.
 pub const OBJECT: &str = ".dyn ";
