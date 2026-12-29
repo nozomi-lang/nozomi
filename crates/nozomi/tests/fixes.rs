@@ -537,6 +537,18 @@ fn a_value_that_cant_be_moved_out_has_a_copy_only_if_there_is_one() {
     assert!(lines[3].contains("it can't be copied: borrow it with `&`") && !lines[3].contains("\"fix\":{"), "{out}");
 }
 
+/// A loop over what can't be copied can take it instead.
+#[test]
+fn a_loop_can_take_what_cant_be_copied() {
+    let text = "let run (steps: Vector<u32 -> u32>) = print steps.len\n\nlet main () =\n  let all: Vector<Vector<u32 -> u32>> = []\n  for steps in all\n    run steps\n";
+    let (_, _, err) = nozomi(&["check", file("loop_of_functions", text).to_str().unwrap()]);
+    let help = "it can't be copied: borrow it with `&`, or take it with `move` in the `match` or `for` that borrows it";
+    assert!(err.contains(help), "{err}");
+    let (_, out, err) =
+        nozomi(&["check", file("loop_that_takes", &text.replace("in all", "in move all")).to_str().unwrap()]);
+    assert!(out.is_empty() && !err.contains("error"), "{out}{err}");
+}
+
 /// A `&mut` has to be written inside a value too, and `Held { count }` becomes
 /// `Held { count: &mut count }`.
 #[test]

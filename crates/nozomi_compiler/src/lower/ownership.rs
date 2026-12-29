@@ -173,7 +173,11 @@ impl<'a> Lowerer<'a> {
         }
 
         if !has_clone {
-            err.help = Some(format!("it can't be copied: borrow it with `&`{or_way_out}"));
+            let owned = match lent_from {
+                Some(_) => ", or take it with `move` in the `match` or `for` that borrows it",
+                None => "",
+            };
+            err.help = Some(format!("it can't be copied: borrow it with `&`{owned}{or_way_out}"));
             return;
         }
 
