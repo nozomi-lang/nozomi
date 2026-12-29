@@ -3,8 +3,8 @@
 //! Only what a program can reach is read: the items it names, the types in
 //! their signatures, and the methods whose names appear in the program.
 
-use super::cargo::{CratesFor, Package, find_manifest, rust, std_docs};
-use super::docs::{Declared, Docs, Id, SEEN, id, ids, inner, name};
+use super::cargo::{find_manifest, rust, std_docs, CratesFor, Package};
+use super::docs::{id, ids, inner, name, Declared, Docs, Id, SEEN};
 use super::*;
 use crate::ast::*;
 use crate::check::CheckError;
@@ -452,7 +452,11 @@ impl Importer {
 
                     match known.map_err(|why| (format!("`{full}` can't be used yet: {why}"), None))? {
                         RustTy::Named(name, args) if args.iter().all(|a| matches!(a, RustTy::Param(_))) => {
-                            if self.crates.types[&name].is_struct { Found::Struct(name) } else { Found::Type(name) }
+                            if self.crates.types[&name].is_struct {
+                                Found::Struct(name)
+                            } else {
+                                Found::Type(name)
+                            }
                         }
                         t => Found::Alias(full, self.alias_params(&docs, id), written_type(&t)),
                     }
@@ -2742,7 +2746,10 @@ impl Importer {
             }
 
             let Some(tr) = tr.get("path").and_then(Json::str) else { continue };
-            let short = declared.and_then(|d| d.path.last()).map(String::as_str).unwrap_or_else(|| tr.rsplit("::").next().unwrap_or(tr));
+            let short = declared
+                .and_then(|d| d.path.last())
+                .map(String::as_str)
+                .unwrap_or_else(|| tr.rsplit("::").next().unwrap_or(tr));
             let is_known = matches!(
                 short,
                 "Copy" | "Clone" | "Send" | "Sync" | "Display" | "Debug" | "PartialEq" | "Ord" | "Hash"

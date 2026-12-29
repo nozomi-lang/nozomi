@@ -187,7 +187,11 @@ impl<'a> Checker<'a> {
         let found = if tn.starts_with("Rust.") {
             let on_type = !self.has_self(tn, name) && self.behind(&rt, name, span).is_some();
 
-            if on_type { None } else { self.rust_method(name, Some(&rt), tn, span) }
+            if on_type {
+                None
+            } else {
+                self.rust_method(name, Some(&rt), tn, span)
+            }
         } else {
             let id = self.methods.get(tn).and_then(|ms| ms.iter().find(|(m, _)| m == name)).map(|(_, id)| *id);
             id.map(|id| (id, self.node_scheme_ty(id, span)))

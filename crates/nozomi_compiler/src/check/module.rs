@@ -848,7 +848,11 @@ impl<'a> Checker<'a> {
                     Some(true) => {}
                 }
             }
-            if maybe { None } else { Some(true) }
+            if maybe {
+                None
+            } else {
+                Some(true)
+            }
         };
         let rt = self.resolve(ty);
         match (&rt, of) {

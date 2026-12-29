@@ -934,7 +934,11 @@ impl<'a> Checker<'a> {
                 let fits = self.require_kind(&lt, Kind::Num, span, &format!("`{}`", op.text()));
                 self.int_ops.push((span.clone(), lt.clone()));
 
-                if fits { lt } else { Ty::Error }
+                if fits {
+                    lt
+                } else {
+                    Ty::Error
+                }
             }
             WrapAdd | WrapSub | WrapMul | Shl | WrapShl | Xor => {
                 if matches!(op, Shl | WrapShl) {
@@ -951,7 +955,11 @@ impl<'a> Checker<'a> {
 
                 let fits = self.require_kind(&lt, Kind::Int, span, &format!("`{}`", op.text()));
 
-                if fits { lt } else { Ty::Error }
+                if fits {
+                    lt
+                } else {
+                    Ty::Error
+                }
             }
             Shr | Compose => {
                 if let (Ty::Fn(..), _) | (_, Ty::Fn(..)) = (self.resolve(&lt), self.resolve(&rt)) {
@@ -968,7 +976,11 @@ impl<'a> Checker<'a> {
                 let fits = self.require_kind(&lt, Kind::Int, span, "`>>`");
                 self.int_ops.push((span.clone(), lt.clone()));
 
-                if fits { lt } else { Ty::Error }
+                if fits {
+                    lt
+                } else {
+                    Ty::Error
+                }
             }
             And | Or => {
                 let is_open = |t: &Ty| matches!(t, Ty::Var(_));

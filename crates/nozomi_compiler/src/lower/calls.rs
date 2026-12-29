@@ -435,7 +435,11 @@ impl<'a> Lowerer<'a> {
             _ => {
                 let x = self.expr(f, None);
 
-                if args.is_empty() { x } else { self.call_value(x, args, span) }
+                if args.is_empty() {
+                    x
+                } else {
+                    self.call_value(x, args, span)
+                }
             }
         }
     }

@@ -46,11 +46,19 @@ pub fn nanos_since_start() -> i64 {
 /// gives is left open, so it is settled here. If one is NaN, Rust gives the other one.
 fn float_min(x: f64, y: f64) -> f64 {
     let z = x.min(y);
-    if x == y && x == 0.0 && (x.is_sign_negative() || y.is_sign_negative()) { -0.0 } else { z }
+    if x == y && x == 0.0 && (x.is_sign_negative() || y.is_sign_negative()) {
+        -0.0
+    } else {
+        z
+    }
 }
 fn float_max(x: f64, y: f64) -> f64 {
     let z = x.max(y);
-    if x == y && x == 0.0 && (!x.is_sign_negative() || !y.is_sign_negative()) { 0.0 } else { z }
+    if x == y && x == 0.0 && (!x.is_sign_negative() || !y.is_sign_negative()) {
+        0.0
+    } else {
+        z
+    }
 }
 
 /// Below zero for a clock that is before 1970.
