@@ -5,7 +5,7 @@
 //! how long each has to be, so one that isn't in it, or was cut off, is made again.
 
 use crate::release::Options;
-use crate::rust::{Output, CORE, FILES_OF_CORE, FILES_OF_TYPES, TYPES};
+use crate::rust::{self, Output};
 use crate::rust_crates::Libraries;
 use crate::toolchain::Rust;
 use nozomi_syntax::table::{HashMap, HashSet, New};
@@ -25,11 +25,9 @@ const MOST_TIMES: u64 = 3;
 
 /// A crate that other pieces use. Its interface is in a folder of its own.
 struct Shared<'a> {
-    name: &'static str,
-    /// The last one is its root.
+    of: &'a rust::Shared,
     files: &'a [(String, String)],
     folder: String,
-    needs: Option<&'a Shared<'a>>,
 }
 
 impl Shared<'_> {
@@ -38,7 +36,7 @@ impl Shared<'_> {
     }
 
     fn interface(&self) -> String {
-        format!("{}/lib{}.rmeta", self.folder, self.name)
+        format!("{}/lib{}.rmeta", self.folder, self.of.name)
     }
 }
 
@@ -106,13 +104,14 @@ impl Pieces<'_> {
         Ok(made)
     }
 
-    /// The files of the runtime, those of the types, and then one for each other piece. The
-    /// largest of these come first, so that nobody waits for one of them at the end.
+    /// The files of the shared crates, and then one for each other piece. The largest of these
+    /// come first, so that nobody waits for one of them at the end.
     fn texts(&self) -> Vec<(String, String)> {
         let mut texts: Vec<_> = self.rust.files().into_iter().map(|(name, text)| (name, text.into_owned())).collect();
-        let shared = || FILES_OF_CORE.into_iter().chain(FILES_OF_TYPES);
+        let shared = self.rust.shared.iter().flat_map(|of| &of.files);
+        let places: HashMap<&String, usize> = shared.enumerate().map(|(i, file)| (file, i)).collect();
         texts.sort_by_key(|(name, text)| {
-            (shared().position(|file| file == name).unwrap_or(usize::MAX), std::cmp::Reverse(text.len()))
+            (places.get(name).copied().unwrap_or(usize::MAX), std::cmp::Reverse(text.len()))
         });
         texts
     }
@@ -132,16 +131,16 @@ impl Pieces<'_> {
     /// Everything that is needed, whether it was there or not, and what `rustc` says if a piece
     /// has a mistake.
     fn compile(&self, kept: &Kept, files: &[(String, String)]) -> (Vec<Made>, String) {
-        let (core, others) = files.split_at(FILES_OF_CORE.len());
-        let (types, parts) = others.split_at(FILES_OF_TYPES.len());
         let common = self.hash_of_all();
-        let core = Shared { files: core, folder: named(CORE, &(common, core)), name: CORE, needs: None };
-        let types = Shared {
-            files: types,
-            folder: named(TYPES, &(common, &core.folder, types)),
-            name: TYPES,
-            needs: Some(&core),
-        };
+        let mut parts = files;
+        let mut shared: Vec<Shared> = Vec::new();
+
+        for of in &self.rust.shared {
+            let files = parts.split_off(..of.files.len()).expect("each file of a crate is there");
+            let below: Vec<&str> = shared[..of.uses].iter().map(|s| s.folder.as_str()).collect();
+            shared.push(Shared { of, files, folder: named(&of.name, &(common, below, files)) });
+        }
+
         let (made, errors) = (Mutex::new(Vec::new()), Mutex::new(String::new()));
         let next = AtomicUsize::new(0);
 
@@ -162,7 +161,7 @@ impl Pieces<'_> {
 
                 let mut rustc = self.rustc(piece, &self.code.join(file));
                 rustc.arg(self.emit(&[("obj", &object)], piece));
-                self.with_shared(&mut rustc, &types);
+                self.with_shared(&mut rustc, &shared);
 
                 match rustc.output() {
                     Ok(done) if done.status.success() => made.lock().unwrap().push(self.made(&object, piece)),
@@ -172,20 +171,35 @@ impl Pieces<'_> {
             }
         };
 
-        let shared = |of: &Shared, ready: mpsc::Sender<()>| match self.compile_shared(kept, of, ready) {
-            Ok(files) => made.lock().unwrap().extend(files),
-            Err(text) => errors.lock().unwrap().push_str(&text),
+        let one_shared = |n: usize, ready: mpsc::Sender<()>| {
+            let below = &shared[..shared[n].of.uses];
+
+            match self.compile_shared(kept, &shared[n], below, ready) {
+                Ok(files) => made.lock().unwrap().extend(files),
+                Err(text) => errors.lock().unwrap().push_str(&text),
+            }
         };
+        let one_shared = &one_shared;
 
         std::thread::scope(|threads| {
+            let mut started: Vec<mpsc::Receiver<()>> = Vec::new();
             // Nothing comes if one of them has a mistake.
-            for of in [&core, &types] {
-                let (ready, is_ready) = mpsc::channel();
-                threads.spawn(move || shared(of, ready));
+            let are_ready = |started: &[mpsc::Receiver<()>]| started.iter().all(|one| one.recv().is_ok());
+            let mut waited_for = 0;
 
-                if is_ready.recv().is_err() {
+            for (n, one) in shared.iter().enumerate() {
+                if !are_ready(&started[waited_for..one.of.uses]) {
                     return;
                 }
+
+                waited_for = one.of.uses;
+                let (ready, is_ready) = mpsc::channel();
+                threads.spawn(move || one_shared(n, ready));
+                started.push(is_ready);
+            }
+
+            if !are_ready(&started[waited_for..]) {
+                return;
             }
 
             let workers = std::thread::available_parallelism().map_or(4, |n| n.get());
@@ -197,23 +211,27 @@ impl Pieces<'_> {
 
     /// Compiles a crate that others use, and says when they can start: they need only its
     /// interface, which is there long before the machine code.
-    fn compile_shared(&self, kept: &Kept, of: &Shared, ready: mpsc::Sender<()>) -> Result<[Made; 2], String> {
-        let (object, interface) = (of.object(), of.interface());
+    fn compile_shared(
+        &self,
+        kept: &Kept,
+        one: &Shared,
+        below: &[Shared],
+        ready: mpsc::Sender<()>,
+    ) -> Result<[Made; 2], String> {
+        let name = &one.of.name;
+        let (object, interface) = (one.object(), one.interface());
 
         if let (Some(object), Some(interface)) = (kept.find(&object), kept.find(&interface)) {
             _ = ready.send(());
             return Ok([object, interface]);
         }
 
-        self.write(of.files)?;
-        fs::create_dir_all(self.compiled.join(&of.folder)).map_err(|e| e.to_string())?;
-        let root = self.code.join(&of.files[of.files.len() - 1].0);
-        let mut rustc = self.rustc(of.name, &root);
-        rustc.arg(self.emit(&[("metadata", &interface), ("obj", &object)], of.name)).arg("--json=artifacts");
-
-        if let Some(needs) = of.needs {
-            self.with_shared(&mut rustc, needs);
-        }
+        self.write(one.files)?;
+        fs::create_dir_all(self.compiled.join(&one.folder)).map_err(|e| e.to_string())?;
+        let root = self.code.join(&one.files[one.files.len() - 1].0);
+        let mut rustc = self.rustc(name, &root);
+        rustc.arg(self.emit(&[("metadata", &interface), ("obj", &object)], name)).arg("--json=artifacts");
+        self.with_shared(&mut rustc, below);
 
         let failed = listen(&mut rustc, |line| {
             if line.contains(".rmeta\"") && line.contains("\"artifact\"") {
@@ -222,17 +240,17 @@ impl Pieces<'_> {
         });
 
         match failed {
-            None => Ok([object, interface].map(|file| self.made(&file, of.name))),
+            None => Ok([object, interface].map(|file| self.made(&file, name))),
             Some(text) => Err(text),
         }
     }
 
-    fn with_shared(&self, rustc: &mut Command, of: &Shared) {
-        rustc.arg(format!("--extern={}={}", of.name, self.compiled.join(of.interface()).display()));
-
-        // `rustc` looks for what a crate needs in folders, and there must be only one there.
-        if let Some(needs) = of.needs {
-            rustc.arg(format!("-Ldependency={}", self.compiled.join(&needs.folder).display()));
+    /// Lets it use these crates. `rustc` looks for what one of them needs in folders, and there
+    /// must be only one in each.
+    fn with_shared(&self, rustc: &mut Command, all: &[Shared]) {
+        for one in all {
+            rustc.arg(format!("--extern={}={}", one.of.name, self.compiled.join(one.interface()).display()));
+            rustc.arg(format!("-Ldependency={}", self.compiled.join(&one.folder).display()));
         }
     }
 

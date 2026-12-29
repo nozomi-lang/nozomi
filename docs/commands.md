@@ -254,8 +254,9 @@ For a program with more than 250 functions, counting those that it uses from the
 each. So do `nozomi run` and `nozomi test`, if they have to build such a program. What `rustc`
 made of each piece stays. The next build compiles only the pieces that changed, and the linker
 joins them with the others. A change inside a function changes one or
-two small pieces. After a new or changed type, `rustc` compiles the types and the pieces that
-use this one.
+two small pieces. The types of a large program are in several pieces too: from about 3,000 lines
+there are two, and up to sixteen. After a new or changed type, `rustc` compiles the piece with it,
+and those that use it.
 
 In a project that is in `target/nozomi/changes`, and for a file without a project in the
 [cache](#what-nozomi-keeps). It takes about 20 MB for 10,000 lines. The pieces of up to ten

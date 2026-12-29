@@ -1,6 +1,7 @@
 //! `nozomi build --debug` compiles only what changed since the last time. The program has to
 //! be the one that a build from nothing makes.
 
+use nozomi_compiler::build::build_changes_in;
 use nozomi_compiler::disk::for_test;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -32,8 +33,7 @@ impl Project {
     fn build_and_run(&self) -> (String, String) {
         let built = self.command().output().unwrap();
         assert!(built.status.success(), "{}", text(&built.stderr));
-        let Output { stdout, stderr, .. } = Command::new(self.0.join("target/debug/big")).output().unwrap();
-        (text(&stdout), text(&stderr))
+        run(&self.0.join("target/debug/big"))
     }
 
     fn kept(&self) -> PathBuf {
@@ -53,6 +53,11 @@ impl Project {
     fn all_machine_code(&self) -> HashSet<String> {
         files_in(&self.kept()).iter().map(|file| name_of(file)).filter(|name| name.ends_with(".o")).collect()
     }
+}
+
+fn run(program: &Path) -> (String, String) {
+    let Output { stdout, stderr, .. } = Command::new(program).output().unwrap();
+    (text(&stdout), text(&stderr))
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -269,13 +274,22 @@ fn a_change_stays_in_its_part_of_a_big_program() {
         let after = build();
         let different = after.0.iter().filter(|(name, text)| before.0.get(*name) != Some(text));
         // `main`, the types and the tables count as one. They are one file of a release build.
-        let is_other = |name: &&String| name.starts_with("part_") && *name != "part_1001.rs";
+        let number = |name: &str| name.strip_prefix("part_")?.strip_suffix(".rs")?.parse::<usize>().ok();
+        let is_other = |name: &&String| number(name).is_some_and(|n| n < 1000);
         let parts = different.map(|(name, _)| name).filter(is_other).count() + 1;
         let compiled = after.1.iter().filter(|(name, made)| before.1.get(*name) != Some(made)).count();
         let (all_parts, all) = (after.0.len(), after.1.len());
         assert!(all_parts > 30 && all > 30, "{all_parts} parts and {all} of machine code");
         assert!(parts <= 6, "{what}: {parts} of {all_parts} parts are different");
         assert!(compiled * 6 <= all, "{what}: {compiled} of {all} are compiled again");
+        // A new type is in one of the crates of types, and the others stay.
+        let types = |made: &HashMap<String, SystemTime>| -> HashSet<String> {
+            made.keys().filter(|name| name.starts_with("nozomi_types_")).cloned().collect()
+        };
+        let (old, new) = (types(&before.1), types(&after.1));
+        let most = [("a longer function", 0), ("a method", 1), ("a type", 1)].iter().find(|(of, _)| *of == what);
+        assert!(new.len() > 2, "{new:?}");
+        assert!(most.is_none_or(|(_, most)| new.difference(&old).count() <= *most), "{what}: {old:?} {new:?}");
         before = after;
     }
 }
@@ -397,13 +411,32 @@ fn types(fields: usize) -> String {
 /// `NOZOMI_EDITS=300` makes more edits, and `NOZOMI_EDIT_SEED` others.
 #[test]
 fn random_edits_give_the_newest_program() {
+    random_edits("random", |project| project.build_and_run());
+}
+
+/// The types of a large program are in several crates. Here a few are too.
+#[test]
+fn random_edits_of_types_in_several_crates_give_the_newest_program() {
+    random_edits("random-types", |project| {
+        let (file, out) = (project.0.join("src/main.nz"), project.0.join("big"));
+        let source = std::fs::read_to_string(&file).unwrap();
+        let work = project.0.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let built = build_changes_in(&project.kept(), &file.to_string_lossy(), &source, &work, &out);
+        assert!(built.is_ok_and(|built| !built.pieces.is_empty()), "it isn't built in pieces");
+        let (stdout, stderr) = run(&out);
+        (stdout, stderr.replace(&format!("{}/", project.0.display()), ""))
+    });
+}
+
+fn random_edits(name: &str, build_and_run: impl Fn(&Project) -> (String, String)) {
     let setting = |name: &str, usual: u64| std::env::var(name).map_or(usual, |n| n.parse().unwrap());
     let (edits, mut state) = (setting("NOZOMI_EDITS", 24), setting("NOZOMI_EDIT_SEED", 1));
     let mut below = |n: usize| {
         state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         (state >> 33) as usize % n
     };
-    let project = Project::new("random");
+    let project = Project::new(name);
     let mut fields = 1;
     let new = |name: usize, below: &mut dyn FnMut(usize) -> usize| Function {
         name,
@@ -463,7 +496,7 @@ fn random_edits_give_the_newest_program() {
         project.write(&format!("{}{all}{main}", types(fields)));
         let mut run = Command::new(env!("CARGO_BIN_EXE_nozomi"));
         let run = run.args(["run", "src/main.nz"]).current_dir(&project.0).output().unwrap();
-        let built = project.build_and_run();
+        let built = build_and_run(&project);
         // `run` also shows the line itself.
         let place = |stderr: &str| -> Vec<String> { stderr.lines().take(2).map(|l| l.trim().to_string()).collect() };
         assert_eq!(built.0, text(&run.stdout), "edit {edit}: {what}");

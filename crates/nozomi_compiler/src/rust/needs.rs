@@ -11,7 +11,9 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 pub(super) struct Items<'a> {
     /// The numbers of those that have this name.
     named: HashMap<&'a str, Vec<usize>>,
-    /// The items that each item names, and a hash of its text.
+    /// The first name of each.
+    names: Vec<Option<&'a str>>,
+    /// The items that each item names, and a hash of its text and its crate.
     needs: Vec<Vec<usize>>,
     hashes: Vec<u64>,
     /// For all pieces.
@@ -21,11 +23,14 @@ pub(super) struct Items<'a> {
 }
 
 impl<'a> Items<'a> {
-    pub fn new(texts: Vec<&'a str>, mut common: Vec<&'a str>) -> Items<'a> {
+    /// Each text has a name for its crate before it.
+    pub fn new(texts: Vec<(&str, &'a str)>, mut common: Vec<&'a str>) -> Items<'a> {
         let mut named: HashMap<&str, Vec<usize>> = HashMap::new();
+        let mut first_names = Vec::new();
 
-        for (i, text) in texts.iter().enumerate() {
+        for (i, (_, text)) in texts.iter().enumerate() {
             let names = names(text);
+            first_names.push(names.first().copied());
 
             if names.is_empty() {
                 common.push(text);
@@ -37,8 +42,8 @@ impl<'a> Items<'a> {
         // The gaps between items: most are empty, and there are more with each new item.
         common.retain(|text| !text.is_empty());
         let hashes = texts.iter().map(hash).collect();
-        let mut items = Items { named, needs: Vec::new(), hashes, common, hash_of_common: 0 };
-        items.needs = texts.iter().map(|text| items.named_in(text).collect()).collect();
+        let mut items = Items { named, names: first_names, needs: Vec::new(), hashes, common, hash_of_common: 0 };
+        items.needs = texts.iter().map(|(_, text)| items.named_in(text).collect()).collect();
         let mut of_common: Vec<u64> = items.for_all().into_iter().map(|i| items.hashes[i]).collect();
         of_common.sort();
         items.hash_of_common = hash(&(&items.common, of_common));
@@ -54,7 +59,27 @@ impl<'a> Items<'a> {
     pub fn hash_for(&self, code: &str) -> u64 {
         let mut found: Vec<u64> = self.needed_by(code).into_iter().map(|i| self.hashes[i]).collect();
         found.sort();
+        // Several crates may declare the same function.
+        found.dedup();
         hash(&(self.hash_of_common, found))
+    }
+
+    pub fn name(&self, i: usize) -> Option<&'a str> {
+        self.names[i]
+    }
+
+    /// The first `count` items that this one needs: those that it names, and those behind the
+    /// others that it names.
+    pub fn behind(&self, i: usize, count: usize) -> impl Iterator<Item = usize> {
+        let (mut found, mut left) = (HashSet::new(), self.needs[i].clone());
+
+        while let Some(needed) = left.pop() {
+            if needed != i && found.insert(needed) && needed >= count {
+                left.extend(&self.needs[needed]);
+            }
+        }
+
+        found.into_iter().filter(move |needed| *needed < count)
     }
 
     fn needed_by(&self, code: &str) -> HashSet<usize> {
@@ -157,7 +182,7 @@ mod tests {
             let inner = format!("pub struct Inner {{\n    pub f_n: {inner},\n}}\nimpl Show for Inner {{}}\n");
             let texts =
                 [&inner, "pub struct Outer {\n    pub f_i: Inner,\n}\n", other, "    pub safe fn make() -> Outer;"];
-            let items = Items::new(texts.to_vec(), vec![runtime, &other[..0]]);
+            let items = Items::new(texts.map(|text| ("", text)).to_vec(), vec![runtime, &other[..0]]);
             ["fn a() { make(); }", "fn b(x: u8) {}"].map(|code| items.hash_for(code))
         };
         let [a, b] = hash("u8", "pub enum Other {}\n", "fn start() {}");
@@ -166,11 +191,11 @@ mod tests {
         assert!(new_a != a && new_b == b);
         let [new_a, new_b] = hash("u8", "pub enum Other {}\n", "fn start() { }");
         assert!(new_a != a && new_b != b);
-        let items = Items::new(vec!["pub struct New;"], vec!["", "fn start() {}", ""]);
+        let items = Items::new(vec![("", "pub struct New;")], vec!["", "fn start() {}", ""]);
         assert_eq!(items.hash_for("fn b(x: u8) {}"), b);
         // Another type can be cloned too.
         let clone = "pub struct New;\nimpl Clone for New { #[inline] fn clone(&self) -> Self { New } }\n";
-        let [with, without] = [vec!["pub struct New;", clone], vec!["pub struct New;"]]
+        let [with, without] = [vec![("", "pub struct New;"), ("", clone)], vec![("", "pub struct New;")]]
             .map(|texts| Items::new(texts, vec!["fn start() {}"]).hash_for("fn c(x: &u8) { x.clone(); }"));
         assert_eq!(with, without);
         // Without a name it counts for all.

@@ -63,7 +63,8 @@ The rest:
   `rust_crates/cargo.rs` keeps their crates apart from those of a release build.
 - **Debug builds in pieces**: `rust/apart.rs` prints a big program as many small crates that
   only declare each other's functions, so a change in one of them doesn't touch the others.
-  `rust/needs.rs` finds what each needs from the types.
+  `rust/needs.rs` finds what each needs from the types, and `rust/beside.rs` gives the types
+  several crates if there are many.
   `pieces.rs` gives each to `rustc`, keeps the machine code under a hash of all that went into
   it, and links. `last_build.rs` says where, for which programs, and how much. If anything goes
   wrong there, `build.rs` builds the program as a whole.

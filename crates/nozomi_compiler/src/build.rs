@@ -9,7 +9,7 @@ use crate::link::{link_for_build, link_with_open, ModuleScope, Names, Sources, U
 use crate::pieces::{Failed, Pieces};
 use crate::program::{main_file_with, same_file};
 use crate::release::{Lesson, Options, Release};
-use crate::rust::{has_parts, print, print_apart, translate_error};
+use crate::rust::{has_parts, print, print_apart, translate_error, Division};
 use crate::rust_crates::{Crates, CratesFor, Libraries};
 use crate::steps::step;
 use crate::toolchain::{self, Needs, Rust};
@@ -804,7 +804,7 @@ pub struct Built {
     pub uses_crates: bool,
     pub warnings: Vec<CheckError>,
     /// The machine code of a program that was compiled in pieces.
-    pieces: Vec<PathBuf>,
+    pub pieces: Vec<PathBuf>,
 }
 
 /// Compile a program to `out`. The generated Rust stays in `work` as
@@ -868,7 +868,7 @@ pub(crate) fn build_tests_in(path: &str, source: &str, work: &Path) -> Result<Bu
 /// A debug build. For a big program, `rustc` compiles only what changed since the last one.
 fn build_and_keep(t: Translated, path: &str, work: &Path) -> Result<PathBuf, BuildError> {
     let last = Last::Of(Path::new(path));
-    let rust = print_for(&t, last.is_apart(&t.program), &HashSet::new());
+    let rust = print_for(&t, last.division(&t.program), &HashSet::new());
     let place = kept::place(&rust.source, &toolchain(t.uses_rust)?.version, &t.crates);
 
     if kept::is_there(&place) {
@@ -899,25 +899,25 @@ enum Last<'a> {
     /// The one of this file, if it is a big program. For a small one, the first build would take
     /// longer.
     Of(&'a Path),
-    /// The one in this folder.
+    /// The one in this folder, for tests. Even a small program has each kind of piece.
     In(&'a Path, &'a Path),
 }
 
 impl Last<'_> {
-    /// Is the program compiled in pieces, so that some can be used again?
-    fn is_apart(&self, program: &Program) -> bool {
+    /// Whether the program is compiled in pieces, so that some can be used again, and in which.
+    fn division(&self, program: &Program) -> Option<Division> {
         match self {
-            Last::Nothing => false,
-            Last::Of(_) => has_parts(program.fns.len()),
-            Last::In(..) => true,
+            Last::Nothing => None,
+            Last::Of(_) => has_parts(program.fns.len()).then_some(Division::USUAL),
+            Last::In(..) => Some(Division::SMALL),
         }
     }
 }
 
-fn print_for(t: &Translated, is_apart: bool, copied: &HashSet<Span>) -> crate::rust::Output {
-    step("print", || match is_apart {
-        true => print_apart(&t.program, &t.sources, copied),
-        false => print(&t.program, &t.sources, copied),
+fn print_for(t: &Translated, division: Option<Division>, copied: &HashSet<Span>) -> crate::rust::Output {
+    step("print", || match division {
+        Some(division) => print_apart(&t.program, &t.sources, copied, division),
+        None => print(&t.program, &t.sources, copied),
     })
 }
 
@@ -931,11 +931,11 @@ fn build_with(
     last: Last,
 ) -> Result<Built, BuildError> {
     let mut copied = HashSet::new();
-    let mut is_apart = last.is_apart(&t.program);
+    let mut division = last.division(&t.program);
     let mut pieces = Vec::new();
 
     loop {
-        let rust = printed.take().unwrap_or_else(|| print_for(&t, is_apart, &copied));
+        let rust = printed.take().unwrap_or_else(|| print_for(&t, division, &copied));
         let toolchain = toolchain(t.uses_rust)?;
         let crates = &t.crates;
         let compile =
@@ -956,7 +956,7 @@ fn build_with(
         };
 
         let (mut errors, borrowed) = match release.and_then(|r| r.pgo.as_ref()) {
-            None if is_apart => {
+            None if division.is_some() => {
                 match last().and_then(|last| compile_pieces(&rust, &toolchain, crates, &options, &last, out)) {
                     Some((found, made)) => {
                         pieces = made;
@@ -964,7 +964,7 @@ fn build_with(
                     }
                     // What is kept is of no use, so it is built without it.
                     None => {
-                        is_apart = false;
+                        division = None;
                         continue;
                     }
                 }

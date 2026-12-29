@@ -20,6 +20,7 @@ use std::ops::Range;
 macro_rules! put { ($w:expr, $($t:tt)*) => { write!($w.out, $($t)*).unwrap() } }
 
 mod apart;
+mod beside;
 mod convert;
 mod early;
 mod implement;
@@ -32,7 +33,8 @@ mod rooms;
 mod threads;
 
 use crate::ownership::graph::{indexed, is_early, is_late};
-pub use apart::{print_apart, CORE, FILES_OF_CORE, FILES_OF_TYPES, TYPES};
+pub use apart::print_apart;
+pub use beside::{Division, Shared};
 pub use library::{print_crate, Export};
 use lifetimes::Lifetimes;
 pub use parts::has_parts;
@@ -81,6 +83,8 @@ pub struct Output {
     pub attributes: Vec<Span>,
     /// For the pieces of a debug build: see `rust/needs.rs`.
     pub needs: HashMap<String, u64>,
+    /// The crates that they share, each after those that it uses.
+    pub shared: Vec<Shared>,
 }
 
 static NO_CLOSURES: Closures = Closures { kept: BTreeSet::new(), returned: BTreeMap::new(), lending: Vec::new() };
@@ -163,6 +167,8 @@ struct Printer<'a> {
     items: Vec<Span>,
     /// How another piece declares each function, if it can.
     heads: Vec<Option<String>>,
+    /// The crates that the pieces share.
+    below: Vec<Shared>,
     /// See `Output::parts`.
     parts: Vec<parts::Part>,
     /// Where the made code is in its crate.
@@ -316,6 +322,7 @@ impl<'a> Printer<'a> {
             files: Vec::new(),
             items: Vec::new(),
             heads: Vec::new(),
+            below: Vec::new(),
             parts: Vec::new(),
             root: "crate",
             shown_types: BTreeMap::new(),
@@ -510,6 +517,7 @@ impl<'a> Printer<'a> {
             lent: self.lent,
             attributes: self.attributes,
             needs: HashMap::new(),
+            shared: Vec::new(),
         }
     }
     /// A variable of the program has a `_` before its number, and this has none.

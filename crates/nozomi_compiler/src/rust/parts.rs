@@ -291,6 +291,7 @@ mod tests {
             lent: vec![],
             attributes: vec![],
             needs: Default::default(),
+            shared: vec![],
         };
         let files = out.files();
         let texts: Vec<(&str, &str)> = files.iter().map(|(name, text)| (name.as_str(), &**text)).collect();
