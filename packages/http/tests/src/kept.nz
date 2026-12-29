@@ -1,0 +1,307 @@
+use Crate.Server.{Guest, config, in_time, page}
+use Http.{Client, Error, Response, read, send}
+use Rust.rustls.ServerConnection
+
+/// What a server does after an answer.
+enum After deriving Clone
+  /// It waits for the next request.
+  | Wait
+  | HangUp
+  /// It says this too, a moment later.
+  | Add String
+  /// It sends this without its TLS, a moment later.
+  | Junk String
+
+/// What a connection answers to one request after the other. The last one stays.
+type Turns = Vector<(String, After)>
+
+struct Bad
+  /// One for each connection. All later ones are like the last one.
+  connections: Vector<Turns>
+  is_secure: bool
+  /// The number of the connection, and what it was asked.
+  seen: Mutex<Vector<String>>
+  open: Atomic<usize>
+
+impl Bad
+  let note &self (what: String) =
+    let mut seen = self.seen.lock
+    seen.value.push what
+
+  /// What it was asked since the last look: `1 GET /, 2 GET /b`.
+  let asked &self =
+    let mut seen = self.seen.lock
+    let all = seen.value.join ", "
+    seen.value.clear
+    all
+
+let turn_of<T: Clone> (all: &Vector<T>) (i: usize) = all[i.min (all.len - 1)].clone
+
+let async talk (guest: Guest) (number: usize) (bad: &Bad) =
+  let mut guest = guest
+  _ = bad.open.fetch_add 1 .Relaxed
+  let turns = turn_of bad.connections (number - 1)
+
+  for i in 0..1000
+    let Ok (head, _) = await guest.request else break
+    let words = head.split " "
+    bad.note "#{number} #{words[0]} #{words[1]}"
+    let (text, after) = turn_of turns i
+    break if (await guest.write text.bytes).is_err
+
+    match after with
+      | .Wait -> ()
+      | .HangUp -> break
+      | .Add more ->
+        _ = await Time.sleep (millis 20)
+        _ = await guest.write more.bytes
+      | .Junk more ->
+        _ = await Time.sleep (millis 20)
+        _ = await guest.socket.write more.bytes
+
+  _ = bad.open.fetch_sub 1 .Relaxed
+
+let async serve<T> (listener: &Net.TcpListener) (bad: &Bad) : T? =
+  let config = if bad.is_secure then Some (config "good") else None
+
+  await Task.scope fun tasks ->
+    for number in 1..1000
+      let Ok socket = await listener.accept else break
+      let tls = config.clone.map fun c -> ServerConnection.new c |> .unwrap
+      tasks.spawn (talk (Guest { socket, tls }) number bad)
+
+  None
+
+let async visit<T> (bad: &Bad) (client: &String -> async T) : T =
+  let listener = Net.listen "127.0.0.1:0" |> .unwrap
+  let url = "#{if bad.is_secure then "https" else "http"}://#{listener.address}/"
+  await race (in_time (client url)) (serve listener bad) |> .unwrap
+
+let bad connections is_secure = Bad { connections, is_secure, seen: Mutex.new [], open: Atomic.new 0 }
+let good () : Turns = [(page "good", .Wait)]
+
+let shown (answer: Result<Response, Error>) =
+  match answer.clone |> .and_then fun a -> a.text with
+    | Ok text -> text
+    | Err why -> "error: #{why}"
+
+/// Asks twice with one client, and has a pause in between. Gives the two answers, and what the
+/// server was asked.
+let async twice (connections: Vector<Turns>) (is_secure: bool) (method: &String) : (String, String, String) =
+  let bad = bad connections is_secure
+  let method = method.clone
+
+  let async ask (url: &String) =
+    let client = Client.new
+    let first = shown (await client.send "GET" url)
+    _ = await Time.sleep (millis 40)
+    (first, shown (await client.send method "#{url}b"))
+
+  let (first, second) = await visit bad ask
+  (first, second, bad.asked)
+
+#[test]
+let async one_connection_is_enough () =
+  let ends = ["HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\ngood\r\n0\r\n\r\n", page "good",
+              "HTTP/1.1 204 No Content\r\n\r\n", "HTTP/1.1 304 Not Modified\r\nContent-Length: 5\r\n\r\n",
+              "HTTP/1.1 404 Not Found\r\nConnection: Keep-Alive\r\nContent-Length: 0\r\n\r\n"]
+
+  for is_secure in [false, true]
+    for end in ends
+      let (first, second, asked) = await twice [[(end.clone, .Wait)]] is_secure "GET"
+      assert first == second && asked == "1 GET /, 1 GET /b"
+
+  let head = "HTTP/1.1 200 OK\r\nContent-Length: 5000\r\n\r\n"
+  let (_, second, asked) = await twice [[(page "good", .Wait), (head.clone, .Wait)]] false "HEAD"
+  assert second == "" && asked == "1 GET /, 1 HEAD /b"
+
+/// The functions ask as before.
+#[test]
+let async without_a_client_each_request_has_its_own () =
+  let bad = bad [good] false
+  let async ask (url: &String) = (shown (await send "GET" url), await read url)
+  assert await visit bad ask == ("good", Ok "good")
+  assert bad.asked == "1 GET /, 2 GET /"
+
+#[test]
+let async a_server_may_hang_up_after_each_answer () =
+  for is_secure in [false, true]
+    for method in ["GET", "POST"]
+      let (first, second, asked) = await twice [[(page "good", .HangUp)]] is_secure method
+      assert first == "good" && second == "good" && asked == "1 GET /, 2 #{method} /b"
+
+const CUT = "error: the server ended the connection in the middle of its answer"
+
+/// The first connection takes the second request, and hangs up without an answer.
+#[test]
+let async only_what_does_no_harm_is_sent_again () =
+  let gone: Turns = [(page "good", .Wait), ("", .HangUp)]
+
+  for is_secure in [false, true]
+    for method in ["GET", "PUT", "DELETE"]
+      let (_, second, asked) = await twice [gone.clone, good] is_secure method
+      assert second == "good" && asked == "1 GET /, 1 #{method} /b, 2 #{method} /b"
+
+    for method in ["POST", "PATCH", "get"]
+      let (_, second, asked) = await twice [gone.clone, good] is_secure method
+      assert second.starts_with "error: " && asked == "1 GET /, 1 #{method} /b"
+
+  // Once, and not for ever.
+  let (_, second, asked) = await twice [gone.clone, [("", .HangUp)]] false "GET"
+  assert second == CUT && asked == "1 GET /, 1 GET /b, 2 GET /b"
+
+  // A new connection is no reason to ask twice.
+  let (first, _, asked) = await twice [[("", .HangUp)], good] false "GET"
+  assert first == CUT && asked == "1 GET /, 2 GET /b"
+
+  // Something of the answer has come, so the server has seen the request.
+  for start in ["H", "HTTP/1.1 100 Continue\r\n\r\n", "HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nhalf"]
+    let (_, second, asked) = await twice [[(page "good", .Wait), (start.clone, .HangUp)], good] false "GET"
+    assert second == CUT && asked == "1 GET /, 1 GET /b"
+
+/// What nobody has asked for would be taken for the next answer.
+#[test]
+let async more_than_an_answer_closes_the_connection () =
+  let evil = page "evil"
+
+  for is_secure in [false, true]
+    let (first, second, asked) = await twice [[("#{page "good"}#{evil}", .Wait)], good] is_secure "GET"
+    assert first == "good" && second == "good" && asked == "1 GET /, 2 GET /b"
+    let (first, second, asked) = await twice [[(page "good", .Add evil.clone)], good] is_secure "GET"
+    assert first == "good" && second == "good" && asked == "1 GET /, 2 GET /b"
+    let (first, second, asked) = await twice [[(page "good", .Junk evil.clone)], good] is_secure "POST"
+    assert first == "good" && second == "good" && asked == "1 GET /, 2 POST /b"
+
+#[test]
+let async some_answers_are_the_last_one () =
+  let sizes = "Content-Length: 4\r\nContent-Length: 4"
+  let lasts = ["1.1 200 OK\r\nConnection: close\r\nContent-Length: 4", "1.1 200 OK\r\nconnection: x, Close\r\nContent-Length: 4",
+               "1.0 200 OK\r\nContent-Length: 4", "1.1 200 OK\r\n#{sizes}"]
+
+  for last in lasts
+    let (first, second, asked) = await twice [[("HTTP/#{last}\r\n\r\ngood", .Wait)]] false "GET"
+    assert first == "good" && second == "good" && asked == "1 GET /, 2 GET /b"
+
+  // Where this one ends is not sure: a proxy in between may see another end.
+  let unsure = "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nTransfer-Encoding: chunked\r\n\r\n4\r\ngood\r\n0\r\n\r\n"
+  let (_, second, asked) = await twice [[(unsure.clone, .Wait)]] false "GET"
+  assert second == "good" && asked == "1 GET /, 2 GET /b"
+  let endless = "HTTP/1.1 200 OK\r\n\r\ngood"
+  let (_, second, asked) = await twice [[(endless.clone, .HangUp)]] false "GET"
+  assert second == "good" && asked == "1 GET /, 2 GET /b"
+
+/// The rest of the first answer would come before the second one.
+#[test]
+let async an_answer_that_was_not_read_to_its_end_closes_the_connection () =
+  let half = "HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nhalf"
+  let bad = bad [[(half.clone, .Add " more")], [(page "too long", .Wait)], good] false
+
+  let async ask (url: &String) =
+    let client = Client.new
+    let stopped = await within (millis 10) (client.send "GET" url)
+    let long = await client.send "GET" url ~limit:3
+    (shown stopped, shown long, shown (await client.send "GET" url))
+
+  let (stopped, long, last) = await visit bad ask
+  assert stopped == "error: timed out" && last == "good"
+  assert long.starts_with "error: the answer has more than 3 bytes"
+  assert bad.asked == "1 GET /, 2 GET /, 3 GET /"
+
+/// A request that is stopped isn't sent again.
+#[test]
+let async a_deadline_is_for_the_whole_request () =
+  let bad = bad [[(page "good", .Wait), ("", .Wait)]] false
+
+  let async ask (url: &String) =
+    let client = Client.new
+    _ = await client.send "GET" url
+    shown (await within (millis 20) (client.send "GET" url))
+
+  assert await visit bad ask == "error: timed out"
+  assert bad.asked == "1 GET /, 1 GET /"
+
+/// Asks three times at once, and gives the numbers of the connections that were used.
+let async three (client: &Client) (bad: &Bad) (url: &String) =
+  let all = await join_all [client.read url, client.read url, client.read url]
+  assert all.all fun text -> text == Ok "good"
+  let mut numbers = bad.asked.split ", " |> .map fun one -> (one.split " ")[0].clone
+  numbers.sort
+  numbers.join " "
+
+#[test]
+let async many_can_use_one_client_and_it_keeps_only_some () =
+  let bad = bad [good] false
+
+  let async ask (url: &String) =
+    let all = Client.new
+    assert await three all bad url == "1 2 3" && await three all bad url == "1 2 3"
+    let few = Client.with_limits ~per_server:2
+    assert await three few bad url == "4 5 6" && (await three few bad url).ends_with " 7"
+    let fewer = Client.with_limits ~in_all:1
+    assert await three fewer bad url == "10 8 9" && (await three fewer bad url).ends_with " 12"
+    let none = Client.with_limits ~per_server:0
+    assert await three none bad url == "13 14 15" && await three none bad url == "16 17 18"
+    _ = await Time.sleep (millis 20)
+    // 3 of the first client, 2 of the second one, 1 of the third one.
+    bad.open.load .Relaxed
+
+  assert await visit bad ask == 6
+
+#[test]
+let async a_free_connection_gets_old () =
+  let bad = bad [good] false
+
+  let async ask (url: &String) =
+    let client = Client.with_limits ~idle:(millis 30)
+    _ = await client.read url
+    _ = await client.read url
+    _ = await Time.sleep (millis 50)
+    _ = await client.read url
+
+  await visit bad ask
+  assert bad.asked == "1 GET /, 1 GET /, 2 GET /"
+
+#[test]
+let async each_server_has_its_own_connections () =
+  let (one, other) = (bad [good] false, bad [[(page "other", .Wait)]] false)
+
+  let async ask (first: &String) =
+    let client = Client.new
+
+    let async also (second: &String) =
+      for _ in 0..2
+        assert await client.read first == Ok "good" && await client.read second == Ok "other"
+
+    await visit other also
+
+  await visit one ask
+  assert one.asked == "1 GET /, 1 GET /" && other.asked == "1 GET /, 1 GET /"
+
+/// The connections close with the client.
+#[test]
+let async nothing_stays_open_without_the_client () =
+  let bad = bad [good] false
+
+  let async ask (url: &String) =
+    let async some () =
+      let client = Client.new
+      _ = await client.read url
+      assert bad.open.load .Relaxed == 1
+
+    await some
+    _ = await Time.sleep (millis 20)
+
+  await visit bad ask
+  assert bad.open.load .Relaxed == 0
+
+#[test]
+let async a_get_that_goes_elsewhere_stays_on_its_connection () =
+  let moved = "HTTP/1.1 302 Found\r\nLocation: /b\r\nContent-Length: 4\r\n\r\ngone"
+  let bad = bad [[(moved.clone, .Wait), (page "good", .Wait)]] false
+
+  let async ask (url: &String) =
+    let client = Client.new
+    await client.read url
+
+  assert await visit bad ask == Ok "good"
+  assert bad.asked == "1 GET /, 1 GET /b"

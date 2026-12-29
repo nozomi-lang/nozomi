@@ -9,6 +9,7 @@ use Crate.Wire.{
   headers,
   length,
   part,
+  says_close,
   text_line,
 }
 
@@ -23,8 +24,8 @@ let of_fault (fault: Fault) (limit: usize) =
     | .LongBody -> Error.Other "the answer has more than #{limit} bytes: `~limit` can allow more"
     | .Nonsense what -> Error.Other "the server #{what}"
 
-/// The status of the answer, and its headers.
-let async head (line: &mut Line) : Result<(u16, Vector<(String, String)>), Fault> =
+/// The status of the answer and its headers, and whether the server knows HTTP/1.1.
+let async head (line: &mut Line) : Result<(u16, Vector<(String, String)>, bool), Fault> =
   let mut left = LONGEST_HEAD
 
   while true
@@ -37,11 +38,16 @@ let async head (line: &mut Line) : Result<(u16, Vector<(String, String)>), Fault
     let headers = try await headers &mut line &mut left usize.MAX
     fail Fault.Nonsense "sent the status #{status}, which nobody asked for" if status < 100 || status == 101
     // One of the others only says that the answer comes later.
-    return Ok (status, headers) if status >= 200
+    return Ok (status, headers, words[0] == "HTTP/1.1") if status >= 200
 
-let async body (line: &mut Line) (status: u16) (headers: &Vector<(String, String)>) (limit: usize) : Result<Vector<u8>, Fault> =
-  return Ok [] if status == 204 || status == 304
+/// Is it clear where this answer ended, and does the connection stay open after it?
+let stays_open (headers: &Vector<(String, String)>) (is_new: bool) (has_body: bool) =
+  let ends = (all_of headers "content-length").len + (all_of headers "transfer-encoding").len
+  is_new && !(says_close headers) && (!has_body || ends == 1)
 
+let has_body (method: &String) (status: u16) = method != "HEAD" && status != 204 && status != 304
+
+let async body (line: &mut Line) (headers: &Vector<(String, String)>) (limit: usize) : Result<Vector<u8>, Fault> =
   if let Some way = header_of headers "transfer-encoding" then
     fail Fault.Nonsense "packed its answer as `#{way}`, and only `chunked` is known" if way.lower != "chunked"
     return await chunks &mut line limit

@@ -830,6 +830,11 @@ Some "hello"
 `read` gives what has arrived, which may be a part of a message, and nothing (an
 empty Vector) when the other side has finished. `nozomi guide Net` shows the rest.
 
+For HTTP there is a [package](packages.md#packages-of-nozomi). `try await Http.read url`
+gives the text of a page. For many requests to one server, `let client = Http.Client.new`
+and `try await client.read url` use the same connection again, which is a lot faster. It
+closes with the client, at the end of the scope.
+
 A `Net.UdpSocket` sends datagrams without a connection. Each one arrives as a whole,
 or gets lost, so a program that waits for one should use `within`:
 

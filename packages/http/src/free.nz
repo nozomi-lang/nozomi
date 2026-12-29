@@ -1,0 +1,42 @@
+use Crate.Address.Address
+use Crate.Line.Line
+
+/// A connection that waits for the next request.
+struct Free
+  server: Address
+  line: Line
+  since: Time.Instant
+
+/// What a client keeps open. The connection that was used last is at the end.
+struct Pool
+  free: Mutex<Vector<Free>>
+  per_server: usize
+  in_all: usize
+  idle: Duration
+
+impl Pool
+  let new per_server in_all idle = Self { free: Mutex.new [], per_server, in_all, idle }
+
+  /// A connection to this server on which nothing has happened since its last answer.
+  let async take &self (server: &Address) : Line? =
+    while true
+      let mut line = try self.last_of server
+      if await line.is_quiet then return Some line
+
+  let last_of &self (server: &Address) : Line? =
+    let mut free = self.free.lock
+    let mut all = free.value
+    all.retain fun one -> one.since.elapsed < self.idle
+    let at = try (all.enumerate |> .filter (fun (_, one) -> one.server.is_same_server server) |> .last |> .map fun (i, _) -> i)
+    Some (all.remove at).line
+
+  let give_back &self (server: &Address) (line: Line) =
+    let mut free = self.free.lock
+    let mut all = free.value
+    all.push (Free { server: server.clone, line, since: Time.now })
+    let is_there = fun (one: &Free) -> one.server.is_same_server server
+
+    // The first one is free for the longest time.
+    if (all.filter is_there).len > self.per_server then
+      if let Some first = all.position is_there then _ = all.remove first
+    if all.len > self.in_all then _ = all.remove 0

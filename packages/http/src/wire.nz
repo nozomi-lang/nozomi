@@ -38,6 +38,10 @@ let header_of (headers: &Vector<(String, String)>) (name: &String) : String? =
 let all_of (headers: &Vector<(String, String)>) (name: &String) : Vector<&String> =
   headers.filter (fun (key, _) -> key == name) |> .map fun (_, value) -> value
 
+/// Does the other side hang up after this message?
+let says_close (headers: &Vector<(String, String)>) =
+  all_of headers "connection" |> .any fun value -> value.split "," |> .any fun word -> word.trim.lower == "close"
+
 /// The next line, without its end. `left` is how many bytes may still come for lines.
 let async text_line (line: &mut Line) (left: &mut usize) : Result<String, Fault> =
   let mut seen: usize = 0

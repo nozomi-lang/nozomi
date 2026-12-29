@@ -1,14 +1,18 @@
 mod Address
 mod Answer
+mod Free
 mod Line
 mod Server
 mod Wire
 
 use Crate.Address.Address
+use Crate.Free.Pool
 
 const MOST_REDIRECTS = 10
 /// What only the server that it is meant for may see.
 const SECRET = ["authorization", "cookie", "proxy-authorization"]
+/// They can be sent twice without another effect than once.
+const REPEATABLE = ["GET", "HEAD", "PUT", "DELETE"]
 /// What `send` writes itself. Two of them could make one request look like two.
 const OWN = ["host", "connection", "content-length", "transfer-encoding"]
 
@@ -48,8 +52,9 @@ let check_headers (headers: &Vector<(String, String)>) : Result<(), Error> =
     fail Error.Other "the header `#{name}` is written by `send` itself" if OWN.contains name.lower
 
 /// Everything before the body.
-let head_of (address: &Address) (method: &String) (headers: &Vector<(String, String)>) (size: usize) =
-  let mut text = "#{method} #{address.path} HTTP/1.1\r\nhost: #{address.name}\r\nconnection: close\r\n"
+let head_of (address: &Address) (method: &String) (headers: &Vector<(String, String)>) (size: usize) (stays: bool) =
+  let mut text = "#{method} #{address.path} HTTP/1.1\r\nhost: #{address.name}\r\n"
+  if !stays then text.push_str "connection: close\r\n"
   if size > 0 || ["POST", "PUT", "PATCH"].contains method then text.push_str "content-length: #{size}\r\n"
   // Some servers refuse a request without it.
   if (Wire.header_of headers "user-agent").is_none then text.push_str "user-agent: nozomi\r\n"
@@ -60,27 +65,58 @@ let head_of (address: &Address) (method: &String) (headers: &Vector<(String, Str
   text.push_str "\r\n"
   text
 
-let async ask address method headers (body: &Vector<u8>) (limit: usize) : Result<Response, Error> =
-  let mut line = try await Line.connect address
-  let head = head_of address method headers body.len
+/// What is asked of a server, and at most how many bytes of an answer are taken.
+struct Question
+  method: &String
+  headers: Vector<(String, String)>
+  body: &Vector<u8>
+  limit: usize
+
+/// The answer, and whether another request can follow it on this connection.
+let async ask_on (line: &mut Line.Line) (address: &Address) (question: &Question) (stays: bool) : Result<(Response, bool), Error> =
+  line.has_come = false
+  let head = head_of address question.method question.headers question.body.len stays
   try await line.write head.bytes
-  try await line.write body
-  await answer &mut line method limit |> .map_err fun fault -> Answer.of_fault fault limit
+  try await line.write question.body
+  await answer &mut line question.method question.limit |> .map_err fun fault -> Answer.of_fault fault question.limit
 
-let async answer (line: &mut Line.Line) (method: &String) (limit: usize) : Result<Response, Wire.Fault> =
-  let (status, headers) = try await Answer.head &mut line
-  let body = if method == "HEAD" then [] else try await Answer.body &mut line status headers limit
-  Ok Response { status, headers, body }
+let async answer (line: &mut Line.Line) (method: &String) (limit: usize) : Result<(Response, bool), Wire.Fault> =
+  let (status, headers, is_new) = try await Answer.head &mut line
+  let has_body = Answer.has_body method status
+  let body = if has_body then try await Answer.body &mut line headers limit else []
+  let stays_open = line.count == 0 && Answer.stays_open headers is_new has_body
+  Ok (Response { status, headers, body }, stays_open)
 
-let async send method url ~headers ~body ~limit =
+/// Did the server perhaps hang up before it saw the request, and does a second one do no harm?
+let can_repeat (line: &Line.Line) (method: &String) (got: &Result<(Response, bool), Error>) =
+  match got with
+    | Ok _ | Err (.Stopped _) -> false
+    | Err _ -> !line.has_come && REPEATABLE.contains method
+
+let async ask (pool: &Pool?) (address: &Address) (question: &Question) : Result<Response, Error> =
+  let free = if let Some pool = pool then await pool.take address else None
+  let was_free = free.is_some
+  let mut line = if let Some line = move free then line else try await Line.connect address
+  let mut got = await ask_on &mut line address question pool.is_some
+
+  if was_free && can_repeat line question.method got then
+    line = try await Line.connect address
+    got = await ask_on &mut line address question true
+
+  let (answer, stays_open) = try got
+  if let Some pool = pool then if stays_open then pool.give_back address line
+  Ok answer
+
+/// With a pool, it uses and keeps its connections.
+let async send_with (pool: &Pool?) (method: &String) (url: &String) (headers: &Vector<(String, String)>) (body: &Vector<u8>) (limit: usize) : Result<Response, Error> =
   fail Error.Other "`#{method:?}` can't be a method" if !(Wire.is_word method)
   try check_headers headers
   let mut address = try Address.parse url
-  let mut headers = headers.clone
+  let mut question = Question { method, headers: headers.clone, body, limit }
   let mut redirects = 0u32
 
   while true
-    let answer = try await ask address method headers body limit
+    let answer = try await ask pool address question
     let has_moved = [301u16, 302, 303, 307, 308].contains answer.status && ["GET", "HEAD"].contains method
     let Some place = answer.header "location" else return Ok answer
     return Ok answer if !has_moved
@@ -88,13 +124,24 @@ let async send method url ~headers ~body ~limit =
     fail Error.Other "`#{url}` has moved more than #{MOST_REDIRECTS} times" if redirects > MOST_REDIRECTS
     let next = try address.join place
     fail Error.Other "`#{url}` leads from `https` to `http`, where others can read along" if address.is_secure && !next.is_secure
-    if !(next.is_same_server address) then headers.retain fun (name, _) -> !(SECRET.contains name.lower)
+    if !(next.is_same_server address) then question.headers.retain fun (name, _) -> !(SECRET.contains name.lower)
     address = next
 
-let async read url ~headers ~limit =
-  let answer = try await send "GET" url ~headers ~limit
+let text_of (answer: Response) : Result<String, Error> =
   fail Error.Status answer.status if !answer.is_ok
   answer.text
+
+let async send method url ~headers ~body ~limit = await send_with None method url headers body limit
+let async read url ~headers ~limit = text_of (try await send "GET" url ~headers ~limit)
+
+struct Client
+  pool: Pool
+
+impl Client
+  let new () = Self.with_limits ~per_server:8
+  let with_limits ~per_server ~in_all ~idle = Self { pool: Pool.new per_server in_all idle }
+  let async send &self method url ~headers ~body ~limit = await send_with (Some self.pool) method url headers body limit
+  let async read &self url ~headers ~limit = text_of (try await self.send "GET" url ~headers ~limit)
 
 /// It ends only when it is stopped.
 let async forever () =

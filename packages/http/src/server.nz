@@ -10,6 +10,7 @@ use Crate.Wire.{
   length,
   number,
   part,
+  says_close,
   text_line,
 }
 
@@ -165,7 +166,7 @@ let async read (line: &mut Line) (limit: usize) : Result<(Request, bool), End> =
   let hosts = all_of headers "host" |> .len
   fail End.Refused 400 if hosts > 1 || is_new && hosts == 0
   let body = try await body &mut line is_new headers limit
-  let is_last = all_of headers "connection" |> .any fun value -> value.split "," |> .any fun word -> word.trim.lower == "close"
+  let is_last = says_close headers
   Ok (Request { method: method.clone, path, query, headers, body }, is_new && !is_last)
 
 /// The path and the query of what is asked for.

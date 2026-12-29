@@ -1,0 +1,5 @@
+[package]
+name = "asker"
+
+[dependencies]
+http = { path = "../../.." }

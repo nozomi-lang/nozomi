@@ -18,6 +18,8 @@ struct Line
   /// What came, and how much of it has been taken.
   bytes: Vector<u8>
   start: usize
+  /// Has anything come since the last request?
+  has_come: bool
   /// A line has to end with `\r\n`. A proxy in front of a server could see another line, and
   /// so another request, if a `\n` was enough.
   is_strict: bool
@@ -57,7 +59,7 @@ let async connect (address: &Address) : Result<Line, Error> =
   let tls = if address.is_secure then Some (try secure address.host) else None
   let host = if address.host.contains ":" then "[#{address.host}]" else address.host.clone
   let socket = try (await Net.connect "#{host}:#{address.port}" |> .map_err of_net)
-  let mut line = Line { socket, tls, bytes: [], start: 0, is_strict: false, patience: None, since: None }
+  let mut line = Line { socket, tls, bytes: [], start: 0, has_come: false, is_strict: false, patience: None, since: None }
 
   while line.is_starting
     fail Error.Other "the server ended the connection before it was secure" if !(try await line.more)
@@ -66,7 +68,7 @@ let async connect (address: &Address) : Result<Line, Error> =
 
 /// The other end of a client.
 let of_client (socket: Net.TcpStream) (patience: Duration) =
-  Line { socket, tls: None, bytes: [], start: 0, is_strict: true, patience: Some patience, since: None }
+  Line { socket, tls: None, bytes: [], start: 0, has_come: false, is_strict: true, patience: Some patience, since: None }
 
 impl Line
   let is_starting &self = if let Some tls = &self.tls then tls.is_handshaking else false
@@ -137,7 +139,21 @@ impl Line
     // The server gets to know why it isn't trusted.
     if is_good.is_err then _ = await self.flush
     try is_good
+    // It can also be something that only TLS needed.
+    if self.count > 0 then self.has_come = true
     Ok true
+
+  /// Is it still open, and did nothing come that nobody asked for? That would be taken for the
+  /// next answer.
+  let async is_quiet &mut self : bool =
+    while self.count == 0 && !(self.tls.is_some && self.is_over)
+      let mut buffer: Vector<u8> = []
+
+      match await within (millis 0) (self.socket.read &mut buffer) with
+        | Ok arrived -> return false if arrived.is_empty || (self.unpack arrived).is_err
+        | Err why -> return why == .Stopped .TimedOut
+
+    false
 
   /// The clock is only asked if a request doesn't come at once.
   let time_left &mut self : Result<Duration?, Error> =

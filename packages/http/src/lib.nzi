@@ -35,6 +35,31 @@ val read : &String -> ~headers:&Vector<(String, String)> = [] -> ~limit:usize = 
 /// `https` to `http`. All other methods give the answer that says so.
 val send : &String -> &String -> ~headers:&Vector<(String, String)> = [] -> ~body:&Vector<u8> = [] -> ~limit:usize = 100_000_000 -> async Result<Response, Error>
 
+/// Asks servers as `send` and `read` do, and keeps connections open for the next request to
+/// the same server: `let client = Client.new`, then `try await client.read url`. That saves the
+/// time to connect, which is most of the time of a small request, above all over HTTPS.
+///
+/// Several tasks can use one client at the same time: each request has a connection of its
+/// own. All of them close when the client goes out of scope. On several cores, make one for each.
+///
+/// Only a connection whose answer was read to its end is used again. The server may close it at
+/// any moment. If that shows before anything of the answer has come, a `GET`, `HEAD`, `PUT` or
+/// `DELETE` is sent once more on a new connection. Any other request gives the error, because
+/// the server may already have done what it says.
+struct Client
+
+impl Client
+  /// Keeps up to 8 free connections for each server and 64 in all, each for up to 15 seconds.
+  val new : () -> Self
+  /// With other limits, such as `Client.with_limits ~idle:(secs 5)`. They are only for free
+  /// connections, not for how many requests can run at once. One that has been free for longer
+  /// than `~idle` isn't used any more, and closes at the next request of the client.
+  val with_limits : ~per_server:usize = 8 -> ~in_all:usize = 64 -> ~idle:Duration = secs 15 -> Self
+  /// As the function `send`.
+  val send : &self -> &String -> &String -> ~headers:&Vector<(String, String)> = [] -> ~body:&Vector<u8> = [] -> ~limit:usize = 100_000_000 -> async Result<Response, Error>
+  /// As the function `read`.
+  val read : &self -> &String -> ~headers:&Vector<(String, String)> = [] -> ~limit:usize = 100_000_000 -> async Result<String, Error>
+
 struct Response deriving Clone, Eq
   status: u16
   /// In the order they came, with their names in small letters.

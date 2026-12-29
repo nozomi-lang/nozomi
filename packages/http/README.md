@@ -30,6 +30,44 @@ let async main () : Result<(), Error> =
 
 [src/lib.nzi](src/lib.nzi) has the rest.
 
+### Many Requests to One Server
+
+`read` and `send` open a connection for each request and close it again. A `Client` keeps its
+connections open for the next request to the same server:
+
+```fsharp
+use Http.{Client, Error}
+
+let async main () : Result<(), Error> =
+  let client = Client.new
+
+  for name in ["tea", "cake"]
+    let price = try await client.read "https://example.org/prices/#{name}"
+    print "#{name}: #{price}"
+
+  Ok ()
+```
+
+- `client.read` and `client.send` take the same as the functions. Several tasks can use one client
+  at the same time, and each core needs one of its own.
+- **The connections close with the client**, at the end of its scope. Until then it keeps up to 8
+  free ones for each server and 64 in all, and uses none that was free for more than 15 seconds.
+  `Client.with_limits ~per_server:2 ~in_all:10 ~idle:(secs 5)` changes that.
+- A server can hang up on a free connection at any moment, also while a request is on its way. A
+  `GET`, `HEAD`, `PUT` or `DELETE` that gets no answer then is sent once more. **A `POST` isn't**,
+  and gives an error: the server may have done what it says.
+
+Microseconds for one small request after the other, on an Apple M4 Max:
+
+| Client | HTTP, a new connection each | HTTP, one that is kept | HTTPS, a new connection each | HTTPS, one that is kept |
+| --- | ---: | ---: | ---: | ---: |
+| Nozomi | **61.5** | **17.5** | 1,019 | **19.1** |
+| Rust, `ureq` 3.6 | 77.1 | 19.1 | **769** | 21.4 |
+
+Client and server are on one computer here. Over a real network a new connection costs far more,
+because each message takes long. **With a new HTTPS connection each, `ureq` is faster:** Nozomi takes
+a third longer. [race/clients.py](race/clients.py) repeats it in about half a minute. It needs `cargo`.
+
 ## Which Servers Are Trusted
 
 [rustls](https://github.com/rustls/rustls) does the TLS, and the HTTP is written in Nozomi. The
@@ -138,9 +176,8 @@ the memory.
 
 ## What Is Missing
 
-Every request of `send` has a connection of its own. Whole requests and answers are in memory.
-There are no compressed answers, no proxies, no cookies that are kept, and no HTTP/2. The server
-has no TLS, no files and no WebSockets.
+Whole requests and answers are in memory. There are no compressed answers, no proxies, no cookies
+that are kept, and no HTTP/2. The server has no TLS, no files and no WebSockets.
 
 ## Tests
 

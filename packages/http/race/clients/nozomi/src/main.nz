@@ -1,0 +1,13 @@
+use Http.{Client, Error, read}
+
+/// Asks so many times, one after the other, and prints the microseconds for each.
+let async main (url: String) (count: u32) ~(keep: bool = false) : Result<(), Error> =
+  let client = Client.new
+  let start = Time.now
+
+  for _ in 0..count
+    let text = try await if keep then client.read url else read url
+    assert text == "hello"
+
+  print "#{start.elapsed.as_secs * 1e6 / f64.from count:.2}"
+  Ok ()
