@@ -1,7 +1,8 @@
+use Rust.engine.Game
 use Rust.shapes.apply
-use Rust.std.thread.spawn
 
-/// Rust calls these from several threads, or while they run already.
+/// Rust calls these from several threads, or while they run already. `keeps_borrows.nz` has
+/// one that Rust keeps.
 let shared () =
   let mut sum: i32 = 0
   let small: Vector<i32> = [1, 2]
@@ -10,13 +11,22 @@ let shared () =
     n + 1
   print "#{all:?} #{sum}"
 
-let in_a_thread () =
-  let mut done = false
-  let thread = spawn fun () ->
-    done = true
-  thread.join |> .unwrap
-  print done
+/// It can be called again, or while it runs already.
+let more_than_once (game: &mut Game) =
+  let name = "bob"
+  let mut found: Vector<String> = []
+  game.on_frame move fun frame ->
+    found = [name]
+    found.len == 1
+
+let changed (game: &mut Game) =
+  let mut seen: Vector<String> = []
+  game.on_text move fun text ->
+    seen.push text.clone
+    "#{seen.len}"
 
 let main () =
+  let mut game = Game.new
+  more_than_once (&mut game)
+  changed (&mut game)
   shared
-  in_a_thread

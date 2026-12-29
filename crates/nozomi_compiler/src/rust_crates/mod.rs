@@ -331,8 +331,7 @@ pub enum RustTy {
     Range(Box<RustTy>),
     /// A parameter that takes a range with or without its end.
     AnyRange(Box<RustTy>),
-    /// `true`: it may change what is around it, as an `FnMut` that isn't kept can.
-    Fn(Vec<RustTy>, Box<RustTy>, bool),
+    Fn(Vec<RustTy>, Box<RustTy>, Called),
     /// An error that is only a message in Nozomi: `Box<dyn Error>`.
     Error,
     /// A type of a crate, `Rust.regex.Match`, or one of the program.
@@ -349,6 +348,17 @@ pub enum RustTy {
     /// A type of the program with a Rust derive. Rust gets a twin of it, with a
     /// `String` and a `Vec` where the type itself has Nozomi's own.
     Twin(Ty),
+}
+
+/// What Rust does with a function that it gets.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Called {
+    /// It may change something, as an `FnMut` and an `FnOnce` can.
+    pub changes: bool,
+    /// `FnOnce`
+    pub once: bool,
+    /// `'static`: Rust can call it whenever it wants.
+    pub is_kept: bool,
 }
 
 /// The kinds of text Rust has. Nozomi has one: `String`.
@@ -657,9 +667,9 @@ impl RustTy {
             Tuple(ts) => Tuple(ts.iter().map(f).collect()),
             Named(n, ts) => Named(n.clone(), ts.iter().map(f).collect()),
             Assoc(n, ts) => Assoc(n.clone(), ts.iter().map(f).collect()),
-            Fn(ps, r, changes) => {
+            Fn(ps, r, called) => {
                 let r = one(r);
-                Fn(ps.iter().map(f).collect(), r, *changes)
+                Fn(ps.iter().map(f).collect(), r, *called)
             }
         }
     }
@@ -734,6 +744,14 @@ impl RustTy {
         };
 
         same && xs.len() == ys.len() && xs.into_iter().zip(ys).all(|(x, y)| x.fits(y, known))
+    }
+    /// Is it a function that Rust can call after the call it is given to?
+    pub fn is_kept_function(&self) -> bool {
+        match self {
+            RustTy::Fn(_, _, called) => called.is_kept,
+            RustTy::Box(t) | RustTy::Option(t) => t.is_kept_function(),
+            _ => false,
+        }
     }
     /// Is it a `dyn Shape` that isn't in a box?
     pub fn is_unboxed(&self) -> bool {

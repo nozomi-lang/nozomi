@@ -143,6 +143,45 @@ needs a constant or `Default`; and one with a method that is generic, or takes o
 function or an `impl Trait`. A method can't return a `&u32` or another borrow of a type that
 is `Copy`, and one of a type with a Rust derive can't return a borrow at all.
 
+## Functions That Rust Keeps
+
+Some Rust functions keep the function they get, and call it later. Give them a `move fun`,
+which takes what it uses along. It can change what it has, and the next call sees that:
+
+```rust
+impl Game {
+    pub fn on_frame(&mut self, f: impl FnMut(u64) -> bool + 'static) { … }
+}
+```
+
+```fsharp
+use Rust.my_engine.Game
+
+struct Clock
+  frames: u32
+
+let main () =
+  let mut game = Game.new
+  let mut clock = Clock { frames: 0 }
+
+  game.on_frame move fun frame ->
+    clock.frames += 1
+    clock.frames < 100
+
+  game.run
+```
+
+`nozomi check` finds what can't work:
+
+- It can't borrow, so a text or a list that is a borrow needs a `.clone` before it. It can't
+  use a function value either. A function of a module is fine.
+- It can't change a number of its own: a `move fun` has only a copy of that, so keep the number
+  in a struct, as here.
+- For an `Fn`, it can't change anything. For an `FnMut`, it can't give away what it has,
+  since it can be called again.
+- If Rust can call it on another thread, what it has must be allowed there: an `Arc` and not
+  an `Rc`.
+
 ## Examples
 
 These programs run in the crate tests. The versions are the ones tried. [Rust Crates We

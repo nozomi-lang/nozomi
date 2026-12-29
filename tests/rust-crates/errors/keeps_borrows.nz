@@ -1,0 +1,47 @@
+use Rust.engine.Game
+use Rust.std.rc.Rc
+use Rust.std.thread.spawn
+
+/// Functions that Rust keeps can only have what is theirs.
+struct Page
+  title: String
+
+let by_borrow (game: &mut Game) =
+  let mut words: Vector<String> = []
+  game.on_frame fun frame ->
+    words.push "#{frame}"
+    true
+  print "#{words:?}"
+
+let of_a_parameter (game: &mut Game) (page: &Page) (name: &String) =
+  game.on_text move fun text -> "#{text} #{page.title}"
+  game.on_text move fun text -> "#{text} #{name}"
+
+let in_a_list (game: &mut Game) (names: Vector<&String>) =
+  game.on_text move fun text -> "#{text} #{names.len}"
+
+let with_function (game: &mut Game) (is_early: u64 -> bool) =
+  game.on_frame is_early
+  game.on_frame move fun frame -> is_early (frame + 1)
+
+let on_threads (game: &mut Game) =
+  let shared: Rc<u32> = Rc.new 1
+  let other = shared.clone
+  game.on_text move fun text -> "#{text} #{shared}"
+  game.at_end move fun _ -> ["#{other}"]
+
+let in_a_thread () =
+  let mut done = false
+  let thread = spawn fun () ->
+    done = true
+  thread.join |> .unwrap
+  print done
+
+let main () =
+  let mut game = Game.new
+  by_borrow (&mut game)
+  of_a_parameter (&mut game) (Page { title: "a" }) "b"
+  in_a_list (&mut game) []
+  with_function (&mut game) (_ < 3)
+  on_threads (&mut game)
+  in_a_thread

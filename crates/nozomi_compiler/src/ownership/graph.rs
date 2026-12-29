@@ -380,6 +380,8 @@ struct Builder<'a> {
     is_for_std: bool,
     /// Can it only be called once?
     is_for_one_call: bool,
+    /// Rust keeps the next closure.
+    is_kept_by_rust: bool,
     /// Indices that were worked out before the place they are in.
     made: HashSet<*const Expr>,
     /// Does it matter where borrows come from that the caller has?
@@ -418,6 +420,7 @@ fn build_as<'a>(p: &'a Program, f: &'a Function, is_open: bool) -> Graph {
         given: None,
         is_for_std: false,
         is_for_one_call: false,
+        is_kept_by_rust: false,
         made: HashSet::new(),
         is_open,
         origins: Vec::new(),
@@ -1837,6 +1840,7 @@ impl Builder<'_> {
         let given = self.given.take().map(|g| g.with);
         let is_for_std = std::mem::take(&mut self.is_for_std);
         let is_for_one_call = std::mem::take(&mut self.is_for_one_call);
+        let is_kept_by_rust = std::mem::take(&mut self.is_kept_by_rust);
         let first = self.locals.len();
         let at = self.at;
         let nodes = std::mem::take(&mut self.nodes);
@@ -1879,6 +1883,10 @@ impl Builder<'_> {
                 true => c.is_own && !matches!(ty, Some(Ty::RefMut(_))),
                 false => c.is_own || c.how == How::Change,
             };
+        }
+
+        if is_kept_by_rust {
+            captures.iter().for_each(|c| self.kept_by_rust(c, moves));
         }
 
         for c in captures.iter().filter(|c| !c.is_own) {
@@ -2360,9 +2368,49 @@ impl Builder<'_> {
         });
     }
 
+    /// Rust can call the closure that uses this whenever it wants.
+    fn kept_by_rust(&mut self, c: &Capture, moves: bool) {
+        let name = self.locals[c.place.local].name.as_deref().unwrap_or("this").to_string();
+        let ty = self.type_of(&c.place).unwrap_or_else(|| self.type_within(&c.place));
+        let is_function = matches!(ty.strip(), Ty::Fn(..) | Ty::Stored(_));
+
+        if !c.is_own || is_function || self.holds(&ty) {
+            let what = if is_function { "use the function" } else { "borrow" };
+            let help = match () {
+                _ if is_function => "call a function of the module instead, or write here what it does",
+                _ if !moves => "write `move fun`, which takes what it uses, or copies it",
+                _ => "give it a value of its own, such as a copy made with `.clone` before it",
+            };
+            let message = format!("Rust keeps this function for as long as it wants, so it can't {what} `{name}`");
+            let e = CheckError::new("borrow-outlives-value", &c.span, message);
+            self.errors.push(CheckError { help: Some(help.into()), ..e });
+        }
+    }
+
+    /// The same for a function that isn't written in the call.
+    fn kept_unseen(&mut self, x: &Expr) {
+        let message = "Rust keeps this function for as long as it wants, so it has to be written here";
+        self.errors.push(CheckError {
+            help: Some("write a `move fun` in the call, so that it is known what is in it".into()),
+            ..CheckError::new("borrow-outlives-value", &x.span, message)
+        });
+    }
+
     /// The argument `i` of a Rust function, which another thread may get.
     fn value_for_rust(&mut self, f: &RustFn, i: usize, x: &Expr) -> Option<usize> {
+        let errors = self.errors.len();
+        self.is_kept_by_rust = f.params[i].is_kept_function();
+
+        if self.is_kept_by_rust && !is_closure(x) {
+            self.kept_unseen(x);
+        }
+
         let value = self.value(x);
+        self.is_kept_by_rust = false;
+
+        if self.errors.len() > errors {
+            return value;
+        }
 
         for need in f.to_threads.iter().filter(|t| t.0 == i).map(|t| if t.1 { Need::Sync } else { Need::Send }) {
             if !matches!(x.kind, Kind::Closure { .. }) {

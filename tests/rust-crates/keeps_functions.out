@@ -1,0 +1,14 @@
+frame 1, clock 11
+ann [10]
+frame 2, clock 12
+ann [10, 20]
+frame 3, clock 13
+ann [10, 20, 30]
+still there 2
+seen 3
+frame 4, clock 14
+ann [10, 20, 30, 40]
+frame 5, clock 15
+still there 1
+["hi bob 1 false", "hi claire 2 true", "HI"]
+["bye", "x is 6", "Point { x: 6, y: 2 }"]

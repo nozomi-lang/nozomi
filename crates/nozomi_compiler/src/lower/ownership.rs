@@ -252,7 +252,9 @@ impl<'a> Lowerer<'a> {
                 &place.span,
                 format!("this `move fun` has its own copy of {name}, so a change wouldn't be seen outside"),
             );
-            e.help = Some("return the new value, or share it in an `Atomic`".into());
+            e.help = Some(
+                "return the new value, share it in an `Atomic`, or keep it in a struct, which `move fun` takes".into(),
+            );
             return;
         }
 

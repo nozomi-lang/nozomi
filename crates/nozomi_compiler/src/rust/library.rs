@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::ast::Receiver;
-use crate::rust_crates::Derives;
+use crate::rust_crates::{Called, Derives};
 
 /// What the `.nzi` lists, in its order. `docs` are whole lines: `/// Adds tax.`
 pub enum Export {
@@ -928,7 +928,8 @@ impl Printer<'_> {
                 let params: Vec<RustTy> = params.iter().map(|t| self.crates.inside(t)).collect();
                 let ret = self.crates.inside(ret);
                 let changes = matches!(t, Ty::RefMut(_));
-                let made = self.take(&name, &RustTy::Fn(params.clone(), ret.clone().boxed(), changes));
+                let called = Called { changes, ..Called::default() };
+                let made = self.take(&name, &RustTy::Fn(params.clone(), ret.clone().boxed(), called));
                 let (how, end) = if changes { ("FnMut", "") } else { ("Fn", " + Sync") };
                 // Nozomi may have it as a function that changes something, also if Rust's doesn't.
                 (Passed::Function { name: how, params, ret, end }, Some(made), format!("&mut {name}"))

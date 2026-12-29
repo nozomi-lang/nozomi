@@ -159,6 +159,65 @@ impl Mark {
     }
 }
 
+/// It calls what it was given later.
+#[derive(Default)]
+pub struct Game {
+    frame: u64,
+    on_frame: Vec<Box<dyn FnMut(u64) -> bool>>,
+    on_text: Vec<Box<dyn Fn(&str) -> String + Send + Sync>>,
+    at_end: Option<Box<dyn FnOnce(&mut Point) -> Vec<String> + Send>>,
+}
+
+impl Game {
+    pub fn new() -> Game {
+        Game::default()
+    }
+
+    /// Until it gives `false`.
+    pub fn on_frame(&mut self, f: impl FnMut(u64) -> bool + 'static) {
+        self.on_frame.push(Box::new(f));
+    }
+
+    pub fn on_text<F>(&mut self, f: F)
+    where
+        F: Fn(&str) -> String + Send + Sync + 'static,
+    {
+        self.on_text.push(Box::new(f));
+    }
+
+    pub fn at_end(&mut self, f: Box<dyn FnOnce(&mut Point) -> Vec<String> + Send>) {
+        self.at_end = Some(f);
+    }
+
+    pub fn run(&mut self, frames: u64) -> usize {
+        for _ in 0..frames {
+            self.frame += 1;
+            let frame = self.frame;
+            self.on_frame.retain_mut(|f| f(frame));
+        }
+
+        self.on_frame.len()
+    }
+
+    /// Each one on a thread of its own.
+    pub fn say(&self, text: &str) -> Vec<String> {
+        std::thread::scope(|s| {
+            let all: Vec<_> = self.on_text.iter().map(|f| s.spawn(move || f(text))).collect();
+            all.into_iter().map(|t| t.join().unwrap()).collect()
+        })
+    }
+
+    pub fn end(self) -> Vec<String> {
+        let mut at = Point { x: 1, y: 2 };
+        let end = self.at_end.map(|f| std::thread::spawn(move || (f(&mut at), at)).join().unwrap());
+        end.map(|(mut all, at)| {
+            all.push(format!("{at:?}"));
+            all
+        })
+        .unwrap_or_default()
+    }
+}
+
 /// What it is given to change, and what it gives a borrow of.
 pub trait Store {
     fn add_to(&mut self, all: &mut Vec<String>, count: &mut u32, at: &mut Point);

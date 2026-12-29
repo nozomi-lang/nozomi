@@ -359,11 +359,15 @@ impl Walk<'_, '_> {
                 Found::default()
             }
             Kind::Rust(f, xs) => {
-                let can_change = |t: &RustTy| t.any(&|t| matches!(t, RustTy::Fn(_, _, true)));
+                let can_change = |t: &RustTy| t.any(&|t| matches!(t, RustTy::Fn(_, _, called) if called.changes));
 
                 for (x, t) in xs.iter_mut().zip(&f.params) {
                     let value = self.value(x).value;
                     self.lend(x, &value, &x.span);
+
+                    if !t.any(&|t| matches!(t, RustTy::Fn(_, _, called) if called.once)) {
+                        self.need_again(x, &value);
+                    }
 
                     if let Some((what, at)) = value.changes.filter(|_| !can_change(t)) {
                         let message =
@@ -450,7 +454,7 @@ impl Walk<'_, '_> {
     /// A function that Rust made has things of its own.
     fn from_rust(&self, e: &Expr) -> Found {
         let Some(t) = e.from_rust().filter(|_| is_fn(&e.ty)) else { return Found::default() };
-        let can_change = t.any(&|t| matches!(t, RustTy::Fn(_, _, true)));
+        let can_change = t.any(&|t| matches!(t, RustTy::Fn(_, _, called) if called.changes));
         let changes = can_change.then(|| ("what it keeps".to_string(), e.span.clone()));
         Found { value: FnValue { changes, owns: true, ..FnValue::default() }, captures: true, captures_function: false }
     }

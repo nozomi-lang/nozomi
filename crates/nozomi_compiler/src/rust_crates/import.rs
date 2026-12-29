@@ -994,7 +994,7 @@ impl Importer {
                 let inputs = inputs.iter().filter_map(|i| i.items().get(1));
                 let ps = inputs.map(|t| self.ty(t, scope)).collect::<Result<_, _>>()?;
                 let ret = sig.has("output").map_or(Ok(RustTy::Unit), |t| self.ty(t, scope))?;
-                RustTy::Fn(ps, ret.boxed(), false)
+                RustTy::Fn(ps, ret.boxed(), Called::default())
             }
             other => return Err(format!("it uses a type Nozomi doesn't have ({other})")),
         })
@@ -1229,11 +1229,12 @@ impl Importer {
                     RustTy::Error => RustTy::Error,
                     RustTy::Text(_) | RustTy::Slice(_) => return Err("it uses a boxed slice".into()),
                     // `Box<dyn FnMut()>` is `Box<dyn FnMut() + 'static>`.
-                    RustTy::Fn(ps, r, changes) => {
+                    RustTy::Fn(ps, r, called) => {
                         let is_lent = dyn_inside(path)
                             .and_then(|d| d.has("lifetime"))
                             .is_some_and(|l| l.str() != Some("'static"));
-                        RustTy::Box(RustTy::Fn(ps, r, changes && (scope.is_result || is_lent)).boxed())
+                        let is_kept = !scope.is_result && !is_lent;
+                        RustTy::Box(RustTy::Fn(ps, r, Called { is_kept, ..called }).boxed())
                     }
                     t => RustTy::Box(t.boxed()),
                 },
@@ -1588,9 +1589,12 @@ impl Importer {
                         None => RustTy::Unit,
                     };
 
-                    // One that lasts forever can't borrow a variable to change it.
-                    let is_kept = !scope.is_result && is_static(bounds);
-                    return Ok(Some(RustTy::Fn(ps, ret.boxed(), b.trait_ != "Fn" && !is_kept)));
+                    let called = Called {
+                        changes: b.trait_ != "Fn",
+                        once: b.trait_ == "FnOnce",
+                        is_kept: !scope.is_result && is_static(bounds),
+                    };
+                    return Ok(Some(RustTy::Fn(ps, ret.boxed(), called)));
                 }
                 "IntoIterator" | "Iterator" | "DoubleEndedIterator" | "ExactSizeIterator" => {
                     let constraints =
@@ -3695,7 +3699,14 @@ fn to_threads(inputs: &[Json], generics: &[(String, Vec<&Json>)], docs: &Docs) -
         let own = t.get("generic").and_then(Json::str);
         let bounds: Vec<&Json> = match t.get("impl_trait") {
             Some(bounds) => bounds.items().iter().collect(),
-            None => generics.iter().find(|g| Some(g.0.as_str()) == own).map(|g| g.1.clone()).unwrap_or_default(),
+            None if own.is_some() => {
+                generics.iter().find(|g| Some(g.0.as_str()) == own).map(|g| g.1.clone()).unwrap_or_default()
+            }
+            // `Box<dyn FnOnce() + Send>`
+            None => {
+                let object = t.get("resolved_path").and_then(dyn_inside);
+                object.and_then(|d| d.get("traits")).map(|t| t.items().iter().collect()).unwrap_or_default()
+            }
         };
 
         for (tr, shared) in [("Send", false), ("Sync", true)] {

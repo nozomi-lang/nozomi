@@ -1,0 +1,55 @@
+use Rust.engine.{Game, Point}
+use Rust.std.rc.Rc
+use Rust.std.cell.RefCell
+
+/// Functions that Rust keeps, and calls later.
+struct Clock
+  frames: u32
+
+struct Score
+  name: String
+  points: Vector<u64>
+
+let is_early (frame: u64) = frame < 3
+
+let greet (game: &mut Game) (name: String) (times: u32) =
+  let long = name.len > 3
+  game.on_text move fun text -> "#{text} #{name} #{times} #{long}"
+
+let main () =
+  let mut game = Game.new
+  game.on_frame is_early
+
+  // Its own number, which the calls change.
+  let mut clock = Clock { frames: 10 }
+  game.on_frame move fun frame ->
+    clock.frames += 1
+    print "frame #{frame}, clock #{clock.frames}"
+    true
+
+  // Its own list.
+  let mut score = Score { name: "ann", points: Vector.new }
+  let seen = Rc.new (RefCell.new score.points.len)
+  let shared = seen.clone
+  game.on_frame move fun frame ->
+    score.points.push (frame * 10)
+    _ = shared.replace score.points.len
+    print "#{score.name} #{score.points:?}"
+    score.points.len < 4
+
+  print "still there #{game.run 3}"
+  print "seen #{seen.borrow}"
+  print "still there #{game.run 2}"
+
+  greet (&mut game) "bob" 1
+  greet (&mut game) "claire" 2
+  game.on_text .upper
+  print "#{game.say "hi":?}"
+
+  // What it owns goes on to Rust.
+  let mut last = ["bye"]
+  game.at_end move fun at ->
+    at.x += 5
+    last.push "x is #{at.x}"
+    last
+  print "#{game.end:?}"

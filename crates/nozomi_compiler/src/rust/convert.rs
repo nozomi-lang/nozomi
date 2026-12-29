@@ -409,10 +409,20 @@ impl Printer<'_> {
 
         if let RustTy::Fn(ps, ret, _) = t {
             let names: Vec<String> = ps.iter().map(|_| self.fresh("a")).collect();
-            let moves = matches!(x.kind, Kind::Closure { moves: true, .. });
+            // Rust can call it often, and it keeps what it has for all of those calls.
+            let owns = matches!(x.kind, Kind::Closure { moves: true, .. });
             let typed: Vec<String> = names.iter().zip(ps).map(|(n, t)| format!("{n}: {}", self.rust_ty(t))).collect();
-            put!(self, "{}|{}| {{ let r = (", if moves { "move " } else { "" }, typed.join(", "));
-            self.expr(x);
+
+            if owns {
+                put!(self, "{{ let mut f = ");
+                self.expr(x);
+                put!(self, "; move |{}| {{ let r = f", typed.join(", "));
+            } else {
+                put!(self, "|{}| {{ let r = (", typed.join(", "));
+                self.expr(x);
+                put!(self, ")");
+            }
+
             let mut args: Vec<String> = names.iter().zip(ps).map(|(n, t)| self.take(n, t)).collect();
 
             if let Ty::Fn(own, _) = x.ty.strip() {
@@ -424,7 +434,7 @@ impl Printer<'_> {
             }
 
             let ret = self.give("r", ret);
-            return put!(self, ")({}); {ret} }}", args.join(", "));
+            return put!(self, "({}); {ret} }}{}", args.join(", "), if owns { " }" } else { "" });
         }
 
         let lent = t.holds_borrow();

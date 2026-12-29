@@ -1,0 +1,9 @@
+12: error[borrow-outlives-value]: Rust keeps this function for as long as it wants, so it can't borrow `words`
+17: error[borrow-outlives-value]: Rust keeps this function for as long as it wants, so it can't borrow `page`
+18: error[borrow-outlives-value]: Rust keeps this function for as long as it wants, so it can't borrow `name`
+21: error[borrow-outlives-value]: Rust keeps this function for as long as it wants, so it can't borrow `names`
+24: error[borrow-outlives-value]: Rust keeps this function for as long as it wants, so it has to be written here
+25: error[borrow-outlives-value]: Rust keeps this function for as long as it wants, so it can't use the function `is_early`
+30: error[data-race]: `shared` can't be given to another thread: a `Rust.std.rc.Rc<u32>` stays on the thread that made it
+31: error[data-race]: `other` can't be given to another thread: a `Rust.std.rc.Rc<u32>` stays on the thread that made it
+36: error[borrow-outlives-value]: Rust keeps this function for as long as it wants, so it can't borrow `done`

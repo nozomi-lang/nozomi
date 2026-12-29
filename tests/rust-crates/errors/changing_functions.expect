@@ -1,2 +1,3 @@
-8: error[data-race]: Rust needs a function that changes nothing here, and this one changes `sum`
-15: error[data-race]: Rust needs a function that changes nothing here, and this one changes `done`
+9: error[data-race]: Rust needs a function that changes nothing here, and this one changes `sum`
+18: error[use-after-move]: this function can be called more than once, but the first call moves `name`
+24: error[data-race]: Rust needs a function that changes nothing here, and this one changes `seen`
