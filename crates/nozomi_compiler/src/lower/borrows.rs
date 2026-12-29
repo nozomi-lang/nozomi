@@ -79,19 +79,41 @@ impl<'a> Lowerer<'a> {
 
     /// Does a value of this type have a borrow in it?
     pub(super) fn holds(&mut self, t: &Ty) -> bool {
-        self.holds_in(t, &mut Vec::new())
+        if let Some(&cached) = self.holds_cache.get(t) {
+            return cached;
+        }
+
+        let mut seen = HashSet::new();
+        let found = self.holds_in(t, &mut seen);
+
+        if !found {
+            for ty in seen {
+                self.holds_cache.insert(ty, false);
+            }
+        }
+
+        found
     }
-    fn holds_in(&mut self, t: &Ty, seen: &mut Vec<Ty>) -> bool {
+    fn holds_in(&mut self, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
+        if let Some(&cached) = self.holds_cache.get(t) {
+            return cached;
+        }
+
         match t {
             Ty::Ref(_) | Ty::RefMut(_) | Ty::Stored(_) | Ty::Future(_) => true,
             Ty::Vector(t) | Ty::Option(t) => self.holds_in(t, seen),
             Ty::Map(a, b) | Ty::Result(a, b) => self.holds_in(a, seen) || self.holds_in(b, seen),
             Ty::Tuple(ts) => ts.iter().any(|t| self.holds_in(t, seen)),
             Ty::Named(_, args) if is_rust(t) => args.iter().any(|t| self.holds_in(t, seen)),
-            Ty::Named(n, _) if !is_dyn(n) && !seen.contains(t) => {
-                seen.push(t.clone());
+            Ty::Named(n, _) if !is_dyn(n) && seen.insert(t.clone()) => {
                 let fields = self.variants(t).into_iter().flat_map(|v| v.fields);
-                fields.collect::<Vec<_>>().iter().any(|f| self.holds_in(&f.ty, seen))
+                let found = fields.collect::<Vec<_>>().iter().any(|f| self.holds_in(&f.ty, seen));
+
+                if found {
+                    self.holds_cache.insert(t.clone(), true);
+                }
+
+                found
             }
             _ => false,
         }

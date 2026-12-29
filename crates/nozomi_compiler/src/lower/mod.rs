@@ -187,6 +187,10 @@ struct Lowerer<'a> {
     jobs: Vec<Job<'a>>,
     types: Vec<Ty>,
     known_types: HashSet<Ty>,
+    variants_cache: HashMap<(Ty, bool), Vec<Variant>>,
+    inline_sccs: Option<(HashMap<String, usize>, HashMap<String, usize>)>,
+    cloneable_cache: HashMap<Ty, bool>,
+    holds_cache: HashMap<Ty, bool>,
     /// The types that become a `dyn`, and which.
     dyns: Vec<(Ty, Ty)>,
     counter: usize,
@@ -308,6 +312,10 @@ fn lower_from<'a>(
         jobs: Vec::new(),
         types: Vec::new(),
         known_types: HashSet::new(),
+        variants_cache: HashMap::new(),
+        inline_sccs: None,
+        cloneable_cache: HashMap::new(),
+        holds_cache: HashMap::new(),
         dyns: Vec::new(),
         counter: 0,
         functions: Names::default(),
@@ -549,6 +557,8 @@ impl<'a> Lowerer<'a> {
             self.changed_names.clear();
             self.types.clear();
             self.known_types.clear();
+            self.variants_cache.clear();
+            self.holds_cache.clear();
             self.counter = 0;
             self.functions = Names::default();
             let (mut program, used) = self.program(main, tests, roots, listed);

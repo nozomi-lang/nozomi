@@ -1251,10 +1251,28 @@ impl<'a> Lowerer<'a> {
     /// Can a value of this type be copied with `.clone`? Only a Rust type can
     /// be without it.
     pub(super) fn cloneable(&mut self, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
+        let is_root = seen.is_empty();
+        let ok = self.cloneable_in(t, seen);
+
+        if is_root && ok {
+            for ty in seen.drain() {
+                self.cloneable_cache.insert(ty, true);
+            }
+        }
+
+        ok
+    }
+    fn cloneable_in(&mut self, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
+        if let Some(&cached) = self.cloneable_cache.get(t) {
+            return cached;
+        }
+
         match t {
             Ty::Named(n, args) if is_rust(t) => match (near(t), self.crates.types.get(n)) {
-                (Some(near), _) => !has_unnamed(t) && self.cloneable(&near, seen),
-                (_, Some(of)) => of.clone && of.clone_if.iter().zip(args).all(|(c, t)| !c || self.cloneable(t, seen)),
+                (Some(near), _) => !has_unnamed(t) && self.cloneable_in(&near, seen),
+                (_, Some(of)) => {
+                    of.clone && of.clone_if.iter().zip(args).all(|(c, t)| !c || self.cloneable_in(t, seen))
+                }
                 _ => false,
             },
             Ty::Named(..) => {
@@ -1263,11 +1281,17 @@ impl<'a> Lowerer<'a> {
                 }
 
                 let fields: Vec<Ty> = self.variants(t).into_iter().flat_map(|v| v.fields).map(|f| f.ty).collect();
-                fields.iter().all(|f| self.cloneable(f, seen))
+                let ok = fields.iter().all(|f| self.cloneable_in(f, seen));
+
+                if !ok {
+                    self.cloneable_cache.insert(t.clone(), false);
+                }
+
+                ok
             }
-            Ty::Vector(t) | Ty::Option(t) => self.cloneable(t, seen),
-            Ty::Map(a, b) | Ty::Result(a, b) => self.cloneable(a, seen) && self.cloneable(b, seen),
-            Ty::Tuple(ts) => ts.iter().all(|t| self.cloneable(t, seen)),
+            Ty::Vector(t) | Ty::Option(t) => self.cloneable_in(t, seen),
+            Ty::Map(a, b) | Ty::Result(a, b) => self.cloneable_in(a, seen) && self.cloneable_in(b, seen),
+            Ty::Tuple(ts) => ts.iter().all(|t| self.cloneable_in(t, seen)),
             Ty::RefMut(_) | Ty::Stored(_) | Ty::Future(_) | Ty::Tasks(_) => false,
             _ => true,
         }

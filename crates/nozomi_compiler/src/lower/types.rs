@@ -196,6 +196,8 @@ impl<'a> Lowerer<'a> {
     }
     /// The variants of an enum type, or a struct as one variant.
     pub(super) fn variants(&mut self, t: &Ty) -> Vec<Variant> {
+        #[cfg(test)]
+        TYPE_STEPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let one = |name: &str, t: &Ty| Variant {
             name: name.into(),
             record: false,
@@ -215,6 +217,12 @@ impl<'a> Lowerer<'a> {
         }
 
         let Ty::Named(n, args) = t else { return vec![] };
+        let key = (t.clone(), self.is_exact);
+
+        if let Some(cached) = self.variants_cache.get(&key) {
+            return cached.clone();
+        }
+
         let raw: Vec<(String, bool, Vec<(String, &'a Type)>)>;
         let generics: Vec<String>;
 
@@ -237,8 +245,10 @@ impl<'a> Lowerer<'a> {
             return vec![];
         }
 
+        let is_generic = !generics.is_empty();
         let map: HashMap<String, Ty> = generics.into_iter().zip(args.iter().cloned()).collect();
-        raw.into_iter()
+        let result: Vec<Variant> = raw
+            .into_iter()
             .map(|(name, record, fields)| Variant {
                 name,
                 record,
@@ -246,7 +256,11 @@ impl<'a> Lowerer<'a> {
                     .into_iter()
                     .map(|(name, ft)| {
                         let ty = self.written(ft, &map);
-                        let mut boxed = self.contains(&ty, n, &mut HashSet::new());
+                        let mut boxed = if is_generic {
+                            self.contains(&ty, n, &mut HashSet::new())
+                        } else {
+                            self.contains_in_scc(&ty, n)
+                        };
 
                         if let (Ty::Map(_, value), true) = (&ty, self.enums.contains_key(n)) {
                             boxed = self.contains(value, n, &mut HashSet::new());
@@ -256,10 +270,78 @@ impl<'a> Lowerer<'a> {
                     })
                     .collect(),
             })
-            .collect()
+            .collect();
+        self.variants_cache.insert(key, result.clone());
+        result
+    }
+    /// Uses precomputed inline-containment SCCs so non-generic mutual cycles
+    /// are checked in O(1) instead of re-walking the type graph per field.
+    fn contains_in_scc(&mut self, t: &Ty, target: &str) -> bool {
+        if self.inline_sccs.is_none() {
+            self.inline_sccs = Some(self.build_inline_sccs());
+        }
+
+        let (struct_scc, all_scc) = self.inline_sccs.as_ref().unwrap();
+        let scc = if self.structs.contains_key(target) { struct_scc } else { all_scc };
+        self.contains_via_scc(t, target, scc)
+    }
+    fn contains_via_scc(&self, t: &Ty, target: &str, scc: &HashMap<String, usize>) -> bool {
+        match t {
+            Ty::Option(t) => self.contains_via_scc(t, target, scc),
+            Ty::Result(a, b) => self.contains_via_scc(a, target, scc) || self.contains_via_scc(b, target, scc),
+            Ty::Tuple(ts) => ts.iter().any(|t| self.contains_via_scc(t, target, scc)),
+            Ty::Named(n, args) => {
+                if n == target {
+                    return true;
+                }
+
+                if self.enums.contains_key(n) && self.structs.contains_key(target) {
+                    return false;
+                }
+
+                if let (Some(a), Some(b)) = (scc.get(n), scc.get(target)) {
+                    if a == b {
+                        return true;
+                    }
+                }
+
+                !self.marker(n) && args.iter().any(|a| self.contains_via_scc(a, target, scc))
+            }
+            _ => false,
+        }
+    }
+    fn build_inline_sccs(&self) -> (HashMap<String, usize>, HashMap<String, usize>) {
+        let mut struct_edges: HashMap<String, Vec<String>> = HashMap::new();
+        let mut all_edges: HashMap<String, Vec<String>> = HashMap::new();
+
+        for (name, s) in &self.structs {
+            let mut targets = Vec::new();
+            s.fields.iter().for_each(|(_, f)| written_inline_targets(f, &mut targets));
+            let struct_targets = targets.iter().filter(|n| !self.enums.contains_key(*n)).cloned().collect();
+            struct_edges.insert(name.clone(), struct_targets);
+            all_edges.insert(name.clone(), targets);
+        }
+
+        for (name, e) in &self.enums {
+            let mut targets = Vec::new();
+
+            for v in &e.variants {
+                match &v.payload {
+                    VariantPayload::None => {}
+                    VariantPayload::Tuple(ts) => ts.iter().for_each(|f| written_inline_targets(f, &mut targets)),
+                    VariantPayload::Record(fs) => fs.iter().for_each(|(_, f)| written_inline_targets(f, &mut targets)),
+                }
+            }
+
+            all_edges.insert(name.clone(), targets);
+        }
+
+        (kosaraju_sccs(&struct_edges), kosaraju_sccs(&all_edges))
     }
     /// Does a value of type `t` hold a `target` inline?
     pub(super) fn contains(&self, t: &Ty, target: &str, seen: &mut HashSet<String>) -> bool {
+        #[cfg(test)]
+        TYPE_STEPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         match t {
             Ty::Option(t) => self.contains(t, target, seen),
             Ty::Result(a, b) => self.contains(a, target, seen) || self.contains(b, target, seen),
@@ -400,5 +482,132 @@ fn stored(t: Ty) -> Ty {
     match &t {
         Ty::Named(n, _) if is_dyn(n) => t.by_ref(),
         _ => t.stored(),
+    }
+}
+
+fn written_inline_targets(t: &Type, out: &mut Vec<String>) {
+    match t {
+        Type::Path { segments, args } => {
+            let n = segments.join(".");
+
+            match n.as_str() {
+                "Vector" | "Map" => {}
+                "Option" | "Result" | "Box" => args.iter().for_each(|a| written_inline_targets(a, out)),
+                _ => {
+                    out.push(n);
+                    args.iter().for_each(|a| written_inline_targets(a, out));
+                }
+            }
+        }
+        Type::Tuple(ts) => ts.iter().for_each(|t| written_inline_targets(t, out)),
+        Type::Option(t) => written_inline_targets(t, out),
+        _ => {}
+    }
+}
+
+/// Iterative Kosaraju's algorithm for strongly connected components.
+fn kosaraju_sccs(edges: &HashMap<String, Vec<String>>) -> HashMap<String, usize> {
+    let mut visited: HashSet<&str> = HashSet::new();
+    let mut order: Vec<&str> = Vec::with_capacity(edges.len());
+
+    for start in edges.keys() {
+        if !visited.insert(start.as_str()) {
+            continue;
+        }
+
+        let mut stack: Vec<(&str, usize)> = vec![(start.as_str(), 0)];
+
+        while let Some((node, idx)) = stack.last_mut() {
+            let neighbors = edges.get(*node).map(Vec::as_slice).unwrap_or(&[]);
+
+            if *idx < neighbors.len() {
+                let next = neighbors[*idx].as_str();
+                *idx += 1;
+
+                if edges.contains_key(next) && visited.insert(next) {
+                    stack.push((next, 0));
+                }
+            } else {
+                order.push(*node);
+                stack.pop();
+            }
+        }
+    }
+
+    let mut reverse: HashMap<&str, Vec<&str>> = HashMap::with_capacity(edges.len());
+
+    for (u, vs) in edges {
+        for v in vs {
+            if edges.contains_key(v.as_str()) {
+                reverse.entry(v.as_str()).or_default().push(u.as_str());
+            }
+        }
+    }
+
+    let mut comp: HashMap<String, usize> = HashMap::with_capacity(edges.len());
+    let mut id = 0;
+
+    while let Some(start) = order.pop() {
+        if comp.contains_key(start) {
+            continue;
+        }
+
+        let mut stack = vec![start];
+        comp.insert(start.to_string(), id);
+
+        while let Some(node) = stack.pop() {
+            if let Some(prevs) = reverse.get(node) {
+                for &prev in prevs {
+                    if !comp.contains_key(prev) {
+                        comp.insert(prev.to_string(), id);
+                        stack.push(prev);
+                    }
+                }
+            }
+        }
+
+        id += 1;
+    }
+
+    comp
+}
+
+#[cfg(test)]
+static TYPE_STEPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(test)]
+mod tests {
+    use super::TYPE_STEPS;
+    use std::sync::atomic::Ordering;
+
+    fn mutual_types_program(n: usize) -> String {
+        let mut s = String::new();
+
+        for i in 0..n {
+            let next = (i + 1) % n;
+            s.push_str(&format!("struct T{i}\n  next: T{next}?\n\n"));
+        }
+
+        s.push_str("let main () =\n  let a = T0 { next: None }\n  print a.next.is_none\n");
+        s
+    }
+
+    fn steps_for(n: usize) -> usize {
+        let source = mutual_types_program(n);
+        TYPE_STEPS.store(0, Ordering::Relaxed);
+        let built = crate::build::to_rust("main.nz", &source).unwrap_or_else(|_| panic!("mutual types should lower"));
+        let steps = TYPE_STEPS.load(Ordering::Relaxed);
+        assert!(built.source.contains("Box<"), "mutual cycle fields must stay boxed");
+        steps
+    }
+
+    #[test]
+    fn mutual_types_scale_linearly() {
+        let small = steps_for(30);
+        let large = steps_for(60);
+        assert!(
+            large <= small * 3,
+            "lowering mutual types grew faster than linear: N=30 took {small} steps, N=60 took {large} steps"
+        );
     }
 }
