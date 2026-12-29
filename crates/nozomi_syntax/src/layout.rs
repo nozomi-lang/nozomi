@@ -7,9 +7,9 @@
 //!   block when the next line is deeper.
 //! * A `for`, `while`, `par for`, `impl`, `trait`, `struct` or `enum` line
 //!   opens a block when the next line is deeper — unless it ends with a
-//!   binary operator, in which case it continues (a loop header is one
-//!   logical line). `select` is an ident, not a keyword, but counts as
-//!   such a header (its arms indent below it).
+//!   binary operator or a bracket is still open, in which case it continues
+//!   (a loop header is one logical line). `select` is an ident, not a
+//!   keyword, but counts as such a header (its arms indent below it).
 //! * A line ending with `function` opens a block: its `| …` arms sit one
 //!   per line, indented.
 //! * Any other deeper line continues the line above, so a long juxtaposed
@@ -391,7 +391,8 @@ impl<'a> Layout<'a> {
                 self.is_header(head)
                     || tokens.iter().rev().nth(1).is_some_and(|t| t.kind == TokenKind::Keyword(Keyword::Else))
             }
-            _ => self.is_header(head) && !ends_with_binop(tokens),
+            // `for x in [` goes on up to its `]`.
+            _ => self.is_header(head) && !ends_with_binop(tokens) && self.depth == self.blocks.last().unwrap().1,
         }
     }
 
@@ -550,6 +551,12 @@ mod tests {
         // `for x in a +` / `b` is one header; the next deeper line is the body.
         let (events, _) = layout_of("for x in a +\n  b\n  body()\n");
         assert_eq!(shapes(&events), vec!["T", "T", "T", "T", "T", "T", "NL", "IND", "T", "T", "T", "DED"]);
+    }
+
+    #[test]
+    fn header_continues_inside_brackets() {
+        let (events, _) = layout_of("for x in [\n  a,\n]\n  body\n");
+        assert_eq!(shapes(&events), vec!["T", "T", "T", "T", "T", "T", "T", "NL", "IND", "T", "DED"]);
     }
 
     #[test]
