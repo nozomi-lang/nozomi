@@ -2285,9 +2285,9 @@ impl{args} nz::Show for {name}{args} {{
                 }
 
                 let is_part = is_changed_part(e);
-                let of = match b.ty == Ty::hidden() {
-                    true => "rust_at_mut",
+                let of = match i {
                     _ if is_part => "part_mut",
+                    _ if b.ty == Ty::hidden() || is_changed_part(b) => "rust_at_mut",
                     _ if is_inside(i) => "inside_mut",
                     _ => "at_mut",
                 };

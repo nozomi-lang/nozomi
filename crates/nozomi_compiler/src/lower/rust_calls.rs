@@ -5,6 +5,7 @@
 //! prints the conversions.
 
 use super::calls::is_made_here;
+use super::types::builtin_name;
 use super::*;
 use crate::rust_crates::{
     has_unnamed, is_version_of, near, Called, Generic, Path, RustFn, Text, TextAs, INDEX, INDEX_MUT, INTO_FUTURE, ITEM,
@@ -200,6 +201,15 @@ pub(super) fn starts_in_rust(e: &mut Expr) -> bool {
     match &start(e).kind {
         Kind::FromRust(..) => true,
         Kind::Rust(f, _) => matches!(&f.ret, RustTy::Ref(true, t) if !t.is_same()),
+        _ => false,
+    }
+}
+/// Is this a part of such a copy? A change of it wouldn't change the Rust value.
+pub(super) fn is_from_copy(e: &Expr) -> bool {
+    match &e.kind {
+        Kind::Field(b, ..) | Kind::Index(b, _) | Kind::Deref(b) | Kind::Ref(b) | Kind::RefMut(b) => is_from_copy(b),
+        Kind::Std("vector.remove" | "vector.cut" | "vector.cut_from", xs) => is_from_copy(&xs[0]),
+        Kind::FromRust(RustTy::Ref(..), x) => matches!(x.kind, Kind::Ref(_)),
         _ => false,
     }
 }
@@ -1293,6 +1303,12 @@ impl<'a> Lowerer<'a> {
                 let x = self.changing(x);
                 self.rust_target(&x, true, &e.span).map_or(x, deref_all)
             }
+            ExprKind::Field(base, name)
+                if self.crates.is_used() && matches!(self.type_of(base).strip(), Ty::Tuple(_)) =>
+            {
+                let x = self.changing(base);
+                self.member(x, name, e, vec![], None, e, None)
+            }
             ExprKind::Field(base, name) if matches!(self.type_of(base).strip(), Ty::Named(..)) => {
                 let of = self.type_of(base);
 
@@ -1406,7 +1422,7 @@ impl<'a> Lowerer<'a> {
         let t = t.strip();
 
         if !matches!(t, Ty::Named(..)) {
-            return self.method_changes(t, name);
+            return self.method_changes(t, name) || self.added_method_changes(t, name);
         }
 
         if self.has_own(t, name) {
@@ -1599,7 +1615,7 @@ impl<'a> Lowerer<'a> {
 
     /// The `&mut` of a Rust place whose value Nozomi sees as a copy: text, a
     /// list, a `u128`.
-    fn rust_place(&mut self, e: &Expr) -> Option<(Expr, RustTy)> {
+    pub(super) fn rust_place(&mut self, e: &Expr) -> Option<(Expr, RustTy)> {
         match &e.kind {
             Kind::FromRust(RustTy::Ref(_, t), x) => {
                 let Kind::Ref(place) = &x.kind else { return None };
@@ -1629,12 +1645,17 @@ impl<'a> Lowerer<'a> {
                 };
                 let list = ex(Kind::Deref(bx(there)), Ty::hidden(), &list.span);
                 let item = ex(Kind::Index(bx(list), i.clone()), e.ty.clone(), &e.span);
-                Some((ex(Kind::RefMut(bx(item)), Ty::RefMut(bx(e.ty.clone())), &e.span), *t))
+                let t = if is_changed_part(e) { RustTy::Slice(t) } else { *t };
+                Some((ex(Kind::RefMut(bx(item)), Ty::RefMut(bx(e.ty.clone())), &e.span), t))
             }
             Kind::Field(of, name) => {
                 let ty = of.ty.strip().clone();
-                let t = self.rust_field_type(&ty, name)?;
-                let of = ex(Kind::Deref(bx(self.rust_place(of)?.0)), ty, &of.span);
+                let (there, outer) = self.rust_place(of)?;
+                let t = match outer {
+                    RustTy::Tuple(ts) => ts.get(name.parse::<usize>().ok()?)?.clone(),
+                    _ => self.rust_field_type(&ty, name)?,
+                };
+                let of = ex(Kind::Deref(bx(there)), ty, &of.span);
                 let part = ex(Kind::Field(bx(of), name.clone()), e.ty.clone(), &e.span);
                 Some((ex(Kind::RefMut(bx(part)), Ty::RefMut(bx(e.ty.clone())), &e.span), t))
             }
@@ -1812,6 +1833,13 @@ impl<'a> Lowerer<'a> {
         changes(own).or(changes(core)).unwrap_or(false)
             || check::changes_builtin(own, name)
             || self.trait_changes(name, |_| true)
+    }
+
+    /// The same for a method that a trait adds to a number, an option or a tuple.
+    fn added_method_changes(&self, t: &Ty, name: &str) -> bool {
+        let own = builtin_name(t).and_then(|n| self.t.methods.get(n));
+        let own = own.and_then(|ms| ms.iter().find(|(d, _)| d.name == name));
+        own.map_or_else(|| self.trait_changes(name, |_| true), |(d, _)| d.receiver == Some(Receiver::RefMut))
     }
 
     /// Is there such a method of a Rust trait that takes a `&mut` to its value, and `is` that value?

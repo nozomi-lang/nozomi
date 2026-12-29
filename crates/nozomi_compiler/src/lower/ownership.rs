@@ -625,6 +625,7 @@ impl<'a> Lowerer<'a> {
     /// place can get another one.
     pub(super) fn borrow_mut_of_place(&mut self, e: Expr) -> Expr {
         let e = match (&e.kind, &e.ty) {
+            _ if self.crates.is_used() && is_from_copy(&e) => deref_all(e),
             (Kind::Field(..) | Kind::Index(..), Ty::Ref(_)) => e,
             (Kind::Local(n), Ty::Ref(_)) if self.cx.vars[n].mutable || self.keeps_borrow(n) => e,
             (_, t) if borrow_there(t).is_some() => deref(e),
@@ -652,6 +653,13 @@ impl<'a> Lowerer<'a> {
     fn borrow_place_mut(&mut self, e: Expr) -> Expr {
         if matches!(e.kind, Kind::FromRust(..)) {
             self.unsupported(&e.span, "a name for the `&mut` of text or a list inside a Rust value");
+        } else if self.crates.is_used() && is_from_copy(&e) {
+            // A number in a list of Rust is there as it is here, so it needs no copy.
+            if let Some((there, _)) = self.rust_place(&e).filter(|(_, t)| t.is_same()) {
+                return Expr { ty: Ty::RefMut(bx(e.ty)), ..there };
+            }
+
+            self.unsupported(&e.span, "a change of this part of a Rust value");
         }
 
         self.need_mut(&e);

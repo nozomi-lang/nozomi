@@ -11,6 +11,7 @@ pub struct Page {
     pub rows: Vec<Vec<String>>,
     pub note: Option<String>,
     pub pair: (String, u32),
+    pub size: u32,
 }
 
 impl Page {
@@ -24,6 +25,7 @@ impl Page {
             rows: vec![texts("a b c"), texts("d e")],
             note: Some("n".into()),
             pair: ("p".into(), 1),
+            size: 7,
         }
     }
 }
@@ -105,4 +107,29 @@ pub fn double_votes(votes: &mut HashMap<String, u32>) {
 }
 pub fn double_number(number: &mut u32) {
     number.twice();
+}
+
+impl Twice for Page {
+    fn twice(&mut self) {
+        self.title.twice();
+    }
+}
+impl Twice for (String, u32) {
+    fn twice(&mut self) {
+        self.0.twice();
+    }
+}
+impl Twice for Option<String> {
+    fn twice(&mut self) {
+        self.iter_mut().for_each(|text| text.twice());
+    }
+}
+pub fn double_page(page: &mut Page) {
+    page.twice();
+}
+pub fn double_pair(pair: &mut (String, u32)) {
+    pair.twice();
+}
+pub fn double_note(note: &mut Option<String>) {
+    note.twice();
 }

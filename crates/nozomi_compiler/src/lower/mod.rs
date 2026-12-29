@@ -61,7 +61,7 @@ use nozomi_syntax::parser::{is_made_up, SELECT};
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use parts::{is_part_of_vector, places_from};
 use patterns::{alternatives, is_looked_at};
-use rust_calls::{has_brackets, is_rust, lent_items, starts_in_rust};
+use rust_calls::{has_brackets, is_from_copy, is_rust, lent_items, starts_in_rust};
 use text_parts::Whole;
 pub(crate) use text_parts::{copier, gives_parts, has_no_arguments, has_text_borrow};
 pub(crate) use walks::{asked_iterator, is_steps};

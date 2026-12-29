@@ -1,0 +1,92 @@
+use Rust.shapes.changes.{
+  Book,
+  Twice,
+  add_text,
+  double_note,
+  double_number,
+  double_page,
+  double_text,
+  turn_numbers,
+}
+
+trait Bump
+  val bump : &mut self -> ()
+
+impl Bump for u32
+  let bump &mut self =
+    self += 1
+
+impl Bump for String
+  let bump &mut self =
+    self.push '+'
+
+let next (n: &mut usize) : usize =
+  n += 1
+  *n
+
+let add_one (n: &mut u32) =
+  n += 1
+
+/// Each way to a value inside a Rust value, and each way to change it: a copy never changes instead.
+let main () =
+  let mut book = Book.new
+
+  // A number: a method of a Rust trait, one of a trait here, a Rust function, a function, `+=`.
+  book.first.counts[1].twice
+  book.first.counts[1].bump
+  double_number &mut book.first.counts[1]
+  add_one &mut book.first.counts[1]
+  book.first.counts[1] += 1
+  print "#{book.first.counts:?}"
+  book.first.pair.1.twice
+  book.first.pair.1.bump
+  double_number &mut book.first.pair.1
+  add_one &mut book.first.pair.1
+  book.first.pair.1 += 1
+  book.first.size.twice
+  double_number &mut book.first.size
+  print "#{book.first.pair.1} #{book.first.size}"
+
+  // An item of a part.
+  book.first.counts[1..][1].twice
+  double_number &mut book.first.counts[1..][1]
+  book.first.counts[1..][2] += 5
+  book.first.lines[1..][0] = "z"
+  print "#{book.first.counts:?} #{book.first.lines:?}"
+
+  // A text.
+  book.first.title.bump
+  double_text &mut book.first.title
+  book.first.lines[1].bump
+  double_text &mut book.first.lines[1]
+  book.first.pair.0.bump
+  double_text &mut book.first.pair.0
+  print "#{book.first.title} #{book.first.lines:?} #{book.first.pair.0}"
+
+  // A list, and a struct of the crate.
+  add_text &mut book.first.lines
+  turn_numbers &mut book.first.counts
+  book.pages[1].twice
+  double_page &mut book.pages[1]
+  double_page &mut book.pages[1..][0]
+  print "#{book.first.lines.len} #{book.first.counts:?} #{book.pages[1].title} #{book.pages[0].title}"
+
+  // Through a name, a loop and a method that lends.
+  let n = &mut book.first.pair.1
+  n += 1
+  let count = &mut book.pages[0].counts[0]
+  double_number &mut count
+  add_one &mut count
+  for mut page in book.pages
+    double_number &mut page.size
+    page.pair.1.bump
+  for mut n in book.pages[0].counts
+    n.twice
+  double_number &mut book.page.pair.1
+  print "#{book.first.pair.1} #{book.pages.map (fun page -> (page.size, page.pair.1, page.counts[0])):?}"
+
+  // Each index is worked out once.
+  let mut at = 0
+  double_number &mut book.pages[next &mut at].counts[next &mut at]
+  book.pages[0].counts[next &mut at].bump
+  print "#{at} #{book.pages[1].counts:?} #{book.pages[0].counts:?}"
