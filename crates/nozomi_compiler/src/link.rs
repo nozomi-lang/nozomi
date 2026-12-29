@@ -892,6 +892,8 @@ struct Linker {
     roots: HashMap<usize, usize>,
     derives: HashMap<String, Derives>,
     c_libraries: Vec<CLibrary>,
+    /// The type parameters of the function being resolved, and of what is around it.
+    type_params: Vec<String>,
     // The module being resolved:
     at: usize,
     uses: HashMap<String, Target>,
@@ -2914,6 +2916,8 @@ impl Linker {
     fn function(&mut self, f: &mut FnDef, generics: &[String]) {
         let mut all = generics.to_vec();
         all.extend(f.generics.iter().cloned());
+        let around = self.type_params.len();
+        self.type_params.extend(all.iter().cloned());
         self.bounds(&mut f.bounds, &all, &f.span);
         self.locals.push(HashSet::new());
 
@@ -2939,6 +2943,7 @@ impl Linker {
 
         self.expr(&mut f.body);
         self.locals.pop();
+        self.type_params.truncate(around);
     }
 
     fn ty(&mut self, t: &mut Type, generics: &[String], span: &Span) {
@@ -2955,7 +2960,9 @@ impl Linker {
                 args.iter_mut().for_each(|a| self.names_in(a, generics, span));
 
                 // `T`, or `T.Item` of its trait.
-                if generics.contains(&segments[0]) || segments[0] == "Self" || is_number(&segments[0]) {
+                let is_param = generics.contains(&segments[0]) || self.type_params.contains(&segments[0]);
+
+                if is_param || segments[0] == "Self" || is_number(&segments[0]) {
                     return;
                 }
 

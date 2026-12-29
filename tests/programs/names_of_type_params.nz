@@ -1,0 +1,20 @@
+// A type parameter can have the name of a library module, also inside the function.
+
+trait Holder
+  type Item: Display
+  val first : &self -> Self.Item
+
+struct One
+  n: u32
+
+impl Holder for One
+  type Item = u32
+  let first &self = self.n
+
+let show<Pool: Holder> (pool: &Pool) : Pool.Item =
+  let item: Pool.Item = pool.first
+  let same (x: Pool.Item) = x
+  print "#{item}"
+  same item
+
+let main () = print (show (One { n: 3 }))
