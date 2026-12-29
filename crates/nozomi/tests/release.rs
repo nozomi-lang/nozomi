@@ -65,6 +65,8 @@ impl Place {
         let path = std::env::join_paths([self.0.join("bin")].into_iter().chain(std::env::split_paths(&path))).unwrap();
         let mut command = Command::new(env!("CARGO_BIN_EXE_nozomi"));
         command.args(args).env("PATH", path).env("RUSTC", self.0.join("bin/rustc"));
+        // A program that an earlier run of the tests built would not be compiled again.
+        command.env("NOZOMI_CACHE", self.0.join("cache"));
         said(command.env_remove("RUSTFLAGS").current_dir(&self.0))
     }
 
