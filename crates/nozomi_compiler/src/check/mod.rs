@@ -415,6 +415,8 @@ pub struct Facts {
     pub map_targets: HashSet<Span>,
     /// The parameters without a type that the method's trait takes as a value.
     pub value_params: HashSet<Span>,
+    /// Bodies that can end with `ages.insert name 1` and still give nothing.
+    pub dropped_results: HashSet<Span>,
     /// The program has a `par for`, which the interpreter runs on one core.
     pub is_parallel: bool,
     /// Has it an `async` function or an `await`?
@@ -503,6 +505,9 @@ pub struct Checker<'a> {
     ignored: Vec<(Span, Ty, Vec<Span>)>,
     /// Where an `ignorable val` is named.
     ignorable: HashSet<Span>,
+    dropped_results: HashSet<Span>,
+    /// What nothing uses: statements, and the sides of an `if` or `match` that is one.
+    unused: HashSet<Span>,
     /// The items of `for _ in 0..10`.
     never_seen: Vec<Ty>,
     /// What the call around the next closure passes it.
@@ -708,6 +713,7 @@ pub fn check_file_typed(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Foun
 
     facts.map_targets = std::mem::take(&mut c.map_targets);
     facts.value_params = std::mem::take(&mut c.value_params);
+    facts.dropped_results = std::mem::take(&mut c.dropped_results);
 
     for (span, t) in std::mem::take(&mut c.map_entries) {
         match c.resolve(&t) {
@@ -854,6 +860,8 @@ impl<'a> Checker<'a> {
             message_of_assert: None,
             ignored: Vec::new(),
             ignorable: HashSet::new(),
+            dropped_results: HashSet::new(),
+            unused: HashSet::new(),
             never_seen: Vec::new(),
             closure_params: Vec::new(),
             conversions: Vec::new(),

@@ -373,8 +373,7 @@ impl<'a> Checker<'a> {
                 match else_ {
                     Some(el) => {
                         let et = self.infer(el);
-                        self.expect(&tt, &et, &last_expr_span(el));
-                        tt
+                        self.sides((then, tt), (el, et))
                     }
                     None => {
                         self.ignore(then, tt);
@@ -394,8 +393,7 @@ impl<'a> Checker<'a> {
                 match else_ {
                     Some(el) => {
                         let et = self.infer(el);
-                        self.expect(&tt, &et, &last_expr_span(el));
-                        tt
+                        self.sides((then, tt), (el, et))
                     }
                     None => {
                         self.ignore(then, tt);
@@ -607,6 +605,7 @@ impl<'a> Checker<'a> {
 
     pub(super) fn arms(&mut self, arms: &'a [Arm], st: &Ty, r: &Ty, span: &Span, what: &str) {
         let mut rec = Vec::new();
+        let mut ignorable = Vec::new();
 
         for arm in arms {
             self.scopes.push(HashMap::new());
@@ -620,12 +619,71 @@ impl<'a> Checker<'a> {
             }
 
             let bt = self.infer(&arm.body);
-            self.expect(r, &bt, &last_expr_span(&arm.body));
+
+            if self.is_ignorable(&arm.body) {
+                ignorable.push((&arm.body, bt));
+            } else {
+                self.expect(r, &bt, &last_expr_span(&arm.body));
+            }
+
             self.scopes.pop();
             rec.push((&arm.pat, arm.guard.is_some()));
         }
 
+        for (body, t) in ignorable {
+            if self.resolve(r) == unit() {
+                self.ignore(body, t);
+            } else {
+                self.expect(r, &t, &last_expr_span(body));
+            }
+        }
+
         self.matches.push(MatchRecord { span: span.clone(), ty: st.clone(), arms: rec, what: what.to_string() });
+    }
+
+    /// What an `if` with an `else` gives. If nothing uses it and one side gives nothing, the
+    /// other can end with `ages.insert name 1`.
+    fn sides(&mut self, then: (&Expr, Ty), else_: (&Expr, Ty)) -> Ty {
+        for ((_, nothing), (side, t)) in [(&then, &else_), (&else_, &then)] {
+            if self.resolve(nothing) == unit() && self.is_ignorable(side) {
+                self.ignore(side, t.clone());
+                return unit();
+            }
+        }
+
+        self.expect(&then.1, &else_.1, &last_expr_span(else_.0));
+        then.1
+    }
+
+    /// Nothing uses what `e` gives, so nothing uses what its sides give.
+    pub(super) fn note_unused(&mut self, e: &Expr) {
+        self.unused.insert(e.span.clone());
+
+        match &e.kind {
+            ExprKind::Unsafe(of) => self.note_unused(of),
+            ExprKind::If { then, else_, .. } | ExprKind::IfLet { then, else_, .. } => {
+                self.note_unused(then);
+                else_.iter().for_each(|other| self.note_unused(other));
+            }
+            ExprKind::Match { arms, .. } => arms.iter().for_each(|arm| self.note_unused(&arm.body)),
+            ExprKind::Block(stmts) => {
+                if let Some(Stmt::Expr(last)) = stmts.last() {
+                    self.note_unused(last);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Does nothing use it, and does it end with calls whose result needs no use?
+    fn is_ignorable(&self, e: &Expr) -> bool {
+        if !self.unused.contains(&e.span) {
+            return false;
+        }
+
+        let mut calls = Vec::new();
+        last_calls(e, &mut calls);
+        calls.iter().all(|call| self.ignorable.contains(call))
     }
 
     /// What awaiting `expr`, which is a `t`, gives.

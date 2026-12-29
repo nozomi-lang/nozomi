@@ -154,6 +154,7 @@ pub struct Interp<'a> {
     map_entries: HashMap<Span, String>,
     map_targets: HashSet<Span>,
     value_params: Rc<HashSet<Span>>,
+    dropped_results: HashSet<Span>,
     main_types: Vec<Ty>,
     /// The program ends with the number that `main` gives.
     gives_code: bool,
@@ -218,6 +219,7 @@ pub fn run_in(world: World, file: &File, start: &str, facts: crate::check::Facts
     it.map_entries = facts.map_entries;
     it.map_targets = facts.map_targets;
     it.value_params = facts.value_params.into();
+    it.dropped_results = facts.dropped_results;
     let result = match it.run_file(file, start) {
         Err(RtError { exit: Some(code), .. }) if start == "main" => Ok(code.into()),
         // The rest of a test has to run.
@@ -254,6 +256,7 @@ impl<'a> Interp<'a> {
             map_entries: HashMap::new(),
             map_targets: HashSet::new(),
             value_params: Rc::default(),
+            dropped_results: HashSet::new(),
             main_types: Vec::new(),
             gives_code: false,
             lent: Lent::default(),
@@ -3020,6 +3023,7 @@ impl<'a> Interp<'a> {
                 span,
                 format!("`nozomi run` can't return a `&mut` to this value ({}) yet; `nozomi build` can", v.type_name()),
             ),
+            Ok(_) if self.dropped_results.contains(&def.body.span) => Ok(Value::Unit),
             Ok(v) => Ok(v),
             Err(Ctrl::Return(v)) => Ok(v),
             Err(Ctrl::Break) | Err(Ctrl::Continue) => err(span, "`break` or `continue` outside a loop"),

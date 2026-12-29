@@ -134,6 +134,7 @@ impl<'a> Checker<'a> {
                     self.never_seen.push(elem);
                 }
 
+                self.note_unused(body);
                 let t = self.infer(body);
                 self.ignore(body, t);
                 self.scopes.pop();
@@ -149,6 +150,7 @@ impl<'a> Checker<'a> {
                 self.expect(&con("bool"), &c, &cond.span);
                 let outside = (self.jumps, self.breaks);
                 (self.jumps, self.breaks) = (self.jumps.in_loop(), false);
+                self.note_unused(body);
                 let t = self.infer(body);
                 self.ignore(body, t);
                 self.is_endless = matches!(cond.kind, ExprKind::Bool(true)) && !self.breaks;
@@ -200,6 +202,7 @@ impl<'a> Checker<'a> {
             }
             Stmt::Expr(e) => {
                 if !self.is_old_next(e) {
+                    self.note_unused(e);
                     let t = self.infer(e);
                     self.ignore(e, t);
                 }

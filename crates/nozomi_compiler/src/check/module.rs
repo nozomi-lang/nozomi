@@ -1299,7 +1299,18 @@ impl<'a> Checker<'a> {
 
         self.ret.push(RetCtx { ret: ret.clone(), awaits });
         let known = self.errors.len();
+
+        if def.ret.is_none() || fallible || self.resolve(ret) == unit() {
+            self.note_unused(&def.body);
+        }
+
         let body = self.infer(&def.body);
+        let mut calls = Vec::new();
+        last_calls(&def.body, &mut calls);
+
+        if self.resolve(&body) == unit() && calls.iter().any(|call| self.ignorable.contains(call)) {
+            self.dropped_results.insert(def.body.span.clone());
+        }
 
         if let ExprKind::Block(stmts) = &def.body.kind {
             self.offer_drop(stmts, &def.params, known);

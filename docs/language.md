@@ -644,7 +644,8 @@ a borrow says so with `: &T`, and `let mut found = []` needs its type written wh
   `Vector<T?>` gives the values, or `None`. Both stop at the first one that fails.
 - Ignoring a `Result`, or any other value, is an error. `_ = x` ignores it, as in
   `_ = names.pop`. Only an `ignorable val` of an interface needs no `_ =`: `insert` and
-  `remove` of a Map, a SortedMap and a Set, as in `seen.insert word`.
+  `remove` of a Map, a SortedMap and a Set, as in `seen.insert word`. They can also be one side of an
+  `if` or `match` whose other side gives nothing: `if is_new then seen.insert word else print "again"`.
 
 ## Large Files
 
