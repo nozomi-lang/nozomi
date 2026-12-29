@@ -562,8 +562,10 @@ unsafe extern "C" {
 }
 /// Asks for a connection without waiting for it. Says if it is already there.
 fn connect_with(to: SocketAddr, v6: u8, in_progress: i32, head: impl Fn(u8, u8) -> [u8; 2]) -> io::Result<(TcpStream, bool)> {
-    // As the system wants it: `sockaddr_in` or `sockaddr_in6`.
-    let mut address = [0; 28];
+    // As the system wants it: `sockaddr_in` or `sockaddr_in6`, which has numbers of four bytes.
+    #[repr(align(4))]
+    struct Address([u8; 28]);
+    let Address(address) = &mut Address([0; 28]);
     address[2..4].copy_from_slice(&to.port().to_be_bytes());
 
     let (family, size) = match to {
