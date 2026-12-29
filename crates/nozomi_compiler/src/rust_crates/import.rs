@@ -3449,6 +3449,7 @@ impl Importer {
         let trait_path = trait_id.and_then(|id| p.docs.declared(id)).map(|d| d.path.clone());
         let mut from_trait = None;
         let mut trait_docs = None;
+        let mut is_order = false;
 
         if let Some(id) = trait_id {
             let declared = p.docs.declared(id).ok_or("a trait is unknown")?;
@@ -3457,7 +3458,9 @@ impl Importer {
             // Operators are written as such.
             let is_operator = OPERATORS.iter().any(|o| o.0 == short);
 
-            if std && (blanket || is_operator || OWN_WAY.contains(&short)) {
+            is_order = std && short == "Ord";
+
+            if std && (blanket || is_operator || OWN_WAY.contains(&short) && !is_order) {
                 return Ok(());
             }
 
@@ -3476,7 +3479,7 @@ impl Importer {
             let args = self.args(tr, &scope)?;
             let imported = self.traits.iter().any(|t| t.docs.declared(t.id).is_some_and(|d| d.path == declared.path));
 
-            if !std || imported {
+            if !std || imported || is_order {
                 let origin = if declared.own { p.docs.clone() } else { self.docs(&declared.path[0])? };
                 let own_id = if declared.own { Some(id) } else { origin.find(&declared.path) };
 
@@ -3502,6 +3505,8 @@ impl Importer {
         }
 
         let mut found: Vec<(&Json, Scope)> = own.iter().map(|i| (*i, scope.clone())).collect();
+        // `cmp` gives a number, as for every type of Nozomi.
+        found.retain(|(item, _)| !is_order || name(item) != "cmp");
 
         if let Some((docs, id)) = &trait_docs {
             let Some(item) = docs.item(*id) else { return Ok(()) };

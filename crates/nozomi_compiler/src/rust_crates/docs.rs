@@ -476,9 +476,13 @@ impl Docs {
     pub fn aliases_of(&self, of: Id) -> Vec<Id> {
         self.aliases().filter(|a| a.1 == of).map(|a| a.0).collect()
     }
-    /// The item of this crate that was declared at `path`.
+    /// The item of this crate that was declared at `path`. `Ord` is a trait there, and a derive.
     pub fn find(&self, path: &[String]) -> Option<Id> {
-        self.declared.iter().find(|(_, d)| d.own && d.path == path).map(|(id, _)| *id)
+        let mut all = self.declared.iter().filter(|(_, d)| d.own && d.path == path);
+        let first = all.next()?;
+        let is_macro = |d: &Declared| d.kind.contains("macro") || d.kind.starts_with("proc_");
+        let found = if is_macro(first.1) { all.find(|(_, d)| !is_macro(d)).unwrap_or(first) } else { first };
+        Some(*found.0)
     }
 }
 
