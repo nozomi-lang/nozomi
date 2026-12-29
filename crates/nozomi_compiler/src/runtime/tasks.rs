@@ -292,7 +292,8 @@ impl<T> Slots<T> {
 pub struct Limits {
     above: Option<Rc<Limits>>,
     until: Option<Instant>,
-    is_cancelled: Cell<bool>,
+    /// What stopped them before that time, or `DONE`.
+    why: Cell<u8>,
     /// The first operation gets one try, also without any time: `within (millis 0)`.
     is_new: Cell<bool>,
     below: RefCell<Slots<Weak<Limits>>>,
@@ -308,7 +309,7 @@ impl Limits {
     fn new(above: Option<Rc<Limits>>, until: Option<Instant>) -> Limits {
         let (below, waiting) = (Slots { items: vec![], free: vec![] }, Slots { items: vec![], free: vec![] });
         let (below, waiting) = (RefCell::new(below), RefCell::new(waiting));
-        Limits { above, until, is_cancelled: Cell::new(false), is_new: Cell::new(true), below, waiting, number: Cell::new(0) }
+        Limits { above, until, why: Cell::new(DONE), is_new: Cell::new(true), below, waiting, number: Cell::new(0) }
     }
     /// New ones under the ones of what runs now. A deadline can only get
     /// closer.
@@ -325,8 +326,8 @@ impl Limits {
         let mut at = Some(self);
 
         while let Some(limits) = at {
-            if limits.is_cancelled.get() {
-                return Some(CANCELLED);
+            if limits.why.get() != DONE {
+                return Some(limits.why.get());
             }
 
             at = limits.above.as_deref();
@@ -334,10 +335,11 @@ impl Limits {
 
         until.is_some_and(|until| until <= Instant::now()).then_some(TIMED_OUT)
     }
-    fn cancel(&self) {
-        self.is_cancelled.set(true);
+    fn cancel(&self) { self.stop(CANCELLED) }
+    fn stop(&self, why: u8) {
+        self.why.set(why);
         self.waiting.borrow().items.iter().flatten().for_each(wake);
-        self.below.borrow().items.iter().flatten().filter_map(Weak::upgrade).for_each(|l| l.cancel());
+        self.below.borrow().items.iter().flatten().filter_map(Weak::upgrade).for_each(|l| l.stop(why));
     }
 }
 impl Drop for Limits {

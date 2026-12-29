@@ -1,10 +1,17 @@
   slept 1
 work of 1
-  slept 100
-work of 100
-  slept 200
-work of 200
+  slept 300
+work of 300
+  slept 600
+work of 600
   slept 1
   slept 60
   slept 100
 ["work of 100", "work of 60"]
+  slept 1
+  slept 700
+["work of 700"]
+  slept 1
+  timed out, not 5000
+Ok "timed out"
+true

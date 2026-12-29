@@ -601,6 +601,9 @@ let mut answers = iter urls |> .map (fun url -> load client url) |> .buffer_unor
 `await answers.next` gives the next one that is done. If such a crate drops a task before it is
 done, what the task holds is dropped, and so are the tasks of its `Task.scope`.
 
+A task that a crate gives back before it is done, as `select_all` does, goes on where you await it.
+What stops it then is a `within` around that `await`.
+
 A crate that calls `spawn_local` needs a Tokio with one thread, and stops the program.
 
 ### Handlers

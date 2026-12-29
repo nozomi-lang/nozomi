@@ -40,22 +40,63 @@ impl<T> Fut<'_, T> {
     fn look_who_polls(&mut self, context: &Context) {
         if !is_ours(context) && !self.0.is_of_crate() {
             let work = std::mem::replace(&mut self.0, Box::pin(std::future::pending::<()>()));
-            self.0 = Box::pin(OfCrate { work: Some(work), task: Task::new(None) });
+            let limits = Rc::new(Limits::new(None, None));
+            self.0 = Box::pin(OfCrate { work: Some(work), task: Task::new(None), limits, under: None });
         }
     }
 }
 
-struct OfCrate<'a> { work: Option<Pin<Box<dyn Give + 'a>>>, task: Rc<Task> }
+struct OfCrate<'a> {
+    work: Option<Pin<Box<dyn Give + 'a>>>,
+    task: Rc<Task>,
+    /// Its own, because it can begin in a `within` and go on after that.
+    limits: Rc<Limits>,
+    under: Option<Under>,
+}
+/// The limits that the task is polled under now. They wake it when they stop.
+struct Under { limits: Rc<Limits>, task: Rc<Task>, place: usize }
+impl Under {
+    fn new(limits: Rc<Limits>, task: Rc<Task>) -> Under {
+        let place = limits.waiting.borrow_mut().add(task.clone());
+        limits.until.inspect(|time| task.wait_until(*time));
+        Under { limits, task, place }
+    }
+}
+impl Drop for Under {
+    fn drop(&mut self) {
+        self.limits.waiting.borrow_mut().take(self.place);
+        self.limits.until.inspect(|time| self.task.stop_waiting(*time));
+    }
+}
+impl OfCrate<'_> {
+    /// What stops those stops the task.
+    fn is_under(&mut self, limits: &Rc<Limits>) {
+        if !self.under.as_ref().is_some_and(|under| Rc::ptr_eq(&under.limits, limits)) {
+            self.under = Some(Under::new(limits.clone(), self.task.clone()));
+        }
+
+        if let Some(why) = limits.stopped().filter(|_| self.limits.why.get() == DONE) {
+            // It goes on at once, so nothing needs to wake it.
+            self.task.is_ready.set(true);
+            self.limits.stop(why);
+        }
+    }
+}
 impl Give for OfCrate<'_> {
     unsafe fn give(mut self: Pin<&mut Self>, context: &mut Context, to: *mut ()) -> bool {
         let by = if is_ours(context) { PolledBy::Task(task()) } else { PolledBy::Crate(context.waker().clone()) };
         *self.task.outside.0.borrow_mut() = Some(by);
+        let limits = HERE.with(|h| h.limits.replace(self.limits.clone()));
+        self.is_under(&limits);
         self.task.is_ready.set(false);
         let outside = HERE.with(|h| h.task.replace(self.task.clone()));
         let work = self.work.as_mut().expect("only `drop` takes it");
         // SAFETY: `to` is the same place, for the same value.
         let is_done = unsafe { work.as_mut().give(&mut Context::from_waker(our_waker()), to) };
-        HERE.with(|h| *h.task.borrow_mut() = outside);
+        HERE.with(|h| {
+            *h.task.borrow_mut() = outside;
+            *h.limits.borrow_mut() = limits;
+        });
         is_done
     }
     fn is_of_crate(&self) -> bool { true }
@@ -63,6 +104,7 @@ impl Give for OfCrate<'_> {
 impl Drop for OfCrate<'_> {
     fn drop(&mut self) {
         self.work = None;
+        self.under = None;
         self.task.leave_timers();
         self.task.outside.0.take();
     }

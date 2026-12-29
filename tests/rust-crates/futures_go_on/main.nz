@@ -13,8 +13,14 @@ let async part (time: u64) =
     | Ok () -> print "  slept #{time}"
     | Err why -> print "  #{why}, not #{time}"
 
+let async begin () : Result<Vector<async String>, Stopped> =
+  let (_, _, rest) = await (select_all [work 1, work 700])
+  Ok rest
+
+let async end (task: async String) : Result<String, Stopped> = Ok (await task)
+
 let async main () =
-  let (first, _, rest) = await (select_all [work 1, work 100, work 200])
+  let (first, _, rest) = await (select_all [work 1, work 300, work 600])
   print first
 
   // By another crate, and by the program itself.
@@ -25,3 +31,15 @@ let async main () =
 
   let (_, _, rest) = await (select_all [work 1, work 60, work 100])
   print "#{await (join_all rest):?}"
+
+  // It has nothing to do any more with the `within` that it began in.
+  match await within (millis 500) begin with
+    | Ok rest -> print "#{await (join_all rest):?}"
+    | Err why -> print "#{why}"
+
+  // It ends with the one that it is awaited in.
+  let start = Time.now
+  let (_, _, mut rest) = await (select_all [work 1, work 5000])
+  let Some last = rest.pop else return
+  print "#{await within (millis 20) (end last):?}"
+  print "#{start.elapsed < secs 4}"
