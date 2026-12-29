@@ -1,6 +1,10 @@
 struct Step
   time: Duration
 
+enum Wait
+  | Short Duration
+  | Long { time: Duration }
+
 let total (steps: &Vector<Step>) = steps.map .time |> .fold (secs 0) (_ + _)
 
 let left (limit: &Duration) (used: &Duration) = if used > limit then nanos 0 else limit - used
@@ -23,6 +27,12 @@ let main () =
   steps[at].time -= steps[0].time
   print "#{total steps} #{steps.map .time |> .max:?}"
   print "#{left limit (millis 400)} #{left limit (secs 9)}"
+
+  // `:?` shows what a print does, also inside a value.
+  let times = [secs 5, millis 1500, micros 20, nanos 1001, nanos 7, secs 0, nanos u64.MAX]
+  print "#{times:?} #{times.map (fun time -> "#{time}"):?}"
+  print "#{steps[2]:?} #{Some (secs 1):?} #{(secs 1, 2u32):?}"
+  print "#{Wait.Short (millis 3):?} #{Wait.Long { time: secs 60 }:?} #{secs 5:?} |#{millis 9:>6?}|"
 
   // The largest one.
   let longest = nanos u64.MAX

@@ -223,6 +223,12 @@ pub fn debug(v: &Value) -> String {
         Value::Struct(o) => {
             let TypeKind::Struct { fields } = &o.ty.kind else { return o.ty.name.clone() };
             let vals = o.fields.borrow();
+
+            if let (true, Some(nanos)) = (crate::link::is_duration(&o.ty.name), vals.first().and_then(Value::as_whole))
+            {
+                return duration(u64::try_from(nanos).unwrap_or(0));
+            }
+
             let inner: Vec<String> =
                 fields.iter().zip(vals.iter()).map(|(n, v)| format!("{n}: {}", debug(v))).collect();
             format!("{} {{ {} }}", crate::link::short_name(&o.ty.name), inner.join(", "))
@@ -256,6 +262,17 @@ pub fn debug(v: &Value) -> String {
         }
         Value::Func(_) => "<function>".into(),
         Value::Type(t) => format!("<type {}>", t.name),
+    }
+}
+
+/// The text of the `Display` of a Duration, as in `runtime.rs`.
+fn duration(nanos: u64) -> String {
+    let units = [(1_000_000_000, "s"), (1_000_000, "ms"), (1000, "us"), (1, "ns")];
+    let (size, unit) = units.into_iter().find(|unit| nanos >= unit.0).unwrap_or((1, "ns"));
+
+    match nanos % size {
+        0 => format!("{}{unit}", nanos / size),
+        _ => format!("{:.2}{unit}", nanos as f64 / size as f64),
     }
 }
 

@@ -2399,6 +2399,17 @@ pub trait Length: Copy {
     fn div(self, n: impl TryInto<u128>, at: &str) -> Self {
         match factor(n, at) { 0 => trap("division by zero", at), n => Self::of((self.nanos() as u128 / n) as u64) }
     }
+    /// The text of its `Display`, for `#{time:?}`.
+    fn debug(self, out: &mut String) {
+        let nanos = self.nanos();
+        let units = [(1_000_000_000, "s"), (1_000_000, "ms"), (1000, "us"), (1, "ns")];
+        let (size, unit) = units.into_iter().find(|unit| nanos >= unit.0).unwrap_or((1, "ns"));
+
+        out.push_str(&match nanos % size {
+            0 => format!("{}{unit}", nanos / size),
+            _ => format!("{:.2}{unit}", nanos as f64 / size as f64),
+        });
+    }
 }
 fn factor(n: impl TryInto<u128>, at: &str) -> u128 {
     match n.try_into() { Ok(n) => n, Err(_) => trap("a Duration can't be below zero", at) }

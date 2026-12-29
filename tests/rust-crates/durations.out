@@ -1,9 +1,9 @@
-5s Some Duration { nanos: 250000000 } [Duration { nanos: 1000000000 }, Duration { nanos: 3000000000 }] Some Duration { nanos: 3000000000 }
+5s Some 250ms [1s, 3s] Some 3s
 true true 5000
-7s None [Duration { nanos: 2500000000 }, Duration { nanos: 4500000000 }] {"limit": Duration { nanos: 7000000000 }}
+7s None [2.50s, 4.50s] {"limit": 7s}
 3s
 true
-Some Duration { nanos: 2000000000 } 1
+Some 2s 1
 2.50s true 2.5 5s 500
 5s 5s 500ms
 3.25s

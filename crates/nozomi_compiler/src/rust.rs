@@ -1112,6 +1112,9 @@ impl<'a> Printer<'a> {
                     put!(self, "}}\nimpl nz::Length for {name} {{\n");
                     put!(self, "    fn nanos(self) -> u64 {{ self.f_nanos }}\n");
                     put!(self, "    fn of(f_nanos: u64) -> Self {{ {name} {{ f_nanos }} }}\n");
+                    put!(self, "}}\nimpl nz::Show for {name} {{\n");
+                    put!(self, "    fn debug(&self, out: &mut String) {{ nz::Length::debug(*self, out) }}\n}}\n\n");
+                    return;
                 }
 
                 put!(self, "}}\nimpl{bounds} nz::Show for {name}{args} {{\n    fn debug(&self, out: &mut String) {{\n        out.push_str(\"{source} {{ \");\n");
