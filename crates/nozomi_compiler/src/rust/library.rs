@@ -48,6 +48,12 @@ impl std::fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+impl std::convert::From<Error> for std::io::Error {
+    fn from(e: Error) -> std::io::Error {
+        std::io::Error::other(e)
+    }
+}
 ";
 const HIDDEN: &str = "\
 pub struct {name}(nozomi::{inside});
@@ -159,6 +165,11 @@ pub fn print_crate<'a>(
         w.out.push_str(ERROR);
     }
 
+    let lib_errors = w.used_lib_errors(exports);
+    for (nozomi_name, rust_name) in &lib_errors {
+        w.shown_lib_error(nozomi_name, rust_name);
+    }
+
     w.use_tables(start);
     let second = w.out.len();
     put!(w, "{head}\n{LINTS}\n");
@@ -184,6 +195,10 @@ pub fn print_crate<'a>(
             Export::Impl { of, tr, number } => w.from_rust(&method_name(of, tr), &p.listed[*number]),
             Export::Method { of, name, number, .. } => w.from_rust(&inherent_name(of, name), &p.listed[*number]),
         }
+    }
+
+    for (nozomi_name, rust_name) in &lib_errors {
+        w.display_lib_error(nozomi_name, rust_name);
     }
 
     put!(w, "}}\n\n");
@@ -332,6 +347,75 @@ impl Printer<'_> {
             }
         })
     }
+    /// Which standard library error types appear in the exported API, sorted by Rust name.
+    fn used_lib_errors(&self, exports: &[Export]) -> Vec<(String, String)> {
+        let mut found = Vec::new();
+        for (nozomi_name, rust_name) in &self.crates.lib_errors {
+            let target = Ty::Named(nozomi_name.clone(), vec![]);
+            let has_one = |t: &Ty| self.crates.inside(t).any(&|t| *t == RustTy::Twin(target.clone()));
+            let used = exports.iter().any(|e| match e {
+                Export::Type { name, generics, .. } => {
+                    let args = generics.iter().map(|g| Ty::Param(g.clone())).collect();
+                    fields(self.types[&Ty::Named(name.clone(), args)]).any(|f| has_one(&f.ty))
+                }
+                Export::Fn { number, .. }
+                | Export::Const { number, .. }
+                | Export::Impl { number, .. }
+                | Export::Method { number, .. } => {
+                    let f = &self.program.listed[*number];
+                    has_one(&without_borrows(&f.ret)) || f.params.iter().any(|(_, t)| has_one(t))
+                }
+            });
+            if used {
+                found.push((nozomi_name.clone(), rust_name.clone()));
+            }
+        }
+        found.sort_by(|a, b| a.1.cmp(&b.1));
+        found
+    }
+    fn shown_lib_error(&mut self, nozomi_name: &str, rust_name: &str) {
+        let ty = Ty::Named(nozomi_name.into(), vec![]);
+        let inside = self.ty_for_rust(&ty);
+        let derives: Vec<&str> = ["Clone", "Copy", "PartialEq", "Eq"]
+            .into_iter()
+            .filter(|tr| self.has_trait(&ty, tr, &mut Vec::new()))
+            .collect();
+        put!(self, "\n");
+        if !derives.is_empty() {
+            put!(self, "#[derive({})]\n", derives.join(", "));
+        }
+        put!(self, "pub struct {rust_name}(nozomi::{inside});\n\n");
+        put!(self, "impl std::fmt::Debug for {rust_name} {{\n");
+        put!(self, "    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{\n");
+        put!(self, "        f.debug_tuple(\"{rust_name}\").field(&self.to_string()).finish()\n");
+        put!(self, "    }}\n}}\n\n");
+        put!(self, "impl std::fmt::Display for {rust_name} {{\n");
+        put!(self, "    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{\n");
+        put!(self, "        f.pad(&nozomi::from_rust::display_{rust_name}(self))\n");
+        put!(self, "    }}\n}}\n\n");
+        put!(self, "impl std::error::Error for {rust_name} {{}}\n");
+        if matches!(rust_name, "NetError" | "ProcessError") {
+            put!(self, "\nimpl std::convert::From<{rust_name}> for std::io::Error {{\n");
+            put!(self, "    fn from(e: {rust_name}) -> std::io::Error {{\n");
+            put!(self, "        std::io::Error::other(e)\n");
+            put!(self, "    }}\n}}\n");
+        }
+    }
+    fn display_lib_error(&mut self, nozomi_name: &str, rust_name: &str) {
+        let ty = Ty::Named(nozomi_name.into(), vec![]);
+        put!(
+            self,
+            "\n    #[inline]\n    pub fn display_{rust_name}(x: &crate::{rust_name}) -> ::std::string::String {{\n"
+        );
+        if let Some(fmt_fn) = self.filled_maps.get(&ty) {
+            put!(self, "        nz::rust_text(super::{fmt_fn}(&x.0))\n");
+        } else {
+            put!(self, "        let mut out = nz::line();\n");
+            put!(self, "        nz::Show::debug(&x.0, &mut out);\n");
+            put!(self, "        nz::rust_text(out)\n");
+        }
+        put!(self, "    }}\n");
+    }
     /// A `use` line at `start` for the maps and sets after it.
     fn use_tables(&mut self, start: usize) {
         let is_used = |name: &&str| self.out[start..].contains(&format!("{name}<")) && self.known(name, "") == *name;
@@ -398,6 +482,9 @@ impl Printer<'_> {
             RustTy::Ref(false, t) => format!("&{}", one(t)),
             RustTy::Param(name) | RustTy::Core(Ty::Param(name)) => name.clone(),
             RustTy::Twin(Ty::Error) => "Error".into(),
+            RustTy::Twin(Ty::Named(n, _)) if self.crates.lib_errors.contains_key(n) => {
+                self.crates.lib_errors[n].clone()
+            }
             RustTy::Twin(Ty::Named(n, args)) => {
                 let name = rust_word(crate::link::short_name(n));
                 if args.is_empty() {

@@ -283,6 +283,7 @@ impl<'a> Lowerer<'a> {
                 }
                 _ => (format!("`{t}` borrows from something"), OWNED.into()),
             },
+            Ty::Named(n, args) if args.is_empty() && self.crates.lib_errors.contains_key(n) => return None,
             Ty::Named(n, args) if listed.types.iter().any(|(name, gs, _)| name == n && gs.len() == args.len()) => {
                 return args.iter().find_map(|t| self.not_for_rust(t, listed));
             }

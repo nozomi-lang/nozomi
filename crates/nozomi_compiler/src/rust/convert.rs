@@ -755,6 +755,12 @@ impl Printer<'_> {
         let Ty::Named(n, _) = t else { unreachable!("only a type with a name has a derive") };
         let short = crate::link::short_name(n);
 
+        if let Ty::Named(n, _) = t {
+            if let Some(rust_name) = self.crates.lib_errors.get(n) {
+                return format!("crate::{rust_name}");
+            }
+        }
+
         if self.is_shown(t) {
             let Ty::Named(n, args) = t else { unreachable!() };
             let base = format!("crate::{}", rust_word(crate::link::short_name(n)));
@@ -775,6 +781,12 @@ impl Printer<'_> {
     /// The Rust type that has the derives of `t`, and the way there and back.
     pub(super) fn twin(&mut self, t: &TypeDef) {
         let Ty::Named(n, _) = &t.ty else { return };
+        if self.crates.lib_errors.contains_key(n) && self.program.twins.contains(&t.ty) {
+            let (name, twin, own) = (self.names[&t.ty].clone(), self.twin_path(&t.ty), self.ty_for_rust(&t.ty));
+            put!(self, "fn to_rust_{name}(x: {own}) -> {twin} {{ {twin}(x) }}\n");
+            put!(self, "fn from_rust_{name}(x: {twin}) -> {own} {{ x.0 }}\n\n");
+            return;
+        }
         let Some(derives) = self.crates.derives.get(n).filter(|_| self.program.twins.contains(&t.ty)) else { return };
         let (start, parts, found) = (self.out.len(), self.map.len(), self.attributes.len());
         let (name, twin, short) = (self.names[&t.ty].clone(), self.twin_path(&t.ty), crate::link::short_name(n));

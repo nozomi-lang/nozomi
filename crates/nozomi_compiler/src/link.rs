@@ -492,6 +492,20 @@ fn link_with(
     let mut imported = l.rust.take().map(|rust| rust.finish(&l.members, &own_methods(&items))).unwrap_or_default();
     imported.crates.set = l.loaded_std.get("Set").map(|i| l.modules[*i].name.clone());
     imported.crates.sorted_map = l.loaded_std.get("SortedMap").map(|i| l.modules[*i].name.clone());
+
+    for (module, item, rust_name) in [
+        ("Net", "Error", "NetError"),
+        ("Json", "Problem", "JsonProblem"),
+        ("Process", "Error", "ProcessError"),
+        ("Channel", "Error", "ChannelError"),
+        ("Time", "Stopped", "Stopped"),
+        ("Verify", "Problem", "VerifyProblem"),
+    ] {
+        if let Some(&i) = l.loaded_std.get(module) {
+            let full = format!("{}.{item}", l.modules[i].name);
+            imported.crates.std_errors.insert(full, rust_name.into());
+        }
+    }
     imported.crates.derives = std::mem::take(&mut l.derives);
     items.splice(..0, imported.items);
     l.warnings.append(&mut imported.warnings);

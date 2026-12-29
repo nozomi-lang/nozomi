@@ -933,7 +933,8 @@ impl<'a> Printer<'a> {
                     self.orders(t, &name, &args);
                 }
 
-                put!(self, "{derives}enum {name}{args} {{\n");
+                let seen = if self.crates.is_hidden(&t.ty) { "pub(super) " } else { "" };
+                put!(self, "{derives}{seen}enum {name}{args} {{\n");
 
                 for v in variants {
                     let tys: Vec<String> = v.fields.iter().map(|f| self.ty_with(&f.ty, long)).collect();

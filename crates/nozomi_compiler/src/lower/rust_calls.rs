@@ -214,6 +214,14 @@ impl<'a> Lowerer<'a> {
         }
 
         if self.crates.is_hidden(t) {
+            if self.crates.lib_errors.contains_key(n) && !self.filled.contains_key(t) {
+                if let Some((def, _)) =
+                    self.t.methods.get(n).into_iter().flatten().find(|(_, tr)| tr.as_deref() == Some("Display"))
+                {
+                    let (core, ..) = self.root(Some(n.clone()), def);
+                    self.filled.insert(t.clone(), core);
+                }
+            }
             return;
         }
 

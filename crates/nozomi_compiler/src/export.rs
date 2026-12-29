@@ -426,6 +426,8 @@ fn with_items(
         })
     };
     crates.shows_error = !items.iter().any(|item| item.name == "Error");
+    crates.lib_errors = std::mem::take(&mut crates.std_errors);
+    crates.lib_errors.retain(|_, rust_name| !items.iter().any(|item| item.name == *rust_name));
 
     for item in items {
         let (name, span) = (item.name.clone(), there(&item.span));

@@ -1089,3 +1089,79 @@ fn btree_map_preserves_order_and_mutates() {
     let (ok, said) = run("cargo", &folder.join("app"), &["check", "--offline"]);
     assert!(!ok, "HashMap unexpectedly compiled for SortedMap:\n{said}");
 }
+
+#[test]
+fn library_errors_work_with_question_mark_and_io_error() {
+    let folder = for_test("crate-lib-errors");
+    write(
+        &folder,
+        "ops.nzi",
+        "\
+val read_text : &String -> Result<String, Io.Error>
+val parse_num : &String -> Result<f64, Json.Problem>
+val bind_bad : &String -> Result<String, Net.Error>
+",
+    );
+    write(
+        &folder,
+        "ops.nz",
+        "\
+let read_text (path: &String) : Result<String, Io.Error> =
+  Fs.read path
+
+let parse_num (text: &String) : Result<f64, Json.Problem> =
+  match try Json.parse text with
+    | .Number n -> Ok n
+    | _ -> Ok 0.0
+
+let bind_bad (addr: &String) : Result<String, Net.Error> =
+  let listener = try Net.listen addr
+  Ok listener.address
+",
+    );
+    make(&folder, "ops");
+
+    write(
+        &folder,
+        "app/Cargo.toml",
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nops = { path = \"../ops\" }\n",
+    );
+    write(
+        &folder,
+        "app/src/lib.rs",
+        r#"fn read_as_io(path: &str) -> std::io::Result<String> {
+    Ok(ops::read_text(path)?)
+}
+
+fn bind_as_io(addr: &str) -> std::io::Result<String> {
+    Ok(ops::bind_bad(addr)?)
+}
+
+fn parse_as_dyn(text: &str) -> Result<f64, Box<dyn std::error::Error>> {
+    Ok(ops::parse_num(text)?)
+}
+
+#[test]
+fn library_errors_display_and_convert() {
+    let io_err = read_as_io("no-such-file.txt").unwrap_err();
+    assert!(!io_err.to_string().is_empty());
+
+    let net_err = bind_as_io("not-an-address").unwrap_err();
+    assert!(!net_err.to_string().is_empty());
+
+    let json_err = parse_as_dyn("{bad").unwrap_err();
+    assert!(!json_err.to_string().is_empty());
+    assert_eq!(parse_as_dyn("42").unwrap(), 42.0);
+}
+"#,
+    );
+
+    let (ok, said) = run("cargo", &folder.join("app"), &["test", "--offline", "--quiet"]);
+    assert!(ok, "{said}");
+
+    // JsonProblem does not convert into std::io::Error via `?`.
+    write(&folder, "app/src/bad.rs", "fn f() -> std::io::Result<f64> { Ok(ops::parse_num(\"1\")?) }\n");
+    write(&folder, "app/src/lib.rs", "mod bad;\n");
+    let (ok, said) = run("cargo", &folder.join("app"), &["check", "--offline"]);
+    assert!(!ok, "JsonProblem unexpectedly converted to std::io::Error:\n{said}");
+}

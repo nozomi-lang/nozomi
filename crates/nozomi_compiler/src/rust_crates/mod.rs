@@ -37,6 +37,10 @@ pub struct Crates {
     pub set: Option<String>,
     /// The library SortedMap, which Rust gets as a `BTreeMap`.
     pub sorted_map: Option<String>,
+    /// Standard library error types that can cross to Rust: Nozomi full name -> Rust name.
+    pub lib_errors: HashMap<String, String>,
+    /// The errors of the library that the program loads. They become `lib_errors` with `--crate`.
+    pub std_errors: HashMap<String, String>,
     /// A crate for Rust has a type for `Error`.
     pub shows_error: bool,
     pub libraries: Libraries,
@@ -68,7 +72,7 @@ pub struct Derives {
 impl Crates {
     /// Does a crate for Rust show this type without its fields?
     pub fn is_hidden(&self, t: &Ty) -> bool {
-        matches!(t, Ty::Named(n, _) if self.derives.get(n).is_some_and(|d| d.is_hidden))
+        matches!(t, Ty::Named(n, _) if self.derives.get(n).is_some_and(|d| d.is_hidden) || self.lib_errors.contains_key(n))
     }
     /// The names of the types whose values can hold a borrow: `Rust.regex.Match`.
     pub fn lent_types(&self) -> HashSet<String> {
@@ -140,6 +144,7 @@ impl Crates {
                 RustTy::Named(n.clone(), args.iter().map(|t| self.inside(t)).collect())
             }
             Ty::Named(n, _) if self.derives.contains_key(n) => RustTy::Twin(t.clone()),
+            Ty::Named(n, args) if args.is_empty() && self.lib_errors.contains_key(n) => RustTy::Twin(t.clone()),
             Ty::Error if self.shows_error => RustTy::Twin(Ty::Error),
             t => RustTy::Core(t.clone()),
         }
