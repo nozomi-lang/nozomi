@@ -379,7 +379,6 @@ impl<'a> Printer<'a> {
     }
     /// The types and functions. Do they have SIMD types of their own?
     fn code(&mut self) -> bool {
-        self.lent_parts();
         let (functions, has_lanes) = self.types_and_functions();
 
         if self.has_parts {
@@ -392,6 +391,7 @@ impl<'a> Printer<'a> {
     /// Where each function is, and the answer to the same question.
     fn types_and_functions(&mut self) -> (Vec<Span>, bool) {
         let p = self.program;
+        self.lent_parts();
 
         for t in p.types.iter() {
             let mut params = Vec::new();

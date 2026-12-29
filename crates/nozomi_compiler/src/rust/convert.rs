@@ -97,7 +97,7 @@ const RUST_LIST: &str = "collect::<::std::vec::Vec<_>>()";
 /// Only `lend_rust_…` makes one, for a value that is asked for its text and dropped before what
 /// it points to can change.
 const LENT: &str = r#"
-pub struct Lent<T>(*const T);
+pub struct Lent<T>(pub *const T);
 impl<T> std::ops::Deref for Lent<T> {
     type Target = T;
     // SAFETY: it points to a value that is borrowed for longer.
@@ -1136,7 +1136,7 @@ impl Printer<'_> {
     /// What the types with a borrowed part have in place of it.
     pub(super) fn lent_parts(&mut self) {
         if self.program.types.iter().any(|t| self.program.twins.contains(&t.ty) && self.is_lent_for_text(&t.ty)) {
-            self.out += LENT;
+            self.item(|w| w.out += LENT);
         }
     }
     /// `default_value_t = Format::Text` has the name of a type that a field has.
