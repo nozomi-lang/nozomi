@@ -21,6 +21,10 @@ let async price (name: &String) : Result<u32, String> =
     | 0 -> Err "a tea without a name"
     | n -> Ok (u32.truncate_from n * 2)
 
+let async too_late () : Result<u32, String> =
+  await pause 60_000
+  Err "too late"
+
 let async hello () : String = "hello"
 
 let async tea (shop: State<Arc<Shop>>) (name: Last<String>) : Result<String, (u16, String)> =
@@ -46,7 +50,7 @@ let async slow (shop: State<Arc<Shop>>) : String =
 
 let async both (number: Last<u32>) : String =
   let (a, b) = await join (price "mint") (pause (u64.from number.0))
-  let c = await race (price "oolong") (price "")
+  let c = await race (price "oolong") too_late
   let d = await try_join (price "rooibos") (price "")
   "#{a:?} #{b:?} #{c:?} #{d:?}"
 
