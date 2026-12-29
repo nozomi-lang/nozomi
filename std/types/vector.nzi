@@ -138,9 +138,10 @@ impl Vector<T>
   /// Pairs of a place, from 0 on, and the item there.
   val enumerate : &self -> Vector<(usize, &T)>
   /// Groups of so many items. The last one may be smaller. Those of a Vector that stays are
-  /// parts of it, as in `&xs[0..2]`.
+  /// parts of it, as in `&xs[0..2]`. A group of 0 items stops the program.
   val chunks : &self -> usize -> Vector<&Vector<T>>
   /// Every run of so many neighbours: `[1, 2, 3].windows 2` is `[[1, 2], [2, 3]]`.
+  /// A run of 0 items stops the program.
   /// They are parts, as in `chunks`. In a chain they are copies, as an item is in more than
   /// one of them.
   val windows : &self -> usize -> Vector<&Vector<T>>

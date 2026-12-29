@@ -1,0 +1,3 @@
+let main () =
+  let xs = [1i32, 2]
+  print "#{xs.map .abs |> .windows 0:?}"

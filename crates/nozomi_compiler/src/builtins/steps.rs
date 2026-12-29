@@ -119,8 +119,16 @@ impl<'a> Steps<'a> {
             "skip" => Step::Skip(before, as_place(&arg()?, span)?),
             "take_while" => Step::TakeWhile(Some(before), arg()?, span.clone()),
             "skip_while" => Step::SkipWhile(before, Some(arg()?), span.clone()),
-            "chunks" => Step::Chunks(Some(before), as_place(&arg()?, span)?),
-            "windows" => Step::Windows(before, as_place(&arg()?, span)?, None),
+            "chunks" | "windows" => {
+                let size = as_place(&arg()?, span)?;
+                if size == 0 {
+                    return err(span, format!("`{name}` needs at least 1 item in a group"));
+                }
+                match name {
+                    "chunks" => Step::Chunks(Some(before), size),
+                    _ => Step::Windows(before, size, None),
+                }
+            }
             "zip" => Step::Zip(before, Steps::of(&arg()?, span)?),
             _ => unreachable!("not a step: {name}"),
         };

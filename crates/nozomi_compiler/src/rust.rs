@@ -3344,6 +3344,10 @@ impl{args} nz::Show for {name}{args} {{
                         | "option.expect"
                         | "result.unwrap"
                         | "result.expect"
+                        | "steps.chunks"
+                        | "steps.windows"
+                        | "steps.chunks_of"
+                        | "steps.windows_of"
                 );
                 let f = format!("nz::{}{turbofish}", n.replace('.', "_"));
                 // Both Vectors can have borrows in them.

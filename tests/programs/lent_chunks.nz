@@ -26,10 +26,10 @@ let main () =
 
   // With no item, all, or more than there are.
   let none: Vector<u32> = []
-  print "#{none.chunks 2:?} #{none.windows 2:?} #{none.windows 0:?} #{none.chunks 0:?}"
-  print "#{grid.cells.chunks 0:?} #{grid.cells[..2].windows 0:?} #{grid.cells.chunks 100:?}"
+  print "#{none.chunks 2:?} #{none.windows 2:?}"
+  print "#{grid.cells.chunks 100:?}"
   let numbers: Range<u32> = 0..3
-  print "#{numbers.chunks 0:?} #{numbers.windows 0:?} #{numbers.windows 2:?}"
+  print "#{numbers.windows 2:?}"
 
   // Parts of parts, and of a text's bytes.
   print "#{grid.cells[1..6].chunks 2 |> .map (fun c -> c.windows 2 |> .len):?}"

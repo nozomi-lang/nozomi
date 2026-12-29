@@ -1639,10 +1639,14 @@ pub fn steps_take_while<I: Iterator, F: FnMut(&I::Item) -> bool>(it: I, f: F) ->
 pub fn steps_take_while_copied<I: Iterator<Item: Copy>, F: FnMut(I::Item) -> bool>(it: I, f: F) -> TakeWhile<I, ByCopy<F>> { TakeWhile(Some(it), ByCopy(f)) }
 pub fn steps_skip_while<I: Iterator, F: FnMut(&I::Item) -> bool>(it: I, f: F) -> SkipWhile<I, ByBorrow<F>> { SkipWhile(it, ByBorrow(f), true) }
 pub fn steps_skip_while_copied<I: Iterator<Item: Copy>, F: FnMut(I::Item) -> bool>(it: I, f: F) -> SkipWhile<I, ByCopy<F>> { SkipWhile(it, ByCopy(f), true) }
-pub(super) fn steps_chunks<I: Iterator>(it: I, size: usize) -> Chunks<I> { Chunks(Some(it), size) }
-pub(super) fn steps_windows<I: Iterator<Item: Clone>>(it: I, size: usize) -> Windows<I> { Windows(it, size, None) }
-pub fn steps_chunks_of<T>(items: List<'_, T>, size: usize) -> ChunksOf<'_, T> { ChunksOf(items.0, size) }
-pub fn steps_windows_of<T>(items: List<'_, T>, size: usize) -> WindowsOf<'_, T> { WindowsOf(items.0, size) }
+fn group_size(name: &str, size: usize, at: &str) -> usize {
+    if size == 0 { trap(&format!("`{name}` needs at least 1 item in a group"), at) }
+    size
+}
+pub(super) fn steps_chunks<I: Iterator>(it: I, size: usize, at: &str) -> Chunks<I> { Chunks(Some(it), group_size("chunks", size, at)) }
+pub(super) fn steps_windows<I: Iterator<Item: Clone>>(it: I, size: usize, at: &str) -> Windows<I> { Windows(it, group_size("windows", size, at), None) }
+pub fn steps_chunks_of<'a, T>(items: List<'a, T>, size: usize, at: &str) -> ChunksOf<'a, T> { ChunksOf(items.0, group_size("chunks", size, at)) }
+pub fn steps_windows_of<'a, T>(items: List<'a, T>, size: usize, at: &str) -> WindowsOf<'a, T> { WindowsOf(items.0, group_size("windows", size, at)) }
 pub fn items_collect<T>(it: impl Iterator<Item = T>) -> Vector<T> { it.collect() }
 
 pub struct FilterCopied<I, F>(I, F);
