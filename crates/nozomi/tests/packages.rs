@@ -241,6 +241,11 @@ fn a_problem_in_a_git_package_shows_its_address() {
         ]
     );
     assert_eq!(after(&wants(&url))[0], format!("error[package]: the package in `{url}` needs itself"));
+
+    // Git runs in the cache, so it would look for this one there.
+    assert_eq!(after(""), [""; 0]);
+    let (is_added, out) = nozomi(&app, &["add", "more", "--git", "../words"]);
+    assert!(!is_added && out.starts_with("error: `../words` isn't the address of a Git repository\n"), "{out}");
 }
 
 fn library(mark: &str) -> String {

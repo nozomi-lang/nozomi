@@ -537,6 +537,12 @@ impl Lock {
     /// The folder with the files of a commit. Every package of the repository uses the same one,
     /// so that they share what they need of each other.
     fn fetch(&mut self, name: &str, url: &str, wanted: &str) -> Result<PathBuf, Problem> {
+        // Git would look for it from our cache.
+        if !url.contains(':') && !Path::new(url).is_absolute() {
+            let help = "write one like `https://example.org/words`, or the whole path of a folder: `/home/ann/words`";
+            return Err((format!("`{url}` isn't the address of a Git repository"), Some(help.into())));
+        }
+
         let is_it = |l: &&Locked| l.git == url && l.wanted == wanted;
         let known = self.used.iter().chain(&self.old).find(is_it).map(|l| l.rev.clone());
         let folder = cache().join("packages");
