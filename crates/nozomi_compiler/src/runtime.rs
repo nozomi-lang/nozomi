@@ -311,9 +311,13 @@ pub fn int_from<T: Int>(x: impl Number, at: &str) -> T {
 pub fn int_truncate_from<T: Int>(x: impl Number, at: &str) -> T {
     match x.truncate() { Some(x) => x, None => trap(&format!("{} doesn't fit in {}", x.text(), T::NAME), at) }
 }
+#[inline(always)]
 pub fn int_try_from<T: Int>(x: impl Number) -> Result<T, String> {
-    x.to_int().ok_or_else(|| format!("{} doesn't fit in {}", x.text(), T::NAME).into())
+    match x.to_int() { Some(x) => Ok(x), None => Err(no_fit(x, T::NAME)) }
 }
+#[cold]
+#[inline(never)]
+fn no_fit(x: impl Number, name: &str) -> String { format!("{} doesn't fit in {name}", x.text()).into() }
 stops! {
     fn misfit(x: impl Number, name: &str, at: &str) {
         trap(&format!("{} doesn't fit in {name}: use `{name}.try_from`", x.text()), at)
@@ -1896,12 +1900,16 @@ pub fn option_unwrap_or_else<T>(x: Option<T>, f: impl FnOnce() -> T) -> T { x.un
 pub fn option_map<T, U>(x: Option<T>, f: impl FnOnce(T) -> U) -> Option<U> { x.map(f) }
 pub fn result_is_ok<T, E>(x: &Result<T, E>) -> bool { x.is_ok() }
 pub fn result_is_err<T, E>(x: &Result<T, E>) -> bool { x.is_err() }
+#[inline(always)]
 pub fn result_unwrap<T, E: Show>(x: Result<T, E>, at: &str) -> T {
-    x.unwrap_or_else(|e| {
-        let mut s = text("called `unwrap` on Err");
-        payload(&e, &mut s);
-        trap(&s, at)
-    })
+    match x { Ok(x) => x, Err(e) => unwrap_err(&e, at) }
+}
+#[cold]
+#[inline(never)]
+fn unwrap_err(e: &impl Show, at: &str) -> ! {
+    let mut s = text("called `unwrap` on Err");
+    payload(e, &mut s);
+    trap(&s, at)
 }
 pub fn result_expect<T, E>(x: Result<T, E>, m: Str<'_>, at: &str) -> T { x.unwrap_or_else(|_| trap(m.0, at)) }
 pub fn result_unwrap_or<T, E>(x: Result<T, E>, d: T) -> T { x.unwrap_or(d) }
