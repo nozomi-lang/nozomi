@@ -431,15 +431,15 @@ isn't an `Item` of the other, unless both take it from the same Rust crate.
   its brackets, can be used only where it is made. It can't be shown, stored or
   given to a function of yours, and what is in it can't be taken out.
 - `check` doesn't know everything that a Rust function wants of its arguments. It finds
-  a value of Nozomi's own type that lacks a trait of the crate, or one of `Copy`,
-  `Display`, `ToString`, `Eq`, `Ord`, `Hash`, `Iterator`, `IntoIterator` and `Fn`. This
+  a value of Nozomi's own type, or of a type of Rust's library, that lacks a trait of the
+  crate, or one of `Copy`, `Default`, `Display`, `ToString`, `Eq`, `Ord`, `Hash`,
+  `Iterator`, `IntoIterator` and `Fn`. This
   also goes for what a method wants of its type, such as the `Ord` keys of a `BTreeMap`,
   and of the items in a list, such as `Ord` in `par_sort`. It knows what the types of a
   crate can be made from, as with `Into<Text>`, what has bytes, that only numbers add up,
-  and that a key is looked up by its own type.
+  and that a key is looked up by its own type. Rust knows no `Default` of your types.
   The rest is found by `run` and `build`:
-  - other traits of Rust's library, such as `Debug`, and most with a type in their
-    brackets, such as `Extend<T>`;
-  - values of a type from a crate, or of one with a Rust derive;
-  - a function of yours without types in its signature that passes its argument on;
+  - other traits of Rust's library, such as `Debug` and `Clone`, the `Copy` of a type of
+    Rust, and most with a type in their brackets, such as `Extend<T>`;
+  - a trait of one crate for a type of another, or for one with a Rust derive;
   - text where only one of `&str` and `String` will do.

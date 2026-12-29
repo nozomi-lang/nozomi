@@ -372,6 +372,11 @@ impl<'a> Checker<'a> {
             map.insert(*v, self.fresh(kind, span));
         }
 
+        for (ty, tr) in &s.asks {
+            let ty = self.subst_vars(ty, &map);
+            self.deferred.push(Deferred::Impl { ty, tr: tr.clone(), span: span.clone(), param: None });
+        }
+
         let mut pmap = HashMap::new();
 
         for p in &s.params {
@@ -632,10 +637,20 @@ impl<'a> Checker<'a> {
             }
         }
 
-        let vars = fv.into_iter().filter(|v| self.vars[*v as usize].kind == Kind::Any && !locked.contains(v)).collect();
+        let vars: Vec<u32> =
+            fv.into_iter().filter(|v| self.vars[*v as usize].kind == Kind::Any && !locked.contains(v)).collect();
         let mut params = Vec::new();
         self.free_params(t, &mut params);
-        Scheme { vars, params, ty: t.clone() }
+        let asks = self.deferred.iter().filter_map(|d| match d {
+            Deferred::Impl { ty, tr, .. } if tr.starts_with(ASKED) => {
+                let mut open = Vec::new();
+                self.free_vars(ty, &mut open);
+                (!open.is_empty() && open.iter().all(|v| vars.contains(v))).then(|| (ty.clone(), tr.clone()))
+            }
+            _ => None,
+        });
+        let asks = asks.collect();
+        Scheme { vars, params, asks, ty: t.clone() }
     }
 }
 

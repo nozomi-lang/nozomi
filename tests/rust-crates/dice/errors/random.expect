@@ -1,0 +1,2 @@
+10: error[missing-impl]: `rand::distr::StandardUniform` doesn't implement `Distribution<String>`, which this Rust function needs
+12: error[missing-impl]: `rand::distr::StandardUniform` doesn't implement `Distribution<Point>`, which this Rust function needs

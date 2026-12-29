@@ -1,0 +1,13 @@
+use Rust.rand.Rng
+use Rust.rand.rng
+
+struct Point
+  x: f64
+
+/// Types that Rust has no random values of.
+let main () =
+  let mut rng = rng
+  let word: String = rng.random
+  print word
+  let point: Point = rng.random
+  print point.x

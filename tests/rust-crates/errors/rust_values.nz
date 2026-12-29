@@ -1,0 +1,36 @@
+use Rust.shapes.written
+use Rust.std.cell.Cell
+use Rust.std.collections.BTreeSet
+use Rust.std.collections.HashSet
+use Rust.std.mem.take
+use Rust.std.rc.Rc
+use Rust.std.time.Duration
+use Rust.std.time.Instant
+
+struct Place deriving Eq, Default
+  row: u32
+
+struct Plain
+  x: u32
+
+/// It says nothing about its types, so each call has to fit.
+let count_one x =
+  let mut all = HashSet.new
+  _ = all.insert x
+  all.len
+
+/// Values of Rust's own types that lack what Rust asks, and a few more.
+let main () =
+  let mut cells: HashSet<Cell<u32>> = HashSet.new
+  _ = cells.insert (Cell.new 1)
+  let mut shared: BTreeSet<Rc<f64>> = BTreeSet.new
+  _ = shared.insert (Rc.new 1.5)
+  let mut sets: BTreeSet<(u32, HashSet<u32>)> = BTreeSet.new
+  _ = sets.insert (1, HashSet.new)
+  let mut place = Place { row: 1 }
+  print (take &mut place).row
+  let mut start = (1u32, Instant.now)
+  print (take &mut start).0
+  print (written (Rc.new (Duration.from_secs 1)))
+  print (count_one 1.5)
+  print (count_one [Plain { x: 1 }])

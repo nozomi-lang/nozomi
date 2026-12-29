@@ -1512,3 +1512,30 @@ impl Remark {
 pub fn count_bytes(data: impl AsRef<[u8]>) -> usize {
     data.as_ref().len()
 }
+/// Its impls name their traits in another way.
+#[derive(PartialEq, Eq)]
+pub struct Mark(u32);
+impl Mark {
+    pub fn new(of: u32) -> Mark {
+        Mark(of)
+    }
+}
+mod marks {
+    use std::fmt::{Display as Shown, Formatter, Result};
+    use std::hash::{Hash as Hashed, Hasher};
+
+    impl Hashed for super::Mark {
+        fn hash<H: Hasher>(&self, state: &mut H) {
+            self.0.hash(state)
+        }
+    }
+    impl Shown for super::Mark {
+        fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+            write!(f, "mark {}", self.0)
+        }
+    }
+}
+/// Text for anything that has some.
+pub fn written(of: impl fmt::Display) -> String {
+    of.to_string()
+}

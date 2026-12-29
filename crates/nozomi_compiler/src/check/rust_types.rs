@@ -52,7 +52,9 @@ impl<'a> Checker<'a> {
         }
 
         asked.push(question.clone());
-        let has = !self.is_our_own(&question.0) || all.iter().any(|of| self.may_be(&question.0, of, asked));
+        // Its other types with bytes are Rust's to know.
+        let is_known = self.is_our_own(&question.0) || self.is_of_rust(&question.0) && !tr.contains("AsRef<");
+        let has = !is_known || all.iter().any(|of| self.may_be(&question.0, of, asked));
         asked.pop();
         // `rustdoc` can hide the impls for longer tuples.
         let is_listed =
@@ -69,11 +71,12 @@ impl<'a> Checker<'a> {
             Having::Type(name, needs) => (name, needs),
         };
 
-        if !self.is_our_own(&t) {
+        if !self.is_our_own(&t) && !self.is_of_rust(&t) {
             return true;
         }
 
         let (is_it, parts) = match &t {
+            Ty::Con(n, parts) if n.starts_with("Rust.") => (crate::link::short_name(n) == name, parts),
             Ty::Con(n, parts) => (n == name || *name == "HashSet" && self.set.as_ref() == Some(n), parts),
             Ty::Tuple(parts) => (*name == format!("({})", parts.len()), parts),
             _ => return true,
@@ -93,6 +96,14 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Is it a type of Rust's library? Only the crate of a trait can give it to those. The
+    /// numbers have two names there.
+    fn is_of_rust(&self, t: &Ty) -> bool {
+        let Ty::Con(n, _) = t else { return false };
+        let short = crate::link::short_name(n);
+        n.starts_with("Rust.std.") && !short.starts_with("NonZero") && !short.starts_with("Atomic")
+    }
+
     fn has_rust_derive(&self, name: &str) -> bool {
         self.impls.get(name).is_some_and(|all| all.iter().any(|tr| tr.starts_with("Rust.")))
     }
@@ -106,6 +117,15 @@ impl<'a> Checker<'a> {
             Ty::Tuple(parts) => ("()", parts),
             _ => return true,
         };
+
+        // The impls of a type of a crate say it.
+        if let Some(all) = self.rust_traits.and_then(|traits| traits.get(&format!("{name} {tr}"))) {
+            return all.iter().any(|of| match of {
+                Having::Type(_, needs) => parts.iter().zip(needs).all(|(t, of)| self.may_be(t, of, &mut vec![])),
+                Having::With(_) => true,
+            });
+        }
+
         let is_float = FLOATS.contains(&name);
         let is_list = matches!(name, "Vector" | "Map") || self.set.as_deref() == Some(name);
         let is_own = is_list || matches!(name, "()" | "String" | "Option" | "Result" | "Range") || is_scalar(name);
@@ -114,6 +134,11 @@ impl<'a> Checker<'a> {
             // A type of the program has these in Rust only if it has them here.
             let here = own_name(tr);
             let is_same = matches!(here, "Eq" | "Ord" | "Hash") && self.is_our_own(&t);
+
+            if here == "Default" {
+                return !self.is_our_own(&t);
+            }
+
             return !is_same || self.implements(&t, here) != Some(false);
         }
 
@@ -126,6 +151,8 @@ impl<'a> Checker<'a> {
                 let has_text = parts.iter().any(|t| matches!(self.resolve(t), Ty::Con(n, _) if n == "String"));
                 !is_list && name != "Range" && !has_text && all()
             }
+            // An empty one asks nothing of what would be in it.
+            "Default" => is_list || name == "Option" || name != "Result" && all(),
             "Eq" => !is_float && all(),
             "PartialEq" => all(),
             "PartialOrd" => (name == "Vector" || !is_list) && name != "Range" && all(),
@@ -197,25 +224,28 @@ impl<'a> Checker<'a> {
 
     pub(super) fn no_rust_trait(&mut self, t: &Ty, tr: &str, span: &Span) {
         let (shown, short) = (self.show(t), crate::link::short_name(tr));
-        let lacks = self.first_without_derive(t);
+        let lacks = self.first_without_derive(t, short);
         let here = own_name(short);
         let is_fixed = |name: &String| {
             let has_it = self.impls.get(name).is_some_and(|all| all.iter().any(|t| t == here));
-            has_it || self.structs.get(name).is_some_and(|s| s.is_library)
+            here != "Default" && has_it || self.structs.get(name).is_some_and(|s| s.is_library)
         };
-        let all = self.rust_traits.filter(|_| tr.contains('<')).and_then(|traits| traits.get(tr));
+        let all = self.rust_traits.filter(|_| tr.contains(['<', ':'])).and_then(|traits| traits.get(tr));
         let mut takes: Vec<String> = all.into_iter().flatten().filter_map(taken).collect();
         // Text comes first, and the types of the crate come last.
         takes.sort_by_key(|n| (n != "String", !is_scalar(n), n.starts_with('('), n.clone()));
         takes.dedup();
         let takes: Vec<String> = takes.iter().map(|n| format!("`{n}`")).collect();
-        let lacks = lacks.filter(|name| !is_of_std(tr) || DERIVABLE.contains(&here) && !is_fixed(name));
-        let e = self.error(
-            "missing-impl",
-            span,
-            format!("`{shown}` doesn't implement `{short}`, which this Rust function needs"),
-        );
+        let lacks =
+            lacks.filter(|name| !is_of_std(tr) && !tr.contains(':') || DERIVABLE.contains(&here) && !is_fixed(name));
+        let lacking = match short.split_once(": ") {
+            // `StandardUniform: Distribution<T>`
+            Some((who, what)) => format!("`{who}` doesn't implement `{what}<{shown}>`"),
+            None => format!("`{shown}` doesn't implement `{short}`"),
+        };
+        let e = self.error("missing-impl", span, format!("{lacking}, which this Rust function needs"));
         e.help = match lacks {
+            Some(_) if here == "Default" => Some("Rust knows no `Default` of your types: use an `Option`".into()),
             Some(name) if !is_of_std(tr) => Some(format!(
                 "if a crate has a derive for `{short}`, add it to `{name}`: `deriving Rust.<crate>.{short}`"
             )),
@@ -225,16 +255,24 @@ impl<'a> Checker<'a> {
         };
     }
 
-    /// A type of the program in this one that has no Rust derive.
-    fn first_without_derive(&self, t: &Ty) -> Option<String> {
-        let (Ty::Con(_, parts) | Ty::Tuple(parts)) = self.resolve(t) else { return None };
+    /// A type of the program in this one that has no Rust derive. `tr` is what this one lacks.
+    fn first_without_derive(&self, t: &Ty, tr: &str) -> Option<String> {
+        let t = self.resolve(t);
+        let (Ty::Con(_, parts) | Ty::Tuple(parts)) = &t else { return None };
+        let has_impl = |n: &str| {
+            let all = self.rust_traits.and_then(|traits| traits.get(&format!("{n} {tr}")));
+            all.is_some_and(|all| !all.is_empty())
+        };
 
-        match self.resolve(t) {
-            Ty::Con(n, _) if RUST_HAS.contains(&n.as_str()) => parts.iter().find_map(|t| self.first_without_derive(t)),
-            Ty::Con(n, _) if self.structs.contains_key(&n) || self.enums.contains_key(&n) => {
-                (!self.has_rust_derive(&n)).then_some(n)
+        match &t {
+            // A derive can't help a `Cell`, but it can help what is in an `Rc`.
+            Ty::Con(n, _) if n.starts_with("Rust.") && !has_impl(n) => None,
+            Ty::Con(n, _)
+                if !n.starts_with("Rust.") && (self.structs.contains_key(n) || self.enums.contains_key(n)) =>
+            {
+                (!self.has_rust_derive(n)).then(|| n.clone())
             }
-            _ => parts.iter().find_map(|t| self.first_without_derive(t)),
+            _ => parts.iter().find_map(|t| self.first_without_derive(t, tr)),
         }
     }
 

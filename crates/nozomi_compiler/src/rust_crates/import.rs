@@ -170,6 +170,7 @@ const STD: &[&str] = &["core", "alloc", "std"];
 /// Traits of Rust's library that the checker knows for Nozomi's own types.
 const ASKED_OF_STD: &[&str] = &[
     "Copy",
+    "Default",
     "Display",
     "Eq",
     "Fn",
@@ -183,6 +184,9 @@ const ASKED_OF_STD: &[&str] = &[
     "PartialOrd",
     "ToString",
 ];
+/// Those that a type of a crate surely lacks if it has no impl. A borrow has them only
+/// if the value does.
+const ASKED_OF_RUST: &[&str] = &["Default", "Display", "Eq", "Hash", "Ord", "PartialEq", "PartialOrd"];
 /// Traits that say something about a value, and give it no methods.
 const AUTO: &[&str] = &["Send", "Sync", "Unpin", "UnwindSafe", "RefUnwindSafe", "Sized"];
 
@@ -1725,6 +1729,7 @@ impl Importer {
             // A list for one of `is_array` is passed as an array, which can be `Copy`.
             let known = asked.iter().filter_map(|b| bound(b)).filter(|b| !(g.is_array && b.trait_ == "Copy"));
             traits.extend(known.filter_map(|b| self.asked_trait(&scope.docs, &g.name, &b, true)));
+            traits.extend(self.asked_of_others(&g.name, data, &scope.docs));
 
             let items = self.related(&g.name, &asked, data, &scope);
 
@@ -1816,6 +1821,46 @@ impl Importer {
         let shown = self.trait_path(&home, id)?;
         let name = format!("{}<{shown}>", asked_name("std::convert::Into"));
         Some(self.answered(name, |s| s.made_into(&home, id)))
+    }
+
+    /// `StandardUniform: Distribution<T>`: what a function asks of a type of its crate for
+    /// `own`, the `T`.
+    fn asked_of_others(&mut self, own: &str, data: &Json, docs: &Rc<Docs>) -> Vec<String> {
+        let mut out = Vec::new();
+
+        for (t, bounds) in predicates(data) {
+            let of = t.get("resolved_path").filter(|p| !has_types(p.has("args")));
+            let Some(of) = of.and_then(|p| p.get("id")).and_then(id) else { continue };
+
+            for b in bounds.iter().filter_map(bound) {
+                let is_own = |t: &Json| t.get("generic").and_then(Json::str) == Some(own);
+
+                if only_type_arg(b.args).is_some_and(is_own) {
+                    out.extend(b.id.and_then(|tr| self.asked_of_other(docs, of, tr)));
+                }
+            }
+        }
+
+        out
+    }
+    fn asked_of_other(&mut self, docs: &Rc<Docs>, of: Id, tr: Id) -> Option<String> {
+        let (home, tr) = self.origin(docs, tr).ok()?;
+        let (around, of) = self.origin(docs, of).ok()?;
+
+        if around.name != home.name || STD.contains(&home.name.as_str()) {
+            return None;
+        }
+
+        let (who, what) = (self.trait_path(&home, of)?, home.declared(tr)?.path.last()?);
+        let name = format!("{ASKED}Rust.{who}: {what}");
+
+        Some(self.answered(name, |s| {
+            let implementations = ids(home.item(tr).and_then(|i| inner(i).1.get("implementations")));
+            let all = implementations.iter().filter_map(|id| Some(inner(home.item(*id)?).1));
+            let all = all.filter(|imp| is_for_the_type(imp, of));
+            let arg = |imp: &Json| only_type_arg(imp.has("trait")?.has("args")).cloned();
+            all.filter_map(|imp| Some(having(&arg(imp)?, &s.params_of(&home, imp), &home))).collect()
+        }))
     }
 
     /// Keeps the types that have the trait `name`.
@@ -2611,6 +2656,14 @@ impl Importer {
     /// The Nozomi traits a type has.
     fn traits(&mut self, p: &Pending, data: &Json) -> Vec<String> {
         let mut out = Vec::new();
+        let answer = |tr: &str| format!("{} {tr}", p.name);
+
+        let params = data.get("generics").and_then(|g| g.get("params")).map(|p| p.items()).unwrap_or_default();
+        let has_numbers = params.iter().any(|p| p.get("kind").is_some_and(|k| k.get("const").is_some()));
+
+        if !has_numbers {
+            self.asked.extend(ASKED_OF_RUST.iter().map(|tr| (answer(tr), vec![])));
+        }
 
         for id in ids(data.get("impls")) {
             let Some(imp) = p.docs.item(id).map(|i| inner(i).1) else { continue };
@@ -2619,8 +2672,20 @@ impl Importer {
                 continue;
             }
 
-            let Some(tr) = imp.has("trait").and_then(|t| t.get("path")).and_then(Json::str) else { continue };
+            let Some(tr) = imp.has("trait") else { continue };
+
+            // The crate can `use` it by another name.
+            let declared = tr.get("id").and_then(super::docs::id).and_then(|id| p.docs.declared(id));
+            let key = declared.and_then(|d| d.path.last()).map(|n| answer(n));
+
+            if let Some(key) = key.filter(|key| self.asked.contains_key(key)) {
+                let of = having(imp.get("for").unwrap_or(&Json::Null), &self.params_of(&p.docs, imp), &p.docs);
+                self.asked.get_mut(&key).expect("it is there").push(of);
+            }
+
+            let Some(tr) = tr.get("path").and_then(Json::str) else { continue };
             let short = tr.rsplit("::").next().unwrap_or(tr);
+
             let ty = self.crates.types.get_mut(&p.name).expect("defined types are listed");
 
             match short {

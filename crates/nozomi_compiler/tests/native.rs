@@ -804,6 +804,7 @@ fn programs_can_use_rust_crates() {
     each_program("target/rust-crates", prints_what_it_should);
     each_program("target/rust-crates/errors", fails_as_it_should);
     each_program("target/rust-crates/errors/build", fails_only_in_build);
+    each_program("target/rust-crates/dice/errors", fails_as_it_should);
 }
 
 /// Cargo gives the whole path of each crate, which changes with the folder.

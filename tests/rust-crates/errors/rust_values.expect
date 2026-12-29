@@ -1,0 +1,10 @@
+25: error[missing-impl]: `Rust.std.cell.Cell<u32>` doesn't implement `Hash`, which this Rust function needs
+27: error[missing-impl]: `Rust.std.rc.Rc<f64>` doesn't implement `Ord`, which this Rust function needs
+29: error[missing-impl]: `(u32, Rust.std.collections.HashSet<u32>)` doesn't implement `Ord`, which this Rust function needs
+31: error[missing-impl]: `Place` doesn't implement `Default`, which this Rust function needs
+33: error[missing-impl]: `(u32, Rust.std.time.Instant)` doesn't implement `Default`, which this Rust function needs
+34: error[missing-impl]: `Rust.std.rc.Rc<Rust.std.time.Duration>` doesn't implement `Display`, which this Rust function needs
+35: error[missing-impl]: `f64` doesn't implement `Eq`, which this Rust function needs
+35: error[missing-impl]: `f64` doesn't implement `Hash`, which this Rust function needs
+36: error[missing-impl]: `Vector<Plain>` doesn't implement `Eq`, which this Rust function needs
+36: error[missing-impl]: `Vector<Plain>` doesn't implement `Hash`, which this Rust function needs

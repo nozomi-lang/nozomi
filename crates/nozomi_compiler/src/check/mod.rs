@@ -113,12 +113,14 @@ struct Scheme {
     /// Type parameters, replaced by fresh variables at each use; their
     /// bounds become obligations there.
     params: Vec<u32>,
+    /// What Rust functions ask of the types with these variables.
+    asks: Vec<(Ty, String)>,
     ty: Ty,
 }
 
 impl Scheme {
     fn mono(ty: Ty) -> Self {
-        Scheme { vars: vec![], params: vec![], ty }
+        Scheme { vars: vec![], params: vec![], asks: vec![], ty }
     }
 }
 

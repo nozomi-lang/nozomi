@@ -1,0 +1,51 @@
+use Rust.shapes.Mark
+use Rust.shapes.Remark
+use Rust.shapes.written
+use Rust.std.cell.Cell
+use Rust.std.collections.BTreeMap
+use Rust.std.collections.BTreeSet
+use Rust.std.collections.HashSet
+use Rust.std.collections.VecDeque
+use Rust.std.mem.take
+use Rust.std.net.Ipv4Addr
+use Rust.std.rc.Rc
+use Rust.std.sync.Mutex
+use Rust.std.time.Duration
+
+struct Plain
+  x: u32
+
+/// It says nothing about its types, so each call has to fit.
+let count_one x =
+  let mut all = HashSet.new
+  _ = all.insert x
+  all.len
+
+/// Two of these are made into text.
+let both x y = "#{written x} #{written y}"
+
+/// Values of Rust's own types that have what Rust asks.
+let main () =
+  let mut cells: BTreeSet<Cell<u32>> = BTreeSet.new
+  _ = cells.insert (Cell.new 1)
+  let mut maps: HashSet<BTreeMap<u32, String>> = HashSet.new
+  _ = maps.insert BTreeMap.new
+  let mut queues: BTreeSet<(VecDeque<u32>, Rc<Duration>)> = BTreeSet.new
+  _ = queues.insert (VecDeque.new, Rc.new (Duration.from_secs 1))
+  print "#{cells.len} #{maps.len} #{queues.len}"
+  print "#{count_one (Rc.new "a")} #{count_one 5u32} #{count_one [true]}"
+  print (both (Rc.new 1.5) (Ipv4Addr.new 127 0 0 1))
+
+  let mut shared: Rc<Cell<u32>> = Rc.new (Cell.new 5)
+  print (take &mut shared).get
+  let mut text = "a"
+  print "#{take &mut text} #{text.is_empty}"
+  // An empty list and `None` ask nothing of what would be in them.
+  let mut all = [Plain { x: 1 }]
+  print "#{(take &mut all).len} #{all.len}"
+  let mut one = Some (Plain { x: 2 })
+  print "#{(take &mut one).map fun p -> p.x:?} #{one.is_none}"
+  let mut lock: Mutex<u32> = Mutex.new 7
+  _ = take &mut lock
+  print "#{count_one (Mark.new 1)} #{written (Mark.new 2)}"
+  print (Remark.new "end").text
