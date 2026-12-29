@@ -34,7 +34,7 @@ use crate::link::{written_name, STOPPED};
 use crate::lint::Found;
 use crate::rust_crates::{
     is_family, is_foreign, is_version_of, operator_key, operator_trait, trait_method, ASKED, EQ, FROM, INDEX,
-    INTO_FUTURE, ITEM, LENT_ITEM, NEG, NOT, OBJECT, SAME,
+    INTO_FUTURE, ITEM, LENT_ITEM, NEG, NOT, OBJECT, OUTPUT, SAME,
 };
 use crate::Whole;
 use exhaustive::*;

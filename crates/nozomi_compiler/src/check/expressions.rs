@@ -754,7 +754,7 @@ impl<'a> Checker<'a> {
     }
 
     /// A Rust type with `Future` or `IntoFuture`, even if it can't be used yet.
-    fn becomes_future(&self, t: &Ty) -> bool {
+    pub(super) fn becomes_future(&self, t: &Ty) -> bool {
         let Ty::Con(n, _) = t else { return false };
         let is_refused = || self.refused.is_some_and(|r| r.contains_key(&format!("{n}.{INTO_FUTURE}")));
         n.starts_with("Rust.") && (self.has_method(n, INTO_FUTURE) || is_refused())

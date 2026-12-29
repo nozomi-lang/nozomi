@@ -1,0 +1,19 @@
+// The items of an `Each<I>` are those of its `I`, which can be a list of Nozomi. An `Awaited`
+// has what its futures give.
+
+use Rust.desk.{FlowExt, each, pause}
+
+struct Tea deriving Debug
+  name: String
+
+let async tea (name: String) : Tea =
+  await pause 1
+  Tea { name }
+
+let main () =
+  let names: Vector<String> = ["green", "black"]
+  let mut teas = each names |> .changed tea |> .awaited
+  for made in teas.all
+    print "#{made:?}"
+  let texts = each (1u32..=3) |> .changed (fun n -> "#{n * 2}!")
+  print "#{texts.all:?}"

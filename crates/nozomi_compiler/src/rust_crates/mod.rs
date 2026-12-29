@@ -147,6 +147,10 @@ impl Crates {
         let t = t.map(&mut |t| self.settled(t));
         let RustTy::Assoc(name, args) = &t else { return t };
 
+        if name == OUTPUT {
+            return self.awaited(&args[0]).map_or(t.clone(), |t| self.settled(&t));
+        }
+
         for family in self.families.get(name).into_iter().flatten() {
             let pattern = RustTy::Tuple(family.args.clone());
 
@@ -156,6 +160,16 @@ impl Crates {
         }
 
         t
+    }
+    fn awaited(&self, future: &RustTy) -> Option<RustTy> {
+        match future {
+            RustTy::Core(Ty::Future(t)) => Some(self.inside(t)),
+            RustTy::Named(n, _) => {
+                let f = self.fns.get(&format!("{n}.{INTO_FUTURE}"))?.first()?;
+                Some(f.ret.with(&f.params[0].filled_as(future)?))
+            }
+            _ => None,
+        }
     }
     /// The type that has this associated type, if just one impl says so itself: `Ref<Place>`
     /// is the `Ref` of `&Place`. The other way around from `settled`.
@@ -203,6 +217,7 @@ impl Crates {
                 (VEC, [t]) => RustTy::Vec(one(t)),
                 (BOX, [t]) => RustTy::Box(one(t)),
                 (RANGE, [t]) => RustTy::Range(one(t)),
+                (UNNAMED, [item]) => RustTy::Iter(one(item)),
                 (UNNAMED, _) => RustTy::Assoc(UNNAMED.into(), vec![]),
                 _ => RustTy::Text(TEXTS.iter().find(|t| t.1 == name).map_or(Text::String, |t| t.0)),
             };
@@ -547,6 +562,7 @@ pub fn near(t: &Ty) -> Option<Ty> {
         SLICE | ARRAY | VEC => Ty::Vector(first()),
         BOX => *first(),
         RANGE => Ty::Range(first()),
+        UNNAMED if !args.is_empty() => Ty::Vector(first()),
         UNNAMED => Ty::Unit,
         _ => Ty::Str,
     })
@@ -628,6 +644,9 @@ pub fn operator_trait(key: &str) -> Option<&'static str> {
 pub fn trait_method(name: &str) -> Option<&str> {
     name.strip_prefix("Rust.(")?.rsplit_once(").").map(|n| n.0)
 }
+/// What an `await` of a future gives, where a crate says it of a type that isn't known yet.
+pub const OUTPUT: &str = "Rust.<std.future.Future>.Output";
+
 /// Is this the name of an associated type: `Rust.<shapes.Shape>.Side`?
 pub fn is_family(name: &str) -> bool {
     name.starts_with("Rust.<")
@@ -712,6 +731,7 @@ impl RustTy {
         let one = |t: &RustTy| Box::new(t.exactly());
 
         match self {
+            RustTy::Iter(t) => exact(UNNAMED, vec![t.exactly()]),
             _ if self.is_unnamed() => exact(UNNAMED, vec![]),
             RustTy::Unit | RustTy::Param(_) | RustTy::Assoc(..) => Ty::Unit,
             RustTy::Prim(p) => match p.as_str() {
@@ -753,7 +773,7 @@ impl RustTy {
             RustTy::Named(n, args) => Ty::Named(n.clone(), args.iter().map(RustTy::exactly).collect()),
             RustTy::Core(t) | RustTy::Twin(t) => t.clone(),
             RustTy::Fn(ps, r, _) => Ty::Fn(ps.iter().map(RustTy::exactly).collect(), one(r)),
-            RustTy::Iter(_) | RustTy::Impl(_) | RustTy::Error => unreachable!("they have no name"),
+            RustTy::Impl(_) | RustTy::Error => unreachable!("they have no name"),
         }
     }
     /// Is it a type that nobody can write, and of which nothing else is known in brackets?

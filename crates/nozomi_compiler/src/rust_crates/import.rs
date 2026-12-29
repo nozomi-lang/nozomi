@@ -1199,6 +1199,11 @@ impl Importer {
             let impls = ids(about.get("implementations")).into_iter().filter_map(|id| docs.item(id));
             let impls = impls.map(|i| inner(i).1).filter(|i| !i.get("is_negative").is_some_and(Json::is_true));
             let mut all: Vec<RustFamily> = impls.flat_map(|i| self.families((&docs, about), &docs, i, name)).collect();
+
+            if all.is_empty() {
+                all.extend(family_of_functions(&docs, about, name));
+            }
+
             // `impl<T> Shape for T` and `for &T` come after those for one type.
             all.sort_by_key(|f| match &f.args[0] {
                 RustTy::Param(_) => 2,
@@ -1315,6 +1320,18 @@ impl Importer {
             is_result: false,
             lifetimes: vec![],
         };
+
+        // The `I::Item` that `impl<I: Iterator> Stream for Iter<I>` gives.
+        let its = ids(imp.get("items")).into_iter().filter_map(|id| docs.item(id)).find(|i| name(i) == wanted);
+        let its = its.map(|i| inner(i).1).ok_or("it doesn't say")?;
+
+        for (own, bounds) in bounds_of(imp) {
+            if let Some(item) = items_of(&own, &bounds, its) {
+                scope.types.insert(own, RustTy::Iter(RustTy::Param(item.clone()).boxed()));
+                params.push(item);
+            }
+        }
+
         let of = self.type_for(imp.get("for").ok_or("a type is unknown")?, &mut scope, kind)?;
         let of = self.follow_bounds(imp, of, &mut scope);
         scope.self_ty = Some(of.clone());
@@ -1324,7 +1341,11 @@ impl Importer {
 
         for item in ids(imp.get("items")).into_iter().filter_map(|id| docs.item(id)) {
             let ("assoc_type", about) = inner(item) else { continue };
-            let is = self.ty(about.get("type").ok_or("a type is unknown")?, &scope);
+            let about_type = about.get("type").ok_or("a type is unknown")?;
+            let is = match output_of(about_type) {
+                Some(future) => self.ty(future, &scope).map(|t| RustTy::Assoc(super::OUTPUT.into(), vec![t])),
+                None => self.ty(about_type, &scope),
+            };
 
             if name(item) != wanted {
                 scope.associated.extend(is.ok().map(|t| (name(item).to_string(), t)));
@@ -4322,6 +4343,39 @@ fn only_integer(types: &[&Json]) -> Option<String> {
 fn is_for_changing(imp: &Json) -> bool {
     let of = inner(imp).1.get("for").and_then(|t| t.get("borrowed_ref"));
     of.and_then(|t| t.get("is_mutable")).is_some_and(Json::is_true)
+}
+
+/// A trait for functions that `rustdoc` hides the impls of, as `futures` has one:
+/// `trait FnOnce1<A> { type Output; fn call_once(self, arg: A) -> Self::Output; }`.
+fn family_of_functions(docs: &Docs, tr: &Json, wanted: &str) -> Option<RustFamily> {
+    const MADE: &str = "Made";
+
+    let params: Vec<String> = type_params(tr).into_iter().map(|p| p.0).collect();
+    let mut functions = ids(tr.get("items")).into_iter().filter_map(|id| docs.item(id)).map(inner);
+
+    functions.find(|(kind, about)| {
+        let Some(sig) = about.get("sig").filter(|_| *kind == "function") else { return false };
+        let takes = sig.get("inputs").map(|i| i.items()).unwrap_or_default().iter().skip(1);
+        let takes = takes.map(|i| i.items().get(1).and_then(|t| t.get("generic")).and_then(Json::str));
+        let gives = sig.has("output").and_then(|t| t.get("qualified_path"));
+
+        !params.is_empty()
+            && takes.eq(params.iter().map(|p| Some(p.as_str())))
+            && gives.is_some_and(|p| is_part_of(p, "Self") && p.get("name").and_then(Json::str) == Some(wanted))
+    })?;
+
+    let takes: Vec<RustTy> = params.iter().cloned().map(RustTy::Param).collect();
+    let made = RustTy::Param(MADE.into());
+    let mut args = vec![RustTy::Fn(takes.clone(), made.clone().boxed(), Called::default())];
+    args.extend(takes);
+    Some(RustFamily { params: [params, vec![MADE.into()]].concat(), args, is: made })
+}
+
+/// The `F` of an `<F as Future>::Output`.
+fn output_of(t: &Json) -> Option<&Json> {
+    let path = t.get("qualified_path").filter(|p| p.get("name").and_then(Json::str) == Some("Output"))?;
+    let tr = path.has("trait").and_then(|t| t.get("path")).and_then(Json::str)?;
+    path.get("self_type").filter(|_| tr.rsplit("::").next() == Some("Future"))
 }
 
 /// Is this `<own as Trait>::Name`?

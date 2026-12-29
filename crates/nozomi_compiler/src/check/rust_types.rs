@@ -791,11 +791,28 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// What an `await` of this gives.
+    fn output(&mut self, future: &Ty, span: &Span) -> Option<Ty> {
+        let made = match self.resolve(future) {
+            found if self.becomes_future(&found) => self.member(&found, INTO_FUTURE, span),
+            found => found,
+        };
+
+        match self.resolve(&made) {
+            Ty::Con(n, args) if n == ASYNC => Some(args[0].clone()),
+            _ => None,
+        }
+    }
+
     /// What an associated type is for these types, if that is known already.
     ///
     /// The `Ref` of `&Place` can be a `Ref<Place>`, and that of `&mut Place` a `RefMut<Place>`.
     /// Types have no borrows here, so `result` says which one is meant, or the first is.
     pub(super) fn family(&mut self, name: &str, args: &[Ty], result: Option<&Ty>, span: &Span) -> Option<Ty> {
+        if name == OUTPUT {
+            return self.output(&args[0], span);
+        }
+
         let all = self.families.get(name)?;
         let heads = all.iter().filter_map(|f| borrowed_head(f)).collect::<HashSet<_>>();
         let result = result.filter(|_| heads.len() > 1).map(|t| self.resolve(t));

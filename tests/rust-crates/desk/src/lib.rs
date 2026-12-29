@@ -385,3 +385,86 @@ impl Open {
         }))
     }
 }
+
+/// Gives one item after the other.
+pub trait Flow {
+    type Item;
+
+    fn give(&mut self) -> Option<Self::Item>;
+}
+
+/// What every `Flow` can do.
+pub trait FlowExt: Flow {
+    fn all(mut self) -> Vec<Self::Item>
+    where
+        Self: Sized,
+    {
+        std::iter::from_fn(|| self.give()).collect()
+    }
+
+    fn changed<B, F: FnMut(Self::Item) -> B>(self, change: F) -> Changed<Self, F>
+    where
+        Self: Sized,
+    {
+        Changed(self, change)
+    }
+
+    /// Awaits each item, one after the other.
+    fn awaited(self) -> Awaited<Self>
+    where
+        Self: Sized,
+        Self::Item: Future,
+    {
+        Awaited(self)
+    }
+}
+impl<W: Flow> FlowExt for W {}
+
+/// The items of an iterator.
+pub struct Each<I>(I);
+
+pub fn each<I: IntoIterator>(items: I) -> Each<I::IntoIter> {
+    Each(items.into_iter())
+}
+
+impl<I: Iterator> Flow for Each<I> {
+    type Item = I::Item;
+
+    fn give(&mut self) -> Option<I::Item> {
+        self.0.next()
+    }
+}
+
+/// What a function makes of the items of another one.
+pub struct Changed<W, F>(W, F);
+
+impl<W: Flow, B, F: FnMut(W::Item) -> B> Flow for Changed<W, F> {
+    type Item = B;
+
+    fn give(&mut self) -> Option<B> {
+        self.0.give().map(&mut self.1)
+    }
+}
+
+/// What the items of a flow of futures give.
+pub struct Awaited<W>(W);
+
+impl<W: Flow> Flow for Awaited<W>
+where
+    W::Item: Future,
+{
+    type Item = <W::Item as Future>::Output;
+
+    fn give(&mut self) -> Option<Self::Item> {
+        let mut future = Box::pin(self.0.give()?);
+        let mut context = Context::from_waker(std::task::Waker::noop());
+
+        loop {
+            if let Poll::Ready(item) = future.as_mut().poll(&mut context) {
+                return Some(item);
+            }
+
+            std::thread::yield_now();
+        }
+    }
+}
