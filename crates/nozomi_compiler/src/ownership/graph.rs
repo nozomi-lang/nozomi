@@ -530,6 +530,16 @@ pub fn early_for_rust(f: &RustFn, xs: &[Expr]) -> Vec<usize> {
     (1..xs.len()).filter(|i| changes && !is_simple(&xs[*i], &f.params[*i])).collect()
 }
 
+/// What is in a `Some &name` or a `Some "tea"` that Rust gets as an `Option<&str>`. It can keep
+/// that borrow for longer than the `Some`.
+pub fn lent_in_some<'a>(x: &'a Expr, t: &RustTy) -> Option<&'a Expr> {
+    let Kind::Ref(some) = &x.kind else { return None };
+    let Kind::Variant(_, xs) = &some.kind else { return None };
+    let is_borrow = matches!(t, RustTy::Option(t) if matches!(**t, RustTy::Ref(false, _))) && !t.is_or_lends_copy();
+
+    xs.first().filter(|x| is_borrow && (matches!(x.ty, Ty::Ref(_)) || matches!(x.kind, Kind::Str(_))))
+}
+
 /// Is it a `&mut` of a value? `lower/changing.rs` makes those of functions.
 fn is_mut_borrow(ty: &Ty) -> bool {
     matches!(ty, Ty::RefMut(t) if !matches!(**t, Ty::Fn(..)))
@@ -2475,7 +2485,7 @@ impl Builder<'_> {
             self.kept_unseen(x);
         }
 
-        let value = self.value(x);
+        let value = self.value(lent_in_some(x, &f.params[i]).unwrap_or(x));
         self.is_kept_by_rust = false;
 
         if self.errors.len() > errors {

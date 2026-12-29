@@ -1,0 +1,10 @@
+/// The page keeps the texts, so they have to live longer than it.
+use Rust.shapes.titles.Page
+
+let main () =
+  print (Page.new |> .title (Some "tea") |> .title None |> .title (Some "milk") |> .show)
+  let name = "tea".repeat 2
+  let mut page = Page.new
+  _ = page.title (Some &name)
+  _ = page.title (Some "cake")
+  print page.show

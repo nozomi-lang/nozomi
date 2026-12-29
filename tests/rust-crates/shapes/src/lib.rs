@@ -70,6 +70,7 @@ pub mod steps;
 pub mod styles;
 pub mod sums;
 pub mod texts;
+pub mod titles;
 pub mod trays;
 pub mod usual;
 pub mod walks;

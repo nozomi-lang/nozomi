@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::lower::{is_steps, INTS};
-use crate::ownership::graph::early_for_rust;
+use crate::ownership::graph::{early_for_rust, lent_in_some};
 use crate::rust_crates::{has_unnamed, rust_word, Called, Derives, Path, RustFn, Text};
 
 /// The Nozomi type of a Rust value that is taken whole.
@@ -448,6 +448,17 @@ impl Printer<'_> {
             if let (Kind::Str(s), RustTy::Text(Text::Str)) = (&s.kind, &**t) {
                 return put!(self, "{s:?}");
             }
+        }
+
+        if let (Some(inside), RustTy::Option(t)) = (lent_in_some(x, t), t) {
+            put!(self, "Some(");
+
+            match &inside.kind {
+                Kind::Str(s) => put!(self, "{s:?}"),
+                _ => self.argument(inside, t),
+            }
+
+            return put!(self, ")");
         }
 
         if let (Kind::Vector(items), RustTy::Array(t, len)) = (&x.kind, t) {
