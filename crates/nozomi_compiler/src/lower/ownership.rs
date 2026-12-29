@@ -532,6 +532,14 @@ impl<'a> Lowerer<'a> {
             return e;
         }
 
+        if without_borrows(&e.ty) == e.ty {
+            let message = format!("expected `{want}`, found `{}`", e.ty);
+            let help = "a `&` inside a type counts too: write the type that the value has, or take the borrows \
+                        of all items, as in `.map (fun x -> x)`";
+            self.error("type-mismatch", &e.span, message).help = Some(help.into());
+            return e;
+        }
+
         let label = format!("this is a `{}`", e.ty);
         let (mut copy, fix) = self.copy_borrowed(&e);
 

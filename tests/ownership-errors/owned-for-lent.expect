@@ -1,0 +1,2 @@
+4: error[type-mismatch]: expected `Vector<&String>`, found `Vector<String>`
+8: error[type-mismatch]: expected `(&String, u32)?`, found `(String, u32)?`

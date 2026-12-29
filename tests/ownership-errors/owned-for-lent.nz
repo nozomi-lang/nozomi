@@ -1,0 +1,9 @@
+let names () : Vector<String> = ["ann", "bob"]
+
+let main () =
+  let lent: Vector<&String> = names
+  let all = names
+  let these: Vector<&String> = all.map (fun name -> name)
+  let ages: (String, u32)? = Some ("ann", 3)
+  let pair: (&String, u32)? = ages
+  print "#{lent:?} #{these:?} #{pair:?}"
