@@ -25,6 +25,7 @@ pub use calls::Answer as __Answer;
 pub mod grids;
 pub mod lent;
 mod hidden;
+pub mod piles;
 /// A module and a function in it with one name.
 pub mod search {
     pub use nearest::nearest;

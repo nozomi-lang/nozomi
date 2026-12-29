@@ -811,6 +811,17 @@ impl Importer {
     /// `<of as Trait>::Name`, for a trait of a crate.
     fn associated(&mut self, path: &Json, of: RustTy, name: &str, scope: &Scope) -> Result<Option<RustTy>, Refused> {
         let Some(tr) = path.has("trait") else { return Ok(None) };
+        let own = self.args(path, scope)?;
+        self.associated_in(tr, own, of, name, scope)
+    }
+    fn associated_in(
+        &mut self,
+        tr: &Json,
+        own: Vec<RustTy>,
+        of: RustTy,
+        name: &str,
+        scope: &Scope,
+    ) -> Result<Option<RustTy>, Refused> {
         let (docs, id) = self.origin(&scope.docs, tr.get("id").and_then(id).ok_or("a trait is unknown")?)?;
         let declared = docs.declared(id).ok_or("a trait is unknown")?;
 
@@ -828,9 +839,22 @@ impl Importer {
         let family = format!("Rust.<{}>.{name}", declared.path.join("."));
         let about = docs.item(id).map(|i| inner(i).1).ok_or("a trait is unknown")?;
         let given = self.args(tr, scope)?;
-        let mut args = vec![of.clone()];
-        args.extend(self.with_defaults(&docs, about, given, Some(of))?.0);
-        args.extend(self.args(path, scope)?);
+        let (given, inside) = self.with_defaults(&docs, about, given, Some(of.clone()))?;
+
+        // The `Elem` of a `Data` is in `RawData`, which each `Data` is too.
+        if !ids(about.get("items")).into_iter().filter_map(|id| docs.item(id)).any(|i| super::docs::name(i) == name) {
+            for tr in about.get("bounds").map(|b| b.items()).unwrap_or_default().iter().filter_map(trait_of) {
+                if let Ok(Some(t)) = self.associated_in(tr, own.clone(), of.clone(), name, &inside) {
+                    return Ok(Some(t));
+                }
+            }
+
+            return Ok(None);
+        }
+
+        let mut args = vec![of];
+        args.extend(given);
+        args.extend(own);
 
         if !self.crates.families.contains_key(&family) {
             // The types in it can have it themselves.
@@ -844,6 +868,23 @@ impl Importer {
         }
 
         Ok(Some(RustTy::Assoc(family, args)))
+    }
+    /// In `impl<A, S: Data<Elem = A>> ArrayBase<S>`, `A` is the `Elem` of `S`.
+    fn follow_bounds(&mut self, imp: &Json, of: &RustTy, scope: &mut Scope) {
+        for (own, bounds) in bounds_of(imp).into_iter().filter(|b| of.mentions(&b.0)) {
+            for tr in bounds.into_iter().filter_map(trait_of) {
+                let all = tr.has("args").and_then(|a| a.get("angle_bracketed")?.get("constraints"));
+
+                for c in all.map(|c| c.items()).unwrap_or_default() {
+                    let is = c.get("binding").and_then(|b| b.get("equality")?.get("type")?.get("generic"));
+                    let Some(param) = is.and_then(Json::str).filter(|p| !of.mentions(p)) else { continue };
+
+                    if let Ok(Some(t)) = self.associated_in(tr, vec![], RustTy::Param(own.clone()), name(c), scope) {
+                        scope.types.insert(param.into(), t);
+                    }
+                }
+            }
+        }
     }
     /// What an impl says that its type `wanted` is.
     fn family(&mut self, docs: &Rc<Docs>, tr: &Json, imp: &Json, wanted: &str) -> Result<RustFamily, Refused> {
@@ -2306,10 +2347,12 @@ impl Importer {
                 continue;
             }
 
-            let own = Scope { types: HashMap::new(), ..scope.clone() };
-            let Ok(RustTy::Named(_, names)) = self.ty(lent.and_then(|r| r.get("type")).unwrap_or(of), &own) else {
-                continue;
-            };
+            let mut own = Scope { types: HashMap::new(), ..scope.clone() };
+            self.usual.clear();
+            let Ok(is) = self.ty(lent.and_then(|r| r.get("type")).unwrap_or(of), &own) else { continue };
+            own.types.extend(self.usual.drain());
+            self.follow_bounds(imp, &is, &mut own);
+            let RustTy::Named(_, names) = is else { continue };
             let item = ids(imp.get("items")).into_iter().filter_map(|id| p.docs.item(id)).find(|i| name(i) == "Item");
             let Some(Ok(item)) = item.and_then(|i| inner(i).1.get("type")).map(|t| self.ty(t, &own)) else {
                 continue;
@@ -2321,6 +2364,12 @@ impl Importer {
                 _ => None,
             });
             let item = item.with(&names.collect());
+
+            // `ArrayBase<OwnedRepr<A>, D>` has an `A` that other kinds of the type don't have.
+            if item.any(&|t| matches!(t, RustTy::Param(_)) && !params.contains(t)) {
+                continue;
+            }
+
             let key = if is_owned { ITEM } else { LENT_ITEM };
 
             // One type can be walked in several ways, as `Grid<2>` and `Grid<3>`.
@@ -2397,7 +2446,10 @@ impl Importer {
             }
         }
 
+        self.usual.clear();
         let left = self.ty(imp.get("for").ok_or("a type is unknown")?, &scope)?;
+        scope.types.extend(self.usual.drain());
+        self.follow_bounds(imp, &left, &mut scope);
         scope.self_ty = Some(left.clone());
         let tr = imp.get("trait").ok_or("a trait is unknown")?;
         let args = self.args(tr, &scope)?;
@@ -2433,6 +2485,11 @@ impl Importer {
         let full = format!("Rust.{key}.{version}");
         let path = Path::Method(left.clone(), Some((format!("::std::ops::{of}"), args)), name(item).into());
         let (mut def, mut f) = self.signature(item, &full, path, &scope)?;
+
+        if bounds.iter().any(|(p, _)| f.ret.mentions(p) && !f.params.iter().any(|t| t.mentions(p))) {
+            return Err("nothing says what its result is".into());
+        }
+
         // An ordinary function: the value on the left is its first parameter.
         def.receiver = None;
         def.params.insert(0, self.param("left".into(), &f.params[0]));
@@ -2812,8 +2869,10 @@ impl Importer {
             // `impl Table<u8>` is about one kind of table.
             let of = imp.get("for").ok_or("a type is unknown")?;
             self.usual.clear();
-            scope.self_ty = Some(self.ty(of, &scope)?);
+            let is = self.ty(of, &scope)?;
             scope.types.extend(self.usual.drain());
+            self.follow_bounds(imp, &is, &mut scope);
+            scope.self_ty = Some(is);
             scope.lifetimes = borrows(of, &[]).into_iter().filter_map(|b| b.0).collect();
         }
 
@@ -3367,9 +3426,12 @@ fn is_non_exhaustive(item: &Json) -> bool {
     attributes.iter().any(|a| a.str() == Some("non_exhaustive"))
 }
 
-fn bound(b: &Json) -> Option<Bounded<'_>> {
+fn trait_of(bound: &Json) -> Option<&Json> {
     // Those of a `dyn` have no more around them.
-    let tr = b.get("trait_bound").unwrap_or(b).get("trait")?;
+    bound.get("trait_bound").unwrap_or(bound).get("trait")
+}
+fn bound(b: &Json) -> Option<Bounded<'_>> {
+    let tr = trait_of(b)?;
     let path = tr.get("path")?.str()?;
     let trait_ = path.rsplit("::").next().unwrap_or(path).to_string();
     Some(Bounded { trait_, id: tr.get("id").and_then(id), args: tr.has("args") })

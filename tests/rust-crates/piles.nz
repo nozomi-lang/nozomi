@@ -1,0 +1,11 @@
+use Rust.shapes.piles.{Pile, Signs}
+
+/// A parameter that nobody writes, because it follows from another one.
+let main () =
+  let pile: Pile<f64> = Pile.of [2.5, 3.5]
+  print "#{pile.top} #{pile.last} #{pile.first}"
+
+  for x in &(&pile + 1.0)
+    print x
+
+  print (Signs.new ["left", "right"])[1usize]
