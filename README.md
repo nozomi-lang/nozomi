@@ -201,7 +201,8 @@ let find_ids (text: &String) : Result<Vector<String>, Error> =
 
 `serde`, `clap`, `rusqlite`, `ratatui` and `nalgebra` work too, and so do derives and their
 attributes, such as `#[arg(short, long)]`. [The crates we test](docs/rust-crates.md#examples)
-each have a small program to copy from. Macros and async crates such as `tokio` don't work yet.
+each have a small program to copy from. Macros don't work yet, and async crates such as
+`reqwest` and `sqlx` do, with [some limits](docs/rust-crates.md#async-crates).
 
 `nozomi add --git <address>` adds a package written in Nozomi. To build exactly what is in
 `package.lock`, write `nozomi build --locked --offline`.
@@ -283,11 +284,10 @@ Any other editor that can start a language server needs three things: the comman
 Nozomi is young. You can write real programs in it today, and you should expect the
 language to change under them. There are no releases yet, so you build it from source.
 
-Still missing: Windows, a package registry
-([packages](docs/packages.md) come from folders and Git), macros and async crates from Rust,
-and C interop. HTTP, with a client and a server, comes with the package
-[`http`](packages/http). The borrow checker still refuses
-[some programs that are correct](docs/ownership.md#what-it-costs). The
+Still missing: Windows, a package registry ([packages](docs/packages.md) come from folders and
+Git), macros from Rust, and C interop. HTTP, with a client and a server, comes with the package
+[`http`](packages/http). The borrow checker still refuses [some programs that are
+correct](docs/ownership.md#what-it-costs). The
 [issues](https://github.com/nozomi-lang/nozomi/issues) have the rest.
 
 ## Why I Made This
