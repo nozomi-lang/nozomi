@@ -113,7 +113,7 @@ fn read_options(args: &[String]) -> Result<(Options, Vec<&String>), String> {
                 let seed = value.or_else(|| args.next().map(|a| a.as_str())).and_then(|seed| seed.parse().ok());
                 options.seed = seed.ok_or("`--seed` needs the number that a failed test shows: `--seed 2751`")?;
             }
-            _ if arg.starts_with("--") => return Err(format!("`nozomi test` has no `{arg}`")),
+            _ if arg.starts_with("--") => return Err(crate::unknown_option_message("test", arg, crate::TEST_OPTIONS)),
             _ => others.push(arg),
         }
     }

@@ -15,8 +15,22 @@ use std::path::Path;
 use std::process::{Command, ExitCode};
 
 pub fn command(args: &[String]) -> ExitCode {
-    let mut paths: Vec<String> = args.iter().filter(|a| *a != "--allow-dirty").cloned().collect();
-    let is_dirty_fine = paths.len() < args.len();
+    let (mut is_dirty_fine, mut paths) = (false, Vec::new());
+    let mut after_dashes = false;
+
+    for arg in args {
+        if after_dashes {
+            paths.push(arg.clone());
+        } else if arg == "--" {
+            after_dashes = true;
+        } else if arg == "--allow-dirty" {
+            is_dirty_fine = true;
+        } else if arg.starts_with('-') {
+            return crate::unknown_option("fix", arg, crate::FIX_OPTIONS);
+        } else {
+            paths.push(arg.clone());
+        }
+    }
 
     if paths.is_empty() {
         match crate::project::main_file("fix") {

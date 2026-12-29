@@ -196,6 +196,32 @@ const COMMANDS: &[&str] = &[
     "help",
 ];
 
+/// The options that each command takes, for suggesting a typo fix.
+const BUILD_OPTIONS: &[&str] = &[
+    "-o",
+    "--debug",
+    "--rust",
+    "--pgo",
+    "--lto=fat",
+    "--target-cpu",
+    "--crate",
+    "--locked",
+    "--offline",
+    "--watch",
+    "--no-clear",
+    "--help",
+];
+const CRATE_OPTIONS: &[&str] =
+    &["--crate", "--check", "-o", "--depfile", "--locked", "--offline", "--watch", "--no-clear", "--help"];
+const RUN_OPTIONS: &[&str] = &["--check-unsafe", "--locked", "--offline", "--help"];
+const CHECK_OPTIONS: &[&str] = &["--canonical", "--json", "--locked", "--offline", "--watch", "--no-clear", "--help"];
+const LINT_OPTIONS: &[&str] = &["--pedantic", "--canonical", "--json", "--help"];
+const FMT_OPTIONS: &[&str] = &["--help"];
+const TYPES_OPTIONS: &[&str] = &["--help"];
+pub(crate) const FIX_OPTIONS: &[&str] = &["--allow-dirty", "--help"];
+pub(crate) const TEST_OPTIONS: &[&str] =
+    &["--promote", "--check-unsafe", "--seed", "--locked", "--offline", "--watch", "--no-clear", "--help"];
+
 /// The parts of `USAGE` about one command. A part starts at a line that begins
 /// with `nozomi `, and its lines that follow start with a space.
 fn usage_of(command: &str) -> Option<String> {
@@ -233,19 +259,18 @@ fn main() -> ExitCode {
     // What follows the file of `nozomi run` is for the program, and an expression can have
     // anything in it.
     let is_run = args.first().is_some_and(|a| a == "run");
+    let mut check_unsafe_run = false;
 
     if is_run {
         let is_own = |a: &&String| *a == "--check-unsafe" || packages::is_flag(a);
         let own = args[1..].iter().take_while(is_own).count();
         let flags: Vec<String> = args.drain(1..=own).collect();
         packages::set(&flags);
-
-        if flags.iter().any(|f| f == "--check-unsafe") {
-            return check_unsafe(&args[1..]);
-        }
+        check_unsafe_run = flags.iter().any(|f| f == "--check-unsafe");
     }
 
-    let own = if is_run || args.first().is_some_and(|a| a == "eval") { 2 } else { args.len() };
+    let before_dashes = args.iter().position(|a| a == "--").unwrap_or(args.len());
+    let own = if is_run || args.first().is_some_and(|a| a == "eval") { before_dashes.min(2) } else { before_dashes };
 
     if args.iter().take(own).any(|a| a == "--help" || a == "-h") || args.first().is_some_and(|a| a == "help") {
         let command = if args.first().is_some_and(|a| a == "help") { args.get(1) } else { args.first() };
@@ -254,6 +279,16 @@ fn main() -> ExitCode {
             None => println!("{USAGE}"),
         }
         return ExitCode::SUCCESS;
+    }
+
+    if is_run {
+        if let Some(flag) = args.get(1).filter(|a| a.starts_with('-') && a.as_str() != "--") {
+            return unknown_option("run", flag, RUN_OPTIONS);
+        }
+
+        if check_unsafe_run {
+            return check_unsafe(&args[1..]);
+        }
     }
 
     if matches!(args.first().map(String::as_str), Some("check" | "test" | "build")) {
@@ -361,63 +396,89 @@ fn main() -> ExitCode {
         return lsp::command(&args[1..]);
     }
 
-    // These are flags on `check`; strip them before matching.
-    let has = |flag: &str| args.iter().any(|arg| arg == flag);
-    let (canonical, json, pedantic) = (has("--canonical"), has("--json"), has("--pedantic"));
-    let is_flag = |arg: &String| ["--canonical", "--json", "--pedantic"].contains(&arg.as_str());
-    let args: Vec<String> = args.into_iter().filter(|arg| !is_flag(arg)).collect();
+    if let Some(cmd @ ("check" | "lint" | "fmt" | "types")) = args.first().map(String::as_str) {
+        return inspect_command(cmd, &args[1..]);
+    }
 
-    // `nozomi check <file.nz>` or `nozomi fmt <file.nz>`; a bare `<file.nz>`
-    // The same for `check`.
-    let (subcommand, path): (&str, &str) = match args.as_slice() {
-        [cmd] if cmd == "check" => match project::main_file(cmd) {
-            Ok(path) => return checked(&path, canonical, json, None),
-            Err(failure) => return failure,
-        },
-        [cmd] if cmd == "lint" || cmd == "fmt" => {
-            let Some(root) = project::root() else { return project::no_file(cmd) };
-            return all_files(cmd, &project::files(&root), canonical, json, pedantic);
+    // A bare `<file.nz>` runs `check`; any other word that isn't a command says which one it may be.
+    match args.as_slice() {
+        [path] if path.ends_with(".nz") || Path::new(path).is_file() => checked(path, false, false, None),
+        [word, ..]
+            if !word.starts_with('-')
+                && !word.ends_with(".nz")
+                && !Path::new(word).is_file()
+                && !COMMANDS.contains(&word.as_str()) =>
+        {
+            unknown_command(word)
         }
-        [cmd, path] if ["check", "lint", "fmt", "types"].contains(&cmd.as_str()) => (cmd, path),
-        [path] if !path.ends_with(".nz") && !Path::new(path).is_file() && !COMMANDS.contains(&path.as_str()) => {
-            return unknown_command(path);
-        }
-        [path] => ("check", path),
+        [word] if !COMMANDS.contains(&word.as_str()) => unknown_command(word),
         _ => {
-            let unknown = args
-                .first()
-                .filter(|a| !a.starts_with('-') && !a.ends_with(".nz") && !Path::new(a).is_file())
-                .filter(|a| !COMMANDS.contains(&a.as_str()));
-            if let Some(word) = unknown {
-                return unknown_command(word);
-            }
             eprintln!("{USAGE}");
-            return ExitCode::FAILURE;
+            ExitCode::FAILURE
         }
-    };
+    }
+}
 
-    if subcommand == "check" {
-        return checked(path, canonical, json, None);
+/// `check`, `lint`, `fmt` and `types`, accepting only the options that each one has.
+fn inspect_command(cmd: &str, args: &[String]) -> ExitCode {
+    let options = match cmd {
+        "check" => CHECK_OPTIONS,
+        "lint" => LINT_OPTIONS,
+        "fmt" => FMT_OPTIONS,
+        "types" => TYPES_OPTIONS,
+        _ => unreachable!(),
+    };
+    let (mut canonical, mut json, mut pedantic) = (false, false, false);
+    let mut paths = Vec::new();
+    let mut after_dashes = false;
+
+    for arg in args {
+        if after_dashes {
+            paths.push(arg.as_str());
+        } else if arg == "--" {
+            after_dashes = true;
+        } else if arg == "--canonical" && matches!(cmd, "check" | "lint") {
+            canonical = true;
+        } else if arg == "--json" && matches!(cmd, "check" | "lint") {
+            json = true;
+        } else if arg == "--pedantic" && cmd == "lint" {
+            pedantic = true;
+        } else if arg.starts_with('-') {
+            return unknown_option(cmd, arg, options);
+        } else {
+            paths.push(arg.as_str());
+        }
     }
 
-    if subcommand == "lint" {
-        return checked(path, canonical, json, Some(pedantic));
-    }
-
-    let source = match read(path) {
-        Ok(source) => source,
-        Err(failure) => return failure,
-    };
-
-    match subcommand {
-        "types" => match nozomi_compiler::build::types(path, &source) {
-            Ok(text) => {
-                write_out(&text);
-                ExitCode::SUCCESS
-            }
-            Err(e) => build_failed(e),
+    match (cmd, paths.as_slice()) {
+        ("check", []) => match project::main_file("check") {
+            Ok(path) => checked(&path, canonical, json, None),
+            Err(failure) => failure,
         },
-        _ => exit_code(fmt(path, &source)),
+        ("lint" | "fmt", []) => {
+            let Some(root) = project::root() else { return project::no_file(cmd) };
+            all_files(cmd, &project::files(&root), canonical, json, pedantic)
+        }
+        ("check", [path]) => checked(path, canonical, json, None),
+        ("lint", [path]) => checked(path, canonical, json, Some(pedantic)),
+        ("fmt", [path]) => match read(path) {
+            Ok(source) => exit_code(fmt(path, &source)),
+            Err(failure) => failure,
+        },
+        ("types", [path]) => match read(path) {
+            Ok(source) => match nozomi_compiler::build::types(path, &source) {
+                Ok(text) => {
+                    write_out(&text);
+                    ExitCode::SUCCESS
+                }
+                Err(e) => build_failed(e),
+            },
+            Err(failure) => failure,
+        },
+        _ => {
+            eprintln!("{}", usage_of(cmd).as_deref().unwrap_or(USAGE));
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -774,6 +835,43 @@ fn refused(why: &str) -> ExitCode {
     ExitCode::FAILURE
 }
 
+/// The option closest to `flag`, if one is a typo away. Leading dashes and any
+/// `=value` are stripped before measuring so `--foo` does not look close to `--pgo`.
+fn nearest_option<'a>(flag: &str, options: &[&'a str]) -> Option<&'a str> {
+    fn strip(opt: &str) -> &str {
+        opt.split_once('=').map_or(opt, |(name, _)| name).trim_start_matches('-')
+    }
+
+    let bare = strip(flag);
+
+    if bare.is_empty() {
+        return None;
+    }
+
+    let best = nozomi_compiler::check::nearest(bare, options.iter().map(|opt| strip(opt)))?;
+    options.iter().copied().find(|opt| strip(opt) == best)
+}
+
+/// The message for an option that `command` does not take, with a nearby real
+/// option if one looks like a typo.
+pub(crate) fn unknown_option_message(command: &str, flag: &str, options: &[&str]) -> String {
+    match nearest_option(flag, options) {
+        Some(near) => format!("`nozomi {command}` has no `{flag}`; did you mean `{near}`?"),
+        None => format!("`nozomi {command}` has no `{flag}`"),
+    }
+}
+
+pub(crate) fn unknown_option(command: &str, flag: &str, options: &[&str]) -> ExitCode {
+    refused(&unknown_option_message(command, flag, options))
+}
+
+/// Whether `flag` is an option of `nozomi build` for a program, not `--crate`.
+fn is_program_build_flag(flag: &str) -> bool {
+    matches!(flag, "--debug" | "--rust" | "--pgo" | "--lto" | "--target-cpu")
+        || flag.starts_with("--lto=")
+        || flag.starts_with("--target-cpu=")
+}
+
 /// A word that is not a command, and not a file: say which command it may be.
 fn unknown_command(word: &str) -> ExitCode {
     let help = match nozomi_compiler::check::nearest(word, COMMANDS.iter().copied()) {
@@ -806,7 +904,10 @@ fn crate_command(args: &[String]) -> ExitCode {
                 }
                 depfile = Some(file);
             }
-            a if a.starts_with('-') => return refused(&format!("`{a}` is for a program, and `--crate` makes none")),
+            a if is_program_build_flag(a) => {
+                return refused(&format!("`{a}` is for a program, and `--crate` makes none"));
+            }
+            a if a.starts_with('-') => return unknown_option("build", a, CRATE_OPTIONS),
             _ => path = Some(a),
         }
     }
@@ -893,8 +994,9 @@ fn build_command(args: &[String]) -> ExitCode {
             "--check" => return refused("`--check` is for `--crate`: `nozomi check` looks for errors in a program"),
             "--depfile" => return refused("`--depfile` is for `--crate`"),
             a if a.starts_with("--depfile=") => return refused("`--depfile` is for `--crate`"),
-            a if a.starts_with("--lto") => return refused("`--lto` can only be `--lto=fat`"),
+            a if a == "--lto" || a.starts_with("--lto=") => return refused("`--lto` can only be `--lto=fat`"),
             a if a.starts_with("--target-cpu=") => release.cpu = a.split_once('=').map(|(_, cpu)| cpu.to_string()),
+            a if a.starts_with('-') => return unknown_option("build", a, BUILD_OPTIONS),
             _ => path = Some(a),
         }
 
