@@ -1,0 +1,36 @@
+let next wait tried = match wait with
+  | No -> secs 0
+  | Fixed time -> time
+  | Growing { from, most } ->
+    let time = nanos (from.as_nanos << u64.from tried)
+    match most with
+      | Some most when time > most -> most
+      | _ -> time
+
+let total times = times.fold (secs 0) (+)
+
+let longest times = times.max
+
+let double time =
+  time += *time
+
+let add_to_all times more =
+  for mut time in times
+    time += *more
+
+let by_name times = times.to_vector.sorted |> .map fun (name, time) -> (name.clone, time)
+
+let left_after limit job =
+  let mut left = limit.whole
+
+  for i in 0..limit.tries
+    let time = job i
+    fail "#{time} is longer than #{left}" if time > left
+    left -= time
+
+  Ok left
+
+let shown time = "#{time} #{time:?} #{Some time:?}"
+
+impl Limit
+  let whole &self = nanos (self.each.as_nanos * u64.from self.tries)

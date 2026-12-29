@@ -468,6 +468,13 @@ fn it_says_what_is_wrong_with_a_part() {
             "`LIMITS` can't be in a library for C: it is a `&Vector<u32>` that C can't write as a constant",
             "list a function that gives it",
         ),
+        (
+            "val wait : Duration -> u64\n",
+            "let wait time = time.as_millis\n",
+            1,
+            "`wait` can't be in a library for C: it takes a `Duration`",
+            "such as its milliseconds: `millis n` makes one",
+        ),
     ]
     .into_iter()
     .enumerate()

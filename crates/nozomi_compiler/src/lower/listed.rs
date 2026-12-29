@@ -3,6 +3,7 @@
 
 use super::rust_calls::is_rust;
 use super::*;
+use crate::link::is_duration;
 use crate::rust_crates::{has_unwritable, near};
 
 /// The names that an interface lists, and where.
@@ -279,6 +280,7 @@ impl<'a> Lowerer<'a> {
                 return self.not_for_rust(&args[0], listed).or_else(|| self.not_for_rust(&args[1], listed));
             }
             Ty::Tuple(ts) => return ts.iter().find_map(|t| self.not_for_rust(t, listed)),
+            Ty::Named(n, _) if is_duration(n) => return None,
             Ty::Named(..) if has_unwritable(t) => (format!("`{t}` has no name in Nozomi"), OWNED.into()),
             Ty::Named(..) if near(t).is_some() => (format!("a type with `{t}` in it can't go there yet"), OWNED.into()),
             Ty::Named(n, args) if is_rust(t) => match self.crates.types.get(n) {

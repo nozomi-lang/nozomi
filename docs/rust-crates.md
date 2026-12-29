@@ -986,6 +986,7 @@ fn emit_deps(deps: &str) {
 | `String`, `Vector<T>`, `T?`, `Result<T, E>` | `String`, `Vec<T>`, `Option<T>`, `Result<T, E>` |
 | `Map<K, V>`, `Set<T>` | `HashMap<K, V>`, `HashSet<T>` of `std::collections` |
 | `SortedMap<K, V>` | `BTreeMap<K, V>` of `std::collections`, keeping its key order |
+| `Duration` | `std::time::Duration`. One of more than 584 years is a panic, as Nozomi has no longer one |
 | `Error`, `Io.Error` | A type `Error` of the crate, for `?`, `Box<dyn Error>`, and `std::io::Error` (via `From`). `Error::new("no tea")` makes one |
 | `Net.Error`, `Json.Problem`, `Process.Error`, `Channel.Error`, `Time.Stopped`, `Verify.Problem` | Opaque error types (`NetError`, `JsonProblem`, `ProcessError`, `ChannelError`, `Stopped`, `VerifyProblem`) with `Display` and `std::error::Error` (`NetError` and `ProcessError` also implement `From` for `std::io::Error`) |
 | `&String`, `&Vector<T>`, `&Item` | `&str`, `&[T]`, `&Item`. A small type with `deriving Copy` is given by value |

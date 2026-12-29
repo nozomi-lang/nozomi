@@ -1,0 +1,24 @@
+/// Lengths of time, which Rust has as `std::time::Duration`.
+
+struct Limit deriving Clone, Copy, Eq
+  /// For one try.
+  each: Duration
+  tries: u32
+
+enum Wait deriving Clone, Eq
+  | No
+  | Fixed Duration
+  | Growing { from: Duration, most: Duration? }
+
+/// The next wait after this one.
+val next : Wait -> u32 -> Duration
+val total : &Vector<Duration> -> Duration
+val longest : &Vector<Duration> -> Duration?
+val double : &mut Duration -> ()
+val add_to_all : &mut Vector<Duration> -> &Duration -> ()
+val by_name : &Map<String, Duration> -> Vector<(String, Duration)>
+val left_after : &Limit -> (u32 -> Duration) -> Result<Duration, String>
+val shown : Duration -> String
+
+impl Limit
+  val whole : &self -> Duration

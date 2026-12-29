@@ -3,6 +3,7 @@
 
 use super::listed::{named, ListedAs};
 use super::*;
+use crate::link::is_duration;
 
 impl<'a> Lowerer<'a> {
     pub(super) fn listed_for_c(&mut self, listed: &Listed) -> Vec<ListedFn> {
@@ -162,6 +163,9 @@ impl<'a> Lowerer<'a> {
                 format!("C has only a pointer to it, `*mut {t}`: write its fields in `{file}`")
             }
             Ty::Named(n, _) if listed.types.iter().any(|t| t.0 == *n) => return None,
+            Ty::Named(n, _) if is_duration(n) => {
+                "write a `u64`, such as its milliseconds: `millis n` makes one, and `time.as_millis` gives them".into()
+            }
             Ty::Named(n, args) if args.is_empty() && self.enums.contains_key(n) => {
                 "write a number that stands for it, such as an `i32`".into()
             }

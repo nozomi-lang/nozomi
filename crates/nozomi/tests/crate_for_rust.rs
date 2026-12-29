@@ -84,6 +84,7 @@ fn a_cargo_project_uses_it() {
         "traits",
         "generic",
         "lanes",
+        "waits",
     ]
     .iter()
     .for_each(|name| make(&folder, name));
