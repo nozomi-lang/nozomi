@@ -820,6 +820,8 @@ impl Counter
 ",
     );
     make(&folder, "shop");
+    let code = fs::read_to_string(folder.join("shop/src/lib.rs")).unwrap();
+    assert!(code.contains("/// Creates an order.\n"), "{code}");
 
     write(
         &folder,

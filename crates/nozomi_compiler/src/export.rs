@@ -574,7 +574,9 @@ fn with_text(attributes: &[Attribute], text: &str) -> Vec<(String, String, Span)
 
 /// The comment right above a place.
 fn docs_above(text: &str, at: usize) -> Vec<String> {
-    let above = text[..at].lines().rev().map(str::trim).take_while(|line| line.starts_with("///"));
+    // A method has spaces in front.
+    let above =
+        text[..at].trim_end_matches(' ').lines().rev().map(str::trim).take_while(|line| line.starts_with("///"));
     let mut lines: Vec<&str> = above.collect();
     lines.reverse();
     as_docs(&lines)
