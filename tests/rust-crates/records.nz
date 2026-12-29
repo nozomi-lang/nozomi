@@ -24,7 +24,7 @@ let describe (m: &Move) : String =
     | .Turn { degrees } -> "turn #{degrees}"
 
 let main () =
-  print "#{SIDES:?} #{MOTTO} #{UNIT.x} #{Pin.ORIGIN:?} #{PI} #{Duration.MAX > Duration.ZERO}"
+  print "#{SIDES:?} #{MOTTO} #{UNIT.x} #{Pin.ORIGIN:?} #{PI} #{Duration.ZERO < millis 1}"
 
   let pin = Pin { x: 1, y: 2 }
   let moved = { pin with y: 5 }

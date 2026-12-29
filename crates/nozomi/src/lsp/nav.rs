@@ -9,7 +9,7 @@ use nozomi_compiler::link::{
     short_name, written_name, ModuleScope, Sources, UseTarget, CORE_MAP, CORE_STRING, CORE_VECTOR,
 };
 use nozomi_compiler::program::same_file;
-use nozomi_compiler::rust_crates::ASKED;
+use nozomi_compiler::rust_crates::{trait_method, ASKED};
 use nozomi_syntax::lexer::{lex, Keyword, TokenKind};
 use nozomi_syntax::parser::is_made_up;
 use nozomi_syntax::table::{HashMap, New};
@@ -206,7 +206,15 @@ impl<'a> SymbolIndex<'a> {
             }
         }
 
-        None
+        self.method_of_rust(ty_name, name).map(|f| (f, self.owner_key(ty_name)))
+    }
+
+    /// A method that Rust has for a type of Nozomi's own, such as the `shuffle` of a Vector.
+    fn method_of_rust(&self, ty_name: &str, name: &str) -> Option<&'a FnDef> {
+        let versions = (0..).map_while(|i| self.free_fns.get(format!("Rust.({name}).{i}").as_str()));
+        let is_for = |t: &Type| nozomi_compiler::eval::type_last_name(t).is_some_and(|n| n == ty_name);
+        let mut found = versions.filter(|f| f.params.first().and_then(|p| p.ty.as_ref()).is_some_and(is_for));
+        found.next().copied()
     }
 
     fn owner_key(&self, ty_name: &str) -> &'a str {
@@ -2377,7 +2385,19 @@ pub fn fn_val_parts(analysis: &Analysis, f: &FnDef, owner: Option<&str>) -> (Str
         _ => (None, None),
     };
 
+    let of_rust = trait_method(&f.name);
+
     for (i, p) in f.params.iter().enumerate() {
+        if i == 0 && of_rust.is_some() {
+            let base = match p.ty {
+                Some(Type::Ref { mutable: true, .. }) => "&mut self",
+                Some(Type::Ref { .. }) => "&self",
+                _ => "self",
+            };
+            parts.push(base.into());
+            continue;
+        }
+
         let borrow = p.ty.as_ref().or_else(|| analysis.borrows.get(&p.pat.span.start));
 
         let ty_str = match param_tys.and_then(|ps| ps.get(i)) {
@@ -2432,5 +2452,6 @@ pub fn fn_val_parts(analysis: &Analysis, f: &FnDef, owner: Option<&str>) -> (Str
     generics.extend(fmt.new_generics());
     let gen_str = if generics.is_empty() { String::new() } else { format!("<{}>", generics.join(", ")) };
     let unsafe_prefix = if f.is_unsafe { "unsafe " } else { "" };
-    (format!("{unsafe_prefix}val {}{gen_str} : ", short_name(&f.name)), parts)
+    let name = of_rust.unwrap_or_else(|| short_name(&f.name));
+    (format!("{unsafe_prefix}val {name}{gen_str} : "), parts)
 }

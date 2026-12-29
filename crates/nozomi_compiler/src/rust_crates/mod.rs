@@ -19,6 +19,7 @@ pub use import::{has_own_type, written_type, Found, Implemented, Importer, Own, 
 use crate::ast::{Expr, ExprKind, FnDef};
 use crate::c_libraries::CLibrary;
 use crate::core::Ty;
+use crate::link::is_duration;
 use crate::lower::INTS;
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::path::PathBuf;
@@ -254,6 +255,7 @@ impl Crates {
             }
             Ty::RefMut(t) => RustTy::Ref(true, one(t)),
             Ty::Named(n, _) if is_number(n) => RustTy::Number(n.clone()),
+            Ty::Named(n, _) if is_duration(n) => RustTy::Duration(n.clone()),
             Ty::Named(n, args) if n.starts_with("Rust.") => {
                 RustTy::Named(n.clone(), args.iter().map(|t| self.inside(t)).collect())
             }
@@ -469,6 +471,8 @@ pub enum RustTy {
     Impl(Box<RustTy>),
     /// The `3` of a `Matrix<f64, 3>`.
     Number(String),
+    /// Nozomi's own `Duration`, by its full name.
+    Duration(String),
     Param(String),
     /// `<T as Shape>::Side`: the name of the associated type, and what it is for.
     Assoc(String, Vec<RustTy>),
@@ -679,6 +683,10 @@ pub fn trait_method(name: &str) -> Option<&str> {
 /// What an `await` of a future gives, where a crate says it of a type that isn't known yet.
 pub const OUTPUT: &str = "Rust.<std.future.Future>.Output";
 
+/// Rust's `Duration` by its own name: the type is Nozomi's, and this one has the functions, as
+/// in `Duration.from_secs 5`.
+pub const RUST_DURATION: &str = "Rust.std.time.Duration";
+
 /// Is this the name of an associated type: `Rust.<shapes.Shape>.Side`?
 pub fn is_family(name: &str) -> bool {
     name.starts_with("Rust.<")
@@ -802,7 +810,7 @@ impl RustTy {
             RustTy::Set(n, t) => Ty::Named(n.clone(), vec![t.exactly()]),
             RustTy::SortedMap(n, k, v) => Ty::Named(n.clone(), vec![k.exactly(), v.exactly()]),
             RustTy::Tuple(ts) => Ty::Tuple(ts.iter().map(RustTy::exactly).collect()),
-            RustTy::Number(n) => Ty::Named(n.clone(), vec![]),
+            RustTy::Number(n) | RustTy::Duration(n) => Ty::Named(n.clone(), vec![]),
             RustTy::Named(n, args) => Ty::Named(n.clone(), args.iter().map(RustTy::exactly).collect()),
             RustTy::Core(t) | RustTy::Twin(t) => t.clone(),
             RustTy::Fn(ps, r, _) => Ty::Fn(ps.iter().map(RustTy::exactly).collect(), one(r)),
@@ -823,7 +831,7 @@ impl RustTy {
         let mut one = |t: &RustTy| f(t).boxed();
 
         match self {
-            Unit | Prim(_) | Text(_) | Error | Param(_) | Core(_) | Twin(_) | Number(_) => self.clone(),
+            Unit | Prim(_) | Text(_) | Error | Param(_) | Core(_) | Twin(_) | Number(_) | Duration(_) => self.clone(),
             Set(n, t) => Set(n.clone(), one(t)),
             SortedMap(n, k, v) => SortedMap(n.clone(), one(k), one(v)),
             Vec(t) => Vec(one(t)),
@@ -853,7 +861,7 @@ impl RustTy {
         use RustTy::*;
 
         match self {
-            Unit | Prim(_) | Text(_) | Error | Param(_) | Core(_) | Twin(_) | Number(_) => vec![],
+            Unit | Prim(_) | Text(_) | Error | Param(_) | Core(_) | Twin(_) | Number(_) | Duration(_) => vec![],
             Vec(t)
             | Set(_, t)
             | Impl(t)
@@ -948,7 +956,7 @@ impl RustTy {
         let RustTy::Ref(true, t) = self else { return false };
 
         match &**t {
-            Text(self::Text::String) | Vec(_) | Twin(_) => true,
+            Text(self::Text::String) | Vec(_) | Twin(_) | Duration(_) => true,
             Slice(item) => !item.is_same(),
             Option(_) | Result(..) | Tuple(_) => !t.is_same(),
             _ => false,

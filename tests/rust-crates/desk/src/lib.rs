@@ -1,6 +1,7 @@
 //! Runs `async` functions of others on its own threads, with the same traits as `axum` and
 //! without a network. After each wait, a handler goes on on another thread.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::ops::{Deref, DerefMut};
 use std::pin::Pin;
@@ -467,4 +468,54 @@ where
             std::thread::yield_now();
         }
     }
+}
+
+/// Where a crate has a `Duration`.
+#[derive(Debug, Clone, Default)]
+pub struct Timer {
+    pub limit: Duration,
+    pub grace: Option<Duration>,
+    pub breaks: Vec<Duration>,
+}
+
+impl Timer {
+    pub fn new(limit: Duration) -> Timer {
+        Timer { limit, ..Timer::default() }
+    }
+
+    pub fn with_grace(mut self, grace: impl Into<Option<Duration>>) -> Timer {
+        self.grace = grace.into();
+        self
+    }
+
+    pub fn with_breaks(mut self, breaks: &[Duration]) -> Timer {
+        self.breaks.extend(breaks);
+        self
+    }
+
+    pub fn limit(&self) -> &Duration {
+        &self.limit
+    }
+
+    pub fn longest(&self) -> Option<&Duration> {
+        self.breaks.iter().max()
+    }
+
+    /// The time that `change` makes of each break.
+    pub fn change(&mut self, mut change: impl FnMut(Duration) -> Duration) {
+        self.breaks.iter_mut().for_each(|time| *time = change(*time));
+    }
+
+    pub fn by_name(&self) -> HashMap<String, Duration> {
+        HashMap::from([("limit".to_string(), self.limit)])
+    }
+}
+
+pub fn stretch(time: &mut Duration) {
+    *time *= 2;
+}
+
+/// More than Nozomi's own can hold.
+pub fn forever() -> Duration {
+    Duration::MAX
 }

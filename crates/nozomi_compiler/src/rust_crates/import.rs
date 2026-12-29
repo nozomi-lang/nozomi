@@ -68,6 +68,8 @@ pub struct Importer {
     /// The folders and the `package.toml` of the packages it uses.
     others: Vec<(PathBuf, String)>,
     crates_for: CratesFor,
+    /// Nozomi's own type for the `Duration` of Rust.
+    duration: String,
     package: Option<Package>,
     /// The same one, from when the program was linked before.
     built: Option<Package>,
@@ -299,8 +301,10 @@ impl Importer {
         others: Vec<(PathBuf, String)>,
         crates_for: CratesFor,
         built: Option<Package>,
+        duration: String,
     ) -> Importer {
         Importer {
+            duration,
             program: program.into(),
             others,
             crates_for,
@@ -1561,6 +1565,7 @@ impl Importer {
                     _ => return Err("it uses a `Cow` of something other than a text or a list".into()),
                 },
                 "HashMap" => RustTy::Map(next()?, next()?),
+                "Duration" if declared.path[1] == "time" => RustTy::Duration(self.duration.clone()),
                 // The number of an `io::Error`, whose own name is unstable.
                 "RawOsError" => RustTy::Prim("i32".into()),
                 // A method of a Rust trait can `fail "text"`, and a `fmt::Error` says nothing.
@@ -3318,9 +3323,6 @@ impl Importer {
                 continue;
             }
 
-            def.unit_param = false;
-            def.params.insert(0, self.param("self".into(), &f.params[0]));
-            def.walks.iter_mut().for_each(|i| *i += 1);
             add_generics(&mut def, &mut f, of, &bounds);
             f.asks.extend(self.asks(&bounds, scope));
 
@@ -3353,12 +3355,24 @@ impl Importer {
                 }
             }
 
-            *self.versions.entry(method.to_string()).or_default() += 1;
-            self.crates.fns.insert(full, vec![f]);
-            self.items.push(Stmt::Fns { rec: false, fns: vec![def] });
+            self.method_of_own_type(method, def, f);
         }
 
         Ok(())
+    }
+
+    /// A method that Rust has for a type of Nozomi's own.
+    fn method_of_own_type(&mut self, method: &str, mut def: FnDef, f: RustFn) {
+        let version = self.versions.entry(method.to_string()).or_default();
+        def.name = format!("Rust.({method}).{version}");
+        *version += 1;
+
+        def.unit_param = false;
+        def.params.insert(0, self.param("self".into(), &f.params[0]));
+        def.walks.iter_mut().for_each(|i| *i += 1);
+
+        self.crates.fns.insert(def.name.clone(), vec![f]);
+        self.items.push(Stmt::Fns { rec: false, fns: vec![def] });
     }
 
     /// The type of `self`, and the types in the signature, where a method says what its items
@@ -3696,7 +3710,10 @@ impl Importer {
         let Some(item) = p.docs.item(p.id) else { return };
         let (kind, data) = inner(item);
         let generics: Vec<String> = type_params(data).into_iter().filter(|g| !g.1).map(|g| g.0).collect();
-        let self_ty = RustTy::Named(p.name.clone(), generics.iter().map(|g| RustTy::Param(g.clone())).collect());
+        let self_ty = match p.name == RUST_DURATION {
+            true => RustTy::Duration(self.duration.clone()),
+            false => RustTy::Named(p.name.clone(), generics.iter().map(|g| RustTy::Param(g.clone())).collect()),
+        };
         let mut scope = Scope {
             docs: p.docs.clone(),
             self_ty: Some(self_ty.clone()),
@@ -4348,8 +4365,14 @@ impl Importer {
                 def.walks.clear();
             }
 
-            taken.entry(n).or_default().push((trait_path.clone(), of.clone()));
+            taken.entry(n.clone()).or_default().push((trait_path.clone(), of.clone()));
             self.refused.remove(&first);
+
+            if matches!(of, RustTy::Duration(_)) && def.receiver.take().is_some() {
+                self.method_of_own_type(&n, def, f);
+                continue;
+            }
+
             self.crates.fns.insert(format!("{}.{key}", p.name), vec![f]);
 
             let mut asked = of_all.clone();
@@ -4372,7 +4395,10 @@ impl Importer {
             let bounds = params.iter().zip(asked);
             self.items.push(Stmt::Impl(ImplDef {
                 trait_name: None,
-                ty: written_type(&of),
+                ty: match &of {
+                    RustTy::Duration(_) => Type::Path { segments: vec![p.name.clone()], args: vec![] },
+                    of => written_type(of),
+                },
                 bounds: bounds
                     .map(|(p, traits)| Bound { param: p.clone(), traits, places: vec![], items: vec![] })
                     .collect(),
@@ -5125,6 +5151,7 @@ fn having_of(t: &RustTy) -> Having {
         RustTy::Tuple(ts) => Having::Type(format!("({})", ts.len()), ts.iter().map(having_of).collect()),
         RustTy::Box(t) | RustTy::Cow(t) | RustTy::Impl(t) | RustTy::Ref(_, t) => having_of(t),
         RustTy::Named(n, args) => Having::Type(n.clone(), args.iter().map(having_of).collect()),
+        RustTy::Duration(n) => Having::Type(n.clone(), vec![]),
         RustTy::Error => Having::Type("Error".into(), vec![]),
         _ => Having::With(vec![]),
     }
@@ -5184,7 +5211,7 @@ fn written(t: &RustTy, inside: bool) -> Type {
         RustTy::Prim(p) if p == "never" => Type::Tuple(vec![]),
         // `Self.Item`
         RustTy::Param(p) => Type::Path { segments: p.split('.').map(String::from).collect(), args: vec![] },
-        RustTy::Prim(p) | RustTy::Number(p) => path(p, vec![]),
+        RustTy::Prim(p) | RustTy::Number(p) | RustTy::Duration(p) => path(p, vec![]),
         RustTy::Text(_) => path("String", vec![]),
         RustTy::Vec(t) | RustTy::Slice(t) | RustTy::Iter(t) => path("Vector", vec![written(t, inside)]),
         RustTy::Array(t, len) if inside => {

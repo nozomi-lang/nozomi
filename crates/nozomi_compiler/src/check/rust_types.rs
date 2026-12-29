@@ -2,6 +2,7 @@
 
 use super::module::few;
 use super::*;
+use crate::link::is_duration;
 use crate::lower::mentions;
 
 /// The impl of an operator: what it takes and returns.
@@ -89,7 +90,10 @@ impl<'a> Checker<'a> {
 
         let (is_it, parts) = match &t {
             Ty::Con(n, parts) if n.starts_with("Rust.") => (crate::link::short_name(n) == name, parts),
-            Ty::Con(n, parts) => (n == name || *name == "HashSet" && self.set.as_ref() == Some(n), parts),
+            Ty::Con(n, parts) => {
+                let is_set = *name == "HashSet" && self.set.as_ref() == Some(n);
+                (n == name || is_set || *name == "Duration" && is_duration(n), parts)
+            }
             Ty::Tuple(parts) => (*name == format!("({})", parts.len()), parts),
             _ => return true,
         };
@@ -282,6 +286,11 @@ impl<'a> Checker<'a> {
             });
         }
 
+        if is_duration(name) {
+            let lacks = ["Display", "ToString", "Write", "Read", "Fn", "FnMut", "FnOnce", "Iterator", "IntoIterator"];
+            return !lacks.contains(&tr);
+        }
+
         let is_float = FLOATS.contains(&name);
         let is_list = matches!(name, "Vector" | "Map") || self.set.as_deref() == Some(name);
         let is_own = is_list || matches!(name, "()" | "String" | "Option" | "Result" | "Range") || is_scalar(name);
@@ -322,7 +331,7 @@ impl<'a> Checker<'a> {
 
     /// What a Rust function asks of two types together.
     pub(super) fn rust_relation(&mut self, t: &Ty, tr: &str, other: &Ty, span: &Span) {
-        let is_fine = if tr == "Borrow" { self.may_be_same(t, other) } else { self.may_add_up(t, other) };
+        let is_fine = if tr == "Borrow" { self.may_be_same(t, other) } else { self.may_add_up(tr, t, other) };
 
         if is_fine {
             return;
@@ -363,15 +372,16 @@ impl<'a> Checker<'a> {
     }
 
     /// `false` if Rust surely can't add up or multiply these items to such a total.
-    fn may_add_up(&self, total: &Ty, item: &Ty) -> bool {
+    fn may_add_up(&self, tr: &str, total: &Ty, item: &Ty) -> bool {
         let (total, item) = (self.resolve(total), self.resolve(item));
 
         match (&total, &item) {
             _ if !self.is_our_own(&total) || !self.is_our_own(&item) => true,
             // The first `None` or `Err` is the total.
             (Ty::Con(n, xs), Ty::Con(m, ys)) if n == m && matches!(n.as_str(), "Option" | "Result") => {
-                self.may_add_up(&xs[0], &ys[0])
+                self.may_add_up(tr, &xs[0], &ys[0])
             }
+            (Ty::Con(n, _), Ty::Con(m, _)) if tr == "Sum" && is_duration(n) => n == m,
             (Ty::Con(n, _), Ty::Con(m, _)) => n == m && (is_int(&total) || FLOATS.contains(&n.as_str())),
             _ => false,
         }

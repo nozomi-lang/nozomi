@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::fix::Edit;
+use crate::link::is_duration;
 use crate::lower::is_method_step;
 
 const TRY_NEEDS: &str = "`try` needs a Result or an Option";
@@ -908,8 +909,11 @@ impl<'a> Checker<'a> {
 
     /// `secs 1 + millis 500`
     pub(super) fn adds_durations(&mut self, op: BinOp, a: &Ty, b: &Ty) -> bool {
-        let is_duration = |t: Ty| matches!(t, Ty::Con(name, _) if name == crate::link::DURATION);
-        matches!(op, BinOp::Add | BinOp::Sub) && (is_duration(self.resolve(a)) || is_duration(self.resolve(b)))
+        matches!(op, BinOp::Add | BinOp::Sub) && (self.is_duration(a) || self.is_duration(b))
+    }
+
+    fn is_duration(&self, t: &Ty) -> bool {
+        matches!(self.resolve(t), Ty::Con(name, _) if is_duration(&name))
     }
 
     pub(super) fn binary(&mut self, op: BinOp, a: &'a Expr, b: &'a Expr, span: &Span) -> Ty {
@@ -1042,6 +1046,20 @@ impl<'a> Checker<'a> {
         if self.adds_durations(op, &lt, &rt) {
             self.expect(&lt, &rt, &b.span);
             return lt;
+        }
+
+        if matches!(op, Mul | Div | Rem) && (self.is_duration(&lt) || self.is_duration(&rt)) {
+            let e = self.error("type-mismatch", span, format!("`{}` needs a number, found `Duration`", op.text()));
+            e.help = Some(format!("calculate with its nanoseconds: `nanos (time.as_nanos {} 2)`", op.text()));
+
+            // The number has no other error then.
+            for (t, of) in [(&lt, a), (&rt, b)] {
+                if !self.is_duration(t) {
+                    _ = self.unify(t, &con("u64"), &of.span);
+                }
+            }
+
+            return if self.is_duration(&lt) { lt } else { rt };
         }
 
         match op {

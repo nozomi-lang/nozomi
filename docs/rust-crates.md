@@ -323,6 +323,25 @@ let read (text: &String) : Result<IpAddr, String> = text.parse
 `==` compares a Rust value with one of another type if its crate can do that, such as the
 `Bytes` of `bytes` with a text: `name == "tea"`.
 
+## Durations
+
+Rust's `Duration` is the one of Nozomi. `secs 5` goes to every crate, and what a crate gives
+works with `Time.sleep`, `within`, `+`, `==` and `print`, also in an Option, a list, a field or
+a function:
+
+```fsharp
+use Rust.reqwest.Client
+
+let client () : Result<Client, Error> = Ok (try Client.builder |> .timeout (secs 5) |> .build)
+```
+
+- Rust's own functions are there by its name: `Rust.std.time.Duration.from_secs_f64 2.5`. So
+  are its methods, such as `time.as_secs_f64`, in a program that uses this name. `as_secs` is
+  the one of Nozomi, which gives 1.5 for `millis 1500`, where Rust's gives 1.
+- Nozomi's holds up to 584 years, and Rust's more. A longer one from a crate, such as
+  `Duration.MAX`, stops the program with an error.
+- Rust's has no `Display`, so a function that wants one takes the text instead: `"#{time}"`.
+
 ## Ranges and Lists of Fixed Length
 
 A range that is written out in the call can also be one of floats, which Nozomi doesn't have

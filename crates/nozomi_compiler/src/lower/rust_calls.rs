@@ -256,6 +256,7 @@ impl<'a> Lowerer<'a> {
             RustTy::Tuple(ts) => Ty::Tuple(ts.iter().map(|t| self.plain(t, span)).collect()),
             RustTy::Box(t) | RustTy::Cow(t) | RustTy::Impl(t) | RustTy::Ref(_, t) => self.plain(t, span),
             RustTy::Number(n) => Ty::Named(n.clone(), vec![]),
+            RustTy::Duration(n) => self.named(n, vec![]),
             RustTy::Range(t) | RustTy::AnyRange(t) => Ty::Range(bx(self.plain(t, span))),
             RustTy::Fn(ps, r, called) => {
                 let ps = ps.iter().map(|p| self.handed(p, span)).collect();

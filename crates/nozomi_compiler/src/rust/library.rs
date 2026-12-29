@@ -544,6 +544,7 @@ impl Printer<'_> {
                 ("Clone", Some(of)) => of.clone,
                 _ => true,
             },
+            Ty::Named(n, _) if crate::link::is_duration(n) => true,
             Ty::Named(..) if seen.contains(t) => true,
             Ty::Named(n, _) => {
                 seen.push(t.clone());

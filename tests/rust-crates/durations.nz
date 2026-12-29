@@ -1,0 +1,38 @@
+// The `Duration` of Rust is Nozomi's own: in a call, an Option, a list, a field and a function.
+
+use Rust.desk.{Timer, stretch}
+use Rust.std.collections.VecDeque
+
+let longer (time: Duration) = time + secs 1
+
+let async main () =
+  let mut timer = Timer.new (secs 5) |> .with_grace (millis 250) |> .with_breaks [secs 1, secs 3]
+  print "#{timer.limit} #{timer.grace:?} #{timer.breaks:?} #{timer.longest:?}"
+  print "#{timer.limit > millis 4999} #{timer.limit == secs 5} #{timer.limit.as_millis}"
+
+  timer.limit = secs 7
+  timer.grace = None
+  timer.change (fun time -> time + millis 500)
+  timer.change longer
+  print "#{timer.limit} #{timer.grace:?} #{timer.breaks:?} #{timer.by_name:?}"
+
+  let mut time = millis 1500
+  stretch &mut time
+  print "#{time}"
+
+  // What a crate gives works where Nozomi's own does.
+  let short = Timer.new (millis 1)
+  _ = await Time.sleep short.limit
+  let slow = await within short.limit (Time.sleep (secs 5))
+  print "#{slow.is_err}"
+
+  // In the brackets of a Rust type it is Rust's.
+  let mut waiting: VecDeque<Duration> = VecDeque.new
+  waiting.push_back (secs 2)
+  waiting.push_back short.limit
+  print "#{waiting.pop_front:?} #{waiting.len}"
+
+  // Its functions and methods in Rust are there by its full name.
+  let exact = Rust.std.time.Duration.from_secs_f64 2.5
+  let same: Rust.std.time.Duration = exact
+  print "#{same} #{exact == same} #{exact.as_secs_f64} #{exact.mul_f64 2.0} #{exact.subsec_millis}"

@@ -1,5 +1,5 @@
 error[type-mismatch]: expected `Duration`, found `{integer}`
 error[type-mismatch]: expected `Duration`, found `{integer}`
 error[type-mismatch]: `*` needs a number, found `Duration`
-error[type-mismatch]: expected `Duration`, found `{integer}`
+error[type-mismatch]: `*` needs a number, found `Duration`
 error[type-mismatch]: expected `u32`, found `Duration`

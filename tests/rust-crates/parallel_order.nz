@@ -20,7 +20,7 @@ let main () =
 
   let mut times = [Duration.from_secs 2, Duration.from_secs 1]
   times.par_sort
-  print "#{times:?}"
+  print "#{times[0]} #{times[1]}"
 
   // Counting asks nothing.
   let floats: Vector<f64> = [1.5, 0.5]

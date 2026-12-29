@@ -3728,7 +3728,7 @@ fn borrowed_value(place: &Expr) -> (&Expr, bool) {
     }
 }
 fn is_duration(t: &Ty) -> bool {
-    matches!(t, Ty::Named(name, _) if name == crate::link::DURATION)
+    matches!(t, Ty::Named(name, _) if crate::link::is_duration(name))
 }
 /// Can this only read what is there, so nobody sees when it runs?
 fn is_quiet(e: &Expr) -> bool {

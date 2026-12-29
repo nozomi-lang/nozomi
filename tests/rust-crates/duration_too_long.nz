@@ -1,0 +1,4 @@
+use Rust.desk.forever
+
+/// Rust's `Duration` can be longer than Nozomi's, and is never cut.
+let main () = print forever

@@ -1276,6 +1276,12 @@ pub fn rust_array<T, const N: usize>(items: Vec<T>) -> [T; N] {
 }
 /// An item of a list inside a Rust value.
 pub fn rust_at_mut<'a, T>(v: &'a mut [T], i: usize, at: &str) -> &'a mut T { let i = index(i, v.len(), at); &mut v[i] }
+pub fn rust_duration(time: impl Length) -> std::time::Duration { std::time::Duration::from_nanos(time.nanos()) }
+/// Rust's own can be 584 billion years long.
+pub fn duration_from<T: Length>(time: std::time::Duration) -> T {
+    let nanos = time.as_nanos().try_into();
+    T::of(nanos.unwrap_or_else(|_| trap(&format!("{} seconds from Rust are too long: a Duration can't be longer than 584 years", time.as_secs()), "")))
+}
 pub fn rust_range<T>(r: Range<T>) -> std::ops::Range<T> { r.start..r.end }
 pub fn range_from<T>(r: std::ops::Range<T>) -> Range<T> { Range { start: r.start, end: r.end } }
 pub fn rust_parse<T: std::str::FromStr>(s: Str<'_>) -> Result<T, String> where T::Err: std::fmt::Display {

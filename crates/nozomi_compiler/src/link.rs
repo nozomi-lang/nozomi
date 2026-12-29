@@ -34,6 +34,7 @@ use crate::program::same_file;
 use crate::rust_crates::{
     has_own_type, is_number, text_name, written_type, Crates, CratesFor, Derives, Found, Implemented, Importer, Own,
     Package, Problem, RustFamily, RustModule, RustTrait, RustTy, COW, EQ, FROM, INDEX, INDEX_MUT, NEG, NOT,
+    RUST_DURATION,
 };
 use crate::steps::step;
 use nozomi_syntax::lexer::{lex, TokenKind};
@@ -82,6 +83,10 @@ const STD_NAMES: &[(&str, &str)] = &[
 ];
 /// The type that `+` and `-` know as well as numbers.
 pub const DURATION: &str = "Time.Duration";
+/// Is this that type, also in a program with a `Time` of its own?
+pub fn is_duration(name: &str) -> bool {
+    name.strip_prefix("Nozomi.").unwrap_or(name) == DURATION
+}
 pub const STOPPED: &str = "Time.Stopped";
 /// Two of these have a `-`, which gives a `Duration`.
 pub const INSTANT: &str = "Time.Instant";
@@ -2279,11 +2284,20 @@ impl Linker {
             );
         }
     }
+    /// The full name of Nozomi's own `Duration`.
+    fn duration(&mut self) -> String {
+        let time = self.std("Time").expect("a module of the library");
+        self.modules[time].full("Duration")
+    }
+
     /// What reads the Rust crates, unless they can't be built.
     fn importer(&mut self) -> Option<&mut Importer> {
         if self.rust.is_none() {
             let others = self.packages(&(0..0)).others();
-            self.rust = Some(Importer::new(&self.program, others, self.crates_for.clone(), self.package.take()));
+            // A crate can give a `Duration` to a program that names none.
+            let duration = self.duration();
+            let (crates_for, built) = (self.crates_for.clone(), self.package.take());
+            self.rust = Some(Importer::new(&self.program, others, crates_for, built, duration));
         }
 
         let rust = self.rust.as_mut()?;
@@ -3038,6 +3052,7 @@ impl Linker {
                         }
 
                         let all = self.rust.as_mut().and_then(|rust| rust.with_all_types(&full, args));
+                        let full = if full == RUST_DURATION { self.duration() } else { full };
                         segments.splice(..used, [full]);
 
                         match all {
