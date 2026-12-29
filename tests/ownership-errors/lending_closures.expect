@@ -1,0 +1,2 @@
+4: error[move-out-of-borrow]: this is borrowed from `names`, and a text of its own is needed here
+8: error[move-out-of-borrow]: `words` is borrowed here, so its value can't be moved

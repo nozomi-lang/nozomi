@@ -386,6 +386,8 @@ differences:
 - `for mut x in xs` changes the items of `xs`. A chain such as `xs.zip ys` gives copies of
   numbers, so there it is an error to change them: write `for i in 0..xs.len`.
 - A closure captures by borrow, and `move fun` takes what it uses.
+- A closure can't lend, so `let find = fun name -> people.get name` is an error. A function can,
+  also one inside another: `let find (name: &String) : &Person? = people.get name`.
 - A closure can change a variable around it, also when it is passed to a function. It can
   then be in only one place at a time, and a `par for` can't call it.
 - A function can be kept in a struct, a Vector or a Map: `run: &Request -> Response`, or

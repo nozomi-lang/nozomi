@@ -1,0 +1,11 @@
+let main () =
+  let mut names = Map.new
+  names["a"] = "ann"
+  let find = fun key -> names.get key
+  let ages: Vector<u32> = [1, 2]
+  let age = fun (i: usize) -> ages.get i
+  let words = ["x", "y"]
+  let word = fun (i: usize) -> &words[i]
+  // A function can.
+  let found (key: &String) : &String? = names.get key
+  print "#{find "a":?} #{age 0:?} #{word 1} #{found "a":?}"

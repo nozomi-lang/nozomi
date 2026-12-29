@@ -41,6 +41,23 @@ impl<'a> Lowerer<'a> {
             _ => None,
         }
     }
+    /// `let look = fun name -> ages.get name` can't lend anything, and a function can.
+    pub(super) fn offer_function(&mut self, pat: &ast::Pat, value: E<'a>, first_error: usize) {
+        let (PatKind::Bind { name, .. }, ExprKind::Closure { body, .. }) = (&pat.kind, &value.kind) else { return };
+        let mut results = Vec::new();
+        last_values(body, &mut results);
+
+        for e in &mut self.errors[first_error..] {
+            // The `ages[0]` of `&ages[0]` counts too.
+            let is_result = results.iter().any(|r| r.start <= e.span.start && r.end == e.span.end);
+
+            if let (true, Some(help)) = (e.code == "move-out-of-borrow" && is_result, &mut e.help) {
+                let copy = help.split(", or write").next().unwrap_or_default();
+                *help = format!("{copy}, or make `{name}` a function with a borrow as its result: a `fun` can't lend");
+            }
+        }
+    }
+
     fn lends_part(&self, e: &Expr, xs: &[Expr]) -> Option<Whole> {
         let is_text = |x: &&Expr| x.ty == Ty::Str.by_ref();
 
@@ -54,8 +71,11 @@ impl<'a> Lowerer<'a> {
             Kind::Call(name, _) => gives_parts(name),
             _ => false,
         };
-        // `text.trim.words` has parts of `text`.
-        let text = xs.iter().find(is_text)?;
+        // `text.trim.words` has parts of `text`, and `names.get key` lends from `names`.
+        let text = match &e.kind {
+            Kind::Call(..) if xs.first().is_some_and(|x| matches!(x.ty.strip(), Ty::Map(..))) => &xs[0],
+            _ => xs.iter().find(is_text)?,
+        };
         let place = if let Kind::Ref(place) | Kind::Copy(place) = &text.kind { place } else { text };
         let name = root(place).and_then(source_name).map(|n| format!("`{n}`"));
         let inner = if name.is_none() { self.whole_of(text) } else { None };

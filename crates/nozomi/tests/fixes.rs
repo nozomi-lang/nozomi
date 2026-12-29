@@ -285,6 +285,15 @@ fn the_error_of_files_is_found() {
     assert_eq!(hints_for("type-errors/error_of_files.nz"), ["the error of files and folders is `Io.Error`"]);
 }
 
+#[test]
+fn a_closure_that_lends_can_be_a_function() {
+    let expected = [
+        "copy what it borrows with `.map .clone`, or make `find` a function with a borrow as its result: a `fun` can't lend",
+        "copy it with `.clone`, or make `word` a function with a borrow as its result: a `fun` can't lend",
+    ];
+    assert_eq!(hints_for("ownership-errors/lending_closures.nz"), expected);
+}
+
 /// Methods of other languages, on each kind of built-in type.
 #[test]
 fn a_method_of_another_language_gives_a_hint() {
