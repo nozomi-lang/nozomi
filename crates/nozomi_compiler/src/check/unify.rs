@@ -47,13 +47,16 @@ impl<'a> Checker<'a> {
         }
     }
 
-    pub(super) fn kind_accepts(kind: Kind, t: &Ty) -> bool {
+    pub(super) fn kind_accepts(&self, kind: Kind, t: &Ty) -> bool {
         match (kind, t) {
             (Kind::Any, _) | (_, Ty::Error) => true,
             (Kind::Int, Ty::Con(n, _)) => INTS.contains(&n.as_str()),
             (Kind::Float, Ty::Con(n, _)) => FLOATS.contains(&n.as_str()),
             (Kind::Num, Ty::Con(n, _)) => INTS.contains(&n.as_str()) || FLOATS.contains(&n.as_str()),
-            (Kind::Parsed, Ty::Con(n, _)) => n.starts_with("Rust.") || Self::kind_accepts(Kind::Num, t),
+            (Kind::Parsed, Ty::Con(n, _)) => {
+                let is_derived = || self.rust_traits.is_some_and(|all| all.contains_key(&format!("{n} FromStr")));
+                n.starts_with("Rust.") || self.kind_accepts(Kind::Num, t) || is_derived()
+            }
             _ => false,
         }
     }
@@ -129,7 +132,7 @@ impl<'a> Checker<'a> {
                     return Err((self.zonk(&a), self.zonk(&b)));
                 }
 
-                if !Self::kind_accepts(self.vars[x as usize].kind, t) {
+                if !self.kind_accepts(self.vars[x as usize].kind, t) {
                     return Err((self.zonk(&a), self.zonk(&b)));
                 }
 
@@ -194,6 +197,11 @@ impl<'a> Checker<'a> {
 
         if let Err((e, f)) = self.unify(expected, found, span) {
             let (es, fs) = (self.show(&e), self.show(&f));
+
+            if let Some(to) = self.not_parsed(&e, &f) {
+                self.give_up(&f);
+                return self.cant_parse(&to, span);
+            }
 
             if let Some(amount) = self.shifts.get(&(span.start, span.end)).cloned() {
                 if is_int(&e) && is_int(&f) {
@@ -338,6 +346,27 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// What a `parse` would have to make here and can't.
+    fn not_parsed(&self, wanted: &Ty, found: &Ty) -> Option<Ty> {
+        match (self.resolve(wanted), self.resolve(found)) {
+            (t @ Ty::Con(..), Ty::Var(v)) => {
+                let kind = self.vars[v as usize].kind;
+                (kind == Kind::Parsed && !self.kind_accepts(kind, &t)).then_some(t)
+            }
+            (Ty::Con(_, a), Ty::Con(_, b)) if a.len() == b.len() => {
+                a.iter().zip(&b).find_map(|(a, b)| self.not_parsed(a, b))
+            }
+            _ => None,
+        }
+    }
+    fn cant_parse(&mut self, to: &Ty, span: &Span) {
+        let to = self.show(to);
+        let e = self.error("missing-impl", span, format!("a text can't be parsed into a `{to}`"));
+        e.help = Some(format!(
+            "`parse` makes numbers: write a function for this, as in `let read (text: &String) : {to}? = …`"
+        ));
+    }
+
     /// Whether `t` is of that kind; if not, it has told so.
     pub(super) fn require_kind(&mut self, t: &Ty, kind: Kind, span: &Span, what: &str) -> bool {
         let fits = match self.resolve(t) {
@@ -348,7 +377,7 @@ impl<'a> Checker<'a> {
                 }
                 None => false,
             },
-            r => Self::kind_accepts(kind, &r),
+            r => self.kind_accepts(kind, &r),
         };
 
         if !fits {

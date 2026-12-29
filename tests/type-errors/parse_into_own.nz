@@ -1,0 +1,11 @@
+enum Kind
+  | Food
+
+struct Order
+  kind: Kind
+
+let main () =
+  let kind: Kind = "Food".parse.unwrap
+  let again: Result<Kind, String> = "Food".parse
+  let order = Order { kind: "Food".parse.unwrap }
+  let text: String = "a".parse.unwrap

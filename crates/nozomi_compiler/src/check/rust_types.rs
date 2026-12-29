@@ -431,7 +431,7 @@ impl<'a> Checker<'a> {
             (Ty::Var(x), Ty::Var(y)) => {
                 Self::join_kinds(self.vars[x as usize].kind, self.vars[y as usize].kind).is_some()
             }
-            (Ty::Var(x), t) | (t, Ty::Var(x)) => Self::kind_accepts(self.vars[x as usize].kind, &t),
+            (Ty::Var(x), t) | (t, Ty::Var(x)) => self.kind_accepts(self.vars[x as usize].kind, &t),
             (Ty::Con(n, xs), Ty::Con(m, ys)) => {
                 n == m && xs.len() == ys.len() && xs.iter().zip(&ys).all(|(x, y)| self.could_be(x, y))
             }
@@ -801,7 +801,7 @@ impl<'a> Checker<'a> {
                     Fits::Yes
                 }
             },
-            (_, Ty::Var(x)) if Self::kind_accepts(self.vars[*x as usize].kind, wanted) => Fits::Maybe,
+            (_, Ty::Var(x)) if self.kind_accepts(self.vars[*x as usize].kind, wanted) => Fits::Maybe,
             (_, Ty::Param(_)) => Fits::Maybe,
             (Ty::Con(n, xs), Ty::Con(m, ys)) if n == m => self.all_fit(xs, ys, known),
             (Ty::Tuple(xs), Ty::Tuple(ys)) => self.all_fit(xs, ys, known),
