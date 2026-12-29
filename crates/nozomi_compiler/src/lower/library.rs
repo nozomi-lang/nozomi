@@ -312,6 +312,11 @@ impl<'a> Lowerer<'a> {
                     _ => unreachable!(),
                 };
 
+                // They show the error when they stop the program.
+                if let (Ty::Result(_, e), "unwrap" | "expect") = (&base, name) {
+                    self.showable_type(e, span);
+                }
+
                 match name {
                     "is_some" | "is_none" | "is_ok" | "is_err" => {
                         let r = self.borrow(recv);

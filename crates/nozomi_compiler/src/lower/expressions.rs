@@ -489,9 +489,13 @@ impl<'a> Lowerer<'a> {
     }
 
     fn showable(&mut self, x: &Expr) {
-        if has_unnamed(&x.ty) {
-            let message = format!("a `{}` can't be shown, because a part of its type has no name", x.ty.strip());
-            self.error("unsupported", &x.span, message);
+        self.showable_type(&x.ty, &x.span);
+    }
+
+    pub(super) fn showable_type(&mut self, t: &Ty, span: &Span) {
+        if has_unnamed(t) {
+            let message = format!("a `{}` can't be shown, because a part of its type has no name", t.strip());
+            self.error("unsupported", span, message);
         }
     }
 

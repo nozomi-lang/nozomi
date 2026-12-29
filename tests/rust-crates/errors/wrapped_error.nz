@@ -1,0 +1,15 @@
+use Rust.shapes.lent.Found
+use Rust.shapes.wrapped_error.{failed, write_dyn}
+
+let is_one<T> (x: &Found<T>) : bool = x.is_one
+
+// A `Box<dyn Error>` in the brackets of an error has no name.
+let write () : Result<u32, Error> =
+  let n = try write_dyn true
+  Ok n
+
+let main () =
+  print write.is_ok
+  print (write_dyn true).unwrap
+  print ((write_dyn true).expect "it works")
+  print (is_one (failed "x"))

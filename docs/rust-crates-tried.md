@@ -1,8 +1,8 @@
 # Rust Crates We Tried
 
 We took 80 popular Rust crates and wrote a short program for each in Nozomi, most of them after
-an example in the documentation of the crate. This page says how that went: 70 work, 9 work if
-you write something in another way, and 1 doesn't work yet.
+an example in the documentation of the crate. This page says how that went: 71 work, and 9 work
+if you write something in another way.
 
 This was tried on 29 December 2026, on macOS 27.2 with an Apple processor and Rust 1.100.1. Each
 program was checked, run with `nozomi run` and built with `nozomi build`, and both printed the
@@ -26,6 +26,7 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | blake3 1.8.9 | Hash bytes with BLAKE3 |
 | bytes 1.12.2 | Cut a block of bytes without a copy, and fill a buffer |
 | chrono 0.4.46 | Get the time now, and make and format a date |
+| ciborium 0.2.2 | Turn a struct into CBOR and back |
 | clap 4.6.10 | Read the command line into a struct |
 | comfy-table 7.2.2 | Format a text table with borders |
 | console 0.16.8 | Measure styled text without its escape codes |
@@ -92,7 +93,8 @@ A few things are written differently for all crates:
 
 - A path from Rust is a `String`, so leave out `.display`: `print entry.path`.
 - A list of bytes that is only borrowed needs a `&`: `Sha256.digest &"tea".bytes`. A text
-  doesn't: `Sha256.digest "tea"`.
+  doesn't: `Sha256.digest "tea"`. To read from one, as in `ciborium`, it is the same:
+  `from_reader &bytes`.
 
 ## These Work in Another Way
 
@@ -228,9 +230,3 @@ let main () =
   sorted.sort
   print "#{sorted:?}"
 ```
-
-## Don't Work Yet
-
-| Crate | Why |
-| --- | --- |
-| ciborium 0.2.2 | `into_writer` returns an error whose type names an associated type from a transitive crate (`Rust.ciborium.ser.Error<_>`), so neither `try` nor `.unwrap` can show it |

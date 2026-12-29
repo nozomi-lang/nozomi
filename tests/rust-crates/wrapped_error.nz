@@ -1,0 +1,47 @@
+use Rust.shapes.lent.{Found, number}
+use Rust.shapes.wrapped_error.{failed, received, sent, write_into}
+use Rust.std.sync.mpsc.SendError
+
+struct Kept<T>
+  found: Found<T>
+
+let is_one<T> (x: &Found<T>) : bool = x.is_one
+
+/// The `io::Error` of a `WriteError<io::Error>` is an associated type of a trait.
+let write (text: &String) : Result<String, Error> =
+  let mut buffer: Vector<u8> = []
+  try write_into text &mut buffer
+  (write_into "!" &mut buffer).unwrap
+  (write_into "?" &mut buffer).expect "there is a text"
+  Ok (String.from_utf8 buffer |> .unwrap)
+
+let number_in (found: Found<SendError<u32>>) : u32 =
+  match found with
+    | .One e -> e.0
+    | .Nothing -> 0
+
+let main () =
+  print (try write "tea")
+  match write "" with
+    | Ok text -> print text
+    | Err e -> print e
+
+  // An error of Rust's library in the brackets of another type.
+  let bad = number "x"
+  print "#{bad:?} #{is_one bad} #{is_one received}"
+  match number "y" with
+    | .One e -> print e
+    | .Nothing -> print "a number"
+  let kept = Kept { found: number "z" }
+  print kept.found.is_one
+
+  // One with brackets of its own.
+  let other = Kept { found: sent 5 }
+  print "#{is_one other.found} #{other.found.clone == other.found}"
+  match sent 6 with
+    | .One e -> print "#{e}: #{e.0}"
+    | .Nothing -> print "nothing"
+  print (number_in (sent 7))
+
+  // A `Box<dyn Error>` has no name, and can be used where it is made.
+  print (failed "x").is_one

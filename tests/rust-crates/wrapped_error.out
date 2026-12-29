@@ -1,0 +1,9 @@
+tea!?
+other: no text
+One(ParseIntError { kind: InvalidDigit }) true true
+invalid digit found in string
+true
+true true
+sending on a closed channel: 6
+7
+true

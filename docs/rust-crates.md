@@ -731,9 +731,9 @@ Nothing is lost if a crate ends the program with `std::process::exit`. Only
 - A type with another default than the usual one, if its crate has no name for that, such as
   an `IndexMap` with its own hasher.
 - Functions that take borrows of texts or lists inside a list, as in `&[&[String]]`.
-- A value whose type has no name, such as one with a closure in its brackets, can be used only
-  where it is made. It can't be shown, stored or given to a function of yours, and what is in
-  it can't be taken out.
+- A value whose type has no name, such as one with a closure or a `Box<dyn Error>` in its
+  brackets, can be used only where it is made. It can't be shown, stored or given to a
+  function of yours, and what is in it can't be taken out.
 - `check` doesn't know everything that a Rust function wants of its arguments. It finds
   a value of Nozomi's own type, or of a type of Rust's library, that lacks a trait of the
   crate, or one of `Copy`, `Default`, `Display`, `ToString`, `Eq`, `Ord`, `Hash`,

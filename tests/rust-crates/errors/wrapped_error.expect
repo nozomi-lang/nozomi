@@ -1,0 +1,4 @@
+4: error[unsupported]: `is_one` gets a `Rust.shapes.lent.Found<_>`, and a part of that type has no name
+8: error[unsupported]: a `Rust.shapes.wrapped_error.WriteError<_>` can't be shown, because a part of its type has no name
+13: error[unsupported]: a `Rust.shapes.wrapped_error.WriteError<_>` can't be shown, because a part of its type has no name
+14: error[unsupported]: a `Rust.shapes.wrapped_error.WriteError<_>` can't be shown, because a part of its type has no name

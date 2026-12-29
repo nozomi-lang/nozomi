@@ -1,0 +1,9 @@
+use Rust.shapes.lent.{Found, number}
+use Rust.shapes.wrapped_error.sent
+
+let main () =
+  let bad: Found<Error> = number "x"
+  print bad.is_one
+  let other: Found<Rust.std.sync.mpsc.SendError<u8>> = sent 5
+  print other.is_one
+  print (sent 5)
