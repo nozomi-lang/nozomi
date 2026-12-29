@@ -8,7 +8,7 @@ repository = "https://github.com/nozomi-lang/nozomi"
 
 [grammars.nozomi]
 repository = "https://github.com/nozomi-lang/nozomi"
-rev = "de80f87c122ae97cb619fc9b357ba04c93acf631"
+rev = "d61823def184629ed42281eef6c5ed539c7f54bd"
 path = "editors/tree-sitter-nozomi"
 
 [language_servers.nozomi]
