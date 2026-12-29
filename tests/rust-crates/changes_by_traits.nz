@@ -1,0 +1,52 @@
+use Rust.shapes.changes.{Book, Turn, Twice}
+
+let next (n: &mut usize) : usize =
+  n += 1
+  *n
+
+/// A method of a Rust trait changes what is inside a Rust value, and never a copy of it.
+let main () =
+  let mut book = Book.new
+  book.first.lines[1..].turn
+  print "#{book.first.lines:?}"
+  book.first.lines[1..][1..].turn
+  print "#{book.first.lines:?}"
+  book.first.lines.turn
+  print "#{book.first.lines:?}"
+  book.first.counts[1..].turn
+  print "#{book.first.counts:?}"
+  book.pages[1].lines[..=2].turn
+  print "#{book.pages[1].lines:?} #{book.pages[0].lines:?}"
+  book.first.rows[0][1..].turn
+  book.first.rows[1].turn
+  print "#{book.first.rows:?}"
+
+  // Each index is worked out once.
+  let mut n = 0
+  book.pages[next &mut n].counts[next &mut n..].turn
+  print "#{book.pages[1].counts:?} #{n}"
+  let count = book.pages[0].counts[1..].turn_by (next &mut n)
+  print "#{book.pages[0].counts:?} #{count} #{n}"
+
+  book.first.title.twice
+  book.first.lines[1].twice
+  book.first.pair.0.twice
+  print "#{book.first.title} #{book.first.lines:?} #{book.first.pair.0}"
+  book.first.rows[1].twice
+  book.first.counts.twice
+  print "#{book.first.rows[1]:?} #{book.first.counts:?}"
+
+  book.page.lines[2..].turn
+  book.some_lines[..2].turn
+  book.all_lines[1..3].turn
+  print "#{book.first.lines:?}"
+
+  let page = &mut book.first
+  page.lines[1..].turn
+  let lines = &mut book.pages[0].lines
+  lines[2..].turn
+  for mut page in book.pages
+    page.lines[..2].turn
+  let change = fun () -> book.first.counts[4..].turn
+  change ()
+  print "#{book.first.lines:?} #{book.pages.map (fun page -> page.lines.join "") |> .join " "} #{book.first.counts:?}"

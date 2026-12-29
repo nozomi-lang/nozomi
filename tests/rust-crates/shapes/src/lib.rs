@@ -12,6 +12,7 @@ pub use shapes_base::*;
 
 pub mod books;
 pub mod calls;
+pub mod changes;
 pub mod content;
 /// Some types of a crate that a program doesn't list.
 pub mod dates {

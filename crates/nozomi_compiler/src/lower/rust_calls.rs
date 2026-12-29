@@ -1627,7 +1627,8 @@ impl<'a> Lowerer<'a> {
         let span = place.span.clone();
         let ty = self.plain(&t, &span);
         let is_slice = matches!(t, RustTy::Slice(_));
-        let keeps = !on_slice || method.is_none_or(keeps_length);
+        let keeps = |name| keeps_length(name) || self.trait_changes(name, |t| matches!(t, RustTy::Slice(_)));
+        let keeps = !on_slice || method.is_none_or(keeps);
         let fits = if is_slice { self.cloneable(&ty, &mut HashSet::new()) && keeps } else { has_default(&t) };
 
         if t.holds_borrow() || !fits {
@@ -1725,7 +1726,16 @@ impl<'a> Lowerer<'a> {
             let ms = self.t.methods.get(n)?;
             Some(matches!(ms.iter().find(|(d, _)| d.name == name)?.0.receiver, Some(Receiver::RefMut)))
         };
-        changes(own).or(changes(core)).unwrap_or(false) || check::changes_builtin(own, name)
+        changes(own).or(changes(core)).unwrap_or(false)
+            || check::changes_builtin(own, name)
+            || self.trait_changes(name, |_| true)
+    }
+
+    /// Is there such a method of a Rust trait that takes a `&mut` to its value, and `is` that value?
+    fn trait_changes(&self, name: &str, is: impl Fn(&RustTy) -> bool) -> bool {
+        (0..)
+            .map_while(|i| self.t.free_fns.get(&format!("Rust.({name}).{i}")))
+            .any(|def| matches!(&self.crates.fns[&def.name][0].params[0], RustTy::Ref(true, t) if is(t)))
     }
 
     /// A pattern for a part of a Rust value that is seen as `seen`.
