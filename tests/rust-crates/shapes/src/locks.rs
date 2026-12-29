@@ -82,3 +82,22 @@ impl<T> IntoIterator for Ring<T> {
         RingIter(self.0.into_iter())
     }
 }
+
+/// Only ranges have it, and most bounds leave out what they are of.
+pub trait Within<T = usize> {
+    fn ends(self) -> (T, Option<T>);
+}
+impl<T> Within<T> for std::ops::Range<T> {
+    fn ends(self) -> (T, Option<T>) {
+        (self.start, Some(self.end))
+    }
+}
+impl<T> Within<T> for std::ops::RangeFrom<T> {
+    fn ends(self) -> (T, Option<T>) {
+        (self.start, None)
+    }
+}
+pub fn part<W: Within>(text: &str, at: W) -> &str {
+    let (from, to) = at.ends();
+    &text[from..to.unwrap_or(text.len())]
+}

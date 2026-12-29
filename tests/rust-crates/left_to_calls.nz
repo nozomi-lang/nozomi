@@ -1,4 +1,4 @@
-use Rust.shapes.locks.{first_two, opens, KeyOf, Padlock, Ring, Wrong}
+use Rust.shapes.locks.{first_two, opens, part, KeyOf, Padlock, Ring, Wrong}
 
 // `first_two` can fail with any error, so it fails with the one that is wanted here.
 
@@ -23,3 +23,6 @@ let main () =
 
   for n in move ring
     print n
+
+  let middle = 2..5
+  print "#{part "a teapot" (2..5)} #{part "a teapot" middle}"

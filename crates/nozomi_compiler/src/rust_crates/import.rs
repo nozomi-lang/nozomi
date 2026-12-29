@@ -1836,7 +1836,8 @@ impl Importer {
                 name => {
                     // Rust's own `RangeBounds` is there for a pair of ends too.
                     if name == "RangeBounds" || b.id.is_some_and(|id| only_ranges(&scope.docs, id)) {
-                        if let Some(t) = first(self) {
+                        // `T: IndexRange` can leave out the `usize` of an `IndexRange<T = usize>`.
+                        if let Some(t) = first(self).or_else(|| self.default_arg(&scope.docs, b.id?)) {
                             return Ok(Some(RustTy::AnyRange(t.boxed())));
                         }
                     }
@@ -2032,6 +2033,13 @@ impl Importer {
     fn meaning(&mut self, docs: &Rc<Docs>, alias: &Json, args: Vec<RustTy>) -> Result<RustTy, Refused> {
         let scope = self.with_defaults(docs, alias, args, None)?.1;
         self.ty(alias.get("type").ok_or("a type is unknown")?, &scope)
+    }
+
+    /// What the first parameter of a trait is if nobody says it.
+    fn default_arg(&mut self, docs: &Rc<Docs>, tr: Id) -> Option<RustTy> {
+        let (docs, id) = self.origin(docs, tr).ok()?;
+        let (all, _) = self.with_defaults(&docs, inner(docs.item(id)?).1, vec![], None).ok()?;
+        all.into_iter().next()
     }
 
     /// All arguments of an alias or a trait, with the defaults of those that
