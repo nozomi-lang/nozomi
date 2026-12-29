@@ -77,6 +77,12 @@ impl<'a> Lowerer<'a> {
                     return self.struct_pat(fields, base, through);
                 }
 
+                // `Reverse x`, a struct of a crate.
+                if is_struct {
+                    let numbered = args.iter().enumerate().map(|(i, p)| (i.to_string(), p.clone()));
+                    return self.struct_pat(&numbered.collect::<Vec<_>>(), base, through);
+                }
+
                 let Some(v) = vs.into_iter().find(|v| &v.name == name) else { return Pat::Wild };
 
                 if is_rust(base) {

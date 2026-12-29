@@ -177,7 +177,13 @@ impl<'a> Checker<'a> {
                     return SPat::Wild;
                 }
 
-                SPat::Ctor(name.clone(), args.iter().map(|a| self.simplify(a)).collect())
+                let subs = args.iter().map(|a| self.simplify(a));
+
+                if self.tuple_structs.contains(&p.span) {
+                    return SPat::Fields(subs.enumerate().map(|(i, s)| (i.to_string(), s)).collect());
+                }
+
+                SPat::Ctor(name.clone(), subs.collect())
             }
             PatKind::Struct { fields, .. } => self.simplify_fields(fields),
             PatKind::Slice { before, rest, after } => {

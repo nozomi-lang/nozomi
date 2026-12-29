@@ -49,7 +49,14 @@ impl<'a> Checker<'a> {
                 }
             }
             PatKind::Variant { path, name, args, record } => {
-                if !path.is_empty() && !self.enum_of_path(path, name, t, &p.span) {
+                let of_crate = path.first().filter(|_| path.last().is_some_and(String::is_empty));
+
+                if let Some(of) = of_crate.filter(|of| self.is_that_struct(of, name, t)) {
+                    self.tuple_struct(of, args, t, &p.span, binds);
+                    return;
+                }
+
+                if of_crate.is_none() && !path.is_empty() && !self.enum_of_path(path, name, t, &p.span) {
                     self.broken_pats(args, binds);
                     record.iter().for_each(|(fields, _)| {
                         fields.iter().for_each(|(_, p)| self.broken_pats(std::slice::from_ref(p), binds))
@@ -221,6 +228,48 @@ impl<'a> Checker<'a> {
         for (name, ty) in binds {
             self.bind(&name, ty);
         }
+    }
+
+    /// Does `Reverse x` mean the struct of a crate, and not a variant with that name?
+    fn is_that_struct(&self, of: &str, name: &str, t: &Ty) -> bool {
+        match self.resolve(t) {
+            _ if !self.structs.contains_key(of) => false,
+            Ty::Con(n, _) if n == of => true,
+            Ty::Var(_) => self.enums_named_with(name).is_empty(),
+            _ => self.enum_with_variant(name, t).is_none(),
+        }
+    }
+
+    /// `Reverse x`, where a crate has a `struct Reverse<T>(pub T)`.
+    fn tuple_struct(&mut self, of: &str, args: &'a [Pat], t: &Ty, span: &Span, binds: &mut Vec<(String, Ty)>) {
+        let st = self.struct_type(of, span);
+        self.expect(t, &st, span);
+        self.tuple_structs.insert(span.clone());
+
+        let short = crate::link::short_name(of);
+        let fields: Vec<&str> = self.structs[of].fields.iter().map(|f| f.0.as_str()).collect();
+        let parts = fields.iter().filter(|f| f.parse::<usize>().is_ok()).count();
+
+        if parts == args.len() {
+            for (i, a) in args.iter().enumerate() {
+                let part = self.field_type(&st, &i.to_string(), &a.span);
+                self.pat(a, &part, binds);
+            }
+
+            return;
+        }
+
+        let (message, help) = match (parts, &fields[..]) {
+            (0, []) => (format!("a `{short}` shows nothing that a pattern can name"), "use its methods".to_string()),
+            (0, all) => (format!("`{short}` has fields with names"), format!("write `{short} {{ {}, .. }}`", all[0])),
+            _ => {
+                let message = format!("`{short}` holds {parts} value(s), but the pattern names {}", args.len());
+                (message, "write `_` for a value that you don't need".to_string())
+            }
+        };
+
+        self.error("type-mismatch", span, message).help = Some(help);
+        self.broken_pats(args, binds);
     }
 
     pub(super) fn enum_with_variant(&self, name: &str, t: &Ty) -> Option<String> {

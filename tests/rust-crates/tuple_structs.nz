@@ -1,0 +1,48 @@
+// A tuple struct of a crate in a pattern, written as Rust writes it.
+use Rust.shapes.{Meters, Numbers}
+use Rust.shapes.lent.Twice
+use Rust.std.cmp.Reverse
+use Rust.std.collections.BinaryHeap
+
+// A variant with the same name is still the variant.
+enum Unit
+  | Meters f64
+  | Miles f64
+
+let in_meters (unit: Unit) =
+  match unit with
+    | Meters x -> x
+    | Miles x -> x * 1609.0
+
+let show (twice: &Twice<u32>) =
+  match twice with
+    | Twice 0 0 -> "nothing"
+    | Twice 0 last -> "only #{last}"
+    | Twice _ _ -> "something"
+
+let main () =
+  let mut heap: BinaryHeap<Reverse<u32>> = BinaryHeap.new
+  heap.push (Reverse 3)
+  heap.push (Reverse 1)
+
+  while true
+    let Some (Reverse n) = heap.pop else break
+    print n
+
+  let Reverse four = Reverse 4u32
+  print four
+
+  match (Reverse 5u32, "tea") with
+    | (Reverse 5, name) -> print name
+    | (Reverse _, _) -> print "no"
+
+  let Twice first last = Twice 1u8 2u8
+  print "#{first} #{last}"
+
+  let lengths = [Reverse 2.5, Reverse 1.5]
+
+  for Reverse length in &lengths
+    print length
+
+  print (in_meters (.Miles 2.0))
+  print "#{show (Twice 0 0)}, #{show (Twice 0 4)}, #{show (Twice 3 4)}"

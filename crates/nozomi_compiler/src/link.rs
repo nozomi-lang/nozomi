@@ -3187,6 +3187,11 @@ impl Linker {
                 }
 
                 self.path_of_case(path, name, &p.span);
+
+                if !args.is_empty() && !self.sources.text(&p.span).starts_with('.') {
+                    self.crate_struct(path, name, &p.span);
+                }
+
                 args.iter_mut().for_each(|p| self.pat(p));
 
                 if let Some((fields, _)) = record {
@@ -3235,6 +3240,26 @@ impl Linker {
         }
     }
 
+    /// `Reverse x` can be the struct `Reverse(x)` of a crate, unless the value has a variant
+    /// `Reverse`: only the types know that.
+    fn crate_struct(&mut self, path: &mut Vec<String>, name: &str, span: &Span) {
+        if !path.is_empty() {
+            return;
+        }
+
+        // After a path it's the whole name.
+        let full = match name.starts_with("Rust.") {
+            true => Some(name.to_string()),
+            false => match self.global(name, span) {
+                Some(Target::Item(full, Item::Struct)) => Some(self.item_meaning(full)),
+                _ => None,
+            },
+        };
+
+        if let Some(full) = full.filter(|n| n.starts_with("Rust.")) {
+            *path = vec![full, String::new()];
+        }
+    }
     fn struct_name(&mut self, name: &mut String, span: &Span) {
         let target = match self.global(name, span) {
             Some(Target::Module(m)) => self.main_type(m),

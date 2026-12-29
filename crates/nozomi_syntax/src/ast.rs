@@ -702,7 +702,8 @@ pub enum PatKind {
     Tuple(Vec<Pat>),
     /// `.Shipped at`, `Some x`, `Job.Queued`; `record` for `.Rect { w, .. }`.
     Variant {
-        /// What is before the name: `Job`. Later the whole name of that enum.
+        /// What is before the name: `Job`. Later the whole name of that enum. An empty
+        /// name after it says that the whole can be that struct of a crate: `Reverse x`.
         path: Vec<String>,
         name: String,
         args: Vec<Pat>,

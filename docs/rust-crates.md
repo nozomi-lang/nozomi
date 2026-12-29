@@ -366,6 +366,23 @@ let place: Ref<Place> = (world.get one).unwrap
 let (place, count): (&mut Place, &u32) = (world.query_one_mut one).unwrap
 ```
 
+A struct whose fields have no names has them one after the other in a pattern, as in Rust. If
+the value is an enum with a variant of that name, it is the variant:
+
+```fsharp
+use Rust.std.cmp.Reverse
+use Rust.std.collections.BinaryHeap
+
+let main () =
+  let mut heap: BinaryHeap<Reverse<u32>> = BinaryHeap.new
+  heap.push (Reverse 3)
+  heap.push (Reverse 1)
+
+  while true
+    let Some (Reverse n) = heap.pop else break
+    print n
+```
+
 ## Types That Borrow
 
 What a Rust type has in its brackets counts, with the `&`s in it. The

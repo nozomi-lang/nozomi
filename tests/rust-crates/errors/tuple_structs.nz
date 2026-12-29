@@ -1,0 +1,22 @@
+use Rust.shapes.{Meters, Numbers, Pin}
+use Rust.shapes.lent.Twice
+
+let two (twice: Twice<u32>) =
+  let Twice first = twice
+  first
+
+let hidden (numbers: Numbers) =
+  let Numbers n = numbers
+  n
+
+let named (pin: Pin) =
+  let Pin x = pin
+  x
+
+let other (n: u32) =
+  let Meters m = n
+  m
+
+let some (twice: Twice<u32>) =
+  match twice with
+    | Twice 1 _ -> "one"

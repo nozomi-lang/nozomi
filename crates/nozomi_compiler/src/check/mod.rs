@@ -489,6 +489,8 @@ pub struct Checker<'a> {
     items: Items<'a>,
     int_ops: Vec<(Span, Ty)>,
     variant_enums: HashMap<Span, String>,
+    /// The patterns such as `Reverse x`, where `Reverse` is a struct of a crate.
+    tuple_structs: HashSet<Span>,
     /// See `Facts::wrapped_errors`.
     wrapped_errors: HashMap<Span, (String, String)>,
     /// See `Facts::made_errors`.
@@ -810,6 +812,7 @@ impl<'a> Checker<'a> {
             items: HashMap::new(),
             int_ops: Vec::new(),
             variant_enums: HashMap::new(),
+            tuple_structs: HashSet::new(),
             wrapped_errors: HashMap::new(),
             made_errors: HashMap::new(),
             par_depth: 0,
