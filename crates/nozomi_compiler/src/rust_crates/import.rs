@@ -1392,7 +1392,8 @@ impl Importer {
     /// In `impl<T, U: Styled<Item = T>> Stylize<T> for U`, `T` is the `Item` of this type.
     fn follow_blanket(&mut self, imp: &Json, param: &str, of: &RustTy, scope: &mut Scope) {
         for (_, bounds) in bounds_of(imp).into_iter().filter(|b| b.0 == param) {
-            self.follow_bounds_of(&bounds, of, of, scope);
+            // A `T` in the type itself is another one.
+            self.follow_bounds_of(&bounds, of, &RustTy::Unit, scope);
         }
     }
 
@@ -1401,8 +1402,11 @@ impl Importer {
             let all = tr.has("args").and_then(|a| a.get("angle_bracketed")?.get("constraints"));
 
             for c in all.map(|c| c.items()).unwrap_or_default() {
-                let is = c.get("binding").and_then(|b| b.get("equality")?.get("type")?.get("generic"));
-                let Some(param) = is.and_then(Json::str) else { continue };
+                let Some(is) = c.get("binding").and_then(|b| b.get("equality")?.get("type")) else { continue };
+                let Some(param) = is.get("generic").and_then(Json::str) else {
+                    self.follow_parts(is, tr, name(c), own, of, scope);
+                    continue;
+                };
                 let named = match scope.types.get(param) {
                     Some(RustTy::Param(named)) => named.clone(),
                     _ => param.into(),
@@ -1412,10 +1416,46 @@ impl Importer {
                     continue;
                 }
 
-                if let Ok(Some(t)) = self.associated_in(tr, vec![], own.clone(), name(c), scope) {
+                if let Some(t) = self.given_by(tr, own, name(c), scope) {
                     scope.types.insert(param.into(), t);
                 }
             }
+        }
+    }
+
+    /// The `Item` of a type with this trait, or what a future gives.
+    fn given_by(&mut self, tr: &Json, of: &RustTy, item: &str, scope: &Scope) -> Option<RustTy> {
+        let declared = scope.docs.declared(tr.get("id").and_then(id)?)?;
+        let is_future = STD.contains(&declared.path[0].as_str()) && declared.path.last()? == "Future";
+
+        if is_future {
+            return Some(RustTy::Assoc(super::OUTPUT.into(), vec![of.clone()]));
+        }
+
+        self.associated_in(tr, vec![], of.clone(), item, scope).ok()?
+    }
+
+    /// In `impl<S: Stream<Item = Result<T, E>>, T, E> TryStream for S`, `T` is a part of the `Item`.
+    fn follow_parts(&mut self, is: &Json, tr: &Json, item: &str, own: &RustTy, of: &RustTy, scope: &mut Scope) {
+        let Ok(whole) = self.ty(is, scope) else { return };
+        let params = whole.names();
+        let new: Vec<String> = params.iter().filter(|p| !of.mentions(p)).cloned().collect();
+
+        if new.is_empty() {
+            return;
+        }
+
+        let Some(given) = self.given_by(tr, own, item, scope) else { return };
+        let shape: String = format!("{whole:?}").chars().filter(|c| c.is_alphanumeric()).collect();
+
+        for param in new {
+            let family = format!("Rust.<{shape}>.{param}");
+            let part = RustTy::Param(param.clone());
+            self.crates.families.entry(family.clone()).or_insert_with(|| {
+                vec![RustFamily { params: params.clone(), args: vec![whole.clone()], is: part.clone() }]
+            });
+            let key = scope.types.iter().find(|(_, t)| **t == part).map_or(param, |(name, _)| name.clone());
+            scope.types.insert(key, RustTy::Assoc(family, vec![given.clone()]));
         }
     }
 

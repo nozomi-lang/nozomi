@@ -20,9 +20,9 @@ impl<'a> Lowerer<'a> {
                     format!("`{whole}` doesn't implement `{tr}`, which this Rust function needs{why}")
                 }
                 Ask::Extend(item) => {
-                    let item = item.with(types);
+                    let item = self.crates.settled(&item.with(types));
 
-                    if self.may_extend(t, &item, span) {
+                    if matches!(item, RustTy::Assoc(..)) || self.may_extend(t, &item, span) {
                         continue;
                     }
 

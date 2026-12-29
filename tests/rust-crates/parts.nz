@@ -1,0 +1,11 @@
+use Rust.shapes.parts.{Bag, MayGive, both}
+
+let main () =
+  let good: Result<u32, String> = Ok 3
+  let bad: Result<u32, String> = Err "empty"
+  let count: u32? = (Bag.new good.clone).good
+  print "#{count:?} #{(Bag.new good.clone).bad:?}"
+  print "#{(Bag.new bad.clone).good:?} #{(Bag.new bad).bad:?}"
+  let name: Result<String, u8> = Ok "tea"
+  if let Some (n, text) = both (Bag.new good) (Bag.new name) then
+    print "#{n + 1} #{text.upper}"

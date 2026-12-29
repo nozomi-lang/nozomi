@@ -927,7 +927,10 @@ impl<'a> Checker<'a> {
             let mut known = HashMap::new();
             takes.iter().zip(args).all(|(a, b)| self.fits(a, b, &mut known) != Fits::No)
         };
-        let mut all = self.families.get(name)?.iter().map(|f| &f.0).filter(|takes| may_fit(takes));
+        // `impl<S: Sink<Item>, Item> Sink<Item> for &mut S` has what the `S` has.
+        let passes_on = |f: &&Gives| matches!(&f.1, Ty::Con(n, of) if n == name && *of == f.0);
+        let own = self.families.get(name)?.iter().filter(|f| !passes_on(f)).map(|f| &f.0);
+        let mut all = own.filter(|takes| may_fit(takes));
         let only = all.next().filter(|takes| all.next().is_none() && !takes.iter().any(is_open))?;
         Some(only.clone())
     }

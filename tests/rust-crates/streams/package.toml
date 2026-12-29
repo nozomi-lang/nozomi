@@ -1,0 +1,5 @@
+[package]
+name = "streams"
+
+[rust]
+futures = "0.3"

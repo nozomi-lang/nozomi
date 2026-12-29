@@ -1,0 +1,24 @@
+use Rust.futures.{SinkExt, StreamExt, TryStreamExt}
+use Rust.futures.channel.mpsc.{Receiver, Sender, channel}
+use Rust.futures.stream.iter
+
+let async main () =
+  let all: Vector<u32> = await (iter [1u32, 2]).collect
+  print "#{all:?}"
+  let doubled: Vector<u32> = await (iter [1u32, 2] |> .map fun n -> n * 2).collect
+  print "#{doubled:?}"
+
+  // The values and the error are parts of what the stream gives.
+  let mixed: Vector<Result<u32, String>> = [Ok 1, Err "bad", Ok 3]
+  let first: Result<Vector<u32>, String> = await (iter mixed).try_collect
+  print "#{first:?}"
+  let good: Vector<Result<u32, String>> = [Ok 1, Ok 3]
+  let sum = await (iter good).try_fold 0u32 fun a n -> Rust.std.future.ready (Ok (a + n))
+  print "#{sum:?}"
+
+  let (mut sender, receiver): (Sender<u32>, Receiver<u32>) = channel 10
+  try await sender.send 2
+  try await sender.send 3
+  sender.close_channel
+  let sent: Vector<u32> = await receiver.collect
+  print "#{sent:?}"

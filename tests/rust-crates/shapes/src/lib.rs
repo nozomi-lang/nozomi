@@ -48,6 +48,7 @@ pub mod nested;
 pub mod nets;
 pub mod on_texts;
 pub mod pairs;
+pub mod parts;
 pub mod piles;
 /// A module and a function in it with one name.
 pub mod search {

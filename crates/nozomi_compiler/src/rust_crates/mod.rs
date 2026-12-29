@@ -894,6 +894,21 @@ impl RustTy {
     pub fn any(&self, test: &impl Fn(&RustTy) -> bool) -> bool {
         test(self) || self.parts().into_iter().any(|t| t.any(test))
     }
+    /// The type parameters in it, each once.
+    pub fn names(&self) -> Vec<String> {
+        let mut found = match self {
+            RustTy::Param(p) => vec![p.clone()],
+            _ => vec![],
+        };
+
+        for name in self.parts().into_iter().flat_map(RustTy::names) {
+            if !found.contains(&name) {
+                found.push(name);
+            }
+        }
+
+        found
+    }
     pub fn mentions(&self, param: &str) -> bool {
         self.any(&|t| matches!(t, RustTy::Param(p) | RustTy::Array(_, p) if p == param))
     }
