@@ -174,9 +174,9 @@ let parse_links_never_panics_and_keeps_valid_targets () =
 let heading_slug_has_no_uppercase_or_spaces () =
   Test.check fun gen ->
     let slug = heading_slug gen.string
-    for c in slug.chars
-      assert c != ' '
-      assert !c.is_uppercase
+    assert !slug.contains " "
+    // Some capitals, such as `𝐀`, have no small form.
+    assert slug == slug.lower
 
 #[test]
 let extracts_links_and_headings_skipping_code () =
