@@ -157,6 +157,40 @@ impl Crates {
 
         t
     }
+    /// The type that has this associated type, if just one impl says so itself: `Ref<Place>`
+    /// is the `Ref` of `&Place`. The other way around from `settled`.
+    fn source_of(&self, name: &str, is: &RustTy) -> Option<RustTy> {
+        let says_it = |f: &&RustFamily| !matches!(f.is, RustTy::Param(_) | RustTy::Assoc(..));
+
+        let mut found = self.families.get(name)?.iter().filter(says_it).filter_map(|family| {
+            let mut known = family.is.filled_as(is)?;
+            self.learn_sources(&family.is, is, &mut known);
+            // A `T` is a type that has a size.
+            let known = known.into_iter().map(|(name, t)| (name, t.sized())).collect();
+            let of = family.args.first()?.with(&known);
+            Some(of).filter(|t| !t.any(&|t| matches!(t, RustTy::Param(_))))
+        });
+
+        found.next().filter(|_| found.next().is_none())
+    }
+    /// What the `T` in a `T::Ref` of this type is, if `is` has something known in its place.
+    pub fn learn_sources(&self, t: &RustTy, is: &RustTy, types: &mut HashMap<String, RustTy>) {
+        if let RustTy::Assoc(name, args) = t {
+            if let Some(RustTy::Param(of)) = args.first().filter(|_| args.len() == 1) {
+                if !types.contains_key(of) {
+                    types.extend(self.source_of(name, is).map(|t| (of.clone(), t)));
+                }
+            }
+
+            return;
+        }
+
+        let (parts, are) = (t.parts(), is.parts());
+
+        if parts.len() == are.len() {
+            parts.into_iter().zip(are).for_each(|(t, is)| self.learn_sources(t, is, types));
+        }
+    }
     /// How a type of the program is spelled inside a Rust type: the `String`
     /// of an `IndexMap<String, u32>` is Rust's.
     pub fn inside(&self, t: &Ty) -> RustTy {
@@ -239,6 +273,8 @@ pub struct RustFn {
     pub ret: RustTy,
     /// Its own type parameters.
     pub generics: Vec<Generic>,
+    /// What Rust gets in the brackets of the call, `get::<&Place>`, if nothing else says it.
+    pub brackets: Vec<RustTy>,
     pub is_unsafe: bool,
     /// It gives a future, and `ret` is what comes out of that.
     pub is_async: bool,
@@ -889,6 +925,14 @@ impl RustTy {
     }
     /// Does it hold a borrow? Then Nozomi lends a value for it. One in the brackets of a
     /// Rust type is a part of the value, which is the same in both.
+    /// The type of a value that Rust can lend as this: a `Vec<T>` for a `[T]`.
+    pub fn sized(self) -> RustTy {
+        match self {
+            RustTy::Slice(t) => RustTy::Vec(t),
+            RustTy::Text(Text::Str) => RustTy::Text(Text::String),
+            t => t,
+        }
+    }
     pub fn holds_borrow(&self) -> bool {
         !matches!(self, RustTy::Fn(..) | RustTy::Named(..))
             && (matches!(self, RustTy::Ref(..)) || self.parts().into_iter().any(|t| t.holds_borrow()))

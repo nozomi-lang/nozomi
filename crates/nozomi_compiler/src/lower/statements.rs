@@ -84,6 +84,10 @@ impl<'a> Lowerer<'a> {
                         let found = self.type_of(value);
                         let want =
                             self.starts_with(pat, Some(ty), value).unwrap_or_else(|| self.with_borrows(ty, found));
+                        let (call, taken) = call_inside(value);
+                        // Here a `&u32` isn't a `u32`.
+                        let exact = self.in_brackets("Rust.", |l| l.with_borrows(ty, want.clone()));
+                        self.annotated = Some((call.span.clone(), taken, exact));
                         self.tail(value, &want)
                     }
                     None => match self.starts_with(pat, None, value) {
@@ -878,5 +882,21 @@ fn borrowed_name(e: &Expr) -> Option<&str> {
         Kind::Local(name) => Some(name),
         Kind::Ref(x) | Kind::Deref(x) | Kind::Copy(x) => borrowed_name(x),
         _ => None,
+    }
+}
+
+/// The call that a value comes from, and how many Options and Results are taken off what it gives.
+fn call_inside(value: &ast::Expr) -> (&ast::Expr, usize) {
+    match &value.on_its_own_line().kind {
+        ExprKind::Try { expr, .. } => {
+            let (call, taken) = call_inside(expr);
+            (call, taken + 1)
+        }
+        ExprKind::Field(of, name) if name == "unwrap" => {
+            let (call, taken) = call_inside(of);
+            (call, taken + 1)
+        }
+        ExprKind::Await(of) => call_inside(of),
+        _ => (value.on_its_own_line(), 0),
     }
 }

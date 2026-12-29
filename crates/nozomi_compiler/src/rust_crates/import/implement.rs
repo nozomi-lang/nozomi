@@ -423,6 +423,7 @@ pub(super) fn iterator(of: &HashMap<String, Span>) -> RustTrait {
         params: vec![RustTy::Ref(true, itself.boxed())],
         ret: RustTy::Option(RustTy::Param(item("Item")).boxed()),
         generics: vec![],
+        brackets: vec![],
         is_unsafe: false,
         is_async: false,
         is_value: false,

@@ -64,6 +64,7 @@ pub mod trays;
 pub mod usual;
 pub mod walks;
 pub mod wires;
+pub mod worlds;
 pub mod wrapped_error;
 pub use hidden::{Hidden, twice as double};
 

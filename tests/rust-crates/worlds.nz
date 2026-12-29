@@ -1,0 +1,35 @@
+// A type that only Rust's brackets would say, `world.get::<&Place>()`, follows from the
+// type of the result.
+use Rust.shapes.worlds.{Held, HeldMut, World}
+
+struct Place deriving Debug
+  x: f64
+
+let main () =
+  let mut world = World.new
+  world.add (Place { x: 1.5 })
+  world.add 3u32
+  world.add ["tea"]
+
+  let place: Held<Place> = world.get.unwrap
+  print place.x
+  drop (move place)
+
+  let mut count: HeldMut<u32> = world.get.unwrap
+  count += 1
+  print "#{*count}"
+  drop (move count)
+
+  let place: &mut Place = world.one_mut.unwrap
+  place.x += 1.0
+  print place.x
+
+  let (place, count): (&mut Place, &u32) = world.one_mut.unwrap
+  place.x += 1.0
+  print "#{place:?} #{count}"
+
+  let texts: Held<Vector<String>> = world.get.unwrap
+  print "#{texts.len}"
+
+  let none: Held<String>? = world.get
+  print "#{none.is_none}"

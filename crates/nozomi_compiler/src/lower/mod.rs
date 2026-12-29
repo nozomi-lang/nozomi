@@ -246,6 +246,9 @@ struct Lowerer<'a> {
     last_steps: HashSet<Span>,
     /// The value of the last `let [a, b] = …`, and the pattern.
     taken_apart: Option<(Span, &'a ast::Pat)>,
+    /// The call in the last `let place: &mut Place = (world.one id).unwrap`, how many
+    /// Options and Results are taken off what it gives, and the written type.
+    annotated: Option<(Span, usize, Ty)>,
     /// The function that is being made a value.
     value_of: Option<E<'a>>,
     cx: Ctx<'a>,
@@ -358,6 +361,7 @@ fn lower_from<'a>(
         warnings: Vec::new(),
         last_steps: HashSet::new(),
         taken_apart: None,
+        annotated: None,
         mutable: HashMap::new(),
         changed_names: HashSet::new(),
         value_of: None,

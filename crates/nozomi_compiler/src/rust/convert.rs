@@ -276,6 +276,9 @@ impl Printer<'_> {
             Path::Set | Path::Update(_) => unreachable!("written above"),
         };
 
+        let brackets: Vec<String> = f.brackets.iter().map(|t| self.rust_ty(t)).collect();
+        let brackets = if brackets.is_empty() { String::new() } else { format!("::<{}>", brackets.join(", ")) };
+
         let (open, close) = match &f.path {
             Path::Record(..) => (" { ", " }"),
             _ if f.is_value => ("", ""),
@@ -349,7 +352,7 @@ impl Printer<'_> {
 
         let [before_wait, wait] = if f.is_async { self.wait_for_rust() } else { ["", ""] };
         put!(self, "{before_wait}");
-        put!(self, "{}{path}{open}", if f.is_unsafe { "unsafe { " } else { "" });
+        put!(self, "{}{path}{brackets}{open}", if f.is_unsafe { "unsafe { " } else { "" });
 
         for (i, (x, t)) in xs.iter().zip(&f.params).enumerate() {
             if let Some(name) = names_of.get(i) {

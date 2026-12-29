@@ -356,6 +356,16 @@ let parts (area: Rect) =
 The array can also be a field, `let [r, g, b, _] = pixel.0` with `image`, or a part of a tuple,
 `let (_, [key, value]) = found.extract` with `regex`.
 
+## What Rust Writes in Another Way
+
+A call takes no types in brackets. What Rust says with them, as in `world.get::<&Place>(one)`,
+follows from the type of the result. With `hecs = "0.10"`:
+
+```fsharp
+let place: Ref<Place> = (world.get one).unwrap
+let (place, count): (&mut Place, &u32) = (world.query_one_mut one).unwrap
+```
+
 ## Types That Borrow
 
 What a Rust type has in its brackets counts, with the `&`s in it. The

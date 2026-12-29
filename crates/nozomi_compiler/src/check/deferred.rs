@@ -68,8 +68,14 @@ impl<'a> Checker<'a> {
         self.settle_units();
 
         self.solve(false);
-        self.settle_families();
-        self.solve(false);
+
+        // What one of them tells can be inside another: `(&Place, &u32)`.
+        while self.settle_families() {
+            self.solve(false);
+        }
+
+        self.settle_borrowed();
+
         // Converts with an open target: the function's error type is the
         // error it passes on. A function that can fail with any error, as those of
         // `winnow`, fails with the error that is wanted.
@@ -215,27 +221,54 @@ impl<'a> Checker<'a> {
 
     /// `Xlsx<_>` is a `Reader<BufReader<File>>` only if the `_` is a `BufReader<File>`: a
     /// type can be told by the only impl that fits.
-    fn settle_families(&mut self) {
+    ///
+    /// Of `let place: Ref<Place> = (world.get one).unwrap` only the result is known: that is
+    /// the `Ref` of `&Place`.
+    fn settle_families(&mut self) -> bool {
         let open = self.deferred.iter().filter_map(|d| match d {
-            Deferred::Family { name, args, span, .. } => Some((name.clone(), args.clone(), span.clone())),
+            Deferred::Family { name, args, is, span } => Some((name.clone(), args.clone(), is.clone(), span.clone())),
             _ => None,
         });
+        let mut is_new = false;
 
-        for (name, args, span) in open.collect::<Vec<_>>() {
-            if args.first().is_none_or(|t| matches!(self.resolve(t), Ty::Var(_))) {
-                continue;
-            }
-
-            let Some(takes) = self.only_family(&name, &args) else { continue };
+        for (name, args, is, span) in open.collect::<Vec<_>>() {
+            let only = match args.first().map(|t| self.resolve(t)) {
+                None => continue,
+                Some(Ty::Var(_)) => self.only_family_of(&name, &is),
+                Some(_) => self.only_family(&name, &args).map(|takes| (takes, HashMap::new())),
+            };
+            let Some((takes, known)) = only else { continue };
+            let before: Vec<String> = args.iter().map(|t| self.show(t)).collect();
             let mut params = Vec::new();
             takes.iter().for_each(|t| self.free_params(t, &mut params));
-            let fresh = params.into_iter().map(|p| (p, self.fresh(Kind::Any, &span))).collect();
+            let mut fresh: HashMap<u32, Ty> = params.into_iter().map(|p| (p, self.fresh(Kind::Any, &span))).collect();
+            fresh.extend(known);
 
             for (takes, given) in takes.iter().zip(&args) {
                 let takes = self.subst_params(takes, &fresh);
                 let _ = self.unify(&takes, given, &span);
             }
+
+            is_new |= args.iter().map(|t| self.show(t)).ne(before);
         }
+
+        is_new
+    }
+
+    /// Nothing says whether these are of a `&T` or of a `&mut T`.
+    fn settle_borrowed(&mut self) {
+        for d in std::mem::take(&mut self.deferred) {
+            if let Deferred::Family { name, args, is, span } = &d {
+                if let Some(found) = self.family(name, args, None, span) {
+                    self.expect(&found, is, span);
+                    continue;
+                }
+            }
+
+            self.deferred.push(d);
+        }
+
+        self.solve(false);
     }
 
     /// `f` is `xs.zip` or `xs.extend`, and `at` is where it gets its items.
@@ -560,7 +593,7 @@ impl<'a> Checker<'a> {
                 None
             }
             Deferred::Family { name, args, is, span } => {
-                let Some(found) = self.family(&name, &args, &span) else {
+                let Some(found) = self.family(&name, &args, Some(&is), &span) else {
                     return Some(Deferred::Family { name, args, is, span });
                 };
 

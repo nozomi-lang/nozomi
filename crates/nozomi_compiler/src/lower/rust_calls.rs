@@ -43,6 +43,7 @@ fn made(path: Path, params: Vec<RustTy>, xs: Vec<Expr>, ret: RustTy, ty: Ty, spa
         params,
         ret,
         generics: vec![],
+        brackets: vec![],
         is_unsafe: false,
         is_async: false,
         is_value: false,
@@ -718,6 +719,37 @@ impl<'a> Lowerer<'a> {
                 (name.clone(), t)
             })
             .collect();
+        let known = types.len();
+
+        // The checker leaves out the borrows, and a written type has them.
+        if let Some((_, taken, is)) = self.annotated.as_ref().filter(|a| a.0 == *span) {
+            let mut given = Some(&f.ret);
+
+            for _ in 0..*taken {
+                given = match given {
+                    Some(RustTy::Option(t) | RustTy::Result(t, _)) => Some(t),
+                    _ => None,
+                };
+            }
+
+            if let Some(given) = given {
+                let is = self.crates.inside(is);
+                let is_said = |name: &String| !f.params.iter().any(|t| t.mentions(name));
+                let known =
+                    given.filled_as(&is).filter(|_| is.any(&|t| matches!(t, RustTy::Ref(..)))).unwrap_or_default();
+                types.extend(known.into_iter().filter(|(name, _)| is_said(name)));
+                self.crates.learn_sources(given, &is, &mut types);
+            }
+        }
+
+        if let Some(h) = &hint {
+            self.crates.learn_sources(&f.ret, &self.crates.inside(h), &mut types);
+        }
+
+        // Rust can't find these by itself.
+        let brackets = if types.len() > known { f.brackets.clone() } else { vec![] };
+        let brackets = brackets.iter().map(|t| t.with(&types)).collect();
+
         let skipped = f.params.len() - args.len();
 
         for ((_, a), t) in args.iter().zip(&f.params[skipped..]) {
@@ -899,7 +931,7 @@ impl<'a> Lowerer<'a> {
 
         let ty = self.taken(&ret, span);
         let ty = if f.is_async { Ty::Future(bx(ty)) } else { ty };
-        let call = RustFn { path, params, ret, ..f.clone() };
+        let call = RustFn { path, params, ret, brackets, ..f.clone() };
         ex(Kind::Rust(bx(call), xs), ty, span)
     }
 

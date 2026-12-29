@@ -24,6 +24,17 @@ fn own_name(tr: &str) -> &str {
 /// The types that Rust has one of its own for.
 const RUST_HAS: [&str; 6] = ["String", "Vector", "Option", "Result", "Map", "Range"];
 
+/// The types that an impl is for, and the associated type that it gives them.
+type Gives = (Vec<Ty>, Ty);
+
+/// The name of what an impl for each `&T` or `&mut T` gives, such as `Ref`.
+fn borrowed_head((takes, gives): &Gives) -> Option<&str> {
+    match (takes.first()?, gives) {
+        (Ty::Param(_), Ty::Con(n, _)) if !is_family(n) => Some(n),
+        _ => None,
+    }
+}
+
 /// Is a type of the kind an impl is for?
 #[derive(PartialEq)]
 enum Fits {
@@ -748,8 +759,9 @@ impl<'a> Checker<'a> {
                     return Ty::Con(name, args);
                 }
 
-                self.family(&name, &args, span).unwrap_or_else(|| {
-                    let is = self.fresh(Kind::Any, span);
+                let is = self.fresh(Kind::Any, span);
+
+                self.family(&name, &args, Some(&is), span).unwrap_or_else(|| {
                     self.deferred.push(Deferred::Family { name, args, is: is.clone(), span: span.clone() });
                     is
                 })
@@ -764,8 +776,23 @@ impl<'a> Checker<'a> {
     }
 
     /// What an associated type is for these types, if that is known already.
-    pub(super) fn family(&mut self, name: &str, args: &[Ty], span: &Span) -> Option<Ty> {
-        for (takes, is) in self.families.get(name)? {
+    ///
+    /// The `Ref` of `&Place` can be a `Ref<Place>`, and that of `&mut Place` a `RefMut<Place>`.
+    /// Types have no borrows here, so `result` says which one is meant, or the first is.
+    pub(super) fn family(&mut self, name: &str, args: &[Ty], result: Option<&Ty>, span: &Span) -> Option<Ty> {
+        let all = self.families.get(name)?;
+        let heads = all.iter().filter_map(|f| borrowed_head(f)).collect::<HashSet<_>>();
+        let result = result.filter(|_| heads.len() > 1).map(|t| self.resolve(t));
+
+        for family in all {
+            let (takes, is) = family;
+
+            match (&result, borrowed_head(family)) {
+                (Some(Ty::Var(_)), Some(_)) => return None,
+                (Some(Ty::Con(n, _)), Some(head)) if n != head && heads.contains(&n.as_str()) => continue,
+                _ => {}
+            }
+
             let mut known = HashMap::new();
             let fits = takes.iter().zip(args).map(|(a, b)| self.fits(a, b, &mut known)).collect::<Vec<_>>();
 
@@ -802,6 +829,38 @@ impl<'a> Checker<'a> {
         let mut all = self.families.get(name)?.iter().map(|f| &f.0).filter(|takes| may_fit(takes));
         let only = all.next().filter(|takes| all.next().is_none() && !takes.iter().any(is_open))?;
         Some(only.clone())
+    }
+
+    /// What the impl is for whose associated type is this one, if just one says that itself.
+    /// With that come the parameters that follow from it.
+    pub(super) fn only_family_of(&self, name: &str, is: &Ty) -> Option<(Vec<Ty>, HashMap<u32, Ty>)> {
+        if matches!(self.resolve(is), Ty::Var(_) | Ty::Error) {
+            return None;
+        }
+
+        let mut found: Vec<(&Gives, HashMap<u32, Ty>)> = Vec::new();
+
+        for family in self.families.get(name)? {
+            let mut known = HashMap::new();
+            // `type Item = Q::Item` passes on that of another type.
+            let passes_on = matches!(&family.1, Ty::Con(n, _) if is_family(n));
+
+            if !passes_on && self.fits(&family.1, is, &mut known) != Fits::No {
+                found.push((family, known));
+            }
+        }
+
+        // Without their borrows, `&T` and `&mut T` are both just a `T`, which anything fits.
+        let is_any = |f: &Gives| matches!(f, (takes, Ty::Param(p)) if matches!(takes[..], [Ty::Param(t)] if t == *p));
+
+        if found.iter().any(|f| !is_any(f.0)) {
+            found.retain(|f| !is_any(f.0));
+        } else {
+            found.truncate(1);
+        }
+
+        let (family, known) = found.pop().filter(|_| found.is_empty())?;
+        Some((family.0.clone(), known))
     }
 
     fn fits(&self, wanted: &Ty, t: &Ty, known: &mut HashMap<u32, Ty>) -> Fits {
