@@ -1,0 +1,14 @@
+use Rust.shapes.styles.Frame
+
+let name_of (n: u32) = "number #{n}"
+
+let framed (n: u32) = Frame.default.title "#{n} of 3" |> .title (name_of n)
+
+/// A new text goes into what keeps it. One with a name is only lent.
+let main () =
+  let name = "tea"
+  let frame = Frame.default.title "hello" |> .title name |> .title "#{name}!"
+  print frame.shown
+  print (framed 2).shown
+  let moved = name_of 3
+  print (Frame.default.title (move moved)).shown

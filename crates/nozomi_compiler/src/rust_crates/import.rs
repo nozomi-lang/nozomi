@@ -2064,7 +2064,9 @@ impl Importer {
                 && !predicates.iter().any(|(p, _)| p.as_ref() == Some(n));
             let is_array =
                 bounds.iter().any(|b| bound(b).and_then(|b| b.id).is_some_and(|b| self.is_for_arrays(&scope.docs, b)));
-            shaped.push(Generic { name: n.clone(), text: text(n), is_free, function, is_array });
+            let takes_string =
+                bounds.iter().filter_map(|b| bound(b)).any(|b| self.is_made_from_string(&scope.docs, &b));
+            shaped.push(Generic { name: n.clone(), text: text(n), is_free, function, is_array, takes_string });
         }
 
         let generics = shaped;
@@ -2426,6 +2428,29 @@ impl Importer {
         }
 
         has_array
+    }
+
+    /// Is this an `Into<Line>` of a type with `impl From<String> for Line`?
+    fn is_made_from_string(&mut self, docs: &Rc<Docs>, asked: &Bounded) -> bool {
+        let into = |asked: &Bounded| Some(only_type_arg(asked.args)?.get("resolved_path")?.clone());
+        let Some(path) = into(asked).filter(|_| asked.trait_ == "Into") else { return false };
+        let Some(Ok((home, ty))) = path.get("id").and_then(id).map(|id| self.origin(docs, id)) else { return false };
+
+        let is_named = |path: &Json, names: &[&str]| {
+            path.get("path").and_then(Json::str).is_some_and(|p| names.contains(&p.rsplit("::").next().unwrap_or(p)))
+        };
+
+        let mut all =
+            home.conversions().filter(|(_, to, _)| to.get("resolved_path").and_then(|p| id(p.get("id")?)) == Some(ty));
+
+        all.any(|(from, _, imp)| match from.get("generic").and_then(Json::str) {
+            // `impl<'a, T: Into<Cow<'a, str>>> From<T> for Span<'a>`
+            Some(own) => bounds_of(imp).iter().filter(|b| b.0 == own).flat_map(|b| &b.1).any(|b| {
+                let of = bound(b).filter(|b| b.trait_ == "Into").and_then(|b| into(&b));
+                of.is_some_and(|of| is_named(&of, &["Cow", "String"]))
+            }),
+            None => from.get("resolved_path").is_some_and(|p| is_named(p, &["String"])),
+        })
     }
 
     /// The function that has this trait, if one does: regex's `Replacer` is
@@ -3563,6 +3588,7 @@ fn add_generics(def: &mut FnDef, f: &mut RustFn, of: &RustTy, bounds: &[(String,
                 is_free: bounds.is_empty(),
                 function: None,
                 is_array: false,
+                takes_string: false,
             });
         }
     }
@@ -3828,7 +3854,7 @@ fn asks_std(bounds: &[&Json], tr: &str, docs: &Docs) -> bool {
 }
 
 fn owned_generic(name: String) -> Generic {
-    Generic { name, text: TextAs::Owned, is_free: false, function: None, is_array: false }
+    Generic { name, text: TextAs::Owned, is_free: false, function: None, is_array: false, takes_string: false }
 }
 
 /// What is around the `dyn Trait` of a parameter, and how text is passed for it.

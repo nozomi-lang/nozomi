@@ -614,6 +614,25 @@ impl<'a> Lowerer<'a> {
             }
         }
 
+        // A new text that the result can keep goes to Rust as a `String`.
+        for (i, (_, a)) in args.iter_mut().enumerate() {
+            let RustTy::Param(name) = &f.params[i + skipped] else { continue };
+            let takes_string = f.generics.iter().any(|g| g.name == *name && g.takes_string);
+            let is_lent = matches!(types.get(name), Some(RustTy::Ref(false, t)) if matches!(**t, RustTy::Text(_)));
+
+            if !takes_string || !is_lent || !f.lends.iter().any(|l| l.0 == i + skipped) {
+                continue;
+            }
+
+            let x = self.arg(a, None);
+
+            if x.ty == Ty::Str && !is_place(&x) && !matches!(x.kind, Kind::Str(_)) {
+                types.insert(name.clone(), RustTy::Text(Text::String));
+            }
+
+            *a = Arg::Core(x);
+        }
+
         let filled = |s: &mut Self, t: &RustTy| s.settled_type(&t.with(&types));
 
         let path = match &f.path {

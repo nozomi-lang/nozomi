@@ -82,3 +82,37 @@ impl Styled for String {
         Text { words: self, style }
     }
 }
+
+/// Keeps a text, or a borrow of one.
+#[derive(Clone, Debug)]
+pub struct Line<'a> {
+    pub text: std::borrow::Cow<'a, str>,
+}
+
+impl From<String> for Line<'_> {
+    fn from(text: String) -> Self {
+        Line { text: text.into() }
+    }
+}
+
+impl<'a> From<&'a str> for Line<'a> {
+    fn from(text: &'a str) -> Self {
+        Line { text: text.into() }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Frame<'a> {
+    titles: Vec<Line<'a>>,
+}
+
+impl<'a> Frame<'a> {
+    pub fn title<T: Into<Line<'a>>>(mut self, title: T) -> Self {
+        self.titles.push(title.into());
+        self
+    }
+    pub fn shown(&self) -> String {
+        let is_lent = |t: &Line| matches!(t.text, std::borrow::Cow::Borrowed(_));
+        self.titles.iter().map(|t| format!("{}{}", t.text, if is_lent(t) { " (lent)" } else { "" })).collect::<Vec<_>>().join(", ")
+    }
+}

@@ -273,6 +273,8 @@ pub struct Generic {
     pub function: Option<RustTy>,
     /// Its trait is there for a `[T; 2]` and not for a `Vec<T>`.
     pub is_array: bool,
+    /// It can be a `String` too, where text is lent as a `&str`.
+    pub takes_string: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
