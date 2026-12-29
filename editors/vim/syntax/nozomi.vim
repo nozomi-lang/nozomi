@@ -5,12 +5,6 @@ if exists('b:current_syntax')
 endif
 
 syn keyword nozomiConditional if then else match with when
-" in `editors/vscode/syntaxes/nozomi.tmLanguage.json`.
-if exists('b:current_syntax')
-  finish
-endif
-
-syn keyword nozomiConditional if then else match with when
 syn keyword nozomiLoop for while par break continue
 syn keyword nozomiFlow return fail try await
 syn keyword nozomiImport use mod
