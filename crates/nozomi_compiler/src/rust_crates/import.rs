@@ -2436,6 +2436,17 @@ impl Importer {
                 }
             }
 
+            // `2..5` is a `Range<usize>` for an `Into<Range<usize>>`.
+            for b in asked.iter().filter_map(|b| bound(b)).filter(|b| b.trait_ == "Into") {
+                let Some(Ok(RustTy::Range(of))) = only_type_arg(b.args).map(|t| self.ty(t, &scope)) else { continue };
+
+                if let RustTy::Prim(number) = &*of {
+                    let key = format!("integers {number}");
+                    self.shapes.insert(key.clone(), written_type(&of));
+                    traits.push(key);
+                }
+            }
+
             if let Some(t) = &g.function {
                 let key = format!("function {}", self.shapes.len());
                 self.shapes.insert(key.clone(), written_type(t));
