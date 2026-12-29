@@ -15,3 +15,12 @@ let main () =
   print "#{names.clone.cartesian_product [true, false] |> .collect:?}"
   for x in [2, 1, 2u32].unique
     print x
+
+  // Rust gets lists of texts and of lists as its own.
+  let words = ["b", "a", "b"]
+  let counts = words.clone.counts
+  print "#{counts.get "b":?} #{counts.get "a":?}"
+  print "#{words.clone.sorted_unstable |> .collect:?} #{words.clone.k_smallest 1 |> .collect:?}"
+  print "#{words.clone.max_set:?} #{words.minmax:?}"
+  let lists: Vector<Vector<u32>> = [[2], [1, 5]]
+  print "#{lists.clone.minmax:?} #{lists.max_set:?}"

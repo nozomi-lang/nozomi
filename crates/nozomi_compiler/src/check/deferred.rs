@@ -387,6 +387,17 @@ impl<'a> Checker<'a> {
                 None
             }
             Deferred::Item { of, name, result, span } if name.starts_with(ASKED) => {
+                let key = self.resolve(&result);
+
+                // `seen.contains None`: a key is looked up by its own type.
+                if name.ends_with(" Borrow")
+                    && !self.has_open(&key)
+                    && self.is_our_own(&key)
+                    && self.could_be(&key, &of)
+                {
+                    self.expect(&key, &of, &span);
+                }
+
                 if self.has_open(&of) || self.has_open(&result) {
                     return Some(Deferred::Item { of, name, result, span });
                 }

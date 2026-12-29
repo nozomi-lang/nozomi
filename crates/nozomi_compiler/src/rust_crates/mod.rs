@@ -697,7 +697,15 @@ impl RustTy {
     /// Text, a list or anything else that has to be put back after a call that
     /// changes it.
     pub fn is_swapped(&self) -> bool {
-        matches!(self, RustTy::Ref(true, t) if matches!(**t, RustTy::Text(Text::String) | RustTy::Vec(_) | RustTy::Twin(_)))
+        use RustTy::*;
+        let RustTy::Ref(true, t) = self else { return false };
+
+        match &**t {
+            Text(self::Text::String) | Vec(_) | Twin(_) => true,
+            Slice(item) => !item.is_same(),
+            Option(_) | Result(..) | Tuple(_) => !t.is_same(),
+            _ => false,
+        }
     }
     /// Is a value of this type the same in Rust and in Nozomi?
     pub fn is_same(&self) -> bool {

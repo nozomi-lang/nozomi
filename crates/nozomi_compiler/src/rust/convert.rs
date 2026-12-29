@@ -272,12 +272,7 @@ impl Printer<'_> {
             put!(self, "{}let {v}_at = ", if names.is_empty() { "{ " } else { "" });
             self.expr(&xs[*i]);
 
-            let own = match &**inside {
-                RustTy::Twin(_) => format!("(*{v}_at).clone()"),
-                _ => format!("::std::mem::take({v}_at)"),
-            };
-
-            let given = self.give(&own, inside);
+            let given = self.give(&self.taken_out(&format!("{v}_at"), inside), inside);
             put!(self, "; let mut {v} = {given}; ");
             names.insert(*i, v);
         }
@@ -449,6 +444,21 @@ impl Printer<'_> {
         }
     }
 
+    /// The Nozomi value that `x` points to, for a call that puts another one there.
+    fn taken_out(&self, x: &str, t: &RustTy) -> String {
+        match t {
+            RustTy::Tuple(ts) => {
+                let own: Vec<Ty> = ts.iter().map(owned).collect();
+                let p = if self.is_last_first(&own) { "p" } else { "" };
+                let part = |(i, t): (usize, &RustTy)| self.taken_out(&format!("(&mut {x}.{p}{i})"), t);
+                let parts: Vec<String> = ts.iter().enumerate().map(part).collect();
+                self.tuple(&own, &parts)
+            }
+            RustTy::Text(_) | RustTy::Vec(_) | RustTy::Slice(_) | RustTy::Option(_) => format!("::std::mem::take({x})"),
+            _ => format!("(*{x}).clone()"),
+        }
+    }
+
     // ------------------------------------------------------------- conversions
 
     /// An owned Nozomi value as an owned Rust one.
@@ -465,7 +475,7 @@ impl Printer<'_> {
             RustTy::Text(Text::OsString) => format!("::std::ffi::OsString::from(nz::rust_text({x}))"),
             RustTy::Text(_) => format!("nz::rust_text({x})"),
             RustTy::Vec(t) if self.is_same(t) => format!("nz::rust_vec({x})"),
-            RustTy::Vec(t) => format!("{x}.into_iter().map(|x| {}).{RUST_LIST}", each(t)),
+            RustTy::Vec(t) | RustTy::Slice(t) => format!("{x}.into_iter().map(|x| {}).{RUST_LIST}", each(t)),
             RustTy::Iter(t) => format!("{x}.into_iter().map(|x| {})", each(t)),
             RustTy::Array(t, n) => {
                 format!("nz::rust_array::<_, {n}>({x}.into_iter().map(|x| {}).{RUST_LIST})", each(t))

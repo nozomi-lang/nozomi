@@ -1690,3 +1690,13 @@ impl std::ops::DerefMut for Locks {
         &mut self.0
     }
 }
+/// Changes the parts of a tuple.
+pub fn add_name(both: &mut (Vec<String>, Option<String>), name: &str) -> Option<String> {
+    both.0.push(name.to_string());
+    both.1.replace(name.to_string())
+}
+/// Marks the first text, and counts the others.
+pub fn first_and_rest(names: &mut [String]) -> usize {
+    names[0].push('!');
+    names.len() - 1
+}

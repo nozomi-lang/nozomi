@@ -86,7 +86,7 @@ impl<'a> Checker<'a> {
 
     /// Is it known which traits of a crate this type has? Not for a type of a crate, or
     /// one with a Rust derive, which can give it several.
-    fn is_our_own(&self, t: &Ty) -> bool {
+    pub(super) fn is_our_own(&self, t: &Ty) -> bool {
         match t {
             Ty::Tuple(_) => true,
             Ty::Con(n, _) if n.starts_with("Rust.") => false,

@@ -1728,7 +1728,7 @@ impl Importer {
         let ret = self.without_callbacks(&ret).ok_or("its result stores a callback whose Rust type can't be named")?;
         let text = |own: &String| {
             let bounds = open.iter().find(|o| o.0 == *own).map(|o| o.1.as_slice()).unwrap_or_default();
-            texts.get(own).copied().unwrap_or_else(|| text_as(bounds, ret.mentions(own)))
+            texts.get(own).copied().unwrap_or_else(|| text_as(own, bounds, params.iter().map(|p| &p.1), &ret))
         };
         // In `where Uri: TryFrom<T>`, T needs a Rust representation too.
         let predicates = all.and_then(|g| g.get("where_predicates")).map(|p| borrows(p, &[])).unwrap_or_default();
@@ -3113,7 +3113,7 @@ fn add_generics(def: &mut FnDef, f: &mut RustFn, of: &RustTy, bounds: &[(String,
 
         // One in the type itself is what the value has: `String`.
         if !of.any(&|t| matches!(t, RustTy::Named(..)) && t.mentions(p)) {
-            let text = text_as(bounds, f.ret.mentions(p));
+            let text = text_as(p, bounds, f.params.iter(), &f.ret);
             f.generics.push(Generic {
                 name: p.clone(),
                 text,
@@ -3394,14 +3394,19 @@ fn is_static(bounds: &[&Json]) -> bool {
     bounds.iter().any(|b| b.get("outlives").and_then(Json::str) == Some("'static"))
 }
 
-/// How text is passed for a type parameter with these bounds.
-fn text_as(bounds: &[&Json], in_result: bool) -> TextAs {
-    let forever = is_static(bounds);
+/// How text is passed for the type parameter `own`, which has these bounds.
+fn text_as<'t>(own: &str, bounds: &[&Json], params: impl IntoIterator<Item = &'t RustTy>, ret: &RustTy) -> TextAs {
     let modifier =
         |b: &&Json| b.get("trait_bound").and_then(|b| b.get("modifier")).and_then(Json::str) == Some("maybe");
-    if bounds.iter().any(modifier) {
+    let params: Vec<&RustTy> = params.into_iter().filter(|t| t.mentions(own)).collect();
+    // The `T: ?Sized` that `Itertools` is for has items, and those have a size.
+    let is_behind = |t: &&RustTy| matches!(t, RustTy::Ref(_, t) if matches!(**t, RustTy::Param(_)));
+    // What Rust changes is put back.
+    let is_changed = |t: &&RustTy| matches!(t, RustTy::Ref(true, _));
+
+    if bounds.iter().any(modifier) && params.iter().all(is_behind) {
         TextAs::Unsized
-    } else if forever || in_result {
+    } else if is_static(bounds) || ret.mentions(own) || params.iter().any(is_changed) {
         TextAs::Owned
     } else {
         TextAs::Borrowed

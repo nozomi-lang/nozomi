@@ -1,0 +1,43 @@
+use Rust.rayon.prelude.*
+use Rust.shapes.add_name
+use Rust.shapes.first_and_rest
+use Rust.std.collections.HashSet
+use Rust.std.mem.replace
+use Rust.std.mem.swap
+use Rust.std.mem.take
+
+/// Rust changes these in its own kind of text or list, and the result is put back.
+let main () =
+  let mut names = ["c", "a", "b"]
+  names.par_sort
+  print "#{names:?}"
+
+  let mut pairs: Vector<(u32, String)> = [(2, "b"), (1, "a")]
+  pairs.par_sort
+  print "#{pairs:?}"
+
+  let mut lists: Vector<Vector<u32>> = [[2, 3], [1]]
+  lists.par_sort_by_key (fun all -> all.len)
+  print "#{lists:?}"
+
+  // A part of a list, and a list in a struct.
+  let mut rows = [["d", "c"], ["b", "a"]]
+  rows[1].par_sort_unstable
+  print "#{rows:?}"
+
+  let mut pair: (u32, String) = (1, "one")
+  print "#{replace &mut pair (2, "two"):?} #{pair:?}"
+  print "#{take &mut pair:?} #{pair:?}"
+
+  let mut name: String? = Some "tea"
+  let mut other: String? = None
+  swap &mut name &mut other
+  print "#{name:?} #{other:?}"
+
+  let mut both = (["a"], Some "b")
+  print "#{add_name &mut both "z":?} #{both:?}"
+  print "#{first_and_rest &mut names:?} #{names:?}"
+
+  let mut seen: HashSet<u32?> = HashSet.new
+  _ = seen.insert None
+  print "#{seen.contains None} #{seen.contains (Some 1u32)}"

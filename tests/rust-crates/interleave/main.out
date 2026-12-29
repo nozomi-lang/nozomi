@@ -16,3 +16,7 @@ Right("c")
 [("a", true), ("a", false), ("b", true), ("b", false), ("c", true), ("c", false)]
 2
 1
+Some 2 Some 1
+["a", "b", "b"] ["a"]
+["b", "b"] MinMax("a", "b")
+MinMax([1, 5], [2]) [[2]]
