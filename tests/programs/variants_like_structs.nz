@@ -1,0 +1,24 @@
+/// An enum can have a variant with the name of a struct.
+struct Stats
+  lines: u32
+
+enum Command
+  | Stats { file: String, depth: u32 }
+  | Find { file: String }
+
+let told (command: &Command) : String =
+  match command with
+    | .Stats { file, depth: 0 } -> "all of #{file}"
+    | .Stats { file, .. } -> "stats of #{file}"
+    | .Find { file } -> "find in #{file}"
+
+let lines (stats: &Stats) =
+  match stats with
+    | Stats { lines: 0 } -> "none"
+    | Stats { lines } -> "#{lines}"
+
+let main () =
+  for command in [Command.Stats { file: "a", depth: 0 }, Command.Stats { file: "b", depth: 1 }, .Find { file: "c" }]
+    print (told command)
+  if let .Stats { depth, .. } = Command.Stats { file: "d", depth: 7 } then print depth
+  print "#{lines Stats { lines: 0 }} #{lines Stats { lines: 3 }}"

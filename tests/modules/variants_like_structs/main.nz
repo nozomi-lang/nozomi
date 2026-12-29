@@ -1,0 +1,10 @@
+mod Command
+
+use Crate.Command.{Command, Stats, told, lines}
+
+let main () =
+  print (told (.Stats { file: "a" }))
+  print (lines (Stats { lines: 2 }))
+  match Command.Stats { file: "b" } with
+    | Command.Stats { file } -> print file
+    | .Find { .. } -> print "x"

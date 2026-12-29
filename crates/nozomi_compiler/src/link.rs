@@ -3180,7 +3180,9 @@ impl Linker {
             PatKind::Tuple(ps) | PatKind::Or(ps) => ps.iter_mut().for_each(|p| self.pat(p)),
             PatKind::Variant { path, name, args, record } => {
                 // A leading dot or a qualified case doesn't use an imported name.
-                if path.is_empty() && is_case(name) && self.sources.text(&p.span).starts_with(name.as_str()) {
+                let is_bare = path.is_empty() && self.sources.text(&p.span).starts_with(name.as_str());
+
+                if is_bare && is_case(name) {
                     self.global(name, &p.span);
                 }
 
@@ -3188,7 +3190,7 @@ impl Linker {
                 args.iter_mut().for_each(|p| self.pat(p));
 
                 if let Some((fields, _)) = record {
-                    if path.is_empty() {
+                    if is_bare {
                         self.struct_name(name, &p.span);
                     }
 

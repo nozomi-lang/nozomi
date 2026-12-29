@@ -1,0 +1,13 @@
+struct Stats
+  lines: u32
+
+enum Command
+  | Stats { file: String }
+  | Find { file: String }
+
+let told (command: &Command) : String =
+  match command with
+    | .Stats { file } -> "stats of #{file}"
+    | Command.Find { file } -> "find in #{file}"
+
+let lines (Stats { lines }) : u32 = lines

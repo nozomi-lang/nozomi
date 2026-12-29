@@ -155,7 +155,8 @@ impl<'a> Checker<'a> {
             }
             PatKind::Variant { name, args, record, .. } => {
                 if let Some((fields, _)) = record {
-                    if self.structs.contains_key(name) {
+                    // An enum can have a variant with the name of a struct.
+                    if self.structs.contains_key(name) && !self.variant_enums.contains_key(&p.span) {
                         return self.simplify_fields(fields);
                     }
 
