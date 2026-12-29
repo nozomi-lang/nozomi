@@ -996,17 +996,46 @@ impl RustTy {
     pub fn is_behind_items(&self, list: Option<&Ty>) -> bool {
         matches!(list, Some(Ty::Vector(t)) if matches!(**t, Ty::Ref(_))) && !matches!(self, RustTy::Ref(..))
     }
-    /// Would each item be a borrow of such a copy, as for a `&[&[String]]`? Nothing keeps
-    /// those for the call.
+    /// Is there a borrow of such a copy in it, as in a `&[&[String]]`?
     pub fn lends_copies(&self) -> bool {
-        let inside = |t: &RustTy| t.parts().into_iter().any(|t| t.is_lent_as_copy(None) || t.lends_copies());
-
         match self {
             RustTy::Fn(..) | RustTy::Named(..) => false,
             RustTy::Ref(_, t) if !matches!(**t, RustTy::Slice(_)) => t.lends_copies(),
             RustTy::Option(t) => t.lends_copies(),
-            t => t.holds_borrow() && inside(t),
+            t => t.holds_borrow() && t.parts().into_iter().any(|t| t.is_or_lends_copy()),
         }
+    }
+    /// The same, or is it one itself?
+    pub fn is_or_lends_copy(&self) -> bool {
+        let is_one = |t: &RustTy| t.is_lent_as_copy(None);
+        is_one(self) || matches!(self, RustTy::Option(t) if is_one(t)) || self.lends_copies()
+    }
+    /// What to make for this argument first, if it `lends_copies`.
+    pub fn copies_to_lend(&self) -> Option<RustTy> {
+        match self {
+            RustTy::Ref(false, t) => t.with_copies(),
+            t => t.with_copies(),
+        }
+    }
+    /// The same type with the copies themselves, for the call to borrow from:
+    /// `Vec<Vec<String>>` for a `&[&[String]]`. Not if a copy would hold borrows of others.
+    pub fn with_copies(&self) -> Option<RustTy> {
+        use RustTy::*;
+        let one = |t: &RustTy| Some(t.with_copies()?.boxed());
+
+        Some(match self {
+            t if !t.is_or_lends_copy() => t.clone(),
+            Ref(false, t) if !t.parts().iter().any(|t| t.is_or_lends_copy()) => match &**t {
+                Slice(t) => Vec(t.clone()),
+                t => t.clone(),
+            },
+            Vec(t) | Slice(t) | Iter(t) => Vec(one(t)?),
+            Array(t, len) => Array(one(t)?, len.clone()),
+            Option(t) => Option(one(t)?),
+            Result(a, b) => Result(one(a)?, one(b)?),
+            Tuple(ts) => Tuple(ts.iter().map(|t| t.with_copies()).collect::<std::option::Option<_>>()?),
+            _ => return None,
+        })
     }
     /// What `&T` gives access to: `Option<&T>` for `&Option<T>`.
     pub fn behind(mutable: bool, t: &RustTy) -> RustTy {

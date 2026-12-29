@@ -1174,11 +1174,14 @@ impl Builder<'_> {
                 self.use_all(&values, span);
                 let is_held = self.holds(&e.ty);
                 // Rust makes a list of its own kind of text, for one.
-                let is_copied =
-                    |i: usize| f.params.get(i).is_some_and(|t| t.is_lent_as_copy(xs.get(i).map(|x| x.ty.strip())));
+                let is_copied = |i: usize, inside: bool| {
+                    let from = xs.get(i).map(|x| x.ty.strip());
+                    let is_it = |t: &RustTy| t.lends_copies() || !inside && t.is_lent_as_copy(from);
+                    f.params.get(i).is_some_and(is_it)
+                };
                 let kept = f.keeps.iter().map(|k| (k.1, k.2));
                 let used = f.lends.iter().copied().filter(|_| is_held).chain(kept);
-                let copied: HashSet<usize> = used.filter(|&(i, inside)| !inside && is_copied(i)).map(|u| u.0).collect();
+                let copied: HashSet<usize> = used.filter(|&(i, inside)| is_copied(i, inside)).map(|u| u.0).collect();
                 let mut copies = HashMap::new();
 
                 for (i, x) in xs.iter().enumerate().filter(|(i, _)| copied.contains(i)) {
@@ -1193,7 +1196,7 @@ impl Builder<'_> {
                     let v = (*values.get(i)?)?;
 
                     match copies.get(&i) {
-                        Some(copy) if !inside => Some(From::Same(*copy)),
+                        Some(copy) if is_copied(i, inside) => Some(From::Same(*copy)),
                         _ if inside && has_inside[i] => Some(From::Inside(v)),
                         _ => Some(From::Same(v)),
                     }

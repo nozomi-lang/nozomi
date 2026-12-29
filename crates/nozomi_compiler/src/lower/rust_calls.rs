@@ -483,7 +483,7 @@ impl<'a> Lowerer<'a> {
 
         match t {
             RustTy::Ref(_, f) | RustTy::Box(f) if matches!(**f, RustTy::Fn(..)) => self.given(a, f, span),
-            t if t.lends_copies() => {
+            t if t.lends_copies() && t.copies_to_lend().is_none() => {
                 self.unsupported(span, "a Rust function that takes borrows of texts or lists in a list");
                 unit(span)
             }

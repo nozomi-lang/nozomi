@@ -514,7 +514,63 @@ impl Printer<'_> {
             return self.converted(x, |s, v| s.give(&format!("nz::rust_vec({v})"), t));
         }
 
+        if let Some(copies) = t.copies_to_lend().filter(|_| t.lends_copies()) {
+            // `(&name, &note)` lends each of them by itself.
+            let tuple = if let Kind::Ref(x) = &x.kind { x } else { x };
+
+            if let (Kind::Tuple(items), RustTy::Tuple(ts)) = (&tuple.kind, t) {
+                put!(self, "(");
+
+                for (item, t) in items.iter().zip(ts) {
+                    if t.holds_borrow() && !matches!(item.ty, Ty::Ref(_)) {
+                        let lent = Kind::Ref(Box::new(item.clone()));
+                        self.argument(&Expr { kind: lent, ty: item.ty.clone().by_ref(), span: item.span.clone() }, t);
+                    } else {
+                        self.argument(item, t);
+                    }
+
+                    put!(self, ", ");
+                }
+
+                return put!(self, ")");
+            }
+
+            return self.converted(x, |s, v| s.lend_copies(&s.lend(v, &copies, x.ty.strip()), t));
+        }
+
         self.converted(x, |s, v| if lent { s.lend(v, t, x.ty.strip()) } else { s.give(v, t) });
+    }
+
+    /// The borrows that a `lends_copies` type has, of these copies. What a `match` is about
+    /// lives as long as the call.
+    fn lend_copies(&self, copies: &str, t: &RustTy) -> String {
+        let (open, t, close) = match t {
+            RustTy::Ref(false, t) if matches!(**t, RustTy::Slice(_)) => ("&", &**t, "[..]"),
+            RustTy::Ref(false, t) => ("&", &**t, ""),
+            t => ("", t, ""),
+        };
+        format!("{open}match &{copies} {{ x => {} }}{close}", self.borrowed("x", t))
+    }
+    /// A value of this type that borrows from the copy that `x` points to.
+    fn borrowed(&self, x: &str, t: &RustTy) -> String {
+        let each = |t: &RustTy| self.borrowed("x", t);
+
+        match t {
+            t if !t.is_or_lends_copy() => format!("{x}.clone()"),
+            RustTy::Ref(false, t) if matches!(**t, RustTy::Slice(_)) => format!("&{x}[..]"),
+            RustTy::Ref(..) => x.to_string(),
+            RustTy::Vec(t) | RustTy::Slice(t) => format!("{x}.iter().map(|x| {}).{RUST_LIST}", each(t)),
+            RustTy::Iter(t) => format!("{x}.iter().map(|x| {})", each(t)),
+            RustTy::Array(t, _) => format!("{x}.each_ref().map(|x| {})", each(t)),
+            RustTy::Option(t) => format!("{x}.as_ref().map(|x| {})", each(t)),
+            RustTy::Result(a, b) => format!("{x}.as_ref().map(|x| {}).map_err(|x| {})", each(a), each(b)),
+            RustTy::Tuple(ts) => {
+                let parts: Vec<String> =
+                    ts.iter().enumerate().map(|(i, t)| self.borrowed(&format!("(&{x}.{i})"), t)).collect();
+                format!("({},)", parts.join(", "))
+            }
+            _ => unreachable!("`with_copies` has no copies in this one"),
+        }
     }
 
     /// An `async` function that Rust calls and awaits.

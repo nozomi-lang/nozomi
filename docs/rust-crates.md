@@ -964,7 +964,8 @@ Nothing is lost if a crate ends the program with `std::process::exit`. Only
   `.to_vector` first.
 - A type with another default than the usual one, if its crate has no name for that, such as
   an `IndexMap` with its own hasher.
-- Functions that take borrows of texts or lists inside a list, as in `&[&[String]]`.
+- Functions that take lists of texts more than one borrow deep, as in `&[&[&[String]]]`.
+  `&[&[String]]` works.
 - A value whose type has no name, such as one with a closure or a `Box<dyn Error>` in its
   brackets, can be used only where it is made. It can't be shown, stored or given to a
   function of yours, and what is in it can't be taken out.

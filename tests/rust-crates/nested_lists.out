@@ -1,0 +1,12 @@
+tea coffee/juice
+tea coffee/juice/tea coffee
+tea coffee/juice/tea coffee
+a b/c
+6
+hot: tea coffee/cold: juice
+3
+7
+21
+("Kai", Some("a friend"), 3)
+(["tea", "coffee"], ["juice"])
+2

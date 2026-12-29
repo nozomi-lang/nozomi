@@ -1,0 +1,37 @@
+// Borrows of lists and texts in a list, a tuple or an `Option`.
+
+use Rust.shapes.nested.{
+  arrays,
+  both,
+  joined,
+  joined_lent,
+  longest,
+  maybe,
+  named,
+  shown,
+  total,
+}
+
+struct Person
+  name: String
+  note: String?
+
+let show (person: &Person) = shown (&person.name, &person.note, 3u8)
+
+let main () =
+  let (hot, cold) = (["tea", "coffee"], ["juice"])
+  print (joined &[&hot, &cold])
+  let rows = [&hot, &cold, &hot]
+  print (joined &rows)
+  print (joined_lent &rows)
+  let table = [["a", "b"], ["c"]]
+  print (joined &table)
+  print (total &[&[1u32, 2], &[3]])
+  print (named [("hot", &hot), ("cold", &cold)])
+  print (maybe &[Some &hot, None, Some &cold])
+  print (both (&hot, 2) (&(&cold, 3)))
+  print (arrays [&hot, &cold])
+  print (show (Person { name: "Kai", note: Some "a friend" }))
+  let row = (&hot, &cold)
+  print (shown row)
+  print (longest &rows).len

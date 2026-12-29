@@ -2,7 +2,7 @@ use Rust.shapes.lent.Found
 use Rust.shapes.lent.Rule
 use Rust.shapes.lent.Rules
 use Rust.shapes.lent.Sorted
-use Rust.shapes.lent.all_sizes
+use Rust.shapes.nested.too_deep
 use Rust.shapes.lent.found
 use Rust.shapes.nameless.refused
 
@@ -37,7 +37,7 @@ let main () =
     | .One e -> print "#{e}"
     | .Nothing -> print "nothing"
 
-  print (all_sizes [["a"], ["b"]])
+  print (too_deep [[["a"]], [["b"]]])
 
   // Neither can be copied.
   let mut more = Rules.new
