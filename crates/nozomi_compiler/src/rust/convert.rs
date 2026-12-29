@@ -53,6 +53,7 @@ fn taken(t: &RustTy) -> Ty {
             (RustTy::Ref(..), RustTy::Vec(t) | RustTy::Slice(t) | RustTy::Array(t, _)) => {
                 Ty::Vector(one(&RustTy::Ref(false, t.clone())))
             }
+            (RustTy::Ref(..), RustTy::Map(k, v)) => Ty::Map(Box::new(owned(k)), one(&RustTy::Ref(false, v.clone()))),
             (RustTy::Ref(m, _), RustTy::Box(t)) => taken(&RustTy::Ref(m, t.clone())),
             (RustTy::Ref(false, _), RustTy::Named(..) | RustTy::Core(_)) => owned(t).by_ref(),
             (RustTy::Ref(true, _), RustTy::Named(..) | RustTy::Core(_) | RustTy::Prim(_)) => {
@@ -846,9 +847,14 @@ impl Printer<'_> {
                     self.new_vector(&taken(&t), format!("{x}.iter().map(|x| {}).{LIST}", each(&t)))
                 }
                 (RustTy::Ref(..), RustTy::Map(k, v)) => {
-                    let part = |x: &str, t: &RustTy| self.take(x, &RustTy::Ref(false, t.clone().boxed()));
-                    let map = self.map_name(k, v);
-                    let entry = self.tuple(&[owned(k), owned(v)], &[part("k", k), part("v", v)]);
+                    let value = RustTy::Ref(false, v.clone());
+                    let key = match &**k {
+                        RustTy::Named(..) => "k.clone()".into(),
+                        k => self.take("k", &RustTy::Ref(false, k.clone().boxed())),
+                    };
+                    let (own, map) =
+                        ([owned(k), taken(&value)], self.ty(&Ty::Map(Box::new(owned(k)), Box::new(taken(&value)))));
+                    let entry = self.tuple(&own, &[key, self.take("v", &value)]);
                     format!("{x}.iter().map(|(k, v)| {entry}).collect::<{map}>()")
                 }
                 (RustTy::Ref(m, _), RustTy::Box(t)) => {

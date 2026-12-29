@@ -429,11 +429,10 @@ impl<'a> Lowerer<'a> {
                         Ty::Unit
                     }
                     RustTy::Map(k, v) => {
-                        let one = |s: &mut Self, t: &RustTy| s.taken(&RustTy::Ref(false, t.clone().boxed()), span);
-                        let (k, v) = (one(self, k), one(self, v));
+                        let (k, v) = (self.plain(k, span), self.taken(&RustTy::Ref(false, v.clone()), span));
 
-                        if matches!(k, Ty::Ref(_)) || matches!(v, Ty::Ref(_)) {
-                            self.unsupported(span, "a borrowed `HashMap` with Rust values in it");
+                        if !self.cloneable(&k, &mut HashSet::new()) {
+                            self.unsupported(span, "a borrowed `HashMap` with keys that can't be copied");
                         }
 
                         self.filled_map(k, v)

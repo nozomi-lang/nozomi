@@ -1,0 +1,26 @@
+/// A map that Rust lends has borrows of its values in it.
+use Rust.shapes.lent_maps.{Guest, Seat, Table}
+
+let longest (table: &Table) : usize =
+  let mut most = 0usize
+  for (_, guest) in table.guests
+    most = most.max guest.name.len
+  most
+
+let main () =
+  let table = Table.new
+  let mut names: Vector<String> = []
+  for (seat, guest) in table.guests
+    names.push "#{seat.0} #{guest.name} #{guest.tags:?}"
+  names.sort
+  print "#{names:?} #{longest &table}"
+
+  let guests = table.guests
+  print "#{guests.len} #{guests.contains_key &(Seat 2)}"
+  match guests.get &(Seat 1) with
+    | Some guest -> print guest.name
+    | None -> print "nobody"
+  print (table.by_name.get "ada" |> .map (fun guest -> guest.tags.len) |> .unwrap_or 0)
+  for (name, all) in table.groups
+    for guest in all
+      print "#{name}: #{guest.name}"

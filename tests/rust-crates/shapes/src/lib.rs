@@ -36,6 +36,7 @@ pub mod iterators;
 pub mod layers;
 pub mod lent;
 pub mod letters;
+pub mod lent_maps;
 pub mod locks;
 pub mod macros;
 pub mod mut_str;
