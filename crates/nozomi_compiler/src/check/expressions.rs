@@ -96,7 +96,12 @@ impl<'a> Checker<'a> {
                     }
 
                     if !shadowed && self.is_type_name(tn) {
-                        return self.associated(tn, name, &base.span, span);
+                        let is_unit_method = tn.starts_with("Rust.")
+                            && self.lookup(tn).is_some_and(|b| b.auto_call)
+                            && self.has_self(tn, name);
+                        if !is_unit_method {
+                            return self.associated(tn, name, &base.span, span);
+                        }
                     }
                 }
 
@@ -929,11 +934,7 @@ impl<'a> Checker<'a> {
                 let fits = self.require_kind(&lt, Kind::Num, span, &format!("`{}`", op.text()));
                 self.int_ops.push((span.clone(), lt.clone()));
 
-                if fits {
-                    lt
-                } else {
-                    Ty::Error
-                }
+                if fits { lt } else { Ty::Error }
             }
             WrapAdd | WrapSub | WrapMul | Shl | WrapShl | Xor => {
                 if matches!(op, Shl | WrapShl) {
@@ -950,11 +951,7 @@ impl<'a> Checker<'a> {
 
                 let fits = self.require_kind(&lt, Kind::Int, span, &format!("`{}`", op.text()));
 
-                if fits {
-                    lt
-                } else {
-                    Ty::Error
-                }
+                if fits { lt } else { Ty::Error }
             }
             Shr | Compose => {
                 if let (Ty::Fn(..), _) | (_, Ty::Fn(..)) = (self.resolve(&lt), self.resolve(&rt)) {
@@ -971,11 +968,7 @@ impl<'a> Checker<'a> {
                 let fits = self.require_kind(&lt, Kind::Int, span, "`>>`");
                 self.int_ops.push((span.clone(), lt.clone()));
 
-                if fits {
-                    lt
-                } else {
-                    Ty::Error
-                }
+                if fits { lt } else { Ty::Error }
             }
             And | Or => {
                 let is_open = |t: &Ty| matches!(t, Ty::Var(_));

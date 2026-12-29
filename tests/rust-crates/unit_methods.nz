@@ -1,0 +1,11 @@
+/// A method on a Rust unit struct (no fields) can be called by its type name,
+/// while associated functions without `self` still work too.
+use Rust.shapes.{TimeZone, UtcZone}
+
+let main () =
+  let at = (UtcZone.with_ymd_and_hms 2014 7 8 9 10 11).unwrap
+  print at
+  print UtcZone.now
+  print UtcZone.label
+  print (UtcZone.tag 3)
+

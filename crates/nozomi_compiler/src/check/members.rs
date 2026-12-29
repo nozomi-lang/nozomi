@@ -187,11 +187,7 @@ impl<'a> Checker<'a> {
         let found = if tn.starts_with("Rust.") {
             let on_type = !self.has_self(tn, name) && self.behind(&rt, name, span).is_some();
 
-            if on_type {
-                None
-            } else {
-                self.rust_method(name, Some(&rt), tn, span)
-            }
+            if on_type { None } else { self.rust_method(name, Some(&rt), tn, span) }
         } else {
             let id = self.methods.get(tn).and_then(|ms| ms.iter().find(|(m, _)| m == name)).map(|(_, id)| *id);
             id.map(|id| (id, self.node_scheme_ty(id, span)))
@@ -795,7 +791,7 @@ impl<'a> Checker<'a> {
         is_there.then_some(target)
     }
     /// Can this method be called on a value?
-    fn has_self(&self, tn: &str, name: &str) -> bool {
+    pub(super) fn has_self(&self, tn: &str, name: &str) -> bool {
         let mut all = self.methods.get(tn).into_iter().flatten().filter(|(m, _)| is_version_of(m, name));
         all.any(|m| self.node_def(m.1).receiver.is_some())
     }

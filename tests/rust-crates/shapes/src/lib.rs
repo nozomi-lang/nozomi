@@ -23,8 +23,8 @@ pub mod dates {
 #[doc(hidden)]
 pub use calls::Answer as __Answer;
 pub mod grids;
-pub mod lent;
 mod hidden;
+pub mod lent;
 pub mod piles;
 /// A module and a function in it with one name.
 pub mod search {
@@ -648,11 +648,7 @@ pub enum Fill {
     Full,
 }
 pub fn fill(full: bool) -> Fill {
-    if full {
-        Fill::Full
-    } else {
-        Fill::None
-    }
+    if full { Fill::Full } else { Fill::None }
 }
 
 /// Methods for types that Nozomi has itself.
@@ -1417,11 +1413,7 @@ impl<A, B> Either<A, B> {
     }
 }
 pub fn either(n: i32) -> Either<i32, String> {
-    if n < 0 {
-        Either::Right(format!("{n}"))
-    } else {
-        Either::Left(n)
-    }
+    if n < 0 { Either::Right(format!("{n}")) } else { Either::Left(n) }
 }
 pub fn same(n: i32) -> Either<i32> {
     Either::Right(n)
@@ -1580,5 +1572,31 @@ impl<W: std::io::Write + ?Sized> Loud for W {
     fn loud(&mut self, text: &str) -> std::io::Result<&mut Self> {
         self.write_all(text.to_uppercase().as_bytes())?;
         Ok(self)
+    }
+}
+
+/// A unit struct (no fields), like `chrono::Utc`: both a type and a value.
+#[derive(Copy, Clone, Debug)]
+pub struct UtcZone;
+
+pub trait TimeZone {
+    fn with_ymd_and_hms(&self, y: i32, m: u32, d: u32, h: u32, min: u32, s: u32) -> Option<String>;
+}
+
+impl UtcZone {
+    pub fn now() -> String {
+        String::from("now-utc")
+    }
+    pub fn label(&self) -> String {
+        String::from("UTC")
+    }
+    pub fn tag(self, n: u32) -> String {
+        format!("UTC#{n}")
+    }
+}
+
+impl TimeZone for UtcZone {
+    fn with_ymd_and_hms(&self, y: i32, m: u32, d: u32, h: u32, min: u32, s: u32) -> Option<String> {
+        Some(format!("{y:04}-{m:02}-{d:02} {h:02}:{min:02}:{s:02} UTC"))
     }
 }

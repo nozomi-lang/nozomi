@@ -368,7 +368,10 @@ impl<'a> Lowerer<'a> {
                         || self.enums.contains_key(tn)
                         || crate::builtins::is_builtin_type(tn)
                         || tn == "Self";
-                    if self.lookup(tn).is_none() && known {
+                    let is_unit_method = tn.starts_with("Rust.")
+                        && self.crates.fns.get(tn).is_some_and(|fs| fs.iter().any(|f| f.is_value))
+                        && self.method_of(tn, name).is_some_and(|def| def.receiver.is_some());
+                    if self.lookup(tn).is_none() && known && !is_unit_method {
                         let tn = if tn == "Self" { self.cx.self_name.clone().unwrap_or_default() } else { tn.clone() };
                         let t = if self.has_variant(&tn, name) { made(self) } else { result(self) };
                         return self.associated((&tn, of), name, f, args, t, want, span);
@@ -432,11 +435,7 @@ impl<'a> Lowerer<'a> {
             _ => {
                 let x = self.expr(f, None);
 
-                if args.is_empty() {
-                    x
-                } else {
-                    self.call_value(x, args, span)
-                }
+                if args.is_empty() { x } else { self.call_value(x, args, span) }
             }
         }
     }
