@@ -520,7 +520,7 @@ pub(super) fn use_braces(source: &str) -> String {
         let tokens = view.tokens(&parts);
         let Some((start, end)) = view.span(item) else { continue };
 
-        if source[start..end].contains("//") {
+        if ["//", "/*"].iter().any(|c| source[start..end].contains(c)) {
             continue;
         }
 

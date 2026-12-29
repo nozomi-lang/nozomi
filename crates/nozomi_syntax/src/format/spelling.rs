@@ -59,7 +59,8 @@ pub(super) fn discard_spelling(source: &str) -> String {
     for (i, three) in lexed.tokens.windows(3).enumerate() {
         let is_discard = three[0].kind == TokenKind::Keyword(Keyword::Let)
             && source[three[1].range.clone()] == *"_"
-            && three[2].kind == TokenKind::Punct(Punct::Assign);
+            && three[2].kind == TokenKind::Punct(Punct::Assign)
+            && source[three[0].range.end..three[1].range.start].trim().is_empty();
         let mut line = lexed.tokens[i..].iter().take_while(|t| t.line == three[0].line);
 
         if is_discard && !line.any(|t| t.kind == TokenKind::Keyword(Keyword::In)) {
@@ -555,6 +556,11 @@ pub(super) fn deref_assign_removal(source: &str) -> String {
 
         let operand_start = tree.node(real[0]).range.start;
         let star_start = tree.node(star).range.start;
+
+        if !source[star_start + 1..operand_start].trim().is_empty() {
+            continue; // A comment.
+        }
+
         // Drop the `*` and any space between it and the name; the newline
         // or indentation ahead of the Prefix stays.
         edits.push((star_start, operand_start, ""));

@@ -6,7 +6,8 @@ use std::ops::Range;
 
 /// Apply `(start, end, replacement)` edits left to right; an edit that
 /// starts before the previous replacement ended is skipped so the pass
-/// never panics.
+/// never panics. Two words that had something between them, as in `fail(why)`,
+/// keep a space.
 pub(super) fn apply_edits(source: &str, mut edits: Vec<(usize, usize, impl AsRef<str>)>) -> String {
     if edits.is_empty() {
         return source.to_string();
@@ -23,13 +24,30 @@ pub(super) fn apply_edits(source: &str, mut edits: Vec<(usize, usize, impl AsRef
             continue;
         }
 
-        out.push_str(&source[cursor..start]);
-        out.push_str(replacement.as_ref());
+        push_apart(&mut out, &source[cursor..start], joined(source, cursor));
+        push_apart(&mut out, replacement.as_ref(), joined(source, start));
         cursor = end;
     }
 
-    out.push_str(&source[cursor..]);
+    push_apart(&mut out, &source[cursor..], joined(source, cursor));
     out
+}
+
+fn is_word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+/// Is this in the middle of a word?
+fn joined(source: &str, at: usize) -> bool {
+    source[..at].ends_with(is_word) && source[at..].starts_with(is_word)
+}
+
+fn push_apart(out: &mut String, text: &str, is_joined: bool) {
+    if !is_joined && out.ends_with(is_word) && text.starts_with(is_word) {
+        out.push(' ');
+    }
+
+    out.push_str(text);
 }
 
 /// Attributes such as `#[arg(value_parser = path::parse)]`. What is in them is Rust,

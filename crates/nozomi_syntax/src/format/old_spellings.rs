@@ -72,11 +72,18 @@ pub(super) fn mutable_loops(source: &str) -> String {
             continue;
         };
 
+        let from = view.node(borrow[0]).range.start;
+
+        // A comment would have no place to go.
+        if source[from..place.0].trim_start_matches(['&', ' ']).trim_end() != "mut" {
+            continue;
+        }
+
         if pattern > 0 && view.token(kids[pattern - 1]) != "mut" {
             edits.push((start, start, "mut "));
         }
 
-        edits.push((view.node(borrow[0]).range.start, place.0, ""));
+        edits.push((from, place.0, ""));
     }
 
     apply_edits(source, edits)

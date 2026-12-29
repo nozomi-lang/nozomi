@@ -2004,6 +2004,18 @@ fn becomes(all: &[(&str, &str)]) {
     }
 }
 
+#[test]
+fn what_is_taken_out_leaves_its_comments_and_a_space() {
+    let kept = [
+        "let /* a */ _ = queue.pop\n",
+        "for x in &mut /* a */ xs\n  x += 1\n",
+        "use Crate.Shop.{/* a */ open}\n",
+        "let f (x: &mut u32) =\n  * /* a */ x += 1\n",
+    ];
+    becomes(&kept.map(|source| (source, source)));
+    becomes(&[("let f () =\n  await(x)\n  fail(why)\n", "let f () =\n  await x\n  fail why\n")]);
+}
+
 /// In the column of the arms it would belong to the last one.
 #[test]
 fn a_chain_goes_on_left_of_the_arms_in_it() {
