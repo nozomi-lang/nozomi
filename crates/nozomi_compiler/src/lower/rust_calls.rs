@@ -624,6 +624,11 @@ impl<'a> Lowerer<'a> {
                     return (name.clone(), RustTy::Ref(true, self.crates.inside(of).boxed()));
                 }
 
+                // For an `Into<Range<usize>>`, it is one of Rust's own.
+                if let (Ty::Range(of), Some(_)) = (t, own.filter(|g| !f.keeps_type(&g.name))) {
+                    return (name.clone(), RustTy::Range(self.crates.inside(of).boxed()));
+                }
+
                 // What is in the brackets of an argument stays what it is.
                 let text = own.filter(|_| !f.params.iter().any(is_inside)).map(|g| g.text);
                 let t = match (text, self.crates.inside(t)) {

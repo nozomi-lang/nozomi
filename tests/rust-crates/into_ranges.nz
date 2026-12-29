@@ -1,0 +1,10 @@
+// A range goes to an `Into<Range<usize>>` as the one of Rust.
+use Rust.shapes.locks.{cut_out, Place}
+
+let main () =
+  let text = "a teapot"
+  let middle = 2usize..5
+  print (cut_out text (2usize..5))
+  print (cut_out text (0usize..=0))
+  print (cut_out text middle)
+  print (cut_out text (Place 7))

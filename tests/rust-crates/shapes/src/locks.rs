@@ -101,3 +101,14 @@ pub fn part<W: Within>(text: &str, at: W) -> &str {
     let (from, to) = at.ends();
     &text[from..to.unwrap_or(text.len())]
 }
+/// A place in a text, which is a range or something that has one.
+pub fn cut_out(text: &str, at: impl Into<std::ops::Range<usize>>) -> &str {
+    &text[at.into()]
+}
+#[derive(Debug, Clone, Copy)]
+pub struct Place(pub usize);
+impl From<Place> for std::ops::Range<usize> {
+    fn from(place: Place) -> Self {
+        place.0..place.0 + 1
+    }
+}
