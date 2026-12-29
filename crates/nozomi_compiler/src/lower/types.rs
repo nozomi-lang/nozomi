@@ -198,7 +198,7 @@ impl<'a> Lowerer<'a> {
     /// The variants of an enum type, or a struct as one variant.
     pub(super) fn variants(&mut self, t: &Ty) -> Vec<Variant> {
         #[cfg(test)]
-        TYPE_STEPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        TYPE_STEPS.set(TYPE_STEPS.get() + 1);
         let one = |name: &str, t: &Ty| Variant {
             name: name.into(),
             record: false,
@@ -342,7 +342,7 @@ impl<'a> Lowerer<'a> {
     /// Does a value of type `t` hold a `target` inline?
     pub(super) fn contains(&self, t: &Ty, target: &str, seen: &mut HashSet<String>) -> bool {
         #[cfg(test)]
-        TYPE_STEPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        TYPE_STEPS.set(TYPE_STEPS.get() + 1);
         match t {
             Ty::Option(t) => self.contains(t, target, seen),
             Ty::Result(a, b) => self.contains(a, target, seen) || self.contains(b, target, seen),
@@ -573,13 +573,15 @@ fn kosaraju_sccs(edges: &HashMap<String, Vec<String>>) -> HashMap<String, usize>
     comp
 }
 
+// For each thread, because other tests run at the same time.
 #[cfg(test)]
-static TYPE_STEPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+thread_local! {
+    static TYPE_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 #[cfg(test)]
 mod tests {
     use super::TYPE_STEPS;
-    use std::sync::atomic::Ordering;
 
     fn mutual_types_program(n: usize) -> String {
         let mut s = String::new();
@@ -595,20 +597,21 @@ mod tests {
 
     fn steps_for(n: usize) -> usize {
         let source = mutual_types_program(n);
-        TYPE_STEPS.store(0, Ordering::Relaxed);
+        TYPE_STEPS.set(0);
         let built = crate::build::to_rust("main.nz", &source).unwrap_or_else(|_| panic!("mutual types should lower"));
-        let steps = TYPE_STEPS.load(Ordering::Relaxed);
+        let steps = TYPE_STEPS.get();
         assert!(built.source.contains("Box<"), "mutual cycle fields must stay boxed");
         steps
     }
 
     #[test]
     fn mutual_types_scale_linearly() {
-        let small = steps_for(30);
-        let large = steps_for(60);
+        let small = steps_for(100);
+        let large = steps_for(200);
+        assert!(small > 0, "the work isn't counted on this thread");
         assert!(
             large <= small * 3,
-            "lowering mutual types grew faster than linear: N=30 took {small} steps, N=60 took {large} steps"
+            "lowering mutual types grew faster than linear: N=100 took {small} steps, N=200 took {large} steps"
         );
     }
 }

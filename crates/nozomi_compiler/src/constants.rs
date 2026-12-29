@@ -26,6 +26,9 @@ pub fn lend(program: &mut Program) {
 }
 
 fn in_code(e: &mut Expr, program: &Program) {
+    #[cfg(test)]
+    CONSTANT_STEPS.set(CONSTANT_STEPS.get() + 1);
+
     // `1 << 15`: a division by it needs no check, as by a plain number.
     // Fold arithmetic bottom-up so a non-constant spine like `x + 1 + ... + 1` is O(N).
     if let Kind::Arith(op, a, b, _) = &mut e.kind {
@@ -198,7 +201,7 @@ fn is_open(ty: &Ty) -> bool {
 /// The value with nothing left to work out.
 fn constant(e: &Expr, program: &Program) -> Option<Expr> {
     #[cfg(test)]
-    CONSTANT_STEPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    CONSTANT_STEPS.set(CONSTANT_STEPS.get() + 1);
     let all = |xs: &[Expr]| xs.iter().map(|x| constant(x, program)).collect::<Option<Vec<_>>>();
     let kind = match &e.kind {
         Kind::Unit | Kind::Bool(_) | Kind::Int(_) | Kind::Float(_) | Kind::Char(_) | Kind::Str(_) | Kind::Limit(_) => {
@@ -234,13 +237,15 @@ fn is_plain(ty: &Ty, program: &Program) -> bool {
     })
 }
 
+// For each thread, because other tests run at the same time.
 #[cfg(test)]
-static CONSTANT_STEPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+thread_local! {
+    static CONSTANT_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 #[cfg(test)]
 mod tests {
     use super::CONSTANT_STEPS;
-    use std::sync::atomic::Ordering;
 
     fn add_chain_program(n: usize) -> String {
         let mut expr = String::from("x");
@@ -254,9 +259,9 @@ mod tests {
 
     fn steps_for(n: usize) -> usize {
         let source = add_chain_program(n);
-        CONSTANT_STEPS.store(0, Ordering::Relaxed);
+        CONSTANT_STEPS.set(0);
         crate::build::to_rust("main.nz", &source).unwrap_or_else(|_| panic!("add chain should compile"));
-        CONSTANT_STEPS.load(Ordering::Relaxed)
+        CONSTANT_STEPS.get()
     }
 
     #[test]
@@ -264,6 +269,7 @@ mod tests {
         let base = steps_for(1);
         let small = steps_for(100).saturating_sub(base);
         let large = steps_for(200).saturating_sub(base);
+        assert!(small > 0, "the work isn't counted on this thread");
         assert!(
             large <= small * 3 + 10,
             "constant folding grew faster than linear: N=100 took {small} steps, N=200 took {large} steps"
