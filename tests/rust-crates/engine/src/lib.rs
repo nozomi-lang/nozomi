@@ -38,6 +38,11 @@ pub fn run<S: System>(mut system: S, steps: u32) -> String {
     format!("{label} {}", system.finish())
 }
 
+/// A part of a text, as a regex `Match` lends it.
+pub fn first_word(text: &str) -> &str {
+    text.split(' ').next().unwrap_or("")
+}
+
 /// Text, lists and values of this crate go in and out.
 pub trait Handler {
     fn handle(&mut self, title: &str, words: &[String], sizes: &[u32], at: Option<Point>) -> Vec<String>;

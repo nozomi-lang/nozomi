@@ -1018,6 +1018,35 @@ fn an_error_of_rust_says_how_it_becomes_an_error() {
     assert_eq!(help, [&format!("{try_it}: `Ok (try …)`"), &of_a_value, &of_a_value]);
 }
 
+/// Text that Rust lends is copied, so keeping a borrow of it in a list needs a `String`.
+#[test]
+fn text_from_rust_says_to_keep_a_string() {
+    let folder = for_test("rust-lent-text");
+    copy_folder(&root().join("tests/rust-crates/engine"), &folder.join("engine"));
+    std::fs::write(
+        folder.join("package.toml"),
+        "[package]\nname = \"lent\"\n\n[rust]\nengine = { path = \"engine\" }\n",
+    )
+    .unwrap();
+    let source = "\
+use Rust.engine.first_word
+
+let main () =
+  let text = \"ab 12 cd\"
+  let mut all: Vector<&String> = []
+  all.push (first_word text)
+  print \"#{all:?}\"
+";
+    let path = folder.join("main.nz");
+    std::fs::write(&path, source).unwrap();
+    let Err(BuildError::Program(errors, _)) = check(&path.to_string_lossy(), source) else { panic!("it is wrong") };
+    let help: Vec<&str> = errors.iter().filter_map(|e| e.help.as_deref()).collect();
+    assert_eq!(
+        help,
+        ["keep a `String` instead of a `&String`: Rust lent this text from a value that lasts longer, and Nozomi copies it"]
+    );
+}
+
 /// Cargo gives the whole path of each crate, which changes with the folder.
 #[test]
 fn a_moved_project_finds_its_crates() {

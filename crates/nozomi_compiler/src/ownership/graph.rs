@@ -24,6 +24,8 @@ pub struct Local {
     pub is_part: bool,
     /// What Rust gets instead of a value whose type is another one there.
     pub is_rust_copy: bool,
+    /// Rust lent this text from something longer, and Nozomi copied it.
+    pub is_rust_lent: bool,
     /// Does it have a `drop` that can still use what it holds?
     pub has_drop: bool,
     /// What those use of the borrows that it holds.
@@ -117,6 +119,7 @@ impl Local {
             function: FnValue::default(),
             is_part: false,
             is_rust_copy: false,
+            is_rust_lent: false,
             has_drop: false,
             drop_uses: Uses::Part,
             has_end: false,
@@ -1253,9 +1256,16 @@ impl Builder<'_> {
                 let value = self.value(e);
                 let local = self.temporary(value, &e.ty, &e.span, lasts);
                 self.locals[local].is_part = is_part(e);
+                self.mark_rust_lent(local, e);
                 Place::of(local)
             }
         }
+    }
+
+    /// Remembers a temporary that is a copy of text that Rust lends from longer.
+    fn mark_rust_lent(&mut self, local: usize, e: &Expr) {
+        let is_lent = matches!(e.from_rust(), Some(RustTy::Ref(false, _)));
+        self.locals[local].is_rust_lent = is_lent && matches!(e.ty, Ty::Str);
     }
 
     /// The index of an item in `place`, which has to stay as it is until then.
@@ -2134,7 +2144,9 @@ impl Builder<'_> {
         self.lasts = self.scope_of_names();
         let value = self.scope(true, |b| b.value(e));
         self.lasts = None;
-        Place::of(self.temporary(value, &e.ty, &e.span, self.scope_of_names()))
+        let local = self.temporary(value, &e.ty, &e.span, self.scope_of_names());
+        self.mark_rust_lent(local, e);
+        Place::of(local)
     }
 
     /// A name for all of the subject has it now. After any other pattern, what is left of it
@@ -2202,6 +2214,7 @@ impl Builder<'_> {
                 self.bind_part(p, Place::of(part), None, span);
             }
             Pat::Bind(name, ty, copy) => {
+                let from_rust = place.path.is_empty() && self.locals[place.local].is_rust_lent;
                 let held = match seen {
                     Some(mutable) if !copy => {
                         let to = self.held(vec![], span);
@@ -2213,6 +2226,7 @@ impl Builder<'_> {
                 };
 
                 let local = self.declare(name, ty, span);
+                self.locals[local].is_rust_lent = from_rust;
                 self.hold_result(Some(local), held, span);
             }
             Pat::Deref(mutable, p) => self.bind_part(p, place.then(Step::Deref(*mutable)), Some(*mutable), span),
