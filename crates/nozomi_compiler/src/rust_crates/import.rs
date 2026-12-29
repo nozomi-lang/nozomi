@@ -3917,7 +3917,7 @@ fn on_threads(imp: &Json) -> OnThreads {
 }
 
 /// The type parameters of an item that a call works out, with their bounds.
-fn bounds_of(data: &Json) -> Vec<(String, Vec<&Json>)> {
+pub(super) fn bounds_of(data: &Json) -> Vec<(String, Vec<&Json>)> {
     let all = data.get("generics");
     let list = |key: &str| all.and_then(|g| g.get(key)).map(|p| p.items()).unwrap_or_default();
     let mut out = Vec::new();
@@ -4358,7 +4358,7 @@ fn is_non_exhaustive(item: &Json) -> bool {
     attributes.iter().any(|a| a.str() == Some("non_exhaustive"))
 }
 
-fn trait_of(bound: &Json) -> Option<&Json> {
+pub(super) fn trait_of(bound: &Json) -> Option<&Json> {
     // Those of a `dyn` have no more around them.
     bound.get("trait_bound").unwrap_or(bound).get("trait")
 }

@@ -18,7 +18,7 @@ pub const MAX_DEPTH: usize = 1024;
 pub const SEEN: &str = "is_seen";
 
 /// Goes up when `slim` writes something else, so that what older versions wrote isn't used.
-pub const SLIM_VERSION: u32 = 6;
+pub const SLIM_VERSION: u32 = 7;
 
 pub struct Docs {
     pub name: String,
@@ -83,7 +83,9 @@ pub fn slim(text: &str) -> Option<String> {
                     let kept = |f: &(String, Json)| matches!(f.0.as_str(), "name" | "inner" | "attrs");
                     Json::Object(item.fields().into_iter().filter(kept).collect())
                 };
-                out.push((key, Json::Object(items.map(|(id, item)| (id, keep(item))).collect())));
+                let mut items: Vec<_> = items.map(|(id, item)| (id, keep(item))).collect();
+                complete_paths(&mut items);
+                out.push((key, Json::Object(items)));
             }
             "root" | "paths" | "format_version" => out.push((key, value)),
             _ => {}
@@ -93,6 +95,73 @@ pub fn slim(text: &str) -> Option<String> {
     let mut slim = String::new();
     Json::Object(out).write(&mut slim);
     Some(slim)
+}
+
+/// The type parameter, the trait and what is in the trait's brackets, for each bound that
+/// has something there.
+type Asked = Vec<(String, Id, Json)>;
+
+/// In `fn open<R: Reader<File>>() -> R::Error`, `rustdoc` leaves out that the `Error` is
+/// the one of `Reader<File>`: only the bound says so.
+fn complete_paths(items: &mut [(String, Json)]) {
+    let mut around: HashMap<Id, Asked> = HashMap::new();
+
+    for (_, item) in items.iter() {
+        let (kind, data) = inner(item);
+
+        if matches!(kind, "impl" | "trait") {
+            let asked = asked_of(data);
+
+            if !asked.is_empty() {
+                around.extend(ids(data.get("items")).into_iter().map(|id| (id, asked.clone())));
+            }
+        }
+    }
+
+    for (number, item) in items {
+        let mut asked = asked_of(inner(item).1);
+        asked.extend(number.parse().ok().and_then(|id| around.remove(&id)).unwrap_or_default());
+
+        if !asked.is_empty() {
+            complete(item, &asked);
+        }
+    }
+}
+fn asked_of(data: &Json) -> Asked {
+    let mut out = Vec::new();
+
+    for (own, bounds) in super::import::bounds_of(data) {
+        for tr in bounds.into_iter().filter_map(super::import::trait_of) {
+            if let (Some(id), Some(args)) = (tr.get("id").and_then(id), tr.has("args")) {
+                out.push((own.clone(), id, args.clone()));
+            }
+        }
+    }
+
+    out
+}
+fn complete(json: &mut Json, asked: &Asked) {
+    let fields = match json {
+        Json::Array(items) => return items.iter_mut().for_each(|j| complete(j, asked)),
+        Json::Object(fields) => fields,
+        _ => return,
+    };
+
+    for (key, value) in fields {
+        complete(value, asked);
+
+        if key != "qualified_path" {
+            continue;
+        }
+
+        let own = value.get("self_type").and_then(|t| t.get("generic")).and_then(Json::str);
+        let tr = value.has("trait").filter(|t| t.has("args").is_none()).and_then(|t| t.get("id")).and_then(id);
+        let bound = asked.iter().find(|(name, id, _)| own == Some(name) && tr == Some(*id));
+
+        if let (Some((_, _, args)), Some(place)) = (bound, value.at_mut(&["trait", "args"])) {
+            *place = args.clone();
+        }
+    }
 }
 
 /// Does the crate say with `#[doc(hidden)]` that this isn't for everybody?

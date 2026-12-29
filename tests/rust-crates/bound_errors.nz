@@ -1,0 +1,20 @@
+use Rust.shapes.books.{open_book, Book, Plain, PlainProblem}
+use Rust.shapes.Title
+
+// The error is the one that the trait in the bound names.
+
+let count (text: &String) : Result<usize, PlainProblem> =
+  let book: Plain = try open_book text
+  Ok book.pages.len
+
+let main () =
+  let book: Plain = (open_book "one|two").unwrap
+  print "#{book.pages:?}"
+
+  for text in ["one|two|three", ""]
+    match count text with
+      | Ok n -> print n
+      | Err problem -> print "#{problem}, #{problem == .Empty}"
+
+  let title = Title.of "four"
+  print "#{count &*title:?}"
