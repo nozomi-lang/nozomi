@@ -86,6 +86,8 @@ impl<'a> Checker<'a> {
                 }
             }
             ExprKind::Field(base, name) => {
+                let called = self.call_field.take().unwrap_or(false);
+
                 if let ExprKind::Name(tn) = &base.kind {
                     // `Rust.shapes.Meters` is a function too.
                     let shadowed = self.lookup(tn).is_some() && !tn.starts_with("Rust.");
@@ -116,7 +118,7 @@ impl<'a> Checker<'a> {
                     self.check_race(base, &base.span);
                 }
 
-                self.member(&bt, name, span)
+                self.member_called(&bt, name, span, called)
             }
             ExprKind::Call(f, args) => {
                 if let Some(first) = args.first() {
@@ -145,7 +147,9 @@ impl<'a> Checker<'a> {
                 }
 
                 self.variant_args = if matches!(f.kind, ExprKind::Variant(_)) { args.len() } else { 0 };
+                self.call_field = matches!(f.kind, ExprKind::Field(..)).then_some(!args.is_empty());
                 let ft = self.infer(f);
+                self.call_field = None;
                 self.is_scope = is_scope(&ft) && matches!(args[0].value.kind, ExprKind::Closure { .. });
                 let argv = self.arguments(&ft, None, args);
                 let ft = self.search(f, ft, args.last().map(|a| &a.value), &argv);
@@ -296,6 +300,7 @@ impl<'a> Checker<'a> {
                             result: vt,
                             span: fe.span.clone(),
                             trusted: self.trusted,
+                            called: false,
                         });
                         continue;
                     }

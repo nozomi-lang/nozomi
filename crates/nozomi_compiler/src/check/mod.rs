@@ -241,6 +241,7 @@ enum Deferred {
         result: Ty,
         span: Span,
         trusted: bool,
+        called: bool,
     },
     /// `dyn &value`, where a `result` is needed.
     Dyn {
@@ -593,6 +594,8 @@ pub struct Checker<'a> {
     events: Vec<&'a Expr>,
     /// How many values the variant about to be checked is given.
     variant_args: usize,
+    /// Whether the field about to be checked is the callee of a call with arguments.
+    call_field: Option<bool>,
     jumps: Jumps,
     self_ty: Vec<Ty>,
     expr_types: HashMap<*const Expr, Ty>,
@@ -806,6 +809,7 @@ impl<'a> Checker<'a> {
             calm_scopes: Vec::new(),
             events: Vec::new(),
             variant_args: 0,
+            call_field: None,
             jumps: Jumps::OutsideLoops,
             int_lits: Vec::new(),
             untyped: Vec::new(),

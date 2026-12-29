@@ -1261,12 +1261,21 @@ impl<'a> Lowerer<'a> {
                 let field =
                     self.variants(&base).into_iter().next().and_then(|v| v.fields.into_iter().find(|f| f.name == name));
                 if let Some(fd) = field {
-                    if is_rust(&base) {
-                        return self.rust_field(recv, name, fd.ty, &f.span);
-                    }
+                    // `x.fg c` is the Rust method when the field isn't a function.
+                    let is_method = is_rust(&base)
+                        && !args.is_empty()
+                        && !matches!(fd.ty, Ty::Fn(..))
+                        && self.method_of(n, name).is_some_and(|d| d.receiver.is_some());
 
-                    let x = ex(Kind::Field(bx(deref_all(recv)), name.to_string()), fd.ty, &f.span);
-                    return if args.is_empty() { x } else { self.call_value(x, args, span) };
+                    if !is_method {
+                        let x = if is_rust(&base) {
+                            self.rust_field(recv, name, fd.ty, &f.span)
+                        } else {
+                            ex(Kind::Field(bx(deref_all(recv)), name.to_string()), fd.ty, &f.span)
+                        };
+
+                        return if args.is_empty() { x } else { self.call_value(x, args, span) };
+                    }
                 }
             }
 

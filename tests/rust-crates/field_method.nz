@@ -1,0 +1,7 @@
+use Rust.shapes.{Color, Style}
+
+/// A field and a method with one name: with arguments it is the method.
+let main () =
+  let style = Style.new.fg Color.Green
+  print "#{style:?}"
+  print "#{style.fg:?}"

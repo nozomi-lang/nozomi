@@ -1838,3 +1838,25 @@ mod stock {
     }
 }
 pub use stock::{Sizes, Stock};
+
+/// A field and a method with one name, as `ratatui::style::Style` has.
+#[derive(Clone, Copy, Debug)]
+pub enum Color {
+    Red,
+    Green,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Style {
+    pub fg: Option<Color>,
+}
+
+impl Style {
+    pub fn new() -> Style {
+        Style { fg: None }
+    }
+    pub fn fg(mut self, color: Color) -> Style {
+        self.fg = Some(color);
+        self
+    }
+}

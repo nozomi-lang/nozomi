@@ -102,6 +102,11 @@ impl<'a> Checker<'a> {
     /// `t.name`: a field, a method (called when it takes no arguments),
     /// or a tuple element.
     pub(super) fn member(&mut self, t: &Ty, name: &str, span: &Span) -> Ty {
+        self.member_called(t, name, span, false)
+    }
+
+    /// The same, with `called` when it is the function of a call that has arguments.
+    pub(super) fn member_called(&mut self, t: &Ty, name: &str, span: &Span, called: bool) -> Ty {
         let rt = self.resolve(t);
 
         match &rt {
@@ -114,6 +119,7 @@ impl<'a> Checker<'a> {
                     result: r.clone(),
                     span: span.clone(),
                     trusted: self.trusted,
+                    called,
                 });
                 return r;
             }
@@ -181,7 +187,16 @@ impl<'a> Checker<'a> {
         }
 
         if self.structs.get(tn).is_some_and(|s| s.fields.iter().any(|(f, _)| f == name)) {
-            return self.field_type(&rt, name, span);
+            let ft = self.field_type(&rt, name, span);
+            // `x.fg c` is the method, when the field is not a function.
+            let method = called
+                && tn.starts_with("Rust.")
+                && self.has_self(tn, name)
+                && !matches!(self.resolve(&ft), Ty::Fn(..));
+
+            if !method {
+                return ft;
+            }
         }
 
         let found = if tn.starts_with("Rust.") {

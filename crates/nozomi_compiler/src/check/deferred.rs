@@ -324,13 +324,13 @@ impl<'a> Checker<'a> {
                 self.record_variant(&name, &ty, &fields, &span);
                 None
             }
-            Deferred::Member { recv, name, result, span, trusted } => {
+            Deferred::Member { recv, name, result, span, trusted, called } => {
                 if matches!(self.resolve(&recv), Ty::Var(_)) {
-                    return Some(Deferred::Member { recv, name, result, span, trusted });
+                    return Some(Deferred::Member { recv, name, result, span, trusted, called });
                 }
 
                 let outer = std::mem::replace(&mut self.trusted, trusted);
-                let mut t = self.member(&recv, &name, &span);
+                let mut t = self.member_called(&recv, &name, &span, called);
                 self.trusted = outer;
 
                 if let Ty::Fn(params, _) = self.resolve(&result) {
