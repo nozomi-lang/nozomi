@@ -1,0 +1,36 @@
+use Rust.shapes.ShapeError
+use Rust.shapes.filters.{Filters, Part}
+
+// Rust lends these functions a `HashMap`, and each call gets a Map with a copy of it.
+
+let scaled (value: &Part) (args: &Map<String, Part>) : Result<Part, ShapeError> =
+  match args.get "by" with
+    | Some by -> Ok (Part.new &value.name (value.size * by.size))
+    | None -> Err (ShapeError.Unknown "by")
+
+let sizes (lists: &Map<u32, Vector<Part>>) : u32 =
+  let mut sum = 0
+  for (number, parts) in lists
+    for part in parts
+      sum += number * part.size
+  sum
+
+let main () =
+  let mut filters = Filters.new
+  filters.add "scaled" scaled
+  filters.add "same" (fun value _ -> Ok value.clone)
+  filters.add "first" (fun _ args -> args.get "by" |> .map .clone |> .ok_or ShapeError.Empty)
+
+  let part = Part.new "a" 3
+  print "#{filters.run "scaled" &part:?}"
+  print (filters.count (fun args -> args.len))
+
+  filters.set "by" (Part.new "b" 2)
+  print "#{filters.run "scaled" &part:?}"
+  print "#{filters.run "same" &part:?}"
+  print "#{filters.run "first" &part:?}"
+  print (filters.count .len)
+
+  print (Rust.shapes.filters.with_lists sizes)
+  print (Rust.shapes.filters.with_counts (fun counts -> counts.values |> .sum))
+  print (Rust.shapes.filters.with_set (fun parts -> parts.len))

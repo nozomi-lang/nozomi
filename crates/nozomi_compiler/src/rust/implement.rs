@@ -169,10 +169,7 @@ impl Printer<'_> {
                 RustTy::Vec(item) | RustTy::Slice(item) | RustTy::Array(item, _) => {
                     made(self.take(&format!("{name}.iter().cloned()"), &RustTy::Iter(item.clone())), false)
                 }
-                RustTy::Map(..) => {
-                    made(self.take(&format!("{name}.iter().map(|(k, v)| (k.clone(), v.clone()))"), of), false)
-                }
-                RustTy::Set(..) => made(self.take(&format!("{name}.iter().cloned()"), of), false),
+                RustTy::Map(..) | RustTy::Set(..) => made(self.copy_of_table(name, of), false),
                 of if of.is_unboxed() || self.is_same(of) => borrow(name.into()),
                 of => made(self.take(&format!("{name}.clone()"), of), false),
             },

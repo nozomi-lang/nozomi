@@ -216,7 +216,7 @@ impl<'a> Lowerer<'a> {
             RustTy::Number(n) => Ty::Named(n.clone(), vec![]),
             RustTy::Range(t) | RustTy::AnyRange(t) => Ty::Range(bx(self.plain(t, span))),
             RustTy::Fn(ps, r, _) => {
-                let ps = ps.iter().map(|p| self.taken(p, span)).collect();
+                let ps = ps.iter().map(|p| self.handed(p, span)).collect();
                 Ty::Fn(ps, bx(self.plain(r, span)))
             }
             RustTy::Error => Ty::Error,
@@ -251,6 +251,30 @@ impl<'a> Lowerer<'a> {
                 Ty::Unit
             }
         }
+    }
+
+    /// What a function gets when Rust calls it. It has its own copy of a `HashMap`.
+    fn handed(&mut self, t: &RustTy, span: &Span) -> Ty {
+        let (changes, table) = match t {
+            RustTy::Ref(changes, table) if table.is_table() => (*changes, table),
+            _ => return self.taken(t, span),
+        };
+
+        if changes {
+            self.unsupported(span, "a function that changes a `HashMap` or `HashSet` of Rust");
+        }
+
+        for part in table.parts() {
+            let part = self.plain(part, span);
+
+            if !self.cloneable(&part, &mut HashSet::new()) {
+                let message = format!("the function gets a copy of each `{part}`, which can't be copied");
+                self.error("missing-impl", span, message).help =
+                    Some("Rust lends it a table of them, and the type has no `Clone`".into());
+            }
+        }
+
+        self.plain(table, span)
     }
 
     /// Rust will see values of this type, which has a Rust derive.

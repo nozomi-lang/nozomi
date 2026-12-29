@@ -458,7 +458,7 @@ impl Printer<'_> {
                 put!(self, ")");
             }
 
-            let mut args: Vec<String> = names.iter().zip(ps).map(|(n, t)| self.take(n, t)).collect();
+            let mut args: Vec<String> = names.iter().zip(ps).map(|(n, t)| self.handed(n, t)).collect();
 
             if let Ty::Fn(own, _) = x.ty.strip() {
                 for (arg, t) in args.iter_mut().zip(own) {
@@ -500,6 +500,21 @@ impl Printer<'_> {
                 let code = code.replace(hole, &v);
                 put!(self, "; {code} }}");
             }
+        }
+    }
+
+    /// What a function gets when Rust calls it.
+    fn handed(&self, x: &str, t: &RustTy) -> String {
+        match t {
+            RustTy::Ref(false, of) if of.is_table() => self.copy_of_table(x, of),
+            t => self.take(x, t),
+        }
+    }
+    /// A Map or a Set with copies of what is in the Rust one that `x` borrows.
+    pub(super) fn copy_of_table(&self, x: &str, t: &RustTy) -> String {
+        match t {
+            RustTy::Map(..) => self.take(&format!("{x}.iter().map(|(k, v)| (k.clone(), v.clone()))"), t),
+            t => self.take(&format!("{x}.iter().cloned()"), t),
         }
     }
 

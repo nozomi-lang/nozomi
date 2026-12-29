@@ -817,6 +817,10 @@ impl RustTy {
     pub fn is_unboxed(&self) -> bool {
         matches!(self, RustTy::Named(n, _) if n.ends_with(UNBOXED))
     }
+    /// A `HashMap` or a `HashSet`, which are a Map and a Set of Nozomi's own.
+    pub fn is_table(&self) -> bool {
+        matches!(self, RustTy::Map(..) | RustTy::Set(..))
+    }
     /// Is it a box with a trait's value in it: `Box<dyn Shape>`?
     pub fn is_object(&self) -> bool {
         matches!(self, RustTy::Named(n, _) if n.contains(OBJECT))

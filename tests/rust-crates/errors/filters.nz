@@ -1,0 +1,9 @@
+use Rust.shapes.filters.{change_counts, with_locks}
+
+let main () =
+  print (with_locks (fun locks -> locks.len))
+
+  // The change would be lost.
+  let sum = change_counts fun mut counts ->
+    counts["a"] = 5
+  print sum

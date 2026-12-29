@@ -261,7 +261,23 @@ last one, import `Rust.std.io.Write`, `Read`, `Seek` and `SeekFrom`.
 
 In a generic Rust call such as `Rust.serde_json.to_string`, a Map becomes a
 `HashMap` and a Set becomes a `HashSet`. Their order can change. A Rust
-function that takes either of them by mutable reference is unsupported.
+function that takes either of them by mutable reference is unsupported, and so is one of yours
+that Rust calls with such a reference.
+
+A function of yours that Rust calls with a `&HashMap` or a `&HashSet` gets a Map or a Set of its
+own, with a copy of everything in it, for each call. A filter of `tera` is such a function:
+
+```fsharp
+use Rust.tera.{Context, Tera, Value}
+
+let shout (value: &Value) (_args: &Map<String, Value>) : Result<Value, Rust.tera.Error> =
+  Ok value.clone
+
+let main () =
+  let mut tera = Tera.default
+  tera.register_filter "shout" shout
+  print (try tera.render_str "{{ 1 | shout }}" &Context.new)
+```
 
 ## Paths and Other Texts
 
