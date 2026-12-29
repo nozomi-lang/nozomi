@@ -611,6 +611,16 @@ has one, and here it is the thread that calls. The crate uses the memory allocat
 program that it is in, and two crates from Nozomi know nothing of each other: an `Item` of one
 isn't an `Item` of the other, unless both take it from the same Rust crate.
 
+## What a Crate Prints
+
+Nozomi collects what a program prints, and writes it in large parts. What a crate prints with
+`println!` doesn't wait for that, so in a file or a pipe its lines can come before earlier ones
+of the program. On a terminal each line is written at once, and the order is right. Writing
+before each call of a crate would make loops with small Rust functions much slower.
+
+Nothing is lost if a crate ends the program with `std::process::exit`. Only
+`std::process::abort`, or a signal that kills the program, leaves no time to write the rest.
+
 ## What Is Missing
 
 - Macros.

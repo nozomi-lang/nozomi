@@ -43,6 +43,7 @@ const RUNTIME: &str = include_str!("runtime.rs");
 /// The rest of it for a program, and for a crate that Rust code uses.
 const PROGRAM: &str = include_str!("runtime/program.rs");
 const LARGE_STACK: &str = include_str!("runtime/large_stack.rs");
+const CRATES_END: &str = include_str!("runtime/crates_end.rs");
 const LIBRARY: &str = include_str!("runtime/library.rs");
 const ARGUMENTS: &str = include_str!("runtime/arguments.rs");
 const DECIMALS: &str = include_str!("runtime/decimals.rs");
@@ -207,10 +208,11 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
 }
 
 /// All that the runtime of a program can have.
-const RUNTIME_SOURCES: [&str; 19] = [
+const RUNTIME_SOURCES: [&str; 20] = [
     RUNTIME,
     PROGRAM,
     LARGE_STACK,
+    CRATES_END,
     ARGUMENTS,
     DECIMALS,
     LANES,
@@ -420,15 +422,20 @@ impl<'a> Printer<'a> {
             self.out.push_str(&definition);
         }
     }
-    /// Can the program have threads of Rust's library? A Rust crate may start some too.
+    /// Can the program have threads of Rust's library?
     fn starts_threads(&self) -> bool {
         let starts_some = ["nz::par_", "nz::net_", "nz::running_", "nz::process_"];
-        self.program.crates.is_used() || starts_some.iter().any(|name| self.out.contains(name))
+        starts_some.iter().any(|name| self.out.contains(name))
     }
     fn runtime_of_program(&mut self, has_lanes: bool) {
-        let thread = if self.starts_threads() { "rust" } else { "own" };
-        let start = format!("use on_{thread}_thread as on_large_stack;\n");
-        self.runtime(&[PROGRAM, &start, LARGE_STACK, SMALL_BLOCKS, CALLS], has_lanes);
+        // A Rust crate may start threads, and end the program.
+        let (thread, crates_end) = match self.program.crates.is_used() {
+            true => ("on_thread_with_crates", CRATES_END),
+            false if self.starts_threads() => ("on_rust_thread", ""),
+            false => ("on_own_thread", ""),
+        };
+        let start = format!("use {thread} as on_large_stack;\n");
+        self.runtime(&[PROGRAM, &start, LARGE_STACK, crates_end, SMALL_BLOCKS, CALLS], has_lanes);
     }
     /// The module `nz`, with the `parts` that not every one has.
     fn runtime(&mut self, parts: &[&str], has_lanes: bool) {

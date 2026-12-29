@@ -340,3 +340,38 @@ fn a_crate_that_cannot_be_read_is_a_warning() {
     let (worked, said) = nozomi(&tool, &["check"]);
     assert!(!worked && said.contains("`rustdoc` can't read the crate `money`") && !said.contains("warning"), "{said}");
 }
+
+/// Nozomi keeps what a program prints for a while, and a crate doesn't know that.
+#[test]
+fn what_was_printed_comes_out_when_a_crate_ends_the_program() {
+    let folder = for_test("own-crates-ends").canonicalize().unwrap();
+    write(&folder, "ends/Cargo.toml", "[package]\nname = \"ends\"\nversion = \"1.0.0\"\nedition = \"2021\"\n");
+    write(
+        &folder,
+        "ends/src/lib.rs",
+        "pub fn say() { println!(\"from Rust\") }\npub fn quit() { std::process::exit(4) }\n\
+         pub fn quit_in_a_thread() { let _ = std::thread::spawn(quit).join(); }\n",
+    );
+    write(&folder, "package.toml", "[package]\nname = \"tool\"\n\n[rust]\nends = { path = \"ends\" }\n");
+    write(
+        &folder,
+        "src/main.nz",
+        "use Rust.ends.{say, quit, quit_in_a_thread}\n\nlet main (how: String) =\n  print \"one\"\n  say\n  \
+         print \"two\"\n  if how == \"thread\" then quit_in_a_thread\n  if how == \"here\" then quit\n  print \"three\"\n",
+    );
+    assert_eq!(nozomi(&folder, &["build"]), ok("built target/release/tool\n"));
+
+    for (how, code, own) in [("here", 4, "one two"), ("thread", 4, "one two"), ("not", 0, "one two three")] {
+        for (program, args) in
+            [(env!("CARGO_BIN_EXE_nozomi"), &["run", "src/main.nz", how][..]), ("target/release/tool", &[how])]
+        {
+            let mut command = Command::new(program);
+            let out = command.args(args).current_dir(&folder).env_remove("RUSTUP_TOOLCHAIN").output().unwrap();
+            let (printed, said) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            // Where the line from Rust is among them is up to both buffers.
+            let (from_rust, from_here): (Vec<_>, Vec<_>) = printed.lines().partition(|line| *line == "from Rust");
+            assert_eq!((from_here.join(" "), from_rust.len()), (own.to_string(), 1), "{program} {how}: {said}");
+            assert_eq!(out.status.code(), Some(code), "{program} {how}");
+        }
+    }
+}
