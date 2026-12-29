@@ -30,6 +30,11 @@ pub fn has_own_type(full: &str, own: &str) -> Problem {
     (format!("`{full}` is `{own}` in Nozomi"), Some(format!("use `{own}`: calls of Rust convert it")))
 }
 
+/// `use Rust.strum.EnumIter`, which has no meaning outside of `deriving`.
+fn has_derive(full: &str) -> Problem {
+    (format!("`{full}` is a derive"), Some(format!("leave out this `use`, and write `deriving {full}` at a type")))
+}
+
 pub enum Found {
     Function(String),
     Struct(String),
@@ -496,6 +501,18 @@ impl Importer {
         })
         .collect()
     }
+
+    fn has_hidden_derive(&mut self, krate: &str, name: &str) -> bool {
+        let is_derive = |item: &Json| inner(item).1.get("kind").and_then(Json::str) == Some("derive");
+        let mut found = self.hidden_macros(krate, name);
+        // It can be a crate of macros itself.
+        found.extend(self.docs(krate).ok().into_iter().flat_map(|docs| {
+            let own = docs.at(&format!("{krate}::{name}")).to_vec();
+            own.into_iter().map(move |id| (docs.clone(), id))
+        }));
+        found.iter().any(|(docs, id)| docs.item(*id).is_some_and(is_derive))
+    }
+
     /// The item that `regex.Regex.new` starts with, and how many of the names
     /// it took.
     pub fn resolve(&mut self, path: &[&str], span: &Span) -> Result<(Found, usize), Problem> {
@@ -520,6 +537,10 @@ impl Importer {
             let next = path.get(i + 1).map(|next| format!("{at}::{next}"));
             let module = next.filter(|next| !docs.at(next).is_empty()).and_then(|_| docs.module_at(&at));
             let Some(id) = module.or_else(|| docs.first_at(&at)) else {
+                if self.has_hidden_derive(krate, part) {
+                    return Err(has_derive(&format!("Rust.{seen}")));
+                }
+
                 let near = docs.names_in(&inside).find(|n| n.eq_ignore_ascii_case(part));
                 return Err((format!("the Rust crate has no `{seen}`"), near.map(|n| format!("did you mean `{n}`?"))));
             };
@@ -561,7 +582,10 @@ impl Importer {
                     let name = self.add_trait(&docs, id, seen.replace('.', "::")).map_err(|why| (why, None))?;
                     Found::Type(format!("Rust.{}", name.replace("::", ".")))
                 }
-                "macro" | "proc_macro" | "proc_attribute" | "proc_derive" => return refused("a macro"),
+                "macro" | "proc_macro" | "proc_attribute" => return refused("a macro"),
+                "proc_derive" => return Err(has_derive(&full)),
+                "" if self.has_hidden_derive(krate, part) => return Err(has_derive(&full)),
+                "" => return refused("a macro"),
                 "constant" | "static" => {
                     if !self.crates.fns.contains_key(&full) {
                         self.constant(&docs, id, &full, &seen.replace('.', "::"))

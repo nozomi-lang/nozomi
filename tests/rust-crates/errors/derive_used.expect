@@ -1,0 +1,2 @@
+1: error[rust-crate]: `Rust.shapes.every.Every` is a derive
+2: error[rust-crate]: `Rust.shapes_derive.Part` is a derive

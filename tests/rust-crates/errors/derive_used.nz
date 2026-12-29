@@ -1,0 +1,7 @@
+use Rust.shapes.every.Every
+use Rust.shapes_derive.Part
+
+enum Size deriving Every
+  | Small
+
+let main () = print "#{Size.Small:?}"
