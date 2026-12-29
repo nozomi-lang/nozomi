@@ -114,6 +114,8 @@ let all_first (xs: &Vector<i64>) =
   print "#{xs.map a |> .sorted |> .map c |> .take 1:?}"
   title "is_sorted"
   print "#{xs.map a |> .is_sorted}"
+  title "binary_search"
+  print "#{xs.map a |> .binary_search 2:?}"
   title "reversed"
   print "#{xs.map a |> .reversed |> .map c |> .take 1:?}"
   title "top"
