@@ -4,7 +4,7 @@ use crate::ast::Span;
 use crate::check::CheckError;
 use nozomi_syntax::lexer::{lex, Keyword, Punct, TokenKind};
 use nozomi_syntax::parser::own_line;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// Who has to look at an edit before it is made.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -25,6 +25,35 @@ pub struct Edit {
     /// Where the expression starts that `new` comes after. An argument needs parentheses
     /// around both.
     pub after: Option<usize>,
+}
+
+/// The new text is the values of the tuple that stands there, one after another.
+pub const APART: &str = "(,)";
+
+/// `1 (a + b)` for `(1, a + b)`.
+fn apart(tuple: &str) -> Option<String> {
+    let lexed = lex(tuple);
+    let has_comment = lexed.trivia.iter().any(|t| t.kind.is_comment());
+    let inside = tuple.strip_prefix('(')?.strip_suffix(')').filter(|_| has_parentheses(tuple) && !has_comment)?;
+    let (mut depth, mut start) = (0, 0);
+    let mut values = Vec::new();
+
+    for token in lex(inside).tokens {
+        match token.kind {
+            TokenKind::Punct(Punct::LParen | Punct::LBracket | Punct::LBrace) => depth += 1,
+            TokenKind::Punct(Punct::RParen | Punct::RBracket | Punct::RBrace) => depth -= 1,
+            TokenKind::Punct(Punct::Comma) if depth == 0 => {
+                values.push(&inside[start..token.range.start]);
+                start = token.range.end;
+            }
+            _ => {}
+        }
+    }
+
+    values.push(&inside[start..]);
+    let values = values.iter().map(|v| v.trim()).filter(|v| !v.is_empty());
+    let stands_alone = |v: &str| lex(v).tokens.len() == 1 || is_argument(v.strip_prefix('&').unwrap_or(v));
+    Some(values.map(|v| if stands_alone(v) { v.into() } else { format!("({v})") }).collect::<Vec<_>>().join(" "))
 }
 
 /// Make the fixes that need the text of the program: those that move an
@@ -56,7 +85,13 @@ pub fn write_fixes(errors: &mut Vec<CheckError>, sources: &crate::link::Sources)
     }
 
     for edit in errors.iter_mut().filter_map(|e| e.fix.as_mut()).flat_map(|f| &mut f.edits) {
-        if edit.new == "\n" {
+        if edit.new == "await" {
+            let before = &text[edit.span.clone()];
+            let word = edit.span.start + before.rfind("await").unwrap_or(0);
+            let end = word + "await".len();
+            let is_blank = text[end..edit.span.end].trim().is_empty();
+            (edit.span, edit.new) = (word..if is_blank { edit.span.end } else { end }, String::new());
+        } else if edit.new == "\n" {
             (edit.span, edit.new) = own_line(text, edit.span.start);
         } else if edit.new.ends_with(".from ") {
             let of = &text[edit.span.clone()];
@@ -64,7 +99,67 @@ pub fn write_fixes(errors: &mut Vec<CheckError>, sources: &crate::link::Sources)
         } else if let Some(from) = edit.from.take() {
             edit.new = text[argument(&from)].to_string();
             edit.span = argument(&edit.span);
+        } else if !edit.new.is_empty() && !has_parentheses(&edit.new) && has_parentheses(&text[edit.span.clone()]) {
+            // `text.split(' ')` stays a call with parentheses.
+            edit.span = edit.span.start + 1..edit.span.end - 1;
         }
+    }
+
+    let has_apart = |f: &Fix| f.edits.iter().any(|e| e.new == APART);
+
+    for error in errors.iter_mut().filter(|e| e.fix.as_ref().is_some_and(has_apart)) {
+        let call = error.span.clone();
+        error.fix = error.fix.take().and_then(|fix| {
+            let span = fix.edits[0].span.clone();
+            let values = apart(&text[span.clone()])?;
+
+            if text[..span.start].ends_with([' ', '\n']) {
+                return Fix::replace(fix.applies, span, values);
+            }
+
+            // `two(1, 2)` is one argument of `print two(1, 2)`, and `two 1 2` needs brackets for that.
+            let is_one = !has_parentheses(&text[call.clone()]) && is_inside(&text[..call.start], &text[span.end..]);
+            let [open, close] = if is_one { ["(", ")"] } else { ["", ""] };
+            let mut fix = Fix::replace(fix.applies, span, format!(" {values}{close}"))?;
+            fix.edits.splice(..0, Fix::insert(fix.applies, call.start, open)?.edits);
+            Some(fix)
+        });
+    }
+
+    leave_out_broken(errors, sources);
+}
+
+/// A fix must leave a program that can be read. One that doesn't, because of how the program is
+/// written, isn't offered.
+pub fn leave_out_broken(errors: &mut [CheckError], sources: &crate::link::Sources) {
+    let is_read = |text: &str| nozomi_syntax::parser::parse_file(text).1.is_empty();
+    let mut was_read = HashMap::new();
+
+    for error in errors {
+        let Some(first) = error.fix.as_ref().and_then(|f| f.edits.first()) else { continue };
+        let Some((_, text, file)) =
+            sources.files().find(|f| f.2.start <= first.span.start && first.span.end <= f.2.end)
+        else {
+            continue;
+        };
+
+        if !*was_read.entry(file.start).or_insert_with(|| is_read(text)) {
+            continue;
+        }
+
+        error.fix.take_if(|fix| {
+            let mut fixed = text.to_string();
+
+            for edit in fix.edits.iter().rev() {
+                if edit.span.start < file.start || edit.span.end > file.end {
+                    return false;
+                }
+
+                fixed.replace_range(edit.span.start - file.start..edit.span.end - file.start, &edit.new);
+            }
+
+            !is_read(&fixed)
+        });
     }
 }
 
@@ -154,6 +249,8 @@ pub fn write_copies(errors: &mut [CheckError], sources: &crate::link::Sources) {
 
         error.fix = Some(fix);
     }
+
+    leave_out_broken(errors, sources);
 }
 
 /// Where the `fun`, `if` or `match` starts that takes all that is written after `text`.
@@ -200,9 +297,27 @@ pub fn is_argument(text: &str) -> bool {
 
 /// Would `a |> .clone`, written here, take more than `a`, or less?
 fn is_inside(before: &str, after: &str) -> bool {
-    let line = before.rsplit('\n').next().unwrap_or_default().trim_end();
-    let starts = ["(", "[", "{", ",", ":", "=", "->", "|>", " then", " in", " else", "return"];
-    after.starts_with('.') || !line.trim().is_empty() && !starts.iter().any(|s| line.ends_with(s))
+    // The declaration that this is in, from its first line on.
+    let start = before.rmatch_indices('\n').map(|(i, _)| i + 1).find(|&i| !before[i..].starts_with([' ', '\n', '/']));
+    let before = &before[start.unwrap_or(0)..];
+    let tokens = lex(before).tokens;
+    let Some(last) = tokens.last() else { return after.starts_with('.') };
+    let starts = ["(", "[", "{", ",", ":", "=", "->", "|>", "then", "in", "else", "return"];
+
+    let open = tokens.iter().fold(0, |open, t| match t.text(before) {
+        "(" | "[" | "{" => open + 1,
+        ")" | "]" | "}" => open - 1,
+        _ => open,
+    });
+
+    // On a line of its own it is an argument if that line is further to the right, or in brackets.
+    let line_of = |at: usize| before[..at].rfind('\n').map_or(0, |i| i + 1);
+    let width = |line: usize| before[line..].len() - before[line..].trim_start_matches(' ').len();
+    let is_statement = open == 0
+        && line_of(before.len()) != line_of(last.range.start)
+        && width(line_of(before.len())) <= width(line_of(last.range.start));
+
+    after.starts_with('.') || !is_statement && !starts.contains(&last.text(before))
 }
 
 #[derive(Debug, Clone)]

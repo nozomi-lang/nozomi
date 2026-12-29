@@ -1,7 +1,7 @@
 //! Expressions.
 
 use super::*;
-use crate::fix::Edit;
+use crate::fix::{Edit, APART};
 use crate::link::is_duration;
 use crate::lower::is_method_step;
 
@@ -745,9 +745,8 @@ impl<'a> Checker<'a> {
                 let found = self.show(&found);
                 let e = self.error("type-mismatch", span, format!("there is nothing to await: this is a `{found}`"));
                 e.help = Some("leave out the `await`: only what an `async` function gives needs one".into());
-                // Not from the start of the span: that may be a bracket.
-                let start = expr.span.start;
-                e.fix = Fix::replace(Applies::Machine, start - "await ".len()..start, "");
+                // `write_fixes` finds the word: a bracket can stand before it, and a comment after it.
+                e.fix = Fix::replace(Applies::Machine, span.start..expr.span.start, "await");
                 return Ty::Error;
             }
         };
@@ -1467,6 +1466,13 @@ impl<'a> Checker<'a> {
 
                 if positional.len() != given.len() {
                     let n = positional.len();
+                    // `two(1, 2)`, as other languages write it.
+                    let tuple = match given[..] {
+                        [(_, t, at)] if n > 1 && matches!(self.resolve(t), Ty::Tuple(all) if all.len() == n) => {
+                            Some(at)
+                        }
+                        _ => None,
+                    };
                     let e = self.error(
                         "type-mismatch",
                         span,
@@ -1477,7 +1483,13 @@ impl<'a> Checker<'a> {
                             if given.len() == 1 { "was" } else { "were" }
                         ),
                     );
-                    e.help = Some("there is no currying: a call passes every argument that has no default".into());
+
+                    if let Some(at) = tuple {
+                        e.help = Some("the arguments stand one after another, without commas: `f a b`".into());
+                        e.fix = Fix::replace(Applies::Machine, at.clone(), APART);
+                    } else {
+                        e.help = Some("there is no currying: a call passes every argument that has no default".into());
+                    }
 
                     for (_, at, aspan) in &args {
                         let _ = self.unify(at, &Ty::Error, aspan);

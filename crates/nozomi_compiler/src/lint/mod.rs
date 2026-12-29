@@ -63,5 +63,6 @@ pub(crate) fn settle(found: Found, borrows: &HashMap<usize, Type>, file: &File, 
         w.fix = w.fix.take().map(|f| f.keep_parens(|span| sources.text(span).to_string()));
     }
 
+    crate::fix::leave_out_broken(&mut warnings, sources);
     warnings
 }

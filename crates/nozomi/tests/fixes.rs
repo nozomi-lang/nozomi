@@ -1861,6 +1861,40 @@ fn fixed(name: &str, program: &str) -> String {
     now
 }
 
+#[test]
+fn a_fix_keeps_the_brackets_that_a_call_needs() {
+    const START: &str = "\
+struct Point
+  x: u32
+  y: u32
+
+impl Point
+  let new (x: u32) (y: u32) = Self { x, y }
+  let sum &self (more: u32) (n: u32) : u32 = self.x + self.y + more + n
+
+let two (a: u32) (b: u32) = a + b
+
+let main () =
+  let p = Point.new 1 2
+";
+    let lines = [
+        ("let n = \"a b\".split(' ').len\n  print n", "let n = (\"a b\".split \" \").len\n  print n"),
+        ("print two(1, 2)", "print (two 1 2)"),
+        ("print (two(1, 2))", "print (two 1 2)"),
+        ("print (two (1, 2))", "print (two 1 2)"),
+        ("print (two(1 + 2, two(3, 4)))", "print (two (1 + 2) (two 3 4))"),
+        ("print p.sum(1, 2)", "print (p.sum 1 2)"),
+        ("print (p.sum(1, 2) + 3)", "print (p.sum 1 2 + 3)"),
+        ("let q = Point.new(3, 4)\n  print q.x", "let q = Point.new 3 4\n  print q.x"),
+        ("for q in [Point.new(3, 4)]\n    print (p.x + q.x)", "for q in [Point.new 3 4]\n    print (p.x + q.x)"),
+    ];
+    let program = |line: &str| format!("{START}  print p.y\n  {line}\n");
+
+    for (wrong, right) in lines {
+        assert_eq!(fixed("brackets", &program(wrong)), program(right), "{wrong}");
+    }
+}
+
 /// Each marks the name of the type, and not the whole line of a function.
 #[test]
 fn an_error_about_a_type_marks_its_name() {
