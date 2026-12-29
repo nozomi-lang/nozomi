@@ -105,9 +105,19 @@ impl<'a> Checker<'a> {
     }
 
     fn has_rust_derive(&self, name: &str) -> bool {
+        self.rust_derives(name).next().is_some()
+    }
+    fn rust_derives<'n>(&'n self, name: &'n str) -> impl Iterator<Item = &'n String> {
         // An `impl` gives it just that one.
         let by_hand = |tr: &String| self.conditions.contains_key(&(name.to_string(), tr.clone()));
-        self.impls.get(name).is_some_and(|all| all.iter().any(|tr| tr.starts_with("Rust.") && !by_hand(tr)))
+        let all = self.impls.get(name).into_iter().flatten();
+        all.filter(move |tr| tr.starts_with("Rust.") && !by_hand(tr))
+    }
+    /// Is it a type of the program whose Rust derives surely don't give it a `Default`?
+    fn derives_no_default(&self, name: &str) -> bool {
+        let is_sure = |tr: &String| self.rust_traits.is_some_and(|all| all.contains_key(&format!("{tr} Default")));
+        let is_own = self.structs.contains_key(name) || self.enums.contains_key(name);
+        is_own && !name.starts_with("Rust.") && self.rust_derives(name).all(is_sure)
     }
 
     /// How Rust writes this method, if a trait of a crate asks for it.
@@ -191,7 +201,8 @@ impl<'a> Checker<'a> {
         if !is_own {
             // A type of the program has these in Rust only if it has them here.
             let here = own_name(tr);
-            let is_same = matches!(here, "Eq" | "Ord" | "Hash" | "Default") && self.is_our_own(&t);
+            let is_same = matches!(here, "Eq" | "Ord" | "Hash" | "Default") && self.is_our_own(&t)
+                || here == "Default" && self.derives_no_default(name);
             return !is_same || self.implements(&t, here) != Some(false);
         }
 
@@ -329,7 +340,8 @@ impl<'a> Checker<'a> {
             Ty::Con(n, _)
                 if !n.starts_with("Rust.") && (self.structs.contains_key(n) || self.enums.contains_key(n)) =>
             {
-                (!self.has_rust_derive(n)).then(|| n.clone())
+                let is_known = !self.has_rust_derive(n) || tr == "Default" && self.derives_no_default(n);
+                is_known.then(|| n.clone())
             }
             _ => parts.iter().find_map(|t| self.first_without_derive(t, tr)),
         }

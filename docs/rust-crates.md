@@ -674,5 +674,6 @@ Nothing is lost if a crate ends the program with `std::process::exit`. Only
   The rest is found by `run` and `build`:
   - other traits of Rust's library, such as `Debug` and `Clone`, the `Copy` of a type of
     Rust, and most with a type in their brackets, such as `Extend<T>`;
-  - a trait of one crate for a type of another, or for one with a Rust derive;
+  - a trait of one crate for a type of another, or for one with a Rust derive. If the crate has
+    just a macro for that derive, and no trait, this goes for `Default` too;
   - text where only one of `&str` and `String` will do.

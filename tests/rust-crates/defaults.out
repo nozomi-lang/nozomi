@@ -4,3 +4,4 @@ Green Red
 Pair { first: 0, at: Point { x: 0, names: [] } }
 Page { title: "one", number: 1 } Page { title: "", number: 0 }
 (Green, 0) 7
+Note { text: "a" } Note { text: "" } Sheet { row: 2 } Sheet { row: 0 }

@@ -8,6 +8,14 @@ enum Light
 struct Plain
   x: u32
 
+/// These derives give just their own trait.
+struct Page deriving Rust.shapes.Part
+  number: u32
+
+enum Problem deriving Rust.shapes.problems.Error
+  #[error("gone")]
+  | Gone
+
 impl Fresh for Plain
   let size &self = self.x
 
@@ -17,3 +25,7 @@ let main () =
   _ = take &mut light
   let mut plain = (1u32, Plain { x: 1 })
   _ = take &mut plain
+  let mut page = Page { number: 1 }
+  _ = take &mut page
+  let mut problems: (u32, Problem) = (1, .Gone)
+  _ = take &mut problems

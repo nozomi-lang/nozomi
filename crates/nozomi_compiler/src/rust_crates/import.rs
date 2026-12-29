@@ -426,6 +426,13 @@ impl Importer {
 
             let of_trait = found.iter().find(|id| is("trait", **id)).and_then(|id| self.origin(&there, *id).ok());
 
+            // One without a trait can give a type anything.
+            let is_known = matches!(short, "Display" | "Error");
+
+            if of_trait.as_ref().map_or(is_known, |(docs, id)| !asks_for_default(docs, *id)) {
+                self.asked.insert(format!("{full} Default"), vec![]);
+            }
+
             if let (Some((docs, id)), Some(of)) = (of_trait, of) {
                 self.derived.push((of.to_string(), Pending { name: rust.clone(), docs, id, span: span.clone() }));
             }
@@ -3576,6 +3583,15 @@ impl Importer {
         let known = self.docs.values().flatten().filter(|docs| self.is_known(&docs.name));
         known.filter_map(|docs| docs.reexport(declared)).min().map(String::from)
     }
+}
+
+/// Does this trait or one of its methods need a `Default`? Its derive can write that too, as the
+/// one of `prost::Message` does.
+fn asks_for_default(docs: &Docs, tr: Id) -> bool {
+    let Some((_, about)) = docs.item(tr).map(inner) else { return true };
+    let is_default = |json: &Json| json.get("path").and_then(Json::str).is_some_and(|p| p.ends_with("Default"));
+    let methods = ids(about.get("items"));
+    about.any(&is_default) || methods.iter().filter_map(|id| docs.item(*id)).any(|item| item.any(&is_default))
 }
 
 /// Is this the `T` of an impl, or a borrow of it?

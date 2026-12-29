@@ -1,3 +1,5 @@
-11: error[missing-impl]: `Plain` must be a `Default` to be a `Rust.engine.Fresh`
-17: error[missing-impl]: `Light` doesn't implement `Default`, which this Rust function needs
-19: error[missing-impl]: `(u32, Plain)` doesn't implement `Default`, which this Rust function needs
+19: error[missing-impl]: `Plain` must be a `Default` to be a `Rust.engine.Fresh`
+25: error[missing-impl]: `Light` doesn't implement `Default`, which this Rust function needs
+27: error[missing-impl]: `(u32, Plain)` doesn't implement `Default`, which this Rust function needs
+29: error[missing-impl]: `Page` doesn't implement `Default`, which this Rust function needs
+31: error[missing-impl]: `(u32, Problem)` doesn't implement `Default`, which this Rust function needs

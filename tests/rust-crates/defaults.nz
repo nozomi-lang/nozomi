@@ -31,6 +31,13 @@ struct Page deriving Rust.shapes.Part, Default, Debug
   title: String
   number: u32
 
+/// Their derives write a `Default`, which only `rustc` can see.
+struct Note deriving Rust.shapes.usual.Filled, Debug
+  text: String
+
+struct Sheet deriving Rust.shapes.usual.Emptied, Debug
+  row: u32
+
 impl Fresh for Point
   let size &self = self.x + 1
 
@@ -57,3 +64,7 @@ let main () =
   let mut both = (.Red, 3u32)
   _ = take &mut both
   print "#{both:?} #{fresh old}"
+
+  let mut note = Note { text: "a" }
+  let mut sheet = Sheet { row: 2 }
+  print "#{take &mut note:?} #{note:?} #{take &mut sheet:?} #{sheet:?}"

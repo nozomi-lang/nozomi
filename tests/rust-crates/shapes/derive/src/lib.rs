@@ -48,6 +48,26 @@ pub fn part(input: TokenStream) -> TokenStream {
     .unwrap()
 }
 
+/// Gives a struct its `Default`, as the derive of `smart_default` does.
+#[proc_macro_derive(Filled)]
+pub fn filled(input: TokenStream) -> TokenStream {
+    let tokens: Vec<TokenTree> = input.into_iter().collect();
+    let at = tokens.iter().position(|t| matches!(t, TokenTree::Ident(i) if i.to_string() == "struct")).expect("a struct");
+    let name = tokens[at + 1].to_string();
+    let Some(TokenTree::Group(body)) = tokens.last() else { panic!("a struct with fields") };
+    let fields = split(body.stream());
+    let fields: String = fields.iter().map(|f| format!("{}: ::std::default::Default::default(), ", field(f))).collect();
+    format!("impl ::std::default::Default for {name} {{ fn default() -> Self {{ {name} {{ {fields} }} }} }}").parse().unwrap()
+}
+/// Gives a struct its trait and also a `Default`, as `prost::Message` does.
+#[proc_macro_derive(Emptied)]
+pub fn emptied(input: TokenStream) -> TokenStream {
+    let tokens: Vec<TokenTree> = input.clone().into_iter().collect();
+    let at = tokens.iter().position(|t| matches!(t, TokenTree::Ident(i) if i.to_string() == "struct")).expect("a struct");
+    let own: TokenStream = format!("impl ::shapes::usual::Emptied for {} {{}}", tokens[at + 1]).parse().unwrap();
+    filled(input).into_iter().chain(own).collect()
+}
+
 /// What stands between the commas.
 fn split(tokens: TokenStream) -> Vec<Vec<TokenTree>> {
     let (mut out, mut depth) = (vec![vec![]], 0);
