@@ -1470,3 +1470,45 @@ pub fn broken_path() -> PathBuf {
     let name: OsString = std::os::windows::ffi::OsStringExt::from_wide(&[0x61, 0xd800, 0x62]);
     name.into()
 }
+
+/// Made from a few types.
+pub struct Remark(String);
+impl From<&str> for Remark {
+    fn from(text: &str) -> Remark {
+        Remark(text.to_string())
+    }
+}
+impl From<String> for Remark {
+    fn from(text: String) -> Remark {
+        Remark(text)
+    }
+}
+impl From<u32> for Remark {
+    fn from(number: u32) -> Remark {
+        Remark(format!("no. {number}"))
+    }
+}
+impl<T: Into<Remark>> From<Vec<T>> for Remark {
+    fn from(all: Vec<T>) -> Remark {
+        let all: Vec<String> = all.into_iter().map(|n| n.into().0).collect();
+        Remark(all.join(", "))
+    }
+}
+#[allow(clippy::from_over_into)]
+impl Into<Remark> for bool {
+    fn into(self) -> Remark {
+        Remark(if self { "yes" } else { "no" }.into())
+    }
+}
+impl Remark {
+    pub fn new(text: impl Into<Remark>) -> Remark {
+        text.into()
+    }
+    pub fn text(&self) -> &str {
+        &self.0
+    }
+}
+/// Bytes, or a text.
+pub fn count_bytes(data: impl AsRef<[u8]>) -> usize {
+    data.as_ref().len()
+}
