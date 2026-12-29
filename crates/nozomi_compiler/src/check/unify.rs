@@ -486,7 +486,7 @@ impl<'a> Checker<'a> {
                 parts.join(" -> ")
             }
             Ty::Param(p) => self.params[p as usize].name.clone(),
-            Ty::Error => "{error}".into(),
+            Ty::Error => "_".into(),
         }
     }
 

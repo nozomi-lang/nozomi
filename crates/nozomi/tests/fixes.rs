@@ -1900,3 +1900,11 @@ fn the_error_of_files_is_written_by_fix() {
     let program = "let read (path: &String) : Result<String, Fs.Error> = Fs.read path\n\nlet main () = print (read \"x\" |> .is_ok)\n";
     assert_eq!(fixed("file-error", program), program.replace("Fs.Error", "Io.Error"));
 }
+
+#[test]
+fn a_type_that_is_wrong_already_is_no_word_of_the_compiler() {
+    let program = "let half (n: Numbr) = n\n\nlet main () =\n  let all: String = [half 1]\n  print all\n";
+    let path = file("unknown-inside", program);
+    let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+    assert!(err.contains("found `Vector<_>`") && !err.contains("{error}"), "{err}");
+}
