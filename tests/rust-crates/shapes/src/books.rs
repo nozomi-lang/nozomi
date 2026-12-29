@@ -60,6 +60,21 @@ pub fn blob<B: Into<Blob>>(from: B) -> Blob {
     from.into()
 }
 
+/// Its functions are only for some kinds of it, as those of `ArcSwap` are.
+#[derive(Debug, Clone)]
+pub struct Shelf<T, K>(Vec<T>, K);
+impl<T> Shelf<Vec<T>, bool> {
+    pub fn empty() -> Self {
+        Shelf(vec![], false)
+    }
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+    pub fn made_from<V: Into<Option<T>>>(one: V) -> Self {
+        Shelf(vec![one.into().into_iter().collect()], true)
+    }
+}
+
 /// A book that is read from any `From`, but only as what that has.
 #[derive(Debug)]
 pub struct Lazy<From>(From);
@@ -70,5 +85,21 @@ impl Book<Cursor<String>> for Lazy<Cursor<String>> {
     }
     fn pages(&self) -> Vec<String> {
         self.0.get_ref().split('|').map(String::from).collect()
+    }
+}
+
+/// Something that can be read as several types.
+pub trait Worth<T> {
+    fn worth(&self) -> T;
+    fn plus(&self, other: T) -> T;
+}
+#[derive(Debug, Clone, Copy)]
+pub struct Coin(pub u8);
+impl<T: From<u8> + std::ops::Add<Output = T>> Worth<T> for Coin {
+    fn worth(&self) -> T {
+        T::from(self.0)
+    }
+    fn plus(&self, other: T) -> T {
+        T::from(self.0) + other
     }
 }

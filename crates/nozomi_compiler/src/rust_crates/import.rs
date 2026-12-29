@@ -3791,6 +3791,9 @@ impl Importer {
                 bounds.filter_map(|b| self.asked_trait(&p.docs, param, &bound(b)?, true)).collect()
             })
             .collect();
+        // `impl<T: From<u8>> Take<T> for Coin`: this `T` is for each call to say.
+        let mut by_call = bounds_of(imp);
+        by_call.retain(|(p, _)| !of.mentions(p));
         // The methods that ask the same are in one `impl`.
         let mut fns: Vec<(Vec<Vec<String>>, Vec<FnDef>)> = Vec::new();
 
@@ -3823,13 +3826,14 @@ impl Importer {
                 None => self.signature(item, &key, path, &scope),
             };
 
-            let (mut def, f) = match made {
+            let (mut def, mut f) = match made {
                 Ok(x) => x,
                 Err(why) => {
                     self.refused.entry(first).or_insert(why);
                     continue;
                 }
             };
+            add_generics(&mut def, &mut f, &of, &by_call);
 
             let one_of_many = trait_id.is_some() && def.receiver.is_none() && def.params.len() == 1;
 
@@ -3948,7 +3952,8 @@ fn is_any_type(t: &Json) -> bool {
 /// The type parameters of an impl belong to each function made from it.
 fn add_generics(def: &mut FnDef, f: &mut RustFn, of: &RustTy, bounds: &[(String, Vec<&Json>)]) {
     for (p, bounds) in bounds {
-        if !f.params.iter().any(|t| t.mentions(p)) {
+        // One that only the result has, as in `Vault.empty`, is for the program to say.
+        if !f.params.iter().chain([&f.ret]).any(|t| t.mentions(p)) {
             continue;
         }
 

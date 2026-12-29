@@ -1,0 +1,13 @@
+use Rust.shapes.books.{Coin, Shelf, Worth}
+
+// Only the type of the result says what these are of.
+
+let main () =
+  let none: Shelf<Vector<u8>, bool> = Shelf.empty
+  let one: Shelf<Vector<String>, bool> = Shelf.made_from (Some "a")
+  print "#{none:?} #{one:?} #{one.len}"
+
+  let coin = Coin 5
+  let whole: u32 = coin.worth
+  let real: f64 = coin.worth
+  print "#{whole} #{real:?} #{coin.plus 2.5} #{coin.plus 3u16}"
