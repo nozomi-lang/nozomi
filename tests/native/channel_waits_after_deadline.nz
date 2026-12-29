@@ -1,0 +1,6 @@
+let async main () =
+  let jobs: Channel<u32> = Channel.new 2
+  _ = jobs.try_send 1
+  _ = await within (secs 3600) (Time.sleep (millis 1))
+  print "#{await within (secs 3600) jobs.recv:?}"
+  print "#{await jobs.recv:?}"

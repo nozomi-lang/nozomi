@@ -1,0 +1,44 @@
+// Most deadlines move on long before they are over. Those that are still there count.
+
+let async wait (name: &String) (time: Time.Duration) =
+  _ = await Time.sleep time
+  print name
+
+/// Counts the beats, each with an hour to come, and then what stays away.
+let async listen (beats: &Channel<u32>) =
+  for _ in 0..100
+    _ = await within (secs 3600) beats.recv
+
+  print "#{await within (millis 200) beats.recv:?}"
+
+let async beat (beats: &Channel<u32>) =
+  for i in 0..100
+    _ = await beats.send i
+    if i % 10 == 0 then _ = await Time.sleep (millis 1)
+
+let async main () =
+  let beats: Channel<u32> = Channel.new 1
+
+  _ = await within (secs 3600) (Time.sleep (millis 1))
+
+  // The long one is there first, so the others come in front of it.
+  await Task.scope fun tasks ->
+    tasks.spawn (listen beats)
+    tasks.spawn (beat beats)
+    tasks.spawn (wait "last" (millis 400))
+    tasks.spawn (wait "second" (millis 60))
+    tasks.spawn (wait "first" (millis 20))
+
+  // One task, with a time in each branch and one around them.
+  let both = within (millis 60) (join (Time.sleep (millis 20)) (Time.sleep (secs 3600)))
+  print "#{await both:?}"
+
+  // Times that are over in the same moment end in their order.
+  await Task.scope fun tasks ->
+    for i in 0..5
+      tasks.spawn (wait "#{i}" (millis (30 - 5 * i)))
+
+    _ = await Time.sleep (millis 1)
+    let start = Time.now
+    while start.elapsed < millis 60
+      ()

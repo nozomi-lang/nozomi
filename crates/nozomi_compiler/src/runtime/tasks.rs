@@ -64,11 +64,50 @@ struct Task {
     /// `None` for the program itself, and for a task that is done.
     work: RefCell<Option<Fut<'static, ()>>>,
     is_ready: Cell<bool>,
+    /// The times that it waits for now.
+    times: RefCell<Vec<Instant>>,
+    /// Its place in `timers`, at the first of its times or before it. It stays there when the
+    /// task waits no longer, because most deadlines move on many times before one is over.
+    timer: Cell<Option<(Instant, u64)>>,
+}
+impl Task {
+    fn new(work: Option<Fut<'static, ()>>) -> Rc<Task> {
+        let (work, times) = (RefCell::new(work), RefCell::default());
+        Rc::new(Task { work, is_ready: Cell::new(false), times, timer: Cell::new(None) })
+    }
+    fn wait_until(self: &Rc<Task>, time: Instant) {
+        self.times.borrow_mut().push(time);
+        HERE.with(|h| h.times.set(h.times.get() + 1));
+        self.look_at(time);
+    }
+    fn stop_waiting(&self, time: Instant) {
+        let mut times = self.times.borrow_mut();
+        times.iter().rposition(|t| *t == time).map(|i| times.swap_remove(i));
+        HERE.with(|h| h.times.set(h.times.get() - 1));
+    }
+    /// Puts it into `timers`, unless it is there already for an earlier time.
+    fn look_at(self: &Rc<Task>, time: Instant) {
+        if self.timer.get().is_some_and(|(at, _)| at <= time) {
+            return;
+        }
+
+        self.leave_timers();
+        HERE.with(|h| {
+            let place = (time, h.timers_made.replace(h.timers_made.get() + 1));
+            h.timers.borrow_mut().insert(place, self.clone());
+            self.timer.set(Some(place));
+        });
+    }
+    fn leave_timers(&self) {
+        self.timer.take().map(|place| HERE.with(|h| h.timers.borrow_mut().remove(&place)));
+    }
 }
 struct Runtime {
     ready: RefCell<VecDeque<Rc<Task>>>,
     timers: RefCell<BTreeMap<(Instant, u64), Rc<Task>>>,
     timers_made: Cell<u64>,
+    /// How many times all tasks wait for.
+    times: Cell<usize>,
     /// What runs now.
     task: RefCell<Rc<Task>>,
     limits: RefCell<Rc<Limits>>,
@@ -85,7 +124,8 @@ thread_local! {
         ready: RefCell::default(),
         timers: RefCell::default(),
         timers_made: Cell::new(0),
-        task: RefCell::new(Rc::new(Task { work: RefCell::new(None), is_ready: Cell::new(false) })),
+        times: Cell::new(0),
+        task: RefCell::new(Task::new(None)),
         limits: RefCell::new(Rc::new(Limits::new(None, None))),
         turns: Cell::new(TURNS),
         waiting_outside: Cell::new(0),
@@ -135,18 +175,19 @@ pub fn run<T>(main: impl Future<Output = T>) -> T {
 
             if work.as_mut().is_some_and(|w| Pin::new(w).poll(&mut context).is_ready()) {
                 *work = None;
+                next.leave_timers();
             }
         }
 
         let is_idle = HERE.with(|h| h.ready.borrow().is_empty());
         let first = HERE.with(|h| h.timers.borrow().first_key_value().map(|t| t.0.0));
 
-        if is_idle && first.is_none() && HERE.with(|h| h.waiting_outside.get()) == 0 {
+        if is_idle && HERE.with(|h| h.times.get() + h.waiting_outside.get()) == 0 {
             trap("every task waits for another one, so none can go on", "the tasks of this program");
         }
 
         not_looked += count;
-        let mut now = if first.is_some() { Some(Instant::now()) } else { None };
+        let now = if first.is_some() { Some(Instant::now()) } else { None };
         let time = first.zip(now).map(|(first, now)| first.saturating_duration_since(now));
 
         if is_idle && time != Some(Duration::ZERO) {
@@ -158,7 +199,9 @@ pub fn run<T>(main: impl Future<Output = T>) -> T {
                 (None, None) => {}
             }
 
-            (now, not_looked) = (first.map(|_| Instant::now()), 0);
+            // The next round looks at the time.
+            not_looked = 0;
+            continue;
         } else if not_looked >= 64 {
             HERE.with(|h| h.look.get()).into_iter().for_each(|look| look(Some(Duration::ZERO)));
             not_looked = 0;
@@ -170,16 +213,31 @@ pub fn run<T>(main: impl Future<Output = T>) -> T {
             let later = timers.split_off(&(now, u64::MAX));
             std::mem::replace(&mut *timers, later)
         });
-        due.values().for_each(wake);
+        wake_due(due.into_values(), now);
     }
+}
+
+/// Wakes those of them that waited for a time until `now`, the first time first.
+fn wake_due(tasks: impl Iterator<Item = Rc<Task>>, now: Instant) {
+    let mut due = vec![];
+
+    for task in tasks {
+        task.timer.set(None);
+        let first = task.times.borrow().iter().min().copied();
+        let next = task.times.borrow().iter().filter(|time| **time > now).min().copied();
+        next.inspect(|time| task.look_at(*time));
+        due.extend(first.filter(|time| *time <= now).map(|time| (time, task)));
+    }
+
+    due.sort_by_key(|(time, _)| *time);
+    due.iter().for_each(|(_, task)| wake(task));
 }
 
 /// Start a task next to the others.
 /// SAFETY: what it borrows has to be there until it is done.
 unsafe fn start_task(limits: Rc<Limits>, work: impl Future<Output = ()>) {
     let work = fut(under(limits, work));
-    let work = RefCell::new(Some(unsafe { std::mem::transmute::<Fut<'_, ()>, Fut<'static, ()>>(work) }));
-    wake(&Rc::new(Task { work, is_ready: Cell::new(false) }));
+    wake(&Task::new(Some(unsafe { std::mem::transmute::<Fut<'_, ()>, Fut<'static, ()>>(work) })));
 }
 
 // ---- cancelling and deadlines
@@ -236,7 +294,9 @@ impl Limits {
         limits.number.set(above.below.borrow_mut().add(Rc::downgrade(&limits)));
         limits
     }
-    fn stopped(&self) -> Option<u8> {
+    fn stopped(&self) -> Option<u8> { self.stopped_by(self.until) }
+    fn stopped_before_trying(&self) -> Option<u8> { self.stopped_by(self.until.filter(|_| !self.is_new.replace(false))) }
+    fn stopped_by(&self, until: Option<Instant>) -> Option<u8> {
         let mut at = Some(self);
 
         while let Some(limits) = at {
@@ -247,11 +307,7 @@ impl Limits {
             at = limits.above.as_deref();
         }
 
-        self.until.is_some_and(|until| until <= Instant::now()).then_some(TIMED_OUT)
-    }
-    fn stopped_before_trying(&self) -> Option<u8> {
-        let is_new = self.is_new.replace(false);
-        self.stopped().filter(|why| !(is_new && *why == TIMED_OUT))
+        until.is_some_and(|until| until <= Instant::now()).then_some(TIMED_OUT)
     }
     fn cancel(&self) {
         self.is_cancelled.set(true);
@@ -280,12 +336,15 @@ pub async fn under<T>(limits: Rc<Limits>, work: impl Future<Output = T>) -> T {
 }
 
 pub async fn within<T>(nanos: u64, work: impl Future<Output = T>) -> T {
+    // Whoever takes a future copies it, so only a pointer to it goes on.
+    let work = pin!(work);
     under(Limits::inside(Instant::now().checked_add(Duration::from_nanos(nanos))), work).await
 }
 
 pub async fn time_sleep(nanos: u64) -> u8 {
     let until = Instant::now().checked_add(Duration::from_nanos(nanos));
-    pause(until, || until.is_some_and(|until| until <= Instant::now())).await
+    let mut is_new = nanos > 0;
+    pause(until, || !std::mem::take(&mut is_new) && until.is_some_and(|until| until <= Instant::now())).await
 }
 /// Waits until something stops it, or until `is_done`. What makes it done wakes
 /// the task, or it is the time `until`.
@@ -304,21 +363,17 @@ async fn pause(until: Option<Instant>, mut is_done: impl FnMut() -> bool) -> u8 
 
         if place.is_none() {
             let task = task();
-            let timer = wakes_at.map(|at| HERE.with(|h| {
-                let key = (at, h.timers_made.replace(h.timers_made.get() + 1));
-                h.timers.borrow_mut().insert(key, task.clone());
-                key
-            }));
-            place = Some((timer, limits.waiting.borrow_mut().add(task)));
+            wakes_at.inspect(|time| task.wait_until(*time));
+            place = Some(limits.waiting.borrow_mut().add(task));
         }
 
         Poll::Pending
     })
     .await;
 
-    if let Some((timer, i)) = place {
+    if let Some(i) = place {
         limits.waiting.borrow_mut().take(i);
-        timer.map(|key| HERE.with(|h| h.timers.borrow_mut().remove(&key)));
+        wakes_at.inspect(|time| task().stop_waiting(*time));
     }
 
     result
@@ -504,6 +559,7 @@ pub async fn try_join<T: From<(A, B)>, A, B, E>(
     a: impl Future<Output = Result<A, E>>,
     b: impl Future<Output = Result<B, E>>,
 ) -> Result<T, E> {
+    let (a, b) = (pin!(a), pin!(b));
     let limits = Limits::inside(None);
     let mut b_failed_first = None;
     let look = |x: &Option<Result<A, E>>, y: &Option<Result<B, E>>| {
@@ -522,6 +578,7 @@ pub async fn try_join<T: From<(A, B)>, A, B, E>(
     }
 }
 pub async fn race<T>(a: impl Future<Output = T>, b: impl Future<Output = T>) -> T {
+    let (a, b) = (pin!(a), pin!(b));
     let (of_a, of_b) = (Limits::inside(None), Limits::inside(None));
     let mut b_is_first = None;
     let look = |x: &Option<T>, y: &Option<T>| {
@@ -550,7 +607,11 @@ macro_rules! select {
                 if is_done { Poll::Ready(()) } else { Poll::Pending }
             })
             .await;
+            // This task goes on with them at once, so they needn't wake it.
+            let me = task();
+            let is_ready = me.is_ready.replace(true);
             losers.cancel();
+            me.is_ready.set(is_ready);
             let ($($result,)*) = &results;
             $(if $result.is_none() { under(losers.clone(), $work).await; })*
             results

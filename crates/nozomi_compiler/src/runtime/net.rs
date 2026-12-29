@@ -71,7 +71,7 @@ impl Socket {
         let end = &self.ends[side];
         end.is_ready.set(true);
         end.is_over.set(end.is_over.get() || is_over && self.can_end);
-        end.waiting.take().iter().for_each(wake);
+        end.waiting.borrow_mut().drain(..).for_each(|task| wake(&task));
     }
     /// Waits until one of its ends may be ready.
     async fn ready(&self, side: usize) -> Result<(), Problem> { ready(&[&self.ends[side]]).await }
