@@ -1,6 +1,6 @@
 /// Lengths of time, which Rust has as `std::time::Duration`.
 
-struct Limit deriving Clone, Copy, Eq
+struct Limit deriving Clone, Copy, Eq, Hash, Default
   /// For one try.
   each: Duration
   tries: u32
@@ -17,6 +17,7 @@ val longest : &Vector<Duration> -> Duration?
 val double : &mut Duration -> ()
 val add_to_all : &mut Vector<Duration> -> &Duration -> ()
 val by_name : &Map<String, Duration> -> Vector<(String, Duration)>
+val limit_of : &Map<Duration, Limit> -> Duration -> Limit?
 val left_after : &Limit -> (u32 -> Duration) -> Result<Duration, String>
 val shown : Duration -> String
 

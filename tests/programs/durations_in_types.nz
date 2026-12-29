@@ -1,0 +1,34 @@
+// A type with a Duration can derive what it needs, and a Map can have Durations as keys.
+
+use Nozomi.Set
+
+struct Job deriving Default, Eq, Ord, Hash, Clone, Debug
+  name: String
+  wait: Duration
+  pause: Duration?
+
+struct Times deriving Default, Copy, Eq, Hash
+  first: Duration
+  both: (Duration, Duration)
+
+let waits (wait: Duration) = Job { name: "", wait, pause: None }
+
+let main () =
+  let job = Job.default
+  print "#{job:?} #{job.wait} #{Duration.default == secs 0}"
+
+  let mut jobs: Map<Job, u32> = Map.new
+  jobs[waits (secs 2)] += 1
+  jobs[waits (millis 2000)] += 1
+  jobs[job] += 5
+  for (job, count) in &jobs
+    print "#{job.wait} #{count}"
+
+  let mut names: Map<Duration, String> = Map.new
+  names[secs 60] = "a minute"
+  names[secs 1] = "a second"
+  print "#{(names.get (secs 1 * 60)).unwrap} #{(names.get (secs 2)).is_none}"
+
+  let mut seen: Set<Times> = Set.new
+  print "#{seen.insert Times.default} #{seen.insert (Times { first: nanos 0, both: (secs 0, millis 0) })}"
+  print "#{seen.insert (Times { first: nanos 1, both: (secs 0, millis 0) })}"

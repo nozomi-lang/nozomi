@@ -2,8 +2,8 @@
 
 /// A length of time, of up to 584 years. `+` and `-` work on two of them, and
 /// `time * 2` and `time / 2` with a whole number. They stop the program if the result would
-/// be longer than that or below zero.
-struct Duration deriving Copy, Eq, Ord
+/// be longer than that or below zero. `Duration.default` is zero.
+struct Duration deriving Copy, Eq, Ord, Hash, Default
 
 impl Duration
   val as_secs : &self -> f64

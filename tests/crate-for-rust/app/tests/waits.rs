@@ -1,6 +1,6 @@
 //! A `Duration` of Nozomi is the one of Rust's library here.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 use waits::{Limit, Wait};
 
@@ -31,6 +31,11 @@ fn they_are_in_other_types() {
     assert_eq!(limit.whole(), millis(800));
     assert_eq!(waits::left_after(limit, |i| millis(100 * u64::from(i))), Ok(millis(700)));
     assert_eq!(waits::left_after(limit, |_| SECOND), Err("1s is longer than 800ms".into()));
+
+    let limits = HashMap::from([(SECOND, limit), (millis(3), Limit::default())]);
+    assert!(waits::limit_of(&limits, SECOND) == Some(limit) && waits::limit_of(&limits, millis(4)).is_none());
+    assert!(waits::limit_of(&limits, millis(3)) == Some(Limit { each: Duration::ZERO, tries: 0 }));
+    assert!(HashSet::from([limit]).contains(&limit));
 
     let growing = Wait::Growing { from: millis(10), most: Some(millis(50)) };
     assert_eq!((waits::next(growing.clone(), 2), waits::next(growing, 3)), (millis(40), millis(50)));

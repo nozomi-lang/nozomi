@@ -1,0 +1,6 @@
+Job { name: "", wait: 0ns, pause: None } 0ns true
+2s 2
+0ns 5
+a minute true
+true false
+true

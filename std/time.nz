@@ -1,4 +1,4 @@
-struct Duration deriving Copy, Eq, Ord
+struct Duration deriving Copy, Eq, Ord, Hash, Default
   nanos: u64
 
 impl Display for Duration

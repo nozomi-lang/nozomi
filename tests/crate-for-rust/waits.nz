@@ -20,6 +20,8 @@ let add_to_all times more =
 
 let by_name times = times.to_vector.sorted |> .map fun (name, time) -> (name.clone, time)
 
+let limit_of limits time = limits.get time
+
 let left_after limit job =
   let mut left = limit.whole
 
