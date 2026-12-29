@@ -2735,7 +2735,7 @@ impl{args} nz::Show for {name}{args} {{
 
                 let ret = self.ty(ret);
                 let is_lending = closures.lending.contains(&e.span);
-                put!(self, "| -> {ret} {{ {}", if is_lending { "nz::unbound(" } else { "" });
+                put!(self, "| -> {ret} {{ ");
 
                 for (n, t) in params.iter().filter(|p| closures.kept.contains(&p.0)) {
                     let ty = self.ty(t);
@@ -2743,6 +2743,7 @@ impl{args} nz::Show for {name}{args} {{
                 }
 
                 let inline = self.inline.take();
+                put!(self, "{}", if is_lending { "nz::unbound(" } else { "" });
                 self.expr(body);
                 self.inline = inline;
                 put!(self, " {}}})", if is_lending { ")" } else { "" });

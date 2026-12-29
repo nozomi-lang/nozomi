@@ -1,0 +1,9 @@
+let async put_later (all: &mut Vector<&String>) (s: &String) =
+  all.push s
+
+let async main () =
+  let text = "t1".upper
+  let mut all: Vector<&String> = [text]
+  let work = fun (s: &String) -> put_later &mut all s
+  await work text
+  print "#{all:?}"
