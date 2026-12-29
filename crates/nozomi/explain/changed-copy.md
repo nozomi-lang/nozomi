@@ -34,6 +34,22 @@ let main () =
   print "#{count}"
 ```
 
+A function value takes what its type says. In a field, or as an argument, it can be any
+function, so a `&mut` for a plain `u32` would only change the copy that it gets. Write the
+`&mut` in the type:
+
+```nozomi
+struct Button
+  press: &mut u32 -> ()
+
+let main () =
+  let button = Button { press: fun (count: &mut u32) ->
+    count += 1 }
+  let mut presses: u32 = 0
+  (button.press) &mut presses
+  print "#{presses}"
+```
+
 A loop over a chain, such as `xs.zip ys` or `xs.skip 1`, gets copies of numbers too, also
 with `for mut`. To change the items, go over their places:
 

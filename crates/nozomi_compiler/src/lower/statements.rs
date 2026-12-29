@@ -72,6 +72,8 @@ impl<'a> Lowerer<'a> {
                     }
                 }
 
+                self.name_fun(pat, value, ty.is_some());
+
                 let x = match ty {
                     Some(ty) => {
                         if borrows::has_borrow(ty) {

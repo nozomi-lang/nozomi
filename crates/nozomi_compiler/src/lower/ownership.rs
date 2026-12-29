@@ -295,6 +295,7 @@ impl<'a> Lowerer<'a> {
                     return;
                 }
 
+                self.note_changed_param(n);
                 let name = source_name(n).map(String::from);
                 let bound = self.bound.get(n).copied();
                 let is_copied_part = bound.is_some_and(|at| self.copied_parts.contains(&at));

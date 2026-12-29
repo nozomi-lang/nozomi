@@ -783,10 +783,13 @@ impl<'a> Lowerer<'a> {
             })
             .filter(|t| matches!(t, Ty::Fn(..)))
             .unwrap_or(found);
-        let Ty::Fn(ps, ret) = want.clone() else {
+        let Ty::Fn(mut ps, ret) = want else {
             self.unsupported(&e.span, "this function value");
             return unit(&e.span);
         };
+        self.note_fun_params(e);
+        self.given_to_fun(e, &mut ps);
+        let want = Ty::Fn(ps.clone(), ret.clone());
 
         if ps.iter().any(|p| matches!(p.strip(), Ty::Fn(_, ret) if self.holds(ret))) {
             self.unsupported(&e.span, "a function value that takes a function which gives a borrow or a function");

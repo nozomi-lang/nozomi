@@ -90,14 +90,27 @@ pub fn open_types(
                 continue;
             }
 
-            let written = o.written.as_ref().or_else(|| borrows.get(&o.span.start));
-            c.show(&written.into_iter().fold(ty, |ty, written| c.with_borrows(ty, written)))
+            let found = borrows.get(&o.span.start);
+            let written = o.written.as_ref().map(|t| with_mut_params(t, found));
+            c.show(&written.as_ref().or(found).into_iter().fold(ty, |ty, written| c.with_borrows(ty, written)))
         };
 
         all.push((o, text));
     }
 
     all
+}
+
+/// The type of a `fun` by its written parameters, with each `&mut` that its calls give to the
+/// other ones.
+fn with_mut_params(written: &Type, found: Option<&Type>) -> Type {
+    let (Type::Fn { params, ret }, Some(Type::Fn { params: given, .. })) = (written, found) else {
+        return written.clone();
+    };
+    let is_given = |t: &Type, given: &Type| matches!((t, given), (Type::Infer, Type::Ref { mutable: true, .. }));
+    let all = params.iter().zip(given);
+    let params = all.map(|(t, given)| if is_given(t, given) { given } else { t }).cloned().collect();
+    Type::Fn { params, ret: ret.clone() }
 }
 
 /// `.name` and `_ + 1` are closures without a written parameter.

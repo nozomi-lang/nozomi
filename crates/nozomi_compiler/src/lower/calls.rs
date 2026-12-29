@@ -477,6 +477,7 @@ impl<'a> Lowerer<'a> {
             self.unsupported(span, "this call");
             return unit(span);
         };
+        self.check_given_mut(&f, &args, &ps);
         let xs = args.iter().zip(&ps).map(|((_, a), p)| self.arg_as(a, p)).collect();
         ex(Kind::CallValue(bx(deref_all(f)), xs), *ret, span)
     }
@@ -618,6 +619,8 @@ impl<'a> Lowerer<'a> {
                         let ret = self.held_result(a, &ps, &ret);
                         Ty::Fn(ps, bx(ret))
                     }
+                    // Used as a value, `let add mut x` would change only a copy.
+                    (t @ Ty::RefMut(_), None) if matches!(a, Arg::Core(_)) && is_mut_name(&def.params[i].pat) => t,
                     // Without a type, only what is written says that this is no copy.
                     (t @ Ty::RefMut(_), None) if !writes_mut(a) || is_promised => t.strip().clone(),
                     // `&mut xs[0]` of borrows: the parameter is for the value.

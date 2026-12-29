@@ -24,6 +24,8 @@ mod dyn_values;
 mod empty;
 mod expressions;
 mod functions;
+mod funs;
+use funs::is_mut_name;
 mod generic;
 mod implement;
 mod library;
@@ -182,6 +184,7 @@ struct Lowerer<'a> {
     modes: HashMap<Key, Vec<Mode>>,
     /// The functions that get a `&mut` for a parameter without a type.
     given_mut: HashSet<*const FnDef>,
+    funs: funs::Funs,
     changed: bool,
     /// Does `main` need the function being lowered?
     is_used: bool,
@@ -318,6 +321,7 @@ fn lower_from<'a>(
         lending: HashSet::new(),
         modes: HashMap::new(),
         given_mut: HashSet::new(),
+        funs: funs::Funs::default(),
         changed: false,
         is_used: true,
         errors: Vec::new(),

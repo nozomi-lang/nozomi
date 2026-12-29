@@ -1,0 +1,27 @@
+struct Tool
+  run: u32 -> ()
+
+let add mut x =
+  x += 5u32
+
+let run_it (f: u32 -> ()) =
+  let mut n = 1
+  f &mut n
+
+let change (f: &mut u32 -> ()) (x: &mut u32) = f x
+
+let main () =
+  let mut n: u32 = 1
+  let next = fun mut x ->
+    x += 1u32
+    x
+  print (next &mut n)
+  print (next 5)
+  let f = add
+  f &mut n
+  let tool = Tool { run: add }
+  (tool.run) &mut n
+  let all = [next]
+  _ = (all[0]) &mut n
+  change add &mut n
+  run_it add

@@ -1,0 +1,6 @@
+9: error[changed-copy]: this function gets a copy, so what is there wouldn't change
+18: error[changed-copy]: this function gets a copy, so what is there wouldn't change
+21: error[changed-copy]: this function gets a copy, so what is there wouldn't change
+23: error[changed-copy]: this function gets a copy, so what is there wouldn't change
+25: error[changed-copy]: this function gets a copy, so what is there wouldn't change
+26: error[missing-mut-borrow]: `add` changes this argument

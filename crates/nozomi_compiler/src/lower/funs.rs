@@ -1,0 +1,153 @@
+//! `f &mut n` for a `fun` whose parameter has no type. The calls are lowered after the `fun`, so
+//! the next round makes it a `&mut`.
+
+use super::*;
+
+/// A parameter of the `fun` at this place in the program.
+type FunParam = (*const ast::Expr, usize);
+
+#[derive(Default)]
+pub(super) struct Funs {
+    /// What each `let f = …` stands for, by the place of the name.
+    named: HashMap<usize, *const ast::Expr>,
+    params: HashMap<usize, FunParam>,
+    changed: HashSet<FunParam>,
+    given_mut: HashSet<FunParam>,
+    given_value: HashSet<FunParam>,
+}
+
+impl Funs {
+    fn is_mut(&self, p: &FunParam) -> bool {
+        self.changed.contains(p) && self.given_mut.contains(p) && !self.given_value.contains(p)
+    }
+}
+
+/// Is it the `mut x` of a parameter?
+pub(super) fn is_mut_name(p: &ast::Pat) -> bool {
+    matches!(p.kind, PatKind::Bind { mutable: true, .. })
+}
+
+impl<'a> Lowerer<'a> {
+    fn note_fun(&mut self, p: FunParam, to: impl FnOnce(&mut Funs) -> &mut HashSet<FunParam>) {
+        let before = self.funs.is_mut(&p);
+        to(&mut self.funs).insert(p);
+        self.changed |= before != self.funs.is_mut(&p);
+    }
+
+    /// `let f = fun x -> …`, `let f = add` or `let g = f`.
+    pub(super) fn name_fun(&mut self, pat: &ast::Pat, value: E<'a>, has_type: bool) {
+        let value = if let ExprKind::Move(value) = &value.kind { value } else { value };
+
+        let fun = match &value.kind {
+            ExprKind::Closure { .. } => Some(value as *const _),
+            ExprKind::Name(n) => match self.lookup(n) {
+                Some(Entry::Var(core)) => self.fun_of(&core),
+                Some(Entry::Fn(local)) => Some(self.named_function(value, local.def)),
+                None => Some(match self.t.free_fns.get(n).copied() {
+                    Some(def) => self.named_function(value, def),
+                    None => value,
+                }),
+            },
+            _ => None,
+        };
+
+        if let Some(fun) = fun {
+            self.funs.named.insert(pat.span.start, fun);
+        }
+
+        // A written type stays what it is.
+        if let (ExprKind::Closure { params, types, .. }, Some(fun)) = (&value.kind, fun) {
+            let written = (0..params.len()).filter(|&i| has_type || types[i].is_some());
+            self.funs.given_value.extend(written.map(|i| (fun, i)));
+        }
+    }
+
+    /// One that changes its argument can't be a value, so a `&mut` doesn't make it one.
+    fn named_function(&mut self, value: E<'a>, def: &FnDef) -> *const ast::Expr {
+        for (i, _) in def.params.iter().enumerate().filter(|(_, p)| is_mut_name(&p.pat)) {
+            self.funs.changed.insert((value, i));
+            self.funs.given_value.insert((value, i));
+        }
+
+        value
+    }
+
+    fn fun_of(&self, core: &str) -> Option<*const ast::Expr> {
+        self.funs.named.get(self.bound.get(core)?).copied()
+    }
+
+    /// The parameters of the `fun` that is lowered next.
+    pub(super) fn note_fun_params(&mut self, fun: E<'a>) {
+        let ExprKind::Closure { params, .. } = &fun.kind else { return };
+
+        for (i, p) in params.iter().enumerate() {
+            self.funs.params.insert(p.span.start, (fun, i));
+
+            if is_mut_name(p) {
+                self.note_fun((fun, i), |funs| &mut funs.changed);
+            }
+        }
+    }
+
+    /// Something changes the variable `core`.
+    pub(super) fn note_changed_param(&mut self, core: &str) {
+        if let Some(p) = self.bound.get(core).and_then(|at| self.funs.params.get(at)).copied() {
+            self.note_fun(p, |funs| &mut funs.changed);
+        }
+    }
+
+    /// The types of its parameters, with what its calls give.
+    pub(super) fn given_to_fun(&mut self, fun: E<'a>, types: &mut [Ty]) {
+        let ExprKind::Closure { params, .. } = &fun.kind else { return };
+
+        for (i, (p, t)) in params.iter().zip(types).enumerate() {
+            if self.funs.is_mut(&(fun, i)) {
+                *t = Ty::RefMut(bx(t.strip().clone()));
+                self.note_borrows(p, t);
+            }
+        }
+    }
+
+    fn is_lent_name(&self, name: &str) -> bool {
+        matches!(self.lookup(name), Some(Entry::Var(core)) if matches!(self.cx.vars[&core].ty, Ty::RefMut(_)))
+    }
+
+    /// A `&mut` for a function value that takes a copy is an error, if that copy can change.
+    pub(super) fn check_given_mut(&mut self, f: &Expr, args: &Args<'a>, params: &[Ty]) {
+        let fun = match &deref_all(f.clone()).kind {
+            Kind::Local(core) => self.fun_of(core),
+            _ => None,
+        };
+
+        for (i, ((_, a), t)) in args.iter().zip(params).enumerate() {
+            if matches!(t, Ty::RefMut(_)) {
+                continue;
+            }
+
+            let is_mut = match a {
+                Arg::Ast(e) => matches!(e.kind, ExprKind::Ref { mutable: true, .. }),
+                Arg::Core(x) => matches!(x.ty, Ty::RefMut(_)),
+            };
+
+            // `f r`, where `r` is a `&mut` already.
+            let is_lent = matches!(a, Arg::Ast(e) if matches!(&e.kind, ExprKind::Name(n) if self.is_lent_name(n)));
+
+            if let (Some(fun), false) = (fun, is_lent) {
+                self.note_fun((fun, i), |funs| if is_mut { &mut funs.given_mut } else { &mut funs.given_value });
+            }
+
+            let only_reads = fun.is_some_and(|fun| !self.funs.changed.contains(&(fun, i)));
+
+            if !is_mut || only_reads || !self.is_copy(t) {
+                continue;
+            }
+
+            let span = match a {
+                Arg::Ast(e) => &e.span,
+                Arg::Core(x) => &x.span,
+            };
+            let e = self.error("changed-copy", span, "this function gets a copy, so what is there wouldn't change");
+            e.help = Some(format!("write the type where the function is made, as in `fun (x: &mut {t}) -> …`"));
+        }
+    }
+}

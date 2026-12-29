@@ -1,0 +1,45 @@
+/// A `&mut` that a call gives to a `fun` changes what is there, as for a `let`.
+let apply f x = f &mut x
+let show x = print "<#{x}>"
+
+let main () =
+  let mut n: u32 = 1
+  let add = fun x ->
+    x += 5u32
+  add &mut n
+  &mut n |> add
+  let more = add
+  more &mut n
+  print n
+
+  // With `mut` too, and beside other parameters.
+  let mut total: u32 = 0
+  let count = fun (mut x) y ->
+    total += y
+    x += y
+  count (&mut n) 4
+  print "#{n} #{total}"
+
+  let mut text = "a"
+  let push = fun t -> t.push 'b'
+  push &mut text
+  let mut xs = [1u32, 2]
+  let set = fun list x ->
+    list[0] = x
+  set (&mut xs) 9
+  for mut x in xs
+    add &mut x
+  print "#{text} #{xs:?}"
+
+  // Another function passes it on.
+  apply add &mut n
+  apply (fun x ->
+    x *= 2) &mut n
+  let r = &mut n
+  add r
+  print n
+
+  // One that only reads can get both.
+  let double = fun x -> x * 2u32
+  print "#{double &mut n} #{double 4}"
+  apply show &mut n
