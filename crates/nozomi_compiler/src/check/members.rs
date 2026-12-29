@@ -181,7 +181,12 @@ impl<'a> Checker<'a> {
         }
 
         if self.structs.get(tn).is_some_and(|s| s.fields.iter().any(|(f, _)| f == name)) {
-            return self.field_type(&rt, name, span);
+            let field = self.field_type(&rt, name, span);
+            let is_method = self.called.contains(span) && tn.starts_with("Rust.") && self.has_self(tn, name);
+
+            if !is_method || matches!(self.resolve(&field), Ty::Fn(..)) {
+                return field;
+            }
         }
 
         let found = if tn.starts_with("Rust.") {

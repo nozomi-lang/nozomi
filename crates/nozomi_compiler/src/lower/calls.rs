@@ -1262,15 +1262,20 @@ impl<'a> Lowerer<'a> {
         }
 
         if let Ty::Named(n, _) = &base {
+            // `x.size 3` with a crate's `x` is its method, also when it has a field `size`.
+            let is_method =
+                !args.is_empty() && is_rust(&base) && self.method_of(n, name).is_some_and(|d| d.receiver.is_some());
+
             if self.structs.contains_key(n) {
                 let field =
                     self.variants(&base).into_iter().next().and_then(|v| v.fields.into_iter().find(|f| f.name == name));
-                if let Some(fd) = field {
-                    if is_rust(&base) {
-                        return self.rust_field(recv, name, fd.ty, &f.span);
-                    }
 
-                    let x = ex(Kind::Field(bx(deref_all(recv)), name.to_string()), fd.ty, &f.span);
+                if let Some(fd) = field.filter(|f| !is_method || matches!(f.ty, Ty::Fn(..))) {
+                    let x = if is_rust(&base) {
+                        self.rust_field(recv, name, fd.ty, &f.span)
+                    } else {
+                        ex(Kind::Field(bx(deref_all(recv)), name.to_string()), fd.ty, &f.span)
+                    };
                     return if args.is_empty() { x } else { self.call_value(x, args, span) };
                 }
             }

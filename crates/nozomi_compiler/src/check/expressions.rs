@@ -145,6 +145,7 @@ impl<'a> Checker<'a> {
                 }
 
                 self.variant_args = if matches!(f.kind, ExprKind::Variant(_)) { args.len() } else { 0 };
+                self.note_called(f, args);
                 let ft = self.infer(f);
                 self.is_scope = is_scope(&ft) && matches!(args[0].value.kind, ExprKind::Closure { .. });
                 let argv = self.arguments(&ft, None, args);
@@ -1113,6 +1114,15 @@ impl<'a> Checker<'a> {
         }
 
         true
+    }
+
+    /// `x.size 3` with a crate's `x` is its method, also when it has a field `size`.
+    fn note_called(&mut self, f: &Expr, args: &[Arg]) {
+        let is_unit = matches!(args, [Arg { label: None, value: Expr { kind: ExprKind::Unit, .. }, .. }]);
+
+        if self.refused.is_some() && !is_unit && matches!(f.kind, ExprKind::Field(..)) {
+            self.called.insert(f.span.clone());
+        }
     }
 
     /// Is this `print`, `eprint`, `log` or `String.from`?

@@ -1,0 +1,4 @@
+Some Green Style { fg: Some(Green), bold: false }
+true
+[Some Red, Some Green]
+6

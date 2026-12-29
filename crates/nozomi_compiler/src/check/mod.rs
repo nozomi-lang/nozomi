@@ -579,6 +579,8 @@ pub struct Checker<'a> {
     range_args: HashSet<Span>,
     /// Each `text.contains` and the like.
     searches: HashSet<Span>,
+    /// The `x.name` that get arguments, in a program with Rust crates.
+    called: HashSet<Span>,
     /// The `','` in `text.split ','`, by its `text.split`.
     written_chars: HashMap<Span, (Span, char)>,
     is_eval: bool,
@@ -797,6 +799,7 @@ impl<'a> Checker<'a> {
             plain_args: HashSet::new(),
             range_args: HashSet::new(),
             searches: HashSet::new(),
+            called: HashSet::new(),
             written_chars: HashMap::new(),
             is_eval: false,
             is_parallel: false,

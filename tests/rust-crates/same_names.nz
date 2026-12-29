@@ -1,0 +1,14 @@
+use Rust.shapes.styles.{Color, Scale, Style}
+
+/// A crate's type can have a field and a method of one name. With arguments
+/// it is the method.
+let main () =
+  let style = Style.new.fg Color.Green
+  print "#{style.fg:?} #{style:?}"
+
+  let same = Style.new |> .fg Color.Red
+  print "#{same.fg == Some Color.Red}"
+
+  let styles = [Color.Red, Color.Green].map fun c -> Style.new.fg c
+  print "#{styles.map (fun s -> s.fg):?}"
+  print "#{Scale.new.by 3}"
