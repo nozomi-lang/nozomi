@@ -107,7 +107,7 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | slug 0.1.6 | Turn a title into a part of an address |
 | statrs 0.18.0 | Compute the mean of a list of numbers |
 | strsim 0.11.1 | Measure edit distance and similarity between two texts |
-| strum 0.27.2 | Go through all variants of an enum |
+| strum 0.27.2 | Go through all variants of an enum, and read one from a text |
 | svg 0.18.0 | Draw a picture, and read it back |
 | tabled 0.20.0 | Print a list of structs as a table |
 | tar 0.4.47 | Write a tar archive in memory and count its entries |

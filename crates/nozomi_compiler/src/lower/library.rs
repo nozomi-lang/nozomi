@@ -100,7 +100,7 @@ impl<'a> Lowerer<'a> {
                     "lower" => std("string.lower", xs, ty),
                     "upper" => std("string.upper", xs, ty),
                     "parse" => match &ty {
-                        Ty::Result(to, _) if is_rust(to) => self.rust_parse(xs.remove(0), to, span),
+                        Ty::Result(to, _) if matches!(**to, Ty::Named(..)) => self.rust_parse(xs.remove(0), to, span),
                         _ => std("string.parse", xs, ty),
                     },
                     "parse_base" => std("string.parse_base", xs, ty),

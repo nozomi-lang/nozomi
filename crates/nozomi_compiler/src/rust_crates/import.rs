@@ -97,6 +97,8 @@ pub struct Importer {
     derived: Vec<(String, Pending)>,
     /// The types with a derive that has no trait of its name beside it, and the derive.
     traitless: Vec<(String, String, Span)>,
+    /// The types with a derive that reads them from a text.
+    from_text: Vec<String>,
     /// The program has a `T: Rust.serde.Serialize` of its own.
     has_bounds: bool,
     /// The types with a derive that writes a `Display`.
@@ -301,6 +303,7 @@ impl Importer {
             operators: HashSet::new(),
             derived: Vec::new(),
             traitless: Vec::new(),
+            from_text: Vec::new(),
             has_bounds: false,
             shown: HashMap::new(),
             versions: HashMap::new(),
@@ -461,6 +464,11 @@ impl Importer {
             // `thiserror::Error` writes a `Display`, which Rust wants of each error.
             if let (Some(of), "Display" | "Error") = (of, short) {
                 self.shown.insert(of.to_string(), span.clone());
+            }
+
+            // `strum` has another name for Rust's own trait.
+            if let (Some(of), "FromStr" | "EnumString") = (of, short) {
+                self.from_text.push(of.to_string());
             }
 
             let of_trait = found.iter().find(|id| is("trait", **id)).and_then(|id| self.origin(&there, *id).ok());
@@ -799,6 +807,12 @@ impl Importer {
             self.derived_display(&of);
         }
         self.traits_of_others();
+
+        for of in std::mem::take(&mut self.from_text) {
+            self.asked.insert(format!("{of} FromStr"), vec![]);
+            self.crates.parsed.push(RustTy::Twin(Ty::Named(of, vec![])));
+        }
+
         self.implemented_traits(members, own);
         self.crates.traits.insert(ITERATOR.into(), implement::iterator(&own.iterators));
 

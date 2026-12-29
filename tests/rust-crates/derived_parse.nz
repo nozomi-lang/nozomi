@@ -1,0 +1,13 @@
+// With a derive for Rust's `FromStr`, a text is read with `parse`.
+
+enum Kind deriving Debug, Rust.shapes.names.EnumString
+  | Food
+  | Rent
+
+let read (text: &String) : Result<Kind, String> =
+  let kind: Kind = try text.parse
+  Ok kind
+
+let main () =
+  let kind: Kind = "Food".parse.unwrap
+  print "#{kind:?} #{read "Rent":?} #{read "Fun":?}"

@@ -38,6 +38,7 @@ pub mod letters;
 pub mod locks;
 pub mod mut_str;
 pub mod nameless;
+pub mod names;
 pub mod nets;
 pub mod pairs;
 pub mod piles;

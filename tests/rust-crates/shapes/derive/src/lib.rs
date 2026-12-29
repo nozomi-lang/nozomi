@@ -68,6 +68,30 @@ pub fn every(input: TokenStream) -> TokenStream {
     .unwrap()
 }
 
+/// Reads a variant by its name, as `EnumString` of `strum` does.
+#[proc_macro_derive(EnumString)]
+pub fn enum_string(input: TokenStream) -> TokenStream {
+    let tokens: Vec<TokenTree> = input.into_iter().collect();
+    let at = tokens.iter().position(|t| matches!(t, TokenTree::Ident(i) if i.to_string() == "enum")).expect("an enum");
+    let name = tokens[at + 1].to_string();
+    let Some(TokenTree::Group(body)) = tokens.last() else { panic!("an enum with variants") };
+    let variants = split(body.stream()).into_iter().filter(|v| !v.is_empty());
+    let variants: String = variants
+        .map(|v| v.last().unwrap().to_string())
+        .map(|v| format!("{:?} => ::std::result::Result::Ok({name}::{v}), ", v.trim_start_matches("V_")))
+        .collect();
+    format!(
+        "impl ::std::str::FromStr for {name} {{
+            type Err = ::shapes::names::NoSuchName;
+            fn from_str(text: &str) -> ::std::result::Result<Self, Self::Err> {{
+                match text {{ {variants} _ => ::std::result::Result::Err(::shapes::names::NoSuchName) }}
+            }}
+        }}"
+    )
+    .parse()
+    .unwrap()
+}
+
 /// Gives a struct its `Default`, as the derive of `smart_default` does.
 #[proc_macro_derive(Filled)]
 pub fn filled(input: TokenStream) -> TokenStream {

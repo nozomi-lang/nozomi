@@ -637,6 +637,17 @@ Most errors of crates have no `Clone`. Such a value can be a part of yours, as i
 `| Database Rust.rusqlite.Error from`, and a text shows it without a copy. For any other call,
 Rust gets a copy of what you lend it with a derive, so there a value without `Clone` is an error.
 
+With a derive for Rust's `FromStr`, `parse` reads a text into your type. The one of `strum` is called
+`EnumString`:
+
+```fsharp
+enum Kind deriving Debug, Rust.strum.EnumString
+  | Food
+  | Rent
+
+let read (text: &String) : Result<Kind, String> = text.parse
+```
+
 A derive that needs the `Default` of a type, as `#[serde(default)]` does, takes the one that
 your own `impl Default` gives. An attribute can also name a variant of the field's type:
 `#[arg(long, value_enum, default_value_t = Format::Text)]`.
@@ -901,8 +912,10 @@ Nothing is lost if a crate ends the program with `std::process::exit`. Only
 ## What Is Missing
 
 - Macros, and types that a macro makes, such as the `Rule` of `pest`.
-- A derive for an operator or for a trait of Rust's library, such as `Add` of `derive_more` and
-  `EnumString` of `strum`.
+- Operators from a derive, such as `Add` of `derive_more`, and derives for other traits of Rust's
+  library, such as `Index` and `Deref`.
+- A type of yours that a derive adds something to that only its macro knows, such as the
+  `Source` of a `logos` token.
 - Your own crates under a `.cargo/config.toml` that sets `[build] target`.
 - [Some things in the functions that an async crate calls](#handlers).
 - Some associated types of Rust's own traits. `J::Item` and `J::IntoIter` work

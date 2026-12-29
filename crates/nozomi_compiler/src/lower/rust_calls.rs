@@ -1043,7 +1043,19 @@ impl<'a> Lowerer<'a> {
             .rust_version(n, "from_str", to)
             .filter(|d| is_from_str(&self.crates.fns[&format!("{n}.{}", d.name)][0].path))
         else {
-            if self.crates.parsed.contains(&self.crates.inside(to)) {
+            let inside = self.crates.inside(to);
+
+            if self.crates.parsed.contains(&inside) && matches!(inside, RustTy::Twin(_)) {
+                let path =
+                    Path::Method(inside.clone(), Some(("::std::str::FromStr".into(), vec![])), "from_str".into());
+                let of_text = RustTy::Ref(false, RustTy::Text(Text::Str).boxed());
+                let ret = RustTy::Result(inside.boxed(), RustTy::Error.boxed());
+                let ty = self.taken(&ret, span);
+                let made = made(path, vec![of_text], vec![text], ret, ty, span);
+                return ex(Kind::Std("rust.parsed", vec![made]), Ty::Result(bx(to.clone()), bx(Ty::Str)), span);
+            }
+
+            if self.crates.parsed.contains(&inside) {
                 return ex(Kind::Std("rust.parse", vec![text]), Ty::Result(bx(to.clone()), bx(Ty::Str)), span);
             }
 
