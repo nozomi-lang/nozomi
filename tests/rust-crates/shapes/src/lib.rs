@@ -45,6 +45,7 @@ pub mod nested;
 pub mod nets;
 pub mod pairs;
 pub mod piles;
+pub mod on_texts;
 /// A module and a function in it with one name.
 pub mod search {
     pub use nearest::nearest;

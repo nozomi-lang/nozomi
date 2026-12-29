@@ -3243,6 +3243,8 @@ impl Importer {
         }
 
         match &of {
+            // Every text can be a `&str`.
+            RustTy::Ref(false, t) if matches!(**t, RustTy::Text(Text::Str)) => {}
             RustTy::Named(..) | RustTy::Error | RustTy::Fn(..) | RustTy::Ref(..) | RustTy::Box(_) => return Ok(()),
             RustTy::Slice(t) | RustTy::Iter(t) => {
                 scope.associated.extend(["Output", "Item"].map(|n| (n.to_string(), (**t).clone())));

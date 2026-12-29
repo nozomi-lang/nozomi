@@ -1,0 +1,12 @@
+/// The trait `Louder` is made for a `&str`, and every text of Nozomi can be one.
+use Rust.shapes.on_texts.Louder
+
+let shout (text: &String) : String =
+  let mut out = ""
+  for c in text.loud
+    out.push c
+  out
+
+let main () =
+  let text = "one TEA"
+  print "#{shout text} #{text.loud_words} #{"milk".loud.count}"
