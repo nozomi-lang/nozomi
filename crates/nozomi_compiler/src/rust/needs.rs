@@ -142,9 +142,11 @@ pub(super) fn words(text: &str) -> impl Iterator<Item = &str> {
 pub(super) fn names(item: &str) -> Vec<&str> {
     let is_inside = |line: &str| line.starts_with([' ', '}']) && !line.starts_with(HEAD);
     let is_impl = |line: &str| line.starts_with("impl") || line.starts_with("unsafe impl");
+    // It can have any text in it, also that of a comment.
+    let is_attribute = |line: &str| line.starts_with("#[");
     let mut names = Vec::new();
 
-    for line in item.lines().filter(|line| !is_inside(line) && !is_impl(line)) {
+    for line in item.lines().filter(|line| !is_inside(line) && !is_impl(line) && !is_attribute(line)) {
         let mut before = "";
 
         for word in words(line) {
@@ -166,6 +168,12 @@ pub(super) const HEAD: &str = "    pub safe fn ";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_attribute_declares_nothing() {
+        let page = "#[forbid(unsafe_code)]\nmod rust_Page {\n    #[derive(Clone)]\n\n#[doc = \" A type for it.\"]\n    pub struct Page {";
+        assert_eq!(names(page), ["rust_Page"]);
+    }
 
     #[test]
     fn words_are_what_is_between_other_characters() {
