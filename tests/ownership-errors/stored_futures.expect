@@ -1,0 +1,19 @@
+45: error[borrow-conflict]: `fs` is still borrowed, so it can't be changed or moved here
+51: error[borrow-conflict]: `fs` is still borrowed, so it can't be changed or moved here
+59: error[borrow-conflict]: `fs` is still borrowed, so it can't be changed or moved here
+65: error[borrow-conflict]: `job` is still borrowed, so it can't be changed or moved here
+71: error[borrow-conflict]: `job.run` is still borrowed, so it can't be changed or moved here
+77: error[borrow-conflict]: `jobs.all` is still borrowed, so it can't be changed or moved here
+83: error[borrow-conflict]: `pair` is still borrowed, so it can't be changed or moved here
+91: error[borrow-conflict]: `work` is still borrowed, so it can't be changed or moved here
+99: error[borrow-conflict]: `one` is still borrowed, so it can't be changed or moved here
+104: error[borrow-conflict]: `fs` is still borrowed, so it can't be changed or moved here
+110: error[borrow-conflict]: `fs` is still borrowed, so it can't be changed or moved here
+117: error[borrow-conflict]: `fs` is still borrowed, so it can't be changed or moved here
+124: error[borrow-conflict]: `fs` is still borrowed, so it can't be changed or moved here
+131: error[borrow-conflict]: `fs` is still borrowed, so it can't be changed or moved here
+139: error[borrow-conflict]: `fs` is still borrowed, so it can't be changed or moved here
+145: error[borrow-outlives-value]: `f` doesn't live long enough for this borrow
+150: error[borrow-outlives-value]: `fs` doesn't live long enough for this borrow
+153: error[borrow-outlives-value]: this value doesn't live long enough for this borrow
+160: error[borrow-conflict]: `fs` is still borrowed, so it can't be changed or moved here

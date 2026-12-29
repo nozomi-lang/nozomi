@@ -11,10 +11,15 @@ use crate::link::CORE_MAP;
 use crate::lower::source_name;
 use std::collections::{BTreeSet, HashMap};
 
-/// Fills in `Function::lending`, and `DynType::keeps`.
+/// Fills in `Function::lending`, `DynType::keeps`, and `Program::lending_stored`.
 pub fn find(p: &mut Program, library: &[Span]) {
     loop {
         find_in_all(p, library);
+
+        if find_stored(p) {
+            continue;
+        }
+
         let numbers = numbers(p);
         let keeps = |d: &DynType| {
             let mut calls = d.impls.iter().flat_map(|i| &i.1);
@@ -31,6 +36,15 @@ pub fn find(p: &mut Program, library: &[Span]) {
             p.dyns[i].keeps = p.dyns[i].impls.iter().map(field).collect();
         }
     }
+}
+
+/// Are there new ones in `Program::lending_stored`? A stored function can call another one.
+fn find_stored(p: &mut Program) -> bool {
+    let storing = p.fns.iter().filter(|f| p.storing_futures.contains(&f.name));
+    let found: Vec<Ty> = storing.flat_map(|f| flow::lending_stored(&graph::build(p, f))).collect();
+    let known = p.lending_stored.len();
+    p.lending_stored.extend(found);
+    p.lending_stored.len() > known
 }
 
 fn numbers(p: &Program) -> HashMap<String, usize> {

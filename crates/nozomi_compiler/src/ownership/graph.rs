@@ -211,6 +211,7 @@ pub enum Act {
     Stored {
         function: usize,
         lends: Vec<bool>,
+        ty: Ty,
     },
     /// Other tasks run here, while these may have a lock.
     Wait(Vec<usize>),
@@ -228,6 +229,9 @@ pub struct Node {
     pub is_inside: bool,
     /// Is it the borrow of a function that a call gets a future from?
     pub is_call: bool,
+    /// Is it the borrow of a stored function whose futures can borrow what it has? Those
+    /// need this borrow too.
+    pub is_lending: bool,
     /// Is it what a closure does with a variable around it?
     pub is_capture: bool,
     /// Is it the borrow of a function that a future calls later?
@@ -529,6 +533,7 @@ impl Builder<'_> {
             clone_until: None,
             is_inside: false,
             is_call: false,
+            is_lending: false,
             is_capture: false,
             is_for_later: false,
             lent: None,
@@ -972,7 +977,7 @@ impl Builder<'_> {
                     }
                 }
 
-                self.then(Act::Stored { function: value, lends }, span);
+                self.then(Act::Stored { function: value, lends, ty: e.ty.clone() }, span);
 
                 // It can be called as long as it is stored.
                 for node in &mut self.nodes[first..] {
@@ -1276,6 +1281,7 @@ impl Builder<'_> {
         let to = self.held(vec![], span);
         let carries = self.holds(&p.ty) || is_part(p);
         self.then(Act::Borrow { to, place, mutable, carries }, span);
+        self.nodes[self.at].is_lending = self.program.lending_stored.contains(p.ty.strip());
         to
     }
 
@@ -2034,12 +2040,13 @@ impl Builder<'_> {
                 act => act.clone(),
             };
 
-            let (span, is_call) = (node.span.clone(), node.is_call);
+            let (span, is_call, is_lending) = (node.span.clone(), node.is_call, node.is_lending);
             let (is_for_later, part, copy) = (node.is_for_later, node.part.clone(), node.copy.clone());
             self.nodes.push(Node {
                 clone_until: None,
                 is_inside: true,
                 is_call,
+                is_lending,
                 is_capture: false,
                 is_for_later,
                 lent: None,

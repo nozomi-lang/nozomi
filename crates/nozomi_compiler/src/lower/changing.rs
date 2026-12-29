@@ -340,6 +340,10 @@ impl Walk<'_, '_> {
                     self.l.changed = true;
                 }
 
+                if gives_future(&e.ty) {
+                    self.l.storing_futures.insert(self.by.clone());
+                }
+
                 Found::default()
             }
             Kind::Std(name, xs) => {

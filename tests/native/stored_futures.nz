@@ -1,0 +1,99 @@
+// The future of a stored function can borrow what that function has, so the function has to
+// stay until the future is done, and no longer.
+struct Job
+  name: String
+  run: () -> async String
+
+let async read (text: &String) : String =
+  _ = await Time.sleep (millis 1)
+  text.upper
+
+let async say (text: &String) =
+  _ = await Time.sleep (millis 1)
+  print text
+
+let async count (n: &mut u32) =
+  _ = await Time.sleep (millis 1)
+  n += 1
+
+let async double (n: u32) : u32 =
+  _ = await Time.sleep (millis 1)
+  n * 2
+
+let make (text: String) : () -> async String = move fun () -> read text
+
+let async twice (f: () -> async String) =
+  print (await f ())
+  print (await f ())
+
+let first (jobs: &Vector<Job>) : async String = (jobs[0].run) ()
+
+let async in_order () =
+  let mut fs = [make "one"]
+  print (await (fs[0] ()))
+  let later = fs[0] ()
+  print (await later)
+  fs[0] = make "two"
+  print "#{await join (fs[0] ()) (fs[0] ()):?}"
+  await twice fs[0]
+  fs.push (make "three")
+  let mut all: Vector<async String> = []
+  for f in fs
+    all.push (f ())
+  print "#{await join_all all:?}"
+  fs.clear
+  print (await ((make "four") ()))
+
+let async in_structs () =
+  let mut jobs = [Job { name: "a", run: make "five" }]
+  let later = first jobs
+  print "#{jobs[0].name}: #{await later}"
+  jobs[0].run = make "six"
+  print (await (first jobs))
+  jobs.clear
+
+let async in_tasks () =
+  let text = "seven".upper
+  let mut fs: Vector<() -> async ()> = [move fun () -> say text]
+  await Task.scope fun tasks ->
+    tasks.spawn (fs[0] ())
+
+let async that_change () =
+  let mut n: u32 = 0
+  let mut fs: Vector<() -> async ()> = [fun () -> count &mut n]
+  await (fs[0] ())
+  let later = fs[0] ()
+  await later
+  for mut f in fs
+    await f ()
+  drop fs
+  print n
+
+// These futures have all that they need, so they can last longer than the function.
+let async that_own_nothing () =
+  let mut n: u32 = 4
+  let mut fs: Vector<() -> async u32> = [fun () -> double 3, move fun () -> double 5]
+  fs.push fun () ->
+    n += 1
+    double n
+  let a = fs[0] ()
+  let b = fs[1] ()
+  let c = fs[2] ()
+  let d = fs[2] ()
+  fs.clear
+  print "#{await join_all [a, b, c, d]:?}"
+
+let async that_borrow () =
+  let word = "eight".lower
+  let mut fs: Vector<&String -> async String> = [fun text -> read text]
+  let later = fs[0] word
+  fs.clear
+  print (await later)
+
+let async main () =
+  await in_order
+  await in_structs
+  await in_tasks
+  await that_change
+  await that_own_nothing
+  await that_borrow

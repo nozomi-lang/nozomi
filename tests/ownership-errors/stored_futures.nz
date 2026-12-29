@@ -1,0 +1,184 @@
+struct Job
+  run: () -> async String
+
+impl Job
+  let start &self : async String = (self.run) ()
+
+struct Jobs
+  all: Vector<Job>
+
+enum Work
+  | Run (() -> async String)
+  | Rest
+
+let async read (text: &String) : String =
+  _ = await Time.sleep (millis 1)
+  text.clone
+
+let async say (text: &String) =
+  _ = await Time.sleep (millis 1)
+  print text
+
+let async nth (words: &Vector<String>) (i: usize) : String =
+  _ = await Time.sleep (millis 1)
+  words[i].clone
+
+let async count (n: &mut u32) =
+  _ = await Time.sleep (millis 1)
+  n += 1
+
+let make (text: String) : () -> async String = move fun () -> read text
+
+let start (f: () -> async String) : async String = f ()
+
+let first (jobs: &Jobs) : async String = jobs.all[0].start
+
+let keep (all: &mut Vector<async String>) (f: () -> async String) = all.push (f ())
+
+let keep_all (all: &mut Vector<async String>) (fs: &Vector<() -> async String>) =
+  for f in fs
+    keep (&mut all) f
+
+let async cleared () =
+  let mut fs = [make "a"]
+  let later = fs[0] ()
+  fs.clear
+  print (await later)
+
+let async replaced () =
+  let mut fs = [make "a"]
+  let later = fs[0] ()
+  fs[0] = make "b"
+  print (await later)
+
+let async in_map () =
+  let mut fs: Map<String, () -> async String> = Map.new
+  fs["a"] = make "a"
+  let Some f = fs.get "a" else return
+  let later = f ()
+  fs.clear
+  print (await later)
+
+let async in_struct () =
+  let job = Job { run: make "a" }
+  let later = (job.run) ()
+  drop job
+  print (await later)
+
+let async in_method () =
+  let mut job = Job { run: make "a" }
+  let later = job.start
+  job.run = make "b"
+  print (await later)
+
+let async two_deep () =
+  let mut jobs = Jobs { all: [Job { run: make "a" }] }
+  let later = first jobs
+  jobs.all.clear
+  print (await later)
+
+let async in_tuple () =
+  let pair = ("a", make "a")
+  let later = (pair.1) ()
+  drop pair
+  print (await later)
+
+let async in_enum () =
+  let mut work = Work.Run (make "a")
+  match work with
+    | Work.Run f ->
+      let later = f ()
+      work = Work.Rest
+      print (await later)
+    | Work.Rest -> ()
+
+let async in_option () =
+  let mut one = Some (make "a")
+  let Some f = &one else return
+  let later = f ()
+  one = None
+  print (await later)
+
+let async behind_mut (fs: &mut Vector<() -> async String>) =
+  let later = fs[0] ()
+  _ = fs.pop
+  print (await later)
+
+let async lent () =
+  let mut fs = [make "a"]
+  let later = start fs[0]
+  fs.clear
+  print (await later)
+
+let async kept () =
+  let mut fs = [make "a"]
+  let mut all: Vector<async String> = []
+  keep_all &mut all fs
+  fs.clear
+  print "#{await join_all all:?}"
+
+let async with_argument () =
+  let words = ["a".upper]
+  let mut fs: Vector<usize -> async String> = [move fun i -> nth words i]
+  let later = fs[0] 0
+  fs.clear
+  print (await later)
+
+let async in_another () =
+  let one = make "a"
+  let mut fs: Vector<() -> async String> = [move fun () -> one ()]
+  let later = fs[0] ()
+  fs.clear
+  print (await later)
+
+let async spawned () =
+  let text = "a".upper
+  let mut fs: Vector<() -> async ()> = [move fun () -> say text]
+  await Task.scope fun tasks ->
+    tasks.spawn (fs[0] ())
+    fs.clear
+
+let async each_time () =
+  let mut all: Vector<async String> = []
+  for word in ["a", "b"]
+    let f = make word.clone
+    all.push (f ())
+  print "#{await join_all all:?}"
+
+let given_back () : async String =
+  let fs = [make "a"]
+  fs[0] ()
+
+let async at_once () =
+  let later = (make "a") ()
+  print (await later)
+
+let async twice () =
+  let mut n: u32 = 0
+  let mut fs: Vector<() -> async ()> = [fun () -> count &mut n]
+  let a = fs[0] ()
+  let b = fs[0] ()
+  _ = await join a b
+  drop fs
+  print n
+
+let async main () =
+  await cleared
+  await replaced
+  await in_map
+  await in_struct
+  await in_method
+  await two_deep
+  await in_tuple
+  await in_enum
+  await in_option
+  await behind_mut (&mut [make "a"])
+  await lent
+  await kept
+  await with_argument
+  await in_another
+  await spawned
+  await each_time
+  print (await given_back)
+  await at_once
+  await twice

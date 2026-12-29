@@ -226,6 +226,11 @@ pub struct Program {
     pub borrows: HashMap<usize, crate::ast::Type>,
     /// Stored signatures that need an exclusive borrow when called.
     pub changing_stored: HashSet<Ty>,
+    /// The functions that store one that gives a future.
+    pub storing_futures: HashSet<String>,
+    /// Stored signatures whose futures can borrow what the function itself has.
+    /// `ownership/lending.rs` finds out.
+    pub lending_stored: HashSet<Ty>,
     /// The functions of the library that can refuse what they get. The error is then at
     /// the call, so each call says where it is.
     pub refusing: HashSet<String>,
@@ -310,6 +315,15 @@ pub fn is_exact(p: &Program, t: &Ty) -> bool {
 /// it is given is only there for the call.
 pub fn lends(p: &Program, t: &Ty) -> bool {
     p.holds(t) && !matches!(t.strip(), Ty::Fn(..))
+}
+
+/// Is it a function that gives a future?
+pub fn gives_future(t: &Ty) -> bool {
+    match t {
+        Ty::Stored(f) => gives_future(f),
+        Ty::Fn(_, ret) => matches!(**ret, Ty::Future(_)),
+        _ => false,
+    }
 }
 
 /// Is there a `&mut` in a value of this type that leads to more borrows? Those

@@ -70,6 +70,25 @@ pub fn together(graph: &Graph) -> BTreeSet<usize> {
     all.flatten().collect()
 }
 
+/// The types of the functions stored here whose futures borrow what the function has.
+pub fn lending_stored(graph: &Graph) -> Vec<Ty> {
+    let mut all = Vec::new();
+
+    for body in &graph.bodies {
+        let flow = Flow::new(graph, body);
+
+        for (node, state) in body.nodes.iter().zip(flow.states()) {
+            if let (Act::Stored { function, ty, .. }, Some(state)) = (&node.act, state) {
+                if flow.is_lending(&state, &flow.results_of(&state, *function)) {
+                    all.push(ty.clone());
+                }
+            }
+        }
+    }
+
+    all
+}
+
 /// Every `x.clone` that is the last use of `x`.
 pub fn needless_clones(graph: &Graph) -> Vec<CheckError> {
     graph.bodies.iter().flat_map(|body| Flow::new(graph, body).needless_clones()).collect()
@@ -550,10 +569,15 @@ impl<'a> Flow<'a> {
     fn all_from(&self, state: &State, from: &[From]) -> Borrows {
         let each = from.iter().flat_map(|f| match f {
             From::Same(l) => state.held(*l).clone(),
-            From::Inside(l) => self.inside(state, state.held(*l), 0),
-            From::Result(l) => self.results(state, *l),
+            From::Inside(l) => &self.inside(state, state.held(*l), 0) | &self.to_lending(state, *l),
+            From::Result(l) => &self.results(state, *l) | &self.to_lending(state, *l),
         });
         each.collect()
+    }
+    /// The borrows that lead to a stored function, if its futures need those.
+    fn to_lending(&self, state: &State, function: usize) -> Borrows {
+        let held = state.held(function);
+        held.iter().any(|&b| self.nodes[b].is_lending).then(|| held.clone()).unwrap_or_default()
     }
     /// What holds the borrows that a closure gets as this parameter.
     fn holders(&self, state: &State, closure: usize, param: usize) -> BTreeSet<usize> {
@@ -1008,7 +1032,7 @@ impl<'a> Flow<'a> {
                 );
                 self.errors.push(CheckError { help: Some("give a copy, made with `.clone`".into()), ..e });
             }
-            Act::Stored { function, lends } => {
+            Act::Stored { function, lends, .. } => {
                 let reached = self.reached(*function, state, Borrows::new());
                 let params = reached.iter().filter_map(|&b| self.locals[self.borrowed(b).0.local].given.as_ref());
                 let params: Vec<&Given> = params.collect();
