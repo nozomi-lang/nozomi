@@ -1093,6 +1093,7 @@ impl<'a> Lowerer<'a> {
             return false;
         }
 
+        let place = self.place_mutability(x);
         let e = self.error("missing-mut-borrow", &x.span, format!("`{function}` changes this argument"));
 
         if is_value {
@@ -1103,8 +1104,22 @@ impl<'a> Lowerer<'a> {
         }
 
         e.help = Some("say so at the call: write `&mut` before it".into());
-        e.fix = Fix::insert(Applies::Machine, x.span.start, "&mut ");
+        e.fix = place.and_then(|_| Fix::insert(Applies::Machine, x.span.start, "&mut "));
         false
+    }
+
+    /// Is `e` a place, and if so, can it be borrowed mutably without adding `mut`?
+    fn place_mutability(&self, e: &Expr) -> Option<bool> {
+        match &e.kind {
+            Kind::Local(name) => {
+                let v = self.cx.vars.get(name)?;
+                Some(v.mutable || matches!(v.ty, Ty::RefMut(_)))
+            }
+            Kind::Field(of, _) | Kind::Index(of, _) => self.place_mutability(of),
+            Kind::Deref(of) => Some(matches!(of.ty, Ty::RefMut(_))),
+            Kind::Dyn(inner) => self.place_mutability(inner),
+            _ => None,
+        }
     }
 
     /// A call of a method in `std/core/map.nz`.
@@ -1523,4 +1538,34 @@ fn runtime_call(name: &str) -> Option<&'static str> {
         "io_error" => "io.error",
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::fix::Applies;
+
+    #[test]
+    fn missing_mut_borrow_fix_is_only_safe_on_mutable_places() {
+        let source = "\
+let two<T> (a: T) (b: T) = [a, b]
+
+let main () =
+  let (n, mut m) = (1u32, 2u32)
+  let mut all = two n &mut m
+  all[1] += 5
+  let mut others = two &mut m 3
+  others[0] += 5
+";
+        let (errors, _) = match crate::build::check("main.nz", source) {
+            Ok((errors, sources)) => (errors, sources),
+            Err(crate::build::BuildError::Program(errors, sources)) => (errors, sources),
+            Err(_) => panic!("unexpected tool error"),
+        };
+        let missing: Vec<_> = errors.iter().filter(|e| e.code == "missing-mut-borrow").collect();
+        assert_eq!(missing.len(), 2, "expected two missing-mut-borrow errors, got {errors:?}");
+        // Place `n`: fix is machine-applicable (a second `nozomi fix` round adds `mut`).
+        assert_eq!(missing[0].fix.as_ref().map(|f| f.applies), Some(Applies::Machine));
+        // Literal `3`: not a place, so no `&mut ` fix should be attached.
+        assert!(missing[1].fix.is_none(), "literal should not get a `&mut ` fix: {:?}", missing[1].fix);
+    }
 }
