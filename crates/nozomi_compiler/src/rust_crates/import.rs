@@ -3146,6 +3146,7 @@ pub fn written_type(t: &RustTy) -> Type {
         RustTy::Box(t) | RustTy::Impl(t) => written_type(t),
         RustTy::Ref(mutable, t) => Type::Ref { mutable: *mutable, inner: Box::new(written_type(t)) },
         RustTy::Set(n, t) => path(n, vec![written_type(t)]),
+        RustTy::SortedMap(n, k, v) => path(n, vec![written_type(k), written_type(v)]),
         RustTy::Map(k, v) => path("Map", vec![written_type(k), written_type(v)]),
         RustTy::Range(t) | RustTy::AnyRange(t) => path("Range", vec![written_type(t)]),
         RustTy::Fn(ps, r, _) if ps.is_empty() => {

@@ -335,7 +335,7 @@ impl Printer<'_> {
     /// A `use` line at `start` for the maps and sets after it.
     fn use_tables(&mut self, start: usize) {
         let is_used = |name: &&str| self.out[start..].contains(&format!("{name}<")) && self.known(name, "") == *name;
-        let names: Vec<&str> = ["HashMap", "HashSet"].into_iter().filter(is_used).collect();
+        let names: Vec<&str> = ["BTreeMap", "HashMap", "HashSet"].into_iter().filter(is_used).collect();
 
         let line = match names[..] {
             [] => return,
@@ -391,6 +391,7 @@ impl Printer<'_> {
             }
             RustTy::Map(k, v) => format!("{}<{}, {}>", self.known("HashMap", HASH_MAP), one(k), one(v)),
             RustTy::Set(_, t) => format!("{}<{}>", self.known("HashSet", HASH_SET), one(t)),
+            RustTy::SortedMap(_, k, v) => format!("{}<{}, {}>", self.known("BTreeMap", BTREE_MAP), one(k), one(v)),
             RustTy::Tuple(ts) if ts.len() > 1 => format!("({})", ts.iter().map(one).collect::<Vec<_>>().join(", ")),
             RustTy::Slice(t) => format!("[{}]", one(t)),
             RustTy::Ref(true, t) => format!("&mut {}", one(t)),
@@ -423,6 +424,9 @@ impl Printer<'_> {
             Ty::Map(a, b) => !NOT_OF_TABLES.contains(&tr) && (tr == "Default" || all(&[&**a, &**b])),
             Ty::Named(n, args) if self.crates.set.as_ref() == Some(n) => {
                 !NOT_OF_TABLES.contains(&tr) && (tr == "Default" || all(&[&args[0]]))
+            }
+            Ty::Named(n, args) if self.crates.sorted_map.as_ref() == Some(n) => {
+                tr != "Copy" && (tr == "Default" || all(&[&args[0], &args[1]]))
             }
             Ty::Vector(t) => tr != "Copy" && (tr == "Default" || all(&[&**t])),
             Ty::Option(t) => tr == "Default" || all(&[&**t]),
@@ -767,7 +771,9 @@ impl Printer<'_> {
                         of if self.is_same(&of) => (None, name.clone()),
                         of => {
                             let copied = match &of {
-                                RustTy::Map(..) => format!("{name}.iter().map(|(k, v)| (k.clone(), v.clone()))"),
+                                RustTy::Map(..) | RustTy::SortedMap(..) => {
+                                    format!("{name}.iter().map(|(k, v)| (k.clone(), v.clone()))")
+                                }
                                 RustTy::Set(..) => format!("{name}.iter().cloned()"),
                                 _ => format!("{name}.clone()"),
                             };
@@ -786,7 +792,11 @@ impl Printer<'_> {
                 } else {
                     // Also when the function stops halfway, what it changed goes back.
                     let value = match own {
-                        RustTy::Text(_) | RustTy::Vec(_) | RustTy::Map(..) | RustTy::Set(..) => {
+                        RustTy::Text(_)
+                        | RustTy::Vec(_)
+                        | RustTy::Map(..)
+                        | RustTy::Set(..)
+                        | RustTy::SortedMap(..) => {
                             format!("::std::mem::take({name})")
                         }
                         _ => format!("{name}.clone()"),
@@ -891,6 +901,7 @@ fn fields(t: &TypeDef) -> impl Iterator<Item = &Field> {
 /// In the order that people write them.
 const OWN_TRAITS: [&str; 9] = ["Debug", "Clone", "Copy", "PartialEq", "Eq", "PartialOrd", "Ord", "Hash", "Default"];
 
+const BTREE_MAP: &str = "::std::collections::BTreeMap";
 const HASH_MAP: &str = "::std::collections::HashMap";
 const HASH_SET: &str = "::std::collections::HashSet";
 const NOT_OF_TABLES: [&str; 4] = ["Copy", "PartialOrd", "Ord", "Hash"];

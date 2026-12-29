@@ -1004,3 +1004,88 @@ fn constructs_and_passes_generic_types() {
     let (ok, said) = run("cargo", &folder.join("app"), &["check", "--offline"]);
     assert!(!ok, "wrong type arg unexpectedly compiled:\n{said}");
 }
+
+#[test]
+fn sorted_map_as_btree_map_works_and_misuse_fails() {
+    let folder = for_test("crate-sorted-map");
+    write(
+        &folder,
+        "ledger.nzi",
+        "\
+use Nozomi.SortedMap
+
+struct Ledger deriving Clone
+  totals: SortedMap<String, u32>
+
+val make : &Vector<(String, u32)> -> SortedMap<String, u32>
+val add : &mut SortedMap<String, u32> -> &String -> u32 -> ()
+val keys_of : &SortedMap<String, u32> -> Vector<String>
+val sum_all : &Ledger -> u32
+",
+    );
+    write(
+        &folder,
+        "ledger.nz",
+        "\
+use Nozomi.SortedMap
+
+let make (items: &Vector<(String, u32)>) : SortedMap<String, u32> =
+  let mut m: SortedMap<String, u32> = SortedMap.new
+  for (k, v) in items
+    m[k] += v
+  m
+
+let add (m: &mut SortedMap<String, u32>) (k: &String) (v: u32) =
+  m[k] += v
+
+let keys_of (m: &SortedMap<String, u32>) : Vector<String> =
+  m.keys |> .map .clone
+
+let sum_all (l: &Ledger) : u32 =
+  l.totals.values |> .sum
+",
+    );
+    make(&folder, "ledger");
+
+    write(
+        &folder,
+        "app/Cargo.toml",
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nledger = { path = \"../ledger\" }\n",
+    );
+    write(
+        &folder,
+        "app/src/lib.rs",
+        r#"use std::collections::BTreeMap;
+
+#[test]
+fn btree_map_preserves_order_and_mutates() {
+    let mut m: BTreeMap<String, u32> = ledger::make(&[
+        ("pear".into(), 2),
+        ("apple".into(), 5),
+        ("pear".into(), 3),
+    ]);
+    assert_eq!(m.keys().cloned().collect::<Vec<_>>(), vec!["apple", "pear"]);
+    assert_eq!(m["pear"], 5);
+
+    ledger::add(&mut m, "banana", 4);
+    assert_eq!(ledger::keys_of(&m), vec!["apple", "banana", "pear"]);
+
+    let l = ledger::Ledger { totals: m };
+    assert_eq!(ledger::sum_all(&l), 14);
+}
+"#,
+    );
+
+    let (ok, said) = run("cargo", &folder.join("app"), &["test", "--offline", "--quiet"]);
+    assert!(ok, "{said}");
+
+    // Passing a HashMap where a BTreeMap is expected must fail to compile.
+    write(
+        &folder,
+        "app/src/bad.rs",
+        "use std::collections::HashMap;\nfn f() { let m: HashMap<String, u32> = HashMap::new(); let _ = ledger::keys_of(&m); }\n",
+    );
+    write(&folder, "app/src/lib.rs", "mod bad;\n");
+    let (ok, said) = run("cargo", &folder.join("app"), &["check", "--offline"]);
+    assert!(!ok, "HashMap unexpectedly compiled for SortedMap:\n{said}");
+}

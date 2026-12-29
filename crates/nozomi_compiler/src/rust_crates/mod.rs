@@ -35,6 +35,8 @@ pub struct Crates {
     pub derives: HashMap<String, Derives>,
     /// The library Set may be called Nozomi.Set if the program has a Set too.
     pub set: Option<String>,
+    /// The library SortedMap, which Rust gets as a `BTreeMap`.
+    pub sorted_map: Option<String>,
     /// A crate for Rust has a type for `Error`.
     pub shows_error: bool,
     pub libraries: Libraries,
@@ -121,6 +123,9 @@ impl Crates {
             Ty::Map(a, b) => RustTy::Map(one(a), one(b)),
             Ty::Named(n, args) if self.set.as_ref() == Some(n) && args.len() == 1 => {
                 RustTy::Set(n.clone(), one(&args[0]))
+            }
+            Ty::Named(n, args) if self.sorted_map.as_ref() == Some(n) && args.len() == 2 => {
+                RustTy::SortedMap(n.clone(), one(&args[0]), one(&args[1]))
             }
             Ty::Tuple(ts) => RustTy::Tuple(ts.iter().map(|t| self.inside(t)).collect()),
             // Rust has its own words for these two.
@@ -261,6 +266,7 @@ pub enum RustTy {
     /// `HashMap`, which is a `Map` in Nozomi.
     Map(Box<RustTy>, Box<RustTy>),
     Set(String, Box<RustTy>),
+    SortedMap(String, Box<RustTy>, Box<RustTy>),
     /// `impl IntoIterator<Item = T>` and `impl Iterator<Item = T>`
     Iter(Box<RustTy>),
     Option(Box<RustTy>),
@@ -554,6 +560,7 @@ impl RustTy {
             RustTy::Result(a, b) => Ty::Result(one(a), one(b)),
             RustTy::Map(a, b) => Ty::Map(one(a), one(b)),
             RustTy::Set(n, t) => Ty::Named(n.clone(), vec![t.exactly()]),
+            RustTy::SortedMap(n, k, v) => Ty::Named(n.clone(), vec![k.exactly(), v.exactly()]),
             RustTy::Tuple(ts) => Ty::Tuple(ts.iter().map(RustTy::exactly).collect()),
             RustTy::Number(n) => Ty::Named(n.clone(), vec![]),
             RustTy::Named(n, args) => Ty::Named(n.clone(), args.iter().map(RustTy::exactly).collect()),
@@ -577,6 +584,7 @@ impl RustTy {
         match self {
             Unit | Prim(_) | Text(_) | Error | Param(_) | Core(_) | Twin(_) | Number(_) => self.clone(),
             Set(n, t) => Set(n.clone(), one(t)),
+            SortedMap(n, k, v) => SortedMap(n.clone(), one(k), one(v)),
             Vec(t) => Vec(one(t)),
             Slice(t) => Slice(one(t)),
             Array(t, n) => Array(one(t), n.clone()),
@@ -617,7 +625,7 @@ impl RustTy {
             | Ref(_, t) => {
                 vec![t]
             }
-            Result(a, b) | Map(a, b) => vec![a, b],
+            Result(a, b) | Map(a, b) | SortedMap(_, a, b) => vec![a, b],
             Tuple(ts) | Named(_, ts) | Assoc(_, ts) => ts.iter().collect(),
             Fn(ps, r, _) => ps.iter().chain([&**r]).collect(),
         }

@@ -365,6 +365,7 @@ fn emit_deps(deps: &str) {
 | Numbers, `bool`, `char`, `()`, tuples | The same |
 | `String`, `Vector<T>`, `T?`, `Result<T, E>` | `String`, `Vec<T>`, `Option<T>`, `Result<T, E>` |
 | `Map<K, V>`, `Set<T>` | `HashMap<K, V>`, `HashSet<T>` of `std::collections` |
+| `SortedMap<K, V>` | `BTreeMap<K, V>` of `std::collections`, keeping its key order |
 | `Error` | A type `Error` of the crate, for `?` and `Box<dyn Error>`. `Error::new("no tea")` makes one |
 | `&String`, `&Vector<T>`, `&Item` | `&str`, `&[T]`, `&Item`. A small type with `deriving Copy` is given by value |
 | `&mut Vector<T>`, `&mut Item` | `&mut Vec<T>`, `&mut Item` |

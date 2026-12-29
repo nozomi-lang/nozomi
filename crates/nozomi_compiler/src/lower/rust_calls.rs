@@ -181,6 +181,10 @@ impl<'a> Lowerer<'a> {
                 self.filled_map(item.clone(), Ty::Unit);
                 self.named(n, vec![item])
             }
+            RustTy::SortedMap(n, k, v) => {
+                let (k, v) = (self.plain(k, span), self.plain(v, span));
+                self.filled_sorted_map(n, k, v)
+            }
             RustTy::Core(t) => t.clone(),
             RustTy::Twin(t) => {
                 self.need_twin(t);
@@ -254,6 +258,21 @@ impl<'a> Lowerer<'a> {
         }
 
         ty
+    }
+
+    fn filled_sorted_map(&mut self, name: &str, k: Ty, v: Ty) -> Ty {
+        let of = self.named(name, vec![k.clone(), v.clone()]);
+
+        if !self.filled.contains_key(&of) {
+            let new_def = self.t.methods[name].iter().find(|(d, _)| d.name == "new").expect("a method of SortedMap").0;
+            let (new, ..) = self.instance(new_def, Some(name.into()), None, vec![], Some(&of));
+            let insert_def =
+                self.t.methods[name].iter().find(|(d, _)| d.name == "insert").expect("a method of SortedMap").0;
+            let (insert, ..) = self.instance(insert_def, Some(name.into()), None, vec![of.clone(), k, v], None);
+            self.filled.insert(of.clone(), format!("{new} {insert}"));
+        }
+
+        of
     }
 
     /// The type of a value that comes from Rust. Text and lists are copied out

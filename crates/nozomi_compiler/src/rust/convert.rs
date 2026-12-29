@@ -27,6 +27,7 @@ fn owned(t: &RustTy) -> Ty {
         RustTy::Option(t) => Ty::Option(one(t)),
         RustTy::Result(a, b) => Ty::Result(one(a), one(b)),
         RustTy::Set(n, t) => Ty::Named(n.clone(), vec![owned(t)]),
+        RustTy::SortedMap(n, k, v) => Ty::Named(n.clone(), vec![owned(k), owned(v)]),
         RustTy::Map(a, b) => Ty::Map(one(a), one(b)),
         RustTy::Tuple(ts) => Ty::Tuple(ts.iter().map(owned).collect()),
         RustTy::Box(t) | RustTy::Impl(t) | RustTy::Ref(_, t) => owned(t),
@@ -119,6 +120,7 @@ impl Printer<'_> {
             RustTy::Option(t) => format!("Option<{}>", one(t)),
             RustTy::Result(a, b) => format!("Result<{}, {}>", one(a), one(b)),
             RustTy::Set(_, t) => format!("::std::collections::HashSet<{}>", one(t)),
+            RustTy::SortedMap(_, k, v) => format!("::std::collections::BTreeMap<{}, {}>", one(k), one(v)),
             RustTy::Map(k, v) => format!("::std::collections::HashMap<{}, {}>", one(k), one(v)),
             RustTy::Tuple(ts) => format!("({},)", all(ts).join(", ")),
             RustTy::Box(t) => format!("Box<{}>", one(t)),
@@ -471,6 +473,14 @@ impl Printer<'_> {
                 "{x}.f_items.into_iter().map(|(x, ())| {}).collect::<::std::collections::HashSet<_>>()",
                 each(t)
             ),
+            RustTy::SortedMap(_, k, v) => format!(
+                "{{ let mut out = ::std::collections::BTreeMap::new(); let mut stack = ::std::vec![{x}.f_root]; \
+                 while let Some(node) = stack.pop() {{ \
+                 for (k, v) in node.f_keys.into_iter().zip(node.f_values.into_iter()) {{ out.insert({}, {}); }} \
+                 for child in node.f_nodes.into_iter() {{ stack.push(child); }} }} out }}",
+                self.give("k", k),
+                self.give("v", v)
+            ),
             RustTy::Map(k, v) => format!(
                 "{x}.into_iter().map(|{}| ({}, {})).collect::<::std::collections::HashMap<_, _>>()",
                 self.tuple(&[owned(k), owned(v)], &["k".into(), "v".into()]),
@@ -504,6 +514,7 @@ impl Printer<'_> {
             Ty::Vector(of) | Ty::Option(of) if i == 0 => self.lend(x, t, of),
             Ty::Result(a, b) | Ty::Map(a, b) => self.lend(x, t, if i == 0 { a } else { b }),
             Ty::Named(n, of) if i == 0 && self.crates.set.as_ref() == Some(n) => self.lend(x, t, &of[0]),
+            Ty::Named(n, of) if self.crates.sorted_map.as_ref() == Some(n) => self.lend(x, t, &of[i]),
             Ty::Tuple(of) if i < of.len() => self.lend(x, t, &of[i]),
             _ => self.lend(x, t, &owned(t)),
         };
@@ -531,6 +542,14 @@ impl Printer<'_> {
             RustTy::Set(_, t) => {
                 format!("{x}.f_items.iter().map(|(x, _)| {}).collect::<::std::collections::HashSet<_>>()", each(t))
             }
+            RustTy::SortedMap(_, k, v) => format!(
+                "{{ let mut out = ::std::collections::BTreeMap::new(); let mut stack = ::std::vec![&{x}.f_root]; \
+                 while let Some(node) = stack.pop() {{ \
+                 for (k, v) in node.f_keys.0.iter().zip(node.f_values.0.iter()) {{ out.insert({}, {}); }} \
+                 for child in node.f_nodes.0.iter() {{ stack.push(child); }} }} out }}",
+                part("k", 0, k),
+                part("v", 1, v)
+            ),
             RustTy::Map(k, v) => format!(
                 "{x}.iter().map(|(k, v)| ({}, {})).collect::<::std::collections::HashMap<_, _>>()",
                 part("k", 0, k),
@@ -663,6 +682,15 @@ impl Printer<'_> {
             RustTy::Set(_, item) => {
                 let set = self.ty(&owned(t));
                 format!("{set} {{ f_items: {x}.into_iter().map(|x| ({}, ())).collect() }}", each(item))
+            }
+            RustTy::SortedMap(_, k, v) => {
+                let of = owned(t);
+                let (new, insert) = self.filled_maps[&of].split_once(' ').expect("new and insert for SortedMap");
+                format!(
+                    "{{ let mut map = {new}(); for (k, v) in {x} {{ {insert}(&mut map, {}, {}); }} map }}",
+                    self.take("k", k),
+                    self.take("v", v)
+                )
             }
             RustTy::Map(k, v) => {
                 let map = self.map_name(k, v);
