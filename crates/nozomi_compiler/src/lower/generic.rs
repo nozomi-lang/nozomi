@@ -125,7 +125,8 @@ impl<'a> Lowerer<'a> {
     /// Those that Rust and Nozomi can each have a copy of.
     fn types_for_rust(&mut self, listed: &Listed) -> Vec<Ty> {
         let numbers = INTS.iter().map(|n| Ty::Int(n)).chain(FLOATS.iter().map(|n| Ty::Float(n)));
-        let own = listed.types.iter().map(|(name, _)| Ty::Named(name.clone(), vec![]));
+        let own =
+            listed.types.iter().filter(|(_, gs, _)| gs.is_empty()).map(|(name, _, _)| Ty::Named(name.clone(), vec![]));
         let mut all: Vec<Ty> = numbers.chain([Ty::Bool, Ty::Char, Ty::Str]).chain(own).collect();
         all.retain(|t| self.not_copied(t).is_none());
         all

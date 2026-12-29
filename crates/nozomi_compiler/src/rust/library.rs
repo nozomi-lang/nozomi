@@ -9,9 +9,9 @@ use crate::rust_crates::Derives;
 
 /// What the `.nzi` lists, in its order. `docs` are whole lines: `/// Adds tax.`
 pub enum Export {
-    /// Its name in the program, and whether it was a `distinct`: then it is a tuple
-    /// struct in Rust.
-    Type { name: String, is_distinct: bool },
+    /// Its name in the program, its generic type parameters, and whether it was a `distinct`:
+    /// then it is a tuple struct in Rust.
+    Type { name: String, generics: Vec<String>, is_distinct: bool },
     /// The number of the function in `Program::listed`.
     Fn { name: String, docs: Vec<String>, number: usize },
     /// A `pub const`, or a function if the value can't be one.
@@ -111,7 +111,7 @@ pub fn print_crate<'a>(
     exports: &[Export],
 ) -> Output {
     let types = exports.iter().filter_map(|e| match e {
-        Export::Type { name, is_distinct } => Some((name.clone(), *is_distinct)),
+        Export::Type { name, is_distinct, .. } => Some((name.clone(), *is_distinct)),
         _ => None,
     });
     let types: Vec<_> = types.collect();
@@ -134,7 +134,10 @@ pub fn print_crate<'a>(
         w.out.push('\n');
 
         match e {
-            Export::Type { name, .. } => w.shown_type(w.types[&Ty::Named(name.clone(), vec![])]),
+            Export::Type { name, generics, .. } => {
+                let args = generics.iter().map(|g| Ty::Param(g.clone())).collect();
+                w.shown_type(w.types[&Ty::Named(name.clone(), args)]);
+            }
             Export::Fn { name, docs, number } if p.listed[*number].instances.is_empty() => {
                 w.shown_fn(name, docs, &p.listed[*number]);
             }
@@ -250,6 +253,15 @@ impl Printer<'_> {
         // They belong to a derive, which has to come first.
         self.attributes_of(derives, "", "", |text| !is_doc(text));
         let name = rust_word(crate::link::short_name(n));
+        let Ty::Named(_, type_args) = &t.ty else { return };
+        let generic_params: Vec<String> = type_args
+            .iter()
+            .filter_map(|a| match a {
+                Ty::Param(p) => Some(p.clone()),
+                _ => None,
+            })
+            .collect();
+        let params_angled = angled(&generic_params);
 
         if derives.is_hidden {
             let text = HIDDEN.replace("{name}", &name).replace("{inside}", &self.ty_for_rust(&t.ty));
@@ -263,7 +275,7 @@ impl Printer<'_> {
                 put!(self, "pub struct {name}(pub {});\n", self.shown_field(&fields[0]));
             }
             TypeKind::Struct(fields) => {
-                put!(self, "pub struct {name} {{\n");
+                put!(self, "pub struct {name}{params_angled} {{\n");
 
                 for f in fields {
                     self.attributes_of(derives, &f.name, "    ", |_| true);
@@ -273,7 +285,7 @@ impl Printer<'_> {
                 put!(self, "}}\n");
             }
             TypeKind::Enum(variants) => {
-                put!(self, "pub enum {name} {{\n");
+                put!(self, "pub enum {name}{params_angled} {{\n");
 
                 for v in variants {
                     self.attributes_of(derives, &v.name, "    ", |_| true);
@@ -307,7 +319,10 @@ impl Printer<'_> {
         let has_one = |t: &Ty| self.crates.inside(t).any(&|t| *t == RustTy::Twin(Ty::Error));
 
         exports.iter().any(|e| match e {
-            Export::Type { name, .. } => fields(self.types[&Ty::Named(name.clone(), vec![])]).any(|f| has_one(&f.ty)),
+            Export::Type { name, generics, .. } => {
+                let args = generics.iter().map(|g| Ty::Param(g.clone())).collect();
+                fields(self.types[&Ty::Named(name.clone(), args)]).any(|f| has_one(&f.ty))
+            }
             Export::Fn { number, .. }
             | Export::Const { number, .. }
             | Export::Impl { number, .. }
@@ -382,7 +397,15 @@ impl Printer<'_> {
             RustTy::Ref(false, t) => format!("&{}", one(t)),
             RustTy::Param(name) | RustTy::Core(Ty::Param(name)) => name.clone(),
             RustTy::Twin(Ty::Error) => "Error".into(),
-            RustTy::Twin(Ty::Named(n, _)) => rust_word(crate::link::short_name(n)),
+            RustTy::Twin(Ty::Named(n, args)) => {
+                let name = rust_word(crate::link::short_name(n));
+                if args.is_empty() {
+                    name
+                } else {
+                    let args: Vec<String> = args.iter().map(|a| one(&self.crates.inside(a))).collect();
+                    format!("{name}{}", angled(&args))
+                }
+            }
             RustTy::Named(n, args) if !args.is_empty() => {
                 let path = self.crates.types[n].path.trim_start_matches("::");
                 format!("{path}{}", angled(&args.iter().map(one).collect::<Vec<_>>()))
@@ -803,7 +826,25 @@ fn with_params(t: &RustTy, first: &str, rest: &[(&str, RustTy)]) -> RustTy {
         RustTy::Core(Ty::Param(name)) | RustTy::Param(name) => {
             rest.iter().find(|(p, _)| *p == name).map_or_else(|| t.clone(), |(_, r)| r.clone())
         }
+        RustTy::Twin(ty) => RustTy::Twin(ty_with_params(ty, first, rest)),
         t => t.map(&mut |child| with_params(child, first, rest)),
+    }
+}
+
+fn ty_with_params(t: &Ty, first: &str, rest: &[(&str, RustTy)]) -> Ty {
+    let one = |t: &Ty| Box::new(ty_with_params(t, first, rest));
+    match t {
+        Ty::Param(name) if name == first => Ty::Param("Self".into()),
+        Ty::Param(name) => rest.iter().find(|(p, _)| *p == name).map_or_else(|| t.clone(), |(_, r)| r.exactly()),
+        Ty::Named(n, args) => Ty::Named(n.clone(), args.iter().map(|a| ty_with_params(a, first, rest)).collect()),
+        Ty::Vector(a) => Ty::Vector(one(a)),
+        Ty::Option(a) => Ty::Option(one(a)),
+        Ty::Result(a, b) => Ty::Result(one(a), one(b)),
+        Ty::Map(a, b) => Ty::Map(one(a), one(b)),
+        Ty::Tuple(ts) => Ty::Tuple(ts.iter().map(|a| ty_with_params(a, first, rest)).collect()),
+        Ty::Ref(a) => Ty::Ref(one(a)),
+        Ty::RefMut(a) => Ty::RefMut(one(a)),
+        t => t.clone(),
     }
 }
 

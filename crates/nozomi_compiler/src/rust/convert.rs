@@ -727,7 +727,13 @@ impl Printer<'_> {
         let short = crate::link::short_name(n);
 
         if self.is_shown(t) {
-            return format!("crate::{}", rust_word(short));
+            let Ty::Named(n, args) = t else { unreachable!() };
+            let base = format!("crate::{}", rust_word(crate::link::short_name(n)));
+            if args.is_empty() {
+                return base;
+            }
+            let args: Vec<String> = args.iter().map(|a| self.rust_ty(&self.crates.inside(a))).collect();
+            return format!("{base}{}", angled(&args));
         }
 
         format!("{}::rust_{}::{short}", self.root, self.names[t])
@@ -743,6 +749,7 @@ impl Printer<'_> {
         let Some(derives) = self.crates.derives.get(n).filter(|_| self.program.twins.contains(&t.ty)) else { return };
         let (start, parts, found) = (self.out.len(), self.map.len(), self.attributes.len());
         let (name, twin, short) = (self.names[&t.ty].clone(), self.twin_path(&t.ty), crate::link::short_name(n));
+        let twin_expr = twin.replacen('<', "::<", 1);
         let own = self.ty_for_rust(&t.ty);
 
         if derives.is_hidden {
@@ -805,7 +812,7 @@ impl Printer<'_> {
                     back += &format!("f_{own}: {}, ", taken(self, f, &format!("x.{rust}")));
                 }
 
-                there = format!("{twin} {{ {there}}}");
+                there = format!("{twin_expr} {{ {there}}}");
                 back = match is_boxed(fields) {
                     true => format!("{name} {{ parts: Box::new({name}_parts {{ {back}}}) }}"),
                     false => format!("{name} {{ {back}}}"),
@@ -840,7 +847,7 @@ impl Printer<'_> {
                     let own = |values: &[String]| {
                         format!("{name}::V_{}{}", v.name, payload(if boxed { "" } else { &v.name }, values))
                     };
-                    let of = format!("{twin}::");
+                    let of = format!("{twin_expr}::");
 
                     let (from, to) = match boxed {
                         true => {

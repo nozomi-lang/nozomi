@@ -9,7 +9,7 @@ use crate::rust_crates::near;
 #[derive(Default)]
 pub struct Listed {
     pub file: String,
-    pub types: Vec<(String, Span)>,
+    pub types: Vec<(String, Vec<String>, Span)>,
     pub parts: Vec<(String, ListedAs, Span)>,
     /// The parameters that are a `&mut (u32 -> ())`: the part number, and the parameter index.
     pub changing: Vec<(usize, usize)>,
@@ -51,22 +51,34 @@ pub(super) fn named(def: &FnDef, types: Vec<Ty>, listed: &Listed, number: usize)
 impl<'a> Lowerer<'a> {
     /// The parts of a crate for Rust, and the functions for constants that aren't one there.
     pub(super) fn listed(&mut self, listed: &Listed) -> (Vec<ListedFn>, Vec<Function>) {
-        for (name, span) in &listed.types {
-            let ty = self.named(name, vec![]);
+        for (name, generics, span) in &listed.types {
+            let param_tys: Vec<Ty> = generics.iter().map(|g| Ty::Param(g.clone())).collect();
+            let ty = self.named(name, param_tys);
 
-            if self.crates.is_hidden(&ty) {
+            if generics.is_empty() && self.crates.is_hidden(&ty) {
                 self.need_twin(&ty);
                 continue;
             }
 
             let fields: Vec<Field> = self.variants(&ty).into_iter().flat_map(|v| v.fields).collect();
+
+            if !generics.is_empty() {
+                let mut used = Vec::new();
+                fields.iter().for_each(|f| f.ty.params(&mut used));
+                if let Some(unused) = generics.iter().find(|g| !used.contains(g)) {
+                    let why = format!("its type parameter `{unused}` isn't used in any field");
+                    self.refuse(name, span, &why, "remove it, or use it in a field");
+                    continue;
+                }
+            }
+
             let wrong = fields.iter().find_map(|f| Some((f, self.not_for_rust(&f.ty, listed)?)));
 
             if let Some((f, (why, help))) = wrong {
                 self.refuse(name, span, &format!("in its field `{}`, {why}", f.name), &help);
             } else if self.trait_fn(&ty, "Drop").is_some() {
                 self.refuse(name, span, "it has an `impl Drop`, and Rust would take it apart", "list another type");
-            } else {
+            } else if generics.is_empty() {
                 self.need_twin(&ty);
             }
         }
@@ -173,12 +185,14 @@ impl<'a> Lowerer<'a> {
 
         self.check_result(f, shown, listed);
     }
-    /// What comes from Rust: a Map there is made with `insert`.
+    /// What comes from Rust or goes to Rust: a Map there is made with `insert`, and generic twins are built.
     pub(super) fn take_from_rust(&mut self, f: &ListedFn) {
         for (_, t) in &f.params {
             let taken = if let Ty::Fn(_, ret) = t.strip() { ret } else { t };
             self.plain(&self.crates.inside(taken), &f.span);
         }
+        let ret = strip_refs(&f.ret);
+        self.plain(&self.crates.inside(&ret), &f.span);
     }
     fn check_result(&mut self, f: &ListedFn, shown: &str, listed: &Listed) {
         if let Some((why, help)) = self.result_not_for_rust(&f.ret, listed) {
@@ -246,7 +260,6 @@ impl<'a> Lowerer<'a> {
     /// helps.
     fn not_for_rust(&mut self, t: &Ty, listed: &Listed) -> Option<(String, String)> {
         let file = &listed.file;
-        let is_known = |n: &String| listed.types.iter().any(|t| t.0 == *n);
 
         let (why, help) = match t {
             Ty::Unit | Ty::Bool | Ty::Char | Ty::Int(_) | Ty::Float(_) | Ty::Str | Ty::Param(_) => return None,
@@ -264,7 +277,9 @@ impl<'a> Lowerer<'a> {
                 }
                 _ => (format!("`{t}` borrows from something"), OWNED.into()),
             },
-            Ty::Named(n, args) if args.is_empty() && is_known(n) => return None,
+            Ty::Named(n, args) if listed.types.iter().any(|(name, gs, _)| name == n && gs.len() == args.len()) => {
+                return args.iter().find_map(|t| self.not_for_rust(t, listed));
+            }
             Ty::Named(_, args) if !args.is_empty() => {
                 (format!("`{t}` is generic"), format!("write a type without type parameters in `{file}`"))
             }
@@ -286,5 +301,19 @@ impl<'a> Lowerer<'a> {
             t => (format!("a `{t}` can't cross yet"), OWNED.into()),
         };
         Some((why, help))
+    }
+}
+
+fn strip_refs(t: &Ty) -> Ty {
+    let one = |t: &Ty| Box::new(strip_refs(t));
+    match t {
+        Ty::Ref(t) | Ty::RefMut(t) => strip_refs(t),
+        Ty::Vector(t) => Ty::Vector(one(t)),
+        Ty::Option(t) => Ty::Option(one(t)),
+        Ty::Result(a, b) => Ty::Result(one(a), one(b)),
+        Ty::Map(a, b) => Ty::Map(one(a), one(b)),
+        Ty::Named(n, args) => Ty::Named(n.clone(), args.iter().map(strip_refs).collect()),
+        Ty::Tuple(ts) => Ty::Tuple(ts.iter().map(strip_refs).collect()),
+        t => t.clone(),
     }
 }

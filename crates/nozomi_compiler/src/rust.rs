@@ -308,6 +308,11 @@ impl<'a> Printer<'a> {
         let p = self.program;
 
         for t in p.types.iter() {
+            let mut params = Vec::new();
+            t.ty.params(&mut params);
+            if !params.is_empty() && self.is_shown(&t.ty) {
+                continue;
+            }
             self.type_def(t);
             self.twin(t);
         }

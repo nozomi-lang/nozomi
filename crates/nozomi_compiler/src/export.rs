@@ -228,6 +228,7 @@ const TRAITS: [&str; 6] = ["Display", "Eq", "Ord", "Default", "Clone", "Drop"];
 
 struct Item {
     name: String,
+    generics: Vec<String>,
     what: What,
     span: Span,
     /// Comments and attributes: what they are above, which is empty for the item itself, their
@@ -259,25 +260,21 @@ fn listed_items(file: &str, text: &str) -> Result<(Vec<String>, Vec<Item>), Buil
         let mut refuse = |name: &str, span: &Span, why: &str, help: &str| wrong.push(refused(name, span, why, help));
 
         let changing = if let Stmt::Val(v) = &item { changing(&v.params) } else { vec![] };
-        let (name, what, span, attributes) = match item {
-            Stmt::Struct(s) if !s.generics.is_empty() => {
-                refuse(&s.name, &s.span, "it is generic", one_type);
+        let (name, generics, what, span, attributes) = match item {
+            Stmt::Struct(s) if !s.generics.is_empty() && s.fields.is_empty() => {
+                refuse(&s.name, &s.span, "it is generic and hides its fields", "write its fields in the `.nzi`");
                 continue;
             }
-            Stmt::Enum(e) if !e.generics.is_empty() => {
-                refuse(&e.name, &e.span, "it is generic", one_type);
-                continue;
-            }
-            Stmt::Struct(s) if s.fields.is_empty() => (s.name, What::Hidden, s.span, s.attributes),
-            Stmt::Struct(s) => (s.name, What::Type, s.span, s.attributes),
-            Stmt::Enum(e) => (e.name, What::Type, e.span, e.attributes),
+            Stmt::Struct(s) if s.fields.is_empty() => (s.name, vec![], What::Hidden, s.span, s.attributes),
+            Stmt::Struct(s) => (s.name, s.generics, What::Type, s.span, s.attributes),
+            Stmt::Enum(e) => (e.name, e.generics, What::Type, e.span, e.attributes),
             Stmt::Type(t) if t.is_distinct && !t.generics.is_empty() => {
                 refuse(&t.name, &t.span, "it is generic", one_type);
                 continue;
             }
-            Stmt::Type(t) if t.is_distinct => (t.name, What::Distinct, t.span, vec![]),
+            Stmt::Type(t) if t.is_distinct => (t.name, vec![], What::Distinct, t.span, vec![]),
             Stmt::Val(v) if v.in_package => continue,
-            Stmt::Val(v) => (v.name, What::Part(ListedAs::Fn), v.span, vec![]),
+            Stmt::Val(v) => (v.name, vec![], What::Part(ListedAs::Fn), v.span, vec![]),
             Stmt::Trait(t) => {
                 refuse(&t.name, &t.span, "it is a trait", "list functions for each type that Rust needs");
                 continue;
@@ -287,7 +284,7 @@ fn listed_items(file: &str, text: &str) -> Result<(Vec<String>, Vec<Item>), Buil
 
                 match (known, &ty) {
                     (Some(tr), Type::Path { args, .. }) if args.is_empty() => {
-                        (type_last_name(&ty).unwrap_or_default(), What::Part(ListedAs::Impl(tr)), span, vec![])
+                        (type_last_name(&ty).unwrap_or_default(), vec![], What::Part(ListedAs::Impl(tr)), span, vec![])
                     }
                     _ => {
                         let name = format!("impl {} for {}", crate::print::ty(&tr), crate::print::ty(&ty));
@@ -331,6 +328,7 @@ fn listed_items(file: &str, text: &str) -> Result<(Vec<String>, Vec<Item>), Buil
                         .collect();
                     items.push(Item {
                         name: v.name,
+                        generics: vec![],
                         what: What::Method { of: of.clone(), receiver: v.receiver },
                         span: v.span,
                         attributes,
@@ -356,7 +354,7 @@ fn listed_items(file: &str, text: &str) -> Result<(Vec<String>, Vec<Item>), Buil
             What::Type | What::Hidden => with_text(&attributes, text),
             _ => docs_above(text, span.start).into_iter().map(|line| (String::new(), line, span.clone())).collect(),
         };
-        items.push(Item { name, what, span, attributes, changing });
+        items.push(Item { name, generics, what, span, attributes, changing });
     }
 
     if !wrong.is_empty() {
@@ -507,8 +505,12 @@ fn with_items(
         }
 
         crates.derives.insert(name.clone(), Derives { paths, attributes, span: span.clone(), is_hidden });
-        exports.push(Export::Type { name: name.clone(), is_distinct: item.what == What::Distinct });
-        listed.types.push((name.clone(), span.clone()));
+        exports.push(Export::Type {
+            name: name.clone(),
+            generics: item.generics.clone(),
+            is_distinct: item.what == What::Distinct,
+        });
+        listed.types.push((name.clone(), item.generics.clone(), span.clone()));
 
         // What Nozomi has without an `impl` in the `.nzi`, and Rust can't derive.
         let is_listed = |tr| items.iter().any(|i| i.name == item.name && i.what == What::Part(ListedAs::Impl(tr)));

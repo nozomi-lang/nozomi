@@ -296,7 +296,18 @@ const REFUSED: &[(&str, &str, &str, &str)] = &[
         "a.nzi:1:1",
         "`total` can't be in a crate for Rust: no type here has Area",
     ),
-    ("struct Pair<T>\n  a: T", "", "a.nzi:1:1", "`Pair` can't be in a crate for Rust: it is generic"),
+    (
+        "struct Pair<T>",
+        "struct Pair<T>\n  a: T",
+        "a.nzi:1:1",
+        "`Pair` can't be in a crate for Rust: it is generic and hides its fields",
+    ),
+    (
+        "struct Phantom<T>\n  x: u32",
+        "",
+        "a.nzi:1:1",
+        "`Phantom` can't be in a crate for Rust: its type parameter `T` isn't used in any field",
+    ),
     ("trait Shape\n  val area : &self -> f64", "", "a.nzi:1:1", "`Shape` can't be in a crate for Rust: it is a trait"),
     (
         "impl P\n  val twice : &self -> u32",
@@ -907,4 +918,82 @@ fn calls_multi_param_generics() {
     write(&folder, "app/src/lib.rs", "mod bad;\n");
     let (ok, said) = run("cargo", &folder.join("app"), &["check", "--offline"]);
     assert!(!ok, "borrowed arg unexpectedly compiled:\n{said}");
+}
+
+#[test]
+fn generic_types_work_and_misuse_fails_to_compile() {
+    let folder = for_test("crate-generic-types");
+    write(
+        &folder,
+        "grids.nzi",
+        "\
+struct Grid<T> deriving Clone, Eq
+  width: usize
+  cells: Vector<T>
+
+enum Boxed<T> deriving Clone, Eq
+  | One T
+  | Empty
+
+val make_grid : usize -> Vector<u32> -> Grid<u32>
+val grid_len : &Grid<u32> -> usize
+val first_cell<T> : &Grid<T> -> T?
+val wrap : String -> Boxed<String>
+val unwrap_or : &Boxed<String> -> &String -> String
+",
+    );
+    write(
+        &folder,
+        "grids.nz",
+        "\
+let make_grid (width: usize) (cells: Vector<u32>) = Grid { width, cells }
+let grid_len (g: &Grid<u32>) = g.cells.len
+let first_cell g = g.cells.first.map .clone
+let wrap (s: String) = Boxed.One s
+let unwrap_or (b: &Boxed<String>) (fallback: &String) =
+  match b with
+    | .One s -> s.clone
+    | .Empty -> fallback.clone
+",
+    );
+    make(&folder, "grids");
+
+    write(
+        &folder,
+        "app/Cargo.toml",
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\ngrids = { path = \"../grids\" }\n",
+    );
+    write(
+        &folder,
+        "app/src/lib.rs",
+        r#"#[test]
+fn constructs_and_passes_generic_types() {
+    let g = grids::make_grid(2, vec![10, 20, 30, 40]);
+    assert_eq!(g.width, 2);
+    assert_eq!(grids::grid_len(&g), 4);
+    assert_eq!(grids::first_cell(&g), Some(10u32));
+
+    let gs = grids::Grid { width: 1, cells: vec!["a".to_string(), "b".to_string()] };
+    assert_eq!(grids::first_cell(&gs), Some("a".to_string()));
+
+    let b = grids::wrap("hi".into());
+    assert_eq!(b, grids::Boxed::One("hi".into()));
+    assert_eq!(grids::unwrap_or(&b, "none"), "hi");
+    assert_eq!(grids::unwrap_or(&grids::Boxed::Empty, "none"), "none");
+}
+"#,
+    );
+
+    let (ok, said) = run("cargo", &folder.join("app"), &["test", "--offline", "--quiet"]);
+    assert!(ok, "{said}");
+
+    // Wrong type argument must not compile.
+    write(
+        &folder,
+        "app/src/bad.rs",
+        "fn f() { let g = grids::Grid { width: 1, cells: vec![\"a\".to_string()] }; let _ = grids::grid_len(&g); }\n",
+    );
+    write(&folder, "app/src/lib.rs", "mod bad;\n");
+    let (ok, said) = run("cargo", &folder.join("app"), &["check", "--offline"]);
+    assert!(!ok, "wrong type arg unexpectedly compiled:\n{said}");
 }

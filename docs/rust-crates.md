@@ -340,11 +340,12 @@ fn emit_deps(deps: &str) {
 | `&mut Vector<T>`, `&mut Item` | `&mut Vec<T>`, `&mut Item` |
 | `(&Item -> bool)`, a function as an argument | `impl Fn(&Item) -> bool + Sync` |
 | `&mut (&Item -> ())`, one that may change things | `impl FnMut(&Item)`. A `par for` can't call it |
-| A struct or an enum that the `.nzi` shows | The same, with public fields. `deriving Eq` is `PartialEq` and `Eq`, and so on. All have `Debug` |
+| A struct or an enum that the `.nzi` shows, also generic (`struct Grid<T>`) | The same, with public fields. `deriving Eq` is `PartialEq` and `Eq`, and so on. All have `Debug` |
 | `struct Counter`, without its fields | A struct with private fields. Rust has the value that Nozomi works with, so `&Counter` and `&mut Counter` copy nothing. It can hold what Rust can't have, such as functions |
+| `impl Order` with `val` methods (`&self`, `&mut self`, `self`, or associated) | `impl Order { pub fn … }` |
 | `impl Display for Problem` | `Display`, with the same text. If a function can fail with it, `std::error::Error` too |
 | `impl Eq for Word`, and `Ord` or `Default` | `PartialEq` and `Eq`, `PartialOrd` and `Ord`, or `Default`, which call yours. A struct that shows its fields is copied for each `==`, and one that hides them isn't |
-| `val largest<T: Ord> : &Vector<T> -> &T?` | `pub fn largest<T: Largest>(xs: &[T]) -> Option<T>`. `Largest` is a trait that comes with it, and the numbers, `bool`, `char`, `String` and the types of the `.nzi` have it if they have an order. The crate has code for each of them |
+| `val largest<T: Ord> : &Vector<T> -> &T?`, or `val pair<A, B> : A -> B -> (A, B)` | `pub fn largest<T: Largest>(xs: &[T]) -> Option<T>`, or `pub fn pair<A: Pair<B>, B>(a: A, b: B) -> (A, B)`. The trait comes with it, and has code for each matching type combination |
 | `val LIMIT : u32`, a constant | `pub const LIMIT: u32`, with text as a `&str` and a Vector as a `&[T]`. One that Rust can't have as a constant, such as a Map, is a function: `ages()` for `AGES` |
 | `type Id = distinct u32` | `pub struct Id(pub u32)` |
 | A type from a Rust crate, such as `Rust.orders.Order` | That type, `orders::Order` |
@@ -372,10 +373,10 @@ the message and the line in the `.nz`, and `catch_unwind` can catch it.
 
 ### What a Crate Can't Have
 
-Not yet: generic types, functions with more than one type parameter, your own traits, methods,
-`async` functions, and functions that are kept or given back. Nor SIMD types, which Rust has
-only in its nightly version. `nozomi build` says where one is, and what to do instead. A
-function can use all of them inside.
+Not yet: hidden generic types, generic methods, your own traits, `async` functions, and
+functions that are kept or given back. Nor SIMD types, which Rust has only in its nightly
+version. `nozomi build` says where one is, and what to do instead. A function can use all of
+them inside.
 
 The crate works on computers with 64 bits. With 32 it doesn't build, and the error says why: in
 Nozomi a `usize` has 64 bits everywhere, and a program may count on that.
