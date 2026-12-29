@@ -1010,7 +1010,7 @@ pub(super) fn as_in_rust([rust, here]: &[String; 2]) -> String {
 }
 
 /// Is this a trait of Rust's own library that a function asks for?
-fn is_of_std(asked: &str) -> bool {
+pub(super) fn is_of_std(asked: &str) -> bool {
     asked.strip_prefix(ASKED).is_some_and(|tr| tr.starts_with("Rust.std."))
 }
 

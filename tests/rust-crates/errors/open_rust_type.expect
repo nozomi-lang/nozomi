@@ -1,2 +1,1 @@
-6: error[annotation-needed]: the type of this isn't known, and this Rust call needs `Write`
-9: error[annotation-needed]: the type of this isn't known, and this Rust call needs `Display`
+6: error[annotation-needed]: the type of this isn't known, and this Rust call needs `Display`

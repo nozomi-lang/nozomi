@@ -1,0 +1,17 @@
+/// Rust writes only to a list of bytes, so nothing else has to say what is in this one.
+use Rust.shapes.ByteWriter
+
+let written (text: &String) =
+  let mut w = ByteWriter.new Vector.new
+  try w.write_text text
+  Ok w.finish
+
+let main () =
+  let mut w = ByteWriter.new Vector.new
+  try w.write_text "tea"
+  let bytes = w.finish
+  print "#{bytes:?} #{bytes[0] + 1}"
+  print (try written "milk").len
+  let mut empty = ByteWriter.new []
+  try empty.write_text "a"
+  print "#{empty.finish:?}"

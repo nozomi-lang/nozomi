@@ -1,5 +1,6 @@
 //! Questions that wait until more types are known.
 
+use super::rust_types::is_of_std;
 use super::*;
 
 impl<'a> Checker<'a> {
@@ -65,6 +66,7 @@ impl<'a> Checker<'a> {
             }
         }
 
+        self.settle_bytes();
         self.settle_units();
 
         self.solve(false);
@@ -253,6 +255,26 @@ impl<'a> Checker<'a> {
         }
 
         is_new
+    }
+
+    /// Of all lists, Rust writes only to one of bytes: the `Vector.new` in
+    /// `ZlibEncoder.new Vector.new …` is a `Vector<u8>`.
+    fn settle_bytes(&mut self) {
+        let lists = self.deferred.iter().filter_map(|d| match d {
+            Deferred::Impl { ty, tr, span, .. } => {
+                let is_for_bytes = is_of_std(tr) && matches!(crate::link::short_name(tr), "Read" | "Write");
+                is_for_bytes.then(|| (ty.clone(), span.clone()))
+            }
+            _ => None,
+        });
+
+        for (list, span) in lists.collect::<Vec<_>>() {
+            let Ty::Con(name, items) = self.resolve(&list) else { continue };
+
+            if name == "Vector" && self.has_open(&items[0]) {
+                self.expect(&con("u8"), &items[0], &span);
+            }
+        }
     }
 
     /// Nothing says whether these are of a `&T` or of a `&mut T`.

@@ -1,10 +1,7 @@
 /// Open type variables passed into Rust functions with trait bounds must fail in `check`
 /// with `annotation-needed` instead of silently becoming `()`.
-use Rust.shapes.{ByteWriter, empty_display}
+use Rust.shapes.empty_display
 
 let main () =
-  let mut w = ByteWriter.new Vector.new
-  try w.write_text "tea"
-  print w.finish.len
   let items = empty_display "a"
   print items.len
