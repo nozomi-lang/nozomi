@@ -567,6 +567,14 @@ impl<'a> Checker<'a> {
             }
 
             let is = self.subst_params(is, &known);
+
+            // `impl<P: Places> Places for &P` only says that a borrow has what its value has.
+            let same = |of: &[Ty]| of.iter().zip(args).all(|(a, b)| self.resolve(a) == self.resolve(b));
+
+            if matches!(&is, Ty::Con(n, of) if n == name && same(of)) {
+                continue;
+            }
+
             return Some(self.with_families(is, span));
         }
 

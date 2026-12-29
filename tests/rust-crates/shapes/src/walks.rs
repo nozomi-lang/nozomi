@@ -1,0 +1,51 @@
+//! What a trait says about a type, and the same about a borrow of it, as in `petgraph`.
+
+pub trait Places {
+    type Place;
+    fn start(&self) -> Self::Place;
+    fn after(&self, place: &Self::Place) -> Option<Self::Place>;
+}
+impl<P: Places> Places for &P {
+    type Place = P::Place;
+    fn start(&self) -> P::Place {
+        P::start(self)
+    }
+    fn after(&self, place: &P::Place) -> Option<P::Place> {
+        P::after(self, place)
+    }
+}
+
+pub struct Path {
+    names: Vec<String>,
+}
+impl Path {
+    pub fn new(names: Vec<String>) -> Path {
+        Path { names }
+    }
+}
+impl Places for Path {
+    type Place = (usize, String);
+    fn start(&self) -> (usize, String) {
+        (0, self.names[0].clone())
+    }
+    fn after(&self, place: &(usize, String)) -> Option<(usize, String)> {
+        let next = place.0 + 1;
+        self.names.get(next).map(|name| (next, name.clone()))
+    }
+}
+
+pub struct Walk<P: Places> {
+    places: P,
+    next: Option<P::Place>,
+}
+pub fn walk<P: Places>(places: P) -> Walk<P> {
+    Walk { next: Some(places.start()), places }
+}
+impl<P: Places> Iterator for Walk<P> {
+    type Item = P::Place;
+    fn next(&mut self) -> Option<P::Place> {
+        let place = self.next.take()?;
+        self.next = self.places.after(&place);
+        Some(place)
+    }
+}

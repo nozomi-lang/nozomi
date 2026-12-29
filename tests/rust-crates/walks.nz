@@ -1,0 +1,7 @@
+use Rust.shapes.walks.{Path, walk}
+
+/// A borrow has the same associated types as what it borrows.
+let main () =
+  for (n, name) in walk (Path.new ["home", "bridge", "town"])
+    print "#{n} #{name}"
+  print (walk (Path.new ["home", "town"])).count

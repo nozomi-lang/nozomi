@@ -17,6 +17,7 @@ pub use calls::Answer as __Answer;
 pub mod grids;
 pub mod lent;
 mod hidden;
+pub mod walks;
 pub use hidden::{Hidden, twice as double};
 
 pub mod text {
