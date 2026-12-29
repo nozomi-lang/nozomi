@@ -301,7 +301,7 @@ impl Program {
         }
 
         #[cfg(test)]
-        CORE_TYPE_STEPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        CORE_TYPE_STEPS.set(CORE_TYPE_STEPS.get() + 1);
 
         match t {
             Ty::Ref(_) | Ty::RefMut(_) | Ty::Stored(_) | Ty::Future(_) | Ty::Tasks(_) => true,
@@ -397,7 +397,7 @@ fn has_behind_in(p: &Program, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
     }
 
     #[cfg(test)]
-    CORE_TYPE_STEPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    CORE_TYPE_STEPS.set(CORE_TYPE_STEPS.get() + 1);
 
     match t {
         Ty::RefMut(t) => p.holds(t),
@@ -1027,13 +1027,15 @@ pub enum Iter {
     Rust(Expr, RustTy),
 }
 
+// For each thread, because other tests run at the same time.
 #[cfg(test)]
-static CORE_TYPE_STEPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+thread_local! {
+    static CORE_TYPE_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 #[cfg(test)]
 mod tests {
     use super::CORE_TYPE_STEPS;
-    use std::sync::atomic::Ordering;
 
     fn mutual_types_program(n: usize) -> String {
         let mut s = String::new();
@@ -1049,15 +1051,16 @@ mod tests {
 
     fn steps_for(n: usize) -> usize {
         let source = mutual_types_program(n);
-        CORE_TYPE_STEPS.store(0, Ordering::Relaxed);
+        CORE_TYPE_STEPS.set(0);
         crate::build::to_rust("main.nz", &source).unwrap_or_else(|_| panic!("mutual types should build"));
-        CORE_TYPE_STEPS.load(Ordering::Relaxed)
+        CORE_TYPE_STEPS.get()
     }
 
     #[test]
     fn core_type_queries_scale_linearly() {
         let small = steps_for(30);
         let large = steps_for(60);
+        assert!(small > 0, "the work isn't counted on this thread");
         assert!(
             large <= small * 3,
             "core type queries grew faster than linear: N=30 took {small} steps, N=60 took {large} steps"

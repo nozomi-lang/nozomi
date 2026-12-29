@@ -15,7 +15,7 @@ impl<'a> Checker<'a> {
             match &self.vars[*v as usize].link {
                 Some(l) => {
                     #[cfg(test)]
-                    RESOLVE_HOPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    RESOLVE_HOPS.set(RESOLVE_HOPS.get() + 1);
                     cur = l;
                 }
                 None => return cur.clone(),
@@ -699,13 +699,15 @@ fn has_labels(t: &Ty) -> bool {
     matches!(t, Ty::Fn(params, _) if params.iter().any(|p| p.label.is_some()))
 }
 
+// For each thread, because other tests run at the same time.
 #[cfg(test)]
-static RESOLVE_HOPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+thread_local! {
+    static RESOLVE_HOPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 #[cfg(test)]
 mod tests {
     use super::RESOLVE_HOPS;
-    use std::sync::atomic::Ordering;
 
     fn long_list_program(n: usize) -> String {
         let items: Vec<String> = (0..n).map(|i| i.to_string()).collect();
@@ -714,15 +716,16 @@ mod tests {
 
     fn hops_for(n: usize) -> usize {
         let source = long_list_program(n);
-        RESOLVE_HOPS.store(0, Ordering::Relaxed);
+        RESOLVE_HOPS.set(0);
         crate::build::to_rust("main.nz", &source).unwrap_or_else(|_| panic!("long list should check"));
-        RESOLVE_HOPS.load(Ordering::Relaxed)
+        RESOLVE_HOPS.get()
     }
 
     #[test]
     fn unification_chains_stay_shallow() {
         let small = hops_for(200);
         let large = hops_for(400);
+        assert!(small > 0, "the work isn't counted on this thread");
         assert!(
             large <= small * 3,
             "type variable resolution grew faster than linear: N=200 took {small} hops, N=400 took {large} hops"
