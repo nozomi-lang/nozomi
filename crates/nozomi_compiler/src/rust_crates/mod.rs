@@ -490,6 +490,9 @@ pub struct Called {
     pub is_kept: bool,
     /// It is `async`, and Rust awaits what it gives, on any thread.
     pub is_awaited: bool,
+    /// The `I` of an `impl Fn(I)` is a borrow, so it can be called only with that one, and not with
+    /// every borrow as an `impl Fn(&str)`.
+    pub is_for_one: bool,
 }
 
 /// The kinds of text Rust has. Nozomi has one: `String`.
@@ -1074,6 +1077,12 @@ impl RustTy {
             RustTy::Array(t, len) => {
                 let len = if let Some(RustTy::Number(n) | RustTy::Param(n)) = types.get(len) { n } else { len };
                 RustTy::Array(t.with(types).boxed(), len.clone())
+            }
+            RustTy::Fn(ps, r, called) => {
+                let is_lent =
+                    |t: &RustTy| matches!(t, RustTy::Param(p) if types.get(p).is_some_and(|t| t.holds_borrow()));
+                let called = Called { is_for_one: called.is_for_one || ps.iter().any(is_lent), ..*called };
+                RustTy::Fn(ps.iter().map(|t| t.with(types)).collect(), r.with(types).boxed(), called)
             }
             t => t.map(&mut |t| t.with(types)),
         }

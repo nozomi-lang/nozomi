@@ -38,3 +38,12 @@ pub fn digits<I: Input>(input: I) -> Result<(I, I), String> {
 pub fn spaces<I: Input>(input: I) -> I {
     input.cut(|c| c == ' ').1
 }
+
+/// As `take` of `nom`: a function that wants the text.
+pub fn leading<I: Input>(most: u32) -> impl Fn(I) -> (I, I) {
+    move |input| {
+        let left = std::cell::Cell::new(most);
+        let (found, rest) = input.cut(|_| left.replace(left.get().saturating_sub(1)) > 0);
+        (rest, found)
+    }
+}

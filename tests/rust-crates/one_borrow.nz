@@ -1,0 +1,11 @@
+/// Rust makes a function for one kind of text, as `tag` and `take` of `nom` do.
+use Rust.shapes.lent_input.leading
+
+let main () =
+  let text = "12 apples"
+  let other = "tea".repeat 2
+  let cut = leading 2u32
+  let (rest, found) = cut text
+  print "#{found}|#{rest}"
+  print "#{cut &other:?}"
+  print "#{(leading 1u32) &other:?}"

@@ -937,7 +937,7 @@ impl Printer<'_> {
             RustTy::Box(t) | RustTy::Cow(t) if matches!(**t, RustTy::Slice(_)) => {
                 self.take(&format!("::std::vec::Vec::from({x})"), &t.clone().sized())
             }
-            RustTy::Fn(ps, r, _) => {
+            RustTy::Fn(ps, r, called) => {
                 let names: Vec<String> = (0..ps.len()).map(|i| format!("a{i}")).collect();
                 let given = |(x, t): (&String, &RustTy)| {
                     if t.holds_borrow() {
@@ -949,6 +949,7 @@ impl Printer<'_> {
                 let args: Vec<String> = names.iter().zip(ps).map(given).collect();
                 let result = self.take(&format!("f({})", args.join(", ")), r);
                 let mut typed = String::new();
+                let mut inside = String::new();
 
                 for (x, t) in names.iter().zip(ps) {
                     let lent = |of: Ty| match t {
@@ -956,10 +957,18 @@ impl Printer<'_> {
                         _ if t.holds_borrow() => of.by_ref(),
                         _ => of,
                     };
-                    typed += &format!("{x}: {}, ", self.ty(&lent(owned(t))));
+                    let ty = self.ty(&lent(owned(t)));
+
+                    // With its type in the `| |`, Rust would want it to take every borrow.
+                    if called.is_for_one {
+                        typed += &format!("{x}, ");
+                        inside += &format!("let {x} = nz::typed::<{ty}>({x}); ");
+                    } else {
+                        typed += &format!("{x}: {ty}, ");
+                    }
                 }
 
-                format!("{{ let mut f = {x}; move |{typed}| {{ {result} }} }}")
+                format!("{{ let mut f = {x}; move |{typed}| {{ {inside}{result} }} }}")
             }
             RustTy::Box(t) | RustTy::Cow(t) => self.take(&format!("(*{x})"), t),
             RustTy::Impl(t) => format!("(Box::new({x}) as {})", self.rust_ty(t)),

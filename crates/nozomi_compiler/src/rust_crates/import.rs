@@ -2003,6 +2003,7 @@ impl Importer {
                         once: b.trait_ == "FnOnce",
                         is_kept: !scope.is_result && is_static(bounds),
                         is_awaited: false,
+                        is_for_one: false,
                     };
                     return Ok(Some(RustTy::Fn(ps, ret.boxed(), called)));
                 }
