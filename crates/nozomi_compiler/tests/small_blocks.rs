@@ -118,6 +118,35 @@ fn blocks_go_round() {
     assert!(seen < 6000, "{seen} blocks, where 100 were in use at a time");
 }
 
+/// A thread that frees each block before it asks for the next one needs nobody else, so it
+/// never waits for the lock of what all threads share.
+#[test]
+fn a_thread_keeps_a_short_list() {
+    let (ask, asked) = sync_channel::<()>(0);
+    let (give, given) = sync_channel::<Marked>(0);
+    let seen = std::thread::scope(|scope| {
+        // Takes what is shared.
+        scope.spawn(move || asked.iter().for_each(|()| give.send(Marked::new(216, 1)).unwrap()));
+        let keeps = scope.spawn(move || {
+            keep_blocks();
+            let mut taken = Vec::new();
+            let mut seen = std::collections::HashSet::new();
+
+            for i in 0..2000 {
+                let block = Marked::new(216, i as u8);
+                seen.insert(block.start.addr());
+                drop(block);
+                ask.send(()).unwrap();
+                taken.push(given.recv().unwrap());
+            }
+
+            seen.len()
+        });
+        keeps.join().unwrap()
+    });
+    assert_eq!(seen, 1);
+}
+
 /// Now and then it needs a block of a size that nobody freed. That takes new memory, but the
 /// others still have to come from what was freed.
 #[test]

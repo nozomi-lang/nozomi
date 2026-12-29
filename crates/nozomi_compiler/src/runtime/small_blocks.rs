@@ -108,9 +108,30 @@ impl Blocks {
     #[cold]
     #[inline(never)]
     unsafe fn give_list(&mut self, size: usize) {
+        // `room` doesn't know what was taken again. A thread that frees each block before it asks
+        // for the next one has a short list, and keeps it.
+        let few = self.most / 8;
+        let length = unsafe { self.length(size, few + 1) };
+        if length <= few {
+            self.room[size] = self.most - length;
+            return;
+        }
+
         let list = std::mem::replace(&mut self.lists[size], null_mut());
         self.room[size] = self.most;
         SHARED.with(|shared| unsafe { shared.add_list(size, list) });
+    }
+
+    /// How many blocks a list has. It counts up to `most`.
+    unsafe fn length(&self, size: usize, most: usize) -> usize {
+        let (mut block, mut length) = (self.lists[size], 0);
+
+        while !block.is_null() && length < most {
+            block = unsafe { (*block).next };
+            length += 1;
+        }
+
+        length
     }
 
     #[cold]
