@@ -1600,3 +1600,34 @@ impl TimeZone for UtcZone {
         Some(format!("{y:04}-{m:02}-{d:02} {h:02}:{min:02}:{s:02} UTC"))
     }
 }
+/// A generic struct that implements `Display` only for specific type arguments (like `toml::Table`).
+#[derive(Debug)]
+pub struct EntryMap<K, V> {
+    pub items: Vec<(K, V)>,
+}
+
+pub type StrTable = EntryMap<String, i32>;
+
+impl<K, V> EntryMap<K, V> {
+    pub fn from_pair(k: K, v: V) -> Self {
+        Self { items: vec![(k, v)] }
+    }
+}
+
+impl fmt::Display for EntryMap<String, i32> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (k, v) in &self.items {
+            write!(f, "{k} = {v}")?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+pub struct SpecBox<T>(pub T);
+
+impl fmt::Display for SpecBox<String> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "[{}]", self.0)
+    }
+}

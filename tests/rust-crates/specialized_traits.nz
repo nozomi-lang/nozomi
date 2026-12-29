@@ -1,0 +1,9 @@
+/// Specialized trait impls on generic Rust types: `Display` for `EntryMap<String, i32>` (via type alias `StrTable`)
+/// and `SpecBox<String>`.
+use Rust.shapes.{EntryMap, SpecBox, StrTable}
+
+let main () =
+  let t: StrTable = EntryMap.from_pair "a" 1
+  print t
+  let b: SpecBox<String> = SpecBox "hi"
+  print b

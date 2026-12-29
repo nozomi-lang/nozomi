@@ -1,0 +1,2 @@
+6: error[missing-impl]: `Rust.shapes.EntryMap<u32, bool>` has no `Display`, so `#{…}` can't show it
+8: error[missing-impl]: `Rust.shapes.SpecBox<i32>` has no `Display`, so `#{…}` can't show it

@@ -1,0 +1,8 @@
+/// Specialized trait impls on generic Rust types must not apply to other type arguments.
+use Rust.shapes.{EntryMap, SpecBox}
+
+let main () =
+  let m: EntryMap<u32, bool> = EntryMap.from_pair 1 true
+  print m
+  let b: SpecBox<i32> = SpecBox 42
+  print b

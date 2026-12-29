@@ -782,6 +782,26 @@ impl<'a> Checker<'a> {
                     return every(&mut args.iter().zip(bounds).map(fits));
                 }
 
+                if n.starts_with("Rust.") {
+                    if let Some(specs) = self.rust_traits.and_then(|t| t.get(&format!("{n}::{tr}"))) {
+                        let mut any_maybe = false;
+                        for spec in specs {
+                            if let Having::Type(_, needs) = spec {
+                                if needs.len() == args.len() {
+                                    match every(&mut args.iter().zip(needs).map(|(a, h)| self.matches_having(a, h))) {
+                                        Some(true) => return Some(true),
+                                        None => any_maybe = true,
+                                        Some(false) => {}
+                                    }
+                                }
+                            }
+                        }
+                        if any_maybe {
+                            return None;
+                        }
+                    }
+                }
+
                 if self.is_own_trait(tr) {
                     return Some(false);
                 }
@@ -818,6 +838,39 @@ impl<'a> Checker<'a> {
         }
     }
 
+    fn matches_having(&self, ty: &Ty, of: &Having) -> Option<bool> {
+        let all_match = |xs: &[Ty], needs: &[Having]| -> Option<bool> {
+            let mut maybe = false;
+            for (a, h) in xs.iter().zip(needs) {
+                match self.matches_having(a, h) {
+                    Some(false) => return Some(false),
+                    None => maybe = true,
+                    Some(true) => {}
+                }
+            }
+            if maybe { None } else { Some(true) }
+        };
+        let rt = self.resolve(ty);
+        match (&rt, of) {
+            (Ty::Var(_), _) => None,
+            (Ty::Error, _) => Some(true),
+            (_, Having::With(_)) => Some(true),
+            (Ty::Con(n, args), Having::Type(name, needs)) => {
+                if n != name || args.len() != needs.len() {
+                    return Some(false);
+                }
+                all_match(args, needs)
+            }
+            (Ty::Tuple(items), Having::Type(name, needs)) => {
+                if *name != format!("({})", items.len()) || items.len() != needs.len() {
+                    return Some(false);
+                }
+                all_match(items, needs)
+            }
+            _ => Some(false),
+        }
+    }
+
     /// The type argument that keeps `ty` from having `tr`, and what it lacks.
     fn missing_in(&self, ty: &Ty, tr: &str) -> Option<(Ty, String)> {
         let Ty::Con(n, args) = ty else { return None };
@@ -851,8 +904,8 @@ impl<'a> Checker<'a> {
         let rt = self.resolve(ty);
 
         let user = match &rt {
-            Ty::Con(n, _) if self.structs.contains_key(n) => Some(("struct", n.clone())),
-            Ty::Con(n, _) if self.enums.contains_key(n) => Some(("enum", n.clone())),
+            Ty::Con(n, _) if !n.starts_with("Rust.") && self.structs.contains_key(n) => Some(("struct", n.clone())),
+            Ty::Con(n, _) if !n.starts_with("Rust.") && self.enums.contains_key(n) => Some(("enum", n.clone())),
             _ => None,
         };
 
@@ -893,7 +946,9 @@ impl<'a> Checker<'a> {
         }
 
         let (message, help) = match tr {
-            "Eq" if is_float => ("floats have no `==`".to_string(), Some("use `.ieee_eq` or compare with a tolerance".to_string())),
+            "Eq" if is_float => {
+                ("floats have no `==`".to_string(), Some("use `.ieee_eq` or compare with a tolerance".to_string()))
+            }
             "Eq" => (format!("`{t}` has no `==`"), None),
             "Compare" => (format!("`{t}` can't be compared with `<`"), None),
             "Ord" if is_float => (format!("`{t}` has no total order"), Some(FLOAT_ORDER.to_string())),
@@ -901,7 +956,9 @@ impl<'a> Checker<'a> {
             "Display" => (
                 format!("`{t}` has no `Display`, so `#{{…}}` can't show it"),
                 Some(match &user {
-                    Some((_, n)) if n != "Option" && n != "Result" => format!("implement it, `impl Display for {n}` with `let fmt &self = …`, or ask for debug output: `#{{…:?}}`"),
+                    Some((_, n)) if n != "Option" && n != "Result" => format!(
+                        "implement it, `impl Display for {n}` with `let fmt &self = …`, or ask for debug output: `#{{…:?}}`"
+                    ),
                     _ => "ask for debug output: `#{…:?}`".to_string(),
                 }),
             ),

@@ -2728,7 +2728,7 @@ impl Importer {
         for id in ids(data.get("impls")) {
             let Some(imp) = p.docs.item(id).map(|i| inner(i).1) else { continue };
 
-            if imp.has("blanket_impl").is_some() || !is_for_the_type(imp, p.id) {
+            if imp.has("blanket_impl").is_some() {
                 continue;
             }
 
@@ -2744,15 +2744,37 @@ impl Importer {
             }
 
             let Some(tr) = tr.get("path").and_then(Json::str) else { continue };
-            let short = tr.rsplit("::").next().unwrap_or(tr);
+            let short = declared.and_then(|d| d.path.last()).map(String::as_str).unwrap_or_else(|| tr.rsplit("::").next().unwrap_or(tr));
+            let is_known = matches!(
+                short,
+                "Copy" | "Clone" | "Send" | "Sync" | "Display" | "Debug" | "PartialEq" | "Ord" | "Hash"
+            );
+            if !is_known {
+                continue;
+            }
 
+            let imp_scope = Scope {
+                docs: p.docs.clone(),
+                self_ty: None,
+                types: type_params(imp).into_iter().map(|(g, _)| (g.clone(), RustTy::Param(g))).collect(),
+                associated: HashMap::new(),
+                is_result: false,
+                lifetimes: vec![],
+            };
+            let for_args = imp.get("for").and_then(|f| self.ty(f, &imp_scope).ok()).and_then(|t| match t {
+                RustTy::Named(n, args) if n == p.name => Some(args),
+                _ => None,
+            });
+            let Some(for_args) = for_args else { continue };
+
+            let is_general = for_args.iter().all(|a| matches!(a, RustTy::Param(_)));
             let ty = self.crates.types.get_mut(&p.name).expect("defined types are listed");
 
             match short {
-                "Copy" => ty.copy_if = parameters_with(imp, "Copy"),
-                "Clone" => (ty.clone, ty.clone_if) = (true, parameters_with(imp, "Clone")),
-                "Send" => ty.send = on_threads(imp),
-                "Sync" => ty.sync = on_threads(imp),
+                "Copy" if is_general => ty.copy_if = parameters_with(imp, "Copy"),
+                "Clone" if is_general => (ty.clone, ty.clone_if) = (true, parameters_with(imp, "Clone")),
+                "Send" if is_general => ty.send = on_threads(imp),
+                "Sync" if is_general => ty.sync = on_threads(imp),
                 "Display" => ty.display = true,
                 "Debug" => ty.debug = true,
                 _ => {}
@@ -2764,8 +2786,16 @@ impl Importer {
                 _ => continue,
             };
 
-            if !out.iter().any(|o| o == nozomi) {
-                out.push(nozomi.to_string());
+            if is_general {
+                if !out.iter().any(|o| o == nozomi) {
+                    out.push(nozomi.to_string());
+                }
+            } else {
+                let needs = for_args.iter().map(having_of).collect();
+                self.asked
+                    .entry(format!("{}::{nozomi}", p.name))
+                    .or_default()
+                    .push(Having::Type(p.name.clone(), needs));
             }
         }
 
@@ -3521,6 +3551,26 @@ fn only_ranges(docs: &Docs, id: Id) -> bool {
             let of = docs.item(*i).and_then(|i| inner(i).1.get("for")?.get("resolved_path")?.get("path")?.str());
             of.is_some_and(|p| p.rsplit("::").next().unwrap_or(p).starts_with("Range"))
         })
+}
+
+fn having_of(t: &RustTy) -> Having {
+    match t {
+        RustTy::Param(_) => Having::With(vec![]),
+        RustTy::Unit => Having::Type("()".into(), vec![]),
+        RustTy::Prim(p) | RustTy::Number(p) => Having::Type(p.clone(), vec![]),
+        RustTy::Text(_) => Having::Type("String".into(), vec![]),
+        RustTy::Vec(t) | RustTy::Slice(t) | RustTy::Array(t, _) | RustTy::Iter(t) => {
+            Having::Type("Vector".into(), vec![having_of(t)])
+        }
+        RustTy::Option(t) => Having::Type("Option".into(), vec![having_of(t)]),
+        RustTy::Result(a, b) => Having::Type("Result".into(), vec![having_of(a), having_of(b)]),
+        RustTy::Map(k, v) => Having::Type("Map".into(), vec![having_of(k), having_of(v)]),
+        RustTy::Tuple(ts) => Having::Type(format!("({})", ts.len()), ts.iter().map(having_of).collect()),
+        RustTy::Box(t) | RustTy::Impl(t) | RustTy::Ref(_, t) => having_of(t),
+        RustTy::Named(n, args) => Having::Type(n.clone(), args.iter().map(having_of).collect()),
+        RustTy::Error => Having::Type("Error".into(), vec![]),
+        _ => Having::With(vec![]),
+    }
 }
 
 /// A Rust type as the checker sees it: borrows and boxes don't show.
