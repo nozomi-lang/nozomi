@@ -3824,6 +3824,16 @@ pub fn translate_error(
         _ if out.uses_crates => {
             ("rust-crate", format!("`rustc` refused this use of a Rust crate: {message}"), vec![], None)
         }
+        // The ownership check should have said it, and in words about the program.
+        _ if message.starts_with("lifetime may not live long enough") => (
+            "backend",
+            "`nozomi build` can't tell Rust how long this borrow lasts".to_string(),
+            vec![],
+            Some(
+                "this is a bug in the compiler, not in your program; a copy made with `.clone` needs no borrow"
+                    .to_string(),
+            ),
+        ),
         _ => (
             "backend",
             format!("`nozomi build` made Rust code that doesn't compile: {message}"),
@@ -3888,4 +3898,28 @@ pub(crate) fn without_parens(text: &str) -> &str {
         })
     });
     inside.filter(|_| is_whole).unwrap_or(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_rust_says_about_lifetimes_is_said_in_other_words() {
+        let out = Output {
+            source: String::new(),
+            files: vec![],
+            parts: vec![],
+            map: vec![],
+            statements: vec![],
+            uses_crates: false,
+            lent: vec![],
+            attributes: vec![],
+            needs: HashMap::new(),
+            shared: vec![],
+        };
+        let e = translate_error(&out, "", "lifetime may not live long enough", &(0..0), &[]);
+        assert_eq!(e.code, "backend");
+        assert!(!e.message.contains("lifetime") && e.message.contains("how long this borrow lasts"));
+    }
 }
