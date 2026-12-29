@@ -194,6 +194,8 @@ impl<'a> Checker<'a> {
                 match op {
                     UnOp::Neg if self.is_rust(&t) => return self.rust_operator(NEG, &[t], span),
                     UnOp::Not if self.is_rust(&t) => return self.rust_operator(NOT, &[t], span),
+                    UnOp::Neg if self.is_operator_of_derive(NEG, &t, span) => return Ty::Error,
+                    UnOp::Not if self.is_operator_of_derive(NOT, &t, span) => return Ty::Error,
                     UnOp::Neg => {
                         self.require_kind(&t, Kind::Num, span, "`-`");
 
@@ -1009,6 +1011,10 @@ impl<'a> Checker<'a> {
 
         if !op.is_comparison() && (self.is_rust(&lt) || self.is_rust(&rt)) {
             return self.rust_operator(op.text(), &[lt, rt], span);
+        }
+
+        if !op.is_comparison() && self.is_operator_of_derive(op.text(), &lt, span) {
+            return Ty::Error;
         }
 
         if let Some(t) = self.lanes_operator(op, &lt, &rt, span) {

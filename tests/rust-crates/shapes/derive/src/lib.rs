@@ -92,6 +92,69 @@ pub fn enum_string(input: TokenStream) -> TokenStream {
     .unwrap()
 }
 
+/// The names of the fields of a struct, and its own name.
+fn fields_of(input: TokenStream) -> (String, Vec<String>) {
+    let tokens: Vec<TokenTree> = input.into_iter().collect();
+    let at = tokens.iter().position(|t| matches!(t, TokenTree::Ident(i) if i.to_string() == "struct")).expect("a struct");
+    let Some(TokenTree::Group(body)) = tokens.last() else { panic!("a struct with names for its fields") };
+    let fields = split(body.stream()).into_iter().filter(|f| !f.is_empty());
+    let named = fields.map(|f| {
+        let colon = f.iter().position(|t| matches!(t, TokenTree::Punct(p) if p.as_char() == ':')).expect("a type");
+        f[colon - 1].to_string()
+    });
+    (tokens[at + 1].to_string(), named.collect())
+}
+
+/// `a + b` adds each field up, as `Add` of `derive_more` does.
+#[proc_macro_derive(Add)]
+pub fn add(input: TokenStream) -> TokenStream {
+    let (name, fields) = fields_of(input);
+    let sums: String = fields.iter().map(|f| format!("{f}: self.{f} + other.{f}, ")).collect();
+    format!(
+        "impl ::std::ops::Add for {name} {{
+            type Output = Self;
+            fn add(self, other: Self) -> Self {{ {name} {{ {sums} }} }}
+        }}"
+    )
+    .parse()
+    .unwrap()
+}
+#[proc_macro_derive(AddAssign)]
+pub fn add_assign(input: TokenStream) -> TokenStream {
+    let (name, fields) = fields_of(input);
+    let sums: String = fields.iter().map(|f| format!("self.{f} += other.{f}; ")).collect();
+    format!("impl ::std::ops::AddAssign for {name} {{ fn add_assign(&mut self, other: Self) {{ {sums} }} }}")
+        .parse()
+        .unwrap()
+}
+#[proc_macro_derive(Neg)]
+pub fn neg(input: TokenStream) -> TokenStream {
+    let (name, fields) = fields_of(input);
+    let parts: String = fields.iter().map(|f| format!("{f}: -self.{f}, ")).collect();
+    format!(
+        "impl ::std::ops::Neg for {name} {{
+            type Output = Self;
+            fn neg(self) -> Self {{ {name} {{ {parts} }} }}
+        }}"
+    )
+    .parse()
+    .unwrap()
+}
+/// `a * 2.0`: the number is the type of the fields.
+#[proc_macro_derive(Mul)]
+pub fn mul(input: TokenStream) -> TokenStream {
+    let (name, fields) = fields_of(input);
+    let parts: String = fields.iter().map(|f| format!("{f}: self.{f} * by, ")).collect();
+    format!(
+        "impl ::std::ops::Mul<f64> for {name} {{
+            type Output = Self;
+            fn mul(self, by: f64) -> Self {{ {name} {{ {parts} }} }}
+        }}"
+    )
+    .parse()
+    .unwrap()
+}
+
 /// Gives a struct its `Default`, as the derive of `smart_default` does.
 #[proc_macro_derive(Filled)]
 pub fn filled(input: TokenStream) -> TokenStream {

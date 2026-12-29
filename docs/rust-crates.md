@@ -637,8 +637,8 @@ Most errors of crates have no `Clone`. Such a value can be a part of yours, as i
 `| Database Rust.rusqlite.Error from`, and a text shows it without a copy. For any other call,
 Rust gets a copy of what you lend it with a derive, so there a value without `Clone` is an error.
 
-With a derive for Rust's `FromStr`, `parse` reads a text into your type. The one of `strum` is called
-`EnumString`:
+With a derive for Rust's `FromStr`, `parse` reads a text into your type. The one of `strum` is
+called `EnumString`:
 
 ```fsharp
 enum Kind deriving Debug, Rust.strum.EnumString

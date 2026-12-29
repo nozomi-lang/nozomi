@@ -582,6 +582,11 @@ pub fn operator_key(name: &str) -> Option<&'static str> {
     OPERATORS.iter().map(|o| o.1).find(|k| *k == key)
 }
 
+/// The trait of this operator: `Add` for a `+`.
+pub fn operator_trait(key: &str) -> Option<&'static str> {
+    OPERATORS.iter().find(|o| o.1 == key).map(|o| o.0)
+}
+
 /// The method `shuffle` of a trait, for a type that Nozomi has itself, is the
 /// function `Rust.(shuffle).0`.
 pub fn trait_method(name: &str) -> Option<&str> {

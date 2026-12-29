@@ -1,0 +1,6 @@
+12: error[unsupported]: only Rust can use the `Add` that a derive gives `Point`
+13: error[unsupported]: only Rust can use the `Mul` that a derive gives `Point`
+14: error[unsupported]: only Rust can use the `Neg` that a derive gives `Point`
+15: error[unsupported]: only Rust can use the `Add` that a derive gives `Point`
+18: error[type-mismatch]: `-` needs a number, found `Point`
+20: error[type-mismatch]: `+` needs a number, found `Plain`

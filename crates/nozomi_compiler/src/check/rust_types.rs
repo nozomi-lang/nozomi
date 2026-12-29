@@ -488,6 +488,21 @@ impl<'a> Checker<'a> {
         true
     }
 
+    /// An error for an operator that a derive gives a type of the program. Is it one?
+    pub(super) fn is_operator_of_derive(&mut self, key: &str, t: &Ty, span: &Span) -> bool {
+        let Ty::Con(name, _) = self.resolve(t) else { return false };
+        let Some(tr) = operator_trait(key).filter(|_| !name.starts_with("Rust.")) else { return false };
+
+        if !self.rust_derives(&name).any(|derive| derive.rsplit('.').next() == Some(tr)) {
+            return false;
+        }
+
+        let of = self.show(t);
+        let message = format!("only Rust can use the `{tr}` that a derive gives `{of}`");
+        self.error("unsupported", span, message).help = Some(format!("write a method for it in an `impl {of}`"));
+        true
+    }
+
     /// The type of an operator on Rust values: the impl for them says.
     pub(super) fn rust_operator(&mut self, key: &str, given: &[Ty], span: &Span) -> Ty {
         if given.iter().any(|t| self.is_open(t)) {

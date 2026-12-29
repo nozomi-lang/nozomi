@@ -1,0 +1,20 @@
+// Only Rust can use the operators that a derive gives a type.
+
+struct Point deriving Debug, Copy, Rust.shapes.sums.Add, Rust.shapes.sums.Neg, Rust.shapes.sums.Mul
+  x: f64
+  y: f64
+
+struct Plain deriving Copy
+  x: f64
+
+let main () =
+  let mut at = Point { x: 1.0, y: 2.0 }
+  print "#{at + at:?}"
+  print "#{at * 2.0:?}"
+  print "#{-at:?}"
+  at += at
+
+  // It has no derive for these.
+  print "#{at - at:?}"
+  let plain = Plain { x: 1.0 }
+  let _sum = plain + plain

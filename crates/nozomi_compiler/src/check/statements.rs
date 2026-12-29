@@ -311,6 +311,14 @@ impl<'a> Checker<'a> {
             return;
         }
 
+        if let Some(op) = op.map(BinOp::text) {
+            let changes = format!("{op}=");
+
+            if self.is_operator_of_derive(&changes, &tt, span) || self.is_operator_of_derive(op, &tt, span) {
+                return;
+            }
+        }
+
         if op.is_some_and(|op| self.lanes_operator(op, &tt, &vt, span).is_some()) {
             return;
         }
