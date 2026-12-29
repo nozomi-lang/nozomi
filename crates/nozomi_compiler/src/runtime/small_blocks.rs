@@ -12,7 +12,7 @@ use std::ptr::null_mut;
 ///
 /// Threads give full lists to `SHARED` and take them from there, so memory
 /// that one thread asks for and another one frees goes round. It never goes
-/// back to the system.
+/// back to the system. A thread of a Rust crate has none of its own, and uses one of `SHELVES`.
 pub struct SmallBlocks;
 
 const LARGEST: usize = 256;
@@ -40,6 +40,8 @@ struct Blocks {
     room: [usize; SIZES],
     /// `FULL`, or 0 on threads that keep nothing.
     most: usize,
+    /// Which one of `SHELVES` such a thread uses.
+    shelf: usize,
     /// Memory that was never used.
     start: *mut u8,
     left: usize,
@@ -51,25 +53,44 @@ thread_local! {
 }
 /// Lets this thread keep blocks. Only for threads that run as long as the
 /// program does: what they keep is lost when they end. The threads of Rust
-/// crates may end, so they share all of theirs.
+/// crates may end, so theirs stay in `SHELVES`.
 pub fn keep_blocks() {
     // SAFETY: nobody else has a borrow of it.
     MINE.with(|mine| unsafe { (*mine.get()).most = FULL })
 }
 
+/// In cache lines of its own, so that two threads with two of them don't slow each other down.
+#[repr(align(128))]
 struct Shared { is_taken: AtomicBool, blocks: UnsafeCell<Blocks> }
-// SAFETY: only `with` uses the blocks, for one thread at a time.
+// SAFETY: only `with` and `on_shelf` use the blocks, for one thread at a time.
 unsafe impl Sync for Shared {}
-static SHARED: Shared = Shared { is_taken: AtomicBool::new(false), blocks: UnsafeCell::new(Blocks::new()) };
+static SHARED: Shared = Shared::new();
+/// The blocks for the threads of Rust crates. A thread that finds its shelf in use goes on to the
+/// next one, so threads that are busy at the same time soon have one each, and none has to wait.
+static SHELVES: [Shared; 64] = [const { Shared::new() }; 64];
 /// Is there a list of this size in `SHARED`? A thread looks here before it uses new memory, or
 /// one with a size that nobody else frees would never use what the others gave back. An old
 /// answer does no harm.
 static IS_SHARED: [AtomicBool; SIZES] = [const { AtomicBool::new(false) }; SIZES];
 impl Shared {
+    const fn new() -> Shared {
+        Shared { is_taken: AtomicBool::new(false), blocks: UnsafeCell::new(Blocks::new()) }
+    }
     /// For a few instructions only. A Mutex may ask for memory itself.
     fn with<T>(&self, f: impl FnOnce(&mut Blocks) -> T) -> T {
-        while self.is_taken.swap(true, Order::Acquire) { std::thread::yield_now() }
-        // SAFETY: no other thread has them.
+        let mut tries = 0;
+
+        while self.is_taken.swap(true, Order::Acquire) {
+            tries += 1;
+            // On a busy computer, a thread that lets others go first gets its turn much later.
+            if tries < 100 { std::hint::spin_loop() } else { std::thread::yield_now() }
+        }
+
+        // SAFETY: this thread has just taken them.
+        unsafe { self.use_taken(f) }
+    }
+    /// SAFETY: this thread has them, by setting `is_taken`.
+    unsafe fn use_taken<T>(&self, f: impl FnOnce(&mut Blocks) -> T) -> T {
         let result = f(unsafe { &mut *self.blocks.get() });
         self.is_taken.store(false, Order::Release);
         result
@@ -80,7 +101,7 @@ impl Shared {
 /// size they are for.
 impl Blocks {
     const fn new() -> Self {
-        Blocks { lists: [null_mut(); SIZES], room: [0; SIZES], most: 0, start: null_mut(), left: 0 }
+        Blocks { lists: [null_mut(); SIZES], room: [0; SIZES], most: 0, shelf: 0, start: null_mut(), left: 0 }
     }
 
     #[inline(always)]
@@ -108,6 +129,12 @@ impl Blocks {
     #[cold]
     #[inline(never)]
     unsafe fn give_list(&mut self, size: usize) {
+        if self.most == 0 {
+            // The list is only the block that was just freed.
+            let block = std::mem::replace(&mut self.lists[size], null_mut());
+            return self.on_shelf(|shelf| unsafe { shelf.put(block, size) });
+        }
+
         // `room` doesn't know what was taken again. A thread that frees each block before it asks
         // for the next one has a short list, and keeps it.
         let few = self.most / 8;
@@ -134,11 +161,29 @@ impl Blocks {
         length
     }
 
+    fn on_shelf<T>(&mut self, f: impl FnOnce(&mut Blocks) -> T) -> T {
+        let mut tries = 0;
+
+        while SHELVES[self.shelf].is_taken.swap(true, Order::Acquire) {
+            self.shelf = (self.shelf + 1) % SHELVES.len();
+            tries += 1;
+            if tries % SHELVES.len() == 0 { std::thread::yield_now() }
+        }
+
+        // SAFETY: this thread has just taken them.
+        unsafe {
+            SHELVES[self.shelf].use_taken(|shelf| {
+                shelf.most = FULL;
+                f(shelf)
+            })
+        }
+    }
+
     #[cold]
     #[inline(never)]
     unsafe fn take_more(&mut self, size: usize) -> *mut u8 {
         unsafe {
-            if self.most == 0 { return SHARED.with(|shared| shared.take_one(size)) }
+            if self.most == 0 { return self.on_shelf(|shelf| shelf.take(size)) }
             let list = SHARED.with(|shared| shared.take_list(size));
             if list.is_null() { return self.cut_or_ask(size) }
             self.lists[size] = (*list).next;
@@ -183,15 +228,6 @@ impl Blocks {
         self.lists[size] = unsafe { (*list).next_list };
         if self.lists[size].is_null() { IS_SHARED[size].store(false, Order::Relaxed) }
         list
-    }
-
-    unsafe fn take_one(&mut self, size: usize) -> *mut u8 {
-        unsafe {
-            let list = self.take_list(size);
-            if list.is_null() { return self.cut_or_ask(size) }
-            if !(*list).next.is_null() { self.add_list(size, (*list).next) }
-            list.cast()
-        }
     }
 }
 

@@ -46,21 +46,29 @@ const STEPS: usize = 50_000;
 /// rest on the next thread.
 #[test]
 fn threads_trade_blocks() {
-    let threads = 4;
+    // Half of them are like the threads of a Rust crate.
+    trade_blocks(4, |i| i % 2 == 0);
+}
+
+#[test]
+fn many_threads_of_crates_trade_blocks() {
+    trade_blocks(16, |_| false);
+}
+
+fn trade_blocks(threads: usize, keeps: fn(usize) -> bool) {
     let (send, mut receive): (Vec<_>, Vec<_>) = (0..threads).map(|_| sync_channel::<Marked>(500)).unzip();
     receive.rotate_right(1);
     std::thread::scope(|scope| {
         for (i, (send, receive)) in send.into_iter().zip(receive).enumerate() {
             scope.spawn(move || {
-                // Half of them are like the threads of a Rust crate.
-                if i % 2 == 0 {
+                if keeps(i) {
                     keep_blocks()
                 }
 
                 let mut held = Vec::new();
                 let mut state = i as u32 + 1;
 
-                for step in 0..STEPS {
+                for step in 0..STEPS * 4 / threads {
                     state = state.wrapping_mul(1103515245).wrapping_add(12345);
                     let random = (state >> 16) as usize;
                     held.push(Marked::new(random % 300 + 1, step as u8));
@@ -88,15 +96,15 @@ fn threads_trade_blocks() {
 }
 
 /// One thread only asks and another only frees. How many different blocks does it get?
-fn blocks_that_go_round(mut also: impl FnMut(usize) + Send) -> usize {
+fn blocks_that_go_round(keep: fn(), mut also: impl FnMut(usize) + Send) -> usize {
     let (send, receive) = sync_channel::<Marked>(100);
     std::thread::scope(|scope| {
         scope.spawn(move || {
-            keep_blocks();
+            keep();
             receive.iter().for_each(drop);
         });
         let asks = scope.spawn(move || {
-            keep_blocks();
+            keep();
             let mut seen = std::collections::HashSet::new();
 
             for i in 0..STEPS * 5 {
@@ -114,7 +122,7 @@ fn blocks_that_go_round(mut also: impl FnMut(usize) + Send) -> usize {
 
 #[test]
 fn blocks_go_round() {
-    let seen = blocks_that_go_round(|_| ());
+    let seen = blocks_that_go_round(keep_blocks, |_| ());
     assert!(seen < 6000, "{seen} blocks, where 100 were in use at a time");
 }
 
@@ -147,12 +155,34 @@ fn a_thread_keeps_a_short_list() {
     assert_eq!(seen, 1);
 }
 
+#[test]
+fn blocks_go_round_between_threads_of_crates() {
+    let seen = blocks_that_go_round(|| (), |_| ());
+    assert!(seen < 6000, "{seen} blocks, where 100 were in use at a time");
+}
+
+/// A crate can start a thread for each thing it does. What one of them freed is for the next.
+#[test]
+fn threads_that_end_leave_their_blocks() {
+    let mut seen = std::collections::HashSet::new();
+
+    for i in 0..STEPS / 100 {
+        let work = std::thread::spawn(move || {
+            let blocks: Vec<Marked> = (0..100).map(|_| Marked::new(232, i as u8)).collect();
+            blocks.iter().map(|b| b.start.addr()).collect::<Vec<_>>()
+        });
+        seen.extend(work.join().unwrap());
+    }
+
+    assert!(seen.len() < 6000, "{} blocks, where 100 were in use at a time", seen.len());
+}
+
 /// Now and then it needs a block of a size that nobody freed. That takes new memory, but the
 /// others still have to come from what was freed.
 #[test]
 fn blocks_go_round_beside_a_rare_size() {
     let mut rare = Vec::new();
-    let seen = blocks_that_go_round(move |i| {
+    let seen = blocks_that_go_round(keep_blocks, move |i| {
         if i % 1000 == 0 {
             // At first many, because other tests freed some.
             let count = if i == 0 { 50_000 } else { 1 };
