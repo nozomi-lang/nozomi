@@ -1207,7 +1207,7 @@ impl<'a> Lowerer<'a> {
 
         let of = self.type_of(e);
 
-        if self.rust_method_changes(&of, name) || self.crates.is_used() && self.method_changes(&of, name) {
+        if self.crates.is_used() && self.changes_in_rust(&of, name) {
             return self.changing(e);
         }
 

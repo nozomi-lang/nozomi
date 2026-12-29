@@ -681,10 +681,12 @@ impl<'a> Lowerer<'a> {
             if !self.has_operator(INDEX_MUT, &[&x, &i], span) {
                 // The list a `DerefMut` leads to.
                 if let Some(list) = self.rust_target(&x, true, span) {
-                    if let Ty::Vector(t) = list.ty.clone() {
+                    if let Ty::Vector(t) = list.ty.strip().clone() {
                         let i = self.own_as(i, &Ty::Int("usize"));
                         return ex(Kind::Index(bx(list), bx(i)), *t, span);
                     }
+
+                    return self.rust_index(list, i, true, span);
                 }
 
                 self.unsupported(span, "a change through this index");
@@ -707,6 +709,8 @@ impl<'a> Lowerer<'a> {
                     let i = self.own_as(i, &Ty::Int("usize"));
                     return ex(Kind::Std("vector.remove", vec![self.temp_mut(list), i]), *t, span);
                 }
+
+                return self.rust_index(list, i, false, span);
             }
         }
 
@@ -740,10 +744,10 @@ impl<'a> Lowerer<'a> {
             }
             ExprKind::Field(base, name) if matches!(self.type_of(base).strip(), Ty::Named(..)) => {
                 let mut x = self.changing(base);
-                let own = self.variants(&x.ty.strip().clone()).iter().any(|v| v.fields.iter().any(|f| f.name == *name));
 
-                if !own {
-                    x = self.rust_target(&x, true, &e.span).unwrap_or(x);
+                while !self.has_field(x.ty.strip(), name) {
+                    let Some(target) = self.rust_target(&x, true, &e.span) else { break };
+                    x = target;
                 }
 
                 self.member(x, name, e, vec![], None, e, None)
@@ -777,20 +781,36 @@ impl<'a> Lowerer<'a> {
         ms.is_some_and(|ms| ms.iter().any(|(d, _)| d.name == name && matches!(d.receiver, Some(Receiver::RefMut))))
     }
 
-    /// `x.name` where `name` belongs to the type that `x` derefs to.
+    /// `x.name` where `name` belongs to a type that `Deref` leads to.
     pub(super) fn rust_deref(&mut self, x: &Expr, name: &str, span: &Span) -> Option<Expr> {
         let target = self.rust_target(x, false, span)?;
 
-        let changes = match target.ty.strip() {
-            t @ Ty::Named(..) => self.rust_method_changes(t, name),
-            t => self.method_changes(t, name),
-        };
-
-        if changes {
+        if self.changes_in_rust(&target.ty, name) {
             self.rust_target(x, true, span)
         } else {
             Some(target)
         }
+    }
+
+    /// Does the method `name` change a `t`, or what `Deref` leads to from there?
+    pub(super) fn changes_in_rust(&mut self, t: &Ty, name: &str) -> bool {
+        let t = t.strip();
+
+        let is_own = match t {
+            Ty::Named(n, _) => self.method_of(n, name).is_some() || self.has_field(t, name),
+            _ => return self.method_changes(t, name),
+        };
+
+        if is_own {
+            return self.rust_method_changes(t, name);
+        }
+
+        let x = ex(Kind::Todo, t.clone(), &(0..0));
+        self.rust_target(&x, false, &(0..0)).is_some_and(|target| self.changes_in_rust(&target.ty, name))
+    }
+
+    fn has_field(&mut self, t: &Ty, name: &str) -> bool {
+        self.variants(t).iter().any(|v| v.fields.iter().any(|f| f.name == name))
     }
 
     // ------------------------------------------------------------- types

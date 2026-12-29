@@ -423,6 +423,44 @@ impl std::ops::DerefMut for Guard {
         &mut self.0
     }
 }
+/// It leads to what it holds, which can lead further.
+pub struct Layer<T>(T);
+impl<T> std::ops::Deref for Layer<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+impl<T> std::ops::DerefMut for Layer<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.0
+    }
+}
+/// Three steps away from its `Countdown`, and two from its numbers.
+pub struct Watch {
+    guard: Layer<Guard>,
+    pub laps: Layer<Layer<Vec<i32>>>,
+    pub spare: Guard,
+}
+impl Watch {
+    pub fn over(left: u32) -> Watch {
+        Watch { guard: Layer(Guard::over(left)), laps: Layer(Layer(vec![1, 2])), spare: Guard::over(left) }
+    }
+}
+impl std::ops::Deref for Watch {
+    type Target = Layer<Guard>;
+    fn deref(&self) -> &Layer<Guard> {
+        &self.guard
+    }
+}
+impl std::ops::DerefMut for Watch {
+    fn deref_mut(&mut self) -> &mut Layer<Guard> {
+        &mut self.guard
+    }
+}
+pub fn layers(left: u32) -> Layer<Watch> {
+    Layer(Watch::over(left))
+}
 pub struct Title(String);
 impl Title {
     pub fn of(text: &str) -> Title {

@@ -86,7 +86,7 @@ pub struct Imported {
 
 /// The methods of a type that are done: the trait of each version, and the kind
 /// of the type it is for.
-type Taken = HashMap<String, Vec<(Option<Id>, RustTy)>>;
+type Taken = HashMap<String, Vec<(Option<Vec<String>>, RustTy)>>;
 
 /// A module of a crate, and where its names are.
 #[derive(Clone)]
@@ -2448,10 +2448,40 @@ impl Importer {
         let wanted = |n: &str| members.contains(n) || matches!(n, "next" | "deref" | "deref_mut");
         // The methods of the type itself come before those of traits.
         let mut taken = Taken::new();
+        self.methods_in(p, &ids(data.get("impls")), scope, &wanted, &mut taken);
 
+        // `Cursor` is in `core`, and `Read for Cursor` in `alloc`, where `Read` is.
+        for (elsewhere, impls) in self.impls_elsewhere(p) {
+            let scope = Scope { docs: elsewhere.docs.clone(), ..scope.clone() };
+            self.methods_in(&elsewhere, &impls, &scope, &wanted, &mut taken);
+        }
+    }
+
+    /// The impls for this type in the crates of the traits that the program names.
+    fn impls_elsewhere(&self, p: &Pending) -> Vec<(Pending, Vec<Id>)> {
+        let Some(declared) = p.docs.declared(p.id) else { return vec![] };
+        let others = self.traits.iter().filter(|t| t.docs.name != p.docs.name);
+
+        others
+            .filter_map(|t| {
+                let id = t.docs.seen_as(&declared.path)?;
+                let all = ids(inner(t.docs.item(t.id)?).1.get("implementations"));
+                Some((Pending { name: p.name.clone(), docs: t.docs.clone(), id, span: p.span.clone() }, all))
+            })
+            .collect()
+    }
+
+    fn methods_in(
+        &mut self,
+        p: &Pending,
+        impls: &[Id],
+        scope: &Scope,
+        wanted: &impl Fn(&str) -> bool,
+        taken: &mut Taken,
+    ) {
         for inherent in [true, false] {
-            for id in ids(data.get("impls")) {
-                let Some(imp) = p.docs.item(id).map(|i| inner(i).1) else { continue };
+            for id in impls {
+                let Some(imp) = p.docs.item(*id).map(|i| inner(i).1) else { continue };
                 let tr = imp.has("trait");
                 let flag = |key: &str| imp.get(key).is_some_and(Json::is_true);
 
@@ -2464,7 +2494,7 @@ impl Importer {
                 let provided = imp.get("provided_trait_methods").map(|m| m.items()).unwrap_or_default();
                 let mut names = own.iter().map(|i| name(i)).chain(provided.iter().filter_map(Json::str));
 
-                if !names.any(wanted) {
+                if !names.any(|n| wanted(n)) {
                     continue;
                 }
 
@@ -2475,7 +2505,7 @@ impl Importer {
                 }
 
                 let trait_id = tr.and_then(|t| t.get("id")).and_then(super::docs::id);
-                let _ = self.impl_methods(p, imp, trait_id, blanket, &own, scope, &wanted, &mut taken);
+                let _ = self.impl_methods(p, imp, trait_id, blanket, &own, scope, wanted, taken);
             }
         }
     }
@@ -2518,6 +2548,7 @@ impl Importer {
         }
 
         let of = scope.self_ty.clone().unwrap_or(RustTy::Unit);
+        let trait_path = trait_id.and_then(|id| p.docs.declared(id)).map(|d| d.path.clone());
         let mut from_trait = None;
         let mut trait_docs = None;
 
@@ -2594,11 +2625,10 @@ impl Importer {
 
             let earlier = taken.get(&n).map(|t| t.as_slice()).unwrap_or_default();
             // `From` can be there once for each type it converts from.
-            let again = trait_id.is_some() && earlier.first().is_some_and(|e| e.0 == trait_id);
+            let again = trait_id.is_some() && earlier.first().is_some_and(|e| e.0 == trait_path);
             // A bound that isn't seen here keeps a general impl of the same trait
             // away from this type, or Rust wouldn't allow both.
-            let is_covered = |e: &(Option<Id>, RustTy)| e.1.covers(&of) && (e.0 != trait_id || of.covers(&e.1));
-            let is_covered = earlier.iter().any(is_covered);
+            let is_covered = earlier.iter().any(|e| e.1.covers(&of) && (e.0 != trait_path || of.covers(&e.1)));
 
             if is_covered && !again {
                 continue;
@@ -2638,7 +2668,7 @@ impl Importer {
                 def.params = vec![self.param("from".into(), &RustTy::Param("From".into()))];
             }
 
-            taken.entry(n).or_default().push((trait_id, of.clone()));
+            taken.entry(n).or_default().push((trait_path.clone(), of.clone()));
             self.refused.remove(&first);
             self.crates.fns.insert(format!("{}.{key}", p.name), vec![f]);
             fns.push(def);

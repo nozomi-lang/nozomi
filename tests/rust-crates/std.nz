@@ -4,6 +4,8 @@ use Rust.std.collections.BTreeMap
 use Rust.std.collections.HashSet
 use Rust.std.collections.VecDeque
 use Rust.std.env.var
+use Rust.std.io.Cursor
+use Rust.std.io.Read
 use Rust.std.io.SeekFrom
 use Rust.std.io.Write
 use Rust.std.io.sink
@@ -64,3 +66,7 @@ let main () =
   print "#{SeekFrom.Start 0:?}"
   let mut out = sink
   out.write_all "hello".bytes |> .unwrap
+  let mut from = Cursor.new "abc".bytes.clone
+  from.set_position 1
+  let mut rest = ""
+  print "#{from.read_to_string &mut rest |> .unwrap} #{rest} #{from.position}"

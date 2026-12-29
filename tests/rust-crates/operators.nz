@@ -3,8 +3,13 @@ use Rust.shapes.Grid
 use Rust.shapes.Guard
 use Rust.shapes.Point
 use Rust.shapes.Title
+use Rust.shapes.Watch
+use Rust.shapes.layers
 
 let area (a: &Big) (b: &Big) = a * b
+
+let skip (watch: &mut Watch) =
+  _ = watch.skip_to 7
 
 let main () =
   let (a, b) = (Big.of 3, Big.of 4)
@@ -34,5 +39,22 @@ let main () =
   _ = guard.skip_to 9
   guard.left -= 1
   print "#{guard.left} #{guard.label}"
+
+  let mut watch = Watch.over 5
+  _ = skip &mut watch
+  watch.left -= 1
+  print "#{watch.left} #{watch.label}"
+  watch.laps[0] = 4
+  watch.laps[1] += watch.laps[0]
+  watch.laps.push 8
+  print "#{watch.laps[1]} #{watch.laps.len}"
+
+  let mut far = layers 5
+  _ = far.spare.skip_to 3
+  far.spare.left -= 1
+  far.laps[0] -= 3
+  far.laps.push 9
+  print "#{far.spare.left} #{far.laps[0]} #{far.laps.len} #{far.left}"
+
   let title = Title.of "north wind"
   print "#{title.len} #{title.upper} #{title.starts_with "north"}"
