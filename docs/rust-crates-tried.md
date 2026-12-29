@@ -1,7 +1,7 @@
 # Rust Crates We Tried
 
-We took 145 popular Rust crates and wrote programs with them in Nozomi, many of them after an
-example in the documentation of the crate. This page says how that went: 137 work, 5 work if you
+We took 170 popular Rust crates and wrote programs with them in Nozomi, many of them after an
+example in the documentation of the crate. This page says how that went: 159 work, 8 work if you
 write something in another way, and 3 don't work.
 
 This was tried on 29 December 2026, on macOS 27.2 with an Apple processor and Rust 1.100.1. Each
@@ -25,6 +25,7 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | arc-swap 1.9.5 | Change the settings while threads read them |
 | argon2 0.5.3 | Hash a password and verify it |
 | arrayvec 0.7.9 | Fill a fixed-capacity list on the stack |
+| axum 0.8.9 | Answer requests with a path, a query and JSON |
 | base64 0.23.1 | Turn a text into Base64 and back |
 | bincode 2.0.1 | Turn a struct into bytes and back |
 | blake3 1.8.9 | Hash bytes with BLAKE3 |
@@ -39,6 +40,7 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | clap 4.6.10 | Read the command line into a struct |
 | codespan-reporting 0.12.0 | Show errors with the lines of a source text |
 | comfy-table 7.2.2 | Format a text table with borders |
+| config 0.15.27 | Read settings from a text and the environment into a struct |
 | console 0.16.8 | Measure styled text without its escape codes |
 | cookie 0.18.4 | Read and write cookies |
 | crc32fast 1.5.6 | Compute a checksum at once and in parts |
@@ -52,15 +54,19 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | derive_more 2.1.1 | Derive `Display`, `+` and `*` for a struct |
 | dialoguer 0.12.1 | Ask for a text, a choice and a yes or no |
 | dirs 6.0.0 | Look up the user's home folder |
+| dotenvy 0.15.7 | Read `KEY=value` lines |
+| ed25519-dalek 3.0.0 | Sign a message, and verify it with the public key |
 | encoding_rs 0.8.44 | Read a Japanese text from Shift_JIS |
 | env_logger 0.11.13 | Choose which log messages to show |
 | evalexpr 11.3.1 | Work out formulas with variables and functions |
+| eyre 0.6.14 | Say more about an error, and go through its causes |
 | fancy-regex 0.16.2 | Find a word that is there twice in a row |
 | fastrand 2.5.0 | Pick a random number in a range |
 | fixedbitset 0.5.9 | Mark numbers in a set of bits, and count a range of them |
 | flate2 1.2.0 | Compress bytes with zlib and read them back |
 | flume 0.11.1 | Send jobs to threads, and wait for answers for some time |
 | fs_extra 1.3.0 | Measure the size of a folder |
+| futures 0.3.34 | Collect streams, stop at the first error, and send through a channel |
 | geo 0.31.0 | Measure an area and a distance |
 | glam 0.29.3 | Move and turn vectors with matrices and quaternions |
 | glob 0.3.4 | Find files with `**/*.txt` |
@@ -70,6 +76,7 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | hecs 0.10.5 | Store entities with components, and query them |
 | hex 0.4.3 | Turn bytes into hex text and back |
 | hmac 0.12.1 | Sign a message and verify it |
+| http 1.6.0 | Build a request and a response with headers |
 | httparse 1.10.1 | Take the head of a request apart |
 | httpdate 1.0.4 | Write and read a date as HTTP does |
 | humansize 2.1.3 | Format a file size |
@@ -80,6 +87,7 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | itertools 0.16.0 | Mix the items of two lists |
 | itoa 1.0.19 | Format an integer into a stack buffer |
 | jiff 0.2.46 | Plan dates across time zones |
+| jsonwebtoken 12.0.0 | Make a token, and read it with the right and a wrong key |
 | lettre 0.11.27 | Write an email with an attachment |
 | log 0.4.35 | Write messages of several levels |
 | lru 0.16.4 | Keep recent items in an LRU cache |
@@ -87,8 +95,10 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | md-5 0.11.0 | Compute an MD5 digest |
 | memchr 2.8.4 | Find a byte, from either end |
 | mime_guess 2.0.5 | Guess a MIME type from a file name |
+| moka 0.12.16 | Keep values in a cache for a while |
 | nalgebra 0.35.0 | Turn something around an axis |
 | nom 8.0.0 | Take numbers and marks from the start of a text |
+| notify 9.0.1 | Hear about a new file in a folder |
 | num-bigint 0.5.1 | Work out the 1000th Fibonacci number |
 | num-complex 0.4.6 | Calculate with complex numbers |
 | num-rational 0.4.2 | Calculate with fractions |
@@ -102,14 +112,18 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | png 0.18.1 | Write a small picture and read it back |
 | postcard 1.2.0 | Encode a struct into compact bytes and decode it |
 | priority-queue 2.7.0 | Find the shortest way, and change the priority of a job |
+| prometheus 0.14.0 | Count things by label, and write the numbers as text |
+| prost 0.14.6 | Turn a struct into Protocol Buffers and back |
 | pulldown-cmark 0.13.6 | Render Markdown to HTML |
 | qrcode 0.14.1 | Print a QR code in the terminal |
 | quick-xml 0.39.4 | Read events from an XML document |
 | rand 0.10.5 | Get random numbers of several kinds, and one in a range |
 | rand_distr 0.5.1 | Get random numbers of a normal distribution |
+| ratatui 0.30.2 | Draw a paragraph and a gauge |
 | rayon 1.12.0 | Square numbers and add them up on all cores |
 | redb 2.6.4 | Store a table in a file, and change it in transactions |
 | regex 1.13.2 | Take a date apart |
+| reqwest 0.13.6 | Build a request with headers, and read the answers of a server |
 | rhai 1.28.0 | Run a script that calls functions of the program |
 | rmp-serde 1.3.1 | Turn a struct into MessagePack and back |
 | roaring 0.10.12 | Join and cut large sets of numbers |
@@ -123,6 +137,7 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | ryu 1.0.23 | Format a floating-point number into a buffer |
 | scraper 0.25.0 | Query an HTML document with a CSS selector |
 | semver 1.0.28 | See if a version fits `>=1.2.3, <1.8.0` |
+| serde 1.0.230 | Read and write structs and enums with renamed and missing fields |
 | serde_json 1.0.157 | Read JSON into a value and into a struct |
 | serde_yaml_ng 0.10.0 | Write a struct as YAML and read it back |
 | sha2 0.11.3 | Hash bytes at once and in parts |
@@ -130,6 +145,7 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | sled 0.34.7 | Store notes in a database, and scan them by a prefix |
 | slotmap 1.1.1 | Store values in a generational arena and look them up |
 | slug 0.1.6 | Turn a title into a part of an address |
+| sqlx 0.9.1 | Read rows into a struct, with a transaction |
 | statrs 0.18.0 | Compute the mean of a list of numbers |
 | strsim 0.11.1 | Measure edit distance and similarity between two texts |
 | strum 0.27.2 | Go through all variants of an enum, and read one from a text |
@@ -144,7 +160,12 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | time 0.3.55 | Get the time now, and make a date |
 | tiny_http 0.12.2 | Answer requests with a small web server |
 | tiny-skia 0.11.4 | Draw a shape and look at one pixel |
+| tokio-tungstenite 0.30.0 | Talk through a WebSocket, both sides |
+| tokio-util 0.7.20 | Send lines, cancel a token and wait for tasks |
 | toml 1.2.3 | Read a table, and print it |
+| toml_edit 0.25.22 | Change a TOML file and keep its comments |
+| tower-http 0.7.1 | Add headers and CORS to a service |
+| tracing-subscriber 0.3.24 | Choose what to show with a filter |
 | unicode-normalization 0.1.26 | Put a letter and its accent together |
 | unicode-segmentation 1.14.0 | Split a text into words and visible characters |
 | unicode-width 0.2.3 | Measure the display width of a text |
@@ -154,6 +175,7 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | walkdir 3.1.1 | Go through a folder |
 | which 8.0.7 | Find a program on `PATH` |
 | zip 9.10.1 | Write a ZIP file and read it |
+| zstd 0.14.6 | Compress and decompress bytes |
 
 A few things are written differently for all crates:
 
@@ -168,11 +190,34 @@ A few things are written differently for all crates:
 
 | Crate | What doesn't work | What to do |
 | --- | --- | --- |
+| hyper 1.13.1 | `service_fn`, whose result has no public name | [Give the connection a `Router`](#hyper) |
 | image 0.25.10 | Writing a picture through `Cursor.new (&mut out)` ([#433](https://github.com/nozomi-lang/nozomi/issues/433)) | [Give the `Cursor` the list](#image) |
 | minijinja 3.1.0 | The macro `context!` | [Use a Map](#minijinja) |
 | ndarray 0.17.2 | `arr2` with lists in a list ([#432](https://github.com/nozomi-lang/nozomi/issues/432)) | [Say how many rows and columns](#ndarray) |
 | rusqlite 0.44.0 | The macro `params!` | [Use a tuple](#rusqlite) |
 | smallvec 2.0.0 | The macro `smallvec!`, and `v[0] = v[1] + v[2]` ([#431](https://github.com/nozomi-lang/nozomi/issues/431)) | [Use `from`, and a name for the value](#smallvec) |
+| tokio 1.55.1 | `tokio.spawn` and `timeout` with a function of yours | [Use `Task.scope` and `within`](#tokio) |
+| tracing 0.1.45 | The macros `info!`, `warn!` and the others | [Put them into a crate of your own](#tracing) |
+
+### hyper
+
+```fsharp
+use Rust.axum.Router
+use Rust.axum.extract.Request
+use Rust.axum.routing.any
+use Rust.hyper.server.conn.http1.Builder
+use Rust.hyper_util.rt.TokioIo
+use Rust.hyper_util.service.TowerToHyperService
+use Rust.tokio.net.TcpListener
+
+let async hello (request: Request) : String = "Hello, #{request.uri.path}!"
+
+let async answer_one (listener: TcpListener) : Result<(), Error> =
+  let (stream, _) = try await listener.accept
+  let service = TowerToHyperService.new (Router.new |> .fallback (any hello))
+  try await Builder.new.serve_connection (TokioIo.new stream) service
+  Ok ()
+```
 
 ### image
 
@@ -239,6 +284,48 @@ let main () =
   v[0] = sum
   v.sort
   print "#{v:?}"
+```
+
+### tokio
+
+Its channels, locks, files and network work as they are. What starts or stops a function of yours
+is in the language:
+
+```fsharp
+use Rust.tokio.sync.mpsc.{Receiver, Sender, channel}
+
+let async work (n: u32) (to: Sender<u32>) =
+  _ = await to.send (n * 10)
+
+let async main () =
+  let (sender, mut receiver): (Sender<u32>, Receiver<u32>) = channel 10
+
+  await Task.scope fun tasks ->
+    for n in 1..4
+      tasks.spawn (work n sender.clone)
+
+  print "#{await receiver.recv:?}"
+```
+
+In place of `timeout`, write `within (secs 5) (load url)`. The function has to give a Result, so that
+it can say that it was stopped.
+
+### tracing
+
+A crate of your own, `say`, has the macro in a function:
+
+```rust
+pub fn sold(name: &str, count: u32) {
+    tracing::info!(name, count, "sold");
+}
+```
+
+```fsharp
+use Rust.say.sold
+
+let main () =
+  Rust.tracing_subscriber.fmt |> .init
+  sold "tea" 3
 ```
 
 ## These Don't Work
