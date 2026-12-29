@@ -103,6 +103,10 @@ fn is_promoting() -> bool {
     crate::HIDDEN_ARGUMENTS == 3 && std::env::args().nth(2).is_some_and(|a| a.split(' ').any(|w| w == "promote"))
 }
 fn flush_records() {
+    // Only `nozomi test` asks for them, so other programs don't get this function.
+    if crate::HIDDEN_ARGUMENTS != 3 {
+        return;
+    }
     let Ok(mut records) = RECORDS.try_lock() else { return };
     if records.is_empty() {
         return;
@@ -184,9 +188,8 @@ pub fn fail(e: &impl Show) -> ! {
     flush_records();
     std::process::exit(1)
 }
-/// Run the program on a thread with a large stack, for deep recursion.
 pub fn start(main: impl FnOnce() + Send + 'static) {
-    let t = std::thread::Builder::new().name("main".into()).stack_size(1 << 30).spawn(move || {
+    on_large_stack(|| {
         keep_blocks();
 
         if !cfg!(miri) {
@@ -196,11 +199,7 @@ pub fn start(main: impl FnOnce() + Send + 'static) {
         main();
         flush();
         flush_records();
-    });
-
-    if t.expect("cannot start the program's thread").join().is_err() {
-        std::process::exit(101);
-    }
+    })
 }
 
 // ---- the command line

@@ -507,6 +507,44 @@ fn small_blocks_are_found_without_a_call() {
     assert!(calls <= 1, "{calls} calls");
 }
 
+/// The threads of Rust's library add 28 KB, so only a program that starts some has them.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_program_without_threads_has_none_of_rusts() {
+    let work = for_test("test-no-threads");
+    let has_threads = |name: &str, source: &str| {
+        let program = work.join(name).join("program");
+        build("main.nz", source, &work.join(name), &program, true).map_err(show).unwrap();
+        let out = Command::new("nm").arg(&program).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).contains("spawn_unchecked")
+    };
+    assert!(!has_threads("none", "let main () = print \"hello\"\n"));
+    assert!(has_threads("some", "let main () =\n  par for n in 0..3u32\n    print n\n"));
+}
+
+/// It ends as a program of Rust does, also on a thread of its own. `nozomi run` counts the calls.
+#[cfg(unix)]
+#[test]
+fn a_full_stack_says_so() {
+    let work = for_test("test-full-stack");
+    let source = "let down (n: u64) : u64 = if n == 0 then 0 else 1 + n % 3 + down (n + 1)\n\n";
+    let programs = [
+        ("one", format!("{source}let main () = print (down 1)\n")),
+        ("many", format!("{source}let main () =\n  par for n in 0..1u32\n    print n\n  print (down 1)\n")),
+    ];
+
+    for (name, source) in programs {
+        let program = work.join(name).join("program");
+        build("main.nz", &source, &work.join(name), &program, true).map_err(show).unwrap();
+        let out = Command::new(&program).output().unwrap();
+        let errors = String::from_utf8_lossy(&out.stderr);
+        assert!(errors.starts_with("\nthread 'main' ("), "{name}: {errors}");
+        let end = ") has overflowed its stack\nfatal runtime error: stack overflow, aborting\n";
+        assert!(errors.ends_with(end), "{name}: {errors}");
+        assert!(!out.status.success(), "{name}");
+    }
+}
+
 /// `rustc` optimizes modules at the same time, and a small program needs none.
 #[test]
 fn only_a_big_program_is_divided_into_modules() {

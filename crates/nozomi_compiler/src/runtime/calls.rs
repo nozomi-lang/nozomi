@@ -21,18 +21,27 @@ mod calls {
         }
 
         let trace = std::backtrace::Backtrace::force_capture().to_string();
-        let places = trace.lines().filter_map(|line| line.trim_start().strip_prefix("at "));
-        places
-            .filter_map(|place| {
-                let mut parts = place.rsplitn(3, ':');
-                let (column, line, file) = (parts.next()?, parts.next()?, parts.next()?);
-                let before = match file.rsplit('/').next()? {
-                    "main.rs" => 0,
-                    part => part.strip_prefix("part_")?.strip_suffix(".rs")?.parse::<u32>().ok()? + 1,
-                };
-                Some((before * LINES_OF_FILE + line.parse::<u32>().ok()?, column.parse().ok()?))
-            })
-            .collect()
+        trace.as_bytes().split(|b| *b == b'\n').filter_map(place).collect()
+    }
+
+    /// The line and column of `at /tmp/main.rs:12:5`. With bytes, a program is 2 to 3 KB smaller.
+    fn place(mut text: &[u8]) -> Option<(u32, u32)> {
+        let column = last_number(&mut text)?;
+        let line = last_number(&mut text)?;
+        let file = text.trim_ascii_start().strip_prefix(b"at ")?;
+        let before = match file.rsplit(|b| *b == b'/').next()? {
+            b"main.rs" => 0,
+            part => last_number(&mut part.strip_prefix(b"part")?.strip_suffix(b".rs")?)? + 1,
+        };
+        Some((before * LINES_OF_FILE + line, column))
+    }
+
+    /// Takes a number off the end, and the character before it.
+    fn last_number(text: &mut &[u8]) -> Option<u32> {
+        let start = text.iter().rposition(|b| !b.is_ascii_digit())?;
+        let digits = &text[start + 1..];
+        *text = &text[..start];
+        digits.iter().try_fold(0_u32, |n, digit| n.checked_mul(10)?.checked_add(u32::from(digit - b'0')))
     }
 
     pub fn show(lines: &[(u32, u32)]) -> std::string::String {

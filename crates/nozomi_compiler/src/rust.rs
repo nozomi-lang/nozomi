@@ -34,6 +34,7 @@ use lifetimes::Lifetimes;
 const RUNTIME: &str = include_str!("runtime.rs");
 /// The rest of it for a program, and for a crate that Rust code uses.
 const PROGRAM: &str = include_str!("runtime/program.rs");
+const LARGE_STACK: &str = include_str!("runtime/large_stack.rs");
 const LIBRARY: &str = include_str!("runtime/library.rs");
 const ARGUMENTS: &str = include_str!("runtime/arguments.rs");
 const DECIMALS: &str = include_str!("runtime/decimals.rs");
@@ -175,7 +176,9 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
     }
 
     w.out.push_str(MEMORY);
-    w.runtime(&[PROGRAM, SMALL_BLOCKS, CALLS], has_lanes);
+    let thread = if w.starts_threads() { "rust" } else { "own" };
+    let start = format!("use on_{thread}_thread as on_large_stack;\n");
+    w.runtime(&[PROGRAM, &start, LARGE_STACK, SMALL_BLOCKS, CALLS], has_lanes);
     w.table_of_calls();
     w.output(vec![("main.rs", 0)])
 }
@@ -348,6 +351,11 @@ impl<'a> Printer<'a> {
         }
 
         has_lanes
+    }
+    /// Can the program have threads of Rust's library? A Rust crate may start some too.
+    fn starts_threads(&self) -> bool {
+        let starts_some = ["nz::par_", "nz::net_", "nz::running_", "nz::process_"];
+        self.program.crates.is_used() || starts_some.iter().any(|name| self.out.contains(name))
     }
     /// The module `nz`, with the `parts` that not every one has.
     fn runtime(&mut self, parts: &[&str], has_lanes: bool) {
@@ -1113,6 +1121,11 @@ impl{args} nz::Show for {name}{args} {{
 
         // `expr` gives a Vector of borrows another type, for the whole body at once.
         let early = early::find(f).filter(|_| !matches!(&f.ret, Ty::Vector(t) if self.program.holds(t)));
+
+        // It runs once, and `nozomi asm` finds it by its name.
+        if f.name == self.program.main && early.is_none() {
+            self.out.push_str("#[inline(never)]\n");
+        }
 
         if let Some(early) = &early {
             self.out.push_str("#[inline(always)]\n");
