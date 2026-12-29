@@ -390,8 +390,10 @@ impl Analysis {
     /// is defined at `def`, for the code at `at`?
     pub fn is_item_hidden(&self, full: &str, def: usize, at: usize) -> bool {
         let has = |parts: &[Span], at: usize| parts.iter().any(|part| part.contains(&at));
-        let of = self.file.interfaces.iter().find(|i| !i.file.is_empty() && has(&i.inside, def));
-        of.is_some_and(|i| !has(&i.inside, at) && !i.functions.contains(full))
+        self.file
+            .interfaces
+            .iter()
+            .any(|i| !i.file.is_empty() && has(&i.inside, def) && !has(&i.inside, at) && !i.functions.contains(full))
     }
 }
 

@@ -2583,3 +2583,27 @@ fn folding_ranges_have_items_arms_comments_and_imports() {
     );
     assert_eq!(c.shutdown_and_exit(), 0);
 }
+
+#[test]
+fn completion_hides_private_items_of_nested_submodule_with_interface() {
+    let dir = workspace("nested-nzi-completion");
+    std::fs::create_dir_all(dir.join("check")).unwrap();
+    std::fs::write(dir.join("main.nz"), "mod Check\n\nlet main () = print Check.run\n").unwrap();
+    std::fs::write(dir.join("check.nzi"), "val run : () -> u32\n").unwrap();
+    std::fs::write(dir.join("check/sub.nzi"), "val shown : () -> u32\n").unwrap();
+    std::fs::write(dir.join("check/sub.nz"), "let secret () : u32 = 1\nlet shown () : u32 = secret\n").unwrap();
+    let check_path = dir.join("check.nz");
+    let source = "mod Sub\n\nlet run () : u32 =\n  let x = Sub.\n  x\n";
+    std::fs::write(&check_path, source).unwrap();
+
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let uri = path_to_uri(&check_path);
+    c.did_open(&uri, 1, source);
+    let res = c.call("textDocument/completion", td_pos(&uri, 3, 14));
+    let labels: Vec<&str> =
+        res.get("result").unwrap().items().iter().filter_map(|i| i.get("label").and_then(Json::str)).collect();
+    assert!(labels.contains(&"shown"), "{labels:?}");
+    assert!(!labels.contains(&"secret"), "private item leaked: {labels:?}");
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
