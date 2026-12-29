@@ -1,0 +1,11 @@
+use Rust.shapes.lent.Ends
+use Rust.shapes.lent.Holder
+use Rust.shapes.lent.ends_of
+
+/// An array inside the brackets of another type keeps its length, as
+/// `ndarray`'s `Array2<A>` does.
+let main () =
+  let e: Ends = ends_of 1 2
+  print "#{e:?}"
+  let h: Holder<u32> = Holder.new 3 4
+  print "#{h.found:?} #{h.first:?}"

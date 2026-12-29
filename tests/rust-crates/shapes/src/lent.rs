@@ -352,3 +352,23 @@ impl Weigh for [u8] {
         self.iter().map(|b| u32::from(*b)).sum()
     }
 }
+
+/// An array inside the brackets of another type, as `ndarray`'s `Array2<A>` is.
+pub type Ends = Found<[u32; 2]>;
+pub fn ends_of(a: u32, b: u32) -> Ends {
+    Found::One([a, b])
+}
+pub struct Holder<T> {
+    pub found: Found<[T; 2]>,
+}
+impl<T> Holder<T> {
+    pub fn new(a: T, b: T) -> Self {
+        Holder { found: Found::One([a, b]) }
+    }
+    pub fn first(&self) -> Option<&T> {
+        match &self.found {
+            Found::One([a, _]) => Some(a),
+            Found::Nothing => None,
+        }
+    }
+}

@@ -3525,35 +3525,48 @@ fn only_ranges(docs: &Docs, id: Id) -> bool {
 
 /// A Rust type as the checker sees it: borrows and boxes don't show.
 pub fn written_type(t: &RustTy) -> Type {
+    written(t, false)
+}
+
+/// A Rust type in the brackets of another one: an array keeps its exact Rust
+/// type there, as `RustTy::exactly` does.
+fn written_exact(t: &RustTy) -> Type {
+    written(t, true)
+}
+
+fn written(t: &RustTy, inside: bool) -> Type {
     let path = |name: &str, args: Vec<Type>| Type::Path { segments: vec![name.to_string()], args };
+    let one = |t: &RustTy| Box::new(written(t, inside));
 
     match t {
         RustTy::Unit => Type::Tuple(vec![]),
         RustTy::Prim(p) if p == "never" => Type::Tuple(vec![]),
         RustTy::Prim(p) | RustTy::Param(p) | RustTy::Number(p) => path(p, vec![]),
         RustTy::Text(_) => path("String", vec![]),
-        RustTy::Vec(t) | RustTy::Slice(t) | RustTy::Array(t, _) | RustTy::Iter(t) => {
-            path("Vector", vec![written_type(t)])
+        RustTy::Vec(t) | RustTy::Slice(t) | RustTy::Iter(t) => path("Vector", vec![written(t, inside)]),
+        RustTy::Array(t, len) if inside => {
+            path(&format!("Rust.({ARRAY})"), vec![written(t, inside), path(len, vec![])])
         }
-        RustTy::Option(t) => Type::Option(Box::new(written_type(t))),
-        RustTy::Result(a, b) => path("Result", vec![written_type(a), written_type(b)]),
-        RustTy::Tuple(ts) => Type::Tuple(ts.iter().map(written_type).collect()),
-        RustTy::Box(t) | RustTy::Impl(t) => written_type(t),
-        RustTy::Ref(mutable, t) => Type::Ref { mutable: *mutable, inner: Box::new(written_type(t)) },
-        RustTy::Set(n, t) => path(n, vec![written_type(t)]),
-        RustTy::SortedMap(n, k, v) => path(n, vec![written_type(k), written_type(v)]),
-        RustTy::Map(k, v) => path("Map", vec![written_type(k), written_type(v)]),
-        RustTy::Range(t) | RustTy::AnyRange(t) => path("Range", vec![written_type(t)]),
+        RustTy::Array(t, _) => path("Vector", vec![written(t, inside)]),
+        RustTy::Option(t) => Type::Option(one(t)),
+        RustTy::Result(a, b) => path("Result", vec![written(a, inside), written(b, inside)]),
+        RustTy::Tuple(ts) => Type::Tuple(ts.iter().map(|t| written(t, inside)).collect()),
+        RustTy::Box(t) | RustTy::Impl(t) => written(t, inside),
+        RustTy::Ref(mutable, t) => Type::Ref { mutable: *mutable, inner: one(t) },
+        RustTy::Set(n, t) => path(n, vec![written(t, inside)]),
+        RustTy::SortedMap(n, k, v) => path(n, vec![written(k, inside), written(v, inside)]),
+        RustTy::Map(k, v) => path("Map", vec![written(k, inside), written(v, inside)]),
+        RustTy::Range(t) | RustTy::AnyRange(t) => path("Range", vec![written(t, inside)]),
         RustTy::Fn(ps, r, _) if ps.is_empty() => {
-            Type::Fn { params: vec![Type::Tuple(vec![])], ret: Box::new(written_type(r)) }
+            Type::Fn { params: vec![Type::Tuple(vec![])], ret: Box::new(written(r, inside)) }
         }
         RustTy::Fn(ps, r, _) => {
-            Type::Fn { params: ps.iter().map(written_type).collect(), ret: Box::new(written_type(r)) }
+            Type::Fn { params: ps.iter().map(|t| written(t, inside)).collect(), ret: Box::new(written(r, inside)) }
         }
         RustTy::Error => path("Error", vec![]),
-        RustTy::Named(n, args) => path(n, args.iter().map(written_type).collect()),
+        RustTy::Named(n, args) => path(n, args.iter().map(written_exact).collect()),
         RustTy::Twin(Ty::Named(n, _)) => path(n, vec![]),
-        RustTy::Assoc(name, args) => path(name, args.iter().map(written_type).collect()),
+        RustTy::Assoc(name, args) => path(name, args.iter().map(|t| written(t, inside)).collect()),
         RustTy::Core(_) | RustTy::Twin(_) => Type::Infer,
     }
 }
