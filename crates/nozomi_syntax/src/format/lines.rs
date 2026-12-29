@@ -12,6 +12,8 @@ pub(super) fn indentation(source: &str) -> String {
     // The new column of every line that starts with a token.
     let mut columns: Vec<Option<u32>> = vec![None; lexed.lines.len()];
     let mut blocks = vec![0u32];
+    // The column of the block that ended just now.
+    let mut closed = None;
     let mut boundary = true;
     let mut last_line = None;
     // How far the logical line moved to the right, and its first token.
@@ -46,7 +48,7 @@ pub(super) fn indentation(source: &str) -> String {
             }
             EventKind::Dedent => {
                 if blocks.len() > 1 {
-                    blocks.pop();
+                    closed = blocks.pop();
                 }
             }
             EventKind::Newline => boundary = true,
@@ -75,7 +77,10 @@ pub(super) fn indentation(source: &str) -> String {
                         shift = new.saturating_sub(old);
                         columns[line] = Some(new);
                     } else {
-                        columns[line] = Some(old + shift);
+                        // `.sum` in the column of the block would belong to the last line in it.
+                        let limit = closed.filter(|_| boundary && token.kind == TokenKind::Punct(Punct::Dot));
+                        columns[line] =
+                            Some(limit.map_or(old + shift, |c: u32| (old + shift).min(c.saturating_sub(2))));
                     }
                 }
 
@@ -87,6 +92,7 @@ pub(super) fn indentation(source: &str) -> String {
                 }
 
                 boundary = false;
+                closed = None;
                 last_line = Some(end);
                 last_token = Some(event.token);
             }

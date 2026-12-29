@@ -1995,3 +1995,20 @@ fn the_rest_of_a_list_pattern() {
     assert_eq!(format(source), after);
     assert_eq!(format(after), after);
 }
+
+/// Each program, and what `fmt` makes of it.
+fn becomes(all: &[(&str, &str)]) {
+    for (source, after) in all {
+        assert_eq!(format(source), *after, "{source}");
+        assert_eq!(format(after), *after, "again");
+    }
+}
+
+/// In the column of the arms it would belong to the last one.
+#[test]
+fn a_chain_goes_on_left_of_the_arms_in_it() {
+    becomes(&[(
+        "let first shapes =\n  shapes.map function\n      | .Dot p -> p.x\n      | .Line a _ -> a.x\n    .first\n",
+        "let first shapes =\n  shapes.map function\n    | .Dot p -> p.x\n    | .Line a _ -> a.x\n  .first\n",
+    )]);
+}
