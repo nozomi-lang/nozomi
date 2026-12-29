@@ -1,0 +1,7 @@
+4: error[c-library]: the field `call` of the C struct `Handler` can't be `(i32 -> i32)`
+8: error[c-library]: the C function `each_text` can't take `(&String -> i32)`
+9: error[c-library]: the C function `name_of` can't take `(i32 -> String)?`
+10: error[c-library]: the C function `handler` can't give `(i32 -> i32)`
+14: error[c-library]: a function that C calls can't use `order` from outside
+23: error[c-library]: a function that C calls can't use `sign` from outside
+24: error[c-library]: C has to know here which function it calls

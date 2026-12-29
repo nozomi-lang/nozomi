@@ -74,6 +74,7 @@ and no `path` can change unseen: write the `path` too.
 | `struct point`, `struct point *` | `Point`, `*mut Point`, with the struct in the block |
 | `enum color` | `i32` |
 | `void` as a result, or no parameters | `()` |
+| `int (*)(void *, int)` | `(*mut () -> i32 -> i32)`, or `(*mut () -> i32 -> i32)?` if it can be null |
 
 The compiler can't read the header of the library, so it can't see whether a line is right.
 Compare each one with the header.
@@ -84,7 +85,7 @@ A struct that only C looks into gets a line with its name, and is used behind a 
 extern "sqlite3" as Sqlite
   struct sqlite3
   val sqlite3_open : *const u8 -> *mut *mut sqlite3 -> i32
-  ignorable val sqlite3_close : *mut sqlite3 -> i32
+  val sqlite3_close : *mut sqlite3 -> i32
 
 struct Db
   handle: *mut Sqlite.sqlite3
@@ -92,7 +93,7 @@ struct Db
 impl Drop for Db
   let drop &mut self =
     // SAFETY: the handle came from `sqlite3_open`, and nobody uses it after this.
-    unsafe Sqlite.sqlite3_close self.handle
+    _ = unsafe Sqlite.sqlite3_close self.handle
 ```
 
 With fields, a struct has the layout of C. It can be given and returned as it is, or behind a
@@ -172,11 +173,55 @@ let main () =
 - A pointer to a value of Nozomi is right only as long as the value stays where it is. A Vector
   moves its items when it grows.
 
+## Functions That C Calls
+
+A parameter of a C function can be a function too. Write a `fun` there, or the name of a function of
+yours. Where the type ends in `?`, it is `Some by_size` or `None`:
+
+```fsharp sorted.nz
+use Nozomi.C
+
+extern "c" as LibC
+  val qsort : *mut i32 -> usize -> usize -> (*const i32 -> *const i32 -> i32) -> ()
+
+let by_size (a: *const i32) (b: *const i32) : i32 =
+  // SAFETY: `qsort` gives the places of two numbers in the list.
+  let (a, b) = unsafe (a.read, b.read)
+  if a < b then -1 else if a == b then 0 else 1
+
+let main () =
+  let mut numbers = Vector.from [5, -3, 9]
+  // SAFETY: there are so many numbers, and each has 4 bytes.
+  unsafe LibC.qsort (C.start_mut &mut numbers) numbers.len 4 by_size
+  print "#{numbers:?}"
+```
+
+```text
+[-3, 5, 9]
+```
+
+C only gets the address of the function, so it can't use a variable from outside. For that, most
+libraries take a `void *` and hand it to the function at each call. `C.pointer` makes one, and
+`C.value` gives the value back:
+
+```fsharp
+let add_row (data: *mut ()) (count: i32) (texts: *mut *mut u8) (_: *mut *mut u8) : i32 =
+  // SAFETY: the call below gives a Vector, and nobody else uses it until the call ends.
+  let rows: &mut Vector<String> = unsafe C.value data
+  …
+  0
+
+let code = unsafe Sqlite.sqlite3_exec db sql.start (Some add_row) (C.pointer &mut rows) Ptr.null_mut
+```
+
+- When such a function stops with an error, the program ends with the message, as always.
+- If the library calls it from another thread, it can't use anything that this thread changes.
+
 ## What Is Missing
 
-- Functions that C calls.
-- Functions with any number of arguments such as `printf`, unions, arrays in a struct, and macros. Write a `const` for
-  a number that a header gives with `#define`.
+- A function as the result of a C function, or as a field of a struct.
+- Functions with any number of arguments such as `printf`, unions, arrays in a struct, and macros.
+  Write a `const` for a number that a header gives with `#define`.
 - `nozomi run --check-unsafe` can't look into C.
 - A [crate for Rust](rust-crates.md#calling-nozomi-from-rust) can't use a C library.
 - C has its own buffer for what it prints. In a file or a pipe, its lines can come at another place

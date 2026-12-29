@@ -738,6 +738,11 @@ impl<'a> Printer<'a> {
                 format!("{}mut {}", borrow(lifetimes.lent), self.ty_with(t, Lifetimes::all(lifetimes.behind)))
             }
             Ty::RefMut(t) => format!("{}mut {}", borrow(here), ty(t)),
+            Ty::Ptr(of, _) if matches!(**of, Ty::Fn(..)) => {
+                let Ty::Fn(params, ret) = &**of else { unreachable!() };
+                let params: Vec<String> = params.iter().map(&ty).collect();
+                format!("Option<unsafe extern \"C\" fn({}) -> {}>", params.join(", "), ty(ret))
+            }
             Ty::Ptr(t, mutable) => format!("*{} {}", if *mutable { "mut" } else { "const" }, ty(t)),
         }
     }
@@ -1361,6 +1366,23 @@ impl{args} nz::Show for {name}{args} {{
         let (params, names, ret) = (params.collect::<Vec<_>>().join(", "), names.join(", "), self.ty(&f.ret));
         put!(self, "    unsafe extern \"C\" {{\n        #[link_name = {name:?}]\n");
         put!(self, "        fn in_c({params}) -> {ret};\n    }}\n    unsafe {{ in_c({names}) }}");
+    }
+
+    /// The address of a function for C. A closure has none that C can call, so a function around
+    /// it does.
+    fn callback(&mut self, closure: Option<&Expr>) {
+        let Some(closure) = closure else {
+            return put!(self, "None");
+        };
+        let Ty::Fn(types, ret) = closure.ty.strip() else { unreachable!() };
+        let types: Vec<String> = types.iter().map(|t| self.ty(t)).collect();
+        let params: String = types.iter().enumerate().map(|(i, t)| format!("p{i}: {t}, ")).collect();
+        let names: String = (0..types.len()).map(|i| format!("p{i}, ")).collect();
+        let (types, ret) = (types.join(", "), self.ty(ret));
+
+        put!(self, "{{ unsafe extern \"C\" fn back({params}) -> {ret} {{ (");
+        self.expr(closure);
+        put!(self, ")({names}) }} Some(back as unsafe extern \"C\" fn({types}) -> {ret}) }}");
     }
 
     fn block(&mut self, stmts: &[Stmt], last: Option<&Expr>) {
@@ -3247,6 +3269,7 @@ impl{args} nz::Show for {name}{args} {{
                 let ty = self.ty(&e.ty);
                 put!(self, "nz::default::<{ty}>()");
             }
+            "c.callback" => self.callback(xs.first()),
             "float.from" => {
                 let ty = self.ty(&e.ty);
                 put!(self, "nz::Number::to_{ty}(");

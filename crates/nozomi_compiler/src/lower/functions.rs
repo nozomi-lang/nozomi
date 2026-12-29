@@ -442,6 +442,10 @@ impl<'a> Lowerer<'a> {
             }
         }
 
+        if def.is_c {
+            actual = ps.iter().map(|p| c_functions::c_param(self.ty_with(&p.ty, &subst))).collect();
+        }
+
         let mut of_impl = subst.clone();
 
         if let (Some(p), Some(a), true) = (ps.first(), actual.first(), def.receiver.is_some()) {

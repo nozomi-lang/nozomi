@@ -1137,8 +1137,10 @@ let main () = print (try length "nozomi")
 
 The types are numbers, `bool`, pointers, and structs of the block, which have the layout of C. One
 that only C looks into needs no fields: `struct sqlite3` is a line of the block, and `*mut sqlite3`
-its type. The module `C` turns texts and Vectors into pointers, and back. `ignorable val` is for a result that a call may leave unused. Any library but `c` and `m`
-needs a line under `[c]` in `package.toml`: `sqlite3 = "3.40"` if `pkg-config` knows it, or
+its type. The module `C` turns texts and Vectors into pointers, and back. A parameter can be a
+function that C calls, `(*mut () -> i32)`, but it can't use a variable from outside. `ignorable val`
+is for a result that a call may leave unused. Any library but `c` and `m` needs a line under `[c]`
+in `package.toml`: `sqlite3 = "3.40"` if `pkg-config` knows it, or
 `mine = { lib = "mine", path = "lib" }`.
 
 A Rust derive is written by its path, with no `use`:

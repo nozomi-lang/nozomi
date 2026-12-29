@@ -282,6 +282,61 @@ let main () =
     print Mine.origin.read.y
 ";
 
+const CALLBACKS_IN_C: &str = "\
+#include <stddef.h>
+#include <stdint.h>
+struct step { int32_t number; double sum; };
+typedef void (*handler)(void *data, struct step step);
+static handler kept;
+static void *kept_data;
+void on_step(void *data, handler of) { kept_data = data; kept = of; }
+int32_t run_steps(int32_t count) {
+  struct step step = { 0, 0 };
+  if (!kept) return 0;
+  while (step.number < count) { step.number++; step.sum += 0.5; kept(kept_data, step); }
+  return count;
+}
+struct step last_step(struct step (*next)(int32_t), int32_t at) { return next(at); }
+";
+
+const CALLBACKS: &str = "\
+use Nozomi.C
+
+extern \"mine\" as Mine
+  struct Step deriving Debug
+    number: i32
+    sum: f64
+  val on_step : *mut () -> (*mut () -> Step -> ())? -> ()
+  val run_steps : i32 -> i32
+  val last_step : (i32 -> Step) -> i32 -> Step
+
+struct Log
+  lines: Vector<String>
+
+let note (data: *mut ()) (step: Mine.Step) =
+  assert step.number < 3
+  // SAFETY: `noted` gives a `Log`.
+  let log: &mut Log = unsafe C.value data
+  log.lines.push \"#{step.number}: #{step.sum}\"
+
+let noted (count: i32) : Vector<String> =
+  let mut log = Log { lines: [] }
+  // SAFETY: C calls `note` only until the log ends.
+  unsafe
+    Mine.on_step (C.pointer &mut log) (Some note)
+    assert Mine.run_steps count == count
+    Mine.on_step Ptr.null_mut None
+    assert Mine.run_steps count == 0
+  log.lines
+
+let main () =
+  print (noted 2 |> .join \", \")
+  // SAFETY: it only calls the function.
+  let last = unsafe Mine.last_step (fun number -> Mine.Step { number, sum: 1.5 }) 7
+  print \"#{last:?}\"
+  _ = noted 3
+";
+
 const TYPES: &str = "\
 extern \"c\" as LibC
   struct file
@@ -313,6 +368,16 @@ fn a_struct_has_the_layout_of_c() {
         Line { from_point: Point { x: 2.0, y: 1.0 }, to_point: Point { x: 1.0, y: 2.0 }, kind: 8 }\n\
         11.0 13.0\n1.5\n";
     assert_eq!(nozomi(&folder, &["run", "main.nz"]), (Some(0), expected.into()));
+}
+
+#[test]
+fn c_calls_a_function() {
+    let folder = package("callbacks", IN_FOLDER, CALLBACKS);
+    static_library(&folder, CALLBACKS_IN_C);
+    let (code, out) = nozomi(&folder, &["run", "main.nz"]);
+    let expected = "1: 0.5, 2: 1.0\nStep { number: 7, sum: 1.5 }\nerror: this isn't true: `step.number < 3`";
+    assert!(out.starts_with(expected) && out.contains("main.nz:15:"), "{out}");
+    assert_eq!(code, Some(1));
 }
 
 #[test]

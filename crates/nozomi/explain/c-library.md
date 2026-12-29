@@ -26,3 +26,7 @@ let main () =
 
 Any library but `c` and `m` needs a line under `[c]` in `package.toml`: `z = { lib = "z" }`, or
 `sqlite3 = "3.40"` if `pkg-config` knows it.
+
+A function that C calls can't use a variable from outside, since C only gets its address. Give the
+value through the `void *` that such a library hands on, with `C.pointer &mut value`, and take it
+with `C.value` in the function.

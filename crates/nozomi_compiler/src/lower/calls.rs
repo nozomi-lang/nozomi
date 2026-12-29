@@ -694,6 +694,7 @@ impl<'a> Lowerer<'a> {
                     self.same_borrows(x, &t)
                 }
                 Some(a) => match &t {
+                    Ty::Ptr(of, _) if matches!(**of, Ty::Fn(..)) => self.callback(a, of, p.ty.as_ref(), span),
                     Ty::Ref(inner) => {
                         let x = self.arg(a, Some(inner));
 

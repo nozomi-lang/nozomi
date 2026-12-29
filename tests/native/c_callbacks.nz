@@ -1,0 +1,43 @@
+// Functions that C calls.
+
+use Nozomi.C
+
+extern "c" as LibC
+  val abs : i32 -> i32
+  val atexit : (() -> ())? -> i32
+  val qsort : *mut i32 -> usize -> usize -> (*const i32 -> *const i32 -> i32) -> ()
+  val bsearch
+    : *const i32 -> *const i32 -> usize -> usize -> (*const i32 -> *const i32 -> i32)? -> *const i32
+
+unsafe let compared (a: *const i32) (b: *const i32) : i32 =
+  // SAFETY: C gives the places of two numbers.
+  let (a, b) = unsafe (a.read, b.read)
+  if a < b then -1 else if a == b then 0 else 1
+
+let sort (numbers: &mut Vector<i32>) (is_back: bool) =
+  let count = numbers.len
+  let start = C.start_mut &mut numbers
+
+  // SAFETY: `count` numbers of 4 bytes start there.
+  unsafe
+    if is_back then
+      LibC.qsort start count 4 (fun a b -> compared b a)
+    else
+      LibC.qsort start count 4 compared
+
+let contains (numbers: &Vector<i32>) (wanted: i32) : bool =
+  // SAFETY: `numbers` are sorted, and stay during the call.
+  let found = unsafe
+    LibC.bsearch (Ptr.from_ref &wanted) (C.start numbers) numbers.len 4 (Some compared)
+  !found.is_null
+
+let main () =
+  let mut numbers = Vector.from [5, -3, 9, 1]
+  sort &mut numbers false
+  print "#{numbers:?} #{contains numbers 9} #{contains numbers 4}"
+  sort &mut numbers true
+  print "#{numbers:?}"
+
+  // SAFETY: the function only prints.
+  let code = unsafe LibC.atexit (Some (fun () -> eprint "the end"))
+  print (unsafe LibC.abs code)
