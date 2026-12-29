@@ -2,10 +2,12 @@
 //!
 //! A parameter that is a function is a `&dyn Fn`. If a `par for` calls it, it has to be a
 //! `&(dyn Sync + Fn)`, and then it can't use a value that only one thread may have, such as an
-//! `Rc`. `names.retain` calls its function right there, so that one can use any value.
+//! `Rc`. `names.retain` calls its function right there, so that one can use any value. Tasks
+//! and futures stay on their thread too.
 //!
 //! A finished program has a copy of the function for each function that it gets, as in Rust:
-//! a call through a `dyn` for each pixel of an image takes longer than the work itself.
+//! a call through a `dyn` for each pixel of an image takes longer than the work itself. An
+//! `async` function has one for all.
 
 use crate::core::{Expr, Kind, Program, Stmt, Ty};
 use nozomi_syntax::table::{HashMap, HashSet, New};
@@ -77,11 +79,15 @@ pub(super) fn functions(p: &Program) -> Functions {
             continue;
         }
 
-        if f.is_async || fixed.contains(&f.name) {
+        if fixed.contains(&f.name) {
             walk.shared.extend(walk.params.values().cloned());
         } else {
             walk.current = f.name.clone();
-            walk.copied.extend(walk.params.values().cloned());
+
+            if !f.is_async {
+                walk.copied.extend(walk.params.values().cloned());
+            }
+
             walk.expr(&mut f.body.clone());
         }
     }
@@ -146,7 +152,7 @@ impl Walk<'_> {
                 }
             }
             Kind::Std(name, xs) if calls_here(name) => xs.iter_mut().for_each(|x| self.argument(x, None)),
-            Kind::Closure { .. } | Kind::Scope(..) | Kind::Keeping(..) => self.parts(e, Some(Goal::Anywhere)),
+            Kind::Closure { .. } => self.parts(e, Some(Goal::Anywhere)),
             Kind::Block(stmts, last) => {
                 for stmt in std::mem::take(stmts) {
                     let goal = matches!(stmt, Stmt::For { par: true, .. }).then_some(Goal::Anywhere);

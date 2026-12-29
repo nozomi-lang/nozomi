@@ -1,0 +1,32 @@
+// A socket stays on its thread, and so does an `async` function that gets a function using it.
+
+let async twice<T> (work: () -> async T) : T =
+  _ = await work ()
+  await work ()
+
+/// Hands the function on, into a task as well.
+let async three_times (work: () -> async Result<(), Net.Error>) : Result<(), Net.Error> =
+  await Task.scope fun tasks ->
+    tasks.spawn (work ())
+    try await twice work
+    Ok ()
+
+/// This one may be called on every core, so it takes no socket.
+let async on_all (work: &u32 -> async u32) =
+  let sum = Atomic.new 0u32
+  par for i in 0..4u32
+    _ = sum.fetch_add (await work i) .Relaxed
+  sum.load .Relaxed
+
+let async main () : Result<(), Net.Error> =
+  let listener = try Net.listen "127.0.0.1:0"
+  let (there, here) = try await try_join (Net.connect listener.address) listener.accept
+
+  try await twice fun () -> there.write_text "a"
+  try await three_times fun () -> there.write_text "b"
+  try there.finish
+  print "#{(String.from_utf8 (try await here.read_all)).unwrap}"
+
+  let async double (n: &u32) = n * 2
+  print "#{await on_all double}"
+  Ok ()
