@@ -1158,10 +1158,15 @@ impl Printer<'_> {
     }
     /// Is a value of this type the same in Rust and in Nozomi?
     pub(super) fn is_same(&self, t: &RustTy) -> bool {
-        t.is_same()
-            && !t.any(
-                &|t| matches!(t, RustTy::Tuple(ts) if self.is_last_first(&ts.iter().map(owned).collect::<Vec<_>>())),
-            )
+        t.is_same() && !self.has_last_first(t)
+    }
+    /// A tuple in the brackets of a Rust type, as in `Arc<(A, B)>`, is Rust's own.
+    fn has_last_first(&self, t: &RustTy) -> bool {
+        match t {
+            RustTy::Named(..) => false,
+            RustTy::Tuple(ts) if self.is_last_first(&ts.iter().map(owned).collect::<Vec<_>>()) => true,
+            t => t.parts().into_iter().any(|t| self.has_last_first(t)),
+        }
     }
 }
 

@@ -1,0 +1,29 @@
+use Rust.std.collections.VecDeque
+use Rust.std.sync.Arc
+use Rust.std.sync.Condvar
+use Rust.std.sync.Mutex
+use Rust.std.thread.spawn
+
+/// The example of Rust's `Condvar`. The pair is Rust's own there, so nothing copies the `Arc`
+/// to look into it.
+let main () =
+  let pair = Arc.new (Mutex.new false, Condvar.new)
+  let other = pair.clone
+
+  let thread = spawn move fun () ->
+    let mut started = other.0.lock.unwrap
+    started = true
+    other.1.notify_one
+
+  let mut started = pair.0.lock.unwrap
+  while !(*started)
+    started = (pair.1.wait started).unwrap
+
+  print "started: #{*started}, #{Arc.strong_count &pair <= 2}"
+  drop started
+  thread.join.unwrap
+
+  // Neither has a `clone`.
+  let mut waiting = VecDeque.new
+  waiting.push_back (Mutex.new 1u8, Mutex.new 2u8)
+  print "#{waiting.len} #{*waiting[0].1.lock.unwrap}"
