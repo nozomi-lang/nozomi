@@ -259,3 +259,33 @@ impl Paper {
         matches!(self.0, std::borrow::Cow::Owned(_))
     }
 }
+
+/// Something with an address on it.
+#[derive(Clone, Debug)]
+pub struct Parcel<T>(String, T);
+
+impl Parcel<()> {
+    pub fn to(who: &str) -> Parcel<()> {
+        Parcel(who.into(), ())
+    }
+}
+impl<T> Parcel<T> {
+    pub fn new(inside: T) -> Parcel<T> {
+        Parcel("nobody".into(), inside)
+    }
+
+    pub fn with<U>(self, inside: U) -> Parcel<U> {
+        Parcel(self.0, inside)
+    }
+
+    pub fn who(&self) -> String {
+        self.0.clone()
+    }
+
+    pub fn inside(&self) -> &T {
+        &self.1
+    }
+}
+
+/// Most parcels are letters.
+pub type Letter<T = Paper> = Parcel<T>;

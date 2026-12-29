@@ -24,6 +24,16 @@ pub struct UsedName {
     pub span: Span,
 }
 
+/// Another name for a type of a Rust crate, in front of a function.
+#[derive(Clone, Debug)]
+pub struct Aliased {
+    pub params: Vec<String>,
+    pub ty: Type,
+    /// The same, with the parameters that have a default. That counts only if nothing else says
+    /// what they are.
+    pub open: Option<(Vec<String>, Type)>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct File {
     pub items: Vec<Stmt>,
@@ -44,7 +54,7 @@ pub struct File {
     pub uses_crates: bool,
     /// What another name for a Rust type stands for, where it is used: the
     /// `Vector3` of `Vector3.new`, and the parameters that this leaves open.
-    pub aliased: HashMap<Span, (Vec<String>, Type)>,
+    pub aliased: HashMap<Span, Aliased>,
     /// The function that some type parameters of Rust functions can be, by the
     /// name of a bound on them.
     pub shapes: HashMap<String, Type>,

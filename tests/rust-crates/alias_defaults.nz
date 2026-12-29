@@ -1,0 +1,13 @@
+// `type Letter<T = Paper> = Parcel<T>`: the `Paper` counts where a type is written, and not in
+// front of a function.
+
+use Rust.desk.{Letter, Paper}
+
+let who (letter: &Letter) : String = "#{letter.who}, made here: #{letter.inside.is_made}"
+
+let main () =
+  print (Letter.to "Ada").who
+  print (who ((Letter.to "Ada").with (Paper.from "hello")))
+  print (Letter.new 5u8).inside
+  let letter = Letter.new (Paper.from "hello")
+  print (who letter)

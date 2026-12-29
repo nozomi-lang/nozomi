@@ -42,8 +42,9 @@ pub enum Found {
     Type(String),
     /// A `PathBuf`, which is a type only in the brackets of another one.
     Text(String),
-    /// Another name for a type: its parameters, and what it stands for.
-    Alias(String, Vec<String>, Type),
+    /// Another name for a type: its parameters, and what it stands for. Then the same with those
+    /// that have a default, if there are any.
+    Alias(String, Vec<String>, Type, Option<(Vec<String>, Type)>),
 }
 
 pub struct Importer {
@@ -603,7 +604,10 @@ impl Importer {
                                 Found::Type(name)
                             }
                         }
-                        t => Found::Alias(full, self.alias_params(&docs, id), written_type(&t)),
+                        t => {
+                            let open = self.open_alias(&docs, id);
+                            Found::Alias(full, self.alias_params(&docs, id), written_type(&t), open)
+                        }
                     }
                 }
                 other => return refused(&format!("a {other}")),
@@ -2040,6 +2044,22 @@ impl Importer {
         let data = inner(docs.item(id).ok_or("rustdoc doesn't describe it")?).1;
         let params = type_params(data).into_iter().filter(|p| !p.1).map(|p| RustTy::Param(p.0)).collect();
         self.meaning(&docs, data, params)
+    }
+
+    /// An alias in front of a function, as in `Request.get`: what `type Request<T = Body>` says
+    /// about its `T` doesn't count there.
+    fn open_alias(&mut self, docs: &Rc<Docs>, id: Id) -> Option<(Vec<String>, Type)> {
+        let (docs, id) = self.origin(docs, id).ok()?;
+        let data = inner(docs.item(id)?).1;
+        let params = type_params(data);
+
+        if !params.iter().any(|p| p.1) || has_number(data) {
+            return None;
+        }
+
+        let params: Vec<String> = params.into_iter().map(|p| p.0).collect();
+        let t = self.meaning(&docs, data, params.iter().cloned().map(RustTy::Param).collect()).ok()?;
+        Some((params, written_type(&t)))
     }
 
     /// What an alias stands for with these arguments.
@@ -4508,6 +4528,10 @@ fn is_static_text(input: &Json) -> bool {
 /// Is this borrow a `&'static T`?
 fn is_lent_for_ever(borrow: &Json) -> bool {
     borrow.has("lifetime").and_then(Json::str) == Some("'static")
+}
+fn has_number(data: &Json) -> bool {
+    let params = data.get("generics").and_then(|g| g.get("params")).map(|p| p.items()).unwrap_or_default();
+    params.iter().any(|p| p.get("kind").is_some_and(|k| k.has("const").is_some()))
 }
 /// Which of the type parameters that don't keep a default are numbers.
 fn numbers_in(data: &Json) -> Vec<bool> {

@@ -562,9 +562,20 @@ impl<'a> Checker<'a> {
         }
 
         let found = if tn.starts_with("Rust.") {
-            let of = self.aliased.and_then(|a| a.get(base)).map(|(params, t)| {
-                let open = params.iter().map(|p| (p.clone(), self.fresh(Kind::Any, base))).collect();
-                self.conv_type(&rust_types::without_lost_families(t, params), &open, base)
+            let of = self.aliased.and_then(|a| a.get(base)).map(|alias| {
+                let mut known: HashMap<_, _> =
+                    alias.params.iter().map(|p| (p.clone(), self.fresh(Kind::Any, base))).collect();
+                let usual = rust_types::without_lost_families(&alias.ty, &alias.params);
+                let usual = self.conv_type(&usual, &known, base);
+                let Some((params, open)) = &alias.open else { return usual };
+
+                for p in params {
+                    known.entry(p.clone()).or_insert_with(|| self.fresh(Kind::Any, base));
+                }
+
+                let open = self.conv_type(&rust_types::without_lost_families(open, params), &known, base);
+                self.usual.push((open.clone(), usual, base.clone()));
+                open
             });
             let found = self.rust_method(name, of.as_ref(), &tn, span);
 

@@ -571,7 +571,9 @@ pub struct Checker<'a> {
     lengths: Option<&'a HashMap<String, String>>,
     uses_crates: bool,
     versions: HashMap<Span, String>,
-    aliased: Option<&'a HashMap<Span, (Vec<String>, Type)>>,
+    aliased: Option<&'a HashMap<Span, Aliased>>,
+    /// The type before a function that an alias names, and what it is if nothing says more.
+    usual: Vec<(Ty, Ty, Span)>,
     /// The associated types of Rust's traits: for these types, it is that one.
     families: HashMap<String, Vec<(Vec<Ty>, Ty)>>,
     /// A type is read that is for any `T`, so its associated types stay open.
@@ -830,6 +832,7 @@ impl<'a> Checker<'a> {
             trait_calls: HashSet::new(),
             versions: HashMap::new(),
             aliased: None,
+            usual: Vec::new(),
             families: HashMap::new(),
             is_scheme: false,
             asked: HashMap::new(),

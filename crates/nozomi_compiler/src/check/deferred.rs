@@ -59,6 +59,12 @@ impl<'a> Checker<'a> {
             self.expect(&con("f64"), &t, &span);
         }
 
+        for (t, usual, span) in std::mem::take(&mut self.usual) {
+            if self.has_open(&t) && self.could_be(&t, &usual) {
+                self.expect(&usual, &t, &span);
+            }
+        }
+
         self.settle_units();
 
         self.solve(false);

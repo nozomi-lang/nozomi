@@ -873,7 +873,7 @@ struct Linker {
     /// `type Row = Vector<u32>`, by the full name.
     aliases: HashMap<String, type_names::Alias>,
     /// See `File`.
-    aliased: HashMap<Span, (Vec<String>, Type)>,
+    aliased: HashMap<Span, Aliased>,
     /// Those whose meaning is being looked up.
     inside_aliases: Vec<String>,
     /// The text of the methods that `distinct` types get.
@@ -2283,8 +2283,8 @@ impl Linker {
             Ok((Found::Function(full), used)) => Some((Target::Item(full, Item::Value), used)),
             Ok((Found::Struct(full), used)) => Some((Target::Item(full, Item::Struct), used)),
             Ok((Found::Type(full) | Found::Text(full), used)) => Some((Target::Item(full, Item::Type), used)),
-            Ok((Found::Alias(full, generics, ty), used)) => {
-                self.add_rust_alias(full.clone(), generics, ty, span);
+            Ok((Found::Alias(full, generics, ty, open), used)) => {
+                self.add_rust_alias(full.clone(), (generics, ty), open, span);
                 Some((Target::Item(full, Item::Type), used))
             }
             Err(problem) => {

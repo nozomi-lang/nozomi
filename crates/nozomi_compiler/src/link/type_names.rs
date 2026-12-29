@@ -25,6 +25,8 @@ pub(super) struct Alias {
     span: Span,
     /// The file it is in. One of a Rust crate has none.
     module: Option<usize>,
+    /// See `Aliased`.
+    open: Option<(Vec<String>, Type)>,
 }
 
 /// Each `distinct` type as a struct.
@@ -254,20 +256,31 @@ impl Linker {
     pub(super) fn add_aliases(&mut self, module: usize) {
         for item in &self.modules[module].items {
             if let Stmt::Type(TypeItem { name, generics, ty: Some(ty), span, .. }) = item {
-                let alias =
-                    Alias { generics: generics.clone(), ty: ty.clone(), span: span.clone(), module: Some(module) };
+                let alias = Alias {
+                    generics: generics.clone(),
+                    ty: ty.clone(),
+                    span: span.clone(),
+                    module: Some(module),
+                    open: None,
+                };
                 self.aliases.insert(self.modules[module].full(name), alias);
             }
         }
     }
 
-    pub(super) fn add_rust_alias(&mut self, full: String, generics: Vec<String>, ty: Type, span: &Span) {
-        self.aliases.entry(full).or_insert(Alias { generics, ty, span: span.clone(), module: None });
+    pub(super) fn add_rust_alias(
+        &mut self,
+        full: String,
+        (generics, ty): (Vec<String>, Type),
+        open: Option<(Vec<String>, Type)>,
+        span: &Span,
+    ) {
+        self.aliases.entry(full).or_insert(Alias { generics, ty, span: span.clone(), module: None, open });
     }
 
     /// The type that `full` stands for, if it is another name for one.
     pub(super) fn meaning(&mut self, full: &str) -> Option<(Vec<String>, Type)> {
-        let Alias { generics, mut ty, span, module } = self.aliases.get(full)?.clone();
+        let Alias { generics, mut ty, span, module, .. } = self.aliases.get(full)?.clone();
         let Some(module) = module else { return Some((generics, ty)) };
 
         if self.inside_aliases.iter().any(|a| a == full) {
@@ -288,8 +301,10 @@ impl Linker {
     }
 
     /// The Rust type that `full` is another name for.
-    pub(super) fn rust_meaning(&mut self, full: &str) -> Option<(Vec<String>, Type)> {
-        self.meaning(full).filter(|m| matches!(&m.1, Type::Path { segments, .. } if segments[0].starts_with("Rust.")))
+    pub(super) fn rust_meaning(&mut self, full: &str) -> Option<Aliased> {
+        let is_rust = |t: &Type| matches!(t, Type::Path { segments, .. } if segments[0].starts_with("Rust."));
+        let (params, ty) = self.meaning(full).filter(|m| is_rust(&m.1))?;
+        Some(Aliased { params, ty, open: self.aliases.get(full).and_then(|a| a.open.clone()) })
     }
 
     /// `type Row = Vector<u32>`: `Row.new` is `Vector.new`.
