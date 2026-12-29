@@ -54,6 +54,8 @@ pub struct Importer {
     names: HashMap<Vec<String>, String>,
     /// The public path of each trait of Rust's library, by where it was declared.
     std_traits: HashMap<Vec<String>, String>,
+    /// The types whose `from` always takes the same list.
+    from_lists: HashSet<String>,
     /// Where each type is described, by its Nozomi name.
     homes: HashMap<String, (Rc<Docs>, Id)>,
     /// The traits with an associated type that the program needs, by where they were
@@ -255,6 +257,7 @@ impl Importer {
             crates: Crates::default(),
             names: HashMap::new(),
             std_traits: HashMap::new(),
+            from_lists: HashSet::new(),
             homes: HashMap::new(),
             family_traits: HashMap::new(),
             read_impls: HashSet::new(),
@@ -770,6 +773,7 @@ impl Importer {
                 declared.path[0]
             ));
         };
+
         let name = format!("Rust.{}", public.replace("::", "."));
         self.names.insert(declared.path.clone(), name.clone());
         self.add_type(&name, &public, declared.kind == "struct", origin, own_id);
@@ -3252,13 +3256,48 @@ impl Importer {
         let wanted = |n: &str| members.contains(n) || matches!(n, "next" | "deref" | "deref_mut");
         // The methods of the type itself come before those of traits.
         let mut taken = Taken::new();
-        self.methods_in(p, &ids(data.get("impls")), scope, &wanted, &mut taken);
-
+        let here = ids(data.get("impls"));
         // `Cursor` is in `core`, and `Read for Cursor` in `alloc`, where `Read` is.
-        for (elsewhere, impls) in self.impls_elsewhere(p) {
-            let scope = Scope { docs: elsewhere.docs.clone(), ..scope.clone() };
-            self.methods_in(&elsewhere, &impls, &scope, &wanted, &mut taken);
+        let elsewhere = self.impls_elsewhere(p);
+        let all = [(p, &here)].into_iter().chain(elsewhere.iter().map(|(p, impls)| (p, impls)));
+
+        if wanted("from") && self.takes_one_list(all, scope) {
+            self.from_lists.insert(p.name.clone());
         }
+
+        self.methods_in(p, &here, scope, &wanted, &mut taken);
+
+        for (elsewhere, impls) in &elsewhere {
+            let scope = Scope { docs: elsewhere.docs.clone(), ..scope.clone() };
+            self.methods_in(elsewhere, impls, &scope, &wanted, &mut taken);
+        }
+    }
+
+    /// Does each `from` of this type take the same list, as the `Vec<T>` and the `[T; N]` of a
+    /// `BinaryHeap<T>`? Then the argument says what the `T` is.
+    fn takes_one_list<'i>(&mut self, all: impl Iterator<Item = (&'i Pending, &'i Vec<Id>)>, scope: &Scope) -> bool {
+        let mut found: Vec<String> = Vec::new();
+
+        for (p, impls) in all {
+            let scope = Scope { docs: p.docs.clone(), types: HashMap::new(), ..scope.clone() };
+
+            for imp in impls.iter().filter_map(|id| p.docs.item(*id)).map(|item| inner(item).1) {
+                // Each type has the `impl<T> From<T> for T` of Rust's library.
+                let is_own = imp.has("blanket_impl").is_none() && is_for_the_type(imp, p.id);
+                let Some(tr) = imp.has("trait").filter(|tr| is_own && is_from(tr)) else { continue };
+                let Some(Ok(t)) = only_type_arg(tr.has("args")).map(|t| self.ty(t, &scope)) else { continue };
+                let is_open = t.any(&|t| matches!(t, RustTy::Param(_)));
+
+                if !is_open || !matches!(t, RustTy::Vec(_) | RustTy::Array(..)) {
+                    return false;
+                }
+
+                found.push(format!("{:?}", written_type(&t)));
+            }
+        }
+
+        found.dedup();
+        found.len() == 1
     }
 
     /// The impls for this type in the crates of the traits that the program names, and in all
@@ -3375,6 +3414,7 @@ impl Importer {
         }
 
         let of = scope.self_ty.clone().unwrap_or(RustTy::Unit);
+
         let trait_path = trait_id.and_then(|id| p.docs.declared(id)).map(|d| d.path.clone());
         let mut from_trait = None;
         let mut trait_docs = None;
@@ -3396,6 +3436,7 @@ impl Importer {
             }
 
             let public = self.trait_path(&p.docs, id).ok_or("its trait can't be named")?;
+
             let tr = imp.get("trait").ok_or("a trait is unknown")?;
             let args = self.args(tr, &scope)?;
             let imported = self.traits.iter().any(|t| t.docs.declared(t.id).is_some_and(|d| d.path == declared.path));
@@ -3505,7 +3546,9 @@ impl Importer {
                 continue;
             }
 
-            if one_of_many && !is_from_any(imp) && from_trait.as_ref().is_some_and(|t| !t.1.is_empty()) {
+            let is_clear = is_from_any(imp) || self.from_lists.contains(&p.name);
+
+            if one_of_many && !is_clear && from_trait.as_ref().is_some_and(|t| !t.1.is_empty()) {
                 // The argument says which one is meant.
                 def.generics.push("From".into());
                 def.params = vec![self.param("from".into(), &RustTy::Param("From".into()))];
@@ -4024,16 +4067,19 @@ fn is_for_the_type(imp: &Json, ty: Id) -> bool {
     imp.get("for").and_then(|f| f.get("resolved_path")).and_then(|p| p.get("id")).and_then(id) == Some(ty)
 }
 
+fn is_from(tr: &Json) -> bool {
+    tr.get("path").and_then(Json::str).is_some_and(|p| p.rsplit("::").next() == Some("From"))
+}
+
 /// Is it `impl<T> From<T> for Arc<T>`?
 fn is_from_any(imp: &Json) -> bool {
     fn first(args: Option<&Json>) -> Option<&str> {
         args?.get("angle_bracketed")?.get("args")?.items().iter().find_map(|a| a.get("type")?.get("generic")?.str())
     }
 
-    let Some(tr) = imp.has("trait") else { return false };
-    let is_from = tr.get("path").and_then(Json::str).is_some_and(|p| p.rsplit("::").next() == Some("From"));
+    let Some(tr) = imp.has("trait").filter(|tr| is_from(tr)) else { return false };
     let own = imp.get("for").and_then(|t| first(t.get("resolved_path")?.has("args")));
-    is_from && imp.has("blanket_impl").is_none() && own.is_some() && own == first(tr.has("args"))
+    imp.has("blanket_impl").is_none() && own.is_some() && own == first(tr.has("args"))
 }
 
 /// Does this type have a `Deref`?

@@ -1,0 +1,27 @@
+use Rust.std.collections.BTreeMap
+use Rust.std.collections.BTreeSet
+use Rust.std.collections.BinaryHeap
+use Rust.std.collections.VecDeque
+
+let largest (of: &Vector<u32>) : u32? = (BinaryHeap.from of.clone).pop
+
+/// The list says what is in the collection, and that says what a number in a question is.
+let main () =
+  print "#{(BinaryHeap.from [3u32, 1, 2]).into_sorted_vec:?}"
+  let own = [5u32, 9]
+  print "#{largest &own:?}"
+  for list in [own.clone, own]
+    print (BinaryHeap.from list.clone).len
+
+  let set = BTreeSet.from [1u32, 2, 3]
+  print "#{set.contains 2} #{(set.range (2..10)).collect:?} #{set.last:?}"
+
+  let map = BTreeMap.from [(1u32, "one"), (2, "two")]
+  print "#{map.get 1:?} #{map:?}"
+
+  let mut queue = VecDeque.from [1u8, 2]
+  queue.push_front 0
+  print "#{queue:?} #{queue.contains 2}"
+
+  let empty: BinaryHeap<u32> = BinaryHeap.from []
+  print empty.len

@@ -25,6 +25,7 @@ impl<'a> Checker<'a> {
         }
 
         self.settle_logic();
+        self.settle_keys();
 
         if self.is_eval {
             self.numbers_are_i64();
@@ -274,6 +275,30 @@ impl<'a> Checker<'a> {
             if let Some(Deferred::Logic { sides, span }) = self.try_deferred(d) {
                 self.expect(&con("bool"), &sides, &span);
             }
+        }
+
+        self.solve(false);
+    }
+
+    /// `seen.contains 1`: a number that nothing else says the type of has that of the keys.
+    fn settle_keys(&mut self) {
+        let is_number = |t: &Ty| match self.resolve(t) {
+            Ty::Var(v) => matches!(self.vars[v as usize].kind, Kind::Int | Kind::Float | Kind::Num),
+            _ => false,
+        };
+        let mut found = Vec::new();
+
+        for d in &self.deferred {
+            let Deferred::Item { of, name, result, span } = d else { continue };
+            let is_key = name.starts_with(ASKED) && name.ends_with(" Borrow");
+
+            if is_key && is_number(result) && !self.has_open(of) && self.could_be(result, of) {
+                found.push((of.clone(), result.clone(), span.clone()));
+            }
+        }
+
+        for (of, key, span) in found {
+            self.expect(&of, &key, &span);
         }
 
         self.solve(false);
