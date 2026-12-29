@@ -1,0 +1,9 @@
+use Rust.shapes.say_to
+use Rust.std.io.Cursor
+
+/// A `Cursor` that owns the list can be written through.
+let main () =
+  let out: Vector<u8> = []
+  let mut written = Cursor.new out
+  say_to (&mut written) "tea"
+  print (written.into_inner.len > 0)

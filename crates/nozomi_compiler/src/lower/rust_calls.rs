@@ -647,6 +647,33 @@ impl<'a> Lowerer<'a> {
         let ret = filled(self, &f.ret);
         let of = if let Path::Method(of, ..) = &path { Some(of) } else { None };
 
+        // Rust's `Cursor<&mut Vec<u8>>` writes through a trait that is private, and
+        // Nozomi's list is not Rust's `Vec`. The list has to belong to the `Cursor`.
+        let is_borrowed_list = |t: &RustTy| matches!(t, RustTy::Ref(true, inside) if matches!(&**inside, RustTy::Core(Ty::Vector(_)) | RustTy::Vec(_)));
+        let is_cursor = |t: &RustTy| match t {
+            RustTy::Named(n, args) => {
+                let path = self.crates.types.get(n).map(|t| t.path.as_str());
+                path == Some("::std::io::Cursor") && args.iter().any(is_borrowed_list)
+            }
+            _ => false,
+        };
+
+        if is_cursor(&ret) {
+            let skipped = f.params.len() - args.len();
+            let at =
+                params.iter().position(is_borrowed_list).and_then(|i| i.checked_sub(skipped)).and_then(|i| args.get(i));
+            let span = at.map_or(span.clone(), |(_, a)| match a {
+                Arg::Ast(e) => e.span.clone(),
+                Arg::Core(x) => x.span.clone(),
+            });
+            let e = self.error(
+                "missing-impl",
+                &span,
+                "a `Cursor` can't write to a `&mut Vector<u8>`: it has to own the list",
+            );
+            e.help = Some("write `Cursor.new out` without `&mut`, and get the list back with `.into_inner`".into());
+        }
+
         if let Some(n) = params.iter().chain([&ret]).chain(of).find_map(|t| self.unknown_number(t)) {
             let e = self.error(
                 "annotation-needed",

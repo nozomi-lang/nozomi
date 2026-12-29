@@ -1,0 +1,1 @@
+7: error[missing-impl]: a `Cursor` can't write to a `&mut Vector<u8>`: it has to own the list
