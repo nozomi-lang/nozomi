@@ -1,0 +1,7 @@
+// A `Line` has no `Clone`, and a list of borrows isn't a list of them.
+use Rust.shapes.letters.{letter, longest}
+
+let main () =
+  let post = letter "to: Ann\nfrom: Bernard"
+  let lines = &post.lines
+  print (longest lines)

@@ -886,7 +886,7 @@ impl RustTy {
             RustTy::Ref(true, _) => self.is_swapped(),
             RustTy::Ref(false, t) => match &**t {
                 RustTy::Text(Text::Str | Text::Path | Text::OsStr) | RustTy::Fn(..) => false,
-                RustTy::Slice(t) => !is_plain(t) && !t.is_item_of(from),
+                RustTy::Slice(t) => !is_plain(t) && !t.is_item_of(from) || t.is_behind_items(from),
                 t => !t.is_unboxed() && !is_plain(t),
             },
             _ => false,
@@ -895,6 +895,10 @@ impl RustTy {
     /// Are the items of this Vector already such borrows: a `Vector<&Rule>` for a `&[&Rule]`?
     pub fn is_item_of(&self, list: Option<&Ty>) -> bool {
         matches!((self, list), (RustTy::Ref(false, _), Some(Ty::Vector(t))) if self.is_same() && self.exactly() == **t)
+    }
+    /// Does this Vector only have borrows of such items: a `Vector<&Rule>` for a `&[Rule]`?
+    pub fn is_behind_items(&self, list: Option<&Ty>) -> bool {
+        matches!(list, Some(Ty::Vector(t)) if matches!(**t, Ty::Ref(_))) && !matches!(self, RustTy::Ref(..))
     }
     /// Would each item be a borrow of such a copy, as for a `&[&[String]]`? Nothing keeps
     /// those for the call.

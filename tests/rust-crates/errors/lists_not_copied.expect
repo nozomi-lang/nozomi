@@ -1,0 +1,1 @@
+7: error[missing-impl]: Rust gets a copy of each `Rust.shapes.letters.Line`, which can't be copied

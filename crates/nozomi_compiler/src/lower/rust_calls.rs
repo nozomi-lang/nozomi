@@ -129,6 +129,27 @@ pub(super) fn lent_items(e: &Expr) -> Option<(Expr, RustTy)> {
 
     Some((x, item))
 }
+/// A list that Rust lends, for a parameter that takes it as it is: `&post.lines` for a `&[Line]`.
+fn list_of_rust(x: &Expr, param: &RustTy) -> Option<Expr> {
+    let RustTy::Ref(false, wanted) = param else { return None };
+    let mut e = x;
+
+    while let Kind::Ref(of) | Kind::Deref(of) = &e.kind {
+        e = of;
+    }
+
+    let RustTy::Ref(false, list) = e.from_rust()? else { return None };
+
+    let is_same = match (&**wanted, &**list) {
+        (RustTy::Slice(a), RustTy::Vec(b) | RustTy::Slice(b) | RustTy::Array(b, _)) => a == b,
+        (RustTy::Vec(a), RustTy::Vec(b)) => a == b,
+        _ => false,
+    };
+    // Its result would lose its type.
+    let is_open = matches!(&e.kind, Kind::Rust(f, _) if !f.generics.is_empty());
+
+    lent_items(e).filter(|_| is_same && !is_open).map(|(x, _)| x)
+}
 /// Can Rust leave an empty value in its place while this one changes?
 fn has_default(t: &RustTy) -> bool {
     match t {
@@ -789,6 +810,22 @@ impl<'a> Lowerer<'a> {
         }
 
         self.walk_through(&f.walks, &walks, &mut xs);
+        let mut params = params;
+
+        for (x, t) in xs.iter_mut().zip(&mut params) {
+            if let Some(list) = list_of_rust(x, t) {
+                *t = RustTy::Core(list.ty.clone());
+                *x = list;
+            } else if let Some(item) = self.item_not_copied(x, t) {
+                let e = self.error(
+                    "missing-impl",
+                    &x.span,
+                    format!("Rust gets a copy of each `{item}`, which can't be copied"),
+                );
+                e.help = Some("give it the list where it is, as in `&post.lines`, without a name for it".into());
+            }
+        }
+
         let ty = self.taken(&ret, span);
         let ty = if f.is_async { Ty::Future(bx(ty)) } else { ty };
         let call = RustFn { path, params, ret, ..f.clone() };
@@ -1703,6 +1740,14 @@ impl<'a> Lowerer<'a> {
         }
 
         None
+    }
+    /// The items of a `Vector<&Line>` that a `&[Line]` needs copies of, if there are none.
+    fn item_not_copied(&mut self, x: &Expr, param: &RustTy) -> Option<Ty> {
+        let RustTy::Ref(false, list) = param else { return None };
+        let (RustTy::Slice(t) | RustTy::Vec(t), Ty::Vector(item)) = (&**list, x.ty.strip()) else { return None };
+        let is_borrowed = matches!(**item, Ty::Ref(_)) && !matches!(**t, RustTy::Ref(..));
+
+        (is_borrowed && !self.cloneable(item.strip(), &mut HashSet::new())).then(|| item.strip().clone())
     }
     fn is_lent_for_text(&mut self, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
         if !seen.insert(t.clone()) || self.cloneable(t, &mut HashSet::new()) {

@@ -612,7 +612,11 @@ impl Printer<'_> {
                 RustTy::Text(Text::Str) => format!("nz::lend({x}).0"),
                 RustTy::Text(Text::Path) => format!("::std::path::Path::new(nz::lend({x}).0)"),
                 RustTy::Text(Text::OsStr) => format!("::std::ffi::OsStr::new(nz::lend({x}).0)"),
-                RustTy::Slice(t) if self.is_same(t) && (!t.holds_borrow() || t.is_item_of(Some(from))) => {
+                RustTy::Slice(t)
+                    if self.is_same(t)
+                        && (!t.holds_borrow() || t.is_item_of(Some(from)))
+                        && !t.is_behind_items(Some(from)) =>
+                {
                     format!("nz::lend({x}).0")
                 }
                 RustTy::Slice(t) => format!("&nz::lend({x}).0.iter().map(|x| {}).{RUST_LIST}[..]", each(t)),

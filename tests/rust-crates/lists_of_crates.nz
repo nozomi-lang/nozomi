@@ -1,0 +1,17 @@
+// A list that belongs to a Rust value goes back to Rust as it is.
+use Rust.shapes.letters.{letter, longest, price, all_stamps, Lines}
+
+let main () =
+  let post = letter "to: Ann\nfrom: Bernard\nto: Cora"
+  print "#{post.lines.first_of "to":?} #{post.lines.first_of "at":?}"
+  print (longest &post.lines)
+  print (price &post.stamps)
+  print (all_stamps &post.stamps)
+
+  // These are borrows of the stamps, so Rust gets a copy of each.
+  let stamps = &post.stamps
+  print (price stamps)
+  print (all_stamps stamps)
+
+  let kept = longest &post.lines
+  print "#{kept} #{post.stamps.len}"
