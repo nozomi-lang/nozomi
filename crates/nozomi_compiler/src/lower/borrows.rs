@@ -223,8 +223,12 @@ pub(super) enum Inside<'t> {
 impl<'a> Lowerer<'a> {
     /// A part of a value of type `want`. A `&mut` has to be written there, as in a call.
     pub(super) fn put(&mut self, e: E<'a>, want: &Ty, at: Inside) -> Expr {
+        if self.has_written(at, has_borrow) {
+            self.typed_borrows.insert(e.span.clone());
+        }
+
         let (Ty::RefMut(_), Some(part)) = (want, not_lent(e)) else { return self.tail(e, want) };
-        let is_written = self.asks_mut(at);
+        let is_written = self.has_written(at, |t| matches!(t, Type::Ref { mutable: true, .. }));
 
         // `Some value` with a `value: T`: the function doesn't know that it is a `&mut`.
         if !is_written && self.cx.subst.params.values().any(|t| t == want) {
@@ -265,17 +269,16 @@ impl<'a> Lowerer<'a> {
         x
     }
 
-    /// Is a `&mut` written in the type of this field, and not only in what a `T` stands for?
-    fn asks_mut(&self, at: Inside) -> bool {
+    /// Is the type that is written for this field like this, and not only what a `T` stands for?
+    fn has_written(&self, at: Inside, is_it: fn(&Type) -> bool) -> bool {
         let Inside::Field(Ty::Named(of, _), variant, field) = at else { return false };
-        let is_mut = |t: &Type| matches!(t, Type::Ref { mutable: true, .. });
 
         if let Some(s) = self.structs.get(of) {
-            return s.fields.iter().any(|(n, t)| n == field && is_mut(t));
+            return s.fields.iter().any(|(n, t)| n == field && is_it(t));
         }
 
         let variant = self.enums.get(of).and_then(|e| e.variants.iter().find(|v| v.name == variant));
-        variant.is_some_and(|v| payload(&v.payload).iter().any(|(n, t)| n == field && is_mut(t)))
+        variant.is_some_and(|v| payload(&v.payload).iter().any(|(n, t)| n == field && is_it(t)))
     }
 }
 

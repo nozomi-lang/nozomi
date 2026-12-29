@@ -74,6 +74,10 @@ impl<'a> Lowerer<'a> {
 
                 let x = match ty {
                     Some(ty) => {
+                        if borrows::has_borrow(ty) {
+                            self.typed_borrows.insert(value.span.clone());
+                        }
+
                         let found = self.type_of(value);
                         let want =
                             self.starts_with(pat, Some(ty), value).unwrap_or_else(|| self.with_borrows(ty, found));
@@ -239,6 +243,10 @@ impl<'a> Lowerer<'a> {
             || matches!(&place.ty, Ty::RefMut(t) if matches!(**t, Ty::Ref(_)))
         {
             place = deref(place);
+        }
+
+        if text_parts::has_borrow_in(&place.ty) {
+            self.typed_borrows.insert(value.span.clone());
         }
 
         if op.is_some() {

@@ -178,6 +178,7 @@ impl<'a> Lowerer<'a> {
         p.filled_maps = std::mem::take(&mut self.filled);
         p.twins = std::mem::take(&mut self.twins);
         p.borrows = std::mem::take(&mut self.borrows);
+        p.typed_borrows = std::mem::take(&mut self.typed_borrows);
         p.lent_types = self.crates.lent_types();
         drop_unlent(&mut p);
         (p, used)

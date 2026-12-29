@@ -241,6 +241,9 @@ pub struct Program {
     /// The borrows in the type of each name that has any, by where it is
     /// written.
     pub borrows: HashMap<usize, crate::ast::Type>,
+    /// The values that go where a type with a borrow is written, such as `let word: &String`.
+    /// A copy instead needs another type there.
+    pub typed_borrows: HashSet<Span>,
     /// Stored signatures that need an exclusive borrow when called.
     pub changing_stored: HashSet<Ty>,
     /// The functions that store one that gives a future.

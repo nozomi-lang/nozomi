@@ -4,7 +4,7 @@ use super::threads::{self, Need};
 use super::CheckError;
 use crate::ast::Span;
 use crate::core::*;
-use crate::fix::Fix;
+use crate::fix::{Applies, Fix};
 use crate::lower::{asked_iterator, copier, gives_parts, has_no_arguments, has_text_borrow, source_name};
 use crate::rust_crates::{RustFn, RustTy};
 use nozomi_syntax::table::{HashMap, HashSet, New};
@@ -1742,11 +1742,18 @@ impl Builder<'_> {
         })
     }
 
+    fn copy_after(&self, e: &Expr, copy: &str) -> Option<Fix> {
+        let fix = Fix::after(&e.span, copy)?;
+        let is_inside = |s: &Span| s.start <= e.span.start && e.span.end <= s.end;
+        let is_typed = self.program.typed_borrows.iter().any(is_inside);
+        Some(Fix { applies: if is_typed { Applies::Maybe } else { fix.applies }, ..fix })
+    }
+
     /// Remembers how to copy what a chain lends.
     fn mark_items(&mut self, first: usize, xs: &[Expr], e: &Expr) {
         let of = &xs[0].span;
         let is_step = e.span.start == of.start && e.span.end > of.end || e.span == *of;
-        let copy = copier(&e.ty).and_then(|copy| Fix::after(&e.span, &copy)).filter(|_| is_step);
+        let copy = copier(&e.ty).and_then(|copy| self.copy_after(e, &copy)).filter(|_| is_step);
 
         for node in &mut self.nodes[first..] {
             if matches!(node.act, Act::Borrow { .. }) && of.start <= node.span.start && node.span.end <= of.end {
@@ -1771,8 +1778,8 @@ impl Builder<'_> {
             _ => return,
         };
         let copy = match kind {
-            PartKind::One => Fix::after(&e.span, if has_no_arguments(e) { ".clone" } else { " |> .clone" }),
-            _ => copier(&e.ty).and_then(|copy| Fix::after(&e.span, &copy)),
+            PartKind::One => self.copy_after(e, if has_no_arguments(e) { ".clone" } else { " |> .clone" }),
+            _ => copier(&e.ty).and_then(|copy| self.copy_after(e, &copy)),
         };
 
         for node in &mut self.nodes[first..] {

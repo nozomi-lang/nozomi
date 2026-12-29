@@ -223,6 +223,8 @@ struct Lowerer<'a> {
     piped: HashMap<String, Span>,
     /// See `Program::borrows`.
     borrows: HashMap<usize, Type>,
+    /// See `Program::typed_borrows`.
+    typed_borrows: HashSet<Span>,
     /// The ones of `borrows` that come from a `T` that is a borrow itself.
     borrows_of_params: HashSet<usize>,
     /// Where each `mut` is, with its pattern and name, and which of those
@@ -338,6 +340,7 @@ fn lower_from<'a>(
         sees_copies: false,
         chain_of: None,
         borrows: HashMap::new(),
+        typed_borrows: HashSet::new(),
         borrows_of_params: HashSet::new(),
         warnings: Vec::new(),
         last_steps: HashSet::new(),
@@ -549,6 +552,7 @@ impl<'a> Lowerer<'a> {
             self.names.clear();
             self.generic_names.clear();
             self.borrows.clear();
+            self.typed_borrows.clear();
             self.borrows_of_params.clear();
             self.warnings.clear();
             self.mutable.clear();

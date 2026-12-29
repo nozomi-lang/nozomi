@@ -1660,3 +1660,31 @@ let main () =
     let (_, out, err) = nozomi(&["run", path.to_str().unwrap()]);
     assert_eq!(out, "3 2 3 Ok 8 Err \"no number\"\n", "{err}");
 }
+
+/// Where a type with a borrow is written, a copy is no value for it.
+#[test]
+fn a_copy_that_needs_another_type_is_for_someone_to_decide() {
+    let program = |line: &str| {
+        format!(
+            "struct Kept\n  all: Vector<&String>\n\nenum Shown\n  | Words (Vector<&String>)\n  | One {{ word: &String }}\n\n\
+             struct Any<T>\n  all: T\n\nlet main () =\n  let mut text = \"a b\"\n  let mut one = \"c\".trim\n  {line}\n  \
+             text.push_str \"c\"\n  print \"#{{one}} #{{(kept, 1u32).1}}\"\n  drop kept\n"
+        )
+    };
+
+    for (line, applies) in [
+        ("let kept = text.words", "machine"),
+        ("let kept = Any { all: text.words }", "machine"),
+        ("let kept: Vector<&String> = text.words", "maybe"),
+        ("let kept: &String = text.trim", "maybe"),
+        ("let kept = Kept { all: text.words }", "maybe"),
+        ("let kept = Shown.Words text.words", "maybe"),
+        ("let kept = Shown.One { word: text.trim }", "maybe"),
+        ("let kept = 1u32\n  one = text.trim", "maybe"),
+    ] {
+        let path = file("typed", &program(line));
+        let (_, out, _) = nozomi(&["check", "--json", path.to_str().unwrap()]);
+        let found = out.lines().find(|l| l.contains("\"code\":\"borrow-conflict\""));
+        assert!(found.is_some_and(|l| l.contains(&format!("\"applies\":\"{applies}\""))), "{line}: {out}");
+    }
+}
