@@ -43,6 +43,23 @@ where
     B::open(Cursor::new(text.to_string()))
 }
 
+/// Bytes that are made from a list of them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Blob(Vec<u8>);
+impl From<&[u8]> for Blob {
+    fn from(bytes: &[u8]) -> Self {
+        Blob(bytes.to_vec())
+    }
+}
+impl From<Vec<u8>> for Blob {
+    fn from(bytes: Vec<u8>) -> Self {
+        Blob(bytes)
+    }
+}
+pub fn blob<B: Into<Blob>>(from: B) -> Blob {
+    from.into()
+}
+
 /// A book that is read from any `From`, but only as what that has.
 #[derive(Debug)]
 pub struct Lazy<From>(From);

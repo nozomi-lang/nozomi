@@ -59,7 +59,7 @@ impl<'a> Checker<'a> {
         // `rustdoc` can hide the impls for longer tuples.
         let is_listed =
             |n: usize| all.iter().any(|of| matches!(of, Having::Type(name, _) if *name == format!("({n})")));
-        has || matches!(&question.0, Ty::Tuple(ts) if !is_listed(ts.len()))
+        has || matches!(&question.0, Ty::Tuple(ts) if !ts.is_empty() && !is_listed(ts.len()))
     }
 
     /// Could an impl for `of` be for this type?

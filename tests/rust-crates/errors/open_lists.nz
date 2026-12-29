@@ -1,0 +1,7 @@
+use Rust.shapes.books.blob
+
+let main () =
+  let none: Vector<u8> = []
+  print "#{blob &none:?}"
+  // Nothing says what isn't in it.
+  print "#{blob &[]:?}"
