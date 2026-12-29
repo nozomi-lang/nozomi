@@ -96,6 +96,11 @@ impl Give for OfCrate<'_> {
         HERE.with(|h| {
             *h.task.borrow_mut() = outside;
             *h.limits.borrow_mut() = limits;
+
+            // The crate would wait for ever, as `block_on` does.
+            if !is_done && !h.runs.get() && (h.times.get() > 0 || !h.ready.borrow().is_empty()) {
+                trap("this task has to wait, and only a program with a `let async main` can do that", "");
+            }
         });
         is_done
     }

@@ -1,0 +1,12 @@
+use Rust.later.wait_for
+
+let async quick () : String = "quick"
+
+let async slow () : String =
+  _ = await Time.sleep (millis 1)
+  "slow"
+
+/// Nothing here looks at the time, so the crate would wait for ever.
+let main () =
+  print (wait_for quick)
+  print (wait_for slow)

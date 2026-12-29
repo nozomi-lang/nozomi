@@ -197,3 +197,23 @@ impl Line {
 pub async fn both<F: Future<Output = String>>(first: F, then: F) -> String {
     first.await + " and " + &then.await
 }
+
+/// Blocks this thread until it is done, as `block_on` of `futures` does.
+pub fn wait_for<F: Future>(future: F) -> F::Output {
+    struct Unpark(std::thread::Thread);
+    impl std::task::Wake for Unpark {
+        fn wake(self: Arc<Unpark>) {
+            self.0.unpark();
+        }
+    }
+
+    let waker = Arc::new(Unpark(std::thread::current())).into();
+    let mut future = std::pin::pin!(future);
+
+    loop {
+        match future.as_mut().poll(&mut Context::from_waker(&waker)) {
+            Poll::Ready(value) => return value,
+            Poll::Pending => std::thread::park(),
+        }
+    }
+}

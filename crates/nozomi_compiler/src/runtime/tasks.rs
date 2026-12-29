@@ -111,6 +111,9 @@ impl Drop for Task {
     fn drop(&mut self) { std::mem::forget(self.work.get_mut().take()) }
 }
 struct Runtime {
+    /// Is `run` there, which looks at all the others? It isn't in a program whose `main` isn't
+    /// `async`.
+    runs: Cell<bool>,
     ready: RefCell<VecDeque<Rc<Task>>>,
     timers: RefCell<BTreeMap<(Instant, u64), Rc<Task>>>,
     timers_made: Cell<u64>,
@@ -131,6 +134,7 @@ struct Runtime {
 const TURNS: u32 = 64;
 thread_local! {
     static HERE: Runtime = Runtime {
+        runs: Cell::new(false),
         ready: RefCell::default(),
         timers: RefCell::default(),
         timers_made: Cell::new(0),
@@ -156,6 +160,7 @@ pub fn run<T>(main: impl Future<Output = T>) -> T {
     let mut main = pin!(main);
     let ends_here = EndsHere;
     let program = task();
+    HERE.with(|h| h.runs.set(true));
     let mut context = Context::from_waker(our_waker());
     wake(&program);
     let mut not_looked = 0;

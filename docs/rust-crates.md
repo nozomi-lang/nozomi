@@ -604,6 +604,9 @@ done, what the task holds is dropped, and so are the tasks of its `Task.scope`.
 A task that a crate gives back before it is done, as `select_all` does, goes on where you await it.
 What stops it then is a `within` around that `await`.
 
+Use `await`, and not `block_on`, which keeps the thread that looks at the time. A task that has to
+wait in a program without a `let async main` stops the program.
+
 A crate that calls `spawn_local` needs a Tokio with one thread, and stops the program.
 
 ### Handlers
