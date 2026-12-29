@@ -5,11 +5,23 @@ use Rust.shapes.Point
 use Rust.shapes.Title
 use Rust.shapes.Watch
 use Rust.shapes.layers
+use Rust.std.io.Write
 
 let area (a: &Big) (b: &Big) = a * b
 
 let skip (watch: &mut Watch) =
   _ = watch.skip_to 7
+
+struct Line
+  watch: Watch?
+
+impl Line
+  /// `editor` is between the watch and its `Countdown`, and gives something that changes.
+  let write &mut self text =
+    if let Some mut watch = &mut self.watch then
+      watch.editor.write_all text.bytes |> .unwrap
+
+  let label &self = if let Some watch = &self.watch then watch.label.clone else ""
 
 let main () =
   let (a, b) = (Big.of 3, Big.of 4)
@@ -55,6 +67,11 @@ let main () =
   far.laps[0] -= 3
   far.laps.push 9
   print "#{far.spare.left} #{far.laps[0]} #{far.laps.len} #{far.left}"
+
+  let mut line = Line { watch: Some (Watch.over 5) }
+  line.write "one "
+  line.write "two"
+  print line.label
 
   let title = Title.of "north wind"
   print "#{title.len} #{title.upper} #{title.starts_with "north"}"

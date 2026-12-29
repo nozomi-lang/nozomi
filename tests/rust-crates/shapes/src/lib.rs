@@ -412,6 +412,20 @@ impl Guard {
     pub fn over(left: u32) -> Guard {
         Guard(Countdown::new(left))
     }
+    /// It changes the label, which is one more step away.
+    pub fn editor(&mut self) -> Editor<'_> {
+        Editor(&mut self.0.label)
+    }
+}
+pub struct Editor<'a>(&'a mut String);
+impl std::io::Write for Editor<'_> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.push_str(&String::from_utf8_lossy(bytes));
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 impl std::ops::Deref for Guard {
     type Target = Countdown;

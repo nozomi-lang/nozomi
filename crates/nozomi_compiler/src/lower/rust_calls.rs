@@ -745,7 +745,7 @@ impl<'a> Lowerer<'a> {
             ExprKind::Field(base, name) if matches!(self.type_of(base).strip(), Ty::Named(..)) => {
                 let mut x = self.changing(base);
 
-                while !self.has_field(x.ty.strip(), name) {
+                while !self.has_own(x.ty.strip(), name) && !matches!(name.as_str(), "clone" | "share") {
                     let Some(target) = self.rust_target(&x, true, &e.span) else { break };
                     x = target;
                 }
@@ -796,12 +796,11 @@ impl<'a> Lowerer<'a> {
     pub(super) fn changes_in_rust(&mut self, t: &Ty, name: &str) -> bool {
         let t = t.strip();
 
-        let is_own = match t {
-            Ty::Named(n, _) => self.method_of(n, name).is_some() || self.has_field(t, name),
-            _ => return self.method_changes(t, name),
-        };
+        if !matches!(t, Ty::Named(..)) {
+            return self.method_changes(t, name);
+        }
 
-        if is_own {
+        if self.has_own(t, name) {
             return self.rust_method_changes(t, name);
         }
 
@@ -809,8 +808,12 @@ impl<'a> Lowerer<'a> {
         self.rust_target(&x, false, &(0..0)).is_some_and(|target| self.changes_in_rust(&target.ty, name))
     }
 
-    fn has_field(&mut self, t: &Ty, name: &str) -> bool {
-        self.variants(t).iter().any(|v| v.fields.iter().any(|f| f.name == name))
+    /// Has a value of this type such a field or method itself?
+    fn has_own(&mut self, t: &Ty, name: &str) -> bool {
+        // `Solid.x` without `self` is only on the type.
+        let method = if let Ty::Named(n, _) = t { self.method_of(n, name) } else { None };
+        let is_method = method.is_some_and(|d| d.receiver.is_some());
+        is_method || self.variants(t).iter().any(|v| v.fields.iter().any(|f| f.name == name))
     }
 
     // ------------------------------------------------------------- types
