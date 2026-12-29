@@ -5,5 +5,7 @@ name = "http-tests"
 http = { path = ".." }
 
 [rust]
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# With `custom-provider`, `rustls` chooses no library for the encryption itself. That is also so
+# if another crate of a program turns on a second one.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "custom-provider"] }
 goodbye = { path = "goodbye" }

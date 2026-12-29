@@ -1,6 +1,7 @@
 use Crate.Address.Address
 use Crate.Error
 use Rust.rustls.{ClientConfig, ClientConnection, RootCertStore}
+use Rust.rustls.crypto.ring.default_provider
 use Rust.rustls.pki_types.{CertificateDer, ServerName}
 use Rust.rustls.pki_types.pem.PemObject
 use Rust.std.collections.VecDeque
@@ -51,7 +52,9 @@ let roots () : Result<RootCertStore, Error> =
   Ok roots
 
 let secure (host: &String) : Result<ClientConnection, Error> =
-  let config = ClientConfig.builder.with_root_certificates (try roots) |> .with_no_client_auth
+  // `ClientConfig.builder` would crash if another crate of the program turns on `aws-lc-rs`.
+  let start = try (ClientConfig.builder_with_provider (Arc.new default_provider) |> .with_safe_default_protocol_versions |> .map_err other)
+  let config = start.with_root_certificates (try roots) |> .with_no_client_auth
   let Ok name = ServerName.try_from host.clone else fail Error.Other "`#{host}` can't be the name of a server"
   ClientConnection.new (Arc.new config) name |> .map_err other
 
