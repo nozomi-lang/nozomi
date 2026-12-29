@@ -209,6 +209,9 @@ impl<'a> Checker<'a> {
                 _ => Vec::new(),
             };
             let as_error = self.as_error(&e, &f);
+            let is_behind = self
+                .rust_target(&f, span)
+                .is_some_and(|t| !matches!(self.resolve(&t), Ty::Var(_)) && self.could_be(&e, &t));
             let is_awaited_late = matches!(&f, Ty::Con(n, args) if n == ASYNC && self.could_be(&args[0], &e));
             let err = self.error("type-mismatch", span, format!("expected `{es}`, found `{fs}`"));
             err.label = Some(format!("this is a `{fs}`"));
@@ -223,6 +226,8 @@ impl<'a> Checker<'a> {
                 err.help = Some(format!("make one with `{es}.from`"));
             } else if inside_f.is_some_and(|t| t == e) {
                 err.help = Some(format!("the `{es}` in it is `.value`"));
+            } else if is_behind {
+                err.help = Some(format!("it leads to a `{es}`: put `&*` before it"));
             } else if es.starts_with("Vector<") && has_items {
                 err.help = Some("`.collect` makes a Vector of its items".into());
             } else if is_awaited_late {

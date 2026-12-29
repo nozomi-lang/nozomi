@@ -1,0 +1,10 @@
+use Rust.shapes.books.{open_book, Plain}
+use Rust.shapes.Title
+
+// A `Title` leads to a text.
+
+let main () =
+  let title = Title.of "one|two"
+  let right: Plain = (open_book &*title).unwrap
+  let wrong: Plain = (open_book &title).unwrap
+  print "#{right:?} #{wrong:?}"
