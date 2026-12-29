@@ -37,6 +37,8 @@ const ERR_INVALID_PARAMS: i64 = -32602;
 const ERR_INTERNAL_ERROR: i64 = -32603;
 const ERR_SERVER_NOT_INITIALIZED: i64 = -32002;
 const ERR_REQUEST_CANCELLED: i64 = -32800;
+/// The text has changed since the question: editors ask again without a word.
+const ERR_CONTENT_MODIFIED: i64 = -32801;
 const ERR_REQUEST_FAILED: i64 = -32803;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -200,6 +202,8 @@ struct Server<W: Write> {
     programs: HashMap<PathBuf, CachedProgram>,
     /// Any file path -> program main file path key in `programs`.
     file_to_program: HashMap<PathBuf, PathBuf>,
+    /// Files that changed again while their program was checked. The change is in the inbox.
+    unchecked: Vec<PathBuf>,
     /// URIs that currently have non-empty diagnostics published on the client.
     published_non_empty: HashSet<String>,
 }
@@ -250,6 +254,7 @@ pub fn command(_args: &[String]) -> ExitCode {
         open_docs: HashMap::new(),
         programs: HashMap::new(),
         file_to_program: HashMap::new(),
+        unchecked: Vec::new(),
         published_non_empty: HashSet::new(),
     };
     server.run()
@@ -349,7 +354,7 @@ impl<W: Write> Server<W> {
         }
 
         if is_doc_sync_method(&method) {
-            let mut dirty = Vec::new();
+            let mut dirty = std::mem::take(&mut self.unchecked);
             self.apply_doc_sync(&method, &params, &mut dirty);
 
             while let Some(next_msg) = self.inbox.pop_next_doc_sync() {
@@ -372,6 +377,10 @@ impl<W: Write> Server<W> {
     }
 
     fn handle_request(&mut self, method: &str, params: &Json) -> Result<Json, (i64, String)> {
+        if !self.unchecked.is_empty() && needs_check(method) {
+            return Err((ERR_CONTENT_MODIFIED, "the text has changed since".into()));
+        }
+
         match method {
             "initialize" => Ok(self.on_initialize(params)),
             "shutdown" => {
@@ -587,31 +596,33 @@ impl<W: Write> Server<W> {
         let open_map = self.open_texts();
         let mut checked_mains: Vec<PathBuf> = Vec::new();
 
-        for path in dirty {
-            if self.std_cache.std_key(&path).is_some() {
+        for (i, path) in dirty.iter().enumerate() {
+            if self.std_cache.std_key(path).is_some() {
                 // Read-only std file opened by user: no diagnostics to publish.
                 continue;
             }
 
             let Some(source) =
-                self.open_docs.get(&path).map(|d| d.text.clone()).or_else(|| std::fs::read_to_string(&path).ok())
+                self.open_docs.get(path).map(|d| d.text.clone()).or_else(|| std::fs::read_to_string(path).ok())
             else {
                 continue;
             };
-            let main_hint = nozomi_compiler::program::main_file_with(&path, &open_map).unwrap_or_else(|| path.clone());
+            let main_hint = nozomi_compiler::program::main_file_with(path, &open_map).unwrap_or_else(|| path.clone());
 
             if checked_mains.iter().any(|m| same_file(&m.to_string_lossy(), &main_hint.to_string_lossy())) {
                 continue;
             }
 
-            checked_mains.push(main_hint);
+            checked_mains.push(main_hint.clone());
 
             let gen_before = self.inbox.generation();
             let path_str = path.to_string_lossy().into_owned();
             let result = catch_unwind(AssertUnwindSafe(|| build::analyze(&path_str, &source, &open_map)));
 
-            // If a newer document edit arrived while checking, discard stale results.
+            // If a newer document edit arrived while checking, discard stale results. That one can
+            // be of another program, so these files are checked again then too.
             if self.inbox.generation() != gen_before {
+                self.unchecked = dirty[i..].to_vec();
                 return;
             }
 
@@ -623,6 +634,8 @@ impl<W: Write> Server<W> {
                         path.display(),
                         panic_message(panic_val)
                     );
+                    // What is known about it is about an older text.
+                    self.programs.remove(&main_hint);
                 }
             }
         }
@@ -899,6 +912,13 @@ impl<W: Write> Server<W> {
         );
         Ok(Json::Array(items))
     }
+}
+
+/// Is the answer from the last check of the program? The others read the text alone, or check it
+/// themselves.
+fn needs_check(method: &str) -> bool {
+    let without = ["completion", "documentSymbol", "foldingRange", "formatting"];
+    method.strip_prefix("textDocument/").is_some_and(|m| !without.contains(&m))
 }
 
 fn parse_text_doc(params: &Json) -> Result<PathBuf, (i64, String)> {

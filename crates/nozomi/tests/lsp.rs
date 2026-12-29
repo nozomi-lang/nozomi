@@ -2829,3 +2829,119 @@ fn completion_hides_private_items_of_nested_submodule_with_interface() {
     assert!(!labels.contains(&"secret"), "private item leaked: {labels:?}");
     assert_eq!(c.shutdown_and_exit(), 0);
 }
+
+/// What an editor shows now: the last diagnostics of each file.
+#[derive(Default)]
+struct Shown(std::collections::BTreeMap<String, String>);
+
+impl Shown {
+    /// After all changes that were sent before.
+    fn update(&mut self, c: &mut Client, uri: &str) {
+        let document = Json::Object(vec![("uri".into(), Json::Str(uri.into()))]);
+        c.call("textDocument/documentSymbol", Json::Object(vec![("textDocument".into(), document)]));
+
+        for m in c.pending_diags.drain(..) {
+            let params = m.get("params").unwrap();
+            let uri = params.get("uri").and_then(Json::str).unwrap().to_string();
+            self.0.insert(uri, params.get("diagnostics").unwrap().to_json_string());
+        }
+    }
+}
+
+/// The check of the first program is still running when the second one changes.
+#[test]
+fn changes_in_two_programs_check_both() {
+    let dir = workspace("two-programs");
+    let uris = ["one.nz", "two.nz"].map(|name| path_to_uri(&dir.join(name)));
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let mut shown = Shown::default();
+    let good = "let main () = print \"ok\"\n";
+    uris.iter().for_each(|uri| c.did_open(uri, 1, good));
+
+    for i in 0..24 {
+        c.did_change_full(&uris[0], i + 2, &format!("let main () = print unknown_{i}\n"));
+        std::thread::sleep(std::time::Duration::from_micros(i as u64 * 250));
+        c.did_change_full(&uris[1], i + 2, good);
+        shown.update(&mut c, &uris[0]);
+        let problems = &shown.0[&uris[0]];
+        assert!(problems.contains(&format!("unknown_{i}`")), "{i}: {problems}");
+    }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+/// A line is written letter by letter, taken away again, and written once more. The answers
+/// depend on the text alone, and a server that was just started gives the same.
+#[test]
+fn typing_gives_the_answers_of_the_text_that_is_there() {
+    let dir = workspace("typing");
+    let main = "mod shapes\n\nuse Crate.shapes.{Shape, area}\n\nlet main () =\n  let one = Shape { width: 2, height: 3 }\n  print (area one)\n";
+    let shapes =
+        "struct Shape\n  width: u32\n  height: u32\n\nlet area (shape: &Shape) : u32 =\n  shape.width * shape.height\n";
+    let line = "  let é = \"#{shape.width}\"; let grow = fun (n: u32) -> n * 2\n";
+    let files = [("main.nz", main), ("shapes.nz", shapes)].map(|(name, text)| {
+        std::fs::write(dir.join(name), text).unwrap();
+        (path_to_uri(&dir.join(name)), text)
+    });
+    let (uri, at) = (&files[1].0, 5);
+    let before: String = shapes.split_inclusive('\n').take(at as usize).collect();
+    let after = &shapes[before.len()..];
+
+    let start = || {
+        let mut c = Client::start(&dir.join("std-cache"));
+        c.initialize(false, false);
+        files.iter().for_each(|(uri, text)| c.did_open(uri, 1, text));
+        c
+    };
+    // `area` in the other file, with its type.
+    let answers = |c: &mut Client, shown: &mut Shown| {
+        shown.update(c, uri);
+        let hover = c.call("textDocument/hover", td_pos(&files[0].0, 6, 10)).get("result").cloned();
+        format!("{:?} {:?}", shown.0, hover)
+    };
+
+    let (mut c, mut shown) = (start(), Shown::default());
+    let clean = answers(&mut c, &mut shown);
+    assert!(clean.contains("val area") && !clean.contains("message"), "{clean}");
+    let ends: Vec<usize> = line.char_indices().map(|(i, _)| i).chain([line.len()]).collect();
+    let column = |end: usize| match line[..end].strip_suffix('\n') {
+        Some(_) => (at + 1, 0),
+        None => (at, line[..end].encode_utf16().count() as i64),
+    };
+    let mut version = 1;
+    let mut seen = vec![clean.clone()];
+
+    for step in ends.windows(2) {
+        version += 1;
+        let (l, col) = column(step[0]);
+        c.did_change_range(uri, version, l, col, l, col, &line[step[0]..step[1]]);
+        seen.push(answers(&mut c, &mut shown));
+    }
+
+    // Saved halfway, by an editor that says nothing about it.
+    std::fs::write(dir.join("shapes.nz"), format!("{before}{}", &line[..9])).unwrap();
+
+    for (i, step) in ends.windows(2).enumerate().rev() {
+        version += 1;
+        let ((l, col), (to_l, to_col)) = (column(step[0]), column(step[1]));
+        c.did_change_range(uri, version, l, col, to_l, to_col, "");
+        assert_eq!(answers(&mut c, &mut shown), seen[i], "{:?}", &line[..step[0]]);
+    }
+
+    for (i, &end) in ends.iter().enumerate().skip(1).step_by(17) {
+        let text = format!("{before}{}{after}", &line[..end]);
+        c.did_change_full(uri, version + i as i64, &text);
+        assert_eq!(answers(&mut c, &mut shown), seen[i], "{text}");
+        let (mut new, mut new_shown) = (start(), Shown::default());
+        new.did_change_full(uri, 2, &text);
+        let expected = answers(&mut new, &mut new_shown);
+        // The first server has also said that a file has no problems any more.
+        let problems = |s: &Shown| s.0.values().filter(|p| *p != "[]").cloned().collect::<Vec<_>>();
+        assert_eq!(problems(&new_shown), problems(&shown), "{text}");
+        assert_eq!(expected.split("Some(").last(), seen[i].split("Some(").last(), "{text}");
+        assert_eq!(new.shutdown_and_exit(), 0);
+    }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
