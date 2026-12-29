@@ -268,6 +268,65 @@ has one in a Cargo workspace, next to a Rust program that uses it.
   again after an update.
 - **Its version** is that of the `package.toml`, or `0.1.0` without one. Crates under
   `[rust]` that the code uses are in its `Cargo.toml` too.
+- **To rebuild automatically in Cargo** when you edit Nozomi and Rust side by side, generate
+  the crate once and put a `build.rs` in the crate's folder. `--depfile <path>` writes a
+  Makefile-style list of every `.nz`, `.nzi` and `package.toml` that was read (also when the
+  build fails, so Cargo runs again after a fix), and unchanged files aren't rewritten:
+
+```rust
+use std::env;
+use std::path::PathBuf;
+use std::process::Command;
+
+fn main() {
+    let nozomi = env::var_os("NOZOMI").unwrap_or_else(|| "nozomi".into());
+    let depfile = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("pricing.d");
+    println!("cargo::rerun-if-env-changed=NOZOMI");
+
+    let status = Command::new(&nozomi)
+        .args(["build", "--crate", "../../pricing/pricing.nz", "-o", ".", "--depfile"])
+        .arg(&depfile)
+        .status()
+        .unwrap_or_else(|e| {
+            panic!(
+                "cannot run `{}` ({e}): install Nozomi or set NOZOMI to its path",
+                PathBuf::from(&nozomi).display()
+            )
+        });
+
+    if let Ok(deps) = std::fs::read_to_string(&depfile) {
+        emit_deps(&deps);
+    }
+    if !status.success() {
+        panic!("`nozomi build --crate` failed");
+    }
+}
+
+fn emit_deps(deps: &str) {
+    let Some((_, list)) = deps.split_once(": ") else { return };
+    let mut path = String::new();
+    let mut chars = list.trim_end().chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if matches!(chars.peek(), Some(' ' | '#')) => path.push(chars.next().unwrap()),
+            '$' if chars.peek() == Some(&'$') => {
+                chars.next();
+                path.push('$');
+            }
+            ' ' => {
+                if !path.is_empty() {
+                    println!("cargo::rerun-if-changed={path}");
+                    path.clear();
+                }
+            }
+            c => path.push(c),
+        }
+    }
+    if !path.is_empty() {
+        println!("cargo::rerun-if-changed={path}");
+    }
+}
+```
 
 ### What Rust Can Use
 

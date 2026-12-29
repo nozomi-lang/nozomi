@@ -123,7 +123,8 @@ nozomi build <file.nz>          make a program: -o <path> names it, --debug
 nozomi build --crate <file.nz> -o <folder>
                                 make a crate that Rust code can use, with what
                                 the file's `.nzi` lists: --check only looks
-                                whether the one in the folder is up to date
+                                whether the one in the folder is up to date,
+                                and --depfile <path> writes the files it read
 nozomi check <file.nz>          look for errors: --canonical also shows what
                                 `nozomi fmt` would change, and --json gives
                                 one line of JSON for each error
@@ -785,14 +786,26 @@ fn unknown_command(word: &str) -> ExitCode {
 
 /// `build --crate`: what Rust code can use of a file, as a crate.
 fn crate_command(args: &[String]) -> ExitCode {
-    let (mut path, mut out, mut check) = (None, None, false);
+    let (mut path, mut out, mut depfile, mut check) = (None, None, None, false);
     let mut it = args.iter();
 
     while let Some(a) = it.next() {
         match a.as_str() {
             "--crate" => {}
             "--check" => check = true,
-            "-o" => out = it.next(),
+            "-o" => out = it.next().map(String::as_str),
+            "--depfile" => {
+                let Some(file) = it.next().filter(|f| !f.starts_with('-')) else {
+                    return refused("`--depfile` needs a file path, as in `--depfile pricing.d`");
+                };
+                depfile = Some(file.as_str());
+            }
+            a if let Some(file) = a.strip_prefix("--depfile=") => {
+                if file.is_empty() {
+                    return refused("`--depfile` needs a file path, as in `--depfile pricing.d`");
+                }
+                depfile = Some(file);
+            }
             a if a.starts_with('-') => return refused(&format!("`{a}` is for a program, and `--crate` makes none")),
             _ => path = Some(a),
         }
@@ -802,19 +815,41 @@ fn crate_command(args: &[String]) -> ExitCode {
         return refused("`--crate` needs a file and a folder, as in `nozomi build --crate prices.nz -o ../prices`");
     };
 
+    let out = Path::new(folder);
+    let target = out.join("src/lib.rs");
+
     let source = match read(path) {
         Ok(source) => source,
-        Err(failure) => return failure,
+        Err(failure) => {
+            if let Some(dep) = depfile {
+                let _ = nozomi_compiler::export::write_depfile(Path::new(dep), &target, path, None);
+            }
+            return failure;
+        }
     };
 
-    let out = Path::new(folder);
     let work = Work::new("crate");
     let made = nozomi_compiler::export::to_crate(path, &source, out, &work.folder);
 
     let mut made = match made {
         Ok(made) => made,
-        Err(e) => return build_failed(e),
+        Err(e) => {
+            if let Some(dep) = depfile {
+                let sources = match &e {
+                    BuildError::Program(_, sources) => Some(sources),
+                    _ => None,
+                };
+                let _ = nozomi_compiler::export::write_depfile(Path::new(dep), &target, path, sources);
+            }
+            return build_failed(e);
+        }
     };
+
+    if let Some(dep) = depfile {
+        if let Err(why) = nozomi_compiler::export::write_depfile(Path::new(dep), &target, path, Some(&made.sources)) {
+            return refused(&why);
+        }
+    }
 
     made.warnings.retain(|w| !PEDANTIC.contains(&w.code));
     report::warnings(&made.sources, &made.warnings);
@@ -856,6 +891,8 @@ fn build_command(args: &[String]) -> ExitCode {
                 return refused("`--target-cpu=` needs the name of a processor, as in `--target-cpu=native`");
             }
             "--check" => return refused("`--check` is for `--crate`: `nozomi check` looks for errors in a program"),
+            "--depfile" => return refused("`--depfile` is for `--crate`"),
+            a if a.starts_with("--depfile=") => return refused("`--depfile` is for `--crate`"),
             a if a.starts_with("--lto") => return refused("`--lto` can only be `--lto=fat`"),
             a if a.starts_with("--target-cpu=") => release.cpu = a.split_once('=').map(|(_, cpu)| cpu.to_string()),
             _ => path = Some(a),

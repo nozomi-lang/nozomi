@@ -15,7 +15,7 @@ use crate::packages::Packages;
 use crate::rust::{print_crate, Export};
 use crate::rust_crates::{dependencies, find_manifest, version_in, Crates, CratesFor, Derives, RustTy};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// The files of a crate, and what `nozomi check` would say about the source.
@@ -114,6 +114,68 @@ impl Made {
             .find(|(path, text)| !is_same(path, text))
             .map(|f| f.0)
     }
+}
+
+/// Writes a Makefile-style depfile listing every `.nz`, `.nzi` and `package.toml` read.
+pub fn write_depfile(depfile: &Path, target: &Path, path: &str, sources: Option<&Sources>) -> Result<(), String> {
+    let mut deps = BTreeSet::new();
+    let main_path = Path::new(path);
+    deps.insert(real(main_path));
+
+    let nzi = main_path.with_extension("nzi");
+    if nzi.is_file() {
+        deps.insert(real(&nzi));
+    }
+
+    if let Some(sources) = sources {
+        let embedded: HashSet<String> = embedded_std_files().into_iter().map(|(p, _)| p).collect();
+        let own_folder = folder_of(main_path);
+
+        for (file, _, _) in sources.files() {
+            if embedded.contains(file) && !Path::new(file).starts_with(&own_folder) {
+                continue;
+            }
+            deps.insert(real(Path::new(file)));
+        }
+    }
+
+    match Packages::of(main_path) {
+        Ok(pkgs) => {
+            for pkg in pkgs.all {
+                deps.insert(real(&pkg.folder.join("package.toml")));
+            }
+        }
+        Err(_) => {
+            if let Some(manifest) = find_manifest(main_path) {
+                deps.insert(real(&manifest));
+            }
+        }
+    }
+
+    let target = escape_dep(&real(target).to_string_lossy());
+    let list: Vec<String> = deps.iter().map(|p| escape_dep(&p.to_string_lossy())).collect();
+    let content = format!("{target}: {}\n", list.join(" "));
+
+    if let Some(parent) = depfile.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent).map_err(|e| format!("cannot create `{}`: {e}", parent.display()))?;
+    }
+
+    std::fs::write(depfile, content).map_err(|e| format!("cannot write `{}`: {e}", depfile.display()))
+}
+
+fn escape_dep(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+
+    for c in path.chars() {
+        match c {
+            ' ' => out.push_str("\\ "),
+            '#' => out.push_str("\\#"),
+            '$' => out.push_str("$$"),
+            c => out.push(c),
+        }
+    }
+
+    out
 }
 
 fn no_interface(path: &str, nzi: &Path, e: &std::io::Error) -> String {

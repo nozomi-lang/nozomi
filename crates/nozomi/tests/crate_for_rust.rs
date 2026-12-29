@@ -460,6 +460,246 @@ fn it_asks_for_what_it_needs() {
     refused(&["--crate", "a.nz", "-o", "own"], "`own/src/lib.rs` isn't from `nozomi build --crate`, and would be lost");
     assert!(!folder.join("own/Cargo.toml").exists());
     assert_eq!(fs::read_to_string(folder.join("own/src/lib.rs")).unwrap(), "pub fn mine() {}\n");
+    refused(&["a.nz", "--depfile", "a.d"], "`--depfile` is for `--crate`");
+    refused(&["--crate", "a.nz", "-o", "a", "--depfile"], "`--depfile` needs a file path");
+}
+
+fn run_timed(program: &str, folder: &Path, args: &[&str], env: &[(&str, &str)]) -> (bool, String) {
+    use std::io::Read;
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .current_dir(folder)
+        .env_remove("RUSTUP_TOOLCHAIN")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for (k, v) in env {
+        command.env(k, v);
+    }
+    let mut child = command.spawn().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("command timed out after 60s: {program} {args:?}");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let mut out = String::new();
+    let mut err = String::new();
+    let _ = child.stdout.take().unwrap().read_to_string(&mut out);
+    let _ = child.stderr.take().unwrap().read_to_string(&mut err);
+    (status.success(), out + &err)
+}
+
+#[test]
+fn depfile_lists_all_inputs_escapes_paths_and_writes_on_error() {
+    let base = for_test("crate-depfile");
+    // Folder with spaces, `#` and `$` to test Makefile escaping.
+    let folder = base.join("my dir #1 $pkg");
+    fs::create_dir_all(&folder).unwrap();
+
+    // A local package that the main package uses.
+    write(&folder, "shared/package.toml", "[package]\nname = \"shared\"\nversion = \"0.1.0\"\n");
+    write(&folder, "shared/src/lib.nzi", "val bonus : () -> u32\n");
+    write(&folder, "shared/src/lib.nz", "let bonus () : u32 = 5\n");
+
+    // Main package: pricing.nz -> rates.nz -> tax.nz, plus shared package.
+    write(
+        &folder,
+        "app/package.toml",
+        "[package]\nname = \"pricing\"\nversion = \"0.1.0\"\n\n[dependencies]\nshared = { path = \"../shared\" }\n",
+    );
+    write(&folder, "app/pricing.nzi", "val price : u32 -> u32\n");
+    write(
+        &folder,
+        "app/pricing.nz",
+        "mod Rates\nuse Shared.bonus\n\nlet price (n: u32) : u32 = Rates.total n + bonus\n",
+    );
+    write(&folder, "app/rates.nz", "mod Tax\n\nlet total (n: u32) : u32 = n + Tax.vat n\n");
+    write(&folder, "app/rates/tax.nz", "let vat (n: u32) : u32 = n / 10\n");
+
+    let depfile = folder.join("out/pricing.d");
+    let (ok, said) = run_timed(
+        env!("CARGO_BIN_EXE_nozomi"),
+        &folder.join("app"),
+        &["build", "--crate", "pricing.nz", "-o", "../crates/pricing", "--depfile", depfile.to_str().unwrap()],
+        &[],
+    );
+    assert!(ok, "{said}");
+
+    let content = fs::read_to_string(&depfile).unwrap();
+    // Escaped spaces, `#` and `$` in paths.
+    assert!(content.contains("my\\ dir\\ \\#1\\ $$pkg"), "{content}");
+    for expected in [
+        "app/pricing.nz",
+        "app/pricing.nzi",
+        "app/rates.nz",
+        "app/rates/tax.nz",
+        "app/package.toml",
+        "shared/src/lib.nz",
+        "shared/src/lib.nzi",
+        "shared/package.toml",
+    ] {
+        assert!(content.contains(expected), "missing {expected} in:\n{content}");
+    }
+    assert!(!content.contains("std/"), "std files must not be in depfile:\n{content}");
+
+    // On error, the depfile is still written with everything read until the error.
+    fs::remove_file(&depfile).unwrap();
+    write(&folder, "app/rates/tax.nz", "let vat (n: u32) : u32 = \"not a number\"\n");
+    let (ok, _said) = run_timed(
+        env!("CARGO_BIN_EXE_nozomi"),
+        &folder.join("app"),
+        &["build", "--crate", "pricing.nz", "-o", "../crates/pricing", "--depfile", depfile.to_str().unwrap()],
+        &[],
+    );
+    assert!(!ok);
+    let err_content = fs::read_to_string(&depfile).unwrap();
+    assert!(err_content.contains("app/rates/tax.nz"), "{err_content}");
+    assert!(err_content.contains("app/pricing.nz"), "{err_content}");
+    assert!(err_content.contains("app/package.toml"), "{err_content}");
+}
+
+#[test]
+fn cargo_build_rs_rebuilds_only_when_nozomi_inputs_change() {
+    let folder = for_test("crate-cargo-build-rs");
+    write(&folder, "nz/pricing.nzi", "val price : u32 -> u32\n");
+    write(&folder, "nz/pricing.nz", "mod Rates\n\nlet price (n: u32) : u32 = Rates.total n\n");
+    write(&folder, "nz/rates.nz", "mod Tax\n\nlet total (n: u32) : u32 = n + Tax.vat n\n");
+    write(&folder, "nz/rates/tax.nz", "let vat (n: u32) : u32 = n / 10\n");
+
+    // Initial crate generation (as documented).
+    let (ok, said) = run_timed(
+        env!("CARGO_BIN_EXE_nozomi"),
+        &folder.join("nz"),
+        &["build", "--crate", "pricing.nz", "-o", "../crates/pricing"],
+        &[],
+    );
+    assert!(ok, "{said}");
+
+    // Documented build.rs inside crates/pricing.
+    let build_rs = r#"use std::env;
+use std::path::PathBuf;
+use std::process::Command;
+
+fn main() {
+    let nozomi = env::var_os("NOZOMI").unwrap_or_else(|| "nozomi".into());
+    let depfile = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("pricing.d");
+    println!("cargo::rerun-if-env-changed=NOZOMI");
+
+    let status = Command::new(&nozomi)
+        .args(["build", "--crate", "../../nz/pricing.nz", "-o", ".", "--depfile"])
+        .arg(&depfile)
+        .status()
+        .unwrap_or_else(|e| {
+            panic!(
+                "cannot run `{}` ({e}): install Nozomi or set NOZOMI to its path",
+                PathBuf::from(&nozomi).display()
+            )
+        });
+
+    if let Ok(deps) = std::fs::read_to_string(&depfile) {
+        emit_deps(&deps);
+    }
+    if !status.success() {
+        panic!("`nozomi build --crate` failed");
+    }
+}
+
+fn emit_deps(deps: &str) {
+    let Some((_, list)) = deps.split_once(": ") else { return };
+    let mut path = String::new();
+    let mut chars = list.trim_end().chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if matches!(chars.peek(), Some(' ' | '#')) => path.push(chars.next().unwrap()),
+            '$' if chars.peek() == Some(&'$') => {
+                chars.next();
+                path.push('$');
+            }
+            ' ' => {
+                if !path.is_empty() {
+                    println!("cargo::rerun-if-changed={path}");
+                    path.clear();
+                }
+            }
+            c => path.push(c),
+        }
+    }
+    if !path.is_empty() {
+        println!("cargo::rerun-if-changed={path}");
+    }
+}
+"#;
+    write(&folder, "crates/pricing/build.rs", build_rs);
+
+    write(&folder, "Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\"]\n");
+    write(
+        &folder,
+        "crates/app/Cargo.toml",
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\npricing = { path = \"../pricing\" }\n",
+    );
+    write(
+        &folder,
+        "crates/app/src/lib.rs",
+        "#[test]\nfn computes_price() {\n    let got = pricing::price(100);\n    assert_eq!(got, std::env::var(\"WANT\").unwrap().parse::<u32>().unwrap());\n}\n",
+    );
+
+    let bin = env!("CARGO_BIN_EXE_nozomi");
+    let cargo_test = |want: &str, nozomi_bin: &str| {
+        run_timed("cargo", &folder, &["test", "--offline", "-p", "app"], &[("NOZOMI", nozomi_bin), ("WANT", want)])
+    };
+
+    // 1. First build succeeds with tax = 10 -> 110.
+    let (ok, said) = cargo_test("110", bin);
+    assert!(ok && said.contains("Compiling pricing"), "{said}");
+
+    // 2. Nothing changed -> zero recompilation.
+    let (ok, said) = cargo_test("110", bin);
+    assert!(ok, "{said}");
+    assert!(!said.contains("Compiling pricing") && !said.contains("Compiling app"), "unexpected recompile:\n{said}");
+
+    // 3. Change in a transitive module (pricing -> rates -> tax) is noticed.
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    write(&folder, "nz/rates/tax.nz", "let vat (n: u32) : u32 = n / 5\n");
+    let (ok, said) = cargo_test("120", bin);
+    assert!(ok && said.contains("Compiling pricing"), "{said}");
+
+    // 4. Adding a new module is noticed, and later edits to that new module are noticed too.
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    write(&folder, "nz/extra.nz", "let fee () : u32 = 3\n");
+    write(&folder, "nz/pricing.nz", "mod Rates\nmod Extra\n\nlet price (n: u32) : u32 = Rates.total n + Extra.fee\n");
+    let (ok, said) = cargo_test("123", bin);
+    assert!(ok && said.contains("Compiling pricing"), "{said}");
+
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    write(&folder, "nz/extra.nz", "let fee () : u32 = 7\n");
+    let (ok, said) = cargo_test("127", bin);
+    assert!(ok && said.contains("Compiling pricing"), "{said}");
+
+    // 5. An error in a module fails Cargo, and repairing it succeeds.
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    write(&folder, "nz/extra.nz", "let fee () : u32 = \"broken\"\n");
+    let (ok, said) = cargo_test("127", bin);
+    assert!(!ok, "expected failure on broken Nozomi file:\n{said}");
+
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    write(&folder, "nz/extra.nz", "let fee () : u32 = 9\n");
+    let (ok, said) = cargo_test("129", bin);
+    assert!(ok && said.contains("Compiling pricing"), "{said}");
+
+    // 6. Missing `nozomi` binary gives a clear install message.
+    let (ok, said) = cargo_test("129", "/no/such/nozomi-binary");
+    assert!(!ok && said.contains("install Nozomi"), "{said}");
 }
 
 /// Nothing in the crate calls `main`: `build` can't compile it yet, which is fine, but a
