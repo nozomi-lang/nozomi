@@ -9,6 +9,7 @@ use crate::ast::{BinOp, Span};
 use crate::core::*;
 use crate::dyn_traits::is_dyn;
 use crate::lower::{parse_spec, source_name};
+use crate::ranges::is_simple;
 use crate::rust_crates::{rust_word, RustTy};
 use crate::usage;
 use nozomi_syntax::table::{HashMap, HashSet, New};
@@ -3220,7 +3221,6 @@ impl{args} nz::Show for {name}{args} {{
             }
             "steps.filter" | "steps.take_while" | "steps.skip_while" | "items.find" | "items.position"
             | "items.partition" | "items.max_by" | "items.min_by" | "items.max_with" | "items.min_with"
-            | "vector.sort_by"
                 if takes_wide(&xs[1]) =>
             {
                 let (before, after) = if n == "items.partition" { self.two_vectors(&e.ty) } else { Default::default() };
@@ -3229,6 +3229,15 @@ impl{args} nz::Show for {name}{args} {{
                 put!(self, ", nz::by_lend{}(", if n.ends_with("_with") { "_2" } else { "" });
                 self.expr(&xs[1]);
                 put!(self, ")){after}");
+            }
+            "vector.sort_by" => {
+                let is_cheap = matches!(&xs[1].kind, Kind::Closure { body, .. } if is_simple(body, ""));
+                let (before, after) = if takes_wide(&xs[1]) { ("nz::by_lend(", ")") } else { ("", "") };
+                put!(self, "nz::vector_sort_by(");
+                self.expr(&xs[0]);
+                put!(self, ", {before}");
+                self.expr(&xs[1]);
+                put!(self, "{after}, {is_cheap})");
             }
             "vector.sort" | "vector.sort_with" => {
                 let has_borrows = matches!(xs[0].ty.strip(), Ty::Vector(t) if self.program.holds(t));

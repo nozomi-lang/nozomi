@@ -1461,7 +1461,27 @@ pub fn vector_sort_numbers<T: Ord + Copy>(v: &mut Vector<T>) {
     let falls = v.windows(2).filter(|w| w[0] > w[1]).count();
     if falls < v.len() / 8 { v.sort() } else { v.sort_unstable() }
 }
-pub fn vector_sort_by<T, K: Ord>(v: &mut Vector<T>, key: impl FnMut(&T) -> K) { v.sort_by_cached_key(key) }
+/// Keeps the order of items with equal keys. `is_cheap` is about the key: if it is only read from the
+/// item, small items can move at once. Else it is worked out once for each item, and the items move
+/// when their places are known.
+pub fn vector_sort_by<T, K: Ord>(v: &mut Vector<T>, mut key: impl FnMut(&T) -> K, is_cheap: bool) {
+    if is_cheap && size_of::<T>() <= 24 { return v.sort_by_key(key) }
+
+    // Many equal keys take a stable sort half as long, but it loses for many texts.
+    let Ok(count) = u32::try_from(v.len()) else { return v.sort_by_cached_key(key) };
+    if std::mem::needs_drop::<K>() || count < 2 { return v.sort_by_cached_key(key) }
+
+    let mut keys: Vec<(K, u32)> = v.iter().zip(0..count).map(|(item, i)| (key(item), i)).collect();
+    keys.sort_by(|a, b| a.0.cmp(&b.0));
+
+    for i in 0..keys.len() {
+        // Whatever belongs here went to where the earlier swaps say.
+        let mut from = keys[i].1;
+        while (from as usize) < i { from = keys[from as usize].1 }
+        keys[i].1 = from;
+        v.swap(i, from as usize);
+    }
+}
 pub fn vector_sort_with<T>(v: &mut Vector<T>, mut order: impl FnMut(&T, &T) -> i32, has_borrows: bool) {
     let mut order = |a: &T, b: &T| order(a, b).cmp(&0);
     if !sort_in_groups(v, &mut order, has_borrows) {

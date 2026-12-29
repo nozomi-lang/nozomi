@@ -1,0 +1,55 @@
+/// Items with equal keys keep their order, however large the items are and whatever the key is.
+struct Small deriving Clone
+  key: u32
+  place: u32
+
+struct Large deriving Clone
+  key: u32
+  place: u32
+  name: String
+  more: (u64, u64, u64)
+
+let keys (count: u32) (different: u32) : Vector<u32> =
+  let mut state: u32 = 5
+  let mut all = Vector.new
+  for _ in 0..count
+    state = state *% 1103515245 +% 12345
+    all.push ((state >> 8) % different)
+  all
+
+let are_sorted (pairs: &Vector<(u32, u32)>) : bool =
+  (1..pairs.len).all (fun i -> pairs[i - 1] < pairs[i])
+
+let main () =
+  let mut wrong: u32 = 0
+  for count in [0u32, 1, 2, 3, 20, 21, 100, 3000]
+    for different in [1u32, 2, 10, 100000]
+      let keys = keys count different
+      let mut small = Vector.new
+      let mut large = Vector.new
+      for (place, key) in keys.enumerate
+        let place = u32.truncate_from place
+        small.push (Small { key, place })
+        large.push (Large { key, place, name: "#{key}", more: (1, 2, u64.from key) })
+
+      let mut other = large.clone
+      small.sort_by .key
+      large.sort_by .key
+      if !(are_sorted (small.map (fun x -> (x.key, x.place)) |> .collect)) then wrong += 1
+      if !(are_sorted (large.map (fun x -> (x.key, x.place)) |> .collect)) then wrong += 1
+      if large.any (fun x -> x.name != "#{x.key}" || x.more.2 != u64.from x.key) then wrong += 1
+
+      // A tuple, a text, and a key that is worked out.
+      small.sort_by fun x -> (x.key % 3, x.place)
+      if !(are_sorted (small.map (fun x -> (x.key % 3, x.place)) |> .collect)) then wrong += 1
+      other.sort_by fun x -> x.name.clone
+      if (1..other.len).any (fun i -> (&other[i - 1].name, other[i - 1].place) > (&other[i].name, other[i].place)) then
+        wrong += 1
+
+      let mut calls: u32 = 0
+      small.sort_by fun x ->
+        calls += 1
+        x.place
+      if count > 1 && calls != count then print "#{calls} calls for #{count} items"
+      if small.enumerate.any (fun (i, x) -> usize.from x.place != i) then wrong += 1
+  print "#{wrong} wrong"

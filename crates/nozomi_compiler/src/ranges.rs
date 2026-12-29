@@ -29,6 +29,7 @@ use crate::core::*;
 use nozomi_syntax::table::{HashMap, HashSet, New};
 
 pub use notes::{Index, Notes, Number};
+pub use sums::is_simple;
 
 /// The least and the greatest value.
 pub(crate) type Range = (i128, i128);

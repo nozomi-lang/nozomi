@@ -186,7 +186,7 @@ fn can_copy(ty: &Ty) -> bool {
 }
 
 /// Does it only read, and never stop the program? `sum` is what it may not read.
-pub(super) fn is_simple(e: &Expr, sum: &str) -> bool {
+pub fn is_simple(e: &Expr, sum: &str) -> bool {
     let all = |xs: &[&Expr]| xs.iter().all(|x| is_simple(x, sum));
 
     match &e.kind {
@@ -212,6 +212,7 @@ pub(super) fn is_simple(e: &Expr, sum: &str) -> bool {
         }
         Kind::Compare(_, a, b) => can_copy(a.ty.strip()) && all(&[a, b]),
         Kind::And(a, b) | Kind::Or(a, b) => all(&[a, b]),
+        Kind::Tuple(xs) => xs.iter().all(|x| is_simple(x, sum)),
         Kind::If(test, then, Some(other)) => all(&[test, then, other]),
         Kind::Std("int.from" | "int.min" | "int.max", xs) => {
             xs.iter().all(|x| can_copy(x.ty.strip()) && is_simple(x, sum))
