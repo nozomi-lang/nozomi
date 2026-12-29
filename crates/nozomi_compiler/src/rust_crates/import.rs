@@ -2201,6 +2201,7 @@ impl Importer {
 
             let version = *self.versions.entry(method.to_string()).or_default();
             let full = format!("Rust.({method}).{version}");
+            let (of, scope) = &self.with_items(inner(item).1, &of, scope);
             let path = Path::Method(of.clone(), Some((rust_path(&p.name), args.clone())), method.into());
 
             let (mut def, mut f) = match self.signature(item, &full, path, scope) {
@@ -2237,7 +2238,7 @@ impl Importer {
 
             def.unit_param = false;
             def.params.insert(0, self.param("self".into(), &f.params[0]));
-            add_generics(&mut def, &mut f, &of, &bounds);
+            add_generics(&mut def, &mut f, of, &bounds);
 
             for (param, tr) in self.asked_around(inner(item).1, scope) {
                 if !def.generics.contains(&param) {
@@ -2263,6 +2264,25 @@ impl Importer {
         }
 
         Ok(())
+    }
+
+    /// The type of `self`, and the types in the signature, where a method says what its items
+    /// are: `fn into_group_map<K, V>(self) where Self: Iterator<Item = (K, V)>`.
+    fn with_items(&mut self, method: &Json, of: &RustTy, scope: &Scope) -> (RustTy, Scope) {
+        let mut own = scope.clone();
+        own.types.extend(type_params(method).into_iter().map(|p| (p.0.clone(), RustTy::Param(p.0))));
+        let bounds = asked_where(method, "Self");
+
+        let (RustTy::Iter(any), Ok(Some(RustTy::Iter(items)))) = (of, self.from_bounds(&bounds, &own)) else {
+            return (of.clone(), scope.clone());
+        };
+        let RustTy::Param(any) = &**any else { return (of.clone(), scope.clone()) };
+
+        let known = HashMap::from([(any.clone(), *items)]);
+        let mut scope = scope.clone();
+        let types = scope.types.values_mut().chain(scope.associated.values_mut()).chain(&mut scope.self_ty);
+        types.for_each(|t| *t = t.with(&known));
+        (of.with(&known), scope)
     }
 
     /// A result with the items of each iterator that keeps a callback, as rusqlite's

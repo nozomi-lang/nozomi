@@ -20,3 +20,4 @@ Some 2 Some 1
 ["a", "b", "b"] ["a"]
 ["b", "b"] MinMax("a", "b")
 MinMax([1, 5], [2]) [[2]]
+Some [1, 3] 2

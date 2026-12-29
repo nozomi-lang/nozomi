@@ -24,3 +24,7 @@ let main () =
   print "#{words.clone.max_set:?} #{words.minmax:?}"
   let lists: Vector<Vector<u32>> = [[2], [1, 5]]
   print "#{lists.clone.minmax:?} #{lists.max_set:?}"
+
+  let pairs: Vector<(String, u32)> = [("a", 1), ("b", 2), ("a", 3)]
+  let groups = pairs.into_group_map
+  print "#{groups.get "a":?} #{groups.len}"
