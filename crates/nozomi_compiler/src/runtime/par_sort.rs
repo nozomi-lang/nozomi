@@ -13,36 +13,61 @@ fn sort_threads(count: usize) -> usize {
     if count < 3 * FEWEST_TO_SORT || WORKING.get() { 1 } else { cores().min(count / FEWEST_TO_SORT) }
 }
 
-pub fn vector_par_sort_numbers<T: Ord + Copy + Send + Sync>(v: &mut Vector<T>) {
-    if sort_threads(v.len()) < 2 { return vector_sort_numbers(v) }
+/// A Vector, or a part of one.
+pub trait ToSort<T> {
+    fn items(&mut self) -> &mut [T];
+    /// `sorted` has the same items in another order, so there are two of each until this ends.
+    fn take(&mut self, sorted: Vector<T>);
+}
+impl<T> ToSort<T> for Vector<T> {
+    fn items(&mut self) -> &mut [T] { self }
+    fn take(&mut self, sorted: Vector<T>) {
+        self.f_count = 0;
+        *self = sorted;
+    }
+}
+impl<T> ToSort<T> for [T] {
+    fn items(&mut self) -> &mut [T] { self }
+    fn take(&mut self, mut sorted: Vector<T>) {
+        // SAFETY: they are equally long, and in different lists. Nothing is dropped here.
+        unsafe { std::ptr::copy_nonoverlapping(sorted.as_ptr(), self.as_mut_ptr(), self.len()) }
+        sorted.f_count = 0;
+    }
+}
+
+/// Makes a Vector of all that leads to one.
+pub fn whole<T>(v: &mut Vector<T>) -> &mut Vector<T> { v }
+
+pub fn vector_par_sort_numbers<T: Ord + Copy + Send + Sync, V: ToSort<T> + ?Sized>(v: &mut V) {
+    if sort_threads(v.items().len()) < 2 { return vector_sort_numbers(v.items()) }
     sort_in_parts(v, |run| run.sort_unstable(), T::cmp)
 }
 /// `has_borrows` is about the items.
-pub fn vector_par_sort<T: Ord + Send + Sync>(v: &mut Vector<T>, has_borrows: bool) {
-    if sort_threads(v.len()) < 2 { return vector_sort(v, has_borrows) }
+pub fn vector_par_sort<T: Ord + Send + Sync, V: ToSort<T> + ?Sized>(v: &mut V, has_borrows: bool) {
+    if sort_threads(v.items().len()) < 2 { return vector_sort(v.items(), has_borrows) }
     sort_in_parts(v, |run| run.sort(), T::cmp)
 }
-pub fn vector_par_sort_with<T: Send + Sync>(v: &mut Vector<T>, order: impl Fn(&T, &T) -> i32 + Sync, has_borrows: bool) {
-    if sort_threads(v.len()) < 2 { return vector_sort_with(v, order, has_borrows) }
+pub fn vector_par_sort_with<T: Send + Sync, V: ToSort<T> + ?Sized>(v: &mut V, order: impl Fn(&T, &T) -> i32 + Sync, has_borrows: bool) {
+    if sort_threads(v.items().len()) < 2 { return vector_sort_with(v.items(), order, has_borrows) }
     let order = |a: &T, b: &T| order(a, b).cmp(&0);
     sort_in_parts(v, |run| run.sort_by(order), order)
 }
 /// See `vector_sort_by`.
-pub fn vector_par_sort_by<T: Send + Sync, K: Ord + Send + Sync>(v: &mut Vector<T>, key: impl Fn(&T) -> K + Sync, is_cheap: bool) {
-    let threads = sort_threads(v.len());
-    if threads < 2 || u32::try_from(v.len()).is_err() { return vector_sort_by(v, key, is_cheap) }
+pub fn vector_par_sort_by<T: Send + Sync, K: Ord + Send + Sync, V: ToSort<T> + ?Sized>(v: &mut V, key: impl Fn(&T) -> K + Sync, is_cheap: bool) {
+    let items = v.items();
+    let threads = sort_threads(items.len());
+    if threads < 2 || u32::try_from(items.len()).is_err() { return vector_sort_by(items, key, is_cheap) }
 
     if is_cheap && size_of::<T>() <= 24 {
         return sort_in_parts(v, |run| run.sort_by_key(&key), |a, b| key(a).cmp(&key(b)));
     }
 
-    let part = v.len().div_ceil(threads * PARTS_OF_THREAD);
-    let mut keys = made_in_parts(v.len(), part, |i| (key(&v[i]), i as u32));
+    let part = items.len().div_ceil(threads * PARTS_OF_THREAD);
+    let mut keys = made_in_parts(items.len(), part, |i| (key(&items[i]), i as u32));
     sort_in_parts(&mut keys, |run| run.sort_by(|a, b| a.0.cmp(&b.0)), |a, b| a.0.cmp(&b.0));
-    // SAFETY: each place is in `keys` once, and the items leave `v` below.
-    let sorted = made_in_parts(v.len(), part, |i| unsafe { std::ptr::read(&v[keys[i].1 as usize]) });
-    v.f_count = 0;
-    *v = sorted;
+    // SAFETY: each place is in `keys` once, and `take` ends that there are two of each item.
+    let sorted = made_in_parts(items.len(), part, |i| unsafe { std::ptr::read(&items[keys[i].1 as usize]) });
+    v.take(sorted);
 }
 
 /// What `make` gives for each number below `count`.
@@ -62,17 +87,18 @@ fn made_in_parts<T: Send>(count: usize, part: usize, make: impl Fn(usize) -> T +
 /// all runs. Equal items keep their order: one in an earlier run counts as smaller.
 ///
 /// `sort` keeps their order too, unless nobody can tell them apart.
-fn sort_in_parts<T: Send + Sync>(v: &mut Vector<T>, sort: impl Fn(&mut [T]) + Sync, order: impl Fn(&T, &T) -> Ordering + Sync) {
+fn sort_in_parts<T: Send + Sync, V: ToSort<T> + ?Sized>(v: &mut V, sort: impl Fn(&mut [T]) + Sync, order: impl Fn(&T, &T) -> Ordering + Sync) {
     // Both end at the first item that isn't in its place.
-    if v.is_sorted_by(|a, b| order(a, b).is_le()) { return }
-    if v.is_sorted_by(|a, b| order(a, b).is_gt()) { return v.reverse() }
+    let items = v.items();
+    if items.is_sorted_by(|a, b| order(a, b).is_le()) { return }
+    if items.is_sorted_by(|a, b| order(a, b).is_gt()) { return items.reverse() }
 
-    let count = v.len();
+    let count = items.len();
     let threads = sort_threads(count);
     let (parts, size) = (threads * PARTS_OF_THREAD, count.div_ceil(threads));
-    let mut runs: Vec<&mut [T]> = v.chunks_mut(size).collect();
+    let mut runs: Vec<&mut [T]> = items.chunks_mut(size).collect();
     par_for(&mut runs[..], |run| sort(run));
-    let runs: Vec<&[T]> = v.chunks(size).collect();
+    let runs: Vec<&[T]> = items.chunks(size).collect();
 
     // The place of an item is its run, and where it is in there.
     let step = (count / (parts * SAMPLES_OF_PART)).max(1);
@@ -106,7 +132,7 @@ fn sort_in_parts<T: Send + Sync>(v: &mut Vector<T>, sort: impl Fn(&mut [T]) + Sy
         let start = own.as_mut_ptr().cast::<T>();
         let mut filled = 0;
         for piece in pieces {
-            // SAFETY: `own` has room for all pieces. The items only leave `v` below, so there are two
+            // SAFETY: `own` has room for all pieces. `take` comes below, so there are two
             // of each until then, and none is dropped if `order` stops the program.
             unsafe { std::ptr::copy_nonoverlapping(piece.as_ptr(), start.add(filled), piece.len()) }
             filled += piece.len();
@@ -116,8 +142,7 @@ fn sort_in_parts<T: Send + Sync>(v: &mut Vector<T>, sort: impl Fn(&mut [T]) + Sy
     });
 
     sorted.f_count = count;
-    v.f_count = 0;
-    *v = sorted;
+    v.take(sorted);
 }
 /// See `by_lend`.
 pub fn par_by_lend<X, R, F>(f: F) -> impl Fn(&X) -> R + Sync where for<'x> &'x X: Lend, F: for<'x> Fn(<&'x X as Lend>::To) -> R + Sync {

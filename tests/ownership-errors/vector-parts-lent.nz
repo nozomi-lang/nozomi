@@ -1,0 +1,10 @@
+let main () =
+  let mut words = ["b", "c", "a"]
+  let first = &words[0]
+  words[1..].sort
+  print first
+
+  let mut numbers = [3, 1, 2u32]
+  numbers[1..].sort_by fun n -> numbers[0] + *n
+  numbers[..2].fill numbers.pop.unwrap
+  print numbers.len

@@ -1,0 +1,14 @@
+use Rust.shapes.Card
+use Rust.shapes.grow
+
+let add (lines: &mut Vector<String>) = lines.push "added"
+
+let main () =
+  let mut card = Card.default
+  let lines = &mut card.lines
+  lines[1..].push "c"
+  add &mut lines[..1]
+
+  let mut bytes = [1, 2u8]
+  grow &mut bytes[1..] 3
+  print bytes.len

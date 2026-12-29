@@ -272,6 +272,10 @@ impl<'p> Prover<'p> {
                 end_lists(x, st);
                 found
             }
+            Kind::Index(_, places) if matches!(places.ty, Ty::Range(_)) => {
+                self.operands(e, st);
+                None
+            }
             Kind::Index(_, index) => {
                 lengths::checked_index(index);
                 self.operands(e, st);

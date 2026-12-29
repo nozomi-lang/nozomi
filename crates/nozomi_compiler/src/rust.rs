@@ -2258,14 +2258,16 @@ impl{args} nz::Show for {name}{args} {{
                     return;
                 }
 
+                let is_part = is_changed_part(e);
                 let of = match b.ty == Ty::hidden() {
                     true => "rust_at_mut",
+                    _ if is_part => "part_mut",
                     _ if is_inside(i) => "inside_mut",
                     _ => "at_mut",
                 };
                 put!(self, "(*nz::{of}(&mut ");
                 self.indexed_place(b);
-                let at = self.at(&i.span);
+                let at = self.at(if is_part { &e.span } else { &i.span });
                 put!(self, ", {n}, {at}))");
             }
             Kind::Field(b, n) => {
@@ -2538,13 +2540,19 @@ impl{args} nz::Show for {name}{args} {{
                     return;
                 }
 
-                put!(self, "(*nz::{}(", if is_inside(i) { "inside" } else { "at" });
+                let is_part = is_changed_part(e);
+                let of = match i {
+                    _ if is_part => "part",
+                    _ if is_inside(i) => "inside",
+                    _ => "at",
+                };
+                put!(self, "(*nz::{of}(");
 
                 self.items(b);
 
                 put!(self, ", ");
                 self.expr(i);
-                let at = self.at(&i.span);
+                let at = self.at(if is_part { &e.span } else { &i.span });
                 put!(self, ", {at}))");
             }
             Kind::Deref(b) => {
@@ -3340,15 +3348,20 @@ impl{args} nz::Show for {name}{args} {{
                     false => ("", ""),
                 };
                 put!(self, "nz::{}(", n.replace('.', "_"));
-                self.expr(&xs[0]);
+                self.to_sort(n, &xs[0]);
                 put!(self, ", {before}");
                 self.expr(&xs[1]);
                 put!(self, "{after}, {is_cheap})");
             }
+            "vector.par_sort_numbers" => {
+                put!(self, "nz::vector_par_sort_numbers(");
+                self.to_sort(n, &xs[0]);
+                put!(self, ")");
+            }
             "vector.sort" | "vector.sort_with" | "vector.par_sort" | "vector.par_sort_with" => {
                 let has_borrows = matches!(xs[0].ty.strip(), Ty::Vector(t) if self.program.holds(t));
                 put!(self, "nz::{}(", n.replace('.', "_"));
-                self.expr(&xs[0]);
+                self.to_sort(n, &xs[0]);
 
                 if let Some(order) = xs.get(1) {
                     let (before, after) = match takes_wide(order) {
@@ -3476,6 +3489,7 @@ impl{args} nz::Show for {name}{args} {{
                         | "vector.remove"
                         | "vector.split_off"
                         | "vector.swap"
+                        | "part.swap"
                         | "vector.slice"
                         | "vector.slice_from"
                         | "vector.cut"
@@ -3565,6 +3579,15 @@ impl{args} nz::Show for {name}{args} {{
             (None, false) => (String::new(), ""),
         }
     }
+    /// The `&mut` to what `method` sorts. On all cores, a whole Vector is another type than a part.
+    fn to_sort(&mut self, method: &str, x: &Expr) {
+        let is_part = matches!(&x.kind, Kind::RefMut(place) if is_changed_part(place));
+        let is_whole = is_on_all_cores(method) && !is_part;
+        put!(self, "{}", if is_whole { "nz::whole(" } else { "" });
+        self.expr(x);
+        put!(self, "{}", if is_whole { ")" } else { "" });
+    }
+
     fn method(&mut self, x: &Expr, m: &str) {
         put!(self, "(");
         self.expr(x);

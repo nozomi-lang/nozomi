@@ -259,7 +259,11 @@ fn with_c_libraries(mut t: Translated) -> Result<Translated, BuildError> {
         }
     }
 
-    if errors.is_empty() { Ok(t) } else { Err(BuildError::Program(errors, t.sources)) }
+    if errors.is_empty() {
+        Ok(t)
+    } else {
+        Err(BuildError::Program(errors, t.sources))
+    }
 }
 
 type Lower<'l> = dyn for<'a> Fn(&'a File, Typed<'a>, &'a Crates) -> Result<Program, Vec<CheckError>> + 'l;

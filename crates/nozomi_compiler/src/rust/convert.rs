@@ -295,7 +295,15 @@ impl Printer<'_> {
             put!(self, "{}let {v}_at = ", if names.is_empty() { "{ " } else { "" });
             self.expr(&xs[*i]);
 
-            let given = self.give(&self.taken_out(&format!("{v}_at"), inside), inside);
+            let is_part = matches!(&xs[*i].kind, Kind::RefMut(place) if is_changed_part(place));
+
+            let given = match &**inside {
+                RustTy::Slice(item) if is_part => {
+                    let item = self.give(&self.taken_out("x", item), item);
+                    format!("{v}_at.iter_mut().map(|x| {item}).{RUST_LIST}")
+                }
+                _ => self.give(&self.taken_out(&format!("{v}_at"), inside), inside),
+            };
             put!(self, "; let mut {v} = {given}; ");
             names.insert(*i, v);
         }
@@ -365,7 +373,12 @@ impl Printer<'_> {
             let RustTy::Ref(_, inside) = &f.params[*i] else { continue };
             let v = &names[i];
             let back = self.take(v, inside);
-            put!(self, "*{v}_at = {back}; ");
+
+            if matches!(&xs[*i].kind, Kind::RefMut(place) if is_changed_part(place)) {
+                put!(self, "nz::part_back({v}_at, {back}); ");
+            } else {
+                put!(self, "*{v}_at = {back}; ");
+            }
         }
 
         if !swapped.is_empty() {

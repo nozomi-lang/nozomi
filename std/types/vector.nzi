@@ -1,5 +1,6 @@
 /// Items in a row. `xs[i]` is one of them, and stops the program if there is none
-/// at `i`. `xs[2..5]` is a part, which can only be read.
+/// at `i`. `xs[2..5]` is a part. It can be read, and `sort`, `sort_by`, `sort_with`, the
+/// same three with `par_`, `reverse`, `swap` and `fill` can change it: `xs[2..5].sort`.
 ///
 /// Methods such as `filter` and `sorted` never copy the items. A Vector that stays lends
 /// them, which is the `&T` here. The items of a chain and of `(move xs).sorted` move on, so

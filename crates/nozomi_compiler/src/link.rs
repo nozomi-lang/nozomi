@@ -1065,9 +1065,7 @@ impl Linker {
                 self.attribute(&span, false);
                 return None;
             }
-            other => {
-                (stmt_span(&other), "an `extern` block lists functions and structs", "put this below the block")
-            }
+            other => (stmt_span(&other), "an `extern` block lists functions and structs", "put this below the block"),
         };
         self.error("c-library", &at, message.into(), Some(help.into()));
         None

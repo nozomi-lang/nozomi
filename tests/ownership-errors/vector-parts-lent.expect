@@ -1,0 +1,3 @@
+4: error[borrow-conflict]: `words` is still borrowed, so it can't be changed or moved here
+8: error[borrow-conflict]: `numbers` is still borrowed with `&mut`, so it can't be used here
+9: error[borrow-conflict]: `numbers` is already lent to this call, so the rest of the call can't change it

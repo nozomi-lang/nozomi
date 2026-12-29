@@ -325,11 +325,11 @@ impl<'a> Lowerer<'a> {
                 e.help = Some(format!("bind it with `let mut {name}`"));
                 e.fix = bound.and_then(|at| Fix::insert(Applies::Machine, at, "mut "));
             }
-            Kind::Field(b, ..) | Kind::Index(b, _) => self.need_mut(b),
-            _ if is_part(place) => {
-                let e = self.error("not-mutable", &place.span, "a part of a Vector can only be read");
-                e.help = Some("change the items one by one, as in `for i in 2..5` with `xs[i] = …`".into());
+            _ if is_part(place) || is_changed_part(place) => {
+                let e = self.error("not-mutable", &place.span, "a part of a Vector can't be changed here");
+                e.help = Some(PART_HELP.into());
             }
+            Kind::Field(b, ..) | Kind::Index(b, _) => self.need_mut(b),
             Kind::Deref(b) => {
                 if matches!(b.ty, Ty::RefMut(_)) {
                     // A `&mut` that is itself behind a `&` can't change anything.
@@ -706,6 +706,10 @@ fn is_bytes_of_name(call: &Expr) -> bool {
     name == "string_bytes" && is_call_written(call) && xs[0].span.start == call.span.start
 }
 
+const PART_HELP: &str =
+    "only `sort` and `par_sort`, `sort_by`, `sort_with`, `reverse`, `swap`, `fill` and Rust functions that \
+     take a `&mut [T]` can change it. A loop over the range can change its items one by one, and a \
+     function of your own can take the whole Vector and the range";
 /// How to change what a `&mut` inside a value leads to.
 const BY_BORROW: &str =
     "write `&mut` or `move` before the value that the pattern is for, as in `match &mut pair` or `match move pair`";

@@ -1447,6 +1447,35 @@ pub fn vector_append<T: Copy>(v: &mut Vector<T>, from: List<'_, T>, start: usize
     let items = from.get(start..end).unwrap_or_else(|| trap("these items aren't in the Vector", at));
     super::vector_append(v, items.as_ptr().cast_mut(), items.len())
 }
+/// `2..5`, or `2..` as a place in a Vector with `len` items.
+pub trait InVector: Copy { fn within(self, len: usize) -> Range<usize>; }
+impl InVector for Range<usize> { #[inline(always)] fn within(self, _: usize) -> Self { self } }
+#[derive(Clone, Copy)]
+pub struct ToEnd(usize);
+impl InVector for ToEnd { #[inline(always)] fn within(self, len: usize) -> Range<usize> { Range { start: self.0, end: len } } }
+#[inline(always)]
+pub fn places_from(start: usize) -> ToEnd { ToEnd(start) }
+/// `xs[2..5]`, before it is changed.
+#[inline(always)]
+pub fn part<'a, T>(v: &'a [T], places: impl InVector, at: &str) -> &'a [T] {
+    let r = places.within(v.len());
+    is_inside(&r, v.len(), at);
+    &v[r.start..r.end]
+}
+#[inline(always)]
+pub fn part_mut<'a, T>(v: &'a mut [T], places: impl InVector, at: &str) -> &'a mut [T] {
+    let r = places.within(v.len());
+    is_inside(&r, v.len(), at);
+    &mut v[r.start..r.end]
+}
+pub fn part_swap<T>(v: &mut [T], i: usize, j: usize, at: &str) {
+    let (i, j) = (index(i, v.len(), at), index(j, v.len(), at));
+    v.swap(i, j)
+}
+/// Rust has changed the items of a part, and gives as many back.
+pub fn part_back<T>(v: &mut [T], items: Vector<T>) { v.iter_mut().zip(items.into_iter()).for_each(|(old, item)| *old = item) }
+pub fn part_reverse<T>(v: &mut [T]) { v.reverse() }
+pub fn part_fill<T: Clone>(v: &mut [T], item: T) { v.iter_mut().for_each(|old| *old = item.clone()) }
 /// Gives a text room for this many more bytes. A call that gets a borrow of the text
 /// would keep its length in memory, which makes a loop that adds to it slower.
 #[inline(always)]
@@ -1469,21 +1498,21 @@ fn grown(start: *mut u8, size: usize, count: usize, more: usize, at: &str) -> (*
     (own, new)
 }
 /// `has_borrows` is about the items.
-pub fn vector_sort<T: Ord>(v: &mut Vector<T>, has_borrows: bool) {
+pub fn vector_sort<T: Ord>(v: &mut [T], has_borrows: bool) {
     if !sort_in_groups(v, T::cmp, has_borrows) {
         v.sort()
     }
 }
 /// Equal numbers can't be told apart, so their order doesn't matter. The sort
 /// that keeps it is only faster for numbers that are mostly in order.
-pub fn vector_sort_numbers<T: Ord + Copy>(v: &mut Vector<T>) {
+pub fn vector_sort_numbers<T: Ord + Copy>(v: &mut [T]) {
     let falls = v.windows(2).filter(|w| w[0] > w[1]).count();
     if falls < v.len() / 8 { v.sort() } else { v.sort_unstable() }
 }
 /// Keeps the order of items with equal keys. `is_cheap` is about the key: if it is only read from the
 /// item, small items can move at once. Else it is worked out once for each item, and the items move
 /// when their places are known.
-pub fn vector_sort_by<T, K: Ord>(v: &mut Vector<T>, mut key: impl FnMut(&T) -> K, is_cheap: bool) {
+pub fn vector_sort_by<T, K: Ord>(v: &mut [T], mut key: impl FnMut(&T) -> K, is_cheap: bool) {
     if is_cheap && size_of::<T>() <= 24 { return v.sort_by_key(key) }
 
     // Many equal keys take a stable sort half as long, but it loses for many texts.
@@ -1501,7 +1530,7 @@ pub fn vector_sort_by<T, K: Ord>(v: &mut Vector<T>, mut key: impl FnMut(&T) -> K
         v.swap(i, from as usize);
     }
 }
-pub fn vector_sort_with<T>(v: &mut Vector<T>, mut order: impl FnMut(&T, &T) -> i32, has_borrows: bool) {
+pub fn vector_sort_with<T>(v: &mut [T], mut order: impl FnMut(&T, &T) -> i32, has_borrows: bool) {
     let mut order = |a: &T, b: &T| order(a, b).cmp(&0);
     if !sort_in_groups(v, &mut order, has_borrows) {
         v.sort_by(order)

@@ -454,7 +454,8 @@ impl<'a> Lowerer<'a> {
             }
             "push" | "insert" | "remove" | "swap" | "split_off" | "pop" | "last_mut" | "reverse" | "sort"
             | "extend" | "sort_by" | "sort_with" | "par_sort" | "par_sort_by" | "par_sort_with" => {
-                let v = self.borrow_mut(recv);
+                let is_part = check::changes_part(name) && is_part_of_vector(&recv);
+                let v = if is_part { self.borrow_part_mut(recv) } else { self.borrow_mut(recv) };
                 return match name {
                     "push" => {
                         let x = self.arg_as(&a(0), &t);
@@ -470,7 +471,7 @@ impl<'a> Lowerer<'a> {
                     }
                     "swap" => {
                         let (i, j) = (self.arg_as(&a(0), &usize_), self.arg_as(&a(1), &usize_));
-                        std("vector.swap", vec![v, i, j], Ty::Unit)
+                        std(if is_part { "part.swap" } else { "vector.swap" }, vec![v, i, j], Ty::Unit)
                     }
                     "split_off" => {
                         let i = self.arg_as(&a(0), &usize_);
@@ -479,6 +480,7 @@ impl<'a> Lowerer<'a> {
                     "pop" => self.core_vector("pop", vec![v], option(t), span),
                     "last_mut" if matches!(t, Ty::RefMut(_)) => std("vector.last_held", vec![v], option(t)),
                     "last_mut" => self.core_vector("last_mut", vec![v], option(place_of(t)), span),
+                    "reverse" if is_part => std("part.reverse", vec![v], Ty::Unit),
                     "reverse" => self.core_vector("reverse", vec![v], Ty::Unit, span),
                     "sort" if matches!(t, Ty::Int(_) | Ty::Char) => std("vector.sort_numbers", vec![v], Ty::Unit),
                     "sort" => std("vector.sort", vec![v], Ty::Unit),
@@ -512,6 +514,10 @@ impl<'a> Lowerer<'a> {
                         std(of, vec![v, f], Ty::Unit)
                     }
                 };
+            }
+            "fill" if is_part_of_vector(&recv) => {
+                let (v, x) = (self.borrow_part_mut(recv), self.arg_as(&a(0), &t));
+                return std("part.fill", vec![v, x], Ty::Unit);
             }
             "contains" => {
                 let v = self.borrow(recv);

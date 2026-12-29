@@ -2,7 +2,7 @@
 
 use super::{text, walk, Found, Node};
 use crate::ast::{BinOp, Span};
-use crate::core::{Expr, Function, Kind, Program, Stmt, Ty};
+use crate::core::{is_changed_part, Expr, Function, Kind, Program, Stmt, Ty};
 use crate::link::Sources;
 use crate::ranges::{arith, range_of, within, Index, Notes, Number, Range};
 use nozomi_syntax::table::{HashMap, New};
@@ -64,6 +64,9 @@ impl Finder<'_> {
             }
             // The library looks for an item in a Pool.
             Kind::Index(list, _) if self.program.index_places.contains_key(&list.ty) => {}
+            Kind::Index(..) if is_changed_part(e) => {
+                self.add("[..]", &e.span, &e.span, Some(("range", RANGE.into())));
+            }
             Kind::Index(list, index) if !matches!(index.kind, Kind::Std("index.inside", _)) => {
                 self.add("[]", &index.span, &e.span, Some(("index", self.index(list, index, &e.span))));
             }
@@ -251,6 +254,8 @@ impl Finder<'_> {
     }
 }
 
+const RANGE: &str = "a range is always checked, once for all of its items";
+
 /// The checks inside a function of the library that the build writes out at the call: the
 /// sign, what can go wrong, and why it stays.
 fn of_library(name: &str, xs: &[Expr]) -> Option<(&'static str, &'static str, &'static str)> {
@@ -272,10 +277,8 @@ fn of_library(name: &str, xs: &[Expr]) -> Option<(&'static str, &'static str, &'
             ("abs", "overflow", "the smallest number has no positive one, so `abs` is always checked")
         }
         "vector.part" | "vector.part_from" | "vector.slice" | "vector.slice_from" | "vector.cut"
-        | "vector.cut_from" | "string.part" => {
-            ("[..]", "range", "a range is always checked, once for all of its items")
-        }
-        "vector.swap" => ("swap", "index", "`swap` always checks both indices"),
+        | "vector.cut_from" | "string.part" => ("[..]", "range", RANGE),
+        "vector.swap" | "part.swap" => ("swap", "index", "`swap` always checks both indices"),
         "vector.insert" => ("insert", "index", "`insert` always checks its index"),
         "vector.remove" => ("remove", "index", "`remove` always checks its index"),
         "vector.split_off" => ("split_off", "index", "`split_off` always checks its index"),

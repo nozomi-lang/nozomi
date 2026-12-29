@@ -1,0 +1,29 @@
+use Rust.shapes.Card
+use Rust.shapes.first_and_rest
+use Rust.shapes.sort
+
+/// Rust gets the items of a part, and changes them where they are.
+let main () =
+  let mut numbers = [9, 5, 3i32, 4, 1]
+  sort &mut numbers[1..4]
+  print "#{numbers:?}"
+  sort &mut numbers[1..][2..]
+  print "#{numbers:?}"
+
+  let mut rows = [[3, 2, 1i32], [6, 5, 4]]
+  sort &mut rows[rows.len - 1][..2]
+  print "#{rows:?}"
+
+  let mut names = ["ann", "bob", "cid"]
+  print "#{first_and_rest &mut names[1..]} #{names:?}"
+
+  // A list inside a Rust value.
+  let mut card = Card.default
+  let lines = &mut card.lines
+  lines.extend ["c", "b", "a"]
+  lines[1..].sort
+  card.lines[..2].reverse
+  card.lines[1..].swap 0 1
+  print "#{card.lines:?}"
+  card.lines[2..].fill "z"
+  print "#{card.lines:?}"

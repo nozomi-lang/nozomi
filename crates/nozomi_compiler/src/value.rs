@@ -10,6 +10,7 @@ use crate::ast::{Arm, Expr, FnDef, Pat, Span};
 use crate::Whole;
 use nozomi_syntax::table::HashMap;
 use std::cell::{Cell, RefCell};
+use std::ops::Range;
 use std::rc::Rc;
 
 pub type Env<'a> = Rc<Scope<'a>>;
@@ -88,6 +89,33 @@ pub enum Slot<'a> {
     /// A `const` with an Atomic in it, which even a reader can change. So each
     /// use gets a new one.
     New(Rc<Value<'a>>),
+    /// `xs[2..5]`, for a method that changes it.
+    Part(Rc<Part<'a>>),
+}
+
+/// The method gets these items of `whole` as a Vector, and they go back after it.
+pub struct Part<'a> {
+    whole: Rc<RefCell<Vec<Value<'a>>>>,
+    places: Range<usize>,
+    pub items: Rc<RefCell<Vec<Value<'a>>>>,
+}
+
+impl<'a> Part<'a> {
+    pub fn new(whole: Rc<RefCell<Vec<Value<'a>>>>, places: Range<usize>) -> Self {
+        let items = Rc::new(RefCell::new(whole.borrow()[places.clone()].to_vec()));
+        Part { whole, places, items }
+    }
+
+    /// `places` of this part.
+    pub fn part(&self, places: Range<usize>) -> Self {
+        let start = self.places.start;
+        let places = start + places.start..start + places.end;
+        Part::new(self.whole.clone(), places)
+    }
+
+    pub fn write(&self) {
+        self.whole.borrow_mut()[self.places.clone()].clone_from_slice(&self.items.borrow());
+    }
 }
 
 #[derive(Clone)]
@@ -175,6 +203,7 @@ impl<'a> Slot<'a> {
             Slot::Place(c, i) => c.get(*i),
             Slot::Const(v) => (**v).clone(),
             Slot::New(v) => v.deep_clone(),
+            Slot::Part(part) => Value::List(part.items.clone()),
         }
     }
     pub fn set(&self, v: Value<'a>) {
@@ -188,6 +217,8 @@ impl<'a> Slot<'a> {
             Slot::Place(c, i) => c.set(*i, v),
             // The one that changed was a copy.
             Slot::Const(_) | Slot::New(_) => {}
+            // The items were changed where they are.
+            Slot::Part(_) => {}
         }
     }
 }

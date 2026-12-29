@@ -744,6 +744,11 @@ pub fn is_part(e: &Expr) -> bool {
     matches!(e.kind, Kind::Std("string.part" | "vector.part" | "vector.part_from", _))
 }
 
+/// The same for a change, which has a range for the index. Rust has it as a `&mut [T]`.
+pub fn is_changed_part(e: &Expr) -> bool {
+    matches!(&e.kind, Kind::Index(_, places) if matches!(places.ty, Ty::Range(_)))
+}
+
 #[derive(Debug, Clone)]
 pub struct Expr {
     pub kind: Kind,

@@ -495,6 +495,29 @@ missing. These need one:
 `let part = xs[2..5]` is an error, like `let name = names[0]`: write `&xs[2..5]` or
 `xs[2..5].clone`.
 
+`sort`, `sort_by`, `sort_with`, `reverse`, `swap` and `fill` can also change only a part of a
+Vector, and nothing is copied for it. So can `par_sort` and [its two siblings](#threads). The indices of `swap` count from the start of the part:
+
+```fsharp
+let main () =
+  let mut scores = [9u32, 4, 7, 1, 8]
+  scores[1..].sort
+  print "#{scores:?}"
+  scores[..3].reverse
+  scores[3..].swap 0 1
+  print "#{scores:?}"
+```
+
+```text
+[9, 1, 4, 7, 8]
+[4, 1, 9, 8, 7]
+```
+
+A Rust function that takes a `&mut [T]` gets a part as `&mut scores[1..]`, right in the call.
+Such a part can't have a name, and a function of your own can't take it: give that the whole
+Vector and the range, as in `let sort_part (xs: &mut Vector<u32>) (part: Range<usize>) =
+xs[part].sort`.
+
 The methods of a Vector lend its items in the same way, so `tasks.sorted` is a
 `Vector<&Task>`, and `tasks.max_by .hours` is a `&Task?`. What should last longer than
 `tasks`, or change on its own, is a copy, and `|> .map .clone` makes it. Where nothing needs

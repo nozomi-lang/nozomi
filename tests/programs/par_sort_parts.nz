@@ -1,0 +1,49 @@
+/// A part of a Vector can be sorted on all cores too, and the items around it stay.
+struct Person deriving Clone
+  name: String
+  age: u32
+
+let people (count: u32) : Vector<Person> =
+  let mut state: u32 = 7
+  let mut all = Vector.new
+  for i in 0..count
+    state = state *% 1103515245 +% 12345
+    all.push (Person { name: "p#{i}", age: (state >> 8) % 1000 })
+  all
+
+let names (all: &Vector<Person>) : String = all.map (fun p -> &*p.name) |> .join " "
+
+let main () =
+  let mut wrong: u32 = 0
+
+  for count in [10u32, 60000]
+    let start = people count
+    let end = start.len - 3
+
+    let (mut a, mut b) = (start.clone, start.clone)
+    a[2..end].sort_by .age
+    b[2..end].par_sort_by .age
+    if names a != names b then wrong += 1
+    a[1..].sort_by fun p -> p.name.clone
+    b[1..].par_sort_by fun p -> p.name.clone
+    if names a != names b then wrong += 1
+    a[..end].sort_with fun x y -> y.age.cmp x.age
+    b[..end].par_sort_with fun x y -> y.age.cmp x.age
+    if names a != names b then wrong += 1
+
+    let ages: Vector<u32> = start.map (fun p -> p.age) |> .collect
+    let (mut a, mut b) = (ages.clone, move ages)
+    a[5..].sort
+    b[5..].par_sort
+    b[7..7].par_sort
+    if a != b then wrong += 1
+
+    let texts: Vector<String> = start.map (fun p -> p.name.clone) |> .collect
+    let mut rows = [texts.clone, move texts]
+    rows[0][1..end].sort
+    rows[1][1..end].par_sort
+    if rows[0] != rows[1] || !rows[0][1..end].is_sorted then wrong += 1
+
+  let mut xs: Vector<u32> = [9, 3, 2, 1, 0]
+  xs[1..4].par_sort
+  print "#{wrong} wrong, #{xs:?}"

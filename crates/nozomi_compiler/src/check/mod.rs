@@ -1303,6 +1303,14 @@ pub fn changes_in_place(name: &str) -> bool {
     matches!(name, "push" | "push_str" | "insert" | "extend")
 }
 
+/// The methods that can change `xs[2..5]`: they leave as many items there.
+pub fn changes_part(name: &str) -> bool {
+    matches!(
+        name,
+        "sort" | "sort_by" | "sort_with" | "par_sort" | "par_sort_by" | "par_sort_with" | "reverse" | "swap" | "fill"
+    )
+}
+
 /// Does this method of a built-in type change its receiver?
 pub fn changes_builtin(ty: &str, name: &str) -> bool {
     match ty {

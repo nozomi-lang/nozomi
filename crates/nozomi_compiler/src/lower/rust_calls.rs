@@ -168,7 +168,13 @@ fn keeps_length(name: &str) -> bool {
 /// A list seen through a borrow holds borrows. This place starts at a variable
 /// that owns the list, so its parts are owned too.
 fn own_parts(e: &mut Expr) {
+    let is_part = is_changed_part(e);
+
     match &mut e.kind {
+        Kind::Index(b, _) if is_part => {
+            own_parts(b);
+            e.ty = b.ty.strip().clone();
+        }
         Kind::Index(b, _) => {
             own_parts(b);
 
@@ -475,6 +481,10 @@ impl<'a> Lowerer<'a> {
 
                 if let RustTy::Map(..) = &**t {
                     self.unsupported(span, "a Rust function that changes a `HashMap`");
+                }
+
+                if let (RustTy::Slice(_), Some(part)) = (&**t, self.given_part(a)) {
+                    return part;
                 }
 
                 let x = self.arg(a, None);
@@ -1178,6 +1188,18 @@ impl<'a> Lowerer<'a> {
 
                 if !starts_in_rust(&mut list) {
                     return self.expr(e, None);
+                }
+
+                let places = match &i.kind {
+                    ExprKind::Range { start, end, .. } if matches!(end.kind, ExprKind::End) => {
+                        Some(places_from(self.scalar(start)))
+                    }
+                    _ if matches!(self.type_of(i), Ty::Range(_)) => Some(self.scalar(i)),
+                    _ => None,
+                };
+
+                if let Some(places) = places {
+                    return ex(Kind::Index(bx(list), bx(places)), vector(*t), &e.span);
                 }
 
                 let i = self.expr(i, None);

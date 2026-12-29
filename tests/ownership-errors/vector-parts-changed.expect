@@ -1,3 +1,5 @@
-3: error[move-out-of-borrow]: this would move a part out of `words`
-4: error[not-mutable]: a part of a Vector can only be read
-5: error[not-mutable]: a part of a Vector can only be read
+5: error[move-out-of-borrow]: this would move a part out of `words`
+6: error[not-mutable]: a part of a Vector can't be changed here
+7: error[not-mutable]: a part of a Vector can't be changed here
+8: error[not-mutable]: a part of a Vector can't be changed here
+9: error[not-mutable]: a part of a Vector can't be changed here

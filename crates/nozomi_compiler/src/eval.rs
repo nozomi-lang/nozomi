@@ -15,6 +15,7 @@ use crate::Whole;
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::cell::{Cell, RefCell};
 use std::io::Cursor;
+use std::ops::Range;
 use std::rc::Rc;
 
 #[derive(Debug, Clone)]
@@ -1410,6 +1411,11 @@ impl<'a> Interp<'a> {
                 let r = if wants_steps { r } else { self.collected(r)? };
                 // `NAMES.get 0`
                 let r = if is_const(&receiver) { r.deep_clone() } else { r };
+
+                if let Some(Slot::Part(part)) = &receiver {
+                    part.write();
+                }
+
                 self.give_back(receiver, args.iter().map(|a| a.label.as_deref()), places);
                 Ok(r)
             }
@@ -1450,16 +1456,7 @@ impl<'a> Interp<'a> {
             | ExprKind::Await(expr) => self.eval(expr, env),
             ExprKind::Index(base, idx) => {
                 let (b, at) = self.locate(base, env)?;
-
-                let i = match (&b, &idx.kind) {
-                    (Value::List(list), ExprKind::Range { start, end, .. }) if matches!(end.kind, ExprKind::End) => {
-                        let length = list.borrow().len() as i128;
-                        let start = self.eval(start, env)?.as_whole().and_then(|n| i128::try_from(n).ok());
-                        Value::range(start.expect("an index is a number"), length)
-                    }
-                    _ => self.eval(idx, env)?,
-                };
-
+                let i = self.places(&b, idx, env)?;
                 let item = self.index(&b, &i, &e.span, &idx.span)?;
                 Ok(if is_const(&at) { item.deep_clone() } else { item })
             }
@@ -2086,9 +2083,7 @@ impl<'a> Interp<'a> {
             ExprKind::Index(base, idx) if !matches!(idx.kind, ExprKind::Range { .. }) => {
                 let (b, of) = self.locate(base, env)?;
                 let i = self.eval(idx, env)?;
-                let (v, at) = self.locate_item(&b, &i, &e.span, &idx.span)?;
-                let at = if is_const(&of) { Some(Slot::Const(Rc::new(v.clone()))) } else { at };
-                Ok((v, at))
+                self.locate_index(&b, &of, &i, &e.span, &idx.span)
             }
             ExprKind::Ref { expr, .. } | ExprKind::Unsafe(expr) => self.locate(expr, env),
             ExprKind::Unary(UnOp::Deref, inner) => {
@@ -2108,6 +2103,39 @@ impl<'a> Interp<'a> {
                 Ok((self.eval(e, env)?, None))
             }
         }
+    }
+
+    /// `locate` for the receiver of a method that can change `xs[2..5]`.
+    fn locate_part(&mut self, e: &'a Expr, env: &Env<'a>) -> R<'a, (Value<'a>, Option<Slot<'a>>)> {
+        let ExprKind::Index(base, idx) = &e.kind else { return self.locate(e, env) };
+        let (b, of) = self.locate_part(base, env)?;
+        let i = self.places(&b, idx, env)?;
+
+        let (Value::List(list), Value::Range(r)) = (&b, &i) else {
+            return self.locate_index(&b, &of, &i, &e.span, &idx.span);
+        };
+
+        let places = places(**r, list.borrow().len(), &e.span)?;
+
+        let part = match of {
+            Some(Slot::Part(outer)) => outer.part(places),
+            _ => Part::new(list.clone(), places),
+        };
+
+        Ok((Value::List(part.items.clone()), Some(Slot::Part(Rc::new(part)))))
+    }
+
+    fn locate_index(
+        &mut self,
+        b: &Value<'a>,
+        of: &Option<Slot<'a>>,
+        i: &Value<'a>,
+        span: &Span,
+        at: &Span,
+    ) -> R<'a, (Value<'a>, Option<Slot<'a>>)> {
+        let (v, at) = self.locate_item(b, i, span, at)?;
+        let at = if is_const(of) { Some(Slot::Const(Rc::new(v.clone()))) } else { at };
+        Ok((v, at))
     }
 
     fn locate_item(
@@ -2230,6 +2258,8 @@ impl<'a> Interp<'a> {
     ) -> R<'a, (Value<'a>, Option<Slot<'a>>, Option<Slot<'a>>)> {
         let (b, at) = if crate::check::changes_in_place(name) {
             self.entry(base, env)?
+        } else if crate::check::changes_part(name) && matches!(base.kind, ExprKind::Index(..)) {
+            self.locate_part(base, env)?
         } else {
             self.wants_steps = takes_steps(name);
 
@@ -2271,6 +2301,10 @@ impl<'a> Interp<'a> {
             }
         }
 
+        if let Some(Slot::Part(part)) = &at {
+            part.write();
+        }
+
         Ok((r, None, at))
     }
 
@@ -2287,6 +2321,18 @@ impl<'a> Interp<'a> {
             return err(span, "this pool has no item with this id");
         };
         Ok(Slot::Place(Container::Ptr(slots), at))
+    }
+
+    /// What is in the brackets of `b[2]` or `b[2..]`.
+    fn places(&mut self, b: &Value<'a>, idx: &'a Expr, env: &Env<'a>) -> R<'a, Value<'a>> {
+        match (b, &idx.kind) {
+            (Value::List(list), ExprKind::Range { start, end, .. }) if matches!(end.kind, ExprKind::End) => {
+                let length = list.borrow().len() as i128;
+                let start = self.eval(start, env)?.as_whole().and_then(|n| i128::try_from(n).ok());
+                Ok(Value::range(start.expect("an index is a number"), length))
+            }
+            _ => self.eval(idx, env),
+        }
     }
 
     /// `b[i]`, to read it.
@@ -2308,12 +2354,8 @@ impl<'a> Interp<'a> {
             (Value::Struct(_), _) if self.has_method(b, "index_place") => Ok(self.index_place(b, i, span)?.get()),
             (Value::List(list), Value::Range(r)) => {
                 let list = list.borrow();
-                let (lo, hi) = **r;
-                let place = |n| usize::try_from(n).ok().filter(|n| *n <= list.len());
-                let (Some(lo), Some(hi)) = (place(lo).filter(|_| lo <= hi), place(hi)) else {
-                    return err(span, format!("the range {lo}..{hi} is out of bounds for length {}", list.len()));
-                };
-                Ok(Value::list(list[lo..hi].iter().map(Value::copied).collect()))
+                let places = places(**r, list.len(), span)?;
+                Ok(Value::list(list[places].iter().map(Value::copied).collect()))
             }
             (Value::Lanes(l), _) => Ok(l.items[builtins::index_of(i, l.items.len(), at)?].clone()),
             (Value::List(list), _) => {
@@ -3120,6 +3162,17 @@ fn is_place(e: &Expr) -> bool {
         ExprKind::Name(_) => true,
         ExprKind::Field(b, _) | ExprKind::Index(b, _) | ExprKind::Unary(UnOp::Deref, b) => is_place(b),
         _ => false,
+    }
+}
+
+/// The range `r` of a Vector with `len` items.
+fn places<'a>(r: (i128, i128), len: usize, span: &Span) -> R<'a, Range<usize>> {
+    let (lo, hi) = r;
+    let place = |n| usize::try_from(n).ok().filter(|n| *n <= len);
+
+    match (place(lo).filter(|_| lo <= hi), place(hi)) {
+        (Some(lo), Some(hi)) => Ok(lo..hi),
+        _ => err(span, format!("the range {lo}..{hi} is out of bounds for length {len}")),
     }
 }
 

@@ -1,6 +1,13 @@
+let sort_all (xs: &mut Vector<String>) = xs.sort
+
 let main () =
   let mut words = ["a", "bcd", "ef"]
   let own = words[1..]
-  words[1..].sort
   words[1..][0] = "z"
-  print own.len
+  words[1..].push "z"
+  sort_all &mut words[1..]
+  let part = &mut words[1..]
+  part.sort
+  let first = &words[0]
+  words[1..].sort
+  print "#{own.len} #{first}"

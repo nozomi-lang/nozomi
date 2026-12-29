@@ -256,6 +256,11 @@ impl<'a> Lowerer<'a> {
                 first.push(Stmt::Let { pat: Pat::Bind(name, ty, false), value: x, else_: None });
             }
 
+            if is_part_of_vector(&place) {
+                self.unsupported(&place.span, "a part of a list inside a Rust value as an argument");
+                return unit(span);
+            }
+
             let done = self.in_rust(place, None, |l, there| {
                 args[i].1 = Arg::Core(l.borrow_mut(there));
                 l.apply(f, args, hint, site, want)
@@ -1382,6 +1387,11 @@ impl<'a> Lowerer<'a> {
             }
 
             return self.count_first(args, span, |l, args| l.member(given, name, f, args, hint, site, want));
+        }
+
+        // The library's own `fill` takes a whole Vector.
+        if let (Ty::Vector(t), "fill", 1, true) = (&base, name, args.len(), is_part_of_vector(&recv)) {
+            return self.vector_method(recv, (**t).clone(), name, args, Ty::Unit, span);
         }
 
         let def = self.method_of("Vector", name).filter(|d| !args.is_empty() || d.params.is_empty());
