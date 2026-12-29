@@ -1,0 +1,16 @@
+use Rust.shapes.grids.{Cuts, halves}
+
+/// The pattern says how long the list of a Rust function is, or has to fit it.
+let main () =
+  let cuts = Cuts 10
+  let [a, b, c] = cuts.parts
+  let [_, right] =
+    cuts.parts
+  print "#{a} #{b} #{c} #{right}"
+
+  let [first, second] = halves 7
+  let [_, ..] = halves 7
+  print "#{first} #{second}"
+
+  let [Some start, Some stop] = cuts.ends else return
+  print "#{start} #{stop}"

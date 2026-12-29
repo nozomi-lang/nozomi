@@ -1120,7 +1120,7 @@ impl<'a> Checker<'a> {
     fn note_called(&mut self, f: &Expr, args: &[Arg]) {
         let is_unit = matches!(args, [Arg { label: None, value: Expr { kind: ExprKind::Unit, .. }, .. }]);
 
-        if self.refused.is_some() && !is_unit && matches!(f.kind, ExprKind::Field(..)) {
+        if self.uses_crates && !is_unit && matches!(f.kind, ExprKind::Field(..)) {
             self.called.insert(f.span.clone());
         }
     }

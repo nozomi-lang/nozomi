@@ -544,6 +544,9 @@ pub struct Checker<'a> {
     refused: Option<&'a HashMap<String, String>>,
     /// The types of Rust crates that the program never names.
     unnamed: Option<&'a HashSet<String>>,
+    /// See `File::lengths`.
+    lengths: Option<&'a HashMap<String, String>>,
+    uses_crates: bool,
     versions: HashMap<Span, String>,
     aliased: Option<&'a HashMap<Span, (Vec<String>, Type)>>,
     /// The associated types of Rust's traits: for these types, it is that one.
@@ -779,6 +782,8 @@ impl<'a> Checker<'a> {
             set: None,
             refused: None,
             unnamed: None,
+            lengths: None,
+            uses_crates: false,
             shapes: None,
             rust_traits: None,
             rust_signatures: None,

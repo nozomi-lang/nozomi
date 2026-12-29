@@ -305,6 +305,8 @@ impl<'a> Checker<'a> {
         self.set = library_type("Set");
         self.refused = Some(&file.refused);
         self.unnamed = Some(&file.unnamed);
+        self.lengths = Some(&file.lengths);
+        self.uses_crates = file.uses_crates;
         self.aliased = Some(&file.aliased);
         self.shapes = Some(&file.shapes);
         self.rust_traits = Some(&file.rust_traits);

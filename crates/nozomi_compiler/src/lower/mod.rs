@@ -232,6 +232,8 @@ struct Lowerer<'a> {
     warnings: Vec<CheckError>,
     /// The calls that a function returns the result of.
     last_steps: HashSet<Span>,
+    /// The value of the last `let [a, b] = …`, and how many items it should have.
+    taken_apart: Option<(Span, usize)>,
     /// The function that is being made a value.
     value_of: Option<E<'a>>,
     cx: Ctx<'a>,
@@ -339,6 +341,7 @@ fn lower_from<'a>(
         borrows_of_params: HashSet::new(),
         warnings: Vec::new(),
         last_steps: HashSet::new(),
+        taken_apart: None,
         mutable: HashMap::new(),
         changed_names: HashSet::new(),
         value_of: None,
@@ -370,7 +373,7 @@ fn lower_from<'a>(
                 l.enums.insert(e.name.clone(), e);
             }
             ast::Stmt::Const { name, value, .. } => {
-                l.consts.insert(name.clone(), on_its_own_line(value));
+                l.consts.insert(name.clone(), value.on_its_own_line());
             }
             ast::Stmt::Fns { fns, .. } => main = fns.iter().find(|f| f.name == "main").or(main),
             ast::Stmt::Impl(_)
@@ -484,17 +487,6 @@ fn deref_all(mut e: Expr) -> Expr {
     }
 
     e
-}
-
-/// `const NAME =` can have its value in the next line, which makes it a block.
-fn on_its_own_line(value: E) -> E {
-    match &value.kind {
-        ExprKind::Block(stmts) => match stmts.as_slice() {
-            [ast::Stmt::Expr(e)] => e,
-            _ => value,
-        },
-        _ => value,
-    }
 }
 
 /// The `&T` in a `&mut &T`, which is a place that has a borrow.

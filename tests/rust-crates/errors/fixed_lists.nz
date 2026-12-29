@@ -1,0 +1,6 @@
+use Rust.shapes.grids.{Cuts, halves}
+
+let main () =
+  let [a, b, c] = halves 7
+  let [Some start, _] = (Cuts 3).ends
+  print "#{a} #{b} #{c} #{start}"

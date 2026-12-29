@@ -166,3 +166,17 @@ impl<T: Real> Counted for T {
 pub fn count<T: Real>(x: T, is_there: bool) -> <T as Counted>::Count {
     is_there.then(|| x.cut())
 }
+
+/// Cuts a length into as many parts as the caller wants.
+pub struct Cuts(pub u32);
+impl Cuts {
+    pub fn parts<const N: usize>(&self) -> [u32; N] {
+        std::array::from_fn(|i| self.0 / N as u32 + u32::from((i as u32) < self.0 % N as u32))
+    }
+    pub fn ends(&self) -> [Option<u32>; 2] {
+        [Some(0), Some(self.0)]
+    }
+}
+pub fn halves(n: u32) -> [u32; 2] {
+    [n / 2, n - n / 2]
+}

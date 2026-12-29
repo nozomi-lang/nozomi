@@ -37,6 +37,10 @@ pub struct File {
     pub refused: HashMap<String, String>,
     /// The types of Rust crates that the program never names.
     pub unnamed: HashSet<String>,
+    /// The functions of Rust crates that give a list of a fixed length, and that length: a
+    /// number, or the name of the type parameter that is one.
+    pub lengths: HashMap<String, String>,
+    pub uses_crates: bool,
     /// What another name for a Rust type stands for, where it is used: the
     /// `Vector3` of `Vector3.new`, and the parameters that this leaves open.
     pub aliased: HashMap<Span, (Vec<String>, Type)>,
@@ -433,6 +437,17 @@ pub struct Expr {
 }
 
 impl Expr {
+    /// `let x =` can have its value in the next line, which makes it a block.
+    pub fn on_its_own_line(&self) -> &Expr {
+        match &self.kind {
+            ExprKind::Block(stmts) => match stmts.as_slice() {
+                [Stmt::Expr(e)] => e,
+                _ => self,
+            },
+            _ => self,
+        }
+    }
+
     /// The closure without parentheses that takes what is written after this: `f x fun y -> y`.
     pub fn open_closure(&self) -> Option<&Expr> {
         let last = match &self.kind {

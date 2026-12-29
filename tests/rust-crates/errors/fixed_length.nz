@@ -1,0 +1,5 @@
+use Rust.shapes.grids.Cuts
+
+let main () =
+  let parts = (Cuts 3).parts
+  print "#{parts:?}"

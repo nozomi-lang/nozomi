@@ -577,6 +577,15 @@ impl<'a> Lowerer<'a> {
             }
         }
 
+        // `let [a, b] = …` says how many a `[T; N]` has.
+        if let (RustTy::Array(_, len), Some((at, items))) = (&f.ret, &self.taken_apart) {
+            let is_open = len.parse::<usize>().is_err() && !matches!(types.get(len), Some(RustTy::Number(_)));
+
+            if is_open && at == span {
+                types.insert(len.clone(), RustTy::Number(items.to_string()));
+            }
+        }
+
         // `[a, b]` is an array for a trait that a `Vec` doesn't have, and an
         // empty one, whose items have no type, is `()`.
         for ((_, a), t) in args.iter_mut().zip(&f.params[skipped..]) {
@@ -625,7 +634,10 @@ impl<'a> Lowerer<'a> {
                 span,
                 format!("the number `{n}` in a type of this Rust call isn't known"),
             );
-            e.help = Some("write the type of an argument or the result, as in `let m: Matrix<f64, 3> = …`".into());
+            e.help = Some(match &ret {
+                RustTy::Array(_, len) if *len == n => "take the list apart here, as in `let [a, b] = …`".into(),
+                _ => "write the type of an argument or the result, as in `let m: Matrix<f64, 3> = …`".into(),
+            });
             return unit(span);
         }
 

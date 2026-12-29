@@ -58,7 +58,15 @@ impl<'a> Checker<'a> {
                     }
                 } else {
                     let help = "add an `else` that leaves the block, or use `match`";
-                    self.only_patterns.push(OnlyPattern { pat, ty: vt.clone(), help });
+
+                    match (self.items_there(pat, value), self.resolve(&vt)) {
+                        (Some(items), Ty::Con(_, args)) => {
+                            let elem = args[0].clone();
+                            let items = items.map(|pat| OnlyPattern { pat, ty: elem.clone(), help });
+                            self.only_patterns.extend(items);
+                        }
+                        _ => self.only_patterns.push(OnlyPattern { pat, ty: vt.clone(), help }),
+                    }
                 }
 
                 self.bind_all(binds, &pat.span);
@@ -442,6 +450,38 @@ impl<'a> Checker<'a> {
         }
 
         self.infer(e)
+    }
+
+    /// The items of `[a, b]` in `let [a, b] = layout.areas area`, if a Rust function gives
+    /// that many. A `[T; N]` has as many as the pattern says.
+    fn items_there(&self, pat: &'a Pat, value: &Expr) -> Option<impl Iterator<Item = &'a Pat>> {
+        let PatKind::Slice { before, rest, after } = &pat.kind else { return None };
+        let value = value.on_its_own_line();
+        let f = if let ExprKind::Call(f, _) = &value.kind { f } else { value };
+
+        let name = match &f.kind {
+            ExprKind::Name(n) => n.clone(),
+            ExprKind::Field(of, name) => {
+                let name = self.versions.get(&f.span).unwrap_or(name);
+
+                match (self.known(of), &of.kind) {
+                    (Some(Ty::Con(n, _)), _) => format!("{n}.{name}"),
+                    (_, ExprKind::Name(n)) => format!("{n}.{name}"),
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
+
+        let items = before.len() + after.len();
+
+        let fits = match (self.lengths?.get(&name)?.parse::<usize>(), rest) {
+            (Ok(len), None) => items == len,
+            (Ok(len), Some(_)) => items <= len,
+            (Err(_), rest) => rest.is_none(),
+        };
+
+        fits.then(|| before.iter().chain(after))
     }
 }
 

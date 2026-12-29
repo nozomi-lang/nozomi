@@ -32,7 +32,7 @@ use crate::packages::{self, Packages};
 use crate::program::same_file;
 use crate::rust_crates::{
     is_number, written_type, Crates, CratesFor, Derives, Found, Implemented, Importer, Own, Problem, RustFamily,
-    RustModule, RustTrait, EQ, INDEX, INDEX_MUT, NEG, NOT,
+    RustFn, RustModule, RustTrait, RustTy, EQ, INDEX, INDEX_MUT, NEG, NOT,
 };
 use crate::steps::step;
 use nozomi_syntax::lexer::{lex, TokenKind};
@@ -561,6 +561,11 @@ fn link_with(
         args: f.args.iter().map(written_type).collect(),
         is: written_type(&f.is),
     };
+    let length = |(name, fns): (&String, &Vec<RustFn>)| match &fns.first()?.ret {
+        RustTy::Array(_, len) => Some((name.clone(), len.clone())),
+        _ => None,
+    };
+    let lengths = imported.crates.fns.iter().filter_map(length).collect();
     let families = &imported.crates.families;
     let mut families: HashMap<String, Vec<Family>> =
         families.iter().map(|(name, all)| (name.clone(), all.iter().map(written).collect())).collect();
@@ -577,6 +582,8 @@ fn link_with(
         other_packages,
         refused,
         unnamed,
+        lengths,
+        uses_crates: imported.crates.is_used(),
         aliased,
         shapes,
         rust_traits,

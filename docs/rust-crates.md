@@ -319,6 +319,18 @@ A list that is written out can be an array, such as Rust's `[i32; 4]`. So
 `SmallVec.from [1i32, 2, 3, 4]` works, and `SmallVec.from &numbers` copies from a list of any
 length.
 
+Such an array can also come back. A pattern with as many items always matches, so it needs no
+`else`, and it says how many you want where the function leaves that open. With
+`ratatui = "0.30"`:
+
+```fsharp
+use Rust.ratatui.layout.{Constraint, Layout, Rect}
+
+let parts (area: Rect) =
+  let [top, rest] = (Layout.vertical [Constraint.Length 1, Constraint.Fill 1]).areas area
+  (top, rest)
+```
+
 ## Types That Borrow
 
 What a Rust type has in its brackets counts, with the `&`s in it. The
