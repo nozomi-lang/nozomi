@@ -22,6 +22,7 @@ pub(super) fn call_borrow_removal(source: &str) -> String {
     let text = |r: &std::ops::Range<usize>| &tree.source[r.clone()];
     let mut edits: Vec<(usize, usize, &str)> = Vec::new();
 
+    let lexed = lex(source);
     let functions = own_functions(tree);
     // The flag says that the node is an argument that the function only borrows.
     let mut stack: Vec<(u32, bool)> = vec![(tree.root, false)];
@@ -76,9 +77,11 @@ pub(super) fn call_borrow_removal(source: &str) -> String {
         };
 
         // `&*x` is one spelling: only the types say whether `x` alone would do.
-        let operand_text = text(&tree.node(operand).range);
+        let operand_range = &tree.node(operand).range;
+        let mut tokens = lexed.tokens.iter().skip_while(|t| t.range.start < operand_range.start);
+        let first = tokens.find(|t| t.text(source) != "(");
 
-        if operand_text == "mut" || operand_text.trim_start().starts_with('*') {
+        if first.is_some_and(|t| matches!(t.text(source), "mut" | "*")) {
             continue;
         }
 
@@ -452,19 +455,21 @@ pub(super) fn atom_paren_removal(source: &str) -> String {
             continue;
         }
 
-        // Whitespace-only gaps around the atom: a comment in either gap
-        // keeps the parens (the deletion would eat the comment).
-        let atom_node = tree.node(atom);
-        let left = &tree.source[open_node.range.end..atom_node.range.start];
-        let right = &tree.source[atom_node.range.end..close_node.range.start];
-        let whitespace = |s: &str| s.chars().all(|c| c == ' ' || c == '\t' || c == '\n');
+        // A comment keeps the parens (the deletion would eat it). They also
+        // hold an atom of several lines together.
+        let inside = lex(text(&(open_node.range.end..close_node.range.start)));
+        let (Some(first), Some(last)) = (inside.tokens.first(), inside.tokens.last()) else { continue };
+        let is_long = first.line != 1 || last.line != first.line;
 
-        if !whitespace(left) || !whitespace(right) {
+        if is_long || inside.trivia.iter().any(|t| t.kind.is_comment()) {
             continue;
         }
 
-        edits.push((open_node.range.start, atom_node.range.start, ""));
-        edits.push((atom_node.range.end, close_node.range.end, ""));
+        let atom_start = open_node.range.end + first.range.start;
+        let atom_end = open_node.range.end + last.range.end;
+
+        edits.push((open_node.range.start, atom_start, ""));
+        edits.push((atom_end, close_node.range.end, ""));
     }
 
     apply_edits(source, edits)

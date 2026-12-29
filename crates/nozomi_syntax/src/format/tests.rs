@@ -2055,6 +2055,17 @@ fn a_call_with_brackets_stays_one_argument() {
     ]);
 }
 
+/// They hold it together, or keep a comment.
+#[test]
+fn brackets_over_several_lines_stay() {
+    let kept = [
+        "let f () =\n  let n = (\n    5) * 2\n  n\n",
+        "let n = (/* a */ x)\n",
+        "let width (t: &String) (n: u32) = n\nlet n = width & /* a */ *title 3\n",
+    ];
+    becomes(&kept.map(|source| (source, source)));
+}
+
 /// In the column of the arms it would belong to the last one.
 #[test]
 fn a_chain_goes_on_left_of_the_arms_in_it() {
