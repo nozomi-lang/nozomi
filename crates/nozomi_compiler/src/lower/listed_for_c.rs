@@ -81,10 +81,20 @@ impl<'a> Lowerer<'a> {
         self.error("not-for-c", span, message).help = Some(help.into());
     }
 
-    /// A borrow is a pointer in C.
+    /// A borrow is a pointer in C, and one of a text or a list also has a length.
     fn param_not_for_c(&self, t: &Ty, listed: &Listed) -> Option<String> {
         match t {
-            Ty::Ref(t) | Ty::RefMut(t) => self.not_for_c(t, listed),
+            Ty::Str | Ty::Vector(_) => Some(format!("write a `&{t}`")),
+            Ty::RefMut(of) if matches!(**of, Ty::Str | Ty::Vector(_)) => Some(space_for(of)),
+            Ty::Ref(of) => match &**of {
+                Ty::Str => None,
+                Ty::Vector(item) if matches!(item.strip(), Ty::Str | Ty::Vector(_)) => {
+                    Some("write a function that takes them one at a time".into())
+                }
+                Ty::Vector(item) => self.not_for_c(item, listed),
+                of => self.not_for_c(of, listed),
+            },
+            Ty::RefMut(t) => self.not_for_c(t, listed),
             t => self.not_for_c(t, listed),
         }
     }
@@ -92,6 +102,7 @@ impl<'a> Lowerer<'a> {
     fn result_not_for_c(&self, t: &Ty, listed: &Listed) -> Option<String> {
         match t {
             Ty::Unit => None,
+            Ty::Str | Ty::Vector(_) => Some(space_for(t)),
             t => self.not_for_c(t, listed),
         }
     }
@@ -127,6 +138,12 @@ impl<'a> Lowerer<'a> {
             _ => "C can have numbers, `bool`, pointers, and structs of these".into(),
         })
     }
+}
+
+/// C can't free or grow what Nozomi has.
+fn space_for(t: &Ty) -> String {
+    let item = if let Ty::Vector(item) = t { written(item) } else { "u8".into() };
+    format!("take a `*mut {item}` and a `usize`, the space that C has for it, and write it there")
 }
 
 /// A type as a `.nzi` has it.

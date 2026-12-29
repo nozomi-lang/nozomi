@@ -237,6 +237,7 @@ struct Item deriving Copy, Clone
 /// Adds tax to the price.
 val add_tax : &mut Item -> f64 -> ()
 val is_cheap : &Item -> bool
+val total : &Vector<Item> -> u64
 ```
 
 ```fsharp
@@ -245,6 +246,8 @@ let add_tax item rate =
   item.cents = u64.truncate_from (f64.from item.cents * (1.0 + rate))
 
 let is_cheap item = item.cents < 100
+
+let total items = items.map(_.cents).sum
 ```
 
 ```sh
@@ -260,15 +263,17 @@ one space for all names:
 void pricing_add_tax(pricing_Item *item, double rate);
 
 bool pricing_is_cheap(const pricing_Item *item);
+
+uint64_t pricing_total(const pricing_Item *items, size_t items_len);
 ```
 
 ```c
 #include "pricing/pricing.h"
 
 int main(void) {
-    pricing_Item tea = { 1, 250 };
-    pricing_add_tax(&tea, 0.2);
-    return pricing_is_cheap(&tea);
+    pricing_Item items[] = { { 1, 250 }, { 2, 100 } };
+    pricing_add_tax(&items[0], 0.2);
+    return pricing_total(items, 2) == 400 ? 0 : 1;
 }
 ```
 
@@ -279,10 +284,15 @@ cc main.c pricing/libpricing.a -lm -o main
 - **Types** are those of the table above: numbers, `bool`, pointers, and structs of these, which
   the `.nzi` shows with their fields. A `&Item` is a `const pricing_Item *`, and a `&mut Item` a
   `pricing_Item *`. Anything else is an error at its line, which says what to write.
+- **Texts and lists** are two parameters, where it starts and how many there are, and nothing is
+  copied. A `&Vector<Item>` is a `const pricing_Item *items, size_t items_len`. A `&String` is a
+  `const char *name, size_t name_len`, the bytes without a 0 at the end: `strlen(name)`. It has to be
+  UTF-8, or the call stops. No function can give one, since C couldn't free it: take a `*mut u8` and a
+  `usize`, the space that C has for it.
 - **When something stops**, such as an index that is too large, the process prints the message with
   its line, and aborts. C can't catch it. Give back a number for what can go wrong.
-- **A null pointer** for a `&Item` stops too. A `*const Item` can be null, and the function asks it
-  `.is_null`.
+- **A null pointer** for a `&Item` stops too, and so does one for a list that isn't empty. A
+  `*const Item` can be null, and the function asks it `.is_null`.
 - A C library that the file uses has to be linked too: `-lsqlite3`.
 
 ## What Is Missing
@@ -291,7 +301,7 @@ cc main.c pricing/libpricing.a -lm -o main
 - Functions with any number of arguments such as `printf`, unions, arrays in a struct, and macros.
   Write a `const` for a number that a header gives with `#define`.
 - `nozomi run --check-unsafe` can't look into C.
-- A library for C gives and takes no texts, lists or structs that hide their fields yet.
+- A library for C has no structs that hide their fields yet.
 - A [crate for Rust](rust-crates.md#calling-nozomi-from-rust) can't use a C library.
 - C has its own buffer for what it prints. In a file or a pipe, its lines can come at another place
   than on a terminal.

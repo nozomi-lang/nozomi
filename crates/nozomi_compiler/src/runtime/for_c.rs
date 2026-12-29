@@ -15,11 +15,25 @@ pub fn print_bytes(bytes: &[u8]) {
     flush();
 }
 
-pub fn c_borrow<'a, T>(p: *const T, or: &str) -> &'a T {
-    // SAFETY: the header says what C has to give.
-    unsafe { p.as_ref() }.unwrap_or_else(|| trap(or, ""))
+/// `name` has the function and its parameter.
+fn c_gave(what: &str, name: [&str; 2]) -> ! {
+    trap(&format!("`{}` got {what} as its `{}`", name[0], name[1]), "")
 }
-pub fn c_borrow_mut<'a, T>(p: *mut T, or: &str) -> &'a mut T {
+pub fn c_borrow<'a, T>(p: *const T, name: [&str; 2]) -> &'a T {
+    // SAFETY: the header says what C has to give.
+    unsafe { p.as_ref() }.unwrap_or_else(|| c_gave("a null pointer", name))
+}
+pub fn c_borrow_mut<'a, T>(p: *mut T, name: [&str; 2]) -> &'a mut T {
     // SAFETY: the same.
-    unsafe { p.as_mut() }.unwrap_or_else(|| trap(or, ""))
+    unsafe { p.as_mut() }.unwrap_or_else(|| c_gave("a null pointer", name))
+}
+pub fn c_items<'a, T>(start: *const T, count: usize, name: [&str; 2]) -> List<'a, T> {
+    if start.is_null() && count > 0 { c_gave("a null pointer", name) }
+    c_list(start, count)
+}
+pub fn c_text<'a>(start: *const u8, count: usize, name: [&str; 2]) -> Str<'a> {
+    match std::str::from_utf8(c_items(start, count, name).0) {
+        Ok(text) => Str(text),
+        Err(_) => c_gave("bytes that aren't UTF-8", name),
+    }
 }

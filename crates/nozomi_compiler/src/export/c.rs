@@ -4,7 +4,7 @@
 use super::*;
 use crate::ast::ValDef;
 use crate::build::{c_library, with_c_libraries};
-use crate::core::{Field, TypeKind};
+use crate::core::{Field, ListedFn, TypeKind};
 use crate::rust::{print_for_c, ForC};
 
 /// The files of a library, and what `nozomi check` would say about the source.
@@ -222,25 +222,47 @@ impl Header<'_> {
 
         for f in functions {
             let listed = &self.program.listed[f.number];
-            let params = listed.params.iter().zip(&f.borrowed).enumerate();
-
-            let params: Vec<String> = params
-                .map(|(i, ((name, t), is_borrowed))| {
-                    let name = if name.is_empty() { format!("value_{}", i + 1) } else { word(name) };
-                    match t {
-                        Ty::RefMut(t) => self.declared(&Ty::Ptr(t.clone(), true), &name),
-                        t if *is_borrowed => self.declared(&Ty::Ptr(Box::new(t.strip().clone()), false), &name),
-                        t => self.declared(t, &name),
-                    }
-                })
-                .collect();
-
-            let params = if params.is_empty() { "void".to_string() } else { params.join(", ") };
+            let params = self.params(listed, &f.borrowed);
             let docs = f.docs.iter().map(|line| comment(line) + "\n").collect::<String>();
             out += &format!("\n{docs}{};\n", self.declared(&listed.ret, &format!("{}({params})", f.name)));
         }
 
         out + "\n#ifdef __cplusplus\n}\n#endif\n\n#endif\n"
+    }
+
+    /// `const pricing_Item *items, size_t items_len`
+    fn params(&self, f: &ListedFn, borrowed: &[bool]) -> String {
+        let mut names: Vec<String> = f.params.iter().map(|p| word(&p.0)).collect();
+        let mut out = Vec::new();
+
+        for (i, ((_, t), is_borrowed)) in f.params.iter().zip(borrowed).enumerate() {
+            if names[i].is_empty() {
+                names[i] = free_name(format!("value_{}", i + 1), &names);
+            }
+
+            let to = |t: &Ty, is_mut: bool| self.declared(&Ty::Ptr(Box::new(t.clone()), is_mut), &names[i]);
+
+            let (param, has_length) = match (t, t.strip()) {
+                (Ty::RefMut(_), of) => (to(of, true), false),
+                (_, Ty::Str) => (format!("const char *{}", names[i]), true),
+                (_, Ty::Vector(item)) => (to(item, false), true),
+                (_, of) if *is_borrowed => (to(of, false), false),
+                _ => (self.declared(t, &names[i]), false),
+            };
+
+            out.push(param);
+
+            if has_length {
+                names.push(free_name(format!("{}_len", names[i]), &names));
+                out.push(format!("size_t {}", names[names.len() - 1]));
+            }
+        }
+
+        if out.is_empty() {
+            "void".into()
+        } else {
+            out.join(", ")
+        }
     }
 
     /// The comments above a struct, or above one of its fields.
@@ -314,6 +336,15 @@ fn lines(docs: &[String], indent: &str) -> String {
 /// In C, a `\` at the end of a line joins the next one to it.
 fn comment(line: &str) -> String {
     line.trim_end().trim_end_matches('\\').trim_end().to_string()
+}
+
+/// This name, or one with `_` at its end if another parameter has it.
+fn free_name(mut name: String, taken: &[String]) -> String {
+    while taken.contains(&name) {
+        name.push('_');
+    }
+
+    name
 }
 
 /// A name that isn't a word of C or C++.

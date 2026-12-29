@@ -163,6 +163,85 @@ fn a_stop_says_why_and_ends_the_process() {
     assert_eq!(said, (None, "error: `pricing_left` got a null pointer as its `x`\n".into()));
 }
 
+const LISTS_NZI: &str = "\
+struct Item deriving Copy, Clone
+  id: u32
+  cents: u64
+
+val total : &Vector<Item> -> u64
+/// How often the word is there.
+val count : &String -> &String -> usize
+val both : &Vector<u8> -> usize -> &Vector<*const Item> -> usize
+val fill : *mut u32 -> usize -> ()
+";
+
+const LISTS: &str = "\
+let total items = items.map(_.cents).sum
+let count text word = text.split(\" \").filter(_ == word).count
+let both items items_len more = items.len + items_len + more.len
+let fill to count =
+  // SAFETY: C has space for so many.
+  for i in 0..count
+    unsafe (to.add i).write (u32.truncate_from i * 2)
+";
+
+const LISTS_IN_C: &str = "\
+#include \"out/pricing.h\"
+#include <stdio.h>
+#include <string.h>
+int main(void) {
+  pricing_Item items[] = { { 1, 250 }, { 2, 100 } };
+  printf(\"%d %d\\n\", (int)pricing_total(items, 2), (int)pricing_total(NULL, 0));
+  const char *text = \"red \\xc3\\xa9t\\xc3\\xa9 red blue\";
+  printf(\"%zu %zu %zu\\n\", pricing_count(text, strlen(text), \"red\", 3), pricing_count(text, 9, \"\\xc3\\xa9t\\xc3\\xa9\", 5),
+         pricing_count(NULL, 0, NULL, 0));
+  const pricing_Item *more[] = { items, items + 1 };
+  uint8_t bytes[] = { 1, 2, 3 };
+  printf(\"%zu\\n\", pricing_both(bytes, 3, 10, more, 2));
+  uint32_t space[3];
+  pricing_fill(space, 3);
+  printf(\"%u %u %u\\n\", space[0], space[1], space[2]);
+  return 0;
+}
+";
+
+/// Nothing is copied: C gives a pointer and how many there are.
+#[test]
+fn it_reads_texts_and_lists_of_c() {
+    let folder = files("lists", LISTS_NZI, LISTS);
+    make(&folder);
+    assert_eq!(in_c(&folder, LISTS_IN_C), (Some(0), "350 0\n2 1 1\n15\n0 2 4\n".into()));
+    let header = fs::read_to_string(folder.join("out/pricing.h")).unwrap();
+
+    for part in [
+        "uint64_t pricing_total(const pricing_Item *items, size_t items_len);\n",
+        "size_t pricing_count(const char *text, size_t text_len, const char *word, size_t word_len);\n",
+        "size_t pricing_both(const uint8_t *items, size_t items_len_, size_t items_len, \
+         const pricing_Item *const *more, size_t more_len);\n",
+    ] {
+        assert!(header.contains(part), "{part}\n\n{header}");
+    }
+}
+
+const WRONG_IN_C: &str = "\
+#include \"out/pricing.h\"
+int main(int count, char **args) {
+  (void)args;
+  if (count == 1) return (int)pricing_count(\"\\xff\", 1, \"a\", 1);
+  return count == 2 ? (int)pricing_count(\"a\", 1, NULL, 1) : (int)pricing_total(NULL, 2);
+}
+";
+
+#[test]
+fn a_wrong_text_or_list_of_c_stops() {
+    let folder = files("wrong-lists", LISTS_NZI, LISTS);
+    make(&folder);
+    let stops = |why: &str| (None, format!("error: {why}\n"));
+    assert_eq!(in_c(&folder, WRONG_IN_C), stops("`pricing_count` got bytes that aren't UTF-8 as its `text`"));
+    assert_eq!(run("./app", &folder, &["1"]), stops("`pricing_count` got a null pointer as its `word`"));
+    assert_eq!(run("./app", &folder, &["1", "2"]), stops("`pricing_total` got a null pointer as its `items`"));
+}
+
 #[test]
 fn it_says_what_c_cannot_have() {
     let interface = "\
@@ -206,8 +285,14 @@ fn the_help_names_a_type_that_works() {
     let item = "struct Item\n  id: u32\n";
 
     for (i, (types, code, why, help)) in [
-        ("&String -> u32", "let f x = 1", "it takes a `&String`", "write a `*const u8`"),
-        ("&mut Vector<u32> -> ()", "let f x = x.push 1", "it takes a `&mut Vector<u32>`", "and a `usize`"),
+        ("String -> u32", "let f x = 1", "it takes a `String`", "write a `&String`"),
+        ("Vector<u32> -> u32", "let f x = 1", "it takes a `Vector<u32>`", "write a `&Vector<u32>`"),
+        ("&mut String -> ()", "let f x = x.push 'a'", "it takes a `&mut String`", "a `*mut u8` and a `usize`"),
+        ("&mut Vector<u32> -> ()", "let f x = x.push 1", "it takes a `&mut Vector<u32>`", "a `*mut u32` and a `usize`"),
+        ("&Vector<String> -> ()", "let f x = ()", "it takes a `&Vector<String>`", "one at a time"),
+        ("&Vector<char> -> ()", "let f x = ()", "it takes a `&Vector<char>`", "write a `u32`"),
+        ("u32 -> String", "let f x = \"#{x}\"", "it gives a `String`", "a `*mut u8` and a `usize`"),
+        ("u32 -> Vector<u32>", "let f x = [x]", "it gives a `Vector<u32>`", "a `*mut u32` and a `usize`"),
         ("() -> (u32, u32)", "let f () = (1, 2)", "it gives a `(u32, u32)`", "a struct with these fields in"),
         ("u32 -> u32?", "let f x = Some x", "it gives a `u32?`", "a `&mut u32` for the value"),
         ("u32 -> Result<u32, String>", "let f x = Ok x", "it gives a `Result<u32, String>`", "an `i32` that says"),
