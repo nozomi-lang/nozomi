@@ -1,0 +1,13 @@
+use Rust.std.net.IpAddr
+use Rust.std.net.Ipv4Addr
+use Rust.std.net.SocketAddr
+use Rust.std.sync.mpsc.RecvTimeoutError
+use Rust.std.sync.mpsc.TryRecvError
+
+/// The `I` of `impl<I: Into<IpAddr>> From<(I, u16)>` is what the argument has there.
+let main () =
+  let ip = (IpAddr.from_str "10.0.0.1").unwrap
+  print "#{SocketAddr.from (ip, 80u16)} #{SocketAddr.from (Ipv4Addr.LOCALHOST, 443u16)}"
+
+  // Two errors with a `From`.
+  print "#{RecvTimeoutError.Timeout:?} #{TryRecvError.Empty:?}"

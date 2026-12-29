@@ -3415,6 +3415,11 @@ impl Importer {
 
         let of = scope.self_ty.clone().unwrap_or(RustTy::Unit);
 
+        // The `RecvError` of Rust's library is one of Nozomi's errors, which has its own methods.
+        if of == RustTy::Error {
+            return Ok(());
+        }
+
         let trait_path = trait_id.and_then(|id| p.docs.declared(id)).map(|d| d.path.clone());
         let mut from_trait = None;
         let mut trait_docs = None;

@@ -528,8 +528,7 @@ impl<'a> Lowerer<'a> {
                 let first = known.iter().map(|(name, t)| (name.clone(), self.crates.inside(t))).collect();
                 let given = actual.first().cloned().unwrap_or(Ty::Unit);
                 let is_written = args.first().is_some_and(|(_, a)| is_written_list(a));
-                let Some((f, own)) = self.version_for(many, &first, given.strip(), is_written, want, span)
-                else {
+                let Some((f, own)) = self.version_for(many, &first, given.strip(), is_written, want, span) else {
                     self.error("missing-impl", span, format!("`{full}` has no version for this argument"));
                     return unit(span);
                 };
@@ -754,18 +753,24 @@ impl<'a> Lowerer<'a> {
             // An `Arc<[T]>` is an `Arc<Vector<T>>` here.
             let list = |t: &RustTy| if let RustTy::Slice(t) = t { RustTy::Vec(t.clone()) } else { t.clone() };
             let made = of(f)?;
-            let own = made.map(&mut |t| list(t)).filled_as(&whole)?;
-            let t = f.params[0].with(&own);
-            let is_open = |t: &RustTy| t.any(&|t| matches!(t, RustTy::Param(_)));
+            let mut own = made.map(&mut |t| list(t)).filled_as(&whole)?;
+            let mut t = f.params[0].with(&own);
+            let is_open = t.any(&|t| matches!(t, RustTy::Param(_)));
 
-            if is_open(&t) || l.plain(&t, span) != *given {
+            // The argument says what the `I` of `impl<I: Into<IpAddr>> From<(I, u16)>` is.
+            if is_open {
+                own.extend(t.filled_as(&l.crates.inside(given))?);
+                t = f.params[0].with(&own);
+            }
+
+            if l.plain(&t, span) != *given {
                 return None;
             }
 
             let is_wanted = wanted.is_some_and(|wanted| l.plain(&made.with(&own), span) == *wanted.strip());
             let own = own.into_iter().map(|(name, t)| (name, t.exactly())).collect();
             // An `Arc<str>` comes before an `Arc<String>`, unless that is what it has to be.
-            Some(((!is_wanted, matches!(f.params[0], RustTy::Param(_)), rank(&t)), f, own))
+            Some(((!is_wanted, matches!(f.params[0], RustTy::Param(_)), is_open, rank(&t)), f, own))
         };
 
         let fitting = many.iter().filter_map(|f| fits(self, f));

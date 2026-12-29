@@ -762,6 +762,7 @@ impl<'a> Lowerer<'a> {
 
             let recv = if def.receiver.is_some() { Some(self.arg(&args.remove(0).1, None)) } else { None };
             let owner = Owner { name: tn.to_string(), ty: of.or_else(|| self.simple(tn)) };
+
             if crate::rust_crates::is_foreign(def) {
                 return self.call_rust(def, Some(owner), recv, args, Some(ty), want, span);
             }
