@@ -208,6 +208,7 @@ impl<'a> Checker<'a> {
                 Ty::Fn(params, ret) if self.could_be(ret, &e) => params.iter().map(|p| self.show(&p.ty)).collect(),
                 _ => Vec::new(),
             };
+            let as_error = self.as_error(&e, &f);
             let is_awaited_late = matches!(&f, Ty::Con(n, args) if n == ASYNC && self.could_be(&args[0], &e));
             let err = self.error("type-mismatch", span, format!("expected `{es}`, found `{fs}`"));
             err.label = Some(format!("this is a `{fs}`"));
@@ -230,6 +231,8 @@ impl<'a> Checker<'a> {
                 err.help = Some(format!("it needs an argument, a `{argument}`"));
             } else if let Some(wrapper) = wrapper {
                 err.help = Some(format!("make one with `{wrapper} (…)`"));
+            } else if as_error.is_some() {
+                err.help = as_error;
             } else if (es.as_str(), fs.as_str()) == ("u8", "char") {
                 let help = "`char.from b` makes a character of a byte `b`, and `u8.try_from c` a byte of a \
                             character `c`, as a Result";
@@ -273,6 +276,25 @@ impl<'a> Checker<'a> {
         };
 
         self.could_be(&args[0], found).then_some(wrapper)
+    }
+
+    /// What to write if there is another error where an `Error` is expected.
+    fn as_error(&self, expected: &Ty, found: &Ty) -> Option<String> {
+        let is_error = |t: &Ty| matches!(self.resolve(t), Ty::Con(n, _) if n == "Error");
+        let is_other = |t: &Ty| matches!(self.resolve(t), Ty::Con(n, _) if n != "Error" && n.ends_with("Error"));
+
+        if is_error(expected) && is_other(found) {
+            let help = "`try` makes an `Error` of it, in a function that returns a `Result<…, Error>`. \
+                        Or keep its message, with `\"#{…}\"`";
+            return Some(help.into());
+        }
+
+        match (self.resolve(expected), self.resolve(found)) {
+            (Ty::Con(e, es), Ty::Con(f, fs)) if e == "Result" && f == "Result" => {
+                (is_error(&es[1]) && is_other(&fs[1])).then(|| "`try` makes an `Error` of it: `Ok (try …)`".into())
+            }
+            _ => None,
+        }
     }
 
     /// The type in a `distinct` type.

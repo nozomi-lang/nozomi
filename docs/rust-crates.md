@@ -477,8 +477,37 @@ let main () =
 ```
 
 What only another system has isn't there: `Rust.std.os.unix.fs.FileExt` works on macOS and
-Linux, and not on Windows. An error of this library, such as an `io::Error`, is an `Error` as
-in all of Nozomi, so it has a message, and no `kind`.
+Linux, and not on Windows.
+
+An error of this library keeps its type, with all that Rust gives it, such as the `kind` of an
+`io::Error`. `try` makes an `Error` of it in a function that returns one:
+
+```nozomi
+use Rust.std.fs.File
+use Rust.std.fs.read_to_string
+use Rust.std.io.ErrorKind
+
+let open (path: &String) : Result<File, Error> = Ok (try File.open path)
+
+let notes () : Result<String, Error> =
+  match read_to_string "notes.txt" with
+    | Err e when e.kind == ErrorKind.NotFound -> Ok "no notes yet"
+    | Err e -> fail "notes.txt: #{e}"
+    | Ok text -> Ok text
+
+let main () =
+  print (try notes)
+  print "#{(open "notes.txt").is_err}"
+```
+
+```text
+no notes yet
+true
+```
+
+To keep the type, write it: `Result<File, Rust.std.io.Error>`, or a variant
+`| Io Rust.std.io.Error from` in an enum of your own. A `Vector<Error>` takes the error of
+`open` above, and not that of `File.open`.
 
 ## Calling Nozomi From Rust
 
@@ -668,9 +697,9 @@ Nothing is lost if a crate ends the program with `std::process::exit`. Only
 - A type with another default than the usual one, if its crate has no name for that, such as
   an `IndexMap` with its own hasher.
 - Functions that take borrows of texts or lists inside a list, as in `&[&[String]]`.
-- A value whose type has no name, such as one with a closure or a `ParseIntError` in
-  its brackets, can be used only where it is made. It can't be shown, stored or
-  given to a function of yours, and what is in it can't be taken out.
+- A value whose type has no name, such as one with a closure in its brackets, can be used only
+  where it is made. It can't be shown, stored or given to a function of yours, and what is in
+  it can't be taken out.
 - `check` doesn't know everything that a Rust function wants of its arguments. It finds
   a value of Nozomi's own type, or of a type of Rust's library, that lacks a trait of the
   crate, or one of `Copy`, `Default`, `Display`, `ToString`, `Eq`, `Ord`, `Hash`,

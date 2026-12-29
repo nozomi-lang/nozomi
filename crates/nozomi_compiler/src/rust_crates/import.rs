@@ -780,6 +780,8 @@ impl Importer {
         let is_std = STD.contains(&origin.name.as_str());
 
         let public = if is_std {
+            // Newer versions of Rust have `io::Error` in `core`, and its public name in `std`.
+            let _ = self.docs("std");
             self.path_in_std(&origin, own_id, &declared.path)
         } else {
             self.public_path(docs, id, &declared.path)
@@ -1306,7 +1308,10 @@ impl Importer {
                     _ => return Err("it uses a `Cow` of something other than text".into()),
                 },
                 "HashMap" => RustTy::Map(next()?, next()?),
-                n if n.ends_with("Error") => RustTy::Error,
+                // The number of an `io::Error`, whose own name is unstable.
+                "RawOsError" => RustTy::Prim("i32".into()),
+                // A method of a Rust trait can `fail "text"`, and a `fmt::Error` says nothing.
+                n if n.ends_with("Error") && (self.is_called_by_rust || declared.path[1] == "fmt") => RustTy::Error,
                 _ => RustTy::Unit,
             };
 
@@ -3447,7 +3452,7 @@ impl Importer {
 
         let of = scope.self_ty.clone().unwrap_or(RustTy::Unit);
 
-        // The `RecvError` of Rust's library is one of Nozomi's errors, which has its own methods.
+        // A `fmt::Error` is one of Nozomi's errors, which has its own methods.
         if of == RustTy::Error {
             return Ok(());
         }

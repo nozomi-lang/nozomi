@@ -1,0 +1,14 @@
+use Rust.std.fs.File
+
+let open (path: &String) : Result<File, Error> = File.open path
+
+let main () =
+  let mut errors: Vector<Error> = []
+  if let Err e = File.open "a" then errors.push e
+
+  let _why: Error = match File.open "b" with
+    | Ok _ -> return
+    | Err e -> e
+
+  // An `Error` has a message, and no `kind`.
+  if let Err e = open "c" then print "#{e.kind:?}"

@@ -4,7 +4,7 @@ use Rust.shapes.lent.Rules
 use Rust.shapes.lent.Sorted
 use Rust.shapes.lent.all_sizes
 use Rust.shapes.lent.found
-use Rust.shapes.lent.number
+use Rust.shapes.nameless.refused
 
 struct Kept
   found: Found<Rule>
@@ -30,12 +30,12 @@ let main () =
   keep rules Sorted.new
 
   // The error in it has no name.
-  let bad = number "x"
+  let bad = refused "x"
   print "#{bad:?}"
   print (is_one bad)
-  match number "y" with
+  match refused "y" with
     | .One e -> print "#{e}"
-    | .Nothing -> print "a number"
+    | .Nothing -> print "nothing"
 
   print (all_sizes [["a"], ["b"]])
 

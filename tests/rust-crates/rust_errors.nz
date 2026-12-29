@@ -1,0 +1,106 @@
+use Rust.std.env.VarError
+use Rust.std.env.var
+use Rust.std.fs.File
+use Rust.std.fs.metadata
+use Rust.std.fs.read_to_string
+use Rust.std.io.ErrorKind
+use Rust.std.net.IpAddr
+use Rust.std.sync.mpsc.TryRecvError
+use Rust.std.sync.mpsc.channel
+use Rust.std.time.Duration
+use Rust.std.time.SystemTime
+
+enum LoadError
+  | Io Rust.std.io.Error from
+  | Empty
+
+struct Log
+  why: Vector<Error>
+  io: Vector<Rust.std.io.Error>
+
+/// `try` makes an `Error` of each.
+let read (path: &String) : Result<IpAddr, Error> =
+  let _file = try File.open path
+  let text = try read_to_string path
+  Ok (try IpAddr.from_str text.trim)
+
+let address (text: &String) : Result<IpAddr, Error> = Ok (try IpAddr.from_str text)
+
+let open (path: &String) : Result<File, Error> = Ok (try File.open path)
+
+/// The error keeps its type if the function says so.
+let size (path: &String) : Result<u64, Rust.std.io.Error> = Ok (try metadata path).len
+
+let load (path: &String) : Result<String, LoadError> =
+  let text = try read_to_string path
+  if text.is_empty then fail LoadError.Empty
+  Ok text
+
+let or_empty (path: &String) : Result<String, Error> =
+  match read_to_string path with
+    | Err e when e.kind == ErrorKind.NotFound -> Ok ""
+    | Err e -> fail "#{path}: #{e}"
+    | Ok text -> Ok text
+
+let named (path: &String) : Result<String, String> =
+  (read_to_string path).map_err fun e -> "#{path}: #{e.kind:?}"
+
+let files (missing: &String) =
+  match File.open missing with
+    | Ok _ -> print "there"
+    | Err e ->
+      // The words are those of the system.
+      print ("#{e}".ends_with "(os error 2)")
+      print ("#{e:?}".starts_with "Os { code: 2, kind: NotFound, message: ")
+      print "#{e.kind:?} #{e.raw_os_error:?}"
+
+      match e.kind with
+        | ErrorKind.NotFound -> print "not there"
+        | ErrorKind.PermissionDenied -> print "not allowed"
+        | other -> print "#{other:?}"
+
+  match size missing with
+    | Ok n -> print "#{n} bytes"
+    | Err e -> print "#{e.kind == ErrorKind.NotFound}"
+
+  match load missing with
+    | Ok text -> print text
+    | Err (LoadError.Io e) when e.kind == ErrorKind.NotFound -> print "nothing to load"
+    | Err (LoadError.Io e) -> print "#{e}"
+    | Err LoadError.Empty -> print "empty"
+
+  print "#{or_empty missing:?} #{named missing:?}"
+
+let kept (missing: &String) =
+  let mut log = Log { why: [], io: [] }
+  if let Err e = open missing then log.why.push e
+  if let Err e = read missing then log.why.push e
+  if let Err e = address "tea" then log.why.push e
+  if let Err e = File.open missing then log.io.push e
+  print "#{log.why.len} #{log.why[2]} #{log.io[0].kind:?}"
+
+let others () =
+  let (sender, receiver) = channel
+  (sender.send 1u8).unwrap
+  print "#{receiver.try_recv:?} #{receiver.try_recv:?}"
+
+  match receiver.try_recv with
+    | Ok n -> print "#{n}"
+    | Err TryRecvError.Empty -> print "nothing yet"
+    | Err TryRecvError.Disconnected -> print "closed"
+
+  match var "NOZOMI_HAS_NO_SUCH_VARIABLE" with
+    | Ok text -> print text
+    | Err VarError.NotPresent -> print "not set"
+    | Err _ -> print "not text"
+
+  let later = SystemTime.now + Duration.from_secs 100
+  match SystemTime.now.duration_since later with
+    | Ok d -> print "#{d:?}"
+    | Err e -> print "#{e.duration > Duration.from_secs 90}"
+
+let main () =
+  let missing = "no-such-file.txt"
+  files missing
+  kept missing
+  others

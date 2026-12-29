@@ -1,0 +1,12 @@
+true
+true
+NotFound Some 2
+not there
+true
+nothing to load
+Ok "" Err "no-such-file.txt: NotFound"
+3 invalid IP address syntax NotFound
+Ok 1 Err Empty
+nothing yet
+not set
+true

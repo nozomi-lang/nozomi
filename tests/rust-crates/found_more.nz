@@ -15,6 +15,7 @@ use Rust.shapes.lent.longest
 use Rust.shapes.lent.number
 use Rust.shapes.lent.shortest
 use Rust.shapes.lent.twice
+use Rust.shapes.nameless.refused
 
 /// More types with a borrow in their brackets: made here, copied, and in functions.
 enum Answer
@@ -109,9 +110,12 @@ let main () =
   let size = found own[1].size
   print "#{size.into_item:?}"
 
-  // An error of Rust's has no type with a name, but its parent can still be used.
   let bad = number "x"
-  print "#{bad.is_one} #{number "4" |> .is_one}"
+  print "#{bad:?} #{number "4" |> .is_one}"
+
+  // A `fmt::Error` has no type with a name, but its parent can still be used.
+  let none = refused ""
+  print "#{none.is_one} #{refused "x" |> .is_one}"
 
   // A Vector is a list, and no array.
   let bytes: Vector<u8> = [1, 2, 3]

@@ -1,0 +1,4 @@
+3: error[type-mismatch]: expected `Result<Rust.std.fs.File, Error>`, found `Result<Rust.std.fs.File, Rust.std.io.Error>`
+7: error[type-mismatch]: expected `Error`, found `Rust.std.io.Error`
+9: error[type-mismatch]: expected `Error`, found `Rust.std.io.Error`
+14: error[type-mismatch]: a `Error` has no field or method `kind`

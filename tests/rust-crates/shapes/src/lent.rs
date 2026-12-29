@@ -224,7 +224,7 @@ pub fn all_sizes(lists: &[&[String]]) -> usize {
 pub fn both<'a>(rules: &'a [&'a Rule]) -> Found<&'a Rule> {
     rules.first().map_or(Found::Nothing, |r| Found::One(*r))
 }
-/// An error of Rust's own library, whose type Nozomi doesn't keep.
+/// An error of Rust's own library.
 pub fn number(text: &str) -> Found<std::num::ParseIntError> {
     text.parse::<u32>().err().map_or(Found::Nothing, Found::One)
 }

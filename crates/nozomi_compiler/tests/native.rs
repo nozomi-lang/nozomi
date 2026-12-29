@@ -947,6 +947,18 @@ let main () =
     );
 }
 
+#[test]
+fn an_error_of_rust_says_how_it_becomes_an_error() {
+    let path = root().join("tests/rust-crates/errors/rust_errors.nz");
+    let source = std::fs::read_to_string(&path).unwrap();
+    let Err(BuildError::Program(errors, _)) = check(&path.to_string_lossy(), &source) else { panic!("it is wrong") };
+    let help: Vec<&str> = errors.iter().filter_map(|e| e.help.as_deref()).collect();
+    let try_it = "`try` makes an `Error` of it";
+    let of_a_value =
+        format!("{try_it}, in a function that returns a `Result<…, Error>`. Or keep its message, with `\"#{{…}}\"`");
+    assert_eq!(help, [&format!("{try_it}: `Ok (try …)`"), &of_a_value, &of_a_value]);
+}
+
 /// Cargo gives the whole path of each crate, which changes with the folder.
 #[test]
 fn a_moved_project_finds_its_crates() {

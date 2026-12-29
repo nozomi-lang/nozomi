@@ -21,6 +21,7 @@ abc 3
 x
 One(Some(Rule { name: "maybe", size: 1 }))
 Some 2
-true false
+One(ParseIntError { kind: InvalidDigit }) false
+false true
 6
 One("_tidy_") true
