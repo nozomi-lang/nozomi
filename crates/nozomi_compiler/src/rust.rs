@@ -1194,7 +1194,11 @@ impl{args} nz::Show for {name}{args} {{
     }
 
     fn main(&mut self, p: &Program) {
-        put!(self, "/// The name of the program.\nconst HIDDEN_ARGUMENTS: usize = 1;\nconst USES_CRATES: bool = {};\n", p.crates.is_used());
+        put!(
+            self,
+            "/// The name of the program.\nconst HIDDEN_ARGUMENTS: usize = 1;\nconst USES_CRATES: bool = {};\n",
+            p.crates.is_used()
+        );
         put!(self, "fn main() {{\n    nz::start(|| {{\n");
         let is_switch = |a: &MainArg| a.flag && a.ty == Ty::Bool;
         let parameters: Vec<_> = (p.args.iter())

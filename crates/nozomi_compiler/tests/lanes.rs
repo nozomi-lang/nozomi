@@ -5,7 +5,7 @@
 
 use nz::*;
 use std::fmt::Debug;
-use std::panic::{AssertUnwindSafe, catch_unwind, set_hook, take_hook};
+use std::panic::{catch_unwind, set_hook, take_hook, AssertUnwindSafe};
 
 /// The two files of the runtime, with the little that they use of the rest.
 #[macro_use]

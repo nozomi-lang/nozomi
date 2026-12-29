@@ -2,7 +2,7 @@
 #![cfg(target_os = "macos")]
 
 use nozomi_compiler::asm::assembly;
-use nozomi_compiler::build::{BuildError, build};
+use nozomi_compiler::build::{build, BuildError};
 use nozomi_compiler::disk::for_test;
 use std::collections::HashSet;
 use std::path::Path;

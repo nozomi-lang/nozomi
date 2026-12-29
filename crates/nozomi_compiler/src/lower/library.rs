@@ -603,7 +603,12 @@ impl<'a> Lowerer<'a> {
                         let Ty::Vector(u) = *list else { return self.no_std(name, span) };
                         let copy = self.is_copy(&u);
                         let u = if copy { *u } else { u.by_ref() };
-                        step(if copy { "steps.flat_map_copied" } else { "steps.flat_map_lent" }, vec![items, f], u, span)
+                        step(
+                            if copy { "steps.flat_map_copied" } else { "steps.flat_map_lent" },
+                            vec![items, f],
+                            u,
+                            span,
+                        )
                     }
                     _ => self.no_std(name, span),
                 }

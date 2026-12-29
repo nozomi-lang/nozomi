@@ -409,7 +409,11 @@ fn lower_from<'a>(
 
     l.errors.sort_by_key(|e| e.span.start);
     l.errors.dedup_by(|a, b| a.span == b.span && a.message == b.message);
-    if l.errors.is_empty() { Ok(program) } else { Err(l.errors) }
+    if l.errors.is_empty() {
+        Ok(program)
+    } else {
+        Err(l.errors)
+    }
 }
 
 fn stmt_span(s: &ast::Stmt) -> Span {
