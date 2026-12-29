@@ -199,3 +199,19 @@ let async main () =
         assert!(ok, "{written}\n{errors}");
     }
 }
+
+/// One caller gives a borrow for `T`, and the other one doesn't.
+#[test]
+fn a_borrow_of_one_caller_is_not_written() {
+    let file = folder("callers").join("main.nz");
+
+    for calls in ["#{copy [1u32]:?} #{copy [&name]:?}", "#{copy [&name]:?} #{copy [1u32]:?}"] {
+        let program = format!(
+            "let copy<T> (all: Vector<T>) : Vector<T> =\n  let mut out = []\n\n  for x in move all\n    out.push x\n\n  \
+             out\n\nlet main () =\n  let name = \"a\".clone\n  print \"{calls}\"\n"
+        );
+        std::fs::write(&file, program).unwrap();
+        let text = types(&file);
+        assert!(text.contains("let mut out: Vector<T> = []"), "{calls}: {text}");
+    }
+}

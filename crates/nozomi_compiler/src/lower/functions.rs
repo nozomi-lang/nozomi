@@ -755,20 +755,22 @@ impl<'a> Lowerer<'a> {
         core
     }
     pub(super) fn note_borrows(&mut self, pat: &ast::Pat, ty: &Ty) {
+        // A `T` that is a borrow here isn't one for every `T`.
+        let subst = &self.cx.subst;
+        let chosen: Vec<Ty> = subst.vars.values().chain(subst.params.values()).cloned().collect();
+        let is_borrowed = chosen.iter().any(|t| self.holds(t));
+        let at = pat.span.start;
+
         // A callback is passed by reference internally. Its signature still
         // says which of its arguments and results are borrows.
         let ty = match ty.strip() {
             f @ Ty::Fn(..) => f,
             _ if self.holds(ty) => ty,
-            _ => return,
+            _ if chosen.is_empty() || is_borrowed => return,
+            _ => ty,
         };
 
-        // A `T` that is a borrow here isn't one for every `T`.
-        let subst = &self.cx.subst;
-        let chosen: Vec<Ty> = subst.vars.values().chain(subst.params.values()).cloned().collect();
-        let at = pat.span.start;
-
-        if chosen.iter().any(|t| self.holds(t)) {
+        if is_borrowed {
             if !self.borrows.contains_key(&at) {
                 self.borrows.insert(at, borrows_in(ty));
                 self.borrows_of_params.insert(at);
