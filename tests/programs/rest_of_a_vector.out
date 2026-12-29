@@ -1,0 +1,25 @@
+10 9 0
+true false
+Some "cid" ["ann", "bob"] ["ann"]
+5 0
+[1, 1, 2, 3, 4, 5, 6, 9]
+add 1+2+3
+hi
+2 words
+nothing
+no go
+["cid"] 1
+ann ["bob", "cid"] [1, 2] 3
+[2, 3] [[4, 5]]
+[2, 3]
+[5]
+[2, 3, 4, 5, 2, 3, 4] 2 [3, 4] [4, 9, 16] true
+all [7]
+["b", "c"]
+DAN ["EVA"]
+1 and 3 more
+2 and 2 more
+3 and 1 more
+4 and 0 more
+["x", "y", "y"]
+9

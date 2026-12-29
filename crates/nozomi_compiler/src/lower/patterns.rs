@@ -118,19 +118,33 @@ impl<'a> Lowerer<'a> {
             PatKind::Slice { before, rest, after } => {
                 let Ty::Vector(t) = base.clone() else { return Pat::Wild };
 
-                if matches!(ty, Ty::RefMut(_)) {
+                let is_named = rest.as_ref().is_some_and(|r| r.name.is_some());
+
+                if matches!(ty, Ty::RefMut(_)) && !is_named {
                     self.unsupported(&p.span, "a slice pattern on a `&mut` borrow");
                 }
 
                 let before = before.iter().map(|i| self.part(i, (*t).clone(), through)).collect();
 
                 let named = match rest {
-                    Some(Some(n)) => {
-                        if matches!(ty, Ty::Ref(_)) {
-                            self.unsupported(&p.span, "a named rest (`rest @ ..`) of a borrowed Vector");
+                    Some(Rest { name: Some(n), span }) => {
+                        let (message, help) = match ty {
+                            Ty::Ref(_) => (None, ""),
+                            Ty::RefMut(_) => (
+                                Some(format!("`{n}` is a borrowed part, and here the Vector can change")),
+                                "leave out the `&mut`, and change a part with `xs[1..].sort` or an item with `xs[i] = …`",
+                            ),
+                            _ => (
+                                Some(format!("`{n}` is a borrowed part of the Vector, and this takes the Vector apart")),
+                                "leave out the `move`, or take the rest first: `let rest = xs.split_off 1`",
+                            ),
+                        };
+
+                        if let Some(message) = message {
+                            self.error("move-out-of-borrow", span, message).help = Some(help.into());
                         }
 
-                        Some(bx(self.bind(n, false, base)))
+                        Some(bx(self.bind(n, false, &base.clone().by_ref())))
                     }
                     _ => None,
                 };
@@ -309,9 +323,25 @@ pub(super) fn binds_names(p: &APat) -> bool {
         }
         PatKind::Struct { fields, .. } => fields.iter().any(|f| binds_names(&f.1)),
         PatKind::Slice { before, rest, after } => {
-            matches!(rest, Some(Some(_))) || before.iter().chain(after).any(binds_names)
+            rest.as_ref().is_some_and(|r| r.name.is_some()) || before.iter().chain(after).any(binds_names)
         }
         PatKind::Wild | PatKind::Lit(_) | PatKind::Range { .. } | PatKind::Unit => false,
+    }
+}
+
+/// Has it a name for the rest of a Vector, which is a part of that Vector?
+pub(super) fn names_a_rest(p: &APat) -> bool {
+    match &p.kind {
+        PatKind::As(p, _) => names_a_rest(p),
+        PatKind::Tuple(ps) | PatKind::Or(ps) => ps.iter().any(names_a_rest),
+        PatKind::Variant { args, record, .. } => {
+            args.iter().any(names_a_rest) || record.iter().any(|(fs, _)| fs.iter().any(|f| names_a_rest(&f.1)))
+        }
+        PatKind::Struct { fields, .. } => fields.iter().any(|f| names_a_rest(&f.1)),
+        PatKind::Slice { before, rest, after } => {
+            rest.as_ref().is_some_and(|r| r.name.is_some()) || before.iter().chain(after).any(names_a_rest)
+        }
+        PatKind::Wild | PatKind::Bind { .. } | PatKind::Lit(_) | PatKind::Range { .. } | PatKind::Unit => false,
     }
 }
 

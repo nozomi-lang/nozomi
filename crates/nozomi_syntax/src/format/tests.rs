@@ -1985,3 +1985,13 @@ let main () =
     assert_eq!(format(bad), canonical);
     assert_eq!(format(canonical), canonical);
 }
+
+#[test]
+fn the_rest_of_a_list_pattern() {
+    let source =
+        "let f xs =\n  match xs with\n    | [x,..rest ,y]->rest\n    | [..start , _] -> start\n    | _ -> xs\n";
+    let after =
+        "let f xs =\n  match xs with\n    | [x, ..rest, y] -> rest\n    | [..start, _] -> start\n    | _ -> xs\n";
+    assert_eq!(format(source), after);
+    assert_eq!(format(after), after);
+}

@@ -119,7 +119,14 @@ impl<'a> Lowerer<'a> {
                 } else {
                     match &value.kind {
                         ExprKind::Move(_) => self.take(x),
-                        _ => self.borrow_place(x),
+                        _ => {
+                            let x = self.borrow_place(x);
+                            if names_a_rest(pat) {
+                                self.lent_whole(x, value)
+                            } else {
+                                x
+                            }
+                        }
                     }
                 };
 

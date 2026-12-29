@@ -1,0 +1,6 @@
+7: error[move-out-of-borrow]: `rest` is a borrowed part of the Vector, and this takes the Vector apart
+11: error[move-out-of-borrow]: `rest` is a borrowed part, and here the Vector can change
+15: error[not-mutable]: `rest` is a read-only borrow, so it can't be changed
+20: error[move-out-of-borrow]: `rest` is borrowed here, so its value can't be moved
+23: error[borrow-outlives-value]: `too_long` returns a borrow, but none of its parameters is one
+33: error[move-out-of-borrow]: this would move an element out of `rest`

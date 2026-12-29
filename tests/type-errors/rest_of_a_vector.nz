@@ -1,0 +1,37 @@
+// `..rest` stands for any number of items, also for none.
+let missing (xs: &Vector<u32>) : u32 =
+  match xs with
+    | [] -> 0
+    | [_, _, ..rest] -> u32.truncate_from rest.len
+
+let also (xs: &Vector<bool>) : bool =
+  match xs with
+    | [true, ..rest] -> rest.is_empty
+    | [..start, false] -> start.is_empty
+
+let never (xs: &Vector<u32>) : u64 =
+  match xs with
+    | [..all] -> u64.from all.len
+    | [_, ..rest] -> u64.from rest.len
+    | [] -> 0
+
+let alone (xs: &Vector<u32>) =
+  let [_, ..rest] = xs
+  print "#{rest.len}"
+
+let twice (xs: &Vector<u32>) =
+  match xs with
+    | [rest, ..rest] -> print "#{rest:?}"
+    | _ -> ()
+
+let or (xs: &Vector<u32>) =
+  match xs with
+    | [1, ..rest] | [2, _, ..rest] -> print "#{rest:?}"
+    | [1, ..a] | [..a, 1] | [2, ..b] -> print "no"
+    | _ -> ()
+
+let main () =
+  print "#{missing []} #{also []} #{never []}"
+  alone []
+  twice []
+  or []

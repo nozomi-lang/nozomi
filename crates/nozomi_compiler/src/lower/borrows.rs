@@ -490,12 +490,12 @@ impl<'a> Lowerer<'a> {
                 same(&then, &other)?
             }
             ExprKind::IfLet { pat, value, then, else_: Some(other) } => {
-                let of = self.subject(value).ty;
+                let of = self.subject(value, names_a_rest(pat)).ty;
                 let (then, other) = (self.held_arms([(pat, &**then)].into_iter(), &of)?, self.held(other)?);
                 same(&then, &other)?
             }
             ExprKind::Match { scrutinee, arms } => {
-                let of = self.subject(scrutinee).ty;
+                let of = self.subject(scrutinee, arms.iter().any(|arm| names_a_rest(&arm.pat))).ty;
                 self.held_arms(arms.iter().map(|a| (&a.pat, &a.body)), &of)?
             }
             ExprKind::Array(items) => vector(self.held_all(items.iter())?),

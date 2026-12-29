@@ -47,7 +47,7 @@ let main () =
   let names = ["ana", "ivo", "eva"]
   let long = names.filter (fun n -> n != "ivo")
   print "#{long:?} #{long.len} #{describe names} #{describe []} #{describe ["x"]}"
-  let [first, rest @ ..] = move names else return ()
+  let [first, ..rest] = names else return ()
   print "#{first} #{rest:?}"
 
   let letters = Atomic.new 0

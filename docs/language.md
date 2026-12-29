@@ -274,6 +274,8 @@ Field { side: 3.0, name: "north" } 15.0
 - Patterns: `| 0 -> …`, `| 1..=9 -> …`, `| 'a'..='z' | '_' -> …`, `| n when n > 9 -> …`,
   `| "a" | "b" -> …`, `| (x, _) -> …`, `| Some (.Circle r) -> …`, `| _ -> …`. Every case
   must be covered, and an arm that can't match is an error.
+- A Vector has patterns for its length: `| [] -> …`, `| [x] -> …`, `| [first, .., last] -> …`.
+  `..rest` gives a name to [what is left](#the-rest-of-a-vector).
 - `type Row = Vector<u32>` is another name for a type. `type UserId = distinct u64`
   is a type of its own, which can't be mixed up with an `OrderId`: make one with
   `UserId.from 5`, and `id.value` is the number in it.
@@ -569,6 +571,37 @@ cook
 
 There is one exception, for Maps: in `counts[word] += 1` and `groups[word].push x`, a key
 that is lent is copied if it is new.
+
+### The rest of a Vector
+
+In a pattern, `..` stands for any number of items, also for none, and `..rest` gives them a name:
+
+```fsharp
+let sum (xs: &Vector<i64>) : i64 =
+  match xs with
+    | [] -> 0
+    | [x, ..rest] -> x + sum rest
+
+let is_same_backwards (letters: &Vector<char>) : bool =
+  match letters with
+    | [first, ..middle, last] -> first == last && is_same_backwards middle
+    | _ -> true
+
+let main () =
+  let scores = [3, 4, 5]
+  print "#{sum scores} #{is_same_backwards ("level".chars.collect)}"
+  let [..start, last] = scores else return ()
+  print "#{start:?} #{last}"
+```
+
+```text
+12 true
+[3, 4] 5
+```
+
+`rest` is a `&Vector<i64>`, as `&xs[1..]` is, so nothing is copied, and `rest.clone` makes a
+Vector of its own. A list pattern has one `..` at most. `match move xs` and `match &mut xs`
+can't name it: take the end off with `xs.split_off 1`, or change it with `xs[1..].sort`.
 
 ### Taking a value out
 

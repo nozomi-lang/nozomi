@@ -58,5 +58,5 @@ let main () =
   let mut last_two = more.split_off 1
   last_two.push (&words[0], 4)
   print "#{more:?} #{last_two:?}"
-  let [first, others @ ..] = move last_two else return ()
+  let [first, ..others] = last_two else return ()
   print "#{first:?} #{others[1..]:?}"

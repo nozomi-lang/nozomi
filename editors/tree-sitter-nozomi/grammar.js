@@ -733,9 +733,10 @@ module.exports = grammar({
 
     list_pattern: ($) => seq('[', list(choice($._pattern, $.rest_pattern)), ']'),
 
-    rest_pattern: ($) => seq(optional(seq($.identifier, '@')), '..'),
+    // `..rest`
+    rest_pattern: ($) => seq('..', optional($.identifier)),
 
-    record_pattern: ($) => seq('{', list(choice($.field_pattern, $.rest_pattern)), '}'),
+    record_pattern: ($) => seq('{', list(choice($.field_pattern, alias('..', $.rest_pattern))), '}'),
 
     field_pattern: ($) =>
       choice(

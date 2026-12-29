@@ -3239,7 +3239,7 @@ impl Linker {
             PatKind::Slice { before, rest, after } => {
                 before.iter_mut().chain(after).for_each(|p| self.pat(p));
 
-                if let Some(Some(n)) = rest {
+                if let Some(Rest { name: Some(n), .. }) = rest {
                     self.bind(n);
                 }
             }

@@ -426,6 +426,34 @@ let main () =
     assert_eq!(out, "[[2, 2], [2, 2], [2, 2]] 2 7 small one <a>\n", "{err}");
 }
 
+#[test]
+fn fix_writes_the_rest_of_a_vector() {
+    let text = "\
+let sum (xs: &Vector<u32>) : u32 =
+  match xs with
+    | [] -> 0
+    | x :: rest -> x + sum rest
+
+let main () =
+  let xs = [1, 2, 3]
+  if let [first, others @ ..] = xs then print \"#{first} #{others:?}\"
+  if let [.. start, last] = xs then print \"#{start:?} #{last}\"
+  if let [_, ..mut more] = xs then print \"#{more:?}\"
+  if let _ :: _ :: tail = xs then print \"#{sum xs}\"
+";
+    let path = file("rest", text);
+    let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{out}{err}");
+    let fixed = std::fs::read_to_string(&path).unwrap();
+
+    for pattern in ["[x, ..rest]", "[first, ..others]", "[..start, last]", "[_, ..more]", "[_, _, ..]"] {
+        assert!(fixed.contains(&format!("{pattern} ")), "no `{pattern}` in\n{fixed}");
+    }
+
+    let (_, out, err) = nozomi(&["run", path.to_str().unwrap()]);
+    assert_eq!(out, "1 [2, 3]\n[1, 2] 3\n[2, 3]\n6\n", "{err}");
+}
+
 /// These have more than one fix, so the help shows the code to choose from.
 #[test]
 fn the_syntax_of_other_languages_gives_a_hint() {

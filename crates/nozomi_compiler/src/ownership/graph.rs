@@ -2272,8 +2272,12 @@ impl Builder<'_> {
                 }
             }
             Pat::Slice { before, rest, after, .. } => {
-                for p in before.iter().chain(rest.as_deref()).chain(after) {
+                for p in before.iter().chain(after) {
                     self.bind_part(p, place.clone().then(Step::Item), seen, span);
+                }
+
+                if let Some(rest) = rest {
+                    self.bind_part(rest, place, seen, span);
                 }
             }
         }

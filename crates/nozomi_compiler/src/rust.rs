@@ -1938,15 +1938,6 @@ impl{args} nz::Show for {name}{args} {{
                         self.binds(p, held, &n);
                     }
 
-                    if let Some(p) = rest {
-                        let n = self.fresh("b");
-                        let list = format!("{it}.collect::<Vector<_>>()");
-                        let list =
-                            if let Pat::Bind(_, Ty::Vector(t), _) = &**p { self.new_vector(t, list) } else { list };
-                        put!(self, "let {n} = {list};\n");
-                        self.binds(p, held, &n);
-                    }
-
                     return;
                 }
 
@@ -1964,6 +1955,11 @@ impl{args} nz::Show for {name}{args} {{
 
                 for (i, p) in after.iter().enumerate() {
                     self.binds(p, held, &format!("(&{v}[{v}.len() - {}])", after.len() - i));
+                }
+
+                if let Some(Pat::Bind(n, ..)) = rest.as_deref() {
+                    let end = if after.is_empty() { String::new() } else { format!("{v}.len() - {}", after.len()) };
+                    put!(self, "let {n} = nz::List(&{v}[{}..{end}]);\n", before.len());
                 }
             }
         }

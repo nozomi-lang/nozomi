@@ -149,7 +149,7 @@ impl<'a> Checker<'a> {
                     self.pat(i, &elem, binds);
                 }
 
-                if let Some(Some(name)) = rest {
+                if let Some(Rest { name: Some(name), .. }) = rest {
                     binds.push((name.clone(), vt));
                 }
             }

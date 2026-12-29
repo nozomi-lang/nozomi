@@ -1132,6 +1132,38 @@ fn completes_what_fits_at_the_cursor() {
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
+#[test]
+fn the_rest_of_a_vector_is_a_name_like_others() {
+    let dir = workspace("rest");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let source = |use_: &str| {
+        format!("let count (words: &Vector<String>) =\n  match words with\n    | [_, ..rest] -> {use_}\n    | _ -> 0\n\nlet main () = print (count [])\n")
+    };
+
+    let (text, ..) = marked(&source("rest.len‸"));
+    let uri = path_to_uri(&dir.join("main.nz"));
+    c.did_open(&uri, 1, &text);
+
+    for column in [12, 12 + "rest] -> ".len() as i64] {
+        let hover = format!("{:?}", c.call("textDocument/hover", td_pos(&uri, 2, column)));
+        assert!(hover.contains("rest: &Vector<String>"), "{column}: {hover}");
+        let place = format!("{:?}", c.call("textDocument/definition", td_pos(&uri, 2, column)));
+        let start = format!("{:?}", lsp_pos(2, 12));
+        assert!(place.contains(&start), "{column}: {place}");
+    }
+
+    let path = dir.join("main.nz");
+    let renamed = rename(&mut c, &[(&path, &source("re‸st.len"))], "more").unwrap();
+    assert!(renamed[0].contains("[_, ..more] -> more.len"), "{}", renamed[0]);
+
+    let names = |items: Vec<(String, String)>| items.into_iter().map(|i| i.0).collect::<Vec<_>>();
+    assert_eq!(names(completions(&mut c, &dir, &source("‸")))[0], "rest");
+    let methods = names(completions(&mut c, &dir, &source("rest.‸")));
+    assert!(methods.contains(&"len".into()), "{methods:?}");
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
 /// Rename what is at the mark. The answer has the files as they are then.
 fn rename(c: &mut Client, files: &[(&Path, &str)], new: &str) -> Result<Vec<String>, String> {
     let (at, source) = files.iter().find(|f| f.1.contains('‸')).unwrap();

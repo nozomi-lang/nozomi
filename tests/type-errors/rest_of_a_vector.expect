@@ -1,0 +1,7 @@
+error[non-exhaustive]: this `match` doesn't cover every `Vector<u32>`
+error[non-exhaustive]: this `match` doesn't cover every `Vector<bool>`
+error[unreachable-arm]: this arm never matches
+error[unreachable-arm]: this arm never matches
+error[non-exhaustive]: this pattern doesn't always match
+error[duplicate-name]: `rest` is bound twice here
+error[unknown-name]: `a` isn't bound by every pattern between the `|`

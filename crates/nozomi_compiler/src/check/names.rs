@@ -87,7 +87,7 @@ pub(crate) fn bound_by(p: &Pat, names: &mut Vec<String>) {
         PatKind::Struct { fields, .. } => fields.iter().for_each(|(_, p)| bound_by(p, names)),
         PatKind::Slice { before, rest, after } => {
             before.iter().chain(after).for_each(|p| bound_by(p, names));
-            names.extend(rest.iter().flatten().cloned());
+            names.extend(rest.iter().filter_map(|r| r.name.clone()));
         }
         PatKind::As(inner, name) => {
             names.push(name.clone());

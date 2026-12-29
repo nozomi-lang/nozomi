@@ -15,6 +15,8 @@ enum What {
     Variable(bool),
     /// `{ width, height }`: the name says which field it is.
     Field,
+    /// The name of a `..rest`.
+    Rest,
     Function,
     /// Its name is given, or it is a part of a struct: no warning.
     Fixed,
@@ -159,6 +161,12 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
                 continue;
             }
 
+            if l.what == What::Rest {
+                w.help = Some("leave out its name: `..`".into());
+                w.fix = Fix::replace(Applies::Machine, l.span.clone(), "..");
+                continue;
+            }
+
             w.help = Some(format!("remove it, or call it `_{name}` if this is on purpose"));
             let is_alone = l.span.len() == name.len();
             w.fix = Fix::insert(Applies::Maybe, l.span.start, "_").filter(|_| is_alone);
@@ -229,8 +237,8 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
             PatKind::Slice { before, rest, after } => {
                 before.iter().chain(after).for_each(|i| self.pat(i, what, None));
 
-                if let Some(Some(name)) = rest {
-                    self.bind(name, &p.span, What::Fixed, None);
+                if let Some(Rest { name: Some(name), span }) = rest {
+                    self.bind(name, span, What::Rest, None);
                 }
             }
             // Every side has the same names.

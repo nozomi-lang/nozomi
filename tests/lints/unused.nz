@@ -49,3 +49,6 @@ let main () =
   for (mut x, y) in [1.0].zip [2.0]
     x += y
     print x
+  match [1.0, 2.0] with
+    | [z, ..rest] -> print "#{z}"
+    | [.._others] -> ()

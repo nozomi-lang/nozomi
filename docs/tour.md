@@ -25,6 +25,15 @@ let total_with_a_chain (orders: &[Order]) =
     .sum
 ```
 
+A list can also be taken apart. `rest` is a part of `xs`, and nothing is copied for it:
+
+```fsharp
+let sum (xs: &Vector<i64>) : i64 =
+  match xs with
+    | [] -> 0
+    | [x, ..rest] -> x + sum rest
+```
+
 ## No garbage collector, and little ceremony
 
 Memory works as it does in Rust: every value has one owner, and is freed when

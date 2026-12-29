@@ -1,0 +1,42 @@
+// `..rest` is a borrowed part, which can't be taken, changed or given away.
+struct Card
+  name: String
+
+let takes_apart (names: Vector<String>) =
+  match move names with
+    | [first, ..rest] -> print "#{first} #{rest:?}"
+    | [] -> ()
+
+let can_change (names: &mut Vector<String>) =
+  if let [_, ..rest] = &mut names then print "#{rest:?}"
+
+let changes_the_part () =
+  let names = ["a", "b"]
+  if let [_, ..rest] = names then rest.push "c"
+
+let keeps () : Vector<String> =
+  let names = ["a", "b"]
+  match names with
+    | [_, ..rest] -> rest
+    | [] -> []
+
+let too_long () : &Vector<String> =
+  let names = ["a", "b"]
+  match names with
+    | [..start, _] -> start
+    | [] -> &names
+
+let gives_away () =
+  let cards = [Card { name: "a" }, Card { name: "b" }]
+  let mut all: Vector<Card> = []
+  let [_, ..rest] = cards else return ()
+  all.push rest[0]
+  print "#{all.len}"
+
+let main () =
+  takes_apart ["a"]
+  let mut names = ["a", "b"]
+  can_change &mut names
+  changes_the_part
+  print "#{keeps:?} #{too_long:?}"
+  gives_away

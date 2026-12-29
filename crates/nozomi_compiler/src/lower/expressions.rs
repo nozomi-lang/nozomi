@@ -337,7 +337,7 @@ impl<'a> Lowerer<'a> {
             }
             ExprKind::IfLet { pat, value, then, else_ } => {
                 let ty = self.branch_type(e, want);
-                let subject = self.subject(value);
+                let subject = self.subject(value, names_a_rest(pat));
                 let is_copy = is_looked_at(value, &subject);
                 let mut arms = Vec::new();
 
@@ -361,7 +361,7 @@ impl<'a> Lowerer<'a> {
             }
             ExprKind::Match { scrutinee, arms } => {
                 let ty = self.branch_type(e, want);
-                let subject = self.subject(scrutinee);
+                let subject = self.subject(scrutinee, arms.iter().any(|arm| names_a_rest(&arm.pat)));
                 let is_copy = is_looked_at(scrutinee, &subject);
                 self.arms(subject, is_copy, arms, &ty, span)
             }
@@ -413,16 +413,32 @@ impl<'a> Lowerer<'a> {
     }
 
     /// The value of a `match`: a place is borrowed, `&mut` and `move` do as
-    /// they say.
-    pub(super) fn subject(&mut self, e: E<'a>) -> Expr {
+    /// they say. With a `..rest` in a pattern a new value is borrowed too.
+    pub(super) fn subject(&mut self, e: E<'a>, has_rest: bool) -> Expr {
         if let ExprKind::Tuple(items) = &e.kind {
-            let xs: Vec<Expr> = items.iter().map(|i| self.subject(i)).collect();
+            let xs: Vec<Expr> = items.iter().map(|i| self.subject(i, has_rest)).collect();
             let ty = Ty::Tuple(xs.iter().map(|x| x.ty.clone()).collect());
             return ex(Kind::Tuple(xs), ty, &e.span);
         }
 
         let x = self.expr(e, None);
-        self.borrow_place(x)
+        let x = self.borrow_place(x);
+        if has_rest {
+            self.lent_whole(x, e)
+        } else {
+            x
+        }
+    }
+
+    /// A new value stays whole for the parts of it that a pattern names.
+    pub(super) fn lent_whole(&mut self, x: Expr, written: E<'a>) -> Expr {
+        let is_moved = matches!(written.kind, ExprKind::Move(_));
+        let is_new = !matches!(x.ty, Ty::Ref(_) | Ty::RefMut(_)) && !self.is_copy(&x.ty);
+        if is_new && !is_moved {
+            self.borrow(x)
+        } else {
+            x
+        }
     }
 
     pub(super) fn temp_mut(&mut self, e: Expr) -> Expr {

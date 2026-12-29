@@ -5449,29 +5449,20 @@
       "type": "SEQ",
       "members": [
         {
+          "type": "STRING",
+          "value": ".."
+        },
+        {
           "type": "CHOICE",
           "members": [
             {
-              "type": "SEQ",
-              "members": [
-                {
-                  "type": "SYMBOL",
-                  "name": "identifier"
-                },
-                {
-                  "type": "STRING",
-                  "value": "@"
-                }
-              ]
+              "type": "SYMBOL",
+              "name": "identifier"
             },
             {
               "type": "BLANK"
             }
           ]
-        },
-        {
-          "type": "STRING",
-          "value": ".."
         }
       ]
     },
@@ -5496,8 +5487,13 @@
                       "name": "field_pattern"
                     },
                     {
-                      "type": "SYMBOL",
-                      "name": "rest_pattern"
+                      "type": "ALIAS",
+                      "content": {
+                        "type": "STRING",
+                        "value": ".."
+                      },
+                      "named": true,
+                      "value": "rest_pattern"
                     }
                   ]
                 },
@@ -5518,8 +5514,13 @@
                             "name": "field_pattern"
                           },
                           {
-                            "type": "SYMBOL",
-                            "name": "rest_pattern"
+                            "type": "ALIAS",
+                            "content": {
+                              "type": "STRING",
+                              "value": ".."
+                            },
+                            "named": true,
+                            "value": "rest_pattern"
                           }
                         ]
                       }

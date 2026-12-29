@@ -1,0 +1,35 @@
+// The Vector stays as it is for as long as its `..rest` is used.
+let change_while_lent () =
+  let mut names = ["a", "b"]
+  let [first, ..rest] = names else return ()
+  names.push "c"
+  print "#{first} #{rest:?}"
+
+let move_while_lent () =
+  let names = ["a", "b"]
+  match names with
+    | [..start, _] ->
+      drop names
+      print "#{start:?}"
+    | [] -> ()
+
+let kept_too_long () =
+  let mut longest: &Vector<u32> = []
+  for i in 0..3u32
+    let row = [i, i]
+    if let [_, ..rest] = row then longest = rest
+  print "#{longest:?}"
+
+let right () =
+  let mut names = ["a", "b"]
+  if let [_, ..rest] = names then print "#{rest:?}"
+  names.push "c"
+  let kept = if let [_, ..rest] = names then rest.clone else []
+  names.clear
+  print "#{kept:?}"
+
+let main () =
+  change_while_lent
+  move_while_lent
+  kept_too_long
+  right

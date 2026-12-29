@@ -1,0 +1,19 @@
+use Rust.shapes.changes.{Book, Turn}
+
+let sum (counts: &Vector<u32>) : u32 =
+  match counts with
+    | [] -> 0
+    | [n, ..rest] -> n + sum rest
+
+/// A list inside a Rust value is taken apart as any other one, and nothing is copied.
+let main () =
+  let mut book = Book.new
+  match book.first.lines with
+    | [first, ..rest] -> print "#{first} #{rest:?}"
+    | [] -> print "nothing"
+  if let [..start, last] = book.pages[1].lines then print "#{start:?} #{last}"
+  print "#{sum book.first.counts}"
+  if let [_, ..rows] = book.first.rows then print "#{rows:?}"
+  book.first.lines[1..].turn
+  let [_, ..rest] = book.first.lines else return ()
+  print "#{rest.len} #{rest.join "-"}"

@@ -1,0 +1,15 @@
+// Other ways to write `[x, ..rest]`.
+let main () =
+  let xs = [1u32, 2, 3]
+  match xs with
+    | [first, rest @ ..] -> print "#{first} #{rest:?}"
+    | _ -> ()
+  match xs with
+    | [first, .. rest] -> print "#{first} #{rest:?}"
+    | _ -> ()
+  match xs with
+    | first :: second :: rest -> print "#{first} #{second} #{rest:?}"
+    | _ :: [] -> ()
+    | [] -> ()
+  if let [_, ..mut rest] = xs then print "#{rest:?}"
+  if let [..start, 9, ..end] = xs then print "#{start:?} #{end:?}"

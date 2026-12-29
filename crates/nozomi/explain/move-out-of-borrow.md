@@ -66,6 +66,17 @@ gives the keys themselves. `these.union those` is a `Set<&String>`. Write
 Where a borrow is enough, `&names[0]` copies nothing. To take the items instead of
 copying them, loop with `for name in move names`.
 
+The `..rest` of a list pattern is a borrowed part too, so `match move xs` can't name it. Leave
+out the `move`, or cut the Vector in two:
+
+```nozomi
+let main () =
+  let mut names = ["ann", "bob", "cy"]
+  if let [first, ..rest] = names then print "#{first} and #{rest.len} more"
+  let others = names.split_off 1
+  print "#{names:?} #{others:?}"
+```
+
 A function that borrows a value with `&mut` can take a part out and leave another in
 its place. `replace` gives the old value, and `.take` does the same for an Option and
 leaves `None`:

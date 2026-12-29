@@ -6,7 +6,8 @@ match x with
   | Some n when n > 9 -> 1
   | "a" | 'b' | -1 | 2.5 | true -> 2
   | (.Us, [_, ..] as all) -> 3
-  | [first, rest @ ..] -> 4
+  | [first, ..rest] -> 4
+  | [..start, _] | [a, ..middle, z] -> 4
   | .Box { width, height: 2, .. } -> 5
   | Job.Queued _ -> 6
   | Ok (Some (mut x)) -> 7
@@ -52,6 +53,18 @@ match x with
         (list_pattern
           (identifier)
           (rest_pattern
+            (identifier)))
+        (integer))
+      (match_arm
+        (or_pattern
+          (list_pattern
+            (rest_pattern
+              (identifier))
+            (wildcard))
+          (list_pattern
+            (identifier)
+            (rest_pattern
+              (identifier))
             (identifier)))
         (integer))
       (match_arm

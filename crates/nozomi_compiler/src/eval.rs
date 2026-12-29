@@ -1245,7 +1245,7 @@ impl<'a> Interp<'a> {
                     }
                 }
 
-                if let Some(Some(name)) = rest {
+                if let Some(Rest { name: Some(name), .. }) = rest {
                     let middle = items[before.len()..n - after.len()].iter().map(Value::copied).collect();
                     binds.push((name.clone(), Slot::own(Value::list(middle))));
                 }

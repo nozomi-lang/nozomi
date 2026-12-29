@@ -1640,7 +1640,17 @@ fn borrows_of_value<'a>(value: &Expr, locals: &[Vec<LocalEntry<'a>>]) -> Option<
     }
 }
 
-/// The variable of `[first, rest @ ..]` or `… as name`.
+/// `..rest` is a part of a Vector, so it is always a borrow.
+fn as_borrow(written: Option<Cow<'_, Type>>) -> Option<Cow<'static, Type>> {
+    let ty = match written.map(Cow::into_owned) {
+        Some(ty @ Type::Ref { mutable: false, .. }) => ty,
+        ty => Type::Ref { mutable: false, inner: Box::new(ty.unwrap_or(Type::Infer)) },
+    };
+
+    Some(Cow::Owned(ty))
+}
+
+/// The variable of `[first, ..rest]` or `… as name`.
 fn last_word(sources: &Sources, span: &Span, name: &str) -> Span {
     let text = sources.text(span);
     let is_it = |t: &&nozomi_syntax::lexer::Token| t.kind == TokenKind::Ident && &text[t.range.clone()] == name;
@@ -1711,13 +1721,13 @@ fn bind_pat<'a>(
                 bind_pat(sources, sub, elem.clone(), None, scope);
             }
 
-            if let Some(Some(name)) = rest {
+            if let Some(Rest { name: Some(name), span }) = rest {
                 scope.push(LocalEntry {
                     name: name.as_str(),
                     mutable: false,
-                    span: last_word(sources, &p.span, name),
+                    span: last_word(sources, span, name),
                     ty,
-                    written_ty: None,
+                    written_ty: as_borrow(written),
                     fn_def: None,
                 });
             }
@@ -1825,8 +1835,8 @@ fn resolve_pat_at<'a>(
             resolve_in_fields(analysis, idx, def, fields, global)
         }
         PatKind::Slice { before, rest, after } => {
-            if let Some(Some(name)) = rest {
-                let span = last_word(&analysis.sources, &p.span, name);
+            if let Some(Rest { name: Some(name), span }) = rest {
+                let span = last_word(&analysis.sources, span, name);
 
                 if contains(&span, global) {
                     return Some(Resolved::Local {
@@ -1834,7 +1844,7 @@ fn resolve_pat_at<'a>(
                         mutable: false,
                         def_span: span.clone(),
                         ty,
-                        borrow: None,
+                        borrow: as_borrow(written),
                         at_span: span,
                     });
                 }

@@ -685,6 +685,13 @@ pub struct Pat {
     pub span: Span,
 }
 
+/// The `..rest` of a list pattern, whose name stands for a borrowed part, or only the `..`.
+#[derive(Debug, Clone)]
+pub struct Rest {
+    pub name: Option<String>,
+    pub span: Span,
+}
+
 #[derive(Debug, Clone)]
 pub enum PatKind {
     Wild,
@@ -715,10 +722,10 @@ pub enum PatKind {
         fields: Vec<(String, Pat)>,
         rest: bool,
     },
-    /// `[a, b]`, `[_, ..]`, `[first, rest @ ..]`.
+    /// `[a, b]`, `[_, ..]`, `[first, ..rest]`.
     Slice {
         before: Vec<Pat>,
-        rest: Option<Option<String>>,
+        rest: Option<Rest>,
         after: Vec<Pat>,
     },
     Or(Vec<Pat>),

@@ -11,7 +11,7 @@ const A_TYPE: &str = "a part of a pattern has no type";
 impl Parser<'_> {
     pub(super) fn pattern(&mut self) -> PResult<Pat> {
         let start = self.peek().span.start;
-        let first = self.pattern_app()?;
+        let first = self.cons_pattern()?;
 
         let mut pat = if self.at_p(Punct::Pipe) && !self.pipe_starts_arm() {
             let mut alts = vec![first];
@@ -19,7 +19,7 @@ impl Parser<'_> {
             while self.at_p(Punct::Pipe) && !self.pipe_starts_arm() {
                 alts.push(self.node(NodeKind::OrPattern, |p| {
                     p.bump();
-                    p.pattern_app()
+                    p.cons_pattern()
                 })?);
             }
 
@@ -75,6 +75,84 @@ impl Parser<'_> {
     /// `..=9`, and not the `..` of a list.
     fn at_range_end(&self) -> bool {
         self.at_two_dots() && matches!(self.peek_at(2).kind, K::Lit | K::P(Punct::Assign | Punct::Minus))
+    }
+
+    /// The `..` or `..rest` of a list.
+    fn rest_of_list(&mut self) -> PResult<Option<Rest>> {
+        let start = self.peek().span.start;
+
+        // Rust's `rest @ ..`
+        if self.kind() == K::Ident && self.peek_at(1).kind == K::P(Punct::At) {
+            let name = self.bump_text();
+            self.bump();
+            self.expect_p(Punct::Dot)?;
+            self.expect_p(Punct::Dot)?;
+            let span = self.span_from(start);
+            let help = format!("write `..{name}`");
+            let edits = vec![(span.clone(), format!("..{name}"))];
+            self.mistake(span.clone(), "the name of the rest goes after the dots", &help, edits);
+            return Ok(Some(Rest { name: Some(name), span }));
+        }
+
+        if !self.at_two_dots() || self.at_range_end() {
+            return Ok(None);
+        }
+
+        self.bump();
+        let dots = self.bump().span.end;
+
+        if self.at_kw(Keyword::Mut) {
+            let range = self.bump().span.start..self.peek().span.start;
+            let help = "leave out the `mut`: `sort` and `reverse` can change `xs[1..]` where it is";
+            self.mistake(
+                range.clone(),
+                "the rest is a borrowed part, so it can't change",
+                help,
+                vec![(range, String::new())],
+            );
+        } else if self.kind() == K::Ident && !self.peek().touches {
+            let name = self.peek().span.clone();
+            let help = format!("write `..{}`", &self.src[name.clone()]);
+            let edits = vec![(dots..name.start, String::new())];
+            self.mistake(start..name.end, "there is no space between the dots and the name of the rest", &help, edits);
+        }
+
+        let name = if self.kind() == K::Ident { Some(self.bump_text()) } else { None };
+        Ok(Some(Rest { name, span: self.span_from(start) }))
+    }
+
+    /// `x :: rest`, as other languages write it.
+    fn cons_pattern(&mut self) -> PResult<Pat> {
+        let start = self.peek().span.start;
+        let first = self.pattern_app()?;
+
+        if !self.at_p(Punct::ColonColon) {
+            return Ok(first);
+        }
+
+        let mut items = vec![first];
+
+        while self.eat_p(Punct::ColonColon) {
+            items.push(self.pattern_app()?);
+        }
+
+        let last = items.pop().expect("one for each `::`");
+        let span = self.span_from(start);
+        let code = |p: &Pat| self.src[p.span.clone()].to_string();
+        let mut parts: Vec<String> = items.iter().map(code).collect();
+
+        let rest = match &last.kind {
+            PatKind::Bind { name, .. } => Some(Rest { name: Some(name.clone()), span: last.span.clone() }),
+            PatKind::Slice { before, rest: None, .. } if before.is_empty() => None,
+            _ => Some(Rest { name: None, span: last.span.clone() }),
+        };
+
+        let is_known = matches!(last.kind, PatKind::Bind { .. } | PatKind::Wild) || rest.is_none();
+        parts.extend(rest.iter().map(|r| format!("..{}", r.name.as_deref().unwrap_or_default())));
+        let list = format!("[{}]", parts.join(", "));
+        let edits = if is_known { vec![(span.clone(), list.clone())] } else { Vec::new() };
+        self.mistake(span.clone(), "a Vector has no `::`", &format!("write `{list}`"), edits);
+        Ok(Pat { kind: PatKind::Slice { before: items, rest, after: Vec::new() }, span })
     }
 
     /// `: u32` behind a part of a pattern.
@@ -340,16 +418,14 @@ impl Parser<'_> {
                 let mut rest = None;
 
                 while !self.at_p(Punct::RBracket) {
-                    if self.at_p(Punct::Dot) && self.peek_at(1).kind == K::P(Punct::Dot) {
-                        self.bump();
-                        self.bump();
-                        rest = Some(None);
-                    } else if self.kind() == K::Ident && self.peek_at(1).kind == K::P(Punct::At) {
-                        let name = self.bump_text();
-                        self.bump(); // @
-                        self.expect_p(Punct::Dot)?;
-                        self.expect_p(Punct::Dot)?;
-                        rest = Some(Some(name));
+                    if let Some(found) = self.rest_of_list()? {
+                        if rest.is_some() {
+                            let help =
+                                "how many items it stands for has to be clear: write the other ones as names or `_`";
+                            self.mistake(found.span.clone(), "a list pattern has only one `..`", help, Vec::new());
+                        }
+
+                        rest = Some(found);
                     } else {
                         let p = self.pattern()?;
                         self.no_type()?;

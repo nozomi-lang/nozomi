@@ -287,10 +287,7 @@ pub fn pat(p: &Pat) -> String {
             let mut items: Vec<String> = before.iter().map(pat).collect();
 
             if let Some(r) = rest {
-                items.push(match r {
-                    Some(n) => format!("{n} @ .."),
-                    None => "..".into(),
-                });
+                items.push(format!("..{}", r.name.as_deref().unwrap_or_default()));
             }
 
             items.extend(after.iter().map(pat));

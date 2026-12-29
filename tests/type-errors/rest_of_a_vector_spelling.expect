@@ -1,0 +1,6 @@
+error[syntax]: the name of the rest goes after the dots
+error[syntax]: there is no space between the dots and the name of the rest
+error[syntax]: a Vector has no `::`
+error[syntax]: a Vector has no `::`
+error[syntax]: the rest is a borrowed part, so it can't change
+error[syntax]: a list pattern has only one `..`
