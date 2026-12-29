@@ -58,8 +58,8 @@ impl<'a> Lowerer<'a> {
     pub(super) fn stmt(&mut self, s: &'a ast::Stmt, out: &mut Vec<Stmt>) {
         match s {
             ast::Stmt::Let { pat, ty, value, else_, .. } => {
-                if let PatKind::Slice { before, rest: None, .. } = &pat.kind {
-                    self.taken_apart = Some((value.on_its_own_line().span.clone(), before.len()));
+                if matches!(pat.kind, PatKind::Slice { .. } | PatKind::Tuple(_)) {
+                    self.taken_apart = Some((value.on_its_own_line().span.clone(), pat));
                 }
 
                 if let ExprKind::Ref { mutable: true, expr } = &value.kind {

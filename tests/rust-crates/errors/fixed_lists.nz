@@ -1,6 +1,12 @@
-use Rust.shapes.grids.{Cuts, halves}
+use Rust.shapes.grids.{Cuts, ends, halves}
+use Rust.shapes.layers.Dot
 
 let main () =
   let [a, b, c] = halves 7
   let [Some start, _] = (Cuts 3).ends
   print "#{a} #{b} #{c} #{start}"
+
+  let ([low, middle, high], _) = ends 7
+  let ([only, _], true) = ends 7
+  let [red, green] = (Dot [1, 2, 3]).0
+  print "#{low} #{middle} #{high} #{only} #{red} #{green}"

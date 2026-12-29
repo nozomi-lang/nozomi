@@ -1,2 +1,5 @@
-4: error[non-exhaustive]: this pattern doesn't always match
 5: error[non-exhaustive]: this pattern doesn't always match
+6: error[non-exhaustive]: this pattern doesn't always match
+9: error[non-exhaustive]: this pattern doesn't always match
+10: error[non-exhaustive]: this pattern doesn't always match
+11: error[non-exhaustive]: this pattern doesn't always match

@@ -37,8 +37,9 @@ pub struct File {
     pub refused: HashMap<String, String>,
     /// The types of Rust crates that the program never names.
     pub unnamed: HashSet<String>,
-    /// The functions of Rust crates that give a list of a fixed length, and that length: a
-    /// number, or the name of the type parameter that is one.
+    /// The functions and fields of Rust crates that give a list of a fixed length, and that
+    /// length: a number, or the name of the type parameter that is one. For the list in a
+    /// tuple, it is `Rust.regex.Captures.extract.1`.
     pub lengths: HashMap<String, String>,
     pub uses_crates: bool,
     /// What another name for a Rust type stands for, where it is used: the

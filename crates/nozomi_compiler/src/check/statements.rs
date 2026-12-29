@@ -59,14 +59,9 @@ impl<'a> Checker<'a> {
                 } else {
                     let help = "add an `else` that leaves the block, or use `match`";
 
-                    match (self.items_there(pat, value), self.resolve(&vt)) {
-                        (Some(items), Ty::Con(_, args)) => {
-                            let elem = args[0].clone();
-                            let items = items.map(|pat| OnlyPattern { pat, ty: elem.clone(), help });
-                            self.only_patterns.extend(items);
-                        }
-                        _ => self.only_patterns.push(OnlyPattern { pat, ty: vt.clone(), help }),
-                    }
+                    let parts = self.rust_source(value).and_then(|name| self.parts_there(pat, &vt, &name));
+                    let parts = parts.unwrap_or_else(|| vec![(pat, vt.clone())]);
+                    self.only_patterns.extend(parts.into_iter().map(|(pat, ty)| OnlyPattern { pat, ty, help }));
                 }
 
                 self.bind_all(binds, &pat.span);
@@ -452,36 +447,52 @@ impl<'a> Checker<'a> {
         self.infer(e)
     }
 
-    /// The items of `[a, b]` in `let [a, b] = layout.areas area`, if a Rust function gives
-    /// that many. A `[T; N]` has as many as the pattern says.
-    fn items_there(&self, pat: &'a Pat, value: &Expr) -> Option<impl Iterator<Item = &'a Pat>> {
-        let PatKind::Slice { before, rest, after } = &pat.kind else { return None };
+    /// The function or the field that this value comes from, as `File::lengths` has it.
+    fn rust_source(&self, value: &Expr) -> Option<String> {
         let value = value.on_its_own_line();
         let f = if let ExprKind::Call(f, _) = &value.kind { f } else { value };
 
-        let name = match &f.kind {
-            ExprKind::Name(n) => n.clone(),
+        match &f.kind {
+            ExprKind::Name(n) => Some(n.clone()),
             ExprKind::Field(of, name) => {
                 let name = self.versions.get(&f.span).unwrap_or(name);
 
                 match (self.known(of), &of.kind) {
-                    (Some(Ty::Con(n, _)), _) => format!("{n}.{name}"),
-                    (_, ExprKind::Name(n)) => format!("{n}.{name}"),
-                    _ => return None,
+                    (Some(Ty::Con(n, _)), _) => Some(format!("{n}.{name}")),
+                    (_, ExprKind::Name(n)) => Some(format!("{n}.{name}")),
+                    _ => None,
                 }
             }
-            _ => return None,
-        };
+            _ => None,
+        }
+    }
 
-        let items = before.len() + after.len();
+    /// The parts of `let [a, b] = layout.areas area` that still have to match, if `source` gives
+    /// a list with that many items. A `[T; N]` has as many as the pattern says.
+    fn parts_there(&self, pat: &'a Pat, ty: &Ty, source: &str) -> Option<Vec<(&'a Pat, Ty)>> {
+        match (&pat.kind, self.resolve(ty)) {
+            (PatKind::Slice { before, rest, after }, Ty::Con(_, args)) => {
+                let items = before.len() + after.len();
 
-        let fits = match (self.lengths?.get(&name)?.parse::<usize>(), rest) {
-            (Ok(len), None) => items == len,
-            (Ok(len), Some(_)) => items <= len,
-            (Err(_), rest) => rest.is_none(),
-        };
+                let fits = match (self.lengths?.get(source)?.parse::<usize>(), rest) {
+                    (Ok(len), None) => items == len,
+                    (Ok(len), Some(_)) => items <= len,
+                    (Err(_), rest) => rest.is_none(),
+                };
 
-        fits.then(|| before.iter().chain(after))
+                fits.then(|| before.iter().chain(after).map(|pat| (pat, args[0].clone())).collect())
+            }
+            (PatKind::Tuple(pats), Ty::Tuple(types)) => {
+                let each = pats.iter().zip(&types).enumerate();
+                let parts: Vec<_> = each.map(|(i, (p, t))| self.parts_there(p, t, &format!("{source}.{i}"))).collect();
+
+                parts.iter().any(Option::is_some).then(|| {
+                    let whole = pats.iter().zip(types).map(|part| vec![part]);
+                    parts.into_iter().zip(whole).flat_map(|(known, whole)| known.unwrap_or(whole)).collect()
+                })
+            }
+            _ => None,
+        }
     }
 }
 

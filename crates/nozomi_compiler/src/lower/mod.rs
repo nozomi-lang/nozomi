@@ -232,8 +232,8 @@ struct Lowerer<'a> {
     warnings: Vec<CheckError>,
     /// The calls that a function returns the result of.
     last_steps: HashSet<Span>,
-    /// The value of the last `let [a, b] = …`, and how many items it should have.
-    taken_apart: Option<(Span, usize)>,
+    /// The value of the last `let [a, b] = …`, and the pattern.
+    taken_apart: Option<(Span, &'a ast::Pat)>,
     /// The function that is being made a value.
     value_of: Option<E<'a>>,
     cx: Ctx<'a>,

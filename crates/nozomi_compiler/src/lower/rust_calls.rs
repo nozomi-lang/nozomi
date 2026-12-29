@@ -76,6 +76,20 @@ fn learn_lengths(t: &RustTy, e: E, ret: &RustTy, types: &mut HashMap<String, Rus
         }
     }
 }
+/// `let [a, b] = …` says how many a `[T; N]` has, also in a tuple.
+fn learn_items(ret: &RustTy, pat: &ast::Pat, types: &mut HashMap<String, RustTy>) {
+    match (ret, &pat.kind) {
+        (RustTy::Array(_, len), PatKind::Slice { before, rest: None, .. })
+            if len.parse::<usize>().is_err() && !matches!(types.get(len), Some(RustTy::Number(_))) =>
+        {
+            types.insert(len.clone(), RustTy::Number(before.len().to_string()));
+        }
+        (RustTy::Tuple(ts), PatKind::Tuple(pats)) => {
+            ts.iter().zip(pats).for_each(|(t, pat)| learn_items(t, pat, types));
+        }
+        _ => {}
+    }
+}
 /// A part of a type that keeps it from having a Rust derive.
 fn first_without_twin(t: &RustTy, crates: &Crates) -> Option<RustTy> {
     let lacks = match t {
@@ -604,12 +618,8 @@ impl<'a> Lowerer<'a> {
         }
 
         // `let [a, b] = …` says how many a `[T; N]` has.
-        if let (RustTy::Array(_, len), Some((at, items))) = (&f.ret, &self.taken_apart) {
-            let is_open = len.parse::<usize>().is_err() && !matches!(types.get(len), Some(RustTy::Number(_)));
-
-            if is_open && at == span {
-                types.insert(len.clone(), RustTy::Number(items.to_string()));
-            }
+        if let Some((_, pat)) = self.taken_apart.as_ref().filter(|t| t.0 == *span) {
+            learn_items(&f.ret, pat, &mut types);
         }
 
         // `[a, b]` is an array for a trait that a `Vec` doesn't have, and an
@@ -707,10 +717,16 @@ impl<'a> Lowerer<'a> {
                 format!("the number `{n}` in a type of this Rust call isn't known"),
             );
             e.help = Some(match &ret {
-                RustTy::Array(_, len) if *len == n => "take the list apart here, as in `let [a, b] = …`".into(),
+                t if t.any(&|t| matches!(t, RustTy::Array(_, len) if *len == n)) => {
+                    "take the list apart here, as in `let [a, b] = …`".into()
+                }
                 _ => "write the type of an argument or the result, as in `let m: Matrix<f64, 3> = …`".into(),
             });
-            return unit(span);
+            // What takes a tuple apart needs one.
+            return match &ret {
+                RustTy::Tuple(_) => ex(Kind::Todo, self.taken(&ret, span), span),
+                _ => unit(span),
+            };
         }
 
         if let Some(t) = params.iter().find_map(|t| self.not_lent(t, &path)) {

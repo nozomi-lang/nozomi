@@ -1,4 +1,5 @@
-use Rust.shapes.grids.{Cuts, halves}
+use Rust.shapes.grids.{Cuts, ends, halves, words}
+use Rust.shapes.layers.Dot
 
 /// The pattern says how long the list of a Rust function is, or has to fit it.
 let main () =
@@ -14,3 +15,11 @@ let main () =
 
   let [Some start, Some stop] = cuts.ends else return
   print "#{start} #{stop}"
+
+  // It can be a part of a tuple, or a field.
+  let (word, [next, third]) = words "one two three four"
+  let ([low, high], is_long) = ends 7
+  let dot = Dot [4, 5, 6]
+  let [red, green, _] = dot.0
+  let [_, ..] = dot.0
+  print "#{word} #{next} #{third} #{low} #{high} #{is_long} #{red} #{green}"

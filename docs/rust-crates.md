@@ -335,6 +335,9 @@ let parts (area: Rect) =
   (top, rest)
 ```
 
+The array can also be a field, `let [r, g, b, _] = pixel.0` with `image`, or a part of a tuple,
+`let (_, [key, value]) = found.extract` with `regex`.
+
 ## Types That Borrow
 
 What a Rust type has in its brackets counts, with the `&`s in it. The

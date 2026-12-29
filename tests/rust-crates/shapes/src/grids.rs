@@ -180,3 +180,12 @@ impl Cuts {
 pub fn halves(n: u32) -> [u32; 2] {
     [n / 2, n - n / 2]
 }
+/// The first word, and as many of the next as the caller wants.
+pub fn words<const N: usize>(text: &str) -> (&str, [&str; N]) {
+    let mut words = text.split(' ');
+    let first = words.next().unwrap_or("");
+    (first, std::array::from_fn(|_| words.next().unwrap_or("")))
+}
+pub fn ends(n: u32) -> ([u32; 2], bool) {
+    ([0, n], n > 0)
+}

@@ -32,7 +32,7 @@ use crate::packages::{self, Packages};
 use crate::program::same_file;
 use crate::rust_crates::{
     is_number, written_type, Crates, CratesFor, Derives, Found, Implemented, Importer, Own, Package, Problem,
-    RustFamily, RustFn, RustModule, RustTrait, RustTy, EQ, INDEX, INDEX_MUT, NEG, NOT,
+    RustFamily, RustModule, RustTrait, RustTy, EQ, INDEX, INDEX_MUT, NEG, NOT,
 };
 use crate::steps::step;
 use nozomi_syntax::lexer::{lex, TokenKind};
@@ -585,11 +585,20 @@ fn link_once(
         args: f.args.iter().map(written_type).collect(),
         is: written_type(&f.is),
     };
-    let length = |(name, fns): (&String, &Vec<RustFn>)| match &fns.first()?.ret {
-        RustTy::Array(_, len) => Some((name.clone(), len.clone())),
-        _ => None,
-    };
-    let lengths = imported.crates.fns.iter().filter_map(length).collect();
+    let mut lengths = HashMap::new();
+
+    for (name, fns) in &imported.crates.fns {
+        if let Some(f) = fns.first() {
+            note_lengths(name.clone(), &f.ret, &mut lengths);
+        }
+    }
+
+    for (name, ty) in &imported.crates.types {
+        for (field, t) in &ty.fields {
+            note_lengths(format!("{name}.{field}"), t, &mut lengths);
+        }
+    }
+
     let families = &imported.crates.families;
     let mut families: HashMap<String, Vec<Family>> =
         families.iter().map(|(name, all)| (name.clone(), all.iter().map(written).collect())).collect();
@@ -649,6 +658,19 @@ fn sort_constants(items: &mut [Stmt]) {
         // Two that need each other are an error, which the checker finds.
         let next = left.iter().position(|(_, uses)| !uses.iter().any(is_left)).unwrap_or(0);
         items[place] = left.remove(next).0;
+    }
+}
+
+/// See `File::lengths`.
+fn note_lengths(name: String, t: &RustTy, lengths: &mut HashMap<String, String>) {
+    match t {
+        RustTy::Array(_, len) => {
+            lengths.insert(name, len.clone());
+        }
+        RustTy::Tuple(ts) => {
+            ts.iter().enumerate().for_each(|(i, t)| note_lengths(format!("{name}.{i}"), t, lengths));
+        }
+        _ => {}
     }
 }
 

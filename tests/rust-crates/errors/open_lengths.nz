@@ -1,0 +1,5 @@
+use Rust.shapes.grids.words
+
+let main () =
+  let (_, rest) = words "one two"
+  print "#{rest:?}"
