@@ -2753,7 +2753,7 @@ impl Linker {
                 let names: Vec<&str> = names.iter().map(|s| s.as_str()).collect();
 
                 match self.path(&names, span) {
-                    Some((Target::Item(full, _), used)) => {
+                    Some((Target::Item(full, Item::Struct | Item::Type), used)) => {
                         if let Some((names, mut meant)) = self.meaning(&full) {
                             if names.len() == args.len() {
                                 type_names::fill_in(&mut meant, &names, args);
@@ -2773,7 +2773,7 @@ impl Linker {
                         let name = self.modules[m].name.clone();
                         self.error("type-mismatch", span, format!("`{name}` is a module, not a type"), None);
                     }
-                    None => {}
+                    Some((Target::Item(_, Item::Value), _)) | None => {}
                 }
             }
             Type::Ref { inner, .. } | Type::Ptr { inner, .. } | Type::Slice(inner) | Type::Option(inner) => {
@@ -3317,5 +3317,16 @@ mod tests {
         }
 
         assert_eq!(sources.place(&(11..12)), "0.nz:3:1");
+    }
+
+    #[test]
+    fn a_function_named_like_a_builtin_type_does_not_shadow_the_type() {
+        let source = "\
+let u32 (x: i64) : i64 = x + 1
+let add (a: u32) (b: u32) : u32 = a + b
+let main () = print \"#{u32 5}-#{add 1u32 2u32}\"
+";
+        let (errors, _) = crate::build::check("main.nz", source).unwrap_or_else(|_| panic!("check failed"));
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
     }
 }
