@@ -460,7 +460,10 @@ impl Docs {
     /// something else.
     pub fn first_at(&self, path: &str) -> Option<Id> {
         let rank = |id: &&Id| match self.kind(**id) {
-            "macro" => 2,
+            // `std::str` is also a module, which has the names.
+            "primitive" => 3,
+            // A derive that comes from a crate of macros has no kind here.
+            "macro" | "proc_derive" | "" => 2,
             "module" => 1,
             _ => 0,
         };

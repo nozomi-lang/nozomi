@@ -1,0 +1,8 @@
+use Rust.std.str.{from_utf8, FromStr}
+use Rust.std.char.from_digit
+
+// `std::str` is a type and a module.
+
+let main () =
+  print "#{from_utf8 "tea".bytes:?}"
+  print "#{from_digit 7 10:?}"
