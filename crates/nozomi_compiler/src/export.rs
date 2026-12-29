@@ -4,7 +4,7 @@
 //! The files are the same each time for the same source, wherever it is, so
 //! they can be committed, and `--check` can compare them.
 
-use crate::ast::{Attribute, File, ImplDef, Span, Stmt, Type, ValParam};
+use crate::ast::{Attribute, File, ImplDef, Receiver, Span, Stmt, Type, ValParam};
 use crate::build::{checked_crate, translate_with, BuildError};
 use crate::check::{CheckError, Typed};
 use crate::core::{Program, Ty};
@@ -207,7 +207,7 @@ fn crate_name(out: &Path) -> Result<String, String> {
 
 // ------------------------------------------------------------- the interface
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 enum What {
     Type,
     /// `struct Counter`, without its fields.
@@ -216,6 +216,11 @@ enum What {
     Distinct,
     /// A constant is a function here, until the program says so.
     Part(ListedAs),
+    /// A method of a type: `impl Order { val total : &self -> u64 }`.
+    Method {
+        of: String,
+        receiver: Option<Receiver>,
+    },
 }
 
 /// The traits that Rust has too.
@@ -296,13 +301,41 @@ fn listed_items(file: &str, text: &str) -> Result<(Vec<String>, Vec<Item>), Buil
                 }
             }
             Stmt::Impl(i) => {
-                let methods = i.items.iter().find_map(|m| match m {
-                    Stmt::Val(v) if !v.in_package => Some((format!("{}.{}", crate::print::ty(&i.ty), v.name), &v.span)),
-                    _ => None,
-                });
+                let is_simple = matches!(&i.ty, Type::Path { args, .. } if args.is_empty());
+                let of = type_last_name(&i.ty).unwrap_or_default();
 
-                if let Some((name, span)) = methods {
-                    refuse(&name, span, "it is a method", no_methods);
+                for member in i.items {
+                    let Stmt::Val(v) = member else { continue };
+                    if v.in_package {
+                        continue;
+                    }
+                    if !is_simple || of.is_empty() {
+                        let shown = format!("{}.{}", crate::print::ty(&i.ty), v.name);
+                        refuse(&shown, &v.span, "its type is generic", one_type);
+                        continue;
+                    }
+                    if ["crate", "self", "super", "Self"].contains(&v.name.as_str()) {
+                        refuse(
+                            &format!("{of}.{}", v.name),
+                            &v.span,
+                            "Rust has another use for this name",
+                            "give it another one",
+                        );
+                        continue;
+                    }
+                    let offset = usize::from(v.receiver.is_some());
+                    let changing = self::changing(&v.params).into_iter().map(|idx| idx + offset).collect();
+                    let attributes = docs_above(text, v.span.start)
+                        .into_iter()
+                        .map(|line| (String::new(), line, v.span.clone()))
+                        .collect();
+                    items.push(Item {
+                        name: v.name,
+                        what: What::Method { of: of.clone(), receiver: v.receiver },
+                        span: v.span,
+                        attributes,
+                        changing,
+                    });
                 }
 
                 continue;
@@ -398,9 +431,34 @@ fn with_items(
 
     for item in items {
         let (name, span) = (item.name.clone(), there(&item.span));
-        let is_type = |i: &Item| !matches!(i.what, What::Part(_));
+        let is_type = |i: &Item| !matches!(i.what, What::Part(_) | What::Method { .. });
         let docs = || item.attributes.iter().map(|a| a.1.clone()).collect();
         let number = listed.parts.len();
+
+        if let What::Method { of, receiver } = &item.what {
+            let file = &listed.file;
+            if !items.iter().any(|i| i.name == *of && is_type(i)) {
+                let why = format!("`{file}` doesn't show the type `{of}`");
+                return Err(vec![refused(
+                    &format!("{of}.{name}"),
+                    &span,
+                    &why,
+                    &format!("write its fields in `{file}`"),
+                )]);
+            }
+            let full_of =
+                interface.types.keys().find(|full| short_name(full) == of).cloned().unwrap_or_else(|| of.clone());
+            exports.push(Export::Method {
+                of: full_of.clone(),
+                name: name.clone(),
+                receiver: *receiver,
+                docs: docs(),
+                number,
+            });
+            listed.changing.extend(item.changing.iter().map(|&i| (number, i)));
+            listed.parts.push((name, ListedAs::Method(full_of), span));
+            continue;
+        }
 
         if let What::Part(ListedAs::Fn) = item.what {
             let (part, export) = match is_const(&name) {
@@ -408,7 +466,7 @@ fn with_items(
                 false => (ListedAs::Fn, Export::Fn { name: name.clone(), docs: docs(), number }),
             };
             exports.push(export);
-            listed.changing.extend(item.changing.iter().map(|&i| (name.clone(), i)));
+            listed.changing.extend(item.changing.iter().map(|&i| (number, i)));
             listed.parts.push((name, part, span));
             continue;
         }
@@ -417,7 +475,7 @@ fn with_items(
 
         if let What::Part(ListedAs::Impl(tr)) = item.what {
             let (file, short) = (&listed.file, &item.name);
-            let of = items.iter().find(|i| i.name == item.name && is_type(i)).map(|i| i.what);
+            let of = items.iter().find(|i| i.name == item.name && is_type(i)).map(|i| &i.what);
 
             let (why, help) = match (of, tr) {
                 (None, _) => (format!("`{file}` doesn't show the type `{short}`"), "write its fields in"),

@@ -15,7 +15,7 @@ const TAKEN: [&str; 14] = [
 ];
 
 impl<'a> Lowerer<'a> {
-    pub(super) fn generic_function(&mut self, def: &'a FnDef, span: &Span, listed: &Listed) -> ListedFn {
+    pub(super) fn generic_function(&mut self, def: &'a FnDef, span: &Span, listed: &Listed, number: usize) -> ListedFn {
         let mut found = BTreeSet::new();
         params_in(&self.t.fns[&(def as *const _)], &mut found);
         let found: Vec<u32> = found.into_iter().collect();
@@ -39,7 +39,7 @@ impl<'a> Lowerer<'a> {
         let param = found[0];
         let (name, traits) = self.t.params[param as usize].clone();
         let (jobs, types) = (self.jobs.len(), self.types.len());
-        let mut f = self.instance_for(def, param, Ty::Param(name), span, listed);
+        let mut f = self.instance_for(def, param, Ty::Param(name), span, listed, number);
         // Only its types count: nothing calls it.
         self.jobs.truncate(jobs);
         self.types.drain(types..).for_each(|t| _ = self.known_types.remove(&t));
@@ -48,7 +48,7 @@ impl<'a> Lowerer<'a> {
 
         for ty in self.types_for_rust(listed) {
             if traits.iter().all(|tr| self.has_trait(&ty, tr)) {
-                let instance = self.instance_for(def, param, ty.clone(), span, listed);
+                let instance = self.instance_for(def, param, ty.clone(), span, listed, number);
                 self.take_from_rust(&instance);
                 f.instances.push((ty, instance));
             }
@@ -62,14 +62,22 @@ impl<'a> Lowerer<'a> {
 
         f
     }
-    fn instance_for(&mut self, def: &'a FnDef, param: u32, ty: Ty, span: &Span, listed: &Listed) -> ListedFn {
+    fn instance_for(
+        &mut self,
+        def: &'a FnDef,
+        param: u32,
+        ty: Ty,
+        span: &Span,
+        listed: &Listed,
+        number: usize,
+    ) -> ListedFn {
         let check::Ty::Fn(params, ret) = self.t.fns[&(def as *const _)].clone() else { unreachable!("a function") };
         let subst = Subst { params: [(param, ty)].into(), ..Subst::default() };
         self.cx = Ctx { scopes: vec![HashMap::new()], ..Ctx::default() };
         let types = params.iter().map(|p| self.ty_with(&p.ty, &subst)).collect();
         let ret = self.ty_with(&ret, &subst);
         let (core, types, ret) = self.instance(def, None, None, types, Some(&ret));
-        ListedFn::new(core, named(def, types, listed), ret, span)
+        ListedFn::new(core, named(def, types, listed, number), ret, span)
     }
 
     /// Those that Rust and Nozomi can each have a copy of.

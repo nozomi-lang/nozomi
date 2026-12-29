@@ -4,6 +4,7 @@
 //! each `total` of `lib.rs` that converts what goes in and what comes out.
 
 use super::*;
+use crate::ast::Receiver;
 use crate::rust_crates::Derives;
 
 /// What the `.nzi` lists, in its order. `docs` are whole lines: `/// Adds tax.`
@@ -17,6 +18,8 @@ pub enum Export {
     Const { name: String, docs: Vec<String>, number: usize },
     /// The same for the method of `impl Display for Item`.
     Impl { of: String, tr: &'static str, number: usize },
+    /// An inherent method or associated function on `of`.
+    Method { of: String, name: String, receiver: Option<Receiver>, docs: Vec<String>, number: usize },
 }
 
 /// Clippy and `rustfmt` are for people, and a warning here would help nobody. `cargo fmt`
@@ -141,6 +144,9 @@ pub fn print_crate<'a>(
                 f => w.shown_fn(&name.to_lowercase(), docs, f),
             },
             Export::Impl { of, tr, number } => w.shown_impl(of, tr, &p.listed[*number]),
+            Export::Method { of, name, receiver, docs, number } => {
+                w.shown_method(of, name, *receiver, docs, &p.listed[*number]);
+            }
         }
     }
 
@@ -173,6 +179,7 @@ pub fn print_crate<'a>(
             }
             Export::Const { .. } => {}
             Export::Impl { of, tr, number } => w.from_rust(&method_name(of, tr), &p.listed[*number]),
+            Export::Method { of, name, number, .. } => w.from_rust(&inherent_name(of, name), &p.listed[*number]),
         }
     }
 
@@ -301,7 +308,10 @@ impl Printer<'_> {
 
         exports.iter().any(|e| match e {
             Export::Type { name, .. } => fields(self.types[&Ty::Named(name.clone(), vec![])]).any(|f| has_one(&f.ty)),
-            Export::Fn { number, .. } | Export::Const { number, .. } | Export::Impl { number, .. } => {
+            Export::Fn { number, .. }
+            | Export::Const { number, .. }
+            | Export::Impl { number, .. }
+            | Export::Method { number, .. } => {
                 let f = &self.program.listed[*number];
                 has_one(&without_borrows(&f.ret)) || f.params.iter().any(|(_, t)| has_one(t))
             }
@@ -444,6 +454,37 @@ impl Printer<'_> {
         let (names, typed, ret) = self.rust_signature(f, |t| self.shown_ty(t));
         self.shown_head(&format!("pub fn {name}"), &typed, &ret);
         put!(self, "    nozomi::from_rust::{name}({})\n}}\n", names.join(", "));
+    }
+    fn shown_method(&mut self, of: &str, name: &str, receiver: Option<Receiver>, docs: &[String], f: &ListedFn) {
+        let ty = rust_word(crate::link::short_name(of));
+        let bridge = rust_word(&inherent_name(of, name));
+        let method = rust_word(name);
+        let (mut names, mut typed, ret) = self.rust_signature(f, |t| self.shown_ty(t));
+
+        if let Some(recv) = receiver {
+            let (self_param, self_arg) = match recv {
+                Receiver::Ref => {
+                    let is_small = f.params.first().is_some_and(|p| !matches!(p.1, Ty::Ref(_)));
+                    ("&self", if is_small { "*self" } else { "self" })
+                }
+                Receiver::RefMut => ("&mut self", "self"),
+                Receiver::Value => ("self", "self"),
+            };
+            typed[0] = self_param.into();
+            names[0] = self_arg.into();
+        }
+
+        put!(self, "impl {ty} {{\n");
+        docs.iter().for_each(|line| put!(self, "    {line}\n"));
+        let line = format!("    pub fn {method}({}){ret} {{", typed.join(", "));
+        if line.len() <= WIDTH {
+            put!(self, "{line}\n");
+        } else {
+            put!(self, "    pub fn {method}(\n");
+            typed.iter().for_each(|p| put!(self, "        {p},\n"));
+            put!(self, "    ){ret} {{\n");
+        }
+        put!(self, "        nozomi::from_rust::{bridge}({})\n    }}\n}}\n", names.join(", "));
     }
     /// The names of the parameters, those with their types, and `-> u32`.
     fn rust_signature(&self, f: &ListedFn, ty: impl Fn(&RustTy) -> String) -> (Vec<String>, Vec<String>, String) {
@@ -764,6 +805,11 @@ fn given_to(name: &str, any: &Ty, own: &Ty) -> String {
 /// What `from_rust` calls the method of a trait: `Item_Display`.
 fn method_name(of: &str, tr: &str) -> String {
     format!("{}_{tr}", crate::link::short_name(of))
+}
+
+/// What `from_rust` calls an inherent method: `Item__method_total`.
+fn inherent_name(of: &str, name: &str) -> String {
+    format!("{}__method_{name}", crate::link::short_name(of))
 }
 
 fn fields(t: &TypeDef) -> impl Iterator<Item = &Field> {

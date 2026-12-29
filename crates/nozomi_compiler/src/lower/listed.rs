@@ -11,24 +11,26 @@ pub struct Listed {
     pub file: String,
     pub types: Vec<(String, Span)>,
     pub parts: Vec<(String, ListedAs, Span)>,
-    /// The parameters that are a `&mut (u32 -> ())`: a function, and their number.
-    pub changing: Vec<(String, usize)>,
+    /// The parameters that are a `&mut (u32 -> ())`: the part number, and the parameter index.
+    pub changing: Vec<(usize, usize)>,
 }
 
 /// What a name in the interface is, other than a type.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum ListedAs {
     Fn,
     Const,
     /// `impl Display for Item`, which has the name of the type.
     Impl(&'static str),
+    /// `impl Item { val total : &self -> u64 }`, with the full name of the type.
+    Method(String),
 }
 
 /// Help for a value that Rust gets a copy of, or that is borrowed.
 const OWNED: &str = "give Rust the value itself";
 
 /// The parameters with their names, or an empty one for a pattern.
-pub(super) fn named(def: &FnDef, types: Vec<Ty>, listed: &Listed) -> Vec<(String, Ty)> {
+pub(super) fn named(def: &FnDef, types: Vec<Ty>, listed: &Listed, number: usize) -> Vec<(String, Ty)> {
     let own = def.receiver.map(|_| "self".to_string());
     let names = def.params.iter().map(|p| match (&p.pat.kind, &p.label) {
         (_, Some(label)) => label.clone(),
@@ -37,7 +39,7 @@ pub(super) fn named(def: &FnDef, types: Vec<Ty>, listed: &Listed) -> Vec<(String
     });
     let mut params: Vec<(String, Ty)> = own.into_iter().chain(names).zip(types).collect();
 
-    for (_, i) in listed.changing.iter().filter(|(name, _)| *name == def.name) {
+    for (_, i) in listed.changing.iter().filter(|(n, _)| *n == number) {
         if let Some((_, t)) = params.get_mut(*i).filter(|p| matches!(p.1.strip(), Ty::Fn(..))) {
             *t = Ty::RefMut(bx(t.strip().clone()));
         }
@@ -76,9 +78,9 @@ impl<'a> Lowerer<'a> {
             return (out, made);
         }
 
-        for (name, part, span) in &listed.parts {
+        for (number, (name, part, span)) in listed.parts.iter().enumerate() {
             let part = match part {
-                ListedAs::Fn => self.free_function(self.t.free_fns[name], span, listed),
+                ListedAs::Fn => self.free_function(self.t.free_fns[name], span, listed, number),
                 ListedAs::Const => {
                     let (constant, f) = self.constant(name, span);
                     let function = name.to_lowercase();
@@ -96,7 +98,14 @@ impl<'a> Lowerer<'a> {
                     let methods = self.t.methods.get(name).into_iter().flatten();
                     let def = methods.filter(|m| m.1.as_deref() == Some(tr)).map(|m| m.0).next();
                     let (def, shown) = (def.expect("the linker found it"), format!("impl {tr} for {name}"));
-                    self.listed_function(def, Some(name), &shown, span, listed)
+                    self.listed_function(def, Some(name), &shown, span, listed, number)
+                }
+                ListedAs::Method(of) => {
+                    let methods = self.t.methods.get(of).into_iter().flatten();
+                    let def = methods.filter(|m| m.1.is_none() && m.0.name == *name).map(|m| m.0).next();
+                    let def = def.expect("the linker found it");
+                    let shown = format!("{}.{name}", crate::link::short_name(of));
+                    self.method_function(def, of, &shown, span, listed, number)
                 }
             };
             out.push(part);
@@ -105,17 +114,39 @@ impl<'a> Lowerer<'a> {
         (out, made)
     }
 
-    fn free_function(&mut self, def: &'a FnDef, span: &Span, listed: &Listed) -> ListedFn {
+    fn free_function(&mut self, def: &'a FnDef, span: &Span, listed: &Listed, number: usize) -> ListedFn {
         let (why, help) = match () {
             _ if def.is_async => ("it is `async`", "list a function that waits for it"),
             _ if def.is_unsafe => ("it is `unsafe`", "list a safe function that calls it"),
             _ if functions::is_concrete(&self.t.fns[&(def as *const _)]) => {
-                return self.listed_function(def, None, &def.name, span, listed);
+                return self.listed_function(def, None, &def.name, span, listed, number);
             }
-            _ => return self.generic_function(def, span, listed),
+            _ => return self.generic_function(def, span, listed, number),
         };
 
         self.refuse(&def.name, span, why, help);
+        ListedFn::new(String::new(), vec![], Ty::Unit, span)
+    }
+
+    fn method_function(
+        &mut self,
+        def: &'a FnDef,
+        of: &String,
+        shown: &str,
+        span: &Span,
+        listed: &Listed,
+        number: usize,
+    ) -> ListedFn {
+        let (why, help) = match () {
+            _ if def.is_async => ("it is `async`", "list a function that waits for it"),
+            _ if def.is_unsafe => ("it is `unsafe`", "list a safe function that calls it"),
+            _ if functions::is_concrete(&self.t.fns[&(def as *const _)]) => {
+                return self.listed_function(def, Some(of), shown, span, listed, number);
+            }
+            _ => ("it is generic", "list a function outside the `impl`, or one without type parameters"),
+        };
+
+        self.refuse(shown, span, why, help);
         ListedFn::new(String::new(), vec![], Ty::Unit, span)
     }
 
@@ -127,9 +158,10 @@ impl<'a> Lowerer<'a> {
         shown: &str,
         span: &Span,
         listed: &Listed,
+        number: usize,
     ) -> ListedFn {
         let (core, types, ret) = self.root(of.cloned(), def);
-        let f = ListedFn::new(core, named(def, types, listed), ret, span);
+        let f = ListedFn::new(core, named(def, types, listed, number), ret, span);
         self.check_listed(&f, shown, listed);
         self.take_from_rust(&f);
         f

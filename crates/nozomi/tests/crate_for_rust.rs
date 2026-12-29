@@ -299,10 +299,10 @@ const REFUSED: &[(&str, &str, &str, &str)] = &[
     ("struct Pair<T>\n  a: T", "", "a.nzi:1:1", "`Pair` can't be in a crate for Rust: it is generic"),
     ("trait Shape\n  val area : &self -> f64", "", "a.nzi:1:1", "`Shape` can't be in a crate for Rust: it is a trait"),
     (
-        "struct P\n  x: u32\n\nimpl P\n  val twice : &self -> u32",
-        "impl P\n  let twice &self = self.x * 2",
-        "a.nzi:5:3",
-        "`P.twice` can't be in a crate for Rust: it is a method",
+        "impl P\n  val twice : &self -> u32",
+        "struct P\n  x: u32\n\nimpl P\n  let twice &self = self.x * 2",
+        "a.nzi:2:3",
+        "`P.twice` can't be in a crate for Rust: `a.nzi` doesn't show the type `P`",
     ),
     (
         "struct P\n  x: u32\n\nimpl Shape for P",
@@ -718,4 +718,134 @@ fn mistakes_in_what_it_leaves_out_are_errors() {
     );
     let (ok, said) = check(&folder, "a");
     assert!(!ok && said.starts_with("error[use-after-move]: `a` was moved"), "{said}");
+}
+
+#[test]
+fn methods_work_and_misuse_fails_to_compile() {
+    let folder = for_test("crate-methods");
+    write(
+        &folder,
+        "shop.nzi",
+        "\
+enum Problem deriving Eq
+  | TooHigh
+
+impl Display for Problem
+
+struct Order
+  name: String
+  cents: u64
+
+impl Order
+  /// Creates an order.
+  val new : &String -> u64 -> Order
+  val total : &self -> u64
+  val discount : &mut self -> u64 -> ()
+  val add_fees : &mut self -> &Vector<u64> -> ()
+  val charge : &self -> u64 -> Result<u64, Problem>
+  val into_name : self -> String
+
+struct Point deriving Copy
+  x: u32
+  y: u32
+
+impl Point
+  val sum : &self -> u32
+
+struct Counter
+
+impl Counter
+  val new : () -> Counter
+  val add : &mut self -> u64 -> ()
+  val value : &self -> u64
+",
+    );
+    write(
+        &folder,
+        "shop.nz",
+        "\
+impl Display for Problem
+  let fmt &self =
+    match self with
+      | .TooHigh -> \"too high\"
+
+impl Order
+  let new (name: &String) (cents: u64) = Order { name: name.clone, cents }
+  let total &self = self.cents
+  let discount &mut self (amount: u64) =
+    self.cents = if amount >= self.cents then 0 else self.cents - amount
+  let add_fees &mut self (fees: &Vector<u64>) =
+    for fee in fees
+      self.cents += fee
+  let charge &self (limit: u64) : Result<u64, Problem> =
+    fail .TooHigh if self.cents > limit
+    Ok self.cents
+  let into_name self = self.name
+
+impl Point
+  let sum &self = self.x + self.y
+
+struct Counter
+  n: u64
+
+impl Counter
+  let new () = Counter { n: 0 }
+  let add &mut self (by: u64) =
+    self.n += by
+  let value &self = self.n
+",
+    );
+    make(&folder, "shop");
+
+    write(
+        &folder,
+        "app/Cargo.toml",
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nshop = { path = \"../shop\" }\n",
+    );
+    write(
+        &folder,
+        "app/src/lib.rs",
+        r#"#[test]
+fn calls_all_method_kinds() {
+    let mut order = shop::Order::new("tea", 250);
+    assert_eq!(order.total(), 250);
+    order.discount(50);
+    order.add_fees(&[10, 20]);
+    assert_eq!(order.total(), 230);
+    assert_eq!(order.charge(300), Ok(230));
+    let err: Box<dyn std::error::Error> = Box::new(order.charge(100).unwrap_err());
+    assert_eq!(err.to_string(), "too high");
+    assert_eq!(order.into_name(), "tea");
+
+    let p = shop::Point { x: 3, y: 4 };
+    assert_eq!(p.sum(), 7);
+
+    let mut c = shop::Counter::new();
+    c.add(5);
+    c.add(7);
+    assert_eq!(c.value(), 12);
+}
+"#,
+    );
+
+    let (ok, said) = run("cargo", &folder.join("app"), &["test", "--offline", "--quiet"]);
+    assert!(ok, "{said}");
+
+    // Misuse from Rust must fail to compile.
+    for (name, bad) in [
+        (
+            "use_after_move",
+            "fn f() { let o = shop::Order::new(\"tea\", 10); let _ = o.into_name(); let _ = o.total(); }",
+        ),
+        ("mut_on_immut", "fn f() { let o = shop::Order::new(\"tea\", 10); o.discount(1); }"),
+        (
+            "overlap_borrow",
+            "fn f() { let mut o = shop::Order::new(\"tea\", 10); let r = &o; o.discount(1); let _ = r.total(); }",
+        ),
+    ] {
+        write(&folder, "app/src/bad.rs", bad);
+        write(&folder, "app/src/lib.rs", "mod bad;\n");
+        let (ok, said) = run("cargo", &folder.join("app"), &["check", "--offline"]);
+        assert!(!ok, "{name} unexpectedly compiled:\n{said}");
+    }
 }
