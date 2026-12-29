@@ -1,5 +1,5 @@
 class Nozomi < Formula
-  desc "Fast, memory-safe systems language with clean syntax and no garbage collector"
+  desc "Companion language to Rust, as Kotlin is to Java"
   homepage "https://github.com/nozomi-lang/nozomi"
   version "0.1.0"
   license "Apache-2.0 WITH LLVM-exception"

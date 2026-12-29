@@ -151,9 +151,9 @@ crate `hashbrown`, Rust is about level: 110 ms, next to 118 ms for Nozomi. Count
 every core, Nozomi is the slowest of three: 307 ms, next to 292 ms for Rust and 259 ms for Go.
 [Here are the programs and the numbers](comparisons#time-and-memory).
 
-`nozomi bench` races 61 programs against plain Rust, C++, Go and Python, each with only what
-it comes with. Nozomi is more than 5% faster than the best rival in 42 of them, and more than
-10% slower in 3. Its overflow checks stay on. [All results](benches/RESULTS.md) and
+`nozomi bench` races 75 programs against plain Rust, C++, Go and Python, each with only what
+it comes with. Nozomi wins 51 of the races and loses 11, with no clear difference in 13. Its
+overflow checks stay on. [All results](benches/RESULTS.md) and
 [how we measure](benches/METHOD.md) are in the repository.
 
 ## Errors that show the way out
@@ -283,8 +283,7 @@ Any other editor that can start a language server needs three things: the comman
 Nozomi is young. You can write real programs in it today, and you should expect the
 language to change under them. There are no releases yet, so you build it from source.
 
-Still missing: calling Nozomi from a Rust project
-([#161](https://github.com/nozomi-lang/nozomi/issues/161)), Windows, a package registry
+Still missing: Windows, a package registry
 ([packages](docs/packages.md) come from folders and Git), macros and async crates from Rust,
 TLS and HTTP in the library, and C interop. The borrow checker still refuses
 [some programs that are correct](docs/ownership.md#what-it-costs). The
@@ -313,15 +312,15 @@ Shinkansen between Tokyo and Osaka.
 Most of the code was written by AI models, so a lot goes into checking it. The same
 programs run in the interpreter and as built programs, and must print the same. `rustc`
 checks the borrows of every program that is built. Random and broken programs are fed to the
-compiler, and every change has to pass more than 400 tests. That finds many mistakes, but not
+compiler, and every change has to pass more than 700 tests. That finds many mistakes, but not
 all: please [report](https://github.com/nozomi-lang/nozomi/issues/new/choose) those you meet.
 
 ## Taking Part
 
 There is plenty to do, and small changes count. [CONTRIBUTING.md](CONTRIBUTING.md) takes you
-to a first pull request. The compiler, the formatter and the language server are about 76,000
+to a first pull request. The compiler, the formatter and the language server are about 118,000
 lines of Rust, with their unit tests and the runtime, and use no crates at all. The library in
-[`std`](std) is about 2,600 lines of Nozomi, and the best place to learn the language.
+[`std`](std) is about 5,200 lines of Nozomi, and the best place to learn the language.
 
 | Folder | What it holds |
 | --- | --- |
