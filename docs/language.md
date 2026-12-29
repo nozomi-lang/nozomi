@@ -1108,7 +1108,7 @@ let main () = print (length (Vector.from b"nozomi\0"))
 
 The types are numbers, `bool`, pointers, and structs that only C looks into: `struct sqlite3` is a
 line of the block, and `*mut sqlite3` its type. `ignorable val` is for a result that a call may
-leave unused. Any library but `c` needs a line under `[c]` in `package.toml`: `sqlite3 = "3.40"` if
+leave unused. Any library but `c` and `m` needs a line under `[c]` in `package.toml`: `sqlite3 = "3.40"` if
 `pkg-config` knows it, or `mine = { lib = "mine", path = "lib" }`.
 
 A Rust derive is written by its path, with no `use`:

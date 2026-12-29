@@ -31,6 +31,10 @@ pub fn place_for(rust: &str, options: &Options, rustc_version: &str, libraries: 
         (name, file, written, len).hash(&mut hasher);
     }
 
+    for library in &libraries.c {
+        library.version.hash(&mut hasher);
+    }
+
     for file in libraries.c.iter().flat_map(|c| c.files()) {
         let meta = file.metadata().ok();
         (&file, meta.as_ref().map(|m| m.len()), meta.and_then(|m| m.modified().ok())).hash(&mut hasher);

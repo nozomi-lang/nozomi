@@ -21,5 +21,5 @@ let main () =
   print (unsafe LibC.strlen (Ptr.from_ref &tea[0]))
 ```
 
-Any library but `c` needs a line under `[c]` in `package.toml`: `z = { lib = "z" }`, or
+Any library but `c` and `m` needs a line under `[c]` in `package.toml`: `z = { lib = "z" }`, or
 `sqlite3 = "3.40"` if `pkg-config` knows it.

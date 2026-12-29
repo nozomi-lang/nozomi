@@ -982,7 +982,7 @@ impl Linker {
         }
 
         let package = module.package;
-        let packages = if library == "c" { None } else { Some(self.packages(&span)) };
+        let packages = if CLibrary::is_always(&library) { None } else { Some(self.packages(&span)) };
         let package_of = packages.zip(package).and_then(|(all, p)| all.all.get(p));
         let from = package_of.map(|p| (p.folder.as_path(), p.manifest.as_str()));
 

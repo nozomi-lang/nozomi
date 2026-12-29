@@ -174,6 +174,9 @@ fn pkg_config_finds_a_library() {
         String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr)
     };
     assert_eq!(known("1.3"), PRINTED);
+    // Another version is linked, although the program is the same.
+    static_library(&folder, &C.replace("return 1;", "return 25;"));
+    assert_eq!(known("1.4"), PRINTED.replace("1 42", "25 42"));
     let old = known("1.1");
     assert!(old.contains("the C library `mine` is 1.1 here, and `package.toml` asks for 1.2 or newer"), "{old}");
     // Without the file, it isn't installed.

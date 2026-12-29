@@ -32,8 +32,8 @@ call costs the same as in C.
 
 ## Where a Library Is
 
-`c` is the library that every program has. Any other needs a line under `[c]` in `package.toml`,
-with the name that stands after `extern`:
+Every program has `c`, and `m` with the mathematics of C. Any other library needs a line under
+`[c]` in `package.toml`, with the name that stands after `extern`:
 
 ```toml
 [c]
@@ -51,6 +51,9 @@ mine = { lib = "mine", path = "lib" }
   library there again when it starts, so that one has to stay.
 
 Only a build needs the library. `nozomi check` works on a computer without it.
+
+A program is linked again when its library changes. Only a static one (`libz.a`) that has a `lib`
+and no `path` can change unseen: write the `path` too.
 
 ## Types
 

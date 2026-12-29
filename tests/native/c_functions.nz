@@ -13,6 +13,9 @@ extern "c" as LibC
   val getpid : () -> i32
   val toupper : i32 -> i32
 
+extern "m" as LibM
+  val fma : f64 -> f64 -> f64 -> f64
+
 /// The address of the first byte of a text that ends in 0.
 let start (bytes: &Vector<u8>) = Ptr.from_ref &bytes[0]
 
@@ -54,3 +57,5 @@ let main () =
     print (LibC.memcmp (start word) (start number) 2 == 0)
 
   print (filled 100 7)
+  // SAFETY: it looks at nothing but its numbers.
+  print (unsafe LibM.fma 2.0 3.0 0.5)

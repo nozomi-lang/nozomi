@@ -6,8 +6,8 @@ use crate::packages::{shown, table, Given, Problem};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// The library that every program has already, so it needs no line.
-const ALWAYS: &str = "c";
+/// The two that C itself comes with, so they need no line.
+const ALWAYS: [&str; 2] = ["c", "m"];
 const LINES: &str = "`sqlite3 = \"3.40\"` or `mine = { lib = \"mine\", path = \"lib\" }`";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -17,6 +17,8 @@ pub struct CLibrary {
     /// The first line of its block.
     pub span: Span,
     place: Place,
+    /// The version here, once `pkg-config` said it.
+    pub version: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -32,12 +34,17 @@ enum Place {
 }
 
 impl CLibrary {
+    /// Does every program have it?
+    pub fn is_always(name: &str) -> bool {
+        ALWAYS.contains(&name)
+    }
+
     /// The library with this name. `package` is the folder and the text of the `package.toml`
     /// that lists it.
     pub fn find(name: &str, span: &Span, package: Option<(&Path, &str)>) -> Result<CLibrary, Problem> {
-        let library = |place| CLibrary { name: name.into(), span: span.clone(), place };
+        let library = |place| CLibrary { name: name.into(), span: span.clone(), place, version: None };
 
-        if name == ALWAYS {
+        if CLibrary::is_always(name) {
             return Ok(library(Place::Always));
         }
 
@@ -69,10 +76,15 @@ impl CLibrary {
     }
 
     /// What `rustc` needs to link it.
-    pub fn flags(&self) -> Result<Vec<String>, Problem> {
+    pub fn flags(&mut self) -> Result<Vec<String>, Problem> {
         match &self.place {
-            Place::Always => Ok(Vec::new()),
-            Place::PkgConfig(version) => pkg_config(&self.name, version),
+            Place::Always if self.name == "c" => Ok(Vec::new()),
+            Place::Always => Ok(vec![format!("-l{}", self.name)]),
+            Place::PkgConfig(version) => {
+                let (here, flags) = pkg_config(&self.name, version)?;
+                self.version = Some(here);
+                Ok(flags)
+            }
             Place::File { lib, folder: None } => Ok(vec![format!("-l{lib}")]),
             Place::File { lib, folder: Some(folder) } => {
                 if self.files().is_empty() {
@@ -118,8 +130,9 @@ fn place(name: &str, given: &Given, folder: &Path) -> Result<Place, String> {
     Ok(Place::File { lib: lib.clone(), folder: get("path").map(|path| folder.join(path)) })
 }
 
-/// Asks `pkg-config`, which knows where the C libraries of a system are.
-fn pkg_config(name: &str, version: &str) -> Result<Vec<String>, Problem> {
+/// Asks `pkg-config`, which knows where the C libraries of a system are, for the version of this
+/// one and what `rustc` needs.
+fn pkg_config(name: &str, version: &str) -> Result<(String, Vec<String>), Problem> {
     let ask = |args: &[&str]| -> Result<Option<String>, Problem> {
         let out = Command::new("pkg-config").args(args).arg("--").arg(name).output().map_err(|_| {
             let message = format!("`pkg-config` isn't installed, which finds the C library `{name}`");
@@ -140,7 +153,8 @@ fn pkg_config(name: &str, version: &str) -> Result<Vec<String>, Problem> {
         return Err((message, Some("install a newer one".into())));
     }
 
-    Ok(ask(&["--libs"])?.map(|flags| for_rustc(&flags)).unwrap_or_default())
+    let flags = ask(&["--libs"])?.map(|flags| for_rustc(&flags)).unwrap_or_default();
+    Ok((here, flags))
 }
 
 /// `-L/opt/lib -lsqlite3 -framework Security`, as `rustc` takes them.
@@ -213,6 +227,7 @@ lib = \"png16\"
         assert_eq!(find("png").unwrap().place, file("png16", None));
         assert_eq!(find("c").unwrap().place, Place::Always);
         assert_eq!(find("z").unwrap().flags().unwrap(), ["-lz"]);
+        assert_eq!(find("m").unwrap().flags().unwrap(), ["-lm"]);
     }
 
     #[test]

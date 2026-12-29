@@ -250,7 +250,7 @@ fn translate_tests(path: &str, source: &str) -> Result<Translated, BuildError> {
 fn with_c_libraries(mut t: Translated) -> Result<Translated, BuildError> {
     let mut errors = Vec::new();
 
-    for library in &t.crates.c {
+    for library in &mut t.crates.c {
         match library.flags() {
             Ok(flags) => t.crates.native.extend(flags),
             Err((message, help)) => {
