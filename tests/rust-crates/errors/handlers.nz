@@ -88,3 +88,10 @@ let async beside () : String =
 
 let async even_later () =
   _ = Desk.new |> .on "/beside" beside |> .with_state ()
+
+let async in_a_scope () : String =
+  await Task.scope fun tasks -> tasks.spawn (pause 1)
+  "done"
+
+let async at_last () =
+  _ = Desk.new |> .on "/in_a_scope" in_a_scope |> .with_state ()

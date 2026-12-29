@@ -527,7 +527,8 @@ Tokio runs these functions, as in a program in Rust. That is not how your other 
   `await`, or a transaction.
 - They can await functions of crates, `join`, `try_join`, `race`, `within`, `Time.sleep`, and your
   own functions that wait for these. `join_all`, `Task.scope`, `Net`, `Http` and `Channel` need
-  Nozomi's own tasks, so `nozomi check` refuses them there. Use what a crate has for it.
+  Nozomi's own tasks, so `nozomi check` refuses them there. Wait for a few things at once with
+  `join` or `try_join`, for many in a loop, and use what a crate has for the network.
 - `within` and `Time.sleep` use the clock of Tokio there. If none of your crates is built on it, add
   `tokio = "1"` to `[rust]`.
 - What has to stay on its thread, such as an `Rc`, can't be held during an `await`.

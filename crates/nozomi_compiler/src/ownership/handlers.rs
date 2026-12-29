@@ -191,6 +191,9 @@ fn help(what: &str, has_tokio: bool) -> String {
                 .into()
         }
         A_VALUE => "write `await` right before the call that makes it".into(),
+        "`join_all`" | "`Task.scope`" => {
+            "wait for a few at once with `join` or `try_join`, or for one after the other in a loop".into()
+        }
         _ if what.ends_with(',') => "write it with a loop".into(),
         _ => "use a function of a Rust crate for it, such as one of `tokio`".into(),
     }

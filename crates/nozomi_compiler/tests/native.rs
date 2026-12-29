@@ -1018,6 +1018,19 @@ fn an_error_of_rust_says_how_it_becomes_an_error() {
     assert_eq!(help, [&format!("{try_it}: `Ok (try …)`"), &of_a_value, &of_a_value]);
 }
 
+#[test]
+fn a_handler_that_waits_for_many_says_what_to_use() {
+    let path = root().join("tests/rust-crates/errors/handlers.nz");
+    let source = std::fs::read_to_string(&path).unwrap();
+    let Err(BuildError::Program(errors, _)) = check(&path.to_string_lossy(), &source) else { panic!("it is wrong") };
+
+    for what in ["`join_all`", "`Task.scope`"] {
+        let help = errors.iter().find(|e| e.message.starts_with(what)).and_then(|e| e.help.as_deref());
+        let instead = "wait for a few at once with `join` or `try_join`, or for one after the other in a loop";
+        assert_eq!(help, Some(instead), "{what}");
+    }
+}
+
 /// Text that Rust lends is copied, so keeping a borrow of it in a list needs a `String`.
 #[test]
 fn text_from_rust_says_to_keep_a_string() {
