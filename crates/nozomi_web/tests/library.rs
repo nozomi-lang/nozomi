@@ -54,8 +54,8 @@ fn built_in_types() -> BTreeSet<&'static str> {
     let source = include_str!("../../nozomi_compiler/src/check/members.rs");
     let arms = source.split_once("fn builtin_method(").unwrap().1.lines();
     let names = arms.filter_map(|line| Some(line.trim().strip_prefix("(\"")?.split_once("\", \"")?.0));
-    let types = names.flat_map(|types| types.split('"').step_by(2)).chain(["i32", "f64"]);
-    types.filter(|t| !["int", "float", "Intrinsics"].contains(t)).collect()
+    let types = names.flat_map(|types| types.split('"').step_by(2)).chain(["u32", "f64"]);
+    types.filter(|t| !["int", "uint", "float", "Intrinsics"].contains(t)).collect()
 }
 
 /// Fails when a method that the checker knows isn't in `std/types`.
@@ -67,7 +67,7 @@ fn every_built_in_method_is_there() {
 
     for of in types {
         let (place, written) = match of {
-            "i32" => (type_(&data, "Integer"), "N"),
+            "u32" => (type_(&data, "Integer"), "N"),
             "f64" => (type_(&data, "Float"), "N"),
             "Vector" => (type_(&data, of), "Vector<T>"),
             "Map" => (type_(&data, of), "Map<K, V>"),
