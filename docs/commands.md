@@ -222,6 +222,10 @@ two seconds more. `strip` removes the names of the functions. A crash still says
 wrong and where, but no longer which calls led there. Together they make a program about a
 third smaller.
 
+A function that takes another function is in the program once for each one that it's given, as
+with `impl Fn` in Rust: that's fast, but a very long one that's given a hundred different
+functions makes the program larger and its build slower.
+
 ## What Nozomi Keeps
 
 To be faster the next time, Nozomi keeps some files outside your projects, in the cache of
