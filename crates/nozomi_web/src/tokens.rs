@@ -47,6 +47,16 @@ pub fn tokens(source: &str) -> String {
     object([("kinds", Json::Array(kinds)), ("tokens", Json::Array(found.into_iter().map(token).collect()))])
 }
 
+/// Reading what a crate has needs `cargo`, so this only looks for `Rust.`.
+pub fn uses_crates(source: &str) -> bool {
+    let mut found = Vec::new();
+    code(source, 0..source.len(), 0, &mut found);
+    found.windows(2).any(|next| {
+        let [(name, kind), (dot, _)] = next else { return false };
+        *kind != Kind::String && &source[name.clone()] == "Rust" && &source[dot.clone()] == "."
+    })
+}
+
 type Found = Vec<(Range<usize>, Kind)>;
 
 /// Adds the tokens of `source[part]`, in order.

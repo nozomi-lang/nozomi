@@ -47,7 +47,7 @@ const MAIN: &str = "main.nz";
 
 /// What `nozomi check` says.
 pub fn check(source: &str) -> String {
-    if program::uses_crates(source) {
+    if tokens::uses_crates(source) {
         let errors = diagnostics(&Sources::of(MAIN, source), &syntax_errors(source), "error");
         return object([("diagnostics", errors), ("needs_build", text("crates"))]);
     }

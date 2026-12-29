@@ -1,7 +1,7 @@
 //! Running a program and its tests in the interpreter.
 
 use crate::diagnostics::Places;
-use crate::{diagnostics, errors_of, fields, object, text, MAIN};
+use crate::{diagnostics, errors_of, fields, object, text, tokens, MAIN};
 use nozomi_compiler::ast::File;
 use nozomi_compiler::build::{check_to_run, ToRun};
 use nozomi_compiler::check::Facts;
@@ -115,7 +115,7 @@ fn refused(not: Not) -> String {
 
 /// Checks a program as `nozomi run` does.
 fn ready(source: &str, with_examples: bool) -> Result<Ready, Not> {
-    if uses_crates(source) {
+    if tokens::uses_crates(source) {
         return Err(Not::Interpreted("crates"));
     }
 
@@ -133,11 +133,6 @@ fn ready(source: &str, with_examples: bool) -> Result<Ready, Not> {
 /// Without an answer for a program that has errors.
 pub fn needs_build(source: &str, changes_copy: bool) -> Option<&'static str> {
     only_built(&link(MAIN, source).file, changes_copy)
-}
-
-/// Reading what a crate has needs `cargo`, so this only looks at the text.
-pub fn uses_crates(source: &str) -> bool {
-    source.lines().any(|line| line.starts_with("use Rust."))
 }
 
 /// A `par for` runs one item after another, so it needs no build.

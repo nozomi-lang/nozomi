@@ -112,6 +112,9 @@ fn check_says_what_only_a_build_can_run() {
     let word = |word: &str| Json::Str(word.to_string());
     assert_eq!(needs("let main () = print \"1\""), Json::Null);
     assert_eq!(needs("use Rust.rand\n\nlet main () = print \"1\"\n"), word("crates"));
+    assert_eq!(needs("let main () = print (Rust.regex.escape \"a.b\")"), word("crates"));
+    assert_eq!(needs("let main () = print \"#{Rust.std.cmp.max 1 2}\""), word("crates"));
+    assert_eq!(needs("// Rust.regex\nlet main () = print \"Rust.regex\""), Json::Null);
     let sleeps = "let async main () =\n  let done = await Time.sleep (millis 1)\n  print \"#{done:?}\"\n";
     assert_eq!(needs(sleeps), word("async"));
     assert_eq!(needs("let main () =\n  let c: Channel<u32> = Channel.new 3\n  print \"#{c.len}\""), word("async"));
