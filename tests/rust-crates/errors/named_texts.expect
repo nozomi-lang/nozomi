@@ -1,0 +1,5 @@
+6: error[rust-crate]: `Rust.std.path.PathBuf` is `String` in Nozomi
+8: error[rust-crate]: `Rust.std.path.PathBuf` is `String` in Nozomi
+10: error[rust-crate]: `Rust.std.borrow.Cow<str>` is `String` in Nozomi
+12: error[rust-crate]: `Rust.std.string.String` is `String` in Nozomi
+14: error[rust-crate]: `Rust.std.path.PathBuf` is `String` in Nozomi

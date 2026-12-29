@@ -1,0 +1,2 @@
+6: error[type-mismatch]: expected `Rust.shapes.lent.Found<String>`, found `Rust.shapes.lent.Found<Rust.std.path.PathBuf>`
+8: error[type-mismatch]: expected `Rust.shapes.lent.Found<Rust.std.path.PathBuf>`, found `Rust.shapes.lent.Found<Rust.std.borrow.Cow<str>>`

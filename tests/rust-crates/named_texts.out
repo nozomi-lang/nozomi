@@ -1,0 +1,10 @@
+One("some rule") One("c.txt") One([("a", 1), ("a/b", 2)])
+true Some "some rule"
+One("some_rule") One("some rule")
+One("a/b") One("c.txt")
+3
+some rule/more
+nothing
+true One("some rule") Some One("some rule") One("some rule")
+Some "a/b" 1
+2

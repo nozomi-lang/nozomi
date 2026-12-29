@@ -14,7 +14,7 @@ mod import;
 pub use cargo::{
     cache, dependencies, find_manifest, line_for, name_in, new_lock, version_in, CratesFor, Newer, Package,
 };
-pub use import::{written_type, Found, Implemented, Importer, Own, Problem, RustModule};
+pub use import::{has_own_type, written_type, Found, Implemented, Importer, Own, Problem, RustModule};
 
 use crate::ast::{Expr, ExprKind, FnDef};
 use crate::core::Ty;
@@ -118,7 +118,7 @@ impl Crates {
     /// The names of the types whose values can hold a borrow: `Rust.regex.Match`.
     pub fn lent_types(&self) -> HashSet<String> {
         let lent = self.types.iter().filter(|t| t.1.lifetimes > 0).map(|t| t.0.clone());
-        lent.chain(["Rust.(Cow<str>)".into()]).collect()
+        lent.chain([COW.into()]).collect()
     }
     /// Does the program use any Rust? Then only `rustc` can run it.
     pub fn is_used(&self) -> bool {
@@ -429,7 +429,7 @@ pub const INDEX: &str = "[]";
 pub const INDEX_MUT: &str = "[]=";
 
 /// What Nozomi has only a near type for, in the brackets of a Rust type. A `Found<Cow<str>>`
-/// is no `Found<String>`, so there it is the type `Rust.(Cow<str>)`.
+/// is no `Found<String>`, so there it is the type `Rust.(Rust.std.borrow.Cow<str>)`.
 const SLICE: &str = "[_]";
 const ARRAY: &str = "[_; _]";
 const VEC: &str = "Vec";
@@ -437,25 +437,40 @@ const BOX: &str = "Box";
 const RANGE: &str = "std::ops::Range";
 /// What nobody can write a type for: a closure, an iterator, an error of any kind.
 const UNNAMED: &str = "_";
+/// The texts of Rust, by the names that a program writes for them there.
 const TEXTS: &[(Text, &str)] = &[
     (Text::Str, "str"),
-    (Text::String, "std::string::String"),
-    (Text::Cow, "Cow<str>"),
-    (Text::Path, "Path"),
-    (Text::PathBuf, "PathBuf"),
-    (Text::OsStr, "OsStr"),
-    (Text::OsString, "OsString"),
+    (Text::String, "Rust.std.string.String"),
+    (Text::Cow, "Rust.std.borrow.Cow<str>"),
+    (Text::Path, "Rust.std.path.Path"),
+    (Text::PathBuf, "Rust.std.path.PathBuf"),
+    (Text::OsStr, "Rust.std.ffi.OsStr"),
+    (Text::OsString, "Rust.std.ffi.OsString"),
 ];
+
+/// A `Cow<str>`, as the type of a program calls it.
+pub const COW: &str = "Rust.(Rust.std.borrow.Cow<str>)";
+
+/// `Rust.(Rust.std.path.Path)` for `Path`: a text that a program can write in brackets.
+pub fn written_text(short: &str) -> Option<String> {
+    let name = TEXTS.iter().map(|t| t.1).find(|name| name.rsplit_once('.').is_some_and(|n| n.1 == short))?;
+    Some(format!("Rust.({name})"))
+}
+/// The `Rust.std.path.Path` of that.
+pub fn text_name(name: &str) -> Option<&str> {
+    let name = name.strip_prefix("Rust.(")?.strip_suffix(')')?;
+    TEXTS.iter().any(|t| t.1 == name).then_some(name)
+}
 
 fn exact(name: &str, args: Vec<Ty>) -> Ty {
     Ty::Named(format!("Rust.({name})"), args)
 }
-/// The `Cow<str>` of `Rust.(Cow<str>)`, and what is in its own brackets.
+/// The `Box` of `Rust.(Box)`, and what is in its own brackets.
 fn exact_name(t: &Ty) -> Option<(&str, &[Ty])> {
     let Ty::Named(name, args) = t else { return None };
     Some((name.strip_prefix("Rust.(")?.strip_suffix(')')?, args))
 }
-/// Nozomi's own type for such a one: `String` for `Rust.(Cow<str>)`.
+/// Nozomi's own type for such a one: `String` for a `Cow<str>`.
 pub fn near(t: &Ty) -> Option<Ty> {
     let (name, args) = exact_name(t)?;
     let first = || Box::new(args[0].clone());
@@ -495,9 +510,9 @@ fn has(t: &Ty, test: &impl Fn(&str) -> bool) -> bool {
         _ => false,
     }
 }
-/// Is there a type like `Rust.(Cow<str>)` in this one, which a program can't write?
-pub fn has_exact(t: &Ty) -> bool {
-    has(t, &|_| true)
+/// Is there a type like `[u8; 4]` in this one, which a program can't write?
+pub fn has_unwritable(t: &Ty) -> bool {
+    has(t, &|name| !name.starts_with("Rust."))
 }
 /// Is there something without a name in the brackets of a Rust type here, such as a closure?
 pub fn has_unnamed(t: &Ty) -> bool {

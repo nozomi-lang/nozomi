@@ -1,0 +1,7 @@
+mod Inner
+use Rust.shapes.lent.Rules
+
+let main () =
+  let mut rules = Rules.new
+  rules.add "some rule" 3
+  print (Inner.is_one (Inner.first rules))

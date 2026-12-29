@@ -1,0 +1,6 @@
+use Rust.shapes.lent.Found
+use Rust.shapes.lent.Rules
+use Rust.std.path.PathBuf
+
+val first : &Rules -> Found<PathBuf>
+val is_one : Found<PathBuf> -> bool

@@ -353,9 +353,40 @@ let find (rules: &Gitignore) (name: &String) : Match<&Glob> = rules.matched name
 
 A `Match<Glob>` is another type, and neither can be turned into the other. In such
 brackets, `String` is Rust's own `String`, `&String` is a `&str`, and `&Vector<T>`
-is a `&[T]`. Rust has more kinds of text and lists, such as `Cow<str>`, `PathBuf` and
-`&std::string::String`. Nozomi has no name for a type with one of those in its brackets.
-Use such a value in the function that gets it, or take out what is in it.
+is a `&[T]`.
+
+Rust has more kinds of text. In the brackets of a Rust type, each has its Rust path:
+
+```nozomi
+use Rust.std.collections.VecDeque
+use Rust.std.path.PathBuf
+
+struct Folders
+  waiting: VecDeque<PathBuf>
+
+let next (folders: &mut Folders) : String? = folders.waiting.pop_front
+
+let main () =
+  let mut folders = Folders { waiting: VecDeque.new }
+  folders.waiting.push_back "a/b"
+  folders.waiting.push_back "c"
+  print "#{next (&mut folders):?} #{folders.waiting.len}"
+```
+
+```text
+Some "a/b" 1
+```
+
+| In Rust | In the brackets of a Rust type |
+|---|---|
+| `PathBuf`, `&Path` | `Rust.std.path.PathBuf`, `&Rust.std.path.Path` |
+| `OsString`, `&OsStr` | `Rust.std.ffi.OsString`, `&Rust.std.ffi.OsStr` |
+| `Cow<str>` | `Rust.std.borrow.Cow<str>` |
+| `&String` | `&Rust.std.string.String` |
+
+Everywhere else each of them is a `String`, also when you take it out of such a value.
+Rust has more kinds of lists too, such as `[u32; 2]`. Nozomi has no name for a type with one of
+those in its brackets: use such a value in the function that gets it, or take out what is in it.
 
 A Rust function that takes any type can also take a borrow, if you write the `&` or
 `&mut`. The value stays yours, and you can use it again once Rust is done with it:

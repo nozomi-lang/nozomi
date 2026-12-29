@@ -1,0 +1,16 @@
+use Rust.shapes.lent.Found
+use Rust.shapes.lent.Rules
+use Rust.std.path.PathBuf
+
+// Outside of the brackets it is a `String`.
+let plain (path: PathBuf) : bool = path.is_empty
+
+let list (paths: Vector<Rust.std.path.PathBuf>) = ()
+
+let text (x: Rust.std.borrow.Cow<str>) = ()
+
+let owned (x: Found<Rust.std.string.String>) = ()
+
+let made () = print PathBuf.new.len
+
+let main () = print "nothing"

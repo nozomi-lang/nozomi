@@ -1,0 +1,82 @@
+use Rust.shapes.lent.Found
+use Rust.shapes.lent.Rules
+use Rust.shapes.texts.joined
+use Rust.shapes.texts.kept_last
+use Rust.shapes.texts.last
+use Rust.shapes.texts.parent
+use Rust.shapes.texts.sized
+use Rust.std.borrow.Cow
+use Rust.std.collections.VecDeque
+use Rust.std.path.Path
+use Rust.std.path.PathBuf
+
+/// Also in a trait.
+trait Finder
+  val find : &self -> &Rules -> Found<PathBuf>
+
+struct First
+  at: u32
+
+impl Finder for First
+  let find &self (rules: &Rules) = rules.path
+
+type Sized = Found<Vector<(PathBuf, usize)>>
+
+/// Rust has more kinds of text than Nozomi. In the brackets of a Rust type each has its name.
+struct Kept
+  path: Found<PathBuf>
+  name: Found<Rust.std.ffi.OsString>
+  sizes: Sized
+
+enum Answer
+  | Path Found<PathBuf>
+  | Nothing
+
+let first (rules: &Rules) : Found<PathBuf> = rules.path
+let tidy (rules: &Rules) : Found<Cow<str>> = rules.tidy_text
+let text (rules: &Rules) : Found<&Rust.std.string.String> = rules.owned_text
+let folder (path: &String) : Found<&Path> = parent path
+let name (path: &String) : Found<&Rust.std.ffi.OsStr> = last path
+
+let has_one (path: &Found<PathBuf>) : bool = path.is_one
+let both (a: Found<PathBuf>) (b: Found<PathBuf>) : Vector<Found<PathBuf>> = [a, b]
+
+let maybe (rules: &Rules) : Found<PathBuf>? = Some rules.path
+let tried (rules: &Rules) : Result<Found<PathBuf>, Error> = Ok rules.path
+
+let shown (answer: Answer) : String =
+  match move answer with
+    | .Path found -> found.into_item.unwrap
+    | .Nothing -> "nothing"
+
+/// A `String` that goes into such a list becomes a `PathBuf`.
+let waiting () =
+  let mut all: VecDeque<PathBuf> = VecDeque.new
+  all.push_back "a/b"
+  all.push_back "c"
+  print "#{all.pop_front:?} #{all.len}"
+
+let main () =
+  let mut rules = Rules.new
+  rules.add "some rule" 3
+  let path = "a/b/c.txt"
+
+  let kept = Kept { path: first rules, name: kept_last path, sizes: sized ["a", "a/b"] }
+  print "#{kept.path:?} #{kept.name:?} #{kept.sizes:?}"
+  print "#{has_one &kept.path} #{kept.path.item:?}"
+  print "#{tidy &rules:?} #{text &rules:?}"
+  print "#{folder path:?} #{name path:?}"
+
+  // What is taken out is a `String`.
+  let taken: String = (folder path).into_item.unwrap
+  print taken.len
+
+  let answer = Answer.Path (joined kept.path "more")
+  print (shown answer)
+  print (shown .Nothing)
+
+  let x: Found<PathBuf> = rules.path
+  let is_one = fun (x: &Found<PathBuf>) -> x.is_one
+  print "#{is_one &x} #{(First { at: 0 }).find rules:?} #{maybe rules:?} #{(tried rules).unwrap:?}"
+  waiting
+  print "#{both (first &rules) .Nothing |> .len}"

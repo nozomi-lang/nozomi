@@ -1,10 +1,10 @@
 //! Borrows inside other values: `(&K, &V)?` and a struct with a `&T` field.
 //!
 //! The checker's types say nothing about borrows, so what is written puts
-//! them back.
+//! them back, and with them the `PathBuf` of a `Found<PathBuf>`.
 
 use super::*;
-use crate::rust_crates::near;
+use crate::rust_crates::{near, text_name};
 
 impl<'a> Lowerer<'a> {
     /// The type `ty`, with a borrow wherever `written` has one. A borrow of a
@@ -31,7 +31,10 @@ impl<'a> Lowerer<'a> {
             (Type::Tuple(ts), Ty::Tuple(tys)) => {
                 Ty::Tuple(ts.iter().zip(tys).map(|(t, ty)| self.with_borrows(t, ty)).collect())
             }
-            (Type::Path { args, .. }, ty) if args.iter().any(has_borrow) => match (args.as_slice(), ty) {
+            (Type::Path { segments, .. }, Ty::Str) if segments.first().is_some_and(|n| text_name(n).is_some()) => {
+                Ty::Named(segments[0].clone(), vec![])
+            }
+            (Type::Path { args, .. }, ty) if args.iter().any(says_more) => match (args.as_slice(), ty) {
                 ([t], Ty::Vector(ty)) => Ty::Vector(bx(self.with_borrows(t, *ty))),
                 ([t], Ty::Future(ty)) => Ty::Future(bx(self.with_borrows(t, *ty))),
                 ([t], Ty::Option(ty)) => Ty::Option(bx(self.with_borrows(t, *ty))),
@@ -192,6 +195,19 @@ pub(super) fn borrows_in(t: &Ty) -> Type {
     }
 }
 
+/// Does a written type say more than the checker's: a borrow, or a `PathBuf`?
+pub(super) fn says_more(t: &Type) -> bool {
+    match t {
+        Type::Ref { .. } => true,
+        Type::Fn { params, ret } => params.iter().any(says_more) || says_more(ret),
+        Type::Option(t) | Type::Slice(t) | Type::Array { elem: t, .. } => says_more(t),
+        Type::Tuple(ts) => ts.iter().any(says_more),
+        Type::Path { segments, args } => {
+            segments.first().is_some_and(|name| text_name(name).is_some()) || args.iter().any(says_more)
+        }
+        _ => false,
+    }
+}
 pub(crate) fn has_borrow(t: &Type) -> bool {
     borrow_count(t) > 0
 }

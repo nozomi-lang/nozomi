@@ -1,7 +1,7 @@
 //! What the checker's types are in the core, and which type arguments a call uses.
 
 use super::*;
-use crate::rust_crates::{copied_items, is_family};
+use crate::rust_crates::{copied_items, is_family, text_name};
 
 impl<'a> Lowerer<'a> {
     pub(super) fn is_copy(&self, t: &Ty) -> bool {
@@ -108,6 +108,7 @@ impl<'a> Lowerer<'a> {
             "Option" => Ty::Option(next()),
             "Result" => Ty::Result(next(), next()),
             "Box" => *next(),
+            _ if text_name(n).is_some() => Ty::Named(n.to_string(), args),
             _ => {
                 if let Some(i) = INTS.iter().find(|i| **i == n) {
                     return Ty::Int(i);

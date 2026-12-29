@@ -1,6 +1,6 @@
 //! The program: one copy of each function for each set of argument types.
 
-use super::borrows::{borrow_count, borrows_in, has_borrow, only_borrows_differ, without_borrows};
+use super::borrows::{borrow_count, borrows_in, only_borrows_differ, says_more, without_borrows};
 use super::calls::mentions;
 use super::generic::params_in;
 use super::*;
@@ -426,7 +426,7 @@ impl<'a> Lowerer<'a> {
         }
 
         for ((p, scheme), a) in def.params.iter().zip(&ps[first..]).zip(actual.iter_mut().skip(first)) {
-            if let Some(written) = p.ty.as_ref().filter(|t| has_borrow(t)) {
+            if let Some(written) = p.ty.as_ref().filter(|t| says_more(t)) {
                 // A `T` can be a borrow, also that of an `impl<T>`.
                 let given = if mentions(written, &def.generics) || takes_borrow(&scheme.ty, &of_impl) {
                     a.clone()
@@ -499,7 +499,7 @@ impl<'a> Lowerer<'a> {
         // `-> &Vector<Entry>` and `-> &Entry?` lend a part of a parameter.
         let promised = self.t.promised.get(&(def as *const _)).copied();
 
-        let ret = match def.ret.as_ref().or(promised.map(|v| &v.ret).filter(|t| has_borrow(t))) {
+        let ret = match def.ret.as_ref().or(promised.map(|v| &v.ret).filter(|t| says_more(t))) {
             Some(written) => self.with_borrows(written, ret),
             None => self.next_item(def, self_name.as_deref(), actual.first()).unwrap_or(ret),
         };

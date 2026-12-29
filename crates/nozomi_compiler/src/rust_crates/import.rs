@@ -25,11 +25,18 @@ type Refused = String;
 /// An error for a `use` line: a message and a help line.
 pub type Problem = (String, Option<String>);
 
+/// `Rust.std.vec.Vec` is `Vector`.
+pub fn has_own_type(full: &str, own: &str) -> Problem {
+    (format!("`{full}` is `{own}` in Nozomi"), Some(format!("use `{own}`: calls of Rust convert it")))
+}
+
 pub enum Found {
     Function(String),
     Struct(String),
     /// An enum or a trait.
     Type(String),
+    /// A `PathBuf`, which is a type only in the brackets of another one.
+    Text(String),
     /// Another name for a type: its parameters, and what it stands for.
     Alias(String, Vec<String>, Type),
 }
@@ -501,10 +508,10 @@ impl Importer {
             let is_own = |t: &str| krate == "std" && t == *part && kind(id) != "module" && as_trait.is_none();
 
             if let Some((_, own)) = OWN_TYPES.iter().find(|t| is_own(t.0)) {
-                return Err((
-                    format!("`{full}` is `{own}` in Nozomi"),
-                    Some(format!("use `{own}`: calls of Rust convert it")),
-                ));
+                return match written_text(part) {
+                    Some(text) => Ok((Found::Text(text), i + 1)),
+                    None => Err(has_own_type(&full, own)),
+                };
             }
 
             let refused = |what: &str| Err((format!("`{full}` is {what}, which can't be used yet"), None));

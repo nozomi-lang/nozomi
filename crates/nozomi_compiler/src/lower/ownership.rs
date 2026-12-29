@@ -2,7 +2,7 @@
 
 use super::borrows::without_borrows;
 use super::*;
-use crate::rust_crates::{has_exact, has_unnamed, Path};
+use crate::rust_crates::{has_unnamed, has_unwritable, Path};
 
 impl<'a> Lowerer<'a> {
     pub(super) fn upgrade(&mut self, var: &str, mode: Mode) -> bool {
@@ -593,7 +593,7 @@ impl<'a> Lowerer<'a> {
             return;
         }
 
-        let help = if has_exact(is) {
+        let help = if has_unwritable(is) {
             "Nozomi has no name for that type: use the value where it comes from, or take out what is in it"
         } else {
             "Rust can't change what is in the brackets, and a `&` counts too: write the type that the value has"

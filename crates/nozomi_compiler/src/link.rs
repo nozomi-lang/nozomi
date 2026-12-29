@@ -31,8 +31,8 @@ pub use examples::has_examples;
 use crate::packages::{self, Packages};
 use crate::program::same_file;
 use crate::rust_crates::{
-    is_number, written_type, Crates, CratesFor, Derives, Found, Implemented, Importer, Own, Package, Problem,
-    RustFamily, RustModule, RustTrait, RustTy, EQ, INDEX, INDEX_MUT, NEG, NOT,
+    has_own_type, is_number, text_name, written_type, Crates, CratesFor, Derives, Found, Implemented, Importer, Own,
+    Package, Problem, RustFamily, RustModule, RustTrait, RustTy, COW, EQ, INDEX, INDEX_MUT, NEG, NOT,
 };
 use crate::steps::step;
 use nozomi_syntax::lexer::{lex, TokenKind};
@@ -1946,6 +1946,19 @@ impl Linker {
     /// The module or item a dotted path means, and how many names of the
     /// path that took: 2 of the 3 in `Order.Status.Shipped`.
     fn path(&mut self, names: &[&str], span: &Span) -> Option<(Target, usize)> {
+        let found = self.any_path(names, span)?;
+
+        if let Target::Item(full, _) = &found.0 {
+            if let Some(text) = text_name(full) {
+                self.rust_error(span, only_in_brackets(text));
+                return None;
+            }
+        }
+
+        Some(found)
+    }
+    /// Also one that is a type only in the brackets of a Rust type.
+    fn any_path(&mut self, names: &[&str], span: &Span) -> Option<(Target, usize)> {
         if names[0] == "Rust" && names.len() > 1 {
             let (t, used) = self.rust_path(&names[1..], span)?;
             return Some((t, used + 1));
@@ -2117,7 +2130,7 @@ impl Linker {
         match found {
             Ok((Found::Function(full), used)) => Some((Target::Item(full, Item::Value), used)),
             Ok((Found::Struct(full), used)) => Some((Target::Item(full, Item::Struct), used)),
-            Ok((Found::Type(full), used)) => Some((Target::Item(full, Item::Type), used)),
+            Ok((Found::Type(full) | Found::Text(full), used)) => Some((Target::Item(full, Item::Type), used)),
             Ok((Found::Alias(full, generics, ty), used)) => {
                 self.add_rust_alias(full.clone(), generics, ty, span);
                 Some((Target::Item(full, Item::Type), used))
@@ -2784,9 +2797,17 @@ impl Linker {
     }
 
     fn ty(&mut self, t: &mut Type, generics: &[String], span: &Span) {
+        self.names_in(t, generics, span);
+
+        if let Some(text) = text_outside(t, false, false) {
+            self.rust_error(span, only_in_brackets(&text));
+        }
+    }
+
+    fn names_in(&mut self, t: &mut Type, generics: &[String], span: &Span) {
         match t {
             Type::Path { segments, args } => {
-                args.iter_mut().for_each(|a| self.ty(a, generics, span));
+                args.iter_mut().for_each(|a| self.names_in(a, generics, span));
 
                 // `T`, or `T.Item` of its trait.
                 if generics.contains(&segments[0]) || segments[0] == "Self" || is_number(&segments[0]) {
@@ -2796,8 +2817,16 @@ impl Linker {
                 let names: Vec<String> = segments.clone();
                 let names: Vec<&str> = names.iter().map(|s| s.as_str()).collect();
 
-                match self.path(&names, span) {
+                match self.any_path(&names, span) {
                     Some((Target::Item(full, Item::Struct | Item::Type), used)) => {
+                        let is_str = |t: &Type| matches!(t, Type::Path { segments, .. } if segments[0] == "str");
+
+                        if full == "Rust.std.borrow.Cow" && matches!(args.as_slice(), [t] if is_str(t)) {
+                            args.clear();
+                            *segments = vec![COW.into()];
+                            return;
+                        }
+
                         if let Some((names, mut meant)) = self.meaning(&full) {
                             if names.len() == args.len() {
                                 type_names::fill_in(&mut meant, &names, args);
@@ -2821,7 +2850,7 @@ impl Linker {
                 }
             }
             Type::Ref { inner, .. } | Type::Ptr { inner, .. } | Type::Slice(inner) | Type::Option(inner) => {
-                self.ty(inner, generics, span)
+                self.names_in(inner, generics, span)
             }
             Type::Dyn(name) => {
                 self.traits(std::slice::from_mut(name), span);
@@ -2843,16 +2872,16 @@ impl Linker {
                 }
             }
             Type::Array { elem, len } => {
-                self.ty(elem, generics, span);
+                self.names_in(elem, generics, span);
 
                 if let Some(l) = len {
                     self.expr(l);
                 }
             }
-            Type::Tuple(ts) => ts.iter_mut().for_each(|t| self.ty(t, generics, span)),
+            Type::Tuple(ts) => ts.iter_mut().for_each(|t| self.names_in(t, generics, span)),
             Type::Fn { params, ret } => {
-                params.iter_mut().for_each(|t| self.ty(t, generics, span));
-                self.ty(ret, generics, span);
+                params.iter_mut().for_each(|t| self.names_in(t, generics, span));
+                self.names_in(ret, generics, span);
             }
             Type::Infer => {}
         }
@@ -3292,6 +3321,36 @@ pub(crate) fn snake(name: &str) -> String {
     }
 
     out
+}
+
+/// A name such as `Rust.std.path.PathBuf` that isn't in the brackets of a Rust type. Without
+/// a `&`, the `String` of Rust is one of Nozomi there.
+fn text_outside(t: &Type, is_inside: bool, is_lent: bool) -> Option<String> {
+    let one = |t: &Type| text_outside(t, is_inside, false);
+
+    match t {
+        Type::Path { segments, args } => {
+            let name = &segments[0];
+
+            if let Some(text) = text_name(name) {
+                let is_right = is_inside && (is_lent || !text.ends_with(".String"));
+                return (!is_right).then(|| text.to_string());
+            }
+
+            let is_inside = is_inside || name.starts_with("Rust.");
+            args.iter().find_map(|t| text_outside(t, is_inside, false))
+        }
+        Type::Ref { inner, .. } => text_outside(inner, is_inside, true),
+        Type::Ptr { inner: t, .. } | Type::Slice(t) | Type::Option(t) | Type::Array { elem: t, .. } => one(t),
+        Type::Tuple(ts) => ts.iter().find_map(one),
+        Type::Fn { params, ret } => params.iter().chain([&**ret]).find_map(|t| text_outside(t, false, false)),
+        Type::Dyn(_) | Type::Infer => None,
+    }
+}
+fn only_in_brackets(text: &str) -> Problem {
+    let (message, _) = has_own_type(text, "String");
+    let help = "use `String`: calls of Rust convert it. The other name is only for the brackets of a Rust type";
+    (message, Some(help.into()))
 }
 
 /// Does the language already have a type called this?

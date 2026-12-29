@@ -4,7 +4,7 @@
 use super::*;
 use crate::fix::{Applies, Edit, Fix};
 use crate::lanes;
-use crate::rust_crates::is_number;
+use crate::rust_crates::{is_number, text_name};
 
 const FLOAT_ORDER: &str = "floats have no `Ord`, because of NaN: use the `_with` functions, \
      such as `xs.sort_with f64.total_cmp` or `xs.max_with f64.total_cmp`";
@@ -34,6 +34,8 @@ impl<'a> Checker<'a> {
                 match name.as_str() {
                     "Self" => self.self_ty.last().cloned().unwrap_or(Ty::Error),
                     "str" | "String" => con("String"),
+                    // Only the lowering tells it from a `String`.
+                    name if text_name(name).is_some() => con("String"),
                     // A box is transparent to the checker: `.Add (.Num 1) …`.
                     "Box" | "Rc" | "Arc" if args.len() == 1 => args[0].clone(),
                     _ => {

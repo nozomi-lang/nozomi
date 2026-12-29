@@ -1,0 +1,10 @@
+use Rust.shapes.lent.Found
+use Rust.shapes.lent.Rules
+use Rust.std.path.PathBuf
+
+// A `Found<PathBuf>` is no `Found<String>`.
+let path (rules: &Rules) : Found<String> = rules.path
+
+let text (rules: &Rules) : Found<PathBuf> = rules.tidy_text
+
+let main () = print "nothing"
