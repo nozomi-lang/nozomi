@@ -458,6 +458,11 @@ pub struct Typed<'a> {
     pub trait_calls: HashSet<Span>,
     /// Which version of a Rust method a call means, if it isn't the first one.
     pub versions: HashMap<Span, String>,
+    /// How often `Deref` is followed for an argument: twice for the `Board` that a parameter
+    /// takes and a `State<Arc<Board>>` leads to.
+    pub led: HashMap<Span, usize>,
+    /// The arguments with a `&*` or a `*` that the call would do by itself.
+    pub led_anyway: HashSet<Span>,
     /// The type that each `T.default` and `Self.zero` asks.
     pub asked: HashMap<Span, Ty>,
     /// The type of each function in an `impl` that has no `self`.
@@ -573,6 +578,10 @@ pub struct Checker<'a> {
     lengths: Option<&'a HashMap<String, String>>,
     uses_crates: bool,
     versions: HashMap<Span, String>,
+    led: HashMap<Span, usize>,
+    led_anyway: HashSet<Span>,
+    /// The type before the stars of a `**x`, and how many there are.
+    behind: HashMap<Span, (Ty, usize)>,
     aliased: Option<&'a HashMap<Span, Aliased>>,
     /// The type before a function that an alias names, and what it is if nothing says more.
     usual: Vec<(Ty, Ty, Span)>,
@@ -836,6 +845,9 @@ impl<'a> Checker<'a> {
             trait_methods: HashMap::new(),
             trait_calls: HashSet::new(),
             versions: HashMap::new(),
+            led: HashMap::new(),
+            led_anyway: HashSet::new(),
+            behind: HashMap::new(),
             aliased: None,
             usual: Vec::new(),
             intos: HashMap::new(),
@@ -944,6 +956,8 @@ impl<'a> Checker<'a> {
         t.promised = std::mem::take(&mut self.promised);
         t.trait_calls = std::mem::take(&mut self.trait_calls);
         t.versions = std::mem::take(&mut self.versions);
+        t.led = std::mem::take(&mut self.led);
+        t.led_anyway = std::mem::take(&mut self.led_anyway);
 
         for (span, of) in std::mem::take(&mut self.asked) {
             if !self.has_open(&of) {

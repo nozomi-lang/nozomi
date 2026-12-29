@@ -1,6 +1,7 @@
 //! `nozomi types`: a program with every type written out.
 
 use crate::check::open_types::{Open, Place};
+use crate::fix::{has_parentheses, is_argument};
 use crate::link::Sources;
 use crate::program::same_file;
 use nozomi_syntax::lexer::{lex, Punct, TokenKind};
@@ -9,6 +10,7 @@ use std::ops::Range;
 /// The text of the file at `path`, with the types that it leaves open.
 pub fn annotate(path: &str, source: &str, sources: &Sources, open: &[(Open, String)]) -> String {
     let mut edits: Vec<Edit> = Vec::new();
+    let mut ends: Vec<Edit> = Vec::new();
 
     for (o, ty) in open {
         let (file, _, at) = sources.locate(&o.span);
@@ -26,9 +28,21 @@ pub fn annotate(path: &str, source: &str, sources: &Sources, open: &[(Open, Stri
             Place::Generics => generics(source, at, &ty, &o.generics),
             Place::Constant(value) => before(value).map(|end| (end..end, format!(": {ty}"))),
             Place::Result(body) => before(body).map(|end| (end..end, format!(" : {ty}"))),
+            Place::Behind(steps) => {
+                let (at, mut open, mut close) = behind(source, at, steps);
+
+                if open.starts_with('&') {
+                    open.insert(0, '(');
+                    close.push(')');
+                }
+
+                ends.push((at.end..at.end, close));
+                Some((at.start..at.start, open))
+            }
         });
     }
 
+    edits.extend(ends);
     edits.sort_by_key(|(at, _)| (at.start, at.end));
     let (mut all, mut done) = (String::new(), 0);
 
@@ -40,6 +54,22 @@ pub fn annotate(path: &str, source: &str, sources: &Sources, open: &[(Open, Stri
 
     all.push_str(&source[done..]);
     nozomi_syntax::format::format(&all)
+}
+
+/// What a program would write around an argument to look inside a pointer of Rust, and where:
+/// `&*x`, `&*(*x)` for two of them, and `&mut *x` for a `&mut x`.
+pub fn behind(source: &str, at: Range<usize>, steps: usize) -> (Range<usize>, String, String) {
+    let stars = format!("{}*", "*(".repeat(steps - 1));
+    let close = ")".repeat(steps - 1);
+    let is_whole = has_parentheses(&source[at.clone()]);
+    let inside = if is_whole { at.start + 1..at.end - 1 } else { at.clone() };
+    let after = |sign: &&str| source[inside.clone()].strip_prefix(*sign).is_some_and(is_argument);
+
+    match ["&mut ", "&"].into_iter().find(after) {
+        Some(sign) => (inside.start + sign.len()..inside.end, stars, close),
+        None if is_argument(&source[at.clone()]) => (at, format!("&{stars}"), close),
+        None => (at, format!("&{stars}("), format!("){close}")),
+    }
 }
 
 /// A part of the text, and what to write there.

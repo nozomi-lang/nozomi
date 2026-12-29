@@ -1,0 +1,27 @@
+use Rust.std.rc.Rc
+use Rust.std.sync.{Arc, Mutex}
+
+struct Board
+  names: Vector<String>
+
+let count (board: &Board) = board.names.len
+let holders (board: &Arc<Board>) = Arc.strong_count board
+let twice (n: u32) = n * 2
+let wrap<T> (x: &T) : &T = x
+let fill (board: &mut Board) = board.names.push "x"
+
+let main () =
+  let shared = Arc.new (Board { names: ["Ada"] })
+  let around = Rc.new shared.clone
+  print "#{count &*shared} #{count (*shared)} #{count &*(*around)}"
+  print "#{&*shared |> count} #{holders &*around}"
+
+  // These say something.
+  print "#{(wrap &*shared).names.len} #{twice (*Rc.new 2u32)}"
+  let lent: &Board = &*shared
+  print "#{count lent} #{count shared}"
+
+  let locked = Mutex.new (Board { names: [] })
+  let mut board = locked.lock.unwrap
+  fill &mut *board
+  fill &mut board

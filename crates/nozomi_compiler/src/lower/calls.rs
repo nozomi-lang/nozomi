@@ -129,6 +129,35 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// What `Deref` leads to from an argument, as if it had a `&*` before it.
+    fn led_to(&mut self, e: E<'a>, steps: usize) -> Expr {
+        let mut x = self.expr(e, None);
+        let changes = matches!(x.ty, Ty::RefMut(_));
+        let mut is_refused = false;
+
+        for _ in 0..steps {
+            let target = self.rust_target(&x, changes, &e.span).or_else(|| {
+                if !is_refused && matches!(e.kind, ExprKind::Ref { mutable: true, .. }) {
+                    self.only_lends(&x.ty, &e.span);
+                    is_refused = true;
+                }
+
+                self.rust_target(&x, false, &e.span)
+            });
+            let Some(target) = target else { break };
+            x = target;
+        }
+
+        if is_refused {
+            let value = ex(Kind::Todo, x.ty.strip().clone(), &e.span);
+            self.borrow_mut(value)
+        } else if matches!(x.ty, Ty::RefMut(_)) {
+            self.borrow_mut_of_place(deref_all(x))
+        } else {
+            self.borrow(deref_all(x))
+        }
+    }
+
     /// The same, for a method that only borrows it.
     pub(super) fn lent_arg(&mut self, a: &Arg<'a>, want: &Ty) -> Expr {
         self.check_borrow(a);
@@ -235,8 +264,21 @@ impl<'a> Lowerer<'a> {
     /// function value. With no arguments this is also how a plain name or
     /// field is read. `site` is the expression whose type the
     /// checker recorded for the result; `hint` overrides it.
-    pub(super) fn apply(&mut self, f: E<'a>, args: Args<'a>, hint: Option<Ty>, site: E<'a>, want: Option<&Ty>) -> Expr {
+    pub(super) fn apply(
+        &mut self,
+        f: E<'a>,
+        mut args: Args<'a>,
+        hint: Option<Ty>,
+        site: E<'a>,
+        want: Option<&Ty>,
+    ) -> Expr {
         let span = &site.span;
+
+        for (_, a) in &mut args {
+            let Arg::Ast(e) = a else { continue };
+            let Some(steps) = self.t.led.get(&e.span).copied() else { continue };
+            *a = Arg::Core(self.led_to(e, steps));
+        }
 
         if let Some((i, place)) = self.lent_from_rust(f, &args) {
             // `add &mut card.lines card.lines.len`: the number is read first.
@@ -675,6 +717,13 @@ impl<'a> Lowerer<'a> {
             out.push(match g {
                 Some(a) if matches!(t, Ty::RefMut(_)) => {
                     let x = self.arg(a, None);
+
+                    if matches!(x.ty, Ty::Ref(_)) && self.t.led.contains_key(&x.span) {
+                        self.needs_mut(&x.span, &def.name, Fix::insert(Applies::Maybe, x.span.start, "&mut "));
+                        out.push(ex(Kind::Todo, t, &x.span));
+                        continue;
+                    }
+
                     // An `(x: T)` takes a `&mut` that is there already.
                     let is_given = can_hold(i) && matches!(x.ty, Ty::RefMut(_));
                     let errors = self.errors.len();
@@ -1142,19 +1191,24 @@ impl<'a> Lowerer<'a> {
             return false;
         }
 
-        let place = self.place_mutability(x);
-        let e = self.error("missing-mut-borrow", &x.span, format!("`{function}` changes this argument"));
-
         if is_value {
+            let e = self.error("missing-mut-borrow", &x.span, format!("`{function}` changes this argument"));
             e.help = Some(format!(
                 "a function that changes its argument can't be a value: call it in a `fun`, `fun x -> {function} &mut x`"
             ));
             return false;
         }
 
-        e.help = Some("say so at the call: write `&mut` before it".into());
-        e.fix = place.and_then(|_| Fix::insert(Applies::Machine, x.span.start, "&mut "));
+        let place = self.place_mutability(x);
+        let fix = place.and_then(|_| Fix::insert(Applies::Machine, x.span.start, "&mut "));
+        self.needs_mut(&x.span, function, fix);
         false
+    }
+
+    fn needs_mut(&mut self, argument: &Span, function: &str, fix: Option<Fix>) {
+        let e = self.error("missing-mut-borrow", argument, format!("`{function}` changes this argument"));
+        e.help = Some("say so at the call: write `&mut` before it".into());
+        e.fix = fix;
     }
 
     /// Is `e` a place, and if so, can it be borrowed mutably without adding `mut`?

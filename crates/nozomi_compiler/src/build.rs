@@ -387,6 +387,8 @@ pub struct Analysis {
     pub self_types: HashMap<Span, Ty>,
     pub params: Vec<(String, Vec<String>)>,
     pub borrows: HashMap<usize, Type>,
+    /// See `Typed::led`.
+    pub led: HashMap<Span, usize>,
     pub own_fields: MethodFields,
     pub variants: HashMap<Span, String>,
     /// See `Facts::made_errors`.
@@ -486,6 +488,7 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
     let mut fn_types = HashMap::new();
     let mut self_types = HashMap::new();
     let mut params = Vec::new();
+    let mut led = HashMap::new();
     let mut borrows = HashMap::new();
     let mut own_fields = HashMap::new();
     let mut variants = HashMap::new();
@@ -501,15 +504,16 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
             let mut ft = HashMap::new();
             let mut st = HashMap::new();
             collect_typed_stmts(&file.items, &typed, &mut et, &mut ft, &mut st);
-            (et, ft, st, typed.params, facts.variants, facts.made_errors)
+            (et, ft, st, typed.params, typed.led, facts.variants, facts.made_errors)
         }));
 
         match checked {
-            Ok((et, ft, st, ps, vs, made)) => {
+            Ok((et, ft, st, ps, steps, vs, made)) => {
                 expr_types = et;
                 fn_types = ft;
                 self_types = st;
                 params = ps;
+                led = steps;
                 variants = vs;
                 made_errors = made;
             }
@@ -524,6 +528,7 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
         crate::fix::write_fixes(&mut type_errors, &sources);
         collect_typed_stmts(&file.items, &typed, &mut expr_types, &mut fn_types, &mut self_types);
         params = typed.params.clone();
+        led = typed.led.clone();
         variants = facts.variants;
         made_errors = facts.made_errors;
 
@@ -580,6 +585,7 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
         self_types,
         params,
         borrows,
+        led,
         own_fields,
         variants,
         made_errors,

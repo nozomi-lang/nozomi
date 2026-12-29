@@ -5,6 +5,6 @@ use Rust.shapes.Title
 
 let main () =
   let title = Title.of "one|two"
-  let right: Plain = (open_book &*title).unwrap
-  let wrong: Plain = (open_book &title).unwrap
+  let right: Plain = (open_book title).unwrap
+  let wrong: String = title
   print "#{right:?} #{wrong:?}"

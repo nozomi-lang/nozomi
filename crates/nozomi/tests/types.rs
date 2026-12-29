@@ -129,6 +129,41 @@ fn its_output_is_the_same_program() {
     });
 }
 
+/// Where a call looks inside a pointer of Rust, this is written too.
+#[test]
+fn it_writes_what_a_call_looks_inside_of() {
+    let file = folder("behind").join("main.nz");
+    let program = r##"use Rust.std.rc.Rc
+use Rust.std.sync.{Arc, Mutex}
+
+struct Board
+  names: Vector<String>
+
+let count (board: &Board) (more: usize) : usize = board.names.len + more
+let size (board: &Board) : usize = board.names.len
+let add (board: &mut Board) (name: String) = board.names.push name
+
+let main () =
+  let around: Rc<Arc<Board>> = Rc.new (Arc.new (Board { names: ["Ada"] }))
+  let locked: Mutex<Board> = Mutex.new (Board { names: [] })
+  let mut board: Rust.std.sync.MutexGuard<Board> = locked.lock.unwrap
+  add (&mut board) "Kit"
+  print "#{count around 1} #{count board 2} #{count (Arc.new (Board { names: [] })) 3}"
+  print "#{Arc.new (Board { names: [] }) |> size}"
+"##;
+    std::fs::write(&file, program).unwrap();
+    let written = types(&file);
+    let calls = r##"  add &mut *board "Kit"
+  print "#{count (&*(*around)) 1} #{count (&*board) 2} #{count (&*(Arc.new (Board { names: [] }))) 3}"
+  print "#{(&*(Arc.new (Board { names: [] }))) |> size}"
+"##;
+    assert!(written.ends_with(calls), "{written}");
+    std::fs::write(&file, &written).unwrap();
+    let (ok, text) = nozomi(&["check", &file.to_string_lossy()]);
+    assert!(ok, "{text}{written}");
+    assert_eq!(types(&file), written);
+}
+
 /// A `&mut` in a value is written in the program, so the written type changes nothing.
 #[test]
 fn a_mut_in_a_value_is_right_with_its_type() {

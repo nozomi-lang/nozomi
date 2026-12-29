@@ -1,0 +1,3 @@
+13: error[move-out-of-borrow]: this value is borrowed here, so it can't be moved
+14: error[not-mutable]: the value in this `Arc` is shared, so it can't be changed
+17: error[missing-mut-borrow]: `add` changes this argument

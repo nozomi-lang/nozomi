@@ -224,6 +224,8 @@ impl<'a> Checker<'a> {
                         }
 
                         if let Some(target) = self.rust_target(&t, span) {
+                            let (pointer, stars) = self.behind.get(&a.span).cloned().unwrap_or((t, 0));
+                            self.behind.insert(span.clone(), (pointer, stars + 1));
                             return target;
                         }
 
@@ -244,7 +246,13 @@ impl<'a> Checker<'a> {
                     self.check_race(expr, span);
                 }
 
-                self.infer(expr)
+                let t = self.infer(expr);
+
+                if let (false, Some(behind)) = (*mutable, self.behind.get(&expr.span).cloned()) {
+                    self.behind.insert(span.clone(), behind);
+                }
+
+                t
             }
             ExprKind::Dyn(expr) => {
                 let value = self.infer(expr);
@@ -1419,7 +1427,8 @@ impl<'a> Checker<'a> {
 
                 for (p, (_, at, aspan)) in positional.iter().zip(given.iter()) {
                     let pt = p.ty.clone();
-                    self.expect(&pt, at, aspan);
+                    let at = self.led_to(&pt, at, aspan);
+                    self.expect(&pt, &at, aspan);
                 }
 
                 for (label, at, aspan) in args.iter().filter(|a| a.0.is_some()) {
@@ -1428,7 +1437,8 @@ impl<'a> Checker<'a> {
                     match params.iter().find(|p| p.label.as_ref() == Some(l)) {
                         Some(p) => {
                             let pt = p.ty.clone();
-                            self.expect(&pt, at, aspan);
+                            let at = self.led_to(&pt, at, aspan);
+                            self.expect(&pt, &at, aspan);
                         }
                         None => {
                             self.error("type-mismatch", aspan, format!("there is no parameter `~{l}`"));

@@ -1,0 +1,6 @@
+leads.nz:16:18: warning[needless-borrow]: a call looks inside this by itself
+leads.nz:16:36: warning[needless-borrow]: a call looks inside this by itself
+leads.nz:16:55: warning[needless-borrow]: a call looks inside this by itself
+leads.nz:17:12: warning[needless-borrow]: a call looks inside this by itself
+leads.nz:17:41: warning[needless-borrow]: a call looks inside this by itself
+leads.nz:20:47: warning[needless-borrow]: a call looks inside this by itself

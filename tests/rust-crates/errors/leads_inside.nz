@@ -1,0 +1,17 @@
+use Rust.std.sync.{Arc, Mutex}
+
+// What a call can't do with the value in a pointer of Rust.
+
+struct Board
+  names: Vector<String>
+
+let eat (board: Board) = board.names.len
+let add (board: &mut Board) = board.names.push "x"
+
+let main () =
+  let mut shared = Arc.new (Board { names: [] })
+  print (eat shared)
+  add &mut shared
+  let locked = Mutex.new (Board { names: [] })
+  let mut board = locked.lock.unwrap
+  add board

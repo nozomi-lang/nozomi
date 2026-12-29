@@ -55,7 +55,7 @@ let note (board: &Board) (measured: &Measurement) =
 let async add (board: State<Arc<Board>>) (measured: Json<Measurement>) : Result<StatusCode, (StatusCode, String)> =
   if measured.celsius < -273.15 then
     fail (StatusCode.UNPROCESSABLE_ENTITY, "#{measured.celsius} °C is too cold")
-  note (*board.0) measured.0
+  note board measured
   // Nobody has to listen.
   _ = board.news.send measured.0
   Ok StatusCode.ACCEPTED
@@ -178,7 +178,7 @@ let post_value (key: &String) (body: &String) : Result<Request, Rust.axum.http.E
 
 let async text_of (answer: Response) : Result<String, Error> =
   let bytes = try await to_bytes answer.into_body 1_000_000
-  Ok (try String.from_utf8 &*bytes else "not a text")
+  Ok (try String.from_utf8 bytes else "not a text")
 
 #[test]
 let async values_need_the_key () : Result<(), Error> =

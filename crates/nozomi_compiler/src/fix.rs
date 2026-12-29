@@ -136,7 +136,7 @@ fn open_end(text: &str) -> Option<usize> {
 }
 
 /// `(a b)`, and not `(a) (b)`.
-fn has_parentheses(text: &str) -> bool {
+pub fn has_parentheses(text: &str) -> bool {
     let mut depth = 0;
 
     let closes = |c: char| {
@@ -147,7 +147,7 @@ fn has_parentheses(text: &str) -> bool {
 }
 
 /// `x`, `x.y`, `x[i + 1]` or `(a b)`
-fn is_argument(text: &str) -> bool {
+pub fn is_argument(text: &str) -> bool {
     let mut depth = 0;
     has_parentheses(text)
         || text.chars().all(|c| {
@@ -180,11 +180,17 @@ impl Fix {
     }
     /// `(move f)` without its `move` keeps both parentheses.
     pub fn keep_parens(mut self, text: impl Fn(&Span) -> String) -> Fix {
+        let mut kept = 0;
+
         for edit in self.edits.iter_mut().filter(|e| e.new.is_empty()) {
             let old = text(&edit.span);
 
             if old.starts_with('(') && !old.contains(')') {
                 edit.span.start += 1;
+                kept += 1;
+            } else if kept > 0 && !old.is_empty() && old.chars().all(|c| c == ')') {
+                edit.span.end -= 1;
+                kept -= 1;
             }
         }
 

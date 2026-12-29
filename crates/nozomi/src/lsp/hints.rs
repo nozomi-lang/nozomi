@@ -420,8 +420,17 @@ impl<'a> Hints<'a> {
         arms.iter().for_each(|arm| self.exprs(arm.guard.iter().chain([&arm.body]), names));
     }
 
-    /// Finds the `let`s inside an expression.
+    /// Finds the `let`s inside an expression, and the arguments that a call looks inside of.
     fn expr(&mut self, e: &'a Expr, names: &mut TypeFormatter) {
+        if let Some((steps, at)) = self.analysis.led.get(&e.span).zip(self.here(&e.span)) {
+            let (at, open, close) = annotate::behind(self.text, at, *steps);
+            self.found.push((at.start, open));
+
+            if !close.is_empty() {
+                self.found.push((at.end, close));
+            }
+        }
+
         match &e.kind {
             ExprKind::Block(stmts) => stmts.iter().for_each(|s| self.stmt(s, names)),
             ExprKind::Str(parts) | ExprKind::Tagged { parts, .. } => {

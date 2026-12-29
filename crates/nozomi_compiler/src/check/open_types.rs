@@ -17,6 +17,8 @@ pub enum Place {
     Generics,
     /// The result of a function whose body starts here.
     Result(usize),
+    /// An argument that `Deref` is followed for this often.
+    Behind(usize),
 }
 
 pub struct Open {

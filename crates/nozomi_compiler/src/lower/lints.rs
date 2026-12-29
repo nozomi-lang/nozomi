@@ -41,6 +41,11 @@ impl<'a> Lowerer<'a> {
     /// `f &x`, where the function borrows `x` without the `&` too.
     pub(super) fn check_borrow(&mut self, a: &Arg<'a>) {
         let Arg::Ast(e) = a else { return };
+
+        if self.t.led_anyway.contains(&e.span) {
+            return self.needless_stars(e);
+        }
+
         let ExprKind::Ref { mutable: false, expr } = &e.kind else { return };
 
         let (place, extra) = match &expr.kind {
@@ -61,6 +66,29 @@ impl<'a> Lowerer<'a> {
         let mut w = CheckError::new("needless-borrow", &sign, "a call borrows this by itself");
         w.help = Some(format!("leave out the `{extra}`"));
         w.fix = Fix::replace(Applies::Machine, sign, "");
+        self.warnings.push(w);
+    }
+
+    /// `f &*x`, where `x` is a pointer of Rust that a call looks inside of.
+    fn needless_stars(&mut self, e: E<'a>) {
+        let mut pointer = e;
+
+        while let ExprKind::Ref { expr, .. } | ExprKind::Unary(UnOp::Deref, expr) = &pointer.kind {
+            pointer = expr;
+        }
+
+        let signs = if matches!(e.kind, ExprKind::Ref { .. }) { "&*" } else { "*" };
+        let place = e.span.start..pointer.span.start;
+        let mut w = CheckError::new("needless-borrow", &place, "a call looks inside this by itself");
+        w.help = Some(format!("leave out the `{signs}`"));
+        w.fix = Fix::replace(Applies::Machine, place, "");
+
+        // `&*(*x)`
+        if let Some(fix) = w.fix.as_mut().filter(|_| pointer.span.end < e.span.end) {
+            let end = Fix::replace(Applies::Machine, pointer.span.end..e.span.end, "");
+            fix.edits.extend(end.into_iter().flat_map(|end| end.edits));
+        }
+
         self.warnings.push(w);
     }
 }

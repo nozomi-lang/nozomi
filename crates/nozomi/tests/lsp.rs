@@ -1758,6 +1758,34 @@ fn right_hinted(name: &str, source: &str) -> String {
     shown
 }
 
+/// A `Deref` of a crate runs code, so its place is shown.
+#[test]
+fn hints_show_where_a_call_looks_inside_a_pointer_of_rust() {
+    let source = r##"use Rust.std.rc.Rc
+use Rust.std.sync.{Arc, Mutex}
+
+struct Board
+  names: Vector<String>
+
+let count (board: &Board) (more: usize) = board.names.len + more
+let size (board: &Board) = board.names.len
+let add (board: &mut Board) (name: String) = board.names.push name
+
+let main () =
+  let shared: Arc<Board> = Arc.new (Board { names: ["Ada"] })
+  let around: Rc<Arc<Board>> = Rc.new shared.clone
+  let locked: Mutex<Board> = Mutex.new (Board { names: [] })
+  let mut board: Rust.std.sync.MutexGuard<Board> = locked.lock.unwrap
+  add (&mut board) "Kit"
+  print "#{count shared 1} #{size around} #{shared |> size} #{size (Arc.new (Board { names: [] }))}"
+"##;
+    let shown = open_hinted("hints-behind", source);
+    assert!(shown.contains("  add (&mut *board) \"Kit\"\n"), "{shown}");
+    let line =
+        r##"#{count &*shared 1} #{size &*(*around)} #{&*shared |> size} #{size &*(Arc.new (Board { names: [] }))}"##;
+    assert!(shown.contains(line), "{shown}");
+}
+
 /// The hint of a value that keeps a `&mut` asks for nothing more than the program has.
 #[test]
 fn a_hint_for_a_mut_in_a_value_is_right() {

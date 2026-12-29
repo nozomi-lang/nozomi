@@ -140,6 +140,7 @@ impl<'a> Lowerer<'a> {
         });
         let or_way_out = way_out.map(|way| format!(", or {way}")).unwrap_or_default();
         let needed_by = self.reason(&place.span);
+        let steps = self.t.led.get(&place.span).copied();
         let lent_from = root(place).and_then(|n| self.bound.get(n)).and_then(|at| self.lent_from.get(at)).cloned();
         let err = self.error(
             "move-out-of-borrow",
@@ -178,6 +179,12 @@ impl<'a> Lowerer<'a> {
                 None => "",
             };
             err.help = Some(format!("it can't be copied: borrow it with `&`{owned}{or_way_out}"));
+            return;
+        }
+
+        if let Some(steps) = steps {
+            let place = format!("{}x{}", "(*".repeat(steps), ")".repeat(steps));
+            err.help = Some(format!("a call only borrows what is behind this: write `{place}.clone` for a copy"));
             return;
         }
 

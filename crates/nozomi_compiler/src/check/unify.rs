@@ -269,6 +269,47 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// The type of an argument for a parameter that takes a `wanted`. A call looks inside a
+    /// pointer of Rust by itself: a `State<Arc<Board>>` leads to a `Board`.
+    pub(super) fn led_to(&mut self, wanted: &Ty, given: &Ty, span: &Span) -> Ty {
+        if let Some((pointer, stars)) = self.behind.get(span).cloned() {
+            if self.steps_to(wanted, &pointer, span).is_some_and(|(steps, _)| steps == stars) {
+                self.led_anyway.insert(span.clone());
+            }
+        }
+
+        let Some((steps, t)) = self.steps_to(wanted, given, span) else { return given.clone() };
+        self.led.insert(span.clone(), steps);
+        self.note_open(Place::Behind(steps), span, &t);
+        t
+    }
+
+    /// How often `Deref` has to be followed from a type that isn't `wanted` itself.
+    fn steps_to(&mut self, wanted: &Ty, from: &Ty, span: &Span) -> Option<(usize, Ty)> {
+        let is_open = |t: &Ty| matches!(t, Ty::Var(_) | Ty::Error);
+        let mut t = self.resolve(from);
+
+        if !self.is_rust(&t) || is_open(&self.resolve(wanted)) || self.could_be(wanted, &t) {
+            return None;
+        }
+
+        // A type can lead to itself.
+        for steps in 1..=8 {
+            let target = self.rust_target(&t, span)?;
+            t = self.resolve(&target);
+
+            if is_open(&t) {
+                return None;
+            }
+
+            if self.could_be(wanted, &t) {
+                return Some((steps, t));
+            }
+        }
+
+        None
+    }
+
     /// The amount of a shift has the type of its value.
     fn wrong_amount(&mut self, expected: &str, found: &str, amount: &Span) {
         let e = self.error("type-mismatch", amount, format!("expected `{expected}`, found `{found}`"));

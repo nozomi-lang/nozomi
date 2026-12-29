@@ -1,0 +1,52 @@
+// A call looks inside a pointer of Rust by itself: a guard, an `Arc`, or one in the other.
+
+use Rust.shapes.search.nearest.farthest
+use Rust.std.cell.RefCell
+use Rust.std.rc.Rc
+use Rust.std.sync.{Arc, Mutex}
+
+struct Board
+  names: Vector<String>
+
+impl Board
+  let is_as_long &self (other: &Board) = self.names.len == other.names.len
+
+let count (board: &Board) = board.names.len
+let add (board: &mut Board) (name: String) = board.names.push name
+let first ~(of: &Vector<String>) (or: &String) = of.first.unwrap_or or |> .clone
+let loud (text: &String) = text.upper
+let holders (board: &Arc<Mutex<Board>>) = Arc.strong_count board
+let keep (board: &Board) (all: &mut Vector<usize>) = all.push board.names.len
+
+let main () =
+  let shared = Arc.new (Mutex.new (Board { names: ["Ada"] }))
+  let mut board = shared.lock.unwrap
+  add (&mut board) "Kit"
+  add &mut *board "Bo"
+  print "#{count board} #{count &board} #{count &*board}"
+  print "#{holders shared}"
+
+  // As often as it takes.
+  let twice = Rc.new (Arc.new (Board { names: ["Mia", "Tom"] }))
+  print "#{count twice} #{twice |> count}"
+
+  let names = Arc.new ["Zoe"]
+  let name = Rc.new "Lu"
+  print "#{first ~of:names name} #{loud name} #{name |> loud}"
+
+  // Also in a call of Rust, and of a method.
+  let numbers = Arc.new [4, 9, 2]
+  print "#{farthest numbers 3:?} #{twice.is_as_long board}"
+
+  let cell = Rc.new (RefCell.new (Board { names: [] }))
+  add (&mut cell.borrow_mut) "Eve"
+  print "#{count cell.borrow} #{cell.borrow.is_as_long cell.borrow}"
+
+  // An item of a list, and the parameter of a `fun`.
+  let many = [Rc.new (Board { names: [] }), Rc.new (Board { names: ["Ann"] })]
+  let mut all = Vector.new
+
+  for board in &many
+    keep board &mut all
+
+  print "#{all:?} #{many.map (fun board -> count board):?} #{count many[1]}"

@@ -402,6 +402,32 @@ let main () =
     print n
 ```
 
+## Types That Lead to Another
+
+A guard of a lock, an `Arc`, a `Box` or a `State` of `axum` has another value in it. As in Rust,
+its fields and methods are there directly, and a call looks inside it by itself:
+
+```fsharp
+use Rust.std.sync.{Arc, Mutex}
+
+struct Board
+  names: Vector<String>
+
+let size (board: &Board) = board.names.len
+let add (board: &mut Board) name = board.names.push name
+
+let main () =
+  let shared = Arc.new (Mutex.new (Board { names: [] }))
+  let mut board = shared.lock.unwrap
+  add (&mut board) "Ada"
+  print (size board)
+```
+
+This follows the `Deref` of Rust, as often as it takes, and only for an argument that doesn't
+fit already. A struct of yours is never looked into. The `Deref` of a crate can run code, so
+editors show the `&*` that you didn't write, and `nozomi types` writes it. Elsewhere it is up to
+you: `let board: &Board = &*shared`, or `(*shared).clone` for a copy.
+
 ## Types That Borrow
 
 What a Rust type has in its brackets counts, with the `&`s in it. The
