@@ -163,7 +163,9 @@ benches/fannkuch.nz:9:19: `Vector.filled size 0`
   needs no memory, but `let mut own = PRIMES` makes a new list.
 - What a closure gets memory for is shown where the closure is written, and not where it is
   called.
-- Nozomi can't look into Rust code, so a call of that is always shown.
+- Nozomi can't look into Rust code, so a call of that is always shown. If the text it lends is
+  copied into a `String`, that is said too. [Paths and Other Texts](rust-crates.md#paths-and-other-texts)
+  has the rules.
 - Without a function, it shows how many such places each one has.
 
 As with the checks, this is what Nozomi leaves to `rustc`.

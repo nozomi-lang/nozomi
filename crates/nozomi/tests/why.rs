@@ -95,3 +95,59 @@ names.nz:9:3: `print names.len`
     assert!(all.contains("        2        1  main  names.nz:3:"), "{all}");
     assert!(all.contains("`nozomi why alloc main names.nz` shows"), "{all}");
 }
+
+/// Nozomi can't see into Rust code, but the copies of its texts are Nozomi's own.
+#[test]
+fn it_shows_the_texts_of_rust_that_are_copied() {
+    let folder = for_test("why-alloc-rust-texts");
+    let write = |file: &str, text: &str| {
+        let file = folder.join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    };
+    write("texts/Cargo.toml", "[package]\nname = \"texts\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(
+        "texts/src/lib.rs",
+        "use std::{borrow::Cow, path::{Path, PathBuf}};
+
+pub struct Texts(PathBuf);
+impl Texts {
+    pub fn new() -> Texts { Texts(\"a/b\".into()) }
+    pub fn path(&self) -> &Path { &self.0 }
+    pub fn tidy(&self) -> Option<Cow<'_, str>> { self.0.to_str().map(Cow::Borrowed) }
+    pub fn parts(&self) -> impl Iterator<Item = &Path> { self.0.ancestors() }
+    pub fn into_path(self) -> PathBuf { self.0 }
+}
+",
+    );
+    write("package.toml", "[package]\nname = \"why\"\n\n[rust]\ntexts = { path = \"texts\" }\n");
+    write(
+        "main.nz",
+        "use Rust.texts.Texts
+
+let main () =
+  let texts = Texts.new
+  let path = texts.path
+  let tidy = texts.tidy
+  for part in texts.parts
+    print part
+  print \"#{path} #{tidy:?} #{texts.into_path}\"
+",
+    );
+    let found = nozomi(&folder, &["why", "alloc", "main", "main.nz"]).unwrap();
+    let unseen = "this is Rust code, and Nozomi doesn't see whether it gets memory";
+    let copied =
+        |text: &str| format!("the text of a {text}, and Nozomi doesn't see whether the Rust code gets memory too");
+
+    for (at, why) in [
+        ("4:15: `Texts.new`", unseen.into()),
+        ("5:14: `texts.path`", copied("`&Path` is copied into a `String`")),
+        ("6:14: `texts.tidy`", copied("`Cow<str>` is copied into a `String` if it is only borrowed")),
+        ("9:30: `texts.into_path`", unseen.into()),
+    ] {
+        assert!(found.contains(&format!("main.nz:{at}\n    {why}\n")), "{at} in {found}");
+    }
+
+    let round = "main.nz:7:15: `texts.parts`\n    in each round, the text of a `&Path` is copied into a `String`\n";
+    assert!(found.contains(round), "{found}");
+}

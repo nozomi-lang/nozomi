@@ -1,0 +1,6 @@
+[package]
+name = "walk"
+
+[rust]
+url = "2"
+walkdir = "2"

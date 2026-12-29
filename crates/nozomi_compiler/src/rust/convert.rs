@@ -653,6 +653,7 @@ impl Printer<'_> {
                 Text::Str => format!("nz::text_from(::std::string::String::from(::std::ops::Deref::deref(&{x})))"),
                 Text::String => format!("nz::text_from({x})"),
                 Text::Cow => format!("nz::text_from({x}.into_owned())"),
+                Text::PathBuf | Text::OsString => format!("nz::text_from_path({x})"),
                 _ => format!("nz::text_from({x}.to_string_lossy().into_owned())"),
             },
             RustTy::Vec(t) if self.stays(t) => self.new_vector(&taken(t), format!("nz::vector_from({x})")),

@@ -1,0 +1,33 @@
+use Rust.shapes.{
+  broken_path,
+  is_name_at,
+  is_path_at,
+  is_text_at,
+  name_there,
+  path_there,
+  text_there,
+}
+
+struct Kept
+  path: String
+  others: Vector<String>
+
+let through (path: String) : String = path
+
+/// A path, a name and the text of a `Cow` stay where they are in memory when a
+/// function of the program gets them and gives them back to Rust.
+let main () =
+  let (path, at) = path_there
+  print "#{path} #{path.len}"
+  print (is_path_at (through path) at)
+  let (path, at) = path_there
+  let kept = Kept { path, others: [] }
+  print (is_path_at kept.path at)
+  let (name, at) = name_there
+  print (is_name_at (through name) at)
+  let (text, at) = text_there
+  print (is_text_at (through text) at)
+
+  // What isn't UTF-8 in a path is `�` in a String.
+  let broken = broken_path
+  print "#{broken} #{broken.chars.count}"

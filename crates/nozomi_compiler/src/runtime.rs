@@ -1127,6 +1127,10 @@ pub fn lend_list<T>(x: &[T]) -> Lent<'_, Vector<T>> {
 // Rust and Nozomi get memory from the same place and describe it to it the
 // same way, so text and lists change hands without a copy.
 pub fn text_from(text: std::string::String) -> String { text.into() }
+/// What isn't UTF-8 in it becomes `�`, and only then is this a copy.
+pub fn text_from_path(path: impl Into<std::ffi::OsString>) -> String {
+    text_from(path.into().into_string().unwrap_or_else(|path| path.to_string_lossy().into_owned()))
+}
 pub fn rust_text(text: String) -> std::string::String {
     // The bytes of a literal belong to the program.
     if text.f_utf8.f_block.f_size == 0 { return std::string::String::from(&*text) }

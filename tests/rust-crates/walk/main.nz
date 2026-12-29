@@ -1,0 +1,52 @@
+use Rust.std.env.temp_dir
+use Rust.std.fs.{canonicalize, create_dir_all, remove_dir_all, write}
+use Rust.std.process.id
+use Rust.url.Url
+use Rust.walkdir.{DirEntry, WalkDir}
+
+/// `PathBuf`, `&Path` and `Cow<str>` from real crates, in functions and structs of
+/// the program: each is a `String`.
+struct Found
+  path: String
+  name: String?
+
+struct Page
+  url: Url
+  pairs: Vector<(String, String)>
+
+let path_of (entry: DirEntry) : String = entry.into_path
+let name_of (entry: &DirEntry) : String? = Some entry.file_name
+let is_below (entry: &DirEntry) (folder: &String) : bool = entry.path.starts_with folder
+
+let find (folder: &String) : Result<Vector<Found>, Error> =
+  let mut all = Vector.new
+  for entry in WalkDir.new folder |> .sort_by_file_name
+    let entry = try entry
+    if is_below entry folder && entry.file_type.is_file then
+      let name = name_of entry
+      all.push (Found { path: path_of entry, name })
+  Ok all
+
+let url_of (path: &String) : Result<Url, ()> = Url.from_file_path path
+let back (url: &Url) : Result<String, ()> = url.to_file_path
+let pairs (url: &Url) : Vector<(String, String)> = url.query_pairs.collect
+let page (text: &String) : Result<Page, Error> =
+  let url = try Url.parse text
+  Ok (Page { pairs: pairs url, url })
+
+let main () =
+  let folder = "#{(canonicalize temp_dir).unwrap}/nozomi walk #{id}"
+  create_dir_all "#{folder}/in" |> .unwrap
+  write "#{folder}/a.txt" "a" |> .unwrap
+  write "#{folder}/in/b c.txt" "b" |> .unwrap
+
+  for found in (find folder).unwrap
+    let url = (url_of found.path).unwrap
+    let path = url.path
+    let last = path.split "/" |> .last
+    print "#{found.name:?} #{last:?} #{(back url).unwrap == found.path}"
+  remove_dir_all folder |> .unwrap
+  print (find folder |> .is_err)
+
+  let page = page "https://example.com/?name=a%20b&x=1+2" |> .unwrap
+  print "#{page.pairs:?} #{page.url.path}"

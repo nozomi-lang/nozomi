@@ -3,6 +3,7 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -1405,4 +1406,38 @@ pub fn room<T: Extent>(of: T) -> i64 {
 /// Any kind of range, as `drain` and `get_range` take.
 pub fn between(items: &[u32], range: impl std::ops::RangeBounds<usize>) -> Vec<u32> {
     items[(range.start_bound().cloned(), range.end_bound().cloned())].to_vec()
+}
+
+/// Texts of other kinds, each with the place in memory where it is.
+pub fn path_there() -> (PathBuf, usize) {
+    let path = PathBuf::from("some/path/to/a/file");
+    let at = path.as_os_str().as_encoded_bytes().as_ptr() as usize;
+    (path, at)
+}
+pub fn is_path_at(path: PathBuf, at: usize) -> bool {
+    path.as_os_str().as_encoded_bytes().as_ptr() as usize == at
+}
+pub fn name_there() -> (OsString, usize) {
+    let name = OsString::from("the name of a file");
+    let at = name.as_encoded_bytes().as_ptr() as usize;
+    (name, at)
+}
+pub fn is_name_at(name: OsString, at: usize) -> bool {
+    name.as_encoded_bytes().as_ptr() as usize == at
+}
+pub fn text_there() -> (Cow<'static, str>, usize) {
+    let text = String::from("a text that a `Cow` owns");
+    let at = text.as_ptr() as usize;
+    (Cow::Owned(text), at)
+}
+pub fn is_text_at(text: Cow<'_, str>, at: usize) -> bool {
+    text.as_ptr() as usize == at
+}
+/// A path that no `String` can be.
+pub fn broken_path() -> PathBuf {
+    #[cfg(unix)]
+    let name: OsString = std::os::unix::ffi::OsStringExt::from_vec(vec![b'a', 0xff, b'b']);
+    #[cfg(windows)]
+    let name: OsString = std::os::windows::ffi::OsStringExt::from_wide(&[0x61, 0xd800, 0x62]);
+    name.into()
 }

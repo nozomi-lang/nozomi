@@ -7,6 +7,7 @@ use super::{text, walk, Found, Node};
 use crate::core::{has_any_part, DynType, Expr, Function, Iter, Kind, Program, Stmt, Ty, TypeKind};
 use crate::link::Sources;
 use crate::rust::{extended_by_steps, pushed_parts};
+use crate::rust_crates::{RustTy, Text};
 use std::collections::{HashMap, HashSet};
 
 /// The functions that can get memory.
@@ -126,6 +127,7 @@ pub(super) fn find(f: &Function, all: &Allocating, sources: &Sources, program: &
         let at = match &node {
             Node::Expr(e) => &e.span,
             Node::Stmt(Stmt::For { iter: Iter::User(x, _), .. }) => &x.span,
+            Node::Stmt(Stmt::For { iter: Iter::Rust(x, _), .. }) => &x.span,
             Node::Stmt(_) => return,
         };
 
@@ -188,6 +190,9 @@ impl<'a> Places<'a> {
                 self.free(x);
                 return None;
             }
+            Node::Stmt(Stmt::For { iter: Iter::Rust(_, item), .. }) => {
+                return copied_text(item, false).map(|copy| format!("in each round, {copy}"));
+            }
             Node::Stmt(_) => return None,
         };
 
@@ -219,7 +224,11 @@ impl<'a> Places<'a> {
                 None
             }
             Kind::Scope(..) | Kind::Keeping(..) => self.future(e),
-            Kind::Rust(..) => Some("this is Rust code, and Nozomi doesn't see whether it gets memory".into()),
+            Kind::Rust(f, _) => Some(match copied_text(&f.ret, false) {
+                Some(copy) => format!("{copy}, and Nozomi doesn't see whether the Rust code gets memory too"),
+                None => "this is Rust code, and Nozomi doesn't see whether it gets memory".into(),
+            }),
+            Kind::FromRust(t, _) => copied_text(t, false),
             Kind::Std(name, xs) => self.of_std(name, xs, e),
             _ => None,
         }
@@ -289,6 +298,22 @@ impl<'a> Places<'a> {
             }
             _ => false,
         }
+    }
+}
+
+/// What Rust still has is copied into a `String`. `is_lent`: the value is behind a `&`.
+fn copied_text(t: &RustTy, is_lent: bool) -> Option<String> {
+    let copied = |kind: &str| Some(format!("the text of a `{kind}` is copied into a `String`"));
+
+    match t {
+        RustTy::Ref(_, t) => copied_text(t, true),
+        RustTy::Text(Text::Path | Text::PathBuf) if is_lent => copied("&Path"),
+        RustTy::Text(Text::OsStr | Text::OsString) if is_lent => copied("&OsStr"),
+        RustTy::Text(Text::Cow) if is_lent => copied("&Cow<str>"),
+        RustTy::Text(Text::Cow) => copied("Cow<str>").map(|text| text + " if it is only borrowed"),
+        // It stays Rust's own.
+        RustTy::Named(..) | RustTy::Fn(..) => None,
+        _ => t.parts().into_iter().find_map(|t| copied_text(t, is_lent)),
     }
 }
 

@@ -119,6 +119,36 @@ In a generic Rust call such as `Rust.serde_json.to_string`, a Map becomes a
 `HashMap` and a Set becomes a `HashSet`. Their order can change. A Rust
 function that takes either of them by mutable reference is unsupported.
 
+## Paths and Other Texts
+
+Rust has many types for text. A `PathBuf`, an `OsString` and a `Cow<str>` are each a `String`
+in Nozomi, and so are borrows of them, also in an Option, a Result, a tuple or a Vector.
+Functions and structs of yours can take, keep and return them. Here with `url = "2"` and
+`walkdir = "2"`:
+
+```fsharp
+use Rust.url.Url
+use Rust.walkdir.DirEntry
+
+struct Page
+  url: Url
+  pairs: Vector<(String, String)>
+
+let path_of (entry: DirEntry) : String = entry.into_path
+let file_of (page: &Page) : Result<String, ()> = page.url.to_file_path
+let page (url: Url) = Page { pairs: url.query_pairs.collect, url }
+```
+
+- What Rust gives away isn't copied: a `PathBuf`, an `OsString`, a `String`, and a `Cow`
+  that owns its text. Given away to Rust again, it isn't copied either, so a path can go
+  through your functions from one crate to another.
+- What Rust only lends is copied: a `&Path`, a `&OsStr`, and a `Cow` that borrows its text.
+  [`nozomi why alloc`](commands.md#what-gets-memory) shows where. A `&str` is copied only if
+  it is kept.
+- A path doesn't have to be UTF-8, and a `String` does. Each part of a path that isn't
+  becomes a `�`, without an error, so that `String` is no longer the name of the file. If you
+  need such files, give Rust the value that has the path, such as the `DirEntry`.
+
 ## Types That Borrow
 
 What a Rust type has in its brackets counts, with the `&`s in it. The
