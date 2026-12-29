@@ -306,6 +306,19 @@ pub struct RustFn {
     pub walks: Vec<Walk>,
     /// What it takes last is a text that lasts as long as the program.
     pub is_static: bool,
+    /// What it asks of its type parameters, where that depends on how Rust gets a value.
+    pub asks: Vec<(String, Ask)>,
+}
+
+/// A bound that a borrow and the value itself, or a `&str` and a `String`, don't both have.
+#[derive(Debug, Clone)]
+pub enum Ask {
+    /// `Clone`, `Copy` or `Debug`
+    Std(&'static str),
+    /// `Extend` with this type in its brackets.
+    Extend(RustTy),
+    /// A trait of a crate. Do a `str`, a `&str` and a `String` have it?
+    OfText(String, [bool; 3]),
 }
 
 /// An argument that can be any iterator: `numbers: impl Iterator<Item = u32>`.
@@ -393,14 +406,17 @@ pub struct RustType {
     pub lifetimes: usize,
     pub is_struct: bool,
     pub clone: bool,
-    /// Which of its type parameters have to be `Copy`, and `Clone`, so that it is.
+    /// Which of its type parameters have to be `Copy`, `Clone` and `Debug`, so that it is.
     pub copy_if: Vec<bool>,
     pub clone_if: Vec<bool>,
+    pub debug_if: Vec<bool>,
     /// Can it go to another thread (`Send`), and can threads share it (`Sync`)?
     pub send: OnThreads,
     pub sync: OnThreads,
     pub display: bool,
     pub debug: bool,
+    /// Which of `Clone`, `Copy` and `Debug` it surely doesn't have.
+    pub lacks: Vec<&'static str>,
     /// Its fields, or those of each variant, by `field` or `Variant.0`.
     pub fields: HashMap<String, RustTy>,
     /// The structs and variants with a field the program can't see: `""` for

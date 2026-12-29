@@ -10,6 +10,7 @@ use std::str::FromStr;
 
 pub use shapes_base::*;
 
+pub mod asks;
 pub mod books;
 pub mod calls;
 pub mod changes;

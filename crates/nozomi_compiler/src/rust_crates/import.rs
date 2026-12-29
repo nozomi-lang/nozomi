@@ -268,6 +268,9 @@ const ASKED_OF_STD: &[&str] = &[
 /// Those that a type of a crate surely lacks if it has no impl. A borrow has them only
 /// if the value does.
 const ASKED_OF_RUST: &[&str] = &["Default", "Display", "Eq", "Hash", "Ord", "PartialEq", "PartialOrd"];
+/// Traits that a borrow can have when the value doesn't, or the other way around. Only lowering
+/// knows which one Rust gets.
+const ASKED_AS_GIVEN: &[&str] = &["Clone", "Copy", "Debug"];
 /// Traits that a `&[T]` has, and neither a `Vec` nor an array.
 const ONLY_LENT: &[&str] = &["BufRead", "Read", "ToSocketAddrs"];
 /// Traits that say something about a value, and give it no methods.
@@ -933,10 +936,12 @@ impl Importer {
             clone: false,
             copy_if: vec![],
             clone_if: vec![],
+            debug_if: vec![],
             send: OnThreads::default(),
             sync: OnThreads::default(),
             display: false,
             debug: false,
+            lacks: vec![],
             fields: HashMap::new(),
             partial: HashSet::new(),
         };
@@ -1616,10 +1621,12 @@ impl Importer {
                 clone: false,
                 copy_if: vec![],
                 clone_if: vec![],
+                debug_if: vec![],
                 send: OnThreads::default(),
                 sync: OnThreads::default(),
                 display: false,
                 debug: false,
+                lacks: vec![],
                 fields: HashMap::new(),
                 partial: [String::new()].into_iter().collect(),
             };
@@ -2028,6 +2035,7 @@ impl Importer {
                 to_threads: vec![],
                 walks: vec![],
                 is_static: false,
+                asks: vec![],
             },
         )
     }
@@ -2105,6 +2113,7 @@ impl Importer {
                     to_threads: vec![],
                     walks: vec![],
                     is_static: false,
+                    asks: vec![],
                 };
                 (def, f)
             }
@@ -2574,6 +2583,9 @@ impl Importer {
         }
 
         let keeps = keeps(&inputs, &scope.lifetimes, &around);
+        let of_objects: Vec<_> = objects.iter().map(|(own, b)| (own.clone(), vec![*b])).collect();
+        let asks = [open.as_slice(), &of_objects, &bounds_of_others(data)].concat();
+        let asks = self.asks(&asks, &scope);
         let to_threads = to_threads(&inputs, &around, &scope.docs);
         let is_value = false;
         let mut f = RustFn {
@@ -2590,6 +2602,7 @@ impl Importer {
             to_threads,
             walks: vec![],
             is_static: inputs.last().is_some_and(is_static_text),
+            asks,
         };
 
         if !self.is_called_by_rust {
@@ -2605,6 +2618,60 @@ impl Importer {
         Ok((def, f))
     }
 
+    /// See `Ask`.
+    fn asks(&mut self, bounds: &[(String, Vec<&Json>)], scope: &Scope) -> Vec<(String, Ask)> {
+        let mut out = Vec::new();
+
+        for (own, b) in bounds.iter().flat_map(|(own, all)| all.iter().filter_map(move |b| Some((own, bound(b)?)))) {
+            let Some(path) = b.id.and_then(|id| scope.docs.declared(id)).map(|d| d.path.clone()) else { continue };
+            let is_std = STD.contains(&path[0].as_str());
+            let short = path[path.len() - 1].as_str();
+
+            let ask = match (short, b.id) {
+                _ if is_std && ASKED_AS_GIVEN.contains(&short) => {
+                    ASKED_AS_GIVEN.iter().find(|tr| **tr == short).map(|tr| Ask::Std(tr))
+                }
+                ("Extend", _) if is_std => only_type_arg(b.args).and_then(|t| self.ty(t, scope).ok()).map(Ask::Extend),
+                (_, Some(id)) if !is_std && !has_type_args(&b, "") => {
+                    self.texts_with(&scope.docs, id).map(|texts| Ask::OfText(short.to_string(), texts))
+                }
+                _ => None,
+            };
+            out.extend(ask.map(|ask| (own.clone(), ask)));
+        }
+
+        out
+    }
+
+    /// Which of `str`, `&str` and `String` have this trait of a crate, if some have it and
+    /// others don't.
+    fn texts_with(&mut self, docs: &Rc<Docs>, tr: Id) -> Option<[bool; 3]> {
+        let (docs, tr) = self.origin(docs, tr).ok()?;
+        let mut found = [false; 3];
+
+        for imp in ids(inner(docs.item(tr)?).1.get("implementations")) {
+            let of = inner(docs.item(imp)?).1.get("for")?;
+            let is_str = |t: &Json| t.get("primitive").and_then(Json::str) == Some("str");
+
+            match of.only()? {
+                // An `impl` for each `T` can be for any of them.
+                ("generic", _) => return None,
+                ("primitive", _) if is_str(of) => found[0] = true,
+                ("borrowed_ref", t) => match t.get("type")? {
+                    t if t.get("generic").is_some() => return None,
+                    t => found[1] |= is_str(t),
+                },
+                ("resolved_path", path) => {
+                    let path = docs.declared(id(path.get("id")?)?)?;
+                    found[2] |= path.path.last().is_some_and(|n| n == "String");
+                }
+                _ => {}
+            }
+        }
+
+        (found.contains(&true) && found.contains(&false)).then_some(found)
+    }
+
     /// The name of a trait that a function asks for, if it can be known here which
     /// types don't have it. `own` is the type parameter. `far`: also one of another crate.
     fn asked_trait(&mut self, docs: &Rc<Docs>, own: &str, asked: &Bounded, far: bool) -> Option<String> {
@@ -2612,6 +2679,11 @@ impl Importer {
         let declared = docs.declared(id)?;
 
         if STD.contains(&declared.path[0].as_str()) {
+            // See `asks`.
+            if far && asked.trait_ == "Copy" {
+                return None;
+            }
+
             // `T: PartialEq<Q>` compares with another type.
             let is_other = asked.trait_.starts_with("Partial") && has_type_args(asked, own);
             let is_known = ASKED_OF_STD.contains(&asked.trait_.as_str()) && !is_other;
@@ -3158,6 +3230,7 @@ impl Importer {
             def.params.insert(0, self.param("self".into(), &f.params[0]));
             def.walks.iter_mut().for_each(|i| *i += 1);
             add_generics(&mut def, &mut f, of, &bounds);
+            f.asks.extend(self.asks(&bounds, scope));
 
             // The `T` of `impl<T: IntoParts> IntoReply for (u16, T)`.
             for g in &mut f.generics {
@@ -3753,6 +3826,9 @@ impl Importer {
             self.asked.extend(ASKED_OF_RUST.iter().map(|tr| (answer(tr), vec![])));
         }
 
+        let ty = self.crates.types.get_mut(&p.name).expect("defined types are listed");
+        ty.lacks = ASKED_AS_GIVEN.to_vec();
+
         for id in ids(data.get("impls")) {
             let Some(imp) = p.docs.item(id).map(|i| inner(i).1) else { continue };
 
@@ -3764,7 +3840,10 @@ impl Importer {
 
             // The crate can `use` it by another name.
             let declared = tr.get("id").and_then(super::docs::id).and_then(|id| p.docs.declared(id));
-            let key = declared.and_then(|d| d.path.last()).map(|n| answer(n));
+            let named = declared.and_then(|d| d.path.last());
+            let key = named.map(|n| answer(n));
+            let ty = self.crates.types.get_mut(&p.name).expect("defined types are listed");
+            ty.lacks.retain(|tr| named.is_none_or(|n| n != tr));
 
             if let Some(key) = key.filter(|key| self.asked.contains_key(key)) {
                 let of = having(imp.get("for").unwrap_or(&Json::Null), &self.params_of(&p.docs, imp), &p.docs);
@@ -3809,7 +3888,10 @@ impl Importer {
                 "Send" if is_general => ty.send = on_threads(imp),
                 "Sync" if is_general => ty.sync = on_threads(imp),
                 "Display" => ty.display = true,
-                "Debug" => ty.debug = true,
+                "Debug" => {
+                    ty.debug = true;
+                    ty.debug_if = if is_general { parameters_with(imp, "Debug") } else { vec![] };
+                }
                 "FromStr" => self.crates.parsed.push(RustTy::Named(p.name.clone(), for_args.clone())),
                 _ => {}
             }
@@ -4136,6 +4218,7 @@ impl Importer {
                 }
             };
             add_generics(&mut def, &mut f, &of, &by_call);
+            f.asks.extend(self.asks(&asked_of_all, &scope));
 
             // `impl<S: Send + Sync> Router<S>`
             if let Some(inputs) = data.get("sig").and_then(|sig| sig.get("inputs")) {
@@ -4362,6 +4445,17 @@ fn predicates(data: &Json) -> impl Iterator<Item = (&Json, &[Json])> {
     let all = data.get("generics").and_then(|g| g.get("where_predicates")).map(|p| p.items()).unwrap_or_default();
     let all = all.iter().filter_map(|w| w.get("bound_predicate"));
     all.filter_map(|w| Some((w.get("type")?, w.get("bounds")?.items())))
+}
+
+/// What a method asks of the type parameters around it.
+fn bounds_of_others(data: &Json) -> Vec<(String, Vec<&Json>)> {
+    let own = type_params(data);
+    let others = predicates(data).filter_map(|(t, bounds)| {
+        let name = t.get("generic")?.str()?;
+        let is_own = own.iter().any(|p| p.0 == name);
+        (!is_own).then(|| (name.to_string(), bounds.iter().collect()))
+    });
+    others.collect()
 }
 
 /// The name of a type parameter for what is in `own`, if all that a function

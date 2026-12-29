@@ -1,0 +1,129 @@
+//! What a Rust function asks of the types it gets, where a borrow and the value itself have
+//! different answers. The checker's types have no borrows, so only here it can be known.
+
+use super::*;
+use crate::rust_crates::{Ask, Text};
+
+impl<'a> Lowerer<'a> {
+    /// An error for each bound that `types`, the type parameters of a call, surely don't meet.
+    pub(super) fn check_asks(&mut self, asks: &[(String, Ask)], types: &HashMap<String, RustTy>, span: &Span) {
+        let mut said = Vec::new();
+
+        for (name, ask) in asks {
+            let Some(t) = types.get(name) else { continue };
+
+            let message = match ask {
+                Ask::Std(tr) => {
+                    let Some(lacks) = self.first_without(t, tr) else { continue };
+                    let (whole, lacks) = (self.shown(t, span), self.shown(&lacks, span));
+                    let why = if whole == lacks { String::new() } else { format!(", because `{lacks}` doesn't") };
+                    format!("`{whole}` doesn't implement `{tr}`, which this Rust function needs{why}")
+                }
+                Ask::Extend(item) => {
+                    let item = item.with(types);
+
+                    if self.may_extend(t, &item, span) {
+                        continue;
+                    }
+
+                    let (t, item) = (self.shown(t, span), self.shown(&item, span));
+                    format!("a `{t}` can't be extended with a `{item}`, which this Rust function does")
+                }
+                Ask::OfText(tr, has) => {
+                    let Some(i) = kind_of_text(t).filter(|i| !has[*i]) else { continue };
+                    let kinds = ["str", "&str", "String"];
+                    let other = kinds.iter().zip(has).find(|(_, has)| **has).map_or("", |(kind, _)| kind);
+                    format!("Rust gets this text as a `{}`, and only a `{other}` implements `{tr}`", kinds[i])
+                }
+            };
+
+            if !said.contains(&message) {
+                self.error("missing-impl", span, message.clone());
+                said.push(message);
+            }
+        }
+    }
+
+    fn shown(&mut self, t: &RustTy, span: &Span) -> String {
+        match t {
+            RustTy::Ref(true, of) => format!("&mut {}", self.shown(of, span)),
+            t => self.plain(t, span).to_string(),
+        }
+    }
+
+    /// The type in this one that surely lacks `Clone`, `Copy` or `Debug`, or the type itself.
+    fn first_without(&mut self, t: &RustTy, tr: &str) -> Option<RustTy> {
+        let lacks = |is: bool| is.then(|| t.clone());
+
+        match t {
+            RustTy::Ref(changes, _) if tr != "Debug" => lacks(*changes),
+            RustTy::Text(kind) => lacks(tr == "Copy" && *kind != Text::Str),
+            RustTy::Vec(_)
+            | RustTy::Set(..)
+            | RustTy::Map(..)
+            | RustTy::SortedMap(..)
+            | RustTy::Box(_)
+            | RustTy::Range(_)
+                if tr == "Copy" =>
+            {
+                lacks(true)
+            }
+            RustTy::Named(n, args) => {
+                let of = self.crates.types.get(n)?;
+
+                if of.lacks.contains(&tr) {
+                    return lacks(true);
+                }
+
+                let needs = match tr {
+                    "Clone" => &of.clone_if,
+                    "Copy" => &of.copy_if,
+                    _ => &of.debug_if,
+                };
+                args.iter().zip(needs).filter(|(_, needs)| **needs).find_map(|(t, _)| self.first_without(t, tr))
+            }
+            RustTy::Fn(..) | RustTy::Core(Ty::Fn(..)) => lacks(tr == "Debug"),
+            RustTy::Core(of) if tr == "Clone" => {
+                let (can_be_copied, is_single) =
+                    (self.cloneable(of, &mut HashSet::new()), self.is_single(of, &mut HashSet::new()));
+                lacks(!can_be_copied || is_single)
+            }
+            RustTy::Ref(..)
+            | RustTy::Vec(_)
+            | RustTy::Set(..)
+            | RustTy::Map(..)
+            | RustTy::SortedMap(..)
+            | RustTy::Box(_)
+            | RustTy::Range(_)
+            | RustTy::Slice(_)
+            | RustTy::Array(..)
+            | RustTy::Option(_)
+            | RustTy::Result(..)
+            | RustTy::Tuple(_) => t.parts().into_iter().find_map(|t| self.first_without(t, tr)),
+            _ => None,
+        }
+    }
+
+    /// `false` if Rust surely can't put such an item into this list, map or text.
+    fn may_extend(&mut self, t: &RustTy, item: &RustTy, span: &Span) -> bool {
+        let item = self.plain(item, span);
+
+        let takes = match t {
+            RustTy::Vec(of) | RustTy::Set(_, of) => self.plain(of, span),
+            RustTy::Map(k, v) | RustTy::SortedMap(_, k, v) => Ty::Tuple(vec![self.plain(k, span), self.plain(v, span)]),
+            RustTy::Text(_) => return matches!(item, Ty::Str | Ty::Char),
+            _ => return true,
+        };
+        takes == item
+    }
+}
+
+/// The place of this kind of text in `Ask::OfText`.
+fn kind_of_text(t: &RustTy) -> Option<usize> {
+    match t {
+        RustTy::Text(Text::Str) => Some(0),
+        RustTy::Ref(false, of) if matches!(**of, RustTy::Text(Text::Str)) => Some(1),
+        RustTy::Text(Text::String) => Some(2),
+        _ => None,
+    }
+}

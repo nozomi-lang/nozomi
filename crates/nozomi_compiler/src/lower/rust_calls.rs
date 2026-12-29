@@ -8,8 +8,8 @@ use super::calls::is_made_here;
 use super::types::builtin_name;
 use super::*;
 use crate::rust_crates::{
-    has_unnamed, is_version_of, near, Called, Generic, Path, RustFn, Text, TextAs, INDEX, INDEX_MUT, INTO_FUTURE, ITEM,
-    LENT_ITEM, TO_STRING,
+    has_unnamed, is_version_of, near, Ask, Called, Generic, Path, RustFn, Text, TextAs, INDEX, INDEX_MUT, INTO_FUTURE,
+    ITEM, LENT_ITEM, TO_STRING,
 };
 
 pub(super) fn is_rust(t: &Ty) -> bool {
@@ -53,6 +53,7 @@ fn made(path: Path, params: Vec<RustTy>, xs: Vec<Expr>, ret: RustTy, ty: Ty, spa
         to_threads: vec![],
         walks: vec![],
         is_static: false,
+        asks: vec![],
     };
     ex(Kind::Rust(bx(f), xs), ty, span)
 }
@@ -834,6 +835,19 @@ impl<'a> Lowerer<'a> {
 
             *a = Arg::Core(x);
         }
+
+        // What goes into a text or a list of Rust's texts is one of Rust too.
+        for (all, ask) in &f.asks {
+            let Ask::Extend(RustTy::Param(item)) = ask else { continue };
+            let holds_text = matches!(types.get(all), Some(RustTy::Text(_)))
+                || matches!(types.get(all), Some(RustTy::Vec(of)) if matches!(**of, RustTy::Text(_)));
+
+            if holds_text && types.get(item) == Some(&RustTy::Core(Ty::Str)) {
+                types.insert(item.clone(), RustTy::Text(Text::String));
+            }
+        }
+
+        self.check_asks(&f.asks, &types, span);
 
         let filled = |s: &mut Self, t: &RustTy| s.settled_type(&t.with(&types));
 
@@ -2000,6 +2014,7 @@ impl<'a> Lowerer<'a> {
                 }
                 _ => false,
             },
+            Ty::Named(..) if self.trait_fn(t, "Clone").is_some() => true,
             Ty::Named(..) => {
                 if !seen.insert(t.clone()) {
                     return true;

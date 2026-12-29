@@ -1,0 +1,42 @@
+use Rust.shapes.largest
+use Rust.shapes.asks.{
+  Around,
+  Held,
+  copied,
+  debugged,
+  extended,
+  plain,
+  rich,
+  same_word,
+  twice,
+}
+
+struct Own
+  name: String
+  part: Rust.shapes.asks.Plain
+
+let add (n: u32) = n + 1
+
+/// What `rustc` would refuse, because of what a Rust function asks for.
+let main () =
+  print (twice (plain 1)).0.0
+  print (twice [plain 1]).0.len
+  print (twice (Own { name: "a", part: plain 1 })).0.name
+  print (copied (rich 1)).0.0
+  print (copied ["a"]).0.len
+  print (copied (Some "a")).0.is_some
+  print "#{largest [[1u8]]:?}"
+  print "#{largest [Some "a"]:?}"
+  print (debugged (plain 1))
+  print (debugged (Some (Around.hold (plain 1))))
+  print (debugged add)
+  print (Around.hold (plain 1)).debugged
+  print (Around.hold (plain 1)).again.0
+  let mut numbers = [1u32]
+  extended (&mut numbers) "two"
+  let mut text = "a"
+  extended (&mut text) 1u32
+  let mut ages: Map<String, u32> = Map.new
+  extended (&mut ages) "Kai"
+  print (same_word "tea")
+  print (Held.new "tea").size

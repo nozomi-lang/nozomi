@@ -1,14 +1,12 @@
-27: error[missing-impl]: `Plain` doesn't implement `Part`, which this Rust function needs
-28: error[missing-impl]: `u8` doesn't implement `Part`, which this Rust function needs
-29: error[missing-impl]: `u8` doesn't implement `Rust.shapes.Part`, which this call needs (`T: Rust.shapes.Part`)
-30: error[missing-impl]: `Vector<Plain?>` doesn't implement `Part`, which this Rust function needs
-31: error[missing-impl]: `Map<u32, u32>` doesn't implement `Part`, which this Rust function needs
-32: error[missing-impl]: `(u32, u8)` doesn't implement `Part`, which this Rust function needs
-33: error[missing-impl]: `u8` doesn't implement `Label`, which this Rust function needs
-34: error[missing-impl]: `u8` doesn't implement `Surface`, which this Rust function needs
-35: error[missing-impl]: `u8` doesn't implement `Values`, which this Rust function needs
-36: error[missing-impl]: `u8` doesn't implement `Place`, which this Rust function needs
-37: error[missing-impl]: `Vector<u8>` doesn't implement `Copy`, which this Rust function needs
-38: error[missing-impl]: `String?` doesn't implement `Copy`, which this Rust function needs
-39: error[type-mismatch]: expected `Range<usize>`, found `u8`
-40: error[missing-impl]: `bool` doesn't implement `Size`, which this Rust function needs
+26: error[missing-impl]: `Plain` doesn't implement `Part`, which this Rust function needs
+27: error[missing-impl]: `u8` doesn't implement `Part`, which this Rust function needs
+28: error[missing-impl]: `u8` doesn't implement `Rust.shapes.Part`, which this call needs (`T: Rust.shapes.Part`)
+29: error[missing-impl]: `Vector<Plain?>` doesn't implement `Part`, which this Rust function needs
+30: error[missing-impl]: `Map<u32, u32>` doesn't implement `Part`, which this Rust function needs
+31: error[missing-impl]: `(u32, u8)` doesn't implement `Part`, which this Rust function needs
+32: error[missing-impl]: `u8` doesn't implement `Label`, which this Rust function needs
+33: error[missing-impl]: `u8` doesn't implement `Surface`, which this Rust function needs
+34: error[missing-impl]: `u8` doesn't implement `Values`, which this Rust function needs
+35: error[missing-impl]: `u8` doesn't implement `Place`, which this Rust function needs
+36: error[type-mismatch]: expected `Range<usize>`, found `u8`
+37: error[missing-impl]: `bool` doesn't implement `Size`, which this Rust function needs

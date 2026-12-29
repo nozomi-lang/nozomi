@@ -1,0 +1,52 @@
+// A borrow has a `Clone` and a `Copy`, whatever it leads to, and some types have one for each `T`.
+
+use Rust.shapes.asks.{
+  Around,
+  copied,
+  counted,
+  debugged,
+  extended,
+  owned,
+  plain,
+  rich,
+  shared,
+  twice,
+  word,
+}
+
+struct User
+  name: String
+
+/// It says itself how it is copied, though a `Plain` can't be.
+struct Mine
+  name: String
+  part: Rust.shapes.asks.Plain
+
+impl Clone for Mine
+  let clone &self = Mine { name: "copy of #{self.name}", part: plain 0 }
+
+let main () =
+  let words = ["a", "bc"]
+  let numbers = [1u32, 2]
+  let one = plain 1
+  let lent = &one
+  print "#{(copied &numbers).1.len} #{(copied &one).1.0} #{(twice lent).1.0}"
+  let all = [plain 2, plain 3]
+  print "#{(twice &all[1]).0.0} #{(copied (Some 2u8)).1:?}"
+
+  print "#{(twice (rich 4)).1.0} #{(twice (Around.hold (rich 5))).0.0.0} #{(twice (shared (plain 6))).1.0.0}"
+  print "#{(twice (counted 7u32)).1.0} #{(twice words).0:?} #{(twice (User { name: "Kai" })).0.name}"
+  print (twice (Mine { name: "Kim", part: plain 1 })).0.name
+
+  print "#{debugged (rich 8)} #{debugged (User { name: "Mia" })} #{debugged (Some [9u32])}"
+  print "#{(Around.hold (rich 10)).debugged} #{(Around.hold "tea").again}"
+
+  let mut more = [1u32]
+  extended (&mut more) 2u32
+  let mut text = "a"
+  extended (&mut text) 'b'
+  extended (&mut text) "cd"
+  let mut names = ["Kai"]
+  extended (&mut names) "Mia"
+  print "#{more:?} #{text} #{names:?}"
+  print "#{word "tea"} #{owned "coffee"}"
