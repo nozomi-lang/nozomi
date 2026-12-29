@@ -254,7 +254,7 @@ impl<'a> Lowerer<'a> {
                 self.filled_map(k, v)
             }
             RustTy::Tuple(ts) => Ty::Tuple(ts.iter().map(|t| self.plain(t, span)).collect()),
-            RustTy::Box(t) | RustTy::Impl(t) | RustTy::Ref(_, t) => self.plain(t, span),
+            RustTy::Box(t) | RustTy::Cow(t) | RustTy::Impl(t) | RustTy::Ref(_, t) => self.plain(t, span),
             RustTy::Number(n) => Ty::Named(n.clone(), vec![]),
             RustTy::Range(t) | RustTy::AnyRange(t) => Ty::Range(bx(self.plain(t, span))),
             RustTy::Fn(ps, r, called) => {
@@ -414,7 +414,7 @@ impl<'a> Lowerer<'a> {
                     RustTy::Vec(t) | RustTy::Slice(t) | RustTy::Array(t, _) => {
                         vector(self.taken(&RustTy::Ref(false, t.clone()), span))
                     }
-                    RustTy::Box(t) => self.taken(&RustTy::Ref(m, t.clone()), span),
+                    RustTy::Box(t) | RustTy::Cow(t) => self.taken(&RustTy::Ref(m, t.clone()), span),
                     t @ (RustTy::Named(..) | RustTy::Core(_)) => {
                         let t = self.plain(t, span);
 
@@ -446,7 +446,7 @@ impl<'a> Lowerer<'a> {
             RustTy::Option(t) => option(self.taken(t, span)),
             RustTy::Result(a, b) => Ty::Result(bx(self.taken(a, span)), bx(self.taken(b, span))),
             RustTy::Tuple(ts) => Ty::Tuple(ts.iter().map(|t| self.taken(t, span)).collect()),
-            RustTy::Box(t) | RustTy::Impl(t) => self.taken(t, span),
+            RustTy::Box(t) | RustTy::Cow(t) | RustTy::Impl(t) => self.taken(t, span),
             RustTy::Fn(ps, r, _) => {
                 let ps = ps.iter().map(|p| {
                     if p.any(&|t| matches!(t, RustTy::Ref(true, t) if !t.is_same())) {
@@ -2055,7 +2055,7 @@ impl<'a> Lowerer<'a> {
 /// Can this be that type, judging by the names of Rust's types in it?
 fn could_be(t: &RustTy, is: &Ty) -> bool {
     match (t, is.strip()) {
-        (RustTy::Ref(_, t) | RustTy::Box(t) | RustTy::Impl(t), is) => could_be(t, is),
+        (RustTy::Ref(_, t) | RustTy::Box(t) | RustTy::Cow(t) | RustTy::Impl(t), is) => could_be(t, is),
         (RustTy::Named(n, xs), Ty::Named(m, ys)) => {
             n == m && xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| x.exactly() == *y)
         }

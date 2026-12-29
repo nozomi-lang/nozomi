@@ -216,6 +216,7 @@ impl Crates {
                 (ARRAY, [t, Ty::Named(len, _)]) => RustTy::Array(one(t), len.clone()),
                 (VEC, [t]) => RustTy::Vec(one(t)),
                 (BOX, [t]) => RustTy::Box(one(t)),
+                (COW_OF, [t]) => RustTy::Cow(one(t)),
                 (RANGE, [t]) => RustTy::Range(one(t)),
                 (UNNAMED, [item]) => RustTy::Iter(one(item)),
                 (UNNAMED, _) => RustTy::Assoc(UNNAMED.into(), vec![]),
@@ -446,6 +447,8 @@ pub enum RustTy {
     Result(Box<RustTy>, Box<RustTy>),
     Tuple(Vec<RustTy>),
     Box(Box<RustTy>),
+    /// `Cow<[T]>`. The one of a text is `Text::Cow`.
+    Cow(Box<RustTy>),
     Ref(bool, Box<RustTy>),
     Range(Box<RustTy>),
     /// A parameter that takes a range with or without its end.
@@ -536,6 +539,7 @@ const VEC: &str = "Vec";
 /// The name that a program has for the Tokio of its crates.
 const TOKIO: &str = "nozomi_tokio";
 const BOX: &str = "Box";
+const COW_OF: &str = "Cow";
 const RANGE: &str = "std::ops::Range";
 /// What nobody can write a type for: a closure, an iterator, an error of any kind.
 const UNNAMED: &str = "_";
@@ -578,7 +582,7 @@ pub fn near(t: &Ty) -> Option<Ty> {
     let first = || Box::new(args[0].clone());
     Some(match name {
         SLICE | ARRAY | VEC => Ty::Vector(first()),
-        BOX => *first(),
+        BOX | COW_OF => *first(),
         RANGE => Ty::Range(first()),
         UNNAMED if !args.is_empty() => Ty::Vector(first()),
         UNNAMED => Ty::Unit,
@@ -595,7 +599,7 @@ pub fn shown_exactly(t: &Ty) -> Option<String> {
     let mut args = args.iter().map(|t| t.to_string());
     Some(match name {
         SLICE | ARRAY => args.fold(name.to_string(), |text, t| text.replacen('_', &t, 1)),
-        VEC | BOX | RANGE => format!("{name}<{}>", args.next().unwrap_or_default()),
+        VEC | BOX | COW_OF | RANGE => format!("{name}<{}>", args.next().unwrap_or_default()),
         _ => name.to_string(),
     })
 }
@@ -780,6 +784,7 @@ impl RustTy {
             RustTy::Slice(t) => exact(SLICE, vec![t.exactly()]),
             RustTy::Array(t, len) => exact(ARRAY, vec![t.exactly(), Ty::Named(len.clone(), vec![])]),
             RustTy::Box(t) => exact(BOX, vec![t.exactly()]),
+            RustTy::Cow(t) => exact(COW_OF, vec![t.exactly()]),
             RustTy::Range(t) | RustTy::AnyRange(t) => exact(RANGE, vec![t.exactly()]),
             RustTy::Option(t) => Ty::Option(one(t)),
             RustTy::Result(a, b) => Ty::Result(one(a), one(b)),
@@ -817,6 +822,7 @@ impl RustTy {
             Iter(t) => Iter(one(t)),
             Option(t) => Option(one(t)),
             Box(t) => Box(one(t)),
+            Cow(t) => Cow(one(t)),
             Impl(t) => Impl(one(t)),
             Range(t) => Range(one(t)),
             AnyRange(t) => AnyRange(one(t)),
@@ -846,6 +852,7 @@ impl RustTy {
             | Iter(t)
             | Option(t)
             | Box(t)
+            | Cow(t)
             | Range(t)
             | AnyRange(t)
             | Ref(_, t) => {

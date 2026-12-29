@@ -1544,7 +1544,7 @@ impl Importer {
                 "Result" if declared.path[1] == "result" => RustTy::Result(next()?, next()?),
                 "Box" => match *next()? {
                     RustTy::Error => RustTy::Error,
-                    RustTy::Text(_) | RustTy::Slice(_) => return Err("it uses a boxed slice".into()),
+                    t @ RustTy::Text(_) if t != RustTy::Text(Text::Str) => return Err("it uses a boxed path".into()),
                     // `Box<dyn FnMut()>` is `Box<dyn FnMut() + 'static>`.
                     RustTy::Fn(ps, r, called) => {
                         let is_lent = dyn_inside(path)
@@ -1557,7 +1557,8 @@ impl Importer {
                 },
                 "Cow" => match *next()? {
                     RustTy::Text(Text::Str) => RustTy::Text(Text::Cow),
-                    _ => return Err("it uses a `Cow` of something other than text".into()),
+                    t @ RustTy::Slice(_) => RustTy::Cow(t.boxed()),
+                    _ => return Err("it uses a `Cow` of something other than a text or a list".into()),
                 },
                 "HashMap" => RustTy::Map(next()?, next()?),
                 // The number of an `io::Error`, whose own name is unstable.
@@ -5121,7 +5122,7 @@ fn having_of(t: &RustTy) -> Having {
         RustTy::Result(a, b) => Having::Type("Result".into(), vec![having_of(a), having_of(b)]),
         RustTy::Map(k, v) => Having::Type("Map".into(), vec![having_of(k), having_of(v)]),
         RustTy::Tuple(ts) => Having::Type(format!("({})", ts.len()), ts.iter().map(having_of).collect()),
-        RustTy::Box(t) | RustTy::Impl(t) | RustTy::Ref(_, t) => having_of(t),
+        RustTy::Box(t) | RustTy::Cow(t) | RustTy::Impl(t) | RustTy::Ref(_, t) => having_of(t),
         RustTy::Named(n, args) => Having::Type(n.clone(), args.iter().map(having_of).collect()),
         RustTy::Error => Having::Type("Error".into(), vec![]),
         _ => Having::With(vec![]),
@@ -5192,7 +5193,7 @@ fn written(t: &RustTy, inside: bool) -> Type {
         RustTy::Option(t) => Type::Option(one(t)),
         RustTy::Result(a, b) => path("Result", vec![written(a, inside), written(b, inside)]),
         RustTy::Tuple(ts) => Type::Tuple(ts.iter().map(|t| written(t, inside)).collect()),
-        RustTy::Box(t) | RustTy::Impl(t) => written(t, inside),
+        RustTy::Box(t) | RustTy::Cow(t) | RustTy::Impl(t) => written(t, inside),
         RustTy::Ref(mutable, t) => Type::Ref { mutable: *mutable, inner: one(t) },
         RustTy::Set(n, t) => path(n, vec![written(t, inside)]),
         RustTy::SortedMap(n, k, v) => path(n, vec![written(k, inside), written(v, inside)]),

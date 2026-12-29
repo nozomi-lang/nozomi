@@ -30,7 +30,7 @@ fn owned(t: &RustTy) -> Ty {
         RustTy::SortedMap(n, k, v) => Ty::Named(n.clone(), vec![owned(k), owned(v)]),
         RustTy::Map(a, b) => Ty::Map(one(a), one(b)),
         RustTy::Tuple(ts) => Ty::Tuple(ts.iter().map(owned).collect()),
-        RustTy::Box(t) | RustTy::Impl(t) | RustTy::Ref(_, t) => owned(t),
+        RustTy::Box(t) | RustTy::Cow(t) | RustTy::Impl(t) | RustTy::Ref(_, t) => owned(t),
         RustTy::Number(n) => Ty::Named(n.clone(), vec![]),
         RustTy::Range(t) | RustTy::AnyRange(t) => Ty::Range(one(t)),
         RustTy::Fn(ps, r, _) => Ty::Fn(ps.iter().map(owned).collect(), one(r)),
@@ -54,7 +54,7 @@ fn taken(t: &RustTy) -> Ty {
                 Ty::Vector(one(&RustTy::Ref(false, t.clone())))
             }
             (RustTy::Ref(..), RustTy::Map(k, v)) => Ty::Map(Box::new(owned(k)), one(&RustTy::Ref(false, v.clone()))),
-            (RustTy::Ref(m, _), RustTy::Box(t)) => taken(&RustTy::Ref(m, t.clone())),
+            (RustTy::Ref(m, _), RustTy::Box(t) | RustTy::Cow(t)) => taken(&RustTy::Ref(m, t.clone())),
             (RustTy::Ref(false, _), RustTy::Named(..) | RustTy::Core(_)) => owned(t).by_ref(),
             (RustTy::Ref(true, _), RustTy::Named(..) | RustTy::Core(_) | RustTy::Prim(_)) => {
                 Ty::RefMut(Box::new(owned(t)))
@@ -66,7 +66,7 @@ fn taken(t: &RustTy) -> Ty {
         RustTy::Option(t) => Ty::Option(one(t)),
         RustTy::Result(a, b) => Ty::Result(one(a), one(b)),
         RustTy::Tuple(ts) => Ty::Tuple(ts.iter().map(taken).collect()),
-        RustTy::Box(t) | RustTy::Impl(t) => taken(t),
+        RustTy::Box(t) | RustTy::Cow(t) | RustTy::Impl(t) => taken(t),
         t => owned(t),
     }
 }
@@ -146,6 +146,7 @@ impl Printer<'_> {
             RustTy::Map(k, v) => format!("::std::collections::HashMap<{}, {}>", one(k), one(v)),
             RustTy::Tuple(ts) => format!("({},)", all(ts).join(", ")),
             RustTy::Box(t) => format!("Box<{}>", one(t)),
+            RustTy::Cow(t) => format!("::std::borrow::Cow<'_, {}>", one(t)),
             RustTy::Ref(true, t) => format!("&mut {}", one(t)),
             RustTy::Ref(false, t) => format!("&{}", one(t)),
             RustTy::Range(t) | RustTy::AnyRange(t) => format!("::std::ops::Range<{}>", one(t)),
@@ -695,6 +696,10 @@ impl Printer<'_> {
                 format!("{{ let {} = {x}; ({},) }}", self.tuple(&own, &names), given.join(", "))
             }
             RustTy::Box(t) if t.is_object() => x.to_string(),
+            RustTy::Box(t) if matches!(**t, RustTy::Slice(_) | RustTy::Text(Text::Str)) => {
+                format!("Box::from({})", self.give(x, &t.clone().sized()))
+            }
+            RustTy::Cow(t) => format!("::std::borrow::Cow::Owned({})", self.give(x, &t.clone().sized())),
             RustTy::Box(t) => format!("Box::new({})", self.give(x, t)),
             RustTy::Range(_) | RustTy::AnyRange(_) => format!("nz::rust_range({x})"),
             RustTy::Error => format!("nz::rust_error({x})"),
@@ -857,7 +862,7 @@ impl Printer<'_> {
                     let entry = self.tuple(&own, &[key, self.take("v", &value)]);
                     format!("{x}.iter().map(|(k, v)| {entry}).collect::<{map}>()")
                 }
-                (RustTy::Ref(m, _), RustTy::Box(t)) => {
+                (RustTy::Ref(m, _), RustTy::Box(t) | RustTy::Cow(t)) => {
                     let inside = if m { format!("(&mut **{x})") } else { format!("(&**{x})") };
                     self.take(&inside, &RustTy::Ref(m, t.clone()))
                 }
@@ -926,6 +931,12 @@ impl Printer<'_> {
                 format!("{{ let ({},) = {x}; {} }}", names.join(", "), self.tuple(&own, &all))
             }
             RustTy::Box(t) if matches!(**t, RustTy::Fn(..)) => self.take(x, t),
+            RustTy::Box(t) if matches!(**t, RustTy::Text(Text::Str)) => {
+                format!("nz::text_from(::std::string::String::from({x}))")
+            }
+            RustTy::Box(t) | RustTy::Cow(t) if matches!(**t, RustTy::Slice(_)) => {
+                self.take(&format!("::std::vec::Vec::from({x})"), &t.clone().sized())
+            }
             RustTy::Fn(ps, r, _) => {
                 let names: Vec<String> = (0..ps.len()).map(|i| format!("a{i}")).collect();
                 let given = |(x, t): (&String, &RustTy)| {
@@ -950,7 +961,7 @@ impl Printer<'_> {
 
                 format!("{{ let mut f = {x}; move |{typed}| {{ {result} }} }}")
             }
-            RustTy::Box(t) => self.take(&format!("(*{x})"), t),
+            RustTy::Box(t) | RustTy::Cow(t) => self.take(&format!("(*{x})"), t),
             RustTy::Impl(t) => format!("(Box::new({x}) as {})", self.rust_ty(t)),
             RustTy::Range(_) => format!("nz::range_from({x})"),
             RustTy::Error => error_from(x),

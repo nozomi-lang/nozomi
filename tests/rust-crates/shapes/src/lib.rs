@@ -33,10 +33,11 @@ pub mod filters;
 pub mod grids;
 mod hidden;
 pub mod iterators;
+pub mod kept_lists;
 pub mod layers;
 pub mod lent;
-pub mod letters;
 pub mod lent_maps;
+pub mod letters;
 pub mod locks;
 pub mod macros;
 pub mod mut_str;
@@ -44,9 +45,9 @@ pub mod nameless;
 pub mod names;
 pub mod nested;
 pub mod nets;
+pub mod on_texts;
 pub mod pairs;
 pub mod piles;
-pub mod on_texts;
 /// A module and a function in it with one name.
 pub mod search {
     pub use nearest::nearest;

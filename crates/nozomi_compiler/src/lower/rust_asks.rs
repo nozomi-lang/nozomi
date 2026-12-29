@@ -63,6 +63,7 @@ impl<'a> Lowerer<'a> {
             | RustTy::Map(..)
             | RustTy::SortedMap(..)
             | RustTy::Box(_)
+            | RustTy::Cow(_)
             | RustTy::Range(_)
                 if tr == "Copy" =>
             {
@@ -94,6 +95,7 @@ impl<'a> Lowerer<'a> {
             | RustTy::Map(..)
             | RustTy::SortedMap(..)
             | RustTy::Box(_)
+            | RustTy::Cow(_)
             | RustTy::Range(_)
             | RustTy::Slice(_)
             | RustTy::Array(..)

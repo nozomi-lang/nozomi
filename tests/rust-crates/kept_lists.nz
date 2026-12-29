@@ -1,0 +1,25 @@
+/// A `Cow<[T]>` and a `Box<[T]>` are a Vector here, and a `Box<str>` is a String.
+use Rust.shapes.kept_lists.{
+  attribute,
+  counted,
+  encode,
+  joined,
+  numbers,
+  title,
+  titles,
+  words,
+}
+
+let main () =
+  let (bytes, is_changed) = encode "tea"
+  print "#{bytes:?} #{is_changed}"
+  let (bytes, is_changed) = encode "é"
+  print "#{bytes:?} #{is_changed}"
+
+  let found = attribute "ab"
+  print "#{found.name} #{found.value:?} #{found.value.len}"
+
+  let mut all = numbers
+  all.push 4
+  print "#{all:?} #{words:?} #{title} #{titles:?}"
+  print "#{joined [1u8, 2] [3u8]:?} #{counted ["a", "b"] "two"}"
