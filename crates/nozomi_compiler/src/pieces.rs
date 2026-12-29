@@ -3,6 +3,9 @@
 //!
 //! The name of a kept file has a hash of all that went into it. A list next to the files says
 //! how long each has to be, so one that isn't in it, or was cut off, is made again.
+//!
+//! Most programs have the same runtime, and it takes `rustc` longer than all else in a small one.
+//! So it is also kept in the cache of this computer, for the first build of the next program.
 
 use crate::release::Options;
 use crate::rust::{self, Output};
@@ -62,6 +65,8 @@ pub struct Pieces<'a> {
     /// Where the Rust code goes, and where what `rustc` makes of it.
     pub code: PathBuf,
     pub compiled: PathBuf,
+    /// Has a folder for each compiled runtime.
+    pub runtimes: PathBuf,
 }
 
 impl Pieces<'_> {
@@ -228,8 +233,27 @@ impl Pieces<'_> {
 
         self.write(one.files)?;
         fs::create_dir_all(self.compiled.join(&one.folder)).map_err(|e| e.to_string())?;
+        // What a Rust crate is made from can change, so what uses one is only for this program.
+        let is_for_all = below.is_empty() && self.libraries.crates.is_empty();
+        let for_all = self.runtimes.join(&one.folder);
+
+        if is_for_all {
+            if let Some(files) = take(&for_all, [&object, &interface], &self.compiled) {
+                _ = ready.send(());
+                return Ok(files);
+            }
+        }
+
         let root = self.code.join(&one.files[one.files.len() - 1].0);
         let mut rustc = self.rustc(name, &root);
+
+        if is_for_all {
+            // Other programs don't have to know where this one is.
+            let here = std::env::current_dir().unwrap_or_default();
+            rustc.arg(format!("--remap-path-prefix={}=nozomi", here.display()));
+            rustc.arg(format!("--remap-path-prefix={}=nozomi", self.code.display()));
+        }
+
         rustc.arg(self.emit(&[("metadata", &interface), ("obj", &object)], name)).arg("--json=artifacts");
         self.with_shared(&mut rustc, below);
 
@@ -239,10 +263,18 @@ impl Pieces<'_> {
             }
         });
 
-        match failed {
-            None => Ok([object, interface].map(|file| self.made(&file, name))),
-            Some(text) => Err(text),
+        if let Some(text) = failed {
+            return Err(text);
         }
+
+        let files = [object, interface].map(|file| self.made(&file, name));
+
+        if is_for_all {
+            // If that fails, the next program makes its own.
+            _ = give(&self.compiled, &files, &for_all);
+        }
+
+        Ok(files)
     }
 
     /// Lets it use these crates. `rustc` looks for what one of them needs in folders, and there
@@ -269,21 +301,26 @@ impl Pieces<'_> {
         let crates: Vec<_> = crates.collect();
         let libraries = (crates, &self.libraries.folders, &self.libraries.native, &self.libraries.package);
         // The flags are in here too.
-        let command = format!("{:?}", self.rustc("", Path::new("")));
+        let command = format!("{:?}", self.rustc_anywhere(""));
         hash(&(&self.toolchain.version, command, env, libraries))
     }
 
     fn rustc(&self, name: &str, root: &Path) -> Command {
+        let mut rustc = self.rustc_anywhere(name);
+        // Without it, `rustc` works in the current folder, where another build may run too.
+        rustc.arg("--out-dir").arg(&self.compiled).arg(root);
+        rustc
+    }
+
+    /// The same for the folders of all programs.
+    fn rustc_anywhere(&self, name: &str) -> Command {
         let mut rustc = self.toolchain.rustc();
         rustc.args(["--edition=2024", "--error-format=json", "--crate-type=lib", "--crate-name", name]);
         rustc.args(["-Cpanic=abort", "-Ccodegen-units=1", "-Cembed-bitcode=no"]).args(&self.options.flags);
         // As in `compile`.
         rustc.args(["-Cdebuginfo=line-tables-only", "-Cforce-unwind-tables=yes"]);
         rustc.arg("-Cllvm-args=-generate-arange-section=false");
-        // Without it, `rustc` works in the current folder, where another build may run too.
-        rustc.arg("--out-dir").arg(&self.compiled);
         self.with_libraries(&mut rustc);
-        rustc.arg(root);
         rustc
     }
 
@@ -375,6 +412,39 @@ fn listen(rustc: &mut Command, mut see: impl FnMut(&str)) -> Option<String> {
     }
 
     child.wait().is_ok_and(|status| status.success()).then_some(()).map_or(Some(text), |_| None)
+}
+
+/// Copies a runtime from the folder that all programs share.
+fn take(from: &Path, files: [&String; 2], to: &Path) -> Option<[Made; 2]> {
+    let kept = Kept::read(from);
+    let [a, b] = files.map(|file| {
+        let found = kept.find(file)?;
+        copy(&from.join(file), &to.join(file)).is_ok_and(|bytes| bytes == found.bytes).then_some(found)
+    });
+    let files = [a?, b?];
+    crate::disk::use_now(from);
+    Some(files)
+}
+
+fn give(from: &Path, files: &[Made], to: &Path) -> std::io::Result<()> {
+    for Made { file, .. } in files {
+        fs::create_dir_all(to.join(file).parent().unwrap_or(to))?;
+        copy(&from.join(file), &to.join(file))?;
+    }
+
+    let mut kept = Kept::read(to);
+    kept.builds = vec![files.to_vec()];
+    kept.save()
+}
+
+/// The new file is there all at once: another program may read the old one now.
+fn copy(from: &Path, to: &Path) -> std::io::Result<u64> {
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let number = COUNT.fetch_add(1, Ordering::Relaxed);
+    let part = to.with_extension(format!("{}-{number}", std::process::id()));
+    let bytes = fs::copy(from, &part)?;
+    fs::rename(part, to)?;
+    Ok(bytes)
 }
 
 fn hash(x: &impl Hash) -> u64 {

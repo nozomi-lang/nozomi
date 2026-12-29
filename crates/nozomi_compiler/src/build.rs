@@ -9,7 +9,7 @@ use crate::link::{link_for_build, link_with_open, ModuleScope, Names, Sources, U
 use crate::pieces::{Failed, Pieces};
 use crate::program::{main_file_with, same_file};
 use crate::release::{Lesson, Options, Release};
-use crate::rust::{has_parts, print, print_apart, translate_error, Division};
+use crate::rust::{print, print_apart, translate_error, Division};
 use crate::rust_crates::{Crates, CratesFor, Libraries};
 use crate::steps::step;
 use crate::toolchain::{self, Needs, Rust};
@@ -846,7 +846,7 @@ pub fn build(path: &str, source: &str, work: &Path, out: &Path, optimize: bool) 
     build_translated(translate(path, source, CratesFor::Run)?, work, out, None)
 }
 
-/// The same as `build`, but `rustc` compiles only what changed in a big program.
+/// The same as `build`, but `rustc` compiles only what changed since the last time.
 pub fn build_changes(path: &str, source: &str, work: &Path, out: &Path) -> Result<Built, BuildError> {
     toolchain::look_ahead();
     build_with(translate(path, source, CratesFor::Run)?, None, work, out, None, Last::Of(Path::new(path)), true)
@@ -893,10 +893,10 @@ pub(crate) fn build_tests_in(path: &str, source: &str, work: &Path) -> Result<Bu
     build_translated(t, work, &work.join("program"), None)
 }
 
-/// A debug build. For a big program, `rustc` compiles only what changed since the last one.
+/// A debug build: `rustc` compiles only what changed since the last one.
 fn build_and_keep(t: Translated, path: &str, work: &Path) -> Result<PathBuf, BuildError> {
     let last = Last::Of(Path::new(path));
-    let rust = print_for(&t, last.division(&t.program), &HashSet::new());
+    let rust = print_for(&t, last.division(), &HashSet::new());
     let place = kept::place_for(&rust.source, &Options::debug(), &toolchain(t.uses_rust)?.version, &t.crates);
 
     if kept::is_there(&place) {
@@ -924,8 +924,7 @@ fn build_translated(t: Translated, work: &Path, out: &Path, release: Option<&Rel
 #[derive(Clone, Copy)]
 enum Last<'a> {
     Nothing,
-    /// The one of this file, if it is a big program. For a small one, the first build would take
-    /// longer.
+    /// The one of this file.
     Of(&'a Path),
     /// The one in this folder, for tests. Even a small program has each kind of piece.
     In(&'a Path, &'a Path),
@@ -933,10 +932,10 @@ enum Last<'a> {
 
 impl Last<'_> {
     /// Whether the program is compiled in pieces, so that some can be used again, and in which.
-    fn division(&self, program: &Program) -> Option<Division> {
+    fn division(&self) -> Option<Division> {
         match self {
             Last::Nothing => None,
-            Last::Of(_) => has_parts(program.fns.len()).then_some(Division::USUAL),
+            Last::Of(_) => Some(Division::USUAL),
             Last::In(..) => Some(Division::SMALL),
         }
     }
@@ -960,7 +959,7 @@ fn build_with(
     use_cache: bool,
 ) -> Result<Built, BuildError> {
     let mut copied = HashSet::new();
-    let mut division = last.division(&t.program);
+    let mut division = last.division();
     let mut pieces = Vec::new();
     let toolchain = toolchain(t.uses_rust)?;
     let options = match release {
@@ -1215,7 +1214,8 @@ fn compile_pieces(
     last: &LastBuild,
     out: &Path,
 ) -> Option<(Found, Vec<PathBuf>)> {
-    let pieces = Pieces { rust, toolchain, libraries, options, code: last.code(), compiled: last.compiled() };
+    let (code, compiled, runtimes) = (last.code(), last.compiled(), LastBuild::runtimes());
+    let pieces = Pieces { rust, toolchain, libraries, options, code, compiled, runtimes };
     let made = last.program(out);
 
     let found = match step("rustc", || pieces.build(&made)) {
@@ -1224,7 +1224,7 @@ fn compile_pieces(
         Err(Failed::Kept) => None,
     };
     // Rust code that doesn't compile may only be wrong in pieces.
-    let found = found.filter(|((errors, _), _)| errors.iter().all(|e| e.code != "backend"));
+    let found = found.filter(|((errors, _), _)| !errors.iter().any(|e| ["backend", "rust-crate"].contains(&&*e.code)));
 
     if found.is_none() {
         last.forget();

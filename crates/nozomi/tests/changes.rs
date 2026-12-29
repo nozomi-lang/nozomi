@@ -128,13 +128,57 @@ fn a_change_of_a_big_program_is_in_it() {
     assert_eq!(seen.len(), bodies.len());
 }
 
-/// It would only make the first build slower.
 #[test]
-fn a_small_program_keeps_nothing() {
+fn a_change_of_a_small_program_compiles_one_piece() {
     let project = Project::new("small");
     project.write(&program(20, "  f9 x + 1"));
     project.build_and_run();
-    assert!(!project.kept().exists());
+    let before = project.all_machine_code();
+    project.write(&program(20, "  f9 x + 2"));
+    project.build_and_run();
+    let after = project.machine_code();
+    let new = after.keys().filter(|name| !before.contains(*name)).count();
+    assert!((1..=2).contains(&new), "{new} of {}", after.len());
+}
+
+/// The first program compiles the runtime, and the others copy it, unless it is broken.
+#[test]
+fn programs_share_their_runtime() {
+    let cache = for_test("changes-cache");
+    let build = |name: &str| {
+        let project = Project::new(name);
+        project.write(&program(20, "  f9 x + 1"));
+        // The same program would come from there as a whole.
+        _ = std::fs::remove_dir_all(cache.join("programs"));
+        let built = project.command().env("NOZOMI_CACHE", &cache).output().unwrap();
+        assert!(built.status.success(), "{}", text(&built.stderr));
+        (run(&project.0.join("target/debug/big")), project)
+    };
+    // The files, and when they were made.
+    let runtime = || -> Vec<(PathBuf, SystemTime)> {
+        let files = files_in(&cache.join("runtimes")).into_iter();
+        let mut files: Vec<_> =
+            files.map(|file| (file.clone(), file.metadata().unwrap().modified().unwrap())).collect();
+        files.sort();
+        files
+    };
+
+    let (expected, first) = build("first");
+    let shared = runtime();
+    assert_eq!(shared.len(), 3, "the machine code, the interface and the list");
+    let whole: Vec<Vec<u8>> = shared.iter().map(|(file, _)| std::fs::read(file).unwrap()).collect();
+    let place = first.0.to_string_lossy().into_owned();
+    assert!(whole.iter().all(|bytes| !String::from_utf8_lossy(bytes).contains(&place)));
+
+    assert_eq!(build("second").0, expected);
+    assert_eq!(runtime(), shared, "it was compiled again");
+
+    for ((file, _), bytes) in shared.iter().zip(&whole) {
+        std::fs::write(file, &bytes[..bytes.len() / 2]).unwrap();
+    }
+
+    assert_eq!(build("third").0, expected);
+    assert!(shared.iter().zip(&whole).all(|((file, _), bytes)| std::fs::read(file).unwrap().len() == bytes.len()));
 }
 
 /// `run` has to build a program with lanes, and `test` builds each one. Both use what the other

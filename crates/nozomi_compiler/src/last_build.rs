@@ -89,6 +89,11 @@ impl LastBuild {
         out.to_path_buf()
     }
 
+    /// Where the compiled runtimes for all programs are.
+    pub fn runtimes() -> PathBuf {
+        Store::shared().folder.join("runtimes")
+    }
+
     /// After something went wrong with it.
     pub fn forget(&self) {
         let _ = fs::remove_dir_all(self.code());

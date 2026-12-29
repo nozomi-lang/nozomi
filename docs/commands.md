@@ -236,6 +236,7 @@ this computer: `~/Library/Caches/nozomi` on a Mac, `~/.cache/nozomi` on Linux.
 | `programs` | Programs that `nozomi build` made, and those that `nozomi run` and `nozomi test` had to |
 | `lines` | On a Mac, the line numbers of built programs, for the calls that led to a crash |
 | `changes` | Debug builds of files without a project: see [below](#what-a-debug-build-keeps) |
+| `runtimes` | The compiled runtime of debug builds, which most programs share |
 | `packages` | The [packages](packages.md) that programs use |
 | `std` | Nozomi's library, for editors |
 | `rustc-…` | What is in Rust's library, one folder for each version |
@@ -257,12 +258,12 @@ until you build it again.
 
 ### What a Debug Build Keeps
 
-For a program with more than 250 functions, counting those that it uses from the library,
-`nozomi build --debug` works in pieces: the runtime, the types, and many with some functions
-each. So do `nozomi run` and `nozomi test`, if they have to build such a program. What `rustc`
-made of each piece stays. The next build compiles only the pieces that changed, and the linker
-joins them with the others. A change inside a function changes one or
-two small pieces. The types of a large program are in several pieces too: from about 3,000 lines
+`nozomi build --debug` compiles a program in pieces: the runtime, the types, and some functions
+in each of the others. So do `nozomi run` and `nozomi test`, if they have to build the program.
+What `rustc` made of each piece stays. The next build compiles only the pieces that changed, and
+the linker joins them with the others. A change inside a function changes one or
+two small pieces. Most programs have the same runtime, so only the first one on a computer
+compiles it. The types of a large program are in several pieces too: from about 3,000 lines
 there are two, and up to sixteen. After a new or changed type, `rustc` compiles the piece with it,
 and those that use it.
 

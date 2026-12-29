@@ -38,7 +38,7 @@ pub use apart::print_apart;
 pub use beside::{Division, Shared};
 pub use library::{print_crate, Export};
 use lifetimes::Lifetimes;
-pub use parts::has_parts;
+use parts::has_parts;
 
 const RUNTIME: &str = include_str!("runtime.rs");
 /// The rest of it for a program, and for a crate that Rust code uses.

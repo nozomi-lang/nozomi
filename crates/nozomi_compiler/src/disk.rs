@@ -17,7 +17,7 @@ pub const MOST_BYTES: u64 = 1_000_000_000;
 const NEW: Duration = Duration::from_secs(60);
 /// The folders in the cache of this computer with a thing in each folder or file of theirs.
 /// Another folder is a thing itself.
-const GROUPS: [&str; 6] = ["changes", "lines", "packages", "programs", "std", "work"];
+const GROUPS: [&str; 7] = ["changes", "lines", "packages", "programs", "runtimes", "std", "work"];
 
 /// A folder with things that can be made again. One of them that is in use has a locked file
 /// `lock` in it.
