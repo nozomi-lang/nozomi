@@ -1,0 +1,6 @@
+/// A Rust struct with a const generic default (`Arena<const ALIGN: usize = 1>`) keeps its `impl Arena<1>` methods.
+use Rust.shapes.defaults.Arena
+
+let main () =
+  let arena = Arena.new
+  print (arena.alloc_str "hello")

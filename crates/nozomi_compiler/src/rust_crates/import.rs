@@ -1874,12 +1874,14 @@ impl Importer {
                 continue;
             }
 
-            let default = kind.get("type").and_then(|t| t.has("default"));
+            let default_ty = kind.get("type").and_then(|t| t.has("default"));
+            let default_const = kind.get("const").and_then(|c| c.has("default")).and_then(Json::str);
 
-            let arg = match (args.next(), default) {
-                (Some(t), _) => t,
-                (None, Some(default)) => self.ty(default, &scope)?,
-                (None, None) => return Err("a type is unknown".into()),
+            let arg = match (args.next(), default_ty, default_const) {
+                (Some(t), _, _) => t,
+                (None, Some(default), _) => self.ty(default, &scope)?,
+                (None, None, Some(n)) if n.parse::<u128>().is_ok() => RustTy::Number(n.into()),
+                (None, None, _) => return Err("a type is unknown".into()),
             };
 
             all.push(arg.clone());
