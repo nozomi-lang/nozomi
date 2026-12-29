@@ -2,7 +2,7 @@
 //! and describe them.
 
 use super::aliases::with_aliases;
-use super::futures::with_futures;
+use super::private_types::with_private_types;
 use super::{Libraries, Problem, TOKIO};
 use crate::json::{parse, Json};
 use crate::packages::{lock_of_cargo, not_here, shown, with_cargo, without_comment, would_change, LOCKED, OFFLINE};
@@ -606,7 +606,7 @@ impl Package {
         let file = folder.join(format!("{}.json", self.own_name(name)));
         let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
         let text = super::docs::slim(&text).ok_or_else(super::docs::unknown_format)?;
-        let text = with_futures(name, text, &|| self.private_docs(name));
+        let text = with_private_types(name, text, &|| self.private_docs(name));
         let docs = self.dir.join("docs");
         let _ = std::fs::create_dir_all(&docs);
         let id = self.id(name).unwrap_or(name);

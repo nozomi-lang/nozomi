@@ -3,7 +3,8 @@
 
 use crate::json::{parse_nested, Json};
 use nozomi_syntax::table::{HashMap, HashSet, New};
-use std::collections::VecDeque;
+use std::cell::RefCell;
+use std::collections::{BTreeSet, VecDeque};
 
 pub type Id = u64;
 
@@ -18,7 +19,7 @@ pub const MAX_DEPTH: usize = 1024;
 pub const SEEN: &str = "is_seen";
 
 /// Goes up when `slim` writes something else, so that what older versions wrote isn't used.
-pub const SLIM_VERSION: u32 = 8;
+pub const SLIM_VERSION: u32 = 9;
 
 pub struct Docs {
     pub name: String,
@@ -553,6 +554,51 @@ impl Docs {
     /// The other names of this type.
     pub fn aliases_of(&self, of: Id) -> Vec<Id> {
         self.aliases().filter(|a| a.1 == of).map(|a| a.0).collect()
+    }
+    /// The `type` line that this path leads to, if it is one of this crate.
+    pub fn alias(&self, path: &Json) -> Option<&Json> {
+        let item = self.item(path.get("id").and_then(id)?)?;
+        (inner(item).0 == "type_alias").then(|| inner(item).1)
+    }
+    /// The other names of this type that have a private type in their brackets, directly or behind
+    /// one more name.
+    pub fn aliases_that_hide(&self, of: Id) -> Vec<Id> {
+        let hides = |alias: &Id| {
+            let paths = self.behind(*alias);
+            let is_it = paths.last().and_then(|path| path.get("id")).and_then(id) == Some(of);
+            is_it && paths.iter().any(|path| !self.private_in(path).is_empty())
+        };
+        self.aliases().map(|a| a.0).filter(hides).collect()
+    }
+    /// The private types that a public `type` line has in its brackets.
+    pub fn hidden_in_aliases(&self) -> BTreeSet<Id> {
+        let public = self.aliases().map(|a| a.0).filter(|alias| self.public(*alias).is_some());
+        public.flat_map(|alias| self.behind(alias)).flat_map(|path| self.private_in(path)).collect()
+    }
+    /// What an alias stands for, through all the aliases in between.
+    fn behind(&self, alias: Id) -> Vec<&Json> {
+        let mut about = self.item(alias).map(|i| inner(i).1);
+        let mut paths = Vec::new();
+
+        // A `type` line can't lead back to itself.
+        while let Some(path) = about.and_then(|a| a.get("type")?.get("resolved_path")) {
+            paths.push(path);
+            about = self.alias(path);
+        }
+
+        paths
+    }
+    fn private_in(&self, path: &Json) -> BTreeSet<Id> {
+        let found = RefCell::new(BTreeSet::new());
+
+        path.any(&|t| {
+            let own = t.get("resolved_path").and_then(|p| p.get("id")).and_then(id);
+            let is_type = |id: &Id| matches!(self.kind(*id), "struct" | "enum");
+            let is_private = |id: &Id| self.item(*id).is_some() && self.public(*id).is_none();
+            found.borrow_mut().extend(own.filter(is_type).filter(is_private));
+            false
+        });
+        found.into_inner()
     }
     /// The item of this crate that was declared at `path`. `Ord` is a trait there, and a derive.
     pub fn find(&self, path: &[String]) -> Option<Id> {

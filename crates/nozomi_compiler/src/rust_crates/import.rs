@@ -84,6 +84,9 @@ pub struct Importer {
     crates: Crates,
     /// The Nozomi name of each type, by where it was declared.
     names: HashMap<Vec<String>, String>,
+    /// May a type be private here? It is in the brackets of another one, and the crate can have a
+    /// public name for the whole: `CounterVec` of `prometheus` is a `MetricVec<CounterVecBuilder>`.
+    may_hide: bool,
     /// The public path of each trait of Rust's library, by where it was declared.
     std_traits: HashMap<Vec<String>, String>,
     /// The types whose `from` always takes the same list.
@@ -316,6 +319,7 @@ impl Importer {
             newer_docs: None,
             crates: Crates::default(),
             names: HashMap::new(),
+            may_hide: false,
             std_traits: HashMap::new(),
             from_lists: HashSet::new(),
             homes: HashMap::new(),
@@ -937,10 +941,17 @@ impl Importer {
         };
 
         let Some(public) = public else {
-            return Err(format!(
-                "the type `{short}` can't be named: it is private in the crate `{}`",
-                declared.path[0]
-            ));
+            let name = format!("Rust.{}.({short})", declared.path[..declared.path.len() - 1].join("."));
+
+            if !self.may_hide || is_std {
+                return Err(is_private(&name));
+            }
+
+            if !self.crates.types.contains_key(&name) {
+                self.add_type(&name, "", declared.kind == "struct", origin, own_id);
+            }
+
+            return Ok(name);
         };
 
         if is_std && is_of_another_system(&public) {
@@ -996,13 +1007,14 @@ impl Importer {
         }
 
         self.kinds.insert(declared.path.clone(), vec![]);
-        let about = docs.item(id).map(|i| inner(i).1).filter(|about| type_params(about).iter().any(|p| p.1));
+        let about = docs.item(id).map(|i| inner(i).1);
+        let has_usual = about.is_some_and(|about| type_params(about).iter().any(|p| p.1));
         let mut found: Vec<Kind> = Vec::new();
 
         if let Some(about) = about {
             // What the caller reads isn't about these aliases.
             let (usual, kind) = (std::mem::take(&mut self.usual), self.kind.take());
-            let aliases = docs.aliases_of(id).into_iter();
+            let aliases = if has_usual { docs.aliases_of(id) } else { docs.aliases_that_hide(id) }.into_iter();
             found.extend(aliases.filter_map(|alias| self.kind_from(docs, about, &declared.path, alias)));
             (self.usual, self.kind) = (usual, kind);
         }
@@ -1015,11 +1027,19 @@ impl Importer {
         let public = self.public_path(docs, alias, &docs.declared(alias)?.path)?;
         let data = inner(docs.item(alias)?).1;
         let own: Vec<RustTy> = type_params(data).into_iter().filter(|p| !p.1).map(|p| RustTy::Param(p.0)).collect();
-        let scope = self.with_defaults(docs, data, own.clone(), None).ok()?.1;
-        let mut args = self.args(data.get("type")?.get("resolved_path")?, &scope).ok()?;
+        let mut scope = self.with_defaults(docs, data, own.clone(), None).ok()?.1;
+        let mut path = data.get("type")?.get("resolved_path")?;
+        let mut args = self.args_that_hide(path, &scope).ok()?;
+
+        // `CounterVec` is a `GenericCounterVec<AtomicF64>`, which is one more alias.
+        while let Some(next) = docs.alias(path) {
+            scope = self.with_defaults(docs, next, args, None).ok()?.1;
+            path = next.get("type")?.get("resolved_path")?;
+            args = self.args_that_hide(path, &scope).ok()?;
+        }
+
         let changed = self.changed(docs, about, &args);
-        let mut params = type_params(about).into_iter();
-        args.retain(|_| params.next().is_none_or(|p| !p.1));
+        args = without(args, about, &changed);
         let is_known = changed.iter().all(|(_, t)| !t.any(&|t| matches!(t, RustTy::Param(_))));
 
         // `type Pairs<T> = Net<(T, T), TwoWay>` is only one of them.
@@ -1132,10 +1152,14 @@ impl Importer {
     }
     /// The parameters that a type usually leaves out, and that aren't as usual here.
     fn changed(&mut self, docs: &Rc<Docs>, about: &Json, args: &[RustTy]) -> Vec<(usize, RustTy)> {
-        let keeping = type_params(about).into_iter().enumerate().filter(|(i, p)| p.1 && *i < args.len());
         let mut changed = Vec::new();
 
-        for (i, _) in keeping {
+        for (i, (_, keeps_default)) in type_params(about).into_iter().enumerate().take(args.len()) {
+            if !keeps_default {
+                changed.extend(Some((i, args[i].clone())).filter(|(_, t)| hidden_in(t).is_some()));
+                continue;
+            }
+
             let default = self.with_defaults(docs, about, args[..i].to_vec(), None).map(|d| d.0[i].clone());
 
             match (&args[i], default) {
@@ -1260,7 +1284,7 @@ impl Importer {
                         Ok(RustTy::Fn(_, made, _)) if name == "Output" => *made,
                         Ok(of) => {
                             let found = self.associated(data, of, name, scope)?;
-                            found.ok_or_else(|| format!("it uses the associated type `{name}`"))?
+                            found.ok_or_else(|| not_there(&scope.docs, data, name))?
                         }
                         Err(why) => return Err(why),
                     },
@@ -1518,8 +1542,11 @@ impl Importer {
             }
         }
 
-        let of = self.type_for(imp.get("for").ok_or("a type is unknown")?, &mut scope, kind)?;
-        let of = self.follow_bounds(imp, of, &mut scope);
+        // `impl MetricVecBuilder for CounterVecBuilder` says what a `CounterVec` gives.
+        let may_hide = std::mem::replace(&mut self.may_hide, true);
+        let of = self.type_for(imp.get("for").ok_or("a type is unknown")?, &mut scope, kind);
+        self.may_hide = may_hide;
+        let of = self.follow_bounds(imp, of?, &mut scope);
         scope.self_ty = Some(of.clone());
         let given = self.args(imp.get("trait").ok_or("a trait is unknown")?, &scope)?;
         let mut args = vec![of.clone()];
@@ -1553,6 +1580,13 @@ impl Importer {
     /// The types between a path's `<` and `>`.
     fn args(&mut self, path: &Json, scope: &Scope) -> Result<Vec<RustTy>, Refused> {
         self.args_in(path.has("args"), scope)
+    }
+    /// The same, where one can be private.
+    fn args_that_hide(&mut self, path: &Json, scope: &Scope) -> Result<Vec<RustTy>, Refused> {
+        let may_hide = std::mem::replace(&mut self.may_hide, true);
+        let args = self.args(path, scope);
+        self.may_hide = may_hide;
+        args
     }
     fn args_in(&mut self, args: Option<&Json>, scope: &Scope) -> Result<Vec<RustTy>, Refused> {
         let args = args.and_then(|a| a.get("angle_bracketed")).and_then(|a| a.get("args"));
@@ -1665,7 +1699,7 @@ impl Importer {
         }
 
         let mut name = self.type_name(&scope.docs, id)?;
-        let mut args = self.args(path, scope)?;
+        let mut args = self.args_that_hide(path, scope)?;
 
         // Another crate's type, or one of this crate.
         let origin = if declared.own { scope.docs.clone() } else { self.docs(&declared.path[0])? };
@@ -1685,27 +1719,39 @@ impl Importer {
 
             if let Some(kind) = self.kind.clone().filter(|k| k.of == declared.path) {
                 for (i, t) in &kind.changed {
-                    if let Some(RustTy::Param(p)) = args.get(*i) {
-                        self.usual.insert(p.clone(), t.clone());
-                        changed.push((*i, t.clone()));
+                    match args.get(*i) {
+                        Some(RustTy::Param(p)) => {
+                            self.usual.insert(p.clone(), t.clone());
+                            changed.push((*i, t.clone()));
+                        }
+                        // `impl<P> GenericCounterVec<P>` is also for a `CounterVec`, which says what
+                        // its `P` is.
+                        Some(is) => {
+                            if let Some(known) = is.filled_as(t) {
+                                self.usual.extend(known);
+                                changed.iter_mut().filter(|c| c.0 == *i).for_each(|c| c.1 = t.clone());
+                            }
+                        }
+                        None => {}
                     }
                 }
 
                 changed.sort_by_key(|(i, _)| *i);
             }
 
+            args = without(args, about, &changed);
+
             if let Some((first, _)) = changed.first() {
+                let hidden = changed.iter().find_map(|(_, t)| hidden_in(t));
                 let own_id = own_id.expect("it was just found");
                 let param = params[*first].0.clone();
                 let Some(kind) = self.kind_with(&origin, own_id, &name, changed) else {
-                    return Err(format!("it needs a `{short}` with another `{param}` than the usual one"));
+                    let unusual = || format!("it needs a `{short}` with another `{param}` than the usual one");
+                    return Err(hidden.map_or_else(unusual, |name| is_private(&name)));
                 };
                 self.add_kind(&kind, declared.kind == "struct", origin.clone(), own_id);
                 name = kind.name;
             }
-
-            let mut params = params.iter();
-            args.retain(|_| params.next().is_none_or(|p| !p.1));
         }
 
         Ok(RustTy::Named(name, args))
@@ -2761,6 +2807,11 @@ impl Importer {
             is_c: false,
         };
         let params: Vec<RustTy> = params.into_iter().map(|p| p.1).collect();
+
+        if let Some(name) = params.iter().chain([&ret]).find_map(hidden_in) {
+            return Err(is_private(&name).into());
+        }
+
         let is_unsafe = def.is_unsafe;
         let around = bounds_of(data);
         let mut lends = sig.has("output").map(|to| lends(&inputs, to, &scope.lifetimes, &around)).unwrap_or_default();
@@ -3815,7 +3866,9 @@ impl Importer {
 
         let Some(item) = p.docs.item(p.id) else { return };
         let (kind, data) = inner(item);
-        let generics: Vec<String> = type_params(data).into_iter().filter(|g| !g.1).map(|g| g.0).collect();
+        let changed = self.kind_called(&p.name).map(|kind| kind.changed.clone()).unwrap_or_default();
+        let generics = type_params(data).into_iter().map(|g| g.0).collect();
+        let generics: Vec<String> = without(generics, data, &changed);
         let self_ty = match p.name == RUST_DURATION {
             true => RustTy::Duration(self.duration.clone()),
             false => RustTy::Named(p.name.clone(), generics.iter().map(|g| RustTy::Param(g.clone())).collect()),
@@ -4574,6 +4627,41 @@ fn is_any_type(t: &Json) -> bool {
     }
 }
 
+/// Why the `F::Output` of `fn spawn<F: Future>(future: F) -> JoinHandle<F::Output>` isn't known.
+fn not_there(docs: &Docs, path: &Json, item: &str) -> String {
+    let tr = path.has("trait").and_then(|t| t.get("id")).and_then(id).and_then(|id| docs.declared(id));
+
+    match tr.and_then(|tr| tr.path.last()).map(String::as_str) {
+        Some("Future" | "IntoFuture") => {
+            "it takes any future. For an `async` function of yours, there are `Task.scope`, `race` and `within`".into()
+        }
+        _ => format!("it uses the associated type `{item}`"),
+    }
+}
+
+/// The name of a private type in this one, which only its crate can write.
+fn hidden_in(t: &RustTy) -> Option<String> {
+    match t {
+        RustTy::Named(name, _) if name.contains(".(") && !name.starts_with("Rust.(") => Some(name.clone()),
+        // What a private type gives is another type.
+        RustTy::Assoc(..) => None,
+        t => t.parts().into_iter().find_map(hidden_in),
+    }
+}
+/// Why `Rust.hyper.util.service.(ServiceFn)` can't be there.
+fn is_private(name: &str) -> String {
+    let short = name.rsplit(".(").next().unwrap_or(name).trim_end_matches(')');
+    let krate = name.split('.').nth(1).unwrap_or_default();
+    format!("the type `{short}` can't be named: it is private in the crate `{krate}`")
+}
+/// Leaves out what a type has in its brackets and nobody has to write: what is as usual, and
+/// what the name of its kind says.
+fn without<T>(all: Vec<T>, about: &Json, changed: &[(usize, RustTy)]) -> Vec<T> {
+    let params = type_params(about);
+    let is_known = |i: usize| params.get(i).is_some_and(|p| p.1) || changed.iter().any(|c| c.0 == i);
+    all.into_iter().enumerate().filter(|(i, _)| !is_known(*i)).map(|(_, t)| t).collect()
+}
+
 /// The type parameters of an impl belong to each function made from it.
 fn add_generics(def: &mut FnDef, f: &mut RustFn, of: &RustTy, bounds: &[(String, Vec<&Json>)]) {
     for (p, bounds) in bounds {
@@ -5278,6 +5366,10 @@ fn having_of(t: &RustTy) -> Having {
 
 /// This type in the name of another one, which a `.` would divide.
 fn in_a_name(t: &RustTy) -> Option<String> {
+    if hidden_in(t).is_some() {
+        return None;
+    }
+
     Some(match t {
         RustTy::Unit => "()".into(),
         RustTy::Prim(name) | RustTy::Number(name) => name.clone(),

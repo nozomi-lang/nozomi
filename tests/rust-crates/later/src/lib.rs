@@ -1,5 +1,6 @@
 //! Async functions that need no runtime: another thread wakes them.
 
+pub mod held;
 pub mod pots;
 
 use std::future::{Future, IntoFuture};

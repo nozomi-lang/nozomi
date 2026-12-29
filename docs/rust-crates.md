@@ -1091,6 +1091,10 @@ Nothing is lost if a crate ends the program with `std::process::exit`. Only
   `.to_vector` first.
 - A type with another default than the usual one that isn't a type of a crate, a number or a text,
   as in `Table<K, V, Box<Quick>>`.
+- Functions that take any future and give back what that gives, as `spawn` and `timeout` of `tokio`
+  do. For your own functions, there are `Task.scope`, `race` and `within`.
+- A type that is private in its crate, such as the `ServiceFn` that `service_fn` of `hyper` gives.
+  It works if the crate has a public name for the whole, as `CounterVec` of `prometheus` is one.
 - Functions that take lists of texts more than one borrow deep, as in `&[&[&[String]]]`.
   `&[&[String]]` works.
 - A value whose type has no name, such as one with a closure or a `Box<dyn Error>` in its

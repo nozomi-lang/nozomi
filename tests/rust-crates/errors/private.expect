@@ -1,0 +1,1 @@
+1: error[rust-crate]: `Rust.shapes.counts.hidden` can't be used yet: the type `Writing` can't be named: it is private in the crate `shapes`

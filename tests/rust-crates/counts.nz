@@ -1,0 +1,15 @@
+use Rust.shapes.counts.{Counts, Words}
+
+struct Shop
+  cups: Counts
+
+let bigger (counts: &mut Counts) : u32 = (counts.named "tea").value + 1
+
+let main () =
+  let mut shop = Shop { cups: Counts.starting_at 5 }
+  let count = shop.cups.named "milk"
+  print "#{count.name} #{count.value} #{bigger &mut shop.cups} #{shop.cups.len}"
+  let mut words = Words.new
+  print (words.named "tea")
+  let copy = words.clone
+  print "#{copy.len} #{copy:?}"
