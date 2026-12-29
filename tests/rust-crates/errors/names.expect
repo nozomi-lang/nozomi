@@ -3,7 +3,7 @@
 3: error[rust-crate]: `Rust.std.collections.HashMap` is `Map` in Nozomi
 4: error[rust-crate]: `package.toml` doesn't list a Rust crate `missing`
 5: error[rust-crate]: `std.fs` is a whole module
-6: error[rust-crate]: `Rust.std.println` is a macro, which can't be used yet
+6: error[rust-crate]: `Rust.std.println` is a macro, which can't be used
 8: error[rust-crate]: the Rust crate has no `std.nope`
 9: error[rust-crate]: `Rust.std.time.Instant` isn't a module, so `*` has nothing to take
 11: error[duplicate-name]: `Duration` can be `Rust.std.time.Duration` or `Nozomi.Time.Duration`

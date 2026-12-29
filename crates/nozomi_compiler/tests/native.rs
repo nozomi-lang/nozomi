@@ -1032,6 +1032,23 @@ fn a_handler_that_waits_for_many_says_what_to_use() {
 }
 
 #[test]
+fn a_macro_says_what_to_write_instead() {
+    let path = root().join("tests/rust-crates/errors/macros.nz");
+    let source = std::fs::read_to_string(&path).unwrap();
+    let Err(BuildError::Program(errors, _)) = check(&path.to_string_lossy(), &source) else { panic!("it is wrong") };
+    let help: Vec<&str> = errors.iter().filter_map(|e| e.help.as_deref()).collect();
+    assert_eq!(
+        help,
+        [
+            "write the values as a tuple, as in `(name, 2.5)`",
+            "write the values into the text, as in `\"#{name}: #{count}\"`",
+            "write the items in brackets, as in `[1, 2]`",
+            "put it into a function of a crate of your own, and call that",
+        ]
+    );
+}
+
+#[test]
 fn a_value_of_a_crate_says_how_it_becomes_another_one() {
     let path = root().join("tests/rust-crates/errors/conversions.nz");
     let source = std::fs::read_to_string(&path).unwrap();

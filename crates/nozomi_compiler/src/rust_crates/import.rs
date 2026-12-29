@@ -35,6 +35,21 @@ fn has_derive(full: &str) -> Problem {
     (format!("`{full}` is a derive"), Some(format!("leave out this `use`, and write `deriving {full}` at a type")))
 }
 
+/// `use Rust.rusqlite.params`. `name` is the last part of `full`.
+fn is_macro(full: &str, name: &str) -> Problem {
+    let instead = match name {
+        "context" | "json" => "use a Map, or a struct with `deriving Rust.serde.Serialize`",
+        "eprintln" | "eprint" => "write `eprint`",
+        "format" => "write the values into the text, as in `\"#{name}: #{count}\"`",
+        "params" => "write the values as a tuple, as in `(name, 2.5)`",
+        "print" | "println" => "write `print`",
+        "smallvec" | "vec" => "write the items in brackets, as in `[1, 2]`",
+        _ => "put it into a function of a crate of your own, and call that",
+    };
+
+    (format!("`{full}` is a macro, which can't be used"), Some(instead.into()))
+}
+
 pub enum Found {
     Function(String),
     Struct(String),
@@ -605,10 +620,10 @@ impl Importer {
                     let name = self.add_trait(&docs, id, seen.replace('.', "::")).map_err(|why| (why, None))?;
                     Found::Type(format!("Rust.{}", name.replace("::", ".")))
                 }
-                "macro" | "proc_macro" | "proc_attribute" => return refused("a macro"),
+                "macro" | "proc_macro" | "proc_attribute" => return Err(is_macro(&full, part)),
                 "proc_derive" => return Err(has_derive(&full)),
                 "" if self.has_hidden_derive(krate, part) => return Err(has_derive(&full)),
-                "" => return refused("a macro"),
+                "" => return Err(is_macro(&full, part)),
                 "constant" | "static" => {
                     if !self.crates.fns.contains_key(&full) {
                         self.constant(&docs, id, &full, &seen.replace('.', "::"))

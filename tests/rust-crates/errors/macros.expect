@@ -1,0 +1,4 @@
+1: error[rust-crate]: `Rust.shapes.params` is a macro, which can't be used
+2: error[rust-crate]: `Rust.std.format` is a macro, which can't be used
+3: error[rust-crate]: `Rust.shapes.smallvec` is a macro, which can't be used
+4: error[rust-crate]: `Rust.shapes.nothing` is a macro, which can't be used
