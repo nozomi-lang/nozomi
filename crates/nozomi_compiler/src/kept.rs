@@ -11,6 +11,8 @@ use std::time::{Duration, SystemTime};
 const MOST: usize = 100;
 /// What is newer always stays: many programs may be built at the same time.
 const NEW: Duration = Duration::from_secs(60);
+/// The file that says where the lines of a program are that was compiled in pieces.
+const PIECES: &str = "pieces";
 
 /// Where the program for this Rust code is, or will be, once this `rustc` made it.
 pub fn place(rust: &str, rustc_version: &str, libraries: &Libraries) -> PathBuf {
@@ -34,6 +36,12 @@ pub fn is_there(program: &Path) -> bool {
         let start = format!("{}-", name_of(program));
         let mut lines = std::fs::read_dir(lines()).into_iter().flatten().flatten();
         let Some(own) = lines.find(|f| f.file_name().to_string_lossy().starts_with(&start)) else { return false };
+        let pieces = std::fs::read_to_string(own.path().join(PIECES)).unwrap_or_default();
+
+        if !pieces.lines().all(|piece| Path::new(piece).exists()) {
+            return false;
+        }
+
         needed.push(own.path());
     }
 
@@ -85,6 +93,22 @@ pub fn lines_beside(out: &Path, rust: &str) -> PathBuf {
     }
 
     own.join("program")
+}
+
+/// The same for a program that was compiled in pieces. Its line numbers are in these files, which
+/// stay for the next builds, but not for ever.
+pub fn lines_are_in(pieces: &[PathBuf], program: &Path) {
+    if !cfg!(target_os = "macos") || pieces.is_empty() {
+        return;
+    }
+
+    let own = lines().join(format!("{}-{PIECES}", name_of(program)));
+    let all: String = pieces.iter().map(|piece| format!("{}\n", piece.display())).collect();
+    let _ = std::fs::create_dir_all(&own).and_then(|_| std::fs::write(own.join(PIECES), all));
+
+    for old in old_ones(&lines()) {
+        let _ = std::fs::remove_dir_all(old);
+    }
 }
 
 /// Moves a program that was made there to where it belongs.

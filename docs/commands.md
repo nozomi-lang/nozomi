@@ -251,8 +251,9 @@ until you build it again.
 
 For a program with more than 250 functions, counting those that it uses from the library,
 `nozomi build --debug` works in pieces: the runtime, the types, and many with some functions
-each. It keeps what `rustc` made of each piece. The next build compiles only the pieces that
-changed, and the linker joins them with the others. A change inside a function changes one or
+each. So do `nozomi run` and `nozomi test`, if they have to build such a program. What `rustc`
+made of each piece stays. The next build compiles only the pieces that changed, and the linker
+joins them with the others. A change inside a function changes one or
 two small pieces. After a new or changed type, `rustc` compiles the types and the pieces that
 use this one.
 

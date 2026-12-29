@@ -803,6 +803,8 @@ pub struct Built {
     pub library: Vec<Span>,
     pub uses_crates: bool,
     pub warnings: Vec<CheckError>,
+    /// The machine code of a program that was compiled in pieces.
+    pieces: Vec<PathBuf>,
 }
 
 /// Compile a program to `out`. The generated Rust stays in `work` as
@@ -817,12 +819,12 @@ pub fn build(path: &str, source: &str, work: &Path, out: &Path, optimize: bool) 
 
 /// The same as `build`, but `rustc` compiles only what changed in a big program.
 pub fn build_changes(path: &str, source: &str, work: &Path, out: &Path) -> Result<Built, BuildError> {
-    build_with(translate(path, source, CratesFor::Run)?, work, out, None, Last::Of(Path::new(path)))
+    build_with(translate(path, source, CratesFor::Run)?, None, work, out, None, Last::Of(Path::new(path)))
 }
 
 /// The same for a program of any size, for tests. What it keeps goes into the folder `kept`.
 pub fn build_changes_in(kept: &Path, path: &str, source: &str, work: &Path, out: &Path) -> Result<Built, BuildError> {
-    build_with(translate(path, source, CratesFor::Run)?, work, out, None, Last::In(kept, Path::new(path)))
+    build_with(translate(path, source, CratesFor::Run)?, None, work, out, None, Last::In(kept, Path::new(path)))
 }
 
 /// The same, for a program that has to be fast.
@@ -841,7 +843,7 @@ pub fn build_release(
 /// Build a program for `nozomi run`, unless an earlier run did. Gives the path
 /// of the program, which is in `work` when it can't be kept.
 pub fn build_to_run(path: &str, source: &str, work: &Path) -> Result<PathBuf, BuildError> {
-    build_and_keep(translate(path, source, CratesFor::Run)?, work)
+    build_and_keep(translate(path, source, CratesFor::Run)?, path, work)
 }
 
 /// The tests of a program, and a program that runs the one whose number it is
@@ -849,7 +851,7 @@ pub fn build_to_run(path: &str, source: &str, work: &Path) -> Result<PathBuf, Bu
 pub fn build_tests(path: &str, source: &str, work: &Path) -> Result<(PathBuf, Vec<Test>, Sources), BuildError> {
     let mut t = translate_with(path, source, &crate::lower::lower_tests, true, None, CratesFor::Run)?;
     let (tests, sources) = (std::mem::take(&mut t.file.tests), t.sources.clone());
-    Ok((build_and_keep(t, work)?, tests, sources))
+    Ok((build_and_keep(t, path, work)?, tests, sources))
 }
 
 /// The same as `build`, for a program that runs tests.
@@ -858,8 +860,10 @@ pub(crate) fn build_tests_in(path: &str, source: &str, work: &Path) -> Result<Bu
     build_translated(t, work, &work.join("program"), None)
 }
 
-fn build_and_keep(t: Translated, work: &Path) -> Result<PathBuf, BuildError> {
-    let rust = print(&t.program, &t.sources, &HashSet::new());
+/// A debug build. For a big program, `rustc` compiles only what changed since the last one.
+fn build_and_keep(t: Translated, path: &str, work: &Path) -> Result<PathBuf, BuildError> {
+    let last = Last::Of(Path::new(path));
+    let rust = print_for(&t, last.is_apart(&t.program), &HashSet::new());
     let place = kept::place(&rust.source, &toolchain(t.uses_rust)?.version, &t.crates);
 
     if kept::is_there(&place) {
@@ -868,7 +872,8 @@ fn build_and_keep(t: Translated, work: &Path) -> Result<PathBuf, BuildError> {
 
     // With this name, `kept::is_there` finds its lines.
     let program = work.join(place.file_name().unwrap_or_default());
-    build_translated(t, work, &program, None)?;
+    let built = build_with(t, Some(rust), work, &program, None, last)?;
+    kept::lines_are_in(&built.pieces, &program);
     Ok(kept::keep(program, place))
 }
 
@@ -879,7 +884,7 @@ fn toolchain(uses_rust: bool) -> Result<Rust, BuildError> {
 }
 
 fn build_translated(t: Translated, work: &Path, out: &Path, release: Option<&Release>) -> Result<Built, BuildError> {
-    build_with(t, work, out, release, Last::Nothing)
+    build_with(t, None, work, out, release, Last::Nothing)
 }
 
 /// The last build of a program, which helps with this one.
@@ -893,29 +898,43 @@ enum Last<'a> {
     In(&'a Path, &'a Path),
 }
 
+impl Last<'_> {
+    /// Is the program compiled in pieces, so that some can be used again?
+    fn is_apart(&self, program: &Program) -> bool {
+        match self {
+            Last::Nothing => false,
+            Last::Of(_) => has_parts(program.fns.len()),
+            Last::In(..) => true,
+        }
+    }
+}
+
+fn print_for(t: &Translated, is_apart: bool, copied: &HashSet<Span>) -> crate::rust::Output {
+    step("print", || match is_apart {
+        true => print_apart(&t.program, &t.sources, copied),
+        false => print(&t.program, &t.sources, copied),
+    })
+}
+
+/// `printed` is the Rust code of the program, if it is there already.
 fn build_with(
     t: Translated,
+    mut printed: Option<crate::rust::Output>,
     work: &Path,
     out: &Path,
     release: Option<&Release>,
     last: Last,
 ) -> Result<Built, BuildError> {
-    let Translated { program, sources, crates, uses_rust, file, warnings, .. } = t;
     let mut copied = HashSet::new();
-    let mut is_apart = match last {
-        Last::Nothing => false,
-        Last::Of(_) => has_parts(program.fns.len()),
-        Last::In(..) => true,
-    };
+    let mut is_apart = last.is_apart(&t.program);
+    let mut pieces = Vec::new();
 
     loop {
-        let rust = step("print", || match is_apart {
-            true => print_apart(&program, &sources, &copied),
-            false => print(&program, &sources, &copied),
-        });
-        let toolchain = toolchain(uses_rust)?;
+        let rust = printed.take().unwrap_or_else(|| print_for(&t, is_apart, &copied));
+        let toolchain = toolchain(t.uses_rust)?;
+        let crates = &t.crates;
         let compile =
-            |options: &Options, out: &Path| compile(&rust, &toolchain, &crates, work, &Goal::Program(out, options));
+            |options: &Options, out: &Path| compile(&rust, &toolchain, crates, work, &Goal::Program(out, options));
         let last = || {
             let rustc = rustc_number(&toolchain.version)?.1;
 
@@ -933,8 +952,11 @@ fn build_with(
 
         let (mut errors, borrowed) = match release.and_then(|r| r.pgo.as_ref()) {
             None if is_apart => {
-                match last().and_then(|last| compile_pieces(&rust, &toolchain, &crates, &options, &last, out)) {
-                    Some(found) => found,
+                match last().and_then(|last| compile_pieces(&rust, &toolchain, crates, &options, &last, out)) {
+                    Some((found, made)) => {
+                        pieces = made;
+                        found
+                    }
                     // What is kept is of no use, so it is built without it.
                     None => {
                         is_apart = false;
@@ -957,14 +979,16 @@ fn build_with(
 
         if errors.is_empty() {
             let uses_crates = !crates.crates.is_empty();
-            return Ok(Built { tests: file.tests, rust, sources, library: file.library, uses_crates, warnings });
+            let Translated { sources, file, warnings, .. } = t;
+            let (tests, library) = (file.tests, file.library);
+            return Ok(Built { tests, rust, sources, library, uses_crates, warnings, pieces });
         }
 
         let in_way = in_way(&rust, &borrowed);
 
         if in_way.is_empty() {
             errors.sort_by_key(|e| e.span.start);
-            return Err(BuildError::Program(errors, sources));
+            return Err(BuildError::Program(errors, t.sources));
         }
 
         copied.extend(in_way);
@@ -1016,6 +1040,10 @@ fn compiled(
     }
 }
 
+/// The mistakes that `rustc` found, and the parts of the Rust source where something is borrowed
+/// for too long.
+type Found = (Vec<CheckError>, Vec<Span>);
+
 /// What `rustc` is to make.
 enum Goal<'a> {
     Program(&'a Path, &'a Options),
@@ -1033,7 +1061,7 @@ fn compile(
     libraries: &Libraries,
     work: &Path,
     goal: &Goal,
-) -> Result<(Vec<CheckError>, Vec<Span>), BuildError> {
+) -> Result<Found, BuildError> {
     let tool = |what: &str, e: std::io::Error| BuildError::Tool(format!("{what}: {e}"));
     let options = match goal {
         Goal::Program(_, options) => (*options).clone(),
@@ -1118,17 +1146,17 @@ fn compile_pieces(
     options: &Options,
     last: &LastBuild,
     out: &Path,
-) -> Option<(Vec<CheckError>, Vec<Span>)> {
+) -> Option<(Found, Vec<PathBuf>)> {
     let pieces = Pieces { rust, toolchain, libraries, options, code: last.code(), compiled: last.compiled() };
     let made = last.program(out);
 
     let found = match step("rustc", || pieces.build(&made)) {
-        Ok(()) => kept::rename(&made, out).is_ok().then(|| (vec![], vec![])),
-        Err(Failed::Rustc(text)) => mistakes(rust, &text, &last.code()).ok(),
+        Ok(pieces) => kept::rename(&made, out).is_ok().then(|| ((vec![], vec![]), pieces)),
+        Err(Failed::Rustc(text)) => mistakes(rust, &text, &last.code()).ok().map(|found| (found, vec![])),
         Err(Failed::Kept) => None,
     };
     // Rust code that doesn't compile may only be wrong in pieces.
-    let found = found.filter(|(errors, _)| errors.iter().all(|e| e.code != "backend"));
+    let found = found.filter(|((errors, _), _)| errors.iter().all(|e| e.code != "backend"));
 
     if found.is_none() {
         last.forget();
@@ -1139,7 +1167,7 @@ fn compile_pieces(
 
 /// What `rustc` says about the code in the folder `work`, as mistakes in the program, and the
 /// parts of the Rust source where something is borrowed for too long.
-fn mistakes(rust: &crate::rust::Output, text: &str, work: &Path) -> Result<(Vec<CheckError>, Vec<Span>), BuildError> {
+fn mistakes(rust: &crate::rust::Output, text: &str, work: &Path) -> Result<Found, BuildError> {
     let (mut errors, mut borrowed) = (Vec::new(), Vec::new());
     // `extern location for serde does not exist`
     let mut without_place = String::new();

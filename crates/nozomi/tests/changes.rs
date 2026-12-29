@@ -2,7 +2,7 @@
 //! be the one that a build from nothing makes.
 
 use nozomi_compiler::disk::for_test;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::SystemTime;
@@ -47,6 +47,11 @@ impl Project {
         let newest = text.split("\n\n").next().unwrap().lines().map(|line| line.rsplit(' ').next().unwrap());
         let made = |name: &str| list.with_file_name(name).metadata().unwrap().modified().unwrap();
         newest.filter(|name| name.ends_with(".o")).map(|name| (name.to_string(), made(name))).collect()
+    }
+
+    /// The names of all machine code that is kept, also from older builds.
+    fn all_machine_code(&self) -> HashSet<String> {
+        files_in(&self.kept()).iter().map(|file| name_of(file)).filter(|name| name.ends_with(".o")).collect()
     }
 }
 
@@ -111,6 +116,48 @@ fn a_small_program_keeps_nothing() {
     project.write(&program(20, "  f9 x + 1"));
     project.build_and_run();
     assert!(!project.kept().exists());
+}
+
+/// `run` has to build a program with lanes, and `test` builds each one. Both use what the other
+/// builds of the program made, and show the calls that led to a crash.
+#[test]
+fn run_and_test_compile_only_what_changed() {
+    let project = Project::new("run-and-test");
+    let write = |body: &str| {
+        let lanes = "  let mut all: Vector<u32> = [1, 2, 3]\n  par for mut n in all\n    n += 1\n  print all.len\n";
+        let tests =
+            "\n#[test]\nlet it_works () =\n  assert f299 8 > 0\n\n#[test]\nlet it_crashes () =\n  assert f299 7 > 0\n";
+        project.write(&(program(300, body).replace("let main () =\n", &format!("let main () =\n{lanes}")) + tests));
+    };
+    let nozomi = |command: &str| {
+        let out = Command::new(env!("CARGO_BIN_EXE_nozomi")).arg(command).current_dir(&project.0).output().unwrap();
+        // How long a test took is never the same.
+        let shown = text(&out.stdout) + &text(&out.stderr);
+        shown.lines().map(|line| line.split(" (").next().unwrap().to_string() + "\n").collect::<String>()
+    };
+
+    write("  f149 x + 1");
+    project.build_and_run();
+    // Without `main`, the program needs less of the runtime, so `test` starts from nothing.
+    nozomi("test");
+
+    for (command, body) in [("run", "  f149 x + 2"), ("test", "  f149 x + 3")] {
+        let before = project.all_machine_code();
+        write(body);
+        let shown = nozomi(command);
+        let after = project.machine_code();
+        let new = after.keys().filter(|name| !before.contains(*name)).count();
+        assert!((1..=2).contains(&new), "{command}: {new} of {}\n{shown}", after.len());
+        assert!(shown.contains("main.nz:1:"), "{command} doesn't show the calls: {shown}");
+        assert_eq!(nozomi(command), shown);
+
+        // The program is still there, and its lines are not.
+        let kept = project.0.join("kept");
+        std::fs::rename(project.kept(), &kept).unwrap();
+        assert_eq!(nozomi(command), shown);
+        std::fs::remove_dir_all(project.kept()).unwrap();
+        std::fs::rename(kept, project.kept()).unwrap();
+    }
 }
 
 /// An optimized program is made from nothing.

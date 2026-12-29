@@ -67,22 +67,28 @@ pub struct Pieces<'a> {
 }
 
 impl Pieces<'_> {
-    /// Makes the program `out`.
-    pub fn build(&self, out: &Path) -> Result<(), Failed> {
+    /// Makes the program `out`. Gives the files with the machine code, which on a Mac also have
+    /// its line numbers.
+    pub fn build(&self, out: &Path) -> Result<Vec<PathBuf>, Failed> {
         [&self.code, &self.compiled].into_iter().try_for_each(fs::create_dir_all)?;
         let texts = self.texts();
         let mut kept = Kept::read(&self.compiled);
         let made = self.compile_and_keep(&mut kept, &texts)?;
 
         if self.link(&made, out).is_ok() {
-            return Ok(());
+            return Ok(self.objects(&made));
         }
 
         // `rustc` doesn't make generic code again that it made with the types. A piece from
         // before may still name some that isn't there any more.
         kept.builds.clear();
         let made = self.compile_and_keep(&mut kept, &texts)?;
-        self.link(&made, out)
+        self.link(&made, out)?;
+        Ok(self.objects(&made))
+    }
+
+    fn objects(&self, made: &[Made]) -> Vec<PathBuf> {
+        made.iter().filter(|m| m.is_object()).map(|m| self.compiled.join(&m.file)).collect()
     }
 
     fn compile_and_keep(&self, kept: &mut Kept, texts: &[(String, String)]) -> Result<Vec<Made>, Failed> {
@@ -325,7 +331,7 @@ impl Pieces<'_> {
 
         // As libraries they come before Rust's own, which some linkers need.
         rustc.arg(format!("-Lnative={}", self.compiled.display()));
-        let objects = made.iter().filter(|m| m.file.ends_with(".o"));
+        let objects = made.iter().filter(|m| m.is_object());
         rustc.args(objects.map(|m| format!("-lstatic:+verbatim={}", m.file)));
         self.with_libraries(&mut rustc);
         rustc.args(&self.libraries.native).arg("-o").arg(out).arg(root);
@@ -370,6 +376,12 @@ struct Made {
     bytes: u64,
     /// Can the next build use it?
     can_stay: bool,
+}
+
+impl Made {
+    fn is_object(&self) -> bool {
+        self.file.ends_with(".o")
+    }
 }
 
 /// The files of the last builds, the newest first.
