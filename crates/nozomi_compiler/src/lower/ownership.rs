@@ -2,7 +2,7 @@
 
 use super::borrows::without_borrows;
 use super::*;
-use crate::rust_crates::has_exact;
+use crate::rust_crates::{has_exact, Path};
 
 impl<'a> Lowerer<'a> {
     pub(super) fn upgrade(&mut self, var: &str, mode: Mode) -> bool {
@@ -350,6 +350,12 @@ impl<'a> Lowerer<'a> {
 
         while let Kind::Deref(b) | Kind::RefMut(b) = &from.kind {
             from = b;
+        }
+
+        if let Kind::Rust(f, xs) = &from.kind {
+            if matches!(&f.path, Path::Method(_, Some(_), name) if name == "deref") {
+                return self.only_lends(&xs[0].ty, &xs[0].span);
+            }
         }
 
         let is_part = matches!(from.kind, Kind::Field(..) | Kind::Index(..));

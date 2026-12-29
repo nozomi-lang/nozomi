@@ -879,9 +879,16 @@ impl<'a> Lowerer<'a> {
     /// `x[i]` on a Rust value, or the place it names when it will change.
     pub(super) fn rust_index(&mut self, x: Expr, i: Expr, changes: bool, span: &Span) -> Expr {
         if changes {
+            let has_index = self.has_operator(INDEX_MUT, &[&x, &i], span);
+
+            if !has_index && self.rust_target(&x, false, span).is_some() && self.rust_target(&x, true, span).is_none() {
+                self.only_lends(&x.ty, &x.span);
+                return unit(span);
+            }
+
             let x = self.borrow_mut(x);
 
-            if !self.has_operator(INDEX_MUT, &[&x, &i], span) {
+            if !has_index {
                 // The list a `DerefMut` leads to.
                 if let Some(list) = self.rust_target(&x, true, span) {
                     if let Ty::Vector(t) = list.ty.strip().clone() {
@@ -988,11 +995,37 @@ impl<'a> Lowerer<'a> {
     pub(super) fn rust_deref(&mut self, x: &Expr, name: &str, span: &Span) -> Option<Expr> {
         let target = self.rust_target(x, false, span)?;
 
-        if self.changes_in_rust(&target.ty, name) {
-            self.rust_target(x, true, span)
-        } else {
-            Some(target)
+        if !self.changes_in_rust(&target.ty, name) {
+            return Some(target);
         }
+
+        self.rust_target(x, true, span).or_else(|| {
+            self.only_lends(&x.ty, &x.span);
+            Some(target)
+        })
+    }
+
+    /// The error for a change of the value that an `Arc` or another type without `DerefMut`
+    /// leads to.
+    pub(super) fn only_lends(&mut self, pointer: &Ty, span: &Span) {
+        let Ty::Named(full, _) = pointer.strip() else { return };
+        let n = crate::link::short_name(full);
+
+        let help = match n {
+            _ if !full.starts_with("Rust.std.") => None,
+            "Arc" => Some(
+                "put it in a `Mutex` or an `RwLock`, as in `Arc.new (Mutex.new x)`, and change it with `.lock.unwrap`",
+            ),
+            "Rc" => Some("put it in a `RefCell`, as in `Rc.new (RefCell.new x)`, and change it with `.borrow_mut`"),
+            "Ref" => Some("call `borrow_mut` instead of `borrow`"),
+            "RwLockReadGuard" => Some("call `write` instead of `read`"),
+            _ => None,
+        };
+        let message = match n {
+            "Arc" | "Rc" => format!("the value in this `{n}` is shared, so it can't be changed"),
+            _ => format!("this `{n}` only lends its value to read it, so it can't be changed"),
+        };
+        self.error("not-mutable", span, message).help = help.map(String::from);
     }
 
     /// Does the method `name` change a `t`, or what `Deref` leads to from there?

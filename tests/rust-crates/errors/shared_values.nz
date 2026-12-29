@@ -1,0 +1,26 @@
+use Rust.shapes.Countdown
+use Rust.std.cell.RefCell
+use Rust.std.rc.Rc
+use Rust.std.sync.Arc
+use Rust.std.sync.RwLock
+
+struct Point
+  x: u32
+
+/// The values in these are shared, so nobody can change them.
+let main () =
+  let mut left = Arc.new (Countdown.new 5u32)
+  _ = left.skip_to 2
+
+  let mut names = Rc.new ["b", "a"]
+  names.push "c"
+  names[0] = "d"
+
+  let mut point = Rc.new (Point { x: 1 })
+  point.x = 2
+
+  // These only look, and the other method can change it.
+  let cell = RefCell.new [1u32]
+  cell.borrow.push 2
+  let lock = RwLock.new [1u32]
+  lock.read.unwrap.push 2
