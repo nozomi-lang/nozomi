@@ -1,0 +1,11 @@
+use Rust.shapes.styles.width_of
+
+let both () : Result<usize, Error> = Ok (try width_of "tea" + try width_of "rice")
+
+let alone () : Result<usize, ()> = width_of "tea"
+
+let main () =
+  print "#{both:?} #{alone:?}"
+  match width_of "a" with
+    | Ok width -> print width
+    | Err why -> print "#{why:?}"

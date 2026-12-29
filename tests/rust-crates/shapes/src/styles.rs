@@ -116,3 +116,8 @@ impl<'a> Frame<'a> {
         self.titles.iter().map(|t| format!("{}{}", t.text, if is_lent(t) { " (lent)" } else { "" })).collect::<Vec<_>>().join(", ")
     }
 }
+
+/// Nothing can go wrong here, as with the screen for tests of `ratatui`.
+pub fn width_of(text: &str) -> Result<usize, std::convert::Infallible> {
+    Ok(text.len())
+}

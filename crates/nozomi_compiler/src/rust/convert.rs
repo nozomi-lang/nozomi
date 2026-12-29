@@ -685,6 +685,7 @@ impl Printer<'_> {
         }
 
         match t {
+            RustTy::Prim(p) if p == "never" => format!("{{ let x: () = match {x} {{}}; x }}"),
             RustTy::Ref(m, t) => match (RustTy::behind(*m, t), &**t) {
                 (RustTy::Ref(false, _), RustTy::Prim(_)) => format!("(*{x})"),
                 (RustTy::Ref(..), RustTy::Text(text)) => match text {
