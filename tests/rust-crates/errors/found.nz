@@ -112,6 +112,12 @@ let copied () =
   let found = longest texts
   print found.is_one
 
+let tidy_text () =
+  let mut rules = Rules.new
+  let text = rules.tidy_text
+  rules.add "a" 1
+  print text.is_one
+
 let main () =
   changed
   moved
@@ -129,3 +135,4 @@ let main () =
   outlives
   kept
   copied
+  tidy_text

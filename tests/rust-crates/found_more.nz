@@ -44,6 +44,10 @@ let shown (answer: &Answer) =
 
 let make () = [Rule.new "x" 1, Rule.new "y" 2]
 
+/// What it holds may borrow, as the `Cow<str>` of a crate does.
+struct Held<T>
+  found: Found<T>
+
 let main () =
   let mut rules = Rules.new
   rules.add "best" 3
@@ -112,3 +116,9 @@ let main () =
   // A Vector is a list, and no array.
   let bytes: Vector<u8> = [1, 2, 3]
   print bytes.weight
+
+  let mut rules = Rules.new
+  rules.add " tidy " 1
+  let held = Held { found: rules.tidy_text }
+  let list = [Held { found: rules.tidy_text }]
+  print "#{held.found:?} #{list[0].found.is_one}"

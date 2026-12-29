@@ -68,6 +68,11 @@ impl Crates {
     pub fn is_hidden(&self, t: &Ty) -> bool {
         matches!(t, Ty::Named(n, _) if self.derives.get(n).is_some_and(|d| d.is_hidden))
     }
+    /// The names of the types whose values can hold a borrow: `Rust.regex.Match`.
+    pub fn lent_types(&self) -> HashSet<String> {
+        let lent = self.types.iter().filter(|t| t.1.lifetimes > 0).map(|t| t.0.clone());
+        lent.chain(["Rust.(Cow<str>)".into()]).collect()
+    }
     /// Does the program use any Rust? Then only `rustc` can run it.
     pub fn is_used(&self) -> bool {
         !self.fns.is_empty() || !self.types.is_empty()
