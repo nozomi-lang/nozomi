@@ -1,0 +1,55 @@
+/// Runs a Brainfuck program from a file. Each cell is a `u8` that wraps around, and
+/// `,` reads nothing, so it stores 0.
+let main path =
+  let source = try Fs.read path
+  let jump = try pairs source.bytes
+  run source.bytes jump
+
+/// The place of the other bracket for each `[` and `]`, found once before the program runs.
+let pairs (code: &Vector<u8>) : Result<Vector<usize>, String> =
+  let mut jump = Vector.filled code.len 0
+  let mut open: Vector<usize> = []
+
+  for (i, byte) in code.enumerate
+    if byte == '[' then open.push i
+    if byte == ']' then
+      let Some start = open.pop else fail "#{place code i}: this `]` has no `[`"
+      jump[start] = i
+      jump[i] = start
+
+  if let Some start = open.last then
+    fail "#{place code start}: this `[` has no `]`"
+  Ok jump
+
+/// `line:column` of the byte at this index, counted from 1.
+let place (code: &Vector<u8>) (at: usize) : String =
+  let mut line: u32 = 1
+  let mut column: u32 = 1
+
+  for byte in &code[0..at]
+    if byte == '\n' then
+      line += 1
+      column = 1
+    else
+      column += 1
+  "#{line}:#{column}"
+
+/// Runs the program. The tape has 30000 cells, and the pointer wraps around at its ends.
+let run (code: &Vector<u8>) (jump: &Vector<usize>) =
+  let mut tape = Vector.filled 30000 0u8
+  let mut cell: usize = 0
+  let mut pc: usize = 0
+
+  while pc < code.len
+    let byte = code[pc]
+
+    if byte == '>' then cell = (cell + 1) % tape.len
+    if byte == '<' then cell = (cell + tape.len - 1) % tape.len
+    if byte == '+' then tape[cell] = tape[cell] +% 1
+    if byte == '-' then tape[cell] = tape[cell] -% 1
+    if byte == '.' then Io.write_bytes [tape[cell]]
+    if byte == ',' then tape[cell] = 0
+    if byte == '[' && tape[cell] == 0 then pc = jump[pc]
+    if byte == ']' && tape[cell] != 0 then pc = jump[pc]
+
+    pc += 1
