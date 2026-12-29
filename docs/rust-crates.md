@@ -472,6 +472,10 @@ let main () =
   print "#{count.join |> .unwrap}"
 ```
 
+What only another system has isn't there: `Rust.std.os.unix.fs.FileExt` works on macOS and
+Linux, and not on Windows. An error of this library, such as an `io::Error`, is an `Error` as
+in all of Nozomi, so it has a message, and no `kind`.
+
 ## Calling Nozomi From Rust
 
 A Rust project can use code in Nozomi as a crate. Write a `.nzi` file next to the `.nz`,
