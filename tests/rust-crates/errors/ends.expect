@@ -1,0 +1,11 @@
+14: error[borrow-outlives-value]: `text` doesn't live long enough for this borrow
+19: error[borrow-outlives-value]: `text` doesn't live long enough for this borrow
+26: error[borrow-outlives-value]: `text` doesn't live long enough for this borrow
+32: error[borrow-outlives-value]: `shed` doesn't live long enough for this borrow
+41: error[borrow-outlives-value]: `text` doesn't live long enough for this borrow
+43: error[borrow-outlives-value]: `text` doesn't live long enough for this borrow
+44: error[borrow-outlives-value]: `text` doesn't live long enough for this borrow
+46: error[borrow-outlives-value]: `text` doesn't live long enough for this borrow
+53: error[borrow-outlives-value]: `second` doesn't live long enough for this borrow
+61: error[borrow-conflict]: `out` is still borrowed with `&mut`, so it can't be used here
+67: error[borrow-outlives-value]: `spot` doesn't live long enough for this borrow

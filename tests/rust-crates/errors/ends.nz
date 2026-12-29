@@ -1,0 +1,78 @@
+use Rust.shapes.Farewell
+use Rust.shapes.bells.{Bell, Hold, Loose, Shed, Spot, voice}
+use Rust.std.io.BufWriter
+use Rust.std.io.prelude.*
+
+/// A Rust value that still uses what it borrows when it goes away has to go first. The crate
+/// has that in private fields.
+struct Desk
+  bell: Bell
+
+let own_drop () =
+  let mut bye = Farewell.empty
+  let text = "a".upper
+  bye.put text
+
+let callback () =
+  let mut bell = Bell.new
+  let text = "a".upper
+  bell.on fun s -> s.len + text.len
+  print (bell.ring "abc")
+
+/// `text` has an end too, which a panic would run first.
+let given_away () =
+  let mut bell = Bell.new
+  let text = "a".upper
+  bell.on fun s -> s.len + text.len
+  drop bell
+
+let of_the_crate () =
+  let mut bell = Bell.new
+  let shed = Shed.new ["a"]
+  bell.watch_shed shed
+  drop bell
+
+let in_values () =
+  let mut desk = Desk { bell: Bell.new }
+  let mut all: Vector<Farewell> = []
+  let mut held: Hold<&String> = Hold.empty
+  let mut loose: Loose<Farewell> = Loose.empty
+  let text = "a".upper
+  desk.bell.on fun s -> text.len
+  all.push Farewell.empty
+  all[0].put text
+  held.set &text
+  let mut bye = Farewell.empty
+  bye.put text
+  loose.set bye
+
+let boxed () =
+  let first = "a"
+  let mut one = voice first
+  let second = "b".upper
+  one = voice second
+  print one.volume
+
+/// It writes what is left when it goes away.
+let written () =
+  let mut out: Vector<u8> = []
+  let mut w = BufWriter.new (&mut out)
+  w.write_all "tea".bytes |> .unwrap
+  print out.len
+
+/// A task can stop at any `await`, and then `spot` is gone first.
+let async waiting () =
+  let mut bell = Bell.new
+  let spot = Spot.new 3
+  bell.watch spot
+  drop bell
+
+let async main () =
+  own_drop
+  callback
+  given_away
+  of_the_crate
+  in_values
+  boxed
+  written
+  await waiting

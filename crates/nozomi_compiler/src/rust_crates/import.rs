@@ -5,6 +5,7 @@
 
 use super::cargo::{find_manifest, rust, std_docs, CratesFor, Package};
 use super::docs::{id, ids, inner, name, Declared, Docs, Id, SEEN};
+use super::ends::USES_BORROWS;
 use super::same_docs::{docs_of, next_check};
 use super::*;
 use crate::ast::*;
@@ -1008,6 +1009,7 @@ impl Importer {
             numbers: vec![],
             changed: vec![],
             lifetimes: 0,
+            uses_borrows: docs.item(id).is_some_and(|item| inner(item).1.get(USES_BORROWS).is_some()),
             is_struct,
             clone: false,
             copy_if: vec![],
@@ -1861,6 +1863,8 @@ impl Importer {
                 numbers: vec![],
                 changed: vec![],
                 lifetimes: lent as usize,
+                // It could be anything.
+                uses_borrows: lent && kind.is_empty(),
                 is_struct: true,
                 clone: false,
                 copy_if: vec![],

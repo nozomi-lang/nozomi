@@ -3,6 +3,7 @@
 
 use super::aliases::add_aliases;
 use super::docs::Docs;
+use super::ends::add_ends;
 use super::private_types::add_private_types;
 use super::rustdoc::Rustdoc;
 use super::{Libraries, Problem, TOKIO};
@@ -615,7 +616,9 @@ impl Package {
         let id = self.id(name).unwrap_or(name);
 
         if let Some(file) = self.files.get(id) {
-            add_aliases(&mut docs, &|| self.rustc_with(name, file), &folder);
+            let rustc = || self.rustc_with(name, file);
+            add_aliases(&mut docs, &rustc, &folder);
+            add_ends(&mut docs, &rustc, &folder);
         }
 
         let text = docs.write();
@@ -874,7 +877,9 @@ pub fn std_docs(name: &str) -> Result<String, String> {
     output(rustdoc.arg(&source).output())?;
     let file = work.join(format!("{name}.json"));
     let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let text = Rustdoc::read(name, &text).ok_or_else(super::docs::unknown_format)?.write();
+    let mut docs = Rustdoc::read(name, &text).ok_or_else(super::docs::unknown_format)?;
+    add_ends(&mut docs, &|| rust.rustc(), &work);
+    let text = docs.write();
     // Another program may be doing the same: the last one wins.
     let done = super::kept::write(&kept, &text, &rust.version);
     done.map_err(|e| format!("cannot write `{}`: {e}", kept.display()))?;

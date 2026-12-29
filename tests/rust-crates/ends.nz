@@ -1,0 +1,46 @@
+use Rust.shapes.bells.{Bell, Hold, Loose, Shed, Spot, voice}
+
+/// What a Rust value borrows can go away before it, if its end doesn't use that.
+let loose () =
+  let mut one: Loose<&String> = Loose.empty
+  let text = "a".upper
+  one.set &text
+  print one.is_full
+
+let given_away () =
+  let mut bell = Bell.new
+  let spot = Spot.new 3
+  bell.watch spot
+  print (bell.ring "ab")
+  drop bell
+
+let in_order () =
+  let text = "abc".upper
+  let shed = Shed.new ["a", "b"]
+  let mut count = 0usize
+  let mut bell = Bell.new
+  bell.on fun s -> s.len + text.len
+  bell.watch_shed shed
+  bell.on fun s ->
+    count += s.len
+    count
+  print (bell.ring "ab")
+  let mut held: Hold<&String> = Hold.empty
+  held.set &text
+  print held.is_full
+  let mut one = voice "k"
+  one = voice text
+  print one.volume
+
+let async waiting () =
+  let spot = Spot.new 4
+  let mut bell = Bell.new
+  bell.watch spot
+  _ = await Time.sleep (millis 1)
+  print (bell.ring "ab")
+
+let async main () =
+  loose
+  given_away
+  in_order
+  await waiting

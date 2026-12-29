@@ -214,6 +214,15 @@ impl Rustdoc {
         }
     }
 
+    /// Adds a mark that `rustdoc` doesn't have to what it says about a type.
+    pub fn mark(&mut self, of: Id, mark: &str) {
+        let of = self.index.get_mut(&of).and_then(|item| item.at_mut(&["inner"])?.only_mut());
+
+        if let Some(Json::Object(about)) = of {
+            about.push((mark.into(), Json::Bool(true)));
+        }
+    }
+
     /// What `Docs::read` reads: a table for each thing that it doesn't look for, and the items, a
     /// line for each. It parses only those that a program needs.
     pub fn write(&self) -> String {

@@ -234,6 +234,8 @@ pub struct Program {
     pub rust_types: Vec<Ty>,
     /// The names of Rust types that hold a borrow: `Rust.regex.Match`.
     pub lent_types: HashSet<String>,
+    /// Those of Rust whose end still uses what they borrow.
+    pub types_using_borrows: HashSet<String>,
     pub crates: Crates,
     /// Checked access to an item by key, supplied by the library.
     pub index_places: HashMap<Ty, String>,

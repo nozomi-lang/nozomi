@@ -1,15 +1,17 @@
 //! Rust crates, for `use Rust.regex.Regex`.
 //!
-//! `package.toml` lists the crates. `cargo.rs` builds them and asks `rustdoc` what is in them,
-//! and `aliases.rs` and `private_types.rs` find what that leaves out. `rustdoc.rs` writes what matters
-//! of it, `kept.rs` keeps that, `docs.rs` reads it, and `import.rs` turns what the program uses
-//! into Nozomi declarations without bodies. The checker treats those like any others. `events.rs`
-//! lists what a `select` can wait for. `lower/rust_calls.rs` and `rust/convert.rs` make calls to
-//! them real calls of the crate.
+//! `package.toml` lists the crates. `cargo.rs` builds them and asks `rustdoc` what is in them.
+//! `private_types.rs` finds what that leaves out, and `aliases.rs` and `ends.rs` ask `rustc` for the
+//! rest. `rustdoc.rs` writes what matters of it, `kept.rs` keeps that, `docs.rs` reads it, and
+//! `import.rs` turns what the program uses into Nozomi declarations without bodies. The checker
+//! treats those like any others. `events.rs` lists what a `select` can wait for.
+//! `lower/rust_calls.rs` and `rust/convert.rs` make calls to them real calls of the crate.
 
 mod aliases;
+mod ask;
 mod cargo;
 mod docs;
+mod ends;
 mod events;
 mod import;
 mod kept;
@@ -149,6 +151,14 @@ impl Crates {
     pub fn lent_types(&self) -> HashSet<String> {
         let lent = self.types.iter().filter(|t| t.1.lifetimes > 0).map(|t| t.0.clone());
         lent.chain([COW.into()]).collect()
+    }
+    /// Those whose end still uses what they borrow.
+    pub fn types_using_borrows(&self) -> HashSet<String> {
+        self.types.iter().filter(|t| t.1.uses_borrows).map(|t| t.0.clone()).collect()
+    }
+    /// Can something happen when a value of this type goes away? Never if it is `Copy`.
+    pub fn can_have_end(&self, name: &str) -> bool {
+        self.types.get(name).is_none_or(|t| t.object.is_some() || t.lacks.contains(&"Copy"))
     }
     /// Does the program use any Rust? Then only `rustc` can run it.
     pub fn is_used(&self) -> bool {
@@ -442,6 +452,8 @@ pub struct RustType {
     pub changed: Vec<(usize, RustTy)>,
     /// How many lifetimes it takes: it borrows from something if it has any.
     pub lifetimes: usize,
+    /// Does its end still use what it borrows?
+    pub uses_borrows: bool,
     pub is_struct: bool,
     pub clone: bool,
     /// Which of its type parameters have to be `Copy`, `Clone` and `Debug`, so that it is.

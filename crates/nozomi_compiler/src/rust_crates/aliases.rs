@@ -2,10 +2,10 @@
 //! `toml`, where `Table` is a `Map<String, Value>`. `rustdoc` leaves that out of its JSON, so
 //! `rustc` has to say whether it is there.
 
+use super::ask::{ask, Answer};
 use super::docs::{ids, inner, Id, MAX_DEPTH};
 use super::rustdoc::Rustdoc;
-use crate::json::{parse, parse_nested, Json};
-use std::collections::BTreeSet;
+use crate::json::{parse_nested, Json};
 use std::path::Path;
 use std::process::Command;
 
@@ -66,57 +66,15 @@ fn written_trait(imp: &Json) -> Option<&str> {
 /// Adds what `rustc` finds, which knows where the crate is.
 pub fn add_aliases(docs: &mut Rustdoc, rustc: &dyn Fn() -> Command, work: &Path) {
     let mut open = questions(docs);
-
-    // A name that `rustc` can't find hides the other mistakes.
-    while !open.is_empty() {
-        let Some((wrong, missing)) = mistakes(&open, rustc, work) else { return };
-        let is_done = wrong.is_empty();
-        let out = if is_done { missing } else { wrong };
-        let mut line = 0;
-        open.retain(|_| {
-            line += 1;
-            !out.contains(&line)
-        });
-
-        if is_done {
-            break;
-        }
-    }
+    let lines: Vec<String> = open.iter().map(Question::line).collect();
+    // The type doesn't have the trait.
+    let Some(answers) = ask(&lines, "E0277", "aliases", rustc, work) else { return };
+    let mut answers = answers.into_iter();
+    open.retain(|_| answers.next() == Some(Answer::Fine));
 
     for question in &open {
         add(docs, question);
     }
-}
-
-/// The lines that `rustc` doesn't understand, and those with a type that doesn't have the trait.
-fn mistakes(open: &[Question], rustc: &dyn Fn() -> Command, work: &Path) -> Option<(BTreeSet<usize>, BTreeSet<usize>)> {
-    let file = work.join("aliases.rs");
-    let lines: Vec<String> = open.iter().map(Question::line).collect();
-    std::fs::write(&file, lines.join("\n")).ok()?;
-    let mut rustc = rustc();
-    rustc.args(["--edition=2024", "--error-format=json", "--crate-type=lib", "--crate-name=aliases"]);
-    let out = rustc.args(["--emit=metadata", "--cap-lints=allow", "--out-dir"]).arg(work).arg(&file).output().ok()?;
-    let (mut wrong, mut missing) = (BTreeSet::new(), BTreeSet::new());
-
-    for message in String::from_utf8_lossy(&out.stderr).lines().filter_map(parse) {
-        let code = message.has("code").and_then(|c| c.get("code")).and_then(Json::str);
-        let spans = message.get("spans").map(Json::items).unwrap_or_default();
-        let main = spans.iter().find(|s| s.get("is_primary").is_some_and(Json::is_true));
-        let line = main.and_then(|s| s.get("line_start")).and_then(Json::usize).filter(|l| *l <= open.len());
-
-        match (code, line) {
-            // The type doesn't have the trait.
-            (Some("E0277"), Some(line)) => missing.insert(line),
-            (Some(_), Some(line)) => wrong.insert(line),
-            // The crate itself can't be used, so nothing is known.
-            (Some(_), None) => return None,
-            // How many mistakes there were.
-            (None, _) => continue,
-        };
-    }
-
-    let is_known = out.status.success() || !wrong.is_empty() || !missing.is_empty();
-    is_known.then_some((wrong, missing))
 }
 
 /// Adds an `impl` for the answer, as `rustdoc` writes it, but with nothing in it.

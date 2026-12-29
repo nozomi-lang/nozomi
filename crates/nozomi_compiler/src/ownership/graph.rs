@@ -573,6 +573,15 @@ pub fn lent_in_some<'a>(x: &'a Expr, t: &RustTy) -> Option<&'a Expr> {
     xs.first().filter(|x| is_borrow && (matches!(x.ty, Ty::Ref(_)) || matches!(x.kind, Kind::Str(_))))
 }
 
+/// Is it a text in the program, or a `None`? A borrow of those never ends.
+fn is_always_there(x: &Expr) -> bool {
+    match &x.kind {
+        Kind::Str(_) => true,
+        Kind::Variant(_, xs) => xs.is_empty() && matches!(x.ty, Ty::Option(_)),
+        _ => false,
+    }
+}
+
 /// Is it a `&mut` of a value? `lower/changing.rs` makes those of functions.
 fn is_mut_borrow(ty: &Ty) -> bool {
     matches!(ty, Ty::RefMut(t) if !matches!(**t, Ty::Fn(..)))
@@ -707,12 +716,20 @@ impl Builder<'_> {
             Ty::Vector(t) | Ty::Option(t) => self.drop_uses(t, seen),
             Ty::Map(a, b) | Ty::Result(a, b) => self.drop_uses(a, seen) || self.drop_uses(b, seen),
             Ty::Tuple(ts) => ts.iter().any(|t| self.drop_uses(t, seen)),
+            Ty::Named(n, args) if n.starts_with("Rust.") => {
+                self.has_own_drop(ty) && self.holds(ty) || args.iter().any(|t| self.drop_uses(t, seen))
+            }
             Ty::Named(..) if !seen.contains(ty) => {
                 seen.push(ty.clone());
-                let has_own = self.program.types.get(ty).is_some_and(|t| t.drop.is_some());
-                has_own && self.holds(ty) || self.fields(ty).iter().any(|f| self.drop_uses(&f.ty, seen))
+                self.has_own_drop(ty) && self.holds(ty) || self.fields(ty).iter().any(|f| self.drop_uses(&f.ty, seen))
             }
             _ => false,
+        }
+    }
+    fn has_own_drop(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::Named(n, _) if n.starts_with("Rust.") => self.program.types_using_borrows.contains(n),
+            _ => self.program.types.get(ty).is_some_and(|t| t.drop.is_some()),
         }
     }
     /// To `rustc`, the parts of a tuple hold their borrows apart.
@@ -725,10 +742,7 @@ impl Builder<'_> {
             Ty::Map(..) => self.drop_uses(ty, &mut Vec::new()),
             Ty::Result(a, b) => each(a) && each(b),
             Ty::Tuple(ts) => ts.iter().all(each),
-            Ty::Named(_, args) => {
-                let has_own = self.program.types.get(ty).is_some_and(|t| t.drop.is_some());
-                has_own || self.drop_uses(ty, &mut Vec::new()) && args.iter().all(each)
-            }
+            Ty::Named(_, args) => self.has_own_drop(ty) || self.drop_uses(ty, &mut Vec::new()) && args.iter().all(each),
             _ => false,
         }
     }
@@ -752,10 +766,10 @@ impl Builder<'_> {
             Ty::Option(t) => self.has_end(t, seen),
             Ty::Result(a, b) => self.has_end(a, seen) || self.has_end(b, seen),
             Ty::Tuple(ts) => ts.iter().any(|t| self.has_end(t, seen)),
+            Ty::Named(n, _) if n.starts_with("Rust.") => self.program.crates.can_have_end(n),
             Ty::Named(..) if !seen.contains(ty) => {
                 seen.push(ty.clone());
-                let has_own = self.program.types.get(ty).is_some_and(|t| t.drop.is_some());
-                has_own || self.fields(ty).iter().any(|f| f.boxed || self.has_end(&f.ty, seen))
+                self.has_own_drop(ty) || self.fields(ty).iter().any(|f| f.boxed || self.has_end(&f.ty, seen))
             }
             _ => false,
         }
@@ -1007,7 +1021,7 @@ impl Builder<'_> {
                 self.then(Act::Move(place), span);
                 value
             }
-            Kind::Ref(p) if matches!(p.kind, Kind::Str(_)) => Some(self.held(vec![], span)),
+            Kind::Ref(p) if is_always_there(p) => Some(self.held(vec![], span)),
             // It is a borrow of what the part is in, and needs nothing that ends here.
             Kind::Ref(p) if is_part(p) => self.value(p),
             Kind::Ref(p) => Some(self.borrow(p, false, lasts, span)),
