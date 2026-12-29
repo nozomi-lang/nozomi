@@ -24,17 +24,17 @@ let main () =
     let (mut a, mut b) = (start.clone, start.clone)
     a.sort
     b.par_sort
-    print "#{different}: #{are_same &a &b}"
+    print "#{different}: #{are_same a b}"
 
     let (mut a, mut b) = (start.clone, start.clone)
     a.sort_by fun w -> (w.number % 7, w.number)
     b.par_sort_by fun w -> (w.number % 7, w.number)
-    print "by a key: #{are_same &a &b}"
+    print "by a key: #{are_same a b}"
 
     let (mut a, mut b) = (start.clone, move start)
     a.sort_by fun w -> w.text.len
     b.par_sort_with fun x y ->
       _ = compared.fetch_add 1 .Relaxed
       x.text.len.cmp y.text.len
-    print "in an order: #{are_same &a &b}"
+    print "in an order: #{are_same a b}"
   print (compared.load .Relaxed > 300000)
