@@ -7,7 +7,7 @@
 use super::*;
 use crate::lower::{is_steps, INTS};
 use crate::ownership::graph::early_for_rust;
-use crate::rust_crates::{has_unnamed, rust_word, Path, RustFn, Text};
+use crate::rust_crates::{has_unnamed, rust_word, Derives, Path, RustFn, Text};
 
 /// The Nozomi type of a Rust value that is taken whole.
 fn owned(t: &RustTy) -> Ty {
@@ -880,7 +880,9 @@ impl Printer<'_> {
             }
         };
         // An attribute can have Rust code in it, as `default_value_t` has.
-        put!(self, "#[forbid(unsafe_code)]\n{open}mod rust_{name} {{\n    #[derive({})]\n", paths.join(", "));
+        put!(self, "#[forbid(unsafe_code)]\n{open}mod rust_{name} {{\n");
+        self.named_in_attributes(t, derives);
+        put!(self, "    #[derive({})]\n", paths.join(", "));
         attributes(self, "");
         put!(self, "    pub ");
         // The parts of a value, their names in Rust, and what is in them. In
@@ -1010,6 +1012,27 @@ impl Printer<'_> {
         }
 
         self.map.push((start..self.out.len(), derives.span.clone()));
+    }
+    /// `default_value_t = Format::Text` has the name of a type that a field has.
+    fn named_in_attributes(&mut self, t: &TypeDef, derives: &Derives) {
+        let fields: Vec<&Field> = match &t.kind {
+            TypeKind::Struct(fields) => fields.iter().collect(),
+            TypeKind::Enum(variants) => variants.iter().flat_map(|v| &v.fields).collect(),
+        };
+        let mut left: Vec<RustTy> = fields.iter().map(|f| self.crates.inside(&f.ty)).collect();
+        let mut seen = HashSet::new();
+
+        while let Some(part) = left.pop() {
+            left.extend(part.parts().into_iter().cloned());
+            let RustTy::Twin(of @ Ty::Named(n, args)) = &part else { continue };
+            let short = crate::link::short_name(n);
+            let start = format!("{short}::");
+            let is_named = derives.attributes.values().flatten().any(|(text, _)| text.contains(&start));
+
+            if is_named && args.is_empty() && *of != t.ty && seen.insert(short.to_string()) {
+                put!(self, "    #[allow(unused_imports)]\n    use {};\n", self.twin_path(of));
+            }
+        }
     }
     /// The name of the Map that a `HashMap` turns into.
     fn map_name(&self, k: &RustTy, v: &RustTy) -> String {

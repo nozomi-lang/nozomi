@@ -1,0 +1,3 @@
+Task { title: "tea", priority: Normal }
+Settings { smallest: 7, names: [] }
+Text

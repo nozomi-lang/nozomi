@@ -1,0 +1,38 @@
+use Rust.clap.{Parser, ValueEnum}
+use Rust.serde.{Deserialize, Serialize}
+
+enum Priority deriving Clone, Copy, Debug, Eq, Rust.serde.Serialize, Rust.serde.Deserialize
+  | Low
+  | Normal
+
+impl Default for Priority
+  let default () = .Normal
+
+/// `#[serde(default)]` takes the `Default` of the program, for a field or for all of them.
+struct Task deriving Debug, Rust.serde.Deserialize
+  title: String
+  #[serde(default)]
+  priority: Priority
+
+#[serde(default)]
+struct Settings deriving Debug, Rust.serde.Deserialize
+  smallest: u64
+  names: Vector<String>
+
+impl Default for Settings
+  let default () = Self { smallest: 7, names: ["tea"] }
+
+enum Format deriving Clone, Debug, Rust.clap.ValueEnum
+  | Text
+  | Json
+
+struct Args deriving Rust.clap.Parser
+  #[arg(long, value_enum, default_value_t = Format::Text)]
+  format: Format
+
+let main () =
+  let task: Task = try Rust.serde_json.from_str "{\"title\":\"tea\"}"
+  print "#{task:?}"
+  let settings: Settings = try Rust.serde_json.from_str "{\"names\":[]}"
+  print "#{settings:?}"
+  print "#{Args.parse.format:?}"

@@ -433,6 +433,10 @@ enum StoreError deriving Rust.thiserror.Error, Debug
 let main () = print (StoreError.Missing "tea")
 ```
 
+A derive that needs the `Default` of a type, as `#[serde(default)]` does, takes the one that
+your own `impl Default` gives. An attribute can also name a variant of the field's type:
+`#[arg(long, value_enum, default_value_t = Format::Text)]`.
+
 A type can only have the attributes that its own derives know. `version`, `about` and
 `author` of `clap` come from `[package]` in `package.toml`. What an attribute names is
 Rust's: `#[serde(skip_serializing_if = "Option::is_none")]` works, and
