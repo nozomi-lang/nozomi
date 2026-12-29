@@ -1,9 +1,10 @@
-12: error[wait-in-handler]: `Time.sleep` can't be awaited in a function that a Rust crate runs
-18: error[wait-in-handler]: `Time.sleep` can't be awaited in a function that a Rust crate runs
-29: error[wait-in-handler]: `join` can't be awaited in a function that a Rust crate runs
-33: error[wait-in-handler]: `within` can't be awaited in a function that a Rust crate runs
-37: error[wait-in-handler]: a future that is kept in a value can't be awaited in a function that a Rust crate runs
-42: error[data-race]: `name` can't be held during this `await`: a `Rust.std.rc.Rc<String>` stays on the thread that made it
-61: error[data-race]: this can't be given to another thread: only one thread at a time can use a `Rust.std.cell.Cell<u32>`
-68: error[wait-in-handler]: `around`, which calls itself, can't be awaited in a function that a Rust crate runs
-77: error[data-race]: this can't be given to an `async` function here: a `Rust.std.rc.Rc<String>` stays on the thread that made it
+13: error[wait-in-handler]: `Time.sleep` can't be awaited in a function that a Rust crate runs
+19: error[wait-in-handler]: `Time.sleep` can't be awaited in a function that a Rust crate runs
+30: error[wait-in-handler]: `join_all` can't be awaited in a function that a Rust crate runs
+34: error[wait-in-handler]: `within` can't be awaited in a function that a Rust crate runs
+38: error[wait-in-handler]: a future that is kept in a value can't be awaited in a function that a Rust crate runs
+43: error[data-race]: `name` can't be held during this `await`: a `Rust.std.rc.Rc<String>` stays on the thread that made it
+62: error[data-race]: this can't be given to another thread: only one thread at a time can use a `Rust.std.cell.Cell<u32>`
+69: error[wait-in-handler]: `around`, which calls itself, can't be awaited in a function that a Rust crate runs
+78: error[data-race]: this can't be given to an `async` function here: a `Rust.std.rc.Rc<String>` stays on the thread that made it
+86: error[data-race]: this can't wait for another one here: a `Rust.std.rc.Rc<String>` stays on the thread that made it

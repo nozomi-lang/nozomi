@@ -339,12 +339,7 @@ impl Printer<'_> {
             put!(self, "nz::typed::<{ty}>(");
         }
 
-        // Rust's own runtime awaits it there.
-        let [before_wait, wait] = match (f.is_async, self.is_sent) {
-            (false, _) => ["", ""],
-            (true, false) => ["nz::from_rust(", ").await"],
-            (true, true) => ["(", ").await"],
-        };
+        let [before_wait, wait] = if f.is_async { self.wait_for_rust() } else { ["", ""] };
         put!(self, "{before_wait}");
         put!(self, "{}{path}{open}", if f.is_unsafe { "unsafe { " } else { "" });
 
@@ -380,6 +375,16 @@ impl Printer<'_> {
         self.map.push((start..self.out.len(), span.clone()));
     }
 
+    /// What goes around a future of a Rust crate. Rust's own runtime awaits it in a function that
+    /// is sent, and then only a `within` or a `race` needs more than Rust's `await`.
+    fn wait_for_rust(&self) -> [&'static str; 2] {
+        match self.is_sent {
+            false => ["nz::from_rust(", ").await"],
+            true if self.program.sent_can_stop => ["nz::sent::from_rust(", ").await"],
+            true => ["(", ").await"],
+        }
+    }
+
     /// A call of an `async` function that isn't awaited there. Rust gets the arguments now.
     pub(super) fn rust_future(&mut self, f: &RustFn, xs: &[Expr], span: &Span) {
         let (work, result) = (self.fresh("work"), self.fresh("r"));
@@ -387,7 +392,10 @@ impl Printer<'_> {
         put!(self, "{{ let {work} = ");
         self.rust_call(&start, xs, false, span);
         let taken = self.take(&result, &f.ret);
-        put!(self, "; nz::fut(async move {{ let {result} = nz::from_rust({work}).await; {taken} }}) }}");
+        let [before, after] = self.wait_for_rust();
+        // A box couldn't go to another thread.
+        let [open, close] = if self.is_sent { ["", ""] } else { ["nz::fut(", ")"] };
+        put!(self, "; {open}async move {{ let {result} = {before}{work}{after}; {taken} }}{close} }}");
     }
 
     /// One argument, converted.

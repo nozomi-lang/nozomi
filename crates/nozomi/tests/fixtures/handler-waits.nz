@@ -1,0 +1,117 @@
+// The same functions, awaited by a task of Nozomi and as handlers of a crate.
+
+use Rust.desk.{Desk, State, pause}
+use Rust.std.sync.Arc
+
+struct Cup
+  name: String
+
+impl Drop for Cup
+  let drop &mut self = print "  dropped #{self.name}"
+
+let async sleeps () : String =
+  let start = Time.now
+  let slept = await Time.sleep (millis 20)
+  let nothing = await Time.sleep (millis 0)
+  "#{slept:?} #{nothing:?} #{start.elapsed.as_millis >= 20}"
+
+/// Hears that something stopped it, and goes on.
+let async careful (name: String) (time: u64) : Result<String, Stopped> =
+  match await Time.sleep (millis time) with
+    | Ok () ->
+      print "  #{name} is done"
+      Ok "#{name}!"
+    | Err why ->
+      print "  #{name}: #{why}"
+      Err why
+
+/// The crate can't say that something stopped it, so this ends in the middle.
+let async cut_off (name: String) (time: u64) : Result<String, Stopped> =
+  let cup = Cup { name }
+  await pause time
+  print "  #{cup.name} is ready"
+  Ok "#{cup.name}!"
+
+let async in_time () : String =
+  let a = await within (secs 60) (careful "a" 1)
+  let b = await within (millis 20) (careful "b" 60_000)
+  let c = await within (secs 60) (cut_off "c" 1)
+  let d = await within (millis 20) (cut_off "d" 60_000)
+  "#{a:?} #{b:?} #{c:?} #{d:?}"
+
+/// The nearer deadline counts, and none at all still gives one try.
+let async inner () : Result<String, Stopped> =
+  let long = await within (secs 60) (careful "e" 60_000)
+  let late = await Time.sleep (millis 1)
+  let never = await within (secs 60) (cut_off "f" 1)
+  print "  #{long:?} #{late:?} #{never:?}"
+  Ok "inner"
+
+let async nested () : String =
+  let short = await within (millis 20) inner
+  let none = await within (millis 0) (careful "g" 60_000)
+  "#{short:?} #{none:?}"
+
+let async together () : String =
+  let (a, b) = await join (careful "h" 300) (cut_off "i" 1)
+  let both = await within (millis 300) (try_join (careful "j" 1) (careful "k" 60_000))
+  "#{a:?} #{b:?} #{both:?}"
+
+let async length (text: &String) : Result<usize, Stopped> =
+  await pause 1
+  try await Time.sleep (millis 1)
+  Ok text.len
+
+/// Futures of the crate itself, and borrows.
+let async direct () : String =
+  let text = "tea"
+  await race (pause 1) (pause 60_000)
+  _ = await join (pause 1) (pause 1)
+  let (a, b) = await join (length text) (length text)
+  let c = await within (secs 60) (try_join (length text) (race (length text) (length text)))
+  "#{a:?} #{b:?} #{c:?}"
+
+let async fails () : Result<String, Stopped> =
+  await pause 10
+  Err Stopped.TimedOut
+
+let async first () : String =
+  let a = await race (careful "l" 60_000) (careful "m" 1)
+  let b = await race (cut_off "n" 1) (cut_off "o" 60_000)
+  let c = await try_join fails (careful "p" 60_000)
+  let d = await try_join (cut_off "q" 60_000) fails
+  "#{a:?} #{b:?} #{c:?} #{d:?}"
+
+let async lost (left: State<Arc<Atomic<u32>>>) : String =
+  let cup = Cup { name: "r" }
+  _ = await within (secs 60) (careful "s" 60_000)
+  _ = left.fetch_add 1 .Relaxed
+  cup.name.clone
+
+let async main () =
+  let left = Arc.new (Atomic.new 0u32)
+  let desk = Desk.new
+    |> .on "/sleeps" sleeps
+    |> .on "/in_time" in_time
+    |> .on "/nested" nested
+    |> .on "/together" together
+    |> .on "/first" first
+    |> .on "/direct" direct
+    |> .on "/lost" lost
+    |> .with_state left.clone
+
+  print (await sleeps)
+  print (await desk.ask "/sleeps")
+  print (await in_time)
+  print (await desk.ask "/in_time")
+  print (await nested)
+  print (await desk.ask "/nested")
+  print (await together)
+  print (await desk.ask "/together")
+  print (await first)
+  print (await desk.ask "/first")
+  print (await direct)
+  print (await desk.ask "/direct")
+
+  desk.leave "/lost"
+  print "left: #{left.load .Relaxed}"

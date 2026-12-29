@@ -158,7 +158,12 @@ impl Package {
         let whole = std::fs::read_to_string(&lock).unwrap_or_default();
         let locked = lock_of_cargo(&whole);
         // What Cargo says about the crates has whole paths in it.
-        let stamp = |locked: &str| format!("{version}\n{}\n{}\n{locked}", package.dir.display(), cargo(locked));
+        let stamp = |locked: &str| {
+            let cargo = cargo(locked);
+            // Another version of Nozomi can have made it otherwise.
+            let tokio = if cargo.contains(TOKIO) { TOKIO_PACKAGE.map(|f| f.1).concat() } else { String::new() };
+            format!("{version}\n{}\n{cargo}\n{tokio}{locked}", package.dir.display())
+        };
         // `nozomi run` and `nozomi build` take turns, so each has its own files.
         let (how, files) = match crates_for {
             CratesFor::Run => (How::plain(), ["built.txt", "build.json"]),
@@ -937,17 +942,23 @@ fn uses_tokio(lock: &str) -> bool {
     let crates = lock.split("[[package]]").filter(|c| !is_ours(c));
     crates.flat_map(|c| c.lines()).any(|line| line == " \"tokio\"," || line.starts_with(" \"tokio 1."))
 }
-/// Features add up in Cargo, so this turns on the one that a program needs, whatever the
+
+/// Features add up in Cargo, so this turns on the ones that a program needs, whatever the
 /// crates and `[rust]` say.
+const TOKIO_PACKAGE: [(&str, &str); 2] = [
+    (
+        "Cargo.toml",
+        "[package]\nname = \"nozomi_tokio\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[lib]\npath = \"lib.rs\"\n\n\
+         [dependencies]\ntokio = { version = \"1\", features = [\"rt-multi-thread\", \"time\"] }\n",
+    ),
+    ("lib.rs", "pub use tokio::{runtime, time};\n"),
+];
+
 fn write_tokio(folder: &Path) -> Result<(), String> {
     let folder = folder.join(TOKIO);
     let failed = |e: std::io::Error| format!("cannot write to `{}`: {e}", folder.display());
-    let manifest = format!(
-        "[package]\nname = \"{TOKIO}\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[lib]\npath = \"lib.rs\"\n\n\
-         [dependencies]\ntokio = {{ version = \"1\", features = [\"rt-multi-thread\"] }}\n"
-    );
 
-    for (name, text) in [("Cargo.toml", manifest.as_str()), ("lib.rs", "pub use tokio::runtime;\n")] {
+    for (name, text) in TOKIO_PACKAGE {
         // Cargo builds it again if the file is newer.
         if std::fs::read_to_string(folder.join(name)).is_ok_and(|now| now == text) {
             continue;

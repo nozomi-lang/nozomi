@@ -524,9 +524,11 @@ Tokio runs these functions, as in a program in Rust. That is not how your other 
 - **If the client leaves, the function ends at its `await`, and nothing after that runs.** What it
   holds is dropped, as at a `return`. What has to be done in one piece needs a function without an
   `await`, or a transaction.
-- They can await functions of crates, and your own functions that only wait for those. `Time.sleep`,
-  `within`, `join`, `Task.scope`, `Net`, `Http` and `Channel` need Nozomi's own tasks, so
-  `nozomi check` refuses them there. Use the ones of the crate, such as `Rust.tokio.time.sleep`.
+- They can await functions of crates, `join`, `try_join`, `race`, `within`, `Time.sleep`, and your
+  own functions that wait for these. `join_all`, `Task.scope`, `Net`, `Http` and `Channel` need
+  Nozomi's own tasks, so `nozomi check` refuses them there. Use what a crate has for it.
+- `within` and `Time.sleep` use the clock of Tokio there. If none of your crates is built on it, add
+  `tokio = "1"` to `[rust]`.
 - What has to stay on its thread, such as an `Rc`, can't be held during an `await`.
 - What stops a program, such as a place outside a list, stops it here too. In Rust only that
   request would fail.

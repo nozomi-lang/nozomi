@@ -25,7 +25,7 @@ let async hello () : String = "hello"
 
 let async tea (shop: State<Arc<Shop>>) (name: Last<String>) : Result<String, (u16, String)> =
   shop.asked.lock.value.push name.0.clone
-  match await price &name.0 with
+  match await price name.0 with
     | Ok costs -> Ok "#{name.0} is #{costs}, and #{shop.tea} is here"
     | Err why -> Err (400, why)
 
@@ -44,9 +44,16 @@ let async slow (shop: State<Arc<Shop>>) : String =
   _ = shop.left.fetch_add 10 .Relaxed
   "done"
 
+let async both (number: Last<u32>) : String =
+  let (a, b) = await join (price "mint") (pause (u64.from number.0))
+  let c = await race (price "oolong") (price "")
+  let d = await try_join (price "rooibos") (price "")
+  "#{a:?} #{b:?} #{c:?} #{d:?}"
+
 let async main () =
   let shop = Arc.new (Shop { tea: "green", asked: Mutex.new [], left: Atomic.new 0 })
-  let desk = Desk.new |> .on "/hello" hello |> .on "/tea" tea |> .on "/count" count |> .on "/slow" slow |> .with_state shop.clone
+  let desk = Desk.new |> .on "/hello" hello |> .on "/tea" tea |> .on "/count" count |> .on "/slow" slow
+  let desk = desk |> .on "/both" both |> .with_state shop.clone
 
   print (await desk.ask "/hello")
   print (await desk.ask "/tea/oolong")
@@ -55,6 +62,7 @@ let async main () =
   print (await desk.ask "/count/four")
   print (await desk.ask "/cake")
   print "#{await price "mint":?}"
+  print (await desk.ask "/both/5")
 
   desk.leave "/slow"
   print "left: #{shop.left.load .Relaxed}"

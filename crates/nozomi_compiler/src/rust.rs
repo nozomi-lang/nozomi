@@ -54,6 +54,8 @@ const THREADS: &str = include_str!("runtime/threads.rs");
 const NET: &str = include_str!("runtime/net.rs");
 const FROM_RUST: &str = include_str!("runtime/from_rust.rs");
 const TOKIO: &str = include_str!("runtime/tokio.rs");
+const SENT: &str = include_str!("runtime/sent.rs");
+const SENT_TIMES: &str = include_str!("runtime/sent_times.rs");
 const RUNNING: &str = include_str!("runtime/running.rs");
 const BELL: &str = include_str!("runtime/bell.rs");
 const CORE_WAITERS: &str = include_str!("runtime/core_waiters.rs");
@@ -218,7 +220,7 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
 }
 
 /// All that the runtime of a program can have.
-const RUNTIME_SOURCES: [&str; 26] = [
+const RUNTIME_SOURCES: [&str; 28] = [
     RUNTIME,
     PROGRAM,
     LARGE_STACK,
@@ -234,6 +236,8 @@ const RUNTIME_SOURCES: [&str; 26] = [
     COUNTED_THREADS,
     FROM_RUST,
     TOKIO,
+    SENT,
+    SENT_TIMES,
     RUNNING,
     TOOLS,
     SYSTEM,
@@ -526,6 +530,11 @@ impl<'a> Printer<'a> {
 
         if self.out.contains("nz::run_beside_tokio(") {
             self.out.push_str(TOKIO);
+        }
+
+        if self.out.contains("nz::sent::") {
+            let has_times = ["within", "time_sleep"].iter().any(|n| self.out.contains(&format!("nz::sent::{n}")));
+            put!(self, "pub mod sent {{\n{SENT}{}}}\n", if has_times { SENT_TIMES } else { "" });
         }
 
         if has_running {
@@ -2311,7 +2320,8 @@ impl{args} nz::Show for {name}{args} {{
                 } else {
                     ", _>"
                 };
-                put!(self, "nz::{}{rust}{end}(", name.replace('.', "_"));
+                let home = if self.is_sent { "sent::" } else { "" };
+                put!(self, "nz::{home}{}{rust}{end}(", name.replace('.', "_"));
                 self.futures(xs, is_awaited);
                 put!(self, ")");
             }

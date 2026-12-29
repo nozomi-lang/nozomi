@@ -1,0 +1,56 @@
+Ok () Ok () true
+200 Ok () Ok () true
+  a is done
+  b: timed out
+  c is ready
+  dropped c
+  dropped d
+Ok "a!" Err TimedOut Ok "c!" Err TimedOut
+  a is done
+  b: timed out
+  c is ready
+  dropped c
+  dropped d
+200 Ok "a!" Err TimedOut Ok "c!" Err TimedOut
+  e: timed out
+  dropped f
+  Err TimedOut Err TimedOut Err TimedOut
+  g: timed out
+Ok "inner" Err TimedOut
+  e: timed out
+  dropped f
+  Err TimedOut Err TimedOut Err TimedOut
+  g: timed out
+200 Ok "inner" Err TimedOut
+  i is ready
+  dropped i
+  h is done
+  j is done
+  k: timed out
+Ok "h!" Ok "i!" Err TimedOut
+  i is ready
+  dropped i
+  h is done
+  j is done
+  k: timed out
+200 Ok "h!" Ok "i!" Err TimedOut
+  m is done
+  l: cancelled
+  n is ready
+  dropped n
+  dropped o
+  p: cancelled
+  dropped q
+Ok "m!" Ok "n!" Err TimedOut Err TimedOut
+  m is done
+  l: cancelled
+  n is ready
+  dropped n
+  dropped o
+  p: cancelled
+  dropped q
+200 Ok "m!" Ok "n!" Err TimedOut Err TimedOut
+Ok 3 Ok 3 Ok (3, 3)
+200 Ok 3 Ok 3 Ok (3, 3)
+  dropped r
+left: 0

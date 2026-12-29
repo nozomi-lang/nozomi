@@ -578,6 +578,24 @@ let async main () =
 }
 
 /// `rustdoc` shows `impl<I: Flow> IntoFlow for I` once more at each type of another crate.
+
+/// A `within`, a `join`, a `race` and a `Time.sleep` do the same in a function that a crate
+/// awaits on its own threads as in a task of Nozomi.
+#[test]
+fn handlers_wait_as_tasks_do() {
+    let folder = for_test("own-crates-handlers");
+    let desk = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/rust-crates/desk");
+
+    for file in ["Cargo.toml", "src/lib.rs"] {
+        write(&folder, &format!("desk/{file}"), &fs::read_to_string(desk.join(file)).unwrap());
+    }
+
+    let listed = "[package]\nname = \"tool\"\n\n[rust]\ndesk = { path = \"../desk\" }\ntokio = \"1\"\n";
+    write(&folder, "tool/package.toml", listed);
+    write(&folder, "tool/src/main.nz", include_str!("fixtures/handler-waits.nz"));
+    assert_eq!(printed(&folder.join("tool")), include_str!("fixtures/handler-waits.out"));
+}
+
 #[test]
 fn a_trait_of_one_crate_is_for_all_types_of_another() {
     let folder = for_test("own-crates-blanket");

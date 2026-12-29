@@ -114,10 +114,11 @@ pub struct Derives {
 impl Crates {
     /// The function of the runtime that runs an `async` function.
     pub fn run(&self) -> &'static str {
-        match self.libraries.crates.iter().any(|(name, _)| name == TOKIO) {
-            true => "run_beside_tokio",
-            false => "run",
-        }
+        if self.has_tokio() { "run_beside_tokio" } else { "run" }
+    }
+    /// Is one of them built on Tokio, or is it Tokio itself?
+    pub fn has_tokio(&self) -> bool {
+        self.libraries.crates.iter().any(|(name, _)| name == TOKIO)
     }
 
     /// Does a crate for Rust show this type without its fields?

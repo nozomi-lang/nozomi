@@ -200,7 +200,7 @@ impl Open {
     /// Asks, and leaves before there is an answer.
     pub fn leave(&self, path: &str) {
         let task = self.start(path);
-        std::thread::sleep(Duration::from_millis(30));
+        std::thread::sleep(Duration::from_millis(200));
         let left = task.work.lock().unwrap().take();
         drop(left);
     }

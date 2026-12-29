@@ -1,4 +1,5 @@
-// What Rust awaits on its own threads can only wait for futures of Rust crates.
+// What Rust awaits on its own threads can wait for futures of Rust crates, and for others only
+// with the clock of Tokio.
 
 use Rust.desk.{Desk, Last, State, pause}
 use Rust.std.rc.Rc
@@ -26,8 +27,8 @@ let async one (n: u32) : Result<u32, Stopped> =
   Ok n
 
 let async together () : String =
-  let (a, b) = await join (one 1) (one 2)
-  "#{a:?} #{b:?}"
+  let all = await join_all [one 1, one 2]
+  "#{all.len}"
 
 let async in_time () : String =
   match await within (secs 1) (one 1) with
@@ -78,3 +79,12 @@ let async given () : String = "#{await measure (Rc.new "tea")}"
 
 let async even_more () =
   _ = Desk.new |> .on "/given" given |> .with_state ()
+
+let async counted () : Rc<String> = Rc.new "tea"
+
+let async beside () : String =
+  let (a, b) = await join counted (one 1)
+  "#{a.len} #{b:?}"
+
+let async even_later () =
+  _ = Desk.new |> .on "/beside" beside |> .with_state ()

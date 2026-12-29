@@ -256,6 +256,8 @@ pub struct Program {
     pub refusing: HashSet<String>,
     /// The `async` functions that a Rust crate awaits, on its own threads (`ownership/handlers.rs`).
     pub sent: HashSet<String>,
+    /// Is there a `within` or a `race` in one of them, which can stop a future?
+    pub sent_can_stop: bool,
     /// The methods that a call has to borrow only some fields for.
     pub own_fields: MethodFields,
     /// Code that could be simpler (`lint/`).

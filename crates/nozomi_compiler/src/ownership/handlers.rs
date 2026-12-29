@@ -1,7 +1,7 @@
 //! The `async` functions that a Rust crate calls and awaits itself, such as the handlers of
-//! `axum`. The crate does that on its own threads, where Nozomi's tasks aren't. So what these
-//! functions wait for has to come from a Rust crate too, and what they hold while they wait
-//! goes along to another thread.
+//! `axum`. The crate does that on its own threads, where Nozomi's tasks aren't. So these functions
+//! can only wait for a Rust crate and for what `runtime/sent.rs` has, and what they hold while they
+//! wait goes along to another thread.
 
 use super::threads::{stays, Need};
 use crate::ast::Span;
@@ -55,15 +55,25 @@ pub fn split(p: &mut Program) {
         let mut f = p.fns.get(name).expect("an `async` function").clone();
         f.name = sent_name(name);
         rename(&mut f.body, &sent);
+        p.sent_can_stop |= can_stop(&mut f.body);
         p.sent.insert(f.name.clone());
         p.fns.push(f.name.clone(), f);
     }
 
     if !sent.is_empty() {
         for f in p.fns.iter_mut() {
-            each_given(&mut f.body, &mut |x, _| rename(x, &sent));
+            each_given(&mut f.body, &mut |x, _| {
+                p.sent_can_stop |= can_stop(x);
+                rename(x, &sent);
+            });
         }
     }
+}
+
+fn can_stop(e: &mut Expr) -> bool {
+    let mut found = matches!(e.kind, Kind::Std("within" | "within_or" | "within_time" | "race" | "try_join", _));
+    e.parts(&mut |x| found |= can_stop(x));
+    found
 }
 
 fn sent_name(name: &str) -> String {
@@ -164,7 +174,7 @@ pub fn check(p: &Program, library: &[Span]) -> Vec<CheckError> {
             let mut e = CheckError::new("wait-in-handler", &at, message);
             let why = format!("`{}` runs {handler} on the threads of its crate", given.by);
             e.notes.push((given.work.span.clone(), why));
-            e.help = Some(help(&what));
+            e.help = Some(help(&what, p.crates.has_tokio()));
             errors.push(e);
         }
 
@@ -174,9 +184,12 @@ pub fn check(p: &Program, library: &[Span]) -> Vec<CheckError> {
     errors
 }
 
-fn help(what: &str) -> String {
+fn help(what: &str, has_tokio: bool) -> String {
     match what {
-        "`Time.sleep`" => "use the one of the crate: `await Rust.tokio.time.sleep …`".into(),
+        "`Time.sleep`" | "`within`" if !has_tokio => {
+            "it needs the clock of Tokio there, and no crate of this program has it. Add `tokio = \"1\"` to `[rust]`"
+                .into()
+        }
         A_VALUE => "write `await` right before the call that makes it".into(),
         _ if what.ends_with(',') => "write it with a loop".into(),
         _ => "use a function of a Rust crate for it, such as one of `tokio`".into(),
@@ -233,6 +246,15 @@ impl Look<'_> {
                 values.iter_mut().for_each(|v| self.at(&mut v.1));
                 return self.future(work);
             }
+            Kind::Std("join" | "try_join" | "race", xs) => {
+                xs.iter().for_each(|x| self.stays(x));
+                return xs.iter_mut().for_each(|x| self.future(x));
+            }
+            Kind::Std("within" | "within_or" | "within_time", xs) if self.p.crates.has_tokio() => {
+                self.at(&mut xs[0]);
+                return self.future(&mut xs[1]);
+            }
+            Kind::Std("time.sleep", _) if self.p.crates.has_tokio() => None,
             Kind::Std("within_or" | "within_time", _) => Some(shown("within")),
             Kind::Std(name, _) => Some(shown(name)),
             Kind::Scope(..) => Some("`Task.scope`".into()),
@@ -246,9 +268,14 @@ impl Look<'_> {
     }
 
     fn stays(&mut self, x: &Expr) {
-        if let Some(ty) = stays(self.p, &x.ty, Need::Send).filter(|_| !matches!(x.ty, Ty::Future(_))) {
-            let message =
-                format!("this can't be given to an `async` function here: a `{ty}` stays on the thread that made it");
+        // What a future gives waits for the other one.
+        let (of, what) = match &x.ty {
+            Ty::Future(t) => (&**t, "wait for another one here"),
+            t => (t, "be given to an `async` function here"),
+        };
+
+        if let Some(ty) = stays(self.p, of, Need::Send) {
+            let message = format!("this can't {what}: a `{ty}` stays on the thread that made it");
             let help = "a Rust crate runs this function, and goes on on another thread after an `await`";
             let e = CheckError::new("data-race", &x.span, message);
             self.staying.push(CheckError { help: Some(help.into()), ..e });
@@ -265,8 +292,9 @@ impl Look<'_> {
         }
 
         self.inside.insert(name.into(), false);
-        let found = std::mem::take(&mut self.found);
+        let (found, staying) = (std::mem::take(&mut self.found), std::mem::take(&mut self.staying));
         self.at(&mut self.p.fns.get(name).expect("an `async` function").body.clone());
+        self.staying = staying;
         let is_waiting = !std::mem::replace(&mut self.found, found).is_empty();
         self.inside.insert(name.into(), is_waiting);
         is_waiting

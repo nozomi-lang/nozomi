@@ -1,0 +1,174 @@
+// ---- `join` and `race` in a function that a Rust crate awaits
+//
+// The crate goes on with it on any of its threads, so nothing here belongs to a thread. All of it
+// is one task of that crate. Whatever wakes that, everything that waits in it looks again.
+
+use super::*;
+use std::sync::atomic::AtomicBool;
+
+/// What can stop the operations under it.
+struct Limits {
+    above: Option<Arc<Limits>>,
+    until: Option<Instant>,
+    is_cancelled: AtomicBool,
+    /// The first operation gets one try, also without any time: `within (millis 0)`.
+    is_new: AtomicBool,
+}
+
+thread_local! {
+    /// The ones of what is polled now.
+    static LIMITS: RefCell<Option<Arc<Limits>>> = const { RefCell::new(None) };
+    /// Did what was polled just now end in the middle?
+    static IS_CUT: Cell<bool> = const { Cell::new(false) };
+}
+
+impl Limits {
+    /// A deadline can only get closer.
+    fn inside(until: Option<Instant>) -> Arc<Limits> {
+        let above = LIMITS.with_borrow(Clone::clone);
+        let until = [above.as_ref().and_then(|l| l.until), until].into_iter().flatten().min();
+        Arc::new(Limits { above, until, is_cancelled: AtomicBool::new(false), is_new: AtomicBool::new(true) })
+    }
+    fn stopped(&self) -> Option<u8> { self.stopped_by(self.until) }
+    fn stopped_before_trying(&self) -> Option<u8> {
+        self.stopped_by(self.until.filter(|_| !self.is_new.swap(false, Order::Relaxed)))
+    }
+    fn stopped_by(&self, until: Option<Instant>) -> Option<u8> {
+        let mut all = std::iter::successors(Some(self), |l| l.above.as_deref());
+
+        if all.any(|l| l.is_cancelled.load(Order::Relaxed)) {
+            return Some(CANCELLED);
+        }
+
+        until.is_some_and(|until| until <= Instant::now()).then_some(TIMED_OUT)
+    }
+    fn cancel(&self) { self.is_cancelled.store(true, Order::Relaxed) }
+}
+
+fn poll_under<T>(limits: Option<Arc<Limits>>, work: Pin<&mut impl Future<Output = T>>, context: &mut Context) -> Poll<T> {
+    let outside = LIMITS.replace(limits);
+    let result = work.poll(context);
+    LIMITS.set(outside);
+    result
+}
+
+async fn under<T>(limits: Arc<Limits>, work: impl Future<Output = T>) -> T {
+    let mut work = pin!(work);
+    poll_fn(|context| poll_under(Some(limits.clone()), work.as_mut(), context)).await
+}
+
+/// The future of a Rust crate. If something stops it, it is dropped, and so is what waits for it.
+pub async fn from_rust<T>(work: impl Future<Output = T>) -> T {
+    let Some(limits) = LIMITS.with_borrow(Clone::clone) else { return work.await };
+    let mut work = pin!(work);
+    let mut is_new = true;
+    poll_fn(|context| {
+        if std::mem::take(&mut is_new) && limits.stopped_before_trying().is_some() {
+            IS_CUT.set(true);
+            return Poll::Pending;
+        }
+
+        let result = poll_under(None, work.as_mut(), context);
+
+        if result.is_pending() && limits.stopped().is_some() {
+            IS_CUT.set(true);
+        }
+
+        result
+    })
+    .await
+}
+
+/// Polls `work` until it has given its result, or was cut and has none. Is it over now?
+fn step<T>(work: Pin<&mut impl Future<Output = T>>, (result, is_cut): (&mut Option<T>, &mut bool), context: &mut Context) -> bool {
+    if result.is_some() || *is_cut {
+        return false;
+    }
+
+    if let Poll::Ready(value) = work.poll(context) {
+        *result = Some(value);
+    } else {
+        *is_cut = IS_CUT.take();
+    }
+
+    result.is_some() || *is_cut
+}
+/// As the `both` of tasks. If one of them is over, that can stop the other one, which looks
+/// again at once.
+async fn both<A, B>(
+    a: impl Future<Output = A>,
+    b: impl Future<Output = B>,
+    mut look: impl FnMut(&Option<A>, &Option<B>),
+    is_enough: impl Fn(&Option<A>, &Option<B>) -> bool,
+) -> (Option<A>, Option<B>) {
+    let (mut a, mut b) = (pin!(a), pin!(b));
+    let (mut x, mut y) = (None, None);
+    let (mut cut_a, mut cut_b) = (false, false);
+    poll_fn(|context| {
+        loop {
+            let a_is_over = step(a.as_mut(), (&mut x, &mut cut_a), context);
+            look(&x, &y);
+            let b_is_over = step(b.as_mut(), (&mut y, &mut cut_b), context);
+            look(&x, &y);
+
+            if (x.is_some() || cut_a) && (y.is_some() || cut_b) {
+                break;
+            }
+
+            if !a_is_over && !b_is_over {
+                return Poll::Pending;
+            }
+        }
+
+        if !is_enough(&x, &y) {
+            IS_CUT.set(true);
+            return Poll::Pending;
+        }
+
+        Poll::Ready(())
+    })
+    .await;
+    (x, y)
+}
+pub async fn join<T: From<(A, B)>, A, B>(a: impl Future<Output = A>, b: impl Future<Output = B>) -> T {
+    let (x, y) = both(a, b, |_, _| (), |x, y| x.is_some() && y.is_some()).await;
+    (x.expect("it is done"), y.expect("it is done")).into()
+}
+pub async fn try_join<T: From<(A, B)>, A, B, E>(
+    a: impl Future<Output = Result<A, E>>,
+    b: impl Future<Output = Result<B, E>>,
+) -> Result<T, E> {
+    let limits = Limits::inside(None);
+    let mut b_failed_first = None;
+    let look = |x: &Option<Result<A, E>>, y: &Option<Result<B, E>>| {
+        let failed = (matches!(x, Some(Err(_))), matches!(y, Some(Err(_))));
+
+        if b_failed_first.is_none() && failed != (false, false) {
+            b_failed_first = Some(failed.1);
+            limits.cancel();
+        }
+    };
+    let is_enough = |x: &Option<Result<A, E>>, y: &Option<Result<B, E>>| {
+        x.is_some() && y.is_some() || matches!(x, Some(Err(_))) || matches!(y, Some(Err(_)))
+    };
+
+    match both(under(limits.clone(), a), under(limits.clone(), b), look, is_enough).await {
+        (Some(Ok(x)), Some(Ok(y))) => Ok((x, y).into()),
+        (Some(Err(_)), Some(Err(e))) if b_failed_first == Some(true) => Err(e),
+        (Some(Err(e)), _) | (_, Some(Err(e))) => Err(e),
+        _ => unreachable!("it isn't enough"),
+    }
+}
+pub async fn race<T>(a: impl Future<Output = T>, b: impl Future<Output = T>) -> T {
+    let (of_a, of_b) = (Limits::inside(None), Limits::inside(None));
+    let mut b_is_first = None;
+    let look = |x: &Option<T>, y: &Option<T>| {
+        if b_is_first.is_none() && (x.is_some() || y.is_some()) {
+            b_is_first = Some(y.is_some());
+            if y.is_some() { of_a.cancel() } else { of_b.cancel() }
+        }
+    };
+    let is_enough = |x: &Option<T>, y: &Option<T>| x.is_some() || y.is_some();
+    let (x, y) = both(under(of_a.clone(), a), under(of_b.clone(), b), look, is_enough).await;
+    if b_is_first == Some(true) { y } else { x }.expect("one is done")
+}
