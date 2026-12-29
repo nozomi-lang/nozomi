@@ -23,6 +23,7 @@ mod examples;
 mod type_names;
 
 use crate::ast::*;
+use crate::c_libraries::CLibrary;
 use crate::check::{refs_stmt, CheckError};
 use crate::dyn_traits;
 use crate::fix::{Applies, Edit, Fix};
@@ -395,6 +396,7 @@ fn function(name: &str, body: Expr) -> FnDef {
         is_ignorable: false,
         walks: vec![],
         docs: vec![],
+        is_c: false,
     }
 }
 
@@ -533,6 +535,7 @@ fn link_once(
         l.rust_error(&span, problem);
     }
 
+    imported.crates.libraries.c = std::mem::take(&mut l.c_libraries);
     imported.crates.set = l.loaded_std.get("Set").map(|i| l.modules[*i].name.clone());
     imported.crates.sorted_map = l.loaded_std.get("SortedMap").map(|i| l.modules[*i].name.clone());
 
@@ -747,6 +750,8 @@ struct Module {
     interface: Option<Listing>,
     /// By short name.
     tests: Vec<Test>,
+    /// An `extern` block, which only the file around it sees.
+    is_c: bool,
 }
 
 /// What a `.nzi` file lists, by short name.
@@ -795,6 +800,25 @@ impl Module {
             format!("{}.{name}", self.name)
         }
     }
+}
+
+/// What these items are called, and what they are.
+fn declared(items: &[Stmt]) -> HashMap<String, Item> {
+    let mut declared = HashMap::new();
+
+    for item in items {
+        match item {
+            Stmt::Fns { fns, .. } => declared.extend(fns.iter().map(|f| (f.name.clone(), Item::Value))),
+            Stmt::Const { name, .. } => drop(declared.insert(name.clone(), Item::Value)),
+            Stmt::Struct(s) => drop(declared.insert(s.name.clone(), Item::Struct)),
+            Stmt::Enum(e) => drop(declared.insert(e.name.clone(), Item::Type)),
+            Stmt::Trait(t) => drop(declared.insert(t.name.clone(), Item::Type)),
+            Stmt::Type(t) => drop(declared.insert(t.name.clone(), Item::Type)),
+            _ => {}
+        }
+    }
+
+    declared
 }
 
 /// What a name or a path means.
@@ -866,6 +890,7 @@ struct Linker {
     /// The module of each package that is read already.
     roots: HashMap<usize, usize>,
     derives: HashMap<String, Derives>,
+    c_libraries: Vec<CLibrary>,
     // The module being resolved:
     at: usize,
     uses: HashMap<String, Target>,
@@ -896,6 +921,7 @@ impl Linker {
         let start = self.sources.add(path, text);
         let range = start..start + text.len();
         let mut items = self.parse(range.clone());
+        let blocks: Vec<Stmt> = items.extract_if(.., |i| matches!(i, Stmt::Extern(_))).collect();
         self.left_out(range.clone());
         let mut tests = self.tests(&items);
         let interface = interface.map(|(nzi, text)| {
@@ -913,20 +939,6 @@ impl Linker {
         }
 
         self.add_impls(&mut items);
-        let mut declared = HashMap::new();
-
-        for item in &items {
-            match item {
-                Stmt::Fns { fns, .. } => declared.extend(fns.iter().map(|f| (f.name.clone(), Item::Value))),
-                Stmt::Const { name, .. } => drop(declared.insert(name.clone(), Item::Value)),
-                Stmt::Struct(s) => drop(declared.insert(s.name.clone(), Item::Struct)),
-                Stmt::Enum(e) => drop(declared.insert(e.name.clone(), Item::Type)),
-                Stmt::Trait(t) => drop(declared.insert(t.name.clone(), Item::Type)),
-                Stmt::Type(t) => drop(declared.insert(t.name.clone(), Item::Type)),
-                _ => {}
-            }
-        }
-
         let use_line =
             |i: &Stmt| if let Stmt::Use { names, span } = i { Some((names.clone(), span.clone())) } else { None };
         self.modules.push(Module {
@@ -934,21 +946,126 @@ impl Linker {
             name: name.to_string(),
             package,
             dir,
+            declared: declared(&items),
             items,
-            declared,
             mods: HashMap::new(),
             range,
             interface,
             tests: if package == Some(0) { tests } else { Vec::new() },
+            is_c: false,
         });
         let at = self.modules.len() - 1;
         self.add_aliases(at);
+
+        for block in blocks {
+            if let Stmt::Extern(block) = block {
+                self.c_library(at, block);
+            }
+        }
 
         if package.is_some() && !name.is_empty() {
             self.own_modules.entry(short_name(name).to_string()).or_insert(at);
         }
 
         at
+    }
+
+    /// `extern "sqlite3" as Sqlite` in the file of module `around`: a module with what the block
+    /// lists.
+    fn c_library(&mut self, around: usize, block: ExternDef) {
+        let ExternDef { library, name, items, span } = block;
+        let module = &self.modules[around];
+
+        if module.declared.contains_key(&name) || module.mods.contains_key(&name) {
+            return self.error("duplicate-name", &span, format!("`{name}` is declared twice in this file"), None);
+        }
+
+        let package = module.package;
+        let packages = if library == "c" { None } else { Some(self.packages(&span)) };
+        let package_of = packages.zip(package).and_then(|(all, p)| all.all.get(p));
+        let from = package_of.map(|p| (p.folder.as_path(), p.manifest.as_str()));
+
+        match CLibrary::find(&library, &span, from) {
+            Ok(library) => self.c_libraries.push(library),
+            Err((message, help)) => self.error("c-library", &span, message, help),
+        }
+
+        let mut names = HashSet::new();
+        let mut functions = Vec::new();
+        let mut last = span.end;
+
+        for item in items {
+            last = last.max(stmt_span(&item).end);
+
+            let (of, at) = match &item {
+                Stmt::Val(v) => (&v.name, &v.span),
+                Stmt::Struct(s) => (&s.name, &s.span),
+                _ => (&String::new(), &(0..0)),
+            };
+
+            if !of.is_empty() && !names.insert(of.clone()) {
+                self.error("duplicate-name", at, format!("`{of}` is declared twice in this block"), None);
+                continue;
+            }
+
+            functions.extend(self.c_item(item));
+        }
+
+        self.modules.push(Module {
+            name: self.modules[around].full(&name),
+            package,
+            dir: PathBuf::new(),
+            declared: declared(&functions),
+            items: functions,
+            use_lines: Vec::new(),
+            mods: HashMap::new(),
+            range: span.start..last,
+            interface: None,
+            tests: Vec::new(),
+            is_c: true,
+        });
+        let m = self.modules.len() - 1;
+        self.modules[around].mods.insert(name, m);
+    }
+
+    fn c_item(&mut self, item: Stmt) -> Option<Stmt> {
+        let (at, message, help) = match item {
+            Stmt::Val(v) if v.receiver.is_some() => {
+                (v.span, "a C function has no `self`", "give what it takes a type of its own, such as `*mut sqlite3`")
+            }
+            Stmt::Val(v) if !v.bounds.is_empty() => {
+                (v.span, "a C function has no type parameters", "write a line for each type that it takes")
+            }
+            Stmt::Val(v) if v.is_unsafe => {
+                (v.span, "every C function is `unsafe`", "leave the word out: a call needs `unsafe` anyway")
+            }
+            Stmt::Val(v) => {
+                let is_ignorable = v.is_ignorable;
+                let def = FnDef { is_unsafe: true, is_c: true, is_ignorable, ..dyn_traits::stub(&v) };
+                return Some(Stmt::Fns { rec: false, fns: vec![def] });
+            }
+            Stmt::Struct(s) if s.fields.is_empty() && s.generics.is_empty() && s.deriving.is_empty() => {
+                return Some(Stmt::Struct(s));
+            }
+            Stmt::Struct(s) => (
+                s.span,
+                "a struct of a C library can only have a name yet",
+                "write `struct Name`, and use it behind a pointer: `*mut Name`",
+            ),
+            Stmt::Decl { kind: "val", span } => {
+                self.unread_val(&span);
+                return None;
+            }
+            Stmt::Decl { kind: "attribute", span } => {
+                self.attribute(&span, false);
+                return None;
+            }
+            other => {
+                (stmt_span(&other), "an `extern` block lists functions and structs", "put this below the block")
+            }
+        };
+        self.error("c-library", &at, message.into(), Some(help.into()));
+        None
     }
 
     fn parse(&mut self, part: Span) -> Vec<Stmt> {
@@ -1671,6 +1788,14 @@ impl Linker {
         }
 
         let found = self.inside(m, name)?;
+
+        if matches!(found, Target::Module(block) if self.modules[block].is_c) {
+            let message = format!("only the file with this `extern` block can use `{name}`");
+            let help = "write a function there that calls what you need".to_string();
+            self.error("private", span, message, Some(help));
+            return Some(found);
+        }
+
         self.visible(m, name, span);
         Some(found)
     }
@@ -2707,7 +2832,7 @@ impl Linker {
                 t.name = self.modules[at].full(&t.name);
             }
             Stmt::Decl { kind: "val", span } => self.unread_val(span),
-            Stmt::Mod { .. } | Stmt::Use { .. } | Stmt::Decl { .. } => {}
+            Stmt::Mod { .. } | Stmt::Use { .. } | Stmt::Decl { .. } | Stmt::Extern(_) => {}
             other => {
                 if at != 0 {
                     let span = stmt_span(other);
@@ -2996,6 +3121,10 @@ impl Linker {
             }
             Stmt::Decl { kind: "attribute", span } => self.attribute(span, false),
             Stmt::Decl { .. } | Stmt::Val(_) => {}
+            Stmt::Extern(ExternDef { span, .. }) => {
+                let help = Some("move it out of the function".into());
+                self.error("syntax", span, "an `extern` block goes at the top level of the file".into(), help);
+            }
             Stmt::Use { span, .. } | Stmt::Mod { span, .. } => {
                 let span = span.clone();
                 self.error(
@@ -3319,6 +3448,7 @@ pub(crate) fn stmt_span(s: &Stmt) -> Span {
         | Stmt::Break { span, .. }
         | Stmt::Fail { span, .. }
         | Stmt::Const { span, .. }
+        | Stmt::Extern(ExternDef { span, .. })
         | Stmt::Decl { span, .. } => span.clone(),
         Stmt::Type(t) => t.span.clone(),
         Stmt::Val(v) => v.span.clone(),

@@ -121,7 +121,8 @@ fn path(name: &str) -> Type {
     Type::Path { segments: vec![name.to_string()], args: vec![] }
 }
 
-fn stub(v: &ValDef) -> FnDef {
+/// The function of a `val` line, without a body.
+pub(crate) fn stub(v: &ValDef) -> FnDef {
     let is_unit = matches!(&v.params[..], [ValParam { label: None, ty: Type::Tuple(t), .. }] if t.is_empty());
     let params = v.params.iter().filter(|_| !is_unit).enumerate().map(|(i, p)| Param {
         pat: Pat { kind: PatKind::Bind { name: format!("p{i}"), mutable: false }, span: v.span.clone() },
@@ -145,5 +146,6 @@ fn stub(v: &ValDef) -> FnDef {
         is_ignorable: false,
         walks: vec![],
         docs: vec![],
+        is_c: false,
     }
 }

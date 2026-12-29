@@ -15,6 +15,7 @@ mod borrows;
 mod futures;
 pub(crate) use borrows::has_borrow;
 pub(crate) use functions::is_script;
+mod c_functions;
 mod calls;
 mod changing;
 mod constants;
@@ -392,6 +393,7 @@ fn lower_from<'a>(
             ast::Stmt::Impl(_)
             | ast::Stmt::Trait(_)
             | ast::Stmt::Type(_)
+            | ast::Stmt::Extern(_)
             | ast::Stmt::Decl { .. }
             | ast::Stmt::Mod { .. }
             | ast::Stmt::Use { .. }

@@ -441,8 +441,8 @@ impl<'a> Printer<'a> {
         starts_some.iter().any(|name| self.out.contains(name))
     }
     fn runtime_of_program(&mut self, has_lanes: bool) {
-        // A Rust crate may start threads, and end the program.
-        let (thread, crates_end) = match self.program.crates.is_used() {
+        // A Rust crate or a C library may start threads, and end the program.
+        let (thread, crates_end) = match self.program.crates.has_others() {
             true => ("on_thread_with_crates", CRATES_END),
             false if self.starts_threads() => ("on_rust_thread", ""),
             false => ("on_own_thread", ""),
@@ -1331,6 +1331,16 @@ impl{args} nz::Show for {name}{args} {{
         put!(self, ") -> {} {{\n", self.returned(f));
     }
 
+    /// The body of the current function: a call of this one in C, with the same parameters.
+    fn c_call(&mut self, name: &str) {
+        let f = self.program.fns.get(self.current).expect("it is being printed");
+        let params = f.params.iter().map(|(n, t)| format!("{n}: {}", self.ty(t)));
+        let names: Vec<&str> = f.params.iter().map(|(n, _)| n.as_str()).collect();
+        let (params, names, ret) = (params.collect::<Vec<_>>().join(", "), names.join(", "), self.ty(&f.ret));
+        put!(self, "    unsafe extern \"C\" {{\n        #[link_name = {name:?}]\n");
+        put!(self, "        fn in_c({params}) -> {ret};\n    }}\n    unsafe {{ in_c({names}) }}");
+    }
+
     fn block(&mut self, stmts: &[Stmt], last: Option<&Expr>) {
         put!(self, "{{\n");
 
@@ -1364,9 +1374,9 @@ impl{args} nz::Show for {name}{args} {{
             true => ("The name of the program, the number of the test, and what `Test.check` is asked for.", 3),
             false => ("The name of the program.", 1),
         };
-        let (open, uses_crates) = (self.open, self.program.crates.is_used());
+        let (open, has_others) = (self.open, self.program.crates.has_others());
         put!(self, "/// {are}\n{open}const HIDDEN_ARGUMENTS: usize = {hidden};\n");
-        put!(self, "{open}const USES_CRATES: bool = {uses_crates};\n");
+        put!(self, "{open}const HAS_OTHERS: bool = {has_others};\n");
     }
 
     fn start_of_main(&self) -> String {
@@ -2925,6 +2935,7 @@ impl{args} nz::Show for {name}{args} {{
                 self.expr(x);
                 put!(self, " as {})", self.ty(&e.ty));
             }
+            Kind::C(name) => self.c_call(name),
             Kind::Dispatch(name, params) => put!(self, "{}.m_{name}({})", params[0], params[1..].join(", ")),
             Kind::Todo => {
                 let at = self.at(&e.span);

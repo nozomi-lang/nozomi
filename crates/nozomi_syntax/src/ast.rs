@@ -211,6 +211,19 @@ pub struct FnDef {
     /// The docs of `main` and of each of its parameters, for `--help`, with their defaults.
     /// Empty for other functions.
     pub docs: Vec<String>,
+    /// A function of a C library, which the last part of `name` is the name of. It has no body.
+    pub is_c: bool,
+}
+
+/// `extern "sqlite3" as Sqlite`: what a program uses of a C library.
+#[derive(Debug, Clone)]
+pub struct ExternDef {
+    pub library: String,
+    pub name: String,
+    /// Its `val` lines and structs.
+    pub items: Vec<Stmt>,
+    /// The first line.
+    pub span: Span,
 }
 
 /// `&mut self { log }`: the method borrows only these fields.
@@ -368,6 +381,7 @@ pub enum Stmt {
     },
     /// A `val` line the parser understands.
     Val(ValDef),
+    Extern(ExternDef),
     /// `mod Order`: the file `order.nz` is part of the program.
     Mod {
         name: String,
@@ -378,7 +392,7 @@ pub enum Stmt {
         names: Vec<UsedName>,
         span: Span,
     },
-    /// Other `type`s, `extern`, attributes on their own, and `val` lines
+    /// Other `type`s, attributes on their own, and `val` lines
     /// in forms not parsed yet (`async`, views): ignored.
     Decl {
         kind: &'static str,

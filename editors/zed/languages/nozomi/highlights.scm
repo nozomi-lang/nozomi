@@ -225,7 +225,6 @@
 [
   "use"
   "mod"
-  "import"
 ] @keyword.import
 
 [

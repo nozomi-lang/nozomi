@@ -1,0 +1,6 @@
+error[c-library]: a struct of a C library can only have a name yet
+error[duplicate-name]: `abs` is declared twice in this block
+error[c-library]: a C function has no type parameters
+error[c-library]: a C function has no `self`
+error[c-library]: every C function is `unsafe`
+error[c-library]: an `extern` block lists functions and structs

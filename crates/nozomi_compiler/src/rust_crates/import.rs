@@ -1872,6 +1872,7 @@ impl Importer {
             is_ignorable: false,
             walks: vec![],
             docs: vec![],
+            is_c: false,
         }
     }
 
@@ -2288,6 +2289,7 @@ impl Importer {
             is_ignorable: false,
             walks: vec![],
             docs: vec![],
+            is_c: false,
         };
         let params: Vec<RustTy> = params.into_iter().map(|p| p.1).collect();
         let is_unsafe = def.is_unsafe;

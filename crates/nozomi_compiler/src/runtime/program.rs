@@ -38,8 +38,8 @@ pub fn flush() {
     let o = &mut *OUT.lock().unwrap();
 
     // Tasks do this each time they have to wait, and all threads need the lock. A Rust crate
-    // prints without telling us.
-    if crate::USES_CRATES || !o.text.is_empty() {
+    // or a C library prints without telling us.
+    if crate::HAS_OTHERS || !o.text.is_empty() {
         flush_out(o);
     }
 }

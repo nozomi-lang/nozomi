@@ -1,0 +1,56 @@
+// Functions of the C library that every program has.
+
+extern "c" as LibC
+  val abs : i32 -> i32
+  val llabs : i64 -> i64
+  val strlen : *const u8 -> usize
+  val atof : *const u8 -> f64
+  val memcmp : *const u8 -> *const u8 -> usize -> i32
+  /// Memory that `free` gives back.
+  val malloc : usize -> *mut u8
+  val free : *mut u8 -> ()
+  ignorable val memset : *mut u8 -> i32 -> usize -> *mut u8
+  val getpid : () -> i32
+  val toupper : i32 -> i32
+
+/// The address of the first byte of a text that ends in 0.
+let start (bytes: &Vector<u8>) = Ptr.from_ref &bytes[0]
+
+/// How long a text of C is.
+let length (bytes: &Vector<u8>) : usize =
+  assert bytes.contains 0
+  // SAFETY: there is a 0 in `bytes`, so C stops before the end.
+  unsafe LibC.strlen (start bytes)
+
+let filled (size: usize) (byte: i32) : u32 =
+  // SAFETY: the memory is `size` bytes long, all are written before they are read, and nobody
+  // uses it after `free`.
+  unsafe
+    let memory = LibC.malloc size
+    assert !memory.is_null
+    LibC.memset memory byte size
+    let mut sum = 0
+
+    for i in 0..size
+      sum += u32.from (memory.add i).read
+
+    LibC.free memory
+    sum
+
+let main () =
+  // SAFETY: these look at nothing but their numbers.
+  unsafe
+    print "#{LibC.abs (-7)} #{LibC.llabs (-5_000_000_000)}"
+    print "#{LibC.getpid > 0}"
+    print ([97, 98, 99].iter |> .map (fun c -> LibC.toupper c) |> .sum)
+
+  let word = Vector.from b"nozomi\0"
+  print (length word)
+
+  let number = Vector.from b"2.5\0"
+  // SAFETY: both end in 0, and have more than two bytes.
+  unsafe
+    print (LibC.atof (start number))
+    print (LibC.memcmp (start word) (start number) 2 == 0)
+
+  print (filled 100 7)

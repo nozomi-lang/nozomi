@@ -4,7 +4,8 @@ val checksum : &[u8] -> u32
 
 // src/scan.nz
 use Rust.regex.Regex
-extern import "zlib.h" as Zlib
+extern "z" as Zlib
+  val crc32 : u64 -> *const u8 -> u32 -> u64
 
 let find_ids text =
   let pattern = (Regex.new r"id-\d+").expect "static regex is valid"

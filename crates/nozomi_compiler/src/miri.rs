@@ -47,6 +47,12 @@ impl Checked {
             return Err(BuildError::Tool("`--check-unsafe` can't check a program that uses Rust crates".into()));
         }
 
+        if built.uses_c {
+            return Err(BuildError::Tool(
+                "`--check-unsafe` can't look into C, and this program has an `extern` block".into(),
+            ));
+        }
+
         Ok(Checked { built, library: library(&toolchain)?, toolchain, main: work.join("main.rs") })
     }
 

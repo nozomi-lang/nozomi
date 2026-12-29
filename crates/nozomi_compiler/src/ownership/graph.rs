@@ -1142,6 +1142,7 @@ impl Builder<'_> {
                 self.stop();
                 None
             }
+            Kind::C(_) => self.result(&e.ty),
             Kind::Rust(f, xs) => {
                 let early = early_for_rust(f, xs);
                 let mut values: Vec<_> = xs.iter().map(|_| None).collect();

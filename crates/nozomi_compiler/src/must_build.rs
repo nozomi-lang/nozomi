@@ -52,6 +52,10 @@ pub fn must_build(file: &File) -> bool {
         return true;
     }
 
+    if file.items.iter().any(|item| matches!(item, Stmt::Fns { fns, .. } if fns.iter().any(|f| f.is_c))) {
+        return true;
+    }
+
     if file.items.iter().any(asks_type_parameter) {
         return true;
     }

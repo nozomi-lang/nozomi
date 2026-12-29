@@ -124,6 +124,7 @@ fn visit(tree: &Tree, id: u32, found: &mut Found) {
         NodeKind::StructItem
         | NodeKind::EnumItem
         | NodeKind::TraitItem
+        | NodeKind::ExternItem
         | NodeKind::ImplItem
         | NodeKind::ConstItem
         | NodeKind::TypeAlias

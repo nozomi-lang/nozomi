@@ -6,7 +6,9 @@ mod Shapes
 use Crate.Shapes.Square
 use Crate.Shapes.{Circle, area}
 use Crate.Shapes.*
-extern import "zlib.h" as Zlib
+extern "z" as Zlib
+  struct z_stream
+  val crc32 : u64 -> *const u8 -> u32 -> u64
 
 ---
 
@@ -32,7 +34,18 @@ extern import "zlib.h" as Zlib
   (extern_declaration
     (string
       (string_content))
-    (type_identifier)))
+    (type_identifier)
+    (block
+      (struct_declaration
+        (identifier))
+      (val_declaration
+        (identifier)
+        (signature
+          (type_identifier)
+          (pointer_type
+            (type_identifier))
+          (type_identifier)
+          (type_identifier))))))
 
 ==================
 Structs and enums

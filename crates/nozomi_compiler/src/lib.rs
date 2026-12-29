@@ -7,6 +7,7 @@ pub mod annotate;
 pub mod asm;
 pub mod build;
 pub mod builtins;
+mod c_libraries;
 pub mod check;
 mod constants;
 pub mod core;

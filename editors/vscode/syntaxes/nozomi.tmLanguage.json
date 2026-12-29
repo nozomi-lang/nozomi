@@ -259,7 +259,7 @@
         },
         {
           "name": "keyword.control.import.nozomi",
-          "match": "\\bextern\\s+import\\b"
+          "match": "\\bextern(?=\\s+\")"
         }
       ]
     },

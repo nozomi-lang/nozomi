@@ -97,6 +97,7 @@ impl<'a> Checker<'a> {
             | Stmt::Impl(_)
             | Stmt::Trait(_)
             | Stmt::Type(_)
+            | Stmt::Extern(_)
             | Stmt::Decl { .. }
             | Stmt::Mod { .. }
             | Stmt::Use { .. }

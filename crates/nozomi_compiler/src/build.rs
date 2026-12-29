@@ -239,7 +239,27 @@ pub(crate) struct Translated {
 }
 
 fn translate(path: &str, source: &str, crates_for: CratesFor) -> Result<Translated, BuildError> {
-    translate_with(path, source, &crate::lower::lower, false, None, crates_for)
+    with_c_libraries(translate_with(path, source, &crate::lower::lower, false, None, crates_for)?)
+}
+
+fn translate_tests(path: &str, source: &str) -> Result<Translated, BuildError> {
+    with_c_libraries(translate_with(path, source, &crate::lower::lower_tests, true, None, CratesFor::Run)?)
+}
+
+/// Finds out where the C libraries of a program are, which only a build needs to know.
+fn with_c_libraries(mut t: Translated) -> Result<Translated, BuildError> {
+    let mut errors = Vec::new();
+
+    for library in &t.crates.c {
+        match library.flags() {
+            Ok(flags) => t.crates.native.extend(flags),
+            Err((message, help)) => {
+                errors.push(CheckError { help, ..CheckError::new("c-library", &library.span, message) })
+            }
+        }
+    }
+
+    if errors.is_empty() { Ok(t) } else { Err(BuildError::Program(errors, t.sources)) }
 }
 
 type Lower<'l> = dyn for<'a> Fn(&'a File, Typed<'a>, &'a Crates) -> Result<Program, Vec<CheckError>> + 'l;
@@ -809,6 +829,7 @@ pub struct Built {
     /// Where the standard library is in `sources`.
     pub library: Vec<Span>,
     pub uses_crates: bool,
+    pub uses_c: bool,
     pub warnings: Vec<CheckError>,
     /// The machine code of a program that was compiled in pieces.
     pub pieces: Vec<PathBuf>,
@@ -861,14 +882,14 @@ pub fn build_to_run(path: &str, source: &str, work: &Path) -> Result<PathBuf, Bu
 /// given.
 pub fn build_tests(path: &str, source: &str, work: &Path) -> Result<(PathBuf, Vec<Test>, Sources), BuildError> {
     toolchain::look_ahead();
-    let mut t = translate_with(path, source, &crate::lower::lower_tests, true, None, CratesFor::Run)?;
+    let mut t = translate_tests(path, source)?;
     let (tests, sources) = (std::mem::take(&mut t.file.tests), t.sources.clone());
     Ok((build_and_keep(t, path, work)?, tests, sources))
 }
 
 /// The same as `build`, for a program that runs tests.
 pub(crate) fn build_tests_in(path: &str, source: &str, work: &Path) -> Result<Built, BuildError> {
-    let t = translate_with(path, source, &crate::lower::lower_tests, true, None, CratesFor::Run)?;
+    let t = translate_tests(path, source)?;
     build_translated(t, work, &work.join("program"), None)
 }
 
@@ -956,10 +977,10 @@ fn build_with(
                 kept::copy_to(&place, out).map_err(|e| BuildError::Tool(format!("cannot write the program: {e}")))?;
             }
 
-            let uses_crates = !t.crates.crates.is_empty();
+            let (uses_crates, uses_c) = (!t.crates.crates.is_empty(), !t.crates.c.is_empty());
             let Translated { sources, file, warnings, .. } = t;
             let (tests, library) = (file.tests, file.library);
-            return Ok(Built { tests, rust: initial, sources, library, uses_crates, warnings, pieces });
+            return Ok(Built { tests, rust: initial, sources, library, uses_crates, uses_c, warnings, pieces });
         }
 
         printed = Some(initial);
@@ -1025,10 +1046,10 @@ fn build_with(
                     .map_err(|e| BuildError::Tool(format!("cannot write the program: {e}")))?;
             }
 
-            let uses_crates = !crates.crates.is_empty();
+            let (uses_crates, uses_c) = (!crates.crates.is_empty(), !crates.c.is_empty());
             let Translated { sources, file, warnings, .. } = t;
             let (tests, library) = (file.tests, file.library);
-            return Ok(Built { tests, rust, sources, library, uses_crates, warnings, pieces });
+            return Ok(Built { tests, rust, sources, library, uses_crates, uses_c, warnings, pieces });
         }
 
         let in_way = in_way(&rust, &borrowed);

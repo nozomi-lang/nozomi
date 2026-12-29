@@ -3707,6 +3707,16 @@
     "type": "extern_declaration",
     "named": true,
     "fields": {
+      "body": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "block",
+            "named": true
+          }
+        ]
+      },
       "name": {
         "multiple": false,
         "required": true,
@@ -13882,10 +13892,6 @@
   },
   {
     "type": "impl",
-    "named": false
-  },
-  {
-    "type": "import",
     "named": false
   },
   {

@@ -149,6 +149,7 @@ impl<'a> Lowerer<'a> {
                 self.unsupported(&stmt_span(s), "a type or an impl inside a function");
             }
             ast::Stmt::Type(_)
+            | ast::Stmt::Extern(_)
             | ast::Stmt::Decl { .. }
             | ast::Stmt::Mod { .. }
             | ast::Stmt::Use { .. }

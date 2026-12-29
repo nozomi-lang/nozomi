@@ -1080,6 +1080,30 @@ is there without that, as in `use Rust.std.time.Instant`. A Rust type can have
 a number in it: `Matrix<f64, 2, 3>`. Call a function through the name that says the
 most, `Matrix3.identity`, or annotate the result, so that all of its type is known.
 
+A C library needs a block that lists what the file uses of it. A call is `unsafe`, so write a
+function around it:
+
+```nozomi
+extern "c" as LibC
+  val strlen : *const u8 -> usize
+
+let length (bytes: &Vector<u8>) : usize =
+  assert bytes.contains 0
+  // SAFETY: there is a 0 in `bytes`, so C stops before their end.
+  unsafe LibC.strlen (Ptr.from_ref &bytes[0])
+
+let main () = print (length (Vector.from b"nozomi\0"))
+```
+
+```text
+6
+```
+
+The types are numbers, `bool`, pointers, and structs that only C looks into: `struct sqlite3` is a
+line of the block, and `*mut sqlite3` its type. `ignorable val` is for a result that a call may
+leave unused. Any library but `c` needs a line under `[c]` in `package.toml`: `sqlite3 = "3.40"` if
+`pkg-config` knows it, or `mine = { lib = "mine", path = "lib" }`.
+
 A Rust derive is written by its path, with no `use`:
 `struct User deriving Rust.serde.Serialize, Rust.serde.Deserialize`. Then
 `Rust.serde_json.to_string` and `from_str` work with a `User`. Its fields can be numbers, text, Vectors, Maps,

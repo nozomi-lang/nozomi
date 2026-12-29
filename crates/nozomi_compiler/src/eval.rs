@@ -612,7 +612,8 @@ impl<'a> Interp<'a> {
                 env.define(name, Slot::constant(v));
                 Ok(())
             }
-            Stmt::Type(_) | Stmt::Decl { .. } | Stmt::Mod { .. } | Stmt::Use { .. } | Stmt::Val(_) => Ok(()),
+            Stmt::Type(_) | Stmt::Decl { .. } | Stmt::Mod { .. } | Stmt::Use { .. } => Ok(()),
+            Stmt::Val(_) | Stmt::Extern(_) => Ok(()),
             Stmt::Assign { target, op, value, span } => {
                 if op.is_none() && has_index(target) {
                     return self.assign_in_order(target, value, env, span);
@@ -3044,6 +3045,7 @@ pub fn is_item(s: &Stmt) -> bool {
             | Stmt::Impl(_)
             | Stmt::Trait(_)
             | Stmt::Type(_)
+            | Stmt::Extern(_)
             | Stmt::Decl { .. }
             | Stmt::Mod { .. }
             | Stmt::Use { .. }

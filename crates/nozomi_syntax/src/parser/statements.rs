@@ -420,9 +420,9 @@ impl Parser<'_> {
                 })?;
                 Ok(Stmt::Expr(select))
             }
-            K::Ident if self.text() == "extern" => {
-                self.flat_node(NodeKind::ExternItem, |p| p.skip_line());
-                Ok(Stmt::Decl { kind: "extern", span: self.span_from(start) })
+            // A function can have the name `extern` too.
+            K::Ident if self.text() == "extern" && self.text_of(self.peek_at(1)).starts_with('"') => {
+                self.node(NodeKind::ExternItem, |p| p.extern_item(start))
             }
             K::Kw(Keyword::Struct) => self.node(NodeKind::StructItem, |p| p.struct_item(start)),
             K::Kw(Keyword::Enum) => self.node(NodeKind::EnumItem, |p| p.enum_item(start)),

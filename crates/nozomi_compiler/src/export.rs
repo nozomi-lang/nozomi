@@ -45,6 +45,14 @@ pub fn to_crate(path: &str, source: &str, out: &Path, work: &Path) -> Result<Mad
         lower_listed(file, typed, &crates, &listed)
     };
     let t = translate_with(path, source, lower, false, None, CratesFor::Run)?;
+
+    if let Some(library) = t.crates.c.first() {
+        let message = format!("a crate for Rust can't use the C library `{}` yet", library.name);
+        let help = Some("call it from Rust, and give the crate what it needs".to_string());
+        let e = CheckError { help, ..CheckError::new("not-for-rust", &library.span, message) };
+        return Err(BuildError::Program(vec![e], t.sources));
+    }
+
     let kept = kept_borrows(&t.program);
 
     if !kept.is_empty() {

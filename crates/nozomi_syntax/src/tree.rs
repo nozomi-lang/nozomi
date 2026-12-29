@@ -31,7 +31,7 @@ pub enum NodeKind {
     Attribute,
     /// `use path`.
     UseItem,
-    /// `extern import "…" as name`.
+    /// `extern "sqlite3" as Sqlite`, and the lines under it.
     ExternItem,
     /// `struct Name [generics]`.
     StructItem,

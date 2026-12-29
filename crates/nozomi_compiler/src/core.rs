@@ -752,7 +752,7 @@ impl Expr {
         match &mut self.kind {
             Kind::Unit | Kind::Bool(_) | Kind::Int(_) | Kind::Float(_) | Kind::Char(_) | Kind::Str(_) => {}
             Kind::Local(_) | Kind::Limit(_) | Kind::Ordering(_) | Kind::Dispatch(..) => {}
-            Kind::Break | Kind::Continue | Kind::Todo => {}
+            Kind::Break | Kind::Continue | Kind::Todo | Kind::C(_) => {}
             Kind::Field(x, ..) | Kind::Deref(x) | Kind::Copy(x) | Kind::Move(x) | Kind::Ref(x) | Kind::RefMut(x) => {
                 f(x)
             }
@@ -921,6 +921,8 @@ pub enum Kind {
     /// The body of a method of a `dyn`: the value's own method, called with
     /// the function's parameters.
     Dispatch(String, Vec<String>),
+    /// The body of a function of a C library: a call of this one, with the function's parameters.
+    C(String),
 
     /// The string a literal with holes builds.
     Format(Vec<Part>),

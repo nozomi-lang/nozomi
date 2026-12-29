@@ -397,7 +397,7 @@ impl<'a> Layout<'a> {
     }
 
     /// Does the line start a header: `for`, `while`, `par for`, `impl`,
-    /// `trait`, `struct`, `enum` or `select`? `select` is an ident, not a
+    /// `trait`, `struct`, `enum`, `extern "c"` or `select`? `select` is an ident, not a
     /// keyword, but its arms are indented below it like a loop's body, so
     /// it is a header for layout (and for the formatter's indentation).
     fn is_header(&self, prev_first: &Token) -> bool {
@@ -428,6 +428,11 @@ impl<'a> Layout<'a> {
 
 /// See `Layout::is_header`.
 pub(crate) fn is_header(first: &Token, source: &str) -> bool {
+    let is_extern = || {
+        // Not a word of the language: `extern "c" as LibC`.
+        first.text(source) == "extern" && source[first.range.end..].trim_start_matches(' ').starts_with('"')
+    };
+
     matches!(
         first.kind,
         TokenKind::Keyword(
@@ -439,7 +444,7 @@ pub(crate) fn is_header(first: &Token, source: &str) -> bool {
                 | Keyword::Struct
                 | Keyword::Enum
         )
-    ) || (first.kind == TokenKind::Ident && first.text(source) == "select")
+    ) || (first.kind == TokenKind::Ident && (first.text(source) == "select" || is_extern()))
 }
 
 /// Does the line end with a binary operator? Such a line continues when the

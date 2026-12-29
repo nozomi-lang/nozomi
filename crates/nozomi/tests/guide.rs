@@ -91,6 +91,23 @@ fn the_page_about_ownership_is_right() {
 }
 
 #[test]
+fn the_page_about_c_is_right() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("c-libraries");
+    std::fs::create_dir_all(&folder).unwrap();
+    let page = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/c-libraries.md")).unwrap();
+    let blocks = blocks(&page);
+    let programs = blocks.windows(2).filter_map(|b| Some((b[0].0.strip_prefix("fsharp ")?, b[0].1, b[1])));
+
+    for (name, code, output) in programs {
+        let file = folder.join(name);
+        std::fs::write(&file, format!("{code}\n")).unwrap();
+        let file = file.to_str().unwrap();
+        assert_eq!(nozomi(&["lint", file]), (true, String::new()), "{name}");
+        assert_eq!(output, ("text", nozomi(&["run", file]).1.trim_end()), "{name}");
+    }
+}
+
+#[test]
 fn a_module_of_the_library() {
     assert!(nozomi(&["guide", "Json"]).1.contains("val parse : &String"));
     let (is_good, out) = nozomi(&["guide", "Vector"]);

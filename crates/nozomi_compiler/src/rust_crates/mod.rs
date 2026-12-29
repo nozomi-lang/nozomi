@@ -17,6 +17,7 @@ pub use cargo::{
 pub use import::{has_own_type, written_type, Found, Implemented, Importer, Own, Problem, RustModule};
 
 use crate::ast::{Expr, ExprKind, FnDef};
+use crate::c_libraries::CLibrary;
 use crate::core::Ty;
 use crate::lower::INTS;
 use nozomi_syntax::table::{HashMap, HashSet, New};
@@ -132,6 +133,10 @@ impl Crates {
     pub fn is_used(&self) -> bool {
         !self.fns.is_empty() || !self.types.is_empty()
     }
+    /// Does code run in the program that Nozomi didn't make? It may print and end the program.
+    pub fn has_others(&self) -> bool {
+        self.is_used() || !self.libraries.c.is_empty()
+    }
     /// The type with what its associated types are, where that is known.
     pub fn settled(&self, t: &RustTy) -> RustTy {
         let t = t.map(&mut |t| self.settled(t));
@@ -217,6 +222,8 @@ pub struct Libraries {
     /// What Cargo tells a program about its own package, as `CARGO_PKG_VERSION`.
     /// `#[command(version)]` of `clap` reads it.
     pub package: Vec<(String, String)>,
+    /// The C libraries in the program's `extern` blocks.
+    pub c: Vec<CLibrary>,
 }
 
 #[derive(Debug, Clone)]

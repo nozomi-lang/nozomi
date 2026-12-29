@@ -10,6 +10,7 @@ use nozomi_syntax::lexer::{lex, Keyword, Punct, TokenKind};
 use nozomi_syntax::tree::{NodeKind, Tree};
 
 // The numbers of `SymbolKind`.
+const MODULE: i64 = 2;
 const METHOD: i64 = 6;
 const FIELD: i64 = 8;
 const ENUM: i64 = 10;
@@ -84,6 +85,8 @@ impl Outline<'_> {
             NodeKind::StructItem => (self.word(id, 1), STRUCT, inside(FUNCTION)),
             NodeKind::EnumItem => (self.word(id, 1), ENUM, inside(FUNCTION)),
             NodeKind::TraitItem => (self.word(id, 1), TRAIT, inside(METHOD)),
+            // `extern "sqlite3" as Sqlite`
+            NodeKind::ExternItem => (self.word(id, 3), MODULE, inside(FUNCTION)),
             NodeKind::ImplItem => (self.header(id), IMPL, inside(METHOD)),
             NodeKind::TypeAlias => (self.word(id, 1), STRUCT, Vec::new()),
             NodeKind::ConstItem => (self.word(id, 1), CONSTANT, Vec::new()),

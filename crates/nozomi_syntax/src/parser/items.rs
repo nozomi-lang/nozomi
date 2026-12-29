@@ -573,6 +573,39 @@ impl Parser<'_> {
         Ok(Stmt::Trait(TraitDef { name, supers, items, span: self.span_from(start) }))
     }
 
+    /// `extern "sqlite3" as Sqlite`, and what the program uses of that C library.
+    pub(super) fn extern_item(&mut self, start: usize) -> PResult<Stmt> {
+        self.bump(); // extern
+        let library = self.bump();
+        let parts = match self.literal(library.clone())? {
+            ExprKind::Str(parts) => parts,
+            _ => Vec::new(),
+        };
+        let [StrPart::Text(library)] = &parts[..] else {
+            self.error(library.span, "this can't be the name of a C library");
+            return Err(());
+        };
+
+        if !self.at_ident_text("as") {
+            self.error_here("expected `as` and a name")?;
+        }
+
+        self.bump();
+        let at = self.peek().span.clone();
+        let name = self.ident()?;
+        let span = self.span_from(start);
+
+        if !is_upper(&name) {
+            let mut rest = name.chars();
+            let new = rest.next().into_iter().flat_map(char::to_uppercase).collect::<String>() + rest.as_str();
+            let help = format!("write `{new}`, and call its functions with `{new}.…`");
+            self.mistake(at.clone(), "the name after `as` starts with a capital letter", &help, vec![(at, new)]);
+        }
+
+        let items = self.item_block();
+        Ok(Stmt::Extern(ExternDef { library: library.clone(), name, items, span }))
+    }
+
     pub(super) fn const_item(&mut self, start: usize) -> PResult<Stmt> {
         self.bump(); // const
         let name = self.ident()?;
@@ -726,6 +759,7 @@ impl Parser<'_> {
             is_ignorable: false,
             walks: Vec::new(),
             docs: Vec::new(),
+            is_c: false,
         };
         let is_main = def.name == "main";
 

@@ -789,7 +789,9 @@ impl<'a> Lowerer<'a> {
         last_steps(&def.body, &mut self.last_steps);
         last_values(&def.body, &mut self.results);
 
-        let mut body = if is_method_of_dyn {
+        let mut body = if def.is_c {
+            self.c_function(def, &params, &ret)
+        } else if is_method_of_dyn {
             let names = params.iter().map(|p| p.0.clone()).collect();
             ex(Kind::Dispatch(def.name.clone(), names), ret.clone(), &def.span)
         } else if implicit_ok {

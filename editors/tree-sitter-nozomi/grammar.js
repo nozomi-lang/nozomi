@@ -171,7 +171,9 @@ module.exports = grammar({
 
     mod_declaration: ($) => prec(1, seq('mod', field('name', $._name))),
 
-    extern_declaration: ($) => seq('extern', 'import', $.string, 'as', field('name', $._name)),
+    // `extern "sqlite3" as Sqlite`, and what a program uses of that C library.
+    extern_declaration: ($) =>
+      seq('extern', $.string, 'as', field('name', $._name), optional(field('body', $.block))),
 
     val_declaration: ($) =>
       seq(

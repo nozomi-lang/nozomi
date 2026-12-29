@@ -1,4 +1,7 @@
-extern import "sqlite3.h" as Sqlite
+extern "sqlite3" as Sqlite
+  struct sqlite3
+  val sqlite3_open : *const u8 -> *mut *mut sqlite3 -> i32
+  val sqlite3_close : *mut sqlite3 -> i32
 
 struct Db
   handle: *mut Sqlite.sqlite3

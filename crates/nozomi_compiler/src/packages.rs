@@ -263,9 +263,27 @@ fn bare(name: &str) -> &str {
     name.trim().trim_matches(['"', '\''])
 }
 
+/// What a line of `package.toml` says about a name.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Given {
+    Text(String),
+    /// `{ path = "../shop" }`, or the lines under `[dependencies.shop]`.
+    Keys(Keys),
+    Other,
+}
+
 /// What `[dependencies]` lists: each name, and what is said about it.
 fn dependencies(manifest: &str) -> Result<Vec<(String, Keys)>, String> {
-    let mut all: Vec<(String, Keys)> = Vec::new();
+    let with_keys = |(name, given)| match given {
+        Given::Keys(keys) => Ok((name, keys)),
+        _ => Err(format!("`{name}` needs a place: there is no registry of packages yet")),
+    };
+    table(manifest, "dependencies")?.into_iter().map(with_keys).collect()
+}
+
+/// The lines of a table such as `[dependencies]`.
+pub(crate) fn table(manifest: &str, table: &str) -> Result<Vec<(String, Given)>, String> {
+    let mut all: Vec<(String, Given)> = Vec::new();
     // `[dependencies]` itself, or `[dependencies.shop]`.
     let (mut is_inside, mut is_one) = (false, false);
 
@@ -278,9 +296,9 @@ fn dependencies(manifest: &str) -> Result<Vec<(String, Keys)>, String> {
 
         if let Some(header) = line.strip_prefix('[') {
             let header = header.trim_end_matches(']').trim();
-            let one = header.strip_prefix("dependencies.").map(bare);
-            (is_inside, is_one) = (header == "dependencies", one.is_some());
-            all.extend(one.map(|name| (name.to_string(), Vec::new())));
+            let one = header.strip_prefix(table).and_then(|rest| rest.strip_prefix('.')).map(bare);
+            (is_inside, is_one) = (header == table, one.is_some());
+            all.extend(one.map(|name| (name.to_string(), Given::Keys(Vec::new()))));
             continue;
         }
 
@@ -290,15 +308,20 @@ fn dependencies(manifest: &str) -> Result<Vec<(String, Keys)>, String> {
 
         let unread = || format!("the line `{line}` can't be read");
         let (key, value) = line.split_once('=').ok_or_else(unread)?;
-        let (key, value) = (bare(key), value.trim());
+        let value = value.trim();
 
         if is_one {
-            all.last_mut().expect("its header").1.push((key.into(), text(value).ok_or_else(unread)?));
+            if let Some((_, Given::Keys(keys))) = all.last_mut() {
+                keys.push((bare(key).into(), text(value).ok_or_else(unread)?));
+            }
+
             continue;
         }
 
-        // `shop.path = "../shop"`, and maybe `shop.tag = "v1"` in the next line.
-        let (name, part) = key.split_once('.').map_or((key, None), |(name, part)| (bare(name), Some(bare(part))));
+        // `shop.path = "../shop"`, and maybe `shop.tag = "v1"` in the next line. The dot in
+        // `"glib-2.0"` is a part of the name.
+        let dot = outside(key, '.').first().copied();
+        let (name, part) = dot.map_or((bare(key), None), |at| (bare(&key[..at]), Some(bare(&key[at + 1..]))));
 
         if name.contains(['{', '"', '\'']) {
             return Err(unread());
@@ -308,24 +331,26 @@ fn dependencies(manifest: &str) -> Result<Vec<(String, Keys)>, String> {
             let pair = (part.to_string(), text(value).ok_or_else(unread)?);
 
             match all.iter_mut().find(|(known, _)| known == name) {
-                Some((_, keys)) => keys.push(pair),
-                None => all.push((name.into(), vec![pair])),
+                Some((_, Given::Keys(keys))) => keys.push(pair),
+                Some(_) => return Err(unread()),
+                None => all.push((name.into(), Given::Keys(vec![pair]))),
             }
 
             continue;
         }
 
         let Some(keys) = value.strip_prefix('{') else {
-            return Err(format!("`{key}` needs a place: there is no registry of packages yet"));
+            all.push((name.into(), text(value).map_or(Given::Other, Given::Text)));
+            continue;
         };
-        let keys = keys.strip_suffix('}').ok_or(format!("the line of `{key}` has no `}}` at its end"))?;
+        let keys = keys.strip_suffix('}').ok_or(format!("the line of `{name}` has no `}}` at its end"))?;
         let pair = |part: &str| {
             let (key, value) = part.split_once('=')?;
             Some((bare(key).to_string(), text(value.trim())?))
         };
         let parts = split(keys).into_iter().filter(|part| !part.trim().is_empty());
         let keys: Option<Keys> = parts.map(pair).collect();
-        all.push((key.into(), keys.ok_or(format!("the line of `{key}` can't be read"))?));
+        all.push((name.into(), Given::Keys(keys.ok_or(format!("the line of `{name}` can't be read"))?)));
     }
 
     Ok(all)

@@ -15,6 +15,7 @@ const PAGES: &[(&str, &str)] = &[
     ("bool-comparison", include_str!("../explain/bool-comparison.md")),
     ("borrow-conflict", include_str!("../explain/borrow-conflict.md")),
     ("borrow-outlives-value", include_str!("../explain/borrow-outlives-value.md")),
+    ("c-library", include_str!("../explain/c-library.md")),
     ("changed-copy", include_str!("../explain/changed-copy.md")),
     ("const-call", include_str!("../explain/const-call.md")),
     ("data-race", include_str!("../explain/data-race.md")),

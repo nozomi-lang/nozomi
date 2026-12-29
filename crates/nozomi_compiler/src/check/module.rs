@@ -418,6 +418,7 @@ impl<'a> Checker<'a> {
                 | Stmt::Impl(_)
                 | Stmt::Trait(_)
                 | Stmt::Type(_)
+                | Stmt::Extern(_)
                 | Stmt::Decl { .. }
                 | Stmt::Mod { .. }
                 | Stmt::Use { .. }
@@ -1179,7 +1180,7 @@ impl<'a> Checker<'a> {
         let def = self.node_def(n);
         let is_of_dyn = matches!(n, NodeId::Method(i) if is_dyn(&self.method_defs[i].0));
 
-        if is_of_dyn || crate::rust_crates::is_foreign(def) {
+        if is_of_dyn || def.is_c || crate::rust_crates::is_foreign(def) {
             return;
         }
 

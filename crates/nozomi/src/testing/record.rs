@@ -292,6 +292,7 @@ fn find_in_stmt(stmt: &Stmt, offset: usize) -> Option<&Expr> {
         | Stmt::Val(_)
         | Stmt::Mod { .. }
         | Stmt::Use { .. }
+        | Stmt::Extern(_)
         | Stmt::Decl { .. } => None,
     }
 }

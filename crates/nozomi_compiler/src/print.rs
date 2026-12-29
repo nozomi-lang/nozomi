@@ -60,6 +60,9 @@ pub fn stmt(s: &Stmt) -> String {
         Stmt::Trait(t) => format!("(trait {})", t.name),
         Stmt::Const { name, value, .. } => format!("(const {name} {})", expr(value)),
         Stmt::Type(_) => "(type)".into(),
+        Stmt::Extern(e) => {
+            format!("(extern {} {:?} {})", e.name, e.library, e.items.iter().map(stmt).collect::<Vec<_>>().join(" "))
+        }
         Stmt::Decl { kind, .. } => format!("({kind})"),
         Stmt::Mod { name, .. } => format!("(mod {name})"),
         Stmt::Use { names, .. } => {

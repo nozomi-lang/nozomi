@@ -656,10 +656,6 @@
           "value": "extern"
         },
         {
-          "type": "STRING",
-          "value": "import"
-        },
-        {
           "type": "SYMBOL",
           "name": "string"
         },
@@ -674,6 +670,22 @@
             "type": "SYMBOL",
             "name": "_name"
           }
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "FIELD",
+              "name": "body",
+              "content": {
+                "type": "SYMBOL",
+                "name": "block"
+              }
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
         }
       ]
     },
