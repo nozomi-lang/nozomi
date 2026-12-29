@@ -239,3 +239,23 @@ impl<S: Clone + Send + Sync + 'static> Desk<S> {
         self
     }
 }
+
+/// The text of a letter, which is in the program or made while it runs.
+#[derive(Clone, Debug)]
+pub struct Paper(std::borrow::Cow<'static, str>);
+
+impl From<&'static str> for Paper {
+    fn from(text: &'static str) -> Paper {
+        Paper(text.into())
+    }
+}
+impl From<String> for Paper {
+    fn from(text: String) -> Paper {
+        Paper(text.into())
+    }
+}
+impl Paper {
+    pub fn is_made(&self) -> bool {
+        matches!(self.0, std::borrow::Cow::Owned(_))
+    }
+}

@@ -253,6 +253,8 @@ pub struct RustFn {
     /// threads may share, which have to be `Sync`.
     pub to_threads: Vec<(usize, bool)>,
     pub walks: Vec<Walk>,
+    /// What it takes last is a text that lasts as long as the program.
+    pub is_static: bool,
 }
 
 /// An argument that can be any iterator: `numbers: impl Iterator<Item = u32>`.

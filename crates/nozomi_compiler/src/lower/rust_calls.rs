@@ -50,6 +50,7 @@ fn made(path: Path, params: Vec<RustTy>, xs: Vec<Expr>, ret: RustTy, ty: Ty, spa
         keeps: vec![],
         to_threads: vec![],
         walks: vec![],
+        is_static: false,
     };
     ex(Kind::Rust(bx(f), xs), ty, span)
 }
@@ -886,6 +887,7 @@ impl<'a> Lowerer<'a> {
         let whole = of(&many[0])?.with(known);
         let is_written = matches!(written.map(|e| &e.kind), Some(ExprKind::Array(_)));
         let is_std = matches!(&whole, RustTy::Named(n, _) if n.starts_with("Rust.std."));
+        let is_text = matches!(written.map(|e| &e.kind), Some(ExprKind::Str(parts)) if parts.iter().all(|p| matches!(p, StrPart::Text(_))));
 
         // A list that is written out can be an array, and no other can.
         let rank = |t: &RustTy| match t {
@@ -898,6 +900,8 @@ impl<'a> Lowerer<'a> {
             }
             _ => 1,
         };
+        // Only a text that is written out lasts that long.
+        let is_too_short = |f: &RustFn| f.is_static && !is_text;
 
         let fits = |l: &mut Self, f: &'f RustFn| {
             // An `Arc<[T]>` is an `Arc<Vector<T>>` here.
@@ -929,7 +933,7 @@ impl<'a> Lowerer<'a> {
             let is_wanted = wanted.is_some_and(|wanted| l.plain(&made.with(&own), span) == *wanted.strip());
             let own = own.into_iter().map(|(name, t)| (name, t.exactly())).collect();
             // An `Arc<str>` comes before an `Arc<String>`, unless that is what it has to be.
-            Some(((!is_wanted, matches!(f.params[0], RustTy::Param(_)), is_open, rank(&t)), f, own))
+            Some(((!is_wanted, is_too_short(f), matches!(f.params[0], RustTy::Param(_)), is_open, rank(&t)), f, own))
         };
 
         let fitting = many.iter().filter_map(|f| fits(self, f));

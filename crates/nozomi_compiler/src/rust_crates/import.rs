@@ -1939,6 +1939,7 @@ impl Importer {
                 keeps: vec![],
                 to_threads: vec![],
                 walks: vec![],
+                is_static: false,
             },
         )
     }
@@ -2014,6 +2015,7 @@ impl Importer {
                     keeps: vec![],
                     to_threads: vec![],
                     walks: vec![],
+                    is_static: false,
                 };
                 (def, f)
             }
@@ -2430,6 +2432,7 @@ impl Importer {
             keeps,
             to_threads,
             walks: vec![],
+            is_static: inputs.last().is_some_and(is_static_text),
         };
 
         if !self.is_called_by_rust {
@@ -4495,6 +4498,16 @@ fn keeps_default(param: &Json) -> bool {
 /// The `S = ()` of a `Router<S>` is only what it is if nothing says otherwise.
 fn starts_as_unit(param: &Json) -> bool {
     param.has("default").and_then(|t| t.get("tuple")).is_some_and(|ts| ts.items().is_empty())
+}
+/// `&'static str`
+fn is_static_text(input: &Json) -> bool {
+    let of = input.items().last().and_then(|t| t.get("borrowed_ref"));
+    let is_text = |r: &Json| r.get("type").and_then(|t| t.get("primitive")).and_then(Json::str) == Some("str");
+    of.is_some_and(|r| is_text(r) && is_lent_for_ever(r))
+}
+/// Is this borrow a `&'static T`?
+fn is_lent_for_ever(borrow: &Json) -> bool {
+    borrow.has("lifetime").and_then(Json::str) == Some("'static")
 }
 /// Which of the type parameters that don't keep a default are numbers.
 fn numbers_in(data: &Json) -> Vec<bool> {

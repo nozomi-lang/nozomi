@@ -1,0 +1,14 @@
+// A crate that takes a `&'static str` or a `String` gets a `String`, unless the text is written
+// in the program.
+
+use Rust.desk.Paper
+
+let paper (text: &String) : Paper = Paper.from text.clone
+
+let main () =
+  let name = "Ada"
+  print (Paper.from "hello").is_made
+  print (Paper.from "hello #{name.len}").is_made
+  print (paper "hello").is_made
+  let text = "a".repeat 3
+  print (Paper.from text).is_made
