@@ -957,7 +957,7 @@ fn print_for(t: &Translated, division: Option<Division>, copied: &HashSet<Span>)
 /// `printed` is the Rust code of the program, if it is there already.
 fn build_with(
     t: Translated,
-    mut printed: Option<crate::rust::Output>,
+    printed: Option<crate::rust::Output>,
     work: &Path,
     out: &Path,
     release: Option<&Release>,
@@ -967,6 +967,8 @@ fn build_with(
     let mut copied = HashSet::new();
     let mut division = last.division();
     let mut pieces = Vec::new();
+    // `rustc` says its version meanwhile.
+    let rust = printed.unwrap_or_else(|| print_for(&t, division, &copied));
     let toolchain = toolchain(t.uses_rust)?;
     let options = match release {
         Some(release) => release.options(&toolchain, !t.crates.crates.is_empty()).map_err(BuildError::Tool)?,
@@ -974,8 +976,7 @@ fn build_with(
     };
     let is_pgo = release.and_then(|r| r.pgo.as_ref()).is_some();
     let cache_place = if use_cache && !is_pgo {
-        let initial = printed.take().unwrap_or_else(|| print_for(&t, division, &copied));
-        let place = kept::place_for(&initial.source, &options, &toolchain.version, &t.crates);
+        let place = kept::place_for(&rust.source, &options, &toolchain.version, &t.crates);
 
         if kept::is_there(&place) {
             if !kept::same_file(out, &place) {
@@ -985,10 +986,9 @@ fn build_with(
             let (uses_crates, uses_c) = (!t.crates.crates.is_empty(), !t.crates.c.is_empty());
             let Translated { sources, file, warnings, .. } = t;
             let (tests, library) = (file.tests, file.library);
-            return Ok(Built { tests, rust: initial, sources, library, uses_crates, uses_c, warnings, pieces });
+            return Ok(Built { tests, rust, sources, library, uses_crates, uses_c, warnings, pieces });
         }
 
-        printed = Some(initial);
         Some(place)
     } else {
         None
@@ -998,6 +998,8 @@ fn build_with(
         Some(place) => work.join(place.file_name().unwrap_or_default()),
         None => out.to_path_buf(),
     };
+
+    let mut printed = Some(rust);
 
     loop {
         let rust = printed.take().unwrap_or_else(|| print_for(&t, division, &copied));
