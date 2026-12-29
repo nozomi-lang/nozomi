@@ -33,6 +33,7 @@ mod hidden;
 pub mod iterators;
 pub mod layers;
 pub mod lent;
+pub mod locks;
 pub mod mut_str;
 pub mod nameless;
 pub mod nets;

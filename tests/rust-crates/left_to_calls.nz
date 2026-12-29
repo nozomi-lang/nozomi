@@ -1,0 +1,13 @@
+use Rust.shapes.locks.{first_two, Wrong}
+
+// `first_two` can fail with any error, so it fails with the one that is wanted here.
+
+let start (text: &String) : Result<String, Wrong> =
+  let two = try first_two text
+  Ok "#{two}…"
+
+let main () =
+  for text in ["tea", "t"]
+    match start text with
+      | Ok two -> print two
+      | Err e -> print "#{e}"

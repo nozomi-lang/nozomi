@@ -63,13 +63,14 @@ impl<'a> Checker<'a> {
         self.settle_families();
         self.solve(false);
         // Converts with an open target: the function's error type is the
-        // error it passes on.
+        // error it passes on. A function that can fail with any error, as those of
+        // `winnow`, fails with the error that is wanted.
         let pending = std::mem::take(&mut self.deferred);
         let mut rest = Vec::new();
 
         for d in pending {
             if let Deferred::Convert { from, to, span } = &d {
-                if matches!(self.resolve(to), Ty::Var(_)) {
+                if [from, to].iter().any(|t| matches!(self.resolve(t), Ty::Var(_))) {
                     let (f, t, s) = (from.clone(), to.clone(), span.clone());
                     self.expect(&t, &f, &s);
                     continue;
