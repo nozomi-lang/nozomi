@@ -473,6 +473,13 @@ fn it_asks_for_what_it_needs() {
     assert_eq!(fs::read_to_string(folder.join("own/src/lib.rs")).unwrap(), "pub fn mine() {}\n");
     refused(&["a.nz", "--depfile", "a.d"], "`--depfile` is for `--crate`");
     refused(&["--crate", "a.nz", "-o", "a", "--depfile"], "`--depfile` needs a file path");
+
+    // Building a submodule directly as a crate points to its nested folder and suggests `lib.nz`.
+    write(&folder, "check.nzi", "val one : () -> u32\n");
+    write(&folder, "check.nz", "mod Sub\n\nlet one () : u32 = Sub.one\n");
+    write(&folder, "check/sub.nz", "let one () : u32 = 1\n");
+    let (ok, said) = nozomi(&folder, &["build", "--crate", "check.nz", "-o", "out"]);
+    assert!(!ok && said.contains("missing-module") && said.contains("lib.nz"), "{said}");
 }
 
 fn run_timed(program: &str, folder: &Path, args: &[&str], env: &[(&str, &str)]) -> (bool, String) {

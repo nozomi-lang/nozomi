@@ -1400,10 +1400,26 @@ impl Linker {
                     };
 
                     let folder = self.modules[at].dir.join(&file);
-                    let help = (missing && folder.is_dir()).then(|| {
-                        let (folder, path) = (folder.display(), path.display());
-                        format!("make `{path}`, with a `mod` line for each file in `{folder}` that you want to use")
-                    });
+                    let help = (missing && folder.is_dir())
+                        .then(|| {
+                            let (folder, path) = (folder.display(), path.display());
+                            format!("make `{path}`, with a `mod` line for each file in `{folder}` that you want to use")
+                        })
+                        .or_else(|| {
+                            if !missing || at != 0 {
+                                return None;
+                            }
+                            let root = Path::new(self.sources.locate(&self.modules[0].range).0);
+                            let stem = root.file_stem()?;
+                            let nested = self.modules[0].dir.join(stem).join(format!("{file}.nz"));
+                            nested.is_file().then(|| {
+                                format!(
+                                    "`{}` is there because this file is a submodule: a crate starts at `lib.nz`, \
+                                     so move the library into a package of its own",
+                                    nested.display()
+                                )
+                            })
+                        });
 
                     self.error("missing-module", &span, message, help);
                     continue;
