@@ -2,8 +2,10 @@
 //! starts at once.
 
 use crate::disk::{use_now, Store};
+use crate::release::Options;
 use crate::rust_crates::{cache, Libraries};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -14,18 +16,84 @@ const NEW: Duration = Duration::from_secs(60);
 /// The file that says where the lines of a program are that was compiled in pieces.
 const PIECES: &str = "pieces";
 
-/// Where the program for this Rust code is, or will be, once this `rustc` made it.
-pub fn place(rust: &str, rustc_version: &str, libraries: &Libraries) -> PathBuf {
+/// Where the program for this Rust code and build options is, or will be, once this
+/// `rustc` made it.
+pub fn place_for(rust: &str, options: &Options, rustc_version: &str, libraries: &Libraries) -> PathBuf {
     let mut hasher = DefaultHasher::new();
-    (rust, rustc_version, &libraries.folders, &libraries.native, &libraries.package).hash(&mut hasher);
+    (rust, &options.flags, options.extra, rustc_version, &libraries.folders, &libraries.native, &libraries.package)
+        .hash(&mut hasher);
 
     for (name, file) in &libraries.crates {
         // Cargo writes a crate again when anything in it changed.
-        let written = file.metadata().and_then(|m| m.modified()).ok();
-        (name, file, written).hash(&mut hasher);
+        let meta = file.metadata().ok();
+        let written = meta.as_ref().and_then(|m| m.modified().ok());
+        let len = meta.as_ref().map(|m| m.len());
+        (name, file, written, len).hash(&mut hasher);
     }
 
     folder().join(format!("{:016x}", hasher.finish()))
+}
+
+/// Are two files identical in content?
+pub fn same_file(a: &Path, b: &Path) -> bool {
+    let (Ok(ma), Ok(mb)) = (std::fs::metadata(a), std::fs::metadata(b)) else { return false };
+
+    if ma.len() != mb.len() {
+        return false;
+    }
+
+    let (Ok(mut fa), Ok(mut fb)) = (std::fs::File::open(a), std::fs::File::open(b)) else { return false };
+    let (mut ba, mut bb) = ([0u8; 65536], [0u8; 65536]);
+
+    loop {
+        let Ok(na) = read_chunk(&mut fa, &mut ba) else { return false };
+        let Ok(nb) = read_chunk(&mut fb, &mut bb) else { return false };
+
+        if na != nb || ba[..na] != bb[..nb] {
+            return false;
+        }
+
+        if na == 0 {
+            return true;
+        }
+    }
+}
+
+fn read_chunk(file: &mut std::fs::File, buf: &mut [u8]) -> std::io::Result<usize> {
+    let mut total = 0;
+
+    while total < buf.len() {
+        let n = file.read(&mut buf[total..])?;
+
+        if n == 0 {
+            break;
+        }
+
+        total += n;
+    }
+
+    Ok(total)
+}
+
+/// Copies a cached program to `out`, replacing it atomically.
+pub fn copy_to(src: &Path, out: &Path) -> std::io::Result<()> {
+    if src == out {
+        return Ok(());
+    }
+
+    if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent)?;
+    }
+
+    let part = out.with_file_name(format!(".{}.part.{}", name_of(out), std::process::id()));
+    std::fs::copy(src, &part)?;
+
+    if let Err(err) = std::fs::rename(&part, out) {
+        let _ = std::fs::remove_file(&part);
+        return Err(err);
+    }
+
+    Ok(())
 }
 
 /// Notes that a program is used now, and says whether it is there, with its lines.
@@ -171,4 +239,56 @@ fn lines() -> PathBuf {
 }
 fn name_of(program: &Path) -> String {
     program.file_name().unwrap_or_default().to_string_lossy().into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+
+    #[test]
+    fn cache_key_changes_with_options_rustc_and_crates() {
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("nozomi-kept-test-{}-{id}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let rlib = dir.join("libfoo.rlib");
+        std::fs::write(&rlib, b"rlib-v1").unwrap();
+
+        let rust = "fn main() {}";
+        let debug = Options::debug();
+        let release = Options { flags: vec!["-Copt-level=3".into()], extra: "" };
+        let mut libs = Libraries::default();
+        libs.crates.push(("foo".into(), rlib.clone()));
+
+        let base = place_for(rust, &debug, "rustc 1.85.0 (aaaa)", &libs);
+        // Different options.
+        assert_ne!(base, place_for(rust, &release, "rustc 1.85.0 (aaaa)", &libs));
+        // Different rustc version.
+        assert_ne!(base, place_for(rust, &debug, "rustc 1.86.0 (bbbb)", &libs));
+        // Different Rust code.
+        assert_ne!(base, place_for("fn main() { println!(\"hi\"); }", &debug, "rustc 1.85.0 (aaaa)", &libs));
+        // Changed crate file (different length / mtime).
+        std::fs::write(&rlib, b"rlib-v2-longer").unwrap();
+        assert_ne!(base, place_for(rust, &debug, "rustc 1.85.0 (aaaa)", &libs));
+        // Added crate.
+        let mut libs2 = libs.clone();
+        libs2.crates.push(("bar".into(), dir.join("libbar.rlib")));
+        assert_ne!(
+            place_for(rust, &debug, "rustc 1.85.0 (aaaa)", &libs),
+            place_for(rust, &debug, "rustc 1.85.0 (aaaa)", &libs2)
+        );
+
+        // same_file and copy_to.
+        let copy = dir.join("copy");
+        copy_to(&rlib, &copy).unwrap();
+        assert!(same_file(&rlib, &copy));
+        std::fs::write(&copy, b"tampered123456").unwrap();
+        assert!(!same_file(&rlib, &copy));
+        std::fs::remove_file(&copy).unwrap();
+        assert!(!same_file(&rlib, &copy));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

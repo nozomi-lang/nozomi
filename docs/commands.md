@@ -229,7 +229,7 @@ this computer: `~/Library/Caches/nozomi` on a Mac, `~/.cache/nozomi` on Linux.
 
 | Folder | What is in it |
 | --- | --- |
-| `programs` | Programs that `nozomi run` and `nozomi test` had to build |
+| `programs` | Programs that `nozomi build` made, and those that `nozomi run` and `nozomi test` had to |
 | `lines` | On a Mac, the line numbers of built programs, for the calls that led to a crash |
 | `changes` | Debug builds of files without a project: see [below](#what-a-debug-build-keeps) |
 | `packages` | The [packages](packages.md) that programs use |
@@ -238,7 +238,11 @@ this computer: `~/Library/Caches/nozomi` on a Mac, `~/.cache/nozomi` on Linux.
 | `work` | The files of commands that run now. After one that was stopped, the next one removes them |
 
 All of it together takes 1 GB at most. When a build adds more, what nobody used for the
-longest time goes first, but nothing that was used in the last minute.
+longest time goes first, but nothing that was used in the last minute. With `NOZOMI_CACHE` in the
+environment, the files go into that folder.
+
+If nothing changed since the last `nozomi build` (the program, the options, the crates and
+`rustc`), the next one leaves the program as it is, or writes it again from there.
 
 You can always delete the whole folder. What a program needs is made again, or for a package,
 downloaded again. On a Mac, a crash of a program built before then shows only its own line,

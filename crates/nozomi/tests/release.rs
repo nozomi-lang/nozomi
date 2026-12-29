@@ -186,10 +186,12 @@ fn the_processor_comes_from_the_command_or_the_package() {
     assert_eq!(place.nozomi(&["build", "main.nz", "-o", "main"]), ok(""));
     let calls = place.calls("nozomi_program");
     assert!(calls[0].contains(&format!("-Ctarget-cpu={known}")), "{calls:?}");
-    // The command decides, and `run` asks for no processor.
+    // The command decides, and `run` asks for no processor. The program is another one, since
+    // nothing compiles the first one for `native` again.
+    place.write("main.nz", &WITH_CRATE.replace("print (deep n)", "print (deep n + 1)"));
     assert_eq!(place.nozomi(&native), ok(""));
     assert!(place.calls("nozomi_program")[0].contains("-Ctarget-cpu=native"));
-    assert_eq!(place.nozomi(&["run", "main.nz", "1"]), ok("2\n"));
+    assert_eq!(place.nozomi(&["run", "main.nz", "1"]), ok("3\n"));
     assert!(!place.calls("nozomi_program")[0].contains("target-cpu"));
 }
 

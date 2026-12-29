@@ -632,7 +632,11 @@ pub fn std_docs(name: &str) -> Result<String, String> {
 
 /// Where this computer keeps what programs can make again.
 pub fn cache() -> PathBuf {
-    let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
+    let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+
+    if let Some(folder) = var("NOZOMI_CACHE") {
+        return std::path::absolute(&folder).unwrap_or(folder);
+    }
 
     let found = if cfg!(target_os = "macos") {
         var("HOME").map(|h| h.join("Library/Caches"))

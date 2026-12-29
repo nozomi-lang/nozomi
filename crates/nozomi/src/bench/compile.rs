@@ -416,7 +416,8 @@ impl Tool {
             Language::Rust => {
                 command.env("CARGO_TARGET_DIR", cache).env_remove("RUSTFLAGS").env_remove("CARGO_ENCODED_RUSTFLAGS");
             }
-            Language::Nozomi => {}
+            // It keeps the programs that it built, also those of an older run.
+            Language::Nozomi => drop(command.env("NOZOMI_CACHE", cache.join("nozomi"))),
         }
 
         command

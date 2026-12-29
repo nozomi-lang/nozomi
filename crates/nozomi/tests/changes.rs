@@ -24,9 +24,22 @@ impl Project {
     }
 
     fn command(&self) -> Command {
-        let mut build = Command::new(env!("CARGO_BIN_EXE_nozomi"));
-        build.args(["build", "--debug"]).current_dir(&self.0);
+        let mut build = self.nozomi();
+        build.args(["build", "--debug"]);
         build
+    }
+
+    /// `nozomi` in the folder of the project. It keeps its programs there too, since `build` takes
+    /// one that it has made before, also for another test.
+    fn nozomi(&self) -> Command {
+        let mut nozomi = Command::new(env!("CARGO_BIN_EXE_nozomi"));
+        nozomi.env("NOZOMI_CACHE", self.0.join("cache")).current_dir(&self.0);
+        nozomi
+    }
+
+    /// After this, `build` has to make the program again.
+    fn forget_programs(&self) {
+        std::fs::remove_dir_all(self.0.join("cache/programs")).unwrap();
     }
 
     /// Builds the program, and says what it does.
@@ -104,7 +117,8 @@ fn a_change_of_a_big_program_is_in_it() {
     for body in &bodies {
         project.write(&program(functions, body));
         let changed = project.build_and_run();
-        let _ = std::fs::remove_dir_all(project.kept());
+        std::fs::remove_dir_all(project.kept()).unwrap();
+        project.forget_programs();
         assert_eq!(changed, project.build_and_run(), "{body}");
         assert!(changed.1.contains("main.nz:1"), "the calls aren't there: {}", changed.1);
         seen.push(changed);
@@ -135,7 +149,7 @@ fn run_and_test_compile_only_what_changed() {
         project.write(&(program(300, body).replace("let main () =\n", &format!("let main () =\n{lanes}")) + tests));
     };
     let nozomi = |command: &str| {
-        let out = Command::new(env!("CARGO_BIN_EXE_nozomi")).arg(command).current_dir(&project.0).output().unwrap();
+        let out = project.nozomi().arg(command).output().unwrap();
         // How long a test took is never the same.
         let shown = text(&out.stdout) + &text(&out.stderr);
         shown.lines().map(|line| line.split(" (").next().unwrap().to_string() + "\n").collect::<String>()
@@ -170,7 +184,7 @@ fn run_and_test_compile_only_what_changed() {
 fn a_build_without_debug_keeps_nothing() {
     let project = Project::new("optimized");
     project.write(&program(300, "  f149 x + 1"));
-    let built = Command::new(env!("CARGO_BIN_EXE_nozomi")).arg("build").current_dir(&project.0).output().unwrap();
+    let built = project.nozomi().arg("build").output().unwrap();
     assert!(built.status.success() && !project.kept().exists(), "{}", text(&built.stderr));
 }
 
@@ -337,6 +351,7 @@ fn a_broken_file_is_no_problem() {
         std::fs::write(&file, &half[..half.len() / 2]).unwrap();
     }
 
+    project.forget_programs();
     assert_eq!(project.build_and_run(), expected);
 }
 
