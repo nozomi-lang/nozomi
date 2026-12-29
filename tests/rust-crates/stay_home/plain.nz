@@ -1,0 +1,4 @@
+/// This file names no trait of a crate.
+let shown () : String =
+  let set = Set.from ["b", "a"]
+  "#{set.map .len:?} #{["b", "a"].sorted:?}"

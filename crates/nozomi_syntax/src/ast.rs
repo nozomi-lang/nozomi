@@ -61,6 +61,8 @@ pub struct File {
     /// Which types have a trait of a Rust crate that a function asks for, by the name
     /// of the bound: `asked Rust.serde.Serialize`.
     pub rust_traits: HashMap<String, Vec<Having>>,
+    /// The methods that a trait of a Rust crate gives Nozomi's own types, by `Rust.(map).0`.
+    pub trait_methods: HashMap<String, TraitMethod>,
     /// A method of a trait that the program implements, by `Rust.my_engine.System.step`: how
     /// Rust writes it, and how an `impl` here does.
     pub rust_signatures: HashMap<String, [String; 2]>,
@@ -71,6 +73,17 @@ pub struct File {
     /// An expression from the command line, where a whole number is an `i64` if nothing
     /// says otherwise.
     pub is_eval: bool,
+}
+
+/// A method of a trait of a Rust crate, for a type of Nozomi's own.
+#[derive(Debug, Clone, Default)]
+pub struct TraitMethod {
+    /// `Rust.futures.StreamExt`
+    pub name: String,
+    /// The files that name the trait. Its methods are only there in those.
+    pub files: Vec<Span>,
+    /// What the type has to have, if this is for any type: the `Stream` of `impl<T: Stream> StreamExt for T`.
+    pub asks: Vec<String>,
 }
 
 /// The types that an `impl` of a Rust trait is for.

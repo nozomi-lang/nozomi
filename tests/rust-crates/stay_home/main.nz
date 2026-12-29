@@ -1,0 +1,77 @@
+mod Plain
+
+// Traits of crates with methods that Nozomi's own types have too. The own ones win.
+
+use Rust.futures.{FutureExt, SinkExt, StreamExt, TryFutureExt, TryStreamExt}
+use Rust.itertools.Itertools
+use Rust.rayon.prelude.*
+use Rust.std.io.{BufRead, Read, Write}
+use Rust.tokio.io.{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt}
+
+let lists () =
+  let words = ["tea", "milk", "tea", "bread"]
+  print "#{words.sorted:?} #{words.clone.unique:?}"
+  print "#{words.map .len:?} #{words.filter fun w -> w.len > 3:?}"
+  print "#{words.all fun w -> w.len > 2} #{words.any fun w -> w.is_empty}"
+  print "#{words.join "+"} #{words.contains "milk"} #{words.first:?} #{words.last:?}"
+  print "#{words.take 2:?} #{words.skip 3:?} #{words.reversed:?}"
+  print "#{words.chunks 3:?} #{words.zip [1u32, 2, 3, 4]:?}"
+  print "#{words.enumerate:?}"
+  print "#{words.fold 0 fun n w -> n + w.len} #{words.find fun w -> w.len > 4:?}"
+  print "#{words.flat_map .chars |> .len} #{words.max_by .len:?} #{words.position fun w -> *w == "milk":?}"
+  let numbers = [3u32, 1, 2]
+  print "#{numbers.sum} #{numbers.product} #{numbers.min:?} #{numbers.max:?} #{numbers.count}"
+  let mut changed = [5u32, 4]
+  changed.push 1
+  changed.sort
+  changed.extend [7, 7]
+  changed.dedup
+  print "#{changed:?} #{changed.iter.map (fun n -> *n * 2):?}"
+  print "#{(0u32..5).map fun n -> n * n:?} #{(0u32..5).all fun n -> n < 5} #{(1u32..4).fold 1 fun a b -> a * b}"
+
+let texts () =
+  let text = "one two\nthree"
+  print "#{text.lines:?} #{text.words:?} #{text.chars.len} #{text.bytes.len}"
+  print "#{text.split " ":?} #{text.replace "o" "0"} #{text.find "two":?} #{text.starts_with "one"}"
+  let mut more = text
+  more.push '!'
+  more.push_str "?"
+  print "#{more.len} #{more.trim} #{more.repeat 2 |> .len}"
+
+let others () =
+  let mut ages: Map<String, u32> = Map.new
+  _ = ages.insert "ann" 30
+  _ = ages.insert "bob" 40
+  print "#{ages.keys:?} #{ages.values:?} #{ages.len} #{ages.get "ann":?} #{ages.contains_key "eve"}"
+  let set = Set.from [1u32, 2, 2, 3]
+  let other = Set.from [2u32, 9]
+  print "#{set.map fun n -> *n + 1:?} #{set.filter (fun n -> *n > 1) |> .len} #{set.all fun n -> *n > 0}"
+  print "#{set.any fun n -> *n == 3} #{set.fold 0 fun a b -> a + *b} #{set.len} #{set.contains 2}"
+  print "#{set.union &other |> .len} #{set.intersection &other |> .len} #{set.is_subset other} #{set.to_vector.len}"
+  let some: u32? = Some 4
+  print "#{some.map fun n -> n * 2:?} #{some.and_then fun n -> if n > 9 then Some n else None:?}"
+  print "#{some.unwrap_or 1} #{some.is_some} #{some.ok_or "none":?}"
+  let good: Result<u32, String> = Ok 5
+  let bad: Result<u32, String> = Err "bad"
+  print "#{good.clone.map fun n -> n + 1:?} #{bad.clone.map_err fun e -> e.len:?} #{bad.clone.unwrap_or 0}"
+  print "#{good.clone.and_then fun n -> if n > 9 then Ok n else Err "small":?} #{bad.is_err} #{good.ok:?}"
+
+/// What only the crates have is still there.
+let async from_crates () =
+  let words = ["b", "a", "b"]
+  print "#{words.clone.counts.len} #{words.sorted_unstable |> .collect_vec:?}"
+  let squares: Vector<u32> = [1u32, 2, 3].into_par_iter |> .map (fun n -> n * n) |> .collect
+  print "#{squares:?}"
+  let mut text = String.new
+  let mut reader = Rust.std.io.Cursor.new "from a reader"
+  _ = reader.read_to_string &mut text
+  print "#{text}"
+  let mut numbers = Rust.futures.stream.iter [1u32, 2]
+  print "#{await numbers.next:?}"
+
+let async main () =
+  lists
+  texts
+  others
+  await from_crates
+  print Plain.shown

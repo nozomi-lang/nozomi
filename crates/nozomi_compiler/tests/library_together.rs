@@ -176,9 +176,32 @@ const LANGUAGE: &[Part] = &[
     ),
 ];
 
+/// Traits of crates with methods that types of the library have too, such as `map`, `all` and
+/// `sorted`.
+const TRAITS: &str = "\
+use Rust.futures.{FutureExt, SinkExt, StreamExt, TryFutureExt, TryStreamExt}
+use Rust.itertools.Itertools
+use Rust.rayon.prelude.*
+use Rust.std.io.{BufRead, Read, Write}
+use Rust.tokio.io.{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt}
+";
+const CRATES: &str = r#"[package]
+name = "traits"
+
+[rust]
+futures = "0.3"
+itertools = "0.14"
+rayon = "1"
+tokio = { version = "1", features = ["io-util"] }
+"#;
+
 /// Builds a program with all of these parts, and runs it.
 fn works_together(parts: &[&Part], work: &Path) -> Result<(), String> {
-    let mut source = String::new();
+    works_with("", Path::new("main.nz"), parts, work)
+}
+/// The same with these lines at the start.
+fn works_with(uses: &str, main: &Path, parts: &[&Part], work: &Path) -> Result<(), String> {
+    let mut source = uses.to_string();
 
     for part in parts.iter().filter(|p| library_modules().any(|m| m == p.name)) {
         source += &format!("use Nozomi.{}\n", part.name);
@@ -197,7 +220,7 @@ fn works_together(parts: &[&Part], work: &Path) -> Result<(), String> {
     }
 
     let program = work.join("program");
-    build("main.nz", &source, work, &program, false).map_err(|e| match e {
+    build(&main.to_string_lossy(), &source, work, &program, false).map_err(|e| match e {
         BuildError::Tool(m) | BuildError::Elsewhere(m) => format!("{m}\n{source}"),
         BuildError::Program(errors, _) => {
             let errors: Vec<_> = errors.iter().map(|e| format!("error[{}]: {}\n", e.code, e.message)).collect();
@@ -259,6 +282,17 @@ fn every_module_is_tried() {
 #[test]
 fn all_modules_work_in_one_program() {
     all_work(&[every_part()]);
+}
+
+/// What a program brings in with a `use` is only there in that file, and the types of the library
+/// have their own methods.
+#[test]
+fn traits_of_crates_change_nothing_in_the_library() {
+    let work = for_test("together-with-traits");
+    let main = work.join("main.nz");
+    std::fs::write(work.join("package.toml"), CRATES).unwrap();
+    std::fs::write(&main, "").unwrap();
+    works_with(TRAITS, &main, &every_part(), &work).unwrap_or_else(|e| panic!("{e}"));
 }
 
 /// Something that one of them needs could be there only because of another.

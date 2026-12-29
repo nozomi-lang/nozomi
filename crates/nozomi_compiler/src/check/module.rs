@@ -333,6 +333,7 @@ impl<'a> Checker<'a> {
         self.aliased = Some(&file.aliased);
         self.shapes = Some(&file.shapes);
         self.rust_traits = Some(&file.rust_traits);
+        self.trait_uses = Some(&file.trait_methods);
         self.rust_signatures = Some(&file.rust_signatures);
         self.collect_language_traits();
         self.collect(&file.items);

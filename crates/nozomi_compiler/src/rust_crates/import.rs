@@ -681,8 +681,13 @@ impl Importer {
     fn add_trait(&mut self, docs: &Rc<Docs>, id: Id, name: String) -> Result<String, String> {
         let (docs, id) = self.origin(docs, id)?;
 
-        if let Some(t) = self.traits.iter().find(|t| t.id == id && t.docs.name == docs.name) {
-            return Ok(t.name.clone());
+        let known = self.traits.iter().find(|t| t.id == id && t.docs.name == docs.name).map(|t| t.name.clone());
+        let is_known = known.is_some();
+        let name = known.unwrap_or(name);
+        self.crates.trait_uses.entry(name.clone()).or_default().push(self.span.start);
+
+        if is_known {
+            return Ok(name);
         }
 
         self.traits.push(Pending { name: name.clone(), docs, id, span: self.span.clone() });
@@ -3284,6 +3289,12 @@ impl Importer {
             _ => {}
         }
 
+        // `impl<T: Stream> StreamExt for T` is only for a type that is a `Stream`.
+        let any = bounds.iter().filter(|(own, _)| of == RustTy::Param(own.clone()));
+        let any: Vec<_> =
+            any.flat_map(|(own, bounds)| bounds.iter().filter_map(move |b| Some((own, bound(b)?)))).collect();
+        let asks: Vec<String> = any.iter().filter_map(|(own, b)| self.asked_of_self(&p.docs, own, b)).collect();
+
         scope.self_ty = Some(of.clone());
         let args = self.args(imp.get("trait").ok_or("a trait is unknown")?, &scope)?;
         let own = ids(imp.get("items"));
@@ -3380,14 +3391,25 @@ impl Importer {
                 }
             }
 
-            self.method_of_own_type(method, def, f);
+            let full = self.method_of_own_type(method, def, f);
+            self.crates.trait_methods.insert(full, (p.name.clone(), asks.clone()));
         }
 
         Ok(())
     }
 
-    /// A method that Rust has for a type of Nozomi's own.
-    fn method_of_own_type(&mut self, method: &str, mut def: FnDef, f: RustFn) {
+    fn asked_of_self(&mut self, docs: &Rc<Docs>, own: &str, asked: &Bounded) -> Option<String> {
+        let is_future = asked.trait_ == "Future" && docs.declared(asked.id?)?.path[0] == "core";
+
+        if is_future {
+            Some(asked_name("std::future::Future"))
+        } else {
+            self.asked_trait(docs, own, asked, true)
+        }
+    }
+
+    /// A method that Rust has for a type of Nozomi's own. Gives its full name.
+    fn method_of_own_type(&mut self, method: &str, mut def: FnDef, f: RustFn) -> String {
         let version = self.versions.entry(method.to_string()).or_default();
         def.name = format!("Rust.({method}).{version}");
         *version += 1;
@@ -3396,8 +3418,10 @@ impl Importer {
         def.params.insert(0, self.param("self".into(), &f.params[0]));
         def.walks.iter_mut().for_each(|i| *i += 1);
 
-        self.crates.fns.insert(def.name.clone(), vec![f]);
+        let full = def.name.clone();
+        self.crates.fns.insert(full.clone(), vec![f]);
         self.items.push(Stmt::Fns { rec: false, fns: vec![def] });
+        full
     }
 
     /// The type of `self`, and the types in the signature, where a method says what its items

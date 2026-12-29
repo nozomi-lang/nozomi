@@ -1150,12 +1150,20 @@ impl<'a> Lowerer<'a> {
         ex(Kind::Std("rust.parsed", vec![made]), Ty::Result(bx(to.clone()), bx(Ty::Str)), span)
     }
 
-    /// The method that a Rust trait has for this type of the program.
-    pub(super) fn trait_impl(&mut self, name: &str, x: &Expr, span: &Span) -> Option<&'a FnDef> {
+    /// The method that a Rust trait has for this type of the program. The checker has `chosen` one of
+    /// that trait, and here the type is known better.
+    pub(super) fn trait_impl(&mut self, name: &str, chosen: &str, x: &Expr, span: &Span) -> Option<&'a FnDef> {
         let mut best: Option<(usize, &'a FnDef)> = None;
+        let of_trait = |crates: &Crates, full: &str| crates.trait_methods.get(full).map(|(tr, _)| tr.clone());
+        let tr = of_trait(self.crates, chosen);
 
         for i in 0.. {
             let Some(def) = self.t.free_fns.get(&format!("Rust.({name}).{i}")).copied() else { break };
+
+            if of_trait(self.crates, &def.name) != tr {
+                continue;
+            }
+
             let first = self.crates.fns[&def.name][0].params[0].clone();
             let check::Ty::Fn(ps, _) = self.t.fns[&(def as *const _)].clone() else { continue };
             let mut subst = Subst::default();
@@ -1905,9 +1913,10 @@ impl<'a> Lowerer<'a> {
             let ms = self.t.methods.get(n)?;
             Some(matches!(ms.iter().find(|(d, _)| d.name == name)?.0.receiver, Some(Receiver::RefMut)))
         };
-        changes(own).or(changes(core)).unwrap_or(false)
+        let known = changes(own).or(changes(core));
+        known.unwrap_or(false)
             || check::changes_builtin(own, name)
-            || self.trait_changes(name, |_| true)
+            || known.is_none() && self.trait_changes(name, |_| true)
     }
 
     /// The same for a method that a trait adds to a number, an option or a tuple.

@@ -1,1 +1,1 @@
-4: error[missing-impl]: Rust has no `Item` for `i32`
+4: error[type-mismatch]: a `i32` has no field or method `bold`

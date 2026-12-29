@@ -1481,7 +1481,8 @@ impl<'a> Lowerer<'a> {
             return self.member(collect(items), name, f, args, hint, site, want);
         }
 
-        let makes_items = !self.t.trait_calls.contains(&f.span) && !matches!(name, "clone" | "share" | "cmp");
+        let trait_call = self.t.trait_calls.get(&f.span).cloned();
+        let makes_items = trait_call.is_none() && !matches!(name, "clone" | "share" | "cmp");
 
         if let Some(items) = Some(&recv).filter(|_| makes_items).and_then(|x| self.own_items(x.clone())) {
             return self.member(items, name, f, args, hint, site, want);
@@ -1489,8 +1490,8 @@ impl<'a> Lowerer<'a> {
 
         let t = hint.unwrap_or_else(|| self.type_of(site));
 
-        if self.t.trait_calls.contains(&f.span) {
-            if let Some(def) = self.trait_impl(name, &recv, span) {
+        if let Some(chosen) = trait_call {
+            if let Some(def) = self.trait_impl(name, &chosen, &recv, span) {
                 let recv = match &self.crates.fns[&def.name][0].params[0] {
                     RustTy::Ref(true, t) if matches!(**t, RustTy::Slice(_)) && is_part_of_vector(&recv) => {
                         self.borrow_part_mut(recv)

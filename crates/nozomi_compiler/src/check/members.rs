@@ -292,11 +292,12 @@ impl<'a> Checker<'a> {
             return self.member(&items, name, span);
         }
 
-        if let Some(t) = self.trait_member(&rt, name, span) {
+        // What the type has itself comes before what a trait of a crate gives it, as in Rust.
+        if let Some(t) = self.iterator_method(&rt, name, span) {
             return t;
         }
 
-        if let Some(t) = self.iterator_method(&rt, name, span) {
+        if let Some(t) = self.trait_member(&rt, name, span) {
             return t;
         }
 
@@ -310,9 +311,12 @@ impl<'a> Checker<'a> {
         match why {
             Some(why) => drop(self.error("unsupported", span, format!("`{tn}.{name}` can't be used yet: {why}"))),
             None => {
-                let help = match self.is_future(&rt) {
-                    true => Some(format!("`await` it first, as in `(await …).{name}`")),
-                    false => self.member_hint(&rt, name),
+                let help = if self.is_future(&rt) {
+                    Some(format!("`await` it first, as in `(await …).{name}`"))
+                } else if let Some(tr) = self.trait_elsewhere(&rt, name, span) {
+                    Some(format!("a trait of a crate has it: add `use {tr}` to this file"))
+                } else {
+                    self.member_hint(&rt, name)
                 };
 
                 if name == "into" {
@@ -511,10 +515,14 @@ impl<'a> Checker<'a> {
 
     /// A method that a Rust trait gives one of Nozomi's types.
     fn trait_member(&mut self, t: &Ty, name: &str, span: &Span) -> Option<Ty> {
-        let mut found: Option<(usize, Vec<FnParam>, Ty)> = None;
+        let mut found: Option<(usize, NodeId, Vec<FnParam>, Ty)> = None;
         let mut obligations = Vec::new();
 
         for id in self.trait_methods.get(name).cloned().unwrap_or_default() {
+            if !self.is_there_for(id, t, span) {
+                continue;
+            }
+
             let start = self.deferred.len();
             let candidate = self.node_scheme_ty(id, span);
             let pending = self.deferred.split_off(start);
@@ -529,16 +537,39 @@ impl<'a> Checker<'a> {
 
             if is_better && self.could_be(&params[0].ty, t) {
                 obligations = pending;
-                found = Some((if any { usize::MAX } else { open.len() }, params, *ret));
+                found = Some((if any { usize::MAX } else { open.len() }, id, params, *ret));
             }
         }
 
-        let (_, params, ret) = found?;
+        let (_, id, params, ret) = found?;
         self.deferred.extend(obligations);
         self.expect(&params[0].ty, t, span);
-        self.trait_calls.insert(span.clone());
+        self.trait_calls.insert(span.clone(), self.node_def(id).name.clone());
         let rest = params[1..].to_vec();
         Some(if rest.is_empty() { ret } else { Ty::Fn(rest, ret.into()) })
+    }
+
+    /// The trait that has this method for `t`, if only another file names it.
+    fn trait_elsewhere(&mut self, t: &Ty, name: &str, span: &Span) -> Option<&'a str> {
+        let all = self.trait_uses?;
+        let before = self.deferred.len();
+
+        let found = self.trait_methods.get(name)?.clone().into_iter().find_map(|id| {
+            let about = all.get(&self.node_def(id).name)?;
+            let Ty::Fn(params, _) = self.node_scheme_ty(id, span) else { return None };
+            let is_for_it = self.could_be(&params[0].ty, t) && !about.asks.iter().any(|tr| self.surely_lacks(t, tr));
+            is_for_it.then_some(about.name.as_str())
+        });
+
+        self.deferred.truncate(before);
+        found
+    }
+
+    /// Does this file name the trait of this method, and has the type what the trait asks for?
+    fn is_there_for(&self, method: NodeId, t: &Ty, span: &Span) -> bool {
+        let Some(about) = self.trait_uses.and_then(|all| all.get(&self.node_def(method).name)) else { return true };
+        let is_used = about.files.iter().any(|file| file.contains(&span.start));
+        is_used && !about.asks.iter().any(|tr| self.surely_lacks(t, tr))
     }
 
     /// `T.name`: a function without `self` of a trait that `T` has.

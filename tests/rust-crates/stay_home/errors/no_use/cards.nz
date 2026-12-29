@@ -1,0 +1,2 @@
+/// The `use` of `Itertools` in the other file isn't there in this one.
+let kinds (cards: Vector<String>) : usize = cards.counts.len

@@ -75,6 +75,22 @@ impl<'a> Checker<'a> {
         has || matches!(&question.0, Ty::Tuple(ts) if !ts.is_empty() && !is_listed(ts.len()))
     }
 
+    /// Is it known that this type doesn't have a trait that a crate asks for?
+    pub(super) fn surely_lacks(&self, t: &Ty, tr: &str) -> bool {
+        let t = self.resolve(t);
+        let short = crate::link::short_name(tr);
+        let has_impl = |name: &String| {
+            self.impls.get(name).is_some_and(|all| all.iter().any(|t| crate::link::short_name(t) == short))
+        };
+
+        match &t {
+            Ty::Con(name, _) if has_impl(name) => false,
+            // Only an `impl` makes a type of the program a future.
+            _ if short == "Future" && self.is_our_own(&t) => true,
+            _ => !self.may_have(&t, tr, &mut vec![]),
+        }
+    }
+
     /// Could an impl for `of` be for this type?
     fn may_be(&self, t: &Ty, of: &Having, asked: &mut Vec<(Ty, String)>) -> bool {
         let t = self.resolve(t);
@@ -287,7 +303,8 @@ impl<'a> Checker<'a> {
         }
 
         if is_duration(name) {
-            let lacks = ["Display", "ToString", "Write", "Read", "Fn", "FnMut", "FnOnce", "Iterator", "IntoIterator"];
+            let lacks =
+                ["Display", "ToString", "Write", "Read", "Fn", "FnMut", "FnOnce", "Future", "Iterator", "IntoIterator"];
             return !lacks.contains(&tr);
         }
 
@@ -322,7 +339,7 @@ impl<'a> Checker<'a> {
             "PartialOrd" => (name == "Vector" || !is_list) && name != "Range" && all(),
             "Hash" => !is_float && (name == "Vector" || !is_list) && all(),
             "Ord" => !is_float && (name == "Vector" || !is_list) && name != "Range" && all(),
-            "Fn" | "FnMut" | "FnOnce" => false,
+            "Fn" | "FnMut" | "FnOnce" | "Future" => false,
             "Iterator" => name == "Range",
             "IntoIterator" => is_list || matches!(name, "Option" | "Result" | "Range"),
             _ => true,

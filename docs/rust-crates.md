@@ -74,6 +74,10 @@ A Rust trait brings its methods to Nozomi's own types: after
 `cards[1..].shuffle &mut rng` leaves the first card where it is. A trait can be there for a tuple
 too: `(StatusCode.NOT_FOUND, "no tea").into_response` with the `IntoResponse` of `axum`.
 
+As in Rust, these methods are only there in a file with the `use`. A method that Nozomi's type has
+itself comes first: with `use Rust.itertools.Itertools`, `names.sorted` is still the one of the
+Vector.
+
 A Rust type can have a field and a method of one name. As in Rust, `style.fg` is the
 field, and `style.fg Color.Green` calls the method.
 

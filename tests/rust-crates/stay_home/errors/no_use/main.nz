@@ -1,0 +1,7 @@
+mod Cards
+
+use Rust.itertools.Itertools
+
+let main () =
+  print "#{["b", "a", "b"].counts.len}"
+  print "#{Cards.kinds ["b", "a", "b"]}"

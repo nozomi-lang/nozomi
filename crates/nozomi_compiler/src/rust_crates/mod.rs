@@ -65,6 +65,10 @@ pub struct Crates {
     /// The types with `FromStr`. What `rustdoc` says about it has no methods if a crate wrote it
     /// for an alias, such as `toml::Table`.
     pub parsed: Vec<RustTy>,
+    /// A trait and what it asks of the type, for each method that it gives Nozomi's own types.
+    pub trait_methods: HashMap<String, (String, Vec<String>)>,
+    /// Where the program names each trait.
+    pub trait_uses: HashMap<String, Vec<usize>>,
     /// The traits that types of the program have an `impl` for, by `Rust.my_engine.System`.
     pub traits: HashMap<String, RustTrait>,
     /// The name that a crate gives itself and its version, by the name it has in the program.

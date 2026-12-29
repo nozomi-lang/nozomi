@@ -457,7 +457,7 @@ pub struct Typed<'a> {
     /// What a trait says that a method without a written type returns.
     pub promised: HashMap<*const FnDef, &'a ValDef>,
     /// Where the program calls a method of a Rust trait on a Nozomi value.
-    pub trait_calls: HashSet<Span>,
+    pub trait_calls: HashMap<Span, String>,
     /// Which version of a Rust method a call means, if it isn't the first one.
     pub versions: HashMap<Span, String>,
     /// How often `Deref` is followed for an argument: twice for the `Board` that a parameter
@@ -597,12 +597,14 @@ pub struct Checker<'a> {
     shapes: Option<&'a HashMap<String, Type>>,
     /// See `File::rust_traits`.
     rust_traits: Option<&'a HashMap<String, Vec<Having>>>,
+    /// See `File::trait_methods`.
+    trait_uses: Option<&'a HashMap<String, TraitMethod>>,
     /// See `File::rust_signatures`.
     rust_signatures: Option<&'a HashMap<String, [String; 2]>>,
     /// Methods of Rust traits for Nozomi's own types, by name.
     trait_methods: HashMap<String, Vec<NodeId>>,
     /// Where they are used.
-    trait_calls: HashSet<Span>,
+    trait_calls: HashMap<Span, String>,
     asked: HashMap<Span, Ty>,
     self_types: HashMap<*const FnDef, Ty>,
     /// The type parameters each function's annotations can name.
@@ -845,9 +847,10 @@ impl<'a> Checker<'a> {
             twice: Vec::new(),
             shapes: None,
             rust_traits: None,
+            trait_uses: None,
             rust_signatures: None,
             trait_methods: HashMap::new(),
-            trait_calls: HashSet::new(),
+            trait_calls: HashMap::new(),
             versions: HashMap::new(),
             led: HashMap::new(),
             led_anyway: HashSet::new(),

@@ -585,6 +585,19 @@ fn link_once(
     l.errors.sort_by_key(|e| e.span.start);
     let (refused, unnamed, shapes) = (imported.refused, imported.unnamed, imported.shapes);
     let rust_traits = imported.asked;
+    let file_of = |at: &usize| l.modules.iter().flat_map(Module::ranges).find(|file| file.contains(at));
+    let trait_methods = imported.crates.trait_methods.iter().map(|(name, (tr, asks))| {
+        let uses = imported.crates.trait_uses.get(tr).into_iter().flatten();
+        (
+            name.clone(),
+            TraitMethod {
+                name: format!("Rust.{}", tr.replace("::", ".")),
+                files: uses.filter_map(file_of).collect(),
+                asks: asks.clone(),
+            },
+        )
+    });
+    let trait_methods = trait_methods.collect();
     let signatures = |(tr, about): (&String, &RustTrait)| {
         let shown = |(name, text): (&String, &[String; 2])| (format!("{tr}.{name}"), text.clone());
         about.shown.iter().map(shown).collect::<Vec<_>>()
@@ -635,6 +648,7 @@ fn link_once(
         aliased,
         shapes,
         rust_traits,
+        trait_methods,
         rust_signatures,
         families,
         tests,
