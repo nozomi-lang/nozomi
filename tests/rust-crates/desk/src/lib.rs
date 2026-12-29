@@ -231,3 +231,11 @@ pub async fn pause(millis: u64) {
 
     Pause(millis, Arc::default()).await
 }
+
+impl<S: Clone + Send + Sync + 'static> Desk<S> {
+    /// Also answers what the other one does.
+    pub fn merge(mut self, other: impl Into<Desk<S>>) -> Desk<S> {
+        self.0.extend(other.into().0);
+        self
+    }
+}

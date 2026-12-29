@@ -1,0 +1,17 @@
+// What a crate wants an `Into<Desk<S>>` for says what the `S` of another desk is.
+
+use Rust.desk.{Desk, State}
+
+struct Shop deriving Clone
+  name: String
+
+let async hello (shop: State<Shop>) : String = "this is #{shop.name}"
+let async bye (shop: State<Shop>) : String = "#{shop.name} is closed"
+
+let async main () =
+  let doors = Desk.new |> .on "/hello" hello
+  let more = Desk.new |> .on "/bye" bye
+  let desk = Desk.new |> .merge doors |> .merge more |> .with_state (Shop { name: "The Green Tea" })
+  print (await desk.ask "/hello")
+  print (await desk.ask "/bye")
+  print (await desk.ask "/cake")

@@ -559,6 +559,16 @@ impl<'a> Checker<'a> {
 
                 None
             }
+            // A `Router` for one with a `State` has that state too. Any other type is made into it.
+            Deferred::Item { of, name, result, span } if name.starts_with(ASKED) && name.ends_with(" Into") => {
+                match (self.resolve(&of), self.resolve(&result)) {
+                    (Ty::Var(_), _) => return Some(Deferred::Item { of, name, result, span }),
+                    (Ty::Con(n, _), Ty::Con(m, _)) if n == m => self.expect(&result, &of, &span),
+                    _ => {}
+                }
+
+                None
+            }
             Deferred::Item { of, name, result, span } if name.starts_with(ASKED) => {
                 let key = self.resolve(&result);
 

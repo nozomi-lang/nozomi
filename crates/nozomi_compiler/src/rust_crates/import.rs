@@ -2567,8 +2567,21 @@ impl Importer {
         all
     }
 
+    /// `Into<Router<S>>`: can a `Router` only be made from one with the same `S`?
+    fn is_made_from_itself(&mut self, docs: &Rc<Docs>, args: Option<&Json>) -> bool {
+        let of = only_type_arg(args).and_then(|t| t.get("resolved_path"));
+        let Some(of) = of.filter(|p| has_types(p.has("args"))).and_then(|p| p.get("id")).and_then(id) else {
+            return false;
+        };
+        let Ok((home, of)) = self.origin(docs, of) else { return false };
+        let is_it = |t: &Json| t.get("resolved_path").and_then(|p| p.get("id")).and_then(id) == Some(of);
+        let found = home.conversions().any(|(from, into, _)| is_it(from) && is_it(into));
+        !found && !STD.contains(&home.name.as_str())
+    }
+
     /// What `own`, a type parameter of a function, has to do with another type: the `Q`
-    /// of `K: Borrow<Q>` with the `K`, and the `S` of `S: Sum<T>` with the `T`.
+    /// of `K: Borrow<Q>` with the `K`, the `S` of `S: Sum<T>` with the `T`, and the `R` of
+    /// `R: Into<Router<S>>` with the `Router<S>`.
     fn related(&mut self, own: &str, bounds: &[&Json], data: &Json, scope: &Scope) -> Vec<(String, Type)> {
         let mut found = Vec::new();
 
@@ -2578,6 +2591,7 @@ impl Importer {
             let name = match b.trait_.as_str() {
                 "Sum" | "Product" if STD.contains(&krate) => &b.trait_,
                 "Equivalent" if krate == "equivalent" => "Borrow",
+                "Into" if STD.contains(&krate) && self.is_made_from_itself(&scope.docs, b.args) => "Into",
                 _ => continue,
             };
 
