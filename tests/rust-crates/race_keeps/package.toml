@@ -1,0 +1,5 @@
+[package]
+name = "race_keeps"
+
+[rust]
+tokio = { version = "1", features = ["rt", "sync"] }

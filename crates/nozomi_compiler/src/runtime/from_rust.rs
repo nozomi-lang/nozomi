@@ -28,6 +28,11 @@ pub async fn from_rust<T>(work: impl Future<Output = T>) -> T {
     let call = Arc::new(Call { bell: Bell::here(), place: waits.place, is_woken: AtomicBool::new(true) });
     let waker = Waker::from(call.clone());
     let result = poll_fn(|_| {
+        // Nobody would get what it gives now, such as a message of a channel.
+        if waits.limits.stopped_by(None).is_some() {
+            return Poll::Ready(None);
+        }
+
         // Something else can wake the task too.
         if call.is_woken.swap(false, Order::AcqRel) {
             if let Poll::Ready(value) = work.as_mut().poll(&mut Context::from_waker(&waker)) {

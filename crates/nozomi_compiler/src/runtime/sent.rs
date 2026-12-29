@@ -63,7 +63,10 @@ pub async fn from_rust<T>(work: impl Future<Output = T>) -> T {
     let mut work = pin!(work);
     let mut is_new = true;
     poll_fn(|context| {
-        if std::mem::take(&mut is_new) && limits.stopped_before_trying().is_some() {
+        let is_too_late = std::mem::take(&mut is_new) && limits.stopped_before_trying().is_some();
+
+        // Nobody would get what it gives after another one was first.
+        if is_too_late || limits.stopped_by(None).is_some() {
             IS_CUT.set(true);
             return Poll::Pending;
         }

@@ -1,0 +1,47 @@
+use Rust.tokio.sync.mpsc.{UnboundedReceiver, UnboundedSender, unbounded_channel}
+use Rust.tokio.task.yield_now
+
+// Both channels get a message at the same time. `race` takes one, and the other one stays there.
+
+enum Event
+  | Tea u32
+  | Milk u32
+  | Closed
+
+let async next_tea (from: &mut UnboundedReceiver<u32>) : Event =
+  match await from.recv with
+    | Some n -> .Tea n
+    | None -> .Closed
+
+let async next_milk (from: &mut UnboundedReceiver<u32>) : Event =
+  match await from.recv with
+    | Some n -> .Milk n
+    | None -> .Closed
+
+let async make (tea: UnboundedSender<u32>) (milk: UnboundedSender<u32>) =
+  for n in 0u32..1000
+    _ = tea.send n
+    _ = milk.send n
+    await yield_now
+
+let async drink (tea: &mut UnboundedReceiver<u32>) (milk: &mut UnboundedReceiver<u32>) =
+  let mut cups = 0u32
+
+  while true
+    match await race (next_tea &mut tea) (next_milk &mut milk) with
+      | .Tea _ | .Milk _ -> cups += 1
+      | .Closed -> break
+
+  // One of them is empty now.
+  while (await tea.recv).is_some
+    cups += 1
+
+  while (await milk.recv).is_some
+    cups += 1
+
+  print "#{cups} cups"
+
+let async main () =
+  let (to_tea, mut tea): (UnboundedSender<u32>, UnboundedReceiver<u32>) = unbounded_channel
+  let (to_milk, mut milk): (UnboundedSender<u32>, UnboundedReceiver<u32>) = unbounded_channel
+  _ = await join (make to_tea to_milk) (drink (&mut tea) (&mut milk))
