@@ -1,0 +1,123 @@
+/// Functions that give a borrow or a future, in every collection that moves its values.
+use Nozomi.Deque
+use Nozomi.SortedMap
+
+struct Rule
+  name: String
+  give: () -> &String
+
+let make (text: String) : () -> async String = move fun () -> read text
+
+let async read (text: &String) : String =
+  _ = await Time.sleep (millis 1)
+  text.upper
+
+let async lend (text: &String) : &String =
+  _ = await Time.sleep (millis 1)
+  text
+
+let in_a_map (words: &Vector<String>) =
+  let mut all: Map<String, () -> &String> = Map.new
+
+  for word in words
+    all[word.clone] = move fun () -> word
+
+  all["tea"] = fun () -> &words[1]
+
+  for (name, f) in &all
+    print "#{name}: #{f ()}"
+
+  if let Some f = all.remove "tea" then print "out: #{f ()}"
+  print all.len
+
+let in_a_sorted_map (words: &Vector<String>) =
+  let mut all: SortedMap<usize, () -> &String> = SortedMap.new
+
+  for i in 0..40
+    all[i * 7 % 40] = move fun () -> &words[i % 3]
+
+  let old = all.insert 3 (fun () -> &words[0])
+  if let Some f = old then print "old: #{f ()}"
+  if let Some f = all.get 3 then print "new: #{f ()}"
+
+  for i in 0..38
+    _ = all.remove i
+
+  for (i, f) in &all
+    print "#{i}: #{f ()}"
+
+let in_a_deque (words: &Vector<String>) =
+  let mut all: Deque<() -> &String> = Deque.new
+  all.push_back (fun () -> &words[0])
+  all.push_front (fun () -> &words[1])
+  all.push_back (fun () -> &words[2])
+
+  while true
+    let Some f = all.pop_front else break
+    print "deque: #{f ()}"
+
+let in_an_option (words: &Vector<String>) =
+  let mut one: (() -> &String)? = Some (fun () -> &words[0])
+  let taken = one.take
+  one = Some (fun () -> &words[1])
+
+  for f in [taken, one]
+    if let Some f = f then print "option: #{f ()}"
+
+let in_a_struct (words: &Vector<String>) =
+  let mut rules: Map<u32, Rule> = Map.new
+  rules[1] = Rule { name: "first", give: fun () -> &words[0] }
+  rules[1] = Rule { name: "second", give: fun () -> &words[1] }
+
+  if let Some rule = rules.get 1 then
+    print "#{rule.name}: #{(rule.give) ()}"
+
+/// One that counts its calls.
+let that_change (words: &Vector<String>) =
+  let mut calls = 0
+  let mut all: Map<u32, () -> (&String, u32)> = Map.new
+
+  all[1] = fun () -> (&words[1], 0)
+
+  all[1] = fun () ->
+    calls += 1
+    (&words[0], calls)
+
+  if let Some f = all.get_mut 1 then
+    _ = f ()
+    let (word, count) = f ()
+    print "#{word} #{count}"
+
+let async futures (words: &Vector<String>) =
+  let mut all: Map<String, () -> async String> = Map.new
+  all["a"] = make "one"
+  all["a"] = make "two"
+  if let Some f = all.get "a" then print (await f ())
+
+  let mut sorted: SortedMap<u32, () -> async String> = SortedMap.new
+  sorted[1] = make "three"
+  if let Some f = sorted.get 1 then print (await f ())
+
+  let mut queue: Deque<() -> async String> = Deque.new
+  queue.push_back (make "four")
+  if let Some f = queue.pop_front then print (await f ())
+
+  let mut lending: Map<String, () -> async &String> = Map.new
+  lending["a"] = fun () -> lend words[0]
+  lending["a"] = fun () -> lend words[1]
+  if let Some f = lending.get "a" then print (await f ())
+
+  let mut waiting: Map<String, async &String> = Map.new
+  waiting["a"] = lend words[0]
+  waiting["a"] = lend words[2]
+  if let Some f = waiting.remove "a" then print (await f)
+
+let async main () =
+  let words = ["tea", "rice", "milk"]
+  in_a_map words
+  in_a_sorted_map words
+  in_a_deque words
+  in_an_option words
+  in_a_struct words
+  that_change words
+  await futures words

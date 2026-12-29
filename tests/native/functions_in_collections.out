@@ -1,0 +1,21 @@
+tea: rice
+rice: rice
+milk: milk
+out: rice
+2
+old: milk
+new: tea
+38: rice
+39: milk
+deque: rice
+deque: tea
+deque: milk
+option: tea
+option: rice
+second: rice
+tea 2
+TWO
+THREE
+FOUR
+rice
+milk

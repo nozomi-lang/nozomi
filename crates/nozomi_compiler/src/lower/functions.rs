@@ -1,6 +1,6 @@
 //! The program: one copy of each function for each set of argument types.
 
-use super::borrows::{borrow_count, borrows_in, has_borrow, without_borrows};
+use super::borrows::{borrow_count, borrows_in, has_borrow, only_borrows_differ, without_borrows};
 use super::calls::mentions;
 use super::generic::params_in;
 use super::*;
@@ -437,7 +437,11 @@ impl<'a> Lowerer<'a> {
         for (i, (p, a)) in ps.iter().zip(&mut actual).enumerate() {
             let found = self.ty_with(&p.ty, &subst);
 
-            if *a == *found.strip() || *a == without_borrows(&found) {
+            if let (Ty::Fn(..), Ty::Stored(function)) = (&*a, &found) {
+                if only_borrows_differ(a, function) {
+                    *a = (**function).clone();
+                }
+            } else if *a == *found.strip() || *a == without_borrows(&found) {
                 *a = found;
             } else if let (Ty::Fn(given, _), Ty::Fn(taken, _)) = (a, found) {
                 // A `&T` where `T` has borrows in it.
@@ -454,7 +458,7 @@ impl<'a> Lowerer<'a> {
                         continue;
                     }
 
-                    if matches!(p, Ty::Ref(_)) && without_borrows(p) == without_borrows(&found) {
+                    if matches!(p, Ty::Ref(_)) && only_borrows_differ(p, &found) {
                         *p = found.strip().clone().by_ref();
                     } else if *p == without_borrows(&found) {
                         *p = found;

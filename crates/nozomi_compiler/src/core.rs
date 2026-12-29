@@ -133,7 +133,7 @@ impl std::fmt::Display for Ty {
             Ty::Future(t) => write!(f, "async {t}"),
             Ty::Tasks(t) => write!(f, "Tasks<{t}>"),
             // `&T?` is an option with a borrow inside.
-            Ty::Option(t) if matches!(**t, Ty::RefMut(_) | Ty::Fn(..)) => write!(f, "({t})?"),
+            Ty::Option(t) if matches!(**t, Ty::RefMut(_) | Ty::Fn(..) | Ty::Stored(_)) => write!(f, "({t})?"),
             Ty::Option(t) => write!(f, "{t}?"),
             Ty::Result(t, e) => write!(f, "Result<{t}, {e}>"),
             Ty::Tuple(ts) => write!(f, "({})", list(ts)),

@@ -13,9 +13,35 @@ use std::rc::{Rc, Weak};
 use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
-/// A future of any function.
-pub type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
-pub fn fut<'a, T>(f: impl Future<Output = T> + 'a) -> Fut<'a, T> { Box::pin(f) }
+/// A future of any function. Rust doesn't let a `dyn Future<Output = &'a String>` stand for one
+/// with a shorter `'a`, so nothing could put one into a Map that holds others. This type can:
+/// what the future gives goes through a pointer, and only the marker names it.
+pub struct Fut<'a, T>(Pin<Box<dyn Give + 'a>>, std::marker::PhantomData<fn() -> T>);
+pub fn fut<'a, T>(f: impl Future<Output = T> + 'a) -> Fut<'a, T> { Fut(Box::pin(f), std::marker::PhantomData) }
+impl<T> Future for Fut<'_, T> {
+    type Output = T;
+    #[inline]
+    fn poll(mut self: Pin<&mut Self>, context: &mut Context) -> Poll<T> {
+        let mut place = std::mem::MaybeUninit::<T>::uninit();
+        // SAFETY: `fut` made it from a future that gives a `T`, and `true` says that it is there.
+        unsafe {
+            let is_done = self.0.as_mut().give(context, place.as_mut_ptr().cast());
+            if is_done { Poll::Ready(place.assume_init()) } else { Poll::Pending }
+        }
+    }
+}
+trait Give {
+    /// Is it done? Then its value is in `to`, which has to be a place for one.
+    unsafe fn give(self: Pin<&mut Self>, context: &mut Context, to: *mut ()) -> bool;
+}
+impl<F: Future> Give for F {
+    #[inline]
+    unsafe fn give(self: Pin<&mut Self>, context: &mut Context, to: *mut ()) -> bool {
+        let Poll::Ready(value) = self.poll(context) else { return false };
+        unsafe { to.cast::<F::Output>().write(value) };
+        true
+    }
+}
 impl<T> Show for Fut<'_, T> { fn debug(&self, out: &mut String) { out.push_str("async") } }
 
 /// The future of a closure that borrows what the closure owns or changes, which Rust has no
@@ -26,7 +52,7 @@ pub fn unbound<'a, T>(f: Fut<'_, T>) -> Fut<'a, T> { unsafe { std::mem::transmut
 /// A future that has already run up to its `later`.
 pub fn started<'a, T>(f: impl Future<Output = T> + 'a) -> Fut<'a, T> {
     let mut f = fut(f);
-    let _ = f.as_mut().poll(&mut Context::from_waker(Waker::noop()));
+    let _ = Pin::new(&mut f).poll(&mut Context::from_waker(Waker::noop()));
     f
 }
 pub async fn later() {
@@ -107,7 +133,7 @@ pub fn run<T>(main: impl Future<Output = T>) -> T {
 
             let mut work = next.work.borrow_mut();
 
-            if work.as_mut().is_some_and(|w| w.as_mut().poll(&mut context).is_ready()) {
+            if work.as_mut().is_some_and(|w| Pin::new(w).poll(&mut context).is_ready()) {
                 *work = None;
             }
         }

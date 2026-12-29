@@ -1656,6 +1656,12 @@ impl Builder<'_> {
                 borrow.into_iter().for_each(|n| n.clone_until = Some(e.span.end));
             }
 
+            // The function that was there leaves the place, and its futures don't need that one.
+            if name == "replace" {
+                let is_place = |n: &&mut Node| matches!(n.act, Act::Borrow { to, .. } if Some(to) == values[0]);
+                b.nodes[first..].iter_mut().filter(is_place).for_each(|n| n.is_lending = false);
+            }
+
             b.use_all(&values, &e.span);
             b.give_functions(name, xs, &values, &e.span);
             let lent = b.given_back(name, xs, &values);

@@ -469,6 +469,14 @@ impl<'a> Lowerer<'a> {
 
         if let Ty::Ref(_) | Ty::RefMut(_) = want {
             let e = if let Ty::RefMut(to) = want { self.borrow_mut_to(e, to) } else { self.borrow(e) };
+
+            // An item of a `Vector<() -> u32>`, for a function that takes any `&T`.
+            if let (Ty::Ref(held), Ty::Ref(function)) = (&e.ty, want) {
+                if matches!(&**held, Ty::Stored(signature) if signature == function) {
+                    return Expr { ty: want.clone(), ..e };
+                }
+            }
+
             return self.same_borrows(e, want);
         }
 

@@ -345,9 +345,8 @@ impl<'a> Printer<'a> {
             self.divide(&functions);
         }
 
-        for (t, name, written) in self.stored_types.take() {
-            let args: Vec<_> = ["'a".to_string()].into_iter().chain(generics(&t)).collect();
-            put!(self, "type {name}{} = {written};\n", angled(&args));
+        for (_, _, definition) in self.stored_types.take() {
+            self.out.push_str(&definition);
         }
 
         has_lanes
@@ -554,9 +553,11 @@ impl<'a> Printer<'a> {
                     return format!("nz::Stored<dyn {sync}{} + {here}>", self.lending_call(name, ps, r));
                 }
 
-                self.stored_type(t, here, || {
-                    let call = self.call_type(name, ps, r, Lifetimes::all("'a"));
-                    format!("nz::Stored<dyn {sync}{call} + 'a>")
+                self.stored_type(t, here, |own_name, args| {
+                    let call = |name, lifetime| self.call_type(name, ps, r, Lifetimes::all(lifetime));
+                    let function = |lifetime| format!("dyn {sync}{} + {lifetime}", call(name, lifetime));
+                    let marker = format!("({}, nz::Stored<dyn {sync}Fn() + 'a>)", call("fn", "'a"));
+                    stored_struct(&format!("{own_name}{args}"), args, &function("'a"), &function("'static"), &marker)
                 })
             }
             Ty::Fn(ps, r) => format!("dyn Sync + {}", self.call_type("Fn", ps, r, lifetimes)),
@@ -574,20 +575,27 @@ impl<'a> Printer<'a> {
             Ty::Ptr(t, mutable) => format!("*{} {}", if *mutable { "mut" } else { "const" }, ty(t)),
         }
     }
-    /// The name of a type for stored functions, because Rust knows no `Fn() -> &'_ String`.
-    fn stored_type(&self, t: &Ty, here: &str, written: impl Fn() -> String) -> String {
+    /// The name of a type for stored functions that give borrows of what they captured, see
+    /// `stored_struct`.
+    fn stored_type(&self, t: &Ty, here: &str, define: impl Fn(&str, &str) -> String) -> String {
         let types = generics(t);
         let known = self.stored_types.borrow().iter().find(|s| s.0 == *t).map(|s| s.1.clone());
 
         let name = known.unwrap_or_else(|| {
-            let written = written();
             let name = self.stored_names.borrow_mut().add("Stored_", &t.to_string());
-            self.stored_types.borrow_mut().push((t.clone(), name.clone(), written));
+            let args: Vec<_> = ["'a".to_string()].into_iter().chain(types.clone()).collect();
+            let definition = define(&name, &angled(&args));
+            self.stored_types.borrow_mut().push((t.clone(), name.clone(), definition));
             name
         });
 
         let args: Vec<_> = [here.to_string()].into_iter().chain(types).collect();
         format!("{name}{}", angled(&args))
+    }
+    /// What makes a stored function of this type.
+    fn new_stored(&self, t: &Ty) -> String {
+        let named = self.stored_types.borrow().iter().find(|s| s.0 == *t).map(|s| format!("{}::new", s.1));
+        named.unwrap_or("nz::Stored".into())
     }
     /// The type of a Vector's items as if their borrows lasted forever, which
     /// `nz::Borrows` needs. None if there are no borrows in them.
@@ -2317,9 +2325,9 @@ impl{args} nz::Show for {name}{args} {{
                 put!(self, "nz::Str({s:?})");
             }
             Kind::Ref(p) if matches!(p.ty, Ty::Stored(_)) && matches!(e.ty.strip(), Ty::Fn(..)) => {
-                put!(self, "(");
+                put!(self, "(&*(");
                 self.expr(p);
-                put!(self, ").0.as_ref()");
+                put!(self, "))");
             }
             Kind::Ref(p) if self.lend_from_rust(p) => {}
             Kind::Ref(p) if is_wide(&e.ty) => self.lend_whole(p),
@@ -2925,7 +2933,7 @@ impl{args} nz::Show for {name}{args} {{
             }
             "function.store" => {
                 let ty = self.ty(&e.ty);
-                put!(self, "{{ let f: {ty} = nz::Stored(Box::new(");
+                put!(self, "{{ let f: {ty} = {}(Box::new(", self.new_stored(&e.ty));
                 self.expr(&xs[0]);
                 put!(self, ")); f }}");
             }
@@ -3485,6 +3493,29 @@ fn all_last(ty: &str, lifetime: &str) -> String {
     named.replace(&format!("&{lifetime} 'static "), "&'static ")
 }
 /// The type parameters of a generic type.
+/// Rust doesn't let a `dyn Fn() -> &'a String` stand for one with a shorter `'a`, so nothing
+/// could put one into a Map that holds others. This type can: it owns the function as if its
+/// borrows lasted `forever`, and only lends it as the `function` that it is. The marker says
+/// what depends on `'a`.
+fn stored_struct(ty: &str, args: &str, function: &str, forever: &str, marker: &str) -> String {
+    format!(
+        "struct {ty}(Box<{forever}>, std::marker::PhantomData<{marker}>);
+impl{args} {ty} {{
+    // SAFETY: the types only differ in how long their borrows last.
+    fn new(f: Box<{function}>) -> Self {{ Self(unsafe {{ std::mem::transmute(f) }}, std::marker::PhantomData) }}
+}}
+impl{args} std::ops::Deref for {ty} {{
+    type Target = {function};
+    // SAFETY: as in `new`.
+    fn deref(&self) -> &Self::Target {{ unsafe {{ std::mem::transmute(&*self.0) }} }}
+}}
+impl{args} std::ops::DerefMut for {ty} {{
+    fn deref_mut(&mut self) -> &mut Self::Target {{ unsafe {{ std::mem::transmute(&mut *self.0) }} }}
+}}
+impl{args} nz::Show for {ty} {{ fn debug(&self, out: &mut String) {{ out.push_str(\"<function>\") }} }}
+"
+    )
+}
 fn generics(t: &Ty) -> Vec<String> {
     let mut out = Vec::new();
     t.params(&mut out);

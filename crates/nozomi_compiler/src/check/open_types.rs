@@ -195,9 +195,15 @@ impl Checker<'_> {
             (Ty::Con(n, items), Type::Path { args, .. }) if items.len() == args.len() => Ty::Con(n, all(items, args)),
             (Ty::Con(n, items), Type::Option(t)) if n == "Option" => Ty::Con(n, all(items, std::slice::from_ref(t))),
             (Ty::Tuple(items), Type::Tuple(written)) => Ty::Tuple(all(items, written)),
-            (Ty::Fn(params, result), Type::Fn { params: written, ret }) if params.len() == written.len() => {
+            // `()` is the one parameter of a function without any.
+            (Ty::Fn(params, result), Type::Fn { params: written, ret })
+                if params.len() == written.len() || written.is_empty() =>
+            {
                 let borrow = |(p, w): (FnParam, &Type)| FnParam { ty: self.with_borrows(p.ty, w), ..p };
-                let params = params.into_iter().zip(written).map(borrow).collect();
+                let params = match written.as_slice() {
+                    [] => params,
+                    written => params.into_iter().zip(written).map(borrow).collect(),
+                };
                 Ty::Fn(params, Box::new(self.with_borrows(*result, ret)))
             }
             (ty, _) => ty,

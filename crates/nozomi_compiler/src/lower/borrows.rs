@@ -123,6 +123,12 @@ pub(super) fn without_borrows(t: &Ty) -> Ty {
     }
 }
 
+/// Are the types the same without their borrows, also those in the type of a function?
+pub(super) fn only_borrows_differ(a: &Ty, b: &Ty) -> bool {
+    let plain = |t: &Ty| without_borrows(&t.strip().clone().stored());
+    plain(a) == plain(b)
+}
+
 /// Is `want` the type `t`, or `t` with more borrows in it?
 pub(super) fn adds_borrows(want: &Ty, t: &Ty) -> bool {
     let all = |xs: &[Ty], ys: &[Ty]| xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| adds_borrows(x, y));
