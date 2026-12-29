@@ -106,6 +106,8 @@ impl<'a> Checker<'a> {
 
         for d in std::mem::take(&mut self.deferred) {
             match d {
+                // What a derive gives is already reported.
+                Deferred::Member { recv, .. } if matches!(self.resolve(&recv), Ty::Error) => {}
                 Deferred::Member { name, span, .. } => {
                     let e = self.error(
                         "annotation-needed",
@@ -145,7 +147,7 @@ impl<'a> Checker<'a> {
                 }
                 Deferred::Spawn { child, span, .. } => self.expect(&unit(), &child, &span),
                 // Still unknown: another error already covers the type.
-                Deferred::Family { name, args, span, .. } => {
+                Deferred::Family { name, args, is, span } => {
                     // One for all types that this value leaves open.
                     let is_told = self.errors.iter().any(|e| e.span.start == span.start);
 
@@ -164,6 +166,12 @@ impl<'a> Checker<'a> {
                             format!("the type of this isn't known: Rust's `{name}` depends on what is open in it");
                         self.error("annotation-needed", &span, message).help =
                             Some("annotate the binding or parameter this value comes from".into());
+                    } else if let Some(of) = args.first().filter(|t| self.is_derived(t)) {
+                        let of = self.show(of);
+                        let message = format!("only a macro knows the `{name}` that a derive gives `{of}`");
+                        self.error("unsupported", &span, message).help =
+                            Some("what needs it can't be used from Nozomi".into());
+                        let _ = self.unify(&Ty::Error, &is, &span);
                     } else {
                         let of = args.iter().map(|t| format!("`{}`", self.show(t))).collect::<Vec<_>>().join(", ");
                         self.error("missing-impl", &span, format!("Rust has no `{name}` for {of}"));

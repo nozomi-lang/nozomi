@@ -169,6 +169,10 @@ impl<'a> Checker<'a> {
         let all = self.impls.get(name).into_iter().flatten();
         all.filter(move |tr| tr.starts_with("Rust.") && !by_hand(tr))
     }
+    /// Is it a type of the program with a Rust derive?
+    pub(super) fn is_derived(&self, t: &Ty) -> bool {
+        matches!(self.resolve(t), Ty::Con(n, _) if !n.starts_with("Rust.") && self.has_rust_derive(&n))
+    }
     /// Is it a type of the program whose Rust derives surely don't give it a `Default`?
     fn derives_no_default(&self, name: &str) -> bool {
         let is_sure = |tr: &String| self.rust_traits.is_some_and(|all| all.contains_key(&format!("{tr} Default")));

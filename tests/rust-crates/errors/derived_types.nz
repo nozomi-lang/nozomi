@@ -1,0 +1,9 @@
+use Rust.shapes.every.all_like
+
+// Only the macro of `Every` knows what a `Size.Every` is.
+enum Size deriving Debug, Rust.shapes.every.Every
+  | Small
+
+let main () =
+  let all = all_like &Size.Small
+  print "#{all.len}"
