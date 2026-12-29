@@ -9,7 +9,7 @@ use crate::ast::Span;
 use crate::core::*;
 use crate::link::{CORE_MAP, MUTEX};
 use crate::lower::source_name;
-use nozomi_syntax::table::{HashMap, New};
+use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::collections::BTreeSet;
 
 /// Fills in `Function::lending`, `DynType::keeps`, and `Program::lending_stored`.
@@ -66,7 +66,7 @@ fn find_in_all(p: &mut Program, library: &[Span]) {
         let returns = p.holds(&f.ret);
         let can_keep = |t: &Ty| match t {
             Ty::RefMut(t) => p.holds(t),
-            Ty::Ref(t) => p.holds(t) && points(p, t),
+            Ty::Ref(t) => p.holds(t) && leads_to_pointer(p, t, &mut HashSet::new()),
             t => has_behind(p, t),
         };
 
@@ -230,6 +230,19 @@ fn points(p: &Program, t: &Ty) -> bool {
     let is_shared = |t: &Ty| matches!(t, Ty::Ptr(..)) || matches!(t, Ty::Named(n, _) if MUTEX.contains(&n.as_str()));
     let kind = p.types.get(t).map(|d| &d.kind);
     matches!(kind, Some(TypeKind::Struct(fields)) if fields.iter().any(|f| is_shared(&f.ty) && p.holds(&f.ty)))
+}
+
+/// Does a `t` have a value in it that `points`, however deep?
+fn leads_to_pointer(p: &Program, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
+    match t {
+        Ty::Vector(t) | Ty::Option(t) | Ty::Ref(t) | Ty::RefMut(t) => leads_to_pointer(p, t, seen),
+        Ty::Map(a, b) | Ty::Result(a, b) => leads_to_pointer(p, a, seen) || leads_to_pointer(p, b, seen),
+        Ty::Tuple(ts) => ts.iter().any(|t| leads_to_pointer(p, t, seen)),
+        Ty::Named(..) if seen.insert(t.clone()) => {
+            points(p, t) || p.fields(t).iter().any(|f| leads_to_pointer(p, &f.ty, seen))
+        }
+        _ => false,
+    }
 }
 
 /// `jobs.try_send job` keeps the job, though it only borrows the channel.

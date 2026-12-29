@@ -1,0 +1,28 @@
+/// A channel in a struct, a list, an Option or an enum keeps the borrows that are sent to it.
+struct Office
+  jobs: Channel<&String>
+
+struct Tower
+  offices: Vector<Office>
+  spare: Channel<&String>?
+
+enum Place
+  | Open (Channel<&String>)
+  | Closed
+
+let hand_in (tower: &Tower) (job: &String) =
+  _ = tower.offices[0].jobs.try_send job
+  if let Some spare = &tower.spare then _ = spare.try_send job
+
+let put (place: &Place) (job: &String) =
+  if let .Open jobs = place then _ = jobs.try_send job
+
+let main () =
+  let job = "sweep".upper
+  let tower = Tower { offices: [Office { jobs: Channel.new 2 }], spare: Some (Channel.new 2) }
+  let place = Place.Open (Channel.new 1)
+  hand_in tower job
+  put place job
+  print "#{tower.offices[0].jobs.try_recv:?}"
+  if let Some spare = &tower.spare then print "#{spare.try_recv:?}"
+  if let .Open jobs = &place then print "#{jobs.try_recv:?}"

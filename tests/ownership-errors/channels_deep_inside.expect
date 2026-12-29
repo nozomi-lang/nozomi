@@ -1,0 +1,4 @@
+37: error[borrow-outlives-value]: `first` doesn't live long enough for this borrow
+39: error[borrow-outlives-value]: `second` doesn't live long enough for this borrow
+41: error[borrow-outlives-value]: `third` doesn't live long enough for this borrow
+43: error[borrow-outlives-value]: `fourth` doesn't live long enough for this borrow
