@@ -35,21 +35,18 @@ pub fn folds(text: &str) -> Json {
     let mut folds = Vec::new();
 
     for id in found.nodes {
-        if let (Some(start), Some(end)) = (first_token(&tree, id), last_token_end(&tree, id)) {
+        // In `let even … and odd …`, the second function is a `Binding` inside the first one.
+        let parts = tree.child_ids(id).iter().take_while(|&&c| tree.node(c).kind != NodeKind::Binding);
+        let end = parts.filter_map(|&c| last_token_end(&tree, c)).last();
+
+        if let (Some(start), Some(end)) = (first_token(&tree, id), end) {
             folds.push(Fold { first: line(start), last: line(end.saturating_sub(1).max(start)), kind: None });
         }
     }
 
     let mut comments = found.comments;
     comments.sort_unstable();
-    // A comment after code on its line (`let x = 1 // note`) starts on the code line, so it is
-    // left out: a block that follows it must not fold from that code line.
-    let comments: Vec<(usize, usize)> = comments
-        .into_iter()
-        .filter(|&(s, _)| text[..s].rsplit('\n').next().unwrap_or("").trim().is_empty())
-        .map(|(s, e)| (line(s), line(e.saturating_sub(1).max(s))))
-        .collect();
-    folds.extend(runs(&comments, "comment"));
+    folds.extend(runs(&comment_lines(text, &comments, line), "comment"));
 
     let mut uses: Vec<(usize, usize)> = Vec::new();
 
@@ -67,6 +64,30 @@ pub fn folds(text: &str) -> Json {
     folds.dedup_by_key(|fold| (fold.first, fold.last));
 
     Json::Array(folds.into_iter().map(fold_json).collect())
+}
+
+/// The first and last line of each comment that starts on a line of its own. A last line with
+/// code after the comment isn't folded: it stays visible, and another fold can start there.
+fn comment_lines(text: &str, comments: &[(usize, usize)], line: impl Fn(usize) -> usize) -> Vec<(usize, usize)> {
+    let mut code = String::with_capacity(text.len());
+    let mut at = 0;
+
+    for &(start, end) in comments {
+        code.push_str(&text[at..start]);
+        code.extend(text[start..end].chars().filter(|c| ['\r', '\n'].contains(c)));
+        at = end;
+    }
+
+    code.push_str(&text[at..]);
+    let code = code.replace("\r\n", "\n");
+    let has_code: Vec<bool> = code.split(['\r', '\n']).map(|l| !l.trim().is_empty()).collect();
+
+    comments
+        .iter()
+        .map(|&(start, end)| (line(start), line(end.saturating_sub(1).max(start))))
+        .filter(|&(first, _)| !has_code[first])
+        .map(|(first, last)| (first, last - has_code[last] as usize))
+        .collect()
 }
 
 /// Joins the lines that follow each other, `(first, last)` sorted, into one fold each.
@@ -104,7 +125,10 @@ fn visit(tree: &Tree, id: u32, found: &mut Found) {
         | NodeKind::EnumItem
         | NodeKind::TraitItem
         | NodeKind::ImplItem
+        | NodeKind::ConstItem
+        | NodeKind::TypeAlias
         | NodeKind::Def
+        | NodeKind::Binding
         | NodeKind::Arm => found.nodes.push(id),
         _ => {}
     }

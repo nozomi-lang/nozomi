@@ -2609,6 +2609,47 @@ fn folding_ranges_have_items_arms_comments_and_imports() {
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
+/// Each fold ends before the next one that isn't inside it starts, or an editor drops one of them.
+#[test]
+fn folding_ranges_never_hide_code_that_is_not_theirs() {
+    let dir = workspace("folding-apart");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+
+    for (i, (source, expected)) in [
+        ("", &[][..]),
+        ("\n\n", &[]),
+        ("// a\r\n// b\r\n\r\nlet f () =\r\n  print 1\r\n", &["0-1 comment", "3-4 code"]),
+        // A `\r` alone is a new line for editors, and not for Nozomi.
+        ("// a\r// b\rlet f () =\r  /* c\r     d */\r  print 1\r", &["0-5 comment"]),
+        // Code after a comment, on its last line.
+        ("// a\n/* b */ let f () =\n  print 1\n", &["1-2 code"]),
+        ("/* a\n   b */ let f () =\n            print 1\n", &["1-2 code"]),
+        ("/* a\n   b\n   c */ let f () =\n            print 1\n", &["0-1 comment", "2-3 code"]),
+        ("let f () =\n  /* a\n     b */ print 1\n// c\n// d\n", &["0-2 code", "3-4 comment"]),
+        ("/* a\n   b */ // c\n// d\n", &["0-2 comment"]),
+        // Functions that call each other.
+        (
+            "let even n =\n  if n == 0 then true\n  else odd (n - 1)\nand odd n =\n  if n == 0 then false\n  else even (n - 1)\n",
+            &["0-2 code", "3-5 code"],
+        ),
+        ("const ALL: [u32; 2] = [\n  1,\n  2,\n]\n\ntype Pair = (\n  u32,\n  u32,\n)\n", &["0-3 code", "5-8 code"]),
+        // A `match` in an arm, and a bracket that nothing closes.
+        (
+            "let f a =\n  match a with\n    | Some b ->\n      match b with\n        | Some c ->\n          print (c\n        | None ->\n          print 1\n          print 2\n    | None -> print 3\n\nlet g () =\n  print 1\n",
+            &["0-9 code", "2-8 code", "4-5 code", "6-8 code", "11-12 code"],
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let uri = path_to_uri(&dir.join(format!("file{i}.nz")));
+        assert_eq!(folds(&mut c, &uri, source), expected, "{source}");
+    }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
 #[test]
 fn completion_hides_private_items_of_nested_submodule_with_interface() {
     let dir = workspace("nested-nzi-completion");
