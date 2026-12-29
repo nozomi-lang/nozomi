@@ -285,7 +285,8 @@ Nozomi is young. You can write real programs in it today, and you should expect 
 language to change under them. There are no releases yet, so you build it from source.
 
 Still missing: Windows, a package registry ([packages](docs/packages.md) come from folders and
-Git), macros from Rust, and C interop. HTTP, with a client and a server, comes with the package
+Git), and macros from Rust. C functions can be called [with an `extern`
+block](docs/c-libraries.md). HTTP, with a client and a server, comes with the package
 [`http`](packages/http). The borrow checker still refuses [some programs that are
 correct](docs/ownership.md#what-it-costs). The
 [issues](https://github.com/nozomi-lang/nozomi/issues) have the rest.
@@ -323,7 +324,7 @@ to a first pull request. The compiler, the formatter and the language server are
 lines of Rust, with their unit tests and the runtime, and use no crates at all. The library in
 [`std`](std) is about 5,200 lines of Nozomi, and the best place to learn the language.
 
-These people have helped to build it. Thank you!
+Code in Nozomi also comes from:
 
 <a href="https://github.com/nozomi-lang/nozomi/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=nozomi-lang/nozomi" alt="Everybody who has sent code to Nozomi">
