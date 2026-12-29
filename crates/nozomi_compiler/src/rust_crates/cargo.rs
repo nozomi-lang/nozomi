@@ -317,6 +317,11 @@ impl Package {
         id.and_then(|id| self.macros.get(id)).cloned().unwrap_or_default()
     }
 
+    /// Is this one of the crates, or one that those use?
+    pub fn knows(&self, name: &str) -> bool {
+        self.ids.iter().any(|(n, _)| n == name)
+    }
+
     /// What `rustdoc` says about a crate, as JSON.
     pub fn docs(&self, name: &str) -> Result<String, String> {
         let id = self.ids.iter().find(|(n, _)| n == name).map(|(_, id)| id.as_str());

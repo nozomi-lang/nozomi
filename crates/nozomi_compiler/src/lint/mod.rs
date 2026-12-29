@@ -56,8 +56,8 @@ pub(crate) fn settle(found: Found, borrows: &HashMap<usize, Type>, file: &File, 
     let unused: Vec<Span> = warnings.iter().filter(|w| w.code == "unused-variable").map(|w| w.span.clone()).collect();
     warnings.retain(|w| w.code != "unused-mut" || !unused.contains(&w.span));
     warnings.sort_by_key(|w| (w.span.start, w.span.end));
-    // A generic function is lowered once for each type.
-    warnings.dedup_by(|a, b| a.span == b.span && a.code == b.code);
+    // A generic function is lowered once for each type. Two crates on one line are two problems.
+    warnings.dedup_by(|a, b| a.span == b.span && a.code == b.code && a.code != "rust-crate");
 
     for w in &mut warnings {
         w.fix = w.fix.take().map(|f| f.keep_parens(|span| sources.text(span).to_string()));

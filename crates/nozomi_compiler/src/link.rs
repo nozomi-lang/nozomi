@@ -493,6 +493,7 @@ fn link_with(
     imported.crates.set = l.loaded_std.get("Set").map(|i| l.modules[*i].name.clone());
     imported.crates.derives = std::mem::take(&mut l.derives);
     items.splice(..0, imported.items);
+    l.warnings.append(&mut imported.warnings);
     let interfaces = l.interfaces();
     let only_built = l.only_built();
     let library =

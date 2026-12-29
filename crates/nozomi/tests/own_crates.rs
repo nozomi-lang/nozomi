@@ -301,3 +301,42 @@ fn the_example_works() {
     let lock = |folder: &Path| fs::read_to_string(folder.join("report/package.lock")).unwrap();
     assert_eq!(lock(&copy), lock(&shop));
 }
+
+/// Types in types in types, as `typenum` has them: more than other JSON may have.
+#[test]
+fn a_crate_can_have_deep_types() {
+    let folder = for_test("own-crates-deep");
+    let deep = format!("{}u8{}", "Option<".repeat(100), ">".repeat(100));
+    write(&folder, "deep/Cargo.toml", "[package]\nname = \"deep\"\nversion = \"1.0.0\"\nedition = \"2021\"\n");
+    let code = format!("pub fn make() -> {deep} {{ None }}\npub fn is_empty(x: {deep}) -> bool {{ x.is_none() }}\n");
+    write(&folder, "deep/src/lib.rs", &code);
+    write(&folder, "tool/package.toml", "[package]\nname = \"tool\"\n\n[rust]\ndeep = { path = \"../deep\" }\n");
+    write(&folder, "tool/src/main.nz", "let main () = print (Rust.deep.is_empty Rust.deep.make)\n");
+    assert_eq!(printed(&folder.join("tool")), "true\n");
+}
+
+/// Only what needs the types of that crate is missing, and one line says why.
+#[test]
+fn a_crate_that_cannot_be_read_is_a_warning() {
+    let team = team("unread");
+    let tool = team.join("tool");
+    let money = team.join("crates/money/src/lib.rs");
+    let code = fs::read_to_string(&money).unwrap();
+    fs::write(&money, format!("#[cfg(doc)]\ncompile_error!(\"no docs here\");\n{code}")).unwrap();
+    let store = "use money::Money;\npub struct Store;\nimpl Store {\n    \
+                 pub fn new() -> Store { Store }\n    pub fn count(&self) -> u32 { 3 }\n    \
+                 pub fn first(&self) -> Money { Money { cents: 1 } }\n    \
+                 pub fn last(&self) -> Money { Money { cents: 2 } }\n}\n";
+    write(&team, "crates/store/src/lib.rs", store);
+    let main = "use Rust.my_store.Store\n\nlet main () =\n  let xs = [4u32, 5]\n  \
+                print \"#{Store.new.count} #{xs.first:?} #{xs.last:?}\"\n";
+    write(&tool, "src/main.nz", main);
+    let why = "the types of the Rust crate `money` can't be used, because `rustdoc` can't read it: error: no docs here";
+    let (worked, said) = nozomi(&tool, &["check"]);
+    assert!(worked && said.matches("no docs here").count() == 1 && said.contains(why), "{said}");
+
+    // One that the program names is an error.
+    write(&tool, "src/main.nz", "use Rust.money.Money\n\nlet main () = print Money { cents: 5 }.cents\n");
+    let (worked, said) = nozomi(&tool, &["check"]);
+    assert!(!worked && said.contains("`rustdoc` can't read the crate `money`") && !said.contains("warning"), "{said}");
+}

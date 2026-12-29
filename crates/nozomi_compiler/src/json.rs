@@ -166,7 +166,12 @@ pub fn quoted(s: &str) -> String {
 }
 
 pub fn parse(text: &str) -> Option<Json> {
-    let mut p = Parser { s: text.as_bytes(), i: 0, depth: 0 };
+    parse_nested(text, MAX_DEPTH)
+}
+
+/// For JSON with more lists and objects in each other than `parse` allows.
+pub fn parse_nested(text: &str, max_depth: usize) -> Option<Json> {
+    let mut p = Parser { s: text.as_bytes(), i: 0, depth: 0, max_depth };
     let v = p.value()?;
     p.space();
     (p.i == p.s.len()).then_some(v)
@@ -176,6 +181,7 @@ struct Parser<'a> {
     s: &'a [u8],
     i: usize,
     depth: usize,
+    max_depth: usize,
 }
 
 impl Parser<'_> {
@@ -197,7 +203,7 @@ impl Parser<'_> {
             b'f' => self.eat("false").map(|_| Json::Bool(false)),
             b'"' => self.string().map(Json::Str),
             b'[' => {
-                if self.depth >= MAX_DEPTH {
+                if self.depth >= self.max_depth {
                     return None;
                 }
 
@@ -221,7 +227,7 @@ impl Parser<'_> {
                 }
             }
             b'{' => {
-                if self.depth >= MAX_DEPTH {
+                if self.depth >= self.max_depth {
                     return None;
                 }
 

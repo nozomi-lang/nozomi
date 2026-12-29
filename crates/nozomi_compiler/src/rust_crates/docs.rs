@@ -1,13 +1,17 @@
 //! One crate as `rustdoc` describes it: its items by number, and the public
 //! path of each.
 
-use crate::json::{parse, Json};
+use crate::json::{parse_nested, Json};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 pub type Id = u64;
 
 /// The newest version of `rustdoc`'s JSON that the tests passed with.
 const NEWEST_FORMAT: f64 = 61.0;
+
+/// How deep the JSON can be. Rust allows 128 types in each other, and each takes 6 or 7
+/// levels here.
+const MAX_DEPTH: usize = 1024;
 
 /// Marks a type parameter whose values a program can see, in a field or a variant.
 pub const SEEN: &str = "is_seen";
@@ -68,7 +72,7 @@ pub fn unknown_format() -> String {
 pub fn slim(text: &str) -> Option<String> {
     let mut out = Vec::new();
 
-    for (key, value) in parse(text)?.fields() {
+    for (key, value) in parse_nested(text, MAX_DEPTH)?.fields() {
         match key.as_str() {
             "index" => {
                 let items = value.fields().into_iter().filter(|(_, item)| is_useful(item));
@@ -122,7 +126,7 @@ impl Docs {
         let (mut root, mut newer_format) = (None, None);
         let (mut index, mut declared) = (HashMap::new(), HashMap::new());
 
-        for (key, value) in parse(text)?.fields() {
+        for (key, value) in parse_nested(text, MAX_DEPTH)?.fields() {
             let numbered = |v: Json| v.fields().into_iter().filter_map(|(k, v)| Some((k.parse::<Id>().ok()?, v)));
 
             match key.as_str() {
@@ -325,4 +329,17 @@ impl Docs {
     pub fn find(&self, path: &[String]) -> Option<Id> {
         self.declared.iter().find(|(_, d)| d.own && d.path == path).map(|(id, _)| *id)
     }
+}
+
+#[test]
+fn deep_types_fit_in_a_small_stack() {
+    let nested = |depth: usize| {
+        let (start, end) = (r#"{"a":["#.repeat(depth / 2 - 2), "]}".repeat(depth / 2 - 2));
+        format!(r#"{{"root":1,"paths":{{}},"index":{{"1":{{"inner":{start}1{end}}}}}}}"#)
+    };
+    let read = move || {
+        assert!(slim(&nested(MAX_DEPTH)).is_some_and(|text| Docs::read("deep", &text).is_some()));
+        assert!(slim(&nested(MAX_DEPTH * 100)).is_none());
+    };
+    std::thread::Builder::new().stack_size(1 << 20).spawn(read).unwrap().join().unwrap();
 }

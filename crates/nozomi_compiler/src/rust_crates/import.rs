@@ -7,6 +7,7 @@ use super::cargo::{find_manifest, rust, std_docs, CratesFor, Package};
 use super::docs::{id, ids, inner, name, Declared, Docs, Id, SEEN};
 use super::*;
 use crate::ast::*;
+use crate::check::CheckError;
 use crate::json::Json;
 use std::collections::HashSet;
 use std::path::Path as File;
@@ -36,7 +37,10 @@ pub struct Importer {
     package: Option<Package>,
     /// There is no Rust, or Cargo couldn't build the crates, and an error says so.
     pub failed: bool,
-    docs: HashMap<String, Rc<Docs>>,
+    /// What `rustdoc` says about each crate, or why there is nothing.
+    docs: HashMap<String, Result<Rc<Docs>, String>>,
+    /// The crates of the package without docs, and the first `use` that needed them.
+    unread: Vec<(String, Span)>,
     /// A help line, once `rustdoc` wrote something newer than Nozomi knows.
     pub newer_docs: Option<String>,
     crates: Crates,
@@ -81,6 +85,7 @@ pub struct Imported {
     pub unnamed: HashSet<String>,
     pub shapes: HashMap<String, Type>,
     pub asked: HashMap<String, Vec<Having>>,
+    pub warnings: Vec<CheckError>,
     pub crates: Crates,
 }
 
@@ -177,6 +182,7 @@ impl Importer {
             package: None,
             failed: false,
             docs: HashMap::new(),
+            unread: Vec::new(),
             newer_docs: None,
             crates: Crates::default(),
             names: HashMap::new(),
@@ -238,7 +244,11 @@ impl Importer {
             ));
         }
 
-        let docs = self.docs(krate).map_err(|e| (format!("`rustdoc` can't read the crate `{krate}`:\n{e}"), None))?;
+        let docs = self.docs(krate).map_err(|e| {
+            // This error says more than the warning.
+            self.unread.retain(|(name, _)| name != krate);
+            (format!("`rustdoc` can't read the crate `{krate}`:\n{e}"), None)
+        })?;
 
         for (path, whole) in &docs.whole {
             let of = whole.split("::").next().unwrap_or_default();
@@ -531,10 +541,22 @@ impl Importer {
     }
 
     fn docs(&mut self, name: &str) -> Result<Rc<Docs>, String> {
-        if let Some(d) = self.docs.get(name) {
-            return Ok(d.clone());
+        if let Some(known) = self.docs.get(name) {
+            return known.clone();
         }
 
+        let docs = self.read_docs(name).map(Rc::new);
+
+        // Rust's library names crates of its own, which nobody can use.
+        if docs.is_err() && self.package.as_ref().is_some_and(|p| p.knows(name)) {
+            self.unread.push((name.to_string(), self.span.clone()));
+        }
+
+        self.docs.insert(name.to_string(), docs.clone());
+        docs
+    }
+
+    fn read_docs(&mut self, name: &str) -> Result<Docs, String> {
         let text = match &self.package {
             _ if STD.contains(&name) => std_docs(name)?,
             Some(package) => package.docs(name)?,
@@ -549,9 +571,17 @@ impl Importer {
                 Some(format!("{known} (its JSON has format {format}), which may be why: try an older Rust"));
         }
 
-        let docs = Rc::new(docs);
-        self.docs.insert(name.to_string(), docs.clone());
         Ok(docs)
+    }
+
+    /// Without these, only the methods that need such a crate would be missing.
+    fn warnings(&self) -> Vec<CheckError> {
+        let warning = |(name, span): &(String, Span)| {
+            let why = self.docs.get(name)?.as_ref().err()?.lines().next()?;
+            let types = format!("the types of the Rust crate `{name}` can't be used");
+            Some(CheckError::new("rust-crate", span, format!("{types}, because `rustdoc` can't read it: {why}")))
+        };
+        self.unread.iter().filter_map(warning).collect()
     }
 
     /// The declarations, once the whole program is known. `members` holds
@@ -583,6 +613,7 @@ impl Importer {
 
         let unnamed = self.crates.types.keys().filter(|n| !self.named.contains(*n)).cloned().collect();
         Imported {
+            warnings: self.warnings(),
             items: self.items,
             refused: self.refused,
             unnamed,
@@ -620,7 +651,7 @@ impl Importer {
                 .public(own_id)
                 .and_then(|p| p.split_once("::"))
                 .map(|p| format!("std::{}", p.1))
-                .or_else(|| self.docs.get("std")?.reexport(&declared.path).map(String::from))
+                .or_else(|| self.docs.get("std")?.as_ref().ok()?.reexport(&declared.path).map(String::from))
         } else {
             let listed = self.lists(&origin.name) || self.seen_in.contains_key(&origin.name);
             let public = docs.public(id).or_else(|| origin.public(own_id).filter(|_| listed));
@@ -2097,7 +2128,7 @@ impl Importer {
     /// The operators of the types so far, those of a number with one of them
     /// included: `2.0 * v`.
     fn operators(&mut self, members: &HashSet<String>) {
-        let mut crates: Vec<Rc<Docs>> = self.docs.values().cloned().collect();
+        let mut crates: Vec<Rc<Docs>> = self.docs.values().filter_map(|d| d.clone().ok()).collect();
         crates.sort_by(|a, b| a.name.cmp(&b.name));
 
         for docs in crates {
