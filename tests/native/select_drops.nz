@@ -1,0 +1,23 @@
+struct Loud
+  n: u32
+
+impl Drop for Loud
+  let drop &mut self = print "gone #{self.n}"
+
+let async cup (n: u32) = Loud { n }
+
+let async main () =
+  let a: Channel<Loud> = Channel.new 1
+  let b: Channel<Loud> = Channel.new 1
+  _ = await a.send (Loud { n: 1 })
+  _ = await b.send (Loud { n: 2 })
+
+  for _ in 0..2
+    select
+      | Ok cup <- a.recv -> print "a #{cup.n}"
+      | Err _ <- a.recv -> print "a is closed"
+      | Ok cup <- b.recv -> print "b #{cup.n}"
+      | Err _ <- b.recv -> print "b is closed"
+
+  let (x, y) = await join (cup 3) (cup 4)
+  print "#{x.n} #{y.n}"

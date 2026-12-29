@@ -2350,6 +2350,21 @@ impl{args} nz::Show for {name}{args} {{
                 self.call(f, xs, None);
                 put!(self, "{}", if is_inside_itself { ")" } else { "" });
             }
+            Kind::Std(name, xs) if name.starts_with("select_") => {
+                // `select!` of the runtime gives a tuple of Rust.
+                let from = match &e.ty {
+                    Ty::Future(t) if matches!(&**t, Ty::Tuple(ts) if self.is_last_first(ts)) => xs.len(),
+                    _ => 0,
+                };
+
+                if from > 0 {
+                    put!(self, "async {{ nz::Tuple{from}::from(");
+                }
+
+                put!(self, "nz::{name}(");
+                self.futures(xs, is_awaited);
+                put!(self, "){}", if from > 0 { ".await) }" } else { "" });
+            }
             Kind::Std(name, xs) => {
                 let both = match (*name, &e.ty) {
                     ("join" | "try_join", Ty::Future(t)) => {
