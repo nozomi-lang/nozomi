@@ -4,7 +4,8 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Mutex, MutexGuard, Once};
 use touchy::{step, stop_after, Touchy};
 
-/// `touchy` counts for the whole process, so one test runs at a time.
+/// `touchy` counts for the whole process, also when a value is dropped. So one test runs at a
+/// time, and takes this before it makes a value.
 fn alone() -> MutexGuard<'static, ()> {
     static ONE: Mutex<()> = Mutex::new(());
     // Thousands of lines would hide the others.
@@ -32,8 +33,6 @@ fn caught<T>(job: impl FnOnce() -> T) -> String {
 
 /// Runs the job, and stops it after the first step, then after the second, up to its end.
 fn at_each_step<T>(mut job: impl FnMut() -> T) {
-    let _alone = alone();
-
     for steps in 0.. {
         stop_after(steps);
         let result = catch_unwind(AssertUnwindSafe(&mut job));
@@ -52,6 +51,7 @@ fn items() -> Vec<Touchy> {
 
 #[test]
 fn vectors() {
+    let _alone = alone();
     let items = items();
     at_each_step(|| stops::vectors(&items));
     at_each_step(|| stops::sorting(&items));
@@ -60,12 +60,14 @@ fn vectors() {
 
 #[test]
 fn maps() {
+    let _alone = alone();
     let items = items();
     at_each_step(|| stops::maps(&items));
 }
 
 #[test]
 fn map_loops_and_sets() {
+    let _alone = alone();
     let items = items();
     at_each_step(|| stops::map_loops(&items));
     at_each_step(|| stops::sets(&items));
@@ -73,23 +75,27 @@ fn map_loops_and_sets() {
 
 #[test]
 fn the_library() {
+    let _alone = alone();
     let items = items();
     at_each_step(|| stops::library(&items));
 }
 
 #[test]
 fn texts() {
+    let _alone = alone();
     let items = items();
     at_each_step(|| stops::texts(&items));
 }
 
 #[test]
 fn threads_that_share_a_map() {
+    let _alone = alone();
     at_each_step(|| stops::shared());
 }
 
 #[test]
 fn functions_that_stop() {
+    let _alone = alone();
     let numbers = |items: Vec<Touchy>| items.iter().map(Touchy::number).collect::<Vec<_>>();
 
     at_each_step(|| {
