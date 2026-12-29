@@ -1,0 +1,415 @@
+use Http.{Error, Request, Response, send, serve}
+
+/// The function of the server in these tests.
+let async answer (request: &Request) : Result<Response, String> =
+  match (request.method, request.path) with
+    | ("GET", "/") -> Ok (Response.new 200 "hello")
+    | ("HEAD", "/") -> Ok (Response.new 200 "hello")
+    | (_, "/echo") -> Ok Response { status: 200, headers: [], body: request.body.clone }
+    | (_, "/shown") -> Ok (Response.new 200 "#{request.path}|#{request.query}|#{request.headers:?}")
+    | (_, "/fails") -> Err "first line\nsecond\tline"
+    | (_, "/late") ->
+      _ = await Time.sleep (millis 300)
+      Ok (Response.new 200 "late")
+    | (_, "/status") -> Ok (Response.new 99 "x")
+    | (_, "/evil") -> Ok Response { status: 200, headers: [("x", "a\r\nevil: yes")], body: [] }
+    | (_, "/empty") -> Ok Response { status: 204, headers: [], body: "never sent".bytes.clone }
+    | (_, "/passed-on") ->
+      let headers = [("Content-Length", "77"), ("Transfer-Encoding", "chunked"), ("Date", "now"), ("ETag", "7")]
+      Ok Response { status: 200, headers, body: "passed on".bytes.clone }
+    | (_, "/big") -> Ok Response { status: 200, headers: [], body: Vector.filled 3_000_000 97 }
+    | _ -> Ok (Response.new 404 "not here")
+
+/// Starts a server, and gives what a client makes of its address.
+let async visit<T> ~(connections = 100) ~(deadline = secs 10) (client: &String -> async T) : T =
+  let listener = Net.listen "127.0.0.1:0" |> .unwrap
+  let stop: Channel<()> = Channel.new 1
+
+  let async server () : T? =
+    let ended = await serve listener answer ~limit:1000 ~connections ~deadline ~until:(closed stop)
+    assert ended == Ok ()
+    None
+
+  let async guest () : T? =
+    let got = await within (secs 20) (whole (client listener.address))
+    stop.close
+    assert got.is_ok
+    got.ok
+
+  (await join server guest).1.unwrap
+
+let async closed (stop: &Channel<()>) =
+  _ = await stop.recv
+
+let async whole<T> (work: async T) : Result<T, Stopped> = Ok (await work)
+
+/// Sends the parts one after the other, and gives all that comes until the server hangs up.
+let async say (address: &String) (parts: &Vector<String>) : String =
+  let socket = await Net.connect address |> .unwrap
+
+  for part in parts
+    // It may have hung up already.
+    if (await socket.write_text part).is_err then break
+    if parts.len > 1 then _ = await Time.sleep (millis 2)
+
+  let got = await socket.read_all |> .unwrap_or []
+  String.from_utf8 got |> .unwrap
+
+/// The status of the first answer, or nothing.
+let status_of (answer: &String) = answer.split " " |> .get 1 |> .unwrap_or "" |> .clone
+let async status (request: &String) = status_of (await visit fun address -> say address [request.clone])
+
+const END = "Host: a\r\nConnection: close\r\n\r\n"
+
+#[test]
+let async a_client_gets_its_answer () : Result<(), Error> =
+  let get = try await visit fun address -> send "GET" "http://#{address}/"
+  assert get.status == 200 && try get.text == "hello"
+  assert get.header "content-type" == Some "text/plain; charset=utf-8"
+  assert get.header "content-length" == Some "5" && get.header "connection" == Some "close"
+  assert (get.header "date" |> .unwrap_or "").ends_with " GMT"
+  let gone = try await visit fun address -> send "GET" "http://#{address}/nowhere"
+  assert gone.status == 404
+  let body = "x".repeat 1000 |> .bytes |> .clone
+  let echo = try await visit fun address -> send "POST" "http://#{address}/echo" ~body
+  assert echo.body == body
+  let big = try await visit fun address -> send "GET" "http://#{address}/big"
+  assert big.body.len == 3_000_000 && big.body.all fun b -> b == 97
+  Ok ()
+
+#[test]
+let async a_request_is_what_was_sent () =
+  let shown = await visit fun address -> say address ["GET /shown?a=%20&b HTTP/1.1\r\nX-One:  é \r\nx-one:\r\n#{END}"]
+  let headers = "[(\"x-one\", \"é\"), (\"x-one\", \"\"), (\"host\", \"a\"), (\"connection\", \"close\")]"
+  assert shown.ends_with "\r\n\r\n/shown|a=%20&b|#{headers}"
+
+  for (target, seen) in [("/shown", "/shown||"), ("/shown?", "/shown||"), ("/shown?a?b", "/shown|a?b|"), ("http://b/shown?c", "/shown|c|"),
+                         ("HTTP://b/shown", "/shown||")]
+    assert (await visit fun address -> say address ["GET #{target} HTTP/1.1\r\n#{END}"]).contains "\r\n\r\n#{seen}["
+
+  let request = Request { method: "GET", path: "/", query: "a=1&b=x+y%2B%C3%A9&a=2&c&%64=%zz%&e=%ff&=f", headers: [], body: [] }
+  assert request.param "a" == Some "1" && request.param "b" == Some "x y+é" && request.param "c" == Some ""
+  assert request.param "d" == Some "%zz%" && request.param "e" == None && request.param "z" == None
+  assert request.param "" == Some "f"
+
+#[test]
+let async a_connection_stays_open () =
+  let get = "GET / HTTP/1.1\r\nHost: a\r\n\r\n"
+  let post = "POST /echo HTTP/1.1\r\nHost: a\r\nContent-Length: 3\r\n\r\nabc"
+  let packed = "POST /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: Chunked\r\n\r\n2;x=y\r\nde\r\n1\r\nf\r\n0\r\nmore: x\r\n\r\n"
+  let last = "GET / HTTP/1.1\r\n#{END}"
+
+  // All at once, and one after the other.
+  for parts in [["#{get}#{post}#{packed}#{last}"], [get, post, packed, last]]
+    let got = await visit fun address -> say address parts
+    let bodies = got.split "\r\n\r\n"
+    assert bodies.len == 5 && bodies[4] == "hello"
+    assert bodies[1].starts_with "helloHTTP/1.1 200 OK\r\n" && bodies[2].starts_with "abcHTTP" && bodies[3].starts_with "defHTTP"
+    assert got.split "connection: close" |> .len == 2
+
+  assert await status "GET / HTTP/1.0\r\n\r\n" == "200"
+  assert await status "\r\nGET / HTTP/1.1\r\n#{END}" == "200"
+
+#[test]
+let async a_head_has_no_body () =
+  let got = await visit fun address -> say address ["HEAD / HTTP/1.1\r\n#{END}"]
+  assert got.contains "content-length: 5\r\n" && got.ends_with "\r\n\r\n"
+  let got = await visit fun address -> say address ["GET /empty HTTP/1.1\r\n#{END}"]
+  assert got.starts_with "HTTP/1.1 204 No Content\r\n" && !(got.contains "content-length") && got.ends_with "\r\n\r\n"
+
+/// A client that sends this gets this status, and the connection ends.
+#[test]
+let async nonsense_is_refused () =
+  let cases = [
+    ("\r\n\r\n", "400"),
+    ("GET /\r\n#{END}", "400"),
+    ("GET  / HTTP/1.1\r\n#{END}", "400"),
+    ("GET / HTTP/1.1 \r\n#{END}", "400"),
+    ("G(T / HTTP/1.1\r\n#{END}", "400"),
+    (" / HTTP/1.1\r\n#{END}", "400"),
+    ("GET nowhere HTTP/1.1\r\n#{END}", "400"),
+    ("GET * HTTP/1.1\r\n#{END}", "400"),
+    ("CONNECT a:443 HTTP/1.1\r\n#{END}", "400"),
+    ("GET /é HTTP/1.1\r\n#{END}", "400"),
+    ("GET /\0 HTTP/1.1\r\n#{END}", "400"),
+    ("GET / HTTP/1.2\r\n#{END}", "505"),
+    ("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n", "505"),
+    ("GET / http/1.1\r\n#{END}", "400"),
+    ("\u{16}\u{3}\u{1}\u{2}\0\u{1}\0\u{1}\n", "400"),
+    ("GET / HTTP/1.1\nHost: a\n\n", "400"),
+    ("GET / HTTP/1.1\r\n\r\n", "400"),
+    ("GET / HTTP/1.1\r\nHost: b\r\n#{END}", "400"),
+    ("GET / HTTP/1.1\r\nx\r\n#{END}", "400"),
+    ("GET / HTTP/1.1\r\nx : y\r\n#{END}", "400"),
+    ("GET / HTTP/1.1\r\nx: y\r\n folded: z\r\n#{END}", "400"),
+    ("GET / HTTP/1.1\r\n: y\r\n#{END}", "400"),
+    ("GET / HTTP/1.1\r\nx: a\rb\r\n#{END}", "400"),
+  ]
+
+  for (request, expected) in cases
+    assert (request, await status request) == (request, expected.clone)
+
+/// A proxy in front could take the end of such a request for another place.
+#[test]
+let async two_ends_are_refused () =
+  let sent (headers: &String) = status "POST /echo HTTP/1.1\r\n#{headers}\r\n#{END}0\r\n\r\n"
+  let refused = "400"
+  assert await sent "Content-Length: 5\r\nTransfer-Encoding: chunked" == refused
+  assert await sent "Transfer-Encoding: chunked\r\nContent-Length: 5" == refused
+  assert await sent "Content-Length: 5\r\nContent-Length: 5" == refused
+  assert await sent "Content-Length: 5\r\nContent-Length: 6" == refused
+  assert await sent "Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked" == refused
+  assert await sent "Transfer-Encoding : chunked" == refused
+  assert await sent "Transfer-Encoding: gzip, chunked" == "501"
+  assert await sent "Transfer-Encoding: identity" == "501"
+  assert await status "POST /echo HTTP/1.0\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n" == refused
+
+  for wrong in ["-1", "+5", "5 5", "0x5", "", "5.0", "5, 5"]
+    assert await sent "Content-Length: #{wrong}" == refused
+
+  for wrong in ["x\r\n", "-1\r\n", "\r\n", "2\r\nabc\r\n0\r\n\r\n", "1\na\r\n0\r\n\r\n", "ffffffffffffffff\r\n"]
+    assert await status "POST /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n#{wrong}" == refused
+
+#[test]
+let async there_are_limits () =
+  let a = "a".repeat 9000
+  assert await status "GET /#{a} HTTP/1.1\r\n#{END}" == "414"
+  assert await status a == "414"
+  assert await status "GET / HTTP/1.1\r\nx: #{a}\r\n#{END}" == "200"
+  assert await status "GET / HTTP/1.1\r\nx: #{a.repeat 8}\r\n#{END}" == "431"
+  assert await status "GET / HTTP/1.1\r\n#{"x: y\r\n".repeat 98}#{END}" == "200"
+  assert await status "GET / HTTP/1.1\r\n#{"x: y\r\n".repeat 99}#{END}" == "431"
+
+  for size in ["1001", "4294967296", "18446744073709551615", "18446744073709551616", "9".repeat 400]
+    assert await status "POST /echo HTTP/1.1\r\nContent-Length: #{size}\r\n#{END}" == "413"
+
+  let packed = "POST /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n"
+  assert await status "#{packed}3e9\r\n" == "413"
+  assert await status "#{packed}fffffffffffffff\r\n" == "413"
+  assert await status "#{packed}#{"1\r\na\r\n".repeat 1001}" == "413"
+  // It is refused while it still sends, and hears why.
+  let long = "POST /echo HTTP/1.1\r\nContent-Length: 5000000\r\n#{END}#{"a".repeat 5_000_000}"
+  assert await status long == "413"
+
+#[test]
+let async a_client_can_wait_for_a_go () =
+  let async ask address : (String, String) =
+    let socket = await Net.connect address |> .unwrap
+    let mut buffer = []
+    _ = await socket.write_text "POST /echo HTTP/1.1\r\nExpect: 100-Continue\r\nContent-Length: 2\r\n#{END}"
+    let first = await socket.read &mut buffer |> .unwrap |> String.from_utf8 |> .unwrap
+    _ = await socket.write_text "hi"
+    (first, await socket.read_all |> .unwrap |> String.from_utf8 |> .unwrap)
+
+  let (first, second) = await visit ask
+  assert first == "HTTP/1.1 100 Continue\r\n\r\n" && second.ends_with "\r\n\r\nhi"
+  assert await status "POST /echo HTTP/1.1\r\nExpect: 100-continue\r\nContent-Length: 2000\r\n#{END}" == "413"
+
+#[test]
+let async a_failed_answer_is_a_500 () =
+  for path in ["/fails", "/status", "/evil"]
+    let got = await visit fun address -> say address ["GET #{path}?token=secret HTTP/1.1\r\nCookie: secret\r\nHost: a\r\n\r\nGET / HTTP/1.1\r\n#{END}"]
+    assert got.starts_with "HTTP/1.1 500 Internal Server Error\r\n" && got.contains "\r\n\r\n500 Internal Server Error\nHTTP/1.1 200"
+    assert !(got.contains "line") && !(got.contains "evil")
+
+  let got = await visit fun address -> say address ["GET /passed-on HTTP/1.1\r\n#{END}"]
+  assert got.contains "content-length: 9\r\n" && got.contains "ETag: 7\r\n" && got.ends_with "\r\n\r\npassed on"
+  assert !(got.contains "77") && !(got.contains "hunked") && !(got.contains "now")
+
+#[test]
+let async a_slow_client_is_cut_off () =
+  let deadline = millis 200
+
+  let async slow (start: &String) : String =
+    let mut parts = Vector.filled 200 "a"
+    parts[0] = start.clone
+    await visit ~deadline fun address -> say address parts
+
+  let start = Time.now
+  // Nothing at all, and nothing after an answer.
+  assert await visit ~deadline (fun address -> say address []) == ""
+  let once = await visit ~deadline fun address -> say address ["GET / HTTP/1.1\r\nHost: a\r\n\r\n"]
+  assert once.ends_with "hello"
+  assert status_of (await slow "GET /") == "408"
+  assert status_of (await slow "GET / HTTP/1.1\r\nx: ") == "408"
+  assert status_of (await slow "POST /echo HTTP/1.1\r\nHost: a\r\nContent-Length: 1000\r\n\r\n") == "408"
+  // The function may take longer than that.
+  let late = await visit ~deadline fun address -> say address ["GET /late HTTP/1.1\r\n#{END}"]
+  assert late.ends_with "late"
+  // Each request has the whole time, however long the one before it took.
+  let get = "Host: a\r\n\r\nGET / HTTP/1.1\r\nHo"
+
+  let async two address =
+    let socket = await Net.connect address |> .unwrap
+    _ = await socket.write_text "GET /late HTTP/1.1\r\n"
+    _ = await Time.sleep (millis 20)
+    _ = await socket.write_text get
+    _ = await Time.sleep (millis 350)
+    _ = await socket.write_text "st: a\r\n\r\n"
+    await socket.read_all |> .unwrap |> String.from_utf8 |> .unwrap
+
+  assert (await visit ~deadline two).ends_with "hello"
+  assert start.elapsed < secs 10
+
+/// It asks for much, and reads nothing.
+#[test]
+let async a_client_that_does_not_read_is_cut_off () =
+  let async ask address =
+    let socket = await Net.connect address |> .unwrap
+    _ = await socket.write_text "GET /big HTTP/1.1\r\n#{END}"
+    _ = await Time.sleep (millis 600)
+    await socket.read_all |> .unwrap_or [] |> .len
+
+  assert await visit ~deadline:(millis 200) ask < 3_000_000
+
+#[test]
+let async clients_can_leave_in_the_middle () =
+  let async leave (address: &String) (start: &String) =
+    let socket = await Net.connect address |> .unwrap
+    _ = await socket.write_text start
+
+  let async many address =
+    for _ in 0..20u32
+      for start in ["", "GET", "GET / HTTP/1.1\r\nHost", "POST /echo HTTP/1.1\r\nHost: a\r\nContent-Length: 9\r\n\r\nabc",
+                    "GET /late HTTP/1.1\r\n#{END}", "GET /big HTTP/1.1\r\n#{END}"]
+        await leave address start
+
+    await say address ["GET / HTTP/1.1\r\n#{END}"]
+
+  assert (await visit many).ends_with "hello"
+
+#[test]
+let async too_many_clients_are_refused () =
+  let get = "GET / HTTP/1.1\r\n#{END}"
+
+  let async crowd address =
+    let first = await Net.connect address |> .unwrap
+    let second = await Net.connect address |> .unwrap
+    let third = await say address [get.clone]
+    // They hear why, but not all of them.
+    let mut refused = [await Net.connect address, await Net.connect address]
+    let last = await say address [get.clone]
+    _ = first.finish
+    _ = second.finish
+    _ = await first.read_all
+    _ = await second.read_all
+    refused.clear
+    _ = await Time.sleep (millis 50)
+    (status_of third, last, status_of (await say address [get.clone]))
+
+  assert await visit ~connections:2 crowd == ("503", "", "200")
+
+/// What runs is finished, and what waits is over.
+#[test]
+let async a_server_can_be_stopped () =
+  let async stopped (deadline: Duration) (path: &String) =
+    let listener = Net.listen "127.0.0.1:0" |> .unwrap
+    let start = Time.now
+
+    let async server () : (String, String) =
+      assert await serve listener answer ~deadline ~until:(over (millis 100)) == Ok ()
+      ("", "")
+
+    let async guests () : (String, String) =
+      let idle = say listener.address []
+      await join idle (say listener.address ["GET #{path} HTTP/1.1\r\nHost: a\r\n\r\n"])
+
+    let (_, got) = await join server guests
+    assert got.0 == "" && start.elapsed < secs 5
+    got.1
+
+  let late = await stopped (secs 10) "/late"
+  assert late.contains "connection: close\r\n" && late.ends_with "late"
+  // It has less time than it needs.
+  assert !((await stopped (millis 100) "/late").contains "late")
+
+  // Without `~until`, it can only be stopped from outside.
+  let listener = Net.listen "127.0.0.1:0" |> .unwrap
+  assert await within (millis 100) (serve listener answer) == Err .TimedOut
+
+let async over (time: Duration) =
+  _ = await Time.sleep time
+
+/// Requests that begin well and go wrong somewhere. Nothing may end the server.
+#[test]
+let async random_bytes_do_no_harm () =
+  let mut rng = Random.Rng.seeded 114
+  let good = [
+    "GET /shown?a=b HTTP/1.1\r\nHost: a\r\nX-Name: value\r\n\r\n",
+    "POST /echo HTTP/1.1\r\nHost: a\r\nContent-Length: 11\r\n\r\nhello world",
+    "POST /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n5;a=b\r\nhello\r\n0\r\nx: y\r\n\r\n",
+    "GET http://a/ HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\nConnection: keep-alive, close\r\n\r\n",
+  ]
+  let special = "\r\n\0 :;,/?%-9\u{7f}".bytes.clone
+  let mut all: Vector<Vector<u8>> = []
+
+  for text in good
+    // Cut off at each place.
+    for end in 0..text.len
+      all.push text.bytes[..end].clone
+
+    // The system has only so many ports for connections that were just closed.
+    for _ in 0..100u32
+      let mut bytes = text.bytes.clone
+      bytes.extend text.bytes.clone
+
+      for _ in 0..1 + rng.below 4u32
+        break if bytes.is_empty
+        let at = rng.below bytes.len
+
+        match rng.below 5u32 with
+          | 0 -> _ = bytes.remove at
+          | 1 -> bytes.insert at (rng.pick special |> .unwrap)
+          | 2 -> bytes[at] = u8.truncate_from (rng.below 256u32)
+          | 3 -> bytes.truncate (at + 1)
+          | _ -> bytes.extend bytes[at..].clone
+
+      all.push bytes
+
+  for _ in 0..100u32
+    let size = rng.below 200usize
+    all.push ((0..size).map (fun _ -> u8.truncate_from (rng.below 256u32)) |> .collect)
+
+  let async send_all address =
+    let async one (bytes: &Vector<u8>) =
+      let socket = await Net.connect address |> .unwrap
+      _ = await socket.write bytes
+      _ = socket.finish
+      let got = await socket.read_all |> .unwrap_or []
+      assert got.is_empty || got.len > 9 && got[..9] == "HTTP/1.1 ".bytes
+
+    for some in all.chunks 50
+      _ = await join_all (some.map one)
+
+    await say address ["GET / HTTP/1.1\r\n#{END}"]
+
+  assert (await visit send_all).ends_with "hello"
+
+/// Each core has a `serve` of its own, and all of them share the listener.
+#[test]
+let async many_cores_share_a_listener () =
+  let listener = Net.listen "127.0.0.1:0" |> .unwrap
+  let (answers, is_over) = (Atomic.new 0u32, Atomic.new false)
+
+  let async count_and_answer (request: &Request) : Result<Response, String> =
+    _ = answers.fetch_add 1 .Relaxed
+    await answer request
+
+  let async told () =
+    while !(is_over.load .Relaxed) && (await Time.sleep (millis 10)).is_ok
+      ()
+
+  par for core in 0..4u32
+    if core > 0 then
+      assert await serve listener count_and_answer ~until:told == Ok ()
+    else
+      let get = "GET / HTTP/1.1\r\nHost: a\r\n\r\nGET / HTTP/1.1\r\n#{END}"
+
+      // No system lets more than some 100 wait until they are accepted.
+      for _ in 0..4u32
+        let got = await join_all ((0..50u32).map (fun _ -> say listener.address [get.clone]) |> .collect)
+        assert got.all fun text -> text.ends_with "hello"
+
+      is_over.store true .Relaxed
+
+  assert answers.load .Relaxed == 400

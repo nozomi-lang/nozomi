@@ -1,0 +1,125 @@
+/// What both sides of HTTP/1.1 read in the same way: lines, headers and bodies.
+use Crate.Error
+use Crate.Line.Line
+
+/// The most bytes of all lines around the body together.
+const LONGEST_HEAD: usize = 262_144
+
+/// Why nothing can be made of what the other side sends.
+enum Fault
+  | Broken Error from
+  /// It ended the connection in the middle.
+  | Cut
+  | LongHead
+  | LongBody
+  /// What it did, after "the server" or "the client".
+  | Nonsense String
+
+/// The words that HTTP is made of. Anything else could end a line, and begin another header.
+let is_word (text: &String) =
+  let is_good (b: u8) =
+    match b with
+      | 97..=122 | 65..=90 | 48..=57 -> true
+      | _ -> "!#$%&'*+-.^_`|~".bytes.contains b
+
+  !text.is_empty && text.bytes.all is_good
+
+/// Can this be sent without beginning another header, or another message?
+let check_header (name: &String) (value: &String) : Result<(), String> =
+  fail "`#{name:?}` can't be the name of a header" if !(is_word name)
+  let is_line = value.bytes.all (fun b -> b >= 32 && b != 127 || b == 9)
+  fail "the header `#{name}` has a line break or something else in it that ends it" if !is_line
+
+let header_of (headers: &Vector<(String, String)>) (name: &String) : String? =
+  let name = name.lower
+  headers.find (fun (key, _) -> key.lower == name) |> .map fun (_, value) -> value.clone
+
+/// All values of a name in small letters.
+let all_of (headers: &Vector<(String, String)>) (name: &String) : Vector<&String> =
+  headers.filter (fun (key, _) -> key == name) |> .map fun (_, value) -> value
+
+/// The next line, without its end. `left` is how many bytes may still come for lines.
+let async text_line (line: &mut Line) (left: &mut usize) : Result<String, Fault> =
+  let mut seen: usize = 0
+
+  while true
+    let new = &line.bytes[line.start + seen..]
+    let end = new.position fun b -> b == 10
+    seen += end |> .map (fun at -> at + 1) |> .unwrap_or new.len
+    fail Fault.LongHead if seen > left
+    break if end.is_some
+    fail Fault.Cut if !(try await line.more)
+
+  left -= seen
+  let whole = &line.bytes[line.start..line.start + seen - 1]
+  line.start += seen
+  let has_return = whole.last == Some &13
+  fail Fault.Nonsense "ended a line without `\\r\\n`" if line.is_strict && !has_return
+  let whole = if has_return then &whole[..whole.len - 1] else whole
+  let is_text = whole.all fun b -> b >= 32 && b != 127 || b == 9
+  fail Fault.Nonsense "sent a header with something in it that isn't text" if !is_text
+  // Old programs have other letters than those of UTF-8 here.
+  Ok (String.from_utf8 whole |> .unwrap_or_else fun () -> whole.map (fun b -> "#{char.from b}") |> .join "")
+
+/// The headers up to the empty line, with their names in small letters.
+let async headers (line: &mut Line) (left: &mut usize) (most: usize) : Result<Vector<(String, String)>, Fault> =
+  let mut headers = []
+
+  while true
+    let next = try await text_line &mut line &mut left
+    return Ok headers if next.is_empty
+    fail Fault.LongHead if headers.len == most
+    let (name, value) = next.split_once ":" |> .unwrap_or ("", "")
+    fail Fault.Nonsense "sent a header without a name" if !(is_word name)
+    headers.push (name.lower, value.trim.clone)
+
+/// The number of a `content-length`. One with more digits than a `usize` has room for is too
+/// much for any limit.
+let length (size: &String) : Result<usize, Fault> =
+  let is_number = !size.is_empty && size.bytes.all (fun b -> b >= 48 && b <= 57)
+  fail Fault.Nonsense "sent the length `#{size}`" if !is_number
+  let count: Result<usize, _> = size.parse
+  Ok (count.unwrap_or usize.MAX)
+
+/// Adds so many bytes to `all`. It takes memory only for what has really come.
+let async part (line: &mut Line) (all: &mut Vector<u8>) (size: usize) (limit: usize) : Result<(), Fault> =
+  fail Fault.LongBody if size > limit - all.len
+  let mut left = size
+
+  while left > 0
+    if line.count == 0 then fail Fault.Cut if !(try await line.more)
+    let count = left.min line.count
+    all.extend (line.take count)
+    left -= count
+
+/// A body in parts, each with its size before it.
+let async chunks (line: &mut Line) (limit: usize) : Result<Vector<u8>, Fault> =
+  let mut all: Vector<u8> = []
+  let mut left = LONGEST_HEAD
+
+  while true
+    let first = try await text_line &mut line &mut left
+    let digits = first.split ";" |> .get 0 |> .unwrap_or "" |> .trim
+    let Some size = number digits else fail Fault.Nonsense "sent a part without its length"
+    break if size == 0
+    try await part &mut line &mut all size limit
+    let mut ends = LONGEST_HEAD
+    fail Fault.Nonsense "sent a part with a wrong length" if !(try await text_line &mut line &mut ends).is_empty
+    // Every part may have such a line, however many there are.
+    left = LONGEST_HEAD
+
+  // More headers can come here. Nobody needs them.
+  while !(try await text_line &mut line &mut left).is_empty
+    ()
+
+  Ok all
+
+/// A number with the digits up to `f`.
+let number (digits: &String) : usize? =
+  return None if digits.is_empty || digits.len > 15
+  let mut size: usize = 0
+
+  for c in digits.lower.chars
+    size = size * 16 + try "0123456789abcdef".find c
+
+  Some size

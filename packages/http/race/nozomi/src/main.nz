@@ -1,0 +1,18 @@
+use Http.{Request, Response, serve}
+
+let async answer (request: &Request) : Result<Response, String> =
+  match (request.method, request.path) with
+    | ("GET", "/hello") -> Ok (Response.new 200 "hello")
+    | ("GET", "/json") ->
+      let mut user = Map.new
+      user["id"] = Json.Value.Number 7.0
+      user["name"] = .Text "Ann"
+      user["tags"] = .List [.Text "tea", .Text "cake"]
+      Ok (Response.new 200 (Json.Value.Object user).to_text ~content_type:"application/json")
+    | _ -> Ok (Response.new 404 "not found")
+
+let async main (threads: usize) =
+  let listener = Net.listen "127.0.0.1:0" |> .unwrap
+  print listener.address
+  par for _ in 0..threads
+    _ = await serve listener answer

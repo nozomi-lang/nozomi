@@ -47,7 +47,7 @@ same one.
 
 | Package | What it does |
 | --- | --- |
-| [http](../packages/http) | Asks servers on the web, over HTTP and HTTPS |
+| [http](../packages/http) | Asks servers on the web, over HTTP and HTTPS, and is a server, over HTTP |
 
 ```sh
 nozomi add http --git https://github.com/nozomi-lang/nozomi

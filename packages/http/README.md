@@ -1,6 +1,7 @@
 # http
 
-Asks servers on the web, over HTTP and HTTPS, while other tasks go on.
+Asks servers on the web, over HTTP and HTTPS, and [is a server](#a-server) itself, over HTTP.
+Other tasks go on meanwhile.
 
 ```sh
 nozomi add http --git https://github.com/nozomi-lang/nozomi
@@ -43,10 +44,101 @@ trusted besides the others:
 SSL_CERT_FILE=company.pem ./my-program
 ```
 
+## A Server
+
+```fsharp
+use Http.{Request, Response, serve}
+
+struct Shop
+  names: Vector<String>
+  visits: Atomic<u64>
+
+let async answer (shop: &Shop) (request: &Request) : Result<Response, String> =
+  _ = shop.visits.fetch_add 1 .Relaxed
+  match (request.method, request.path) with
+    | ("GET", "/") -> Ok (Response.new 200 "hello")
+    | ("GET", path) when path.starts_with "/names/" -> Ok (name_of shop path)
+    | _ -> Ok (Response.new 404 "there is nothing here")
+
+let name_of (shop: &Shop) (path: &String) =
+  let id: Result<usize, _> = path.replace "/names/" "" |> .parse
+  let Ok id = id else return Response.new 400 "this isn't a number"
+  let Some name = shop.names.get id else return Response.new 404 "nobody has the number #{id}"
+  let mut person = Map.new
+  person["name"] = Json.Value.Text name.clone
+  Response.new 200 (Json.Value.Object person).to_text ~content_type:"application/json"
+
+let async main () =
+  let shop = Shop { names: ["Ann", "Bo"], visits: Atomic.new 0 }
+  let listener = Net.listen "127.0.0.1:8080" |> .unwrap
+  par for _ in 0..Task.cores
+    _ = await serve listener (fun request -> answer shop request)
+```
+
+`serve` takes a listener and a function from a request to its answer. A `match` on the method
+and the path says who answers what. `par for` uses every core; without it, all runs on one.
+
+**An error is a 500, but a crash ends the server.** If the function gives an `Err`, the client
+gets a 500 without the reason, and the server goes on. But an index that is out of bounds, an
+`unwrap` of nothing or a number that gets too large ends the whole program, as everywhere in
+Nozomi, and with it all other answers. So look at what a client sends with `get` and `match`, and
+let something start the program again, such as `systemd` with `Restart=always`. What this package
+does itself with a request never crashes, whatever a client sends.
+
+**A program that is stopped cuts off its answers.** Nozomi doesn't hear Ctrl-C or the signal of
+the system yet. A server that ends by itself finishes them: `serve` takes no new requests when the
+future that you give as `~until` is done, and the answers that still run have `~deadline` to end.
+
+- **Put a proxy in front of it** if others than you can reach it, such as nginx or Caddy. There is
+  no TLS here, so without one everybody in between can read and change what is sent. A proxy also
+  has the certificates, renews them, and speaks HTTP/2.
+- The time of the function has no limit. Give it one: `within` stops what it waits for.
+
+  ```fsharp
+  let async answer (request: &Request) : Result<Response, Error> =
+    await within (secs 5) (send "GET" "https://example.org#{request.path}")
+  ```
+
+  This passes on what another server says, and gives a 500 after 5 seconds.
+- A request has 30 seconds to arrive, an answer has as long to leave, and a connection may be
+  silent for as long: `~deadline:(secs 5)` changes all three.
+- A body may have up to 1 MB (`~limit`), and the first line and the headers together 64 KB. A
+  client with more gets a 413, 414 or 431.
+- `~connections` is how many can be open at once in one call of `serve`, 1000 without it. One more
+  gets a 503. All of them together can take `~limit` times `~connections` bytes of memory.
+- For each 500 there is one line on the error output, with the method, the path and the reason. The
+  query, the headers and the body aren't in it.
+- A request with a `content-length` and a `transfer-encoding`, or with two of them, is refused with
+  a 400, as is every line that doesn't end with `\r\n`. A proxy could understand them in
+  another way, and let a second request through.
+
+### How Fast It Is
+
+Answers a second on an Apple M4 Max, with 64 connections that stay open. `hello` is a short text,
+and `JSON` is an object with a number, a text and a list that is written for each request:
+
+| Server | `hello`, 1 thread | JSON, 1 thread | `hello`, 4 threads | JSON, 4 threads |
+| --- | ---: | ---: | ---: | ---: |
+| Nozomi | 268,512 | 259,456 | 196,464 | 198,784 |
+| Go 1.27, `net/http` | 165,584 | 154,000 | 191,136 | 189,952 |
+| Rust, `hyper` 1.13 | **310,960** | **305,664** | 191,088 | 190,928 |
+
+**With one thread, `hyper` is faster:** Nozomi gives 14% fewer answers, and 15% fewer with JSON. It
+gives 1.6 to 1.7 times as many as Go.
+
+**The numbers for 4 threads say little about the servers.** Clients and server are on one computer,
+and its system is what limits them: it takes 13 to 15 µs for each answer then, and less than 3 µs
+with one thread. So all three are equally fast, and slower than with one thread.
+
+[race/race.py](race/race.py) repeats it in about a minute, with the programs in the folders next to
+it. It needs `go` and `cargo`, and also prints how much the rounds differ, the processor time and
+the memory.
+
 ## What Is Missing
 
-Every request has a connection of its own, and the whole answer is in memory. There are no
-compressed answers, no proxies, no cookies that are kept, and no HTTP/2.
+Every request of `send` has a connection of its own. Whole requests and answers are in memory.
+There are no compressed answers, no proxies, no cookies that are kept, and no HTTP/2. The server
+has no TLS, no files and no WebSockets.
 
 ## Tests
 
@@ -54,5 +146,6 @@ compressed answers, no proxies, no cookies that are kept, and no HTTP/2.
 SSL_CERT_FILE=$PWD/tests/certificates/trusted.pem nozomi test
 ```
 
-They start servers on this computer that lie, hang up in the middle or never stop.
+They start servers on this computer that lie, hang up in the middle or never stop, and clients that
+do the same.
 `tests/certificates/make.sh` makes their certificates.

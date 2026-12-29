@@ -1,4 +1,4 @@
-/// Asks servers on the web, over HTTP and HTTPS.
+/// Asks servers on the web, over HTTP and HTTPS, and is a server, over HTTP.
 ///
 /// Other tasks go on while a request waits. It waits as long as the server lets it, so give it a
 /// deadline: `await within (secs 10) (read url)`. A request that is stopped closes its connection.
@@ -46,5 +46,52 @@ impl Response
   val is_ok : &self -> bool
   /// The first header with this name, in large or small letters.
   val header : &self -> &String -> String?
+  /// The body as text. It is an error if that isn't UTF-8.
+  val text : &self -> Result<String, Error>
+  /// An answer with a text: `Response.new 200 "hello"`. For other headers or a body that
+  /// isn't text, write the `Response { status, headers, body }` itself.
+  val new : u16 -> String -> ~content_type:String = "text/plain; charset=utf-8" -> Self
+
+/// Answers requests until `~until` is over: `try await serve listener answer`.
+///
+/// The function gets each request and gives the answer. If it gives an error, the client
+/// gets a 500 without the reason. The error output has the reason, in one line with the method
+/// and the path, but never with the query, the headers or the body. A crash of the function
+/// ends the program.
+///
+/// A `HEAD` arrives as `"HEAD"`, so a `match` that only knows `"GET"` answers it with its 404.
+/// The server leaves out the body of the answer to it. It writes `content-length`,
+/// `connection`, `date` and `transfer-encoding` itself, and drops those of the answer.
+///
+/// One call uses one core. For all of them, call it in a `par for _ in 0..Task.cores`
+/// with the same listener.
+///
+/// A body of more than `~limit` bytes is refused with a 413. With more than `~connections`
+/// at once in this call, a new one gets a 503. `~deadline` is the longest that a client may
+/// take to send a request or to take its answer, and to say nothing between two requests.
+/// The time that the function takes doesn't count: use `within` in it.
+///
+/// When `~until` ends, no new request is taken. What is being answered has `~deadline` to
+/// finish, and then `serve` gives `Ok`.
+val serve<E: Display> : &Net.TcpListener -> (&Request -> async Result<Response, E>) -> ~limit:usize = 1_000_000 -> ~connections:usize = 1000 -> ~deadline:Duration = secs 30 -> ~until:async () = forever -> async Result<(), Stopped>
+
+/// What a client asks for.
+struct Request deriving Clone, Eq
+  /// Such as `GET`. Large and small letters are different here.
+  method: String
+  /// Without the `?` and what comes after it, and just as it was sent: a space is `%20`.
+  path: String
+  /// What comes after the `?`, just as it was sent. It is empty without one.
+  query: String
+  /// In the order they came, with their names in small letters.
+  headers: Vector<(String, String)>
+  body: Vector<u8>
+
+impl Request
+  /// The first header with this name, in large or small letters.
+  val header : &self -> &String -> String?
+  /// The first value with this name in the query, with `%20` and `+` turned into what they
+  /// stand for: `request.param "page"`.
+  val param : &self -> &String -> String?
   /// The body as text. It is an error if that isn't UTF-8.
   val text : &self -> Result<String, Error>

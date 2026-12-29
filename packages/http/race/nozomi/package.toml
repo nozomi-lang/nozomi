@@ -1,0 +1,5 @@
+[package]
+name = "race"
+
+[dependencies]
+http = { path = "../.." }

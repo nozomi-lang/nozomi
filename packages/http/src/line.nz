@@ -11,13 +11,19 @@ use Rust.webpki_roots.TLS_SERVER_ROOTS
 /// The most that is read or written at once.
 const PART: usize = 65536
 
-/// A connection to a server.
+/// A connection to a server, or to a client.
 struct Line
   socket: Net.TcpStream
   tls: ClientConnection?
   /// What came, and how much of it has been taken.
   bytes: Vector<u8>
   start: usize
+  /// A line has to end with `\r\n`. A proxy in front of a server could see another line, and
+  /// so another request, if a `\n` was enough.
+  is_strict: bool
+  /// How long the other side may take for a request, and when it began to take time.
+  patience: Duration?
+  since: Time.Instant?
 
 let other<E: Display> (why: E) = Error.Other "#{why}"
 
@@ -51,12 +57,16 @@ let async connect (address: &Address) : Result<Line, Error> =
   let tls = if address.is_secure then Some (try secure address.host) else None
   let host = if address.host.contains ":" then "[#{address.host}]" else address.host.clone
   let socket = try (await Net.connect "#{host}:#{address.port}" |> .map_err of_net)
-  let mut line = Line { socket, tls, bytes: [], start: 0 }
+  let mut line = Line { socket, tls, bytes: [], start: 0, is_strict: false, patience: None, since: None }
 
   while line.is_starting
     fail Error.Other "the server ended the connection before it was secure" if !(try await line.more)
 
   Ok line
+
+/// The other end of a client.
+let of_client (socket: Net.TcpStream) (patience: Duration) =
+  Line { socket, tls: None, bytes: [], start: 0, is_strict: true, patience: Some patience, since: None }
 
 impl Line
   let is_starting &self = if let Some tls = &self.tls then tls.is_handshaking else false
@@ -80,6 +90,14 @@ impl Line
       if let Some mut tls = &mut self.tls then try (tls.writer.write_all part |> .map_err other)
       try await self.flush
 
+  /// One write for both, unless the second one is long.
+  let async write_both &mut self (head: String) (body: Vector<u8>) : Result<(), Error> =
+    let mut all = head.bytes.clone
+    let is_short = body.len < 16_384
+    if is_short then all.extend body.clone
+    try await self.write all
+    if is_short then Ok () else await self.write body
+
   /// Takes what TLS had around it.
   let unpack &mut self (arrived: &Vector<u8>) : Result<(), Error> =
     let Some mut tls = &mut self.tls else
@@ -100,7 +118,7 @@ impl Line
         | Err (Rust.rustls.Error.InvalidCertificate why) -> fail Error.Untrusted "#{why}"
         | Err why -> fail Error.Other "the server doesn't speak TLS as it should: #{why}"
 
-  /// Waits for something from the server. It is `false` if nothing more comes.
+  /// Waits for something from the other side. It is `false` if nothing more comes.
   let async more &mut self : Result<bool, Error> =
     try await self.flush
 
@@ -109,13 +127,25 @@ impl Line
       self.start = 0
 
     let mut buffer: Vector<u8> = Vector.with_capacity PART
-    let arrived = try (await self.socket.read &mut buffer |> .map_err of_net)
+    let left = try self.time_left
+    let read = self.socket.read &mut buffer
+    let arrived = try ((if let Some left = left then await within left read else await read) |> .map_err of_net)
     return Ok false if arrived.is_empty
     let is_good = self.unpack arrived
     // The server gets to know why it isn't trusted.
     if is_good.is_err then _ = await self.flush
     try is_good
     Ok true
+
+  /// The clock is only asked if a request doesn't come at once.
+  let time_left &mut self : Result<Duration?, Error> =
+    let Some patience = self.patience else return Ok None
+    let since = self.since.unwrap_or Time.now
+    self.since = Some since
+    let used = since.elapsed
+    // `within` would still take what is already there, and more could always be there.
+    fail Error.Stopped .TimedOut if used >= patience
+    Ok (Some (patience - used))
 
   let count &self = self.bytes.len - self.start
 

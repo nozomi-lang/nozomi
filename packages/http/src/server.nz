@@ -1,0 +1,347 @@
+use Crate.{Error, Request, Response}
+use Crate.Line.{Line, of_client}
+use Crate.Wire.{
+  Fault,
+  all_of,
+  check_header,
+  chunks,
+  headers,
+  is_word,
+  length,
+  number,
+  part,
+  text_line,
+}
+
+const LONGEST_FIRST_LINE: usize = 8192
+/// The most bytes of the first line and the headers together.
+const LONGEST_HEAD: usize = 65_536
+const MOST_HEADERS: usize = 100
+/// What the server writes itself, or what is only about the connection to another server.
+const OWN = ["connection", "content-length", "date", "keep-alive", "transfer-encoding"]
+
+/// What all connections of one `serve` share.
+struct Rules
+  limit: usize
+  connections: usize
+  deadline: Duration
+  open: Atomic<usize>
+  /// It is closed when no new request is taken any more.
+  stopping: Channel<()>
+  /// The `date` of answers, and its second.
+  date: Mutex<(i64, String)>
+
+/// Why there is no request.
+enum End
+  /// The client has left, or `serve` is stopped.
+  | Gone
+  /// The client gets this status, and the connection ends.
+  | Refused u16
+
+let end_of (fault: Fault) =
+  match fault with
+    | .Broken (.Stopped .TimedOut) -> End.Refused 408
+    | .Broken _ | .Cut -> End.Gone
+    | .LongHead -> End.Refused 431
+    | .LongBody -> End.Refused 413
+    | .Nonsense _ -> End.Refused 400
+
+// ---- connections
+
+let async serve<E: Display> (listener: &Net.TcpListener) (answer: &Request -> async Result<Response, E>) limit connections deadline (until: async ()) : Result<(), Stopped> =
+  let rules = Rules { limit, connections, deadline, open: Atomic.new 0, stopping: Channel.new 1, date: Mutex.new (0, moment 0) }
+  await race (accept listener answer rules) (stop until rules)
+
+/// Its end stops the answers that still run.
+let async stop (until: async ()) (rules: &Rules) : Result<(), Stopped> =
+  await until
+  rules.stopping.close
+  await Time.sleep rules.deadline
+
+let async accept<E: Display> (listener: &Net.TcpListener) (answer: &Request -> async Result<Response, E>) (rules: &Rules) : Result<(), Stopped> =
+  let mut is_failing = false
+
+  await Task.scope fun tasks ->
+    while true
+      select
+        | Err (.Stopped why) <- rules.stopping.recv -> fail why
+        | _ <- rules.stopping.recv -> return Ok ()
+        | Ok socket <- listener.accept ->
+          is_failing = false
+          let others = rules.open.fetch_add 1 .Relaxed
+          // Those that hear why they are refused have a limit as well.
+          if others / 2 < rules.connections then
+            tasks.spawn_isolated (visit socket answer rules (others < rules.connections))
+          else
+            _ = rules.open.fetch_sub 1 .Relaxed
+        | Err (.Stopped why) <- listener.accept -> fail why
+        // The client has left before its turn.
+        | Err .Closed <- listener.accept -> ()
+        // No more files can be open, most of all. Others have to leave first.
+        | Err why <- listener.accept ->
+          if !is_failing then eprint "http: no connection can be accepted: #{why}"
+          is_failing = true
+          _ = await Time.sleep (millis 100)
+
+let async visit<E: Display> (socket: Net.TcpStream) (answer: &Request -> async Result<Response, E>) (rules: &Rules) (has_room: bool) : Result<(), Stopped> =
+  let mut line = of_client socket rules.deadline
+  if has_room then await talk &mut line answer rules else await refuse &mut line rules 503
+  _ = rules.open.fetch_sub 1 .Relaxed
+  Ok ()
+
+let async talk<E: Display> (line: &mut Line) (answer: &Request -> async Result<Response, E>) (rules: &Rules) =
+  while true
+    // Each request has the whole time.
+    line.since = None
+    // Some clients send the next request without waiting for the answer.
+    if line.count == 0 then return if !(await is_next &mut line rules)
+
+    match await read &mut line rules.limit with
+      | Err .Gone -> return
+      | Err (.Refused status) -> return await refuse &mut line rules status
+      | Ok (request, wants_more) ->
+        let given = match await answer request with
+          | Ok given -> given
+          | Err why -> failed request "#{why}"
+
+        let goes_on = wants_more && !rules.stopping.is_closed
+        let is_sent = await within rules.deadline (send &mut line rules request given goes_on)
+        return if is_sent.is_err || !goes_on
+
+/// Waits for the first bytes of a request.
+let async is_next (line: &mut Line) (rules: &Rules) : bool =
+  line.start = 0
+
+  select
+    | _ <- rules.stopping.recv -> false
+    | Ok bytes <- line.socket.read &mut line.bytes -> !bytes.is_empty
+    | Err _ <- line.socket.read &mut line.bytes -> false
+    | _ <- Time.sleep rules.deadline -> false
+
+/// Tells a client why, and hangs up. What it still sends is read for a while: if the system had
+/// to throw it away, the client could lose the answer as well.
+let async refuse (line: &mut Line) (rules: &Rules) (status: u16) =
+  let async last_words () : Result<(), Error> =
+    let (head, body) = head_of rules (short status) false false |> .unwrap_or ("", [])
+    try await line.write_both head body
+    _ = line.socket.finish
+    let mut rest: Vector<u8> = []
+
+    while true
+      match await line.socket.read &mut rest with
+        | Ok bytes -> return Ok () if bytes.is_empty
+        | Err _ -> return Ok ()
+
+  _ = await within (secs 2) last_words
+
+// ---- requests
+
+/// The next request, and whether the client may send another one after it.
+let async read (line: &mut Line) (limit: usize) : Result<(Request, bool), End> =
+  let mut left = LONGEST_FIRST_LINE
+
+  let line_or_fault = match await text_line &mut line &mut left with
+    // Some old clients send an empty line after a body.
+    | Ok "" -> await text_line &mut line &mut left
+    | other -> other
+
+  let first = match move line_or_fault with
+    | Ok first -> first
+    | Err .LongHead -> fail End.Refused 414
+    | Err why -> fail end_of why
+
+  let words = first.split " "
+  fail End.Refused 400 if words.len != 3 || !(is_word words[0])
+  let (method, target) = (words[0], words[1])
+
+  let is_new = match words[2] with
+    | "HTTP/1.1" -> true
+    | "HTTP/1.0" -> false
+    | version -> fail End.Refused (if version.starts_with "HTTP/" then 505 else 400)
+
+  let Some (path, query) = place method target else fail End.Refused 400
+  let mut left = LONGEST_HEAD - (LONGEST_FIRST_LINE - left)
+  let headers = try (await headers &mut line &mut left MOST_HEADERS |> .map_err end_of)
+  let hosts = all_of headers "host" |> .len
+  fail End.Refused 400 if hosts > 1 || is_new && hosts == 0
+  let body = try await body &mut line is_new headers limit
+  let is_last = all_of headers "connection" |> .any fun value -> value.split "," |> .any fun word -> word.trim.lower == "close"
+  Ok (Request { method: method.clone, path, query, headers, body }, is_new && !is_last)
+
+/// The path and the query of what is asked for.
+let place (method: &String) (target: &String) : (String, String)? =
+  // Spaces and line breaks can't be here any more, and other letters have to be sent as `%C3%A9`.
+  return None if target.bytes.any fun b -> b < 33 || b > 126
+  return Some ("*", "") if target == "*" && method == "OPTIONS"
+
+  // Everyone may ask as one asks a proxy, with the whole address.
+  let is_whole = target.get (0..7) |> .map (fun start -> start.lower == "http://") |> .unwrap_or false
+
+  let whole = if is_whole then
+    let rest = target.get (7..target.len) |> .unwrap_or ""
+    let at = rest.bytes.position (fun b -> b == 47 || b == 63) |> .unwrap_or rest.len
+    let rest = rest.get (at..rest.len) |> .unwrap_or ""
+    if rest.starts_with "/" then rest.clone else "/#{rest}"
+  else
+    target.clone
+
+  return None if !(whole.starts_with "/")
+  let (path, query) = whole.split_once "?" |> .unwrap_or (whole, "")
+  Some (path.clone, query.clone)
+
+let async body (line: &mut Line) (is_new: bool) (headers: &Vector<(String, String)>) (limit: usize) : Result<Vector<u8>, End> =
+  let (ways, sizes) = (all_of headers "transfer-encoding", all_of headers "content-length")
+  // With two of them, a proxy in front could see another end than this server, and the rest would
+  // be a request that it has never looked at.
+  fail End.Refused 400 if ways.len + sizes.len > 1 || !ways.is_empty && !is_new
+  fail End.Refused 501 if ways.any fun way -> way.lower != "chunked"
+  return Ok [] if ways.is_empty && sizes.is_empty
+  let size = if ways.is_empty then try (length sizes[0] |> .map_err end_of) else 0
+  fail End.Refused 413 if size > limit
+
+  if line.count == 0 && all_of headers "expect" |> .any (fun what -> what.lower == "100-continue") then
+    try (await line.write "HTTP/1.1 100 Continue\r\n\r\n".bytes |> .map_err fun _ -> End.Gone)
+
+  if !ways.is_empty then return await chunks &mut line limit |> .map_err end_of
+  let mut all: Vector<u8> = []
+  try (await part &mut line &mut all size limit |> .map_err end_of)
+  Ok all
+
+/// The value of a name in a query.
+let param (query: &String) (name: &String) : String? =
+  for pair in query.split "&"
+    let (key, value) = pair.split_once "=" |> .unwrap_or (pair, "")
+    return decoded value if decoded key == Some name.clone
+
+  None
+
+/// `%20` and `+` are a space.
+let decoded (text: &String) : String? =
+  let bytes = text.bytes
+  let mut all: Vector<u8> = []
+  let mut at: usize = 0
+
+  while at < bytes.len
+    let code = if bytes[at] == 37 then text.get (at + 1..at + 3) |> .and_then number else None
+
+    if let Some code = code then
+      all.push (u8.truncate_from code)
+      at += 3
+    else
+      all.push (if bytes[at] == 43 then 32 else bytes[at])
+      at += 1
+
+  String.from_utf8 all
+
+// ---- answers
+
+/// An answer of the server itself.
+let short (status: u16) = Response.new status "#{status} #{name_of status}\n"
+
+/// Says in one line what went wrong. Headers and bodies can have secrets in them, and a query too.
+let failed (request: &Request) (why: &String) =
+  let why = why.split_where (fun c -> c < ' ' || c == '\u{7f}') |> .filter (fun part -> !part.is_empty) |> .join " "
+  eprint "http: 500 for #{request.method} #{request.path}: #{why}"
+  short 500
+
+let async send (line: &mut Line) (rules: &Rules) (request: &Request) (given: Response) (goes_on: bool) : Result<(), Error> =
+  let is_head = request.method == "HEAD"
+
+  let (head, body) = match head_of rules given is_head goes_on with
+    | Ok both -> both
+    | Err why -> head_of rules (failed request why) is_head goes_on |> .unwrap_or ("", [])
+
+  await line.write_both head body
+
+/// What is sent before the body, and the body.
+let head_of (rules: &Rules) (given: Response) (is_head: bool) (goes_on: bool) : Result<(String, Vector<u8>), String> =
+  let { status, headers, body } = move given
+  fail "an answer can't have the status #{status}" if status < 200 || status > 999
+  let mut head = String.with_capacity 512
+  head.push_str "HTTP/1.1 #{status} #{name_of status}\r\ndate: #{rules.today}\r\n"
+  let has_body = status != 204 && status != 304
+  if has_body then head.push_str "content-length: #{body.len}\r\n"
+  if !goes_on then head.push_str "connection: close\r\n"
+
+  for (name, value) in headers
+    try check_header name value
+    if !(OWN.contains name.lower) then head.push_str "#{name}: #{value}\r\n"
+
+  head.push_str "\r\n"
+  Ok (head, if has_body && !is_head then body else [])
+
+impl Rules
+  let today &self : String =
+    let now = Time.unix_secs
+    let mut kept = self.date.lock
+    if kept.value.0 != now then kept.value = (now, moment now)
+    kept.value.1.clone
+
+/// As HTTP writes a moment: `Sun, 06 Nov 1994 08:49:37 GMT`.
+let moment (unix_secs: i64) =
+  let now = usize.truncate_from (unix_secs.max 0)
+  let (days, second) = (now / 86400, now % 86400)
+  // The years begin in March here, so that a leap day is the last one. 400 of them have 146097 days.
+  let day = days + 719_468
+  let (era, day) = (day / 146_097, day % 146_097)
+  let year = (day - day / 1460 + day / 36524 - day / 146_096) / 365
+  let day = day - (365 * year + year / 4 - year / 100)
+  let month = (5 * day + 2) / 153
+  let day = day - (153 * month + 2) / 5 + 1
+  let year = year + 400 * era + (if month > 9 then 1 else 0)
+  let months = ["Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb"]
+  let weekdays = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"]
+  let time = "#{second / 3600:02}:#{second / 60 % 60:02}:#{second % 60:02}"
+  "#{weekdays[days % 7]}, #{day:02} #{months[month]} #{year} #{time} GMT"
+
+#[test]
+let a_moment_is_written_as_http_wants_it () =
+  let cases: Vector<(i64, String)> = [
+    // A clock can be wrong.
+    (-5, "Thu, 01 Jan 1970 00:00:00 GMT"),
+    (0, "Thu, 01 Jan 1970 00:00:00 GMT"),
+    (784111777, "Sun, 06 Nov 1994 08:49:37 GMT"),
+    (951782400, "Tue, 29 Feb 2000 00:00:00 GMT"),
+    (1709251199, "Thu, 29 Feb 2024 23:59:59 GMT"),
+    (4107542399, "Sun, 28 Feb 2100 23:59:59 GMT"),
+    (4107542400, "Mon, 01 Mar 2100 00:00:00 GMT"),
+    (253402300799, "Fri, 31 Dec 9999 23:59:59 GMT"),
+  ]
+
+  for (now, expected) in cases
+    assert moment now == expected
+
+let name_of (status: u16) =
+  match status with
+    | 200 -> "OK"
+    | 201 -> "Created"
+    | 202 -> "Accepted"
+    | 204 -> "No Content"
+    | 301 -> "Moved Permanently"
+    | 302 -> "Found"
+    | 303 -> "See Other"
+    | 304 -> "Not Modified"
+    | 307 -> "Temporary Redirect"
+    | 308 -> "Permanent Redirect"
+    | 400 -> "Bad Request"
+    | 401 -> "Unauthorized"
+    | 403 -> "Forbidden"
+    | 404 -> "Not Found"
+    | 405 -> "Method Not Allowed"
+    | 408 -> "Request Timeout"
+    | 409 -> "Conflict"
+    | 410 -> "Gone"
+    | 413 -> "Content Too Large"
+    | 414 -> "URI Too Long"
+    | 415 -> "Unsupported Media Type"
+    | 422 -> "Unprocessable Content"
+    | 429 -> "Too Many Requests"
+    | 431 -> "Request Header Fields Too Large"
+    | 500 -> "Internal Server Error"
+    | 501 -> "Not Implemented"
+    | 502 -> "Bad Gateway"
+    | 503 -> "Service Unavailable"
+    | 504 -> "Gateway Timeout"
+    | 505 -> "HTTP Version Not Supported"
+    // Clients only look at the number.
+    | _ -> "-"
