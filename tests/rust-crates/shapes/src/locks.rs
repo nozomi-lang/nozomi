@@ -1,5 +1,39 @@
 //! Types and functions that leave something for the call to say.
 
+use std::marker::PhantomData;
+
+/// How long the key of a lock is, as `KeySizeUser` says it.
+pub trait Lock {
+    type Size: Size;
+}
+pub trait Size {
+    const LEN: usize;
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct Two;
+impl Size for Two {
+    const LEN: usize = 2;
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct Padlock;
+impl Lock for Padlock {
+    type Size = Two;
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cut<T, S>(Vec<T>, PhantomData<S>);
+impl<T: Clone, S: Size> Cut<T, S> {
+    pub fn of(items: &[T]) -> Self {
+        assert_eq!(items.len(), S::LEN);
+        Cut(items.to_vec(), PhantomData)
+    }
+}
+/// A `Cut`, which doesn't say of which lock it is.
+pub type KeyOf<L> = Cut<u8, <L as Lock>::Size>;
+
+pub fn opens<L: Lock>(_lock: &L, key: &KeyOf<L>) -> bool {
+    key.0.iter().all(|b| *b == 7)
+}
+
 #[derive(Debug)]
 pub struct TooShort;
 impl std::fmt::Display for TooShort {

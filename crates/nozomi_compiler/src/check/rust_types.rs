@@ -2,6 +2,7 @@
 
 use super::module::few;
 use super::*;
+use crate::lower::mentions;
 
 /// The impl of an operator: what it takes and returns.
 pub(super) struct Operator {
@@ -830,6 +831,18 @@ impl<'a> Checker<'a> {
         self.expect(&params[0].ty, &t, span);
         Some(*ret)
     }
+}
+
+/// `type Key<B> = GenericArray<u8, B::KeySize>`: nothing in a `Key` says what its `B` is, so
+/// this makes it a `GenericArray<u8, _>`.
+pub(super) fn without_lost_families(t: &Type, params: &[String]) -> Type {
+    let Type::Path { segments, args } = t else { return t.clone() };
+    let is_open = |t: &Type| matches!(t, Type::Path { segments, .. } if is_family(&segments.join(".")));
+    let is_seen = |p: &String| args.iter().any(|t| !is_open(t) && mentions(t, std::slice::from_ref(p)));
+    let lost: Vec<String> = params.iter().filter(|p| !is_seen(p)).cloned().collect();
+    let args = args.iter().map(|t| if is_open(t) && mentions(t, &lost) { Type::Infer } else { t.clone() });
+
+    Type::Path { segments: segments.clone(), args: args.collect() }
 }
 
 /// The name of the type that an impl is for, unless Nozomi has none for it.

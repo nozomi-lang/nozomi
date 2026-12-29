@@ -562,9 +562,9 @@ impl<'a> Checker<'a> {
         }
 
         let found = if tn.starts_with("Rust.") {
-            let of = self.aliased.and_then(|a| a.get(base)).map(|(open, t)| {
-                let open = open.iter().map(|p| (p.clone(), self.fresh(Kind::Any, base))).collect();
-                self.conv_type(t, &open, base)
+            let of = self.aliased.and_then(|a| a.get(base)).map(|(params, t)| {
+                let open = params.iter().map(|p| (p.clone(), self.fresh(Kind::Any, base))).collect();
+                self.conv_type(&rust_types::without_lost_families(t, params), &open, base)
             });
             let found = self.rust_method(name, of.as_ref(), &tn, span);
 

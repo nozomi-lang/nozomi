@@ -1,4 +1,4 @@
-use Rust.shapes.locks.{first_two, Ring, Wrong}
+use Rust.shapes.locks.{first_two, opens, KeyOf, Padlock, Ring, Wrong}
 
 // `first_two` can fail with any error, so it fails with the one that is wanted here.
 
@@ -7,6 +7,10 @@ let start (text: &String) : Result<String, Wrong> =
   Ok "#{two}…"
 
 let main () =
+  // A `KeyOf` is a list of some length, and doesn't say for which lock.
+  let key: KeyOf<Padlock> = KeyOf.of [7u8, 7]
+  print "#{opens &Padlock &key}"
+
   for text in ["tea", "t"]
     match start text with
       | Ok two -> print two
