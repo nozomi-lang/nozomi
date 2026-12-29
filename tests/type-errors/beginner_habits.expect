@@ -1,0 +1,6 @@
+error[type-mismatch]: `+=` doesn't join strings
+error[type-mismatch]: expected `i32`, found `f64`
+error[type-mismatch]: a `String` can't be indexed
+error[unused-result]: `==` compares two values; it doesn't assign
+error[unknown-name]: Nozomi has no `is` operator
+error[type-mismatch]: `i32` is a type, not a value

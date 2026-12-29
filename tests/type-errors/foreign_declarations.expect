@@ -1,0 +1,20 @@
+error[syntax]: a `.nz` file needs no `package` declaration
+error[syntax]: imports use `use`, not `import`
+error[syntax]: functions are written with `let`, not `fn`
+error[syntax]: functions are written with `let`, not `def`
+error[syntax]: functions are written with `let`, not `func`
+error[syntax]: functions are written with `let`, not `function`
+error[syntax]: named functions are written with `let`, not `fun`
+error[syntax]: async functions are written `let async`, not `async fn`
+error[syntax]: functions are written with `let`, not a return type in front
+error[syntax]: Nozomi has `struct` and `impl`, not `class`
+error[syntax]: Nozomi has `struct` and `impl`, not `data class`
+error[syntax]: Nozomi has `struct` and `impl`, not `public class`
+error[syntax]: Nozomi has `trait`, not `interface`
+error[syntax]: mutable variables are bound with `let mut`, not `var`
+error[syntax]: variables are bound with `let`, not `val`
+error[syntax]: Nozomi has `match`, not `switch`
+error[syntax]: Nozomi has `match`, not `when`
+error[syntax]: Nozomi has no `do { ... } while` loop
+error[syntax]: Nozomi has no `try / catch` blocks: errors are `Result` values
+error[syntax]: Nozomi has no `try / except` blocks: errors are `Result` values

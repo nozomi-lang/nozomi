@@ -1660,6 +1660,36 @@ impl Linker {
         let has_main = items.iter().any(|s| matches!(s, Stmt::Fns { fns, .. } if fns.iter().any(|f| f.name == "main")));
 
         if has_main {
+            let mut reported_foreign = false;
+            for stmt in &statements {
+                if let Stmt::Expr(Expr { kind: ExprKind::Call(f, _), .. }) = stmt {
+                    if let ExprKind::Name(n) = &f.kind {
+                        if n == "package" {
+                            self.error(
+                                "syntax",
+                                &f.span,
+                                "a `.nz` file needs no `package` declaration".into(),
+                                Some("each file is its own module; remove this line".into()),
+                            );
+                            reported_foreign = true;
+                            continue;
+                        }
+                        if n == "import" {
+                            self.error(
+                                "syntax",
+                                &f.span,
+                                "imports use `use`, not `import`".into(),
+                                Some("write `use Crate.Name` (or `use Package.Name`)".into()),
+                            );
+                            reported_foreign = true;
+                            continue;
+                        }
+                    }
+                }
+            }
+            if reported_foreign {
+                return;
+            }
             self.error(
                 "statement-beside-main",
                 &first,
@@ -2088,7 +2118,7 @@ impl Linker {
                                 self,
                                 format!("`Nozomi.{}` has no `{}`", path[1], path[2..].join(".")),
                                 "see its file in `std/`",
-                            )
+                            );
                         }
                     },
                 }
@@ -2103,7 +2133,7 @@ impl Linker {
                             self,
                             format!("`{last}` is inside a type, which `use` can't take apart"),
                             "use the type, and write the rest through it",
-                        )
+                        );
                     }
                     None => return None,
                 }

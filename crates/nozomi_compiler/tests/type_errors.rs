@@ -40,3 +40,106 @@ fn bad_programs_get_the_right_errors() {
 
     assert!(failures.is_empty(), "{} of {} files failed:\n{}", failures.len(), paths.len(), failures.join("\n"));
 }
+
+#[test]
+fn non_reserved_words_work_everywhere() {
+    let words = [
+        "switch",
+        "class",
+        "var",
+        "func",
+        "def",
+        "interface",
+        "import",
+        "lambda",
+        "package",
+        "public",
+        "private",
+        "static",
+        "fn",
+        "new",
+        "throw",
+        "int",
+        "pass",
+        "include",
+        "using",
+        "catch",
+        "namespace",
+        "object",
+        "data",
+        "void",
+        "float",
+        "double",
+        "long",
+        "short",
+        "except",
+        "finally",
+        "default",
+        "case",
+        "elif",
+        "elsif",
+        "elseif",
+        "is",
+        "null",
+        "from",
+        "loop",
+        "select",
+        "nil",
+        "extern",
+        "distinct",
+        "this",
+        "ignorable",
+        "override",
+        "final",
+        "abstract",
+        "virtual",
+        "sealed",
+        "export",
+        "yield",
+    ];
+    let mut failures = Vec::new();
+
+    for w in words {
+        let programs = [
+            // 1. Function called with a number
+            ("fn_num", format!("let {w} (n: i32) = print n\nlet main () =\n  {w} 5\n")),
+            // 2. Function called with brackets
+            ("fn_list", format!("let {w} (xs: &Vector<i32>) = print xs.len\nlet main () =\n  {w} [1, 2, 3]\n")),
+            // 3. Function called with a struct literal
+            (
+                "fn_struct",
+                format!("struct Q\n  n: i32\nlet {w} (q: Q) = print q.n\nlet main () =\n  {w} Q {{ n: 5 }}\n"),
+            ),
+            // 4. As a value
+            ("value", format!("let main () =\n  let {w} = 5i32\n  print {w}\n")),
+            // 5. Mutable value with += and =
+            ("mut_assign", format!("let main () =\n  let mut {w} = 1i32\n  {w} += 2\n  {w} = 5\n  print {w}\n")),
+            // 6. As a struct field
+            (
+                "field",
+                format!("struct Boxed\n  {w}: i32\nlet main () =\n  let b = Boxed {{ {w}: 5 }}\n  print b.{w}\n"),
+            ),
+            // 7. As an argument in a list
+            ("in_list", format!("let main () =\n  let {w} = 5i32\n  let xs = [{w}, 1]\n  print xs.len\n")),
+            // 8. In a match
+            (
+                "in_match",
+                format!(
+                    "let main () =\n  let {w} = 5i32\n  match {w} with\n    | 5 -> print \"ok\"\n    | _ -> print \"no\"\n"
+                ),
+            ),
+        ];
+
+        for (form, src) in programs {
+            let name = format!("{w}_{form}.nz");
+            let linked = link(&name, &src);
+            let errors = if linked.errors.is_empty() { check_file(&linked.file) } else { linked.errors };
+            if !errors.is_empty() {
+                let msgs: Vec<String> = errors.iter().map(|e| format!("error[{}]: {}", e.code, e.message)).collect();
+                failures.push(format!("{w} ({form}): {}", msgs.join("; ")));
+            }
+        }
+    }
+
+    assert!(failures.is_empty(), "{} of {} checks failed:\n{}", failures.len(), words.len() * 8, failures.join("\n"));
+}

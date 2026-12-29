@@ -303,6 +303,24 @@ impl<'s> Parser<'s> {
     }
     /// The `then` or `with` between what started at `start` and its block.
     fn expect_word_before_block(&mut self, start: usize, word: Keyword) -> PResult<()> {
+        if self.at_p(Punct::LBrace) {
+            let span = self.peek().span.clone();
+            let (msg, help) = if word == Keyword::Then {
+                (
+                    "`if` uses `then` and indentation, not `{ ... }`",
+                    "write `if condition then` and indent the lines below it",
+                )
+            } else {
+                (
+                    "`match` uses `with` and indentation, not `{ ... }`",
+                    "write `match value with` and indented `| pattern -> body` arms",
+                )
+            };
+            self.mistake(span, msg, help, Vec::new());
+            self.skip_braces();
+            return Err(());
+        }
+
         let has_colon = self.at_p(Punct::Colon) && self.peek_at(1).kind == K::Indent;
 
         if self.kind() != K::Indent && !has_colon {

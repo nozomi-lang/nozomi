@@ -228,6 +228,14 @@ impl<'a> Checker<'a> {
     }
 
     pub(super) fn ignore(&mut self, e: &Expr, t: Ty) {
+        if let ExprKind::Binary(BinOp::Eq, lhs, _) = &e.kind {
+            if Self::is_place(lhs) {
+                let err = self.error("unused-result", &e.span, "`==` compares two values; it doesn't assign");
+                err.help = Some("write `=` to change it, or `_ = …` to ignore the comparison".into());
+                return;
+            }
+        }
+
         let mut calls = Vec::new();
         last_calls(e, &mut calls);
         self.ignored.push((last_expr_span(e), t, calls));
@@ -295,11 +303,24 @@ impl<'a> Checker<'a> {
         }
 
         if let Some(op) = op.filter(|op| !self.adds_durations(*op, &tt, &vt)) {
+            if op == BinOp::Add && self.resolve(&tt) == con("String") {
+                let e = self.error("type-mismatch", span, "`+=` doesn't join strings");
+                e.help = Some("write `s.push_str \"!\"` or `s = \"#{s}!\"`".into());
+                return;
+            }
+
             self.require_kind(&tt, Kind::Num, span, &format!("`{}=`", op.text()));
             self.int_ops.push((span.clone(), tt.clone()));
         }
 
         self.expect(&tt, &vt, &value.span);
+    }
+
+    fn is_place(mut e: &Expr) -> bool {
+        while let ExprKind::Field(base, _) | ExprKind::Index(base, _) = &e.kind {
+            e = base;
+        }
+        matches!(&e.kind, ExprKind::Name(_))
     }
 
     /// What is in `code` would have got its types from a line with an error.

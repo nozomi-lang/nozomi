@@ -1,0 +1,3 @@
+error[syntax]: `if` uses `then` and indentation, not `{ ... }`
+error[syntax]: `match` uses `with` and indentation, not `{ ... }`
+error[syntax]: maps aren't written with `{ ... }`

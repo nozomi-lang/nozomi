@@ -734,6 +734,9 @@ impl<'a> Checker<'a> {
                 let has = |name| matches!(other, Ty::Con(n, _) if self.has_method(n, name));
 
                 let help = match () {
+                    _ if *other == con("String") => {
+                        Some("use `s.chars.get 0` for a character, or `s.bytes.get 0` for a byte")
+                    }
                     _ if has("get") => Some("write `.get key`, which returns an Option"),
                     _ if has("value") => Some("write `.value[…]`: `value` is what it holds"),
                     _ => None,
@@ -891,8 +894,7 @@ const SEARCHES: &[&str] = &[
 
 /// Every name that `builtin_method` or `builtin_static` knows, without those of
 /// `Intrinsics`, which only the library uses.
-const BUILT_IN: &str =
-    "len is_empty lower upper trim trim_start trim_end clone share lines words chars bytes parse parse_base push_str push clear \
+const BUILT_IN: &str = "len is_empty lower upper trim trim_start trim_end clone share lines words chars bytes parse parse_base push_str push clear \
     contains starts_with ends_with split replace repeat find find_from get count pop first last iter collect sum max min \
     reverse reversed sort enumerate insert remove map filter filter_map flat_map take_while skip_while chunks windows \
     fold any all join zip sort_by sort_with swap split_off \

@@ -1,0 +1,69 @@
+// Declarations and blocks written as in Rust, Python, Go, TypeScript, Kotlin, C# or C++.
+package main
+import math
+
+fn add(a: i32, b: i32) -> i32 {
+  a + b
+}
+
+def sub(a, b):
+  return a - b
+
+func mul(a int, b int) int {
+  return a * b
+}
+
+function div(a: i32, b: i32): i32 {
+  return a / b
+}
+
+fun mod_op(a: i32, b: i32): i32 {
+  return a % b
+}
+
+async fn fetch() =
+  print "hi"
+
+int run_c() {
+  return 0;
+}
+
+class Dog:
+  name: String
+
+data class Point(val x: i32, val y: i32)
+
+public class App {
+  public static void main() {}
+}
+
+interface Greeter {
+  greet(): String
+}
+
+let main () =
+  var x = 5i32
+  val y = 6i32
+  print (x + y)
+  switch x {
+  case 5:
+    print "five"
+  default:
+    print "other"
+  }
+  when (x) {
+    5 -> print "five"
+    else -> print "other"
+  }
+  do {
+    x += 1
+  } while (x < 10)
+  try {
+    print "hi"
+  } catch (e) {
+    print "err"
+  }
+  try:
+    print "hi"
+  except:
+    print "err"

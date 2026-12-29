@@ -1,0 +1,17 @@
+// Common type-level habits from other languages: += on String, int + float, str[0],
+// == for assignment on a mutable variable, `x is None`, and C-style `(i32) 3.5`.
+let main () =
+  let mut s = "hi"
+  s += "!"
+  let a: i32 = 1
+  let b: f64 = 2.5
+  let _ = a + b
+  let c = s[0]
+  print c
+  let mut x = 1i32
+  x == 2i32
+  print x
+  let opt: i32? = None
+  if opt is None then print "empty"
+  let y = (i32) 3.5
+  print y

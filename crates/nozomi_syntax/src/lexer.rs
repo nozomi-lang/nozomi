@@ -437,6 +437,7 @@ impl<'a> Lexer<'a> {
                 self.lex_raw_string(start)
             }
             Some(b'\'') => self.lex_quote(start),
+            Some(b'`') => self.lex_backtick(start),
             Some(b'0') if matches!(self.peek_at(1), Some(b'x') | Some(b'X')) => self.lex_number(start),
             Some(c) if c.is_ascii_digit() => self.lex_number(start),
             Some(c) if is_ident_start(c) => self.lex_ident(start),
@@ -623,6 +624,26 @@ impl<'a> Lexer<'a> {
             return;
         }
 
+        // If another `'` closes on the same line (and isn't starting a second lifetime like `&'a`),
+        // it's a single-quoted string like `'hello'`.
+        let after_lifetime_intro =
+            matches!(self.tokens.last().map(|t| &t.kind), Some(TokenKind::Punct(Punct::Amp | Punct::Lt)));
+        if !after_lifetime_intro {
+            if let Some(rel) = self.source[self.pos..].find(['\'', '\n']) {
+                let close = self.pos + rel;
+                let starts_next_ident = self.bytes.get(close + 1).is_some_and(|&c| is_ident_start(c));
+                if self.bytes[close] == b'\'' && !starts_next_ident {
+                    self.skip_to(close + 1);
+                    self.error(
+                        start,
+                        "strings use double quotes, not single quotes: write `\"...\"` (`'a'` is for a single `char`)",
+                    );
+                    self.push_token(TokenKind::Literal, start);
+                    return;
+                }
+            }
+        }
+
         // Otherwise a lifetime: 'name, no closing quote.
         while let Some(c) = self.peek() {
             if is_ident_continue(c) {
@@ -637,6 +658,19 @@ impl<'a> Lexer<'a> {
         }
 
         self.push_token(TokenKind::Lifetime, start);
+    }
+
+    /// Backtick template literals from JavaScript/TypeScript/Go.
+    fn lex_backtick(&mut self, start: usize) {
+        self.bump(); // opening `
+        while let Some(c) = self.peek() {
+            self.bump();
+            if c == b'`' {
+                break;
+            }
+        }
+        self.error(start, "strings use double quotes and `#{...}`, not backticks: write `\"hello #{name}\"`");
+        self.push_token(TokenKind::Literal, start);
     }
 
     /// A `\` starts no lifetime, so this is a character up to the next quote.

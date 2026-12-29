@@ -1,0 +1,13 @@
+// Curly braces used for blocks, match arms, or maps.
+let main () =
+  let x = 5i32
+  if (x > 3) {
+    print "big"
+  }
+  let y = Some 5i32
+  match y {
+    Some(n) => print n,
+    None => print 0,
+  }
+  let d = {"a": 1, "b": 2}
+  print d

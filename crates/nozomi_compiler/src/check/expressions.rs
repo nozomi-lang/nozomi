@@ -114,6 +114,17 @@ impl<'a> Checker<'a> {
                 self.member(&bt, name, span)
             }
             ExprKind::Call(f, args) => {
+                if let Some(first) = args.first() {
+                    if first.label.is_none()
+                        && matches!(&first.value.kind, ExprKind::Name(n) if n == "is")
+                        && self.lookup("is").is_none()
+                    {
+                        let e = self.error("unknown-name", &first.value.span, "Nozomi has no `is` operator");
+                        e.help = Some("write `==`, or `.is_none` / `match` for an Option".into());
+                        return Ty::Error;
+                    }
+                }
+
                 if matches!(&f.kind, ExprKind::Name(n) if n == "assert") {
                     if let [asserted] = args.as_slice() {
                         match &asserted.value.kind {
@@ -898,7 +909,23 @@ impl<'a> Checker<'a> {
                     return con("String");
                 }
 
+                let errors = self.errors.len();
                 self.expect(&lt, &rt, &b.span);
+                if self.errors.len() > errors {
+                    let (l, r) = (self.resolve(&lt), self.resolve(&rt));
+                    if let (Ty::Con(ln, _), Ty::Con(rn, _)) = (&l, &r) {
+                        let (li, lf) = (INTS.contains(&ln.as_str()), FLOATS.contains(&ln.as_str()));
+                        let (ri, rf) = (INTS.contains(&rn.as_str()), FLOATS.contains(&rn.as_str()));
+                        if (li && rf) || (lf && ri) {
+                            let target = if lf { ln } else { rn };
+                            if let Some(e) = self.errors.last_mut().filter(|e| e.help.is_none()) {
+                                e.help = Some(format!(
+                                    "integers and floats aren't mixed: convert one with `{target}.from x`"
+                                ));
+                            }
+                        }
+                    }
+                }
                 let fits = self.require_kind(&lt, Kind::Num, span, &format!("`{}`", op.text()));
                 self.int_ops.push((span.clone(), lt.clone()));
 
@@ -1384,7 +1411,11 @@ impl<'a> Checker<'a> {
 
         if self.is_type_name(n) {
             let e = self.error("type-mismatch", span, format!("`{n}` is a type, not a value"));
-            e.help = Some(format!("call one of its functions, as in `{n}.new`"));
+            e.help = Some(if INTS.contains(&n) || FLOATS.contains(&n) {
+                format!("to convert a number, write `{n}.from x` or `{n}.truncate_from x`")
+            } else {
+                format!("call one of its functions, as in `{n}.new`")
+            });
             return Ty::Error;
         }
 

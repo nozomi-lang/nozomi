@@ -106,6 +106,28 @@ impl Parser<'_> {
         self.conversions(&lhs);
 
         loop {
+            if self.at_p(Punct::Plus) && self.peek_at(1).kind == K::P(Punct::Plus) && self.peek_at(1).touches {
+                let span = self.bump().span.start..self.bump().span.end;
+                self.mistake(
+                    span.clone(),
+                    "Nozomi has no `++`: write `x += 1`",
+                    "write `x += 1`",
+                    vec![(span, " += 1".into())],
+                );
+                break;
+            }
+
+            if self.at_p(Punct::Minus) && self.peek_at(1).kind == K::P(Punct::Minus) && self.peek_at(1).touches {
+                let span = self.bump().span.start..self.bump().span.end;
+                self.mistake(
+                    span.clone(),
+                    "Nozomi has no `--`: write `x -= 1`",
+                    "write `x -= 1`",
+                    vec![(span, " -= 1".into())],
+                );
+                break;
+            }
+
             let Some((op, prec)) = self.binop() else { break };
 
             if prec < min {
@@ -114,6 +136,10 @@ impl Parser<'_> {
 
             let rhs = self.node(NodeKind::BinOp, |p| {
                 p.bump();
+                if op == BinOp::Eq && p.at_p(Punct::Assign) && p.peek().touches {
+                    let extra = p.bump().span;
+                    p.mistake(extra.clone(), "equality is `==`, not `===`", "write `==`", vec![(extra, String::new())]);
+                }
                 let rhs = p.binary(prec + 1)?;
 
                 if op == BinOp::Pipe && p.at_p(Punct::LBracket) && p.peek().touches {
@@ -268,8 +294,9 @@ impl Parser<'_> {
         match t.kind {
             K::Ident => !matches!(self.text(), "as" | "deriving" | "do") && !(self.else_taken && self.at_elif()),
             K::Lit | K::P(Punct::LParen) | K::P(Punct::LBracket) | K::P(Punct::Amp) | K::P(Punct::Tilde) => true,
-            K::P(Punct::LBrace) => true,
+            K::P(Punct::LBrace) => self.brace_has_with(),
             K::P(Punct::Dot) => !t.first_on_line && matches!(self.peek_at(1).kind, K::Ident | K::Lit),
+            K::P(Punct::Pipe) if self.at_rust_closure() => true,
             K::Kw(Keyword::Fun | Keyword::Function | Keyword::Move) => true,
             K::Kw(Keyword::Async) => self.peek_at(1).kind == K::Kw(Keyword::Fun),
             K::Kw(Keyword::True) | K::Kw(Keyword::False) | K::Kw(Keyword::Unsafe) => true,
@@ -667,12 +694,62 @@ impl Parser<'_> {
         Ok(None)
     }
 
-    /// Rust's `?` after a call: say what to write, and go on as if it was.
+    /// Rust's `?` after a call, plus `?.`, `??`, `?:`, and `? :` from other languages.
     pub(super) fn question_marks(&mut self, mut e: Expr, start: usize) -> PResult<Expr> {
         while self.at_p(Punct::Question) {
             // `???` is a typed hole, not three `?`.
             if self.peek_at(1).kind == K::P(Punct::Question) && self.peek_at(1).touches {
-                break;
+                if self.peek_at(2).kind == K::P(Punct::Question) && self.peek_at(2).touches {
+                    break;
+                }
+                let span = self.bump().span.start..self.bump().span.end;
+                self.mistake(
+                    span,
+                    "Nozomi has no `??`: write `x.unwrap_or default`",
+                    "write `x.unwrap_or default`",
+                    Vec::new(),
+                );
+                let _ = self.expr();
+                return Ok(e);
+            }
+
+            if self.peek_at(1).kind == K::P(Punct::Dot) && self.peek_at(1).touches {
+                let span = self.bump().span.start..self.bump().span.end;
+                self.mistake(
+                    span,
+                    "Nozomi has no `?.`: use `match` or `.map`",
+                    "write `u.map (fun x -> x.field)` or `match u with`",
+                    Vec::new(),
+                );
+                let _ = self.ident();
+                return Ok(e);
+            }
+
+            if self.peek_at(1).kind == K::P(Punct::Colon) && self.peek_at(1).touches {
+                let span = self.bump().span.start..self.bump().span.end;
+                self.mistake(
+                    span,
+                    "Nozomi has no `?:`: write `x.unwrap_or default`",
+                    "write `x.unwrap_or default`",
+                    Vec::new(),
+                );
+                let _ = self.expr();
+                return Ok(e);
+            }
+
+            if !self.peek().touches && self.line_has_colon() {
+                let span = self.bump().span;
+                self.mistake(
+                    span,
+                    "Nozomi has no `? :` ternary operator",
+                    "write `if condition then a else b`",
+                    Vec::new(),
+                );
+                let _ = self.expr();
+                if self.eat_p(Punct::Colon) {
+                    let _ = self.expr();
+                }
+                return Ok(e);
             }
 
             let span = self.peek().span.clone();
@@ -684,6 +761,50 @@ impl Parser<'_> {
         }
 
         Ok(e)
+    }
+
+    fn line_has_colon(&self) -> bool {
+        let mut depth = 0usize;
+        let mut i = 1;
+        loop {
+            match self.peek_at(i).kind {
+                K::P(Punct::LParen | Punct::LBracket | Punct::LBrace) => depth += 1,
+                K::P(Punct::RParen | Punct::RBracket | Punct::RBrace) => depth = depth.saturating_sub(1),
+                K::P(Punct::Colon) if depth == 0 => return true,
+                K::Newline | K::Indent | K::Dedent | K::Eof => return false,
+                _ => {}
+            }
+            i += 1;
+        }
+    }
+
+    fn at_python_lambda(&self) -> bool {
+        let mut i = 1;
+        loop {
+            let t = self.peek_at(i);
+            if t.first_on_line {
+                return false;
+            }
+            match t.kind {
+                K::P(Punct::Colon) => return true,
+                K::Ident | K::P(Punct::Comma) => i += 1,
+                _ => return false,
+            }
+        }
+    }
+
+    fn at_rust_closure(&self) -> bool {
+        if !self.at_p(Punct::Pipe) || self.peek().first_on_line {
+            return false;
+        }
+        let mut i = 1;
+        loop {
+            match self.peek_at(i).kind {
+                K::P(Punct::Pipe) => return true,
+                K::Ident | K::P(Punct::Comma | Punct::Colon) => i += 1,
+                _ => return false,
+            }
+        }
     }
 
     /// `then.Some`: no value is before the `.`, so it has no field.
@@ -745,10 +866,59 @@ impl Parser<'_> {
                     let idx = self.node(NodeKind::Index, |p| {
                         p.bump();
                         let idx = p.index()?;
+                        if p.at_p(Punct::Colon) {
+                            let colon = p.bump().span;
+                            p.mistake(colon, "slices use `..`, not `:`", "write `&xs[1..3]`", Vec::new());
+                            if !p.at_p(Punct::RBracket) {
+                                let _ = p.expr();
+                            }
+                        }
                         p.expect_p(Punct::RBracket)?;
                         Ok(idx)
                     })?;
                     e = Expr { kind: ExprKind::Index(Box::new(e), Box::new(idx)), span: self.span_from(start) };
+                }
+                K::P(Punct::Bang) if matches!(next.kind, K::P(Punct::LParen | Punct::LBracket | Punct::LBrace)) => {
+                    let span = self.bump().span;
+                    let (msg, help) = match &e.kind {
+                        ExprKind::Name(n) if matches!(n.as_str(), "println" | "print" | "eprintln") => (
+                            "Nozomi has no `!` macros: write `print ...`",
+                            "write `print \"hello\"` (no `!` or parentheses needed)",
+                        ),
+                        ExprKind::Name(n) if n == "vec" => (
+                            "Nozomi has no `vec![...]`: write `[1, 2, 3]`",
+                            "list literals are already `Vector`s: `[1, 2, 3]`",
+                        ),
+                        ExprKind::Name(n) if n == "format" => (
+                            "Nozomi has no `format!(...)`: write `\"#{...}\"`",
+                            "strings interpolate directly with `#{...}`",
+                        ),
+                        _ => ("Nozomi has no `!` macros", "call an ordinary function without `!`"),
+                    };
+                    self.mistake(span, msg, help, Vec::new());
+                    let close = match self.kind() {
+                        K::P(Punct::LParen) => Punct::RParen,
+                        K::P(Punct::LBracket) => Punct::RBracket,
+                        _ => Punct::RBrace,
+                    };
+                    let open = match close {
+                        Punct::RParen => Punct::LParen,
+                        Punct::RBracket => Punct::LBracket,
+                        _ => Punct::LBrace,
+                    };
+                    let mut depth = 0usize;
+                    while self.kind() != K::Eof {
+                        let k = self.bump().kind;
+                        if k == K::P(open) {
+                            depth += 1;
+                        } else if k == K::P(close) {
+                            depth = depth.saturating_sub(1);
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                    }
+                    return Ok(Expr { kind: ExprKind::Unit, span: self.span_from(start) });
                 }
                 // `query<(&mut Transform, &Velocity)>`: type arguments.
                 K::P(Punct::Lt) if self.type_args_ahead() => drop(self.type_args()?),
@@ -787,11 +957,53 @@ impl Parser<'_> {
                     && self.peek_at(1).touches
                     && self.text_of(self.peek_at(1)).starts_with('"') =>
             {
-                // A tagged string: `sql"…"`.
+                // A tagged string: `sql"…"`. Python `f"…"` is a common mistake.
+                let tag_span = self.peek().span.clone();
                 let tag = self.bump_text();
                 let t = self.bump();
-                let parts = self.string_parts(t.span.start + 1, t.span.end - 1, false)?;
-                ExprKind::Tagged { tag, parts }
+                if tag == "f" {
+                    self.mistake(
+                        tag_span,
+                        "strings don't need an `f` prefix: write `\"hello #{name}\"`",
+                        "ordinary `\"...\"` strings already interpolate with `#{...}`",
+                        Vec::new(),
+                    );
+                    ExprKind::Str(Vec::new())
+                } else {
+                    let parts = self.string_parts(t.span.start + 1, t.span.end - 1, false)?;
+                    ExprKind::Tagged { tag, parts }
+                }
+            }
+            K::Ident if self.text() == "lambda" && self.at_python_lambda() => {
+                let span = self.bump().span;
+                self.mistake(
+                    span,
+                    "anonymous functions are written `fun x -> ...`, not `lambda x: ...`",
+                    "write `fun x -> x + 1`",
+                    Vec::new(),
+                );
+                while !matches!(self.kind(), K::P(Punct::Colon) | K::Newline | K::Dedent | K::Eof) {
+                    self.bump();
+                }
+                if self.eat_p(Punct::Colon) {
+                    let _ = self.expr();
+                }
+                ExprKind::Unit
+            }
+            K::P(Punct::Pipe) if self.at_rust_closure() => {
+                let span = self.bump().span;
+                self.mistake(
+                    span,
+                    "closures are written `fun x -> ...`, not `|x| ...`",
+                    "write `fun x -> x + 1`",
+                    Vec::new(),
+                );
+                while !matches!(self.kind(), K::P(Punct::Pipe) | K::Newline | K::Dedent | K::Eof) {
+                    self.bump();
+                }
+                self.eat_p(Punct::Pipe);
+                let _ = self.expr();
+                ExprKind::Unit
             }
             K::Ident if matches!(self.text(), "return" | "break" | "fail") => {
                 let s = self.jump()?;
@@ -874,6 +1086,35 @@ impl Parser<'_> {
                             break;
                         }
 
+                        if p.at_kw(Keyword::For) && items.len() == 1 {
+                            let span = p.bump().span;
+                            p.mistake(
+                                span,
+                                "Nozomi has no list comprehensions",
+                                "write `xs.map (fun x -> ...)` or build a `Vector.new` in a `for` loop",
+                                Vec::new(),
+                            );
+                            let mut depth = 1usize;
+                            while depth > 0 && p.kind() != K::Eof {
+                                match p.peek().kind {
+                                    K::P(Punct::LBracket) => {
+                                        depth += 1;
+                                        p.bump();
+                                    }
+                                    K::P(Punct::RBracket) => {
+                                        depth -= 1;
+                                        if depth > 0 {
+                                            p.bump();
+                                        }
+                                    }
+                                    _ => {
+                                        p.bump();
+                                    }
+                                }
+                            }
+                            break;
+                        }
+
                         if !p.eat_p(Punct::Comma) {
                             break;
                         }
@@ -950,6 +1191,31 @@ impl Parser<'_> {
 
     /// `{ order with status: … }`
     pub(super) fn record_update(&mut self) -> PResult<ExprKind> {
+        let start = self.peek().span.clone();
+        if self.peek_at(1).kind == K::P(Punct::RBrace)
+            || (self.peek_at(1).kind == K::Lit && self.peek_at(2).kind == K::P(Punct::Colon))
+        {
+            self.mistake(
+                start,
+                "maps aren't written with `{ ... }`",
+                "write `let mut m = Map.new` and `m[\"a\"] = 1`",
+                Vec::new(),
+            );
+            self.skip_braces();
+            return Ok(ExprKind::Unit);
+        }
+
+        if !self.brace_has_with() {
+            self.mistake(
+                start,
+                "blocks use indentation, not `{ ... }`",
+                "leave out `{` and `}`, and indent the lines below `then`, `with`, or `=`",
+                Vec::new(),
+            );
+            self.skip_braces();
+            return Ok(ExprKind::Unit);
+        }
+
         self.bump();
         let base = self.expr()?;
         self.expect_kw(Keyword::With)?;
@@ -967,6 +1233,48 @@ impl Parser<'_> {
 
         self.expect_p(Punct::RBrace)?;
         Ok(ExprKind::RecordUpdate { base: Box::new(base), fields })
+    }
+
+    /// Does the `{ ... }` starting here contain `with` at depth 1 (a record update)?
+    pub(super) fn brace_has_with(&self) -> bool {
+        let mut depth = 0usize;
+        let mut i = 0;
+
+        while let Some(t) = self.toks.get(self.pos + i) {
+            match t.kind {
+                K::P(Punct::LBrace) => depth += 1,
+                K::P(Punct::RBrace) => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        return false;
+                    }
+                }
+                K::Kw(Keyword::With) if depth == 1 => return true,
+                K::Eof => return false,
+                _ => {}
+            }
+            i += 1;
+        }
+
+        false
+    }
+
+    /// Skip `{ ... }` matching the `{` at the current position.
+    pub(super) fn skip_braces(&mut self) {
+        let mut depth = 0usize;
+
+        while self.kind() != K::Eof {
+            match self.bump().kind {
+                K::P(Punct::LBrace) => depth += 1,
+                K::P(Punct::RBrace) => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
     /// `fun x (y: u32) () -> body`

@@ -87,10 +87,11 @@ impl Parser<'_> {
     }
 
     pub(super) fn statement_into(&mut self, out: &mut Vec<Stmt>) {
-        let (before, start) = (self.pos, self.peek().span.start);
+        let (before, start, errors, steps) = (self.pos, self.peek().span.start, self.errors.len(), self.steps.len());
 
         match self.statement() {
             Ok(mut stmt) => {
+                let mut had_tail_error = false;
                 match &mut stmt {
                     Stmt::Struct(d) => self.type_attributes(out, &mut d.attributes),
                     Stmt::Enum(d) => self.type_attributes(out, &mut d.attributes),
@@ -103,28 +104,53 @@ impl Parser<'_> {
 
                 if self.assign_op().is_some() {
                     let op = self.peek().span.clone();
-                    self.rest_of_line();
-                    let end = self.peek().span.start;
+                    if self.at_p(Punct::Assign) && self.peek_at(1).kind == K::P(Punct::Gt) && self.peek_at(1).touches {
+                        let arrow = op.start..self.peek_at(1).span.end;
+                        self.rest_of_line();
+                        self.mistake(
+                            arrow,
+                            "arrow functions are written `fun a -> ...`, not `(a) => ...`",
+                            "write `let f a = ...` or `let f = fun a -> ...`",
+                            Vec::new(),
+                        );
+                    } else {
+                        self.rest_of_line();
+                        let end = self.peek().span.start;
 
-                    match &stmt {
-                        Stmt::Let { value, .. } if let Some(closure) = value.open_closure() => {
-                            self.change_as_value(op, closure, end);
-                        }
-                        _ => {
-                            let help = "put it on a line of its own, below the `=` or `->`";
-                            self.mistake(op, "a change can't be the value of something", help, vec![]);
+                        match &stmt {
+                            Stmt::Let { value, .. } if let Some(closure) = value.open_closure() => {
+                                self.change_as_value(op, closure, end);
+                            }
+                            _ => {
+                                let help = "put it on a line of its own, below the `=` or `->`";
+                                self.mistake(op, "a change can't be the value of something", help, vec![]);
+                            }
                         }
                     }
                 }
 
+                if !self.at_line_end() {
+                    had_tail_error = true;
+                }
+
+                if (had_tail_error || self.errors.len() > errors)
+                    && self.try_foreign_statement(before, start, errors, steps, out)
+                {
+                    return;
+                }
+
                 out.push(stmt);
 
-                if !self.at_line_end() {
+                if had_tail_error {
                     let _ = self.error_here("expected the end of the line");
                     self.rest_of_line();
                 }
             }
-            Err(()) => self.skip_line(),
+            Err(()) => {
+                if !self.try_foreign_statement(before, start, errors, steps, out) {
+                    self.skip_line();
+                }
+            }
         }
 
         if self.pos == before {
@@ -275,6 +301,26 @@ impl Parser<'_> {
         self.statement_at = self.pos;
 
         match self.kind() {
+            K::P(Punct::Hash) if self.peek_at(1).kind != K::P(Punct::LBracket) => {
+                let hash = self.peek().span.clone();
+                if self.peek_at(1).kind == K::Ident && self.text_of(self.peek_at(1)) == "include" {
+                    self.mistake(
+                        hash,
+                        "Nozomi has no `#include`: write `use Crate.Name`",
+                        "write `use Crate.Name`",
+                        Vec::new(),
+                    );
+                } else {
+                    self.mistake(
+                        hash.clone(),
+                        "comments start with `//`, not `#`",
+                        "write `// ...`",
+                        vec![(hash, "//".into())],
+                    );
+                }
+                self.skip_line();
+                Ok(Stmt::Decl { kind: "foreign", span: self.span_from(start) })
+            }
             K::P(Punct::Hash) => {
                 // `#[attr]` on its own line: kept as a declaration.
                 self.flat_node(NodeKind::Attribute, |p| p.skip_brackets_after_hash());
@@ -309,6 +355,13 @@ impl Parser<'_> {
                 }
 
                 Ok(stmt)
+            }
+            K::Kw(Keyword::Val)
+                if self.peek_at(1).kind == K::Ident
+                    && !self.peek_at(1).first_on_line
+                    && self.peek_at(2).kind == K::P(Punct::Assign) =>
+            {
+                self.foreign_binding(start, false)
             }
             K::Kw(Keyword::Val) => Ok(self.node(NodeKind::ValLine, |p| p.val_or_skip(start, false))),
             K::Ident
@@ -369,7 +422,31 @@ impl Parser<'_> {
             K::Ident if matches!(self.text(), "break" | "fail") => self.jump(),
             K::Ident if self.text() == "next" && self.peek_at(1).kind == K::Kw(Keyword::If) => self.jump(),
             _ => {
+                if let Some(stmt) = self.reserved_foreign_statement(start) {
+                    return stmt;
+                }
+
                 let target = self.expr()?;
+
+                if self.at_p(Punct::Colon) && self.peek_at(1).kind == K::P(Punct::Assign) && self.peek_at(1).touches {
+                    let op = self.bump().span.start..self.bump().span.end;
+                    let mut edits = vec![(op.clone(), "=".into())];
+                    if let ExprKind::Name(name) = target.kind {
+                        edits.insert(0, (target.span.start..target.span.start, "let ".into()));
+                        self.mistake(
+                            op,
+                            "variables are bound with `let`, not `:=`",
+                            &format!("write `let {name} = ...`"),
+                            edits,
+                        );
+                        let pat = Pat { kind: PatKind::Bind { name, mutable: false }, span: target.span };
+                        let value = self.expr_or_block()?;
+                        return Ok(Stmt::Let { pat, ty: None, value, else_: None, span: self.span_from(start) });
+                    }
+                    self.mistake(op, "variables are bound with `let`, not `:=`", "write `let x = ...`", Vec::new());
+                    let _ = self.expr_or_block()?;
+                    return Ok(Stmt::Decl { kind: "foreign", span: self.span_from(start) });
+                }
 
                 if let Some(op) = self.assign_op() {
                     let value = self.assignment()?;
@@ -380,10 +457,280 @@ impl Parser<'_> {
                         return Ok(Stmt::Let { pat, ty: None, value, else_: None, span: self.span_from(start) });
                     }
 
+                    // `var x = 5`: a function call can never be assigned to in Nozomi.
+                    if op.is_none() {
+                        if let ExprKind::Call(f, args) = &target.kind {
+                            if matches!(&f.kind, ExprKind::Name(n) if n == "var")
+                                && args.len() == 1
+                                && args[0].label.is_none()
+                            {
+                                if let ExprKind::Name(name) = &args[0].value.kind {
+                                    self.mistake(
+                                        f.span.clone(),
+                                        "mutable variables are bound with `let mut`, not `var`",
+                                        &format!("write `let mut {name} = ...`"),
+                                        vec![(f.span.clone(), "let mut".into())],
+                                    );
+                                    let pat = Pat {
+                                        kind: PatKind::Bind { name: name.clone(), mutable: true },
+                                        span: args[0].value.span.clone(),
+                                    };
+                                    return Ok(Stmt::Let {
+                                        pat,
+                                        ty: None,
+                                        value,
+                                        else_: None,
+                                        span: self.span_from(start),
+                                    });
+                                }
+                            }
+                        }
+                    }
+
                     return Ok(Stmt::Assign { target, op, value, span: self.span_from(start) });
                 }
 
                 Ok(Stmt::Expr(target))
+            }
+        }
+    }
+
+    /// `var x = 5` or `val x = 5`: bind it as a `let` so later lines don't cascade.
+    fn foreign_binding(&mut self, start: usize, mutable: bool) -> PResult<Stmt> {
+        let word = self.bump().span;
+        let (msg, help, replacement) = if mutable {
+            ("mutable variables are bound with `let mut`, not `var`", "write `let mut x = ...`", "let mut")
+        } else {
+            (
+                "variables are bound with `let`, not `val`",
+                "write `let x = ...` (`val` is only for `.nzi` interface files)",
+                "let",
+            )
+        };
+        self.mistake(word.clone(), msg, help, vec![(word, replacement.into())]);
+        let name_start = self.peek().span.start;
+        let name = self.ident()?;
+        let pat = Pat { kind: PatKind::Bind { name, mutable }, span: name_start..self.peek().span.start };
+        let ty = self.annotation()?;
+        self.expect_p(Punct::Assign)?;
+        let value = self.expr_or_block()?;
+        Ok(Stmt::Let { pat, ty, value, else_: None, span: self.span_from(start) })
+    }
+
+    /// Foreign headers starting with a reserved Nozomi keyword (so they can never be a user identifier).
+    fn reserved_foreign_statement(&mut self, start: usize) -> Option<PResult<Stmt>> {
+        let next = self.peek_at(1);
+        let after = self.peek_at(2);
+        let same_line = !next.first_on_line;
+
+        let (msg, help) = match self.kind() {
+            K::Kw(Keyword::Function) if same_line && next.kind == K::Ident && after.kind == K::P(Punct::LParen) => (
+                "functions are written with `let`, not `function`",
+                "write `let name (a: i32) = ...` (blocks use indentation, not `{ ... }`)",
+            ),
+            K::Kw(Keyword::Fun)
+                if same_line && next.kind == K::Ident && after.kind == K::P(Punct::LParen) && after.touches =>
+            {
+                (
+                    "named functions are written with `let`, not `fun`",
+                    "write `let name (a: i32) = ...` (`fun` is only for anonymous functions: `fun x -> ...`)",
+                )
+            }
+            K::Kw(Keyword::Async) if same_line && next.kind == K::Ident && self.text_of(next) == "fn" => {
+                ("async functions are written `let async`, not `async fn`", "write `let async name () = ...`")
+            }
+            K::Kw(Keyword::When) => (
+                "Nozomi has `match`, not `when`",
+                "write `match x with` and indented `| 1 -> ...` arms (`when` is only for match guards)",
+            ),
+            K::Kw(Keyword::Try) if same_line && next.kind == K::P(Punct::LBrace) => (
+                "Nozomi has no `try / catch` blocks: errors are `Result` values",
+                "write `try expr` to propagate an error, or `match expr with` and `| Ok v -> ...` / `| Err e -> ...`",
+            ),
+            K::Kw(Keyword::Try) if same_line && next.kind == K::P(Punct::Colon) => (
+                "Nozomi has no `try / except` blocks: errors are `Result` values",
+                "write `try expr` to propagate an error, or `match expr with` and `| Ok v -> ...` / `| Err e -> ...`",
+            ),
+            _ => return None,
+        };
+
+        let span = self.peek().span.clone();
+        self.mistake(span, msg, help, Vec::new());
+        self.skip_foreign_block();
+        Some(Ok(Stmt::Decl { kind: "foreign", span: self.span_from(start) }))
+    }
+
+    /// Only called AFTER normal Nozomi parsing failed on this line: checks whether the line
+    /// starts with a non-reserved declaration or block header from another language.
+    fn try_foreign_statement(
+        &mut self,
+        before: usize,
+        start: usize,
+        errors: usize,
+        steps: usize,
+        out: &mut Vec<Stmt>,
+    ) -> bool {
+        let tok0 = &self.toks[before];
+        let (Some(next), Some(after)) = (self.toks.get(before + 1), self.toks.get(before + 2)) else {
+            return false;
+        };
+        let same_line = !next.first_on_line;
+        let same_line_after = same_line && !after.first_on_line;
+        let t0 = &self.src[tok0.span.clone()];
+        let t1 = &self.src[next.span.clone()];
+
+        let found: Option<(String, &'static str)> = match tok0.kind {
+            K::Ident if t0 == "var" && same_line && next.kind == K::Ident && after.kind == K::P(Punct::Colon) => {
+                self.pos = before;
+                self.errors.truncate(errors);
+                self.steps.truncate(steps);
+                if let Ok(stmt) = self.foreign_binding(start, true) {
+                    out.push(stmt);
+                    return true;
+                }
+                return false;
+            }
+            K::Ident
+                if matches!(t0, "fn" | "def" | "func")
+                    && same_line
+                    && next.kind == K::Ident
+                    && matches!(after.kind, K::P(Punct::LParen | Punct::Lt)) =>
+            {
+                let msg = format!("functions are written with `let`, not `{t0}`");
+                let help = if t0 == "def" {
+                    "write `let name a b = ...` (no `:` before the body)"
+                } else {
+                    "write `let name (a: i32) = ...` (blocks use indentation, not `{ ... }`)"
+                };
+                Some((msg, help))
+            }
+            K::Ident
+                if matches!(t0, "int" | "void" | "float" | "double" | "long" | "short")
+                    && same_line
+                    && next.kind == K::Ident
+                    && after.kind == K::P(Punct::LParen)
+                    && after.touches =>
+            {
+                Some((
+                    "functions are written with `let`, not a return type in front".into(),
+                    "write `let name () = ...` (blocks use indentation, not `{ ... }`)",
+                ))
+            }
+            K::Ident
+                if t0 == "class"
+                    && same_line
+                    && next.kind == K::Ident
+                    && matches!(after.kind, K::P(Punct::Colon | Punct::LBrace | Punct::LParen)) =>
+            {
+                Some((
+                    "Nozomi has `struct` and `impl`, not `class`".into(),
+                    "write `struct Name` with indented fields, and `impl Name` for its methods",
+                ))
+            }
+            K::Ident
+                if matches!(t0, "data" | "public" | "private")
+                    && same_line
+                    && next.kind == K::Ident
+                    && t1 == "class"
+                    && same_line_after
+                    && after.kind == K::Ident =>
+            {
+                Some((
+                    format!("Nozomi has `struct` and `impl`, not `{t0} class`"),
+                    "write `struct Name` with indented fields, and `impl Name` for its methods",
+                ))
+            }
+            K::Ident
+                if t0 == "interface"
+                    && same_line
+                    && next.kind == K::Ident
+                    && matches!(after.kind, K::P(Punct::LBrace | Punct::Colon) | K::Indent) =>
+            {
+                Some(("Nozomi has `trait`, not `interface`".into(), "write `trait Name` with indented `val` methods"))
+            }
+            K::Ident if t0 == "switch" && same_line && self.line_has_brace_from(before) => {
+                Some(("Nozomi has `match`, not `switch`".into(), "write `match x with` and indented `| 1 -> ...` arms"))
+            }
+            K::Ident if t0 == "do" && same_line && next.kind == K::P(Punct::LBrace) => Some((
+                "Nozomi has no `do { ... } while` loop".into(),
+                "write `while true` and leave it with `break if ...`",
+            )),
+            _ => None,
+        };
+
+        let Some((msg, help)) = found else { return false };
+        self.pos = before;
+        self.errors.truncate(errors);
+        self.steps.truncate(steps);
+        let span = self.peek().span.clone();
+        self.mistake(span, &msg, help, Vec::new());
+        self.skip_foreign_block();
+        out.push(Stmt::Decl { kind: "foreign", span: self.span_from(start) });
+        true
+    }
+
+    fn line_has_brace_from(&self, from: usize) -> bool {
+        let mut i = from + 1;
+        while let Some(t) = self.toks.get(i) {
+            match t.kind {
+                K::P(Punct::LBrace) => return true,
+                K::Newline | K::Indent | K::Dedent | K::Eof => return false,
+                _ => i += 1,
+            }
+        }
+        false
+    }
+
+    /// Skips a foreign declaration or block (either `{ ... }` or indented) so it doesn't cascade.
+    fn skip_foreign_block(&mut self) {
+        let mut braces = 0usize;
+        let mut had_brace = false;
+
+        while self.kind() != K::Eof {
+            match self.kind() {
+                K::P(Punct::LBrace) => {
+                    braces += 1;
+                    had_brace = true;
+                    self.bump();
+                }
+                K::P(Punct::RBrace) if braces > 0 => {
+                    braces -= 1;
+                    self.bump();
+                    if braces == 0 {
+                        // Also consume trailing `catch (...) { ... }`, `finally { ... }`, or `while (...)` on the same line.
+                        while !matches!(self.kind(), K::Newline | K::Indent | K::Dedent | K::Eof) {
+                            if self.kind() == K::P(Punct::LBrace) {
+                                braces += 1;
+                                self.bump();
+                                break;
+                            }
+                            self.bump();
+                        }
+                        if braces == 0 {
+                            break;
+                        }
+                    }
+                }
+                K::Newline | K::Indent | K::Dedent if !had_brace => break,
+                _ => {
+                    self.bump();
+                }
+            }
+        }
+
+        if !had_brace {
+            if self.kind() == K::Indent {
+                self.bump();
+                self.skip_block();
+            }
+            // Consume following `except:` / `finally:` indented blocks after `try:`.
+            while self.newline_then(|k, text| k == K::Ident && matches!(text, "except" | "finally")) {
+                self.skip_newlines();
+                self.skip_line();
+                if self.kind() == K::Indent {
+                    self.bump();
+                    self.skip_block();
+                }
             }
         }
     }
@@ -497,6 +844,19 @@ impl Parser<'_> {
         let start = self.peek().span.start;
         let par = self.eat_kw(Keyword::Par);
         self.expect_kw(Keyword::For)?;
+
+        if self.at_p(Punct::LParen) && self.parens_have_semicolon() {
+            let span = self.peek().span.clone();
+            self.mistake(
+                span,
+                "Nozomi has no C-style `for (…; …; …)` loop",
+                "write `for i in 0i32..10` (or `while i < 10`)",
+                Vec::new(),
+            );
+            self.skip_foreign_block();
+            return Ok(Stmt::Decl { kind: "foreign", span: self.span_from(start) });
+        }
+
         let first = self.peek().span.start;
         let mutable = self.eat_kw(Keyword::Mut);
         let mut pat = self.node(NodeKind::Pattern, |p| p.pattern_without_commas())?;
@@ -510,6 +870,29 @@ impl Parser<'_> {
         let iter = self.expr()?;
         let body = self.loop_body(start)?;
         Ok(Stmt::For { par, mutable, pat, iter, body: Box::new(body), span: self.span_from(start) })
+    }
+
+    fn parens_have_semicolon(&self) -> bool {
+        let mut depth = 0usize;
+        let mut i = 0;
+
+        while let Some(t) = self.toks.get(self.pos + i) {
+            match t.kind {
+                K::P(Punct::LParen) => depth += 1,
+                K::P(Punct::RParen) => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        return false;
+                    }
+                }
+                K::P(Punct::Semicolon) if depth == 1 => return true,
+                K::Eof => return false,
+                _ => {}
+            }
+            i += 1;
+        }
+
+        false
     }
 
     /// Does a block start `n` tokens from here, or a `:` before one?
