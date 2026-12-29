@@ -259,11 +259,13 @@ enum Deferred {
         elem: Ty,
         span: Span,
     },
-    /// What `xs.zip` and `xs.extend` take: a Vector, a Range or an iterator.
+    /// What `xs.zip`, `xs.extend` and some Rust functions take: a Vector, a Range or an iterator.
     /// It is a Vector when the function doesn't say.
     Items {
         given: Ty,
         elem: Ty,
+        /// A type with only an `iter` isn't an iterator in Rust.
+        is_for_rust: bool,
         span: Span,
     },
     /// Both sides of an `&&` or `||`: a `bool` or an integer. It is a `bool`

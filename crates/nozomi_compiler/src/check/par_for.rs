@@ -184,6 +184,29 @@ impl<'a> Checker<'a> {
     }
 
     pub(super) fn node_scheme_ty(&mut self, n: NodeId, span: &Span) -> Ty {
+        let t = self.written_scheme_ty(n, span);
+        self.with_walks(n, t, span)
+    }
+
+    /// The type `t` of a function, where `numbers: impl Iterator<Item = u32>` of a Rust one
+    /// can be more than the Vector that is written there.
+    pub(super) fn with_walks(&mut self, n: NodeId, t: Ty, span: &Span) -> Ty {
+        let def = self.node_def(n);
+        let mut t = t;
+
+        for i in &def.walks {
+            let Ty::Fn(params, _) = &mut t else { continue };
+            let param = &mut params[i + def.receiver.is_some() as usize].ty;
+            let Ty::Con(_, args) = self.resolve(param) else { continue };
+            *param = self.fresh(Kind::Any, span);
+            let (given, elem) = (param.clone(), args[0].clone());
+            self.deferred.push(Deferred::Items { given, elem, is_for_rust: true, span: span.clone() });
+        }
+
+        t
+    }
+
+    fn written_scheme_ty(&mut self, n: NodeId, span: &Span) -> Ty {
         let s = self.node_ty[&n].clone();
 
         if self.node_def(n).is_ignorable {

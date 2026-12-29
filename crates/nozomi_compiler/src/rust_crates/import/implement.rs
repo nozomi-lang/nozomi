@@ -431,6 +431,7 @@ pub(super) fn iterator(of: &HashMap<String, Span>) -> RustTrait {
         lends: vec![],
         keeps: vec![],
         to_threads: vec![],
+        walks: vec![],
     };
     let signatures = ["fn next(&mut self) -> Option<Self::Item>".into(), "let next &mut self = …".into()];
     RustTrait {

@@ -495,6 +495,11 @@ impl<'a> Checker<'a> {
                 }
             }
 
+            let known = args.iter().zip(&types).zip(&wanted).filter(|((_, t), _)| t.is_some());
+            let given: Vec<_> =
+                known.filter_map(|((a, _), p)| Some((p.as_ref()?.ty.clone(), a.value.span.clone()))).collect();
+            self.walks_given(&given);
+
             for ((a, t), p) in args.iter().zip(&mut types).zip(&wanted) {
                 if t.is_none() {
                     if let Some(Ty::Fn(ps, _)) = p.map(|p| self.resolve(&p.ty)) {
@@ -1257,6 +1262,9 @@ impl<'a> Checker<'a> {
                     }
                 }
 
+                let spans = given.iter().map(|a| a.2.clone());
+                let given: Vec<_> = positional.iter().map(|p| p.ty.clone()).zip(spans).collect();
+                self.walks_given(&given);
                 self.label_order(&params, &args);
                 *ret
             }

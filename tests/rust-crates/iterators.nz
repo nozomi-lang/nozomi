@@ -1,0 +1,88 @@
+use Rust.engine.total
+use Rust.shapes.{firsts, last_by}
+use Rust.shapes.iterators.{
+  first_of,
+  from_the_end,
+  in_both,
+  joined,
+  odd,
+  sum_elsewhere,
+  Tally,
+}
+
+struct Countdown
+  left: u32
+
+impl Iterator for Countdown
+  type Item = u32
+
+  let next &mut self =
+    if self.left == 0 then
+      None
+    else
+      self.left -= 1
+      Some self.left
+
+/// It has no end.
+struct Naturals
+  at: u32
+
+impl Iterator for Naturals
+  type Item = u32
+
+  let next &mut self =
+    self.at += 1
+    print "made #{self.at}"
+    Some self.at
+
+struct Letters
+  at: usize
+
+impl Iterator for Letters
+  type Item = String
+
+  let next &mut self =
+    self.at += 1
+    Some ("a".repeat self.at)
+
+struct Counted
+  left: u32
+
+impl Iterator for Counted
+  type Item = (String, u32)
+
+  let next &mut self =
+    if self.left == 0 then
+      None
+    else
+      self.left -= 1
+      Some ("n#{self.left}", self.left)
+
+let total_of<T: Iterator<Item = u32>> (numbers: T) = total numbers
+
+let main () =
+  print (total (Countdown { left: 6 }))
+  print (Countdown { left: 5 } |> total)
+  print (total_of (Countdown { left: 4 }))
+  print (total (1..4))
+  print (total [1, 2])
+
+  print "#{first_of 2 (Naturals { at: 0 }):?}"
+  print (joined (Letters { at: 0 }) "aaaa")
+
+  // Steps after it need no end either.
+  let factor = 10
+  print "#{first_of 2 ((Naturals { at: 5 }).map fun n -> n * factor):?}"
+
+  print "#{odd (Countdown { left: 6 }):?}"
+  print (sum_elsewhere (Countdown { left: 6 }))
+  print "#{from_the_end (Countdown { left: 4 }).collect:?}"
+  print "#{in_both (Countdown { left: 4 }) [3, 0, 1, 7]:?}"
+  print "#{in_both [3, 2] (Countdown { left: 4 }):?}"
+
+  print "#{firsts (Countdown { left: 3 }) (Letters { at: 1 }):?}"
+  print "#{last_by (Countdown { left: 9 }) (fun n -> n % 4):?}"
+
+  let mut tally = Tally.new
+  print (tally.add_all (Counted { left: 2 }))
+  print "#{tally.counts:?}"

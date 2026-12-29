@@ -1,0 +1,2 @@
+25: error[data-race]: this can't be given to another thread: a `Rust.std.rc.Rc<u32>` stays on the thread that made it
+30: error[use-after-move]: `items` was moved, so it can't be used here

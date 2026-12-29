@@ -1,0 +1,16 @@
+use Rust.shapes.iterators.sum_elsewhere
+
+struct Items
+  of: &Vector<u32>
+  at: usize
+
+impl Iterator for Items
+  type Item = u32
+
+  let next &mut self : u32? =
+    self.at += 1
+    self.of.get (self.at - 1)
+
+let main () =
+  let numbers = [1, 2, 3]
+  print (sum_elsewhere (Items { of: &numbers, at: 0 }))

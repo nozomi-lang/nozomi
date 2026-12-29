@@ -5,7 +5,7 @@ use super::CheckError;
 use crate::ast::Span;
 use crate::core::*;
 use crate::fix::Fix;
-use crate::lower::{copier, gives_parts, has_no_arguments, has_text_borrow, source_name};
+use crate::lower::{asked_iterator, copier, gives_parts, has_no_arguments, has_text_borrow, source_name};
 use crate::rust_crates::{RustFn, RustTy};
 use nozomi_syntax::table::{HashMap, HashSet, New};
 
@@ -2412,9 +2412,12 @@ impl Builder<'_> {
             return value;
         }
 
+        // An iterator goes there itself, and not a Vector of its items.
+        let of = asked_iterator(x).map_or(&x.ty, |x| &x.ty);
+
         for need in f.to_threads.iter().filter(|t| t.0 == i).map(|t| if t.1 { Need::Sync } else { Need::Send }) {
             if !matches!(x.kind, Kind::Closure { .. }) {
-                self.goes_to_threads(None, &x.ty, need, false, &x.span);
+                self.goes_to_threads(None, of, need, false, &x.span);
                 continue;
             }
 

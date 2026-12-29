@@ -5,7 +5,7 @@
 //! converted one comes out. Owned text and lists change hands without a copy.
 
 use super::*;
-use crate::lower::INTS;
+use crate::lower::{is_steps, INTS};
 use crate::ownership::graph::early_for_rust;
 use crate::rust_crates::{has_unnamed, rust_word, Path, RustFn, Text};
 
@@ -438,6 +438,12 @@ impl Printer<'_> {
         }
 
         let lent = t.holds_borrow();
+
+        // The items of Rust's own list can go to another thread.
+        if let (RustTy::Iter(_), Ty::Vector(_), false) = (t, &x.ty, lent || is_steps(x)) {
+            return self.converted(x, |s, v| s.give(&format!("nz::rust_vec({v})"), t));
+        }
+
         self.converted(x, |s, v| if lent { s.lend(v, t, x.ty.strip()) } else { s.give(v, t) });
     }
     /// The conversion goes around the value's own code. A `let` would end what the value

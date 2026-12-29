@@ -143,6 +143,7 @@ fn stub(v: &ValDef) -> FnDef {
         bounds: vec![],
         listed_self: None,
         is_ignorable: false,
+        walks: vec![],
         docs: vec![],
     }
 }

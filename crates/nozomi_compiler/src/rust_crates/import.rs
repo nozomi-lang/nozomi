@@ -15,6 +15,7 @@ use std::path::Path as File;
 use std::rc::Rc;
 
 mod implement;
+mod walks;
 
 pub use implement::Implemented;
 
@@ -1705,6 +1706,7 @@ impl Importer {
                 lends: vec![],
                 keeps: vec![],
                 to_threads: vec![],
+                walks: vec![],
             },
         )
     }
@@ -1724,6 +1726,7 @@ impl Importer {
             bounds: vec![],
             listed_self: None,
             is_ignorable: false,
+            walks: vec![],
             docs: vec![],
         }
     }
@@ -1776,6 +1779,7 @@ impl Importer {
                     lends,
                     keeps: vec![],
                     to_threads: vec![],
+                    walks: vec![],
                 };
                 (def, f)
             }
@@ -2072,7 +2076,7 @@ impl Importer {
                 self.param(if name.is_empty() || name == "_" { format!("x{i}") } else { name.clone() }, t)
             })
             .collect::<Vec<_>>();
-        let def = FnDef {
+        let mut def = FnDef {
             is_unsafe: header("is_unsafe"),
             is_async: false,
             name: name.into(),
@@ -2086,6 +2090,7 @@ impl Importer {
             bounds,
             listed_self: None,
             is_ignorable: false,
+            walks: vec![],
             docs: vec![],
         };
         let params = params.into_iter().map(|p| p.1).collect();
@@ -2094,7 +2099,21 @@ impl Importer {
         let lends = sig.has("output").map(|to| lends(&inputs, to, &scope.lifetimes, &around)).unwrap_or_default();
         let keeps = keeps(&inputs, &scope.lifetimes, &around);
         let to_threads = to_threads(&inputs, &around, &scope.docs);
-        Ok((def, RustFn { path, params, ret, generics, is_unsafe, is_value: false, lends, keeps, to_threads }))
+        let is_value = false;
+        let mut f =
+            RustFn { path, params, ret, generics, is_unsafe, is_value, lends, keeps, to_threads, walks: vec![] };
+
+        if !self.is_called_by_rust {
+            f.walks = walks::walks(&f, inputs, sig, data);
+            def.walks = f.walks.iter().map(|w| w.arg - def.receiver.is_some() as usize).collect();
+
+            // `fn odd(numbers: impl Iterator<Item = u32>) -> impl Iterator<Item = u32>`
+            if f.ret.any(&|t| matches!(t, RustTy::Iter(_) | RustTy::Impl(_))) {
+                f.lends.extend(f.walks.iter().map(|w| (w.arg, false)));
+            }
+        }
+
+        Ok((def, f))
     }
 
     /// The name of a trait that a function asks for, if it can be known here which
@@ -2533,6 +2552,7 @@ impl Importer {
 
             def.unit_param = false;
             def.params.insert(0, self.param("self".into(), &f.params[0]));
+            def.walks.iter_mut().for_each(|i| *i += 1);
             add_generics(&mut def, &mut f, of, &bounds);
 
             for (param, tr) in self.asked_around(inner(item).1, scope) {
@@ -2826,6 +2846,7 @@ impl Importer {
         // An ordinary function: the value on the left is its first parameter.
         def.receiver = None;
         def.params.insert(0, self.param("left".into(), &f.params[0]));
+        def.walks.iter_mut().for_each(|i| *i += 1);
         add_generics(&mut def, &mut f, &left, &bounds);
         *self.versions.entry(key.into()).or_default() += 1;
         self.crates.fns.insert(full, vec![f]);
@@ -3385,6 +3406,7 @@ impl Importer {
                 // The argument says which one is meant.
                 def.generics.push("From".into());
                 def.params = vec![self.param("from".into(), &RustTy::Param("From".into()))];
+                def.walks.clear();
             }
 
             taken.entry(n).or_default().push((trait_path.clone(), of.clone()));

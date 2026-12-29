@@ -1,0 +1,1 @@
+16: error[borrow-outlives-value]: Rust can keep this iterator for the whole program, and it has a borrow in it

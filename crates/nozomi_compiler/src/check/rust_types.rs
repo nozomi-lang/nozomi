@@ -550,6 +550,7 @@ impl<'a> Checker<'a> {
         let both = self.generalize(&both);
         let Ty::Tuple(mut both) = self.instantiate(&both, span) else { unreachable!() };
         let t = both.pop().expect("there are two");
+        let t = self.with_walks(id, t, span);
         (both.pop().expect("there are two"), t)
     }
 

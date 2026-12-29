@@ -1,0 +1,59 @@
+use Rust.engine.total
+use Rust.shapes.{firsts, last_by, odd_numbers, up_to, Countdown, Pairs}
+use Rust.shapes.iterators.{first_of, joined, odd, sum_elsewhere, Tally}
+
+/// It borrows what it goes over.
+struct Items
+  of: &Vector<u32>
+  at: usize
+
+impl Iterator for Items
+  type Item = u32
+
+  let next &mut self : u32? =
+    self.at += 1
+    self.of.get (self.at - 1)
+
+let over (numbers: &Vector<u32>) = Items { of: numbers, at: 0 }
+
+/// The types that follow from a Rust function are still known.
+let total_and_length numbers =
+  let length = numbers.len
+  total numbers + u32.truncate_from length
+
+let odd_ones () =
+  let numbers = [1, 2, 3]
+  odd (over numbers)
+
+let main () =
+  let mut numbers = [1, 2, 3, 4, 5]
+  let left = odd (over numbers)
+  let both = [3u32, 4].zipped (over numbers)
+  numbers.push 6
+  print "#{left:?} #{both:?} #{odd_ones:?}"
+
+  // What a step changes is there after the call, and the other arguments come first.
+  let mut n = 2u32
+  let more = first_of (usize.from n) ((over numbers).map fun x ->
+    n += 1
+    x * 10)
+  print "#{more:?} #{n}"
+  print "#{first_of 2 ((over &numbers).filter fun x -> x > 2):?}"
+
+  // One that Rust made.
+  print "#{first_of 2 odd_numbers:?} #{first_of 2 (odd_numbers.map fun x -> x * 2):?}"
+  print "#{total (up_to 4)} #{total (Countdown.new 4)} #{sum_elsewhere (Countdown.new 4)}"
+
+  // A Vector.
+  let empty = []
+  let mut later = []
+  later.push 4
+  print "#{total empty} #{total later} #{sum_elsewhere [1, 2]} #{total_and_length [5, 6]}"
+  print (total ("1 2 3".words.map fun word -> word.parse.unwrap))
+  print (joined ("a b end c".words.map .clone) "end")
+  print "#{last_by ["bb", "a"] (fun word -> word.len):?} #{firsts ["a"] [1.5]:?}"
+
+  let mut tally = Tally.new
+  _ = tally.add_all [("a", 1)]
+  _ = tally.add_all ((over numbers).map fun n -> ("x", n))
+  print tally.counts.len

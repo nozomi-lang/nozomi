@@ -47,6 +47,7 @@ fn made(path: Path, params: Vec<RustTy>, xs: Vec<Expr>, ret: RustTy, ty: Ty, spa
         lends,
         keeps: vec![],
         to_threads: vec![],
+        walks: vec![],
     };
     ex(Kind::Rust(bx(f), xs), ty, span)
 }
@@ -465,12 +466,23 @@ impl<'a> Lowerer<'a> {
         def: &'a FnDef,
         owner: Option<Owner>,
         recv: Option<Expr>,
-        args: Args<'a>,
+        mut args: Args<'a>,
         hint: Option<Ty>,
         span: &Span,
     ) -> Expr {
         let full = owner.as_ref().map_or(def.name.clone(), |of| format!("{}.{}", of.name, def.name));
         let all = &self.crates.fns[&full];
+        let mut walks = Vec::new();
+
+        for walk in if let [f] = all.as_slice() { f.walks.clone() } else { vec![] } {
+            let (_, a) = &mut args[walk.arg - recv.is_some() as usize];
+
+            if let Some(steps) = self.walk(a, walk) {
+                *a = Arg::Core(steps);
+                walks.push(walk.arg);
+            }
+        }
+
         // What the type parameters are.
         let check::Ty::Fn(ps, r) = self.t.fns[&(def as *const _)].clone() else { unreachable!() };
         let mut actual: Vec<Ty> = recv.iter().map(|r| r.ty.strip().clone()).collect();
@@ -567,8 +579,6 @@ impl<'a> Lowerer<'a> {
 
         // `[a, b]` is an array for a trait that a `Vec` doesn't have, and an
         // empty one, whose items have no type, is `()`.
-        let mut args = args;
-
         for ((_, a), t) in args.iter_mut().zip(&f.params[skipped..]) {
             let RustTy::Param(name) = t else { continue };
             let Some(RustTy::Vec(item)) =
@@ -641,6 +651,7 @@ impl<'a> Lowerer<'a> {
             xs.push(self.given(a, t, span));
         }
 
+        self.walk_through(&f.walks, &walks, &mut xs);
         let ty = self.taken(&ret, span);
         let call = RustFn { path, params, ret, ..f.clone() };
         ex(Kind::Rust(bx(call), xs), ty, span)

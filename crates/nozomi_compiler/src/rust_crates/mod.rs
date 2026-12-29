@@ -224,6 +224,17 @@ pub struct RustFn {
     /// The arguments that another thread may get, which have to be `Send`. `true`: that
     /// threads may share, which have to be `Sync`.
     pub to_threads: Vec<(usize, bool)>,
+    pub walks: Vec<Walk>,
+}
+
+/// An argument that can be any iterator: `numbers: impl Iterator<Item = u32>`.
+#[derive(Debug, Clone, Copy)]
+pub struct Walk {
+    pub arg: usize,
+    /// It can't have a borrow in it.
+    pub is_static: bool,
+    /// Something can still have it after the call, or another thread gets it.
+    pub is_kept: bool,
 }
 
 impl RustFn {

@@ -24,6 +24,7 @@ pub mod dates {
 pub use calls::Answer as __Answer;
 pub mod grids;
 mod hidden;
+pub mod iterators;
 pub mod lent;
 pub mod nets;
 pub mod pairs;

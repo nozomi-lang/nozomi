@@ -1,0 +1,32 @@
+use Rust.engine.total
+use Rust.shapes.iterators.{from_the_end, joined, sum_elsewhere}
+use Rust.std.rc.Rc
+
+struct Countdown
+  left: u32
+
+impl Iterator for Countdown
+  type Item = u32
+
+  let next &mut self = if self.left == 0 then None else Some self.left
+
+struct Team
+  names: Vector<u32>
+
+impl Team
+  let iter &self = self.names.clone.iter
+
+struct Shared
+  of: Rc<u32>
+
+impl Iterator for Shared
+  type Item = u32
+
+  let next &mut self : u32? = None
+
+let main () =
+  print (joined (Countdown { left: 2 }) "end")
+  print (total (Team { names: [1] }))
+  print (total 3)
+  print (total "three")
+  print (from_the_end (Countdown { left: 2 })).len

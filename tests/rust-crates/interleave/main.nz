@@ -1,5 +1,18 @@
 use Rust.itertools.Itertools
 
+struct Countdown
+  left: u32
+
+impl Iterator for Countdown
+  type Item = u32
+
+  let next &mut self =
+    if self.left == 0 then
+      None
+    else
+      self.left -= 1
+      Some self.left
+
 let main () =
   let xs: Vector<u32> = [1, 3]
   let names = ["a", "b", "c"]
@@ -28,3 +41,6 @@ let main () =
   let pairs: Vector<(String, u32)> = [("a", 1), ("b", 2), ("a", 3)]
   let groups = pairs.into_group_map
   print "#{groups.get "a":?} #{groups.len}"
+
+  // An own iterator is one for Rust too.
+  print "#{xs.interleave (Countdown { left: 3 }) |> .collect:?}"

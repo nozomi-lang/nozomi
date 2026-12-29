@@ -339,7 +339,9 @@ impl<'a> Checker<'a> {
 
             if let ("Vector", "zip" | "extend", Ty::Con(_, args)) = (key, name, &params.last().unwrap().ty) {
                 let given = self.fresh(Kind::Any, span);
-                self.deferred.push(Deferred::Items { given: given.clone(), elem: args[0].clone(), span: span.clone() });
+                let elem = args[0].clone();
+                let items = Deferred::Items { given: given.clone(), elem, is_for_rust: false, span: span.clone() };
+                self.deferred.push(items);
                 params[1].ty = given;
             }
 

@@ -392,6 +392,7 @@ fn function(name: &str, body: Expr) -> FnDef {
         bounds: vec![],
         listed_self: None,
         is_ignorable: false,
+        walks: vec![],
         docs: vec![],
     }
 }

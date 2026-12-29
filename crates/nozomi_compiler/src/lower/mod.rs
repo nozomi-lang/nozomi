@@ -37,6 +37,7 @@ mod rust_calls;
 mod statements;
 mod text_parts;
 mod types;
+mod walks;
 
 use crate::ast::{
     self, Arm, BinOp, EnumDef, ExprKind, FnDef, Pat as APat, PatKind, Receiver, Span, StrPart, StructDef, TryLabel,
@@ -58,6 +59,7 @@ use patterns::{alternatives, is_looked_at};
 use rust_calls::{has_brackets, is_rust, lent_items, starts_in_rust};
 use text_parts::Whole;
 pub(crate) use text_parts::{copier, gives_parts, has_no_arguments, has_text_borrow};
+pub(crate) use walks::{asked_iterator, is_steps};
 
 type E<'a> = &'a ast::Expr;
 

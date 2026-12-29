@@ -135,7 +135,43 @@ let main () =
 
 An `impl Display` or `impl Iterator` of yours counts in Rust too, and so do `Clone`, `Debug`,
 `Eq`, `Ord` and `Hash`. For an error type, write `impl Rust.std.error.Error for TooLong` next
-to its `Display`. A function that takes an `impl Iterator` still wants a Vector: use `.collect`.
+to its `Display`.
+
+A function that takes an `impl Iterator` or an `impl IntoIterator` gets the iterator itself, and
+asks for one item after the other. So this one needs no end:
+
+```rust
+pub fn first_of(count: usize, numbers: impl Iterator<Item = u32>) -> Vec<u32> {
+    numbers.take(count).collect()
+}
+```
+
+```fsharp
+use Rust.my_engine.first_of
+
+struct Powers
+  at: u32
+
+impl Iterator for Powers
+  type Item = u32
+
+  let next &mut self =
+    let power = self.at
+    self.at *= 2
+    Some power
+
+let main () =
+  print "#{first_of 3 (Powers { at: 1 }):?}"
+  print "#{first_of 3 ((Powers { at: 1 }).map fun n -> n + 1):?}"
+```
+
+- A Vector and a Range work too. For a type with only an `iter`, write `.collect`.
+- The function takes the iterator, as `for` does. Write `.clone` if you still need it.
+- Rust can ask for the items after steps such as `.map` only if it doesn't keep them, and if
+  the other arguments are plain values. Otherwise they are all made before the call.
+- Write `.collect` for a function that wants more than the next item, such as a
+  `DoubleEndedIterator` or an iterator with `Clone`, and for a `Box<dyn Iterator>` or a `&mut`
+  to an iterator.
 
 What can't be implemented yet: a trait with lifetimes in its brackets, or with types that have
 no usual one there, as `T` has in `ApplicationHandler<T = ()>`; an `unsafe trait`; one that
@@ -581,8 +617,8 @@ isn't an `Item` of the other, unless both take it from the same Rust crate.
 - Your own crates under a `.cargo/config.toml` that sets `[build] target`.
 - Async functions, so async crates such as `tokio` don't work.
 - Some associated types of Rust's own traits. `J::Item` and `J::IntoIter` work
-  if all that a function wants of `J` is that a `for` can go over it. Give it a
-  Vector: a Map or a Range needs `.to_vector` or `.collect` first.
+  if all that a function wants of `J` is that a `for` can go over it. A Map needs
+  `.to_vector` first.
 - A type with another default than the usual one, if its crate has no name for that, such as
   an `IndexMap` with its own hasher.
 - Functions that take borrows of texts or lists inside a list, as in `&[&[String]]`.

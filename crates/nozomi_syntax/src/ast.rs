@@ -200,6 +200,9 @@ pub struct FnDef {
     pub listed_self: Option<ListedSelf>,
     /// Is its line in an interface an `ignorable val`?
     pub is_ignorable: bool,
+    /// The parameters of a Rust function, by place, whose Vector can be any iterator with
+    /// such items.
+    pub walks: Vec<usize>,
     /// The docs of `main` and of each of its parameters, for `--help`, with their defaults.
     /// Empty for other functions.
     pub docs: Vec<String>,

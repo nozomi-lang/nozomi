@@ -724,6 +724,7 @@ impl Parser<'_> {
             bounds,
             listed_self: None,
             is_ignorable: false,
+            walks: Vec::new(),
             docs: Vec::new(),
         };
         let is_main = def.name == "main";

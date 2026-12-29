@@ -194,6 +194,37 @@ impl<'a> Checker<'a> {
         self.settle_items(false);
     }
 
+    /// The same for each argument of a Rust function that can be an iterator. `params` are
+    /// the types of its parameters.
+    pub(super) fn walks_given(&mut self, params: &[(Ty, Span)]) {
+        let mut is_there = false;
+
+        for d in &mut self.deferred {
+            let Deferred::Items { given, is_for_rust: true, span, .. } = d else { continue };
+
+            if let Some((_, at)) = params.iter().find(|(t, _)| t == given) {
+                *span = at.clone();
+                is_there = true;
+            }
+        }
+
+        if is_there {
+            self.settle_items(false);
+        }
+    }
+
+    fn expect_items(&mut self, wanted: &Ty, items: &Ty, is_for_rust: bool, span: &Span) {
+        let errors = self.errors.len();
+        self.expect(wanted, items, span);
+
+        if is_for_rust && self.errors.len() > errors {
+            let (wanted, items) = (self.show(wanted), self.show(items));
+            let e = &mut self.errors[errors];
+            e.message = format!("Rust takes items of type `{wanted}` here, and these are of type `{items}`");
+            e.label = None;
+        }
+    }
+
     /// Settle what `xs.zip` and `xs.extend` take. At the end of a function
     /// that doesn't say it, that is a Vector.
     pub(super) fn settle_items(&mut self, is_end: bool) {
@@ -201,7 +232,7 @@ impl<'a> Checker<'a> {
             let is_items = matches!(d, Deferred::Items { .. });
 
             match if is_items { self.try_deferred(d) } else { Some(d) } {
-                Some(Deferred::Items { given, elem, span }) if is_end => {
+                Some(Deferred::Items { given, elem, span, .. }) if is_end => {
                     self.expect(&Ty::Con("Vector".into(), vec![elem]), &given, &span);
                 }
                 left => self.deferred.extend(left),
@@ -455,16 +486,19 @@ impl<'a> Checker<'a> {
 
                 None
             }
-            Deferred::Items { given, elem, span } => {
+            Deferred::Items { given, elem, is_for_rust, span } => {
                 let found = self.resolve(&given);
+                let only_has_iter = |t: &Ty| matches!(t, Ty::Con(n, _) if n != "Range" && !self.has_method(n, "next"));
 
-                let elem = match &found {
-                    Ty::Var(_) => return Some(Deferred::Items { given, elem, span }),
-                    t if self.has_items(t) => (self.elem_type(t, &span), elem),
-                    _ => (found, Ty::Con("Vector".into(), vec![elem])),
-                };
+                match &found {
+                    Ty::Var(_) => return Some(Deferred::Items { given, elem, is_for_rust, span }),
+                    t if self.has_items(t) && !(is_for_rust && only_has_iter(t)) => {
+                        let items = self.elem_type(t, &span);
+                        self.expect_items(&elem, &items, is_for_rust, &span);
+                    }
+                    _ => self.expect(&Ty::Con("Vector".into(), vec![elem]), &found, &span),
+                }
 
-                self.expect(&elem.1, &elem.0, &span);
                 None
             }
             Deferred::Impl { ty, tr, span, param } if self.shapes.is_some_and(|s| s.contains_key(&tr)) => {

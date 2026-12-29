@@ -1,0 +1,30 @@
+use Rust.engine.total
+use Rust.shapes.iterators.sum_elsewhere
+use Rust.std.rc.Rc
+
+struct Shared
+  of: Rc<u32>
+
+impl Iterator for Shared
+  type Item = u32
+
+  let next &mut self : u32? = None
+
+struct Items
+  of: &Vector<u32>
+  at: usize
+
+impl Iterator for Items
+  type Item = u32
+
+  let next &mut self : u32? =
+    self.at += 1
+    self.of.get (self.at - 1)
+
+let main () =
+  print (sum_elsewhere (Shared { of: Rc.new 1 }))
+
+  let numbers = [1, 2, 3]
+  let items = Items { of: &numbers, at: 0 }
+  print (total items)
+  print (total items)
