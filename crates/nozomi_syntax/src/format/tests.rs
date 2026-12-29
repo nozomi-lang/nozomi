@@ -2016,6 +2016,45 @@ fn what_is_taken_out_leaves_its_comments_and_a_space() {
     becomes(&[("let f () =\n  await(x)\n  fail(why)\n", "let f () =\n  await x\n  fail why\n")]);
 }
 
+/// What takes one value can take a tuple, and `f a b` would be two values.
+#[test]
+fn a_tuple_for_one_parameter_stays_a_tuple() {
+    becomes(&[
+        (
+            "let pair (p: (u32, u32)) = p.0\nlet n = pair(1, 2)\n",
+            "let pair (p: (u32, u32)) = p.0\nlet n = pair (1, 2)\n",
+        ),
+        ("let g = fun (_, y) -> y\nlet n = g(1, 2)\n", "let g = fun (_, y) -> y\nlet n = g (1, 2)\n"),
+        ("let f (g: (u32, u32) -> u32) = g(1, 2)\n", "let f (g: (u32, u32) -> u32) = g (1, 2)\n"),
+        ("enum A\n  | Two (u32, u32)\n\nlet a = A.Two(1, 2)\n", "enum A\n  | Two (u32, u32)\n\nlet a = A.Two (1, 2)\n"),
+        (
+            "let f () =\n  pairs.push(1, 2)\n  print Some(1, 2)\n",
+            "let f () =\n  pairs.push (1, 2)\n  print (Some (1, 2))\n",
+        ),
+        ("let a = Arc.new(1, 2)\nlet p = Point.new(1, 2)\n", "let a = Arc.new (1, 2)\nlet p = Point.new 1 2\n"),
+        (
+            "let two (a: u32) (b: u32) = a + b\nlet n = two(1, 2)\n",
+            "let two (a: u32) (b: u32) = a + b\nlet n = two 1 2\n",
+        ),
+    ]);
+}
+
+#[test]
+fn a_call_with_brackets_stays_one_argument() {
+    becomes(&[
+        ("let main () =\n  print (twice answer(0))\n", "let main () =\n  print (twice (answer 0))\n"),
+        (
+            "let g = Gauge.default\n  .label \"a\"\n  .style(1, 2)\n",
+            "let g = Gauge.default\n  .label \"a\"\n  .style 1 2\n",
+        ),
+        (
+            "let a = longest(fun own -> if own.\nis_empty then 1 else 2)\n",
+            "let a = longest (fun own -> if own.\nis_empty then 1 else 2)\n",
+        ),
+        ("let f () =\n  add(&\n  mut x)\n", "let f () =\n  add (&\n  mut x)\n"),
+    ]);
+}
+
 /// In the column of the arms it would belong to the last one.
 #[test]
 fn a_chain_goes_on_left_of_the_arms_in_it() {

@@ -6,7 +6,9 @@ use super::*;
 type Edits = Vec<(usize, usize, String)>;
 
 pub(super) fn call_parens(source: &str) -> String {
-    let calls = Calls { source, view: View::new(source) };
+    let view = View::new(source);
+    let with_one = with_one_parameter(source, &view);
+    let calls = Calls { source, view, with_one };
     let nullary = calls.nullary_functions();
     let mut edits = Edits::new();
 
@@ -24,6 +26,71 @@ pub(super) fn call_parens(source: &str) -> String {
 struct Calls<'a> {
     source: &'a str,
     view: View,
+    with_one: Vec<String>,
+}
+
+/// What surely takes one value, which can be a tuple or a `()`: `Some`, `push`, `from`, and what this file
+/// declares with one parameter. `insert` belongs to a `Set` too.
+fn with_one_parameter(source: &str, view: &View) -> Vec<String> {
+    const ONE: [&str; 12] = [
+        "Some",
+        "Ok",
+        "Err",
+        "push",
+        "push_back",
+        "push_front",
+        "insert",
+        "contains",
+        "send",
+        "cmp",
+        "from",
+        "try_from",
+    ];
+
+    let mut names = ONE.map(String::from).to_vec();
+
+    for name in view.all(NodeKind::DefName) {
+        let after = view.after(name);
+        let mut params = after.iter().filter(|&&c| view.is(c, NodeKind::Params) || view.is(c, NodeKind::Param));
+
+        if params.next().is_some_and(|&p| view.tokens(&view.kids(p)) != ["(", ")"]) && params.next().is_none() {
+            names.extend(words(view.text(name)).next().map(String::from));
+        }
+    }
+
+    let lexed = lex(source);
+    let texts: Vec<&str> = lexed.tokens.iter().map(|t| t.text(source)).collect();
+
+    for (i, &text) in texts.iter().enumerate() {
+        // `let f = fun (a, b) -> a`, `f: (u32, u32) -> u32`, and the variant `| Pair (u32, u32)`.
+        let (name, from) = match text {
+            "=" if texts.get(i + 1) == Some(&"fun") => (last_name(&texts[..i]), i + 2),
+            ":" => (last_name(&texts[..i]), i + 1),
+            "|" => (texts.get(i + 1).copied(), i + 2),
+            _ => continue,
+        };
+        let mut depth = 0;
+        let mut has_comma = false;
+        let last = texts[from.min(texts.len())..].iter().position(|&t| {
+            depth += (t == "(") as i32 - (t == ")") as i32;
+            has_comma |= depth == 1 && t == ",";
+            depth == 0
+        });
+        let Some(last) = last.filter(|_| has_comma || text == "=").map(|last| from + last) else { continue };
+        let is_one = match text {
+            "|" => lexed.tokens.get(last + 1).is_none_or(|next| next.line > lexed.tokens[last].line),
+            _ => texts.get(last + 1) == Some(&"->"),
+        };
+
+        names.extend(name.filter(|_| is_one).map(String::from));
+    }
+
+    names
+}
+
+/// The `f` of `f`, `(f)` and `x.f`.
+fn last_name<'a>(texts: &[&'a str]) -> Option<&'a str> {
+    texts.iter().rev().find(|&&t| t != ")").copied()
 }
 
 impl Calls<'_> {
@@ -98,6 +165,27 @@ impl Calls<'_> {
             || (tokens.len() == 1 && nullary.iter().any(|name| name == tokens[0]))
     }
 
+    /// Does the name that ends here belong to something with one parameter?
+    fn takes_one(&self, end: usize) -> bool {
+        let line = self.source[..end].rfind('\n').map_or(0, |n| n + 1);
+        let lexed = lex(&self.source[line..end]);
+        let texts: Vec<&str> = lexed.tokens.iter().map(|t| t.text(&self.source[line..end])).collect();
+        let holds_one = |of: &str| matches!(of, "Arc" | "Rc" | "Box" | "Mutex" | "RwLock" | "Cell" | "RefCell");
+
+        match texts[..] {
+            [.., of, ".", "new"] if holds_one(of) => true,
+            _ => last_name(&texts).is_some_and(|name| self.with_one.iter().any(|with_one| with_one == name)),
+        }
+    }
+
+    /// Is every line after the first one further to the right than the line that it starts in?
+    fn is_indented(&self, start: usize, end: usize) -> bool {
+        let width = |line: &str| line.len() - line.trim_start().len();
+        let line = self.source[..start].rfind('\n').map_or(0, |n| n + 1);
+        let indent = width(&self.source[line..end]);
+        self.source[start..end].lines().skip(1).all(|l| l.trim().is_empty() || width(l) > indent)
+    }
+
     fn is_blank(&self, start: usize, end: usize) -> bool {
         self.source[start..end].chars().all(|c| c == ' ' || c == '\t')
     }
@@ -131,6 +219,14 @@ impl Calls<'_> {
         }
 
         let next = self.next_in_chain(args);
+
+        // `pair(1, 2)` gives one tuple if `pair` has one parameter.
+        if items.len() != 1 && self.takes_one(start) {
+            self.wrap_call(chain, chain_start, end, next, edits);
+            edits.push((start, start, " ".into()));
+            return;
+        }
+
         let is_method = self.view.parent(args) != Some(chain);
 
         if self.is_empty(args) {
@@ -158,7 +254,9 @@ impl Calls<'_> {
         for &(item, item_start, item_end) in &items {
             edits.push((from, item_start, " ".into()));
             let is_last = item_end == items[items.len() - 1].2;
-            let is_block = self.is_closure(item) && self.source[item_start..item_end].contains('\n');
+            let is_block = self.is_closure(item)
+                && self.source[item_start..item_end].contains('\n')
+                && self.is_indented(item_start, item_end);
 
             if !(self.is_atom(item) || (is_last && is_block && ends_line && next.is_none())) {
                 self.wrap(self.value_start(item).unwrap_or(item_start), item_end, edits);
@@ -238,10 +336,11 @@ impl Calls<'_> {
 
         while let Some(parent) = self.view.parent(id) {
             match self.view.node(parent).kind {
-                NodeKind::Arg if self.view.is_asserted(parent) => return false,
+                NodeKind::Arg if self.view.is_asserted(parent) || self.is_next_link(parent) => return false,
                 NodeKind::Arg => {
-                    let list = self.view.parent(parent).map(|p| self.view.kids(p)[0]);
-                    return list.is_none_or(|first| self.view.token(first) != "(");
+                    let around = self.view.parent(parent).map(|p| self.view.kids(p)).unwrap_or_default();
+                    let before = around.into_iter().take_while(|&c| c != parent).last();
+                    return before.is_none_or(|before| !matches!(self.view.token(before), "(" | ","));
                 }
                 NodeKind::Prefix if self.view.token(self.view.kids(parent)[0]) == "&" => return true,
                 NodeKind::Prefix | NodeKind::Unsafe => id = parent,
@@ -251,6 +350,13 @@ impl Calls<'_> {
         }
 
         false
+    }
+
+    /// After an argument, a `.style …` on the next line stands in the tree as one too.
+    fn is_next_link(&self, arg: u32) -> bool {
+        let Some((start, _)) = self.view.span(arg) else { return false };
+        let line = self.source[..start].rfind('\n').map_or(0, |n| n + 1);
+        self.source[start..].starts_with('.') && self.is_blank(line, start)
     }
 
     fn is_closure(&self, item: u32) -> bool {
@@ -284,7 +390,7 @@ impl Calls<'_> {
         let [value] = kids[..] else { return false };
 
         if self.view.is(value, NodeKind::Prefix) {
-            return self.view.token(self.view.kids(value)[0]) == "&";
+            return self.view.token(self.view.kids(value)[0]) == "&" && !self.view.text(value).contains('\n');
         }
 
         if !self.view.is(value, NodeKind::Path) || self.view.text(value).contains("\n") && !self.is_bracketed(value) {
