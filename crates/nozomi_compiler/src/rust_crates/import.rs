@@ -207,7 +207,7 @@ struct Kind {
 enum Held {
     /// `lent`: it borrows from something.
     Boxed { lent: bool },
-    /// Behind the `&` of a `&dyn Shape`.
+    /// Behind the `&` of a `&dyn Shape`, or in an `Arc<dyn Shape>`.
     Behind,
 }
 
@@ -1183,17 +1183,7 @@ impl Importer {
             }
             "borrowed_ref" => {
                 let mutable = part("is_mutable")?.is_true();
-                let to = part("type")?;
-
-                let inside = match (self.ty(to, scope), to.get("dyn_trait")) {
-                    (Err(_), Some(object)) => {
-                        let traits = object.get("traits").map(|t| t.items()).unwrap_or_default();
-                        self.object(&traits.iter().collect::<Vec<_>>(), Held::Behind, scope)?
-                    }
-                    (t, _) => t?,
-                };
-
-                RustTy::Ref(mutable, inside.boxed())
+                RustTy::Ref(mutable, self.ty_behind(part("type")?, scope)?.boxed())
             }
             "impl_trait" => {
                 let bounds: Vec<&Json> = data.items().iter().collect();
@@ -1253,6 +1243,17 @@ impl Importer {
             }
             other => return Err(format!("it uses a type Nozomi doesn't have ({other})")),
         })
+    }
+
+    /// The type behind a `&` or in an `Arc`, which can be a `dyn Shape`.
+    fn ty_behind(&mut self, t: &Json, scope: &Scope) -> Result<RustTy, Refused> {
+        match (self.ty(t, scope), t.get("dyn_trait")) {
+            (Err(_), Some(object)) => {
+                let traits = object.get("traits").map(|t| t.items()).unwrap_or_default();
+                self.object(&traits.iter().collect::<Vec<_>>(), Held::Behind, scope)
+            }
+            (t, _) => t,
+        }
     }
 
     /// `<of as Trait>::Name`, for a trait of a crate.
@@ -1484,7 +1485,7 @@ impl Importer {
 
         for a in args.map(|a| a.items()).unwrap_or_default() {
             match a.only() {
-                Some(("type", t)) => out.push(self.ty(t, scope)?),
+                Some(("type", t)) => out.push(self.ty_behind(t, scope)?),
                 Some(("const", n)) => {
                     let text = n.get("expr").and_then(Json::str).unwrap_or("");
                     let is_known = text.parse::<u128>().is_ok();

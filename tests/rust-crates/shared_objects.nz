@@ -1,0 +1,19 @@
+/// Of a value in an `Arc<dyn Mill<f32>>` only the trait is known.
+use Rust.shapes.shared_objects.{Planner, alone, size_of}
+
+let main () =
+  let mut planner = Planner.new
+  let mill = planner.plan 3
+  let mut all: Vector<f32> = [1.0, 2.5]
+  mill.run &mut all
+  print "#{all:?} #{mill.size} #{mill.name}"
+
+  let same = mill.clone
+  same.run &mut all
+  print "#{all:?} #{size_of (move same)}"
+
+  _ = planner.plan 4
+  for mill in planner.all
+    print mill.name
+  print "#{planner.first |> .map fun mill -> mill.size:?}"
+  print alone.name

@@ -60,6 +60,7 @@ pub mod search {
 }
 pub mod rules;
 pub mod same_names;
+pub mod shared_objects;
 pub mod states;
 pub mod steps;
 pub mod styles;
