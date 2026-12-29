@@ -50,6 +50,9 @@ fn made(path: Path, params: Vec<RustTy>, xs: Vec<Expr>, ret: RustTy, ty: Ty, spa
     };
     ex(Kind::Rust(bx(f), xs), ty, span)
 }
+fn is_written_list(a: &Arg) -> bool {
+    matches!(a, Arg::Ast(e) if matches!(e.kind, ExprKind::Array(_)))
+}
 /// A list that is written out has a length: `[1, 2]` for a `[u32; N]`. The
 /// checker doesn't see that, so a number in the result must be written.
 fn learn_lengths(t: &RustTy, e: E, ret: &RustTy, types: &mut HashMap<String, RustTy>) {
@@ -487,18 +490,19 @@ impl<'a> Lowerer<'a> {
             self.learn(&r, h, &mut subst);
         }
 
-        let known: Vec<(String, Ty)> =
+        let mut known: Vec<(String, Ty)> =
             subst.params.iter().map(|(id, t)| (self.t.params[*id as usize].0.clone(), t.clone())).collect();
         let f = match all.as_slice() {
             [one] => one,
             many => {
-                // The one whose parameter takes this argument.
+                let first = known.iter().map(|(name, t)| (name.clone(), self.crates.inside(t))).collect();
                 let given = actual.first().cloned().unwrap_or(Ty::Unit);
-                let fits = many.iter().find(|f| self.plain(&f.params[0], span) == given);
-                let Some(f) = fits else {
+                let is_written = args.first().is_some_and(|(_, a)| is_written_list(a));
+                let Some((f, own)) = self.version_for(many, &first, given.strip(), is_written, span) else {
                     self.error("missing-impl", span, format!("`{full}` has no version for this argument"));
                     return unit(span);
                 };
+                known = own;
                 f
             }
         };
@@ -625,6 +629,42 @@ impl<'a> Lowerer<'a> {
         let ty = self.taken(&ret, span);
         let call = RustFn { path, params, ret, ..f.clone() };
         ex(Kind::Rust(bx(call), xs), ty, span)
+    }
+
+    /// The `from` whose parameter takes this argument, and its type parameters. `known` are
+    /// those of the first one, which can have other names.
+    fn version_for<'f>(
+        &mut self,
+        many: &'f [RustFn],
+        known: &HashMap<String, RustTy>,
+        given: &Ty,
+        is_written: bool,
+        span: &Span,
+    ) -> Option<(&'f RustFn, Vec<(String, Ty)>)> {
+        let of = |f: &RustFn| if let Path::Method(of, ..) = &f.path { Some(of.clone()) } else { None };
+        let whole = of(&many[0])?.with(known);
+
+        let fits = |l: &mut Self, f: &RustFn| {
+            let own = of(f)?.filled_as(&whole)?;
+            let t = f.params[0].with(&own);
+            let is_open = |t: &RustTy| t.any(&|t| matches!(t, RustTy::Param(_)));
+            let own = own.into_iter().map(|(name, t)| (name, t.exactly())).collect();
+            (!is_open(&t) && l.plain(&t, span) == *given).then_some((t, own))
+        };
+
+        // A list that is written out can be an array, and no other can.
+        let rank = |t: &RustTy| match t {
+            RustTy::Array(..) => {
+                if is_written {
+                    0
+                } else {
+                    2
+                }
+            }
+            _ => 1,
+        };
+        let fitting = many.iter().filter_map(|f| fits(self, f).map(|(t, own)| (rank(&t), f, own)));
+        fitting.min_by_key(|(rank, ..)| *rank).map(|(_, f, own)| (f, own))
     }
 
     /// The `W` of `BufWriter.new (&mut out)` is a `&mut Vector<u8>`, unless another argument

@@ -39,6 +39,7 @@ pub mod search {
         }
     }
 }
+pub mod trays;
 pub mod walks;
 pub use hidden::{Hidden, twice as double};
 

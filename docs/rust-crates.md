@@ -152,6 +152,13 @@ let page (url: Url) = Page { pairs: url.query_pairs.collect, url }
 
 `==` compares a Rust value with one of another type if its crate can do that, such as the
 `Bytes` of `bytes` with a text: `name == "tea"`.
+
+## Ranges and Lists of Fixed Length
+
+A list that is written out can be an array, such as Rust's `[i32; 4]`. So
+`SmallVec.from [1i32, 2, 3, 4]` works, and `SmallVec.from &numbers` copies from a list of any
+length.
+
 ## Types That Borrow
 
 What a Rust type has in its brackets counts, with the `&`s in it. The

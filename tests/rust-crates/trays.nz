@@ -1,0 +1,9 @@
+use Rust.shapes.trays.Tray
+
+/// The brackets make a Rust array, and a list from elsewhere has no fixed length.
+let main () =
+  let full: Tray<i32, 3> = Tray.from [1i32, 2, 3]
+  print "#{full.is_full} #{full.made_from}"
+  let numbers = [1i32, 2, 3]
+  let open: Tray<i32, 4> = Tray.from &numbers
+  print "#{open.is_full} #{open.made_from}"
