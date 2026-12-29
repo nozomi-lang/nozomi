@@ -19,7 +19,14 @@ pub enum Export {
     /// The same for the method of `impl Display for Item`.
     Impl { of: String, tr: &'static str, number: usize },
     /// An inherent method or associated function on `of`.
-    Method { of: String, name: String, receiver: Option<Receiver>, docs: Vec<String>, number: usize },
+    Method {
+        of: String,
+        generics: Vec<String>,
+        name: String,
+        receiver: Option<Receiver>,
+        docs: Vec<String>,
+        number: usize,
+    },
 }
 
 /// Clippy and `rustfmt` are for people, and a warning here would help nobody. `cargo fmt`
@@ -153,8 +160,12 @@ pub fn print_crate<'a>(
                 f => w.shown_fn(&name.to_lowercase(), docs, f),
             },
             Export::Impl { of, tr, number } => w.shown_impl(of, tr, &p.listed[*number]),
-            Export::Method { of, name, receiver, docs, number } => {
-                w.shown_method(of, name, *receiver, docs, &p.listed[*number]);
+            Export::Method { of, generics, name, receiver, docs, number } => {
+                if p.listed[*number].instances.is_empty() {
+                    w.shown_method(of, name, *receiver, docs, &p.listed[*number]);
+                } else {
+                    w.shown_generic_method(of, generics, name, *receiver, docs, &p.listed[*number]);
+                }
             }
         }
     }
@@ -193,7 +204,15 @@ pub fn print_crate<'a>(
             }
             Export::Const { .. } => {}
             Export::Impl { of, tr, number } => w.from_rust(&method_name(of, tr), &p.listed[*number]),
-            Export::Method { of, name, number, .. } => w.from_rust(&inherent_name(of, name), &p.listed[*number]),
+            Export::Method { of, name, number, .. } if p.listed[*number].instances.is_empty() => {
+                w.from_rust(&inherent_name(of, name), &p.listed[*number]);
+            }
+            Export::Method { of, name, number, .. } => {
+                let bridge = inherent_name(of, name);
+                for (ts, f) in &p.listed[*number].instances {
+                    w.from_rust(&instance_name(&bridge, ts), f);
+                }
+            }
         }
     }
 
@@ -599,6 +618,86 @@ impl Printer<'_> {
             put!(self, "    ){ret} {{\n");
         }
         put!(self, "        nozomi::from_rust::{bridge}({})\n    }}\n}}\n", names.join(", "));
+    }
+    fn shown_generic_method(
+        &mut self,
+        of: &str,
+        generics: &[String],
+        name: &str,
+        receiver: Option<Receiver>,
+        docs: &[String],
+        f: &ListedFn,
+    ) {
+        let short = crate::link::short_name(of);
+        let ty = rust_word(short);
+        let method = rust_word(name);
+        let bridge = inherent_name(of, name);
+        let bound = format!("{short}{}", crate::lower::trait_name(name));
+        let trait_fn = rust_word(&format!("{}_{name}", short.to_lowercase()));
+
+        let mut params = Vec::new();
+        f.params.iter().map(|p| &p.1).chain([&f.ret]).for_each(|t| t.params(&mut params));
+        let first = &params[0];
+        let rest = &params[1..];
+        let trait_args = if rest.is_empty() { String::new() } else { format!("<{}>", rest.join(", ")) };
+        let fn_params: Vec<String> = params.iter().filter(|p| !generics.contains(p)).cloned().collect();
+        let impl_angled = angled(generics);
+        let fn_angled = angled(&fn_params);
+
+        let (mut names, mut typed, ret) = self.rust_signature(f, |t| self.shown_ty(t));
+        let call_names = names.clone();
+
+        if let Some(recv) = receiver {
+            let (self_param, self_arg) = match recv {
+                Receiver::Ref => {
+                    let is_small = f.params.first().is_some_and(|p| !matches!(p.1, Ty::Ref(_)));
+                    ("&self", if is_small { "*self" } else { "self" })
+                }
+                Receiver::RefMut => ("&mut self", "self"),
+                Receiver::Value => ("self", "self"),
+            };
+            typed[0] = self_param.into();
+            names[0] = self_arg.into();
+        }
+
+        put!(self, "impl{impl_angled} {ty}{impl_angled} {{\n");
+        docs.iter().for_each(|line| put!(self, "    {line}\n"));
+        put!(self, "    pub fn {method}{fn_angled}({}){ret}\n", typed.join(", "));
+        put!(self, "    where\n        {first}: {bound}{trait_args},\n    {{\n");
+        put!(self, "        {first}::{trait_fn}({})\n    }}\n}}\n", names.join(", "));
+
+        let (_, trait_typed, trait_ret) = self.rust_signature(f, |t| self.shown_ty(&with_params(t, first, &[])));
+        let is_changing = |(_, t): &&(String, Ty)| matches!(t, Ty::RefMut(of) if matches!(**of, Ty::Fn(..)));
+        put!(self, "\n/// What [`{short}::{name}`] works with.\npub trait {bound}{trait_args}: Sized {{\n");
+        put!(self, "    #[doc(hidden)]\n    fn {trait_fn}({}){trait_ret};\n}}\n", trait_typed.join(", "));
+
+        for (ts, instance) in &f.instances {
+            let given = f.params.iter().zip(&instance.params).zip(&call_names);
+            let given: Vec<String> = given.map(|((any, own), name)| given_to(name, &any.1, &own.1)).collect();
+            let ty_first = self.shown_ty(&self.crates.inside(&ts[0]));
+            let rest_map: Vec<(&str, RustTy)> =
+                rest.iter().zip(&ts[1..]).map(|(p, t)| (p.as_str(), self.crates.inside(t))).collect();
+            let (_, impl_typed, impl_ret) =
+                self.rust_signature(f, |t| self.shown_ty(&with_params(t, first, &rest_map)));
+            let impl_own: Vec<String> = impl_typed
+                .iter()
+                .zip(&f.params)
+                .map(|(p, of)| if is_changing(&of) { format!("mut {p}") } else { p.clone() })
+                .collect();
+            let impl_args = if ts.len() == 1 {
+                String::new()
+            } else {
+                let args: Vec<String> = rest_map.iter().map(|(_, t)| self.shown_ty(t)).collect();
+                format!("<{}>", args.join(", "))
+            };
+            let from = rust_word(&instance_name(&bridge, ts));
+            put!(
+                self,
+                "\nimpl {bound}{impl_args} for {ty_first} {{\n    fn {trait_fn}({}){impl_ret} {{\n",
+                impl_own.join(", ")
+            );
+            put!(self, "        nozomi::from_rust::{from}({})\n    }}\n}}\n", given.join(", "));
+        }
     }
     /// The names of the parameters, those with their types, and `-> u32`.
     fn rust_signature(&self, f: &ListedFn, ty: impl Fn(&RustTy) -> String) -> (Vec<String>, Vec<String>, String) {

@@ -18,21 +18,32 @@ const TAKEN: [&str; 14] = [
 const MAX_INSTANCES: usize = 512;
 
 impl<'a> Lowerer<'a> {
-    pub(super) fn generic_function(&mut self, def: &'a FnDef, span: &Span, listed: &Listed, number: usize) -> ListedFn {
+    pub(super) fn generic_function(
+        &mut self,
+        def: &'a FnDef,
+        of: Option<&String>,
+        shown: &str,
+        span: &Span,
+        listed: &Listed,
+        number: usize,
+    ) -> ListedFn {
         let mut found = Vec::new();
         ordered_params_in(&self.t.fns[&(def as *const _)], &mut found);
-        let bound = trait_name(&def.name);
+        let bound = match of {
+            Some(ty) => format!("{}{}", short_name(ty), trait_name(&def.name)),
+            None => trait_name(&def.name),
+        };
         let is_taken = listed.types.iter().any(|t| short_name(&t.0) == bound) || TAKEN.contains(&bound.as_str());
 
         if is_taken {
             let why = format!("Rust gets a trait `{bound}` with it, and there is another `{bound}`");
-            self.refuse(&def.name, span, &why, "give the function another name");
+            self.refuse(shown, span, &why, "give the function another name");
             return ListedFn::new(String::new(), vec![], Ty::Unit, span);
         }
 
         if found.is_empty() || found.iter().any(|p| self.t.param_items.contains_key(p)) {
             self.refuse(
-                &def.name,
+                shown,
                 span,
                 "its type parameter has associated types",
                 "list one for the types that Rust needs",
@@ -53,7 +64,7 @@ impl<'a> Lowerer<'a> {
             if matching.is_empty() {
                 let traits: Vec<&str> = traits.iter().map(|tr| short_name(tr)).collect();
                 let why = format!("no type here has {}", traits.join(" and "));
-                self.refuse(&def.name, span, &why, &format!("write one that has it in `{}`", listed.file));
+                self.refuse(shown, span, &why, &format!("write one that has it in `{}`", listed.file));
                 return ListedFn::new(String::new(), vec![], Ty::Unit, span);
             }
 
@@ -63,7 +74,7 @@ impl<'a> Lowerer<'a> {
         let total = candidates.iter().try_fold(1usize, |acc, c| acc.checked_mul(c.len()));
         if total.is_none_or(|n| n > MAX_INSTANCES) {
             self.refuse(
-                &def.name,
+                shown,
                 span,
                 "its type parameters make too many combinations for Rust",
                 "add trait bounds, or list functions for the types that Rust needs",
@@ -72,12 +83,12 @@ impl<'a> Lowerer<'a> {
         }
 
         let (jobs, types) = (self.jobs.len(), self.types.len());
-        let mut f = self.instance_for(def, &found, &param_tys, span, listed, number);
+        let mut f = self.instance_for(def, of, &found, &param_tys, span, listed, number);
         // Only its types count: nothing calls it.
         self.jobs.truncate(jobs);
         self.types.drain(types..).for_each(|t| _ = self.known_types.remove(&t));
         self.names.retain(|_, core| *core != f.core);
-        self.check_listed(&f, &def.name, listed);
+        self.check_listed(&f, shown, listed);
 
         if !self.errors.is_empty() {
             return f;
@@ -97,7 +108,7 @@ impl<'a> Lowerer<'a> {
         }
 
         for combo in combos {
-            let instance = self.instance_for(def, &found, &combo, span, listed, number);
+            let instance = self.instance_for(def, of, &found, &combo, span, listed, number);
             self.take_from_rust(&instance);
             f.instances.push((combo, instance));
         }
@@ -107,6 +118,7 @@ impl<'a> Lowerer<'a> {
     fn instance_for(
         &mut self,
         def: &'a FnDef,
+        of: Option<&String>,
         params_ids: &[u32],
         tys: &[Ty],
         span: &Span,
@@ -118,7 +130,7 @@ impl<'a> Lowerer<'a> {
         self.cx = Ctx { scopes: vec![HashMap::new()], ..Ctx::default() };
         let types = params.iter().map(|p| self.ty_with(&p.ty, &subst)).collect();
         let ret = self.ty_with(&ret, &subst);
-        let (core, types, ret) = self.instance(def, None, None, types, Some(&ret));
+        let (core, types, ret) = self.instance(def, of.cloned().map(Into::into), None, types, Some(&ret));
         ListedFn::new(core, named(def, types, listed, number), ret, span)
     }
 

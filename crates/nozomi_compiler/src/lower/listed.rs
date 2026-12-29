@@ -133,7 +133,7 @@ impl<'a> Lowerer<'a> {
             _ if functions::is_concrete(&self.t.fns[&(def as *const _)]) => {
                 return self.listed_function(def, None, &def.name, span, listed, number);
             }
-            _ => return self.generic_function(def, span, listed, number),
+            _ => return self.generic_function(def, None, &def.name, span, listed, number),
         };
 
         self.refuse(&def.name, span, why, help);
@@ -155,7 +155,7 @@ impl<'a> Lowerer<'a> {
             _ if functions::is_concrete(&self.t.fns[&(def as *const _)]) => {
                 return self.listed_function(def, Some(of), shown, span, listed, number);
             }
-            _ => ("it is generic", "list a function outside the `impl`, or one without type parameters"),
+            _ => return self.generic_function(def, Some(of), shown, span, listed, number),
         };
 
         self.refuse(shown, span, why, help);

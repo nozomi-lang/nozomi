@@ -219,6 +219,7 @@ enum What {
     /// A method of a type: `impl Order { val total : &self -> u64 }`.
     Method {
         of: String,
+        generics: Vec<String>,
         receiver: Option<Receiver>,
     },
 }
@@ -298,17 +299,33 @@ fn listed_items(file: &str, text: &str) -> Result<(Vec<String>, Vec<Item>), Buil
                 }
             }
             Stmt::Impl(i) => {
-                let is_simple = matches!(&i.ty, Type::Path { args, .. } if args.is_empty());
                 let of = type_last_name(&i.ty).unwrap_or_default();
+                let impl_generics: Option<Vec<String>> = match &i.ty {
+                    Type::Path { args, .. } => args
+                        .iter()
+                        .map(|a| match a {
+                            Type::Path { segments, args } if segments.len() == 1 && args.is_empty() => {
+                                Some(segments[0].clone())
+                            }
+                            _ => None,
+                        })
+                        .collect(),
+                    _ => None,
+                };
 
                 for member in i.items {
                     let Stmt::Val(v) = member else { continue };
                     if v.in_package {
                         continue;
                     }
-                    if !is_simple || of.is_empty() {
+                    let Some(generics) = impl_generics.as_ref() else {
                         let shown = format!("{}.{}", crate::print::ty(&i.ty), v.name);
-                        refuse(&shown, &v.span, "its type is generic", one_type);
+                        refuse(&shown, &v.span, "its type is specialized", one_type);
+                        continue;
+                    };
+                    if of.is_empty() {
+                        let shown = format!("{}.{}", crate::print::ty(&i.ty), v.name);
+                        refuse(&shown, &v.span, "its type isn't a named type", one_type);
                         continue;
                     }
                     if ["crate", "self", "super", "Self"].contains(&v.name.as_str()) {
@@ -329,7 +346,7 @@ fn listed_items(file: &str, text: &str) -> Result<(Vec<String>, Vec<Item>), Buil
                     items.push(Item {
                         name: v.name,
                         generics: vec![],
-                        what: What::Method { of: of.clone(), receiver: v.receiver },
+                        what: What::Method { of: of.clone(), generics: generics.clone(), receiver: v.receiver },
                         span: v.span,
                         attributes,
                         changing,
@@ -435,7 +452,7 @@ fn with_items(
         let docs = || item.attributes.iter().map(|a| a.1.clone()).collect();
         let number = listed.parts.len();
 
-        if let What::Method { of, receiver } = &item.what {
+        if let What::Method { of, generics, receiver } = &item.what {
             let file = &listed.file;
             if !items.iter().any(|i| i.name == *of && is_type(i)) {
                 let why = format!("`{file}` doesn't show the type `{of}`");
@@ -450,6 +467,7 @@ fn with_items(
                 interface.types.keys().find(|full| short_name(full) == of).cloned().unwrap_or_else(|| of.clone());
             exports.push(Export::Method {
                 of: full_of.clone(),
+                generics: generics.clone(),
                 name: name.clone(),
                 receiver: *receiver,
                 docs: docs(),

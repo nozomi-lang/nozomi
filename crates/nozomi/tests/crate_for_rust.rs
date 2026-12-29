@@ -1165,3 +1165,85 @@ fn library_errors_display_and_convert() {
     let (ok, said) = run("cargo", &folder.join("app"), &["check", "--offline"]);
     assert!(!ok, "JsonProblem unexpectedly converted to std::io::Error:\n{said}");
 }
+
+#[test]
+fn generic_methods_work_and_misuse_and_limit_fail() {
+    let folder = for_test("crate-generic-methods");
+    write(
+        &folder,
+        "grids.nzi",
+        "\
+struct Grid<T> deriving Clone, Eq
+  width: usize
+  cells: Vector<T>
+
+impl Grid<T>
+  val new : usize -> Vector<T> -> Grid<T>
+  val get : &self -> usize -> T?
+  val push : &mut self -> T -> ()
+  val len : &self -> usize
+",
+    );
+    write(
+        &folder,
+        "grids.nz",
+        "\
+impl Grid<T>
+  let new (width: usize) (cells: Vector<T>) = Grid { width, cells }
+  let get &self (i: usize) = self.cells.get i |> .map .clone
+  let push &mut self (item: T) = self.cells.push item
+  let len &self = self.cells.len
+",
+    );
+    make(&folder, "grids");
+
+    write(
+        &folder,
+        "app/Cargo.toml",
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\ngrids = { path = \"../grids\" }\n",
+    );
+    write(
+        &folder,
+        "app/src/lib.rs",
+        r#"#[test]
+fn calls_generic_methods() {
+    let mut g = grids::Grid::new(2, vec![10u32, 20]);
+    assert_eq!(g.len(), 2);
+    assert_eq!(g.get(0), Some(10));
+    assert_eq!(g.get(5), None);
+    g.push(30);
+    assert_eq!(g.len(), 3);
+    assert_eq!(g.get(2), Some(30));
+
+    let gs = grids::Grid::new(1, vec!["a".to_string(), "b".to_string()]);
+    assert_eq!(gs.get(1), Some("b".to_string()));
+}
+"#,
+    );
+
+    let (ok, said) = run("cargo", &folder.join("app"), &["test", "--offline", "--quiet"]);
+    assert!(ok, "{said}");
+
+    // Mutating an immutable Grid or using an unsupported type parameter must not compile.
+    for (name, bad) in [
+        ("immut_push", "fn f() { let g = grids::Grid::new(1, vec![1u32]); g.push(2); }"),
+        (
+            "unsupported_ty",
+            "struct Own;\nfn f() { let g = grids::Grid { width: 1, cells: vec![Own] }; let _ = g.len(); }",
+        ),
+    ] {
+        write(&folder, "app/src/bad.rs", bad);
+        write(&folder, "app/src/lib.rs", "mod bad;\n");
+        let (ok, said) = run("cargo", &folder.join("app"), &["check", "--offline"]);
+        assert!(!ok, "{name} unexpectedly compiled:\n{said}");
+    }
+
+    // Too many type parameter combinations (> 512) is refused with `not-for-rust`.
+    let big = small(
+        "generic-method-limit",
+        "struct Triple<A, B, C>\n  a: A\n  b: B\n  c: C\n\nimpl Triple<A, B, C>\n  val first : &self -> A\n",
+        "impl Triple<A, B, C>\n  let first &self = self.a.clone\n",
+    );
+    let (ok, said) = check(&big, "a");
+    assert!(!ok && said.contains("not-for-rust") && said.contains("too many combinations"), "{said}");
+}
