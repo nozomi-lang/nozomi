@@ -439,5 +439,4 @@ isn't an `Item` of the other, unless both take it from the same Rust crate.
   - what the type of a method wants, such as the `Ord` keys of a `BTreeMap`;
   - values of a type from a crate, or of one with a Rust derive;
   - a function of yours without types in its signature that passes its argument on;
-  - text where only one of `&str` and `String` will do;
-  - traits of a crate that hides an `impl` with `#[doc(hidden)]`.
+  - text where only one of `&str` and `String` will do.

@@ -3,7 +3,6 @@
 
 use crate::json::{parse, Json};
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::{Path, PathBuf};
 
 pub type Id = u64;
 
@@ -14,15 +13,10 @@ const NEWEST_FORMAT: f64 = 61.0;
 pub const SEEN: &str = "is_seen";
 
 /// Goes up when `slim` writes something else, so that what older versions wrote isn't used.
-pub const SLIM_VERSION: u32 = 4;
-/// What `slim` adds to the JSON.
-const HIDES_IMPLS: &str = "hides_impls";
+pub const SLIM_VERSION: u32 = 5;
 
 pub struct Docs {
     pub name: String,
-    /// `rustdoc` leaves out what has `#[doc(hidden)]`, so there can be more impls than it
-    /// says. It counts as one that hides some if nobody looked.
-    pub hides_impls: bool,
     /// The version of the JSON, if it is newer than any that Nozomi knows.
     pub newer_format: Option<f64>,
     index: HashMap<Id, Json>,
@@ -34,6 +28,8 @@ pub struct Docs {
     pub operators: Vec<(Id, &'static str)>,
     /// The items at each public path.
     at: HashMap<String, Vec<Id>>,
+    /// The same for paths with something hidden in them, which no message suggests.
+    hidden_at: HashMap<String, Vec<Id>>,
     /// `pub use clap_builder::*`: a path, and the module of another crate that is
     /// seen there.
     pub whole: Vec<(String, String)>,
@@ -75,7 +71,6 @@ pub fn slim(text: &str) -> Option<String> {
     for (key, value) in parse(text)?.fields() {
         match key.as_str() {
             "index" => {
-                out.push((HIDES_IMPLS.into(), Json::Bool(hides_impls(&value))));
                 let items = value.fields().into_iter().filter(|(_, item)| is_useful(item));
                 let keep = |item: Json| {
                     let kept = |f: &(String, Json)| matches!(f.0.as_str(), "name" | "inner" | "attrs");
@@ -93,32 +88,10 @@ pub fn slim(text: &str) -> Option<String> {
     Some(slim)
 }
 
-/// Does the source of these items hide an `impl`?
-fn hides_impls(index: &Json) -> bool {
-    let Json::Object(items) = index else { return true };
-    let file = |item: &Json| Path::new(item.has("span")?.get("filename")?.str()?).parent().map(Path::to_path_buf);
-    let folders: HashSet<PathBuf> = items.iter().filter_map(|(_, item)| file(item)).collect();
-    let files = folders.iter().flat_map(|f| std::fs::read_dir(f).into_iter().flatten().flatten()).map(|f| f.path());
-    let mut files = files.filter(|f| f.extension().is_some_and(|e| e == "rs"));
-    files.any(|f| std::fs::read_to_string(f).map_or(true, |code| hides_impl(&code)))
-}
-
-fn hides_impl(code: &str) -> bool {
-    fn behind(attribute: &str) -> &str {
-        attribute.split_once(']').map_or("", |parts| parts.1.trim_start())
-    }
-
-    code.split("doc(hidden)").skip(1).any(|after| {
-        let mut rest = behind(after);
-
-        while rest.starts_with("#[") {
-            rest = behind(rest);
-        }
-
-        // `serde` hides those for longer tuples, which the checker leaves open.
-        let is_impl = rest.starts_with("impl") || rest.starts_with("unsafe impl");
-        is_impl && !rest.split('{').next().unwrap_or_default().contains(" for (")
-    })
+/// Does the crate say with `#[doc(hidden)]` that this isn't for everybody?
+fn is_hidden(item: &Json) -> bool {
+    let attributes = item.get("attrs").map(|a| a.items()).unwrap_or_default();
+    attributes.iter().any(|a| a.get("other").and_then(Json::str) == Some("#[doc(hidden)]"))
 }
 
 fn is_useful(item: &Json) -> bool {
@@ -130,7 +103,10 @@ fn is_useful(item: &Json) -> bool {
     let flag = |key: &str| data.get(key).is_some_and(Json::is_true);
     // `impl Cursor` counts as unstable, because `core::io` is. Each function in it says for itself.
     let is_own = kind == "impl" && data.has("trait").is_none();
+    // Nobody has to give a hidden field, or an arm for a hidden variant.
+    let is_left_out = matches!(kind, "struct_field" | "variant") && is_hidden(item);
     (level.and_then(Json::str) != Some("unstable") || is_own)
+        && !is_left_out
         && !file.contains("/stdarch/")
         && !(kind == "impl" && (flag("is_synthetic") || flag("is_negative")) && !is_about_threads(data))
 }
@@ -145,14 +121,12 @@ impl Docs {
     pub fn read(name: &str, text: &str) -> Option<Docs> {
         let (mut root, mut newer_format) = (None, None);
         let (mut index, mut declared) = (HashMap::new(), HashMap::new());
-        let mut hides_impls = true;
 
         for (key, value) in parse(text)?.fields() {
             let numbered = |v: Json| v.fields().into_iter().filter_map(|(k, v)| Some((k.parse::<Id>().ok()?, v)));
 
             match key.as_str() {
                 "root" => root = id(&value),
-                HIDES_IMPLS => hides_impls = value.is_true(),
                 "format_version" => newer_format = value.number().filter(|n| *n > NEWEST_FORMAT),
                 "index" => index = numbered(value).collect(),
                 "paths" => {
@@ -166,20 +140,22 @@ impl Docs {
             }
         }
 
-        let (public, at, operators) = (HashMap::new(), HashMap::new(), Vec::new());
+        let (public, at, hidden_at, operators) = (HashMap::new(), HashMap::new(), HashMap::new(), Vec::new());
         let mut docs = Docs {
             name: name.into(),
-            hides_impls,
             newer_format,
             index,
             declared,
             public,
             operators,
             at,
+            hidden_at,
             whole: Vec::new(),
         };
         docs.mark_seen();
-        docs.find_paths(root?);
+        // An item gets a path that the crate shows, if it has one.
+        docs.find_paths(root?, false);
+        docs.find_paths(root?, true);
         docs.operators = docs.find_operators();
         Some(docs)
     }
@@ -234,7 +210,7 @@ impl Docs {
         params.into_iter().filter(is_seen).map(|p| (of, p.to_string())).collect()
     }
 
-    fn find_paths(&mut self, root: Id) {
+    fn find_paths(&mut self, root: Id, with_hidden: bool) {
         let mut modules = VecDeque::from([(root, self.name.clone())]);
         let mut seen = HashSet::new();
 
@@ -249,13 +225,15 @@ impl Docs {
                 let Some(item) = self.index.get(&child) else { continue };
                 let (kind, data) = inner(item);
 
+                if is_hidden(item) && !with_hidden {
+                    continue;
+                }
+
                 let (target, short) = if kind == "use" {
                     let Some(target) = data.has("id").and_then(id) else { continue };
 
                     if data.get("is_glob").is_some_and(Json::is_true) {
-                        if let Some(other) = self.declared.get(&target).filter(|d| !d.own && d.kind == "module") {
-                            self.whole.push((path.clone(), other.path.join("::")));
-                        }
+                        self.add_whole(target, &path);
 
                         modules.push_back((target, path.clone()));
                         continue;
@@ -272,12 +250,27 @@ impl Docs {
                     modules.push_back((target, full.clone()));
                 }
 
-                if let Some(other) = self.declared.get(&target).filter(|d| !d.own && d.kind == "module") {
-                    self.whole.push((full.clone(), other.path.join("::")));
-                }
-
+                self.add_whole(target, &full);
                 self.public.entry(target).or_insert(full.clone());
-                self.at.entry(full).or_default().push(target);
+
+                // `clap` hides its macro `Parser`, and shows the trait with that name.
+                let is_macro = self.kind(target).contains("macro") || self.kind(target).starts_with("proc_");
+
+                if !with_hidden {
+                    self.at.entry(full).or_default().push(target);
+                } else if !is_macro && !self.at.contains_key(&full) {
+                    self.hidden_at.entry(full).or_default().push(target);
+                }
+            }
+        }
+    }
+    /// `path` shows this whole module, if it is one of another crate.
+    fn add_whole(&mut self, module: Id, path: &str) {
+        if let Some(other) = self.declared.get(&module).filter(|d| !d.own && d.kind == "module") {
+            let whole = (path.to_string(), other.path.join("::"));
+
+            if !self.whole.contains(&whole) {
+                self.whole.push(whole);
             }
         }
     }
@@ -293,7 +286,7 @@ impl Docs {
     }
     /// The items called `path`, as in `regex::Regex`.
     pub fn at(&self, path: &str) -> &[Id] {
-        self.at.get(path).map(|v| v.as_slice()).unwrap_or_default()
+        self.at.get(path).or_else(|| self.hidden_at.get(path)).map(|v| v.as_slice()).unwrap_or_default()
     }
     /// The one that a program can name, if there are a macro and something else.
     pub fn first_at(&self, path: &str) -> Option<Id> {
@@ -332,13 +325,4 @@ impl Docs {
     pub fn find(&self, path: &[String]) -> Option<Id> {
         self.declared.iter().find(|(_, d)| d.own && d.path == path).map(|(id, _)| *id)
     }
-}
-
-#[test]
-fn a_hidden_impl_is_found() {
-    assert!(hides_impl("#[doc(hidden)]\nimpl Place for u8 {}"));
-    assert!(hides_impl("#[doc(hidden)]\n#[cfg(unix)]\nunsafe impl Place for u8 {}"));
-    assert!(!hides_impl("#[doc(hidden)]\npub mod parts;\nimpl Place for u8 {}"));
-    assert!(!hides_impl("impl Place for u8 {}"));
-    assert!(!hides_impl("#[doc(hidden)]\nimpl<$($t: Place),+> Place for ($($t,)+) {}"));
 }

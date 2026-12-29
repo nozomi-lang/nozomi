@@ -340,6 +340,8 @@ impl Package {
             .cargo_into("target/docs")?
             .args(["rustdoc", "--quiet", "--lib", "-p", id])
             .args(["--", "-Zunstable-options", "--output-format=json", "--cap-lints=allow"])
+            // A public type that a crate says nothing about is still used: `state::Prepare`.
+            .arg("--document-hidden-items")
             // `rustdoc` can only write JSON when unstable options are allowed.
             .env("RUSTC_BOOTSTRAP", "1")
             .output();

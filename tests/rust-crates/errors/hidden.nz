@@ -1,0 +1,14 @@
+use Rust.shapes.calls.Answer
+use Rust.shapes.calls.answer
+
+/// The crate has one more variant than it says.
+let shown (answer: &Answer) : String =
+  match answer with
+    | .Yes -> "yes"
+    | .No n -> "no #{n}"
+
+let twice (n: u32) : u32 = n * 2
+
+let main () =
+  print (twice (answer 0))
+  print (shown (answer 1))

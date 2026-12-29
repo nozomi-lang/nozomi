@@ -2502,6 +2502,31 @@ fn a_change_in_an_own_rust_crate_is_seen() {
 }
 
 #[test]
+fn completion_leaves_out_what_a_rust_crate_hides() {
+    let dir = for_test("lsp-hidden");
+    let krate = dir.join("prices");
+    std::fs::create_dir_all(krate.join("src")).unwrap();
+    let manifest = "[package]\nname = \"prices\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n";
+    std::fs::write(krate.join("Cargo.toml"), manifest).unwrap();
+    let library = "pub struct Price { pub net: u32, #[doc(hidden)] pub __raw: u32 }
+pub fn price() -> Price { Price { net: 5, __raw: 1 } }
+#[derive(Clone, Copy)]
+pub enum Size { Small, Large, #[doc(hidden)] __Huge }
+";
+    std::fs::write(krate.join("src/lib.rs"), library).unwrap();
+    std::fs::write(dir.join("package.toml"), "[rust]\nprices = { path = \"prices\" }\n").unwrap();
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let uses = "use Rust.prices.Size\nuse Rust.prices.price\n\nlet main () =\n  let tea = price\n";
+    let mut at = |line: &str| completions(&mut c, &dir, &format!("{uses}{line}"));
+    let fields = format!("{:?}", at("  print tea.‸\n"));
+    assert!(fields.contains("net") && !fields.contains("__raw"), "{fields}");
+    let variants = format!("{:?}", at("  let size = Size.‸\n"));
+    assert!(variants.contains("Large") && !variants.contains("__Huge"), "{variants}");
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+#[test]
 fn hover_and_hints_show_the_result_of_select() {
     let dir = workspace("select-result");
     let mut c = Client::start(&dir.join("std-cache"));

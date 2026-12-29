@@ -1,0 +1,24 @@
+use Rust.shapes.calls.Answer
+use Rust.shapes.calls.Call
+use Rust.shapes.calls.Settings
+use Rust.shapes.calls.answer
+use Rust.shapes.calls.state.Sent
+
+/// Types that the crate leaves out of its documentation.
+let count (call: &Call<Sent>) : usize = call.count
+
+let shown (answer: &Answer) : String =
+  match answer with
+    | .Yes -> "yes"
+    | .No n -> "no #{n}"
+    | _ -> "something else"
+
+let main () =
+  let call = Call.new "hello"
+  let sent = call.send
+  print "#{sent.count} #{count sent}"
+  for n in 0..3
+    print (shown (answer n))
+  let mut settings = Settings.new
+  settings.loud = true
+  print settings.loud

@@ -10,6 +10,10 @@ use std::str::FromStr;
 
 pub use shapes_base::*;
 
+pub mod calls;
+/// A shorter path, which no message should show.
+#[doc(hidden)]
+pub use calls::Answer as __Answer;
 pub mod grids;
 pub mod lent;
 mod hidden;

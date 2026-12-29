@@ -1740,10 +1740,6 @@ impl Importer {
     /// The types that have this trait. Only its own crate can give it to those of
     /// Rust's library.
     fn impls_of(&mut self, docs: &Rc<Docs>, tr: Id) -> Vec<Having> {
-        if docs.hides_impls {
-            return vec![Having::With(vec![])];
-        }
-
         let mut all = Vec::new();
 
         for id in ids(docs.item(tr).and_then(|i| inner(i).1.get("implementations"))) {
@@ -2275,7 +2271,10 @@ impl Importer {
             let mut hidden = is_non_exhaustive(item) || data.get("has_stripped_variants").is_some_and(Json::is_true);
 
             for id in listed {
-                let Some(v) = p.docs.item(id) else { continue };
+                let Some(v) = p.docs.item(id) else {
+                    hidden = true;
+                    continue;
+                };
                 let shape = inner(v).1.get("kind");
                 let n = name(v).to_string();
 
