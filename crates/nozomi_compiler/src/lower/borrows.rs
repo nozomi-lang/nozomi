@@ -16,6 +16,10 @@ impl<'a> Lowerer<'a> {
                 Ty::RefMut(bx(self.with_borrows(inner, t)))
             }
             (Type::Ref { inner, .. }, t) => {
+                let t = match t {
+                    Ty::Ref(t) if matches!(&**inner, Type::Path { args, .. } if args.iter().any(says_more)) => *t,
+                    t => t,
+                };
                 let t = self.with_borrows(inner, t);
                 self.lent(t)
             }

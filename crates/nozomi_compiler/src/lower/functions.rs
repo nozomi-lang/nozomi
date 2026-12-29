@@ -1,6 +1,6 @@
 //! The program: one copy of each function for each set of argument types.
 
-use super::borrows::{borrow_count, borrows_in, only_borrows_differ, says_more, without_borrows};
+use super::borrows::{adds_borrows, borrow_count, borrows_in, only_borrows_differ, says_more, without_borrows};
 use super::calls::mentions;
 use super::generic::params_in;
 use super::*;
@@ -503,7 +503,7 @@ impl<'a> Lowerer<'a> {
                         continue;
                     }
 
-                    if matches!(p, Ty::Ref(_)) && only_borrows_differ(p, &found) {
+                    if matches!(p, Ty::Ref(_)) && adds_borrows(found.strip(), p.strip()) {
                         *p = found.strip().clone().by_ref();
                     } else if *p == without_borrows(&found) {
                         *p = found;

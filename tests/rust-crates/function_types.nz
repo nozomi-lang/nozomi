@@ -1,0 +1,43 @@
+use Rust.shapes.lent.{Found, Rule, Rules}
+
+// What is in the brackets of a Rust type is the same in the type of a function.
+
+let use_it (f: (&Found<&Rule> -> bool)) (x: &Found<&Rule>) : bool = f x
+
+let count (f: (&Found<&Rule> -> bool)) (all: &Vector<Found<&Rule>>) : usize = all.filter f |> .len
+
+let made (f: (&Rules -> Found<&Rule>)) (rules: &Rules) : u32 =
+  match f rules with
+    | .One rule -> rule.size
+    | .Nothing -> 0
+
+let both (f: (&Found<&Rule> -> u32 -> u32)) (x: &Found<&Rule>) : u32 = f x 1
+
+let given (f: (Found<&Rule> -> u32)) (rules: &Rules) : u32 = f (rules.find "b")
+
+let in_list (f: (&Vector<Found<&Rule>> -> usize)) (all: &Vector<Found<&Rule>>) : usize = f all
+
+let if_there (f: (&Found<&Rule>? -> bool)) (x: &Found<&Rule>?) : bool = f x
+
+let is_there (x: &Found<&Rule>) : bool = x.is_one
+
+let size (x: Found<&Rule>) : u32 =
+  match x with
+    | .One rule -> rule.size
+    | .Nothing -> 0
+
+let main () =
+  let mut rules = Rules.new
+  rules.add "a" 3
+  rules.add "b" 4
+
+  let one = rules.find "a"
+  let none = rules.find "c"
+  print "#{use_it is_there one} #{use_it (fun x -> x.is_one) none}"
+
+  print (count is_there rules.searches)
+  print (made (fun r -> r.find "b") rules)
+  print (both (fun x n -> if x.is_one then n + 1 else n) one)
+  print "#{given size rules} #{given (fun x -> size x * 2) rules}"
+  print (in_list (fun all -> all.len) rules.searches)
+  print (if_there (fun x -> x.is_some) (Some one))
