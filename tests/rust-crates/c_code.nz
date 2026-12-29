@@ -1,0 +1,10 @@
+// The program has the optimized C code of a crate, also if a macro uses that crate too.
+
+use Rust.level.level
+
+struct Marked deriving Rust.level_derive.Level
+  n: u32
+
+let main () =
+  print "#{level}"
+  print (Marked { n: 1 }).n

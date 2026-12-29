@@ -370,8 +370,10 @@ impl Package {
                     }
                 }
                 Some("build-script-executed") => {
+                    // Each crate knows by itself which libraries it needs, and holds its C code. With
+                    // a `-l`, `rustc` could find the ones that Cargo built for a crate of macros,
+                    // which aren't optimized.
                     self.libraries.native.extend(list("linked_paths").into_iter().map(|p| format!("-L{p}")));
-                    self.libraries.native.extend(list("linked_libs").into_iter().map(|l| format!("-l{l}")));
                 }
                 _ => {}
             }

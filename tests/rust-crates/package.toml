@@ -8,4 +8,6 @@ shapes_derive = { path = "shapes/derive" }
 later = { path = "later" }
 desk = { path = "desk" }
 engine = { path = "engine" }
+level = { path = "level" }
+level_derive = { path = "level/derive" }
 rayon = "1"
