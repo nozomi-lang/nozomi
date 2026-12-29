@@ -522,6 +522,25 @@ impl<'a> Lowerer<'a> {
         let looked_at = if copy { elem.clone() } else { elem.clone().by_ref() };
 
         match name {
+            "all_ok" | "all_some" => {
+                // A chain of steps over a Vector that stays lends its items: clone them.
+                let items = match &elem {
+                    Ty::Ref(inner) if matches!(&**inner, Ty::Result(..) | Ty::Option(_)) => {
+                        let item = self.fresh("arg");
+                        let local = ex(Kind::Local(item.clone()), elem.clone(), span);
+                        let body = self.std_method(local, "clone", vec![], (**inner).clone(), span);
+                        let to_owned = Ty::Fn(vec![elem.clone()], bx((**inner).clone()));
+                        let f = ex(
+                            Kind::Closure { params: vec![(item, elem.clone())], body: bx(body), moves: false },
+                            to_owned,
+                            span,
+                        );
+                        lazy(step("steps.map", vec![items, f], (**inner).clone(), span))
+                    }
+                    _ => items,
+                };
+                std(if name == "all_ok" { "items.all_ok" } else { "items.all_some" }, vec![items], ty)
+            }
             "len" | "count" => std("items.count", vec![items], ty),
             "sum" => std("items.sum", vec![items], elem.strip().clone()),
             "max" | "min" => std(if name == "max" { "items.max" } else { "items.min" }, vec![items], option(elem)),

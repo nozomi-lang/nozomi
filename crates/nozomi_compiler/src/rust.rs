@@ -3153,6 +3153,25 @@ impl{args} nz::Show for {name}{args} {{
             }
             "steps.keys" => self.method(&xs[0], ".map(|e| e.0)"),
             "steps.values" => self.method(&xs[0], ".map(|e| e.1)"),
+            "items.all_ok" | "items.all_some" => {
+                self.call(&format!("nz::{}", n.replace('.', "_")), xs, None);
+
+                let inner = match &e.ty {
+                    Ty::Result(ok, _) => match &**ok {
+                        Ty::Vector(t) => Some(t),
+                        _ => None,
+                    },
+                    Ty::Option(v) => match &**v {
+                        Ty::Vector(t) => Some(t),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+
+                if let Some(items) = inner.and_then(|t| self.lasting_items(t)) {
+                    put!(self, ".map(nz::borrows::<_, {items}>)");
+                }
+            }
             // They are read from the text, unless a change of it is in the way.
             "string.each_char" => {
                 let start = self.out.len();

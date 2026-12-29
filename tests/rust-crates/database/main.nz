@@ -13,10 +13,7 @@ let from (db: &Connection) (least: i64) : Result<Vector<Note>, Error> =
   let mut query = try db.prepare "select id, text, stars from notes where id >= ?1 order by id"
   let rows = try query.query_map [least] (fun row ->
     Ok (Note { id: try row.get "id", text: try row.get 1, stars: try row.get 2 }))
-  let mut notes = Vector.new
-  for row in move rows
-    notes.push (try row)
-  Ok notes
+  Ok (try rows.all_ok)
 
 let count (db: &Connection) : Result<i64, Error> =
   Ok (try db.query_row "select count(*) from notes" [] (fun row -> row.get 0))

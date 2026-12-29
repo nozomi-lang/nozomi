@@ -157,3 +157,11 @@ impl Vector<T>
   val join : &self -> &String -> String
   /// A copy with copies of all items.
   val clone : &self -> Vector<T>
+
+impl<T, E> Vector<Result<T, E>>
+  /// The values, or the first error. It stops at the first error.
+  val all_ok : self -> Result<Vector<T>, E>
+
+impl<T> Vector<T?>
+  /// The values, or `None` if one is missing. It stops at the first `None`.
+  val all_some : self -> Vector<T>?

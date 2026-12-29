@@ -1,0 +1,16 @@
+Ok [1, 2]
+Err (NotANumber "no")
+parse 1
+parse two
+Err (NotANumber "two")
+parse 4
+parse 5
+Ok [4, 5]
+Some [1, 2]
+None
+Ok ["a", "c"]
+Some ["a", "c"]
+Ok ["a", "b"]
+Some ["a", "b"]
+None
+Ok [] Some []

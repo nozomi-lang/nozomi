@@ -27,6 +27,8 @@ pub fn takes_steps(name: &str) -> bool {
             | "zip"
             | "iter"
             | "collect"
+            | "all_ok"
+            | "all_some"
             | "len"
             | "count"
             | "is_empty"

@@ -1911,6 +1911,30 @@ pub fn items_min_with_copied<T: Copy>(it: impl Iterator<Item = T>, mut order: im
 pub fn items_any<T>(mut it: impl Iterator<Item = T>, f: impl FnMut(T) -> bool) -> bool { it.any(f) }
 pub fn items_all<T>(mut it: impl Iterator<Item = T>, f: impl FnMut(T) -> bool) -> bool { it.all(f) }
 pub fn items_fold<T, A>(it: impl Iterator<Item = T>, a: A, f: impl FnMut(A, T) -> A) -> A { it.fold(a, f) }
+pub fn items_all_ok<T, E>(it: impl Iterator<Item = Result<T, E>>) -> Result<Vector<T>, E> {
+    let mut values = Vector::default();
+
+    for item in it {
+        match item {
+            Ok(value) => super::vector_push(&mut values, value),
+            Err(error) => return Err(error),
+        }
+    }
+
+    Ok(values)
+}
+pub fn items_all_some<T>(it: impl Iterator<Item = Option<T>>) -> Option<Vector<T>> {
+    let mut values = Vector::default();
+
+    for item in it {
+        match item {
+            Some(value) => super::vector_push(&mut values, value),
+            None => return None,
+        }
+    }
+
+    Some(values)
+}
 
 pub fn option_is_some<T>(x: &Option<T>) -> bool { x.is_some() }
 pub fn option_is_none<T>(x: &Option<T>) -> bool { x.is_none() }

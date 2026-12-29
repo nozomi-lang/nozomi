@@ -1,0 +1,44 @@
+enum Problem deriving Debug
+  | NotANumber String
+
+let parse (text: &String) : Result<u32, Problem> =
+  print "parse #{text}"
+  match text.parse with
+    | Ok n -> Ok n
+    | Err _ -> Err (.NotANumber text.clone)
+
+let main () =
+  // A Vector of Results turns into the values, or the first error.
+  let rows: Vector<Result<u32, Problem>> = [Ok 1, Ok 2]
+  print "#{rows.all_ok:?}"
+  let broken: Vector<Result<u32, Problem>> = [Ok 1, Err (.NotANumber "no")]
+  print "#{broken.all_ok:?}"
+
+  // A chain stops at the first error.
+  print "#{["1", "two", "3"].map parse |> .all_ok:?}"
+  print "#{["4", "5"].map parse |> .all_ok:?}"
+
+  // The same for Options.
+  let some: Vector<u32?> = [Some 1, Some 2]
+  print "#{some.all_some:?}"
+  let missing: Vector<u32?> = [Some 1, None, Some 3]
+  print "#{missing.all_some:?}"
+
+  // A chain of a Vector that stays lends its items, and they move on as copies.
+  let filtered: Vector<Result<String, String>> = [Ok "a", Err "x", Ok "c"]
+  print "#{(filtered.filter (fun x -> x.is_ok) |> .all_ok):?}"
+  let options: Vector<String?> = [Some "a", None, Some "c"]
+  print "#{(options.filter (fun x -> x.is_some) |> .all_some):?}"
+
+  // Values that aren't Copy move out of the Vectors.
+  let words: Vector<Result<String, String>> = [Ok "a", Ok "b"]
+  print "#{words.all_ok:?}"
+  let names: Vector<String?> = [Some "a", Some "b"]
+  print "#{names.all_some:?}"
+  let no_names: Vector<String?> = [Some "a", None]
+  print "#{no_names.all_some:?}"
+
+  // An empty Vector works too.
+  let no_results: Vector<Result<u32, Problem>> = []
+  let no_options: Vector<u32?> = []
+  print "#{no_results.all_ok:?} #{no_options.all_some:?}"

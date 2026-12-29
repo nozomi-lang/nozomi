@@ -1429,7 +1429,13 @@ impl<'a> Lowerer<'a> {
     fn gets_items(&self, name: &str) -> bool {
         self.method_of("Vector", name).is_some_and(|def| {
             let is_library = self.library.iter().any(|l| l.contains(&def.span.start));
-            is_library && def.receiver == Some(ast::Receiver::Value)
+            // Only `impl<T> Vector<T>` lends the items of a Vector that stays. A method of a
+            // narrower impl, as `impl<T, E> Vector<Result<T, E>>`, takes the items themselves.
+            let generic = self.t.fns.get(&(def as *const _)).is_some_and(|sig| {
+                matches!(sig, check::Ty::Fn(ps, _) if matches!(ps.first().map(|p| &p.ty), Some(check::Ty::Con(n, args))
+                    if n == "Vector" && args.len() == 1 && matches!(args[0], check::Ty::Param(_))))
+            });
+            is_library && def.receiver == Some(ast::Receiver::Value) && generic
         })
     }
 

@@ -186,6 +186,30 @@ impl<T: Eq> Vector<T>
 
     self.truncate kept
 
+impl<T, E> Vector<Result<T, E>>
+  /// The values, or the first error. It stops at the first error.
+  let all_ok self : Result<Vector<T>, E> =
+    let mut out = Vector.new
+
+    for item in move self
+      match move item with
+        | Ok value -> out.push value
+        | Err error -> fail error
+
+    Ok out
+
+impl<T> Vector<T?>
+  /// The values, or `None` if one is missing. It stops at the first `None`.
+  let all_some self : Vector<T>? =
+    let mut out = Vector.new
+
+    for item in move self
+      match move item with
+        | Some value -> out.push value
+        | None -> return None
+
+    Some out
+
 impl<T: Eq + Hash> Vector<T>
   let tally self =
     let mut counts: Map<T, usize> = Map.new
