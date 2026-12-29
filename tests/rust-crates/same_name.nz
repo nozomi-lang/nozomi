@@ -1,0 +1,6 @@
+use Rust.shapes.search.nearest
+use Rust.shapes.search.nearest.farthest
+
+/// A crate can have a module and a function with one name.
+let main () =
+  print "#{nearest [1, 5, 9] 6:?} #{farthest [1, 5, 9] 6:?}"

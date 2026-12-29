@@ -25,6 +25,19 @@ pub use calls::Answer as __Answer;
 pub mod grids;
 pub mod lent;
 mod hidden;
+/// A module and a function in it with one name.
+pub mod search {
+    pub use nearest::nearest;
+
+    pub mod nearest {
+        pub fn nearest(all: &[i32], to: i32) -> Option<i32> {
+            all.iter().copied().min_by_key(|x| (x - to).abs())
+        }
+        pub fn farthest(all: &[i32], from: i32) -> Option<i32> {
+            all.iter().copied().max_by_key(|x| (x - from).abs())
+        }
+    }
+}
 pub mod walks;
 pub use hidden::{Hidden, twice as double};
 

@@ -292,10 +292,18 @@ impl Docs {
     pub fn at(&self, path: &str) -> &[Id] {
         self.at.get(path).or_else(|| self.hidden_at.get(path)).map(|v| v.as_slice()).unwrap_or_default()
     }
-    /// The one that a program can name, if there are a macro and something else.
+    /// The one that a program means, if there are a macro and something else, or a module and
+    /// something else.
     pub fn first_at(&self, path: &str) -> Option<Id> {
-        let ids = self.at(path);
-        ids.iter().find(|id| self.kind(**id) != "macro").or(ids.first()).copied()
+        let rank = |id: &&Id| match self.kind(**id) {
+            "macro" => 2,
+            "module" => 1,
+            _ => 0,
+        };
+        self.at(path).iter().min_by_key(rank).copied()
+    }
+    pub fn module_at(&self, path: &str) -> Option<Id> {
+        self.at(path).iter().find(|id| self.kind(**id) == "module").copied()
     }
     pub fn kind(&self, id: Id) -> &str {
         self.declared(id).map(|d| d.kind.as_str()).unwrap_or("")

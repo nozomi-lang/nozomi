@@ -394,7 +394,10 @@ impl Importer {
             }
 
             let kind = |id: Id| docs.kind(id);
-            let Some(id) = docs.first_at(&at) else {
+            // `dijkstra.dijkstra` starts with the module, and not with the function.
+            let next = path.get(i + 1).map(|next| format!("{at}::{next}"));
+            let module = next.filter(|next| !docs.at(next).is_empty()).and_then(|_| docs.module_at(&at));
+            let Some(id) = module.or_else(|| docs.first_at(&at)) else {
                 let near = docs.names_in(&inside).find(|n| n.eq_ignore_ascii_case(part));
                 return Err((format!("the Rust crate has no `{seen}`"), near.map(|n| format!("did you mean `{n}`?"))));
             };
@@ -506,7 +509,8 @@ impl Importer {
             }
 
             let seen = path[..=i].join(".");
-            let id = docs.first_at(&at).ok_or_else(|| (format!("the Rust crate has no `{seen}`"), None))?;
+            let id = docs.module_at(&at).or_else(|| docs.first_at(&at));
+            let id = id.ok_or_else(|| (format!("the Rust crate has no `{seen}`"), None))?;
 
             if docs.kind(id) != "module" {
                 let message = format!("`Rust.{seen}` isn't a module, so `*` has nothing to take");
