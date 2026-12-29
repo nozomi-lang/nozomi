@@ -1,0 +1,21 @@
+let main () =
+  let none: Vector<i64> = []
+  print "#{none.binary_search 7:?}"
+  let one: Vector<i64> = [7]
+  print "#{one.binary_search 7:?} #{one.binary_search 6:?} #{one.binary_search 8:?}"
+  let primes: Vector<i64> = [2, 3, 5, 7, 11]
+  print "#{primes.binary_search 2:?} #{primes.binary_search 7:?} #{primes.binary_search 11:?}"
+  print "#{primes.binary_search 1:?} #{primes.binary_search 6:?} #{primes.binary_search 12:?}"
+  let words: Vector<String> = ["ada", "bob", "cy"]
+  print "#{words.binary_search "ada":?} #{words.binary_search "bob":?} #{words.binary_search "bea":?} #{words.binary_search "dan":?}"
+  // The same value several times: one of its places, and inserting at an
+  // Err place keeps the order.
+  let equal: Vector<i64> = [1, 2, 2, 2, 3]
+  match equal.binary_search 2 with
+    | Ok place -> print "found 2 at #{place}, which holds #{equal[place]}"
+    | Err place -> print "no 2, it belongs at #{place}"
+  let mut grown = primes
+  match grown.binary_search 6 with
+    | Ok _ -> print "6 was already there"
+    | Err place -> grown.insert place 6
+  print "#{grown:?} #{grown.is_sorted}"

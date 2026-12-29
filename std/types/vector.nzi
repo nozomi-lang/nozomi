@@ -84,6 +84,11 @@ impl Vector<T>
   val sorted : &self -> Vector<&T>
   /// Are the items in order, smallest first? It stops at the first two that aren't.
   val is_sorted : &self -> bool
+  /// The place of an item in a Vector that is in order: `Ok place` if it is
+  /// there, and `Err place` with the place where it belongs if it isn't, so
+  /// inserting it there keeps the order. If the Vector isn't in order, the
+  /// answer may be wrong, but it never stops the program.
+  val binary_search : &self -> &T -> Result<usize, usize>
   /// The items from the last one to the first. A loop or a chain copies none of them:
   /// `for i in (0..10).reversed`. After other steps, it needs all items before it gives one.
   val reversed : &self -> Vector<&T>

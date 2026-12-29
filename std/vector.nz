@@ -144,6 +144,26 @@ impl<T: Ord> Vector<T>
       return false if self[i - 1] > self[i]
     true
 
+  /// The place of `item` in a Vector that is in order, as `is_sorted` says.
+  /// If it isn't there, the place where it belongs, so inserting it there
+  /// keeps the order. If the Vector isn't in order, the answer may be
+  /// wrong, but it never stops the program.
+  let binary_search &self (item: &T) : Result<usize, usize> =
+    let mut low: usize = 0
+    let mut high = self.len
+
+    while low < high
+      // Not (low + high) / 2, which can get too large for the type.
+      let middle = low + (high - low) / 2
+      if self[middle] < item then
+        low = middle + 1
+      else if self[middle] > item then
+        high = middle
+      else
+        return Ok middle
+
+    Err low
+
   /// Largest first.
   let top self (count: usize) =
     let mut items = self
