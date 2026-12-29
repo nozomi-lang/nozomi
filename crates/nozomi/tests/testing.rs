@@ -189,3 +189,23 @@ fn the_examples_of_the_library() {
         assert_eq!(said, format!("{examples} tests passed\n"));
     }
 }
+
+#[test]
+fn mixed_try_errors_with_library_error_suggests_result_error() {
+    let folder = for_test("testing-mixed-try");
+    let source = "\
+let other () : Result<(), Error> = Ok ()
+
+#[test]
+let mixes () =
+  try Fs.mkdir_all \"tmp_dir\"
+  try other
+";
+    std::fs::write(folder.join("main.nz"), source).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_nozomi")).args(["check", "main.nz"]).current_dir(&folder).output();
+    let out = out.unwrap();
+    let said = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{said}");
+    assert!(said.contains("write `: Result<(), Error>`"), "{said}");
+    assert!(!said.contains("add a variant"), "{said}");
+}
