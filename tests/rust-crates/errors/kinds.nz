@@ -1,0 +1,6 @@
+use Rust.shapes.nets.{Net, TwoWayNet}
+
+/// These are two types, as in Rust.
+let main () =
+  let one: Net<String> = TwoWayNet.new_two_way
+  drop one

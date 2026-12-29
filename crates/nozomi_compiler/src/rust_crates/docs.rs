@@ -361,6 +361,14 @@ impl Docs {
     pub fn seen_as(&self, path: &[String]) -> Option<Id> {
         self.declared.iter().find(|(_, d)| d.path == path).map(|(id, _)| *id)
     }
+    /// The `type` lines that give this type another name.
+    pub fn aliases_of(&self, of: Id) -> Vec<Id> {
+        let leads_to = |item: &Json| {
+            let target = inner(item).1.get("type").and_then(|t| t.get("resolved_path")?.get("id")).and_then(id);
+            inner(item).0 == "type_alias" && target == Some(of)
+        };
+        self.index.iter().filter(|(_, item)| leads_to(item)).map(|(id, _)| *id).collect()
+    }
     /// The item of this crate that was declared at `path`.
     pub fn find(&self, path: &[String]) -> Option<Id> {
         self.declared.iter().find(|(_, d)| d.own && d.path == path).map(|(id, _)| *id)

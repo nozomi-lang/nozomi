@@ -1,0 +1,27 @@
+use Rust.shapes.nets.{Net, OneWayNet, TwoWayNet, count_ways, round_trip}
+use Rust.shapes.walks.last_place
+
+/// Rust's `TwoWayNet<N>` is a `Net<N, TwoWay>`, and a `Net<N>` is a `Net<N, OneWay>`.
+let main () =
+  let mut one: Net<String> = Net.new
+  let home = one.add_place "home"
+  let sea = one.add_place "sea"
+  one.add_way sea home
+  print "#{one.leads sea home} #{one.leads home sea}"
+
+  let mut two: TwoWayNet<String> = TwoWayNet.new_two_way
+  let home = two.add_place "home"
+  let sea = two.add_place "sea"
+  two.add_way sea home
+  print "#{two.leads sea home} #{two.leads home sea} #{two[sea]}"
+  print "#{last_place &one} #{last_place &two} #{count_ways &two}"
+
+  let trip = round_trip ["home", "sea", "island"]
+  print "#{trip.leads 0 1} #{trip.clone.leads 0 2} #{first_two &trip}"
+
+  let same: OneWayNet<String> = one
+  print same[home]
+  let back: Net<String> = two.into_kind
+  print "#{back.leads home sea}"
+
+let first_two (net: &TwoWayNet<String>) = "#{net[0]}, #{net[1]}"

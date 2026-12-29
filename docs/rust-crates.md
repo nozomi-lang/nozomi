@@ -218,7 +218,9 @@ does something at its end, such as a `BufWriter`, keeps the borrow until then: `
 ends it earlier.
 
 A type parameter with a default is written only if a field or a variant has it: the
-`S` of `url`'s `Host<S = String>`, but not the hasher of an `IndexMap`.
+`S` of `url`'s `Host<S = String>`, but not the hasher of an `IndexMap`. If a crate has a name
+for the type with another default, that is a type too: `petgraph`'s `UnGraph<N, E>` is a
+`Graph<N, E>` without directions, and neither can be used as the other.
 
 ## Derives
 
@@ -485,8 +487,8 @@ isn't an `Item` of the other, unless both take it from the same Rust crate.
 - Some associated types of Rust's own traits. `J::Item` and `J::IntoIter` work
   if all that a function wants of `J` is that a `for` can go over it. Give it a
   Vector: a Map or a Range needs `.to_vector` or `.collect` first.
-- Functions that need a type with another default than the usual one, such as an
-  `IndexMap` with its own hasher.
+- A type with another default than the usual one, if its crate has no name for that, such as
+  an `IndexMap` with its own hasher.
 - Functions that take borrows of texts or lists inside a list, as in `&[&[String]]`.
 - A value whose type has no name, such as one with a closure or a `ParseIntError` in
   its brackets, can be used only where it is made. It can't be shown, stored or

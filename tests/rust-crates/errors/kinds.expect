@@ -1,0 +1,1 @@
+5: error[type-mismatch]: expected `Rust.shapes.nets.Net<String>`, found `Rust.shapes.nets.TwoWayNet<_>`

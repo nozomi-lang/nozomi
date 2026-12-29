@@ -59,8 +59,8 @@ pub struct Importer {
     objects: HashMap<String, Vec<String>>,
     /// The traits the program names: their methods work on Nozomi's types too.
     traits: Vec<Pending>,
-    /// The impls of operators that are done, by crate.
-    operators: HashSet<(String, Id)>,
+    /// The impls of operators that are done, by crate, and the kind of the type.
+    operators: HashSet<(String, Id, Option<String>)>,
     /// The traits that types of the program derive.
     derived: Vec<(String, Pending)>,
     /// The types with a derive that writes a `Display`.
@@ -76,6 +76,10 @@ pub struct Importer {
     /// What the parameters stand for that a type here leaves out: the `S` of an
     /// `IndexSet<T, S>`.
     usual: HashMap<String, RustTy>,
+    /// The kinds of each type, by where it was declared.
+    kinds: HashMap<Vec<String>, Vec<Kind>>,
+    /// The one that an impl is read for.
+    kind: Option<Kind>,
     /// Methods that can't be used, by full name, and why.
     refused: HashMap<String, Refused>,
     /// The `use` line being read.
@@ -114,6 +118,18 @@ struct Pending {
     docs: Rc<Docs>,
     id: Id,
     span: Span,
+}
+
+/// A type with another default than the usual one, for which its crate has a name: `UnGraph` is
+/// a `Graph` with an `Undirected`.
+#[derive(Clone)]
+struct Kind {
+    /// Where the type itself was declared.
+    of: Vec<String>,
+    name: String,
+    path: String,
+    /// The parameters that aren't as usual, by place.
+    changed: Vec<(usize, RustTy)>,
 }
 
 /// Where a value is of which only its traits are known.
@@ -228,6 +244,8 @@ impl Importer {
             shapes: HashMap::new(),
             asked: HashMap::new(),
             usual: HashMap::new(),
+            kinds: HashMap::new(),
+            kind: None,
             refused: HashMap::new(),
             span: 0..0,
             seen_in: HashMap::new(),
@@ -718,12 +736,17 @@ impl Importer {
         };
         let name = format!("Rust.{}", public.replace("::", "."));
         self.names.insert(declared.path.clone(), name.clone());
+        self.add_type(&name, &public, declared.kind == "struct", origin, own_id);
+        Ok(name)
+    }
+
+    fn add_type(&mut self, name: &str, path: &str, is_struct: bool, docs: Rc<Docs>, id: Id) {
         let ty = RustType {
-            path: rust_path(&public),
+            path: rust_path(path),
             object: None,
             numbers: vec![],
             lifetimes: 0,
-            is_struct: declared.kind == "struct",
+            is_struct,
             clone: false,
             copy_if: vec![],
             clone_if: vec![],
@@ -734,10 +757,110 @@ impl Importer {
             fields: HashMap::new(),
             partial: HashSet::new(),
         };
-        self.crates.types.insert(name.clone(), ty);
-        self.homes.insert(name.clone(), (origin.clone(), own_id));
-        self.queue.push(Pending { name: name.clone(), docs: origin, id: own_id, span: self.span.clone() });
-        Ok(name)
+        self.crates.types.insert(name.into(), ty);
+        self.homes.insert(name.into(), (docs.clone(), id));
+        self.queue.push(Pending { name: name.into(), docs, id, span: self.span.clone() });
+    }
+
+    /// The names that its crate has for this type with other defaults.
+    fn kinds(&mut self, docs: &Rc<Docs>, id: Id) -> Vec<Kind> {
+        let Some(declared) = docs.declared(id) else { return vec![] };
+
+        if let Some(known) = self.kinds.get(&declared.path) {
+            return known.clone();
+        }
+
+        self.kinds.insert(declared.path.clone(), vec![]);
+        let about = docs.item(id).map(|i| inner(i).1).filter(|about| type_params(about).iter().any(|p| p.1));
+        let mut found: Vec<Kind> = Vec::new();
+
+        if let Some(about) = about {
+            // What the caller reads isn't about these aliases.
+            let (usual, kind) = (std::mem::take(&mut self.usual), self.kind.take());
+            let aliases = docs.aliases_of(id).into_iter();
+            found.extend(aliases.filter_map(|alias| self.kind_from(docs, about, &declared.path, alias)));
+            (self.usual, self.kind) = (usual, kind);
+        }
+
+        found.sort_by(|a, b| a.name.cmp(&b.name));
+        self.kinds.insert(declared.path.clone(), found.clone());
+        found
+    }
+    fn kind_from(&mut self, docs: &Rc<Docs>, about: &Json, of: &[String], alias: Id) -> Option<Kind> {
+        let public = self.public_path(docs, alias, &docs.declared(alias)?.path)?;
+        let data = inner(docs.item(alias)?).1;
+        let own: Vec<RustTy> = type_params(data).into_iter().filter(|p| !p.1).map(|p| RustTy::Param(p.0)).collect();
+        let scope = self.with_defaults(docs, data, own.clone(), None).ok()?.1;
+        let mut args = self.args(data.get("type")?.get("resolved_path")?, &scope).ok()?;
+        let changed = self.changed(docs, about, &args);
+        let mut params = type_params(about).into_iter();
+        args.retain(|_| params.next().is_none_or(|p| !p.1));
+        let is_known = changed.iter().all(|(_, t)| !t.any(&|t| matches!(t, RustTy::Param(_))));
+
+        // `type Pairs<T> = Net<(T, T), TwoWay>` is only one of them.
+        if changed.is_empty() || !is_known || args != own || lifetimes(data) != lifetimes(about) {
+            return None;
+        }
+
+        Some(Kind { of: of.to_vec(), name: format!("Rust.{}", public.replace("::", ".")), path: public, changed })
+    }
+    fn kind_called(&self, name: &str) -> Option<&Kind> {
+        self.kinds.values().flatten().find(|k| k.name == name)
+    }
+    /// The parameters that a type usually leaves out, and that aren't as usual here.
+    fn changed(&mut self, docs: &Rc<Docs>, about: &Json, args: &[RustTy]) -> Vec<(usize, RustTy)> {
+        let keeping = type_params(about).into_iter().enumerate().filter(|(i, p)| p.1 && *i < args.len());
+        let mut changed = Vec::new();
+
+        for (i, _) in keeping {
+            let default = self.with_defaults(docs, about, args[..i].to_vec(), None).map(|d| d.0[i].clone());
+
+            match (&args[i], default) {
+                (RustTy::Param(p), Ok(default)) => drop(self.usual.insert(p.clone(), default)),
+                (RustTy::Param(_), _) => {}
+                (t, Ok(default)) if *t == default => {}
+                (t, _) => changed.push((i, t.clone())),
+            }
+        }
+
+        changed
+    }
+
+    /// The type that an impl is for, once for the usual one and once for each of its kinds.
+    /// The `Ty` of an `impl<N, Ty> … for Graph<N, Ty>` is then known in `scope`.
+    fn type_for(&mut self, t: &Json, scope: &mut Scope, kind: Option<Kind>) -> Result<RustTy, Refused> {
+        let wanted = kind.as_ref().map(|k| k.name.clone());
+        self.usual.clear();
+        self.kind = kind;
+        let found = self.ty(t, scope);
+        self.kind = None;
+        scope.types.extend(self.usual.drain());
+        let found = found?;
+        let name = match &found {
+            RustTy::Named(n, _) => Some(n),
+            RustTy::Ref(_, t) => {
+                if let RustTy::Named(n, _) = &**t {
+                    Some(n)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+
+        if name.and_then(|n| self.kind_called(n)).map(|k| &k.name) != wanted.as_ref() {
+            return Err("it is for another kind of the type".into());
+        }
+
+        Ok(found)
+    }
+    /// The kinds of the type that this impl is for, `None` for the usual one.
+    fn kinds_for(&mut self, docs: &Rc<Docs>, imp: &Json) -> Vec<Option<Kind>> {
+        let of = imp.get("for").map(|t| t.get("borrowed_ref").and_then(|t| t.get("type")).unwrap_or(t));
+        let of = of.and_then(|t| t.get("resolved_path")?.get("id")).and_then(super::docs::id);
+        let of = of.filter(|id| docs.declared(*id).is_some_and(|d| !STD.contains(&d.path[0].as_str())));
+        let kinds = of.and_then(|id| self.origin(docs, id).ok()).map(|(docs, id)| self.kinds(&docs, id));
+        [None].into_iter().chain(kinds.unwrap_or_default().into_iter().map(Some)).collect()
     }
 
     fn ty(&mut self, t: &Json, scope: &Scope) -> Result<RustTy, Refused> {
@@ -896,8 +1019,7 @@ impl Importer {
             self.crates.families.insert(family.clone(), vec![]);
             let impls = ids(about.get("implementations")).into_iter().filter_map(|id| docs.item(id));
             let impls = impls.map(|i| inner(i).1).filter(|i| !i.get("is_negative").is_some_and(Json::is_true));
-            let mut all: Vec<RustFamily> =
-                impls.filter_map(|i| self.family((&docs, about), &docs, i, name).ok()).collect();
+            let mut all: Vec<RustFamily> = impls.flat_map(|i| self.families((&docs, about), &docs, i, name)).collect();
             // `impl<T> Shape for T` and `for &T` come after those for one type.
             all.sort_by_key(|f| match &f.args[0] {
                 RustTy::Param(_) => 2,
@@ -928,7 +1050,7 @@ impl Importer {
 
                     let Some(about) = trait_docs.item(tr_id).map(|i| inner(i).1) else { continue };
 
-                    if let Ok(family) = self.family((&trait_docs, about), &docs, imp, &wanted) {
+                    for family in self.families((&trait_docs, about), &docs, imp, &wanted) {
                         let name = format!("Rust.<{}>.{wanted}", tr.path.join("."));
                         self.crates.families.entry(name).or_default().insert(0, family);
                     }
@@ -953,13 +1075,18 @@ impl Importer {
             }
         }
     }
-    /// What an impl says that its type `wanted` is.
+    /// What an impl says that its type `wanted` is, for each kind of the type that it is for.
+    fn families(&mut self, of: (&Rc<Docs>, &Json), docs: &Rc<Docs>, imp: &Json, wanted: &str) -> Vec<RustFamily> {
+        let kinds = self.kinds_for(docs, imp).into_iter();
+        kinds.filter_map(|kind| self.family(of, docs, imp, wanted, kind).ok()).collect()
+    }
     fn family(
         &mut self,
         (trait_docs, tr): (&Rc<Docs>, &Json),
         docs: &Rc<Docs>,
         imp: &Json,
         wanted: &str,
+        kind: Option<Kind>,
     ) -> Result<RustFamily, Refused> {
         let mut params: Vec<String> = bounds_of(imp).into_iter().map(|b| b.0).collect();
         let mut scope = Scope {
@@ -970,7 +1097,7 @@ impl Importer {
             is_result: false,
             lifetimes: vec![],
         };
-        let of = self.ty(imp.get("for").ok_or("a type is unknown")?, &scope)?;
+        let of = self.type_for(imp.get("for").ok_or("a type is unknown")?, &mut scope, kind)?;
         scope.self_ty = Some(of.clone());
         let given = self.args(imp.get("trait").ok_or("a trait is unknown")?, &scope)?;
         let mut args = vec![of.clone()];
@@ -1099,7 +1226,7 @@ impl Importer {
             return self.meaning(&origin, alias, args);
         }
 
-        let name = self.type_name(&scope.docs, id)?;
+        let mut name = self.type_name(&scope.docs, id)?;
         let mut args = self.args(path, scope)?;
 
         // Another crate's type, or one of this crate.
@@ -1116,15 +1243,32 @@ impl Importer {
             }
 
             // Nozomi leaves out a parameter that keeps its default.
-            for (i, (param, _)) in params.iter().enumerate().filter(|(i, p)| p.1 && *i < args.len()) {
-                let default = self.with_defaults(&origin, about, args[..i].to_vec(), None).map(|d| d.0[i].clone());
+            let mut changed = self.changed(&origin, about, &args);
 
-                match (&args[i], default) {
-                    (RustTy::Param(p), Ok(default)) => drop(self.usual.insert(p.clone(), default)),
-                    (RustTy::Param(_), _) => {}
-                    (t, Ok(default)) if *t == default => {}
-                    _ => return Err(format!("it needs a `{short}` with another `{param}` than the usual one")),
+            if let Some(kind) = self.kind.clone().filter(|k| k.of == declared.path) {
+                for (i, t) in &kind.changed {
+                    if let Some(RustTy::Param(p)) = args.get(*i) {
+                        self.usual.insert(p.clone(), t.clone());
+                        changed.push((*i, t.clone()));
+                    }
                 }
+
+                changed.sort_by_key(|(i, _)| *i);
+            }
+
+            if let Some((first, _)) = changed.first() {
+                let own_id = own_id.expect("it was just found");
+                let kind = self.kinds(&origin, own_id).into_iter().find(|k| k.changed == changed);
+                let Some(kind) = kind else {
+                    let param = &params[*first].0;
+                    return Err(format!("it needs a `{short}` with another `{param}` than the usual one"));
+                };
+
+                if !self.crates.types.contains_key(&kind.name) {
+                    self.add_type(&kind.name, &kind.path, declared.kind == "struct", origin.clone(), own_id);
+                }
+
+                name = kind.name;
             }
 
             let mut params = params.iter();
@@ -2458,9 +2602,9 @@ impl Importer {
             }
 
             let mut own = Scope { types: HashMap::new(), ..scope.clone() };
-            self.usual.clear();
-            let Ok(is) = self.ty(lent.and_then(|r| r.get("type")).unwrap_or(of), &own) else { continue };
-            own.types.extend(self.usual.drain());
+            let kind = self.kind_called(&p.name).cloned();
+            let of = lent.and_then(|r| r.get("type")).unwrap_or(of);
+            let Ok(is) = self.type_for(of, &mut own, kind) else { continue };
             self.follow_bounds(imp, &is, &mut own);
             let RustTy::Named(_, names) = is else { continue };
             let item = ids(imp.get("items")).into_iter().filter_map(|id| p.docs.item(id)).find(|i| name(i) == "Item");
@@ -2533,15 +2677,24 @@ impl Importer {
 
                 let wanted = known(left) || left.get("primitive").is_some() && right.is_some_and(known);
 
-                if wanted && self.operators.insert((docs.name.clone(), id)) {
-                    // One that can't be used is as good as none.
-                    let _ = self.operator(&docs, imp, key);
+                if !wanted {
+                    continue;
+                }
+
+                for kind in self.kinds_for(&docs, imp) {
+                    let name = kind.as_ref().map(|k| k.name.clone());
+                    let is_used = name.as_ref().is_none_or(|n| self.crates.types.contains_key(n));
+
+                    if is_used && self.operators.insert((docs.name.clone(), id, name)) {
+                        // One that can't be used is as good as none.
+                        let _ = self.operator(&docs, imp, key, kind);
+                    }
                 }
             }
         }
     }
 
-    fn operator(&mut self, docs: &Rc<Docs>, imp: &Json, key: &'static str) -> Result<(), Refused> {
+    fn operator(&mut self, docs: &Rc<Docs>, imp: &Json, key: &'static str, kind: Option<Kind>) -> Result<(), Refused> {
         let mut scope = Scope {
             docs: docs.clone(),
             self_ty: None,
@@ -2562,9 +2715,7 @@ impl Importer {
             }
         }
 
-        self.usual.clear();
-        let left = self.ty(imp.get("for").ok_or("a type is unknown")?, &scope)?;
-        scope.types.extend(self.usual.drain());
+        let left = self.type_for(imp.get("for").ok_or("a type is unknown")?, &mut scope, kind)?;
         self.follow_bounds(imp, &left, &mut scope);
         scope.self_ty = Some(left.clone());
         let tr = imp.get("trait").ok_or("a trait is unknown")?;
@@ -2628,7 +2779,7 @@ impl Importer {
         let (kind, data) = inner(item);
         let generics: Vec<String> = type_params(data).into_iter().filter(|g| !g.1).map(|g| g.0).collect();
         let self_ty = RustTy::Named(p.name.clone(), generics.iter().map(|g| RustTy::Param(g.clone())).collect());
-        let scope = Scope {
+        let mut scope = Scope {
             docs: p.docs.clone(),
             self_ty: Some(self_ty.clone()),
             types: generics.iter().map(|g| (g.clone(), RustTy::Param(g.clone()))).collect(),
@@ -2636,6 +2787,12 @@ impl Importer {
             is_result: false,
             lifetimes: vec![],
         };
+
+        if let Some(kind) = self.kind_called(&p.name) {
+            let params = type_params(data);
+            scope.types.extend(kind.changed.iter().map(|(i, t)| (params[*i].0.clone(), t.clone())));
+        }
+
         let mut fields = HashMap::new();
         let mut field = |s: &mut Self, scope: &Scope, id: Id, key: String| -> Option<(String, Type)> {
             let item = p.docs.item(id)?;
@@ -2872,7 +3029,8 @@ impl Importer {
                 continue;
             }
 
-            let imp_scope = Scope {
+            let kind = self.kind_called(&p.name).cloned();
+            let mut imp_scope = Scope {
                 docs: p.docs.clone(),
                 self_ty: None,
                 types: type_params(imp).into_iter().map(|(g, _)| (g.clone(), RustTy::Param(g))).collect(),
@@ -2880,10 +3038,11 @@ impl Importer {
                 is_result: false,
                 lifetimes: vec![],
             };
-            let for_args = imp.get("for").and_then(|f| self.ty(f, &imp_scope).ok()).and_then(|t| match t {
-                RustTy::Named(n, args) if n == p.name => Some(args),
-                _ => None,
-            });
+            let for_args =
+                imp.get("for").and_then(|f| self.type_for(f, &mut imp_scope, kind).ok()).and_then(|t| match t {
+                    RustTy::Named(n, args) if n == p.name => Some(args),
+                    _ => None,
+                });
             let Some(for_args) = for_args else { continue };
 
             let is_general = for_args.iter().all(|a| matches!(a, RustTy::Param(_)));
@@ -3018,9 +3177,8 @@ impl Importer {
         } else {
             // `impl Table<u8>` is about one kind of table.
             let of = imp.get("for").ok_or("a type is unknown")?;
-            self.usual.clear();
-            let is = self.ty(of, &scope)?;
-            scope.types.extend(self.usual.drain());
+            let kind = self.kind_called(&p.name).cloned();
+            let is = self.type_for(of, &mut scope, kind)?;
             self.follow_bounds(imp, &is, &mut scope);
             scope.self_ty = Some(is);
             scope.lifetimes = borrows(of, &[]).into_iter().filter_map(|b| b.0).collect();

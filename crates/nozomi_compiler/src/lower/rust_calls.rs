@@ -540,7 +540,9 @@ impl<'a> Lowerer<'a> {
                     return (name.clone(), RustTy::Ref(true, self.crates.inside(of).boxed()));
                 }
 
-                let t = match (own.map(|g| g.text), self.crates.inside(t)) {
+                // What is in the brackets of an argument stays what it is.
+                let text = own.filter(|_| !f.params.iter().any(is_inside)).map(|g| g.text);
+                let t = match (text, self.crates.inside(t)) {
                     (Some(TextAs::Borrowed), RustTy::Text(_)) => RustTy::Ref(false, RustTy::Text(Text::Str).boxed()),
                     (Some(TextAs::Unsized), RustTy::Text(_)) => RustTy::Text(Text::Str),
                     (Some(TextAs::Unsized), RustTy::Vec(t)) => RustTy::Slice(t),
