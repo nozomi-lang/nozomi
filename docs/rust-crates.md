@@ -834,7 +834,9 @@ Nothing is lost if a crate ends the program with `std::process::exit`. Only
 
 ## What Is Missing
 
-- Macros.
+- Macros, and types that a macro makes, such as the `Rule` of `pest`.
+- A derive for an operator or for a trait of Rust's library, such as `Add` of `derive_more` and
+  `EnumString` of `strum`.
 - Your own crates under a `.cargo/config.toml` that sets `[build] target`.
 - Giving an `async` function to a crate, and [what else async crates can't do](#async-crates).
 - Some associated types of Rust's own traits. `J::Item` and `J::IntoIter` work
