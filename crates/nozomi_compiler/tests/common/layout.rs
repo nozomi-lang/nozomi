@@ -1,0 +1,147 @@
+//! Writes a program in another way: spaces, lines, brackets that do nothing, and comments in odd
+//! places. The parser reads the same in it as before.
+
+use super::Rng;
+use nozomi_syntax::lexer::{lex, Lexed, Punct, TokenKind};
+
+/// What the compiler reads, or nothing if it can't.
+pub fn meaning(source: &str) -> Option<String> {
+    let (file, errors) = nozomi_syntax::parser::parse_file(source);
+    errors.is_empty().then(|| without_places(&format!("{:?}", file.items)))
+}
+
+/// `Name { name: "x", span: 12..13 }` without the `12..13`, and without the comments above `main`.
+fn without_places(tree: &str) -> String {
+    let main = tree.split_once("docs: [\"").map(|(before, after)| (before, after.split_once("\"]")));
+    let shorter = main.and_then(|(before, after)| Some(format!("{before}docs: []{}", after?.1)));
+    let tree = shorter.as_deref().unwrap_or(tree);
+    let mut out = String::with_capacity(tree.len());
+    let mut rest = tree;
+
+    while let Some(at) = rest.find("..") {
+        let (before, after) = (&rest[..at], &rest[at + 2..]);
+        let start = before.trim_end_matches(|c: char| c.is_ascii_digit());
+        let end = after.trim_start_matches(|c: char| c.is_ascii_digit());
+
+        out.push_str(if start.len() < before.len() && end.len() < after.len() { start } else { before });
+        rest = end;
+    }
+
+    out + rest
+}
+
+/// The program after many small changes, and the comments that are new in it.
+pub fn changed(rng: &mut Rng, source: &str, tries: usize) -> (String, Vec<String>) {
+    let mut text = source.to_string();
+    let mut comments = Vec::new();
+    let Some(wanted) = meaning(source) else { return (text, comments) };
+
+    for i in 0..tries {
+        let comment = format!("c{i}c");
+        let Some(new) = change(rng, &text, &comment) else { continue };
+
+        if new != text && meaning(&new).is_some_and(|m| m == wanted) {
+            comments.extend(new.contains(&comment).then_some(comment));
+            text = new;
+        }
+    }
+
+    (text, comments)
+}
+
+/// One change, which can be wrong.
+fn change(rng: &mut Rng, text: &str, comment: &str) -> Option<String> {
+    let lexed = lex(text);
+    let tokens = &lexed.tokens;
+    let i = rng.below(tokens.len().checked_sub(2)?);
+    let gap = tokens[i].range.end..tokens[i + 1].range.start;
+    let is_blank = text[gap.clone()].trim().is_empty();
+    let indent = " ".repeat(lexed.line_indent(&tokens[i]) as usize + 2 * rng.below(4));
+    let with = |range: std::ops::Range<usize>, new: &str| {
+        let mut out = text.to_string();
+        out.replace_range(range, new);
+        Some(out)
+    };
+
+    // `x.f()` is what other languages write for `x.f`, so `fmt` doesn't take it for a call with `()`.
+    let is_unit = tokens[i + 1].text(text) == "(" && tokens[i + 2].text(text) == ")";
+
+    match rng.below(12) {
+        0 | 1 if is_blank && is_unit => None,
+        0 | 1 if is_blank => with(gap, " ".repeat(rng.below(4)).as_str()),
+        2 if is_blank => with(gap, &format!("\n{indent}")),
+        3 if is_blank => with(gap, &format!(" // {comment}\n{indent}")),
+        4 => with(gap.start..gap.start, &format!(" /* {comment} */{}", " ".repeat(rng.below(2)))),
+        5 => {
+            let line = text[..gap.start].rfind('\n').map_or(0, |at| at + 1);
+            let mark = if rng.chance(1, 4) { "///" } else { "//" };
+            with(line..line, &format!("{indent}{mark} {comment}\n"))
+        }
+        6 => {
+            let end = text[gap.start..].find('\n')? + gap.start;
+            with(end..end, if rng.chance(1, 2) { "\n" } else { "  // " }).map(|out| match out.get(end..end + 5) {
+                Some("  // ") => out[..end + 5].to_string() + comment + &out[end + 5..],
+                _ => out,
+            })
+        }
+        7 | 8 => {
+            let last = closing(&lexed, i + 1, rng)?;
+            let (start, end) = (tokens[i + 1].range.start, tokens[last].range.end);
+            let inside = &text[start..end];
+            // `f(x)`
+            let start = if is_blank && rng.chance(1, 2) { gap.start } else { start };
+            let pad = if rng.chance(1, 4) { " " } else { "" };
+            with(start..end, &format!("({pad}{inside}{pad})"))
+        }
+        9 | 10 => {
+            let open = tokens.iter().skip(i).position(|t| t.kind == TokenKind::Punct(Punct::LParen))? + i;
+            let close = matching(&lexed, open)?;
+            let inside = &text[tokens[open].range.end..tokens[close].range.start];
+            let is_glued = open > 0 && tokens[open].touches(&tokens[open - 1]);
+            let space = if is_glued { " " } else { "" };
+            with(tokens[open].range.start..tokens[close].range.end, &format!("{space}{inside}"))
+        }
+        11 => {
+            let is_close =
+                |k: &TokenKind| matches!(k, TokenKind::Punct(Punct::RBracket | Punct::RParen | Punct::RBrace));
+            is_close(&tokens[i + 1].kind).then(|| with(gap.start..gap.start, ","))?
+        }
+        _ => None,
+    }
+}
+
+/// The token that ends a part which starts at `first`: one, or several with whole brackets.
+fn closing(lexed: &Lexed, first: usize, rng: &mut Rng) -> Option<usize> {
+    let mut last = first;
+
+    for _ in 0..rng.below(5) + 1 {
+        last = matching(lexed, last).unwrap_or(last);
+
+        if rng.chance(1, 3) || last + 2 >= lexed.tokens.len() {
+            break;
+        }
+
+        last += 1;
+    }
+
+    Some(matching(lexed, last).unwrap_or(last))
+}
+
+/// Where the bracket closes that opens here.
+fn matching(lexed: &Lexed, open: usize) -> Option<usize> {
+    let mut depth = 0;
+
+    for (i, token) in lexed.tokens.iter().enumerate().skip(open) {
+        depth += match token.kind {
+            TokenKind::Punct(Punct::LParen | Punct::LBracket | Punct::LBrace) => 1,
+            TokenKind::Punct(Punct::RParen | Punct::RBracket | Punct::RBrace) => -1,
+            _ => 0,
+        };
+
+        if depth <= 0 {
+            return (i > open).then_some(i);
+        }
+    }
+
+    None
+}

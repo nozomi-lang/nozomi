@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 pub mod gen;
+pub mod layout;
 
 use std::cell::RefCell;
 use std::io::Write;
