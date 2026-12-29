@@ -1,0 +1,4 @@
+struct Duration
+  n: u32
+
+let double (d: Duration) = d.n * 2

@@ -1,0 +1,21 @@
+mod Time
+
+// The program's own `Time` has the names of the library's, which still works.
+
+use Crate.Time.start
+
+// `tests/native/own_time.nz` runs one of these.
+let async first (jobs: &Channel<u32>) : Result<u32, Stopped> = match await within (millis 5) jobs.recv with
+  | Ok job -> Ok job
+  | Err _ -> Err Stopped.TimedOut
+
+let shown (why: Stopped) = "#{why}"
+
+let main () =
+  let _first = first
+  let mine = Time.long
+  print "#{mine.seconds} #{mine:?} #{mine == Time.long}"
+  print "#{start:?} #{Time.late:?} #{shown Stopped.TimedOut}"
+
+  let time: Duration = secs 5
+  print "#{time} #{time * 2:?} #{time + millis 1 > secs 5}"

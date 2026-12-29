@@ -1,0 +1,3 @@
+error[type-mismatch]: expected `Time.Duration`, found `Duration`
+error[type-mismatch]: expected `Time.Duration`, found `Duration`
+error[type-mismatch]: expected `Duration`, found `Time.Duration`

@@ -1,0 +1,8 @@
+mod Time
+
+let async load () = 1u32
+
+let async main () =
+  print "#{Time.double (secs 5)}"
+  let time: Time.Duration = secs 5
+  _ = await within (Time.Duration { n: 1 }) load

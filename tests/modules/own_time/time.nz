@@ -1,0 +1,13 @@
+struct Duration deriving Eq
+  seconds: u32
+  name: String
+
+struct Instant
+  name: String
+
+enum Stopped
+  | Late String
+
+let long () = Duration { seconds: 25, name: "long" }
+let start () = Instant { name: "start" }
+let late () = Stopped.Late "late"

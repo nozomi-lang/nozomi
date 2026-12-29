@@ -1,0 +1,21 @@
+// A program can have a type `Time` and still wait for the library's times.
+
+struct Time deriving Debug, Eq
+  hour: u8
+  minute: u8
+
+impl Time
+  let new hour minute = Self { hour, minute }
+
+  /// The same name as the library's.
+  let now () = Self.new 12u8 30u8
+
+let async work () : Result<String, Stopped> = Ok "done"
+
+let async main () =
+  print "#{Time.now:?} #{Time.now == Time.new 1 2}"
+  print "#{secs 90 / 2:?}"
+
+  match await within (secs 5) work with
+    | Ok text -> print text
+    | Err why -> print "#{why}"

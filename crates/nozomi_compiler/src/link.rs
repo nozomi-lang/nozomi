@@ -83,9 +83,8 @@ const STD_NAMES: &[(&str, &str)] = &[
 ];
 /// The type that `+` and `-` know as well as numbers.
 pub const DURATION: &str = "Time.Duration";
-/// Is this that type, also in a program with a `Time` of its own?
 pub fn is_duration(name: &str) -> bool {
-    name.strip_prefix("Nozomi.").unwrap_or(name) == DURATION
+    name == DURATION
 }
 pub const STOPPED: &str = "Time.Stopped";
 /// Two of these have a `-`, which gives a `Duration`.
@@ -1727,6 +1726,7 @@ impl Linker {
 
             let interface = self.interface(&path, &span);
             let full = self.modules[at].full(&name);
+            let full = if full == "Time" { format!("{OWN}{full}") } else { full };
             let dir = self.modules[at].dir.join(&file);
             let package = self.modules[at].package;
             let m = self.add(&full, path.to_string_lossy().into_owned(), &text, dir, package, interface);
@@ -1862,6 +1862,8 @@ impl Linker {
 
         // Its items are `Json.parse`, unless the program has a `Json` too.
         let taken = self.modules.iter().any(|m| m.name == *name) || self.modules[0].declared.contains_key(*name);
+        // The language itself knows `Time.Duration`, so the program's own `Time` has another name.
+        let taken = taken && *name != "Time";
         let full = if taken { format!("Nozomi.{name}") } else { name.to_string() };
         let m = self.add(
             &full,
@@ -3665,13 +3667,16 @@ fn is_built_in(name: &str) -> bool {
 
 /// A type's name, as the program writes it.
 pub fn written_name(full: &str) -> &str {
-    let without_module = |name: &str| STD_NAMES.iter().any(|(n, module)| name == format!("{module}.{n}"));
-    let name = full.strip_prefix(OWN).unwrap_or(full);
+    if let Some(own) = full.strip_prefix(OWN) {
+        return own;
+    }
 
-    if without_module(name) {
-        short_name(name)
+    let has_no_module = STD_NAMES.iter().any(|(n, module)| full == format!("{module}.{n}"));
+
+    if has_no_module {
+        short_name(full)
     } else {
-        name
+        full
     }
 }
 
