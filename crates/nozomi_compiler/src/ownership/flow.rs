@@ -17,7 +17,7 @@ type Borrows = BTreeSet<usize>;
 /// nothing, so the states share them.
 type Held = BTreeMap<usize, Rc<Borrows>>;
 
-#[derive(Clone, Default, PartialEq)]
+#[derive(Clone, Default)]
 struct State {
     /// The steps that moved something that hasn't got a new value since.
     moved: BTreeSet<usize>,
@@ -25,6 +25,8 @@ struct State {
     holds: Held,
     /// Those of them that a `drop` in it uses. Only known if `Graph::has_mixed`.
     dropped: Held,
+    /// Reverse index: borrowed local -> holder locals that may hold a borrow of it.
+    by_source: BTreeMap<usize, BTreeSet<usize>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -76,14 +78,15 @@ pub fn lending_stored(graph: &Graph) -> Vec<Ty> {
 
     for body in &graph.bodies {
         let flow = Flow::new(graph, body);
+        let states = flow.states();
 
-        for (node, state) in body.nodes.iter().zip(flow.states()) {
-            if let (Act::Stored { function, ty, .. }, Some(state)) = (&node.act, state) {
-                if flow.is_lending(&state, &flow.results_of(&state, *function)) {
+        flow.for_each_state(&states, |i, state| {
+            if let Act::Stored { function, ty, .. } = &body.nodes[i].act {
+                if flow.is_lending(state, &flow.results_of(state, *function)) {
                     all.push(ty.clone());
                 }
             }
-        }
+        });
     }
 
     all
@@ -105,9 +108,10 @@ pub fn lending(graph: &Graph) -> Lending {
     let lent = |b: &usize| origin(b).map(|o| (o.1, o.2 != Origin::Value));
     let mut lending = Lending::default();
     let mut given_by = BTreeSet::new();
+    let states = flow.states();
 
-    for (node, state) in body.nodes.iter().zip(flow.states()) {
-        let Some(state) = state else { continue };
+    flow.for_each_state(&states, |i, state| {
+        let node = &body.nodes[i];
 
         if let Act::Give { to, from, is_brief, .. } = &node.act {
             let functions = state.held(*to).iter().filter_map(origin).map(|o| o.1).collect::<BTreeSet<_>>();
@@ -116,7 +120,7 @@ pub fn lending(graph: &Graph) -> Lending {
                 lending.brief.extend(&functions);
             }
 
-            for b in flow.all_from(&state, from) {
+            for b in flow.all_from(state, from) {
                 match lent(&b) {
                     Some((i, inside)) => given_by.extend(functions.iter().map(|&f| (f, i, inside))),
                     // What a reference leads to can stay, unless it is changed later.
@@ -140,10 +144,81 @@ pub fn lending(graph: &Graph) -> Lending {
                 }
             }
         }
-    }
+    });
 
     lending.given = Some(given_by);
     lending
+}
+
+/// Entry state for each basic block.
+struct BlockStates(Vec<Option<State>>);
+
+#[derive(Clone, Default, PartialEq)]
+struct BitSet(Vec<u64>);
+
+impl BitSet {
+    fn insert(&mut self, i: usize) -> bool {
+        let (w, bit) = (i / 64, 1u64 << (i % 64));
+
+        if w >= self.0.len() {
+            self.0.resize(w + 1, 0);
+        }
+
+        let was = self.0[w] & bit != 0;
+        self.0[w] |= bit;
+        !was
+    }
+    fn remove(&mut self, i: usize) {
+        let (w, bit) = (i / 64, 1u64 << (i % 64));
+
+        if w < self.0.len() {
+            self.0[w] &= !bit;
+        }
+    }
+    fn contains(&self, i: usize) -> bool {
+        let (w, bit) = (i / 64, 1u64 << (i % 64));
+        w < self.0.len() && (self.0[w] & bit != 0)
+    }
+    fn union_with(&mut self, other: &BitSet) -> bool {
+        if other.0.len() > self.0.len() {
+            self.0.resize(other.0.len(), 0);
+        }
+
+        let mut changed = false;
+
+        for (a, &b) in self.0.iter_mut().zip(&other.0) {
+            let new = *a | b;
+
+            if new != *a {
+                *a = new;
+                changed = true;
+            }
+        }
+
+        changed
+    }
+    fn iter(&self) -> impl Iterator<Item = usize> + '_ {
+        self.0.iter().enumerate().flat_map(|(w, &bits)| BitIter { base: w * 64, bits })
+    }
+}
+
+struct BitIter {
+    base: usize,
+    bits: u64,
+}
+
+impl Iterator for BitIter {
+    type Item = usize;
+
+    fn next(&mut self) -> Option<usize> {
+        if self.bits == 0 {
+            return None;
+        }
+
+        let tz = self.bits.trailing_zeros() as usize;
+        self.bits &= self.bits - 1;
+        Some(self.base + tz)
+    }
 }
 
 struct Flow<'a> {
@@ -157,10 +232,19 @@ struct Flow<'a> {
     /// hold lasts longer than the closure.
     outside: BTreeSet<usize>,
     before: Vec<Vec<usize>>,
+    /// Straight-line basic blocks of CFG nodes, and which block each node belongs to.
+    blocks: Vec<Vec<usize>>,
+    block_of: Vec<usize>,
+    /// Precomputed summaries to skip O(N) scans when a local is never borrowed or dropped.
+    has_any_borrow: Vec<bool>,
+    has_mut_borrow: Vec<bool>,
+    has_brief: bool,
+    has_given: bool,
+    drop_locals: Vec<usize>,
     /// The variables whose borrows are used after each step.
-    used_after: Vec<BTreeSet<usize>>,
+    used_after: Vec<BitSet>,
     /// The variables whose `drop` still runs after each step.
-    dropped_after: Vec<BTreeSet<usize>>,
+    dropped_after: Vec<BitSet>,
     /// The parameters of closures that outlive a call, and whether they stay
     /// somewhere. Otherwise the closure only gives them back.
     closures: BTreeMap<usize, bool>,
@@ -185,7 +269,61 @@ impl<'a> Flow<'a> {
             node.next.iter().for_each(|&n| before[n].push(i));
         }
 
-        let used_after = vec![BTreeSet::new(); nodes.len()];
+        let is_head =
+            |i: usize| i == 0 || before[i].len() != 1 || nodes[before[i][0]].next.len() != 1 || before[i][0] == i;
+        let mut blocks = Vec::new();
+        let mut block_of = vec![usize::MAX; nodes.len()];
+
+        for i in 0..nodes.len() {
+            if !is_head(i) {
+                continue;
+            }
+
+            let id = blocks.len();
+            let mut chain = vec![i];
+            block_of[i] = id;
+            let mut cur = i;
+
+            while nodes[cur].next.len() == 1 {
+                let nxt = nodes[cur].next[0];
+
+                if is_head(nxt) || block_of[nxt] != usize::MAX {
+                    break;
+                }
+
+                chain.push(nxt);
+                block_of[nxt] = id;
+                cur = nxt;
+            }
+
+            blocks.push(chain);
+        }
+
+        // Unreachable isolated cycles: put each remaining node in its own block.
+        for i in 0..nodes.len() {
+            if block_of[i] == usize::MAX {
+                block_of[i] = blocks.len();
+                blocks.push(vec![i]);
+            }
+        }
+
+        let mut has_any_borrow = vec![false; locals.len()];
+        let mut has_mut_borrow = vec![false; locals.len()];
+
+        for node in nodes {
+            if let Act::Borrow { place, mutable, .. } = &node.act {
+                has_any_borrow[place.local] = true;
+
+                if *mutable {
+                    has_mut_borrow[place.local] = true;
+                }
+            }
+        }
+
+        let has_brief = locals.iter().any(|l| l.is_brief);
+        let has_given = locals.iter().any(|l| l.given.is_some());
+        let drop_locals = (0..locals.len()).filter(|&l| locals[l].has_drop).collect();
+        let used_after = vec![BitSet::default(); nodes.len()];
         let dropped_after = used_after.clone();
         let outside = captures.iter().map(|c| c.place.local).filter(|&l| locals[l].holds).collect();
         let (closures, brief, lending, together, errors, reported, clashing) = Default::default();
@@ -198,6 +336,13 @@ impl<'a> Flow<'a> {
             is_short: *is_short,
             outside,
             before,
+            blocks,
+            block_of,
+            has_any_borrow,
+            has_mut_borrow,
+            has_brief,
+            has_given,
+            drop_locals,
             used_after,
             dropped_after,
             closures,
@@ -210,30 +355,65 @@ impl<'a> Flow<'a> {
         }
     }
 
+    fn for_each_state(&self, states: &BlockStates, mut f: impl FnMut(usize, &State)) {
+        for (b, block) in self.blocks.iter().enumerate() {
+            let Some(start) = &states.0[b] else { continue };
+            let mut state = start.clone();
+
+            for (idx, &i) in block.iter().enumerate() {
+                f(i, &state);
+
+                if idx + 1 < block.len() {
+                    self.step(i, &mut state);
+                }
+            }
+        }
+    }
+
     fn find_errors(&mut self) {
         self.find_uses();
         let states = self.states_of_closures();
         let mut there = self.returned(&states);
         self.find_shared(&states, &mut there);
 
-        for (i, state) in states.iter().enumerate() {
-            if let Some(state) = state {
-                self.check_kept(state);
-                self.check_brief(i, state);
-                self.check_given(i, state);
+        for b in 0..self.blocks.len() {
+            let Some(mut state) = states.0[b].clone() else { continue };
+
+            for idx in 0..self.blocks[b].len() {
+                let i = self.blocks[b][idx];
+                self.check_kept(&state);
+                self.check_brief(i, &state);
+                self.check_given(i, &state);
 
                 if !self.nodes[i].is_inside {
-                    self.check(i, state, &there[i]);
+                    self.check(i, &state, &there[i]);
+                }
+
+                if idx + 1 < self.blocks[b].len() {
+                    self.step(i, &mut state);
                 }
             }
         }
 
         // Last, because the errors above say more about the same borrow.
-        states.iter().flatten().for_each(|state| self.check_unwound(state));
+        if !self.drop_locals.is_empty() {
+            for b in 0..self.blocks.len() {
+                let Some(mut state) = states.0[b].clone() else { continue };
+
+                for idx in 0..self.blocks[b].len() {
+                    let i = self.blocks[b][idx];
+                    self.check_unwound(&state);
+
+                    if idx + 1 < self.blocks[b].len() {
+                        self.step(i, &mut state);
+                    }
+                }
+            }
+        }
     }
 
     /// One closure can call another, so what the first keeps is known only after the second.
-    fn states_of_closures(&mut self) -> Vec<Option<State>> {
+    fn states_of_closures(&mut self) -> BlockStates {
         loop {
             let states = self.states();
             self.closures = self.find_closures(&states);
@@ -257,9 +437,10 @@ impl<'a> Flow<'a> {
         let states = self.states();
         let mut found = Vec::new();
 
-        for (i, node) in self.nodes.iter().enumerate() {
-            let (Some(end), Act::Borrow { place, .. }, Some(state)) = (node.clone_until, &node.act, &states[i]) else {
-                continue;
+        self.for_each_state(&states, |i, state| {
+            let node = &self.nodes[i];
+            let (Some(end), Act::Borrow { place, .. }) = (node.clone_until, &node.act) else {
+                return;
             };
             // In a generic function, a copy of a number says nothing about the rest.
             let is_own = self.locals[place.local].moves
@@ -268,7 +449,7 @@ impl<'a> Flow<'a> {
             let (span, name) = (&node.span, &self.locals[place.local].name);
 
             if name.is_none() || !place.path.is_empty() || !is_own || is_borrowed || span.end >= end {
-                continue;
+                return;
             }
 
             if !self.is_used_after(i, place.local) {
@@ -279,7 +460,7 @@ impl<'a> Flow<'a> {
                     ..CheckError::new("needless-clone", &(span.start..end), message)
                 });
             }
-        }
+        });
 
         found
     }
@@ -321,25 +502,34 @@ impl<'a> Flow<'a> {
         });
     }
     /// The variables that these steps use, before each has a new value.
-    fn after(&self, uses: impl Fn(&Act) -> Vec<usize>) -> Vec<BTreeSet<usize>> {
-        let mut after = vec![BTreeSet::new(); self.nodes.len()];
-        let mut work: Vec<usize> = (0..self.nodes.len()).collect();
+    fn after(&self, uses: impl Fn(&Act) -> Vec<usize>) -> Vec<BitSet> {
+        let mut after = vec![BitSet::default(); self.nodes.len()];
+        let mut work: Vec<usize> = (0..self.blocks.len()).collect();
 
-        while let Some(i) = work.pop() {
-            let mut used = after[i].clone();
+        while let Some(b) = work.pop() {
+            let block = &self.blocks[b];
+            let tail = *block.last().unwrap();
+            let mut live = after[tail].clone();
 
-            if let Some(new) = starts_over(&self.nodes[i].act) {
-                used.remove(&new);
+            for &i in block.iter().rev() {
+                if i != tail {
+                    after[i] = live.clone();
+                }
+
+                if let Some(new) = starts_over(&self.nodes[i].act) {
+                    live.remove(new);
+                }
+
+                for l in uses(&self.nodes[i].act) {
+                    live.insert(l);
+                }
             }
 
-            used.extend(uses(&self.nodes[i].act));
+            let head = block[0];
 
-            for &b in &self.before[i] {
-                let known = after[b].len();
-                after[b].extend(&used);
-
-                if after[b].len() > known {
-                    work.push(b);
+            for &pred in &self.before[head] {
+                if after[pred].union_with(&live) {
+                    work.push(self.block_of[pred]);
                 }
             }
         }
@@ -347,19 +537,28 @@ impl<'a> Flow<'a> {
         after
     }
 
-    /// The state before each step that can be reached.
-    fn states(&self) -> Vec<Option<State>> {
-        let mut states: Vec<Option<State>> = vec![None; self.nodes.len()];
-        states[0] = Some(State::default());
-        let mut work = vec![0];
+    /// The state before each basic block that can be reached.
+    fn states(&self) -> BlockStates {
+        let mut states: Vec<Option<State>> = vec![None; self.blocks.len()];
+        let entry = self.block_of[0];
+        states[entry] = Some(State::default());
+        let mut work = vec![entry];
 
-        while let Some(i) = work.pop() {
-            let mut state = states[i].clone().expect("only reached steps are in `work`");
-            self.step(i, &mut state);
-            let next = &self.nodes[i].next;
+        while let Some(b) = work.pop() {
+            let mut state = states[b].clone().expect("only reached blocks are in `work`");
+            #[cfg(test)]
+            STATES_WORK.fetch_add(state.holds.len() + 1, std::sync::atomic::Ordering::Relaxed);
+
+            for &i in &self.blocks[b] {
+                self.step(i, &mut state);
+            }
+
+            let tail = *self.blocks[b].last().unwrap();
+            let next = &self.nodes[tail].next;
 
             for (n, &to) in next.iter().enumerate() {
-                let is_new = match &mut states[to] {
+                let to_b = self.block_of[to];
+                let is_new = match &mut states[to_b] {
                     Some(old) => old.join(&state),
                     empty => {
                         *empty = Some(if n + 1 == next.len() { std::mem::take(&mut state) } else { state.clone() });
@@ -368,12 +567,12 @@ impl<'a> Flow<'a> {
                 };
 
                 if is_new {
-                    work.push(to);
+                    work.push(to_b);
                 }
             }
         }
 
-        states
+        BlockStates(states)
     }
 
     fn step(&self, i: usize, state: &mut State) {
@@ -387,8 +586,15 @@ impl<'a> Flow<'a> {
                 }
             }
             Act::Write(place) => {
-                state.moved.retain(|&m| !self.moved_place(m).is_in(place));
-                self.forget(state, |at| at.is_in(place) && has_reference(&at.path[place.path.len()..]));
+                if !state.moved.is_empty() {
+                    state.moved.retain(|&m| !self.moved_place(m).is_in(place));
+                }
+
+                if self.has_any_borrow[place.local] {
+                    self.forget_local(state, place.local, false, |at| {
+                        at.is_in(place) && has_reference(&at.path[place.path.len()..])
+                    });
+                }
 
                 if place.path.is_empty() && !self.outside.contains(&place.local) {
                     state.holds.remove(&place.local);
@@ -398,22 +604,28 @@ impl<'a> Flow<'a> {
             Act::Borrow { to, place, .. } => {
                 let mut held = self.kept_by(state, place);
                 held.insert(i);
+                self.record_sources(state, *to, &held);
                 add(&mut state.holds, *to, held);
             }
             Act::Load { to, place } => {
                 let held = self.borrows_in(state, place, 0);
+                self.record_sources(state, *to, &held);
                 add(&mut state.holds, *to, held);
 
                 if self.graph.has_mixed {
                     let dropped = self.dropped_in(state, place, 0);
+                    self.record_sources(state, *to, &dropped);
                     add(&mut state.dropped, *to, dropped);
                 }
             }
             Act::Hold { to, from } => {
                 let held = Rc::new(self.all_from(state, from));
+                self.record_sources(state, *to, &held);
 
                 if self.graph.has_mixed {
-                    state.dropped.insert(*to, Rc::new(self.dropped_from(state, from)));
+                    let dropped = Rc::new(self.dropped_from(state, from));
+                    self.record_sources(state, *to, &dropped);
+                    state.dropped.insert(*to, dropped);
                 }
 
                 state.holds.insert(*to, held);
@@ -439,19 +651,41 @@ impl<'a> Flow<'a> {
             Act::Start(local) | Act::End(local) => {
                 state.holds.remove(local);
                 state.dropped.remove(local);
-                state.moved.retain(|&m| self.moved_place(m).local != *local);
-                self.forget(state, |at| at.local == *local);
+
+                if !state.moved.is_empty() {
+                    state.moved.retain(|&m| self.moved_place(m).local != *local);
+                }
+
+                if self.has_any_borrow[*local] {
+                    self.forget_local(state, *local, true, |at| at.local == *local);
+                }
             }
             Act::Read(_) | Act::Change(_) | Act::Use(_) | Act::Together(_) | Act::Stored { .. } => {}
             Act::Wait(_) | Act::Return(_) | Act::Nothing => {}
         }
     }
 
-    /// Drop the borrows of places that are no longer what they were.
-    fn forget(&self, state: &mut State, is_gone: impl Fn(&Place) -> bool) {
-        for held in state.holds.values_mut().chain(state.dropped.values_mut()) {
-            if held.iter().any(|&b| is_gone(self.borrowed(b).0)) {
-                Rc::make_mut(held).retain(|&b| !is_gone(self.borrowed(b).0));
+    fn record_sources(&self, state: &mut State, holder: usize, borrows: &Borrows) {
+        for &b in borrows {
+            let src = self.borrowed(b).0.local;
+            state.by_source.entry(src).or_default().insert(holder);
+        }
+    }
+
+    /// Drop the borrows of places in `local` that are no longer what they were.
+    fn forget_local(&self, state: &mut State, local: usize, remove_all: bool, is_gone: impl Fn(&Place) -> bool) {
+        let holders = if remove_all { state.by_source.remove(&local) } else { state.by_source.get(&local).cloned() };
+        let Some(holders) = holders else { return };
+        #[cfg(test)]
+        FORGET_WORK.fetch_add(holders.len(), std::sync::atomic::Ordering::Relaxed);
+
+        for holder in holders {
+            for map in [&mut state.holds, &mut state.dropped] {
+                if let Some(held) = map.get_mut(&holder) {
+                    if held.iter().any(|&b| is_gone(self.borrowed(b).0)) {
+                        Rc::make_mut(held).retain(|&b| !is_gone(self.borrowed(b).0));
+                    }
+                }
             }
         }
     }
@@ -477,10 +711,21 @@ impl<'a> Flow<'a> {
     fn add_to(&self, state: &mut State, local: usize, held: &Borrows, dropped: &Borrows) {
         // `lexer.tokens.push lexer.text`: the tokens don't get the `&mut` of themselves.
         let is_itself = |&&b: &&usize| matches!(self.borrowed(b), (p, true) if *p == Place { local, path: vec![] });
-        add(&mut state.holds, local, held.iter().filter(|b| !is_itself(b)).copied());
+        let filtered: Vec<usize> = held.iter().filter(|b| !is_itself(b)).copied().collect();
+
+        for &b in &filtered {
+            state.by_source.entry(self.borrowed(b).0.local).or_default().insert(local);
+        }
+
+        add(&mut state.holds, local, filtered);
 
         if self.graph.has_mixed {
             let dropped = if self.locals[local].drop_uses == Uses::All { held } else { dropped };
+
+            for &b in dropped {
+                state.by_source.entry(self.borrowed(b).0.local).or_default().insert(local);
+            }
+
             add(&mut state.dropped, local, dropped.iter().copied());
         }
     }
@@ -584,34 +829,41 @@ impl<'a> Flow<'a> {
         let all = self.reached(closure, state, Borrows::new()).into_iter().map(|b| self.borrowed(b).0.local);
         all.filter(|&l| self.locals[l].given.as_ref().is_some_and(|g| g.number == param)).collect()
     }
-    fn find_closures(&self, states: &[Option<State>]) -> BTreeMap<usize, bool> {
+    fn find_closures(&self, states: &BlockStates) -> BTreeMap<usize, bool> {
+        if !self.has_given {
+            return BTreeMap::new();
+        }
+
         let of = |b: &usize| -> Option<(usize, &Given)> {
             let Act::Borrow { to, place, .. } = &self.nodes[*b].act else { return None };
             (*to == place.local).then_some(())?;
             Some((*to, self.locals[*to].given.as_ref()?))
         };
         // What a stored function gives always lasts as long as what it is called with.
-        let steps = self.nodes.iter().zip(states).filter_map(|(node, state)| Some((&node.act, state.as_ref()?)));
-        let stored: BTreeSet<usize> = steps
-            .filter_map(
-                |(act, state)| if let Act::Stored { function, .. } = act { Some((*function, state)) } else { None },
-            )
-            .flat_map(|(function, state)| self.reached(function, state, Borrows::new()))
-            .map(|b| self.borrowed(b).0.local)
-            .collect();
+        let mut stored: BTreeSet<usize> = BTreeSet::new();
         let mut all = BTreeMap::new();
 
-        for (&local, held) in states.iter().flatten().flat_map(|s| &s.holds) {
-            for (holder, given) in held.iter().filter_map(of) {
-                let is_result = given.result == Some(local);
-
-                if is_result || local < given.first {
-                    let is_own = |b| of(b).is_some_and(|o| o.1.result == Some(local));
-                    let is_mixed = given.is_exact || given.how == How::Take || !held.iter().all(is_own);
-                    *all.entry(holder).or_default() |= !is_result || is_mixed && !stored.contains(&holder);
+        self.for_each_state(states, |i, state| {
+            if let Act::Stored { function, .. } = &self.nodes[i].act {
+                for b in self.reached(*function, state, Borrows::new()) {
+                    stored.insert(self.borrowed(b).0.local);
                 }
             }
-        }
+        });
+
+        self.for_each_state(states, |_, state| {
+            for (&local, held) in &state.holds {
+                for (holder, given) in held.iter().filter_map(of) {
+                    let is_result = given.result == Some(local);
+
+                    if is_result || local < given.first {
+                        let is_own = |b| of(b).is_some_and(|o| o.1.result == Some(local));
+                        let is_mixed = given.is_exact || given.how == How::Take || !held.iter().all(is_own);
+                        *all.entry(holder).or_default() |= !is_result || is_mixed && !stored.contains(&holder);
+                    }
+                }
+            }
+        });
 
         all
     }
@@ -700,14 +952,14 @@ impl<'a> Flow<'a> {
 
     /// Borrows that the function returns, on any of its ways out. To `rustc`
     /// they last from where they are made until every way out.
-    fn returned(&self, states: &[Option<State>]) -> Vec<Borrows> {
+    fn returned(&self, states: &BlockStates) -> Vec<Borrows> {
         let mut returned = Borrows::new();
 
-        for (node, state) in self.nodes.iter().zip(states) {
-            if let (Act::Return(value), Some(state)) = (&node.act, state) {
-                returned.extend(state.held(*value).iter().filter(|&&b| self.borrowed(b).0.is_behind_reference()));
+        self.for_each_state(states, |i, state| {
+            if let Act::Return(value) = self.nodes[i].act {
+                returned.extend(state.held(value).iter().filter(|&&b| self.borrowed(b).0.is_behind_reference()));
             }
-        }
+        });
 
         let mut at = vec![Borrows::new(); self.nodes.len()];
 
@@ -722,13 +974,48 @@ impl<'a> Flow<'a> {
     /// Borrows that more than one variable has at some point. To `rustc` they last as
     /// long as any of these is used, also on a way where only another one got it:
     /// `match one with | Some _ -> kept.push r | None -> word = "b"`.
-    fn find_shared(&self, states: &[Option<State>], there: &mut [Borrows]) {
+    fn find_shared(&self, states: &BlockStates, there: &mut [Borrows]) {
         let mut holders: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
-
-        for state in states.iter().flatten() {
-            for (&local, held) in state.holds.iter().filter(|(&l, _)| self.locals[l].name.is_some()) {
-                for &b in held.iter() {
+        let record_local = |local: usize, state: &State, holders: &mut BTreeMap<usize, BTreeSet<usize>>| {
+            if self.locals[local].name.is_some() {
+                for &b in state.held(local) {
                     holders.entry(b).or_default().insert(local);
+                }
+            }
+        };
+
+        for (b, block) in self.blocks.iter().enumerate() {
+            let Some(start) = &states.0[b] else { continue };
+            let mut state = start.clone();
+
+            for (&local, held) in state.holds.iter().filter(|(&l, _)| self.locals[l].name.is_some()) {
+                for &borrow in held.iter() {
+                    holders.entry(borrow).or_default().insert(local);
+                }
+            }
+
+            for (idx, &i) in block.iter().enumerate() {
+                if idx + 1 >= block.len() {
+                    break;
+                }
+
+                self.step(i, &mut state);
+
+                match &self.nodes[i].act {
+                    Act::Borrow { to, .. } | Act::Load { to, .. } | Act::Hold { to, .. } => {
+                        record_local(*to, &state, &mut holders);
+                    }
+                    Act::StoreAt { into, .. } if !into.is_behind_reference() => {
+                        record_local(into.local, &state, &mut holders);
+                    }
+                    Act::Store { .. } | Act::StoreAt { .. } | Act::Give { .. } => {
+                        for (&local, held) in state.holds.iter().filter(|(&l, _)| self.locals[l].name.is_some()) {
+                            for &borrow in held.iter() {
+                                holders.entry(borrow).or_default().insert(local);
+                            }
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
@@ -757,12 +1044,35 @@ impl<'a> Flow<'a> {
             more.into_iter().for_each(|(b, by)| holders.get_mut(&b).unwrap().extend(by));
         }
 
+        let shared: BTreeSet<usize> = holders.iter().filter(|h| h.1.len() > 1).map(|(&b, _)| b).collect();
+
+        if shared.is_empty() {
+            return;
+        }
+
+        // For shared borrows, also track unnamed locals that hold them at each step.
+        let mut unnamed_has: BTreeMap<usize, Vec<BitSet>> = BTreeMap::new();
+        self.for_each_state(states, |i, state| {
+            for (&local, held) in &state.holds {
+                if self.locals[local].name.is_some() {
+                    continue;
+                }
+
+                for &b in held.iter() {
+                    if shared.contains(&b) {
+                        unnamed_has.entry(b).or_insert_with(|| vec![BitSet::default(); self.nodes.len()])[i]
+                            .insert(local);
+                    }
+                }
+            }
+        });
+
         for (&b, by) in holders.iter().filter(|h| h.1.len() > 1) {
+            let unnamed = unnamed_has.get(&b);
             let is_there = |i: usize| {
                 let new = starts_over(&self.nodes[i].act);
-                let has =
-                    |l: &usize| states[i].as_ref().is_some_and(|s| s.holds.get(l).is_some_and(|h| h.contains(&b)));
-                self.used_after[i].iter().any(|l| Some(*l) != new && (by.contains(l) || has(l)))
+                let has = |l: usize| unnamed.is_some_and(|u| u[i].contains(l));
+                self.used_after[i].iter().any(|l| Some(l) != new && (by.contains(&l) || has(l)))
             };
 
             for i in self.steps_after(b, is_there) {
@@ -817,6 +1127,11 @@ impl<'a> Flow<'a> {
         }
 
         let Some((place, how)) = step_on(act) else { return };
+
+        if !self.has_any_borrow[place.local] || (how == Use::Look && !self.has_mut_borrow[place.local]) {
+            return;
+        }
+
         let here = self.used_later(i, state);
         let mut borrows = here.clone();
         borrows.extend(there);
@@ -844,9 +1159,11 @@ impl<'a> Flow<'a> {
             match act {
                 Act::End(_) if !self.nodes[b].is_for_later && self.outlasts(state, place.local) => {}
                 Act::End(_) => {
-                    let mut dropped = self.dropped_after[i].difference(&self.used_after[i]);
-                    let user = dropped.find(|&&l| self.used_by_drop(l, state, Borrows::new()).contains(&b));
-                    self.outlives(i, b, &place, user.copied())
+                    let user = self.dropped_after[i]
+                        .iter()
+                        .filter(|&l| !self.used_after[i].contains(l))
+                        .find(|&l| self.used_by_drop(l, state, Borrows::new()).contains(&b));
+                    self.outlives(i, b, &place, user)
                 }
                 _ if how != Use::Look && self.part_in_use(i, b, &place, state) => {}
                 _ => self.conflict(i, b, &place, how, here.contains(&b)),
@@ -861,10 +1178,10 @@ impl<'a> Flow<'a> {
             act => starts_over(act),
         };
 
-        let used = self.used_after[i].iter().chain(&self.outside).filter(|&&l| Some(l) != new);
-        let used = used.fold(Borrows::new(), |all, &local| self.reached(local, state, all));
-        let dropped = self.dropped_after[i].iter().filter(|&&l| Some(l) != new && !self.is_moved(l, state));
-        dropped.fold(used, |all, &local| self.used_by_drop(local, state, all))
+        let used = self.used_after[i].iter().chain(self.outside.iter().copied()).filter(|&l| Some(l) != new);
+        let used = used.fold(Borrows::new(), |all, local| self.reached(local, state, all));
+        let dropped = self.dropped_after[i].iter().filter(|&l| Some(l) != new && !self.is_moved(l, state));
+        dropped.fold(used, |all, local| self.used_by_drop(local, state, all))
     }
     /// What a variable holds, and what is held by what it leads to.
     fn reached(&self, local: usize, state: &State, all: Borrows) -> Borrows {
@@ -1118,6 +1435,10 @@ impl<'a> Flow<'a> {
             }
         }
 
+        if !self.has_brief {
+            return;
+        }
+
         let mut futures = Vec::new();
 
         for (&local, held) in &state.holds {
@@ -1157,9 +1478,7 @@ impl<'a> Flow<'a> {
     /// A panic runs each `drop` too, the last variable first. So one that uses
     /// a borrow can't hold it for a while either.
     fn check_unwound(&mut self, state: &State) {
-        let users = (0..self.locals.len()).filter(|&l| self.locals[l].has_drop);
-
-        for user in users.collect::<Vec<_>>() {
+        for user in self.drop_locals.clone() {
             if !state.holds.contains_key(&user) || self.outside.contains(&user) || self.is_moved(user, state) {
                 continue;
             }
@@ -1255,7 +1574,7 @@ impl<'a> Flow<'a> {
         }
 
         let name = self.name(place);
-        let holders = self.holders_of(borrow, state).filter(|l| self.used_after[i].contains(l));
+        let holders = self.holders_of(borrow, state).filter(|l| self.used_after[i].contains(*l));
         let (named, others): (BTreeSet<_>, BTreeSet<_>) = holders.partition(|&l| self.locals[l].name.is_some());
         let is_loop = part.kind == PartKind::Loop && !others.is_empty();
         let next = if is_loop { None } else { self.next_use(i, &named) };
@@ -1563,6 +1882,12 @@ impl State {
             }
         }
 
+        if is_new {
+            for (&src, holders) in &other.by_source {
+                self.by_source.entry(src).or_default().extend(holders);
+            }
+        }
+
         is_new
     }
 }
@@ -1645,5 +1970,57 @@ fn uses(act: &Act) -> Vec<usize> {
             vec![*from]
         }
         Act::Write(_) | Act::Start(_) | Act::End(_) | Act::Wait(_) | Act::Nothing => vec![],
+    }
+}
+
+#[cfg(test)]
+static STATES_WORK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+#[cfg(test)]
+static FORGET_WORK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(test)]
+mod tests {
+    use super::{FORGET_WORK, STATES_WORK};
+    use std::sync::atomic::Ordering;
+
+    fn many_live_borrows_program(n: usize) -> String {
+        let mut s = String::from("let main () =\n");
+
+        for i in 0..n {
+            s.push_str(&format!("  let s{i} = \"item{i}\"\n"));
+        }
+
+        for i in 0..n {
+            s.push_str(&format!("  let r{i} = &s{i}\n"));
+        }
+
+        s.push_str("  let mut total: usize = 0\n");
+
+        for i in 0..n {
+            s.push_str(&format!("  total += r{i}.len\n"));
+        }
+
+        s.push_str("  print total\n");
+        s
+    }
+
+    fn work_for(n: usize) -> (usize, usize) {
+        let source = many_live_borrows_program(n);
+        STATES_WORK.store(0, Ordering::Relaxed);
+        FORGET_WORK.store(0, Ordering::Relaxed);
+        crate::build::to_rust("main.nz", &source).unwrap_or_else(|_| panic!("many live borrows should check"));
+        (STATES_WORK.load(Ordering::Relaxed), FORGET_WORK.load(Ordering::Relaxed))
+    }
+
+    #[test]
+    fn many_live_borrows_scale_linearly() {
+        let (s1, f1) = work_for(40);
+        let (s2, f2) = work_for(80);
+        let small = s1 + f1;
+        let large = s2 + f2;
+        assert!(
+            large <= small * 3,
+            "ownership flow grew faster than linear: N=40 took states={s1} forget={f1}, N=80 took states={s2} forget={f2}"
+        );
     }
 }
