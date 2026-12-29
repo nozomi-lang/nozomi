@@ -28,7 +28,8 @@ let async main () : Result<(), Error> =
 - A `GET` or a `HEAD` goes where something has moved, up to 10 times, and never from `https`
   to `http`. Another server gets no `authorization` and no `cookie`.
 
-[src/lib.nzi](src/lib.nzi) has the rest.
+[src/lib.nzi](src/lib.nzi) has the rest. After `use Http` alone, all of it is there with the
+name in front: `Http.read`, `Http.send`.
 
 ### Many Requests to One Server
 

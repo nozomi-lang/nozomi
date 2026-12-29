@@ -1104,7 +1104,8 @@ write a type for each `_`. A listed method borrows all of `self`, unless its lin
 names the fields: `val note : &mut self { log } -> String -> ()`.
 
 `Set`, `Json`, `Math`, `Random`, `Time`, `Channel`, `CoreChannel`, `Mutex`, `Net`,
-`Fs`, `Path`, `Env`, `Process` and `Io` need no `use`. `SortedMap`, `Deque`, `Heap`, `List`, `Pool`, `Texts`, `Block`, `Test` and `Verify` do: `use Nozomi.Heap`. For a Rust
+`Fs`, `Path`, `Env`, `Process` and `Io` need no `use`. `SortedMap`, `Deque`, `Heap`, `List`, `Pool`, `Texts`, `Block`, `Test` and `Verify` do: `use Nozomi.Heap`. A [package](packages.md) is used as
+`use Http` or `use Http.read`. For a Rust
 crate, list it under `[rust]` in `package.toml`, and write `use Rust.regex.Regex`. Rust's own library
 is there without that, as in `use Rust.std.time.Instant`. A Rust type can have
 a number in it: `Matrix<f64, 2, 3>`. Call a function through the name that says the

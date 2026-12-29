@@ -38,6 +38,17 @@ use Shop.Order
 use Words.shout
 ```
 
+Or `use` the whole package, and write its name in front, as with a module of the library:
+
+```text
+use Shop
+
+let main () =
+  let order = Shop.Order.new 7
+```
+
+If a package has a type of its own name, such as a `Shop.Shop`, `Shop` is that type too.
+
 There is no registry of packages yet. A `git` package can say which `tag`,
 `branch` or `rev` it wants, and is otherwise the newest commit. `package.lock`
 keeps the commit that was found, so everyone who works on the program gets the

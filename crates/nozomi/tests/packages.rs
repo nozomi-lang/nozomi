@@ -92,8 +92,6 @@ fn a_package_keeps_the_rest_private() {
             "= help: list it in `lib.nzi` to make it public",
             "error[private]: `count` is private to its package",
             "= help: `pricing.nzi` lists it with `package val`",
-            "error[unknown-name]: `Shop` is a whole package",
-            "= help: say what of it you use, as in `use Shop.Order`",
         ]
     );
     assert_eq!(
@@ -129,13 +127,76 @@ fn a_name_of_a_package_needs_a_use_line() {
 
     for first in ["", "use Shop.close\n\n"] {
         write(&app, &[("src/main.nz", &format!("{first}let main () = print Shop.open\n"))]);
-        let help = "= help: write `use Shop.open` at the top, and only `open` here";
+        let help = "= help: it is a package: add `use Shop`";
         let said = messages(&app, &["check"]);
         assert_eq!(said[..2], ["error[unknown-name]: `Shop` is not defined", help]);
-    }
 
-    write(&app, &[("src/main.nz", "use Shop.open\n\nlet main () = print open\n")]);
-    assert_eq!(messages(&app, &["check"]), [""; 0]);
+        nozomi(&app, &["fix"]);
+        let fixed = fs::read_to_string(app.join("src/main.nz")).unwrap();
+        assert!(fixed.starts_with("use Shop\n"), "{fixed}");
+        assert_eq!(nozomi(&app, &["run"]), ok("9\n"));
+    }
+}
+
+/// `use Shop` is for the package what `use Nozomi.Heap` is for a module of the library.
+#[test]
+fn a_whole_package_can_be_used() {
+    let app = folder("whole");
+    let dependencies = "[dependencies]\nshop = { path = \"shop\" }\ndoor = { path = \"door\" }\n";
+    write(&app, &[("package.toml", dependencies)]);
+
+    let order = "struct Order\n  id: u32\n\nimpl Order\n  val new : u32 -> Self\n";
+    let shop = "use Crate.Order.Order\nuse Crate.Prices\n\nval open : () -> u32\n";
+    write(
+        &app,
+        &[
+            ("shop/package.toml", "[package]\nname = \"shop\"\n"),
+            ("shop/src/lib.nz", "mod Order\nmod Prices\n\nlet open () = 9u32\n\nlet secret () = 1u32\n"),
+            ("shop/src/lib.nzi", shop),
+            ("shop/src/order.nz", "impl Order\n  let new id = Order { id }\n"),
+            ("shop/src/order.nzi", order),
+            ("shop/src/prices.nz", "let lowest () = 3u32\n"),
+            ("shop/src/prices.nzi", "val lowest : () -> u32\n"),
+        ],
+    );
+    // Its type has the same name, and a module of its own.
+    let door = "struct Door\n  is_open: bool\n\nimpl Door\n  val new : () -> Self\n";
+    write(
+        &app,
+        &[
+            ("door/package.toml", "[package]\nname = \"door\"\n"),
+            ("door/src/lib.nz", "mod Door\n\nlet count () = 2u32\n"),
+            ("door/src/lib.nzi", "use Crate.Door.Door\n\nval count : () -> u32\n"),
+            ("door/src/door.nz", "impl Door\n  let new () = Door { is_open: true }\n"),
+            ("door/src/door.nzi", door),
+        ],
+    );
+
+    let main = "use Door\nuse Shop\n\n\
+                let id_of (order: &Shop.Order) = order.id\n\n\
+                let is_open (door: &Door) = door.is_open\n\n\
+                let main () =\n  \
+                  let order = Shop.Order.new 7\n  \
+                  print \"#{Shop.open} #{id_of order} #{Shop.Prices.lowest}\"\n  \
+                  print \"#{Door.count} #{is_open Door.new}\"\n";
+    write(&app, &[("src/main.nz", main)]);
+    assert_eq!(nozomi(&app, &["check"]), ok(""));
+    assert_eq!(nozomi(&app, &["run"]), ok("9 7 3\n2 true\n"));
+    let program = app.join("app");
+    let (is_built, out) = nozomi(&app, &["build", "-o", program.to_str().unwrap(), "src/main.nz"]);
+    assert!(is_built, "{out}");
+    assert_eq!(run(program.to_str().unwrap(), &app, &[]), ok("9 7 3\n2 true\n"));
+
+    let wrong = "use Door\nuse Shop\n\nlet main () =\n  print Shop.secret\n  print Shop.opne\n";
+    write(&app, &[("src/main.nz", wrong)]);
+    assert_eq!(
+        messages(&app, &["check"]),
+        [
+            "error[private]: `secret` is private to the package `Shop`",
+            "= help: list it in `lib.nzi` to make it public",
+            "error[unknown-name]: the package `Shop` has no `opne`"
+        ]
+    );
 }
 
 /// Each problem of a package is said once.

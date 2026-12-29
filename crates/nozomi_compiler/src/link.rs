@@ -1838,8 +1838,25 @@ impl Linker {
     fn main_type(&self, m: usize) -> Option<Target> {
         let module = &self.modules[m];
         let name = short_name(&module.name);
-        let item = module.declared.get(name).filter(|item| **item != Item::Value)?;
-        Some(Target::Item(module.full(name), *item))
+
+        let Some(item) = module.declared.get(name) else { return self.shown_type(m, name) };
+        (*item != Item::Value).then(|| Target::Item(module.full(name), *item))
+    }
+
+    /// The type that the `lib.nzi` of a package shows: `use Crate.Order.Order`.
+    fn shown_type(&self, m: usize, name: &str) -> Option<Target> {
+        let (path, _) = self.modules[m].interface.as_ref()?.shown.get(name)?;
+        let mut found = Target::Module(m);
+
+        for name in &path[1..] {
+            let Target::Module(m) = found else { return None };
+            found = self.inside(m, name)?;
+        }
+
+        match found {
+            Target::Module(m) => self.main_type(m),
+            Target::Item(_, item) => (item != Item::Value).then_some(found),
+        }
     }
 
     /// Where the modules are that only `std/core` uses, and `std/core` itself.
@@ -2113,7 +2130,11 @@ impl Linker {
                     break;
                 }
 
-                let module = self.modules[m].name.clone();
+                let module = &self.modules[m].name;
+                let module = match self.is_root(m) {
+                    true => format!("package `{}`", short_name(module)),
+                    false => format!("module `{module}`"),
+                };
                 let listed = |d: &String| self.modules[m].interface.as_ref().is_none_or(|l| l.names.contains(d));
                 let near = self.modules[m]
                     .declared
@@ -2124,7 +2145,7 @@ impl Linker {
                 self.error(
                     "unknown-name",
                     span,
-                    format!("the module `{module}` has no `{next}`"),
+                    format!("the {module} has no `{next}`"),
                     near.map(|n| format!("did you mean `{n}`?")),
                 );
                 return None;
@@ -2136,7 +2157,11 @@ impl Linker {
         if let Target::Module(m) = t {
             if let Some(main) = self.main_type(m) {
                 let name = short_name(&self.modules[m].name).to_string();
-                self.visible(m, &name, span);
+
+                if self.modules[m].declared.contains_key(&name) {
+                    self.visible(m, &name, span);
+                }
+
                 t = main;
             }
         }
@@ -2306,20 +2331,16 @@ impl Linker {
         let own = self.modules[self.at].package;
         let module = self.own_modules.get(name).copied().filter(|m| self.modules[*m].package == own);
 
-        if let (None, [_, item, ..]) = (module, names) {
-            let packages = self.packages(span);
-            let uses = own.and_then(|own| packages.all.get(own)).is_some_and(|p| p.uses.iter().any(|(n, _)| n == name));
-
-            if uses {
-                let help = format!("write `use {name}.{item}` at the top, and only `{item}` here");
-                self.error("unknown-name", span, format!("`{name}` is not defined"), Some(help));
-                return;
-            }
-        }
+        let packages = self.packages(span);
+        let uses = own.and_then(|own| packages.all.get(own)).is_some_and(|p| p.uses.iter().any(|(n, _)| n == name));
 
         let (line, help) = if let Some(m) = module {
             let line = format!("use Crate.{}", self.modules[m].name);
             let help = format!("add `{line}`");
+            (line, help)
+        } else if uses && names.len() > 1 {
+            let line = format!("use {name}");
+            let help = format!("it is a package: add `{line}`");
             (line, help)
         } else if STD.iter().any(|s| s.0 == name) {
             let line = format!("use Nozomi.{name}");
@@ -2371,15 +2392,17 @@ impl Linker {
             None
         };
         let Some(last) = path.last().filter(|_| path.len() > 1) else {
-            let (message, help) = if self.package(&path[0], span).is_some() {
-                let message = format!("`{}` is a whole package", path[0]);
-                (message, format!("say what of it you use, as in `use {}.Order`", path[0]))
-            } else {
-                let help = "write `use Crate.Order` for the module in `order.nz`";
-                ("a `use` path starts at `Crate`, `Nozomi`, `Rust` or a package".to_string(), help.to_string())
-            };
+            // The whole package, as a module of the library is used.
+            if let Some(m) = self.package(&path[0], span) {
+                return Some(Target::Module(m));
+            }
 
-            return bad(self, message, &help);
+            if self.has_package_error {
+                return None;
+            }
+
+            let message = "a `use` path starts at `Crate`, `Nozomi`, `Rust` or a package".to_string();
+            return bad(self, message, "write `use Crate.Order` for the module in `order.nz`");
         };
         Some(match path[0].as_str() {
             "Crate" => self.used_in(self.root(), path, span)?,
