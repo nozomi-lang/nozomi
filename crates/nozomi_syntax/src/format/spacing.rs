@@ -247,6 +247,29 @@ pub(super) fn comma_spacing(source: &str) -> String {
     apply_edits(source, dedupe_by_range(edits))
 }
 
+/// Nothing is between a round or square bracket and what is in it: `[1, 2]`, `(a, b)`. A line
+/// break stays, and so does a comment, also the `# …` of another language.
+pub(super) fn bracket_spacing(source: &str) -> String {
+    let lexed = lex(source);
+    let opens = |t: &Token| matches!(t.kind, TokenKind::Punct(Punct::LParen | Punct::LBracket));
+    let closes = |t: &Token| matches!(t.kind, TokenKind::Punct(Punct::RParen | Punct::RBracket));
+    let foreign: Vec<u32> = lexed.tokens.iter().filter(|t| t.text(source) == "#").map(|t| t.line).collect();
+    let mut edits: Vec<(usize, usize, &'static str)> = Vec::new();
+
+    for pair in lexed.tokens.windows(2).filter(|pair| !foreign.contains(&pair[0].line)) {
+        let gap = pair[0].range.end..pair[1].range.start;
+
+        if (opens(&pair[0]) || closes(&pair[1]))
+            && !gap.is_empty()
+            && source[gap.clone()].chars().all(|c| c == ' ' || c == '\t')
+        {
+            edits.push((gap.start, gap.end, ""));
+        }
+    }
+
+    apply_edits(source, edits)
+}
+
 /// Pass 0: spacing around colons. The canonical spelling depends on the
 /// colon's role, and the tree names the role by the colon's parent — the
 /// colon is a direct token child of the node that owns it:

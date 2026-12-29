@@ -2066,6 +2066,16 @@ fn brackets_over_several_lines_stay() {
     becomes(&kept.map(|source| (source, source)));
 }
 
+#[test]
+fn nothing_is_between_a_bracket_and_what_is_in_it() {
+    becomes(&[
+        ("let a = [ 1, 2 ]\nlet b = ( 1, 2 )\nlet c = [ ]\n", "let a = [1, 2]\nlet b = (1, 2)\nlet c = []\n"),
+        ("let a = xs[ 1 ]\nlet f ( x: u32 ) = g ( )\n", "let a = xs[1]\nlet f (x: u32) = g ()\n"),
+        ("let a = [\n  1,\n  2\n]\n", "let a = [\n  1,\n  2\n]\n"),
+        ("let a = [ /* one */ 1 ]\n", "let a = [ /* one */ 1]\n"),
+    ]);
+}
+
 /// In the column of the arms it would belong to the last one.
 #[test]
 fn a_chain_goes_on_left_of_the_arms_in_it() {

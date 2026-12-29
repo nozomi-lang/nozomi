@@ -42,7 +42,8 @@ pub use wrapping::wrapping_operator;
 /// Owns indentation (two spaces per block level), the spacing
 /// around operators (one space on both sides), the canonical call
 /// spellings, match-arm head and or-pattern `|` spacing, comma
-/// spacing (no space before, one space after), colon spacing
+/// spacing (no space before, one space after), brackets that touch what
+/// is in them, colon spacing
 /// and `=` spacing (one space on both sides: binding
 /// values, definition bodies, `const` items, type aliases and
 /// labelled-parameter defaults), brace spacing (one space
@@ -91,6 +92,7 @@ const PASSES: &[(&str, fn(&str) -> String)] = &[
     ("operator_spacing", operator_spacing),
     ("arm_spacing", arm_spacing),
     ("comma_spacing", comma_spacing),
+    ("bracket_spacing", bracket_spacing),
     ("colon_spacing", colon_spacing),
     ("equals_spacing", equals_spacing),
     ("use_braces", use_braces),
