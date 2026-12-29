@@ -866,8 +866,12 @@ impl Importer {
             let impls = ids(about.get("implementations")).into_iter().filter_map(|id| docs.item(id));
             let impls = impls.map(|i| inner(i).1).filter(|i| !i.get("is_negative").is_some_and(Json::is_true));
             let mut all: Vec<RustFamily> = impls.filter_map(|i| self.family(&docs, about, i, name).ok()).collect();
-            // `impl<T> Shape for T` comes after those for one type.
-            all.sort_by_key(|f| matches!(f.args[0], RustTy::Param(_)));
+            // `impl<T> Shape for T` and `for &T` come after those for one type.
+            all.sort_by_key(|f| match &f.args[0] {
+                RustTy::Param(_) => 2,
+                RustTy::Ref(_, t) if matches!(**t, RustTy::Param(_)) => 1,
+                _ => 0,
+            });
             self.crates.families.insert(family.clone(), all);
         }
 

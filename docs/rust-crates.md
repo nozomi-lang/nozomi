@@ -167,6 +167,25 @@ is a `&[T]`. Rust has more kinds of text and lists, such as `Cow<str>`, `PathBuf
 `&std::string::String`. Nozomi has no name for a type with one of those in its brackets.
 Use such a value in the function that gets it, or take out what is in it.
 
+A Rust function that takes any type can also take a borrow, if you write the `&` or
+`&mut`. The value stays yours, and you can use it again once Rust is done with it:
+
+```fsharp
+use Rust.std.io.BufWriter
+use Rust.std.io.prelude.*
+
+let main () =
+  let mut out: Vector<u8> = []
+  let mut w = BufWriter.new (&mut out)
+  w.write_all "tea".bytes |> .unwrap
+  drop w
+  print out.len
+```
+
+This prints 3. Without the `&mut`, the list would belong to `w`. As in Rust, a value that
+does something at its end, such as a `BufWriter`, keeps the borrow until then: `drop w`
+ends it earlier.
+
 A type parameter with a default is written only if a field or a variant has it: the
 `S` of `url`'s `Host<S = String>`, but not the hasher of an `IndexMap`.
 

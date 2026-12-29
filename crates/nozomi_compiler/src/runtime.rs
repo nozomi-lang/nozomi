@@ -659,6 +659,16 @@ impl<T: PartialOrd> PartialOrd for Vector<T> { fn partial_cmp(&self, o: &Self) -
 impl<T: Ord> Ord for Vector<T> { fn cmp(&self, o: &Self) -> Ordering { (**self).cmp(&**o) } }
 impl<T: Hash> Hash for Vector<T> { fn hash<H: std::hash::Hasher>(&self, h: &mut H) { (**self).hash(h) } }
 impl<T> Default for Vector<T> { fn default() -> Self { super::vector_new() } }
+/// For a crate that keeps a `&mut Vector<u8>` and writes into it.
+impl std::io::Write for Vector<u8> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let mut own = rust_vec(std::mem::take(self));
+        own.extend_from_slice(bytes);
+        *self = vector_from(own);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+}
 
 /// A Vector in a list of constants. It is only read, and never dropped.
 pub const fn constant<T>(items: &'static [T]) -> Vector<T> {

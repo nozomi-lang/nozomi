@@ -160,6 +160,7 @@ impl<'a> Lowerer<'a> {
         p.twins = std::mem::take(&mut self.twins);
         p.borrows = std::mem::take(&mut self.borrows);
         p.lent_types = self.crates.lent_types();
+        drop_unlent(&mut p);
         (p, used)
     }
 
@@ -809,4 +810,36 @@ impl<'a> Lowerer<'a> {
         self.cx.scopes.pop();
         r
     }
+}
+
+/// The checker has a `MinSpanningTree<Graph>` where the program has a
+/// `MinSpanningTree<&Graph>`, and Rust may not allow the first one at all.
+fn drop_unlent(p: &mut Program) {
+    let is_lent = |t: &Ty, of: &Ty| t != of && without_borrows(t) == *of;
+    let doubtful: Vec<Ty> =
+        p.rust_types.iter().filter(|of| p.rust_types.iter().any(|t| is_lent(t, of))).cloned().collect();
+
+    if doubtful.is_empty() {
+        return;
+    }
+
+    let mut used: HashSet<Ty> = p
+        .types
+        .iter()
+        .flat_map(|t| match &t.kind {
+            TypeKind::Struct(fields) => fields.iter().map(|f| f.ty.clone()).collect::<Vec<_>>(),
+            TypeKind::Enum(variants) => variants.iter().flat_map(|v| &v.fields).map(|f| f.ty.clone()).collect(),
+        })
+        .collect();
+
+    for f in p.fns.iter_mut() {
+        used.extend(f.params.iter().map(|p| p.1.clone()).chain([f.ret.clone()]));
+        add_types(&mut f.body, &mut used);
+    }
+
+    p.rust_types.retain(|t| !doubtful.contains(t) || used.iter().any(|u| u.has(t)));
+}
+fn add_types(e: &mut Expr, all: &mut HashSet<Ty>) {
+    all.insert(e.ty.clone());
+    e.parts(&mut |x| add_types(x, all));
 }

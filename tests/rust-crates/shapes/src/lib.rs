@@ -1707,3 +1707,31 @@ pub trait Ranked {
     }
 }
 impl<K, V> Ranked for Table<K, V> {}
+
+/// Takes any writer whole. A borrow of one is a writer too.
+pub fn say_to<W: std::io::Write>(mut to: W, text: &str) {
+    to.write_all(text.as_bytes()).unwrap();
+}
+
+/// Nozomi's own list has no `Rack`, and Rust's has.
+pub trait Rack {
+    fn put(&mut self, x: String);
+}
+impl Rack for Vec<String> {
+    fn put(&mut self, x: String) {
+        self.push(x);
+    }
+}
+impl<S: Rack> Rack for &mut S {
+    fn put(&mut self, x: String) {
+        S::put(self, x);
+    }
+}
+pub fn fill_rack<S: Rack>(mut rack: S) {
+    rack.put("tea".into());
+    rack.put("rice".into());
+}
+
+pub fn same_place<T>(a: T, b: T) -> [T; 2] {
+    [a, b]
+}

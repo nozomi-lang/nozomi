@@ -7,7 +7,7 @@
 use super::calls::is_made_here;
 use super::*;
 use crate::rust_crates::{
-    has_unnamed, is_version_of, near, Path, RustFn, Text, TextAs, INDEX, INDEX_MUT, ITEM, LENT_ITEM,
+    has_unnamed, is_version_of, near, Generic, Path, RustFn, Text, TextAs, INDEX, INDEX_MUT, ITEM, LENT_ITEM,
 };
 
 pub(super) fn is_rust(t: &Ty) -> bool {
@@ -467,8 +467,20 @@ impl<'a> Lowerer<'a> {
             self.learn(&p.ty, a, &mut subst);
         }
 
+        // What says it apart from the arguments.
+        let mut said = Subst::default();
+
+        if let (Some(p), Some(r)) = (ps.first(), &recv) {
+            self.learn(&p.ty, r.ty.strip(), &mut said);
+        }
+
         if let (Some(t), Some(of)) = (self.t.self_types.get(&(def as *const _)), owner.and_then(|of| of.ty)) {
             self.learn(t, &of, &mut subst);
+            self.learn(t, &of, &mut said);
+        }
+
+        if let [f] = all.as_slice() {
+            self.learn_lent(f, &ps, &args, said, &mut subst);
         }
 
         if let Some(h) = &hint {
@@ -507,6 +519,11 @@ impl<'a> Lowerer<'a> {
 
                 if is_free && !self.crates.inside(t).holds_borrow() {
                     return (name.clone(), RustTy::Core(t.clone()));
+                }
+
+                // Nothing keeps it, so for the call it can be a `&mut Vec<u8>`.
+                if let (Ty::RefMut(of), Some(_)) = (t, own.filter(|g| !f.keeps_type(&g.name))) {
+                    return (name.clone(), RustTy::Ref(true, self.crates.inside(of).boxed()));
                 }
 
                 let t = match (own.map(|g| g.text), self.crates.inside(t)) {
@@ -608,6 +625,38 @@ impl<'a> Lowerer<'a> {
         let ty = self.taken(&ret, span);
         let call = RustFn { path, params, ret, ..f.clone() };
         ex(Kind::Rust(bx(call), xs), ty, span)
+    }
+
+    /// The `W` of `BufWriter.new (&mut out)` is a `&mut Vector<u8>`, unless another argument
+    /// says that it is the value. `values`: the types that are known without the arguments.
+    fn learn_lent(&mut self, f: &RustFn, ps: &[check::FnParam], args: &Args<'a>, mut values: Subst, subst: &mut Subst) {
+        let skipped = f.params.len() - args.len();
+        let mut lent = Vec::new();
+
+        for (i, (_, a)) in args.iter().enumerate() {
+            let scheme = &ps[i + skipped].ty;
+            let own = match (&f.params[i + skipped], scheme) {
+                (RustTy::Param(name), check::Ty::Param(id)) => {
+                    let is_other = |g: &Generic| g.name == *name && (g.function.is_some() || g.is_array);
+                    Some(*id).filter(|_| !f.generics.iter().any(is_other))
+                }
+                _ => None,
+            };
+            let ty = own.map(|_| self.lent_type(a));
+
+            match (own, ty) {
+                (Some(id), Some(ty @ Ty::RefMut(_))) => lent.push((id, ty)),
+                (Some(id), Some(Ty::Ref(t))) if !self.is_copy(&t) && *t != Ty::Str => lent.push((id, t.by_ref())),
+                _ => {
+                    let ty = self.arg_type(a);
+                    self.learn(scheme, &ty, &mut values);
+                }
+            }
+        }
+
+        for (id, ty) in lent.into_iter().filter(|(id, _)| !values.params.contains_key(id)) {
+            subst.params.insert(id, ty);
+        }
     }
 
     /// A number in this type that nothing says yet: the `N` of a `[T; N]`.

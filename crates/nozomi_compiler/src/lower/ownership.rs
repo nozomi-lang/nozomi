@@ -109,7 +109,9 @@ impl<'a> Lowerer<'a> {
         }
 
         let and_sign = match &place.kind {
-            Kind::Deref(b) if matches!(b.kind, Kind::Ref(_)) => self.and_signs.get(&place.span.start).cloned(),
+            Kind::Deref(b) if matches!(b.kind, Kind::Ref(_) | Kind::RefMut(_)) => {
+                self.and_signs.get(&place.span.start).cloned()
+            }
             _ => None,
         };
 

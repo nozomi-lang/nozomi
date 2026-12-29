@@ -107,10 +107,11 @@ impl<'a> Lowerer<'a> {
                     self.by_name_alone(expr, "&", span);
                 }
 
+                self.and_signs.insert(x.span.start, span.start..x.span.start);
+
                 if *mutable {
                     self.borrow_mut_of_place(x)
                 } else {
-                    self.and_signs.insert(x.span.start, span.start..x.span.start);
                     self.borrow(x)
                 }
             }

@@ -138,6 +138,10 @@ impl Crates {
                 RustTy::Ref(false, RustTy::Slice(one(vector_item(t))).boxed())
             }
             Ty::Ref(t) => RustTy::Ref(false, one(t)),
+            // Rust changes Nozomi's own Vector or String, which isn't one of its own.
+            Ty::RefMut(t) if matches!(**t, Ty::Vector(_) | Ty::Str) => {
+                RustTy::Ref(true, RustTy::Core((**t).clone()).boxed())
+            }
             Ty::RefMut(t) => RustTy::Ref(true, one(t)),
             Ty::Named(n, _) if is_number(n) => RustTy::Number(n.clone()),
             Ty::Named(n, args) if n.starts_with("Rust.") => {
@@ -184,6 +188,15 @@ pub struct RustFn {
     /// The arguments that another thread may get, which have to be `Send`. `true`: that
     /// threads may share, which have to be `Sync`.
     pub to_threads: Vec<(usize, bool)>,
+}
+
+impl RustFn {
+    /// Can a value of this type parameter still be somewhere after the call?
+    pub fn keeps_type(&self, param: &str) -> bool {
+        self.ret.any(&|t| matches!(t, RustTy::Impl(_)))
+            || self.ret.mentions(param)
+            || self.keeps.iter().any(|k| self.params[k.1].mentions(param))
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -545,9 +558,9 @@ impl RustTy {
             RustTy::Ref(mutable, t) => {
                 let to = match &**t {
                     RustTy::Text(Text::Str) if !mutable => Ty::Str,
-                    RustTy::Text(Text::String) if !mutable => exact(TEXTS[1].1, vec![]),
+                    RustTy::Text(Text::String) => exact(TEXTS[1].1, vec![]),
                     RustTy::Slice(t) if !mutable => Ty::Vector(one(t)),
-                    RustTy::Vec(t) if !mutable => exact(VEC, vec![t.exactly()]),
+                    RustTy::Vec(t) => exact(VEC, vec![t.exactly()]),
                     t => t.exactly(),
                 };
 

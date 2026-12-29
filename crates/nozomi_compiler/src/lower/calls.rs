@@ -179,7 +179,7 @@ impl<'a> Lowerer<'a> {
     }
 
     /// The type of an argument for a `(x: T)`, which can hold a borrow.
-    fn lent_type(&mut self, a: &Arg<'a>) -> Ty {
+    pub(super) fn lent_type(&mut self, a: &Arg<'a>) -> Ty {
         match a {
             Arg::Ast(e) if matches!(e.kind, ExprKind::Name(_) | ExprKind::Ref { mutable: false, .. }) => {
                 self.held_type(e)

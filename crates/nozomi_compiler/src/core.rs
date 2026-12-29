@@ -95,6 +95,19 @@ impl Ty {
     pub fn by_ref(self) -> Ty {
         Ty::Ref(Box::new(self))
     }
+    /// Is it `of`, or does it have `of` in it?
+    pub fn has(&self, of: &Ty) -> bool {
+        self == of
+            || match self {
+                Ty::Vector(t) | Ty::Range(t) | Ty::Atomic(t) | Ty::Option(t) => t.has(of),
+                Ty::Future(t) | Ty::Tasks(t) => t.has(of),
+                Ty::Ref(t) | Ty::RefMut(t) | Ty::Ptr(t, _) | Ty::Stored(t) => t.has(of),
+                Ty::Map(a, b) | Ty::Result(a, b) => a.has(of) || b.has(of),
+                Ty::Tuple(ts) | Ty::Named(_, ts) => ts.iter().any(|t| t.has(of)),
+                Ty::Fn(ps, r) => ps.iter().any(|t| t.has(of)) || r.has(of),
+                _ => false,
+            }
+    }
     /// The type parameters in it, each once.
     pub fn params(&self, out: &mut Vec<String>) {
         match self {

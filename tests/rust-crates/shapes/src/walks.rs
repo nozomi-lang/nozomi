@@ -49,3 +49,36 @@ impl<P: Places> Iterator for Walk<P> {
         Some(place)
     }
 }
+
+/// Only a borrow of a `Path` is one, so there is no `Ends<Path>`, as with a spanning tree
+/// of `petgraph`.
+pub trait IntoEnds: Sized {
+    fn ends(self) -> (String, String);
+}
+impl IntoEnds for &Path {
+    fn ends(self) -> (String, String) {
+        (self.names[0].clone(), self.names[self.names.len() - 1].clone())
+    }
+}
+#[derive(Debug)]
+pub struct Ends<P: IntoEnds>(Option<P>);
+pub fn ends<P: IntoEnds>(path: P) -> Ends<P> {
+    Ends(Some(path))
+}
+impl<P: IntoEnds> Iterator for Ends<P> {
+    type Item = (String, String);
+    fn next(&mut self) -> Option<(String, String)> {
+        self.0.take().map(P::ends)
+    }
+}
+
+/// Where a walk ends.
+pub fn last_place<P: Places>(places: P) -> P::Place {
+    let mut place = places.start();
+
+    while let Some(next) = places.after(&place) {
+        place = next;
+    }
+
+    place
+}
