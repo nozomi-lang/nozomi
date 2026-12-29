@@ -16,8 +16,10 @@ impl<'a> Lowerer<'a> {
                 Ty::RefMut(bx(self.with_borrows(inner, t)))
             }
             (Type::Ref { inner, .. }, t) => {
+                let is_in_type = matches!(&**inner, Type::Path { args, .. } if args.iter().any(says_more));
                 let t = match t {
-                    Ty::Ref(t) if matches!(&**inner, Type::Path { args, .. } if args.iter().any(says_more)) => *t,
+                    // The type has this borrow already.
+                    Ty::Ref(t) if self.is_exact || is_in_type => *t,
                     t => t,
                 };
                 let t = self.with_borrows(inner, t);

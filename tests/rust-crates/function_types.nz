@@ -1,4 +1,5 @@
 use Rust.shapes.lent.{Found, Rule, Rules}
+use Rust.std.path.PathBuf
 
 // What is in the brackets of a Rust type is the same in the type of a function.
 
@@ -18,6 +19,8 @@ let given (f: (Found<&Rule> -> u32)) (rules: &Rules) : u32 = f (rules.find "b")
 let in_list (f: (&Vector<Found<&Rule>> -> usize)) (all: &Vector<Found<&Rule>>) : usize = f all
 
 let if_there (f: (&Found<&Rule>? -> bool)) (x: &Found<&Rule>?) : bool = f x
+
+let of_path (f: (&Found<PathBuf> -> bool)) (x: &Found<PathBuf>) : bool = f x
 
 let is_there (x: &Found<&Rule>) : bool = x.is_one
 
@@ -41,3 +44,4 @@ let main () =
   print "#{given size rules} #{given (fun x -> size x * 2) rules}"
   print (in_list (fun all -> all.len) rules.searches)
   print (if_there (fun x -> x.is_some) (Some one))
+  print (of_path (fun x -> x.is_one) rules.path)

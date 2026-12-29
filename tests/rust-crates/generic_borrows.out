@@ -1,0 +1,6 @@
+true false
+true true
+One(Rule { name: "b", size: 4 })
+true
+2
+Some Rule { name: "b", size: 4 }

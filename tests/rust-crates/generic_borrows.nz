@@ -1,0 +1,28 @@
+use Rust.shapes.lent.{Found, Rule, Rules}
+
+// The `&T` in the brackets is the borrow that the value has.
+
+let is_there<T> (x: &Found<&T>) : bool = x.is_one
+
+let same<T> (x: Found<&T>) : Found<&T> = x
+
+let use_it<T> (f: (&Found<&T> -> bool)) (x: &Found<&T>) : bool = f x
+
+let count<T> (all: &Vector<Found<&T>>) : usize = all.filter is_there |> .len
+
+let first<T: Clone> (x: &Found<&T>) : T? =
+  match x with
+    | .One item -> Some item.clone
+    | .Nothing -> None
+
+let main () =
+  let mut rules = Rules.new
+  rules.add "a" 3
+  rules.add "b" 4
+
+  print "#{is_there (rules.find "a")} #{is_there (rules.find "c")}"
+  print "#{is_there rules.size} #{is_there rules.text}"
+  print "#{same (rules.find "b"):?}"
+  print (use_it is_there (rules.find "a"))
+  print (count rules.searches)
+  print "#{first (rules.find "b"):?}"
