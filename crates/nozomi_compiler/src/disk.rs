@@ -4,7 +4,9 @@
 use crate::rust_crates::cache;
 use std::cell::RefCell;
 use std::fs::{self, File};
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
@@ -157,6 +159,19 @@ pub fn for_test(name: &str) -> PathBuf {
     fs::create_dir_all(&folder).unwrap();
     FOLDERS.with_borrow_mut(|all| all.push(work));
     folder.canonicalize().unwrap()
+}
+
+/// Run a program that this process just wrote. A process that another thread starts at that time
+/// has the file open for a moment too, and Linux doesn't run a file that somebody can still write.
+pub fn run_new(command: &mut Command) -> io::Result<Output> {
+    for _ in 0..500 {
+        match command.output() {
+            Err(e) if e.kind() == ErrorKind::ExecutableFileBusy => std::thread::sleep(Duration::from_millis(10)),
+            result => return result,
+        }
+    }
+
+    command.output()
 }
 
 /// When it was used for the last time.

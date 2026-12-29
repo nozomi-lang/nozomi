@@ -2,6 +2,7 @@
 //! the output whenever anything relevant changes (issue #445).
 
 use nozomi_compiler::build::{build_changes, build_release};
+use nozomi_compiler::disk::run_new;
 use nozomi_compiler::release::Release;
 use nozomi_compiler::steps::STEPS;
 use std::path::{Path, PathBuf};
@@ -33,7 +34,7 @@ fn run_stepped<T>(steps_file: &Path, work: impl FnOnce() -> T) -> (T, bool) {
 }
 
 fn run_program(bin: &Path) -> String {
-    let out = Command::new(bin).output().unwrap_or_else(|e| panic!("cannot run {}: {e}", bin.display()));
+    let out = run_new(&mut Command::new(bin)).unwrap_or_else(|e| panic!("cannot run {}: {e}", bin.display()));
     assert!(out.status.success(), "program failed: {}", String::from_utf8_lossy(&out.stderr));
     String::from_utf8_lossy(&out.stdout).into_owned()
 }

@@ -5,7 +5,7 @@
 
 use nozomi_compiler::build::{build, to_rust, BuildError};
 use nozomi_compiler::check::check_file_facts;
-use nozomi_compiler::disk::for_test;
+use nozomi_compiler::disk::{for_test, run_new};
 use nozomi_compiler::eval::{run_checked, Output};
 use nozomi_compiler::link::{link, Linked};
 use std::process::Command;
@@ -1107,7 +1107,7 @@ fn stops(cases: &[(&str, &str)], folder: &str, message: &str) {
         let error = result.expect_err(name).msg;
         assert!(error.contains(message), "{name}: {error}");
 
-        let out = Command::new(&built).args(&args).output().unwrap();
+        let out = run_new(Command::new(&built).args(&args)).unwrap();
         let (out, err) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
 
         if out != said || err.lines().next() != Some(&format!("error: {error}")) {

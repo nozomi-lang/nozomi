@@ -5,7 +5,7 @@
 //! These need `rustc`.
 
 use nozomi_compiler::build::{build, BuildError};
-use nozomi_compiler::disk::for_test;
+use nozomi_compiler::disk::{for_test, run_new};
 use nozomi_compiler::link::library_modules;
 use std::path::Path;
 use std::process::Command;
@@ -189,7 +189,7 @@ fn works_together(parts: &[&Part], work: &Path) -> Result<(), String> {
             format!("{}{source}", errors.concat())
         }
     })?;
-    let out = Command::new(&program).output().map_err(|e| e.to_string())?;
+    let out = run_new(&mut Command::new(&program)).map_err(|e| e.to_string())?;
     let printed = String::from_utf8_lossy(&out.stdout);
     let expected: String = parts.iter().map(|p| format!("{}\n", p.prints)).collect();
 

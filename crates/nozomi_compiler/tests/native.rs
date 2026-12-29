@@ -8,7 +8,7 @@
 
 use nozomi_compiler::build::{build, build_changes_in, check, BuildError};
 use nozomi_compiler::check::check_file_facts;
-use nozomi_compiler::disk::for_test;
+use nozomi_compiler::disk::{for_test, run_new};
 use nozomi_compiler::eval::{run_checked, Output};
 use nozomi_compiler::link::{link, Linked};
 use std::path::{Path, PathBuf};
@@ -107,7 +107,7 @@ fn prints(path: &Path, build: impl Fn(&str, &str, &Path) -> Result<(), BuildErro
     build(&path.to_string_lossy(), &source, &program).map_err(show)?;
     let args = std::fs::read_to_string(path.with_extension("args")).unwrap_or_default();
     let out =
-        Command::new(&program).args(args.split_whitespace()).current_dir(root()).output().map_err(|e| e.to_string())?;
+        run_new(Command::new(&program).args(args.split_whitespace()).current_dir(root())).map_err(|e| e.to_string())?;
     let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
 
     if let Ok(expected) = std::fs::read_to_string(path.with_extension("err")) {
@@ -199,7 +199,7 @@ fn arguments_are_read_as_the_interpreter_reads_them() {
             let args_owned = args.iter().map(|a| a.to_string()).collect();
             let (code, said) = run_checked(&file, args_owned, Output::Capture(String::new()), facts.clone());
             let Output::Capture(said) = said else { unreachable!() };
-            let built = Command::new(&program).args(*args).output().unwrap();
+            let built = run_new(Command::new(&program).args(*args)).unwrap();
             // What was asked for is output, and a wrong argument is an error.
             assert!(built.stdout.is_empty() || built.status.success(), "{source} {args:?}");
             assert!(built.stderr.is_empty() || !built.status.success(), "{source} {args:?}");
@@ -491,7 +491,7 @@ fn a_long_text_is_printed_in_its_place() {
     let source = "let main () =\n  let long = \"0123456789\".repeat 100_000\n  print \"before\"\n  print long\n  print \"after\"\n";
     let program = work.join("program");
     build("long.nz", source, &work, &program, false).map_err(show).unwrap();
-    let out = Command::new(&program).output().unwrap();
+    let out = run_new(&mut Command::new(&program)).unwrap();
     assert!(out.stdout == format!("before\n{}\nafter\n", "0123456789".repeat(100_000)).into_bytes());
 }
 
@@ -570,7 +570,7 @@ fn a_full_stack_says_so() {
     for (name, source) in programs {
         let program = work.join(name).join("program");
         build("main.nz", &source, &work.join(name), &program, true).map_err(show).unwrap();
-        let out = Command::new(&program).output().unwrap();
+        let out = run_new(&mut Command::new(&program)).unwrap();
         let errors = String::from_utf8_lossy(&out.stderr);
         assert!(errors.starts_with("\nthread 'main' ("), "{name}: {errors}");
         let end = ") has overflowed its stack\nfatal runtime error: stack overflow, aborting\n";
@@ -604,7 +604,7 @@ fn a_divided_program_prints_the_same() {
         let work = for_test(&format!("test-divided-{name}"));
         let program = work.join("program");
         build(&path.to_string_lossy(), &source, &work, &program, true).map_err(show).unwrap();
-        let out = Command::new(&program).current_dir(root()).output().unwrap();
+        let out = run_new(Command::new(&program).current_dir(root())).unwrap();
         let _ = std::fs::remove_dir_all(&work);
         let expected = std::fs::read_to_string(path.with_extension("out")).unwrap();
         assert_eq!(String::from_utf8_lossy(&out.stdout), expected, "{name}");

@@ -12,7 +12,7 @@ mod common;
 
 use common::{setting, Rng};
 use nozomi_compiler::build::{build, check_to_run, BuildError, ToRun};
-use nozomi_compiler::disk::for_test;
+use nozomi_compiler::disk::{for_test, run_new};
 use nozomi_compiler::eval::{run_checked, Output};
 use nozomi_compiler::export::to_crate;
 use nozomi_compiler::miri;
@@ -983,7 +983,7 @@ fn fuzz_collections_and_string() {
         let op_file = work.join("ops.txt");
         std::fs::write(&op_file, ops.join("\n") + "\n").unwrap();
         let expected = Oracle::default().run_all(ops);
-        let out = Command::new(&bin).arg(&op_file).output().unwrap();
+        let out = run_new(Command::new(&bin).arg(&op_file)).unwrap();
         if !out.status.success() {
             return Err(format!(
                 "driver exited {:?}\nstderr: {}",
@@ -1288,7 +1288,7 @@ fn main() {
         }
 
         // 1. Normal + early break exact-once drop verification.
-        let out = Command::new(&bin).args(["normal", &seed.to_string()]).output().unwrap();
+        let out = run_new(Command::new(&bin).args(["normal", &seed.to_string()])).unwrap();
         assert!(
             out.status.success(),
             "normal drop test failed on seed {seed}: {}",
@@ -1301,9 +1301,7 @@ fn main() {
         let case_id = (seed % 4) as u32;
         let n = *BOUNDARY_SIZES.get((seed as usize) % BOUNDARY_SIZES.len()).unwrap_or(&8);
         let n = n.max(5);
-        let out = Command::new(&bin)
-            .args(["panic", &seed.to_string(), &case_id.to_string(), &n.to_string()])
-            .output()
+        let out = run_new(Command::new(&bin).args(["panic", &seed.to_string(), &case_id.to_string(), &n.to_string()]))
             .unwrap();
         let stdout = String::from_utf8_lossy(&out.stdout);
         assert!(
@@ -1666,7 +1664,7 @@ fn fuzz_json_and_numbers() {
         let num_in = work.join("nums.txt");
         let num_lines: Vec<String> = num_cases.iter().map(|(l, _)| l.clone()).collect();
         std::fs::write(&num_in, num_lines.join("\n") + "\n").unwrap();
-        let out = Command::new(&num_bin).arg(&num_in).output().unwrap();
+        let out = run_new(Command::new(&num_bin).arg(&num_in)).unwrap();
         assert!(out.status.success(), "numbers driver crashed: {}", String::from_utf8_lossy(&out.stderr));
         let got_lines: Vec<&str> = std::str::from_utf8(&out.stdout).unwrap().lines().collect();
         for (i, ((input, exp), got)) in num_cases.iter().zip(got_lines.iter()).enumerate() {
@@ -1707,7 +1705,7 @@ fn fuzz_json_and_numbers() {
         let jcases = gen_json_cases(seed);
         let j_in = work.join("json.txt");
         std::fs::write(&j_in, jcases.join("\n") + "\n").unwrap();
-        let jout = Command::new(&json_bin).arg(&j_in).output().unwrap();
+        let jout = run_new(Command::new(&json_bin).arg(&j_in)).unwrap();
         assert!(jout.status.success(), "json driver crashed: {}", String::from_utf8_lossy(&jout.stderr));
         for (i, (raw, line)) in jcases.iter().zip(std::str::from_utf8(&jout.stdout).unwrap().lines()).enumerate() {
             if line != "ok" {
@@ -1910,7 +1908,7 @@ fn fuzz_library_miri_and_run() {
     let bin = work.join("parity_bin");
     build("parity.nz", RUN_PARITY_PROGRAM, &work.join("parity_work"), &bin, false)
         .unwrap_or_else(|e| panic!("parity build failed:\n{}", show_build_err(e)));
-    let exe = Command::new(&bin).output().unwrap();
+    let exe = run_new(&mut Command::new(&bin)).unwrap();
     assert!(exe.status.success(), "parity binary failed: {}", String::from_utf8_lossy(&exe.stderr));
     let build_out = String::from_utf8_lossy(&exe.stdout);
     assert_eq!(build_out, run_out, "interpreter vs build mismatch on library parity test");

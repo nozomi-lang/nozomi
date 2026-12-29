@@ -10,7 +10,7 @@ mod common;
 use common::{setting, Rng};
 use nozomi_compiler::build::{build, to_rust, BuildError};
 use nozomi_compiler::check::check_file_facts;
-use nozomi_compiler::disk::for_test;
+use nozomi_compiler::disk::{for_test, run_new};
 use nozomi_compiler::eval::{run_checked, Output};
 use nozomi_compiler::link::{link, Linked};
 use std::fmt::Write;
@@ -439,7 +439,7 @@ fn built_programs_stop_where_the_interpreter_stops() {
         let (a, b) = INPUTS[i % INPUTS.len()];
         let args = [(i / INPUTS.len()).to_string(), a.to_string(), b.to_string()];
         let expected = run(&args);
-        let out = Command::new(&built).args(&args).output().unwrap();
+        let out = run_new(Command::new(&built).args(&args)).unwrap();
         let got = String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).into_owned();
         assert_eq!(got, expected, "f{} {a} {b}, with seed {seed}", args[0]);
         stopped.fetch_add(expected.starts_with("error") as usize, Ordering::Relaxed);

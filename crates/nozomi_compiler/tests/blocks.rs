@@ -4,6 +4,7 @@
 
 use nozomi_compiler::build::{build, to_rust, BuildError};
 use nozomi_compiler::check::check_file_facts;
+use nozomi_compiler::disk::run_new;
 use nozomi_compiler::eval::{run_checked, Output};
 use nozomi_compiler::link::{link, Linked};
 use std::process::Command;
@@ -889,7 +890,7 @@ fn a_loop_does_the_same_in_blocks() {
         assert!(is_expected, "{name}: {said}{error}");
 
         for (build, built, ..) in &programs {
-            let out = Command::new(built).args(&args).output().unwrap();
+            let out = run_new(Command::new(built).args(&args)).unwrap();
             let (out, err) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
 
             if out != said || err.lines().next().unwrap_or("") != error || !err.contains(&place) {
