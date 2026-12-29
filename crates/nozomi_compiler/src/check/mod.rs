@@ -576,6 +576,8 @@ pub struct Checker<'a> {
     aliased: Option<&'a HashMap<Span, Aliased>>,
     /// The type before a function that an alias names, and what it is if nothing says more.
     usual: Vec<(Ty, Ty, Span)>,
+    /// What stands before each `.into`, which Nozomi doesn't have.
+    intos: HashMap<Span, Ty>,
     /// The associated types of Rust's traits: for these types, it is that one.
     families: HashMap<String, Vec<(Vec<Ty>, Ty)>>,
     /// A type is read that is for any `T`, so its associated types stay open.
@@ -836,6 +838,7 @@ impl<'a> Checker<'a> {
             versions: HashMap::new(),
             aliased: None,
             usual: Vec::new(),
+            intos: HashMap::new(),
             families: HashMap::new(),
             is_scheme: false,
             asked: HashMap::new(),

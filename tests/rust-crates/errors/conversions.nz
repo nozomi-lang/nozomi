@@ -1,0 +1,14 @@
+use Rust.desk.Paper
+use Rust.shapes.Names
+
+let copied (names: Names) : Vector<String> = names.to_vec
+let given (names: Names) : Vector<String> = names
+
+let paper (text: String) : Paper = text.into
+let same_paper (text: String) : Paper = text
+
+let main () =
+  let text: String = "tea".into
+  let large: i64 = 3u32.into
+  let small: u8 = 3u32.into
+  let open = "tea".into

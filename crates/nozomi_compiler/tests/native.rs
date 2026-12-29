@@ -1031,6 +1031,27 @@ fn a_handler_that_waits_for_many_says_what_to_use() {
     }
 }
 
+#[test]
+fn a_value_of_a_crate_says_how_it_becomes_another_one() {
+    let path = root().join("tests/rust-crates/errors/conversions.nz");
+    let source = std::fs::read_to_string(&path).unwrap();
+    let Err(BuildError::Program(errors, _)) = check(&path.to_string_lossy(), &source) else { panic!("it is wrong") };
+    let help: Vec<&str> = errors.iter().filter_map(|e| e.help.as_deref()).collect();
+    assert_eq!(
+        help,
+        [
+            "`(*x).clone` makes a `Vector<String>` of it",
+            "it leads to a `Vector<String>`: put `&*` before it, or write `(*x).clone` for a copy",
+            "make one with `Paper.from`",
+            "make one with `Paper.from`",
+            "leave out `.into`",
+            "write `i64.from x`",
+            "`u8.try_from x` gives a Result, as not every `u32` fits",
+            "`T.from x` makes a `T` of `x`",
+        ]
+    );
+}
+
 /// Text that Rust lends is copied, so keeping a borrow of it in a list needs a `String`.
 #[test]
 fn text_from_rust_says_to_keep_a_string() {

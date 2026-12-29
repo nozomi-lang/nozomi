@@ -650,6 +650,22 @@ impl<'a> Checker<'a> {
         Some((id, t))
     }
 
+    /// Does this type of a crate have a `from` that takes the other one?
+    pub(super) fn is_made_from(&mut self, tn: &str, t: &Ty, other: &Ty, span: &Span) -> bool {
+        let all = self.methods.get(tn).into_iter().flatten();
+        let ids: Vec<NodeId> =
+            all.filter(|m| tn.starts_with("Rust.") && is_version_of(&m.0, "from")).map(|m| m.1).collect();
+        let before = self.deferred.len();
+
+        let is_one = ids.into_iter().any(|id| match self.with_self(id, span) {
+            (is_for, Ty::Fn(params, _)) => self.could_be(&is_for, t) && self.could_be(&params[0].ty, other),
+            _ => false,
+        });
+
+        self.deferred.truncate(before);
+        is_one
+    }
+
     /// Is `t` of this kind, whatever is still open in it?
     fn is_kind_of(&self, t: &Ty, kind: &Ty) -> bool {
         match (self.resolve(t), self.resolve(kind)) {

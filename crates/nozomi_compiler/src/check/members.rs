@@ -268,7 +268,15 @@ impl<'a> Checker<'a> {
             };
 
             if let Some(target) = target {
-                return self.member(&target, name, span);
+                let before = self.errors.len();
+                let t = self.member(&target, name, span);
+                let help = self.copy_hint(&target, name);
+
+                if let (Some(e), true) = (self.errors.get_mut(before), help.is_some()) {
+                    e.help = help;
+                }
+
+                return t;
             }
         }
 
@@ -306,6 +314,10 @@ impl<'a> Checker<'a> {
                     true => Some(format!("`await` it first, as in `(await …).{name}`")),
                     false => self.member_hint(&rt, name),
                 };
+
+                if name == "into" {
+                    self.intos.insert(span.clone(), rt);
+                }
 
                 self.error("type-mismatch", span, format!("a `{s}` has no field or method `{name}`")).help = help;
             }

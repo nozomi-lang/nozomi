@@ -195,6 +195,10 @@ impl<'a> Checker<'a> {
             _ => None,
         };
 
+        if matches!(found, Ty::Error) {
+            self.say_into(expected, span);
+        }
+
         if let Err((e, f)) = self.unify(expected, found, span) {
             let (es, fs) = (self.show(&e), self.show(&f));
 
@@ -220,6 +224,7 @@ impl<'a> Checker<'a> {
             let is_behind = self
                 .rust_target(&f, span)
                 .is_some_and(|t| !matches!(self.resolve(&t), Ty::Var(_)) && self.could_be(&e, &t));
+            let from = self.from_hint(&e, &f, span);
             let is_awaited_late = matches!(&f, Ty::Con(n, args) if n == ASYNC && self.could_be(&args[0], &e));
             let err = self.error("type-mismatch", span, format!("expected `{es}`, found `{fs}`"));
             err.label = Some(format!("this is a `{fs}`"));
@@ -235,7 +240,9 @@ impl<'a> Checker<'a> {
             } else if inside_f.is_some_and(|t| t == e) {
                 err.help = Some(format!("the `{es}` in it is `.value`"));
             } else if is_behind {
-                err.help = Some(format!("it leads to a `{es}`: put `&*` before it"));
+                err.help = Some(format!("it leads to a `{es}`: put `&*` before it, or write `(*x).clone` for a copy"));
+            } else if from.is_some() {
+                err.help = from;
             } else if es.starts_with("Vector<") && has_items {
                 err.help = Some("`.collect` makes a Vector of its items".into());
             } else if is_awaited_late {

@@ -1,7 +1,8 @@
 //! What someone most likely meant by a method or function that isn't there.
 
+use super::expressions::is_int;
 use super::members::{builtin_key, builtin_members, builtin_method};
-use super::{con, Checker, Ty, INTS, STD_TRAITS};
+use super::{always_fits, con, Checker, Ty, INTS, STD_TRAITS};
 use crate::arguments::distance;
 use crate::ast::{File, Span, Stmt};
 use crate::fix::{Applies, Fix};
@@ -260,6 +261,7 @@ impl Checker<'_> {
                 return Some(format!("leave out `.{name}`"));
             }
             "each" | "for_each" => return Some("write a `for` loop".into()),
+            "into" => return Some("`T.from x` makes a `T` of `x`".into()),
             _ => {}
         }
 
@@ -278,6 +280,54 @@ impl Checker<'_> {
         crate::link::library_modules()
             .any(|m| m == module)
             .then(|| format!("`nozomi guide {module}` shows what it has"))
+    }
+
+    /// Where a crate's value only leads to `target`, its copy is one step further away.
+    pub(super) fn copy_hint(&self, target: &Ty, name: &str) -> Option<String> {
+        let Ty::Con(tn, _) = target else { return None };
+        let is_copy = matches!(name, "to_vec" | "to_vector" | "to_owned" | "into_owned");
+        let has_own = builtin_method(builtin_key(tn), name).is_some() || self.has_method(tn, name);
+        let shown = self.show(target);
+        (is_copy && !has_own && !tn.starts_with("Rust.")).then(|| format!("`(*x).clone` makes a `{shown}` of it"))
+    }
+
+    /// A type of a crate that has a `from` for what was found.
+    pub(super) fn from_hint(&mut self, expected: &Ty, found: &Ty, span: &Span) -> Option<String> {
+        let (expected, found) = (self.resolve(expected), self.resolve(found));
+        let Ty::Con(tn, _) = &expected else { return None };
+
+        if matches!(found, Ty::Var(_) | Ty::Error) || !self.is_made_from(tn, &expected, &found, span) {
+            return None;
+        }
+
+        Some(format!("make one with `{}.from`", tn.rsplit('.').next()?))
+    }
+
+    /// What to write instead of an `.into` where this type is expected.
+    pub(super) fn say_into(&mut self, expected: &Ty, span: &Span) {
+        let Some(of) = self.intos.get(span).cloned() else { return };
+        let (expected, of) = (self.resolve(expected), self.resolve(&of));
+
+        if matches!(expected, Ty::Var(_) | Ty::Error) {
+            return;
+        }
+
+        let help = match self.could_be(&expected, &of) {
+            true => Some("leave out `.into`".into()),
+            false if is_int(&expected) && is_int(&of) => {
+                let (from, to) = (self.show(&of), self.show(&expected));
+                Some(match always_fits(&from, &to) {
+                    true => format!("write `{to}.from x`"),
+                    false => format!("`{to}.try_from x` gives a Result, as not every `{from}` fits"),
+                })
+            }
+            false => self.from_hint(&expected, &of, span),
+        };
+        let its_error = self.errors.iter_mut().find(|e| e.span == *span);
+
+        if let (Some(help), Some(e)) = (help, its_error) {
+            e.help = Some(help);
+        }
     }
 
     /// Where only one of the two Results of a `within` is taken apart, or none, says how to do it.
