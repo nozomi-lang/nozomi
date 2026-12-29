@@ -1,0 +1,6 @@
+[package]
+name = "cities"
+version = "0.1.0"
+
+[c]
+sqlite3 = "3.20"

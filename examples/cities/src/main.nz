@@ -1,0 +1,53 @@
+mod Database
+
+use Crate.Database.{Database, Value}
+
+const CITIES = [
+  ("Zagreb", 45.81, 15.98),
+  ("Vienna", 48.21, 16.37),
+  ("Sarajevo", 43.86, 18.41),
+  ("Lisbon", 38.72, -9.14),
+  ("Tokyo", 35.68, 139.69),
+  ("Sapporo", 43.06, 141.35),
+]
+
+const NEAREST = "
+  select b.name, cast(distance(a.north, a.east, b.north, b.east) as integer) as away
+  from cities a, cities b
+  where a.name = ? and b.name <> a.name
+  order by away
+  limit ?
+"
+
+let filled () : Result<Database, String> =
+  let database = try Database.open ":memory:"
+  _ = try database.rows "create table cities (name text primary key, north real, east real)" []
+
+  for (name, north, east) in CITIES
+    let values = [Value.Text name, Value.Number north, Value.Number east]
+    _ = try database.rows "insert into cities values (?, ?, ?)" values
+
+  Ok database
+
+/// The cities that are the nearest to one.
+let main (city: String) (~count:u32 = 3) =
+  let database = try filled
+
+  for row in try database.rows NEAREST [Value.Text city, Value.Number (f64.from count)]
+    print "#{row[1]:>6} km  #{row[0]}"
+
+#[test]
+let the_nearest_comes_first () =
+  let database = try filled
+  let rows = try database.rows NEAREST [Value.Text "Tokyo", Value.Number 2.0]
+  assert rows == [["Sapporo", "832"], ["Vienna", "9128"]]
+
+#[test]
+let a_text_is_only_a_text () =
+  let database = try filled
+  assert (try database.rows NEAREST [Value.Text "' or 1 = 1 --", Value.Number 9.0]).is_empty
+
+#[test]
+let sqlite_says_what_is_wrong () =
+  let database = try filled
+  assert database.rows "select * from towns" [] == Err "no such table: towns"

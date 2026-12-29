@@ -73,3 +73,19 @@ fn answers(name: &str) {
     fs::write(folder.join("package.toml"), listed.replace("../../packages/", "../../../packages/")).unwrap();
     tests_pass(&folder);
 }
+
+/// It uses the SQLite of the system, which not every computer has.
+#[test]
+fn the_nearest_cities_come_from_sqlite() {
+    let has_sqlite = Command::new("pkg-config").args(["--exists", "sqlite3"]).status().is_ok_and(|s| s.success());
+
+    if !has_sqlite {
+        eprintln!("skipped: `pkg-config` finds no `sqlite3`");
+        return;
+    }
+
+    let folder = example("cities");
+    tests_pass(&folder);
+    let near = run(Command::new(env!("CARGO_BIN_EXE_nozomi")).args(["run", "--", "Zagreb"]).current_dir(&folder));
+    assert_eq!(near, (true, "   268 km  Vienna\n   289 km  Sarajevo\n  2200 km  Lisbon\n".into()));
+}

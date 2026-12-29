@@ -1,0 +1,154 @@
+use Nozomi.C
+
+extern "sqlite3" as Sqlite
+  struct sqlite3
+  struct sqlite3_stmt
+  struct sqlite3_context
+  struct sqlite3_value
+
+  val sqlite3_open : *const u8 -> *mut *mut sqlite3 -> i32
+  val sqlite3_close : *mut sqlite3 -> i32
+  val sqlite3_errmsg : *mut sqlite3 -> *const u8
+
+  /// The database, the SQL and its length, the statement, and what follows it in the SQL.
+  val sqlite3_prepare_v2
+    : *mut sqlite3 -> *const u8 -> i32 -> *mut *mut sqlite3_stmt -> *mut *const u8 -> i32
+  val sqlite3_finalize : *mut sqlite3_stmt -> i32
+  val sqlite3_bind_double : *mut sqlite3_stmt -> i32 -> f64 -> i32
+  /// The function frees the text. With `None`, it has to stay until the statement is done.
+  val sqlite3_bind_text64
+    : *mut sqlite3_stmt -> i32 -> *const u8 -> u64 -> (*mut () -> ())? -> u8 -> i32
+  val sqlite3_step : *mut sqlite3_stmt -> i32
+  val sqlite3_column_count : *mut sqlite3_stmt -> i32
+  val sqlite3_column_text : *mut sqlite3_stmt -> i32 -> *const u8
+
+  /// The database, the name, how many values it takes, and in which encoding. Then a pointer for
+  /// the function, the function, and two for one that sums up rows.
+  val sqlite3_create_function
+    : *mut sqlite3
+    -> *const u8
+    -> i32
+    -> i32
+    -> *mut ()
+    -> (*mut sqlite3_context -> i32 -> *mut *mut sqlite3_value -> ())?
+    -> (*mut sqlite3_context -> i32 -> *mut *mut sqlite3_value -> ())?
+    -> (*mut sqlite3_context -> ())?
+    -> i32
+  val sqlite3_value_double : *mut sqlite3_value -> f64
+  val sqlite3_result_double : *mut sqlite3_context -> f64 -> ()
+
+// From `sqlite3.h`.
+const SQLITE_OK = 0
+const SQLITE_ROW = 100
+const SQLITE_DONE = 101
+const SQLITE_UTF8: u8 = 1
+/// The same values always give the same result.
+const SQLITE_DETERMINISTIC = 0x800
+
+/// What a `?` in the SQL stands for.
+enum Value
+  | Text String
+  | Number f64
+
+/// An open database. It is closed when its variable ends.
+struct Database
+  handle: *mut Sqlite.sqlite3
+
+impl Drop for Database
+  let drop &mut self =
+    // SAFETY: the handle came from `sqlite3_open`, and nobody uses it after this. Every statement
+    // ends in the method that made it.
+    _ = unsafe Sqlite.sqlite3_close self.handle
+
+/// A piece of SQL that is ready to run.
+struct Statement
+  handle: *mut Sqlite.sqlite3_stmt
+
+impl Drop for Statement
+  let drop &mut self =
+    // SAFETY: the handle came from `sqlite3_prepare_v2`, and nobody uses it after this.
+    _ = unsafe Sqlite.sqlite3_finalize self.handle
+
+impl Database
+  /// `:memory:` is a database without a file.
+  let open (path: &String) : Result<Database, String> =
+    let in_c = try C.Text.from path
+    let mut handle = Ptr.null_mut
+    // SAFETY: the path ends in 0, and SQLite writes a handle to the place for one.
+    let code = unsafe Sqlite.sqlite3_open in_c.start (Ptr.from_mut &mut handle)
+    // Also after an error there is a handle, which has the message and has to be closed.
+    let database = Database { handle }
+    try database.check (code == SQLITE_OK)
+    try database.add_distance
+    Ok database
+
+  /// Runs one piece of SQL and gives its rows as texts.
+  let rows &self (sql: &String) (values: &Vector<Value>) : Result<Vector<Vector<String>>, String> =
+    let in_c = try C.Text.from sql
+    let mut handle = Ptr.null_mut
+    // SAFETY: the SQL ends in 0, as the -1 says, and the database is open.
+    let code = unsafe
+      Sqlite.sqlite3_prepare_v2 self.handle in_c.start (-1) (Ptr.from_mut &mut handle) Ptr.null_mut
+    let statement = Statement { handle }
+    try self.check (code == SQLITE_OK)
+
+    let mut at = 0
+
+    for value in values
+      at += 1
+      // SAFETY: the texts are borrowed until this method ends, and so does the statement.
+      let code = unsafe
+        match value with
+          | .Number n -> Sqlite.sqlite3_bind_double statement.handle at n
+          | .Text text ->
+            let (start, length) = (C.start text.bytes, u64.from text.len)
+            Sqlite.sqlite3_bind_text64 statement.handle at start length None SQLITE_UTF8
+      try self.check (code == SQLITE_OK)
+
+    let mut rows = []
+
+    while true
+      // SAFETY: the statement is there, and a text of a column is copied before the next step.
+      unsafe
+        let code = Sqlite.sqlite3_step statement.handle
+        try self.check (code == SQLITE_ROW || code == SQLITE_DONE)
+
+        if code == SQLITE_DONE then
+          return Ok rows
+
+        let columns = 0..Sqlite.sqlite3_column_count statement.handle
+        let text = fun i -> C.read_text (Sqlite.sqlite3_column_text statement.handle i) |> .unwrap_or ""
+        rows.push (columns.map text |> .collect)
+
+  /// `distance(north, east, other_north, other_east)` in SQL, in kilometres.
+  let add_distance &self : Result<(), String> =
+    let name = try C.Text.from "distance"
+    let kind = i32.from SQLITE_UTF8 + SQLITE_DETERMINISTIC
+    // SAFETY: the name ends in 0, and `distance` takes 4 values.
+    let code = unsafe
+      Sqlite.sqlite3_create_function self.handle name.start 4 kind Ptr.null_mut (Some distance) None None
+    self.check (code == SQLITE_OK)
+
+  /// The message of SQLite, if something went wrong.
+  let check &self (is_good: bool) : Result<(), String> =
+    if is_good then
+      return Ok ()
+
+    // SAFETY: the message is copied before SQLite writes another one.
+    let message = unsafe C.read_text (Sqlite.sqlite3_errmsg self.handle)
+    Err (message.unwrap_or "SQLite gave no message")
+
+/// SQLite calls this for each row.
+let distance (context: *mut Sqlite.sqlite3_context) (_: i32) (values: *mut *mut Sqlite.sqlite3_value) =
+  // SAFETY: SQLite gives 4 values, as it was told.
+  unsafe
+    let value = fun i -> Sqlite.sqlite3_value_double (values.add i).read
+    Sqlite.sqlite3_result_double context (kilometres (value 0, value 1) (value 2, value 3))
+
+/// The way along the surface of the earth.
+let kilometres (a: (f64, f64)) (b: (f64, f64)) : f64 =
+  let half = fun a b -> (radians (a - b) / 2.0).sin.pow 2.0
+  let part = half a.0 b.0 + (radians a.0).cos * (radians b.0).cos * half a.1 b.1
+  2.0 * 6371.0 * part.sqrt.asin
+
+let radians degrees = degrees * f64.PI / 180.0

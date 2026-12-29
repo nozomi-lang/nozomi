@@ -217,6 +217,9 @@ let code = unsafe Sqlite.sqlite3_exec db sql.start (Some add_row) (C.pointer &mu
 - When such a function stops with an error, the program ends with the message, as always.
 - If the library calls it from another thread, it can't use anything that this thread changes.
 
+[`examples/cities`](../examples/cities) has a whole program with SQLite: statements that free
+themselves, and a function in Nozomi that the SQL calls.
+
 ## What Is Missing
 
 - A function as the result of a C function, or as a field of a struct.
