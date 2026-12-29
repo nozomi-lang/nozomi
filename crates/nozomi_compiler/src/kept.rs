@@ -138,7 +138,7 @@ pub fn keep(built: PathBuf, place: PathBuf) -> PathBuf {
         let _ = std::fs::remove_file(old);
     }
 
-    Store::shared().tidy();
+    Store::shared().tidy_sometimes();
     place
 }
 
@@ -193,7 +193,7 @@ pub fn put(made: &Path, out: &Path) -> std::io::Result<()> {
     let files = std::fs::read_dir(made.parent().unwrap_or(made)).into_iter().flatten().flatten().map(|f| f.path());
     files.filter(|f| f.extension().is_some_and(|e| e == "o")).for_each(|f| _ = with_own_names(&f));
     rename(made, out)?;
-    Store::shared().tidy();
+    Store::shared().tidy_sometimes();
     Ok(())
 }
 

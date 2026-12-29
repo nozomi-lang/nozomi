@@ -242,9 +242,9 @@ this computer: `~/Library/Caches/nozomi` on a Mac, `~/.cache/nozomi` on Linux.
 | `rustc-…` | What is in Rust's library, one folder for each version |
 | `work` | The files of commands that run now. After one that was stopped, the next one removes them |
 
-All of it together takes 1 GB at most. When a build adds more, what nobody used for the
-longest time goes first, but nothing that was used in the last minute. With `NOZOMI_CACHE` in the
-environment, the files go into that folder.
+All of it together takes about 1 GB at most: builds look at it once a minute. If it is more, what
+nobody used for the longest time goes first, but nothing that was used in the last minute. With
+`NOZOMI_CACHE` in the environment, the files go into that folder.
 
 If nothing changed since the last `nozomi build` (the program, the options, the crates and
 `rustc`), the next one leaves the program as it is, or writes it again from there.

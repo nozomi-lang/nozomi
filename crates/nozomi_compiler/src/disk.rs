@@ -74,6 +74,17 @@ impl Store {
         }
     }
 
+    /// The same after each build. It looks at every file, and what is newer than a minute stays, so
+    /// once a minute is enough.
+    pub fn tidy_sometimes(&self) {
+        let last = self.folder.join("tidied");
+        let is_new = last.metadata().and_then(|m| m.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|age| age < NEW));
+
+        if !is_new && File::create(last).is_ok() {
+            self.tidy();
+        }
+    }
+
     /// Removes the oldest until there is space for so many bytes, and says whether there is.
     /// What `own` has doesn't count. Hold the lock for this.
     pub fn make_room(&self, bytes: u64, own: &Path) -> bool {
@@ -260,6 +271,21 @@ pub mod tests {
         assert!(store.make_room(1500, &things[4]), "its own bytes don't count");
         assert_eq!(are_there(), [true, false, false, false, true, false]);
         assert!(!store.make_room(3001, &things[4]));
+    }
+
+    #[test]
+    fn many_builds_tidy_once_a_minute() {
+        let own = store("sometimes", 100);
+        let first = add(&own, "lines/a", 900);
+        own.tidy_sometimes();
+        assert!(!first.exists());
+
+        let second = add(&own, "lines/b", 900);
+        own.tidy_sometimes();
+        assert!(second.exists());
+        make_older(&own.folder.join("tidied"), 61);
+        own.tidy_sometimes();
+        assert!(!second.exists());
     }
 
     #[test]
