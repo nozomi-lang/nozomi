@@ -98,6 +98,7 @@ impl LastBuild {
     pub fn forget(&self) {
         let _ = fs::remove_dir_all(self.code());
         let _ = fs::remove_dir_all(self.compiled());
+        let _ = fs::remove_dir_all(self.folder.join("units"));
     }
 }
 

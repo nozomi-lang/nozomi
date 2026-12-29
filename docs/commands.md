@@ -267,11 +267,15 @@ compiles it. The types of a large program are in several pieces too: from about 
 there are two, and up to sixteen. After a new or changed type, `rustc` compiles the piece with it,
 and those that use it.
 
+The generic code of a Rust crate is compiled with the piece that uses it, and is often much larger
+than the piece. So `rustc` splits such a piece into up to 16 units, and compiles only those that
+changed.
+
 In a project that is in `target/nozomi/changes`, and for a file without a project in the
-[cache](#what-nozomi-keeps). It takes about 20 MB for 10,000 lines. The pieces of up to ten
-builds stay, if together they are at most three times as large as the newest build. All
-programs of a project may take 1 GB, and then those that nobody built for the longest time go
-first.
+[cache](#what-nozomi-keeps). It takes about 20 MB for 10,000 lines, and with large Rust crates 10
+to 30 MB more. The pieces of up to ten builds stay, if together they are at most three times as
+large as the newest build. All programs of a project may take 1 GB, and then those that nobody
+built for the longest time go first.
 
 From about 130,000 lines, a single program could need more than 1 GB. It keeps nothing, and
 `rustc` compiles all of it each time.

@@ -404,6 +404,87 @@ fn a_broken_file_is_no_problem() {
     assert_eq!(project.build_and_run(), expected);
 }
 
+/// A project with a Rust crate of its own, whose generic code is compiled with the program.
+fn with_a_crate(name: &str) -> Project {
+    let project = Project::new(name);
+    let shelf = "pub struct Shelf<T> { all: std::collections::BTreeMap<u64, Vec<T>> }\n\
+        impl<T: Clone + Ord> Shelf<T> {\n    \
+        pub fn new() -> Shelf<T> { Shelf { all: Default::default() } }\n    \
+        pub fn put(&mut self, at: u64, one: T) { self.all.entry(at).or_default().push(one) }\n    \
+        pub fn sorted(&self) -> Vec<T> {\n        \
+        let mut all: Vec<T> = self.all.values().flatten().cloned().collect();\n        \
+        all.sort();\n        all\n    }\n}\n";
+    let files = [
+        ("package.toml", "[package]\nname = \"big\"\n\n[rust]\nshelf = { path = \"shelf\" }\n"),
+        ("shelf/Cargo.toml", "[package]\nname = \"shelf\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n"),
+        ("shelf/src/lib.rs", shelf),
+    ];
+    std::fs::create_dir_all(project.0.join("shelf/src")).unwrap();
+    files.iter().for_each(|(path, text)| std::fs::write(project.0.join(path), text).unwrap());
+    project
+}
+
+fn uses_the_crate(word: &str) -> String {
+    let fill = "  let mut shelf: Shelf<String> = Shelf.new\n  shelf.put 2 \"pear\"\n  shelf.put 1 \"plum\"\n";
+    format!(
+        "use Rust.shelf.Shelf\n\nlet main () =\n{fill}  shelf.put 3 \"{word}\"\n  print (shelf.sorted.join \" \")\n"
+    )
+}
+
+/// That can be much more than the code of the program.
+#[test]
+fn a_change_leaves_the_generic_code_of_a_crate_as_it_is() {
+    let project = with_a_crate("generic");
+    project.write(&uses_the_crate("fig"));
+    assert_eq!(project.build_and_run().0, "fig pear plum\n");
+    let before = project.machine_code();
+
+    project.write(&uses_the_crate("quince"));
+    assert_eq!(project.build_and_run().0, "pear plum quince\n");
+    let after = project.machine_code();
+    let of_program = |name: &&String| name.starts_with("main-");
+    let (all, old) = (after.keys().filter(of_program).count(), before.values().max().unwrap());
+    let new = after.iter().filter(|(name, time)| of_program(name) && *time > old).count();
+    assert!(all > 4 && (1..=all / 2).contains(&new), "{new} of {all}");
+
+    // What was there before is used again.
+    project.write(&uses_the_crate("fig"));
+    project.forget_programs();
+    assert_eq!(project.build_and_run().0, "fig pear plum\n");
+    let names = |code: &HashMap<String, SystemTime>| code.keys().cloned().collect::<HashSet<_>>();
+    assert_eq!(names(&project.machine_code()), names(&before));
+}
+
+/// `rustc` may stop with a mistake of its own when it reads what it kept.
+#[test]
+fn broken_files_of_a_program_with_a_crate_are_no_problem() {
+    let project = with_a_crate("generic-broken");
+    project.write(&uses_the_crate("fig"));
+    project.build_and_run();
+    let breaks: [(&str, fn(&mut Vec<u8>)); 3] = [
+        ("melon", |file| file.truncate(file.len() / 2)),
+        ("lime", |file| {
+            let (from, to) = (file.len() / 4, file.len() * 3 / 4);
+            file[from..to].fill(0xff)
+        }),
+        ("kiwi", Vec::clear),
+    ];
+
+    for (word, damage) in breaks {
+        for file in files_in(&project.kept()) {
+            let mut bytes = std::fs::read(&file).unwrap();
+            damage(&mut bytes);
+            std::fs::remove_file(&file).unwrap();
+            std::fs::write(&file, bytes).unwrap();
+        }
+
+        project.write(&uses_the_crate(word));
+        let mut words = ["pear", "plum", word];
+        words.sort();
+        assert_eq!(project.build_and_run().0, words.join(" ") + "\n");
+    }
+}
+
 /// The errors of `rustc`, for a program that it can't compile, still say where they are.
 #[test]
 fn a_program_with_a_mistake_builds_after_it_is_fixed() {
@@ -493,13 +574,106 @@ fn random_edits_of_types_in_several_crates_give_the_newest_program() {
     });
 }
 
-fn random_edits(name: &str, build_and_run: impl Fn(&Project) -> (String, String)) {
-    let setting = |name: &str, usual: u64| std::env::var(name).map_or(usual, |n| n.parse().unwrap());
-    let (edits, mut state) = (setting("NOZOMI_EDITS", 24), setting("NOZOMI_EDIT_SEED", 1));
-    let mut below = |n: usize| {
+/// `rustc` keeps parts of a program that uses a Rust crate. They must not be older than its types,
+/// its packages, the crate, its version, and the options.
+#[test]
+fn random_edits_with_a_crate_give_the_newest_program() {
+    let mut below = numbers();
+    let project = Project::new("random-crate");
+    let write = |path: &str, text: &str| {
+        let file = project.0.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    };
+    let lists = "[dependencies]\ntags = { path = \"tags\" }\n\n[rust]\nshelf = { path = \"shelf\" }\n";
+    write("package.toml", &format!("[package]\nname = \"big\"\n\n{lists}"));
+    write("tags/package.toml", "[package]\nname = \"tags\"\n");
+    write("tags/src/lib.nzi", "val tag : u64 -> String\n");
+    let what = ["the program", "a type", "the package", "the crate", "its version", "the options", "a broken file"];
+    let mut numbers = [1; 6];
+
+    for edit in 0..edits() {
+        let kind = below(what.len());
+
+        match numbers.get_mut(kind) {
+            Some(number) => *number = below(4),
+            None => {
+                let kept = files_in(&project.kept());
+
+                if !kept.is_empty() {
+                    let file = &kept[below(kept.len())];
+                    let bytes = std::fs::read(file).unwrap();
+                    std::fs::remove_file(file).unwrap();
+                    std::fs::write(file, &bytes[..bytes.len() / 2]).unwrap();
+                }
+
+                numbers[0] += 1;
+            }
+        }
+
+        let [size, fields, tag, at, version, options] = numbers;
+        let all = || (0..fields).map(|i| format!("a{i}"));
+        let declared: String = all().map(|name| format!("  {name}: u64\n")).collect();
+        let filled: String = all().map(|name| format!("{name}: 10, ")).collect();
+        let sum: String = all().map(|name| format!(" + item.{name}")).collect();
+        write(
+            "src/main.nz",
+            &format!(
+                "use Rust.shelf.Shelf\nuse Tags\n\nstruct Item\n{declared}  size: u64\n\n\
+                 let main () =\n  let mut shelf: Shelf<Item> = Shelf.new\n  \
+                 shelf.put 1 Item {{ {filled}size: {size} }}\n  \
+                 for item in &shelf.all\n    print (item.size{sum})\n  \
+                 print \"#{{shelf.about}} #{{Tags.tag 4}}\"\n"
+            ),
+        );
+        write("tags/src/lib.nz", &format!("let tag (n: u64) : String = \"<#{{n + {tag}}}>\"\n"));
+        let about = format!("[package]\nname = \"shelf\"\nversion = \"0.{version}.0\"\nedition = \"2021\"\n");
+        write("shelf/Cargo.toml", &format!("{about}\n[workspace]\n"));
+        write(
+            "shelf/src/lib.rs",
+            &format!(
+                "pub struct Shelf<T> {{ all: std::collections::BTreeMap<u64, Vec<T>> }}\n\
+                 impl<T: Clone> Shelf<T> {{\n    \
+                 pub fn new() -> Shelf<T> {{ Shelf {{ all: Default::default() }} }}\n    \
+                 pub fn put(&mut self, at: u64, one: T) {{ self.all.entry(at + {at}).or_default().push(one) }}\n    \
+                 pub fn all(&self) -> Vec<T> {{ self.all.values().flatten().cloned().collect() }}\n    \
+                 pub fn about(&self) -> String {{\n        \
+                 let loud = if cfg!(loud) {{ \"loud\" }} else {{ \"calm\" }};\n        \
+                 format!(\"{{}} {{}} {{loud}}\", self.all.keys().sum::<u64>(), env!(\"CARGO_PKG_VERSION\"))\n    \
+                 }}\n}}\n"
+            ),
+        );
+
+        let is_loud = options % 2 == 0;
+        let built = project.command().env("RUSTFLAGS", if is_loud { "--cfg loud" } else { "" }).output().unwrap();
+        assert!(built.status.success(), "edit {edit}: {}: {}", what[kind], text(&built.stderr));
+        let how = if is_loud { "loud" } else { "calm" };
+        let expected = format!("{}\n{} 0.{version}.0 {how} <{}>\n", size + 10 * fields, 1 + at, 4 + tag);
+        assert_eq!(run(&project.0.join("target/debug/big")).0, expected, "edit {edit}: {}", what[kind]);
+        // It was really built in pieces.
+        assert!(!project.machine_code().is_empty());
+    }
+}
+
+fn setting(name: &str, usual: u64) -> u64 {
+    std::env::var(name).map_or(usual, |n| n.parse().unwrap())
+}
+
+fn edits() -> u64 {
+    setting("NOZOMI_EDITS", 24)
+}
+
+/// Gives a random number below another one.
+fn numbers() -> impl FnMut(usize) -> usize {
+    let mut state = setting("NOZOMI_EDIT_SEED", 1);
+    move |n| {
         state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         (state >> 33) as usize % n
-    };
+    }
+}
+
+fn random_edits(name: &str, build_and_run: impl Fn(&Project) -> (String, String)) {
+    let mut below = numbers();
     let project = Project::new(name);
     let mut fields = 1;
     let new = |name: usize, below: &mut dyn FnMut(usize) -> usize| Function {
@@ -511,7 +685,7 @@ fn random_edits(name: &str, build_and_run: impl Fn(&Project) -> (String, String)
     };
     let mut functions: Vec<Function> = (0..260).map(|name| new(name, &mut below)).collect();
 
-    for edit in 0..edits {
+    for edit in 0..edits() {
         let i = below(functions.len());
         let what = match below(8) {
             0 => {
