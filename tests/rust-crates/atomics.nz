@@ -1,0 +1,29 @@
+use Rust.std.sync.Arc
+use Rust.std.sync.atomic.AtomicBool
+use Rust.std.sync.atomic.AtomicUsize
+use Rust.std.sync.atomic.Ordering
+use Rust.std.thread.spawn
+
+/// `AtomicUsize` is another name for a type that isn't stable in Rust yet.
+struct Shared
+  count: AtomicUsize
+  is_done: AtomicBool
+
+let main () =
+  let shared = Arc.new (Shared { count: AtomicUsize.new 0, is_done: AtomicBool.new false })
+  let mut threads = []
+
+  for i in 0..4
+    let shared = shared.clone
+    threads.push (spawn move fun () -> shared.count.fetch_add i Ordering.SeqCst)
+
+  for thread in move threads
+    _ = thread.join.unwrap
+
+  shared.is_done.store true Ordering.Release
+  print "#{shared.count.load Ordering.SeqCst} #{shared.is_done.load Ordering.Acquire}"
+
+  let mut n = AtomicUsize.new 5
+  print "#{n.compare_exchange 5 6 Ordering.SeqCst Ordering.Relaxed:?} #{n:?} #{AtomicUsize.default:?}"
+  *n.get_mut += 1
+  print "#{n.into_inner}"

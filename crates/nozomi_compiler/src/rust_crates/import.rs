@@ -220,7 +220,7 @@ const OWN_TYPES: &[(&str, &str)] = &[
     ("OsStr", "String"),
     ("OsString", "String"),
 ];
-const STD: &[&str] = &["core", "alloc", "std"];
+pub(super) const STD: &[&str] = &["core", "alloc", "std"];
 /// Traits of Rust's library that the checker knows for Nozomi's own types.
 const ASKED_OF_STD: &[&str] = &[
     "Copy",
@@ -1317,9 +1317,15 @@ impl Importer {
             let args = self.args(path, scope)?;
             let origin = if declared.own { scope.docs.clone() } else { self.docs(&declared.path[0])? };
             let own_id = if declared.own { Some(id) } else { origin.find(&declared.path) };
-            let item = own_id.and_then(|id| origin.item(id)).ok_or_else(|| format!("`{short}` is private"))?;
-            let (_, alias) = inner(item);
-            return self.meaning(&origin, alias, args);
+            let own_id = own_id.ok_or_else(|| format!("`{short}` is private"))?;
+            let item = origin.item(own_id).ok_or_else(|| format!("`{short}` is private"))?;
+
+            // An `AtomicUsize` of Rust's library, see `Docs::name_unstable`.
+            if inner(item).0 == "struct" {
+                return Ok(RustTy::Named(self.type_name(&origin, own_id)?, vec![]));
+            }
+
+            return self.meaning(&origin, inner(item).1, args);
         }
 
         let mut name = self.type_name(&scope.docs, id)?;

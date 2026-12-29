@@ -170,6 +170,7 @@ impl Docs {
             hidden_at,
             whole: Vec::new(),
         };
+        docs.name_unstable();
         docs.mark_seen();
         // An item gets a path that the crate shows, if it has one.
         docs.find_paths(root?, false);
@@ -177,6 +178,79 @@ impl Docs {
         docs.operators = docs.find_operators();
         docs.for_others = docs.find_for_others();
         Some(docs)
+    }
+
+    /// `AtomicUsize` is a name for an `Atomic<usize>`, which is unstable itself and so isn't
+    /// here. Such a name is a type of its own for a program, with the methods of that one.
+    fn name_unstable(&mut self) {
+        if !super::import::STD.contains(&self.name.as_str()) {
+            return;
+        }
+
+        let is_unstable = |of: Id| self.declared(of).is_some_and(|d| d.own) && !self.index.contains_key(&of);
+        let names: Vec<(Id, Id)> = self.aliases().filter(|(_, of)| is_unstable(*of)).collect();
+
+        if names.is_empty() {
+            return;
+        }
+
+        let mut impls_for: HashMap<Id, Vec<Id>> = HashMap::new();
+
+        for (at, item) in &self.index {
+            if let ("impl", imp) = inner(item) {
+                let path = imp.get("for").and_then(|t| t.has("resolved_path"));
+
+                if let Some(of) = path.and_then(|p| p.get("id")).and_then(id) {
+                    impls_for.entry(of).or_default().push(*at);
+                }
+            }
+        }
+
+        let mut next = self.declared.keys().chain(self.index.keys()).max().map_or(0, |id| id + 1);
+
+        for (alias, of) in names {
+            let Some(is) = self.index.get(&alias).map(|item| inner(item).1) else { continue };
+            let (Some(meant), Some(generics)) = (is.get("type"), is.get("generics")) else { continue };
+
+            // An `AtomicPtr<T>` has a pointer in it.
+            if generics.get("params").is_none_or(|params| !params.items().is_empty()) {
+                continue;
+            }
+
+            let is_its = |imp: &Json| {
+                let is_own = imp.has("trait").is_none() && imp.get("for") == Some(meant);
+                is_own || is_about_threads(imp)
+            };
+            let mut impls = impls_for.get(&alias).cloned().unwrap_or_default();
+            let all = impls_for.get(&of).into_iter().flatten().map(|id| (*id, &self.index[id]));
+            let mut its: Vec<_> =
+                all.filter(|(_, item)| is_its(inner(item).1)).map(|(id, i)| (id, i.clone())).collect();
+
+            let generics = generics.clone();
+            let path = Json::Object(vec![("id".into(), Json::Int(alias as i64)), ("args".into(), Json::Null)]);
+            its.sort_by_key(|(id, _)| *id);
+
+            for (_, mut item) in its {
+                if let Some(of) = item.at_mut(&["inner", "impl", "for", "resolved_path"]) {
+                    *of = path.clone();
+                }
+
+                self.index.insert(next, item);
+                impls.push(next);
+                next += 1;
+            }
+
+            impls.sort();
+            let impls = Json::Array(impls.into_iter().map(|id| Json::Int(id as i64)).collect());
+            let about = Json::Object(vec![("generics".into(), generics), ("impls".into(), impls)]);
+
+            if let Some(is) = self.index.get_mut(&alias).and_then(|item| item.at_mut(&["inner"])) {
+                *is = Json::Object(vec![("struct".into(), about)]);
+            }
+            if let Some(declared) = self.declared.get_mut(&alias) {
+                declared.kind = "struct".into();
+            }
+        }
     }
 
     fn mark_seen(&mut self) {
