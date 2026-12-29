@@ -7,15 +7,13 @@ let async echo (socket: Net.TcpStream) : Result<(), Net.Error> =
     return Ok () if bytes.is_empty
     try await socket.write bytes
 
-/// Until nothing has come for a while.
-let async serve (listener: &Net.TcpListener) (served: &Mutex<Vector<usize>>) =
-  let mut mine: usize = 0
+/// Until both servers together have had all 50 connections.
+let async serve (listener: &Net.TcpListener) (served: &Atomic<usize>) =
   await Task.scope fun tasks ->
-    while true
-      let Ok socket = await within (millis 500) listener.accept else break
-      mine += 1
+    while served.load .Relaxed < 50
+      let Ok socket = await within (millis 20) listener.accept else continue
+      _ = served.fetch_add 1 .Relaxed
       tasks.spawn_isolated (echo socket)
-  served.lock.value.push mine
 
 let async ask (address: &String) : Result<usize, Net.Error> =
   let socket = try await Net.connect address
@@ -29,7 +27,7 @@ let async ask (address: &String) : Result<usize, Net.Error> =
 let share_a_listener () =
   let listener = (Net.listen "127.0.0.1:0").unwrap
   let address = listener.address
-  let served: Mutex<Vector<usize>> = Mutex.new []
+  let served: Atomic<usize> = Atomic.new 0
   let total: Atomic<usize> = Atomic.new 0
   let sides: Range<u32> = 0..2
   par for side in sides
@@ -42,7 +40,7 @@ let share_a_listener () =
         for _ in 0..25
           let count = (await ask address).unwrap
           _ = total.fetch_add count .Relaxed
-  print "#{total.load .Relaxed} bytes, #{served.lock.value.sum} connections"
+  print "#{total.load .Relaxed} bytes, #{served.load .Relaxed} connections"
 
 let async tick (ticks: &Channel<u32>) =
   for i in 0..3
