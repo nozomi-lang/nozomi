@@ -37,7 +37,10 @@ impl<'a> Lowerer<'a> {
                 }
             }
 
-            ex(Kind::Block(out, tail), want.clone(), span)
+            // One of several functions is stored, though a `fun` alone isn't.
+            let chosen = tail.as_ref().map(|x| &x.ty).filter(|t| matches!(t, Ty::Stored(_)));
+            let ty = chosen.unwrap_or(want).clone();
+            ex(Kind::Block(out, tail), ty, span)
         })
     }
 

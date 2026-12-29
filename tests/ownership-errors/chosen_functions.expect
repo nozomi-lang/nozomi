@@ -1,0 +1,6 @@
+12: error[borrow-conflict]: `a` is still borrowed with `&mut`, so it can't be used here
+12: error[borrow-conflict]: `b` is still borrowed with `&mut`, so it can't be used here
+22: error[borrow-conflict]: `x` is still borrowed, so it can't be changed or moved here
+33: error[borrow-conflict]: `a` is still borrowed, so it can't be changed or moved here
+47: error[borrow-conflict]: `a` is still borrowed with `&mut`, so it can't be used here
+47: error[borrow-conflict]: `b` is still borrowed with `&mut`, so it can't be used here

@@ -1,0 +1,56 @@
+// One of several functions is kept, and borrows until the end of its scope, or until it is
+// dropped.
+let changing (is_first: bool) =
+  let mut a: u32 = 0
+  let mut b: u32 = 0
+  if true then
+    let mut f: u32 -> () =
+      if is_first then
+        fun x ->
+          a += x
+      else
+        fun x ->
+          b += x
+    f 5
+    f 2
+  print "#{a} #{b}"
+
+let dropped (n: u32) =
+  let mut a: u32 = 1
+  let f: u32 -> u32 =
+    match n with
+      | 0 -> fun x -> x + a
+      | _ -> fun x -> x * n
+  print (f 4)
+  drop f
+  a += 1
+  print a
+
+let many_times (n: u32) : u32 =
+  let f: u32 -> u32 =
+    if n > 1 then
+      fun x -> x * n
+    else
+      fun x -> x
+  let mut sum: u32 = 0
+  for x in 0..4
+    sum += f x
+  sum
+
+let one_alone () =
+  let mut a: u32 = 0
+  let add: u32 -> () =
+    fun x ->
+      a += x
+  add 3
+  a += 1
+  print a
+
+let main () =
+  changing true
+  changing false
+  dropped 0
+  dropped 3
+  print (many_times 1)
+  print (many_times 2)
+  one_alone

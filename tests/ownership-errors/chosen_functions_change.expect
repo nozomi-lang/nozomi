@@ -1,0 +1,3 @@
+9: error[not-mutable]: `f` can't be changed
+22: error[data-race]: `f` is shared by every thread of this `par for`, so it can't be changed here
+35: error[data-race]: `f` is shared by every thread of this `par for`, so it can't be changed here

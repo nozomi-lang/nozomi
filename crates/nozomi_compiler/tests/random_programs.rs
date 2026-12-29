@@ -18,8 +18,10 @@ mod common;
 use common::gen::{shrink_source, Batch};
 use common::{install_panic_hook, run_catching, setting};
 use nozomi_compiler::build::{build, check, check_to_run, to_rust, BuildError, ToRun};
+use nozomi_compiler::check::CheckError;
 use nozomi_compiler::disk::for_test;
 use nozomi_compiler::eval::{run_checked, Output};
+use nozomi_compiler::link::Sources;
 use nozomi_compiler::must_build::{must_build, uses_tasks};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -195,6 +197,21 @@ fn bisect_function(batch: &Batch, indices: &[usize], fails: impl Fn(&str) -> boo
     cur[0]
 }
 
+/// The numbers of the functions that these errors are in.
+fn refused(source: &str, errors: &[CheckError], sources: &Sources) -> BTreeSet<usize> {
+    let number = |line: &str| -> Option<usize> {
+        let rest = line.strip_prefix("let f").or_else(|| line.strip_prefix("let async f"))?;
+        rest.split_whitespace().next()?.parse().ok()
+    };
+    let starts: Vec<_> = source.lines().enumerate().filter_map(|(i, l)| Some((i + 1, number(l)?))).collect();
+    let function = |e: &CheckError| {
+        let (_, text, at) = sources.locate(&e.span);
+        let line = nozomi_compiler::line_col(text, at.start).0;
+        starts.iter().rev().find(|s| s.0 <= line).map(|s| s.1)
+    };
+    errors.iter().filter_map(function).collect()
+}
+
 fn check_batch(seed: u64, work: &Path, stats: &mut Stats) -> Option<Bug> {
     let batch = Batch::generate(seed, FUNS_PER_BATCH);
     let all: Vec<usize> = (0..batch.funs.len()).collect();
@@ -204,77 +221,65 @@ fn check_batch(seed: u64, work: &Path, stats: &mut Stats) -> Option<Bug> {
         eprintln!("=== seed {seed} ===\n{source}");
     }
 
-    let src_owned = source.clone();
-    let chk = match run_catching(format!("fuzz-check-{seed}"), CHECK_TIMEOUT, move || check("main.nz", &src_owned)) {
-        Ok(Ok(res)) => res,
-        Ok(Err((at, msg))) => {
-            let idx = bisect_function(&batch, &all, |s| {
-                let s = s.to_string();
-                matches!(run_catching("bisect".into(), CHECK_TIMEOUT, move || check("main.nz", &s)), Ok(Err(_)))
-            });
-            let shrunk = shrink(batch.assemble(&[idx]), "check-panic", work);
-            return Some(Bug { kind: "check-panic".into(), detail: format!("panic at {at}: {msg}"), source: shrunk });
-        }
-        Err(()) => {
-            return Some(Bug { kind: "check-timeout".into(), detail: "check timed out".into(), source });
-        }
-    };
+    let (mut clean_indices, mut clean_source) = (all, source);
 
-    let clean_indices: Vec<usize> = match chk {
-        Ok(_) => all,
-        Err(BuildError::Program(errors, sources)) => {
-            if std::env::var("NOZOMI_FUZZ_SHOW").is_ok() {
-                for e in errors.iter().take(10) {
-                    eprintln!("  check err: {} [{}]: {}", sources.place(&e.span), e.code, e.message);
-                }
+    // The errors of one step of `check` hide those of the next, so it looks again.
+    loop {
+        let src_owned = clean_source.clone();
+        let chk = match run_catching(format!("fuzz-check-{seed}"), CHECK_TIMEOUT, move || check("main.nz", &src_owned))
+        {
+            Ok(Ok(res)) => res,
+            Ok(Err((at, msg))) => {
+                let idx = bisect_function(&batch, &clean_indices, |s| {
+                    let s = s.to_string();
+                    matches!(run_catching("bisect".into(), CHECK_TIMEOUT, move || check("main.nz", &s)), Ok(Err(_)))
+                });
+                let shrunk = shrink(batch.assemble(&[idx]), "check-panic", work);
+                return Some(Bug {
+                    kind: "check-panic".into(),
+                    detail: format!("panic at {at}: {msg}"),
+                    source: shrunk,
+                });
             }
-            let mut bad = BTreeSet::new();
-            let mut fn_starts: Vec<(usize, usize)> = Vec::new();
-            for (line_no, line) in source.lines().enumerate() {
-                if let Some(rest) = line.strip_prefix("let f").or_else(|| line.strip_prefix("let async f")) {
-                    if let Some(num_str) = rest.split_whitespace().next() {
-                        if let Ok(idx) = num_str.parse::<usize>() {
-                            fn_starts.push((line_no + 1, idx));
-                        }
-                    }
-                }
+            Err(()) => {
+                let (kind, detail) = ("check-timeout".into(), "check timed out".into());
+                return Some(Bug { kind, detail, source: clean_source });
             }
-            for e in &errors {
-                let (_, text, at) = sources.locate(&e.span);
-                let line = nozomi_compiler::line_col(text, at.start).0;
-                if let Some(&(_, idx)) = fn_starts.iter().rev().find(|&&(start, _)| start <= line) {
-                    bad.insert(idx);
-                } else {
-                    bad.extend(0..batch.funs.len());
+        };
+
+        let (errors, sources) = match chk {
+            Ok(_) => break,
+            Err(BuildError::Program(errors, sources)) => (errors, sources),
+            Err(e) => {
+                if std::env::var("NOZOMI_FUZZ_SHOW").is_ok() {
+                    eprintln!("  check BuildError: {}", format_build_error(e));
                 }
+                return None;
             }
-            if let Some(&bad_idx) = bad.iter().next() {
-                let single = batch.assemble(&[bad_idx]);
-                if let Some((kind, detail)) = test_standalone(&single, work) {
-                    let shrunk = shrink(single, &kind, work);
-                    return Some(Bug { kind, detail, source: shrunk });
-                }
+        };
+
+        if std::env::var("NOZOMI_FUZZ_SHOW").is_ok() {
+            for e in errors.iter().take(10) {
+                eprintln!("  check err: {} [{}]: {}", sources.place(&e.span), e.code, e.message);
             }
-            all.into_iter().filter(|i| !bad.contains(i)).collect()
         }
-        Err(e) => {
-            if std::env::var("NOZOMI_FUZZ_SHOW").is_ok() {
-                eprintln!("  check BuildError: {}", format_build_error(e));
-            }
+
+        let bad = refused(&clean_source, &errors, &sources);
+        let Some(&bad_idx) = bad.first() else { return None };
+        let single = batch.assemble(&[bad_idx]);
+
+        if let Some((kind, detail)) = test_standalone(&single, work) {
+            let shrunk = shrink(single, &kind, work);
+            return Some(Bug { kind, detail, source: shrunk });
+        }
+
+        clean_indices.retain(|i| !bad.contains(i));
+
+        if clean_indices.is_empty() {
             return None;
         }
-    };
 
-    if clean_indices.is_empty() {
-        return None;
-    }
-
-    let clean_source = batch.assemble(&clean_indices);
-    if let Err(e) = check("main.nz", &clean_source) {
-        if std::env::var("NOZOMI_FUZZ_SHOW").is_ok() {
-            eprintln!("  clean_source check err: {}", format_build_error(e));
-        }
-        return None;
+        clean_source = batch.assemble(&clean_indices);
     }
 
     stats.checked_ok += clean_indices.len();

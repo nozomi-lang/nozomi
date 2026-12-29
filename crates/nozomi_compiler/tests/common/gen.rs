@@ -233,7 +233,7 @@ impl Gen<'_> {
                 let f = self.fresh("f");
                 let annotate = self.rng.chance(1, 2);
                 if annotate {
-                    self.line(&format!("let {f}: i32 -> () ="));
+                    self.line(&format!("let mut {f}: i32 -> () ="));
                 } else {
                     self.line(&format!("let mut {f} ="));
                 }

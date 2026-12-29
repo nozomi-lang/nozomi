@@ -1,0 +1,53 @@
+let with_if () =
+  let mut a: u32 = 0
+  let mut b: u32 = 0
+  let mut f: u32 -> () =
+    if a == 0 then
+      fun x ->
+        a += x
+    else
+      fun x ->
+        b += x
+  f 5
+  print "#{a} #{b}"
+
+let with_match () =
+  let mut x: i32 = 3
+  let y: i32 = 2
+  let f: i32 -> i32 =
+    match x with
+      | 0 -> fun n -> n +% x
+      | _ -> fun n -> n +% y
+  print (f 4)
+  x += 1
+  print x
+
+let with_if_let (first: u32?) =
+  let mut a: u32 = 0
+  let f: u32 -> u32 =
+    if let Some _ = first then
+      fun x -> x + 1
+    else
+      fun x -> x + a
+  print (f 5)
+  a += 1
+  print a
+
+let without_type () =
+  let mut a: u32 = 0
+  let mut b: u32 = 0
+  let mut f =
+    if a == 0 then
+      fun (x: u32) ->
+        a += x
+    else
+      fun (x: u32) ->
+        b += x
+  f 5
+  print "#{a} #{b}"
+
+let main () =
+  with_if
+  with_match
+  with_if_let (Some 1)
+  without_type

@@ -1,0 +1,40 @@
+let fixed () =
+  let mut a: u32 = 0
+  let f: u32 -> () =
+    if a == 0 then
+      fun x ->
+        a += x
+    else
+      fun _ -> ()
+  f 5
+
+let in_threads () =
+  let mut a: u32 = 0
+  let mut b: u32 = 0
+  let mut f: u32 -> () =
+    if a == 0 then
+      fun x ->
+        a += x
+    else
+      fun x ->
+        b += x
+  par for i in 0..10
+    f i
+
+let in_threads_without_type () =
+  let mut a: u32 = 0
+  let mut b: u32 = 0
+  let mut f =
+    if a == 0 then
+      fun (x: u32) ->
+        a += x
+    else
+      fun (x: u32) ->
+        b += x
+  par for i in 0..10
+    f i
+
+let main () =
+  fixed
+  in_threads
+  in_threads_without_type
