@@ -1,0 +1,5 @@
+use Rust.shapes.Locks
+
+let main () =
+  let mut l = Locks.two
+  l.reverse

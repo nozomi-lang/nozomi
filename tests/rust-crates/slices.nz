@@ -1,0 +1,13 @@
+use Rust.shapes.Names
+
+let main () =
+  let mut n = Names.of "b" "a"
+  n.sort
+  print n[0]
+  n.reverse
+  n.swap 0 1
+  n.fill "z"
+  n.sort_by .len
+  print "#{n[0]} #{n[1]}"
+  n[0].push_str "!"
+  print n[0]

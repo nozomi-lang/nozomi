@@ -1,0 +1,5 @@
+use Rust.shapes.Names
+
+let main () =
+  let mut n = Names.of "b" "a"
+  n.push "c"

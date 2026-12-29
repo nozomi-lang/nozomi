@@ -207,7 +207,7 @@ impl<'a> Lowerer<'a> {
                     m = self.rust_target(&m, true, span).unwrap_or(m);
                 }
 
-                let done = self.in_rust(m, |l, m| {
+                let done = self.in_rust(m, None, |l, m| {
                     let mut out = Vec::new();
                     l.assign_entry(m, idx, op, value, span, &mut out);
                     ex(Kind::Block(out, None), Ty::Unit, span)
@@ -262,7 +262,7 @@ impl<'a> Lowerer<'a> {
             let name = self.fresh("new");
             self.cx.vars.insert(name.clone(), Var { ty: x.ty.clone(), mutable: false, param: None });
             let new = self.local(&name, span);
-            let done = self.in_rust(place, |l, place| {
+            let done = self.in_rust(place, None, |l, place| {
                 let new = l.take(new);
 
                 let change = match op {
@@ -439,7 +439,7 @@ impl<'a> Lowerer<'a> {
             }
 
             if matches!(place.ty.strip(), Ty::Vector(_)) && starts_in_rust(&mut place) {
-                let done = self.in_rust(place, |l, there| {
+                let done = self.in_rust(place, None, |l, there| {
                     let Ty::Vector(elem) = there.ty.clone() else { unreachable!("it was one just now") };
                     let items = l.borrow_mut(there);
                     let stmt = l.for_body(false, pat, &Ty::RefMut(elem), Iter::Items(items), body);

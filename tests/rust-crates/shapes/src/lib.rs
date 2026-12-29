@@ -1652,3 +1652,41 @@ impl<W: std::io::Write> ByteWriter<W> {
 pub fn empty_display<T: fmt::Display>(_a: &str) -> Vec<T> {
     Vec::new()
 }
+/// Leads to a slice of texts, which keeps its length when a method changes them.
+pub struct Names(Vec<String>);
+impl Names {
+    pub fn of(a: &str, b: &str) -> Names {
+        Names(vec![a.to_string(), b.to_string()])
+    }
+}
+impl std::ops::Deref for Names {
+    type Target = [String];
+    fn deref(&self) -> &[String] {
+        &self.0
+    }
+}
+impl std::ops::DerefMut for Names {
+    fn deref_mut(&mut self) -> &mut [String] {
+        &mut self.0
+    }
+}
+/// A number that can't be copied.
+pub struct Lock(pub u32);
+/// Leads to a slice of values without `Clone`.
+pub struct Locks(Vec<Lock>);
+impl Locks {
+    pub fn two() -> Locks {
+        Locks(vec![Lock(1), Lock(2)])
+    }
+}
+impl std::ops::Deref for Locks {
+    type Target = [Lock];
+    fn deref(&self) -> &[Lock] {
+        &self.0
+    }
+}
+impl std::ops::DerefMut for Locks {
+    fn deref_mut(&mut self) -> &mut [Lock] {
+        &mut self.0
+    }
+}

@@ -111,6 +111,11 @@ fn has_default(t: &RustTy) -> bool {
         _ => false,
     }
 }
+/// Slice methods that keep its length, so a change to the copy can be written
+/// back into the slice.
+fn keeps_length(name: &str) -> bool {
+    matches!(name, "swap" | "fill" | "reverse" | "sort" | "sort_by" | "sort_with" | "last_mut")
+}
 /// A list seen through a borrow holds borrows. This place starts at a variable
 /// that owns the list, so its parts are owned too.
 fn own_parts(e: &mut Expr) {
@@ -1121,19 +1126,26 @@ impl<'a> Lowerer<'a> {
     pub(super) fn in_rust(
         &mut self,
         mut place: Expr,
+        method: Option<&str>,
         body: impl FnOnce(&mut Self, Expr) -> Expr,
     ) -> Result<Expr, Expr> {
+        // A method on an item of a slice, as in `names[0].push_str`, changes
+        // the item, not the length of the slice.
+        let on_slice = matches!(place.kind, Kind::Rust(..) | Kind::FromRust(..));
         let copy = start(&mut place);
         let Some((there, t)) = self.rust_place(copy) else { return Err(place) };
         let span = place.span.clone();
+        let ty = self.plain(&t, &span);
+        let is_slice = matches!(t, RustTy::Slice(_));
+        let keeps = !on_slice || method.is_none_or(keeps_length);
+        let fits = if is_slice { self.cloneable(&ty, &mut HashSet::new()) && keeps } else { has_default(&t) };
 
-        if t.holds_borrow() || (!matches!(t, RustTy::Slice(_)) && !has_default(&t)) {
+        if t.holds_borrow() || !fits {
             self.unsupported(&span, "a change of this part of a Rust value");
             return Ok(unit(&span));
         }
 
         let name = self.fresh("inside");
-        let ty = self.plain(&t, &span);
         self.cx.vars.insert(name.clone(), Var { ty, mutable: true, param: None });
         *start(&mut place) = self.local(&name, &span);
         own_parts(&mut place);

@@ -254,7 +254,7 @@ impl<'a> Lowerer<'a> {
                 first.push(Stmt::Let { pat: Pat::Bind(name, ty, false), value: x, else_: None });
             }
 
-            let done = self.in_rust(place, |l, there| {
+            let done = self.in_rust(place, None, |l, there| {
                 args[i].1 = Arg::Core(l.borrow_mut(there));
                 l.apply(f, args, hint, site, want)
             });
@@ -1238,7 +1238,7 @@ impl<'a> Lowerer<'a> {
         if self.crates.is_used() && self.method_changes(&base, name) {
             let (args, hint) = (args.clone(), hint.clone());
 
-            match self.in_rust(recv, |l, there| l.member(there, name, f, args, hint, site, want)) {
+            match self.in_rust(recv, Some(name), |l, there| l.member(there, name, f, args, hint, site, want)) {
                 Ok(x) => return x,
                 Err(same) => recv = same,
             }
