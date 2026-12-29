@@ -210,6 +210,7 @@ struct Server<W: Write> {
 
 /// Run the LSP server on stdin/stdout.
 pub fn command(_args: &[String]) -> ExitCode {
+    nozomi_compiler::rust_crates::keep_docs();
     let inbox = Inbox::new();
     let reader_inbox = Arc::clone(&inbox);
     std::thread::spawn(move || {

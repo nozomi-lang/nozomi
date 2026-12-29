@@ -5,6 +5,7 @@
 
 use super::cargo::{find_manifest, rust, std_docs, CratesFor, Package};
 use super::docs::{id, ids, inner, name, Declared, Docs, Id, SEEN};
+use super::same_docs::{docs_of, next_check};
 use super::*;
 use crate::ast::*;
 use crate::check::CheckError;
@@ -341,6 +342,7 @@ impl Importer {
         built: Option<Package>,
         duration: String,
     ) -> Importer {
+        next_check();
         Importer {
             duration,
             program: program.into(),
@@ -830,7 +832,7 @@ impl Importer {
             return known.clone();
         }
 
-        let docs = self.read_docs(name).map(Rc::new);
+        let docs = self.read_docs(name);
 
         // Rust's library names crates of its own, which nobody can use.
         if docs.is_err() && self.package.as_ref().is_some_and(|p| p.knows(name)) {
@@ -841,7 +843,7 @@ impl Importer {
         docs
     }
 
-    fn read_docs(&mut self, name: &str) -> Result<Docs, String> {
+    fn read_docs(&mut self, name: &str) -> Result<Rc<Docs>, String> {
         let text = match &self.package {
             _ if STD.contains(&name) => std_docs(name)?,
             Some(package) => package.docs(name)?,
@@ -852,7 +854,7 @@ impl Importer {
             let package = self.package.as_ref().filter(|_| !STD.contains(&name))?;
             package.seen_from(name, krate).map(String::from)
         };
-        let docs = Docs::read(name, &text, &called).ok_or_else(super::docs::unknown_format)?;
+        let docs = docs_of(name, text, &called).ok_or_else(super::docs::unknown_format)?;
 
         if let Some(format) = docs.newer_format {
             let known = "Nozomi doesn't know this version of `rustdoc` yet";

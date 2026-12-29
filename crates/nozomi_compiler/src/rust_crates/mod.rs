@@ -13,12 +13,14 @@ mod docs;
 mod events;
 mod import;
 mod private_types;
+mod same_docs;
 
 pub use cargo::{
     cache, dependencies, find_manifest, line_for, name_in, new_lock, version_in, CratesFor, Newer, Package,
 };
 pub use events::Event;
 pub use import::{has_own_type, written_type, Found, Implemented, Importer, Own, Problem, RustModule};
+pub use same_docs::keep_docs;
 
 use crate::ast::{Expr, ExprKind, FnDef, TraitMethod};
 use crate::c_libraries::CLibrary;
