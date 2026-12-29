@@ -39,3 +39,9 @@ let async main () =
 
   // Also where the program names Rust's, whose operators take only a `u32`.
   print "#{exact * 2u64} #{2 * exact} #{exact / 5u8}"
+
+  timer.limit += millis 500
+  timer.limit -= secs 1
+  timer.limit *= 2
+  timer.limit /= 4u8
+  print timer.limit

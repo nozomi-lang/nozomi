@@ -158,7 +158,7 @@ fn list_of_rust(x: &Expr, param: &RustTy) -> Option<Expr> {
 fn has_default(t: &RustTy) -> bool {
     match t {
         RustTy::Text(Text::String | Text::PathBuf | Text::OsString) => true,
-        RustTy::Vec(_) | RustTy::Map(..) | RustTy::Option(_) | RustTy::Prim(_) => true,
+        RustTy::Vec(_) | RustTy::Map(..) | RustTy::Option(_) | RustTy::Prim(_) | RustTy::Duration(_) => true,
         RustTy::Tuple(ts) => ts.iter().all(has_default),
         _ => false,
     }
