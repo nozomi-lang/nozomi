@@ -280,6 +280,8 @@ pub struct Generic {
     pub is_array: bool,
     /// It can be a `String` too, where text is lent as a `&str`.
     pub takes_string: bool,
+    /// Does a trait of Rust's library that it needs take a `&[T]`, and not a list itself?
+    pub is_lent: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

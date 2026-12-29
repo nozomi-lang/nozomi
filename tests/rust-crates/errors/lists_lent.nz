@@ -1,0 +1,8 @@
+use Rust.std.net.SocketAddr
+use Rust.std.net.TcpStream
+
+/// Rust takes an array in a tuple, and only a borrow of a list of addresses.
+let main () =
+  let ip = [127u8, 0, 0, 1]
+  let at = SocketAddr.from (ip, 443u16)
+  _ = TcpStream.connect [at]

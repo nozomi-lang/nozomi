@@ -243,6 +243,8 @@ const ASKED_OF_STD: &[&str] = &[
 /// Those that a type of a crate surely lacks if it has no impl. A borrow has them only
 /// if the value does.
 const ASKED_OF_RUST: &[&str] = &["Default", "Display", "Eq", "Hash", "Ord", "PartialEq", "PartialOrd"];
+/// Traits that a `&[T]` has, and neither a `Vec` nor an array.
+const ONLY_LENT: &[&str] = &["BufRead", "Read", "ToSocketAddrs"];
 /// Traits that say something about a value, and give it no methods.
 const AUTO: &[&str] = &["Send", "Sync", "Unpin", "UnwindSafe", "RefUnwindSafe", "Sized"];
 
@@ -2119,7 +2121,11 @@ impl Importer {
                 bounds.iter().any(|b| bound(b).and_then(|b| b.id).is_some_and(|b| self.is_for_arrays(&scope.docs, b)));
             let takes_string =
                 bounds.iter().filter_map(|b| bound(b)).any(|b| self.is_made_from_string(&scope.docs, &b));
-            shaped.push(Generic { name: n.clone(), text: text(n), is_free, function, is_array, takes_string });
+            let is_lent = bounds.iter().filter_map(|b| bound(b)?.id).any(|tr| {
+                let path = scope.docs.declared(tr).map(|d| d.path.as_slice()).unwrap_or_default();
+                matches!(path, [krate, .., tr] if STD.contains(&krate.as_str()) && ONLY_LENT.contains(&tr.as_str()))
+            });
+            shaped.push(Generic { name: n.clone(), text: text(n), is_free, function, is_array, takes_string, is_lent });
         }
 
         let generics = shaped;
@@ -3708,6 +3714,7 @@ fn add_generics(def: &mut FnDef, f: &mut RustFn, of: &RustTy, bounds: &[(String,
                 function: None,
                 is_array: false,
                 takes_string: false,
+                is_lent: false,
             });
         }
     }
@@ -3973,7 +3980,15 @@ fn asks_std(bounds: &[&Json], tr: &str, docs: &Docs) -> bool {
 }
 
 fn owned_generic(name: String) -> Generic {
-    Generic { name, text: TextAs::Owned, is_free: false, function: None, is_array: false, takes_string: false }
+    Generic {
+        name,
+        text: TextAs::Owned,
+        is_free: false,
+        function: None,
+        is_array: false,
+        takes_string: false,
+        is_lent: false,
+    }
 }
 
 /// What is around the `dyn Trait` of a parameter, and how text is passed for it.

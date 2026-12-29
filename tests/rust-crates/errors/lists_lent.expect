@@ -1,0 +1,2 @@
+7: error[missing-impl]: `Rust.std.net.SocketAddr.from` has no version for this argument
+8: error[missing-impl]: this Rust function takes a list only as a borrow

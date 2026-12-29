@@ -1,0 +1,12 @@
+use Rust.std.net.SocketAddr
+use Rust.std.net.TcpListener
+use Rust.std.net.TcpStream
+
+/// A list that is written out is an array for Rust, also in a tuple.
+let main () =
+  print "#{SocketAddr.from ([127u8, 0, 0, 1], 443u16)}"
+  print "#{SocketAddr.from ([0u16, 0, 0, 0, 0, 0, 0, 1], 80u16)}"
+
+  let listener = (TcpListener.bind "127.0.0.1:0").unwrap
+  let at = listener.local_addr.unwrap
+  print "#{(TcpStream.connect &[at]).is_ok}"

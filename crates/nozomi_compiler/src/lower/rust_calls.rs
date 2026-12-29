@@ -51,8 +51,15 @@ fn made(path: Path, params: Vec<RustTy>, xs: Vec<Expr>, ret: RustTy, ty: Ty, spa
     };
     ex(Kind::Rust(bx(f), xs), ty, span)
 }
-fn is_written_list(a: &Arg) -> bool {
-    matches!(a, Arg::Ast(e) if matches!(e.kind, ExprKind::Array(_)))
+/// `[1, 2]` is an array, also in a tuple, and `e` says which lists of a `t` are written out.
+fn with_arrays(t: RustTy, e: Option<E>) -> RustTy {
+    match (t, e.map(|e| &e.kind)) {
+        (RustTy::Vec(t), Some(ExprKind::Array(items))) => RustTy::Array(t, items.len().to_string()),
+        (RustTy::Tuple(ts), Some(ExprKind::Tuple(items))) if ts.len() == items.len() => {
+            RustTy::Tuple(ts.into_iter().zip(items).map(|(t, e)| with_arrays(t, Some(e))).collect())
+        }
+        (t, _) => t,
+    }
 }
 /// A list that is written out has a length: `[1, 2]` for a `[u32; N]`. The
 /// checker doesn't see that, so a number in the result must be written.
@@ -527,15 +534,31 @@ impl<'a> Lowerer<'a> {
             many => {
                 let first = known.iter().map(|(name, t)| (name.clone(), self.crates.inside(t))).collect();
                 let given = actual.first().cloned().unwrap_or(Ty::Unit);
-                let is_written = args.first().is_some_and(|(_, a)| is_written_list(a));
-                let Some((f, own)) = self.version_for(many, &first, given.strip(), is_written, want, span) else {
-                    self.error("missing-impl", span, format!("`{full}` has no version for this argument"));
+                let written = args.first().and_then(|(_, a)| if let Arg::Ast(e) = a { Some(*e) } else { None });
+                let Some((f, own)) = self.version_for(many, &first, given.strip(), written, want, span) else {
+                    let has_list = self.crates.inside(&given).any(&|t| matches!(t, RustTy::Vec(_)));
+                    let e = self.error("missing-impl", span, format!("`{full}` has no version for this argument"));
+                    e.help = has_list.then(|| "a list in it may have to be written out, as in `([a, b], c)`".into());
                     return unit(span);
                 };
                 known = own;
                 f
             }
         };
+
+        let is_lent = |name: &String| f.generics.iter().any(|g| g.name == *name && g.is_lent);
+        let given = actual.iter().zip(&f.params).skip(actual.len() - args.len());
+
+        for ((_, a), (is, t)) in args.iter().zip(given) {
+            let is_borrow = matches!(a, Arg::Ast(e) if matches!(e.kind, ExprKind::Ref { .. }));
+
+            if !is_borrow && matches!((is, t), (Ty::Vector(_), RustTy::Param(name)) if is_lent(name)) {
+                let at = if let Arg::Ast(e) = a { &e.span } else { span };
+                let e = self.error("missing-impl", at, "this Rust function takes a list only as a borrow");
+                e.help = Some("write `&` before it".into());
+                return unit(span);
+            }
+        }
 
         let mut types: HashMap<String, RustTy> = known
             .iter()
@@ -730,12 +753,14 @@ impl<'a> Lowerer<'a> {
         many: &'f [RustFn],
         known: &HashMap<String, RustTy>,
         given: &Ty,
-        is_written: bool,
+        written: Option<E>,
         wanted: Option<&Ty>,
         span: &Span,
     ) -> Option<(&'f RustFn, Vec<(String, Ty)>)> {
         let of = |f: &RustFn| if let Path::Method(of, ..) = &f.path { Some(of.clone()) } else { None };
         let whole = of(&many[0])?.with(known);
+        let is_written = matches!(written.map(|e| &e.kind), Some(ExprKind::Array(_)));
+        let is_std = matches!(&whole, RustTy::Named(n, _) if n.starts_with("Rust.std."));
 
         // A list that is written out can be an array, and no other can.
         let rank = |t: &RustTy| match t {
@@ -759,7 +784,16 @@ impl<'a> Lowerer<'a> {
 
             // The argument says what the `I` of `impl<I: Into<IpAddr>> From<(I, u16)>` is.
             if is_open {
-                own.extend(t.filled_as(&l.crates.inside(given))?);
+                let is_tuple = matches!(t, RustTy::Tuple(_));
+                let given = with_arrays(l.crates.inside(given), written.filter(|_| is_tuple));
+                let learned = t.filled_as(&given)?;
+
+                // Nothing in Rust's library is made from a tuple with a `Vec`.
+                if is_std && is_tuple && given.any(&|t| matches!(t, RustTy::Vec(_))) {
+                    return None;
+                }
+
+                own.extend(learned);
                 t = f.params[0].with(&own);
             }
 
