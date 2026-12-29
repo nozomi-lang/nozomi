@@ -1,0 +1,16 @@
+/// Extracts links and heading anchors from Markdown text.
+
+struct Link deriving Clone, Eq, Debug
+  line: usize
+  target: String
+  is_web: bool
+
+/// Finds `[text](target)` links and bare `http://` or `https://` addresses,
+/// skipping fenced code blocks and inline code spans.
+val parse_links : &String -> Vector<Link>
+
+/// Turns a Markdown heading into its `#anchor` slug.
+val heading_slug : &String -> String
+
+/// All heading anchor slugs in a Markdown document, deduplicated with `-1`, `-2`, ...
+val headings : &String -> Vector<String>

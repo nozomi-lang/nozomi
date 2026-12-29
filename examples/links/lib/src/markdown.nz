@@ -1,0 +1,209 @@
+use Nozomi.Test
+
+let is_fence (line: &String) =
+  let trimmed = line.trim_start
+  trimmed.starts_with "```" || trimmed.starts_with "~~~"
+
+let is_web_url (target: &String) =
+  target.starts_with "http://" || target.starts_with "https://"
+
+let clean_target (raw: &String) : String =
+  let s = raw.trim
+  let s =
+    if s.starts_with "<" && s.ends_with ">" && s.len >= 2 then
+      s.get (1..s.len - 1) |> .unwrap_or s
+    else
+      s
+  let s =
+    match s.split_once " " with
+      | Some (first, _) -> first
+      | None -> s
+  s.trim.clone
+
+let is_bare_stop (b: u8) =
+  b == ' ' || b == '\t' || b == '<' || b == '>' || b == '"' || b == '\'' || b == ')' || b == ']'
+
+let is_trailing_punct (b: u8) =
+  b == '.' || b == ',' || b == ';' || b == ':' || b == '!' || b == '?'
+
+let trim_bare_url (raw: &String) : String =
+  let mut end = raw.len
+  while end > 0 && is_trailing_punct raw.bytes[end - 1]
+    end -= 1
+  raw.get (0..end) |> .unwrap_or raw |> .clone
+
+/// Length of an inline code span starting at the backtick at index 0.
+let code_span_len (rest: &String) : usize =
+  let bytes = rest.bytes
+  let ticks = bytes.position (fun b -> b != '`') |> .unwrap_or bytes.len
+  let mut i = ticks
+
+  while i < bytes.len
+    if bytes[i] == '`' then
+      let mut close: usize = 0
+      while i < bytes.len && bytes[i] == '`'
+        close += 1
+        i += 1
+      return i if close == ticks
+    else
+      i += 1
+
+  bytes.len
+
+/// Parses `[text](target)` starting at index 0, giving `(target, bytes_consumed)`.
+let markdown_link (rest: &String) : (String, usize)? =
+  let bytes = rest.bytes
+  let mut j: usize = 1
+  let mut depth: usize = 1
+
+  while j < bytes.len && depth > 0
+    if bytes[j] == '[' then
+      depth += 1
+    else if bytes[j] == ']' then
+      depth -= 1
+    j += 1
+
+  return None if depth != 0 || j >= bytes.len || bytes[j] != '('
+  let start = j + 1
+  let mut k = start
+  let mut parens: usize = 1
+
+  while k < bytes.len && parens > 0
+    if bytes[k] == '(' then
+      parens += 1
+    else if bytes[k] == ')' then
+      parens -= 1
+    k += 1
+
+  return None if parens != 0
+  let raw = rest.get (start..k - 1) |> .unwrap_or ""
+  Some (clean_target raw, k)
+
+/// Parses a bare `http://` or `https://` address starting at index 0.
+let bare_address (rest: &String) : (String, usize)? =
+  return None if !(is_web_url rest)
+  let end = rest.bytes.position is_bare_stop |> .unwrap_or rest.len
+  let raw = rest.get (0..end) |> .unwrap_or ""
+  Some (trim_bare_url raw, end)
+
+let parse_line (line: &String) (number: usize) (out: &mut Vector<Link>) =
+  let bytes = line.bytes
+  let mut i: usize = 0
+
+  while i < bytes.len
+    let rest = line.get (i..bytes.len) |> .unwrap_or ""
+    let b = bytes[i]
+
+    if b == '`' then
+      i += code_span_len rest
+      continue
+
+    if b == '[' then
+      if let Some (target, used) = markdown_link rest then
+        if !target.is_empty then
+          let is_web = is_web_url target
+          out.push Link { line: number, target, is_web }
+        i += used
+        continue
+
+    if let Some (target, used) = bare_address rest then
+      if target.len > 8 then
+        out.push Link { line: number, target, is_web: true }
+      i += used
+      continue
+
+    i += 1
+
+let parse_links (text: &String) : Vector<Link> =
+  let mut out: Vector<Link> = []
+  let mut in_code = false
+  let mut number: usize = 0
+
+  for line in text.lines
+    number += 1
+    if is_fence line then
+      in_code = !in_code
+      continue
+    continue if in_code
+    parse_line line number &mut out
+
+  out
+
+let heading_slug (heading: &String) : String =
+  let mut out = ""
+  for c in heading.trim.lower.chars
+    if c.is_alphanumeric || c == '_' then
+      out.push c
+    else if c == ' ' || c == '-' then
+      out.push '-'
+  out
+
+let headings (text: &String) : Vector<String> =
+  let mut out: Vector<String> = []
+  let mut seen: Map<String, usize> = Map.new
+  let mut in_code = false
+
+  for line in text.lines
+    if is_fence line then
+      in_code = !in_code
+      continue
+    continue if in_code
+    let trimmed = line.trim_start
+    continue if !trimmed.starts_with "#"
+    let hashes = trimmed.bytes.position (fun b -> b != '#') |> .unwrap_or trimmed.len
+    continue if hashes == 0 || hashes > 6 || hashes >= trimmed.len || trimmed.bytes[hashes] != ' '
+    let title = trimmed.get (hashes + 1..trimmed.len) |> .unwrap_or ""
+    let base = heading_slug title
+    continue if base.is_empty
+    let count = seen.get base |> .unwrap_or 0
+    seen[base.clone] = count + 1
+    let slug = if count == 0 then base else "#{base}-#{count}"
+    out.push slug
+
+  out
+
+#[test]
+let parse_links_never_panics_and_keeps_valid_targets () =
+  Test.check fun gen ->
+    let text = gen.string
+    for link in parse_links text
+      assert link.line >= 1
+      assert !link.target.is_empty
+
+#[test]
+let heading_slug_has_no_uppercase_or_spaces () =
+  Test.check fun gen ->
+    let slug = heading_slug gen.string
+    for c in slug.chars
+      assert c != ' '
+      assert !c.is_uppercase
+
+#[test]
+let extracts_links_and_headings_skipping_code () =
+  let doc =
+    "
+    # Hello World
+
+    See [the guide](guide.md#getting-started) and https://example.org/docs.
+    Ignore `[fake](nope.md)` and `https://ignored.example`.
+
+    ```sh
+    [in-code](missing.md)
+    # Not A Heading
+    ```
+
+    ## Getting Started
+
+    ## Getting Started
+    "
+  let links = parse_links doc
+  let slugs = headings doc
+  let mut lines: Vector<String> = []
+  for link in links
+    lines.push "#{link.line}: #{link.target} (web=#{link.is_web})"
+  lines.push "headings: #{slugs.join ", "}"
+  Test.record (lines.join "\n") "
+    3: guide.md#getting-started (web=false)
+    3: https://example.org/docs (web=true)
+    headings: hello-world, getting-started, getting-started-1
+    "

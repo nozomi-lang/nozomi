@@ -1,0 +1,22 @@
+/// Checks Markdown files in a folder for broken local links and `#heading` anchors.
+
+struct Broken deriving Clone, Eq
+  file: String
+  line: usize
+  target: String
+  reason: String
+
+struct Report deriving Clone, Eq
+  files: usize
+  links: usize
+  broken: Vector<Broken>
+
+impl Report
+  val is_ok : &self -> bool
+  val broken_count : &self -> usize
+
+/// Checks every `.md` file under `folder` for dead local files and missing `#heading` anchors.
+val check_folder : &String -> Result<Report, Error>
+
+/// Collects every `http://` and `https://` link under `folder` as `(file, line, url)`.
+val web_links : &String -> Result<Vector<(String, usize, String)>, Error>

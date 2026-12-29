@@ -1,0 +1,114 @@
+mod Markdown
+
+impl Report
+  let is_ok &self = self.broken.is_empty
+  let broken_count &self = self.broken.len
+
+let collect_md (folder: &String) (out: &mut Vector<String>) : Result<(), Error> =
+  let entries = try Fs.read_dir folder
+  for entry in entries
+    continue if entry.name.starts_with "." || entry.name == "target"
+    if entry.is_dir then
+      try collect_md entry.path &mut out
+    else if entry.is_file && entry.name.ends_with ".md" then
+      out.push entry.path.clone
+
+let md_files (folder: &String) : Result<Vector<String>, Error> =
+  let mut files: Vector<String> = []
+  if Fs.is_file folder then
+    files.push folder.clone
+  else
+    try collect_md folder &mut files
+  Ok files
+
+let is_ignored_scheme (target: &String) =
+  target.starts_with "mailto:"
+    || target.starts_with "tel:"
+    || target.starts_with "data:"
+    || target.starts_with "javascript:"
+
+let check_local
+  (file: &String)
+  (line: usize)
+  (target: &String)
+  (headings_cache: &mut Map<String, Vector<String>>) : Broken? =
+    return None if is_ignored_scheme target
+    let (raw_path, anchor) =
+      match target.split_once "#" with
+        | Some (p, a) -> (p, Some a)
+        | None -> (target, None)
+    let raw_path =
+      match raw_path.split_once "?" with
+        | Some (p, _) -> p
+        | None -> raw_path
+    let resolved =
+      if raw_path.is_empty then
+        file.clone
+      else
+        let base = Path.parent file |> .unwrap_or "."
+        Path.join base raw_path
+    if !(Fs.exists resolved) then
+      return Some Broken { file: file.clone, line, target: target.clone, reason: "file not found" }
+    let Some anchor = anchor else return None
+    return None if anchor.is_empty
+    if !(Fs.is_file resolved) then
+      return None
+    let key = Path.canonicalize resolved |> .unwrap_or resolved.clone
+    if !(headings_cache.contains_key key) then
+      let text = Fs.read resolved |> .unwrap_or ""
+      headings_cache[key.clone] = Markdown.headings text
+    let found = headings_cache.get key |> .unwrap
+    if !(found.contains anchor.lower) then
+      return Some Broken {
+        file: file.clone,
+        line,
+        target: target.clone,
+        reason: "heading `##{anchor}` not found",
+      }
+    None
+
+let check_folder (folder: &String) : Result<Report, Error> =
+  let files = try md_files folder
+  let mut broken: Vector<Broken> = []
+  let mut total_links: usize = 0
+  let mut headings_cache: Map<String, Vector<String>> = Map.new
+
+  for file in files
+    let text = try Fs.read file
+    let links = Markdown.parse_links text
+    total_links += links.len
+    for link in links
+      continue if link.is_web
+      if let Some problem = check_local file link.line link.target &mut headings_cache then
+        broken.push problem
+
+  Ok Report { files: files.len, links: total_links, broken }
+
+let web_links (folder: &String) : Result<Vector<(String, usize, String)>, Error> =
+  let files = try md_files folder
+  let mut out: Vector<(String, usize, String)> = []
+
+  for file in files
+    let text = try Fs.read file
+    for link in Markdown.parse_links text
+      if link.is_web then
+        out.push (file.clone, link.line, link.target.clone)
+
+  Ok out
+
+#[test]
+let finds_missing_file_and_missing_heading () : Result<(), Error> =
+  let dir = "target/test_links_local"
+  _ = Fs.remove_all dir
+  try Fs.mkdir_all dir
+  try Fs.write "#{dir}/a.md" "# Intro\n\nSee [ok](b.md#details), [bad file](nope.md), [bad anchor](b.md#missing).\n"
+  try Fs.write "#{dir}/b.md" "# Details\n\nAll good.\n"
+  let report = try check_folder dir
+  _ = Fs.remove_all dir
+  assert report.files == 2
+  assert report.links == 3
+  assert !report.is_ok
+  assert report.broken_count == 2
+  assert report.broken[0].target == "nope.md"
+  assert report.broken[1].target == "b.md#missing"
+  Ok ()

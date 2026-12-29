@@ -1,0 +1,10 @@
+# Made by `nozomi build --crate lib.nz`. Changes here are lost.
+[package]
+name = "links_check"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+
+[lib]
+test = false
+doctest = false

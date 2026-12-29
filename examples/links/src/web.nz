@@ -1,0 +1,79 @@
+use Http.send
+
+let async check_one (url: String) (timeout_ms: u64) : String? =
+  let deadline = millis timeout_ms
+  match await within deadline (send "HEAD" url ~limit:65_536) with
+    | Ok res when res.is_ok -> None
+    | Ok res when res.status == 405 ->
+      match await within deadline (send "GET" url ~limit:65_536) with
+        | Ok res when res.is_ok -> None
+        | Ok res -> Some "HTTP #{res.status}"
+        | Err (.Stopped _) -> Some "timed out after #{timeout_ms}ms"
+        | Err e -> Some "#{e}"
+    | Ok res -> Some "HTTP #{res.status}"
+    | Err (.Stopped _) -> Some "timed out after #{timeout_ms}ms"
+    | Err e -> Some "#{e}"
+
+let async check_all (links: &Vector<(String, usize, String)>) ~timeout_ms:Vector<WebProblem> =
+  let mut unique: Vector<String> = []
+  let mut seen: Set<String> = Set.from []
+
+  for (_, _, url) in links
+    if !(seen.contains url) then
+      seen.insert url.clone
+      unique.push url.clone
+
+  let mut results: Map<String, String?> = Map.new
+
+  for batch in unique.chunks 4
+    let checks = batch.map (fun url -> check_one url.clone timeout_ms)
+    let answers = await join_all checks
+    for (url, answer) in batch.zip answers
+      results[url.clone] = answer.clone
+
+  let mut problems: Vector<WebProblem> = []
+  for (file, line, url) in links
+    if let Some (Some reason) = results.get url then
+      problems.push WebProblem { file: file.clone, line, url: url.clone, reason: reason.clone }
+
+  problems
+
+let async serve_once (listener: &Net.TcpListener) (status: String) (delay_ms: u64) : Result<(), Net.Error> =
+  let socket = try await listener.accept
+  let mut buf = []
+  _ = try await socket.read &mut buf
+  if delay_ms > 0 then
+    _ = await Time.sleep (millis delay_ms)
+  try await socket.write_text "HTTP/1.1 #{status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+  try socket.finish
+  Ok ()
+
+#[test]
+let async checks_local_server_ok_404_and_timeout () : Result<(), Error> =
+  let ok_server = try Net.listen "127.0.0.1:0"
+  let missing_server = try Net.listen "127.0.0.1:0"
+  let slow_server = try Net.listen "127.0.0.1:0"
+  let ok_url = "http://#{ok_server.address}/good"
+  let missing_url = "http://#{missing_server.address}/gone"
+  let slow_url = "http://#{slow_server.address}/slow"
+
+  let links = [
+    ("a.md", 1usize, ok_url),
+    ("a.md", 2usize, missing_url),
+    ("a.md", 3usize, slow_url),
+  ]
+
+  let mut problems: Vector<WebProblem> = []
+  await within (secs 5) (Task.scope fun tasks ->
+    tasks.spawn_isolated (serve_once ok_server "200 OK" 0)
+    tasks.spawn_isolated (serve_once missing_server "404 Not Found" 0)
+    tasks.spawn_isolated (serve_once slow_server "200 OK" 2000)
+    problems = await check_all links ~timeout_ms:150
+  )
+
+  assert problems.len == 2
+  assert problems[0].line == 2
+  assert problems[0].reason == "HTTP 404"
+  assert problems[1].line == 3
+  assert problems[1].reason.contains "timed out"
+  Ok ()

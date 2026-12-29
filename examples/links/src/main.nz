@@ -1,0 +1,66 @@
+mod Web
+
+use LinksCheck.{check_folder, web_links}
+use Rust.clap.Parser
+use Rust.serde_json.to_string_pretty
+
+/// Finds dead links in a folder of Markdown files.
+#[command(version)]
+struct Args deriving Rust.clap.Parser
+  /// Folder or Markdown file to check.
+  folder: String
+  /// Also check http:// and https:// links.
+  #[arg(long)]
+  web: bool
+  /// Print the result as JSON.
+  #[arg(long)]
+  json: bool
+  /// Deadline for each web request, in milliseconds.
+  #[arg(long, default_value_t = 5000)]
+  timeout_ms: u64
+
+struct JsonBroken deriving Rust.serde.Serialize
+  file: String
+  line: usize
+  target: String
+  reason: String
+
+struct JsonReport deriving Rust.serde.Serialize
+  files: usize
+  links: usize
+  broken: Vector<JsonBroken>
+
+let async main () : Result<(), Error> =
+  let args = Args.parse
+  let report = try check_folder args.folder
+  let mut broken: Vector<JsonBroken> = []
+
+  for item in move report.broken
+    broken.push JsonBroken {
+      file: item.file,
+      line: item.line,
+      target: item.target,
+      reason: item.reason,
+    }
+
+  if args.web then
+    let urls = try web_links args.folder
+    for item in move (await Web.check_all urls ~timeout_ms:args.timeout_ms)
+      broken.push JsonBroken {
+        file: item.file,
+        line: item.line,
+        target: item.url,
+        reason: item.reason,
+      }
+
+  let count = broken.len
+
+  if args.json then
+    let out = JsonReport { files: report.files, links: report.links, broken }
+    print (try to_string_pretty out)
+  else
+    for item in broken
+      print "#{item.file}:#{item.line}: #{item.target}: #{item.reason}"
+    print "checked #{report.links} links in #{report.files} files, #{count} broken"
+
+  fail "#{count} broken links" if count > 0

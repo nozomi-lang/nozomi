@@ -1,0 +1,10 @@
+/// Checks web addresses (`http://` and `https://`) concurrently with a deadline.
+
+struct WebProblem deriving Clone, Eq
+  file: String
+  line: usize
+  url: String
+  reason: String
+
+/// Checks all `(file, line, url)` links, a few at a time, each with a `timeout_ms` deadline.
+val check_all : &Vector<(String, usize, String)> -> ~timeout_ms:u64 = 5000 -> async Vector<WebProblem>
