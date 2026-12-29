@@ -1,0 +1,67 @@
+// The module `C`: texts, lists and values for the C library that every program has.
+
+use Nozomi.C
+
+extern "c" as LibC
+  val strlen : *const u8 -> usize
+  val strtol : *const u8 -> *mut *mut u8 -> i32 -> i64
+  val strdup : *const u8 -> *mut u8
+  val free : *mut () -> ()
+  ignorable val memcpy : *mut () -> *const u8 -> usize -> *mut ()
+
+struct Counter
+  count: u32
+
+unsafe let add_one (to: *mut ()) =
+  // SAFETY: the caller made it of a `Counter`.
+  let counter: &mut Counter = unsafe C.value to
+  counter.count += 1
+
+let length (text: &String) : Result<usize, String> =
+  let in_c = try C.Text.from text
+  // SAFETY: `in_c` ends in 0, and stays during the call.
+  Ok (unsafe LibC.strlen in_c.start)
+
+let show value = print "#{value:?}"
+
+let main () =
+  show (length "nozomi")
+  show (length "")
+  show (length "a\0b")
+
+  let text = (C.Text.from "42 rest").unwrap
+  let mut rest = Ptr.null_mut
+
+  // SAFETY: `rest` leads to a part of `text`, which stays, and the copy is there until `free`.
+  unsafe
+    print (LibC.strtol text.start (Ptr.from_mut &mut rest) 10)
+    show (C.read_text rest.as_const)
+    let copy = LibC.strdup text.start
+    show (C.read_text copy.as_const)
+    LibC.free (C.pointer_to copy)
+    show (C.read_text Ptr.null)
+    show (C.read_text (C.start [255, 0]))
+
+  let mut counter = Counter { count: 1 }
+  let at = C.pointer &mut counter
+
+  // SAFETY: `counter` stays, and nobody else has it now.
+  unsafe
+    add_one at
+    add_one at
+
+  print counter.count
+
+  let numbers = [1i32, 2, 3]
+
+  // SAFETY: `numbers` stay.
+  unsafe
+    let part = C.list (C.start numbers) 2
+    print "#{part:?} #{part.sum}"
+    let none: &Vector<i32> = C.list Ptr.null 0
+    print none.is_empty
+
+  let mut room = Vector.filled 6 45u8
+  // SAFETY: there is room for 4.
+  unsafe LibC.memcpy (C.pointer_to (C.start_mut &mut room)) (C.start b"abcd") 4
+  show (String.from_utf8 &room)

@@ -164,6 +164,7 @@ impl<'a> Lowerer<'a> {
 
             let vs = self.variants(&ty);
 
+            let is_c = self.structs.get(n).is_some_and(|s| s.is_c);
             let kind = if self.structs.contains_key(n) {
                 TypeKind::Struct(vs.into_iter().next().unwrap().fields)
             } else if self.enums.contains_key(n) {
@@ -183,6 +184,7 @@ impl<'a> Lowerer<'a> {
                 cloneable,
                 is_single,
                 deriving,
+                is_c,
                 kind,
                 drop,
                 clone,
@@ -579,7 +581,10 @@ impl<'a> Lowerer<'a> {
             return (name.clone(), params, given(ret));
         }
 
-        if matches!(&ret, Ty::Ref(_) | Ty::RefMut(_)) && !params.iter().any(|t| self.holds(t)) {
+        // Who calls an `unsafe` function vouches for what is behind a pointer, also for how long.
+        let is_vouched = def.is_unsafe && params.iter().any(|t| matches!(t, Ty::Ptr(..)));
+
+        if matches!(&ret, Ty::Ref(_) | Ty::RefMut(_)) && !is_vouched && !params.iter().any(|t| self.holds(t)) {
             let message = format!("`{}` returns a borrow, but none of its parameters is one", def.name);
             let e = self.error("borrow-outlives-value", &def.span, message);
             e.help = Some(

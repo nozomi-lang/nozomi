@@ -959,6 +959,20 @@ impl<'a> Lowerer<'a> {
                 let (key, seed) = (self.borrow(key), self.arg_as(&args[1].1, &Ty::Int("u64")));
                 std(Kind::Std("hash", vec![key, seed]))
             }
+            ("Intrinsics", "c_start") => {
+                let items = self.arg(&args[0].1, None);
+                std(Kind::Std("c.start", vec![self.borrow(items)]))
+            }
+            ("Intrinsics", "c_start_mut") => {
+                let items = self.arg(&args[0].1, None);
+                std(Kind::Std("c.start_mut", vec![self.borrow_mut(items)]))
+            }
+            ("Intrinsics", "c_list") => {
+                let start = self.arg(&args[0].1, None);
+                let t = start.ty.strip().clone();
+                let (start, count) = (self.own_as(start, &t), self.arg_as(&args[1].1, &usize_));
+                ex(Kind::Std("c.list", vec![start, count]), ty.strip().clone().by_ref(), span)
+            }
             ("Intrinsics", "eight_bytes") => {
                 let bytes = self.arg(&args[0].1, None);
                 let (bytes, at) = (self.borrow(bytes), self.arg_as(&args[1].1, &usize_));

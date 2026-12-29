@@ -1,0 +1,31 @@
+/// Gives values to the functions of a C library, and reads what they give. An `extern` block
+/// lists those functions.
+///
+/// A pointer says nothing about how long its value stays. Whoever has one has to know, so what
+/// looks behind it is `unsafe`.
+
+/// A copy of a text with a 0 at its end, as C wants it: a `const char *`.
+struct Text
+
+impl Text
+  /// Fails if there is a 0 in the text, because C would stop there.
+  val from : &String -> Result<Self, String>
+  /// Where it starts. The address is right as long as this value is there.
+  val start : &self -> *const u8
+
+/// A copy of the text that starts here and goes on until a 0. `None` if the pointer is null, or if
+/// the bytes aren't UTF-8.
+unsafe val read_text : *const u8 -> String?
+/// Where the items start. They stay there until the Vector changes or ends.
+val start<T> : &Vector<T> -> *const T
+/// The same, for a function that writes to the items. It can't add any.
+val start_mut<T> : &mut Vector<T> -> *mut T
+/// So many items in the memory of C, without a copy. They have to stay there, as they are, as long
+/// as the program looks at them.
+unsafe val list<T> : *const T -> usize -> &Vector<T>
+/// The address of a value as a `void *`, so that C can give it back to a function of yours.
+val pointer<T> : &mut T -> *mut ()
+/// Any pointer as a `void *`.
+val pointer_to<T> : *mut T -> *mut ()
+/// The value that `C.pointer` made this of. Its type has to be the same.
+unsafe val value<T> : *mut () -> &mut T

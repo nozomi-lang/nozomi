@@ -1091,25 +1091,28 @@ A C library needs a block that lists what the file uses of it. A call is `unsafe
 function around it:
 
 ```nozomi
+use Nozomi.C
+
 extern "c" as LibC
   val strlen : *const u8 -> usize
 
-let length (bytes: &Vector<u8>) : usize =
-  assert bytes.contains 0
-  // SAFETY: there is a 0 in `bytes`, so C stops before their end.
-  unsafe LibC.strlen (Ptr.from_ref &bytes[0])
+let length (text: &String) : Result<usize, String> =
+  let in_c = try C.Text.from text
+  // SAFETY: `in_c` ends in 0, and is there during the call.
+  Ok (unsafe LibC.strlen in_c.start)
 
-let main () = print (length (Vector.from b"nozomi\0"))
+let main () = print (try length "nozomi")
 ```
 
 ```text
 6
 ```
 
-The types are numbers, `bool`, pointers, and structs that only C looks into: `struct sqlite3` is a
-line of the block, and `*mut sqlite3` its type. `ignorable val` is for a result that a call may
-leave unused. Any library but `c` and `m` needs a line under `[c]` in `package.toml`: `sqlite3 = "3.40"` if
-`pkg-config` knows it, or `mine = { lib = "mine", path = "lib" }`.
+The types are numbers, `bool`, pointers, and structs of the block, which have the layout of C. One
+that only C looks into needs no fields: `struct sqlite3` is a line of the block, and `*mut sqlite3`
+its type. The module `C` turns texts and Vectors into pointers, and back. `ignorable val` is for a result that a call may leave unused. Any library but `c` and `m`
+needs a line under `[c]` in `package.toml`: `sqlite3 = "3.40"` if `pkg-config` knows it, or
+`mine = { lib = "mine", path = "lib" }`.
 
 A Rust derive is written by its path, with no `use`:
 `struct User deriving Rust.serde.Serialize, Rust.serde.Deserialize`. Then
@@ -1299,6 +1302,7 @@ value is marked with `!`, which isn't part of its name.
 | `Texts` | Needs `use Nozomi.Texts`. Many short texts in one block. `Texts.new`, `words.push text`!, `words.len`, `words[i]`, `for word in words` in insertion order. A read borrows the list. Use `words[i].clone` to keep a copy across a push |
 | `Heap<T>` | Needs `use Nozomi.Heap`. A priority queue: `new`, `len`, `is_empty`, `push x`!, `pop`! (the largest first) |
 | `Block<T>` | Needs `use Nozomi.Block`. Raw memory that the library's own types are made of, mostly `unsafe` (`nozomi guide Block`). Prefer a Vector |
+| `C` | Needs `use Nozomi.C`. What the functions of a C library take and give: `C.Text.from s`, `C.read_text p`, `C.start xs`, `C.list p count` ([Using C libraries](c-libraries.md)) |
 | `List<T>` | Needs `use Nozomi.List`. A linked list: `from xs`, `len`, `is_empty`, `first`, `last`, `push_front x`!, `push_back x`!, `pop_front`!, `pop_back`!, `append list`!, and `cursor`! to change it in the middle (`nozomi guide List`). Prefer a Vector |
 | `Option<T>` | `is_some`, `is_none`, `unwrap`, `unwrap_or x`, `unwrap_or_else f`, `expect why`, `map f`, `and_then f`, `or other`, `ok_or error`, `take`! (leaves `None`) |
 | `Result<T, E>` | `is_ok`, `is_err`, `unwrap`, `unwrap_or x`, `unwrap_or_else f` (`f` gets the error), `expect why`, `map f`, `and_then f`, `map_err f`, `or other`, `ok` (an Option) |

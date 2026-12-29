@@ -58,6 +58,7 @@ const STD: &[(&str, bool, &str, &str)] = &[
     ("Path", true, include_str!("../../../std/path.nz"), include_str!("../../../std/path.nzi")),
     ("Env", true, include_str!("../../../std/env.nz"), include_str!("../../../std/env.nzi")),
     ("Process", true, include_str!("../../../std/process.nz"), include_str!("../../../std/process.nzi")),
+    ("C", false, include_str!("../../../std/c.nz"), include_str!("../../../std/c.nzi")),
     ("List", false, include_str!("../../../std/list.nz"), include_str!("../../../std/list.nzi")),
     ("Block", false, include_str!("../../../std/block.nz"), include_str!("../../../std/block.nzi")),
     ("Texts", false, include_str!("../../../std/texts.nz"), include_str!("../../../std/texts.nzi")),
@@ -1047,14 +1048,15 @@ impl Linker {
                 let def = FnDef { is_unsafe: true, is_c: true, is_ignorable, ..dyn_traits::stub(&v) };
                 return Some(Stmt::Fns { rec: false, fns: vec![def] });
             }
-            Stmt::Struct(s) if s.fields.is_empty() && s.generics.is_empty() && s.deriving.is_empty() => {
-                return Some(Stmt::Struct(s));
+            // `LibC.tm { … }` would be a call of `tm`.
+            Stmt::Struct(s) if !s.fields.is_empty() && !s.name.starts_with(|c: char| c.is_uppercase()) => {
+                let help = "choose any name: C only sees the order and the types of the fields";
+                (s.span, "a struct with fields starts with a capital letter", help)
             }
-            Stmt::Struct(s) => (
-                s.span,
-                "a struct of a C library can only have a name yet",
-                "write `struct Name`, and use it behind a pointer: `*mut Name`",
-            ),
+            Stmt::Struct(s) if s.generics.is_empty() => {
+                return Some(Stmt::Struct(StructDef { is_c: true, ..s }));
+            }
+            Stmt::Struct(s) => (s.span, "a C struct has no type parameters", "write a struct for each type"),
             Stmt::Decl { kind: "val", span } => {
                 self.unread_val(&span);
                 return None;

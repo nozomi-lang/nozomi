@@ -4,16 +4,18 @@ A program can call the functions of a C library. An `extern` block names the lib
 what the program uses of it:
 
 ```fsharp length.nz
+use Nozomi.C
+
 extern "c" as LibC
   /// How many bytes stand before the first 0.
   val strlen : *const u8 -> usize
 
-let length (bytes: &Vector<u8>) : usize =
-  assert bytes.contains 0
-  // SAFETY: there is a 0 in `bytes`, so C stops before their end.
-  unsafe LibC.strlen (Ptr.from_ref &bytes[0])
+let length (text: &String) : Result<usize, String> =
+  let in_c = try C.Text.from text
+  // SAFETY: `in_c` ends in 0, and is there during the call.
+  Ok (unsafe LibC.strlen in_c.start)
 
-let main () = print (length (Vector.from b"nozomi\0"))
+let main () = print (try length "nozomi")
 ```
 
 ```text
@@ -69,6 +71,8 @@ and no `path` can change unseen: write the `path` too.
 | `const char *`, `char *` | `*const u8`, `*mut u8` |
 | `sqlite3 *`, `const sqlite3 *` | `*mut sqlite3`, `*const sqlite3` |
 | `sqlite3 **` | `*mut *mut sqlite3` |
+| `struct point`, `struct point *` | `Point`, `*mut Point`, with the struct in the block |
+| `enum color` | `i32` |
 | `void` as a result, or no parameters | `()` |
 
 The compiler can't read the header of the library, so it can't see whether a line is right.
@@ -91,12 +95,78 @@ impl Drop for Db
     unsafe Sqlite.sqlite3_close self.handle
 ```
 
+With fields, a struct has the layout of C. It can be given and returned as it is, or behind a
+pointer:
+
+```fsharp halves.nz
+extern "c" as LibC
+  struct Halves
+    quotient: i32
+    rest: i32
+  val div : i32 -> i32 -> Halves
+
+let main () =
+  // SAFETY: it looks at nothing but its numbers, and neither is 0.
+  let halves = unsafe LibC.div 17 5
+  print "#{halves.quotient}, and #{halves.rest} is left"
+```
+
+```text
+3, and 2 is left
+```
+
+C only sees the order and the types of the fields. The names are yours, and the one of the struct
+starts with a capital letter. A field can be a number, a `bool`, a pointer, or another struct of the
+block. As anywhere, `deriving Copy, Clone` lets you use a value again after you gave it away.
+
 A call has to use the result of a function, unless its line says `ignorable val`. `///` above a
 line is its documentation.
 
-`Ptr.from_ref` and `Ptr.from_mut` give the address of a value, and `Ptr.null_mut` a pointer to
-nothing. `p.is_null` asks for one, and `p.read`, `p.write` and `p.add` work with the memory there.
+## Texts, Lists and Values
 
+The module `C` changes values into what C takes, and back. It needs `use Nozomi.C`:
+
+| | |
+| --- | --- |
+| `C.Text.from text` | A copy with a 0 at its end, or an error if there is a 0 in the text. Its `.start` is the `const char *` |
+| `C.read_text p` | A copy of the text at `p` as an Option. It is `None` for a null pointer, and if it isn't UTF-8. `unsafe` |
+| `C.start numbers` | Where the items of a Vector start, without a copy. `C.start_mut &mut numbers` is for a function that writes to them |
+| `C.list p count` | So many items at `p` as a `&Vector<T>`, without a copy. `unsafe` |
+| `C.pointer &mut value` | The address of a value as a `void *` |
+| `C.value p` | The value that such a `void *` leads to, as a `&mut T`. `unsafe` |
+| `C.pointer_to p` | Any pointer as a `void *` |
+
+`Ptr.from_mut &mut place` is for a parameter through which C gives a result, and `Ptr.null_mut` is a
+pointer to nothing. `p.is_null` asks for one. `p.read`, `p.write` and `p.add` work with the memory
+at `p`.
+
+```fsharp numbers.nz
+use Nozomi.C
+
+extern "c" as LibC
+  val strtol : *const u8 -> *mut *mut u8 -> i32 -> i64
+
+/// The number at the start of a text, and what follows it.
+let number (text: &String) : Result<(i64, String), String> =
+  let in_c = try C.Text.from text
+  let mut rest = Ptr.null_mut
+  // SAFETY: `in_c` ends in 0, and `rest` leads to a part of it.
+  let (found, rest) = unsafe
+    let found = LibC.strtol in_c.start (Ptr.from_mut &mut rest) 10
+    (found, C.read_text rest.as_const)
+  Ok (found, rest.unwrap_or "")
+
+let main () =
+  let (found, rest) = try number "42 apples"
+  print "#{found} and '#{rest}'"
+```
+
+```text
+42 and ' apples'
+```
+
+- A `C.Text` needs a name: `let in_c = try C.Text.from text`. Without one it ends with its line, and
+  a pointer to it leads nowhere.
 - Whoever made memory gives it back: what C made goes to the function that the library has for
   that, and never the other way around.
 - A pointer to a value of Nozomi is right only as long as the value stays where it is. A Vector
@@ -104,8 +174,8 @@ nothing. `p.is_null` asks for one, and `p.read`, `p.write` and `p.add` work with
 
 ## What Is Missing
 
-- Texts, structs with fields, and functions that C calls.
-- Functions with any number of arguments such as `printf`, unions, and macros. Write a `const` for
+- Functions that C calls.
+- Functions with any number of arguments such as `printf`, unions, arrays in a struct, and macros. Write a `const` for
   a number that a header gives with `#define`.
 - `nozomi run --check-unsafe` can't look into C.
 - A [crate for Rust](rust-crates.md#calling-nozomi-from-rust) can't use a C library.

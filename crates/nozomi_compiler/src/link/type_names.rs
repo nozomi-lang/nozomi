@@ -37,6 +37,7 @@ pub(super) fn wrappers_as_structs(items: Vec<Stmt>) -> Vec<Stmt> {
             deriving: vec![],
             attributes: vec![],
             is_distinct: true,
+            is_c: false,
             span,
         }),
         other => other,

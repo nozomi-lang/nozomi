@@ -1022,10 +1022,11 @@ impl<'a> Printer<'a> {
                     put!(self, "{derives}{open}struct {name}_parts{args} {{\n");
                     inside += "parts.";
                 } else {
-                    put!(self, "{derives}{seen}struct {name}{args} {{\n");
+                    let layout = if t.is_c { "#[repr(C)]\n" } else { "" };
+                    put!(self, "{derives}{layout}{seen}struct {name}{args} {{\n");
                 }
 
-                let is_reversed = self.is_reversed(&t.ty, "");
+                let is_reversed = !t.is_c && self.is_reversed(&t.ty, "");
 
                 for i in 0..fields.len() {
                     let f = &fields[if is_reversed { fields.len() - 1 - i } else { i }];

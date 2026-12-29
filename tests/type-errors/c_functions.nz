@@ -2,6 +2,8 @@ extern "c" as LibC
   struct file
   struct time
     hour: i32
+  struct Pair<T>
+    first: T
   val abs : i32 -> i32
   val abs : i64 -> i64
   val puts : &String -> i32

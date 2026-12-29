@@ -2067,6 +2067,16 @@ pub fn ptr_from_ref<T>(x: &T) -> *const T { x }
 pub fn ptr_as_const<T>(p: *mut T) -> *const T { p }
 /// A Table keeps its places, which are smaller, in a block of words.
 pub fn ptr_cast<T, U>(p: *mut T) -> *mut U { p.cast() }
+#[inline(always)]
+pub fn c_start<T>(items: List<'_, T>) -> *const T { items.0.as_ptr() }
+#[inline(always)]
+pub fn c_start_mut<T>(items: &mut Vector<T>) -> *mut T { items.as_mut_ptr() }
+/// `count` can be 0 where the pointer is null.
+#[inline(always)]
+pub fn c_list<'a, T>(start: *const T, count: usize) -> List<'a, T> {
+    // SAFETY: only `unsafe` code calls this, and it vouches for the items.
+    List(if start.is_null() { &[] } else { unsafe { std::slice::from_raw_parts(start, count) } })
+}
 pub fn ptr_is_null<P: Pointer>(p: P) -> bool { p.at().is_null() }
 pub fn ptr_add<P: Pointer>(p: P, n: usize) -> P { p.add(n) }
 pub fn ptr_read<P: Pointer>(p: P) -> P::To { unsafe { p.at().read() } }
@@ -2198,6 +2208,7 @@ pub fn hash<K: Hash>(key: &K, seed: u64) -> u64 {
     h.0
 }
 /// The 8 bytes from `at` on, the first one in the lowest place.
+#[inline(always)]
 pub fn eight_bytes(bytes: List<'_, u8>, at: usize) -> u64 { u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap()) }
 pub fn trailing_zeros(x: u64) -> u32 { x.trailing_zeros() }
 /// Fewer than eight bytes as a number. For so few, a call of `memcpy` takes longer than the

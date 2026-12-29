@@ -388,6 +388,7 @@ impl Parser<'_> {
             deriving,
             attributes,
             is_distinct: false,
+            is_c: false,
             span: self.span_from(start),
         }))
     }

@@ -439,6 +439,12 @@ fn lower_from<'a>(
         program.unused = l.unused_part(file, own_main).map(Box::new);
     }
 
+    for item in &file.items {
+        if let ast::Stmt::Struct(s) = item {
+            l.c_struct(s);
+        }
+    }
+
     l.errors.sort_by_key(|e| e.span.start);
     l.errors.dedup_by(|a, b| a.span == b.span && a.message == b.message);
     if l.errors.is_empty() {

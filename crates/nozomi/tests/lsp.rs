@@ -1128,7 +1128,7 @@ fn completes_what_fits_at_the_cursor() {
         assert!(at(line).is_empty(), "{line}");
     }
 
-    assert_eq!(names(completions(&mut c, &dir, "use Nozomi.‸\n"))[..2], ["Block", "Channel"]);
+    assert_eq!(names(completions(&mut c, &dir, "use Nozomi.‸\n"))[..2], ["Block", "C"]);
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 

@@ -622,6 +622,7 @@ impl<'a> Checker<'a> {
             match (tn.as_str(), name) {
                 ("Intrinsics", "free") => self.need_unsafe(span, "freeing memory"),
                 ("Intrinsics", "resize") => self.need_unsafe(span, "resizing memory"),
+                ("Intrinsics", "c_list") => self.need_unsafe(span, "looking at memory of C"),
                 _ => {}
             }
 
@@ -1225,6 +1226,9 @@ pub(super) fn builtin_static(tn: &str, name: &str) -> Option<&'static str> {
         ("Intrinsics", "hash") => "T -> u64 -> u64",
         ("Intrinsics", "replace") => "T -> T -> T",
         ("Intrinsics", "part_of") => "T -> usize -> usize -> &T",
+        ("Intrinsics", "c_start") => "Vector<T> -> ConstPtr<T>",
+        ("Intrinsics", "c_start_mut") => "Vector<T> -> MutPtr<T>",
+        ("Intrinsics", "c_list") => "ConstPtr<T> -> usize -> &Vector<T>",
         ("Intrinsics", "eight_bytes") => "Vector<u8> -> usize -> u64",
         ("Intrinsics", "trailing_zeros") => "u64 -> u32",
         ("Intrinsics", "nearest") => "u64 -> usize -> f64?",

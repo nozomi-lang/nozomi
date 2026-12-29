@@ -1,0 +1,37 @@
+struct Text
+  with_end: String
+
+impl Text
+  let from text =
+    fail "C can't take a text that has a 0 in it" if text.bytes.contains 0
+    let mut with_end = String.with_capacity (text.len + 1)
+    with_end.push_str text
+    with_end.push '\0'
+    Ok (Text { with_end })
+
+  let start &self = start self.with_end.bytes
+
+unsafe let read_text from =
+  return None if from.is_null
+  let mut count = 0
+
+  // SAFETY: the caller vouches for a 0, and nothing after it is read.
+  unsafe
+    while (from.add count).read != 0
+      count += 1
+
+    String.from_utf8 (list from count)
+
+let start items = Intrinsics.c_start items
+let start_mut items = Intrinsics.c_start_mut items
+
+unsafe let list from count =
+  // SAFETY: the caller vouches for the items.
+  unsafe Intrinsics.c_list from count
+
+let pointer value = pointer_to (Ptr.from_mut value)
+let pointer_to from = Intrinsics.cast from
+
+unsafe let value from =
+  // SAFETY: the caller vouches for what is there.
+  unsafe &mut *(Intrinsics.cast from)

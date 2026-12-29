@@ -1633,6 +1633,7 @@ pub(super) fn last_expr_span(e: &Expr) -> Span {
 pub(super) fn last_calls(e: &Expr, out: &mut Vec<Span>) {
     match &e.kind {
         ExprKind::Call(f, _) => out.push(f.span.clone()),
+        ExprKind::Unsafe(of) => last_calls(of, out),
         ExprKind::If { then, else_: Some(other), .. } | ExprKind::IfLet { then, else_: Some(other), .. } => {
             last_calls(then, out);
             last_calls(other, out);

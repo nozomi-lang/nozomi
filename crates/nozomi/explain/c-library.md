@@ -1,5 +1,6 @@
 An `extern` block, or what `package.toml` says about its library, is wrong. C and Nozomi
-share numbers, `bool` and pointers, so a function can't take or give anything else.
+share numbers, `bool`, pointers, and the structs in the block, so a function can't take or
+give anything else.
 
 ```nozomi
 extern "c" as LibC
@@ -12,13 +13,15 @@ Write the types as the header of the library has them. A `const char *` is the a
 the first byte, and the text ends at a 0:
 
 ```nozomi
+use Nozomi.C
+
 extern "c" as LibC
   val strlen : *const u8 -> usize
 
 let main () =
-  let tea = Vector.from b"tea\0"
+  let tea = try C.Text.from "tea"
   // SAFETY: there is a 0 at the end, where C stops.
-  print (unsafe LibC.strlen (Ptr.from_ref &tea[0]))
+  print (unsafe LibC.strlen tea.start)
 ```
 
 Any library but `c` and `m` needs a line under `[c]` in `package.toml`: `z = { lib = "z" }`, or

@@ -208,9 +208,88 @@ fn a_module_keeps_its_functions_and_a_test_calls_them() {
     assert!(code == Some(1) && out.contains("only the file with this `extern` block can use `Mine`"), "{out}");
 }
 
+const STRUCTS_IN_C: &str = "\
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+struct mixed { int8_t a; double b; bool c; int16_t d; void *e; uint8_t f; };
+struct point { double x, y; };
+struct small { uint8_t a; float b; };
+struct line { struct point from, to; uint8_t type; };
+
+double add_mixed(struct mixed m) { return m.a + m.b + m.c + m.d + (m.e == NULL) + m.f; }
+double add_mixed_at(const struct mixed *m) { return add_mixed(*m); }
+void fill_mixed(struct mixed *m) { *m = (struct mixed) { 1, 2.25, false, -3, m, 4 }; }
+struct point swapped(struct point p) { return (struct point) { p.y, p.x }; }
+struct small next_small(struct small s, int8_t by) { return (struct small) { s.a + by, s.b * 2 }; }
+struct line turned(struct line l) { return (struct line) { l.to, l.from, l.type + 1 }; }
+void move_all(struct point *points, size_t count, double by) {
+  for (size_t i = 0; i < count; i++) points[i].x += by;
+}
+const struct point *origin(void) { static const struct point p = { 0.5, 1.5 }; return &p; }
+";
+
+const STRUCTS: &str = "\
+use Nozomi.C
+
+extern \"mine\" as Mine
+  struct Mixed
+    a: i8
+    b: f64
+    c: bool
+    d: i16
+    e: *mut ()
+    f: u8
+  struct Point deriving Copy, Clone
+    x: f64
+    y: f64
+  struct Small
+    a: u8
+    b: f32
+  struct Line
+    from_point: Point
+    to_point: Point
+    kind: u8
+  val add_mixed : Mixed -> f64
+  val add_mixed_at : *const Mixed -> f64
+  val fill_mixed : *mut Mixed -> ()
+  val swapped : Point -> Point
+  val next_small : Small -> i8 -> Small
+  val turned : Line -> Line
+  val move_all : *mut Point -> usize -> f64 -> ()
+  val origin : () -> *const Point
+
+let main () =
+  let mut mixed = Mine.Mixed { a: -1, b: 2.5, c: true, d: -300, e: Ptr.null_mut, f: 200 }
+  let point = Mine.Point { x: 1.0, y: 2.0 }
+  let mut points = [point, Mine.Point { x: 3.0, y: 4.0 }]
+
+  // SAFETY: the block has the structs as the C file does, and `points` has two.
+  unsafe
+    print (Mine.add_mixed_at (Ptr.from_ref &mixed))
+    Mine.fill_mixed (Ptr.from_mut &mut mixed)
+    print \"#{mixed.a} #{mixed.b} #{mixed.c} #{mixed.d} #{mixed.e.is_null} #{mixed.f}\"
+    print (Mine.add_mixed mixed)
+    let back = Mine.swapped point
+    print \"#{back.x} #{back.y} #{(Mine.swapped back).x}\"
+    let small = Mine.next_small (Mine.Small { a: 250, b: 1.25 }) (-50)
+    print \"#{small.a} #{small.b}\"
+    let line = Mine.turned (Mine.Line { from_point: point, to_point: back, kind: 7 })
+    print \"#{line:?}\"
+    Mine.move_all (C.start_mut &mut points) points.len 10.0
+    print \"#{points[0].x} #{points[1].x}\"
+    print Mine.origin.read.y
+";
+
 const TYPES: &str = "\
 extern \"c\" as LibC
   struct file
+  struct Bad
+    name: String
+    next: *mut Bad
+    inner: file
+    code: Code
   val puts : &String -> i32
   val name : String -> i32
   val getchar : () -> char
@@ -219,9 +298,22 @@ extern \"c\" as LibC
   val next : *mut file -> *mut file?
   val fclose : *mut file -> i32
 
+struct Code
+  number: i32
+
 let main () =
   print (unsafe LibC.fclose Ptr.null_mut)
 ";
+
+#[test]
+fn a_struct_has_the_layout_of_c() {
+    let folder = package("structs", IN_FOLDER, STRUCTS);
+    static_library(&folder, STRUCTS_IN_C);
+    let expected = "-96.5\n1 2.25 false -3 false 4\n4.25\n2.0 1.0 1.0\n200 2.5\n\
+        Line { from_point: Point { x: 2.0, y: 1.0 }, to_point: Point { x: 1.0, y: 2.0 }, kind: 8 }\n\
+        11.0 13.0\n1.5\n";
+    assert_eq!(nozomi(&folder, &["run", "main.nz"]), (Some(0), expected.into()));
+}
 
 #[test]
 fn some_types_are_not_the_same_in_c() {
@@ -233,15 +325,27 @@ fn some_types_are_not_the_same_in_c() {
         ("`puts` can't take `&String`", "a text of C is `*const u8`, or `*mut u8` if the function changes it"),
         ("`name` can't take `String`", "a text of C is `*const u8`"),
         ("`getchar` can't give `char`", "the `char` of C is `u8`, or `i8` where it can be negative"),
-        ("`close` can't take `LibC.file`", "write a pointer: `*mut LibC.file`"),
-        ("`wide` can't take `i128`", "C and Nozomi share numbers, `bool` and pointers"),
+        ("`close` can't take `LibC.file`", "write its fields in the block, or a pointer: `*mut LibC.file`"),
+        (
+            "`wide` can't take `i128`",
+            "C and Nozomi share numbers, `bool`, pointers, and the structs in an `extern` block",
+        ),
         ("`next` can't give `*mut LibC.file?`", "write `*mut LibC.file`, and ask it `.is_null`"),
     ] {
         let at = out.find(&format!("error[c-library]: the C function {error}\n")).expect(error);
         assert!(out[at..].contains(help), "no {help}:\n{out}");
     }
 
-    assert_eq!(out.matches("error[").count(), 6, "{out}");
+    for (field, help) in [
+        ("`name` of the C struct `Bad` can't be `String`", "a text of C is `*const u8`"),
+        ("`inner` of the C struct `Bad` can't be `LibC.file`", "write its fields in the block, or a pointer"),
+        ("`code` of the C struct `Bad` can't be `Code`", "a struct for C is in an `extern` block"),
+    ] {
+        let at = out.find(&format!("error[c-library]: the field {field}\n")).expect(field);
+        assert!(out[at..].contains(help), "no {help}:\n{out}");
+    }
+
+    assert_eq!(out.matches("error[").count(), 9, "{out}");
 }
 
 #[test]

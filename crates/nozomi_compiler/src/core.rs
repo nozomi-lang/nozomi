@@ -520,6 +520,8 @@ pub struct TypeDef {
     /// for a type that a crate for Rust shows without its fields.
     pub is_single: bool,
     pub deriving: Vec<String>,
+    /// It has the layout of C.
+    pub is_c: bool,
     pub kind: TypeKind,
     /// The functions of its `impl Drop`, `impl Clone`, `impl Eq` and
     /// `impl Ord`.

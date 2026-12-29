@@ -84,6 +84,12 @@ const MODULES: &[Part] = &[
     part("Path", r#"print (Path.join "a" "b")"#, "a/b"),
     part("Env", "print Env.args.len", "0"),
     part("Process", r#"print (Process.run "true" []).is_ok"#, "true"),
+    part(
+        "C",
+        r#"let hi = (C.Text.from "hi").unwrap
+  print ((unsafe C.read_text hi.start).unwrap_or "")"#,
+        "hi",
+    ),
     part("List", "print (List.from ['a', 'b']).len", "2"),
     part(
         "Block",
@@ -278,6 +284,8 @@ fn any_two_modules_work_in_one_program() {
     for slope in 0..side {
         programs.extend((0..side).map(|start| line(&|x| (x, start + slope * x))));
     }
+
+    programs.retain(|parts| !parts.is_empty());
 
     for (i, a) in parts.iter().enumerate() {
         for b in &parts[i + 1..] {

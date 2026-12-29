@@ -134,6 +134,8 @@ pub struct StructDef {
     pub attributes: Vec<Attribute>,
     /// It was `type UserId = distinct u64`.
     pub is_distinct: bool,
+    /// It is in an `extern` block. One without fields is only used behind a pointer.
+    pub is_c: bool,
     pub span: Span,
 }
 

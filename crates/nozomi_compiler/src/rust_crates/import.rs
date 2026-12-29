@@ -1646,6 +1646,7 @@ impl Importer {
             deriving: if display { vec!["Display".into()] } else { vec![] },
             attributes: vec![],
             is_distinct: false,
+            is_c: false,
             span: span.clone(),
         }));
         let ty = written_type(&self_ty);
@@ -3410,6 +3411,7 @@ impl Importer {
                 deriving,
                 attributes: vec![],
                 is_distinct: false,
+                is_c: false,
                 span: self.span.clone(),
             }));
         } else {
