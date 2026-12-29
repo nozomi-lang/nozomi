@@ -273,6 +273,18 @@ fn an_unknown_method_gives_a_hint() {
     assert_eq!(hints, expected, "{err}");
 }
 
+/// The hints that `check` gives for a program of the corpus of errors.
+fn hints_for(program: &str) -> Vec<String> {
+    let path = format!("{}/../../tests/{program}", env!("CARGO_MANIFEST_DIR"));
+    let (_, _, err) = nozomi(&["check", &path]);
+    err.lines().filter_map(|l| l.trim().strip_prefix("= help: ")).map(String::from).collect()
+}
+
+#[test]
+fn the_error_of_files_is_found() {
+    assert_eq!(hints_for("type-errors/error_of_files.nz"), ["the error of files and folders is `Io.Error`"]);
+}
+
 /// Methods of other languages, on each kind of built-in type.
 #[test]
 fn a_method_of_another_language_gives_a_hint() {

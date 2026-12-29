@@ -2142,12 +2142,11 @@ impl Linker {
                     .filter(|d| listed(d))
                     .find(|d| d.eq_ignore_ascii_case(next) || d.starts_with(next) || next.starts_with(d.as_str()))
                     .cloned();
-                self.error(
-                    "unknown-name",
-                    span,
-                    format!("the {module} has no `{next}`"),
-                    near.map(|n| format!("did you mean `{n}`?")),
-                );
+                let help = near.map(|n| format!("did you mean `{n}`?")).or_else(|| {
+                    let is_io = *next == "Error" && matches!(self.modules[m].name.as_str(), "Fs" | "Env" | "Path");
+                    is_io.then(|| "the error of files and folders is `Io.Error`".into())
+                });
+                self.error("unknown-name", span, format!("the {module} has no `{next}`"), help);
                 return None;
             };
             t = found;

@@ -1,0 +1,3 @@
+let read () : Result<String, Fs.Error> = Fs.read "a.txt"
+
+let main () = print "#{read.is_ok}"
