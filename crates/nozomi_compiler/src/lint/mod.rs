@@ -8,9 +8,10 @@ mod walk;
 
 pub(crate) use walk::{leaves, walk};
 
-use crate::ast::{File, Span};
+use crate::ast::{File, Span, Type};
 use crate::check::CheckError;
 use crate::link::Sources;
+use std::collections::HashMap;
 
 /// These fire on good code too, so only `nozomi lint --pedantic` shows them.
 pub const PEDANTIC: &[&str] = &["wildcard-match"];
@@ -18,14 +19,18 @@ pub const PEDANTIC: &[&str] = &["wildcard-match"];
 #[derive(Default)]
 pub struct Found {
     pub warnings: Vec<CheckError>,
+    /// The names that change and that nothing reads. For a `&mut`, a change is a use.
+    pub unread: Vec<CheckError>,
     /// Each attribute, and the statement it is about.
     pub attributes: Vec<(Span, Span)>,
 }
 
 /// The warnings to show, in order, without those that the program expects
-/// with `#[expect(unused-variable)]`.
-pub(crate) fn settle(found: Found, file: &File, sources: &Sources) -> Vec<CheckError> {
-    let Found { mut warnings, attributes } = found;
+/// with `#[expect(unused-variable)]`. `borrows` has the names that stand for a borrow.
+pub(crate) fn settle(found: Found, borrows: &HashMap<usize, Type>, file: &File, sources: &Sources) -> Vec<CheckError> {
+    let Found { mut warnings, unread, attributes } = found;
+    let is_mut = |w: &CheckError| matches!(borrows.get(&w.span.start), Some(Type::Ref { mutable: true, .. }));
+    warnings.extend(unread.into_iter().filter(|w| !is_mut(w)));
     let is_own = |span: &Span| !file.library.iter().chain(&file.other_packages).any(|l| l.contains(&span.start));
     let mut expected = Vec::new();
 

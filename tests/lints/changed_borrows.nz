@@ -1,0 +1,23 @@
+let first (xs: &mut Vector<u32>) : &mut u32 = &mut xs[0]
+
+let main () =
+  let mut xs: Vector<u32> = [1, 2]
+  let mut count = Map.new
+  count.insert "a" 1u32
+
+  // Each of these changes what it leads to.
+  let mut head = first &mut xs
+  head += 5
+  let mut found = (count.get_mut "a").unwrap
+  found = 7
+  let place = &mut xs[1]
+  place += 1
+
+  // Nobody sees these changes.
+  let mut copied = xs[0]
+  copied += 1
+  let mut largest = xs.first.unwrap_or 0
+  largest += 1
+
+  let unused = first &mut xs
+  print "#{xs:?} #{count:?}"

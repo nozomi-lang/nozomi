@@ -1,0 +1,3 @@
+changed_borrows.nz:17:7: warning[unused-variable]: `copied` gets a value, but nothing reads it
+changed_borrows.nz:19:7: warning[unused-variable]: `largest` gets a value, but nothing reads it
+changed_borrows.nz:22:7: warning[unused-variable]: nothing uses `unused`

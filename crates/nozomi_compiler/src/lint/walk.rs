@@ -162,6 +162,11 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
             w.help = Some(format!("remove it, or call it `_{name}` if this is on purpose"));
             let is_alone = l.span.len() == name.len();
             w.fix = Fix::insert(Applies::Maybe, l.span.start, "_").filter(|_| is_alone);
+
+            if l.is_changed {
+                let unread = self.out.warnings.pop();
+                self.out.unread.extend(unread);
+            }
         }
     }
 
