@@ -50,7 +50,7 @@ use crate::core::*;
 use crate::dyn_traits::{dyn_type, is_dyn};
 use crate::fix::{Applies, Fix};
 use crate::lanes::lanes;
-use crate::rust_crates::{is_foreign, Crates, RustTy, EQ, NEG, NOT};
+use crate::rust_crates::{is_foreign, Crates, RustTy, EQ, FROM, NEG, NOT};
 use borrows::Inside;
 use futures::number;
 pub(crate) use generic::trait_name;

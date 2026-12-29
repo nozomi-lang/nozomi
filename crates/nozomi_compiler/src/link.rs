@@ -32,7 +32,7 @@ use crate::packages::{self, Packages};
 use crate::program::same_file;
 use crate::rust_crates::{
     has_own_type, is_number, text_name, written_type, Crates, CratesFor, Derives, Found, Implemented, Importer, Own,
-    Package, Problem, RustFamily, RustModule, RustTrait, RustTy, COW, EQ, INDEX, INDEX_MUT, NEG, NOT,
+    Package, Problem, RustFamily, RustModule, RustTrait, RustTy, COW, EQ, FROM, INDEX, INDEX_MUT, NEG, NOT,
 };
 use crate::steps::step;
 use nozomi_syntax::lexer::{lex, TokenKind};
@@ -3145,6 +3145,7 @@ impl Linker {
             ExprKind::Index(..) => INDEX,
             ExprKind::Unary(UnOp::Neg, _) => NEG,
             ExprKind::Unary(UnOp::Not, _) => NOT,
+            ExprKind::Try { label: None, .. } => FROM,
             _ => "",
         };
 

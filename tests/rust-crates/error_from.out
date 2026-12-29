@@ -1,0 +1,11 @@
+7
+Io(Custom { kind: Other, error: "no such drink" })
+Read(ReadError(20))
+5
+At(3, ReadError(40))
+10
+AnyError("line 4")
+AnyError("line 3")
+ReadError(60)
+Read(ReadError(70))
+read 80

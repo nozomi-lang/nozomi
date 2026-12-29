@@ -1492,6 +1492,46 @@ let main () =
     assert_eq!(open_hinted("hints-select", source), source.replace("let text =", "let text: String ="));
 }
 
+/// Nothing in the code says that `try` makes one error out of another one.
+#[test]
+fn hints_show_what_try_makes_of_an_error() {
+    let dir = workspace("hints-try");
+    let krate = dir.join("drinks");
+    std::fs::create_dir_all(krate.join("src")).unwrap();
+    let manifest = "[package]\nname = \"drinks\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n";
+    std::fs::write(krate.join("Cargo.toml"), manifest).unwrap();
+    let library = "#[derive(Debug)]
+pub struct Cold;
+#[derive(Debug)]
+pub struct Bad(pub Cold);
+impl From<Cold> for Bad { fn from(e: Cold) -> Self { Bad(e) } }
+pub fn pour(n: u32) -> Result<u32, Cold> { if n > 9 { Ok(n) } else { Err(Cold) } }
+pub fn serve(n: u32) -> Result<u32, Bad> { Ok(pour(n)?) }
+";
+    std::fs::write(krate.join("src/lib.rs"), library).unwrap();
+    std::fs::write(dir.join("package.toml"), "[rust]\ndrinks = { path = \"drinks\" }\n").unwrap();
+    let source = "use Rust.drinks.{pour, serve, Bad}
+
+let both (n: u32) : Result<u32, Bad> =
+  let a = 5u32 + try pour n
+  let b = a + 1 |> try pour
+  Ok (a + b + try serve n)
+
+let main () = print \"#{both 1:?}\"
+";
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let uri = path_to_uri(&dir.join("main.nz"));
+    c.did_open(&uri, 1, source);
+    let shown = hinted(&mut c, &uri, source, 0..100);
+    assert_eq!(c.shutdown_and_exit(), 0);
+
+    let made = "try into Bad pour";
+    let expected =
+        source.replace("try pour", made).replace("let a =", "let a: u32 =").replace("let b =", "let b: u32 =");
+    assert_eq!(shown, expected);
+}
+
 /// An editor shows both for the same name.
 #[test]
 fn hover_and_hints_say_the_same_type() {

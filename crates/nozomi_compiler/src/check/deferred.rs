@@ -618,6 +618,10 @@ impl<'a> Checker<'a> {
                     }
                 }
 
+                if self.makes_error(&f, &t, &span) {
+                    return None;
+                }
+
                 let is_library = match &t {
                     Ty::Con(en, _) => match self.enums.get(en) {
                         Some(info) => info.at == 0 || self.library.iter().any(|r| r.contains(&info.at)),
@@ -625,9 +629,14 @@ impl<'a> Checker<'a> {
                     },
                     _ => true,
                 };
+                let is_of_crate = self.is_rust(&t);
                 let (fs, ts) = (self.show(&f), self.show(&t));
                 let e = self.error("type-mismatch", &span, format!("`try` can't turn a `{fs}` error into `{ts}`"));
-                e.help = Some(if is_library {
+                e.help = Some(if is_of_crate {
+                    "`try` uses the `impl From` that a crate has for two of its errors, and there is none for these. \
+                     Make the error with `.map_err`, or return a `Result<…, Error>`, which takes any error"
+                        .into()
+                } else if is_library {
                     "write `: Result<(), Error>` on the function so `try` can take errors of different types".into()
                 } else {
                     format!("add a variant `| Name {fs} from` to `{ts}`, or name one here: `try … else .Variant`")

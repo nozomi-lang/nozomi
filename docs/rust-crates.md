@@ -579,6 +579,22 @@ To keep the type, write it: `Result<File, Rust.std.io.Error>`, or a variant
 `| Io Rust.std.io.Error from` in an enum of your own. A `Vector<Error>` takes the error of
 `open` above, and not that of `File.open`.
 
+## From One Error to Another
+
+A crate can say how the error of another one becomes its own, with an `impl From`. `try` uses
+it, as `?` does in Rust. `tera` has one for the error of `serde_json`:
+
+```fsharp
+let read (text: &String) : Result<Rust.serde_json.Value, Rust.tera.Error> =
+  let value = try Rust.serde_json.from_str text
+  Ok value
+```
+
+Only `try` does this, and your editor shows it there: `try into Rust.tera.Error`. The `impl` has
+to be for these two errors. One for any error, as `anyhow` has it, doesn't count, and neither
+does one with conditions or one for a text. There, write what makes the error:
+`try (read text).map_err Rust.tera.Error.json`.
+
 ## Calling Nozomi From Rust
 
 A Rust project can use code in Nozomi as a crate. Write a `.nzi` file next to the `.nz`,

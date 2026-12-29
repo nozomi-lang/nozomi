@@ -291,7 +291,7 @@ impl<'a> Checker<'a> {
             let given = [tt.clone(), vt.clone()];
             let changes = operator_key(&format!("Rust.{}=.0", op.text())).unwrap_or("");
 
-            if self.rust_impls(changes, &given, span).is_empty() {
+            if self.rust_impls(changes, &given, None, span).is_empty() {
                 let t = self.rust_operator(op.text(), &given, span);
                 self.expect(&tt, &t, span);
             } else {
@@ -406,7 +406,7 @@ impl<'a> Checker<'a> {
         let itself = match op {
             Some(op) => [format!("{}=", op.text()), op.text().to_string()].iter().any(|name| {
                 let key = operator_key(&format!("Rust.{name}.0")).unwrap_or("");
-                !self.rust_impls(key, &given, span).is_empty()
+                !self.rust_impls(key, &given, None, span).is_empty()
             }),
             None => self.could_be(&target, value),
         };

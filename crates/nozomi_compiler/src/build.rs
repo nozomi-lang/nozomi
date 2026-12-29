@@ -363,6 +363,8 @@ pub struct Analysis {
     pub borrows: HashMap<usize, Type>,
     pub own_fields: MethodFields,
     pub variants: HashMap<Span, String>,
+    /// See `Facts::made_errors`.
+    pub made_errors: HashMap<Span, Ty>,
     pub interface_spans: HashMap<Span, Span>,
     pub mod_targets: Vec<(Span, Span)>,
     pub use_targets: Vec<(Span, UseTarget)>,
@@ -461,6 +463,7 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
     let mut borrows = HashMap::new();
     let mut own_fields = HashMap::new();
     let mut variants = HashMap::new();
+    let mut made_errors = HashMap::new();
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
 
@@ -472,16 +475,17 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
             let mut ft = HashMap::new();
             let mut st = HashMap::new();
             collect_typed_stmts(&file.items, &typed, &mut et, &mut ft, &mut st);
-            (et, ft, st, typed.params, facts.variants)
+            (et, ft, st, typed.params, facts.variants, facts.made_errors)
         }));
 
         match checked {
-            Ok((et, ft, st, ps, vs)) => {
+            Ok((et, ft, st, ps, vs, made)) => {
                 expr_types = et;
                 fn_types = ft;
                 self_types = st;
                 params = ps;
                 variants = vs;
+                made_errors = made;
             }
             Err(_) => {
                 eprintln!("nozomi lsp: compiler panicked while recovering types for broken file `{path}`");
@@ -495,6 +499,7 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
         collect_typed_stmts(&file.items, &typed, &mut expr_types, &mut fn_types, &mut self_types);
         params = typed.params.clone();
         variants = facts.variants;
+        made_errors = facts.made_errors;
 
         if !type_errors.is_empty() {
             errors = type_errors;
@@ -551,6 +556,7 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
         borrows,
         own_fields,
         variants,
+        made_errors,
         interface_spans,
         mod_targets,
         use_targets,

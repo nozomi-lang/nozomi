@@ -2996,7 +2996,14 @@ impl Importer {
                     continue;
                 }
 
-                let wanted = known(left) || left.get("primitive").is_some() && right.is_some_and(known);
+                let wanted = match right {
+                    // An `impl<E: Error> From<E>` is for any error, and not for these two.
+                    Some(right) if key == FROM => {
+                        let is_for_all = bounds_of(imp).iter().all(|(_, bounds)| bounds.is_empty());
+                        is_for_all && known(left) && right.has("resolved_path").is_some() && known(right)
+                    }
+                    _ => known(left) || left.get("primitive").is_some() && right.is_some_and(known),
+                };
 
                 if !wanted {
                     continue;
@@ -3071,7 +3078,11 @@ impl Importer {
         let item = items.iter().find(|i| inner(i).0 == "function" && name(i) != "ne").ok_or("it has no function")?;
         let version = *self.versions.entry(key.into()).or_default();
         let full = format!("Rust.{key}.{version}");
-        let module = if key == EQ { "cmp" } else { "ops" };
+        let module = match key {
+            EQ => "cmp",
+            FROM => "convert",
+            _ => "ops",
+        };
         let path = Path::Method(left.clone(), Some((format!("::std::{module}::{of}"), args)), name(item).into());
         let (mut def, mut f) = self.signature(item, &full, path, &scope)?;
 
@@ -3080,9 +3091,12 @@ impl Importer {
         }
 
         // An ordinary function: the value on the left is its first parameter.
-        def.receiver = None;
-        def.params.insert(0, self.param("left".into(), &f.params[0]));
-        def.walks.iter_mut().for_each(|i| *i += 1);
+        if key != FROM {
+            def.receiver = None;
+            def.params.insert(0, self.param("left".into(), &f.params[0]));
+            def.walks.iter_mut().for_each(|i| *i += 1);
+        }
+
         add_generics(&mut def, &mut f, &left, &bounds);
         *self.versions.entry(key.into()).or_default() += 1;
         self.crates.fns.insert(full, vec![f]);
@@ -3581,7 +3595,7 @@ impl Importer {
             let short = declared.path.last().map(|s| s.as_str()).unwrap_or("");
             let std = STD.contains(&declared.path[0].as_str());
             // Operators are written as such.
-            let is_operator = OPERATORS.iter().any(|o| o.0 == short);
+            let is_operator = OPERATORS.iter().any(|o| o.0 == short && o.1 != FROM);
 
             is_order = std && short == "Ord";
 

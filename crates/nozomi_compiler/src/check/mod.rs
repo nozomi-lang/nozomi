@@ -33,8 +33,8 @@ use crate::lanes::lanes;
 use crate::link::written_name;
 use crate::lint::Found;
 use crate::rust_crates::{
-    is_family, is_foreign, is_version_of, operator_key, trait_method, ASKED, EQ, INDEX, ITEM, LENT_ITEM, NEG, NOT,
-    OBJECT, SAME,
+    is_family, is_foreign, is_version_of, operator_key, trait_method, ASKED, EQ, FROM, INDEX, ITEM, LENT_ITEM, NEG,
+    NOT, OBJECT, SAME,
 };
 use crate::Whole;
 use exhaustive::*;
@@ -396,6 +396,8 @@ pub struct Facts {
     pub variants: HashMap<Span, String>,
     /// The enum and the variant that each `try` wraps its error in, if it does.
     pub wrapped_errors: HashMap<Span, (String, String)>,
+    /// What each `try` makes of a crate's error with the `impl From` of a crate, if it does.
+    pub made_errors: HashMap<Span, Ty>,
     /// The types of `main`'s parameters: what the command line is read as.
     pub main: Vec<Ty>,
     /// `main` gives the code that the program ends with.
@@ -480,6 +482,8 @@ pub struct Checker<'a> {
     variant_enums: HashMap<Span, String>,
     /// See `Facts::wrapped_errors`.
     wrapped_errors: HashMap<Span, (String, String)>,
+    /// See `Facts::made_errors`.
+    made_errors: HashMap<Span, Ty>,
     int_lits: Vec<(Span, Whole, Ty)>,
     /// The `let`s of a name without a type, which is where a number gets one.
     untyped: Vec<(Span, Ty)>,
@@ -667,6 +671,7 @@ pub fn check_file_typed(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Foun
     let mut facts = Facts {
         variants: std::mem::take(&mut c.variant_enums),
         wrapped_errors: std::mem::take(&mut c.wrapped_errors),
+        made_errors: std::mem::take(&mut c.made_errors),
         ..Facts::default()
     };
 
@@ -786,6 +791,7 @@ impl<'a> Checker<'a> {
             int_ops: Vec::new(),
             variant_enums: HashMap::new(),
             wrapped_errors: HashMap::new(),
+            made_errors: HashMap::new(),
             par_depth: 0,
             breaks: false,
             is_endless: false,

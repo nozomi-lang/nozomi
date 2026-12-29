@@ -430,9 +430,12 @@ const OPERATORS: &[(&str, &str)] = &[
     ("Index", INDEX),
     ("IndexMut", INDEX_MUT),
     ("PartialEq", EQ),
+    ("From", FROM),
 ];
 /// Only between two types: `bytes == "tea"`.
 pub const EQ: &str = "==";
+/// What `try` makes of one error of a crate for another one. No operator, but found like one.
+pub const FROM: &str = "->";
 pub const NEG: &str = "-x";
 pub const NOT: &str = "!x";
 pub const INDEX: &str = "[]";

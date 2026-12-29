@@ -961,12 +961,13 @@ impl<'a> Lowerer<'a> {
 
     /// Is there an impl of this operator for these values?
     pub(super) fn has_operator(&mut self, key: &str, args: &[&Expr], span: &Span) -> bool {
-        self.rust_impl(key, args, span).is_some()
+        self.rust_impl(key, args, None, span).is_some()
     }
 
     /// The impl that takes these values. Rust often has four: `a * b`,
-    /// `&a * b`, `a * &b` and `&a * &b`. A variable is lent if one allows it.
-    fn rust_impl(&mut self, key: &str, args: &[&Expr], span: &Span) -> Option<&'a FnDef> {
+    /// `&a * b`, `a * &b` and `&a * &b`. A variable is lent if one allows it. With `made`, only
+    /// one that gives this type.
+    pub(super) fn rust_impl(&mut self, key: &str, args: &[&Expr], made: Option<&Ty>, span: &Span) -> Option<&'a FnDef> {
         let mut best: Option<(usize, &'a FnDef)> = None;
 
         for i in 0.. {
@@ -983,7 +984,9 @@ impl<'a> Lowerer<'a> {
             let types = types.map(|(id, t)| (self.t.params[*id as usize].0.clone(), self.crates.inside(t))).collect();
             let params: Vec<RustTy> = f.params.iter().map(|p| self.settled_type(&p.with(&types))).collect();
             let known = |t: &RustTy| !t.any(&|t| matches!(t, RustTy::Param(_)));
-            let fits = params.iter().zip(args).all(|(p, a)| known(p) && self.is_type(p, a.ty.strip(), span));
+            let ret = self.settled_type(&f.ret.with(&types));
+            let fits = params.iter().zip(args).all(|(p, a)| known(p) && self.is_type(p, a.ty.strip(), span))
+                && made.is_none_or(|t| self.is_type(&ret, t, span));
 
             if !fits || params.len() != args.len() {
                 continue;
@@ -1004,7 +1007,7 @@ impl<'a> Lowerer<'a> {
     }
 
     pub(super) fn rust_operator(&mut self, key: &str, args: Vec<Expr>, span: &Span) -> Expr {
-        let Some(def) = self.rust_impl(key, &args.iter().collect::<Vec<_>>(), span) else {
+        let Some(def) = self.rust_impl(key, &args.iter().collect::<Vec<_>>(), None, span) else {
             self.unsupported(span, "this operator on a Rust type");
             return unit(span);
         };

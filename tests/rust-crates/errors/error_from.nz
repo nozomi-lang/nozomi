@@ -1,0 +1,32 @@
+use Rust.shapes.error_from.{
+  app,
+  only_into,
+  read,
+  read_at,
+  unrelated,
+  AppError,
+  OnlyInto,
+  ReadError,
+}
+
+let words (n: u32) : Result<u32, String> = if n < 10 then Ok n else Err "too large"
+
+// The crate has no `impl From` for these.
+let other (n: u32) : Result<u32, AppError> = Ok (try unrelated n)
+let into (n: u32) : Result<u32, AppError> = Ok (try only_into n)
+let back (n: u32) : Result<u32, ReadError> = Ok (try app n)
+
+// This one wants something of the error in the brackets.
+let some (n: u32) : Result<u32, OnlyInto> = Ok (try read_at n)
+
+// It has one for a `String`, but that is no error of a crate.
+let text (n: u32) : Result<u32, AppError> = Ok (try words n)
+
+// Only `try` uses them.
+let passed (n: u32) : Result<u32, AppError> = read n
+let failed (n: u32) : Result<u32, AppError> = Err (ReadError n)
+let given (e: AppError) = print "#{e}"
+
+let main () =
+  given (ReadError 1)
+  print "#{other 1:?} #{into 1:?} #{back 1:?} #{text 1:?} #{some 1:?} #{passed 1:?} #{failed 1:?}"

@@ -744,6 +744,10 @@ impl<'a> Lowerer<'a> {
             }
         }
 
+        if let Some(def) = self.rust_impl(FROM, &[&e], Some(target), span) {
+            return self.call_rust(def, None, None, vec![(None, Arg::Core(e))], None, None, span);
+        }
+
         self.unsupported(span, "this error conversion");
         e
     }

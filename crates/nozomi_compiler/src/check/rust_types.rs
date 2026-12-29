@@ -427,8 +427,9 @@ impl<'a> Checker<'a> {
     }
 
     /// The impls of an operator that take these values: what each takes, and
-    /// what it returns. Those that only differ in what they borrow are one.
-    pub(super) fn rust_impls(&mut self, key: &str, given: &[Ty], span: &Span) -> Vec<Operator> {
+    /// what it returns, which is `made` if that is known. Those that only differ in what they
+    /// borrow are one.
+    pub(super) fn rust_impls(&mut self, key: &str, given: &[Ty], made: Option<&Ty>, span: &Span) -> Vec<Operator> {
         let mut out: Vec<Operator> = Vec::new();
 
         for id in self.operators.get(key).cloned().unwrap_or_default() {
@@ -436,7 +437,9 @@ impl<'a> Checker<'a> {
             let Ty::Fn(params, ret) = self.node_scheme_ty(id, span) else { continue };
             let waits = self.deferred.split_off(before);
             let takes: Vec<Ty> = params.into_iter().map(|p| p.ty).collect();
-            let fits = takes.len() == given.len() && takes.iter().zip(given).all(|(a, b)| self.could_be(a, b));
+            let fits = takes.len() == given.len()
+                && takes.iter().zip(given).all(|(a, b)| self.could_be(a, b))
+                && made.is_none_or(|t| self.could_be(&ret, t));
             let shown = |c: &Self, ts: &[Ty]| ts.iter().map(|t| c.show(t)).collect::<Vec<_>>();
 
             if fits && !out.iter().any(|o| shown(self, &o.takes) == shown(self, &takes)) {
@@ -447,13 +450,29 @@ impl<'a> Checker<'a> {
         out
     }
 
+    /// Does a crate have an `impl From` that makes this error of another one? `try` uses it.
+    pub(super) fn makes_error(&mut self, from: &Ty, to: &Ty, span: &Span) -> bool {
+        if !self.is_rust(from) || !self.is_rust(to) {
+            return false;
+        }
+
+        let mut fits = self.rust_impls(FROM, std::slice::from_ref(from), Some(to), span);
+
+        let Some(Operator { takes, ret, waits }) = fits.pop().filter(|_| fits.is_empty()) else { return false };
+        self.deferred.extend(waits);
+        self.expect(&takes[0], from, span);
+        self.expect(&ret, to, span);
+        self.made_errors.insert(span.clone(), self.resolve(to));
+        true
+    }
+
     /// The type of an operator on Rust values: the impl for them says.
     pub(super) fn rust_operator(&mut self, key: &str, given: &[Ty], span: &Span) -> Ty {
         if given.iter().any(|t| self.is_open(t)) {
             self.solve(false);
         }
 
-        let mut fits = self.rust_impls(key, given, span);
+        let mut fits = self.rust_impls(key, given, None, span);
         // A generic impl comes after one for exactly this type.
         let exact = fits.iter().position(|f| !f.takes.iter().any(|t| self.is_open(t))).unwrap_or(0);
         let open = given.iter().any(|t| self.is_open(t));

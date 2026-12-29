@@ -1,0 +1,8 @@
+15: error[type-mismatch]: `try` can't turn a `Rust.shapes.error_from.Unrelated` error into `Rust.shapes.error_from.AppError`
+16: error[type-mismatch]: `try` can't turn a `Rust.shapes.error_from.OnlyInto` error into `Rust.shapes.error_from.AppError`
+17: error[type-mismatch]: `try` can't turn a `Rust.shapes.error_from.AppError` error into `Rust.shapes.error_from.ReadError`
+20: error[type-mismatch]: `try` can't turn a `Rust.shapes.error_from.At<Rust.shapes.error_from.ReadError>` error into `Rust.shapes.error_from.OnlyInto`
+23: error[type-mismatch]: `try` can't turn a `String` error into `Rust.shapes.error_from.AppError`
+26: error[type-mismatch]: expected `Result<u32, Rust.shapes.error_from.AppError>`, found `Result<u32, Rust.shapes.error_from.ReadError>`
+27: error[type-mismatch]: expected `Result<u32, Rust.shapes.error_from.AppError>`, found `Result<u32, Rust.shapes.error_from.ReadError>`
+31: error[type-mismatch]: expected `Rust.shapes.error_from.AppError`, found `Rust.shapes.error_from.ReadError`

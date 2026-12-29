@@ -429,8 +429,8 @@ impl Docs {
         let key = |item: &Json| {
             let tr = inner(item).1.has("trait")?;
             let declared = self.declared(tr.get("id").and_then(id)?)?;
-            let is_std =
-                matches!(&declared.path[..], [krate, ops, ..] if krate == "core" && (ops == "ops" || ops == "cmp"));
+            let is_std = matches!(&declared.path[..], [krate, module, ..]
+                if krate == "core" && ["ops", "cmp", "convert"].contains(&module.as_str()));
             super::OPERATORS.iter().find(|o| is_std && declared.path.last().is_some_and(|n| n == o.0)).map(|o| o.1)
         };
         let impls = self.index.iter().filter(|(_, item)| inner(item).0 == "impl");

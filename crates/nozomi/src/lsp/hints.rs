@@ -226,6 +226,14 @@ impl<'a> Hints<'a> {
         end.into_iter().for_each(|end| self.show((end..end, format!(" : {ty}"))));
     }
 
+    /// What this `try` makes of an error with the `impl From` of a crate, right after the word.
+    /// The step `|> try f` has the span of the whole pipe.
+    fn made_error(&mut self, e: &Expr, span: &Span, names: &mut TypeFormatter) {
+        let Some(ty) = self.analysis.made_errors.get(span) else { return };
+        let Some(at) = self.here(&e.span).filter(|at| self.text[at.clone()].starts_with("try")) else { return };
+        self.found.push((at.start + "try".len(), format!(" into {}", names.format_ty(ty))));
+    }
+
     /// What the trait says that this method returns. The type that was found has no borrows.
     fn promised(&self, f: &FnDef, of: &ImplDef) -> Option<Type> {
         let name = nozomi_compiler::eval::type_last_name(of.trait_name.as_ref()?)?;
@@ -433,6 +441,10 @@ impl<'a> Hints<'a> {
             | ExprKind::Exit(e)
             | ExprKind::Closure { body: e, .. } => self.expr(e, names),
             ExprKind::Call(f, args) => self.exprs([&**f].into_iter().chain(args.iter().map(|a| &a.value)), names),
+            ExprKind::Binary(BinOp::Pipe, a, b) if matches!(b.kind, ExprKind::Try { .. }) => {
+                self.made_error(b, &e.span, names);
+                self.exprs([&**a, &**b], names);
+            }
             ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) | ExprKind::Range { start: a, end: b, .. } => {
                 self.exprs([&**a, &**b], names)
             }
@@ -450,6 +462,8 @@ impl<'a> Hints<'a> {
             }
             ExprKind::Function(arms) => self.arms(arms, names),
             ExprKind::Try { expr, label } => {
+                self.made_error(e, &e.span, names);
+
                 let label = match label {
                     Some(TryLabel::Context(e)) => Some(&**e),
                     Some(TryLabel::Variant { payload, .. }) => payload.as_deref(),

@@ -1,0 +1,54 @@
+use Rust.shapes.error_from.{
+  app,
+  open,
+  read,
+  read_at,
+  unrelated_at,
+  AnyError,
+  AppError,
+  ReadError,
+}
+
+/// `try` uses the `impl From` that the crate has for these two errors, as Rust's `?` does.
+let sum (name: &String) (n: u32) : Result<u32, AppError> =
+  let a = try open name
+  let b = try read n
+  let c = n |> try read_at
+  let d = try app n
+  Ok (a + b + c + d)
+
+let placed (n: u32) : Result<u32, AppError> =
+  let mut all = 0
+  for i in [1, n]
+    all += try read_at i
+  Ok all
+
+/// One of the impls is for an `At` with anything in it.
+let any (n: u32) (is_other: bool) : Result<u32, AnyError> =
+  let a = if is_other then try unrelated_at n else try read_at n
+  Ok (a + try read n)
+
+/// The same error stays as it is, and `Error` still takes all of them.
+let same (n: u32) : Result<u32, ReadError> = Ok (try read n)
+let message (n: u32) : Result<u32, Error> = Ok (try sum "tea" n)
+
+let show<E: Display> (r: Result<u32, E>) =
+  match r with
+    | Ok n -> print n
+    | Err e -> print "#{e}"
+
+let main () =
+  show (sum "tea" 2)
+  show (sum "coffee" 2)
+  show (sum "tea" 20)
+  show (placed 4)
+  show (placed 40)
+  show (any 5 true)
+  show (any 50 true)
+  show (any 50 false)
+  show (same 60)
+  show (message 70)
+
+  match sum "tea" 80 with
+    | Err (.Read e) -> print "read #{e.0}"
+    | _ -> print "something else"

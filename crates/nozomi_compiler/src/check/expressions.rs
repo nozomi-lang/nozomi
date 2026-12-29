@@ -1047,7 +1047,7 @@ impl<'a> Checker<'a> {
                 let given = [lt.clone(), rt.clone()];
                 let is_mixed = (self.is_rust(&lt) || self.is_rust(&rt)) && !self.could_be(&lt, &rt);
 
-                if is_mixed && !self.rust_impls(EQ, &given, span).is_empty() {
+                if is_mixed && !self.rust_impls(EQ, &given, None, span).is_empty() {
                     return self.rust_operator(EQ, &given, span);
                 }
 
