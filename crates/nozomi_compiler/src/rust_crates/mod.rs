@@ -47,6 +47,9 @@ pub struct Crates {
     /// The associated types of traits, by the name of a `RustTy::Assoc`, and what
     /// each impl says they are.
     pub families: HashMap<String, Vec<RustFamily>>,
+    /// The types that the program names by an alias, such as `toml::Table`. `rustdoc` leaves
+    /// out a trait of another crate that is written for the alias.
+    pub aliases: Vec<RustTy>,
 }
 
 /// See `Family` in the syntax tree.

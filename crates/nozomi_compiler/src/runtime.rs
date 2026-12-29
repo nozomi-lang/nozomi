@@ -1232,6 +1232,12 @@ pub fn rust_array<T, const N: usize>(items: Vec<T>) -> [T; N] {
 pub fn rust_at_mut<'a, T>(v: &'a mut [T], i: usize, at: &str) -> &'a mut T { let i = index(i, v.len(), at); &mut v[i] }
 pub fn rust_range<T>(r: Range<T>) -> std::ops::Range<T> { r.start..r.end }
 pub fn range_from<T>(r: std::ops::Range<T>) -> Range<T> { Range { start: r.start, end: r.end } }
+pub fn rust_parse<T: std::str::FromStr>(s: Str<'_>) -> Result<T, String> where T::Err: std::fmt::Display {
+    rust_parsed(s.0.parse())
+}
+pub fn rust_parsed<T, E: std::fmt::Display>(made: Result<T, E>) -> Result<T, String> {
+    made.map_err(|e| e.to_string().into())
+}
 pub fn rust_error(e: Error) -> Box<dyn std::error::Error + Send + Sync> { rust_text(e.0).into() }
 
 // ---- standard library stand-ins

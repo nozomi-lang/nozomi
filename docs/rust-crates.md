@@ -149,6 +149,14 @@ let page (url: Url) = Page { pairs: url.query_pairs.collect, url }
   becomes a `�`, without an error, so that `String` is no longer the name of the file. If you
   need such files, give Rust the value that has the path, such as the `DirEntry`.
 
+`parse` makes a value of a Rust type that has `FromStr`, if something says which type it is.
+As for numbers, the error is a text:
+
+```fsharp
+use Rust.std.net.IpAddr
+
+let read (text: &String) : Result<IpAddr, String> = text.parse
+```
 
 `==` compares a Rust value with one of another type if its crate can do that, such as the
 `Bytes` of `bytes` with a text: `name == "tea"`.

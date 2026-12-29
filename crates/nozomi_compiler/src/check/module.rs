@@ -706,7 +706,7 @@ impl<'a> Checker<'a> {
         // `==` is missing); `sort` and `max` need `Ord`, which they don't.
         if tr == "Compare" {
             let is_float = matches!(self.resolve(ty), Ty::Con(ref n, _) if FLOATS.contains(&n.as_str()))
-                || matches!(self.resolve(ty), Ty::Var(v) if matches!(self.vars[v as usize].kind, Kind::Float | Kind::Num));
+                || matches!(self.resolve(ty), Ty::Var(v) if matches!(self.vars[v as usize].kind, Kind::Float | Kind::Num | Kind::Parsed));
             return if is_float { Some(true) } else { self.implements(ty, "Ord") };
         }
 
@@ -750,7 +750,7 @@ impl<'a> Checker<'a> {
             Ty::Var(v) => match self.vars[v as usize].kind {
                 Kind::Int => Some(int_traits.contains(&tr)),
                 Kind::Float => Some(float_traits.contains(&tr)),
-                Kind::Num if float_traits.contains(&tr) => Some(true),
+                Kind::Num | Kind::Parsed if float_traits.contains(&tr) => Some(true),
                 _ => None,
             },
             Ty::Param(p) => {

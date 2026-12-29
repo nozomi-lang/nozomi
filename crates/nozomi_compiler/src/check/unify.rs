@@ -53,6 +53,7 @@ impl<'a> Checker<'a> {
             (Kind::Int, Ty::Con(n, _)) => INTS.contains(&n.as_str()),
             (Kind::Float, Ty::Con(n, _)) => FLOATS.contains(&n.as_str()),
             (Kind::Num, Ty::Con(n, _)) => INTS.contains(&n.as_str()) || FLOATS.contains(&n.as_str()),
+            (Kind::Parsed, Ty::Con(n, _)) => n.starts_with("Rust.") || Self::kind_accepts(Kind::Num, t),
             _ => false,
         }
     }
@@ -61,6 +62,7 @@ impl<'a> Checker<'a> {
         use Kind::*;
         Some(match (a, b) {
             (Any, k) | (k, Any) => k,
+            (Parsed, k) | (k, Parsed) => k,
             (Num, k) | (k, Num) => k,
             (Int, Int) => Int,
             (Float, Float) => Float,
@@ -335,7 +337,7 @@ impl<'a> Checker<'a> {
             Ty::Var(v) => match self.vars[v as usize].kind {
                 Kind::Int => "{integer}".into(),
                 Kind::Float => "{float}".into(),
-                Kind::Num => "{number}".into(),
+                Kind::Num | Kind::Parsed => "{number}".into(),
                 Kind::Any => "_".into(),
             },
             Ty::Con(n, args) if n == "Option" && args.len() == 1 => match self.resolve(&args[0]) {

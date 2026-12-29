@@ -1,0 +1,5 @@
+use Rust.shapes.Nick
+
+let main () =
+  let nick: Nick = "tea".parse |> .unwrap
+  print "#{nick:?}"

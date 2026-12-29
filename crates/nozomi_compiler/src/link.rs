@@ -2923,6 +2923,11 @@ impl Linker {
             self.members.insert(member.to_string());
         }
 
+        // `parse` makes a Rust type with it.
+        if matches!(&e.kind, ExprKind::Field(_, name) if name == "parse") {
+            self.members.insert("from_str".into());
+        }
+
         if let Some(names) = self.dotted(e) {
             let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
 

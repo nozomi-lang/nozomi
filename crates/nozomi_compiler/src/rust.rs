@@ -3279,7 +3279,9 @@ impl{args} nz::Show for {name}{args} {{
             }
             _ => {
                 let turbofish = match (n, &e.ty) {
-                    ("string.parse" | "string.parse_base", Ty::Result(t, _)) => format!("::<{}>", self.ty(t)),
+                    ("string.parse" | "string.parse_base" | "rust.parse", Ty::Result(t, _)) => {
+                        format!("::<{}>", self.ty(t))
+                    }
                     ("alloc" | "ptr.null" | "ptr.null_mut", Ty::Ptr(t, _)) => format!("::<{}>", self.ty(t)),
                     ("lanes.all" | "lanes.load", Ty::Lanes(of, n)) => format!("::<{of}, {n}>"),
                     ("lanes.from", Ty::Lanes(of, count)) => format!("::<{of}, _, {count}>"),

@@ -225,7 +225,7 @@ impl<'a> Checker<'a> {
     }
 
     fn is_open_number(&self, t: &Ty) -> bool {
-        matches!(self.resolve(t), Ty::Var(v) if matches!(self.vars[v as usize].kind, Kind::Int | Kind::Num))
+        matches!(self.resolve(t), Ty::Var(v) if matches!(self.vars[v as usize].kind, Kind::Int | Kind::Num | Kind::Parsed))
     }
 
     /// An `&&` or `||` between values that nothing says the type of is one

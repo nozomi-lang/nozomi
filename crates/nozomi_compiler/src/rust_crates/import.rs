@@ -457,6 +457,8 @@ impl Importer {
                 }
                 "type_alias" => {
                     let known = self.alias(&docs, id);
+                    let whole = |t: &&RustTy| !t.any(&|t| matches!(t, RustTy::Param(_)));
+                    self.crates.aliases.extend(known.as_ref().ok().filter(whole).cloned());
 
                     match known.map_err(|why| (format!("`{full}` can't be used yet: {why}"), None))? {
                         RustTy::Named(name, args) if args.iter().all(|a| matches!(a, RustTy::Param(_))) => {

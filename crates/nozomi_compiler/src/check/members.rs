@@ -353,6 +353,8 @@ impl<'a> Checker<'a> {
 
                         if name == "parse_base" {
                             self.require_kind(&parts[0], Kind::Int, span, "`parse_base`");
+                        } else if let Ty::Var(v) = self.resolve(&parts[0]) {
+                            self.vars[v as usize].kind = Kind::Parsed;
                         }
                     }
                 }

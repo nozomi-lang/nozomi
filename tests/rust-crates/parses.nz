@@ -1,0 +1,23 @@
+use Rust.shapes.{Shape, Stock}
+use Rust.std.net.IpAddr
+
+let read (text: &String) : Result<IpAddr, String> = text.parse
+
+/// `parse` makes a Rust type that has `FromStr`, and still numbers.
+let main () =
+  let shape: Shape = "dot".parse |> .unwrap
+  print "#{shape:?}"
+  print "#{read "127.0.0.1":?}"
+  print "#{read "home":?}"
+  let wrong: Result<Shape, String> = "star".parse
+  match wrong with
+    | Ok shape -> print "#{shape:?}"
+    | Err text -> print "#{text} #{text.len}"
+  let n: u32 = "42".parse |> .unwrap
+  let all: Vector<IpAddr> = ["1.1.1.1", "8.8.8.8"].map fun x -> x.parse.unwrap
+  print "#{n + 1} #{all.len} #{"7".parse.unwrap + 1i64}"
+
+  let stock: Stock = "tea=3\nrice=5".parse |> .unwrap
+  print "#{stock.find "rice":?}"
+  let broken: Result<Stock, String> = "tea=many".parse
+  print "#{broken:?}"

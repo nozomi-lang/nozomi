@@ -740,6 +740,45 @@ impl<'a> Lowerer<'a> {
         fits.min_by_key(|f| f.0).map(|f| f.1)
     }
 
+    /// `text.parse` for a type with Rust's `FromStr`. An error is a text, as for a number.
+    pub(super) fn rust_parse(&mut self, text: Expr, to: &Ty, span: &Span) -> Expr {
+        let Ty::Named(n, _) = to else { return unit(span) };
+        let is_from_str = |path: &Path| matches!(path, Path::Method(_, Some((tr, _)), _) if tr.ends_with("::FromStr"));
+
+        let Some(def) = self
+            .rust_version(n, "from_str", to)
+            .filter(|d| is_from_str(&self.crates.fns[&format!("{n}.{}", d.name)][0].path))
+        else {
+            if self.crates.aliases.contains(&self.crates.inside(to)) {
+                return ex(Kind::Std("rust.parse", vec![text]), Ty::Result(bx(to.clone()), bx(Ty::Str)), span);
+            }
+
+            let message = format!("a text can't be parsed into a `{to}`: Rust's `FromStr` isn't there for it");
+            self.error("missing-impl", span, message);
+            return ex(Kind::Todo, Ty::Result(bx(to.clone()), bx(Ty::Str)), span);
+        };
+
+        let owner = Owner { name: n.clone(), ty: Some(to.clone()) };
+        let made = self.call_rust(def, Some(owner), None, vec![(None, Arg::Core(text))], None, span);
+
+        let has_text = match &made.ty {
+            Ty::Result(_, e) => match &**e {
+                Ty::Named(n, _) => self.crates.types.get(n).is_some_and(|t| t.display),
+                Ty::Str => return made,
+                e => *e == Ty::Error,
+            },
+            _ => false,
+        };
+
+        if !has_text {
+            let e = self.error("unsupported", span, "the error of this `parse` can't be shown as a text");
+            e.help = Some(format!("call `{n}.from_str`, which gives the error itself"));
+            return unit(span);
+        }
+
+        ex(Kind::Std("rust.parsed", vec![made]), Ty::Result(bx(to.clone()), bx(Ty::Str)), span)
+    }
+
     /// The method that a Rust trait has for this type of the program.
     pub(super) fn trait_impl(&mut self, name: &str, x: &Expr, span: &Span) -> Option<&'a FnDef> {
         let mut best = None;

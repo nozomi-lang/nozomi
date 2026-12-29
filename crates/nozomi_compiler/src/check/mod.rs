@@ -96,6 +96,8 @@ enum Kind {
     Int,
     Float,
     Num,
+    /// What `parse` makes of a text: a number, or a Rust type.
+    Parsed,
 }
 
 struct VarInfo {
@@ -1192,7 +1194,7 @@ impl<'a> Checker<'a> {
 
             let kind = self.vars[v].kind;
 
-            if matches!(kind, Kind::Int | Kind::Num) && seen.insert(v) {
+            if matches!(kind, Kind::Int | Kind::Num | Kind::Parsed) && seen.insert(v) {
                 let span = self.vars[v].born_at.clone();
 
                 if self.errors.iter().any(|e| e.span == span) {
@@ -1230,7 +1232,7 @@ fn kind_name(k: Kind) -> &'static str {
     match k {
         Kind::Int => "an integer",
         Kind::Float => "a float",
-        Kind::Num => "a number",
+        Kind::Num | Kind::Parsed => "a number",
         Kind::Any => "a value",
     }
 }

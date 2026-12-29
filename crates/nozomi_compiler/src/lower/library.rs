@@ -99,7 +99,10 @@ impl<'a> Lowerer<'a> {
                 match name {
                     "lower" => std("string.lower", xs, ty),
                     "upper" => std("string.upper", xs, ty),
-                    "parse" => std("string.parse", xs, ty),
+                    "parse" => match &ty {
+                        Ty::Result(to, _) if is_rust(to) => self.rust_parse(xs.remove(0), to, span),
+                        _ => std("string.parse", xs, ty),
+                    },
                     "parse_base" => std("string.parse_base", xs, ty),
                     "find_from" => self.core_string("search_from", xs, ty, span),
                     "bytes" | "trim" | "trim_start" | "trim_end" => self.core_string(name, xs, ty.by_ref(), span),

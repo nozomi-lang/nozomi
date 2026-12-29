@@ -1802,3 +1802,21 @@ pub mod packs {
         x.weight()
     }
 }
+
+/// `rustdoc` leaves out what is written for the alias, as for `toml::Table`.
+mod stock {
+    pub type Stock = crate::Table<String, u32>;
+    pub type Sizes = crate::Table<u32, u32>;
+
+    impl std::str::FromStr for Stock {
+        type Err = std::num::ParseIntError;
+        fn from_str(text: &str) -> Result<Stock, Self::Err> {
+            let mut stock = Stock::new();
+            for (name, count) in text.lines().filter_map(|l| l.split_once('=')) {
+                let _ = stock.put(name.into(), count.parse()?);
+            }
+            Ok(stock)
+        }
+    }
+}
+pub use stock::{Sizes, Stock};
