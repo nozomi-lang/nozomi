@@ -1,0 +1,10 @@
+  slept 1
+work of 1
+  slept 100
+work of 100
+  slept 200
+work of 200
+  slept 1
+  slept 60
+  slept 100
+["work of 100", "work of 60"]

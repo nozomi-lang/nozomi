@@ -1,0 +1,27 @@
+// A crate can give back a task that has begun. It goes on wherever it is awaited then.
+
+use Rust.futures.future.{join_all, select_all}
+
+let async work (time: u64) : String =
+  await Task.scope fun tasks -> tasks.spawn (part time)
+  match await Time.sleep (millis 1) with
+    | Ok () -> "work of #{time}"
+    | Err why -> "#{why}"
+
+let async part (time: u64) =
+  match await Time.sleep (millis time) with
+    | Ok () -> print "  slept #{time}"
+    | Err why -> print "  #{why}, not #{time}"
+
+let async main () =
+  let (first, _, rest) = await (select_all [work 1, work 100, work 200])
+  print first
+
+  // By another crate, and by the program itself.
+  let (first, _, mut rest) = await (select_all rest)
+  print first
+  let Some last = rest.pop else return
+  print (await last)
+
+  let (_, _, rest) = await (select_all [work 1, work 60, work 100])
+  print "#{await (join_all rest):?}"

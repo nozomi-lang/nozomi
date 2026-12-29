@@ -7,11 +7,24 @@ use std::task::{RawWaker, RawWakerVTable};
 
 /// Whom to tell that a task can go on, if a crate polls it.
 #[derive(Default)]
-struct Outside(RefCell<Option<Waker>>);
+struct Outside(RefCell<Option<PolledBy>>);
+#[derive(Clone)]
+enum PolledBy {
+    Crate(Waker),
+    /// `select_all` gives back the tasks that aren't done, and the program can await them itself.
+    Task(Rc<Task>),
+}
 impl Outside {
     fn wake(&self) -> bool {
-        let waker = self.0.borrow().clone();
-        waker.map(Waker::wake).is_some()
+        let by = self.0.borrow().clone();
+
+        match by {
+            Some(PolledBy::Crate(waker)) => waker.wake(),
+            Some(PolledBy::Task(task)) => wake(&task),
+            None => return false,
+        }
+
+        true
     }
 }
 
@@ -20,11 +33,12 @@ fn our_waker() -> &'static Waker { &OUR_WAKER }
 // SAFETY: it has no data.
 static OUR_WAKER: Waker = unsafe { Waker::new(std::ptr::null(), &OURS) };
 static OURS: RawWakerVTable = RawWakerVTable::new(|_| RawWaker::new(std::ptr::null(), &OURS), |_| (), |_| (), |_| ());
+fn is_ours(context: &Context) -> bool { std::ptr::eq(context.waker().vtable(), &OURS) }
 
 impl<T> Fut<'_, T> {
     #[inline]
     fn look_who_polls(&mut self, context: &Context) {
-        if !std::ptr::eq(context.waker().vtable(), &OURS) && !self.0.is_of_crate() {
+        if !is_ours(context) && !self.0.is_of_crate() {
             let work = std::mem::replace(&mut self.0, Box::pin(std::future::pending::<()>()));
             self.0 = Box::pin(OfCrate { work: Some(work), task: Task::new(None) });
         }
@@ -34,7 +48,8 @@ impl<T> Fut<'_, T> {
 struct OfCrate<'a> { work: Option<Pin<Box<dyn Give + 'a>>>, task: Rc<Task> }
 impl Give for OfCrate<'_> {
     unsafe fn give(mut self: Pin<&mut Self>, context: &mut Context, to: *mut ()) -> bool {
-        *self.task.outside.0.borrow_mut() = Some(context.waker().clone());
+        let by = if is_ours(context) { PolledBy::Task(task()) } else { PolledBy::Crate(context.waker().clone()) };
+        *self.task.outside.0.borrow_mut() = Some(by);
         self.task.is_ready.set(false);
         let outside = HERE.with(|h| h.task.replace(self.task.clone()));
         let work = self.work.as_mut().expect("only `drop` takes it");

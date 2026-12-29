@@ -1,0 +1,5 @@
+[package]
+name = "futures_go_on"
+
+[rust]
+futures = "0.3"
