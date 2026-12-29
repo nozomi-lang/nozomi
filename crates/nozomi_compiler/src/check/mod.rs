@@ -398,6 +398,8 @@ pub struct Facts {
     pub singles: HashSet<Span>,
     /// And where it is an `f64`.
     pub doubles: HashSet<Span>,
+    /// Where an operation gives a Duration.
+    pub durations: HashSet<Span>,
     /// The enum of each `.Variant`, by its span: two enums can have
     /// variants of the same name.
     pub variants: HashMap<Span, String>,
@@ -714,6 +716,8 @@ pub fn check_file_typed(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Foun
                 facts.singles.insert(span);
             } else if n == "f64" {
                 facts.doubles.insert(span);
+            } else if crate::link::is_duration(&n) {
+                facts.durations.insert(span);
             }
         }
     }

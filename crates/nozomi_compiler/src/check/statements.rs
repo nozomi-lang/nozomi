@@ -324,6 +324,7 @@ impl<'a> Checker<'a> {
         }
 
         if let Some(t) = op.and_then(|op| self.scales_duration(op, (target, &tt), (value, &vt), span)) {
+            self.int_ops.push((span.clone(), t.clone()));
             return self.expect(&tt, &t, &value.span);
         }
 
@@ -335,6 +336,10 @@ impl<'a> Checker<'a> {
             }
 
             self.require_kind(&tt, Kind::Num, span, &format!("`{}=`", op.text()));
+            self.int_ops.push((span.clone(), tt.clone()));
+        }
+
+        if op.is_some_and(|op| self.adds_durations(op, &tt, &vt)) {
             self.int_ops.push((span.clone(), tt.clone()));
         }
 

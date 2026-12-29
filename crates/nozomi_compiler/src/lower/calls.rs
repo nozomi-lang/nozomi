@@ -1309,6 +1309,10 @@ impl<'a> Lowerer<'a> {
             Ty::Named(of, _) if [&self.t.set, &self.t.sorted_map].contains(&&Some(of.clone())) => {
                 self.library_method(of, "new", vec![], vec![], v, v.clone(), span)
             }
+            v if is_duration(v) => {
+                let zero = ex(Kind::Int(0u64.into()), Ty::Int("u64"), span);
+                ex(Kind::Struct(vec![("nanos".into(), zero)]), v.clone(), span)
+            }
             _ => ex(Kind::Std("default", vec![]), v.clone(), span),
         };
 

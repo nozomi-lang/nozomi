@@ -1,0 +1,19 @@
+// A new entry of a Map starts at a Duration of zero.
+
+use Nozomi.SortedMap
+
+let main () =
+  let mut waits: Map<String, Duration> = Map.new
+  waits["tea"] += secs 2
+  waits["tea"] += millis 500
+  waits["tea"] *= 3
+  waits["tea"] /= 2u8
+  waits["none"] *= 3
+  print "#{(waits.get "tea").unwrap} #{(waits.get "none").unwrap} #{(waits.get "cake").is_none}"
+
+  let mut sorted: SortedMap<u32, Duration> = SortedMap.new
+  sorted[4] += secs 1
+  sorted[4] *= 60u16
+  sorted[1] /= 5
+  for (key, time) in &sorted
+    print "#{key} #{time}"

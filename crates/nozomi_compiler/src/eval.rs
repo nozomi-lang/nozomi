@@ -149,6 +149,7 @@ pub struct Interp<'a> {
     pub int_ops: HashMap<Span, IntType>,
     pub singles: HashSet<Span>,
     pub doubles: HashSet<Span>,
+    durations: HashSet<Span>,
     variant_enums: HashMap<Span, String>,
     wrapped_errors: HashMap<Span, (String, String)>,
     map_entries: HashMap<Span, String>,
@@ -212,6 +213,7 @@ pub fn run_in(world: World, file: &File, start: &str, facts: crate::check::Facts
     it.int_ops = facts.int_ops.into_iter().map(|(span, name)| (span, IntType::new(name))).collect();
     it.singles = facts.singles;
     it.doubles = facts.doubles;
+    it.durations = facts.durations;
     it.main_types = facts.main;
     it.gives_code = facts.gives_code && start == "main";
     it.variant_enums = facts.variants;
@@ -251,6 +253,7 @@ impl<'a> Interp<'a> {
             int_ops: HashMap::new(),
             singles: HashSet::new(),
             doubles: HashSet::new(),
+            durations: HashSet::new(),
             variant_enums: HashMap::new(),
             wrapped_errors: HashMap::new(),
             map_entries: HashMap::new(),
@@ -957,6 +960,16 @@ impl<'a> Interp<'a> {
         }
     }
 
+    /// What `m[k] op= rhs` starts with if the key is new.
+    fn first_value(&self, rhs: &Value<'a>, span: &Span) -> Value<'a> {
+        let is_duration = |t: &&Rc<TypeInfo<'a>>| crate::link::is_duration(&t.name);
+
+        match self.types.values().find(is_duration).filter(|_| self.durations.contains(span)) {
+            Some(ty) => Value::Struct(Rc::new(Obj { ty: ty.clone(), fields: RefCell::new(vec![Value::Int(0)]) })),
+            None => builtins::zero_like(rhs),
+        }
+    }
+
     /// `target op= rhs`. `found` has what the target is a part of, and its index, if they
     /// are known already.
     fn assign(
@@ -1041,7 +1054,7 @@ impl<'a> Interp<'a> {
                         let old = match (old, op) {
                             (Some(v), _) => v,
                             (None, None) => Value::Unit,
-                            (None, Some(_)) => builtins::zero_like(&rhs),
+                            (None, Some(_)) => self.first_value(&rhs, span),
                         };
 
                         let new = combine(self, old)?;
@@ -1058,7 +1071,7 @@ impl<'a> Interp<'a> {
                     // A SortedMap inserts a missing key.
                     Value::Struct(_) => {
                         let old = match op {
-                            Some(_) => self.sorted_get(&b, &i, span)?.unwrap_or_else(|| builtins::zero_like(&rhs)),
+                            Some(_) => self.sorted_get(&b, &i, span)?.unwrap_or_else(|| self.first_value(&rhs, span)),
                             None => Value::Unit,
                         };
 
