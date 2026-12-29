@@ -13,6 +13,7 @@
 use crate::ast::{BinOp, Span};
 use crate::check::CheckError;
 use crate::lower::source_name;
+use crate::parallel::Answers;
 use crate::rust_crates::{Crates, RustFn, RustTy};
 use crate::Whole;
 use nozomi_syntax::table::{HashMap, HashSet, New};
@@ -256,8 +257,8 @@ pub struct Program {
     pub unused: Option<Box<Program>>,
     /// For `nozomi why`: `ranges.rs` fills it in for each function, if it is there.
     pub notes: Option<HashMap<String, crate::ranges::Notes>>,
-    pub(crate) holds_cache: std::cell::RefCell<HashMap<Ty, bool>>,
-    pub(crate) behind_cache: std::cell::RefCell<HashMap<Ty, bool>>,
+    pub(crate) holds_cache: Answers<Ty>,
+    pub(crate) behind_cache: Answers<Ty>,
 }
 
 /// Fields of `self`, by the names of the type and the method.
@@ -276,12 +277,12 @@ impl Program {
     }
     /// Clear cached type properties after `dyns` changes.
     pub fn clear_type_caches(&self) {
-        self.holds_cache.borrow_mut().clear();
-        self.behind_cache.borrow_mut().clear();
+        self.holds_cache.clear();
+        self.behind_cache.clear();
     }
     /// Does a value of this type have a borrow in it?
     pub fn holds(&self, t: &Ty) -> bool {
-        if let Some(&cached) = self.holds_cache.borrow().get(t) {
+        if let Some(cached) = self.holds_cache.get(t) {
             return cached;
         }
 
@@ -289,17 +290,13 @@ impl Program {
         let found = self.holds_in(t, &mut seen);
 
         if !found {
-            let mut cache = self.holds_cache.borrow_mut();
-
-            for ty in seen {
-                cache.insert(ty, false);
-            }
+            seen.into_iter().for_each(|ty| self.holds_cache.keep(ty, false));
         }
 
         found
     }
     fn holds_in(&self, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
-        if let Some(&cached) = self.holds_cache.borrow().get(t) {
+        if let Some(cached) = self.holds_cache.get(t) {
             return cached;
         }
 
@@ -318,7 +315,7 @@ impl Program {
                 let found = self.fields(t).iter().any(|f| self.holds_in(&f.ty, seen));
 
                 if found {
-                    self.holds_cache.borrow_mut().insert(t.clone(), true);
+                    self.holds_cache.keep(t.clone(), true);
                 }
 
                 found
@@ -374,7 +371,7 @@ pub fn gives_future(t: &Ty) -> bool {
 /// Is there a `&mut` in a value of this type that leads to more borrows? Those
 /// can last longer than the `&mut` does.
 pub fn has_behind(p: &Program, t: &Ty) -> bool {
-    if let Some(&cached) = p.behind_cache.borrow().get(t) {
+    if let Some(cached) = p.behind_cache.get(t) {
         return cached;
     }
 
@@ -382,11 +379,7 @@ pub fn has_behind(p: &Program, t: &Ty) -> bool {
     let found = has_behind_in(p, t, &mut seen);
 
     if !found {
-        let mut cache = p.behind_cache.borrow_mut();
-
-        for ty in seen {
-            cache.insert(ty, false);
-        }
+        seen.into_iter().for_each(|ty| p.behind_cache.keep(ty, false));
     }
 
     found
@@ -399,7 +392,7 @@ pub fn param_has_behind(p: &Program, t: &Ty) -> bool {
     }
 }
 fn has_behind_in(p: &Program, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
-    if let Some(&cached) = p.behind_cache.borrow().get(t) {
+    if let Some(cached) = p.behind_cache.get(t) {
         return cached;
     }
 
@@ -415,7 +408,7 @@ fn has_behind_in(p: &Program, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
             let found = p.fields(t).iter().any(|f| has_behind_in(p, &f.ty, seen));
 
             if found {
-                p.behind_cache.borrow_mut().insert(t.clone(), true);
+                p.behind_cache.keep(t.clone(), true);
             }
 
             found

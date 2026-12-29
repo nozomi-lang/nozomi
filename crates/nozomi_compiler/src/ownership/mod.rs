@@ -27,8 +27,9 @@ pub use lending::find as find_lending;
 
 use crate::ast::Span;
 use crate::check::CheckError;
-use crate::core::{Expr, Function, Kind, Program, Ty};
+use crate::core::{Closures, Expr, Function, Kind, Program, Ty};
 use crate::fix::{Applies, Fix};
+use crate::parallel;
 use nozomi_syntax::table::{HashSet, New};
 
 fn is_own(f: &Function, library: &[Span]) -> bool {
@@ -104,8 +105,11 @@ fn has_mut(t: &Ty) -> bool {
 }
 
 /// The copies that a move could replace.
-pub fn warnings(p: &Program, library: &[Span]) -> Vec<CheckError> {
-    graphs(p, library).flat_map(|g| flow::needless_clones(&g)).collect()
+pub fn warnings(p: &mut Program, library: &[Span]) -> Vec<CheckError> {
+    each_own(p, library, |p, i| flow::needless_clones(&graph::build(p, &p.fns[i])))
+        .into_iter()
+        .flat_map(|f| f.1)
+        .collect()
 }
 
 /// The errors in the functions that aren't part of the library. A function
@@ -122,7 +126,12 @@ pub fn check(p: &mut Program, library: &[Span]) -> Vec<CheckError> {
         }
     }
 
-    let mut found: Vec<Vec<CheckError>> = (0..p.fns.len()).map(|i| errors_in(p, i, library)).collect();
+    let mut found: Vec<Vec<CheckError>> = vec![Vec::new(); p.fns.len()];
+
+    for (i, seen) in each_own(p, library, look_at) {
+        found[i] = keep(p, i, seen);
+    }
+
     let mut tried = HashSet::new();
 
     loop {
@@ -158,10 +167,32 @@ fn errors_in(p: &mut Program, i: usize, library: &[Span]) -> Vec<CheckError> {
         return Vec::new();
     }
 
+    let seen = look_at(p, i);
+    keep(p, i, seen)
+}
+
+type Seen = (Vec<CheckError>, Closures);
+
+/// The errors in a function, and its closures.
+fn look_at(p: &Program, i: usize) -> Seen {
     let g = graph::build(p, &p.fns[i]);
     let (errors, closures) = flow::errors(&g);
+    ([errors, g.errors].concat(), closures)
+}
+
+fn keep(p: &mut Program, i: usize, (errors, closures): Seen) -> Vec<CheckError> {
     p.fns[i].closures = closures;
-    [errors, g.errors].concat()
+    errors
+}
+
+/// What `work` finds in each function that isn't part of the library, with its number.
+fn each_own<T: Send + 'static>(p: &mut Program, library: &[Span], work: fn(&Program, usize) -> T) -> Vec<(usize, T)> {
+    let own: Vec<usize> = (0..p.fns.len()).filter(|i| is_own(&p.fns[*i], library)).collect();
+    let count = own.len();
+    let ((back, ..), found) =
+        parallel::each((std::mem::take(p), own, work), count, |(p, own, work), i| (own[i], work(p, own[i])));
+    *p = back;
+    found
 }
 
 fn has_conflict(errors: &[CheckError]) -> bool {
@@ -201,6 +232,40 @@ fn suggest_fields(p: &mut Program, library: &[Span], methods: &mut fields::Metho
             let fields = fields.join(", ");
             e.help = Some(format!("`{name}` uses only `{fields}`: its `val` line can say `self {{ {fields} }}`"));
             e.fix = Fix::insert(Applies::Maybe, line.end, format!(" {{ {fields} }}"));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::build::{check, BuildError};
+
+    /// Many functions, so that several threads look at them, and each with what `wrong` says.
+    fn program(wrong: impl Fn(usize) -> &'static str) -> String {
+        let function = |i| format!("let f{i} (names: Vector<String>) : usize =\n{}\n\n", wrong(i));
+        let calls = |i| format!("  print (f{i} [\"a\"])\n");
+        (0..500).map(function).collect::<String>() + "let main () =\n" + &(0..500).map(calls).collect::<String>()
+    }
+
+    #[test]
+    fn errors_and_warnings_have_the_same_order_every_time() {
+        const MOVED: &str = "  let all = names\n  print all.len\n  names.len";
+        const CHANGED: &str = "  let mut all = names\n  let first = &all[0]\n  all.push \"b\"\n  first.len";
+        const CLONED: &str = "  let all = names.clone\n  all.len";
+        const FINE: &str = "  names.len";
+        let wrong = program(|i| [MOVED, FINE, CHANGED, CLONED][i * 7 % 4]);
+        let warned = program(|i| [CLONED, FINE][i % 2]);
+
+        for _ in 0..10 {
+            let Err(BuildError::Program(errors, _)) = check("main.nz", &wrong) else { panic!("it has mistakes") };
+            let expected =
+                (0..500).filter_map(|i| [Some("use-after-move"), None, Some("borrow-conflict"), None][i * 7 % 4]);
+            assert_eq!(errors.iter().map(|e| e.code).collect::<Vec<_>>(), expected.collect::<Vec<_>>());
+            assert!(errors.is_sorted_by_key(|e| e.span.start));
+
+            let Ok((warnings, _)) = check("main.nz", &warned) else { panic!("it has no mistakes") };
+            assert!(warnings.iter().all(|e| e.code == "needless-clone") && warnings.is_sorted_by_key(|e| e.span.start));
+            assert_eq!(warnings.len(), 250);
         }
     }
 }

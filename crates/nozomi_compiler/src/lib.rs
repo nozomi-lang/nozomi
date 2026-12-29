@@ -28,6 +28,7 @@ pub mod must_build;
 mod names;
 pub mod ownership;
 pub mod packages;
+mod parallel;
 mod pieces;
 pub mod print;
 pub mod program;

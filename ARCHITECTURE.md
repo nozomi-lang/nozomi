@@ -38,7 +38,8 @@ source ─ lexer ─ layout ─ parser ─┬─ tree ─ format            nozo
 
 `build.rs` calls the steps in this order, in `translate_program`. `lint/` puts the
 warnings together that the steps find on their way. `steps.rs` notes how long each of them
-takes, for `nozomi bench --compile`.
+takes, for `nozomi bench --compile`. `parallel.rs` lets several threads look at the functions
+of a large program, and gives what they found in the order of the functions.
 
 The rest:
 
