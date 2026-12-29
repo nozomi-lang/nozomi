@@ -599,7 +599,7 @@ impl<'a> Checker<'a> {
     /// Generalise what the body left open: plain type variables
     /// become type parameters. Number types and values still waiting on a
     /// method call stay open, for the module's call sites to fix.
-    pub(super) fn generalize(&self, t: &Ty) -> Scheme {
+    pub(super) fn generalize(&mut self, t: &Ty) -> Scheme {
         let mut fv = Vec::new();
         self.free_vars(t, &mut fv);
         let mut locked = Vec::new();
@@ -666,6 +666,7 @@ impl<'a> Checker<'a> {
             _ => None,
         });
         let asks = asks.collect();
+        self.left_to_calls.extend(&vars);
         Scheme { vars, params, asks, ty: t.clone() }
     }
 }

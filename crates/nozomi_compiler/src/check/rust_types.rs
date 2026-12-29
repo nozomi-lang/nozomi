@@ -146,6 +146,9 @@ impl<'a> Checker<'a> {
 
         match tr {
             "Display" | "ToString" => is_scalar(name) || name == "String",
+            "Write" | "Read" => {
+                name == "Vector" && matches!(parts.first().map(|t| self.resolve(t)), Some(Ty::Con(n, _)) if n == "u8")
+            }
             // Text on its own can be a `&str`, and inside another type it is a `String`.
             "Copy" => {
                 let has_text = parts.iter().any(|t| matches!(self.resolve(t), Ty::Con(n, _) if n == "String"));
@@ -504,6 +507,19 @@ impl<'a> Checker<'a> {
         let mut open = Vec::new();
         self.free_vars(t, &mut open);
         !open.is_empty()
+    }
+    /// Replace any remaining open type variables with `()`, as lowering does.
+    pub(super) fn with_unit(&self, t: &Ty) -> Ty {
+        match self.resolve(t) {
+            Ty::Var(_) => unit(),
+            Ty::Con(n, args) => Ty::Con(n, args.iter().map(|a| self.with_unit(a)).collect()),
+            Ty::Tuple(ts) => Ty::Tuple(ts.iter().map(|a| self.with_unit(a)).collect()),
+            Ty::Fn(ps, r) => Ty::Fn(
+                ps.into_iter().map(|p| FnParam { ty: self.with_unit(&p.ty), ..p }).collect(),
+                Box::new(self.with_unit(&r)),
+            ),
+            other => other,
+        }
     }
 
     pub(super) fn read_families(&mut self, families: &HashMap<String, Vec<Family>>) {

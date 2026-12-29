@@ -1,0 +1,10 @@
+/// When the type is given (`let out: Vector<u8> = []`), `ByteWriter` works in check, run, and build.
+use Rust.shapes.{ByteWriter, empty_display}
+
+let main () =
+  let out: Vector<u8> = []
+  let mut w = ByteWriter.new out
+  try w.write_text "tea"
+  print w.finish.len
+  let items: Vector<String> = empty_display "a"
+  print items.len

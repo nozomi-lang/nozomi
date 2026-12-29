@@ -1631,3 +1631,24 @@ impl fmt::Display for SpecBox<String> {
         write!(f, "[{}]", self.0)
     }
 }
+
+/// A generic wrapper taking `W: Write` (like `flate2::write::ZlibEncoder::new`).
+#[derive(Debug)]
+pub struct ByteWriter<W>(pub W);
+
+impl<W: std::io::Write> ByteWriter<W> {
+    pub fn new(w: W) -> Self {
+        Self(w)
+    }
+    pub fn write_text(&mut self, s: &str) -> std::io::Result<()> {
+        self.0.write_all(s.as_bytes())
+    }
+    pub fn finish(self) -> W {
+        self.0
+    }
+}
+
+/// A function whose type parameter `T` only appears in a bound and return type (like `similar::TextDiff`).
+pub fn empty_display<T: fmt::Display>(_a: &str) -> Vec<T> {
+    Vec::new()
+}

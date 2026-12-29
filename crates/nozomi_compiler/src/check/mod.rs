@@ -510,6 +510,8 @@ pub struct Checker<'a> {
     /// The constant that is being checked.
     in_constant: Option<&'a str>,
     deferred: Vec<Deferred>,
+    /// The types that a function without written ones leaves to each of its calls.
+    left_to_calls: HashSet<u32>,
     /// From where a shift with the wrong type shows, to its amount.
     shifts: HashMap<(usize, usize), Span>,
     matches: Vec<MatchRecord<'a>>,
@@ -817,6 +819,7 @@ impl<'a> Checker<'a> {
             checked: HashSet::new(),
             in_constant: None,
             deferred: Vec::new(),
+            left_to_calls: HashSet::new(),
             shifts: HashMap::new(),
             matches: Vec::new(),
             only_patterns: Vec::new(),

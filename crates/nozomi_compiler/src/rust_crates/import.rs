@@ -3,8 +3,8 @@
 //! Only what a program can reach is read: the items it names, the types in
 //! their signatures, and the methods whose names appear in the program.
 
-use super::cargo::{find_manifest, rust, std_docs, CratesFor, Package};
-use super::docs::{id, ids, inner, name, Declared, Docs, Id, SEEN};
+use super::cargo::{CratesFor, Package, find_manifest, rust, std_docs};
+use super::docs::{Declared, Docs, Id, SEEN, id, ids, inner, name};
 use super::*;
 use crate::ast::*;
 use crate::check::CheckError;
@@ -182,7 +182,9 @@ const ASKED_OF_STD: &[&str] = &[
     "Ord",
     "PartialEq",
     "PartialOrd",
+    "Read",
     "ToString",
+    "Write",
 ];
 /// Those that a type of a crate surely lacks if it has no impl. A borrow has them only
 /// if the value does.
@@ -450,11 +452,7 @@ impl Importer {
 
                     match known.map_err(|why| (format!("`{full}` can't be used yet: {why}"), None))? {
                         RustTy::Named(name, args) if args.iter().all(|a| matches!(a, RustTy::Param(_))) => {
-                            if self.crates.types[&name].is_struct {
-                                Found::Struct(name)
-                            } else {
-                                Found::Type(name)
-                            }
+                            if self.crates.types[&name].is_struct { Found::Struct(name) } else { Found::Type(name) }
                         }
                         t => Found::Alias(full, self.alias_params(&docs, id), written_type(&t)),
                     }

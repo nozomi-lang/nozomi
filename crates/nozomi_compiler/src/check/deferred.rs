@@ -79,6 +79,8 @@ impl<'a> Checker<'a> {
         self.deferred = rest;
         self.solve(false);
 
+        let mut seen_open = HashSet::new();
+
         for d in std::mem::take(&mut self.deferred) {
             match d {
                 Deferred::Member { name, span, .. } => {
@@ -138,6 +140,32 @@ impl<'a> Checker<'a> {
                     } else {
                         let of = args.iter().map(|t| format!("`{}`", self.show(t))).collect::<Vec<_>>().join(", ");
                         self.error("missing-impl", &span, format!("Rust has no `{name}` for {of}"));
+                    }
+                }
+                Deferred::Impl { ty, tr, span, .. } if tr.starts_with(ASKED) && self.has_open(&ty) => {
+                    let is_told = self.errors.iter().any(|e| e.span.start == span.start);
+                    if !is_told && !self.holds_error(&ty) {
+                        let as_unit = self.with_unit(&ty);
+                        let empty_list_as_unit = matches!(
+                            self.resolve(&ty),
+                            Ty::Con(ref n, ref args) if n == "Vector" && matches!(args.first().map(|a| self.resolve(a)), Some(Ty::Var(_)))
+                        ) && self.may_have(&unit(), &tr, &mut Vec::new());
+                        if !self.may_have(&as_unit, &tr, &mut Vec::new()) && !empty_list_as_unit {
+                            let mut open = Vec::new();
+                            self.free_vars(&ty, &mut open);
+                            // A number gets its type later, and a function without written
+                            // types gets them from its calls.
+                            let is_number = |v: u32| self.vars[v as usize].kind != Kind::Any;
+                            open.retain(|v| !is_number(*v) && !self.left_to_calls.contains(v));
+                            if open.into_iter().any(|v| seen_open.insert(v)) {
+                                let short = crate::link::short_name(&tr);
+                                let message =
+                                    format!("the type of this isn't known, and this Rust call needs `{short}`");
+                                self.error("annotation-needed", &span, message).help = Some(
+                                    "give the binding or argument a type, as in `let out: Vector<u8> = []`".into(),
+                                );
+                            }
+                        }
                     }
                 }
                 Deferred::Impl { .. }
