@@ -285,7 +285,8 @@ language to change under them. There are no releases yet, so you build it from s
 
 Still missing: Windows, a package registry
 ([packages](docs/packages.md) come from folders and Git), macros and async crates from Rust,
-TLS and HTTP in the library, and C interop. The borrow checker still refuses
+and C interop. HTTP, with a client and a server, comes with the package
+[`http`](packages/http). The borrow checker still refuses
 [some programs that are correct](docs/ownership.md#what-it-costs). The
 [issues](https://github.com/nozomi-lang/nozomi/issues) have the rest.
 
@@ -321,6 +322,12 @@ There is plenty to do, and small changes count. [CONTRIBUTING.md](CONTRIBUTING.m
 to a first pull request. The compiler, the formatter and the language server are about 100,000
 lines of Rust, with their unit tests and the runtime, and use no crates at all. The library in
 [`std`](std) is about 5,200 lines of Nozomi, and the best place to learn the language.
+
+These people have helped to build it. Thank you!
+
+<a href="https://github.com/nozomi-lang/nozomi/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=nozomi-lang/nozomi" alt="Everybody who has sent code to Nozomi">
+</a>
 
 | Folder | What it holds |
 | --- | --- |
