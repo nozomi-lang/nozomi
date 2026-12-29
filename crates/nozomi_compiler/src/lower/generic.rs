@@ -1,6 +1,6 @@
-//! Generic functions that a crate for Rust code has. Rust gets one function with a type
-//! parameter, and Nozomi has an instance for each type that it can be: a number, a `bool`,
-//! a `char`, a String, or a type of the `.nzi`.
+//! Generic functions that a crate for Rust code has. Rust gets one function with type
+//! parameters, and Nozomi has an instance for each combination of types that it can be: a
+//! number, a `bool`, a `char`, a String, or a type of the `.nzi`.
 
 use super::listed::{named, Listed};
 use super::*;
@@ -14,50 +14,92 @@ const TAKEN: [&str; 14] = [
     "Vec",
 ];
 
+/// Most monomorphized combinations for one generic function in a Rust crate.
+const MAX_INSTANCES: usize = 512;
+
 impl<'a> Lowerer<'a> {
     pub(super) fn generic_function(&mut self, def: &'a FnDef, span: &Span, listed: &Listed, number: usize) -> ListedFn {
-        let mut found = BTreeSet::new();
-        params_in(&self.t.fns[&(def as *const _)], &mut found);
-        let found: Vec<u32> = found.into_iter().collect();
+        let mut found = Vec::new();
+        ordered_params_in(&self.t.fns[&(def as *const _)], &mut found);
         let bound = trait_name(&def.name);
         let is_taken = listed.types.iter().any(|t| short_name(&t.0) == bound) || TAKEN.contains(&bound.as_str());
 
-        let wrong = match found[..] {
-            [_] if is_taken => {
-                let why = format!("Rust gets a trait `{bound}` with it, and there is another `{bound}`");
-                Some((why, "give the function another name"))
-            }
-            [p] if !self.t.param_items.contains_key(&p) => None,
-            _ => Some(("it has more than one type parameter".into(), "list one for the types that Rust needs")),
-        };
-
-        if let Some((why, help)) = wrong {
-            self.refuse(&def.name, span, &why, help);
+        if is_taken {
+            let why = format!("Rust gets a trait `{bound}` with it, and there is another `{bound}`");
+            self.refuse(&def.name, span, &why, "give the function another name");
             return ListedFn::new(String::new(), vec![], Ty::Unit, span);
         }
 
-        let param = found[0];
-        let (name, traits) = self.t.params[param as usize].clone();
+        if found.is_empty() || found.iter().any(|p| self.t.param_items.contains_key(p)) {
+            self.refuse(
+                &def.name,
+                span,
+                "its type parameter has associated types",
+                "list one for the types that Rust needs",
+            );
+            return ListedFn::new(String::new(), vec![], Ty::Unit, span);
+        }
+
+        let all_types = self.types_for_rust(listed);
+        let mut param_tys = Vec::with_capacity(found.len());
+        let mut candidates = Vec::with_capacity(found.len());
+
+        for &param in &found {
+            let (name, traits) = self.t.params[param as usize].clone();
+            param_tys.push(Ty::Param(name));
+            let matching: Vec<Ty> =
+                all_types.iter().filter(|ty| traits.iter().all(|tr| self.has_trait(ty, tr))).cloned().collect();
+
+            if matching.is_empty() {
+                let traits: Vec<&str> = traits.iter().map(|tr| short_name(tr)).collect();
+                let why = format!("no type here has {}", traits.join(" and "));
+                self.refuse(&def.name, span, &why, &format!("write one that has it in `{}`", listed.file));
+                return ListedFn::new(String::new(), vec![], Ty::Unit, span);
+            }
+
+            candidates.push(matching);
+        }
+
+        let total = candidates.iter().try_fold(1usize, |acc, c| acc.checked_mul(c.len()));
+        if total.is_none_or(|n| n > MAX_INSTANCES) {
+            self.refuse(
+                &def.name,
+                span,
+                "its type parameters make too many combinations for Rust",
+                "add trait bounds, or list functions for the types that Rust needs",
+            );
+            return ListedFn::new(String::new(), vec![], Ty::Unit, span);
+        }
+
         let (jobs, types) = (self.jobs.len(), self.types.len());
-        let mut f = self.instance_for(def, param, Ty::Param(name), span, listed, number);
+        let mut f = self.instance_for(def, &found, &param_tys, span, listed, number);
         // Only its types count: nothing calls it.
         self.jobs.truncate(jobs);
         self.types.drain(types..).for_each(|t| _ = self.known_types.remove(&t));
         self.names.retain(|_, core| *core != f.core);
         self.check_listed(&f, &def.name, listed);
 
-        for ty in self.types_for_rust(listed) {
-            if traits.iter().all(|tr| self.has_trait(&ty, tr)) {
-                let instance = self.instance_for(def, param, ty.clone(), span, listed, number);
-                self.take_from_rust(&instance);
-                f.instances.push((ty, instance));
-            }
+        if !self.errors.is_empty() {
+            return f;
         }
 
-        if f.instances.is_empty() {
-            let traits: Vec<&str> = traits.iter().map(|tr| short_name(tr)).collect();
-            let why = format!("no type here has {}", traits.join(" and "));
-            self.refuse(&def.name, span, &why, &format!("write one that has it in `{}`", listed.file));
+        let mut combos = vec![Vec::with_capacity(found.len())];
+        for list in &candidates {
+            let mut next = Vec::with_capacity(combos.len() * list.len());
+            for prefix in &combos {
+                for ty in list {
+                    let mut c = prefix.clone();
+                    c.push(ty.clone());
+                    next.push(c);
+                }
+            }
+            combos = next;
+        }
+
+        for combo in combos {
+            let instance = self.instance_for(def, &found, &combo, span, listed, number);
+            self.take_from_rust(&instance);
+            f.instances.push((combo, instance));
         }
 
         f
@@ -65,14 +107,14 @@ impl<'a> Lowerer<'a> {
     fn instance_for(
         &mut self,
         def: &'a FnDef,
-        param: u32,
-        ty: Ty,
+        params_ids: &[u32],
+        tys: &[Ty],
         span: &Span,
         listed: &Listed,
         number: usize,
     ) -> ListedFn {
         let check::Ty::Fn(params, ret) = self.t.fns[&(def as *const _)].clone() else { unreachable!("a function") };
-        let subst = Subst { params: [(param, ty)].into(), ..Subst::default() };
+        let subst = Subst { params: params_ids.iter().copied().zip(tys.iter().cloned()).collect(), ..Subst::default() };
         self.cx = Ctx { scopes: vec![HashMap::new()], ..Ctx::default() };
         let types = params.iter().map(|p| self.ty_with(&p.ty, &subst)).collect();
         let ret = self.ty_with(&ret, &subst);
@@ -109,6 +151,22 @@ pub(super) fn params_in(t: &check::Ty, found: &mut BTreeSet<u32>) {
         check::Ty::Fn(params, ret) => {
             params.iter().for_each(|p| params_in(&p.ty, found));
             params_in(ret, found);
+        }
+    }
+}
+
+fn ordered_params_in(t: &check::Ty, found: &mut Vec<u32>) {
+    match t {
+        check::Ty::Var(_) | check::Ty::Error => {}
+        check::Ty::Param(p) => {
+            if !found.contains(p) {
+                found.push(*p);
+            }
+        }
+        check::Ty::Con(_, ts) | check::Ty::Tuple(ts) => ts.iter().for_each(|t| ordered_params_in(t, found)),
+        check::Ty::Fn(params, ret) => {
+            params.iter().for_each(|p| ordered_params_in(&p.ty, found));
+            ordered_params_in(ret, found);
         }
     }
 }

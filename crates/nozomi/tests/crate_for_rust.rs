@@ -279,10 +279,10 @@ fn a_type_can_have_rust_derives() {
 /// The interface, the code, where the error is, and what it says.
 const REFUSED: &[(&str, &str, &str, &str)] = &[
     (
-        "val f<A, B> : A -> B -> A",
-        "let f a _ = a",
+        "val f<A, B, C> : A -> B -> C -> A",
+        "let f a _ _ = a",
         "a.nzi:1:1",
-        "`f` can't be in a crate for Rust: it has more than one type parameter",
+        "`f` can't be in a crate for Rust: its type parameters make too many combinations for Rust",
     ),
     (
         "struct Longest\n  n: u32\n\nval longest<T> : &Vector<T> -> usize",
@@ -848,4 +848,63 @@ fn calls_all_method_kinds() {
         let (ok, said) = run("cargo", &folder.join("app"), &["check", "--offline"]);
         assert!(!ok, "{name} unexpectedly compiled:\n{said}");
     }
+}
+
+#[test]
+fn multi_param_generic_functions_work_and_misuse_fails() {
+    let folder = for_test("crate-multi-param");
+    write(
+        &folder,
+        "pairs.nzi",
+        "\
+struct Tag deriving Clone, Eq
+  id: u32
+
+val pair<A, B> : A -> B -> (A, B)
+val first_pair<A, B> : &Vector<A> -> &Vector<B> -> (A, B)?
+",
+    );
+    write(
+        &folder,
+        "pairs.nz",
+        "\
+let pair a b = (a, b)
+
+let first_pair xs ys =
+  let a = try xs.first
+  let b = try ys.first
+  Some (a.clone, b.clone)
+",
+    );
+    make(&folder, "pairs");
+
+    write(
+        &folder,
+        "app/Cargo.toml",
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\npairs = { path = \"../pairs\" }\n",
+    );
+    write(
+        &folder,
+        "app/src/lib.rs",
+        r#"#[test]
+fn calls_multi_param_generics() {
+    assert_eq!(pairs::pair(7u32, "hi".to_string()), (7u32, "hi".to_string()));
+    assert_eq!(pairs::pair(pairs::Tag { id: 1 }, true), (pairs::Tag { id: 1 }, true));
+    assert_eq!(
+        pairs::first_pair(&[1u32, 2], &["a".to_string()]),
+        Some((1u32, "a".to_string()))
+    );
+    assert_eq!(pairs::first_pair::<u32, String>(&[], &[]), None);
+}
+"#,
+    );
+
+    let (ok, said) = run("cargo", &folder.join("app"), &["test", "--offline", "--quiet"]);
+    assert!(ok, "{said}");
+
+    // Passing a borrowed reference for an owned type parameter must not compile.
+    write(&folder, "app/src/bad.rs", "fn f() { let x = 1u32; let _ = pairs::pair(&x, 2u32); }\n");
+    write(&folder, "app/src/lib.rs", "mod bad;\n");
+    let (ok, said) = run("cargo", &folder.join("app"), &["check", "--offline"]);
+    assert!(!ok, "borrowed arg unexpectedly compiled:\n{said}");
 }

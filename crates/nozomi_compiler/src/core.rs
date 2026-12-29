@@ -403,8 +403,8 @@ pub struct ListedFn {
     pub ret: Ty,
     /// The value of a `pub const`, instead of the function `core`.
     pub constant: Option<Expr>,
-    /// A generic function has no `core`, but one of these for each type.
-    pub instances: Vec<(Ty, ListedFn)>,
+    /// A generic function has no `core`, but one of these for each combination of types.
+    pub instances: Vec<(Vec<Ty>, ListedFn)>,
     /// Its line in the `.nzi`.
     pub span: Span,
 }

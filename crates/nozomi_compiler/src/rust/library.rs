@@ -170,8 +170,8 @@ pub fn print_crate<'a>(
                 w.from_rust(name, &p.listed[*number]);
             }
             Export::Fn { name, number, .. } => {
-                for (t, f) in &p.listed[*number].instances {
-                    w.from_rust(&instance_name(name, t), f);
+                for (ts, f) in &p.listed[*number].instances {
+                    w.from_rust(&instance_name(name, ts), f);
                 }
             }
             Export::Const { name, number, .. } if p.listed[*number].constant.is_none() => {
@@ -505,35 +505,55 @@ impl Printer<'_> {
             put!(self, "){ret} {{\n");
         }
     }
-    /// A function with a type parameter, and a trait that knows the instance for each type.
+    /// A function with type parameters, and a trait that knows the instance for each combination.
     fn shown_generic(&mut self, name: &str, docs: &[String], f: &ListedFn) {
         docs.iter().for_each(|line| put!(self, "{line}\n"));
         let mut params = Vec::new();
         f.params.iter().map(|p| &p.1).chain([&f.ret]).for_each(|t| t.params(&mut params));
         let (bound, plain, name) = (crate::lower::trait_name(name), name, rust_word(name));
         let (names, typed, ret) = self.rust_signature(f, |t| self.shown_ty(t));
-        self.shown_head(&format!("pub fn {name}<{}: {bound}>", params[0]), &typed, &ret);
-        put!(self, "    {}::{name}({})\n}}\n", params[0], names.join(", "));
+        let first = &params[0];
+        let rest = &params[1..];
+        let trait_args = if rest.is_empty() { String::new() } else { format!("<{}>", rest.join(", ")) };
+        let fn_generics = if rest.is_empty() {
+            format!("<{first}: {bound}>")
+        } else {
+            format!("<{first}: {bound}{trait_args}, {}>", rest.join(", "))
+        };
+        self.shown_head(&format!("pub fn {name}{fn_generics}"), &typed, &ret);
+        put!(self, "    {first}::{name}({})\n}}\n", names.join(", "));
 
-        let (_, typed, ret) = self.rust_signature(f, |t| self.shown_ty(&with_self(t)));
+        let (_, typed, ret) = self.rust_signature(f, |t| self.shown_ty(&with_params(t, first, &[])));
         let is_changing = |(_, t): &&(String, Ty)| matches!(t, Ty::RefMut(of) if matches!(**of, Ty::Fn(..)));
-        let own = typed.iter().zip(&f.params).map(|(p, of)| {
-            // A closure around a function that changes something calls it.
-            if is_changing(&of) {
-                format!("mut {p}")
-            } else {
-                p.clone()
-            }
-        });
-        let (own, typed) = (own.collect::<Vec<_>>().join(", "), typed.join(", "));
-        put!(self, "\n/// What [`{plain}`] works with.\npub trait {bound}: Sized {{\n");
+        let typed = typed.join(", ");
+        put!(self, "\n/// What [`{plain}`] works with.\npub trait {bound}{trait_args}: Sized {{\n");
         put!(self, "    #[doc(hidden)]\n    fn {name}({typed}){ret};\n}}\n");
 
-        for (t, instance) in &f.instances {
+        for (ts, instance) in &f.instances {
             let given = f.params.iter().zip(&instance.params).zip(&names);
             let given: Vec<String> = given.map(|((any, own), name)| given_to(name, &any.1, &own.1)).collect();
-            let (ty, from) = (self.shown_ty(&self.crates.inside(t)), rust_word(&instance_name(plain, t)));
-            put!(self, "\nimpl {bound} for {ty} {{\n    fn {name}({own}){ret} {{\n");
+            let ty_first = self.shown_ty(&self.crates.inside(&ts[0]));
+            let rest_map: Vec<(&str, RustTy)> =
+                rest.iter().zip(&ts[1..]).map(|(p, t)| (p.as_str(), self.crates.inside(t))).collect();
+            let (_, impl_typed, impl_ret) =
+                self.rust_signature(f, |t| self.shown_ty(&with_params(t, first, &rest_map)));
+            let impl_own: Vec<String> = impl_typed
+                .iter()
+                .zip(&f.params)
+                .map(|(p, of)| if is_changing(&of) { format!("mut {p}") } else { p.clone() })
+                .collect();
+            let impl_args = if ts.len() == 1 {
+                String::new()
+            } else {
+                let args: Vec<String> = rest_map.iter().map(|(_, t)| self.shown_ty(t)).collect();
+                format!("<{}>", args.join(", "))
+            };
+            let from = rust_word(&instance_name(plain, ts));
+            put!(
+                self,
+                "\nimpl {bound}{impl_args} for {ty_first} {{\n    fn {name}({}){impl_ret} {{\n",
+                impl_own.join(", ")
+            );
             put!(self, "        nozomi::from_rust::{from}({})\n    }}\n}}\n", given.join(", "));
         }
     }
@@ -764,19 +784,26 @@ impl Printer<'_> {
     }
 }
 
-/// What `from_rust` calls the instance of a function for a type: `largest_for_u32`.
-fn instance_name(function: &str, t: &Ty) -> String {
-    match t {
-        Ty::Named(n, _) => format!("{function}_for_{}", crate::link::short_name(n)),
-        t => format!("{function}_for_{t}"),
-    }
+/// What `from_rust` calls the instance of a function for these types: `pair_for_u32_String`.
+fn instance_name(function: &str, ts: &[Ty]) -> String {
+    let parts: Vec<String> = ts
+        .iter()
+        .map(|t| match t {
+            Ty::Named(n, _) => crate::link::short_name(n).to_string(),
+            t => t.to_string(),
+        })
+        .collect();
+    format!("{function}_for_{}", parts.join("_"))
 }
 
-/// The type in a trait, where `Self` is the type parameter.
-fn with_self(t: &RustTy) -> RustTy {
+/// The type in a trait or impl: `first` becomes `Self`, and any param in `rest` is replaced.
+fn with_params(t: &RustTy, first: &str, rest: &[(&str, RustTy)]) -> RustTy {
     match t {
-        RustTy::Core(Ty::Param(_)) => RustTy::Param("Self".into()),
-        t => t.map(&mut with_self),
+        RustTy::Core(Ty::Param(name)) | RustTy::Param(name) if name == first => RustTy::Param("Self".into()),
+        RustTy::Core(Ty::Param(name)) | RustTy::Param(name) => {
+            rest.iter().find(|(p, _)| *p == name).map_or_else(|| t.clone(), |(_, r)| r.clone())
+        }
+        t => t.map(&mut |child| with_params(child, first, rest)),
     }
 }
 
