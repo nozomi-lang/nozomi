@@ -638,6 +638,9 @@ a borrow says so with `: &T`, and `let mut found = []` needs its type written wh
   has a variant for it, `| Io IoError from`, or if a crate has an `impl From`
   [for the two](rust-crates.md#from-one-error-to-another). Nothing else does.
 - `fail error` returns `Err error`. A text is enough for an `Error`: `fail "no words"`.
+- A function with a `try` or a `fail` that gives a `Result<(), E>` ends with `Ok ()` by itself.
+  `nozomi fmt` takes a written one away after a loop or an assignment. After a call it stays,
+  since the call could give a result too.
 - A `main` without a `val` line, and a script, can `try` errors of different types.
 - `.unwrap` and `.expect "why"` stop the program.
 - `.all_ok` on a `Vector<Result<T, E>>` gives the values, or the first error; `.all_some` on a
