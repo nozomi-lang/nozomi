@@ -576,7 +576,16 @@ impl<'a> Lowerer<'a> {
                 return self.unsupported(&iter.span, "this kind of loop over a Rust collection");
             }
 
+            let errors = self.errors.len();
+
             if let Some((x, item)) = self.rust_loop(x.clone(), &t) {
+                let is_moved = matches!(iter.kind, ExprKind::Move(_));
+
+                if let Some(e) = self.errors.get_mut(errors).filter(|e| !is_moved && e.code == "move-out-of-borrow") {
+                    e.help = Some("the loop uses it up: write `move` before it, as in `for x in move xs`".into());
+                    e.fix = Fix::insert(Applies::Maybe, iter.span.start, "move ");
+                }
+
                 let elem = self.taken(&item, &iter.span);
                 let stmt = self.for_body(par, pat, &elem, Iter::Rust(x, item), body);
                 return out.push(with_kept(kept, stmt, &iter.span));

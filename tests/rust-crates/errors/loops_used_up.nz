@@ -1,0 +1,7 @@
+use Rust.shapes.locks.Ring
+
+let main () =
+  let ring = Ring.of [1u32, 2]
+
+  for n in ring
+    print n
