@@ -1,6 +1,6 @@
 // `select` waits for the first of several events.
 
-let async sum_of (jobs: &Channel<u32>) (stop: &Channel<bool>) : Result<u32, Channel.Error> =
+let async sum_of (jobs: &Channel<u32>) (stop: &Channel<bool>) (ticked: &Channel<()>) : Result<u32, Channel.Error> =
   let mut sum: u32 = 0
   while true
     select
@@ -11,13 +11,16 @@ let async sum_of (jobs: &Channel<u32>) (stop: &Channel<bool>) : Result<u32, Chan
       | Err _ <- jobs.recv ->
         print "no more jobs"
         break
-      | _ <- Time.sleep (millis 100) -> print "tick"
+      | _ <- Time.sleep (millis 100) ->
+        print "tick"
+        _ = ticked.try_send ()
   Ok sum
 
-let async feed (jobs: &Channel<u32>) : Result<(), Channel.Error> =
+let async feed (jobs: &Channel<u32>) (ticked: &Channel<()>) : Result<(), Channel.Error> =
   for job in [1, 2, 300, 4]
     try await jobs.send job
-  _ = await Time.sleep (millis 150)
+  // Not a time: a busy computer would tick twice.
+  try await ticked.recv
   jobs.close
   Ok ()
 
@@ -45,13 +48,14 @@ let async visit address (stop: &Channel<()>) : Result<(), Net.Error> =
 let async main () =
   let jobs: Channel<u32> = Channel.new 2
   let stop: Channel<bool> = Channel.new 1
-  print "#{await join (sum_of jobs stop) (feed jobs):?}"
+  let ticked: Channel<()> = Channel.new 1
+  print "#{await join (sum_of jobs stop ticked) (feed jobs ticked):?}"
 
   // The first arm wins when several events are ready.
   let jobs: Channel<u32> = Channel.new 2
   _ = jobs.try_send 1
   _ = stop.try_send true
-  print "#{await sum_of jobs stop:?} #{jobs.len}"
+  print "#{await sum_of jobs stop ticked:?} #{jobs.len}"
 
   let text =
     select
