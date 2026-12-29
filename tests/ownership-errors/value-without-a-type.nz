@@ -1,0 +1,18 @@
+let add x =
+  x += 5
+
+let raise a b =
+  a += b
+  b += 1
+
+let twice x =
+  x += 1
+  x * 2
+
+let main () =
+  let mut n: u32 = 1
+  let k = 3
+  add n
+  raise (&mut n) k
+  let f = twice
+  print "#{f &mut n} #{n}"

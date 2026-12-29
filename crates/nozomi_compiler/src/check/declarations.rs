@@ -326,6 +326,9 @@ impl<'a> Checker<'a> {
             for f in &given {
                 if let Some(val) = info.vals.iter().find(|v| v.name == f.name) {
                     self.promised.insert(*f as *const _, val);
+                    let is_value = |t: &Type| !matches!(t, Type::Ref { mutable: true, .. });
+                    let values = f.params.iter().zip(&val.params).filter(|(p, v)| p.ty.is_none() && is_value(&v.ty));
+                    self.value_params.extend(values.map(|(p, _)| p.pat.span.clone()));
                 }
             }
 

@@ -152,6 +152,7 @@ pub struct Interp<'a> {
     wrapped_errors: HashMap<Span, (String, String)>,
     map_entries: HashMap<Span, String>,
     map_targets: HashSet<Span>,
+    value_params: Rc<HashSet<Span>>,
     main_types: Vec<Ty>,
     /// The program ends with the number that `main` gives.
     gives_code: bool,
@@ -215,6 +216,7 @@ pub fn run_in(world: World, file: &File, start: &str, facts: crate::check::Facts
     it.wrapped_errors = facts.wrapped_errors;
     it.map_entries = facts.map_entries;
     it.map_targets = facts.map_targets;
+    it.value_params = facts.value_params.into();
     let result = match it.run_file(file, start) {
         Err(RtError { exit: Some(code), .. }) if start == "main" => Ok(code.into()),
         // The rest of a test has to run.
@@ -250,6 +252,7 @@ impl<'a> Interp<'a> {
             wrapped_errors: HashMap::new(),
             map_entries: HashMap::new(),
             map_targets: HashSet::new(),
+            value_params: Rc::default(),
             main_types: Vec::new(),
             gives_code: false,
             lent: Lent::default(),
@@ -2921,6 +2924,9 @@ impl<'a> Interp<'a> {
 
         let mut pos = positional.into_iter();
         let lends = |t: &Option<Type>| matches!(t, Some(Type::Ref { mutable: true, .. }));
+        let value_params = self.value_params.clone();
+        // Without a type, the call says whether it is a `&mut`.
+        let is_lent = |p: &Param| lends(&p.ty) || p.ty.is_none() && !value_params.contains(&p.pat.span);
 
         for p in &def.params {
             let v = match &p.label {
@@ -2947,7 +2953,7 @@ impl<'a> Interp<'a> {
             }
 
             for (n, s) in binds {
-                scope.define(&n, if lends(&p.ty) { s.lent() } else { s });
+                scope.define(&n, if is_lent(p) { s.lent() } else { s });
             }
         }
 
@@ -2983,22 +2989,17 @@ impl<'a> Interp<'a> {
 
         self.lent = Lent::default();
 
-        if def.receiver == Some(Receiver::RefMut) || def.params.iter().any(|p| lends(&p.ty)) {
+        if def.receiver == Some(Receiver::RefMut) || def.params.iter().any(is_lent) {
             // The first binding of a name: the body may shadow it.
             let left = |n: &str| scope.vars.borrow().iter().find(|(m, _)| m == n).map(|(_, s)| s.get());
 
-            if def.receiver == Some(Receiver::RefMut) {
-                self.lent.receiver = left("self");
-            }
-
-            for p in &def.params {
-                let v = match &p.pat.kind {
-                    PatKind::Bind { name, .. } if lends(&p.ty) => left(name),
-                    _ => None,
-                };
-
-                self.lent.params.push((p.label.as_deref(), v));
-            }
+            let params = def.params.iter().map(|p| match &p.pat.kind {
+                PatKind::Bind { name, .. } if is_lent(p) => (p.label.as_deref(), left(name)),
+                _ => (p.label.as_deref(), None),
+            });
+            let params = params.collect();
+            let receiver = (def.receiver == Some(Receiver::RefMut)).then(|| left("self")).flatten();
+            self.lent = Lent { receiver, params };
         }
 
         // A fallible function whose body ends in a statement ends

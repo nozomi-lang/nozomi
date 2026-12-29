@@ -355,8 +355,10 @@ differences:
 
 - `text.len` and `sum xs` borrow by themselves when the parameter is a `&`. You
   write only `&mut`: `fill &mut xs`. A value that keeps a `&mut` needs it too, with and
-  without a written type: `Log { lines: &mut lines }` and `(&mut line, 1)`. For an
-  `(item: T)`, `&mut n` makes `T` a `&mut`, so what the function gives can still change `n`.
+  without a written type: `Log { lines: &mut lines }` and `(&mut line, 1)`.
+- A parameter `(item: T)`, or one without a type, is a `&mut` when the call writes one: with
+  `add &mut n`, an `x += 5` in `let add x` changes `n`, and what a function gives can still
+  change it too. A `fun` has to say so itself: `fun (x: &mut u32) -> …`.
 - There are no lifetimes to write, no `*` to read a borrow, and no `ref`. A name
   bound through `&mut` is the place itself: `x += 1` changes it. In a new value, as in
   `seen.push x` or `Some x`, such a name for a number is a copy.

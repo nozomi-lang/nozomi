@@ -404,6 +404,8 @@ pub struct Facts {
     pub map_entries: HashMap<Span, String>,
     /// The `m[k]` of each `m[k] = x`, where `m` is a Map or a SortedMap.
     pub map_targets: HashSet<Span>,
+    /// The parameters without a type that the method's trait takes as a value.
+    pub value_params: HashSet<Span>,
     /// The program has a `par for`, which the interpreter runs on one core.
     pub is_parallel: bool,
     /// Has it an `async` function or an `await`?
@@ -471,6 +473,7 @@ pub struct Checker<'a> {
     /// Each trait's abstract `Self`.
     trait_self: HashMap<String, Ty>,
     promised: HashMap<*const FnDef, &'a ValDef>,
+    value_params: HashSet<Span>,
     impl_defs: Vec<&'a ImplDef>,
     items: Items<'a>,
     int_ops: Vec<(Span, Ty)>,
@@ -688,6 +691,7 @@ pub fn check_file_typed(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Foun
     facts.is_async = c.is_async;
 
     facts.map_targets = std::mem::take(&mut c.map_targets);
+    facts.value_params = std::mem::take(&mut c.value_params);
 
     for (span, t) in std::mem::take(&mut c.map_entries) {
         match c.resolve(&t) {
@@ -776,6 +780,7 @@ impl<'a> Checker<'a> {
             default_defs: Vec::new(),
             trait_self: HashMap::new(),
             promised: HashMap::new(),
+            value_params: HashSet::new(),
             impl_defs: Vec::new(),
             items: HashMap::new(),
             int_ops: Vec::new(),

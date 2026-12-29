@@ -312,6 +312,15 @@ impl<'a> Lowerer<'a> {
                     e.help = Some("give it a name that can change, as in `fun (mut x) -> …`".into());
                     return;
                 };
+
+                if matches!(v.param, Some((_, false))) {
+                    e.help = Some(format!(
+                        "write `&mut` before the argument in the call to change what is there, or `mut {name}` here to change only a copy"
+                    ));
+                    e.fix = bound.and_then(|at| Fix::insert(Applies::Maybe, at, "mut "));
+                    return;
+                }
+
                 e.help = Some(format!("bind it with `let mut {name}`"));
                 e.fix = bound.and_then(|at| Fix::insert(Applies::Machine, at, "mut "));
             }

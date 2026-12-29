@@ -247,7 +247,7 @@ impl<'a> Lowerer<'a> {
         let is_written = self.has_written(at, |t| matches!(t, Type::Ref { mutable: true, .. }));
 
         // `Some value` with a `value: T`: the function doesn't know that it is a `&mut`.
-        if !is_written && self.cx.subst.params.values().any(|t| t == want) {
+        if !is_written && self.cx.subst.params.values().chain(self.cx.subst.vars.values()).any(|t| t == want) {
             return self.tail(e, want);
         }
 

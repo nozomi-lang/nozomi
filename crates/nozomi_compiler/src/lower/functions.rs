@@ -20,6 +20,16 @@ pub(super) fn is_concrete(t: &check::Ty) -> bool {
     }
 }
 
+/// Is the open type `t` a part of this one?
+fn has_open(of: &check::Ty, t: &check::Ty) -> bool {
+    of == t
+        || match of {
+            check::Ty::Con(_, ts) | check::Ty::Tuple(ts) => ts.iter().any(|of| has_open(of, t)),
+            check::Ty::Fn(ps, r) => ps.iter().any(|p| has_open(&p.ty, t)) || has_open(r, t),
+            _ => false,
+        }
+}
+
 /// Is it the `main` that `link.rs` made of a script's statements?
 pub(crate) fn is_script(def: &FnDef) -> bool {
     def.name == "main" && def.span == def.body.span
@@ -30,6 +40,12 @@ pub(super) fn can_hold(def: &FnDef, ps: &[check::FnParam], i: usize) -> bool {
     let first = def.receiver.is_some() as usize;
     let is_written = matches!(def.params.get(i).map(|p| &p.ty), Some(Some(Type::Path { .. })));
     is_written && matches!(ps.get(first + i), Some(p) if matches!(p.ty, check::Ty::Param(_)))
+}
+
+/// Can this parameter keep the borrow `a`? A `(x: T)` can, and one without any type keeps a `&mut`
+/// that the call writes.
+fn keeps(def: &FnDef, ps: &[check::FnParam], i: usize, a: &Ty) -> bool {
+    can_hold(def, ps, i) || matches!(a, Ty::RefMut(_)) && def.params.get(i).is_some_and(|p| p.ty.is_none())
 }
 
 /// Is a type parameter in this type known to be a borrow?
@@ -89,6 +105,11 @@ impl<'a> Lowerer<'a> {
 
             // After everything `main` needs.
             if let Some((self_name, def)) = roots.next() {
+                // Its calls say more than its types.
+                if self.given_mut.contains(&(*def as *const _)) {
+                    continue;
+                }
+
                 self.is_used = false;
                 used.get_or_insert(fns.len());
                 self.root(self_name.clone(), def);
@@ -394,7 +415,7 @@ impl<'a> Lowerer<'a> {
                 Ty::Ref(_) if i >= last => t,
                 Ty::Ref(of) if i >= first && can_hold(def, ps, i - first) && !self.is_copy(of) => t,
                 // `lent_type` leaves only one that the call hands over.
-                Ty::RefMut(_) if i >= first && can_hold(def, ps, i - first) => t,
+                Ty::RefMut(_) if i >= first && keeps(def, ps, i - first, t) => t,
                 _ => borrow_there(t).filter(|_| is_open(i)).unwrap_or(t.strip()),
             })
             .cloned()
@@ -406,7 +427,7 @@ impl<'a> Lowerer<'a> {
             self.learn(own, ty, &mut subst);
         }
 
-        self.only_known_borrows(def, ps, &mut actual, &subst);
+        let through = self.only_known_borrows(def, ps, r, &mut actual, &subst);
 
         // `(key: &T -> K)`: the function is lent its arguments.
         for (p, a) in def.params.iter().zip(actual.iter_mut().skip(first)) {
@@ -443,7 +464,8 @@ impl<'a> Lowerer<'a> {
             Ty::RefMut(_) => 1,
             _ => 2,
         };
-        let mut given_first: Vec<_> = ps.iter().zip(&actual).collect();
+        let known_as = actual.iter().enumerate().map(|(i, a)| if through.contains(&i) { a.strip() } else { a });
+        let mut given_first: Vec<_> = ps.iter().zip(known_as).collect();
         given_first.sort_by_key(|(_, a)| rank(a));
 
         for (p, a) in given_first {
@@ -529,6 +551,12 @@ impl<'a> Lowerer<'a> {
             written.iter_mut().for_each(|w| *w = Some(Mode::Own));
         }
 
+        let is_given_mut = |(t, w): (&Ty, &Option<Mode>)| matches!(t, Ty::RefMut(_)) && w.is_none();
+
+        if actual.iter().zip(&written).any(is_given_mut) && self.given_mut.insert(def) {
+            self.changed = true;
+        }
+
         let inferred = self.modes.entry(key.clone()).or_insert_with(|| vec![Mode::Read; actual.len()]).clone();
         let params: Vec<Ty> = actual
             .iter()
@@ -537,6 +565,7 @@ impl<'a> Lowerer<'a> {
                 let mode = written.get(i).copied().flatten().unwrap_or(inferred[i]);
 
                 match mode {
+                    _ if written.get(i).is_some_and(|w| is_given_mut((t, w))) => t.clone(),
                     // Its type doesn't say which, so the body does.
                     _ if matches!(t, Ty::Fn(..)) && inferred[i] == Mode::Own => t.clone().stored(),
                     _ if matches!(t, Ty::Fn(..)) => t.clone().by_ref(),
@@ -601,34 +630,57 @@ impl<'a> Lowerer<'a> {
     }
 
     /// A `(x: T)` that gets `&a` or `&mut a` holds the borrow, unless something else says
-    /// that `T` is the value.
-    fn only_known_borrows(&self, def: &FnDef, ps: &[check::FnParam], actual: &mut [Ty], known: &Subst) {
+    /// that `T` is the value. Gives the parameters without a type that are a `&mut T` then.
+    fn only_known_borrows(
+        &self,
+        def: &FnDef,
+        ps: &[check::FnParam],
+        gives: &check::Ty,
+        actual: &mut [Ty],
+        known: &Subst,
+    ) -> Vec<usize> {
         let first = def.receiver.is_some() as usize;
-        let can_hold = |i: usize| i >= first && can_hold(def, ps, i - first);
-        let is_lent = |i: usize, a: &Ty| can_hold(i) && matches!(a, Ty::Ref(_) | Ty::RefMut(_));
-        // Beside a `&mut n`, a plain value is refused later.
-        let has_mut = |id| {
-            ps.iter()
-                .zip(actual.iter())
-                .any(|(p, a)| matches!((&p.ty, a), (check::Ty::Param(t), Ty::RefMut(_)) if t == id))
+        let has_type = |i: usize| i >= first && can_hold(def, ps, i - first);
+        let is_lent =
+            |i: usize, a: &Ty| i >= first && keeps(def, ps, i - first, a) && matches!(a, Ty::Ref(_) | Ty::RefMut(_));
+        let has_no_type = |i: usize| i >= first && def.params.get(i - first).is_some_and(|p| p.ty.is_none());
+        // Beside a `&mut n`, a plain value is refused later. Without a type that is only for a
+        // number that the function gives back, since that would be a copy.
+        let has_mut = |t: &check::Ty| {
+            ps.iter().zip(actual.iter()).any(|(p, a)| p.ty == *t && matches!(a, Ty::RefMut(_))) && !is_concrete(t)
         };
         let mut known = known.clone();
 
         for (i, (p, a)) in ps.iter().zip(actual.iter()).enumerate() {
-            let is_beside = can_hold(i) && matches!(&p.ty, check::Ty::Param(id) if has_mut(id));
+            let is_copied = has_no_type(i) && self.is_copy(a) && has_open(gives, &p.ty);
+            let is_beside = (has_type(i) || is_copied) && has_mut(&p.ty);
 
             if !is_lent(i, a) && !is_beside && !matches!(a, Ty::Fn(..)) {
                 self.learn_inside(&p.ty, a, &mut known);
             }
         }
 
-        for (i, (p, a)) in ps.iter().zip(actual).enumerate() {
-            let check::Ty::Param(id) = &p.ty else { continue };
+        let mut through = Vec::new();
 
-            if is_lent(i, a) && known.params.get(id).is_some_and(|t| !matches!(t, Ty::Ref(_) | Ty::RefMut(_))) {
+        for (i, (p, a)) in ps.iter().zip(actual).enumerate() {
+            let known = match &p.ty {
+                check::Ty::Param(id) => known.params.get(id),
+                check::Ty::Var(id) => known.vars.get(id),
+                _ => None,
+            };
+
+            if !is_lent(i, a) || known.is_none_or(|t| matches!(t, Ty::Ref(_) | Ty::RefMut(_))) {
+                continue;
+            }
+
+            if has_no_type(i) {
+                through.push(i);
+            } else {
                 *a = a.strip().clone();
             }
         }
+
+        through
     }
 
     pub(super) fn function(&mut self, job: Job<'a>) -> Function {
@@ -649,6 +701,8 @@ impl<'a> Lowerer<'a> {
             ..Ctx::default()
         };
         let is_promised = self.t.promised.contains_key(&(def as *const _));
+        let sig = self.t.fns[&(def as *const _)].clone();
+        let check::Ty::Fn(schemes, gives) = &sig else { unreachable!() };
         let mut params = Vec::new();
         let mut stmts = Vec::new();
         let mut tys = job.params.iter().cloned();
@@ -663,12 +717,19 @@ impl<'a> Lowerer<'a> {
 
         for p in &def.params {
             let ty = tys.next().unwrap();
-            self.note_borrows(&p.pat, &ty);
+
+            if p.ty.is_none() && !is_concrete(&schemes[i].ty) && has_open(gives, &schemes[i].ty) {
+                // `same : A -> A`, where `A` can be a `&mut`.
+                self.note_borrows(&p.pat, if matches!(ty, Ty::RefMut(_)) { ty.strip() } else { &ty });
+            } else {
+                self.note_param(p, &ty);
+            }
 
             match &p.pat.kind {
                 PatKind::Bind { name, mutable } => {
                     let is_function = matches!(ty.strip(), Ty::Fn(..) | Ty::Stored(_));
-                    let inferred = (p.ty.is_none() || is_function) && !is_promised && def.name != "main";
+                    let is_lent = matches!(ty, Ty::RefMut(_));
+                    let inferred = (p.ty.is_none() && !is_lent || is_function) && !is_promised && def.name != "main";
                     // A parameter the body takes over may also be changed.
                     let owned = inferred && !self.is_copy(&ty) && !matches!(ty, Ty::Ref(_) | Ty::RefMut(_));
 
@@ -783,6 +844,23 @@ impl<'a> Lowerer<'a> {
         self.cx.scopes.last_mut().unwrap().insert(name.to_string(), Entry::Var(core.clone()));
         core
     }
+    /// `note_borrows`, where a `&mut` is only the type if every call gives one.
+    fn note_param(&mut self, p: &ast::Param, ty: &Ty) {
+        let at = p.pat.span.start;
+
+        if p.ty.is_none() && !matches!(ty, Ty::RefMut(_)) && self.value_params.insert(at) {
+            let is_mut = |t: &Type| matches!(t, Type::Ref { mutable: true, .. });
+
+            if self.borrows.get(&at).is_some_and(is_mut) {
+                self.borrows.remove(&at);
+            }
+        }
+
+        if !matches!(ty, Ty::RefMut(_)) || !self.value_params.contains(&at) {
+            self.note_borrows(&p.pat, ty);
+        }
+    }
+
     pub(super) fn note_borrows(&mut self, pat: &ast::Pat, ty: &Ty) {
         // A `T` that is a borrow here isn't one for every `T`.
         let subst = &self.cx.subst;

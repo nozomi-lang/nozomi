@@ -22,6 +22,14 @@ pub(crate) fn section<'a>(params: &'a [APat], body: E<'a>) -> Option<(E<'a>, &'a
     is_it.then_some((f, name, args))
 }
 
+/// Is this argument a `&mut` that the program writes?
+fn writes_mut(a: &Arg) -> bool {
+    match a {
+        Arg::Ast(e) => lends_mut(e),
+        Arg::Core(x) => matches!(x.kind, Kind::RefMut(_)),
+    }
+}
+
 /// Is this a step such as `.name args` or `.a.name args`, and not a function
 /// that the program wrote? What it holds then belongs to the function around it.
 pub(crate) fn is_method_step(params: &[APat]) -> bool {
@@ -166,13 +174,7 @@ impl<'a> Lowerer<'a> {
             ps.iter().zip(actual.iter()).filter(|(_, t)| is_value(t)).map(|(p, _)| &p.ty).collect();
 
         for ((a, p), t) in given.iter().zip(ps).zip(actual) {
-            let is_written = match a {
-                Some(Arg::Ast(e)) => lends_mut(e),
-                Some(Arg::Core(x)) => matches!(x.kind, Kind::RefMut(_)),
-                None => false,
-            };
-
-            if matches!(t, Ty::RefMut(_)) && !is_written && beside.contains(&&p.ty) {
+            if matches!(t, Ty::RefMut(_)) && !a.as_ref().is_some_and(writes_mut) && beside.contains(&&p.ty) {
                 *t = t.strip().clone();
             }
         }
@@ -587,6 +589,7 @@ impl<'a> Lowerer<'a> {
         let sig = self.t.fns[&(def as *const _)].clone();
         let check::Ty::Fn(ps, _) = &sig else { unreachable!() };
         let can_hold = |i: usize| can_hold(def, ps, i);
+        let is_promised = self.t.promised.contains_key(&(def as *const _));
 
         for (i, a) in given.iter_mut().enumerate() {
             a.iter_mut().for_each(|a| self.items_first(a, can_hold(i)));
@@ -605,6 +608,7 @@ impl<'a> Lowerer<'a> {
         }
 
         let first = actual.len();
+        let is_mut = |a: &Arg| matches!(a, Arg::Ast(e) if matches!(e.kind, ExprKind::Ref { mutable: true, .. }));
 
         for (i, g) in given.iter().enumerate() {
             actual.push(match g {
@@ -614,6 +618,13 @@ impl<'a> Lowerer<'a> {
                         let ret = self.held_result(a, &ps, &ret);
                         Ty::Fn(ps, bx(ret))
                     }
+                    // Without a type, only what is written says that this is no copy.
+                    (t @ Ty::RefMut(_), None) if !writes_mut(a) || is_promised => t.strip().clone(),
+                    // `&mut xs[0]` of borrows: the parameter is for the value.
+                    (Ty::RefMut(t), None) if matches!(*t, Ty::Ref(_)) => t.strip().clone(),
+                    (Ty::RefMut(t), None) => Ty::RefMut(bx(t.strip().clone())),
+                    // This `&mut` was refused already.
+                    (t, None) if is_mut(a) && !is_promised && !matches!(t, Ty::RefMut(_)) => Ty::RefMut(bx(t)),
                     (t, _) if !can_hold(i) => t,
                     _ => self.lent_type(a),
                 },
@@ -663,7 +674,12 @@ impl<'a> Lowerer<'a> {
 
                     let missing = self.errors[errors..].iter_mut().find(|e| e.code == "missing-mut-borrow");
 
-                    if let (Some(e), true, None) = (missing, can_hold(i), def.receiver) {
+                    let has_same = |(j, a): (usize, &Option<Arg>)| {
+                        j != i && ps[first + j].ty == ps[first + i].ty && a.as_ref().is_some_and(writes_mut)
+                    };
+                    let is_beside = can_hold(i) || p.ty.is_none() && given.iter().enumerate().any(has_same);
+
+                    if let (Some(e), true, None) = (missing, is_beside, def.receiver) {
                         e.message = format!("another argument of `{}` is a `&mut`, and this one isn't", def.name);
                     }
 

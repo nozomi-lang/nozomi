@@ -180,6 +180,8 @@ struct Lowerer<'a> {
     /// The names of methods that give a `&mut`.
     lending: HashSet<String>,
     modes: HashMap<Key, Vec<Mode>>,
+    /// The functions that get a `&mut` for a parameter without a type.
+    given_mut: HashSet<*const FnDef>,
     changed: bool,
     /// Does `main` need the function being lowered?
     is_used: bool,
@@ -227,6 +229,8 @@ struct Lowerer<'a> {
     typed_borrows: HashSet<Span>,
     /// The ones of `borrows` that come from a `T` that is a borrow itself.
     borrows_of_params: HashSet<usize>,
+    /// The parameters without a type that get a value from some of the calls.
+    value_params: HashSet<usize>,
     /// Where each `mut` is, with its pattern and name, and which of those
     /// something changes.
     mutable: HashMap<usize, (Span, String)>,
@@ -313,6 +317,7 @@ fn lower_from<'a>(
         refusing: HashSet::new(),
         lending: HashSet::new(),
         modes: HashMap::new(),
+        given_mut: HashSet::new(),
         changed: false,
         is_used: true,
         errors: Vec::new(),
@@ -342,6 +347,7 @@ fn lower_from<'a>(
         borrows: HashMap::new(),
         typed_borrows: HashSet::new(),
         borrows_of_params: HashSet::new(),
+        value_params: HashSet::new(),
         warnings: Vec::new(),
         last_steps: HashSet::new(),
         taken_apart: None,
@@ -554,6 +560,7 @@ impl<'a> Lowerer<'a> {
             self.borrows.clear();
             self.typed_borrows.clear();
             self.borrows_of_params.clear();
+            self.value_params.clear();
             self.warnings.clear();
             self.mutable.clear();
             self.changed_names.clear();
