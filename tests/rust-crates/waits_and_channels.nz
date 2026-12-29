@@ -1,0 +1,59 @@
+// Futures of Rust and a `CoreChannel` in the same thread. Other threads wake it for both.
+
+use Rust.later.Shop
+
+const ROUNDS: u32 = 200
+
+/// It waits for the channel before it has any future of Rust.
+let async answers (shop: &Shop) (asked: &CoreChannel<u32>) (answered: &CoreChannel<u32>) =
+  while true
+    let Ok n = await asked.recv else break
+    _ = await shop.count ["a"]
+    _ = await answered.send (n * 2)
+  answered.close
+
+/// It has a future of Rust before it waits for the channel.
+let async asks (shop: &Shop) (asked: &CoreChannel<u32>) (answered: &CoreChannel<u32>) : u32 =
+  let mut sum = 0
+  for n in 0..ROUNDS
+    _ = await shop.count ["b"]
+    _ = await asked.send n
+    // Either of the two can be the first.
+    let (answer, count) = await join answered.recv (shop.count ["cc"])
+    sum += answer.unwrap + (u32.try_from count).unwrap
+  asked.close
+  sum
+
+let async sends (shop: &Shop) (jobs: &CoreChannel<usize>) (busy: &Atomic<usize>) =
+  for _ in 0..20
+    _ = await jobs.send (await shop.count ["four"])
+  if (busy.fetch_sub 1 .AcqRel) == 1 then jobs.close
+
+let async receives (shop: &Shop) (jobs: &CoreChannel<usize>) (sum: &Atomic<usize>) =
+  while true
+    let Ok n = await jobs.recv else break
+    _ = sum.fetch_add (n + (await shop.count ["six"])) .Relaxed
+
+let async main () : Result<(), String> =
+  let shop = try await Shop.open "green"
+  let asked: CoreChannel<u32> = CoreChannel.new 1
+  let answered: CoreChannel<u32> = CoreChannel.new 1
+
+  par for side in 0..2u32
+    let shop = shop.clone
+    if side == 0 then await answers shop asked answered else print (await asks shop asked answered)
+
+  let threads = Task.cores
+  let jobs: CoreChannel<usize> = CoreChannel.new 2
+  let busy = Atomic.new (threads * 3)
+  let sum: Atomic<usize> = Atomic.new 0
+
+  par for _ in 0..threads
+    let shop = shop.clone
+    await Task.scope fun tasks ->
+      for _ in 0..3
+        tasks.spawn (sends shop jobs busy)
+        tasks.spawn (receives shop jobs sum)
+
+  print (sum.load .Relaxed == threads * 3 * 20 * 7)
+  Ok ()

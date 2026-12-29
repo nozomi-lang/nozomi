@@ -1,5 +1,5 @@
 1: error[rust-crate]: the Rust crate has no `shapes.Nope`
-2: error[rust-crate]: `Rust.shapes.later` can't be used yet: it is `async`
+2: error[rust-crate]: `Rust.shapes.address` can't be used yet: it uses a raw pointer
 3: error[rust-crate]: `Rust.std.collections.HashMap` is `Map` in Nozomi
 4: error[rust-crate]: `package.toml` doesn't list a Rust crate `missing`
 5: error[rust-crate]: `std.fs` is a whole module

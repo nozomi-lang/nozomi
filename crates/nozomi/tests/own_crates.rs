@@ -452,3 +452,110 @@ fn a_literal_beside_a_rust_value_gets_its_type_after_the_digits() {
     let (worked, text) = said("let x = 4096\n  print (n == x)");
     assert!(!worked && text.contains(help), "{text}");
 }
+
+/// A crate that is built on Tokio, and a program that waits for it next to sockets and times
+/// of its own.
+#[test]
+fn a_crate_can_be_built_on_tokio() {
+    let folder = for_test("own-crates-tokio");
+    write(
+        &folder,
+        "prices/Cargo.toml",
+        "[package]\nname = \"prices\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\n\
+         tokio = { version = \"1\", features = [\"net\", \"io-util\", \"rt\", \"time\"] }\n",
+    );
+    write(
+        &folder,
+        "prices/src/lib.rs",
+        r#"use std::{io, net::SocketAddr, time::Duration};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+
+pub struct Server(SocketAddr);
+
+/// Answers each client with the length of what it says.
+pub async fn serve() -> io::Result<Server> {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let server = Server(listener.local_addr()?);
+    tokio::spawn(async move {
+        while let Ok((mut client, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut said = [0; 64];
+                while let Ok(count @ 1..) = client.read(&mut said).await {
+                    client.write_all(count.to_string().as_bytes()).await.unwrap();
+                }
+            });
+        }
+    });
+    Ok(server)
+}
+
+impl Server {
+    pub fn address(&self) -> String { self.0.to_string() }
+
+    pub async fn price(&self, name: &str) -> io::Result<String> {
+        let mut client = TcpStream::connect(self.0).await?;
+        client.write_all(name.as_bytes()).await?;
+        tokio::time::sleep(Duration::from_millis(2)).await;
+        let mut said = [0; 64];
+        let count = client.read(&mut said).await?;
+        Ok(String::from_utf8_lossy(&said[..count]).into())
+    }
+
+    /// It starts a task without being `async` itself.
+    pub fn warm_up(&self) { tokio::spawn(TcpStream::connect(self.0)); }
+}
+"#,
+    );
+    write(&folder, "tool/package.toml", "[package]\nname = \"tool\"\n\n[rust]\nprices = { path = \"../prices\" }\n");
+    write(
+        &folder,
+        "tool/src/main.nz",
+        r##"use Rust.prices.{Server, serve}
+
+let async ask (address: &String) : Result<String, Net.Error> =
+  let socket = try await Net.connect address
+  try await socket.write_text "a cup"
+  let mut buffer = []
+  let bytes = try await socket.read &mut buffer
+  Ok (String.from_utf8 bytes |> .unwrap_or "?")
+
+let async all () : Result<(), String> =
+  let server = try (await serve |> .map_err fun e -> "#{e}")
+  server.warm_up
+  print "#{await server.price "tea":?}"
+  let (theirs, ours) = await join (server.price "coffee") (ask server.address)
+  print "#{theirs:?} #{ours:?}"
+  let (_, price) = await join (Time.sleep (millis 5)) (server.price "a pot")
+  print "#{price:?}"
+  let sum: Atomic<u32> = Atomic.new 0
+  par for name in ["a", "bb", "ccc", "dddd"]
+    let price: u32 = await server.price name |> .unwrap |> .parse |> .unwrap
+    _ = sum.fetch_add price .Relaxed
+  print "#{sum.load .Relaxed}"
+  Ok ()
+
+let async main () : Result<(), String> = await all
+"##,
+    );
+    assert_eq!(printed(&folder.join("tool")), "Ok \"3\"\nOk \"6\" Ok \"5\"\nOk \"5\"\n10\n");
+
+    write(
+        &folder,
+        "tool/src/main.nz",
+        r##"use Rust.prices.serve
+
+let async main () : Result<u8, String> =
+  _ = try (await serve |> .map_err fun e -> "#{e}")
+  print "it runs"
+  Ok 7
+"##,
+    );
+    let tool = folder.join("tool");
+    assert_eq!(nozomi(&tool, &["build"]), ok("built target/release/tool\n"));
+
+    for (program, args) in [(env!("CARGO_BIN_EXE_nozomi"), &["run"][..]), ("target/release/tool", &[])] {
+        let out = Command::new(program).args(args).current_dir(&tool).env_remove("RUSTUP_TOOLCHAIN").output().unwrap();
+        assert_eq!((String::from_utf8_lossy(&out.stdout).as_ref(), out.status.code()), ("it runs\n", Some(7)));
+    }
+}

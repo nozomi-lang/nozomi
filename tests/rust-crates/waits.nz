@@ -1,0 +1,54 @@
+use Rust.later.{Shop, give}
+
+struct Guest
+  name: String
+
+let async tea () : Result<String, String> =
+  let mut shop = try await Shop.open "green"
+  let guest = Guest { name: "Ada" }
+  let first = await shop.order guest.name
+  let old = await shop.costs 4
+  print "#{first}, #{old} and then #{shop.price}"
+  print "#{await shop.count ["one", "three"]}"
+  let gift = await give Guest { name: "Bob" }
+  Ok gift.name
+
+let async wait (time: u64) : u64 =
+  _ = await Time.sleep (millis time)
+  time
+
+/// Futures of Rust next to those of Nozomi.
+let async main () : Result<(), String> =
+  print (try await tea)
+  let none = await Shop.open ""
+  print "#{none:?}"
+
+  // One that is kept runs when it is awaited.
+  let shop = try await Shop.open "black"
+  let order = shop.order "Eve"
+  print "ordered"
+  print (await order)
+
+  let (time, text) = await join (wait 2) (shop.order "Kim")
+  print "#{time} #{text}"
+
+  let both = await join_all [shop.order "x", shop.order "y"]
+  print "#{both:?}"
+  await Task.scope fun tasks ->
+    tasks.spawn (say shop)
+    print "in the scope"
+
+  // Rust has no value for one that is stopped, so it runs to its end.
+  print (await within (millis 1) (shop.order "Lea"))
+  print (await race (shop.order "Max") (shop.order "Max"))
+
+  // Each core waits for its own.
+  let sum: Atomic<u32> = Atomic.new 0
+  par for n in 1..=4u32
+    let shop = await Shop.open "mint" |> .unwrap
+    _ = sum.fetch_add (shop.price * n) .Relaxed
+  print "#{sum.load .Relaxed}"
+  Ok ()
+
+let async say (shop: &Shop) =
+  print (await shop.order "a task")

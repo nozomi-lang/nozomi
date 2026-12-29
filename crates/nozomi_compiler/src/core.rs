@@ -840,7 +840,8 @@ impl Expr {
     /// Its type in Rust, if it comes from there.
     pub fn from_rust(&self) -> Option<&RustTy> {
         match &self.kind {
-            Kind::Rust(f, _) => Some(&f.ret),
+            // Of a future, only what it gives is known.
+            Kind::Rust(f, _) => Some(&f.ret).filter(|_| !f.is_async),
             Kind::FromRust(t, _) => Some(t),
             _ => None,
         }

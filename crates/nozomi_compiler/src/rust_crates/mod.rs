@@ -111,6 +111,14 @@ pub struct Derives {
 }
 
 impl Crates {
+    /// The function of the runtime that runs an `async` function.
+    pub fn run(&self) -> &'static str {
+        match self.libraries.crates.iter().any(|(name, _)| name == TOKIO) {
+            true => "run_beside_tokio",
+            false => "run",
+        }
+    }
+
     /// Does a crate for Rust show this type without its fields?
     pub fn is_hidden(&self, t: &Ty) -> bool {
         matches!(t, Ty::Named(n, _) if self.derives.get(n).is_some_and(|d| d.is_hidden) || self.lib_errors.contains_key(n))
@@ -220,6 +228,8 @@ pub struct RustFn {
     /// Its own type parameters.
     pub generics: Vec<Generic>,
     pub is_unsafe: bool,
+    /// It gives a future, and `ret` is what comes out of that.
+    pub is_async: bool,
     /// A constant: its name is all there is to call.
     pub is_value: bool,
     /// The arguments whose borrows the result holds. `true`: not the borrow
@@ -433,6 +443,8 @@ pub const INDEX_MUT: &str = "[]=";
 const SLICE: &str = "[_]";
 const ARRAY: &str = "[_; _]";
 const VEC: &str = "Vec";
+/// The name that a program has for the Tokio of its crates.
+const TOKIO: &str = "nozomi_tokio";
 const BOX: &str = "Box";
 const RANGE: &str = "std::ops::Range";
 /// What nobody can write a type for: a closure, an iterator, an error of any kind.

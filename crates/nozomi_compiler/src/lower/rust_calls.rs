@@ -43,6 +43,7 @@ fn made(path: Path, params: Vec<RustTy>, xs: Vec<Expr>, ret: RustTy, ty: Ty, spa
         ret,
         generics: vec![],
         is_unsafe: false,
+        is_async: false,
         is_value: false,
         lends,
         keeps: vec![],
@@ -758,6 +759,7 @@ impl<'a> Lowerer<'a> {
 
         self.walk_through(&f.walks, &walks, &mut xs);
         let ty = self.taken(&ret, span);
+        let ty = if f.is_async { Ty::Future(bx(ty)) } else { ty };
         let call = RustFn { path, params, ret, ..f.clone() };
         ex(Kind::Rust(bx(call), xs), ty, span)
     }

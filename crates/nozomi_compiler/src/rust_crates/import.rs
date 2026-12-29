@@ -1808,6 +1808,7 @@ impl Importer {
                 ret,
                 generics: vec![],
                 is_unsafe: false,
+                is_async: false,
                 is_value: true,
                 lends: vec![],
                 keeps: vec![],
@@ -1881,6 +1882,7 @@ impl Importer {
                     ret,
                     generics,
                     is_unsafe: false,
+                    is_async: false,
                     is_value: false,
                     lends,
                     keeps: vec![],
@@ -1994,13 +1996,44 @@ impl Importer {
         false
     }
 
+    /// What a future gives: `impl Future<Output = T>`, or one in a box, with or without a
+    /// name of its own, such as `BoxFuture<T>`.
+    fn awaited(&mut self, t: &Json, scope: &Scope) -> Result<Option<RustTy>, Refused> {
+        let bounds = match t.only() {
+            Some(("impl_trait", bounds)) => bounds.items(),
+            Some(("dyn_trait", object)) => object.get("traits").map(|t| t.items()).unwrap_or_default(),
+            Some(("resolved_path", path)) => return self.awaited_in(path, scope),
+            _ => &[],
+        };
+        let Some(future) = bounds.iter().filter_map(bound).find(|b| b.trait_ == "Future") else { return Ok(None) };
+        let all = future.args.and_then(|a| a.get("angle_bracketed")?.get("constraints"));
+        let output = all.and_then(|all| all.items().iter().find(|c| name(c) == "Output"));
+        let output = output.and_then(|c| c.get("binding")?.get("equality")?.get("type"));
+        output.map(|t| self.ty(t, scope)).transpose()
+    }
+    fn awaited_in(&mut self, path: &Json, scope: &Scope) -> Result<Option<RustTy>, Refused> {
+        let of = path.get("id").and_then(id).ok_or("a type is unknown")?;
+        let declared = scope.docs.declared(of).ok_or("rustdoc doesn't describe one of its types")?;
+
+        if declared.kind == "type_alias" {
+            // What is wrong with it is said where the type itself is looked at.
+            let Ok(args) = self.args(path, scope) else { return Ok(None) };
+            let Ok((docs, of)) = self.origin(&scope.docs, of) else { return Ok(None) };
+            let Some(alias) = docs.item(of).map(|item| inner(item).1) else { return Ok(None) };
+            let Ok((_, scope)) = self.with_defaults(&docs, alias, args, None) else { return Ok(None) };
+            return alias.get("type").map_or(Ok(None), |t| self.awaited(t, &scope));
+        }
+
+        if !["Pin", "Box"].iter().any(|n| declared.path.last().is_some_and(|last| last == n)) {
+            return Ok(None);
+        }
+
+        only_type_arg(path.has("args")).map_or(Ok(None), |t| self.awaited(t, scope))
+    }
+
     fn signature(&mut self, item: &Json, name: &str, path: Path, scope: &Scope) -> Result<(FnDef, RustFn), Refused> {
         let (_, data) = inner(item);
         let header = |key: &str| data.get("header").and_then(|h| h.get(key)).is_some_and(Json::is_true);
-
-        if header("is_async") {
-            return Err("it is `async`".into());
-        }
 
         let sig = data.get("sig").ok_or("its signature is unknown")?;
         let inputs = sig.get("inputs").map(|i| i.items()).unwrap_or_default();
@@ -2103,12 +2136,24 @@ impl Importer {
 
         scope.is_result = true;
 
-        let ret = match sig.has("output") {
-            Some(t) => match self.ty(t, &scope) {
+        let mut is_async = header("is_async");
+        let awaited = match sig.has("output").filter(|_| !is_async) {
+            Some(t) => self.awaited(t, &scope)?,
+            None => None,
+        };
+        is_async |= awaited.is_some();
+
+        if is_async && self.is_called_by_rust {
+            return Err("it is `async`".into());
+        }
+
+        let ret = match (awaited, sig.has("output")) {
+            (Some(t), _) => t,
+            (None, Some(t)) => match self.ty(t, &scope) {
                 Err(_) if self.derefs_to_str(t, &scope.docs) => RustTy::Text(Text::Str),
                 result => result?,
             },
-            None => RustTy::Unit,
+            (None, None) => RustTy::Unit,
         };
 
         // `fn union<S2>(&self, other: &Set<T, S2>) -> Union<T, S2>`, where the `S2` of the
@@ -2192,7 +2237,7 @@ impl Importer {
             .collect::<Vec<_>>();
         let mut def = FnDef {
             is_unsafe: header("is_unsafe"),
-            is_async: false,
+            is_async,
             name: name.into(),
             generics: generics.iter().map(|g| g.name.clone()).collect(),
             receiver,
@@ -2207,15 +2252,34 @@ impl Importer {
             walks: vec![],
             docs: vec![],
         };
-        let params = params.into_iter().map(|p| p.1).collect();
+        let params: Vec<RustTy> = params.into_iter().map(|p| p.1).collect();
         let is_unsafe = def.is_unsafe;
         let around = bounds_of(data);
-        let lends = sig.has("output").map(|to| lends(&inputs, to, &scope.lifetimes, &around)).unwrap_or_default();
+        let mut lends = sig.has("output").map(|to| lends(&inputs, to, &scope.lifetimes, &around)).unwrap_or_default();
+
+        if is_async {
+            // The future holds all that the function gets.
+            lends.extend((0..params.len()).map(|i| (i, false)));
+            lends.sort_unstable();
+            lends.dedup();
+        }
+
         let keeps = keeps(&inputs, &scope.lifetimes, &around);
         let to_threads = to_threads(&inputs, &around, &scope.docs);
         let is_value = false;
-        let mut f =
-            RustFn { path, params, ret, generics, is_unsafe, is_value, lends, keeps, to_threads, walks: vec![] };
+        let mut f = RustFn {
+            path,
+            params,
+            ret,
+            generics,
+            is_unsafe,
+            is_async,
+            is_value,
+            lends,
+            keeps,
+            to_threads,
+            walks: vec![],
+        };
 
         if !self.is_called_by_rust {
             f.walks = walks::walks(&f, inputs, sig, data);

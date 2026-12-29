@@ -339,6 +339,7 @@ impl Printer<'_> {
             put!(self, "nz::typed::<{ty}>(");
         }
 
+        put!(self, "{}", if f.is_async { "nz::from_rust(" } else { "" });
         put!(self, "{}{path}{open}", if f.is_unsafe { "unsafe { " } else { "" });
 
         for (i, (x, t)) in xs.iter().zip(&f.params).enumerate() {
@@ -355,7 +356,8 @@ impl Printer<'_> {
             put!(self, ", ");
         }
 
-        put!(self, "{close}{}{}", if f.is_unsafe { " }" } else { "" }, if typed { ")" } else { "" });
+        put!(self, "{close}{}", if f.is_unsafe { " }" } else { "" });
+        put!(self, "{}{}", if f.is_async { ").await" } else { "" }, if typed { ")" } else { "" });
         put!(self, "{}{after}", if early.is_empty() { "" } else { " }" });
 
         for i in &swapped {
@@ -370,6 +372,16 @@ impl Printer<'_> {
         }
 
         self.map.push((start..self.out.len(), span.clone()));
+    }
+
+    /// A call of an `async` function that isn't awaited there. Rust gets the arguments now.
+    pub(super) fn rust_future(&mut self, f: &RustFn, xs: &[Expr], span: &Span) {
+        let (work, result) = (self.fresh("work"), self.fresh("r"));
+        let start = RustFn { is_async: false, ret: RustTy::Core(Ty::Unit), generics: vec![], ..f.clone() };
+        put!(self, "{{ let {work} = ");
+        self.rust_call(&start, xs, false, span);
+        let taken = self.take(&result, &f.ret);
+        put!(self, "; nz::fut(async move {{ let {result} = nz::from_rust({work}).await; {taken} }}) }}");
     }
 
     /// One argument, converted.

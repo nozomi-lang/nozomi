@@ -4,5 +4,6 @@ name = "rust-crates"
 [rust]
 shapes = { path = "shapes" }
 gen = { path = "gen" }
+later = { path = "later" }
 engine = { path = "engine" }
 rayon = "1"

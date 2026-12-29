@@ -2,7 +2,7 @@
 //! and describe them.
 
 use super::aliases::with_aliases;
-use super::{Libraries, Problem};
+use super::{Libraries, Problem, TOKIO};
 use crate::json::{parse, Json};
 use crate::packages::{lock_of_cargo, not_here, shown, with_cargo, without_comment, would_change, LOCKED, OFFLINE};
 use crate::release;
@@ -126,7 +126,6 @@ impl Package {
         let rust = rust()?;
         let version = &rust.version;
         let dir = root.join("target/nozomi");
-        let table = cargo_table(crates);
         let local = crates.iter().any(|c| c.folder.is_some());
         std::fs::create_dir_all(&dir).map_err(|e| format!("cannot make `{}`: {e}", dir.display()))?;
         let held = std::fs::File::create(dir.join("lock")).and_then(|f| f.lock().map(|_| f));
@@ -148,15 +147,18 @@ impl Package {
         };
         // Cargo's lock file is kept as `package.lock`, next to `package.toml`.
         let lock = root.join("package.lock");
-        let cargo = format!(
-            "{HEAD}\
-             [profile.release]\npanic = \"abort\"\n\n\
-             [profile.{JOINED}]\ninherits = \"release\"\nlto = \"thin\"\n\n[workspace]\n\n{table}"
-        );
+        let cargo = |locked: &str| {
+            format!(
+                "{HEAD}\
+                 [profile.release]\npanic = \"abort\"\n\n\
+                 [profile.{JOINED}]\ninherits = \"release\"\nlto = \"thin\"\n\n[workspace]\n\n{}",
+                with_tokio(crates, locked)
+            )
+        };
         let whole = std::fs::read_to_string(&lock).unwrap_or_default();
         let locked = lock_of_cargo(&whole);
         // What Cargo says about the crates has whole paths in it.
-        let stamp = |locked: &str| format!("{version}\n{}\n{cargo}\n{locked}", package.dir.display());
+        let stamp = |locked: &str| format!("{version}\n{}\n{}\n{locked}", package.dir.display(), cargo(locked));
         // `nozomi run` and `nozomi build` take turns, so each has its own files.
         let (how, files) = match crates_for {
             CratesFor::Run => (How::plain(), ["built.txt", "build.json"]),
@@ -168,7 +170,7 @@ impl Package {
         // A crate in a folder may have changed: only Cargo can tell.
         let fresh = !local
             && is(files[0], &(stamp(locked) + &how.stamp()))
-            && is("Cargo.toml", &cargo)
+            && is("Cargo.toml", &cargo(locked))
             && is("Cargo.lock", locked);
         package.stamp = stamp(locked);
 
@@ -179,9 +181,11 @@ impl Package {
                     .map_err(|e| format!("cannot write to `{}`: {e}", package.dir.display()))
             };
 
-            if !is("Cargo.toml", &cargo) {
-                write("Cargo.toml", &cargo)?;
+            if !is("Cargo.toml", &cargo(locked)) {
+                write("Cargo.toml", &cargo(locked))?;
             }
+
+            write_tokio(&package.dir)?;
 
             if !package.dir.join("lib.rs").exists() {
                 write("lib.rs", "")?;
@@ -191,9 +195,18 @@ impl Package {
                 write("Cargo.lock", &locked)?;
             }
 
+            let about = How::new(&["metadata", "--format-version", "1"]);
+            let mut said = package.cargo(&about)?;
+            let lock_now = || std::fs::read_to_string(package.dir.join("Cargo.lock")).unwrap_or_default();
+
+            if !is("Cargo.toml", &cargo(&lock_now())) {
+                write("Cargo.toml", &cargo(&lock_now()))?;
+                said = package.cargo(&about)?;
+            }
+
+            write("metadata.json", &said)?;
             write(files[1], &package.cargo(&how)?)?;
-            write("metadata.json", &package.cargo(&How::new(&["metadata", "--format-version", "1"]))?)?;
-            let locked = std::fs::read_to_string(package.dir.join("Cargo.lock")).unwrap_or_default();
+            let locked = lock_now();
             let whole = std::fs::read_to_string(&lock).unwrap_or_default();
 
             if lock_of_cargo(&whole) != locked {
@@ -354,7 +367,7 @@ impl Package {
 
     /// The crates `package.toml` lists, by their names in code.
     pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.libraries.crates.iter().map(|c| c.0.as_str())
+        self.libraries.crates.iter().map(|c| c.0.as_str()).filter(|name| *name != TOKIO)
     }
 
     /// The crates of macros that a crate uses: `clap_derive` for `clap`.
@@ -658,7 +671,8 @@ pub fn new_lock(
 
     let run = |args: &[&str]| output(cargo_in(folder)?.args(args).output());
     let work = || {
-        write_package(folder, &cargo_table(&crates))?;
+        write_tokio(folder)?;
+        write_package(folder, &with_tokio(&crates, old))?;
         let lock = folder.join("Cargo.lock");
         // One from the last time would decide too.
         let _ = std::fs::remove_file(&lock);
@@ -674,7 +688,16 @@ pub fn new_lock(
         }
 
         run(&["fetch"])?;
-        std::fs::read_to_string(&lock).map_err(|e| format!("cannot read `{}`: {e}", lock.display()))
+        let read = || std::fs::read_to_string(&lock).map_err(|e| format!("cannot read `{}`: {e}", lock.display()));
+        let now = read()?;
+
+        if with_tokio(&crates, &now) == with_tokio(&crates, old) {
+            return Ok(now);
+        }
+
+        write_package(folder, &with_tokio(&crates, &now))?;
+        run(&["fetch"])?;
+        read()
     };
     work().map_err(failed)
 }
@@ -892,6 +915,42 @@ fn cargo_table(crates: &[Listed]) -> String {
     format!("[dependencies]\n{}", lines.collect::<String>())
 }
 
+/// With the package that starts Tokio, if a crate is built on that. Cargo's lock file knows.
+fn with_tokio(crates: &[Listed], lock: &str) -> String {
+    let table = cargo_table(crates);
+
+    match crates.iter().any(|c| c.name == "tokio") || uses_tokio(lock) {
+        true => format!("{table}[dependencies.{TOKIO}]\npath = \"{TOKIO}\"\n"),
+        false => table,
+    }
+}
+fn uses_tokio(lock: &str) -> bool {
+    let is_ours = |c: &&str| ["nozomi-crates", TOKIO].iter().any(|n| c.contains(&format!("\nname = \"{n}\"\n")));
+    let crates = lock.split("[[package]]").filter(|c| !is_ours(c));
+    crates.flat_map(|c| c.lines()).any(|line| line == " \"tokio\"," || line.starts_with(" \"tokio 1."))
+}
+/// Features add up in Cargo, so this turns on the one that a program needs, whatever the
+/// crates and `[rust]` say.
+fn write_tokio(folder: &Path) -> Result<(), String> {
+    let folder = folder.join(TOKIO);
+    let failed = |e: std::io::Error| format!("cannot write to `{}`: {e}", folder.display());
+    let manifest = format!(
+        "[package]\nname = \"{TOKIO}\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[lib]\npath = \"lib.rs\"\n\n\
+         [dependencies]\ntokio = {{ version = \"1\", features = [\"rt-multi-thread\"] }}\n"
+    );
+
+    for (name, text) in [("Cargo.toml", manifest.as_str()), ("lib.rs", "pub use tokio::runtime;\n")] {
+        // Cargo builds it again if the file is newer.
+        if std::fs::read_to_string(folder.join(name)).is_ok_and(|now| now == text) {
+            continue;
+        }
+
+        std::fs::create_dir_all(&folder).and_then(|()| std::fs::write(folder.join(name), text)).map_err(failed)?;
+    }
+
+    Ok(())
+}
+
 /// The same for a crate that Nozomi makes: only the crates that `is_used` knows, and the
 /// `way` to each folder from there.
 pub fn dependencies(
@@ -1097,6 +1156,22 @@ mod tests {
             "[dependencies]\nregex = \"1\"\nmine = { path = \"/home/x/../mine\" }\n\
              [dependencies.rand]\nversion = \"0.9\"\n"
         );
+    }
+
+    #[test]
+    fn a_program_starts_the_tokio_of_its_crates() {
+        let table = |text: &str, lock: &str| {
+            let crates = crates_of(&format!("[rust]\n{text}\n"), Path::new("/x"));
+            with_tokio(&crates, lock).contains("[dependencies.nozomi_tokio]\npath = \"nozomi_tokio\"\n")
+        };
+        let lock = |user: &str| {
+            format!("[[package]]\nname = \"{user}\"\nversion = \"1.0.0\"\ndependencies = [\n \"tokio\",\n]\n")
+        };
+        assert!(!table("reqwest = \"0.12\"", ""));
+        assert!(table("reqwest = \"0.12\"", &lock("reqwest")));
+        assert!(table("tokio = \"1\"", ""));
+        // The crate that used it is gone, and only ours still does.
+        assert!(!table("regex = \"1\"", &lock("nozomi_tokio")));
     }
 
     #[test]

@@ -412,6 +412,38 @@ A type parameter with a default is written only if a field or a variant has it: 
 for the type with another default, that is a type too: `petgraph`'s `UnGraph<N, E>` is a
 `Graph<N, E>` without directions, and neither can be used as the other.
 
+## Async Crates
+
+`await` an `async` function of a crate like one of your own. Crates that are built on Tokio, such
+as `reqwest` and `sqlx`, work too:
+
+```toml
+[rust]
+reqwest = "0.12"
+```
+
+```fsharp
+use Rust.reqwest.{Client, Error}
+
+/// The text of a page.
+let async load (url: String) : Result<String, Error> =
+  let client = Client.new
+  let answer = try await (client.get url).send
+  await answer.text
+```
+
+You don't have to list or start Tokio: a program with such a crate has one, with the usual number
+of threads. Your own tasks stay on their thread, next to `Time.sleep` and `Net`, so a future of a
+crate may borrow and doesn't have to be `Send`. Every core of a `par for` can use the same `Client`.
+
+- What stops a task has no effect on a future of a crate: it's awaited to its end. So
+  `within (secs 5) (client.get url).send` takes as long as the server does. Use the crate's own
+  timeout: with `use Rust.std.time.Duration`, that is
+  `(Client.builder.timeout (Duration.from_secs 5)).build` in `reqwest`.
+- Your own `async` functions can't be given to a crate, which `axum` needs for its handlers.
+- `await serve listener app` of `axum` doesn't work: its value only becomes a future.
+- A crate that calls `spawn_local` needs a Tokio with one thread, and stops the program.
+
 ## Derives
 
 A struct or an enum gets a Rust derive by its path. Here is JSON, with
@@ -724,7 +756,7 @@ Nothing is lost if a crate ends the program with `std::process::exit`. Only
 
 - Macros.
 - Your own crates under a `.cargo/config.toml` that sets `[build] target`.
-- Async functions, so async crates such as `tokio` don't work.
+- Giving an `async` function to a crate, and [what else async crates can't do](#async-crates).
 - Some associated types of Rust's own traits. `J::Item` and `J::IntoIter` work
   if all that a function wants of `J` is that a `for` can go over it. A Map needs
   `.to_vector` first.

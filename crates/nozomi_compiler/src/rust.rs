@@ -52,7 +52,10 @@ const LANES: &str = concat!(include_str!("runtime/lanes.rs"), include_str!("runt
 const TEXT_LANES: &str = include_str!("runtime/text_lanes.rs");
 const THREADS: &str = include_str!("runtime/threads.rs");
 const NET: &str = include_str!("runtime/net.rs");
+const FROM_RUST: &str = include_str!("runtime/from_rust.rs");
+const TOKIO: &str = include_str!("runtime/tokio.rs");
 const RUNNING: &str = include_str!("runtime/running.rs");
+const BELL: &str = include_str!("runtime/bell.rs");
 const CORE_WAITERS: &str = include_str!("runtime/core_waiters.rs");
 const COUNTED_THREADS: &str = include_str!("runtime/counted_threads.rs");
 const UNCOUNTED_THREADS: &str = include_str!("runtime/uncounted_threads.rs");
@@ -212,7 +215,7 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
 }
 
 /// All that the runtime of a program can have.
-const RUNTIME_SOURCES: [&str; 22] = [
+const RUNTIME_SOURCES: [&str; 25] = [
     RUNTIME,
     PROGRAM,
     LARGE_STACK,
@@ -223,8 +226,11 @@ const RUNTIME_SOURCES: [&str; 22] = [
     TEXT_LANES,
     THREADS,
     NET,
+    BELL,
     CORE_WAITERS,
     COUNTED_THREADS,
+    FROM_RUST,
+    TOKIO,
     RUNNING,
     TOOLS,
     SYSTEM,
@@ -460,7 +466,8 @@ impl<'a> Printer<'a> {
         };
 
         let has_threads = self.out.contains("nz::par_");
-        let has_tasks = self.out.contains("nz::run(") || !self.async_calls.is_empty() || self.out.contains("nz::Fut<");
+        let starts_tasks = ["nz::run(", "nz::run_beside_tokio(", "nz::Fut<"];
+        let has_tasks = !self.async_calls.is_empty() || starts_tasks.iter().any(|name| self.out.contains(name));
         self.out.push_str(RUNTIME);
         self.out.push_str(SORT_GROUPS);
         self.out.push_str(UTF8);
@@ -469,19 +476,21 @@ impl<'a> Printer<'a> {
 
         let has_threads = has_threads || self.out.contains("nz::cores(");
         let has_core_waiters = self.out.contains("nz::core_");
+        let has_from_rust = self.out.contains("nz::from_rust(");
+        let has_bell = has_core_waiters || has_from_rust;
 
         if has_threads {
             self.out.push_str(THREADS);
         }
 
-        if has_threads || has_core_waiters {
+        if has_threads || has_bell {
             // Threads of Rust can have a `CoreChannel` too, and nobody counts those.
             let can_count = has_core_waiters && parts.contains(&PROGRAM) && !self.program.crates.is_used();
             self.out.push_str(if can_count { COUNTED_THREADS } else { UNCOUNTED_THREADS });
         }
 
         let has_running = self.out.contains("nz::running_");
-        let has_net = has_running || has_core_waiters || self.out.contains("nz::net_");
+        let has_net = has_running || has_bell || self.out.contains("nz::net_");
         let has_tasks = has_tasks || self.out.contains("nz::waiters_");
 
         if has_tasks || has_net {
@@ -492,8 +501,20 @@ impl<'a> Printer<'a> {
             self.out.push_str(NET);
         }
 
+        if has_bell {
+            self.out.push_str(BELL);
+        }
+
         if has_core_waiters {
             self.out.push_str(CORE_WAITERS);
+        }
+
+        if has_from_rust {
+            self.out.push_str(FROM_RUST);
+        }
+
+        if self.out.contains("nz::run_beside_tokio(") {
+            self.out.push_str(TOKIO);
         }
 
         if has_running {
@@ -1645,7 +1666,7 @@ impl{args} nz::Show for {name}{args} {{
             Iter::Rust(..) => unreachable!("reported while lowering"),
         };
 
-        let (start, end) = if waits { ("nz::run(async ", ")") } else { ("", "") };
+        let (start, end) = if waits { (format!("nz::{}(async ", self.crates.run()), ")") } else { (String::new(), "") };
         let first = match iter {
             Iter::Range(x, ..) | Iter::Items(x) | Iter::User(x, _) | Iter::Rust(x, _) => x,
         };
@@ -2421,6 +2442,12 @@ impl{args} nz::Show for {name}{args} {{
         }
 
         match &e.kind {
+            Kind::Await(x) if matches!(&x.kind, Kind::Rust(..)) => {
+                let Kind::Rust(f, xs) = &x.kind else { unreachable!("just seen") };
+                let start = self.out.len();
+                self.rust_call(f, xs, false, &x.span);
+                self.rust_calls.push((start..self.out.len(), x.span.clone()));
+            }
             Kind::Await(x) => {
                 let has_futures =
                     matches!(&x.kind, Kind::Std(_, xs) if xs.iter().any(|x| matches!(x.ty, Ty::Future(_))));
@@ -2856,7 +2883,13 @@ impl{args} nz::Show for {name}{args} {{
             Kind::Continue => put!(self, "continue {}", self.loops.last().expect("a loop around `continue`")),
             Kind::Rust(f, xs) => {
                 let start = self.out.len();
-                self.rust_call(f, xs, false, &e.span);
+
+                if f.is_async {
+                    self.rust_future(f, xs, &e.span);
+                } else {
+                    self.rust_call(f, xs, false, &e.span);
+                }
+
                 self.rust_calls.push((start..self.out.len(), e.span.clone()));
             }
             Kind::FromRust(t, x) => self.converted(x, |s, v| s.take(v, t)),
@@ -3951,7 +3984,7 @@ fn start(p: &Program, name: &str, args: &str, gives_code: bool) -> String {
     let f = p.fns.get(name);
 
     if f.is_some_and(|f| f.is_async) {
-        call = format!("nz::run({call})");
+        call = format!("nz::{}({call})", p.crates.run());
     }
 
     match (f.is_some_and(|f| matches!(f.ret, Ty::Result(..))), gives_code) {

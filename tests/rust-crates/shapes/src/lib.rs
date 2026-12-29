@@ -154,7 +154,9 @@ impl Settings {
 pub fn nanos(d: std::time::Duration) -> u128 {
     d.as_nanos()
 }
-pub async fn later() {}
+pub fn address() -> *const u8 {
+    std::ptr::null()
+}
 
 pub type Result<T> = std::result::Result<T, ShapeError>;
 
