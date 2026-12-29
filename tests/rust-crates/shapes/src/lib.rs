@@ -1570,3 +1570,14 @@ impl<T, E: std::error::Error + Send + Sync + 'static> Context<T> for std::result
         self.map_err(|e| format!("{doing}: {e}"))
     }
 }
+
+/// Every writer has this, also one of another crate, as in `crossterm`.
+pub trait Loud {
+    fn loud(&mut self, text: &str) -> std::io::Result<&mut Self>;
+}
+impl<W: std::io::Write + ?Sized> Loud for W {
+    fn loud(&mut self, text: &str) -> std::io::Result<&mut Self> {
+        self.write_all(text.to_uppercase().as_bytes())?;
+        Ok(self)
+    }
+}

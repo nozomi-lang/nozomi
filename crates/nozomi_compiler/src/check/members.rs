@@ -267,7 +267,7 @@ impl<'a> Checker<'a> {
             return self.member(&items, name, span);
         }
 
-        if let Some(t) = Some(&rt).filter(|_| !foreign).and_then(|t| self.trait_member(t, name, span)) {
+        if let Some(t) = self.trait_member(&rt, name, span) {
             return t;
         }
 

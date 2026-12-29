@@ -1,0 +1,10 @@
+use Rust.shapes.Loud
+use Rust.std.io.Cursor
+
+/// A trait that a crate gives to every type with another trait.
+let main () =
+  let start: Vector<u8> = []
+  let mut out = Cursor.new start
+  _ = out.loud "hey" |> .unwrap
+  _ = out.loud " you" |> .unwrap
+  print "#{String.from_utf8 out.into_inner:?}"
