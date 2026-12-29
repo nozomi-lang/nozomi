@@ -556,7 +556,7 @@ impl<'a> Lowerer<'a> {
         span: &Span,
     ) -> Expr {
         if crate::rust_crates::is_foreign(def) {
-            return self.call_rust(def, of, recv, args, hint, span);
+            return self.call_rust(def, of, recv, args, hint, None, span);
         }
 
         let is_value = self.value_of.is_some_and(|v| v.span == *span);
@@ -762,6 +762,10 @@ impl<'a> Lowerer<'a> {
 
             let recv = if def.receiver.is_some() { Some(self.arg(&args.remove(0).1, None)) } else { None };
             let owner = Owner { name: tn.to_string(), ty: of.or_else(|| self.simple(tn)) };
+            if crate::rust_crates::is_foreign(def) {
+                return self.call_rust(def, Some(owner), recv, args, Some(ty), want, span);
+            }
+
             return self.call_fn(def, Some(owner), None, recv, args, Some(ty), span);
         }
 
@@ -1353,7 +1357,7 @@ impl<'a> Lowerer<'a> {
                 let changes = matches!(self.crates.fns[&def.name][0].params[0], RustTy::Ref(true, _));
                 let recv = if changes { self.borrow_mut(recv) } else { recv };
                 let args = [(None, Arg::Core(recv))].into_iter().chain(args).collect();
-                return self.call_rust(def, None, None, args, Some(t), span);
+                return self.call_rust(def, None, None, args, Some(t), None, span);
             }
         }
 

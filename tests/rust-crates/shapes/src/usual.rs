@@ -13,3 +13,7 @@ pub trait Emptied {
 pub fn or_usual<T: Default>(of: Option<T>) -> T {
     of.unwrap_or_default()
 }
+/// Takes text that is shared, and not a shared `String`.
+pub fn shared_length(text: std::sync::Arc<str>) -> usize {
+    text.len()
+}

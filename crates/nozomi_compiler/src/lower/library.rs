@@ -764,7 +764,7 @@ impl<'a> Lowerer<'a> {
             // Rust itself can say what a loop over this goes over.
             let has_loop = self.rust_loop(x.clone(), t).is_some();
             let of = Some(of.clone().into());
-            return (!has_loop).then(|| self.call_rust(def, of, Some(x.clone()), vec![], None, &x.span));
+            return (!has_loop).then(|| self.call_rust(def, of, Some(x.clone()), vec![], None, None, &x.span));
         }
 
         let (name, _, items) = self.instance(def, Some(of.clone().into()), None, vec![t.clone()], None);

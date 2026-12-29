@@ -3301,8 +3301,12 @@ impl Importer {
         wanted: &impl Fn(&str) -> bool,
         taken: &mut Taken,
     ) {
+        // The first `from` says for all what they return, and any value fits this one.
+        let mut impls = impls.to_vec();
+        impls.sort_by_key(|id| !p.docs.item(*id).is_some_and(|i| is_from_any(inner(i).1)));
+
         for inherent in [true, false] {
-            for id in impls {
+            for id in &impls {
                 let Some(imp) = p.docs.item(*id).map(|i| inner(i).1) else { continue };
                 let tr = imp.has("trait");
                 let flag = |key: &str| imp.get(key).is_some_and(Json::is_true);
@@ -3501,7 +3505,7 @@ impl Importer {
                 continue;
             }
 
-            if one_of_many && from_trait.as_ref().is_some_and(|t| !t.1.is_empty()) {
+            if one_of_many && !is_from_any(imp) && from_trait.as_ref().is_some_and(|t| !t.1.is_empty()) {
                 // The argument says which one is meant.
                 def.generics.push("From".into());
                 def.params = vec![self.param("from".into(), &RustTy::Param("From".into()))];
@@ -4018,6 +4022,18 @@ fn learn(made: &RustTy, given: &RustTy, types: &mut HashMap<String, RustTy>) {
 /// Is this `impl … for Type`, and not `for &Type`?
 fn is_for_the_type(imp: &Json, ty: Id) -> bool {
     imp.get("for").and_then(|f| f.get("resolved_path")).and_then(|p| p.get("id")).and_then(id) == Some(ty)
+}
+
+/// Is it `impl<T> From<T> for Arc<T>`?
+fn is_from_any(imp: &Json) -> bool {
+    fn first(args: Option<&Json>) -> Option<&str> {
+        args?.get("angle_bracketed")?.get("args")?.items().iter().find_map(|a| a.get("type")?.get("generic")?.str())
+    }
+
+    let Some(tr) = imp.has("trait") else { return false };
+    let is_from = tr.get("path").and_then(Json::str).is_some_and(|p| p.rsplit("::").next() == Some("From"));
+    let own = imp.get("for").and_then(|t| first(t.get("resolved_path")?.has("args")));
+    is_from && imp.has("blanket_impl").is_none() && own.is_some() && own == first(tr.has("args"))
 }
 
 /// Does this type have a `Deref`?

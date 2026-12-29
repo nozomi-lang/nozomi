@@ -504,7 +504,7 @@ impl<'a> Lowerer<'a> {
         let owner = if let Ty::Named(n, _) = &of { Some(n.clone().into()) } else { None };
 
         if is_foreign(fmt) {
-            return self.call_rust(fmt, owner, Some(x), vec![], None, &span);
+            return self.call_rust(fmt, owner, Some(x), vec![], None, None, &span);
         }
 
         let (fmt, params, text) = self.instance(fmt, owner, None, vec![of], None);

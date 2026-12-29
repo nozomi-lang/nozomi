@@ -1,0 +1,20 @@
+use Rust.shapes.usual.shared_length
+use Rust.std.cell.Cell
+use Rust.std.rc.Rc
+use Rust.std.sync.Arc
+
+struct Name
+  text: Arc<String>
+
+/// What `from` gives follows from its argument, unless the type is written.
+let main () =
+  let text = Arc.from "text"
+  print "#{text} #{text.len} #{shared_length text}"
+  print (shared_length (Arc.from "a longer one"))
+
+  let numbers = Rc.from [1u32, 2]
+  print "#{numbers.len} #{numbers[1]} #{Rc.from 5u32} #{(Cell.from 6u8).get}"
+
+  let name = Name { text: Arc.from "kept" }
+  let other: Arc<String> = Arc.from "said"
+  print "#{name.text} #{other}"

@@ -461,6 +461,8 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// `hint` is the type that the checker found, and `want` one that is needed here.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn call_rust(
         &mut self,
         def: &'a FnDef,
@@ -468,6 +470,7 @@ impl<'a> Lowerer<'a> {
         recv: Option<Expr>,
         mut args: Args<'a>,
         hint: Option<Ty>,
+        want: Option<&Ty>,
         span: &Span,
     ) -> Expr {
         let full = owner.as_ref().map_or(def.name.clone(), |of| format!("{}.{}", of.name, def.name));
@@ -525,7 +528,8 @@ impl<'a> Lowerer<'a> {
                 let first = known.iter().map(|(name, t)| (name.clone(), self.crates.inside(t))).collect();
                 let given = actual.first().cloned().unwrap_or(Ty::Unit);
                 let is_written = args.first().is_some_and(|(_, a)| is_written_list(a));
-                let Some((f, own)) = self.version_for(many, &first, given.strip(), is_written, span) else {
+                let Some((f, own)) = self.version_for(many, &first, given.strip(), is_written, want, span)
+                else {
                     self.error("missing-impl", span, format!("`{full}` has no version for this argument"));
                     return unit(span);
                 };
@@ -728,18 +732,11 @@ impl<'a> Lowerer<'a> {
         known: &HashMap<String, RustTy>,
         given: &Ty,
         is_written: bool,
+        wanted: Option<&Ty>,
         span: &Span,
     ) -> Option<(&'f RustFn, Vec<(String, Ty)>)> {
         let of = |f: &RustFn| if let Path::Method(of, ..) = &f.path { Some(of.clone()) } else { None };
         let whole = of(&many[0])?.with(known);
-
-        let fits = |l: &mut Self, f: &RustFn| {
-            let own = of(f)?.filled_as(&whole)?;
-            let t = f.params[0].with(&own);
-            let is_open = |t: &RustTy| t.any(&|t| matches!(t, RustTy::Param(_)));
-            let own = own.into_iter().map(|(name, t)| (name, t.exactly())).collect();
-            (!is_open(&t) && l.plain(&t, span) == *given).then_some((t, own))
-        };
 
         // A list that is written out can be an array, and no other can.
         let rank = |t: &RustTy| match t {
@@ -752,7 +749,26 @@ impl<'a> Lowerer<'a> {
             }
             _ => 1,
         };
-        let fitting = many.iter().filter_map(|f| fits(self, f).map(|(t, own)| (rank(&t), f, own)));
+
+        let fits = |l: &mut Self, f: &'f RustFn| {
+            // An `Arc<[T]>` is an `Arc<Vector<T>>` here.
+            let list = |t: &RustTy| if let RustTy::Slice(t) = t { RustTy::Vec(t.clone()) } else { t.clone() };
+            let made = of(f)?;
+            let own = made.map(&mut |t| list(t)).filled_as(&whole)?;
+            let t = f.params[0].with(&own);
+            let is_open = |t: &RustTy| t.any(&|t| matches!(t, RustTy::Param(_)));
+
+            if is_open(&t) || l.plain(&t, span) != *given {
+                return None;
+            }
+
+            let is_wanted = wanted.is_some_and(|wanted| l.plain(&made.with(&own), span) == *wanted.strip());
+            let own = own.into_iter().map(|(name, t)| (name, t.exactly())).collect();
+            // An `Arc<str>` comes before an `Arc<String>`, unless that is what it has to be.
+            Some(((!is_wanted, matches!(f.params[0], RustTy::Param(_)), rank(&t)), f, own))
+        };
+
+        let fitting = many.iter().filter_map(|f| fits(self, f));
         fitting.min_by_key(|(rank, ..)| *rank).map(|(_, f, own)| (f, own))
     }
 
@@ -838,7 +854,7 @@ impl<'a> Lowerer<'a> {
         };
 
         let owner = Owner { name: n.clone(), ty: Some(to.clone()) };
-        let made = self.call_rust(def, Some(owner), None, vec![(None, Arg::Core(text))], None, span);
+        let made = self.call_rust(def, Some(owner), None, vec![(None, Arg::Core(text))], None, None, span);
 
         let has_text = match &made.ty {
             Ty::Result(_, e) => match &**e {
@@ -936,7 +952,7 @@ impl<'a> Lowerer<'a> {
             return unit(span);
         };
         let args = args.into_iter().map(|a| (None, Arg::Core(a))).collect();
-        self.call_rust(def, None, None, args, None, span)
+        self.call_rust(def, None, None, args, None, None, span)
     }
 
     /// `x[i]` on a Rust value, or the place it names when it will change.
@@ -1034,7 +1050,7 @@ impl<'a> Lowerer<'a> {
         let Ty::Named(n, _) = x.ty.strip().clone() else { return None };
         let name = if changes { "deref_mut" } else { "deref" };
         let def = self.rust_version(&n, name, x.ty.strip())?;
-        Some(self.call_rust(def, Some(n.into()), Some(x.clone()), vec![], None, span))
+        Some(self.call_rust(def, Some(n.into()), Some(x.clone()), vec![], None, None, span))
     }
 
     /// Does `Deref` lead from this Rust type to a Map?
