@@ -481,15 +481,22 @@ impl<'a> Lowerer<'a> {
     }
 
     /// The `fmt` of a type's own `Display`.
-    pub(super) fn own_display(&mut self, t: &Ty) -> Option<(String, Vec<Ty>, Ty)> {
+    pub(super) fn own_display(&self, t: &Ty) -> Option<&'a FnDef> {
         let Ty::Named(n, _) = t.strip() else { return None };
         let methods = self.t.methods.get(n)?;
-        let def = methods.iter().find(|(f, tr)| f.name == "fmt" && tr.as_deref() == Some("Display"))?.0;
-        Some(self.instance(def, Some(n.clone().into()), None, vec![t.strip().clone()], None))
+        methods.iter().find(|(f, tr)| f.name == "fmt" && tr.as_deref() == Some("Display")).map(|m| m.0)
     }
 
-    pub(super) fn shown_by(&mut self, (fmt, params, text): (String, Vec<Ty>, Ty), x: Expr) -> Expr {
+    pub(super) fn shown_by(&mut self, fmt: &'a FnDef, x: Expr) -> Expr {
         let span = x.span.clone();
+        let of = x.ty.strip().clone();
+        let owner = if let Ty::Named(n, _) = &of { Some(n.clone().into()) } else { None };
+
+        if is_foreign(fmt) {
+            return self.call_rust(fmt, owner, Some(x), vec![], None, &span);
+        }
+
+        let (fmt, params, text) = self.instance(fmt, owner, None, vec![of], None);
         let arg = self.own_as(x, &params[0]);
         ex(Kind::Call(fmt, vec![arg]), text, &span)
     }

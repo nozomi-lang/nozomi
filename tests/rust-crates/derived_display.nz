@@ -1,0 +1,42 @@
+use Rust.shapes.problems.told
+
+struct Shelf deriving Clone, Rust.shapes.Part
+  name: String
+
+enum StoreError deriving Rust.shapes.problems.Error, Debug, Clone
+  #[error("no key `{0}`")]
+  | Missing String
+  #[error("{0} of {1}")]
+  | Full u32 u32
+  #[error("too much on {0:?}")]
+  | Heavy Shelf
+  #[error("closed")]
+  | Closed
+
+enum Quiet deriving Rust.shapes.problems.Error
+  #[error("only shown")]
+  | Shown
+
+let open (n: u32) : Result<u32, StoreError> =
+  match n with
+    | 0 -> fail .Closed
+    | 1 -> fail .Missing "tea"
+    | _ -> Ok n
+
+let show<T: Display> (x: T) = "<#{x}>"
+
+/// The text of a value is what the derive says.
+let main () =
+  let missing = StoreError.Missing "tea"
+  print missing
+  print "#{missing} / #{StoreError.Full 3 4} / #{missing:?}"
+  print (show StoreError.Closed)
+  print (StoreError.Heavy (Shelf { name: "top" }))
+  let all = [missing.clone, .Closed]
+  print (all.join ", ")
+  for n in 0u32..3
+    match open n with
+      | Ok n -> print n
+      | Err e -> print "#{n}: #{e}"
+  print (told missing)
+  print Quiet.Shown

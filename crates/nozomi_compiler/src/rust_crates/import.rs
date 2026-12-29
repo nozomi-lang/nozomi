@@ -63,6 +63,8 @@ pub struct Importer {
     operators: HashSet<(String, Id)>,
     /// The traits that types of the program derive.
     derived: Vec<(String, Pending)>,
+    /// The types with a derive that writes a `Display`.
+    shown: HashMap<String, Span>,
     /// How many each operator has.
     versions: HashMap<String, usize>,
     items: Vec<Stmt>,
@@ -219,6 +221,7 @@ impl Importer {
             traits: Vec::new(),
             operators: HashSet::new(),
             derived: Vec::new(),
+            shown: HashMap::new(),
             versions: HashMap::new(),
             items: Vec::new(),
             named: HashSet::new(),
@@ -368,6 +371,11 @@ impl Importer {
         };
 
         if known || is_hidden(self) || declared.is_some() {
+            // `thiserror::Error` writes a `Display`, which Rust wants of each error.
+            if let (Some(of), "Display" | "Error") = (of, short) {
+                self.shown.insert(of.to_string(), span.clone());
+            }
+
             let of_trait = found.iter().find(|id| is("trait", **id)).and_then(|id| self.origin(&there, *id).ok());
 
             if let (Some((docs, id)), Some(of)) = (of_trait, of) {
@@ -624,6 +632,14 @@ impl Importer {
     /// The declarations, once the whole program is known. `members` holds
     /// every `.name` in it, and `own` the methods it has itself: `User.parse`.
     pub fn finish(mut self, members: &HashSet<String>, own: &HashSet<String>) -> Imported {
+        let mut shown: Vec<_> = std::mem::take(&mut self.shown).into_iter().collect();
+        shown.sort_by_key(|(_, span)| span.start);
+
+        for (of, span) in shown.into_iter().filter(|(of, _)| !own.contains(&format!("{of}.fmt"))) {
+            self.span = span;
+            self.derived_display(&of);
+        }
+
         for (of, p) in std::mem::take(&mut self.derived) {
             self.span = p.span.clone();
             self.derived_methods(&of, &p, members, own);
@@ -1268,6 +1284,23 @@ impl Importer {
         let bounds =
             generics.into_iter().map(|param| Bound { param, traits: vec![], places: vec![], items: vec![] }).collect();
         self.items.push(Stmt::Impl(ImplDef { trait_name: None, ty, bounds, items, span }));
+    }
+
+    /// The `Display` that a derive writes.
+    fn derived_display(&mut self, of: &str) {
+        let twin = RustTy::Twin(Ty::Named(of.to_string(), vec![]));
+        let path = Path::Method(twin.clone(), Some(("::std::string::ToString".into(), vec![])), "to_string".into());
+        let (def, f) = self.value("fmt", path, RustTy::Text(Text::String));
+        let def = FnDef { receiver: Some(Receiver::Ref), unit_param: false, ..def };
+        let f = RustFn { params: vec![RustTy::Ref(false, twin.clone().boxed())], is_value: false, ..f };
+        self.crates.fns.insert(format!("{of}.fmt"), vec![f]);
+        self.items.push(Stmt::Impl(ImplDef {
+            trait_name: Some(written_type(&RustTy::Named("Display".into(), vec![]))),
+            ty: written_type(&twin),
+            bounds: vec![],
+            items: vec![Stmt::Fns { rec: false, fns: vec![def] }],
+            span: self.span.clone(),
+        }));
     }
 
     /// The path a program names a trait by, if it can.

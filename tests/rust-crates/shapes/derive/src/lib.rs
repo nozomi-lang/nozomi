@@ -84,3 +84,29 @@ fn blank(of: &str, fields: &[String], is_record: bool) -> String {
         fields.iter().map(|f| if is_record { format!("{f}: {blank}") } else { blank.to_string() }).collect();
     if is_record { format!("{of} {{ {} }}", parts.join(", ")) } else { format!("{of}({})", parts.join(", ")) }
 }
+
+/// `#[error("no {0}")]` above each variant is its text, as in `thiserror`.
+#[proc_macro_derive(Error, attributes(error))]
+pub fn error(input: TokenStream) -> TokenStream {
+    let tokens: Vec<TokenTree> = input.into_iter().collect();
+    let at = tokens.iter().position(|t| matches!(t, TokenTree::Ident(i) if i.to_string() == "enum")).expect("an enum");
+    let name = tokens[at + 1].to_string();
+    let Some(TokenTree::Group(body)) = tokens.last() else { panic!("an enum with variants") };
+    let mut arms = String::new();
+    for v in split(body.stream()) {
+        let Some(TokenTree::Group(attribute)) = v.get(1) else { panic!("a variant without `#[error]`") };
+        let Some(TokenTree::Group(text)) = attribute.stream().into_iter().nth(1) else { panic!("no text") };
+        let count = if let Some(TokenTree::Group(g)) = v.get(3) { split(g.stream()).len() } else { 0 };
+        let fields = (0..count).map(|i| format!("p{i}")).collect::<Vec<_>>().join(", ");
+        let pattern = if count == 0 { String::new() } else { format!("({fields})") };
+        arms += &format!("{name}::{}{pattern} => write!(f, {}, {fields}),", v[2], text.stream());
+    }
+    format!(
+        "impl ::std::fmt::Display for {name} {{
+            fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {{ match self {{ {arms} }} }}
+        }}
+        impl ::std::error::Error for {name} {{}}"
+    )
+    .parse()
+    .unwrap()
+}

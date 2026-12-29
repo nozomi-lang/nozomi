@@ -616,14 +616,12 @@ impl<'a> Lowerer<'a> {
         let mut rest = params.iter();
 
         if let Some(recv) = recv {
-            let t = rest.next().expect("a method has a receiver");
+            // A method of a derive needs the twin.
+            let t = self.plain(rest.next().expect("a method has a receiver"), span);
             xs.push(match def.receiver {
                 Some(Receiver::RefMut) => self.borrow_mut(recv),
                 Some(Receiver::Ref) => self.borrow(recv),
-                _ => {
-                    let t = self.plain(t, span);
-                    self.own_as(recv, &t)
-                }
+                _ => self.own_as(recv, &t),
             });
         }
 

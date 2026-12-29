@@ -1777,6 +1777,15 @@ pub fn is_in(range: impl std::ops::RangeBounds<f64>, x: f64) -> bool {
     range.contains(&x)
 }
 
+/// The derive has the name of the trait that it writes, as in `thiserror`.
+pub mod problems {
+    pub use shapes_derive::Error;
+
+    pub fn told(e: impl std::error::Error) -> String {
+        format!("told: {e}")
+    }
+}
+
 /// Types of a crate that only this one uses, and in two versions.
 pub mod packs {
     use shapes_packs::{Kilos, Pack, Weighed};

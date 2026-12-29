@@ -268,6 +268,17 @@ let main () =
   print "#{args.jobs} #{args.files:?}"
 ```
 
+A derive can also write the text of a value. With `thiserror = "2"`, `print` and `#{…}` show
+what the attribute says:
+
+```fsharp
+enum StoreError deriving Rust.thiserror.Error, Debug
+  #[error("no key `{0}`")]
+  | Missing String
+
+let main () = print (StoreError.Missing "tea")
+```
+
 A type can only have the attributes that its own derives know. `version`, `about` and
 `author` of `clap` come from `[package]` in `package.toml`. What an attribute names is
 Rust's: `#[serde(skip_serializing_if = "Option::is_none")]` works, and

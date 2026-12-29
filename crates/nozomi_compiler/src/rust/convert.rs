@@ -797,6 +797,36 @@ impl Printer<'_> {
     pub(super) fn ty_for_rust(&self, t: &Ty) -> String {
         self.ty_with(t, Lifetimes::all("'static"))
     }
+    /// Is it an error of Rust, as with `deriving Rust.thiserror.Error`, or a part of one? Rust
+    /// wants `Debug` of those.
+    fn is_in_error(&self, t: &Ty) -> bool {
+        let is_error = |t: &&TypeDef| match &t.ty {
+            Ty::Named(n, _) => {
+                self.crates.derives.get(n).is_some_and(|d| d.paths.iter().any(|p| p.ends_with("::Error")))
+            }
+            _ => false,
+        };
+        let mut left: Vec<&TypeDef> = self.program.types.iter().filter(is_error).collect();
+        let mut seen = HashSet::new();
+
+        while let Some(def) = left.pop().filter(|_| !seen.contains(t)) {
+            if !seen.insert(def.ty.clone()) {
+                continue;
+            }
+
+            let fields: Vec<&Field> = match &def.kind {
+                TypeKind::Struct(fields) => fields.iter().collect(),
+                TypeKind::Enum(variants) => variants.iter().flat_map(|v| &v.fields).collect(),
+            };
+
+            for part in fields.iter().map(|f| self.crates.inside(&f.ty)) {
+                let is_part = |of: &Ty| part.any(&|t| matches!(t, RustTy::Twin(t) if t == of));
+                left.extend(self.program.types.iter().filter(|def| is_part(&def.ty)));
+            }
+        }
+
+        seen.contains(t)
+    }
     /// The Rust type that has the derives of `t`, and the way there and back.
     pub(super) fn twin(&mut self, t: &TypeDef) {
         let Ty::Named(n, _) = &t.ty else { return };
@@ -820,7 +850,9 @@ impl Printer<'_> {
         }
 
         let paths = derives.paths.iter().map(|p| p.as_str());
-        let paths: Vec<&str> = paths.chain(t.cloneable.then_some("Clone")).collect();
+        let has_debug = derives.paths.iter().any(|p| p.ends_with("::Debug"));
+        let debug = (!has_debug && self.is_in_error(&t.ty)).then_some("Debug");
+        let paths: Vec<&str> = paths.chain(t.cloneable.then_some("Clone")).chain(debug).collect();
         let attributes = |s: &mut Self, member: &str| {
             for (text, span) in derives.attributes.get(member).into_iter().flatten() {
                 let start = s.out.len();
