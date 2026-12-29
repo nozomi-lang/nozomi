@@ -242,6 +242,8 @@ pub struct Program {
     pub unused: Option<Box<Program>>,
     /// For `nozomi why`: `ranges.rs` fills it in for each function, if it is there.
     pub notes: Option<HashMap<String, crate::ranges::Notes>>,
+    pub(crate) holds_cache: std::cell::RefCell<HashMap<Ty, bool>>,
+    pub(crate) behind_cache: std::cell::RefCell<HashMap<Ty, bool>>,
 }
 
 /// Fields of `self`, by the names of the type and the method.
@@ -258,11 +260,38 @@ impl Program {
     pub fn all_listed(&self) -> impl Iterator<Item = &ListedFn> {
         self.listed.iter().flat_map(|f| f.instances.iter().map(|i| &i.1).chain([f]))
     }
+    /// Clear cached type properties after `dyns` changes.
+    pub fn clear_type_caches(&self) {
+        self.holds_cache.borrow_mut().clear();
+        self.behind_cache.borrow_mut().clear();
+    }
     /// Does a value of this type have a borrow in it?
     pub fn holds(&self, t: &Ty) -> bool {
-        self.holds_in(t, &mut Vec::new())
+        if let Some(&cached) = self.holds_cache.borrow().get(t) {
+            return cached;
+        }
+
+        let mut seen = HashSet::new();
+        let found = self.holds_in(t, &mut seen);
+
+        if !found {
+            let mut cache = self.holds_cache.borrow_mut();
+
+            for ty in seen {
+                cache.insert(ty, false);
+            }
+        }
+
+        found
     }
-    fn holds_in(&self, t: &Ty, seen: &mut Vec<Ty>) -> bool {
+    fn holds_in(&self, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
+        if let Some(&cached) = self.holds_cache.borrow().get(t) {
+            return cached;
+        }
+
+        #[cfg(test)]
+        CORE_TYPE_STEPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+
         match t {
             Ty::Ref(_) | Ty::RefMut(_) | Ty::Stored(_) | Ty::Future(_) | Ty::Tasks(_) => true,
             Ty::Vector(t) | Ty::Option(t) | Ty::Ptr(t, _) => self.holds_in(t, seen),
@@ -271,9 +300,14 @@ impl Program {
             Ty::Named(n, args) if n.starts_with("Rust.") => {
                 self.lent_types.contains(n) || args.iter().any(|t| self.holds_in(t, seen))
             }
-            Ty::Named(..) if !seen.contains(t) => {
-                seen.push(t.clone());
-                self.fields(t).iter().any(|f| self.holds_in(&f.ty, seen))
+            Ty::Named(..) if seen.insert(t.clone()) => {
+                let found = self.fields(t).iter().any(|f| self.holds_in(&f.ty, seen));
+
+                if found {
+                    self.holds_cache.borrow_mut().insert(t.clone(), true);
+                }
+
+                found
             }
             _ => false,
         }
@@ -294,21 +328,18 @@ impl Program {
 /// Does Rust want the borrows in a value of this type to last exactly as long as
 /// it was told, and no longer?
 pub fn is_exact(p: &Program, t: &Ty) -> bool {
-    fn within(p: &Program, t: &Ty, seen: &mut Vec<Ty>) -> bool {
+    fn within(p: &Program, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
         match t {
             Ty::RefMut(_) | Ty::Stored(_) | Ty::Fn(..) => true,
             Ty::Vector(t) | Ty::Option(t) | Ty::Ref(t) => within(p, t, seen),
             Ty::Map(a, b) | Ty::Result(a, b) => within(p, a, seen) || within(p, b, seen),
             Ty::Tuple(ts) => ts.iter().any(|t| within(p, t, seen)),
             Ty::Named(..) if !p.kept_in(t).is_empty() => true,
-            Ty::Named(..) if !seen.contains(t) => {
-                seen.push(t.clone());
-                p.fields(t).iter().any(|f| within(p, &f.ty, seen))
-            }
+            Ty::Named(..) if seen.insert(t.clone()) => p.fields(t).iter().any(|f| within(p, &f.ty, seen)),
             _ => false,
         }
     }
-    within(p, t, &mut Vec::new())
+    within(p, t, &mut HashSet::new())
 }
 
 /// Can the result of a stored function hold a borrow of this argument? A function that
@@ -329,7 +360,22 @@ pub fn gives_future(t: &Ty) -> bool {
 /// Is there a `&mut` in a value of this type that leads to more borrows? Those
 /// can last longer than the `&mut` does.
 pub fn has_behind(p: &Program, t: &Ty) -> bool {
-    has_behind_in(p, t, &mut Vec::new())
+    if let Some(&cached) = p.behind_cache.borrow().get(t) {
+        return cached;
+    }
+
+    let mut seen = HashSet::new();
+    let found = has_behind_in(p, t, &mut seen);
+
+    if !found {
+        let mut cache = p.behind_cache.borrow_mut();
+
+        for ty in seen {
+            cache.insert(ty, false);
+        }
+    }
+
+    found
 }
 /// The same for the value of a parameter.
 pub fn param_has_behind(p: &Program, t: &Ty) -> bool {
@@ -338,15 +384,27 @@ pub fn param_has_behind(p: &Program, t: &Ty) -> bool {
         t => has_behind(p, t),
     }
 }
-fn has_behind_in(p: &Program, t: &Ty, seen: &mut Vec<Ty>) -> bool {
+fn has_behind_in(p: &Program, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
+    if let Some(&cached) = p.behind_cache.borrow().get(t) {
+        return cached;
+    }
+
+    #[cfg(test)]
+    CORE_TYPE_STEPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+
     match t {
         Ty::RefMut(t) => p.holds(t),
         Ty::Vector(t) | Ty::Option(t) | Ty::Ref(t) | Ty::Ptr(t, _) => has_behind_in(p, t, seen),
         Ty::Map(a, b) | Ty::Result(a, b) => has_behind_in(p, a, seen) || has_behind_in(p, b, seen),
         Ty::Tuple(ts) => ts.iter().any(|t| has_behind_in(p, t, seen)),
-        Ty::Named(..) if !seen.contains(t) => {
-            seen.push(t.clone());
-            p.fields(t).iter().any(|f| has_behind_in(p, &f.ty, seen))
+        Ty::Named(..) if seen.insert(t.clone()) => {
+            let found = p.fields(t).iter().any(|f| has_behind_in(p, &f.ty, seen));
+
+            if found {
+                p.behind_cache.borrow_mut().insert(t.clone(), true);
+            }
+
+            found
         }
         _ => false,
     }
@@ -923,4 +981,42 @@ pub enum Iter {
     User(Expr, String),
     /// A Rust iterator, and the type of its items.
     Rust(Expr, RustTy),
+}
+
+#[cfg(test)]
+static CORE_TYPE_STEPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(test)]
+mod tests {
+    use super::CORE_TYPE_STEPS;
+    use std::sync::atomic::Ordering;
+
+    fn mutual_types_program(n: usize) -> String {
+        let mut s = String::new();
+
+        for i in 0..n {
+            let next = (i + 1) % n;
+            s.push_str(&format!("struct T{i}\n  next: T{next}?\n\n"));
+        }
+
+        s.push_str("let main () =\n  let a = T0 { next: None }\n  print a.next.is_none\n");
+        s
+    }
+
+    fn steps_for(n: usize) -> usize {
+        let source = mutual_types_program(n);
+        CORE_TYPE_STEPS.store(0, Ordering::Relaxed);
+        crate::build::to_rust("main.nz", &source).unwrap_or_else(|_| panic!("mutual types should build"));
+        CORE_TYPE_STEPS.load(Ordering::Relaxed)
+    }
+
+    #[test]
+    fn core_type_queries_scale_linearly() {
+        let small = steps_for(30);
+        let large = steps_for(60);
+        assert!(
+            large <= small * 3,
+            "core type queries grew faster than linear: N=30 took {small} steps, N=60 took {large} steps"
+        );
+    }
 }

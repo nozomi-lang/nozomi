@@ -34,6 +34,7 @@ pub fn find(p: &mut Program, library: &[Span]) {
         for i in found {
             let field = |(ty, _): &(Ty, _)| Field { name: String::new(), ty: ty.clone(), boxed: false };
             p.dyns[i].keeps = p.dyns[i].impls.iter().map(field).collect();
+            p.clear_type_caches();
         }
     }
 }
