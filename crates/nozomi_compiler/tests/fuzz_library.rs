@@ -1890,8 +1890,14 @@ fn fuzz_library_miri_and_run() {
     // 1. Run under Miri (`--check-unsafe`), confirming Miri runs and finds 0 UB.
     let miri_work = work.join("miri");
     std::fs::create_dir_all(&miri_work).unwrap();
-    let code = miri::run("miri_lib.nz", MIRI_PROGRAM, &[], &miri_work)
-        .unwrap_or_else(|e| panic!("Miri check failed:\n{}", show_build_err(e)));
+    let code = match miri::run("miri_lib.nz", MIRI_PROGRAM, &[], &miri_work).map_err(show_build_err) {
+        Ok(code) => code,
+        Err(e) if e.contains("needs Miri") => {
+            eprintln!("skipped: Miri isn't installed");
+            0
+        }
+        Err(e) => panic!("Miri check failed:\n{e}"),
+    };
     assert_eq!(code, 0, "Miri program exited with code {code}");
 
     // 2. Compare `nozomi run` (interpreter) vs `nozomi build` on collections + String.
