@@ -26,11 +26,14 @@ pub fn core_wake(at: usize) {
 }
 pub async fn core_wait(at: usize) -> u8 {
     let me = waiter(at);
-    HERE.with(|h| h.waiting_outside.set(h.waiting_outside.get() + 1));
     FOR_CORES.set(FOR_CORES.get() + 1);
-    let why = pause(None, || me.is_woken.load(Order::Acquire)).await;
-    HERE.with(|h| h.waiting_outside.set(h.waiting_outside.get() - 1));
-    FOR_CORES.set(FOR_CORES.get() - 1);
-    WAITING.with(|waiting| waiting.borrow_mut().take(me.place));
-    why
+    let _waits = WaitsForCore { place: me.place, _outside: WaitsOutside::new() };
+    pause(None, || me.is_woken.load(Order::Acquire)).await
+}
+struct WaitsForCore { place: usize, _outside: WaitsOutside }
+impl Drop for WaitsForCore {
+    fn drop(&mut self) {
+        FOR_CORES.set(FOR_CORES.get() - 1);
+        WAITING.with(|waiting| waiting.borrow_mut().take(self.place));
+    }
 }

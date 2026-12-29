@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::ops::{Deref, DerefMut};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Wake, Waker};
 use std::time::Duration;
@@ -418,8 +418,86 @@ pub trait FlowExt: Flow {
     {
         Awaited(self)
     }
+
+    /// Awaits all items at once.
+    fn at_once(self) -> AtOnce<Self::Item>
+    where
+        Self: Sized,
+        Self::Item: Future,
+    {
+        AtOnce(self.all().into_iter().map(|future| (Arc::new(Called::new()), Box::pin(future))).collect())
+    }
 }
 impl<W: Flow> FlowExt for W {}
+
+/// Futures with a `Waker` for each, as in `FuturesUnordered`: one is polled again only after its
+/// own was called.
+pub struct AtOnce<F>(Vec<(Arc<Called>, Pin<Box<F>>)>);
+
+/// Was it called, and who waits for it?
+struct Called(AtomicBool, Mutex<Option<Waker>>);
+
+impl Called {
+    fn new() -> Called {
+        Called(AtomicBool::new(true), Mutex::default())
+    }
+}
+
+impl Wake for Called {
+    fn wake(self: Arc<Called>) {
+        self.0.store(true, Relaxed);
+        let outside = self.1.lock().unwrap().take();
+        outside.into_iter().for_each(Waker::wake);
+    }
+}
+
+/// Items that come one after the other, as those of `Stream`.
+pub trait Coming {
+    type Item;
+
+    fn poll_next(&mut self, context: &mut Context) -> Poll<Option<Self::Item>>;
+}
+
+pub trait ComingExt: Coming {
+    /// Waits for the next one.
+    #[allow(async_fn_in_trait)]
+    async fn next(&mut self) -> Option<Self::Item>
+    where
+        Self: Sized,
+    {
+        std::future::poll_fn(|context| self.poll_next(context)).await
+    }
+}
+impl<C: Coming> ComingExt for C {}
+
+impl<F: Future> Coming for AtOnce<F> {
+    type Item = F::Output;
+
+    /// What the next one gives that is done.
+    fn poll_next(&mut self, context: &mut Context) -> Poll<Option<F::Output>> {
+        for i in 0..self.0.len() {
+            let (called, future) = &mut self.0[i];
+            *called.1.lock().unwrap() = Some(context.waker().clone());
+
+            if !called.0.swap(false, Relaxed) {
+                continue;
+            }
+
+            let waker = Waker::from(called.clone());
+
+            if let Poll::Ready(result) = future.as_mut().poll(&mut Context::from_waker(&waker)) {
+                self.0.remove(i);
+                return Poll::Ready(Some(result));
+            }
+        }
+
+        if self.0.is_empty() {
+            Poll::Ready(None)
+        } else {
+            Poll::Pending
+        }
+    }
+}
 
 /// The items of an iterator.
 pub struct Each<I>(I);

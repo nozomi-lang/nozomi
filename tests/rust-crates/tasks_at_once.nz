@@ -1,0 +1,73 @@
+// A crate that awaits many tasks looks at one again only after its own waker was called.
+
+use Rust.desk.{ComingExt, FlowExt, each, pause}
+
+let async slept (time: u64) : String =
+  _ = await Time.sleep (millis time)
+  "slept #{time}"
+
+let async paused (time: u64) : String =
+  await pause time
+  _ = await Time.sleep (millis 1)
+  await pause 1
+  "paused #{time}"
+
+let async counted (name: &String) : String =
+  let mut sum = 0u64
+  for i in 0..200
+    if await Time.sleep (millis 0) |> .is_err then break
+    sum += i
+  "#{name} #{sum}"
+
+let async both (time: u64) : String =
+  let (a, b) = await join (slept time) (paused (time + 1))
+  "#{a}, #{b}"
+
+let async in_time (time: u64) : String = match await within (millis 200) (Time.sleep (millis time)) with
+  | Ok () -> "slept #{time}"
+  | Err why -> "#{why}"
+
+let async main () =
+  let mut all = each [60u64, 20, 40] |> .changed (fun time -> slept time) |> .at_once
+  let mut done = []
+  while true
+    let Some text = await all.next else break
+    done.push text
+  done.sort
+  print "#{done:?}"
+
+  let mut all = each [120u64, 1, 60] |> .changed (fun time -> paused time) |> .at_once
+  let mut done = []
+  while true
+    let Some text = await all.next else break
+    done.push text
+  done.sort
+  print "#{done:?}"
+
+  let names = ["ada"]
+  let mut all = each [80u64, 1] |> .changed (fun time -> both time) |> .at_once
+  let mut done = []
+  while true
+    let Some text = await all.next else break
+    done.push text
+  done.sort
+  print "#{done:?}"
+
+  let mut all = each [1u64] |> .changed (fun _ -> counted names[0]) |> .at_once
+  print "#{await all.next:?}"
+
+  let mut all = each [5000u64, 1] |> .changed (fun time -> in_time time) |> .at_once
+  let mut done = []
+  while true
+    let Some text = await all.next else break
+    done.push text
+  done.sort
+  print "#{done:?}"
+
+  // The others are dropped before they are done.
+  let start = Time.now
+  let mut all = each [5000u64, 1] |> .changed (fun time -> slept time) |> .at_once
+  print "#{await all.next:?}"
+  drop all
+  _ = await Time.sleep (millis 5)
+  print "#{start.elapsed < secs 4}"

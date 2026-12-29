@@ -1,0 +1,79 @@
+// A crate can drop a task before it is done. What the task holds and started goes with it, and
+// what others wait for goes on.
+
+use Rust.desk.{ComingExt, FlowExt, each}
+
+struct Loud
+  name: String
+
+impl Drop for Loud
+  let drop &mut self = print "#{self.name} is gone"
+
+let async count (loud: &Loud) (time: u64) =
+  for i in 0..3u32
+    _ = await Time.sleep (millis time)
+    print "#{loud.name} #{i}"
+
+let async in_scope (time: u64) : String =
+  let loud = Loud { name: "work of #{time}" }
+  await Task.scope fun tasks ->
+    tasks.spawn (count loud time)
+    tasks.spawn (async_scope loud time)
+  "worked #{time}"
+
+let async async_scope (loud: &Loud) (time: u64) =
+  await Task.scope fun tasks -> tasks.spawn (count loud (time * 30))
+
+let async take (jobs: &Channel<u32>) : String = match await jobs.recv with
+  | Ok job -> "job #{job}"
+  | Err _ -> "closed"
+
+let async take_core (jobs: &CoreChannel<u32>) : String = match await jobs.recv with
+  | Ok job -> "job #{job}"
+  | Err _ -> "closed"
+
+let async take_or_sleep (jobs: &Channel<u32>) (time: u64) : String =
+  if time == 0 then return await take jobs
+  _ = await Time.sleep (millis time)
+  "slept"
+
+let async take_core_or_sleep (jobs: &CoreChannel<u32>) (time: u64) : String =
+  if time == 0 then return await take_core jobs
+  _ = await Time.sleep (millis time)
+  "slept"
+
+let async send (jobs: &Channel<u32>) =
+  _ = await Time.sleep (millis 5)
+  _ = await jobs.send 7
+
+let async send_core (jobs: &CoreChannel<u32>) =
+  _ = await Time.sleep (millis 5)
+  _ = await jobs.send 8
+
+let async first_of (times: Vector<u64>) : Result<String, Stopped> =
+  let mut all = each times |> .changed (fun time -> in_scope time) |> .at_once
+  Ok (await all.next |> .unwrap_or "none")
+
+let async main () =
+  let mut all = each [5000u64, 2] |> .changed (fun time -> in_scope time) |> .at_once
+  print "#{await all.next:?}"
+  drop all
+  print "dropped"
+
+  match await within (millis 20) (first_of [5000, 6000]) with
+    | Ok text -> print text
+    | Err why -> print "#{why}"
+
+  let jobs = Channel.new 10
+  let mut all = each [0u64, 5] |> .changed (fun time -> take_or_sleep jobs time) |> .at_once
+  print "#{await all.next:?}"
+  drop all
+  let (job, _) = await join (take jobs) (send jobs)
+  print job
+
+  let shared = CoreChannel.new 10
+  let mut all = each [0u64, 5] |> .changed (fun time -> take_core_or_sleep shared time) |> .at_once
+  print "#{await all.next:?}"
+  drop all
+  let (job, _) = await join (take_core shared) (send_core shared)
+  print job

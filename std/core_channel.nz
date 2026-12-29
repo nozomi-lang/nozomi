@@ -62,6 +62,22 @@ enum Received<T>
   | Closed
   | Waits usize
 
+/// A task that has waited in line leaves it, also if a Rust crate drops the task.
+struct Place<T>
+  channel: &CoreChannel<T>
+  me: usize
+  sends: bool
+  is_woken: bool
+
+impl Drop for Place<T>
+  let drop &mut self =
+    if !self.is_woken then
+      let mut lock = self.channel.state.lock
+      let line = if self.sends then &mut lock.value.senders else &mut lock.value.receivers
+      line.leave self.me
+
+    Intrinsics.core_forget self.me
+
 impl CoreChannel<T>
   let new room =
     let state = State { items: Deque.new, is_closed: false, receivers: Line.new, senders: Line.new }
@@ -109,6 +125,12 @@ impl CoreChannel<T>
     state.receivers.all.push_back me
     .Waits me
 
+  let async woken &self (me: usize) (sends: bool) =
+    let mut place = Place { channel: self, me, sends, is_woken: false }
+    let result = checked (await Intrinsics.core_wait me)
+    place.is_woken = result.is_ok
+    result
+
   let async send &self item =
     let mut left = item
 
@@ -120,10 +142,7 @@ impl CoreChannel<T>
         | .Closed -> fail .Closed
         | .Waits item me ->
           left = item
-          let result = checked (await Intrinsics.core_wait me)
-          if result.is_err then self.state.lock.value.senders.leave me
-          Intrinsics.core_forget me
-          try result
+          try await self.woken me true
 
   let async recv &self =
     while true
@@ -133,10 +152,7 @@ impl CoreChannel<T>
         | .Item item -> return Ok item
         | .Closed -> fail .Closed
         | .Waits me ->
-          let result = checked (await Intrinsics.core_wait me)
-          if result.is_err then self.state.lock.value.receivers.leave me
-          Intrinsics.core_forget me
-          try result
+          try await self.woken me false
 
   let close &self =
     let mut lock = self.state.lock

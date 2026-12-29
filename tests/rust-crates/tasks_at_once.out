@@ -1,0 +1,7 @@
+["slept 20", "slept 40", "slept 60"]
+["paused 1", "paused 120", "paused 60"]
+["slept 1, paused 2", "slept 80, paused 81"]
+Some "ada 19900"
+["slept 1", "timed out"]
+Some "slept 1"
+true

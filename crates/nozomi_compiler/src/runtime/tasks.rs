@@ -22,6 +22,7 @@ impl<T> Future for Fut<'_, T> {
     type Output = T;
     #[inline]
     fn poll(mut self: Pin<&mut Self>, context: &mut Context) -> Poll<T> {
+        self.look_who_polls(context);
         let mut place = std::mem::MaybeUninit::<T>::uninit();
         // SAFETY: `fut` made it from a future that gives a `T`, and `true` says that it is there.
         unsafe {
@@ -33,6 +34,7 @@ impl<T> Future for Fut<'_, T> {
 trait Give {
     /// Is it done? Then its value is in `to`, which has to be a place for one.
     unsafe fn give(self: Pin<&mut Self>, context: &mut Context, to: *mut ()) -> bool;
+    fn is_of_crate(&self) -> bool { false }
 }
 impl<F: Future> Give for F {
     #[inline]
@@ -52,7 +54,7 @@ pub fn unbound<'a, T>(f: Fut<'_, T>) -> Fut<'a, T> { unsafe { std::mem::transmut
 /// A future that has already run up to its `later`.
 pub fn started<'a, T>(f: impl Future<Output = T> + 'a) -> Fut<'a, T> {
     let mut f = fut(f);
-    let _ = Pin::new(&mut f).poll(&mut Context::from_waker(Waker::noop()));
+    let _ = Pin::new(&mut f).poll(&mut Context::from_waker(our_waker()));
     f
 }
 pub async fn later() {
@@ -69,11 +71,12 @@ struct Task {
     /// Its place in `timers`, at the first of its times or before it. It stays there when the
     /// task waits no longer, because most deadlines move on many times before one is over.
     timer: Cell<Option<(Instant, u64)>>,
+    outside: Outside,
 }
 impl Task {
     fn new(work: Option<Fut<'static, ()>>) -> Rc<Task> {
         let (work, times) = (RefCell::new(work), RefCell::default());
-        Rc::new(Task { work, is_ready: Cell::new(false), times, timer: Cell::new(None) })
+        Rc::new(Task { work, is_ready: Cell::new(false), times, timer: Cell::new(None), outside: Outside::default() })
     }
     fn wait_until(self: &Rc<Task>, time: Instant) {
         self.times.borrow_mut().push(time);
@@ -143,7 +146,7 @@ thread_local! {
 
 fn task() -> Rc<Task> { HERE.with(|h| h.task.borrow().clone()) }
 fn wake(task: &Rc<Task>) {
-    if !task.is_ready.replace(true) {
+    if !task.is_ready.replace(true) && !task.outside.wake() {
         HERE.with(|h| h.ready.borrow_mut().push_back(task.clone()));
     }
 }
@@ -153,7 +156,7 @@ pub fn run<T>(main: impl Future<Output = T>) -> T {
     let mut main = pin!(main);
     let ends_here = EndsHere;
     let program = task();
-    let mut context = Context::from_waker(Waker::noop());
+    let mut context = Context::from_waker(our_waker());
     wake(&program);
     let mut not_looked = 0;
 
@@ -243,9 +246,23 @@ fn wake_due(tasks: impl Iterator<Item = Rc<Task>>, now: Instant) {
 
 /// Start a task next to the others.
 /// SAFETY: what it borrows has to be there until it is done.
-unsafe fn start_task(limits: Rc<Limits>, work: impl Future<Output = ()>) {
+unsafe fn start_task(limits: Rc<Limits>, work: impl Future<Output = ()>) -> Rc<Task> {
     let work = fut(under(limits, work));
-    wake(&Task::new(Some(unsafe { std::mem::transmute::<Fut<'_, ()>, Fut<'static, ()>>(work) })));
+    let task = Task::new(Some(unsafe { std::mem::transmute::<Fut<'_, ()>, Fut<'static, ()>>(work) }));
+    wake(&task);
+    task
+}
+
+/// Something that isn't in this program can wake a task as long as this is there.
+struct WaitsOutside;
+impl WaitsOutside {
+    fn new() -> WaitsOutside {
+        HERE.with(|h| h.waiting_outside.set(h.waiting_outside.get() + 1));
+        WaitsOutside
+    }
+}
+impl Drop for WaitsOutside {
+    fn drop(&mut self) { HERE.with(|h| h.waiting_outside.set(h.waiting_outside.get() - 1)) }
 }
 
 // ---- cancelling and deadlines
@@ -265,9 +282,9 @@ impl<T> Slots<T> {
             }
         }
     }
-    fn take(&mut self, i: usize) {
-        self.items[i] = None;
+    fn take(&mut self, i: usize) -> Option<T> {
         self.free.push(i);
+        self.items[i].take()
     }
 }
 
@@ -399,10 +416,10 @@ pub async fn time_sleep(nanos: u64) -> u8 {
 /// the task, or it is the time `until`.
 async fn pause(until: Option<Instant>, mut is_done: impl FnMut() -> bool) -> u8 {
     let limits = HERE.with(|h| h.limits.borrow().clone());
-    let mut place = None;
-    let wakes_at = [until, limits.until].into_iter().flatten().min();
-    let result = poll_fn(|_| {
-        if let Some(why) = limits.stopped() {
+    let until = [until, limits.until].into_iter().flatten().min();
+    let mut waits = Pause { limits, until, place: None };
+    poll_fn(|_| {
+        if let Some(why) = waits.limits.stopped() {
             return Poll::Ready(why);
         }
 
@@ -410,22 +427,26 @@ async fn pause(until: Option<Instant>, mut is_done: impl FnMut() -> bool) -> u8 
             return Poll::Ready(DONE);
         }
 
-        if place.is_none() {
+        if waits.place.is_none() {
             let task = task();
-            wakes_at.inspect(|time| task.wait_until(*time));
-            place = Some(limits.waiting.borrow_mut().add(task));
+            waits.until.inspect(|time| task.wait_until(*time));
+            waits.place = Some(waits.limits.waiting.borrow_mut().add(task));
         }
 
         Poll::Pending
     })
-    .await;
-
-    if let Some(i) = place {
-        limits.waiting.borrow_mut().take(i);
-        wakes_at.inspect(|time| task().stop_waiting(*time));
+    .await
+}
+/// What wakes the task finds it as long as this is there. A crate can drop a task that waits, so
+/// everything that comes after a wait is in a `drop`.
+struct Pause { limits: Rc<Limits>, until: Option<Instant>, place: Option<usize> }
+impl Drop for Pause {
+    fn drop(&mut self) {
+        if let Some(place) = self.place {
+            let task = self.limits.waiting.borrow_mut().take(place);
+            task.iter().zip(self.until).for_each(|(task, time)| task.stop_waiting(time));
+        }
     }
-
-    result
 }
 
 /// Lets the others go on after a while, for work that never has to wait.
@@ -476,23 +497,31 @@ pub fn waiters_new() -> *mut u8 { Box::into_raw(Box::<Waiters>::default()).cast(
 pub fn waiters_free(at: *mut u8) { drop(unsafe { Box::<Waiters>::from_raw(at.cast()) }) }
 pub fn waiters_wake(at: *mut u8, all: bool) { while waiters(at).wake_one() && all {} }
 pub async fn waiters_wait(at: *mut u8) -> u8 {
-    let all = waiters(at);
     let me = Rc::new(Waiter { task: task(), is_woken: Cell::new(false) });
-    all.all.borrow_mut().push_back(me.clone());
-    let why = pause(None, || me.is_woken.get()).await;
-
-    if me.is_woken.get() {
-        if why != DONE {
-            all.wake_one();
+    let mut line = InLine { all: waiters(at), me, goes_on: false };
+    line.all.all.borrow_mut().push_back(line.me.clone());
+    let why = pause(None, || line.me.is_woken.get()).await;
+    line.goes_on = why == DONE;
+    why
+}
+/// One that doesn't go on leaves the line. If it was woken before that, the next one is instead.
+struct InLine { all: &'static Waiters, me: Rc<Waiter>, goes_on: bool }
+impl Drop for InLine {
+    fn drop(&mut self) {
+        if self.goes_on {
+            return;
         }
-    } else {
+
+        if self.me.is_woken.get() {
+            self.all.wake_one();
+            return;
+        }
+
         // From the end: most of those that stop came last, and others may wait for a long time.
-        let mut all = all.all.borrow_mut();
-        let place = all.iter().rposition(|w| Rc::ptr_eq(w, &me));
+        let mut all = self.all.all.borrow_mut();
+        let place = all.iter().rposition(|w| Rc::ptr_eq(w, &self.me));
         place.map(|i| all.remove(i));
     }
-
-    why
 }
 
 // ---- side by side
@@ -509,6 +538,7 @@ struct Family<E> {
     is_cut: Cell<bool>,
     /// The task that waits for them.
     parent: Rc<Task>,
+    started: Started,
 }
 impl<E> Family<E> {
     fn fail(&self, e: E) {
@@ -533,7 +563,8 @@ impl<E> Family<E> {
 impl<'a, E: 'a> Tasks<'a, E> {
     pub fn new() -> Self {
         let limits = Limits::inside(None);
-        let all = Family { limits, left: Cell::new(0), failed: RefCell::new(None), is_cut: Cell::new(false), parent: task() };
+        let (failed, is_cut, started) = (RefCell::new(None), Cell::new(false), Started::default());
+        let all = Family { limits, left: Cell::new(0), failed, is_cut, parent: task(), started };
         Tasks { all: Rc::new(all), borrows: std::marker::PhantomData }
     }
     pub fn limits(&self) -> Rc<Limits> { self.all.limits.clone() }
@@ -559,11 +590,13 @@ impl<'a, E: 'a> Tasks<'a, E> {
     }
     fn start<T: 'a>(&self, work: impl Future<Output = T> + 'a, done: impl FnOnce(&Family<E>, T) + 'a) {
         let all = self.all.clone();
+        let started = self.all.clone();
+        let place = started.started.place();
         all.left.set(all.left.get() + 1);
 
-        // SAFETY: a scope always comes to its `end`, because a future that was started is never
-        // dropped before it is done. Until then, `'a` lasts.
-        unsafe {
+        // SAFETY: a scope comes to its `end`, or a crate drops it, and the tasks with it. Until
+        // then, `'a` lasts.
+        let task = unsafe {
             start_task(all.limits.clone(), async move {
                 let mut work = pin!(work);
                 let result = poll_fn(|context| match work.as_mut().poll(context) {
@@ -576,9 +609,11 @@ impl<'a, E: 'a> Tasks<'a, E> {
                     None => all.is_cut.set(true),
                 }
 
+                all.started.take(place);
                 all.finish();
             })
-        }
+        };
+        started.started.put(place, task);
     }
 }
 pub fn tasks_spawn<'a, E: 'a>(tasks: &mut Tasks<'a, E>, work: impl Future<Output = ()> + 'a) { tasks.start(work, |_, ()| ()) }

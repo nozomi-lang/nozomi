@@ -1,0 +1,79 @@
+// ---- a task that a Rust crate polls
+//
+// `buffer_unordered` of `futures` has a `Waker` for each task, and polls one again only after its
+// own was called. So such a task is one of its own here too, and what wakes it calls that `Waker`.
+
+use std::task::{RawWaker, RawWakerVTable};
+
+/// Whom to tell that a task can go on, if a crate polls it.
+#[derive(Default)]
+struct Outside(RefCell<Option<Waker>>);
+impl Outside {
+    fn wake(&self) -> bool {
+        let waker = self.0.borrow().clone();
+        waker.map(Waker::wake).is_some()
+    }
+}
+
+/// What every task is polled with here. Calling it does nothing, because `wake` knows the task.
+fn our_waker() -> &'static Waker { &OUR_WAKER }
+// SAFETY: it has no data.
+static OUR_WAKER: Waker = unsafe { Waker::new(std::ptr::null(), &OURS) };
+static OURS: RawWakerVTable = RawWakerVTable::new(|_| RawWaker::new(std::ptr::null(), &OURS), |_| (), |_| (), |_| ());
+
+impl<T> Fut<'_, T> {
+    #[inline]
+    fn look_who_polls(&mut self, context: &Context) {
+        if !std::ptr::eq(context.waker().vtable(), &OURS) && !self.0.is_of_crate() {
+            let work = std::mem::replace(&mut self.0, Box::pin(std::future::pending::<()>()));
+            self.0 = Box::pin(OfCrate { work: Some(work), task: Task::new(None) });
+        }
+    }
+}
+
+struct OfCrate<'a> { work: Option<Pin<Box<dyn Give + 'a>>>, task: Rc<Task> }
+impl Give for OfCrate<'_> {
+    unsafe fn give(mut self: Pin<&mut Self>, context: &mut Context, to: *mut ()) -> bool {
+        *self.task.outside.0.borrow_mut() = Some(context.waker().clone());
+        self.task.is_ready.set(false);
+        let outside = HERE.with(|h| h.task.replace(self.task.clone()));
+        let work = self.work.as_mut().expect("only `drop` takes it");
+        // SAFETY: `to` is the same place, for the same value.
+        let is_done = unsafe { work.as_mut().give(&mut Context::from_waker(our_waker()), to) };
+        HERE.with(|h| *h.task.borrow_mut() = outside);
+        is_done
+    }
+    fn is_of_crate(&self) -> bool { true }
+}
+impl Drop for OfCrate<'_> {
+    fn drop(&mut self) {
+        self.work = None;
+        self.task.leave_timers();
+        self.task.outside.0.take();
+    }
+}
+
+// Such a crate can also drop a task before it is done.
+
+/// The tasks that a scope has started. They borrow what is around it, so they go with it.
+struct Started(RefCell<Slots<Option<Rc<Task>>>>);
+impl Default for Started {
+    fn default() -> Started { Started(RefCell::new(Slots { items: vec![], free: vec![] })) }
+}
+impl Started {
+    fn place(&self) -> usize { self.0.borrow_mut().add(None) }
+    fn put(&self, place: usize, task: Rc<Task>) { self.0.borrow_mut().items[place] = Some(Some(task)) }
+    fn take(&self, place: usize) { self.0.borrow_mut().take(place); }
+}
+impl<E> Drop for Tasks<'_, E> {
+    fn drop(&mut self) {
+        let left = std::mem::take(&mut self.all.started.0.borrow_mut().items);
+
+        for task in left.into_iter().flatten().flatten() {
+            let Ok(mut work) = task.work.try_borrow_mut() else { trap("a task ends the scope that has started it", "") };
+            let work = work.take();
+            task.leave_timers();
+            drop(work);
+        }
+    }
+}

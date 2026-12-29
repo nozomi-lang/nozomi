@@ -57,6 +57,8 @@ const LANES: &str = concat!(include_str!("runtime/lanes.rs"), include_str!("runt
 const TEXT_LANES: &str = include_str!("runtime/text_lanes.rs");
 const THREADS: &str = include_str!("runtime/threads.rs");
 const NET: &str = include_str!("runtime/net.rs");
+const POLLED_BY_CRATES: &str = include_str!("runtime/polled_by_crates.rs");
+const POLLED_BY_US: &str = include_str!("runtime/polled_by_us.rs");
 const FROM_RUST: &str = include_str!("runtime/from_rust.rs");
 const TOKIO: &str = include_str!("runtime/tokio.rs");
 const SENT: &str = include_str!("runtime/sent.rs");
@@ -227,7 +229,7 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
 }
 
 /// All that the runtime of a program can have.
-const RUNTIME_SOURCES: [&str; 28] = [
+const RUNTIME_SOURCES: [&str; 29] = [
     RUNTIME,
     PROGRAM,
     LARGE_STACK,
@@ -242,6 +244,7 @@ const RUNTIME_SOURCES: [&str; 28] = [
     CORE_WAITERS,
     COUNTED_THREADS,
     FROM_RUST,
+    POLLED_BY_CRATES,
     TOKIO,
     SENT,
     SENT_TIMES,
@@ -520,6 +523,7 @@ impl<'a> Printer<'a> {
 
         if has_tasks || has_net {
             self.out.push_str(TASKS);
+            self.out.push_str(if self.program.crates.is_used() { POLLED_BY_CRATES } else { POLLED_BY_US });
             put!(self, "/// Is there a future that can end in the middle?\nconst HAS_CUTS: bool = {has_from_rust};\n");
         }
 

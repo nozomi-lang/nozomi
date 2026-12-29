@@ -578,6 +578,18 @@ You don't have to list or start Tokio: a program with such a crate has one, with
 of threads. Your own tasks stay on their thread, next to `Time.sleep` and `Net`, so a future of a
 crate may borrow and doesn't have to be `Send`. Every core of a `par for` can use the same `Client`.
 
+A crate can also run your tasks. This asks 16 addresses at a time:
+
+```fsharp
+use Rust.futures.StreamExt
+use Rust.futures.stream.iter
+
+let mut answers = iter urls |> .map (fun url -> load client url) |> .buffer_unordered 16
+```
+
+`await answers.next` gives the next one that is done. If such a crate drops a task before it is
+done, what the task holds is dropped, and so are the tasks of its `Task.scope`.
+
 A crate that calls `spawn_local` needs a Tokio with one thread, and stops the program.
 
 ### Handlers

@@ -52,15 +52,14 @@ pub async fn from_rust<T>(work: impl Future<Output = T>) -> T {
 }
 
 /// The task is where a `Waker` and what can stop it find it, until this is gone.
-struct Waits { task: Rc<Task>, place: usize, limits: Rc<Limits>, place_in_limits: usize }
+struct Waits { task: Rc<Task>, place: usize, limits: Rc<Limits>, place_in_limits: usize, _outside: WaitsOutside }
 impl Waits {
     fn new(limits: Rc<Limits>) -> Waits {
         let task = task();
         let place = WAITING.with(|waiting| waiting.borrow_mut().add(task.clone()));
         let place_in_limits = limits.waiting.borrow_mut().add(task.clone());
         limits.until.inspect(|time| task.wait_until(*time));
-        HERE.with(|h| h.waiting_outside.set(h.waiting_outside.get() + 1));
-        Waits { task, place, limits, place_in_limits }
+        Waits { task, place, limits, place_in_limits, _outside: WaitsOutside::new() }
     }
 }
 impl Drop for Waits {
@@ -68,6 +67,5 @@ impl Drop for Waits {
         WAITING.with(|waiting| waiting.borrow_mut().take(self.place));
         self.limits.waiting.borrow_mut().take(self.place_in_limits);
         self.limits.until.inspect(|time| self.task.stop_waiting(*time));
-        HERE.with(|h| h.waiting_outside.set(h.waiting_outside.get() - 1));
     }
 }

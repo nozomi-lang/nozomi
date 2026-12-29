@@ -123,7 +123,7 @@ async fn ready(ends: &[&End]) -> Result<(), Problem> {
         return Ok(());
     }
 
-    HERE.with(|h| h.waiting_outside.set(h.waiting_outside.get() + 1));
+    let _waits = WaitsOutside::new();
     let why = pause(None, || {
         if ends.iter().any(|end| end.is_ready.get()) {
             return true;
@@ -142,7 +142,6 @@ async fn ready(ends: &[&End]) -> Result<(), Problem> {
         false
     })
     .await;
-    HERE.with(|h| h.waiting_outside.set(h.waiting_outside.get() - 1));
     stopped(why)
 }
 
