@@ -166,6 +166,57 @@ fn a_wrong_package_is_an_error() {
     );
 }
 
+/// An error about a line of `[dependencies]` says what is wrong with that line.
+#[test]
+fn a_wrong_line_in_a_manifest_says_what_is_wrong() {
+    let here = folder("lines");
+    let program = "use Shop.price\n\nlet main () = print price\n";
+    write(
+        &here,
+        &[
+            ("app/src/main.nz", program),
+            ("shop/package.toml", ""),
+            ("shop/src/lib.nz", "let price () : u32 = 1\n"),
+            ("shop/src/lib.nzi", "val price : () -> u32\n"),
+        ],
+    );
+    let app = here.join("app");
+    let run = |lines: &str| {
+        fs::write(app.join("package.toml"), lines).unwrap();
+        nozomi(&app, &["run"])
+    };
+
+    for good in [
+        "[dependencies]\nshop.path = \"../shop\"\n",
+        "[dependencies]\n\"shop\".\"path\" = '../shop'\n",
+        "[dependencies.'shop']\npath = \"../shop\"\n",
+        "[dependencies]\n'shop' = { \"path\" = \"../shop\" }\n",
+    ] {
+        assert_eq!(run(good), ok("1\n"), "{good}");
+    }
+
+    for (lines, message) in [
+        ("shop { path = \"../shop\" }", "the line `shop { path = \"../shop\" }` can't be read"),
+        ("shop \"../shop\"", "the line `shop \"../shop\"` can't be read"),
+        ("shop.path = ../shop", "the line `shop.path = ../shop` can't be read"),
+        ("shop = {\n  path = \"../shop\"\n}", "the line of `shop` has no `}` at its end"),
+        (
+            "shop = { path = \"../shop\", tag = \"v1\" }",
+            "`shop` is in a folder, and `tag`, `branch` and `rev` are for a `git`",
+        ),
+        (
+            "my-shop = { path = \"../shop\" }\nmy_shop = { path = \"../shop\" }",
+            "`my-shop` and `my_shop` are both `MyShop` in a `use`",
+        ),
+    ] {
+        let (is_run, out) = run(&format!("[dependencies]\n{lines}\n"));
+        assert!(!is_run && out.starts_with(&format!("error[package]: `package.toml`: {message}\n")), "{out}");
+    }
+
+    let (is_run, out) = run("[dependencies]\nshop = { path = \"../shop\" }\nshop = { path = \"../other\" }\n");
+    assert!(!is_run && out.starts_with("error[package]: `package.toml` lists `shop` twice\n"), "{out}");
+}
+
 /// Packages that aren't where they should be, or that need each other.
 #[test]
 fn a_problem_between_packages_names_them() {

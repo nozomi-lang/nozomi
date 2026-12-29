@@ -107,8 +107,18 @@ impl Packages {
         self.all.push(Package { folder: place.clone(), manifest, uses: Vec::new() });
         around.push(place.clone());
 
-        for (name, keys) in &listed {
+        for (i, (name, keys)) in listed.iter().enumerate() {
             let source = source(name, keys).map_err(wrong)?;
+
+            if let Some((other, _)) = listed[..i].iter().find(|(other, _)| in_code(other) == in_code(name)) {
+                return Err(match other == name {
+                    true => (format!("{shown_file} lists `{name}` twice"), Some("remove one of the two".into())),
+                    false => (
+                        format!("{shown_file}: `{other}` and `{name}` are both `{}` in a `use`", in_code(name)),
+                        Some("give one of them another name".into()),
+                    ),
+                });
+            }
 
             let folder = match source {
                 Source::Folder(path) => {
@@ -248,6 +258,11 @@ pub fn shown(path: &Path) -> String {
 
 type Keys = Vec<(String, String)>;
 
+/// A name in `package.toml` can have quotes.
+fn bare(name: &str) -> &str {
+    name.trim().trim_matches(['"', '\''])
+}
+
 /// What `[dependencies]` lists: each name, and what is said about it.
 fn dependencies(manifest: &str) -> Result<Vec<(String, Keys)>, String> {
     let mut all: Vec<(String, Keys)> = Vec::new();
@@ -263,26 +278,50 @@ fn dependencies(manifest: &str) -> Result<Vec<(String, Keys)>, String> {
 
         if let Some(header) = line.strip_prefix('[') {
             let header = header.trim_end_matches(']').trim();
-            let one = header.strip_prefix("dependencies.").map(|name| name.trim().trim_matches('"'));
+            let one = header.strip_prefix("dependencies.").map(bare);
             (is_inside, is_one) = (header == "dependencies", one.is_some());
             all.extend(one.map(|name| (name.to_string(), Vec::new())));
             continue;
         }
 
-        let Some((key, value)) = line.split_once('=').filter(|_| is_inside || is_one) else { continue };
-        let (key, value) = (key.trim().trim_matches('"'), value.trim());
-
-        if is_one {
-            all.last_mut().expect("its header").1.push((key.into(), text(value).ok_or(format!("`{line}`?"))?));
+        if !is_inside && !is_one {
             continue;
         }
 
-        let Some(keys) = value.strip_prefix('{').and_then(|v| v.strip_suffix('}')) else {
+        let unread = || format!("the line `{line}` can't be read");
+        let (key, value) = line.split_once('=').ok_or_else(unread)?;
+        let (key, value) = (bare(key), value.trim());
+
+        if is_one {
+            all.last_mut().expect("its header").1.push((key.into(), text(value).ok_or_else(unread)?));
+            continue;
+        }
+
+        // `shop.path = "../shop"`, and maybe `shop.tag = "v1"` in the next line.
+        let (name, part) = key.split_once('.').map_or((key, None), |(name, part)| (bare(name), Some(bare(part))));
+
+        if name.contains(['{', '"', '\'']) {
+            return Err(unread());
+        }
+
+        if let Some(part) = part {
+            let pair = (part.to_string(), text(value).ok_or_else(unread)?);
+
+            match all.iter_mut().find(|(known, _)| known == name) {
+                Some((_, keys)) => keys.push(pair),
+                None => all.push((name.into(), vec![pair])),
+            }
+
+            continue;
+        }
+
+        let Some(keys) = value.strip_prefix('{') else {
             return Err(format!("`{key}` needs a place: there is no registry of packages yet"));
         };
+        let keys = keys.strip_suffix('}').ok_or(format!("the line of `{key}` has no `}}` at its end"))?;
         let pair = |part: &str| {
             let (key, value) = part.split_once('=')?;
-            Some((key.trim().to_string(), text(value.trim())?))
+            Some((bare(key).to_string(), text(value.trim())?))
         };
         let parts = split(keys).into_iter().filter(|part| !part.trim().is_empty());
         let keys: Option<Keys> = parts.map(pair).collect();
@@ -393,6 +432,7 @@ fn source(name: &str, keys: &Keys) -> Result<Source, String> {
             Ok(Source::Git(url, wanted.concat()))
         }
         (None, Some(_)) => Err(format!("`{name}` can have only one of `tag`, `branch` and `rev`")),
+        (Some(_), None) => Err(format!("`{name}` is in a folder, and `tag`, `branch` and `rev` are for a `git`")),
         _ => Err(format!("`{name}` needs either a `path` or a `git`")),
     }
 }
