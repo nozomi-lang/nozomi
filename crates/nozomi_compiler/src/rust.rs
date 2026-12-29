@@ -142,6 +142,8 @@ struct Printer<'a> {
     async_calls: HashMap<&'a str, HashSet<String>>,
     /// The function that is being printed.
     current: &'a str,
+    /// Does a Rust crate await what is being printed, on its own threads?
+    is_sent: bool,
     /// The closures of the current function, and its type parameters.
     closures: &'a Closures,
     generics: Vec<String>,
@@ -320,6 +322,7 @@ impl<'a> Printer<'a> {
             shown: HashSet::new(),
             async_calls: p.fns.iter().filter(|f| f.is_async).map(|f| (f.name.as_str(), HashSet::new())).collect(),
             current: "",
+            is_sent: false,
             closures: &NO_CLOSURES,
             generics: Vec::new(),
             with_behind: HashMap::new(),
@@ -1268,6 +1271,7 @@ impl{args} nz::Show for {name}{args} {{
         self.counter = 0;
         self.behind.clear();
         self.current = &f.name;
+        self.is_sent = self.program.sent.contains(&f.name);
         self.closures = &f.closures;
         let mut generics = self.lifetimes(f);
         let types = f.generics.iter().map(|(p, bounds)| {
@@ -3949,6 +3953,19 @@ pub fn translate_error(
             "in Rust each `fun` has a type of its own, so this value can't take the place of the other one".to_string(),
             vec![],
             Some("put the choice into one `fun`".to_string()),
+        ),
+        "E0277" if out.uses_crates && message.starts_with("the trait bound `{closure") => (
+            "missing-impl",
+            "Rust can't call this function: it has to make the parameters itself, and take what comes back".to_string(),
+            vec![],
+            Some("its docs say which types a parameter and the result can have".to_string()),
+        ),
+        _ if out.uses_crates && message.starts_with("future cannot be sent between threads safely") => (
+            "data-race",
+            "a Rust crate goes on with this function on another thread, and it holds something that can't go along"
+                .to_string(),
+            vec![],
+            Some("let it go before the `await`".to_string()),
         ),
         // The checker doesn't know every bound of a Rust function.
         "E0277" if out.uses_crates => {

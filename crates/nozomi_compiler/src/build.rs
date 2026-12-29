@@ -362,10 +362,12 @@ fn lowered<'a>(
 
     crate::fix::write_copies(&mut errors, sources);
 
-    match errors.is_empty() {
-        true => Ok(program),
-        false => Err(errors),
+    if !errors.is_empty() {
+        return Err(errors);
     }
+
+    crate::ownership::split_handlers(&mut program);
+    Ok(program)
 }
 
 /// Owned results of checking a program once, for editor features (`nozomi lsp`).

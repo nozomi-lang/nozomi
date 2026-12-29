@@ -1,0 +1,11 @@
+use Rust.desk.{Desk, Last, pause}
+
+let named (name: Last<String>) : String = name.0.clone
+
+let async greets (name: String) : String =
+  await pause 1
+  "hello #{name}"
+
+let async main () =
+  _ = Desk.new |> .on "/named" named |> .with_state ()
+  _ = Desk.new |> .on "/greets" (greets "Ada") |> .with_state ()

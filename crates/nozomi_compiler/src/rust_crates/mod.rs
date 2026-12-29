@@ -299,6 +299,8 @@ pub struct Generic {
     pub takes_string: bool,
     /// Does a trait of Rust's library that it needs take a `&[T]`, and not a list itself?
     pub is_lent: bool,
+    /// Can it be any `async` function that Rust awaits itself, such as a handler of `axum`?
+    pub is_awaited: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -400,6 +402,8 @@ pub struct Called {
     pub once: bool,
     /// `'static`: Rust can call it whenever it wants.
     pub is_kept: bool,
+    /// It is `async`, and Rust awaits what it gives, on any thread.
+    pub is_awaited: bool,
 }
 
 /// The kinds of text Rust has. Nozomi has one: `String`.

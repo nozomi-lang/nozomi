@@ -218,6 +218,8 @@ pub enum Act {
     },
     /// Other tasks run here, while these may have a lock.
     Wait(Vec<usize>),
+    /// The same in a function that goes on on another thread. These have to stay on this one.
+    Leave(Vec<usize>),
     Start(usize),
     End(usize),
     Return(usize),
@@ -1028,6 +1030,13 @@ impl Builder<'_> {
 
                 if !locks.is_empty() {
                     self.then(Act::Wait(locks), span);
+                }
+
+                if self.program.sent.contains(&self.function.name) {
+                    let all = self.scopes.iter().flat_map(|s| &s.locals).copied();
+                    let stays = |l: &usize| threads::stays(self.program, &self.locals[*l].ty, Need::Send).is_some();
+                    let staying: Vec<usize> = all.filter(stays).collect();
+                    self.then(Act::Leave(staying), span);
                 }
 
                 result
@@ -2088,9 +2097,13 @@ impl Builder<'_> {
                 }
                 Act::Write(p) if p.local < first => Act::Nothing,
                 Act::Return(from) if result.is_some() => Act::StoreAt { into: Place::of(result.unwrap()), from: *from },
-                Act::Read(_) | Act::Move(_) | Act::Change(_) | Act::Use(_) | Act::Wait(_) | Act::Return(_) => {
-                    Act::Nothing
-                }
+                Act::Read(_)
+                | Act::Move(_)
+                | Act::Change(_)
+                | Act::Use(_)
+                | Act::Wait(_)
+                | Act::Leave(_)
+                | Act::Return(_) => Act::Nothing,
                 act => act.clone(),
             };
 

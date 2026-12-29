@@ -1,0 +1,293 @@
+//! The `async` functions that a Rust crate calls and awaits itself, such as the handlers of
+//! `axum`. The crate does that on its own threads, where Nozomi's tasks aren't. So what these
+//! functions wait for has to come from a Rust crate too, and what they hold while they wait
+//! goes along to another thread.
+
+use super::threads::{stays, Need};
+use crate::ast::Span;
+use crate::check::CheckError;
+use crate::core::{Expr, Kind, Program, Ty};
+use crate::lower::source_name;
+use crate::rust_crates::{Path, RustTy};
+use nozomi_syntax::table::{HashMap, HashSet, New};
+
+/// A function that Rust gets, and which one of Rust gets it.
+struct Given {
+    work: Expr,
+    by: String,
+}
+
+/// Finds `Program::sent`.
+pub fn find(p: &mut Program) {
+    let mut found = HashSet::new();
+
+    for given in &mut given(p) {
+        calls(p, &mut given.work, &mut found);
+    }
+
+    p.sent = found.iter().flat_map(|name| reached(p, name)).collect();
+}
+
+/// This function, and the `async` ones that it calls.
+fn reached(p: &Program, name: &str) -> HashSet<String> {
+    let mut found = HashSet::new();
+    let mut left = vec![name.to_string()];
+
+    while let Some(name) = left.pop() {
+        if found.insert(name.clone()) {
+            let mut inside = HashSet::new();
+            calls(p, &mut p.fns.get(&name).expect("an `async` function").body.clone(), &mut inside);
+            left.extend(inside);
+        }
+    }
+
+    found
+}
+
+/// Each function that Rust awaits becomes one of its own, since the others can wait on Nozomi's
+/// tasks too.
+pub fn split(p: &mut Program) {
+    let sent = std::mem::take(&mut p.sent);
+    let mut names: Vec<&String> = sent.iter().collect();
+    names.sort();
+
+    for name in names {
+        let mut f = p.fns.get(name).expect("an `async` function").clone();
+        f.name = sent_name(name);
+        rename(&mut f.body, &sent);
+        p.sent.insert(f.name.clone());
+        p.fns.push(f.name.clone(), f);
+    }
+
+    if !sent.is_empty() {
+        for f in p.fns.iter_mut() {
+            each_given(&mut f.body, &mut |x, _| rename(x, &sent));
+        }
+    }
+}
+
+fn sent_name(name: &str) -> String {
+    format!("{name}_sent")
+}
+
+fn rename(e: &mut Expr, sent: &HashSet<String>) {
+    if let Kind::Call(name, _) = &mut e.kind {
+        if sent.contains(name) {
+            *name = sent_name(name);
+        }
+    }
+
+    e.parts(&mut |x| rename(x, sent));
+}
+
+fn given(p: &Program) -> Vec<Given> {
+    if !p.crates.fns.values().flatten().any(|f| f.generics.iter().any(|g| g.is_awaited)) {
+        return vec![];
+    }
+
+    let mut all = Vec::new();
+
+    for f in p.fns.iter() {
+        each_given(&mut f.body.clone(), &mut |x, by| all.push(Given { work: x.clone(), by: by.into() }));
+    }
+
+    all
+}
+
+fn each_given(e: &mut Expr, f: &mut dyn FnMut(&mut Expr, &str)) {
+    if let Kind::Rust(of, xs) = &mut e.kind {
+        for (x, _) in xs.iter_mut().zip(&of.params).filter(|(_, t)| is_awaited(t)) {
+            f(x, name_of(&of.path));
+        }
+    }
+
+    e.parts(&mut |x| each_given(x, f));
+}
+
+fn is_awaited(t: &RustTy) -> bool {
+    matches!(t, RustTy::Fn(_, _, called) if called.is_awaited)
+}
+
+fn name_of(path: &Path) -> &str {
+    match path {
+        Path::Free(path) => path.rsplit("::").next().unwrap_or(path),
+        Path::Method(_, _, name) => name,
+        _ => "this",
+    }
+}
+
+fn calls(p: &Program, e: &mut Expr, all: &mut HashSet<String>) {
+    if let Kind::Call(name, _) = &e.kind {
+        if p.fns.get(name).is_some_and(|f| f.is_async) {
+            all.insert(name.clone());
+        }
+    }
+
+    e.parts(&mut |x| calls(p, x, all));
+}
+
+/// What these functions wait for that isn't of a Rust crate.
+pub fn check(p: &Program, library: &[Span]) -> Vec<CheckError> {
+    let mut look =
+        Look { p, library, current: String::new(), inside: HashMap::new(), found: Vec::new(), staying: Vec::new() };
+    let mut errors = Vec::new();
+    let mut seen = HashSet::new();
+
+    for mut given in given(p) {
+        let handler = match called(&given.work) {
+            Some(name) => shown(name),
+            None => "this function".into(),
+        };
+        let mut left = vec![given.work.clone()];
+        look.current.clear();
+
+        if let Kind::Closure { body, .. } = &mut given.work.kind {
+            look.future(body);
+        }
+
+        while let Some(mut e) = left.pop() {
+            let mut names = HashSet::new();
+            calls(p, &mut e, &mut names);
+
+            for name in names {
+                if !look.is_library(&name) && seen.insert(name.clone()) {
+                    let body = &p.fns.get(&name).expect("an `async` function").body;
+                    look.current = name;
+                    look.at(&mut body.clone());
+                    left.push(body.clone());
+                }
+            }
+        }
+
+        for (what, at) in look.found.drain(..) {
+            let message = format!("{what} can't be awaited in a function that a Rust crate runs");
+            let mut e = CheckError::new("wait-in-handler", &at, message);
+            let why = format!("`{}` runs {handler} on the threads of its crate", given.by);
+            e.notes.push((given.work.span.clone(), why));
+            e.help = Some(help(&what));
+            errors.push(e);
+        }
+
+        errors.append(&mut look.staying);
+    }
+
+    errors
+}
+
+fn help(what: &str) -> String {
+    match what {
+        "`Time.sleep`" => "use the one of the crate: `await Rust.tokio.time.sleep …`".into(),
+        A_VALUE => "write `await` right before the call that makes it".into(),
+        _ if what.ends_with(',') => "write it with a loop".into(),
+        _ => "use a function of a Rust crate for it, such as one of `tokio`".into(),
+    }
+}
+
+const A_VALUE: &str = "a future that is kept in a value";
+
+struct Look<'a> {
+    p: &'a Program,
+    library: &'a [Span],
+    /// The function that is looked at.
+    current: String,
+    /// Does this function of the library wait for one of Nozomi's own operations?
+    inside: HashMap<String, bool>,
+    found: Vec<(String, Span)>,
+    /// What a future gets that can't go to another thread with it.
+    staying: Vec<CheckError>,
+}
+
+impl Look<'_> {
+    fn at(&mut self, e: &mut Expr) {
+        match &mut e.kind {
+            Kind::Await(work) => self.future(work),
+            // What is wrong is said where it is made.
+            Kind::Local(_) => {}
+            Kind::Move(x) | Kind::Copy(x) => self.at(x),
+            _ if matches!(e.ty, Ty::Future(_)) => self.found.push((A_VALUE.into(), e.span.clone())),
+            _ => e.parts(&mut |x| self.at(x)),
+        }
+    }
+
+    /// A future that is awaited right here.
+    fn future(&mut self, e: &mut Expr) {
+        // What the crate gives to its handler is the crate's own matter.
+        let is_handler = self.current.is_empty();
+
+        if let (Kind::Call(_, xs) | Kind::Rust(_, xs), false) = (&e.kind, is_handler) {
+            xs.iter().for_each(|x| self.stays(x));
+        }
+
+        let what = match &mut e.kind {
+            Kind::Call(name, _) if self.p.fns.get(name).is_some_and(|f| f.is_async) => {
+                let is_inside_itself = !self.is_library(name) && reached(self.p, name).contains(&self.current);
+
+                match is_inside_itself {
+                    true => Some(format!("{}, which calls itself,", shown(name))),
+                    false => self.waits_inside(name).then(|| shown(name)),
+                }
+            }
+            Kind::Rust(f, _) if f.is_async => None,
+            Kind::Local(_) | Kind::Move(_) | Kind::Copy(_) => None,
+            Kind::Keeping(values, work) => {
+                values.iter_mut().for_each(|v| self.at(&mut v.1));
+                return self.future(work);
+            }
+            Kind::Std("within_or" | "within_time", _) => Some(shown("within")),
+            Kind::Std(name, _) => Some(shown(name)),
+            Kind::Scope(..) => Some("`Task.scope`".into()),
+            _ => Some(A_VALUE.into()),
+        };
+
+        match what {
+            Some(what) => self.found.push((what, e.span.clone())),
+            None => e.parts(&mut |x| self.at(x)),
+        }
+    }
+
+    fn stays(&mut self, x: &Expr) {
+        if let Some(ty) = stays(self.p, &x.ty, Need::Send).filter(|_| !matches!(x.ty, Ty::Future(_))) {
+            let message =
+                format!("this can't be given to an `async` function here: a `{ty}` stays on the thread that made it");
+            let help = "a Rust crate runs this function, and goes on on another thread after an `await`";
+            let e = CheckError::new("data-race", &x.span, message);
+            self.staying.push(CheckError { help: Some(help.into()), ..e });
+        }
+    }
+
+    fn waits_inside(&mut self, name: &str) -> bool {
+        if !self.is_library(name) {
+            return false;
+        }
+
+        if let Some(known) = self.inside.get(name) {
+            return *known;
+        }
+
+        self.inside.insert(name.into(), false);
+        let found = std::mem::take(&mut self.found);
+        self.at(&mut self.p.fns.get(name).expect("an `async` function").body.clone());
+        let is_waiting = !std::mem::replace(&mut self.found, found).is_empty();
+        self.inside.insert(name.into(), is_waiting);
+        is_waiting
+    }
+
+    fn is_library(&self, name: &str) -> bool {
+        self.p.fns.get(name).is_some_and(|f| !super::is_own(f, self.library))
+    }
+}
+
+fn called(e: &Expr) -> Option<&str> {
+    match &e.kind {
+        Kind::Closure { body, .. } | Kind::Keeping(_, body) => called(body),
+        Kind::Call(name, _) => Some(name),
+        _ => None,
+    }
+}
+
+/// `Time_sleep` is the `Time.sleep` of the library.
+fn shown(name: &str) -> String {
+    let name = source_name(name).unwrap_or(name);
+    let is_library = name.starts_with(char::is_uppercase);
+    format!("`{}`", if is_library { name.replacen('_', ".", 1) } else { name.into() })
+}

@@ -6,5 +6,6 @@ shapes = { path = "shapes" }
 gen = { path = "gen" }
 shapes_derive = { path = "shapes/derive" }
 later = { path = "later" }
+desk = { path = "desk" }
 engine = { path = "engine" }
 rayon = "1"

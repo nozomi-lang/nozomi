@@ -1,0 +1,12 @@
+[package]
+name = "teas"
+version = "0.1.0"
+description = "A small web service on axum"
+
+[dependencies]
+http = { path = "../../packages/http" }
+
+[rust]
+axum = "0.8"
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["net"] }

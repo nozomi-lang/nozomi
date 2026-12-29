@@ -910,6 +910,15 @@ impl Importer {
         };
         self.crates.types.insert(name.into(), ty);
         self.homes.insert(name.into(), (docs.clone(), id));
+
+        let params = docs.item(id).and_then(|item| inner(item).1.get("generics")?.get("params"));
+
+        for p in params.map(|p| p.items()).unwrap_or_default() {
+            if p.get("kind").and_then(Json::only).is_some_and(|(_, about)| starts_as_unit(about)) {
+                self.shapes.insert(format!("{name}.{}", super::docs::name(p)), written_type(&RustTy::Unit));
+            }
+        }
+
         self.queue.push(Pending { name: name.into(), docs, id, span: self.span.clone() });
     }
 
@@ -1809,6 +1818,7 @@ impl Importer {
                         changes: b.trait_ != "Fn",
                         once: b.trait_ == "FnOnce",
                         is_kept: !scope.is_result && is_static(bounds),
+                        is_awaited: false,
                     };
                     return Ok(Some(RustTy::Fn(ps, ret.boxed(), called)));
                 }
@@ -2303,6 +2313,8 @@ impl Importer {
         for n in &generics {
             let bounds = open.iter().find(|o| o.0 == *n).map(|o| o.1.as_slice()).unwrap_or_default();
             let function = bounds.iter().find_map(|b| self.function_for(&scope.docs, bound(b)?.id?));
+            let is_awaited =
+                bounds.iter().any(|b| bound(b).and_then(|b| b.id).is_some_and(|tr| self.is_awaited(&scope.docs, tr)));
             let bounds: Vec<_> = bounds.iter().filter(|b| bound(b).is_none_or(|b| b.trait_ != "Sized")).collect();
             let is_free = bounds.is_empty()
                 && !texts.contains_key(n)
@@ -2316,7 +2328,16 @@ impl Importer {
                 let path = scope.docs.declared(tr).map(|d| d.path.as_slice()).unwrap_or_default();
                 matches!(path, [krate, .., tr] if STD.contains(&krate.as_str()) && ONLY_LENT.contains(&tr.as_str()))
             });
-            shaped.push(Generic { name: n.clone(), text: text(n), is_free, function, is_array, takes_string, is_lent });
+            shaped.push(Generic {
+                name: n.clone(),
+                text: text(n),
+                is_free,
+                function,
+                is_array,
+                takes_string,
+                is_lent,
+                is_awaited,
+            });
         }
 
         let generics = shaped;
@@ -2817,6 +2838,23 @@ impl Importer {
         }
 
         None
+    }
+
+    /// Is this trait there for each `async` function whose parameters it can make? In
+    /// `impl<F, Fut, A> Handler<A> for F where F: FnOnce(A) -> Fut, Fut: Future`.
+    fn is_awaited(&mut self, docs: &Rc<Docs>, tr: Id) -> bool {
+        let Ok((docs, tr)) = self.origin(docs, tr) else { return false };
+        let Some(about) = docs.item(tr).filter(|_| !STD.contains(&docs.name.as_str())) else { return false };
+
+        ids(inner(about).1.get("implementations")).into_iter().filter_map(|id| docs.item(id)).any(|imp| {
+            let imp = inner(imp).1;
+            let all = bounds_of(imp);
+            let of = |name: &str| all.iter().find(|b| b.0 == name).map(|b| b.1.as_slice()).unwrap_or_default();
+            let own = imp.get("for").and_then(|f| f.get("generic")).and_then(Json::str).unwrap_or_default();
+            let gives =
+                of(own).iter().find_map(|b| bound(b)?.args?.get("parenthesized")?.has("output")?.get("generic")?.str());
+            gives.is_some_and(|gives| of(gives).iter().filter_map(|b| bound(b)).any(|b| b.trait_ == "Future"))
+        })
     }
 
     // ------------------------------------------------------------- traits
@@ -3910,6 +3948,11 @@ impl Importer {
             };
             add_generics(&mut def, &mut f, &of, &by_call);
 
+            // `impl<S: Send + Sync> Router<S>`
+            if let Some(inputs) = data.get("sig").and_then(|sig| sig.get("inputs")) {
+                f.to_threads.extend(to_threads(inputs.items(), &asked_of_all, &p.docs));
+            }
+
             let one_of_many = trait_id.is_some() && def.receiver.is_none() && def.params.len() == 1;
 
             if again && one_of_many {
@@ -4045,6 +4088,7 @@ fn add_generics(def: &mut FnDef, f: &mut RustFn, of: &RustTy, bounds: &[(String,
                 is_array: false,
                 takes_string: false,
                 is_lent: false,
+                is_awaited: false,
             });
         }
     }
@@ -4323,6 +4367,7 @@ fn owned_generic(name: String) -> Generic {
         is_array: false,
         takes_string: false,
         is_lent: false,
+        is_awaited: false,
     }
 }
 
@@ -4427,7 +4472,13 @@ fn type_params(data: &Json) -> Vec<(String, bool)> {
         .collect()
 }
 fn keeps_default(param: &Json) -> bool {
-    param.has("default").is_some_and(|default| default.get("generic").is_none()) && param.get(SEEN).is_none()
+    param.has("default").is_some_and(|default| default.get("generic").is_none())
+        && !starts_as_unit(param)
+        && param.get(SEEN).is_none()
+}
+/// The `S = ()` of a `Router<S>` is only what it is if nothing says otherwise.
+fn starts_as_unit(param: &Json) -> bool {
+    param.has("default").and_then(|t| t.get("tuple")).is_some_and(|ts| ts.items().is_empty())
 }
 /// Which of the type parameters that don't keep a default are numbers.
 fn numbers_in(data: &Json) -> Vec<bool> {

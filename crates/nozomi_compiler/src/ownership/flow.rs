@@ -662,7 +662,7 @@ impl<'a> Flow<'a> {
                 }
             }
             Act::Read(_) | Act::Change(_) | Act::Use(_) | Act::Together(_) | Act::Stored { .. } => {}
-            Act::Wait(_) | Act::Return(_) | Act::Nothing => {}
+            Act::Wait(_) | Act::Leave(_) | Act::Return(_) | Act::Nothing => {}
         }
     }
 
@@ -1124,6 +1124,7 @@ impl<'a> Flow<'a> {
             Act::Write(p) => self.check_moved(i, p, state, |m, p| p.is_in(m) && p != m),
             Act::Return(value) => self.check_returned(i, *value, state),
             Act::Wait(locks) => self.check_locks(i, locks, state),
+            Act::Leave(staying) => self.check_staying(i, staying, state),
             _ => {}
         }
 
@@ -1217,6 +1218,19 @@ impl<'a> Flow<'a> {
                 ..CheckError::new("lock-while-waiting", &self.nodes[i].span, "a lock can't be held during an `await`")
             });
         }
+    }
+
+    /// A Rust crate awaits this function, and can go on with it on another thread.
+    fn check_staying(&mut self, i: usize, staying: &[usize], state: &State) {
+        let is_held = |l: &&usize| self.locals[**l].name.is_some() && !self.is_moved(**l, state);
+        let Some(&l) = staying.iter().find(is_held) else { return };
+        let name = self.locals[l].name.as_deref().unwrap_or_default();
+        let ty = &self.locals[l].ty;
+        let message = format!("`{name}` can't be held during this `await`: a `{ty}` stays on the thread that made it");
+        self.errors.push(CheckError {
+            help: Some("a Rust crate runs this function, and goes on on another thread after an `await`. Use it in a function that doesn't wait".into()),
+            ..CheckError::new("data-race", &self.nodes[i].span, message)
+        });
     }
 
     fn check_moved(&mut self, i: usize, place: &Place, state: &State, overlaps: impl Fn(&Place, &Place) -> bool) {
@@ -1976,7 +1990,7 @@ fn uses(act: &Act) -> Vec<usize> {
         | Act::Return(from) => {
             vec![*from]
         }
-        Act::Write(_) | Act::Start(_) | Act::End(_) | Act::Wait(_) | Act::Nothing => vec![],
+        Act::Write(_) | Act::Start(_) | Act::End(_) | Act::Wait(_) | Act::Leave(_) | Act::Nothing => vec![],
     }
 }
 

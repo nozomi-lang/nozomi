@@ -1,0 +1,7 @@
+use Rust.desk.{Desk, pause}
+
+let async waits (millis: u64) =
+  await pause millis
+
+let async main () =
+  _ = Desk.new |> .on "/waits" waits |> .with_state ()

@@ -12,6 +12,8 @@
 //!
 //! `stopping.rs` finds futures of Rust crates that a `within` can't stop.
 //!
+//! `handlers.rs` finds what a function can't wait for if a Rust crate awaits it.
+//!
 //! `threads.rs` finds values of Rust crates that have to stay on one thread.
 //!
 //! The checker finds what `rustc` finds in the generated code. `nozomi build` leaves
@@ -21,11 +23,13 @@
 mod fields;
 mod flow;
 pub(crate) mod graph;
+mod handlers;
 mod lending;
 mod rust_traits;
 mod stopping;
 mod threads;
 
+pub use handlers::split as split_handlers;
 pub use lending::find as find_lending;
 
 use crate::ast::Span;
@@ -120,6 +124,7 @@ pub fn warnings(p: &mut Program, library: &[Span]) -> Vec<CheckError> {
 pub fn check(p: &mut Program, library: &[Span]) -> Vec<CheckError> {
     let is_listed = |f: &Function| matches!(f.own_fields, crate::core::OwnFields::Listed(..));
     let mut methods = None;
+    handlers::find(p);
 
     if p.fns.iter().any(|f| is_listed(f) && is_own(f, library)) {
         let errors = methods.insert(fields::Methods::find(p, library)).check_listed(p);
@@ -158,7 +163,10 @@ pub fn check(p: &mut Program, library: &[Span]) -> Vec<CheckError> {
         suggest_fields(p, library, methods, &mut found);
     }
 
-    let mut errors: Vec<CheckError> = found.into_iter().flatten().chain(rust_traits::check(p)).chain(stopping::check(p)).collect();
+    let mut errors: Vec<CheckError> = found.into_iter().flatten().collect();
+    errors.extend(rust_traits::check(p));
+    errors.extend(stopping::check(p));
+    errors.extend(handlers::check(p, library));
     errors.sort_by_key(|e| (e.span.start, e.span.end));
     // A generic function is here once for each type.
     errors.dedup_by(|a, b| a.span == b.span && a.code == b.code);

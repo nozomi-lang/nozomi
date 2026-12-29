@@ -486,8 +486,53 @@ You don't have to list or start Tokio: a program with such a crate has one, with
 of threads. Your own tasks stay on their thread, next to `Time.sleep` and `Net`, so a future of a
 crate may borrow and doesn't have to be `Send`. Every core of a `par for` can use the same `Client`.
 
-- Your own `async` functions can't be given to a crate, which `axum` needs for its handlers.
-- A crate that calls `spawn_local` needs a Tokio with one thread, and stops the program.
+A crate that calls `spawn_local` needs a Tokio with one thread, and stops the program.
+
+### Handlers
+
+A crate such as `axum` calls your `async` functions itself, once for each request:
+
+```fsharp
+use Rust.axum.{Router, serve}
+use Rust.axum.extract.{Path, State}
+use Rust.axum.routing.get
+use Rust.std.sync.Arc
+use Rust.tokio.net.TcpListener
+
+struct Shop
+  name: String
+  visits: Atomic<u32>
+
+let async hello () : String = "hello"
+
+let async visit (shop: State<Arc<Shop>>) (who: Path<String>) : String =
+  _ = shop.visits.fetch_add 1 .Relaxed
+  "Welcome to #{shop.name}, #{who.0}!"
+
+let async main () : Result<(), Error> =
+  let shop = Arc.new (Shop { name: "The Green Tea", visits: Atomic.new 0 })
+  let app = Router.new |> .route "/" (get hello) |> .route "/{who}" (get visit) |> .with_state shop
+  let listener = try await TcpListener.bind "127.0.0.1:8080"
+  try await serve listener app
+  Ok ()
+```
+
+Tokio runs these functions, as in a program in Rust. That is not how your other tasks run:
+
+- **They run on several threads at once, without a `par` in your program.** `nozomi check` refuses
+  what they share if it can change without a `Mutex` or an `Atomic`.
+- **If the client leaves, the function ends at its `await`, and nothing after that runs.** What it
+  holds is dropped, as at a `return`. What has to be done in one piece needs a function without an
+  `await`, or a transaction.
+- They can await functions of crates, and your own functions that only wait for those. `Time.sleep`,
+  `within`, `join`, `Task.scope`, `Net`, `Http` and `Channel` need Nozomi's own tasks, so
+  `nozomi check` refuses them there. Use the ones of the crate, such as `Rust.tokio.time.sleep`.
+- What has to stay on its thread, such as an `Rc`, can't be held during an `await`.
+- What stops a program, such as a place outside a list, stops it here too. In Rust only that
+  request would fail.
+- They can't call themselves again, and a future has to be awaited right where it is made.
+
+[`examples/teas`](../examples/teas) is a small service with JSON.
 
 ## Derives
 

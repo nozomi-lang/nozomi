@@ -59,6 +59,8 @@ impl<'a> Checker<'a> {
             self.expect(&con("f64"), &t, &span);
         }
 
+        self.settle_units();
+
         self.solve(false);
         self.settle_families();
         self.solve(false);
@@ -302,6 +304,31 @@ impl<'a> Checker<'a> {
 
     fn is_open_number(&self, t: &Ty) -> bool {
         matches!(self.resolve(t), Ty::Var(v) if matches!(self.vars[v as usize].kind, Kind::Int | Kind::Num | Kind::Parsed))
+    }
+
+    /// Nothing says what the `S` of a `Router<S = ()>` is, and Rust asks something of it.
+    fn settle_units(&mut self) {
+        fn find(c: &Checker, t: &Ty, span: &Span, open: &mut Vec<(Ty, Span)>) {
+            let Ty::Con(name, args) = c.resolve(t) else { return };
+
+            for (i, t) in args.iter().enumerate() {
+                if c.is_open(t) && c.starts_as_unit(&name, i) {
+                    open.push((t.clone(), span.clone()));
+                }
+
+                find(c, t, span, open);
+            }
+        }
+
+        let mut open = Vec::new();
+
+        for d in &self.deferred {
+            if let Deferred::Family { args, span, .. } = d {
+                args.iter().for_each(|t| find(self, t, span, &mut open));
+            }
+        }
+
+        open.iter().for_each(|(t, span)| self.expect(&unit(), t, span));
     }
 
     /// An `&&` or `||` between values that nothing says the type of is one

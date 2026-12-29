@@ -39,10 +39,8 @@ impl<'a> Checker<'a> {
                     // A box is transparent to the checker: `.Add (.Num 1) …`.
                     "Box" | "Rc" | "Arc" if args.len() == 1 => args[0].clone(),
                     _ => {
-                        let n = if let Some(e) = self.enums.get(&name) {
-                            e.params.len()
-                        } else if let Some(s) = self.structs.get(&name) {
-                            s.params.len()
+                        let n = if let Some(params) = self.params_of(&name) {
+                            params.len()
                         } else {
                             if !self.known_type(&name, span) || !self.holds_enough(&name, args.len(), span) {
                                 return Ty::Error;
@@ -54,7 +52,8 @@ impl<'a> Checker<'a> {
                         let mut args = args;
 
                         while args.len() < n {
-                            args.push(self.fresh(Kind::Any, span));
+                            let open = self.fresh(Kind::Any, span);
+                            args.push(if self.starts_as_unit(&name, args.len()) { unit() } else { open });
                         }
 
                         let t = Ty::Con(name, args);
@@ -99,6 +98,18 @@ impl<'a> Checker<'a> {
             }
             Type::Infer => self.fresh(Kind::Any, span),
         }
+    }
+
+    fn params_of(&self, name: &str) -> Option<&Vec<String>> {
+        let of_struct = || self.structs.get(name).map(|s| &s.params);
+        self.enums.get(name).map(|e| &e.params).or_else(of_struct)
+    }
+
+    /// Is this the `S` of Rust's `struct Router<S = ()>`?
+    pub(super) fn starts_as_unit(&self, name: &str, i: usize) -> bool {
+        let param = self.params_of(name).and_then(|params| params.get(i));
+        let is_listed = |p: &String| self.shapes.is_some_and(|all| all.contains_key(&format!("{name}.{p}")));
+        name.starts_with("Rust.") && param.is_some_and(is_listed)
     }
 
     /// An argument of the type `of`, which is a number in `Matrix<f64, 3>`.

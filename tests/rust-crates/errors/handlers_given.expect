@@ -1,0 +1,2 @@
+10: error[type-mismatch]: Rust awaits what this function gives
+11: error[type-mismatch]: Rust calls this itself, for each request

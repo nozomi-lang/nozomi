@@ -1,0 +1,64 @@
+// Functions that a Rust crate calls and awaits on its own threads, as `axum` does.
+
+use Rust.desk.{Desk, Last, State, pause}
+use Rust.std.sync.Arc
+
+struct Shop
+  tea: String
+  asked: Mutex<Vector<String>>
+  left: Atomic<u32>
+
+struct Cup
+  name: String
+
+impl Drop for Cup
+  let drop &mut self = print "  dropped #{self.name}"
+
+/// Awaited by the handlers, and by `main` too.
+let async price (name: &String) : Result<u32, String> =
+  await pause 1
+  match name.len with
+    | 0 -> Err "a tea without a name"
+    | n -> Ok (u32.truncate_from n * 2)
+
+let async hello () : String = "hello"
+
+let async tea (shop: State<Arc<Shop>>) (name: Last<String>) : Result<String, (u16, String)> =
+  shop.asked.lock.value.push name.0.clone
+  match await price &name.0 with
+    | Ok costs -> Ok "#{name.0} is #{costs}, and #{shop.tea} is here"
+    | Err why -> Err (400, why)
+
+let async count (number: Last<u32>) =
+  let mut sum = 0u32
+  for n in 1..=number.0
+    await pause 1
+    sum += n
+  print "counted to #{sum}"
+
+let async slow (shop: State<Arc<Shop>>) : String =
+  let cup = Cup { name: "cup" }
+  _ = shop.left.fetch_add 1 .Relaxed
+  await pause 60_000
+  print "never here: #{cup.name}"
+  _ = shop.left.fetch_add 10 .Relaxed
+  "done"
+
+let async main () =
+  let shop = Arc.new (Shop { tea: "green", asked: Mutex.new [], left: Atomic.new 0 })
+  let desk = Desk.new |> .on "/hello" hello |> .on "/tea" tea |> .on "/count" count |> .on "/slow" slow |> .with_state shop.clone
+
+  print (await desk.ask "/hello")
+  print (await desk.ask "/tea/oolong")
+  print (await desk.ask "/tea/")
+  print (await desk.ask "/count/4")
+  print (await desk.ask "/count/four")
+  print (await desk.ask "/cake")
+  print "#{await price "mint":?}"
+
+  desk.leave "/slow"
+  print "left: #{shop.left.load .Relaxed}"
+
+  let paths = (1..=20u32).map (fun n -> "/tea/#{n}")
+  let all = await join_all (paths.map desk.ask)
+  print "#{all.len} answers, and #{shop.asked.lock.value.len} asked"

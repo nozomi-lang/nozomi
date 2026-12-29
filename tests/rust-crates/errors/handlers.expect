@@ -1,0 +1,9 @@
+12: error[wait-in-handler]: `Time.sleep` can't be awaited in a function that a Rust crate runs
+18: error[wait-in-handler]: `Time.sleep` can't be awaited in a function that a Rust crate runs
+29: error[wait-in-handler]: `join` can't be awaited in a function that a Rust crate runs
+33: error[wait-in-handler]: `within` can't be awaited in a function that a Rust crate runs
+37: error[wait-in-handler]: a future that is kept in a value can't be awaited in a function that a Rust crate runs
+42: error[data-race]: `name` can't be held during this `await`: a `Rust.std.rc.Rc<String>` stays on the thread that made it
+61: error[data-race]: this can't be given to another thread: only one thread at a time can use a `Rust.std.cell.Cell<u32>`
+68: error[wait-in-handler]: `around`, which calls itself, can't be awaited in a function that a Rust crate runs
+77: error[data-race]: this can't be given to an `async` function here: a `Rust.std.rc.Rc<String>` stays on the thread that made it

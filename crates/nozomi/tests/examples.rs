@@ -1,5 +1,5 @@
-//! `examples/task_list`, `examples/notes` and `examples/shortener`, whose tests need no terminal
-//! and only this computer's own network.
+//! `examples/task_list`, `examples/notes`, `examples/shortener` and `examples/teas`, whose tests
+//! need no terminal and only this computer's own network.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -58,7 +58,16 @@ fn the_notes_can_be_found_again() {
 
 #[test]
 fn the_shortener_answers() {
-    let folder = example("shortener");
+    answers("shortener");
+}
+
+#[test]
+fn the_handlers_of_axum_answer() {
+    answers("teas");
+}
+
+fn answers(name: &str) {
+    let folder = example(name);
     let listed = fs::read_to_string(folder.join("package.toml")).unwrap();
     // The copy is one folder deeper, below `target`.
     fs::write(folder.join("package.toml"), listed.replace("../../packages/", "../../../packages/")).unwrap();

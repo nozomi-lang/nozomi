@@ -7,7 +7,7 @@
 use super::*;
 use crate::lower::{is_steps, INTS};
 use crate::ownership::graph::early_for_rust;
-use crate::rust_crates::{has_unnamed, rust_word, Derives, Path, RustFn, Text};
+use crate::rust_crates::{has_unnamed, rust_word, Called, Derives, Path, RustFn, Text};
 
 /// The Nozomi type of a Rust value that is taken whole.
 fn owned(t: &RustTy) -> Ty {
@@ -339,7 +339,13 @@ impl Printer<'_> {
             put!(self, "nz::typed::<{ty}>(");
         }
 
-        put!(self, "{}", if f.is_async { "nz::from_rust(" } else { "" });
+        // Rust's own runtime awaits it there.
+        let [before_wait, wait] = match (f.is_async, self.is_sent) {
+            (false, _) => ["", ""],
+            (true, false) => ["nz::from_rust(", ").await"],
+            (true, true) => ["(", ").await"],
+        };
+        put!(self, "{before_wait}");
         put!(self, "{}{path}{open}", if f.is_unsafe { "unsafe { " } else { "" });
 
         for (i, (x, t)) in xs.iter().zip(&f.params).enumerate() {
@@ -357,7 +363,7 @@ impl Printer<'_> {
         }
 
         put!(self, "{close}{}", if f.is_unsafe { " }" } else { "" });
-        put!(self, "{}{}", if f.is_async { ").await" } else { "" }, if typed { ")" } else { "" });
+        put!(self, "{wait}{}", if typed { ")" } else { "" });
         put!(self, "{}{after}", if early.is_empty() { "" } else { " }" });
 
         for i in &swapped {
@@ -442,6 +448,10 @@ impl Printer<'_> {
             return put!(self, ")");
         }
 
+        if let (RustTy::Fn(ps, ret, Called { is_awaited: true, .. }), Kind::Closure { params, body, .. }) = (t, &x.kind) {
+            return self.awaited_by_rust(ps, ret, params, body);
+        }
+
         if let RustTy::Fn(ps, ret, _) = t {
             let names: Vec<String> = ps.iter().map(|_| self.fresh("a")).collect();
             // Rust can call it often, and it keeps what it has for all of those calls.
@@ -481,6 +491,23 @@ impl Printer<'_> {
 
         self.converted(x, |s, v| if lent { s.lend(v, t, x.ty.strip()) } else { s.give(v, t) });
     }
+
+    /// An `async` function that Rust calls and awaits.
+    fn awaited_by_rust(&mut self, ps: &[RustTy], ret: &RustTy, params: &[(String, Ty)], body: &Expr) {
+        let typed: Vec<String> = params.iter().zip(ps).map(|(p, t)| format!("{}: {}", p.0, self.rust_ty(t))).collect();
+        put!(self, "move |{}| async move {{ ", typed.join(", "));
+
+        for ((name, _), t) in params.iter().zip(ps) {
+            put!(self, "let mut {name} = {}; ", self.take(name, t));
+        }
+
+        let is_sent = std::mem::replace(&mut self.is_sent, true);
+        put!(self, "let r = ");
+        self.expr(&Expr { kind: Kind::Await(Box::new(body.clone())), ty: owned(ret), span: body.span.clone() });
+        put!(self, "; {} }}", self.give("r", ret));
+        self.is_sent = is_sent;
+    }
+
     /// The conversion goes around the value's own code. A `let` would end what the value
     /// borrows from too early.
     pub(super) fn converted(&mut self, x: &Expr, convert: impl Fn(&Self, &str) -> String) {

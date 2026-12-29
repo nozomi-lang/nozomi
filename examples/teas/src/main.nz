@@ -1,0 +1,74 @@
+use Http.{read, send}
+use Rust.axum.{Json, Router, serve}
+use Rust.axum.extract.{Path, State}
+use Rust.axum.http.StatusCode
+use Rust.axum.routing.get
+use Rust.std.sync.Arc
+use Rust.tokio.net.TcpListener
+
+/// A tea, and what a cup costs in cents.
+struct Tea deriving Rust.serde.Serialize, Rust.serde.Deserialize, Clone
+  name: String
+  cents: u32
+
+/// All requests share this. They run on several threads, so what changes is in a `Mutex`.
+struct Shop
+  teas: Mutex<Vector<Tea>>
+
+let async hello () : String = "GET /teas, GET /teas/green, or POST a tea to /teas\n"
+
+let async all_teas (shop: State<Arc<Shop>>) : Json<Vector<Tea>> =
+  Json shop.teas.lock.value.clone
+
+let async one_tea (shop: State<Arc<Shop>>) (name: Path<String>) : Result<Json<Tea>, StatusCode> =
+  let mut teas = shop.teas.lock
+  match teas.value.find (fun tea -> tea.name == name.0) with
+    | Some tea -> Ok (Json tea.clone)
+    | None -> Err StatusCode.NOT_FOUND
+
+let async add_tea (shop: State<Arc<Shop>>) (tea: Json<Tea>) : StatusCode =
+  shop.teas.lock.value.push tea.0.clone
+  StatusCode.CREATED
+
+let app () : Router =
+  let shop = Arc.new (Shop { teas: Mutex.new [Tea { name: "green", cents: 250 }] })
+  Router.new
+    |> .route "/" (get hello)
+    |> .route "/teas" (get all_teas |> .post add_tea)
+    |> .route "/teas/{name}" (get one_tea)
+    |> .with_state shop
+
+let async run (listener: TcpListener) : Result<(), Error> =
+  try await serve listener app
+  Ok ()
+
+let async main () : Result<(), Error> =
+  let listener = try await TcpListener.bind "127.0.0.1:8080"
+  print "listening on http://#{try listener.local_addr}"
+  await run listener
+
+/// Runs the service on a free port while `work` uses it.
+let async with_service (work: String -> async Result<(), Error>) : Result<(), Error> =
+  let listener = try await TcpListener.bind "127.0.0.1:0"
+  let url = "http://#{try listener.local_addr}"
+  await race (work url) (run listener)
+
+let async asks (url: String) : Result<(), Error> =
+  assert (try await read "#{url}/teas/green") == "{\"name\":\"green\",\"cents\":250}"
+  let missing = try await send "GET" "#{url}/teas/oolong"
+  assert missing.status == 404
+  Ok ()
+
+let async adds (url: String) : Result<(), Error> =
+  let headers = [("Content-Type", "application/json")]
+  let body = "{\"name\": \"mint\", \"cents\": 300}".bytes
+  let made = try await send "POST" "#{url}/teas" ~headers ~body
+  assert made.status == 201
+  assert (try await read "#{url}/teas").contains "mint"
+  Ok ()
+
+#[test]
+let async a_tea_can_be_found () = await with_service asks
+
+#[test]
+let async a_new_tea_is_kept () = await with_service adds

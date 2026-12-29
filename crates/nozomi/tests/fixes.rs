@@ -1140,7 +1140,7 @@ fn fix_leaves_a_file_with_uncommitted_changes() {
 
 /// The codes that need several files, a Rust crate, Miri or a mistake in the
 /// compiler, so their pages have no program that `check` can try.
-const WITHOUT_EXAMPLE: [&str; 15] = [
+const WITHOUT_EXAMPLE: [&str; 16] = [
     "backend",
     "interface-mismatch",
     "memory-leak",
@@ -1156,6 +1156,7 @@ const WITHOUT_EXAMPLE: [&str; 15] = [
     "undefined-behaviour",
     "unsupported",
     "unused-use",
+    "wait-in-handler",
 ];
 
 /// The first program on a page has its error, and the second has none.

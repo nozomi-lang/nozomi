@@ -254,6 +254,8 @@ pub struct Program {
     /// The functions of the library that can refuse what they get. The error is then at
     /// the call, so each call says where it is.
     pub refusing: HashSet<String>,
+    /// The `async` functions that a Rust crate awaits, on its own threads (`ownership/handlers.rs`).
+    pub sent: HashSet<String>,
     /// The methods that a call has to borrow only some fields for.
     pub own_fields: MethodFields,
     /// Code that could be simpler (`lint/`).

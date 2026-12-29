@@ -1,0 +1,80 @@
+// What Rust awaits on its own threads can only wait for futures of Rust crates.
+
+use Rust.desk.{Desk, Last, State, pause}
+use Rust.std.rc.Rc
+use Rust.std.sync.Arc
+use Rust.std.cell.Cell
+
+struct Shop
+  asked: Cell<u32>
+
+let async sleeps () : String =
+  _ = await Time.sleep (millis 1)
+  "done"
+
+/// Reached through another function.
+let async waits_long () =
+  await pause 1
+  _ = await Time.sleep (millis 5)
+
+let async through () : String =
+  await waits_long
+  "done"
+
+let async one (n: u32) : Result<u32, Stopped> =
+  await pause 1
+  Ok n
+
+let async together () : String =
+  let (a, b) = await join (one 1) (one 2)
+  "#{a:?} #{b:?}"
+
+let async in_time () : String =
+  match await within (secs 1) (one 1) with
+    | n -> "#{n:?}"
+
+let async kept () : String =
+  let work = one 3
+  "#{await work:?}"
+
+let async holds () : String =
+  let name = Rc.new "tea"
+  await pause 1
+  "#{name.len}"
+
+let async before () : String =
+  let len = (Rc.new "tea").len
+  await pause 1
+  "#{len}"
+
+let async asks (shop: State<Arc<Shop>>) : String =
+  "#{shop.asked.get}"
+
+let plain () : String = "no async"
+
+let async main () =
+  let desk = Desk.new |> .on "/sleeps" sleeps |> .on "/through" through |> .on "/together" together
+  let desk = desk |> .on "/in_time" in_time |> .on "/kept" kept |> .on "/holds" holds |> .on "/before" before
+  let desk = desk |> .on "/plain" plain
+  print (await (desk.with_state ()).ask "/kept")
+  let shop = Arc.new (Shop { asked: Cell.new 0 })
+  let shared = Desk.new |> .on "/asks" asks |> .with_state shop
+  print (await shared.ask "/asks")
+  // Not in a handler, so it can.
+  print (await sleeps)
+
+let async around (n: u32) : u32 =
+  await pause 1
+  if n == 0 then 0 else await around (n - 1)
+
+let async again () : String = "#{await around 3}"
+
+let async more () =
+  _ = Desk.new |> .on "/again" again |> .with_state ()
+
+let async measure (name: Rc<String>) : usize = name.len
+
+let async given () : String = "#{await measure (Rc.new "tea")}"
+
+let async even_more () =
+  _ = Desk.new |> .on "/given" given |> .with_state ()

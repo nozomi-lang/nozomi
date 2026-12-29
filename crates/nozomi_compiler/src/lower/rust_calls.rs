@@ -7,7 +7,7 @@
 use super::calls::is_made_here;
 use super::*;
 use crate::rust_crates::{
-    has_unnamed, is_version_of, near, Generic, Path, RustFn, Text, TextAs, INDEX, INDEX_MUT, INTO_FUTURE, ITEM,
+    has_unnamed, is_version_of, near, Called, Generic, Path, RustFn, Text, TextAs, INDEX, INDEX_MUT, INTO_FUTURE, ITEM,
     LENT_ITEM, TO_STRING,
 };
 
@@ -238,9 +238,10 @@ impl<'a> Lowerer<'a> {
             RustTy::Box(t) | RustTy::Impl(t) | RustTy::Ref(_, t) => self.plain(t, span),
             RustTy::Number(n) => Ty::Named(n.clone(), vec![]),
             RustTy::Range(t) | RustTy::AnyRange(t) => Ty::Range(bx(self.plain(t, span))),
-            RustTy::Fn(ps, r, _) => {
+            RustTy::Fn(ps, r, called) => {
                 let ps = ps.iter().map(|p| self.handed(p, span)).collect();
-                Ty::Fn(ps, bx(self.plain(r, span)))
+                let r = self.plain(r, span);
+                Ty::Fn(ps, bx(if called.is_awaited { Ty::Future(bx(r)) } else { r }))
             }
             RustTy::Error => Ty::Error,
             RustTy::Named(n, args) => {
@@ -493,6 +494,18 @@ impl<'a> Lowerer<'a> {
                     self.mut_of_value(x)
                 }
             }
+            RustTy::Fn(ps, _, Called { is_awaited: true, .. }) if ps.is_empty() => {
+                let want = self.plain(t, span);
+                let work = self.arg(a, None);
+
+                if !matches!(&work.kind, Kind::Call(_, xs) if xs.is_empty()) {
+                    let e = self.error("type-mismatch", &work.span, "Rust calls this itself, for each request");
+                    e.help = Some("give it the function, without its arguments".into());
+                }
+
+                let span = work.span.clone();
+                ex(Kind::Closure { params: vec![], body: bx(work), moves: false }, want, &span)
+            }
             RustTy::Fn(_, ret, _) => {
                 if ret.holds_borrow() {
                     self.unsupported(span, "a function that returns a borrow to Rust");
@@ -629,6 +642,22 @@ impl<'a> Lowerer<'a> {
 
                 if let (Ty::Fn(..), Some(shape)) = (t, own.and_then(|g| g.function.as_ref())) {
                     return (name.clone(), shape.clone());
+                }
+
+                if own.is_some_and(|g| g.is_awaited) {
+                    // The name of a function without parameters is a call of it.
+                    let (ps, gives) = if let Ty::Fn(ps, gives) = t { (ps.as_slice(), &**gives) } else { (&[][..], t) };
+
+                    if let (Ty::Fn(..), false) = (t, matches!(gives, Ty::Future(_))) {
+                        let e = self.error("type-mismatch", span, "Rust awaits what this function gives");
+                        e.help = Some("make it `async`: `let async name … =`".into());
+                    }
+
+                    if let Ty::Future(ret) = gives {
+                        let ps = ps.iter().map(|t| self.crates.inside(t.strip())).collect();
+                        let called = Called { is_kept: true, is_awaited: true, ..Called::default() };
+                        return (name.clone(), RustTy::Fn(ps, self.crates.inside(ret).boxed(), called));
+                    }
                 }
 
                 // Rust does nothing with such a value itself, so it can have
@@ -1160,6 +1189,12 @@ impl<'a> Lowerer<'a> {
                 self.rust_target(&x, true, &e.span).map_or(x, deref_all)
             }
             ExprKind::Field(base, name) if matches!(self.type_of(base).strip(), Ty::Named(..)) => {
+                let of = self.type_of(base);
+
+                if self.only_reads(&of, name) {
+                    return self.expr(e, None);
+                }
+
                 let mut x = self.changing(base);
 
                 while !self.has_own(x.ty.strip(), name) && !matches!(name.as_str(), "clone" | "share") {
@@ -1171,6 +1206,23 @@ impl<'a> Lowerer<'a> {
             }
             _ => self.expr(e, None),
         }
+    }
+
+    /// Is this a method that borrows a `t`, or what is behind it, and gives a value of its own?
+    /// `state.names.lock` gives the lock's guard, and changing that doesn't change `state`.
+    fn only_reads(&mut self, t: &Ty, name: &str) -> bool {
+        let t = t.strip().clone();
+        let Ty::Named(n, _) = &t else { return false };
+
+        if self.has_own(&t, name) {
+            let method = self.method_of(n, name);
+            return method.is_some_and(|d| {
+                d.receiver == Some(Receiver::Ref) && !matches!(d.ret, Some(crate::ast::Type::Ref { .. }))
+            });
+        }
+
+        let target = self.rust_target(&ex(Kind::Todo, t.clone(), &(0..0)), false, &(0..0));
+        target.is_some_and(|target| self.only_reads(&target.ty, name))
     }
 
     /// What `Deref` makes of a Rust value.

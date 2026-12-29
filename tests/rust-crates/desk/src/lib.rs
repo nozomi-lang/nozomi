@@ -1,0 +1,233 @@
+//! Runs `async` functions of others on its own threads, with the same traits as `axum` and
+//! without a network. After each wait, a handler goes on on another thread.
+
+use std::future::Future;
+use std::ops::{Deref, DerefMut};
+use std::pin::Pin;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Wake, Waker};
+use std::time::Duration;
+
+type Boxed<T> = Pin<Box<dyn Future<Output = T> + Send>>;
+
+/// What a handler answers with.
+pub struct Reply(u16, String);
+
+pub trait IntoReply {
+    fn into_reply(self) -> Reply;
+}
+
+impl IntoReply for () {
+    fn into_reply(self) -> Reply {
+        Reply(200, String::new())
+    }
+}
+impl IntoReply for String {
+    fn into_reply(self) -> Reply {
+        Reply(200, self)
+    }
+}
+impl IntoReply for (u16, String) {
+    fn into_reply(self) -> Reply {
+        Reply(self.0, self.1)
+    }
+}
+impl<T: IntoReply, E: IntoReply> IntoReply for Result<T, E> {
+    fn into_reply(self) -> Reply {
+        match self {
+            Ok(x) => x.into_reply(),
+            Err(e) => e.into_reply(),
+        }
+    }
+}
+
+/// What a handler can ask for.
+pub trait FromPath<S>: Sized {
+    fn from_path(path: &str, state: &S) -> Result<Self, Reply>;
+}
+
+/// What all handlers share.
+#[derive(Clone, Copy, Debug)]
+pub struct State<S>(pub S);
+
+impl<S: Clone> FromPath<S> for State<S> {
+    fn from_path(_: &str, state: &S) -> Result<Self, Reply> {
+        Ok(State(state.clone()))
+    }
+}
+impl<S> Deref for State<S> {
+    type Target = S;
+    fn deref(&self) -> &S {
+        &self.0
+    }
+}
+impl<S> DerefMut for State<S> {
+    fn deref_mut(&mut self) -> &mut S {
+        &mut self.0
+    }
+}
+
+/// The last part of the path.
+#[derive(Clone, Copy, Debug)]
+pub struct Last<T>(pub T);
+
+impl<S, T: std::str::FromStr> FromPath<S> for Last<T> {
+    fn from_path(path: &str, _: &S) -> Result<Self, Reply> {
+        let last = path.rsplit('/').next().unwrap_or_default();
+        last.parse().map(Last).map_err(|_| Reply(400, format!("what is {last}?")))
+    }
+}
+impl<T> Deref for Last<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+
+pub trait Handler<T, S>: Clone + Send + Sync + Sized + 'static {
+    type Future: Future<Output = Reply> + Send + 'static;
+    fn call(self, path: String, state: S) -> Self::Future;
+}
+
+macro_rules! handler {
+    ($($ty:ident),*) => {
+        #[allow(non_snake_case, unused_variables)]
+        impl<F, Fut, S, Res, $($ty,)*> Handler<($($ty,)*), S> for F
+        where
+            F: FnOnce($($ty,)*) -> Fut + Clone + Send + Sync + 'static,
+            Fut: Future<Output = Res> + Send,
+            S: Send + Sync + 'static,
+            Res: IntoReply,
+            $($ty: FromPath<S> + Send,)*
+        {
+            type Future = Boxed<Reply>;
+
+            fn call(self, path: String, state: S) -> Boxed<Reply> {
+                Box::pin(async move {
+                    $(let $ty = match $ty::from_path(&path, &state) {
+                        Ok(x) => x,
+                        Err(reply) => return reply,
+                    };)*
+                    self($($ty,)*).await.into_reply()
+                })
+            }
+        }
+    };
+}
+
+handler!();
+handler!(A);
+handler!(A, B);
+handler!(A, B, C);
+
+type Way<S> = Arc<dyn Fn(String, S) -> Boxed<Reply> + Send + Sync>;
+
+/// The functions, and the start of the path that each one is for.
+pub struct Desk<S = ()>(Vec<(String, Way<S>)>, Option<S>);
+
+impl<S: Clone + Send + Sync + 'static> Desk<S> {
+    pub fn new() -> Desk<S> {
+        Desk(vec![], None)
+    }
+
+    pub fn on<H: Handler<T, S>, T: 'static>(mut self, start: &str, handler: H) -> Desk<S> {
+        self.0.push((start.into(), Arc::new(move |path, state| Box::pin(handler.clone().call(path, state)))));
+        self
+    }
+
+    pub fn with_state(self, state: S) -> Open {
+        let ways = self.0;
+        Open(Arc::new(move |path: String| {
+            let way = ways.iter().find(|w| path.starts_with(&w.0)).map(|w| w.1.clone());
+            match way {
+                Some(way) => way(path, state.clone()),
+                None => Box::pin(async { Reply(404, "nobody is here".into()) }),
+            }
+        }))
+    }
+}
+
+/// A desk that answers.
+#[derive(Clone)]
+pub struct Open(Arc<dyn Fn(String) -> Boxed<Reply> + Send + Sync>);
+
+/// A handler that runs, and who waits for its answer.
+struct Task {
+    work: Mutex<Option<Boxed<Reply>>>,
+    answer: Mutex<(Option<Reply>, Option<Waker>)>,
+}
+
+impl Wake for Task {
+    fn wake(self: Arc<Task>) {
+        std::thread::spawn(move || {
+            let mut work = self.work.lock().unwrap();
+            let Some(running) = work.as_mut() else { return };
+
+            if let Poll::Ready(reply) = running.as_mut().poll(&mut Context::from_waker(&self.clone().into())) {
+                *work = None;
+                let mut answer = self.answer.lock().unwrap();
+                answer.0 = Some(reply);
+                answer.1.take().into_iter().for_each(Waker::wake);
+            }
+        });
+    }
+}
+
+struct Asked(Arc<Task>);
+
+impl Future for Asked {
+    type Output = String;
+    fn poll(self: Pin<&mut Self>, context: &mut Context) -> Poll<String> {
+        let mut answer = self.0.answer.lock().unwrap();
+        answer.1 = Some(context.waker().clone());
+        answer.0.take().map_or(Poll::Pending, |r| Poll::Ready(format!("{} {}", r.0, r.1)))
+    }
+}
+
+impl Open {
+    fn start(&self, path: &str) -> Arc<Task> {
+        let task = Arc::new(Task { work: Mutex::new(Some((self.0)(path.into()))), answer: Mutex::new((None, None)) });
+        task.clone().wake();
+        task
+    }
+
+    /// The answer to a request.
+    pub async fn ask(&self, path: &str) -> String {
+        Asked(self.start(path)).await
+    }
+
+    /// Asks, and leaves before there is an answer.
+    pub fn leave(&self, path: &str) {
+        let task = self.start(path);
+        std::thread::sleep(Duration::from_millis(30));
+        let left = task.work.lock().unwrap().take();
+        drop(left);
+    }
+}
+
+/// Waits on no thread: another one wakes it.
+pub async fn pause(millis: u64) {
+    struct Pause(u64, Arc<AtomicU32>);
+    impl Future for Pause {
+        type Output = ();
+        fn poll(self: Pin<&mut Self>, context: &mut Context) -> Poll<()> {
+            if self.1.load(Relaxed) == 2 {
+                return Poll::Ready(());
+            }
+
+            if self.1.swap(1, Relaxed) == 0 {
+                let (millis, state, waker) = (self.0, self.1.clone(), context.waker().clone());
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(millis));
+                    state.store(2, Relaxed);
+                    waker.wake();
+                });
+            }
+
+            Poll::Pending
+        }
+    }
+
+    Pause(millis, Arc::default()).await
+}
