@@ -2,3 +2,4 @@ target/
 **/*.rs.bk
 /tests/rust-crates/**/package.lock
 __pycache__/
+/packages/**/package.lock

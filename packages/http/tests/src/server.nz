@@ -1,0 +1,192 @@
+use Http.{Error, Response}
+use Rust.rustls.{ServerConfig, ServerConnection}
+use Rust.rustls.pki_types.{CertificateDer, PrivateKeyDer}
+use Rust.rustls.pki_types.pem.PemObject
+use Rust.std.collections.VecDeque
+use Rust.std.io.{Read, Write}
+use Rust.std.sync.Arc
+
+/// What a server says to everyone who asks. Then it hangs up.
+enum Says deriving Clone
+  | Text String
+  /// The first text, and the second one again and again.
+  | Endless (String, String)
+  /// The text, and then a letter now and then, for ever.
+  | Slow String
+  /// The text at once, without a look at the request.
+  | Rude String
+  /// The text, after a while.
+  | Late String
+  | Nothing
+  /// The body that it got.
+  | Echo
+  /// The request, and for `/to?place` that it has moved there.
+  | Shows
+  /// Each path has its own text.
+  | Pages Map<String, String>
+  /// With TLS: it hangs up without a word.
+  | Cut String
+
+/// One connection of the server.
+struct Guest
+  socket: Net.TcpStream
+  tls: ServerConnection?
+
+impl Guest
+  let async flush &mut self : Result<(), Net.Error> =
+    let mut out: Vector<u8> = []
+    if let Some mut tls = &mut self.tls then
+      while tls.wants_write
+        _ = tls.write_tls &mut out |> .unwrap
+    if out.is_empty then Ok () else await self.socket.write out
+
+  let async read &mut self : Result<Vector<u8>, Net.Error> =
+    let mut buffer: Vector<u8> = Vector.with_capacity 65536
+
+    while true
+      try await self.flush
+      let arrived = (try await self.socket.read &mut buffer).clone
+      let Some mut tls = &mut self.tls else return Ok arrived
+      return Ok [] if arrived.is_empty
+      let mut from: VecDeque<u8> = VecDeque.new
+      from.extend arrived
+      let mut all: Vector<u8> = []
+
+      while from.len > 0
+        _ = tls.read_tls &mut from |> .unwrap
+        // It doesn't trust us.
+        let Ok state = tls.process_new_packets else return Ok []
+        let mut part: Vector<u8> = Vector.filled state.plaintext_bytes_to_read 0
+        tls.reader.read_exact &mut part |> .unwrap
+        all.extend part
+
+      return Ok all if !all.is_empty
+
+  let async write &mut self (bytes: &Vector<u8>) : Result<(), Net.Error> =
+    if self.tls.is_none then return await self.socket.write bytes
+
+    for part in bytes.chunks 16384
+      if let Some mut tls = &mut self.tls then tls.writer.write_all part |> .unwrap
+      try await self.flush
+
+  /// The head of the request, and its body.
+  let async request &mut self : Result<(String, Vector<u8>), Net.Error> =
+    let mut all: Vector<u8> = []
+
+    while true
+      let new = try await self.read
+      fail .Closed if new.is_empty
+      let from = if all.len > 3 then all.len - 3 else 0
+      all.extend new
+      let end = all[from..].windows 4 |> .position fun w -> w == "\r\n\r\n".bytes
+      let Some end = end else continue
+      let end = from + end + 4
+      let head = String.from_utf8 all[..end] |> .unwrap
+      let (_, rest) = head.split_once "content-length: " |> .unwrap_or ("", "0")
+      let size: usize = rest.lines[0].parse |> .unwrap
+      let mut body = all[end..].clone
+
+      while body.len < size
+        body.extend (try await self.read)
+
+      return Ok (head, body)
+
+let page text = "HTTP/1.1 200 OK\r\nContent-Length: #{text.len}\r\n\r\n#{text}"
+
+let async answer (guest: Guest) (says: Says) (seen: &Channel<String>) : Result<(), Net.Error> =
+  let mut guest = guest
+
+  if let .Rude text = says then
+    try await guest.write text.bytes
+    try guest.socket.finish
+    _ = await within (secs 1) guest.read
+    return Ok ()
+
+  let (head, body) = try await guest.request
+  _ = seen.try_send head.clone
+  let path = head.split " " |> .get 1 |> .unwrap_or "" |> .clone
+
+  match says with
+    | .Text text | .Cut text -> try await guest.write text.bytes
+    | .Endless (start, again) ->
+      try await guest.write start.bytes
+      let many = again.repeat 1000
+      while true
+        try await guest.write many.bytes
+    | .Slow start ->
+      try await guest.write start.bytes
+      while (await Time.sleep (millis 20)).is_ok
+        try await guest.write "a".bytes
+    | .Late text ->
+      _ = await Time.sleep (millis 200)
+      try await guest.write text.bytes
+    | .Nothing | .Rude _ -> _ = await Time.sleep (secs 60)
+    | .Echo ->
+      let start = "HTTP/1.1 200 OK\r\nContent-Length: #{body.len}\r\n\r\n"
+      try await guest.write start.bytes
+      try await guest.write body
+    | .Shows ->
+      let text =
+        if let Some place = path.strip_prefix "/to?" then
+          "HTTP/1.1 307 Temporary Redirect\r\nLocation: #{place}\r\n\r\n"
+        else
+          page head
+      try await guest.write text.bytes
+    | .Pages pages -> try await guest.write (pages.get path |> .unwrap_or "HTTP/1.1 404 Not Found\r\n\r\n").bytes
+
+  if let .Cut _ = says then return Ok ()
+
+  if let Some mut tls = &mut guest.tls then Rust.goodbye.say_goodbye &mut tls
+  try await guest.flush
+  try guest.socket.finish
+  // Until the other side has read all of it.
+  _ = await within (secs 1) guest.read
+
+let config (certificate: &String) =
+  let trusted = Env.get "SSL_CERT_FILE" |> .expect "SSL_CERT_FILE has to name tests/certificates/trusted.pem"
+  let folder = Path.parent trusted |> .unwrap
+  let own = CertificateDer.from_pem_file (Path.join folder "#{certificate}.pem") |> .unwrap
+  let key = PrivateKeyDer.from_pem_file (Path.join folder "server.key") |> .unwrap
+  Arc.new (ServerConfig.builder.with_no_client_auth.with_single_cert [own] key |> .unwrap)
+
+/// Goes on until it is stopped, and gives nothing then.
+let async serve<T> (listener: &Net.TcpListener) (says: &Says) (certificate: &String?) (seen: &Channel<String>) : T? =
+  let config = certificate.map config
+
+  await Task.scope fun tasks ->
+    while true
+      let Ok socket = await listener.accept else break
+      let tls = config.clone.map fun c -> ServerConnection.new c |> .unwrap
+      tasks.spawn_isolated (answer (Guest { socket, tls }) says.clone seen)
+
+  None
+
+/// No test may wait for ever.
+let async in_time<T> (client: async T) : T? =
+  let async too_late () : T? =
+    let why = await Time.sleep (secs 20)
+    // The client was first.
+    if why.is_ok then assert "a server or its client" == "ready after 20 seconds"
+    None
+
+  let async some () : T? = Some (await client)
+  await race some too_late
+
+let async visit_with<T> (says: &Says) (certificate: &String?) (seen: &Channel<String>) (client: &String -> async T) : T =
+  let listener = Net.listen "127.0.0.1:0" |> .unwrap
+  let url = "#{if certificate.is_some then "https" else "http"}://#{listener.address}/"
+  await race (in_time (client url)) (serve listener says certificate seen) |> .unwrap
+
+/// Starts a server on this computer, and gives what the client makes of its address.
+let async visit<T> (says: Says) (client: &String -> async T) : T =
+  await visit_with says None (Channel.new 100) client
+
+/// The same with TLS, and one of the certificates in `certificates`.
+let async secure<T> (certificate: &String) (says: Says) (client: &String -> async T) : T =
+  await visit_with says (Some certificate.clone) (Channel.new 100) client
+
+/// What a client gets that hears its own body again, and what it has asked.
+let async asked (client: &String -> async Result<Response, Error>) : (Result<Response, Error>, String) =
+  let seen = Channel.new 100
+  let answer = await visit_with .Echo None seen client
+  (answer, seen.try_recv |> .unwrap_or "")

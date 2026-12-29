@@ -43,6 +43,16 @@ There is no registry of packages yet. A `git` package can say which `tag`,
 keeps the commit that was found, so everyone who works on the program gets the
 same one.
 
+## Packages of Nozomi
+
+| Package | What it does |
+| --- | --- |
+| [http](../packages/http) | Asks servers on the web, over HTTP and HTTPS |
+
+```sh
+nozomi add http --git https://github.com/nozomi-lang/nozomi
+```
+
 ## Changing What a Program Uses
 
 These also work for [Rust crates](rust-crates.md), and keep `package.lock` up to date:

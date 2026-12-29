@@ -1,0 +1,82 @@
+mod Address
+mod Answer
+mod Line
+
+use Crate.Address.Address
+
+const MOST_REDIRECTS = 10
+/// What only the server that it is meant for may see.
+const SECRET = ["authorization", "cookie", "proxy-authorization"]
+/// What `send` writes itself. Two of them could make one request look like two.
+const OWN = ["host", "connection", "content-length", "transfer-encoding"]
+
+impl Display for Error
+  let fmt &self =
+    match self with
+      | .Stopped why -> "#{why}"
+      | .Net why -> "#{why}"
+      | .Untrusted why -> "this server can't be trusted: #{why}"
+      | .Status status -> "the server answered with the status #{status}"
+      | .Other why -> why.clone
+
+impl Response
+  let is_ok &self = self.status >= 200 && self.status < 300
+  let header &self name = Answer.header_of self.headers name
+
+  let text &self =
+    match String.from_utf8 self.body with
+      | Some text -> Ok text
+      | None -> Err (Error.Other "the answer isn't valid UTF-8")
+
+let check_headers (headers: &Vector<(String, String)>) : Result<(), Error> =
+  for (name, value) in headers
+    fail Error.Other "`#{name:?}` can't be the name of a header" if !(Answer.is_word name)
+    fail Error.Other "the header `#{name}` is written by `send` itself" if OWN.contains name.lower
+    let is_line = value.bytes.all (fun b -> b >= 32 && b != 127 || b == 9)
+    fail Error.Other "the header `#{name}` has a line break or something else in it that ends it" if !is_line
+
+/// Everything before the body.
+let head_of (address: &Address) (method: &String) (headers: &Vector<(String, String)>) (size: usize) =
+  let mut text = "#{method} #{address.path} HTTP/1.1\r\nhost: #{address.name}\r\nconnection: close\r\n"
+  if size > 0 || ["POST", "PUT", "PATCH"].contains method then text.push_str "content-length: #{size}\r\n"
+  // Some servers refuse a request without it.
+  if (Answer.header_of headers "user-agent").is_none then text.push_str "user-agent: nozomi\r\n"
+
+  for (name, value) in headers
+    text.push_str "#{name}: #{value}\r\n"
+
+  text.push_str "\r\n"
+  text
+
+let async ask address method headers (body: &Vector<u8>) (limit: usize) : Result<Response, Error> =
+  let mut line = try await Line.connect address
+  let head = head_of address method headers body.len
+  try await line.write head.bytes
+  try await line.write body
+  let (status, headers) = try await Answer.head &mut line
+  let body = if method == "HEAD" then [] else try await Answer.body &mut line status headers limit
+  Ok Response { status, headers, body }
+
+let async send method url ~headers ~body ~limit =
+  fail Error.Other "`#{method:?}` can't be a method" if !(Answer.is_word method)
+  try check_headers headers
+  let mut address = try Address.parse url
+  let mut headers = headers.clone
+  let mut redirects = 0u32
+
+  while true
+    let answer = try await ask address method headers body limit
+    let has_moved = [301u16, 302, 303, 307, 308].contains answer.status && ["GET", "HEAD"].contains method
+    let Some place = answer.header "location" else return Ok answer
+    return Ok answer if !has_moved
+    redirects += 1
+    fail Error.Other "`#{url}` has moved more than #{MOST_REDIRECTS} times" if redirects > MOST_REDIRECTS
+    let next = try address.join place
+    fail Error.Other "`#{url}` leads from `https` to `http`, where others can read along" if address.is_secure && !next.is_secure
+    if !(next.is_same_server address) then headers.retain fun (name, _) -> !(SECRET.contains name.lower)
+    address = next
+
+let async read url ~headers ~limit =
+  let answer = try await send "GET" url ~headers ~limit
+  fail Error.Status answer.status if !answer.is_ok
+  answer.text

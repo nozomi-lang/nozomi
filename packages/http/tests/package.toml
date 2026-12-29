@@ -1,0 +1,9 @@
+[package]
+name = "http-tests"
+
+[dependencies]
+http = { path = ".." }
+
+[rust]
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+goodbye = { path = "goodbye" }

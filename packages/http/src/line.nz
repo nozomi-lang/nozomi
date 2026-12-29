@@ -1,0 +1,135 @@
+use Crate.Address.Address
+use Crate.Error
+use Rust.rustls.{ClientConfig, ClientConnection, RootCertStore}
+use Rust.rustls.pki_types.{CertificateDer, ServerName}
+use Rust.rustls.pki_types.pem.PemObject
+use Rust.std.collections.VecDeque
+use Rust.std.io.{Read, Write}
+use Rust.std.sync.Arc
+use Rust.webpki_roots.TLS_SERVER_ROOTS
+
+/// The most that is read or written at once.
+const PART: usize = 65536
+
+/// A connection to a server.
+struct Line
+  socket: Net.TcpStream
+  tls: ClientConnection?
+  /// What came, and how much of it has been taken.
+  bytes: Vector<u8>
+  start: usize
+
+let other<E: Display> (why: E) = Error.Other "#{why}"
+
+let of_net (why: Net.Error) =
+  match move why with
+    | .Stopped why -> Error.Stopped why
+    | why -> Error.Net why
+
+/// The certificates that others are trusted by.
+let roots () : Result<RootCertStore, Error> =
+  let mut roots = RootCertStore.empty
+  roots.extend (TLS_SERVER_ROOTS |> .map .clone)
+
+  if let Some path = Env.get "SSL_CERT_FILE" then
+    let mut own = try (CertificateDer.pem_file_iter path |> .map_err fun why -> Error.Other "#{path}: #{why}")
+
+    while true
+      match own.next with
+        | Some (Ok found) -> try (roots.add found.clone |> .map_err fun why -> Error.Other "#{path}: #{why}")
+        | Some (Err why) -> fail Error.Other "#{path}: #{why}"
+        | None -> break
+
+  Ok roots
+
+let secure (host: &String) : Result<ClientConnection, Error> =
+  let config = ClientConfig.builder.with_root_certificates (try roots) |> .with_no_client_auth
+  let Ok name = ServerName.try_from host.clone else fail Error.Other "`#{host}` can't be the name of a server"
+  ClientConnection.new (Arc.new config) name |> .map_err other
+
+let async connect (address: &Address) : Result<Line, Error> =
+  let tls = if address.is_secure then Some (try secure address.host) else None
+  let host = if address.host.contains ":" then "[#{address.host}]" else address.host.clone
+  let socket = try (await Net.connect "#{host}:#{address.port}" |> .map_err of_net)
+  let mut line = Line { socket, tls, bytes: [], start: 0 }
+
+  while line.is_starting
+    fail Error.Other "the server ended the connection before it was secure" if !(try await line.more)
+
+  Ok line
+
+impl Line
+  let is_starting &self = if let Some tls = &self.tls then tls.is_handshaking else false
+
+  /// Sends what TLS has to say.
+  let async flush &mut self : Result<(), Error> =
+    let mut out: Vector<u8> = []
+
+    if let Some mut tls = &mut self.tls then
+      while tls.wants_write
+        _ = try (tls.write_tls &mut out |> .map_err other)
+
+    return Ok () if out.is_empty
+    await self.socket.write out |> .map_err of_net
+
+  let async write &mut self (bytes: &Vector<u8>) : Result<(), Error> =
+    if self.tls.is_none then return await self.socket.write bytes |> .map_err of_net
+
+    // More than this waits in TLS only up to a limit of its own.
+    for part in bytes.chunks 16384
+      if let Some mut tls = &mut self.tls then try (tls.writer.write_all part |> .map_err other)
+      try await self.flush
+
+  /// Takes what TLS had around it.
+  let unpack &mut self (arrived: &Vector<u8>) : Result<(), Error> =
+    let Some mut tls = &mut self.tls else
+      self.bytes.extend arrived.clone
+      return Ok ()
+
+    let mut from: VecDeque<u8> = VecDeque.new
+    from.extend arrived.clone
+
+    while from.len > 0
+      _ = try (tls.read_tls &mut from |> .map_err other)
+
+      match tls.process_new_packets with
+        | Ok state ->
+          let mut part: Vector<u8> = Vector.filled state.plaintext_bytes_to_read 0
+          try (tls.reader.read_exact &mut part |> .map_err other)
+          self.bytes.extend part
+        | Err (Rust.rustls.Error.InvalidCertificate why) -> fail Error.Untrusted "#{why}"
+        | Err why -> fail Error.Other "the server doesn't speak TLS as it should: #{why}"
+
+  /// Waits for something from the server. It is `false` if nothing more comes.
+  let async more &mut self : Result<bool, Error> =
+    try await self.flush
+
+    if self.start > 0 then
+      self.bytes = self.bytes[self.start..].clone
+      self.start = 0
+
+    let mut buffer: Vector<u8> = Vector.with_capacity PART
+    let arrived = try (await self.socket.read &mut buffer |> .map_err of_net)
+    return Ok false if arrived.is_empty
+    let is_good = self.unpack arrived
+    // The server gets to know why it isn't trusted.
+    if is_good.is_err then _ = await self.flush
+    try is_good
+    Ok true
+
+  let count &self = self.bytes.len - self.start
+
+  let take &mut self (count: usize) =
+    let start = self.start
+    self.start += count
+    self.bytes[start..start + count].clone
+
+  /// Has the server said that this is all? Without TLS, or if it only hangs up, someone in
+  /// between may have cut the rest off.
+  let is_over &mut self =
+    if let Some mut tls = &mut self.tls then
+      match tls.process_new_packets with
+        | Ok state -> state.peer_has_closed
+        | Err _ -> false
+    else
+      true

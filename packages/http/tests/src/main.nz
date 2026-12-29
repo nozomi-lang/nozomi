@@ -1,0 +1,275 @@
+mod Server
+
+use Crate.Server.{Says, asked, secure, visit}
+use Http.{Error, Response, read, send}
+
+/// Prints what is at an address.
+let async main (url: String) : Result<(), Error> =
+  print (try await read url)
+  Ok ()
+
+let get url = send "GET" url ~limit:1000
+let body_of (answer: Result<Response, Error>) = answer |> .and_then fun a -> a.text
+let shown (answer: Result<Response, Error>) =
+  match body_of answer with
+    | Ok text -> text
+    | Err why -> "error: #{why}"
+
+/// What `send` makes of a server that says this and hangs up.
+let async heard (says: &String) = shown (await visit (.Text says.clone) get)
+
+const CUT = "error: the server ended the connection in the middle of its answer"
+
+#[test]
+let async an_answer_has_a_status_headers_and_a_body () : Result<(), Error> =
+  let says = "HTTP/1.1 201 Created\r\nContent-Length: 2\r\nX-One:  a b \r\nx-one: c\r\nEmpty:\r\n\r\nhi"
+  let answer = try await visit (.Text says) get
+  assert answer.status == 201 && answer.is_ok && answer.body == "hi".bytes
+  assert answer.headers == [("content-length", "2"), ("x-one", "a b"), ("x-one", "c"), ("empty", "")]
+  assert answer.header "X-ONE" == Some "a b" && answer.header "two" == None
+  let says = "HTTP/1.0 404 \nContent-Length: 1\n\n?"
+  let answer = try await visit (.Text says.clone) get
+  assert answer.status == 404 && !answer.is_ok && try answer.text == "?"
+  let gone = await visit (.Text says) fun url -> read url
+  assert gone == Err (.Status 404)
+  Ok ()
+
+#[test]
+let async a_length_can_be_wrong () =
+  let sent length = heard "HTTP/1.1 200 OK\r\nContent-Length: #{length}\r\n\r\nhello"
+  assert await sent "5" == "hello"
+  assert await sent "3" == "hel"
+  assert await sent "0" == ""
+  assert await sent "6" == CUT
+  assert await sent "1000" == CUT
+
+  for wrong in ["-1", "+5", "5 5", "0x5", "", "5.0", "five"]
+    assert await sent wrong == "error: the server sent the length `#{wrong}`"
+
+  for huge in ["1001", "4294967296", "18446744073709551615", "18446744073709551621", "9".repeat 400]
+    assert (await sent huge).starts_with "error: the answer has more than 1000 bytes"
+
+  assert await sent "5\r\nContent-Length: 5" == "hello"
+  assert await sent "5\r\nContent-Length: 6" == "error: the server sent two different lengths"
+  assert await sent "5, 6" == "error: the server sent the length `5, 6`"
+
+#[test]
+let async a_length_can_be_missing () =
+  assert await heard "HTTP/1.1 200 OK\r\n\r\nhello" == "hello"
+  assert await heard "HTTP/1.1 200 OK\r\n\r\n" == ""
+  assert (await heard "HTTP/1.1 200 OK\r\n\r\n#{"a".repeat 1001}").contains "more than 1000 bytes"
+
+#[test]
+let async parts_can_be_cut_off () =
+  let sent parts = heard "HTTP/1.1 200 OK\r\nTransfer-Encoding: Chunked\r\nContent-Length: 3\r\n\r\n#{parts}"
+  assert await sent "5\r\nhello\r\n0\r\n\r\n" == "hello"
+  assert await sent "2;a=b\r\nhe\r\n3 \r\nllo\r\n000\r\nmore: x\r\n\r\n" == "hello"
+  assert await sent "A\r\n0123456789\r\n0\r\n\r\n" == "0123456789"
+
+  for cut in ["", "5", "5\r", "5\r\n", "5\r\nhel", "5\r\nhello", "5\r\nhello\r\n", "5\r\nhello\r\n0", "5\r\nhello\r\n0\r\n",
+              "0\r\nmore: x\r\n"]
+    assert await sent cut == CUT
+
+  assert await sent "4\r\nhello\r\n0\r\n\r\n" == "error: the server sent a part with a wrong length"
+
+  for wrong in ["\r\n", "x\r\n", "-1\r\n", "+1\r\n", "0x1\r\n", "ffffffffffffffff\r\n", "10000000000000000\r\n"]
+    assert await sent wrong == "error: the server sent a part without its length"
+
+  assert (await sent "3e9\r\n").contains "more than 1000 bytes"
+  assert (await sent "fffffffffffffff\r\n").contains "more than 1000 bytes"
+  let packed = await heard "HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n0\r\n\r\n"
+  assert packed == "error: the server packed its answer as `gzip, chunked`, and only `chunked` is known"
+
+#[test]
+let async an_answer_can_have_no_end () =
+  let async endless start again = await visit (.Endless (start, again)) get
+  let too_long = "error: the server sent more than 262144 bytes of headers"
+  assert shown (await endless "" "a") == too_long
+  assert shown (await endless "HTTP/1.1 200 OK\r\nx: " "a") == too_long
+  assert shown (await endless "HTTP/1.1 200 OK\r\n" "x: y\r\n") == too_long
+  assert shown (await endless "" "HTTP/1.1 100 Continue\r\n\r\n") == too_long
+  assert shown (await endless "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1;" "a") == too_long
+  assert shown (await endless "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n" "x: y\r\n") == too_long
+  let too_much = "error: the answer has more than 1000 bytes: `~limit` can allow more"
+  assert shown (await endless "HTTP/1.1 200 OK\r\n\r\n" "a") == too_much
+  assert shown (await endless "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" "1\r\na\r\n") == too_much
+
+#[test]
+let async a_server_can_hang_up_or_talk_nonsense () =
+  for cut in ["", "HTTP", "HTTP/1.1 200 OK", "HTTP/1.1 200 OK\r\n", "HTTP/1.1 200 OK\r\nx: y\r\n", "HTTP/1.1 100 Continue\r\n\r\n"]
+    assert await heard cut == CUT
+
+  for other in ["SSH-2.0-OpenSSH_10.0\r\n", "\r\n", "HTTP/2 200\r\n\r\n", "HTTP/1.1\r\n\r\n", "HTTP/1.1 20 OK\r\n\r\n",
+                "HTTP/1.1 +20 OK\r\n\r\n", "HTTP/1.1 2000 OK\r\n\r\n", "<html>\n"]
+    assert await heard other == "error: this isn't an HTTP server"
+
+  for wrong in ["no colon", ": x", "a b: x", "a : x", " folded: x"]
+    assert await heard "HTTP/1.1 200 OK\r\n#{wrong}\r\n\r\n" == "error: the server sent a header without a name"
+
+  for wrong in ["a: b\rc", "a: b\0", "a: \u{1b}[2J"]
+    let expected = "error: the server sent a header with something in it that isn't text"
+    assert await heard "HTTP/1.1 200 OK\r\n#{wrong}\r\n\r\n" == expected
+
+  assert (await heard "HTTP/1.1 101 Switching Protocols\r\n\r\n").contains "101"
+  let early = "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\nx: y\r\n\r\nHTTP/1.1 200 OK\r\n\r\nhi"
+  assert await heard early == "hi"
+
+#[test]
+let async some_answers_have_no_body () : Result<(), Error> =
+  for status in ["204 No Content", "304 Not Modified"]
+    assert await heard "HTTP/1.1 #{status}\r\nContent-Length: 5\r\n\r\n" == ""
+
+  let answer = try await visit (.Text "HTTP/1.1 200 OK\r\nContent-Length: 5000\r\n\r\n") fun url -> send "HEAD" url
+  assert answer.header "content-length" == Some "5000" && answer.body.is_empty
+  Ok ()
+
+const EVIL = "a\r\nevil: yes"
+
+/// What would begin another header, or another request, never leaves this computer.
+#[test]
+let async nothing_can_be_put_into_a_request () : Result<(), Error> =
+  let refused (answer: Result<Response, Error>) (why: &String) =
+    let text = shown answer
+    text.starts_with "error: " && text.contains why
+
+  for value in [EVIL, "a\nb", "a\rb", "a\0b", "a\u{7f}b"]
+    let got = await asked fun url -> send "GET" url ~headers:[("x", value.clone)]
+    assert refused got.0 "the header `x` has a line break" && got.1.is_empty
+
+  for name in [EVIL, "", "a b", "a:", "é", "a\n"]
+    let got = await asked fun url -> send "GET" url ~headers:[(name.clone, "x")]
+    assert refused got.0 "can't be the name of a header" && got.1.is_empty
+
+  for name in ["Host", "content-length", "Transfer-Encoding", "CONNECTION"]
+    let got = await asked fun url -> send "GET" url ~headers:[(name.clone, "5")]
+    assert refused got.0 "is written by `send` itself" && got.1.is_empty
+
+  for method in [EVIL, "", "GET /other HTTP/1.1\r\nx:", "G T"]
+    let got = await asked fun url -> send method url
+    assert refused got.0 "can't be a method" && got.1.is_empty
+
+  for path in ["a b", EVIL, "\0", "\n"]
+    let got = await asked fun url -> send "GET" "#{url}#{path}"
+    assert refused got.0 "has a space or a line break in it" && got.1.is_empty
+
+  Ok ()
+
+#[test]
+let async a_request_is_what_it_should_be () : Result<(), Error> =
+  let get = await asked fun url -> send "GET" "#{url}a?b=é#c"
+  assert (try get.0).body == []
+  let host = get.1.lines[1]
+  assert get.1 == "GET /a?b=%C3%A9 HTTP/1.1\r\n#{host}\r\nconnection: close\r\nuser-agent: nozomi\r\n\r\n"
+  assert host.starts_with "host: 127.0.0.1:"
+  let headers = [("User-Agent", "tea 1"), ("X-Name", "ä b")]
+  let post = await asked fun url -> send "POST" url ~headers ~body:"{\"n\": 1}".bytes
+  assert (try post.0).body == "{\"n\": 1}".bytes
+  assert post.1.ends_with "\r\ncontent-length: 8\r\nUser-Agent: tea 1\r\nX-Name: ä b\r\n\r\n"
+  let empty = await asked fun url -> send "PUT" url
+  assert empty.1.contains "\r\ncontent-length: 0\r\n"
+  Ok ()
+
+#[test]
+let async bytes_go_and_come_as_they_are () : Result<(), Error> =
+  let mut body: Vector<u8> = (0..255).collect
+  body.push 255
+  while body.len < 5_000_000
+    let half = body.clone
+    body.extend half
+  let plain = await asked fun url -> send "POST" url ~body
+  assert (try plain.0).body == body
+  let hidden = await secure "good" .Echo fun url -> send "POST" url ~body
+  assert (try hidden).body == body
+  Ok ()
+
+let moved place = "HTTP/1.1 302 Found\r\nLocation: #{place}\r\nContent-Length: 4\r\n\r\ngone"
+let found text = "HTTP/1.1 200 OK\r\nContent-Length: #{text.len}\r\n\r\n#{text}"
+
+#[test]
+let async a_get_goes_where_something_has_moved () : Result<(), Error> =
+  let mut pages = Map.new
+  pages["/"] = moved "a/b?c"
+  pages["/a/b?c"] = moved "../d"
+  pages["/d"] = found "here"
+  pages["/round"] = moved "/round"
+  pages["/evil"] = moved "/a\tb"
+  pages["/out"] = moved "ftp:"
+  pages["/none"] = "HTTP/1.1 302 Found\r\n\r\nwhere?"
+  assert shown (await visit (.Pages pages.clone) get) == "here"
+  let head = try await visit (.Pages pages.clone) fun url -> send "HEAD" url
+  assert head.status == 200 && head.body.is_empty
+  let post = try await visit (.Pages pages.clone) fun url -> send "POST" url
+  assert post.status == 302 && post.header "location" == Some "a/b?c" && try post.text == "gone"
+  assert (shown (await visit (.Pages pages.clone) fun url -> get "#{url}round")).ends_with "has moved more than 10 times"
+  assert (shown (await visit (.Pages pages.clone) fun url -> get "#{url}evil")).contains "a space or a line break"
+  assert shown (await visit (.Pages pages) fun url -> get "#{url}none") == "where?"
+  Ok ()
+
+/// Only the server that a password is for gets it.
+#[test]
+let async another_server_gets_no_secret () : Result<(), Error> =
+  let headers = [("Authorization", "secret"), ("cookie", "secret"), ("x-other", "open")]
+  let same = await visit .Shows fun url -> send "GET" "#{url}to?/shown" ~headers
+  assert (try (try same).text).contains "Authorization: secret\r\ncookie: secret\r\nx-other: open\r\n"
+
+  let async lead (there: &String) =
+    let other = await visit .Shows fun url -> send "GET" "#{url}to?#{there}shown" ~headers
+    let down = await secure "good" .Shows fun url -> send "GET" "#{url}to?#{there}shown" ~headers
+    (shown other, shown down)
+
+  let (other, down) = await visit .Shows lead
+  assert other.contains "x-other: open\r\n" && !(other.contains "secret")
+  assert down.contains "leads from `https` to `http`"
+  Ok ()
+
+#[test]
+let async only_a_good_certificate_is_trusted () : Result<(), Error> =
+  let async ask certificate = await secure certificate (.Text (found "hidden")) get
+  assert shown (await ask "good") == "hidden"
+
+  for (certificate, why) in [("other_name", "not valid for name"), ("expired", "expired"), ("stranger", "UnknownIssuer")]
+    match await ask certificate with
+      | Err (.Untrusted text) -> assert text.contains why
+      | other -> assert shown other == "not trusted"
+
+  Ok ()
+
+#[test]
+let async a_secure_connection_can_be_cut_or_be_none () =
+  let start = "HTTP/1.1 200 OK\r\n\r\nhello"
+  assert shown (await secure "good" (.Text start.clone) get) == "hello"
+  // Someone in between can hang up, but can't say that this was all.
+  assert shown (await secure "good" (.Cut start) get) == CUT
+  assert shown (await secure "good" (.Cut (found "whole")) get) == "whole"
+  let plain = await visit (.Rude (found "open")) fun url -> get (url.replace "http:" "https:")
+  assert (shown plain).starts_with "error: the server doesn't speak TLS as it should"
+  let gone = await visit (.Rude "") fun url -> get (url.replace "http:" "https:")
+  assert shown gone == "error: the server ended the connection before it was secure"
+
+#[test]
+let async waiting_has_an_end () =
+  let start = Time.now
+  let stopped: Result<Response, Error> = Err (.Stopped .TimedOut)
+
+  for server in [Says.Nothing, .Slow "HTTP/1.1 200 OK\r\nx: ", .Slow "HTTP/1.1 200 OK\r\n\r\n"]
+    assert await visit server.clone (fun url -> within (millis 100) (get url)) == stopped
+    assert await secure "good" server (fun url -> within (millis 200) (get url)) == stopped
+
+  let async both (slow: &String) = await visit (.Text (found "fast")) fun fast -> race (get slow) (get fast)
+  let first = await visit .Nothing both
+  assert shown first == "fast"
+  assert start.elapsed < secs 10
+
+#[test]
+let async many_can_wait_at_the_same_time () =
+  let count: Vector<u32> = (0..50).collect
+  let start = Time.now
+  let answers = await visit (.Late (found "late")) fun url -> join_all (count.map fun _ -> get url)
+  assert answers.len == 50 && answers.all (fun a -> shown a.clone == "late")
+  // Each one takes 200 ms.
+  assert start.elapsed < secs 5
+
+#[test]
+let async there_can_be_no_server () =
+  assert shown (await get "http://127.0.0.1:1/") == "error: nothing listens at this address"
+  assert shown (await get "https://nowhere.invalid/") == "error: no computer has this name"

@@ -1,0 +1,50 @@
+/// Asks servers on the web, over HTTP and HTTPS.
+///
+/// Other tasks go on while a request waits. It waits as long as the server lets it, so give it a
+/// deadline: `await within (secs 10) (read url)`. A request that is stopped closes its connection.
+
+enum Error deriving Eq
+  /// It was cancelled, or its time is over.
+  | Stopped Stopped from
+  /// There is no connection to the server, or it broke.
+  | Net Net.Error
+  /// The certificate of the server isn't good for this name.
+  | Untrusted String
+  /// `read` got an answer with another status than 200 to 299.
+  | Status u16
+  /// The address or a header can't be sent, or the answer makes no sense.
+  | Other String
+
+impl Display for Error
+
+/// The text at an address, as `Fs.read` gives that of a file:
+/// `try await read "https://example.org/prices.json"`.
+///
+/// It is an error if the status isn't one from 200 to 299, or if the text isn't UTF-8.
+/// `~headers` and `~limit` are those of `send`.
+val read : &String -> ~headers:&Vector<(String, String)> = [] -> ~limit:usize = 100_000_000 -> async Result<String, Error>
+
+/// Sends a request, such as `send "POST" url ~body:text.bytes`, and gives any answer: only a
+/// server that can't be asked is an error, so look at `is_ok` or `status`.
+///
+/// `~headers` has names and values. The length of the body and the name of the server go
+/// along without them. An answer with a body of more than `~limit` bytes is an error.
+///
+/// If the server says that something has moved, a `GET` or a `HEAD` goes there, up to 10
+/// times. Another server gets no `authorization` and no `cookie`, and it never goes from
+/// `https` to `http`. All other methods give the answer that says so.
+val send : &String -> &String -> ~headers:&Vector<(String, String)> = [] -> ~body:&Vector<u8> = [] -> ~limit:usize = 100_000_000 -> async Result<Response, Error>
+
+struct Response deriving Clone, Eq
+  status: u16
+  /// In the order they came, with their names in small letters.
+  headers: Vector<(String, String)>
+  body: Vector<u8>
+
+impl Response
+  /// Is the status one from 200 to 299?
+  val is_ok : &self -> bool
+  /// The first header with this name, in large or small letters.
+  val header : &self -> &String -> String?
+  /// The body as text. It is an error if that isn't UTF-8.
+  val text : &self -> Result<String, Error>

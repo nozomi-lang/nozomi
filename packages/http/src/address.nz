@@ -1,0 +1,136 @@
+use Crate.Error
+
+/// The parts of `https://example.org:8443/a/b?c=d`.
+struct Address deriving Clone, Eq
+  is_secure: bool
+  /// Without the `[]` of a number such as `[::1]`.
+  host: String
+  port: u16
+  /// `example.org:8443`, and without the port if it is the usual one.
+  name: String
+  /// `/a/b?c=d`, in ASCII.
+  path: String
+
+const HEX = "0123456789ABCDEF"
+
+/// Letters such as `é` are written as `%C3%A9`. What is written so already stays.
+let in_ascii (path: &String) =
+  let mut all = ""
+
+  for b in path.bytes
+    if b < 128 then
+      all.push (char.from b)
+    else
+      let digit = fun (n: u8) -> HEX.get (usize.from n..usize.from n + 1) |> .unwrap_or "" |> .clone
+      all.push_str "%#{digit (b / 16)}#{digit (b % 16)}"
+
+  all
+
+/// `/a/../b` is `/b`.
+let without_dots (path: &String) =
+  let mut parts: Vector<&String> = []
+  let all = path.split "/"
+
+  for (i, part) in all.enumerate
+    let is_last = i + 1 == all.len
+
+    if part == "." || part == ".." then
+      if part == ".." && parts.len > 1 then _ = parts.pop
+      if is_last then parts.push ""
+    else
+      parts.push part
+
+  parts.join "/"
+
+impl Address
+  let parse (url: &String) : Result<Address, Error> =
+    // A line break in it would begin another header.
+    fail Error.Other "`#{url:?}` has a space or a line break in it" if url.bytes.any (fun b -> b <= 32 || b == 127)
+    let (scheme, rest) = url.split_once "://" |> .unwrap_or ("", url)
+    let is_secure = scheme.lower == "https"
+    fail Error.Other "`#{url}` doesn't start with `https://` or `http://`" if !is_secure && scheme.lower != "http"
+    let rest = rest.split "#" |> .get 0 |> .unwrap_or ""
+    let end = rest.bytes.position (fun b -> b == 47 || b == 63) |> .unwrap_or rest.len
+    let server = rest.get (0..end) |> .unwrap_or ""
+    let path = rest.get (end..rest.len) |> .unwrap_or ""
+    // `http://bank.example@other.example` looks like the one, and asks the other.
+    fail Error.Other "`#{url}` has an `@` in the name of the server: send a password as a header" if server.contains "@"
+    let is_number = server.starts_with "["
+    let cut = if is_number then server.split_once "]" else None
+    let (host, port) =
+      if let Some (host, port) = cut then
+        (host.strip_prefix "[" |> .unwrap_or "", port)
+      else if let Some (host, _) = server.split_once ":" then
+        (host, server.get (host.len..server.len) |> .unwrap_or "")
+      else
+        (server, "")
+
+    let allowed = if is_number then "0123456789abcdef:." else "0123456789abcdefghijklmnopqrstuvwxyz-._"
+    let host = host.lower
+    let is_name = !host.is_empty && host.chars.all (fun c -> allowed.contains c)
+    fail Error.Other "`#{url}` has no name of a server in ASCII" if !is_name
+    let usual: u16 = if is_secure then 443 else 80
+    let port: Result<u16, _> = if port.len < 2 then Ok usual else port.get (1..port.len) |> .unwrap_or "" |> .parse
+    let Ok port = port else fail Error.Other "`#{url}` has a wrong port"
+    let name = if is_number then "[#{host}]" else host.clone
+    let name = if port == usual then name else "#{name}:#{port}"
+    let path = in_ascii (if path.starts_with "/" then path.clone else "/#{path}")
+    Ok Address { is_secure, host, port, name, path }
+
+  /// What a link to `place` on this page leads to.
+  let join &self (place: &String) : Result<Address, Error> =
+    let scheme = if self.is_secure then "https" else "http"
+    let is_whole = ["http://", "https://"].any fun start -> place.lower.starts_with start
+    let start = "#{scheme}://#{self.name}"
+    let page = self.path.split "?" |> .get 0 |> .unwrap_or ""
+    let folder = page.split "/"
+    let folder = folder[..folder.len - 1].join "/"
+    let url =
+      if is_whole then place.clone
+      else if place.starts_with "//" then "#{scheme}:#{place}"
+      else if place.starts_with "/" then "#{start}#{place}"
+      else if place.starts_with "?" then "#{start}#{page}#{place}"
+      else if place.is_empty || place.starts_with "#" then "#{start}#{self.path}"
+      else "#{start}#{folder}/#{place}"
+    let mut next = try Address.parse url
+
+    if !is_whole then
+      let (path, rest) = next.path.split_once "?" |> .unwrap_or (next.path, "")
+      let query = if next.path.contains "?" then "?#{rest}" else ""
+      next.path = "#{without_dots path}#{query}"
+
+    Ok next
+
+  let is_same_server &self (other: &Address) =
+    self.is_secure == other.is_secure && self.host == other.host && self.port == other.port
+
+#[test]
+let addresses_have_parts () =
+  let parts url =
+    match Address.parse url with
+      | Ok a -> "#{a.is_secure} #{a.host} #{a.port} #{a.name} #{a.path}"
+      | Err _ -> "no"
+
+  assert parts "https://Example.org" == "true example.org 443 example.org /"
+  assert parts "HTTP://example.org:8080/a/é?b=c&d#e" == "false example.org 8080 example.org:8080 /a/%C3%A9?b=c&d"
+  assert parts "https://example.org:443?q=/" == "true example.org 443 example.org /?q=/"
+  assert parts "http://[::1]:81/%20" == "false ::1 81 [::1]:81 /%20"
+  assert parts "http://[::1]" == "false ::1 80 [::1] /"
+
+  for wrong in ["", "example.org", "ftp://a", "http://", "http:///a", "http://a b", "http://a/\r\nx: y", "http://a:0x1",
+                "http://a:70000", "http://a:-1", "http://a@b", "http://é.org", "http://[::1", "http://a\0", "https:/a"]
+    assert parts wrong == "no"
+
+#[test]
+let links_lead_somewhere () : Result<(), Error> =
+  let page = try Address.parse "https://a.org:8443/x/y?z=1"
+  let to place = if let Ok a = page.join place then "#{a.is_secure} #{a.name}#{a.path}" else "no"
+  assert to "/b" == "true a.org:8443/b"
+  assert to "b?c=../d" == "true a.org:8443/x/b?c=../d"
+  assert to "../../../b/./c/.." == "true a.org:8443/b/"
+  assert to "?q" == "true a.org:8443/x/y?q"
+  assert to "#part" == "true a.org:8443/x/y?z=1"
+  assert to "//b.org/c" == "true b.org/c"
+  assert to "http://b.org" == "false b.org/"
+  assert to "ftp://b.org" == "true a.org:8443/x/ftp://b.org"
+  assert to "/a b" == "no"
