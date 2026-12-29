@@ -71,3 +71,8 @@ let main () =
     print "#{text.trim_start:?} #{text.trim_end:?}"
     if text.trim_start.trim_end != text.trim then print "not the same"
   print "#{"aZé5_ ٣-".chars.filter .is_alphanumeric |> .len}"
+
+  // A text in a hole can have escapes, quotes and braces.
+  print "#{"a\"b".replace "\"" "''"} \"#{"a b".split " " |> .join "\" \""}\""
+  print "#{"x{y".split_once "{":?} #{"p}q".split "}" |> .join "+"}"
+  print "#{"'\"{}".chars.filter (fun c -> c == '"' || c == '}') |> .len}"

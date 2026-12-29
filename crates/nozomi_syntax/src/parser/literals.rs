@@ -3,7 +3,7 @@
 use super::tokens::{layout, Tok, K};
 use super::{is_layout, PResult, Parser};
 use crate::ast::*;
-use crate::lexer::Punct;
+use crate::lexer::{hole_end, Punct};
 use std::num::IntErrorKind;
 
 impl Parser<'_> {
@@ -200,27 +200,6 @@ impl Parser<'_> {
 pub fn spec_help() -> &'static str {
     "there can be a width (`8`, `<8`, `>8`, `^8` or `08`), then places after the point (`.2`), and then `x` or `X` \
      for hexadecimal or `?` for how it looks in the code"
-}
-
-/// Where the `}` of a hole is.
-pub fn hole_end(bytes: &[u8], start: usize) -> usize {
-    let mut depth = 1;
-    let mut in_str = false;
-
-    for (i, b) in bytes.iter().enumerate().skip(start) {
-        match b {
-            b'"' => in_str = !in_str,
-            b'{' if !in_str => depth += 1,
-            b'}' if !in_str => depth -= 1,
-            _ => {}
-        }
-
-        if depth == 0 {
-            return i;
-        }
-    }
-
-    bytes.len()
 }
 
 /// Where the text between two quotes starts and ends, without the line breaks

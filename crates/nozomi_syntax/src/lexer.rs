@@ -325,6 +325,62 @@ fn is_ident_continue(c: u8) -> bool {
     c.is_ascii_alphanumeric() || c == b'_' || c >= 0x80
 }
 
+/// Where the `"` of a text is that starts at `at`, after its first `"`.
+fn text_end(bytes: &[u8], mut at: usize) -> usize {
+    while at < bytes.len() && bytes[at] != b'"' {
+        at = match bytes[at] {
+            b'\\' => at + 2,
+            b'#' if bytes.get(at + 1) == Some(&b'{') => hole_end(bytes, at + 2) + 1,
+            _ => at + 1,
+        };
+    }
+
+    at.min(bytes.len())
+}
+
+/// Where the `}` of a hole is that starts at `at`, after its `#{`.
+pub fn hole_end(bytes: &[u8], mut at: usize) -> usize {
+    let start = at;
+    let mut depth = 1;
+
+    while at < bytes.len() {
+        at = match bytes[at] {
+            b'"' if is_raw(&bytes[start..at]) => {
+                let len = bytes[at + 1..].iter().position(|&b| b == b'"');
+                len.map_or(bytes.len(), |len| at + 1 + len)
+            }
+            b'"' => text_end(bytes, at + 1),
+            // `'"'` and `'}'`.
+            b'\'' if bytes.get(at + 2) == Some(&b'\'') => at + 2,
+            b'\\' => at + 1,
+            b'{' => {
+                depth += 1;
+                at
+            }
+            b'}' => {
+                depth -= 1;
+
+                if depth == 0 {
+                    return at;
+                }
+
+                at
+            }
+            _ => at,
+        } + 1;
+    }
+
+    bytes.len()
+}
+
+/// Does the `r` of `r"C:\"` come last here?
+fn is_raw(before: &[u8]) -> bool {
+    match before {
+        [.., b, b'r'] => !is_ident_continue(*b),
+        _ => before == b"r",
+    }
+}
+
 /// Lex `source`.
 pub fn lex(source: &str) -> Lexed {
     Lexer::new(source).run()
@@ -551,51 +607,19 @@ impl<'a> Lexer<'a> {
         self.push_token(TokenKind::Literal, start);
     }
 
-    /// Lex a `"` or `b"` string, tracking `#{…}` interpolation so the whole
-    /// string stays one token even when it spans lines.
+    /// Lex a `"` or `b"` string. With the texts in its holes it is one token.
     fn lex_string(&mut self, start: usize) {
         self.bump(); // opening quote
-        let mut interp_depth = 0usize;
+        let end = text_end(self.source.as_bytes(), self.pos);
 
-        loop {
-            match self.peek() {
-                None => {
-                    self.error(start, "unterminated string");
-                    break;
-                }
-                Some(b'"') => {
-                    self.bump();
+        while self.pos < end {
+            self.bump();
+        }
 
-                    if interp_depth == 0 {
-                        break;
-                    }
-                }
-                // `#{` opens a hole at any depth, so a string inside a hole
-                // (`"#{m.get "k"}"`) doesn't end the outer string.
-                Some(b'#') if self.peek_at(1) == Some(b'{') => {
-                    self.bump();
-                    self.bump();
-                    interp_depth += 1;
-                }
-                Some(b'{') if interp_depth > 0 => {
-                    self.bump();
-                    interp_depth += 1;
-                }
-                Some(b'}') if interp_depth > 0 => {
-                    self.bump();
-                    interp_depth -= 1;
-                }
-                Some(b'\\') => {
-                    self.bump();
-
-                    if self.peek().is_some() {
-                        self.bump();
-                    }
-                }
-                Some(_) => {
-                    self.bump();
-                }
-            }
+        if self.peek().is_some() {
+            self.bump();
+        } else {
+            self.error(start, "unterminated string");
         }
 
         self.push_token(TokenKind::Literal, start);
@@ -962,6 +986,24 @@ mod tests {
         let lexed = lex("print \"#{m.get \"k\":?}!\"");
         assert_eq!(lexed.tokens.len(), 2, "{:?}", lexed.tokens);
         assert!(lexed.errors.is_empty());
+    }
+
+    #[test]
+    fn a_text_in_a_hole_can_have_quotes_and_braces() {
+        for hole in [
+            r#"s.replace "\"" "\"\"""#,
+            r#"f "}""#,
+            r#"f "{" + g r"C:\""#,
+            r#"s.split '"'"#,
+            r#"s.split '}'"#,
+            r#"f "a #{g "}"} b""#,
+        ] {
+            let source = format!("\"#{{{hole}}}!\"");
+            let lexed = lex(&source);
+            assert_eq!(lexed.tokens.len(), 1, "{source}");
+            assert!(lexed.errors.is_empty(), "{source}");
+            assert_eq!(hole_end(source.as_bytes(), 3), 3 + hole.len(), "{source}");
+        }
     }
 
     #[test]
