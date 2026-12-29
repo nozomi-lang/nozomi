@@ -925,6 +925,15 @@ impl<'a> Lowerer<'a> {
                     _ => self.core_vector("fit", vec![list], ty, span),
                 }
             }
+            // For a Heap: they move an item to where it belongs.
+            ("Intrinsics", "rise") => {
+                let (items, start) = (self.arg(&args[0].1, None), self.arg_as(&args[1].1, &usize_));
+                self.core_vector("rise", vec![items, start], ty, span)
+            }
+            ("Intrinsics", "sink") => {
+                let items = self.arg(&args[0].1, None);
+                self.core_vector("sink", vec![items], ty, span)
+            }
             ("Intrinsics", "hash") => {
                 let key = self.arg(&args[0].1, None);
                 let (key, seed) = (self.borrow(key), self.arg_as(&args[1].1, &Ty::Int("u64")));

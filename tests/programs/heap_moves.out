@@ -1,0 +1,11 @@
+0 wrong
+Heap { items: [Job { urgency: 9, name: "eat" }, Job { urgency: 9, name: "drink" }, Job { urgency: 3, name: "work" }, Job { urgency: 1, name: "rest" }, Job { urgency: 3, name: "wash" }, Job { urgency: 3, name: "wash" }] }
+Some Job { urgency: 9, name: "eat" } 5
+Some Job { urgency: 9, name: "drink" } 4
+Some Job { urgency: 3, name: "work" } 3
+Some Job { urgency: 3, name: "wash" } 2
+Some Job { urgency: 3, name: "wash" } 1
+Some Job { urgency: 1, name: "rest" } 0
+None
+ABC
+Some "a name that is long enough 6" 18

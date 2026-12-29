@@ -1,0 +1,55 @@
+/// A Heap of numbers, texts and structs, of every small size.
+use Nozomi.Heap
+
+struct Job deriving Eq, Ord, Debug
+  urgency: u32
+  name: String
+
+let drain (heap: &mut Heap<u32>) : Vector<u32> =
+  let mut all = Vector.new
+  while true
+    let Some n = heap.pop else break
+    all.push n
+  all
+
+/// The borrows may live shorter than the heap.
+let longest (texts: &Vector<String>) : String =
+  let mut heap = Heap.new
+  let words = texts.map (fun text -> text.upper) |> .collect
+  for word in words
+    heap.push (word.len, word)
+  match heap.pop with
+    | Some (_, word) -> word.clone
+    | None -> "none"
+
+let main () =
+  let mut state: u32 = 7
+  let mut wrong: u32 = 0
+  for size in 0..70u32
+    let mut heap = Heap.new
+    let mut items = Vector.new
+    for _ in 0..size
+      state = state *% 1103515245 +% 12345
+      heap.push ((state >> 16) % 50)
+      items.push ((state >> 16) % 50)
+    items.sort
+    items.reverse
+    if drain (&mut heap) != items then wrong += 1
+  print "#{wrong} wrong"
+
+  let mut jobs = Heap.new
+  for (urgency, name) in [(3u32, "wash"), (9, "eat"), (3, "work"), (1, "rest"), (9, "drink"), (3, "wash")]
+    jobs.push (Job { urgency, name })
+  print "#{jobs:?}"
+  while !jobs.is_empty
+    print "#{jobs.pop:?} #{jobs.len}"
+  print "#{jobs.pop:?}"
+
+  print (longest ["a", "abc", "ab"])
+
+  // What is still in a heap is dropped with it.
+  let mut names = Heap.new
+  for i in 0..20u32
+    names.push "a name that is long enough #{i % 7}"
+  _ = names.pop
+  print "#{names.pop:?} #{names.len}"

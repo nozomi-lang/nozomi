@@ -1,0 +1,23 @@
+/// Items that an order of its own says are equal.
+use Nozomi.Heap
+
+struct Task deriving Debug
+  level: u32
+  name: String
+
+impl Eq for Task
+  let eq &self other = self.level == other.level
+
+impl Ord for Task
+  let cmp &self other = self.level.cmp other.level
+
+let main () =
+  let mut heap = Heap.new
+  for i in 0..40u32
+    heap.push (Task { level: i * 7 % 5, name: "task #{i}" })
+    if i % 3 == 2 then
+      let Some task = heap.pop else break
+      print "#{task.level} #{task.name}"
+  while true
+    let Some task = heap.pop else break
+    print "#{task.level} #{task.name}"

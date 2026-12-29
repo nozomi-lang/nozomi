@@ -452,6 +452,42 @@ fn variant_place(v: &VariantVal) -> Option<usize> {
     }
 }
 
+/// Moves an item of a Heap up to where it belongs, as `rise` in `std/core/vector.nz`.
+fn rise<'a>(items: &mut [Value<'a>], mut i: usize, span: &Span) -> R<'a, ()> {
+    while i > 0 {
+        let parent = (i - 1) / 2;
+
+        if compare(&items[i], &items[parent], span)? != Ordering::Greater {
+            break;
+        }
+
+        items.swap(i, parent);
+        i = parent;
+    }
+
+    Ok(())
+}
+
+/// Moves the first item of a Heap down to where it belongs, as `sink` there does.
+fn sink<'a>(items: &mut [Value<'a>], span: &Span) -> R<'a, ()> {
+    let mut i = 0;
+    let mut child = 1;
+
+    while child < items.len() {
+        let other = child + 1;
+
+        if other < items.len() && compare(&items[other], &items[child], span)? == Ordering::Greater {
+            child = other;
+        }
+
+        items.swap(i, child);
+        i = child;
+        child = 2 * i + 1;
+    }
+
+    rise(items, i, span)
+}
+
 /// A merge sort, because the comparison can stop the program.
 fn sorted<'a, T>(mut left: Vec<T>, compare: &mut impl FnMut(&T, &T) -> R<'a, Ordering>) -> R<'a, Vec<T>> {
     if left.len() < 2 {
@@ -937,7 +973,7 @@ pub fn associated<'a>(it: &mut Interp<'a>, ty: &str, name: &str, span: &Span) ->
         (
             "Intrinsics",
             "alloc" | "free" | "resize" | "cast" | "fit" | "hash" | "debug_check" | "eight_bytes" | "part_of"
-            | "trailing_zeros" | "nearest" | "room_for" | "refuse" | "limit_of" | "below_limit",
+            | "trailing_zeros" | "nearest" | "room_for" | "refuse" | "limit_of" | "below_limit" | "rise" | "sink",
         ) => {
             format!("Intrinsics.{name}")
         }
@@ -1216,6 +1252,16 @@ pub fn call<'a>(
         }
         // `Vec` and `MapData` see to their room themselves.
         "Intrinsics.fit" | "Intrinsics.room_for" => Ok(Value::Unit),
+        "Intrinsics.rise" => {
+            let Value::List(items) = a(0)? else { unreachable!() };
+            rise(&mut items.borrow_mut(), size(as_int(&a(1)?, span)?), span)?;
+            Ok(Value::Unit)
+        }
+        "Intrinsics.sink" => {
+            let Value::List(items) = a(0)? else { unreachable!() };
+            sink(&mut items.borrow_mut(), span)?;
+            Ok(Value::Unit)
+        }
         // The library then reads the text of the number.
         "Intrinsics.nearest" => Ok(Value::none()),
         "Intrinsics.debug_check" => match a(0)? {

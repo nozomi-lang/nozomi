@@ -1107,6 +1107,8 @@ pub(super) fn builtin_static(tn: &str, name: &str) -> Option<&'static str> {
         ("Intrinsics", "resize") => "MutPtr<T> -> usize -> usize -> MutPtr<T>",
         ("Intrinsics", "cast") => "MutPtr<T> -> MutPtr<U>",
         ("Intrinsics", "fit") => "T -> ()",
+        ("Intrinsics", "rise") => "Vector<T> -> usize -> ()",
+        ("Intrinsics", "sink") => "Vector<T> -> ()",
         ("Intrinsics", "room_for") => "T -> usize -> ()",
         ("Intrinsics", "limit_of") => "T -> u128",
         ("Intrinsics", "below_limit") => "u128 -> T",

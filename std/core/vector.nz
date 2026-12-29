@@ -176,6 +176,63 @@ impl<T: Eq> Vector<T>
 
     false
 
+/// For a Heap: the children of the item at `i` are at `2 * i + 1` and `2 * i + 2`, and are
+/// never larger than it. The item that looks for its place is outside, and the others move
+/// into the gap, which is half the work of swapping them.
+///
+/// A comparison can stop the program, and Rust code that called it may go on. So the Vector
+/// has no items meanwhile: what is lost then is never dropped twice.
+impl<T: Ord> Vector<T>
+  /// Moves an item up to where it belongs. The caller checks that `start` is less than `len`.
+  unsafe let rise &mut self (start: usize) =
+    let count = Intrinsics.replace (&mut self.count) 0
+    // SAFETY: the slot is filled, and `fill_gap` fills it again.
+    unsafe
+      let item = self.block.take start
+      self.fill_gap start item count
+
+  /// Moves the first item down to where it belongs. It came from the end, so it is most likely
+  /// small: the gap goes all the way down first, and then back up a little, which takes fewer
+  /// comparisons. The caller checks that there is an item.
+  unsafe let sink &mut self =
+    let count = Intrinsics.replace (&mut self.count) 0
+    // SAFETY: the first slot is filled, the places of children are checked, and the gap
+    // moves to the slot that was just emptied.
+    unsafe
+      let item = self.block.take 0
+      let last = count - 1
+      let mut gap = 0
+      let mut child = 1
+
+      while child < last
+        if *(self.block.at (child + 1)) > *(self.block.at child) then child += 1
+        self.block.shift child gap 1
+        gap = child
+        // It is at most the size of the memory, so this can't overflow.
+        child = gap *% 2 +% 1
+
+      if child == last then
+        self.block.shift child gap 1
+        gap = child
+
+      self.fill_gap gap item count
+
+  /// Moves the gap up to where the item belongs, and puts it in. Then all `count` items are back.
+  unsafe let fill_gap &mut self (start: usize) (item: T) (count: usize) =
+    let mut gap = start
+
+    while gap > 0
+      let parent = (gap - 1) / 2
+      // SAFETY: `parent` is less than `start`, so its slot is filled.
+      break if item <= *(unsafe self.block.at parent)
+      // SAFETY: as above, and the gap moves there.
+      unsafe self.block.shift parent gap 1
+      gap = parent
+
+    // SAFETY: the slot is empty.
+    unsafe self.block.write gap item
+    self.count = count
+
 impl<T: Clone> Clone for Vector<T>
   // SAFETY: this is the whole Vector.
   let clone &self = unsafe self.slice 0 self.count

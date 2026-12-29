@@ -11,41 +11,12 @@ impl<T: Ord> Heap<T>
 
   let push &mut self item =
     self.items.push item
-    self.rise (self.items.len - 1)
+    Intrinsics.rise (&mut self.items) (self.items.len - 1)
 
   let pop &mut self =
     return None if self.items.is_empty
     let last = self.items.len - 1
     self.items.swap 0 last
     let largest = self.items.pop
-    self.sink
+    if !self.items.is_empty then Intrinsics.sink (&mut self.items)
     largest
-
-  /// Moves an item up to where it belongs.
-  let rise &mut self (start: usize) =
-    let mut i = start
-
-    while i > 0
-      let parent = (i - 1) / 2
-      break if self.items[i] <= self.items[parent]
-      self.items.swap i parent
-      i = parent
-
-  /// Moves the first item down to where it belongs. It came from the end, so
-  /// it is most likely small: it goes all the way down first, and then back up
-  /// a little, which takes fewer comparisons.
-  let sink &mut self =
-    let mut i = 0
-    let mut child = 1
-
-    while child < self.items.len
-      let other = child + 1
-
-      if other < self.items.len && self.items[other] > self.items[child] then
-        child = other
-
-      self.items.swap i child
-      i = child
-      child = 2 * i + 1
-
-    self.rise i
