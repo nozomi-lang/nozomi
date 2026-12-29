@@ -910,7 +910,12 @@ impl<'a> Lowerer<'a> {
                 std(Kind::Std("time.sleep", vec![nanos]))
             }
             ("Intrinsics" | SELECT, _) if let Some(call) = runtime_call(name) => {
-                let given: Vec<Expr> = args.iter().map(|a| self.arg(&a.1, None)).collect();
+                let mut given: Vec<Expr> = args.iter().map(|a| self.arg(&a.1, None)).collect();
+
+                if tn == SELECT {
+                    given = given.into_iter().zip(&args).map(|(x, a)| self.event(x, &a.1)).collect();
+                }
+
                 let ty = if tn == SELECT { first_of(&given) } else { ty.clone() };
                 let as_needed = |x: Expr| match x.ty.strip().clone() {
                     pointer @ Ty::Ptr(..) => self.own_as(x, &pointer),

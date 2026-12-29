@@ -1,0 +1,6 @@
+[package]
+name = "select"
+
+[rust]
+tokio = { version = "1", features = ["io-util", "net", "rt", "sync", "time"] }
+tokio-util = "0.7"

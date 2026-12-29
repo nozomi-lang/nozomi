@@ -1192,7 +1192,9 @@ impl<'a> Checker<'a> {
             if !self.is_event(event) {
                 let message = "a `select` can't wait for this: it may be stopped halfway, and then work is lost";
                 self.error("type-mismatch", &event.span, message).help = Some(
-                    "it can wait for `recv`, `accept`, `read` and `Time.sleep`: do other work in a task that sends its result to a channel"
+                    "it can wait for `recv`, `accept`, `read` and `Time.sleep`: do other work in a task that sends its result \
+                     to a channel, or use `race` and an enum of events if nothing can be \
+                     lost"
                         .into(),
                 );
             }

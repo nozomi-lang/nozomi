@@ -1,0 +1,1 @@
+12: error[type-mismatch]: a `select` can't wait for this: it may be stopped halfway, and then work is lost

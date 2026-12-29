@@ -2651,6 +2651,34 @@ let async main () =
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
+/// Arms with the same event wait once, and only the first one is in the tree.
+#[test]
+fn hover_shows_the_event_of_a_crate_in_each_arm_of_a_select() {
+    let dir = workspace("select-crate");
+    std::fs::write(dir.join("package.toml"), "[rust]\ntokio = { version = \"1\", features = [\"sync\"] }\n").unwrap();
+    let source = "use Rust.tokio.sync.mpsc.UnboundedReceiver
+
+let async serve (jobs: &mut UnboundedReceiver<u32>) =
+  select
+    | Some job <- jobs.recv when job > 4 -> print job
+    | Some job <- jobs.recv -> print (job + 1)
+    | None <- jobs.recv -> print \"done\"
+
+let main () = ()
+";
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let uri = path_to_uri(&dir.join("main.nz"));
+    c.did_open(&uri, 1, source);
+
+    for (line, column) in [(4, 24), (5, 24), (6, 20)] {
+        let hover = format!("{:?}", c.call("textDocument/hover", td_pos(&uri, line, column)));
+        assert!(hover.contains("val recv : &mut self -> async T?"), "{line}: {hover}");
+    }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
 #[test]
 fn hover_shows_what_a_rust_function_asks_for() {
     let dir = workspace("rust-bounds");

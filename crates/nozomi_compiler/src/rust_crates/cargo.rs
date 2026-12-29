@@ -44,6 +44,7 @@ pub struct Package {
     ids: Vec<(String, String)>,
     /// The name each package gives itself.
     own_names: HashMap<String, String>,
+    versions: HashMap<String, String>,
     /// The packages that each package uses.
     uses: HashMap<String, Vec<String>>,
     /// Where Cargo put the library of each package.
@@ -138,6 +139,7 @@ impl Package {
             stamp: String::new(),
             ids: vec![],
             own_names: HashMap::new(),
+            versions: HashMap::new(),
             uses: HashMap::new(),
             files: HashMap::new(),
             macros: HashMap::new(),
@@ -287,6 +289,7 @@ impl Package {
             }
 
             self.own_names.insert(id.clone(), name.clone());
+            self.versions.insert(id.clone(), p.get("version")?.str()?.to_string());
 
             if !self.ids.iter().any(|(n, _)| *n == name) {
                 self.ids.push((name, id));
@@ -384,6 +387,11 @@ impl Package {
         self.libraries.crates.iter().map(|c| c.0.as_str()).filter(|name| *name != TOKIO)
     }
 
+    /// The names that the crates have in code, with the one that each gives itself and its version.
+    pub fn versions(&self) -> HashMap<String, (String, String)> {
+        let of = |id| Some((self.own_names.get(id)?.clone(), self.versions.get(id)?.clone()));
+        self.ids.iter().filter_map(|(name, id)| Some((name.clone(), of(id)?))).collect()
+    }
     /// The crates of macros that a crate uses: `clap_derive` for `clap`.
     pub fn macros_of(&self, name: &str) -> Vec<String> {
         let id = self.ids.iter().find(|(n, _)| n == name).map(|(_, id)| id);

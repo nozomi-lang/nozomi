@@ -3,18 +3,21 @@
 //! `package.toml` lists the crates. `cargo.rs` builds them and asks `rustdoc`
 //! what is in them, `aliases.rs` and `futures.rs` find what that leaves out, `docs.rs` reads
 //! the answer, and `import.rs` turns what the program uses into Nozomi
-//! declarations without bodies. The checker treats those like any others. `lower/rust_calls.rs` and `rust/convert.rs` make
+//! declarations without bodies. The checker treats those like any others. `events.rs` lists what a
+//! `select` can wait for. `lower/rust_calls.rs` and `rust/convert.rs` make
 //! calls to them real calls of the crate.
 
 mod aliases;
 mod cargo;
 mod docs;
+mod events;
 mod futures;
 mod import;
 
 pub use cargo::{
     cache, dependencies, find_manifest, line_for, name_in, new_lock, version_in, CratesFor, Newer, Package,
 };
+pub use events::Event;
 pub use import::{has_own_type, written_type, Found, Implemented, Importer, Own, Problem, RustModule};
 
 use crate::ast::{Expr, ExprKind, FnDef};
@@ -64,6 +67,8 @@ pub struct Crates {
     pub parsed: Vec<RustTy>,
     /// The traits that types of the program have an `impl` for, by `Rust.my_engine.System`.
     pub traits: HashMap<String, RustTrait>,
+    /// The name that a crate gives itself and its version, by the name it has in the program.
+    pub versions: HashMap<String, (String, String)>,
 }
 
 /// A trait of a crate as an `impl` in the program needs it.

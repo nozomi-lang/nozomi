@@ -154,7 +154,15 @@ impl<'a> Checker<'a> {
                 self.note_called(f, args);
                 let ft = self.infer(f);
                 self.is_scope = is_scope(&ft) && matches!(args[0].value.kind, ExprKind::Closure { .. });
-                let argv = self.arguments(&ft, None, args);
+                let is_select =
+                    matches!(&f.kind, ExprKind::Field(of, _) if matches!(&of.kind, ExprKind::Name(n) if n == SELECT));
+                let mut argv = self.arguments(&ft, None, args);
+
+                if is_select {
+                    self.events.extend(args.iter().map(|a| &a.value));
+                    argv = argv.into_iter().map(|(label, t, span)| (label, self.as_future(t, &span), span)).collect();
+                }
+
                 let ft = self.search(f, ft, args.last().map(|a| &a.value), &argv);
                 self.atomic_call(f, args, span);
 
@@ -163,10 +171,6 @@ impl<'a> Checker<'a> {
                 }
 
                 self.offer_wrapping_operator(f, &argv);
-
-                if matches!(&f.kind, ExprKind::Field(of, _) if matches!(&of.kind, ExprKind::Name(n) if n == SELECT)) {
-                    self.events.extend(args.iter().map(|a| &a.value));
-                }
 
                 let is_called = self.called_already(f, &ft, args, span);
                 let cuts_where = self.cuts_where(f, &ft, &argv);
@@ -775,13 +779,23 @@ impl<'a> Checker<'a> {
         matches!(self.resolve(t), Ty::Con(n, _) if n == ASYNC)
     }
 
+    /// The future that a `Sleep` of `tokio` becomes in a `select`, as in an `await`.
+    fn as_future(&mut self, t: Ty, span: &Span) -> Ty {
+        let found = self.resolve(&t);
+        if self.becomes_future(&found) {
+            self.member(&found, INTO_FUTURE, span)
+        } else {
+            t
+        }
+    }
+
     /// Something that `select` can wait for: it either happens or leaves
-    /// everything as it was.
+    /// everything as it was. The lowering looks at the functions of crates.
     pub(super) fn is_event(&self, e: &Expr) -> bool {
         let f = if let ExprKind::Call(f, _) = &e.kind { f } else { e };
 
         match &f.kind {
-            ExprKind::Name(name) => name == "Time.sleep",
+            ExprKind::Name(name) => name == "Time.sleep" || name.starts_with("Rust."),
             ExprKind::Field(of, name) => match self.known(of) {
                 Some(Ty::Con(of, _)) => {
                     let events = [
@@ -792,7 +806,7 @@ impl<'a> Checker<'a> {
                         ("Net.UdpSocket", "recv"),
                         ("Net.UdpSocket", "recv_from"),
                     ];
-                    events.contains(&(of.as_str(), name))
+                    events.contains(&(of.as_str(), name)) || of.starts_with("Rust.")
                 }
                 _ => matches!(&of.kind, ExprKind::Name(n) if n == "Time") && name == "sleep",
             },

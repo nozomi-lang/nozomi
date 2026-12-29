@@ -7,9 +7,10 @@
 use super::calls::is_made_here;
 use super::types::builtin_name;
 use super::*;
+use crate::ownership::stopping::name_of;
 use crate::rust_crates::{
-    has_unnamed, is_version_of, near, Ask, Called, Generic, Path, RustFn, Text, TextAs, INDEX, INDEX_MUT, INTO_FUTURE,
-    ITEM, LENT_ITEM, TO_STRING,
+    has_unnamed, is_version_of, near, Ask, Called, Event, Generic, Path, RustFn, Text, TextAs, INDEX, INDEX_MUT,
+    INTO_FUTURE, ITEM, LENT_ITEM, TO_STRING,
 };
 
 pub(super) fn is_rust(t: &Ty) -> bool {
@@ -1396,6 +1397,45 @@ impl<'a> Lowerer<'a> {
         let def = self.rust_version(n, INTO_FUTURE, &of)?;
         let x = self.own_as(x.clone(), &of);
         Some(self.call_rust(def, Some(n.clone().into()), Some(x), vec![], None, None, span))
+    }
+
+    /// An event of a `select` as a future. The checker knows the ones of Nozomi's library, and one
+    /// of a crate has to be a function that loses nothing when its future is dropped.
+    pub(super) fn event(&mut self, x: Expr, written: &Arg<'a>) -> Expr {
+        let Arg::Ast(e) = written else { return x };
+        let f = if let ExprKind::Call(f, _) = &e.kind { f } else { *e };
+        let is_method_of_rust = matches!(&f.kind, ExprKind::Field(of, _) if is_rust(self.type_of(of).strip()));
+
+        let (name, event) = match &x.kind {
+            Kind::Rust(f, _) => (name_of(&f.path), self.crates.event(f)),
+            _ if is_method_of_rust => ("this".into(), Event::Unknown),
+            _ => return x,
+        };
+
+        match event {
+            Event::Known => {}
+            Event::OtherVersion(krate, checked, used) => {
+                let message = format!("a `select` can't wait for {name} of `{krate} {used}` yet");
+                self.error("type-mismatch", &x.span, message).help = Some(format!(
+                    "Nozomi knows that `{krate} {checked}` loses nothing here: use that version, or `race` and an enum \
+                     of events if the documentation still says that this is cancel safe"
+                ));
+            }
+            Event::Unknown => {
+                let message = format!(
+                    "a `select` can't wait for {name}: if another event is first, it is dropped, and what it did by \
+                     then could be lost"
+                );
+                self.error("type-mismatch", &x.span, message).help = Some(
+                    "do it in a task that sends its result to a channel. If its documentation says that nothing is \
+                     lost, use `race` and an enum of events"
+                        .into(),
+                );
+            }
+        }
+
+        let span = x.span.clone();
+        self.rust_future(&x, &span).unwrap_or(x)
     }
 
     /// Does `Deref` lead from this Rust type to a Map?

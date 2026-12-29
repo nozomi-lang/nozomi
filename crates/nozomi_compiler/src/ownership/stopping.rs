@@ -322,7 +322,8 @@ fn names_in<'a>(pat: &'a Pat, names: &mut Vec<(&'a String, &'a Ty)>) {
     }
 }
 
-fn name_of(path: &Path) -> String {
+/// `recv`, as a message has it.
+pub fn name_of(path: &Path) -> String {
     match path {
         Path::Free(path) => format!("`{}`", path.rsplit("::").next().unwrap_or(path)),
         Path::Method(_, _, name) if name != INTO_FUTURE => format!("`{name}`"),

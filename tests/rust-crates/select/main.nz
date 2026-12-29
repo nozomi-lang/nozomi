@@ -1,0 +1,108 @@
+use Rust.tokio.io.{AsyncReadExt, AsyncWriteExt, DuplexStream, duplex}
+use Rust.tokio.sync.mpsc.{
+  Receiver,
+  Sender,
+  UnboundedReceiver,
+  UnboundedSender,
+  channel,
+  unbounded_channel,
+}
+use Rust.tokio.task.yield_now
+use Rust.tokio.time.{interval, sleep}
+use Rust.tokio_util.sync.CancellationToken
+
+// `select` waits for functions of crates that lose nothing when another event is first.
+
+let async make (tea: UnboundedSender<u32>) (milk: Sender<u32>) =
+  for n in 0u32..1000
+    _ = tea.send n
+    _ = await milk.send n
+    await yield_now
+
+/// Both channels often have something at the same time. What isn't taken stays there.
+let async drink (tea: &mut UnboundedReceiver<u32>) (milk: &mut Receiver<u32>) =
+  let mut cups = 0u32
+  let mut last = 0u32
+  let (mut has_tea, mut has_milk) = (true, true)
+
+  while has_tea || has_milk
+    select
+      | Some n <- tea.recv when n > last ->
+        cups += 1
+        last = n
+      | Some _ <- tea.recv -> cups += 1
+      | None <- tea.recv ->
+        has_tea = false
+        break
+      | Some _ <- milk.recv -> cups += 1
+      | None <- milk.recv -> has_milk = false
+      | _ <- sleep (secs 20) -> print "too late"
+
+  while (await milk.recv).is_some
+    cups += 1
+
+  print "#{cups} cups, the last one is #{last}"
+
+/// The first arm wins if several are ready.
+let async in_order () =
+  let (send, mut first): (Sender<String>, Receiver<String>) = channel 2
+  let (send_other, mut second): (Sender<String>, Receiver<String>) = channel 2
+  _ = await send_other.send "second"
+  _ = await send.send "first"
+
+  for _ in 0..2
+    select
+      | name <- first.recv -> print "#{name:?}"
+      | name <- second.recv -> print "#{name:?}"
+
+/// Next to Nozomi's own events, in the same `select`.
+let async with_own () =
+  let jobs: Channel<u32> = Channel.new 1
+  let stop = CancellationToken.new
+  let mut tick = interval (millis 1)
+  let mut ticks = 0u32
+  _ = await jobs.send 5
+
+  while true
+    select
+      | _ <- stop.cancelled ->
+        print "stopped after #{ticks} ticks"
+        break
+      | Ok job <- jobs.recv -> print "job #{job}"
+      | Err _ <- jobs.recv -> break
+      | _ <- tick.tick ->
+        ticks += 1
+        if ticks == 3 then
+          stop.cancel
+
+let async send (mut to: DuplexStream) =
+  for n in 0u8..200
+    _ = await to.write_all &[n]
+    if n % 50 == 0 then
+      await sleep (millis 2)
+
+/// `read` takes what is there, and nothing if something else is first.
+let async take (from: &mut DuplexStream) =
+  let mut part: Vector<u8> = Vector.filled 3 0
+  let mut tick = interval (millis 1)
+  let mut sum = 0u32
+
+  while true
+    select
+      | Ok 0 <- from.read &mut part -> break
+      | Ok n <- from.read &mut part ->
+        for b in &part[..n]
+          sum += u32.from b
+      | Err _ <- from.read &mut part -> break
+      | _ <- tick.tick -> ()
+
+  print "the sum is #{sum}"
+
+let async main () =
+  let (to_tea, mut tea): (UnboundedSender<u32>, UnboundedReceiver<u32>) = unbounded_channel
+  let (to_milk, mut milk): (Sender<u32>, Receiver<u32>) = channel 10
+  _ = await join (make to_tea to_milk) (drink (&mut tea) (&mut milk))
+  await in_order
+  await with_own
+  let (here, mut there) = duplex 4
+  _ = await join (send here) (take &mut there)

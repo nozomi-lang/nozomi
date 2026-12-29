@@ -962,6 +962,7 @@ fn programs_can_use_rust_crates() {
     each_program("target/rust-crates/errors", fails_as_it_should);
     each_program("target/rust-crates/errors/build", fails_only_in_build);
     each_program("target/rust-crates/dice/errors", fails_as_it_should);
+    each_program("target/rust-crates/select/errors", fails_as_it_should);
 
     let work = for_test("rust-crates-in-pieces");
     assert_eq!(prints_what_it_should(&copy.join("screen/widget.nz"), &work), Ok(()));

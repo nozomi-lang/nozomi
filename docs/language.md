@@ -872,7 +872,8 @@ big job 3
   and a condition comes after the event (`when job > 2`). If several are ready, the
   first arm wins. The arms of one event must cover all it can give.
 - An event is `recv`, `recv_from`, `accept` or `read`, or a `Time.sleep`. The ones that
-  lose have taken nothing.
+  lose have taken nothing. A [function of a Rust crate](rust-crates.md#instead-of-a-macro) can be
+  one too, if it loses nothing either: the `recv` of a channel of Tokio, but not its `read_exact`.
 
 ## Network
 

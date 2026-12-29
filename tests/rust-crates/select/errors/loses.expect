@@ -1,0 +1,4 @@
+19: error[type-mismatch]: a `select` can't wait for `read_exact`: if another event is first, it is dropped, and what it did by then could be lost
+26: error[type-mismatch]: a `select` can't wait for `read_line`: if another event is first, it is dropped, and what it did by then could be lost
+31: error[type-mismatch]: a `select` can't wait for this: if another event is first, it is dropped, and what it did by then could be lost
+32: error[type-mismatch]: a `select` can't wait for `lock`: if another event is first, it is dropped, and what it did by then could be lost

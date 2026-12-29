@@ -26,7 +26,7 @@ pub(crate) mod graph;
 mod handlers;
 mod lending;
 mod rust_traits;
-mod stopping;
+pub mod stopping;
 mod threads;
 
 pub use handlers::split as split_handlers;

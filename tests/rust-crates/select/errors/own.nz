@@ -1,0 +1,14 @@
+/// A `select` doesn't know what a function of the program loses.
+use Rust.tokio.sync.mpsc.UnboundedReceiver
+use Rust.tokio.time.sleep
+
+let async slow (n: u32) =
+  await sleep (millis 1)
+  n
+
+let async wait (jobs: &mut UnboundedReceiver<u32>) =
+  select
+    | _ <- jobs.recv -> print "a job"
+    | _ <- slow 5 -> print "slow"
+
+let main () = ()

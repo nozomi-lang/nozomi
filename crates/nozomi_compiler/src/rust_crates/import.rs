@@ -886,6 +886,7 @@ impl Importer {
             self.families_of_types();
         }
 
+        self.crates.versions = self.package.as_ref().map(|p| p.versions()).unwrap_or_default();
         let unnamed = self.crates.types.keys().filter(|n| !self.named.contains(*n)).cloned().collect();
         Imported {
             warnings: self.warnings(),

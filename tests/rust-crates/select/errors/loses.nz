@@ -1,0 +1,32 @@
+/// What a `select` can't wait for: these can have done a part when another event is first.
+use Rust.tokio.io.{AsyncBufReadExt, AsyncReadExt, BufReader}
+use Rust.tokio.net.TcpStream
+use Rust.tokio.sync.Mutex
+use Rust.tokio.sync.mpsc.UnboundedReceiver
+use Rust.tokio.time.sleep
+
+trait Latest
+  val latest : &mut self -> async u32?
+
+impl Latest for UnboundedReceiver<u32>
+  let async latest &mut self : u32? = await self.recv
+
+let async main () =
+  let mut stream = try await TcpStream.connect "127.0.0.1:1"
+  let mut bytes: Vector<u8> = Vector.filled 4 0
+
+  select
+    | _ <- stream.read_exact &mut bytes -> print "four bytes"
+    | _ <- sleep (millis 5) -> print "late"
+
+  let mut lines = BufReader.new stream
+  let mut line = ""
+
+  select
+    | _ <- lines.read_line &mut line -> print line
+    | _ <- sleep (millis 5) -> print "late"
+
+let async others (jobs: &mut UnboundedReceiver<u32>) (count: &Mutex<u32>) =
+  select
+    | _ <- jobs.latest -> print "a job"
+    | _ <- count.lock -> print "locked"

@@ -793,11 +793,23 @@ program here runs in the crate tests:
 | --- | --- |
 | `json!` of `serde_json` | [A struct with a derive, or a `Value`](../tests/rust-crates/attributes/json.nz) if only the running program knows the names |
 | `params!` of `rusqlite` | [A tuple](../tests/rust-crates/database/main.nz), as in `(name, 2.5)` |
-| `select!` of `tokio` | [`race` and an enum of events](../tests/rust-crates/events/main.nz), where each function gives one variant |
+| `select!` of `tokio` | [`select`](../tests/rust-crates/select/main.nz), and [`race` with an enum of events](../tests/rust-crates/events/main.nz) for what a `select` can't wait for |
 | `query!` of `sqlx` | [`query_as` and a struct with `FromRow`](../tests/rust-crates/people/main.nz). Nothing checks the SQL before the program runs |
 
-`race` drops the future that loses, as `select!` does. So, as there, wait only for what loses
-nothing then, such as the `recv` of a channel.
+A [`select`](language.md#channels) drops the futures that lose, as `select!` does. So it waits only
+for functions whose documentation says that nothing is lost then, which Tokio calls "cancel safe",
+and `nozomi check` refuses the others:
+
+- of `tokio` 1: `recv` of the channels, `changed` and `wait_for` of a `watch`,
+  `closed`, `accept`, `sleep`, `sleep_until`, `tick`, `join_next`, `next_line`, `read`, `write`,
+  `flush`, `send` and `send_to` of a `UdpSocket`, `peek`, `readable`, `writable`, the `wait` of a
+  `Child` or a `SetOnce`, and a few more like these;
+- of `tokio-stream` 0.1: `next` and `try_next`;
+- of `tokio-util` 0.7: `cancelled`, `cancelled_owned`, `join_next`, and the `wait` of a `TaskTracker`.
+
+`read_exact` and `read_line` aren't there: they can have read a part already. Nor are `lock` and
+`notified`, which lose their place in the queue. `race` takes any function, and drops the one that
+loses too. There you have to know yourself that this is fine.
 
 For any other macro, write a function around it in [a crate of your own](#your-own-crates). The
 [whole program](../tests/rust-crates/json_macro/main.nz) has this in `answers/src/lib.rs`:
