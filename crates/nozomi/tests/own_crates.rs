@@ -576,3 +576,29 @@ let async main () =
         }
     }
 }
+
+/// `rustdoc` shows `impl<I: Flow> IntoFlow for I` once more at each type of another crate.
+#[test]
+fn a_trait_of_one_crate_is_for_all_types_of_another() {
+    let folder = for_test("own-crates-blanket");
+    let manifest = |name: &str, uses: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"1.0.0\"\nedition = \"2021\"\n\n[dependencies]\n{uses}\n")
+    };
+    let flow = "pub trait Flow { type Item; fn next(&mut self) -> Option<Self::Item>; }\n\
+                pub trait IntoFlow { type Item; fn start(self) -> Option<Self::Item>; }\n\
+                impl<I: Flow> IntoFlow for I {\n    type Item = I::Item;\n    \
+                fn start(mut self) -> Option<I::Item> { self.next() }\n}\n\
+                pub fn first<T: IntoFlow>(of: T) -> Option<T::Item> { of.start() }\n";
+    let rows = "pub struct Rows<F> { made: Vec<F> }\n\
+                impl<F> flow::Flow for Rows<F> {\n    type Item = F;\n    \
+                fn next(&mut self) -> Option<F> { self.made.pop() }\n}\n\
+                pub fn rows<F>(made: Vec<F>) -> Rows<F> { Rows { made } }\n";
+    write(&folder, "flow/Cargo.toml", &manifest("flow", ""));
+    write(&folder, "flow/src/lib.rs", flow);
+    write(&folder, "rows/Cargo.toml", &manifest("rows", "flow = { path = \"../flow\" }"));
+    write(&folder, "rows/src/lib.rs", rows);
+    let listed = "[package]\nname = \"tool\"\n\n[rust]\nflow = { path = \"../flow\" }\nrows = { path = \"../rows\" }\n";
+    write(&folder, "tool/package.toml", listed);
+    write(&folder, "tool/src/main.nz", "let main () = print \"#{Rust.flow.first (Rust.rows.rows [1u32, 2]):?}\"\n");
+    assert_eq!(printed(&folder.join("tool")), "Some 2\n");
+}
