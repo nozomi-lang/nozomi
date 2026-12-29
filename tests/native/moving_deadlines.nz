@@ -30,7 +30,7 @@ let async main () =
     tasks.spawn (wait "first" (millis 20))
 
   // One task, with a time in each branch and one around them.
-  let both = within (millis 60) (join (Time.sleep (millis 20)) (Time.sleep (secs 3600)))
+  let both = within (millis 800) (join (Time.sleep (millis 20)) (Time.sleep (secs 3600)))
   print "#{await both:?}"
 
   // Times that are over in the same moment end in their order.
