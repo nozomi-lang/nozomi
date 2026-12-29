@@ -1851,3 +1851,52 @@ fn a_copy_of_an_item_has_no_safe_fix() {
     let (_, out, _) = nozomi(&["check", "--json", path.to_str().unwrap()]);
     assert!(out.contains("`n` can't be changed") && !out.contains("\"fix\""), "{out}");
 }
+
+/// The whole program after `nozomi fix`, which solves all of its errors.
+fn fixed(name: &str, program: &str) -> String {
+    let path = file(name, program);
+    let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    let now = std::fs::read_to_string(&path).unwrap();
+    assert!(is_good, "{err}\n{now}");
+    now
+}
+
+/// Each marks the name of the type, and not the whole line of a function.
+#[test]
+fn an_error_about_a_type_marks_its_name() {
+    let program = "\
+struct Book
+  title: Stringg
+  pages: Vector<Pages>
+
+enum Shape
+  | Dot Pointt
+  | Line { to: Endd }
+
+trait Shown
+  val show : &self -> Texxt
+
+impl Shown for Book
+  let show &self : Boook = self.title
+
+let many (string: string) (n: Option<int>) : HashMap<String, Missing> =
+  let twice = fun (x: Numbr) -> x
+  let later: Lter = twice 2
+  later
+
+let main () = ()
+";
+    let path = file("marked", program);
+    let (_, errors, sources) = problems_of(path.to_str().unwrap(), program);
+    let marked: Vec<String> = errors.iter().map(|e| sources.whole()[e.span.clone()].to_string()).collect();
+    let types = [
+        "Stringg", "Pages", "Pointt", "Endd", "Texxt", "Boook", "Missing", "HashMap", "string", "int", "Numbr", "Lter",
+    ];
+    assert_eq!(marked, types, "{errors:?}");
+}
+
+#[test]
+fn the_error_of_files_is_written_by_fix() {
+    let program = "let read (path: &String) : Result<String, Fs.Error> = Fs.read path\n\nlet main () = print (read \"x\" |> .is_ok)\n";
+    assert_eq!(fixed("file-error", program), program.replace("Fs.Error", "Io.Error"));
+}

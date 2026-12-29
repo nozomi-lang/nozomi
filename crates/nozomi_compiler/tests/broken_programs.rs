@@ -101,7 +101,7 @@ let main () = ()
 #[test]
 fn a_vector_without_the_type_of_its_items() {
     let source = "struct Shelf\n  books: Vector\n\nlet first (s: Shelf) = s.books[0]\n\nlet main () = ()\n";
-    assert_eq!(errors(source), ["1:1 type-mismatch: `Vector` needs the type of what it holds"]);
+    assert_eq!(errors(source), ["2:10 type-mismatch: `Vector` needs the type of what it holds"]);
 }
 
 #[test]

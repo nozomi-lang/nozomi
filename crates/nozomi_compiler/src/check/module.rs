@@ -13,58 +13,14 @@ impl<'a> Checker<'a> {
     pub(super) fn conv_type(&mut self, t: &Type, params: &HashMap<String, Ty>, span: &Span) -> Ty {
         match t {
             Type::Path { segments, args } => {
-                let name = segments.join(".");
+                let before = self.errors.len();
+                let ty = self.conv_named(segments, args, params, span);
 
-                if let Some(p) = params.get(&name).or_else(|| self.generics.iter().rev().find_map(|g| g.get(&name))) {
-                    return p.clone();
+                for e in self.errors[before..].iter_mut().filter(|e| e.span == *span) {
+                    e.of_type.get_or_insert_with(|| segments.join("."));
                 }
 
-                // `T.Item`
-                if let [first, items @ ..] = &segments[..] {
-                    let param = params.get(first).or_else(|| self.generics.iter().rev().find_map(|g| g.get(first)));
-                    let of = if first == "Self" { self.self_ty.last() } else { param };
-
-                    if let (Some(of), false) = (of.cloned(), items.is_empty()) {
-                        return items.iter().fold(of, |t, name| self.item_of(&t, name, span));
-                    }
-                }
-
-                let args: Vec<Ty> = args.iter().map(|a| self.conv_arg(&name, a, params, span)).collect();
-
-                match name.as_str() {
-                    "Self" => self.self_ty.last().cloned().unwrap_or(Ty::Error),
-                    "str" | "String" => con("String"),
-                    // Only the lowering tells it from a `String`.
-                    name if text_name(name).is_some() => con("String"),
-                    // A box is transparent to the checker: `.Add (.Num 1) …`.
-                    "Box" | "Rc" | "Arc" if args.len() == 1 => args[0].clone(),
-                    _ => {
-                        let n = if let Some(params) = self.params_of(&name) {
-                            params.len()
-                        } else {
-                            if !self.known_type(&name, span) || !self.holds_enough(&name, args.len(), span) {
-                                return Ty::Error;
-                            }
-
-                            args.len()
-                        };
-
-                        let mut args = args;
-
-                        while args.len() < n {
-                            let open = self.fresh(Kind::Any, span);
-                            args.push(if self.starts_as_unit(&name, args.len()) { unit() } else { open });
-                        }
-
-                        let t = Ty::Con(name, args);
-
-                        if self.is_scheme {
-                            return t;
-                        }
-
-                        self.with_families(t, span)
-                    }
-                }
+                ty
             }
             Type::Ref { inner, .. } => match &**inner {
                 Type::Dyn(name) => con(&dyn_type(name)),
@@ -100,6 +56,62 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// The type `Map<String, u32>`.
+    fn conv_named(&mut self, segments: &[String], args: &[Type], params: &HashMap<String, Ty>, span: &Span) -> Ty {
+        let name = segments.join(".");
+
+        if let Some(p) = params.get(&name).or_else(|| self.generics.iter().rev().find_map(|g| g.get(&name))) {
+            return p.clone();
+        }
+
+        // `T.Item`
+        if let [first, items @ ..] = &segments[..] {
+            let param = params.get(first).or_else(|| self.generics.iter().rev().find_map(|g| g.get(first)));
+            let of = if first == "Self" { self.self_ty.last() } else { param };
+
+            if let (Some(of), false) = (of.cloned(), items.is_empty()) {
+                return items.iter().fold(of, |t, name| self.item_of(&t, name, span));
+            }
+        }
+
+        let args: Vec<Ty> = args.iter().map(|a| self.conv_arg(&name, a, params, span)).collect();
+
+        match name.as_str() {
+            "Self" => self.self_ty.last().cloned().unwrap_or(Ty::Error),
+            "str" | "String" => con("String"),
+            // Only the lowering tells it from a `String`.
+            name if text_name(name).is_some() => con("String"),
+            // A box is transparent to the checker: `.Add (.Num 1) …`.
+            "Box" | "Rc" | "Arc" if args.len() == 1 => args[0].clone(),
+            _ => {
+                let n = if let Some(params) = self.params_of(&name) {
+                    params.len()
+                } else {
+                    if !self.known_type(&name, span) || !self.holds_enough(&name, args.len(), span) {
+                        return Ty::Error;
+                    }
+
+                    args.len()
+                };
+
+                let mut args = args;
+
+                while args.len() < n {
+                    let open = self.fresh(Kind::Any, span);
+                    args.push(if self.starts_as_unit(&name, args.len()) { unit() } else { open });
+                }
+
+                let t = Ty::Con(name, args);
+
+                if self.is_scheme {
+                    return t;
+                }
+
+                self.with_families(t, span)
+            }
+        }
+    }
+
     fn params_of(&self, name: &str) -> Option<&Vec<String>> {
         let of_struct = || self.structs.get(name).map(|s| &s.params);
         self.enums.get(name).map(|e| &e.params).or_else(of_struct)
@@ -129,7 +141,10 @@ impl<'a> Checker<'a> {
         let message = format!("there is no type `{name}`");
 
         if !known && !self.errors.iter().any(|e| e.message == message) {
-            self.error("unknown-type", span, message).help = elsewhere(name).map(|t| format!("here it is `{t}`"));
+            let own = elsewhere(name);
+            let e = self.error("unknown-type", span, message);
+            e.help = own.map(|t| format!("here it is `{t}`"));
+            e.fix = own.and_then(|t| Fix::replace(Applies::Maybe, span.clone(), t));
         }
 
         known

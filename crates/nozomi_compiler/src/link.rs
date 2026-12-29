@@ -582,6 +582,7 @@ fn link_once(
         Err(errors) => l.errors.extend(errors),
     }
 
+    crate::fix::find_types(&mut l.errors, &l.sources);
     l.errors.sort_by_key(|e| e.span.start);
     let (refused, unnamed, shapes) = (imported.refused, imported.unnamed, imported.shapes);
     let rust_traits = imported.asked;
@@ -941,12 +942,15 @@ struct Linker {
     stars: Vec<Star>,
     warnings: Vec<CheckError>,
     locals: Vec<HashSet<String>>,
+    /// The type whose name is being looked up, for the errors about it.
+    in_type: Option<String>,
 }
 
 impl Linker {
     fn error(&mut self, code: &'static str, span: &Span, message: String, help: Option<String>) {
-        if !self.errors.iter().any(|e| e.span == *span) {
-            self.errors.push(CheckError { help, ..CheckError::new(code, span, message) });
+        if !self.errors.iter().any(|e| e.span == *span && e.of_type == self.in_type) {
+            let of_type = self.in_type.clone();
+            self.errors.push(CheckError { help, of_type, ..CheckError::new(code, span, message) });
         }
     }
 
@@ -2180,11 +2184,26 @@ impl Linker {
                     .filter(|d| listed(d))
                     .find(|d| d.eq_ignore_ascii_case(next) || d.starts_with(next) || next.starts_with(d.as_str()))
                     .cloned();
-                let help = near.map(|n| format!("did you mean `{n}`?")).or_else(|| {
-                    let is_io = *next == "Error" && matches!(self.modules[m].name.as_str(), "Fs" | "Env" | "Path");
-                    is_io.then(|| "the error of files and folders is `Io.Error`".into())
-                });
+                let is_io = *next == "Error" && matches!(self.modules[m].name.as_str(), "Fs" | "Env" | "Path");
+                let (help, fix) = match near {
+                    Some(n) => {
+                        let right = [&names[..used], &[&n], &names[used + 1..]].concat().join(".");
+                        (Some(format!("did you mean `{n}`?")), Fix::replace(Applies::Maybe, span.clone(), right))
+                    }
+                    None if is_io && names.len() == used + 1 => {
+                        let help = "the error of files and folders is `Io.Error`".to_string();
+                        (Some(help), Fix::replace(Applies::Machine, span.clone(), "Io.Error"))
+                    }
+                    None => (None, None),
+                };
+                let is_whole = self.in_type.is_some() || self.sources.text(span) == names.join(".");
+                let before = self.errors.len();
                 self.error("unknown-name", span, format!("the {module} has no `{next}`"), help);
+
+                if let Some(e) = self.errors.get_mut(before) {
+                    e.fix = fix.filter(|_| is_whole);
+                }
+
                 return None;
             };
             t = found;
@@ -3027,56 +3046,9 @@ impl Linker {
         match t {
             Type::Path { segments, args } => {
                 args.iter_mut().for_each(|a| self.names_in(a, generics, span));
-
-                // `T`, or `T.Item` of its trait.
-                let is_param = generics.contains(&segments[0]) || self.type_params.contains(&segments[0]);
-
-                if is_param || segments[0] == "Self" || is_number(&segments[0]) {
-                    return;
-                }
-
-                let names: Vec<String> = segments.clone();
-                let names: Vec<&str> = names.iter().map(|s| s.as_str()).collect();
-
-                match self.any_path(&names, span) {
-                    Some((Target::Item(full, Item::Struct | Item::Type), used)) => {
-                        let is_str = |t: &Type| matches!(t, Type::Path { segments, .. } if segments[0] == "str");
-
-                        if full == "Rust.std.borrow.Cow" && matches!(args.as_slice(), [t] if is_str(t)) {
-                            args.clear();
-                            *segments = vec![COW.into()];
-                            return;
-                        }
-
-                        if let Some((names, mut meant)) = self.meaning(&full) {
-                            if names.len() == args.len() {
-                                type_names::fill_in(&mut meant, &names, args);
-                            } else {
-                                let count = if names.len() == 1 { "a type" } else { &format!("{} types", names.len()) };
-                                let message = format!("`{}` needs {count}, but has {}", short_name(&full), args.len());
-                                self.error("type-mismatch", span, message, None);
-                            }
-
-                            *t = meant;
-                            return;
-                        }
-
-                        let all = self.rust.as_mut().and_then(|rust| rust.with_all_types(&full, args));
-                        let full = if full == RUST_DURATION { self.duration() } else { full };
-                        segments.splice(..used, [full]);
-
-                        match all {
-                            Some(Ok((name, own))) => (*segments, *args) = (vec![name], own),
-                            Some(Err(problem)) => self.rust_error(span, problem),
-                            None => {}
-                        }
-                    }
-                    Some((Target::Module(m), _)) => {
-                        let name = self.modules[m].name.clone();
-                        self.error("type-mismatch", span, format!("`{name}` is a module, not a type"), None);
-                    }
-                    Some((Target::Item(_, Item::Value), _)) | None => {}
-                }
+                self.in_type = Some(segments.join("."));
+                self.named_type(t, generics, span);
+                self.in_type = None;
             }
             Type::Ref { inner, .. } | Type::Ptr { inner, .. } | Type::Slice(inner) | Type::Option(inner) => {
                 self.names_in(inner, generics, span)
@@ -3113,6 +3085,61 @@ impl Linker {
                 self.names_in(ret, generics, span);
             }
             Type::Infer => {}
+        }
+    }
+
+    /// The type `Map<String, u32>`, whose arguments are done.
+    fn named_type(&mut self, t: &mut Type, generics: &[String], span: &Span) {
+        let Type::Path { segments, args } = t else { return };
+
+        // `T`, or `T.Item` of its trait.
+        let is_param = generics.contains(&segments[0]) || self.type_params.contains(&segments[0]);
+
+        if is_param || segments[0] == "Self" || is_number(&segments[0]) {
+            return;
+        }
+
+        let names: Vec<String> = segments.clone();
+        let names: Vec<&str> = names.iter().map(|s| s.as_str()).collect();
+
+        match self.any_path(&names, span) {
+            Some((Target::Item(full, Item::Struct | Item::Type), used)) => {
+                let is_str = |t: &Type| matches!(t, Type::Path { segments, .. } if segments[0] == "str");
+
+                if full == "Rust.std.borrow.Cow" && matches!(args.as_slice(), [t] if is_str(t)) {
+                    args.clear();
+                    *segments = vec![COW.into()];
+                    return;
+                }
+
+                if let Some((names, mut meant)) = self.meaning(&full) {
+                    if names.len() == args.len() {
+                        type_names::fill_in(&mut meant, &names, args);
+                    } else {
+                        let count = if names.len() == 1 { "a type" } else { &format!("{} types", names.len()) };
+                        let message = format!("`{}` needs {count}, but has {}", short_name(&full), args.len());
+                        self.error("type-mismatch", span, message, None);
+                    }
+
+                    *t = meant;
+                    return;
+                }
+
+                let all = self.rust.as_mut().and_then(|rust| rust.with_all_types(&full, args));
+                let full = if full == RUST_DURATION { self.duration() } else { full };
+                segments.splice(..used, [full]);
+
+                match all {
+                    Some(Ok((name, own))) => (*segments, *args) = (vec![name], own),
+                    Some(Err(problem)) => self.rust_error(span, problem),
+                    None => {}
+                }
+            }
+            Some((Target::Module(m), _)) => {
+                let name = self.modules[m].name.clone();
+                self.error("type-mismatch", span, format!("`{name}` is a module, not a type"), None);
+            }
+            Some((Target::Item(_, Item::Value), _)) | None => {}
         }
     }
 

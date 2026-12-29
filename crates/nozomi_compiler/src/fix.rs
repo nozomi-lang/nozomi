@@ -1,8 +1,10 @@
 //! Edits that solve an error.
 
 use crate::ast::Span;
-use nozomi_syntax::lexer::{Keyword, Punct, TokenKind};
+use crate::check::CheckError;
+use nozomi_syntax::lexer::{lex, Keyword, Punct, TokenKind};
 use nozomi_syntax::parser::own_line;
+use std::collections::HashSet;
 
 /// Who has to look at an edit before it is made.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -27,7 +29,8 @@ pub struct Edit {
 
 /// Make the fixes that need the text of the program: those that move an
 /// argument, and those that write an operator for a method.
-pub fn write_fixes(errors: &mut [crate::check::CheckError], sources: &crate::link::Sources) {
+pub fn write_fixes(errors: &mut Vec<CheckError>, sources: &crate::link::Sources) {
+    find_types(errors, sources);
     let text = sources.whole();
     // With `~label:` before the value, if it has one.
     let argument = |value: &Span| {
@@ -65,11 +68,50 @@ pub fn write_fixes(errors: &mut [crate::check::CheckError], sources: &crate::lin
     }
 }
 
+/// An error about a type marks only its name, and not the whole line of a function.
+pub fn find_types(errors: &mut Vec<CheckError>, sources: &crate::link::Sources) {
+    let text = sources.whole();
+    let mut seen = HashSet::new();
+
+    for error in errors.iter_mut() {
+        let Some(name) = error.of_type.take() else { continue };
+        let Some(place) = place_of_type(text, &name, error.span.start) else { continue };
+        let whole = std::mem::replace(&mut error.span, place.clone());
+
+        for edit in error.fix.iter_mut().flat_map(|f| &mut f.edits).filter(|e| e.span == whole) {
+            edit.span = place.clone();
+        }
+    }
+
+    errors.retain(|e| seen.insert((e.span.clone(), e.message.clone())));
+}
+
+/// The first `Fs.Error` in the text from here on. The name can be a longer one than the program
+/// writes: `Order.Status` after a `use Crate.Order.Status`.
+fn place_of_type(text: &str, name: &str, from: usize) -> Option<Span> {
+    /// A type is written soon after the name that has it.
+    const NEAR: usize = 10_000;
+
+    let end = (from + NEAR..).take(4).chain([text.len()]).find(|&i| text.is_char_boundary(i))?;
+    let near = &text[from..end];
+    let tokens = lex(near).tokens;
+    let texts: Vec<&str> = tokens.iter().map(|t| t.text(near)).collect();
+    let names: Vec<&str> = name.split('.').collect();
+
+    (0..names.len()).find_map(|first| {
+        let wanted: Vec<&str> = names[first..].iter().flat_map(|n| [".", n]).skip(1).collect();
+        // `(string: string)` has it as the name of a parameter first.
+        let is_type = |at: usize| texts.get(at + wanted.len()) != Some(&":") && (at == 0 || texts[at - 1] != ".");
+        let at = texts.windows(wanted.len()).enumerate().position(|(at, w)| w == wanted && is_type(at))?;
+        Some(from + tokens[at].range.start..from + tokens[at + wanted.len() - 1].range.end)
+    })
+}
+
 /// The last step for the fixes of errors about ownership, which has the text of the program.
-pub fn write_copies(errors: &mut [crate::check::CheckError], sources: &crate::link::Sources) {
+pub fn write_copies(errors: &mut [CheckError], sources: &crate::link::Sources) {
     let text = sources.whole();
 
-    for error in errors {
+    for error in errors.iter_mut() {
         let Some(mut fix) = error.fix.take().map(|f| f.name_fields(text)) else { continue };
 
         if let [edit] = &mut fix.edits[..] {

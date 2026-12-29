@@ -177,12 +177,25 @@ pub struct CheckError {
     /// Where the name of a `wrapping_` method ends that an operator can
     /// replace. The fix is made later, since it needs the text.
     pub wraps: Option<usize>,
+    /// The name of the type that is wrong. It stands somewhere behind the start of `span`,
+    /// and the text says where.
+    pub of_type: Option<String>,
 }
 
 impl CheckError {
     pub fn new(code: &'static str, span: &Span, message: impl Into<String>) -> CheckError {
         let (span, message) = (span.clone(), message.into());
-        CheckError { code, message, span, label: None, notes: vec![], help: None, fix: None, wraps: None }
+        CheckError {
+            code,
+            message,
+            span,
+            label: None,
+            notes: vec![],
+            help: None,
+            fix: None,
+            wraps: None,
+            of_type: None,
+        }
     }
 
     /// With the names of types as the program writes them.
