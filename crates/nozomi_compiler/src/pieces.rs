@@ -8,7 +8,7 @@ use crate::release::Options;
 use crate::rust::{Output, CORE, FILES_OF_CORE, FILES_OF_TYPES, TYPES};
 use crate::rust_crates::Libraries;
 use crate::toolchain::Rust;
-use std::collections::{HashMap, HashSet};
+use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{BufRead, BufReader};

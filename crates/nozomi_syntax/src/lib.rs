@@ -9,6 +9,7 @@ pub mod format;
 pub mod layout;
 pub mod lexer;
 pub mod parser;
+pub mod table;
 pub mod tree;
 pub mod whole;
 

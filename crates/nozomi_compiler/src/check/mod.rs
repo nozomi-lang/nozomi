@@ -45,10 +45,10 @@ use module::*;
 pub(crate) use names::{bound_by, refs_expr, refs_fn, refs_stmt};
 pub use names::{names_after, names_in, names_in_fn};
 use nozomi_syntax::parser::{is_made_up, parse_type, CHANGE_IN_CLOSURE, EVENT, SELECT};
+use nozomi_syntax::table::{HashMap, HashSet, New};
 use open_types::{is_shorthand, Place};
 pub(crate) use par_for::RACE_HELP;
 use par_for::*;
-use std::collections::{HashMap, HashSet};
 pub(crate) use unify::impl_args;
 
 // ------------------------------------------------------------- types

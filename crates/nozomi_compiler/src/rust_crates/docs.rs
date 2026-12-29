@@ -2,7 +2,8 @@
 //! path of each.
 
 use crate::json::{parse_nested, Json};
-use std::collections::{HashMap, HashSet, VecDeque};
+use nozomi_syntax::table::{HashMap, HashSet, New};
+use std::collections::VecDeque;
 
 pub type Id = u64;
 

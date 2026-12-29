@@ -14,8 +14,9 @@ use crate::lower::{lower_listed, Listed, ListedAs};
 use crate::packages::Packages;
 use crate::rust::{print_crate, Export};
 use crate::rust_crates::{dependencies, find_manifest, version_in, Crates, CratesFor, Derives, RustTy};
+use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// The files of a crate, and what `nozomi check` would say about the source.

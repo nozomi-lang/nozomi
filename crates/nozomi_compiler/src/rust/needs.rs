@@ -5,7 +5,7 @@
 //! stands for all that is written with it: a type and its `impl`s, a generic function, or the
 //! head of a function in another piece. What has no name, and the runtime, counts for all.
 
-use std::collections::{HashMap, HashSet};
+use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 pub(super) struct Items<'a> {
@@ -87,8 +87,30 @@ fn hash(x: &impl Hash) -> u64 {
     hasher.finish()
 }
 
+/// The names, keywords and numbers in some code. It reads all of a program's code several times,
+/// so it looks at bytes where it can.
 pub(super) fn words(text: &str) -> impl Iterator<Item = &str> {
-    text.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|word| !word.is_empty())
+    let length_at = |at: usize| match text.as_bytes()[at] {
+        b'_' | b'0'..=b'9' | b'a'..=b'z' | b'A'..=b'Z' => (true, 1),
+        0..128 => (false, 1),
+        _ => {
+            let c = text[at..].chars().next().expect("the start of a character");
+            (c.is_alphanumeric(), c.len_utf8())
+        }
+    };
+    let mut at = 0;
+
+    std::iter::from_fn(move || {
+        let mut skip = |is_word: bool| {
+            while at < text.len() && length_at(at).0 == is_word {
+                at += length_at(at).1;
+            }
+
+            at
+        };
+        let (start, end) = (skip(false), skip(true));
+        (start < end).then(|| &text[start..end])
+    })
 }
 
 /// What an item declares. Something inside an `impl` can only be found through its type.
@@ -119,6 +141,15 @@ pub(super) const HEAD: &str = "    pub safe fn ";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn words_are_what_is_between_other_characters() {
+        for text in ["", " ", "a", "fn f_1(x: &'a T) -> u8 { \"é—ü²_\" }", "—a— b,,c\n", "日本 語!", "x\u{301}y"]
+        {
+            let split = text.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|word| !word.is_empty());
+            assert_eq!(words(text).collect::<Vec<_>>(), split.collect::<Vec<_>>(), "{text}");
+        }
+    }
 
     #[test]
     fn a_piece_needs_what_its_names_need() {

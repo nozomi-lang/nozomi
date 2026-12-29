@@ -67,7 +67,8 @@ impl Place {
     fn find(&self, needs: Needs, answers: Option<&str>) -> (Result<Rust, String>, String) {
         let mut answers = answers.map(str::as_bytes);
         let mut said = Vec::new();
-        let found = self.system.find(needs, answers.as_mut().map(|a| a as &mut dyn BufRead), &mut said);
+        let found =
+            self.system.find(self.system.on_path(), needs, answers.as_mut().map(|a| a as &mut dyn BufRead), &mut said);
         (found, String::from_utf8(said).unwrap())
     }
 

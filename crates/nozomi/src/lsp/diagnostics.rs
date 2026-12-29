@@ -6,7 +6,7 @@ use nozomi_compiler::build::Analysis;
 use nozomi_compiler::check::CheckError;
 use nozomi_compiler::json::Json;
 use nozomi_compiler::link::Sources;
-use std::collections::HashMap;
+use nozomi_syntax::table::{HashMap, New};
 
 pub const SEVERITY_ERROR: i64 = 1;
 pub const SEVERITY_WARNING: i64 = 2;

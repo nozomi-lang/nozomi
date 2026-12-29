@@ -16,7 +16,7 @@ pub use import::{written_type, Found, Implemented, Importer, Own, Problem, RustM
 use crate::ast::{Expr, ExprKind, FnDef};
 use crate::core::Ty;
 use crate::lower::INTS;
-use std::collections::{HashMap, HashSet};
+use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::path::PathBuf;
 
 /// The program's own `impl Iterator`, in `Crates::traits`.

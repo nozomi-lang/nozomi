@@ -437,9 +437,9 @@ pub(super) fn iterator(of: &HashMap<String, Span>) -> RustTrait {
         path: "::std::iter::Iterator".into(),
         family: String::new(),
         types: vec!["Item".into()],
-        fns: HashMap::from([("next".into(), next)]),
+        fns: HashMap::from_iter([("next".into(), next)]),
         errors: HashMap::new(),
-        shown: HashMap::from([("next".into(), signatures)]),
+        shown: HashMap::from_iter([("next".into(), signatures)]),
         on_threads: [false; 2],
         is_static: false,
         of: of.clone(),
@@ -617,7 +617,11 @@ fn path_text(path: &Json) -> String {
         Some(format!("{} = {}", name_of(c), type_text(is)))
     });
     let inside: Vec<String> = given.chain(bindings).collect();
-    if inside.is_empty() { short.into() } else { format!("{short}<{}>", inside.join(", ")) }
+    if inside.is_empty() {
+        short.into()
+    } else {
+        format!("{short}<{}>", inside.join(", "))
+    }
 }
 fn name_of(c: &Json) -> &str {
     c.get("name").and_then(Json::str).unwrap_or("_")

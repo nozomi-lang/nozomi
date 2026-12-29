@@ -3,7 +3,7 @@
 
 use nozomi_compiler::disk::{use_now, Store};
 use nozomi_compiler::link::embedded_std_files;
-use std::collections::HashMap;
+use nozomi_syntax::table::{HashMap, New};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 

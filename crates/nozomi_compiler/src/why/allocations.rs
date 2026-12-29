@@ -8,7 +8,7 @@ use crate::core::{has_any_part, DynType, Expr, Function, Iter, Kind, Program, St
 use crate::link::Sources;
 use crate::rust::{extended_by_steps, pushed_parts};
 use crate::rust_crates::{RustTy, Text};
-use std::collections::{HashMap, HashSet};
+use nozomi_syntax::table::{HashMap, HashSet, New};
 
 /// The functions that can get memory.
 #[derive(Default)]

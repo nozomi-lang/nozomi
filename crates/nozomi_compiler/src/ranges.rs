@@ -26,7 +26,7 @@ mod sums;
 use crate::ast::BinOp;
 use crate::check::INTS;
 use crate::core::*;
-use std::collections::{HashMap, HashSet};
+use nozomi_syntax::table::{HashMap, HashSet, New};
 
 pub use notes::{Index, Notes, Number};
 

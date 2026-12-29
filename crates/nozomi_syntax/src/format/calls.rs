@@ -1,7 +1,7 @@
 //! Calls and their arguments: `f(x)` is `f x`, and what the language does by
 //! itself (`.iter()`, a borrow, needless parentheses) goes.
 
-use std::collections::{HashMap, HashSet};
+use crate::table::{HashMap, HashSet, New};
 
 use super::view::{gives_name, has_type};
 use super::*;

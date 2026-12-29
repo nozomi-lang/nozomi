@@ -5,7 +5,7 @@
 use crate::ast::*;
 use crate::check::{impl_args, refs_expr, refs_fn, refs_stmt, INTS};
 use crate::eval::type_last_name;
-use std::collections::HashSet;
+use nozomi_syntax::table::{HashSet, New};
 
 const ONLY_BUILT: &[&str] = &["from_mut", "from_ref", "hash", "eight_bytes", "part_of", "trailing_zeros"];
 
@@ -13,7 +13,7 @@ pub fn must_build(file: &File) -> bool {
     let is_library = |span: &Span| file.library.iter().any(|r| r.contains(&span.start));
     // The types whose values the interpreter shares instead of copying.
     let mut lends: HashSet<&str> = HashSet::new();
-    let mut shared: HashSet<&str> = HashSet::from(["Vector", "Map", "String"]);
+    let mut shared: HashSet<&str> = ["Vector", "Map", "String"].into_iter().collect();
 
     for item in &file.items {
         if let Stmt::Struct(s) = item {

@@ -5,7 +5,7 @@ use crate::ast::{BinOp, Span};
 use crate::core::{Expr, Function, Kind, Program, Stmt, Ty};
 use crate::link::Sources;
 use crate::ranges::{arith, range_of, within, Index, Notes, Number, Range};
-use std::collections::HashMap;
+use nozomi_syntax::table::{HashMap, New};
 
 pub(super) fn find(f: &Function, notes: Option<&Notes>, sources: &Sources, program: &Program) -> Vec<Found> {
     let empty = Notes::default();

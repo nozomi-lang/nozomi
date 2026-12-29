@@ -6,7 +6,7 @@ use crate::json::{parse, Json};
 use crate::packages::{lock_of_cargo, not_here, shown, with_cargo, without_comment, would_change, LOCKED, OFFLINE};
 use crate::release;
 use crate::toolchain::{find, missing_linker, Needs, Rust};
-use std::collections::HashMap;
+use nozomi_syntax::table::{HashMap, New};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::Ordering::Relaxed;

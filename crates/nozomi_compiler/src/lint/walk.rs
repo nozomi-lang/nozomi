@@ -7,7 +7,7 @@ use crate::check::{CheckError, Typed};
 use crate::fix::{Applies, Fix};
 use crate::link::short_name;
 use nozomi_syntax::parser::is_made_up;
-use std::collections::{HashMap, HashSet};
+use nozomi_syntax::table::{HashMap, HashSet, New};
 
 #[derive(Clone, Copy, PartialEq)]
 enum What {

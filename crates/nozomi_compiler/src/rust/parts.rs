@@ -9,8 +9,8 @@
 use super::apart::named;
 use super::{Output, Printer};
 use crate::ast::Span;
+use nozomi_syntax::table::{HashSet, New};
 use std::borrow::Cow;
-use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// A program with so many functions is one module, because that builds fast enough.
@@ -54,7 +54,11 @@ impl Printer<'_> {
         let text = self.out.split_off(first.start);
         let mut now_at = vec![0; functions.len()];
 
-        for (named, part) in self.groups(&text, functions, size) {
+        let numbers = self.numbers_of_functions();
+        let texts = functions.iter().map(|f| &text[f.start - first.start..f.end - first.start]);
+        let calls: Vec<Vec<usize>> = texts.map(|text| named(&numbers, text).collect()).collect();
+
+        for (named, part) in self.groups(&calls, functions, size) {
             // `main` stays with the types: `rustc` makes better code of a program's
             // busiest loops there.
             let is_module = !part.iter().any(|i| self.program.fns[*i].name == self.program.main);
@@ -112,16 +116,15 @@ impl Printer<'_> {
         let is_free = |n: &usize| self.parts.iter().all(|(number, _)| *number != Some(*n));
         numbers.find(is_free).expect("a program has fewer parts than numbers")
     }
-    /// The functions of each module, and the one that it gets its number from. If only one function calls another, they stay together:
+    /// The functions of each module, and the one that it gets its number from. `calls` has the
+    /// functions that each one names. If only one function calls another, they stay together:
     /// `rustc` can then make one of them, as it does in a small program.
-    pub(super) fn groups(&self, text: &str, functions: &[Span], size: usize) -> Vec<(usize, Vec<usize>)> {
+    pub(super) fn groups(&self, calls: &[Vec<usize>], functions: &[Span], size: usize) -> Vec<(usize, Vec<usize>)> {
         let all = &self.program.fns;
-        let numbers = self.numbers_of_functions();
-        let named = |text: &str| -> Vec<usize> { named(&numbers, text).collect() };
-        let start = functions[0].start;
         let mut callers: Vec<HashSet<Option<usize>>> = vec![HashSet::new(); functions.len()];
         // The code before the functions stays out of the modules, and so does what starts them.
-        let mut found: Vec<(Option<usize>, usize)> = named(&self.out).into_iter().map(|f| (None, f)).collect();
+        let mut found: Vec<(Option<usize>, usize)> =
+            named(&self.numbers_of_functions(), &self.out).map(|f| (None, f)).collect();
         let starts = |name: &String| *name == self.program.main || self.program.tests.contains(name);
         found.extend(all.iter().enumerate().filter(|(_, f)| starts(&f.name)).map(|(i, _)| (None, i)));
 
@@ -131,9 +134,7 @@ impl Printer<'_> {
         while let Some((caller, i)) = found.pop() {
             if callers[i].is_empty() {
                 order.push(i);
-                let f = &functions[i];
-                let called = named(&text[f.start - start..f.end - start]);
-                found.extend(called.into_iter().filter(|c| *c != i).map(|c| (Some(i), c)));
+                found.extend(calls[i].iter().filter(|c| **c != i).map(|c| (Some(i), *c)));
             }
 
             callers[i].insert(caller);

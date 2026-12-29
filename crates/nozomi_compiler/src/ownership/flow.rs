@@ -8,7 +8,8 @@ use crate::ast::Span;
 use crate::check::CheckError;
 use crate::core::{Closures, Kept, Lending, Ty};
 use crate::fix::{Applies, Fix};
-use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use nozomi_syntax::table::{HashSet, New};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
 
 /// Borrows, by the step that makes them.

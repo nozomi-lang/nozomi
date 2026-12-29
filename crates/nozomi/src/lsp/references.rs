@@ -9,7 +9,7 @@ use nozomi_compiler::ast::*;
 use nozomi_compiler::build::{self, Analysis};
 use nozomi_compiler::json::Json;
 use nozomi_syntax::lexer::{lex, TokenKind};
-use std::collections::HashMap;
+use nozomi_syntax::table::HashMap;
 use std::path::{Path, PathBuf};
 
 /// A place where a name is used, or defined.

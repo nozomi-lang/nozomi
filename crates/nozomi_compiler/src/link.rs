@@ -36,7 +36,7 @@ use crate::rust_crates::{
 };
 use crate::steps::step;
 use nozomi_syntax::lexer::{lex, TokenKind};
-use std::collections::{HashMap, HashSet};
+use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
@@ -208,6 +208,8 @@ pub struct Source {
 pub struct Sources {
     text: String,
     files: Vec<Source>,
+    /// Where each line of `text` starts.
+    lines: Vec<usize>,
 }
 
 /// For each file, the short names it has for types.
@@ -242,6 +244,8 @@ impl Sources {
         self.files.push(Source { path, start, end: self.text.len() });
         // So that the end of one file isn't the start of the next.
         self.text.push('\n');
+        self.lines.push(start);
+        self.lines.extend(text.match_indices('\n').map(|(at, _)| start + at + 1));
         start
     }
     fn file(&self, offset: usize) -> &Source {
@@ -272,9 +276,16 @@ impl Sources {
     }
     /// `order.nz:3:5`
     pub fn place(&self, span: &Span) -> String {
-        let (path, text, at) = self.locate(span);
-        let (line, col) = crate::line_col(text, at.start);
-        format!("{path}:{line}:{col}")
+        let (path, line, column) = self.line_and_column(span);
+        format!("{path}:{line}:{column}")
+    }
+    /// The file that a span is in, and where it starts there. Both numbers start with 1.
+    pub fn line_and_column(&self, span: &Span) -> (&str, usize, usize) {
+        let f = self.file(span.start);
+        let at = span.start.min(f.end);
+        let line_of = |at: usize| self.lines.partition_point(|start| *start <= at);
+        let line = line_of(at);
+        (&f.path, line - line_of(f.start) + 1, at - self.lines[line - 1] + 1)
     }
 }
 
@@ -3259,5 +3270,29 @@ fn the_library_keeps_its_names() {
         if let Some(target) = linker.from_library(name, &(0..0)) {
             assert!(linker.inside(main, name) != Some(target), "{name}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_place_has_the_line_and_column_of_its_file() {
+        let mut sources = Sources::default();
+        let texts = ["let x = 1\n\nprint x\n", "", "\n\n", "print \"é\"\r\nprint 2"];
+
+        for (i, text) in texts.iter().enumerate() {
+            let start = sources.add(format!("{i}.nz"), text);
+
+            for at in 0..=text.len() {
+                let found = sources.line_and_column(&(start + at..start + at));
+                let column = at - text.as_bytes()[..at].iter().rposition(|b| *b == b'\n').map_or(0, |last| last + 1);
+                let line = text.as_bytes()[..at].iter().filter(|b| **b == b'\n').count();
+                assert_eq!(found, (&*format!("{i}.nz"), line + 1, column + 1), "{text:?} at {at}");
+            }
+        }
+
+        assert_eq!(sources.place(&(11..12)), "0.nz:3:1");
     }
 }

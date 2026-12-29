@@ -534,7 +534,7 @@ fn kosaraju_sccs(edges: &HashMap<String, Vec<String>>) -> HashMap<String, usize>
         }
     }
 
-    let mut reverse: HashMap<&str, Vec<&str>> = HashMap::with_capacity(edges.len());
+    let mut reverse: HashMap<&str, Vec<&str>> = HashMap::new();
 
     for (u, vs) in edges {
         for v in vs {
@@ -544,7 +544,7 @@ fn kosaraju_sccs(edges: &HashMap<String, Vec<String>>) -> HashMap<String, usize>
         }
     }
 
-    let mut comp: HashMap<String, usize> = HashMap::with_capacity(edges.len());
+    let mut comp: HashMap<String, usize> = HashMap::new();
     let mut id = 0;
 
     while let Some(start) = order.pop() {

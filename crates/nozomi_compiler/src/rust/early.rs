@@ -14,7 +14,7 @@
 
 use super::{called, is_quiet};
 use crate::core::{Expr, Function, Kind, Stmt, Ty};
-use std::collections::HashSet;
+use nozomi_syntax::table::{HashSet, New};
 
 /// `if test then end`, and what follows it.
 pub(super) struct Early<'a> {

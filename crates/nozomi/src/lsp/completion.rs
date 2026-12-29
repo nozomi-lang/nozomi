@@ -19,7 +19,7 @@ use nozomi_compiler::json::Json;
 use nozomi_compiler::link::{self, short_name, ModuleScope, UseTarget};
 use nozomi_syntax::lexer::{lex, Keyword, TokenKind};
 use nozomi_syntax::parser::is_made_up;
-use std::collections::{HashMap, HashSet};
+use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::path::{Path, PathBuf};
 
 // The numbers of `CompletionItemKind`.

@@ -15,8 +15,9 @@ use crate::check::CheckError;
 use crate::lower::source_name;
 use crate::rust_crates::{Crates, RustFn, RustTy};
 use crate::Whole;
+use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::borrow::Borrow;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// Names for the generated Rust. A name says what something is, and not how many came before it.

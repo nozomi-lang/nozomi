@@ -3,7 +3,7 @@
 use crate::ast::Stmt;
 use crate::link::snake;
 pub use crate::packages::folders as package_folders;
-use std::collections::HashMap;
+use nozomi_syntax::table::{HashMap, New};
 use std::path::{Path, PathBuf};
 
 /// The main file of the program that `file` is a module of: the one whose

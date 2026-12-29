@@ -12,7 +12,7 @@ use crate::constants::LENT;
 use crate::core::{self, Expr, Iter, Kind, Program, Stmt};
 use crate::link::Sources;
 use crate::rust::without_parens;
-use std::collections::HashSet;
+use nozomi_syntax::table::{HashSet, New};
 
 pub struct Why {
     /// The functions of the program, without the library's, in the order of their files.

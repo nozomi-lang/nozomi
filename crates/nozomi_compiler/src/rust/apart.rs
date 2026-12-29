@@ -13,7 +13,8 @@ use super::parts::{file_name, number_of, LEAST_PART};
 use super::{angled, Output, Printer, RUNTIME_SOURCES};
 use crate::ast::Span;
 use crate::core::{Function, Program};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use nozomi_syntax::table::{HashMap, HashSet, New};
+use std::collections::BTreeSet;
 
 /// The crate with the types.
 pub const TYPES: &str = "nozomi_types";
@@ -70,7 +71,8 @@ pub fn print_apart<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied
         w.main(p);
     }
 
-    let declared = w.declared_for(&w.numbers_of_functions(), &[&w.out[start_of_main..]], |i| place[i] != Place::Main);
+    let of_main = named(&w.numbers_of_functions(), &w.out[start_of_main..]).collect();
+    let declared = w.declared_for(of_main, |i| place[i] != Place::Main);
     w.out.push_str(&declared);
     w.start_file(FILES_OF_CORE[0]);
     let start_of_runtime = w.out.len();
@@ -155,7 +157,12 @@ impl<'a> Printer<'a> {
         let types = std::mem::take(&mut self.items);
         let start = functions.first().map_or(text.len(), |f| f.start);
         let texts: Vec<&str> = functions.iter().map(|f| &text[f.clone()]).collect();
-        let place = self.places(&text[..start], &texts);
+        let numbers = self.numbers_of_functions();
+        let calls: Vec<Vec<usize>> = texts.iter().map(|text| named(&numbers, text).collect()).collect();
+        let all = self.program.fns.iter();
+        self.heads = all.map(|f| self.is_declarable(f).then(|| self.declaration(f))).collect();
+        let place = self.places(named(&numbers, &text[..start]).collect(), &calls);
+        let heads = std::mem::take(&mut self.heads);
         let all_in = |wanted: Place| (0..functions.len()).filter(|i| place[*i] == wanted).collect::<Vec<_>>();
 
         // Between the types is what a Rust type needs to be shown. It has to be with the runtime.
@@ -165,9 +172,7 @@ impl<'a> Printer<'a> {
         let generic = all_in(Place::Types);
         let (types, spans) = (types.len(), types);
         let items: Vec<Span> = spans.into_iter().chain(generic.iter().map(|i| functions[*i].clone())).collect();
-        let heads = self.program.fns.iter().filter(|f| self.is_declarable(f)).map(|f| self.declaration(f));
-        let heads: Vec<String> = heads.collect();
-        let named = items.iter().map(|item| &text[item.clone()]).chain(heads.iter().map(|head| head.as_str()));
+        let named = items.iter().map(|item| &text[item.clone()]).chain(heads.iter().flatten().map(|h| h.as_str()));
         let of_runtime = RUNTIME_SOURCES.into_iter().chain(between.iter().map(|b| &text[b.clone()]));
         let aliases: HashSet<String> = self.stored_types.borrow().iter().map(|(_, name, _)| name.clone()).collect();
         let all = Items::new(named.collect(), of_runtime.collect());
@@ -213,9 +218,9 @@ impl<'a> Printer<'a> {
             }
         }
 
+        self.heads = heads;
         let shares = (text.len() - start).div_ceil(MOST_PIECES).div_ceil(LEAST_PART);
-        let groups = self.groups(&text[start..], functions, shares.next_power_of_two() * LEAST_PART);
-        let numbers = self.numbers_of_functions();
+        let groups = self.groups(&calls, functions, shares.next_power_of_two() * LEAST_PART);
         let mut taken = HashSet::new();
 
         for (named, group) in groups {
@@ -231,8 +236,8 @@ impl<'a> Printer<'a> {
             self.start_file(&file_name(Some(number)));
             self.out.push_str(START_OF_PIECE);
             group.iter().for_each(|i| put(self, &functions[*i]));
-            let code: Vec<&str> = group.iter().map(|i| texts[*i]).collect();
-            let declared = self.declared_for(&numbers, &code, |i| !group.contains(&i));
+            let named = group.iter().flat_map(|i| &calls[*i]).copied().collect();
+            let declared = self.declared_for(named, |i| !group.contains(&i));
             self.out.push_str(&declared);
         }
 
@@ -245,30 +250,28 @@ impl<'a> Printer<'a> {
         place
     }
 
-    /// Where each of these functions has to be.
-    fn places(&self, types: &str, texts: &[&str]) -> Vec<Place> {
+    /// Where each function has to be. The types call those in `left`, and each function some of
+    /// the others.
+    fn places(&self, mut left: Vec<usize>, calls: &[Vec<usize>]) -> Vec<Place> {
         let all = &self.program.fns;
-        let numbers = self.numbers_of_functions();
-        let declarable: Vec<bool> = all.iter().map(|f| self.is_declarable(f)).collect();
+        let is_declarable = |i: usize| self.heads[i].is_some();
         let mut place: Vec<Place> =
             all.iter().map(|f| if f.generics.is_empty() { Place::Part } else { Place::Types }).collect();
         // A type or a function beside the types can only call what is declarable, or there too.
-        let mut left: Vec<usize> = named(&numbers, types).collect();
-        left.extend((0..all.len()).filter(|i| place[*i] == Place::Types).flat_map(|i| named(&numbers, texts[i])));
+        left.extend((0..all.len()).filter(|i| place[*i] == Place::Types).flat_map(|i| &calls[i]));
 
         while let Some(i) = left.pop() {
-            if !declarable[i] && place[i] != Place::Types {
+            if !is_declarable(i) && place[i] != Place::Types {
                 place[i] = Place::Types;
-                left.extend(named(&numbers, texts[i]));
+                left.extend(&calls[i]);
             }
         }
 
-        let is_nameless: Vec<bool> = (0..all.len()).map(|i| !declarable[i] && place[i] != Place::Types).collect();
+        let is_nameless: Vec<bool> = (0..all.len()).map(|i| !is_declarable(i) && place[i] != Place::Types).collect();
 
         for i in 0..all.len() {
-            let is_with_main = || {
-                all[i].name == self.program.main || is_nameless[i] || named(&numbers, texts[i]).any(|f| is_nameless[f])
-            };
+            let is_with_main =
+                || all[i].name == self.program.main || is_nameless[i] || calls[i].iter().any(|f| is_nameless[*f]);
 
             if place[i] == Place::Part && is_with_main() {
                 place[i] = Place::Main;
@@ -278,11 +281,10 @@ impl<'a> Printer<'a> {
         place
     }
 
-    /// Declares the functions that this code names, if they are elsewhere.
-    fn declared_for(&self, numbers: &Numbers, code: &[&str], is_elsewhere: impl Fn(usize) -> bool) -> String {
-        let all: BTreeSet<usize> = code.iter().flat_map(|c| named(numbers, c)).filter(|i| is_elsewhere(*i)).collect();
-        let all = all.into_iter().map(|i| &self.program.fns[i]).filter(|f| self.is_declarable(f));
-        let declared: String = all.map(|f| self.declaration(f)).collect();
+    /// Declares the functions that some code names, if they are elsewhere.
+    fn declared_for(&self, named: BTreeSet<usize>, is_elsewhere: impl Fn(usize) -> bool) -> String {
+        let all = named.into_iter().filter(|i| is_elsewhere(*i));
+        let declared: String = all.filter_map(|i| self.heads[i].as_deref()).collect();
         format!("\nunsafe extern \"Rust\" {{\n{declared}}}\n")
     }
 
@@ -303,9 +305,10 @@ impl<'a> Printer<'a> {
         let [core, types] = [0..self.files[1].1, self.files[1].1..self.files[2].1].map(|part| &self.out[part]);
         let runtime = &self.out[start_of_runtime..];
         let numbers = self.numbers_of_functions();
-        let of_core: HashSet<usize> = [core, runtime].iter().flat_map(|code| named(&numbers, code)).collect();
-        let for_core = self.declared_for(&numbers, &[core, runtime], |i| place[i] != Place::Types);
-        let for_types = self.declared_for(&numbers, &[types], |i| place[i] != Place::Types && !of_core.contains(&i));
+        let of_core: BTreeSet<usize> = [core, runtime].iter().flat_map(|code| named(&numbers, code)).collect();
+        let of_types = named(&numbers, types).filter(|i| !of_core.contains(i)).collect();
+        let [for_core, for_types] =
+            [of_core, of_types].map(|named| self.declared_for(named, |i| place[i] != Place::Types));
 
         self.start_file(FILES_OF_CORE[1]);
         self.out.push_str(&format!("use super::*;\n{for_core}{TABLES}"));

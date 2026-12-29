@@ -12,7 +12,7 @@
 
 use crate::core::{has_any_part, Expr, Iter, Kind, Pat, Program, Stmt, Ty, TypeKind};
 use crate::lower::whole;
-use std::collections::HashSet;
+use nozomi_syntax::table::{HashSet, New};
 
 /// A `&Vector` of a list that is in the program itself.
 pub const LENT: &str = "constant.list";

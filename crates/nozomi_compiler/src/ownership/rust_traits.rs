@@ -1,7 +1,7 @@
 //! What a trait of a Rust crate asks of a type that the program gives it, and of the borrows
 //! that Rust lends its methods.
 
-use super::threads::{Need, stays};
+use super::threads::{stays, Need};
 use crate::check::CheckError;
 use crate::core::{Program, RustImpl, RustMethod, TypeDef};
 use crate::link::short_name;

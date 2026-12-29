@@ -12,8 +12,8 @@ use nozomi_compiler::program::same_file;
 use nozomi_compiler::rust_crates::ASKED;
 use nozomi_syntax::lexer::{lex, Keyword, TokenKind};
 use nozomi_syntax::parser::is_made_up;
+use nozomi_syntax::table::{HashMap, New};
 use std::borrow::Cow;
-use std::collections::HashMap;
 use std::path::Path;
 
 /// What symbol or AST entity sits under a cursor position.

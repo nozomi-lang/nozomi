@@ -4,7 +4,7 @@
 use nozomi_compiler::build::BuildError;
 use nozomi_compiler::rust::print;
 use nozomi_compiler::why::{checks, Why};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 fn of_text(path: &str, text: &str) -> Why {
@@ -143,7 +143,7 @@ fn compare(path: &Path) -> (Vec<String>, usize) {
 
     let name = path.to_str().unwrap();
     let why = of_text(name, &text);
-    let rust = print(&why.program, &why.sources, &HashSet::new()).source;
+    let rust = print(&why.program, &why.sources, &Default::default()).source;
     let (listed, written) = (listed(&why), written(&rust, name));
     // The Rust doesn't say which numbers are whole ones, and only those have checks.
     let has_floats = ["f64", "f32", "Float", ".0", ".5"].iter().any(|float| text.contains(float));

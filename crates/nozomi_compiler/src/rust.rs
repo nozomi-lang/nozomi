@@ -11,8 +11,9 @@ use crate::dyn_traits::is_dyn;
 use crate::lower::{parse_spec, source_name};
 use crate::rust_crates::{rust_word, RustTy};
 use crate::usage;
+use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::ops::Range;
 
@@ -160,6 +161,8 @@ struct Printer<'a> {
     files: Vec<(String, usize)>,
     /// Where each type and generic function is then.
     items: Vec<Span>,
+    /// How another piece declares each function, if it can.
+    heads: Vec<Option<String>>,
     /// See `Output::parts`.
     parts: Vec<parts::Part>,
     /// Where the made code is in its crate.
@@ -312,6 +315,7 @@ impl<'a> Printer<'a> {
             open: "",
             files: Vec::new(),
             items: Vec::new(),
+            heads: Vec::new(),
             parts: Vec::new(),
             root: "crate",
             shown_types: BTreeMap::new(),
@@ -556,11 +560,8 @@ impl<'a> Printer<'a> {
     }
     /// A place in the program: the number of its file, the line and the column.
     fn numbers(&self, span: &Span, files: &mut Numbered) -> (usize, usize, usize) {
-        let place = self.sources.place(span);
-        let mut parts = place.rsplitn(3, ':');
-        let mut number = || parts.next().and_then(|n| n.parse().ok()).expect("`file:line:column`");
-        let (column, line) = (number(), number());
-        (files.number(parts.next().expect("a file")), line, column)
+        let (file, line, column) = self.sources.line_and_column(span);
+        (files.number(file), line, column)
     }
 
     fn at(&self, span: &Span) -> String {

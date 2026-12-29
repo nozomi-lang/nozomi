@@ -153,20 +153,8 @@ impl<'a> Lowerer<'a> {
             let ([drop, clone, eq, cmp, display], rust_impls) = glue.remove(&ty).unwrap_or_default();
             let cloneable = self.cloneable(&ty, &mut HashSet::new());
             let is_single = self.crates.is_hidden(&ty) && self.is_single(&ty, &mut HashSet::new());
-            let def = TypeDef {
-                ty,
-                copy,
-                cloneable,
-                is_single,
-                deriving,
-                kind,
-                drop,
-                clone,
-                eq,
-                cmp,
-                display,
-                rust_impls,
-            };
+            let def =
+                TypeDef { ty, copy, cloneable, is_single, deriving, kind, drop, clone, eq, cmp, display, rust_impls };
             p.types.push(def.ty.clone(), def);
         }
 

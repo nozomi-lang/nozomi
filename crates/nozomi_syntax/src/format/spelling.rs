@@ -836,7 +836,7 @@ pub(super) fn variant_path_removal(source: &str) -> String {
 
     // The file-local scope: a variant name and the enums declared in this
     // file that carry it.
-    let mut owners: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+    let mut owners: crate::table::HashMap<String, Vec<String>> = Default::default();
     let mut stack: Vec<u32> = vec![tree.root];
 
     while let Some(id) = stack.pop() {

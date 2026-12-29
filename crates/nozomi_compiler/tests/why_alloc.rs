@@ -6,7 +6,6 @@ use nozomi_compiler::disk::for_test;
 use nozomi_compiler::rust::print;
 use nozomi_compiler::toolchain::{find, Needs};
 use nozomi_compiler::why::{allocations, Why};
-use std::collections::HashSet;
 
 /// Counts how often the program gets memory, and prints that at its end.
 const COUNTING: &str = r#"
@@ -203,7 +202,7 @@ fn a_function_gets_memory_when_it_says_so() {
     let bodies: Vec<&str> = GETS.iter().chain(GETS_NONE).copied().collect();
     let Why { functions, sources, program } =
         allocations("cases.nz", &program(&bodies)).unwrap_or_else(|e| panic!("{}", show(e)));
-    let rust = print(&program, &sources, &HashSet::new()).source;
+    let rust = print(&program, &sources, &Default::default()).source;
     let rust = rust.replacen("fn main() {", "fn main() {\n    unsafe { atexit(show_count) };", 1) + COUNTING;
     let work = for_test("why-alloc");
     std::fs::write(work.join("main.rs"), rust).unwrap();

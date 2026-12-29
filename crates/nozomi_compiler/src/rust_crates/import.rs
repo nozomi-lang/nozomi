@@ -9,8 +9,8 @@ use super::*;
 use crate::ast::*;
 use crate::check::CheckError;
 use crate::json::Json;
+use nozomi_syntax::table::{HashSet, New};
 use std::borrow::Cow;
-use std::collections::HashSet;
 use std::path::Path as File;
 use std::rc::Rc;
 
@@ -1392,7 +1392,7 @@ impl Importer {
                 display: false,
                 debug: false,
                 fields: HashMap::new(),
-                partial: HashSet::from([String::new()]),
+                partial: [String::new()].into_iter().collect(),
             };
             self.crates.types.insert(name.clone(), ty);
             self.objects.insert(name.clone(), generics);
@@ -1968,7 +1968,8 @@ impl Importer {
                 None => match (self.ty(t, &scope), dyn_param(t)) {
                     (t, Some((around, text)))
                         if !self.is_called_by_rust
-                            && t.as_ref().map_or(true, |t| t.is_object() || t.parts().iter().any(|t| t.is_unboxed())) =>
+                            && t.as_ref()
+                                .map_or(true, |t| t.is_object() || t.parts().iter().any(|t| t.is_unboxed())) =>
                     {
                         let own = format!("Any{i}");
                         generics.push(own.clone());
@@ -2561,7 +2562,7 @@ impl Importer {
         };
         let RustTy::Param(any) = &**any else { return (of.clone(), scope.clone()) };
 
-        let known = HashMap::from([(any.clone(), *items)]);
+        let known = HashMap::from_iter([(any.clone(), *items)]);
         let mut scope = scope.clone();
         let types = scope.types.values_mut().chain(scope.associated.values_mut()).chain(&mut scope.self_ty);
         types.for_each(|t| *t = t.with(&known));

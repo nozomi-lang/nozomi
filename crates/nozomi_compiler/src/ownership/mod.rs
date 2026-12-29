@@ -29,7 +29,7 @@ use crate::ast::Span;
 use crate::check::CheckError;
 use crate::core::{Expr, Function, Kind, Program, Ty};
 use crate::fix::{Applies, Fix};
-use std::collections::HashSet;
+use nozomi_syntax::table::{HashSet, New};
 
 fn is_own(f: &Function, library: &[Span]) -> bool {
     !library.iter().any(|l| l.contains(&f.span.start))

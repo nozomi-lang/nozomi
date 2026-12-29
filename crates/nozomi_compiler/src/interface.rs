@@ -5,7 +5,7 @@ use crate::core::MethodFields;
 use crate::eval::type_last_name;
 use nozomi_syntax::lexer::{lex, Punct, TokenKind};
 use nozomi_syntax::parser::parse_file;
-use std::collections::HashMap;
+use nozomi_syntax::table::{HashMap, New};
 
 /// The functions and constants that have one of these places in them.
 pub(crate) fn around(items: &[Stmt], places: &[usize]) -> Vec<Span> {

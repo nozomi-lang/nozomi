@@ -11,7 +11,7 @@ mod common;
 use common::{install_panic_hook, run_or_abort, setting, Rng};
 use nozomi_compiler::build;
 use nozomi_syntax::{format::format, lexer::lex};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -87,7 +87,7 @@ fn check(path: &Path, text: &str) {
         let _ = build::check(&path, text);
     } else {
         // `nozomi lsp` also checks what doesn't parse.
-        build::analyze(&path, text, &HashMap::new());
+        build::analyze(&path, text, &Default::default());
     }
 }
 

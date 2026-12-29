@@ -3,8 +3,8 @@
 //! `tree` keeps every byte for the formatter; this keeps only meaning. Every node that can fail at run time or
 //! in the checker carries a `Span`, a byte range in its file.
 
+use crate::table::{HashMap, HashSet};
 use crate::whole::Whole;
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 pub type Span = std::ops::Range<usize>;

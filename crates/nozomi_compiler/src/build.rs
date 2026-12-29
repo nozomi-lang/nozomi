@@ -13,7 +13,7 @@ use crate::rust::{has_parts, print, print_apart, translate_error};
 use crate::rust_crates::{Crates, CratesFor, Libraries};
 use crate::steps::step;
 use crate::toolchain::{self, Needs, Rust};
-use std::collections::{HashMap, HashSet};
+use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::path::{Path, PathBuf};
 
 /// The name of the generated crate.
@@ -810,6 +810,7 @@ pub struct Built {
 /// Compile a program to `out`. The generated Rust stays in `work` as
 /// `main.rs`.
 pub fn build(path: &str, source: &str, work: &Path, out: &Path, optimize: bool) -> Result<Built, BuildError> {
+    toolchain::look_ahead();
     if optimize {
         return build_release(path, source, work, out, &Release::default());
     }
@@ -819,6 +820,7 @@ pub fn build(path: &str, source: &str, work: &Path, out: &Path, optimize: bool) 
 
 /// The same as `build`, but `rustc` compiles only what changed in a big program.
 pub fn build_changes(path: &str, source: &str, work: &Path, out: &Path) -> Result<Built, BuildError> {
+    toolchain::look_ahead();
     build_with(translate(path, source, CratesFor::Run)?, None, work, out, None, Last::Of(Path::new(path)))
 }
 
@@ -835,6 +837,7 @@ pub fn build_release(
     out: &Path,
     release: &Release,
 ) -> Result<Built, BuildError> {
+    toolchain::look_ahead();
     let release = release.for_program(Path::new(path)).map_err(BuildError::Tool)?;
     let crates_for = CratesFor::Release { cpu: release.cpu.clone() };
     build_translated(translate(path, source, crates_for)?, work, out, Some(&release))
@@ -843,12 +846,14 @@ pub fn build_release(
 /// Build a program for `nozomi run`, unless an earlier run did. Gives the path
 /// of the program, which is in `work` when it can't be kept.
 pub fn build_to_run(path: &str, source: &str, work: &Path) -> Result<PathBuf, BuildError> {
+    toolchain::look_ahead();
     build_and_keep(translate(path, source, CratesFor::Run)?, path, work)
 }
 
 /// The tests of a program, and a program that runs the one whose number it is
 /// given.
 pub fn build_tests(path: &str, source: &str, work: &Path) -> Result<(PathBuf, Vec<Test>, Sources), BuildError> {
+    toolchain::look_ahead();
     let mut t = translate_with(path, source, &crate::lower::lower_tests, true, None, CratesFor::Run)?;
     let (tests, sources) = (std::mem::take(&mut t.file.tests), t.sources.clone());
     Ok((build_and_keep(t, path, work)?, tests, sources))

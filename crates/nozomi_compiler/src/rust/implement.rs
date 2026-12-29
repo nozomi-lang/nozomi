@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::core::{RustImpl, RustMethod};
-use crate::rust_crates::{Text, rust_word};
+use crate::rust_crates::{rust_word, Text};
 
 /// A parameter: what makes the value that Nozomi has, how a call names it, and whether that
 /// is a borrow.

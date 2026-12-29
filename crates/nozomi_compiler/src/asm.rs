@@ -14,7 +14,7 @@ use crate::lower::source_name;
 use crate::release::arch;
 use crate::rust::Output;
 use crate::toolchain::{find, Needs};
-use std::collections::{HashMap, HashSet};
+use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::ops::RangeInclusive;
 use std::path::Path;
 use std::process::Command;

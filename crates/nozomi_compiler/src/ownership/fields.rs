@@ -17,7 +17,8 @@ use super::CheckError;
 use crate::ast::Span;
 use crate::core::*;
 use crate::lower::source_name;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use nozomi_syntax::table::{HashMap, HashSet, New};
+use std::collections::BTreeMap;
 
 /// What a method does with `self`.
 #[derive(Clone, Default, PartialEq)]

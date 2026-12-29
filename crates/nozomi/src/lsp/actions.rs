@@ -8,7 +8,7 @@ use nozomi_compiler::check::CheckError;
 use nozomi_compiler::fix::Applies;
 use nozomi_compiler::json::Json;
 use nozomi_compiler::program::same_file;
-use std::collections::HashMap;
+use nozomi_syntax::table::{HashMap, New};
 use std::path::Path;
 
 /// Format `source` via `nozomi_syntax::format::format` and return LSP `TextEdit[]`.

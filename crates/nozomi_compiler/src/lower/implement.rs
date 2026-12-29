@@ -28,7 +28,7 @@ impl<'a> Lowerer<'a> {
         let methods = self.t.methods.get(n).into_iter().flatten();
         let methods: Vec<&'a FnDef> = methods.filter(|m| m.1.as_deref() == Some(tr)).map(|m| m.0).collect();
         let itself = self.crates.inside(ty);
-        let mut known = HashMap::from([("Self".to_string(), itself.clone())]);
+        let mut known = HashMap::from_iter([("Self".to_string(), itself.clone())]);
         let mut types = Vec::new();
 
         for name in &about.types {

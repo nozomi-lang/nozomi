@@ -3,7 +3,7 @@
 
 use crate::disk::{bytes_in, files_in, Locked, Store, MOST_BYTES};
 use crate::rust_crates::find_manifest;
-use std::collections::HashMap;
+use nozomi_syntax::table::{HashMap, New};
 use std::fs::{self, File};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};

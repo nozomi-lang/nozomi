@@ -8,8 +8,8 @@
 
 use crate::ast::{Arm, Expr, FnDef, Pat, Span};
 use crate::Whole;
+use nozomi_syntax::table::HashMap;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 
 pub type Env<'a> = Rc<Scope<'a>>;
@@ -394,7 +394,8 @@ impl IntType {
 #[derive(Clone, Default)]
 pub struct MapData<'a> {
     pub entries: Vec<(Value<'a>, Value<'a>)>,
-    pub index: HashMap<Key, usize>,
+    /// Anyone may choose the keys, so it has the hash of Rust.
+    pub index: std::collections::HashMap<Key, usize>,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]

@@ -11,7 +11,7 @@ pub(crate) use walk::{leaves, walk};
 use crate::ast::{File, Span, Type};
 use crate::check::CheckError;
 use crate::link::Sources;
-use std::collections::HashMap;
+use nozomi_syntax::table::HashMap;
 
 /// These fire on good code too, so only `nozomi lint --pedantic` shows them.
 pub const PEDANTIC: &[&str] = &["wildcard-match"];

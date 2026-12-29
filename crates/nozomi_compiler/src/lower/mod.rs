@@ -53,9 +53,9 @@ use futures::number;
 pub(crate) use generic::trait_name;
 pub use listed::{Listed, ListedAs};
 use nozomi_syntax::parser::{is_made_up, SELECT};
+use nozomi_syntax::table::{HashMap, HashSet, New};
 use patterns::{alternatives, is_looked_at};
 use rust_calls::{has_brackets, is_rust, lent_items, starts_in_rust};
-use std::collections::{HashMap, HashSet};
 use text_parts::Whole;
 pub(crate) use text_parts::{copier, gives_parts, has_no_arguments, has_text_borrow};
 

@@ -9,7 +9,8 @@ use crate::ast::Span;
 use crate::core::*;
 use crate::link::CORE_MAP;
 use crate::lower::source_name;
-use std::collections::{BTreeSet, HashMap};
+use nozomi_syntax::table::{HashMap, New};
+use std::collections::BTreeSet;
 
 /// Fills in `Function::lending`, `DynType::keeps`, and `Program::lending_stored`.
 pub fn find(p: &mut Program, library: &[Span]) {

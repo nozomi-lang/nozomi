@@ -854,7 +854,11 @@ fn programs_can_use_rust_crates() {
 fn a_wrong_method_shows_the_one_of_the_rust_trait() {
     let folder = for_test("rust-trait");
     copy_folder(&root().join("tests/rust-crates/engine"), &folder.join("engine"));
-    std::fs::write(folder.join("package.toml"), "[package]\nname = \"wrong\"\n\n[rust]\nengine = { path = \"engine\" }\n").unwrap();
+    std::fs::write(
+        folder.join("package.toml"),
+        "[package]\nname = \"wrong\"\n\n[rust]\nengine = { path = \"engine\" }\n",
+    )
+    .unwrap();
     let source = "use Rust.engine.System
 
 struct Clock

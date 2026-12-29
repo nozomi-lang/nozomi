@@ -3,7 +3,7 @@
 //! that can be seen declares them the other way round. The parts of a variant
 //! then need names.
 
-use std::collections::HashSet;
+use nozomi_syntax::table::HashSet;
 
 use super::Printer;
 use crate::core::{Field, Program, Ty, TypeDef, TypeKind};

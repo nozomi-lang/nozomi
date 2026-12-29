@@ -7,7 +7,7 @@ use crate::core::*;
 use crate::fix::Fix;
 use crate::lower::{copier, gives_parts, has_no_arguments, has_text_borrow, source_name};
 use crate::rust_crates::{RustFn, RustTy};
-use std::collections::{HashMap, HashSet};
+use nozomi_syntax::table::{HashMap, HashSet, New};
 
 /// A variable, or a value that has no name.
 pub struct Local {

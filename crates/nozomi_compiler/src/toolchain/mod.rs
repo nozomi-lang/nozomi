@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::thread::JoinHandle;
 
 /// What a program needs of Rust.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -159,6 +160,15 @@ pub fn ask() {
     MAY_ASK.store(is_person && std::env::var_os("CI").is_none(), Ordering::Relaxed);
 }
 
+/// The `rustc` on `PATH`, if something asked for it already.
+static AHEAD: Mutex<Option<JoinHandle<OnPath>>> = Mutex::new(None);
+
+/// Asks `rustc` for its version while the program is checked. That takes 20 ms.
+pub fn look_ahead() {
+    let mut ahead = AHEAD.lock().unwrap_or_else(|e| e.into_inner());
+    ahead.get_or_insert_with(|| std::thread::spawn(|| System::here().on_path()));
+}
+
 /// The Rust for a program, or why there is none and what to do.
 pub fn find(needs: Needs) -> Result<Rust, String> {
     static FOUND: Mutex<Vec<(Needs, Rust)>> = Mutex::new(Vec::new());
@@ -173,7 +183,10 @@ pub fn find(needs: Needs) -> Result<Rust, String> {
     // The language server reads its input on another thread, so it stays free here.
     let mut input = may_ask.then(|| std::io::stdin().lock());
     let answers = input.as_mut().map(|input| input as &mut dyn BufRead);
-    let rust = System::here().find(needs, answers, &mut std::io::stderr());
+    let system = System::here();
+    let ahead = AHEAD.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let on_path = ahead.and_then(|ahead| ahead.join().ok()).unwrap_or_else(|| system.on_path());
+    let rust = system.find(on_path, needs, answers, &mut std::io::stderr());
     let rust = rust.inspect_err(|_| MAY_ASK.store(false, Ordering::Relaxed))?;
     found.push((needs, rust.clone()));
     Ok(rust)
@@ -288,10 +301,15 @@ impl System {
         missing.map(|name| format!("{who} `{name}`, which isn't installed"))
     }
 
-    /// With `answers`, a person can say yes to a download.
-    fn find(&self, needs: Needs, answers: Option<&mut dyn BufRead>, say: &mut dyn Write) -> Result<Rust, String> {
-        let on_path = self.on_path();
-
+    /// The one on `PATH`, or another one if that can't be used. With `answers`, a person can say
+    /// yes to a download.
+    fn find(
+        &self,
+        on_path: OnPath,
+        needs: Needs,
+        answers: Option<&mut dyn BufRead>,
+        say: &mut dyn Write,
+    ) -> Result<Rust, String> {
         let problem = match (self.problem(&on_path, needs), on_path) {
             (None, OnPath::Works(rust)) => return Ok(rust),
             (problem, _) => problem.unwrap_or_default(),

@@ -4,7 +4,7 @@
 
 use crate::ast::*;
 use crate::check::CheckError;
-use std::collections::HashMap;
+use nozomi_syntax::table::HashMap;
 
 const DYN: &str = "dyn ";
 

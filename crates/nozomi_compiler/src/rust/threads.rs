@@ -5,7 +5,7 @@
 //! `Rc`. `names.retain` calls its function right there, so that one can use any value.
 
 use crate::core::{Expr, Kind, Program, Stmt, Ty};
-use std::collections::{HashMap, HashSet};
+use nozomi_syntax::table::{HashMap, HashSet, New};
 
 /// A parameter of a function: their name and number.
 type Param = (String, usize);

@@ -12,8 +12,8 @@ use crate::check::{by_int_type, Ty, INTS};
 use crate::usage::{self, Parameter};
 use crate::value::*;
 use crate::Whole;
+use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 use std::rc::Rc;
 
