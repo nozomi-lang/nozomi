@@ -370,6 +370,11 @@ impl<'a> Checker<'a> {
             ExprKind::If { cond, then, else_ } => {
                 let c = self.infer(cond);
                 self.expect(&con("bool"), &c, &cond.span);
+
+                if else_.is_none() {
+                    self.note_unused(then);
+                }
+
                 let tt = self.infer(then);
 
                 match else_ {
@@ -389,6 +394,11 @@ impl<'a> Checker<'a> {
                 let mut binds = Vec::new();
                 self.pat(pat, &vt, &mut binds);
                 self.bind_all(binds, &pat.span);
+
+                if else_.is_none() {
+                    self.note_unused(then);
+                }
+
                 let tt = self.infer(then);
                 self.scopes.pop();
 

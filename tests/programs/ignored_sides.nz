@@ -49,3 +49,12 @@ let main () =
       | Ok _ -> ()
       | Err e -> print "#{e}"
   print "#{seen.to_vector:?}"
+
+  // Nothing uses the value of an `if` without an `else`, also in a closure.
+  let add = fun (sizes: &mut Map<String, u32>) (word: &String) ->
+    if !word.is_empty then
+      if let Some n = sizes.get_mut word then n += 1 else sizes.insert word.clone 1
+  let mut sizes = Map.new
+  for word in ["a", "", "a", "b"]
+    add &mut sizes word
+  print "#{sizes:?}"
