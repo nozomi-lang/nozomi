@@ -1105,6 +1105,12 @@ impl Importer {
         for (_, (docs, of)) in homes {
             for id in ids(docs.item(of).and_then(|i| inner(i).1.get("impls"))) {
                 let Some(imp) = docs.item(id).map(|i| inner(i).1) else { continue };
+
+                // The crate of the trait has said it for all types.
+                if imp.has("blanket_impl").is_some() {
+                    continue;
+                }
+
                 let tr = imp.has("trait").and_then(|t| t.get("id")).and_then(super::docs::id);
                 let Some(tr) = tr.and_then(|id| docs.declared(id)).filter(|d| !d.own) else { continue };
 

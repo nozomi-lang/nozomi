@@ -1,0 +1,5 @@
+use Rust.shapes.steps.{all_steps, counted}
+
+/// Another crate has the trait, and says that all with steps have it.
+let main () =
+  print "#{all_steps (counted fun n -> n * 2):?}"
