@@ -256,9 +256,6 @@ impl Importer {
                     let path = path.ok_or_else(|| format!("it needs the trait `{name}`, which can't be named"))?;
 
                     supers.push(match own_trait(&path) {
-                        Some("Default") => {
-                            return Err("it needs `Default`, and Rust can't use the one of Nozomi".into());
-                        }
                         Some(own) => own.to_string(),
                         None if path.starts_with("std::") => format!("Rust.{}", path.replace("::", ".")),
                         None => {

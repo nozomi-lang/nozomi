@@ -23,6 +23,11 @@ impl<'a> Lowerer<'a> {
         self.crates.is_used() && matches!(self.crates.inside(ty), RustTy::Core(_))
     }
 
+    /// Can Rust ask for the `Default` of this type?
+    pub(super) fn is_made_in_rust(&self, ty: &Ty) -> bool {
+        self.crates.is_used() && matches!(self.crates.inside(ty), RustTy::Core(_) | RustTy::Twin(_))
+    }
+
     fn one_rust_impl(&mut self, ty: &Ty, n: &str, tr: &str) -> RustImpl {
         let about = &self.crates.traits[tr];
         let methods = self.t.methods.get(n).into_iter().flatten();

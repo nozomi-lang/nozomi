@@ -1,4 +1,4 @@
-use Rust.engine.{Constant, Convert, Endless, Fresh, Listen, Raw, Visit}
+use Rust.engine.{Constant, Convert, Endless, Listen, Raw, Visit}
 use Rust.std.fmt.Display
 
 struct Later
@@ -18,8 +18,6 @@ impl Display for Later
   let fmt &self = "later"
 
 impl Rust.engine.Point for Later
-
-impl Fresh for Later
 
 impl Listen<bool> for Later
   let heard &mut self (what: bool) = ()

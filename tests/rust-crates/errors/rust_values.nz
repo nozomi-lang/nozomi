@@ -7,7 +7,7 @@ use Rust.std.rc.Rc
 use Rust.std.time.Duration
 use Rust.std.time.Instant
 
-struct Place deriving Eq, Default
+struct Place deriving Eq
   row: u32
 
 struct Plain

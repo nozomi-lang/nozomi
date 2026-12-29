@@ -70,7 +70,7 @@ impl<'a> Lowerer<'a> {
             self.generic(tn, def);
         }
 
-        let mut glue: HashMap<Ty, ([Option<String>; 5], Vec<RustImpl>)> = HashMap::new();
+        let mut glue: HashMap<Ty, ([Option<String>; 6], Vec<RustImpl>)> = HashMap::new();
         let mut as_dyn = Vec::new();
         let mut roots = roots.iter();
         // The generic functions that nothing calls, once the others are done.
@@ -102,7 +102,8 @@ impl<'a> Lowerer<'a> {
 
             for ty in self.types[glue.len()..].to_vec() {
                 let shown = if self.is_shown_to_rust(&ty) { "Display" } else { "" };
-                let of = ["Drop", "Clone", "Eq", "Ord", shown].map(|tr| self.trait_fn(&ty, tr));
+                let made = if self.is_made_in_rust(&ty) { "Default" } else { "" };
+                let of = ["Drop", "Clone", "Eq", "Ord", shown, made].map(|tr| self.trait_fn(&ty, tr));
                 let rust_impls = self.rust_impls(&ty);
                 glue.insert(ty, (of, rust_impls));
             }
@@ -150,11 +151,24 @@ impl<'a> Lowerer<'a> {
             };
 
             let (copy, deriving) = (self.is_copy(&ty), self.deriving(n).to_vec());
-            let ([drop, clone, eq, cmp, display], rust_impls) = glue.remove(&ty).unwrap_or_default();
+            let ([drop, clone, eq, cmp, display, default], rust_impls) = glue.remove(&ty).unwrap_or_default();
             let cloneable = self.cloneable(&ty, &mut HashSet::new());
             let is_single = self.crates.is_hidden(&ty) && self.is_single(&ty, &mut HashSet::new());
-            let def =
-                TypeDef { ty, copy, cloneable, is_single, deriving, kind, drop, clone, eq, cmp, display, rust_impls };
+            let def = TypeDef {
+                ty,
+                copy,
+                cloneable,
+                is_single,
+                deriving,
+                kind,
+                drop,
+                clone,
+                eq,
+                cmp,
+                display,
+                default,
+                rust_impls,
+            };
             p.types.push(def.ty.clone(), def);
         }
 
@@ -272,7 +286,7 @@ impl<'a> Lowerer<'a> {
         self.instance(def, self_name.map(Owner::from), None, tys, None)
     }
 
-    /// The one method of `impl Drop for …`, or of `Clone`, `Eq` or `Ord`.
+    /// The one method of `impl Drop for …`, or of `Clone`, `Eq`, `Ord`, `Display` or `Default`.
     pub(super) fn trait_fn(&mut self, ty: &Ty, tr: &str) -> Option<String> {
         let Ty::Named(n, args) = ty else { return None };
 
@@ -287,8 +301,10 @@ impl<'a> Lowerer<'a> {
         }
 
         let def = self.t.methods.get(n)?.iter().find(|m| m.1.as_deref() == Some(tr))?.0;
-        let actual = vec![ty.clone(); 1 + def.params.len()];
-        Some(self.instance(def, Some(n.clone().into()), None, actual, None).0)
+        let actual = vec![ty.clone(); def.receiver.is_some() as usize + def.params.len()];
+        // Without a `self`, nothing else says which type it is.
+        let owner = Owner { name: n.clone(), ty: def.receiver.is_none().then(|| ty.clone()) };
+        Some(self.instance(def, Some(owner), None, actual, None).0)
     }
 
     /// Has the type that Rust gets for this one a `PartialEq`?

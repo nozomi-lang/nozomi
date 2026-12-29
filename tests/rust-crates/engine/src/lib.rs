@@ -329,7 +329,12 @@ pub trait Constant {
     }
 }
 
-pub trait Fresh: Default {}
+pub trait Fresh: Default {
+    fn size(&self) -> u32;
+}
+pub fn fresh<T: Fresh>(like: &T) -> u32 {
+    T::default().size() + like.size()
+}
 
 pub trait Endless {
     fn go(&self) -> !;

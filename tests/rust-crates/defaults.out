@@ -1,0 +1,6 @@
+Point { x: 5, names: ["a"] } Point { x: 0, names: [] }
+Level { height: 3.0 } Level { height: 1.5 }
+Green Red
+Pair { first: 0, at: Point { x: 0, names: [] } }
+Page { title: "one", number: 1 } Page { title: "", number: 0 }
+(Green, 0) 7

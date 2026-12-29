@@ -4,6 +4,5 @@
 15: error[rust-crate]: `Constant` can't be implemented yet: it needs the constant `SIZE`
 17: error[rust-crate]: `Rust.std.fmt.Display` is `Display` in Nozomi
 20: error[rust-crate]: `Rust.engine.Point` isn't a trait
-22: error[rust-crate]: `Fresh` can't be implemented yet: it needs `Default`, and Rust can't use the one of Nozomi
-24: error[rust-crate]: the types in the brackets of a Rust trait can't be written here yet
-27: error[rust-crate]: `Endless` can't be implemented yet: its method `go` has no Nozomi type: it never gives a result
+22: error[rust-crate]: the types in the brackets of a Rust trait can't be written here yet
+25: error[rust-crate]: `Endless` can't be implemented yet: its method `go` has no Nozomi type: it never gives a result

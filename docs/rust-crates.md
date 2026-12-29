@@ -134,8 +134,8 @@ let main () =
   or `Sync`, everything in it must be allowed on other threads, as for `par`.
 
 An `impl Display` or `impl Iterator` of yours counts in Rust too, and so do `Clone`, `Debug`,
-`Eq`, `Ord` and `Hash`. For an error type, write `impl Rust.std.error.Error for TooLong` next
-to its `Display`.
+`Default`, `Eq`, `Ord` and `Hash`: `Rust.std.mem.take` leaves your `default` behind. For an
+error type, write `impl Rust.std.error.Error for TooLong` next to its `Display`.
 
 A function that takes an `impl Iterator` or an `impl IntoIterator` gets the iterator itself, and
 asks for one item after the other. So this one needs no end:
@@ -175,8 +175,8 @@ let main () =
 
 What can't be implemented yet: a trait with lifetimes in its brackets, or with types that have
 no usual one there, as `T` has in `ApplicationHandler<T = ()>`; an `unsafe trait`; one that
-needs a constant or `Default`; and one with a method that is generic, or takes or returns a
-function or an `impl Trait`. A method can't return a `&u32` or another borrow of a type that
+needs a constant; and one with a method that is generic, or takes or returns a function or an
+`impl Trait`. A method can't return a `&u32` or another borrow of a type that
 is `Copy`, and one of a type with a Rust derive can't return a borrow at all.
 
 ## Functions That Rust Keeps
@@ -642,7 +642,7 @@ Nothing is lost if a crate ends the program with `std::process::exit`. Only
   also goes for what a method wants of its type, such as the `Ord` keys of a `BTreeMap`,
   and of the items in a list, such as `Ord` in `par_sort`. It knows what the types of a
   crate can be made from, as with `Into<Text>`, what has bytes, that only numbers add up,
-  and that a key is looked up by its own type. Rust knows no `Default` of your types.
+  and that a key is looked up by its own type.
   The rest is found by `run` and `build`:
   - other traits of Rust's library, such as `Debug` and `Clone`, the `Copy` of a type of
     Rust, and most with a type in their brackets, such as `Extend<T>`;

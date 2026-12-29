@@ -1001,6 +1001,14 @@ impl Printer<'_> {
 
         put!(self, "{open}fn to_rust_{name}(x: {own}) -> {twin} {{ {there} }}\n");
         put!(self, "{open}fn from_rust_{name}(x: {twin}) -> {own} {{ {back} }}\n\n");
+
+        // A crate for Rust writes it itself.
+        let has_default = derives.paths.iter().any(|p| p.ends_with("Default")) || self.is_shown(&t.ty);
+
+        if let Some(default) = t.default.as_ref().filter(|_| !has_default) {
+            put!(self, "impl Default for {twin} {{ fn default() -> Self {{ to_rust_{name}({default}()) }} }}\n\n");
+        }
+
         self.map.push((start..self.out.len(), derives.span.clone()));
     }
     /// The name of the Map that a `HashMap` turns into.

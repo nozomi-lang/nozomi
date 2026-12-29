@@ -1,0 +1,59 @@
+use Rust.engine.Fresh
+use Rust.engine.fresh
+use Rust.shapes.Part
+use Rust.shapes.usual.or_usual
+use Rust.std.cell.RefCell
+use Rust.std.mem.take
+
+struct Point deriving Default, Debug
+  x: u32
+  names: Vector<String>
+
+struct Level deriving Debug
+  height: f64
+
+impl Default for Level
+  let default () = Level { height: 1.5 }
+
+enum Light deriving Debug
+  | Red
+  | Green
+
+impl Default for Light
+  let default () = .Green
+
+struct Pair<T> deriving Default, Debug
+  first: T
+  at: Point
+
+/// Rust has another type for this one.
+struct Page deriving Rust.shapes.Part, Default, Debug
+  title: String
+  number: u32
+
+impl Fresh for Point
+  let size &self = self.x + 1
+
+/// Rust asks for the `default` of these types.
+let main () =
+  let mut point = Point { x: 5, names: ["a"] }
+  let old = take &mut point
+  print "#{old:?} #{point:?}"
+
+  let cell = RefCell.new (Level { height: 3.0 })
+  print "#{cell.take:?} #{cell.take:?}"
+
+  let none: Light? = None
+  print "#{or_usual none:?} #{or_usual (Some .Red):?}"
+
+  let mut pair = Pair { first: 7u32, at: point }
+  _ = take &mut pair
+  print "#{pair:?}"
+
+  let mut page = Page { title: "one", number: 1 }
+  print "#{take &mut page:?} #{page:?}"
+
+  // Also in a tuple, and for a trait that needs it.
+  let mut both = (.Red, 3u32)
+  _ = take &mut both
+  print "#{both:?} #{fresh old}"

@@ -1,0 +1,19 @@
+use Rust.engine.Fresh
+use Rust.std.mem.take
+
+enum Light
+  | Red
+  | Green
+
+struct Plain
+  x: u32
+
+impl Fresh for Plain
+  let size &self = self.x
+
+/// Rust can ask for a `default` only if the type has one.
+let main () =
+  let mut light: Light = .Red
+  _ = take &mut light
+  let mut plain = (1u32, Plain { x: 1 })
+  _ = take &mut plain

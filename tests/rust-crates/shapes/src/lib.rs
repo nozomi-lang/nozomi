@@ -43,6 +43,7 @@ pub mod search {
     }
 }
 pub mod trays;
+pub mod usual;
 pub mod walks;
 pub mod wires;
 pub use hidden::{Hidden, twice as double};

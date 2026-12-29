@@ -191,12 +191,7 @@ impl<'a> Checker<'a> {
         if !is_own {
             // A type of the program has these in Rust only if it has them here.
             let here = own_name(tr);
-            let is_same = matches!(here, "Eq" | "Ord" | "Hash") && self.is_our_own(&t);
-
-            if here == "Default" {
-                return !self.is_our_own(&t);
-            }
-
+            let is_same = matches!(here, "Eq" | "Ord" | "Hash" | "Default") && self.is_our_own(&t);
             return !is_same || self.implements(&t, here) != Some(false);
         }
 
@@ -289,7 +284,7 @@ impl<'a> Checker<'a> {
         let here = own_name(short);
         let is_fixed = |name: &String| {
             let has_it = self.impls.get(name).is_some_and(|all| all.iter().any(|t| t == here));
-            here != "Default" && has_it || self.structs.get(name).is_some_and(|s| s.is_library)
+            has_it || self.structs.get(name).is_some_and(|s| s.is_library)
         };
         let all = self.rust_traits.filter(|_| tr.contains(['<', ':'])).and_then(|traits| traits.get(tr));
         let mut takes: Vec<String> = all.into_iter().flatten().filter_map(taken).collect();
@@ -304,9 +299,12 @@ impl<'a> Checker<'a> {
             Some((who, what)) => format!("`{who}` doesn't implement `{what}<{shown}>`"),
             None => format!("`{shown}` doesn't implement `{short}`"),
         };
+        let is_enum = lacks.as_ref().is_some_and(|name| self.enums.contains_key(name));
         let e = self.error("missing-impl", span, format!("{lacking}, which this Rust function needs"));
         e.help = match lacks {
-            Some(_) if here == "Default" => Some("Rust knows no `Default` of your types: use an `Option`".into()),
+            Some(name) if here == "Default" && is_enum => {
+                Some(format!("write an `impl Default for {name}`, with a `default` that says which one"))
+            }
             Some(name) if !is_of_std(tr) => Some(format!(
                 "if a crate has a derive for `{short}`, add it to `{name}`: `deriving Rust.<crate>.{short}`"
             )),

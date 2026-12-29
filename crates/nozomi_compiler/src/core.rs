@@ -517,6 +517,8 @@ pub struct TypeDef {
     pub cmp: Option<String>,
     /// The function of its `impl Display`, if Rust can ask for it.
     pub display: Option<String>,
+    /// The same for its `impl Default`.
+    pub default: Option<String>,
     /// `impl Rust.my_engine.System for Physics`
     pub rust_impls: Vec<RustImpl>,
 }
