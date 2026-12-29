@@ -12,6 +12,9 @@ use super::needs::words;
 use crate::ast::Span;
 use nozomi_syntax::table::{HashMap, HashSet, New};
 
+/// The numbers that few programs have. The runtime makes code for each kind of number.
+const RARE: [&str; 4] = ["i8", "i16", "u16", "f32"];
+
 #[derive(Debug)]
 struct Item<'a> {
     /// With the comments and attributes before it.
@@ -85,6 +88,44 @@ pub(super) fn needed(code: &str, library: &[Span], runtime: &str) -> (Vec<bool>,
     let runtime = of_runtime.filter(|(_, stays)| **stays).map(|(item, _)| item.text).collect();
     stays.truncate(library.len());
     (stays, runtime)
+}
+
+/// The runtime without the numbers that nothing in the program names, in lists such as
+/// `ints!(i8 i16 i32);`.
+pub(super) fn without_rare_numbers(code: &str, runtime: &str) -> String {
+    // Every number can become an `f32`.
+    let is_named = |rare: &str| {
+        let mut others = runtime.lines().filter(|line| !is_list(line) && !is_for_f32(line) && !line.contains("to_f32"));
+        code.contains(rare) || others.any(|line| line.contains(rare))
+    };
+    let unneeded: Vec<&str> = RARE.into_iter().filter(|rare| !is_named(rare)).collect();
+    let mut out = String::with_capacity(runtime.len());
+
+    for line in runtime.split_inclusive('\n').filter(|line| !is_for_f32(line) || !unneeded.contains(&"f32")) {
+        if !is_list(line) {
+            out += line;
+            continue;
+        }
+
+        let without = |line: String, number: &&str| {
+            let atomic = format!("{number} Atomic{} ", number.to_uppercase());
+            line.replace(&atomic, "").replace(&format!("{number} "), "")
+        };
+        out += &unneeded.iter().fold(line.to_string(), without);
+    }
+
+    out
+}
+
+/// A call of a macro in one line, which makes no function by itself.
+fn is_list(line: &str) -> bool {
+    let is_name = |name: &str| name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
+    let call = line.split_once('!').filter(|(name, _)| is_name(name) && *name != "macro_rules");
+    call.is_some_and(|(_, rest)| rest.trim_end().ends_with([';', '}']) && !rest.contains("fn "))
+}
+
+fn is_for_f32(line: &str) -> bool {
+    line.starts_with("impl Float for f32 ")
 }
 
 /// One of the library, which can have its rest in a second one.
@@ -244,6 +285,21 @@ makes!(one two);
         let second = code[0].len() + code[1].len();
         let library = [code[0].len()..second, second..second + code[2].len()];
         assert_eq!(needed(&code.concat(), &library, runtime), (vec![true, false], runtime.into()));
+    }
+
+    #[test]
+    fn a_number_that_nothing_names_is_in_no_list() {
+        let runtime = "ints!(i8 i16 i32);\natomic_ints!(i8 AtomicI8 i16 AtomicI16 i32 AtomicI32);\n";
+        let without = "ints!(i32);\natomic_ints!(i32 AtomicI32);\n";
+        assert_eq!(without_rare_numbers("", runtime), without);
+        let with_i8 = "ints!(i8 i32);\natomic_ints!(i8 AtomicI8 i32 AtomicI32);\n";
+        assert_eq!(without_rare_numbers("5_i8", runtime), with_i8);
+        let port = "fn port() -> i8 { 5 }\n";
+        assert_eq!(without_rare_numbers("", &format!("{runtime}{port}")), format!("{with_i8}{port}"));
+
+        let floats = "floats!(f32 f64);\nimpl Float for f32 { }\nfn to_f32(self) -> f32;\n";
+        assert_eq!(without_rare_numbers("", floats), "floats!(f64);\nfn to_f32(self) -> f32;\n");
+        assert_eq!(without_rare_numbers("x: f32", floats), floats);
     }
 
     #[test]

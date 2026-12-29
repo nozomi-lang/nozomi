@@ -578,6 +578,11 @@ impl<'a> Printer<'a> {
             let (stays, runtime) = needed::needed(&self.out, &library, &runtime);
             let unneeded = library.into_iter().zip(stays).filter(|(_, stays)| !stays);
             self.leave_out(unneeded.map(|(at, _)| at));
+            // A crate can give a program numbers whose type it doesn't name.
+            let runtime = match self.program.crates.is_used() {
+                true => runtime,
+                false => needed::without_rare_numbers(&self.out, &runtime),
+            };
             self.out.push_str(&runtime);
         }
 
