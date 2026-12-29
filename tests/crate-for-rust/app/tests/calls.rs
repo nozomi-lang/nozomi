@@ -141,6 +141,8 @@ fn two_crates_at_once() {
     let more = greeting::more(item);
     assert_eq!(greeting::greet("Ada", more), "hello Ada, 2");
     assert_eq!(greeting::Item::default().count, 0);
+    assert!(greeting::within(2, more) && !greeting::within(1, more));
+    assert_eq!((greeting::join(&[item, more]).count, greeting::race(7)), (3, 7));
     assert_eq!(pricing::total(&[tea(more.count)]), 500);
 }
 

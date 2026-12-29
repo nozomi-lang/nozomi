@@ -526,6 +526,17 @@ fn the_help_names_a_type_that_works() {
 }
 
 /// The second is the library of a package, which has its name.
+/// The language has a `within` and a `join` too.
+#[test]
+fn a_function_can_have_a_name_of_the_language() {
+    let interface = "val within : u32 -> u32 -> bool\nval join : u32 -> u32 -> u32\n";
+    let folder = files("own-names", interface, "let within most n = n <= most\nlet join a b = a * 10 + b\n");
+    make(&folder);
+    let program = "#include <stdio.h>\n#include \"out/pricing.h\"\n\
+                   int main(void) { printf(\"%u %d\\n\", pricing_join(4, 2), pricing_within(1, 2)); }\n";
+    assert_eq!(in_c(&folder, program), (Some(0), "42 0\n".into()));
+}
+
 #[test]
 fn a_program_can_have_two_of_them() {
     let folder = files("two", "val show : u32 -> ()\n", "let show x = print \"the price is #{x}\"\n");

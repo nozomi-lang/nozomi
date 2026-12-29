@@ -97,7 +97,7 @@ impl<'a> Lowerer<'a> {
 
         for (number, (name, part, span)) in listed.parts.iter().enumerate() {
             let part = match part {
-                ListedAs::Fn => self.free_function(self.t.free_fns[name], span, listed, number),
+                ListedAs::Fn => self.free_function(self.function_of_main(name), span, listed, number),
                 ListedAs::Const => {
                     let (constant, f) = self.constant(name, span);
                     let function = name.to_lowercase();
@@ -131,17 +131,25 @@ impl<'a> Lowerer<'a> {
         (out, made)
     }
 
+    /// `within` is a function of the language too, so the one of the main file is `Main.within`.
+    pub(super) fn function_of_main(&self, name: &str) -> &'a FnDef {
+        let own = || self.t.free_fns.get(&format!("{}{name}", crate::link::OWN));
+        self.t.free_fns.get(name).or_else(own).expect("the linker found it")
+    }
+
     fn free_function(&mut self, def: &'a FnDef, span: &Span, listed: &Listed, number: usize) -> ListedFn {
+        let name = crate::link::written_name(&def.name);
+
         let (why, help) = match () {
             _ if def.is_async => ("it is `async`", "list a function that waits for it"),
             _ if def.is_unsafe => ("it is `unsafe`", "list a safe function that calls it"),
             _ if functions::is_concrete(&self.t.fns[&(def as *const _)]) => {
-                return self.listed_function(def, None, &def.name, span, listed, number);
+                return self.listed_function(def, None, name, span, listed, number);
             }
-            _ => return self.generic_function(def, None, &def.name, span, listed, number),
+            _ => return self.generic_function(def, None, name, span, listed, number),
         };
 
-        self.refuse(&def.name, span, why, help);
+        self.refuse(name, span, why, help);
         ListedFn::new(String::new(), vec![], Ty::Unit, span)
     }
 

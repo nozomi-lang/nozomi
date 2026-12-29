@@ -30,7 +30,7 @@ impl<'a> Lowerer<'a> {
                     let shown = format!("{}.{name}", crate::link::short_name(of));
                     (def.expect("the linker found it"), Some(of.clone()), shown)
                 }
-                _ => (self.t.free_fns[name], None, name.clone()),
+                _ => (self.function_of_main(name), None, name.clone()),
             };
             all.push(self.function_for_c(def, of, &shown, span, listed, number));
         }

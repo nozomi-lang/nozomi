@@ -4,3 +4,7 @@ struct Item deriving Default, Copy
 val greet : &String -> &Item -> String
 /// An item of the other crate has the same name.
 val more : Item -> Item
+/// The language has functions of these names too.
+val within : u32 -> Item -> bool
+val join : &Vector<Item> -> Item
+val race<T> : T -> T

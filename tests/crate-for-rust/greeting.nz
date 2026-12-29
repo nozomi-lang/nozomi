@@ -1,2 +1,5 @@
 let greet name item = "hello #{name}, #{item.count}"
 let more item = Item { count: item.count + 1 }
+let within most item = item.count <= most
+let join items = Item { count: (items.map .count).sum }
+let race x = x
