@@ -76,6 +76,10 @@ certificates that it trusts are those that Firefox trusts. **They are a part of 
 so they age with it:** new ones come and old ones are taken back, a few each year. Run
 `nozomi update` and build a program again from time to time, even if nothing else changes.
 
+The encryption is that of [ring](https://github.com/briansmith/ring), because a program with it is
+1.5 MB smaller and its first build takes half as long as with `aws-lc-rs`, the default of rustls. The
+package also works beside a crate that turns on `aws-lc-rs`.
+
 For the certificate of a company or of a test, name a file with it in `SSL_CERT_FILE`. It is
 trusted besides the others:
 
