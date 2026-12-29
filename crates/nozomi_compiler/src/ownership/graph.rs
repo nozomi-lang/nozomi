@@ -1056,7 +1056,7 @@ impl Builder<'_> {
                 let error = if let Ty::Result(_, e) = &**result { e.clone() } else { Box::new(Ty::Unit) };
                 Some(self.closure(&[(name.clone(), Ty::Tasks(error))], body, false, true, span))
             }
-            Kind::Keeping(values, _) => self.parts(values.iter().map(|v| &v.1), e, None),
+            Kind::Keeping(values, work) => self.keeping(values, work, e),
             Kind::Tuple(xs) | Kind::Variant(_, xs) => self.parts(xs.iter(), e, lasts),
             Kind::Vector(xs) => self.parts(xs.iter(), e, None),
             Kind::Struct(fields) => {
@@ -1358,6 +1358,34 @@ impl Builder<'_> {
         // The parts of a tuple stay apart, and those of a type of the program don't.
         let is_one = self.uses(&e.ty) == Uses::All;
         self.holds(&e.ty).then(|| if is_one { self.made(from, &e.ty, &e.span) } else { self.held(from, &e.span) })
+    }
+
+    /// A future and the values that it takes along, which are gone when it is. So the
+    /// function that it runs can't keep a borrow of one in something else.
+    fn keeping(&mut self, values: &[(String, Expr)], work: &Expr, e: &Expr) -> Option<usize> {
+        self.scope(false, |b| {
+            let mut from = Vec::new();
+
+            for (name, x) in values {
+                b.keeps_mut_borrow |= is_mut_borrow(&x.ty);
+                let value = b.value(x);
+                let local = b.declare(name, &x.ty, &x.span);
+
+                if let Kind::Move(of) = &x.kind {
+                    if let Kind::Local(name) = &of.kind {
+                        b.locals[local].name = source_name(name).map(String::from);
+                    }
+                }
+
+                if let Some(value) = value {
+                    b.then(Act::Hold { to: local, from: vec![From::Same(value)] }, &x.span);
+                    from.push(From::Same(value));
+                }
+            }
+
+            b.scope(true, |b| b.value(work));
+            b.holds(&e.ty).then(|| b.made(from, &e.ty, &e.span))
+        })
     }
 
     fn holes(&mut self, parts: &[Part], span: &Span) {

@@ -1,0 +1,3 @@
+13: error[borrow-outlives-value]: this value doesn't live long enough for this borrow
+19: error[borrow-outlives-value]: `text` doesn't live long enough for this borrow
+25: error[borrow-outlives-value]: `text` doesn't live long enough for this borrow

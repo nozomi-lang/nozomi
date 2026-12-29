@@ -1,0 +1,32 @@
+/// A future takes along what only it has. That is gone after the `await`, so what the
+/// function keeps can't be a borrow of it.
+let async put_later (all: &mut Vector<&String>) (text: &String) =
+  _ = await Time.sleep (millis 1)
+  all.push text
+
+let async send_later (all: &Channel<&String>) (text: &String) =
+  _ = await Time.sleep (millis 1)
+  _ = all.try_send text
+
+let async made_here () =
+  let mut all: Vector<&String> = []
+  let work = put_later &mut all "a".upper
+  await work
+  print all[0]
+
+let async in_a_function () =
+  let mut all: Vector<&String> = []
+  let put = fun text -> put_later &mut all text
+  await put "a".upper
+  print all[0]
+
+let async in_a_channel () =
+  let all: Channel<&String> = Channel.new 2
+  let send = fun (text: String) -> send_later all text
+  await send "a".upper
+  print "#{all.try_recv:?}"
+
+let async main () =
+  await made_here
+  await in_a_function
+  await in_a_channel
