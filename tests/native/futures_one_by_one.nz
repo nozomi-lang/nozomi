@@ -1,0 +1,36 @@
+/// A function that changes something can be called again when its last future is done.
+let async count (total: &mut u32) =
+  let old = total
+  _ = await Time.sleep (millis 1)
+  total = old + 1
+
+let async length (text: &String) : usize =
+  _ = await Time.sleep (millis 1)
+  text.len
+
+let async main () =
+  let mut n = 0u32
+  let f = fun () -> count &mut n
+  await Task.scope fun tasks ->
+    tasks.spawn (f ())
+  await Task.scope fun _tasks ->
+    for _ in 0..2
+      await f ()
+  let g = fun () -> f ()
+  for _ in 0..2
+    await g ()
+    await Task.scope fun tasks ->
+      tasks.spawn (g ())
+  let made_inside = fun () ->
+    let h = fun () -> count &mut n
+    h ()
+  await made_inside ()
+  await made_inside ()
+  print n
+  // It only looks at the text, so there can be many.
+  let text = "Nozomi"
+  let look = fun () -> length text
+  let both = fun () -> join (look ()) (look ())
+  let (a, b) = await both ()
+  let all = await join_all [look (), look (), look ()]
+  print "#{a + b} #{all:?}"

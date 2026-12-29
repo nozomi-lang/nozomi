@@ -1,0 +1,94 @@
+/// A function that changes something can have only one future at a time, also in a loop,
+/// inside another function, or in the tasks of a scope.
+let async count (total: &mut u32) =
+  let old = total
+  _ = await Time.sleep (millis 1)
+  total = old + 1
+
+struct Counter
+  n: u32
+
+impl Counter
+  let async up &mut self = await count &mut self.n
+
+let async in_a_loop () =
+  let mut n = 0u32
+  await Task.scope fun tasks ->
+    let f = fun () -> count &mut n
+    for _ in 0..2
+      tasks.spawn (f ())
+  print n
+
+let async in_a_scope () =
+  let mut n = 0u32
+  let f = fun () -> count &mut n
+  await Task.scope fun tasks ->
+    tasks.spawn (f ())
+    tasks.spawn_isolated (f ())
+  print n
+
+let async in_a_function () =
+  let mut n = 0u32
+  let f = fun () -> count &mut n
+  let g = fun () -> join (f ()) (f ())
+  _ = await g ()
+  let h = fun () -> f ()
+  _ = await race (h ()) (h ())
+  print n
+
+let async two_deep () =
+  let mut n = 0u32
+  let f = fun () -> count &mut n
+  let g = fun () ->
+    let h = fun () -> f ()
+    join (h ()) (h ())
+  _ = await g ()
+  print n
+
+let nested (f: () -> async ()) (depth: u32) : async () =
+  if depth == 0 then f () else nested f (depth - 1)
+
+let async made_inside () =
+  let mut n = 0u32
+  let f = fun () ->
+    let h = fun () -> count &mut n
+    h ()
+  _ = await join (f ()) (f ())
+  let g = fun () -> nested (fun () -> count &mut n) 2
+  _ = await join (g ()) (g ())
+  print n
+
+let async in_a_list () =
+  let mut n = 0u32
+  let f = fun () -> count &mut n
+  let g = fun () -> join_all ([1u32, 2].map fun _ -> f ())
+  _ = await g ()
+  print n
+
+let async of_a_method () =
+  let mut counter = Counter { n: 0 }
+  let up = fun () -> counter.up
+  await Task.scope fun tasks ->
+    for _ in 0..2
+      tasks.spawn (up ())
+  print counter.n
+
+let async changed_meanwhile () =
+  let mut n = 0u32
+  let f = fun () -> count &mut n
+  let g = fun () ->
+    let work = f ()
+    n += 1
+    work
+  await g ()
+  print n
+
+let async main () =
+  await in_a_loop
+  await in_a_scope
+  await in_a_function
+  await two_deep
+  await made_inside
+  await in_a_list
+  await of_a_method
+  await changed_meanwhile

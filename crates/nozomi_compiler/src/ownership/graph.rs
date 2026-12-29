@@ -50,7 +50,7 @@ pub struct Local {
 pub struct Closure {
     pub span: Span,
     /// The `Local::is_env` that stands for what it has.
-    env: usize,
+    pub env: usize,
     /// Does it give a future, which can borrow what the closure has?
     pub gives_future: bool,
     /// The first thing that it changes.

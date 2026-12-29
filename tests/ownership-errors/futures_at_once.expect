@@ -1,0 +1,10 @@
+19: error[borrow-conflict]: `f` changes `n`, and a future that it gave can still do that
+27: error[borrow-conflict]: `f` changes `n`, and a future that it gave can still do that
+33: error[borrow-conflict]: `f` changes `n`, and a future that it gave can still do that
+36: error[borrow-conflict]: `h` changes `n`, and a future that it gave can still do that
+44: error[borrow-conflict]: `h` changes `n`, and a future that it gave can still do that
+56: error[borrow-conflict]: `f` changes `n`, and a future that it gave can still do that
+58: error[borrow-conflict]: `g` changes `n`, and a future that it gave can still do that
+64: error[borrow-conflict]: this function changes `f`, so there can't be several of its futures at once
+73: error[borrow-conflict]: `up` changes `counter`, and a future that it gave can still do that
+81: error[borrow-conflict]: `n` is still borrowed, so it can't be changed or moved here

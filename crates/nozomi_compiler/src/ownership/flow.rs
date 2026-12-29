@@ -43,8 +43,7 @@ enum Use {
 pub fn errors(graph: &Graph) -> (Vec<CheckError>, Closures) {
     let (mut errors, mut closures) = (Vec::new(), Closures::default());
 
-    for body in &graph.bodies {
-        let mut flow = Flow::new(graph, body);
+    for mut flow in flows(graph) {
         flow.find_errors();
         errors.append(&mut flow.errors);
         closures.lending.extend(flow.lending);
@@ -65,12 +64,33 @@ pub fn errors(graph: &Graph) -> (Vec<CheckError>, Closures) {
 
 /// The parameters that are functions and that this one has several futures of at once.
 pub fn together(graph: &Graph) -> BTreeSet<usize> {
-    let all = graph.bodies.iter().map(|body| {
-        let mut flow = Flow::new(graph, body);
+    let all = flows(graph).into_iter().map(|mut flow| {
         flow.find_errors();
         flow.together
     });
     all.flatten().collect()
+}
+
+/// One for each body. Each closure knows which functions from outside give futures that
+/// borrow what those have.
+fn flows(graph: &Graph) -> Vec<Flow<'_>> {
+    let mut lending = HashSet::new();
+    let mut all = Vec::new();
+
+    // A closure comes before the body that it is in.
+    for body in graph.bodies.iter().rev() {
+        let mut flow = Flow::new(graph, body);
+        flow.lending_outside = lending.clone();
+
+        if graph.bodies.len() > 1 {
+            lending.extend(flow.lending_functions());
+        }
+
+        all.push(flow);
+    }
+
+    all.reverse();
+    all
 }
 
 /// The types of the functions stored here whose futures borrow what the function has.
@@ -255,6 +275,8 @@ struct Flow<'a> {
     /// See `Closures::lending` and `Lending::together`.
     lending: HashSet<Span>,
     together: BTreeSet<usize>,
+    /// The functions from outside a closure whose futures borrow what those functions have.
+    lending_outside: HashSet<usize>,
     errors: Vec<CheckError>,
     reported: HashSet<(usize, usize)>,
     /// The borrows that were an error already, because their place was lent.
@@ -350,6 +372,7 @@ impl<'a> Flow<'a> {
             brief,
             lending,
             together,
+            lending_outside: HashSet::new(),
             errors,
             reported,
             clashing,
@@ -873,9 +896,12 @@ impl<'a> Flow<'a> {
     fn results(&self, state: &State, function: usize) -> Borrows {
         let of = |b: &usize| &self.locals[self.borrowed(*b).0.local];
         let results = self.results_of(state, function);
-        let given = results.iter().flat_map(|&l| state.held(l)).filter(|b| of(b).given.is_none() && !of(b).is_env);
+        // What a closure around this one has, its caller still has to know.
+        let own_env: Vec<usize> = results.iter().filter_map(|&l| Some(self.locals[l].closure.as_ref()?.env)).collect();
+        let is_own_env = |b: &usize| own_env.contains(&self.borrowed(*b).0.local);
+        let given = results.iter().flat_map(|&l| state.held(l)).filter(|b| of(b).given.is_none() && !is_own_env(b));
         let mut all: Borrows = given.copied().collect();
-        let is_lending = self.is_lending(state, &results);
+        let is_lending = self.is_lending(state, &results) || self.lends_from_outside(state, function).is_some();
 
         if is_lending || !self.unknown(state, function, &results).is_empty() {
             let own = state.held(function).iter().filter(|b| of(b).given.is_none() && of(b).result_of.is_none());
@@ -898,6 +924,37 @@ impl<'a> Flow<'a> {
     /// Does it give a future that borrows what the function owns or changes?
     fn is_lending(&self, state: &State, results: &BTreeSet<usize>) -> bool {
         self.env_borrows(state, results).next().is_some()
+    }
+    /// The function from outside this closure that it is, if that one is `is_lending`.
+    fn lends_from_outside(&self, state: &State, function: usize) -> Option<usize> {
+        let reached = self.reached(function, state, Borrows::new());
+        let mut all = reached.into_iter().map(|b| self.borrowed(b).0.local);
+        all.find(|l| self.lending_outside.contains(l))
+    }
+    /// The variables with a function that `is_lending`, which a closure could use.
+    fn lending_functions(&self) -> HashSet<usize> {
+        let mut all = HashSet::new();
+        let captured = self.graph.bodies.iter().flat_map(|b| &b.captures).map(|c| c.place.local);
+        let captured: HashSet<usize> = captured.filter(|&l| matches!(self.locals[l].ty.strip(), Ty::Fn(..))).collect();
+
+        if captured.is_empty() {
+            return all;
+        }
+
+        self.for_each_state(&self.states(), |i, state| {
+            let Some((place, _)) = step_on(&self.nodes[i].act) else { return };
+            let l = place.local;
+
+            if captured.contains(&l) && !all.contains(&l) {
+                let is_lending = self.is_lending(state, &self.results_of(state, l));
+
+                if is_lending || self.lends_from_outside(state, l).is_some() {
+                    all.insert(l);
+                }
+            }
+        });
+
+        all
     }
     fn env_borrows<'s>(&'s self, state: &'s State, results: &'s BTreeSet<usize>) -> impl Iterator<Item = usize> + 's {
         // Anything else than a future that does this is an error where the closure is.
@@ -1154,12 +1211,18 @@ impl<'a> Flow<'a> {
                 continue;
             }
 
+            // The future that a function gave can go on without it.
+            let is_end = matches!(act, Act::End(_));
+
+            if is_end && !self.nodes[b].is_for_later && self.outlasts(state, place.local) {
+                continue;
+            }
+
             if !self.reported.insert((b, place.local)) {
                 continue;
             }
 
             match act {
-                Act::End(_) if !self.nodes[b].is_for_later && self.outlasts(state, place.local) => {}
                 Act::End(_) => {
                     let user = self.dropped_after[i]
                         .iter()
@@ -1401,16 +1464,19 @@ impl<'a> Flow<'a> {
             }
             Act::Together(function) => {
                 let results = self.results_of(state, *function);
+                let from_outside = self.lends_from_outside(state, *function);
 
-                if !self.is_lending(state, &results) {
+                if from_outside.is_none() && !self.is_lending(state, &results) {
                     self.together.extend(self.unknown(state, *function, &results));
                     return;
                 }
 
-                let changes = results.iter().filter_map(|&l| self.locals[l].closure.as_ref()?.changes.as_ref()).next();
+                let of_closure = |&l: &usize| self.locals[l].closure.as_ref()?.changes.as_ref();
+                let changes = results.iter().filter_map(of_closure).map(|(place, at)| (self.name(place), at)).next();
+                let outside = || from_outside.and_then(|l| self.locals[l].function.changes.as_ref());
 
-                let (what, notes) = match changes {
-                    Some((place, at)) => (self.name(place), vec![(at.clone(), "it is changed here".to_string())]),
+                let (what, notes) = match changes.or_else(|| outside().map(|(name, at)| (name.clone(), at))) {
+                    Some((name, at)) => (name, vec![(at.clone(), "it is changed here".to_string())]),
                     None => ("something".to_string(), vec![]),
                 };
 
