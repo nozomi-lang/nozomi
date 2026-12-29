@@ -540,22 +540,39 @@ let async main () : Result<(), String> = await all
     );
     assert_eq!(printed(&folder.join("tool")), "Ok \"3\"\nOk \"6\" Ok \"5\"\nOk \"5\"\n10\n");
 
-    write(
-        &folder,
-        "tool/src/main.nz",
-        r##"use Rust.prices.serve
+    let tool = folder.join("tool");
+    let gives = r##"use Rust.prices.serve
 
 let async main () : Result<u8, String> =
   _ = try (await serve |> .map_err fun e -> "#{e}")
   print "it runs"
   Ok 7
-"##,
-    );
-    let tool = folder.join("tool");
-    assert_eq!(nozomi(&tool, &["build"]), ok("built target/release/tool\n"));
+"##;
+    // The task still waits for the crate then.
+    let exits = r##"use Rust.prices.{Server, serve}
 
-    for (program, args) in [(env!("CARGO_BIN_EXE_nozomi"), &["run"][..]), ("target/release/tool", &[])] {
-        let out = Command::new(program).args(args).current_dir(&tool).env_remove("RUSTUP_TOOLCHAIN").output().unwrap();
-        assert_eq!((String::from_utf8_lossy(&out.stdout).as_ref(), out.status.code()), ("it runs\n", Some(7)));
+let async asks (server: Server) =
+  while true
+    _ = await server.price "tea"
+
+let async main () =
+  let server = await serve |> .unwrap
+  await Task.scope fun tasks ->
+    tasks.spawn (asks server)
+    _ = await Time.sleep (millis 20)
+    print "it runs"
+    Process.exit 7
+"##;
+
+    for source in [gives, exits] {
+        write(&tool, "src/main.nz", source);
+        assert_eq!(nozomi(&tool, &["build"]), ok("built target/release/tool\n"));
+
+        for (program, args) in [(env!("CARGO_BIN_EXE_nozomi"), &["run"][..]), ("target/release/tool", &[])] {
+            let mut command = Command::new(program);
+            let out = command.args(args).current_dir(&tool).env_remove("RUSTUP_TOOLCHAIN").output().unwrap();
+            let (printed, said) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            assert_eq!((&*printed, out.status.code()), ("it runs\n", Some(7)), "{program} {source}: {said}");
+        }
     }
 }

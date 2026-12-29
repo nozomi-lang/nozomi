@@ -102,6 +102,11 @@ impl Task {
         self.timer.take().map(|place| HERE.with(|h| h.timers.borrow_mut().remove(&place)));
     }
 }
+impl Drop for Task {
+    /// Only the end of the program leaves one that isn't done. What it holds stays then, as
+    /// everything else does.
+    fn drop(&mut self) { std::mem::forget(self.work.get_mut().take()) }
+}
 struct Runtime {
     ready: RefCell<VecDeque<Rc<Task>>>,
     timers: RefCell<BTreeMap<(Instant, u64), Rc<Task>>>,
