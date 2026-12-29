@@ -12,4 +12,6 @@ let main () =
   assert cards.len == 10
   let chance: f64 = rng.random
   assert chance < 1.0
+  let part: f64 = rng.random_range (0.0..0.5)
+  assert part < 0.5
   print "#{cards.sum} #{rng.random_bool 1.0}"

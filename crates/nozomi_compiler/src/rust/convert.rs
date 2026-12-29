@@ -390,11 +390,19 @@ impl Printer<'_> {
             }
         }
 
-        // `0..=255` has no end that fits a `u8`, so it stays as it is.
-        if let (Kind::Range(a, b, true), RustTy::AnyRange(_)) = (&x.kind, t) {
+        // `0..=255` has no end that fits a `u8`, so it stays as it is, and so do floats.
+        let range = match (&x.kind, t) {
+            (Kind::Range(a, b, true), RustTy::AnyRange(_)) => Some((a, b, "..=")),
+            (Kind::Range(a, b, false), RustTy::Range(_) | RustTy::AnyRange(_)) if matches!(a.ty, Ty::Float(_)) => {
+                Some((a, b, ".."))
+            }
+            _ => None,
+        };
+
+        if let Some((a, b, dots)) = range {
             put!(self, "(");
             self.expr(a);
-            put!(self, "..=");
+            put!(self, "{dots}");
             self.expr(b);
             return put!(self, ")");
         }

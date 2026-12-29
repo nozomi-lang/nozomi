@@ -381,6 +381,16 @@ impl<'a> Lowerer<'a> {
 
     /// An argument for a parameter of this type.
     fn given(&mut self, a: &Arg<'a>, t: &RustTy, span: &Span) -> Expr {
+        if let Arg::Ast(e) = a {
+            match (&e.kind, t) {
+                (ExprKind::Range { .. }, RustTy::AnyRange(_))
+                | (ExprKind::Range { inclusive: false, .. }, RustTy::Range(_)) => {
+                    self.rust_ranges.insert(e.span.start);
+                }
+                _ => {}
+            }
+        }
+
         match t {
             RustTy::Ref(_, f) | RustTy::Box(f) if matches!(**f, RustTy::Fn(..)) => self.given(a, f, span),
             t if t.lends_copies() => {

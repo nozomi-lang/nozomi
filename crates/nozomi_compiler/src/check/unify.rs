@@ -301,6 +301,14 @@ impl<'a> Checker<'a> {
         }
     }
 
+    pub(super) fn is_float(&self, t: &Ty) -> bool {
+        match self.resolve(t) {
+            Ty::Var(v) => self.vars[v as usize].kind == Kind::Float,
+            Ty::Con(n, _) => FLOATS.contains(&n.as_str()),
+            _ => false,
+        }
+    }
+
     /// Whether `t` is of that kind; if not, it has told so.
     pub(super) fn require_kind(&mut self, t: &Ty, kind: Kind, span: &Span, what: &str) -> bool {
         let fits = match self.resolve(t) {

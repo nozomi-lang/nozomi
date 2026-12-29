@@ -214,6 +214,8 @@ struct Lowerer<'a> {
     from: Option<Span>,
     /// Where the `&` before each borrowed value is, by the place of the value.
     and_signs: HashMap<usize, Span>,
+    /// Where the ranges are that Rust gets, which can have floats.
+    rust_ranges: HashSet<usize>,
     /// What `x` is in `x |> .name`, by the name that it gets.
     piped: HashMap<String, Span>,
     /// See `Program::borrows`.
@@ -325,6 +327,7 @@ fn lower_from<'a>(
         stored_borrows: HashSet::new(),
         lent_from: HashMap::new(),
         and_signs: HashMap::new(),
+        rust_ranges: HashSet::new(),
         piped: HashMap::new(),
         from: None,
         sees_copies: false,

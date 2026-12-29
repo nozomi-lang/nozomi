@@ -378,6 +378,12 @@ impl<'a> Lowerer<'a> {
             ExprKind::Range { start, end, inclusive } => {
                 let (a, b) = (self.scalar(start), self.scalar(end));
                 let t = a.ty.clone();
+
+                if matches!(t, Ty::Float(_)) && !self.rust_ranges.contains(&span.start) {
+                    self.error("type-mismatch", span, format!("a range needs an integer, found `{t}`"));
+                    return unit(span);
+                }
+
                 ex(Kind::Range(bx(a), bx(b), *inclusive), Ty::Range(bx(t)), span)
             }
             ExprKind::Todo => ex(Kind::Todo, want.cloned().unwrap_or(Ty::Unit), span),

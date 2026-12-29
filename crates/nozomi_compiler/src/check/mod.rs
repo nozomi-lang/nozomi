@@ -566,6 +566,8 @@ pub struct Checker<'a> {
     late_calls: Vec<(Ty, Vec<(Option<String>, Ty, Span)>)>,
     /// The arguments that are a name or a literal.
     plain_args: HashSet<Span>,
+    /// The arguments that are ranges.
+    range_args: HashSet<Span>,
     /// Each `text.contains` and the like.
     searches: HashSet<Span>,
     /// The `','` in `text.split ','`, by its `text.split`.
@@ -783,6 +785,7 @@ impl<'a> Checker<'a> {
             changed_entries: HashSet::new(),
             late_calls: Vec::new(),
             plain_args: HashSet::new(),
+            range_args: HashSet::new(),
             searches: HashSet::new(),
             written_chars: HashMap::new(),
             is_eval: false,

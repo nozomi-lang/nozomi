@@ -440,9 +440,15 @@ impl<'a> Checker<'a> {
                 let a = self.infer(start);
                 let b = self.infer(end);
                 self.expect(&a, &b, &end.span);
-                self.require_kind(&a, Kind::Int, span, "a range");
-                // Where the range ends depends on its type.
-                self.int_ops.push((span.clone(), a.clone()));
+
+                // A Rust function can take one of floats, and only lowering knows which are
+                // from Rust.
+                if !self.range_args.contains(span) || !self.is_float(&a) {
+                    self.require_kind(&a, Kind::Int, span, "a range");
+                    // Where the range ends depends on its type.
+                    self.int_ops.push((span.clone(), a.clone()));
+                }
+
                 Ty::Con("Range".into(), vec![a])
             }
             ExprKind::End => con("usize"),
@@ -458,6 +464,8 @@ impl<'a> Checker<'a> {
     /// arguments may have told what the closures take.
     fn arguments(&mut self, f: &Ty, piped: Option<(&Ty, &Span)>, args: &'a [Arg]) -> Vec<(Option<String>, Ty, Span)> {
         let is_closure = |a: &Arg| matches!(a.value.kind, ExprKind::Closure { .. });
+        let ranges = args.iter().filter(|a| matches!(a.value.kind, ExprKind::Range { .. }));
+        self.range_args.extend(ranges.map(|a| a.value.span.clone()));
         let mut types: Vec<Option<Ty>> = args.iter().map(|a| (!is_closure(a)).then(|| self.infer(&a.value))).collect();
 
         if args.iter().any(is_closure) {

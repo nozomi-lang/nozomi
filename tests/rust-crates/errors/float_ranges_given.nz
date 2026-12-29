@@ -1,0 +1,8 @@
+use Rust.shapes.center
+
+let first (r: Range<f64>) = r.start
+
+let main () =
+  print (center (0.0..1.0))
+  print (first (0.0..1.0))
+  print (center (0.0..=1.0))

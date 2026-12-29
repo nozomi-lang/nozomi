@@ -1,0 +1,6 @@
+/// Only Rust takes a range of floats.
+let main () =
+  for x in 0.0..1.0
+    print x
+  let whole = 0.0..1.0
+  print whole.start

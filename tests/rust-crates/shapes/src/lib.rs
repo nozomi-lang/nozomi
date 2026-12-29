@@ -1769,6 +1769,14 @@ where
     }
 }
 
+/// The middle of a range that Rust gets as it is.
+pub fn center(range: std::ops::Range<f64>) -> f64 {
+    (range.start + range.end) / 2.0
+}
+pub fn is_in(range: impl std::ops::RangeBounds<f64>, x: f64) -> bool {
+    range.contains(&x)
+}
+
 /// Types of a crate that only this one uses, and in two versions.
 pub mod packs {
     use shapes_packs::{Kilos, Pack, Weighed};

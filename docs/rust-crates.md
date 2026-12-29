@@ -155,6 +155,18 @@ let page (url: Url) = Page { pairs: url.query_pairs.collect, url }
 
 ## Ranges and Lists of Fixed Length
 
+A range that is written out in the call can also be one of floats, which Nozomi doesn't have
+elsewhere. With `rand = "0.10"`:
+
+```fsharp
+use Rust.rand.RngExt
+
+let main () =
+  let mut rng = Rust.rand.rng
+  let part: f64 = rng.random_range (0.0..1.0)
+  print (part < 1.0)
+```
+
 A list that is written out can be an array, such as Rust's `[i32; 4]`. So
 `SmallVec.from [1i32, 2, 3, 4]` works, and `SmallVec.from &numbers` copies from a list of any
 length.

@@ -1,0 +1,2 @@
+7: error[type-mismatch]: a range needs an integer, found `f64`
+8: error[type-mismatch]: a range needs an integer, found `f64`
