@@ -39,10 +39,10 @@ let changing () =
       _ = v.pop },
     Rule { name: "turn", apply: fun v -> v.reverse },
     Rule { name: "again", apply: fun v -> v.push v[0] },
-    Rule { name: "start", apply: fun v -> start_with (&mut v) "zero" },
+    Rule { name: "start", apply: fun v -> start_with &mut v "zero" },
   ]
   for rule in &rules
-    (rule.apply) (&mut some)
+    (rule.apply) &mut some
     print "#{rule.name}: #{some:?}"
   print words.len
 

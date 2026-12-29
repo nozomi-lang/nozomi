@@ -14,7 +14,7 @@ let main () =
   let borrowed = &person
 
   print (greet name '!')
-  print (shout (&mut name))
+  print (shout &mut name)
 
   let plain = "#{name}/#{person.name}/#{borrowed.name}/#{person.age}"
   let pair = ("left", "right")

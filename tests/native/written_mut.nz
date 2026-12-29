@@ -40,7 +40,7 @@ let main () =
 
   let mut n: u32 = 1
   let mut m: u32 = 1
-  let held = either (&mut n) (&mut m) false
+  let held = either &mut n &mut m false
   held.count += 1
   let again = Held { count: &mut held.count }
   again.count += 1

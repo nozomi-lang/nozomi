@@ -163,5 +163,5 @@ let main () =
   print "#{copy [1u32]:?} #{copy ["x".clone]:?} #{copy [&names[0]]:?} #{n}"
 
   let mut given: Vector<&String> = []
-  add (&mut given) [&names[1], &names[0]]
+  add &mut given [&names[1], &names[0]]
   print "#{given:?}"

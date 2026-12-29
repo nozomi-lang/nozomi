@@ -53,7 +53,7 @@ let main () =
 
   // Rust changes its twin, and the value here follows.
   let mut copy = user.clone
-  blank_out (&mut copy)
+  blank_out &mut copy
   let old = user.clear
   print "[#{copy.name}] [#{user.name}] #{user.roles.len} #{old.name}"
 
@@ -71,5 +71,5 @@ let main () =
   let mut rule: Rule = .Both { first: .Not .Any, count: 2, second: .Any }
   print "#{rule.shown} #{rule.clone.both .Any}"
   print "#{keep [rule.clone] (fun r -> r.shown != ""):?}"
-  blank_out (&mut rule)
+  blank_out &mut rule
   print "#{rule:?}"

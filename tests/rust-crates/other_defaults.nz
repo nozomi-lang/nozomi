@@ -12,7 +12,7 @@ let add (prices: &mut QuickTable<u8, u32>) (id: u8) (price: u32) : u64 = prices.
 
 let main () =
   let mut prices: QuickTable<u8, u32> = QuickTable.with_state Quick
-  print (add (&mut prices) 3 30)
+  print (add &mut prices 3 30)
   print (prices.insert 4 40)
   print "#{prices.get 3:?} #{prices.get 5:?} #{prices.len}"
 

@@ -43,11 +43,11 @@ let main () =
   print "#{(Around.hold (rich 10)).debugged} #{(Around.hold "tea").again}"
 
   let mut more = [1u32]
-  extended (&mut more) 2u32
+  extended &mut more 2u32
   let mut text = "a"
-  extended (&mut text) 'b'
-  extended (&mut text) "cd"
+  extended &mut text 'b'
+  extended &mut text "cd"
   let mut names = ["Kai"]
-  extended (&mut names) "Mia"
+  extended &mut names "Mia"
   print "#{more:?} #{text} #{names:?}"
   print "#{word "tea"} #{owned "coffee"} #{same_word "tea"}"

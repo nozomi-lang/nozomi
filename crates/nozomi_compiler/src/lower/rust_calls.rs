@@ -1049,7 +1049,7 @@ impl<'a> Lowerer<'a> {
         fitting.min_by_key(|(rank, ..)| *rank).map(|(_, f, own)| (f, own))
     }
 
-    /// The `W` of `BufWriter.new (&mut out)` is a `&mut Vector<u8>`, unless another argument
+    /// The `W` of `BufWriter.new &mut out` is a `&mut Vector<u8>`, unless another argument
     /// says that it is the value. `values`: the types that are known without the arguments.
     fn learn_lent(&mut self, f: &RustFn, ps: &[check::FnParam], args: &Args<'a>, mut values: Subst, subst: &mut Subst) {
         let skipped = f.params.len() - args.len();

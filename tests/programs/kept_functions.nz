@@ -69,7 +69,7 @@ let main () =
   print (more 1)
 
   let mut all: Vector<u32 -> u32> = []
-  add_both (&mut all) add
+  add_both &mut all add
   all.push (compose (times 2) (times 5))
 
   for f in &all

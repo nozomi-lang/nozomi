@@ -2034,6 +2034,41 @@ fn formatting_preserves_optional_types() {
     }
 }
 
+/// `f (&x)` and `f &x` are the same call, so there is one way to write it.
+#[test]
+fn a_borrow_is_an_argument_without_parentheses() {
+    let bad = "\
+let main () =
+  swap (&mut left) (&mut names[0])
+  fill (&mut both.left) 1
+  let some = Some (&words[2])
+  let all = [Some (&left), Some &right]
+  draw page (&mut [1, 2]) ~on:(&mut pixels)
+  xs.push_all (&(rest xs))
+  print (&left).len
+  print (&mut left)[0]
+  print ((&left), 1)
+  keep (-left) (!done) (*right)
+  left |> each (&mut right)
+";
+    let canonical = "\
+let main () =
+  swap &mut left &mut names[0]
+  fill &mut both.left 1
+  let some = Some &words[2]
+  let all = [Some &left, Some &right]
+  draw page &mut [1, 2] ~on:&mut pixels
+  xs.push_all &(rest xs)
+  print (&left).len
+  print (&mut left)[0]
+  print ((&left), 1)
+  keep (-left) (!done) (*right)
+  left |> each &mut right
+";
+    assert_eq!(format(bad), canonical);
+    assert_eq!(format(canonical), canonical);
+}
+
 /// `&*x` is one argument, like `&x`, and only the types say if it needs its `&*`.
 #[test]
 fn a_borrow_of_what_a_value_leads_to_is_one_argument() {

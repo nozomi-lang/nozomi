@@ -24,6 +24,6 @@ let main () =
   print "#{total rows} #{longest rows}"
   let mut sums: Vector<u32> = [10, 20, 30]
   for row in &rows
-    add (&mut sums) row
+    add &mut sums row
   print "#{sums:?}"
   if let Some row = rows.first then print row[1]

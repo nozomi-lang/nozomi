@@ -101,7 +101,7 @@ let async take (from: &mut DuplexStream) =
 let async main () =
   let (to_tea, mut tea): (UnboundedSender<u32>, UnboundedReceiver<u32>) = unbounded_channel
   let (to_milk, mut milk): (Sender<u32>, Receiver<u32>) = channel 10
-  _ = await join (make to_tea to_milk) (drink (&mut tea) (&mut milk))
+  _ = await join (make to_tea to_milk) (drink &mut tea &mut milk)
   await in_order
   await with_own
   let (here, mut there) = duplex 4

@@ -51,7 +51,7 @@ let consume (buf: &mut Vector<u8>) (count: usize) =
     buf.clear
   else
     let mut rest: Vector<u8> = []
-    append_slice (&mut rest) buf count buf.len
+    append_slice &mut rest buf count buf.len
     buf.clear
     buf.extend rest
 
@@ -75,14 +75,14 @@ let async serve_conn (socket: Net.TcpStream) : Result<(), Net.Error> =
           let head = "HTTP/1.1 200 OK\r\nContent-Length: #{body_len}\r\nConnection: keep-alive\r\n\r\n"
           response.clear
           response.extend head.bytes.clone
-          append_slice (&mut response) pending h_end total_len
+          append_slice &mut response pending h_end total_len
           try await socket.write response
-          consume (&mut pending) total_len
+          consume &mut pending total_len
 
     if need_more then
       let got = try await socket.read &mut chunk
       return Ok () if got.is_empty
-      append_slice (&mut pending) got 0 got.len
+      append_slice &mut pending got 0 got.len
 
 let async client_conn (address: &String) (total: &Atomic<usize>) : Result<(), Net.Error> =
   let socket = try await Net.connect address
@@ -101,12 +101,12 @@ let async client_conn (address: &String) (total: &Atomic<usize>) : Result<(), Ne
 
         if pending.len >= total_len then
           _ = total.fetch_add body_len .Relaxed
-          consume (&mut pending) total_len
+          consume &mut pending total_len
           break
 
       let got = try await socket.read &mut chunk
       fail .Closed if got.is_empty
-      append_slice (&mut pending) got 0 got.len
+      append_slice &mut pending got 0 got.len
 
 let async work (listener: &Net.TcpListener) (address: &String) (total: &Atomic<usize>) : Result<(), Net.Error> =
   await Task.scope fun tasks ->

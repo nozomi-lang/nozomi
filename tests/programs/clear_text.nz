@@ -16,7 +16,7 @@ let main () =
   print text
 
   let kept = text.clone
-  refill (&mut text) "other"
+  refill &mut text "other"
   print "#{text} #{kept}"
 
   let mut line = Line { text: "x".repeat 40 }

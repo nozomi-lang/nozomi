@@ -28,12 +28,12 @@ let last (sink: &mut Sink) (text: &String) =
 let main () =
   let text = "ada and bob"
   let mut all: Vector<Token> = []
-  add (&mut all) text
+  add &mut all text
   all.push (first_token text)
   print "#{all[0].as_str} #{all.len}"
 
   let mut sink = Sink.empty
-  print (last (&mut sink) text)
+  print (last &mut sink text)
 
   // `count` doesn't keep the letter.
   let mut letter = "b"

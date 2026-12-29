@@ -37,7 +37,7 @@ let main () =
   print "more and more"
   let mut all: Vector<u32> = []
   for round in 0..40u32
-    add (&mut all) numbers
+    add &mut all numbers
     all.extend ((0..round).map fun n -> n + round)
-    add (&mut all) none
+    add &mut all none
   print "#{all.len} #{all.sum} #{all[all.len - 3..]:?}"

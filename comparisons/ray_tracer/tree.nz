@@ -57,13 +57,13 @@ impl Tree
 
     let mut nodes = Pool.new
     let mut placed = []
-    let root = grow loose (&mut nodes) (&mut placed)
+    let root = grow loose &mut nodes &mut placed
     Self { shapes: placed, nodes, root }
 
   /// The nearest shape that a ray hits.
   let hit &self (ray: &Ray) : Hit? =
     let mut best = Hit { distance: f64.INFINITY, shape: 0 }
-    self.look self.root ray (&mut best)
+    self.look self.root ray &mut best
     if best.distance < f64.INFINITY then Some best else None
 
   let look &self (id: Id<Node>) (ray: &Ray) (best: &mut Hit) =
@@ -76,8 +76,8 @@ impl Tree
       | .Halves low high axis ->
         // The nearer half first: often nothing in the other one can be nearer then.
         let (first, second) = if ray.to.along axis > 0.0 then (low, high) else (high, low)
-        self.look first ray (&mut best)
-        self.look second ray (&mut best)
+        self.look first ray &mut best
+        self.look second ray &mut best
 
 impl Node
   let surface &self = surface self.low self.high
@@ -122,8 +122,8 @@ let grow (shapes: Vector<Loose>) (nodes: &mut Pool<Node>) (placed: &mut Vector<S
     let order = a.middle.along axis |> .total_cmp (b.middle.along axis)
     if order != 0 then order else a.number.cmp b.number
   let rest = shapes.split_off (best_cut shapes)
-  let first = grow shapes (&mut nodes) (&mut placed)
-  let second = grow rest (&mut nodes) (&mut placed)
+  let first = grow shapes &mut nodes &mut placed
+  let second = grow rest &mut nodes &mut placed
   nodes.add (Node { low, high, inside: .Halves first second axis })
 
 /// Where to cut a row of shapes in two, so that a ray has the least to look at.

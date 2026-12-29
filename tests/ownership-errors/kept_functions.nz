@@ -46,7 +46,7 @@ let kept () =
 
   if names.len > 1 then
     let at = fun (i: usize) -> Held { word: &names[i] }
-    keep (&mut all) at
+    keep &mut all at
 
   for f in &all
     print (f 0).word

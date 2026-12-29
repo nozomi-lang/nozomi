@@ -21,7 +21,7 @@ let from_a_function () =
   let mut all: Vector<&String> = []
   if true then
     let name = "short"
-    add (&mut all) name
+    add &mut all name
   print all.len
 
 let from_a_method () =
@@ -46,7 +46,7 @@ let in_a_tuple () =
 let from_a_vector () =
   let mut name = "a"
   let mut all: Vector<&String> = []
-  add (&mut all) name
+  add &mut all name
   let found = pick all 0
   name = "b"
   print found

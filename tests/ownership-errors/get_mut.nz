@@ -91,7 +91,7 @@ let stored_in_vector (m: &mut Map<String, Player>) =
 let find (m: &mut Map<String, Player>) (key: &String) : &mut Player? = m.get_mut key
 
 let through_a_function (m: &mut Map<String, Player>) =
-  if let Some a = find (&mut m) "a" then
+  if let Some a = find &mut m "a" then
     m.clear
     a.score += 1
 
@@ -162,7 +162,7 @@ let escapes () =
   let mut all: Vector<&mut Player> = []
   if all.is_empty then
     let mut m: Map<String, Player> = Map.new
-    given_back (&mut m) (&mut all)
+    given_back &mut m &mut all
   print all.len
 
 let guard_change (m: &mut Map<String, Player>) =

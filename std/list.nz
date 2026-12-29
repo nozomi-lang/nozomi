@@ -89,7 +89,7 @@ impl List<T>
   let take &mut self (place: usize) : T? =
     return None if place == NOWHERE
     let node = Node { item: None, before: NOWHERE, after: self.free }
-    let taken = Intrinsics.replace (&mut self.nodes[place]) node
+    let taken = Intrinsics.replace &mut self.nodes[place] node
     self.free = place
     self.link taken.before taken.after
     self.count -= 1

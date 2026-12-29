@@ -77,14 +77,14 @@ let kept () =
   let mut words: Vector<&String> = [&first]
   if first.len > 0 then
     let second = "b"
-    _ = put (&mut words) second
+    _ = put &mut words second
   print "#{words:?}"
 
 let given () =
   let mut first = "a"
   let second = "b"
   let mut words: Vector<&String> = [&first]
-  let old = put (&mut words) second
+  let old = put &mut words second
   first.push 'x'
   print "#{old:?}"
 

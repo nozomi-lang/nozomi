@@ -37,7 +37,7 @@ let main () =
   let mut counter = Counter { n: 4 }
   let n = show counter
   print (n + 1)
-  add_all (&mut counter) 10
+  add_all &mut counter 10
   print (show counter)
   let mut names = Stack { items: ["ana", "leo"] }
   names.put "kai"

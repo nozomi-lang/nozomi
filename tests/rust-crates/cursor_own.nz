@@ -5,5 +5,5 @@ use Rust.std.io.Cursor
 let main () =
   let out: Vector<u8> = []
   let mut written = Cursor.new out
-  say_to (&mut written) "tea"
+  say_to &mut written "tea"
   print (written.into_inner.len > 0)

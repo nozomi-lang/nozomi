@@ -117,7 +117,7 @@ impl Wide
   /// The nearest shape that a ray hits.
   let hit &self (shapes: &Vector<Shape>) (ray: &Ray) : Hit? =
     let mut best = Hit { distance: f64.INFINITY, shape: 0 }
-    self.look 0 shapes ray (Lanes.new ray) (&mut best)
+    self.look 0 shapes ray (Lanes.new ray) &mut best
     if best.distance < f64.INFINITY then Some best else None
 
   let look &self (node: usize) (shapes: &Vector<Shape>) (ray: &Ray) (lanes: &Lanes) (best: &mut Hit) =
@@ -137,4 +137,4 @@ impl Wide
       match self.inside[node * 8 + usize.from place] with
         | .Nothing -> return
         | .Shapes from to -> best.look_at shapes from to ray
-        | .More next -> self.look next shapes ray lanes (&mut best)
+        | .More next -> self.look next shapes ray lanes &mut best

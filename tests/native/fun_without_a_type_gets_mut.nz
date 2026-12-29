@@ -17,7 +17,7 @@ let main () =
   let count = fun (mut x) y ->
     total += y
     x += y
-  count (&mut n) 4
+  count &mut n 4
   print "#{n} #{total}"
 
   let mut text = "a"
@@ -26,7 +26,7 @@ let main () =
   let mut xs = [1u32, 2]
   let set = fun list x ->
     list[0] = x
-  set (&mut xs) 9
+  set &mut xs 9
   for mut x in xs
     add &mut x
   print "#{text} #{xs:?}"

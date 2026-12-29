@@ -26,7 +26,7 @@ let main () =
 
   let (a, b) = ("a", "b")
   let mut words: Vector<&String> = [&a]
-  let first = next_words (&mut words) b
+  let first = next_words &mut words b
   words.push a
   print "#{first:?} #{words:?}"
   let mut name = &a

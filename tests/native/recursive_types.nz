@@ -17,7 +17,7 @@ let sum (tree: &Node?) : u32 =
 let insert (tree: &mut (Node?)) (key: u32) : () =
   match &mut *tree with
     | None -> tree = Some (leaf key)
-    | Some node -> if key < node.key then insert (&mut node.left) key else insert (&mut node.right) key
+    | Some node -> if key < node.key then insert &mut node.left key else insert &mut node.right key
 
 /// The borrow that comes out is one of a field.
 let leftmost (tree: &Node) : &Node =
@@ -101,8 +101,8 @@ let grow (e: &mut Expr) : () =
     | .Num n -> n += 1
     | .Neg x -> grow &mut *x
     | .Pair sides ->
-      grow (&mut sides.left)
-      grow (&mut sides.right)
+      grow &mut sides.left
+      grow &mut sides.right
     | .If { yes, .. } -> grow &mut *yes
 
 let simple (e: Expr) : Expr =
@@ -115,7 +115,7 @@ let simple (e: Expr) : Expr =
 let main () =
   let mut tree: Node? = None
   for key in [5, 2, 8, 1, 3, 9]
-    insert (&mut tree) key
+    insert &mut tree key
   let mut root = tree.unwrap
   print "#{sum root.left} #{sum root.right} #{(leftmost root).key}"
   print "#{root:?}"
@@ -127,7 +127,7 @@ let main () =
   print "#{seen.insert old.clone} #{seen.insert root.clone} #{seen.len}"
 
   // Changed in place, through a borrow of the value and of a field.
-  swap (&mut root)
+  swap &mut root
   print "#{old == root} #{sum root.left} #{sum root.right}"
   if let Some node = &mut root.left then
     rename &mut *node 80
@@ -165,7 +165,7 @@ let main () =
   let mut e: Expr = .If { test: .Num 1, yes: .Pair sides, no: None }
   print "#{e:?} #{value e}"
   let before = e.clone
-  grow (&mut e)
+  grow &mut e
   print "#{e:?} #{value e} #{before < e} #{before == e}"
   if let .If { yes, no, .. } = move e then
     print "#{simple yes:?} #{no:?}"

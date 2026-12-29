@@ -102,7 +102,7 @@ let retire train = train.name
 
 let main () =
   let mut train = Train { name: "Nozomi 1", stops: ["Tokyo"] }
-  extend (&mut train) "Nagoya"
+  extend &mut train "Nagoya"
   print (label train)
   print (retire train)
 ```
@@ -287,7 +287,7 @@ let find_or_add (names: &mut Vector<String>) (name: String) : &String =
 
 let main () =
   let mut names = ["Nozomi"]
-  print (find_or_add (&mut names) "Hikari")
+  print (find_or_add &mut names "Hikari")
 ```
 
 ```text

@@ -5,6 +5,6 @@ let largest (p: &mut P) : &mut u32 = &mut p.x
 
 let main () =
   let mut p = P { x: 1 }
-  let r = largest (&mut p)
+  let r = largest &mut p
   r += 4
   print "#{p.x} #{u64.MAX}"

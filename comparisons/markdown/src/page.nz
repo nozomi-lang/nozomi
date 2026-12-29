@@ -43,13 +43,13 @@ let write (document: &Document) (allowance: usize) : String =
         page.html.push_str "</code></pre>\n"
       | .Heading level lines ->
         page.start_line "<h#{level}>"
-        join (&mut text) document.lines[lines]
+        join &mut text document.lines[lines]
         page.write_text (trim text) document.definitions &mut allowance
         page.html.push_str "</h#{level}>\n"
       | .Paragraph lines when !lines.is_empty ->
         let is_tight = page.is_tight
         if !is_tight then page.start_line "<p>"
-        join (&mut text) document.lines[lines]
+        join &mut text document.lines[lines]
         page.write_text (trim text) document.definitions &mut allowance
         if !is_tight then page.html.push_str "</p>\n"
       | .Paragraph _ -> ()

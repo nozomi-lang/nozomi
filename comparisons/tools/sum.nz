@@ -23,8 +23,8 @@ let sha256 (bytes: &Vector<u8>) : Vector<u32> =
   let mut state: Vector<u32> =
     [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]
   let whole = bytes.len / BLOCK * BLOCK
-  mix (&mut state) bytes[..whole]
-  mix (&mut state) (ending bytes[whole..] bytes.len)
+  mix &mut state bytes[..whole]
+  mix &mut state (ending bytes[whole..] bytes.len)
   state
 
 /// What is left after the last whole block, a 1 bit, zeros, and the length in bits.

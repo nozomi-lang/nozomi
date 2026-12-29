@@ -31,7 +31,7 @@ let main () =
 
   let mut x: Vector<u32> = [1]
   let mut y: Vector<u32> = [2]
-  let chosen = pick (&mut x) (&mut y) false
+  let chosen = pick &mut x &mut y false
   print "#{replace &mut chosen [5]:?}"
   print "#{replace &mut (pick (&mut x) (&mut y) true) [6]:?} #{x:?} #{y:?}"
   let clear = fun (list: &mut Vector<u32>) -> replace &mut list [6]

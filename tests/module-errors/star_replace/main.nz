@@ -4,4 +4,4 @@ use Crate.Tools.*
 
 let main () =
   let mut n = one
-  _ = replace (&mut n) 2
+  _ = replace &mut n 2

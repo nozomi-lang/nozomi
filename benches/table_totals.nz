@@ -14,8 +14,8 @@ let make_orders (count: usize) =
   let mut orders = Orders { prices: [], units: [] }
 
   for _ in 0..count
-    orders.prices.push (random (&mut seed) 20000 + 1)
-    orders.units.push (random (&mut seed) 12 - 2)
+    orders.prices.push (random &mut seed 20000 + 1)
+    orders.units.push (random &mut seed 12 - 2)
 
   orders
 

@@ -15,6 +15,6 @@ let main () =
   let four = f64x4.load xs 0
   let ten = f64x4.all 10.0
   let mut out: Vector<f64> = Vector.filled 4 0.0
-  four.mul_add ten (f64x4.all (-1.0)) |> .store (&mut out) 0
+  four.mul_add ten (f64x4.all (-1.0)) |> .store &mut out 0
   print "#{out:?}"
   print "#{f32x4.all wide |> .mul_add (f32x4.all 1.0) (f32x4.all 1.0000001) |> .sum}"

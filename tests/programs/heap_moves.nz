@@ -34,7 +34,7 @@ let main () =
       items.push ((state >> 16) % 50)
     items.sort
     items.reverse
-    if drain (&mut heap) != items then wrong += 1
+    if drain &mut heap != items then wrong += 1
   print "#{wrong} wrong"
 
   let mut jobs = Heap.new

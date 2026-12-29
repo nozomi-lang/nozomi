@@ -13,7 +13,7 @@ impl<K: Eq + Hash> Map<K, V>
     self = Map.new
 
   let retain &mut self (test: &K -> &V -> bool) =
-    let all = Intrinsics.replace (&mut self) Map.new
+    let all = Intrinsics.replace &mut self Map.new
 
     for (key, value) in move all
       if test key value then

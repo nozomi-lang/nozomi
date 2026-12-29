@@ -4,7 +4,7 @@ use Rust.std.io.prelude.*
 /// Rust's `Cursor` writes through a trait that is private, so it has to own the list.
 let main () =
   let mut out: Vector<u8> = []
-  let mut to = Cursor.new (&mut out)
+  let mut to = Cursor.new &mut out
   try to.write_all "tea".bytes
   drop to
   print (out.len > 0)

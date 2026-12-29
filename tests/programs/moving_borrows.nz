@@ -40,14 +40,14 @@ let reset (n: &mut u32) (node: &mut Node) =
 let main () =
   let mut list = Node { name: "a", next: [Node { name: "b", next: [Node { name: "c", next: [] }] }] }
   print (last list)
-  rename_last (&mut list) "z"
+  rename_last &mut list "z"
   print (last list)
-  if let Some name = find (&mut list) "b" then name.push '!'
+  if let Some name = find &mut list "b" then name.push '!'
   print "#{(find (&mut list) "z").is_some} #{(find (&mut list) "c").is_some}"
   print (longest ["a", "ccc", "bb"])
   let mut walk = Walk { node: &list }
   walk.node = &walk.node.next[0]
   print walk.node.name
   let mut n = 1
-  reset (&mut n) (&mut list)
+  reset &mut n &mut list
   print "#{n} #{list.name} #{last list}"

@@ -24,20 +24,20 @@ let main () =
   let words = ["one", "three", "two"]
   let first = "x"
   let mut best = &words[0]
-  longest (&mut best) words
+  longest &mut best words
   print best
   let mut other = &first
-  swap (&mut best) (&mut other)
+  swap &mut best &mut other
   print "#{best} #{other}"
   let mut list = [&first, &first]
-  put (&words[2]) (&mut list[1])
+  put &words[2] &mut list[1]
   print "#{list:?}"
   let look (word: &String) =
-    if is_longer (&mut best) word then print "now #{best}"
+    if is_longer &mut best word then print "now #{best}"
   look words[1]
   look words[2]
   let mut record = Best { name: &first }
-  longest (&mut record.name) words
+  longest &mut record.name words
   print record.name
   let mut count: usize = 0
   let mut last = &first

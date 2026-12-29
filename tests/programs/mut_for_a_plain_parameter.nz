@@ -13,12 +13,12 @@ impl Bag
 let main () =
   let mut n: u32 = 1
   let mut xs = []
-  add (&mut xs) &mut n
+  add &mut xs &mut n
   print "#{n} #{xs:?}"
 
   let mut total: u32 = 0
   let mut times: u32 = 3
-  add_to (&mut total) (&mut n) ~times:(&mut times)
+  add_to &mut total &mut n ~times:&mut times
   print "#{total} #{n} #{times}"
 
   let mut bag = Bag { items: [] }

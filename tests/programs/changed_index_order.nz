@@ -21,7 +21,7 @@ let main () =
   rows[at 1].cells.push (show 5)
   rows[at 0].cells.swap (at 0) (at 1)
   rows[at 1].put (at 2) (show 6)
-  add (&mut rows[at 0].cells) (show 7)
+  add &mut rows[at 0].cells (show 7)
   rows[rows[at 0].cells.len - 3].cells.push rows[at 1].cells[at 2]
   for row in &rows
     print "#{row.cells:?}"

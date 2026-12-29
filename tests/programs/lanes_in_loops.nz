@@ -15,7 +15,7 @@ let bits_of_bytes (from: &Vector<u8>) =
       x = x ^ y
 
     if i == 0 then x = x ^ u8x16.load [1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] 0
-    if i < 500 then x.store (&mut kept) (i % 512 * 16) else (u8x16.all 0).store (&mut kept) (i % 512 * 16)
+    if i < 500 then x.store &mut kept (i % 512 * 16) else (u8x16.all 0).store &mut kept (i % 512 * 16)
 
   kept[4801]
 
@@ -30,7 +30,7 @@ let bits (from: &Vector<u32>) =
       x = (x ^ y) || (x && !y)
 
     if i == 0 then x = x ^ u32x4.load [1, 0, 0, 0] 0
-    if i < 500 then x.store (&mut kept) (i % 512 * 4) else (u32x4.all 0).store (&mut kept) (i % 512 * 4)
+    if i < 500 then x.store &mut kept (i % 512 * 4) else (u32x4.all 0).store &mut kept (i % 512 * 4)
 
   kept[1201]
 
@@ -45,7 +45,7 @@ let bits_of_two_registers (from: &Vector<u64>) =
       x = (x ^ y) || (x && !y)
 
     if i == 0 then x = x ^ u64x4.load [1, 0, 0, 0] 0
-    if i < 500 then x.store (&mut kept) (i % 512 * 4) else (u64x4.all 0).store (&mut kept) (i % 512 * 4)
+    if i < 500 then x.store &mut kept (i % 512 * 4) else (u64x4.all 0).store &mut kept (i % 512 * 4)
 
   kept[1201]
 
@@ -60,7 +60,7 @@ let wrapping (from: &Vector<u16>) =
       x = (x +% y) *% y -% x
 
     if i == 0 then x = x ^ u16x8.load [1, 1, 0, 0, 0, 0, 0, 0] 0
-    if i < 500 then x.store (&mut kept) (i % 512 * 8) else (u16x8.all 0).store (&mut kept) (i % 512 * 8)
+    if i < 500 then x.store &mut kept (i % 512 * 8) else (u16x8.all 0).store &mut kept (i % 512 * 8)
 
   kept[2401]
 
@@ -75,7 +75,7 @@ let wrapping_in_two_registers (from: &Vector<u32>) =
       x = x +% y -% (y *% y)
 
     if i == 0 then x = x ^ u32x8.load [1, 1, 0, 0, 0, 0, 0, 0] 0
-    if i < 500 then x.store (&mut kept) (i % 512 * 8) else (u32x8.all 0).store (&mut kept) (i % 512 * 8)
+    if i < 500 then x.store &mut kept (i % 512 * 8) else (u32x8.all 0).store &mut kept (i % 512 * 8)
 
   kept[2401]
 
@@ -90,7 +90,7 @@ let shifts (from: &Vector<u32>) =
       x = (x >> u32x4.all 3) ^ y
 
     if i == 0 then x = x ^ u32x4.load [1, 0, 0, 0] 0
-    if i < 500 then x.store (&mut kept) (i % 512 * 4) else (u32x4.all 0).store (&mut kept) (i % 512 * 4)
+    if i < 500 then x.store &mut kept (i % 512 * 4) else (u32x4.all 0).store &mut kept (i % 512 * 4)
 
   kept[1201]
 
@@ -105,7 +105,7 @@ let floats (from: &Vector<f32>) =
       x = (x + y) * y - x / y
 
     if i == 0 then x = x + f32x4.load [1.0, 0.0, 0.0, 0.0] 0
-    if i < 500 then x.store (&mut kept) (i % 512 * 4) else (f32x4.all 0.0).store (&mut kept) (i % 512 * 4)
+    if i < 500 then x.store &mut kept (i % 512 * 4) else (f32x4.all 0.0).store &mut kept (i % 512 * 4)
 
   kept[1201]
 
@@ -120,7 +120,7 @@ let floats_in_two_registers (from: &Vector<f64>) =
       x = (x * y) + (y - x)
 
     if i == 0 then x = x + f64x4.load [1.0, 0.0, 0.0, 0.0] 0
-    if i < 500 then x.store (&mut kept) (i % 512 * 4) else (f64x4.all 0.0).store (&mut kept) (i % 512 * 4)
+    if i < 500 then x.store &mut kept (i % 512 * 4) else (f64x4.all 0.0).store &mut kept (i % 512 * 4)
 
   kept[1201]
 
@@ -135,7 +135,7 @@ let roots (from: &Vector<f32>) =
       x = x.sqrt - y.abs
 
     if i == 0 then x = x + f32x4.load [1.0, 0.0, 0.0, 0.0] 0
-    if i < 500 then x.store (&mut kept) (i % 512 * 4) else (f32x4.all 0.0).store (&mut kept) (i % 512 * 4)
+    if i < 500 then x.store &mut kept (i % 512 * 4) else (f32x4.all 0.0).store &mut kept (i % 512 * 4)
 
   kept[1201]
 
@@ -150,7 +150,7 @@ let choices (from: &Vector<f32>) =
       x = (x.less y && y.less x || !(x.equal y)).choose x y
 
     if i == 0 then x = x + f32x8.load [1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] 0
-    if i < 500 then x.store (&mut kept) (i % 512 * 8) else (f32x8.all 0.0).store (&mut kept) (i % 512 * 8)
+    if i < 500 then x.store &mut kept (i % 512 * 8) else (f32x8.all 0.0).store &mut kept (i % 512 * 8)
 
   kept[2401]
 
@@ -165,7 +165,7 @@ let wider (from: &Vector<u8>) =
       x = u8x16.from ((u32x16.from x +% u32x16.from y) && u32x16.all 255)
 
     if i == 0 then x = x ^ u8x16.load [1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] 0
-    if i < 500 then x.store (&mut kept) (i % 512 * 16) else (u8x16.all 0).store (&mut kept) (i % 512 * 16)
+    if i < 500 then x.store &mut kept (i % 512 * 16) else (u8x16.all 0).store &mut kept (i % 512 * 16)
 
   kept[4801]
 
@@ -180,7 +180,7 @@ let from_whole (from: &Vector<i16>) =
       x = (f32x8.from x).less (f32x8.from y) |> .choose x y
 
     if i == 0 then x = x ^ i16x8.load [1, 1, 0, 0, 0, 0, 0, 0] 0
-    if i < 500 then x.store (&mut kept) (i % 512 * 8) else (i16x8.all 0).store (&mut kept) (i % 512 * 8)
+    if i < 500 then x.store &mut kept (i % 512 * 8) else (i16x8.all 0).store &mut kept (i % 512 * 8)
 
   kept[2401]
 

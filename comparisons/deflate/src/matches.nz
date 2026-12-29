@@ -71,7 +71,7 @@ let find_fast (input: &Vector<u8>) (start: usize) (seen: &mut Seen) (matches: &m
   while at < end && matches.len < MATCHES
     return input.len if at + 8 > input.len
     let bytes = four input at
-    let places = see (&mut seen.recent) bytes at
+    let places = see &mut seen.recent bytes at
     let near = distance_to input at bytes (u32.truncate_from places)
     let far = distance_to input at bytes (u32.truncate_from (places >> 32))
 
@@ -93,7 +93,7 @@ let find_fast (input: &Vector<u8>) (start: usize) (seen: &mut Seen) (matches: &m
     matches.push (match_of (at - literals) length best)
 
     for place in at + 1..(at + length).min (input.len - 7)
-      _ = see (&mut seen.recent) (four input place) place
+      _ = see &mut seen.recent (four input place) place
 
     at += length
     literals = at
@@ -129,7 +129,7 @@ let find_well (input: &Vector<u8>) (start: usize) (seen: &mut Seen) (matches: &m
 
   while at < end && matches.len < MATCHES
     return input.len if at + 8 > input.len
-    let (mut length, mut distance) = longest input at (&mut seen) 2 effort.places effort.enough
+    let (mut length, mut distance) = longest input at &mut seen 2 effort.places effort.enough
 
     if length < 3 || length == 3 && distance > 4096 then
       at += 1
@@ -138,7 +138,7 @@ let find_well (input: &Vector<u8>) (start: usize) (seen: &mut Seen) (matches: &m
     let mut known = at + 1
 
     while length < effort.enough && at + 9 <= input.len
-      let (next, farther) = longest input (at + 1) (&mut seen) (length - 1) (effort.places / 2) effort.enough
+      let (next, farther) = longest input (at + 1) &mut seen (length - 1) (effort.places / 2) effort.enough
       known = at + 2
       // One more byte is worth it, but not if that takes many more bits for the distance.
       break if next < length || 4 * next + bits_of distance <= 4 * length + bits_of farther + 2
@@ -151,7 +151,7 @@ let find_well (input: &Vector<u8>) (start: usize) (seen: &mut Seen) (matches: &m
     literals = at
 
     for place in known..at.min (input.len - 7)
-      _ = remember input place (&mut seen)
+      _ = remember input place &mut seen
 
   at
 
@@ -170,7 +170,7 @@ let remember (input: &Vector<u8>) (at: usize) (seen: &mut Seen) : (u32, u32) =
 
 /// The longest match for a place that is longer than `length`, or that length and any distance.
 let longest (input: &Vector<u8>) (at: usize) (seen: &mut Seen) (length: usize) (places: usize) (enough: usize) : (usize, usize) =
-  let (short, mut last) = remember input at (&mut seen)
+  let (short, mut last) = remember input at &mut seen
   let bytes = four input at
   let place = u32.truncate_from at
   let most = LONGEST.min (input.len - at)

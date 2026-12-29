@@ -7,27 +7,27 @@ struct Notes
   bytes: Vector<u8>
 
 let write (out: &mut Vector<u8>) =
-  let mut w = BufWriter.new (&mut out)
+  let mut w = BufWriter.new &mut out
   w.write_all "rice".bytes |> .unwrap
   w.flush.unwrap
 
 /// A function of Rust that takes any type can take a borrow.
 let main () =
   let mut out: Vector<u8> = []
-  let mut w = BufWriter.new (&mut out)
+  let mut w = BufWriter.new &mut out
   w.write_all "tea".bytes |> .unwrap
   drop w
   print out.len
-  write (&mut out)
-  say_to (&mut out) "!"
+  write &mut out
+  say_to &mut out "!"
   print "#{String.from_utf8 out:?}"
 
   let mut notes = Notes { bytes: [] }
-  say_to (&mut notes.bytes) "a field"
+  say_to &mut notes.bytes "a field"
   print notes.bytes.len
 
   let mut words = ["bread"]
-  fill_rack (&mut words)
+  fill_rack &mut words
   print "#{words:?}"
 
   let path = Path.new ["home", "town"]

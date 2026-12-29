@@ -87,10 +87,10 @@ let main () =
   if let Some n = ages.get 1 then show n
 
   let mut button = Button { run: fun x -> x }
-  put (&mut button.run) (fun x -> x * 5)
+  put &mut button.run (fun x -> x * 5)
   let mut steps: Vector<u32 -> u32> = [fun x -> x]
-  put (&mut steps[0]) (fun x -> x + 100)
-  put (&mut n) (Atomic.new 40)
+  put &mut steps[0] (fun x -> x + 100)
+  put &mut n (Atomic.new 40)
   print "#{button.run 2} #{steps[0] 1} #{n.load .Relaxed}"
 
   let one: *mut u32 = Intrinsics.alloc 1
@@ -99,7 +99,7 @@ let main () =
   unsafe one.write 1
   unsafe two.write 2
   let mut at = one
-  point_to (&mut at) two
+  point_to &mut at two
   print (unsafe at.read)
   unsafe Intrinsics.free one 1
   unsafe Intrinsics.free two 1

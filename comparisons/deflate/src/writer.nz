@@ -24,7 +24,7 @@ impl Writer
   let put &mut self (bits: usize) (count: u64) =
     self.bits = self.bits || u64.from bits << self.count
     self.count += count
-    store (&mut self.bytes) self.len self.bits
+    store &mut self.bytes self.len self.bits
     let done = self.count / 8
     self.len += usize.from done
     self.bits = self.bits >> (8 * done)

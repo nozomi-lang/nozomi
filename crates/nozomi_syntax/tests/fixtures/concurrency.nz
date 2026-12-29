@@ -13,7 +13,7 @@ let async upload_all items =
   for item in items
     try await within (secs 2) (upload item)
 
-let bytes = try await socket.read (&mut buffer)
+let bytes = try await socket.read &mut buffer
 
 try await tx.send message
 let reply = rx.try_recv
@@ -26,7 +26,7 @@ ready.store true .Release
 while true
   select
     | job <- jobs.recv -> try run job
-    | () <- ticker.tick -> flush (&mut stats)
+    | () <- ticker.tick -> flush &mut stats
     | () <- Runtime.draining -> break
 
 let (user, orders) = try await try_join (load_user id) (load_orders id)
@@ -40,7 +40,7 @@ val serve : &TcpListener -> async Result<(), Io.Error>
 let async echo socket =
   let mut buffer = Buffer.new 4096
   while true
-    let bytes = try await socket.read (&mut buffer)
+    let bytes = try await socket.read &mut buffer
     break if bytes.is_empty
     try await socket.write_all bytes
 

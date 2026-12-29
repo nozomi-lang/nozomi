@@ -29,7 +29,7 @@ let main () =
   print (total &[&[1u32, 2], &[3]])
   print (named [("hot", &hot), ("cold", &cold)])
   print (maybe &[Some &hot, None, Some &cold])
-  print (both (&hot, 2) (&(&cold, 3)))
+  print (both (&hot, 2) &(&cold, 3))
   print (arrays [&hot, &cold])
   print (show (Person { name: "Kai", note: Some "a friend" }))
   let row = (&hot, &cold)

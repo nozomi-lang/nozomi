@@ -40,15 +40,15 @@ let f (n: &mut u32) (x: u32) : u32 =
   n += x
   n
 
-let labelled (n: &mut u32) ~(by: u32) : u32 = f (&mut n) by
+let labelled (n: &mut u32) ~(by: u32) : u32 = f &mut n by
 
-let second (x: u32) (n: &mut u32) (y: u32) : u32 = f (&mut n) (x + y)
+let second (x: u32) (n: &mut u32) (y: u32) : u32 = f &mut n (x + y)
 
 let both (a: &mut u32) (b: &mut u32) : u32 =
   a += b
   a
 
-let call (n: &mut u32) (h: () -> u32) : u32 = f (&mut n) (h ())
+let call (n: &mut u32) (h: () -> u32) : u32 = f &mut n (h ())
 
 let first (xs: &mut Vector<u32>) : &mut u32 = &mut xs[0]
 
@@ -60,33 +60,33 @@ let fill (ages: &mut Map<u32, Vector<u32>>) : u32 =
   _ = ages.insert 1 [9]
   5
 
-let async later (n: &mut u32) (x: u32) : u32 = f (&mut n) x
+let async later (n: &mut u32) (x: u32) : u32 = f &mut n x
 
 let variables (borrowed: &mut u32) =
   let mut n: u32 = 1
-  print (f (&mut n) (g &mut n))
-  print (f (&mut n) (f (&mut n) 1))
-  print (f (&mut borrowed) (g &mut borrowed))
-  print (second 1 (&mut n) (g &mut n))
-  print (labelled (&mut n) ~by:(g &mut n))
-  print (both (&mut n) (&mut n))
+  print (f &mut n (g &mut n))
+  print (f &mut n (f &mut n 1))
+  print (f &mut borrowed (g &mut borrowed))
+  print (second 1 &mut n (g &mut n))
+  print (labelled &mut n ~by:(g &mut n))
+  print (both &mut n &mut n)
   print (&mut n |> f (g &mut n))
-  print (f (&mut n) (if n == 1 then g &mut n else 0))
+  print (f &mut n (if n == 1 then g &mut n else 0))
 
 let through_a_name () =
   let mut n: u32 = 1
   let name = &mut n
-  print (f (&mut n) (g &mut name))
+  print (f &mut n (g &mut name))
 
 let closures () =
   let mut n: u32 = 1
   let change = fun () -> g &mut n
-  print (f (&mut n) (change ()))
-  print (call (&mut n) fun () -> g &mut n)
+  print (f &mut n (change ()))
+  print (call &mut n fun () -> g &mut n)
 
 let fields (shop: &mut Shop) =
-  print (f (&mut shop.sold) (g &mut shop.sold))
-  print (f (&mut shop.sold) (shop.sell 1))
+  print (f &mut shop.sold (g &mut shop.sold))
+  print (f &mut shop.sold (shop.sell 1))
 
 let methods (shop: &mut Shop) (counter: &mut dyn Counter) =
   print (shop.sell (shop.sell 1))
@@ -97,10 +97,10 @@ let methods (shop: &mut Shop) (counter: &mut dyn Counter) =
 
 let items (rows: &mut Vector<Vector<u32>>) =
   let mut xs: Vector<u32> = [1, 2]
-  print (f (&mut xs[0]) (g &mut xs[1]))
+  print (f &mut xs[0] (g &mut xs[1]))
   xs.push xs.pop.unwrap
   rows[0].push (g &mut rows[1][0])
-  print (f (&mut (first &mut xs)) (g &mut xs[0]))
+  print (f &mut (first &mut xs) (g &mut xs[0]))
 
 let library () =
   let mut text = "a"
@@ -122,7 +122,7 @@ let moved () =
 
 let async futures () =
   let mut n: u32 = 1
-  print (await later (&mut n) (await later (&mut n) 1))
+  print (await later &mut n (await later &mut n 1))
 
 let async main () =
   let mut n: u32 = 1
@@ -133,7 +133,7 @@ let async main () =
   through_a_name
   closures
   fields &mut shop
-  methods (&mut shop) (dyn &mut other)
+  methods &mut shop (dyn &mut other)
   items &mut rows
   library
   moved

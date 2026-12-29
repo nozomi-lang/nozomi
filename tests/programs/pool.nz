@@ -19,7 +19,7 @@ let main () =
   let root = nodes.add (Node { key: 1, left: None, right: None })
   nodes[root].key += 1
   nodes[root].bump
-  bump (&mut nodes[root])
+  bump &mut nodes[root]
   let child = nodes.add (Node { key: 2, left: None, right: None })
   nodes[root].left = Some child
   let copy = root

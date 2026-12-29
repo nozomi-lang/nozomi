@@ -374,7 +374,7 @@ differences:
 - There are no lifetimes to write, no `*` to read a borrow, and no `ref`. A name
   bound through `&mut` is the place itself: `x += 1` changes it. In a new value, as in
   `seen.push x` or `Some x`, such a name for a number is a copy.
-- Nothing in a call can change what the call already borrows: for `f (&mut n) (g &mut n)`,
+- Nothing in a call can change what the call already borrows: for `f &mut n (g &mut n)`,
   work out `g &mut n` first, in a `let`. The same goes for an index and its Vector. Reading
   is fine: `xs.push xs.len`.
 - A method borrows only the fields of `self` that it uses: in
@@ -426,7 +426,7 @@ let add_all (counter: &mut Counter) text =
 
 let main () =
   let mut counter = Counter.new
-  add_all (&mut counter) "to be or not to be"
+  add_all &mut counter "to be or not to be"
   let mut words = Vector.new
   for (word, count) in move counter.counts
     words.push "#{word}#{count}"

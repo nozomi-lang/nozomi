@@ -210,7 +210,7 @@ impl Reader
 
       if fields.is_empty then
         like = name.len % 8
-        Intrinsics.room_for (&mut fields) (Eight.at self.sizes like)
+        Intrinsics.room_for &mut fields (Eight.at self.sizes like)
 
       try self.expect ':'
       fields[name] = try self.value

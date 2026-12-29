@@ -64,9 +64,9 @@ let take (n: &mut u32) : u32 = replace &mut n 0
 let main () =
   let mut total: u32 = 5
   let old = take &mut total
-  add (&mut total) old
+  add &mut total old
   print total
 ```
 
-`add (&mut total) (take &mut total)` is the error. Arguments that only read are fine, as in
+`add &mut total (take &mut total)` is the error. Arguments that only read are fine, as in
 `xs.push xs.len`.

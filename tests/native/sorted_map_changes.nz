@@ -37,7 +37,7 @@ let main () =
     for (_, n) in &mut shop.counts
       n += 1
   let mut m = shops[0].counts.clone
-  raise (&mut m) 9
+  raise &mut m 9
   print "#{shops[0].counts.to_vector:?} #{m.to_vector:?}"
 
   let text = "a b"

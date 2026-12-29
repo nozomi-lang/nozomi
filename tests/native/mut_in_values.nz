@@ -17,8 +17,8 @@ let main () =
   let c = if n > 3 then Some &mut n else None
   if let Some x = move c then x += 10
   print "#{n} #{m}"
-  for x in both (&mut n) (&mut m)
+  for x in both &mut n &mut m
     x += 100
-  larger (&mut n) (&mut m) = 5
-  if let Some x = maybe (&mut n) true then x += 1
+  larger &mut n &mut m = 5
+  if let Some x = maybe &mut n true then x += 1
   print "#{n} #{m}"

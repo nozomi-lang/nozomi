@@ -51,7 +51,7 @@ let main () =
   all.extend queue
   all.extend (20..22)
   all.extend (numbers.map fun n -> n * 100)
-  add_all (&mut all) (Down { left: 3 })
+  add_all &mut all (Down { left: 3 })
   print "#{all:?}"
   let five: u32 = 5
   let shorter = (0..five).zip numbers

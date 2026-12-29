@@ -57,7 +57,7 @@ let show (value: &Value) raw =
     | .Text text when raw -> print text
     | _ ->
       let mut json = ""
-      write (&mut json) value "\n"
+      write &mut json value "\n"
       print json
 
 /// Adds a value with each part on its own line. `line` starts a new one.

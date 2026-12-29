@@ -16,4 +16,4 @@ impl Option<T>
       | Some value -> Some value
       | None -> other
 
-  let take &mut self = Intrinsics.replace (&mut self) None
+  let take &mut self = Intrinsics.replace &mut self None

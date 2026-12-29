@@ -87,12 +87,12 @@ impl Vector<T>
       self.block.write i b
       self.block.write j a
 
-  let extend &mut self (more: &mut Self) = more.move_end 0 (&mut self)
+  let extend &mut self (more: &mut Self) = more.move_end 0 &mut self
 
   /// Cuts off the items from `start` on.
   let split_off &mut self start =
     let mut end = Self.new
-    self.move_end start (&mut end)
+    self.move_end start &mut end
     end
 
   let move_end &mut self start (to: &mut Self) =
@@ -110,7 +110,7 @@ impl Vector<T>
   let items &mut self =
     let end = self.count
     self.count = 0
-    Items { block: Intrinsics.replace (&mut self.block) (Block.new 0), start: 0, end }
+    Items { block: Intrinsics.replace &mut self.block (Block.new 0), start: 0, end }
 
 impl<T: Clone> Vector<T>
   let filled count (item: T) =
@@ -185,7 +185,7 @@ impl<T: Eq> Vector<T>
 impl<T: Ord> Vector<T>
   /// Moves an item up to where it belongs. The caller checks that `start` is less than `len`.
   unsafe let rise &mut self (start: usize) =
-    let count = Intrinsics.replace (&mut self.count) 0
+    let count = Intrinsics.replace &mut self.count 0
     // SAFETY: the slot is filled, and `fill_gap` fills it again.
     unsafe
       let item = self.block.take start
@@ -195,7 +195,7 @@ impl<T: Ord> Vector<T>
   /// small: the gap goes all the way down first, and then back up a little, which takes fewer
   /// comparisons. The caller checks that there is an item.
   unsafe let sink &mut self =
-    let count = Intrinsics.replace (&mut self.count) 0
+    let count = Intrinsics.replace &mut self.count 0
     // SAFETY: the first slot is filled, the places of children are checked, and the gap
     // moves to the slot that was just emptied.
     unsafe

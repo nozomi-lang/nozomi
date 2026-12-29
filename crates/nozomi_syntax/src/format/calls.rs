@@ -420,13 +420,16 @@ pub(super) fn atom_paren_removal(source: &str) -> String {
                 || t == "true"
                 || t == "false"
         } else if child.kind == NodeKind::Prefix {
-            // `f (&*x) y` is `f &*x y`, but `(&*x).len` needs them.
-            let place = text(&child.range).trim_start();
-            let whole = node.range.clone();
-            let arg = std::iter::successors(Some(parent_of[id as usize]), |&p| parent_of.get(p as usize).copied())
-                .take_while(|&p| p != u32::MAX && text(&tree.node(p).range).trim() == text(&whole).trim())
-                .find(|&p| tree.node(p).kind == NodeKind::Arg);
-            (place.starts_with("&*") || place.starts_with("&mut *")) && arg.is_some()
+            // `f (&x) ~by:(&y)` is `f &x ~by:&y`, but `(&x).len` needs them.
+            let whole = text(&node.range).trim();
+            let mut around = std::iter::successors(Some(parent_of[id as usize]), |&p| Some(parent_of[p as usize]))
+                .take_while(|&p| p != u32::MAX)
+                .map(|p| tree.node(p));
+            let arg = around.find(|n| n.kind == NodeKind::Arg || text(&n.range).trim() != whole);
+            let before =
+                arg.filter(|n| n.kind == NodeKind::Arg).and_then(|n| text(&n.range).trim().strip_suffix(whole));
+            let is_whole_arg = before.is_some_and(|label| label.is_empty() || label.starts_with('~'));
+            text(&child.range).trim_start().starts_with('&') && is_whole_arg
         } else {
             false
         };

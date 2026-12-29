@@ -32,9 +32,9 @@ let main
       return Ok ()
 
     // The first day only warms up: after it, the book has all the memory that it needs.
-    let expected = day (&mut book) messages
+    let expected = day &mut book messages
     let start = Time.now
-    let sum = day (&mut book) messages
+    let sum = day &mut book messages
     let all = start.elapsed.as_nanos
     assert sum == expected
     print "trades: #{sum.count} #{sum.value:016x}"

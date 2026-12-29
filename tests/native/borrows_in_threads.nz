@@ -35,7 +35,7 @@ let async main () =
 
   let (mut a, mut b, mut c) = ("a", "b", "c")
   let mut texts = [&mut a, &mut b, &mut c]
-  shout (&mut texts)
+  shout &mut texts
   let mut end = texts.split_off 1
   par for mut text in end
     text.push '?'

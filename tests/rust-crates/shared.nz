@@ -30,7 +30,7 @@ let main () =
 
   let mut waiting: Deque<Meters> = Deque.new
   waiting.push_back (Meters 2.0)
-  let sizes = replace (&mut by_size.lock.value) Map.new
+  let sizes = replace &mut by_size.lock.value Map.new
   let total: Atomic<usize> = Atomic.new 0
   par for _ in 0..4
     _ = total.fetch_add (waiting.len + sizes.len) .Relaxed

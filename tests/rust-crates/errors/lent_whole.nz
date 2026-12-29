@@ -5,7 +5,7 @@ use Rust.std.io.prelude.*
 /// What Rust keeps stays lent.
 let main () =
   let mut out: Vector<u8> = []
-  let mut w = BufWriter.new (&mut out)
+  let mut w = BufWriter.new &mut out
   out.push 1
   w.flush.unwrap
   let path = Path.new ["home"]

@@ -63,7 +63,7 @@ let main () =
   add_twice &mut n
   &mut n |> add
   print n
-  exchange (&mut n) (&mut m)
+  exchange &mut n &mut m
   print "#{n} #{m} #{next &mut n} #{n}"
   show &mut n
   count_down &mut m
@@ -81,11 +81,11 @@ let main () =
   for mut x in xs
     add &mut x
   print "#{xs:?}"
-  fill (&mut xs) 7
+  fill &mut xs 7
   print "#{xs:?}"
 
   c.add_to &mut n
-  c.more (&mut n) ~times:2
+  c.more &mut n ~times:2
   print "#{n} #{c.take &mut n} #{n}"
   c.change &mut n
   print n
@@ -96,11 +96,11 @@ let main () =
   local &mut n
   print n
 
-  put_in (&mut n) 7
-  put_in (&mut xs[0]) 8
-  put_in (&mut xs) [1, 2, 3]
+  put_in &mut n 7
+  put_in &mut xs[0] 8
+  put_in &mut xs [1, 2, 3]
   let mut s = "here"
-  put_in (&mut s) "there"
-  put (&mut xs) &mut n
-  put (&mut xs) 9
+  put_in &mut s "there"
+  put &mut xs &mut n
+  put &mut xs 9
   print "#{n} #{s} #{xs:?}"

@@ -49,7 +49,7 @@ let grow (n: &mut u32) : u32 =
 
 let variables () =
   let mut n: u32 = 1
-  print (add (&mut n) (n + n))
+  print (add &mut n (n + n))
   let r = &mut n |> add (n + 1)
   print "#{r} #{n + grow (&mut n)} #{n}"
   n += grow &mut n
@@ -73,7 +73,7 @@ let vectors () =
 let other_places () =
   let mut reader = make 0
   reader.read
-  print (add (&mut reader.words[0]) (grow &mut reader.log[0]))
+  print (add &mut reader.words[0] (grow &mut reader.log[0]))
   print "#{reader.at} #{reader.words:?} #{reader.log:?}"
 
 let texts () =
@@ -94,7 +94,7 @@ let calls_in_places () =
   reader.notes.push (say 6)
   reader.notes.push reader.word
   print "#{reader.at} #{reader.log:?}"
-  print (add_size (&mut (make 5).at) (say 7))
+  print (add_size &mut (make 5).at (say 7))
 
 let main () =
   variables

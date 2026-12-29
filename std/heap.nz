@@ -11,12 +11,12 @@ impl<T: Ord> Heap<T>
 
   let push &mut self item =
     self.items.push item
-    Intrinsics.rise (&mut self.items) (self.items.len - 1)
+    Intrinsics.rise &mut self.items (self.items.len - 1)
 
   let pop &mut self =
     return None if self.items.is_empty
     let last = self.items.len - 1
     self.items.swap 0 last
     let largest = self.items.pop
-    if !self.items.is_empty then Intrinsics.sink (&mut self.items)
+    if !self.items.is_empty then Intrinsics.sink &mut self.items
     largest

@@ -28,7 +28,7 @@ let main () =
 
   // On both sides of the largest number that the generator gives.
   for limit in [4294967087u64, 4294967088, 1 << 33, 1_000_000_000_000_000, u64.MAX]
-    let counts = quarters (&mut rng) limit
+    let counts = quarters &mut rng limit
     assert counts.iter |> .all (fun count -> *count > 850 && *count < 1150)
 
   let wide = rng.below u128.MAX

@@ -102,5 +102,5 @@ let main () =
   let a = pool.add 1
   let b = pool.add 2
   let mut id = a
-  pool[id] = next (&mut id) b
+  pool[id] = next &mut id b
   print "#{pool[a]} #{pool[b]}"

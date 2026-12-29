@@ -1924,7 +1924,7 @@ impl<'a> Flow<'a> {
         self.errors.push(e);
     }
 
-    /// `f (&mut n) (g &mut n)`, and `xs[grow &mut xs]`.
+    /// `f &mut n (g &mut n)`, and `xs[grow &mut xs]`.
     fn changed_while_lent(&mut self, i: usize, lent: usize, to: LentTo) {
         let name = self.name(self.borrowed(lent).0);
 

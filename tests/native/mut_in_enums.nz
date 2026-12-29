@@ -21,8 +21,8 @@ let set<T> (c: &mut Counter<T>) (x: T) =
 let main () =
   let mut n: u32 = 1
   let mut c = Counter { place: &mut n, steps: 0 }
-  set (&mut c) 5
-  set (&mut c) 7
+  set &mut c 5
+  set &mut c 7
   *c.place += 1
   print "#{c.steps}"
   print "#{n}"

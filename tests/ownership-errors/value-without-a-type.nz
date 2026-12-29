@@ -13,6 +13,6 @@ let main () =
   let mut n: u32 = 1
   let k = 3
   add n
-  raise (&mut n) k
+  raise &mut n k
   let f = twice
   print "#{f &mut n} #{n}"

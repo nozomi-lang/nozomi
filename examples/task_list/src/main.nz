@@ -63,6 +63,6 @@ let main
   ~(file: String = "tasks.json") : Result<(), Error> =
     let mut board = Board.new (try Store.load file)
     let mut terminal = try Rust.ratatui.try_init
-    let result = run (&mut terminal) (&mut board) file
+    let result = run &mut terminal &mut board file
     Rust.ratatui.restore
     result

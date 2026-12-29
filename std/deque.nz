@@ -20,13 +20,13 @@ impl Deque<T>
 
   let pop_front &mut self =
     if self.front.is_empty then
-      move_half (&mut self.back) (&mut self.front)
+      move_half &mut self.back &mut self.front
 
     self.front.pop
 
   let pop_back &mut self =
     if self.back.is_empty then
-      move_half (&mut self.front) (&mut self.back)
+      move_half &mut self.front &mut self.back
 
     self.back.pop
 

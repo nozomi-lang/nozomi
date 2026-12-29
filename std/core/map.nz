@@ -118,7 +118,7 @@ impl<K: Eq + Hash, V> Map<K, V>
 
     if let Some place = self.place_of key hash then
       // SAFETY: there is an entry.
-      return Some (Intrinsics.replace (&mut (unsafe self.entries.at_mut place).value) value)
+      return Some (Intrinsics.replace &mut (unsafe self.entries.at_mut place).value value)
 
     _ = self.add hash key value
     None

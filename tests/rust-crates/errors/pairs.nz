@@ -2,7 +2,7 @@ use Rust.shapes.pairs.pair
 
 let main () =
   let bytes = "tea".bytes
-  let mixed = pair "tea" (&bytes)
+  let mixed = pair "tea" &bytes
   print "#{mixed.sizes:?}"
 
   let wrong = pair "tea" true

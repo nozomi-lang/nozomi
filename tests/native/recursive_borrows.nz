@@ -49,7 +49,7 @@ let main () =
   print "#{a:?}"
   let top = Dir { name: "top", inside: [], best: Heap.new, parent: None }
   let mut d = Dir { name: "d", inside: [], best: Heap.new, parent: Some (3, top) }
-  let name = find (&mut d)
+  let name = find &mut d
   name = "changed"
   d.best.push 4
   d.name = "own"

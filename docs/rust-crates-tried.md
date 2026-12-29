@@ -191,7 +191,7 @@ A few things are written differently for all crates:
 | Crate | What doesn't work | What to do |
 | --- | --- | --- |
 | hyper 1.13.1 | `service_fn`, whose result has no public name | [Give the connection a `Router`](#hyper) |
-| image 0.25.10 | Writing a picture through `Cursor.new (&mut out)` ([#433](https://github.com/nozomi-lang/nozomi/issues/433)) | [Give the `Cursor` the list](#image) |
+| image 0.25.10 | Writing a picture through `Cursor.new &mut out` ([#433](https://github.com/nozomi-lang/nozomi/issues/433)) | [Give the `Cursor` the list](#image) |
 | minijinja 3.1.0 | The macro `context!` | [Use a Map](#minijinja) |
 | ndarray 0.17.2 | `arr2` with lists in a list ([#432](https://github.com/nozomi-lang/nozomi/issues/432)) | [Say how many rows and columns](#ndarray) |
 | rusqlite 0.44.0 | The macro `params!` | [Use a tuple](#rusqlite) |

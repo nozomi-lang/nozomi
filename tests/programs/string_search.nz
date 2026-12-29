@@ -27,9 +27,9 @@ let main () =
   for round in 0..rounds
     let letters = if round % 2 == 0 then few.clone else more.clone
     let size = rng.below 120
-    let text = random_text (&mut rng) size letters
+    let text = random_text &mut rng size letters
     let part_size = rng.below 9
-    let part = random_text (&mut rng) part_size letters
+    let part = random_text &mut rng part_size letters
     let expected = simple_find text.bytes part.bytes
     if text.find part != expected then print "#{text:?} #{part:?}: #{text.find part:?}, not #{expected:?}"
     if let Some at = expected then

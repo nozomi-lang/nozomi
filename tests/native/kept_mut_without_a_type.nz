@@ -16,7 +16,7 @@ let main () =
   let mut m: u32 = 10
   let k = same &mut n
   k += 1
-  let (p, q) = pair (&mut n) (&mut m)
+  let (p, q) = pair &mut n &mut m
   p += 1
   q += 1
   print "#{n} #{m}"

@@ -39,7 +39,7 @@ let main () : Result<(), Error> =
   for part in [0.25, 0.5]
     _ = try terminal.draw (fun frame ->
       frame.render_widget (Bar { title: "load", part }) (Rect.new 0 0 20 3)
-      frame.render_stateful_widget (Counted { }) (Rect.new 0 3 20 1) (&mut state))
+      frame.render_stateful_widget (Counted { }) (Rect.new 0 3 20 1) &mut state)
 
   print terminal.backend
   print "#{state:?}"

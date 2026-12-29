@@ -32,9 +32,9 @@ let main () =
   print (Around.hold (plain 1)).debugged
   print (Around.hold (plain 1)).again.0
   let mut numbers = [1u32]
-  extended (&mut numbers) "two"
+  extended &mut numbers "two"
   let mut text = "a"
-  extended (&mut text) 1u32
+  extended &mut text 1u32
   let mut ages: Map<String, u32> = Map.new
-  extended (&mut ages) "Kai"
+  extended &mut ages "Kai"
   print (Held.new "tea").size

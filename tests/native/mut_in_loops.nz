@@ -10,13 +10,13 @@ let walk (log: &mut Log) (n: u32) =
   log.write "n"
   if n > 0 then
     let mut inner = log.deeper
-    walk (&mut inner) (n - 1)
+    walk &mut inner (n - 1)
     log.write "back"
 
 let main () =
   let mut lines: Vector<String> = []
   let mut log = Log { lines: &mut lines, depth: 0 }
-  walk (&mut log) 2
+  walk &mut log 2
   let held = Some log
   match held with
     | Some l -> print "#{l.lines.len} #{l.depth}"

@@ -17,7 +17,7 @@ let changed () =
 let by_function () =
   let mut sink = Sink.empty
   let mut text = "a"
-  put_in (&mut sink) text
+  put_in &mut sink text
   text.push_str "b"
   print sink.last
 
@@ -34,7 +34,7 @@ let add (all: &mut Vector<Token>) (text: &String) = all.push (first_token text)
 let in_vector () =
   let mut all: Vector<Token> = []
   let mut text = "a"
-  add (&mut all) text
+  add &mut all text
   text = "b"
   print "#{all[0].as_str}"
 
@@ -43,5 +43,5 @@ let main () =
   by_function
   in_vector
   let mut sink = Sink.empty
-  gone (&mut sink)
-  gone_in_part (&mut Notes { sink: &mut sink })
+  gone &mut sink
+  gone_in_part &mut Notes { sink: &mut sink }

@@ -27,6 +27,6 @@ let changed (game: &mut Game) =
 
 let main () =
   let mut game = Game.new
-  more_than_once (&mut game)
-  changed (&mut game)
+  more_than_once &mut game
+  changed &mut game
   shared

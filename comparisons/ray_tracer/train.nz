@@ -197,7 +197,7 @@ let smoke (rng: &mut Rng) =
     let place = fun (rng: &mut Rng) -> (rng.float - 0.5) * size * 1.7
     let x = 14.6 - far * far * 44.0 - far * 6.0 + place &mut rng
     let y = 12.5 + far.sqrt * 5.4 + place &mut rng
-    sphere "smoke" (at x y (place (&mut rng) - far * 2.0)) (size * (0.45 + rng.float * 0.35))
+    sphere "smoke" (at x y (place &mut rng - far * 2.0)) (size * (0.45 + rng.float * 0.35))
 
 /// Three cones on top of each other.
 let pine (foot: Vec) (height: f64) =
@@ -240,11 +240,11 @@ let main () =
   carriage (-22.8)
   carriage (-34.6)
   smoke &mut rng
-  hill "hill" (-150.0) (-330.0) 62.0 300.0 0 (&mut rng)
-  hill "hill" 40.0 (-420.0) 48.0 420.0 0 (&mut rng)
-  hill "hill" 260.0 (-360.0) 74.0 300.0 0 (&mut rng)
-  hill "near_hill" (-95.0) (-95.0) 21.0 120.0 420 (&mut rng)
-  hill "near_hill" 88.0 (-80.0) 15.0 100.0 330 (&mut rng)
+  hill "hill" (-150.0) (-330.0) 62.0 300.0 0 &mut rng
+  hill "hill" 40.0 (-420.0) 48.0 420.0 0 &mut rng
+  hill "hill" 260.0 (-360.0) 74.0 300.0 0 &mut rng
+  hill "near_hill" (-95.0) (-95.0) 21.0 120.0 420 &mut rng
+  hill "near_hill" 88.0 (-80.0) 15.0 100.0 330 &mut rng
   sphere "moon" (at (-66.0) 101.0 (-300.0)) 6.5
 
   for _ in up_to 170

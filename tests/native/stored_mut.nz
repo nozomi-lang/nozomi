@@ -42,7 +42,7 @@ let main () =
   let (mut a, mut b, name) = ("one", "three", "n")
   let mut p = Pair { left: &mut a, right: &mut b, name: &name }
   let mut other = ""
-  swap_in (&mut p) (&mut other)
+  swap_in &mut p &mut other
   let l = longer p
   l.push '?'
   print "#{a} #{b} #{other}"

@@ -36,7 +36,7 @@ let clamp (items: &mut Vector<i32>) (limit: i32) =
   while i + 4 <= items.len
     let x = i32x4.load items i
     let high = x.greater (i32x4.all limit)
-    (high.choose (i32x4.all limit) x).store (&mut items) i
+    (high.choose (i32x4.all limit) x).store &mut items i
     i += 4
 
 let main () =
@@ -59,7 +59,7 @@ let main () =
     print i
 
   let mut numbers: Vector<i32> = [5, -20, 300, 40, -5000, 60, 71, 8]
-  clamp (&mut numbers) 50
+  clamp &mut numbers 50
   print "#{numbers:?}"
   let n = i32x4.load numbers 0
   print "#{n + n:?} #{n - i32x4.all 1:?} #{n * n:?} #{-n:?} #{n.abs:?}"

@@ -58,7 +58,7 @@ let async main () =
   words.extend ("x-y".split "-" |> .flat_map fun part -> [part.clone, part.upper])
   print "#{words:?}"
   let mut long: Vector<&String> = []
-  add_long (&mut long) words
+  add_long &mut long words
   print "#{long:?}"
 
   print "chunks and pairs"

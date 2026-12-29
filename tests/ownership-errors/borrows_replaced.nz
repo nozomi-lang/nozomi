@@ -12,8 +12,8 @@ let too_short () =
   let mut list = [&first]
   if first.len > 0 then
     let second = "b"
-    set (&mut a) second
-    put (&mut list[0]) &second
+    set &mut a second
+    put &mut list[0] &second
     let change () =
       b = &second
     change
@@ -28,7 +28,7 @@ let changed () =
   let first = "a"
   let mut second = "b"
   let mut name = &first
-  set (&mut name) second
+  set &mut name second
   second.push_str "c"
   print name
 
@@ -46,6 +46,6 @@ let main () =
   let first = "a"
   let mut name = &first
   too_short
-  gone (&mut name)
+  gone &mut name
   changed
   changed_inside

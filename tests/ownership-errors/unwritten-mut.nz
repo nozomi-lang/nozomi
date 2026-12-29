@@ -59,11 +59,11 @@ let main () =
   of_a_number
   of_a_field Held { count: &mut n } |> drop
   of_a_call [&mut n] |> drop
-  of_a_branch (&mut n) (&mut m) true |> drop
-  updated Held { count: &mut n } (&mut m) |> drop
-  variants (&mut n) (&mut m)
+  of_a_branch &mut n &mut m true |> drop
+  updated Held { count: &mut n } &mut m |> drop
+  variants &mut n &mut m
   of_a_tuple &mut n |> drop
   of_an_open_tuple &mut text
-  of_a_list (&mut n) (&mut m) |> drop
+  of_a_list &mut n &mut m |> drop
   of_an_option &mut text |> drop
   of_a_type_parameter &mut text |> drop

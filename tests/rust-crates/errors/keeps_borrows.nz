@@ -39,9 +39,9 @@ let in_a_thread () =
 
 let main () =
   let mut game = Game.new
-  by_borrow (&mut game)
-  of_a_parameter (&mut game) (Page { title: "a" }) "b"
-  in_a_list (&mut game) []
-  with_function (&mut game) (_ < 3)
-  on_threads (&mut game)
+  by_borrow &mut game
+  of_a_parameter &mut game (Page { title: "a" }) "b"
+  in_a_list &mut game []
+  with_function &mut game (_ < 3)
+  on_threads &mut game
   in_a_thread

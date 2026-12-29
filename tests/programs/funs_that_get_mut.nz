@@ -41,7 +41,7 @@ let main () =
 
   let mut bag = Bag { words: ["a"], count: 1 }
   twice (fun b -> b.words.push "b") &mut bag
-  let len = given "k" (&mut bag) fun key b ->
+  let len = given "k" &mut bag fun key b ->
     b.words.push key.clone
     b.words.len
   print "#{len} #{bag:?}"

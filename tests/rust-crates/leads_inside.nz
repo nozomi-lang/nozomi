@@ -21,7 +21,7 @@ let keep (board: &Board) (all: &mut Vector<usize>) = all.push board.names.len
 let main () =
   let shared = Arc.new (Mutex.new (Board { names: ["Ada"] }))
   let mut board = shared.lock.unwrap
-  add (&mut board) "Kit"
+  add &mut board "Kit"
   add &mut *board "Bo"
   print "#{count board} #{count &board} #{count &*board}"
   print "#{holders shared}"
@@ -39,7 +39,7 @@ let main () =
   print "#{farthest numbers 3:?} #{twice.is_as_long board}"
 
   let cell = Rc.new (RefCell.new (Board { names: [] }))
-  add (&mut cell.borrow_mut) "Eve"
+  add &mut cell.borrow_mut "Eve"
   print "#{count cell.borrow} #{cell.borrow.is_as_long cell.borrow}"
 
   // An item of a list, and the parameter of a `fun`.

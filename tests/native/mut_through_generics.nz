@@ -100,7 +100,7 @@ let main () =
   let all = in_steps &mut n
   all[0].item += 1
   raise &mut n
-  edit (&mut n) fun n ->
+  edit &mut n fun n ->
     n += 1
   print "in other functions: #{n}"
 

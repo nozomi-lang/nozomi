@@ -24,9 +24,9 @@ let main () =
   let text = "text"
   let other = "other"
   let mut tokens: Vector<&String> = []
-  print (lex text (&mut tokens))
+  print (lex text &mut tokens)
   let mut lexer = Lexer { text: &text, tokens: &mut tokens, errors: [] }
-  put (&mut lexer) other
-  put (&mut lexer) text
+  put &mut lexer other
+  put &mut lexer text
   tokens.push other
   print "#{tokens:?}"

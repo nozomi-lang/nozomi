@@ -22,7 +22,7 @@ let set_all (tree: &mut Tree) (s: &String) =
     | .Leaf leaf -> leaf = s
     | .Node trees ->
       for mut t in trees
-        set_all (&mut t) s
+        set_all &mut t s
 
 let show (tree: &Tree) =
   match tree with
@@ -82,7 +82,7 @@ let main () =
     x = &long
   print "#{by_id:?}"
   let mut tree: Tree = .Node [.Leaf &a, .Node [.Leaf &a]]
-  set_all (&mut tree) b
+  set_all &mut tree b
   show tree
   let mut some = [&a, &long, &a]
   print "#{find (&mut some) b} #{some:?}"

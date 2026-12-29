@@ -15,12 +15,12 @@ enum Door
 /// Makes the new state out of the old one.
 let push (door: &mut Door) =
   let next =
-    match replace (&mut door) .Open with
+    match replace &mut door .Open with
       | .Open -> Door.Closed { knocks: 0 }
       | .Closed { knocks } when knocks > 1 -> .Locked "key #{knocks}"
       | .Closed { knocks } -> .Closed { knocks: knocks + 1 }
       | .Locked key -> .Locked "#{key}!"
-  _ = replace (&mut door) next
+  _ = replace &mut door next
 
 let shown (door: &Door) =
   match door with

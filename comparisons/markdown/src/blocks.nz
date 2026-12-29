@@ -86,7 +86,7 @@ impl Reader
     let depth = self.follow &mut line
     let is_blank = line.is_blank
 
-    if depth < self.open.len || !self.goes_on &mut line then self.start_blocks (&mut line) depth
+    if depth < self.open.len || !self.goes_on &mut line then self.start_blocks &mut line depth
 
     let is_raw =
       match self.leaf with
@@ -97,7 +97,7 @@ impl Reader
   /// Uses the markers of the open quotes and items, and says how many of them go on.
   let follow &mut self (line: &mut Line) : usize =
     for depth in 0..self.open.len
-      return self.follow_empty (&mut line) depth if line.is_blank
+      return self.follow_empty &mut line depth if line.is_blank
 
       match self.open[depth] with
         | .Quote ->
@@ -154,11 +154,11 @@ impl Reader
     let mut depth = depth
 
     while line.indent < 4 && !line.is_blank
-      return () if self.start_leaf (&mut line) depth
-      break if !(self.open_container (&mut line) depth)
+      return () if self.start_leaf &mut line depth
+      break if !(self.open_container &mut line depth)
       depth += 1
 
-    self.add_text (&mut line) depth
+    self.add_text &mut line depth
 
   /// What starts no other block is a paragraph or code, or goes on with a paragraph. That
   /// one can be in quotes and items that the line has no markers for.

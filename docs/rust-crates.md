@@ -430,7 +430,7 @@ let add (board: &mut Board) name = board.names.push name
 let main () =
   let shared = Arc.new (Mutex.new (Board { names: [] }))
   let mut board = shared.lock.unwrap
-  add (&mut board) "Ada"
+  add &mut board "Ada"
   print (size board)
 ```
 
@@ -471,7 +471,7 @@ let main () =
   let mut folders = Folders { waiting: VecDeque.new }
   folders.waiting.push_back "a/b"
   folders.waiting.push_back "c"
-  print "#{next (&mut folders):?} #{folders.waiting.len}"
+  print "#{next &mut folders:?} #{folders.waiting.len}"
 ```
 
 ```text
@@ -498,7 +498,7 @@ use Rust.std.io.prelude.*
 
 let main () =
   let mut out: Vector<u8> = []
-  let mut w = BufWriter.new (&mut out)
+  let mut w = BufWriter.new &mut out
   w.write_all "tea".bytes |> .unwrap
   drop w
   print out.len

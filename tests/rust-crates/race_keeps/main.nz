@@ -64,7 +64,7 @@ let async send_both (to_stop: &UnboundedSender<u32>) (to_tea: &UnboundedSender<u
   _ = to_tea.send 1
 
 let async one_fails (stops: &mut UnboundedReceiver<u32>) (tea: &mut UnboundedReceiver<u32>) (cups: &mut u32) =
-  _ = await try_join (stop &mut stops) (take (&mut tea) (&mut cups))
+  _ = await try_join (stop &mut stops) (take &mut tea &mut cups)
 
 let async first_fails () : String =
   let (to_stop, mut stops): (UnboundedSender<u32>, UnboundedReceiver<u32>) = unbounded_channel
@@ -72,7 +72,7 @@ let async first_fails () : String =
   let mut cups = 0u32
 
   for _ in 0..100
-    _ = await join (send_both to_stop to_tea) (one_fails (&mut stops) (&mut tea) (&mut cups))
+    _ = await join (send_both to_stop to_tea) (one_fails &mut stops &mut tea &mut cups)
 
     if tea.try_recv.is_ok then
       cups += 1
@@ -82,7 +82,7 @@ let async first_fails () : String =
 let async in_scope (stops: &mut UnboundedReceiver<u32>) (tea: &mut UnboundedReceiver<u32>) (cups: &mut u32) =
   _ = await Task.scope fun tasks ->
     tasks.spawn (stop &mut stops)
-    tasks.spawn (take (&mut tea) (&mut cups))
+    tasks.spawn (take &mut tea &mut cups)
     Ok ()
 
 let async a_task_fails () : String =
@@ -91,7 +91,7 @@ let async a_task_fails () : String =
   let mut cups = 0u32
 
   for _ in 0..100
-    _ = await join (send_both to_stop to_tea) (in_scope (&mut stops) (&mut tea) (&mut cups))
+    _ = await join (send_both to_stop to_tea) (in_scope &mut stops &mut tea &mut cups)
 
     if tea.try_recv.is_ok then
       cups += 1
@@ -101,7 +101,7 @@ let async a_task_fails () : String =
 let async main () =
   let (to_tea, mut tea): (UnboundedSender<u32>, UnboundedReceiver<u32>) = unbounded_channel
   let (to_milk, mut milk): (UnboundedSender<u32>, UnboundedReceiver<u32>) = unbounded_channel
-  _ = await join (make to_tea to_milk) (drink (&mut tea) (&mut milk))
+  _ = await join (make to_tea to_milk) (drink &mut tea &mut milk)
   print (await first_fails)
   print (await a_task_fails)
 

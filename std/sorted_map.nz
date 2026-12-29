@@ -78,7 +78,7 @@ impl<K: Ord, V> SortedMap<K, V>
 
   /// Puts the root under a new one, and splits it.
   let grow &mut self =
-    let full = Intrinsics.replace (&mut self.root) Node.new
+    let full = Intrinsics.replace &mut self.root Node.new
     self.root.nodes.push full
     self.root.split 0
 
@@ -158,13 +158,13 @@ impl<K: Ord, V> SortedMap<K, V>
   /// The compiler calls this for a map that is given away.
   let given self : Vector<(K, V)> =
     let mut all = Vector.with_capacity self.count
-    (move self.root).move_to (&mut all)
+    (move self.root).move_to &mut all
     all
 
   /// The compiler calls this for `for mut (key, value) in map`.
   let changing &mut self : Vector<(&K, &mut V)> =
     let mut all: Vector<(&K, &mut V)> = []
-    self.root.lend_to (&mut all)
+    self.root.lend_to &mut all
     all
 
 impl<K, V> Iterator for SortedItems<K, V>
@@ -283,7 +283,7 @@ impl<K: Ord, V> Node<K, V>
 
   let insert &mut self (key: K) (value: V) : V? =
     let place = self.place_of key
-    return Some (Intrinsics.replace (&mut self.values[place]) value) if self.has key place
+    return Some (Intrinsics.replace &mut self.values[place] value) if self.has key place
 
     if self.is_leaf then
       self.keys.insert place key
@@ -305,7 +305,7 @@ impl<K: Ord, V> Node<K, V>
     let entry = if is_here then
       // The entry before it takes its place.
       let (before, value) = self.nodes[place].take_last
-      Some (Intrinsics.replace (&mut self.keys[place]) before, Intrinsics.replace (&mut self.values[place]) value)
+      Some (Intrinsics.replace &mut self.keys[place] before, Intrinsics.replace &mut self.values[place] value)
     else
       self.nodes[place].remove key
     self.fill_child place

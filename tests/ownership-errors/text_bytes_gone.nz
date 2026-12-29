@@ -30,7 +30,7 @@ let main () =
   print gone.len
 
   let mut both = "a"
-  shout (&mut both) both.bytes
+  shout &mut both both.bytes
 
   for byte in both.bytes
     both.push (char.from byte)

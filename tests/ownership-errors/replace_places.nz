@@ -23,7 +23,7 @@ let main () =
   _ = replace &mut one 3
 
   let f = replace
-  print (f (&mut n) 3)
+  print (f &mut n 3)
   for name in names
     _ = replace &mut name "b"
 

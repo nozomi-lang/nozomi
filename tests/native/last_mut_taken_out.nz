@@ -21,7 +21,7 @@ let main () =
   n += 1
   bump &mut (numbers.last_mut |> .unwrap)
   numbers.last_mut |> .unwrap += 10
-  if let Some n = last (&mut numbers) then n += 100
+  if let Some n = last &mut numbers then n += 100
   print "#{numbers:?}"
 
   if let Some n = numbers.last_mut then

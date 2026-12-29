@@ -37,7 +37,7 @@ let keep (all: &mut Vector<async String>) (f: () -> async String) = all.push (f 
 
 let keep_all (all: &mut Vector<async String>) (fs: &Vector<() -> async String>) =
   for f in fs
-    keep (&mut all) f
+    keep &mut all f
 
 let async cleared () =
   let mut fs = [make "a"]
@@ -172,7 +172,7 @@ let async main () =
   await in_tuple
   await in_enum
   await in_option
-  await behind_mut (&mut [make "a"])
+  await behind_mut &mut [make "a"]
   await lent
   await kept
   await with_argument

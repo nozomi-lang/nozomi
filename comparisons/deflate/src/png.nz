@@ -143,7 +143,7 @@ let without_filters (rows: &Vector<u8>) (row: usize) (bytes: usize) : Result<Vec
 
     pixels.extend now[bytes..].iter
     at += row + 1
-    now = replace (&mut above) now
+    now = replace &mut above now
 
   Ok pixels
 
@@ -186,9 +186,9 @@ let write (picture: &Picture) (level: &Level) : Vector<u8> =
   header.extend (u32.truncate_from height).to_be_bytes
   header.extend [8, color_type, 0, 0, 0]
   let mut out = MARK.clone
-  part (&mut out) "IHDR" header
-  part (&mut out) "IDAT" (Formats.compress (with_filters picture) Formats.Format.Zlib level)
-  part (&mut out) "IEND" []
+  part &mut out "IHDR" header
+  part &mut out "IDAT" (Formats.compress (with_filters picture) Formats.Format.Zlib level)
+  part &mut out "IEND" []
   out
 
 let part (out: &mut Vector<u8>) (kind: String) (data: &Vector<u8>) =
@@ -226,10 +226,10 @@ let with_filters (picture: &Picture) : Vector<u8> =
       if sum < smallest then
         smallest = sum
         chosen = filter
-        line = replace (&mut best) line
+        line = replace &mut best line
 
     rows.push chosen
     rows.extend best.iter
-    now = replace (&mut above) now
+    now = replace &mut above now
 
   rows

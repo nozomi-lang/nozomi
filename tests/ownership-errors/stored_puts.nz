@@ -13,7 +13,7 @@ let push_to (all: &mut Vector<&String>) (word: &String) = all.push word
 let from_outside () =
   let word = "word"
   let steps: Vector<&mut Vector<&String> -> ()> = [fun v -> v.push word]
-  let more: Vector<&mut Vector<&String> -> ()> = [fun v -> push_to (&mut v) word]
+  let more: Vector<&mut Vector<&String> -> ()> = [fun v -> push_to &mut v word]
   let mut all: Vector<&String> = []
   steps[0] &mut all
   more[0] &mut all

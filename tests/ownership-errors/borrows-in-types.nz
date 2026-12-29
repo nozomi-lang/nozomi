@@ -16,5 +16,5 @@ let main () =
   print (total some)
   clear &mut some
   let mut links: Vector<(&String, String)> = []
-  link (&mut links) words[0] words[1]
+  link &mut links words[0] words[1]
   print "#{own:?} #{first:?} #{links:?}"

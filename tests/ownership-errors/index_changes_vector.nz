@@ -23,10 +23,10 @@ let eat (xs: Vector<u32>) : usize = xs.len
 
 let main () =
   let mut xs: Vector<u32> = [1, 2]
-  print xs[grow (&mut xs)]
-  xs[grow (&mut xs)] = 9
-  xs[grow (&mut xs)] += 1
-  print (add (&mut xs[grow (&mut xs)]) xs[1])
+  print xs[grow &mut xs]
+  xs[grow &mut xs] = 9
+  xs[grow &mut xs] += 1
+  print (add &mut xs[grow &mut xs] xs[1])
   let change = fun () ->
     xs[0] = 7
     0

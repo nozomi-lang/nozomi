@@ -25,7 +25,7 @@ let async main () =
   drop (move send)
 
   while true
-    match await race (next_job (&mut jobs)) too_late with
+    match await race (next_job &mut jobs) too_late with
       | .Job job -> print "make #{job}"
       | .Closed -> break
       | .Late -> print "nothing to do"

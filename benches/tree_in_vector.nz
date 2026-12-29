@@ -6,8 +6,8 @@ struct Node
 
 let grow (nodes: &mut Vector<Node>) (depth: u32) : u32 =
   if depth == 0 then u32.MAX else
-    let left = grow (&mut nodes) (depth - 1)
-    let right = grow (&mut nodes) (depth - 1)
+    let left = grow &mut nodes (depth - 1)
+    let right = grow &mut nodes (depth - 1)
     nodes.push (Node { key: depth, left, right })
     u32.truncate_from (nodes.len - 1)
 
@@ -18,5 +18,5 @@ let sum (nodes: &Vector<Node>) (at: u32) : u64 =
 
 let main () =
   let mut nodes: Vector<Node> = []
-  let root = grow (&mut nodes) 22
+  let root = grow &mut nodes 22
   print "#{sum nodes root}"

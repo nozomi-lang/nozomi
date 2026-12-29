@@ -41,8 +41,8 @@ let main () =
   print "seen #{seen.borrow}"
   print "still there #{game.run 2}"
 
-  greet (&mut game) "bob" 1
-  greet (&mut game) "claire" 2
+  greet &mut game "bob" 1
+  greet &mut game "claire" 2
   game.on_text .upper
   print "#{game.say "hi":?}"
 

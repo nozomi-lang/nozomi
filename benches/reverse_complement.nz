@@ -34,12 +34,12 @@ let main path =
 
   for line in text.lines
     if line.starts_with ">" then
-      write_turned (&mut out) sequence.bytes complements
+      write_turned &mut out sequence.bytes complements
       sequence = ""
       out.extend line.bytes.clone
       out.push 10
     else
       sequence.push_str line
 
-  write_turned (&mut out) sequence.bytes complements
+  write_turned &mut out sequence.bytes complements
   Io.write_bytes out

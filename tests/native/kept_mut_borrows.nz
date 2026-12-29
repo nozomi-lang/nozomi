@@ -29,18 +29,18 @@ let from_calls () =
 
 let from_functions () =
   let mut all: Vector<u32> = [1, 2, 3, 4]
-  let box = Box { item: slot (&mut all) 0 }
+  let box = Box { item: slot &mut all 0 }
   box.item += 10
-  let (a, _) = (slot (&mut all) 1, true)
+  let (a, _) = (slot &mut all 1, true)
   a += 20
   let mut list = []
-  list.push (slot (&mut all) 2)
+  list.push (slot &mut all 2)
 
   for v in move list
     v += 30
 
   let mut best = None
-  best = Some (slot (&mut all) 3)
+  best = Some (slot &mut all 3)
   if let Some v = move best then v += 40
   print "#{all:?}"
 

@@ -78,11 +78,11 @@ let main () =
   print "#{title} #{index.best other} #{index.word 1}"
   let mut second = Index.of doc
   print (second.find 4)
-  index.swap (&mut second)
+  index.swap &mut second
   print "#{index.found:?} #{second.found:?}"
   let words = second.take
   print "#{words:?} #{index.notes:?}"
-  print (both (&mut index.notes) (make 4).title)
+  print (both &mut index.notes (make 4).title)
   let pair = Pair { left: index, right: Index.of doc }
   print "#{pair.left.found:?} #{pair.right.found.len} #{pair.left.doc.title}"
   let docs = [Doc { title: "x", words: ["y"] }]
@@ -91,7 +91,7 @@ let main () =
   print "#{short:?} #{long:?}"
   let mut links: Vector<(&String, &String)> = []
   for (a, b) in short.zip long
-    print (link (&mut links) a b [1, 2])
+    print (link &mut links a b [1, 2])
   print "#{links:?} #{by_first doc.words:?}"
   // A value without a name lives until the end of the block it is borrowed in.
   let name = &(make 3).title

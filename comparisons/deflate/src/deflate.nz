@@ -18,10 +18,10 @@ let deflate (input: &Vector<u8>) (level: &Level) (before: Vector<u8>) : Vector<u
   while true
     let end =
       match level with
-        | .Fast -> find_fast input start (&mut seen) (&mut matches)
-        | .Normal -> find_well input start (&mut seen) (&mut matches) effort
+        | .Fast -> find_fast input start &mut seen &mut matches
+        | .Normal -> find_well input start &mut seen &mut matches effort
 
-    write_block input[start..end] matches (end == input.len) (&mut out)
+    write_block input[start..end] matches (end == input.len) &mut out
     start = end
     break if end == input.len
 
@@ -38,18 +38,18 @@ let write_block (input: &Vector<u8>) (matches: &Vector<u64>) (is_last: bool) (ou
   let size = own_size.min usual_size + counts.more
 
   // Bytes that are kept as they are need 4 more, for how many there are.
-  if input.len * 8 + 32 <= size then return write_bytes input is_last (&mut out)
+  if input.len * 8 + 32 <= size then return write_bytes input is_last &mut out
 
   out.reserve (size / 8 + 1)
   out.put (if is_last then 1 else 0) 1
 
   if usual_size <= own_size then
     out.put 1 2
-    write_codes input matches usual (&mut out)
+    write_codes input matches usual &mut out
   else
     out.put 2 2
-    header.write (&mut out)
-    write_codes input matches own (&mut out)
+    header.write &mut out
+    write_codes input matches own &mut out
 
 /// Writes the bytes as they are, in as many blocks as that takes.
 let write_bytes (input: &Vector<u8>) (is_last: bool) (out: &mut Writer) =
@@ -184,7 +184,7 @@ let write_codes (input: &Vector<u8>) (matches: &Vector<u64>) (lengths: &Lengths)
     let bits = code >> 8 || (u32.truncate_from length - shortest) << (code && 255)
     whole[length] = bits << 8 || (code && 255) + more
 
-  let mut bytes = replace (&mut out.bytes) []
+  let mut bytes = replace &mut out.bytes []
   let (mut len, mut bits, mut count) = (out.len, out.bits, out.count)
   let mut at = 0
 
@@ -195,7 +195,7 @@ let write_codes (input: &Vector<u8>) (matches: &Vector<u64>) (lengths: &Lengths)
       let code = symbols[usize.from byte]
       bits = bits || u64.from (code >> 8) <<% count
       count += u64.from (code && 255)
-      store (&mut bytes) len bits
+      store &mut bytes len bits
       len += usize.from (count >> 3)
       bits = bits >> (count && 56)
       count = count && 7
@@ -210,7 +210,7 @@ let write_codes (input: &Vector<u8>) (matches: &Vector<u64>) (lengths: &Lengths)
     count += u64.from (code && 255)
     bits = bits || u64.from (distance + 1 - usize.from shortest) <<% count
     count += u64.from more
-    store (&mut bytes) len bits
+    store &mut bytes len bits
     len += usize.from (count >> 3)
     bits = bits >> (count && 56)
     count = count && 7

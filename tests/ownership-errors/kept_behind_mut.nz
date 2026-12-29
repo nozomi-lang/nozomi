@@ -15,7 +15,7 @@ let changed () =
   let mut all: Vector<&String> = []
   let mut word = "word"
   let mut sink = Sink { out: &mut all }
-  put (&mut sink) word
+  put &mut sink word
   word = "other"
   print all.len
 
@@ -39,6 +39,6 @@ let main () =
   gone
   changed
   let mut all: Vector<&String> = []
-  own (&mut (Sink { out: &mut all }))
-  lex (&mut all)
+  own &mut (Sink { out: &mut all })
+  lex &mut all
   print all.len

@@ -7,5 +7,5 @@ let main () =
   let change () =
     name.push_str "x"
   change
-  shout (&mut name)
+  shout &mut name
   print name

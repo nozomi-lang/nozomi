@@ -58,13 +58,13 @@ let inflate (input: &Vector<u8>) (limit: usize) (expected: usize) : Result<(Vect
     is_last = try bits.take 1 == 1
 
     match try bits.take 2 with
-      | 0 -> try stored (&mut bits) (&mut out)
+      | 0 -> try stored &mut bits &mut out
       | 1 ->
         if usual.is_none then usual = Some (try fixed meanings)
-        if let Some (symbols, distances) = &usual then try block (&mut bits) (&mut out) symbols distances
+        if let Some (symbols, distances) = &usual then try block &mut bits &mut out symbols distances
       | 2 ->
-        let (symbols, distances) = try read_codes (&mut bits) meanings
-        try block (&mut bits) (&mut out) symbols distances
+        let (symbols, distances) = try read_codes &mut bits meanings
+        try block &mut bits &mut out symbols distances
       | _ -> fail .WrongBlock
 
   fail .TooLarge if out.len > limit
@@ -80,7 +80,7 @@ let stored (bits: &mut Bits) (out: &mut Out) : Result<(), Problem> =
   let check = usize.from (u16.from_le_bytes bits.input[start - 2..start])
   fail .WrongBlock if len + check != 0xffff
   fail .CutOff if start + len > bits.input.len
-  if out.len + len > out.bytes.len then out.bytes = try grow (replace (&mut out.bytes) []) out.len len out.limit
+  if out.len + len > out.bytes.len then out.bytes = try grow (replace &mut out.bytes []) out.len len out.limit
 
   for (i, byte) in bits.input[start..start + len].enumerate
     out.bytes[out.len + i] = byte
@@ -97,7 +97,7 @@ let block (bits: &mut Bits) (out: &mut Out) (symbols: &Table) (distances: &Table
   try bits.load
   let input = bits.input
   let (mut next, mut loaded, mut count) = (bits.next, bits.loaded, bits.count)
-  let mut bytes = replace (&mut out.bytes) []
+  let mut bytes = replace &mut out.bytes []
   let mut len = out.len
   // With a length that is known here, the program needs no checks to read them.
   let first_symbols = &symbols.entries[..SYMBOLS]
@@ -181,7 +181,7 @@ let block (bits: &mut Bits) (out: &mut Out) (symbols: &Table) (distances: &Table
     loaded = loaded >> u64.from (entry && 63)
     count -= u64.from (entry && 63)
     fail .WrongDistance if distance > len
-    copy (&mut bytes) len distance length
+    copy &mut bytes len distance length
     len += length
 
 /// Where the entry of a longer code is, after its first part was skipped.
@@ -203,14 +203,14 @@ let copy (bytes: &mut Vector<u8>) (at: usize) (distance: usize) (length: usize) 
   while to - from < 16 && to < end
     let size = to - from
     let part = u8x16.load bytes from
-    part.store (&mut bytes) to
+    part.store &mut bytes to
     to += size
 
   while to < end
     let first = u8x16.load bytes from
-    first.store (&mut bytes) to
+    first.store &mut bytes to
     let second = u8x16.load bytes (from + 16)
-    second.store (&mut bytes) (to + 16)
+    second.store &mut bytes (to + 16)
     from += WIDE
     to += WIDE
 

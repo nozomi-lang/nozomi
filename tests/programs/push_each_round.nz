@@ -38,8 +38,8 @@ let until (numbers: &Vector<u64>) last : Vector<u64> =
 
 let main () =
   let mut numbers = [100]
-  squares (&mut numbers) 5
-  squares (&mut numbers) 0
+  squares &mut numbers 5
+  squares &mut numbers 0
   print "#{numbers:?}"
   print "#{halves numbers:?}"
   print "#{until numbers 9:?} #{until numbers 7:?}"
