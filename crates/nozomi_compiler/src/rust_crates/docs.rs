@@ -204,9 +204,14 @@ impl Docs {
         }
 
         let params = data.get("generics").and_then(|g| g.get("params")).map(|p| p.items()).unwrap_or_default();
+        // Rust can't name the `Global` of an `Entry<K, V, A = Global>` yet.
+        let is_unstable = |default: &Json| {
+            let of = default.get("resolved_path").and_then(|t| t.get("id")).and_then(id);
+            of.and_then(|of| self.declared(of)).is_some_and(|d| d.path == ["alloc", "alloc", "Global"])
+        };
         let has_default = |p: &&Json| {
             let about = p.get("kind").and_then(|k| k.get("type"));
-            about.is_some_and(|t| t.has("default").is_some())
+            about.and_then(|t| t.has("default")).is_some_and(|t| !is_unstable(t))
         };
         let params: Vec<&str> = params.iter().filter(has_default).map(name).collect();
 

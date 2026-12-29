@@ -1,0 +1,13 @@
+use Rust.std.collections.BTreeMap
+
+let add_ten (n: &mut u32) =
+  n += 10
+
+/// An `Entry` has one more type in its brackets, which a program can't write.
+let main () =
+  let mut counts: BTreeMap<String, u32> = BTreeMap.new
+  for word in ["b", "a", "b"]
+    *((counts.entry word.clone).or_insert 0) += 1
+  print "#{counts:?} #{(counts.entry "c").or_insert 7}"
+  _ = (counts.entry "a").and_modify (fun n -> add_ten &mut n) |> .or_insert 0
+  print "#{counts:?} #{(counts.entry "d").key}"
