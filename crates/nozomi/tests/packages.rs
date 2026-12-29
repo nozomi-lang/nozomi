@@ -166,6 +166,83 @@ fn a_wrong_package_is_an_error() {
     );
 }
 
+/// Packages that aren't where they should be, or that need each other.
+#[test]
+fn a_problem_between_packages_names_them() {
+    let here = folder("between");
+    let needs = |name: &str, way: &str| format!("[dependencies]\n{name} = {{ path = \"{way}\" }}\n");
+    write(
+        &here,
+        &[
+            ("app/src/main.nz", "use Shop.price\n\nlet main () = print price\n"),
+            ("app/package.toml", &needs("shop", "../shop")),
+            ("shop/src/lib.nz", ""),
+            ("shop/package.toml", &needs("shelf", "../shelf")),
+            ("shelf/package.toml", &needs("wood", "../wood")),
+            ("wood/package.toml", &needs("shop", "../shop")),
+        ],
+    );
+    let app = here.join("app");
+    let check = || messages(&app, &["check"]);
+    assert_eq!(
+        check(),
+        [
+            "error[package]: the package in `../shop` needs itself",
+            "= help: it needs `../shelf`, which needs `../wood`, which needs `../shop`: \
+             move what both need into a third package",
+        ]
+    );
+    write(&here, &[("shop/package.toml", &needs("shop", "."))]);
+    assert_eq!(check()[1], "= help: remove its own line from its `[dependencies]`");
+
+    // A folder with another name.
+    write(&here, &[("shop/package.toml", &needs("shelf", "../shelves"))]);
+    assert_eq!(
+        check(),
+        [
+            "error[package]: there is no folder `../shelves`, where `shelf` should be",
+            "= help: if it is in another folder now, change the `path` of `shelf` in `../shop/package.toml`",
+        ]
+    );
+}
+
+/// What Git fetched is in our cache, which says nothing to anybody.
+#[test]
+fn a_problem_in_a_git_package_shows_its_address() {
+    let here = folder("addresses");
+    let words = words(&here);
+    let url = words.display().to_string();
+    let app = here.join("app");
+    let wants = |git: &str| format!("[dependencies]\nwords = {{ git = \"{git}\" }}\n");
+    write(
+        &app,
+        &[("src/main.nz", "use Words.shout\n\nlet main () = print (shout \"a\")\n"), ("package.toml", &wants(&url))],
+    );
+    let after = |manifest: &str| {
+        write(&words, &[("package.toml", manifest)]);
+        git(&words, &["commit", "--quiet", "-am", "more"]);
+        let _ = fs::remove_file(app.join("package.lock"));
+        messages(&app, &["check"])
+    };
+    assert_eq!(
+        after("[dependencies]\nshelf = { path = \"../shelf\" }\n"),
+        [
+            &format!("error[package]: `{url}` needs `shelf` in `../shelf`, outside of its repository"),
+            "= help: it has to list `shelf` with a `git` address",
+        ]
+    );
+    assert_eq!(
+        after("[dependencies]\nshelf = { path = \"shelf\" }\n"),
+        [
+            format!("error[package]: there is no folder `shelf` of `{url}`, where `shelf` should be"),
+            format!(
+                "= help: if it is in another folder now, change the `path` of `shelf` in `package.toml` of `{url}`"
+            ),
+        ]
+    );
+    assert_eq!(after(&wants(&url))[0], format!("error[package]: the package in `{url}` needs itself"));
+}
+
 fn library(mark: &str) -> String {
     format!("let shout (text: String) = \"#{{text.upper}}{mark}\"\n")
 }

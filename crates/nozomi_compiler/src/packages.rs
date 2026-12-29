@@ -4,7 +4,7 @@
 use crate::disk::{use_now, Store};
 use crate::rust_crates::{cache, find_manifest, name_in};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Mutex;
@@ -81,44 +81,84 @@ impl Packages {
 
     /// `around` has the packages that need this one.
     fn add(&mut self, folder: PathBuf, manifest: Option<&str>, around: &mut Vec<PathBuf>) -> Result<usize, Problem> {
-        let file = folder.join("package.toml");
+        let place = folder.canonicalize().unwrap_or(folder);
+        let file = place.join("package.toml");
         let manifest = manifest
             .map_or_else(|| std::fs::read_to_string(&file), |text| Ok(text.to_string()))
-            .map_err(|e| (format!("cannot read `{}` of a package: {e}", shown(&file)), None))?;
-        let place = folder.canonicalize().unwrap_or(folder);
+            .map_err(|e| (format!("cannot read {} of a package: {e}", self.said(&file)), None))?;
 
-        if around.contains(&place) {
-            let help = "move what both need into a third package".to_string();
-            return Err((format!("the package in `{}` needs itself", shown(&place)), Some(help)));
+        if let Some(first) = around.iter().position(|p| *p == place) {
+            let way: Vec<String> = around[first + 1..].iter().chain([&place]).map(|p| self.said(p)).collect();
+            let help = match way.len() {
+                1 => "remove its own line from its `[dependencies]`".to_string(),
+                _ => format!("it needs {}: move what both need into a third package", way.join(", which needs ")),
+            };
+            return Err((format!("the package in {} needs itself", self.said(&place)), Some(help)));
         }
 
         if let Some(at) = self.all.iter().position(|p| p.folder == place) {
             return Ok(at);
         }
 
-        let wrong = |message: String| (format!("`{}`: {message}", shown(&file)), Some(format!("write {SOURCES}")));
+        let shown_file = self.said(&file);
+        let wrong = |message: String| (format!("{shown_file}: {message}"), Some(format!("write {SOURCES}")));
         let listed = dependencies(&manifest).map_err(wrong)?;
         let at = self.all.len();
         self.all.push(Package { folder: place.clone(), manifest, uses: Vec::new() });
         around.push(place.clone());
 
-        for (name, keys) in listed {
-            let folder = match source(&name, &keys).map_err(wrong)? {
-                Source::Folder(path) => place.join(path),
-                Source::Git(url, wanted) => named(&self.lock.fetch(&name, &url, &wanted)?, &name, &url)?,
+        for (name, keys) in &listed {
+            let source = source(name, keys).map_err(wrong)?;
+
+            let folder = match source {
+                Source::Folder(path) => {
+                    let folder = place.join(&path);
+
+                    if !folder.join("package.toml").is_file() {
+                        return Err(self.missing(name, &path, &place));
+                    }
+
+                    folder
+                }
+                Source::Git(url, wanted) => named(&self.lock.fetch(name, &url, &wanted)?, name, &url)?,
             };
 
-            if !folder.join("package.toml").is_file() {
-                let message = format!("there is no `package.toml` in `{}`, where `{name}` should be", shown(&folder));
-                return Err((message, None));
-            }
-
             let package = self.add(folder, None, around)?;
-            self.all[at].uses.push((in_code(&name), package));
+            self.all[at].uses.push((in_code(name), package));
         }
 
         around.pop();
         Ok(at)
+    }
+
+    /// What to say if there is no package at the `path` that the one in `from` has for `name`.
+    fn missing(&self, name: &str, path: &str, from: &Path) -> Problem {
+        let folder = &tidy(&from.join(path));
+        let is_in = |at: &Path| self.lock.fetched.iter().any(|(repository, _)| at.starts_with(repository));
+
+        if is_in(from) && !is_in(folder) {
+            let message = format!("{} needs `{name}` in `{path}`, outside of its repository", self.said(from));
+            return (message, Some(format!("it has to list `{name}` with a `git` address")));
+        }
+
+        if folder.is_dir() {
+            return (format!("there is no `package.toml` in {}, where `{name}` should be", self.said(folder)), None);
+        }
+
+        let file = self.said(&from.join("package.toml"));
+        let help = format!("if it is in another folder now, change the `path` of `{name}` in {file}");
+        (format!("there is no folder {}, where `{name}` should be", self.said(folder)), Some(help))
+    }
+
+    /// A path as its user knows it: Git's files are at an address, and not in our cache.
+    fn said(&self, path: &Path) -> String {
+        let inside = self.lock.fetched.iter().find_map(|(at, url)| Some((path.strip_prefix(at).ok()?, url)));
+
+        match inside {
+            Some((rest, url)) if rest.as_os_str().is_empty() => format!("`{url}`"),
+            Some((rest, url)) => format!("`{}` of `{url}`", rest.display()),
+            None => format!("`{}`", shown(path)),
+        }
     }
 
     /// The `package.toml` of the other packages, for the Rust crates they need.
@@ -171,6 +211,21 @@ pub fn folders(program: &Path) -> Vec<PathBuf> {
 fn in_code(name: &str) -> String {
     let word = |w: &str| w[..1].to_uppercase() + &w[1..];
     name.split(['-', '_']).filter(|w| !w.is_empty()).map(word).collect()
+}
+
+/// The path without `..` in the middle of it.
+fn tidy(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+
+    for part in path.components() {
+        match part {
+            Component::ParentDir if matches!(out.components().next_back(), Some(Component::Normal(_))) => _ = out.pop(),
+            Component::CurDir => {}
+            _ => out.push(part),
+        }
+    }
+
+    out
 }
 
 /// A path as short as it can be from here.
@@ -421,6 +476,8 @@ struct Lock {
     text: String,
     old: Vec<Locked>,
     used: Vec<Locked>,
+    /// Where the files of each repository are, and its address.
+    fetched: Vec<(PathBuf, String)>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -462,7 +519,7 @@ impl Lock {
             Some(Locked { git: get("git")?, wanted: get("wanted")?, rev })
         };
         let old = lock_of_nozomi(file).split(ENTRY).filter_map(one).collect();
-        Lock { text: file.into(), old, used: Vec::new() }
+        Lock { text: file.into(), old, ..Lock::default() }
     }
 
     fn write(&self, file: &str) -> String {
@@ -538,6 +595,7 @@ impl Lock {
         }
 
         use_now(&place);
+        self.fetched.push((place.canonicalize().unwrap_or_else(|_| place.clone()), url.into()));
         Ok(place)
     }
 }
