@@ -579,6 +579,14 @@ impl Show for Error {
     fn display(&self, out: &mut String) { out.push_str(&self.0) }
 }
 pub fn error_new(text: String) -> Error { Error(text) }
+// A crate such as `anyhow` takes any error.
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.pad(&self.0) }
+}
+impl std::fmt::Debug for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "{:?}", &*self.0) }
+}
+impl std::error::Error for Error {}
 
 // ---- Map: loops over `std/core/entries.nz`
 

@@ -1561,3 +1561,12 @@ mod marks {
 pub fn written(of: impl fmt::Display) -> String {
     of.to_string()
 }
+/// Says what a program was doing when it got an error, as `anyhow` does.
+pub trait Context<T> {
+    fn context(self, doing: &str) -> std::result::Result<T, String>;
+}
+impl<T, E: std::error::Error + Send + Sync + 'static> Context<T> for std::result::Result<T, E> {
+    fn context(self, doing: &str) -> std::result::Result<T, String> {
+        self.map_err(|e| format!("{doing}: {e}"))
+    }
+}

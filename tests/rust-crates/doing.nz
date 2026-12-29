@@ -1,0 +1,13 @@
+use Rust.shapes.Context
+
+/// The library's own `Error` is one for Rust too.
+let read (path: &String) : Result<String, String> = Fs.read path |> .context "reading the notes"
+
+let halve (n: u32) : Result<u32, Error> =
+  if n % 2 == 1 then fail "it is odd"
+  Ok (n / 2)
+
+let main () =
+  let Err problem = read "nowhere/notes.txt" else return
+  print (problem.starts_with "reading the notes: ")
+  print "#{(halve 3).context "halving 3":?}"
