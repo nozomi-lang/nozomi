@@ -1,0 +1,25 @@
+use Rust.std.env.temp_dir
+use Rust.std.fs.OpenOptions
+use Rust.std.fs.metadata
+use Rust.std.fs.remove_file
+use Rust.std.os.unix.fs.FileExt
+use Rust.std.os.unix.fs.MetadataExt
+use Rust.std.os.unix.fs.OpenOptionsExt
+use Rust.std.process.Command
+use Rust.std.process.Stdio
+use Rust.std.process.id
+
+/// Rust's docs have the traits and types of other systems too, with the same methods.
+let main () =
+  let first = ((Command.new "echo").arg "a tpyo" |> .stdout Stdio.piped).spawn.unwrap
+  let second = (Command.new "sed").arg "s/tpyo/typo/" |> .stdin (Stdio.from first.stdout.unwrap) |> .output |> .unwrap
+  print "#{String.from_utf8 second.stdout:?}"
+
+  let path = "#{temp_dir}/nozomi-systems-#{id}"
+  let mut how = OpenOptions.new
+  _ = how.write true |> .create true |> .read true |> .mode 384 |> .custom_flags 0
+  let file = (how.open &path).unwrap
+  (file.write_all_at "hello".bytes 2).unwrap
+  let mut part = Vector.filled 3 0u8
+  print "#{(file.read_at &mut part 2).unwrap} #{part:?} #{(metadata &path).unwrap.size}"
+  (remove_file &path).unwrap

@@ -774,6 +774,10 @@ impl Importer {
             ));
         };
 
+        if is_std && is_of_another_system(&public) {
+            return Err(format!("`{short}` isn't there on this system"));
+        }
+
         let name = format!("Rust.{}", public.replace("::", "."));
         self.names.insert(declared.path.clone(), name.clone());
         self.add_type(&name, &public, declared.kind == "struct", origin, own_id);
@@ -3442,6 +3446,10 @@ impl Importer {
 
             let public = self.trait_path(&p.docs, id).ok_or("its trait can't be named")?;
 
+            if std && is_of_another_system(&public) {
+                return Ok(());
+            }
+
             let tr = imp.get("trait").ok_or("a trait is unknown")?;
             let args = self.args(tr, &scope)?;
             let imported = self.traits.iter().any(|t| t.docs.declared(t.id).is_some_and(|d| d.path == declared.path));
@@ -4085,6 +4093,19 @@ fn is_from_any(imp: &Json) -> bool {
     let Some(tr) = imp.has("trait").filter(|tr| is_from(tr)) else { return false };
     let own = imp.get("for").and_then(|t| first(t.get("resolved_path")?.has("args")));
     imp.has("blanket_impl").is_none() && own.is_some() && own == first(tr.has("args"))
+}
+
+/// Rust's docs also have what only another system has, as `std::os::windows::fs::FileExt`.
+fn is_of_another_system(path: &str) -> bool {
+    let here = match path.strip_prefix("std::os::").and_then(|p| p.split("::").next()) {
+        Some("windows") => cfg!(windows),
+        Some("unix" | "fd") => cfg!(unix),
+        Some("linux") => cfg!(target_os = "linux"),
+        Some("darwin" | "macos") => cfg!(target_os = "macos"),
+        Some("wasi") => false,
+        _ => true,
+    };
+    !here
 }
 
 /// Does this type have a `Deref`?
