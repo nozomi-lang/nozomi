@@ -548,7 +548,7 @@ impl<'a> Flow<'a> {
         while let Some(b) = work.pop() {
             let mut state = states[b].clone().expect("only reached blocks are in `work`");
             #[cfg(test)]
-            STATES_WORK.fetch_add(state.holds.len() + 1, std::sync::atomic::Ordering::Relaxed);
+            STATES_WORK.set(STATES_WORK.get() + state.holds.len() + 1);
 
             for &i in &self.blocks[b] {
                 self.step(i, &mut state);
@@ -678,7 +678,7 @@ impl<'a> Flow<'a> {
         let holders = if remove_all { state.by_source.remove(&local) } else { state.by_source.get(&local).cloned() };
         let Some(holders) = holders else { return };
         #[cfg(test)]
-        FORGET_WORK.fetch_add(holders.len(), std::sync::atomic::Ordering::Relaxed);
+        FORGET_WORK.set(FORGET_WORK.get() + holders.len());
 
         for holder in holders {
             for map in [&mut state.holds, &mut state.dropped] {
@@ -1974,15 +1974,16 @@ fn uses(act: &Act) -> Vec<usize> {
     }
 }
 
+// For each thread, because other tests run at the same time.
 #[cfg(test)]
-static STATES_WORK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-#[cfg(test)]
-static FORGET_WORK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+thread_local! {
+    static STATES_WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static FORGET_WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 #[cfg(test)]
 mod tests {
     use super::{FORGET_WORK, STATES_WORK};
-    use std::sync::atomic::Ordering;
 
     fn many_live_borrows_program(n: usize) -> String {
         let mut s = String::from("let main () =\n");
@@ -2007,10 +2008,10 @@ mod tests {
 
     fn work_for(n: usize) -> (usize, usize) {
         let source = many_live_borrows_program(n);
-        STATES_WORK.store(0, Ordering::Relaxed);
-        FORGET_WORK.store(0, Ordering::Relaxed);
+        STATES_WORK.set(0);
+        FORGET_WORK.set(0);
         crate::build::to_rust("main.nz", &source).unwrap_or_else(|_| panic!("many live borrows should check"));
-        (STATES_WORK.load(Ordering::Relaxed), FORGET_WORK.load(Ordering::Relaxed))
+        (STATES_WORK.get(), FORGET_WORK.get())
     }
 
     #[test]
@@ -2019,6 +2020,7 @@ mod tests {
         let (s2, f2) = work_for(80);
         let small = s1 + f1;
         let large = s2 + f2;
+        assert!(small > 0, "the work isn't counted on this thread");
         assert!(
             large <= small * 3,
             "ownership flow grew faster than linear: N=40 took states={s1} forget={f1}, N=80 took states={s2} forget={f2}"
