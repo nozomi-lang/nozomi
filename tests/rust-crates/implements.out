@@ -1,0 +1,17 @@
+<physics>
+<physics> physics 2.5
+1 title one+two 6 1:2
+2   0 nowhere
+out: 2 lines
+Point { x: 4, y: 5 }
+got 42
+failed: `x` is not a number
+2
+["b", "a"]
+bolt 2
+nut 1
+4 false
+[cog of 3]
+[cog of 3]
+[3, 102]
+[6, 105]

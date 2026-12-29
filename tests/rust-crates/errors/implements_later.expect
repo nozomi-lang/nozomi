@@ -1,0 +1,9 @@
+6: error[rust-crate]: `Visit` can't be implemented yet: its method `visit` has no Nozomi type: it works with any type that has some trait
+9: error[rust-crate]: `Convert` can't be implemented yet: it has types in its brackets
+12: error[rust-crate]: `Raw` can't be implemented yet: it is an `unsafe trait`
+15: error[rust-crate]: `Constant` can't be implemented yet: it needs the constant `SIZE`
+17: error[rust-crate]: `Rust.std.fmt.Display` is `Display` in Nozomi
+20: error[rust-crate]: `Rust.engine.Point` isn't a trait
+22: error[rust-crate]: `Fresh` can't be implemented yet: it needs `Default`, and Rust can't use the one of Nozomi
+24: error[rust-crate]: the types in the brackets of a Rust trait can't be written here yet
+27: error[rust-crate]: `Endless` can't be implemented yet: its method `go` has no Nozomi type: it never gives a result

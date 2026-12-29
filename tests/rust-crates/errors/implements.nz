@@ -1,0 +1,40 @@
+use Rust.engine.{Handler, Named, Point, Shown, Source, System}
+
+struct Missing
+  x: u32
+
+impl System for Missing
+  let step &mut self (dt: f32) =
+    self.x += 1
+
+struct Wrong
+  x: f32
+
+impl System for Wrong
+  let step &self (dt: f32) = print "#{self.x + dt}"
+  let name &self (long: bool) = "wrong #{long}"
+  let finish self : u32 = 1
+  let is_done &self = 3
+  let start &self = 4
+
+struct Borrows
+
+impl Handler for Borrows
+  let handle &mut self (title: String) (words: &Vector<String>) (sizes: &Vector<f32>) (at: Point?) = [title]
+  let write &self (out: &String) = print out
+  let moved &self (by: &Point) = Point { x: by.x, y: by.y }
+  let parse &self (text: &String) : Result<u32, Error> = Ok 1
+
+struct NoItem
+
+impl Source for NoItem
+  let pull &mut self = Some 1
+  let put_back &mut self (item: i32) = print item
+
+impl Shown for NoItem
+
+impl Named for Vector<u32>
+  let title &self = "numbers"
+
+let main () =
+  print "never"

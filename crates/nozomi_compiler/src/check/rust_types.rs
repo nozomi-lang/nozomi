@@ -105,7 +105,65 @@ impl<'a> Checker<'a> {
     }
 
     fn has_rust_derive(&self, name: &str) -> bool {
-        self.impls.get(name).is_some_and(|all| all.iter().any(|tr| tr.starts_with("Rust.")))
+        // An `impl` gives it just that one.
+        let by_hand = |tr: &String| self.conditions.contains_key(&(name.to_string(), tr.clone()));
+        self.impls.get(name).is_some_and(|all| all.iter().any(|tr| tr.starts_with("Rust.") && !by_hand(tr)))
+    }
+
+    /// How Rust writes this method, if a trait of a crate asks for it.
+    pub(super) fn rust_signature(&self, n: NodeId) -> Option<&'a [String; 2]> {
+        let NodeId::Method(i) = n else { return None };
+        let (_, def, tr) = &self.method_defs[i];
+        self.signature_in(tr.as_ref()?, &def.name)
+    }
+
+    pub(super) fn signature_in(&self, tr: &str, name: &str) -> Option<&'a [String; 2]> {
+        self.rust_signatures?.get(&format!("{tr}.{name}"))
+    }
+
+    /// The same as `agree_with_val`, for a trait that has no line in the program to show.
+    pub(super) fn agree_with_rust(&mut self, vt: &Ty, t: &Ty, v: &'a ValDef, def: &'a FnDef, signature: &[String; 2]) {
+        let (Ty::Fn(vp, vr), Ty::Fn(dp, dr)) = (vt, t) else { return };
+
+        // `check_methods` compares how they take `self`.
+        if v.receiver != def.receiver {
+            return;
+        }
+
+        let own = def.receiver.is_some() as usize;
+        let count = |n: usize| if n == 1 { "one value".to_string() } else { format!("{n} values") };
+        let lent = |t: &Type| if let Type::Ref { mutable, .. } = t { Some(*mutable) } else { None };
+
+        let label = if vp.len() != dp.len() {
+            Some(format!("it takes {} here, and {} in Rust", count(dp.len() - own), count(vp.len() - own)))
+        } else {
+            let written = def.params.iter().zip(&v.params).zip(vp[own..].iter().zip(&dp[own..]));
+            let other = written.filter_map(|((given, asked), (a, b))| {
+                let is_other = self.unify(&a.ty, &b.ty, &def.span).is_err();
+                let ty = given.ty.as_ref().filter(|ty| is_other || lent(ty) != lent(&asked.ty))?;
+                let (is, needed) = (crate::print::ty(ty), crate::print::ty(&asked.ty));
+                Some(format!("it takes a `{is}` here, and has to take a `{needed}`"))
+            });
+            let other = other.collect::<Vec<_>>().into_iter().next();
+            other.or_else(|| {
+                let (a, b) = self.unify(vr, dr, &def.span).err()?;
+                Some(format!("it returns a `{}`, and has to return a `{}`", self.show(&b), self.show(&a)))
+            })
+        };
+
+        if let Some(label) = label {
+            let tr = crate::link::short_name(&self.trait_of(def)).to_string();
+            let message = format!("`{}` isn't the method that `{tr}` asks for", def.name);
+            let e = self.error("type-mismatch", &def.span, message);
+            e.label = Some(label);
+            e.help = Some(as_in_rust(signature));
+        }
+    }
+
+    /// The trait that this method is for.
+    fn trait_of(&self, def: &FnDef) -> String {
+        let found = self.method_defs.iter().find(|m| std::ptr::eq(m.1, def));
+        found.and_then(|m| m.2.clone()).unwrap_or_default()
     }
 
     /// The same for a trait of Rust's library, for the types that are Rust's there too.
@@ -654,6 +712,11 @@ fn taken(of: &Having) -> Option<String> {
         _ if parts.is_empty() => Some(name.clone()),
         _ => Some(format!("{name}<{parts}>")),
     }
+}
+
+/// A help line with both ways to write a method.
+pub(super) fn as_in_rust([rust, here]: &[String; 2]) -> String {
+    format!("in Rust it is `{rust}`, so write `{here}`")
 }
 
 /// Is this a trait of Rust's own library that a function asks for?

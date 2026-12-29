@@ -21,6 +21,7 @@ macro_rules! put { ($w:expr, $($t:tt)*) => { write!($w.out, $($t)*).unwrap() } }
 mod apart;
 mod convert;
 mod early;
+mod implement;
 mod library;
 mod lifetimes;
 mod needs;
@@ -376,6 +377,7 @@ impl<'a> Printer<'a> {
             self.item(|w| {
                 w.type_def(t);
                 w.twin(t);
+                w.rust_impls(t);
             });
         }
 

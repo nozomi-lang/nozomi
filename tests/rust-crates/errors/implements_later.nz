@@ -1,0 +1,31 @@
+use Rust.engine.{Constant, Convert, Endless, Fresh, Listen, Raw, Visit}
+use Rust.std.fmt.Display
+
+struct Later
+
+impl Visit for Later
+  let visit &self (value: u32) = "later"
+
+impl Convert for Later
+  let convert &self = 1
+
+impl Raw for Later
+  let raw &self = 1
+
+impl Constant for Later
+
+impl Display for Later
+  let fmt &self = "later"
+
+impl Rust.engine.Point for Later
+
+impl Fresh for Later
+
+impl Listen<bool> for Later
+  let heard &mut self (what: bool) = ()
+
+impl Endless for Later
+  let go &self = ()
+
+let main () =
+  print "never"

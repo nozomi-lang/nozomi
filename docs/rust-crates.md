@@ -87,6 +87,62 @@ The threads of a `par for`, and a Rust function that starts threads, can share a
 Rust crate if Rust allows it, also in a `Mutex` or a Map. An `Rc` stays on its thread, and a
 `Cell` needs a `Mutex` around it: `nozomi check` says so.
 
+## Rust Traits for Your Types
+
+A crate often asks for a type of yours that can do what a trait says. Write an `impl` for
+it, as for a trait of your own. Here for the trait `System` of a crate `my_engine`:
+
+```rust
+pub trait System {
+    fn step(&mut self, dt: f32);
+    fn name(&self) -> &str;
+    fn is_done(&self) -> bool { false }
+}
+```
+
+```fsharp
+use Rust.my_engine.{World, System}
+
+struct Physics
+  speed: f32
+  height: f32
+
+impl System for Physics
+  let step &mut self (dt: f32) =
+    self.speed += 9.81 * dt
+    self.height -= self.speed * dt
+
+  let name &self = "physics"
+
+let main () =
+  let mut world = World.new
+  world.add (Physics { speed: 0, height: 20 })
+  world.tick 0.1
+```
+
+- Leave out a method that Rust has a body for, or write your own.
+- For a trait with an associated type, write `type Item = String`.
+- The types are Nozomi's: a `&str` is a `&String`, and a `&[u32]` is a `&Vector<u32>`. They
+  aren't copied. What a method changes in a `&mut String` or a `&mut Vector<String>` is given
+  back to Rust when it ends.
+- A method can return a `Result` with `Error` where Rust has a `Box<dyn Error>` or an
+  `io::Result`.
+- If a method doesn't fit, the error shows the one of the trait, and the first line to write.
+- Rust lends an argument only for the call. If a method keeps it, `nozomi check` says so, and
+  a copy made with `.clone` helps.
+- For a trait that needs `'static`, a type can't have a borrow in it. For one that needs `Send`
+  or `Sync`, everything in it must be allowed on other threads, as for `par`.
+
+An `impl Display` or `impl Iterator` of yours counts in Rust too, and so do `Clone`, `Debug`,
+`Eq`, `Ord` and `Hash`. For an error type, write `impl Rust.std.error.Error for TooLong` next
+to its `Display`. A function that takes an `impl Iterator` still wants a Vector: use `.collect`.
+
+What can't be implemented yet: a trait with lifetimes in its brackets, or with types that have
+no usual one there, as `T` has in `ApplicationHandler<T = ()>`; an `unsafe trait`; one that
+needs a constant or `Default`; and one with a method that is generic, or takes or returns a
+function or an `impl Trait`. A method can't return a `&u32` or another borrow of a type that
+is `Copy`, and one of a type with a Rust derive can't return a borrow at all.
+
 ## Examples
 
 These programs run in the crate tests. The versions are the ones tried. [Rust Crates We
@@ -101,7 +157,7 @@ Tried](rust-crates-tried.md) has 40 more examples, and what to do where one need
 | serde 1, serde_json 1 | [Turn a struct into JSON and back](../tests/rust-crates/attributes/main.nz) |
 | clap 4 | [Read the command line](../tests/rust-crates/attributes/cli.nz) into a struct |
 | rusqlite 0.37 | [Keep notes in an SQLite database](../tests/rust-crates/database/main.nz), with the `bundled` feature |
-| ratatui 0.29 | [Draw a box with text](../tests/rust-crates/screen/main.nz) |
+| ratatui 0.29 | [Draw a box with text](../tests/rust-crates/screen/main.nz), and [a widget of your own](../tests/rust-crates/screen/widget.nz) |
 | nalgebra 0.34 | [Calculate with vectors and a matrix](../tests/rust-crates/vectors/main.nz) |
 | rand 0.9 | [Roll dice and shuffle cards](../tests/rust-crates/dice/main.nz) |
 | indexmap 2 | [Fill a set that keeps its order](../tests/rust-crates/ordered/main.nz) |

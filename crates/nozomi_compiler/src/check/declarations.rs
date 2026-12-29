@@ -1,6 +1,7 @@
 //! What can be said about declarations before any type is known: nothing is
 //! declared twice, and the methods of an `impl` are those of its trait.
 
+use super::rust_types::as_in_rust;
 use super::*;
 
 /// The language's own traits that a program implements by hand, with the
@@ -233,6 +234,11 @@ impl<'a> Checker<'a> {
     }
 
     fn check_trait(&mut self, t: &'a TraitDef) {
+        // Rust has checked it.
+        if t.name.starts_with("Rust.") {
+            return;
+        }
+
         for s in &t.supers {
             self.is_known_trait(s, &t.span, false);
         }
@@ -271,6 +277,11 @@ impl<'a> Checker<'a> {
         for imp in self.impl_defs.clone() {
             let Some(tr) = imp.trait_name.as_ref().and_then(crate::eval::type_last_name) else { continue };
             let of = crate::eval::type_last_name(&imp.ty).unwrap_or_default();
+
+            if tr.starts_with("Rust.") && !self.can_have_rust_trait(imp, &tr, &of) {
+                continue;
+            }
+
             self.check_derived(imp, &tr, &of);
             let given: Vec<&FnDef> = functions(&imp.items).collect();
 
@@ -286,6 +297,18 @@ impl<'a> Checker<'a> {
             };
 
             for s in info.supers.to_vec() {
+                if s.starts_with(ASKED) {
+                    if !self.may_have(&Ty::Con(of.clone(), vec![]), &s, &mut Vec::new()) {
+                        let s = &s[ASKED.len()..];
+                        let (of, short) = (crate::link::short_name(&of), crate::link::short_name(s));
+                        let message = format!("`{of}` must be a `{short}` to be a `{}`", crate::link::short_name(&tr));
+                        let e = self.error("missing-impl", &imp.span, message);
+                        e.help = Some(format!("Rust's trait needs that one, so write `impl {s} for {of}` too"));
+                    }
+
+                    continue;
+                }
+
                 if self.implements(&Ty::Con(of.clone(), vec![]), &s) == Some(false) {
                     let add = if self.traits.contains_key(&s) || BY_HAND.iter().any(|b| b.0 == s && s != "Clone") {
                         format!("write `impl {s} for {of}` too")
@@ -313,6 +336,26 @@ impl<'a> Checker<'a> {
             let methods: Vec<_> = vals.chain(bodies).collect();
             self.check_methods(imp, &tr, &given, &methods);
         }
+    }
+
+    /// Can this type have an `impl` of a trait of a crate? The linker says why it doesn't know
+    /// the trait.
+    fn can_have_rust_trait(&mut self, imp: &ImplDef, tr: &str, of: &str) -> bool {
+        if !self.traits.contains_key(tr) {
+            return false;
+        }
+
+        let at = self.structs.get(of).map(|s| s.at).or_else(|| self.enums.get(of).map(|e| e.at));
+
+        if at.is_some_and(|at| !of.starts_with("Rust.") && !self.library.iter().any(|l| l.contains(&at))) {
+            return true;
+        }
+
+        let (of, short) = (crate::print::ty(&imp.ty), crate::link::short_name(tr));
+        let message = format!("`{of}` isn't a type of this program, so Rust doesn't let it have `{short}`");
+        let e = self.error("foreign-impl", &imp.span, message);
+        e.help = Some(format!("make one of its own: `type Own = distinct {of}`"));
+        false
     }
 
     /// A field and a method with one name: `x.len` would be either.
@@ -397,6 +440,7 @@ impl<'a> Checker<'a> {
 
         for t in &wanted {
             let Some(own) = given.iter().find(|g| g.name == t.name) else {
+                let tr = if tr.starts_with("Rust.") { crate::link::short_name(tr) } else { tr };
                 let message = format!("`impl {tr} for {of}` doesn't say what `{}` is", t.name);
                 self.error("missing-type", &imp.span, message).help = Some(format!("add `type {} = …` to it", t.name));
                 continue;
@@ -452,10 +496,15 @@ impl<'a> Checker<'a> {
         methods: &[(String, Option<Receiver>, bool)],
     ) {
         let tname = crate::eval::type_last_name(&imp.ty).unwrap_or_default();
+        let full = tr;
+        let in_rust = |name: &str| self.signature_in(full, name).map(as_in_rust);
+        let in_rust: HashMap<&String, String> = methods.iter().filter_map(|m| Some((&m.0, in_rust(&m.0)?))).collect();
+        let tr = if in_rust.is_empty() { tr } else { crate::link::short_name(tr) };
 
         for (m, _, _) in methods.iter().filter(|m| m.2 && !given.iter().any(|f| f.name == m.0)) {
             let e = self.error("missing-method", &imp.span, format!("`impl {tr} for {tname}` is missing `{m}`"));
-            e.help = Some(format!("`{tr}` requires `{m}`; add `let {m} …` to the impl"));
+            let help = || format!("`{tr}` requires `{m}`; add `let {m} …` to the impl");
+            e.help = Some(in_rust.get(m).cloned().unwrap_or_else(help));
         }
 
         for f in given {
@@ -467,7 +516,8 @@ impl<'a> Checker<'a> {
             if *receiver != f.receiver {
                 let (is, needed) = (written(f.receiver), written(*receiver));
                 let e = self.error("type-mismatch", &f.span, format!("`{}` takes {is} here", f.name));
-                e.help = Some(format!("in the trait `{tr}` it takes {needed}, so write that here too"));
+                let help = || format!("in the trait `{tr}` it takes {needed}, so write that here too");
+                e.help = Some(in_rust.get(&f.name).cloned().unwrap_or_else(help));
             }
         }
     }

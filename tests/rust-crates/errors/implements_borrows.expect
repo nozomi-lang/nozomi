@@ -1,0 +1,4 @@
+9: error[borrow-outlives-value]: `handle` keeps a borrow of `title` in `self`
+22: error[borrow-outlives-value]: this value doesn't live long enough for this borrow
+28: error[missing-impl]: `Lent` can't have the trait `Update`: Rust can keep it for as long as it wants, and there is a borrow in it, or a function, which can have one
+34: error[missing-impl]: `Here` can't have the trait `Update`: other threads can use it, and the `Rust.std.rc.Rc<u32>` in it has to stay on one

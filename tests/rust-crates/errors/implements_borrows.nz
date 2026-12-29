@@ -1,0 +1,44 @@
+use Rust.engine.{Handler, Point, System, Update}
+use Rust.std.rc.Rc
+
+/// It would keep what Rust only lends.
+struct Log
+  titles: Vector<&String>
+
+impl Handler for Log
+  let handle &mut self (title: &String) (words: &Vector<String>) (sizes: &Vector<u32>) (at: Point?) : Vector<String> =
+    self.titles.push title
+    Vector.new
+
+  let write &self (out: &mut String) = out.push_str "log"
+  let moved &self (by: &Point) = Point { x: by.x, y: by.y }
+  let parse &self (text: &String) : Result<u32, Error> = Ok 1
+
+struct Copies
+  text: String
+
+impl System for Copies
+  let step &mut self (dt: f32) = self.text.push_str "#{dt}"
+  let name &self = "#{self.text}!"
+  let finish self = self.text
+
+struct Lent
+  name: &String
+
+impl Update for Lent
+  let update &mut self (tick: u64) = tick
+
+struct Here
+  shared: Rc<u32>
+
+impl Update for Here
+  let update &mut self (tick: u64) = tick
+
+let main () =
+  let name = "name"
+  let mut log = Log { titles: Vector.new }
+  let mut lent = Lent { name: &name }
+  let mut here = Here { shared: Rc.new 1 }
+  let mut copies = Copies { text: name.clone }
+  copies.step 1.0
+  print "#{log.titles.len} #{lent.update 1} #{here.update 1} #{lent.name} #{here.shared} #{copies.name}"

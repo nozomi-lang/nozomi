@@ -521,6 +521,41 @@ pub struct TypeDef {
     pub clone: Option<String>,
     pub eq: Option<String>,
     pub cmp: Option<String>,
+    /// The function of its `impl Display`, if Rust can ask for it.
+    pub display: Option<String>,
+    /// `impl Rust.my_engine.System for Physics`
+    pub rust_impls: Vec<RustImpl>,
+}
+
+/// An `impl` of a trait of a crate.
+#[derive(Debug)]
+pub struct RustImpl {
+    /// `Rust.my_engine.System`
+    pub tr: String,
+    /// The type it is for, as Rust sees it.
+    pub itself: RustTy,
+    /// What each associated type is.
+    pub types: Vec<(String, RustTy)>,
+    pub methods: Vec<RustMethod>,
+    pub span: Span,
+}
+
+#[derive(Debug)]
+pub struct RustMethod {
+    pub name: String,
+    pub has_self: bool,
+    /// The function that Rust calls, and how that takes its parameters.
+    pub core: String,
+    pub needs: Vec<Ty>,
+    pub ret: Ty,
+    /// The types that the trait says.
+    pub params: Vec<RustTy>,
+    pub gives: RustTy,
+    /// The parameters that the result can borrow from.
+    pub lends: Vec<usize>,
+    /// See `RustTrait::errors`.
+    pub error: Option<[String; 2]>,
+    pub span: Span,
 }
 
 #[derive(Debug)]

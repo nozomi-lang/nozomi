@@ -1,0 +1,21 @@
+use Rust.engine.{Center, Point, System, run}
+
+struct Ball
+  at: Point
+
+impl Center for Ball
+  let center &self = Some self.at
+
+/// Rust has a twin of it, so there is nothing to borrow from.
+struct Note deriving Clone, Rust.shapes.Part
+  text: String
+
+impl System for Note
+  let step &mut self (dt: f32) = ()
+  let name &self = self.text
+  let finish self = self.text
+
+let main () =
+  let ball = Ball { at: Point { x: 1, y: 2 } }
+  print "#{ball.at:?}"
+  print (run (Note { text: "never" }) 1)

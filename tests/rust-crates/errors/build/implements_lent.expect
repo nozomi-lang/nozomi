@@ -1,0 +1,2 @@
+7: error[unsupported]: `nozomi build` can't compile a method of a Rust trait that returns a borrow of a type that is `Copy` yet
+15: error[unsupported]: `nozomi build` can't compile a method of a Rust trait that returns a borrow of a type with a Rust derive yet

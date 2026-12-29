@@ -1,0 +1,115 @@
+use Rust.engine.{
+  Handler,
+  Mix,
+  Named,
+  Point,
+  Shown,
+  Source,
+  System,
+  Update,
+  World,
+  drain,
+  handle_all,
+  mixed,
+  run,
+  show,
+}
+
+struct Physics
+  own_name: String
+  speed: f32
+  steps: u32
+
+impl System for Physics
+  let step &mut self (dt: f32) =
+    self.speed += dt
+    self.steps += 1
+
+  let name &self = &self.own_name
+
+  let is_done &self = self.steps == 3
+
+  let finish self = "#{self.own_name} #{self.speed}"
+
+struct Log
+  lines: u32
+
+impl Handler for Log
+  let handle &mut self (title: &String) (words: &Vector<String>) (sizes: &Vector<u32>) (at: Point?) : Vector<String> =
+    self.lines += 1
+    let place = match at with
+      | Some p -> "#{p.x}:#{p.y}"
+      | None -> "nowhere"
+    ["#{self.lines} #{title} #{words.join "+"} #{sizes.sum} #{place}"]
+
+  let write &self (out: &mut String) =
+    out.push_str " #{self.lines} lines"
+
+  let moved &self (by: &Point) = Point { x: by.x + 1, y: by.y + 1 }
+
+  let parse &self (text: &String) : Result<u32, Error> =
+    let n: u32 = try text.parse
+    Ok n
+
+/// Its items are Nozomi's own.
+struct Item
+  name: String
+  size: u32
+
+struct Queue<T>
+  items: Vector<T>
+
+impl Source for Queue<T>
+  type Item = T
+
+  let pull &mut self = self.items.pop
+
+  let put_back &mut self (item: T) = self.items.push item
+
+struct Paint deriving Eq, Clone
+  level: u32
+
+impl Mix for Paint
+  let mix &self (other: &Paint) = Paint { level: (self.level + other.level) / 2 }
+
+  let new (level: u32) = Paint { level }
+
+impl Named for Item
+  let title &self = "#{self.name} of #{self.size}"
+
+impl Shown for Item
+
+struct Counter
+  count: u64
+
+impl Update for Counter
+  let update &mut self (tick: u64) =
+    self.count += tick
+    self.count
+
+let main () =
+  let physics = Physics { own_name: "physics", speed: 1.0, steps: 0 }
+  print physics.label
+  print (run physics 10)
+
+  let mut log = Log { lines: 0 }
+  for line in handle_all &mut log
+    print line
+  print log.lines
+
+  print "#{drain (Queue { items: ["a", "b"] }):?}"
+  let items = [Item { name: "nut", size: 1 }, Item { name: "bolt", size: 2 }]
+  for item in drain (Queue { items })
+    print "#{item.name} #{item.size}"
+
+  let (paint, is_same) = mixed (Paint { level: 5 })
+  print "#{paint.level} #{is_same}"
+  let item = Item { name: "cog", size: 3 }
+  print (show &item)
+  print item.shown
+
+  let mut world = World.new
+  world.add (Counter { count: 1 })
+  world.add_plain (Counter { count: 100 })
+  print "#{world.tick 2:?}"
+  print "#{world.tick 3:?}"

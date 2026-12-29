@@ -200,6 +200,8 @@ impl CheckError {
 // ------------------------------------------------------------- type definitions
 
 struct StructInfo<'a> {
+    /// Where it is declared.
+    at: usize,
     params: Vec<String>,
     fields: Vec<(String, &'a Type)>,
     is_distinct: bool,
@@ -549,6 +551,8 @@ pub struct Checker<'a> {
     shapes: Option<&'a HashMap<String, Type>>,
     /// See `File::rust_traits`.
     rust_traits: Option<&'a HashMap<String, Vec<Having>>>,
+    /// See `File::rust_signatures`.
+    rust_signatures: Option<&'a HashMap<String, [String; 2]>>,
     /// Methods of Rust traits for Nozomi's own types, by name.
     trait_methods: HashMap<String, Vec<NodeId>>,
     /// Where they are used.
@@ -772,6 +776,7 @@ impl<'a> Checker<'a> {
             unnamed: None,
             shapes: None,
             rust_traits: None,
+            rust_signatures: None,
             trait_methods: HashMap::new(),
             trait_calls: HashSet::new(),
             versions: HashMap::new(),

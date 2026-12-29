@@ -1238,6 +1238,11 @@ pub fn rust_parse<T: std::str::FromStr>(s: Str<'_>) -> Result<T, String> where T
 pub fn rust_parsed<T, E: std::fmt::Display>(made: Result<T, E>) -> Result<T, String> {
     made.map_err(|e| e.to_string().into())
 }
+pub fn rust_debug<T: Show>(x: &T, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    let mut out = String::new();
+    x.debug(&mut out);
+    f.pad(&rust_text(out))
+}
 pub fn rust_error(e: Error) -> Box<dyn std::error::Error + Send + Sync> { rust_text(e.0).into() }
 
 // ---- standard library stand-ins

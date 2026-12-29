@@ -5,7 +5,7 @@ use super::calls::mentions;
 use super::generic::params_in;
 use super::*;
 use crate::check::FLOATS;
-use crate::core::DynType;
+use crate::core::{DynType, RustImpl};
 use crate::rust_crates::has_unnamed;
 use std::collections::BTreeSet;
 
@@ -70,7 +70,7 @@ impl<'a> Lowerer<'a> {
             self.generic(tn, def);
         }
 
-        let mut glue: HashMap<Ty, [Option<String>; 4]> = HashMap::new();
+        let mut glue: HashMap<Ty, ([Option<String>; 5], Vec<RustImpl>)> = HashMap::new();
         let mut as_dyn = Vec::new();
         let mut roots = roots.iter();
         // The generic functions that nothing calls, once the others are done.
@@ -101,8 +101,10 @@ impl<'a> Lowerer<'a> {
             }
 
             for ty in self.types[glue.len()..].to_vec() {
-                let of = ["Drop", "Clone", "Eq", "Ord"].map(|tr| self.trait_fn(&ty, tr));
-                glue.insert(ty, of);
+                let shown = if self.is_shown_to_rust(&ty) { "Display" } else { "" };
+                let of = ["Drop", "Clone", "Eq", "Ord", shown].map(|tr| self.trait_fn(&ty, tr));
+                let rust_impls = self.rust_impls(&ty);
+                glue.insert(ty, (of, rust_impls));
             }
 
             while let Some((of, to)) = self.dyns.get(as_dyn.len()).cloned() {
@@ -148,10 +150,23 @@ impl<'a> Lowerer<'a> {
             };
 
             let (copy, deriving) = (self.is_copy(&ty), self.deriving(n).to_vec());
-            let [drop, clone, eq, cmp] = glue.remove(&ty).unwrap_or_default();
+            let ([drop, clone, eq, cmp, display], rust_impls) = glue.remove(&ty).unwrap_or_default();
             let cloneable = self.cloneable(&ty, &mut HashSet::new());
             let is_single = self.crates.is_hidden(&ty) && self.is_single(&ty, &mut HashSet::new());
-            let def = TypeDef { ty, copy, cloneable, is_single, deriving, kind, drop, clone, eq, cmp };
+            let def = TypeDef {
+                ty,
+                copy,
+                cloneable,
+                is_single,
+                deriving,
+                kind,
+                drop,
+                clone,
+                eq,
+                cmp,
+                display,
+                rust_impls,
+            };
             p.types.push(def.ty.clone(), def);
         }
 

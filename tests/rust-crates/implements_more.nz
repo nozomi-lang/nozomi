@@ -1,0 +1,160 @@
+use Rust.engine.{
+  Listen,
+  Mark,
+  Named,
+  Point,
+  Steps,
+  Store,
+  System,
+  Update,
+  World,
+  failed,
+  look,
+  run,
+  shout,
+  show,
+  strided,
+  tell,
+  use_store,
+}
+use Rust.std.io.Write
+
+struct Shelf
+  points: Vector<Point>
+  marks: Vector<Mark>
+  loaded: u32
+
+impl Store for Shelf
+  let add_to &mut self (all: &mut Vector<String>) (count: &mut u32) (at: &mut Point) =
+    all.push "added"
+    count += 5
+    at.x = 7
+    self.points.push at.clone
+
+  let mark &self = self.marks.first
+  let all &self = &self.points
+  let pick &self (name: &String) (from: &String) = from.get (2..2 + name.len) |> .unwrap_or from
+  let point &mut self = &mut self.points[0]
+  let home &self = "/home/#{self.points.len}"
+
+  let is_in &self (folder: &String) (ages: &Map<String, u32>) =
+    folder == "/tmp" && ages.get "ann" == Some 30
+
+  let load &mut self (name: String) =
+    fail "it has no name" if name.is_empty
+    self.loaded += 1
+    Ok 12
+
+  let told &self (by: &dyn Named) = by.title
+
+/// An enum, and a type with a borrow in it.
+enum Mood
+  | Calm
+  | Loud String
+
+impl Named for Mood
+  let title &self = match self with
+    | .Calm -> "calm"
+    | .Loud why -> "loud: #{why}"
+
+impl Rust.engine.Shown for Mood
+
+struct Speaker
+  text: &String
+  said: u32
+
+impl System for Speaker
+  let step &mut self (dt: f32) =
+    self.said += 1
+
+  let name &self = self.text
+  let finish self = "#{self.text} x#{self.said}"
+
+/// Rust sees a twin of this one.
+struct Note deriving Clone, Rust.shapes.Part
+  head: String
+  pages: Vector<u32>
+
+impl Named for Note
+  let title &self = "#{self.head}: #{self.pages:?}"
+
+impl Rust.engine.Shown for Note
+
+impl Update for Note
+  let update &mut self (tick: u64) =
+    self.pages.push 1
+    tick + u64.from self.pages.iter.sum
+
+struct TooLong
+  by: u32
+
+impl Display for TooLong
+  let fmt &self = "too long by #{self.by}"
+
+impl Rust.std.error.Error for TooLong
+
+struct Countdown deriving Clone
+  left: u32
+
+impl Iterator for Countdown
+  type Item = u32
+
+  let next &mut self =
+    if self.left == 0 then
+      None
+    else
+      self.left -= 1
+      Some self.left
+
+impl Steps for Countdown
+  let stride &self = 2
+
+struct Ear
+  words: Vector<u32>
+
+impl Listen for Ear
+  let heard &mut self (what: u32) = self.words.push what
+  let last &self = self.words.last
+
+/// A trait of Rust's own library.
+struct Sink
+  bytes: Vector<u8>
+
+impl Write for Sink
+  let write &mut self (buf: &Vector<u8>) =
+    self.bytes.extend buf.clone
+    Ok buf.len
+
+  let flush &mut self = Ok ()
+
+let main () =
+  let mut shelf = Shelf { points: Vector.new, marks: [Mark.new "top"], loaded: 0 }
+  for line in use_store &mut shelf
+    print line
+  print "#{shelf.loaded} #{shelf.points.len}"
+
+  for mood in [Mood.Calm, Mood.Loud "rain"]
+    print (show &mood)
+    print (look &mood)
+  let text = "hello"
+  print (run (Speaker { text: &text, said: 0 }) 2)
+
+  let note = Note { head: "list", pages: [3] }
+  print (show &note)
+  let mut world = World.new
+  world.add_plain note
+  world.add_plain (Note { head: "", pages: Vector.new })
+  print "#{world.tick 10:?} #{world.tick 20:?}"
+
+  print (shout (TooLong { by: 3 }))
+  print (failed (TooLong { by: 4 }))
+  print (strided (Countdown { left: 6 }))
+
+
+  let mut ear = Ear { words: Vector.new }
+  print "#{tell (&mut ear) [4u32, 7]:?} #{ear.words:?}"
+
+  let mut sink = Sink { bytes: Vector.new }
+  match sink.write_all [104, 105] with
+    | Ok _ -> print "wrote #{sink.bytes:?}"
+    | Err e -> print e

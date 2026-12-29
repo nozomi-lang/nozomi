@@ -81,7 +81,7 @@ impl<'a> Checker<'a> {
 
                 for (f, t) in fns.iter().zip(types) {
                     if let Ty::Fn(ps, r) = t {
-                        self.check_fn_body(f, &ps, &r);
+                        self.check_fn_body(f, &ps, &r, None);
                     }
                 }
             }

@@ -842,6 +842,36 @@ fn programs_can_use_rust_crates() {
     each_program("target/rust-crates/dice/errors", fails_as_it_should);
 }
 
+#[test]
+fn a_wrong_method_shows_the_one_of_the_rust_trait() {
+    let folder = for_test("rust-trait");
+    copy_folder(&root().join("tests/rust-crates/engine"), &folder.join("engine"));
+    std::fs::write(folder.join("package.toml"), "[package]\nname = \"wrong\"\n\n[rust]\nengine = { path = \"engine\" }\n").unwrap();
+    let source = "use Rust.engine.System
+
+struct Clock
+  time: f32
+
+impl System for Clock
+  let step &self (dt: f32) = ()
+  let finish self = \"done\"
+
+let main () =
+  print (Clock { time: 1 }).time
+";
+    let path = folder.join("main.nz");
+    std::fs::write(&path, source).unwrap();
+    let Err(BuildError::Program(errors, _)) = check(&path.to_string_lossy(), source) else { panic!("it is wrong") };
+    let help: Vec<&str> = errors.iter().filter_map(|e| e.help.as_deref()).collect();
+    assert_eq!(
+        help,
+        [
+            "in Rust it is `fn name(&self) -> &str`, so write `let name &self : &String = …`",
+            "in Rust it is `fn step(&mut self, dt: f32)`, so write `let step &mut self (dt: f32) = …`",
+        ]
+    );
+}
+
 /// Cargo gives the whole path of each crate, which changes with the folder.
 #[test]
 fn a_moved_project_finds_its_crates() {

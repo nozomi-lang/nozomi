@@ -1,0 +1,46 @@
+use Rust.ratatui.Terminal
+use Rust.ratatui.backend.TestBackend
+use Rust.ratatui.buffer.Buffer
+use Rust.ratatui.layout.Rect
+use Rust.ratatui.style.{Color, Style}
+use Rust.ratatui.widgets.{Block, Paragraph, StatefulWidget, Widget}
+
+/// A bar that fills up, drawn as a widget of ratatui.
+struct Bar
+  title: String
+  part: f64
+
+impl Widget for Bar
+  let render self (area: Rect) (buf: &mut Buffer) =
+    let block = Block.bordered.title self.title
+    let inside = block.inner area
+    block.render area buf
+    let wide = u16.truncate_from (self.part * f64.from inside.width)
+
+    for x in inside.left..inside.left + wide
+      buf.set_string x inside.top "#" Color.Green
+
+    (Paragraph.new "#{self.part * 100.0:.0}%").render (Rect.new (inside.left + 1) inside.top 4 1) buf
+
+/// One that remembers how often it was drawn.
+struct Counted
+
+impl StatefulWidget for Counted
+  type State = Vector<u16>
+
+  let render self (area: Rect) (buf: &mut Buffer) (state: &mut Vector<u16>) =
+    state.push area.width
+    buf.set_string area.x area.y "drawn #{state.len}" Style.new
+
+let main () : Result<(), Error> =
+  let mut terminal = try Terminal.new (TestBackend.new 20 4)
+  let mut state: Vector<u16> = []
+
+  for part in [0.25, 0.5]
+    _ = try terminal.draw (fun frame ->
+      frame.render_widget (Bar { title: "load", part }) (Rect.new 0 0 20 3)
+      frame.render_stateful_widget (Counted { }) (Rect.new 0 3 20 1) (&mut state))
+
+  print terminal.backend
+  print "#{state:?}"
+  Ok ()

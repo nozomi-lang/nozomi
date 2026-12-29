@@ -308,6 +308,7 @@ impl<'a> Checker<'a> {
         self.aliased = Some(&file.aliased);
         self.shapes = Some(&file.shapes);
         self.rust_traits = Some(&file.rust_traits);
+        self.rust_signatures = Some(&file.rust_signatures);
         self.collect_language_traits();
         self.collect(&file.items);
         self.index_names();
@@ -353,7 +354,11 @@ impl<'a> Checker<'a> {
 
             if let Some(v) = val {
                 let vt = self.val_type(v, Some(st.clone()));
-                self.agree_with_val(&vt, &t, v, def);
+
+                match self.rust_signature(n) {
+                    Some(signature) => self.agree_with_rust(&vt, &t, v, def, signature),
+                    None => self.agree_with_val(&vt, &t, v, def),
+                }
             } else if let NodeId::Method(i) = n {
                 if let Some(tr) = self.method_defs[i].2.clone() {
                     self.agree_with_language(&tr, &t, &st, def);
@@ -434,6 +439,7 @@ impl<'a> Checker<'a> {
                     self.structs.insert(
                         s.name.clone(),
                         StructInfo {
+                            at: s.span.start,
                             params: s.generics.clone(),
                             fields: s.fields.iter().map(|(n, t)| (n.clone(), t)).collect(),
                             is_distinct: s.is_distinct,
@@ -1125,7 +1131,7 @@ impl<'a> Checker<'a> {
         };
 
         self.self_ty.push(self_ty);
-        self.check_fn_body(def, &params, &ret);
+        self.check_fn_body(def, &params, &ret, self.rust_signature(n));
         self.self_ty.pop();
     }
 
@@ -1141,7 +1147,14 @@ impl<'a> Checker<'a> {
         vt
     }
 
-    pub(super) fn check_fn_body(&mut self, def: &'a FnDef, params: &[FnParam], ret: &Ty) {
+    /// `in_rust`: the signature of a method that a trait of a crate has.
+    pub(super) fn check_fn_body(
+        &mut self,
+        def: &'a FnDef,
+        params: &[FnParam],
+        ret: &Ty,
+        in_rust: Option<&[String; 2]>,
+    ) {
         // What a `return` gives.
         let ret = match ret {
             Ty::Con(n, awaited) if def.is_async && n == ASYNC => &awaited[0],
@@ -1218,10 +1231,16 @@ impl<'a> Checker<'a> {
             let known = self.errors.len();
             self.expect(ret, &body, &span);
 
-            if let Some(e) = self.errors.get_mut(known).filter(|_| lacks_ok) {
-                let mut edits = Vec::new();
-                put_in_ok(&def.body, &mut edits);
-                e.fix = Some(Fix { applies: Applies::Machine, edits });
+            if let Some(e) = self.errors.get_mut(known) {
+                if lacks_ok {
+                    let mut edits = Vec::new();
+                    put_in_ok(&def.body, &mut edits);
+                    e.fix = Some(Fix { applies: Applies::Machine, edits });
+                }
+
+                if let Some([text, _]) = in_rust {
+                    e.help.get_or_insert(format!("in Rust the method is `{text}`"));
+                }
             }
 
             let is_main = def.name == "main";

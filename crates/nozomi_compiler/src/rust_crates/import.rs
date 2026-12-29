@@ -14,6 +14,10 @@ use std::collections::HashSet;
 use std::path::Path as File;
 use std::rc::Rc;
 
+mod implement;
+
+pub use implement::Implemented;
+
 /// Why something can't be used, for the message of an error.
 type Refused = String;
 
@@ -59,6 +63,14 @@ pub struct Importer {
     objects: HashMap<String, Vec<String>>,
     /// The traits the program names: their methods work on Nozomi's types too.
     traits: Vec<Pending>,
+    /// The ones that it has an `impl` for.
+    implemented: Vec<Implemented>,
+    /// An `impl` is being read, so its trait is meant if something else has that name too.
+    pub is_impl: bool,
+    /// The function being read is one that Rust calls: a `&dyn Trait` comes from there.
+    is_called_by_rust: bool,
+    /// Errors that show up once the whole program is known.
+    problems: Vec<(Span, Problem)>,
     /// The impls of operators that are done, by crate, and the kind of the type.
     operators: HashSet<(String, Id, Option<String>)>,
     /// The traits that types of the program derive.
@@ -99,6 +111,16 @@ pub struct Imported {
     pub asked: HashMap<String, Vec<Having>>,
     pub warnings: Vec<CheckError>,
     pub crates: Crates,
+    pub problems: Vec<(Span, Problem)>,
+}
+
+/// What the program has itself.
+pub struct Own<'p> {
+    /// `User.parse`
+    pub methods: HashSet<String>,
+    pub derives: &'p HashMap<String, Derives>,
+    /// The types with an `impl Iterator`, and where that is.
+    pub iterators: HashMap<String, Span>,
 }
 
 /// The methods of a type that are done: the trait of each version, and the kind
@@ -235,6 +257,10 @@ impl Importer {
             queue: Vec::new(),
             objects: HashMap::new(),
             traits: Vec::new(),
+            implemented: Vec::new(),
+            is_impl: false,
+            is_called_by_rust: false,
+            problems: Vec::new(),
             operators: HashSet::new(),
             derived: Vec::new(),
             shown: HashMap::new(),
@@ -439,8 +465,11 @@ impl Importer {
             };
             let full = format!("Rust.{seen}");
 
-            if let Some((_, own)) = OWN_TYPES.iter().find(|(t, _)| krate == "std" && t == part && kind(id) != "module")
-            {
+            let as_trait = docs.at(&at).iter().copied().find(|id| self.is_impl && kind(*id) == "trait");
+            let id = as_trait.unwrap_or(id);
+            let is_own = |t: &str| krate == "std" && t == *part && kind(id) != "module" && as_trait.is_none();
+
+            if let Some((_, own)) = OWN_TYPES.iter().find(|t| is_own(t.0)) {
                 return Err((
                     format!("`{full}` is `{own}` in Nozomi"),
                     Some(format!("use `{own}`: calls of Rust convert it")),
@@ -469,8 +498,8 @@ impl Importer {
                 }
                 "enum" => Found::Type(self.type_name(&docs, id).map_err(|why| (why, None))?),
                 "trait" => {
-                    self.add_trait(&docs, id, seen.replace('.', "::")).map_err(|why| (why, None))?;
-                    Found::Type(full)
+                    let name = self.add_trait(&docs, id, seen.replace('.', "::")).map_err(|why| (why, None))?;
+                    Found::Type(format!("Rust.{}", name.replace("::", ".")))
                 }
                 "macro" | "proc_macro" | "proc_attribute" | "proc_derive" => return refused("a macro"),
                 "constant" | "static" => {
@@ -522,15 +551,17 @@ impl Importer {
         Ok((docs, at))
     }
 
-    /// The methods of this trait work from now on.
-    fn add_trait(&mut self, docs: &Rc<Docs>, id: Id, name: String) -> Result<(), String> {
+    /// The methods of this trait work from now on. Gives the first name that the program has
+    /// for it.
+    fn add_trait(&mut self, docs: &Rc<Docs>, id: Id, name: String) -> Result<String, String> {
         let (docs, id) = self.origin(docs, id)?;
 
-        if !self.traits.iter().any(|t| t.id == id && t.docs.name == docs.name) {
-            self.traits.push(Pending { name, docs, id, span: self.span.clone() });
+        if let Some(t) = self.traits.iter().find(|t| t.id == id && t.docs.name == docs.name) {
+            return Ok(t.name.clone());
         }
 
-        Ok(())
+        self.traits.push(Pending { name: name.clone(), docs, id, span: self.span.clone() });
+        Ok(name)
     }
 
     /// The module of `use Rust.rayon.prelude.*`, whose traits are all used then.
@@ -648,19 +679,21 @@ impl Importer {
     }
 
     /// The declarations, once the whole program is known. `members` holds
-    /// every `.name` in it, and `own` the methods it has itself: `User.parse`.
-    pub fn finish(mut self, members: &HashSet<String>, own: &HashSet<String>) -> Imported {
+    /// every `.name` in it.
+    pub fn finish(mut self, members: &HashSet<String>, own: &Own) -> Imported {
         let mut shown: Vec<_> = std::mem::take(&mut self.shown).into_iter().collect();
         shown.sort_by_key(|(_, span)| span.start);
 
-        for (of, span) in shown.into_iter().filter(|(of, _)| !own.contains(&format!("{of}.fmt"))) {
+        for (of, span) in shown.into_iter().filter(|(of, _)| !own.methods.contains(&format!("{of}.fmt"))) {
             self.span = span;
             self.derived_display(&of);
         }
+        self.implemented_traits(members, own);
+        self.crates.traits.insert(ITERATOR.into(), implement::iterator(&own.iterators));
 
         for (of, p) in std::mem::take(&mut self.derived) {
             self.span = p.span.clone();
-            self.derived_methods(&of, &p, members, own);
+            self.derived_methods(&of, &p, members, &own.methods);
         }
 
         let traits = std::mem::take(&mut self.traits);
@@ -692,6 +725,7 @@ impl Importer {
             shapes: self.shapes,
             asked: self.asked,
             crates: self.crates,
+            problems: self.problems,
         }
     }
 
@@ -1307,19 +1341,33 @@ impl Importer {
             return Err(format!("a value with the trait `{short}` can't be in a box"));
         }
 
-        let mut generics: Vec<String> = type_params(about).into_iter().map(|p| p.0).collect();
+        let generics: Vec<String> = type_params(about).into_iter().map(|p| p.0).collect();
 
         if generics.len() + names.len() != args.len() {
             return Err(format!("a type in the brackets of its `dyn {short}` is left out"));
         }
 
-        let holes: Vec<String> = (0..args.len()).map(|i| format!("{{{i}}}")).collect();
+        let mut autos: Vec<&str> = traits[1..].iter().filter(|b| is_auto(b)).map(|b| b.trait_.as_str()).collect();
+        autos.sort_unstable();
+        let name = self.object_of(&public, (origin, own_id), generics, names, &autos, held)?;
+        Ok(RustTy::Named(name, args))
+    }
+
+    /// The name of such a type: `names` are the associated types in its brackets.
+    fn object_of(
+        &mut self,
+        public: &str,
+        (origin, own_id): (Rc<Docs>, Id),
+        mut generics: Vec<String>,
+        names: Vec<String>,
+        autos: &[&str],
+        held: Held,
+    ) -> Result<String, Refused> {
+        let holes: Vec<String> = (0..generics.len() + names.len()).map(|i| format!("{{{i}}}")).collect();
         let bound = names.iter().zip(&holes[generics.len()..]).map(|(n, hole)| format!("{n} = {hole}"));
         let inside: Vec<String> = holes[..generics.len()].iter().cloned().chain(bound).collect();
         let inside = if inside.is_empty() { String::new() } else { format!("<{}>", inside.join(", ")) };
         generics.extend(names);
-        let mut autos: Vec<&str> = traits[1..].iter().filter(|b| is_auto(b)).map(|b| b.trait_.as_str()).collect();
-        autos.sort_unstable();
         let lent = matches!(held, Held::Boxed { lent: true });
         let more = autos.iter().map(|a| format!(" + {a}")).chain(lent.then(|| " + '_".to_string())).collect::<String>();
         let (home, short) = public.rsplit_once("::").ok_or("a trait is unknown")?;
@@ -1328,7 +1376,7 @@ impl Importer {
 
         if !self.crates.types.contains_key(&name) {
             let autos = autos.iter().map(|a| format!(" + ::std::marker::{a}")).collect::<String>();
-            let object = format!("dyn {}{inside}{autos}{}", rust_path(&public), if lent { " + '_" } else { "" });
+            let object = format!("dyn {}{inside}{autos}{}", rust_path(public), if lent { " + '_" } else { "" });
             let ty = RustType {
                 path: if kind.is_empty() { format!("Box<{object}>") } else { format!("({object})") },
                 object: Some(object),
@@ -1350,7 +1398,7 @@ impl Importer {
             self.queue.push(Pending { name: name.clone(), docs: origin, id: own_id, span: self.span.clone() });
         }
 
-        Ok(RustTy::Named(name, args))
+        Ok(name)
     }
 
     /// What a box with a trait's value can do: the methods of the trait, and of
@@ -1915,7 +1963,8 @@ impl Importer {
                 // Any value will do for a `&dyn Trait` too.
                 None => match (self.ty(t, &scope), dyn_param(t)) {
                     (t, Some((around, text)))
-                        if t.as_ref().map_or(true, |t| t.is_object() || t.parts().iter().any(|t| t.is_unboxed())) =>
+                        if !self.is_called_by_rust
+                            && t.as_ref().map_or(true, |t| t.is_object() || t.parts().iter().any(|t| t.is_unboxed())) =>
                     {
                         let own = format!("Any{i}");
                         generics.push(own.clone());
@@ -3944,7 +3993,9 @@ fn written(t: &RustTy, inside: bool) -> Type {
     match t {
         RustTy::Unit => Type::Tuple(vec![]),
         RustTy::Prim(p) if p == "never" => Type::Tuple(vec![]),
-        RustTy::Prim(p) | RustTy::Param(p) | RustTy::Number(p) => path(p, vec![]),
+        // `Self.Item`
+        RustTy::Param(p) => Type::Path { segments: p.split('.').map(String::from).collect(), args: vec![] },
+        RustTy::Prim(p) | RustTy::Number(p) => path(p, vec![]),
         RustTy::Text(_) => path("String", vec![]),
         RustTy::Vec(t) | RustTy::Slice(t) | RustTy::Iter(t) => path("Vector", vec![written(t, inside)]),
         RustTy::Array(t, len) if inside => {
@@ -3969,6 +4020,7 @@ fn written(t: &RustTy, inside: bool) -> Type {
         RustTy::Error => path("Error", vec![]),
         RustTy::Named(n, args) => path(n, args.iter().map(written_exact).collect()),
         RustTy::Twin(Ty::Named(n, _)) => path(n, vec![]),
+        RustTy::Core(Ty::Named(n, args)) if args.is_empty() => path(n, vec![]),
         RustTy::Assoc(name, args) => path(name, args.iter().map(|t| written(t, inside)).collect()),
         RustTy::Core(_) | RustTy::Twin(_) => Type::Infer,
     }

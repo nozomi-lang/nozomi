@@ -11,13 +11,16 @@ mod docs;
 mod import;
 
 pub use cargo::{cache, dependencies, find_manifest, line_for, name_in, new_lock, version_in, CratesFor, Newer};
-pub use import::{written_type, Found, Importer, Problem, RustModule};
+pub use import::{written_type, Found, Implemented, Importer, Own, Problem, RustModule};
 
 use crate::ast::{Expr, ExprKind, FnDef};
 use crate::core::Ty;
 use crate::lower::INTS;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+
+/// The program's own `impl Iterator`, in `Crates::traits`.
+pub const ITERATOR: &str = "Iterator";
 
 /// Before the name of a trait that a function of a crate asks for. A program that asks
 /// for one itself writes only the name.
@@ -50,6 +53,33 @@ pub struct Crates {
     /// The types that the program names by an alias, such as `toml::Table`. `rustdoc` leaves
     /// out a trait of another crate that is written for the alias.
     pub aliases: Vec<RustTy>,
+    /// The traits that types of the program have an `impl` for, by `Rust.my_engine.System`.
+    pub traits: HashMap<String, RustTrait>,
+}
+
+/// A trait of a crate as an `impl` in the program needs it.
+#[derive(Debug, Clone)]
+pub struct RustTrait {
+    /// `::my_engine::System`
+    pub path: String,
+    /// `Rust.<my_engine.System>`, which the names of its associated types start with elsewhere.
+    pub family: String,
+    /// Its associated types.
+    pub types: Vec<String>,
+    /// Its methods. The type it is for is the parameter `Self`, and what the `impl` says
+    /// about an associated type is one like `Self.Item`.
+    pub fns: HashMap<String, RustFn>,
+    /// The error of a result with `RustTy::Error`, by method: its type, and what makes one
+    /// of a `{0}`.
+    pub errors: HashMap<String, [String; 2]>,
+    /// `fn step(&mut self, dt: f32)`, and `let step &mut self (dt: f32) = …`, by method.
+    pub shown: HashMap<String, [String; 2]>,
+    /// Does it need `Send`, and `Sync`?
+    pub on_threads: [bool; 2],
+    /// A type with a borrow in it can't have it.
+    pub is_static: bool,
+    /// The types that have it, by name, and where each `impl` is.
+    pub of: HashMap<String, crate::ast::Span>,
 }
 
 /// See `Family` in the syntax tree.
@@ -734,6 +764,20 @@ impl RustTy {
             Unit | Prim(_) | Named(..) | Core(_) => true,
             Option(_) | Result(..) | Tuple(_) | Ref(..) => self.parts().into_iter().all(|t| t.is_same()),
             _ => false,
+        }
+    }
+    /// Is this a borrow that Nozomi can give Rust for a value of its own, or no borrow at all?
+    pub fn can_be_lent(&self) -> bool {
+        match self {
+            RustTy::Ref(_, t) if t.is_unboxed() => true,
+            RustTy::Ref(true, t) => t.is_same(),
+            RustTy::Ref(false, t) => match &**t {
+                RustTy::Text(Text::Str | Text::Path | Text::OsStr) => true,
+                RustTy::Slice(t) => t.is_same(),
+                t => t.is_same(),
+            },
+            RustTy::Option(t) => t.can_be_lent(),
+            t => !t.holds_borrow(),
         }
     }
     /// Does it hold a borrow? Then Nozomi lends a value for it. One in the brackets of a

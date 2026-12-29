@@ -46,6 +46,9 @@ pub struct File {
     /// Which types have a trait of a Rust crate that a function asks for, by the name
     /// of the bound: `asked Rust.serde.Serialize`.
     pub rust_traits: HashMap<String, Vec<Having>>,
+    /// A method of a trait that the program implements, by `Rust.my_engine.System.step`: how
+    /// Rust writes it, and how an `impl` here does.
+    pub rust_signatures: HashMap<String, [String; 2]>,
     /// The associated types of Rust's traits, by a name such as
     /// `Rust.<shapes.Shape>.Side`, and what each impl says they are.
     pub families: HashMap<String, Vec<Family>>,

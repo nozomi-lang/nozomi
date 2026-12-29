@@ -1,0 +1,13 @@
+6: error[missing-method]: `impl System for Missing` is missing `name`
+6: error[missing-method]: `impl System for Missing` is missing `finish`
+14: error[type-mismatch]: `step` takes `&self` here
+15: error[type-mismatch]: `name` isn't the method that `System` asks for
+16: error[type-mismatch]: `finish` isn't the method that `System` asks for
+17: error[type-mismatch]: expected `bool`, found `{integer}`
+18: error[unknown-name]: `start` isn't a method of `System`
+18: error[annotation-needed]: the type of this number isn't known
+23: error[type-mismatch]: `handle` isn't the method that `Handler` asks for
+24: error[type-mismatch]: `write` isn't the method that `Handler` asks for
+30: error[missing-type]: `impl Source for NoItem` doesn't say what `Item` is
+34: error[missing-impl]: `NoItem` must be a `Named` to be a `Shown`
+36: error[foreign-impl]: `Vector<u32>` isn't a type of this program, so Rust doesn't let it have `Named`

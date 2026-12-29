@@ -595,18 +595,18 @@ impl<'a> Lowerer<'a> {
             }
         }
 
-        let filled = |t: &RustTy| self.crates.settled(&t.with(&types));
+        let filled = |s: &mut Self, t: &RustTy| s.settled_type(&t.with(&types));
 
         let path = match &f.path {
             Path::Method(of, tr, name) => {
-                let tr = tr.as_ref().map(|(p, ts)| (p.clone(), ts.iter().map(|t| filled(t)).collect()));
-                Path::Method(filled(of), tr, name.clone())
+                let tr = tr.as_ref().map(|(p, ts)| (p.clone(), ts.iter().map(|t| filled(self, t)).collect()));
+                Path::Method(filled(self, of), tr, name.clone())
             }
             p => p.clone(),
         };
 
-        let params: Vec<RustTy> = f.params.iter().map(filled).collect();
-        let ret = filled(&f.ret);
+        let params: Vec<RustTy> = f.params.iter().map(|t| filled(self, t)).collect();
+        let ret = filled(self, &f.ret);
         let of = if let Path::Method(of, ..) = &path { Some(of) } else { None };
 
         if let Some(n) = params.iter().chain([&ret]).chain(of).find_map(|t| self.unknown_number(t)) {
@@ -796,7 +796,7 @@ impl<'a> Lowerer<'a> {
             self.learn(&ps[0].ty, x.ty.strip(), &mut subst);
             let types = subst.params.iter();
             let types = types.map(|(id, t)| (self.t.params[*id as usize].0.clone(), self.crates.inside(t))).collect();
-            let of = self.crates.settled(&first.with(&types));
+            let of = self.settled_type(&first.with(&types));
             // A Vector is a `[u8]`, and no `[u8; N]`.
             let known = !of.any(&|t| matches!(t, RustTy::Param(_))) && self.unknown_number(&of).is_none();
             // `impl<T> Trait for T` comes after one for exactly this type.
@@ -834,7 +834,7 @@ impl<'a> Lowerer<'a> {
 
             let types = subst.params.iter();
             let types = types.map(|(id, t)| (self.t.params[*id as usize].0.clone(), self.crates.inside(t))).collect();
-            let params: Vec<RustTy> = f.params.iter().map(|p| self.crates.settled(&p.with(&types))).collect();
+            let params: Vec<RustTy> = f.params.iter().map(|p| self.settled_type(&p.with(&types))).collect();
             let known = |t: &RustTy| !t.any(&|t| matches!(t, RustTy::Param(_)));
             let fits = params.iter().zip(args).all(|(p, a)| known(p) && self.is_type(p, a.ty.strip(), span));
 

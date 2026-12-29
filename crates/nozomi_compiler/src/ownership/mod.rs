@@ -20,6 +20,7 @@ mod fields;
 mod flow;
 pub(crate) mod graph;
 mod lending;
+mod rust_traits;
 mod threads;
 
 pub use lending::find as find_lending;
@@ -145,7 +146,7 @@ pub fn check(p: &mut Program, library: &[Span]) -> Vec<CheckError> {
         suggest_fields(p, library, methods, &mut found);
     }
 
-    let mut errors: Vec<CheckError> = found.into_iter().flatten().collect();
+    let mut errors: Vec<CheckError> = found.into_iter().flatten().chain(rust_traits::check(p)).collect();
     errors.sort_by_key(|e| (e.span.start, e.span.end));
     // A generic function is here once for each type.
     errors.dedup_by(|a, b| a.span == b.span && a.code == b.code);

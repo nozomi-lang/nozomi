@@ -31,8 +31,8 @@ pub use examples::has_examples;
 use crate::packages::{self, Packages};
 use crate::program::same_file;
 use crate::rust_crates::{
-    is_number, written_type, Crates, CratesFor, Derives, Found, Importer, Problem, RustFamily, RustModule, EQ, INDEX,
-    INDEX_MUT, NEG, NOT,
+    is_number, written_type, Crates, CratesFor, Derives, Found, Implemented, Importer, Own, Problem, RustFamily,
+    RustModule, RustTrait, EQ, INDEX, INDEX_MUT, NEG, NOT,
 };
 use crate::steps::step;
 use nozomi_syntax::lexer::{lex, TokenKind};
@@ -489,7 +489,14 @@ fn link_with(
 
     items.append(&mut l.modules[main].items);
     sort_constants(&mut items);
-    let mut imported = l.rust.take().map(|rust| rust.finish(&l.members, &own_methods(&items))).unwrap_or_default();
+    let is_std = |span: &Span| l.modules.iter().any(|m| m.std() && m.range.contains(&span.start));
+    let own = Own { methods: own_methods(&items), derives: &l.derives, iterators: iterators(&items, is_std) };
+    let mut imported = l.rust.take().map(|rust| rust.finish(&l.members, &own)).unwrap_or_default();
+
+    for (span, problem) in std::mem::take(&mut imported.problems) {
+        l.rust_error(&span, problem);
+    }
+
     imported.crates.set = l.loaded_std.get("Set").map(|i| l.modules[*i].name.clone());
     imported.crates.sorted_map = l.loaded_std.get("SortedMap").map(|i| l.modules[*i].name.clone());
 
@@ -527,6 +534,12 @@ fn link_with(
     l.errors.sort_by_key(|e| e.span.start);
     let (refused, unnamed, shapes) = (imported.refused, imported.unnamed, imported.shapes);
     let rust_traits = imported.asked;
+    let signatures = |(tr, about): (&String, &RustTrait)| {
+        let shown = |(name, text): (&String, &[String; 2])| (format!("{tr}.{name}"), text.clone());
+        about.shown.iter().map(shown).collect::<Vec<_>>()
+    };
+    let rust_signatures =
+        imported.crates.traits.iter().filter(|t| t.0.starts_with("Rust.")).flat_map(signatures).collect();
     let tests = l.modules.iter().flat_map(|m| m.tests.iter().map(|t| Test { name: m.full(&t.name), ..t.clone() }));
     let mut tests: Vec<Test> = tests.collect();
     tests.sort_by_key(|t| t.span.start);
@@ -537,7 +550,14 @@ fn link_with(
         is: written_type(&f.is),
     };
     let families = &imported.crates.families;
-    let families = families.iter().map(|(name, all)| (name.clone(), all.iter().map(written).collect())).collect();
+    let mut families: HashMap<String, Vec<Family>> =
+        families.iter().map(|(name, all)| (name.clone(), all.iter().map(written).collect())).collect();
+
+    // The impls of the program come first, since one of a crate can be for any type.
+    for (name, family) in own_families(&items, &imported.crates.traits) {
+        families.entry(name).or_default().insert(0, family);
+    }
+
     let file = File {
         items,
         interfaces,
@@ -548,6 +568,7 @@ fn link_with(
         aliased,
         shapes,
         rust_traits,
+        rust_signatures,
         families,
         tests,
         is_eval: shown.is_some(),
@@ -585,6 +606,36 @@ fn sort_constants(items: &mut [Stmt]) {
         let next = left.iter().position(|(_, uses)| !uses.iter().any(is_left)).unwrap_or(0);
         items[place] = left.remove(next).0;
     }
+}
+
+/// What the impls of Rust traits say about the associated types.
+fn own_families(items: &[Stmt], traits: &HashMap<String, RustTrait>) -> Vec<(String, Family)> {
+    let mut all = Vec::new();
+
+    for item in items {
+        let Stmt::Impl(d) = item else { continue };
+        let tr = d.trait_name.as_ref().and_then(crate::eval::type_last_name);
+        let Some(tr) = tr.filter(|tr| tr.starts_with("Rust.")).and_then(|tr| traits.get(&tr)) else { continue };
+
+        for item in &d.items {
+            if let Stmt::Type(TypeItem { name, ty: Some(ty), .. }) = item {
+                let is_param = |n: &String| n.len() == 1 || d.bounds.iter().any(|b| b.param == *n);
+                let params = crate::check::impl_args(d).filter(is_param).collect();
+                let family = Family { params, args: vec![d.ty.clone()], is: ty.clone() };
+                all.push((format!("{}.{name}", tr.family), family));
+            }
+        }
+    }
+
+    all
+}
+
+/// The types of the program with an `impl Iterator`.
+fn iterators(items: &[Stmt], is_std: impl Fn(&Span) -> bool) -> HashMap<String, Span> {
+    let last = crate::eval::type_last_name;
+    let impls = items.iter().filter_map(|i| if let Stmt::Impl(d) = i { Some(d) } else { None });
+    let all = impls.filter(|d| d.trait_name.as_ref().and_then(last).is_some_and(|t| t == "Iterator"));
+    all.filter(|d| !is_std(&d.span)).filter_map(|d| Some((last(&d.ty)?, d.span.clone()))).collect()
 }
 
 /// The functions that the program's types have: `User.parse`.
@@ -725,6 +776,8 @@ struct Linker {
     module_scopes: Vec<ModuleScope>,
     /// The traits after a `dyn`, and where one of those is.
     dyns: Vec<(String, Span)>,
+    /// The name being read is the trait of an `impl`.
+    is_impl: bool,
     /// `type Row = Vector<u32>`, by the full name.
     aliases: HashMap<String, type_names::Alias>,
     /// See `File`.
@@ -1981,7 +2034,9 @@ impl Linker {
 
     /// The item of a Rust crate that `regex.Regex.new` starts with.
     fn rust_path(&mut self, names: &[&str], span: &Span) -> Option<(Target, usize)> {
+        let is_impl = self.is_impl;
         let rust = self.importer()?;
+        rust.is_impl = is_impl;
         let found = rust.resolve(names, span);
 
         match found {
@@ -1996,6 +2051,26 @@ impl Linker {
                 self.rust_error(span, problem);
                 None
             }
+        }
+    }
+
+    /// `impl Rust.my_engine.System for Physics`
+    fn rust_impl(&mut self, d: &mut ImplDef) {
+        let last = crate::eval::type_last_name;
+        let Some(tr) = d.trait_name.as_ref().and_then(last).filter(|tr| tr.starts_with("Rust.")) else { return };
+        let fns = d.items.iter().filter_map(|i| if let Stmt::Fns { fns, .. } = i { Some(fns) } else { None });
+        let has_args = |t: &Type| matches!(t, Type::Path { args, .. } if !args.is_empty());
+        let imp = Implemented {
+            tr,
+            of: last(&d.ty).unwrap_or_default(),
+            is_generic: has_args(&d.ty),
+            has_args: d.trait_name.as_ref().is_some_and(has_args),
+            given: fns.flatten().map(|f| f.name.clone()).collect(),
+            span: d.span.clone(),
+        };
+
+        if let Some(Err(problem)) = self.importer().map(|rust| rust.implement(imp)) {
+            self.rust_error(&d.span, problem);
         }
     }
 
@@ -2493,8 +2568,12 @@ impl Linker {
                 self.ty(&mut d.ty, &generics, &d.span);
 
                 if let Some(t) = &mut d.trait_name {
+                    self.is_impl = true;
                     self.ty(t, &generics, &d.span);
+                    self.is_impl = false;
                 }
+
+                self.rust_impl(d);
 
                 self.bounds(&mut d.bounds, &generics, &d.span);
                 d.items.iter_mut().for_each(|i| self.member_item(i, &generics));
@@ -2668,6 +2747,18 @@ impl Linker {
             }
             Type::Dyn(name) => {
                 self.traits(std::slice::from_mut(name), span);
+
+                if name.starts_with("Rust.") {
+                    *t = match self.importer().map(|rust| rust.dyn_named(name)) {
+                        Some(Ok(object)) => Type::Path { segments: vec![object], args: vec![] },
+                        Some(Err(problem)) => {
+                            self.rust_error(span, problem);
+                            Type::Infer
+                        }
+                        None => Type::Infer,
+                    };
+                    return;
+                }
 
                 if !self.dyns.iter().any(|d| d.0 == *name) {
                     self.dyns.push((name.clone(), span.clone()));
