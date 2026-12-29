@@ -1,0 +1,5 @@
+use Rust.later.both
+
+let async text (n: u32) : String = "text #{n}"
+
+let async main () = print (await both (text 1) (text 2))

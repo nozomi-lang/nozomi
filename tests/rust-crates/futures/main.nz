@@ -1,0 +1,56 @@
+// What `futures` and `tokio` make of tasks says what each task gives: `F: Future`, `F::Output`.
+
+use Rust.futures.StreamExt
+use Rust.futures.future.{abortable, join_all, select_all}
+use Rust.futures.stream.{FuturesOrdered, FuturesUnordered, iter}
+use Rust.tokio.time.timeout
+
+struct Loud
+  name: String
+
+impl Drop for Loud
+  let drop &mut self = print "  #{self.name} is gone"
+
+let async work (time: u64) : String =
+  let loud = Loud { name: "work of #{time}" }
+  _ = await Time.sleep (millis time)
+  "#{loud.name} is done"
+
+let async take (jobs: &Channel<u32>) : String = match await jobs.recv with
+  | Ok job -> "job #{job}"
+  | Err _ -> "closed"
+
+let async main () =
+  print "#{await (join_all [work 300, work 1]):?}"
+
+  let (first, place, rest) = await (select_all [work 5000, work 1, work 6000])
+  print "#{first}, #{place}, #{rest.len} left"
+  drop rest
+
+  print "#{await (timeout (secs 5) (work 1)):?}"
+  print "#{(await (timeout (millis 5) (work 5000))).is_err}"
+
+  let (task, _) = abortable (work 1)
+  print "#{await task:?}"
+  let (task, stop) = abortable (work 5000)
+  stop.abort
+  print "#{(await task).is_err}"
+
+  // A stream that is dropped half way. The message is for one who still waits.
+  let jobs = Channel.new 5
+  let mut all = FuturesUnordered.new
+  for _ in 0..2u32
+    all.push (take jobs)
+  _ = await jobs.send 1
+  print "#{await all.next:?}"
+  drop all
+  _ = await jobs.send 2
+  print (await take jobs)
+
+  let mut all = FuturesOrdered.new
+  all.push_back (work 300)
+  all.push_back (work 1)
+  print "#{await all.next:?} #{await all.next:?} #{await all.next:?}"
+
+  let mut all = iter [5000u64, 1, 6000] |> .map (fun time -> work time) |> .buffer_unordered 2
+  print "#{await all.next:?}"

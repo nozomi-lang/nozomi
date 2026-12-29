@@ -2584,6 +2584,9 @@ impl Builder<'_> {
             let help = match of {
                 _ if is_rc => "use `Rust.std.sync.Arc`".into(),
                 Threads::OfParFor => "use an ordinary `for`, or tasks".into(),
+                Threads::OfRust if matches!(stays, Ty::Future(_)) => {
+                    "for tasks of yours, there are `Task.scope`, `race` and `within`".into()
+                }
                 Threads::OfRust => "make it on the thread that uses it".into(),
                 Threads::OfSort(sort) => format!("use `{sort}`, which stays on this thread"),
             };

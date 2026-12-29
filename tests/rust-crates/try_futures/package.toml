@@ -1,0 +1,5 @@
+[package]
+name = "try_futures"
+
+[rust]
+futures = "0.3"

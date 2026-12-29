@@ -1,0 +1,6 @@
+Ok [1, 2]
+Err "3 is odd"
+Ok (Some 3) Err "7 is odd" Ok None
+Ok [1, 2]
+[Ok 1, Err "3 is odd"]
+["1", "2", "3"]

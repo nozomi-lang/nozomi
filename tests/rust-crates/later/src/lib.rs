@@ -192,3 +192,8 @@ impl Line {
         Err(NoPrice)
     }
 }
+
+/// Awaits both. Nothing in this crate has an associated type of its own.
+pub async fn both<F: Future<Output = String>>(first: F, then: F) -> String {
+    first.await + " and " + &then.await
+}

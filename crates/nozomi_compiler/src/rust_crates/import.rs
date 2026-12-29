@@ -1321,7 +1321,7 @@ impl Importer {
                         Ok(RustTy::Fn(_, made, _)) if name == "Output" => *made,
                         Ok(of) => {
                             let found = self.associated(data, of, name, scope)?;
-                            found.ok_or_else(|| not_there(&scope.docs, data, name))?
+                            found.ok_or_else(|| format!("it uses the associated type `{name}`"))?
                         }
                         Err(why) => return Err(why),
                     },
@@ -1377,7 +1377,18 @@ impl Importer {
                 return Ok(Some(of));
             }
 
-            return Ok(None);
+            let tr = declared.path.last().map_or("", |s| s.as_str());
+
+            return Ok(match (tr, name) {
+                ("Future" | "IntoFuture", "Output") => {
+                    // The checker looks for such types only in a program that has one.
+                    self.crates.families.entry(super::OUTPUT.into()).or_default();
+                    Some(RustTy::Assoc(super::OUTPUT.into(), vec![of]))
+                }
+                // What `await` gives is the same for both.
+                ("IntoFuture", "IntoFuture") => Some(of),
+                _ => None,
+            });
         }
 
         let family = format!("Rust.<{}>.{name}", declared.path.join("."));
@@ -1502,23 +1513,11 @@ impl Importer {
                     continue;
                 }
 
-                if let Some(t) = self.given_by(tr, own, name(c), scope) {
+                if let Ok(Some(t)) = self.associated_in(tr, vec![], own.clone(), name(c), scope) {
                     scope.types.insert(param.into(), t);
                 }
             }
         }
-    }
-
-    /// The `Item` of a type with this trait, or what a future gives.
-    fn given_by(&mut self, tr: &Json, of: &RustTy, item: &str, scope: &Scope) -> Option<RustTy> {
-        let declared = scope.docs.declared(tr.get("id").and_then(id)?)?;
-        let is_future = STD.contains(&declared.path[0].as_str()) && declared.path.last()? == "Future";
-
-        if is_future {
-            return Some(RustTy::Assoc(super::OUTPUT.into(), vec![of.clone()]));
-        }
-
-        self.associated_in(tr, vec![], of.clone(), item, scope).ok()?
     }
 
     /// In `impl<S: Stream<Item = Result<T, E>>, T, E> TryStream for S`, `T` is a part of the `Item`.
@@ -1531,7 +1530,7 @@ impl Importer {
             return;
         }
 
-        let Some(given) = self.given_by(tr, own, item, scope) else { return };
+        let Ok(Some(given)) = self.associated_in(tr, vec![], own.clone(), item, scope) else { return };
         let shape: String = format!("{whole:?}").chars().filter(|c| c.is_alphanumeric()).collect();
 
         for param in new {
@@ -1592,10 +1591,7 @@ impl Importer {
         for item in ids(imp.get("items")).into_iter().filter_map(|id| docs.item(id)) {
             let ("assoc_type", about) = inner(item) else { continue };
             let about_type = about.get("type").ok_or("a type is unknown")?;
-            let is = match output_of(about_type) {
-                Some(future) => self.ty(future, &scope).map(|t| RustTy::Assoc(super::OUTPUT.into(), vec![t])),
-                None => self.ty(about_type, &scope),
-            };
+            let is = self.ty(about_type, &scope);
 
             if name(item) != wanted {
                 scope.associated.extend(is.ok().map(|t| (name(item).to_string(), t)));
@@ -3123,12 +3119,25 @@ impl Importer {
         let mut related = Vec::new();
 
         // `Old: IntoDiffInput<Output = T>`
-        for tr in bounds.iter().filter_map(|b| trait_of(b)) {
+        let mut said: Vec<_> = bounds.iter().map(|b| (RustTy::Param(own.into()), *b)).collect();
+
+        // `Self::Item: Future<Output = T>`, for the `T`
+        for (t, bounds) in predicates(data).filter(|(t, _)| t.get("qualified_path").is_some()) {
+            let names_it = |b: &&Json| b.any(&|t| t.get("generic").and_then(Json::str) == Some(own));
+            let bounds: Vec<_> = bounds.iter().filter(names_it).collect();
+
+            if let (false, Ok(t)) = (bounds.is_empty(), self.ty(t, scope)) {
+                said.extend(bounds.into_iter().map(|b| (t.clone(), b)));
+            }
+        }
+
+        for (of, b) in said {
+            let Some(tr) = trait_of(b) else { continue };
             let all = tr.has("args").and_then(|a| a.get("angle_bracketed")?.get("constraints"));
 
             for c in all.map(|c| c.items()).unwrap_or_default() {
                 let Some(is) = c.get("binding").and_then(|b| b.get("equality")?.get("type")) else { continue };
-                let what = self.associated_in(tr, vec![], RustTy::Param(own.into()), name(c), scope);
+                let what = self.associated_in(tr, vec![], of.clone(), name(c), scope);
 
                 if let (Ok(Some(what)), Ok(is)) = (what, self.ty(is, scope)) {
                     related.push((SAME.into(), written_type(&RustTy::Tuple(vec![what, is]))));
@@ -4692,18 +4701,6 @@ fn is_any_type(t: &Json) -> bool {
     }
 }
 
-/// Why the `F::Output` of `fn spawn<F: Future>(future: F) -> JoinHandle<F::Output>` isn't known.
-fn not_there(docs: &Docs, path: &Json, item: &str) -> String {
-    let tr = path.has("trait").and_then(|t| t.get("id")).and_then(id).and_then(|id| docs.declared(id));
-
-    match tr.and_then(|tr| tr.path.last()).map(String::as_str) {
-        Some("Future" | "IntoFuture") => {
-            "it takes any future. For an `async` function of yours, there are `Task.scope`, `race` and `within`".into()
-        }
-        _ => format!("it uses the associated type `{item}`"),
-    }
-}
-
 /// The name of a private type in this one, which only its crate can write.
 fn hidden_in(t: &RustTy) -> Option<String> {
     match t {
@@ -4911,13 +4908,6 @@ fn family_of_functions(docs: &Docs, tr: &Json, wanted: &str) -> Option<RustFamil
     let mut args = vec![RustTy::Fn(takes.clone(), made.clone().boxed(), Called::default())];
     args.extend(takes);
     Some(RustFamily { params: [params, vec![MADE.into()]].concat(), args, is: made })
-}
-
-/// The `F` of an `<F as Future>::Output`.
-fn output_of(t: &Json) -> Option<&Json> {
-    let path = t.get("qualified_path").filter(|p| p.get("name").and_then(Json::str) == Some("Output"))?;
-    let tr = path.has("trait").and_then(|t| t.get("path")).and_then(Json::str)?;
-    path.get("self_type").filter(|_| tr.rsplit("::").next() == Some("Future"))
 }
 
 /// Is this `<own as Trait>::Name`?

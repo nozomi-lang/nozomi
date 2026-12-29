@@ -1,1 +1,1 @@
-1: error[rust-crate]: `Rust.later.held.hold` can't be used yet: it takes any future. For an `async` function of yours, there are `Task.scope`, `race` and `within`
+6: error[data-race]: this can't be given to another thread: a `async i64` stays on the thread that made it

@@ -1,0 +1,20 @@
+// What a task gives can be a type parameter of a crate: `F: Future<Output = T>`.
+
+use Rust.desk.{KeepExt, each, keep, try_each}
+
+struct Tea deriving Debug
+  cups: u32
+
+let async text (n: u32) : String = "text #{n}"
+
+let async tea (cups: u32) : Result<Tea, String> = if cups > 9 then Err "#{cups} cups are too many" else Ok (Tea { cups })
+
+let async main () =
+  print (await (keep (text 1)).result)
+  print "#{await try_each [tea 1, tea 2]:?}"
+
+  match await try_each [tea 1, tea 20] with
+    | Ok teas -> print "#{teas.len}"
+    | Err why -> print why
+
+  print (await (each [text 7, text 8]).keep_first.result)

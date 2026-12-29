@@ -1,3 +1,7 @@
-use Rust.later.held.hold
+use Rust.later.held.hold_anywhere
 
-let main () = ()
+let async work (n: i64) = n * 2
+
+let async main () =
+  let held = await (hold_anywhere (work 4))
+  print held.0

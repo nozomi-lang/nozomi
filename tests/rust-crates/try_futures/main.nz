@@ -1,0 +1,29 @@
+// `TryFuture` and `TryStream` are for all that gives a `Result<T, E>`, and name its two types. In an
+// `Option<(Item, T)>`, as `unfold` has it, they are deeper.
+
+use Rust.futures.{StreamExt, TryStreamExt}
+use Rust.futures.future.try_join_all
+use Rust.futures.stream.{iter, unfold}
+
+let async half (n: u64) : Result<u64, String> =
+  _ = await Time.sleep (millis 1)
+  if n % 2 == 0 then Ok (n / 2) else Err "#{n} is odd"
+
+let async count (n: u8) : (String, u8)? =
+  _ = await Time.sleep (millis 1)
+  if n > 3 then None else Some ("#{n}", n + 1)
+
+let async main () =
+  print "#{await (try_join_all [half 2, half 4]):?}"
+  print "#{await (try_join_all [half 2, half 3]):?}"
+
+  let mut halves = iter [6u64, 7] |> .map (fun n -> half n) |> .buffered 2
+  print "#{await halves.try_next:?} #{await halves.try_next:?} #{await halves.try_next:?}"
+
+  let all: Result<Vector<u64>, String> = await (iter [2u64, 4] |> .map (fun n -> half n) |> .buffered 2 |> .try_collect)
+  print "#{all:?}"
+  let each: Vector<Result<u64, String>> = await (iter [2u64, 3] |> .map (fun n -> half n) |> .buffered 2 |> .collect)
+  print "#{each:?}"
+
+  let counted: Vector<String> = await (unfold 1u8 (fun n -> count n) |> .collect)
+  print "#{counted:?}"

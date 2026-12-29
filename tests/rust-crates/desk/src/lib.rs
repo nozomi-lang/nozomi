@@ -597,3 +597,41 @@ pub fn stretch(time: &mut Duration) {
 pub fn forever() -> Duration {
     Duration::MAX
 }
+
+/// A future whose result has a type parameter of its own.
+pub struct Kept<F, T>(Pin<Box<F>>, std::marker::PhantomData<T>);
+
+pub fn keep<F: Future<Output = T>, T>(future: F) -> Kept<F, T> {
+    Kept(Box::pin(future), std::marker::PhantomData)
+}
+
+impl<F: Future<Output = T>, T> Kept<F, T> {
+    pub async fn result(self) -> T {
+        self.0.await
+    }
+}
+
+/// Awaits all of them, up to the first error.
+pub async fn try_each<F, T, E>(futures: Vec<F>) -> Result<Vec<T>, E>
+where
+    F: Future<Output = Result<T, E>>,
+{
+    let mut all = Vec::new();
+
+    for future in futures {
+        all.push(future.await?);
+    }
+
+    Ok(all)
+}
+
+pub trait KeepExt: Flow {
+    fn keep_first<T>(mut self) -> Kept<Self::Item, T>
+    where
+        Self: Sized,
+        Self::Item: Future<Output = T>,
+    {
+        keep(self.give().expect("there is one"))
+    }
+}
+impl<W: Flow> KeepExt for W {}

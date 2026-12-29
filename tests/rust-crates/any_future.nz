@@ -1,0 +1,12 @@
+use Rust.later.held.hold
+
+let async work (n: i64) = n * 2
+
+let async words () = ["a", "b"]
+
+let async main () =
+  let number = await (hold (work 4))
+  print number.0
+
+  let list = await (hold words)
+  print "#{list.0:?}"

@@ -521,6 +521,14 @@ impl<'a> Checker<'a> {
 
         for p in &s.params {
             for (name, item) in self.params[*p as usize].items.clone() {
+                if name == SAME {
+                    // The `Item` of an `F: Future<Output = Option<(Item, T)>>` can be only there.
+                    let mut only_here = Vec::new();
+                    self.free_params(&item, &mut only_here);
+                    only_here.retain(|q| !pmap.contains_key(q));
+                    only_here.into_iter().for_each(|q| drop(pmap.insert(q, self.fresh(Kind::Any, span))));
+                }
+
                 let result = match item {
                     // `T.Item`, which the function's type doesn't mention.
                     Ty::Param(q) if self.params[q as usize].of.is_some() && !pmap.contains_key(&q) => continue,
