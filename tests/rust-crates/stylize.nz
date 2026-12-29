@@ -1,0 +1,9 @@
+use Rust.shapes.styles.{Color, Style, Stylize}
+
+/// `T` of `impl<T, U: Styled<Item = T>> Stylize<T> for U` follows from `U`.
+let main () =
+  print "#{Style.new.green:?}"
+  let text = "hello".bold
+  print "#{text.words} #{text.style:?}"
+  let loud = Style.new.green |> .fg Color.Red
+  print "#{loud:?}"

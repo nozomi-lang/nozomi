@@ -1090,6 +1090,7 @@ impl Importer {
             }
         }
     }
+
     /// In `impl<A, S: Data<Elem = A>> ArrayBase<S>`, `A` is the `Elem` of `S`. For
     /// `impl<I, R, F: Fn(I) -> R> Map<I, F>` it gives the type with the function in it.
     fn follow_bounds(&mut self, imp: &Json, of: RustTy, scope: &mut Scope) -> RustTy {
@@ -1101,24 +1102,44 @@ impl Importer {
                 continue;
             }
 
-            for tr in bounds.into_iter().filter_map(trait_of) {
-                let all = tr.has("args").and_then(|a| a.get("angle_bracketed")?.get("constraints"));
-
-                for c in all.map(|c| c.items()).unwrap_or_default() {
-                    let is = c.get("binding").and_then(|b| b.get("equality")?.get("type")?.get("generic"));
-                    let Some(param) = is.and_then(Json::str).filter(|p| !of.mentions(p)) else { continue };
-
-                    if let Ok(Some(t)) = self.associated_in(tr, vec![], RustTy::Param(own.clone()), name(c), scope) {
-                        scope.types.insert(param.into(), t);
-                    }
-                }
-            }
+            self.follow_bounds_of(&bounds, &RustTy::Param(own), &of, scope);
         }
 
         let of = of.with(&functions);
         scope.types.extend(functions);
         of
     }
+
+    /// In `impl<T, U: Styled<Item = T>> Stylize<T> for U`, `T` is the `Item` of this type.
+    fn follow_blanket(&mut self, imp: &Json, param: &str, of: &RustTy, scope: &mut Scope) {
+        for (_, bounds) in bounds_of(imp).into_iter().filter(|b| b.0 == param) {
+            self.follow_bounds_of(&bounds, of, of, scope);
+        }
+    }
+
+    fn follow_bounds_of(&mut self, bounds: &[&Json], own: &RustTy, of: &RustTy, scope: &mut Scope) {
+        for tr in bounds.iter().filter_map(|b| trait_of(b)) {
+            let all = tr.has("args").and_then(|a| a.get("angle_bracketed")?.get("constraints"));
+
+            for c in all.map(|c| c.items()).unwrap_or_default() {
+                let is = c.get("binding").and_then(|b| b.get("equality")?.get("type")?.get("generic"));
+                let Some(param) = is.and_then(Json::str) else { continue };
+                let named = match scope.types.get(param) {
+                    Some(RustTy::Param(named)) => named.clone(),
+                    _ => param.into(),
+                };
+
+                if of.mentions(&named) {
+                    continue;
+                }
+
+                if let Ok(Some(t)) = self.associated_in(tr, vec![], own.clone(), name(c), scope) {
+                    scope.types.insert(param.into(), t);
+                }
+            }
+        }
+    }
+
     /// What an impl says that its type `wanted` is, for each kind of the type that it is for.
     fn families(&mut self, of: (&Rc<Docs>, &Json), docs: &Rc<Docs>, imp: &Json, wanted: &str) -> Vec<RustFamily> {
         let kinds = self.kinds_for(docs, imp).into_iter();
@@ -2492,6 +2513,10 @@ impl Importer {
 
         let of = self.ty(imp.get("for").ok_or("a type is unknown")?, &scope)?;
 
+        for (own, bounds) in &bounds {
+            self.follow_bounds_of(bounds, &RustTy::Param(own.clone()), &of, &mut scope);
+        }
+
         match &of {
             RustTy::Named(..) | RustTy::Error | RustTy::Fn(..) | RustTy::Ref(..) | RustTy::Box(_) => return Ok(()),
             RustTy::Slice(t) | RustTy::Iter(t) => {
@@ -3281,6 +3306,7 @@ impl Importer {
                 return Ok(());
             };
             scope.types.insert(of.into(), self_ty.clone());
+            self.follow_blanket(imp, of, &self_ty, &mut scope);
             params = match &self_ty {
                 RustTy::Named(_, args) => {
                     args.iter().filter_map(|a| if let RustTy::Param(p) = a { Some(p.clone()) } else { None }).collect()

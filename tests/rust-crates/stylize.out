@@ -1,0 +1,3 @@
+Style { fg: Some(Green), bold: false }
+hello Style { fg: None, bold: true }
+Style { fg: Some(Red), bold: false }

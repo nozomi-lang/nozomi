@@ -1,0 +1,4 @@
+use Rust.shapes.styles.{Color, Style, Stylize}
+
+let main () =
+  print "#{3i32.bold:?}"
