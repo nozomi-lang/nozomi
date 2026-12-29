@@ -141,8 +141,8 @@ struct Printer<'a> {
     /// have the first one, see `has_here`.
     with_behind: HashMap<Ty, bool>,
     reversed: order::Reversed,
-    /// The parameters that need a function for any thread.
-    shared: HashSet<(String, usize)>,
+    /// What is known about the parameters that are functions.
+    functions: threads::Functions,
     /// Where each call of the program's own functions is in `out`, its place in
     /// the program, and which function it calls. A method that a `dyn` value
     /// picked has no place of its own.
@@ -310,7 +310,7 @@ impl<'a> Printer<'a> {
             generics: Vec::new(),
             with_behind: HashMap::new(),
             reversed: HashSet::new(),
-            shared: threads::shared(p),
+            functions: threads::functions(p),
             sees_drops: false,
             calls: Vec::new(),
             next_call: None,

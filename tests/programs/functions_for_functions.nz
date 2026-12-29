@@ -1,0 +1,90 @@
+/// Functions that get functions: a finished program has a copy of them for each one.
+struct Tree
+  value: u32
+  children: Vector<Tree>
+
+let leaf value = Tree { value, children: [] }
+
+/// Each round makes a new function, so there can't be a copy for each.
+let sum_below (tree: &Tree) (depth: u32) (weight: u32 -> u32) : u32 =
+  let mut sum = weight tree.value
+  for child in tree.children
+    sum += sum_below child (depth + 1) (fun n -> weight n + depth)
+  sum
+
+/// The same through another function.
+let ping (n: u32) (f: u32 -> u32) : u32 = if n == 0 then f 1 else pong (n - 1) (fun x -> f (x + 1))
+let pong (n: u32) (f: u32 -> u32) : u32 = if n == 0 then f 2 else ping (n - 1) (fun x -> f (x * 2))
+
+/// The same function goes on, and two of them change places.
+let mix (n: u32) (f: u32 -> u32) (g: u32 -> u32) : u32 = if n == 0 then f 1 else g n + mix (n - 1) g f
+
+let each_twice (xs: &Vector<u32>) (f: &mut (u32 -> ())) =
+  for x in xs
+    f x
+    f x
+
+let twice_each xs (f: &mut (u32 -> ())) = each_twice xs f
+
+let async each_later xs (f: &mut (u32 -> ())) =
+  for x in xs
+    f x
+
+let table (width: u32) (height: u32) (cell: u32 -> u32 -> u32) : Vector<u32> =
+  let mut cells = []
+  for y in 0..height
+    for x in 0..width
+      cells.push (cell x y)
+  cells
+
+let count_all (limit: u64) (is_wanted: u64 -> bool) : u64 =
+  let found: Atomic<u64> = Atomic.new 0
+  par for n in 0..limit
+    if is_wanted n then _ = found.fetch_add 1 .Relaxed
+  found.load .Relaxed
+
+let longest (words: &Vector<String>) (part: &String -> &String) : &String =
+  let mut best = part words[0]
+  for word in words
+    if (part word).len > best.len then best = part word
+  best
+
+let apply (f: u32 -> u32) (x: u32) = f x
+let add_one (x: u32) : u32 = x + 1
+
+trait Shape
+  val changed : &self -> (u32 -> u32) -> u32
+
+struct Side
+  length: u32
+
+impl Shape for Side
+  let changed &self change = change self.length
+
+let all (shapes: &[&dyn Shape]) (change: u32 -> u32) = shapes.map (fun shape -> shape.changed change) |> .sum
+
+let async main () =
+  let tree = Tree { value: 1, children: [leaf 2, Tree { value: 3, children: [leaf 4] }] }
+  print (sum_below tree 1 (fun n -> n * 10))
+  print "#{ping 5 (_ + 0)} #{pong 6 (_ * 3)}"
+  print (mix 5 (_ + 1) (_ * 100))
+
+  let mut sum: u32 = 0
+  let mut seen = []
+  twice_each [1, 2, 3] fun x ->
+    sum += x
+  each_twice [4, 5] (fun x -> seen.push x)
+  print "#{sum} #{seen:?}"
+
+  await each_later [6, 7] (fun x -> seen.push x)
+  print "#{seen:?}"
+
+  let offset: u32 = 7
+  print "#{table 3 2 (fun x y -> x * 10 + y + offset):?} #{table 2 2 (+):?}"
+  print "#{count_all 1000 (fun n -> n % 7 == 0)} #{count_all 1000 (fun n -> n % 7 == u64.from offset - 7)}"
+  print (longest ["to be", "or", "not"] .trim)
+  print "#{apply add_one 4} #{apply (add_one >> add_one) 4}"
+
+  let changes: Vector<u32 -> u32> = [fun x -> x + 1, fun x -> x * 2]
+  print "#{changes.map (fun change -> apply (fun x -> change x) 5):?}"
+  print (all [dyn &Side { length: 2 }, dyn &Side { length: 3 }] (_ * 5))

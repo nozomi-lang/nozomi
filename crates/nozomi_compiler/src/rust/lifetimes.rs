@@ -238,20 +238,30 @@ impl Printer<'_> {
     fn function_type(&self, f: &Function, i: usize, t: &Ty) -> String {
         let Ty::Fn(params, ret) = t.strip() else { unreachable!() };
         let itself = if self.is_named(f, i, false) { format!("'p{i} ") } else { String::new() };
-        let is_shared = self.shared.contains(&(f.name.clone(), i));
+        let param = (f.name.clone(), i);
+        // The pieces of `nozomi run` can only declare functions without types of their own.
+        let is_copied = !self.is_apart && self.functions.copied.contains(&param);
+        // Only one thread can have a function that changes something.
+        let is_shared = self.functions.shared.contains(&param) && !matches!(t, Ty::RefMut(_));
+        let how = match (is_copied, is_shared) {
+            (true, true) => "impl ?Sized + Sync +",
+            (true, false) => "impl ?Sized +",
+            (false, true) => "dyn Sync +",
+            (false, false) => "dyn",
+        };
 
         if self.is_named(f, i, true) {
             let inside = format!("'in{i}");
-            return borrowed_function(t, &itself, is_shared, |name| {
+            return borrowed_function(t, &itself, how, |name| {
                 self.call_type(name, params, ret, Lifetimes::all(&inside))
             });
         }
 
         if self.any_holds(params) && self.program.holds(ret) {
-            return borrowed_function(t, &itself, is_shared, |name| self.lending_call(name, params, ret));
+            return borrowed_function(t, &itself, how, |name| self.lending_call(name, params, ret));
         }
 
-        borrowed_function(t, &itself, is_shared, |name| self.call_type(name, params, ret, Lifetimes::all("'_")))
+        borrowed_function(t, &itself, how, |name| self.call_type(name, params, ret, Lifetimes::all("'_")))
     }
     /// `Fn(u32) -> bool`, or an `FnMut`.
     pub(super) fn call_type(&self, name: &str, params: &[Ty], ret: &Ty, lifetimes: Lifetimes) -> String {
@@ -285,11 +295,10 @@ impl Printer<'_> {
 
 /// How a function is lent to another one. `call` says what a call of an `Fn` or an
 /// `FnMut` takes and gives.
-fn borrowed_function(t: &Ty, lifetime: &str, is_shared: bool, call: impl Fn(&str) -> String) -> String {
+fn borrowed_function(t: &Ty, lifetime: &str, how: &str, call: impl Fn(&str) -> String) -> String {
     match t {
-        Ty::RefMut(_) => format!("&{lifetime}mut (dyn {})", call("FnMut")),
-        _ if is_shared => format!("&{lifetime}(dyn Sync + {})", call("Fn")),
-        _ => format!("&{lifetime}(dyn {})", call("Fn")),
+        Ty::RefMut(_) => format!("&{lifetime}mut ({how} {})", call("FnMut")),
+        _ => format!("&{lifetime}({how} {})", call("Fn")),
     }
 }
 

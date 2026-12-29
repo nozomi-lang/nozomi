@@ -3,6 +3,9 @@
 //! A parameter that is a function is a `&dyn Fn`. If a `par for` calls it, it has to be a
 //! `&(dyn Sync + Fn)`, and then it can't use a value that only one thread may have, such as an
 //! `Rc`. `names.retain` calls its function right there, so that one can use any value.
+//!
+//! A finished program has a copy of the function for each function that it gets, as in Rust:
+//! a call through a `dyn` for each pixel of an image takes longer than the work itself.
 
 use crate::core::{Expr, Kind, Program, Stmt, Ty};
 use nozomi_syntax::table::{HashMap, HashSet, New};
@@ -27,12 +30,37 @@ struct Walk<'a> {
     shared: HashSet<Param>,
     /// Which parameter goes on to which other one.
     given: Vec<(Param, Param)>,
+    /// The function that this code is in.
+    current: String,
+    /// Which function gives a function of its own to which parameter.
+    made: Vec<(String, Param)>,
+    /// The parameters that a copy of the function can be made for.
+    copied: HashSet<Param>,
+    /// Which of them goes on as it is, and to which parameter or anywhere else.
+    passed: Vec<(Param, Option<Param>)>,
 }
 
-/// The parameters whose function may run on another thread.
-pub(super) fn shared(p: &Program) -> HashSet<Param> {
-    let mut walk =
-        Walk { program: p, params: HashMap::new(), around: Vec::new(), shared: HashSet::new(), given: Vec::new() };
+/// What is known about the parameters that are functions.
+#[derive(Default)]
+pub(super) struct Functions {
+    /// Those whose function may run on another thread.
+    pub(super) shared: HashSet<Param>,
+    /// Those that each function gets a copy for.
+    pub(super) copied: HashSet<Param>,
+}
+
+pub(super) fn functions(p: &Program) -> Functions {
+    let mut walk = Walk {
+        program: p,
+        params: HashMap::new(),
+        around: Vec::new(),
+        shared: HashSet::new(),
+        given: Vec::new(),
+        current: String::new(),
+        made: Vec::new(),
+        copied: HashSet::new(),
+        passed: Vec::new(),
+    };
     // Others wrote their types: the interface of a crate, or a trait.
     let mut fixed: HashSet<&String> = p.listed.iter().map(|f| &f.core).collect();
 
@@ -52,16 +80,21 @@ pub(super) fn shared(p: &Program) -> HashSet<Param> {
         if f.is_async || fixed.contains(&f.name) {
             walk.shared.extend(walk.params.values().cloned());
         } else {
+            walk.current = f.name.clone();
+            walk.copied.extend(walk.params.values().cloned());
             walk.expr(&mut f.body.clone());
         }
     }
+
+    walk.without_endless_copies();
+    walk.without_dyn();
 
     loop {
         let goes_on = |(from, to): &&(Param, Param)| walk.shared.contains(to) && !walk.shared.contains(from);
         let more: Vec<Param> = walk.given.iter().filter(goes_on).map(|(from, _)| from.clone()).collect();
 
         if more.is_empty() {
-            return walk.shared;
+            return Functions { shared: walk.shared, copied: walk.copied };
         }
 
         walk.shared.extend(more);
@@ -104,6 +137,11 @@ impl Walk<'_> {
 
                 for (i, x) in xs.iter_mut().enumerate() {
                     let goal = if is_known { Goal::To((name.clone(), i)) } else { Goal::Anywhere };
+
+                    if is_known && !matches!(&source(x).kind, Kind::Local(name) if self.params.contains_key(name)) {
+                        self.made.push((self.current.clone(), (name.clone(), i)));
+                    }
+
                     self.argument(x, Some(goal));
                 }
             }
@@ -128,6 +166,51 @@ impl Walk<'_> {
         self.around.truncate(before);
     }
 
+    /// `let walk node f = walk node.next (fun x -> f (x + 1))` would need a copy for each
+    /// round.
+    fn without_endless_copies(&mut self) {
+        let mut calls: HashMap<&str, Vec<&str>> = HashMap::new();
+        let given =
+            self.given.iter().map(|(from, to)| (&from.0, to)).chain(self.made.iter().map(|(from, to)| (from, to)));
+
+        for (from, to) in given.filter(|(_, to)| self.copied.contains(to)) {
+            calls.entry(from).or_default().push(&to.0);
+        }
+
+        let reaches = |from: &str, wanted: &str| {
+            let (mut seen, mut left) = (HashSet::new(), vec![from]);
+
+            while let Some(name) = left.pop() {
+                if name == wanted {
+                    return true;
+                }
+                if seen.insert(name) {
+                    left.extend(calls.get(name).into_iter().flatten());
+                }
+            }
+
+            false
+        };
+        let endless = self.made.iter().filter(|(from, to)| self.copied.contains(to) && reaches(&to.0, from));
+        let endless: Vec<Param> = endless.map(|(_, to)| to.clone()).collect();
+        endless.iter().for_each(|param| _ = self.copied.remove(param));
+    }
+
+    /// Who wants a `&dyn` can't have a function whose type is only known in each copy.
+    fn without_dyn(&mut self) {
+        loop {
+            let is_dyn = |to: &Option<Param>| to.as_ref().is_none_or(|to| !self.copied.contains(to));
+            let goes = self.passed.iter().filter(|(from, to)| self.copied.contains(from) && is_dyn(to));
+            let more: Vec<Param> = goes.map(|(from, _)| from.clone()).collect();
+
+            if more.is_empty() {
+                return;
+            }
+
+            more.iter().for_each(|param| _ = self.copied.remove(param));
+        }
+    }
+
     /// `goal` is `None` if the function is called right there.
     fn argument(&mut self, x: &mut Expr, goal: Option<Goal>) {
         let from = source(x);
@@ -140,6 +223,12 @@ impl Walk<'_> {
     }
     /// A function is needed here, and wherever the closures around this code go.
     fn goes(&mut self, param: Param, goal: Option<Goal>) {
+        match &goal {
+            Some(Goal::To(other)) => self.passed.push((param.clone(), Some(other.clone()))),
+            Some(Goal::Anywhere) => self.passed.push((param.clone(), None)),
+            None => {}
+        }
+
         for goal in self.around.iter().cloned().chain(goal) {
             match goal {
                 Goal::Anywhere => _ = self.shared.insert(param.clone()),
