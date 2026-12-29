@@ -174,7 +174,12 @@ fn run_and_test_compile_only_what_changed() {
         let kept = project.0.join("kept");
         std::fs::rename(project.kept(), &kept).unwrap();
         assert_eq!(nozomi(command), shown);
-        std::fs::remove_dir_all(project.kept()).unwrap();
+
+        // Elsewhere the lines are in the program itself, and nothing is built again.
+        if cfg!(target_os = "macos") {
+            std::fs::remove_dir_all(project.kept()).unwrap();
+        }
+
         std::fs::rename(kept, project.kept()).unwrap();
     }
 }
