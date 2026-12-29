@@ -274,6 +274,7 @@ fn a_method_of_another_language_gives_a_hint() {
     let hints: Vec<&str> = err.lines().filter_map(|l| l.trim().strip_prefix("= help: ")).collect();
     let expected = [
         "`.chars` gives its characters, as in `.chars.all`",
+        "a path from Rust is a `String` too: leave out `.display`",
         "`.get (a..b)` gives a part of it as an Option, counted in bytes",
         "`.chars.get i` gives the character at `i`, as an Option",
         "it is called `upper`",

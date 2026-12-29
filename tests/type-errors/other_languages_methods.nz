@@ -3,6 +3,7 @@ let main () =
   let xs: Vector<u32> = [1]
   let m: Map<u32, u32> = Map.new
   print "ab".all
+  print "ab".display
   print "ab".substring
   print "ab".charAt
   print "ab".toUpperCase

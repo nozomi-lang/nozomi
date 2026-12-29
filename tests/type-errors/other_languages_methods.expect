@@ -1,4 +1,5 @@
 error[type-mismatch]: a `String` has no field or method `all`
+error[type-mismatch]: a `String` has no field or method `display`
 error[type-mismatch]: a `String` has no field or method `substring`
 error[type-mismatch]: a `String` has no field or method `charAt`
 error[type-mismatch]: a `String` has no field or method `toUpperCase`
