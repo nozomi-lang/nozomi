@@ -70,7 +70,8 @@ in the workspace, neither its `Cargo.lock` nor its `target`. So three things are
 ## Traits
 
 A Rust trait brings its methods to Nozomi's own types: after
-`use Rust.rand.seq.SliceRandom`, a Vector can `cards.shuffle &mut rng`.
+`use Rust.rand.seq.SliceRandom`, a Vector can `cards.shuffle &mut rng`, and
+`cards[1..].shuffle &mut rng` leaves the first card where it is.
 
 A Rust type can have a field and a method of one name. As in Rust, `style.fg` is the
 field, and `style.fg Color.Green` calls the method.

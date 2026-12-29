@@ -1423,8 +1423,13 @@ impl<'a> Lowerer<'a> {
 
         if self.t.trait_calls.contains(&f.span) {
             if let Some(def) = self.trait_impl(name, &recv, span) {
-                let changes = matches!(self.crates.fns[&def.name][0].params[0], RustTy::Ref(true, _));
-                let recv = if changes { self.borrow_mut(recv) } else { recv };
+                let recv = match &self.crates.fns[&def.name][0].params[0] {
+                    RustTy::Ref(true, t) if matches!(**t, RustTy::Slice(_)) && is_part_of_vector(&recv) => {
+                        self.borrow_part_mut(recv)
+                    }
+                    RustTy::Ref(true, _) => self.borrow_mut(recv),
+                    _ => recv,
+                };
                 let args = [(None, Arg::Core(recv))].into_iter().chain(args).collect();
                 return self.call_rust(def, None, None, args, Some(t), None, span);
             }

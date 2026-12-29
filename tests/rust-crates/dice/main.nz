@@ -10,6 +10,9 @@ let main () =
   let mut cards: Vector<u32> = (1..=10).collect
   cards.shuffle &mut rng
   assert cards.len == 10
+  let first = cards[0]
+  cards[1..].shuffle &mut rng
+  assert cards[0] == first
   let chance: f64 = rng.random
   assert chance < 1.0
   let part: f64 = rng.random_range (0.0..0.5)

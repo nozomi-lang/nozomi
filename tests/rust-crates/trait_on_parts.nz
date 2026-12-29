@@ -1,0 +1,21 @@
+use Rust.shapes.Ends
+
+struct Card
+  name: String
+
+/// A method that a Rust trait adds to a list changes a part where it is.
+let main () =
+  let mut numbers = [1, 2, 3u32, 4, 5]
+  numbers[1..].swap_ends
+  print "#{numbers:?}"
+  numbers[..4][1..].swap_ends
+  print "#{numbers:?} #{numbers[..3].is_long} #{numbers[1..].ends:?}"
+
+  let mut names = ["ann", "bob", "cid"]
+  let end = 2
+  names[0..end].swap_ends
+  print "#{names:?}"
+
+  let mut rows = [[Card { name: "a" }, Card { name: "b" }, Card { name: "c" }]]
+  rows[0][1..].swap_ends
+  print (rows[0].map (fun c -> &*c.name) |> .join " ")
