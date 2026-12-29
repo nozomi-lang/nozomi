@@ -1,0 +1,20 @@
+use Rust.shapes.every.IntoEvery
+
+// The derive `Every` gives a type the trait `IntoEvery`, and is also in a crate that has
+// nothing but macros.
+
+enum Size deriving Debug, Clone, Rust.shapes.every.Every
+  | Small
+  | Large
+
+enum Way deriving Debug, Clone, Rust.shapes_derive.Every
+  | Left
+  | Right
+  | Up
+
+let main () =
+  for size in Size.every
+    print "#{size:?}"
+
+  let ways: Vector<Way> = Way.every.collect
+  print "#{ways:?}"

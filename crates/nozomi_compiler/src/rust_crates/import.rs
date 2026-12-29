@@ -89,6 +89,8 @@ pub struct Importer {
     operators: HashSet<(String, Id, Option<String>)>,
     /// The traits that types of the program derive.
     derived: Vec<(String, Pending)>,
+    /// The types with a derive that has no trait of its name beside it, and the derive.
+    traitless: Vec<(String, String, Span)>,
     /// The program has a `T: Rust.serde.Serialize` of its own.
     has_bounds: bool,
     /// The types with a derive that writes a `Display`.
@@ -292,6 +294,7 @@ impl Importer {
             problems: Vec::new(),
             operators: HashSet::new(),
             derived: Vec::new(),
+            traitless: Vec::new(),
             has_bounds: false,
             shown: HashMap::new(),
             versions: HashMap::new(),
@@ -440,17 +443,15 @@ impl Importer {
         let known = declared
             .and_then(|id| self.origin(&there, *id).ok())
             .is_some_and(|(docs, id)| docs.item(id).is_some_and(&mut read));
+        // The docs of a crate of macros have them only as items.
+        let known = known || found.iter().filter_map(|id| there.item(*id)).any(&mut read);
         // A re-export may be hidden from rustdoc.
-        let mut is_hidden = |s: &mut Self| {
-            let macros = s.package.as_ref().map(|p| p.macros_of(krate)).unwrap_or_default();
-            macros.iter().any(|m| {
-                let Ok(docs) = s.docs(m) else { return false };
-                let found = docs.at(&format!("{m}::{short}")).iter().filter_map(|id| docs.item(*id));
-                found.into_iter().any(&mut read)
-            })
+        let is_hidden = |s: &mut Self, read: &mut dyn FnMut(&Json) -> bool| {
+            let found = s.hidden_macros(krate, short);
+            found.iter().filter_map(|(docs, id)| docs.item(*id)).any(read)
         };
 
-        if known || is_hidden(self) || declared.is_some() {
+        if known || is_hidden(self, &mut read) || declared.is_some() {
             // `thiserror::Error` writes a `Display`, which Rust wants of each error.
             if let (Some(of), "Display" | "Error") = (of, short) {
                 self.shown.insert(of.to_string(), span.clone());
@@ -465,8 +466,14 @@ impl Importer {
                 self.asked.insert(format!("{full} Default"), vec![]);
             }
 
-            if let (Some((docs, id)), Some(of)) = (of_trait, of) {
-                self.derived.push((of.to_string(), Pending { name: rust.clone(), docs, id, span: span.clone() }));
+            match (of_trait, of) {
+                (Some((docs, id)), Some(of)) => {
+                    self.derived.push((of.to_string(), Pending { name: rust.clone(), docs, id, span: span.clone() }));
+                }
+                (None, Some(of)) if !is_known => {
+                    self.traitless.push((of.to_string(), rust.clone(), span.clone()));
+                }
+                _ => {}
             }
 
             return Ok(rust_path(&rust));
@@ -479,6 +486,16 @@ impl Importer {
         Err((format!("the Rust crate has {what} `{}`", path.join(".")), has_any.then_some(help)))
     }
 
+    /// The macros of this name in the crates of macros that a crate uses, which it may show
+    /// as its own.
+    fn hidden_macros(&mut self, krate: &str, name: &str) -> Vec<(Rc<Docs>, Id)> {
+        let crates = self.package.as_ref().map(|p| p.macros_of(krate)).unwrap_or_default();
+        let docs = crates.into_iter().filter_map(|m| Some((self.docs(&m).ok()?, m)));
+        docs.flat_map(|(docs, m)| {
+            docs.at(&format!("{m}::{name}")).iter().map(|id| (docs.clone(), *id)).collect::<Vec<_>>()
+        })
+        .collect()
+    }
     /// The item that `regex.Regex.new` starts with, and how many of the names
     /// it took.
     pub fn resolve(&mut self, path: &[&str], span: &Span) -> Result<(Found, usize), Problem> {
@@ -753,6 +770,7 @@ impl Importer {
             self.span = span;
             self.derived_display(&of);
         }
+        self.traits_of_others();
         self.implemented_traits(members, own);
         self.crates.traits.insert(ITERATOR.into(), implement::iterator(&own.iterators));
 
@@ -1621,7 +1639,26 @@ impl Importer {
         }));
     }
 
-    /// The path a program names a trait by, if it can.
+    /// `deriving Rust.strum.EnumIter` gives a type the trait `IntoEnumIterator`. Only the
+    /// macro knows that, so it can be each trait of the crate that the program names and
+    /// that no other derive is called like. The derive can also be from `strum_macros`.
+    fn traits_of_others(&mut self) {
+        for (of, derive, span) in std::mem::take(&mut self.traitless) {
+            let (from, own) = ends(&derive);
+
+            for t in self.traits.clone() {
+                let (krate, short) = ends(&t.name);
+                let is_near = krate == from
+                    || self.package.as_ref().is_some_and(|p| p.macros_of(krate).iter().any(|m| m == from));
+                let is_there = self.derived.iter().any(|(o, p)| *o == of && p.id == t.id && p.docs.name == t.docs.name);
+
+                if is_near && !is_there && (short == own || self.hidden_macros(krate, short).is_empty()) {
+                    self.derived.push((of.clone(), Pending { span: span.clone(), ..t }));
+                }
+            }
+        }
+    }
+
     /// What a derive gives a type: the functions of its trait, and of the ones that
     /// needs.
     fn derived_methods(&mut self, of: &str, p: &Pending, members: &HashSet<String>, own: &HashSet<String>) {
@@ -1649,8 +1686,21 @@ impl Importer {
             let path = if id == p.id { Some(p.name.clone()) } else { self.trait_path(&docs, id) };
             let Some(path) = path.filter(|_| type_params(about).is_empty()) else { continue };
             scope.docs = docs.clone();
+            let items = || ids(about.get("items")).into_iter().filter_map(|id| docs.item(id));
 
-            for item in ids(about.get("items")).into_iter().filter_map(|id| docs.item(id)) {
+            // `type Iterator: Iterator<Item = Self>`
+            for item in items() {
+                if let ("assoc_type", about) = inner(item) {
+                    let bounds: Vec<&Json> =
+                        about.get("bounds").map(|b| b.items()).unwrap_or_default().iter().collect();
+
+                    if let Ok(Some(t @ RustTy::Iter(_))) = self.from_bounds(&bounds, &scope) {
+                        scope.associated.insert(name(item).into(), t);
+                    }
+                }
+            }
+
+            for item in items() {
                 let n = name(item).to_string();
                 let full = format!("{of}.{n}");
                 let is_known = own.contains(&full) || self.crates.fns.contains_key(&full);
@@ -1682,6 +1732,7 @@ impl Importer {
         }
     }
 
+    /// The path a program names a trait by, if it can.
     fn trait_path(&mut self, docs: &Rc<Docs>, id: Id) -> Option<String> {
         let declared = docs.declared(id)?;
 
@@ -3944,6 +3995,11 @@ pub(super) fn bounds_of(data: &Json) -> Vec<(String, Vec<&Json>)> {
     }
 
     out
+}
+
+/// The crate and the name in `strum::EnumIter`.
+fn ends(path: &str) -> (&str, &str) {
+    (path.split("::").next().unwrap_or(path), path.rsplit("::").next().unwrap_or(path))
 }
 
 /// What a `where` of this item asks of the type parameter `own`.

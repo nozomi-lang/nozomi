@@ -515,6 +515,21 @@ It works with Nozomi's own String, Vector and Map: Rust gets a twin of the type,
 with its own ones in it. The derived trait's functions are there too, so a struct
 that derives `Rust.clap.Parser` can read the command line with `Args.parse`.
 
+Some traits have another name than their derive. Then a `use` of the trait gives its functions,
+and a derive itself is never in a `use`:
+
+```fsharp
+use Rust.strum.IntoEnumIterator
+
+enum Size deriving Debug, Rust.strum.EnumIter
+  | Small
+  | Large
+
+let main () =
+  for size in Size.iter
+    print "#{size:?}"
+```
+
 A function of your own can ask for such a trait too, as in
 `let save<T: Rust.serde.Serialize> (x: &T) = …`. It takes all that has the trait in
 Rust: `User` here, but also a `u32` or a `Vector<User>`.

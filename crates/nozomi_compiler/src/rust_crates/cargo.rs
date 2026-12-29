@@ -328,7 +328,9 @@ impl Package {
                     let id = message.get("package_id").and_then(Json::str).unwrap_or_default();
                     let kinds = message.get("target").and_then(|t| t.get("kind")).map(Json::items).unwrap_or_default();
 
-                    if kinds.iter().any(|k| k.str() == Some("proc-macro")) {
+                    let is_macros = kinds.iter().any(|k| k.str() == Some("proc-macro"));
+
+                    if is_macros {
                         macros.insert(id.to_string());
                     }
 
@@ -339,9 +341,15 @@ impl Package {
                             self.libraries.folders.push(folder);
                         }
 
-                        if level == Some("3") && file.extension().is_some_and(|e| e == "rlib") {
-                            self.files.insert(id.to_string(), file.clone());
+                        let is = |kind: &str| file.extension().is_some_and(|e| e == kind);
+                        let is_library = level == Some("3") && is("rlib");
 
+                        if is_library {
+                            self.files.insert(id.to_string(), file.clone());
+                        }
+
+                        // `rustc` loads a crate of macros, such as `pest_derive`, itself.
+                        if is_library || (is_macros && is(std::env::consts::DLL_EXTENSION)) {
                             for (name, path) in &mut self.libraries.crates {
                                 if self.ids.iter().any(|(n, i)| n == name && i == id) {
                                     *path = file.clone();
@@ -358,7 +366,7 @@ impl Package {
             }
         }
 
-        // A crate of macros has no `.rlib`.
+        // A crate for another platform isn't built.
         self.libraries.crates.retain(|(_, path)| path.as_os_str() != "");
         // Cargo can't document a crate that only build scripts use, or only another platform.
         let files = &self.files;

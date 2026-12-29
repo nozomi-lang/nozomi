@@ -48,6 +48,26 @@ pub fn part(input: TokenStream) -> TokenStream {
     .unwrap()
 }
 
+/// Gives an enum without fields the trait `IntoEvery`, as `EnumIter` of `strum` does with its
+/// `IntoEnumIterator`.
+#[proc_macro_derive(Every)]
+pub fn every(input: TokenStream) -> TokenStream {
+    let tokens: Vec<TokenTree> = input.into_iter().collect();
+    let at = tokens.iter().position(|t| matches!(t, TokenTree::Ident(i) if i.to_string() == "enum")).expect("an enum");
+    let name = tokens[at + 1].to_string();
+    let Some(TokenTree::Group(body)) = tokens.last() else { panic!("an enum with variants") };
+    let variants = split(body.stream()).into_iter().filter(|v| !v.is_empty());
+    let variants: String = variants.map(|v| format!("{name}::{}, ", v.last().unwrap())).collect();
+    format!(
+        "impl ::shapes::every::IntoEvery for {name} {{
+            type Every = ::std::vec::IntoIter<Self>;
+            fn every() -> Self::Every {{ ::std::vec![{variants}].into_iter() }}
+        }}"
+    )
+    .parse()
+    .unwrap()
+}
+
 /// Gives a struct its `Default`, as the derive of `smart_default` does.
 #[proc_macro_derive(Filled)]
 pub fn filled(input: TokenStream) -> TokenStream {
