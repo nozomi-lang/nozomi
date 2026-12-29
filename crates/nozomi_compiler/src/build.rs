@@ -821,12 +821,14 @@ pub fn build(path: &str, source: &str, work: &Path, out: &Path, optimize: bool) 
 /// The same as `build`, but `rustc` compiles only what changed in a big program.
 pub fn build_changes(path: &str, source: &str, work: &Path, out: &Path) -> Result<Built, BuildError> {
     toolchain::look_ahead();
-    build_with(translate(path, source, CratesFor::Run)?, None, work, out, None, Last::Of(Path::new(path)))
+    let t = translate(path, source, CratesFor::Run)?;
+    build_with(t, None, work, out, None, Last::Of(Path::new(path)), true)
 }
 
 /// The same for a program of any size, for tests. What it keeps goes into the folder `kept`.
 pub fn build_changes_in(kept: &Path, path: &str, source: &str, work: &Path, out: &Path) -> Result<Built, BuildError> {
-    build_with(translate(path, source, CratesFor::Run)?, None, work, out, None, Last::In(kept, Path::new(path)))
+    let t = translate(path, source, CratesFor::Run)?;
+    build_with(t, None, work, out, None, Last::In(kept, Path::new(path)), false)
 }
 
 /// The same, for a program that has to be fast.
@@ -869,7 +871,7 @@ pub(crate) fn build_tests_in(path: &str, source: &str, work: &Path) -> Result<Bu
 fn build_and_keep(t: Translated, path: &str, work: &Path) -> Result<PathBuf, BuildError> {
     let last = Last::Of(Path::new(path));
     let rust = print_for(&t, last.division(&t.program), &HashSet::new());
-    let place = kept::place(&rust.source, &toolchain(t.uses_rust)?.version, &t.crates);
+    let place = kept::place_for(&rust.source, &Options::debug(), &toolchain(t.uses_rust)?.version, &t.crates);
 
     if kept::is_there(&place) {
         return Ok(place);
@@ -877,7 +879,7 @@ fn build_and_keep(t: Translated, path: &str, work: &Path) -> Result<PathBuf, Bui
 
     // With this name, `kept::is_there` finds its lines.
     let program = work.join(place.file_name().unwrap_or_default());
-    let built = build_with(t, Some(rust), work, &program, None, last)?;
+    let built = build_with(t, Some(rust), work, &program, None, last, false)?;
     kept::lines_are_in(&built.pieces, &program);
     Ok(kept::keep(program, place))
 }
@@ -889,7 +891,7 @@ fn toolchain(uses_rust: bool) -> Result<Rust, BuildError> {
 }
 
 fn build_translated(t: Translated, work: &Path, out: &Path, release: Option<&Release>) -> Result<Built, BuildError> {
-    build_with(t, None, work, out, release, Last::Nothing)
+    build_with(t, None, work, out, release, Last::Nothing, true)
 }
 
 /// The last build of a program, which helps with this one.
@@ -929,14 +931,50 @@ fn build_with(
     out: &Path,
     release: Option<&Release>,
     last: Last,
+    use_cache: bool,
 ) -> Result<Built, BuildError> {
     let mut copied = HashSet::new();
     let mut division = last.division(&t.program);
     let mut pieces = Vec::new();
+    let toolchain = toolchain(t.uses_rust)?;
+    let options = match release {
+        Some(release) => release.options(&toolchain, !t.crates.crates.is_empty()).map_err(BuildError::Tool)?,
+        None => Options::debug(),
+    };
+    let is_pgo = release.and_then(|r| r.pgo.as_ref()).is_some();
+    let cache_place = if use_cache && !is_pgo {
+        let initial = printed.take().unwrap_or_else(|| print_for(&t, division, &copied));
+        let place = kept::place_for(&initial.source, &options, &toolchain.version, &t.crates);
+
+        if kept::is_there(&place) {
+            let same = kept::same_file(out, &place);
+            // A different program there was built with another option or written by hand: build it.
+            if same || !out.exists() {
+                if !same {
+                    kept::copy_to(&place, out)
+                        .map_err(|e| BuildError::Tool(format!("cannot write the program: {e}")))?;
+                }
+
+                let uses_crates = !t.crates.crates.is_empty();
+                let Translated { sources, file, warnings, .. } = t;
+                let (tests, library) = (file.tests, file.library);
+                return Ok(Built { tests, rust: initial, sources, library, uses_crates, warnings, pieces });
+            }
+        }
+
+        printed = Some(initial);
+        Some(place)
+    } else {
+        None
+    };
+
+    let build_out = match &cache_place {
+        Some(place) => work.join(place.file_name().unwrap_or_default()),
+        None => out.to_path_buf(),
+    };
 
     loop {
         let rust = printed.take().unwrap_or_else(|| print_for(&t, division, &copied));
-        let toolchain = toolchain(t.uses_rust)?;
         let crates = &t.crates;
         let compile =
             |options: &Options, out: &Path| compile(&rust, &toolchain, crates, work, &Goal::Program(out, options));
@@ -950,14 +988,11 @@ fn build_with(
             }
         };
 
-        let options = match release {
-            Some(release) => release.options(&toolchain, !crates.crates.is_empty()).map_err(BuildError::Tool)?,
-            None => Options::debug(),
-        };
-
         let (mut errors, borrowed) = match release.and_then(|r| r.pgo.as_ref()) {
             None if division.is_some() => {
-                match last().and_then(|last| compile_pieces(&rust, &toolchain, crates, &options, &last, out)) {
+                let _ = std::fs::create_dir_all(work);
+
+                match last().and_then(|last| compile_pieces(&rust, &toolchain, crates, &options, &last, &build_out)) {
                     Some((found, made)) => {
                         pieces = made;
                         found
@@ -969,13 +1004,13 @@ fn build_with(
                     }
                 }
             }
-            None => compile(&options, out)?,
+            None => compile(&options, &build_out)?,
             Some(args) => {
                 let lesson = Lesson::new(args, &toolchain, work).map_err(BuildError::Tool)?;
                 let counting = compile(&lesson.counting(&options), &lesson.program())?;
 
                 if counting.0.is_empty() {
-                    compile(&lesson.learn(&options).map_err(BuildError::Tool)?, out)?
+                    compile(&lesson.learn(&options).map_err(BuildError::Tool)?, &build_out)?
                 } else {
                     counting
                 }
@@ -983,6 +1018,13 @@ fn build_with(
         };
 
         if errors.is_empty() {
+            if let Some(place) = cache_place {
+                kept::lines_are_in(&pieces, &build_out);
+                let kept_path = kept::keep(build_out, place);
+                kept::copy_to(&kept_path, out)
+                    .map_err(|e| BuildError::Tool(format!("cannot write the program: {e}")))?;
+            }
+
             let uses_crates = !crates.crates.is_empty();
             let Translated { sources, file, warnings, .. } = t;
             let (tests, library) = (file.tests, file.library);
