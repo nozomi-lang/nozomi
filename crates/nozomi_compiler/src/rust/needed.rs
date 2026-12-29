@@ -1,5 +1,6 @@
-//! Leaves out what a program doesn't need of the runtime. `rustc` makes machine code only for what
-//! `main` reaches, but it checks all the rest too, and in a small program that takes longest.
+//! Leaves out what a program doesn't need of the runtime and of the library's functions. `rustc`
+//! makes machine code only for what `main` reaches, but it checks all the rest too, and in a small
+//! program that takes longest.
 //!
 //! An item stays if its name is anywhere in the code that stays, also in a text. An
 //! `impl` stays if its trait and its type do: nobody can need it without them. So there may be
@@ -8,6 +9,7 @@
 //! In the runtime's files each item starts at the start of a line, and what is in it doesn't.
 
 use super::needs::words;
+use crate::ast::Span;
 use nozomi_syntax::table::{HashMap, HashSet, New};
 
 #[derive(Debug)]
@@ -26,9 +28,11 @@ enum Stays<'a> {
     WithAll(Vec<&'a str>),
 }
 
-/// The part of the runtime that the code of the program needs.
-pub(super) fn needed(runtime: &str, program: &str) -> String {
-    let items = items(runtime);
+/// Which functions of the library the program needs, and the part of the runtime. The functions
+/// are at `library` in `code`, one after another.
+pub(super) fn needed(code: &str, library: &[Span], runtime: &str) -> (Vec<bool>, String) {
+    let mut items: Vec<Item> = library.iter().map(|at| function(&code[at.clone()])).collect();
+    items.extend(items_of(runtime));
     let mut named: HashMap<&str, Vec<usize>> = HashMap::new();
 
     for (i, item) in items.iter().enumerate() {
@@ -45,7 +49,14 @@ pub(super) fn needed(runtime: &str, program: &str) -> String {
         let new = words(text).filter(|word| named.contains_key(word) && found.insert(*word));
         new.for_each(|word| left.extend(&named[word]));
     };
-    read(program, &mut left);
+    let mut end = 0;
+
+    for at in library {
+        read(&code[end..at.start], &mut left);
+        end = at.end;
+    }
+
+    read(&code[end..], &mut left);
     left.extend((0..items.len()).filter(|i| matches!(items[*i].stays, Stays::Always)));
 
     while !left.is_empty() {
@@ -70,10 +81,19 @@ pub(super) fn needed(runtime: &str, program: &str) -> String {
         left.extend((0..items.len()).filter(is_next));
     }
 
-    items.iter().zip(stays).filter(|(_, stays)| *stays).map(|(item, _)| item.text).collect()
+    let of_runtime = items.iter().zip(&stays).skip(library.len());
+    let runtime = of_runtime.filter(|(_, stays)| **stays).map(|(item, _)| item.text).collect();
+    stays.truncate(library.len());
+    (stays, runtime)
 }
 
-fn items(runtime: &str) -> Vec<Item<'_>> {
+/// One of the library, which can have its rest in a second one.
+fn function(text: &str) -> Item<'_> {
+    let names = words(text).zip(words(text).skip(1)).filter(|(word, _)| *word == "fn").map(|(_, name)| name);
+    Item { text, stays: Stays::WithOne(names.collect()) }
+}
+
+fn items_of(runtime: &str) -> Vec<Item<'_>> {
     let mut items = Vec::new();
     let mut lines = runtime.split_inclusive('\n').peekable();
     // Macros that make a function for each word that they get.
@@ -203,7 +223,7 @@ makes!(one two);
 
     fn stay(program: &str) -> Vec<String> {
         let named = |item: &Item| words(&item.text[before(item.text)..]).take(4).collect::<Vec<_>>().join(" ");
-        items(&needed(SOME, program)).iter().map(named).filter(|name| !name.is_empty()).collect()
+        items_of(&needed(program, &[], SOME).1).iter().map(named).filter(|name| !name.is_empty()).collect()
     }
 
     #[test]
@@ -218,6 +238,15 @@ makes!(one two);
     }
 
     #[test]
+    fn the_runtime_and_the_library_need_each_other() {
+        let runtime = "pub fn draw() { crate::string_push() }\npub fn write() {}\n";
+        let code = ["fn main() { nz::draw() }\n", "fn string_push() { nz::write() }\n", "fn string_pop() {}\n"];
+        let second = code[0].len() + code[1].len();
+        let library = [code[0].len()..second, second..second + code[2].len()];
+        assert_eq!(needed(&code.concat(), &library, runtime), (vec![true, false], runtime.into()));
+    }
+
+    #[test]
     fn a_macro_can_make_functions() {
         assert_eq!(stay("nz::two()")[1], "makes one two");
         assert_eq!(stay("nz::stop()")[1], "stops pub fn stop");
@@ -226,7 +255,7 @@ makes!(one two);
     #[test]
     fn items_of_the_runtime_are_whole() {
         for source in super::super::RUNTIME_SOURCES {
-            let items = items(source);
+            let items = items_of(source);
             assert_eq!(items.iter().map(|item| item.text).collect::<String>(), source);
 
             for item in items {

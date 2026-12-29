@@ -109,6 +109,26 @@ impl Printer<'_> {
         spans.for_each(|s| *s = moved(s.start)..moved(s.start) + s.len());
         self.calls.iter_mut().for_each(|call| call.0 = moved(call.0));
     }
+    /// Takes these functions out, which are in order.
+    pub(super) fn leave_out(&mut self, functions: impl Iterator<Item = Span>) {
+        let code = std::mem::take(&mut self.out);
+        let (mut stays, mut now_at, mut end) = (Vec::new(), Vec::new(), 0);
+
+        for out in functions.chain([code.len()..code.len()]) {
+            stays.push(end..out.start);
+            now_at.push(self.out.len());
+            self.out.push_str(&code[end..out.start]);
+            end = out.end;
+        }
+
+        let is_here = |at: usize| at < stays[stays.partition_point(|s| s.start <= at) - 1].end;
+        self.map.retain(|(at, _)| is_here(at.start));
+        self.statements.retain(|(at, _)| is_here(at.start));
+        self.lent.retain(|(at, _)| is_here(at.start));
+        self.rust_calls.retain(|(at, _)| is_here(at.start));
+        self.calls.retain(|call| is_here(call.0));
+        self.move_places(&stays, &now_at);
+    }
     /// The number of a part, from the name of a function in it.
     fn free_number(&self, name: &str) -> usize {
         let first = number_of(name) as usize % MOST_NUMBERS;

@@ -183,6 +183,8 @@ struct Printer<'a> {
     files: Vec<(String, usize)>,
     /// Where each type and generic function is then.
     items: Vec<Span>,
+    /// Where the library's functions are, in a small program.
+    library: Vec<Span>,
     /// How another piece declares each function, if it can.
     heads: Vec<Option<String>>,
     /// The crates that the pieces share.
@@ -349,6 +351,7 @@ impl<'a> Printer<'a> {
             open: "",
             files: Vec::new(),
             items: Vec::new(),
+            library: Vec::new(),
             heads: Vec::new(),
             below: Vec::new(),
             parts: Vec::new(),
@@ -397,6 +400,9 @@ impl<'a> Printer<'a> {
 
         if self.has_parts {
             self.divide(&functions);
+        } else {
+            let of_library = |i: &usize| self.sources.locate(&self.program.fns[*i].span).0.starts_with("std/");
+            self.library = (0..functions.len()).filter(of_library).map(|i| functions[i].clone()).collect();
         }
 
         self.name_stored_types();
@@ -568,8 +574,11 @@ impl<'a> Printer<'a> {
         // Rust code can use all of a library.
         if !is_file && parts.contains(&PROGRAM) {
             let runtime = self.out.split_off(start);
-            let needed = needed::needed(&runtime, &self.out);
-            self.out.push_str(&needed);
+            let library = std::mem::take(&mut self.library);
+            let (stays, runtime) = needed::needed(&self.out, &library, &runtime);
+            let unneeded = library.into_iter().zip(stays).filter(|(_, stays)| !stays);
+            self.leave_out(unneeded.map(|(at, _)| at));
+            self.out.push_str(&runtime);
         }
 
         if is_file {
