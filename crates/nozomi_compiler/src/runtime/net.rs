@@ -78,15 +78,25 @@ impl Socket {
     /// Tries `work` whenever it can go on, until it has a result.
     async fn attempt<T>(&self, side: usize, mut work: impl FnMut() -> io::Result<T>) -> Result<T, Problem> {
         let limits = HERE.with(|h| h.limits.borrow().clone());
+        let mut is_first = true;
 
         loop {
             breathe().await;
             stopped(limits.stopped_before_trying().unwrap_or(DONE))?;
-            self.ready(side).await?;
+            let late = match self.ready(side).await {
+                // It can be ready although no event has told so yet.
+                Err(why) if is_first && why.0 == TIMED_OUT => Some(why),
+                is_ready => {
+                    is_ready?;
+                    None
+                }
+            };
+            is_first = false;
 
             match work() {
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => match side {
-                    WRITE => self.is_full()?,
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => match (late, side) {
+                    (Some(why), _) => return Err(why),
+                    (None, WRITE) => self.is_full()?,
                     _ => self.is_empty(side),
                 },
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}

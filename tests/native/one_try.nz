@@ -1,0 +1,25 @@
+// Without any time left, an operation still gets one try. It finds what has arrived while the
+// program was busy, although nothing has told the program about it.
+
+let busy () =
+  let start = Time.now
+  while start.elapsed < millis 20
+    ()
+
+let async main () : Result<(), Net.Error> =
+  let listener = try Net.listen "127.0.0.1:0"
+  let (there, here) = try await try_join (Net.connect listener.address) listener.accept
+  let mut buffer: Vector<u8> = []
+  try await there.write_text "one"
+  print "#{String.from_utf8 (try await here.read &mut buffer).clone:?}"
+  print "#{(await within (millis 0) (here.read &mut buffer)).map .len:?}"
+
+  try await there.write_text "three"
+  busy
+  print "#{(await within (millis 0) (here.read &mut buffer)).map .len:?}"
+  print "#{(await within (millis 0) (here.read &mut buffer)).map .len:?}"
+
+  try there.finish
+  busy
+  print "#{(await within (millis 0) (here.read &mut buffer)).map .len:?}"
+  Ok ()
