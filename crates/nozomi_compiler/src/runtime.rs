@@ -1184,6 +1184,36 @@ impl<T, R, F: FnMut(T) -> R> Drop for PutBack<'_, T, R, F> {
         if let Some(x) = self.value.take() { *self.place = (self.back)(x); }
     }
 }
+/// A slice that a Rust value leads to, copied into a Vector to change it, and
+/// written back when the change is done. A slice can't change length.
+pub struct SliceBack<'a, R, N, F: FnMut(N) -> R> {
+    value: Option<Vector<N>>,
+    slice: &'a mut [R],
+    back: F,
+}
+impl<'a, R, N, F: FnMut(N) -> R> SliceBack<'a, R, N, F> {
+    pub fn new(value: impl Into<Vector<N>>, slice: &'a mut [R], back: F) -> Self {
+        SliceBack { value: Some(value.into()), slice, back }
+    }
+    pub fn value(&mut self) -> &mut Vector<N> {
+        match &mut self.value {
+            Some(x) => x,
+            None => trap("a bug in the compiler: this value is gone", ""),
+        }
+    }
+}
+impl<R, N, F: FnMut(N) -> R> Drop for SliceBack<'_, R, N, F> {
+    fn drop(&mut self) {
+        let Some(items) = self.value.take() else { return };
+        let (count, len) = (items.len(), self.slice.len());
+        if count != len {
+            trap(&format!("a change through a slice cannot change its length from {len} to {count}"), "");
+        }
+        for (slot, x) in self.slice.iter_mut().zip(items.into_iter()) {
+            *slot = (self.back)(x);
+        }
+    }
+}
 pub fn rust_array<T, const N: usize>(items: Vec<T>) -> [T; N] {
     let count = items.len();
     items.try_into().unwrap_or_else(|_| trap(&format!("this Rust function takes {N} items, not {count}"), ""))

@@ -1127,7 +1127,7 @@ impl<'a> Lowerer<'a> {
         let Some((there, t)) = self.rust_place(copy) else { return Err(place) };
         let span = place.span.clone();
 
-        if t.holds_borrow() || !has_default(&t) {
+        if t.holds_borrow() || (!matches!(t, RustTy::Slice(_)) && !has_default(&t)) {
             self.unsupported(&span, "a change of this part of a Rust value");
             return Ok(unit(&span));
         }

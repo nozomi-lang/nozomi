@@ -1,0 +1,5 @@
+[package]
+name = "smallvec"
+
+[rust]
+smallvec = "2"

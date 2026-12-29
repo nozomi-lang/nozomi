@@ -2808,10 +2808,18 @@ impl{args} nz::Show for {name}{args} {{
                 // A `match` keeps a lock's guard until the end.
                 put!(self, "match ");
                 self.expr(place);
-                let copy = self.take(&format!("::std::mem::take({name}_at)"), ty);
-                let back = self.give("x", ty);
+                let (guard, copy, back) = match ty {
+                    RustTy::Slice(item) => {
+                        let copy = self.take(&format!("{name}_at"), &RustTy::Ref(false, ty.clone().boxed()));
+                        ("SliceBack", copy, self.give("x", item))
+                    }
+                    _ => {
+                        let copy = self.take(&format!("::std::mem::take({name}_at)"), ty);
+                        ("PutBack", copy, self.give("x", ty))
+                    }
+                };
                 put!(self, " {{ {name}_at => {{ let {name}_in = {copy}; ");
-                put!(self, "let mut {name}_in = nz::PutBack::new({name}_in, {name}_at, |x| {back}); ");
+                put!(self, "let mut {name}_in = nz::{guard}::new({name}_in, {name}_at, |x| {back}); ");
                 put!(self, "let {name} = {name}_in.value(); let r = ");
                 self.behind.insert(name.clone());
                 self.expr(body);
