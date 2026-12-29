@@ -265,6 +265,9 @@ macro_rules! float_numbers { ($($t:ident)*) => { $(
     impl Number for $t {
         fn to_int<T: Int>(self) -> Option<T> { self.truncate() }
         fn truncate<T: Int>(self) -> Option<T> {
+            // What doesn't fit in 64 bits becomes the nearest number that does, which is too
+            // large for a smaller type.
+            if size_of::<T>() < 8 { return if self.is_nan() { None } else { T::narrow(i128::from(self as i64)) } }
             let n = self.trunc() as f64;
             // Up to 2^63, which is much faster than with 128 bits.
             if n.abs() < 9223372036854775808.0 { T::narrow(i128::from(n as i64)) }

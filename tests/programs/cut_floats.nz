@@ -1,0 +1,9 @@
+/// Numbers at the ends of the small types, where cutting off the fraction decides.
+let main () =
+  let small: Vector<f64> = [-0.9, 0.0, 0.5, 254.999, 255.0, 255.999]
+  print "#{small.map u8.truncate_from:?}"
+  let signed: Vector<f32> = [-128.0, -128.9, -0.5, 127.0, 127.9]
+  print "#{signed.map i8.truncate_from:?}"
+  let wide: Vector<f64> = [-2147483648.9, 2147483647.9]
+  print "#{wide.map i32.truncate_from:?} #{u32.truncate_from 4294967295.9} #{u16.truncate_from 65535.5f32}"
+  print "#{i64.truncate_from (-9223372036854775808.0)} #{u64.truncate_from 18446744073709549568.0}"
