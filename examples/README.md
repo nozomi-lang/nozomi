@@ -41,6 +41,7 @@ Each is a whole program, and its `.out` file has what it prints. Start one with
 | [`task_list`](task_list) | A task list for the terminal, with `ratatui` and `crossterm`: widgets of its own, a JSON file, and tests that draw on a screen in memory |
 | [`notes`](notes) | Keeps notes in SQLite and searches them, with `rusqlite`, `clap`, `serde` and an error type of `thiserror` |
 | [`teas`](teas) | A small web service on `axum`: handlers with shared state and JSON, and a test that asks it over the network |
+| [`room`](room) | Takes measurements over HTTP with `axum`, and sends them on live: a WebSocket, middleware of its own, a background task that shares the state, and tests that ask the router itself |
 | [`cities`](cities) | Finds the nearest cities with the C library of SQLite, whose SQL calls a function in Nozomi |
 | [`shortener`](shortener) | A web service that makes short links: a JSON API over `packages/http`, with its data in SQLite, and tests that ask it over the network |
 

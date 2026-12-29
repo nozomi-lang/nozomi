@@ -1,5 +1,5 @@
-//! `examples/task_list`, `examples/notes`, `examples/shortener` and `examples/teas`, whose tests
-//! need no terminal and only this computer's own network.
+//! `examples/task_list`, `examples/notes`, `examples/shortener`, `examples/teas` and `examples/room`,
+//! whose tests need no terminal and only this computer's own network.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -64,6 +64,11 @@ fn the_shortener_answers() {
 #[test]
 fn the_handlers_of_axum_answer() {
     answers("teas");
+}
+
+#[test]
+fn the_measurements_go_out_live() {
+    tests_pass(&example("room"));
 }
 
 fn answers(name: &str) {

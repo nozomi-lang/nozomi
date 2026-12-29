@@ -1,0 +1,223 @@
+use Rust.axum.{Json, Router, serve}
+use Rust.axum.body.{Body, to_bytes}
+use Rust.axum.extract.{Path, Request, State, WebSocketUpgrade}
+use Rust.axum.extract.ws.{Message, Utf8Bytes, WebSocket}
+use Rust.axum.http.{HeaderValue, StatusCode}
+use Rust.axum.middleware.{Next, from_fn, from_fn_with_state}
+use Rust.axum.response.{IntoResponse, Response}
+use Rust.axum.routing.{get, post}
+use Rust.futures_util.{SinkExt, StreamExt}
+use Rust.std.sync.Arc
+use Rust.tokio.net.TcpListener
+use Rust.tokio.sync.broadcast.{Receiver, Sender, channel}
+use Rust.tokio.sync.broadcast.error.RecvError
+use Rust.tokio_tungstenite.connect_async
+use Rust.tower.ServiceExt
+
+/// One value of a sensor.
+struct Measurement deriving Rust.serde.Serialize, Rust.serde.Deserialize, Clone, Debug
+  sensor: String
+  celsius: f64
+
+/// What is known about a sensor.
+struct Summary deriving Rust.serde.Serialize, Clone, Debug
+  sensor: String
+  count: u32
+  lowest: f64
+  highest: f64
+  last: f64
+
+/// What the handlers, the middleware and the background task share.
+struct Board
+  key: String
+  sensors: Mutex<Map<String, Summary>>
+  requests: Atomic<u64>
+  news: Sender<Measurement>
+
+let new_board (key: String) : Arc<Board> =
+  let (news, _) = channel 64
+  Arc.new (Board { key, sensors: Mutex.new Map.new, requests: Atomic.new 0, news })
+
+/// Puts a value into the summary of its sensor.
+let note (board: &Board) (measured: &Measurement) =
+  let mut sensors = board.sensors.lock
+  let celsius = measured.celsius
+  match sensors.value.get_mut measured.sensor with
+    | Some known ->
+      known.count += 1
+      known.lowest = known.lowest.min celsius
+      known.highest = known.highest.max celsius
+      known.last = celsius
+    | None ->
+      let new = Summary { sensor: measured.sensor.clone, count: 1, lowest: celsius, highest: celsius, last: celsius }
+      _ = sensors.value.insert measured.sensor.clone new
+
+let async add (board: State<Arc<Board>>) (measured: Json<Measurement>) : Result<StatusCode, (StatusCode, String)> =
+  if measured.celsius < -273.15 then
+    fail (StatusCode.UNPROCESSABLE_ENTITY, "#{measured.celsius} °C is too cold")
+  note (*board.0) measured.0
+  // Nobody has to listen.
+  _ = board.news.send measured.0
+  Ok StatusCode.ACCEPTED
+
+let async all (board: State<Arc<Board>>) : Json<Vector<Summary>> =
+  Json (board.sensors.lock.value.values |> .map (fun s -> s.clone) |> .collect)
+
+let async one (board: State<Arc<Board>>) (sensor: Path<String>) : Result<Json<Summary>, StatusCode> =
+  let mut sensors = board.sensors.lock
+  match sensors.value.get sensor.0 with
+    | Some known -> Ok (Json known.clone)
+    | None -> Err StatusCode.NOT_FOUND
+
+/// Counts each request, and says in the answer how long it took.
+let async measure (board: State<Arc<Board>>) (request: Request) (next: Next) : Response =
+  let start = Time.now
+  _ = board.requests.fetch_add 1 .Relaxed
+  let mut answer = await next.run request
+  let took = "#{start.elapsed.as_millis} ms"
+  if let Ok value = HeaderValue.from_str took then
+    _ = answer.headers_mut.insert "x-took" value
+  answer
+
+/// Only who knows the key goes on.
+let async needs_key (board: State<Arc<Board>>) (request: Request) (next: Next) : Result<Response, StatusCode> =
+  let sent = request.headers.get "authorization" |> .and_then (fun value -> value.to_str.ok)
+  if sent == Some "Bearer #{board.key}" then Ok (await next.run request)
+  else Err StatusCode.UNAUTHORIZED
+
+let async no_cache (request: Request) (next: Next) : Response =
+  let mut answer = await next.run request
+  _ = answer.headers_mut.insert "cache-control" (HeaderValue.from_static "no-store")
+  answer
+
+/// What the loop of a WebSocket waits for.
+enum Event
+  | FromClient Message
+  | News Measurement
+  | Missed u64
+  | Closed
+
+let async from_client (socket: &mut WebSocket) : Event =
+  match await socket.recv with
+    | Some (Ok message) -> Event.FromClient message
+    | _ -> Event.Closed
+
+let async from_board (news: &mut Receiver<Measurement>) : Event =
+  match await news.recv with
+    | Ok measured -> Event.News measured
+    | Err (RecvError.Lagged n) -> Event.Missed n
+    | Err RecvError.Closed -> Event.Closed
+
+/// Sends a text, and says if the client is still there.
+let async tell (socket: &mut WebSocket) (text: String) : bool =
+  (await socket.send (Message.Text (Utf8Bytes.from text))).is_ok
+
+/// Sends each new value. The client can send the name of a sensor to get only that one.
+let async watch (board: Arc<Board>) (mut socket: WebSocket) =
+  let mut news = board.news.subscribe
+  let mut wanted: String? = None
+
+  while true
+    match await race (from_client &mut socket) (from_board &mut news) with
+      | FromClient (Message.Text name) ->
+        if !(await tell &mut socket "only #{name}") then break
+        wanted = Some "#{name}"
+      | FromClient (Message.Close _) | Closed -> break
+      | FromClient _ -> ()
+      | Missed n ->
+        if !(await tell &mut socket "missed #{n}") then break
+      | News measured ->
+        if let Some name = &wanted then
+          if *name != measured.sensor then continue
+        let text = Rust.serde_json.to_string &measured |> .unwrap_or ""
+        if !(await tell &mut socket text) then break
+
+let async live (board: State<Arc<Board>>) (upgrade: WebSocketUpgrade) : Response =
+  let board = board.0
+  upgrade.on_upgrade move fun socket -> watch board socket
+
+let router (board: Arc<Board>) : Router =
+  let writes = Router.new
+    |> .route "/measurements" (post add)
+    |> .route_layer (from_fn_with_state board.clone needs_key)
+  let reads = Router.new
+    |> .route "/sensors" (get all)
+    |> .route "/sensors/{name}" (get one)
+    |> .layer (from_fn no_cache)
+  Router.new
+    |> .merge writes
+    |> .merge reads
+    |> .route "/live" (get live)
+    |> .layer (from_fn_with_state board.clone measure)
+    |> .with_state board
+
+/// Prints now and then how much is going on, as long as the program runs.
+let async report (board: Arc<Board>) (every: Duration) =
+  let mut before = 0u64
+  while true
+    _ = await Time.sleep every
+    let now = board.requests.load .Relaxed
+    print "#{now - before} requests, #{board.sensors.lock.value.len} sensors, #{board.news.receiver_count} watching"
+    before = now
+
+let async main () : Result<(), Error> =
+  let board = new_board "secret"
+  let listener = try await TcpListener.bind "127.0.0.1:8080"
+  print "listening on http://#{try listener.local_addr}"
+
+  await Task.scope fun tasks ->
+    tasks.spawn (report board.clone (secs 60))
+    try await serve listener (router board)
+    Ok ()
+
+let post_value (key: &String) (body: &String) : Result<Request, Rust.axum.http.Error> =
+  Request.post "/measurements"
+    |> .header "authorization" "Bearer #{key}"
+    |> .header "content-type" "application/json"
+    |> .body (Body.from body.clone)
+
+let async text_of (answer: Response) : Result<String, Error> =
+  let bytes = try await to_bytes answer.into_body 1_000_000
+  Ok (try String.from_utf8 &*bytes else "not a text")
+
+#[test]
+let async values_need_the_key () : Result<(), Error> =
+  let app = router (new_board "tea")
+  let value = "{\"sensor\": \"roof\", \"celsius\": 4.5}"
+  let refused = try await app.clone.oneshot (try post_value "coffee" value)
+  assert refused.status == StatusCode.UNAUTHORIZED
+  let taken = try await app.clone.oneshot (try post_value "tea" value)
+  assert taken.status == StatusCode.ACCEPTED
+  assert taken.headers.contains_key "x-took"
+
+  let answer = try await app.oneshot (try (Request.get "/sensors/roof" |> .body Body.empty))
+  assert answer.headers.get "cache-control" |> .is_some
+  assert (try await text_of answer) == "{\"sensor\":\"roof\",\"count\":1,\"lowest\":4.5,\"highest\":4.5,\"last\":4.5}"
+  Ok ()
+
+/// Watches one sensor, while two of them send a value.
+let async client (address: &String) (app: Router) : Result<(), Error> =
+  let (mut socket, _) = try await connect_async "ws://#{address}/live"
+  try await socket.send (Rust.tokio_tungstenite.tungstenite.Message.text "roof")
+  let heard = try await socket.next else "the service left"
+  assert "#{try heard}" == "only roof"
+
+  for (sensor, celsius) in [("cellar", 11u32), ("roof", 5)]
+    let value = "{\"sensor\": \"#{sensor}\", \"celsius\": #{celsius}}"
+    _ = try await app.clone.oneshot (try post_value "tea" value)
+
+  let first = try await socket.next else "the service left"
+  assert "#{try first}" == "{\"sensor\":\"roof\",\"celsius\":5.0}"
+  try await socket.close None
+  Ok ()
+
+let async serve_on (listener: TcpListener) (app: Router) : Result<(), Error> =
+  try await serve listener app
+  Ok ()
+
+#[test]
+let async a_socket_gets_what_it_wants () : Result<(), Error> =
+  let app = router (new_board "tea")
+  let listener = try await TcpListener.bind "127.0.0.1:0"
+  let address = "#{try listener.local_addr}"
+  await race (client address app.clone) (serve_on listener app)

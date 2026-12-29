@@ -1,0 +1,13 @@
+[package]
+name = "room"
+version = "0.1.0"
+description = "Takes measurements over HTTP, and sends them on live"
+
+[rust]
+axum = { version = "0.8", features = ["ws"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["net", "sync", "time"] }
+tokio-tungstenite = "0.29"
+futures-util = "0.3"
+tower = { version = "0.5", features = ["util"] }

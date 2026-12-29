@@ -552,7 +552,8 @@ let router () : Router =
   Router.new |> .route "/live" (get live) |> .layer (from_fn count)
 ```
 
-[`examples/teas`](../examples/teas) is a small service with JSON.
+[`examples/teas`](../examples/teas) is a small service with JSON, and
+[`examples/room`](../examples/room) one with a WebSocket, middleware and a background task.
 
 ## Derives
 
