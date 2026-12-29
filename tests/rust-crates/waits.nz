@@ -38,8 +38,7 @@ let async main () : Result<(), String> =
     tasks.spawn (say shop)
     print "in the scope"
 
-  // Rust has no value for one that is stopped, so it runs to its end.
-  print (await within (millis 1) (shop.order "Lea"))
+  // `stops.nz` has more of what something stops.
   print (await race (shop.order "Max") (shop.order "Max"))
 
   // What only becomes a future is awaited too.

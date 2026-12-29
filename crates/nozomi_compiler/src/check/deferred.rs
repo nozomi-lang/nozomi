@@ -189,6 +189,7 @@ impl<'a> Checker<'a> {
                 | Deferred::Items { .. }
                 | Deferred::Logic { .. }
                 | Deferred::Scope { .. } => {}
+                Deferred::Within { of, result, span } => self.expect(&result, &of, &span),
             }
         }
     }
@@ -428,6 +429,32 @@ impl<'a> Checker<'a> {
                     _ => {}
                 }
 
+                None
+            }
+            Deferred::Within { of, result, span } => {
+                let is_known = match self.resolve(&of) {
+                    Ty::Var(_) => false,
+                    Ty::Con(n, args) if n == "Result" => !matches!(self.resolve(&args[1]), Ty::Var(_)),
+                    _ => true,
+                };
+
+                if !is_known {
+                    return Some(Deferred::Within { of, result, span });
+                }
+
+                let is_foreign = match self.resolve(&of) {
+                    Ty::Con(n, args) if n == "Result" => {
+                        matches!(self.resolve(&args[1]), Ty::Con(n, _) if n.starts_with("Rust."))
+                    }
+                    _ => false,
+                };
+                let gives = if is_foreign {
+                    self.twice.push((span.clone(), of.clone()));
+                    Ty::Con("Result".into(), vec![of, con(STOPPED)])
+                } else {
+                    of
+                };
+                self.expect(&result, &gives, &span);
                 None
             }
             Deferred::Spawn { child, error, span } => {

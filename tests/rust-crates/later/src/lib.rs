@@ -26,7 +26,11 @@ impl Future for Pause {
     fn poll(self: Pin<&mut Self>, context: &mut Context) -> Poll<()> {
         let mut state = self.0.lock().unwrap();
         state.1 = Some(context.waker().clone());
-        if state.0 { Poll::Ready(()) } else { Poll::Pending }
+        if state.0 {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
     }
 }
 
@@ -41,7 +45,11 @@ pub struct Shop {
 impl Shop {
     pub async fn open(tea: &str) -> Result<Shop, String> {
         pause(5).await;
-        if tea.is_empty() { Err("no tea".into()) } else { Ok(Shop { tea: tea.into(), price: 3 }) }
+        if tea.is_empty() {
+            Err("no tea".into())
+        } else {
+            Ok(Shop { tea: tea.into(), price: 3 })
+        }
     }
 
     /// Borrows itself and the text until it is done.
@@ -104,7 +112,11 @@ impl<'a> IntoFuture for Delivery<'a> {
     fn into_future(self) -> private::Arrives<'a> {
         private::Arrives(Box::pin(async move {
             pause(1).await;
-            if self.count == 0 { Err("nothing to bring".into()) } else { Ok(format!("{} {}", self.count, self.shop.tea)) }
+            if self.count == 0 {
+                Err("nothing to bring".into())
+            } else {
+                Ok(format!("{} {}", self.count, self.shop.tea))
+            }
         }))
     }
 }
@@ -133,5 +145,47 @@ impl<T: Unpin> Future for Ticket<T> {
     type Output = Vec<T>;
     fn poll(mut self: Pin<&mut Self>, context: &mut Context) -> Poll<Vec<T>> {
         Pin::new(&mut self.0).poll(context).map(|()| self.1.take().into_iter().collect())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NoPrice;
+
+impl std::fmt::Display for NoPrice {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("there is no price")
+    }
+}
+
+/// Its futures never have an answer. It knows how many of them there are.
+#[derive(Clone, Default)]
+pub struct Line(Arc<std::sync::atomic::AtomicU32>);
+
+impl Line {
+    pub fn new() -> Line {
+        Line::default()
+    }
+
+    pub fn waiting(&self) -> u32 {
+        self.0.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    pub async fn wait(&self) -> String {
+        struct Waits<'a>(&'a Line);
+        impl Drop for Waits<'_> {
+            fn drop(&mut self) {
+                self.0 .0.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let _waits = Waits(self);
+        std::future::pending().await
+    }
+
+    /// Never has an answer either, but says that there could be an error.
+    pub async fn price(&self) -> Result<u32, NoPrice> {
+        self.wait().await;
+        Err(NoPrice)
     }
 }

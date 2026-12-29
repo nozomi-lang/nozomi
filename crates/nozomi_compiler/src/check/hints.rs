@@ -1,11 +1,16 @@
 //! What someone most likely meant by a method or function that isn't there.
 
 use super::members::{builtin_key, builtin_members, builtin_method};
-use super::{Checker, Ty, INTS, STD_TRAITS};
+use super::{con, Checker, Ty, INTS, STD_TRAITS};
 use crate::arguments::distance;
-use crate::ast::Span;
+use crate::ast::{File, Span, Stmt};
 use crate::fix::{Applies, Fix};
-use crate::link::built_in_methods;
+use crate::link::{built_in_methods, STOPPED};
+
+/// The line that `docs/rust-crates.md` shows.
+const BOTH_RESULTS: &str =
+    "one Result says whether there was an answer in time, and the one in it what came. Take both \
+                            apart: `let answer = try try await within (secs 5) (client.get url).send`";
 
 /// Names from other languages. Several can be right: the type decides.
 fn known_as(name: &str) -> &'static [&'static str] {
@@ -174,6 +179,18 @@ fn own_trait(name: &str) -> Option<(&'static str, &'static str)> {
     }
 }
 
+/// Where the code of each function and method is.
+fn functions(items: &[Stmt]) -> Vec<Span> {
+    items
+        .iter()
+        .flat_map(|item| match item {
+            Stmt::Fns { fns, .. } => fns.iter().map(|f| f.body.span.clone()).collect(),
+            Stmt::Impl(i) => functions(&i.items),
+            _ => vec![],
+        })
+        .collect()
+}
+
 impl Checker<'_> {
     /// Is there a trait with this name? If not, it has told so. The name alone is at `span`
     /// if `is_name`.
@@ -259,6 +276,28 @@ impl Checker<'_> {
         crate::link::library_modules()
             .any(|m| m == module)
             .then(|| format!("`nozomi guide {module}` shows what it has"))
+    }
+
+    /// Where only one of the two Results of a `within` is taken apart, or none, says how to do it.
+    pub(super) fn say_both_results(&mut self, file: &File) {
+        for (at, one) in std::mem::take(&mut self.twice) {
+            let Some(around) = functions(&file.items).into_iter().find(|f| f.contains(&at.start)) else { continue };
+            let two = Ty::Con("Result".into(), vec![one.clone(), con(STOPPED)]);
+            let left = [&one, &two].map(|t| self.show(t));
+            let is_left = |message: &str| {
+                left.iter().any(|t| {
+                    message.starts_with(&format!("a `{t}` has no")) || message.ends_with(&format!("found `{t}`"))
+                })
+            };
+
+            for e in self.errors.iter_mut().filter(|e| around.contains(&e.span.start) && is_left(&e.message)) {
+                if e.span != at {
+                    e.notes.push((at.clone(), format!("this gives a `{}`", left[1])));
+                }
+
+                e.help = Some(BOTH_RESULTS.into());
+            }
+        }
     }
 
     pub(super) fn function_hint(&self, of: &str, name: &str) -> Option<String> {

@@ -51,6 +51,7 @@ const PAGES: &[(&str, &str)] = &[
     ("shadow-type-change", include_str!("../explain/shadow-type-change.md")),
     ("statement-beside-main", include_str!("../explain/statement-beside-main.md")),
     ("statement-in-module", include_str!("../explain/statement-in-module.md")),
+    ("stopped-without-error", include_str!("../explain/stopped-without-error.md")),
     ("syntax", include_str!("../explain/syntax.md")),
     ("type-mismatch", include_str!("../explain/type-mismatch.md")),
     ("typed-hole", include_str!("../explain/typed-hole.md")),

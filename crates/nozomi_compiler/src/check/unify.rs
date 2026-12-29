@@ -671,7 +671,7 @@ impl<'a> Checker<'a> {
                     self.free_vars(of, &mut locked);
                     self.free_vars(result, &mut locked);
                 }
-                Deferred::Convert { from, to, .. } => {
+                Deferred::Convert { from, to, .. } | Deferred::Within { of: from, result: to, .. } => {
                     self.free_vars(from, &mut locked);
                     self.free_vars(to, &mut locked);
                 }

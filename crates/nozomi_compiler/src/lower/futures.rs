@@ -1,6 +1,7 @@
 //! `await`, tasks, and what runs futures side by side.
 
 use super::*;
+use crate::link::STOPPED;
 
 /// The number at the end of a variable's name: a later variable has a larger
 /// one.
@@ -99,7 +100,19 @@ impl<'a> Lowerer<'a> {
                 let time = xs[0].clone();
                 let nanos = ex(Kind::Field(bx(time), "nanos".into()), Ty::Int("u64"), span);
                 xs[0] = ex(Kind::Copy(bx(nanos)), Ty::Int("u64"), span);
-                ("within", xs[1].ty.clone())
+                let of = given[0].clone();
+                let has_result_around = matches!(&ty, Ty::Future(t) if results(t) > results(&of));
+
+                if has_result_around {
+                    xs.push(self.when_stopped(None, span));
+                    let stopped = self.named(STOPPED, vec![]);
+                    ("within_time", Ty::Future(bx(Ty::Result(bx(of), bx(stopped)))))
+                } else if self.crates.is_used() && self.has_place_for_stopped(&of) {
+                    xs.push(self.when_stopped(Some(&of), span));
+                    ("within_or", xs[1].ty.clone())
+                } else {
+                    ("within", xs[1].ty.clone())
+                }
             }
             ("race", [..]) => ("race", xs[0].ty.clone()),
             ("join", [a, b]) => ("join", Ty::Future(bx(Ty::Tuple(vec![a.clone(), b.clone()])))),
@@ -115,6 +128,36 @@ impl<'a> Lowerer<'a> {
         };
 
         ex(Kind::Std(name, xs), ty, span)
+    }
+
+    /// Can `convert_error` make the error of this Result from a `Stopped`?
+    fn has_place_for_stopped(&mut self, of: &Ty) -> bool {
+        let Ty::Result(_, error) = of else { return false };
+        let stopped = self.named(STOPPED, vec![]);
+
+        **error == stopped || **error == Ty::Error || self.variant_from(&stopped, error).is_some()
+    }
+
+    /// What a `within` gives if it dropped what it was given: a function of the reason, which is
+    /// a number as in `std/time.nz`. It makes a `Stopped`, or this Result with one.
+    fn when_stopped(&mut self, of: Option<&Ty>, span: &Span) -> Expr {
+        let (stopped, number) = (self.named(STOPPED, vec![]), Ty::Int("u8"));
+        let name = self.fresh("why");
+        self.cx.vars.insert(name.clone(), Var { ty: number.clone(), mutable: false, param: None });
+        let why = self.local(&name, span);
+        let is_cancelled = self.operate(BinOp::Eq, why, ex(Kind::Int(1.into()), number.clone(), span), span);
+        let variant = |name: &str| bx(ex(Kind::Variant(name.into(), vec![]), stopped.clone(), span));
+        let made = Kind::If(bx(is_cancelled), variant("Cancelled"), Some(variant("TimedOut")));
+        let mut made = ex(made, stopped.clone(), span);
+
+        if let Some(Ty::Result(value, error)) = of {
+            let made_error = self.convert_error(made, error, span);
+            let of = Ty::Result(value.clone(), error.clone());
+            made = ex(Kind::Variant("Err".into(), vec![made_error]), of, span);
+        }
+
+        let ty = Ty::Fn(vec![number.clone()], bx(made.ty.clone()));
+        ex(Kind::Closure { params: vec![(name, number)], body: bx(made), moves: false }, ty, span)
     }
 
     /// Every future that isn't awaited where it is made takes along the values that nothing
@@ -238,9 +281,18 @@ impl<'a> Lowerer<'a> {
     }
 }
 
+/// How many Results are in each other.
+fn results(t: &Ty) -> usize {
+    if let Ty::Result(t, _) = t {
+        1 + results(t)
+    } else {
+        0
+    }
+}
+
 /// Does it run the futures that it gets?
 fn is_together(std: &str) -> bool {
-    matches!(std, "within" | "join" | "try_join" | "join_all" | "race")
+    matches!(std, "within" | "within_or" | "within_time" | "join" | "try_join" | "join_all" | "race")
 }
 
 /// `f &x` is `f x`: both lend `x` itself.

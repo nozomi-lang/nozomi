@@ -30,7 +30,7 @@ use crate::ast::*;
 use crate::dyn_traits::{dyn_type, is_dyn};
 use crate::fix::{Applies, Fix};
 use crate::lanes::lanes;
-use crate::link::written_name;
+use crate::link::{written_name, STOPPED};
 use crate::lint::Found;
 use crate::rust_crates::{
     is_family, is_foreign, is_version_of, operator_key, trait_method, ASKED, EQ, FROM, INDEX, INTO_FUTURE, ITEM,
@@ -293,6 +293,13 @@ enum Deferred {
     Convert {
         from: Ty,
         to: Ty,
+        span: Span,
+    },
+    /// `within d f`, which gives the `result` of `f`. The error of a Rust crate has no place for
+    /// `Stopped`, so then there is a Result around it.
+    Within {
+        of: Ty,
+        result: Ty,
         span: Span,
     },
     /// `tasks.spawn child`: it gives `()`, or a `Result` with the error of the
@@ -615,6 +622,8 @@ pub struct Checker<'a> {
     local_fns: Vec<(*const FnDef, Ty)>,
     /// What is written without a type; only collected for `open_types`.
     open: Option<Vec<open_types::Open>>,
+    /// Each `within` that has a Result around the one of a Rust crate, and that one.
+    twice: Vec<(Span, Ty)>,
     pub errors: Vec<CheckError>,
 }
 
@@ -718,6 +727,7 @@ pub fn check_file_typed(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Foun
         c.check_test(&test.name, &typed);
     }
 
+    c.say_both_results(file);
     let mut errors = c.errors;
     // What the library's code says doesn't help.
     let is_shown = |at: &Span| *at != NOWHERE && !file.library.iter().any(|part| part.contains(&at.start));
@@ -806,6 +816,7 @@ impl<'a> Checker<'a> {
             unnamed: None,
             lengths: None,
             uses_crates: false,
+            twice: Vec::new(),
             shapes: None,
             rust_traits: None,
             rust_signatures: None,

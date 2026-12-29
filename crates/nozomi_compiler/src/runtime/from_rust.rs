@@ -14,27 +14,55 @@ impl std::task::Wake for Call {
     }
 }
 
-/// What the future of a Rust crate gives.
+/// What the future of a Rust crate gives. If something stops the task, that future is dropped.
 pub async fn from_rust<T>(work: impl Future<Output = T>) -> T {
-    struct Ends(usize);
-    impl Drop for Ends {
-        fn drop(&mut self) {
-            WAITING.with(|waiting| waiting.borrow_mut().take(self.0));
-            HERE.with(|h| h.waiting_outside.set(h.waiting_outside.get() - 1));
-        }
+    let mut work = pin!(work);
+    breathe().await;
+    let limits = HERE.with(|h| h.limits.borrow().clone());
+
+    if limits.stopped_before_trying().is_some() {
+        return cut().await;
     }
 
-    breathe().await;
-    let place = WAITING.with(|waiting| waiting.borrow_mut().add(task()));
-    let call = Arc::new(Call { bell: Bell::here(), place, is_woken: AtomicBool::new(true) });
-    HERE.with(|h| h.waiting_outside.set(h.waiting_outside.get() + 1));
-    let _ends = Ends(place);
+    let waits = Waits::new(limits);
+    let call = Arc::new(Call { bell: Bell::here(), place: waits.place, is_woken: AtomicBool::new(true) });
     let waker = Waker::from(call.clone());
-    let mut work = pin!(work);
-    poll_fn(|_| match call.is_woken.swap(false, Order::AcqRel) {
-        true => work.as_mut().poll(&mut Context::from_waker(&waker)),
-        // Something else woke the task.
-        false => Poll::Pending,
+    let result = poll_fn(|_| {
+        // Something else can wake the task too.
+        if call.is_woken.swap(false, Order::AcqRel) {
+            if let Poll::Ready(value) = work.as_mut().poll(&mut Context::from_waker(&waker)) {
+                return Poll::Ready(Some(value));
+            }
+        }
+
+        if waits.limits.stopped().is_some() { Poll::Ready(None) } else { Poll::Pending }
     })
-    .await
+    .await;
+    drop(waits);
+
+    match result {
+        Some(value) => value,
+        None => cut().await,
+    }
+}
+
+/// The task is where a `Waker` and what can stop it find it, until this is gone.
+struct Waits { task: Rc<Task>, place: usize, limits: Rc<Limits>, place_in_limits: usize }
+impl Waits {
+    fn new(limits: Rc<Limits>) -> Waits {
+        let task = task();
+        let place = WAITING.with(|waiting| waiting.borrow_mut().add(task.clone()));
+        let place_in_limits = limits.waiting.borrow_mut().add(task.clone());
+        limits.until.inspect(|time| task.wait_until(*time));
+        HERE.with(|h| h.waiting_outside.set(h.waiting_outside.get() + 1));
+        Waits { task, place, limits, place_in_limits }
+    }
+}
+impl Drop for Waits {
+    fn drop(&mut self) {
+        WAITING.with(|waiting| waiting.borrow_mut().take(self.place));
+        self.limits.waiting.borrow_mut().take(self.place_in_limits);
+        self.limits.until.inspect(|time| self.task.stop_waiting(*time));
+        HERE.with(|h| h.waiting_outside.set(h.waiting_outside.get() - 1));
+    }
 }

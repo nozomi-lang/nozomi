@@ -116,6 +116,8 @@ struct Runtime {
     /// What runs now.
     task: RefCell<Rc<Task>>,
     limits: RefCell<Rc<Limits>>,
+    /// Has what runs now just ended in the middle?
+    is_cut: Cell<bool>,
     /// How much the task may still do before others get their turn.
     turns: Cell<u32>,
     /// How many wait for something outside the program, and how to look if
@@ -132,6 +134,7 @@ thread_local! {
         times: Cell::new(0),
         task: RefCell::new(Task::new(None)),
         limits: RefCell::new(Rc::new(Limits::new(None, None))),
+        is_cut: Cell::new(false),
         turns: Cell::new(TURNS),
         waiting_outside: Cell::new(0),
         look: Cell::new(None),
@@ -340,10 +343,51 @@ pub async fn under<T>(limits: Rc<Limits>, work: impl Future<Output = T>) -> T {
     .await
 }
 
+// A future of a Rust crate has no way to say that something stopped it. It is dropped instead,
+// and what waits for it ends there too: nobody goes on with it, and it is dropped as well. That
+// goes up to the first one that needs no result of it, such as a `within`.
+
+/// Ends what waits for this.
+pub async fn cut<T>() -> T {
+    poll_fn(|_| {
+        HERE.with(|h| h.is_cut.set(true));
+        Poll::Pending
+    })
+    .await
+}
+/// Did what was polled just now end in the middle?
+fn was_cut() -> bool { HAS_CUTS && HERE.with(|h| h.is_cut.take()) }
+
+/// The same as `under`, or `None` if `work` was cut.
+pub async fn under_uncut<T>(limits: Rc<Limits>, work: impl Future<Output = T>) -> Option<T> {
+    let mut work = pin!(work);
+    poll_fn(|context| {
+        let outside = HERE.with(|h| h.limits.replace(limits.clone()));
+        let result = work.as_mut().poll(context);
+        HERE.with(|h| *h.limits.borrow_mut() = outside);
+        if result.is_pending() && was_cut() { Poll::Ready(None) } else { result.map(Some) }
+    })
+    .await
+}
+
+fn limits_for(nanos: u64) -> Rc<Limits> { Limits::inside(Instant::now().checked_add(Duration::from_nanos(nanos))) }
+
+// Whoever takes a future copies it, so only a pointer to `work` goes on.
 pub async fn within<T>(nanos: u64, work: impl Future<Output = T>) -> T {
-    // Whoever takes a future copies it, so only a pointer to it goes on.
     let work = pin!(work);
-    under(Limits::inside(Instant::now().checked_add(Duration::from_nanos(nanos))), work).await
+    let result = under_uncut(limits_for(nanos), work).await;
+    result.expect("only a future of a Rust crate is stopped without a result")
+}
+/// `stopped` makes the result if `work` was cut.
+pub async fn within_or<T>(nanos: u64, work: impl Future<Output = T>, stopped: impl FnOnce(u8) -> T) -> T {
+    within_time(nanos, work, stopped).await.unwrap_or_else(|result| result)
+}
+/// `stopped` makes an error beside the result.
+pub async fn within_time<T, E>(nanos: u64, work: impl Future<Output = T>, stopped: impl FnOnce(u8) -> E) -> Result<T, E> {
+    let work = pin!(work);
+    let limits = limits_for(nanos);
+    let result = under_uncut(limits.clone(), work).await;
+    result.ok_or_else(|| stopped(limits.stopped().unwrap_or(CANCELLED)))
 }
 
 pub async fn time_sleep(nanos: u64) -> u8 {
@@ -460,6 +504,9 @@ struct Family<E> {
     limits: Rc<Limits>,
     left: Cell<usize>,
     failed: RefCell<Option<E>>,
+    /// Was one of them cut? Then the scope is too, so that what waits for it doesn't take it for
+    /// done.
+    is_cut: Cell<bool>,
     /// The task that waits for them.
     parent: Rc<Task>,
 }
@@ -486,22 +533,28 @@ impl<E> Family<E> {
 impl<'a, E: 'a> Tasks<'a, E> {
     pub fn new() -> Self {
         let limits = Limits::inside(None);
-        let all = Family { limits, left: Cell::new(0), failed: RefCell::new(None), parent: task() };
+        let all = Family { limits, left: Cell::new(0), failed: RefCell::new(None), is_cut: Cell::new(false), parent: task() };
         Tasks { all: Rc::new(all), borrows: std::marker::PhantomData }
     }
     pub fn limits(&self) -> Rc<Limits> { self.all.limits.clone() }
-    pub async fn end<T>(self, result: T) -> T {
+    /// There is no `result` if what the scope does itself was cut.
+    pub async fn end<T>(self, result: Option<T>) -> T {
         self.all.wait().await;
-        result
+
+        match result {
+            Some(result) if !(HAS_CUTS && self.all.is_cut.get()) => result,
+            _ => cut().await,
+        }
     }
-    pub async fn end_fallible<T>(self, result: Result<T, E>) -> Result<T, E> {
-        let result = result.map_err(|e| self.all.fail(e));
+    pub async fn end_fallible<T>(self, result: Option<Result<T, E>>) -> Result<T, E> {
+        let result = result.map(|r| r.map_err(|e| self.all.fail(e)));
         self.all.wait().await;
 
         match (self.all.failed.take(), result) {
             (Some(e), _) => Err(e),
-            (None, Ok(value)) => Ok(value),
-            (None, Err(())) => unreachable!("a failure is kept"),
+            (None, Some(Ok(value))) if !(HAS_CUTS && self.all.is_cut.get()) => Ok(value),
+            (None, Some(Err(()))) => unreachable!("a failure is kept"),
+            _ => cut().await,
         }
     }
     fn start<T: 'a>(&self, work: impl Future<Output = T> + 'a, done: impl FnOnce(&Family<E>, T) + 'a) {
@@ -512,7 +565,17 @@ impl<'a, E: 'a> Tasks<'a, E> {
         // dropped before it is done. Until then, `'a` lasts.
         unsafe {
             start_task(all.limits.clone(), async move {
-                done(&all, work.await);
+                let mut work = pin!(work);
+                let result = poll_fn(|context| match work.as_mut().poll(context) {
+                    Poll::Pending if was_cut() => Poll::Ready(None),
+                    result => result.map(Some),
+                });
+
+                match result.await {
+                    Some(value) => done(&all, value),
+                    None => all.is_cut.set(true),
+                }
+
                 all.finish();
             })
         }
@@ -530,34 +593,50 @@ pub fn tasks_spawn_isolated<'a, E: 'a, F: 'a>(
     tasks.start(work, |_, result| if let Err(e) = result { log(text(e)) })
 }
 
-/// Polls `work` until it has given its result.
-fn step<T>(work: Pin<&mut impl Future<Output = T>>, result: &mut Option<T>, context: &mut Context) {
-    if result.is_none() {
-        if let Poll::Ready(value) = work.poll(context) {
-            *result = Some(value);
+/// Polls `work` until it has given its result, or was cut and has none.
+fn step<T>(work: Pin<&mut impl Future<Output = T>>, (result, is_cut): (&mut Option<T>, &mut bool), context: &mut Context) {
+    if result.is_none() && !(HAS_CUTS && *is_cut) {
+        match work.poll(context) {
+            Poll::Ready(value) => *result = Some(value),
+            Poll::Pending if was_cut() => *is_cut = true,
+            Poll::Pending => {}
         }
     }
 }
-/// Runs both, and calls `look` whenever one of them may be done.
+/// Runs both, and calls `look` whenever one of them may be done. One that was cut gives nothing:
+/// this is cut too then, if what there is isn't enough.
 async fn both<A, B>(
     a: impl Future<Output = A>,
     b: impl Future<Output = B>,
     mut look: impl FnMut(&Option<A>, &Option<B>),
-) -> (A, B) {
+    is_enough: impl Fn(&Option<A>, &Option<B>) -> bool,
+) -> (Option<A>, Option<B>) {
     let (mut a, mut b) = (pin!(a), pin!(b));
     let (mut x, mut y) = (None, None);
+    let (mut cut_a, mut cut_b) = (false, false);
     poll_fn(|context| {
-        step(a.as_mut(), &mut x, context);
+        step(a.as_mut(), (&mut x, &mut cut_a), context);
         look(&x, &y);
-        step(b.as_mut(), &mut y, context);
+        step(b.as_mut(), (&mut y, &mut cut_b), context);
         look(&x, &y);
-        if x.is_some() && y.is_some() { Poll::Ready(()) } else { Poll::Pending }
+
+        if !(x.is_some() || HAS_CUTS && cut_a) || !(y.is_some() || HAS_CUTS && cut_b) {
+            return Poll::Pending;
+        }
+
+        if HAS_CUTS && !is_enough(&x, &y) {
+            HERE.with(|h| h.is_cut.set(true));
+            return Poll::Pending;
+        }
+
+        Poll::Ready(())
     })
     .await;
-    (x.expect("it is done"), y.expect("it is done"))
+    (x, y)
 }
 pub async fn join<T: From<(A, B)>, A, B>(a: impl Future<Output = A>, b: impl Future<Output = B>) -> T {
-    both(a, b, |_, _| ()).await.into()
+    let (x, y) = both(a, b, |_, _| (), |x, y| x.is_some() && y.is_some()).await;
+    (x.expect("it is done"), y.expect("it is done")).into()
 }
 
 pub async fn try_join<T: From<(A, B)>, A, B, E>(
@@ -576,10 +655,15 @@ pub async fn try_join<T: From<(A, B)>, A, B, E>(
         }
     };
 
-    match both(under(limits.clone(), a), under(limits.clone(), b), look).await {
-        (Ok(x), Ok(y)) => Ok((x, y).into()),
-        (Err(_), Err(e)) if b_failed_first == Some(true) => Err(e),
-        (Err(e), _) | (_, Err(e)) => Err(e),
+    let is_enough = |x: &Option<Result<A, E>>, y: &Option<Result<B, E>>| {
+        x.is_some() && y.is_some() || matches!(x, Some(Err(_))) || matches!(y, Some(Err(_)))
+    };
+
+    match both(under(limits.clone(), a), under(limits.clone(), b), look, is_enough).await {
+        (Some(Ok(x)), Some(Ok(y))) => Ok((x, y).into()),
+        (Some(Err(_)), Some(Err(e))) if b_failed_first == Some(true) => Err(e),
+        (Some(Err(e)), _) | (_, Some(Err(e))) => Err(e),
+        _ => unreachable!("it isn't enough"),
     }
 }
 pub async fn race<T>(a: impl Future<Output = T>, b: impl Future<Output = T>) -> T {
@@ -592,8 +676,9 @@ pub async fn race<T>(a: impl Future<Output = T>, b: impl Future<Output = T>) -> 
             if y.is_some() { of_a.cancel() } else { of_b.cancel() }
         }
     };
-    let (x, y) = both(under(of_a.clone(), a), under(of_b.clone(), b), look).await;
-    if b_is_first == Some(true) { y } else { x }
+    let is_enough = |x: &Option<T>, y: &Option<T>| x.is_some() || y.is_some();
+    let (x, y) = both(under(of_a.clone(), a), under(of_b.clone(), b), look, is_enough).await;
+    if b_is_first == Some(true) { y } else { x }.expect("one is done")
 }
 /// Runs them until one is done, the first ones first, and then stops the others.
 /// Those can all stop without a trace.
@@ -603,11 +688,12 @@ macro_rules! select {
             let losers = Limits::inside(None);
             $(let mut $work = pin!($work);)*
             let mut results = ($(None::<$type>,)*);
+            let mut is_cut = false;
             poll_fn(|context| {
                 let ($($result,)*) = &mut results;
                 let outside = HERE.with(|h| h.limits.replace(losers.clone()));
                 let mut is_done = false;
-                $(if !is_done { step($work.as_mut(), $result, context); is_done = $result.is_some(); })*
+                $(if !is_done { step($work.as_mut(), ($result, &mut is_cut), context); is_done = $result.is_some() || HAS_CUTS && is_cut; })*
                 HERE.with(|h| *h.limits.borrow_mut() = outside);
                 if is_done { Poll::Ready(()) } else { Poll::Pending }
             })
@@ -618,8 +704,8 @@ macro_rules! select {
             losers.cancel();
             me.is_ready.set(is_ready);
             let ($($result,)*) = &results;
-            $(if $result.is_none() { under(losers.clone(), $work).await; })*
-            results
+            $(if $result.is_none() { under_uncut(losers.clone(), $work).await; })*
+            if HAS_CUTS && is_cut { cut().await } else { results }
         }
     };
 }
@@ -642,6 +728,6 @@ pub async fn join_all<'a, T: 'a>(all: impl Into<Vector<Fut<'a, T>>>) -> Vector<T
         tasks.start(work, move |_, value| results[i].set(Some(value)));
     }
 
-    tasks.end(()).await;
+    tasks.end(Some(())).await;
     results.iter().map(|r| r.take().expect("it is done")).collect()
 }

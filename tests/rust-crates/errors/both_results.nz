@@ -1,0 +1,18 @@
+use Rust.later.{Line, NoPrice}
+
+/// A `within` around a future of a crate gives two Results.
+let async one (line: &Line) : Result<u32, Error> =
+  let price = try await within (secs 5) line.price
+  Ok price.count_ones
+
+let async none (line: &Line) : u32 =
+  let price = await within (secs 5) line.price
+  price
+
+let async main () : Result<(), Error> =
+  let line = Line.new
+  let price = try try await within (secs 5) line.price
+  print price.count_ones
+  print (try await one line)
+  print (await none line)
+  Ok ()

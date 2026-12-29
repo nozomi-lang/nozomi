@@ -1,0 +1,144 @@
+// What stops a task drops the Rust future that it waits for, and each function around it
+// ends there, up to the one that needs no result of it.
+
+use Rust.later.{Line, NoPrice, Shop, give}
+
+struct Noisy
+  name: String
+
+impl Drop for Noisy
+  let drop &mut self = print "  dropped #{self.name}"
+
+let noisy (name: &String) (what: &String) = Noisy { name: "#{name} #{what}" }
+
+/// Its result has no place for `Stopped`, but the ones around it have.
+let async order (line: &Line) (name: String) : String =
+  let first = noisy name "first"
+  let second = noisy name "second"
+  let answer = await line.wait
+  print "never here: #{first.name}, #{second.name}"
+  answer
+
+let async outside (line: &Line) (name: String) : Result<u32, Stopped> =
+  let around = noisy name "around"
+  let answer = await order line name
+  print "never here: #{around.name} #{answer}"
+  Ok 1
+
+/// The error of the crate says nothing about it either.
+let async price (line: &Line) : Result<u32, NoPrice> =
+  await line.price
+
+/// What it is given can be stopped, since this says so.
+let async limited (work: async String) : Result<String, Error> =
+  await within (millis 3) (async_ok work)
+
+let async async_ok (work: async String) : Result<String, Error> = Ok (await work)
+
+enum Trouble
+  | Late Stopped from
+  | Other String
+
+/// It has a `Late` too: only the type tells which one a pattern means.
+enum Train
+  | Late u32
+  | Gone
+
+let async tries (line: &Line) : Result<String, Trouble> =
+  fail (.Other "no line") if line.waiting > 9
+  Ok (await line.wait)
+
+let async soon (name: String) : String =
+  _ = await Time.sleep (millis 2)
+  name
+
+let async fails () : Result<(), String> =
+  _ = await Time.sleep (millis 2)
+  Err "it failed"
+
+let async waits (line: &Line) (name: String) : Result<(), String> =
+  _ = await order line name
+  Ok ()
+
+/// One of our own operations beside it gets its usual error.
+let async tidies () =
+  let end = await Time.sleep (secs 60)
+  print "  tidied: #{end:?}"
+
+let async all_day (count: &mut u32) : Result<(), Stopped> =
+  while true
+    count += await give 1
+
+let async scope_of (line: &Line) : Result<(), String> =
+  await Task.scope fun tasks ->
+    tasks.spawn (waits line "a task")
+    tasks.spawn fails
+    Ok ()
+
+let async scope_that_waits (line: &Line) : Result<(), Stopped> =
+  await Task.scope fun tasks ->
+    tasks.spawn tidies
+    let held = noisy "scope" "held"
+    print "never here: #{await line.wait} #{held.name}"
+    Ok ()
+
+/// The scope itself is done, but a task in it was stopped.
+let async only_a_task (line: &Line) : Result<(), Stopped> =
+  await Task.scope fun tasks ->
+    tasks.spawn (says line)
+  Ok ()
+
+let async says (line: &Line) =
+  print "never here: #{await line.wait}"
+
+let async both (line: &Line) : Result<(String, ()), Stopped> =
+  Ok (await join (order line "k") tidies)
+
+let async all (line: &Line) : Result<Vector<String>, Stopped> =
+  Ok (await join_all [line.wait, line.wait, line.wait])
+
+let async main () =
+  let line = Line.new
+  print "within"
+  print "#{await within (millis 3) (outside line "a"):?}"
+  print "#{await within (millis 3) (tries line):?}"
+  print "#{await within (millis 3) (price line):?}"
+  print "#{await within (millis 3) line.price:?}"
+  print "#{await within (secs 60) (within (millis 3) (outside line "b")):?}"
+  print "#{await within (millis 3) (within (secs 60) (outside line "c")):?}"
+  print "#{await limited line.wait:?} #{await limited (soon "in time"):?}"
+  match await within (millis 3) (tries line) with
+    | Err (.Late why) -> print "late: #{why}"
+    | other -> print "#{other:?}"
+  print "waiting: #{line.waiting}"
+
+  print "race"
+  print (await race (order line "d") (soon "e"))
+  print (await race (soon "f") (order line "g"))
+  print "#{await within (millis 3) (race (outside line "h") (outside line "i")):?}"
+  print "waiting: #{line.waiting}"
+
+  print "scope"
+  print "#{await scope_of line:?}"
+  print "#{await within (millis 3) (scope_that_waits line):?}"
+  print "#{await within (millis 3) (only_a_task line):?}"
+  print "waiting: #{line.waiting}"
+
+  print "join"
+  print "#{await try_join (waits line "j") fails:?}"
+  print "#{await within (millis 3) (both line):?}"
+  print "#{await within (millis 3) (all line):?}"
+  print "waiting: #{line.waiting}"
+
+  // One that never waits is stopped too, and one that is there at once isn't.
+  let mut count = 0
+  print "#{await within (millis 3) (all_day &mut count):?} #{count > 0}"
+  print "#{await within (millis 0) (async_ok (give "at once")):?}"
+
+  // What is left works as before.
+  let shop = await Shop.open "green" |> .unwrap
+  print "#{await within (secs 60) (async_ok (shop.order "Ada")):?}"
+  let late: Atomic<u32> = Atomic.new 0
+  par for n in 1..=8u32
+    if (await within (millis 1) line.price) == Err Stopped.TimedOut then _ = late.fetch_add n .Relaxed
+  print "#{late.load .Relaxed}, waiting: #{line.waiting}"

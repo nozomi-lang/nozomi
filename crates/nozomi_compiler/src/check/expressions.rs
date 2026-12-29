@@ -638,7 +638,14 @@ impl<'a> Checker<'a> {
 
         let result = match self.resolve(t) {
             Ty::Error => return Ty::Error,
-            Ty::Con(n, args) if n == ASYNC => args[0].clone(),
+            Ty::Con(n, args) if n == ASYNC => {
+                // That of a `within`, which a pattern may ask for next.
+                if self.uses_crates && self.is_open(&args[0]) {
+                    self.solve(false);
+                }
+
+                args[0].clone()
+            }
             Ty::Var(v) if self.vars[v as usize].kind == Kind::Any => {
                 let result = self.fresh(Kind::Any, span);
                 self.expect(&future(result.clone()), t, span);
@@ -1492,6 +1499,10 @@ impl<'a> Checker<'a> {
         }
 
         if let Some((_, sig)) = crate::builtins::PRELUDE.iter().find(|p| p.0 == n) {
+            if n == "within" && self.uses_crates {
+                return self.within(span);
+            }
+
             return self.sig(sig, span);
         }
 

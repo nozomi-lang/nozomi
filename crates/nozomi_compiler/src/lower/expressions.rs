@@ -729,19 +729,8 @@ impl<'a> Lowerer<'a> {
             return ex(Kind::Std("error.new", vec![m]), Ty::Error, span);
         }
 
-        if let Ty::Named(n, _) = target {
-            let froms: Vec<String> = self
-                .enums
-                .get(n)
-                .map(|d| d.variants.iter().filter(|v| v.from).map(|v| v.name.clone()).collect())
-                .unwrap_or_default();
-            let vs = self.variants(target);
-
-            if let Some(v) =
-                vs.iter().find(|v| froms.contains(&v.name) && v.fields.first().is_some_and(|f| f.ty == e.ty))
-            {
-                return ex(Kind::Variant(v.name.clone(), vec![e]), target.clone(), span);
-            }
+        if let Some(variant) = self.variant_from(&e.ty, target) {
+            return ex(Kind::Variant(variant, vec![e]), target.clone(), span);
         }
 
         if let Some(def) = self.rust_impl(FROM, &[&e], Some(target), span) {
@@ -750,6 +739,15 @@ impl<'a> Lowerer<'a> {
 
         self.unsupported(span, "this error conversion");
         e
+    }
+    /// The variant with `from` that an error of this type becomes.
+    pub(super) fn variant_from(&mut self, error: &Ty, target: &Ty) -> Option<String> {
+        let Ty::Named(n, _) = target else { return None };
+        let froms = self.enums.get(n)?.variants.iter().filter(|v| v.from);
+        let froms: Vec<&String> = froms.map(|v| &v.name).collect();
+        let vs = self.variants(target);
+        let is_it = |v: &&Variant| froms.contains(&&v.name) && v.fields.first().is_some_and(|f| f.ty == *error);
+        vs.iter().find(is_it).map(|v| v.name.clone())
     }
 
     // ------------------------------------------------------------- closures

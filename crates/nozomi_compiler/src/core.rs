@@ -328,7 +328,7 @@ impl Program {
             _ => false,
         }
     }
-    fn fields(&self, t: &Ty) -> Vec<&Field> {
+    pub fn fields(&self, t: &Ty) -> Vec<&Field> {
         match self.types.get(t).map(|d| &d.kind) {
             Some(TypeKind::Struct(fields)) => fields.iter().collect(),
             Some(TypeKind::Enum(variants)) => variants.iter().flat_map(|v| &v.fields).collect(),

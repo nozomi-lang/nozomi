@@ -291,6 +291,16 @@ impl<'a> Checker<'a> {
         self.conv_type(&t, &map, span)
     }
 
+    /// The type of `within` in a program with Rust crates, which `Deferred::Within` settles.
+    pub(super) fn within(&mut self, span: &Span) -> Ty {
+        let t = self.sig("Time.Duration -> async A -> async B", span);
+        let Ty::Fn(params, result) = &t else { unreachable!("a function") };
+        let (Ty::Con(_, of), Ty::Con(_, result)) = (&params[1].ty, &**result) else { unreachable!("futures") };
+        let (of, result) = (of[0].clone(), result[0].clone());
+        self.deferred.push(Deferred::Within { of, result, span: span.clone() });
+        t
+    }
+
     pub(super) fn check(&mut self, file: &'a File) {
         self.interfaces = &file.interfaces;
         self.library = &file.library;

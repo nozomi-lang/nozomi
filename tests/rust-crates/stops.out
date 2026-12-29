@@ -1,0 +1,57 @@
+within
+  dropped a second
+  dropped a first
+  dropped a around
+Err TimedOut
+Err (Late TimedOut)
+Err TimedOut
+Err TimedOut
+  dropped b second
+  dropped b first
+  dropped b around
+Err TimedOut
+  dropped c second
+  dropped c first
+  dropped c around
+Err TimedOut
+Err "timed out" Ok "in time"
+late: timed out
+waiting: 0
+race
+  dropped d second
+  dropped d first
+e
+  dropped g second
+  dropped g first
+f
+  dropped i second
+  dropped i first
+  dropped i around
+  dropped h second
+  dropped h first
+  dropped h around
+Err TimedOut
+waiting: 0
+scope
+  dropped a task second
+  dropped a task first
+Err "it failed"
+  dropped scope held
+  tidied: Err TimedOut
+Err TimedOut
+Err TimedOut
+waiting: 0
+join
+  dropped j second
+  dropped j first
+Err "it failed"
+  tidied: Err TimedOut
+  dropped k second
+  dropped k first
+Err TimedOut
+Err TimedOut
+waiting: 0
+Err TimedOut true
+Ok "at once"
+Ok "green for Ada"
+36, waiting: 0

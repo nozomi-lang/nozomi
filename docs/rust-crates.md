@@ -453,14 +453,39 @@ awaited as it is: `await serve listener app` in `axum`, or `await handle` for th
 a task. Where a function wants a future, write `handle.into_future`, as in
 `await join first.into_future second.into_future`.
 
+### Stopping Them
+
+This is a request that may take 5 seconds:
+
+```fsharp
+use Rust.reqwest.Client
+
+/// The text of a page.
+let async load (client: &Client) (url: String) : Result<String, Error> =
+  let answer = try try await within (secs 5) (client.get url).send
+  Ok (try await answer.text)
+```
+
+`send` gives a Result with the error of `reqwest`, which can't say that the time was over. So
+`within` puts a second one around it, a `Result<Result<Response, Rust.reqwest.Error>, Stopped>`. The
+first `try` that runs is for the time, and the other one for the request. An `async` function of
+your own whose error is an `Error`, or an `enum` with a variant such as `| Late Stopped from`, needs
+only one: `try await within (secs 20) (load client url)`.
+
+What stops a task, such as a `within`, a `race` or a scope that fails, drops the future of a crate,
+as in Rust. That future can't say so to the function that awaits it, so the function ends right
+there, and the ones that wait for it too, up to the `within`, `race` or scope. What they hold is
+dropped, as at a `return`, but nothing after the `await` runs.
+
+If a function gives a `u32`, a `within` around it can't say that it was stopped, so
+`nozomi check` refuses that. Let it give a `Result<u32, Stopped>`.
+
+### The Runtime
+
 You don't have to list or start Tokio: a program with such a crate has one, with the usual number
 of threads. Your own tasks stay on their thread, next to `Time.sleep` and `Net`, so a future of a
 crate may borrow and doesn't have to be `Send`. Every core of a `par for` can use the same `Client`.
 
-- What stops a task has no effect on a future of a crate: it's awaited to its end. So
-  `within (secs 5) (client.get url).send` takes as long as the server does. Use the crate's own
-  timeout: with `use Rust.std.time.Duration`, that is
-  `(Client.builder.timeout (Duration.from_secs 5)).build` in `reqwest`.
 - Your own `async` functions can't be given to a crate, which `axum` needs for its handlers.
 - A crate that calls `spawn_local` needs a Tokio with one thread, and stops the program.
 

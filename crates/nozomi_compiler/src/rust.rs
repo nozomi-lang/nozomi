@@ -495,6 +495,7 @@ impl<'a> Printer<'a> {
 
         if has_tasks || has_net {
             self.out.push_str(TASKS);
+            put!(self, "/// Is there a future that can end in the middle?\nconst HAS_CUTS: bool = {has_from_rust};\n");
         }
 
         if has_net {
@@ -2336,7 +2337,7 @@ impl{args} nz::Show for {name}{args} {{
                     self,
                     "async {{ let mut {name}: nz::Tasks<'_, {error}> = nz::Tasks::new(); let limits = {name}.limits(); "
                 );
-                put!(self, "let result: {result} = nz::under(limits, async {{ ");
+                put!(self, "let result: Option<{result}> = nz::under_uncut(limits, async {{ ");
                 let (loops, inline) = (std::mem::take(&mut self.loops), self.inline.take());
                 self.expr(body);
                 (self.loops, self.inline) = (loops, inline);

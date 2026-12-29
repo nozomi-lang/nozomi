@@ -10,6 +10,8 @@
 //!
 //! `fields.rs` lets a call borrow only a part of `self`.
 //!
+//! `stopping.rs` finds futures of Rust crates that a `within` can't stop.
+//!
 //! `threads.rs` finds values of Rust crates that have to stay on one thread.
 //!
 //! The checker finds what `rustc` finds in the generated code. `nozomi build` leaves
@@ -21,6 +23,7 @@ mod flow;
 pub(crate) mod graph;
 mod lending;
 mod rust_traits;
+mod stopping;
 mod threads;
 
 pub use lending::find as find_lending;
@@ -155,7 +158,7 @@ pub fn check(p: &mut Program, library: &[Span]) -> Vec<CheckError> {
         suggest_fields(p, library, methods, &mut found);
     }
 
-    let mut errors: Vec<CheckError> = found.into_iter().flatten().chain(rust_traits::check(p)).collect();
+    let mut errors: Vec<CheckError> = found.into_iter().flatten().chain(rust_traits::check(p)).chain(stopping::check(p)).collect();
     errors.sort_by_key(|e| (e.span.start, e.span.end));
     // A generic function is here once for each type.
     errors.dedup_by(|a, b| a.span == b.span && a.code == b.code);
