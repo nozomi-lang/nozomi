@@ -4093,9 +4093,15 @@ impl Importer {
         wanted: &impl Fn(&str) -> bool,
         taken: &mut Taken,
     ) {
-        // The first `from` says for all what they return, and any value fits this one.
+        // The first `from` says for all what they return, and any value fits this one. Of two
+        // traits with a method of one name, the program means the one with a `use`.
         let mut impls = impls.to_vec();
-        impls.sort_by_key(|id| !p.docs.item(*id).is_some_and(|i| is_from_any(inner(i).1)));
+        impls.sort_by_key(|id| {
+            let imp = p.docs.item(*id).map(|i| inner(i).1);
+            let tr = imp.and_then(|imp| imp.has("trait")?.get("id")).and_then(super::docs::id);
+            let is_used = tr.and_then(|id| p.docs.declared(id)).is_some_and(|tr| self.uses_trait(&tr.path));
+            (!imp.is_some_and(is_from_any), !is_used)
+        });
 
         for inherent in [true, false] {
             for id in &impls {
@@ -4126,6 +4132,11 @@ impl Importer {
                 let _ = self.impl_methods(p, imp, trait_id, blanket, &own, scope, wanted, taken);
             }
         }
+    }
+
+    /// Does the program name the trait that is declared here?
+    fn uses_trait(&self, path: &[String]) -> bool {
+        self.traits.iter().any(|t| t.docs.declared(t.id).is_some_and(|d| d.path == path))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -4204,7 +4215,7 @@ impl Importer {
 
             let tr = imp.get("trait").ok_or("a trait is unknown")?;
             let args = self.args(tr, &scope)?;
-            let imported = self.traits.iter().any(|t| t.docs.declared(t.id).is_some_and(|d| d.path == declared.path));
+            let imported = self.uses_trait(&declared.path);
 
             if !std || imported || is_order {
                 let origin = if declared.own { p.docs.clone() } else { self.docs(&declared.path[0])? };

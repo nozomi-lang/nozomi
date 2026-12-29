@@ -1,0 +1,7 @@
+/// `Heat` has a `level` too, and only this one has a `use`.
+use Rust.shapes.same_names.{Kettle, Water}
+
+let main () =
+  let kettle = Kettle 1
+  let rest: u32 = kettle.rest
+  print "#{kettle.level} #{rest}"
