@@ -1,0 +1,8 @@
+// The type of `newest` is only known at the end of the function.
+let newest (times: &Vector<i64>) : u64 =
+  let mut newest = 0
+  for time in times
+    newest = newest.max (*time)
+  newest
+
+let main () = print "#{newest [1, 2]}"

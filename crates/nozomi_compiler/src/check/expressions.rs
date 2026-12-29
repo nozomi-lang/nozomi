@@ -1343,9 +1343,7 @@ impl<'a> Checker<'a> {
                 Ty::Error
             }
             Ty::Var(_) => {
-                if args.iter().any(|a| a.0.is_some()) {
-                    self.late_calls.push((ft.clone(), args.clone()));
-                }
+                self.late_calls.push((ft.clone(), args.clone()));
 
                 let ret = self.fresh(Kind::Any, span);
                 let f = Ty::Fn(

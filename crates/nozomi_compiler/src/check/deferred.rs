@@ -445,6 +445,13 @@ impl<'a> Checker<'a> {
 
                     for (_, args) in its {
                         self.label_order(&params, &args);
+                        let is_plain = args.len() == params.len() && args.iter().all(|a| a.0.is_none());
+
+                        for (param, (_, given, at)) in params.iter().zip(&args).filter(|_| is_plain) {
+                            if !self.could_be(&param.ty, given) {
+                                self.expect(&param.ty, given, at);
+                            }
+                        }
 
                         for (label, _, at) in &args {
                             if label.is_some() && !params.iter().any(|p| p.label == *label) {
