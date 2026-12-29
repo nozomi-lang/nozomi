@@ -49,6 +49,11 @@ pub struct Importer {
     names: HashMap<Vec<String>, String>,
     /// Where each type is described, by its Nozomi name.
     homes: HashMap<String, (Rc<Docs>, Id)>,
+    /// The traits with an associated type that the program needs, by where they were
+    /// declared, and the names of those types.
+    family_traits: HashMap<Vec<String>, Vec<(Rc<Docs>, Id, String)>>,
+    /// The impls that were already read for them: the crate, the impl and the name.
+    read_impls: HashSet<(String, Id, String)>,
     queue: Vec<Pending>,
     /// The names in the brackets of each `dyn Trait`.
     objects: HashMap<String, Vec<String>>,
@@ -207,6 +212,8 @@ impl Importer {
             crates: Crates::default(),
             names: HashMap::new(),
             homes: HashMap::new(),
+            family_traits: HashMap::new(),
+            read_impls: HashSet::new(),
             queue: Vec::new(),
             objects: HashMap::new(),
             traits: Vec::new(),
@@ -587,7 +594,11 @@ impl Importer {
             None => return Err(format!("there is no crate `{name}`")),
         };
 
-        let docs = Docs::read(name, &text).ok_or_else(super::docs::unknown_format)?;
+        let called = |krate: &str| {
+            let package = self.package.as_ref().filter(|_| !STD.contains(&name))?;
+            package.seen_from(name, krate).map(String::from)
+        };
+        let docs = Docs::read(name, &text, &called).ok_or_else(super::docs::unknown_format)?;
 
         if let Some(format) = docs.newer_format {
             let known = "Nozomi doesn't know this version of `rustdoc` yet";
@@ -633,6 +644,7 @@ impl Importer {
 
             // What an operator returns may be one more type.
             self.operators(members);
+            self.families_of_types();
         }
 
         let unnamed = self.crates.types.keys().filter(|n| !self.named.contains(*n)).cloned().collect();
@@ -682,7 +694,8 @@ impl Importer {
 
         let Some(public) = public else {
             return Err(format!(
-                "the type `{short}` can't be named: it is private, or in a crate that `[rust]` doesn't list"
+                "the type `{short}` can't be named: it is private in the crate `{}`",
+                declared.path[0]
             ));
         };
         let name = format!("Rust.{}", public.replace("::", "."));
@@ -865,7 +878,8 @@ impl Importer {
             self.crates.families.insert(family.clone(), vec![]);
             let impls = ids(about.get("implementations")).into_iter().filter_map(|id| docs.item(id));
             let impls = impls.map(|i| inner(i).1).filter(|i| !i.get("is_negative").is_some_and(Json::is_true));
-            let mut all: Vec<RustFamily> = impls.filter_map(|i| self.family(&docs, about, i, name).ok()).collect();
+            let mut all: Vec<RustFamily> =
+                impls.filter_map(|i| self.family((&docs, about), &docs, i, name).ok()).collect();
             // `impl<T> Shape for T` and `for &T` come after those for one type.
             all.sort_by_key(|f| match &f.args[0] {
                 RustTy::Param(_) => 2,
@@ -873,9 +887,36 @@ impl Importer {
                 _ => 0,
             });
             self.crates.families.insert(family.clone(), all);
+            self.family_traits.entry(declared.path.clone()).or_default().push((docs.clone(), id, name.into()));
         }
 
         Ok(Some(RustTy::Assoc(family, args)))
+    }
+    /// `sha2` says what the `OutputSize` of its `Sha256` is, for a trait of another crate.
+    fn families_of_types(&mut self) {
+        let mut homes: Vec<_> = self.homes.iter().map(|(name, home)| (name.clone(), home.clone())).collect();
+        homes.sort_by(|a, b| a.0.cmp(&b.0));
+
+        for (_, (docs, of)) in homes {
+            for id in ids(docs.item(of).and_then(|i| inner(i).1.get("impls"))) {
+                let Some(imp) = docs.item(id).map(|i| inner(i).1) else { continue };
+                let tr = imp.has("trait").and_then(|t| t.get("id")).and_then(super::docs::id);
+                let Some(tr) = tr.and_then(|id| docs.declared(id)).filter(|d| !d.own) else { continue };
+
+                for (trait_docs, tr_id, wanted) in self.family_traits.get(&tr.path).cloned().unwrap_or_default() {
+                    if !self.read_impls.insert((docs.name.clone(), id, wanted.clone())) {
+                        continue;
+                    }
+
+                    let Some(about) = trait_docs.item(tr_id).map(|i| inner(i).1) else { continue };
+
+                    if let Ok(family) = self.family((&trait_docs, about), &docs, imp, &wanted) {
+                        let name = format!("Rust.<{}>.{wanted}", tr.path.join("."));
+                        self.crates.families.entry(name).or_default().insert(0, family);
+                    }
+                }
+            }
+        }
     }
     /// In `impl<A, S: Data<Elem = A>> ArrayBase<S>`, `A` is the `Elem` of `S`.
     fn follow_bounds(&mut self, imp: &Json, of: &RustTy, scope: &mut Scope) {
@@ -895,7 +936,13 @@ impl Importer {
         }
     }
     /// What an impl says that its type `wanted` is.
-    fn family(&mut self, docs: &Rc<Docs>, tr: &Json, imp: &Json, wanted: &str) -> Result<RustFamily, Refused> {
+    fn family(
+        &mut self,
+        (trait_docs, tr): (&Rc<Docs>, &Json),
+        docs: &Rc<Docs>,
+        imp: &Json,
+        wanted: &str,
+    ) -> Result<RustFamily, Refused> {
         let mut params: Vec<String> = bounds_of(imp).into_iter().map(|b| b.0).collect();
         let mut scope = Scope {
             docs: docs.clone(),
@@ -909,7 +956,7 @@ impl Importer {
         scope.self_ty = Some(of.clone());
         let given = self.args(imp.get("trait").ok_or("a trait is unknown")?, &scope)?;
         let mut args = vec![of.clone()];
-        args.extend(self.with_defaults(docs, tr, given, Some(of))?.0);
+        args.extend(self.with_defaults(trait_docs, tr, given, Some(of))?.0);
 
         for item in ids(imp.get("items")).into_iter().filter_map(|id| docs.item(id)) {
             let ("assoc_type", about) = inner(item) else { continue };
@@ -2953,6 +3000,11 @@ impl Importer {
                 return Ok(());
             }
 
+            // `crossbeam` gives every type a `deref`, which only who knows its trait can call.
+            if blanket && !std && self.known_path(&p.docs, id, &declared.path).is_none() {
+                return Ok(());
+            }
+
             let public = self.trait_path(&p.docs, id).ok_or("its trait can't be named")?;
             let tr = imp.get("trait").ok_or("a trait is unknown")?;
             let args = self.args(tr, &scope)?;
@@ -3107,8 +3159,26 @@ impl Importer {
 
     /// Where the program can name an item of a crate.
     fn public_path(&mut self, docs: &Docs, id: Id, declared: &[String]) -> Option<String> {
+        self.known_path(docs, id, declared).or_else(|| self.public_unlisted(declared))
+    }
+    fn known_path(&mut self, docs: &Docs, id: Id, declared: &[String]) -> Option<String> {
         let here = docs.public(id).filter(|_| self.is_known(&docs.name)).map(String::from);
         here.or_else(|| self.public_elsewhere(declared)).map(|p| self.as_seen(p))
+    }
+
+    /// The path of an item in a crate that only other crates use: `hybrid_array::Array`.
+    fn public_unlisted(&mut self, declared: &[String]) -> Option<String> {
+        let krate = &declared[0];
+        let file = self.package.as_ref()?.file(krate)?.clone();
+        let docs = self.docs(krate).ok()?;
+        let path = docs.find(declared).and_then(|id| docs.public(id)).map(String::from)?;
+        let crates = &mut self.crates.libraries.crates;
+
+        if !crates.iter().any(|(name, _)| name == krate) {
+            crates.push((krate.clone(), file));
+        }
+
+        Some(path)
     }
 
     /// Can the program name what is in this crate?

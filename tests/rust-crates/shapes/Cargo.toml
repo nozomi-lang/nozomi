@@ -7,3 +7,4 @@ edition = "2024"
 shapes_derive = { path = "derive" }
 shapes_base = { path = "base" }
 shapes_dates = { path = "dates" }
+shapes_packs = { path = "packs" }

@@ -1,0 +1,1 @@
+2: error[rust-crate]: `package.toml` doesn't list a Rust crate `shapes_packs`

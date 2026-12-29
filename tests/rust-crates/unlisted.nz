@@ -1,0 +1,10 @@
+use Rust.shapes.packs.{Barrel, old_pack, pack, weigh}
+
+/// `[rust]` lists `shapes`, and not the crate that these types come from.
+let main () =
+  let tea = pack [1, 2, 3]
+  print "#{tea.count} #{tea:?} #{tea == pack [1, 2, 3]}"
+  let old = old_pack "rice"
+  print "#{old.count} #{old.label}"
+  let weight = weigh &(Barrel.new 30)
+  print "#{weight:?}"

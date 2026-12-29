@@ -40,6 +40,10 @@ pub struct Package {
     ids: Vec<(String, String)>,
     /// The name each package gives itself.
     own_names: HashMap<String, String>,
+    /// The packages that each package uses.
+    uses: HashMap<String, Vec<String>>,
+    /// Where Cargo put the library of each package.
+    files: HashMap<String, PathBuf>,
     /// The crates of macros that each package uses.
     macros: HashMap<String, Vec<String>>,
 }
@@ -123,6 +127,8 @@ impl Package {
             stamp: String::new(),
             ids: vec![],
             own_names: HashMap::new(),
+            uses: HashMap::new(),
+            files: HashMap::new(),
             macros: HashMap::new(),
         };
         // Cargo's lock file is kept as `package.lock`, next to `package.toml`.
@@ -239,18 +245,25 @@ impl Package {
                 with_macros.push(p.get("id")?.str()?.to_string());
             }
 
-            self.own_names.insert(p.get("id")?.str()?.to_string(), name.clone());
+            let id = p.get("id")?.str()?.to_string();
+            self.own_names.insert(id.clone(), name.clone());
 
             if !self.ids.iter().any(|(n, _)| *n == name) {
-                self.ids.push((name, p.get("id")?.str()?.to_string()));
+                self.ids.push((name, id));
+            } else if !self.ids.iter().any(|(_, i)| *i == id) {
+                // The second version of a crate: `hashbrown_0_15_5`.
+                let version = p.get("version")?.str()?.replace(|c: char| !c.is_ascii_alphanumeric(), "_");
+                self.ids.push((format!("{name}_{version}"), id));
             }
         }
 
         for n in nodes {
+            let id = n.get("id")?.str()?.to_string();
             let used = n.get("deps")?.items().iter().filter_map(|d| d.get("pkg")?.str());
+            self.uses.insert(id.clone(), used.clone().map(String::from).collect());
             let used = used.filter(|id| with_macros.iter().any(|m| m == id));
             let used = used.filter_map(|id| self.own_names.get(id).cloned()).collect();
-            self.macros.insert(n.get("id")?.str()?.to_string(), used);
+            self.macros.insert(id, used);
         }
 
         self.libraries.crates = node
@@ -286,6 +299,8 @@ impl Package {
                         }
 
                         if level == Some("3") && file.extension().is_some_and(|e| e == "rlib") {
+                            self.files.insert(id.to_string(), file.clone());
+
                             for (name, path) in &mut self.libraries.crates {
                                 if self.ids.iter().any(|(n, i)| n == name && i == id) {
                                     *path = file.clone();
@@ -320,6 +335,36 @@ impl Package {
     /// Is this one of the crates, or one that those use?
     pub fn knows(&self, name: &str) -> bool {
         self.ids.iter().any(|(n, _)| n == name)
+    }
+
+    /// Where Cargo put this crate, or one that those use.
+    pub fn file(&self, name: &str) -> Option<&PathBuf> {
+        let (_, id) = self.ids.iter().find(|(n, _)| n == name)?;
+        self.files.get(id)
+    }
+
+    /// The name here of the crate that calls itself `name`, where `from` uses it: two crates
+    /// can use two versions of it.
+    pub fn seen_from(&self, from: &str, name: &str) -> Option<&str> {
+        let mut near = vec![&self.ids.iter().find(|(n, _)| n == from)?.1];
+        let mut next = 0;
+
+        while let Some(id) = near.get(next).copied() {
+            next += 1;
+
+            if self.own_names.get(id).is_some_and(|n| n == name) {
+                let names = || self.ids.iter().filter(|(_, i)| i == id).map(|(n, _)| n.as_str());
+                return names().find(|n| *n == name).or_else(|| names().next());
+            }
+
+            for used in self.uses.get(id).into_iter().flatten() {
+                if !near.contains(&used) {
+                    near.push(used);
+                }
+            }
+        }
+
+        None
     }
 
     /// What `rustdoc` says about a crate, as JSON.

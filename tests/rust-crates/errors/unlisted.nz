@@ -1,0 +1,6 @@
+use Rust.shapes.packs.pack
+use Rust.shapes_packs.Pack
+
+let main () =
+  let tea: Vector<u32> = pack [1]
+  print tea.len

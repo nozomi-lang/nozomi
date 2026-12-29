@@ -50,7 +50,8 @@ command-line tool in Nozomi that uses the crate's struct, enum and errors.
   editors show what no longer fits. What didn't change isn't built again.
 - The crate can take its version, edition and dependencies from its workspace, and
   have features and a build script.
-- If two crates share a type, such as a `Price` that `orders` gives back, list both.
+- If two crates share a type, such as a `Price` that `orders` gives back, list both to write
+  its name. Its values work without that: you can keep them and call their methods.
 - Only a library can be used. A crate with only a `src/main.rs` needs a `src/lib.rs` too.
 
 Nozomi builds the crates in `target/nozomi`, next to `package.toml`. It changes nothing

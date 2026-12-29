@@ -21,3 +21,7 @@ pub fn deepest(all: Vec<Depth>) -> Option<Depth> {
 pub mod units {
     pub const FATHOM: f64 = 1.8288;
 }
+
+pub fn old_pack(label: &str) -> shapes_packs::Pack {
+    shapes_packs::Pack::named(label)
+}

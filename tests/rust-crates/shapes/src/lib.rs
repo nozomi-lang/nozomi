@@ -1735,3 +1735,29 @@ pub fn fill_rack<S: Rack>(mut rack: S) {
 pub fn same_place<T>(a: T, b: T) -> [T; 2] {
     [a, b]
 }
+
+/// Types of a crate that only this one uses, and in two versions.
+pub mod packs {
+    use shapes_packs::{Kilos, Pack, Weighed};
+
+    pub fn pack(items: Vec<u32>) -> Pack<u32> {
+        Pack::of(items)
+    }
+    pub use shapes_base::old_pack;
+
+    pub struct Barrel(pub u32);
+    impl Barrel {
+        pub fn new(liters: u32) -> Barrel {
+            Barrel(liters)
+        }
+    }
+    impl Weighed for Barrel {
+        type Weight = Kilos;
+        fn weight(&self) -> Kilos {
+            Kilos(self.0 + 10)
+        }
+    }
+    pub fn weigh<T: Weighed>(x: &T) -> T::Weight {
+        x.weight()
+    }
+}

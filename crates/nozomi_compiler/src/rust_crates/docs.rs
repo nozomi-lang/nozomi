@@ -121,10 +121,12 @@ fn is_about_threads(imp: &Json) -> bool {
 }
 
 impl Docs {
-    /// `name` is what the program calls the crate.
-    pub fn read(name: &str, text: &str) -> Option<Docs> {
+    /// `name` is what the program calls the crate, and `called` says it for the name that
+    /// another crate gives itself.
+    pub fn read(name: &str, text: &str, called: &dyn Fn(&str) -> Option<String>) -> Option<Docs> {
         let (mut root, mut newer_format) = (None, None);
         let (mut index, mut declared) = (HashMap::new(), HashMap::new());
+        let mut names: HashMap<String, Option<String>> = HashMap::new();
 
         for (key, value) in parse_nested(text, MAX_DEPTH)?.fields() {
             let numbered = |v: Json| v.fields().into_iter().filter_map(|(k, v)| Some((k.parse::<Id>().ok()?, v)));
@@ -135,7 +137,15 @@ impl Docs {
                 "index" => index = numbered(value).collect(),
                 "paths" => {
                     for (id, p) in numbered(value) {
-                        let path = p.get("path")?.items().iter().filter_map(|s| s.str().map(String::from)).collect();
+                        let mut path: Vec<String> =
+                            p.get("path")?.items().iter().filter_map(|s| s.str().map(String::from)).collect();
+
+                        if let Some(first) = path.first_mut() {
+                            if let Some(name) = names.entry(first.clone()).or_insert_with(|| called(first)) {
+                                first.clone_from(name);
+                            }
+                        }
+
                         let kind = p.get("kind")?.str()?.to_string();
                         declared.insert(id, Declared { path, kind, own: p.get("crate_id")?.number()? == 0.0 });
                     }
@@ -363,7 +373,7 @@ fn deep_types_fit_in_a_small_stack() {
         format!(r#"{{"root":1,"paths":{{}},"index":{{"1":{{"inner":{start}1{end}}}}}}}"#)
     };
     let read = move || {
-        assert!(slim(&nested(MAX_DEPTH)).is_some_and(|text| Docs::read("deep", &text).is_some()));
+        assert!(slim(&nested(MAX_DEPTH)).is_some_and(|text| Docs::read("deep", &text, &|_| None).is_some()));
         assert!(slim(&nested(MAX_DEPTH * 100)).is_none());
     };
     std::thread::Builder::new().stack_size(1 << 20).spawn(read).unwrap().join().unwrap();

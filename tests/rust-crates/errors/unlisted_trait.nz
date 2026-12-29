@@ -1,0 +1,3 @@
+use Rust.shapes.packs.pack
+
+let main () = print (pack [1]).is_marked
