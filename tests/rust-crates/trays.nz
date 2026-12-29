@@ -1,4 +1,4 @@
-use Rust.shapes.trays.Tray
+use Rust.shapes.trays.{Notes, Tray, double}
 
 /// The brackets make a Rust array, and a list from elsewhere has no fixed length.
 let main () =
@@ -7,3 +7,9 @@ let main () =
   let numbers = [1i32, 2, 3]
   let open: Tray<i32, 4> = Tray.from &numbers
   print "#{open.is_full} #{open.made_from}"
+
+  // A function that may change something, for an `Option<&mut Notes>`.
+  let mut notes = Notes.new
+  print (double 4 (Some &mut notes))
+  print (double 5 None)
+  print notes.count

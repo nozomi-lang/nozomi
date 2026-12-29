@@ -431,6 +431,11 @@ impl<'a> Lowerer<'a> {
                 let want = self.plain(t, span);
                 self.arg(a, Some(&want))
             }
+            // `Some (&mut space)` isn't borrowed once more.
+            RustTy::Option(inner) if matches!(**inner, RustTy::Ref(true, _)) => {
+                let of = self.plain(inner, span).strip().clone();
+                self.arg_as(a, &Ty::Option(bx(Ty::RefMut(bx(of)))))
+            }
             t if t.holds_borrow() => {
                 let want = self.plain(t, span);
                 // `Some &texts` stays a borrow of them.

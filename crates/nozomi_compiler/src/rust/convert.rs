@@ -583,6 +583,8 @@ impl Printer<'_> {
                 RustTy::Ref(false, own) if t.is_lent_as_copy(None) => {
                     format!("{x}.as_ref().map(|x| {}).as_ref()", each(own))
                 }
+                // Lowering doesn't borrow this one.
+                RustTy::Ref(true, _) => format!("{x}.map(|x| {})", each(t)),
                 t => format!("{x}.as_ref().map(|x| {})", each(t)),
             },
             RustTy::Result(a, b) => {

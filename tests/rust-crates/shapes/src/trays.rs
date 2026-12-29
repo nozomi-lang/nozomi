@@ -22,3 +22,24 @@ impl<T, const ROOM: usize> Tray<T, ROOM> {
         self.made_from
     }
 }
+
+/// Lines that a function adds to if the caller wants them.
+#[derive(Debug)]
+pub struct Notes {
+    lines: Vec<String>,
+}
+impl Notes {
+    pub fn new() -> Notes {
+        Notes { lines: vec![] }
+    }
+    pub fn count(&self) -> usize {
+        self.lines.len()
+    }
+}
+pub fn double(n: u32, notes: Option<&mut Notes>) -> u32 {
+    if let Some(notes) = notes {
+        notes.lines.push(format!("doubled {n}"));
+    }
+
+    n * 2
+}
