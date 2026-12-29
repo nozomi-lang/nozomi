@@ -1971,7 +1971,7 @@ impl Linker {
             let is_from_module = names.len() > 1 && crate::check::STD_TRAITS.contains(&names[0]);
 
             if !is_own || is_from_module {
-                self.suggest(names[0], span);
+                self.suggest(names, span);
             }
 
             return None;
@@ -2162,8 +2162,9 @@ impl Linker {
         }
     }
 
-    /// An unknown name that is a module somewhere: say how to reach it.
-    fn suggest(&mut self, name: &str, span: &Span) {
+    /// An unknown name that is a module somewhere, or a package: say how to reach it.
+    fn suggest(&mut self, names: &[&str], span: &Span) {
+        let name = names[0];
         // `use Crate.Order.*` leaves out what is private.
         let hidden = self.stars.iter().find_map(|s| match s.from {
             Place::Module(m) if self.inside(m, name).is_some() => Some(m),
@@ -2174,7 +2175,21 @@ impl Linker {
             return self.visible(m, name, span);
         }
 
-        let (line, help) = if let Some(&m) = self.own_modules.get(name) {
+        let own = self.modules[self.at].package;
+        let module = self.own_modules.get(name).copied().filter(|m| self.modules[*m].package == own);
+
+        if let (None, [_, item, ..]) = (module, names) {
+            let packages = self.packages(span);
+            let uses = own.and_then(|own| packages.all.get(own)).is_some_and(|p| p.uses.iter().any(|(n, _)| n == name));
+
+            if uses {
+                let help = format!("write `use {name}.{item}` at the top, and only `{item}` here");
+                self.error("unknown-name", span, format!("`{name}` is not defined"), Some(help));
+                return;
+            }
+        }
+
+        let (line, help) = if let Some(m) = module {
             let line = format!("use Crate.{}", self.modules[m].name);
             let help = format!("add `{line}`");
             (line, help)

@@ -118,6 +118,26 @@ fn a_package_keeps_the_rest_private() {
     );
 }
 
+/// With and without another `use` line for the package.
+#[test]
+fn a_name_of_a_package_needs_a_use_line() {
+    let app = folder("no-use-line");
+    let shop = "[package]\nname = \"shop\"\n";
+    write(&app, &[("package.toml", "[dependencies]\nshop = { path = \"shop\" }\n"), ("shop/package.toml", shop)]);
+    write(&app, &[("shop/src/lib.nz", "let open () = 9u32\n\nlet close () = 18u32\n")]);
+    write(&app, &[("shop/src/lib.nzi", "val open : () -> u32\nval close : () -> u32\n")]);
+
+    for first in ["", "use Shop.close\n\n"] {
+        write(&app, &[("src/main.nz", &format!("{first}let main () = print Shop.open\n"))]);
+        let help = "= help: write `use Shop.open` at the top, and only `open` here";
+        let said = messages(&app, &["check"]);
+        assert_eq!(said[..2], ["error[unknown-name]: `Shop` is not defined", help]);
+    }
+
+    write(&app, &[("src/main.nz", "use Shop.open\n\nlet main () = print open\n")]);
+    assert_eq!(messages(&app, &["check"]), [""; 0]);
+}
+
 /// Each problem of a package is said once.
 #[test]
 fn a_wrong_package_is_an_error() {
