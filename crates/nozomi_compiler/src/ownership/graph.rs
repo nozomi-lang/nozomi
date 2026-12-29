@@ -387,17 +387,25 @@ struct Builder<'a> {
     /// Does it matter where borrows come from that the caller has?
     is_open: bool,
     origins: Vec<(usize, usize, Origin)>,
+    gives_outside: bool,
     errors: Vec<CheckError>,
 }
 
 pub fn build(p: &Program, f: &Function) -> Graph {
-    build_as(p, f, false)
+    let (graph, gives_outside) = build_as(p, f, false);
+    // What a closure gives can come from a parameter, so that needs its borrows as well.
+    if gives_outside {
+        build_as(p, f, true).0
+    } else {
+        graph
+    }
 }
 /// With a stand-in for everything that the parameters borrow.
 pub fn build_open(p: &Program, f: &Function) -> Graph {
-    build_as(p, f, true)
+    build_as(p, f, true).0
 }
-fn build_as<'a>(p: &'a Program, f: &'a Function, is_open: bool) -> Graph {
+/// The second one: can a closure that is called with borrows give one of a parameter?
+fn build_as<'a>(p: &'a Program, f: &'a Function, is_open: bool) -> (Graph, bool) {
     let mut b = Builder {
         program: p,
         function: f,
@@ -424,6 +432,7 @@ fn build_as<'a>(p: &'a Program, f: &'a Function, is_open: bool) -> Graph {
         made: HashSet::new(),
         is_open,
         origins: Vec::new(),
+        gives_outside: false,
         errors: Vec::new(),
     };
     b.body(&f.params, &f.body);
@@ -439,14 +448,16 @@ fn build_as<'a>(p: &'a Program, f: &'a Function, is_open: bool) -> Graph {
         has_mixed |= l.drop_uses == Uses::Part;
     }
 
-    Graph {
+    let gives_outside = b.gives_outside && f.params.iter().any(|(_, t)| p.holds(t));
+    let graph = Graph {
         has_mixed,
         locals: b.locals,
         keeps_mut_borrow: b.keeps_mut_borrow,
         bodies: b.bodies,
         origins: b.origins,
         errors: b.errors,
-    }
+    };
+    (graph, gives_outside)
 }
 
 /// Are the other arguments worked out before `&mut xs`?
@@ -1899,6 +1910,8 @@ impl Builder<'_> {
         let result = gives.then(|| self.held(vec![], span));
 
         if let Some(result) = result {
+            let has_borrows = params.iter().any(|(_, t)| self.holds(t));
+            self.gives_outside |= has_borrows && captures.iter().any(|c| self.locals[c.place.local].holds);
             let env = self.unnamed();
             self.locals[env].is_env = true;
 
@@ -1911,7 +1924,7 @@ impl Builder<'_> {
             let gives_future = matches!(&body.ty, Ty::Future(t) if !self.holds(t));
             self.locals[result].closure = Some(Closure { span: span.clone(), env, gives_future, changes });
             self.locals[result].result_of = Some(first);
-            self.locals[result].is_brief = is_brief && !is_for_std && params.iter().any(|(_, t)| self.holds(t));
+            self.locals[result].is_brief = is_brief && !is_for_std && has_borrows;
             self.then(Act::Borrow { to, place: Place::of(result), mutable: false, carries: true }, span);
         }
 

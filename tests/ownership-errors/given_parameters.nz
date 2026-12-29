@@ -1,0 +1,24 @@
+// It calls `f` with something of its own, and what `f` gives is taken to end with that.
+let longest (f: &String -> &String) : usize =
+  let own = "own"
+  (f own).len
+
+let some (f: &String -> &String?) : bool =
+  let own = "own"
+  (f own).is_some
+
+let one (word: &String) = longest (fun own -> if own.is_empty then own else word)
+
+let inside (word: &String?) = some (fun own -> if own.is_empty then Some own else word)
+
+let copied (word: &String) =
+  let there = Some word
+  some (fun own -> if own.is_empty then Some own else there)
+
+let good (word: &String) = longest (fun own -> if word.is_empty then own else own)
+
+let main () =
+  print (one "a")
+  print (inside (Some "a"))
+  print (copied "a")
+  print (good "a")

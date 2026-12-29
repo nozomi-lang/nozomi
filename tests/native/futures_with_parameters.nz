@@ -1,0 +1,49 @@
+// A function that is given away can use a borrow that the function around it got.
+
+let async visit<T> (work: &String -> async T) : T =
+  let own = "own".upper
+  await work own
+
+let async say (a: &String) (b: &String) = "#{a} #{b}"
+let async say_some (a: &String) (b: &String?) = "#{a} #{b.unwrap_or "nothing"}"
+
+let async by_name (method: &String) =
+  let async ask (url: &String) = await say url method
+  await visit ask
+
+let async in_a_closure (method: &String) =
+  let async ask (url: &String) = await say url method
+  await visit fun url -> ask url
+
+let async in_a_value (method: &String?) =
+  await visit fun url -> say_some url method
+
+let async copied (method: &String) =
+  let some = Some method
+  await visit fun url -> say_some url some
+
+struct Asker
+  name: &String
+
+impl Asker
+  let async ask &self (other: &String) =
+    let name = self.name
+    let async both (url: &String) = "#{await say url name} #{await say name other}"
+    await visit both
+
+let async in_turn (names: &Vector<String>) =
+  let mut all = []
+  for name in names
+    let async ask (url: &String) = await say url name
+    all.push (await visit ask)
+  all
+
+let async main () =
+  let name = "b".upper
+  print (await by_name name)
+  print (await in_a_closure name)
+  print (await in_a_value (Some name))
+  print (await copied name)
+  let asker = Asker { name }
+  print (await asker.ask "c")
+  print "#{await in_turn ["d", "e"]:?}"
