@@ -2777,6 +2777,10 @@ impl Linker {
 
             if let Some((Target::Item(full, _), _)) = self.path(&names, span) {
                 *t = full;
+
+                if let Some(rust) = self.rust.as_mut().filter(|_| t.starts_with("Rust.")) {
+                    rust.trait_bound(t);
+                }
             }
         }
     }

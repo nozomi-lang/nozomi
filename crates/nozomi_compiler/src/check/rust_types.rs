@@ -104,7 +104,62 @@ impl<'a> Checker<'a> {
         n.starts_with("Rust.std.") && !short.starts_with("NonZero") && !short.starts_with("Atomic")
     }
 
-    fn has_rust_derive(&self, name: &str) -> bool {
+    /// Is it known which types have this trait, as a `T: Rust.serde.Serialize` asks for it?
+    pub(super) fn is_rust_bound(&self, tr: &str) -> bool {
+        tr.starts_with("Rust.") && self.rust_traits.is_some_and(|traits| traits.contains_key(tr))
+    }
+
+    /// What to derive if a type lacks a trait of `is_rust_bound`.
+    pub(super) fn rust_derive_for(&self, t: &Ty, tr: &str) -> Option<String> {
+        let mut last = self.is_rust_bound(tr).then_some(tr)?;
+
+        // `DeserializeOwned` has no derive, but `Deserialize` has.
+        while let Some([Having::With(all)]) = self.rust_traits?.get(last).map(Vec::as_slice) {
+            let [one] = &all[..] else { break };
+            last = one;
+        }
+
+        let short = crate::link::short_name(last);
+        let lacks = match t {
+            Ty::Con(n, _) if self.has_rust_derive(n) => n.clone(),
+            _ => self.first_without_derive(t, short)?,
+        };
+        Some(format!("if its crate has a derive for `{short}`, add it to `{lacks}`"))
+    }
+
+    /// Does a type with these traits have `tr` too? It can be another name for one of them, or
+    /// a trait that all those types have, as `DeserializeOwned` is for `Deserialize`.
+    pub(super) fn brings(&self, had: &[String], tr: &str) -> bool {
+        let Some(traits) = self.rust_traits else { return false };
+        let named = |tr: &str| {
+            traits.get(tr).into_iter().flatten().filter_map(|of| match of {
+                Having::With(all) => Some(all),
+                Having::Type(..) => None,
+            })
+        };
+        let had: Vec<&String> =
+            had.iter().filter(|tr| tr.starts_with("Rust.")).flat_map(|tr| named(tr).flatten()).collect();
+        let (mut ways, mut seen) = (vec![tr], HashSet::new());
+
+        while let Some(tr) = ways.pop() {
+            for all in named(tr) {
+                if all.iter().all(|tr| had.contains(&tr)) {
+                    return true;
+                }
+
+                // More than one could each come from somewhere else.
+                if let [one] = &all[..] {
+                    if seen.insert(one) {
+                        ways.push(one);
+                    }
+                }
+            }
+        }
+
+        false
+    }
+
+    pub(super) fn has_rust_derive(&self, name: &str) -> bool {
         self.rust_derives(name).next().is_some()
     }
     fn rust_derives<'n>(&'n self, name: &'n str) -> impl Iterator<Item = &'n String> {

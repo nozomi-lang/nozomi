@@ -1,0 +1,17 @@
+struct Plain
+  x: u32
+
+struct Written deriving Rust.serde.Serialize
+  x: u32
+
+let show<T: Rust.serde.Serialize> (of: &T) = Rust.serde_json.to_string of |> .unwrap
+
+let read<T: Rust.serde.de.DeserializeOwned> (text: &String) : Result<T, String> =
+  Rust.serde_json.from_str text |> .map_err (fun e -> "#{e}")
+
+let main () =
+  print (show Plain { x: 3 })
+  print (show [Plain { x: 3 }])
+  print (show Written { x: 3 })
+  let written: Written = read "{}" |> .unwrap
+  print written.x

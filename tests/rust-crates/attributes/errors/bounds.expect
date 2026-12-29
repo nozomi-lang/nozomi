@@ -1,0 +1,3 @@
+13: error[missing-impl]: `Plain` doesn't implement `Rust.serde.Serialize`, which this call needs (`T: Rust.serde.Serialize`)
+14: error[missing-impl]: `Vector<Plain>` doesn't implement `Rust.serde.Serialize`, which this call needs (`T: Rust.serde.Serialize`)
+16: error[missing-impl]: `Written` doesn't implement `Rust.serde.de.DeserializeOwned`, which this call needs (`T: Rust.serde.de.DeserializeOwned`)

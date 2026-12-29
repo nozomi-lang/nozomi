@@ -765,12 +765,14 @@ impl<'a> Checker<'a> {
             },
             Ty::Param(p) => {
                 let bounds = self.with_supers(&self.params[p as usize].bounds);
-                Some(tr == "Debug" || bounds.iter().any(|b| b == tr))
+                Some(tr == "Debug" || bounds.iter().any(|b| b == tr) || self.brings(&bounds, tr))
             }
             Ty::Fn(..) => Some(matches!(tr, "Debug" | "Clone" | "Copy")),
             Ty::Tuple(items) => {
                 if tr == "Display" {
                     Some(items.is_empty())
+                } else if self.is_rust_bound(tr) {
+                    Some(self.may_have(ty, tr, &mut vec![]))
                 } else {
                     all(self, &items)
                 }
@@ -814,6 +816,13 @@ impl<'a> Checker<'a> {
 
                 if self.is_own_trait(tr) {
                     return Some(false);
+                }
+
+                if self.is_rust_bound(tr) {
+                    let derived = self.impls.get(n).filter(|_| self.has_rust_derive(n));
+                    return Some(
+                        derived.map_or_else(|| self.may_have(ty, tr, &mut vec![]), |had| self.brings(had, tr)),
+                    );
                 }
 
                 if INTS.contains(&n) || n == "bool" || n == "char" {
@@ -943,12 +952,14 @@ impl<'a> Checker<'a> {
 
         if let Some(p) = param {
             let pname = self.params[p as usize].name.clone();
+            let from_rust = self.rust_derive_for(&rt, tr);
             let e = self.error(
                 "missing-impl",
                 span,
                 format!("`{t}` doesn't implement `{tr}`, which this call needs (`{pname}: {tr}`)"),
             );
             e.help = match user {
+                _ if from_rust.is_some() => from_rust,
                 Some((kind, n)) if kind == "struct" && DERIVABLE.contains(&tr) => {
                     Some(format!("derive it: `struct {n} deriving {tr}`"))
                 }

@@ -470,6 +470,10 @@ It works with Nozomi's own String, Vector and Map: Rust gets a twin of the type,
 with its own ones in it. The derived trait's functions are there too, so a struct
 that derives `Rust.clap.Parser` can read the command line with `Args.parse`.
 
+A function of your own can ask for such a trait too, as in
+`let save<T: Rust.serde.Serialize> (x: &T) = …`. It takes all that has the trait in
+Rust: `User` here, but also a `u32` or a `Vector<User>`.
+
 The attributes of a derive go above the type, a field or a variant, one to a line.
 Rust gets them as they are, and the `///` comments too, which `clap` shows for `--help`:
 

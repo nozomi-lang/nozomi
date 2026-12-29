@@ -1,0 +1,29 @@
+use Rust.serde.{Deserialize, Serialize}
+use Rust.serde_json.Value
+
+struct Point deriving Rust.serde.Serialize, Rust.serde.Deserialize
+  x: u32
+
+/// Functions of the program that ask for a trait of a crate.
+let show<T: Serialize> (of: &T) = Rust.serde_json.to_string of |> .unwrap
+let twice<T: Rust.serde.ser.Serialize> (of: &T) = "#{show of}, #{show of}"
+
+let read<T: Rust.serde.de.DeserializeOwned> (text: &String) : Result<T, String> =
+  Rust.serde_json.from_str text |> .map_err (fun e -> "#{e}")
+
+let read_last<T: Deserialize> (text: &String) : T? =
+  let mut all: Vector<T> = try (Rust.serde_json.from_str text |> .ok)
+  all.pop
+
+let main () =
+  let point: Point = read "{\"x\": 3}" |> .unwrap
+  let number: u32 = read "3" |> .unwrap
+  let some: u32? = read "null" |> .unwrap
+  let points: Vector<Point> = read "[{\"x\": 4}]" |> .unwrap
+  let value: Value = read "{\"y\": [1]}" |> .unwrap
+  let last: Point? = read_last "[{\"x\": 5}]"
+  let wrong: Result<Point, String> = read "{}"
+
+  print "#{show point} #{number} #{some:?} #{show points} #{show value} #{show last}"
+  print (twice (1u32, "a"))
+  print wrong.is_err

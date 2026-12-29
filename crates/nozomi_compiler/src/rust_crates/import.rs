@@ -89,6 +89,8 @@ pub struct Importer {
     operators: HashSet<(String, Id, Option<String>)>,
     /// The traits that types of the program derive.
     derived: Vec<(String, Pending)>,
+    /// The program has a `T: Rust.serde.Serialize` of its own.
+    has_bounds: bool,
     /// The types with a derive that writes a `Display`.
     shown: HashMap<String, Span>,
     /// How many each operator has.
@@ -150,6 +152,7 @@ pub struct RustModule {
     at: String,
 }
 
+#[derive(Clone)]
 struct Pending {
     name: String,
     docs: Rc<Docs>,
@@ -288,6 +291,7 @@ impl Importer {
             problems: Vec::new(),
             operators: HashSet::new(),
             derived: Vec::new(),
+            has_bounds: false,
             shown: HashMap::new(),
             versions: HashMap::new(),
             items: Vec::new(),
@@ -598,6 +602,32 @@ impl Importer {
         Ok(name)
     }
 
+    /// The trait `Rust.serde.Serialize` is asked for by a function of the program.
+    pub fn trait_bound(&mut self, full: &str) {
+        let Some(t) = self.traits.iter().find(|t| format!("Rust.{}", t.name.replace("::", ".")) == full) else {
+            return;
+        };
+        let (name, docs, id) = (t.name.clone(), t.docs.clone(), t.id);
+
+        if STD.contains(&docs.name.as_str()) {
+            return;
+        }
+
+        self.has_bounds = true;
+
+        if let Some(asked) = self.name_trait(&name, &docs, id) {
+            self.answered(asked, |s| s.impls_of(&docs, id));
+        }
+    }
+
+    /// A trait can have several names: `serde::Serialize` is `serde::ser::Serialize`. This one
+    /// has what the one of its crate has.
+    fn name_trait(&mut self, name: &str, docs: &Rc<Docs>, id: Id) -> Option<String> {
+        let asked = asked_name(&self.trait_path(docs, id)?);
+        self.asked.insert(format!("Rust.{}", name.replace("::", ".")), vec![Having::With(vec![asked.clone()])]);
+        Some(asked)
+    }
+
     /// The module of `use Rust.rayon.prelude.*`, whose traits are all used then.
     pub fn module(&mut self, path: &[String], span: &Span) -> Result<RustModule, Problem> {
         self.span = span.clone();
@@ -724,6 +754,13 @@ impl Importer {
         }
         self.implemented_traits(members, own);
         self.crates.traits.insert(ITERATOR.into(), implement::iterator(&own.iterators));
+
+        if self.has_bounds {
+            for i in 0..self.derived.len() {
+                let p = self.derived[i].1.clone();
+                self.name_trait(&p.name, &p.docs, p.id);
+            }
+        }
 
         for (of, p) in std::mem::take(&mut self.derived) {
             self.span = p.span.clone();
