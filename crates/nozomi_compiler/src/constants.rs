@@ -27,8 +27,15 @@ pub fn lend(program: &mut Program) {
 
 fn in_code(e: &mut Expr, program: &Program) {
     // `1 << 15`: a division by it needs no check, as by a plain number.
-    if let (Kind::Arith(..), Some(number)) = (&e.kind, constant(e, program)) {
-        *e = number;
+    // Fold arithmetic bottom-up so a non-constant spine like `x + 1 + ... + 1` is O(N).
+    if let Kind::Arith(op, a, b, _) = &mut e.kind {
+        in_code(a, program);
+        in_code(b, program);
+
+        if let Some(number) = whole(*op, a, b) {
+            e.kind = Kind::Int(number);
+        }
+
         return;
     }
 
@@ -136,9 +143,11 @@ fn item(e: &Expr, program: &Program) -> Option<Expr> {
             let kind = Kind::Index(Box::new(from), Box::new(xs[1].clone()));
             Some(Expr { kind, ty: e.ty.clone(), span: xs[0].span.clone() })
         }
-        Kind::Field(of, name) => {
-            Some(Expr { kind: Kind::Field(Box::new(item(of, program)?), name.clone()), ..e.clone() })
-        }
+        Kind::Field(of, name) => Some(Expr {
+            kind: Kind::Field(Box::new(item(of, program)?), name.clone()),
+            ty: e.ty.clone(),
+            span: e.span.clone(),
+        }),
         _ => None,
     }
 }
@@ -188,6 +197,8 @@ fn is_open(ty: &Ty) -> bool {
 
 /// The value with nothing left to work out.
 fn constant(e: &Expr, program: &Program) -> Option<Expr> {
+    #[cfg(test)]
+    CONSTANT_STEPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let all = |xs: &[Expr]| xs.iter().map(|x| constant(x, program)).collect::<Option<Vec<_>>>();
     let kind = match &e.kind {
         Kind::Unit | Kind::Bool(_) | Kind::Int(_) | Kind::Float(_) | Kind::Char(_) | Kind::Str(_) | Kind::Limit(_) => {
@@ -205,7 +216,7 @@ fn constant(e: &Expr, program: &Program) -> Option<Expr> {
         }
         _ => return None,
     };
-    Some(Expr { kind, ..e.clone() })
+    Some(Expr { kind, ty: e.ty.clone(), span: e.span.clone() })
 }
 
 /// A type without a `drop` or a `clone` that someone could see, and without a box.
@@ -221,4 +232,41 @@ fn is_plain(ty: &Ty, program: &Program) -> bool {
         };
         t.drop.is_none() && t.clone.is_none() && !has_box
     })
+}
+
+#[cfg(test)]
+static CONSTANT_STEPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(test)]
+mod tests {
+    use super::CONSTANT_STEPS;
+    use std::sync::atomic::Ordering;
+
+    fn add_chain_program(n: usize) -> String {
+        let mut expr = String::from("x");
+
+        for _ in 0..n {
+            expr.push_str(" + 1");
+        }
+
+        format!("let f (x: i64) : i64 = {expr}\nlet main () = print (f 0)\n")
+    }
+
+    fn steps_for(n: usize) -> usize {
+        let source = add_chain_program(n);
+        CONSTANT_STEPS.store(0, Ordering::Relaxed);
+        crate::build::to_rust("main.nz", &source).unwrap_or_else(|_| panic!("add chain should compile"));
+        CONSTANT_STEPS.load(Ordering::Relaxed)
+    }
+
+    #[test]
+    fn long_arith_chains_fold_linearly() {
+        let base = steps_for(1);
+        let small = steps_for(100).saturating_sub(base);
+        let large = steps_for(200).saturating_sub(base);
+        assert!(
+            large <= small * 3 + 10,
+            "constant folding grew faster than linear: N=100 took {small} steps, N=200 took {large} steps"
+        );
+    }
 }
