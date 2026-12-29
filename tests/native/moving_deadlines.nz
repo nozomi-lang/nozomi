@@ -16,6 +16,32 @@ let async beat (beats: &Channel<u32>) =
     _ = await beats.send i
     if i % 10 == 0 then _ = await Time.sleep (millis 1)
 
+let async note (order: &Channel<u32>) (i: u32) =
+  _ = await Time.sleep (millis (30 - 5 * u64.from i))
+  _ = order.try_send i
+
+/// Five times that are over while the core is busy. On a crowded computer they may not start
+/// together, and then this says `false`.
+let async end_together () : bool =
+  let order: Channel<u32> = Channel.new 5
+  let mut is_together = false
+
+  await Task.scope fun tasks ->
+    let start = Time.now
+    for i in 0u32..5
+      tasks.spawn (note order i)
+
+    _ = await Time.sleep (millis 1)
+    is_together = start.elapsed < millis 5
+    while start.elapsed < millis 60
+      ()
+
+  if is_together then
+    while true
+      let Some i = order.try_recv else break
+      print i
+  is_together
+
 let async main () =
   let beats: Channel<u32> = Channel.new 1
 
@@ -34,11 +60,5 @@ let async main () =
   print "#{await both:?}"
 
   // Times that are over in the same moment end in their order.
-  await Task.scope fun tasks ->
-    for i in 0..5
-      tasks.spawn (wait "#{i}" (millis (30 - 5 * i)))
-
-    _ = await Time.sleep (millis 1)
-    let start = Time.now
-    while start.elapsed < millis 60
-      ()
+  while !(await end_together)
+    ()
