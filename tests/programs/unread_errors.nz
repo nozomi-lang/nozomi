@@ -1,0 +1,52 @@
+/// Nobody reads some of these errors, and then the program makes no text for them.
+enum Problem deriving Debug
+  | NotANumber String
+  | TooLarge
+
+let price (text: &String) : Result<u8, Problem> =
+  let n: u32 = try text.parse else .NotANumber text.clone
+  let small = try (u8.try_from n |> .map_err (fun _ -> Problem.TooLarge))
+  Ok small
+
+let why (text: &String) : Result<u8, String> =
+  let n: u32 = try text.parse
+  Ok (try u8.try_from n)
+
+let or_zero (text: &String) : u32 =
+  let Ok n = text.parse else return 0
+  n
+
+let first (result: Result<i32, String>) (other: i32) =
+  match result with
+    | Ok n -> n
+    | Err _ -> other
+
+let shown (result: Result<i32, String>) =
+  match result with
+    | Ok n -> "#{n}"
+    | Err problem -> "#{problem}!"
+
+let main () =
+  for text in ["7", "tea", "300", ""]
+    let n: Result<u8, _> = text.parse
+    print "#{price text:?} #{why text:?} #{or_zero text} #{n:?}"
+    if let Ok n = text.parse then print "a number: #{n + 1u8}" else print "none"
+    print "#{first text.parse 1} #{shown text.parse}"
+
+  print "#{u8.try_from 300u32 |> .unwrap_or 255} #{i8.try_from 100u32 |> .unwrap_or 0}"
+  let is_ok = u8.try_from 300u32 |> .is_ok
+  let is_err = char.try_from 55296u32 |> .is_err
+  print "#{is_ok} #{is_err} #{char.try_from 55296u32:?} #{char.try_from 65u32 |> .unwrap_or '?'}"
+  let quiet: u32 = "x".parse.unwrap_or_else (fun _ -> 5)
+  let loud: usize = "x: u32".parse_base 16 |> .unwrap_or_else (fun e -> e.len)
+  let mapped: Result<u32, u32> = "z".parse_base 16 |> .map_err (fun _ -> 3)
+  let named: Result<u32, String> = "z".parse_base 16 |> .map_err (fun e -> "no: #{e}")
+  print "#{quiet} #{loud} #{mapped:?} #{named:?}"
+  let missing: u32? = "y".parse.ok
+  let other: Result<u32, String> = "y".parse.or (Ok 4)
+  print "#{missing:?} #{other:?}"
+
+  match "q".parse with
+    | Ok n -> print (n + 1u32)
+    | Err e when e.len > 3 -> print "a long text: #{e}"
+    | Err _ -> print "a short one"

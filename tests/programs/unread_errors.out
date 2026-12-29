@@ -1,0 +1,17 @@
+Ok 7 Ok 7 7 Ok 7
+a number: 8
+7 7
+Err (NotANumber "tea") Err "`tea` is not a number" 0 Err "`tea` is not a number"
+none
+1 `tea` is not a number!
+Err TooLarge Err "300 doesn't fit in u8" 300 Err "`300` is not a number"
+none
+300 300
+Err (NotANumber "") Err "`` is not a number" 0 Err "`` is not a number"
+none
+1 `` is not a number!
+255 100
+false true Err "55296 is not a character" A
+5 37 Err 3 Err "no: `z` is not a number with base 16"
+None Ok 4
+a long text: `q` is not a number

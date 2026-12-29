@@ -3304,7 +3304,14 @@ impl{args} nz::Show for {name}{args} {{
             }
             _ => {
                 let turbofish = match (n, &e.ty) {
-                    ("string.parse" | "string.parse_base" | "rust.parse", Ty::Result(t, _)) => {
+                    (
+                        "string.parse"
+                        | "string.parse_quiet"
+                        | "string.parse_base"
+                        | "string.parse_base_quiet"
+                        | "rust.parse",
+                        Ty::Result(t, _),
+                    ) => {
                         format!("::<{}>", self.ty(t))
                     }
                     ("alloc" | "ptr.null" | "ptr.null_mut", Ty::Ptr(t, _)) => format!("::<{}>", self.ty(t)),
@@ -3313,7 +3320,7 @@ impl{args} nz::Show for {name}{args} {{
                     ("int.from" | "int.truncate_from" | "int.from_le_bytes" | "int.from_be_bytes", t) => {
                         format!("::<{}>", self.ty(t))
                     }
-                    ("int.try_from", Ty::Result(t, _)) => format!("::<{}>", self.ty(t)),
+                    ("int.try_from" | "int.try_from_quiet", Ty::Result(t, _)) => format!("::<{}>", self.ty(t)),
                     _ => String::new(),
                 };
 
@@ -3349,6 +3356,7 @@ impl{args} nz::Show for {name}{args} {{
                         | "int.abs"
                         | "int.pow"
                         | "string.parse_base"
+                        | "string.parse_base_quiet"
                         | "int.from"
                         | "int.truncate_from"
                         | "int.from_le_bytes"

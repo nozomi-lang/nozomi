@@ -130,6 +130,8 @@ const GETS: &[&str] = &[
     "\n  let mut ages: Map<usize, usize> = Map.new\n  _ = ages.insert n 1\n  ages.len",
     "\n  let bag = Bag { names: [] }\n  let copy = bag.copied\n  copy.len + (labels copy.len).len + [n].len",
     "\n  let empty: Vector<usize> = Vector.with_capacity n\n  empty.len",
+    "text.parse.unwrap_or_else (fun problem -> problem.len)",
+    "\n  match text.parse with\n    | Ok number -> number\n    | Err problem -> problem.len",
 ];
 
 /// And of functions that get none.
@@ -169,6 +171,17 @@ const GETS_NONE: &[&str] = &[
     "\n  let empty: Vector<usize> = Vector.new\n  empty.len",
     "\n  let empty: Map<usize, usize> = Map.new\n  empty.len",
     "\n  let empty: Set<usize> = Set.new\n  empty.len",
+    // Nobody reads why these fail.
+    "text.parse.unwrap_or n",
+    "text.parse.unwrap_or_else (fun _ -> n)",
+    "text.parse_base 16 |> .map_err (fun _ -> n) |> .unwrap_or 7",
+    "text.parse.ok.unwrap_or n",
+    "if let Ok number = text.parse then number else n",
+    "\n  let Ok number = text.parse else return n\n  number",
+    "\n  match text.parse with\n    | Ok number when number > n -> number\n    | Ok _ -> 0\n    | Err _ -> n",
+    "usize.from (u8.try_from (n * 9) |> .unwrap_or 255)",
+    "if u8.try_from (n * 9) |> .is_err then n else 0",
+    "usize.from (u32.from (char.try_from 55296u32 |> .unwrap_or '?') % 7u32 |> u8.truncate_from)",
 ];
 
 fn show(e: BuildError) -> String {

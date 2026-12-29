@@ -290,6 +290,7 @@ fn translate_program(
     };
 
     step("constants", || crate::constants::lend(&mut program));
+    step("unread", || crate::unread::leave_out(&mut program));
     step("ranges", || crate::ranges::prove(&mut program));
     found.warnings.extend(warnings);
     found.warnings.append(&mut program.warnings);

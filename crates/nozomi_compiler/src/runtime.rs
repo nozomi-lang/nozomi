@@ -315,6 +315,8 @@ pub fn int_truncate_from<T: Int>(x: impl Number, at: &str) -> T {
 pub fn int_try_from<T: Int>(x: impl Number) -> Result<T, String> {
     match x.to_int() { Some(x) => Ok(x), None => Err(no_fit(x, T::NAME)) }
 }
+#[inline(always)]
+pub fn int_try_from_quiet<T: Int>(x: impl Number) -> Result<T, String> { x.to_int().ok_or(text("")) }
 #[cold]
 #[inline(never)]
 fn no_fit(x: impl Number, name: &str) -> String { format!("{} doesn't fit in {name}", x.text()).into() }
@@ -330,6 +332,7 @@ fn to_char(x: impl Number) -> Option<char> { x.to_int().and_then(char::from_u32)
 pub fn char_from(x: impl Number, at: &str) -> char {
     match to_char(x) { Some(c) => c, None => not_a_char(x, at) }
 }
+pub fn char_try_from_quiet(x: impl Number) -> Result<char, String> { to_char(x).ok_or(text("")) }
 pub fn char_try_from(x: impl Number) -> Result<char, String> {
     to_char(x).ok_or_else(|| format!("{} is not a character", x.text()).into())
 }
@@ -1283,17 +1286,35 @@ pub fn string_lower(s: Str<'_>) -> String { s.to_lowercase().into() }
 pub fn string_upper(s: Str<'_>) -> String { s.to_uppercase().into() }
 #[inline]
 pub fn string_parse<T: std::str::FromStr>(s: Str<'_>) -> Result<T, String> {
+    without_spaces(&s).parse().map_err(|_| not_a_number(s.0))
+}
+#[inline]
+pub fn string_parse_quiet<T: std::str::FromStr>(s: Str<'_>) -> Result<T, String> {
+    without_spaces(&s).parse().map_err(|_| unread())
+}
+#[inline(always)]
+fn without_spaces<'a>(s: &Str<'a>) -> &'a str {
     // Looking for spaces takes longer than reading the number, so only when an
     // end isn't a visible ASCII character.
     let may_be_space = |end: Option<&u8>| end.is_some_and(|b| !b.is_ascii_graphic());
     let bytes = s.as_bytes();
-    let number = if may_be_space(bytes.first()) || may_be_space(bytes.last()) { s.0.trim() } else { s.0 };
-    number.parse().map_err(|_| not_a_number(s.0))
+    if may_be_space(bytes.first()) || may_be_space(bytes.last()) { s.0.trim() } else { s.0 }
 }
 pub fn string_parse_base<T: Int>(s: Str<'_>, base: u32, at: &str) -> Result<T, String> {
-    if !(2..=36).contains(&base) { trap("a base is a number from 2 to 36", at) }
-    T::of_base(s.0.trim(), base).ok_or_else(|| format!("`{}` is not a number with base {base}", s.0).into())
+    to_number_of(s, base, at).ok_or_else(|| format!("`{}` is not a number with base {base}", s.0).into())
 }
+pub fn string_parse_base_quiet<T: Int>(s: Str<'_>, base: u32, at: &str) -> Result<T, String> {
+    to_number_of(s, base, at).ok_or(text(""))
+}
+fn to_number_of<T: Int>(s: Str<'_>, base: u32, at: &str) -> Option<T> {
+    if !(2..=36).contains(&base) { trap("a base is a number from 2 to 36", at) }
+    T::of_base(s.0.trim(), base)
+}
+/// The text of an error that nobody reads. In a call of its own, it doesn't get in the way of
+/// what comes when all is well.
+#[cold]
+#[inline(never)]
+fn unread() -> String { text("") }
 #[cold]
 fn not_a_number(s: &str) -> String { format!("`{s}` is not a number").into() }
 
