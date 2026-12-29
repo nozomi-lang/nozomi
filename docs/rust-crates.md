@@ -675,6 +675,20 @@ enum Kind deriving Debug, Rust.strum.EnumString
 let read (text: &String) : Result<Kind, String> = text.parse
 ```
 
+A `Copy` struct also gets the operators that its derives give: `+`, `-`, `*` and the others, with
+`=` too, `-x` and `!x`. With `derive_more = { version = "2", features = ["add"] }`:
+
+```fsharp
+struct Meters deriving Debug, Copy, Rust.derive_more.Add
+  value: f64
+
+let main () = print "#{Meters { value: 2.5 } + Meters { value: 4.5 }:?}"
+```
+
+An operator never moves or allocates. So a struct without `Copy`, such as one with a `String` in
+it, needs a method instead. A derived `*`, `/`, `%`, `<<` or `>>` takes a number, so all fields need
+the same number type.
+
 A derive that needs the `Default` of a type, as `#[serde(default)]` does, takes the one that
 your own `impl Default` gives. An attribute can also name a variant of the field's type:
 `#[arg(long, value_enum, default_value_t = Format::Text)]`.
@@ -939,8 +953,8 @@ Nothing is lost if a crate ends the program with `std::process::exit`. Only
 ## What Is Missing
 
 - Macros, and types that a macro makes, such as the `Rule` of `pest`.
-- Operators from a derive, such as `Add` of `derive_more`, and derives for other traits of Rust's
-  library, such as `Index` and `Deref`.
+- A derived operator of an enum, and derives for other traits of Rust's library, such as
+  `Index` and `Deref` of `derive_more`.
 - A type of yours that a derive adds something to that only its macro knows, such as the
   `Source` of a `logos` token.
 - Your own crates under a `.cargo/config.toml` that sets `[build] target`.

@@ -1,0 +1,20 @@
+// A `Copy` struct has the operators that its derives give.
+
+struct Point deriving Debug, Copy, Rust.shapes.sums.Add, Rust.shapes.sums.AddAssign, Rust.shapes.sums.Neg, Rust.shapes.sums.Mul
+  x: f64
+  y: f64
+
+/// It has no `+=`, so `+` does it.
+struct Cups deriving Debug, Copy, Rust.shapes_derive.Add
+  count: u32
+
+let main () =
+  let mut at = Point { x: 1.0, y: 2.0 }
+  let step = Point { x: 0.5, y: 0.25 }
+  at += step
+  at += step
+  print "#{at:?} #{at + at:?} #{-at:?} #{at * 2.0:?}"
+
+  let mut cups = Cups { count: 3 }
+  cups += Cups { count: 4 }
+  print "#{cups + cups:?}"

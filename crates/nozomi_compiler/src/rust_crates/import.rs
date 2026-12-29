@@ -99,6 +99,8 @@ pub struct Importer {
     traitless: Vec<(String, String, Span)>,
     /// The types with a derive that reads them from a text.
     from_text: Vec<String>,
+    /// The types with a derive for an operator, and its trait.
+    operators_derived: Vec<(String, &'static str, Span)>,
     /// The program has a `T: Rust.serde.Serialize` of its own.
     has_bounds: bool,
     /// The types with a derive that writes a `Display`.
@@ -146,6 +148,8 @@ pub struct Own<'p> {
     /// `User.parse`
     pub methods: HashSet<String>,
     pub derives: &'p HashMap<String, Derives>,
+    /// The `Copy` structs, and which number all fields of one are, if they are the same.
+    pub copied: HashMap<String, Option<String>>,
     /// The types with an `impl Iterator`, and where that is.
     pub iterators: HashMap<String, Span>,
 }
@@ -304,6 +308,7 @@ impl Importer {
             derived: Vec::new(),
             traitless: Vec::new(),
             from_text: Vec::new(),
+            operators_derived: Vec::new(),
             has_bounds: false,
             shown: HashMap::new(),
             versions: HashMap::new(),
@@ -469,6 +474,10 @@ impl Importer {
             // `strum` has another name for Rust's own trait.
             if let (Some(of), "FromStr" | "EnumString") = (of, short) {
                 self.from_text.push(of.to_string());
+            }
+
+            if let (Some(of), Some(tr)) = (of, operator_of_derive(short)) {
+                self.operators_derived.push((of.to_string(), tr, span.clone()));
             }
 
             let of_trait = found.iter().find(|id| is("trait", **id)).and_then(|id| self.origin(&there, *id).ok());
@@ -811,6 +820,11 @@ impl Importer {
         for of in std::mem::take(&mut self.from_text) {
             self.asked.insert(format!("{of} FromStr"), vec![]);
             self.crates.parsed.push(RustTy::Twin(Ty::Named(of, vec![])));
+        }
+
+        for (of, tr, span) in std::mem::take(&mut self.operators_derived) {
+            self.span = span;
+            self.derived_operator(&of, tr, members, own);
         }
 
         self.implemented_traits(members, own);
@@ -1710,6 +1724,40 @@ impl Importer {
             items: vec![Stmt::Fns { rec: false, fns: vec![def] }],
             span: self.span.clone(),
         }));
+    }
+
+    /// `Add` of `derive_more` adds two values of a `Copy` struct up, and its `Mul` takes a number.
+    fn derived_operator(&mut self, of: &str, tr: &str, members: &HashSet<String>, own: &Own) {
+        let twin = RustTy::Twin(Ty::Named(of.to_string(), vec![]));
+
+        let Some((_, key)) = OPERATORS.iter().find(|o| o.0 == tr).filter(|o| members.contains(o.1)) else { return };
+        let Some(number) = own.copied.get(of) else { return };
+        let changes = tr.ends_with("Assign");
+        let left = if changes { RustTy::Ref(true, twin.clone().boxed()) } else { twin.clone() };
+
+        let right = match tr.trim_end_matches("Assign") {
+            "Neg" | "Not" => None,
+            "Mul" | "Div" | "Rem" | "Shl" | "Shr" => match number {
+                Some(n) => Some(RustTy::Prim(n.clone())),
+                None => return,
+            },
+            _ => Some(twin.clone()),
+        };
+
+        let version = self.versions.entry((*key).into()).or_default();
+        let full = format!("Rust.{key}.{version}");
+        *version += 1;
+        let path = Path::Method(
+            twin.clone(),
+            Some((format!("::std::ops::{tr}"), right.iter().cloned().collect())),
+            snake_case(tr),
+        );
+        let ret = if changes { RustTy::Unit } else { twin };
+        let params: Vec<RustTy> = [left].into_iter().chain(right).collect();
+        let def = self.declaration(&full, &params, &ret);
+        let (_, f) = self.value(&full, path, ret);
+        self.crates.fns.insert(full, vec![RustFn { params, is_value: false, ..f }]);
+        self.items.push(Stmt::Fns { rec: false, fns: vec![def] });
     }
 
     /// `deriving Rust.strum.EnumIter` gives a type the trait `IntoEnumIterator`. Only the
@@ -4284,6 +4332,18 @@ pub(super) fn bounds_of(data: &Json) -> Vec<(String, Vec<&Json>)> {
     }
 
     out
+}
+
+/// The trait of an operator that a derive of this name gives a type.
+fn operator_of_derive(derive: &str) -> Option<&'static str> {
+    let is_other = matches!(derive, "PartialEq" | "From" | "Index" | "IndexMut");
+    OPERATORS.iter().map(|o| o.0).find(|tr| *tr == derive && !is_other)
+}
+
+/// The method of an operator: `add_assign` for `AddAssign`.
+fn snake_case(tr: &str) -> String {
+    let words = tr.char_indices().flat_map(|(i, c)| (i > 0 && c.is_uppercase()).then_some('_').into_iter().chain([c]));
+    words.map(|c| c.to_ascii_lowercase()).collect()
 }
 
 /// The crate and the name in `strum::EnumIter`.

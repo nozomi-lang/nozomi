@@ -192,8 +192,8 @@ impl<'a> Checker<'a> {
                 }
 
                 match op {
-                    UnOp::Neg if self.is_rust(&t) => return self.rust_operator(NEG, &[t], span),
-                    UnOp::Not if self.is_rust(&t) => return self.rust_operator(NOT, &[t], span),
+                    UnOp::Neg if self.has_rust_operator(NEG, &t) => return self.rust_operator(NEG, &[t], span),
+                    UnOp::Not if self.has_rust_operator(NOT, &t) => return self.rust_operator(NOT, &[t], span),
                     UnOp::Neg if self.is_operator_of_derive(NEG, &t, span) => return Ty::Error,
                     UnOp::Not if self.is_operator_of_derive(NOT, &t, span) => return Ty::Error,
                     UnOp::Neg => {
@@ -1019,7 +1019,7 @@ impl<'a> Checker<'a> {
             }
         }
 
-        if !op.is_comparison() && (self.is_rust(&lt) || self.is_rust(&rt)) {
+        if !op.is_comparison() && (self.has_rust_operator(op.text(), &lt) || self.is_rust(&rt)) {
             return self.rust_operator(op.text(), &[lt, rt], span);
         }
 

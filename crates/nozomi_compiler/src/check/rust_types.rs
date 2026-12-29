@@ -509,9 +509,44 @@ impl<'a> Checker<'a> {
         }
 
         let of = self.show(t);
-        let message = format!("only Rust can use the `{tr}` that a derive gives `{of}`");
-        self.error("unsupported", span, message).help = Some(format!("write a method for it in an `impl {of}`"));
+        let method = format!("write a method in an `impl {of}`");
+
+        let (message, help) = if self.implements(t, "Copy") == Some(true) {
+            (format!("only Rust can use the `{tr}` that a derive gives `{of}`"), method)
+        } else {
+            let message = format!("an operator never moves or allocates, so `{of}` needs `Copy` for it");
+            let help =
+                if self.can_be_copied(&name, span) { format!("derive `Copy` for `{of}`, or {method}") } else { method };
+            (message, help)
+        };
+
+        self.error("unsupported", span, message).help = Some(help);
         true
+    }
+
+    /// Could this struct derive `Copy`?
+    fn can_be_copied(&mut self, name: &str, span: &Span) -> bool {
+        let Some(info) = self.structs.get(name) else { return false };
+        let fields: Vec<_> = info.fields.iter().map(|f| f.1).collect();
+        fields.into_iter().all(|t| {
+            let ty = self.conv_type(t, &HashMap::new(), span);
+            self.implements(&ty, "Copy") != Some(false)
+        })
+    }
+
+    /// Is there an impl of this operator for this type, of a crate or from a derive?
+    pub(super) fn has_rust_operator(&self, key: &str, t: &Ty) -> bool {
+        let Ty::Con(name, _) = self.resolve(t) else { return false };
+        let is_for_it = |id: &NodeId| {
+            let NodeId::Free(i) = id else { return false };
+            let first = self.free_fns[*i].params.first().and_then(|p| p.ty.as_ref());
+            let of = if let Some(Type::Ref { inner, .. }) = first { Some(&**inner) } else { first };
+            matches!(of, Some(Type::Path { segments, .. }) if segments.join(".") == name)
+        };
+
+        // A crate can have one for a `u32` too, and then that is still a number.
+        let is_own = self.structs.contains_key(&name);
+        name.starts_with("Rust.") || is_own && self.operators.get(key).is_some_and(|all| all.iter().any(is_for_it))
     }
 
     /// The type of an operator on Rust values: the impl for them says.

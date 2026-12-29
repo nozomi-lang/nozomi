@@ -530,7 +530,12 @@ fn link_once(
     items.append(&mut l.modules[main].items);
     sort_constants(&mut items);
     let is_std = |span: &Span| l.modules.iter().any(|m| m.std() && m.range.contains(&span.start));
-    let own = Own { methods: own_methods(&items), derives: &l.derives, iterators: iterators(&items, is_std) };
+    let own = Own {
+        methods: own_methods(&items),
+        derives: &l.derives,
+        copied: copied_structs(&items),
+        iterators: iterators(&items, is_std),
+    };
     let mut imported = l.rust.take().map(|rust| rust.finish(&l.members, &own)).unwrap_or_default();
 
     for (span, problem) in std::mem::take(&mut imported.problems) {
@@ -725,6 +730,24 @@ fn own_methods(items: &[Stmt]) -> HashSet<String> {
     }
 
     own
+}
+
+/// The `Copy` structs, and which number all fields of one are, if they are the same.
+fn copied_structs(items: &[Stmt]) -> HashMap<String, Option<String>> {
+    let is_number = |n: &str| crate::check::INTS.contains(&n) || crate::check::FLOATS.contains(&n);
+    let number = |t: &Type| match t {
+        Type::Path { segments, .. } => segments.first().filter(|n| is_number(n)).cloned(),
+        _ => None,
+    };
+
+    let structs = items.iter().filter_map(|item| {
+        let Stmt::Struct(s) = item else { return None };
+        let is_copied = s.deriving.iter().any(|tr| tr == "Copy");
+        let first = s.fields.first().and_then(|(_, t)| number(t));
+        let is_same = s.fields.iter().all(|(_, t)| number(t) == first);
+        is_copied.then(|| (s.name.clone(), first.filter(|_| is_same)))
+    });
+    structs.collect()
 }
 
 #[derive(Clone, Copy, PartialEq)]

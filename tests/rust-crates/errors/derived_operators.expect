@@ -1,6 +1,8 @@
-12: error[unsupported]: only Rust can use the `Add` that a derive gives `Point`
-13: error[unsupported]: only Rust can use the `Mul` that a derive gives `Point`
-14: error[unsupported]: only Rust can use the `Neg` that a derive gives `Point`
-15: error[unsupported]: only Rust can use the `Add` that a derive gives `Point`
-18: error[type-mismatch]: `-` needs a number, found `Point`
-20: error[type-mismatch]: `+` needs a number, found `Plain`
+20: error[unsupported]: only Rust can use the `Mul` that a derive gives `Order`
+21: error[type-mismatch]: `-` needs a number, found `Order`
+22: error[type-mismatch]: Rust has no `+` for a `Order` and a `{float}`
+24: error[type-mismatch]: `+` needs a number, found `Plain`
+28: error[unsupported]: an operator never moves or allocates, so `Point` needs `Copy` for it
+29: error[unsupported]: an operator never moves or allocates, so `Point` needs `Copy` for it
+30: error[unsupported]: an operator never moves or allocates, so `Point` needs `Copy` for it
+31: error[unsupported]: an operator never moves or allocates, so `Pile` needs `Copy` for it

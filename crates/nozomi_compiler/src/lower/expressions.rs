@@ -61,7 +61,7 @@ impl<'a> Lowerer<'a> {
 
                     let x = self.expr(a, None);
 
-                    if is_rust(x.ty.strip()) {
+                    if self.has_rust_operator(NEG, &x.ty) {
                         return self.rust_operator(NEG, vec![x], span);
                     }
 
@@ -72,7 +72,7 @@ impl<'a> Lowerer<'a> {
                 UnOp::Not => {
                     let x = self.expr(a, None);
 
-                    if is_rust(x.ty.strip()) {
+                    if self.has_rust_operator(NOT, &x.ty) {
                         return self.rust_operator(NOT, vec![x], span);
                     }
 
@@ -542,7 +542,9 @@ impl<'a> Lowerer<'a> {
                 let (a, b) = (self.borrow(a), self.borrow(b));
                 ex(Kind::Compare(op, bx(a), bx(b)), Ty::Bool, span)
             }
-            _ if is_rust(a.ty.strip()) || is_rust(b.ty.strip()) => self.rust_operator(op.text(), vec![a, b], span),
+            _ if self.has_rust_operator(op.text(), &a.ty) || is_rust(b.ty.strip()) => {
+                self.rust_operator(op.text(), vec![a, b], span)
+            }
             Sub if matches!(a.ty.strip(), Ty::Named(name, _) if name == crate::link::INSTANT) => {
                 let t = a.ty.strip().clone();
                 let (args, actual) = (vec![self.own_as(a, &t), self.own_as(b, &t)], vec![t.clone(), t]);

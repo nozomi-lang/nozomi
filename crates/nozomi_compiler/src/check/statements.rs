@@ -297,7 +297,7 @@ impl<'a> Checker<'a> {
         let vt = self.infer(value);
         let tt = self.assigned(tt, op, &vt, span);
 
-        if let Some(op) = op.filter(|_| self.is_rust(&tt)) {
+        if let Some(op) = op.filter(|op| self.has_changing(*op, &tt)) {
             let given = [tt.clone(), vt.clone()];
             let changes = operator_key(&format!("Rust.{}=.0", op.text())).unwrap_or("");
 
@@ -407,6 +407,11 @@ impl<'a> Checker<'a> {
         }
 
         self.infer(target)
+    }
+
+    /// Is there a `+=` for this type, or a `+` that does for it, which is one of Rust?
+    fn has_changing(&self, op: BinOp, t: &Ty) -> bool {
+        self.has_rust_operator(op.text(), t) || self.has_rust_operator(&format!("{}=", op.text()), t)
     }
 
     /// The type an assignment changes: `held += 1` on a `MutexGuard<i32>`

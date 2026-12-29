@@ -1159,6 +1159,19 @@ impl<'a> Lowerer<'a> {
 
     // ------------------------------------------------------------- operators
 
+    /// Is this type one of Rust, or does a derive give it this operator?
+    pub(super) fn has_rust_operator(&self, key: &str, t: &Ty) -> bool {
+        let t = t.strip();
+        let all = (0..).map_while(|i| self.crates.fns.get(&format!("Rust.{key}.{i}")));
+        let is_for_it = |f: &Vec<RustFn>| match &f[0].params[0] {
+            RustTy::Twin(of) => of == t,
+            RustTy::Ref(_, of) => matches!(&**of, RustTy::Twin(of) if of == t),
+            _ => false,
+        };
+
+        is_rust(t) || matches!(t, Ty::Named(..)) && all.into_iter().any(is_for_it)
+    }
+
     /// Is there an impl of this operator for these values?
     pub(super) fn has_operator(&mut self, key: &str, args: &[&Expr], span: &Span) -> bool {
         self.rust_impl(key, args, None, span).is_some()

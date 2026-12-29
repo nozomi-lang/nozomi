@@ -1,20 +1,33 @@
-// Only Rust can use the operators that a derive gives a type.
+// Operators from a derive that only Rust can use, and ones that no derive gives.
 
-struct Point deriving Debug, Copy, Rust.shapes.sums.Add, Rust.shapes.sums.Neg, Rust.shapes.sums.Mul
-  x: f64
-  y: f64
+/// No number fits both fields.
+struct Order deriving Debug, Copy, Rust.shapes.sums.Mul, Rust.shapes.sums.Add
+  price: f64
+  count: u32
 
 struct Plain deriving Copy
   x: f64
 
-let main () =
-  let mut at = Point { x: 1.0, y: 2.0 }
-  print "#{at + at:?}"
-  print "#{at * 2.0:?}"
-  print "#{-at:?}"
-  at += at
+struct Point deriving Debug, Rust.shapes.sums.Add, Rust.shapes.sums.Neg, Rust.shapes.sums.AddAssign
+  x: f64
 
-  // It has no derive for these.
-  print "#{at - at:?}"
+/// This one can't be `Copy`.
+struct Pile deriving Debug, Rust.shapes.sums.Add
+  weights: Rust.shapes.sums.Weights
+
+let main () =
+  let order = Order { price: 1.0, count: 2 }
+  print "#{order * 2.0:?}"
+  print "#{order - order:?}"
+  print "#{order + 1.0:?}"
   let plain = Plain { x: 1.0 }
   let _sum = plain + plain
+
+  // An operator would move these.
+  let mut at = Point { x: 1.0 }
+  at += Point { x: 2.0 }
+  print "#{-at:?}"
+  print "#{Point { x: 1.0 } + Point { x: 2.0 }:?}"
+  print "#{pile + pile:?}"
+
+let pile () : Pile = Pile { weights: Rust.shapes.sums.Weights.new 1.0 }

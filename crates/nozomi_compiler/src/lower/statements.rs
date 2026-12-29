@@ -316,9 +316,12 @@ impl<'a> Lowerer<'a> {
             self.fill_whole(&place, value);
         }
 
-        if let Some(op) = op.filter(|_| is_rust(&place.ty)) {
+        let changes = op.map(|op| format!("{}=", op.text())).unwrap_or_default();
+        let has_operator =
+            |op: &BinOp| self.has_rust_operator(&changes, &place.ty) || self.has_rust_operator(op.text(), &place.ty);
+
+        if let Some(op) = op.filter(has_operator) {
             let x = self.expr(value, None);
-            let changes = format!("{}=", op.text());
             let there = self.borrow_mut(place.clone());
 
             if self.has_operator(&changes, &[&there, &x], span) {

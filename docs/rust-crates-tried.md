@@ -44,7 +44,7 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | dashmap 6.2.1 | Insert and read entries in a concurrent map |
 | data-encoding 2.12.0 | Turn bytes into Base64 and hex text |
 | derive_builder 0.20.2 | Make a struct in steps |
-| derive_more 2.1.1 | Derive `Display` for a struct |
+| derive_more 2.1.1 | Derive `Display`, `+` and `*` for a struct |
 | dirs 6.0.0 | Look up the user's home folder |
 | evalexpr 11.3.1 | Work out formulas with variables and functions |
 | fastrand 2.5.0 | Pick a random number in a range |
