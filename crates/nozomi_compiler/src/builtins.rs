@@ -25,7 +25,7 @@ pub type Span = std::ops::Range<usize>;
 /// Every stand-in.
 pub const STAND_INS: &[&str] = &[
     "print x", "eprint x", "log x", "drop x", "replace &mut x y",
-    "String: len is_empty lower upper trim trim_start trim_end lines words chars bytes parse clone share push_str push clear contains starts_with ends_with split replace repeat find find_from parse_base get",
+    "String: len is_empty lower upper trim trim_start trim_end lines words chars bytes parse clone share push_str push insert remove clear contains starts_with ends_with split replace repeat find find_from parse_base get",
     "Vector: len is_empty pop first last last_mut clone share sum count max min reverse reversed sort enumerate push get contains insert remove swap split_off map filter fold any all find join zip sort_by sort_with par_sort par_sort_by par_sort_with extend take skip",
     "Map: len is_empty keys values clone get get_mut insert remove contains_key",
     "integers: abs pow min max clamp div_ceil is_power_of_two next_power_of_two; floats: sqrt abs floor ceil round trunc fract ieee_eq min max clamp mul_add total_cmp; char: is_digit is_alphabetic is_alphanumeric is_whitespace is_uppercase is_lowercase is_punctuation to_digit lower upper",
@@ -890,6 +890,8 @@ const WITH_ARGS: &[&str] = &[
     "str.get",
     "str.push_str",
     "str.push",
+    "str.insert",
+    "str.remove",
     "str.contains",
     "str.starts_with",
     "str.ends_with",
@@ -1207,6 +1209,30 @@ pub fn call<'a>(
             }
 
             Ok(Value::Unit)
+        }
+        "str.insert" | "str.remove" => {
+            let Value::Str(rs) = &r else { return err(span, "expected a String") };
+            let at = size(as_int(&a(0)?, span)?);
+            let mut s = rs.borrow_mut();
+            if name == "str.insert" {
+                let Value::Char(c) = a(1)? else { return err(span, "`insert` on a String takes a char") };
+                if at > s.len() {
+                    return err(span, "this isn't true: `at <= self.len`");
+                }
+                if !s.is_char_boundary(at) {
+                    return err(span, "this isn't true: `self.is_edge at`");
+                }
+                s.insert(at, c);
+                Ok(Value::Unit)
+            } else {
+                if at >= s.len() {
+                    return err(span, "this isn't true: `at < self.len`");
+                }
+                if !s.is_char_boundary(at) {
+                    return err(span, "this isn't true: `self.is_edge at`");
+                }
+                Ok(Value::Char(s.remove(at)))
+            }
         }
         "str.pop" => {
             let Value::Str(rs) = &r else { return err(span, "expected a String") };

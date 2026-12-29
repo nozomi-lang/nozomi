@@ -1,0 +1,3 @@
+let main () =
+  let mut text = "é"
+  text.insert 3 'x'

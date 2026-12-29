@@ -98,5 +98,11 @@ impl String
   val push_str : &mut self -> &String -> ()
   /// Takes off and gives back the last character, or `None` if it is empty.
   val pop : &mut self -> char?
+  /// Inserts a character at a byte boundary. Stops if the place is outside the text
+  /// or inside a character. The end is a valid place.
+  val insert : &mut self -> usize -> char -> ()
+  /// Takes out and gives back the character at a byte boundary. Stops if the
+  /// place is at or beyond the end, or inside a character.
+  val remove : &mut self -> usize -> char
   /// Removes all of it, and keeps the memory for what comes next.
   val clear : &mut self -> ()

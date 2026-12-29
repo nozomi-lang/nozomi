@@ -1,0 +1,29 @@
+let main () =
+  let mut text = ""
+  text.insert 0 'a'
+  text.insert 1 '😀'
+  text.insert 1 'é'
+  text.insert 3 '€'
+  print text
+  print (text.remove 0)
+  print (text.remove 2)
+  print (text.remove 2)
+  print (text.remove 0)
+  print "|#{text}|"
+
+  let mut literal = "é€😀"
+  literal.insert 2 'x'
+  print literal
+  print (literal.remove 3)
+  print literal
+
+  for c in ['a', 'é', '€', '😀']
+    let mut sample = "ab"
+    sample.insert 0 c
+    assert (sample.remove 0) == c
+    sample.insert 1 c
+    assert (sample.remove 1) == c
+    let end = sample.len
+    sample.insert end c
+    assert (sample.remove end) == c
+    assert sample == "ab"

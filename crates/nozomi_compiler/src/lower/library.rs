@@ -72,6 +72,8 @@ impl<'a> Lowerer<'a> {
                     "lower" | "upper" | "parse" => "r",
                     "push_str" => "mr",
                     "push" => "mc",
+                    "insert" => "mnc",
+                    "remove" => "mn",
                     "pop" | "clear" => "m",
                     "contains" | "starts_with" | "ends_with" | "split" | "find" => "rr",
                     "replace" => "rrr",

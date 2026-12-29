@@ -1023,6 +1023,8 @@ pub(super) fn builtin_method(key: &str, name: &str) -> Option<&'static str> {
         ("String", "push_str") => "String -> String -> ()",
         ("String", "push") => "String -> char -> ()",
         ("String", "pop") => "String -> char?",
+        ("String", "insert") => "String -> usize -> char -> ()",
+        ("String", "remove") => "String -> usize -> char",
         ("String", "clear") => "String -> ()",
         ("String", "contains" | "starts_with" | "ends_with") => "String -> String -> bool",
         ("String", "split") => "String -> String -> Vector<&String>",

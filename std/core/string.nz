@@ -26,6 +26,32 @@ impl String
     self.utf8.shorten start
     Some c
 
+  /// Insert a character at a byte boundary.
+  let insert &mut self (at: usize) (c: char) =
+    assert at <= self.len
+    assert self.is_edge at
+    let old_len = self.len
+    self.push c
+    // Move the encoded bytes into place using the Vector's block shifts.
+    let width = self.len - old_len
+    if at != old_len then
+      for offset in 0..width
+        // SAFETY: this is one of the bytes appended by push.
+        let byte = unsafe self.utf8.remove (old_len + offset)
+        // SAFETY: the insertion point is within the remaining bytes.
+        unsafe self.utf8.insert (at + offset) byte
+
+  /// Remove and return the character at a byte boundary.
+  let remove &mut self (at: usize) : char =
+    assert at < self.len
+    assert self.is_edge at
+    let c = self.char_at at
+    let width = self.width_at at
+    for _ in 0..width
+      // SAFETY: the complete character was present at the checked boundary.
+      _ = unsafe self.utf8.remove at
+    c
+
   let push_str &mut self (text: &Self) = self.push_part text 0 text.len
 
   let push &mut self (c: char) =

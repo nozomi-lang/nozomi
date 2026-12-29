@@ -1368,7 +1368,7 @@ pub fn changes_builtin(ty: &str, name: &str) -> bool {
                 | "extend"
         ),
         "Map" => matches!(name, "get_mut" | "insert" | "remove"),
-        "String" => matches!(name, "push" | "push_str" | "pop" | "clear"),
+        "String" => matches!(name, "push" | "push_str" | "pop" | "clear" | "insert" | "remove"),
         _ => false,
     }
 }
