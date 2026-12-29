@@ -9,6 +9,7 @@ use super::*;
 use crate::ast::*;
 use crate::check::CheckError;
 use crate::json::Json;
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::Path as File;
 use std::rc::Rc;
@@ -2991,6 +2992,7 @@ impl Importer {
         let mut fns: Vec<(Vec<Vec<String>>, Vec<FnDef>)> = Vec::new();
 
         for (item, scope) in found {
+            let item = &*with_own_names(item, &scope);
             let n = name(item).to_string();
             let (kind, data) = inner(item);
 
@@ -3411,6 +3413,45 @@ fn text_as<'t>(own: &str, bounds: &[&Json], params: impl IntoIterator<Item = &'t
     } else {
         TextAs::Borrowed
     }
+}
+
+/// The method of a trait can have a type parameter called like one of the type that has the
+/// trait: `fn rank<K>(&self, key: K)` for a `Table<K, V>`. Here that `K` becomes a `K2`.
+fn with_own_names<'j>(item: &'j Json, scope: &Scope) -> Cow<'j, Json> {
+    fn rename(json: &mut Json, from: &str, to: &str) {
+        match json {
+            Json::Array(all) => all.iter_mut().for_each(|x| rename(x, from, to)),
+            Json::Object(fields) => {
+                let is_param = fields.iter().any(|f| f.0 == "kind");
+
+                for (key, value) in fields {
+                    let is_name = key == "generic" || key == "name" && is_param;
+
+                    match value {
+                        Json::Str(text) if is_name && text == from => *text = to.into(),
+                        value => rename(value, from, to),
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let params: Vec<String> = type_params(inner(item).1).into_iter().map(|p| p.0).collect();
+    let is_taken = |name: &str| scope.self_ty.as_ref().is_some_and(|t| t.mentions(name));
+    let mut item = Cow::Borrowed(item);
+
+    for name in params.iter().filter(|p| is_taken(p)) {
+        let mut own = format!("{name}2");
+
+        while is_taken(&own) || params.contains(&own) {
+            own.push('2');
+        }
+
+        rename(item.to_mut(), name, &own);
+    }
+
+    item
 }
 
 /// The type parameters of an item, numbers included, and whether each keeps its

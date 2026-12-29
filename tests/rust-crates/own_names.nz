@@ -1,0 +1,9 @@
+use Rust.shapes.Ranked
+use Rust.shapes.Table
+
+/// `rank<K>` has a `K` of its own, and the keys of the table are another `K`.
+let main () =
+  let mut table: Table<f64, u32> = Table.new
+  _ = table.put 1.5 1
+  print (table.rank 'a' 'b')
+  print (table.rank "b" "a")

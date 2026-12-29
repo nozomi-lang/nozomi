@@ -1700,3 +1700,10 @@ pub fn first_and_rest(names: &mut [String]) -> usize {
     names[0].push('!');
     names.len() - 1
 }
+/// Its method has a `K` of its own.
+pub trait Ranked {
+    fn rank<K: Ord>(&self, key: K, other: K) -> bool {
+        key < other
+    }
+}
+impl<K, V> Ranked for Table<K, V> {}
