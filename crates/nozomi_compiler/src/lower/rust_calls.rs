@@ -861,8 +861,21 @@ impl<'a> Lowerer<'a> {
     fn has_own(&mut self, t: &Ty, name: &str) -> bool {
         // `Solid.x` without `self` is only on the type.
         let method = if let Ty::Named(n, _) = t { self.method_of(n, name) } else { None };
-        let is_method = method.is_some_and(|d| d.receiver.is_some());
+        let is_method = method.is_some_and(|d| d.receiver.is_some()) && !self.is_meant_behind(t, name);
         is_method || self.variants(t).iter().any(|v| v.fields.iter().any(|f| f.name == name))
+    }
+
+    /// The same in the checker says why.
+    pub(super) fn is_meant_behind(&mut self, t: &Ty, name: &str) -> bool {
+        if !self.rust_method_changes(t, name) {
+            return false;
+        }
+
+        let x = ex(Kind::Todo, t.clone(), &(0..0));
+        let Some(Ty::Named(n, _)) = self.rust_target(&x, false, &(0..0)).map(|x| x.ty.strip().clone()) else {
+            return false;
+        };
+        self.method_of(&n, name).is_some_and(|d| matches!(d.receiver, Some(Receiver::Ref)))
     }
 
     // ------------------------------------------------------------- types

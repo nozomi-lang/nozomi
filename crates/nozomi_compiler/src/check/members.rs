@@ -185,7 +185,8 @@ impl<'a> Checker<'a> {
         }
 
         let found = if tn.starts_with("Rust.") {
-            let on_type = !self.has_self(tn, name) && self.behind(&rt, name, span).is_some();
+            let on_type = !self.has_self(tn, name) && self.behind(&rt, name, span).is_some()
+                || self.is_meant_behind(&rt, name, span);
 
             if on_type {
                 None
@@ -793,6 +794,21 @@ impl<'a> Checker<'a> {
         };
 
         is_there.then_some(target)
+    }
+    /// `lock.read` on an `Arc<RwLock<T>>`: Rust also has a `read` for an `Arc<File>`. That one
+    /// changes the `Arc`, and the one behind it only looks.
+    fn is_meant_behind(&mut self, t: &Ty, name: &str, span: &Span) -> bool {
+        let Ty::Con(tn, _) = t else { return false };
+
+        self.takes_self(tn, name, Receiver::RefMut)
+            && match self.rust_target(t, span).map(|t| self.resolve(&t)) {
+                Some(Ty::Con(behind, _)) => self.takes_self(&behind, name, Receiver::Ref),
+                _ => false,
+            }
+    }
+    fn takes_self(&self, tn: &str, name: &str, how: Receiver) -> bool {
+        let mut all = self.methods.get(tn).into_iter().flatten().filter(|(m, _)| is_version_of(m, name));
+        all.any(|m| self.node_def(m.1).receiver.as_ref() == Some(&how))
     }
     /// Can this method be called on a value?
     pub(super) fn has_self(&self, tn: &str, name: &str) -> bool {

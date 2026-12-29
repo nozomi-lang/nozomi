@@ -1270,7 +1270,9 @@ impl<'a> Lowerer<'a> {
             }
 
             // One without `self` is only on the type: `a.x` isn't `Matrix.x`.
-            if let Some(def) = self.method_of(n, name).filter(|d| d.receiver.is_some()) {
+            let own = self.method_of(n, name).filter(|d| d.receiver.is_some());
+
+            if let Some(def) = own.filter(|_| !self.is_meant_behind(&base, name)) {
                 if args.is_empty() && def.params.iter().any(|p| p.default.is_none()) {
                     return self.function_value(f, want);
                 }

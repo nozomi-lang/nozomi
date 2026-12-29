@@ -1,0 +1,23 @@
+use Rust.std.fs.File
+use Rust.std.io.Read
+use Rust.std.sync.Arc
+use Rust.std.sync.RwLock
+use Rust.std.thread.spawn
+
+/// Rust has a `read` and a `write` for an `Arc<File>` too, but this is about the lock.
+let main () =
+  let total = Arc.new (RwLock.new 5u32)
+  let other = total.clone
+  let thread = spawn move fun () ->
+    *other.write.unwrap += 1
+  thread.join |> .unwrap
+  print "#{*total.read.unwrap}"
+
+  let names = RwLock.new ["b"]
+  names.write.unwrap.push "a"
+  print "#{names.read.unwrap:?}"
+
+  // Here it is the one of the `Arc`.
+  let mut file = Arc.new (File.open "Cargo.toml" |> .unwrap)
+  let mut bytes = Vector.filled 4 0u8
+  print (file.read &mut bytes).is_ok
