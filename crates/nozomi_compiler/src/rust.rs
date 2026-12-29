@@ -1822,7 +1822,8 @@ impl{args} nz::Show for {name}{args} {{
         let steps = extended_by_steps(name, given).filter(|_| !self.copied.contains(&e.span));
         let Some(steps) = steps else { return false };
         let start = self.out.len();
-        put!(self, "nz::vector_extend(");
+        let counted = if steps.iter().all(rooms::is_counted) { "_counted" } else { "" };
+        put!(self, "nz::vector_extend{counted}(");
         self.expr(&given[0]);
         put!(self, ", ");
         self.list(steps);
@@ -3093,6 +3094,7 @@ impl{args} nz::Show for {name}{args} {{
                 self.expr(&xs[1]);
                 put!(self, ")");
             }
+            "items.collect" if rooms::is_counted(&xs[0]) => self.call("nz::items_collect_counted", xs, None),
             "items.owned" => self.method(&xs[0], ".into_iter()"),
             "items.copied" => self.method(&xs[0], ".0.iter().copied()"),
             "option.lent" => {

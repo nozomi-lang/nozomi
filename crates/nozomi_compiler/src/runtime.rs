@@ -86,7 +86,7 @@ pub trait Int: Num + Ord {
     fn count_to(self, end: Self) -> u128;
     fn skip(self, n: u128) -> Self;
     /// Every number up to `end`.
-    fn up_to(self, end: Self) -> impl DoubleEndedIterator<Item = Self>;
+    fn up_to(self, end: Self) -> impl DoubleEndedIterator<Item = Self> + Rounds;
     /// Call `f` with this number and the ones after it, `count` in all.
     fn each(self, count: u128, f: impl FnMut(Self));
     const NAME: &'static str;
@@ -184,7 +184,7 @@ macro_rules! ints { ($($t:ident)*) => { $(
         fn next(self) -> Option<Self> { self.checked_add(1) }
         fn count_to(self, end: Self) -> u128 { if self < end { (end as u128).wrapping_sub(self as u128) } else { 0 } }
         fn skip(self, n: u128) -> Self { self.wrapping_add(n as $t) }
-        fn up_to(self, end: Self) -> impl DoubleEndedIterator<Item = Self> { self..end }
+        fn up_to(self, end: Self) -> impl DoubleEndedIterator<Item = Self> + Rounds { self..end }
         #[inline(always)] fn each(self, count: u128, mut f: impl FnMut(Self)) {
             if count > 0 {
                 // The last one apart: the one after it may not fit the type.
@@ -398,7 +398,7 @@ impl<T: Int> Range<T> {
 
         Range { start, end }
     }
-    pub fn iter(self) -> impl DoubleEndedIterator<Item = T> {
+    pub fn iter(self) -> impl DoubleEndedIterator<Item = T> + Rounds {
         self.start.up_to(self.end)
     }
 }
@@ -669,7 +669,7 @@ impl<T> FromIterator<T> for Vector<T> {
         v
     }
 }
-/// What a loop goes over, if it is known how many rounds it has.
+/// What a loop or a chain goes over, if it is known how many rounds it has.
 ///
 /// # Safety
 /// There are never more rounds than this.
@@ -681,6 +681,16 @@ unsafe impl<T> Rounds for std::slice::IterMut<'_, T> { fn rounds(&self) -> usize
 unsafe impl<T, const N: usize> Rounds for std::array::IntoIter<T, N> { fn rounds(&self) -> usize { self.len() } }
 unsafe impl<T> Rounds for Items<T> { fn rounds(&self) -> usize { self.size_hint().0 } }
 unsafe impl<T, E> Rounds for BorrowsLeft<T, E> { fn rounds(&self) -> usize { self.size_hint().0 } }
+unsafe impl<'a, T: Copy + 'a, I: Iterator<Item = &'a T> + Rounds> Rounds for std::iter::Copied<I> { fn rounds(&self) -> usize { self.size_hint().0 } }
+unsafe impl<I: Iterator + Rounds, U, F: FnMut(I::Item) -> U> Rounds for Mapped<I, F> { fn rounds(&self) -> usize { self.size_hint().0 } }
+unsafe impl<I: Iterator + Rounds> Rounds for Enumerate<I> { fn rounds(&self) -> usize { self.size_hint().0 } }
+unsafe impl<I: DoubleEndedIterator + Rounds> Rounds for std::iter::Rev<I> { fn rounds(&self) -> usize { self.size_hint().0 } }
+unsafe impl<I: Iterator + Rounds> Rounds for Take<I> { fn rounds(&self) -> usize { self.size_hint().0 } }
+unsafe impl<I: Iterator + Rounds> Rounds for Skip<I> { fn rounds(&self) -> usize { self.size_hint().0 } }
+unsafe impl<A: Iterator + Rounds, B: Iterator + Rounds> Rounds for Zip<A, B> { fn rounds(&self) -> usize { self.size_hint().0 } }
+unsafe impl<A: Iterator + Rounds, B: Iterator + Rounds> Rounds for InTurn<A, B> { fn rounds(&self) -> usize { self.size_hint().0 } }
+unsafe impl<T> Rounds for ChunksOf<'_, T> { fn rounds(&self) -> usize { self.size_hint().0 } }
+unsafe impl<T> Rounds for WindowsOf<'_, T> { fn rounds(&self) -> usize { self.size_hint().0 } }
 /// A Vector that a loop pushes one item to in each round. It gets the memory for all rounds
 /// before the first one, and the number of its items after the last one.
 pub struct Room<'a, T> { v: &'a mut Vector<T>, start: *mut T, count: usize, end: usize }
@@ -717,6 +727,27 @@ pub fn vector_extend<T>(v: &mut Vector<T>, items: impl IntoIterator<Item = T>) {
     });
     v.f_count = count;
     items.for_each(|x| super::vector_push(v, x));
+}
+/// The same for a chain of a known length: each item goes straight to its place.
+pub fn vector_extend_counted<T>(v: &mut Vector<T>, items: impl Iterator<Item = T> + Rounds) {
+    super::vector_reserve(v, items.rounds());
+    // SAFETY: its items end inside of its block.
+    let end = unsafe { v.f_block.f_start.as_ptr().add(v.f_count) };
+    v.f_count += write_all(end, items);
+}
+pub fn items_collect_counted<T>(items: impl Iterator<Item = T> + Rounds) -> Vector<T> {
+    let mut v: Vector<T> = super::vector_with_capacity(items.rounds());
+    v.f_count = write_all(v.f_block.f_start.as_ptr(), items);
+    v
+}
+/// Gives the number of items.
+#[inline(always)]
+fn write_all<T>(start: *mut T, items: impl Iterator<Item = T> + Rounds) -> usize {
+    items.fold(0, |i, x| {
+        // SAFETY: the caller made room for all rounds.
+        unsafe { start.add(i).write(x) };
+        i + 1
+    })
 }
 impl<T> IntoIterator for Vector<T> {
     type Item = T;

@@ -1,0 +1,43 @@
+/// Chains whose number of items is known before the first one: `collect` and `extend` get the
+/// memory for all of them at once.
+struct Tea
+  name: String
+
+let names (teas: &Vector<Tea>) : Vector<&String> = teas.map fun tea -> &tea.name
+
+let add (all: &mut Vector<u32>) (more: &Vector<u32>) = all.extend more.iter
+
+let main () =
+  let numbers: Vector<u32> = [1, 2, 3, 4, 5]
+  let none: Vector<u32> = []
+
+  print "ranges"
+  print "#{(0..3u32).map fun n -> n * 2:?} #{(1..=3u32).map fun n -> n * 2:?}"
+  print "#{(3..3u32).map fun n -> n:?} #{(252..=254u8).map fun n -> n:?}"
+  print "#{(254..=255u8).reversed.map fun n -> n:?} #{(-2..2i64).reversed.map fun n -> n:?}"
+
+  print "steps"
+  print "#{numbers.enumerate:?}"
+  print "#{numbers.zip (numbers.skip 3) |> .map fun (a, b) -> a * b:?}"
+  print "#{numbers.skip 9:?} #{numbers.take 9:?} #{numbers.take 0:?}"
+  print "#{numbers.skip 1 |> .take 3 |> .enumerate |> .skip 1:?}"
+  print "#{none.map fun n -> n + 1:?} #{none.zip numbers:?}"
+  print "#{numbers.chunks 2 |> .map .len:?} #{numbers.windows 2 |> .map fun pair -> pair[0] * pair[1]:?}"
+  print "#{numbers.windows 9 |> .map .len:?}"
+
+  print "texts, and items without a size"
+  let teas = [Tea { name: "oolong" }, Tea { name: "sencha" }]
+  print "#{names teas:?}"
+  let mut kept = (move teas).map fun tea -> tea.name
+  kept.extend (numbers.map fun n -> "tea #{n}")
+  kept.extend (["last"].map .clone)
+  print "#{kept:?}"
+  print (numbers.map fun _ -> ()).len
+
+  print "more and more"
+  let mut all: Vector<u32> = []
+  for round in 0..40u32
+    add (&mut all) numbers
+    all.extend ((0..round).map fun n -> n + round)
+    add (&mut all) none
+  print "#{all.len} #{all.sum} #{all[all.len - 3..]:?}"

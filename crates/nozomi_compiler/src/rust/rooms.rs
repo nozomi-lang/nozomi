@@ -8,6 +8,9 @@
 //! The number of rounds is known before the first one, so `out` gets the memory for all of them
 //! at once. Then a push has no test whether there is room, and LLVM can work on several items at
 //! a time. See `nz::Room`.
+//!
+//! `out.extend (numbers.map (_ * 2))` and `numbers.map (_ * 2)` alone have a known number of
+//! items too: see `nz::vector_extend_counted`.
 
 use super::{may_leave, Printer};
 use crate::core::{Expr, Iter, Kind, Pat, Stmt, Ty};
@@ -73,6 +76,21 @@ fn has_known_rounds(iter: &Iter) -> bool {
             (Ty::Vector(_), _) => matches!(x.kind, Kind::Vector(_) | Kind::Move(_)),
             _ => false,
         },
+        _ => false,
+    }
+}
+
+/// Is it known how many items these steps give, before the first one? `nz::Rounds` has an `impl`
+/// for exactly these.
+pub(super) fn is_counted(steps: &Expr) -> bool {
+    match &steps.kind {
+        Kind::Std("items.range" | "items.copied" | "items.borrowed", _) => true,
+        Kind::Std("items.owned", xs) => matches!(xs[0].ty, Ty::Vector(_)),
+        Kind::Std("steps.chunks_of" | "steps.windows_of", _) => true,
+        Kind::Std("steps.map" | "steps.enumerate" | "steps.reversed" | "steps.take" | "steps.skip", xs) => {
+            is_counted(&xs[0])
+        }
+        Kind::Std("steps.zip" | "steps.zip_in_turn", xs) => xs.iter().all(is_counted),
         _ => false,
     }
 }
