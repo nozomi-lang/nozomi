@@ -1,0 +1,11 @@
+use Rust.shapes.Nick
+
+let is_tea (tag: &Nick) (name: &String) = tag == name
+
+/// Equal is what the crate says, also for two types.
+let main () =
+  let tag = Nick.new "Tea" 7
+  let name = "tEa"
+  print "#{tag == "tea"} #{tag == name} #{name == tag} #{is_tea tag name}"
+  print "#{tag != "rice"} #{"rice" != tag} #{tag == 7} #{tag != 8u32}"
+  if tag == name && name != "tea" then print name

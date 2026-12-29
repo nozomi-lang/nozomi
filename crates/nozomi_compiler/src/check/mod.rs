@@ -33,7 +33,7 @@ use crate::lanes::lanes;
 use crate::link::written_name;
 use crate::lint::Found;
 use crate::rust_crates::{
-    is_family, is_foreign, is_version_of, operator_key, trait_method, ASKED, INDEX, ITEM, LENT_ITEM, NEG, NOT,
+    is_family, is_foreign, is_version_of, operator_key, trait_method, ASKED, EQ, INDEX, ITEM, LENT_ITEM, NEG, NOT,
 };
 use crate::Whole;
 use exhaustive::*;

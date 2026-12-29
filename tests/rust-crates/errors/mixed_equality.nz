@@ -1,0 +1,7 @@
+use Rust.shapes.Nick
+
+let main () =
+  let tag = Nick.new "Tea" 7
+  print (tag == 'x')
+  print (tag == ["tea"])
+  print (true == tag)

@@ -2490,6 +2490,12 @@ impl Importer {
                     id.and_then(|id| docs.declared(id)).is_some_and(|d| self.names.contains_key(&d.path))
                 };
                 let Some(left) = imp.get("for") else { continue };
+
+                // Two values of one type are compared without a function of the crate.
+                if key == EQ && right.is_none_or(|right| right == left || is_any_type(right)) {
+                    continue;
+                }
+
                 let wanted = known(left) || left.get("primitive").is_some() && right.is_some_and(known);
 
                 if wanted && self.operators.insert((docs.name.clone(), id)) {
@@ -2555,10 +2561,11 @@ impl Importer {
             }
         }
 
-        let item = items.iter().find(|i| inner(i).0 == "function").ok_or("it has no function")?;
+        let item = items.iter().find(|i| inner(i).0 == "function" && name(i) != "ne").ok_or("it has no function")?;
         let version = *self.versions.entry(key.into()).or_default();
         let full = format!("Rust.{key}.{version}");
-        let path = Path::Method(left.clone(), Some((format!("::std::ops::{of}"), args)), name(item).into());
+        let module = if key == EQ { "cmp" } else { "ops" };
+        let path = Path::Method(left.clone(), Some((format!("::std::{module}::{of}"), args)), name(item).into());
         let (mut def, mut f) = self.signature(item, &full, path, &scope)?;
 
         if bounds.iter().any(|(p, _)| f.ret.mentions(p) && !f.params.iter().any(|t| t.mentions(p))) {
@@ -3195,6 +3202,14 @@ impl Importer {
         // `toml` shows some types of `toml_datetime`, which the program doesn't list.
         let known = self.docs.values().flatten().filter(|docs| self.is_known(&docs.name));
         known.filter_map(|docs| docs.reexport(declared)).min().map(String::from)
+    }
+}
+
+/// Is this the `T` of an impl, or a borrow of it?
+fn is_any_type(t: &Json) -> bool {
+    match t.get("borrowed_ref").and_then(|t| t.get("type")) {
+        Some(t) => is_any_type(t),
+        None => t.has("generic").is_some(),
     }
 }
 

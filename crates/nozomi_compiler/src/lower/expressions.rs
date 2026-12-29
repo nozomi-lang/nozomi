@@ -494,6 +494,18 @@ impl<'a> Lowerer<'a> {
         use BinOp::*;
 
         match op {
+            Eq | Ne
+                if a.ty.strip() != b.ty.strip()
+                    && (is_rust(a.ty.strip()) || is_rust(b.ty.strip()))
+                    && self.has_operator(EQ, &[&a, &b], span) =>
+            {
+                let same = self.rust_operator(EQ, vec![a, b], span);
+                if op == Eq {
+                    same
+                } else {
+                    ex(Kind::Not(bx(same)), Ty::Bool, span)
+                }
+            }
             Eq | Ne | Lt | Le | Gt | Ge => {
                 let (a, b) = (self.borrow(a), self.borrow(b));
                 ex(Kind::Compare(op, bx(a), bx(b)), Ty::Bool, span)

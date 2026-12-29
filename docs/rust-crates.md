@@ -149,6 +149,9 @@ let page (url: Url) = Page { pairs: url.query_pairs.collect, url }
   becomes a `�`, without an error, so that `String` is no longer the name of the file. If you
   need such files, give Rust the value that has the path, such as the `DirEntry`.
 
+
+`==` compares a Rust value with one of another type if its crate can do that, such as the
+`Bytes` of `bytes` with a text: `name == "tea"`.
 ## Types That Borrow
 
 What a Rust type has in its brackets counts, with the `&`s in it. The

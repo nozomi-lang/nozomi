@@ -31,7 +31,7 @@ pub use examples::has_examples;
 use crate::packages::{self, Packages};
 use crate::program::same_file;
 use crate::rust_crates::{
-    is_number, written_type, Crates, CratesFor, Derives, Found, Importer, Problem, RustFamily, RustModule, INDEX,
+    is_number, written_type, Crates, CratesFor, Derives, Found, Importer, Problem, RustFamily, RustModule, EQ, INDEX,
     INDEX_MUT, NEG, NOT,
 };
 use crate::steps::step;
@@ -2911,6 +2911,7 @@ impl Linker {
     fn expr(&mut self, e: &mut Expr) {
         let member = match &e.kind {
             ExprKind::Field(_, name) => name,
+            ExprKind::Binary(BinOp::Ne, ..) => EQ,
             ExprKind::Binary(op, ..) => op.text(),
             ExprKind::Index(..) => INDEX,
             ExprKind::Unary(UnOp::Neg, _) => NEG,

@@ -1736,6 +1736,38 @@ pub fn same_place<T>(a: T, b: T) -> [T; 2] {
     [a, b]
 }
 
+/// A name is equal to a text with other large letters, and to its number.
+#[derive(Debug, Clone)]
+pub struct Nick(pub String, pub u32);
+impl Nick {
+    pub fn new(name: &str, number: u32) -> Nick {
+        Nick(name.into(), number)
+    }
+}
+impl PartialEq<str> for Nick {
+    fn eq(&self, other: &str) -> bool {
+        self.0.eq_ignore_ascii_case(other)
+    }
+}
+impl PartialEq<Nick> for str {
+    fn eq(&self, other: &Nick) -> bool {
+        other == self
+    }
+}
+impl PartialEq<u32> for Nick {
+    fn eq(&self, other: &u32) -> bool {
+        self.1 == *other
+    }
+}
+impl<'a, T: ?Sized> PartialEq<&'a T> for Nick
+where
+    Nick: PartialEq<T>,
+{
+    fn eq(&self, other: &&'a T) -> bool {
+        self == *other
+    }
+}
+
 /// Types of a crate that only this one uses, and in two versions.
 pub mod packs {
     use shapes_packs::{Kilos, Pack, Weighed};

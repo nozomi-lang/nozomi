@@ -352,7 +352,10 @@ const OPERATORS: &[(&str, &str)] = &[
     ("Not", NOT),
     ("Index", INDEX),
     ("IndexMut", INDEX_MUT),
+    ("PartialEq", EQ),
 ];
+/// Only between two types: `bytes == "tea"`.
+pub const EQ: &str = "==";
 pub const NEG: &str = "-x";
 pub const NOT: &str = "!x";
 pub const INDEX: &str = "[]";
