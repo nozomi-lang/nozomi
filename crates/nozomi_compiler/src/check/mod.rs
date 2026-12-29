@@ -485,6 +485,8 @@ pub struct Checker<'a> {
     /// See `Facts::made_errors`.
     made_errors: HashMap<Span, Ty>,
     int_lits: Vec<(Span, Whole, Ty)>,
+    /// The keys that a Map is asked for or gets, which need an `==` and a hash.
+    map_keys: Vec<(Span, Ty)>,
     /// The `let`s of a name without a type, which is where a number gets one.
     untyped: Vec<(Span, Ty)>,
     /// The call in an `assert` that ends with a message, if one does, and what
@@ -836,6 +838,7 @@ impl<'a> Checker<'a> {
             variant_args: 0,
             jumps: Jumps::OutsideLoops,
             int_lits: Vec::new(),
+            map_keys: Vec::new(),
             untyped: Vec::new(),
             message_of_assert: None,
             ignored: Vec::new(),

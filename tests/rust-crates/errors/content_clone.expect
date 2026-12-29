@@ -1,0 +1,3 @@
+3: error[missing-impl]: this can't be copied
+6: error[missing-impl]: this can't be copied
+7: error[missing-impl]: this can't be copied

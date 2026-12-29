@@ -11,6 +11,7 @@ use std::str::FromStr;
 pub use shapes_base::*;
 
 pub mod calls;
+pub mod content;
 /// Some types of a crate that a program doesn't list.
 pub mod dates {
     pub use shapes_dates::{Day, Month};

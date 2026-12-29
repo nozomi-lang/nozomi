@@ -432,6 +432,7 @@ impl<'a> Checker<'a> {
         }
 
         self.solve(true);
+        self.check_map_keys();
         self.finish();
     }
 
@@ -715,6 +716,13 @@ impl<'a> Checker<'a> {
         // `<` on its own: an order, maybe partial. Floats have one (only
         // `==` is missing); `sort` and `max` need `Ord`, which they don't.
         if tr == "Compare" {
+            // `cup 1.5 < cup 2.5` is fine in Rust, and only `Ord` is missing.
+            if self.is_rust(ty) && self.implements(ty, "Ord") == Some(false) {
+                let Ty::Con(n, _) = self.resolve(ty) else { return Some(false) };
+                let has_order = self.impls.get(&n).is_some_and(|all| all.iter().any(|t| t == "Ord"));
+                return if has_order { self.rust_type_has(ty, tr) } else { Some(false) };
+            }
+
             let is_float = matches!(self.resolve(ty), Ty::Con(ref n, _) if FLOATS.contains(&n.as_str()))
                 || matches!(self.resolve(ty), Ty::Var(v) if matches!(self.vars[v as usize].kind, Kind::Float | Kind::Num | Kind::Parsed));
             return if is_float { Some(true) } else { self.implements(ty, "Ord") };
@@ -782,12 +790,16 @@ impl<'a> Checker<'a> {
                 let has = |t: &str| self.impls.get(n).is_some_and(|v| v.iter().any(|x| x == t));
 
                 if has(tr) {
+                    if n.starts_with("Rust.") {
+                        return self.rust_type_has(ty, tr);
+                    }
+
                     let Some(bounds) = self.conditions.get(&(n.into(), tr.into())) else {
                         let marker = self
                             .structs
                             .get(n)
                             .is_some_and(|s| s.fields.iter().all(|(_, t)| !crate::lower::mentions(t, &s.params)));
-                        return if n.starts_with("Rust.") || marker { Some(true) } else { all(self, &args) };
+                        return if marker { Some(true) } else { all(self, &args) };
                     };
                     let fits =
                         |(a, bounds): (_, &Vec<String>)| every(&mut bounds.iter().map(|tr| self.implements(a, tr)));
@@ -999,6 +1011,44 @@ impl<'a> Checker<'a> {
         });
         let e = self.error("missing-impl", span, message);
         e.help = help;
+    }
+
+    /// Not for a type parameter: only its calls say what it is.
+    pub(super) fn check_map_keys(&mut self) {
+        let mut told = HashSet::new();
+
+        for (span, key) in std::mem::take(&mut self.map_keys) {
+            let mut params = Vec::new();
+            self.free_params(&key, &mut params);
+
+            if !params.is_empty() || self.has_open(&key) {
+                continue;
+            }
+
+            let lacking: Vec<&str> =
+                ["Eq", "Hash"].into_iter().filter(|tr| self.implements(&key, tr) == Some(false)).collect();
+
+            if lacking.is_empty() || !told.insert(self.show(&key)) {
+                continue;
+            }
+
+            let shown = self.show(&key);
+
+            let key = self.resolve(&key);
+            let own = match &key {
+                Ty::Con(n, _) if n.starts_with("Rust.") => None,
+                Ty::Con(n, _) if self.structs.contains_key(n) => Some("struct"),
+                Ty::Con(n, _) if self.enums.contains_key(n) => Some("enum"),
+                _ => None,
+            };
+            let help = match (own, self.missing_in(&key, lacking[0])) {
+                (_, Some((part, _))) => Some(format!("it could be one if `{}` had both", self.show(&part))),
+                (Some(kind), None) => Some(format!("derive it: `{kind} {shown} deriving {}`", lacking.join(", "))),
+                (None, None) => None,
+            };
+            let message = format!("a `{shown}` can't be the key of a Map, which needs `Eq` and `Hash`");
+            self.error("missing-impl", &span, message).help = help;
+        }
     }
 
     pub(super) fn need(&mut self, ty: &Ty, tr: &str, span: &Span) {

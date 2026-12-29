@@ -1,0 +1,33 @@
+struct Place
+  x: u32
+
+struct Pair<T> deriving Eq, Hash
+  a: T
+
+enum Side deriving Eq
+  | Left
+  | Right
+
+let count<K> (counts: &mut Map<K, u32>) (key: K) =
+  counts[key] = 1
+
+let main () =
+  let mut places: Map<Place, u32> = Map.new
+  places.insert (Place { x: 1 }) 1
+  print (places.get (Place { x: 1 })).is_some
+
+  let mut floats: Map<f64, u32> = Map.new
+  floats[1.5] = 1
+
+  let mut pairs: Map<Pair<f64>, u32> = Map.new
+  pairs[Pair { a: 1.5 }] += 1
+
+  let sides: Map<(u32, Side), u32> = Map.new
+  print (sides.contains_key (1, .Left))
+
+  // These can be keys.
+  let mut good: Map<(String, Pair<u32>), f64> = Map.new
+  good.insert ("tea", Pair { a: 1 }) 1.5
+  let mut counts: Map<String, u32> = Map.new
+  count counts "tea"
+  print "#{good.len} #{counts.len}"

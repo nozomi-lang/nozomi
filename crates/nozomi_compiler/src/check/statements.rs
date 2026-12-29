@@ -256,6 +256,12 @@ impl<'a> Checker<'a> {
         ty == "Map" || self.sorted_map.as_deref() == Some(ty)
     }
 
+    fn note_map_key(&mut self, map: &str, key: &Ty, span: &Span) {
+        if map == "Map" {
+            self.map_keys.push((span.clone(), key.clone()));
+        }
+    }
+
     /// Is this the library's `Set` or `SortedMap`?
     pub(super) fn is_set_or_map(&self, ty: &str) -> bool {
         [&self.set, &self.sorted_map].iter().any(|of| of.as_deref() == Some(ty))
@@ -380,6 +386,7 @@ impl<'a> Checker<'a> {
 
                 if self.has_entries(&n) {
                     self.map_targets.insert(target.span.clone());
+                    self.note_map_key(&n, &args[0], &idx.span);
                     let it = self.infer(idx);
                     self.expect(&args[0], &it, &idx.span);
                     return args[1].clone();
@@ -428,6 +435,7 @@ impl<'a> Checker<'a> {
             let t = match self.resolve(&bt) {
                 Ty::Con(n, args) if self.has_entries(&n) => {
                     self.expect(&args[0], &it, &idx.span);
+                    self.note_map_key(&n, &args[0], &idx.span);
                     self.check_race(base, &base.span);
                     self.map_entries.push((e.span.clone(), args[1].clone()));
                     args[1].clone()

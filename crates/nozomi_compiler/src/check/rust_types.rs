@@ -231,6 +231,23 @@ impl<'a> Checker<'a> {
         found.and_then(|m| m.2.clone()).unwrap_or_default()
     }
 
+    /// Does this type of a crate have a trait of Nozomi that some of its kind have? A `Found<T>`
+    /// has an `==` only if the `T` has one.
+    pub(super) fn rust_type_has(&self, t: &Ty, tr: &str) -> Option<bool> {
+        let in_rust = match tr {
+            "Eq" => "PartialEq",
+            "Compare" => "PartialOrd",
+            "Ord" | "Hash" | "Display" => tr,
+            // Lowering looks at what is copied.
+            _ => return Some(true),
+        };
+
+        match self.may_have_of_std(t, in_rust) {
+            true if self.has_open(t) => None,
+            has => Some(has),
+        }
+    }
+
     /// The same for a trait of Rust's library, for the types that are Rust's there too.
     fn may_have_of_std(&self, t: &Ty, tr: &str) -> bool {
         let t = self.resolve(t);

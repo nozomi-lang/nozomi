@@ -1,0 +1,4 @@
+error[missing-impl]: a `Place` can't be the key of a Map, which needs `Eq` and `Hash`
+error[missing-impl]: a `f64` can't be the key of a Map, which needs `Eq` and `Hash`
+error[missing-impl]: a `Pair<f64>` can't be the key of a Map, which needs `Eq` and `Hash`
+error[missing-impl]: a `(u32, Side)` can't be the key of a Map, which needs `Eq` and `Hash`

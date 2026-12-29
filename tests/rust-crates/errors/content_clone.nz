@@ -1,0 +1,8 @@
+use Rust.shapes.content.{cup, plain}
+
+let copy<T: Clone> (x: &T) : T = x.clone
+
+let main () =
+  print "#{plain.clone:?}"
+  print "#{(cup plain).clone:?}"
+  print "#{copy plain:?}"

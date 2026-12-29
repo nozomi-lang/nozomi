@@ -1,0 +1,21 @@
+use Rust.shapes.content.{cup, plain, Cup, Plain}
+
+struct Kept deriving Eq
+  cup: Cup<Plain>
+
+let same<T: Eq> (a: &T) (b: &T) : bool = a == b
+let largest<T: Ord> (items: &Vector<T>) : &T? = items.max
+
+let main () =
+  print (plain == plain)
+  print (plain != plain)
+  print (cup plain == cup plain)
+  print (Some plain == None)
+  print (same plain plain)
+  print (plain < plain)
+  print (largest &[plain]).is_some
+  print plain
+  let mut counts: Map<Cup<Plain>, u32> = Map.new
+  counts.insert plain 1
+  let mut floats: Map<Cup<f64>, u32> = Map.new
+  floats[cup 1.5] = 1

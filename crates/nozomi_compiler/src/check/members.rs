@@ -321,6 +321,11 @@ impl<'a> Checker<'a> {
                 self.need_unsafe(span, &format!("`{name}` on a raw pointer"));
             }
 
+            if let (Ty::Con(_, args), "Map", "insert" | "get" | "get_mut" | "remove" | "contains_key") = (rt, key, name)
+            {
+                self.map_keys.push((span.clone(), args[0].clone()));
+            }
+
             if let (Ty::Con(_, args), "Vector") = (rt, key) {
                 match name {
                     "fill_next" => self.need_unsafe(span, "calling `fill_next`"),
