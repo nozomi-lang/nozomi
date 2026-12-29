@@ -112,6 +112,7 @@ nozomi eval <expression>        print what an expression gives: `-` reads it
                                 from the standard input
 nozomi test                     run the tests in this folder: a file, a folder
                                 or a part of a name chooses some of them,
+                                --promote updates `Test.record` in the source,
                                 --check-unsafe is as for `run`, and --seed <n>
                                 gives `Test.check` the same inputs again
 nozomi build <file.nz>          make a program: -o <path> names it, --debug
@@ -263,6 +264,9 @@ fn main() -> ExitCode {
         let clears = !flags.iter().any(|f| f == "--no-clear");
 
         if flags.iter().any(|f| f == "--watch") {
+            if rest.first().is_some_and(|a| a == "test") && rest.iter().any(|a| a == "--promote") {
+                return refused("`--promote` can't be used with `--watch`");
+            }
             return watch::command(&rest, clears);
         }
 

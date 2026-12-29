@@ -1080,6 +1080,10 @@ let main () = print (unsold [Item { price: 5, is_sold: false }]).len
 If the function stops, `nozomi test` looks for a smaller input that stops it too, shows
 that one, and a number that makes the same inputs again: `nozomi test --seed 2751`.
 
+`Test.record value "expected"` compares a text with what is written in the source (use
+`"#{x:?}"` for other values). When it changes, `nozomi test` shows the lines that differ,
+and `nozomi test --promote` writes the new text back into the file. Start with `""`.
+
 An example in a comment above a function or a type runs as a test too. It is
 indented by four spaces more than the comment:
 
@@ -1192,7 +1196,7 @@ value is marked with `!`, which isn't part of its name.
 | Floats | `sqrt`, `abs`, `floor`, `ceil`, `round`, `min x`, `max x`, `pow x`, `exp`, `ln`, `log2`, `log10`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `y.atan2 x`, `x.mul_add a b` (`x * a + b`, rounded once), `is_nan`, `is_infinite`, `is_finite`, `total_cmp x`, `f64.from n`, `f64.PI`, `f64.MAX`, `f64.MIN` and `f64.INFINITY`. They have no `Ord`: `xs.sort_with f64.total_cmp` |
 | `char` | `is_digit`, `is_alphabetic`, `is_alphanumeric`, `is_whitespace`, `is_uppercase`, `is_lowercase`, `is_punctuation`, `to_digit`, `lower`, `upper` |
 | `Verify` | Needs `use Nozomi.Verify`. `Verify.check` tries every state of a model, and gives `Proved` with its `states`, or a `Problem`: [Every State of a Model](#every-state-of-a-model) |
-| `Test` | Needs `use Nozomi.Test`. `Test.check fun gen -> …` for a [`#[test]`](#tests), with `~cases:1000` before the `fun` for more inputs. `gen` makes a `bool`, `i32`, `u32`, `i64`, `u64`, `f64`, `char` or `string`, `below n`, `vector (fun g -> g.i32)` and `choose ["up", "down"]` |
+| `Test` | Needs `use Nozomi.Test`. `Test.check fun gen -> …` for a [`#[test]`](#tests), with `~cases:1000` before the `fun` for more inputs. `gen` makes a `bool`, `i32`, `u32`, `i64`, `u64`, `f64`, `char` or `string`, `below n`, `vector (fun g -> g.i32)` and `choose ["up", "down"]`. `Test.record value "expected"` checks a recorded text, and `nozomi test --promote` updates it |
 | `Time` | `secs n`, `millis n`, `micros n` and `nanos n` make a Duration (`as_secs`, `as_millis`, `as_micros`, `as_nanos`), with `+`, `-` and an order: `start.elapsed > secs 1 + millis 500`. `Time.now` gives an Instant for measuring: `start.elapsed`, or `later - earlier`, `Time.unix_secs` and `Time.unix_millis` the time since 1970 for logs, and `await Time.sleep d` waits |
 | `Io` | `Io.read_all`, `Io.read_line` (an Option), `Io.write_bytes bytes` |
 | `Fs` | `read path`, `write path text`, `read_bytes path`, `write_bytes path bytes`, `append path text`, `append_bytes path bytes`, `open path` (a File, for `file.read text`! and `file.read_bytes bytes`! in parts, [below](#large-files)), `create path` (a Writer, for `file.write text`!, `file.write_bytes bytes`! and `file.flush`!), `metadata path` (`size`, `is_file`, `is_dir`, `is_link` and `modified`), `read_dir path` (a sorted Vector of entries with `name`, `path`, `is_file`, `is_dir` and `is_link`), `mkdir_all path`, `remove path` (never a full folder), `remove_all path` (a folder with everything in it), `rename from to`, `copy from to`: all give a Result. `exists path`, `is_file path` and `is_dir path` give a bool |

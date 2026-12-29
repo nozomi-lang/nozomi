@@ -241,3 +241,5 @@ let check ~cases rule =
 
   // What stops the test from here on has nothing to do with the input.
   Intrinsics.test_note ""
+
+let record (value: &String) (expected: &String) = Intrinsics.test_record value expected

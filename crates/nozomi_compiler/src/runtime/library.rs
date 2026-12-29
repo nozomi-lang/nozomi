@@ -33,8 +33,15 @@ pub fn message(e: Error) -> std::string::String {
 }
 
 /// `Test.check` in a crate: nobody asks, and a panic has no place for its input.
-pub fn test_given() -> String { String::new() }
+pub fn test_given() -> String {
+    String::new()
+}
 pub fn test_note(_: Str<'_>) {}
+pub fn test_record(value: Str<'_>, expected: Str<'_>, at: &str) {
+    if value.0 != expected.0 {
+        stop(&format!("the recorded output changed\n  expected: {:?}\n  got:      {:?}", expected.0, value.0), at, "")
+    }
+}
 
 /// For `Env.args`.
 fn command_line() -> Vec<std::string::String> {

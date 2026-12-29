@@ -176,7 +176,7 @@ let main () =
 /// The examples in the docs of a module run as those of any other file do.
 #[test]
 fn the_examples_of_the_library() {
-    for (module, examples) in [("Verify", 3), ("Test", 2)] {
+    for (module, examples) in [("Verify", 3), ("Test", 3)] {
         let folder = for_test(&format!("testing-examples-{module}"));
         let docs = nozomi_compiler::link::library_types(module).unwrap();
         let docs: Vec<&str> = docs.lines().filter(|line| line.starts_with("///")).collect();

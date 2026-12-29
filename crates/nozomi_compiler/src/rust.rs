@@ -2857,6 +2857,13 @@ impl{args} nz::Show for {name}{args} {{
                 self.expr(&xs[0]);
                 put!(self, ", at)");
             }
+            "test.record" => {
+                put!(self, "nz::test_record(");
+                self.expr(&xs[0]);
+                put!(self, ", ");
+                self.expr(&xs[1]);
+                put!(self, ", at)");
+            }
             "string.write" => {
                 let Kind::Ref(arg) = &xs[1].kind else { unreachable!() };
                 let Kind::Format(parts) = &arg.kind else { unreachable!() };

@@ -38,3 +38,9 @@ impl Gen
 ///       let points = gen.vector (fun g -> point &mut g)
 ///       assert points.len <= 100
 val check : ~cases:usize = 100 -> (&mut Gen -> ()) -> ()
+
+/// Compares a text with what was recorded in the source. If they differ, `nozomi test`
+/// shows the difference, and `nozomi test --promote` writes the new text into the file.
+///
+///     Test.record "#{[1u32, 2, 3]:?}" "[1, 2, 3]"
+val record : &String -> &String -> ()

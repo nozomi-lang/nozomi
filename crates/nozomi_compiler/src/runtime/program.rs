@@ -86,7 +86,77 @@ pub fn test_given() -> String {
 }
 pub fn test_note(line: Str<'_>) {
     let note = &mut CHECKS.lock().unwrap().1;
-    if line.0.is_empty() { note.clear() } else { note.push_str(line.0) }
+    if line.0.is_empty() {
+        note.clear()
+    } else {
+        note.push_str(line.0)
+    }
+}
+struct Record {
+    at: std::string::String,
+    value: std::string::String,
+    changed: bool,
+    conflict: bool,
+}
+static RECORDS: Mutex<Vec<Record>> = Mutex::new(Vec::new());
+fn is_promoting() -> bool {
+    crate::HIDDEN_ARGUMENTS == 3 && std::env::args().nth(2).is_some_and(|a| a.split(' ').any(|w| w == "promote"))
+}
+fn flush_records() {
+    let Ok(mut records) = RECORDS.try_lock() else { return };
+    if records.is_empty() {
+        return;
+    }
+    let mut err = std::io::stderr();
+    let _ = writeln!(err, "\u{1}records {}", records.len());
+    for r in records.drain(..) {
+        let flag = if r.conflict {
+            'X'
+        } else if r.changed {
+            '!'
+        } else {
+            '='
+        };
+        let _ = write!(err, "{flag} {} {}\n{}{}", r.at.len(), r.value.len(), r.at, r.value);
+    }
+}
+pub fn test_record(value: Str<'_>, expected: Str<'_>, at: &str) {
+    if is_promoting() {
+        let mut records = RECORDS.lock().unwrap();
+        let changed = value.0 != expected.0;
+        if let Some(existing) = records.iter_mut().find(|r| r.at == at) {
+            if existing.value != value.0 {
+                existing.conflict = true;
+            }
+            if changed {
+                existing.changed = true;
+            }
+        } else {
+            records.push(Record { at: at.to_string(), value: value.0.to_string(), changed, conflict: false });
+        }
+        return;
+    }
+    if value.0 == expected.0 {
+        return;
+    }
+    if crate::HIDDEN_ARGUMENTS == 3 {
+        flush();
+        let _ = write!(
+            std::io::stderr(),
+            "\u{1}record-diff {} {} {}\n{}{}{}",
+            at.len(),
+            expected.0.len(),
+            value.0.len(),
+            at,
+            expected.0,
+            value.0
+        );
+        if let Ok(checks) = CHECKS.try_lock() {
+            let _ = write!(std::io::stderr(), "{}", checks.1);
+        }
+        std::process::exit(1)
+    }
+    stop(&format!("the recorded output changed\n  expected: {:?}\n  got:      {:?}", expected.0, value.0), at, "")
 }
 /// `more` is what a Rust crate adds, before the calls.
 fn stop(message: &str, at: &str, more: &str) -> ! {
@@ -103,6 +173,7 @@ fn stop(message: &str, at: &str, more: &str) -> ! {
         let _ = write!(std::io::stderr(), "{}", checks.1);
     }
 
+    flush_records();
     std::process::exit(1)
 }
 pub fn fail(e: &impl Show) -> ! {
@@ -110,6 +181,7 @@ pub fn fail(e: &impl Show) -> ! {
     let mut s = String::new();
     e.display(&mut s);
     eprintln!("error: {}", &*s);
+    flush_records();
     std::process::exit(1)
 }
 /// Run the program on a thread with a large stack, for deep recursion.
@@ -123,6 +195,7 @@ pub fn start(main: impl FnOnce() + Send + 'static) {
 
         main();
         flush();
+        flush_records();
     });
 
     if t.expect("cannot start the program's thread").join().is_err() {
@@ -133,7 +206,9 @@ pub fn start(main: impl FnOnce() + Send + 'static) {
 // ---- the command line
 
 /// For `Env.args`.
-fn command_line() -> Vec<std::string::String> { std::env::args().skip(crate::HIDDEN_ARGUMENTS).collect() }
+fn command_line() -> Vec<std::string::String> {
+    std::env::args().skip(crate::HIDDEN_ARGUMENTS).collect()
+}
 /// A program without parameters does no more with its arguments, and is smaller
 /// for it.
 pub fn check_arguments() {
@@ -209,9 +284,13 @@ from_arg!("a number": f32 f64);
 from_arg!("`true` or `false`": bool);
 impl FromArg for String {
     const WHAT: &'static str = "text";
-    fn from_arg(s: &str) -> Option<Self> { Some(std::string::String::from(s).into()) }
+    fn from_arg(s: &str) -> Option<Self> {
+        Some(std::string::String::from(s).into())
+    }
 }
 
 /// See `library.rs`. An error ends a program, so nothing has to catch it.
 struct EndsHere;
-fn with_panics(job: &(dyn Fn() + Sync), run: impl FnOnce(&(dyn Fn() + Sync))) { run(job) }
+fn with_panics(job: &(dyn Fn() + Sync), run: impl FnOnce(&(dyn Fn() + Sync))) {
+    run(job)
+}

@@ -875,6 +875,13 @@ impl<'a> Lowerer<'a> {
                 let text = self.arg(&args[0].1, None);
                 std(Kind::Std("test.note", vec![self.borrow(text)]))
             }
+            ("Intrinsics", "test_record") => {
+                let value = self.arg(&args[0].1, None);
+                let expected = self.arg(&args[1].1, None);
+                let name = self.cx.key.as_ref().and_then(|key| self.names.get(key));
+                self.refusing.extend(name.cloned());
+                std(Kind::Std("test.record", vec![self.borrow(value), self.borrow(expected)]))
+            }
             ("Intrinsics", "free") => {
                 let p = self.arg(&args[0].1, None);
                 let t = p.ty.strip().clone();

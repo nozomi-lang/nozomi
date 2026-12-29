@@ -1,6 +1,7 @@
 //! `nozomi test`: runs the functions with `#[test]` above them, each on its
 //! own, and shows what went wrong in those that fail.
 
+mod record;
 mod smallest;
 
 use crate::report::build_failed;
@@ -46,6 +47,7 @@ enum Failed {
 /// What the command line says about all tests.
 struct Options {
     in_miri: bool,
+    promote: bool,
     /// For the inputs of `Test.check`.
     seed: u32,
 }
@@ -66,11 +68,14 @@ pub fn command(args: &[String]) -> ExitCode {
         paths.push(".");
     }
 
-    let (mut passed, mut failed, mut broken) = (0, 0, Vec::new());
+    let (mut passed, mut failed, mut broken, mut promote_failed) = (0, 0, Vec::new(), false);
 
     for program in choose(&paths) {
         match run_all(&program, &names, &options) {
-            Ok((good, bad)) => (passed, failed) = (passed + good, failed + bad),
+            Ok((good, bad, problem)) => {
+                (passed, failed) = (passed + good, failed + bad);
+                promote_failed |= problem;
+            }
             Err(_) => broken.push(program.main),
         }
     }
@@ -89,11 +94,12 @@ pub fn command(args: &[String]) -> ExitCode {
     }
 
     broken.iter().for_each(|main| eprintln!("the tests of `{}` didn't run", main.display()));
-    ExitCode::from((failed > 0 || !broken.is_empty()) as u8)
+    ExitCode::from((failed > 0 || !broken.is_empty() || promote_failed) as u8)
 }
 
 fn read_options(args: &[String]) -> Result<(Options, Vec<&String>), String> {
-    let mut options = Options { in_miri: false, seed: RandomState::new().build_hasher().finish() as u32 % 1_000_000 };
+    let mut options =
+        Options { in_miri: false, promote: false, seed: RandomState::new().build_hasher().finish() as u32 % 1_000_000 };
     let mut others = Vec::new();
     let mut args = args.iter();
 
@@ -102,6 +108,7 @@ fn read_options(args: &[String]) -> Result<(Options, Vec<&String>), String> {
 
         match name {
             "--check-unsafe" if value.is_none() => options.in_miri = true,
+            "--promote" if value.is_none() => options.promote = true,
             "--seed" => {
                 let seed = value.or_else(|| args.next().map(|a| a.as_str())).and_then(|seed| seed.parse().ok());
                 options.seed = seed.ok_or("`--seed` needs the number that a failed test shows: `--seed 2751`")?;
@@ -141,8 +148,8 @@ fn choose(paths: &[&str]) -> Vec<Chosen> {
     chosen
 }
 
-/// Run the tests of one program: how many passed, and how many failed.
-fn run_all(program: &Chosen, names: &[&str], options: &Options) -> Result<(usize, usize), ExitCode> {
+/// Run the tests of one program: how many passed, how many failed, and whether `--promote` failed.
+fn run_all(program: &Chosen, names: &[&str], options: &Options) -> Result<(usize, usize, bool), ExitCode> {
     let path = &*program.main.to_string_lossy();
     let source = std::fs::read_to_string(path).map_err(|e| {
         eprintln!("{path}: {e}");
@@ -160,8 +167,8 @@ fn run_all(program: &Chosen, names: &[&str], options: &Options) -> Result<(usize
             is_here && (names.is_empty() || names.iter().any(|name| test.name.contains(name)))
         };
         let tests: Vec<(usize, &Test)> = tests.iter().enumerate().filter(|(_, t)| is_chosen(t)).collect();
-        let failed = run_each(&runner, &tests, &sources, &work.folder, options.seed);
-        (tests.len() - failed, failed)
+        let (failed, promote_failed) = run_each(&runner, &tests, &sources, &work.folder, options);
+        (tests.len() - failed, failed, promote_failed)
     });
     result
 }
@@ -182,32 +189,57 @@ fn prepare(path: &str, source: &str, work: &Path, in_miri: bool) -> Result<(Runn
     Ok((Runner::Program(program), tests, sources))
 }
 
-/// Run these tests on every core, and give how many failed.
-fn run_each(runner: &Runner, tests: &[(usize, &Test)], sources: &Sources, work: &Path, seed: u32) -> usize {
+/// Run these tests on every core, and give how many failed and whether `--promote` failed.
+fn run_each(
+    runner: &Runner,
+    tests: &[(usize, &Test)],
+    sources: &Sources,
+    work: &Path,
+    options: &Options,
+) -> (usize, bool) {
     let (next, results) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     // Miri takes about a second for a large input.
     let in_miri = matches!(runner, Runner::Miri(_));
     let most_cases = if in_miri { 10 } else { u32::MAX };
     let has_checks = sources.files().any(|(path, ..)| path == "std/test.nz");
+    let seed_num = options.seed;
+    let promote = options.promote;
     let run = || {
         keep_blocks();
 
         while let Some((number, test)) = tests.get(next.fetch_add(1, Ordering::Relaxed)) {
             let run = |asked: &str, until| runner.run(*number, test, sources, work, asked, until);
             let command =
-                format!("nozomi test {}{} --seed {seed}", test.name, if in_miri { " --check-unsafe" } else { "" });
-            let seed = Seed { number: seed, command };
-            let said = match run(&format!("{most_cases} {}", seed.number), None) {
-                Ok(()) => Ok(()),
-                Err(Failed::Itself(said)) => Err(explained(said, &seed, |asked, until| {
-                    run(asked, Some(until)).map_err(|(Failed::Itself(said) | Failed::Stopped(said))| said)
-                })),
-                // It had no time to say what its input was.
-                Err(Failed::Stopped(said)) if has_checks => Err(format!("{}\n{}", said.trim_end(), seed.again())),
-                Err(Failed::Stopped(said)) => Err(said),
+                format!("nozomi test {}{} --seed {seed_num}", test.name, if in_miri { " --check-unsafe" } else { "" });
+            let seed = Seed { number: seed_num, command };
+            let asked = if promote {
+                format!("{most_cases} {} promote", seed.number)
+            } else {
+                format!("{most_cases} {}", seed.number)
             };
-            results.lock().unwrap().push((*number, *test, said));
+            let (said, recorded) = match run(&asked, None) {
+                Ok(out) => {
+                    let (_, recorded) = if promote { record::take_records(out) } else { (out, Vec::new()) };
+                    (Ok(()), recorded)
+                }
+                Err(Failed::Itself(said)) => {
+                    let (said, recorded) = if promote { record::take_records(said) } else { (said, Vec::new()) };
+                    let said = explained(said, &seed, |asked, until| {
+                        run(asked, Some(until))
+                            .map(|_| ())
+                            .map_err(|(Failed::Itself(said) | Failed::Stopped(said))| said)
+                    });
+                    (Err(record::explained(said)), recorded)
+                }
+                // It had no time to say what its input was.
+                Err(Failed::Stopped(said)) => {
+                    let (said, recorded) = if promote { record::take_records(said) } else { (said, Vec::new()) };
+                    let said = if has_checks { format!("{}\n{}", said.trim_end(), seed.again()) } else { said };
+                    (Err(said), recorded)
+                }
+            };
+            results.lock().unwrap().push((*number, *test, said, recorded));
         }
     };
     std::thread::scope(|scope| {
@@ -220,18 +252,33 @@ fn run_each(runner: &Runner, tests: &[(usize, &Test)], sources: &Sources, work: 
     let mut results = results.into_inner().unwrap();
     results.sort_by_key(|r| r.0);
     let mut failed = 0;
+    let mut all_records = Vec::new();
 
-    for (_, test, said) in results {
+    for (_, test, said, recorded) in results {
+        all_records.extend(recorded);
         let Err(said) = said else { continue };
         println!("`{}` failed, {}\n{}\n", test.name, sources.place(&test.span), said.trim_end());
         failed += 1;
     }
 
-    failed
+    let mut promote_failed = false;
+
+    if promote && !all_records.is_empty() {
+        let (promoted, problems) = record::promote(sources, &all_records);
+        for place in promoted {
+            println!("promoted {place}");
+        }
+        for problem in problems {
+            eprintln!("{problem}");
+            promote_failed = true;
+        }
+    }
+
+    (failed, promote_failed)
 }
 
 impl Runner {
-    /// What a test printed, if it failed. `asked` is for `Test.check`. If the test still
+    /// What a test printed. `asked` is for `Test.check` and `--promote`. If the test still
     /// runs after `until`, it is stopped.
     fn run(
         &self,
@@ -241,13 +288,13 @@ impl Runner {
         work: &Path,
         asked: &str,
         until: Option<Instant>,
-    ) -> Result<(), Failed> {
+    ) -> Result<String, Failed> {
         match self {
             Runner::Interpreter(file, facts) => {
                 let (result, mut said) = eval::run_test(file, &test.name, facts.clone());
 
                 match result {
-                    Ok(0) => return Ok(()),
+                    Ok(0) => return Ok(said),
                     Ok(_) => {}
                     Err(e) => said.push_str(&stopped_at(sources, &e)),
                 }
@@ -263,7 +310,7 @@ impl Runner {
                 let status = status.map_err(|e| Failed::Itself(format!("cannot run the test: {e}")))?;
 
                 match status.success() {
-                    true => Ok(()),
+                    true => Ok(read(&file)),
                     false if status.code() == Some(1) => Err(Failed::Itself(read(&file))),
                     false => Err(Failed::Stopped(format!("{}it was stopped: {status}", read(&file)))),
                 }
@@ -274,7 +321,7 @@ impl Runner {
                 let mut say = |line: &str| drop(writeln!(out, "{line}"));
 
                 match program.run(&[number.to_string(), asked.into()], own.into(), &mut say) {
-                    Ok((0, None)) => Ok(()),
+                    Ok((0, None)) => Ok(read(&file)),
                     Ok((_, None)) => Err(Failed::Itself(read(&file))),
                     Ok((_, Some(e))) => Err(Failed::Stopped(read(&file) + &drawn(&program.built.sources, &e, "error"))),
                     Err(BuildError::Tool(problem) | BuildError::Elsewhere(problem)) => Err(Failed::Itself(problem)),
