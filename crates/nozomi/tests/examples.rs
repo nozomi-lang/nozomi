@@ -1,0 +1,56 @@
+//! `examples/task_list` and `examples/notes`, whose tests need no terminal and no network.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// A copy of the example. The crates stay in its `target`, so they are built only once.
+fn example(name: &str) -> PathBuf {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
+    let (from, to) = (root.join("examples").join(name), root.join("target/examples-tested").join(name));
+    fs::create_dir_all(to.join("src")).unwrap();
+
+    for folder in ["", "src"] {
+        for entry in fs::read_dir(from.join(folder)).unwrap().map(Result::unwrap) {
+            if entry.file_type().unwrap().is_file() {
+                fs::copy(entry.path(), to.join(folder).join(entry.file_name())).unwrap();
+            }
+        }
+    }
+
+    to
+}
+
+/// Did it end well, and what did it print?
+fn run(command: &mut Command) -> (bool, String) {
+    let out = command.output().unwrap();
+    (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr))
+}
+
+fn tests_pass(folder: &Path) {
+    let (is_good, out) = run(Command::new(env!("CARGO_BIN_EXE_nozomi")).arg("test").current_dir(folder));
+    assert!(is_good && out.ends_with(" tests passed\n"), "{out}");
+}
+
+#[test]
+fn the_task_list_draws_itself() {
+    tests_pass(&example("task_list"));
+}
+
+#[test]
+fn the_notes_can_be_found_again() {
+    let folder = example("notes");
+    tests_pass(&folder);
+
+    let mut build = Command::new(env!("CARGO_BIN_EXE_nozomi"));
+    let (is_built, out) = run(build.args(["build", "-o", "target/notes"]).current_dir(&folder));
+    assert!(is_built, "{out}");
+
+    let file = folder.join("target/notes.db");
+    _ = fs::remove_file(&file);
+    let notes = |args: &[&str]| run(Command::new(folder.join("target/notes")).args(args).env("NOTES_FILE", &file));
+    assert_eq!(notes(&["add", "Buy", "green", "tea", "--tag", "shop"]), (true, "note 1\n".into()));
+    let (is_found, out) = notes(&["search", "tea"]);
+    assert!(is_found && out.contains("Buy green tea #shop\n      Buy green [tea]\n"), "{out}");
+    assert_eq!(notes(&["show", "7"]), (false, "error: there is no note #7\n".into()));
+}

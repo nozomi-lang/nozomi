@@ -1,0 +1,24 @@
+use Crate.App.Task
+use Rust.serde_json.{from_str, to_string_pretty}
+
+/// The tasks in this file. One that isn't there yet has none.
+let load (path: &String) : Result<Vector<Task>, Error> =
+  return Ok [] if !(Fs.exists path)
+  Ok (try from_str (try Fs.read path))
+
+/// Writes next to the file first, so that a full disk doesn't cost the old tasks.
+let save (path: &String) (tasks: &Vector<Task>) : Result<(), Error> =
+  let draft = "#{path}.new"
+  try Fs.write draft (try to_string_pretty tasks)
+  try Fs.rename draft path
+
+#[test]
+let keeps_tasks_in_a_file () : Result<(), Error> =
+  let path = "target/test_store.json"
+  try Fs.mkdir_all "target"
+  let tasks = [Task.new "tea", Task { title: "rice", is_done: true, priority: .High }]
+  try save path tasks
+  assert try load path == tasks
+  try Fs.remove path
+  assert (try load path).is_empty
+  Ok ()

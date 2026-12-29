@@ -38,6 +38,8 @@ Each is a whole program, and its `.out` file has what it prints. Start one with
 | [`ids`](ids) | A package that uses a Rust crate, `regex` |
 | [`shop`](shop) | A Rust workspace, and a Nozomi tool that uses its types. In `shop/report`: `nozomi run ../orders.txt --late`. Its crate `pricing` is [written in Nozomi](shop/pricing/pricing.nz), for a program in Rust. In `shop`: `cargo run -p checkout orders.txt` |
 | [`links`](links) | Finds dead links and missing `#heading` anchors in Markdown files, with `clap`, `serde_json`, `packages/http`, `Test.check`, `Test.record`, and a Cargo caller using `nozomi build --crate` with `--depfile` |
+| [`task_list`](task_list) | A task list for the terminal, with `ratatui` and `crossterm`: widgets of its own, a JSON file, and tests that draw on a screen in memory |
+| [`notes`](notes) | Keeps notes in SQLite and searches them, with `rusqlite`, `clap`, `serde` and an error type of `thiserror` |
 
 There is more to read in [`benches`](../benches), where most programs have a twin in Rust,
 and in the [standard library](../std).

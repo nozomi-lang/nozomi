@@ -1,0 +1,139 @@
+use Crate.App.{Board, Priority, Task}
+use Rust.ratatui.Frame
+use Rust.ratatui.buffer.Buffer
+use Rust.ratatui.layout.{Alignment, Constraint, Layout, Rect}
+use Rust.ratatui.style.{Color, Modifier, Style, Stylize}
+use Rust.ratatui.text.{Line, Span}
+use Rust.ratatui.widgets.{
+  Block,
+  BorderType,
+  Clear,
+  Gauge,
+  List,
+  ListItem,
+  ListState,
+  Paragraph,
+  Widget,
+  Wrap,
+}
+
+const HELP = [
+  ("↑ ↓ or k j", "choose a task"),
+  ("space", "done, or not"),
+  ("a", "add one"),
+  ("e", "change it"),
+  ("d", "delete it"),
+  ("/", "show only some"),
+  ("q", "quit"),
+]
+
+let color_of (priority: Priority) = match priority with
+  | .High -> Color.Red
+  | .Normal -> Color.Reset
+  | .Low -> Color.DarkGray
+
+let line_of (task: &Task) : Line =
+  let mark = if task.is_done then "✔ " else "  "
+  let style = Style.new.fg (color_of task.priority)
+  let style = if task.is_done then style.add_modifier Modifier.CROSSED_OUT else style
+  Line.from [Span.styled mark Color.Green, Span.styled task.title.clone style]
+
+/// The keys, in the middle of everything else.
+struct HelpBox
+
+impl Widget for HelpBox
+  let render self (area: Rect) (buf: &mut Buffer) =
+    let height = u16.truncate_from HELP.len + 2
+    let [_, middle, _] =
+      (Layout.vertical [Constraint.Fill 1, Constraint.Length height, Constraint.Fill 1]).areas area
+    let [_, middle, _] =
+      (Layout.horizontal [Constraint.Fill 1, Constraint.Length 36, Constraint.Fill 1]).areas middle
+    let block = Block.bordered.border_type BorderType.Rounded |> .title " Keys "
+    let inside = block.inner middle
+
+    Clear.render middle buf
+    block.render middle buf
+
+    for ((key, what), row) in HELP.zip inside.rows
+      let line = Line.from [Span.raw "#{key:<12}" |> .bold, Span.raw what]
+      line.render row buf
+
+/// The line at the bottom: what is typed, a message, or how to get help.
+struct Footer
+  board: &Board
+
+impl Widget for Footer
+  let render self (area: Rect) (buf: &mut Buffer) =
+    let board = self.board
+    let label = match board.mode with
+      | .Add -> Some "new task"
+      | .Edit _ -> Some "change"
+      | .Filter -> Some "filter"
+      | .Browse | .Help -> None
+
+    let line =
+      if let Some label = label then
+        Line.from [Span.styled " #{label}: " Style.new.bold, Span.raw board.input.clone, Span.raw "▏"]
+      else if let Some message = &board.message then
+        Line.styled " #{message}" Color.Yellow
+      else
+        Line.styled " ? shows the keys" Color.DarkGray
+    line.render area buf
+
+let title_of (board: &Board) =
+  if board.filter.is_empty then " Tasks " else " Tasks with #{board.filter:?} "
+
+let draw (board: &Board) (frame: &mut Frame) =
+  let [top, middle, bottom] =
+    (Layout.vertical [Constraint.Length 1, Constraint.Min 3, Constraint.Length 1]).areas frame.area
+
+  let done = board.done_count
+  let all = board.tasks.len
+  let part = if all == 0 then 0.0 else f64.from done / f64.from all
+  let gauge = Gauge.default
+    .ratio part
+    .label "#{done} of #{all} done"
+    .gauge_style (Style.new.fg Color.Green)
+  frame.render_widget gauge top
+
+  let shown = board.shown
+  let block = Block.bordered.border_type BorderType.Rounded |> .title (title_of board)
+
+  if shown.is_empty then
+    let hint = if all == 0 then "Nothing to do. Press a to add a task." else "No task fits the filter."
+    let text = Paragraph.new hint
+      .alignment Alignment.Center
+      .wrap (Wrap { trim: true })
+      .block block
+    frame.render_widget text middle
+  else
+    let items = shown.map fun i -> ListItem.new (line_of board.tasks[i])
+    let list = List.new items
+      .block block
+      .highlight_symbol "› "
+      .highlight_style (Style.new.add_modifier Modifier.REVERSED)
+    let mut state = ListState.default.with_selected (Some board.selected)
+    frame.render_stateful_widget list middle &mut state
+
+  frame.render_widget (Footer { board }) bottom
+
+  if board.mode == .Help then
+    frame.render_widget (HelpBox { }) frame.area
+
+#[test]
+let shows_tasks_and_keys () : Result<(), Error> =
+  let mut board = Board.new (["! tea", "rice"].map Task.new)
+  board.apply (.Move 1)
+  board.apply .Toggle
+  let screen = try picture board
+  assert screen.contains "1 of 2 done"
+  assert screen.contains "  tea"
+  assert screen.contains "› ✔ rice"
+  board.apply .Help
+  assert (try picture board).contains "delete it"
+  Ok ()
+
+let picture (board: &Board) : Result<String, Error> =
+  let mut terminal = try Rust.ratatui.Terminal.new (Rust.ratatui.backend.TestBackend.new 44 12)
+  _ = try terminal.draw (fun frame -> draw board &mut frame)
+  Ok "#{terminal.backend}"

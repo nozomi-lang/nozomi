@@ -1,0 +1,200 @@
+enum Priority deriving Clone, Copy, Debug, Eq, Rust.serde.Serialize, Rust.serde.Deserialize
+  | Low
+  | Normal
+  | High
+
+impl Default for Priority
+  let default () = .Normal
+
+#[serde(rename_all = "camelCase")]
+struct Task deriving Clone, Debug, Eq, Rust.serde.Serialize, Rust.serde.Deserialize
+  title: String
+  is_done: bool
+  #[serde(default)]
+  priority: Priority
+
+impl Task
+  /// `!` in front of the title makes it important, and `~` unimportant.
+  let new (text: &String) : Self =
+    let text = text.trim
+    let (title, priority) =
+      if let Some rest = text.strip_prefix "!" then (rest.trim, Priority.High)
+      else if let Some rest = text.strip_prefix "~" then (rest.trim, Priority.Low)
+      else (text, Priority.Normal)
+    Self { title: title.clone, is_done: false, priority }
+
+/// What a key can do.
+enum Change deriving Clone, Debug, Eq
+  | Move i32
+  | Toggle
+  | Add
+  | Edit
+  | Delete
+  | Filter
+  | Help
+  | Type char
+  | Erase
+  | Finish
+  | Cancel
+  | Quit
+
+enum Mode deriving Clone, Copy, Debug, Eq
+  | Browse
+  | Add
+  /// The place of the task that changes.
+  | Edit usize
+  | Filter
+  | Help
+
+struct Board
+  tasks: Vector<Task>
+  mode: Mode
+  /// The place in what is shown, not in `tasks`.
+  selected: usize
+  input: String
+  filter: String
+  message: String?
+  ticks_left: u32
+  is_changed: bool
+  is_done: bool
+
+impl Board
+  let new (tasks: Vector<Task>) : Self =
+    Self {
+      tasks,
+      mode: .Browse,
+      selected: 0,
+      input: "",
+      filter: "",
+      message: None,
+      ticks_left: 0,
+      is_changed: false,
+      is_done: false,
+    }
+
+  let is_typing &self = match self.mode with
+    | .Add | .Edit _ | .Filter -> true
+    | .Browse | .Help -> false
+
+  /// The places in `tasks` of those that the filter lets through.
+  let shown &self : Vector<usize> =
+    let wanted = self.filter.lower
+    self.tasks.enumerate
+      .filter (fun (_, task) -> task.title.lower.contains wanted)
+      .map .0
+
+  let current &self : usize? = self.shown.get self.selected
+
+  let erase &mut self =
+    let mut letters = self.input.chars.collect
+    _ = letters.pop
+    self.input = letters.join ""
+
+  let done_count &self = self.tasks.filter .is_done |> .len
+
+  let say &mut self (text: String) =
+    self.message = Some text
+    self.ticks_left = 6
+
+  /// Time goes by.
+  let tick &mut self =
+    if self.ticks_left > 0 then
+      self.ticks_left -= 1
+      if self.ticks_left == 0 then self.message = None
+
+  let move_by &mut self (steps: i32) =
+    let count = self.shown.len
+    return if count == 0
+    let last = i32.try_from (count - 1) |> .unwrap_or i32.MAX
+    let at = i32.try_from self.selected |> .unwrap_or 0
+    self.selected = usize.try_from ((at + steps).max 0 |> .min last) |> .unwrap_or 0
+
+  let start &mut self (mode: Mode) (input: String) =
+    self.mode = mode
+    self.input = input
+
+  let finish &mut self =
+    let text = replace &mut self.input ""
+
+    match self.mode with
+      | .Add when !text.trim.is_empty ->
+        self.tasks.push (Task.new text)
+        self.filter = ""
+        self.selected = self.tasks.len - 1
+        self.is_changed = true
+      | .Edit place when !text.trim.is_empty ->
+        let changed = Task.new text
+        self.tasks[place] = { changed with is_done: self.tasks[place].is_done }
+        self.is_changed = true
+      | .Filter ->
+        self.filter = text.trim.clone
+        self.selected = 0
+      | _ -> self.say "nothing written, so nothing changed"
+
+    self.mode = .Browse
+
+  let apply &mut self (change: Change) =
+    match change with
+      | .Quit -> self.is_done = true
+      | .Move steps -> self.move_by steps
+      | .Help -> self.mode = if self.mode == .Help then .Browse else .Help
+      | .Add -> self.start .Add ""
+      | .Filter -> self.start .Filter self.filter.clone
+      | .Edit ->
+        if let Some place = self.current then
+          let task = &self.tasks[place]
+          let mark = match task.priority with
+            | .High -> "! "
+            | .Low -> "~ "
+            | .Normal -> ""
+          self.start (.Edit place) "#{mark}#{task.title}"
+      | .Toggle ->
+        if let Some place = self.current then
+          let mut task = &mut self.tasks[place]
+          task.is_done = !task.is_done
+          self.is_changed = true
+      | .Delete ->
+        if let Some place = self.current then
+          let task = self.tasks.remove place
+          self.say "deleted #{task.title:?}"
+          self.move_by 0
+          self.is_changed = true
+      | .Type c -> self.input.push c
+      | .Erase -> self.erase
+      | .Finish -> self.finish
+      | .Cancel -> self.start .Browse ""
+
+#[test]
+let writes_and_changes_a_task () =
+  let mut board = Board.new []
+  board.apply .Add
+  for c in "! buy tea".chars
+    board.apply (.Type c)
+  board.apply .Finish
+  assert board.tasks == [Task { title: "buy tea", is_done: false, priority: .High }]
+  board.apply .Toggle
+  board.apply .Edit
+  assert board.input == "! buy tea"
+  for _ in 0..3
+    board.apply .Erase
+  for c in "rice".chars
+    board.apply (.Type c)
+  board.apply .Finish
+  assert board.tasks[0] == Task { title: "buy rice", is_done: true, priority: .High }
+
+#[test]
+let deletes_what_the_filter_shows () =
+  let mut board = Board.new (["tea", "milk", "green tea"].map Task.new)
+  board.apply .Filter
+  for c in "TEA".chars
+    board.apply (.Type c)
+  board.apply .Finish
+  assert board.shown == [0, 2]
+  board.apply (.Move 5)
+  board.apply .Delete
+  assert board.tasks.map .title.clone == ["tea", "milk"]
+  assert board.selected == 0
+  assert board.message == Some "deleted \"green tea\""
+  for _ in 0..6
+    board.tick
+  assert board.message == None

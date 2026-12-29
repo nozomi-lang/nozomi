@@ -1,0 +1,191 @@
+use Rust.chrono.{DateTime, Utc}
+use Rust.rusqlite.{
+  Connection,
+  OptionalExtension,
+  Row,
+  Transaction,
+  params_from_iter,
+}
+
+/// Why the store can't do something.
+enum Problem deriving Rust.thiserror.Error, Debug
+  #[error("there is no note #{0}")]
+  | Missing i64
+  #[error("a note needs a text")]
+  | Empty
+  #[error("the database says: {0}")]
+  | Database Rust.rusqlite.Error from
+  #[error(transparent)]
+  | Json Rust.serde_json.Error from
+
+struct Note deriving Clone, Debug, Rust.serde.Serialize
+  id: i64
+  text: String
+  written: DateTime<Utc>
+  tags: Vector<String>
+
+struct Store
+  db: Connection
+
+const SCHEMA = "
+  create table if not exists notes (
+    id integer primary key,
+    text text not null,
+    written text not null
+  );
+  create table if not exists tags (
+    note integer not null references notes(id) on delete cascade,
+    name text not null,
+    primary key (note, name)
+  );
+  create virtual table if not exists words using fts5(text, content='notes', content_rowid='id');
+  create trigger if not exists added after insert on notes begin
+    insert into words(rowid, text) values (new.id, new.text);
+  end;
+  create trigger if not exists removed after delete on notes begin
+    insert into words(words, rowid, text) values ('delete', old.id, old.text);
+  end;
+  create trigger if not exists changed after update of text on notes begin
+    insert into words(words, rowid, text) values ('delete', old.id, old.text);
+    insert into words(rowid, text) values (new.id, new.text);
+  end;
+"
+
+/// A note without its tags.
+let note_from (row: &Row) : Result<Note, Rust.rusqlite.Error> =
+  Ok (Note { id: try row.get "id", text: try row.get "text", written: try row.get "written", tags: [] })
+
+/// `tea "cup` is `"tea" """cup"` for fts5, so that no character means anything else.
+let query_of (words: &Vector<String>) : String =
+  let quoted = fun (word: &String) -> word.replace "\"" "\"\""
+  words.map (fun word -> "\"#{quoted word}\"*") |> .join " "
+
+let add_tags (change: &Transaction) (id: i64) (tags: &Vector<String>) : Result<(), Rust.rusqlite.Error> =
+  let mut insert = try change.prepare_cached "insert or ignore into tags (note, name) values (?1, ?2)"
+  for tag in tags
+    _ = try insert.execute (id, tag.lower)
+
+/// All of them, or the first error.
+let all<T> (rows: Vector<Result<T, Rust.rusqlite.Error>>) : Result<Vector<T>, Problem> =
+  let mut out = Vector.new
+  for row in move rows
+    out.push (try row)
+  Ok out
+
+impl Store
+  let prepare (db: Connection) : Result<Self, Problem> =
+    try db.pragma_update None "foreign_keys" true
+    try db.execute_batch SCHEMA
+    Ok Self { db }
+
+  let open (path: &String) : Result<Self, Problem> = Self.prepare (try Connection.open path)
+
+  let in_memory () : Result<Self, Problem> = Self.prepare (try Connection.open_in_memory)
+
+  /// All of it, or nothing if something goes wrong halfway.
+  let add &mut self (text: &String) (tags: &Vector<String>) : Result<i64, Problem> =
+    fail .Empty if text.trim.is_empty
+    let change = try self.db.transaction
+    _ = try change.execute "insert into notes (text, written) values (?1, ?2)" (text.trim, Utc.now)
+    let id = change.last_insert_rowid
+    try add_tags change id tags
+    try change.commit
+    Ok id
+
+  let with_tags &self (notes: Vector<Note>) : Result<Vector<Note>, Problem> =
+    let mut query = try self.db.prepare_cached "select name from tags where note = ?1 order by name"
+    let mut out = Vector.new
+    for note in move notes
+      let tags: Vector<String> = try all (try query.query_map [note.id] (fun row -> row.get 0))
+      out.push { note with tags: tags }
+    Ok out
+
+  let newest &self (count: usize) (tag: &String?) : Result<Vector<Note>, Problem> =
+    let mut query = try self.db.prepare "
+      select id, text, written from notes
+      where ?1 is null or id in (select note from tags where name = ?1)
+      order by written desc, id desc
+      limit ?2
+    "
+    let notes = try all (try query.query_map (tag, count) note_from)
+    self.with_tags notes
+
+  /// Each note with the part of it that fits best.
+  let search &self (words: &Vector<String>) : Result<Vector<(Note, String)>, Problem> =
+    return Ok [] if words.is_empty
+    let mut query = try self.db.prepare "
+      select n.id, n.text, n.written, snippet(words, 0, '[', ']', '…', 8) as part
+      from words join notes n on n.id = words.rowid
+      where words match ?1
+      order by rank
+    "
+    let rows = try query.query_map [query_of words] (fun row -> Ok (try note_from row, try row.get "part"))
+    let mut notes = Vector.new
+    let mut parts: Vector<String> = Vector.new
+    for row in move rows
+      let (note, part) = try row
+      notes.push note
+      parts.push part
+    Ok ((try self.with_tags notes).zip parts |> .map fun (note, part) -> (note, part.clone))
+
+  let get &self (id: i64) : Result<Note, Problem> =
+    let found = try (self.db.query_row "select id, text, written from notes where id = ?1" [id] note_from).optional
+    let note = try found else .Missing id
+    Ok ((try self.with_tags [note]).remove 0)
+
+  let edit &self (id: i64) (text: &String) : Result<(), Problem> =
+    fail .Empty if text.trim.is_empty
+    let count = try self.db.execute "update notes set text = ?1 where id = ?2" (text.trim, id)
+    fail .Missing id if count == 0
+
+  /// How many there were.
+  let remove &self (ids: &Vector<i64>) : Result<usize, Problem> =
+    let marks = ids.map (fun _ -> "?") |> .join ", "
+    Ok (try self.db.execute "delete from notes where id in (#{marks})" (params_from_iter ids.clone))
+
+  /// The tags with the most notes first.
+  let tags &self : Result<Vector<(String, i64)>, Problem> =
+    let mut query = try self.db.prepare "select name, count(*) from tags group by name order by 2 desc, 1"
+    let rows = try query.query_map [] fun row -> Ok (try row.get 0, try row.get 1)
+    all rows
+
+  let export &self : Result<String, Problem> =
+    let mut query = try self.db.prepare "select id, text, written from notes order by id"
+    let notes = try all (try query.query_map [] note_from)
+    Ok (try Rust.serde_json.to_string_pretty (try self.with_tags notes))
+
+#[test]
+let finds_notes_again () : Result<(), Problem> =
+  let mut store = try Store.in_memory
+  let tea = try store.add "Buy green tea\nand a cup" ["shop", "Home"]
+  _ = try store.add "Call Ada about the \"cup\" final" []
+  assert (try store.search ["cup"]).len == 2
+  assert (try store.search ["gre", "TEA"]).map .1 == ["Buy [green] [tea]\nand a cup"]
+  assert (try store.search ["\"cup\""]).len == 2
+  try store.edit tea "Buy rice"
+  assert (try store.search ["tea"]).is_empty
+  assert (try store.get tea).tags == ["home", "shop"]
+  Ok ()
+
+#[test]
+let counts_and_removes () : Result<(), Problem> =
+  let mut store = try Store.in_memory
+  for i in 1i64..=5
+    _ = try store.add "note #{i}" (if i % 2 == 0 then ["even", "all"] else ["all"])
+  assert try store.tags == [("all", 5), ("even", 2)]
+  assert (try store.newest 2 None).map .text == ["note 5", "note 4"]
+  assert (try store.newest 9 (Some "even")).map .id == [4, 2]
+  assert try store.remove [1, 4, 77] == 2
+  assert try store.tags == [("all", 3), ("even", 1)]
+  assert store.get 4 |> .is_err
+  let Err why = store.edit 4 " " else return Ok ()
+  assert "#{why}" == "a note needs a text"
+  Ok ()
+
+#[test]
+let writes_json () : Result<(), Error> =
+  let mut store = try Store.in_memory
+  _ = try store.add "tea" ["shop"]
+  let all: Rust.serde_json.Value = try Rust.serde_json.from_str (try store.export)
+  assert all[0]["tags"][0] == "shop"
+  Ok ()

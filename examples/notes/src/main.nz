@@ -1,0 +1,83 @@
+mod Store
+
+use Crate.Store.{Note, Problem, Store}
+use Rust.chrono.Local
+use Rust.clap.{Parser, Subcommand}
+
+/// Keeps notes, and finds them again.
+#[command(version, about)]
+struct Args deriving Rust.clap.Parser
+  /// The file with the notes.
+  #[arg(long, env = "NOTES_FILE", default_value = "notes.db", global = true)]
+  file: String
+  #[command(subcommand)]
+  command: Command
+
+enum Command deriving Rust.clap.Subcommand
+  /// Write a note. Without a text, it comes from the standard input.
+  | Add {
+      text: Vector<String>,
+      /// A tag for it. Can be repeated.
+      #[arg(short, long = "tag")]
+      tags: Vector<String>,
+    }
+  /// Show the newest notes.
+  | List {
+      #[arg(short = 'n', long, default_value_t = 10)]
+      count: usize,
+      #[arg(short, long)]
+      tag: String?,
+    }
+  /// Find notes with all of these words, the best ones first.
+  | Search { words: Vector<String> }
+  /// Show all of one note.
+  | Show { id: i64 }
+  /// Change the text of a note.
+  | Edit { id: i64, text: Vector<String> }
+  /// Delete notes.
+  | Remove { ids: Vector<i64> }
+  /// Show the tags, and how many notes have each.
+  | Tags
+  /// Write all notes as JSON.
+  | Export
+
+let line_of (note: &Note) =
+  let day = (note.written.with_timezone Local).format "%Y-%m-%d"
+  let first = note.text.lines.first |> .unwrap_or ""
+  let tags = note.tags.map (fun t -> " ##{t}") |> .join ""
+  "#{note.id:>4}  #{day}  #{first}#{tags}"
+
+let run (args: Args) : Result<(), Problem> =
+  let mut store = try Store.open args.file
+
+  match args.command with
+    | .Add { text, tags } ->
+      let text = if text.is_empty then Io.read_all else text.join " "
+      let id = try store.add text tags
+      print "note #{id}"
+    | .List { count, tag } ->
+      for note in try store.newest count tag
+        print (line_of note)
+    | .Search { words } ->
+      for (note, part) in try store.search words
+        print (line_of note)
+        print "      #{part}"
+    | .Show { id } ->
+      let note = try store.get id
+      print (line_of note)
+      print ""
+      print note.text
+    | .Edit { id, text } -> try store.edit id (text.join " ")
+    | .Remove { ids } ->
+      let count = try store.remove ids
+      print "#{count} deleted"
+    | .Tags ->
+      for (tag, count) in try store.tags
+        print "#{count:>4}  #{tag}"
+    | .Export -> print (try store.export)
+
+  Ok ()
+
+let main () : Result<(), Error> =
+  try run Args.parse
+  Ok ()

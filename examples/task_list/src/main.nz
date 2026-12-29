@@ -1,0 +1,69 @@
+mod App
+mod Store
+mod View
+
+use Crate.App.{Board, Change}
+use Rust.crossterm.event.{
+  poll,
+  read,
+  Event,
+  KeyCode,
+  KeyEvent,
+  KeyEventKind,
+  KeyModifiers,
+}
+use Rust.ratatui.DefaultTerminal
+use Rust.std.time.Duration
+
+/// What a key means, if it means anything in this mode.
+let change_for (key: &KeyEvent) (is_typing: bool) : Change? =
+  if key.modifiers.contains KeyModifiers.CONTROL && key.code == KeyCode.Char 'c' then
+    return Some .Quit
+
+  if is_typing then
+    return match key.code with
+      | .Enter -> Some .Finish
+      | .Esc -> Some .Cancel
+      | .Backspace -> Some .Erase
+      | .Char c -> Some (.Type c)
+      | _ -> None
+
+  match key.code with
+    | .Char 'q' | .Esc -> Some .Quit
+    | .Down | .Char 'j' -> Some (.Move 1)
+    | .Up | .Char 'k' -> Some (.Move (-1))
+    | .Char ' ' | .Enter -> Some .Toggle
+    | .Char 'a' -> Some .Add
+    | .Char 'e' -> Some .Edit
+    | .Char 'd' -> Some .Delete
+    | .Char '/' -> Some .Filter
+    | .Char '?' -> Some .Help
+    | _ -> None
+
+let run (terminal: &mut DefaultTerminal) (board: &mut Board) (path: &String) : Result<(), Error> =
+  while !board.is_done
+    _ = try terminal.draw (fun frame -> View.draw board &mut frame)
+
+    // A timeout, so that a message can go away by itself.
+    if !(try poll (Duration.from_millis 500)) then
+      board.tick
+      continue
+
+    match try read with
+      | Event.Key key when key.kind == KeyEventKind.Press ->
+        if let Some change = change_for key board.is_typing then
+          board.apply change
+          if board.is_changed then
+            try Store.save path board.tasks
+            board.is_changed = false
+      | _ -> ()
+
+/// A task list for the terminal.
+let main
+  /// The file with the tasks.
+  ~(file: String = "tasks.json") : Result<(), Error> =
+    let mut board = Board.new (try Store.load file)
+    let mut terminal = try Rust.ratatui.try_init
+    let result = run (&mut terminal) (&mut board) file
+    Rust.ratatui.restore
+    result
