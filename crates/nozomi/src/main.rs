@@ -76,6 +76,8 @@ mod packages;
 mod paint;
 mod project;
 mod report;
+#[cfg(unix)]
+mod stopping;
 mod testing;
 mod watch;
 mod why;
@@ -778,25 +780,40 @@ fn ready(path: &str, source: &str, with_examples: bool) -> Result<Ready, ExitCod
 /// `par for` asks for.
 fn run_built(path: &str, source: &str, args: &[String]) -> ExitCode {
     let work = Work::new("run");
+    let built = nozomi_compiler::build::build_to_run(path, source, &work.folder);
 
-    let code = match nozomi_compiler::build::build_to_run(path, source, &work.folder) {
-        Ok(program) => match started_as(&project::program_name(path), &program).args(args).status() {
-            Ok(status) => {
-                if status.code().is_none() {
-                    eprintln!("error: the program was stopped by {status}");
-                }
-
-                ExitCode::from(status.code().unwrap_or(1).clamp(0, 255) as u8)
-            }
-            Err(e) => {
-                eprintln!("cannot run the program: {e}");
-                ExitCode::FAILURE
-            }
-        },
-        Err(e) => build_failed(e),
+    let program = match built {
+        Ok(program) => program,
+        Err(e) => return build_failed(e),
     };
 
-    code
+    let mut command = started_as(&project::program_name(path), &program);
+    let ended = command.args(args).spawn().and_then(|mut program| wait_for(&mut program));
+    drop(work);
+
+    match ended {
+        Ok(status) => {
+            #[cfg(unix)]
+            stopping::end_like(status);
+
+            if status.code().is_none() {
+                eprintln!("error: the program was stopped by {status}");
+            }
+
+            ExitCode::from(status.code().unwrap_or(1).clamp(0, 255) as u8)
+        }
+        Err(e) => {
+            eprintln!("cannot run the program: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(unix)]
+use stopping::wait_for;
+#[cfg(not(unix))]
+fn wait_for(program: &mut std::process::Child) -> std::io::Result<std::process::ExitStatus> {
+    program.wait()
 }
 
 /// A program with a name of its own, for its `--help`: the file is named after what is in it.

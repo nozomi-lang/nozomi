@@ -5,6 +5,7 @@ use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{symlink, PermissionsExt};
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
@@ -1223,4 +1224,105 @@ fn a_suffix_gives_a_parameter_its_type() {
         "let dog f =\n  for x in 0..10u8\n    f x\n\nlet main () =\n  dog fun x -> print \"#{x} #{x +% 250}\"\n";
     let expected: String = (0..10u8).map(|x| format!("{x} {}\n", x.wrapping_add(250))).collect();
     assert_eq!(works("suffix", source, |_| ()), expected);
+}
+
+unsafe extern "C" {
+    /// Tests that a shell runs with `&` ignore Ctrl-C, and so would the programs they start.
+    fn signal(number: i32, handler: usize) -> usize;
+}
+
+/// Runs a program both ways in a process group of its own, as a terminal does. After each of
+/// these numbers of lines, a signal goes to the group or only to the first process.
+fn signalled(name: &str, source: &str, signals: &[(usize, &str)], to_all: bool) -> Output {
+    both(
+        name,
+        source,
+        |_| (),
+        |command| {
+            let command = command.process_group(0).stdout(Stdio::piped()).stderr(Stdio::piped());
+            // SAFETY: `signal` may be called there, and it only takes numbers.
+            let command = unsafe { command.pre_exec(|| Ok(_ = signal(2, 0))) };
+            let mut child = command.spawn().unwrap();
+            let mut out = BufReader::new(child.stdout.take().unwrap()).lines().map(Result::unwrap);
+            let mut lines = Vec::new();
+
+            for (count, signal) in signals {
+                lines.extend(out.by_ref().take(*count));
+                let to = format!("{}{}", if to_all { "-" } else { "" }, child.id());
+                assert!(Command::new("kill").args([signal, "--", &to]).status().unwrap().success());
+            }
+
+            lines.extend(out);
+            Output { stdout: lines.join("\n").into_bytes(), ..child.wait_with_output().unwrap() }
+        },
+    )
+}
+
+const FINISHES: &str = r#"
+let async say (text: &String) = print text
+
+let async main () =
+  par for _ in 0..3u32
+    _ = await join Process.asked_to_stop (say "ready")
+    _ = await Time.sleep (millis 20)
+    print "finished"
+
+  await Process.asked_to_stop
+  print "over"
+"#;
+
+/// One signal is for all threads, and it stays so. It comes from a terminal, or from the system.
+#[test]
+fn a_program_can_finish_when_it_should_stop() {
+    let expected = "ready\nready\nready\nfinished\nfinished\nfinished\nover";
+
+    for (name, signal, to_all) in [("ctrl-c", "-INT", true), ("term", "-TERM", false), ("term-all", "-TERM", true)] {
+        let out = signalled(name, FINISHES, &[(3, signal)], to_all);
+        assert_eq!((said(&out).as_str(), out.status.code()), (expected, Some(0)), "{name}");
+    }
+}
+
+#[test]
+fn the_second_signal_ends_a_program() {
+    let source = r#"
+let async say (text: &String) = print text
+
+let async main () =
+  _ = await join Process.asked_to_stop (say "ready")
+  // Until then, it could be the same signal.
+  _ = await Time.sleep (millis 150)
+  print "first"
+  _ = await Time.sleep (secs 60)
+  print "too late"
+"#;
+
+    for (name, second, number) in [("again", "-INT", 2), ("other", "-TERM", 15)] {
+        let out = signalled(name, source, &[(1, "-INT"), (1, second)], true);
+        assert_eq!((said(&out).as_str(), out.status.signal()), ("ready\nfirst", Some(number)), "{name}");
+    }
+}
+
+#[test]
+fn a_program_that_does_not_ask_is_ended() {
+    let silent = "let async main () =\n  print \"ready\"\n  _ = await Time.sleep (secs 60)\n";
+
+    for (name, signal, number, to_all) in [("silent-int", "-INT", 2, true), ("silent-term", "-TERM", 15, false)] {
+        let out = signalled(name, silent, &[(1, signal)], to_all);
+        assert_eq!((said(&out).as_str(), out.status.signal()), ("ready", Some(number)), "{name}");
+    }
+}
+
+#[test]
+fn waiting_for_a_signal_can_be_stopped() {
+    let source = r#"
+let async nap () = _ = await Time.sleep (millis 20)
+
+let async main () =
+  await within (millis 20) Process.asked_to_stop
+  print "in time"
+  await race Process.asked_to_stop nap
+  print "the nap was first"
+"#;
+    let source = source.replace("nap () = _ =", "nap () =\n  _ =");
+    assert_eq!(works("no-signal", &source, |_| ()), "in time\nthe nap was first\n");
 }

@@ -47,6 +47,7 @@ const TEXT_LANES: &str = include_str!("runtime/text_lanes.rs");
 const THREADS: &str = include_str!("runtime/threads.rs");
 const NET: &str = include_str!("runtime/net.rs");
 const RUNNING: &str = include_str!("runtime/running.rs");
+const SIGNALS: &str = include_str!("runtime/signals.rs");
 const TOOLS: &str = include_str!("runtime/tools.rs");
 const SYSTEM: &str = include_str!("runtime/system.rs");
 const TASKS: &str = include_str!("runtime/tasks.rs");
@@ -457,6 +458,10 @@ impl<'a> Printer<'a> {
 
         if has_running {
             self.out.push_str(RUNNING);
+        }
+
+        if self.out.contains("nz::net_asked_to_stop(") {
+            self.out.push_str(SIGNALS);
         }
 
         if self.out.contains("nz::Tuple") {

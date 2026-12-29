@@ -72,7 +72,8 @@ impl Response
 /// The time that the function takes doesn't count: use `within` in it.
 ///
 /// When `~until` ends, no new request is taken. What is being answered has `~deadline` to
-/// finish, and then `serve` gives `Ok`.
+/// finish, and then `serve` gives `Ok`. `~until:Process.asked_to_stop` is for Ctrl-C and for
+/// the signal of the system.
 val serve<E: Display> : &Net.TcpListener -> (&Request -> async Result<Response, E>) -> ~limit:usize = 1_000_000 -> ~connections:usize = 1000 -> ~deadline:Duration = secs 30 -> ~until:async () = forever -> async Result<(), Stopped>
 
 /// What a client asks for.

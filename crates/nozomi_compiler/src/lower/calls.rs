@@ -787,6 +787,7 @@ impl<'a> Lowerer<'a> {
             ("Intrinsics", "lock_new") => return std(Kind::Std("lock.new", vec![])),
             ("Intrinsics", "waiters_new") => return std(Kind::Std("waiters.new", vec![])),
             ("Intrinsics", "net_problem") => return std(Kind::Std("net.problem", vec![])),
+            ("Intrinsics", "net_asked_to_stop") => return std(Kind::Std("net.asked_to_stop", vec![])),
             ("Intrinsics", "net_message") => return std(Kind::Std("net.message", vec![])),
             ("Intrinsics", "env_vars") => return std(Kind::Std("env.vars", vec![])),
             ("Intrinsics", "env_current_dir") => return std(Kind::Std("env.current_dir", vec![])),

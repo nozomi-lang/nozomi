@@ -72,7 +72,8 @@ let async main () =
   let shop = Shop { names: ["Ann", "Bo"], visits: Atomic.new 0 }
   let listener = Net.listen "127.0.0.1:8080" |> .unwrap
   par for _ in 0..Task.cores
-    _ = await serve listener (fun request -> answer shop request)
+    _ = await serve listener (fun request -> answer shop request) ~until:Process.asked_to_stop
+  print "#{shop.visits.load .Relaxed} visits"
 ```
 
 `serve` takes a listener and a function from a request to its answer. A `match` on the method
@@ -85,9 +86,10 @@ Nozomi, and with it all other answers. So look at what a client sends with `get`
 let something start the program again, such as `systemd` with `Restart=always`. What this package
 does itself with a request never crashes, whatever a client sends.
 
-**A program that is stopped cuts off its answers.** Nozomi doesn't hear Ctrl-C or the signal of
-the system yet. A server that ends by itself finishes them: `serve` takes no new requests when the
-future that you give as `~until` is done, and the answers that still run have `~deadline` to end.
+**On Ctrl-C it finishes what it does**, and also when `kill`, `systemd` or Docker stop it:
+`Process.asked_to_stop` ends, and with it `~until`. Then `serve` takes no new requests, the
+answers that still run have `~deadline` to end, and `main` goes on. A second Ctrl-C ends the
+program at once. Without `~until`, the first one does, in the middle of the answers.
 
 - **Put a proxy in front of it** if others than you can reach it, such as nginx or Caddy. There is
   no TLS here, so without one everybody in between can read and change what is sent. A proxy also

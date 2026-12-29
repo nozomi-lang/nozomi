@@ -28,6 +28,14 @@ val run_bytes : &String -> &Vector<String> -> ~dir:&String = "." -> ~env:&Vector
 /// are those of `run`.
 val start : &String -> &Vector<String> -> ~dir:&String = "." -> ~env:&Vector<(String, String)> = [] -> ~input:&String = "" -> Result<Running, Io.Error>
 
+/// Ends when the program should stop: with Ctrl-C, or with the signal that `kill` and the
+/// system send (SIGTERM). A program that never awaits it is ended at once by both.
+///
+/// The first signal ends it on every thread, also where it is awaited later. The second one
+/// ends the program, so Ctrl-C twice always works. One that comes within a tenth of a second
+/// counts as the same, as some programs send it twice.
+val asked_to_stop : () -> async ()
+
 struct Output deriving Clone, Eq
   /// `None` if a signal ended it.
   code: i32?

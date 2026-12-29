@@ -24,6 +24,8 @@ let start program args ~dir ~env ~input =
   let program = try Intrinsics.running_start program args dir env input
   Ok Running { program }
 
+let async asked_to_stop () = await Intrinsics.net_asked_to_stop
+
 impl Output
   let is_ok &self = self.code == Some 0
 

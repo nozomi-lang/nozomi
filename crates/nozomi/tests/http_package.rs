@@ -1,7 +1,7 @@
 //! `packages/http` and `examples/links`, against servers on this computer that their tests start.
 
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -70,7 +70,7 @@ fn server_of_the_readme(package: &Path) -> String {
     let server = readme.split("## A Server").nth(1).unwrap();
     let program = server.split("```fsharp\n").nth(1).unwrap().split("```").next().unwrap();
     assert!(program.contains("127.0.0.1:8080"));
-    program.replace("127.0.0.1:8080", "127.0.0.1:0").replace("  par for", "  print listener.address\n  par for")
+    program.replace("127.0.0.1:8080", "127.0.0.1:0").replacen("  par for", "  print listener.address\n  par for", 1)
 }
 
 /// Ends the server also if a test fails.
@@ -82,9 +82,8 @@ impl Drop for Server {
     }
 }
 
-#[test]
-fn a_server_says_what_failed_and_ends_only_with_a_crash() {
-    let package = package("target/http-server");
+/// The server of the README, with some more paths.
+fn start_server(package: &Path) -> (Server, String) {
     let folder = package.join("tests/server");
     fs::create_dir_all(folder.join("src")).unwrap();
     fs::write(
@@ -92,40 +91,73 @@ fn a_server_says_what_failed_and_ends_only_with_a_crash() {
         "[package]\nname = \"server\"\n\n[dependencies]\nhttp = { path = \"../..\" }\n",
     )
     .unwrap();
-    let failing = r#"    | (_, "/fails") -> Err "first\nsecond"
+    let more = r#"    | (_, "/fails") -> Err "first\nsecond"
     | (_, "/crashes") -> Ok (Response.new 200 shop.names[7].clone)
+    | (_, "/late") ->
+      print "it began"
+      _ = await Time.sleep (millis 300)
+      Ok (Response.new 200 "late")
     | _ ->"#;
-    let program = server_of_the_readme(&package).replacen("    | _ ->", failing, 1);
+    let program = server_of_the_readme(package).replacen("    | _ ->", more, 1);
     fs::write(folder.join("src/main.nz"), program).unwrap();
     let (is_built, out) = nozomi(&folder, &["build", "-o", "target/server"]);
     assert!(is_built, "{out}");
 
     let mut command = Command::new(folder.join("target/server"));
     let mut server = Server(command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap());
-    let mut address = String::new();
-    BufReader::new(server.0.stdout.take().unwrap()).read_line(&mut address).unwrap();
-    let ask = |path: &str| {
-        let mut socket = TcpStream::connect(address.trim()).unwrap();
-        socket.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
-        let request = format!("GET {path} HTTP/1.1\r\nHost: a\r\nCookie: secret\r\nConnection: close\r\n\r\n");
-        socket.write_all(request.as_bytes()).unwrap();
-        let mut answer = String::new();
-        let _ = socket.read_to_string(&mut answer);
-        answer
-    };
+    let address = next_line(&mut server);
+    (server, address)
+}
 
-    assert!(ask("/names/1").ends_with("\r\n\r\n{\"name\":\"Bo\"}"));
-    assert!(ask("/names/7").starts_with("HTTP/1.1 404 "));
-    assert!(ask("/names/x").starts_with("HTTP/1.1 400 "));
-    assert!(ask("/fails?token=secret").starts_with("HTTP/1.1 500 "));
-    assert!(ask("/").ends_with("\r\n\r\nhello"));
+fn next_line(server: &mut Server) -> String {
+    let (out, mut line) = (server.0.stdout.as_mut().unwrap(), vec![]);
+    let bytes = out.bytes().map(Result::unwrap);
+    line.extend(bytes.take_while(|b| *b != b'\n'));
+    String::from_utf8(line).unwrap()
+}
 
-    assert_eq!(ask("/crashes"), "");
+fn ask(address: &str, path: &str) -> String {
+    let mut socket = TcpStream::connect(address).unwrap();
+    socket.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    let request = format!("GET {path} HTTP/1.1\r\nHost: a\r\nCookie: secret\r\nConnection: close\r\n\r\n");
+    socket.write_all(request.as_bytes()).unwrap();
+    let mut answer = String::new();
+    let _ = socket.read_to_string(&mut answer);
+    answer
+}
+
+#[test]
+fn the_server_of_the_readme() {
+    let package = package("target/http-server");
+    let (mut server, address) = start_server(&package);
+    assert!(ask(&address, "/names/1").ends_with("\r\n\r\n{\"name\":\"Bo\"}"));
+    assert!(ask(&address, "/names/7").starts_with("HTTP/1.1 404 "));
+    assert!(ask(&address, "/names/x").starts_with("HTTP/1.1 400 "));
+    assert!(ask(&address, "/fails?token=secret").starts_with("HTTP/1.1 500 "));
+    assert!(ask(&address, "/").ends_with("\r\n\r\nhello"));
+
+    // Only a crash ends it.
+    assert_eq!(ask(&address, "/crashes"), "");
     let mut errors = String::new();
     server.0.stderr.take().unwrap().read_to_string(&mut errors).unwrap();
     assert!(!server.0.wait().unwrap().success());
     assert!(errors.starts_with("http: 500 for GET /fails: first second\nerror: index 7 is out of bounds"), "{errors}");
     assert!(!errors.contains("secret"), "{errors}");
+
+    // Or somebody who asks it to stop: then it finishes its answers.
+    let (mut server, address) = start_server(&package);
+    let idle = TcpStream::connect(&address).unwrap();
+    let late = std::thread::spawn({
+        let address = address.clone();
+        move || ask(&address, "/late")
+    });
+    assert_eq!(next_line(&mut server), "it began");
+    assert!(Command::new("kill").arg(server.0.id().to_string()).status().unwrap().success());
+    assert!(late.join().unwrap().ends_with("\r\n\r\nlate"));
+    assert_eq!(next_line(&mut server), "1 visits");
+    assert!(server.0.wait().unwrap().success());
+    assert!(TcpStream::connect(&address).is_err());
+    drop(idle);
 }
 
 #[test]

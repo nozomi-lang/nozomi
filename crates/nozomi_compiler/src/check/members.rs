@@ -1182,6 +1182,7 @@ pub(super) fn builtin_static(tn: &str, name: &str) -> Option<&'static str> {
         ("Intrinsics", "running_read_line") => "MutPtr<u8> -> String -> async u8",
         ("Intrinsics", "running_wait") => "MutPtr<u8> -> String -> String -> async (i32?, i32?)",
         ("Intrinsics", "running_kill") => "MutPtr<u8> -> async bool",
+        ("Intrinsics", "net_asked_to_stop") => "async ()",
         ("Intrinsics", "running_close") => "MutPtr<u8> -> ()",
         ("Intrinsics", "hash") => "T -> u64 -> u64",
         ("Intrinsics", "replace") => "T -> T -> T",
