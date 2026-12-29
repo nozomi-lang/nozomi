@@ -2,7 +2,7 @@
 
 use super::borrows::without_borrows;
 use super::*;
-use crate::rust_crates::{has_exact, Path};
+use crate::rust_crates::{has_exact, has_unnamed, Path};
 
 impl<'a> Lowerer<'a> {
     pub(super) fn upgrade(&mut self, var: &str, mode: Mode) -> bool {
@@ -575,6 +575,12 @@ impl<'a> Lowerer<'a> {
     /// `e` is a Rust type with something else in its brackets than `want` has.
     fn other_brackets(&mut self, e: &Expr, want: &Ty) {
         let (is, needed) = (e.ty.strip(), want.strip());
+
+        // The function that this value goes to, or comes from, has an error for it.
+        if has_unnamed(is) && has_unnamed(needed) && self.errors.iter().any(|e| e.code == "unsupported") {
+            return;
+        }
+
         let help = if has_exact(is) {
             "Nozomi has no name for that type: use the value where it comes from, or take out what is in it"
         } else {

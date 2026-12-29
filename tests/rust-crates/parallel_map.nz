@@ -1,0 +1,41 @@
+use Rust.rayon.prelude.*
+
+struct Tree
+  name: String
+  height: i32
+
+let square (x: i32) : i32 = x * x
+
+let squares (xs: &Vector<i32>) : Vector<i32> = xs.par_iter.map square |> .collect
+
+/// The parallel steps with a callback, one after another.
+let main () =
+  let xs: Vector<i32> = [5, 1, 4, 2]
+  print "#{squares &xs:?}"
+  let total: i32 = xs.par_iter.map (fun x -> x * 2) |> .sum
+  print total
+
+  let least = 2
+  let large: Vector<i32> = xs.clone.into_par_iter.filter (fun x -> x > least) |> .collect
+  print "#{large:?} #{xs.par_iter.filter (fun x -> x > least) |> .count}"
+  let some: Vector<i32> = xs.par_iter.filter_map (fun x -> if x > least then Some (-x) else None) |> .collect
+  print "#{some:?}"
+  let twice: Vector<i32> = xs.par_iter.flat_map (fun x -> [x, x]) |> .collect
+  print "#{twice:?}"
+
+  let trees = xs.par_iter.map fun x -> Tree { name: "tree #{x}", height: x * 10 }
+  let trees: Vector<Tree> = trees.collect
+  let names: Vector<String> = trees.par_iter.filter (fun t -> t.height > 10) |> .map (fun t -> t.name.clone) |> .collect
+  print "#{names:?}"
+  let lengths: Vector<usize> = names.into_par_iter.map (fun name -> name.len) |> .collect
+  print "#{lengths:?}"
+
+  let doubled = xs.par_iter.map move fun x -> x * least
+  let all: i32 = doubled.clone.sum
+  print "#{all} #{doubled.max:?}"
+  let sums: Vector<(usize, i32)> = xs.par_chunks 2 |> .map (fun part -> part.sum) |> .enumerate |> .collect
+  print "#{sums:?}"
+  let by_number: Map<i32, String> = (0i32..3).into_par_iter.map (fun x -> (x, "n#{x}")) |> .collect
+  print "#{by_number.get &2:?}"
+  let small: Result<Vector<i32>, String> = xs.par_iter.map (fun x -> if x > 4 then Err "large" else Ok x) |> .collect
+  print "#{small:?}"

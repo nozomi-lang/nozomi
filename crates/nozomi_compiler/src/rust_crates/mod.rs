@@ -158,6 +158,7 @@ impl Crates {
             Ty::Int(n) | Ty::Float(n) => RustTy::Prim(n.to_string()),
             Ty::Str => RustTy::Text(Text::String),
             Ty::Vector(t) => RustTy::Vec(one(t)),
+            Ty::Fn(ps, r) => RustTy::Fn(ps.iter().map(|t| self.inside(t)).collect(), one(r), Called::default()),
             Ty::Option(t) => RustTy::Option(one(t)),
             Ty::Result(a, b) => RustTy::Result(one(a), one(b)),
             Ty::Map(a, b) => RustTy::Map(one(a), one(b)),
@@ -476,7 +477,12 @@ fn has(t: &Ty, test: &impl Fn(&str) -> bool) -> bool {
         Ty::Vector(t) | Ty::Option(t) | Ty::Ref(t) | Ty::RefMut(t) | Ty::Stored(t) => has(t, test),
         Ty::Map(a, b) | Ty::Result(a, b) => has(a, test) || has(b, test),
         Ty::Tuple(ts) => ts.iter().any(|t| has(t, test)),
-        Ty::Named(_, ts) => exact_name(t).is_some_and(|t| test(t.0)) || ts.iter().any(|t| has(t, test)),
+        Ty::Named(n, ts) => {
+            let is_rust = n.starts_with("Rust.");
+            let has_inside =
+                |t: &Ty| is_rust && matches!(t, Ty::Fn(..) | Ty::Stored(_)) && test(UNNAMED) || has(t, test);
+            exact_name(t).is_some_and(|t| test(t.0)) || ts.iter().any(has_inside)
+        }
         _ => false,
     }
 }
@@ -484,7 +490,7 @@ fn has(t: &Ty, test: &impl Fn(&str) -> bool) -> bool {
 pub fn has_exact(t: &Ty) -> bool {
     has(t, &|_| true)
 }
-/// Is there something without a name in the brackets of a Rust type here?
+/// Is there something without a name in the brackets of a Rust type here, such as a closure?
 pub fn has_unnamed(t: &Ty) -> bool {
     has(t, &|name| name == UNNAMED)
 }
@@ -646,12 +652,13 @@ impl RustTy {
             RustTy::Number(n) => Ty::Named(n.clone(), vec![]),
             RustTy::Named(n, args) => Ty::Named(n.clone(), args.iter().map(RustTy::exactly).collect()),
             RustTy::Core(t) | RustTy::Twin(t) => t.clone(),
-            RustTy::Iter(_) | RustTy::Impl(_) | RustTy::Fn(..) | RustTy::Error => unreachable!("they have no name"),
+            RustTy::Fn(ps, r, _) => Ty::Fn(ps.iter().map(RustTy::exactly).collect(), one(r)),
+            RustTy::Iter(_) | RustTy::Impl(_) | RustTy::Error => unreachable!("they have no name"),
         }
     }
-    /// Is it a type that nobody can write, such as that of a closure?
+    /// Is it a type that nobody can write, and of which nothing else is known in brackets?
     pub fn is_unnamed(&self) -> bool {
-        matches!(self, RustTy::Iter(_) | RustTy::Impl(_) | RustTy::Fn(..) | RustTy::Error) || self.was_unnamed()
+        matches!(self, RustTy::Iter(_) | RustTy::Impl(_) | RustTy::Error) || self.was_unnamed()
     }
     /// Was it one in the brackets of another type? Then this is all that is known of it.
     pub fn was_unnamed(&self) -> bool {
@@ -753,7 +760,7 @@ impl RustTy {
 
         let same = match (self, other) {
             (RustTy::Array(_, n), RustTy::Array(_, m)) => n == m || is_name(n),
-            (RustTy::Text(_), RustTy::Text(_)) => true,
+            (RustTy::Text(_), RustTy::Text(_)) | (RustTy::Fn(..), RustTy::Fn(..)) => true,
             _ => shell(self) == shell(other),
         };
 

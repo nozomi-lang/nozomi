@@ -3794,6 +3794,12 @@ pub fn translate_error(
             vec![],
             None,
         ),
+        _ if out.uses_crates && others.iter().any(|(_, l)| l.contains("found a different closure")) => (
+            "unsupported",
+            "in Rust each `fun` has a type of its own, so this value can't take the place of the other one".to_string(),
+            vec![],
+            Some("put the choice into one `fun`".to_string()),
+        ),
         // The checker doesn't know every bound of a Rust function.
         "E0277" if out.uses_crates => {
             ("missing-impl", format!("this Rust call needs something its types don't have: {message}"), vec![], None)

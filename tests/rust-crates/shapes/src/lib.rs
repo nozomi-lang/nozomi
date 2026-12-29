@@ -42,6 +42,7 @@ pub mod search {
         }
     }
 }
+pub mod rules;
 pub mod trays;
 pub mod usual;
 pub mod walks;

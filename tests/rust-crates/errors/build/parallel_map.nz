@@ -1,0 +1,12 @@
+use Rust.rayon.prelude.*
+use Rust.std.rc.Rc
+
+let one_of (xs: &Vector<i32>) (is_large: bool) : i32 =
+  let step = if is_large then xs.par_iter.map (fun x -> x * 100) else xs.par_iter.map (fun x -> x + 1)
+  step.sum
+
+let main () =
+  let xs: Vector<i32> = [5, 1]
+  print (one_of xs true)
+  let shared: Vector<Rc<i32>> = xs.par_iter.map (fun x -> Rc.new x) |> .collect
+  print shared.len

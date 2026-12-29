@@ -1,0 +1,2 @@
+5: error[unsupported]: in Rust each `fun` has a type of its own, so this value can't take the place of the other one
+11: error[missing-impl]: this Rust call needs something its types don't have: `Rc<i32>` cannot be sent between threads safely

@@ -556,8 +556,10 @@ impl<'a> Lowerer<'a> {
             );
         }
 
-        if let Some(t) = params.iter().chain([&ret]).find(|t| has_unnamed(t)) {
-            let message = format!("`{}` gets a `{}`, and a part of that type has no name", def.name, t.strip());
+        let parts = params.iter().map(|t| ("gets", t)).chain([("gives", &ret)]);
+
+        if let Some((how, t)) = parts.into_iter().find(|(_, t)| has_unnamed(t)) {
+            let message = format!("`{}` {how} a `{}`, and a part of that type has no name", def.name, t.strip());
             self.error("unsupported", &def.span, message).help =
                 Some("use such a value in the function that makes it".into());
         }

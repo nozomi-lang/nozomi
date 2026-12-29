@@ -514,6 +514,11 @@ impl<'a> Lowerer<'a> {
             a => self.arg_as(a, &f.ty),
         });
         let xs = xs.collect();
+
+        if matches!(ty, Ty::Named(..)) {
+            self.can_be_kept(&ty, span);
+        }
+
         ex(Kind::Variant(name.to_string(), xs), ty, span)
     }
 

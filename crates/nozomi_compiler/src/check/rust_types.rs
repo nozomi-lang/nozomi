@@ -353,6 +353,8 @@ impl<'a> Checker<'a> {
             (Ty::Tuple(xs), Ty::Tuple(ys)) => {
                 xs.len() == ys.len() && xs.iter().zip(&ys).all(|(x, y)| self.could_be(x, y))
             }
+            // What a function in a Rust type gets follows from the rest of the type.
+            (Ty::Fn(xs, a), Ty::Fn(ys, b)) => xs.len() == ys.len() && self.could_be(&a, &b),
             (a, b) => a == b,
         }
     }
@@ -512,6 +514,7 @@ impl<'a> Checker<'a> {
             (Ty::Tuple(xs), Ty::Tuple(ys)) => {
                 xs.len() == ys.len() && xs.iter().zip(&ys).all(|(x, y)| self.is_kind_of(x, y))
             }
+            (Ty::Fn(xs, a), Ty::Fn(ys, b)) => xs.len() == ys.len() && self.is_kind_of(&a, &b),
             (t, kind) => t == kind,
         }
     }
@@ -673,6 +676,7 @@ impl<'a> Checker<'a> {
             (_, Ty::Param(_)) => Fits::Maybe,
             (Ty::Con(n, xs), Ty::Con(m, ys)) if n == m => self.all_fit(xs, ys, known),
             (Ty::Tuple(xs), Ty::Tuple(ys)) => self.all_fit(xs, ys, known),
+            (Ty::Fn(xs, a), Ty::Fn(ys, b)) if xs.len() == ys.len() => self.fits(a, b, known),
             _ if *wanted == t => Fits::Yes,
             _ => Fits::No,
         }

@@ -261,6 +261,8 @@ impl<'a> Lowerer<'a> {
                     out.push((f.clone(), x));
                 }
 
+                self.can_be_kept(&ty, span);
+
                 if variant.is_none() {
                     return ex(Kind::Struct(out), ty, span);
                 }
@@ -471,6 +473,15 @@ impl<'a> Lowerer<'a> {
         let Some(fmt) = self.own_display(&x.ty) else { return self.borrow(x) };
         let text = self.shown_by(fmt, x);
         self.borrow(text)
+    }
+
+    /// Rust writes the types in a struct, so each needs a name.
+    pub(super) fn can_be_kept(&mut self, of: &Ty, span: &Span) {
+        if has_unnamed(of) {
+            let message = format!("a `{of}` can't be made, because a part of its type has no name");
+            self.error("unsupported", span, message).help =
+                Some("use such a value in the function that makes it".into());
+        }
     }
 
     fn showable(&mut self, x: &Expr) {

@@ -975,6 +975,7 @@ impl Importer {
                     Some(t) => t.clone(),
                     None => match self.ty(part("self_type")?, scope) {
                         Ok(RustTy::Iter(t)) if name == "Item" => *t,
+                        Ok(RustTy::Fn(_, made, _)) if name == "Output" => *made,
                         Ok(of) => {
                             let found = self.associated(data, of, name, scope)?;
                             found.ok_or_else(|| format!("it uses the associated type `{name}`"))?
@@ -1089,9 +1090,17 @@ impl Importer {
             }
         }
     }
-    /// In `impl<A, S: Data<Elem = A>> ArrayBase<S>`, `A` is the `Elem` of `S`.
-    fn follow_bounds(&mut self, imp: &Json, of: &RustTy, scope: &mut Scope) {
+    /// In `impl<A, S: Data<Elem = A>> ArrayBase<S>`, `A` is the `Elem` of `S`. For
+    /// `impl<I, R, F: Fn(I) -> R> Map<I, F>` it gives the type with the function in it.
+    fn follow_bounds(&mut self, imp: &Json, of: RustTy, scope: &mut Scope) -> RustTy {
+        let mut functions = HashMap::new();
+
         for (own, bounds) in bounds_of(imp).into_iter().filter(|b| of.mentions(&b.0)) {
+            if let Ok(Some(t @ RustTy::Fn(..))) = self.from_bounds(&bounds, scope) {
+                functions.insert(own, t);
+                continue;
+            }
+
             for tr in bounds.into_iter().filter_map(trait_of) {
                 let all = tr.has("args").and_then(|a| a.get("angle_bracketed")?.get("constraints"));
 
@@ -1105,6 +1114,10 @@ impl Importer {
                 }
             }
         }
+
+        let of = of.with(&functions);
+        scope.types.extend(functions);
+        of
     }
     /// What an impl says that its type `wanted` is, for each kind of the type that it is for.
     fn families(&mut self, of: (&Rc<Docs>, &Json), docs: &Rc<Docs>, imp: &Json, wanted: &str) -> Vec<RustFamily> {
@@ -1129,6 +1142,7 @@ impl Importer {
             lifetimes: vec![],
         };
         let of = self.type_for(imp.get("for").ok_or("a type is unknown")?, &mut scope, kind)?;
+        let of = self.follow_bounds(imp, of, &mut scope);
         scope.self_ty = Some(of.clone());
         let given = self.args(imp.get("trait").ok_or("a trait is unknown")?, &scope)?;
         let mut args = vec![of.clone()];
@@ -2010,7 +2024,7 @@ impl Importer {
         params.iter_mut().for_each(|(_, t)| *t = t.with(&usual));
 
         // The type of an iterator around a callback can't be named, but its items can.
-        let ret = self.without_callbacks(&ret).ok_or("its result stores a callback whose Rust type can't be named")?;
+        let ret = self.without_callbacks(&ret);
         let text = |own: &String| {
             let bounds = open.iter().find(|o| o.0 == *own).map(|o| o.1.as_slice()).unwrap_or_default();
             texts.get(own).copied().unwrap_or_else(|| text_as(own, bounds, params.iter().map(|p| &p.1), &ret))
@@ -2601,20 +2615,15 @@ impl Importer {
     }
 
     /// A result with the items of each iterator that keeps a callback, as rusqlite's
-    /// `MappedRows` does. `None` if something else keeps one.
-    fn without_callbacks(&mut self, t: &RustTy) -> Option<RustTy> {
-        let keeps =
-            |t: &RustTy| matches!(t, RustTy::Named(_, args) if args.iter().any(|a| matches!(a, RustTy::Fn(..))));
-        if keeps(t) {
-            return self.items_of(t).map(|item| RustTy::Iter(item.boxed()));
-        }
-
+    /// `MappedRows` does.
+    fn without_callbacks(&mut self, t: &RustTy) -> RustTy {
         match t {
-            RustTy::Option(t) => Some(RustTy::Option(self.without_callbacks(t)?.boxed())),
-            RustTy::Result(a, b) if !b.any(&keeps) => {
-                Some(RustTy::Result(self.without_callbacks(a)?.boxed(), b.clone()))
+            RustTy::Named(_, args) if args.iter().any(|a| matches!(a, RustTy::Fn(..))) => {
+                self.items_of(t).map_or(t.clone(), |item| RustTy::Iter(item.boxed()))
             }
-            t => (!t.any(&keeps)).then(|| t.clone()),
+            RustTy::Option(t) => RustTy::Option(self.without_callbacks(t).boxed()),
+            RustTy::Result(a, b) => RustTy::Result(self.without_callbacks(a).boxed(), b.clone()),
+            t => t.clone(),
         }
     }
 
@@ -2690,8 +2699,7 @@ impl Importer {
             let kind = self.kind_called(&p.name).cloned();
             let of = lent.and_then(|r| r.get("type")).unwrap_or(of);
             let Ok(is) = self.type_for(of, &mut own, kind) else { continue };
-            self.follow_bounds(imp, &is, &mut own);
-            let RustTy::Named(_, names) = is else { continue };
+            let RustTy::Named(_, names) = self.follow_bounds(imp, is, &mut own) else { continue };
             let item = ids(imp.get("items")).into_iter().filter_map(|id| p.docs.item(id)).find(|i| name(i) == "Item");
             let Some(Ok(item)) = item.and_then(|i| inner(i).1.get("type")).map(|t| self.ty(t, &own)) else {
                 continue;
@@ -2801,7 +2809,7 @@ impl Importer {
         }
 
         let left = self.type_for(imp.get("for").ok_or("a type is unknown")?, &mut scope, kind)?;
-        self.follow_bounds(imp, &left, &mut scope);
+        let left = self.follow_bounds(imp, left, &mut scope);
         scope.self_ty = Some(left.clone());
         let tr = imp.get("trait").ok_or("a trait is unknown")?;
         let args = self.args(tr, &scope)?;
@@ -3284,8 +3292,7 @@ impl Importer {
             let of = imp.get("for").ok_or("a type is unknown")?;
             let kind = self.kind_called(&p.name).cloned();
             let is = self.type_for(of, &mut scope, kind)?;
-            self.follow_bounds(imp, &is, &mut scope);
-            scope.self_ty = Some(is);
+            scope.self_ty = Some(self.follow_bounds(imp, is, &mut scope));
             scope.lifetimes = borrows(of, &[]).into_iter().filter_map(|b| b.0).collect();
         }
 

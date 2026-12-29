@@ -1,1 +1,4 @@
-6: error[unsupported]: `Rust.rayon.vec.IntoIter.map` can't be used yet: its result stores a callback whose Rust type can't be named
+7: error[unsupported]: `doubled` gives a `Rust.rayon.iter.Map<Rust.rayon.vec.IntoIter<i32>, (i32) -> i32>`, and a part of that type has no name
+9: error[unsupported]: `sum_of` gets a `Rust.rayon.iter.Map<Rust.rayon.slice.Iter<i32>, (&i32) -> i32>`, and a part of that type has no name
+16: error[unsupported]: a `Kept<Rust.rayon.iter.Map<Rust.rayon.slice.Iter<i32>, (&i32) -> i32>>` can't be made, because a part of its type has no name
+17: error[unsupported]: a `Rust.rayon.iter.Map<Rust.rayon.slice.Iter<i32>, (&i32) -> i32>` can't be shown, because a part of its type has no name

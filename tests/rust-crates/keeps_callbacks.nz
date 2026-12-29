@@ -1,0 +1,19 @@
+use Rust.shapes.rules.{Cached, Rule}
+
+/// Rust types with a callback in them.
+let main () =
+  let least = 3u32
+  let large = Rule.new "large" fun n -> n > least
+  print "#{large.name} #{large.first 10:?} #{large.first 2:?}"
+
+  let step = 7u32
+  let sevens = Rule.named "sevens" move fun n -> n > 0 && n % step == 0
+  match sevens with
+    | Some rule -> print "#{rule.name} #{rule.first 20:?}"
+    | None -> print "no name"
+  print (Rule.named "" fun n -> n > 5).is_none
+
+  let words = ["fir", "oak"]
+  let mut text = Cached.new fun () -> words.join " and "
+  print text.get
+  print text.get.len

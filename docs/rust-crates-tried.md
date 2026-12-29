@@ -1,7 +1,7 @@
 # Rust Crates We Tried
 
 We took 40 popular Rust crates and wrote a short program for each in Nozomi, most of them after
-an example in the documentation of the crate. This page says how that went: 31 work, and 9
+an example in the documentation of the crate. This page says how that went: 32 work, and 8
 work if you write something in another way.
 
 This was tried on 29 December 2026, on macOS 27.2 with an Apple processor and Rust 1.100.1. Each
@@ -34,6 +34,7 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | nalgebra 0.35.0 | Turn something around an axis |
 | num-bigint 0.5.1 | Work out the 1000th Fibonacci number |
 | rand 0.10.5 | Get random numbers of several kinds, and one in a range |
+| rayon 1.12.0 | Square numbers and add them up on all cores |
 | regex 1.13.2 | Take a date apart |
 | semver 1.0.28 | See if a version fits `>=1.2.3, <1.8.0` |
 | serde_json 1.0.157 | Read JSON into a value and into a struct |
@@ -65,7 +66,6 @@ A few things are written differently for all crates:
 | ndarray 0.17.2 | `arr2` with lists in a list ([#432](https://github.com/nozomi-lang/nozomi/issues/432)) | [Say how many rows and columns](#ndarray) |
 | ordered-float 5.5.1 | `f64::NAN`, which Nozomi has no name for | [Write `0.0 / 0.0`](#ordered-float) |
 | petgraph 0.8.3 | Giving the result of `min_spanning_tree` straight to `from_elements` | [Collect it first](#petgraph) |
-| rayon 1.12.0 | `map` on a parallel iterator ([#108](https://github.com/nozomi-lang/nozomi/issues/108)) | [Use `par for`, or `map` first](#rayon) |
 | rusqlite 0.44.0 | The macro `params!` | [Use a tuple](#rusqlite) |
 | smallvec 2.0.0 | The macro `smallvec!`, `sort` ([#402](https://github.com/nozomi-lang/nozomi/issues/402)), and `v[0] = v[1] + v[2]` ([#431](https://github.com/nozomi-lang/nozomi/issues/431)) | [Use `from`, and a name for the value](#smallvec) |
 
@@ -150,21 +150,6 @@ let main () =
   _ = graph.add_edge home sea 4
   let tree: UnGraph<String, u32> = UnGraph.from_elements (min_spanning_tree &graph).collect
   print tree.edge_count
-```
-
-### rayon
-
-`sum`, `for_each` and `par_sort` work. For a `map`, make the list first, or let a `par for` do
-the work:
-
-```fsharp
-use Rust.rayon.prelude.*
-
-let main () =
-  let numbers: Vector<i32> = [1, 2, 3]
-  let squares = numbers.map fun x -> x * x
-  let total: i32 = squares.par_iter.sum
-  print total
 ```
 
 ### rusqlite

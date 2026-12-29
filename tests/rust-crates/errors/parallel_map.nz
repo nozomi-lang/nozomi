@@ -1,7 +1,17 @@
-use Rust.rayon.prelude.IntoParallelIterator
-use Rust.rayon.prelude.ParallelIterator
+use Rust.rayon.prelude.*
+
+struct Kept<T>
+  it: T
+
+/// Nobody can write the type of a parallel step, because it has the type of a `fun` in it.
+let doubled (xs: Vector<i32>) = xs.into_par_iter.map fun x -> x * 2
+
+let sum_of<T> (x: T) (f: T -> i32) : i32 = f x
 
 let main () =
-  let xs: Vector<i32> = [1, 2, 3]
-  let total: i32 = xs.into_par_iter.map (fun x -> x * x) |> .sum
+  let xs: Vector<i32> = [5, 1]
+  let total: i32 = (doubled xs.clone).sum
   print total
+  print (sum_of (xs.par_iter.map fun x -> x + 1) fun it -> it.sum)
+  let kept = Kept { it: xs.par_iter.map fun x -> x + 1 }
+  print "#{kept.it.clone:?}"

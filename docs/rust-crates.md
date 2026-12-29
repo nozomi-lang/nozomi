@@ -75,13 +75,18 @@ use Rust.rayon.prelude.*
 
 let main () =
   let xs: Vector<i32> = [1, 2, 3]
-  let total: i32 = xs.into_par_iter.sum
+  let squares: Vector<i32> = xs.par_iter.map (fun x -> x * x) |> .collect
+  let total: i32 = squares.into_par_iter.filter (fun x -> x > 1) |> .sum
   print total
 ```
 
-`for_each` and `reduce` work too. A callback that can run on several threads
-can't change a captured variable or share an `Rc` or `Cell`. A parallel `map` that stores
-its callback in the iterator is still unsupported.
+`filter_map`, `flat_map`, `for_each`, `reduce` and others work too. A callback that can run on
+several threads can't change a captured variable or share an `Rc` or `Cell`.
+
+A step such as `xs.par_iter.map f` can have a name, but it can't leave the function that makes
+it: it holds the type of a `fun`, which has no name. So no function of yours can take or return
+it, and no struct can keep it. Each `fun` has a type of its own in Rust, so the two sides of an
+`if` can't give different steps. Put the `if` into the `fun`.
 
 The threads of a `par for`, and a Rust function that starts threads, can share a value of a
 Rust crate if Rust allows it, also in a `Mutex` or a Map. An `Rc` stays on its thread, and a
@@ -227,7 +232,7 @@ Tried](rust-crates-tried.md) has 40 more examples, and what to do where one need
 | --- | --- |
 | ureq 3.6 | [Send a GET and read the body](../tests/rust-crates/http/main.nz) over HTTP on the same machine, with default features off |
 | blake3 1.8 | [Hash bytes and get the hex text](../tests/rust-crates/digest/main.nz) as a String |
-| rayon 1.12 | [Sum a Vector and call a function for each item](../tests/rust-crates/parallel.nz) |
+| rayon 1.12 | [Change, choose and collect items on all cores](../tests/rust-crates/parallel_map.nz) |
 | itertools 0.14 | [Interleave two Vectors](../tests/rust-crates/interleave/main.nz) |
 | serde 1, serde_json 1 | [Turn a struct into JSON and back](../tests/rust-crates/attributes/main.nz) |
 | clap 4 | [Read the command line](../tests/rust-crates/attributes/cli.nz) into a struct |
