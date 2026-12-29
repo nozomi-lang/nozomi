@@ -3,6 +3,8 @@
 
 #![allow(dead_code)]
 
+pub mod gen;
+
 use std::cell::RefCell;
 use std::io::Write;
 use std::sync::mpsc;
