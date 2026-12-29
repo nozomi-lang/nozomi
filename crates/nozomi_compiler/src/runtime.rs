@@ -2390,6 +2390,18 @@ pub trait Length: Copy {
     fn sub(self, o: Self, at: &str) -> Self {
         match self.nanos().checked_sub(o.nanos()) { Some(n) => Self::of(n), None => trap("a Duration can't be below zero", at) }
     }
+    fn mul(self, n: impl TryInto<u128>, at: &str) -> Self {
+        let nanos = factor(n, at).checked_mul(self.nanos() as u128).and_then(|n| u64::try_from(n).ok());
+        match nanos { Some(n) => Self::of(n), None => trap("a Duration can't be longer than 584 years", at) }
+    }
+    /// `2 * time`
+    fn times(n: impl TryInto<u128>, time: Self, at: &str) -> Self { time.mul(n, at) }
+    fn div(self, n: impl TryInto<u128>, at: &str) -> Self {
+        match factor(n, at) { 0 => trap("division by zero", at), n => Self::of((self.nanos() as u128 / n) as u64) }
+    }
+}
+fn factor(n: impl TryInto<u128>, at: &str) -> u128 {
+    match n.try_into() { Ok(n) => n, Err(_) => trap("a Duration can't be below zero", at) }
 }
 /// The nanoseconds since the first time that a program asked.
 pub fn time_now() -> u64 {

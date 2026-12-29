@@ -27,6 +27,9 @@ const CHECKS: &[(&str, &str)] = &[
     ("nz::Num::neg(", "neg"),
     ("nz::Length::add(", "+"),
     ("nz::Length::sub(", "-"),
+    ("nz::Length::mul(", "*"),
+    ("nz::Length::times(", "*"),
+    ("nz::Length::div(", "/"),
     ("nz::Int::shl(", "<<"),
     ("nz::Int::wrap_shl(", "<<%"),
     ("nz::Int::shr(", ">>"),
@@ -104,8 +107,11 @@ fn written(rust: &str, file: &str) -> BTreeSet<(String, String)> {
         for (at, _) in rust.match_indices(call) {
             let given = arguments(&rust[at + call.len()..]);
             let Some(place) = given.last().and_then(|x| x.strip_prefix('"')?.strip_suffix('"')) else { continue };
-            // `4_usize`
-            let number = |x: &str| x.split('_').next()?.parse::<u64>().ok();
+            // `4_usize`, which has a name in `place /= 4`
+            let number = |x: &str| {
+                let named = rust[..at].rsplit_once(&format!("let {x} = "));
+                named.map_or(x, |(_, value)| value).split('_').next()?.parse::<u64>().ok()
+            };
 
             // By a plain number, there is nothing left of the check.
             let is_checked = match *sign {

@@ -1,7 +1,8 @@
 /// Waiting, deadlines and measuring time.
 
-/// A length of time, of up to 584 years. `+` and `-` work on two of them, and stop the
-/// program if the result would be longer than that or below zero.
+/// A length of time, of up to 584 years. `+` and `-` work on two of them, and
+/// `time * 2` and `time / 2` with a whole number. They stop the program if the result would
+/// be longer than that or below zero.
 struct Duration deriving Copy, Eq, Ord
 
 impl Duration

@@ -441,6 +441,12 @@ fn a_method_that_stops_says_why() {
         ("print (u8.from_le_bytes bytes[1..])", "`u8.from_le_bytes` needs 1 byte, found 2"),
         ("print (millis 1 - millis 2)", "a Duration can't be below zero"),
         ("print (nanos u64.MAX + nanos 1)", "a Duration can't be longer than 584 years"),
+        ("print (nanos u64.MAX * 2)", "a Duration can't be longer than 584 years"),
+        ("print (u128.MAX * nanos 2)", "a Duration can't be longer than 584 years"),
+        ("print (secs 1 * minus)", "a Duration can't be below zero"),
+        ("print (secs 1 / minus)", "a Duration can't be below zero"),
+        ("print (minus * secs 1)", "a Duration can't be below zero"),
+        ("print (secs 1 / zero)", "division by zero"),
         // The place is the one of the call, and not one in the library.
         ("print (Json.Value.Number (0.0 / 0.0)).to_text", "JSON has no `NaN`: write `.Null` or a text instead"),
         ("print (deep (1.0 / 0.0)).to_text", "JSON has no `inf`: write `.Null` or a text instead"),
@@ -448,7 +454,7 @@ fn a_method_that_stops_says_why() {
     ];
     let arms: String = cases.iter().enumerate().map(|(i, (call, _))| format!("    | {i} -> {call}\n")).collect();
     let source = format!(
-        "use Nozomi.Json\nlet main (which: u32) =\n  let bytes: Vector<u8> = [1, 2, 3]\n  match which with\n{arms}    | _ -> ()\n\n\
+        "use Nozomi.Json\nlet main (which: u32) =\n  let bytes: Vector<u8> = [1, 2, 3]\n  let (minus, zero) = (-2i32, 0u8)\n  match which with\n{arms}    | _ -> ()\n\n\
          let deep (n: f64) : Json.Value =\n  let mut fields = Map.new\n  fields[\"n\"] = .List [.Null, .Number n]\n  .Object fields\n"
     );
     let folder = for_test("stops");
@@ -463,7 +469,8 @@ fn a_method_that_stops_says_why() {
     let built = folder.join("stops");
 
     for (which, (call, why)) in cases.iter().enumerate() {
-        let place = format!("--> stops.nz:{}:{}", which + 5, if call.starts_with("print (") { 18 } else { 12 });
+        let start = format!("    | {which} -> ").len() + if call.starts_with("print (") { 7 } else { 1 };
+        let place = format!("--> stops.nz:{}:{start}", which + 6);
         let expected = format!("error: {why}\n{place}");
         let which = which.to_string();
         assert_eq!(errors(nozomi, &["run", "stops.nz", &which]), expected);

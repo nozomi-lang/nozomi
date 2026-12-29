@@ -2631,7 +2631,9 @@ impl{args} nz::Show for {name}{args} {{
             }
             Kind::Arith(op, a, b, fits) => {
                 let (before, between, after) = self.arith(*op, &e.ty, &e.span, *fits);
-                put!(self, "{before}");
+                // `2 * time`
+                let is_turned = *op == BinOp::Mul && is_duration(&e.ty) && !is_duration(&a.ty);
+                put!(self, "{}", if is_turned { "nz::Length::times(".into() } else { before });
                 self.expr(a);
                 put!(self, "{between}");
                 self.expr(b);
@@ -3727,7 +3729,7 @@ fn borrowed_value(place: &Expr) -> (&Expr, bool) {
         _ => (place, !matches!(place.kind, Kind::Local(_) | Kind::Str(_))),
     }
 }
-fn is_duration(t: &Ty) -> bool {
+pub(crate) fn is_duration(t: &Ty) -> bool {
     matches!(t, Ty::Named(name, _) if crate::link::is_duration(name))
 }
 /// Can this only read what is there, so nobody sees when it runs?

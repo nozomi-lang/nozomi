@@ -36,3 +36,6 @@ let async main () =
   let exact = Rust.std.time.Duration.from_secs_f64 2.5
   let same: Rust.std.time.Duration = exact
   print "#{same} #{exact == same} #{exact.as_secs_f64} #{exact.mul_f64 2.0} #{exact.subsec_millis}"
+
+  // Also where the program names Rust's, whose operators take only a `u32`.
+  print "#{exact * 2u64} #{2 * exact} #{exact / 5u8}"

@@ -547,6 +547,12 @@ impl<'a> Checker<'a> {
     /// Is there an impl of this operator for this type, of a crate or from a derive?
     pub(super) fn has_rust_operator(&self, key: &str, t: &Ty) -> bool {
         let Ty::Con(name, _) = self.resolve(t) else { return false };
+
+        // Nozomi's own operators of a Duration take more numbers than those of Rust.
+        if is_duration(&name) {
+            return false;
+        }
+
         let is_for_it = |id: &NodeId| {
             let NodeId::Free(i) = id else { return false };
             let first = self.free_fns[*i].params.first().and_then(|p| p.ty.as_ref());

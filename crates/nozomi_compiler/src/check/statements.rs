@@ -323,6 +323,10 @@ impl<'a> Checker<'a> {
             return;
         }
 
+        if let Some(t) = op.and_then(|op| self.scales_duration(op, (target, &tt), (value, &vt), span)) {
+            return self.expect(&tt, &t, &value.span);
+        }
+
         if let Some(op) = op.filter(|op| !self.adds_durations(*op, &tt, &vt)) {
             if op == BinOp::Add && self.resolve(&tt) == con("String") {
                 let e = self.error("type-mismatch", span, "`+=` doesn't join strings");

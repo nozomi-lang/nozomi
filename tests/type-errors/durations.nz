@@ -2,7 +2,5 @@ let main () =
   let mut time = secs 1
   time += 5
   print (secs 1 + 5)
-  print (time * 2)
-  print (2 * time)
   let mut n: u32 = 1
   n += time

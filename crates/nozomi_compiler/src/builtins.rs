@@ -622,6 +622,23 @@ pub fn binop<'a>(it: &mut Interp<'a>, op: BinOp, a: Value<'a>, b: Value<'a>, spa
             let fields = RefCell::new(vec![Value::whole(Whole::from(sum))]);
             Ok(Value::Struct(Rc::new(Obj { ty: x.ty.clone(), fields })))
         }
+        (Value::Struct(time), n) | (n, Value::Struct(time))
+            if crate::link::is_duration(&time.ty.name) && matches!(op, Mul | Div) && n.as_whole().is_some() =>
+        {
+            let nanos = time.fields.borrow()[0].as_whole().and_then(|n| u128::try_from(n).ok()).expect("a Duration");
+            let by = u128::try_from(n.as_whole().expect("just seen"));
+            let by = by.or_else(|()| err(span, "a Duration can't be below zero"))?;
+
+            let nanos = match op {
+                Mul => nanos.checked_mul(by).and_then(|n| u64::try_from(n).ok()),
+                _ if by == 0 => return err(span, "division by zero"),
+                _ => u64::try_from(nanos / by).ok(),
+            };
+
+            let Some(nanos) = nanos else { return err(span, "a Duration can't be longer than 584 years") };
+            let fields = RefCell::new(vec![Value::whole(Whole::from(nanos))]);
+            Ok(Value::Struct(Rc::new(Obj { ty: time.ty.clone(), fields })))
+        }
         (Value::Bool(x), Value::Bool(y)) if op == Xor => Ok(Value::Bool(x ^ y)),
         (Value::Str(_), Value::Str(_)) if op == Add => err(span, "String has no `+`: write \"#{a}#{b}\""),
         (x, y)

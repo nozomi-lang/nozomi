@@ -1,0 +1,54 @@
+// A Duration times a whole number, and divided by one. Every type of number does.
+
+struct Try
+  wait: Duration
+  parts: Vector<Duration>
+
+let longer (time: &Duration) (by: &u8) = time * by
+
+let twice (time: Duration) : Duration = 2 * time
+
+let shares (time: Duration) (counts: &Vector<usize>) = counts.map fun n -> time / n
+
+let first () =
+  print "first"
+  3u32
+
+let second () =
+  print "second"
+  millis 5
+
+let main () =
+  let time = secs 1 + millis 500
+  print "#{time * 2} #{time / 2} #{3 * time} #{time * 2 / 3} #{(time + time) / 1_000_000}"
+  print "#{longer time 3} #{twice time} #{(shares time [1, 2, 7]).map .as_nanos:?}"
+
+  // Any type of a whole number
+  let (a, b, c) = (3i8, 40i64, 5u128)
+  let (d, e, f) = (6i128, 70usize, 8u64)
+  print "#{time * a} #{time * b} #{time * c} #{time / d} #{time / e} #{f * time}"
+
+  let mut wait = millis 200
+  let mut tries = 0u32
+  while tries < 3
+    wait *= 2
+    tries += 1
+  print "#{wait} #{wait * tries}"
+  wait /= tries
+  print wait.as_nanos
+
+  let mut all = Try { wait: millis 3, parts: [secs 1, secs 2, secs 3] }
+  all.wait *= tries
+  all.parts[1] /= 4
+  for mut part in all.parts
+    part *= 10
+  print "#{all.wait} #{all.parts.map (fun part -> "#{part}"):?}"
+
+  // The left side runs first.
+  print (first * second)
+  print (second * first)
+
+  // The largest one, and what is left of a division is dropped.
+  let longest = nanos u64.MAX
+  print "#{(longest / 2 * 2).as_nanos == u64.MAX - 1} #{(longest * 1 / u64.MAX).as_nanos} #{(longest / u128.MAX).as_nanos}"
+  print "#{(secs 0 * u128.MAX).as_nanos} #{(time * 0).as_nanos} #{(nanos 7 / 2).as_nanos}"

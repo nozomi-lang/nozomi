@@ -920,6 +920,63 @@ impl<'a> Checker<'a> {
         matches!(op, BinOp::Add | BinOp::Sub) && (self.is_duration(a) || self.is_duration(b))
     }
 
+    /// `time * 2`, `2 * time` and `time / 2`, with any type of a whole number.
+    pub(super) fn scales_duration(
+        &mut self,
+        op: BinOp,
+        (a, lt): (&Expr, &Ty),
+        (b, rt): (&Expr, &Ty),
+        span: &Span,
+    ) -> Option<Ty> {
+        let is_duration = [self.is_duration(lt), self.is_duration(rt)];
+
+        if !matches!(op, BinOp::Mul | BinOp::Div | BinOp::Rem) || is_duration == [false; 2] {
+            return None;
+        }
+
+        let (time, number, by) = if is_duration[0] { (lt, b, rt) } else { (rt, a, lt) };
+        let is_open = matches!(self.resolve(by), Ty::Var(_));
+
+        let (message, help) = match op {
+            BinOp::Mul if is_duration[0] && is_duration[1] => {
+                ("two Durations can't be multiplied".into(), "one of the two is a whole number: `time * 2`")
+            }
+            BinOp::Div if is_duration[0] && is_duration[1] => {
+                let help = "how often one fits into the other is `a.as_nanos / b.as_nanos`";
+                ("a Duration can't be divided by another one".into(), help)
+            }
+            BinOp::Div if is_duration[1] => {
+                ("a number can't be divided by a Duration".into(), "calculate with its nanoseconds: `time.as_nanos`")
+            }
+            BinOp::Rem => {
+                ("a Duration has no `%`".into(), "calculate with its nanoseconds: `nanos (time.as_nanos % 1_000)`")
+            }
+            _ if is_int(&self.resolve(by)) || is_open && !self.is_float(by) => {
+                // So `time * 5_000_000_000` works, and `time * -2` is an error at once.
+                if matches!(number.kind, ExprKind::Int(..)) {
+                    _ = self.unify(by, &con("u64"), &number.span);
+                } else {
+                    self.require_kind(by, Kind::Int, &number.span, &format!("`{}`", op.text()));
+                }
+
+                return Some(time.clone());
+            }
+            _ => {
+                let message = format!("a Duration needs a whole number here, found `{}`", self.show(by));
+                (message, "write `time * 3 / 2` for one and a half times as long")
+            }
+        };
+
+        // The number has no other error then.
+        if is_open {
+            _ = self.unify(by, &Ty::Error, &number.span);
+        }
+
+        let e = self.error("type-mismatch", span, message);
+        e.help = Some(help.into());
+        Some(time.clone())
+    }
+
     fn is_duration(&self, t: &Ty) -> bool {
         matches!(self.resolve(t), Ty::Con(name, _) if is_duration(&name))
     }
@@ -1056,18 +1113,8 @@ impl<'a> Checker<'a> {
             return lt;
         }
 
-        if matches!(op, Mul | Div | Rem) && (self.is_duration(&lt) || self.is_duration(&rt)) {
-            let e = self.error("type-mismatch", span, format!("`{}` needs a number, found `Duration`", op.text()));
-            e.help = Some(format!("calculate with its nanoseconds: `nanos (time.as_nanos {} 2)`", op.text()));
-
-            // The number has no other error then.
-            for (t, of) in [(&lt, a), (&rt, b)] {
-                if !self.is_duration(t) {
-                    _ = self.unify(t, &con("u64"), &of.span);
-                }
-            }
-
-            return if self.is_duration(&lt) { lt } else { rt };
+        if let Some(t) = self.scales_duration(op, (a, &lt), (b, &rt), span) {
+            return t;
         }
 
         match op {

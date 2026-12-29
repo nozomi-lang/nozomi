@@ -276,13 +276,15 @@ impl<'a> Lowerer<'a> {
             }
         }
 
+        let by = self.wanted_by(op, value, &place.ty);
+
         if starts_in_rust(&mut place) {
             if let Some(set) = op.is_none().then(|| self.set_in_rust(&place, value, span)).flatten() {
                 return out.push(Stmt::Expr(set));
             }
 
             // The value first: it may use what is about to change.
-            let mut x = self.tail(value, &place.ty.clone());
+            let mut x = self.tail(value, &by);
 
             if op.is_none() {
                 self.indices_first(&mut place, &mut x, out);
@@ -342,7 +344,7 @@ impl<'a> Lowerer<'a> {
         }
 
         self.assigned = if let Kind::Local(name) = &place.kind { Some(name.clone()) } else { None };
-        let mut x = self.tail(value, &place.ty.clone());
+        let mut x = self.tail(value, &by);
         self.assigned = None;
 
         if op.is_none() {
@@ -353,6 +355,14 @@ impl<'a> Lowerer<'a> {
             Some(op) => Stmt::Update(place, op, x, span.clone(), false),
             None => Stmt::Assign(place, x),
         });
+    }
+
+    /// The type of the value in `place op= value`. `time *= 2` has a number there.
+    fn wanted_by(&mut self, op: Option<BinOp>, value: E<'a>, place: &Ty) -> Ty {
+        match op {
+            Some(BinOp::Mul | BinOp::Div) if is_duration(place) => self.type_of(value).strip().clone(),
+            _ => place.clone(),
+        }
     }
 
     /// In `place = value`, the indices of the place come before the value. An assignment runs
@@ -419,7 +429,8 @@ impl<'a> Lowerer<'a> {
         }
 
         let Some((k, v)) = self.entries_of(&m.ty) else { return };
-        let x = self.tail(value, &v);
+        let by = self.wanted_by(op, value, &v);
+        let x = self.tail(value, &by);
         let key = self.expr(key, None);
 
         match op {

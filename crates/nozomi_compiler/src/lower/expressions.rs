@@ -567,6 +567,12 @@ impl<'a> Lowerer<'a> {
                 let duration = self.named(crate::link::DURATION, vec![]);
                 self.library_method(crate::link::INSTANT, "since", args, actual, &duration.clone(), duration, span)
             }
+            Mul | Div if [&a, &b].iter().any(|x| is_duration(x.ty.strip())) => {
+                let [x, y] = [&a, &b].map(|x| x.ty.strip().clone());
+                let t = if is_duration(&x) { x.clone() } else { y.clone() };
+                let (a, b) = (self.own_as(a, &x), self.own_as(b, &y));
+                ex(Kind::Arith(op, bx(a), bx(b), false), t, span)
+            }
             _ => {
                 let t = a.ty.strip().clone();
                 let (a, b) = (self.own_as(a, &t), self.own_as(b, &t));

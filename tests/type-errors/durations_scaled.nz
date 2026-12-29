@@ -1,0 +1,17 @@
+let longer (time: Duration) (by: f64) = time * by
+
+let main () =
+  let time = secs 1
+  print (time * 1.5)
+  print (time * time)
+  print (time / millis 100)
+  print (10 / time)
+  print (time % 7)
+  print (time * -2)
+  print (time * "2")
+  let mut n: u32 = 2
+  n *= time
+  let mut left = time
+  left /= millis 3
+  left *= 0.5
+  print (longer left 2.0)

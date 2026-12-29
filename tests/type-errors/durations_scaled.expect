@@ -1,0 +1,11 @@
+error[type-mismatch]: a Duration needs a whole number here, found `f64`
+error[type-mismatch]: a Duration needs a whole number here, found `{float}`
+error[type-mismatch]: two Durations can't be multiplied
+error[type-mismatch]: a Duration can't be divided by another one
+error[type-mismatch]: a number can't be divided by a Duration
+error[type-mismatch]: a Duration has no `%`
+error[type-mismatch]: `-2` doesn't fit in a `u64`
+error[type-mismatch]: a Duration needs a whole number here, found `String`
+error[type-mismatch]: expected `u32`, found `Duration`
+error[type-mismatch]: a Duration can't be divided by another one
+error[type-mismatch]: a Duration needs a whole number here, found `{float}`

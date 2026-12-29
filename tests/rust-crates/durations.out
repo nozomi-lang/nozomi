@@ -5,3 +5,4 @@ true true 5000
 true
 Some Duration { nanos: 2000000000 } 1
 2.50s true 2.5 5s 500
+5s 5s 500ms
