@@ -70,7 +70,10 @@ impl<'a> Checker<'a> {
                 let given = std::mem::take(&mut self.variant_args);
                 let t = self.fresh(Kind::Any, span);
 
-                if self.enums_with.get(name).is_some_and(|enums| enums.len() > 1) {
+                // The orders of an `Atomic` are in no list, so they count as one more enum.
+                let others = self.enums_with.get(name).map_or(0, |enums| enums.len());
+
+                if others > 1 || is_ordering(name) {
                     let payload: Vec<Ty> = (0..given).map(|_| self.fresh(Kind::Any, span)).collect();
                     self.deferred.push(Deferred::Variant {
                         name: name.clone(),

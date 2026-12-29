@@ -1,0 +1,27 @@
+/// Its variants are named like the orders of an `Atomic`.
+enum Mood
+  | Relaxed
+  | Acquire u32
+
+impl Mood
+  let name &self =
+    match self with
+      | .Relaxed -> "relaxed"
+      | .Acquire n -> "wants #{n}"
+
+let show (mood: &Mood) = print mood.name
+
+let main () =
+  let n = Atomic.new 1u32
+  _ = n.fetch_add 1 .Relaxed
+  n.store (n.load .Acquire + 1) .Release
+  print (n.load .Relaxed)
+
+  let mood = .Relaxed
+  print mood.name
+  let mood = .Acquire 2
+  print mood.name
+  show mood
+
+  for mood in [.Relaxed, .Acquire 3]
+    show mood

@@ -74,6 +74,17 @@ impl<'a> Checker<'a> {
                 }
             }
 
+            // Nothing says which `.Relaxed` it is: that of the program, if it has one.
+            if let Deferred::Variant { name, ty, span, .. } = &d {
+                if is_ordering(name) && matches!(self.resolve(ty), Ty::Var(_)) {
+                    match self.enums_named_with(name).len() {
+                        0 => self.expect(ty, &con("Ordering"), span),
+                        1 => drop(self.variant_payload(name, ty, span)),
+                        _ => {}
+                    }
+                }
+            }
+
             rest.push(d);
         }
 
@@ -323,6 +334,12 @@ impl<'a> Checker<'a> {
             Deferred::Variant { name, ty, payload, span } => {
                 if matches!(self.resolve(&ty), Ty::Var(_)) {
                     return Some(Deferred::Variant { name, ty, payload, span });
+                }
+
+                let is_order = matches!(self.resolve(&ty), Ty::Con(n, _) if n == "Ordering");
+
+                if is_order && is_ordering(&name) && payload.is_empty() {
+                    return None;
                 }
 
                 if let Some((found, _)) = self.variant_payload(&name, &ty, &span) {

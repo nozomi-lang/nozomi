@@ -233,6 +233,13 @@ impl<'a> Checker<'a> {
         None
     }
 
+    /// The enums with a variant `name` that the program can mean without a type
+    /// that says so. Those that it only gets from a Rust crate aren't.
+    pub(super) fn enums_named_with(&self, name: &str) -> Vec<String> {
+        let all = self.enums_with.get(name).into_iter().flatten();
+        all.filter(|n| !self.unnamed.is_some_and(|u| u.contains(*n))).cloned().collect()
+    }
+
     /// `A.Up` is a variant of `A`, so the value is an `A`. Does it hold?
     fn enum_of_path(&mut self, path: &[String], variant: &str, t: &Ty, span: &Span) -> bool {
         let full = path.join(".");
@@ -285,9 +292,7 @@ impl<'a> Checker<'a> {
         let enum_name = match self.enum_with_variant(name, t) {
             Some(n) => n,
             None => {
-                let all = self.enums_with.get(name).into_iter().flatten();
-                let mut cands: Vec<String> =
-                    all.filter(|n| !self.unnamed.is_some_and(|u| u.contains(*n))).cloned().collect();
+                let mut cands = self.enums_named_with(name);
                 // `None` is that of `Option`, whatever else has one.
                 if let ("Some" | "None" | "Ok" | "Err", true) = (name, cands.len() > 1) {
                     cands.retain(|n| matches!(n.as_str(), "Option" | "Result"));

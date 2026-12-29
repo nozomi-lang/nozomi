@@ -1,0 +1,11 @@
+use Rust.std.sync.atomic.AtomicBool
+
+/// `.Relaxed` is Rust's order for the one and Nozomi's for the other, and the
+/// program names neither.
+let main () =
+  let is_done = AtomicBool.new false
+  is_done.store true .Release
+
+  let n = Atomic.new 1u32
+  _ = n.fetch_add 1 .Relaxed
+  print "#{n.load .Relaxed} #{is_done.load .Acquire}"
