@@ -419,10 +419,22 @@ impl<'a> Checker<'a> {
                 let i = given.iter().position(|t| self.is_open(t)).unwrap_or(0);
                 let mut types: Vec<String> = fits.iter().map(|f| shown(&f.takes, i)).collect();
                 types.sort();
+                let of = self.resolve(&given[i]);
+                let literal = self.int_lits.iter().find(|(_, _, t)| self.resolve(t) == of).map(|l| l.1);
+                let written = literal.and_then(|n| {
+                    let names = || types.iter().map(|t| t.trim_matches('`'));
+                    let fits = |t: &&str| INTS.contains(t) && (int_range(t).0..=int_range(t).1).contains(&n);
+                    let usual = names().find(|t| *t == type_for(n));
+                    Some(format!("{n}{}", usual.or_else(|| names().find(fits))?))
+                });
+                let how = match written {
+                    Some(number) => format!("write it after the digits, as in `{number}`"),
+                    None => "annotate the binding it comes from".into(),
+                };
                 (
                     "annotation-needed",
                     format!("the type of one side of this `{op}` isn't known"),
-                    Some(format!("it can be {}: annotate the binding it comes from", few(&types))),
+                    Some(format!("it can be {}: {how}", few(&types))),
                 )
             };
 

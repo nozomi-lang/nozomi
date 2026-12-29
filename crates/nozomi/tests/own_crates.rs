@@ -425,3 +425,30 @@ fn two_versions_of_a_crate_are_both_read() {
     write(&folder, "tool/src/main.nz", "let main () = print \"#{Rust.one.make.first} #{Rust.two.make.second}\"\n");
     assert_eq!(printed(&folder.join("tool")), "1 2\n");
 }
+
+/// The type of a literal can only be written in the literal.
+#[test]
+fn a_literal_beside_a_rust_value_gets_its_type_after_the_digits() {
+    let team = team("literal");
+    let tool = team.join("tool");
+    let equal = |to: &str| {
+        format!(
+            "impl PartialEq<{to}> for Amount {{ fn eq(&self, x: &{to}) -> bool {{ self.0 as i128 == *x as i128 }} }}\n"
+        )
+    };
+    let amount = format!("pub struct Amount(pub u64);\n{}{}{}", equal("u8"), equal("u64"), equal("u32"));
+    write(&team, "crates/numbers/src/lib.rs", &amount);
+    let said = |compared: &str| {
+        let main = format!("use Rust.numbers.Amount\n\nlet main () =\n  let n = Amount 4096\n  {compared}\n");
+        write(&tool, "src/main.nz", &main);
+        nozomi(&tool, &["check"])
+    };
+    let help = "= help: it can be `u32`, `u64` and `u8`: write it after the digits, as in `4096u32`";
+
+    let (worked, text) = said("print (n == 4096)");
+    assert!(!worked && text.contains(help), "{text}");
+    assert_eq!(said("print (n == 4096u32)"), ok(""));
+
+    let (worked, text) = said("let x = 4096\n  print (n == x)");
+    assert!(!worked && text.contains(help), "{text}");
+}
