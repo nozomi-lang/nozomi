@@ -1,7 +1,8 @@
 # Taking Part
 
 Nozomi is young, so there is a lot to do, and small changes count. This page has
-all you need for a first pull request.
+all you need for a first pull request. If something here isn't clear, ask
+[on Discord](https://discord.gg/AfRNMKqVrQ).
 
 ## Set Up
 
