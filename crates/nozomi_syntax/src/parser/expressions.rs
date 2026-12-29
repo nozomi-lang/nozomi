@@ -527,7 +527,7 @@ impl Parser<'_> {
             let mut e = Expr { kind, span: p.span_from(start) };
 
             if p.at_p(Punct::Lt) && p.peek().touches && p.type_args_ahead() {
-                p.type_args()?;
+                p.unread_types(&e)?;
             }
 
             if p.at_p(Punct::LParen) && p.peek().touches {
@@ -536,6 +536,27 @@ impl Parser<'_> {
 
             Ok(e)
         })
+    }
+
+    /// The `<u32>` of `text.parse<u32>`. No call reads it, so it can't stay there.
+    fn unread_types(&mut self, of: &Expr) -> PResult<()> {
+        let start = self.peek().span.start;
+        self.type_args()?;
+        let span = self.span_from(start);
+        let types = self.src[span.clone()].to_string();
+
+        let example = match &of.kind {
+            ExprKind::Name(name) | ExprKind::Field(_, name) if is_upper(name) => format!("x: {name}{types}"),
+            ExprKind::Field(_, name) if matches!(name.as_str(), "parse" | "collect" | "into" | "sum") => {
+                format!("x: {}", &types[1..types.len() - 1])
+            }
+            _ => "n: u32".into(),
+        };
+        let help = format!("write the type of what this gives where it goes, as in `let {example} = …`");
+
+        let message = format!("`{types}` says nothing here: a call takes no types");
+        self.mistake(span, &message, &help, vec![]);
+        Ok(())
     }
 
     /// `load("a").await` is `await load "a"`.
@@ -869,7 +890,7 @@ impl Parser<'_> {
                 }
                 K::P(Punct::ColonColon) if next.kind == K::P(Punct::Lt) => {
                     self.bump();
-                    self.type_args()?;
+                    self.unread_types(&e)?;
                 }
                 K::P(Punct::LBracket) => {
                     let idx = self.node(NodeKind::Index, |p| {
@@ -929,8 +950,7 @@ impl Parser<'_> {
                     }
                     return Ok(Expr { kind: ExprKind::Unit, span: self.span_from(start) });
                 }
-                // `query<(&mut Transform, &Velocity)>`: type arguments.
-                K::P(Punct::Lt) if self.type_args_ahead() => drop(self.type_args()?),
+                K::P(Punct::Lt) if self.type_args_ahead() => self.unread_types(&e)?,
                 K::P(Punct::LParen) => e = self.paren_call(e, start)?,
                 _ => break,
             }

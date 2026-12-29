@@ -23,5 +23,5 @@ struct Velocity deriving Component
 
 let integrate (ctx: &mut Ctx) =
   let dt = ctx.time.dt
-  for (transform, velocity) in ctx.world.query<(&mut Transform, &Velocity)>
+  for (transform, velocity) in ctx.world.query
     transform.position += velocity.v * dt

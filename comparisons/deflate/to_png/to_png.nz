@@ -25,7 +25,7 @@ let read_ppm (input: &Vector<u8>) : Result<Picture, String> =
     at += len + 1
 
   fail "this isn't a PPM with 8 bits for each number" if words[0] != "P6" || words[3] != "255"
-  let (Ok width, Ok height) = (words[1].parse<usize>, words[2].parse<usize>) else fail "the size isn't a number"
+  let (Ok width, Ok height) = (words[1].parse, words[2].parse) else fail "the size isn't a number"
   let pixels = input[at..].clone
   fail "a side is 0" if width == 0 || height == 0
 

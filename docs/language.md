@@ -1367,6 +1367,7 @@ value is marked with `!`, which isn't part of its name.
 | `f a.g b` for `f (a.g b)` | write the parentheses |
 | `text.find "a" ?? 0`, `x?` | `text.find "a" \|> .unwrap_or 0`, `try x` |
 | `println!("{x}")`, `format!("{x}")` | `print "#{x}"`, `"#{x}"` |
+| `text.parse::<u32>()`, `Pair<u8>.new` | `let n: Result<u32, _> = text.parse`: the type goes where the value does |
 | `a + b` for text | `"#{a}#{b}"`, or `text.push_str b` |
 | `vec![1, 2]`, `HashMap::new()` | `[1, 2]`, `Map.new` |
 | `Shape::Circle(r) => …` | `\| .Circle r -> …` |

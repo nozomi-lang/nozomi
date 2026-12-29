@@ -44,7 +44,7 @@ let async receive_all (jobs: &CoreChannel<String>) (never: &CoreChannel<String>)
             | _ <- Time.sleep (micros 40) -> Err (.Stopped .TimedOut)
 
     match got with
-      | Ok text -> _ = tally.arrived[text.parse<usize>.unwrap].fetch_add 1 .Relaxed
+      | Ok text -> _ = tally.arrived[text.parse.unwrap].fetch_add 1 .Relaxed
       | Err (.Stopped _) -> _ = await Time.sleep (micros 5)
       | Err .Closed -> break
 

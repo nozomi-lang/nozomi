@@ -1,0 +1,17 @@
+struct Pair<T>
+  a: T
+  b: T
+
+impl<T> Pair<T>
+  let of (a: T) (b: T) = Self { a, b }
+
+let nothing<T> () : Vector<T> = []
+
+let main () =
+  let n = "3".parse<u32>.unwrap
+  let m = "3".parse<u32>.unwrap
+  let ps = Pair<u8>.of 1 2
+  let none = nothing<String>
+  let few = nothing<(u8, String)>
+  let bigger = n < m && m > 1
+  print "#{n} #{m} #{ps.a} #{none.len} #{few.len} #{bigger}"

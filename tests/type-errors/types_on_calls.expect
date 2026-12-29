@@ -1,0 +1,5 @@
+error[syntax]: `<u32>` says nothing here: a call takes no types
+error[syntax]: `<u32>` says nothing here: a call takes no types
+error[syntax]: `<u8>` says nothing here: a call takes no types
+error[syntax]: `<String>` says nothing here: a call takes no types
+error[syntax]: `<(u8, String)>` says nothing here: a call takes no types

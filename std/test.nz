@@ -221,7 +221,7 @@ let check ~cases rule =
   let mut asked = []
 
   for n in Intrinsics.test_given.split " "
-    if let Ok n = n.parse<u64> then asked.push n
+    if let Ok n = n.parse then asked.push n
 
   let is_test = !asked.is_empty
   let number = if is_test then asked[0] else 0
