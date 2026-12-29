@@ -1965,7 +1965,7 @@ pub fn result_map_err<T, E, F>(x: Result<T, E>, f: impl FnOnce(E) -> F) -> Resul
 // ---- raw memory: `unsafe` is checked in the Nozomi code
 
 pub fn debug_check(ok: bool, at: &str) {
-    if cfg!(debug_assertions) && !ok { trap("an unsafe operation was used outside its rules", at) }
+    if !ok { trap("an unsafe operation was used outside its rules", at) }
 }
 
 pub fn alloc<T>(count: usize) -> *mut T {

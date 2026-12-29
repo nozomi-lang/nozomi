@@ -3039,6 +3039,14 @@ impl{args} nz::Show for {name}{args} {{
 
     fn std(&mut self, n: &str, xs: &[Expr], e: &Expr) {
         match n {
+            // What it looks at isn't worked out in a program that doesn't check it: a sum in
+            // there could stop the program.
+            "debug_check" => {
+                let at = self.at(&e.span);
+                put!(self, "(if cfg!(debug_assertions) {{ nz::debug_check(");
+                self.expr(&xs[0]);
+                put!(self, ", {at}) }})");
+            }
             "refuse" => {
                 put!(self, "nz::trap(&");
                 self.expr(&xs[0]);
@@ -3345,8 +3353,7 @@ impl{args} nz::Show for {name}{args} {{
 
                 let traps = matches!(
                     n,
-                    "debug_check"
-                        | "vector.insert"
+                    "vector.insert"
                         | "vector.remove"
                         | "vector.split_off"
                         | "vector.swap"
