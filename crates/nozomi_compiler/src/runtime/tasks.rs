@@ -382,7 +382,10 @@ pub async fn waiters_wait(at: *mut u8) -> u8 {
             all.wake_one();
         }
     } else {
-        all.all.borrow_mut().retain(|w| !Rc::ptr_eq(w, &me));
+        // From the end: most of those that stop came last, and others may wait for a long time.
+        let mut all = all.all.borrow_mut();
+        let place = all.iter().rposition(|w| Rc::ptr_eq(w, &me));
+        place.map(|i| all.remove(i));
     }
 
     why
