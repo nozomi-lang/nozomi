@@ -266,7 +266,7 @@ impl Checker<'_> {
         }
 
         let fields = self.structs.get(tn).into_iter().flat_map(|s| s.fields.iter().map(|f| f.0.as_str()));
-        let methods = self.methods.get(tn).into_iter().flatten().map(|m| m.0.as_str());
+        let methods = self.methods.get(tn).into_iter().flatten().map(|m| m.0.as_str()).filter(|m| !m.contains('#'));
         let known = builtin_members(tn, false).map(|m| m.0);
         let listed: Vec<&str> = built_in_methods(builtin_key(tn)).collect();
         let near = nearest(name, fields.chain(methods).chain(known).chain(listed));
@@ -357,6 +357,7 @@ impl Checker<'_> {
             ("Io", _) => Some("`Io.read_all.lines` has every line, and `Io.read_line` reads the next one".into()),
             _ => {
                 let functions = self.methods.get(of).into_iter().flatten().map(|m| m.0.as_str());
+                let functions = functions.filter(|m| !m.contains('#'));
                 nearest(name, functions).map(|near| format!("did you mean `{of}.{near}`?"))
             }
         }

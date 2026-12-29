@@ -1,0 +1,30 @@
+mod Heating
+mod Watering
+
+use Rust.shapes.same_names.{Holds, Kettle, Pan, Pot, Water}
+use Rust.std.fs.File
+use Rust.std.io.Read
+
+/// Two traits give a `Kettle` a `level`, a `rest` and a `best`. The file of the call says which one
+/// is meant, whatever the other files name.
+let main () =
+  let kettle = Kettle 1
+  let level: String = kettle.level
+  print "#{level} #{kettle.rest} #{Kettle.best}"
+  print (Heating.shown kettle)
+  print (Watering.shown kettle)
+
+  let levels: Vector<String> = [Kettle 1, Kettle 2].map .level
+  print "#{levels:?} #{Heating.levels [kettle]}"
+
+  // What the type has itself comes first.
+  print "#{Pot.level} #{Heating.of_pot Pot}"
+
+  print "#{Pan.holds 2} #{Pan.holds 3}"
+
+  // The language's own types get them in the same way.
+  print "#{7u32.level} #{Heating.of_number 7}"
+
+  let mut start = Vector.filled 3 7u8
+  let read = (File.open "/dev/zero").unwrap.read_exact &mut start
+  print "#{read.is_ok} #{start:?}"

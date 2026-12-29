@@ -389,6 +389,8 @@ pub struct Analysis {
     pub borrows: HashMap<usize, Type>,
     /// See `Typed::led`.
     pub led: HashMap<Span, usize>,
+    /// See `Typed::versions`.
+    pub versions: HashMap<Span, String>,
     pub own_fields: MethodFields,
     pub variants: HashMap<Span, String>,
     /// See `Facts::made_errors`.
@@ -489,6 +491,7 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
     let mut self_types = HashMap::new();
     let mut params = Vec::new();
     let mut led = HashMap::new();
+    let mut versions = HashMap::new();
     let mut borrows = HashMap::new();
     let mut own_fields = HashMap::new();
     let mut variants = HashMap::new();
@@ -504,16 +507,17 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
             let mut ft = HashMap::new();
             let mut st = HashMap::new();
             collect_typed_stmts(&file.items, &typed, &mut et, &mut ft, &mut st);
-            (et, ft, st, typed.params, typed.led, facts.variants, facts.made_errors)
+            (et, ft, st, typed.params, typed.led, typed.versions, facts.variants, facts.made_errors)
         }));
 
         match checked {
-            Ok((et, ft, st, ps, steps, vs, made)) => {
+            Ok((et, ft, st, ps, steps, chosen, vs, made)) => {
                 expr_types = et;
                 fn_types = ft;
                 self_types = st;
                 params = ps;
                 led = steps;
+                versions = chosen;
                 variants = vs;
                 made_errors = made;
             }
@@ -529,6 +533,7 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
         collect_typed_stmts(&file.items, &typed, &mut expr_types, &mut fn_types, &mut self_types);
         params = typed.params.clone();
         led = typed.led.clone();
+        versions = typed.versions.clone();
         variants = facts.variants;
         made_errors = facts.made_errors;
 
@@ -586,6 +591,7 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
         params,
         borrows,
         led,
+        versions,
         own_fields,
         variants,
         made_errors,

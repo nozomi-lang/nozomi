@@ -1092,6 +1092,7 @@ fn walk_expr<'a>(
                 };
             }
 
+            let member = analysis.versions.get(&e.span).unwrap_or(member);
             let member_span = if is_shorthand {
                 e.span.clone()
             } else {
@@ -2453,5 +2454,6 @@ pub fn fn_val_parts(analysis: &Analysis, f: &FnDef, owner: Option<&str>) -> (Str
     let gen_str = if generics.is_empty() { String::new() } else { format!("<{}>", generics.join(", ")) };
     let unsafe_prefix = if f.is_unsafe { "unsafe " } else { "" };
     let name = of_rust.unwrap_or_else(|| short_name(&f.name));
+    let name = name.split('#').next().unwrap_or(name);
     (format!("{unsafe_prefix}val {name}{gen_str} : "), parts)
 }

@@ -1,0 +1,5 @@
+[package]
+name = "same_names"
+
+[rust]
+shapes = { path = "../shapes" }

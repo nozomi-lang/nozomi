@@ -17,6 +17,7 @@ use nozomi_compiler::builtins::PRELUDE;
 use nozomi_compiler::check::{builtin_members, Ty};
 use nozomi_compiler::json::Json;
 use nozomi_compiler::link::{self, short_name, ModuleScope, UseTarget};
+use nozomi_compiler::rust_crates::is_by_use;
 use nozomi_syntax::lexer::{lex, Keyword, TokenKind};
 use nozomi_syntax::parser::is_made_up;
 use nozomi_syntax::table::{HashMap, HashSet, New};
@@ -424,12 +425,21 @@ impl<'a> Finder<'a> {
     }
 
     fn method(&self, of: &str, f: &FnDef, kind: i64) -> Option<Item> {
-        if is_cursor(&f.name) || self.analysis.is_hidden(of, &f.name, false, self.at) {
+        if is_cursor(&f.name) || self.analysis.is_hidden(of, &f.name, false, self.at) || !self.is_offered(of, f) {
             return None;
         }
 
+        let name = f.name.split('#').next().unwrap_or(&f.name);
         let detail = Some(format_fn_val(self.analysis, f, None));
-        Some(Item { detail, doc: doc_comment(self.analysis, &f.span), ..self.simple(&f.name, kind, 1) })
+        Some(Item { detail, doc: doc_comment(self.analysis, &f.span), ..self.simple(name, kind, 1) })
+    }
+
+    /// A method that is only there with a `use` of its trait needs that in this file. Others with a
+    /// number have the name of one that is offered already.
+    fn is_offered(&self, of: &str, f: &FnDef) -> bool {
+        let tr = self.analysis.file.trait_methods.get(&format!("{of}.{}", f.name));
+        let is_named = tr.is_some_and(|tr| tr.files.iter().any(|file| file.contains(&self.at)));
+        !f.name.contains('#') || is_by_use(&f.name) && is_named
     }
 
     /// What comes after a value and a dot.

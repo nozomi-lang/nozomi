@@ -2627,6 +2627,34 @@ pub enum Size { Small, Large, #[doc(hidden)] __Huge }
 }
 
 #[test]
+fn hover_shows_the_method_of_the_trait_that_the_file_names() {
+    let dir = for_test("lsp-same-names");
+    let krate = dir.join("cups");
+    std::fs::create_dir_all(krate.join("src")).unwrap();
+    let manifest = "[package]\nname = \"cups\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n";
+    std::fs::write(krate.join("Cargo.toml"), manifest).unwrap();
+    let library = "pub struct Cup;
+pub trait Heat { fn level(&self) -> u32; }
+pub trait Water { fn level(&self) -> bool; }
+impl Heat for Cup { fn level(&self) -> u32 { 90 } }
+impl Water for Cup { fn level(&self) -> bool { true } }
+";
+    std::fs::write(krate.join("src/lib.rs"), library).unwrap();
+    std::fs::write(dir.join("package.toml"), "[rust]\ncups = { path = \"cups\" }\n").unwrap();
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+
+    for (tr, result) in [("Heat", "u32"), ("Water", "bool")] {
+        let uri = path_to_uri(&dir.join(format!("{}.nz", tr.to_lowercase())));
+        c.did_open(&uri, 1, &format!("use Rust.cups.{{Cup, {tr}}}\n\nlet main () = print Cup.level\n"));
+        let hover = format!("{:?}", c.call("textDocument/hover", td_pos(&uri, 2, 25)));
+        assert!(hover.contains(&format!("val level : &self -> {result}")), "{tr}: {hover}");
+    }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+#[test]
 fn hover_and_hints_show_the_result_of_select() {
     let dir = workspace("select-result");
     let mut c = Client::start(&dir.join("std-cache"));

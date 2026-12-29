@@ -1,0 +1,4 @@
+use Rust.shapes.same_names.{Address, Pan}
+
+/// `Weight` has a `size` too, but this file doesn't mean that one.
+let main () = print Pan.size

@@ -1092,10 +1092,13 @@ impl<'a> Lowerer<'a> {
         let of = Some(self.crates.inside(of)).filter(|_| is_rust(of))?;
         let ms = self.t.methods.get(n)?.iter().map(|m| m.0).filter(|d| is_version_of(&d.name, name));
         let fits = ms.filter_map(|d| match &self.crates.fns[&format!("{n}.{}", d.name)][0].path {
-            Path::Method(is_for, ..) if is_for.covers(&of) => Some((is_for.params(), d)),
+            Path::Method(is_for, tr, _) if is_for.covers(&of) => {
+                let is_of_crate = tr.as_ref().is_some_and(|(tr, _)| !tr.starts_with("::std::"));
+                Some(((is_of_crate, is_for.params()), d))
+            }
             _ => None,
         });
-        // The one that says most about the type, as in the checker.
+        // One of Rust's library, and of those the one that says most about the type.
         fits.min_by_key(|f| f.0).map(|f| f.1)
     }
 
@@ -1154,7 +1157,7 @@ impl<'a> Lowerer<'a> {
     /// that trait, and here the type is known better.
     pub(super) fn trait_impl(&mut self, name: &str, chosen: &str, x: &Expr, span: &Span) -> Option<&'a FnDef> {
         let mut best: Option<(usize, &'a FnDef)> = None;
-        let of_trait = |crates: &Crates, full: &str| crates.trait_methods.get(full).map(|(tr, _)| tr.clone());
+        let of_trait = |crates: &Crates, full: &str| crates.trait_methods.get(full).map(|tr| tr.name.clone());
         let tr = of_trait(self.crates, chosen);
 
         for i in 0.. {

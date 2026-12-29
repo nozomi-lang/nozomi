@@ -586,16 +586,12 @@ fn link_once(
     let (refused, unnamed, shapes) = (imported.refused, imported.unnamed, imported.shapes);
     let rust_traits = imported.asked;
     let file_of = |at: &usize| l.modules.iter().flat_map(Module::ranges).find(|file| file.contains(at));
-    let trait_methods = imported.crates.trait_methods.iter().map(|(name, (tr, asks))| {
-        let uses = imported.crates.trait_uses.get(tr).into_iter().flatten();
-        (
-            name.clone(),
-            TraitMethod {
-                name: format!("Rust.{}", tr.replace("::", ".")),
-                files: uses.filter_map(file_of).collect(),
-                asks: asks.clone(),
-            },
-        )
+    let trait_files: HashMap<&String, Vec<Span>> =
+        imported.crates.trait_uses.iter().map(|(tr, uses)| (tr, uses.iter().filter_map(file_of).collect())).collect();
+    let trait_methods = imported.crates.trait_methods.iter().map(|(name, about)| {
+        let files = trait_files.get(&about.name).cloned().unwrap_or_default();
+        let shown = format!("Rust.{}", about.name.replace("::", "."));
+        (name.clone(), TraitMethod { name: shown, files, ..about.clone() })
     });
     let trait_methods = trait_methods.collect();
     let signatures = |(tr, about): (&String, &RustTrait)| {

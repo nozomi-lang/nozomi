@@ -1,0 +1,9 @@
+mod Texts
+
+use Rust.std.fs.File
+
+/// Only `texts.nz` names the trait `Read`.
+let main () =
+  let mut start = Vector.filled 4 0u8
+  _ = (File.open "main.nz").unwrap.read_exact &mut start
+  print "#{start:?} #{Texts.start (File.open "main.nz").unwrap:?}"

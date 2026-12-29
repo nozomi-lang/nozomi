@@ -1,0 +1,7 @@
+use Rust.std.fs.File
+use Rust.std.io.Read
+
+let start (mut file: File) : Vector<u8> =
+  let mut start = Vector.filled 4 0u8
+  _ = file.read_exact &mut start
+  start

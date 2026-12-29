@@ -650,10 +650,10 @@ impl<'a> Checker<'a> {
     /// Which version of a method does this type have, and what is its type? `of`
     /// is `None` if nothing says what is in the brackets of the type.
     pub(super) fn rust_version(&mut self, name: &str, of: Option<&Ty>, tn: &str, span: &Span) -> Option<(NodeId, Ty)> {
-        let ms = self.methods.get(tn)?.iter().filter(|(m, _)| is_version_of(m, name));
-        let ids: Vec<NodeId> = ms.map(|m| m.1).collect();
+        let ids = self.versions_here(tn, name, span);
+        let refused = self.refused_here(tn, name, span);
 
-        if let ([one], None) = (&ids[..], of) {
+        if let ([one], None, None) = (&ids[..], of, refused) {
             return Some((*one, self.node_scheme_ty(*one, span)));
         }
 
@@ -683,7 +683,28 @@ impl<'a> Checker<'a> {
             self.free_vars(&f.1, &mut open);
             open.len()
         };
-        let best = (0..fits.len()).filter(|&i| sure(&fits[i])).min_by_key(|&i| open(&fits[i])).unwrap_or(0);
+        let best_of = |fits: &[(NodeId, Ty, Ty)]| {
+            (0..fits.len()).filter(|&i| sure(&fits[i])).min_by_key(|&i| open(&fits[i])).unwrap_or(0)
+        };
+        let mut best = best_of(&fits);
+
+        if fits.get(best).is_some_and(|f| self.trait_with(tn, f.0).is_some()) {
+            let is_meant = self.of_meant_trait(tn, &fits, span);
+            let all = fits.into_iter().zip(waits).zip(is_meant);
+            (fits, waits) = all.filter(|one| one.1).map(|one| one.0).unzip();
+            best = best_of(&fits);
+            // A trait can be there several times, as `From` is.
+            let is_there =
+                |tr: &&TraitMethod| fits.iter().any(|f| self.trait_with(tn, f.0).is_some_and(|t| t.name == tr.name));
+            let refused = refused.filter(|tr| !is_there(tr));
+
+            if let Some((message, help)) = self.no_one_trait(tn, name, &fits, refused, span) {
+                let code = if refused.is_some() { "unsupported" } else { "type-mismatch" };
+                self.error(code, span, message).help = help;
+                return Some((fits[best].0, Ty::Error));
+            }
+        }
+
         let rivals = fits.iter().filter(|f| !self.could_be(&f.1, &fits[best].1)).count();
 
         if rivals > 0 {
@@ -718,11 +739,61 @@ impl<'a> Checker<'a> {
         Some((id, t))
     }
 
+    /// The trait that gives a crate's type this method.
+    fn trait_with(&self, tn: &str, method: NodeId) -> Option<&'a TraitMethod> {
+        self.trait_uses?.get(&format!("{tn}.{}", self.node_def(method).name))
+    }
+
+    /// The methods of this name that a crate's type has in this file.
+    pub(super) fn versions_here(&self, tn: &str, name: &str, span: &Span) -> Vec<NodeId> {
+        let all = self.methods.get(tn).into_iter().flatten().filter(|(m, _)| is_version_of(m, name));
+        let is_here = |id: &NodeId| self.trait_with(tn, *id).is_some_and(|tr| is_named_here(tr, span));
+        all.filter(|(m, id)| !is_by_use(m) || is_here(id)).map(|m| m.1).collect()
+    }
+
+    /// A trait that this file names, and whose method of this name can't be used yet.
+    fn refused_here(&self, tn: &str, name: &str, span: &Span) -> Option<&'a TraitMethod> {
+        let all = self.trait_uses?;
+        let mut refused = (0..).map_while(|i| all.get(&refused_key(&format!("{tn}.{name}"), i)));
+        refused.find(|tr| is_named_here(tr, span))
+    }
+
+    /// Of methods from several traits, which are of one that this file names? If it names none,
+    /// all are.
+    fn of_meant_trait(&self, tn: &str, fits: &[(NodeId, Ty, Ty)], span: &Span) -> Vec<bool> {
+        let traits: Vec<_> = fits.iter().map(|f| self.trait_with(tn, f.0)).collect();
+        let is_named = |tr: &TraitMethod| tr.is_known || is_named_here(tr, span);
+        let names_one = traits.iter().flatten().any(|tr| is_named(tr));
+        traits.iter().map(|tr| tr.is_none_or(|tr| !names_one || is_named(tr))).collect()
+    }
+
+    /// Why no trait is the one that is meant, and what to do.
+    fn no_one_trait(
+        &self,
+        tn: &str,
+        name: &str,
+        fits: &[(NodeId, Ty, Ty)],
+        refused: Option<&TraitMethod>,
+        span: &Span,
+    ) -> Option<(String, Option<String>)> {
+        if let Some(tr) = refused {
+            let why = tr.refused.as_deref().unwrap_or_default();
+            return Some((format!("the `{name}` of `{}` can't be used yet: {why}", tr.name), None));
+        }
+
+        let traits: Vec<_> = fits.iter().filter_map(|f| Some((self.trait_with(tn, f.0)?, &f.1))).collect();
+        let rivals = traits.iter().enumerate().find_map(|(i, (a, for_a))| {
+            let other = traits[i + 1..].iter().find(|(b, for_b)| a.name != b.name && self.could_be(for_a, for_b))?;
+            Some((*a, other.0))
+        });
+
+        Some(which_trait(name, rivals?, span))
+    }
+
     /// Does this type of a crate have a `from` that takes the other one?
     pub(super) fn is_made_from(&mut self, tn: &str, t: &Ty, other: &Ty, span: &Span) -> bool {
-        let all = self.methods.get(tn).into_iter().flatten();
-        let ids: Vec<NodeId> =
-            all.filter(|m| tn.starts_with("Rust.") && is_version_of(&m.0, "from")).map(|m| m.1).collect();
+        let mut ids = if tn.starts_with("Rust.") { self.versions_here(tn, "from", span) } else { vec![] };
+        ids.retain(|id| self.trait_with(tn, *id).is_none_or(|tr| tr.is_known));
         let before = self.deferred.len();
 
         let is_one = ids.into_iter().any(|id| match self.with_self(id, span) {
@@ -768,7 +839,8 @@ impl<'a> Checker<'a> {
     /// The kinds of a Rust type that have this method.
     pub(super) fn kinds_with(&self, tn: &str, name: &str) -> String {
         let ms = self.methods.get(tn).into_iter().flatten().filter(|(m, _)| is_version_of(m, name));
-        let kinds: Vec<String> = ms.map(|m| format!("`{}`", crate::print::ty(&self.impl_of(m.1).ty))).collect();
+        let mut kinds: Vec<String> = ms.map(|m| format!("`{}`", crate::print::ty(&self.impl_of(m.1).ty))).collect();
+        kinds.dedup();
         few(&kinds)
     }
 
@@ -1013,6 +1085,26 @@ impl<'a> Checker<'a> {
         self.expect(&params[0].ty, &t, span);
         Some(*ret)
     }
+}
+
+/// Does the file with this place name the trait?
+pub(super) fn is_named_here(tr: &TraitMethod, span: &Span) -> bool {
+    tr.files.iter().any(|file| file.contains(&span.start))
+}
+
+/// The error for a method that two traits have, and how to say which one is meant.
+pub(super) fn which_trait(name: &str, (a, b): (&TraitMethod, &TraitMethod), span: &Span) -> (String, Option<String>) {
+    let [a_here, b_here] = [a, b].map(|tr| is_named_here(tr, span));
+    let (a, b) = ((&a.name).min(&b.name), (&a.name).max(&b.name));
+
+    let help = if a_here || b_here {
+        "leave only one of them in the `use` lines of this file. A function in another file can call the other"
+            .to_string()
+    } else {
+        format!("add `use {a}` or `use {b}` to this file, for the one you mean")
+    };
+
+    (format!("two traits have a `{name}` for this value: `{a}` and `{b}`"), Some(help))
 }
 
 /// `type Key<B> = GenericArray<u8, B::KeySize>`: nothing in a `Key` says what its `B` is, so

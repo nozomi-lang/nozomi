@@ -186,7 +186,7 @@ impl<'a> Checker<'a> {
 
         if self.structs.get(tn).is_some_and(|s| s.fields.iter().any(|(f, _)| f == name)) {
             let field = self.field_type(&rt, name, span);
-            let is_method = self.called.contains(span) && tn.starts_with("Rust.") && self.has_self(tn, name);
+            let is_method = self.called.contains(span) && tn.starts_with("Rust.") && self.has_self(tn, name, span);
 
             if !is_method || matches!(self.resolve(&field), Ty::Fn(..)) {
                 return field;
@@ -194,7 +194,7 @@ impl<'a> Checker<'a> {
         }
 
         let found = if tn.starts_with("Rust.") {
-            let on_type = !self.has_self(tn, name) && self.behind(&rt, name, span).is_some()
+            let on_type = !self.has_self(tn, name, span) && self.behind(&rt, name, span).is_some()
                 || self.is_meant_behind(&rt, name, span);
 
             if on_type {
@@ -314,7 +314,7 @@ impl<'a> Checker<'a> {
                 let help = if self.is_future(&rt) {
                     Some(format!("`await` it first, as in `(await …).{name}`"))
                 } else if let Some(tr) = self.trait_elsewhere(&rt, name, span) {
-                    Some(format!("a trait of a crate has it: add `use {tr}` to this file"))
+                    Some(format!("a Rust trait has it: add `use {tr}` to this file"))
                 } else {
                     self.member_hint(&rt, name)
                 };
@@ -516,6 +516,7 @@ impl<'a> Checker<'a> {
     /// A method that a Rust trait gives one of Nozomi's types.
     fn trait_member(&mut self, t: &Ty, name: &str, span: &Span) -> Option<Ty> {
         let mut found: Option<(usize, NodeId, Vec<FnParam>, Ty)> = None;
+        let mut rival = None;
         let mut obligations = Vec::new();
 
         for id in self.trait_methods.get(name).cloned().unwrap_or_default() {
@@ -533,12 +534,25 @@ impl<'a> Checker<'a> {
             // One for a `(u16, T)` says more than one for an `(A, B)`.
             let mut open = Vec::new();
             self.free_vars(&params[0].ty, &mut open);
-            let is_better = found.as_ref().is_none_or(|f| !any && open.len() <= f.0);
+            let rank = if any { usize::MAX } else { open.len() };
+            let is_better = found.as_ref().is_none_or(|f| !any && rank <= f.0);
+            let same_rank = found.as_ref().filter(|f| f.0 == rank).map(|f| f.1);
 
-            if is_better && self.could_be(&params[0].ty, t) {
-                obligations = pending;
-                found = Some((if any { usize::MAX } else { open.len() }, id, params, *ret));
+            if (is_better || same_rank.is_some()) && self.could_be(&params[0].ty, t) {
+                let other = same_rank.and_then(|other| self.other_trait(other, id));
+                rival = if same_rank.is_some() { rival.or(other) } else { None };
+
+                if is_better {
+                    obligations = pending;
+                    found = Some((rank, id, params, *ret));
+                }
             }
+        }
+
+        if let Some(rival) = rival {
+            let (message, help) = rust_types::which_trait(name, rival, span);
+            self.error("type-mismatch", span, message).help = help;
+            return Some(Ty::Error);
         }
 
         let (_, id, params, ret) = found?;
@@ -549,9 +563,24 @@ impl<'a> Checker<'a> {
         Some(if rest.is_empty() { ret } else { Ty::Fn(rest, ret.into()) })
     }
 
+    /// The traits of two methods, if they aren't the same.
+    fn other_trait(&self, a: NodeId, b: NodeId) -> Option<(&'a TraitMethod, &'a TraitMethod)> {
+        let of = |id| self.trait_uses?.get(&self.node_def(id).name);
+        Some((of(a)?, of(b)?)).filter(|(a, b)| a.name != b.name)
+    }
+
     /// The trait that has this method for `t`, if only another file names it.
     fn trait_elsewhere(&mut self, t: &Ty, name: &str, span: &Span) -> Option<&'a str> {
         let all = self.trait_uses?;
+
+        if let Ty::Con(tn, _) = t {
+            let mut methods = self.methods.get(tn).into_iter().flatten().map(|m| &m.0);
+
+            if let Some(by_use) = methods.find(|m| is_by_use(m) && is_version_of(m, name)) {
+                return all.get(&format!("{tn}.{by_use}")).map(|tr| tr.name.as_str());
+            }
+        }
+
         let before = self.deferred.len();
 
         let found = self.trait_methods.get(name)?.clone().into_iter().find_map(|id| {
@@ -568,8 +597,7 @@ impl<'a> Checker<'a> {
     /// Does this file name the trait of this method, and has the type what the trait asks for?
     fn is_there_for(&self, method: NodeId, t: &Ty, span: &Span) -> bool {
         let Some(about) = self.trait_uses.and_then(|all| all.get(&self.node_def(method).name)) else { return true };
-        let is_used = about.files.iter().any(|file| file.contains(&span.start));
-        is_used && !about.asks.iter().any(|tr| self.surely_lacks(t, tr))
+        rust_types::is_named_here(about, span) && !about.asks.iter().any(|tr| self.surely_lacks(t, tr))
     }
 
     /// `T.name`: a function without `self` of a trait that `T` has.
@@ -888,20 +916,18 @@ impl<'a> Checker<'a> {
     fn is_meant_behind(&mut self, t: &Ty, name: &str, span: &Span) -> bool {
         let Ty::Con(tn, _) = t else { return false };
 
-        self.takes_self(tn, name, Receiver::RefMut)
+        self.takes_self(tn, name, Receiver::RefMut, span)
             && match self.rust_target(t, span).map(|t| self.resolve(&t)) {
-                Some(Ty::Con(behind, _)) => self.takes_self(&behind, name, Receiver::Ref),
+                Some(Ty::Con(behind, _)) => self.takes_self(&behind, name, Receiver::Ref, span),
                 _ => false,
             }
     }
-    fn takes_self(&self, tn: &str, name: &str, how: Receiver) -> bool {
-        let mut all = self.methods.get(tn).into_iter().flatten().filter(|(m, _)| is_version_of(m, name));
-        all.any(|m| self.node_def(m.1).receiver.as_ref() == Some(&how))
+    fn takes_self(&self, tn: &str, name: &str, how: Receiver, span: &Span) -> bool {
+        self.versions_here(tn, name, span).into_iter().any(|id| self.node_def(id).receiver.as_ref() == Some(&how))
     }
     /// Can this method be called on a value?
-    pub(super) fn has_self(&self, tn: &str, name: &str) -> bool {
-        let mut all = self.methods.get(tn).into_iter().flatten().filter(|(m, _)| is_version_of(m, name));
-        all.any(|m| self.node_def(m.1).receiver.is_some())
+    pub(super) fn has_self(&self, tn: &str, name: &str, span: &Span) -> bool {
+        self.versions_here(tn, name, span).into_iter().any(|id| self.node_def(id).receiver.is_some())
     }
 
     pub(super) fn has_method(&self, tn: &str, name: &str) -> bool {

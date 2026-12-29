@@ -1,0 +1,3 @@
+use Rust.shapes.same_names.{Kettle, Water}
+
+let shown (kettle: &Kettle) : String = "#{kettle.level} #{kettle.rest + 1} #{Kettle.best}"

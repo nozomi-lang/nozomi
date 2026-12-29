@@ -104,7 +104,7 @@ impl<'a> Checker<'a> {
                     if !shadowed && self.is_type_name(tn) {
                         let is_unit_method = tn.starts_with("Rust.")
                             && self.lookup(tn).is_some_and(|b| b.auto_call)
-                            && self.has_self(tn, name);
+                            && self.has_self(tn, name, span);
                         if !is_unit_method {
                             return self.associated(tn, name, &base.span, span);
                         }

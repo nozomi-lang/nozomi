@@ -1,0 +1,9 @@
+use Rust.shapes.same_names.{Heat, Kettle, Pot}
+
+let shown (kettle: &Kettle) : String = "#{kettle.level + 1} #{kettle.rest} #{Kettle.best}"
+
+let levels (kettles: &[Kettle]) : u32 = kettles.map .level |> .sum
+
+let of_pot (pot: Pot) : char = pot.level
+
+let of_number (n: u32) : u32 = n.level

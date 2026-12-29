@@ -1,0 +1,5 @@
+use Rust.shapes.same_names.Kettle
+
+let main () =
+  let kettle = Kettle 1
+  print "#{kettle.level}"

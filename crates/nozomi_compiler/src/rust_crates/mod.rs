@@ -20,7 +20,7 @@ pub use cargo::{
 pub use events::Event;
 pub use import::{has_own_type, written_type, Found, Implemented, Importer, Own, Problem, RustModule};
 
-use crate::ast::{Expr, ExprKind, FnDef};
+use crate::ast::{Expr, ExprKind, FnDef, TraitMethod};
 use crate::c_libraries::CLibrary;
 use crate::core::Ty;
 use crate::link::is_duration;
@@ -65,8 +65,9 @@ pub struct Crates {
     /// The types with `FromStr`. What `rustdoc` says about it has no methods if a crate wrote it
     /// for an alias, such as `toml::Table`.
     pub parsed: Vec<RustTy>,
-    /// A trait and what it asks of the type, for each method that it gives Nozomi's own types.
-    pub trait_methods: HashMap<String, (String, Vec<String>)>,
+    /// The trait of each method that a type has from one, without the files that name it. See
+    /// `File::trait_methods`.
+    pub trait_methods: HashMap<String, TraitMethod>,
     /// Where the program names each trait.
     pub trait_uses: HashMap<String, Vec<usize>>,
     /// The traits that types of the program have an `impl` for, by `Rust.my_engine.System`.
@@ -710,6 +711,18 @@ pub fn numbered(name: &str, version: usize) -> String {
     } else {
         format!("{name}#{version}")
     }
+}
+/// The name of a method that is only there in a file that names its trait: the
+/// `read_to_string` of `std.io.Read`.
+pub fn by_use(name: &str, version: usize) -> String {
+    format!("{name}#use{version}")
+}
+pub fn is_by_use(name: &str) -> bool {
+    name.contains("#use")
+}
+/// The key of the `i`th method of this name that can't be used, in `trait_methods`.
+pub fn refused_key(full: &str, i: usize) -> String {
+    format!("{full}#no{i}")
 }
 pub fn is_version_of(version: &str, name: &str) -> bool {
     version.strip_prefix(name).is_some_and(|rest| rest.is_empty() || rest.starts_with('#'))

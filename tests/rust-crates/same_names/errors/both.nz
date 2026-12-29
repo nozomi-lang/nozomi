@@ -1,0 +1,7 @@
+use Rust.shapes.same_names.{Heat, Kettle, Water}
+
+let main () =
+  let kettle = Kettle 1
+  print "#{kettle.level}"
+  print "#{Kettle.best}"
+  print "#{7u32.level}"

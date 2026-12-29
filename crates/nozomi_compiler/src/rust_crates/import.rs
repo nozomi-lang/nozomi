@@ -176,7 +176,14 @@ pub struct Own<'p> {
 
 /// The methods of a type that are done: the trait of each version, and the kind
 /// of the type it is for.
-type Taken = HashMap<String, Vec<(Option<Vec<String>>, RustTy)>>;
+type Taken = HashMap<String, Vec<OneTaken>>;
+
+struct OneTaken {
+    of_trait: Option<Vec<String>>,
+    of: RustTy,
+    /// `level#1`
+    key: String,
+}
 
 /// A module of a crate, and where its names are.
 #[derive(Clone)]
@@ -268,6 +275,34 @@ const OWN_TYPES: &[(&str, &str)] = &[
     ("OsString", "String"),
 ];
 pub(super) const STD: &[&str] = &["core", "alloc", "std"];
+/// The traits of Rust's library that every Rust file knows, and those that Nozomi calls by itself.
+const KNOWN_TRAITS: &[&str] = &[
+    "AsMut",
+    "AsRef",
+    "Clone",
+    "Default",
+    "Deref",
+    "DerefMut",
+    "DoubleEndedIterator",
+    "Drop",
+    "Eq",
+    "ExactSizeIterator",
+    "Extend",
+    "From",
+    "FromIterator",
+    "Future",
+    "Into",
+    "IntoFuture",
+    "IntoIterator",
+    "Iterator",
+    "Ord",
+    "PartialEq",
+    "PartialOrd",
+    "ToOwned",
+    "ToString",
+    "TryFrom",
+    "TryInto",
+];
 /// Traits of Rust's library that the checker knows for Nozomi's own types.
 const ASKED_OF_STD: &[&str] = &[
     "Copy",
@@ -3508,7 +3543,8 @@ impl Importer {
             }
 
             let full = self.method_of_own_type(method, def, f);
-            self.crates.trait_methods.insert(full, (p.name.clone(), asks.clone()));
+            let about = TraitMethod { name: p.name.clone(), asks: asks.clone(), ..TraitMethod::default() };
+            self.crates.trait_methods.insert(full, about);
         }
 
         Ok(())
@@ -4274,15 +4310,9 @@ impl Importer {
         wanted: &impl Fn(&str) -> bool,
         taken: &mut Taken,
     ) {
-        // The first `from` says for all what they return, and any value fits this one. Of two
-        // traits with a method of one name, the program means the one with a `use`.
+        // The first `from` says for all what they return, and any value fits this one.
         let mut impls = impls.to_vec();
-        impls.sort_by_key(|id| {
-            let imp = p.docs.item(*id).map(|i| inner(i).1);
-            let tr = imp.and_then(|imp| imp.has("trait")?.get("id")).and_then(super::docs::id);
-            let is_used = tr.and_then(|id| p.docs.declared(id)).is_some_and(|tr| self.uses_trait(&tr.path));
-            (!imp.is_some_and(is_from_any), !is_used)
-        });
+        impls.sort_by_key(|id| !p.docs.item(*id).is_some_and(|i| is_from_any(inner(i).1)));
 
         for inherent in [true, false] {
             for id in &impls {
@@ -4315,9 +4345,10 @@ impl Importer {
         }
     }
 
-    /// Does the program name the trait that is declared here?
-    fn uses_trait(&self, path: &[String]) -> bool {
-        self.traits.iter().any(|t| t.docs.declared(t.id).is_some_and(|d| d.path == path))
+    /// The name that the program has for the trait that is declared here, if it names it.
+    fn used_trait(&self, path: &[String]) -> Option<&str> {
+        let is_it = |t: &&Pending| t.docs.declared(t.id).is_some_and(|d| d.path == path);
+        self.traits.iter().find(is_it).map(|t| t.name.as_str())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -4369,6 +4400,8 @@ impl Importer {
         let mut from_trait = None;
         let mut trait_docs = None;
         let mut is_order = false;
+        let mut about_trait = TraitMethod::default();
+        let mut is_of_std = false;
 
         if let Some(id) = trait_id {
             let declared = p.docs.declared(id).ok_or("a trait is unknown")?;
@@ -4377,6 +4410,7 @@ impl Importer {
             // Operators are written as such.
             let is_operator = OPERATORS.iter().any(|o| o.0 == short && o.1 != FROM);
 
+            is_of_std = std;
             is_order = std && short == "Ord";
 
             if std && (blanket || is_operator || OWN_WAY.contains(&short) && !is_order) {
@@ -4396,9 +4430,12 @@ impl Importer {
 
             let tr = imp.get("trait").ok_or("a trait is unknown")?;
             let args = self.args(tr, &scope)?;
-            let imported = self.uses_trait(&declared.path);
+            let used = self.used_trait(&declared.path).map(String::from);
 
-            if !std || imported || is_order {
+            about_trait.name = used.clone().unwrap_or_else(|| public.clone());
+            about_trait.is_known = std && KNOWN_TRAITS.contains(&short);
+
+            if !std || used.is_some() || is_order {
                 let origin = if declared.own { p.docs.clone() } else { self.docs(&declared.path[0])? };
                 let own_id = if declared.own { Some(id) } else { origin.find(&declared.path) };
 
@@ -4471,16 +4508,25 @@ impl Importer {
 
             let earlier = taken.get(&n).map(|t| t.as_slice()).unwrap_or_default();
             // `From` can be there once for each type it converts from.
-            let again = trait_id.is_some() && earlier.first().is_some_and(|e| e.0 == trait_path);
-            // A bound that isn't seen here keeps a general impl of the same trait
-            // away from this type, or Rust wouldn't allow both.
-            let is_covered = earlier.iter().any(|e| e.1.covers(&of) && (e.0 != trait_path || of.covers(&e.1)));
+            let again = earlier.iter().find(|e| trait_id.is_some() && e.of_trait == trait_path);
+            let first_of_trait = again.map(|e| format!("{}.{}", p.name, e.key));
+            let again = again.is_some();
+            // What the type has itself comes before what a trait gives it, and the file of a call
+            // says which trait it means. A bound that isn't seen here keeps a general impl of the
+            // same trait away from this type, or Rust wouldn't allow both.
+            let is_covered = earlier.iter().any(|e| {
+                let same = e.of_trait == trait_path;
+                (same || e.of_trait.is_none()) && e.of.covers(&of) && (!same || of.covers(&e.of))
+            });
 
             if is_covered && !again {
                 continue;
             }
 
-            let key = numbered(&n, earlier.len());
+            // Rust has it without a `use` only if the type's own `impl` writes it.
+            let is_provided = is_of_std && !is_order && !own.iter().any(|o| name(o) == n);
+            let version = earlier.iter().filter(|e| is_by_use(&e.key) == is_provided).count();
+            let key = if is_provided { by_use(&n, version) } else { numbered(&n, version) };
             let first = format!("{}.{n}", p.name);
             let path = Path::Method(of.clone(), from_trait.clone(), n.clone());
 
@@ -4492,7 +4538,17 @@ impl Importer {
             let (mut def, mut f) = match made {
                 Ok(x) => x,
                 Err(why) => {
-                    self.refused.entry(first).or_insert(why);
+                    if trait_id.is_some() {
+                        let known = &mut self.crates.trait_methods;
+                        let i = (0..).find(|i| !known.contains_key(&refused_key(&first, *i))).unwrap_or(0);
+                        let about = TraitMethod { refused: Some(why.clone()), ..about_trait.clone() };
+                        known.insert(refused_key(&first, i), about);
+                    }
+
+                    if earlier.is_empty() || again {
+                        self.refused.entry(first).or_insert(why);
+                    }
+
                     continue;
                 }
             };
@@ -4507,7 +4563,7 @@ impl Importer {
             let one_of_many = trait_id.is_some() && def.receiver.is_none() && def.params.len() == 1;
 
             if again && one_of_many {
-                self.crates.fns.get_mut(&first).map(|fs| fs.push(f));
+                first_of_trait.and_then(|first| self.crates.fns.get_mut(&first)).map(|fs| fs.push(f));
                 continue;
             }
 
@@ -4524,7 +4580,8 @@ impl Importer {
                 def.walks.clear();
             }
 
-            taken.entry(n.clone()).or_default().push((trait_path.clone(), of.clone()));
+            let one = OneTaken { of_trait: trait_path.clone(), of: of.clone(), key: key.clone() };
+            taken.entry(n.clone()).or_default().push(one);
             self.refused.remove(&first);
 
             if matches!(of, RustTy::Duration(_)) && def.receiver.take().is_some() {
@@ -4532,7 +4589,13 @@ impl Importer {
                 continue;
             }
 
-            self.crates.fns.insert(format!("{}.{key}", p.name), vec![f]);
+            let full = format!("{}.{key}", p.name);
+
+            if trait_id.is_some() {
+                self.crates.trait_methods.insert(full.clone(), about_trait.clone());
+            }
+
+            self.crates.fns.insert(full, vec![f]);
 
             let mut asked = of_all.clone();
 

@@ -1,0 +1,1 @@
+5: error[type-mismatch]: two traits have a `level` for this value: `Rust.shapes.same_names.Heat` and `Rust.shapes.same_names.Water`
