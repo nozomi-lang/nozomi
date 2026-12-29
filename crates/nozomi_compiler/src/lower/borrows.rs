@@ -388,7 +388,9 @@ impl<'a> Lowerer<'a> {
         }
 
         let ty = self.held_type(e);
-        self.mut_place(e).unwrap_or(ty)
+        let ty = self.mut_place(e).unwrap_or(ty);
+        self.keep_guard(e);
+        ty
     }
 
     /// The same for what a closure gives, if it takes `params`.
@@ -560,7 +562,9 @@ impl<'a> Lowerer<'a> {
     /// The same for a part of a value that is built. A `&mut` in a field or an item stays one
     /// there, also for a number. A name for one is a number by itself, so that is copied.
     fn held_part(&mut self, e: E<'a>) -> Option<Ty> {
-        self.mut_place(e).or_else(|| self.held(e))
+        let ty = self.mut_place(e).or_else(|| self.held(e));
+        self.keep_guard(e);
+        ty
     }
 
     /// What a call gives, if that is a `&mut`.
@@ -578,6 +582,7 @@ impl<'a> Lowerer<'a> {
             return Some(x);
         }
 
+        self.keep_guard(e);
         self.forget(before);
         None
     }

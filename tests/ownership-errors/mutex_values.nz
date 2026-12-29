@@ -1,0 +1,55 @@
+// What a lock gives is still one value: either one `&mut`, or any number of `&`.
+struct Shop
+  names: Vector<String>
+  size: u32
+
+let two () =
+  let m = Mutex.new Shop { names: ["a"], size: 1 }
+  let mut held = m.lock
+  let a = &mut held.value.names
+  let b = &mut held.value.names
+  a.push "x"
+  b.push "y"
+
+let read_beside_change () =
+  let m = Mutex.new Shop { names: ["a"], size: 1 }
+  let mut held = m.lock
+  let first = &held.value.names[0]
+  held.value.names.push "x"
+  print first
+
+let read_beside_change_of_a_name () =
+  let m = Mutex.new Shop { names: ["a"], size: 1 }
+  let mut held = m.lock
+  let names = held.value
+  let other = held.value
+  names.names.push "x"
+  print other.size
+
+let after_the_lock () =
+  let m = Mutex.new Shop { names: ["a"], size: 1 }
+  let mut best = &""
+  if true then
+    let held = m.lock
+    best = &held.value.names[0]
+  print best
+
+let given_back () =
+  let m = Mutex.new Shop { names: ["a"], size: 1 }
+  let held = m.lock
+  let names = &held.value.names
+  drop held
+  print "#{names:?}"
+
+let of_a_temporary () =
+  let m = Mutex.new Shop { names: ["a"], size: 1 }
+  let names = &m.lock.value.names
+  print "#{names:?}"
+
+let main () =
+  two
+  read_beside_change
+  read_beside_change_of_a_name
+  after_the_lock
+  given_back
+  of_a_temporary

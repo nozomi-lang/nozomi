@@ -25,6 +25,9 @@ impl Mutex<T>
 impl Guard<T>
   let value &mut self = &mut *self.inside
 
+  /// `value` where nothing changes it. The compiler chooses.
+  let look &self : &T = &*self.inside
+
 impl Drop for Mutex<T>
   let drop &mut self =
     // SAFETY: `new` has filled it, and all guards are gone.

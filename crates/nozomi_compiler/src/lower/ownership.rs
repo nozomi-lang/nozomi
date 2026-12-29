@@ -245,6 +245,10 @@ impl<'a> Lowerer<'a> {
 
     /// Check that a place can be changed.
     pub(super) fn need_mut(&mut self, place: &Expr) {
+        if self.changes_guard(place) {
+            return;
+        }
+
         if let Some(n) = root(place).filter(|n| self.cx.shared.contains(*n)) {
             let name = shown(n);
             let e = self.error(
@@ -422,6 +426,10 @@ impl<'a> Lowerer<'a> {
     /// An error if a `&` leads to `e`, unless that is a parameter whose `&` is
     /// only inferred.
     pub(super) fn refuse_shared(&mut self, e: &Expr) -> bool {
+        if self.changes_guard(e) {
+            return true;
+        }
+
         let value = deref_all(e.clone());
         let Some(shared) = behind_shared(&value) else { return false };
         let Kind::Deref(borrow) = &shared.kind else { unreachable!("a `&` leads to it") };

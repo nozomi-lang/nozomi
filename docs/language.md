@@ -947,7 +947,8 @@ in it.
 
 Threads can change a value in a `Mutex` together. `lock` waits until no other thread
 has it, and `value` is what is in it. The lock is free again at the end of the
-statement, or when the variable it is in goes out of scope:
+statement, or when the variable it is in goes out of scope. That variable needs a `mut` only
+where `value` changes, so `let all = counts.lock` is enough to read it:
 
 ```fsharp
 let main () =
@@ -957,11 +958,12 @@ let main () =
     _ = await Time.sleep (millis 1)
     let mut all = counts.lock
     all.value[word.clone] += 1
-  print "#{counts.lock.value.get "tea":?}"
+  let all = counts.lock
+  print "#{all.value.get "tea":?} of #{all.value.values.sum}"
 ```
 
 ```text
-Some 3
+Some 3 of 5
 ```
 
 - A lock can't be held during an `await`. For a number or a `bool`, an `Atomic` is

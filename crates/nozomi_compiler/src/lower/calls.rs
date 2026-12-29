@@ -1415,6 +1415,10 @@ impl<'a> Lowerer<'a> {
                     return self.function_value(f, want);
                 }
 
+                if let Some(x) = self.read_guard(&recv, name, span) {
+                    return x;
+                }
+
                 let t = hint.unwrap_or_else(|| self.type_of(site));
                 let call = self.call_fn(def, Some(n.clone().into()), None, Some(recv), args, Some(t), span);
 

@@ -206,6 +206,10 @@ impl<'a> Lowerer<'a> {
 
                         let y = self.expr(x, w.as_ref());
 
+                        if w.is_none() {
+                            self.keep_guard(x);
+                        }
+
                         match w {
                             Some(w) => self.own_as(y, &w),
                             // The same without a written type.
@@ -339,6 +343,7 @@ impl<'a> Lowerer<'a> {
                 let ty = self.branch_type(e, want);
                 let subject = self.subject(value, names_a_rest(pat));
                 let is_copy = is_looked_at(value, &subject);
+                self.names_from(pat, value);
                 let mut arms = Vec::new();
 
                 for p in alternatives(pat) {
@@ -363,6 +368,7 @@ impl<'a> Lowerer<'a> {
                 let ty = self.branch_type(e, want);
                 let subject = self.subject(scrutinee, arms.iter().any(|arm| names_a_rest(&arm.pat)));
                 let is_copy = is_looked_at(scrutinee, &subject);
+                arms.iter().for_each(|arm| self.names_from(&arm.pat, scrutinee));
                 self.arms(subject, is_copy, arms, &ty, span)
             }
             ExprKind::Block(stmts) => {

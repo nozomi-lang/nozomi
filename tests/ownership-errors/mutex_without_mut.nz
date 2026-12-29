@@ -1,0 +1,19 @@
+// Reading what is in a lock needs no `mut`, and a change does.
+struct Shop
+  names: Vector<String>
+  size: u32
+
+let change_without_mut () =
+  let m = Mutex.new Shop { names: ["a"], size: 1 }
+  let held = m.lock
+  held.value.size += 1
+  held.value.names.push "x"
+  let shop = held.value
+  shop.names.push "y"
+
+let change_through_a_borrow (held: &Mutex.Guard<Shop>) = held.value.names.push "x"
+
+let main () =
+  change_without_mut
+  let m = Mutex.new Shop { names: ["a"], size: 1 }
+  change_through_a_borrow m.lock

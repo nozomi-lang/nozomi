@@ -1,0 +1,134 @@
+// `value` of a locked `Mutex` is a `&`, or a `&mut` where something changes it.
+struct Point deriving Copy, Clone, Debug
+  x: i32
+  y: i32
+
+struct Shop
+  names: Vector<String>
+  best: String?
+  at: Point
+  counts: Map<String, u32>
+
+impl Shop
+  let size &self = self.names.len
+
+  let add &mut self name = self.names.push name
+
+  let first &self : &String? = self.names.first
+
+let show shop = print "#{shop.size} #{shop.at:?}"
+
+let peek held = held.value.size
+
+let peek_written (held: &Mutex.Guard<Shop>) : &String? = held.value.names.last
+
+let read_all (all: &Mutex<Shop>) : usize =
+  let held = all.lock
+  let shop = held.value
+  let mut total = 0
+  for name in shop.names
+    total += name.len
+  total + shop.size
+
+/// Only a change needs a `mut`, and `held` is one of the two either way.
+let main () =
+  let shop = Mutex.new Shop { names: ["a", "bc"], best: Some "x", at: Point { x: 1, y: 2 }, counts: Map.new }
+
+  if true then
+    let held = shop.lock
+    print "#{held.value.size} #{held.value.names:?} #{held.value.first:?}"
+    show held.value
+    print (peek held)
+    print "#{peek_written held:?}"
+    match held.value.best with
+      | Some best -> print best
+      | None -> ()
+    match held.value with
+      | Shop { names: [first, ..rest], .. } -> print "#{first} #{rest:?}"
+      | _ -> ()
+    if let Some n = held.value.counts.get "a" then print n
+    for name in held.value.names
+      print name
+    let copy = held.value.at
+    let read = fun () -> held.value.size + 1
+    print "#{copy:?} #{read ()} #{held.value.names[1]} #{held.value.names[1..]:?}"
+    let all = held.value.names.map .len |> .sum
+    print all
+
+  print (read_all shop)
+
+  if true then
+    let mut held = shop.lock
+    held.value.at.x = 5
+    held.value.counts["a"] += 2
+    held.value.add "d"
+    held.value.at.y += 1
+    print "#{held.value.at:?}"
+    let names = &mut held.value.names
+    names.push "e"
+    held.value.names[0].push '!'
+    held.value.names[1..].reverse
+    held.value.best = None
+    if let Some name = held.value.names.last_mut then name.push '?'
+
+  shop.lock.value.names.push "f"
+  shop.lock.value.at.y -= 5
+  let held = shop.lock
+  print "#{held.value.names:?} #{held.value.best:?} #{held.value.at:?} #{held.value.counts:?}"
+
+  let count = Mutex.new 0u32
+  par for i in 0..100u32
+    let mut n = count.lock
+    n.value += i
+  let n = count.lock
+  let m = n.value
+  print "#{n.value} #{m} #{*n.value + 1} #{n.value == 4950}"
+
+  names_for_a_value
+  kept_values
+
+/// A name can change it too, and so can the parts of a pattern.
+let names_for_a_value () =
+  let lists = Mutex.new ["a", "b"]
+  let mut held = lists.lock
+  let all = held.value
+  all.push "c"
+  let others = Mutex.new ["z"]
+  let mut other = others.lock
+  let more = if held.value.len > 9 then other.value else held.value
+  more.push "d"
+  for name in held.value
+    name.push '!'
+  for mut name in held.value
+    name.push '?'
+  print "#{held.value:?}"
+
+  let maybe = Mutex.new (Some 3u32)
+  let mut number = maybe.lock
+  match number.value with
+    | Some n -> n += 1
+    | None -> ()
+  if let Some n = number.value then n *= 2
+  let old = number.value.take
+  number.value = Some 9
+  print "#{old:?} #{number.value:?}"
+
+/// What keeps it without a written type gets a `&mut`, since a change can come later.
+let kept_values () =
+  let number = Mutex.new 5u32
+  let mut held = number.lock
+  if true then
+    let mut all = []
+    all.push held.value
+    all[0] += 1
+  if true then
+    let mut n = held.value
+    n += 1
+  if true then
+    let pair = (held.value, 1u8)
+    pair.0 += 1
+  let mut copies = [1u32]
+  copies.push held.value
+  copies[1] += 1
+  let sum: u32 = held.value
+  print "#{copies:?} #{sum}"

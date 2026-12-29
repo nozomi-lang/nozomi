@@ -1,0 +1,17 @@
+2 ["a", "bc"] Some "a"
+2 Point { x: 1, y: 2 }
+2
+Some "bc"
+x
+a ["bc"]
+a
+bc
+Point { x: 1, y: 2 } 3 bc ["bc"]
+3
+5
+Point { x: 5, y: 3 }
+["a!", "e", "d", "bc?", "f"] None Point { x: 5, y: -2 } {"a": 2}
+4950 4950 4951 true
+["a!?", "b!?", "c!?", "d!?"]
+Some 8 Some 9
+[1, 9] 8

@@ -1,0 +1,6 @@
+10: error[borrow-conflict]: `held` is still borrowed, so it can't be changed or moved here
+18: error[borrow-conflict]: `held` is still borrowed, so it can't be changed or moved here
+25: error[borrow-conflict]: `held` is still borrowed with `&mut`, so it can't be used here
+34: error[borrow-outlives-value]: `held` doesn't live long enough for this borrow
+41: error[borrow-conflict]: `held` is still borrowed, so it can't be changed or moved here
+46: error[borrow-outlives-value]: this value doesn't live long enough for this borrow

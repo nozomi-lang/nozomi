@@ -22,7 +22,7 @@ let main () =
     let size = Meters (f64.from n)
     drawings.lock.value.push (Drawing { name: "#{n}", sizes: [size.clone] })
     _ = by_size.lock.value.insert n size
-    let mut guard = count.lock
+    let guard = count.lock
     let last = guard.value.get
     guard.value.set (last + 1)
 

@@ -9,7 +9,7 @@ impl Drop for Noisy
   let drop &mut self = print "dropped #{self.name}"
 
 let longest (names: &Mutex<Vector<String>>) : usize =
-  let mut all = names.lock
+  let all = names.lock
   all.value.map .len |> .max |> .unwrap_or 0
 
 let main () =

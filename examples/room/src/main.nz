@@ -64,7 +64,7 @@ let async all (board: State<Arc<Board>>) : Json<Vector<Summary>> =
   Json (board.sensors.lock.value.values |> .map (fun s -> s.clone) |> .collect)
 
 let async one (board: State<Arc<Board>>) (sensor: Path<String>) : Result<Json<Summary>, StatusCode> =
-  let mut sensors = board.sensors.lock
+  let sensors = board.sensors.lock
   match sensors.value.get sensor.0 with
     | Some known -> Ok (Json known.clone)
     | None -> Err StatusCode.NOT_FOUND

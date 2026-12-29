@@ -11,4 +11,5 @@ impl Mutex<T>
 struct Guard<T>
 
 impl Guard<T>
+  /// What is in it. Only a change of it needs a `let mut` for the guard.
   val value : &mut self -> &mut T

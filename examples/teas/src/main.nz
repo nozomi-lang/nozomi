@@ -21,7 +21,7 @@ let async all_teas (shop: State<Arc<Shop>>) : Json<Vector<Tea>> =
   Json shop.teas.lock.value.clone
 
 let async one_tea (shop: State<Arc<Shop>>) (name: Path<String>) : Result<Json<Tea>, StatusCode> =
-  let mut teas = shop.teas.lock
+  let teas = shop.teas.lock
   match teas.value.find (fun tea -> tea.name == name.0) with
     | Some tea -> Ok (Json tea.clone)
     | None -> Err StatusCode.NOT_FOUND

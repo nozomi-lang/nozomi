@@ -52,3 +52,6 @@ let main () =
   match [1.0, 2.0] with
     | [z, ..rest] -> print "#{z}"
     | [.._others] -> ()
+  let count = Mutex.new 1u32
+  let mut held = count.lock
+  print held.value

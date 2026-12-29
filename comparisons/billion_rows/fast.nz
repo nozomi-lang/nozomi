@@ -47,7 +47,7 @@ let main path =
             | None -> held.value[station.name.clone] = station
 
   if let Some why = problems.lock.value.pop then fail why
-  let mut held = all.lock
+  let held = all.lock
   let mut shown = []
 
   for (name, station) in held.value

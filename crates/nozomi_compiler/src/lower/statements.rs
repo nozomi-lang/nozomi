@@ -97,6 +97,7 @@ impl<'a> Lowerer<'a> {
                 };
 
                 self.offer_function(pat, value, errors);
+                self.names_from(pat, value);
 
                 if let Some(named) = self.name_in_rust(pat, &x, value) {
                     return out.push(named);
@@ -315,6 +316,10 @@ impl<'a> Lowerer<'a> {
             return;
         }
 
+        if self.changes_guard(&place) {
+            return;
+        }
+
         if !is_place(&place) && !matches!(place.kind, Kind::Unit) {
             return self.not_a_place(&place.span);
         }
@@ -494,6 +499,11 @@ impl<'a> Lowerer<'a> {
         }
 
         let x = self.expr(iter, None);
+        self.names_from(pat, iter);
+
+        if in_place {
+            self.keep_guard(iter);
+        }
 
         if let Ty::Named(n, _) = x.ty.strip() {
             if self.indexes_text(n) {

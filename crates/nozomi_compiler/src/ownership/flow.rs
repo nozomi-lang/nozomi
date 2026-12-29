@@ -1859,6 +1859,11 @@ impl<'a> Flow<'a> {
         };
         let mut name = name.clone();
 
+        // Its fields are only known in the library.
+        if matches!(local.ty.strip(), Ty::Named(of, _) if of == "Mutex.Guard") {
+            return format!("`{name}`");
+        }
+
         for step in &place.path {
             match step {
                 Step::Field(f) if !f.contains('.') => name = format!("{name}.{f}"),

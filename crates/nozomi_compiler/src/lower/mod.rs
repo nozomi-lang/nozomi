@@ -28,6 +28,7 @@ mod functions;
 mod funs;
 use funs::is_mut_name;
 mod generic;
+mod guards;
 mod implement;
 mod library;
 mod lints;
@@ -243,6 +244,7 @@ struct Lowerer<'a> {
     /// something changes.
     mutable: HashMap<usize, (Span, String)>,
     changed_names: HashSet<usize>,
+    guards: guards::Guards<'a>,
     warnings: Vec<CheckError>,
     /// The calls that a function returns the result of.
     last_steps: HashSet<Span>,
@@ -366,6 +368,7 @@ fn lower_from<'a>(
         annotated: None,
         mutable: HashMap::new(),
         changed_names: HashSet::new(),
+        guards: guards::Guards::default(),
         value_of: None,
         cx: Ctx::default(),
         crates,
@@ -584,6 +587,7 @@ impl<'a> Lowerer<'a> {
             self.warnings.clear();
             self.mutable.clear();
             self.changed_names.clear();
+            self.guards.start_round();
             self.types.clear();
             self.known_types.clear();
             self.variants_cache.clear();

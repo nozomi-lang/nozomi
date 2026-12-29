@@ -76,7 +76,7 @@ impl Api
       | Err why -> return failure 400 why
     return failure 400 "`url` has to start with http:// or https://" if !is_url sent.url
     let now = Time.unix_secs
-    let mut store = self.store.lock
+    let store = self.store.lock
 
     if let Some name = sent.name then
       return failure 400 "a name has up to 40 letters, digits, `-` and `_`" if !is_name name
@@ -102,7 +102,7 @@ impl Api
       | Err problem -> answer_to problem
 
   let stats &self (name: &String) : Result<Stats, Problem> =
-    let mut store = self.store.lock
+    let store = self.store.lock
     Ok Stats { link: try store.value.get name, days: try store.value.days name }
 
   let change &self (name: &String) (request: &Request) : Response =
