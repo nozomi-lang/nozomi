@@ -242,6 +242,157 @@ fn a_wrong_text_or_list_of_c_stops() {
     assert_eq!(run("./app", &folder, &["1", "2"]), stops("`pricing_total` got a null pointer as its `items`"));
 }
 
+const BASKETS_NZI: &str = "\
+/// How many fit in a basket.
+val LIMIT : u32
+val RATE : f64
+val LOWEST : i64
+val LEAST : i32
+val SIZE : usize
+val IS_NEW : bool
+val NAME : String
+
+struct Item deriving Copy, Clone
+  id: u32
+  cents: u64
+
+impl Item
+  val with_tax : &self -> f64 -> u64
+
+/// Things that somebody buys.
+struct Basket
+
+impl Basket
+  val new : () -> Self
+  /// Puts it in, if there is space.
+  ignorable val add : &mut self -> Item -> bool
+  val total : &self -> u64
+  val kinds : &self -> usize
+  /// What is left to pay.
+  val pay : self -> u64 -> u64
+
+impl Drop for Basket
+
+val read_basket : &String -> Basket?
+/// One basket with the items of both.
+val merge : Basket -> &Basket -> Basket
+";
+
+const BASKETS: &str = "\
+const LIMIT = 3u32
+const RATE = 0.5
+const LOWEST = i64.MIN
+const LEAST = -5i32
+const SIZE = 10usize
+const IS_NEW = true
+const NAME = \"tea \\\"shop\\\"?? été\\n\"
+
+impl Item
+  let with_tax &self rate = u64.truncate_from (f64.from self.cents * (1.0 + rate))
+
+struct Basket
+  items: Vector<Item>
+  names: Map<u32, String>
+
+impl Basket
+  let new () = Basket { items: [], names: Map.new }
+
+  let add &mut self item =
+    return false if self.items.len >= usize.from LIMIT
+    self.items.push item
+    self.names.insert item.id \"item #{item.id}\"
+    true
+
+  let total &self = (self.items.map (_.cents)).sum
+  let kinds &self = self.names.len
+  let pay self paid = self.total - paid
+
+impl Drop for Basket
+  let drop &mut self = print \"a basket with #{self.items.len} ends\"
+
+let read_basket text =
+  let mut basket = Basket.new
+  for part in text.split \" \"
+    let Ok cents = part.parse else return None
+    basket.add (Item { id: 1, cents })
+  Some basket
+
+let merge into from =
+  let mut into = into
+  for item in from.items
+    into.add item
+  into
+";
+
+const BASKETS_IN_C: &str = "\
+#include \"out/pricing.h\"
+#include <stdio.h>
+#include <string.h>
+#if pricing_LIMIT != 3
+#error it is 3
+#endif
+int main(void) {
+  char space[pricing_SIZE] = { 0 };
+  setvbuf(stdout, NULL, _IONBF, 0);
+  printf(\"%u %g %d %d %zu %d %s\", pricing_LIMIT, pricing_RATE, pricing_LOWEST == INT64_MIN, pricing_LEAST, sizeof space,
+         pricing_IS_NEW, pricing_NAME);
+  pricing_Item tea = { 7, 250 };
+  printf(\"%d\\n\", (int)pricing_Item_with_tax(&tea, 0.2));
+
+  pricing_Basket *basket = pricing_Basket_new();
+  pricing_Basket_add(basket, tea);
+  const char *text = \"100 200 300 400\";
+  pricing_Basket *read = pricing_read_basket(text, strlen(text));
+  printf(\"%d %zu\\n\", (int)pricing_Basket_total(read), pricing_Basket_kinds(read));
+
+  pricing_Basket *both = pricing_merge(basket, read);
+  printf(\"%d %zu\\n\", (int)pricing_Basket_total(both), pricing_Basket_kinds(both));
+  pricing_Basket_free(read);
+  printf(\"%d\\n\", (int)pricing_Basket_pay(both, 50));
+
+  printf(\"%d\\n\", pricing_read_basket(\"tea\", 3) == NULL);
+  pricing_Basket_free(NULL);
+  return 0;
+}
+";
+
+/// C has a pointer to a struct without fields in the `.nzi`, and frees it.
+#[test]
+fn a_struct_can_hide_its_fields() {
+    let folder = files("baskets", BASKETS_NZI, BASKETS);
+    make(&folder);
+    let folder_out = folder.join("out/pricing.h");
+
+    let said = "\
+3 0.5 1 -5 10 1 tea \"shop\"?? été
+300
+600 1
+550 2
+a basket with 3 ends
+a basket with 3 ends
+500
+a basket with 0 ends
+1
+";
+    assert_eq!(in_c(&folder, BASKETS_IN_C), (Some(0), said.into()));
+    let header = fs::read_to_string(folder_out).unwrap();
+
+    for part in [
+        "/// How many fit in a basket.\n#define pricing_LIMIT UINT32_C(3)\n",
+        "/// Things that somebody buys.\ntypedef struct pricing_Basket pricing_Basket;\n",
+        "uint64_t pricing_Item_with_tax(const pricing_Item *self, double rate);\n",
+        "/// Free it with `pricing_Basket_free`.\npricing_Basket *pricing_Basket_new(void);\n",
+        "/// Puts it in, if there is space.\nbool pricing_Basket_add(pricing_Basket *self, pricing_Item item);\n",
+        "/// What is left to pay.\n/// `self` is gone then: don't use or free it.\n\
+         uint64_t pricing_Basket_pay(pricing_Basket *self, uint64_t paid);\n",
+        "/// Can give `NULL`. Free it with `pricing_Basket_free`.\n\
+         pricing_Basket *pricing_read_basket(const char *text, size_t text_len);\n",
+        "/// `self` can be `NULL`.\nvoid pricing_Basket_free(pricing_Basket *self);\n",
+    ] {
+        assert!(header.contains(part), "{part}\n\n{header}");
+    }
+}
+
 #[test]
 fn it_says_what_c_cannot_have() {
     let interface = "\
@@ -256,9 +407,9 @@ enum Kind
 type Id = distinct u32
 trait Priced
   val price : &self -> u32
-val LIMIT : u32
+impl Display for Item
 ";
-    let folder = files("refused", interface, "const LIMIT = 5u32\n");
+    let folder = files("refused", interface, "impl Display for Item\n  let fmt &self = \"#{self.id}\"\n");
     let (code, out) = nozomi(&folder, &["build", "--c", "pricing.nz", "-o", "out"]);
     assert_eq!(code, Some(1));
 
@@ -267,7 +418,7 @@ val LIMIT : u32
         (7, "`Kind` can't be in a library for C: C can't check that a value is one of its cases"),
         (9, "`Id` can't be in a library for C: C has no `distinct` types"),
         (10, "`Priced` can't be in a library for C: it is a trait"),
-        (12, "`LIMIT` can't be in a library for C: it is a constant"),
+        (12, "`impl Display` can't be in a library for C: C has no traits"),
     ] {
         assert!(out.contains(&format!("error[not-for-c]: {what}\n")), "{what}\n{out}");
         assert!(out.contains(&format!(" --> pricing.nzi:{line}:1\n")), "{line}\n{out}");
@@ -279,10 +430,61 @@ val LIMIT : u32
     assert!(out.contains("`Item` can't be in a library for C: its field `name` is a `String`"), "{out}");
 }
 
+#[test]
+fn it_says_what_is_wrong_with_a_part() {
+    for (i, (interface, code, line, what, help)) in [
+        (
+            "struct Basket\nval total : &Basket -> u32\n",
+            "struct Basket\n  name: &String\nlet total basket = basket.name.len |> u32.truncate_from\n",
+            1,
+            "`Basket` can't be in a library for C: it has a borrow or a function in it, and C can keep it for longer",
+            "a copy made with `.clone`",
+        ),
+        (
+            "struct Item\n  id: u32\nimpl Drop for Item\nval f : Item -> ()\n",
+            "impl Drop for Item\n  let drop &mut self = ()\nlet f x = ()\n",
+            1,
+            "`Item` can't be in a library for C: it has an `impl Drop`, and C copies it",
+            "write `struct Item` without its fields in `pricing.nzi`",
+        ),
+        (
+            "struct Basket\nimpl Basket\n  val free : self -> ()\n",
+            "struct Basket\n  id: u32\nimpl Basket\n  let free self = ()\n",
+            3,
+            "`Basket.free` can't be in a library for C: `pricing_Basket_free` is there already, to free one",
+            "leave it out",
+        ),
+        (
+            "struct Basket\nstruct Basket_id\nimpl Basket\n  val id_of : &self -> u32\nimpl Basket_id\n  val of : &self -> u32\n",
+            "struct Basket\n  id: u32\nstruct Basket_id\n  id: u32\nimpl Basket\n  let id_of &self = self.id\nimpl Basket_id\n  let of &self = self.id\n",
+            6,
+            "`Basket_id.of` can't be in a library for C: there is another `pricing_Basket_id_of`",
+            "give one of them another name",
+        ),
+        (
+            "val LIMITS : &Vector<u32>\n",
+            "const LIMITS = &[1u32, 2]\n",
+            1,
+            "`LIMITS` can't be in a library for C: it is a `&Vector<u32>` that C can't write as a constant",
+            "list a function that gives it",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let folder = files(&format!("part-{i}"), interface, code);
+        let (is_made, out) = nozomi(&folder, &["build", "--c", "pricing.nz", "-o", "out"]);
+        assert_eq!(is_made, Some(1), "{interface}");
+        assert!(out.contains(&format!("error[not-for-c]: {what}\n --> pricing.nzi:{line}:")), "{what}\n{out}");
+        assert!(out.lines().any(|l| l.starts_with("  = help: ") && l.contains(help)), "{help}\n{out}");
+    }
+}
+
 /// Each type that C can't have, with what helps.
 #[test]
 fn the_help_names_a_type_that_works() {
-    let item = "struct Item\n  id: u32\n";
+    let item = "struct Item\n  id: u32\nstruct Basket\n";
+    let basket = "struct Basket\n  ids: Vector<u32>\n";
 
     for (i, (types, code, why, help)) in [
         ("String -> u32", "let f x = 1", "it takes a `String`", "write a `&String`"),
@@ -296,7 +498,10 @@ fn the_help_names_a_type_that_works() {
         ("() -> (u32, u32)", "let f () = (1, 2)", "it gives a `(u32, u32)`", "a struct with these fields in"),
         ("u32 -> u32?", "let f x = Some x", "it gives a `u32?`", "a `&mut u32` for the value"),
         ("u32 -> Result<u32, String>", "let f x = Ok x", "it gives a `Result<u32, String>`", "an `i32` that says"),
-        ("Map<u32, u32> -> u32", "let f x = 1", "it takes a `Map<u32, u32>`", "structs of these"),
+        ("Map<u32, u32> -> u32", "let f x = 1", "it takes a `Map<u32, u32>`", "without its fields"),
+        ("&Vector<Basket> -> ()", "let f x = ()", "it takes a `&Vector<Basket>`", "write its fields in `pricing.nzi`"),
+        ("u32 -> Result<Basket, String>", "let f x = Err \"no\"", "it gives a `Result<Basket, String>`", "a `Basket?`"),
+        ("Basket? -> ()", "let f x = ()", "it takes a `Basket?`", "takes the `Basket`"),
         ("(u32 -> u32) -> u32", "let f x = x 1", "it takes a `(u32) -> u32`", "what the function would give"),
         ("*const String -> ()", "let f x = ()", "it takes a `*const String`", "write a `*const u8`"),
         ("&Item -> &Item", "let f x = x", "it gives a `&Item`", "write the `Item` itself"),
@@ -305,12 +510,31 @@ fn the_help_names_a_type_that_works() {
     .into_iter()
     .enumerate()
     {
-        let folder = files(&format!("type-{i}"), &format!("{item}val f : {types}\n"), &format!("{code}\n"));
+        let folder = files(&format!("type-{i}"), &format!("{item}val f : {types}\n"), &format!("{basket}{code}\n"));
         let (is_made, out) = nozomi(&folder, &["build", "--c", "pricing.nz", "-o", "out"]);
         assert_eq!(is_made, Some(1), "{types}");
-        assert!(out.contains(&format!("`f` can't be in a library for C: {why}\n --> pricing.nzi:3:1\n")), "{out}");
+        assert!(out.contains(&format!("`f` can't be in a library for C: {why}\n --> pricing.nzi:4:1\n")), "{out}");
         assert!(out.lines().any(|l| l.starts_with("  = help: ") && l.contains(help)), "{help}\n{out}");
     }
+}
+
+/// The second is the library of a package, which has its name.
+#[test]
+fn a_program_can_have_two_of_them() {
+    let folder = files("two", "val show : u32 -> ()\n", "let show x = print \"the price is #{x}\"\n");
+    fs::create_dir_all(folder.join("src")).unwrap();
+    fs::write(folder.join("package.toml"), "[package]\nname = \"my-shop\"\nversion = \"0.1.0\"\n").unwrap();
+    fs::write(folder.join("src/lib.nzi"), "val show : u32 -> ()\n").unwrap();
+    fs::write(folder.join("src/lib.nz"), "let show x = print \"the shop has #{x}\"\n").unwrap();
+    make(&folder);
+    assert_eq!(nozomi(&folder, &["build", "--c", "src/lib.nz", "-o", "out"]), (Some(0), String::new()));
+
+    let program = "#include \"out/pricing.h\"\n#include \"out/my_shop.h\"\n\
+                   int main(void) { pricing_show(1); my_shop_show(2); return 0; }\n";
+    fs::write(folder.join("main.c"), program).unwrap();
+    let args = ["main.c", "out/libpricing.a", "out/libmy_shop.a", "-lm", "-o", "app"];
+    assert_eq!(run("cc", &folder, &args), (Some(0), String::new()));
+    assert_eq!(run("./app", &folder, &[]), (Some(0), "the price is 1\nthe shop has 2\n".into()));
 }
 
 #[test]

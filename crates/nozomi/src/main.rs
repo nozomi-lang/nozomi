@@ -1019,7 +1019,7 @@ fn c_command(args: &[String]) -> ExitCode {
 
     let work = Work::new("c");
 
-    let mut made = match nozomi_compiler::export::c::to_c(path, &source, &work.folder) {
+    let mut made = match nozomi_compiler::export::c::to_c(path, &project::library_name(path), &source, &work.folder) {
         Ok(made) => made,
         Err(e) => return build_failed(e),
     };

@@ -1,7 +1,7 @@
 //! What a library for C has in it: the functions and types that its `.nzi` lists
 //! (`export/c.rs`), and why C can't have one of them.
 
-use super::listed::named;
+use super::listed::{named, ListedAs};
 use super::*;
 
 impl<'a> Lowerer<'a> {
@@ -17,9 +17,21 @@ impl<'a> Lowerer<'a> {
 
         let mut all = Vec::new();
 
-        for (number, (name, _, span)) in listed.parts.iter().enumerate() {
-            let def = self.t.free_fns[name];
-            all.push(self.function_for_c(def, None, name, span, listed, number));
+        for (number, (name, part, span)) in listed.parts.iter().enumerate() {
+            let (def, of, shown) = match part {
+                ListedAs::Const => {
+                    all.push(self.constant_for_c(name, span));
+                    continue;
+                }
+                ListedAs::Method(of) => {
+                    let methods = self.t.methods.get(of).into_iter().flatten();
+                    let def = methods.filter(|m| m.1.is_none() && m.0.name == *name).map(|m| m.0).next();
+                    let shown = format!("{}.{name}", crate::link::short_name(of));
+                    (def.expect("the linker found it"), Some(of.clone()), shown)
+                }
+                _ => (self.t.free_fns[name], None, name.clone()),
+            };
+            all.push(self.function_for_c(def, of, &shown, span, listed, number));
         }
 
         all
@@ -27,14 +39,31 @@ impl<'a> Lowerer<'a> {
 
     fn struct_for_c(&mut self, name: &str, span: &Span, listed: &Listed) {
         let ty = self.named(name, vec![]);
+
+        if listed.hidden.iter().any(|n| n == name) {
+            return;
+        }
+
         let fields: Vec<Field> = self.variants(&ty).into_iter().flat_map(|v| v.fields).collect();
         let short = crate::link::short_name(name);
 
         if let Some((f, help)) = fields.iter().find_map(|f| Some((f, self.not_for_c(&f.ty, listed)?))) {
             self.refuse_for_c(short, span, &format!("its field `{}` is a `{}`", f.name, written(&f.ty)), &help);
         } else if self.trait_fn(&ty, "Drop").is_some() {
-            self.refuse_for_c(short, span, "it has an `impl Drop`, and C copies it", "list a struct without one");
+            let help = format!("write `struct {short}` without its fields in `{}`", listed.file);
+            self.refuse_for_c(short, span, "it has an `impl Drop`, and C copies it", &help);
         }
+    }
+
+    fn constant_for_c(&mut self, name: &str, span: &Span) -> ListedFn {
+        let (constant, _) = self.constant(name, span);
+
+        if constant.constant.as_ref().and_then(crate::export::c::constant).is_none() {
+            let why = format!("it is a `{}` that C can't write as a constant", written(&constant.ret));
+            self.refuse_for_c(name, span, &why, "list a function that gives it");
+        }
+
+        constant
     }
 
     fn function_for_c(
@@ -92,9 +121,13 @@ impl<'a> Lowerer<'a> {
                     Some("write a function that takes them one at a time".into())
                 }
                 Ty::Vector(item) => self.not_for_c(item, listed),
+                of if is_hidden(of, listed) => None,
                 of => self.not_for_c(of, listed),
             },
+            Ty::RefMut(t) if is_hidden(t, listed) => None,
             Ty::RefMut(t) => self.not_for_c(t, listed),
+            Ty::Option(t) if is_hidden(t, listed) => Some(format!("write a function that takes the `{t}`")),
+            t if is_hidden(t, listed) => None,
             t => self.not_for_c(t, listed),
         }
     }
@@ -103,6 +136,11 @@ impl<'a> Lowerer<'a> {
         match t {
             Ty::Unit => None,
             Ty::Str | Ty::Vector(_) => Some(space_for(t)),
+            Ty::Result(of, _) if is_hidden(of, listed) => {
+                Some(format!("write a `{of}?`, a null pointer if something went wrong"))
+            }
+            Ty::Option(of) if is_hidden(of, listed) => None,
+            t if is_hidden(t, listed) => None,
             t => self.not_for_c(t, listed),
         }
     }
@@ -116,15 +154,19 @@ impl<'a> Lowerer<'a> {
             Ty::Int(_) | Ty::Float(_) | Ty::Bool => return None,
             Ty::Ptr(to, _) => match &**to {
                 Ty::Unit => return None,
+                to if is_hidden(to, listed) => return None,
                 Ty::Named(..) if self.not_for_c(to, listed).is_some() => "write `*mut ()`, a `void *` in C".into(),
                 to => return self.not_for_c(to, listed),
             },
+            t if is_hidden(t, listed) => {
+                format!("C has only a pointer to it, `*mut {t}`: write its fields in `{file}`")
+            }
             Ty::Named(n, _) if listed.types.iter().any(|t| t.0 == *n) => return None,
             Ty::Named(n, args) if args.is_empty() && self.enums.contains_key(n) => {
                 "write a number that stands for it, such as an `i32`".into()
             }
             Ty::Named(n, args) if args.is_empty() && self.structs.contains_key(n) => {
-                format!("write the struct with its fields in `{file}`")
+                format!("write the struct in `{file}`, with its fields, or without them for a pointer in C")
             }
             Ty::Char => "write a `u32`, the number of the character".into(),
             Ty::Str => "write a `*const u8`, and read it with `C.read_text`".into(),
@@ -135,9 +177,13 @@ impl<'a> Lowerer<'a> {
             Ty::Tuple(_) => format!("write a struct with these fields in `{file}`"),
             Ty::Ref(t) | Ty::RefMut(t) => format!("write the `{t}` itself, or a pointer to it"),
             Ty::Fn(..) | Ty::Stored(_) => "take what the function would give, as a number or a struct".into(),
-            _ => "C can have numbers, `bool`, pointers, and structs of these".into(),
+            _ => format!("keep it in a struct that `{file}` shows without its fields, and give a pointer to that"),
         })
     }
+}
+
+fn is_hidden(t: &Ty, listed: &Listed) -> bool {
+    matches!(t, Ty::Named(n, _) if listed.hidden.contains(n))
 }
 
 /// C can't free or grow what Nozomi has.

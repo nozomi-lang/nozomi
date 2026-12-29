@@ -15,6 +15,8 @@ pub struct Listed {
     pub changing: Vec<(usize, usize)>,
     /// It is for C, and not for Rust.
     pub is_for_c: bool,
+    /// The types whose fields C doesn't see.
+    pub hidden: Vec<String>,
 }
 
 /// What a name in the interface is, other than a type.

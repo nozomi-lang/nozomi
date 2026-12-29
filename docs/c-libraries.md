@@ -256,7 +256,7 @@ nozomi build --c pricing.nz -o pricing
 
 The folder then has `pricing.h`, `libpricing.a`, and a shared library, `libpricing.dylib` on a Mac
 and `libpricing.so` on Linux. Every name in the header starts with the name of the file, since C has
-one space for all names:
+one space for all names. For the `src/lib.nz` of a package it is the name of the package:
 
 ```c
 /// Adds tax to the price.
@@ -289,11 +289,19 @@ cc main.c pricing/libpricing.a -lm -o main
   `const char *name, size_t name_len`, the bytes without a 0 at the end: `strlen(name)`. It has to be
   UTF-8, or the call stops. No function can give one, since C couldn't free it: take a `*mut u8` and a
   `usize`, the space that C has for it.
+- **A struct without its fields** in the `.nzi`, `struct Basket`, can have anything in it, such as a
+  Vector or a Map. C has only a pointer to it, a `pricing_Basket *`, and frees it with
+  `pricing_Basket_free`, which also runs its `impl Drop`. A function that takes the `Basket` itself
+  frees it too, and the header says so. One that gives a `Basket?` gives `NULL` for `None`.
+  Use a `Basket` on one thread at a time.
+- **Methods** have the name of their type in front. `val add : &mut self -> Item -> ()` of a `Basket`
+  is `void pricing_Basket_add(pricing_Basket *self, pricing_Item item)`.
+- **Constants** are a `#define`, if they are a number, a `bool` or a text.
 - **When something stops**, such as an index that is too large, the process prints the message with
   its line, and aborts. C can't catch it. Give back a number for what can go wrong.
 - **A null pointer** for a `&Item` stops too, and so does one for a list that isn't empty. A
   `*const Item` can be null, and the function asks it `.is_null`.
-- A C library that the file uses has to be linked too: `-lsqlite3`.
+- A C library that the file uses has to be linked too: `-lsqlite3`. Rust crates are inside already.
 
 ## What Is Missing
 
@@ -301,7 +309,7 @@ cc main.c pricing/libpricing.a -lm -o main
 - Functions with any number of arguments such as `printf`, unions, arrays in a struct, and macros.
   Write a `const` for a number that a header gives with `#define`.
 - `nozomi run --check-unsafe` can't look into C.
-- A library for C has no structs that hide their fields yet.
+- A library for C has no functions that take a function of C.
 - A [crate for Rust](rust-crates.md#calling-nozomi-from-rust) can't use a C library.
 - C has its own buffer for what it prints. In a file or a pipe, its lines can come at another place
   than on a terminal.

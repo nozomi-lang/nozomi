@@ -37,3 +37,13 @@ pub fn c_text<'a>(start: *const u8, count: usize, name: [&str; 2]) -> Str<'a> {
         Err(_) => c_gave("bytes that aren't UTF-8", name),
     }
 }
+pub fn c_give<T>(x: T) -> *mut T { Box::into_raw(Box::new(x)) }
+pub fn c_take<T>(p: *mut T, name: [&str; 2]) -> T {
+    if p.is_null() { c_gave("a null pointer", name) }
+    // SAFETY: it is from `c_give`, and the header says that C can't use it after this.
+    *unsafe { Box::from_raw(p) }
+}
+pub fn c_free<T>(p: *mut T) {
+    // SAFETY: the same.
+    if !p.is_null() { drop(unsafe { Box::from_raw(p) }) }
+}

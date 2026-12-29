@@ -38,7 +38,7 @@ mod threads;
 use crate::ownership::graph::{indexed, is_early, is_late};
 pub use apart::print_apart;
 pub use beside::{Division, Shared};
-pub use for_c::{print_for_c, ForC};
+pub use for_c::{print_for_c, ForC, Hidden};
 pub use library::{print_crate, Export};
 use lifetimes::Lifetimes;
 use parts::has_parts;

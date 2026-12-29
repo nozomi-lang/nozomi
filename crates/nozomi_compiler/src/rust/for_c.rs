@@ -15,15 +15,36 @@ pub struct ForC {
     pub number: usize,
 }
 
+/// A struct whose fields the `.nzi` doesn't show: C has a pointer to it.
+pub struct Hidden {
+    /// `pricing_Basket_free`
+    pub free: String,
+    pub ty: Ty,
+}
+
 pub fn print_for_c<'a>(
     p: &'a Program,
     sources: &'a crate::link::Sources,
     copied: &'a HashSet<Span>,
     exports: &[ForC],
+    hidden: &[Hidden],
 ) -> Output {
     let mut w = Printer::new(p, sources, copied);
     put!(w, "#![allow(warnings)]\n\nmod for_c {{\n    use super::*;\n");
-    exports.iter().for_each(|e| w.for_c(e, &p.listed[e.number]));
+
+    for (e, f) in exports.iter().map(|e| (e, &p.listed[e.number])) {
+        // The header has the value of a constant.
+        if f.constant.is_none() {
+            w.for_c(e, f, hidden);
+        }
+    }
+
+    for Hidden { free, ty } in hidden {
+        let ty = w.ty(ty);
+        put!(w, "\n    #[unsafe(no_mangle)]\n    pub unsafe extern \"C\" fn {free}(p: *mut {ty}) {{\n");
+        put!(w, "        nz::c_free(p)\n    }}\n");
+    }
+
     put!(w, "}}\n\n");
     let has_lanes = w.code();
     w.runtime(&[LIBRARY, FOR_C], has_lanes);
@@ -31,7 +52,8 @@ pub fn print_for_c<'a>(
 }
 
 impl Printer<'_> {
-    fn for_c(&mut self, e: &ForC, f: &ListedFn) {
+    fn for_c(&mut self, e: &ForC, f: &ListedFn, hidden: &[Hidden]) {
+        let is_hidden = |t: &Ty| hidden.iter().any(|h| h.ty == *t);
         let (mut typed, mut given) = (Vec::new(), Vec::new());
 
         for (i, ((name, t), is_borrowed)) in f.params.iter().zip(&e.borrowed).enumerate() {
@@ -59,6 +81,10 @@ impl Printer<'_> {
                         given.push(format!("{}nz::c_borrow({x}, {name})", if is_lent { "" } else { "*" }));
                     }
                 },
+                t if is_hidden(t) => {
+                    typed.push(format!("{x}: *mut {}", self.ty(t)));
+                    given.push(format!("nz::c_take({x}, {name})"));
+                }
                 t => {
                     typed.push(format!("{x}: {}", self.ty(t)));
                     given.push(x);
@@ -66,8 +92,18 @@ impl Printer<'_> {
             }
         }
 
-        let (typed, given, ret) = (typed.join(", "), given.join(", "), self.ty(&f.ret));
+        let (typed, given) = (typed.join(", "), given.join(", "));
+        let call = format!("super::{}({given})", f.core);
+
+        let (ret, call) = match &f.ret {
+            t if is_hidden(t) => (format!("*mut {}", self.ty(t)), format!("nz::c_give({call})")),
+            Ty::Option(t) if is_hidden(t) => {
+                (format!("*mut {}", self.ty(t)), format!("{call}.map_or(std::ptr::null_mut(), nz::c_give)"))
+            }
+            t => (self.ty(t), call),
+        };
+
         put!(self, "\n    #[unsafe(no_mangle)]\n    pub unsafe extern \"C\" fn {}({typed}) -> {ret} {{\n", e.name);
-        put!(self, "        unsafe {{ super::{}({given}) }}\n    }}\n", f.core);
+        put!(self, "        unsafe {{ {call} }}\n    }}\n");
     }
 }

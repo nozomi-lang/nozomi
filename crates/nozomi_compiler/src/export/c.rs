@@ -2,10 +2,13 @@
 //! next to it lists is what the header has.
 
 use super::*;
-use crate::ast::ValDef;
+use crate::ast::Receiver;
 use crate::build::{c_library, with_c_libraries};
-use crate::core::{Field, ListedFn, TypeKind};
-use crate::rust::{print_for_c, ForC};
+use crate::check::int_range;
+use crate::core::{Expr, Field, Kind, ListedFn, TypeKind};
+use crate::eval::type_last_name;
+use crate::rust::{print_for_c, ForC, Hidden};
+use std::collections::HashSet;
 
 /// The files of a library, and what `nozomi check` would say about the source.
 pub struct MadeForC {
@@ -20,17 +23,25 @@ pub struct MadeForC {
 
 const MADE: &str = "// Made by `nozomi build --c";
 
-/// The library for the file `path`. `work` is a folder for what `rustc` makes.
-pub fn to_c(path: &str, source: &str, work: &Path) -> Result<MadeForC, BuildError> {
-    let name = library_name(path).map_err(BuildError::Tool)?;
+/// The library for the file `path`: `name` starts every name in C. `work` is a folder for what
+/// `rustc` makes.
+pub fn to_c(path: &str, name: &str, source: &str, work: &Path) -> Result<MadeForC, BuildError> {
+    let name = checked_name(name).map_err(BuildError::Tool)?;
     let nzi = Path::new(path).with_extension("nzi");
     let text = std::fs::read_to_string(&nzi).map_err(|e| BuildError::Tool(no_interface(path, &nzi, &e, "C")))?;
     let found = RefCell::new((Vec::new(), Vec::new()));
     let lower = &|file: &'_ File, typed: Typed<'_>, crates: &'_ Crates| {
         let (listed, functions, structs) = listed_for_c(&name, &text, file)?;
         let mut program = lower_listed(file, typed, crates, &listed)?;
-        let is_listed = |t: &Ty| matches!(t, Ty::Named(n, _) if structs.iter().any(|s: &Struct| s.full == *n));
-        program.types.iter_mut().filter(|t| is_listed(&t.ty)).for_each(|t| t.is_c = true);
+        let kept = kept_borrows(&program, &listed);
+
+        if !kept.is_empty() {
+            return Err(kept);
+        }
+
+        let is_shown = |s: &&Struct| !s.is_hidden;
+        let is_shown = |t: &Ty| matches!(t, Ty::Named(n, _) if structs.iter().filter(is_shown).any(|s| s.full == *n));
+        program.types.iter_mut().filter(|t| is_shown(&t.ty)).for_each(|t| t.is_c = true);
         found.replace((functions, structs));
         Ok(program)
     };
@@ -45,7 +56,9 @@ pub fn to_c(path: &str, source: &str, work: &Path) -> Result<MadeForC, BuildErro
     }
 
     let shown = t.sources.renamed(|file| shown_path(Path::new(path), file));
-    let libraries = c_library(&t, |copied| print_for_c(&t.program, &shown, copied, &functions), work, &name)?;
+    let hidden: Vec<Hidden> = structs.iter().filter(|s| s.is_hidden).map(|s| s.hidden(&name)).collect();
+    let print = |copied: &'_ _| print_for_c(&t.program, &shown, copied, &functions, &hidden);
+    let libraries = c_library(&t, print, work, &name)?;
     let file = Path::new(path).file_name().unwrap_or_default().to_string_lossy();
     let head = format!("{MADE} {file}`. Changes here are lost.\n");
     let header = Header { program: &t.program, name: &name, structs: &structs };
@@ -79,13 +92,11 @@ impl MadeForC {
     }
 }
 
-/// `pricing` for `pricing.nz`: it starts every name in C.
-fn library_name(path: &str) -> Result<String, String> {
-    let name = Path::new(path).file_stem().unwrap_or_default().to_string_lossy().into_owned();
+fn checked_name(name: &str) -> Result<String, String> {
     let is_word = name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
 
     if is_word && name.starts_with(|c: char| c.is_ascii_alphabetic()) {
-        return Ok(name);
+        return Ok(name.to_string());
     }
 
     Err(format!(
@@ -101,6 +112,8 @@ struct Struct {
     full: String,
     /// What is above it and its fields, as in `Item`.
     docs: Vec<(String, String, Span)>,
+    /// The `.nzi` doesn't show its fields.
+    is_hidden: bool,
 }
 
 type ForHeader = (Listed, Vec<ForC>, Vec<Struct>);
@@ -111,42 +124,47 @@ fn listed_for_c(library: &str, text: &str, file: &File) -> Result<ForHeader, Vec
     let start = interface.inside[1].start;
     let there = |span: &Span| span.start + start..span.end + start;
     let mut listed = Listed { file: interface.file.clone(), is_for_c: true, ..Listed::default() };
-    let (mut functions, mut structs, mut wrong) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut found, mut structs, mut wrong) = (Vec::new(), Vec::new(), Vec::new());
+
+    let refused = |name: &str, span: &Span, why: &str, help: &str| {
+        let message = format!("`{name}` can't be in a library for C: {why}");
+        let e = CheckError::new("not-for-c", &there(span), message);
+        CheckError { help: Some(help.into()), ..e }
+    };
 
     for item in nozomi_syntax::parser::parse_file(text).0.items {
-        let mut refuse = |name: &str, span: &Span, why: &str, help: &str| {
-            let message = format!("`{name}` can't be in a library for C: {why}");
-            let e = CheckError::new("not-for-c", &there(span), message);
-            wrong.push(CheckError { help: Some(help.into()), ..e });
-        };
+        let mut refuse = |name: &str, span: &Span, why: &str, help: &str| wrong.push(refused(name, span, why, help));
         let is_const = |name: &str| file.items.iter().any(|i| matches!(i, Stmt::Const { name: n, .. } if n == name));
 
         match item {
             Stmt::Struct(s) if !s.generics.is_empty() => {
                 refuse(&s.name, &s.span, "it is generic", "list a struct for each type that C needs");
             }
-            Stmt::Struct(s) if s.fields.is_empty() => {
-                refuse(&s.name, &s.span, "it hides its fields", "write them in the `.nzi`");
-            }
             Stmt::Struct(s) => {
                 let full = interface.types.keys().find(|full| short_name(full) == s.name);
                 let full = full.cloned().unwrap_or(s.name);
+                let (docs, is_hidden) = (with_text(&s.attributes, text), s.fields.is_empty());
+
+                if is_hidden {
+                    listed.hidden.push(full.clone());
+                }
+
                 listed.types.push((full.clone(), vec![], there(&s.span)));
-                structs.push(Struct { full, docs: with_text(&s.attributes, text) });
+                structs.push(Struct { full, docs, is_hidden });
             }
             Stmt::Val(v) if v.in_package => {}
-            Stmt::Val(v) if is_const(&v.name) => {
-                refuse(&v.name, &v.span, "it is a constant", "list a function that gives it");
+            Stmt::Val(v) if is_const(&v.name) => found.push((v, ListedAs::Const)),
+            Stmt::Val(v) => found.push((v, ListedAs::Fn)),
+            // The function that frees one runs it.
+            Stmt::Impl(i) if i.trait_name.as_ref().and_then(type_last_name).as_deref() == Some("Drop") => {}
+            Stmt::Impl(ImplDef { trait_name: Some(tr), span, .. }) => {
+                let shown = format!("impl {}", crate::print::ty(&tr));
+                refuse(&shown, &span, "C has no traits", "list a function that does the same");
             }
-            Stmt::Val(v) => {
-                let docs = docs_above(text, v.span.start);
-                functions.push(ForC {
-                    name: format!("{library}_{}", v.name),
-                    docs,
-                    borrowed: borrowed(&v),
-                    number: listed.parts.len(),
-                });
-                listed.parts.push((v.name, ListedAs::Fn, there(&v.span)));
+            Stmt::Impl(i) => {
+                let of = type_last_name(&i.ty).unwrap_or_default();
+                let methods = i.items.into_iter().filter_map(|m| if let Stmt::Val(v) = m { Some(v) } else { None });
+                found.extend(methods.filter(|v| !v.in_package).map(|v| (v, ListedAs::Method(of.clone()))));
             }
             Stmt::Enum(e) => {
                 let help = "leave it out, and give a number that stands for it, such as an `i32`";
@@ -156,16 +174,54 @@ fn listed_for_c(library: &str, text: &str, file: &File) -> Result<ForHeader, Vec
                 refuse(&t.name, &t.span, "C has no `distinct` types", "leave it out, and give what is in it");
             }
             Stmt::Trait(t) => refuse(&t.name, &t.span, "it is a trait", "list functions for each type that C needs"),
-            Stmt::Impl(i) => {
-                let shown = format!("impl {}", crate::print::ty(i.trait_name.as_ref().unwrap_or(&i.ty)));
-                let help = "list functions that take the value: `val price : &Item -> u64`";
-                refuse(&shown, &i.span, "C has no methods", help);
-            }
             Stmt::Mod { name, span } => {
                 refuse(&name, &span, "it is a module", "list functions that call those of the module");
             }
             _ => {}
         }
+    }
+
+    // An error about a type is enough.
+    if !wrong.is_empty() {
+        return Err(wrong);
+    }
+
+    let name_of = |s: &Struct| format!("{library}_{}", short_name(&s.full));
+    let freeing: Vec<String> = structs.iter().filter(|s| s.is_hidden).map(|s| free(&name_of(s))).collect();
+    let mut taken: HashSet<String> = structs.iter().map(name_of).chain(freeing.iter().cloned()).collect();
+    let mut functions = Vec::new();
+
+    for (v, part) in found {
+        let (part, shown) = match part {
+            ListedAs::Method(of) => {
+                let shown = format!("{of}.{}", v.name);
+
+                let Some(of) = structs.iter().find(|s| short_name(&s.full) == of) else {
+                    let help = format!("write `struct {of}` in it, with its fields or without");
+                    let why = format!("`{}` doesn't show the type `{of}`", listed.file);
+                    wrong.push(refused(&shown, &v.span, &why, &help));
+                    continue;
+                };
+
+                (ListedAs::Method(of.full.clone()), shown)
+            }
+            part => (part, v.name.clone()),
+        };
+
+        let name = format!("{library}_{}", shown.replace('.', "_"));
+
+        if freeing.contains(&name) {
+            let help = "leave it out: what `impl Drop` has to do is done there";
+            wrong.push(refused(&shown, &v.span, &format!("`{name}` is there already, to free one"), help));
+        } else if !taken.insert(name.clone()) {
+            let why = format!("there is another `{name}`");
+            wrong.push(refused(&shown, &v.span, &why, "give one of them another name"));
+        }
+
+        let borrowed = v.receiver.iter().map(|r| *r == Receiver::Ref);
+        let borrowed = borrowed.chain(v.params.iter().map(|p| matches!(p.ty, Type::Ref { .. }))).collect();
+        functions.push(ForC { name, docs: docs_above(text, v.span.start), borrowed, number: listed.parts.len() });
+        listed.parts.push((v.name, part, there(&v.span)));
     }
 
     if wrong.is_empty() {
@@ -175,8 +231,22 @@ fn listed_for_c(library: &str, text: &str, file: &File) -> Result<ForHeader, Vec
     }
 }
 
-fn borrowed(v: &ValDef) -> Vec<bool> {
-    v.params.iter().map(|p| matches!(p.ty, Type::Ref { .. })).collect()
+/// `pricing_Basket_free`
+fn free(name: &str) -> String {
+    format!("{name}_free")
+}
+
+/// C can keep a value for as long as it wants, and nobody says how long what it borrows stays.
+fn kept_borrows(program: &Program, listed: &Listed) -> Vec<CheckError> {
+    let is_kept = |name: &&String| program.holds(&Ty::Named(name.to_string(), vec![]));
+    let refused = listed.hidden.iter().filter(is_kept).map(|name| {
+        let span = listed.types.iter().find(|t| t.0 == *name).map_or(0..0, |t| t.2.clone());
+        let why = "it has a borrow or a function in it, and C can keep it for longer";
+        let e =
+            CheckError::new("not-for-c", &span, format!("`{}` can't be in a library for C: {why}", short_name(name)));
+        CheckError { help: Some("keep the value itself in it, or a copy made with `.clone`".into()), ..e }
+    });
+    refused.collect()
 }
 
 // ------------------------------------------------------------- the header
@@ -206,10 +276,12 @@ impl Header<'_> {
 
         for s in self.structs {
             let name = self.struct_name(&s.full);
-            out += &format!("typedef struct {name} {name};\n");
+            let docs = if s.is_hidden { self.docs(s, "") } else { String::new() };
+            let gap = if docs.is_empty() { "" } else { "\n" };
+            out += &format!("{gap}{docs}typedef struct {name} {name};\n");
         }
 
-        for s in self.in_order() {
+        for s in self.in_order().into_iter().filter(|s| !s.is_hidden) {
             out += &format!("\n{}struct {} {{\n", self.docs(s, ""), self.struct_name(&s.full));
 
             for f in self.fields(s) {
@@ -220,20 +292,54 @@ impl Header<'_> {
             out += "};\n";
         }
 
+        let mut is_after_define = false;
+
         for f in functions {
             let listed = &self.program.listed[f.number];
-            let params = self.params(listed, &f.borrowed);
             let docs = f.docs.iter().map(|line| comment(line) + "\n").collect::<String>();
-            out += &format!("\n{docs}{};\n", self.declared(&listed.ret, &format!("{}({params})", f.name)));
+
+            if let Some(value) = listed.constant.as_ref().and_then(constant) {
+                let gap = if is_after_define && docs.is_empty() { "" } else { "\n" };
+                out += &format!("{gap}{docs}#define {} {value}\n", f.name);
+                is_after_define = true;
+                continue;
+            }
+
+            let (params, gone) = self.params(listed, &f.borrowed);
+            let docs = docs
+                + &gone.iter().map(|x| format!("/// `{x}` is gone then: don't use or free it.\n")).collect::<String>();
+
+            let (ret, docs) = match self.hidden_in(&listed.ret) {
+                Some((of, can_be_null)) => {
+                    let null = if can_be_null { "Can give `NULL`. " } else { "" };
+                    let free = free(&self.struct_name(&of.full));
+                    (Ty::Ptr(Box::new(of.ty()), true), format!("{docs}/// {null}Free it with `{free}`.\n"))
+                }
+                None => (listed.ret.clone(), docs),
+            };
+
+            out += &format!("\n{docs}{};\n", self.declared(&ret, &format!("{}({params})", f.name)));
+        }
+
+        for s in self.structs.iter().filter(|s| s.is_hidden) {
+            let name = self.struct_name(&s.full);
+            out += &format!("\n/// `self` can be `NULL`.\nvoid {}({name} *self);\n", free(&name));
         }
 
         out + "\n#ifdef __cplusplus\n}\n#endif\n\n#endif\n"
     }
 
-    /// `const pricing_Item *items, size_t items_len`
-    fn params(&self, f: &ListedFn, borrowed: &[bool]) -> String {
+    /// The struct without fields that this gives, and whether there can be none.
+    fn hidden_in(&self, t: &Ty) -> Option<(&Struct, bool)> {
+        let (of, can_be_null) = if let Ty::Option(t) = t { (&**t, true) } else { (t, false) };
+        self.structs.iter().find(|s| s.is_hidden && s.ty() == *of).map(|s| (s, can_be_null))
+    }
+
+    /// `const pricing_Item *items, size_t items_len`, and the names of those that C doesn't have
+    /// any more after the call.
+    fn params(&self, f: &ListedFn, borrowed: &[bool]) -> (String, Vec<String>) {
         let mut names: Vec<String> = f.params.iter().map(|p| word(&p.0)).collect();
-        let mut out = Vec::new();
+        let (mut out, mut gone) = (Vec::new(), Vec::new());
 
         for (i, ((_, t), is_borrowed)) in f.params.iter().zip(borrowed).enumerate() {
             if names[i].is_empty() {
@@ -247,6 +353,10 @@ impl Header<'_> {
                 (_, Ty::Str) => (format!("const char *{}", names[i]), true),
                 (_, Ty::Vector(item)) => (to(item, false), true),
                 (_, of) if *is_borrowed => (to(of, false), false),
+                _ if self.hidden_in(t).is_some() => {
+                    gone.push(names[i].clone());
+                    (to(t, true), false)
+                }
                 _ => (self.declared(t, &names[i]), false),
             };
 
@@ -258,11 +368,8 @@ impl Header<'_> {
             }
         }
 
-        if out.is_empty() {
-            "void".into()
-        } else {
-            out.join(", ")
-        }
+        let params = if out.is_empty() { "void".into() } else { out.join(", ") };
+        (params, gone)
     }
 
     /// The comments above a struct, or above one of its fields.
@@ -327,6 +434,70 @@ impl Header<'_> {
             t => unreachable!("`{t}` was refused"),
         }
     }
+}
+
+impl Struct {
+    fn ty(&self) -> Ty {
+        Ty::Named(self.full.clone(), vec![])
+    }
+    fn hidden(&self, library: &str) -> Hidden {
+        Hidden { free: free(&format!("{library}_{}", short_name(&self.full))), ty: self.ty() }
+    }
+}
+
+/// A constant as C writes it, or none if it has no such value.
+pub(crate) fn constant(x: &Expr) -> Option<String> {
+    Some(match (&x.kind, x.ty.strip()) {
+        (Kind::Bool(is), _) => is.to_string(),
+        (Kind::Str(text), _) => quoted(text),
+        (Kind::Float(n), Ty::Float(of)) if n.is_finite() => {
+            let n = format!("{n:?}{}", if *of == "f32" { "f" } else { "" });
+            if n.starts_with('-') {
+                format!("({n})")
+            } else {
+                n
+            }
+        }
+        (kind @ (Kind::Int(_) | Kind::Limit(_)), Ty::Int(of)) if !of.ends_with("128") => {
+            let (least, most) = int_range(of);
+            let n = match kind {
+                Kind::Int(n) => *n,
+                Kind::Limit("MIN") => least,
+                Kind::Limit("MAX") => most,
+                _ => return None,
+            };
+            let bits = &of[1..];
+
+            match *of {
+                "usize" => format!("((size_t){n}u)"),
+                "isize" if n == least => "PTRDIFF_MIN".into(),
+                "isize" => format!("((ptrdiff_t){n})"),
+                _ if of.starts_with('u') => format!("UINT{bits}_C({n})"),
+                // C has no way to write the smallest: `-` is for the number after it.
+                _ if n == least => format!("INT{bits}_MIN"),
+                _ if n.is_negative() => format!("(-INT{bits}_C({}))", -n),
+                _ => format!("INT{bits}_C({n})"),
+            }
+        }
+        _ => return None,
+    })
+}
+
+/// A text of C, with a 0 at its end.
+fn quoted(text: &str) -> String {
+    let mut out = String::from("\"");
+
+    for c in text.chars() {
+        match c {
+            '\n' => out += "\\n",
+            // Two `?` can start another character in C.
+            '"' | '\\' | '?' => out.extend(['\\', c]),
+            c if c.is_ascii_control() => out += &format!("\\{:03o}", c as u32),
+            c => out.push(c),
+        }
+    }
+
+    out + "\""
 }
 
 fn lines(docs: &[String], indent: &str) -> String {

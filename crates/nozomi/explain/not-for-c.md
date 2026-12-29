@@ -2,7 +2,8 @@ Something that `nozomi build --c` can't show to C.
 
 What the `.nzi` lists is what C code can use. C has numbers, `bool`, pointers, and structs whose
 fields are these. A `&Item` or a `&mut Item` in the `.nzi` is a pointer in C, and a `&String` or a
-`&Vector<T>` is a pointer and a length.
+`&Vector<T>` is a pointer and a length. A struct that the `.nzi` lists without its fields can have
+anything in it: C only gets a pointer to it.
 
 Wrong:
 

@@ -245,6 +245,21 @@ pub fn program_name(file: &str) -> PathBuf {
     program.file_name().map(PathBuf::from).unwrap_or(program)
 }
 
+/// What `nozomi build --c` calls the library of this file: `src/lib.nz` has the name of its package.
+pub fn library_name(file: &str) -> String {
+    let file = Path::new(file);
+    let stem = file.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+
+    if stem != "lib" {
+        return stem;
+    }
+
+    let file = std::path::absolute(file).unwrap_or(file.into());
+    let manifest = file.parent().filter(|src| src.ends_with("src")).map(|src| src.with_file_name("package.toml"));
+    let manifest = manifest.and_then(|m| fs::read_to_string(m).ok()).unwrap_or_default();
+    package_name(&manifest).map_or(stem, |name| name.replace('-', "_"))
+}
+
 fn package_name(manifest: &str) -> Option<&str> {
     let mut lines = manifest.lines().map(str::trim).skip_while(|line| !line.starts_with("[package]")).skip(1);
     lines.by_ref().take_while(|line| !line.starts_with('[')).find_map(|line| {
