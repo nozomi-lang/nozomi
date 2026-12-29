@@ -92,11 +92,13 @@ impl Line
 
   /// One write for both, unless the second one is long.
   let async write_both &mut self (head: String) (body: Vector<u8>) : Result<(), Error> =
-    let mut all = head.bytes.clone
-    let is_short = body.len < 16_384
-    if is_short then all.extend body.clone
-    try await self.write all
-    if is_short then Ok () else await self.write body
+    if body.len < 16_384 then
+      let mut all = head.bytes.clone
+      all.extend body
+      return await self.write all
+
+    try await self.write head.bytes
+    await self.write body
 
   /// Takes what TLS had around it.
   let unpack &mut self (arrived: &Vector<u8>) : Result<(), Error> =

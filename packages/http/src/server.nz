@@ -258,24 +258,25 @@ let head_of (rules: &Rules) (given: Response) (is_head: bool) (goes_on: bool) : 
   let { status, headers, body } = move given
   fail "an answer can't have the status #{status}" if status < 200 || status > 999
   let mut head = String.with_capacity 512
-  head.push_str "HTTP/1.1 #{status} #{name_of status}\r\ndate: #{rules.today}\r\n"
+  head.push_str "HTTP/1.1 #{status} #{name_of status}\r\n"
+  rules.push_date &mut head
   let has_body = status != 204 && status != 304
   if has_body then head.push_str "content-length: #{body.len}\r\n"
   if !goes_on then head.push_str "connection: close\r\n"
 
   for (name, value) in headers
     try check_header name value
-    if !(OWN.contains name.lower) then head.push_str "#{name}: #{value}\r\n"
+    if !(OWN.any fun own -> own.eq_ignore_case name) then head.push_str "#{name}: #{value}\r\n"
 
   head.push_str "\r\n"
   Ok (head, if has_body && !is_head then body else [])
 
 impl Rules
-  let today &self : String =
+  let push_date &self (head: &mut String) =
     let now = Time.unix_secs
     let mut kept = self.date.lock
     if kept.value.0 != now then kept.value = (now, moment now)
-    kept.value.1.clone
+    head.push_str "date: #{kept.value.1}\r\n"
 
 /// As HTTP writes a moment: `Sun, 06 Nov 1994 08:49:37 GMT`.
 let moment (unix_secs: i64) =

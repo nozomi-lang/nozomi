@@ -121,12 +121,12 @@ and `JSON` is an object with a number, a text and a list that is written for eac
 
 | Server | `hello`, 1 thread | JSON, 1 thread | `hello`, 4 threads | JSON, 4 threads |
 | --- | ---: | ---: | ---: | ---: |
-| Nozomi | 268,512 | 259,456 | 196,464 | 198,784 |
-| Go 1.27, `net/http` | 165,584 | 154,000 | 191,136 | 189,952 |
-| Rust, `hyper` 1.13 | **310,960** | **305,664** | 191,088 | 190,928 |
+| Nozomi | 287,488 | 277,344 | 193,536 | 193,072 |
+| Go 1.27, `net/http` | 165,232 | 153,520 | 190,512 | 188,624 |
+| Rust, `hyper` 1.13 | **313,472** | **309,232** | 190,208 | 190,192 |
 
-**With one thread, `hyper` is faster:** Nozomi gives 14% fewer answers, and 15% fewer with JSON. It
-gives 1.6 to 1.7 times as many as Go.
+**With one thread, `hyper` is faster:** Nozomi gives 8% fewer answers, and 10% fewer with JSON. It
+gives 1.7 to 1.8 times as many as Go.
 
 **The numbers for 4 threads say little about the servers.** Clients and server are on one computer,
 and its system is what limits them: it takes 13 to 15 µs for each answer then, and less than 3 µs
