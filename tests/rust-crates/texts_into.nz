@@ -1,0 +1,15 @@
+// `page` takes what can become a `Content`, which a `String` can and a `&str` can't.
+use Rust.shapes.letters.{page, cover, covers, signed}
+
+let main () =
+  let name = "Ann"
+  print (page "hello")
+  print (page "dear #{name}")
+  print (page name.clone)
+  print (page [1u8, 2u8, 3u8])
+  print (cover "hello")
+  print (cover name.clone)
+  print (covers ["one", "three"])
+  print (signed "Bernard")
+  print (signed name.clone)
+  print name

@@ -2284,6 +2284,12 @@ impl Importer {
         let ret = ret.with(&usual);
         params.iter_mut().for_each(|(_, t)| *t = t.with(&usual));
 
+        for (own, bounds) in &open {
+            if bounds.iter().filter_map(|b| bound(b)).any(|b| self.takes_no_str(&scope.docs, &b)) {
+                texts.entry(own.clone()).or_insert(TextAs::Owned);
+            }
+        }
+
         // The type of an iterator around a callback can't be named, but its items can.
         let ret = self.without_callbacks(&ret);
         let text = |own: &String| {
@@ -2715,6 +2721,61 @@ impl Importer {
             }),
             None => from.get("resolved_path").is_some_and(|p| is_named(p, &["String"])),
         })
+    }
+
+    /// Does a `String` have this trait, or become the `Line` of an `Into<Line>`, and a `&str`
+    /// not? An `impl<T: Into<Line>> IntoLine for T` is as good as an `Into<Line>`.
+    fn takes_no_str(&mut self, docs: &Rc<Docs>, asked: &Bounded) -> bool {
+        let is_into = asked.trait_ == "Into";
+        let of = if is_into {
+            only_type_arg(asked.args).and_then(|t| id(t.get("resolved_path")?.get("id")?))
+        } else {
+            asked.id
+        };
+        let Some(Ok((home, of))) = of.map(|of| self.origin(docs, of)) else { return false };
+
+        if STD.contains(&home.name.as_str()) {
+            return false;
+        }
+
+        let from: Vec<(&Json, &Json)> = if is_into {
+            let makes = |to: &Json| to.get("resolved_path").and_then(|p| id(p.get("id")?)) == Some(of);
+            home.conversions().filter(|(_, to, _)| makes(to)).map(|(from, _, imp)| (from, imp)).collect()
+        } else {
+            let all = ids(home.item(of).and_then(|i| inner(i).1.get("implementations")));
+            all.iter().filter_map(|i| inner(home.item(*i)?).1.get("for").zip(Some(inner(home.item(*i)?).1))).collect()
+        };
+        let mut has_string = false;
+
+        for (from, imp) in from {
+            match from.get("generic").and_then(Json::str) {
+                Some(own) => {
+                    let bounds = bounds_of(imp);
+                    let mut all = bounds.iter().filter(|b| b.0 == own).flat_map(|b| &b.1).filter_map(|b| bound(b));
+
+                    if !all.any(|b| b.trait_ == "Into" && self.takes_no_str(&home, &b)) {
+                        return false;
+                    }
+
+                    has_string = true;
+                }
+                None if from.get("borrowed_ref").is_some() => {
+                    let to = from.get("borrowed_ref").and_then(|r| r.get("type"));
+
+                    if to.is_some_and(|t| {
+                        t.get("generic").is_some() || t.get("primitive").and_then(Json::str) == Some("str")
+                    }) {
+                        return false;
+                    }
+                }
+                None => {
+                    let path = from.get("resolved_path").and_then(|p| p.get("path")?.str());
+                    has_string |= path.is_some_and(|p| p.rsplit("::").next() == Some("String"));
+                }
+            }
+        }
+
+        has_string
     }
 
     /// The function that has this trait, if one does: regex's `Replacer` is
