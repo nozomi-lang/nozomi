@@ -4,18 +4,25 @@ use super::*;
 
 impl<'a> Checker<'a> {
     pub(super) fn fresh(&mut self, kind: Kind, span: &Span) -> Ty {
-        self.vars.push(VarInfo { link: None, kind, fixed_at: None, born_at: span.clone() });
+        self.vars.push(VarInfo { link: None, rank: 0, kind, fixed_at: None, born_at: span.clone() });
         Ty::Var(self.vars.len() as u32 - 1)
     }
 
     pub(super) fn resolve(&self, t: &Ty) -> Ty {
-        match t {
-            Ty::Var(v) => match &self.vars[*v as usize].link {
-                Some(l) => self.resolve(l),
-                None => t.clone(),
-            },
-            _ => t.clone(),
+        let mut cur = t;
+
+        while let Ty::Var(v) = cur {
+            match &self.vars[*v as usize].link {
+                Some(l) => {
+                    #[cfg(test)]
+                    RESOLVE_HOPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    cur = l;
+                }
+                None => return cur.clone(),
+            }
         }
+
+        cur.clone()
     }
 
     pub(super) fn zonk(&self, t: &Ty) -> Ty {
@@ -95,13 +102,22 @@ impl<'a> Checker<'a> {
             (Ty::Var(x), Ty::Var(y)) => {
                 let (kx, ky) = (self.vars[*x as usize].kind, self.vars[*y as usize].kind);
                 let Some(k) = Self::join_kinds(kx, ky) else { return Err((self.zonk(&a), self.zonk(&b))) };
-                self.vars[*y as usize].kind = k;
+                let (rx, ry) = (self.vars[*x as usize].rank, self.vars[*y as usize].rank);
+                let (child, parent) = if rx > ry { (*y, *x) } else { (*x, *y) };
 
-                if self.vars[*y as usize].fixed_at.is_none() {
-                    self.vars[*y as usize].fixed_at = self.vars[*x as usize].fixed_at.clone();
+                if rx == ry {
+                    self.vars[parent as usize].rank = self.vars[parent as usize].rank.saturating_add(1);
                 }
 
-                self.vars[*x as usize].link = Some(b.clone());
+                self.vars[parent as usize].kind = k;
+                // An error shows where the second one comes from, whichever is on top.
+                self.vars[parent as usize].born_at = self.vars[*y as usize].born_at.clone();
+
+                if self.vars[parent as usize].fixed_at.is_none() {
+                    self.vars[parent as usize].fixed_at = self.vars[child as usize].fixed_at.clone();
+                }
+
+                self.vars[child as usize].link = Some(Ty::Var(parent));
                 Ok(())
             }
             (Ty::Var(x), t) | (t, Ty::Var(x)) => {
@@ -664,4 +680,35 @@ pub(crate) fn impl_args(imp: &ImplDef) -> impl Iterator<Item = String> + '_ {
 /// Is this a function type that names a label?
 fn has_labels(t: &Ty) -> bool {
     matches!(t, Ty::Fn(params, _) if params.iter().any(|p| p.label.is_some()))
+}
+
+#[cfg(test)]
+static RESOLVE_HOPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(test)]
+mod tests {
+    use super::RESOLVE_HOPS;
+    use std::sync::atomic::Ordering;
+
+    fn long_list_program(n: usize) -> String {
+        let items: Vec<String> = (0..n).map(|i| i.to_string()).collect();
+        format!("let main () =\n  let xs: Vector<i64> = [{}]\n  print xs.len\n", items.join(", "))
+    }
+
+    fn hops_for(n: usize) -> usize {
+        let source = long_list_program(n);
+        RESOLVE_HOPS.store(0, Ordering::Relaxed);
+        crate::build::to_rust("main.nz", &source).unwrap_or_else(|_| panic!("long list should check"));
+        RESOLVE_HOPS.load(Ordering::Relaxed)
+    }
+
+    #[test]
+    fn unification_chains_stay_shallow() {
+        let small = hops_for(200);
+        let large = hops_for(400);
+        assert!(
+            large <= small * 3,
+            "type variable resolution grew faster than linear: N=200 took {small} hops, N=400 took {large} hops"
+        );
+    }
 }

@@ -100,6 +100,7 @@ enum Kind {
 
 struct VarInfo {
     link: Option<Ty>,
+    rank: u8,
     kind: Kind,
     /// The span that first gave this variable a type, for "this makes it a
     /// `u64`" notes, and the span that created it.
