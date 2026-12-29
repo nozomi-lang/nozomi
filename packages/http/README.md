@@ -62,11 +62,12 @@ Microseconds for one small request after the other, on an Apple M4 Max:
 | Client | HTTP, a new connection each | HTTP, one that is kept | HTTPS, a new connection each | HTTPS, one that is kept |
 | --- | ---: | ---: | ---: | ---: |
 | Nozomi | **61.5** | **17.5** | 1,019 | **19.1** |
-| Rust, `ureq` 3.6 | 77.1 | 19.1 | **769** | 21.4 |
+| Rust, `ureq` 3.6 | 77.1 | 19.1 | the same | 21.4 |
 
 Client and server are on one computer here. Over a real network a new connection costs far more,
-because each message takes long. **With a new HTTPS connection each, `ureq` is faster:** Nozomi takes
-a third longer. [race/clients.py](race/clients.py) repeats it in about half a minute. It needs `cargo`.
+because each message takes long. Both use `ring` for TLS here. `ureq` alone would take `aws-lc-rs`,
+and needs a quarter less time for a new HTTPS connection with it.
+[race/clients.py](race/clients.py) repeats it in about half a minute. It needs `cargo`.
 
 ## Which Servers Are Trusted
 

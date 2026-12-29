@@ -12,6 +12,9 @@ fn agent() -> Agent {
 }
 
 fn main() {
+    // The package uses it too. `ureq` would take `aws-lc-rs`.
+    #[allow(deprecated)]
+    rustls::crypto::ring::default_provider().install_default().unwrap();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (url, count): (&str, u32) = (&args[0], args[1].parse().unwrap());
     let kept = args.get(2).map(|_| agent());

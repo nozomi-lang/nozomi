@@ -37,7 +37,10 @@ fn main() {
     let files: Vec<String> = std::env::args().skip(1).collect();
     let own = CertificateDer::from_pem_file(&files[0]).unwrap();
     let key = PrivateKeyDer::from_pem_file(&files[1]).unwrap();
-    let config = Arc::new(ServerConfig::builder().with_no_client_auth().with_single_cert(vec![own], key).unwrap());
+    #[allow(deprecated)]
+    let ring = Arc::new(rustls::crypto::ring::default_provider());
+    let config = ServerConfig::builder_with_provider(ring).with_safe_default_protocol_versions().unwrap();
+    let config = Arc::new(config.with_no_client_auth().with_single_cert(vec![own], key).unwrap());
     let (open, hidden) = (TcpListener::bind("127.0.0.1:0").unwrap(), TcpListener::bind("127.0.0.1:0").unwrap());
     println!("http://{}/", open.local_addr().unwrap());
     println!("https://{}/", hidden.local_addr().unwrap());
