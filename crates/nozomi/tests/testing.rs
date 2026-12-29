@@ -209,3 +209,22 @@ let mixes () =
     assert!(said.contains("write `: Result<(), Error>`"), "{said}");
     assert!(!said.contains("add a variant"), "{said}");
 }
+
+/// Else the asserts after it would never run, and the test would pass.
+#[test]
+fn a_test_cannot_end_the_program() {
+    let folder = for_test("testing-exit");
+    let source = |start: &str| format!("#[test]\nlet {start} () =\n  Process.exit 0\n  assert 1u32 == 2\n");
+
+    for (start, name) in [("ends", "ends"), ("async waits", "waits")] {
+        std::fs::write(folder.join("main.nz"), source(start)).unwrap();
+        let mut run = Command::new(env!("CARGO_BIN_EXE_nozomi"));
+        let out = run.args(["test", "main.nz"]).current_dir(&folder).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+        let expected = format!(
+            "`{name}` failed, main.nz:2:1\nerror: this ends the program with code 0, before the test is over\n \
+             --> main.nz:3:3\n"
+        );
+        assert!(!out.status.success() && said.starts_with(&expected), "{said}");
+    }
+}

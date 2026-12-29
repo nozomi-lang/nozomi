@@ -460,6 +460,11 @@ impl<'a> Checker<'a> {
                 self.holes.push((span.clone(), t.clone()));
                 t
             }
+            ExprKind::Exit(code) => {
+                let t = self.infer(code);
+                self.expect(&con("u8"), &t, &code.span);
+                self.fresh(Kind::Any, span)
+            }
         }
     }
 

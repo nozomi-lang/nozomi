@@ -28,6 +28,8 @@ pub struct RtError {
     pub more_calls: usize,
     /// Is it the fault of the call that led into the library?
     of_call: bool,
+    /// It is no error: `Process.exit` ends the program with this code.
+    exit: Option<u8>,
 }
 
 pub enum Ctrl<'a> {
@@ -52,7 +54,23 @@ pub fn has_stopped() -> bool {
 
 pub fn err<'a, T>(span: &Span, msg: impl Into<String>) -> R<'a, T> {
     HAS_STOPPED.set(true);
-    Err(Ctrl::Err(RtError { msg: msg.into(), span: span.clone(), calls: Vec::new(), more_calls: 0, of_call: false }))
+    let (msg, span) = (msg.into(), span.clone());
+    Err(Ctrl::Err(RtError { msg, span, calls: Vec::new(), more_calls: 0, of_call: false, exit: None }))
+}
+
+/// The checker only lets a `u8` through.
+fn exit_code(v: &Value) -> u8 {
+    match v {
+        Value::Int(n) => u8::try_from(*n).expect("the code is a u8"),
+        _ => 0,
+    }
+}
+
+fn exit<'a, T>(span: &Span, code: u8) -> R<'a, T> {
+    err(span, "").map_err(|e| match e {
+        Ctrl::Err(e) => Ctrl::Err(RtError { exit: Some(code), ..e }),
+        e => e,
+    })
 }
 
 /// `Intrinsics.refuse`: a function of the library doesn't take what it got.
@@ -135,6 +153,8 @@ pub struct Interp<'a> {
     map_entries: HashMap<Span, String>,
     map_targets: HashSet<Span>,
     main_types: Vec<Ty>,
+    /// The program ends with the number that `main` gives.
+    gives_code: bool,
     /// What the function that just returned left in its receiver and its
     /// parameters, if it borrows any of them with `&mut`.
     lent: Lent<'a>,
@@ -190,11 +210,21 @@ pub fn run_in(world: World, file: &File, start: &str, facts: crate::check::Facts
     it.singles = facts.singles;
     it.doubles = facts.doubles;
     it.main_types = facts.main;
+    it.gives_code = facts.gives_code && start == "main";
     it.variant_enums = facts.variants;
     it.wrapped_errors = facts.wrapped_errors;
     it.map_entries = facts.map_entries;
     it.map_targets = facts.map_targets;
-    let result = it.run_file(file, start);
+    let result = match it.run_file(file, start) {
+        Err(RtError { exit: Some(code), .. }) if start == "main" => Ok(code.into()),
+        // The rest of a test has to run.
+        Err(e @ RtError { exit: Some(_), .. }) => {
+            let code = e.exit.unwrap_or(0);
+            let msg = format!("this ends the program with code {code}, before the test is over");
+            Err(RtError { msg, exit: None, ..e })
+        }
+        result => result,
+    };
     it.flush();
     (result, it.world.out)
 }
@@ -221,6 +251,7 @@ impl<'a> Interp<'a> {
             map_entries: HashMap::new(),
             map_targets: HashSet::new(),
             main_types: Vec::new(),
+            gives_code: false,
             lent: Lent::default(),
             wants_steps: false,
             named: HashMap::new(),
@@ -324,6 +355,8 @@ impl<'a> Interp<'a> {
                     self.write_err(&format!("error: {msg}\n"));
                     Ok(1)
                 }
+                Value::Variant(var) if self.gives_code => Ok(exit_code(&var.fields.borrow()[0]).into()),
+                v if self.gives_code => Ok(exit_code(&v).into()),
                 _ => Ok(0),
             },
             Err(Ctrl::Err(mut e)) => {
@@ -1530,6 +1563,10 @@ impl<'a> Interp<'a> {
                 }
             }
             ExprKind::End => err(&e.span, "only a Vector has an end"),
+            ExprKind::Exit(code) => {
+                let code = self.eval(code, env)?;
+                exit(&e.span, exit_code(&code))
+            }
             ExprKind::Todo => err(&e.span, "reached an unfinished part of the program (`...` or `???`)"),
         }
     }

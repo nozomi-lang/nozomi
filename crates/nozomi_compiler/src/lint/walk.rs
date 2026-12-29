@@ -490,6 +490,7 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
             | ExprKind::Variant(_)
             | ExprKind::End
             | ExprKind::Todo => {}
+            ExprKind::Exit(code) => self.expr(code),
         }
     }
 
@@ -619,6 +620,7 @@ pub(crate) fn leaves(e: &Expr) -> bool {
         }
         ExprKind::Match { arms, .. } => !arms.is_empty() && arms.iter().all(|a| leaves(&a.body)),
         ExprKind::Unsafe(e) => leaves(e),
+        ExprKind::Exit(_) => true,
         _ => false,
     }
 }

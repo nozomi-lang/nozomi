@@ -3068,6 +3068,18 @@ impl Linker {
         }
     }
 
+    /// Is this `Process.exit`, or what the library has for it?
+    fn is_exit(&self, f: &Expr) -> bool {
+        match &f.kind {
+            // A program with a `Process` of its own has this one as `Nozomi.Process`.
+            ExprKind::Name(n) => n.strip_suffix(".exit").is_some_and(|of| {
+                of.trim_start_matches("Nozomi.") == "Process" && self.modules.iter().any(|m| m.std() && m.name == of)
+            }),
+            ExprKind::Field(of, n) => n == "process_exit" && matches!(&of.kind, ExprKind::Name(n) if n == "Intrinsics"),
+            _ => false,
+        }
+    }
+
     /// `A.B.c`, if `e` is a dotted path that starts at a name from outside
     /// the function.
     fn dotted(&self, e: &Expr) -> Option<Vec<String>> {
@@ -3160,6 +3172,10 @@ impl Linker {
             ExprKind::Call(f, args) => {
                 self.expr(f);
                 args.iter_mut().for_each(|a| self.expr(&mut a.value));
+
+                if let (true, [Arg { label: None, .. }]) = (self.is_exit(f), &args[..]) {
+                    e.kind = ExprKind::Exit(Box::new(args.remove(0).value));
+                }
             }
             ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {
                 self.expr(a);
@@ -3174,6 +3190,7 @@ impl Linker {
             | ExprKind::Move(a)
             | ExprKind::Dyn(a)
             | ExprKind::Unsafe(a)
+            | ExprKind::Exit(a)
             | ExprKind::Await(a) => self.expr(a),
             ExprKind::Tuple(xs) | ExprKind::Array(xs) => xs.iter_mut().for_each(|x| self.expr(x)),
             ExprKind::Struct { name, fields } => {

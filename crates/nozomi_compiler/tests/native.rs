@@ -213,6 +213,65 @@ fn arguments_are_read_as_the_interpreter_reads_them() {
     }
 }
 
+/// `Process.exit`, and a `main` that gives a `u8`. What is printed before comes out first.
+#[test]
+fn a_program_ends_with_its_own_code() {
+    let file = |name: &str| std::fs::read_to_string(root().join(format!("tests/{name}.nz"))).unwrap();
+    let anywhere: &[(u8, i32, &str)] = &[
+        (0, 0, "text\nend\nstill here\n"),
+        (1, 11, ""),
+        (2, 12, "text\nway two\n"),
+        (3, 13, "text\n"),
+        (4, 14, "text\n1\n"),
+        (5, 15, "text\n"),
+        (6, 16, "text\n"),
+        (7, 17, "text\n"),
+        (8, 218, "text\n"),
+        (9, 19, "text\n"),
+        (10, 20, "text\n"),
+    ];
+    let with_drops: &[(u8, i32, &str)] = &[
+        (0, 0, "end of 0\ndrop 0\n"),
+        (1, 1, "drop 1\nerror: way one\n"),
+        (2, 20, "drop 2\n"),
+        (3, 21, "later\n"),
+        (4, 4, "end of 4\ndrop 4\n"),
+    ];
+    let of_main = "let main ~(way: u8 = 0) : Result<u8, String> =\n  fail \"one\" if way == 1\n  Ok (way + 1)\n";
+    // Nothing says that this is a code.
+    let unwritten = "let main ~(way: u8 = 0) = way + 1\n";
+    let programs = [
+        (file("programs/exit_anywhere"), "start\n", anywhere),
+        (file("native/exit_code"), "", with_drops),
+        (of_main.into(), "", &[(0, 1, ""), (1, 1, "error: one\n"), (6, 7, "")]),
+        (unwritten.into(), "", &[(0, 0, ""), (6, 0, "")]),
+    ];
+    let work = for_test("test-exit-codes");
+
+    for (source, start, ways) in programs {
+        let program = work.join("program");
+        build("main.nz", &source, &work, &program, false).map_err(show).unwrap();
+        let Linked { file, .. } = link("main.nz", &source);
+        let (errors, facts) = check_file_facts(&file);
+        assert!(errors.is_empty(), "{source}: {errors:?}");
+
+        for (way, code, said) in ways {
+            let args = vec!["--way".to_string(), way.to_string()];
+            let built = run_new(Command::new(&program).args(&args)).unwrap();
+            let printed = String::from_utf8_lossy(&[built.stdout, built.stderr].concat()).into_owned();
+            let expected = (*code, format!("{start}{said}"));
+            assert_eq!((built.status.code().unwrap(), printed), expected, "{way}: {source}");
+
+            // `nozomi run` builds those with a `Drop` too.
+            if !nozomi_compiler::must_build::must_build(&file) {
+                let (ended, said) = run_checked(&file, args, Output::Capture(String::new()), facts.clone());
+                let Output::Capture(said) = said else { unreachable!() };
+                assert_eq!((ended.unwrap(), said), expected, "{way}: {source}");
+            }
+        }
+    }
+}
+
 const WITH_DOCS: &str = r##"/// Repeats a "word".
 ///
 /// As often as it is told.

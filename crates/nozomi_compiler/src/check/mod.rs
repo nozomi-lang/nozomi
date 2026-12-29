@@ -398,6 +398,8 @@ pub struct Facts {
     pub wrapped_errors: HashMap<Span, (String, String)>,
     /// The types of `main`'s parameters: what the command line is read as.
     pub main: Vec<Ty>,
+    /// `main` gives the code that the program ends with.
+    pub gives_code: bool,
     /// The type each `m[k].push x` starts an entry with.
     pub map_entries: HashMap<Span, String>,
     /// The `m[k]` of each `m[k] = x`, where `m` is a Map or a SortedMap.
@@ -677,8 +679,9 @@ pub fn check_file_typed(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Foun
         }
     }
 
-    if let Some(Ty::Fn(params, _)) = main.and_then(|main| typed.fns.get(&(main as *const _))) {
+    if let Some((def, Ty::Fn(params, ret))) = main.and_then(|main| Some((main, typed.fns.get(&(main as *const _))?))) {
         facts.main = params.iter().map(|p| p.ty.clone()).collect();
+        facts.gives_code = gives_code(def, ret);
     }
 
     facts.is_parallel = c.is_parallel;
@@ -737,6 +740,12 @@ macro_rules! by_int_type {
     };
 }
 pub(crate) use by_int_type;
+
+/// Does the program end with the number that `main` gives? Only if it says so with a type: a last
+/// value that happens to be a `u8` is no code.
+pub(crate) fn gives_code(main: &FnDef, ret: &Ty) -> bool {
+    main.ret.is_some() && *unwrapped(ret) == con("u8")
+}
 
 /// What a call gives in the end: the value in a future or a `Result`.
 fn unwrapped(mut t: &Ty) -> &Ty {
@@ -1045,6 +1054,16 @@ impl<'a> Checker<'a> {
             },
             _ => None,
         };
+
+        let given = unwrapped(ret);
+
+        if let (Ty::Con(n, _), Some(_)) = (given, main.ret.as_ref().filter(|_| *given != con("u8"))) {
+            if INTS.contains(&n.as_str()) {
+                let message = format!("`main` gives the code that the program ends with, which is a `u8`: found `{n}`");
+                let e = self.error("type-mismatch", &expressions::last_expr_span(&main.body), message);
+                e.help = Some("write `let main () : u8 = …`".into());
+            }
+        }
 
         let (ty, span) = match bound {
             Some(value) => (&typed.exprs[&(value as *const _)], value.span.clone()),

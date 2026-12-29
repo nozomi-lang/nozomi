@@ -28,6 +28,15 @@ val run_bytes : &String -> &Vector<String> -> ~dir:&String = "." -> ~env:&Vector
 /// are those of `run`.
 val start : &String -> &Vector<String> -> ~dir:&String = "." -> ~env:&Vector<(String, String)> = [] -> ~input:&String = "" -> Result<Running, Io.Error>
 
+/// Ends the program with this code, from anywhere in it: `Process.exit 2`. The programs
+/// that started it see the code, and 0 means that all is well.
+///
+/// It never comes back, so it fits where a value of any type is expected:
+/// `| Err _ -> Process.exit 2`. What was printed comes out first. But no `drop` runs, so
+/// `flush` a file that `Fs.create` made. A `main` with that type,
+/// `let main () : u8 = …`, gives the code too, and ends after every `drop`.
+val exit : u8 -> ()
+
 /// Ends when the program should stop: with Ctrl-C, or with the signal that `kill` and the
 /// system send (SIGTERM). A program that never awaits it is ended at once by both.
 ///

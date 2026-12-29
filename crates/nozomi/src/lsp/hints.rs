@@ -430,6 +430,7 @@ impl<'a> Hints<'a> {
             | ExprKind::Move(e)
             | ExprKind::Unsafe(e)
             | ExprKind::Await(e)
+            | ExprKind::Exit(e)
             | ExprKind::Closure { body: e, .. } => self.expr(e, names),
             ExprKind::Call(f, args) => self.exprs([&**f].into_iter().chain(args.iter().map(|a| &a.value)), names),
             ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) | ExprKind::Range { start: a, end: b, .. } => {

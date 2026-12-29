@@ -960,6 +960,31 @@ usage: main NAME [--times VALUE]
   --times VALUE  How often. [default: 1]
 ```
 
+A program ends with code 0, or with 1 if `main` gives an error. With `: u8` behind its
+parameters, `main` gives the code itself, and with `: Result<u8, Error>` in an `Ok`. Without
+that type, a last value that is a `u8` is no code. `Process.exit` ends the program from
+anywhere, with what was printed so far:
+
+```fsharp
+/// As `grep` does it: 1 if there is nothing, and 2 if something went wrong.
+let main ~(word: String = "tea") ~(path: String = "notes.txt") : u8 =
+  let text = match Fs.read path with
+    | Ok text -> text
+    | Err why ->
+      eprint why
+      Process.exit 2
+
+  let found = text.lines.filter (_.contains word) |> .count
+  print "#{found} lines"
+  if found == 0 then 1 else 0
+```
+
+```text
+notes.txt: No such file or directory (os error 2)
+```
+
+After `Process.exit` no `drop` runs, so `flush` a file of `Fs.create` before it.
+
 What is typed or piped in comes from `Io`: `Io.read_all` gives all of it as text, and
 `Io.read_line` the next line. `Io.write_bytes` writes bytes that aren't text, without a
 line break.
@@ -1250,7 +1275,7 @@ value is marked with `!`, which isn't part of its name.
 | `Fs` | `read path`, `write path text`, `read_bytes path`, `write_bytes path bytes`, `append path text`, `append_bytes path bytes`, `open path` (a File, for `file.read text`! and `file.read_bytes bytes`! in parts, [below](#large-files)), `create path` (a Writer, for `file.write text`!, `file.write_bytes bytes`! and `file.flush`!), `metadata path` (`size`, `is_file`, `is_dir`, `is_link` and `modified`), `read_dir path` (a sorted Vector of entries with `name`, `path`, `is_file`, `is_dir` and `is_link`), `mkdir_all path`, `remove path` (never a full folder), `remove_all path` (a folder with everything in it), `rename from to`, `copy from to`: all give a Result. `exists path`, `is_file path` and `is_dir path` give a bool |
 | `Path` | A path is a String. `is_absolute path`, `components path`, `join folder name`, `parent path`, `file_name path`, `stem path`, `extension path` (Options), `canonicalize path` (a Result) |
 | `Env` | `get name` (an Option), `vars` (a Map), `args`, `current_dir` and `set_current_dir path` (Results) |
-| `Process` | `try Process.read "git" ["log", "-1"]` is the text it prints, and an error if it fails. `Process.run` takes the same, and gives `code`, `is_ok`, `stdout` and `stderr`. Both can take `~dir:folder`, `~env:[("LANG", "C")]` and `~input:text`, in this order. `Process.run_bytes` has bytes in place of the texts. `Process.start` takes the same as `run` and doesn't wait: `try await server.read_line` is an Option of the next line, `server.wait` gives what `run` gives, and `server.kill` ends it, as the end of its scope does. There is no shell. `await Process.asked_to_stop` waits for Ctrl-C or the signal of `kill`, so that a program can finish something first |
+| `Process` | `try Process.read "git" ["log", "-1"]` is the text it prints, and an error if it fails. `Process.run` takes the same, and gives `code`, `is_ok`, `stdout` and `stderr`. Both can take `~dir:folder`, `~env:[("LANG", "C")]` and `~input:text`, in this order. `Process.run_bytes` has bytes in place of the texts. `Process.start` takes the same as `run` and doesn't wait: `try await server.read_line` is an Option of the next line, `server.wait` gives what `run` gives, and `server.kill` ends it, as the end of its scope does. There is no shell. `Process.exit 2` ends this program with a code, [anywhere](#files-modules-and-crates). `await Process.asked_to_stop` waits for Ctrl-C or the signal of `kill`, so that a program can finish something first |
 
 `nozomi guide Json` shows the types and the docs of a library module: `Block`,
 `Channel`, `CoreChannel`, `Deque`, `Env`, `Fs`, `Heap`, `Json`, `List`, `Math`, `Mutex`, `Net`, `Path`, `Pool`, `Process`,

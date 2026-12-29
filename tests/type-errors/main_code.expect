@@ -1,0 +1,1 @@
+error[type-mismatch]: `main` gives the code that the program ends with, which is a `u8`: found `i32`

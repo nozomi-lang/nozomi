@@ -413,6 +413,10 @@ impl<'p> Prover<'p> {
 
                 st.over()
             }
+            Kind::Exit(code) => {
+                self.value(code, st);
+                st.over()
+            }
             Kind::Break => {
                 self.loops.last_mut().expect("a loop").exits.push(st.clone());
                 st.over()

@@ -193,6 +193,7 @@ pub fn expr(e: &Expr) -> String {
             format!("({} {} {})", if *inclusive { "..=" } else { ".." }, expr(start), expr(end))
         }
         ExprKind::Todo => "???".into(),
+        ExprKind::Exit(code) => format!("(exit {})", expr(code)),
     }
 }
 

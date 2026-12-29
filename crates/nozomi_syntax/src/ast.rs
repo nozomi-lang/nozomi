@@ -647,6 +647,8 @@ pub enum ExprKind {
     End,
     /// `...` in a body, or a typed hole `???`.
     Todo,
+    /// `Process.exit code`, which only the linker makes. Nothing runs after it.
+    Exit(Box<Expr>),
 }
 
 // ------------------------------------------------------------- patterns

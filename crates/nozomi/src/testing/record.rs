@@ -320,7 +320,8 @@ fn find_in_expr(expr: &Expr, offset: usize) -> Option<&Expr> {
         | ExprKind::Dyn(e)
         | ExprKind::Move(e)
         | ExprKind::Unsafe(e)
-        | ExprKind::Await(e) => find_in_expr(e, offset),
+        | ExprKind::Await(e)
+        | ExprKind::Exit(e) => find_in_expr(e, offset),
         ExprKind::Call(f, args) => {
             find_in_expr(f, offset).or_else(|| args.iter().find_map(|a| find_in_expr(&a.value, offset)))
         }

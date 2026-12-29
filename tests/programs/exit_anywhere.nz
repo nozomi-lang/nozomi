@@ -1,0 +1,47 @@
+/// `Process.exit` ends the program, so it fits where a value of any type is expected. The
+/// default ends as usual: `native.rs` runs the others.
+let main ~(way: u32 = 0) =
+  print "start"
+  let text = keep "text" ~or_end:(way == 1)
+  print text
+  let n: u32 = if way == 2 then stop_with "way two" 12 else way
+
+  match way with
+    | 3 -> print (size "x")
+    | 4 ->
+      for x in [1u32, 2, 3]
+        if x == 2 then Process.exit 14
+        print x
+    | 5 -> 15 |> Process.exit
+    | 6 ->
+      let end: (u8) -> () = Process.exit
+      end 16
+    | 7 -> print "#{[1, 2].map (fun x -> if x == 2 then Process.exit 17 else x + n):?}"
+    | 8 ->
+      let code: u8 = 200
+      Process.exit (code + 18)
+    | 9 -> print (first [])
+    | 10 ->
+      par for x in 0..8u32
+        if x == 7 then Process.exit 20
+    | _ -> print "end"
+
+  print "still here"
+
+/// The text is only moved where the program ends.
+let keep (text: String) ~(or_end: bool) : String =
+  if or_end then
+    drop text
+    Process.exit 11
+  text
+
+/// It gives a value of any type too.
+let stop_with (why: &String) code =
+  eprint why
+  Process.exit code
+
+let size (text: &String) : usize = text.parse |> .unwrap_or_else (fun _ -> Process.exit 13)
+
+let first (xs: &Vector<u32>) : u32 =
+  let Some x = xs.first else Process.exit 19
+  x

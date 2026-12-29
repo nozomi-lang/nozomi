@@ -54,6 +54,8 @@ impl<'a> Lowerer<'a> {
 
         if let Some(main) = main {
             (p.main, p.args) = self.main(main);
+            let check::Ty::Fn(_, ret) = &self.t.fns[&(main as *const _)] else { unreachable!() };
+            p.gives_code = check::gives_code(main, ret);
             p.about = main.docs.first().cloned().unwrap_or_default();
         }
 

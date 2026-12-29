@@ -389,6 +389,10 @@ impl<'a> Lowerer<'a> {
                 ex(Kind::Range(bx(a), bx(b), *inclusive), Ty::Range(bx(t)), span)
             }
             ExprKind::Todo => ex(Kind::Todo, want.cloned().unwrap_or(Ty::Unit), span),
+            ExprKind::Exit(code) => {
+                let code = self.expr(code, Some(&Ty::Int("u8".into())));
+                ex(Kind::Exit(bx(code)), want.cloned().unwrap_or(Ty::Unit), span)
+            }
         }
     }
 

@@ -742,7 +742,7 @@ fn takes_count(name: &str) -> bool {
 }
 
 fn diverges(e: &Expr) -> bool {
-    matches!(e.kind, Kind::Return(_) | Kind::Break | Kind::Continue | Kind::Todo)
+    matches!(e.kind, Kind::Return(_) | Kind::Break | Kind::Continue | Kind::Todo | Kind::Exit(_))
 }
 
 /// `[align][width][.precision][?|x|X]`. A width such as `05` fills up with

@@ -282,7 +282,7 @@ impl<'a> Lowerer<'a> {
 /// The value in `e` that has no `&mut` before it. Each branch of an `if` can have its own.
 fn not_lent(e: E) -> Option<E> {
     match &e.kind {
-        ExprKind::Ref { mutable: true, .. } | ExprKind::Todo => None,
+        ExprKind::Ref { mutable: true, .. } | ExprKind::Todo | ExprKind::Exit(_) => None,
         ExprKind::Dyn(e) | ExprKind::Unsafe(e) => not_lent(e),
         ExprKind::If { then, else_: Some(other), .. } | ExprKind::IfLet { then, else_: Some(other), .. } => {
             not_lent(then).or_else(|| not_lent(other))
@@ -440,7 +440,7 @@ impl<'a> Lowerer<'a> {
     fn held(&mut self, e: E<'a>) -> Option<Ty> {
         let plain = self.type_of(e);
         Some(match &e.kind {
-            ExprKind::Todo => Ty::Error,
+            ExprKind::Todo | ExprKind::Exit(_) => Ty::Error,
             ExprKind::Block(stmts) => {
                 let (last, before) = stmts.split_last()?;
 

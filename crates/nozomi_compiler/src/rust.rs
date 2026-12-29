@@ -1409,7 +1409,7 @@ impl{args} nz::Show for {name}{args} {{
         }
 
         let args: Vec<String> = (0..p.args.len()).map(|i| format!("a{i}")).collect();
-        let start = start(p, &p.main, &args.join(", "));
+        let start = start(p, &p.main, &args.join(", "), p.gives_code);
         put!(self, "        {start};\n    }});\n}}\n\n");
     }
 
@@ -1426,7 +1426,7 @@ impl{args} nz::Show for {name}{args} {{
         );
 
         for (i, name) in p.tests.iter().enumerate() {
-            put!(self, "            Some(\"{i}\") => {},\n", start(p, name, ""));
+            put!(self, "            Some(\"{i}\") => {},\n", start(p, name, "", false));
         }
 
         put!(self, "            _ => {{}}\n        }}\n    }});\n}}\n\n");
@@ -2897,6 +2897,16 @@ impl{args} nz::Show for {name}{args} {{
                 let at = self.at(&e.span);
                 put!(self, "nz::trap(\"this isn't written yet\", {at})");
             }
+            Kind::Exit(code) => {
+                // The rest of a test has to run.
+                match self.program.tests.is_empty() {
+                    true => put!(self, "nz::exit("),
+                    false => put!(self, "nz::test_exit({}, ", self.at(&e.span)),
+                }
+
+                self.expr(code);
+                put!(self, ")");
+            }
         }
     }
 
@@ -3932,7 +3942,7 @@ fn rust_name(ty: &str) -> String {
 }
 
 /// Call a function that a program starts in, and say so if it fails.
-fn start(p: &Program, name: &str, args: &str) -> String {
+fn start(p: &Program, name: &str, args: &str, gives_code: bool) -> String {
     let mut call = format!("{name}({args})");
 
     let f = p.fns.get(name);
@@ -3941,9 +3951,11 @@ fn start(p: &Program, name: &str, args: &str) -> String {
         call = format!("nz::run({call})");
     }
 
-    match f.is_some_and(|f| matches!(f.ret, Ty::Result(..))) {
-        true => format!("if let Err(e) = {call} {{ nz::fail(&e) }}"),
-        false => call,
+    match (f.is_some_and(|f| matches!(f.ret, Ty::Result(..))), gives_code) {
+        (true, true) => format!("match {call} {{ Ok(code) => nz::exit(code), Err(e) => nz::fail(&e) }}"),
+        (true, false) => format!("if let Err(e) = {call} {{ nz::fail(&e) }}"),
+        (false, true) => format!("nz::exit({call})"),
+        (false, false) => call,
     }
 }
 

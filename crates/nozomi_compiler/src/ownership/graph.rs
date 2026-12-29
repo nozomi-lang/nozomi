@@ -1130,6 +1130,11 @@ impl Builder<'_> {
                 result
             }
             Kind::Dyn(x) => self.value(x),
+            Kind::Exit(code) => {
+                self.value(code);
+                self.stop();
+                None
+            }
             Kind::Todo | Kind::Dispatch(..) => {
                 self.stop();
                 None

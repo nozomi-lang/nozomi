@@ -1,0 +1,2 @@
+// The code that a program ends with is a `u8`.
+let main () : i32 = 3

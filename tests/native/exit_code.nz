@@ -1,0 +1,20 @@
+/// The `u8` that `main` gives is the code of the program, after every `drop`.
+let async main ~(way: u8 = 0) : Result<u8, Error> =
+  let loud = Loud { way }
+  _ = await Time.sleep (Time.millis 1)
+  fail "way one" if way == 1
+  return Ok 20 if way == 2
+  if way == 3 then await end_later
+  print "end of #{loud.way}"
+  Ok way
+
+let async end_later () =
+  _ = await Time.sleep (Time.millis 1)
+  print "later"
+  Process.exit 21
+
+struct Loud
+  way: u8
+
+impl Drop for Loud
+  let drop &mut self = print "drop #{self.way}"

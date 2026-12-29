@@ -16,6 +16,9 @@ pub fn print_text(text: &str) {
 pub fn print_bytes(bytes: &[u8]) {
     _ = std::io::stdout().write_all(bytes);
 }
+pub fn exit(code: u8) -> ! {
+    std::process::exit(code.into())
+}
 pub fn eprint(text: String) {
     eprintln!("{}", &*text)
 }

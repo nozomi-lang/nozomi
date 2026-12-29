@@ -194,6 +194,15 @@ pub fn fail(e: &impl Show) -> ! {
     flush_records();
     std::process::exit(1)
 }
+/// `Process.exit`. What is printed so far comes out first.
+pub fn exit(code: u8) -> ! {
+    flush();
+    flush_records();
+    std::process::exit(code.into())
+}
+pub fn test_exit(at: &str, code: u8) -> ! {
+    stop(&format!("this ends the program with code {code}, before the test is over"), at, "")
+}
 pub fn start(main: impl FnOnce() + Send + 'static) {
     on_large_stack(|| {
         keep_blocks();

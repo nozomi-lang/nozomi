@@ -218,6 +218,8 @@ pub struct Program {
     /// The function `main` became, and how to fill its parameters from the
     /// command line.
     pub main: String,
+    /// `main` gives the code that the program ends with.
+    pub gives_code: bool,
     /// The same for tests, which are there instead of a `main`.
     pub tests: Vec<String>,
     pub args: Vec<MainArg>,
@@ -751,9 +753,8 @@ impl Expr {
             Kind::Field(x, ..) | Kind::Deref(x) | Kind::Copy(x) | Kind::Move(x) | Kind::Ref(x) | Kind::RefMut(x) => {
                 f(x)
             }
-            Kind::Not(x) | Kind::Neg(x) | Kind::Dyn(x) | Kind::Return(x) | Kind::FromRust(_, x) | Kind::Each(_, x) => {
-                f(x)
-            }
+            Kind::Not(x) | Kind::Neg(x) | Kind::Dyn(x) | Kind::FromRust(_, x) | Kind::Each(_, x) => f(x),
+            Kind::Return(x) | Kind::Exit(x) => f(x),
             Kind::Closure { body, .. } | Kind::Scope(_, body) | Kind::Await(body) | Kind::Inline(body) => f(body),
             Kind::Keeping(values, x) => {
                 values.iter_mut().for_each(|v| f(&mut v.1));
@@ -928,6 +929,8 @@ pub enum Kind {
     Continue,
     /// `...`
     Todo,
+    /// Ends the program with this code.
+    Exit(Box<Expr>),
 
     /// A call of a Rust function. Each argument is of the Nozomi type for the
     /// parameter, and is converted to Rust's; so is the result.

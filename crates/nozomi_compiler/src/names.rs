@@ -36,6 +36,7 @@ fn expr<'a>(e: &'a Expr, out: &mut Vec<&'a str>) {
         | ExprKind::Dyn(a)
         | ExprKind::Unsafe(a)
         | ExprKind::Await(a)
+        | ExprKind::Exit(a)
         | ExprKind::Ref { expr: a, .. }
         | ExprKind::Closure { body: a, .. } => expr(a, out),
         ExprKind::Call(f, args) => {
