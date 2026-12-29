@@ -240,6 +240,39 @@ impl<S: Clone + Send + Sync + 'static> Desk<S> {
     }
 }
 
+/// What an answer says about itself, before its text.
+pub trait IntoParts {
+    fn into_parts(self) -> String;
+}
+
+impl<K: std::fmt::Display, V: std::fmt::Display, const N: usize> IntoParts for [(K, V); N] {
+    fn into_parts(self) -> String {
+        self.iter().map(|(k, v)| format!("{k}: {v}; ")).collect()
+    }
+}
+impl<P: IntoParts, R: IntoReply> IntoReply for (P, R) {
+    fn into_reply(self) -> Reply {
+        let Reply(code, text) = self.1.into_reply();
+        Reply(code, self.0.into_parts() + &text)
+    }
+}
+impl<P: IntoParts, R: IntoReply> IntoReply for (u16, P, R) {
+    fn into_reply(self) -> Reply {
+        let Reply(_, text) = (self.1, self.2).into_reply();
+        Reply(self.0, text)
+    }
+}
+impl IntoReply for Reply {
+    fn into_reply(self) -> Reply {
+        self
+    }
+}
+impl std::fmt::Display for Reply {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{} {}", self.0, self.1)
+    }
+}
+
 /// The text of a letter, which is in the program or made while it runs.
 #[derive(Clone, Debug)]
 pub struct Paper(std::borrow::Cow<'static, str>);

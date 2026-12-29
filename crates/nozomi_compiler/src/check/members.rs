@@ -171,6 +171,10 @@ impl<'a> Checker<'a> {
         }
 
         let Ty::Con(tn, _) = &rt else {
+            if let Some(t) = self.trait_member(&rt, name, span) {
+                return t;
+            }
+
             let s = self.show(&rt);
             self.error("type-mismatch", span, format!("a `{s}` has no field or method `{name}`"));
             return Ty::Error;
@@ -495,7 +499,7 @@ impl<'a> Checker<'a> {
 
     /// A method that a Rust trait gives one of Nozomi's types.
     fn trait_member(&mut self, t: &Ty, name: &str, span: &Span) -> Option<Ty> {
-        let mut found: Option<(Vec<FnParam>, Ty)> = None;
+        let mut found: Option<(usize, Vec<FnParam>, Ty)> = None;
         let mut obligations = Vec::new();
 
         for id in self.trait_methods.get(name).cloned().unwrap_or_default() {
@@ -506,13 +510,18 @@ impl<'a> Checker<'a> {
             // `impl<T> Trait for T` comes after one for exactly this type.
             let any = self.is_open(&params[0].ty);
 
-            if self.could_be(&params[0].ty, t) && (found.is_none() || !any) {
+            // One for a `(u16, T)` says more than one for an `(A, B)`.
+            let mut open = Vec::new();
+            self.free_vars(&params[0].ty, &mut open);
+            let is_better = found.as_ref().is_none_or(|f| !any && open.len() <= f.0);
+
+            if is_better && self.could_be(&params[0].ty, t) {
                 obligations = pending;
-                found = Some((params, *ret));
+                found = Some((if any { usize::MAX } else { open.len() }, params, *ret));
             }
         }
 
-        let (params, ret) = found?;
+        let (_, params, ret) = found?;
         self.deferred.extend(obligations);
         self.expect(&params[0].ty, t, span);
         self.trait_calls.insert(span.clone());

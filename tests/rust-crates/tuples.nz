@@ -1,0 +1,17 @@
+// A trait of a crate can be there for a tuple, with a list of fixed length in it.
+
+use Rust.desk.{Desk, IntoReply, Last, Reply}
+
+let async tea (name: Last<String>) : Reply =
+  match name.0.len with
+    | 0 -> (404u16, "no tea").into_reply
+    | n when n > 6 -> ([("name", name.0.clone)], "a long name").into_reply
+    | n -> (201u16, [("name", name.0.clone), ("letters", "#{n}")], "made").into_reply
+
+let async main () =
+  let desk = Desk.new |> .on "/tea" tea |> .with_state ()
+  print (await desk.ask "/tea/")
+  print (await desk.ask "/tea/oolong")
+  print (await desk.ask "/tea/rooibos")
+  let parts = (200u16, "in a name")
+  print "#{parts.into_reply}"

@@ -715,6 +715,21 @@ impl<'a> Lowerer<'a> {
             learn_items(&f.ret, pat, &mut types);
         }
 
+        // The same for each part of a tuple that is written out.
+        for ((_, a), t) in args.iter().zip(&f.params[skipped..]) {
+            let RustTy::Tuple(ts) = t else { continue };
+
+            for (t, len) in ts.iter().zip(written_lengths(a)) {
+                let (RustTy::Param(name), Some(len)) = (t, len) else { continue };
+                let is_array = f.generics.iter().any(|g| g.name == *name && g.is_array);
+
+                if let (true, Some(RustTy::Vec(item))) = (is_array, types.get(name)) {
+                    let array = RustTy::Array(item.clone(), len.to_string());
+                    types.insert(name.clone(), array);
+                }
+            }
+        }
+
         // `[a, b]` is an array for a trait that a `Vec` doesn't have, and an
         // empty one, whose items have no type, is `()`.
         for ((_, a), t) in args.iter_mut().zip(&f.params[skipped..]) {
@@ -1044,7 +1059,7 @@ impl<'a> Lowerer<'a> {
 
     /// The method that a Rust trait has for this type of the program.
     pub(super) fn trait_impl(&mut self, name: &str, x: &Expr, span: &Span) -> Option<&'a FnDef> {
-        let mut best = None;
+        let mut best: Option<(usize, &'a FnDef)> = None;
 
         for i in 0.. {
             let Some(def) = self.t.free_fns.get(&format!("Rust.({name}).{i}")).copied() else { break };
@@ -1060,12 +1075,16 @@ impl<'a> Lowerer<'a> {
             // `impl<T> Trait for T` comes after one for exactly this type.
             let any = matches!(&first, RustTy::Param(_))
                 || matches!(&first, RustTy::Ref(_, t) if matches!(**t, RustTy::Param(_)));
-            if known && self.is_type_ignoring_borrows(&of, x.ty.strip(), span) && (best.is_none() || !any) {
-                best = Some(def);
+            // One for a `(u16, T)` says more than one for an `(A, B)`.
+            let open = def.generics.iter().filter(|g| first.mentions(g)).count();
+            let is_better = best.is_none_or(|b| !any && open <= b.0);
+
+            if known && is_better && self.is_type_ignoring_borrows(&of, x.ty.strip(), span) {
+                best = Some((if any { usize::MAX } else { open }, def));
             }
         }
 
-        best
+        best.map(|b| b.1)
     }
 
     // ------------------------------------------------------------- operators
@@ -1929,3 +1948,22 @@ fn could_be(t: &RustTy, is: &Ty) -> bool {
         (t, is) => matches!(t, RustTy::Named(..)) == is_rust(is),
     }
 }
+
+/// How many items each part of a tuple has, where that is a list that is written out.
+fn written_lengths(tuple: &Arg) -> Vec<Option<usize>> {
+    match tuple {
+        Arg::Ast(e) => match &e.kind {
+            ExprKind::Tuple(parts) => {
+                parts.iter().map(|x| if let ExprKind::Array(xs) = &x.kind { Some(xs.len()) } else { None }).collect()
+            }
+            _ => vec![],
+        },
+        Arg::Core(e) => match &e.kind {
+            Kind::Tuple(parts) => {
+                parts.iter().map(|x| if let Kind::Vector(xs) = &x.kind { Some(xs.len()) } else { None }).collect()
+            }
+            _ => vec![],
+        },
+    }
+}
+

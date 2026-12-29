@@ -2318,7 +2318,7 @@ impl Importer {
         params.iter_mut().for_each(|(_, t)| *t = t.with(&usual));
 
         for (own, bounds) in &open {
-            if bounds.iter().filter_map(|b| bound(b)).any(|b| self.takes_no_str(&scope.docs, &b)) {
+            if bounds.iter().filter_map(|b| bound(b)).any(|b| self.takes_no_str(&scope.docs, &b, false)) {
                 texts.entry(own.clone()).or_insert(TextAs::Owned);
             }
         }
@@ -2784,7 +2784,8 @@ impl Importer {
 
     /// Does a `String` have this trait, or become the `Line` of an `Into<Line>`, and a `&str`
     /// not? An `impl<T: Into<Line>> IntoLine for T` is as good as an `Into<Line>`.
-    fn takes_no_str(&mut self, docs: &Rc<Docs>, asked: &Bounded) -> bool {
+    /// `made`: a text that is made while the program runs is no `&'static str` either.
+    fn takes_no_str(&mut self, docs: &Rc<Docs>, asked: &Bounded, made: bool) -> bool {
         let is_into = asked.trait_ == "Into";
         let of = if is_into {
             only_type_arg(asked.args).and_then(|t| id(t.get("resolved_path")?.get("id")?))
@@ -2812,14 +2813,15 @@ impl Importer {
                     let bounds = bounds_of(imp);
                     let mut all = bounds.iter().filter(|b| b.0 == own).flat_map(|b| &b.1).filter_map(|b| bound(b));
 
-                    if !all.any(|b| b.trait_ == "Into" && self.takes_no_str(&home, &b)) {
+                    if !all.any(|b| b.trait_ == "Into" && self.takes_no_str(&home, &b, made)) {
                         return false;
                     }
 
                     has_string = true;
                 }
                 None if from.get("borrowed_ref").is_some() => {
-                    let to = from.get("borrowed_ref").and_then(|r| r.get("type"));
+                    let to = from.get("borrowed_ref").filter(|r| !made || !is_lent_for_ever(r));
+                    let to = to.and_then(|r| r.get("type"));
 
                     if to.is_some_and(|t| {
                         t.get("generic").is_some() || t.get("primitive").and_then(Json::str) == Some("str")
@@ -3019,6 +3021,17 @@ impl Importer {
             def.params.insert(0, self.param("self".into(), &f.params[0]));
             def.walks.iter_mut().for_each(|i| *i += 1);
             add_generics(&mut def, &mut f, of, &bounds);
+
+            // The `T` of `impl<T: IntoParts> IntoReply for (u16, T)`.
+            for g in &mut f.generics {
+                let asked = bounds.iter().filter(|b| b.0 == g.name).flat_map(|b| &b.1);
+                let asked: Vec<_> = asked.filter_map(|b| bound(b)).collect();
+                g.is_array |= asked.iter().filter_map(|b| b.id).any(|tr| self.is_for_arrays(&p.docs, tr));
+
+                if matches!(of, RustTy::Tuple(_)) && asked.iter().any(|b| self.takes_no_str(&p.docs, b, true)) {
+                    g.text = TextAs::Owned;
+                }
+            }
 
             for (param, tr) in self.asked_around(inner(item).1, scope) {
                 if !def.generics.contains(&param) {
