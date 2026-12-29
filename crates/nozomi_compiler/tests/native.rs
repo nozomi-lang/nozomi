@@ -404,7 +404,7 @@ fn with_cores(name: &str, source: &str, cores: usize) -> (String, String) {
         .output()
         .unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    let out = Command::new(work.join("program")).output().unwrap();
+    let out = run_new(&mut Command::new(work.join("program"))).unwrap();
     let _ = std::fs::remove_dir_all(&work);
     (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
 }

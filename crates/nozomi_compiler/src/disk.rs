@@ -6,8 +6,9 @@ use std::cell::RefCell;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::channel;
 use std::time::{Duration, SystemTime};
 
 /// All that is outside the folders of projects may take so many bytes together, and so may
@@ -172,17 +173,54 @@ pub fn for_test(name: &str) -> PathBuf {
     folder.canonicalize().unwrap()
 }
 
-/// Run a program that this process just wrote. A process that another thread starts at that time
-/// has the file open for a moment too, and Linux doesn't run a file that somebody can still write.
+/// Longer than any program of the tests takes, also on a crowded computer.
+pub const TEST_LIMIT: Duration = Duration::from_secs(600);
+
+/// Run a program that this process just wrote, for a test: one that hangs is stopped.
 pub fn run_new(command: &mut Command) -> io::Result<Output> {
+    run_within(command, TEST_LIMIT)
+}
+
+/// The same with another limit.
+pub fn run_within(command: &mut Command, limit: Duration) -> io::Result<Output> {
+    let child = start_new(command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()))?;
+    let id = child.id();
+    let (send, ended) = channel();
+    std::thread::spawn(move || send.send(child.wait_with_output()));
+
+    ended.recv_timeout(limit).unwrap_or_else(|_| {
+        stop(id);
+        let mut message = format!("it still ran after {limit:?}, so the test stopped it: {command:?}");
+
+        // Something that the program started can still hold its output.
+        if let Ok(Ok(out)) = ended.recv_timeout(Duration::from_secs(5)) {
+            let printed = [out.stdout, out.stderr].concat();
+            message += &format!("\nIt printed:\n{}", String::from_utf8_lossy(&printed));
+        }
+
+        Err(io::Error::new(ErrorKind::TimedOut, message))
+    })
+}
+
+/// A process that another thread starts at that time has the file open for a moment too, and Linux
+/// doesn't run a file that somebody can still write.
+fn start_new(command: &mut Command) -> io::Result<Child> {
     for _ in 0..500 {
-        match command.output() {
+        match command.spawn() {
             Err(e) if e.kind() == ErrorKind::ExecutableFileBusy => std::thread::sleep(Duration::from_millis(10)),
             result => return result,
         }
     }
 
-    command.output()
+    command.spawn()
+}
+
+/// Stops a process, and then what it started, so that it can't go on with the next thing.
+fn stop(id: u32) {
+    let id = id.to_string();
+    let started = Command::new("pgrep").args(["-P", &id]).output().map(|out| out.stdout).unwrap_or_default();
+    _ = Command::new("kill").args(["-9", &id]).status();
+    String::from_utf8_lossy(&started).lines().filter_map(|id| id.parse().ok()).for_each(stop);
 }
 
 /// When it was used for the last time.
@@ -236,6 +274,21 @@ pub mod tests {
 
     pub fn store(name: &str, most: u64) -> Store {
         Store { folder: for_test(name), most }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_that_hangs_is_stopped() {
+        assert_eq!(run_new(Command::new("sh").args(["-c", "echo tea"])).unwrap().stdout, b"tea\n");
+
+        // The shell waits for a process of its own, which holds the output too.
+        let mut shell = Command::new("sh");
+        shell.args(["-c", "echo tea; sleep 1000; echo more"]);
+        let start = std::time::Instant::now();
+        let error = run_within(&mut shell, Duration::from_secs(5)).unwrap_err().to_string();
+        assert!(error.starts_with("it still ran after 5s, so the test stopped it: \"sh\""), "{error}");
+        assert!(error.ends_with("It printed:\ntea\n"), "{error}");
+        assert!(start.elapsed() < Duration::from_secs(500));
     }
 
     pub fn make_older(file: &Path, seconds: u64) {

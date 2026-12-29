@@ -1,9 +1,11 @@
 //! `examples/task_list`, `examples/notes`, `examples/shortener`, `examples/teas` and `examples/room`,
 //! whose tests need no terminal and only this computer's own network.
 
+use nozomi_compiler::disk::run_within;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 /// A copy of the example. The crates stay in its `target`, so they are built only once.
 fn example(name: &str) -> PathBuf {
@@ -22,9 +24,9 @@ fn example(name: &str) -> PathBuf {
     to
 }
 
-/// Did it end well, and what did it print?
+/// Did it end well, and what did it print? The first time it builds many crates.
 fn run(command: &mut Command) -> (bool, String) {
-    let out = command.output().unwrap();
+    let out = run_within(command, Duration::from_secs(1500)).unwrap();
     (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr))
 }
 

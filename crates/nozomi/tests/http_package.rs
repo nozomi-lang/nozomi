@@ -1,5 +1,6 @@
 //! `packages/http` and `examples/links`, against servers on this computer that their tests start.
 
+use nozomi_compiler::disk::run_within;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -27,7 +28,8 @@ fn nozomi(folder: &Path, args: &[&str]) -> (bool, String) {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nozomi"));
     command.args(args).current_dir(folder);
     command.env("SSL_CERT_FILE", folder.join("tests/certificates/trusted.pem"));
-    let out = command.output().unwrap();
+    // The first time it builds many crates.
+    let out = run_within(&mut command, Duration::from_secs(1500)).unwrap();
     (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr))
 }
 

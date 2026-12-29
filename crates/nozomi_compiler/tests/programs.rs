@@ -6,9 +6,11 @@
 
 use nozomi_compiler::build::{check_to_run, BuildError, ToRun};
 use nozomi_compiler::check::CheckError;
+use nozomi_compiler::disk::TEST_LIMIT;
 use nozomi_compiler::eval::{run_checked, Output};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::channel;
 use std::sync::Mutex;
 
 /// Runs a program, after `change` has had its way with the text.
@@ -77,6 +79,14 @@ fn run_program(path: &std::path::Path, change: fn(&str) -> String) -> Result<(),
     }
 }
 
+/// The same, but a program that hangs is an error. Its thread runs on until the test ends.
+fn run_in_time(path: &std::path::Path, change: fn(&str) -> String) -> Result<(), String> {
+    let (send, ended) = channel();
+    let own = path.to_path_buf();
+    std::thread::spawn(move || send.send(run_program(&own, change)));
+    ended.recv_timeout(TEST_LIMIT).unwrap_or_else(|e| Err(format!("it gave no result within {TEST_LIMIT:?}: {e}")))
+}
+
 fn programs_in(dir: &str) -> Vec<PathBuf> {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(dir);
     let entries = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path());
@@ -93,7 +103,7 @@ fn run_all(mut paths: Vec<PathBuf>, change: fn(&str) -> String) {
         for _ in 0..8 {
             s.spawn(|| {
                 while let Some(p) = paths.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    if let Err(msg) = run_program(p, change) {
+                    if let Err(msg) = run_in_time(p, change) {
                         failures.lock().unwrap().push(format!("== {}\n{msg}", p.display()));
                     }
                 }
