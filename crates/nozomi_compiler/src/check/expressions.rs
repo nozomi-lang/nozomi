@@ -175,6 +175,8 @@ impl<'a> Checker<'a> {
                     e.help = Some("`split_where` cuts at the characters that pass a test".into());
                 }
 
+                self.offer_borrow_of_call(&ft, args, span);
+
                 if let (ExprKind::Field(_, name), [given]) = (&f.kind, args.as_slice()) {
                     if matches!(name.as_str(), "zip" | "extend") {
                         self.items_given(&f.span, &given.value.span);
@@ -1322,6 +1324,27 @@ impl<'a> Checker<'a> {
         let e = self.error("type-mismatch", at, "`assert` has no message");
         e.help = Some("a failed one shows both sides of a comparison: say what it checks in a comment".into());
         e.fix = written.and_then(|w| Fix::replace(Applies::Maybe, w, ""));
+    }
+
+    /// `f &*g x` gives two arguments to `f`. Maybe it was meant as `f &*(g x)`.
+    fn offer_borrow_of_call(&mut self, ft: &Ty, args: &[Arg], span: &Span) {
+        let Ty::Fn(params, _) = self.resolve(ft) else { return };
+        let wanted = params.iter().filter(|p| p.label.is_none()).count();
+        let is_too_many = |e: &&mut CheckError| e.span == *span && e.message.starts_with("this takes");
+        let Some(error) = self.errors.last_mut().filter(is_too_many) else { return };
+
+        for (i, arg) in args.iter().enumerate() {
+            let ExprKind::Ref { expr, .. } = &arg.value.kind else { continue };
+            let ExprKind::Unary(UnOp::Deref, called) = &expr.kind else { continue };
+            // All that is too much was for that call.
+            let Some(last) = (i + args.len()).checked_sub(wanted).and_then(|last| args.get(last)) else { continue };
+
+            if last.value.span.end > called.span.end {
+                error.help = Some("the `&*` is only for what touches it: write `&*(…)` around a call".into());
+                error.fix = Fix::around(Applies::Maybe, called.span.start..last.value.span.end);
+                return;
+            }
+        }
     }
 
     pub(super) fn call(&mut self, ft: &Ty, args: Vec<(Option<String>, Ty, Span)>, span: &Span) -> Ty {

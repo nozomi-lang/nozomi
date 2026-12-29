@@ -1,0 +1,11 @@
+let twice (n: u32) : u32 = n * 2
+let width (text: &String) : usize = text.len
+
+let main () =
+  let a = &twice 3
+  let b = &*twice 3
+  let c = &mut *twice 3 + 1
+  let title = "tea"
+  print (width &**title)
+  let d = **title
+  print "#{a} #{b} #{c} #{d}"

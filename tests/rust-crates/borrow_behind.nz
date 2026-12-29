@@ -1,0 +1,21 @@
+use Rust.shapes.Title
+
+// `&*x` is one argument, like `&x`.
+
+let width (text: &String) (more: usize) : usize = text.len + more
+
+let title_of (name: &String) : Title = Title.of name
+
+let add (sum: &mut u32) (n: u32) =
+  sum += n
+
+let main () =
+  let title = Title.of "four"
+  print (width &*title 3)
+  print (width &*title 3)
+  print (width &*(title_of "fourteen") 3)
+  print "#{[title].map (fun t -> width &*t 1):?}"
+
+  let mut sum = 1u32
+  add &mut *sum 4
+  print sum

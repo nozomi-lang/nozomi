@@ -6,3 +6,5 @@ borrows.nz:20:54: warning[needless-borrow]: a call borrows this by itself
 borrows.nz:21:27: warning[needless-borrow]: a call borrows this by itself
 borrows.nz:21:50: warning[needless-borrow]: a call borrows this by itself
 borrows.nz:22:9: warning[needless-borrow]: a call borrows this by itself
+borrows.nz:30:19: warning[needless-borrow]: a call borrows this by itself
+borrows.nz:30:26: warning[needless-borrow]: a call borrows this by itself

@@ -99,11 +99,11 @@ let grow (e: &mut Expr) : () =
   match &mut *e with
     | .Zero -> e = .Num 1
     | .Num n -> n += 1
-    | .Neg x -> grow (&mut *x)
+    | .Neg x -> grow &mut *x
     | .Pair sides ->
       grow (&mut sides.left)
       grow (&mut sides.right)
-    | .If { yes, .. } -> grow (&mut *yes)
+    | .If { yes, .. } -> grow &mut *yes
 
 let simple (e: Expr) : Expr =
   match move e with
@@ -130,7 +130,7 @@ let main () =
   swap (&mut root)
   print "#{old == root} #{sum root.left} #{sum root.right}"
   if let Some node = &mut root.left then
-    rename (&mut *node) 80
+    rename &mut *node 80
     node.left = Some (leaf 81)
   let right = &mut root.right
   right = None

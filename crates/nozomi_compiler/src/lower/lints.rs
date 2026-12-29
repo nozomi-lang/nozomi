@@ -42,10 +42,24 @@ impl<'a> Lowerer<'a> {
     pub(super) fn check_borrow(&mut self, a: &Arg<'a>) {
         let Arg::Ast(e) = a else { return };
         let ExprKind::Ref { mutable: false, expr } = &e.kind else { return };
-        let sign = e.span.start..expr.span.start;
 
+        let (place, extra) = match &expr.kind {
+            // A `&*x` can lend what `x` leads to. For any other `x`, the `*` does nothing.
+            ExprKind::Unary(UnOp::Deref, x) => {
+                let t = self.type_of(x);
+
+                if is_rust(t.strip()) || matches!(t.strip(), Ty::Ptr(..)) {
+                    return;
+                }
+
+                (x, "&*")
+            }
+            _ => (expr, "&"),
+        };
+
+        let sign = e.span.start..place.span.start;
         let mut w = CheckError::new("needless-borrow", &sign, "a call borrows this by itself");
-        w.help = Some("leave out the `&`".into());
+        w.help = Some(format!("leave out the `{extra}`"));
         w.fix = Fix::replace(Applies::Machine, sign, "");
         self.warnings.push(w);
     }

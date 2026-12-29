@@ -1,0 +1,11 @@
+struct Node
+  name: String
+
+let width (text: &String) : usize = text.len
+let named (node: &Node) (more: u32) : String = "#{node.name}#{more}"
+
+// `&*` is only for `named` here.
+let main () =
+  let node = Node { name: "tea" }
+  print (width &*named node 1u32)
+  print (width &*(named node 1u32))

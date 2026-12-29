@@ -1,0 +1,5 @@
+error[syntax]: this `&` is only for `twice`, without what comes after it
+error[syntax]: this `&*` is only for `twice`, without what comes after it
+error[syntax]: this `&mut *` is only for `twice`, without what comes after it
+error[syntax]: a second `*` needs parentheses
+error[syntax]: a second `*` needs parentheses

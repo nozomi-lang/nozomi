@@ -356,6 +356,8 @@ differences:
 - `text.len` and `sum xs` borrow by themselves when the parameter is a `&`. You
   write only `&mut`: `fill &mut xs`. A value that keeps a `&mut` needs it too, with and
   without a written type: `Log { lines: &mut lines }` and `(&mut line, 1)`.
+- `&*x` lends what `x` leads to, such as the text in a type of a Rust crate. Like `&x`, it is one
+  argument: `f &*x y` gives two to `f`. To lend what a call gives, write `f &*(g y)`.
 - A parameter `(item: T)`, or one without a type, is a `&mut` when the call writes one: with
   `add &mut n`, an `x += 5` in `let add x` changes `n`, and what a function gives can still
   change it too. The same goes for `let f = fun x -> …` and `f &mut n`. Where a call can't

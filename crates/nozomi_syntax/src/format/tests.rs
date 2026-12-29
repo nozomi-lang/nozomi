@@ -1956,3 +1956,32 @@ fn formatting_preserves_optional_types() {
         }
     }
 }
+
+/// `&*x` is one argument, like `&x`, and only the types say if it needs its `&*`.
+#[test]
+fn a_borrow_of_what_a_value_leads_to_is_one_argument() {
+    let bad = "\
+let width (text: &String) (more: usize) = text.len + more
+
+let main () =
+  width (&*title) 1
+  fill (&mut *lines) (&*book.title)
+  width &*title 1
+  width (*title) 1
+  width (&*(title_of 3)) 1
+  print (&*title).len
+";
+    let canonical = "\
+let width (text: &String) (more: usize) = text.len + more
+
+let main () =
+  width &*title 1
+  fill &mut *lines &*book.title
+  width &*title 1
+  width (*title) 1
+  width &*(title_of 3) 1
+  print (&*title).len
+";
+    assert_eq!(format(bad), canonical);
+    assert_eq!(format(canonical), canonical);
+}

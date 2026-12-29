@@ -173,6 +173,11 @@ impl Fix {
     pub fn replace(applies: Applies, span: Span, new: impl Into<String>) -> Option<Fix> {
         Some(Fix { applies, edits: vec![Edit { span, new: new.into(), from: None, after: None }] })
     }
+    /// Parentheses around this.
+    pub fn around(applies: Applies, span: Span) -> Option<Fix> {
+        let edit = |at, new: &str| Edit { span: at..at, new: new.into(), from: None, after: None };
+        Some(Fix { applies, edits: vec![edit(span.start, "("), edit(span.end, ")")] })
+    }
     /// `(move f)` without its `move` keeps both parentheses.
     pub fn keep_parens(mut self, text: impl Fn(&Span) -> String) -> Fix {
         for edit in self.edits.iter_mut().filter(|e| e.new.is_empty()) {

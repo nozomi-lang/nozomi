@@ -75,7 +75,10 @@ pub(super) fn call_borrow_removal(source: &str) -> String {
             continue;
         };
 
-        if text(&tree.node(operand).range) == "mut" {
+        // `&*x` is one spelling: only the types say whether `x` alone would do.
+        let operand_text = text(&tree.node(operand).range);
+
+        if operand_text == "mut" || operand_text.trim_start().starts_with('*') {
             continue;
         }
 
@@ -413,6 +416,14 @@ pub(super) fn atom_paren_removal(source: &str) -> String {
                 || t.starts_with("b\"")
                 || t == "true"
                 || t == "false"
+        } else if child.kind == NodeKind::Prefix {
+            // `f (&*x) y` is `f &*x y`, but `(&*x).len` needs them.
+            let place = text(&child.range).trim_start();
+            let whole = node.range.clone();
+            let arg = std::iter::successors(Some(parent_of[id as usize]), |&p| parent_of.get(p as usize).copied())
+                .take_while(|&p| p != u32::MAX && text(&tree.node(p).range).trim() == text(&whole).trim())
+                .find(|&p| tree.node(p).kind == NodeKind::Arg);
+            (place.starts_with("&*") || place.starts_with("&mut *")) && arg.is_some()
         } else {
             false
         };

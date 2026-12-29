@@ -24,3 +24,7 @@ let main () =
   print "#{wrap &name:?} #{page.hold &name:?} #{Some &name:?}"
   let lent: Vector<&String> = [&name]
   print "#{lent.len} #{names.map (fun n -> n.len):?}"
+
+  // The `*` does nothing here.
+  let part = &page.title
+  print "#{longer &*part &*name}"

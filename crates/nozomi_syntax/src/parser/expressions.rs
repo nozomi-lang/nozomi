@@ -227,7 +227,7 @@ impl Parser<'_> {
 
         let kind = match self.kind() {
             K::P(Punct::Minus | Punct::Bang | Punct::Star) => {
-                let (op, inner) = self.node(NodeKind::Prefix, |p| Ok((p.bump().kind, p.call()?)))?;
+                let (op, inner) = self.node(NodeKind::Prefix, |p| Ok((p.bump().kind, p.after_star(Self::call)?)))?;
 
                 match (op, inner.kind) {
                     // A negative literal stays a literal.
@@ -244,7 +244,11 @@ impl Parser<'_> {
                     }
                 }
             }
-            K::P(Punct::Amp) => return self.reference(),
+            K::P(Punct::Amp) => {
+                let e = self.reference()?;
+                self.after_reference(&e)?;
+                return Ok(e);
+            }
             K::Kw(Keyword::Move) => ExprKind::Move(Box::new(self.word(NodeKind::Prefix, |p| p.unary())?)),
             K::Kw(Keyword::Await) => ExprKind::Await(Box::new(self.word(NodeKind::Await, |p| p.call())?)),
             K::Kw(Keyword::Try) => return self.node(NodeKind::Path, |p| p.node(NodeKind::Try, |p| p.try_expr())),
@@ -261,25 +265,70 @@ impl Parser<'_> {
         Ok(Expr { kind, span: self.span_from(start) })
     }
 
-    /// `&x`, `&mut x`, `&mut *pointer`.
+    /// `&x`, `&mut x`, `&*pointer`. What comes after it isn't a part of it:
+    /// `f &x y` and `f &*x y` give two arguments to `f`.
     pub(super) fn reference(&mut self) -> PResult<Expr> {
         let start = self.peek().span.start;
         let kind = self.node(NodeKind::Prefix, |p| {
             p.bump();
             let mutable = p.eat_kw(Keyword::Mut);
-            let place = if p.at_p(Punct::Star) { p.unary()? } else { p.chain()? };
-
-            if matches!(&place.kind, ExprKind::Name(n) if matches!(n.as_str(), "Some" | "Ok" | "Err")) && p.starts_arg()
-            {
-                let ExprKind::Name(name) = &place.kind else { unreachable!() };
-                let message = format!("this `&` is only for `{name}`, without what comes after it");
-                p.mistake(p.span_from(start), &message, &format!("write `&({name} …)`"), vec![]);
-                p.args()?;
-            }
-
+            let place = if p.at_p(Punct::Star) { p.led_to()? } else { p.chain()? };
             Ok(ExprKind::Ref { mutable, expr: Box::new(place) })
         })?;
-        Ok(Expr { kind, span: self.span_from(start) })
+        let e = Expr { kind, span: self.span_from(start) };
+
+        if matches!(&e.kind, ExprKind::Ref { expr, .. } if is_wrapper(expr)) {
+            self.after_reference(&e)?;
+        }
+
+        Ok(e)
+    }
+
+    /// The `*x` in `&*x`.
+    fn led_to(&mut self) -> PResult<Expr> {
+        let start = self.peek().span.start;
+        let place = self.node(NodeKind::Prefix, |p| {
+            p.bump();
+            p.after_star(Self::chain)
+        })?;
+        Ok(Expr { kind: ExprKind::Unary(UnOp::Deref, Box::new(place)), span: self.span_from(start) })
+    }
+
+    /// What a `*` is for. A second `*` needs parentheses.
+    fn after_star(&mut self, place: fn(&mut Self) -> PResult<Expr>) -> PResult<Expr> {
+        if !self.at_p(Punct::Star) {
+            return place(self);
+        }
+
+        let inner = self.nested(Self::led_to)?;
+        let Span { start, end } = inner.span;
+        let edits = vec![(start..start, "(".to_string()), (end..end, ")".to_string())];
+        self.mistake(start..end, "a second `*` needs parentheses", "write `*(*x)`", edits);
+        Ok(inner)
+    }
+
+    /// `let a = &f x`: the `&` borrows `f`, and nothing calls it.
+    fn after_reference(&mut self, reference: &Expr) -> PResult<()> {
+        let ExprKind::Ref { expr, .. } = &reference.kind else { return Ok(()) };
+
+        if !self.starts_arg() {
+            return Ok(());
+        }
+
+        let place = match &expr.kind {
+            ExprKind::Unary(UnOp::Deref, place) => &place.span,
+            _ => &expr.span,
+        };
+        // `&`, `&*` or `&mut *`.
+        let sign = &self.src[reference.span.start..place.start];
+        let name = &self.src[place.clone()];
+        let message = format!("this `{}` is only for `{name}`, without what comes after it", sign.trim_end());
+        let help = format!("write `{sign}({name} …)`");
+        self.args()?;
+        let end = self.span_from(place.start).end;
+        let edits = vec![(place.start..place.start, "(".to_string()), (end..end, ")".to_string())];
+        self.mistake(reference.span.clone(), &message, &help, edits);
+        Ok(())
     }
 
     /// A word in front of an expression: `move x`, `await x`, `unsafe x`.
@@ -1756,6 +1805,11 @@ fn number_holes(e: &mut Expr, holes: &mut Vec<String>) {
         }
         _ => {}
     }
+}
+
+/// `Some`, `Ok` or `Err`, which are nothing without a value.
+fn is_wrapper(e: &Expr) -> bool {
+    matches!(&e.kind, ExprKind::Name(n) if matches!(n.as_str(), "Some" | "Ok" | "Err"))
 }
 
 /// The names in `Shapes.Square` or `Shape.Box`.

@@ -22,7 +22,7 @@ let fill (sink: &mut Sink) (text: &String) =
   print "#{sink.count letter}"
 
 let last (sink: &mut Sink) (text: &String) =
-  fill (&mut *sink) text
+  fill &mut *sink text
   sink.last
 
 let main () =
