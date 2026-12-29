@@ -1,0 +1,7 @@
+use Rust.tokio_util.sync.CancellationToken
+
+let async main () =
+  let stop = CancellationToken.new
+  select
+    | _ <- stop.cancelled -> print "stopped"
+    | _ <- Time.sleep (millis 1) -> print "late"
