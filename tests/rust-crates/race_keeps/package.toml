@@ -2,4 +2,5 @@
 name = "race_keeps"
 
 [rust]
+desk = { path = "../desk" }
 tokio = { version = "1", features = ["rt", "sync"] }

@@ -1,3 +1,4 @@
+use Rust.desk.Desk
 use Rust.tokio.sync.mpsc.{UnboundedReceiver, UnboundedSender, unbounded_channel}
 use Rust.tokio.task.yield_now
 
@@ -41,7 +42,71 @@ let async drink (tea: &mut UnboundedReceiver<u32>) (milk: &mut UnboundedReceiver
 
   print "#{cups} cups"
 
+// Here one of two fails, and the other one is stopped while its message is there.
+
+let async stop (from: &mut UnboundedReceiver<u32>) : Result<(), String> =
+  _ = await from.recv
+  Err "stop"
+
+let async take (from: &mut UnboundedReceiver<u32>) (cups: &mut u32) : Result<(), String> =
+  if (await from.recv).is_some then
+    await yield_now
+    cups += 1
+
+  Ok ()
+
+/// Both messages come at once, when the others wait already.
+let async send_both (to_stop: &UnboundedSender<u32>) (to_tea: &UnboundedSender<u32>) =
+  for _ in 0..20
+    await yield_now
+
+  _ = to_stop.send 1
+  _ = to_tea.send 1
+
+let async one_fails (stops: &mut UnboundedReceiver<u32>) (tea: &mut UnboundedReceiver<u32>) (cups: &mut u32) =
+  _ = await try_join (stop &mut stops) (take (&mut tea) (&mut cups))
+
+let async first_fails () : String =
+  let (to_stop, mut stops): (UnboundedSender<u32>, UnboundedReceiver<u32>) = unbounded_channel
+  let (to_tea, mut tea): (UnboundedSender<u32>, UnboundedReceiver<u32>) = unbounded_channel
+  let mut cups = 0u32
+
+  for _ in 0..100
+    _ = await join (send_both to_stop to_tea) (one_fails (&mut stops) (&mut tea) (&mut cups))
+
+    if tea.try_recv.is_ok then
+      cups += 1
+
+  "#{cups} cups"
+
+let async in_scope (stops: &mut UnboundedReceiver<u32>) (tea: &mut UnboundedReceiver<u32>) (cups: &mut u32) =
+  _ = await Task.scope fun tasks ->
+    tasks.spawn (stop &mut stops)
+    tasks.spawn (take (&mut tea) (&mut cups))
+    Ok ()
+
+let async a_task_fails () : String =
+  let (to_stop, mut stops): (UnboundedSender<u32>, UnboundedReceiver<u32>) = unbounded_channel
+  let (to_tea, mut tea): (UnboundedSender<u32>, UnboundedReceiver<u32>) = unbounded_channel
+  let mut cups = 0u32
+
+  for _ in 0..100
+    _ = await join (send_both to_stop to_tea) (in_scope (&mut stops) (&mut tea) (&mut cups))
+
+    if tea.try_recv.is_ok then
+      cups += 1
+
+  "#{cups} cups"
+
 let async main () =
   let (to_tea, mut tea): (UnboundedSender<u32>, UnboundedReceiver<u32>) = unbounded_channel
   let (to_milk, mut milk): (UnboundedSender<u32>, UnboundedReceiver<u32>) = unbounded_channel
   _ = await join (make to_tea to_milk) (drink (&mut tea) (&mut milk))
+  print (await first_fails)
+  print (await a_task_fails)
+
+  // On a thread of the crate.
+  let desk = Desk.new
+    |> .on "/first_fails" first_fails
+    |> .with_state 1u32
+  print (await desk.ask "/first_fails")
