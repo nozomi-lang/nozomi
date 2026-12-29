@@ -3002,7 +3002,13 @@ impl Importer {
             }
 
             let of = lent.and_then(|r| r.get("type")).unwrap_or(of);
-            let Ok(item) = self.said_in(p, imp, of, "Item", scope) else { continue };
+            let item = self.said_in(p, imp, of, "Item", scope).ok();
+            // `type Item = <Iter<T> as Iterator>::Item` says it through the iterator.
+            let item = item.or_else(|| {
+                let walk = self.said_in(p, imp, of, "IntoIter", scope).ok()?;
+                self.items_of(&walk)
+            });
+            let Some(item) = item else { continue };
 
             let key = if is_owned { ITEM } else { LENT_ITEM };
 
