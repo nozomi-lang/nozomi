@@ -1,0 +1,16 @@
+use Rust.shapes.wires.Wire
+use Rust.std.io.Cursor
+use Rust.std.rc.Rc
+use Rust.std.sync.Arc
+
+/// `core`, `alloc` and `std` are one library, and what is in which changes with the version
+/// of Rust. So `Read` has no `use` here.
+let main () =
+  let mut bytes = Cursor.new [1u8, 2, 3]
+  let mut two = Vector.filled 2 0u8
+  print (bytes.read &mut two).unwrap
+  print "#{two:?}"
+
+  // `std` has an `as_raw_fd` for an `Arc` of a file or a socket. This is the one of the wire.
+  print (Arc.new (Wire 3)).as_raw_fd
+  print (Rc.new (Wire 4)).as_raw_fd

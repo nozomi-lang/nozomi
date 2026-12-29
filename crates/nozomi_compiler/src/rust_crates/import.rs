@@ -3180,18 +3180,36 @@ impl Importer {
         }
     }
 
-    /// The impls for this type in the crates of the traits that the program names.
-    fn impls_elsewhere(&self, p: &Pending) -> Vec<(Pending, Vec<Id>)> {
+    /// The impls for this type in the crates of the traits that the program names, and in all
+    /// of Rust's library. What is in `core`, `alloc` or `std` changes with the version of Rust,
+    /// so those count as one crate.
+    fn impls_elsewhere(&mut self, p: &Pending) -> Vec<(Pending, Vec<Id>)> {
         let Some(declared) = p.docs.declared(p.id) else { return vec![] };
-        let others = self.traits.iter().filter(|t| t.docs.name != p.docs.name);
+        let here = |docs: &Rc<Docs>, impls: Vec<Id>| {
+            let id = docs.seen_as(&declared.path)?;
+            Some((Pending { name: p.name.clone(), docs: docs.clone(), id, span: p.span.clone() }, impls))
+        };
 
-        others
-            .filter_map(|t| {
-                let id = t.docs.seen_as(&declared.path)?;
-                let all = ids(inner(t.docs.item(t.id)?).1.get("implementations"));
-                Some((Pending { name: p.name.clone(), docs: t.docs.clone(), id, span: p.span.clone() }, all))
-            })
-            .collect()
+        let named = self.traits.iter().filter(|t| t.docs.name != p.docs.name);
+        let mut all: Vec<(Pending, Vec<Id>)> =
+            named.filter_map(|t| here(&t.docs, ids(inner(t.docs.item(t.id)?).1.get("implementations")))).collect();
+
+        if !STD.contains(&p.docs.name.as_str()) {
+            return all;
+        }
+
+        let is_pointer = has_deref(p);
+
+        for krate in STD.iter().filter(|krate| **krate != p.docs.name) {
+            let Some((of, _)) = self.docs(krate).ok().and_then(|docs| here(&docs, vec![])) else { continue };
+            let is_new = |id: &Id| !all.iter().any(|(p, impls)| p.docs.name == *krate && impls.contains(id));
+            // What only looks at the value behind an `Arc` is found there.
+            let is_wanted = |id: &Id| is_new(id) && (!is_pointer || changes_itself(&of.docs, *id));
+            let impls = of.docs.impls_for(of.id).iter().copied().filter(is_wanted).collect();
+            all.push((of, impls));
+        }
+
+        all
     }
 
     fn methods_in(
@@ -3909,6 +3927,29 @@ fn learn(made: &RustTy, given: &RustTy, types: &mut HashMap<String, RustTy>) {
 /// Is this `impl … for Type`, and not `for &Type`?
 fn is_for_the_type(imp: &Json, ty: Id) -> bool {
     imp.get("for").and_then(|f| f.get("resolved_path")).and_then(|p| p.get("id")).and_then(id) == Some(ty)
+}
+
+/// Does this type have a `Deref`?
+fn has_deref(p: &Pending) -> bool {
+    let impls = p.docs.item(p.id).map(|item| ids(inner(item).1.get("impls"))).unwrap_or_default();
+
+    impls.into_iter().filter_map(|id| p.docs.item(id)).any(|item| {
+        let imp = inner(item).1;
+        let tr = imp.has("trait").and_then(|t| t.get("path")).and_then(Json::str).unwrap_or("");
+        tr.rsplit("::").next() == Some("Deref") && is_for_the_type(imp, p.id)
+    })
+}
+
+/// Has this `impl` a method with `&mut self`?
+fn changes_itself(docs: &Docs, imp: Id) -> bool {
+    let methods = docs.item(imp).map(|item| ids(inner(item).1.get("items"))).unwrap_or_default();
+
+    methods.into_iter().filter_map(|id| docs.item(id)).any(|item| {
+        let inputs = inner(item).1.get("sig").and_then(|sig| sig.get("inputs")).map(|i| i.items()).unwrap_or_default();
+        let Some([of, t]) = inputs.first().map(|input| input.items()) else { return false };
+        let is_changed = t.get("borrowed_ref").and_then(|b| b.get("is_mutable")).is_some_and(Json::is_true);
+        of.str() == Some("self") && is_changed
+    })
 }
 
 /// Does it have fields that only its crate can see?

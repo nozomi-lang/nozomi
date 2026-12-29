@@ -31,6 +31,8 @@ pub struct Docs {
     public: HashMap<Id, String>,
     /// The impls of operators, with the operator's key.
     pub operators: Vec<(Id, &'static str)>,
+    /// The impls here for types of other crates, by the type.
+    for_others: HashMap<Id, Vec<Id>>,
     /// The items at each public path.
     at: HashMap<String, Vec<Id>>,
     /// The same for paths with something hidden in them, which no message suggests.
@@ -163,6 +165,7 @@ impl Docs {
             declared,
             public,
             operators,
+            for_others: HashMap::new(),
             at,
             hidden_at,
             whole: Vec::new(),
@@ -172,6 +175,7 @@ impl Docs {
         docs.find_paths(root?, false);
         docs.find_paths(root?, true);
         docs.operators = docs.find_operators();
+        docs.for_others = docs.find_for_others();
         Some(docs)
     }
 
@@ -353,6 +357,25 @@ impl Docs {
         let mut out: Vec<_> = impls.filter_map(|(id, item)| Some((*id, key(item)?))).collect();
         out.sort();
         out
+    }
+    fn find_for_others(&self) -> HashMap<Id, Vec<Id>> {
+        let mut out: HashMap<Id, Vec<Id>> = HashMap::new();
+
+        for (id, item) in &self.index {
+            let (kind, data) = inner(item);
+            let of = data.get("for").and_then(|f| f.get("resolved_path")?.get("id")).and_then(self::id);
+
+            if let Some(of) = of.filter(|of| kind == "impl" && self.declared(*of).is_some_and(|d| !d.own)) {
+                out.entry(of).or_default().push(*id);
+            }
+        }
+
+        out.values_mut().for_each(|impls| impls.sort());
+        out
+    }
+    /// The impls of this crate for a type of another one.
+    pub fn impls_for(&self, other: Id) -> &[Id] {
+        self.for_others.get(&other).map(|v| v.as_slice()).unwrap_or_default()
     }
     /// A public name here for an item declared in another crate.
     pub fn reexport(&self, path: &[String]) -> Option<&str> {
