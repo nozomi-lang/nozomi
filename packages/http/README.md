@@ -141,6 +141,8 @@ program at once. Without `~until`, the first one does, in the middle of the answ
   ```
 
   This passes on what another server says, and gives a 500 after 5 seconds.
+- A path is given as it was sent, so a space is `%20`. Split it at `/` first, then decode each
+  part: `Http.decode "caf%C3%A9"` is `café`. `request.param` does this for a query.
 - A request has 30 seconds to arrive, an answer has as long to leave, and a connection may be
   silent for as long: `~deadline:(secs 5)` changes all three.
 - A body may have up to 1 MB (`~limit`), and the first line and the headers together 64 KB. A

@@ -148,5 +148,8 @@ let async forever () =
   while (await Time.sleep (secs 3600)).is_ok
     ()
 
+/// What a part of a path stands for: `Http.decode "caf%C3%A9%20noir"` is `café noir`.
+let decode (text: &String) : String? = Server.decode text
+
 let async serve listener answer ~limit ~connections ~deadline ~until =
   await Server.serve listener answer limit connections deadline until

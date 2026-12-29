@@ -217,7 +217,12 @@ let param (query: &String) (name: &String) : String? =
   None
 
 /// `%20` and `+` are a space.
-let decoded (text: &String) : String? =
+let decoded (text: &String) : String? = unescape text true
+
+/// `%20` is a space, and `+` stays a `+`: what a part of a path stands for.
+let decode (text: &String) : String? = unescape text false
+
+let unescape (text: &String) (plus_is_space: bool) : String? =
   let bytes = text.bytes
   let mut all: Vector<u8> = []
   let mut at: usize = 0
@@ -229,10 +234,21 @@ let decoded (text: &String) : String? =
       all.push (u8.truncate_from code)
       at += 3
     else
-      all.push (if bytes[at] == 43 then 32 else bytes[at])
+      all.push (if plus_is_space && bytes[at] == 43 then 32 else bytes[at])
       at += 1
 
   String.from_utf8 all
+
+#[test]
+let parts_of_a_path_are_decoded () =
+  let to (text: &String) = if let Some part = decode text then part else "no"
+  assert to "caf%C3%A9%20noir" == "café noir"
+  assert to "100%" == "100%"
+  assert to "%zz" == "%zz"
+  assert to "%FF" == "no"
+  assert to "a+b" == "a+b"
+  assert to "%2F%2f" == "//"
+  assert to "" == ""
 
 // ---- answers
 

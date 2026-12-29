@@ -77,6 +77,13 @@ impl Response
   /// isn't text, write the `Response { status, headers, body }` itself.
   val new : u16 -> String -> ~content_type:String = "text/plain; charset=utf-8" -> Self
 
+/// What a part of a path stands for: `Http.decode "caf%C3%A9%20noir"` is `café noir`.
+///
+/// Split the path at its `/` first, then decode each part, so that `%2F` stays in a name. A `+`
+/// stays a `+`: it is a space only in a query. It is `None` if the bytes aren't UTF-8, such as
+/// `%FF`. A `%` without two hexadecimal digits behind it stays as it is.
+val decode : &String -> String?
+
 /// Answers requests until `~until` is over: `try await serve listener answer`.
 ///
 /// The function gets each request and gives the answer. If it gives an error, the client
