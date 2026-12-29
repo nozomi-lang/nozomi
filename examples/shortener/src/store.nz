@@ -1,0 +1,148 @@
+use Rust.rusqlite.{Connection, ErrorCode, OptionalExtension, Row}
+
+/// Why the store can't do something.
+enum Problem deriving Rust.thiserror.Error, Debug
+  #[error("there is no link `{0}`")]
+  | Missing String
+  #[error("the name `{0}` is taken")]
+  | Taken String
+  #[error("the database says: {0}")]
+  | Database Rust.rusqlite.Error from
+
+struct Link deriving Clone, Debug, Eq, Rust.serde.Serialize
+  name: String
+  url: String
+  /// Seconds since 1970.
+  created: i64
+  visits: i64
+
+struct Day deriving Clone, Debug, Eq, Rust.serde.Serialize
+  day: String
+  visits: i64
+
+struct Store
+  db: Connection
+
+const SCHEMA = "
+  create table if not exists links (
+    name text primary key,
+    url text not null,
+    created integer not null
+  ) without rowid;
+  create table if not exists visits (
+    name text not null references links(name) on delete cascade,
+    day text not null,
+    count integer not null default 0,
+    primary key (name, day)
+  ) without rowid;
+"
+
+const SELECT = "
+  select l.name, l.url, l.created, coalesce(sum(v.count), 0) as visits
+  from links l left join visits v on v.name = l.name
+"
+
+let link_from (row: &Row) : Result<Link, Rust.rusqlite.Error> =
+  Ok Link {
+    name: try row.get "name",
+    url: try row.get "url",
+    created: try row.get "created",
+    visits: try row.get "visits",
+  }
+
+impl Store
+  let prepare (db: Connection) : Result<Self, Problem> =
+    try db.pragma_update None "foreign_keys" true
+    try db.execute_batch SCHEMA
+    Ok Self { db }
+
+  let open (path: &String) : Result<Self, Problem> =
+    let db = try Connection.open path
+    try db.pragma_update None "journal_mode" "wal"
+    Self.prepare db
+
+  let in_memory () : Result<Self, Problem> = Self.prepare (try Connection.open_in_memory)
+
+  let add &self (name: &String) (url: &String) (now: i64) : Result<Link, Problem> =
+    match self.db.execute "insert into links (name, url, created) values (?1, ?2, ?3)" (name, url, now) with
+      | Ok _ -> Ok Link { name: name.clone, url: url.clone, created: now, visits: 0 }
+      | Err e when e.sqlite_error_code == Some ErrorCode.ConstraintViolation -> fail .Taken name.clone
+      | Err e -> fail .Database e
+
+  let get &self (name: &String) : Result<Link, Problem> =
+    let mut query = try self.db.prepare_cached "#{SELECT} where l.name = ?1 group by l.name"
+    let found = try (query.query_row [name] link_from).optional
+    found.ok_or (.Missing name.clone)
+
+  /// One page of links, the newest first, and how many there are in total.
+  let list &self (part: &String) ~(limit: i64) ~(offset: i64) : Result<(Vector<Link>, i64), Problem> =
+    let like = "%#{part}%"
+    let total = try self.db.query_row "select count(*) from links where url like ?1" [&like] (fun row -> row.get 0)
+    let mut query = try self.db.prepare_cached "
+      #{SELECT} where l.url like ?1
+      group by l.name order by l.created desc, l.name limit ?2 offset ?3
+    "
+    let mut links = []
+    for link in try query.query_map (&like, limit, offset) link_from
+      links.push (try link)
+    Ok (links, total)
+
+  let change &self (name: &String) (url: &String) : Result<Link, Problem> =
+    let count = try self.db.execute "update links set url = ?2 where name = ?1" (name, url)
+    fail .Missing name.clone if count == 0
+    self.get name
+
+  let remove &self (name: &String) : Result<(), Problem> =
+    let count = try self.db.execute "delete from links where name = ?1" [name]
+    fail .Missing name.clone if count == 0
+
+  /// Where the link goes. It counts as a visit.
+  let visit &self (name: &String) (now: i64) : Result<String, Problem> =
+    let url = (try self.get name).url
+    _ = try self.db.execute "
+      insert into visits (name, day, count) values (?1, date(?2, 'unixepoch'), 1)
+      on conflict (name, day) do update set count = count + 1
+    " (name, now)
+    Ok url
+
+  let days &self (name: &String) : Result<Vector<Day>, Problem> =
+    _ = try self.get name
+    let mut query = try self.db.prepare_cached "select day, count from visits where name = ?1 order by day"
+    let rows = try query.query_map [name] fun row -> Ok Day { day: try row.get 0, visits: try row.get 1 }
+    let mut days = []
+    for day in move rows
+      days.push (try day)
+    Ok days
+
+#[test]
+let counts_visits_by_day () : Result<(), Problem> =
+  let store = try Store.in_memory
+  let link = try store.add "docs" "https://example.org/docs" 1_000_000
+  assert link.visits == 0
+  for now in [1_000_000, 1_000_001, 1_090_000]
+    assert try store.visit "docs" now == "https://example.org/docs"
+  assert (try store.get "docs").visits == 3
+  assert (try store.days "docs").map (fun d -> (d.day.clone, d.visits)) == [("1970-01-12", 2), ("1970-01-13", 1)]
+  let Err why = store.visit "nope" 0 else return Ok ()
+  assert "#{why}" == "there is no link `nope`"
+
+#[test]
+let names_are_taken_once () : Result<(), Problem> =
+  let store = try Store.in_memory
+  _ = try store.add "a" "https://one.example" 1
+  match store.add "a" "https://two.example" 2 with
+    | Err (.Taken name) -> assert name == "a"
+    | other -> assert "#{other:?}" == "Taken"
+  try store.remove "a"
+  _ = try store.add "a" "https://two.example" 3
+  assert (try store.get "a").url == "https://two.example"
+
+#[test]
+let lists_pages () : Result<(), Problem> =
+  let store = try Store.in_memory
+  for i in 1..=5
+    _ = try store.add "n#{i}" "https://example.org/#{i}" i
+  _ = try store.add "other" "https://rust-lang.org" 9
+  let (links, total) = try store.list "example" ~limit:2 ~offset:1
+  assert total == 5
+  assert links.map .name.clone == ["n4", "n3"]

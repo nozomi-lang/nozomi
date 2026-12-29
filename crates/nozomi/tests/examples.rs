@@ -1,4 +1,5 @@
-//! `examples/task_list` and `examples/notes`, whose tests need no terminal and no network.
+//! `examples/task_list`, `examples/notes` and `examples/shortener`, whose tests need no terminal
+//! and only this computer's own network.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -53,4 +54,13 @@ fn the_notes_can_be_found_again() {
     let (is_found, out) = notes(&["search", "tea"]);
     assert!(is_found && out.contains("Buy green tea #shop\n      Buy green [tea]\n"), "{out}");
     assert_eq!(notes(&["show", "7"]), (false, "error: there is no note #7\n".into()));
+}
+
+#[test]
+fn the_shortener_answers() {
+    let folder = example("shortener");
+    let listed = fs::read_to_string(folder.join("package.toml")).unwrap();
+    // The copy is one folder deeper, below `target`.
+    fs::write(folder.join("package.toml"), listed.replace("../../packages/", "../../../packages/")).unwrap();
+    tests_pass(&folder);
 }

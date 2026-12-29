@@ -1,0 +1,197 @@
+use Http.{Request, Response}
+use Crate.Store.{Day, Link, Problem, Store}
+
+/// What a client sends for a new link.
+struct NewLink deriving Rust.serde.Deserialize
+  url: String
+  name: String?
+
+struct Change deriving Rust.serde.Deserialize
+  url: String
+
+struct Page deriving Rust.serde.Serialize
+  total: i64
+  links: Vector<Link>
+
+struct Stats deriving Rust.serde.Serialize
+  link: Link
+  days: Vector<Day>
+
+struct Failure deriving Rust.serde.Serialize
+  error: String
+
+/// The service: all cores share it.
+struct Api
+  store: Mutex<Store>
+  /// Who may change something, or everybody.
+  token: String?
+
+let json<T: Rust.serde.Serialize> (status: u16) (value: &T) : Response =
+  match Rust.serde_json.to_string value with
+    | Ok text -> Response.new status text ~content_type:"application/json"
+    | Err e -> Response.new 500 "#{e}"
+
+let failure (status: u16) (error: String) = json status Failure { error }
+
+let answer_to (problem: Problem) : Response =
+  let status = match problem with
+    | .Missing _ -> 404
+    | .Taken _ -> 409
+    | .Database _ -> 500
+  failure status "#{problem}"
+
+let is_url (url: &String) = (url.starts_with "https://" || url.starts_with "http://") && !url.contains " "
+
+let is_name (name: &String) =
+  !name.is_empty && name.len <= 40 && name.chars.all fun c -> c.is_alphanumeric || c == '-' || c == '_'
+
+/// Six letters that nobody mixes up.
+let random_name () =
+  let letters = "abcdefghjkmnpqrstuvwxyz23456789".chars
+  let mut name = ""
+  for _ in 0..6
+    name.push letters[Random.below letters.len]
+  name
+
+let read_json<T: Rust.serde.de.DeserializeOwned> (request: &Request) : Result<T, String> =
+  let text = request.text |> .map_err (fun _ -> "the body isn't UTF-8")
+  Rust.serde_json.from_str (try text) |> .map_err (fun e -> "the body isn't right: #{e}")
+
+let number (request: &Request) (name: &String) ~(or_else: i64) : Result<i64, String> =
+  let Some text = request.param name else return Ok or_else
+  match text.parse with
+    | Ok n when n >= 0 -> Ok n
+    | _ -> Err "`#{name}` isn't a number"
+
+impl Api
+  let new (store: Store) (token: String?) = Self { store: Mutex.new store, token }
+
+  let may_change &self (request: &Request) : bool =
+    let Some token = &self.token else return true
+    request.header "authorization" == Some "Bearer #{token}"
+
+  let add &self (request: &Request) : Response =
+    let sent: NewLink = match read_json request with
+      | Ok sent -> sent
+      | Err why -> return failure 400 why
+    return failure 400 "`url` has to start with http:// or https://" if !is_url sent.url
+    let now = Time.unix_secs
+    let mut store = self.store.lock
+
+    if let Some name = sent.name then
+      return failure 400 "a name has up to 40 letters, digits, `-` and `_`" if !is_name name
+      return match store.value.add name sent.url now with
+        | Ok link -> json 201 link
+        | Err problem -> answer_to problem
+
+    // Somebody can have the random one already.
+    for _ in 0..10
+      match store.value.add random_name sent.url now with
+        | Ok link -> return json 201 link
+        | Err (.Taken _) -> continue
+        | Err problem -> return answer_to problem
+    failure 500 "no name is free"
+
+  let list &self (request: &Request) : Response =
+    let part = request.param "q" |> .unwrap_or ""
+    let (limit, offset) = match (number request "limit" ~or_else:20, number request "offset" ~or_else:0) with
+      | (Ok limit, Ok offset) -> (limit.min 100, offset)
+      | (Err why, _) | (_, Err why) -> return failure 400 why
+    match self.store.lock.value.list part ~limit ~offset with
+      | Ok (links, total) -> json 200 Page { total, links }
+      | Err problem -> answer_to problem
+
+  let stats &self (name: &String) : Result<Stats, Problem> =
+    let mut store = self.store.lock
+    Ok Stats { link: try store.value.get name, days: try store.value.days name }
+
+  let change &self (name: &String) (request: &Request) : Response =
+    match read_json request with
+      | Ok (Change { url }) when is_url url ->
+        match self.store.lock.value.change name url with
+          | Ok link -> json 200 link
+          | Err problem -> answer_to problem
+      | Ok _ -> failure 400 "`url` has to start with http:// or https://"
+      | Err why -> failure 400 why
+
+  let visit &self (name: &String) : Response =
+    match self.store.lock.value.visit name Time.unix_secs with
+      | Ok url -> Response { status: 302, headers: [("location", url)], body: [] }
+      | Err problem -> answer_to problem
+
+  let answer &self (request: &Request) : Response =
+    let parts = request.path.split "/" |> .skip 1
+
+    if request.method != "GET" && !self.may_change request then
+      return failure 401 "this needs `authorization: Bearer …`"
+
+    match (request.method, parts) with
+      | ("GET", [""]) -> Response.new 200 "POST /api/links {\"url\": …} makes a short link"
+      | ("GET", ["api", "links"]) -> self.list request
+      | ("POST", ["api", "links"]) -> self.add request
+      | ("GET", ["api", "links", name]) ->
+        match self.stats name with
+          | Ok stats -> json 200 stats
+          | Err problem -> answer_to problem
+      | ("PUT", ["api", "links", name]) -> self.change name request
+      | ("DELETE", ["api", "links", name]) ->
+        match self.store.lock.value.remove name with
+          | Ok () -> Response { status: 204, headers: [], body: [] }
+          | Err problem -> answer_to problem
+      | ("GET", [name]) -> self.visit name
+      | _ -> failure 404 "there is nothing here"
+
+let ask (api: &Api) (method: String) (path: String) (body: String) : (u16, Rust.serde_json.Value) =
+  let (path, query) = path.split_once "?" |> .unwrap_or (path, "")
+  let request = Request { method, path: path.clone, query: query.clone, headers: [], body: body.bytes.clone }
+  let answer = api.answer request
+  (answer.status, Rust.serde_json.from_str answer.text.unwrap |> .unwrap_or Rust.serde_json.Value.Null)
+
+let api_for_test () = Api.new Store.in_memory.unwrap None
+
+#[test]
+let a_link_lives_and_dies () =
+  let api = api_for_test
+  let (status, link) = ask api "POST" "/api/links" "{\"url\": \"https://example.org/a\", \"name\": \"tea\"}"
+  assert status == 201
+  assert link["name"] == "tea"
+  assert (ask api "GET" "/tea" "").0 == 302
+  assert (ask api "GET" "/tea" "").0 == 302
+  let (_, stats) = ask api "GET" "/api/links/tea" ""
+  assert stats["link"]["visits"] == 2u32
+  assert (ask api "PUT" "/api/links/tea" "{\"url\": \"https://example.org/b\"}").1["url"] == "https://example.org/b"
+  assert (ask api "DELETE" "/api/links/tea" "").0 == 204
+  assert (ask api "GET" "/tea" "").0 == 404
+
+#[test]
+let refuses_what_is_wrong () =
+  let api = api_for_test
+  for (body, why) in [
+    ("{", "the body isn't right"),
+    ("{\"url\": 5}", "invalid type"),
+    ("{\"url\": \"ftp://a\"}", "has to start with"),
+    ("{\"url\": \"https://a\", \"name\": \"a/b\"}", "a name has"),
+  ]
+    let (status, answer) = ask api "POST" "/api/links" body
+    assert status == 400
+    assert answer["error"].as_str.unwrap.contains why
+  assert (ask api "GET" "/api/links?limit=x" "").0 == 400
+
+#[test]
+let makes_a_name () =
+  let api = api_for_test
+  for i in 0u32..30
+    let (status, link) = ask api "POST" "/api/links" "{\"url\": \"https://example.org/#{i}\"}"
+    assert status == 201
+    assert link["name"].as_str.unwrap.len == 6
+  let (_, page) = ask api "GET" "/api/links?limit=7&q=example" ""
+  assert page["total"] == 30u32
+  assert page["links"].as_array.unwrap.len == 7
+
+#[test]
+let needs_the_token () =
+  let api = Api.new Store.in_memory.unwrap (Some "secret")
+  assert (ask api "DELETE" "/api/links/tea" "").0 == 401
+  let headers = [("authorization", "Bearer secret")]
+  let request = Request { method: "DELETE", path: "/api/links/tea", query: "", headers, body: [] }
+  assert (api.answer request).status == 404

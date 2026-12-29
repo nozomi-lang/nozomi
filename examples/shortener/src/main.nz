@@ -1,0 +1,56 @@
+mod Store
+mod Api
+
+use Crate.Api.Api
+use Crate.Store.Store
+use Http.{Request, Response, read, send, serve}
+use Rust.clap.Parser
+
+/// A service that makes short links and counts their visits.
+#[command(version, about)]
+struct Args deriving Rust.clap.Parser
+  /// Where to listen.
+  #[arg(long, default_value = "127.0.0.1:8080")]
+  address: String
+  /// The file of the database.
+  #[arg(long, default_value = "links.db")]
+  file: String
+  /// Only who has this token may change something.
+  #[arg(long, env = "SHORTENER_TOKEN")]
+  token: String?
+
+let async answer (api: &Api) (request: &Request) : Result<Response, String> = Ok (api.answer request)
+
+let async main () : Result<(), Error> =
+  let args = Args.parse
+  let api = Api.new (try Store.open args.file) args.token
+  let listener = try Net.listen args.address
+  print "listening on http://#{listener.address}"
+  par for _ in 0..Task.cores
+    _ = await serve listener (fun request -> answer api request) ~until:Process.asked_to_stop
+  print "bye"
+  Ok ()
+
+let async run (api: &Api) (listener: &Net.TcpListener) (stop: &Channel<()>) =
+  let until = stopped stop
+  _ = await serve listener (fun request -> answer api request) ~until
+
+let async stopped (stop: &Channel<()>) =
+  _ = await stop.recv
+
+let async use_it (url: String) (stop: &Channel<()>) : Result<(), Error> =
+  let body = "{\"url\": \"https://example.org\", \"name\": \"a\"}".bytes
+  let made = try await send "POST" "#{url}/api/links" ~body
+  assert made.status == 201
+  let page = try await read "#{url}/api/links?q=example"
+  assert page.contains "\"total\":1"
+  stop.close
+  Ok ()
+
+#[test]
+let async answers_over_the_network () : Result<(), Error> =
+  let api = Api.new (try Store.in_memory) None
+  let listener = try Net.listen "127.0.0.1:0"
+  let stop = Channel.new 1
+  let (used, _) = await join (use_it "http://#{listener.address}" stop) (run api listener stop)
+  used
