@@ -1,0 +1,21 @@
+use Rust.serde_json.{Map, Value, to_string}
+
+// What `json!` does in Rust.
+
+struct Answer deriving Rust.serde.Serialize
+  name: String
+  count: u32
+  tags: Vector<String>
+
+/// Only the running program knows these names. For all others, a struct is shorter.
+let counts (all: &Vector<(String, u32)>) : Value =
+  let mut object = Map.new
+
+  for (name, count) in all
+    _ = object.insert name.clone (Value.from count)
+
+  Value.Object object
+
+let main () =
+  print (try to_string (Answer { name: "tea", count: 3, tags: ["green", "black"] }))
+  print (counts [("black", 1), ("green", 2)])

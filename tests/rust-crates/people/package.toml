@@ -1,0 +1,5 @@
+[package]
+name = "people"
+
+[rust]
+sqlx = { version = "0.8", default-features = false, features = ["derive", "runtime-tokio", "sqlite"] }

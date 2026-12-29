@@ -1,0 +1,20 @@
+use Rust.sqlx.{SqlitePool, query, query_as}
+
+// What `query!` of `sqlx` does in Rust, without the check of the SQL.
+
+struct Person deriving Rust.sqlx.FromRow
+  name: String
+  age: i64
+
+let async main () =
+  let pool = try await SqlitePool.connect "sqlite::memory:"
+  _ = try await (query "CREATE TABLE person (name TEXT NOT NULL, age INTEGER NOT NULL)").execute &pool
+
+  for (name, age) in [("Kai", 41i64), ("Mia", 7)]
+    _ = try await ((query "INSERT INTO person VALUES (?1, ?2)").bind name |> .bind age).execute &pool
+
+  let adults: Vector<Person> =
+    try await ((query_as "SELECT name, age FROM person WHERE age > ?1").bind 18i64).fetch_all &pool
+
+  for person in adults
+    print "#{person.name} is #{person.age}"

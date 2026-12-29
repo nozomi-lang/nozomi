@@ -1,0 +1,33 @@
+use Rust.std.time.Duration
+use Rust.tokio.sync.mpsc.{Receiver, Sender, channel}
+use Rust.tokio.time.sleep
+
+// What `tokio::select!` does in Rust.
+
+enum Event
+  | Job String
+  | Closed
+  | Late
+
+let async next_job (jobs: &mut Receiver<String>) : Event =
+  match await jobs.recv with
+    | Some job -> .Job job
+    | None -> .Closed
+
+let async too_late () : Event =
+  await sleep (Duration.from_secs 5)
+  .Late
+
+let async main () =
+  let (send, mut jobs): (Sender<String>, Receiver<String>) = channel 10
+  _ = await send.send "tea"
+  _ = await send.send "coffee"
+  drop (move send)
+
+  while true
+    match await race (next_job (&mut jobs)) too_late with
+      | .Job job -> print "make #{job}"
+      | .Closed -> break
+      | .Late -> print "nothing to do"
+
+  print "done"

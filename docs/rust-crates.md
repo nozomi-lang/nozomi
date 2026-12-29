@@ -727,6 +727,40 @@ enum Shape deriving Rust.serde.Serialize
   | Empty
 ```
 
+## Instead of a Macro
+
+Nozomi can't call the macros of a crate. For the common ones there is another way, and each
+program here runs in the crate tests:
+
+| Macro | Instead |
+| --- | --- |
+| `json!` of `serde_json` | [A struct with a derive, or a `Value`](../tests/rust-crates/attributes/json.nz) if only the running program knows the names |
+| `params!` of `rusqlite` | [A tuple](../tests/rust-crates/database/main.nz), as in `(name, 2.5)` |
+| `select!` of `tokio` | [`race` and an enum of events](../tests/rust-crates/events/main.nz), where each function gives one variant |
+| `query!` of `sqlx` | [`query_as` and a struct with `FromRow`](../tests/rust-crates/people/main.nz). Nothing checks the SQL before the program runs |
+
+`race` drops the future that loses, as `select!` does. So, as there, wait only for what loses
+nothing then, such as the `recv` of a channel.
+
+For any other macro, write a function around it in [a crate of your own](#your-own-crates). The
+[whole program](../tests/rust-crates/json_macro/main.nz) has this in `answers/src/lib.rs`:
+
+```rust
+use serde_json::json;
+
+pub fn answer(name: &str, count: u32, tags: &[String]) -> String {
+    json!({ "name": name, "count": count, "tags": tags }).to_string()
+}
+```
+
+With `answers = { path = "answers" }` in `package.toml`, Nozomi calls it like any function:
+
+```fsharp
+use Rust.answers.answer
+
+let main () = print (answer "tea" 3 ["green", "black"])
+```
+
 ## Rust's Own Library
 
 Rust's own library is there too, without a `package.toml`. Nozomi reads it from
@@ -970,7 +1004,7 @@ Nothing is lost if a crate ends the program with `std::process::exit`. Only
 
 ## What Is Missing
 
-- Macros, and types that a macro makes, such as the `Rule` of `pest`.
+- [Macros](#instead-of-a-macro), and types that a macro makes, such as the `Rule` of `pest`.
 - A derived operator of an enum, and derives for other traits of Rust's library, such as
   `Index` and `Deref` of `derive_more`.
 - A type of yours that a derive adds something to that only its macro knows, such as the

@@ -1,0 +1,5 @@
+[package]
+name = "events"
+
+[rust]
+tokio = { version = "1", features = ["sync", "time"] }

@@ -1160,7 +1160,8 @@ of the value with its own types in it, and a `HashMap` for a Map, so the order o
 a Map is lost there. The functions of the derived trait are there too: `Args.parse`
 for `deriving Rust.clap.Parser`. The attributes of a derive go on lines of their own
 above the type, a field or a variant, as in Rust: `#[serde(rename_all = "camelCase")]`,
-`#[arg(short, long)]`. They can't name a Nozomi function. Rust macros can't be used.
+`#[arg(short, long)]`. They can't name a Nozomi function. Rust macros can't be used, and
+[there is another way for the common ones](rust-crates.md#instead-of-a-macro).
 
 ## Tests
 

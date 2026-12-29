@@ -1,0 +1,3 @@
+use Rust.answers.answer
+
+let main () = print (answer "tea" 3 ["green", "black"])

@@ -1,0 +1,5 @@
+[package]
+name = "json_macro"
+
+[rust]
+answers = { path = "answers" }
