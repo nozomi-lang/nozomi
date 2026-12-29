@@ -1,0 +1,29 @@
+// What a future borrows is free again as soon as it is awaited, in the middle of a statement too.
+
+let async add (sum: &mut u32) (more: u32) =
+  _ = await Time.sleep (millis 1)
+  sum += more
+  *sum
+
+let async longest (names: &Vector<String>) : &String =
+  _ = await Time.sleep (millis 1)
+  (names.max_by fun name -> name.len).unwrap
+
+let async main () =
+  let mut sum: u32 = 1
+  sum = await race (add &mut sum 2) (add &mut 100 50)
+  sum = sum + await race (add &mut sum 3) (add &mut 100 50)
+  print "#{sum} #{await race (add &mut sum 1) (add &mut 100 50)}"
+
+  let mut left: u32 = 1
+  let mut right: u32 = 2
+  let pair = await within (secs 5) (join (add &mut left 1) (within (secs 1) (join (add &mut right 1) (add &mut 1 1))))
+  left = left + right
+  print "#{pair:?} #{left}"
+
+  let names = ["Ann", "Beatrix", "Cy"]
+  let name = await race (longest names) (longest names)
+  print name
+
+  if await race (add &mut sum 1) (add &mut 1 1) > 5 then sum = 0
+  print "#{sum}"

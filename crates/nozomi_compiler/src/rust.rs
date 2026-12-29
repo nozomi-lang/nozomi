@@ -2206,8 +2206,9 @@ impl{args} nz::Show for {name}{args} {{
         self.map.push((start..self.out.len(), e.span.clone()));
     }
 
-    /// A future as itself, without a box around it, if it is made here.
-    fn future(&mut self, e: &Expr) {
+    /// A future as itself, without a box around it, if it is made here. One that is awaited at
+    /// once can keep the futures that it is made of in place, so that nobody copies them.
+    fn future(&mut self, e: &Expr, is_awaited: bool) {
         match &e.kind {
             Kind::Call(f, xs) if self.async_calls.contains_key(f.as_str()) => {
                 // It holds itself, so it needs a box after all.
@@ -2241,7 +2242,7 @@ impl{args} nz::Show for {name}{args} {{
                     ", _>"
                 };
                 put!(self, "nz::{}{rust}{end}(", name.replace('.', "_"));
-                self.futures(xs);
+                self.futures(xs, is_awaited);
                 put!(self, ")");
             }
             Kind::Keeping(values, x) => {
@@ -2261,7 +2262,7 @@ impl{args} nz::Show for {name}{args} {{
 
                 if self.makes_future(x) {
                     put!(self, "async move {{ (");
-                    self.future(x);
+                    self.future(x, true);
                     put!(self, ").await }} }}");
                 } else {
                     // The function runs now, and only its future later.
@@ -2287,10 +2288,12 @@ impl{args} nz::Show for {name}{args} {{
             _ => self.expr(e),
         }
     }
-    fn futures(&mut self, xs: &[Expr]) {
+    fn futures(&mut self, xs: &[Expr], is_pinned: bool) {
         for x in xs {
             if matches!(x.ty, Ty::Future(_)) {
-                self.future(x);
+                put!(self, "{}", if is_pinned { "std::pin::pin!(" } else { "" });
+                self.future(x, is_pinned);
+                put!(self, "{}", if is_pinned { ")" } else { "" });
             } else {
                 self.expr(x);
             }
@@ -2387,22 +2390,25 @@ impl{args} nz::Show for {name}{args} {{
     fn kind(&mut self, e: &Expr) {
         if self.makes_future(e) {
             put!(self, "nz::fut(");
-            self.future(e);
+            self.future(e, false);
             return put!(self, ")");
         }
 
         match &e.kind {
             Kind::Await(x) => {
-                put!(self, "(");
-                self.future(x);
-                put!(self, ").");
+                let has_futures =
+                    matches!(&x.kind, Kind::Std(_, xs) if xs.iter().any(|x| matches!(x.ty, Ty::Future(_))));
+                // They are gone at the end of the block, and so are their borrows.
+                put!(self, "{}", if has_futures { "({ " } else { "(" });
+                self.future(x, true);
+                put!(self, "{}", if has_futures { "." } else { ")." });
 
                 if let Kind::Call(f, _) = &x.kind {
                     let call = self.called(f, &x.span);
                     self.calls.extend(call.map(|(span, name)| (self.out.len(), Some(span), name)));
                 }
 
-                put!(self, "await");
+                put!(self, "await{}", if has_futures { " })" } else { "" });
             }
             Kind::Scope(..) | Kind::Keeping(..) => unreachable!("a future"),
             Kind::Unit => put!(self, "()"),
@@ -3089,7 +3095,7 @@ impl{args} nz::Show for {name}{args} {{
             }
             _ if n.starts_with("tasks.") => {
                 put!(self, "nz::{}(", n.replace('.', "_"));
-                self.futures(xs);
+                self.futures(xs, false);
                 put!(self, ")");
             }
             "print"
