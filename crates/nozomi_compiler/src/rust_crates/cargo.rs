@@ -2,6 +2,7 @@
 //! and describe them.
 
 use super::aliases::with_aliases;
+use super::futures::with_futures;
 use super::{Libraries, Problem, TOKIO};
 use crate::json::{parse, Json};
 use crate::packages::{lock_of_cargo, not_here, shown, with_cargo, without_comment, would_change, LOCKED, OFFLINE};
@@ -571,14 +572,25 @@ impl Package {
     /// The same for one crate that has a mistake or that `cargo doc` leaves out, away from the
     /// crates of the program.
     fn document_alone(&self, name: &str) -> Result<PathBuf, String> {
+        self.document_into("target/docs", name, &[])
+    }
+    fn document_into(&self, target: &str, name: &str, flags: &[&str]) -> Result<PathBuf, String> {
         let out = self
-            .cargo_into("target/docs")?
+            .cargo_into(target)?
             .args(["rustdoc", "--quiet", "--lib", "-p", self.id(name).unwrap_or(name), "--"])
             .args(AS_JSON)
+            .args(flags)
             .env("RUSTC_BOOTSTRAP", "1")
             .output();
         output(out)?;
-        Ok(self.dir.join("target/docs/doc"))
+        Ok(self.dir.join(target).join("doc"))
+    }
+
+    /// The same with everything that is private.
+    fn private_docs(&self, name: &str) -> Option<String> {
+        let folder = self.document_into("target/private", name, &["--document-private-items"]).ok()?;
+        let text = std::fs::read_to_string(folder.join(format!("{}.json", self.own_name(name)))).ok()?;
+        super::docs::slim(&text)
     }
 
     /// What `rustdoc` wrote about a crate, without what nobody reads.
@@ -586,6 +598,7 @@ impl Package {
         let file = folder.join(format!("{}.json", self.own_name(name)));
         let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
         let text = super::docs::slim(&text).ok_or_else(super::docs::unknown_format)?;
+        let text = with_futures(name, text, &|| self.private_docs(name));
         let docs = self.dir.join("docs");
         let _ = std::fs::create_dir_all(&docs);
         let id = self.id(name).unwrap_or(name);

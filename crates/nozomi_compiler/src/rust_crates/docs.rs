@@ -18,7 +18,7 @@ pub const MAX_DEPTH: usize = 1024;
 pub const SEEN: &str = "is_seen";
 
 /// Goes up when `slim` writes something else, so that what older versions wrote isn't used.
-pub const SLIM_VERSION: u32 = 7;
+pub const SLIM_VERSION: u32 = 8;
 
 pub struct Docs {
     pub name: String,
@@ -446,8 +446,14 @@ impl Docs {
     pub fn item(&self, id: Id) -> Option<&Json> {
         self.index.get(&id)
     }
+    pub fn items(&self) -> impl Iterator<Item = (Id, &Json)> {
+        self.index.iter().map(|(id, item)| (*id, item))
+    }
     pub fn declared(&self, id: Id) -> Option<&Declared> {
         self.declared.get(&id)
+    }
+    pub fn all_declared(&self) -> impl Iterator<Item = (Id, &Declared)> {
+        self.declared.iter().map(|(id, declared)| (*id, declared))
     }
     pub fn public(&self, id: Id) -> Option<&str> {
         self.public.get(&id).map(|p| p.as_str())

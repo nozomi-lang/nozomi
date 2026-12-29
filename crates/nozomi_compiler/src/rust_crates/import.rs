@@ -2398,10 +2398,34 @@ impl Importer {
         }
 
         if !["Pin", "Box"].iter().any(|n| declared.path.last().is_some_and(|last| last == n)) {
-            return Ok(None);
+            return Ok(self.awaited_unnamed(path, of, scope));
         }
 
         only_type_arg(path.has("args")).map_or(Ok(None), |t| self.awaited(t, scope))
+    }
+    /// What `await` gives for a future that only its crate can name, as in the
+    /// `fn read(&mut self, …) -> Read<'_, Self>` of `tokio`.
+    fn awaited_unnamed(&mut self, path: &Json, of: Id, scope: &Scope) -> Option<RustTy> {
+        let declared = scope.docs.declared(of)?;
+
+        if declared.kind != "struct" || STD.contains(&declared.path[0].as_str()) {
+            return None;
+        }
+
+        let (docs, own_id) = self.origin(&scope.docs, of).ok()?;
+        let imp = future_impl(&docs, own_id, inner(docs.item(own_id)?).1)?;
+
+        if self.public_path(&scope.docs, of, &declared.path).is_some() {
+            return None;
+        }
+
+        // The impl has its own names for the parameters.
+        let names = imp.get("for")?.get("resolved_path")?.get("args")?.get("angle_bracketed")?.get("args")?.items();
+        let names = names.iter().filter_map(|a| a.get("type")?.get("generic")?.str()).map(String::from);
+        let types = names.zip(self.args(path, scope).ok()?).collect();
+        let gives = Scope { docs: docs.clone(), types, ..scope.clone() };
+        let output = ids(imp.get("items")).into_iter().filter_map(|id| docs.item(id)).find(|i| name(i) == "Output")?;
+        self.ty(inner(output).1.get("type")?, &gives).ok()
     }
 
     fn signature(&mut self, item: &Json, name: &str, path: Path, scope: &Scope) -> Result<(FnDef, RustFn), Refused> {
@@ -3529,15 +3553,7 @@ impl Importer {
 
     /// The method that `await` calls, if this type is a future or becomes one.
     fn future(&mut self, p: &Pending, data: &Json, scope: &Scope) -> Option<FnDef> {
-        let is_future = |imp: &&Json| {
-            let tr = imp.has("trait").and_then(|t| t.get("id")).and_then(id).and_then(|id| p.docs.declared(id));
-            let tr = tr.filter(|tr| STD.contains(&tr.path[0].as_str())).and_then(|tr| tr.path.last());
-            tr.is_some_and(|tr| tr == "Future" || tr == "IntoFuture")
-                && imp.has("blanket_impl").is_none()
-                && is_for_the_type(imp, p.id)
-        };
-        let impls = ids(data.get("impls")).into_iter().filter_map(|id| p.docs.item(id));
-        let imp = impls.map(|i| inner(i).1).find(is_future)?;
+        let imp = future_impl(&p.docs, p.id, data)?;
         let full = format!("{}.{INTO_FUTURE}", p.name);
         let scope = Scope { is_result: true, ..scope.clone() };
 
@@ -4977,6 +4993,19 @@ fn learn(made: &RustTy, given: &RustTy, types: &mut HashMap<String, RustTy>) {
 /// Is this `impl … for Type`, and not `for &Type`?
 fn is_for_the_type(imp: &Json, ty: Id) -> bool {
     imp.get("for").and_then(|f| f.get("resolved_path")).and_then(|p| p.get("id")).and_then(id) == Some(ty)
+}
+
+/// What makes this type a future, or something that becomes one.
+pub(super) fn future_impl<'a>(docs: &'a Docs, of: Id, data: &'a Json) -> Option<&'a Json> {
+    let is_it = |imp: &&Json| {
+        let tr = imp.has("trait").and_then(|t| t.get("id")).and_then(id).and_then(|id| docs.declared(id));
+        let tr = tr.filter(|tr| STD.contains(&tr.path[0].as_str())).and_then(|tr| tr.path.last());
+        tr.is_some_and(|tr| tr == "Future" || tr == "IntoFuture")
+            && imp.has("blanket_impl").is_none()
+            && is_for_the_type(imp, of)
+    };
+    let impls = ids(data.get("impls")).into_iter().filter_map(|id| docs.item(id));
+    impls.map(|i| inner(i).1).find(is_it)
 }
 
 fn is_from(tr: &Json) -> bool {

@@ -1,0 +1,17 @@
+/// `pour` and `next` give futures whose types are private in the crate.
+use Rust.later.pots.{Pot, PoursExt, Row}
+
+let async main () =
+  let mut pot = Pot [1u8, 2, 3, 4, 5]
+  let mut cup: Vector<u8> = Vector.filled 3 0
+
+  while true
+    match await pot.pour &mut cup with
+      | Ok n -> print "#{n} #{cup:?}"
+      | Err problem ->
+        print problem
+        break
+
+  let mut names: Row<String> = Row ["milk", "tea"]
+  let first = await names.next
+  print "#{first:?} #{await names.next:?} #{await names.next:?}"

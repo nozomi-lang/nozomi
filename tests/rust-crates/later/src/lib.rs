@@ -1,5 +1,7 @@
 //! Async functions that need no runtime: another thread wakes them.
 
+pub mod pots;
+
 use std::future::{Future, IntoFuture};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};

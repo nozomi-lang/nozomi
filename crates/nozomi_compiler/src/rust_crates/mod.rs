@@ -1,7 +1,7 @@
 //! Rust crates, for `use Rust.regex.Regex`.
 //!
 //! `package.toml` lists the crates. `cargo.rs` builds them and asks `rustdoc`
-//! what is in them, `aliases.rs` finds what that leaves out, `docs.rs` reads
+//! what is in them, `aliases.rs` and `futures.rs` find what that leaves out, `docs.rs` reads
 //! the answer, and `import.rs` turns what the program uses into Nozomi
 //! declarations without bodies. The checker treats those like any others. `lower/rust_calls.rs` and `rust/convert.rs` make
 //! calls to them real calls of the crate.
@@ -9,6 +9,7 @@
 mod aliases;
 mod cargo;
 mod docs;
+mod futures;
 mod import;
 
 pub use cargo::{
