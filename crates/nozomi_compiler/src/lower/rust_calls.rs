@@ -754,7 +754,7 @@ impl<'a> Lowerer<'a> {
             .rust_version(n, "from_str", to)
             .filter(|d| is_from_str(&self.crates.fns[&format!("{n}.{}", d.name)][0].path))
         else {
-            if self.crates.aliases.contains(&self.crates.inside(to)) {
+            if self.crates.parsed.contains(&self.crates.inside(to)) {
                 return ex(Kind::Std("rust.parse", vec![text]), Ty::Result(bx(to.clone()), bx(Ty::Str)), span);
             }
 

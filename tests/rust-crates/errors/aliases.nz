@@ -1,0 +1,6 @@
+use Rust.shapes.{Sizes, Stock}
+
+/// Only the `Table` that is a `Stock` has a `Display`.
+let main () =
+  print Stock.new
+  print Sizes.new

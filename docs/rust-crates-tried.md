@@ -1,7 +1,7 @@
 # Rust Crates We Tried
 
 We took 40 popular Rust crates and wrote a short program for each in Nozomi, most of them after
-an example in the documentation of the crate. This page says how that went: 29 work, 10 work if
+an example in the documentation of the crate. This page says how that went: 30 work, 9 work if
 you write something in another way, and one doesn't work yet.
 
 This was tried on 29 December 2026, on macOS 27.2 with an Apple processor and Rust 1.100.1. Each
@@ -41,6 +41,7 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | tempfile 3.27.0 | Write a file for a short time and read it |
 | thiserror 2.0.27 | Give each error of an enum its text |
 | time 0.3.55 | Get the time now, and make a date |
+| toml 1.2.3 | Read a table, and print it |
 | unicode-segmentation 1.14.0 | Split a text into words and visible characters |
 | url 2.5.9 | Take a URL apart |
 | uuid 1.30.0 | Make a random id and read one |
@@ -66,7 +67,6 @@ A few things are written differently for all crates:
 | rayon 1.12.0 | `map` on a parallel iterator ([#108](https://github.com/nozomi-lang/nozomi/issues/108)) | [Use `par for`, or `map` first](#rayon) |
 | rusqlite 0.44.0 | The macro `params!` | [Use a tuple](#rusqlite) |
 | smallvec 2.0.0 | The macro `smallvec!`, `sort` ([#402](https://github.com/nozomi-lang/nozomi/issues/402)), and `v[0] = v[1] + v[2]` ([#431](https://github.com/nozomi-lang/nozomi/issues/431)) | [Use `from`, and a name for the value](#smallvec) |
-| toml 1.2.3 | `print` of a whole table ([#429](https://github.com/nozomi-lang/nozomi/issues/429)) | [Use `to_string` of the crate](#toml) |
 
 Somebody is already working on `sort` for smallvec.
 
@@ -192,16 +192,6 @@ let main () =
   let mut sorted = v.into_vec
   sorted.sort
   print "#{sorted:?}"
-```
-
-### toml
-
-```fsharp
-use Rust.toml.Table
-
-let main () =
-  let config: Table = try "name = 'tea'".parse
-  print (try Rust.toml.to_string &config)
 ```
 
 ## This Doesn't Work Yet

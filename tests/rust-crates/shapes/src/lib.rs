@@ -1818,6 +1818,12 @@ mod stock {
     pub type Stock = crate::Table<String, u32>;
     pub type Sizes = crate::Table<u32, u32>;
 
+    impl std::fmt::Display for Stock {
+        fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(out, "{} in stock", self.rows().count())
+        }
+    }
+
     impl std::str::FromStr for Stock {
         type Err = std::num::ParseIntError;
         fn from_str(text: &str) -> Result<Stock, Self::Err> {

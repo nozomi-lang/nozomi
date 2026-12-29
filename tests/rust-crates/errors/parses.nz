@@ -1,5 +1,7 @@
-use Rust.shapes.Nick
+use Rust.shapes.{Nick, Sizes}
 
 let main () =
   let nick: Nick = "tea".parse |> .unwrap
   print "#{nick:?}"
+  let sizes: Sizes = "1=2".parse |> .unwrap
+  print sizes.rows.len

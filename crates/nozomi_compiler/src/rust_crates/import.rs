@@ -511,11 +511,7 @@ impl Importer {
                     Found::Function(full)
                 }
                 "type_alias" => {
-                    let known = self.alias(&docs, id);
-                    let whole = |t: &&RustTy| !t.any(&|t| matches!(t, RustTy::Param(_)));
-                    self.crates.aliases.extend(known.as_ref().ok().filter(whole).cloned());
-
-                    match known.map_err(|why| (format!("`{full}` can't be used yet: {why}"), None))? {
+                    match self.alias(&docs, id).map_err(|why| (format!("`{full}` can't be used yet: {why}"), None))? {
                         RustTy::Named(name, args) if args.iter().all(|a| matches!(a, RustTy::Param(_))) => {
                             if self.crates.types[&name].is_struct {
                                 Found::Struct(name)
@@ -3077,7 +3073,7 @@ impl Importer {
                 .unwrap_or_else(|| tr.rsplit("::").next().unwrap_or(tr));
             let is_known = matches!(
                 short,
-                "Copy" | "Clone" | "Send" | "Sync" | "Display" | "Debug" | "PartialEq" | "Ord" | "Hash"
+                "Copy" | "Clone" | "Send" | "Sync" | "Display" | "Debug" | "PartialEq" | "Ord" | "Hash" | "FromStr"
             );
             if !is_known {
                 continue;
@@ -3109,6 +3105,7 @@ impl Importer {
                 "Sync" if is_general => ty.sync = on_threads(imp),
                 "Display" => ty.display = true,
                 "Debug" => ty.debug = true,
+                "FromStr" => self.crates.parsed.push(RustTy::Named(p.name.clone(), for_args.clone())),
                 _ => {}
             }
 

@@ -246,7 +246,7 @@ let page (url: Url) = Page { pairs: url.query_pairs.collect, url }
   need such files, give Rust the value that has the path, such as the `DirEntry`.
 
 `parse` makes a value of a Rust type that has `FromStr`, if something says which type it is.
-As for numbers, the error is a text:
+As for numbers, the error is a text. `T.from_str` gives the error of the crate:
 
 ```fsharp
 use Rust.std.net.IpAddr

@@ -12,13 +12,13 @@ const NEWEST_FORMAT: f64 = 61.0;
 
 /// How deep the JSON can be. Rust allows 128 types in each other, and each takes 6 or 7
 /// levels here.
-const MAX_DEPTH: usize = 1024;
+pub const MAX_DEPTH: usize = 1024;
 
 /// Marks a type parameter whose values a program can see, in a field or a variant.
 pub const SEEN: &str = "is_seen";
 
 /// Goes up when `slim` writes something else, so that what older versions wrote isn't used.
-pub const SLIM_VERSION: u32 = 5;
+pub const SLIM_VERSION: u32 = 6;
 
 pub struct Docs {
     pub name: String,
@@ -362,13 +362,16 @@ impl Docs {
     pub fn seen_as(&self, path: &[String]) -> Option<Id> {
         self.declared.iter().find(|(_, d)| d.path == path).map(|(id, _)| *id)
     }
-    /// The `type` lines that give this type another name.
+    /// The `type` lines that give a type of a crate another name, and which type that is.
+    pub fn aliases(&self) -> impl Iterator<Item = (Id, Id)> + '_ {
+        self.index.iter().filter(|(_, item)| inner(item).0 == "type_alias").filter_map(|(alias, item)| {
+            let of = inner(item).1.get("type")?.get("resolved_path")?.get("id").and_then(id)?;
+            Some((*alias, of))
+        })
+    }
+    /// The other names of this type.
     pub fn aliases_of(&self, of: Id) -> Vec<Id> {
-        let leads_to = |item: &Json| {
-            let target = inner(item).1.get("type").and_then(|t| t.get("resolved_path")?.get("id")).and_then(id);
-            inner(item).0 == "type_alias" && target == Some(of)
-        };
-        self.index.iter().filter(|(_, item)| leads_to(item)).map(|(id, _)| *id).collect()
+        self.aliases().filter(|a| a.1 == of).map(|a| a.0).collect()
     }
     /// The item of this crate that was declared at `path`.
     pub fn find(&self, path: &[String]) -> Option<Id> {

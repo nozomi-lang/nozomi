@@ -1,1 +1,2 @@
 4: error[missing-impl]: a text can't be parsed into a `Rust.shapes.Nick`: Rust's `FromStr` isn't there for it
+6: error[missing-impl]: a text can't be parsed into a `Rust.shapes.Table<u32, u32>`: Rust's `FromStr` isn't there for it

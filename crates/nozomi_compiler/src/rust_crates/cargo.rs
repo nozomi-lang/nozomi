@@ -1,6 +1,7 @@
 //! `package.toml`, and the runs of Cargo that build a program's Rust crates
 //! and describe them.
 
+use super::aliases::with_aliases;
 use super::{Libraries, Problem};
 use crate::json::{parse, Json};
 use crate::packages::{lock_of_cargo, not_here, shown, with_cargo, without_comment, would_change, LOCKED, OFFLINE};
@@ -400,9 +401,22 @@ impl Package {
         let file = self.dir.join(format!("target/docs/doc/{own}.json"));
         let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
         let text = super::docs::slim(&text).ok_or_else(super::docs::unknown_format)?;
-        let _ = std::fs::create_dir_all(self.dir.join("docs"));
+        let docs = self.dir.join("docs");
+        let _ = std::fs::create_dir_all(&docs);
+        let text = match self.files.get(id) {
+            Some(file) => with_aliases(name, text, &|| self.rustc_with(name, file), &docs),
+            None => text,
+        };
         let _ = std::fs::write(&kept, &text).and_then(|_| std::fs::write(&stamp, built));
         Ok(text)
+    }
+
+    /// The `rustc` of the crates, for a file that uses this one.
+    fn rustc_with(&self, name: &str, file: &Path) -> Command {
+        let mut rustc = rust().map(|r| r.rustc()).unwrap_or_else(|_| Command::new("rustc"));
+        rustc.arg(format!("--extern={name}={}", file.display()));
+        rustc.args(self.libraries.folders.iter().map(|f| format!("-Ldependency={}", f.display())));
+        rustc
     }
 
     /// When Cargo wrote a crate of the program, which it does again when anything in it

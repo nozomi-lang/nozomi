@@ -1,11 +1,12 @@
 //! Rust crates, for `use Rust.regex.Regex`.
 //!
 //! `package.toml` lists the crates. `cargo.rs` builds them and asks `rustdoc`
-//! what is in them, `docs.rs` reads its answer, and `import.rs` turns what the
-//! program uses into Nozomi declarations without bodies. The checker treats
-//! those like any others. `lower/rust_calls.rs` and `rust/convert.rs` make
+//! what is in them, `aliases.rs` finds what that leaves out, `docs.rs` reads
+//! the answer, and `import.rs` turns what the program uses into Nozomi
+//! declarations without bodies. The checker treats those like any others. `lower/rust_calls.rs` and `rust/convert.rs` make
 //! calls to them real calls of the crate.
 
+mod aliases;
 mod cargo;
 mod docs;
 mod import;
@@ -50,9 +51,9 @@ pub struct Crates {
     /// The associated types of traits, by the name of a `RustTy::Assoc`, and what
     /// each impl says they are.
     pub families: HashMap<String, Vec<RustFamily>>,
-    /// The types that the program names by an alias, such as `toml::Table`. `rustdoc` leaves
-    /// out a trait of another crate that is written for the alias.
-    pub aliases: Vec<RustTy>,
+    /// The types with `FromStr`. What `rustdoc` says about it has no methods if a crate wrote it
+    /// for an alias, such as `toml::Table`.
+    pub parsed: Vec<RustTy>,
     /// The traits that types of the program have an `impl` for, by `Rust.my_engine.System`.
     pub traits: HashMap<String, RustTrait>,
 }

@@ -19,5 +19,6 @@ let main () =
 
   let stock: Stock = "tea=3\nrice=5".parse |> .unwrap
   print "#{stock.find "rice":?}"
+  print stock
   let broken: Result<Stock, String> = "tea=many".parse
   print "#{broken:?}"

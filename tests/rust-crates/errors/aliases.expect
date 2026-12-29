@@ -1,0 +1,1 @@
+6: error[missing-impl]: `Rust.shapes.Table<u32, u32>` has no `Display`, so `#{…}` can't show it

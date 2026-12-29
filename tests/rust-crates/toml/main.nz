@@ -1,0 +1,12 @@
+use Rust.toml.{Table, Value}
+
+/// `toml` writes the `Display` of a `Table` for that name of its `Map<String, Value>`.
+let main () =
+  let table: Table = try "a = 1".parse
+  print table
+
+  let value: Value = try "[1, 2]".parse
+  print value
+
+  let wrong: Result<Table, String> = "a =".parse
+  print wrong.is_err
