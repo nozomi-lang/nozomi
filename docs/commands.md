@@ -7,7 +7,7 @@
 | `nozomi add regex` | Adds a Rust crate to `package.toml`. With `--path folder` or `--git address` it adds a [package](packages.md) |
 | `nozomi remove name` | Removes a package or a Rust crate from `package.toml` |
 | `nozomi update` | Gets newer versions of the packages and Rust crates, and prints them. A name chooses one |
-| `nozomi run file.nz` | Checks and runs a program. It compiles only what the interpreter can't run, such as Rust crates, `async` and `par for` |
+| `nozomi run file.nz` | Checks and runs a program. It compiles only what the interpreter can't run, such as Rust crates, `async`, `par for` and `par_sort` |
 | `nozomi run --check-unsafe file.nz` | Runs a program slowly, and stops at the first wrong use of memory. It needs Miri, and says how to install it |
 | `nozomi eval 'expression'` | Prints what an expression gives, such as `7` for `1 + 2 * 3`. See [below](#one-expression) |
 | `nozomi build file.nz` | Makes a native program. When it crashes, it shows the line and the calls that led there, as `run` does. It still exits with code 1 if the reader of its error output has closed the pipe. On a Mac it needs files in `~/Library/Caches/nozomi` for the calls, so another computer shows only the line. [Below](#what-nozomi-keeps) is all that it keeps |

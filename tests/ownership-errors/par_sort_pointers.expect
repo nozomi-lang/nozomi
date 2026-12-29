@@ -1,0 +1,2 @@
+10: error[data-race]: this can't be used by several threads: a `Place` stays on the thread that made it
+12: error[data-race]: `start` can't be used by several threads: a `ConstPtr<u32>` stays on the thread that made it

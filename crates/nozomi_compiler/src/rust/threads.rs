@@ -9,7 +9,7 @@
 //! a call through a `dyn` for each pixel of an image takes longer than the work itself. An
 //! `async` function has one for all.
 
-use crate::core::{Expr, Kind, Program, Stmt, Ty};
+use crate::core::{is_on_all_cores, Expr, Kind, Program, Stmt, Ty};
 use nozomi_syntax::table::{HashMap, HashSet, New};
 
 /// A parameter of a function: their name and number.
@@ -123,7 +123,8 @@ fn source(e: &mut Expr) -> &mut Expr {
 }
 /// Does this part of the runtime call a function that it gets right there?
 fn calls_here(name: &str) -> bool {
-    ["steps.", "items.", "vector.", "option.", "result."].iter().any(|part| name.starts_with(part))
+    !is_on_all_cores(name)
+        && ["steps.", "items.", "vector.", "option.", "result."].iter().any(|part| name.starts_with(part))
 }
 
 impl Walk<'_> {

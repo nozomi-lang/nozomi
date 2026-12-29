@@ -1,0 +1,13 @@
+// Several threads compare the items.
+struct Place
+  start: *const u32
+  number: u32
+
+let main () =
+  let n: u32 = 1
+  let start = Ptr.from_ref &n
+  let mut places = [Place { start, number: 1 }]
+  places.par_sort_by .number
+  let mut xs: Vector<u32> = [3, 1, 2]
+  xs.par_sort_by fun x -> *x + unsafe start.read
+  print "#{places.len}"

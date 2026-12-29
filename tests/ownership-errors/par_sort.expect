@@ -1,0 +1,3 @@
+7: error[data-race]: `par_sort_by` calls this function from several threads, so it can't change `calls`
+13: error[data-race]: `par_sort_by` calls this function from several threads, so it can't change `calls`
+16: error[data-race]: `sort_in` calls this function from several threads, so it can't change `calls`

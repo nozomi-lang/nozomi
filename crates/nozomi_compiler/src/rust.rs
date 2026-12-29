@@ -66,6 +66,7 @@ const TASKS: &str = include_str!("runtime/tasks.rs");
 const LOCKS: &str = include_str!("runtime/locks.rs");
 const SMALL_BLOCKS: &str = include_str!("runtime/small_blocks.rs");
 const SORT_GROUPS: &str = include_str!("runtime/sort_groups.rs");
+const PAR_SORT: &str = include_str!("runtime/par_sort.rs");
 const CALLS: &str = include_str!("runtime/calls.rs");
 const UTF8: &str = include_str!("runtime/utf8.rs");
 const TUPLES: &str = include_str!("runtime/tuples.rs");
@@ -215,7 +216,7 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
 }
 
 /// All that the runtime of a program can have.
-const RUNTIME_SOURCES: [&str; 25] = [
+const RUNTIME_SOURCES: [&str; 26] = [
     RUNTIME,
     PROGRAM,
     LARGE_STACK,
@@ -238,6 +239,7 @@ const RUNTIME_SOURCES: [&str; 25] = [
     LOCKS,
     SMALL_BLOCKS,
     SORT_GROUPS,
+    PAR_SORT,
     CALLS,
     UTF8,
     TUPLES,
@@ -437,7 +439,7 @@ impl<'a> Printer<'a> {
     }
     /// Can the program have threads of Rust's library?
     fn starts_threads(&self) -> bool {
-        let starts_some = ["nz::par_", "nz::net_", "nz::running_", "nz::process_"];
+        let starts_some = ["nz::par_", "nz::vector_par_", "nz::net_", "nz::running_", "nz::process_"];
         starts_some.iter().any(|name| self.out.contains(name))
     }
     fn runtime_of_program(&mut self, has_lanes: bool) {
@@ -465,7 +467,8 @@ impl<'a> Printer<'a> {
             String::new()
         };
 
-        let has_threads = self.out.contains("nz::par_");
+        let has_par_sort = self.out.contains("nz::vector_par_sort");
+        let has_threads = has_par_sort || self.out.contains("nz::par_");
         let starts_tasks = ["nz::run(", "nz::run_beside_tokio(", "nz::Fut<"];
         let has_tasks = !self.async_calls.is_empty() || starts_tasks.iter().any(|name| self.out.contains(name));
         self.out.push_str(RUNTIME);
@@ -487,6 +490,10 @@ impl<'a> Printer<'a> {
             // Threads of Rust can have a `CoreChannel` too, and nobody counts those.
             let can_count = has_core_waiters && parts.contains(&PROGRAM) && !self.program.crates.is_used();
             self.out.push_str(if can_count { COUNTED_THREADS } else { UNCOUNTED_THREADS });
+        }
+
+        if has_par_sort {
+            self.out.push_str(PAR_SORT);
         }
 
         let has_running = self.out.contains("nz::running_");
@@ -3310,22 +3317,30 @@ impl{args} nz::Show for {name}{args} {{
                 self.expr(&xs[1]);
                 put!(self, ")){after}");
             }
-            "vector.sort_by" => {
+            "vector.sort_by" | "vector.par_sort_by" => {
                 let is_cheap = matches!(&xs[1].kind, Kind::Closure { body, .. } if is_simple(body, ""));
-                let (before, after) = if takes_wide(&xs[1]) { ("nz::by_lend(", ")") } else { ("", "") };
-                put!(self, "nz::vector_sort_by(");
+                let (before, after) = match takes_wide(&xs[1]) {
+                    true if n == "vector.par_sort_by" => ("nz::par_by_lend(", ")"),
+                    true => ("nz::by_lend(", ")"),
+                    false => ("", ""),
+                };
+                put!(self, "nz::{}(", n.replace('.', "_"));
                 self.expr(&xs[0]);
                 put!(self, ", {before}");
                 self.expr(&xs[1]);
                 put!(self, "{after}, {is_cheap})");
             }
-            "vector.sort" | "vector.sort_with" => {
+            "vector.sort" | "vector.sort_with" | "vector.par_sort" | "vector.par_sort_with" => {
                 let has_borrows = matches!(xs[0].ty.strip(), Ty::Vector(t) if self.program.holds(t));
                 put!(self, "nz::{}(", n.replace('.', "_"));
                 self.expr(&xs[0]);
 
                 if let Some(order) = xs.get(1) {
-                    let (before, after) = if takes_wide(order) { ("nz::by_lend_2(", ")") } else { ("", "") };
+                    let (before, after) = match takes_wide(order) {
+                        true if n == "vector.par_sort_with" => ("nz::par_by_lend_2(", ")"),
+                        true => ("nz::by_lend_2(", ")"),
+                        false => ("", ""),
+                    };
                     put!(self, ", {before}");
                     self.expr(order);
                     put!(self, "{after}");

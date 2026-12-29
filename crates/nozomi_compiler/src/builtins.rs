@@ -26,7 +26,7 @@ pub type Span = std::ops::Range<usize>;
 pub const STAND_INS: &[&str] = &[
     "print x", "eprint x", "log x", "drop x", "replace &mut x y",
     "String: len is_empty lower upper trim trim_start trim_end lines words chars bytes parse clone share push_str push clear contains starts_with ends_with split replace repeat find find_from parse_base get",
-    "Vector: len is_empty pop first last last_mut clone share sum count max min reverse reversed sort enumerate push get contains insert remove swap split_off map filter fold any all find join zip sort_by sort_with extend take skip",
+    "Vector: len is_empty pop first last last_mut clone share sum count max min reverse reversed sort enumerate push get contains insert remove swap split_off map filter fold any all find join zip sort_by sort_with par_sort par_sort_by par_sort_with extend take skip",
     "Map: len is_empty keys values clone get get_mut insert remove contains_key",
     "integers: abs pow min max clamp div_ceil is_power_of_two next_power_of_two; floats: sqrt abs floor ceil round trunc fract ieee_eq min max clamp mul_add total_cmp; char: is_digit is_alphabetic is_alphanumeric is_whitespace is_uppercase is_lowercase is_punctuation to_digit lower upper",
     "Option: is_some is_none unwrap expect unwrap_or unwrap_or_else map; Result: is_ok is_err unwrap expect unwrap_or map map_err",
@@ -687,6 +687,7 @@ const ZERO_ARG: &[&str] = &[
     "list.min",
     "list.reverse",
     "list.sort",
+    "list.par_sort",
     "list.enumerate",
     "list.reversed",
     "list.collect",
@@ -881,6 +882,8 @@ const WITH_ARGS: &[&str] = &[
     "list.zip",
     "list.sort_by",
     "list.sort_with",
+    "list.par_sort_by",
+    "list.par_sort_with",
     "list.extend",
     "list.swap",
     "list.split_off",
@@ -1459,13 +1462,14 @@ pub fn call<'a>(
             l.borrow_mut().reverse();
             Ok(Value::Unit)
         }
-        "list.sort" => {
+        // A program that sorts on all cores is built before it runs. This is for the others that run it.
+        "list.sort" | "list.par_sort" => {
             let Value::List(l) = &r else { unreachable!() };
             let items = l.borrow().clone();
             *l.borrow_mut() = sorted(items, &mut |x, y| compare(x, y, span))?;
             Ok(Value::Unit)
         }
-        "list.sort_by" => {
+        "list.sort_by" | "list.par_sort_by" => {
             let Value::List(l) = &r else { unreachable!() };
             let f = a(0)?;
             let items = l.borrow().clone();
@@ -1480,7 +1484,7 @@ pub fn call<'a>(
             *l.borrow_mut() = keyed.into_iter().map(|p| p.1).collect();
             Ok(Value::Unit)
         }
-        "list.sort_with" => {
+        "list.sort_with" | "list.par_sort_with" => {
             let Value::List(l) = &r else { unreachable!() };
             let f = a(0)?;
             let items = l.borrow().clone();

@@ -79,6 +79,15 @@ impl Vector<T>
   /// Puts the items in the order that a function says. It gives a number below zero
   /// if the first one comes first: `xs.sort_with f64.total_cmp`.
   val sort_with : &mut self -> (&T -> &T -> i32) -> ()
+  /// The same as `sort`, on all cores. A short list is sorted by one core, which is faster.
+  /// While a long one is sorted, it needs memory for a second one. Inside a `par for` it uses
+  /// only the core that it is on.
+  val par_sort : &mut self -> ()
+  /// The same as `sort_by`, on all cores: see `par_sort`. Several threads call the function at
+  /// the same time, so it can't change anything outside of it.
+  val par_sort_by<K: Ord> : &mut self -> (&T -> K) -> ()
+  /// The same as `sort_with`, on all cores: see `par_sort_by`.
+  val par_sort_with : &mut self -> (&T -> &T -> i32) -> ()
 
   /// The items in order, smallest first. In a chain, it needs all items before it gives one.
   val sorted : &self -> Vector<&T>

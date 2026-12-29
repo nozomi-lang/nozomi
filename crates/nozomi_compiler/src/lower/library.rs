@@ -453,7 +453,7 @@ impl<'a> Lowerer<'a> {
                 return std("vector.append", vec![v, from, start, end], Ty::Unit);
             }
             "push" | "insert" | "remove" | "swap" | "split_off" | "pop" | "last_mut" | "reverse" | "sort"
-            | "extend" | "sort_by" | "sort_with" => {
+            | "extend" | "sort_by" | "sort_with" | "par_sort" | "par_sort_by" | "par_sort_with" => {
                 let v = self.borrow_mut(recv);
                 return match name {
                     "push" => {
@@ -482,6 +482,10 @@ impl<'a> Lowerer<'a> {
                     "reverse" => self.core_vector("reverse", vec![v], Ty::Unit, span),
                     "sort" if matches!(t, Ty::Int(_) | Ty::Char) => std("vector.sort_numbers", vec![v], Ty::Unit),
                     "sort" => std("vector.sort", vec![v], Ty::Unit),
+                    "par_sort" if matches!(t, Ty::Int(_) | Ty::Char) => {
+                        std("vector.par_sort_numbers", vec![v], Ty::Unit)
+                    }
+                    "par_sort" => std("vector.par_sort", vec![v], Ty::Unit),
                     "extend" => {
                         let more = match self.arg_type(&a(0)).strip() {
                             Ty::Named(..) => {
@@ -495,15 +499,17 @@ impl<'a> Lowerer<'a> {
                         let x = self.temp_mut(x);
                         self.core_vector("extend", vec![v, x], Ty::Unit, span)
                     }
-                    "sort_with" => {
+                    "sort_with" | "par_sort_with" => {
                         let t = t.by_ref();
                         let f = self.arg(&a(0), Some(&Ty::Fn(vec![t.clone(), t], bx(Ty::Int("i32")))));
-                        std("vector.sort_with", vec![v, f], Ty::Unit)
+                        let of = if name == "sort_with" { "vector.sort_with" } else { "vector.par_sort_with" };
+                        std(of, vec![v, f], Ty::Unit)
                     }
                     _ => {
                         let Ty::Fn(_, k) = self.arg_type(&a(0)) else { return self.no_std(name, span) };
                         let f = self.arg(&a(0), Some(&Ty::Fn(vec![t.by_ref()], k)));
-                        std("vector.sort_by", vec![v, f], Ty::Unit)
+                        let of = if name == "sort_by" { "vector.sort_by" } else { "vector.par_sort_by" };
+                        std(of, vec![v, f], Ty::Unit)
                     }
                 };
             }

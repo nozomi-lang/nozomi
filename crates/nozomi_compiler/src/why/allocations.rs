@@ -4,7 +4,7 @@
 //! Vector, String and Map are Nozomi too, so that is known for them as for any other function.
 
 use super::{text, walk, Found, Node};
-use crate::core::{has_any_part, DynType, Expr, Function, Iter, Kind, Program, Stmt, Ty, TypeKind};
+use crate::core::{has_any_part, is_on_all_cores, DynType, Expr, Function, Iter, Kind, Program, Stmt, Ty, TypeKind};
 use crate::link::Sources;
 use crate::rust::{extended_by_steps, pushed_parts};
 use crate::rust_crates::{RustTy, Text};
@@ -258,6 +258,7 @@ impl<'a> Places<'a> {
             "vector.sort" | "vector.sort_by" | "vector.sort_with" | "vector.sort_numbers" => {
                 "a long list needs memory while it is sorted"
             }
+            _ if is_on_all_cores(name) => "a long list needs memory for a second one while it is sorted",
             "steps.chunks" | "steps.windows" => "it makes a new list for each part",
             "lock.new" | "waiters.new" | "core.waiter" => "a lock has memory of its own",
             "tasks.spawn" | "tasks.spawn_fallible" | "tasks.spawn_isolated" => "a task has memory of its own",

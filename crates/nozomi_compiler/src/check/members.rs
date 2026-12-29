@@ -242,6 +242,13 @@ impl<'a> Checker<'a> {
             return Ty::Error;
         }
 
+        // A program that uses `rayon` means the ones of `rayon`.
+        if tn == "Vector" && name.starts_with("par_sort") {
+            if let Some(t) = self.trait_member(&rt, name, span) {
+                return t;
+            }
+        }
+
         if let Some((params, ret)) = self.known_method(&rt, tn, name, span) {
             return if params.len() == 1 { ret } else { Ty::Fn(params[1..].to_vec(), ret.into()) };
         }
@@ -329,7 +336,7 @@ impl<'a> Checker<'a> {
             if let (Ty::Con(_, args), "Vector") = (rt, key) {
                 match name {
                     "fill_next" => self.need_unsafe(span, "calling `fill_next`"),
-                    "sort" | "max" | "min" => self.need(&args[0], "Ord", span),
+                    "sort" | "par_sort" | "max" | "min" => self.need(&args[0], "Ord", span),
                     "contains" => self.need(&args[0], "Eq", span),
                     "join" => self.need(&args[0], "Display", span),
                     _ => {}
@@ -377,7 +384,9 @@ impl<'a> Checker<'a> {
                 self.require_kind(&ret, Kind::Num, span, &format!("`{name}`"));
             }
 
-            if let ("sort_by", Some(FnParam { ty: Ty::Fn(_, by), .. })) = (name, params.get(1)) {
+            self.is_parallel |= key == "Vector" && name.starts_with("par_sort");
+
+            if let ("sort_by" | "par_sort_by", Some(FnParam { ty: Ty::Fn(_, by), .. })) = (name, params.get(1)) {
                 self.need(by, "Ord", span);
             }
 
@@ -929,7 +938,7 @@ const SEARCHES: &[&str] = &[
 const BUILT_IN: &str = "len is_empty lower upper trim trim_start trim_end clone share lines words chars bytes parse parse_base push_str push clear \
     contains starts_with ends_with split replace repeat find find_from get count pop first last iter collect sum product max min \
     reverse reversed sort enumerate insert remove map filter filter_map flat_map take_while skip_while chunks windows \
-    fold any all join zip sort_by sort_with swap split_off \
+    fold any all join zip sort_by sort_with par_sort par_sort_by par_sort_with swap split_off \
     extend take skip read write drop_in_place add copy_from as_const is_null spawn spawn_isolated load store \
     fetch_add fetch_sub keys values contains_key abs pow mul_add sqrt floor ceil round trunc fract clamp ieee_eq total_cmp is_digit \
     is_alphabetic is_alphanumeric is_whitespace is_uppercase is_lowercase is_punctuation to_digit is_some is_none unwrap expect \
@@ -996,7 +1005,7 @@ pub(super) fn builtin_method(key: &str, name: &str) -> Option<&'static str> {
         ("Vector", "clone" | "share" | "iter" | "collect" | "reversed") => "Vector<T> -> Vector<T>",
         ("Vector", "sum" | "product") => "Vector<T> -> T",
         ("Vector", "max" | "min") => "Vector<T> -> T?",
-        ("Vector", "reverse" | "sort") => "Vector<T> -> ()",
+        ("Vector", "reverse" | "sort" | "par_sort") => "Vector<T> -> ()",
         ("Vector", "enumerate") => "Vector<T> -> Vector<(usize, T)>",
         ("Vector", "push") => "Vector<T> -> T -> ()",
         ("Vector", "get") => "Vector<T> -> usize -> T?",
@@ -1010,8 +1019,8 @@ pub(super) fn builtin_method(key: &str, name: &str) -> Option<&'static str> {
         ("Vector", "find") => "Vector<T> -> (T -> bool) -> T?",
         ("Vector", "join") => "Vector<T> -> String -> String",
         ("Vector", "zip") => "Vector<T> -> Vector<U> -> Vector<(T, U)>",
-        ("Vector", "sort_by") => "Vector<T> -> (T -> K) -> ()",
-        ("Vector", "sort_with") => "Vector<T> -> (T -> T -> i32) -> ()",
+        ("Vector", "sort_by" | "par_sort_by") => "Vector<T> -> (T -> K) -> ()",
+        ("Vector", "sort_with" | "par_sort_with") => "Vector<T> -> (T -> T -> i32) -> ()",
         ("Vector", "swap") => "Vector<T> -> usize -> usize -> ()",
         ("Vector", "split_off") => "Vector<T> -> usize -> Vector<T>",
         ("Vector", "extend") => "Vector<T> -> Vector<T> -> ()",

@@ -58,6 +58,8 @@ fn known_as(name: &str) -> &'static [&'static str] {
         "peek" => &["first", "last"],
         "sort_unstable" => &["sort"],
         "sort_by_key" => &["sort_by"],
+        "par_sort_unstable" => &["par_sort"],
+        "par_sort_by_key" => &["par_sort_by"],
         "powf" | "powi" => &["pow"],
         "popcount" | "bit_count" => &["count_ones"],
         _ => &[],

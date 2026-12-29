@@ -142,6 +142,7 @@ fn has_default(t: &RustTy) -> bool {
 /// back into the slice.
 fn keeps_length(name: &str) -> bool {
     matches!(name, "swap" | "fill" | "reverse" | "sort" | "sort_by" | "sort_with" | "last_mut")
+        || name.starts_with("par_sort")
 }
 /// A list seen through a borrow holds borrows. This place starts at a variable
 /// that owns the list, so its parts are owned too.

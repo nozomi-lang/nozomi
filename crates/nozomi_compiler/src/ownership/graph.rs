@@ -1692,6 +1692,10 @@ impl Builder<'_> {
                 b.nodes[first..].iter_mut().filter(is_place).for_each(|n| n.is_lending = false);
             }
 
+            if is_on_all_cores(name) {
+                b.sorts_on_threads(name, xs);
+            }
+
             b.use_all(&values, &e.span);
             b.give_functions(name, xs, &values, &e.span);
             let lent = b.given_back(name, xs, &values);
@@ -2389,7 +2393,7 @@ impl Builder<'_> {
         self.use_all(&[items], span);
 
         if let (true, Iter::Items(x)) = (par, iter) {
-            self.goes_to_threads(None, &item, Need::Send, true, &x.span);
+            self.goes_to_threads(None, &item, Need::Send, Threads::OfParFor, &x.span);
         }
 
         self.repeat(head, true, |b| {
@@ -2402,7 +2406,13 @@ impl Builder<'_> {
             if par {
                 for c in captures(&b.nodes[start..], first, false) {
                     let name = b.locals[c.place.local].name.clone();
-                    b.goes_to_threads(name.as_deref(), &b.type_within(&c.place), Need::Sync, true, &c.span);
+                    b.goes_to_threads(
+                        name.as_deref(),
+                        &b.type_within(&c.place),
+                        Need::Sync,
+                        Threads::OfParFor,
+                        &c.span,
+                    );
                 }
             }
         });
@@ -2457,7 +2467,7 @@ impl Builder<'_> {
 
         for need in f.to_threads.iter().filter(|t| t.0 == i).map(|t| if t.1 { Need::Sync } else { Need::Send }) {
             if !matches!(x.kind, Kind::Closure { .. }) {
-                self.goes_to_threads(None, of, need, false, &x.span);
+                self.goes_to_threads(None, of, need, Threads::OfRust, &x.span);
                 continue;
             }
 
@@ -2469,41 +2479,88 @@ impl Builder<'_> {
                 // A closure with a `&` to it shares it.
                 let need = if is_own || how == How::Change { need } else { Need::Sync };
                 let name = self.locals[place.local].name.clone();
-                self.goes_to_threads(name.as_deref(), &self.type_within(&place), need, false, &span);
+                self.goes_to_threads(name.as_deref(), &self.type_within(&place), need, Threads::OfRust, &span);
             }
         }
 
         value
     }
 
-    /// Another thread gets the variable `name`, or a value if there is no name: in the body of
-    /// a `par for`, or through a Rust function.
-    fn goes_to_threads(&mut self, name: Option<&str>, ty: &Ty, need: Need, is_par: bool, span: &Span) {
+    /// `method` is one that sorts a Vector on all cores, maybe with a function.
+    fn sorts_on_threads(&mut self, method: &str, xs: &[Expr]) {
+        let of = Threads::OfSort(method.trim_start_matches("vector.par_").trim_end_matches("_numbers"));
+        let errors = self.errors.len();
+
+        if let Ty::Vector(item) = xs[0].ty.strip() {
+            // They move, and two threads may compare the same one.
+            self.goes_to_threads(None, item, Need::Send, of, &xs[0].span);
+
+            if self.errors.len() == errors {
+                self.goes_to_threads(None, item, Need::Sync, of, &xs[0].span);
+            }
+        }
+
+        let Some(function) = xs.get(1).filter(|_| self.errors.len() == errors) else { return };
+
+        if let Ty::Fn(_, key) = function.ty.strip() {
+            self.goes_to_threads(None, key, Need::Send, of, &function.span);
+        }
+
+        if matches!(function.kind, Kind::Closure { .. }) {
+            let captures = self.bodies.last().map(|b| b.captures.as_slice()).unwrap_or_default();
+            let captures: Vec<_> = captures.iter().map(|c| (c.place.clone(), c.span.clone())).collect();
+
+            for (place, span) in captures {
+                let name = self.locals[place.local].name.clone();
+                self.goes_to_threads(name.as_deref(), &self.type_within(&place), Need::Sync, of, &span);
+            }
+        }
+    }
+
+    /// Another thread gets the variable `name`, or a value if there is no name.
+    fn goes_to_threads(&mut self, name: Option<&str>, ty: &Ty, need: Need, of: Threads, span: &Span) {
         let Some(stays) = threads::stays(self.program, ty, need) else { return };
         let is_rc = matches!(&stays, Ty::Named(n, _) if n == "Rust.std.rc.Rc");
 
         let (why, help) = if threads::stays(self.program, &stays, Need::Send).is_some() {
-            let help = match is_rc {
-                true => "use `Rust.std.sync.Arc`",
-                false if is_par => "use an ordinary `for`, or tasks",
-                false => "make it on the thread that uses it",
+            let help = match of {
+                _ if is_rc => "use `Rust.std.sync.Arc`".into(),
+                Threads::OfParFor => "use an ordinary `for`, or tasks".into(),
+                Threads::OfRust => "make it on the thread that uses it".into(),
+                Threads::OfSort(sort) => format!("use `{sort}`, which stays on this thread"),
             };
             (format!("a `{stays}` stays on the thread that made it"), help)
         } else {
-            let help = match name {
-                None if is_par => "write `move` before the list, so that each item goes to one thread",
-                _ => "put it in a `Mutex`",
+            let help = match (of, name) {
+                (Threads::OfParFor, None) => {
+                    "write `move` before the list, so that each item goes to one thread".into()
+                }
+                (Threads::OfSort(sort), None) => format!("use `{sort}`, which stays on this thread"),
+                _ => "put it in a `Mutex`".into(),
             };
             (format!("only one thread at a time can use a `{stays}`"), help)
         };
 
         let what = name.map_or("this".into(), |name| format!("`{name}`"));
-        let used = if is_par { "used in a `par for`" } else { "given to another thread" };
+        let used = match of {
+            Threads::OfParFor => "used in a `par for`",
+            Threads::OfRust => "given to another thread",
+            Threads::OfSort(_) => "used by several threads",
+        };
         self.errors.push(CheckError {
-            help: Some(help.into()),
+            help: Some(help),
             ..CheckError::new("data-race", span, format!("{what} can't be {used}: {why}"))
         });
     }
+}
+
+/// Who has the other threads.
+#[derive(Clone, Copy)]
+enum Threads<'a> {
+    OfParFor,
+    OfRust,
+    /// `par_sort_by`, and here it is the name of the method that uses only one thread.
+    OfSort(&'a str),
 }
 
 /// The borrows that `Lending` means with `i` and `inside`, in a call of `f`.

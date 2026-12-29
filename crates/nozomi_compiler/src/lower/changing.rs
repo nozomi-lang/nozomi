@@ -39,8 +39,8 @@ struct Given {
 #[derive(Default)]
 struct Calls {
     given: HashMap<Param, Vec<Given>>,
-    /// The parameters that are called in a `par for`.
-    in_threads: Vec<(Param, Span)>,
+    /// The parameters that several threads call, and what makes them do that.
+    in_threads: Vec<(Param, Span, String)>,
     /// The functions with a parameter that was found just now.
     again: Vec<String>,
 }
@@ -164,7 +164,7 @@ impl Walk<'_, '_> {
             return;
         }
 
-        let in_threads = value.calls.iter().map(|&i| ((self.by.clone(), i), span.clone()));
+        let in_threads = value.calls.iter().map(|&i| ((self.by.clone(), i), span.clone(), "par for".into()));
         self.calls.in_threads.extend(in_threads);
 
         if let Some((what, at)) = &value.changes {
@@ -173,6 +173,18 @@ impl Walk<'_, '_> {
             e.notes = vec![(at.clone(), format!("it changes {what} here"))];
             e.help = Some(check::RACE_HELP.into());
         }
+    }
+    /// The method `name` of a Vector calls it from several threads.
+    fn share(&mut self, name: &str, arg: &Expr, value: &FnValue) {
+        let name = name.trim_start_matches("vector.");
+        let calls = value.calls.iter().map(|&i| ((self.by.clone(), i), arg.span.clone(), name.to_string()));
+        self.calls.in_threads.extend(calls);
+        let Some((what, at)) = &value.changes else { return };
+        let message = format!("`{name}` calls this function from several threads, so it can't change {what}");
+        let e = self.l.error("data-race", &arg.span, message);
+        e.notes = vec![(at.clone(), format!("it changes {what} here"))];
+        let other = name.trim_start_matches("par_");
+        e.help = Some(format!("count in an `Atomic`, or use `{other}`, which calls it from one thread"));
     }
     /// What this is given to can call it more often than once.
     fn need_again(&mut self, arg: &Expr, value: &FnValue) {
@@ -350,6 +362,10 @@ impl Walk<'_, '_> {
                 for x in xs {
                     let found = self.value(x);
                     self.lend(x, &found.value, &x.span);
+
+                    if is_on_all_cores(name) {
+                        self.share(name, x, &found.value);
+                    }
 
                     if !is_called_once(name) {
                         self.need_again(x, &found.value);
@@ -617,10 +633,14 @@ impl Lowerer<'_> {
 
         self.is_used = true;
 
-        for (param, at) in &calls.in_threads {
+        for (param, at, by) in &calls.in_threads {
             for giver in calls.givers(param) {
                 let mut e = giver.error("data-race", "calls this function from several threads");
-                e.notes.push((at.clone(), "it is called here, in a `par for`".into()));
+                let here = match by.as_str() {
+                    "par for" => "it is called here, in a `par for`".into(),
+                    by => format!("it is given to `{by}` here"),
+                };
+                e.notes.push((at.clone(), here));
                 let is_in_rust = p.listed.iter().any(|f| f.span == giver.at);
                 let help = if is_in_rust { "leave out the `&mut` in the `.nzi`" } else { check::RACE_HELP };
                 e.help = Some(help.into());

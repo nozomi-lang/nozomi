@@ -1,0 +1,40 @@
+/// The order can be one of the program's own, and `n` is a thing that only its text shows.
+struct Word deriving Clone, Eq
+  text: String
+  number: u32
+
+impl Ord for Word
+  let cmp &self (other: &Self) : i32 = other.number.cmp self.number
+
+let words (count: u32) (different: u32) : Vector<Word> =
+  let mut state: u32 = 9
+  let mut all = Vector.new
+  for i in 0..count
+    state = state *% 1103515245 +% 12345
+    all.push (Word { text: "word #{i}", number: (state >> 8) % different })
+  all
+
+let are_same (a: &Vector<Word>) (b: &Vector<Word>) : bool =
+  a.len == b.len && (a.zip b |> .all (fun (a, b) -> a.text == b.text))
+
+let main () =
+  let compared: Atomic<u64> = Atomic.new 0
+  for different in [1u32, 2, 500, 1000000]
+    let start = words 300000 different
+    let (mut a, mut b) = (start.clone, start.clone)
+    a.sort
+    b.par_sort
+    print "#{different}: #{are_same &a &b}"
+
+    let (mut a, mut b) = (start.clone, start.clone)
+    a.sort_by fun w -> (w.number % 7, w.number)
+    b.par_sort_by fun w -> (w.number % 7, w.number)
+    print "by a key: #{are_same &a &b}"
+
+    let (mut a, mut b) = (start.clone, move start)
+    a.sort_by fun w -> w.text.len
+    b.par_sort_with fun x y ->
+      _ = compared.fetch_add 1 .Relaxed
+      x.text.len.cmp y.text.len
+    print "in an order: #{are_same &a &b}"
+  print (compared.load .Relaxed > 300000)

@@ -1,0 +1,73 @@
+/// Sorting on all cores gives what `sort` gives, also for equal items.
+struct Person deriving Clone
+  name: String
+  age: u32
+  place: u32
+
+let random (count: u32) (different: u32) : Vector<u32> =
+  let mut state: u32 = 7
+  let mut all = Vector.new
+  for _ in 0..count
+    state = state *% 1103515245 +% 12345
+    all.push ((state >> 8) % different)
+  all
+
+let oldest_first<T: Ord + Clone> (xs: &Vector<T>) : Vector<T> =
+  let mut all = xs.clone
+  all.par_sort
+  all.reverse
+  all
+
+let by (order: &Person -> &Person -> i32) (people: &mut Vector<Person>) = people.par_sort_with order
+
+let main () =
+  let mut wrong: u32 = 0
+  for count in [0u32, 1, 2, 50, 60000]
+    for different in [1u32, 3, 1000, 4000000]
+      let numbers = random count different
+
+      let (mut a, mut b) = (numbers.clone, numbers.clone)
+      a.sort
+      b.par_sort
+      if a != b then wrong += 1
+      // In order already, and the other way round.
+      b.par_sort
+      if a != b then wrong += 1
+      b.reverse
+      b.par_sort
+      if a != b then wrong += 1
+      if oldest_first numbers != (a.reversed.map (fun x -> *x) |> .collect) then wrong += 1
+
+      if different != 1 then
+        let people: Vector<Person> =
+          numbers.enumerate.map (fun (i, n) -> Person { name: "p#{n}", age: *n, place: u32.truncate_from i })
+            |> .collect
+        let places people = people.map (fun (p: &Person) -> p.place) |> .collect
+        let (mut a, mut b) = (people.clone, people.clone)
+        a.sort_by .age
+        b.par_sort_by .age
+        if places a != places b then wrong += 1
+        let (mut a, mut b) = (people.clone, people.clone)
+        a.sort_by fun p -> p.name.clone
+        b.par_sort_by fun p -> p.name.clone
+        if places a != places b then wrong += 1
+        let (mut a, mut b) = (people.clone, people.clone)
+        a.sort_with fun x y -> y.age.cmp x.age
+        by (fun x y -> y.age.cmp x.age) &mut b
+        if places a != places b then wrong += 1
+
+        let mut texts: Vector<String> = people.map (fun p -> p.name.clone) |> .collect
+        let mut lent: Vector<&String> = people.map (fun p -> &p.name) |> .collect
+        texts.par_sort
+        lent.par_sort
+        if !texts.is_sorted || !(texts.zip lent |> .all (fun (a, b) -> a == b)) then wrong += 1
+
+  // Smaller lists, on threads that work already.
+  let mut lists: Vector<Vector<u32>> = (1..5).map (fun n -> random 60000 (n * 100)) |> .collect
+  par for mut list in lists
+    list.par_sort
+  if !(lists.all .is_sorted) then wrong += 1
+
+  let mut parts = [2.5, -1.0, 0.5]
+  parts.par_sort_with f64.total_cmp
+  print "#{wrong} wrong, #{parts:?}"

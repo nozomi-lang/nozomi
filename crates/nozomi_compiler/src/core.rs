@@ -441,6 +441,11 @@ pub fn has_here(p: &Program, t: &Ty, seen: &mut Vec<Ty>) -> bool {
 pub fn has_part(p: &Program, t: &Ty, part: &Ty, seen: &mut Vec<Ty>) -> bool {
     has_any_part(p, t, &|t| t == part, seen)
 }
+/// Does this part of the runtime call the function that it gets from several threads?
+pub fn is_on_all_cores(name: &str) -> bool {
+    name.starts_with("vector.par_")
+}
+
 /// Is there one that `is_part` is true for?
 pub fn has_any_part(p: &Program, t: &Ty, is_part: &dyn Fn(&Ty) -> bool, seen: &mut Vec<Ty>) -> bool {
     is_part(t)

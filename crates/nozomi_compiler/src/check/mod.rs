@@ -1319,6 +1319,9 @@ pub fn changes_builtin(ty: &str, name: &str) -> bool {
                 | "sort"
                 | "sort_by"
                 | "sort_with"
+                | "par_sort"
+                | "par_sort_by"
+                | "par_sort_with"
                 | "extend"
         ),
         "Map" => matches!(name, "get_mut" | "insert" | "remove"),
