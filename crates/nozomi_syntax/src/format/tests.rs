@@ -624,7 +624,8 @@ while a &&
     assert_eq!(format(source), source);
 }
 
-/// The block after `then` is two spaces deeper than the line with its `if`.
+/// The block after `then` is two spaces deeper than the line with its `if`, and arms than
+/// the one with their `match`.
 #[test]
 fn a_long_condition_does_not_move_the_block() {
     for source in [
@@ -634,6 +635,8 @@ fn a_long_condition_does_not_move_the_block() {
         "let main () =\n  let y = if a &&\n      b then\n    1\n  else\n    2\n",
         "if a (if b &&\n    c then 1 else 2) then\n  print 1\n  print 2\n",
         "if a\n    && b\nthen\n  print 1\n  print 2\n",
+        "match f a\n    b with\n  | 1 -> 2\n  | _ -> 3\n",
+        "let main () =\n  let y = match f a\n      b with\n    | 1 -> 2\n    | _ -> 3\n",
     ] {
         assert_eq!(format(source), source);
     }

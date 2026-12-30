@@ -10,7 +10,7 @@ use std::collections::HashMap;
 pub(super) fn indentation(source: &str) -> String {
     let lexed = lex(source);
     let layouted = layout(&lexed);
-    let ifs = ifs(source);
+    let starts = starts(source);
 
     // The new column of every line that starts with a token.
     let mut columns: Vec<Option<u32>> = vec![None; lexed.lines.len()];
@@ -32,8 +32,8 @@ pub(super) fn indentation(source: &str) -> String {
             EventKind::Indent => {
                 // A header may take several lines (as in `while a &&`), and
                 // its body goes under the first. A closure's body goes under
-                // the line the closure starts on, and the one of an `if`
-                // under the line with the `if`.
+                // the line the closure starts on, and the one of an `if` or
+                // a `match` under the line with that word.
                 let own_line = |t: u32| lexed.tokens[t as usize].line as usize - 1;
                 let after_closure = last_token.is_some_and(|t: u32| {
                     matches!(
@@ -42,13 +42,13 @@ pub(super) fn indentation(source: &str) -> String {
                     )
                 });
 
-                let if_line = last_token.and_then(|t| {
-                    let start = ifs.get(&lexed.tokens[t as usize].range.start)?;
+                let first_line = last_token.and_then(|t| {
+                    let start = starts.get(&lexed.tokens[t as usize].range.start)?;
                     let at = lexed.tokens.binary_search_by_key(start, |t| t.range.start).ok()?;
                     Some(own_line(at as u32))
                 });
 
-                let opener = if_line.or(match head {
+                let opener = first_line.or(match head {
                     Some(h) if !after_closure && is_header(&lexed.tokens[h as usize], source) => Some(own_line(h)),
                     _ => last_line,
                 });
@@ -140,16 +140,18 @@ pub(super) fn indentation(source: &str) -> String {
     out
 }
 
-/// Where each `then` is, and the `if` it belongs to.
-fn ifs(source: &str) -> HashMap<usize, usize> {
+/// Where each `then` is, and the `if` it belongs to; each `with`, and its `match`.
+fn starts(source: &str) -> HashMap<usize, usize> {
     let view = View::new(source);
     let start = |id: u32| view.node(id).range.start;
+    let ifs = view.all(NodeKind::IfStmt).map(|id| (id, "then"));
+    let matches = view.all(NodeKind::MatchExpr).map(|id| (id, "with"));
 
-    view.all(NodeKind::IfStmt)
-        .filter_map(|id| {
+    ifs.chain(matches)
+        .filter_map(|(id, word)| {
             let kids = view.kids(id);
-            let then = kids.iter().find(|&&c| view.token(c) == "then")?;
-            Some((start(*then), start(kids[0])))
+            let end = kids.iter().find(|&&c| view.token(c) == word)?;
+            Some((start(*end), start(kids[0])))
         })
         .collect()
 }

@@ -19,8 +19,8 @@ let main () =
   for (a, b) in [(1, 2), (20, 30), (9, 4), (1, 30)]
     let text = match kind a
         b with
-          | "near" | "small" -> "close"
-          | other -> other
+      | "near" | "small" -> "close"
+      | other -> other
     print text
   let numbers: Vector<u32> = [1, 2, 3]
   let doubled = numbers.map fun n ->
