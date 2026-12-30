@@ -1,13 +1,13 @@
-for order in orders                  // borrows `orders`: `order` is a `&Order`
+for order in orders // borrows `orders`: `order` is a `&Order`
   ship order
 
-for mut item in cart.items           // borrows mutably: `item` is the item itself
+for mut item in cart.items // borrows mutably: `item` is the item itself
   item.qty += 1
 
-for order in move orders             // consumes `orders`
+for order in move orders // consumes `orders`
   archive.push order
 
-for (i, line) in text.lines.enumerate   // a call result is consumed
+for (i, line) in text.lines.enumerate // a call result is consumed
   print "#{i}: #{line}"
 
 while queue.has_items

@@ -58,7 +58,7 @@ fn rust_attributes(source: &str) -> Vec<Range<usize>> {
     }
 
     let view = View::new(source);
-    view.all(NodeKind::Attribute).into_iter().map(|a| view.node(a).range.clone()).collect()
+    view.all(NodeKind::Attribute).filter_map(|a| view.span(a)).map(|(start, end)| start..end).collect()
 }
 
 /// The parent node id of `node` (a fresh walk; both removal passes use it).

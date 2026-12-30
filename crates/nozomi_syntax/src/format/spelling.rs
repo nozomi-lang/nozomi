@@ -307,8 +307,8 @@ pub(super) fn closure_canonicalization(source: &str) -> String {
             }
 
             // `f (fun a b -> a + b)` has the parentheses already.
-            let has_parens = (source[..span_start].ends_with(" (") || source[..span_start].ends_with("\n("))
-                && source[end..].starts_with(')');
+            let before = source[..span_start].strip_suffix('(');
+            let has_parens = before.is_some_and(|b| b.ends_with([' ', '\t', '\n'])) && source[end..].starts_with(')');
             let around = usize::from(has_parens);
             edits.push((span_start - around, end + around, format!("({})", text(&op_tok.range))));
         }

@@ -290,6 +290,42 @@ fn block_comments_stay() {
     assert_eq!(format("let x=1 /* a */+2\n"), "let x = 1 /* a */+ 2\n");
 }
 
+/// Nothing is at the end of a line, and a text over several lines has the same spaces beside it.
+#[test]
+fn no_space_at_the_end_of_a_line() {
+    let bad = "let main () =  \n  print   \"x\"\n  let   a =  1u32\t\n  print\ta  \n   \n  print  (  1,  a  )   ";
+    assert_eq!(format(bad), "let main () =\n  print \"x\"\n  let a = 1u32\n  print a\n\n  print (1, a)");
+
+    assert_eq!(format("let a = f\t(fun x y ->  x + y)\n"), "let a = f (+)\n");
+
+    assert_eq!(format("let a =  1  \r\n  \r\nlet b = f  1\r\n"), "let a = 1\r\n\r\nlet b = f 1\r\n");
+    assert_eq!(format("let a = f  \"\n  x\"   2\n"), "let a = f \"\n  x\" 2\n");
+    assert_eq!(format("#[test]   let   f () = 1\n"), "#[test] let f () = 1\n");
+
+    // What a text, a comment or an attribute holds is as it was.
+    let kept = "/* a   b */\n#[cmd(name  =  \"x\")]\nstruct A\n  /// one   two\n  b: u32\n\nlet f () = \"a   #{b  +  1}   c\"\n";
+    assert_eq!(format(kept), kept);
+}
+
+/// Comments that stand below each other stay there, up to an empty line. Any other has one space.
+#[test]
+fn comments_that_line_up_stay() {
+    let table = "\
+let small = 1       // one
+let much_larger = 2 // two
+let none = 0
+let last = 5        // five
+                    // and more about it
+
+let alone = 3 // three
+let other = 4 // four
+";
+    assert_eq!(format(table), table);
+    let bad = table.replace("= 3 //", "= 3     //").replace("other = 4", "other  =   4").replace("much", "  much");
+    assert_eq!(format(&bad), table);
+    assert_eq!(format("let a = f   1   /* b */   2   /* c */\n"), "let a = f 1 /* b */ 2 /* c */\n");
+}
+
 /// `match &x` becomes `match x` (a place after `match` is
 /// borrowed, so the shared borrow is redundant).
 #[test]
@@ -608,7 +644,7 @@ let diff = a - b
 let wrong = a * b
 let bumped = count += 1
 let piped = xs |> map f
-let kept = a + b    // trailing comment
+let kept = a + b // trailing comment
 ";
     assert_eq!(format(bad), canonical);
     // Formatting is stable: canonical code formats to itself.
@@ -777,7 +813,7 @@ let pair = (1, 2)
 let swap (a, b) = a
 let q = query<(&mut Transform, &Velocity)>
 let broken = carrier.track a b c
-let kept = carrier.track a b   // trailing comment
+let kept = carrier.track a b // trailing comment
 let rewritten = f a b
 ";
     assert_eq!(format(bad), canonical);
@@ -909,7 +945,7 @@ match shape with
   | .Rect { width, height } -> width
 let click = button.on_click (fun { x, .. } -> x)
 let s = Vec { }
-let kept = Point { x: 1 }   // trailing comment
+let kept = Point { x: 1 } // trailing comment
 let array = [Point { x: 1 }, Point { y: 2 }]
 let ok = Ok (Db { handle })
 ";
@@ -960,9 +996,8 @@ let body = compute x in
     assert_eq!(format(canonical), canonical);
 }
 
-/// Two words of a line have one space between them. The run of spaces
-/// before a trailing comment keeps its alignment, and indentation keeps
-/// its own rule.
+/// Two words of a line have one space between them, and so does a comment
+/// at its end. Indentation keeps its own rule.
 #[test]
 fn extra_spaces_between_words_collapse_to_one() {
     let bad = "\
@@ -985,7 +1020,7 @@ let x = 1    // trailing comment
 print\t\"x\"
 ";
     let kept_canonical = "\
-let x = 1    // trailing comment
+let x = 1 // trailing comment
 print \"x\"
 ";
     assert_eq!(format(kept), kept_canonical);
@@ -1326,7 +1361,7 @@ fn read_only_argument_borrows_are_removed() {
     // A comment in the gap between `&` and the operand keeps its bytes
     // (the rewrite would eat it); only the `&` token goes. The gap holds
     // a line break too, which also keeps its bytes.
-    becomes("serve & // why\n  order\n", "serve  // why\n  order\n");
+    becomes("serve & // why\n  order\n", "serve // why\n  order\n");
 
     // A method keeps its `&`: only the types say whose method it is.
     becomes("carrier.label_for(&order)\n", "carrier.label_for &order\n");
@@ -1585,7 +1620,7 @@ fn rc_clones_become_shares() {
     // name the file does not bind to an `Rc`/`Arc`, and a file without
     // one at all — the fixtures' spellings.
     let stays = "let pixels_copy = pixels.clone()     // deep copy\nlet r = texture.clone()\n";
-    let kept = "let pixels_copy = pixels.clone     // deep copy\nlet r = texture.clone\n";
+    let kept = "let pixels_copy = pixels.clone // deep copy\nlet r = texture.clone\n";
     assert_eq!(format(stays), kept);
     assert_eq!(format(kept), kept); // stable
 

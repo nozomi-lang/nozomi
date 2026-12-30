@@ -652,22 +652,23 @@ pub(super) fn dot_colon_spacing(source: &str) -> String {
 /// A run of spaces or tabs between two neighbouring tokens on the same
 /// line collapses to one space, so `print   "x"` and `print "x"` have one
 /// format. Indentation is before the first token on a line, so it is not a
-/// gap here and keeps the indentation pass's column. A trailing comment is
-/// trivia rather than a token, so the run of spaces before it keeps its
-/// alignment; a gap holding a line break or a block comment keeps its
-/// bytes, and touching tokens are left to the pass that owns them.
+/// gap here and keeps the indentation pass's column. Comments are trivia
+/// rather than tokens, and `comment_spacing` has the spaces beside them.
+/// Touching tokens are left to the pass that owns them.
 ///
-/// A line with a `#` is left as it is: an attribute's `#[…]` is Rust, and
-/// `# …` may be a comment of another language.
+/// `# …` may be a comment of another language, so its line is left as it is.
+/// What is in an attribute's `#[…]` is Rust, which no pass changes.
 pub(super) fn word_spacing(source: &str) -> String {
     let lexed = lex(source);
-    let foreign: Vec<u32> = lexed.tokens.iter().filter(|t| t.text(source) == "#").map(|t| t.line).collect();
+    let is_attribute = |i: usize| lexed.tokens.get(i + 1).is_some_and(|t| t.text(source) == "[");
+    let foreign = lexed.tokens.iter().enumerate().filter(|(i, t)| t.text(source) == "#" && !is_attribute(*i));
+    let foreign: Vec<u32> = foreign.map(|(_, t)| t.line).collect();
     let mut edits: Vec<(usize, usize, &'static str)> = Vec::new();
 
     for pair in lexed.tokens.windows(2) {
         let (prev, next) = (&pair[0], &pair[1]);
 
-        if prev.multiline || next.multiline || prev.line != next.line || foreign.contains(&prev.line) {
+        if foreign.contains(&next.line) {
             continue;
         }
 
@@ -731,4 +732,79 @@ pub(super) fn keyword_spacing(source: &str) -> String {
     }
 
     apply_edits(source, dedupe_by_range(edits))
+}
+
+/// Pass 0: the space beside comments, and none at the end of a line.
+///
+/// The spaces before a comment at the end of a line stay where it stands below or above the
+/// next comment, with no empty line between them. A line that still gets shorter doesn't
+/// fit to the others yet, so those come last.
+pub(super) fn comment_spacing(source: &str) -> String {
+    let lexed = lex(source);
+    let mut edits: Vec<(usize, usize, String)> = Vec::new();
+    let mut before_comments = Vec::new();
+
+    for (i, space) in lexed.trivia.iter().enumerate().filter(|(_, t)| t.kind == TriviaKind::Whitespace) {
+        let std::ops::Range { start, end } = space.range;
+        let text = &source[start..end];
+        let next = lexed.trivia.get(i + 1).filter(|next| next.range.start == end);
+        let is_after_one = i > 0 && lexed.trivia[i - 1].range.end == start;
+
+        if let Some((breaks, indent)) = text.rsplit_once('\n') {
+            // A line can end with `\r\n`.
+            let breaks: String =
+                breaks.split('\n').map(|line| line.trim_matches([' ', '\t']).to_owned() + "\n").collect();
+            edits.push((start, end, breaks + indent));
+        } else if end == source.len() {
+            edits.push((start, end, String::new()));
+        } else if lexed.lines.binary_search(&start).is_ok() {
+            // The indentation of the first line.
+        } else if next.is_some_and(|next| ends_line(source, next)) {
+            before_comments.push((start, end));
+        } else if next.is_some() || is_after_one {
+            edits.push((start, end, " ".to_string()));
+        }
+    }
+
+    edits.retain(|(start, end, new)| source[*start..*end] != *new);
+
+    if edits.is_empty() {
+        let lines = comment_lines(source, &lexed);
+        let is_alone = |at: usize| {
+            let own = lexed.lines.partition_point(|&start| start <= at) - 1;
+            // The next comment, up to an empty line.
+            let fits = |line: Option<&Line>| line.is_some_and(|line| *line == lines[own]);
+            !fits(lines[..own].iter().rev().find(|line| **line != Line::Code))
+                && !fits(lines[own + 1..].iter().find(|line| **line != Line::Code))
+        };
+        let alone = before_comments.into_iter().filter(|&(start, end)| end > start + 1 && is_alone(end));
+        edits.extend(alone.map(|(start, end)| (start, end, " ".to_string())));
+    }
+
+    apply_edits(source, edits)
+}
+
+/// Is this a comment with nothing after it?
+fn ends_line(source: &str, comment: &Trivia) -> bool {
+    comment.kind.is_comment() && source[comment.range.end..].lines().next().unwrap_or("").trim().is_empty()
+}
+
+#[derive(Clone, PartialEq)]
+enum Line {
+    Empty,
+    Code,
+    /// The column where the comment at its end starts.
+    Comment(usize),
+}
+
+fn comment_lines(source: &str, lexed: &Lexed) -> Vec<Line> {
+    let kind = |line: &str| if line.trim().is_empty() { Line::Empty } else { Line::Code };
+    let mut lines: Vec<Line> = source.split('\n').map(kind).collect();
+
+    for comment in lexed.trivia.iter().filter(|t| ends_line(source, t)) {
+        let line = lexed.lines.partition_point(|&start| start <= comment.range.start) - 1;
+        lines[line] = Line::Comment(source[lexed.lines[line]..comment.range.start].chars().count());
+    }
+
+    lines
 }

@@ -3,15 +3,15 @@ let mut count: u32 = 0
 count += 1
 
 let mut ids = Vector.new
-ids.push order.id               // ids: Vector<u64>, from this line
+ids.push order.id // ids: Vector<u64>, from this line
 
                                 // help: write `let n: i64 = 42`
 let ratio = f64.from count / 2.0
 
 let rows = try Csv.parse text
-let rows = rows.filter .is_valid    // hides the first `rows`, which is unchanged
+let rows = rows.filter .is_valid // hides the first `rows`, which is unchanged
 let input = try Io.read_line
-let input = input.trim          // warning[shadow-type-change]: `String` becomes `&str`
+let input = input.trim // warning[shadow-type-change]: `String` becomes `&str`
 
 let left = x - 1
 shift x (-1)
@@ -41,6 +41,6 @@ print "parsed: #{expr:?}"                  // debug output
 let user: User? =
   try await db.query_opt sql"select id, name from users where id = #{id}"
 let history = try await sh"git log --oneline #{branch}"
-let page = html"<p>Hello, #{name}</p>"     // `name` is escaped
-let date = re"^\d{4}-\d{2}-\d{2}$"        // a bad pattern fails the build
+let page = html"<p>Hello, #{name}</p>" // `name` is escaped
+let date = re"^\d{4}-\d{2}-\d{2}$" // a bad pattern fails the build
 if date.matches input then print "a date"

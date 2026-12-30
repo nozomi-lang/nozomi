@@ -30,6 +30,53 @@ fn without_places(tree: &str) -> String {
     out + rest
 }
 
+/// The spaces between two tokens of a line, or after the last one. What is in an attribute is
+/// Rust.
+fn spaces(text: &str) -> Vec<std::ops::Range<usize>> {
+    let lexed = lex(text);
+    let mut found = Vec::new();
+    let mut i = 0;
+
+    while i < lexed.tokens.len() {
+        if lexed.tokens[i].text(text) == "#" {
+            let line = lexed.tokens[i].line;
+            i = match matching(&lexed, i + 1) {
+                Some(end) => end,
+                // `# …` can be a comment of another language.
+                None => lexed.tokens.iter().rposition(|t| t.line == line).unwrap_or(i),
+            };
+        }
+
+        let start = lexed.tokens[i].range.end;
+        let rest = &text[start..];
+        let end = start + rest.len() - rest.trim_start_matches([' ', '\t']).len();
+        let goes_on = !text[end..].starts_with('/') || lexed.tokens.get(i + 1).is_some_and(|t| t.range.start == end);
+        found.extend((end > start && goes_on).then_some(start..end));
+        i += 1;
+    }
+
+    found
+}
+
+/// A space that a line doesn't need.
+pub fn needless_space(text: &str) -> Option<String> {
+    let is_needless = |s: &std::ops::Range<usize>| &text[s.clone()] != " " || text[s.end..].starts_with('\n');
+    let space = spaces(text).into_iter().find(is_needless)?;
+    let start = text[..space.start].rfind('\n').map_or(0, |at| at + 1);
+    text[start..].lines().next().map(String::from)
+}
+
+/// The same program with more space wherever there is some.
+pub fn wider(rng: &mut Rng, source: &str) -> String {
+    let mut text = source.to_string();
+
+    for space in spaces(source).into_iter().rev() {
+        text.replace_range(space, ["  ", " ", "\t", "     "][rng.below(4)]);
+    }
+
+    text
+}
+
 /// The program after many small changes, and the comments that are new in it.
 pub fn changed(rng: &mut Rng, source: &str, tries: usize) -> (String, Vec<String>) {
     let mut text = source.to_string();

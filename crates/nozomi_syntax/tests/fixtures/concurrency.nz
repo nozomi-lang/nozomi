@@ -6,7 +6,7 @@ val upload_all : &[Item] -> async Result<(), TransferError>
 let async download_all urls =
   await Task.scope fun tasks ->
     for url in urls
-      tasks.spawn (download url)        // each child borrows its `url`
+      tasks.spawn (download url) // each child borrows its `url`
     Ok ()
 
 let async upload_all items =

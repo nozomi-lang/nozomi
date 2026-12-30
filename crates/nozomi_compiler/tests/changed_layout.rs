@@ -4,7 +4,7 @@
 mod common;
 
 use common::gen::shrink_source;
-use common::layout::{changed, meaning};
+use common::layout::{changed, meaning, needless_space, wider};
 use common::{setting, Rng};
 use nozomi_syntax::format::format;
 use std::collections::BTreeMap;
@@ -50,6 +50,10 @@ fn problem(source: &str, comments: &[String]) -> Option<(&'static str, String)> 
         let at = before.bytes().zip(after.bytes()).take_while(|(a, b)| a == b).count();
         let part = |text: &str| text.chars().skip(at.saturating_sub(60)).take(160).collect::<String>();
         return Some(("means something else", format!("{}\n{}\n{once}", part(&before), part(&after))));
+    }
+
+    if let Some(line) = needless_space(&once) {
+        return Some(("keeps a space", format!("{line}\n---\n{once}")));
     }
 
     let twice = format(&once);
@@ -101,4 +105,24 @@ fn programs_with_another_layout_are_formatted_right() {
     println!("{} files, {} comments", files.len(), kept.into_inner());
     let all: Vec<_> = wrong.into_values().collect();
     assert!(all.is_empty(), "{} wrong:\n{}", all.len(), all.join("\n"));
+}
+
+/// However many spaces are between two words, there is one way to write the line.
+#[test]
+fn more_space_changes_nothing() {
+    let mut rng = Rng(setting("NOZOMI_FUZZ_SEED").unwrap_or(1));
+    let mut wrong = Vec::new();
+
+    for file in programs() {
+        let source = std::fs::read_to_string(&file).unwrap();
+        let text = wider(&mut rng, &source);
+        let (before, after) = (format(&source), format(&text));
+
+        if before != after {
+            let lines = before.lines().zip(after.lines()).find(|(a, b)| a != b);
+            wrong.push(format!("{}: {lines:?}", file.display()));
+        }
+    }
+
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }

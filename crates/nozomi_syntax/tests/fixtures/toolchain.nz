@@ -1,6 +1,6 @@
 // src/order.nz, before order.nzi exists
 let ship_all orders carrier ~(dry_run = false) =
-  for mut order in orders             // no val line and no caller: what is `orders`?
+  for mut order in orders // no val line and no caller: what is `orders`?
     ...
 
 // draft printed for src/order.nz

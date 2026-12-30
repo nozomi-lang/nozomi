@@ -38,10 +38,10 @@ let rec eval expr =
     | .Add a b -> eval a + eval b
     | .Mul a b -> eval a * eval b
 
-let sum = .Add (.Num 1) (.Num 2)        // two boxes, written once in the enum
+let sum = .Add (.Num 1) (.Num 2) // two boxes, written once in the enum
 
 let mut cursor = Point { x: 1.0, y: 2.0 }  // Point shows its fields
 cursor.x += 0.5
 let order = Order.new 42                   // Order is abstract: a constructor
 
-let shipped = { order with status: .Shipped Time.now }   // inside `order`
+let shipped = { order with status: .Shipped Time.now } // inside `order`

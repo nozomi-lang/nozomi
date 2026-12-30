@@ -6,25 +6,25 @@ impl Cart
   let len &self = self.items.len
   let push &mut self item = self.items.push item
 
-let serve addr ~port ~(workers = 4) =     // private: the default is written here
+let serve addr ~port ~(workers = 4) = // private: the default is written here
   ...
 
-let finish (mut order) =                  // private: takes the order and changes it
+let finish (mut order) = // private: takes the order and changes it
   order.status = .Shipped Time.now
   order
 
-let swap (a, b) = (b, a)                  // swap<A, B> : (A, B) -> (B, A)
+let swap (a, b) = (b, a) // swap<A, B> : (A, B) -> (B, A)
 let subtotal items = items.sum_by .price
 
 impl Order
-  let total &self = subtotal self.items   // fixes `subtotal : &Vector<Item> -> Money`
+  let total &self = subtotal self.items // fixes `subtotal : &Vector<Item> -> Money`
 
                                           // help: let finish_all (orders: &mut Vector<Order>) =
 
-let subtotal (items: &[Item]) : Money =   // kept as written
+let subtotal (items: &[Item]) : Money = // kept as written
   items.sum_by .price
 
-let largest<T: Shape> (shapes: &[T]) =    // a bound is never inferred
+let largest<T: Shape> (shapes: &[T]) = // a bound is never inferred
   shapes.max_with fun a b -> a.area.total_cmp b.area
 
 let add_tax (price: Money) rate = price * (1.0 + rate)

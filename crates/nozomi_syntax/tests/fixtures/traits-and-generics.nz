@@ -25,7 +25,7 @@ impl Vector
   let extend_from_slice &mut self items =
     self.reserve items.len
     if T.IS_COPY then
-      unsafe self.append_bytes_of items   // one memcpy
+      unsafe self.append_bytes_of items // one memcpy
     else
       for item in items
         self.push item.clone

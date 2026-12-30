@@ -4,16 +4,16 @@ struct Particle
   vel: Vec3
   mass: f32
 
-let mut particles: Vector<Particle> = []       // stored as three arrays
+let mut particles: Vector<Particle> = [] // stored as three arrays
 for mut particle in particles
-  particle.pos += particle.vel                  // touches only pos and vel memory
+  particle.pos += particle.vel // touches only pos and vel memory
 
 const CRC_TABLE: [u32; 256] = crc32_table
 
 let extend_from_slice &mut self items =
   self.reserve items.len
   if T.IS_COPY then
-    unsafe self.append_bytes_of items     // one memcpy
+    unsafe self.append_bytes_of items // one memcpy
   else
     for item in items
       self.push item.clone
@@ -23,9 +23,9 @@ let fast_total = sum_simd values                // the fast path, chosen by name
 
 let histogram words =
   words.fold Map.new fun counts word ->
-    counts.with word (counts.get_or word 0 + 1)    // `counts` is moved: no copy
+    counts.with word (counts.get_or word 0 + 1) // `counts` is moved: no copy
 
-let shipped = { order with status: .Shipped Time.now }    // `order` is moved
+let shipped = { order with status: .Shipped Time.now } // `order` is moved
 
 let rec sum_to n acc = if n == 0 then acc else sum_to (n - 1) (acc + n)
 
@@ -60,7 +60,7 @@ val read_header : &Socket -> async Result<Header, ReadError>
 // src/header.nz
 let async read_header socket =
   let mut buffer = Buffer.new 512
-  let bytes = try await socket.read &mut buffer   // the bytes read, borrowed from `buffer`
+  let bytes = try await socket.read &mut buffer // the bytes read, borrowed from `buffer`
   Ok (try Header.parse bytes)
 
 // src/kernels.nzi
@@ -70,12 +70,12 @@ val dot : &[f32] -> &[f32] -> f32
 let dot a b =
   let mut sum = Relaxed.from 0.0
   for (x, y) in a.zip b
-    sum += Relaxed.from (x * y)            // may fuse and reorder: this sum vectorises
+    sum += Relaxed.from (x * y) // may fuse and reorder: this sum vectorises
   f32.from sum
 
 let mut hash: u64 = FNV_OFFSET
 for byte in bytes
-  hash = (hash ^ u64.from byte) *% FNV_PRIME    // wraps by definition, not a check removed
+  hash = (hash ^ u64.from byte) *% FNV_PRIME // wraps by definition, not a check removed
 
 // SAFETY: `i < items.len` is checked by the loop condition.
 let item = unsafe items.get_unchecked i

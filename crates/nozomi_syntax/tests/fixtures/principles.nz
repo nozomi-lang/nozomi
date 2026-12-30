@@ -10,10 +10,10 @@ impl Game
   let tick &mut self =
     for mut player in self.players
       player.update
-      self.write_log player.name        // borrows only `log`
+      self.write_log player.name // borrows only `log`
 
-let total = price * quantity                    // traps on overflow, in every build
-let mixed = state *% FNV_PRIME                  // wraps, because the operator says so
+let total = price * quantity // traps on overflow, in every build
+let mixed = state *% FNV_PRIME // wraps, because the operator says so
 // SAFETY: `i < items.len` is checked by the loop condition.
 let item = unsafe items.get_unchecked i
 
@@ -28,7 +28,7 @@ let add_word_counts report text =
     words.push word
   report.add (most_common words 10)         // then `words` and `arena` drop
 
-const CRC_TABLE: [u32; 256] = crc32_table       // runs in the compile-time interpreter
+const CRC_TABLE: [u32; 256] = crc32_table // runs in the compile-time interpreter
 
 // src/shapes.nzi
 val largest<T: Shape> : &[T] -> &T?
@@ -42,7 +42,7 @@ trait Shape
 trait Shape
   let describe &self = "a shape of area #{self.area}"
 
-let label = try carrier.print_label order      // a LabelError becomes .Label
+let label = try carrier.print_label order // a LabelError becomes .Label
 let region = try order.region else .NoCarrier order.home
 match order.status with
   | .Pending -> queue_label label
@@ -58,6 +58,6 @@ let ship_all orders carrier ~dry_run =
 
 // src/pricing.nz, private functions
 let subtotal items = items.map .price |> .sum
-let receipt_total (order: &Order) = subtotal order.items  // allowed, and fixes `subtotal`
+let receipt_total (order: &Order) = subtotal order.items // allowed, and fixes `subtotal`
 
-let swap (a, b) = (b, a)                     // swap<A, B> : (A, B) -> (B, A)
+let swap (a, b) = (b, a) // swap<A, B> : (A, B) -> (B, A)

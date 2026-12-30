@@ -24,7 +24,7 @@ mod view;
 mod wrapping;
 
 use crate::layout::{is_header, layout, EventKind};
-use crate::lexer::{lex, Keyword, Punct, Token, TokenKind, TriviaKind};
+use crate::lexer::{lex, Keyword, Lexed, Punct, Token, TokenKind, Trivia, TriviaKind};
 use crate::tree::NodeKind;
 use assert_parens::assert_parens;
 use calls::*;
@@ -51,8 +51,8 @@ pub use wrapping::wrapping_operator;
 /// (a dot touching what follows, a lower-case chain's
 /// left side touching), `in`/`else`/`then` keyword spacing (one space
 /// on both sides) and type-arrow `->` spacing (one space on both sides),
-/// one space between two tokens of a line (a trailing comment keeps its
-/// alignment),
+/// one space between two tokens of a line, and before a comment at its end
+/// unless comments stand below each other, no spaces at the end of a line,
 /// statement-`if` line breaking (one line when it fits in 80
 /// columns, two otherwise) and blank lines (a run of empty
 /// lines collapses to one). Everything else — continuation-line breaks and
@@ -102,6 +102,7 @@ const PASSES: &[(&str, fn(&str) -> String)] = &[
     ("dot_colon_spacing", dot_colon_spacing),
     ("keyword_spacing", keyword_spacing),
     ("word_spacing", word_spacing),
+    ("comment_spacing", comment_spacing),
     ("statement_if_lines", statement_if_lines),
     ("blank_lines", blank_lines),
     ("indentation", indentation),

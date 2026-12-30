@@ -40,7 +40,7 @@ let record_hit stats now =
   let guard = stats.lock in
     guard.hits += 1
     guard.last_seen = now
-  Log.info "hit recorded"         // the lock was released above
+  Log.info "hit recorded" // the lock was released above
 
 // src/echo.nzi
 val echo : TcpStream -> &Wait -> async Result<(), EchoError>

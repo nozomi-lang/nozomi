@@ -11,7 +11,7 @@ let apply_discount order percent =
   for mut item in order.items
     item.price = item.price.discounted percent
 
-let archive order store = store.push order          // `order` moves into the store
+let archive order store = store.push order // `order` moves into the store
 
 let mut order = try load_order 42
 report order carrier         // `report` borrows: its val line says `&Order`
@@ -62,17 +62,17 @@ let parse source = Parser.new source
 
 let write_report rows =
   let mut file = try File.create "report.csv"
-  try file.write_rows rows   // `file` is closed after this line
+  try file.write_rows rows // `file` is closed after this line
 
 let record_hit stats now =
   let mut guard = stats.lock in
     guard.hits += 1
     guard.last_seen = now
-  log "hit recorded"         // the lock was released above
+  log "hit recorded" // the lock was released above
 
 let conn = try pool.take
 let rows = try conn.query sql"select id, total from orders"
-drop conn                    // back to the pool; `rows` lives on
+drop conn // back to the pool; `rows` lives on
 for row in rows
   render row
 

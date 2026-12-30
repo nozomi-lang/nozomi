@@ -13,7 +13,7 @@ let describe &self =
 
 let retry &mut self =
   match &mut self.status with
-    | .Failed attempts -> attempts += 1        // the field itself
+    | .Failed attempts -> attempts += 1 // the field itself
     | _ -> ()
 
 let shipping_cost order dest =

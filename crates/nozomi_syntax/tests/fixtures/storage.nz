@@ -1,8 +1,8 @@
-let names: Vector<String> = []                       // global heap, nothing allocated yet
+let names: Vector<String> = [] // global heap, nothing allocated yet
 
 let arena = Arena.new
 let mut words: Vector<&str, &Arena> = Vector.new_in arena
 words.push "hi"
                                                      // arena freed at end of scope
 
-try buffer.try_push byte     // Result<(), AllocError>, for kernels and embedded
+try buffer.try_push byte // Result<(), AllocError>, for kernels and embedded

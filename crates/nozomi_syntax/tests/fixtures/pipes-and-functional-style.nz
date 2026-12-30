@@ -1,10 +1,10 @@
 let report = path |> try Fs.read |> .lines |> parse_rows |> summarise
 let size = max (abs delta) limit
 let page = render (summarise (parse_rows text))
-let rows = try Fs.read path |> .lines       // a one-step pipe into a method
+let rows = try Fs.read path |> .lines // a one-step pipe into a method
 
-let shown = base + fee |> with_tax |> round_to 2 |> format_price   // (base + fee) is piped
-let ok = price |> add_tax 0.25 |> round_to 2 |> to_cents == expected   // compares the result
+let shown = base + fee |> with_tax |> round_to 2 |> format_price // (base + fee) is piped
+let ok = price |> add_tax 0.25 |> round_to 2 |> to_cents == expected // compares the result
 
 let slug = String.trim >> String.lower >> (String.replace _ " " "-")
 let url = "/posts/#{slug title}"
