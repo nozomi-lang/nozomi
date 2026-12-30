@@ -1,7 +1,9 @@
 # Installing Nozomi
 
-There are no finished programs to download yet, so build it from source. It needs
-macOS or Linux, and [Rust](https://rustup.rs) 1.95 or newer:
+There are no finished programs to download yet, so build it from source. You need macOS
+or Linux, Git, a C compiler (`xcode-select --install`, or `sudo apt install gcc`) and
+[Rust](https://rustup.rs) 1.95 or newer. It takes a few minutes. If you have just
+installed Rust, open a new terminal first.
 
 ```sh
 git clone https://github.com/nozomi-lang/nozomi

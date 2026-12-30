@@ -244,8 +244,9 @@ library in C for it, takes 0.18 s.
 
 ## Install
 
-You need macOS or Linux, and [Rust](https://rustup.rs) 1.95 or newer. It takes about a
-minute:
+You need macOS or Linux, Git, a C compiler (`xcode-select --install`, or `sudo apt install
+gcc`) and [Rust](https://rustup.rs) 1.95 or newer. It takes a few minutes. If you have just
+installed Rust, open a new terminal first.
 
 ```sh
 git clone https://github.com/nozomi-lang/nozomi
