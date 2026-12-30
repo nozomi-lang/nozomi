@@ -2118,3 +2118,10 @@ fn what_stops_a_program_is_named() {
     let hints: Vec<_> = err.lines().filter_map(|l| l.trim().strip_prefix("= help: ")).collect();
     assert_eq!(hints, [stop, later, "call an ordinary function without `!`"]);
 }
+
+#[test]
+fn a_name_for_a_chain_is_a_vector() {
+    let hint = "a chain with a name, as in `let ys = xs.map f`, is a Vector of its items: loop over it, or take the \
+                last one out with `.pop`. Only `xs.lazy.map f` keeps the chain itself, for one loop";
+    assert_eq!(hints_for("type-errors/chains_are_vectors.nz"), [hint, hint]);
+}

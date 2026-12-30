@@ -1,0 +1,6 @@
+// A name for a chain keeps its items, and not what comes next.
+let main () =
+  let words = ["a", "b"]
+  let mut left = words.map .clone
+  print "#{left.next:?}"
+  let mut rest = words.filter (_ != "a") |> .map .len |> .peekable

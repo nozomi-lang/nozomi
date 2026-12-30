@@ -1,0 +1,2 @@
+error[type-mismatch]: a `Vector<String>` has no field or method `next`
+error[type-mismatch]: a `Vector<usize>` has no field or method `peekable`
