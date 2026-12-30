@@ -30,8 +30,15 @@ let replaced () =
   opt = None
   print ((f.run) "hi")
 
+let kept_by_another () =
+  let mut kept: Vector<&String> = []
+  let keep = fun (s: &String) -> kept.push s
+  let mut h = Handler { run: fun s -> keep s }
+  (h.run) "hi"
+
 let main () =
   kept_outside
   kept_inside
   during_call
   replaced
+  kept_by_another

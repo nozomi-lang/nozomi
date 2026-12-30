@@ -2,3 +2,4 @@
 14: error[borrow-outlives-value]: a stored function can't keep a borrow of its argument
 22: error[borrow-conflict]: `fs` is still borrowed, so it can't be changed or moved here
 30: error[borrow-conflict]: `opt` is still borrowed, so it can't be changed or moved here
+36: error[borrow-outlives-value]: a stored function can't keep a borrow of its argument

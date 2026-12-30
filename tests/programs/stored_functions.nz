@@ -5,6 +5,28 @@ let twice<T> (f: T -> T) x = f (f x)
 
 let add (n: u32) = move fun (x: u32) -> x + n
 
+struct Count
+  of: () -> usize
+
+struct Pick
+  one: &String -> &String
+
+/// What the stored function calls or looks at can have borrows of its own.
+let looks_at_kept (words: &Vector<String>) =
+  let mut kept: Vector<&String> = []
+  let keep = fun (word: &String) -> kept.push word
+  keep &words[0]
+  let count = Count { of: fun () -> kept.len }
+  print (count.of ())
+
+  let same = fun (word: &String) -> word
+  let first = fun (_word: &String) -> &words[0]
+  let size = Count { of: fun () -> (same &words[1]).len }
+  let pick = Pick { one: fun word ->
+    print (first word)
+    word }
+  print "#{size.of ()} #{pick.one &words[1]}"
+
 let main () =
   let b = Button { on_click: fun x -> print x }
   (b.on_click) 3
@@ -17,3 +39,4 @@ let main () =
   let next = option.unwrap
   print (next 4)
   print (twice (add 2) 1)
+  looks_at_kept ["a", "word"]

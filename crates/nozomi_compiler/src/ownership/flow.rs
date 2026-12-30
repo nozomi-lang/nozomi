@@ -1975,7 +1975,8 @@ impl<'a> Flow<'a> {
                 self.lends_own(i, b);
             }
             Act::Stored { function, lends, .. } => {
-                let reached = self.reached(*function, state, Borrows::new());
+                // What the closure calls has parameters of its own, which nobody stores.
+                let reached = state.held(*function);
                 let params = reached.iter().filter_map(|&b| self.locals[self.borrowed(b).0.local].given.as_ref());
                 let params: Vec<&Given> = params.collect();
                 let given = |b: &usize| self.locals[self.borrowed(*b).0.local].given.as_ref();
@@ -1994,7 +1995,8 @@ impl<'a> Flow<'a> {
                     place.local >= first && place.is_behind_reference() && given(b).is_none()
                 };
                 let is_wrong = |b: &usize| if lends_any { !is_lent(b) && !is_passed_on(b) } else { given(b).is_some() };
-                let results = self.results_of(state, *function);
+                let results = reached.iter().map(|&b| self.borrowed(b).0.local);
+                let results: Vec<_> = results.filter(|&l| self.locals[l].result_of.is_some()).collect();
                 let wrong = results.iter().flat_map(|&l| state.held(l)).copied().find(is_wrong);
 
                 if let Some(b) = wrong {
@@ -2005,7 +2007,7 @@ impl<'a> Flow<'a> {
                     return self.too_brief(b, i, message);
                 }
 
-                for &b in &reached {
+                for &b in reached {
                     if self.closures.get(&self.borrowed(b).0.local) == Some(&true) {
                         return self.too_brief(b, i, "a stored function can't keep a borrow of its argument");
                     }
