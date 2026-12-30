@@ -356,6 +356,12 @@ impl Checker<'_> {
     pub(super) fn function_hint(&self, of: &str, name: &str) -> Option<String> {
         match (of, name) {
             ("Io", _) => Some("`Io.read_all.lines` has every line, and `Io.read_line` reads the next one".into()),
+            ("String", "from_utf8_lossy" | "from_utf8_unchecked") => {
+                Some("`String.from_utf8 bytes` gives an Option, which is `None` if the bytes aren't text".into())
+            }
+            ("Map" | "SortedMap", "from" | "from_iter" | "of" | "from_entries") => {
+                Some("start with `.new`, and write `for (k, v) in pairs`, and in it `m[k] = v`".into())
+            }
             _ => {
                 let functions = self.methods.get(of).into_iter().flatten().map(|m| m.0.as_str());
                 let functions = functions.filter(|m| !m.contains('#'));

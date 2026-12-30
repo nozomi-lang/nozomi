@@ -284,6 +284,15 @@ fn the_error_of_files_is_found() {
 }
 
 #[test]
+fn a_function_of_another_language_gives_a_hint() {
+    let expected = [
+        "`String.from_utf8 bytes` gives an Option, which is `None` if the bytes aren't text",
+        "start with `.new`, and write `for (k, v) in pairs`, and in it `m[k] = v`",
+    ];
+    assert_eq!(hints_for("type-errors/other_languages_functions.nz"), expected);
+}
+
+#[test]
 fn a_whole_path_needs_a_use() {
     let expected = [
         "add `use Nozomi.Deque`, and write `Deque` here",

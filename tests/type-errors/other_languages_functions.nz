@@ -1,0 +1,4 @@
+let main () =
+  let bytes: Vector<u8> = [104]
+  print (String.from_utf8_lossy &bytes)
+  let ages = Map.from [("Mia", 3u32)]
