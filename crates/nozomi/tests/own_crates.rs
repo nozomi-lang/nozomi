@@ -152,7 +152,7 @@ fn a_tool_uses_the_crates_of_a_workspace() {
 }
 
 #[test]
-fn a_change_in_a_crate_is_seen_and_the_rest_is_kept() {
+fn crates_that_did_not_change_are_kept() {
     let team = team("change");
     let tool = team.join("tool");
     assert_eq!(printed(&tool), PRINTED);
@@ -169,17 +169,29 @@ fn a_change_in_a_crate_is_seen_and_the_rest_is_kept() {
     assert_eq!(nozomi(&tool, &["check"]), ok(""));
     assert_eq!(nozomi(&tool, &["run"]), ok(PRINTED));
     assert_eq!(built(&tool), unchanged);
+}
+
+#[test]
+fn a_change_in_a_crate_is_seen_and_the_rest_is_kept() {
+    let team = team("seen");
+    let tool = team.join("tool");
+    assert_eq!(printed(&tool), PRINTED);
+    let numbers = |tool: &Path| {
+        let mut all = built(tool);
+        all.retain(|p, _| {
+            let name = p.file_name().unwrap().to_string_lossy();
+            name.starts_with("libnumbers") && name.ends_with(".rlib")
+        });
+        all
+    };
+    let first = numbers(&tool);
+    assert!(!first.is_empty());
 
     // `store` uses it too, and `numbers` doesn't.
     let money = fs::read_to_string(team.join("crates/money/src/lib.rs")).unwrap();
     write(&team, "crates/money/src/lib.rs", &money.replace("cents / 100", "cents / 10"));
     assert_eq!(printed(&tool), "300 EUR 42 1.4.0\n");
-    let numbers = |all: &BTreeMap<PathBuf, SystemTime>| {
-        let mut rlibs = rlibs(all);
-        rlibs.retain(|(p, _)| p.file_name().unwrap().to_string_lossy().starts_with("libnumbers"));
-        rlibs
-    };
-    assert_eq!(numbers(&built(&tool)), numbers(&first));
+    assert_eq!(numbers(&tool), first);
 
     // A name that is gone is an error at once.
     write(&team, "crates/numbers/src/lib.rs", "pub fn last() -> u32 { 7 }\n");
@@ -534,11 +546,9 @@ fn a_literal_beside_a_rust_value_gets_its_type_after_the_digits() {
     assert!(!worked && text.contains(help), "{text}");
 }
 
-/// A crate that is built on Tokio, and a program that waits for it next to sockets and times
-/// of its own.
-#[test]
-fn a_crate_can_be_built_on_tokio() {
-    let folder = for_test("own-crates-tokio");
+/// A crate with a server and its clients, and a tool that uses it.
+fn with_prices(name: &str) -> PathBuf {
+    let folder = for_test(&format!("own-crates-{name}"));
     write(
         &folder,
         "prices/Cargo.toml",
@@ -589,6 +599,14 @@ impl Server {
 "#,
     );
     write(&folder, "tool/package.toml", "[package]\nname = \"tool\"\n\n[rust]\nprices = { path = \"../prices\" }\n");
+    folder
+}
+
+/// A crate that is built on Tokio, and a program that waits for it next to sockets and times
+/// of its own.
+#[test]
+fn a_crate_can_be_built_on_tokio() {
+    let folder = with_prices("tokio");
     write(
         &folder,
         "tool/src/main.nz",
@@ -620,8 +638,12 @@ let async main () : Result<(), String> = await all
 "##,
     );
     assert_eq!(printed(&folder.join("tool")), "Ok \"3\"\nOk \"6\" Ok \"5\"\nOk \"5\"\n10\n");
+}
 
-    let tool = folder.join("tool");
+/// Also while the tasks of the crate still wait.
+#[test]
+fn a_program_ends_with_a_crate_on_tokio() {
+    let tool = with_prices("tokio-ends").join("tool");
     let gives = r##"use Rust.prices.serve
 
 let async main () : Result<u8, String> =

@@ -165,13 +165,12 @@ fn a_crash_in_a_joined_crate_shows_the_calls() {
     }
 }
 
+const NATIVE: [&str; 5] = ["build", "main.nz", "--target-cpu=native", "-o", "main"];
+
 #[test]
-fn the_processor_comes_from_the_command_or_the_package() {
+fn a_processor_of_the_command_is_for_the_crates_too() {
     let place = Place::with_crate("cpu");
-    // One that every `rustc` knows for this computer.
-    let known = if cfg!(target_arch = "x86_64") { "x86-64" } else { "generic" };
-    let native = ["build", "main.nz", "--target-cpu=native", "-o", "main"];
-    assert_eq!(place.nozomi(&native), ok(""));
+    assert_eq!(place.nozomi(&NATIVE), ok(""));
     let calls = fs::read_to_string(place.0.join("calls")).unwrap();
     let for_native = |name: &str| {
         let mut lines = calls.lines().filter(|l| l.contains(&format!("--crate-name {name} ")));
@@ -179,8 +178,13 @@ fn the_processor_comes_from_the_command_or_the_package() {
     };
     assert!(for_native("nozomi_program") && for_native("shapes"), "{calls}");
     assert_eq!(place.run("main", &["1"]), ok("2\n"));
-    let _ = place.calls("");
+}
 
+#[test]
+fn the_processor_comes_from_the_command_or_the_package() {
+    let place = Place::with_crate("cpu-of-package");
+    // One that every `rustc` knows for this computer.
+    let known = if cfg!(target_arch = "x86_64") { "x86-64" } else { "generic" };
     place.write(
         "package.toml",
         &format!("[build]\ntarget-cpu = \"{known}\" # any\n\n[rust]\nshapes = {{ path = \"shapes\" }}\n"),
@@ -188,12 +192,10 @@ fn the_processor_comes_from_the_command_or_the_package() {
     assert_eq!(place.nozomi(&["build", "main.nz", "-o", "main"]), ok(""));
     let calls = place.calls("nozomi_program");
     assert!(calls[0].contains(&format!("-Ctarget-cpu={known}")), "{calls:?}");
-    // The command decides, and `run` asks for no processor. The program is another one, since
-    // nothing compiles the first one for `native` again.
-    place.write("main.nz", &WITH_CRATE.replace("print (deep n)", "print (deep n + 1)"));
-    assert_eq!(place.nozomi(&native), ok(""));
+    // The command decides, and `run` asks for no processor.
+    assert_eq!(place.nozomi(&NATIVE), ok(""));
     assert!(place.calls("nozomi_program")[0].contains("-Ctarget-cpu=native"));
-    assert_eq!(place.nozomi(&["run", "main.nz", "1"]), ok("3\n"));
+    assert_eq!(place.nozomi(&["run", "main.nz", "1"]), ok("2\n"));
     assert!(!place.calls("nozomi_program")[0].contains("target-cpu"));
 }
 

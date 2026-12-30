@@ -274,18 +274,19 @@ fn deflate_is_right_and_survives_damaged_files() {
         out.stdout
     };
 
-    for args in [&["lint"][..], &["check", "--canonical"], &["test"]] {
-        start(nozomi, args);
-    }
-
-    for source in ["src/fuzz.nz", "src/timed.nz"] {
-        start(nozomi, &["lint", source]);
-        start(nozomi, &["check", "--canonical", source]);
-    }
-
     let (main, fuzz, files) = (made("main"), made("fuzz"), made("damaged"));
-    start(nozomi, &["build", "src/main.nz", "-o", &main]);
-    start(nozomi, &["build", "src/fuzz.nz", "-o", &fuzz]);
+    let commands: [&[&str]; 9] = [
+        &["build", "src/main.nz", "-o", &main],
+        &["build", "src/fuzz.nz", "-o", &fuzz],
+        &["test"],
+        &["lint"],
+        &["check", "--canonical"],
+        &["lint", "src/fuzz.nz"],
+        &["check", "--canonical", "src/fuzz.nz"],
+        &["lint", "src/timed.nz"],
+        &["check", "--canonical", "src/timed.nz"],
+    ];
+    side_by_side(&commands, |args| drop(start(nozomi, args)));
     let sample = "samples/kinds.gz";
     let whole = start(&main, &[sample]);
     assert!(whole.starts_with(b"kept as it is\none two one two") && whole.ends_with(b"the second part\n"));

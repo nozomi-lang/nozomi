@@ -1,6 +1,6 @@
 //! `packages/http` and `examples/links`, against servers on this computer that their tests start.
 
-use nozomi_compiler::disk::run_within;
+use nozomi_compiler::disk::{run_within, side_by_side};
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -53,14 +53,12 @@ fn link_checker() -> PathBuf {
 #[test]
 fn the_http_package_works_with_good_and_bad_servers() {
     let package = package("target/http-package");
-    // It also runs those of the program in `tests`.
-    let (is_good, out) = nozomi(&package, &["test"]);
-    assert!(is_good && out.ends_with(" tests passed\n"), "{out}");
-
-    // As a release build, too.
     let tests = package.join("tests");
-    let (is_built, out) = nozomi(&tests, &["build", "-o", "target/read"]);
-    assert!(is_built, "{out}");
+    // The tests are also those of the program in `tests`, which is a release build here, too.
+    let commands = [(&package, &["test"][..]), (&tests, &["build", "-o", "target/read"])];
+    let done = side_by_side(&commands, |(folder, args)| nozomi(folder, args));
+    assert!(done[0].0 && done[0].1.ends_with(" tests passed\n"), "{}", done[0].1);
+    assert!(done[1].0, "{}", done[1].1);
     let run = Command::new(tests.join("target/read")).arg("http://127.0.0.1:1/").output().unwrap();
     assert!(!run.status.success());
     assert!(String::from_utf8_lossy(&run.stderr).contains("error: Net Refused"), "{run:?}");

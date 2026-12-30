@@ -399,12 +399,15 @@ fn core_channels_work_with_any_number_of_cores() {
     let folder = root().join("tests/native");
     let read = |file: &str| std::fs::read_to_string(folder.join(file)).unwrap();
 
-    for cores in [1, 2] {
-        for name in ["core_channel", "core_channel_stress", "core_channel_rounds"] {
-            let (printed, error) = with_cores(name, &read(&format!("{name}.nz")), cores);
-            assert_eq!(printed, read(&format!("{name}.out")), "{name} with {cores} cores\n{error}");
-        }
+    let names = ["core_channel", "core_channel_stress", "core_channel_rounds"];
+    let all: Vec<_> = [1, 2].into_iter().flat_map(|cores| names.map(|name| (name, cores))).collect();
 
+    side_by_side(&all, |&(name, cores)| {
+        let (printed, error) = with_cores(name, &read(&format!("{name}.nz")), cores);
+        assert_eq!(printed, read(&format!("{name}.out")), "{name} with {cores} cores\n{error}");
+    });
+
+    for cores in [1, 2] {
         let start = std::time::Instant::now();
         let (_, error) = with_cores("forgot", &read("core_channel_waits_forever.nz"), cores);
         assert!(start.elapsed().as_secs() < 500, "it waited for a deadline that nobody needs");

@@ -2,7 +2,8 @@
 //! be the one that a build from nothing makes.
 
 use nozomi_compiler::build::build_changes_in;
-use nozomi_compiler::disk::for_test;
+use nozomi_compiler::disk::{for_test, side_by_side};
+use nozomi_compiler::rust_crates::cache;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -35,6 +36,15 @@ impl Project {
         let mut nozomi = Command::new(env!("CARGO_BIN_EXE_nozomi"));
         nozomi.env("NOZOMI_CACHE", self.0.join("cache")).current_dir(&self.0);
         nozomi
+    }
+
+    /// Takes what is known of Rust's own library from other programs, which is slow to read.
+    fn knows_rust(self) -> Project {
+        let all = files_or_folders(&cache());
+        let of_rust = all.iter().filter(|path| name_of(path).starts_with("rustc-"));
+        std::fs::create_dir_all(self.0.join("cache")).unwrap();
+        of_rust.for_each(|path| std::os::unix::fs::symlink(path, self.0.join("cache").join(name_of(path))).unwrap());
+        self
     }
 
     /// After this, `build` has to make the program again.
@@ -79,6 +89,10 @@ fn text(bytes: &[u8]) -> String {
 
 fn name_of(file: &Path) -> String {
     file.file_name().unwrap().to_string_lossy().into_owned()
+}
+
+fn files_or_folders(folder: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(folder).into_iter().flatten().map(|entry| entry.unwrap().path()).collect()
 }
 
 fn files_in(folder: &Path) -> Vec<PathBuf> {
@@ -272,21 +286,73 @@ fn a_new_name_changes_only_its_function() {
 }
 
 /// The 10,000 lines of `nozomi bench --compile`, where each change is in one file of a hundred
-/// lines. All but a few parts of the generated Rust stay the same, and so does their machine code.
+/// lines.
+struct Big {
+    project: Project,
+    /// The text of each of these files.
+    part: String,
+}
+
+impl Big {
+    fn new(name: &str) -> Big {
+        let project = Project::new(name);
+        let templates = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benches/compile");
+        let part = std::fs::read_to_string(templates.join("part.nz")).unwrap().replace("EDIT", "3");
+        std::fs::copy(templates.join("shared.nz"), project.0.join("src/shared.nz")).unwrap();
+        let modules: String = (0..100).map(|n| format!("mod Part{n:04}\n")).collect();
+        let calls: String = (0..100).map(|n| format!("  sum = Part{n:04}.run{n:04} sum\n")).collect();
+        let main = format!("let main () =\n  let mut sum: u64 = 1\n{calls}  print sum\n");
+        project.write(&format!("mod Shared\n{modules}\n{main}"));
+        let big = Big { project, part };
+        (0..100).for_each(|n| big.write(n, &big.part));
+        big
+    }
+
+    fn write(&self, n: usize, text: &str) {
+        let file = self.project.0.join(format!("src/part{n:04}.nz"));
+        std::fs::write(file, text.replace("NNNN", &format!("{n:04}"))).unwrap();
+    }
+
+    /// The file with other texts instead of these.
+    fn changed(&self, edits: &[(&str, String)]) -> String {
+        edits.iter().fold(self.part.clone(), |text, (old, new)| {
+            assert!(text.contains(old), "{old}");
+            text.replacen(old, new, 1)
+        })
+    }
+}
+
+const PUT: &str = "    book.put order\n";
+
+fn a_longer_function() -> Vec<(&'static str, String)> {
+    let longer: String = (0..30).map(|n| format!("    print (order.id + {n})\n")).collect();
+    vec![(PUT, longer + PUT)]
+}
+
+/// Wherever the change is, all but a few parts of the generated Rust stay the same.
+#[test]
+fn a_change_of_any_file_stays_in_its_part() {
+    let modules = |big: &Big| -> Vec<String> {
+        let built = big.project.command().args(["--rust", "src/main.nz"]).output().unwrap();
+        assert!(built.status.success(), "{}", text(&built.stderr));
+        text(&built.stdout).split("\nmod part_").map(|part| part.split("\n}\n\n}\n").next().unwrap().into()).collect()
+    };
+    let same = modules(&Big::new("part"));
+    let numbers: Vec<usize> = (5..100).step_by(10).collect();
+
+    side_by_side(&numbers, |&n| {
+        let big = Big::new("part");
+        big.write(n, &big.changed(&a_longer_function()));
+        let different = modules(&big).iter().skip(1).filter(|part| !same.contains(part)).count();
+        assert!((1..=4).contains(&different), "{different} parts are different after a change in {n}");
+    });
+}
+
+/// And so does their machine code.
 #[test]
 fn a_change_stays_in_its_part_of_a_big_program() {
-    let project = Project::new("parts");
-    let source = |name: &str| project.0.join("src").join(name);
-    let templates = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benches/compile");
-    let part = std::fs::read_to_string(templates.join("part.nz")).unwrap().replace("EDIT", "3");
-    let write = |n: usize, text: &str| {
-        std::fs::write(source(&format!("part{n:04}.nz")), text.replace("NNNN", &format!("{n:04}"))).unwrap();
-    };
-    std::fs::copy(templates.join("shared.nz"), source("shared.nz")).unwrap();
-    (0..100).for_each(|n| write(n, &part));
-    let modules: String = (0..100).map(|n| format!("mod Part{n:04}\n")).collect();
-    let calls: String = (0..100).map(|n| format!("  sum = Part{n:04}.run{n:04} sum\n")).collect();
-    project.write(&format!("mod Shared\n{modules}\nlet main () =\n  let mut sum: u64 = 1\n{calls}  print sum\n"));
+    let big = Big::new("parts");
+    let project = &big.project;
 
     let build = || {
         project.build_and_run();
@@ -295,45 +361,23 @@ fn a_change_stays_in_its_part_of_a_big_program() {
         assert!(["calls.rs", "needed.rs", "nz.rs", "part_1001.rs"].iter().all(|file| rust.contains_key(*file)));
         (rust, project.machine_code())
     };
-    let put = "    book.put order\n";
-    let longer: String = (0..30).map(|n| format!("    print (order.id + {n})\n")).collect();
+    let put = PUT;
     let add = "impl BookNNNN\n  let add &mut self (name: String) =\n    self.by_name[name] += 1\n\n";
     let new_type = "struct ExtraNNNN\n  n: u64\n\nlet fillNNNN";
     let costs = "impl Priced for u16\n  let cost &self = 1\n  let label &self = \"n\"\n\nstruct BookNNNN";
     let numbers = "    let numbers: Vector<u16> = [3, 4]\n    print (total numbers)\n";
     let map = "    let mut seen: Map<u16, u8> = Map.new\n    seen[3] = 4\n    print seen.len\n";
     let changes = [
-        ("a longer function", vec![(put, longer + put)]),
+        ("a longer function", a_longer_function()),
         ("a method", vec![("impl BookNNNN\n", add.into()), (put, format!("{put}    book.add \"tea\"\n"))]),
         ("a type", vec![("let fillNNNN", new_type.into()), ("% 7 + 3)", "% 7 + (ExtraNNNN { n: 3 }).n)".into())]),
         ("a call with other types", vec![("struct BookNNNN", costs.into()), (put, format!("{numbers}{put}"))]),
         ("a Map with other types", vec![(put, format!("{map}{put}"))]),
     ];
-    let changed = |edits: &[(&str, String)]| {
-        edits.iter().fold(part.clone(), |text, (old, new)| {
-            assert!(text.contains(old), "{old}");
-            text.replacen(old, new, 1)
-        })
-    };
-
-    let modules = || -> Vec<String> {
-        let built = project.command().args(["--rust", "src/main.nz"]).output().unwrap();
-        assert!(built.status.success(), "{}", text(&built.stderr));
-        text(&built.stdout).split("\nmod part_").map(|part| part.split("\n}\n\n}\n").next().unwrap().into()).collect()
-    };
-    let same = modules();
-
-    for n in (5..100).step_by(10) {
-        write(n, &changed(&changes[0].1));
-        let different = modules().iter().skip(1).filter(|part| !same.contains(part)).count();
-        assert!((1..=4).contains(&different), "{different} parts are different after a change in {n}");
-        write(n, &part);
-    }
-
     let mut before = build();
 
     for (what, edits) in changes {
-        write(50, &changed(&edits));
+        big.write(50, &big.changed(&edits));
         let after = build();
         let different = after.0.iter().filter(|(name, text)| before.0.get(*name) != Some(text));
         // `main`, the types and the tables count as one. They are one file of a release build.
@@ -458,7 +502,7 @@ fn a_change_leaves_the_generic_code_of_a_crate_as_it_is() {
 /// `rustc` may stop with a mistake of its own when it reads what it kept.
 #[test]
 fn broken_files_of_a_program_with_a_crate_are_no_problem() {
-    let project = with_a_crate("generic-broken");
+    let project = with_a_crate("generic-broken").knows_rust();
     project.write(&uses_the_crate("fig"));
     project.build_and_run();
     let breaks: [(&str, fn(&mut Vec<u8>)); 3] = [
@@ -556,13 +600,13 @@ fn types(fields: usize) -> String {
 /// `NOZOMI_EDITS=300` makes more edits, and `NOZOMI_EDIT_SEED` others.
 #[test]
 fn random_edits_give_the_newest_program() {
-    random_edits("random", |project| project.build_and_run());
+    each_series(|series| random_edits("random", series, |project| project.build_and_run()));
 }
 
 /// The types of a large program are in several crates. Here a few are too.
 #[test]
 fn random_edits_of_types_in_several_crates_give_the_newest_program() {
-    random_edits("random-types", |project| {
+    let build_and_run = |project: &Project| {
         let (file, out) = (project.0.join("src/main.nz"), project.0.join("big"));
         let source = std::fs::read_to_string(&file).unwrap();
         let work = project.0.join("work");
@@ -571,14 +615,19 @@ fn random_edits_of_types_in_several_crates_give_the_newest_program() {
         assert!(built.is_ok_and(|built| !built.pieces.is_empty()), "it isn't built in pieces");
         let (stdout, stderr) = run(&out);
         (stdout, stderr.replace(&format!("{}/", project.0.display()), ""))
-    });
+    };
+    each_series(|series| random_edits("random-types", series, build_and_run));
 }
 
 /// `rustc` keeps parts of a program that uses a Rust crate. They must not be older than its types,
 /// its packages, the crate, its version, and the options.
 #[test]
 fn random_edits_with_a_crate_give_the_newest_program() {
-    let mut below = numbers();
+    each_series(random_edits_with_a_crate);
+}
+
+fn random_edits_with_a_crate(Series { seed, edits }: &Series) {
+    let mut below = numbers(*seed);
     let project = Project::new("random-crate");
     let write = |path: &str, text: &str| {
         let file = project.0.join(path);
@@ -592,7 +641,7 @@ fn random_edits_with_a_crate_give_the_newest_program() {
     let what = ["the program", "a type", "the package", "the crate", "its version", "the options", "a broken file"];
     let mut numbers = [1; 6];
 
-    for edit in 0..edits() {
+    for edit in 0..*edits {
         let kind = below(what.len());
 
         match numbers.get_mut(kind) {
@@ -646,10 +695,10 @@ fn random_edits_with_a_crate_give_the_newest_program() {
 
         let is_loud = options % 2 == 0;
         let built = project.command().env("RUSTFLAGS", if is_loud { "--cfg loud" } else { "" }).output().unwrap();
-        assert!(built.status.success(), "edit {edit}: {}: {}", what[kind], text(&built.stderr));
+        assert!(built.status.success(), "seed {seed}, edit {edit}: {}: {}", what[kind], text(&built.stderr));
         let how = if is_loud { "loud" } else { "calm" };
         let expected = format!("{}\n{} 0.{version}.0 {how} <{}>\n", size + 10 * fields, 1 + at, 4 + tag);
-        assert_eq!(run(&project.0.join("target/debug/big")).0, expected, "edit {edit}: {}", what[kind]);
+        assert_eq!(run(&project.0.join("target/debug/big")).0, expected, "seed {seed}, edit {edit}: {}", what[kind]);
         // It was really built in pieces.
         assert!(!project.machine_code().is_empty());
     }
@@ -659,21 +708,29 @@ fn setting(name: &str, usual: u64) -> u64 {
     std::env::var(name).map_or(usual, |n| n.parse().unwrap())
 }
 
-fn edits() -> u64 {
-    setting("NOZOMI_EDITS", 24)
+/// So many random edits of one program. A build keeps ten older ones, which is less than that.
+struct Series {
+    seed: u64,
+    edits: u64,
+}
+
+/// Two programs are edited side by side.
+fn each_series(test: impl Fn(&Series) + Sync) {
+    let (seed, edits) = (setting("NOZOMI_EDIT_SEED", 1), setting("NOZOMI_EDITS", 24).div_ceil(2));
+    side_by_side(&[Series { seed, edits }, Series { seed: seed + 1, edits }], test);
 }
 
 /// Gives a random number below another one.
-fn numbers() -> impl FnMut(usize) -> usize {
-    let mut state = setting("NOZOMI_EDIT_SEED", 1);
+fn numbers(seed: u64) -> impl FnMut(usize) -> usize {
+    let mut state = seed;
     move |n| {
         state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         (state >> 33) as usize % n
     }
 }
 
-fn random_edits(name: &str, build_and_run: impl Fn(&Project) -> (String, String)) {
-    let mut below = numbers();
+fn random_edits(name: &str, Series { seed, edits }: &Series, build_and_run: impl Fn(&Project) -> (String, String)) {
+    let mut below = numbers(*seed);
     let project = Project::new(name);
     let mut fields = 1;
     let new = |name: usize, below: &mut dyn FnMut(usize) -> usize| Function {
@@ -685,7 +742,7 @@ fn random_edits(name: &str, build_and_run: impl Fn(&Project) -> (String, String)
     };
     let mut functions: Vec<Function> = (0..260).map(|name| new(name, &mut below)).collect();
 
-    for edit in 0..edits() {
+    for edit in 0..*edits {
         let i = below(functions.len());
         let what = match below(8) {
             0 => {
@@ -737,8 +794,8 @@ fn random_edits(name: &str, build_and_run: impl Fn(&Project) -> (String, String)
         let built = build_and_run(&project);
         // `run` also shows the line itself.
         let place = |stderr: &str| -> Vec<String> { stderr.lines().take(2).map(|l| l.trim().to_string()).collect() };
-        assert_eq!(built.0, text(&run.stdout), "edit {edit}: {what}");
-        assert_eq!(place(&built.1), place(&text(&run.stderr)), "edit {edit}: {what}");
+        assert_eq!(built.0, text(&run.stdout), "seed {seed}, edit {edit}: {what}");
+        assert_eq!(place(&built.1), place(&text(&run.stderr)), "seed {seed}, edit {edit}: {what}");
         // It was really built in pieces.
         assert!(!project.machine_code().is_empty());
     }
