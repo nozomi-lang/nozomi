@@ -1,0 +1,2 @@
+16: error[borrow-outlives-value]: `teas` doesn't live long enough for this borrow
+22: error[borrow-outlives-value]: `teas` doesn't live long enough for this borrow

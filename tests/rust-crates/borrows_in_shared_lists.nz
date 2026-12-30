@@ -1,0 +1,55 @@
+use Rust.std.rc.Rc
+use Rust.std.sync.Arc
+
+/// What a value in a shared list borrows can last longer than the list.
+enum Value deriving Clone
+  | Number i64
+  | Name &String
+  | List Rc<Vector<Value>>
+
+let copies (values: &Rc<Vector<Value>>) : Vector<Value> =
+  let mut all = []
+
+  for value in values.iter
+    all.push value.clone
+
+  all
+
+let names (values: &Arc<Vector<Value>>) : Vector<&String> =
+  let mut all = []
+
+  for value in values.iter
+    if let .Name name = value then all.push name
+
+  all
+
+let first (list: &Value) : Value =
+  let list = list.clone
+
+  if let .List values = &list then
+    for value in values.iter
+      return value.clone
+
+  .Number 0
+
+let copies_of (name: &String) : Vector<Value> =
+  let values = Rc.new [Value.Name name, Value.Number 1]
+  copies values
+
+let names_of (name: &String) : Vector<&String> =
+  let values = Arc.new [Value.Name name, Value.Number 1, Value.Name name]
+  names values
+
+let show (value: &Value) = match value with
+  | .Number n -> print n
+  | .Name name -> print name
+  | .List values -> print "#{values.len} values"
+
+let main () =
+  let mio = "Mio".lower
+
+  for value in copies_of mio
+    show value
+
+  print "#{names_of mio:?}"
+  show (first (.List (Rc.new [Value.Name mio])))

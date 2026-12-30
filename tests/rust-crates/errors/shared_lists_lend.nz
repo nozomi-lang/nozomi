@@ -1,0 +1,27 @@
+use Rust.std.rc.Rc
+
+struct Tea deriving Clone
+  name: String
+
+let names (teas: &Rc<Vector<Tea>>) : Vector<&String> =
+  let mut all = []
+
+  for tea in teas.iter
+    all.push &tea.name
+
+  all
+
+let names_of (name: &String) : Vector<&String> =
+  let teas = Rc.new [Tea { name: name.clone }]
+  names teas
+
+let here (name: &String) : Vector<&Tea> =
+  let teas = Rc.new [Tea { name: name.clone }]
+  let mut all = []
+
+  for tea in teas.iter
+    all.push tea
+
+  all
+
+let main () = print "#{names_of "sencha":?} #{(here "sencha").len}"

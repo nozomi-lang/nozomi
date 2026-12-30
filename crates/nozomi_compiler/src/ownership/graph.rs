@@ -2584,8 +2584,15 @@ impl Builder<'_> {
                 (value, item)
             }
             Iter::Rust(x, _) => {
-                self.value(x);
-                (None, Ty::Unit)
+                let value = self.value(x);
+
+                let item = match x.ty.strip() {
+                    Ty::Vector(item) if matches!(x.ty, Ty::Ref(_)) => (**item).clone().by_ref(),
+                    Ty::Vector(item) => (**item).clone(),
+                    _ => Ty::Unit,
+                };
+
+                (value.filter(|_| self.holds(&item)), item)
             }
         };
 
