@@ -2043,12 +2043,16 @@ impl Linker {
                             reported_foreign = true;
                             continue;
                         }
-                        if n == "import" {
+                        if n == "import" || n == "from" {
                             self.error(
                                 "syntax",
                                 &f.span,
-                                "imports use `use`, not `import`".into(),
-                                Some("write `use Crate.Name` (or `use Package.Name`)".into()),
+                                format!("imports use `use`, not `{n}`"),
+                                Some(
+                                    "`Fs`, `Json`, `Random` and most of the library need no such line. For your own file \
+                                     `name.nz`, write `mod Name`"
+                                        .into(),
+                                ),
                             );
                             reported_foreign = true;
                             continue;
@@ -2563,7 +2567,12 @@ impl Linker {
             }
 
             let message = "a `use` path starts at `Crate`, `Nozomi`, `Rust` or a package".to_string();
-            return bad(self, message, "write `use Crate.Order` for the module in `order.nz`");
+            let help = match STD.iter().find(|s| s.0.eq_ignore_ascii_case(&path[0])) {
+                Some((name, true, ..)) => format!("`{name}` is in the library and needs no such line"),
+                Some((name, ..)) => format!("write `use Nozomi.{name}` for the one in the library"),
+                None => "write `use Crate.Order` for the module in `order.nz`".into(),
+            };
+            return bad(self, message, &help);
         };
         Some(match path[0].as_str() {
             "Crate" => self.used_in(self.root(), path, span)?,

@@ -1365,7 +1365,9 @@ impl<'a> Checker<'a> {
                     Some((_, n, _)) => format!("write its type after the digits, as in `{n}{}`", type_for(*n)),
                     None => "write the type of a name or parameter that it flows into, as in `let n: u32 = …`".into(),
                 };
+                let fix = literal.and_then(|(at, n, _)| Fix::insert(Applies::Maybe, at.end, type_for(*n)));
                 let e = self.error("annotation-needed", &span, "the type of this number isn't known");
+                e.fix = fix;
                 e.label = Some("integers have no default type".into());
                 e.help = Some(help);
             }

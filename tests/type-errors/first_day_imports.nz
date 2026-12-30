@@ -1,0 +1,5 @@
+use random
+use deque
+from math import sqrt
+
+let main () = print "x"

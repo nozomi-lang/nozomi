@@ -1,5 +1,6 @@
 //! Expressions.
 
+use super::hints::word_of_others;
 use super::*;
 use crate::fix::{Edit, APART};
 use crate::link::{is_duration, is_method_of_numbers};
@@ -136,6 +137,16 @@ impl<'a> Checker<'a> {
                         let e = self.error("unknown-name", &first.value.span, "Nozomi has no `is` operator");
                         e.help = Some("write `==`, or `.is_none` / `match` for an Option".into());
                         return Ty::Error;
+                    }
+                }
+
+                if args.iter().any(|a| matches!(&a.value.kind, ExprKind::Name(n) if n == "or")) && self.has_word_or(e) {
+                    return Ty::Error;
+                }
+
+                if let ExprKind::Name(n) = &f.kind {
+                    if let Some(result) = self.call_of_others(n, f, args) {
+                        return result;
                     }
                 }
 
@@ -297,6 +308,15 @@ impl<'a> Checker<'a> {
                 self.takes_chain(base);
                 let bt = self.infer(base);
                 let it = self.infer(idx);
+                let is_list = matches!(self.resolve(&bt), Ty::Con(n, _) if n == "Vector");
+
+                if is_negative(idx) && is_list {
+                    self.int_lits.retain(|l| l.0.start < idx.span.start || l.0.end > idx.span.end);
+                    let e =
+                        self.error("type-mismatch", &idx.span, "an index counts from the start, and can't be negative");
+                    e.help = Some("`xs.last` gives the last item, as an Option".into());
+                    return Ty::Error;
+                }
 
                 match self.resolve(&bt) {
                     Ty::Var(_) => {
@@ -418,8 +438,7 @@ impl<'a> Checker<'a> {
                 fn_ty(vec![p], r)
             }
             ExprKind::If { cond, then, else_ } => {
-                let c = self.infer(cond);
-                self.expect(&con("bool"), &c, &cond.span);
+                self.condition(cond);
 
                 if else_.is_none() {
                     self.note_unused(then);
@@ -1130,6 +1149,14 @@ impl<'a> Checker<'a> {
             };
         }
 
+        if let Some(first) = self.printed_first(op, a) {
+            let message = "this goes on with what `print` gives, and that is nothing";
+            let e = self.error("type-mismatch", span, message);
+            e.help = Some("put parentheses around all that it prints: `print (x + 1)`".into());
+            e.fix = Fix::around(Applies::Machine, first..span.end);
+            return unit();
+        }
+
         let errors = self.errors.len();
         // `.Move -x`: which enum it is doesn't matter for that.
         let is_variant = op == Sub && matches!(a.kind, ExprKind::Variant(_));
@@ -1187,8 +1214,21 @@ impl<'a> Checker<'a> {
         match op {
             Add | Sub | Mul | Div | Rem => {
                 if matches!(self.resolve(&lt), Ty::Con(ref n, _) if n == "String") && op == Add {
-                    let e = self.error("type-mismatch", span, "String has no `+`");
+                    let mut parts = vec![b];
+                    let mut first = a;
+
+                    while let ExprKind::Binary(Add, before, last) = &first.kind {
+                        // `a + b + c` has one error.
+                        self.errors.retain(|e| e.message != NO_PLUS || e.span != first.span);
+                        parts.push(last);
+                        first = before;
+                    }
+
+                    parts.push(first);
+                    parts.reverse();
+                    let e = self.error("type-mismatch", span, NO_PLUS);
                     e.help = Some("build the string with holes: \"#{a}#{b}\"".into());
+                    e.fix = as_text(span, &parts, "");
                     return con("String");
                 }
 
@@ -1206,6 +1246,12 @@ impl<'a> Checker<'a> {
                                     "integers and floats aren't mixed: convert one with `{target}.from x`"
                                 ));
                             }
+                        }
+                    } else if self.mixes_numbers(&l, &r) {
+                        if let Some(e) = self.errors.last_mut().filter(|e| e.help.is_none()) {
+                            let help =
+                                "integers and floats aren't mixed: write `3.0`, or convert one with `f64.from x`";
+                            e.help = Some(help.into());
                         }
                     }
                 }
@@ -1500,6 +1546,149 @@ impl<'a> Checker<'a> {
         self.expr_types.get(&(&raw const *e)).map_or(Ty::Error, |t| self.resolve(t))
     }
 
+    /// A call that is written differently here. Says so, and gives its type.
+    fn call_of_others(&mut self, name: &str, f: &'a Expr, args: &'a [Arg]) -> Option<Ty> {
+        if !matches!(name, "new" | "raise" | "throw" | "console.log" | "print" | "eprint")
+            || self.lookup(name).is_some()
+        {
+            return None;
+        }
+
+        match name {
+            "print" | "eprint" => self.prints_several(f, args).then(unit),
+            "new" => {
+                let made = args.first().map(|a| match &a.value.kind {
+                    ExprKind::Call(of, _) => &of.kind,
+                    kind => kind,
+                });
+                let help = match made {
+                    Some(ExprKind::Name(of)) => self.how_to_make(of),
+                    _ => None,
+                };
+                self.error("unknown-name", &f.span, "there is no `new` before a type here").help = help;
+                Some(Ty::Error)
+            }
+            // What is given to `raise` has a name of another language too.
+            _ => Some(self.infer(f)),
+        }
+    }
+
+    /// What stands behind `if` or `while`.
+    pub(super) fn condition(&mut self, cond: &'a Expr) {
+        if !self.has_word_or(cond) {
+            let c = self.infer(cond);
+            self.expect(&con("bool"), &c, &cond.span);
+        }
+    }
+
+    /// `a or b`, which reads as a call. Says so if it is one.
+    fn has_word_or(&mut self, e: &Expr) -> bool {
+        fn find(e: &Expr) -> Option<&Expr> {
+            match &e.kind {
+                ExprKind::Name(n) if n == "or" => Some(e),
+                ExprKind::Unary(_, x) => find(x),
+                ExprKind::Binary(_, a, b) => find(a).or_else(|| find(b)),
+                ExprKind::Call(_, args) => args.iter().find_map(|a| find(&a.value)),
+                _ => None,
+            }
+        }
+
+        let Some(or) = find(e).filter(|or| self.is_unknown(or, "or")) else { return false };
+        let e = self.error("unknown-name", &or.span, "`or` is `||` here");
+        e.help = Some("write `||`".into());
+        e.fix = Fix::replace(Applies::Machine, or.span.clone(), "||");
+        true
+    }
+
+    fn is_unknown(&self, e: &Expr, name: &str) -> bool {
+        matches!(&e.kind, ExprKind::Name(n) if n == name) && self.lookup(name).is_none()
+    }
+
+    /// Where `print x + 1` has its `x`.
+    fn printed_first(&self, op: BinOp, a: &Expr) -> Option<usize> {
+        let mut first = a;
+
+        while let ExprKind::Binary(_, before, _) = &first.kind {
+            first = before;
+        }
+
+        let ExprKind::Call(f, args) = &first.kind else { return None };
+        let is_print = self.is_unknown(f, "print") || self.is_unknown(f, "eprint");
+        let is_step = matches!(op, BinOp::Pipe | BinOp::Compose);
+        args.first().filter(|_| is_print && !is_step).map(|a| a.value.span.start)
+    }
+
+    /// `print "a" b`, `print("a", b)` and `print xs.map f`. Says so if it is one of them.
+    fn prints_several(&mut self, f: &Expr, args: &'a [Arg]) -> bool {
+        let (whole, parts): (Span, Vec<&'a Expr>) = match args {
+            [Arg { label: None, value }] => match &value.kind {
+                ExprKind::Tuple(items) if items.len() > 1 => (value.span.clone(), items.iter().collect()),
+                _ => return false,
+            },
+            [first, .., last] if args.iter().all(|a| a.label.is_none()) => {
+                (first.value.span.start..last.value.span.end, args.iter().map(|a| &a.value).collect())
+            }
+            _ => return false,
+        };
+
+        let errors = self.errors.len();
+        let types: Vec<Ty> = parts.iter().map(|p| self.infer(p)).collect();
+
+        if self.errors.len() > errors {
+            return true;
+        }
+
+        let is_call = args.len() > 1 && matches!(self.resolve(&types[0]), Ty::Fn(..));
+        let touches = whole.start == f.span.end;
+
+        // Without its call, nothing says what a number in it is.
+        for var in self.vars.iter_mut().filter(|v| is_call && v.link.is_none()) {
+            if whole.start <= var.born_at.start && var.born_at.end <= whole.end {
+                var.link = Some(Ty::Error);
+            }
+        }
+
+        let e = self.error("type-mismatch", &whole, "`print` takes one value");
+
+        if is_call {
+            e.help = Some("put parentheses around the call that gives it: `print (f x)`".into());
+            e.fix = Fix::around(Applies::Maybe, whole);
+        } else {
+            e.help = Some("put them in one text, with a `#{…}` for each name: `print \"#{a} and #{b}\"`".into());
+            e.fix = as_text(&whole, &parts, " ");
+
+            if let Some(edit) = e.fix.as_mut().and_then(|f| f.edits.first_mut()).filter(|_| touches) {
+                edit.new.insert(0, ' ');
+            }
+        }
+
+        true
+    }
+
+    /// How a value of this struct is written.
+    fn how_to_make(&self, name: &str) -> Option<String> {
+        let of = self.structs.get(name).filter(|_| !self.has_method(name, "new"))?;
+        let fields: Vec<String> = of.fields.iter().map(|f| format!("{}: …", f.0)).collect();
+        (!fields.is_empty()).then(|| format!("write `{name} {{ {} }}`", fields.join(", ")))
+    }
+
+    /// Is there a `self` here with this field?
+    fn is_own_field(&self, name: &str) -> bool {
+        let Some(Ty::Con(of, _)) = self.self_ty.last() else { return false };
+        self.lookup("self").is_some() && self.structs.get(of).is_some_and(|s| s.fields.iter().any(|f| f.0 == name))
+    }
+
+    /// Is one a whole number, and the other one not?
+    fn mixes_numbers(&self, a: &Ty, b: &Ty) -> bool {
+        let kind = |t: &Ty| match t {
+            Ty::Var(v) => self.vars[*v as usize].kind,
+            Ty::Con(n, _) if INTS.contains(&n.as_str()) => Kind::Int,
+            Ty::Con(n, _) if FLOATS.contains(&n.as_str()) => Kind::Float,
+            _ => Kind::Any,
+        };
+        matches!((kind(a), kind(b)), (Kind::Int, Kind::Float) | (Kind::Float, Kind::Int))
+    }
+
     /// `print (continue)` would print nothing, and a built program can't say
     /// which type that is.
     fn check_shown(&mut self, value: &Expr) {
@@ -1629,6 +1818,7 @@ impl<'a> Checker<'a> {
                         }
                         _ => None,
                     };
+                    let is_one_tuple = matches!(positional[..], [p] if matches!(self.resolve(&p.ty), Ty::Tuple(all) if all.len() == given.len()));
                     let e = self.error(
                         "type-mismatch",
                         span,
@@ -1643,6 +1833,9 @@ impl<'a> Checker<'a> {
                     if let Some(at) = tuple {
                         e.help = Some("the arguments stand one after another, without commas: `f a b`".into());
                         e.fix = Fix::replace(Applies::Machine, at.clone(), APART);
+                    } else if is_one_tuple {
+                        e.help =
+                            Some("its parameter is one tuple: write `let f a b` and not `let f (a, b)` for two".into());
                     } else {
                         e.help = Some("there is no currying: a call passes every argument that has no default".into());
                     }
@@ -1863,12 +2056,12 @@ impl<'a> Checker<'a> {
         }
 
         if self.is_type_name(n) {
-            let e = self.error("type-mismatch", span, format!("`{n}` is a type, not a value"));
-            e.help = Some(if INTS.contains(&n) || FLOATS.contains(&n) {
+            let help = if INTS.contains(&n) || FLOATS.contains(&n) {
                 format!("to convert a number, write `{n}.from x` or `{n}.truncate_from x`")
             } else {
-                format!("call one of its functions, as in `{n}.new`")
-            });
+                self.how_to_make(n).unwrap_or_else(|| format!("call one of its functions, as in `{n}.new`"))
+            };
+            self.error("type-mismatch", span, format!("`{n}` is a type, not a value")).help = Some(help);
             return Ty::Error;
         }
 
@@ -1899,6 +2092,20 @@ impl<'a> Checker<'a> {
             let e = self.error("unknown-name", span, message);
             e.help = Some("it is called `Process.exit`".into());
             e.fix = Fix::replace(Applies::Machine, span.clone(), "Process.exit");
+            return Ty::Error;
+        }
+
+        if let Some((help, own)) = word_of_others(n) {
+            let e = self.error("unknown-name", span, message);
+            e.help = Some(help.into());
+            e.fix = own.and_then(|own| Fix::replace(Applies::Machine, span.clone(), own));
+            return Ty::Error;
+        }
+
+        if self.is_own_field(n) {
+            let e = self.error("unknown-name", span, message);
+            e.help = Some(format!("a method reads its own fields through `self`: `self.{n}`"));
+            e.fix = Fix::replace(Applies::Machine, span.clone(), format!("self.{n}"));
             return Ty::Error;
         }
 
@@ -1949,6 +2156,38 @@ fn is_negative(e: &Expr) -> bool {
         ExprKind::Unary(op, _) => *op == UnOp::Neg,
         _ => false,
     }
+}
+
+const NO_PLUS: &str = "String has no `+`";
+
+/// One text with these parts in it, `sep` apart, in the place of `whole`.
+fn as_text(whole: &Span, parts: &[&Expr], sep: &str) -> Option<Fix> {
+    let mut edits = Vec::new();
+    let (mut at, mut before) = (whole.start, String::from("\""));
+
+    for part in parts {
+        // `str x` is only `x` in a text.
+        let part = match &part.kind {
+            ExprKind::Call(f, args) if matches!(&f.kind, ExprKind::Name(n) if n == "str") && args.len() == 1 => {
+                &args[0].value
+            }
+            _ => part,
+        };
+        let Span { start, end } = part.span;
+        let is_written = matches!(part.kind, ExprKind::Str(_));
+        // Without the quotes of a text.
+        let is_in_brackets = matches!(&part.kind, ExprKind::Name(n) if end - start == n.len() + 2);
+        let (from, to) = if is_written || is_in_brackets { (start + 1, end - 1) } else { (start, end) };
+        before.push_str(if is_written { "" } else { "#{" });
+        edits.push(Edit { span: at..from, new: before, from: None, after: None });
+        before = format!("{}{sep}", if is_written { "" } else { "}" });
+        at = to;
+    }
+
+    before.truncate(before.len() - sep.len());
+    before.push('"');
+    edits.push(Edit { span: at..whole.end, new: before, from: None, after: None });
+    Some(Fix { applies: Applies::Maybe, edits })
 }
 
 fn can_be_negative(ty: &Ty) -> bool {

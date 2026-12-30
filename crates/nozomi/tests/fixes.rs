@@ -2211,3 +2211,81 @@ fn a_pattern_that_only_borrows_says_how_to_have_the_value() {
     assert_eq!(new, expected, "{err}");
     assert!(err.contains("or take the value with `move` in the `let` that borrows it"), "{err}");
 }
+
+/// `nozomi fix` repairs what someone writes who knows Python or TypeScript.
+#[test]
+fn habits_of_python_and_typescript_are_repaired() {
+    let body = |line: &str| {
+        format!(
+            "let main () =\n  let x = 5i32\n  let xs = [1i32, 2]\n  let name = \"Ada\"\n  print \"#{{x}} #{{xs.len}} \
+             #{{name}}\"\n{line}\n"
+        )
+    };
+
+    for (wrong, right) in [
+        ("  if x = 5\n    print \"five\"", "  if x == 5 then\n    print \"five\""),
+        ("  if x > 2 and x < 9\n    print \"some\"", "  if x > 2 && x < 9 then\n    print \"some\""),
+        ("  if x > 9 or x < 2 then\n    print \"some\"", "  if x > 9 || x < 2 then\n    print \"some\""),
+        ("  if x in xs\n    print \"in it\"", "  if xs.contains x then\n    print \"in it\""),
+        ("  while x !== 5 then\n    print \"no\"", "  while x != 5\n    print \"no\""),
+        ("  y: i32 = 5\n  print y", "  let y: i32 = 5\n  print y"),
+        ("  let ys = xs.map(x => x * 2)\n  print ys.len", "  let ys = xs.map (fun x -> x * 2)\n  print ys.len"),
+        ("  print (xs.fold 0 ((a, b) => a * 2 + b))", "  print (xs.fold 0 (fun a b -> a * 2 + b))"),
+        ("  print x + 1 + 2", "  print (x + 1 + 2)"),
+        ("  print 'hello'", "  print \"hello\""),
+        ("  print `hello ${name}`", "  print \"hello #{name}\""),
+        ("  let is_done = True\n  print is_done", "  let is_done = true\n  print is_done"),
+    ] {
+        assert_eq!(fixed("habits", &body(wrong)), body(right), "{wrong}");
+    }
+
+    for (wrong, right) in [
+        ("let f (x: i32) -> i32 =\n  x * 2", "let f (x: i32) : i32 =\n  x * 2"),
+        ("let f (x: i32) -> i32:\n  x * 2", "let f (x: i32) : i32 =\n  x * 2"),
+        ("let f (x: i32) : i32\n  x * 2", "let f (x: i32) : i32 =\n  x * 2"),
+        ("let f (xs: &Vector[i32]) : i32 =\n  xs.sum", "let f (xs: &Vector<i32>) : i32 =\n  xs.sum"),
+        ("let f (xs: &i32[]) : i32 =\n  xs.sum", "let f (xs: &Vector<i32>) : i32 =\n  xs.sum"),
+        (
+            "struct Dog:\n  name: String\n\nimpl Dog:\n  let bark &self = print name",
+            "struct Dog\n  name: String\n\nimpl Dog\n  let bark &self = print self.name",
+        ),
+    ] {
+        let program = |f: &str| format!("{f}\n\nlet main () = print \"x\"\n");
+        assert_eq!(fixed("habits-functions", &program(wrong)), program(right), "{wrong}");
+    }
+}
+
+/// What needs a decision is only shown.
+#[test]
+fn a_printed_list_of_values_is_offered_as_one_text() {
+    for (wrong, right) in [
+        ("print(\"n is\", n)", "print \"n is #{n}\""),
+        ("print [n].map fun x -> x * 2", "print ([n].map fun x -> x * 2)"),
+        ("print \"n is\" n", "print \"n is #{n}\""),
+        ("print (\"n is \" + n)", "print \"n is #{n}\""),
+        ("print (\"n \" + \"is \" + str(n))", "print \"n is #{n}\""),
+    ] {
+        let path = file("printed", &format!("let main () =\n  let n = 3i32\n  {wrong}\n"));
+        let (is_good, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+        assert!(!is_good && err.contains(&format!("+   {right}")), "{wrong}: {err}");
+    }
+}
+
+#[test]
+fn the_first_day_has_help_for_each_mistake() {
+    let without = |program: &str| {
+        let path = format!("{}/../../tests/type-errors/{program}.nz", env!("CARGO_MANIFEST_DIR"));
+        let (_, _, err) = nozomi(&["check", &path]);
+        let errors =
+            err.split("\nerror[").filter(|e| !e.contains("= help: ")).map(|e| e.lines().next().unwrap().to_string());
+        errors.collect::<Vec<_>>()
+    };
+
+    for program in ["first_day", "first_day_syntax", "first_day_imports"] {
+        assert_eq!(without(program), [""; 0], "{program}");
+    }
+
+    let imports = hints_for("type-errors/first_day_imports.nz");
+    assert_eq!(imports[0], "`Random` is in the library and needs no such line");
+    assert_eq!(imports[1], "write `use Nozomi.Deque` for the one in the library");
+}

@@ -1046,6 +1046,9 @@ impl<'a> Checker<'a> {
                     Some((_, n)) if n != "Option" && n != "Result" => format!(
                         "implement it, `impl Display for {n}` with `let fmt &self = …`, or ask for debug output: `#{{…:?}}`"
                     ),
+                    Some((_, n)) if n == "Option" => "it may be `None`: take the value out with `if let Some v = x then …` \
+                                                      or `x.unwrap_or other`, or ask for debug output: `#{…:?}`"
+                        .to_string(),
                     _ => "ask for debug output: `#{…:?}`".to_string(),
                 }),
             ),
@@ -1504,7 +1507,7 @@ fn builtin_arity(name: &str) -> usize {
 fn elsewhere(name: &str) -> Option<&'static str> {
     Some(match name.to_lowercase().as_str() {
         "int" | "integer" | "long" => "i64",
-        "float" | "double" => "f64",
+        "float" | "double" | "number" => "f64",
         "string" | "text" => "String",
         "boolean" => "bool",
         "vec" | "list" | "array" | "slice" => "Vector",

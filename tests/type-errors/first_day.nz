@@ -1,0 +1,40 @@
+// What someone writes who knows Python or TypeScript, where the parser finds nothing wrong.
+struct Dog
+  name: String
+
+impl Dog
+  let bark &self : String = "#{name}!"
+
+let find (xs: &Vector<i32>) : i32? =
+  for x in xs
+    if *x > 3 or *x < 0 then return Some (*x)
+
+  null
+
+let check (n: i32) : Result<i32, String> =
+  if n < 0 then raise ValueError("negative")
+  Ok n
+
+let sum ((a, b): (i32, i32)) : i32 = a + b
+
+let main () =
+  let done = True
+  let count = 3i32
+  let rex = new Dog("Rex")
+  let max = Dog("Max")
+  let xs = [1i32, 2, 3]
+  let maybe: String? = None
+  let line = input()
+  let half = count / 2.5
+  print "it is" done
+  print count + 1
+  print xs.map fun x -> x * 2
+  print ("a" + "b" + str(count))
+  print xs[-1]
+  print maybe
+  print maybe.upper
+  print (sum 1 2)
+  console.log(count)
+
+  for i in range(10)
+    print i

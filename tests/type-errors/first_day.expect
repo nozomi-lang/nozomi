@@ -1,0 +1,20 @@
+error[unknown-name]: `name` is not defined
+error[unknown-name]: `or` is `||` here
+error[unknown-name]: `null` is not defined
+error[unknown-name]: `raise` is not defined
+error[unknown-name]: `True` is not defined
+error[unknown-name]: there is no `new` before a type here
+error[type-mismatch]: `Dog` is a type, not a value
+error[unknown-name]: `input` is not defined
+error[type-mismatch]: expected `i32`, found `{float}`
+error[type-mismatch]: `print` takes one value
+error[type-mismatch]: this goes on with what `print` gives, and that is nothing
+error[type-mismatch]: `print` takes one value
+error[type-mismatch]: String has no `+`
+error[unknown-name]: `str` is not defined
+error[type-mismatch]: an index counts from the start, and can't be negative
+error[missing-impl]: `String?` has no `Display`, so `#{…}` can't show it
+error[type-mismatch]: a `String?` has no field or method `upper`
+error[type-mismatch]: this takes 1 argument, but 2 were given
+error[unknown-name]: `console` is not defined
+error[unknown-name]: `range` is not defined

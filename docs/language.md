@@ -1579,6 +1579,16 @@ value is marked with `!`, which isn't part of its name.
 | `Entry { size, ..old }` | `{ old with size }` |
 | `panic!("why")`, `todo!()`, `exit(1)` | `x.expect "why"` or `fail "why"`, `...`, `Process.exit 1` |
 | `load(x).await?` | `try await load x` |
+| `for i in range(10):`, `enumerate(xs)` | `for i in 0u32..10`, `xs.enumerate` |
+| `null`, `x is None` | `None`, `x.is_none` |
+| `print("a", b)`, `print x + 1` | `print "a #{b}"`, `print (x + 1)` |
+| `x: int = 5` | `let x: i64 = 5` |
+| `list[int]`, `number[]`, `-> int:` | `Vector<i64>`, `Vector<f64>`, `: i64 =` |
+| `xs.map(x => x * 2)`, `[x * 2 for x in xs]` | `xs.map fun x -> x * 2` |
+| `if x = 5`, `a and b`, `a or b`, `x in xs` | `if x == 5 then`, `a && b`, `a \|\| b`, `xs.contains x` |
+| `new Dog("Rex")` | `Dog { name: "Rex" }` |
+| `raise ValueError("why")`, `throw` | `fail "why"` in a function that gives a `Result` |
+| `with open(path) as file` | `try Fs.read path` |
 | `x.iter().map(f).collect()` | `x.map f` |
 
 There is no `panic`, macro, `unsafe impl` or garbage collection.

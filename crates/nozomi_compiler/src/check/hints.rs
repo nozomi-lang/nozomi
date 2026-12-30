@@ -195,6 +195,38 @@ pub(super) fn own_word(name: &str) -> Option<&'static str> {
     }
 }
 
+/// What to write for a word that another language has, and the word itself if there is one here.
+pub(super) fn word_of_others(name: &str) -> Option<(&'static str, Option<&'static str>)> {
+    let said = match name {
+        "True" => ("it is called `true`", Some("true")),
+        "False" => ("it is called `false`", Some("false")),
+        "null" | "nil" | "undefined" | "NULL" | "nullptr" => {
+            ("what may be missing is an Option, such as an `i32?`: `None`, or `Some x`", None)
+        }
+        "this" => ("it is called `self`", None),
+        "or" => ("write `||`", None),
+        "input" | "readline" | "read_line" | "readLine" | "gets" => {
+            ("`Io.read_line` reads a line. It gives an Option, which is `None` at the end of the input", None)
+        }
+        "range" => ("write `0..n`: `for i in 0u32..10` goes from 0 to 9", None),
+        "str" => ("write `\"#{x}\"`, which makes text of any value", None),
+        "enumerate" => ("it is a method: `for (i, x) in xs.enumerate`", None),
+        "throw" | "raise" => ("`fail \"why\"` returns an error, from a function that gives a `Result`", None),
+        "pass" => ("`()` does nothing, and `...` stands for code that isn't written yet", None),
+        "typeof" | "type" => ("`nozomi types file.nz` shows the type of every name", None),
+        "math" => ("numbers have methods for it, such as `2.0.sqrt` and `x.sin`", None),
+        "os" | "sys" => ("`Fs` is for files, `Env` for the environment, and `Process` for other programs", None),
+        "json" | "JSON" => ("`Json.parse text` reads it", None),
+        "random" => ("`Random.below 6u32` gives a number from 0 to 5", None),
+        "time" | "datetime" => {
+            ("`Time.now` starts a clock, and `Time.unix_secs` is the time in seconds since 1970", None)
+        }
+        "console" => ("`print x` writes a line", None),
+        _ => return None,
+    };
+    Some(said)
+}
+
 pub(super) fn no_trait(name: &str) -> String {
     format!("no trait named `{name}`")
 }
@@ -355,6 +387,16 @@ impl Checker<'_> {
 
         if let Some(hint) = instead(builtin_key(tn), &as_here) {
             return Some(hint);
+        }
+
+        let held = args.first().filter(|_| tn == "Option").map(|a| self.resolve(a));
+
+        if let Some(Ty::Con(of, _)) = held {
+            if has_in(&of, &as_here) || self.structs.get(&of).is_some_and(|s| s.fields.iter().any(|f| f.0 == name)) {
+                return Some(format!(
+                    "it may be `None`: `x.map .{as_here}`, or take the value out with `if let Some v = x then …`"
+                ));
+            }
         }
 
         if as_here != name && has(&as_here) {

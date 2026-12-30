@@ -154,8 +154,7 @@ impl<'a> Checker<'a> {
                 (self.par_depth, self.jumps, self.breaks) = outside;
             }
             Stmt::While { cond, body, .. } => {
-                let c = self.infer(cond);
-                self.expect(&con("bool"), &c, &cond.span);
+                self.condition(cond);
                 let outside = (self.jumps, self.breaks);
                 (self.jumps, self.breaks) = (self.jumps.in_loop(), false);
                 self.note_unused(body);
