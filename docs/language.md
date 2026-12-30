@@ -163,6 +163,24 @@ let main () = print "#{SMALL:?} #{TITLE}: #{COLORS.join ", "}"
 Size { width: 10, height: 6 } 2 colors: red, green
 ```
 
+A constant is there for ever, and so are its parts: a borrow of one can be kept in a struct or
+returned, also by a function that borrows nothing. With `&String` in the written type, what
+`find`, `get` or `first` give is a borrow too, not a copy.
+
+```fsharp
+const SIGNS: [&String; 3] = ["==", "+", "-"]
+
+let sign_in (text: &String) : &String? = SIGNS.find fun sign -> text.contains sign
+
+let first_sign () : &String = SIGNS[0]
+
+let main () = print "#{sign_in "1 + 2":?} #{first_sign}"
+```
+
+```text
+Some "+" ==
+```
+
 A constant can't call a function that is written in Nozomi, yours or one of the library such as
 `Set.new`, except the `from` of a `distinct` type. Write a function in its place: `let seen () : Set<u32> = Set.new`.
 

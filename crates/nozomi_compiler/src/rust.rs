@@ -3588,6 +3588,13 @@ impl{args} nz::Show for {name}{args} {{
                 self.is_constant = false;
                 put!(self, "] }})");
             }
+            crate::constants::VALUE => {
+                put!(self, "(const {{ &");
+                self.is_constant = true;
+                self.expr(&xs[0]);
+                self.is_constant = false;
+                put!(self, " }})");
+            }
             crate::constants::COPIED => {
                 let Kind::Ref(item) = &xs[0].kind else { unreachable!() };
                 put!(self, "nz::constant_item(&");

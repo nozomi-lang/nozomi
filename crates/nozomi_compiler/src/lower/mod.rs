@@ -14,7 +14,7 @@
 mod borrows;
 mod futures;
 pub(crate) use borrows::has_borrow;
-pub(crate) use functions::is_script;
+pub(crate) use functions::{is_script, no_borrow_to_return};
 mod c_functions;
 mod calls;
 mod changing;
@@ -213,7 +213,8 @@ struct Lowerer<'a> {
     types_of: Rc<HashMap<*const ast::Expr, check::Ty>>,
     structs: HashMap<String, &'a StructDef>,
     enums: HashMap<String, &'a EnumDef>,
-    consts: HashMap<String, E<'a>>,
+    /// With the type that is written there.
+    consts: HashMap<String, (Option<&'a Type>, E<'a>)>,
     changing_stored: HashSet<Ty>,
     storing_futures: HashSet<String>,
     refusing: HashSet<String>,
@@ -227,6 +228,8 @@ struct Lowerer<'a> {
     /// Does `main` need the function being lowered?
     is_used: bool,
     errors: Vec<CheckError>,
+    /// What the ownership check would say, for a program that doesn't get there.
+    if_others: Vec<CheckError>,
     names: HashMap<Key, String>,
     /// See `generic`.
     generic_names: HashMap<*const FnDef, String>,
@@ -379,6 +382,7 @@ fn lower_from<'a>(
         changed: false,
         is_used: true,
         errors: Vec::new(),
+        if_others: Vec::new(),
         names: HashMap::new(),
         generic_names: HashMap::new(),
         jobs: Vec::new(),
@@ -447,8 +451,8 @@ fn lower_from<'a>(
             ast::Stmt::Enum(e) => {
                 l.enums.insert(e.name.clone(), e);
             }
-            ast::Stmt::Const { name, value, .. } => {
-                l.consts.insert(name.clone(), value.on_its_own_line());
+            ast::Stmt::Const { name, ty, value, .. } => {
+                l.consts.insert(name.clone(), (ty.as_ref(), value.on_its_own_line()));
             }
             ast::Stmt::Fns { fns, .. } => main = fns.iter().find(|f| f.name == "main").or(main),
             ast::Stmt::Impl(_)
@@ -500,10 +504,17 @@ fn lower_from<'a>(
         program.unused = l.unused_part(file, own_main).map(Box::new);
     }
 
+    crate::constants::lend(&mut program);
+    program.unused.iter_mut().for_each(|p| crate::constants::lend(p));
+
     for item in &file.items {
         if let ast::Stmt::Struct(s) = item {
             l.c_struct(s);
         }
+    }
+
+    if !l.errors.is_empty() {
+        l.errors.append(&mut l.if_others);
     }
 
     l.errors.sort_by_key(|e| e.span.start);

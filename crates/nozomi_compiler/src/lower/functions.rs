@@ -594,12 +594,16 @@ impl<'a> Lowerer<'a> {
         let is_vouched = def.is_unsafe && params.iter().any(|t| matches!(t, Ty::Ptr(..)));
 
         if matches!(&ret, Ty::Ref(_) | Ty::RefMut(_)) && !is_vouched && !params.iter().any(|t| self.holds(t)) {
-            let message = format!("`{}` returns a borrow, but none of its parameters is one", def.name);
-            let e = self.error("borrow-outlives-value", &def.span, message);
-            e.help = Some(
-                "return the value itself, or a copy made with `.clone`: what a function makes is gone when it ends"
-                    .into(),
-            );
+            let e = no_borrow_to_return(&def.name, &def.span);
+
+            // A text and a constant are there for ever. The ownership check knows it better.
+            let is_there = |name: &str| self.consts.contains_key(name) || self.t.free_fns.contains_key(name);
+
+            match &ret {
+                Ty::RefMut(_) => self.errors.push(e),
+                _ if gives_variable(&def.body, &is_there) => self.if_others.push(e),
+                _ => {}
+            }
         }
 
         let parts = params.iter().map(|t| ("gets", t)).chain([("gives", &ret)]);
@@ -996,4 +1000,28 @@ fn drop_unlent(p: &mut Program) {
 fn add_types(e: &mut Expr, all: &mut HashSet<Ty>) {
     all.insert(e.ty.clone());
     e.parts(&mut |x| add_types(x, all));
+}
+
+/// Can `body` give a variable, or a part of one? `is_there`: the names that last for ever.
+fn gives_variable(body: &ast::Expr, is_there: &impl Fn(&str) -> bool) -> bool {
+    match &body.kind {
+        ExprKind::Name(name) => !is_there(name),
+        ExprKind::Field(of, _) | ExprKind::Index(of, _) | ExprKind::Ref { expr: of, .. } => {
+            gives_variable(of, is_there)
+        }
+        ExprKind::If { then, else_: Some(other), .. } | ExprKind::IfLet { then, else_: Some(other), .. } => {
+            gives_variable(then, is_there) || gives_variable(other, is_there)
+        }
+        ExprKind::Match { arms, .. } => arms.iter().any(|a| gives_variable(&a.body, is_there)),
+        ExprKind::Block(stmts) => matches!(stmts.last(), Some(ast::Stmt::Expr(e)) if gives_variable(e, is_there)),
+        _ => false,
+    }
+}
+
+/// The error for a function that returns a borrow of what it made.
+pub(crate) fn no_borrow_to_return(name: &str, span: &Span) -> CheckError {
+    let message = format!("`{name}` returns a borrow, but none of its parameters is one");
+    let help = "return the value itself, or a copy made with `.clone`: what a function makes is gone when it ends, \
+                and only a text or a constant is there for ever";
+    CheckError { help: Some(help.into()), ..CheckError::new("borrow-outlives-value", span, message) }
 }

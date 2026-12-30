@@ -7,13 +7,12 @@ use crate::builtins::{int_neg, int_op};
 use crate::check::int_range;
 use crate::Whole;
 
-impl Lowerer<'_> {
+impl<'a> Lowerer<'a> {
     pub(super) fn constant(&mut self, name: &str, span: &Span) -> (ListedFn, Option<Function>) {
-        let value = self.consts[name];
+        let (ty, value) = self.consts[name];
         self.start_names();
         self.cx = Ctx { scopes: vec![HashMap::new()], ..Ctx::default() };
-        let x = self.expr(value, None);
-        let x = self.take(x);
+        let x = self.constant_value(ty, value);
         let (core, ret) = (self.function_name(crate::link::short_name(name), ""), x.ty.clone());
         let constant = self.settled(&x, false);
         let listed = ListedFn { constant, ..ListedFn::new(core, vec![], ret, span) };
@@ -40,6 +39,18 @@ impl Lowerer<'_> {
             own_fields: OwnFields::Used,
         };
         (listed, Some(f))
+    }
+
+    /// What a use of a constant is. If its type has a `&`, as in `[&String; 3]`, it holds borrows.
+    pub(super) fn constant_value(&mut self, ty: Option<&Type>, value: E<'a>) -> Expr {
+        let Some(ty) = ty.filter(|ty| borrows::has_borrow(ty)) else {
+            let x = self.expr(value, None);
+            return self.take(x);
+        };
+
+        let found = self.type_of(value);
+        let want = self.with_borrows(ty, found);
+        self.tail(value, &want)
     }
 
     /// The value without anything to work out, if Rust can have it as a constant. `in_type`:

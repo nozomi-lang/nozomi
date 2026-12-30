@@ -3,6 +3,7 @@
 use super::threads::{self, Need};
 use super::CheckError;
 use crate::ast::Span;
+use crate::constants::{LENT, VALUE};
 use crate::core::*;
 use crate::fix::{Applies, Fix};
 use crate::lower::{asked_iterator, copier, gives_parts, has_no_arguments, has_text_borrow, is_rust, source_name};
@@ -348,6 +349,9 @@ pub struct Graph {
     pub errors: Vec<CheckError>,
     /// What `build_returned` is for.
     pub returned: Vec<Returned>,
+    /// The name of a function that returns a borrow and gets none, and where it is. It can only
+    /// give what is there for ever, such as a text of a constant.
+    pub gets_no_borrow: Option<(String, Span)>,
 }
 
 /// A `return` that leaves the function.
@@ -516,8 +520,15 @@ fn build_as<'a>(p: &'a Program, f: &'a Function, is_open: bool, has_returned: bo
         origins: b.origins,
         errors: b.errors,
         returned: b.returned.unwrap_or_default(),
+        gets_no_borrow: gets_no_borrow(p, f),
     };
     (graph, gives_outside)
+}
+
+fn gets_no_borrow(p: &Program, f: &Function) -> Option<(String, Span)> {
+    let name = f.written.as_ref().filter(|_| matches!(f.ret, Ty::Ref(_)))?;
+    let name = name.rsplit('.').next().unwrap_or(name);
+    (!f.params.iter().any(|(_, t)| p.holds(t))).then(|| (name.into(), f.span.clone()))
 }
 
 /// Are the other arguments worked out before `&mut xs`?
@@ -1058,6 +1069,7 @@ impl Builder<'_> {
                 value
             }
             Kind::Ref(p) if is_always_there(p) => Some(self.held(vec![], span)),
+            Kind::Std(LENT | VALUE, _) => Some(self.held(vec![], span)),
             // It is a borrow of what the part is in, and needs nothing that ends here.
             Kind::Ref(p) if is_part(p) => self.value(p),
             Kind::Ref(p) => Some(self.borrow(p, false, lasts, span)),

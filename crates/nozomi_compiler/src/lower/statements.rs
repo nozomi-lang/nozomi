@@ -157,9 +157,8 @@ impl<'a> Lowerer<'a> {
                 out.push(Stmt::Let { pat, value, else_ });
             }
             ast::Stmt::Fns { fns, .. } => self.local_fns(fns),
-            ast::Stmt::Const { name, value, .. } => {
-                let x = self.expr(value, None);
-                let value = self.take(x);
+            ast::Stmt::Const { name, ty, value, .. } => {
+                let value = self.constant_value(ty.as_ref(), value);
                 let ty = value.ty.clone();
                 let core = self.declare(name, ty.clone(), false, None);
                 out.push(Stmt::Let { pat: Pat::Bind(core, ty, false), value, else_: None });

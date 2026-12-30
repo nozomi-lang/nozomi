@@ -8,6 +8,7 @@ use crate::ast::Span;
 use crate::check::CheckError;
 use crate::core::{Closures, Kept, Lending, Ty};
 use crate::fix::{Applies, Fix};
+use crate::lower::no_borrow_to_return;
 use nozomi_syntax::table::{HashSet, New};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
@@ -2121,6 +2122,12 @@ impl<'a> Flow<'a> {
     }
     /// `user` is what still uses the borrow in its `drop`.
     fn outlives(&mut self, i: usize, borrow: usize, place: &Place, user: Option<usize>, state: &State) {
+        if let Some((name, span)) = self.graph.gets_no_borrow.as_ref().filter(|_| !self.is_closure && self.is_result(i))
+        {
+            let e = no_borrow_to_return(name, span);
+            return self.errors.push(e);
+        }
+
         let mut e = match self.text_part(borrow, place) {
             Some(part) if self.is_result(i) => self.part_returned(part, &part.span, place),
             Some(part) => self.part_too_long(part, i, place),

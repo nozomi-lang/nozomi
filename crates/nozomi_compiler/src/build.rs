@@ -327,7 +327,6 @@ fn translate_program(
         Err(errors) => return Err(BuildError::Program(errors, sources)),
     };
 
-    step("constants", || crate::constants::lend(&mut program));
     step("unread", || crate::unread::leave_out(&mut program));
     step("ranges", || crate::ranges::prove(&mut program));
     found.warnings.extend(warnings);

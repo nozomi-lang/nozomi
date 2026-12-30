@@ -1,0 +1,108 @@
+/// What a constant has is there for ever, so a borrow of it can be kept and given back.
+struct Op
+  name: &String
+  level: u32
+
+struct Card deriving Debug
+  name: String
+  tags: Vector<String>
+
+enum Kind deriving Copy, Clone
+  | Plus
+  | Minus
+
+const SIGNS: [&String; 3] = ["==", "+", "-"]
+const NAMES = ["Ada", "Bob"]
+const PAIRS = [("a", 1u32), ("b", 2)]
+const PAIR: (&String, u32) = ("c", 3)
+const OPS = [Op { name: "+", level: 1 }, Op { name: "*", level: 2 }]
+const CARD = Card { name: "first", tags: ["x", "y"] }
+const CARDS = [Card { name: "second", tags: [] }, Card { name: "third", tags: ["z"] }]
+const TITLE = "title"
+const MAYBE: &String? = Some "maybe"
+
+struct Holder
+  token: &String
+
+impl Holder
+  let show &self = print self.token
+
+let texts (holder: &mut Holder) =
+  holder.token = SIGNS[1]
+  holder.show
+  holder.token = NAMES[1]
+  holder.show
+  holder.token = PAIRS[1].0
+  holder.show
+  holder.token = PAIR.0
+  holder.show
+  holder.token = OPS[1].name
+  holder.show
+  holder.token = CARD.name
+  holder.show
+  holder.token = CARD.tags[1]
+  holder.show
+  holder.token = CARDS[1].tags[0]
+  holder.show
+  holder.token = TITLE
+  holder.show
+
+let loops (holder: &mut Holder) =
+  for sign in SIGNS
+    holder.token = sign
+  holder.show
+  for name in NAMES
+    if name.starts_with "A" then holder.token = name
+  holder.show
+  for (name, n) in PAIRS
+    if n == 1 then holder.token = name
+  holder.show
+  for card in CARDS
+    holder.token = card.name
+  holder.show
+
+let methods (holder: &mut Holder) =
+  if let Some sign = SIGNS.find fun s -> s == "+" then holder.token = sign
+  holder.show
+  if let Some sign = SIGNS.last then holder.token = sign
+  holder.show
+  if let Some sign = SIGNS.get 0 then holder.token = sign
+  holder.show
+  if let Some op = OPS.find fun op -> op.level == 2 then holder.token = op.name
+  holder.show
+  if let Some text = MAYBE then holder.token = text
+  holder.show
+
+impl Kind
+  let name self : &String =
+    match self with
+      | .Plus -> "plus"
+      | .Minus -> NAMES[0]
+
+let name_at (i: usize) : &String = NAMES[i]
+let sign_of (text: &String) : &String? = SIGNS.find fun s -> text.contains s
+let card () : &Card = &CARD
+let card_at (i: usize) : &Card = &CARDS[i]
+let all () : &Vector<String> = &NAMES
+let written () : &Card = Card { name: "written", tags: [] }
+let either (n: u32) : &String = if n > 2 then PAIR.0 else name_at 1
+
+/// Whoever wants a value of its own still gets one.
+let owned () : Vector<String> =
+  let mut names: Vector<String> = []
+  for name in NAMES
+    names.push name
+  names.push NAMES[0]
+  names.push CARD.name
+  names
+
+let main () =
+  let mut holder = Holder { token: "" }
+  texts &mut holder
+  loops &mut holder
+  methods &mut holder
+  let kind = Kind.Minus
+  let name = kind.name
+  print "#{name} #{Kind.Plus.name} #{name_at 1} #{sign_of "a+b":?} #{sign_of "a":?}"
+  print "#{card:?} #{(card_at 0).name} #{all:?} #{either 3} #{either 1}"
+  print "#{owned:?} #{written.name}"

@@ -7,8 +7,9 @@
 //! length LETTERS    // the same list, for a function that borrows it
 //! ```
 //!
-//! Only a use that needs a Vector of its own still makes one. This comes after the ownership
-//! check, so it never changes what a program may do.
+//! Only a use that needs a Vector of its own still makes one. This comes before the ownership
+//! check, which knows that a borrow of a constant never ends. So a program can keep the text in
+//! `NAMES[1]`, `OP.name` or `for name in NAMES`.
 
 use crate::core::{has_any_part, Expr, Iter, Kind, Pat, Program, Stmt, Ty, TypeKind};
 use crate::lower::whole;
@@ -16,6 +17,8 @@ use nozomi_syntax::table::{HashSet, New};
 
 /// A `&Vector` of a list that is in the program itself.
 pub const LENT: &str = "constant.list";
+/// A `&` of a struct, a tuple or a variant that is in the program itself.
+pub const VALUE: &str = "constant.value";
 /// An item of one, for someone who keeps it. Its texts still point into the program.
 pub const COPIED: &str = "constant.item";
 
@@ -45,8 +48,8 @@ fn in_code(e: &mut Expr, program: &Program) {
     if let Kind::Ref(x) = &mut e.kind {
         if let Some(item) = item(x, program) {
             **x = item;
-        } else if let Some(list) = list(x, program) {
-            *e = list;
+        } else if let Some(lent) = list(x, program).or_else(|| value(x, program)) {
+            *e = lent;
             return;
         }
     } else if let Some(item) = item(e, program) {
@@ -60,13 +63,18 @@ fn in_code(e: &mut Expr, program: &Program) {
     e.parts(&mut |x| in_code(x, program));
 }
 
-/// `for row in ROWS` needs memory for each `row`, unless it only reads them.
+/// `for row in ROWS` needs memory for each `row`, unless it only reads them. Then a `row` can
+/// also be kept.
 fn in_loop(s: &mut Stmt, program: &Program) {
     let Stmt::For { par: false, pat, iter: Iter::Items(items), body } = s else { return };
     let mut names = HashSet::new();
     let mut lent = pat.clone();
 
-    if !has_list(&items.ty, program) || !lend_names(&mut lent, program, &mut names) || !only_reads(body, &names) {
+    if !lend_names(&mut lent, program, &mut names) || !only_reads(body, &names) {
+        return;
+    }
+
+    if names.is_empty() && !has_list(&items.ty, program) {
         return;
     }
 
@@ -147,12 +155,18 @@ fn item(e: &Expr, program: &Program) -> Option<Expr> {
             Some(Expr { kind, ty: e.ty.clone(), span: xs[0].span.clone() })
         }
         Kind::Field(of, name) => Some(Expr {
-            kind: Kind::Field(Box::new(item(of, program)?), name.clone()),
+            kind: Kind::Field(Box::new(item(of, program).or_else(|| there(value(of, program)?))?), name.clone()),
             ty: e.ty.clone(),
             span: e.span.clone(),
         }),
         _ => None,
     }
+}
+
+/// What a borrow leads to.
+fn there(borrow: Expr) -> Option<Expr> {
+    let Ty::Ref(ty) = &borrow.ty else { return None };
+    Some(Expr { ty: (**ty).clone(), span: borrow.span.clone(), kind: Kind::Deref(Box::new(borrow)) })
 }
 
 /// The value at this place, for someone who keeps it.
@@ -185,6 +199,18 @@ fn list(e: &Expr, program: &Program) -> Option<Expr> {
 
     let value = constant(e, program)?;
     Some(Expr { kind: Kind::Std(LENT, vec![value]), ty: e.ty.clone().by_ref(), span: e.span.clone() })
+}
+
+/// A borrow of a constant that isn't a list.
+fn value(e: &Expr, program: &Program) -> Option<Expr> {
+    let has_parts = matches!(&e.kind, Kind::Struct(_) | Kind::Tuple(_) | Kind::Variant(..));
+
+    if !has_parts || has_any_part(program, &e.ty, &is_open, &mut vec![]) {
+        return None;
+    }
+
+    let value = constant(e, program)?;
+    Some(Expr { kind: Kind::Std(VALUE, vec![value]), ty: e.ty.clone().by_ref(), span: e.span.clone() })
 }
 
 /// Can a value of this type have something that the program itself can't keep, or that changes

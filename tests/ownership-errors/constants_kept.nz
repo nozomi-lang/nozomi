@@ -1,0 +1,22 @@
+/// What a constant has can be kept, but not what a function makes from it.
+const NAMES = ["Ada", "Bob"]
+
+struct Holder
+  name: &String
+
+let longer () : &String =
+  let name = "#{NAMES[0]}!"
+  &name
+
+let made (i: usize) : &String =
+  let names = NAMES.clone
+  &names[i]
+
+let keep (holder: &mut Holder) =
+  let name = "#{NAMES[1]}?"
+  holder.name = name
+
+let main () =
+  let mut holder = Holder { name: NAMES[0] }
+  keep &mut holder
+  print "#{longer} #{made 1} #{holder.name}"

@@ -7,7 +7,7 @@ struct Person
 
 let made_in_a_call (others: &Vector<Person>) =
   let find = fun (x: &Person) -> if others.len > 3 then &others[0] else x
-  let age = fun (y: &Person) -> (find (Person { name: "new", age: 18 })).age + y.age
+  let age = fun (y: &Person) -> (find (Person { name: "new", age: y.age + 1 })).age
   print (age &others[0])
 
 let its_own_parameter (zed: &Person) =

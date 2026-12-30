@@ -1,0 +1,3 @@
+7: error[borrow-outlives-value]: `longer` returns a borrow, but none of its parameters is one
+11: error[borrow-outlives-value]: `made` returns a borrow, but none of its parameters is one
+17: error[borrow-outlives-value]: `name` doesn't live long enough for this borrow

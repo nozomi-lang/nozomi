@@ -371,10 +371,9 @@ impl<'a> Lowerer<'a> {
                     return self.call_fn(def, None, None, None, args, Some(t), span);
                 }
 
-                if let Some(value) = self.consts.get(n).copied() {
+                if let Some((ty, value)) = self.consts.get(n).copied() {
                     let scopes = std::mem::replace(&mut self.cx.scopes, vec![HashMap::new()]);
-                    let x = self.expr(value, None);
-                    let x = self.take(x);
+                    let x = self.constant_value(ty, value);
                     self.cx.scopes = scopes;
                     return if args.is_empty() { x } else { self.call_value(x, args, span) };
                 }
