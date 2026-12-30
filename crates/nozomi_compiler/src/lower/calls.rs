@@ -2,7 +2,7 @@
 
 use super::borrows::lends_mut;
 use super::functions::can_hold;
-use super::library::{collect, is_chain};
+use super::library::{collect, is_chain, step};
 use super::types::builtin_name;
 use super::*;
 use crate::builtins::steps::takes_steps;
@@ -348,7 +348,7 @@ impl<'a> Lowerer<'a> {
             ExprKind::Name(n) => {
                 match self.lookup(n) {
                     Some(Entry::Var(core)) => {
-                        let x = self.local(&core, &f.span);
+                        let x = self.new_there.get(&core).cloned().unwrap_or_else(|| self.local(&core, &f.span));
                         return if args.is_empty() { x } else { self.call_value(x, args, span) };
                     }
                     Some(Entry::Fn(lf)) => {
@@ -452,11 +452,25 @@ impl<'a> Lowerer<'a> {
                     let x = self.arg(a, None);
                     // And the steps of a chain have to follow each other, or give the items
                     // of `x` away.
-                    let is_new = !is_place(&x) || self.last_steps.contains(&body.span);
+                    let is_lazy = matches!(x.ty.strip(), Ty::Lazy(_));
+                    let is_new = !is_place(&x) || is_lazy || self.last_steps.contains(&body.span);
+                    let of_rust = is_rust(x.ty.strip());
 
-                    if let (true, Some((f, name, rest))) = (is_new || is_rust(x.ty.strip()), section(params, body)) {
+                    if let (true, Some((f, name, rest))) = (is_new || of_rust, section(params, body)) {
                         let rest = rest.iter().map(|a| (a.label.clone(), Arg::Ast(&a.value))).collect();
                         return self.member(x, name, f, rest, Some(t), body, want);
+                    }
+
+                    // `x |> .a.b` is `x.a.b`: a name for `x` would end the borrows in it, too.
+                    if is_new && !of_rust && is_method_step(params) {
+                        return self.scoped(|l| {
+                            let Pat::Bind(name, ..) = l.pat(&params[0], &x.ty) else { unreachable!("a name") };
+                            l.new_there.insert(name.clone(), x);
+                            let done = l.expr(body, want.or(Some(&t)));
+                            // Another function can have the same name.
+                            l.new_there.remove(&name);
+                            done
+                        });
                     }
 
                     *a = Arg::Core(x);
@@ -1423,8 +1437,12 @@ impl<'a> Lowerer<'a> {
             Some(Ty::Lazy(_)) if name == ast::LAZY => return self.lazy_start(recv, span),
             Some(Ty::Lazy(_)) if name == "clone" => return recv,
             Some(Ty::Lazy(item)) => {
+                // The steps before it don't run until something asks for the items.
                 if name == "reversed" && is_chain(&recv) {
-                    self.unsupported(span, "`.reversed` after a step of a lazy chain");
+                    // The checker's item can be a value where the chain has borrows.
+                    let item = if let Ty::Vector(of) = recv.ty.strip() { (**of).clone() } else { *item };
+                    let (items, item) = self.items(recv, &item);
+                    return step("steps.reversed_later", vec![items], item, span);
                 }
 
                 Some(Ty::Vector(item))

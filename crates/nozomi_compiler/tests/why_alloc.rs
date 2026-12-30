@@ -166,6 +166,7 @@ const GETS_NONE: &[&str] = &[
     "xs.map (fun _ -> xs) |> .flatten |> .sum",
     "if xs.contains 3 then 1 else 0",
     "names[0].len",
+    "xs.map (fun x -> (x, x * 2)) |> .first.unwrap.1",
     "names.iter.filter (_.len > 3) |> .count",
     "plus (fun n -> n + 1) n",
     "\n  let mut sum = 0\n  for part in text.split \" \"\n    sum += part.len\n  sum",

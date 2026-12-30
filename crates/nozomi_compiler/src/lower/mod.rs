@@ -267,6 +267,8 @@ struct Lowerer<'a> {
     rust_ranges: HashSet<usize>,
     /// What `x` is in `x |> .name`, by the name that it gets.
     piped: HashMap<String, Span>,
+    /// The new values at the start of steps such as `.a.b`, in place of the names of these.
+    new_there: HashMap<String, Expr>,
     /// See `Program::borrows`.
     borrows: HashMap<usize, Type>,
     /// See `Program::typed_borrows`.
@@ -403,6 +405,7 @@ fn lower_from<'a>(
         and_signs: HashMap::new(),
         rust_ranges: HashSet::new(),
         piped: HashMap::new(),
+        new_there: HashMap::new(),
         from: None,
         sees_copies: false,
         chain_of: None,

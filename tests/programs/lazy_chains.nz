@@ -87,6 +87,14 @@ let main () =
   print "#{twice.clone.take 3 |> .sum} #{twice.reduce (fun a b -> a + b):?}"
   let (tens, ones) = orders.lazy.map (fun o -> (o.total / 10, o.total % 10)) |> .unzip
   print "#{tens:?} #{ones:?}"
+
+  // `reversed` needs all items, but only when something asks for the first one.
+  let back = orders.lazy.map (fun o -> says "back" o.total) |> .reversed |> .filter fun t -> t > 5
+  print "nothing yet"
+  let again = back.clone.reversed.reversed
+  print "#{back |> .first:?}"
+  print "#{again |> .clone.count} #{again |> .sum}"
+
   let runs = [1u32, 1, 2, 3, 3]
   let groups = runs.lazy.chunk_by (==)
   let doubles = groups.clone.filter fun group -> group.len > 1
@@ -114,3 +122,8 @@ let main () =
   // Without `.lazy`, a name for a step still makes a Vector.
   let totals = orders.map fun o -> says "now" o.total
   print "#{totals.len} #{totals.len}"
+
+  // Borrows stay borrows from the end on.
+  let teas = ["tea".clone, "a".clone]
+  let there_and_back = teas.lazy.chain teas
+  print "#{there_and_back.reversed.top 2:?}"

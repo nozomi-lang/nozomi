@@ -264,6 +264,7 @@ impl<'a> Places<'a> {
             }
             _ if is_on_all_cores(name) => "a long list needs memory for a second one while it is sorted",
             "steps.chunks" | "steps.windows" | "steps.chunk_by" => "it makes a new list for each part",
+            "steps.reversed_later" => "it keeps the items of the steps before it, to start at the last one",
             "lock.new" | "waiters.new" | "core.waiter" => "a lock has memory of its own",
             "tasks.spawn" | "tasks.spawn_fallible" | "tasks.spawn_isolated" => "a task has memory of its own",
             // The text goes straight to the output.

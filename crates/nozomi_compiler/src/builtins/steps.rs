@@ -132,6 +132,8 @@ enum Step<'a> {
     /// Without the first steps at their end.
     Chain(Option<Before<'a>>, Before<'a>),
     Zip(Before<'a>, Before<'a>),
+    /// The steps before it until they have run, and their items.
+    Reversed(Option<Before<'a>>, std::vec::IntoIter<Value<'a>>),
 }
 
 impl<'a> Steps<'a> {
@@ -178,7 +180,10 @@ impl<'a> Steps<'a> {
             | Step::SkipWhile(before, ..)
             | Step::Windows(before, ..)
             | Step::Inspect(before, ..) => *before = before.copy(),
-            Step::TakeWhile(before, ..) | Step::Chunks(before, _) | Step::ChunkBy(before, ..) => {
+            Step::TakeWhile(before, ..)
+            | Step::Chunks(before, _)
+            | Step::ChunkBy(before, ..)
+            | Step::Reversed(before, _) => {
                 *before = before.as_ref().map(|before| before.copy());
             }
             Step::FlatMap(before, _, _, now) => {
@@ -202,17 +207,21 @@ impl<'a> Steps<'a> {
     }
 
     /// Only a range knows its last items without the ones before them.
-    pub fn reversed(&self, it: &mut Interp<'a>) -> R<'a, Value<'a>> {
+    pub fn reversed(self: Rc<Self>, it: &mut Interp<'a>) -> R<'a, Value<'a>> {
         let range = if let Step::Range(start, end) = &*self.step.borrow() { Some((*start, *end)) } else { None };
+        let is_lazy = self.is_lazy();
         let step = match range {
             Some((start, end)) => Step::Down(start, end),
-            None => {
-                let mut items = self.collect(it)?;
-                items.reverse();
-                Step::Items(items.into_iter())
-            }
+            None if is_lazy => Step::Reversed(Some(self), Vec::new().into_iter()),
+            None => Step::Items(self.backwards(it)?),
         };
-        Ok(Value::Steps(Steps::new(step, self.is_lazy())))
+        Ok(Value::Steps(Steps::new(step, is_lazy)))
+    }
+
+    fn backwards(&self, it: &mut Interp<'a>) -> R<'a, std::vec::IntoIter<Value<'a>>> {
+        let mut items = self.collect(it)?;
+        items.reverse();
+        Ok(items.into_iter())
     }
 
     /// `before.name args`, for the methods that make a step.
@@ -271,6 +280,12 @@ impl<'a> Steps<'a> {
     fn step(&self, it: &mut Interp<'a>) -> R<'a, Option<Value<'a>>> {
         Ok(match &mut *self.step.borrow_mut() {
             Step::Items(items) => items.next(),
+            Step::Reversed(before, items) => {
+                if let Some(before) = before.take() {
+                    *items = before.backwards(it)?;
+                }
+                items.next()
+            }
             Step::Range(start, end) => (start < end).then(|| {
                 *start += 1;
                 Value::number(*start - 1)

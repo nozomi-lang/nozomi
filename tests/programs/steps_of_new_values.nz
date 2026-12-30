@@ -1,0 +1,33 @@
+//! A step such as `|> .a.b` starts at the value before it, as `x.a.b` does, also at a new one.
+
+struct Card
+  title: String
+  lines: Vector<String>
+
+let card (title: String) : Card = Card { title, lines: ["one".clone, "two".clone] }
+
+let longest (words: &Vector<String>) : &String =
+  words.map (fun w -> (w, w.len)) |> .max_by (fun (_, n) -> n) |> .unwrap.0
+
+let main () =
+  let words = ["x".clone, "yy".clone, "zzz".clone]
+  let lens = words.map (fun w -> (w, w.len)) |> .unzip.1
+  let same = words.map (fun w -> (w, w.len)) |> .unzip.0
+  print "#{lens:?} #{same:?}"
+  print "#{words.map (fun w -> (w, w.len)) |> .first.unwrap.0} #{longest words}"
+  print "#{words.map (fun w -> (w.clone, w.len)) |> .unzip.0:?}"
+  print "#{words.filter (fun w -> w.len > 1) |> .first.unwrap_or "none"}"
+
+  // A part of it can move out.
+  let title = card "a".clone |> .title.upper
+  let lines = card "b".clone |> .lines.len
+  print "#{title} #{lines}"
+
+  // Each of them runs once.
+  let said (n: u32) =
+    print "said #{n}"
+    [n, n + 1]
+  print "#{said 3 |> .first.unwrap}"
+  print "#{said 4 |> .reversed.first:?}"
+  let kept = said 5
+  print "#{kept |> .first.unwrap} #{kept |> .last.unwrap}"

@@ -1823,6 +1823,7 @@ pub fn steps_filter<I: Iterator, F: FnMut(&I::Item) -> bool>(it: I, f: F) -> Fil
 pub fn steps_filter_copied<I: Iterator<Item: Copy>, F: FnMut(I::Item) -> bool>(it: I, f: F) -> FilterCopied<I, F> { FilterCopied(it, f) }
 pub fn steps_enumerate<I: Iterator>(it: I) -> Enumerate<I> { it.enumerate() }
 pub fn steps_reversed<I: DoubleEndedIterator>(it: I) -> std::iter::Rev<I> { it.rev() }
+pub fn steps_reversed_later<I: Iterator>(it: I) -> ReversedLater<I> { ReversedLater(Some(it), None) }
 pub fn steps_take<I: Iterator>(it: I, n: usize) -> Take<I> { it.take(n) }
 pub fn steps_skip<I: Iterator>(it: I, n: usize) -> Skip<I> { it.skip(n) }
 pub fn steps_step_by<I: Iterator>(it: I, n: usize, at: &str) -> StepBy<I> {
@@ -1931,6 +1932,28 @@ impl<A, B> Pair for (A, B) {
     type Second = B;
     #[inline(always)]
     fn parts(self) -> (A, B) { self }
+}
+/// The steps before it until they have run, and their items.
+pub struct ReversedLater<I: Iterator>(Option<I>, Option<std::iter::Rev<Items<I::Item>>>);
+impl<I: Iterator + Clone> Clone for ReversedLater<I> where Items<I::Item>: Clone {
+    fn clone(&self) -> Self { ReversedLater(self.0.clone(), self.1.clone()) }
+}
+impl<I: Iterator> Iterator for ReversedLater<I> {
+    type Item = I::Item;
+    fn next(&mut self) -> Option<I::Item> {
+        if let Some(steps) = self.0.take() {
+            self.1 = Some(items_collect(steps).into_iter().rev());
+        }
+
+        self.1.as_mut()?.next()
+    }
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        match (&self.0, &self.1) {
+            (Some(steps), _) => steps.size_hint(),
+            (None, Some(items)) => items.size_hint(),
+            (None, None) => (0, Some(0)),
+        }
+    }
 }
 /// With the state after the last item. It is only `None` while the function has it.
 #[derive(Clone)]

@@ -44,6 +44,21 @@ Some 30
 Some 57 Some 5
 22 Some 108
 [0, 1, 0, 3] [5, 2, 7, 0]
+nothing yet
+  back 5
+  back 12
+  back 7
+  back 30
+Some 30
+  back 5
+  back 12
+  back 7
+  back 30
+  back 5
+  back 12
+  back 7
+  back 30
+3 49
 [1, 1]
 [2]
 [3, 3]
@@ -59,3 +74,4 @@ Some 30
   now 7
   now 30
 4 4
+["tea", "tea"]
