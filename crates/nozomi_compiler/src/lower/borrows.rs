@@ -26,6 +26,8 @@ impl<'a> Lowerer<'a> {
                 self.lent(t)
             }
             (Type::Fn { .. }, Ty::Stored(f)) => self.with_borrows(written, *f).stored(),
+            // A function gets another one as a borrow, without a sign for it.
+            (Type::Fn { .. }, Ty::Ref(f)) if matches!(*f, Ty::Fn(..)) => Ty::Ref(bx(self.with_borrows(written, *f))),
             (Type::Fn { params, ret }, Ty::Fn(ps, r)) => {
                 let ps = params.iter().zip(ps).map(|(p, t)| self.with_borrows(p, t)).collect();
                 Ty::Fn(ps, bx(self.with_borrows(ret, *r)))

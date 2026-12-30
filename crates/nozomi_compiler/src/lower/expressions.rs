@@ -878,14 +878,14 @@ impl<'a> Lowerer<'a> {
         if ps.iter().any(|p| matches!(p.strip(), Ty::Fn(_, ret) if self.holds(ret))) {
             let what = "a function value that takes a function which gives a borrow or a function";
             self.unsupported_so(&e.span, what, "write a function outside of this one, which can take it");
-            return unit(&e.span);
+            // Its calls are fine.
+            return Expr { ty: want, ..unit(&e.span) };
         }
 
         // What a stored function does with it is known where it is made.
         if !is_stored && ps.iter().any(|p| matches!(p, Ty::RefMut(t) if self.holds(t))) {
             let what = "a `fun` that can change where borrows are kept";
             self.unsupported_so(&e.span, what, "write a function outside of this one");
-            // Its calls are fine.
             return Expr { ty: want, ..unit(&e.span) };
         }
 

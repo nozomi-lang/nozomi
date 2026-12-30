@@ -1,0 +1,6 @@
+let main () =
+  let words = ["a", "b"]
+  let of_own = fun (pick: &String -> &String) ->
+    let own = "own"
+    (pick own).len
+  print (of_own fun word -> word)

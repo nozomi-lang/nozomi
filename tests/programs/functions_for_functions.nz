@@ -63,6 +63,25 @@ impl Shape for Side
 
 let all (shapes: &[&dyn Shape]) (change: u32 -> u32) = shapes.map (fun shape -> shape.changed change) |> .sum
 
+/// A `fun` can say that the function it gets takes a borrow.
+let given_to_funs () =
+  let words = ["ab", "cde"]
+
+  let both = fun (size: &String -> usize) (n: usize) ->
+    let own = "own"
+    size words[n] + size own
+  let len = fun (word: &String) -> word.len
+  print "#{both (fun word -> word.len) 1} #{both len 0}"
+
+  let changed = fun (change: &mut Vector<String> -> ()) ->
+    let mut all = words.clone
+    change &mut all
+    all.len
+  print (changed fun all -> all.clear)
+
+  let taken = fun (use_up: String -> usize) -> use_up words[0].clone
+  print (taken fun word -> word.len)
+
 let async main () =
   let tree = Tree { value: 1, children: [leaf 2, Tree { value: 3, children: [leaf 4] }] }
   print (sum_below tree 1 (fun n -> n * 10))
@@ -88,3 +107,4 @@ let async main () =
   let changes: Vector<u32 -> u32> = [fun x -> x + 1, fun x -> x * 2]
   print "#{changes.map (fun change -> apply (fun x -> change x) 5):?}"
   print (all [dyn &Side { length: 2 }, dyn &Side { length: 3 }] (_ * 5))
+  given_to_funs

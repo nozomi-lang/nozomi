@@ -1,0 +1,1 @@
+3: error[unsupported]: Nozomi can't compile a function value that takes a function which gives a borrow or a function yet
