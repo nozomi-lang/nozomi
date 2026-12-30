@@ -2,7 +2,7 @@
 //! byte of memory is and stops at the first wrong use of it.
 
 use crate::ast::Span;
-use crate::build::{build, build_tests_in, BuildError, Built, CRATE};
+use crate::build::{build, build_tests_in, write_rust, BuildError, Built, CRATE};
 use crate::check::CheckError;
 use crate::json::Json;
 use std::io::{BufRead, BufReader};
@@ -53,6 +53,8 @@ impl Checked {
             ));
         }
 
+        // A program that was built before is only copied.
+        write_rust(&built.rust, "", work)?;
         Ok(Checked { built, library: library(&toolchain)?, toolchain, main: work.join("main.rs") })
     }
 

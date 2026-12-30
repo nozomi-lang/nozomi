@@ -2,7 +2,7 @@
 //! tests need Miri, and pass without checking anything where it isn't
 //! installed.
 
-use nozomi_compiler::disk::side_by_side;
+use nozomi_compiler::disk::{for_test, side_by_side};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -56,6 +56,30 @@ fn it_finds_wrong_unsafe_code() {
         let place = place.rsplit('/').next().unwrap_or("");
         (is_good || format!("{error}\n--> {place}\n") != expected).then_some(err)
     });
+}
+
+/// The second time, the program is built already.
+#[test]
+fn it_checks_the_same_program_again() {
+    if !has_miri() {
+        return;
+    }
+
+    let folder = for_test("check-again");
+    let source = "#[test]\nlet has_letters () = assert \"tea\".len == 3\n\nlet main () = print \"tea\"\n";
+    std::fs::write(folder.join("a.nz"), source).unwrap();
+    let nozomi = |args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nozomi"));
+        let out = command.args(args).current_dir(&folder).env("NOZOMI_CACHE", folder.join("cache")).output().unwrap();
+        (out.status.success(), String::from_utf8(out.stderr).unwrap())
+    };
+
+    for command in ["run", "test"] {
+        for time in ["first", "second"] {
+            let (is_good, said) = nozomi(&[command, "--check-unsafe", "a.nz"]);
+            assert!(is_good, "{command}, the {time} time: {said}");
+        }
+    }
 }
 
 /// The generated Rust of a big program is in several files.

@@ -857,8 +857,8 @@ pub struct Built {
     pub pieces: Vec<PathBuf>,
 }
 
-/// Compile a program to `out`. The generated Rust stays in `work` as
-/// `main.rs`.
+/// Compile a program to `out`. The generated Rust stays in `work` as `main.rs`, unless the
+/// program was built before: see `write_rust`.
 pub fn build(path: &str, source: &str, work: &Path, out: &Path, optimize: bool) -> Result<Built, BuildError> {
     toolchain::look_ahead();
     if optimize {
@@ -1165,6 +1165,20 @@ enum Goal<'a> {
     ForC(&'a str),
 }
 
+/// Writes the generated Rust into `work`, as `main.rs` and the files of its parts. `extra` comes
+/// after the main one.
+pub(crate) fn write_rust(rust: &crate::rust::Output, extra: &str, work: &Path) -> Result<(), BuildError> {
+    let tool = |what: &str, e: std::io::Error| BuildError::Tool(format!("{what}: {e}"));
+    std::fs::create_dir_all(work).map_err(|e| tool("cannot make the build folder", e))?;
+
+    for (i, (name, text)) in rust.files().into_iter().enumerate() {
+        let text = if i == 0 { text + extra } else { text };
+        std::fs::write(work.join(name), &*text).map_err(|e| tool("cannot write the generated Rust", e))?;
+    }
+
+    Ok(())
+}
+
 /// Run `rustc`. Its errors come back as Nozomi's, with the parts of the Rust
 /// source where something is borrowed for too long.
 fn compile(
@@ -1184,13 +1198,7 @@ fn compile(
         // It can be for other computers too, so there are no parts of a newer processor.
         Goal::ForC(_) => Options { flags: vec!["-Copt-level=3".into(), "-Cstrip=debuginfo".into()], extra: "" },
     };
-    std::fs::create_dir_all(work).map_err(|e| tool("cannot make the build folder", e))?;
-
-    for (i, (name, text)) in rust.files().into_iter().enumerate() {
-        let text = if i == 0 { text + options.extra } else { text };
-        std::fs::write(work.join(name), &*text).map_err(|e| tool("cannot write the generated Rust", e))?;
-    }
-
+    write_rust(rust, options.extra, work)?;
     let mut found = Vec::new();
 
     for (name, file) in &libraries.crates {
