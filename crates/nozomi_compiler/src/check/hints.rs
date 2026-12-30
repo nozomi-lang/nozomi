@@ -134,6 +134,7 @@ fn instead(kind: &str, name: &str) -> Option<String> {
         ("int" | "uint", "checked_add" | "checked_sub" | "checked_mul" | "overflowing_add" | "overflowing_mul") => {
             "too large a number stops the program: calculate with `i128.from x`, and `i64.try_from` says if it fits"
         }
+        ("uint", "saturating_sub") => "write `x.max y - y`, which is 0 where `y` is the larger one",
         ("int" | "uint", "is_even" | "even") => "write `x % 2 == 0`",
         ("int" | "uint", "is_odd" | "odd") => "write `x % 2 != 0`",
         (

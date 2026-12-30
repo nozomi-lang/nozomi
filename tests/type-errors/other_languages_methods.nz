@@ -31,4 +31,5 @@ let main () =
   print (xs.first).filter
   print (xs.first).is_some_and
   print n.checked_add
+  print n.saturating_sub
   print xs.partitoin
