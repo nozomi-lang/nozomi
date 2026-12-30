@@ -99,10 +99,8 @@ them, to know what was moved before each step and which borrows are used after i
 **`rustc` checks once more.** The Rust that Nozomi writes is ordinary, so `rustc` finds
 a wrong borrow that Nozomi missed. `rust.rs` remembers which Nozomi code each piece
 came from, so the error still points at the `.nz` file. A program that `check` accepts
-and `build` refuses is a bug here. One thing `rustc` can't see: a Rust closure can't
-say that its future borrows from the closure. `nz::unbound` hides that borrow, only for
-closures that `ownership/lending.rs` found, and there `flow.rs` alone makes sure that the
-future ends in time.
+and `build` refuses is a bug here. In a few places `rustc` can't see a borrow: the
+section about those is below.
 
 **How a parameter is passed is inferred.** Without a type, it starts as a borrow. If the
 body changes it, it becomes a `&mut`, and if the body keeps it, it is moved in.
@@ -122,6 +120,28 @@ zero, so its box needs no allocation. Each call lends its arguments anew, so a
 stored function can't keep one (`Act::Stored`). If any stored function with the
 same signature changes a capture, all calls through that stored type need a
 mutable borrow.
+
+## Where `rustc` Can't See a Borrow
+
+There only `check` is left, so a mistake is not a failed build but memory that is used after
+it is gone, or changed twice at once. If you add such a place, add a line here, with what
+makes it right, and a program in `tests/ownership-errors` that tries to break it.
+
+| What hides it | What makes it right |
+| --- | --- |
+| `nz::unbound`: the future of a `fun` borrows what the `fun` owns or changes, and Rust has no way to say so | `flow.rs`: the borrow lasts as long as the future (`results`, `outlasts`), and what calls a `fun` several times at once is refused (`Act::Together`) |
+| `nz::unbound` again, where a Rust crate calls the `fun` and keeps the future as long as it likes | `flow.rs` refuses a future that borrows from the `fun` itself (`Act::ForRust`). If the crate calls it only once, the `fun` goes along with its future (`called_once` in `rust/convert.rs`) |
+| `*place` of a raw pointer in `std/`: `rustc` believes the signature | `of_core` in `lending.rs` reads the types of such a function: a `&` that is written in the result, or in a type of it, is a borrow of the first argument |
+| Values that a `Channel` keeps behind its pointer | `kept_behind_pointer` in `lending.rs` |
+| A `Mutex` keeps its value in a `Block`, which wouldn't stop a shorter borrow | No `Mutex` can hold a borrow |
+| `start_task`: a task of a `Task.scope` is `'static` for Rust | The scope waits for its tasks, and stops them if it is dropped |
+| `par for` gives its threads a raw pointer to the job | The call waits for all threads |
+| `unsafe impl Send` and `Sync` for types of `std/` | `is_shareable`; with a Rust type inside, a `where` that `rustc` checks |
+
+`nz::Stored`, `nz::Borrows` and `nz::Kept` look alike, but a marker in them keeps the
+lifetime, so `rustc` does check those. An `AsyncFn` of a crate hides nothing either: its type
+says that the future borrows from the `fun`. Functions that a crate awaits (`Program::sent`) can't
+keep a future in a value at all, so they need no `unbound`.
 
 ## If You Want to Change X, Start in Y
 

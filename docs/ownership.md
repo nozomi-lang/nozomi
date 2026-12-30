@@ -313,11 +313,18 @@ There is no formal proof of these rules. There are three other nets:
 
 - `nozomi build` writes ordinary Rust, with the lifetimes filled in, and `rustc` checks
   the borrows once more. A program that we accept and `rustc` refuses is a bug in Nozomi.
+  It can't see every borrow: [a short list](../ARCHITECTURE.md#where-rustc-cant-see-a-borrow)
+  says where only Nozomi looks.
 - [`tests/ownership-errors`](../tests/ownership-errors) has the programs that must be
   refused, and random changes to good programs look for more.
 - Raw memory is only for `unsafe` code, which is mostly in the library.
   `nozomi run --check-unsafe` runs a program in [Miri](https://github.com/rust-lang/miri),
   which stops at the first wrong use of memory.
+
+One limit is Rust's own. The tasks of a `Task.scope` can borrow what is around it, because the
+scope waits for them. A Rust crate that starts such a future and then forgets it with
+`mem::forget`, without dropping it, would leave them with borrows that have ended. We know of
+no crate that does this, and Nozomi can't notice it.
 
 ## Where the code is
 
