@@ -139,6 +139,33 @@ let main () =
 HEY
 ```
 
+### Constants
+
+`const` gives a name to a value that is known before the program runs, at the top of a file or
+in a function. It can hold a number, text, a Vector, a tuple, a struct, a variant or a `fun`,
+and can be worked out from other constants, with operators, `if` and the methods of numbers and
+text. It never changes. The type can be written, as in `const NAMES: Vector<String> = []`.
+
+```fsharp
+struct Size deriving Debug
+  width: u32
+  height: u32
+
+const SECONDS = 60u32 * 60
+const COLORS = ["red", "green"]
+const SMALL = Size { width: 10, height: SECONDS / 600 }
+const TITLE = "#{COLORS.len} colors"
+
+let main () = print "#{SMALL:?} #{TITLE}: #{COLORS.join ", "}"
+```
+
+```text
+Size { width: 10, height: 6 } 2 colors: red, green
+```
+
+A constant can't call a function that is written in Nozomi, yours or one of the library such as
+`Set.new`, except the `from` of a `distinct` type. Write a function in its place: `let seen () : Set<u32> = Set.new`.
+
 ## Text
 
 `"#{x}"` puts a value in text. Like `print x`, it needs `Display`; `#{x:?}` shows
