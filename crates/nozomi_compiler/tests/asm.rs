@@ -1,7 +1,7 @@
 //! `nozomi asm` shows the instructions that are really in the program of `nozomi build`.
 #![cfg(target_os = "macos")]
 
-use nozomi_compiler::asm::assembly;
+use nozomi_compiler::asm::{assembly, Instruction};
 use nozomi_compiler::build::{build, BuildError};
 use nozomi_compiler::disk::for_test;
 use std::collections::HashSet;
@@ -74,6 +74,37 @@ fn loops_keep_whole_registers() {
     }
 
     assert_eq!(seen, steps);
+}
+
+/// `{ order with … }` of a value that is moved changes only the new fields, where the value is: in
+/// this loop, in a register. The other fields aren't copied, and nothing is freed.
+#[cfg(target_arch = "aarch64")]
+#[test]
+fn a_record_update_stays_in_place() {
+    let update = "order = { order with count: order.count ^ i, is_paid: order.id == i }";
+    let source = format!(
+        "struct Order
+  id: u64
+  notes: [u64; 16]
+  name: String
+  count: u64
+  is_paid: bool
+
+let main (n: u64) =
+  let notes = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+  let mut order = Order {{ id: 1, notes, name: \"a\", count: 0, is_paid: false }}
+  for i in 0..n
+    {update}
+  print \"#{{order.name}} #{{order.count}} #{{order.is_paid}} #{{order.notes[3]}}\"
+"
+    );
+    let made = assembly("orders.nz", &source, &for_test("asm-update")).map_err(show).unwrap();
+    let at = source.find(update).unwrap();
+    let is_update = |i: &Instruction| i.from.iter().any(|from| (at..at + update.len()).contains(&from.start));
+    let all = made.code.iter().flat_map(|c| &c.instructions).filter(|i| is_update(i));
+    let all: Vec<&str> = all.map(|i| i.text.as_str()).collect();
+    let uses_memory = |text: &&str| ["ld", "st", "bl"].iter().any(|start| text.starts_with(start));
+    assert!(!all.is_empty() && !all.iter().any(uses_memory), "{}", all.join("\n"));
 }
 
 /// Does an instruction such as `eor.16b` leave no part of a register alone?
