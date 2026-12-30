@@ -2,9 +2,9 @@
 //! makes machine code only for what `main` reaches, but it checks all the rest too, and in a small
 //! program that takes longest.
 //!
-//! An item stays if its name is anywhere in the code that stays, also in a text. An
-//! `impl` stays if its trait and its type do: nobody can need it without them. So there may be
-//! more than a program needs, but never less.
+//! An item stays if its name is anywhere in the code that stays, also in a text, and a trait if
+//! one of its methods is called. An `impl` stays if its trait and its type do: nobody can need it
+//! without them. So there may be more than a program needs, but never less.
 //!
 //! In the runtime's files each item starts at the start of a line, and what is in it doesn't.
 
@@ -27,8 +27,41 @@ enum Stays<'a> {
     Always,
     /// If the code that stays has one of these names.
     WithOne(Vec<&'a str>),
+    /// A trait: if the code that stays has its name, or calls one of its functions.
+    WithCall(&'a str, Vec<(&'a str, Needs)>),
+    /// `impl`s that a macro makes: if one of these traits stays.
+    WithTrait(Vec<&'a str>),
     /// If all of these stay that are names of items.
     WithAll(Vec<&'a str>),
+}
+
+/// Which use of its name an item needs to stay.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Needs {
+    /// `x` or `nz::x`
+    Name,
+    /// `a.x()` or `T::x`
+    Method,
+    /// `T::x`, for a function of a trait without `self`
+    Path,
+}
+
+/// How code uses a word.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Use {
+    Name,
+    Method,
+    Path,
+}
+
+impl Needs {
+    fn has(self, found: Use) -> bool {
+        match self {
+            Needs::Name => found != Use::Method,
+            Needs::Method => found != Use::Name,
+            Needs::Path => found == Use::Path,
+        }
+    }
 }
 
 /// Which functions of the library the program needs, and the part of the runtime. The functions
@@ -36,11 +69,18 @@ enum Stays<'a> {
 pub(super) fn needed(code: &str, library: &[Span], runtime: &str) -> (Vec<bool>, String) {
     let mut items: Vec<Item> = library.iter().map(|at| function(&code[at.clone()])).collect();
     items.extend(items_of(runtime));
-    let mut named: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut named: HashMap<&str, Vec<(Needs, usize)>> = HashMap::new();
 
     for (i, item) in items.iter().enumerate() {
-        if let Stays::WithOne(names) = &item.stays {
-            names.iter().for_each(|name| named.entry(name).or_default().push(i));
+        let mut add = |name, needs| named.entry(name).or_default().push((needs, i));
+
+        match &item.stays {
+            Stays::WithOne(names) => names.iter().for_each(|name| add(name, Needs::Name)),
+            Stays::WithCall(name, functions) => {
+                add(name, Needs::Name);
+                functions.iter().for_each(|(name, needs)| add(name, *needs));
+            }
+            _ => {}
         }
     }
 
@@ -49,8 +89,13 @@ pub(super) fn needed(code: &str, library: &[Span], runtime: &str) -> (Vec<bool>,
     let (mut found, mut there) = (HashSet::new(), HashSet::<&str>::new());
     let mut left: Vec<usize> = Vec::new();
     let mut read = |text, left: &mut Vec<usize>| {
-        let new = words(text).filter(|word| named.contains_key(word) && found.insert(*word));
-        new.for_each(|word| left.extend(&named[word]));
+        for word in words(text) {
+            let (Some(items), Some(found_as)) = (named.get(word), use_of(text, word)) else { continue };
+
+            if found.insert((word, found_as)) {
+                left.extend(items.iter().filter(|(needs, _)| needs.has(found_as)).map(|(_, i)| i));
+            }
+        }
     };
     let mut end = 0;
 
@@ -68,17 +113,22 @@ pub(super) fn needed(code: &str, library: &[Span], runtime: &str) -> (Vec<bool>,
                 continue;
             }
 
-            if let Stays::WithOne(names) = &items[i].stays {
-                there.extend(names);
+            match &items[i].stays {
+                Stays::WithOne(names) => there.extend(names),
+                Stays::WithCall(name, _) => _ = there.insert(name),
+                _ => {}
             }
 
             let code = items[i].text.lines().filter(|line| !line.trim_start().starts_with("//"));
             code.for_each(|line| read(line, &mut left));
         }
 
-        let is_there = |name: &&str| there.contains(name) || !named.contains_key(name);
+        let is_item =
+            |name: &str| named.get(name).is_some_and(|items| items.iter().any(|(needs, _)| *needs == Needs::Name));
+        let is_there = |name: &&str| there.contains(name) || !is_item(name);
         let is_next = |i: &usize| match &items[*i].stays {
             Stays::WithAll(names) => !stays[*i] && names.iter().all(is_there),
+            Stays::WithTrait(names) => !stays[*i] && names.iter().any(is_there),
             _ => false,
         };
         left.extend((0..items.len()).filter(is_next));
@@ -88,6 +138,21 @@ pub(super) fn needed(code: &str, library: &[Span], runtime: &str) -> (Vec<bool>,
     let runtime = of_runtime.filter(|(_, stays)| **stays).map(|(item, _)| item.text).collect();
     stays.truncate(library.len());
     (stays, runtime)
+}
+
+/// How `text` uses this word of it. A field, as in `x.size`, and the name of a function where it is
+/// written are no uses, and `size::of` is in a module.
+fn use_of(text: &str, word: &str) -> Option<Use> {
+    let start = word.as_ptr() as usize - text.as_ptr() as usize;
+    let (before, after) = (&text[..start], text[start + word.len()..].trim_start());
+
+    if before.ends_with('.') && !before.ends_with("..") {
+        return (after.starts_with('(') || after.starts_with("::")).then_some(Use::Method);
+    }
+
+    let is_module = after.starts_with("::") && !after.starts_with("::<");
+    let use_of_name = if before.ends_with("::") && !is_module { Use::Path } else { Use::Name };
+    (!before.ends_with("fn ")).then_some(use_of_name)
 }
 
 /// The runtime without the numbers that nothing in the program names, in lists such as
@@ -137,8 +202,8 @@ fn function(text: &str) -> Item<'_> {
 fn items_of(runtime: &str) -> Vec<Item<'_>> {
     let mut items = Vec::new();
     let mut lines = runtime.split_inclusive('\n').peekable();
-    // Macros that make a function for each word that they get.
-    let mut makers = HashSet::new();
+    // Macros that make functions for the words that they get, or only `impl`s of these traits.
+    let mut makers = HashMap::new();
     let (mut start, mut end) = (0, 0);
 
     while let Some(line) = lines.next() {
@@ -165,7 +230,23 @@ fn items_of(runtime: &str) -> Vec<Item<'_>> {
     }
 
     items.push(Item { text: &runtime[start..], stays: Stays::Always });
+    let implemented: HashSet<&str> = items.iter().flat_map(|item| traits(item.text)).collect();
+
+    for item in &mut items {
+        match &mut item.stays {
+            // It is for types of the program, which name it.
+            Stays::WithCall(name, functions) if !implemented.contains(name) => functions.clear(),
+            _ => {}
+        }
+    }
+
     items
+}
+
+/// The traits that this code implements: `Show` in `impl<T: Show> nz::Show for Vector<T>`.
+fn traits(code: &str) -> impl Iterator<Item = &str> {
+    let heads = code.split("impl").skip(1).filter_map(|rest| rest.split('{').next()?.split_once(" for "));
+    heads.filter_map(|(head, _)| words(head.rsplit("> ").next()?.split('<').next()?).last())
 }
 
 /// A comment, or an attribute in a line of its own.
@@ -188,7 +269,7 @@ fn is_whole(line: &str) -> bool {
     code.is_empty() || code.ends_with(['}', ';', ')'])
 }
 
-fn stays<'a>(item: &'a str, makers: &mut HashSet<&'a str>) -> Stays<'a> {
+fn stays<'a>(item: &'a str, makers: &mut HashMap<&'a str, Vec<&'a str>>) -> Stays<'a> {
     let head = item.split('{').next().unwrap_or(item);
     let after = |keyword: &'static str| {
         let next = words(item).zip(words(item).skip(1)).filter(move |(word, _)| *word == keyword);
@@ -207,10 +288,22 @@ fn stays<'a>(item: &'a str, makers: &mut HashSet<&'a str>) -> Stays<'a> {
     match (all.next(), all.next()) {
         (Some("impl"), _) => Stays::WithAll(words(head).collect()),
         // Whoever calls a method of a trait may not name the trait.
-        (Some("trait"), Some(name)) => Stays::WithOne([name].into_iter().chain(after("fn")).collect()),
+        (Some("trait"), Some(name)) => {
+            let functions = item.split("fn ").skip(1).filter_map(|function| {
+                let mut head = words(function.split(['{', ';']).next()?);
+                let name = head.next()?;
+                Some((name, if head.any(|word| word == "self") { Needs::Method } else { Needs::Path }))
+            });
+            Stays::WithCall(name, functions.collect())
+        }
         (Some("macro_rules"), Some(name)) => {
             if item.contains("fn $") {
-                makers.insert(name);
+                makers.insert(name, Vec::new());
+            } else if traits(item).next().is_some() {
+                // It can call another one of these.
+                let of_others = words(item).filter_map(|word| makers.get(word)).flatten().copied();
+                let all = traits(item).chain(of_others).collect();
+                makers.insert(name, all);
             }
 
             Stays::WithOne(vec![name])
@@ -223,7 +316,15 @@ fn stays<'a>(item: &'a str, makers: &mut HashSet<&'a str>) -> Stays<'a> {
         (Some("fn" | "struct" | "enum" | "type" | "const" | "static" | "mod"), Some(name)) => {
             Stays::WithOne(vec![name])
         }
-        (Some(name), _) if makers.contains(name) => {
+        // `pub use decimals::nearest;`: a trait can be used without its name, but not a function.
+        (Some("use"), _) if !item.contains(['{', '*']) => match words(item).last() {
+            Some(name) if name.starts_with(|c: char| c.is_ascii_lowercase()) => Stays::WithOne(vec![name]),
+            _ => Stays::Always,
+        },
+        (Some(name), _) if makers.get(name).is_some_and(|traits| !traits.is_empty()) => {
+            Stays::WithTrait(makers[name].clone())
+        }
+        (Some(name), _) if makers.contains_key(name) => {
             let functions: Vec<&str> = after("fn").collect();
             let all = || words(item).skip(1).collect();
             Stays::WithOne(if functions.is_empty() { all() } else { functions })
@@ -253,6 +354,15 @@ pub trait Paint {
     fn paint(&self);
 }
 impl Paint for Shelf { fn paint(&self) {} }
+pub trait Sized { fn size<A, B>(&self) -> usize; fn least() -> usize { 0 } }
+macro_rules! sized { ($($t:ident)*) => { $(impl Sized for $t { fn size(&self) -> usize { measure() } })* } }
+sized! { u8 u64 }
+fn measure() -> usize { 8 }
+pub trait Whole { fn half(&self) -> Self; }
+macro_rules! whole { ($($t:ident)*) => { $(sized!($t); impl Whole for $t { fn half(&self) -> Self { self / 2 } })* } }
+whole! { u16 }
+/// Only programs have such types.
+pub trait Length { fn nanos(&self) -> u64; }
 impl<T> Paint for Box<T> { fn paint(&self) {} }
 macro_rules! stops { ($(pub fn $f:ident $x:tt $body:block)*) => { $(pub fn $f $x $body)* } }
 stops! {
@@ -276,6 +386,43 @@ makes!(one two);
         assert_eq!(stay("read(x)")[2..], shelf);
         assert_eq!(stay("x.paint()"), ["pub trait Paint fn", "impl T Paint for"]);
         assert_eq!(stay("nz::Shelf(1).paint()").len(), 6);
+    }
+
+    /// A word can be a variable, a field or a module too.
+    #[test]
+    fn only_a_call_needs_a_method_and_never_a_function() {
+        let sized = [
+            "pub trait Sized fn",
+            "macro_rules sized t ident",
+            "sized u8 u64",
+            "fn measure usize 8",
+            // Its macro makes `Sized` for `u16` too.
+            "pub trait Whole fn",
+            "macro_rules whole t ident",
+            "whole u16",
+        ];
+        assert_eq!(stay("8_u64.size()"), sized);
+        assert_eq!(stay("8_u64.size::<u8>()"), sized);
+        assert_eq!(stay("sizes.map(nz::Sized::size)"), sized);
+        assert_eq!(stay("lens.map(T::size)"), sized);
+        assert_eq!(stay("T::least()"), sized);
+
+        for other in [
+            "let size = 5",
+            "x.least()",
+            "fn measure(x: u8)",
+            "x.size",
+            "size::of()",
+            "std::size::Of",
+            "x.measure()",
+            "a.read(b)",
+            "x.nanos()",
+        ] {
+            assert_eq!(stay(other), [""; 0], "{other}");
+        }
+
+        assert_eq!(stay("0..measure()"), ["fn measure usize 8"]);
+        assert_eq!(stay("impl nz::Length for Duration {}"), ["pub trait Length fn"]);
     }
 
     #[test]
