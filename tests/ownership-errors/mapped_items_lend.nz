@@ -1,0 +1,72 @@
+/// A `fun` that gives a borrow of its item lends the list.
+struct Person
+  name: String
+  age: u32
+
+struct Tool
+  pick: &Person -> &String
+
+struct Badge deriving Copy, Clone
+  of: &String
+  size: u32
+
+let name_of (p: &Person) : &String = p.name
+
+let make (n: u32) : Vector<Person> = [Person { name: "#{n}", age: n }]
+
+let names (n: u32) : Vector<&String> =
+  let people = make n
+  people.map fun p -> &p.name
+
+let by_a_name (n: u32) : Vector<&String> =
+  let people = make n
+  people.map name_of
+
+let some (n: u32) : Vector<&Person> =
+  let people = make n
+  people.filter_map fun p -> if p.age > 1 then Some p else None
+
+let of_groups (n: u32) : Vector<&String> =
+  let groups = [make n]
+  groups.flat_map fun group -> group.map fun p -> &p.name
+
+let items (n: u32) : Vector<(&Person, u32)> =
+  let people = make n
+  people.map fun p -> (p, 1)
+
+let badges (n: u32) : Vector<Badge> =
+  let people = make n
+  let badges = people.map fun p -> Badge { of: p.name, size: 1 }
+  badges.map fun b -> b
+
+let of_one (n: u32) : &String? =
+  let one = Some (Person { name: "#{n}", age: n })
+  one.map fun p -> &p.name
+
+let by_a_tool (tool: &Tool) (n: u32) : Vector<&String> =
+  let people = make n
+  people.map tool.pick
+
+let by_a_parameter (pick: &Person -> &String) (n: u32) : Vector<&String> =
+  let people = make n
+  people.map pick
+
+let by_a_name_here (n: u32) : Vector<&String> =
+  let people = make n
+  let first = fun (p: &Person) -> &p.name
+  people.map first
+
+let one_by_a_tool (tool: &Tool) (n: u32) : &String? =
+  let one = Some (Person { name: "#{n}", age: n })
+  one.map tool.pick
+
+let main () =
+  print "#{names 1:?} #{by_a_name 1:?} #{(some 1).len} #{of_groups 1:?} #{(items 1).len} #{(badges 1).len}"
+  let tool = Tool { pick: fun p -> p.name }
+  print "#{of_one 1:?} #{by_a_tool tool 1:?} #{by_a_parameter name_of 1:?} #{by_a_name_here 1:?}"
+  print "#{one_by_a_tool tool 1:?}"
+
+  let mut people = make 2
+  let kept = people.map fun p -> &p.name
+  people.clear
+  print "#{kept:?}"

@@ -1882,14 +1882,27 @@ impl Builder<'_> {
                 b.mark_items(first, xs, e);
             }
 
+            // What a `fun` gives that is written here is new, and `lent` has what it holds.
+            let is_new = matches!(name, "steps.map" | "steps.filter_map" | "steps.flat_map" | "option.map")
+                && xs.iter().any(is_closure);
+
             // The steps of a chain keep all they use until the last one.
             if is_step {
                 let from = values.iter().flatten().map(|v| From::Same(*v)).chain(lent.clone()).collect();
                 let steps = b.held(from, &e.span);
-                // An item of `scan` can be its start.
-                let is_all = name.starts_with("steps.zip") || matches!(name, "steps.chain" | "steps.scan");
-                let of = if is_all { &given[..] } else { &given[..given.len().min(1)] };
-                let items = of.iter().map(|(x, v)| b.items_of(x, *v)).chain(lent).collect();
+                let of = match name {
+                    _ if is_new => &[],
+                    // An item of `scan` can be its start.
+                    "steps.chain" | "steps.scan" => &given[..],
+                    _ if name.starts_with("steps.zip") => &given[..],
+                    _ => &given[..given.len().min(1)],
+                };
+                let item_of = |x: &Expr, v: usize| match name {
+                    // Each is a value of its own, which holds what the one in the list does.
+                    "items.copied" => inside(x, v),
+                    _ => b.items_of(x, v),
+                };
+                let items = of.iter().map(|(x, v)| item_of(x, *v)).chain(lent).collect();
                 let items = b.held(items, &e.span);
                 b.items.insert(steps, items);
                 return Some(steps);
@@ -1913,6 +1926,7 @@ impl Builder<'_> {
             let lends = is_part(e) || matches!(name, "map.keys" | "map.values" | "option.lent" | "string.part_of");
             // `unwrap_or` can give back its default as it is.
             let is_same = |x: &Expr| lends || x.ty == e.ty;
+            let given = if is_new { &[] } else { &given[..] };
             let from = given.iter().map(|(x, v)| match b.items.get(v) {
                 Some(items) => From::Same(*items),
                 None if is_same(x) => From::Same(*v),

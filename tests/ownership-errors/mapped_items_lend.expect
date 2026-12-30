@@ -1,0 +1,13 @@
+19: error[borrow-outlives-value]: `people` doesn't live long enough for this borrow
+23: error[borrow-outlives-value]: `people` doesn't live long enough for this borrow
+27: error[borrow-outlives-value]: `people` doesn't live long enough for this borrow
+31: error[borrow-outlives-value]: `groups` doesn't live long enough for this borrow
+35: error[borrow-outlives-value]: `people` doesn't live long enough for this borrow
+39: error[borrow-outlives-value]: `people` doesn't live long enough for this borrow
+44: error[borrow-outlives-value]: `p` is gone when the `fun` ends, so it can't be lent
+48: error[borrow-outlives-value]: `people` doesn't live long enough for this borrow
+52: error[borrow-outlives-value]: `people` doesn't live long enough for this borrow
+57: error[borrow-outlives-value]: `people` doesn't live long enough for this borrow
+61: error[borrow-outlives-value]: this value doesn't live long enough for this borrow
+61: error[borrow-outlives-value]: this value doesn't live long enough for this borrow
+71: error[borrow-conflict]: `people` is still borrowed, so it can't be changed or moved here

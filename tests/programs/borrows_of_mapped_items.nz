@@ -1,0 +1,42 @@
+/// What a `fun` takes out of an item can last longer than the list that the item was in.
+struct Person deriving Clone
+  name: &String
+  age: u32
+
+let names (all: &Vector<String>) : Vector<&String> =
+  let people = all.map fun name -> Person { name, age: 1 }
+  people.map fun p -> p.name
+
+let copies (all: &Vector<String>) : Vector<Person> =
+  let people = all.map fun name -> Person { name, age: 2 }
+  people.filter (fun p -> p.age > 1) |> .map .clone
+
+let grown_ups (all: &Vector<String>) : Vector<&String> =
+  let people = all.enumerate |> .map fun (i, name) -> Person { name, age: u32.truncate_from (17 + i) }
+  people.filter_map fun p -> if p.age >= 18 then Some p.name else None
+
+let of_groups (all: &Vector<String>) : Vector<&String> =
+  let groups = [all.map (fun name -> Person { name, age: 1 }), []]
+  groups.flat_map fun group -> group.map .name
+
+let of_pairs (all: &Vector<String>) : Vector<&String> =
+  let pairs = all.map fun name -> (name, name.len)
+  pairs.map fun pair -> pair.0
+
+let of_one (name: &String) : &String? =
+  let one = Some (Person { name, age: 1 })
+  one.map fun p -> p.name
+
+let copy_of_one (name: &String) : Person? =
+  let people = [Person { name, age: 3 }]
+  people.first |> .map .clone
+
+let main () =
+  let all = ["Mio", "Nano", "Yukko"]
+  print "#{names all:?} #{(copies all).map (_.age):?} #{grown_ups all:?}"
+  print "#{of_groups all:?} #{of_pairs all:?} #{of_one all[1]:?} #{(copy_of_one all[2]).map (_.age):?}"
+
+  let mut people = all.map fun name -> Person { name, age: 1 }
+  let kept = people.map fun p -> p.name
+  people.clear
+  print "#{kept:?} #{people.len}"
