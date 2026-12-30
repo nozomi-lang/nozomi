@@ -7,15 +7,10 @@
 //! - `NOZOMI_GIVEN=all`: all cases, a few minutes
 //! - `NOZOMI_GIVEN=map,sort_by`: all cases of these methods
 
-use nozomi_compiler::build::{build, check, check_to_run, BuildError};
-use nozomi_compiler::check::CheckError;
-use nozomi_compiler::disk::{for_test, run_new, side_by_side};
-use nozomi_compiler::eval::{run_checked, Output};
-use nozomi_compiler::link::Sources;
-use std::collections::BTreeMap;
-use std::fmt::Write;
-use std::path::Path;
-use std::process::Command;
+#[path = "common/table.rs"]
+mod table;
+
+use table::{some, Case, Table};
 
 const START: &str = r#"struct Order
   item: String
@@ -171,16 +166,6 @@ struct Given {
     written: String,
 }
 
-struct Case {
-    name: String,
-    method: &'static str,
-    way: String,
-    outside: String,
-    body: String,
-    /// The error that it should have.
-    refusal: Option<&'static str>,
-}
-
 /// Why it can't be right to give this function to this method. `of` is about the items.
 fn refusal(of: &str, items: &str, method: &str, shape: &str, way: &str) -> Option<&'static str> {
     let is_text = matches!(items, "words" | "texts");
@@ -274,11 +259,11 @@ fn cases() -> Vec<Case> {
                         let body = format!("{before}\n{}{code}\n{after}", given.before);
                         all.push(Case {
                             name: format!("{of} {}.{method} {}: {}", items.name, s.name, given.way),
-                            method,
                             refusal: refusal(of, items.name, method, s.name, &given.way),
-                            way: given.way,
+                            group: format!("{method} {}", given.way),
                             outside: given.outside.replace("_N", &number),
                             body: body.replace("_N", &number),
+                            rust: None,
                         });
                     }
                 }
@@ -293,162 +278,7 @@ fn cases() -> Vec<Case> {
     all
 }
 
-/// One case for each method and each way, each time with other items and another result.
-fn some(all: Vec<Case>) -> Vec<Case> {
-    let mut groups: BTreeMap<(&str, String), Vec<Case>> = BTreeMap::new();
-
-    for case in all {
-        groups.entry((case.method, case.way.clone())).or_default().push(case);
-    }
-
-    let one = |(i, mut group): (usize, Vec<Case>)| {
-        let place = i * 7 % group.len();
-        group.swap_remove(place)
-    };
-    groups.into_values().enumerate().map(one).collect()
-}
-
-/// The program, and the case that each line belongs to.
-fn program(cases: &[Case], left: &[usize]) -> (String, Vec<Option<usize>>) {
-    let mut source = START.to_string();
-    let mut main = "\nlet main () =\n".to_string();
-    let mut lines = vec![None; source.lines().count()];
-
-    for (n, case) in cases.iter().enumerate() {
-        if !left.contains(&n) {
-            continue;
-        }
-
-        writeln!(source, "{}let case_{n} () =", case.outside).unwrap();
-
-        for line in case.body.lines().filter(|l| !l.is_empty()) {
-            writeln!(source, "  {line}").unwrap();
-        }
-
-        lines.resize(source.lines().count(), Some(n));
-        writeln!(main, "  print \"= {n}\"\n  case_{n}").unwrap();
-    }
-
-    (source + &main, lines)
-}
-
-/// As many cases as one program has.
-const PART: usize = 500;
-
-type Refused = BTreeMap<usize, String>;
-
-fn by_case(source: &str, errors: &[CheckError], sources: &Sources, lines: &[Option<usize>]) -> Refused {
-    let mut found = Refused::new();
-
-    for e in errors {
-        let (file, text, at) = sources.locate(&e.span);
-
-        if file != "main.nz" {
-            continue;
-        }
-
-        let line = nozomi_compiler::line_col(text, at.start).0;
-        let what = source.lines().nth(line - 1).unwrap_or_default();
-        let Some(Some(n)) = lines.get(line - 1) else { panic!("line {line}: {}: {}\n{what}", e.code, e.message) };
-        found.entry(*n).or_insert(format!("{}: {} | {}", e.code, e.message, what.trim()));
-    }
-
-    found
-}
-
-fn parts(printed: &str) -> BTreeMap<usize, String> {
-    let parts = printed.split("= ").filter_map(|part| part.split_once('\n'));
-    parts.filter_map(|(n, said)| Some((n.parse().ok()?, said.to_string()))).collect()
-}
-
-/// The first error of the case, with the line that it is about.
-fn refused(cases: &[Case], n: usize) -> Option<(&'static str, String)> {
-    match check("main.nz", &program(cases, &[n]).0) {
-        Ok(_) => None,
-        Err(BuildError::Program(errors, sources)) => {
-            let (_, text, at) = sources.locate(&errors[0].span);
-            let line = text.lines().nth(nozomi_compiler::line_col(text, at.start).0 - 1).unwrap_or_default();
-            Some((errors[0].code, format!("{} | {}", errors[0].message, line.trim())))
-        }
-        Err(BuildError::Tool(m) | BuildError::Elsewhere(m)) => panic!("{m}"),
-    }
-}
-
 #[test]
 fn functions_are_the_same_in_every_way_to_write_them() {
-    let cases = cases();
-    let all: Vec<usize> = (0..cases.len()).collect();
-    let mut said = String::new();
-    let mut left = Vec::new();
-
-    for (n, found) in side_by_side(&all, |n| refused(&cases, *n)).into_iter().enumerate() {
-        let (name, wanted) = (&cases[n].name, cases[n].refusal);
-
-        match found {
-            None if wanted.is_none() => left.push(n),
-            Some((code, _)) if wanted == Some(code) => {}
-            None => writeln!(said, "allowed {name}: this should be a `{}`", wanted.unwrap()).unwrap(),
-            Some((code, why)) => writeln!(said, "refused {name}: {code}: {why}").unwrap(),
-        }
-    }
-
-    let work = for_test("functions-given");
-    let parts: Vec<(usize, &[usize])> = left.chunks(PART).enumerate().collect();
-
-    for found in side_by_side(&parts, |(i, part)| run_and_build(&cases, part, &work.join(i.to_string()))) {
-        said += &found;
-    }
-
-    if let Ok(file) = std::env::var("NOZOMI_GIVEN_SHOW") {
-        std::fs::write(file, format!("{} {}\n{said}", cases.len(), left.len())).unwrap();
-    }
-
-    assert!(said.is_empty(), "{said}");
-}
-
-/// What `run` and `build` don't do in the same way, in one program with all of these cases.
-fn run_and_build(cases: &[Case], part: &[usize], work: &Path) -> String {
-    std::fs::create_dir_all(work).unwrap();
-    let mut said = String::new();
-    let (source, _) = program(cases, part);
-    let run = check_to_run("main.nz", &source, false).unwrap_or_else(|_| panic!("`run` refuses it"));
-    let (result, Output::Capture(run)) = run_checked(&run.file, vec![], Output::Capture(String::new()), run.facts)
-    else {
-        unreachable!()
-    };
-    result.unwrap_or_else(|e| panic!("{}", e.msg));
-    let (mut left, binary) = (part.to_vec(), work.join("program"));
-
-    loop {
-        let (source, lines) = program(cases, &left);
-
-        match build("main.nz", &source, work, &binary, false) {
-            Ok(_) => break,
-            Err(BuildError::Program(errors, sources)) => {
-                let mut found = by_case(&source, &errors, &sources, &lines);
-
-                // It is in the library, so the errors don't say which case it is.
-                if found.is_empty() {
-                    let is_wrong =
-                        |n: &&usize| build("main.nz", &program(cases, &[**n]).0, work, &binary, false).is_err();
-                    let what = || format!("{}: {}", errors[0].code, errors[0].message);
-                    found = left.iter().filter(is_wrong).map(|n| (*n, what())).collect();
-                    assert!(!found.is_empty(), "only together: {}", what());
-                }
-
-                left.retain(|n| !found.contains_key(n));
-                found.iter().for_each(|(n, why)| writeln!(said, "broken {}: {why}", cases[*n].name).unwrap());
-            }
-            Err(BuildError::Tool(m) | BuildError::Elsewhere(m)) => panic!("{m}"),
-        }
-    }
-
-    let built = run_new(&mut Command::new(&binary)).unwrap();
-    let (run, built) = (parts(&run), parts(&String::from_utf8_lossy(&built.stdout)));
-
-    for n in left.iter().filter(|n| run.get(n) != built.get(n)) {
-        writeln!(said, "differs {}: {:?} {:?}", cases[*n].name, run.get(n), built.get(n)).unwrap();
-    }
-
-    said
+    Table { start: START.into(), folder: "functions-given", ..Table::default() }.check(&cases());
 }
