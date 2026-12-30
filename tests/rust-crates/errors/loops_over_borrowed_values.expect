@@ -1,0 +1,4 @@
+15: error[borrow-outlives-value]: `own` doesn't live long enough for this borrow
+24: error[borrow-conflict]: `bag` is still borrowed, so it can't be changed or moved here
+30: error[borrow-conflict]: `bag` is still borrowed, so it can't be changed or moved here
+34: error[borrow-conflict]: `bag` is still borrowed, so it can't be changed or moved here

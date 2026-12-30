@@ -1,0 +1,35 @@
+use Rust.shapes.Bag
+use Rust.shapes.lent.Rule
+
+/// A loop over a borrowed value of a crate gives borrows of that value.
+let last (bag: &Bag<Rule>) : &Rule? =
+  let mut last = None
+  for rule in bag
+    last = Some rule
+  last
+
+let of_its_own () : &Rule? =
+  let mut own = Bag.new
+  own.add (Rule.new "a" 1)
+  let mut last = None
+  for rule in &own
+    last = Some rule
+  last
+
+let main () =
+  let mut bag = Bag.new
+  bag.add (Rule.new "a" 1)
+
+  for rule in &bag
+    bag.add (Rule.new "b" 2)
+    print rule.name
+
+  let mut kept = None
+  for rule in &bag
+    kept = Some rule
+  bag.add (Rule.new "c" 3)
+  print kept.is_some
+
+  let found = last bag
+  bag.add (Rule.new "d" 4)
+  print "#{found.is_some} #{of_its_own.is_some}"

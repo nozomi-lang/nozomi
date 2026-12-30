@@ -2611,19 +2611,7 @@ impl Builder<'_> {
 
                 (value, item)
             }
-            Iter::Rust(x, item) => {
-                let value = self.value(x);
-                let item = crate::rust::taken(item);
-
-                // An iterator that is only borrowed gives what it borrows itself.
-                let items = match x.ty.strip() {
-                    Ty::Vector(_) => value,
-                    _ if !self.holds(&item) => value,
-                    _ => value.map(|all| self.held(vec![inside(x, all)], &x.span)),
-                };
-
-                (items, item)
-            }
+            Iter::Rust(x, item) => (self.value(x), crate::rust::taken(item)),
         };
 
         let span = &body.span;

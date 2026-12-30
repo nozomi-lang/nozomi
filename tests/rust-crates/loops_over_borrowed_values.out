@@ -1,0 +1,7 @@
+4
+Some Rule { name: "b", size: 3 }
+Some Rule { name: "d", size: 5 }
+a
+b
+c
+d

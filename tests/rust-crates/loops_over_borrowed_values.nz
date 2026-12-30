@@ -1,0 +1,32 @@
+use Rust.shapes.Bag
+use Rust.shapes.lent.Rule
+
+/// A loop over a borrowed value of a crate gives borrows of that value, which is free afterwards.
+let largest (bag: &Bag<Rule>) : &Rule? =
+  let mut best = None
+  let mut size = 0
+
+  for rule in bag
+    if rule.size > size then
+      size = rule.size
+      best = Some rule
+
+  best
+
+let main () =
+  let mut bag = Bag.new
+  bag.add (Rule.new "a" 1)
+  bag.add (Rule.new "b" 3)
+
+  let mut size = 0
+  for rule in &bag
+    size += rule.size
+  bag.add (Rule.new "c" 2)
+  print size
+
+  print "#{largest bag:?}"
+  bag.add (Rule.new "d" 5)
+  print "#{largest bag:?}"
+
+  for rule in bag
+    print rule.name
