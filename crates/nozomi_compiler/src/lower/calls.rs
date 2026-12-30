@@ -69,6 +69,29 @@ fn has_branches(e: E) -> bool {
     matches!(e.kind, ExprKind::If { .. } | ExprKind::IfLet { .. } | ExprKind::Match { .. } | ExprKind::Block(_))
 }
 
+/// The values that the branches of an `if` or a `match` give.
+fn ends(x: &mut Expr) -> Vec<&mut Expr> {
+    match x.kind {
+        Kind::If(_, _, Some(_)) | Kind::Match(..) | Kind::Block(_, Some(_)) => {}
+        _ => return vec![x],
+    }
+
+    match &mut x.kind {
+        Kind::If(_, then, Some(other)) => [ends(then), ends(other)].into_iter().flatten().collect(),
+        Kind::Match(_, arms) => arms.iter_mut().flat_map(|arm| ends(&mut arm.body)).collect(),
+        Kind::Block(_, Some(last)) => ends(last),
+        _ => vec![],
+    }
+}
+
+/// Does it leave the function or the loop, and give nothing?
+fn is_left(x: &Expr) -> bool {
+    match &x.kind {
+        Kind::Block(stmts, None) => matches!(stmts.last(), Some(Stmt::Expr(last)) if is_left(last)),
+        _ => super::diverges(x),
+    }
+}
+
 /// Is this a value that can hold borrows because of what is written in it?
 pub(super) fn is_made_here(e: E) -> bool {
     match &e.kind {
@@ -197,7 +220,52 @@ impl<'a> Lowerer<'a> {
     /// The same, for a method that only borrows it.
     pub(super) fn lent_arg(&mut self, a: &Arg<'a>, want: &Ty) -> Expr {
         self.check_borrow(a);
-        self.arg_as(a, want)
+        let mut x = self.arg_as(a, want);
+        let Ty::Ref(inner) = want else { return x };
+
+        // `if a then 1 else 2` makes a value, which lasts as long as the call if the whole `if`
+        // is lent, and not what each branch makes.
+        if matches!(x.kind, Kind::If(..) | Kind::Match(..) | Kind::Block(..)) && self.makes_all(&mut x) {
+            self.lend_whole(&mut x, inner);
+            return self.borrow(x);
+        }
+
+        x
+    }
+
+    /// Does each branch lend a value that it makes, or one that is copied?
+    fn makes_all(&self, x: &mut Expr) -> bool {
+        let ends = ends(x);
+        let is_made = |end: &&mut Expr| match &end.kind {
+            Kind::Ref(value) => !is_place(value) || self.is_copy(&value.ty),
+            _ => is_left(end),
+        };
+        ends.iter().all(is_made) && !ends.iter().all(|end| is_left(end))
+    }
+
+    /// Each branch gives its value, and not a borrow of it.
+    fn lend_whole(&self, x: &mut Expr, ty: &Ty) {
+        for end in ends(x) {
+            if let Kind::Ref(value) = &mut end.kind {
+                let value = std::mem::replace(&mut **value, unit(&end.span));
+                *end = value;
+            }
+        }
+
+        fn typed(x: &mut Expr, ty: &Ty) {
+            let is_left = is_left(x);
+
+            match &mut x.kind {
+                Kind::If(_, then, Some(other)) => [then, other].into_iter().for_each(|x| typed(x, ty)),
+                Kind::Match(_, arms) => arms.iter_mut().for_each(|arm| typed(&mut arm.body, ty)),
+                Kind::Block(_, Some(last)) => typed(last, ty),
+                _ if is_left => {}
+                _ => return,
+            }
+
+            x.ty = ty.clone();
+        }
+        typed(x, ty)
     }
 
     /// The `c` in `text.contains c` as a text, for as long as the call takes. The checker

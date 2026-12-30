@@ -1,0 +1,30 @@
+// A method that only reads what it gets can get the value that an `if` or a `match` makes.
+let name (n: u32) = "n#{n}"
+
+let first (words: &Vector<String>) (n: u32) : bool =
+  for word in words
+    // The function is left before the call.
+    let found = word.contains (match n with
+      | 0 -> return false
+      | 1 -> name 1
+      | _ -> word.upper)
+    if found then return true
+  false
+
+let main () =
+  let a = 2u32
+  let word = "n2".clone
+  print (1u32.cmp (if a > 1 then 1 else 0))
+  print (word.contains (if a > 1 then name a else name 3))
+  print ([1u32, 2].contains (if a > 5 then a else 7))
+  print (word.cmp (match a with
+    | 1 -> name 1
+    | _ -> name 3))
+  print ((3u32, 1u32).cmp (if a > 1 then (3, 1) else (4, 1)))
+  print (word.replace (if a > 1 then "n".clone else name 1) (if a == 1 then name 1 else name 4))
+  print "#{first [word.clone, "n1".clone] 1} #{first [word.clone] 0} #{first [word.clone] 3}"
+
+  // What stays isn't moved.
+  let other = name 5
+  print (word.contains (if a > 1 then word else other))
+  print "#{word} #{other}"
