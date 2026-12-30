@@ -1,0 +1,32 @@
+parsed
+  drops a
+b new 7
+  drops new
+  drops b
+bad
+  drops new
+  drops b
+  drops a
+bad
+early
+  drops early 1
+a 1
+late
+  drops a
+early 1 2
+waits
+b early 1 7
+14
+l1415
+  drops b
+l1415
+replace a
+  drops a
+swap
+keep a, or not
+  drops b
+end with other and new a
+  drops new a
+  drops other
+  drops early 1
+  drops l1415

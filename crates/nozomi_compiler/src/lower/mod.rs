@@ -506,6 +506,15 @@ fn is_place(e: &Expr) -> bool {
         _ => is_part(e),
     }
 }
+/// A value and what comes before it.
+fn after(stmts: Vec<Stmt>, e: Expr) -> Expr {
+    if stmts.is_empty() {
+        return e;
+    }
+
+    let (ty, span) = (e.ty.clone(), e.span.clone());
+    ex(Kind::Block(stmts, Some(bx(e))), ty, &span)
+}
 fn deref(e: Expr) -> Expr {
     let ty = match &e.ty {
         Ty::Ref(t) | Ty::RefMut(t) => (**t).clone(),

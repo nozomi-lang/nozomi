@@ -299,7 +299,7 @@ impl<'a> Lowerer<'a> {
             ExprKind::RecordUpdate { base, fields } => {
                 let b = self.expr(base, None);
                 let ty = b.ty.strip().clone();
-                let b = self.own_as(b, &ty);
+                let mut b = self.own_as(b, &ty);
 
                 if is_rust(&ty) {
                     return self.rust_update(b, fields, span);
@@ -314,7 +314,8 @@ impl<'a> Lowerer<'a> {
                     out.push((f.clone(), x));
                 }
 
-                ex(Kind::Update(bx(b), out), ty, span)
+                let before = self.read_before(&mut b, &mut out);
+                after(before, ex(Kind::Update(bx(b), out), ty, span))
             }
             ExprKind::Closure { params, body, .. } => self.closure(e, want, |l, ps, ret| {
                 let mut stmts = Vec::new();

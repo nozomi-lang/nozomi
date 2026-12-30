@@ -1,0 +1,5 @@
+19: error[use-after-move]: `order` was moved, so it can't be used here
+23: error[use-after-move]: `order.count` was moved, so it can't be used here
+25: error[use-after-move]: `order.a` was moved, so it can't be used here
+27: error[use-after-move]: `open` was moved, so it can't be used here
+33: error[use-after-move]: `order` was moved, so it can't be used here

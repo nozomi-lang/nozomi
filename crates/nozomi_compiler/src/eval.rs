@@ -1533,16 +1533,22 @@ impl<'a> Interp<'a> {
                     return err(&e.span, format!("`with` needs a struct, found {}", b.type_name()));
                 };
                 let TypeKind::Struct { fields: names } = &o.ty.kind else { unreachable!() };
-                let mut vals: Vec<Value> = o.fields.borrow().iter().map(|v| v.copied()).collect();
+                let ty = &o.ty;
+                let mut new = Vec::new();
 
                 for (fname, fe) in fields {
                     let Some(i) = names.iter().position(|n| n == fname) else {
                         return err(&fe.span, format!("`{}` has no field `{fname}`", o.ty.name));
                     };
-                    vals[i] = self.eval(fe, env)?.copied();
+                    new.push((i, self.eval(fe, env)?.copied()));
                 }
 
-                Ok(Value::Struct(Rc::new(Obj { ty: o.ty.clone(), fields: RefCell::new(vals) })))
+                // A new field can change the old record first.
+                let now = read_place(base, env);
+                let o = if let Some(Value::Struct(now)) = &now { now } else { o };
+                let mut vals: Vec<Value> = o.fields.borrow().iter().map(|v| v.copied()).collect();
+                new.into_iter().for_each(|(i, v)| vals[i] = v);
+                Ok(Value::Struct(Rc::new(Obj { ty: ty.clone(), fields: RefCell::new(vals) })))
             }
             ExprKind::If { cond, then, else_ } => {
                 let c = self.eval(cond, env)?;
@@ -3302,6 +3308,15 @@ fn alias<'a, 'p>(pat: &'p Pat, at: Option<Slot<'a>>) -> Option<(&'p str, Slot<'a
 /// The name of a function calls it, so that isn't one.
 fn is_variable<'a>(e: &Expr, env: &Env<'a>) -> bool {
     matches!(&e.kind, ExprKind::Name(n) if env.lookup(n).is_some_and(|at| !matches!(at.get(), Value::Func(_))))
+}
+
+/// What a variable or a field of one has now. This calls nothing.
+fn read_place<'a>(e: &Expr, env: &Env<'a>) -> Option<Value<'a>> {
+    match &e.kind {
+        ExprKind::Name(n) if is_variable(e, env) => Some(env.lookup(n)?.get()),
+        ExprKind::Field(base, name) => Some(field_of(&read_place(base, env)?, name)?.get()),
+        _ => None,
+    }
 }
 
 /// Is there an index in this place?

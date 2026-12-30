@@ -1,0 +1,89 @@
+/// The new fields of a record update can read the old record, and take fields of it that they
+/// replace. The rest is taken after that.
+struct Address deriving Debug
+  street: String
+  city: String
+
+struct Order deriving Debug
+  names: Vector<String>
+  address: Address
+  note: String?
+  count: u32
+
+impl Order
+  let size &self = self.names.len + self.address.city.len
+  let more self : Order = { self with count: self.count + 1 }
+
+let first_order () =
+  Order { names: ["tea"], address: Address { street: "Main", city: "Rome" }, note: None, count: 1 }
+
+let moved (order: Order) (city: String) : Order =
+  { order with address: { order.address with city: city } }
+
+let added<T> (list: Vector<T>) (item: T) : Vector<T> =
+  let mut list = list
+  list.push item
+  list
+
+let with_name (order: Order) (name: String) : Order =
+  { order with names: added order.names name, count: order.count + 1 }
+
+/// Its address is only taken sometimes.
+let perhaps (order: Order) (is_far: bool) : Order =
+  { order with address: if is_far then Address { street: "Far", city: "Oslo" } else order.address }
+
+let labelled (order: Order) : Order =
+  { order with note: Some "#{order.size} #{order.names.join "+"}" }
+
+let checked (order: Order) (text: &str) : Result<Order, String> =
+  Ok ({ order with count: order.count + try (text.parse |> .map_err fun _ -> "no number in #{order.address.city}") })
+
+struct Pair<T> deriving Debug
+  left: T
+  right: T
+
+let swapped<T> (pair: Pair<T>) : Pair<T> = { pair with left: pair.right, right: pair.left }
+
+struct Shop deriving Debug
+  open: Order
+  name: String
+
+let relabel (shop: Shop) : Shop =
+  { shop with open: { shop.open with note: Some "#{shop.name} #{shop.open.count}" } }
+
+/// It keeps a borrow, and the new one lives shorter.
+struct View deriving Debug
+  words: Vector<&str>
+  first: &str
+
+let extended (view: View) (word: &str) : View =
+  { view with words: added view.words word, first: view.first }
+
+struct Point deriving Copy, Debug
+  x: i32
+  y: i32
+
+let lower (point: &mut Point) : i32 =
+  point.y -= 10
+  point.y
+
+let main () =
+  let text = "a b"
+  let order = moved first_order "Bern" |> .more |> with_name "milk" |> labelled
+  print "#{order:?}"
+  let order = perhaps (perhaps order false) true
+  print "#{order:?}"
+  print "#{checked order "4" |> .map .count:?}"
+  print "#{checked (perhaps first_order true) "x" |> .map .count:?}"
+  print "#{swapped (Pair { left: "l", right: "r" }):?}"
+  print "#{relabel (Shop { open: first_order, name: "Corner" }):?}"
+  let view = View { words: [], first: "none" }
+  print "#{extended view (text.get (0..1) |> .unwrap_or "?"):?}"
+  let mut point = Point { x: 1, y: 2 }
+  print "#{{ point with x: point.y, y: point.x }:?} #{point:?}"
+  print "#{{ point with x: lower &mut point }:?}"
+
+  let mut sum = first_order
+  for i in 0..3
+    sum = { sum with count: sum.count * 2 + i, names: sum.names.map (fun name -> "#{name}#{sum.count}") }
+  print "#{sum:?}"

@@ -1,0 +1,70 @@
+/// When a record update drops the old fields: as soon as all new ones are there.
+struct Loud
+  name: String
+
+impl Drop for Loud
+  let drop &mut self = print "  drops #{self.name}"
+
+struct Two
+  a: Loud
+  b: Loud
+  n: u32
+
+let loud name = Loud { name }
+
+struct Outer
+  two: Two
+  label: String
+
+impl Outer
+  let shown &self = "#{self.label}#{self.two.n}"
+
+let fresh () : Two = Two { a: loud "a", b: loud "b", n: 1 }
+
+let parsed (two: Two) (text: &str) : Result<Two, String> =
+  Ok ({ two with a: two.b, b: loud "new", n: try (text.parse |> .map_err fun _ -> "bad") })
+
+let early (two: Two) (is_early: bool) : Two =
+  { two with a: loud "early #{two.n}", n: if is_early then return two else two.n + 1 }
+
+let async waits (two: Two) : Two =
+  { two with n: (await Time.sleep (millis 1) |> fun _ -> two.n + 5), a: two.b, b: two.a }
+
+let whole (outer: Outer) : Outer =
+  { outer with label: outer.shown, two: { outer.two with n: outer.two.n + 1 } }
+
+let field_of_whole (outer: Outer) : Two = { outer.two with a: loud outer.shown }
+
+let async main () =
+  print "parsed"
+  match parsed fresh "7" with
+    | Ok t -> print "#{t.a.name} #{t.b.name} #{t.n}"
+    | Err e -> print e
+  print "bad"
+  match parsed fresh "x" with
+    | Ok t -> print "#{t.a.name} #{t.b.name} #{t.n}"
+    | Err e -> print e
+  print "early"
+  let t = early fresh true
+  print "#{t.a.name} #{t.n}"
+  print "late"
+  let t = early t false
+  print "#{t.a.name} #{t.n}"
+  print "waits"
+  let t = await waits t
+  print "#{t.a.name} #{t.b.name} #{t.n}"
+  let change = fun (t: Two) -> { t with n: t.n * 2, b: t.b }
+  let t = change t
+  print "#{t.n}"
+  let o = whole (Outer { two: t, label: "l" })
+  print "#{o.shown}"
+  let t = field_of_whole o
+  print "#{t.a.name}"
+  let two = fresh
+  print "replace a"
+  let two = { two with a: loud "new #{two.a.name}" }
+  print "swap"
+  let two = { two with a: two.b, b: two.a }
+  print "keep a, or not"
+  let two = { two with a: if two.b.name == "a" then two.a else loud "other" }
+  print "end with #{two.a.name} and #{two.b.name}"

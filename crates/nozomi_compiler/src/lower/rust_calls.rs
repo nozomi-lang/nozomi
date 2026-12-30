@@ -1683,13 +1683,22 @@ impl<'a> Lowerer<'a> {
     }
 
     /// `{ point with x: 1 }`
-    pub(super) fn rust_update(&mut self, base: Expr, fields: &'a [(String, crate::ast::Expr)], span: &Span) -> Expr {
+    pub(super) fn rust_update(
+        &mut self,
+        mut base: Expr,
+        fields: &'a [(String, crate::ast::Expr)],
+        span: &Span,
+    ) -> Expr {
         let ty = base.ty.clone();
-        let (mut params, mut xs) = self.rust_fields(&ty, None, fields);
+        let (params, xs) = self.rust_fields(&ty, None, fields);
         let of = self.crates.inside(&ty);
-        params.insert(0, of.clone());
-        xs.insert(0, base);
-        made(Path::Update(fields.iter().map(|f| f.0.clone()).collect()), params, xs, of, ty, span)
+        let params: HashMap<&String, RustTy> = fields.iter().map(|f| &f.0).zip(params).collect();
+        let mut left = fields.iter().map(|f| f.0.clone()).zip(xs).collect();
+        let before = self.read_before(&mut base, &mut left);
+        let params = [of.clone()].into_iter().chain(left.iter().map(|(name, _)| params[name].clone())).collect();
+        let (names, xs): (Vec<_>, Vec<_>) = left.into_iter().unzip();
+        let xs = [base].into_iter().chain(xs).collect();
+        after(before, made(Path::Update(names), params, xs, of, ty, span))
     }
 
     fn rust_fields(

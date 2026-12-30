@@ -23,6 +23,10 @@ let describe (m: &Move) : String =
     | .Line { to, name } -> "#{name} #{to.x}"
     | .Turn { degrees } -> "turn #{degrees}"
 
+/// The new fields read the old card, and take fields of it.
+let next (card: Card) : Card =
+  { card with nanos: card.nanos + 1, title: card.note.unwrap_or "none", note: Some card.title }
+
 let main () =
   print "#{SIDES:?} #{MOTTO} #{UNIT.x} #{Pin.ORIGIN:?} #{PI} #{Duration.ZERO < millis 1}"
 
@@ -67,3 +71,8 @@ let main () =
     held[0] = "first"
   print "#{shared.lock |> .unwrap |> .len}"
   print "#{fill true:?} #{fill false:?} #{names.get 5:?}"
+
+  let card = next (next card)
+  print "#{card.title} #{card.note:?} #{card.nanos}"
+  let pin = Pin { x: 1, y: 2 }
+  print "#{{ pin with x: pin.y, y: pin.x }:?}"

@@ -273,6 +273,9 @@ Field { side: 3.0, name: "north" } 15.0
 - `deriving` writes `Eq`, `Ord`, `Hash`, `Copy`, `Clone`, `Debug` and `Default`
   for a type whose parts have it. `Settings.default` has empty and zero fields,
   and `{ Settings.default with port: 80 }` changes some.
+- `{ order with count: order.count + 1 }` takes the old record. Its new fields come first, so
+  they can read the old record and take the fields that they replace, as in
+  `{ pair with left: pair.right, right: pair.left }`.
 - A trait can have a function without `self`, `val zero : () -> Self`. In
   `<T: Default>` it is called on the type: `T.default`.
 - A variant is written with its dot, `.Point`, or with its type, `Shape.Point`. Its

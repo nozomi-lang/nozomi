@@ -1,0 +1,37 @@
+/// A record update takes the rest of the old record after its new fields, so a field that went
+/// into another one is missing in the rest.
+struct Order
+  a: String
+  b: String
+  count: u32
+
+struct Shop
+  open: Order
+  name: String
+
+struct Guard
+  name: String
+  count: u32
+
+impl Drop for Guard
+  let drop &mut self = print self.name
+
+let missing (order: Order) : Order = { order with a: order.b }
+
+let gone_after (order: Order) : u32 =
+  let next = { order with count: order.count + 1 }
+  next.count + order.count
+
+let twice (order: Order) : Order = { order with a: order.a, b: order.a }
+
+let inner (shop: Shop) : Shop = { shop with open: { shop.open with a: shop.open.b } }
+
+let guarded (guard: Guard) : Guard = { guard with name: guard.name }
+
+let consumed (order: Order) : u32 = order.count
+
+let whole (order: Order) : Order = { order with count: consumed order }
+
+let main () =
+  let order = Order { a: "a", b: "b", count: 1 }
+  print "#{missing order |> .count}"

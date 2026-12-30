@@ -1,0 +1,10 @@
+Order { names: ["tea", "milk"], address: Address { street: "Main", city: "Bern" }, note: Some "6 tea+milk", count: 3 }
+Order { names: ["tea", "milk"], address: Address { street: "Far", city: "Oslo" }, note: Some "6 tea+milk", count: 3 }
+Ok 7
+Err "no number in Oslo"
+Pair { left: "r", right: "l" }
+Shop { open: Order { names: ["tea"], address: Address { street: "Main", city: "Rome" }, note: Some "Corner 1", count: 1 }, name: "Corner" }
+View { words: ["a"], first: "none" }
+Point { x: 2, y: 1 } Point { x: 1, y: 2 }
+Point { x: -8, y: -8 }
+Order { names: ["tea125"], address: Address { street: "Main", city: "Rome" }, note: None, count: 12 }

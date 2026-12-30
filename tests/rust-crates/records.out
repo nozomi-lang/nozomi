@@ -11,3 +11,5 @@ stop
 done! 6
 3
 Full None None
+two Some "kept" 14
+Pin { x: 2, y: 1 }

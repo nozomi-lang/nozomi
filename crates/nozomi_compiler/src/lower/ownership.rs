@@ -464,6 +464,65 @@ impl<'a> Lowerer<'a> {
         ex(Kind::Move(bx(e)), ty, &span)
     }
 
+    /// `{ order with count: order.count + 1 }` reads `order` before the rest of it is taken. If a
+    /// field goes into another one, or into its own new value, the record gets a place of its own
+    /// where that field can be filled again. Gives what comes before the update.
+    pub(super) fn read_before(&mut self, base: &mut Expr, fields: &mut Vec<(String, Expr)>) -> Vec<Stmt> {
+        let (Kind::Move(place) | Kind::Copy(place)) = &base.kind else { return vec![] };
+        let Some(names) = names_of_place(place) else { return vec![] };
+        let (mut is_read, mut gone) = (false, HashSet::new());
+
+        for (_, x) in fields.iter_mut() {
+            each_part(x, &mut |x| match &x.kind {
+                Kind::Local(name) => is_read |= name == names[0],
+                Kind::Move(of) => {
+                    let of = names_of_place(of).unwrap_or_default();
+                    let inside = of.strip_prefix(&names[..]).unwrap_or_default();
+                    gone.extend(inside.first().map(|field| field.to_string()));
+                }
+                _ => {}
+            });
+        }
+
+        if !is_read {
+            return vec![];
+        }
+
+        let (mut stmts, span) = (vec![], base.span.clone());
+
+        if !gone.is_empty() {
+            let last = names[names.len() - 1];
+            let own = self.fresh_for(source_name(last).unwrap_or(last));
+            let names: Vec<String> = names.into_iter().map(String::from).collect();
+            stmts.push(self.let_name(&own, base.clone()));
+            fields.iter_mut().for_each(|(_, x)| rename_place(x, &names, &own));
+            let place = self.local(&own, &span);
+            *base = self.take(place);
+        }
+
+        for (_, x) in fields.iter_mut() {
+            let new = self.fresh("field");
+            let (ty, span) = (x.ty.clone(), x.span.clone());
+            stmts.push(self.let_name(&new, x.clone()));
+            let new = self.local(&new, &span);
+            *x = self.own_as(new, &ty);
+        }
+
+        if let Kind::Move(place) = &base.kind {
+            for (f, x) in fields.extract_if(.., |(f, _)| gone.contains(f)) {
+                let field = ex(Kind::Field(place.clone(), f), x.ty.clone(), &x.span);
+                stmts.push(Stmt::Assign(field, x));
+            }
+        }
+
+        stmts
+    }
+    fn let_name(&mut self, name: &str, value: Expr) -> Stmt {
+        let ty = value.ty.clone();
+        self.cx.vars.insert(name.to_string(), Var { ty: ty.clone(), mutable: true, param: None });
+        Stmt::Let { pat: Pat::Bind(name.to_string(), ty, false), value, else_: None }
+    }
+
     /// A value of exactly type `want`.
     pub(super) fn own_as(&mut self, e: Expr, want: &Ty) -> Expr {
         if let Ty::RefMut(to) = want {
@@ -741,4 +800,30 @@ const BY_BORROW: &str =
 fn by_place(items: &str) -> String {
     let name = items.trim_matches('`');
     format!("to change {items}, go over its places, as in `for i in 0..{name}.len` with `{name}[i]`")
+}
+
+fn each_part(e: &mut Expr, see: &mut dyn FnMut(&Expr)) {
+    see(e);
+    e.parts(&mut |x| each_part(x, see));
+}
+/// This place has the name `new` now.
+fn rename_place(e: &mut Expr, names: &[String], new: &str) {
+    if names_of_place(e).is_some_and(|all| all == names) {
+        e.kind = Kind::Local(new.to_string());
+    } else {
+        e.parts(&mut |x| rename_place(x, names, new));
+    }
+}
+/// `order`, `address` and `city` of `order.address.city`.
+fn names_of_place(e: &Expr) -> Option<Vec<&str>> {
+    match &e.kind {
+        Kind::Local(name) => Some(vec![name]),
+        Kind::Deref(of) => names_of_place(of),
+        Kind::Field(of, field) => {
+            let mut names = names_of_place(of)?;
+            names.push(field);
+            Some(names)
+        }
+        _ => None,
+    }
 }
