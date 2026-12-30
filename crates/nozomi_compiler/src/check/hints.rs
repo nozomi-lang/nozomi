@@ -154,10 +154,23 @@ fn instead(kind: &str, name: &str) -> Option<String> {
                 _ => format!("`{to}.truncate_from x` drops what is after the point"),
             });
         }
+        ("Vector", _) => return number_of_bytes(name),
         _ => return None,
     };
 
     Some(text.into())
+}
+
+/// `get_u32` and `read_u16_le` of Rust crates. They are for a `&[u8]` that gets shorter by it.
+fn number_of_bytes(name: &str) -> Option<String> {
+    let number = name.strip_prefix("get_").or_else(|| name.strip_prefix("read_"))?;
+    let (number, order) = match number.strip_suffix("_le") {
+        Some(number) => (number, "le"),
+        None => (number.strip_suffix("_be").unwrap_or(number), "be"),
+    };
+    let bits: usize = number.trim_start_matches(['i', 'u']).parse().ok().filter(|_| INTS.contains(&number))?;
+    let size = bits / 8;
+    Some(format!("`{number}.from_{order}_bytes bytes[0..{size}]` makes one of the first {size} bytes"))
 }
 
 /// Is this a function of other languages, `sqrt` or `powf`, that is a method of numbers here?

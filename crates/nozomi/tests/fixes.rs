@@ -2030,3 +2030,13 @@ fn a_power_becomes_a_method() {
         assert_eq!(fixed("power", &program(wrong)), program(right), "{wrong}");
     }
 }
+
+/// As with the crate `bytes`, where the list itself gets shorter.
+#[test]
+fn a_number_is_made_of_bytes() {
+    let expected = [
+        "`u32.from_be_bytes bytes[0..4]` makes one of the first 4 bytes",
+        "`u16.from_le_bytes bytes[0..2]` makes one of the first 2 bytes",
+    ];
+    assert_eq!(hints_for("type-errors/numbers_from_bytes.nz"), expected);
+}

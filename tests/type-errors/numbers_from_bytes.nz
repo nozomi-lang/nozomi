@@ -1,0 +1,6 @@
+let main () =
+  let bytes: Vector<u8> = [1, 2, 3, 4]
+  let rest = &bytes
+  print rest.get_u32
+  print bytes.read_u16_le
+  print bytes.get_all
