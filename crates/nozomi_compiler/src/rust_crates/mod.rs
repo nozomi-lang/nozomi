@@ -509,9 +509,19 @@ pub struct Called {
     pub is_kept: bool,
     /// It is `async`, and Rust awaits what it gives, on any thread.
     pub is_awaited: bool,
+    /// An `AsyncFn`, an `AsyncFnMut` or an `AsyncFnOnce`: its future can borrow what the function
+    /// has. Rust sees that, and polls it on this thread.
+    pub is_async_fn: bool,
     /// The `I` of an `impl Fn(I)` is a borrow, so it can be called only with that one, and not with
     /// every borrow as an `impl Fn(&str)`.
     pub is_for_one: bool,
+}
+
+impl Called {
+    /// Is it an `async` function here?
+    pub fn gives_future(&self) -> bool {
+        self.is_awaited || self.is_async_fn
+    }
 }
 
 /// The kinds of text Rust has. Nozomi has one: `String`.

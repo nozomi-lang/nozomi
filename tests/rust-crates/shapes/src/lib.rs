@@ -31,6 +31,7 @@ pub mod defaults;
 pub mod error_from;
 pub mod every;
 pub mod filters;
+pub mod futures;
 pub mod grids;
 mod hidden;
 pub mod iterators;

@@ -263,7 +263,7 @@ impl<'a> Lowerer<'a> {
             RustTy::Fn(ps, r, called) => {
                 let ps = ps.iter().map(|p| self.handed(p, span)).collect();
                 let r = self.plain(r, span);
-                Ty::Fn(ps, bx(if called.is_awaited { Ty::Future(bx(r)) } else { r }))
+                Ty::Fn(ps, bx(if called.gives_future() { Ty::Future(bx(r)) } else { r }))
             }
             RustTy::Error => Ty::Error,
             RustTy::Named(n, args) => {

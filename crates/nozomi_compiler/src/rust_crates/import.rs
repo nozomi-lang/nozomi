@@ -2143,7 +2143,7 @@ impl Importer {
             };
 
             match b.trait_.as_str() {
-                "Fn" | "FnMut" | "FnOnce" => {
+                "Fn" | "FnMut" | "FnOnce" | "AsyncFn" | "AsyncFnMut" | "AsyncFnOnce" => {
                     let Some(shape) = b.args.and_then(|a| a.get("parenthesized")) else { continue };
                     let inputs = shape.get("inputs").map(|i| i.items()).unwrap_or_default();
                     let ps = inputs.iter().map(|t| self.ty(t, scope)).collect::<Result<_, _>>()?;
@@ -2154,10 +2154,11 @@ impl Importer {
                     };
 
                     let called = Called {
-                        changes: b.trait_ != "Fn",
-                        once: b.trait_ == "FnOnce",
+                        changes: !b.trait_.ends_with("Fn"),
+                        once: b.trait_.ends_with("FnOnce"),
                         is_kept: !scope.is_result && is_static(bounds),
                         is_awaited: false,
+                        is_async_fn: b.trait_.starts_with("Async"),
                         is_for_one: false,
                     };
                     return Ok(Some(RustTy::Fn(ps, ret.boxed(), called)));
@@ -5524,7 +5525,7 @@ fn written(t: &RustTy, inside: bool) -> Type {
         RustTy::Range(t) | RustTy::AnyRange(t) => path("Range", vec![written(t, inside)]),
         RustTy::Fn(ps, r, called) => {
             let ps = if ps.is_empty() { &[RustTy::Unit][..] } else { ps };
-            let ret = if called.is_awaited { path(ASYNC, vec![written(r, inside)]) } else { written(r, inside) };
+            let ret = if called.gives_future() { path(ASYNC, vec![written(r, inside)]) } else { written(r, inside) };
             Type::Fn { params: ps.iter().map(|t| written(t, inside)).collect(), ret: Box::new(ret) }
         }
         RustTy::Error => path("Error", vec![]),

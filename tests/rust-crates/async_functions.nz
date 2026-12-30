@@ -1,0 +1,48 @@
+// A crate asks for an `async` function. Its future can borrow what the function has.
+
+use Rust.shapes.futures.{both_at_once, in_turn, just_once, with_title}
+
+let async count (total: &mut usize) : usize =
+  let old = total
+  _ = await Time.sleep (millis 1)
+  total = old + 1
+  total
+
+let async length (text: &String) : usize =
+  _ = await Time.sleep (millis 1)
+  text.len
+
+let async whole (text: String) : usize =
+  _ = await Time.sleep (millis 1)
+  text.len
+
+let async main () =
+  let mut total = 0usize
+  print (await in_turn fun () -> count &mut total)
+  print total
+
+  let again = fun () -> count &mut total
+  print (await in_turn again)
+  print total
+
+  let name = "tulips".upper
+  print (await both_at_once fun () -> length name)
+  let copied = name.clone
+  print (await both_at_once (move fun () -> whole copied.clone))
+
+  let own = name.clone
+  let kept = move fun () -> length own
+  print (await both_at_once kept)
+  print (await kept ())
+
+  let (one, two) = (name.clone, name.clone)
+  print (await just_once (move fun () -> length one))
+  print (await just_once (move fun () -> whole two))
+
+  print (await with_title length)
+  print (await with_title fun title -> length title)
+
+  let more = await with_title fun title ->
+    print title
+    length name
+  print more

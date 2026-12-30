@@ -500,6 +500,10 @@ impl Printer<'_> {
             return self.awaited_by_rust(ps, ret, params, body);
         }
 
+        if let RustTy::Fn(ps, ret, Called { is_async_fn: true, .. }) = t {
+            return self.async_fn(ps, ret, x);
+        }
+
         if let RustTy::Fn(ps, ret, _) = t {
             let names: Vec<String> = ps.iter().map(|_| self.fresh("a")).collect();
             // Rust can call it often, and it keeps what it has for all of those calls.
@@ -610,6 +614,31 @@ impl Printer<'_> {
         self.expr(body);
         put!(self, "; {} }}", self.give("r", ret));
         self.is_sent = is_sent;
+    }
+
+    /// The same for an `AsyncFn`. Its future can borrow what the function has.
+    fn async_fn(&mut self, ps: &[RustTy], ret: &RustTy, x: &Expr) {
+        let (names, moves): (Vec<String>, bool) = match &x.kind {
+            Kind::Closure { params, moves, .. } => (params.iter().map(|p| p.0.clone()).collect(), *moves),
+            _ => (ps.iter().map(|_| self.fresh("a")).collect(), false),
+        };
+        let typed: Vec<String> = names.iter().zip(ps).map(|(n, t)| format!("{n}: {}", self.rust_ty(t))).collect();
+        let given: Vec<String> = names.iter().zip(ps).map(|(n, t)| self.handed(n, t)).collect();
+        let inline = self.inline.take();
+        put!(self, "async {}|{}| {{ ", if moves { "move " } else { "" }, typed.join(", "));
+
+        if let Kind::Closure { body, .. } = &x.kind {
+            names.iter().zip(given).for_each(|(name, given)| put!(self, "let mut {name} = {given}; "));
+            put!(self, "let r = ");
+            self.expr(body);
+        } else {
+            put!(self, "let r = (");
+            self.expr(x);
+            put!(self, ")({})", given.join(", "));
+        }
+
+        put!(self, ".await; {} }}", self.give("r", ret));
+        self.inline = inline;
     }
 
     /// The conversion goes around the value's own code. A `let` would end what the value
