@@ -16,6 +16,8 @@ use std::time::{Duration, SystemTime};
 /// All that is outside the folders of projects may take so many bytes together, and so may
 /// the last builds of one project.
 pub const MOST_BYTES: u64 = 1_000_000_000;
+/// What stays for one test from one run to the next.
+const MOST_BYTES_OF_TEST: u64 = 500_000_000;
 /// What is newer always stays: another command may need it now.
 const NEW: Duration = Duration::from_secs(60);
 /// The folders in the cache of this computer with a thing in each folder or file of theirs.
@@ -173,6 +175,59 @@ pub fn for_test(name: &str) -> PathBuf {
     fs::create_dir_all(&folder).unwrap();
     FOLDERS.with_borrow_mut(|all| all.push(work));
     folder.canonicalize().unwrap()
+}
+
+/// The same for a test that needs crates of others: what Cargo built for it stays in `target`,
+/// where Cargo sees itself what another `rustc` or another flag changes. A test for what happens
+/// without that takes `for_test`.
+pub fn kept_for_test(name: &str) -> PathBuf {
+    let test = std::env::current_exe().unwrap();
+    let target = test.ancestors().find(|folder| is_from_cargo(folder)).expect("the test isn't in a `target` of Cargo");
+    kept_within(&target.join("tests"), name, MOST_BYTES_OF_TEST)
+}
+
+fn kept_within(all: &Path, name: &str, most: u64) -> PathBuf {
+    thread_local!(static LOCKS: RefCell<Vec<Locked>> = const { RefCell::new(Vec::new()) });
+    let folder = all.join(name);
+    fs::create_dir_all(&folder).unwrap();
+
+    let Some(lock) = Locked::now(File::create(all.join(format!("{name}.lock"))).unwrap()) else {
+        return for_test(name);
+    };
+
+    if bytes_in(&folder) > most {
+        fs::remove_dir_all(&folder).unwrap();
+        fs::create_dir(&folder).unwrap();
+    } else {
+        keep_what_cargo_built(&folder);
+    }
+
+    LOCKS.with_borrow_mut(|all| all.push(lock));
+    folder.canonicalize().unwrap()
+}
+
+/// Says whether there is something.
+fn keep_what_cargo_built(folder: &Path) -> bool {
+    let mut is_needed = false;
+
+    for thing in files_in(folder) {
+        let is_folder = thing.is_dir() && !thing.is_symlink();
+
+        if is_folder && (is_from_cargo(&thing) || keep_what_cargo_built(&thing)) {
+            is_needed = true;
+        } else if is_folder {
+            fs::remove_dir(thing).unwrap();
+        } else {
+            fs::remove_file(thing).unwrap();
+        }
+    }
+
+    is_needed
+}
+
+/// Cargo marks each `target` that it makes.
+fn is_from_cargo(folder: &Path) -> bool {
+    folder.join("CACHEDIR.TAG").exists()
 }
 
 /// Does this with each of them for a test, some at the same time, and gives the results in the same
@@ -426,6 +481,43 @@ pub mod tests {
         });
         let folder = test.join().unwrap_err().downcast::<PathBuf>().unwrap();
         assert!(folder.ends_with("test/fails") && !folder.ancestors().nth(2).unwrap().exists());
+    }
+
+    /// What Cargo built in the folder of a test stays for the next run, and nothing else does.
+    #[test]
+    fn a_kept_folder_has_only_what_cargo_built() {
+        let all = for_test("kept");
+        let run = |most| std::thread::scope(|run| run.spawn(|| kept_within(&all, "tea", most)).join().unwrap());
+        let folder = run(MOST_BYTES);
+        let add = |file: &str| {
+            fs::create_dir_all(folder.join(file).parent().unwrap()).unwrap();
+            fs::write(folder.join(file), "tea").unwrap();
+        };
+        let crates = ["target/nozomi/target/CACHEDIR.TAG", "target/nozomi/target/release/deps/libtea.rlib"];
+        let others = ["tea.nz", "target/release/tea", "target/nozomi/changes/a", "src/tea/main.nz"];
+        crates.iter().chain(&others).for_each(|file| add(file));
+
+        assert_eq!(run(MOST_BYTES), folder);
+        assert!(crates.iter().all(|file| folder.join(file).exists()));
+        assert_eq!(files_in(&folder), [folder.join("target")]);
+        assert_eq!(files_in(&folder.join("target")), [folder.join("target/nozomi")]);
+        assert_eq!(files_in(&folder.join("target/nozomi")), [folder.join("target/nozomi/target")]);
+
+        // Now it is too large.
+        assert_eq!(run(5), folder);
+        assert_eq!(files_in(&folder), Vec::<PathBuf>::new());
+    }
+
+    #[test]
+    fn a_kept_folder_is_for_one_run_at_a_time() {
+        let all = for_test("kept-once");
+        let first = kept_within(&all, "tea", 5);
+        fs::write(first.join("tea.nz"), "too large").unwrap();
+        // It isn't even emptied for the second.
+        let second = kept_within(&all, "tea", 5);
+        assert!(first != second && files_in(&second).is_empty() && first.join("tea.nz").exists());
+        let other = kept_within(&all, "coffee", 5);
+        assert!(other.starts_with(all.canonicalize().unwrap()));
     }
 
     /// `copy` is what a process has that another thread starts just now.

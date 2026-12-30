@@ -1,7 +1,7 @@
 //! `nozomi build --crate`: a Nozomi file as a crate that Rust code uses.
 //! `tests/crate-for-rust` has two of those, and a Cargo project that calls them.
 
-use nozomi_compiler::disk::{for_test, run_new};
+use nozomi_compiler::disk::{for_test, kept_for_test, run_new};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -26,7 +26,10 @@ fn nozomi(folder: &Path, args: &[&str]) -> (bool, String) {
 
 /// A new folder with a copy of what is in `from`.
 fn copy(from: &str, name: &str) -> PathBuf {
-    let folder = for_test(&format!("crate-{name}"));
+    copy_to(for_test(&format!("crate-{name}")), from)
+}
+
+fn copy_to(folder: PathBuf, from: &str) -> PathBuf {
     let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(from);
     copy_into(&from, &folder);
     folder.canonicalize().unwrap()
@@ -266,7 +269,7 @@ fn the_example_works() {
 
 #[test]
 fn a_type_can_have_rust_derives() {
-    let folder = copy("tests/crate-for-rust/derives", "derives");
+    let folder = copy_to(kept_for_test("crate-derives"), "tests/crate-for-rust/derives");
     make(&folder, "settings");
     // Only the crates that the code uses, and the version of the package.
     let manifest = files(&folder, "settings").remove(0);

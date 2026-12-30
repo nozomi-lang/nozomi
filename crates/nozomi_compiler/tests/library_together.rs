@@ -5,7 +5,7 @@
 //! These need `rustc`.
 
 use nozomi_compiler::build::{build, BuildError};
-use nozomi_compiler::disk::{for_test, run_new, side_by_side};
+use nozomi_compiler::disk::{for_test, kept_for_test, run_new, side_by_side};
 use nozomi_compiler::link::library_modules;
 use std::path::Path;
 use std::process::Command;
@@ -273,7 +273,7 @@ fn all_modules_work_in_one_program() {
 /// have their own methods.
 #[test]
 fn traits_of_crates_change_nothing_in_the_library() {
-    let work = for_test("together-with-traits");
+    let work = kept_for_test("together-with-traits");
     let main = work.join("main.nz");
     std::fs::write(work.join("package.toml"), CRATES).unwrap();
     std::fs::write(&main, "").unwrap();

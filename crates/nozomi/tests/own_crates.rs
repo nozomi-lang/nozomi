@@ -1,7 +1,7 @@
 //! `my-crate = { path = "../my-crate" }` under `[rust]`: a team's own Rust crates,
 //! in a Cargo workspace with a Nozomi tool next to it.
 
-use nozomi_compiler::disk::for_test;
+use nozomi_compiler::disk::{for_test, kept_for_test};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -547,8 +547,7 @@ fn a_literal_beside_a_rust_value_gets_its_type_after_the_digits() {
 }
 
 /// A crate with a server and its clients, and a tool that uses it.
-fn with_prices(name: &str) -> PathBuf {
-    let folder = for_test(&format!("own-crates-{name}"));
+fn with_prices(folder: PathBuf) -> PathBuf {
     write(
         &folder,
         "prices/Cargo.toml",
@@ -603,10 +602,10 @@ impl Server {
 }
 
 /// A crate that is built on Tokio, and a program that waits for it next to sockets and times
-/// of its own.
+/// of its own. Nothing is built before, as on a new computer.
 #[test]
 fn a_crate_can_be_built_on_tokio() {
-    let folder = with_prices("tokio");
+    let folder = with_prices(for_test("own-crates-tokio"));
     write(
         &folder,
         "tool/src/main.nz",
@@ -643,7 +642,7 @@ let async main () : Result<(), String> = await all
 /// Also while the tasks of the crate still wait.
 #[test]
 fn a_program_ends_with_a_crate_on_tokio() {
-    let tool = with_prices("tokio-ends").join("tool");
+    let tool = with_prices(kept_for_test("own-crates-tokio-ends")).join("tool");
     let gives = r##"use Rust.prices.serve
 
 let async main () : Result<u8, String> =
@@ -686,7 +685,7 @@ let async main () =
 /// awaits on its own threads as in a task of Nozomi.
 #[test]
 fn handlers_wait_as_tasks_do() {
-    let folder = for_test("own-crates-handlers");
+    let folder = kept_for_test("own-crates-handlers");
     let desk = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/rust-crates/desk");
 
     for file in ["Cargo.toml", "src/lib.rs"] {

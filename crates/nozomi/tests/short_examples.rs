@@ -5,16 +5,14 @@
 //! - `x.err` is the whole error. Without a `x.out`, the compiler refuses `x.nz`, and `rustc`
 //!   refuses `x.rs`.
 
-use nozomi_compiler::disk::side_by_side;
+use nozomi_compiler::disk::{for_test, kept_for_test, side_by_side};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// A copy of the examples, for the files that a program makes and what Cargo builds.
-fn copy(name: &str) -> PathBuf {
+/// Copies the examples into a folder for the files that a program makes and what Cargo builds.
+fn copy(to: PathBuf) -> PathBuf {
     let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/short");
-    let to = std::env::temp_dir().join(format!("nozomi-short-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&to);
 
     for folder in ["", "rust_crate"] {
         fs::create_dir_all(to.join(folder)).unwrap();
@@ -61,7 +59,7 @@ fn nozomi(folder: &Path, args: &[&str]) -> (bool, String, String) {
 
 #[test]
 fn each_is_short_and_says_what_it_shows() {
-    let folder = copy("read");
+    let folder = copy(for_test("short-read"));
 
     for program in programs(&folder) {
         let source = text(&program, "nz").unwrap();
@@ -71,18 +69,14 @@ fn each_is_short_and_says_what_it_shows() {
         assert!(source.lines().all(|line| line.chars().count() <= 100), "{name} has a long line");
         assert!(text(&program, "rs").is_some(), "{name} has no Rust next to it");
     }
-
-    fs::remove_dir_all(folder).unwrap();
 }
 
 #[test]
 fn each_does_what_it_shows() {
-    let folder = copy("nozomi");
+    let folder = copy(kept_for_test("short-nozomi"));
     let all = programs(&folder);
 
     side_by_side(&all, |program| does_what_it_shows(program));
-
-    fs::remove_dir_all(folder).unwrap();
 }
 
 fn does_what_it_shows(program: &Path) {
@@ -114,7 +108,7 @@ fn does_what_it_shows(program: &Path) {
 
 #[test]
 fn the_rust_next_to_each_does_the_same() {
-    let folder = copy("rust");
+    let folder = copy(kept_for_test("short-rust"));
     // Cargo builds only one at a time if each is asked for by itself.
     run("cargo", &folder, &["build", "--quiet", "--locked", "--bins"]);
 
@@ -139,6 +133,4 @@ fn the_rust_next_to_each_does_the_same() {
     // Without the checks of a debug build, a number that gets too large goes on.
     let (is_good, printed, _) = run("cargo", &folder, &["run", "--quiet", "--release", "--bin", "overflow"]);
     assert!(is_good && printed.ends_with("may not: -2147483648\n"), "{printed}");
-
-    fs::remove_dir_all(folder).unwrap();
 }

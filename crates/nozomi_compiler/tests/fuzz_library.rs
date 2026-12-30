@@ -12,7 +12,7 @@ mod common;
 
 use common::{setting, Rng};
 use nozomi_compiler::build::{build, check_to_run, BuildError, ToRun};
-use nozomi_compiler::disk::{for_test, run_new};
+use nozomi_compiler::disk::{for_test, kept_for_test, run_new};
 use nozomi_compiler::eval::{run_checked, Output};
 use nozomi_compiler::export::to_crate;
 use nozomi_compiler::miri;
@@ -1623,7 +1623,7 @@ fn fuzz_json_and_numbers() {
     let count = setting("NOZOMI_FUZZ_BATCHES").map_or(10, |n| n as usize);
     let keep_going = std::env::var("NOZOMI_FUZZ_CONTINUE").is_ok();
 
-    let work = for_test(&format!("fuzz-lib-json-{start_seed}-{}", std::process::id()));
+    let work = kept_for_test("fuzz-lib-json");
 
     // 1. Build numbers driver (no crates needed).
     let num_bin = work.join("numbers_driver");
@@ -1725,7 +1725,6 @@ fn fuzz_json_and_numbers() {
         done += 1;
     }
 
-    let _ = std::fs::remove_dir_all(&work);
     eprintln!(
         "fuzz_json_and_numbers ran {done} batches in {:.1}s, {} finding(s)",
         started.elapsed().as_secs_f64(),
