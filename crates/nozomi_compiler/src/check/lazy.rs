@@ -80,4 +80,14 @@ impl<'a> Checker<'a> {
     pub(super) fn is_chain(&self, t: &Ty) -> bool {
         matches!(self.resolve(t), Ty::Con(n, _) if n == LAZY)
     }
+
+    /// Is there a lazy chain in this type? A program can't write such a type yet.
+    pub(super) fn has_chain(&self, t: &Ty) -> bool {
+        match self.resolve(t) {
+            Ty::Con(n, _) if n == LAZY => true,
+            Ty::Con(_, items) | Ty::Tuple(items) => items.iter().any(|t| self.has_chain(t)),
+            Ty::Fn(params, result) => params.iter().any(|p| self.has_chain(&p.ty)) || self.has_chain(&result),
+            Ty::Var(_) | Ty::Param(_) | Ty::Error => false,
+        }
+    }
 }

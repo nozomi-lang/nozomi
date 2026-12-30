@@ -8,6 +8,7 @@ use crate::lsp::position::{LineIndex, Position, PositionEncoding};
 use crate::lsp::std_cache::StdCache;
 use nozomi_compiler::ast::*;
 use nozomi_compiler::build::Analysis;
+use nozomi_compiler::check::Ty;
 use nozomi_compiler::json::Json;
 use nozomi_compiler::link::short_name;
 use std::path::Path;
@@ -50,6 +51,9 @@ pub fn hover(
     Some(Json::Object(fields))
 }
 
+const ABOUT_CHAINS: &str =
+    "A lazy chain: its steps run when something asks for the items. A program can't write this type yet.";
+
 /// The line of code that says what something is, its doc comment, and where it was found.
 pub fn describe(analysis: &Analysis, resolved: Resolved) -> Option<(String, Option<String>, Span)> {
     Some(match resolved {
@@ -61,13 +65,14 @@ pub fn describe(analysis: &Analysis, resolved: Resolved) -> Option<(String, Opti
         Resolved::Local { name, mutable, def_span, ty, borrow, at_span } => {
             let mut fmt = TypeFormatter::new(analysis, at_span.clone(), &[]);
 
-            let ty_str = match ty {
-                Some(t) => fmt.format_ty_with_borrow(&t, borrow.as_deref()),
+            let ty_str = match &ty {
+                Some(t) => fmt.format_ty_with_borrow(t, borrow.as_deref()),
                 None => borrow.as_deref().map(nozomi_compiler::print::ty).unwrap_or_else(|| "_".into()),
             };
 
             let kw = if mutable { "let mut " } else { "let " };
-            let doc = doc_above(&analysis.sources, &def_span);
+            let is_chain = matches!(&ty, Some(Ty::Con(n, _)) if n == LAZY);
+            let doc = doc_above(&analysis.sources, &def_span).or_else(|| is_chain.then(|| ABOUT_CHAINS.into()));
             (format!("{kw}{name}: {ty_str}"), doc, at_span)
         }
         Resolved::Const { name, written_ty, value, def_span, at_span } => {

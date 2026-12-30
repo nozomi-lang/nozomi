@@ -62,8 +62,7 @@ pub fn open_types(
             c.leave_open(&o.ty, &mut names);
         }
 
-        // A program can't write the type of a lazy chain yet.
-        if c.is_chain(&o.ty) {
+        if c.has_chain(&o.ty) {
             continue;
         }
 
