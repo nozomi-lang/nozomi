@@ -2554,6 +2554,22 @@ impl Builder<'_> {
         });
     }
 
+    /// The future of the last closure goes to another thread with all that it uses, so a change
+    /// there would be one of a copy.
+    fn changes_elsewhere(&mut self) {
+        let captures = self.bodies.last().map(|b| b.captures.as_slice()).unwrap_or_default();
+        let changed = captures.iter().find(|c| c.how == How::Change && !c.is_own);
+
+        if let Some(c) = changed {
+            let name = self.locals[c.place.local].name.as_deref().unwrap_or("this").to_string();
+            let message = format!("Rust can run this function on another thread, so it can't change `{name}`");
+            self.errors.push(CheckError {
+                help: Some("share the value in an `Atomic` or a `Mutex`".into()),
+                ..CheckError::new("data-race", &c.span, message)
+            });
+        }
+    }
+
     /// The argument `i` of a Rust function, which another thread may get.
     fn value_for_rust(&mut self, f: &RustFn, i: usize, x: &Expr) -> Option<usize> {
         let errors = self.errors.len();
@@ -2571,6 +2587,10 @@ impl Builder<'_> {
         }
 
         let called = f.params[i].called();
+
+        if called.is_some_and(|c| c.is_awaited) && is_closure(x) {
+            self.changes_elsewhere();
+        }
 
         if let (Some(function), Ty::Fn(..) | Ty::Stored(_)) = (value, x.ty.strip()) {
             // Rust sees what the future of an `async` closure borrows. `Arc.new (fun …)` only

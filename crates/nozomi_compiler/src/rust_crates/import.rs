@@ -2491,8 +2491,9 @@ impl Importer {
         false
     }
 
-    /// The type parameters that are only the futures of functions, and what these give: the `Fut`
-    /// of `fn on_upgrade<F: FnOnce(Socket) -> Fut, Fut: Future<Output = ()>>(self, f: F)`.
+    /// The type parameters that are only the futures of functions for other threads, and what these
+    /// give: the `Fut` of
+    /// `fn on_upgrade<F: FnOnce(Socket) -> Fut + Send, Fut: Future<Output = ()>>(self, f: F)`.
     fn futures_of_functions(
         &mut self,
         open: &[(String, Vec<&Json>)],
@@ -2502,13 +2503,16 @@ impl Importer {
         let mut found = Vec::new();
 
         for (own, bounds) in open {
-            let of_functions = open.iter().flat_map(|o| &o.1).filter_map(|b| bound(b)?.args?.get("parenthesized"));
-            let mut given = of_functions.filter_map(|f| f.has("output")?.get("generic")?.str());
+            let gives_it = |b: &&Json| {
+                let gives = bound(b).and_then(|b| b.args?.get("parenthesized")?.has("output")?.get("generic")?.str());
+                gives == Some(own)
+            };
+            let Some((_, of_function)) = open.iter().find(|o| o.1.iter().any(gives_it)) else { continue };
             // The `Then<Self, Fut, F>` that a function gives back needs its name.
             let is_named = sig.any(&|t| t.get("generic").and_then(Json::str) == Some(own));
-            let is_given = !is_named && given.any(|t| t == own);
+            let goes_away = [bounds, of_function].iter().any(|b| goes_away(b));
 
-            if let Some(t) = self.awaited_of(bounds, scope)?.filter(|_| is_given) {
+            if let Some(t) = self.awaited_of(bounds, scope)?.filter(|_| goes_away && !is_named) {
                 found.push((own.clone(), t));
             }
         }
@@ -5129,6 +5133,11 @@ fn dyn_traits(t: &Json) -> impl Iterator<Item = &Json> {
 /// The `dyn Trait` that is the first type in the brackets of a path.
 fn dyn_inside(path: &Json) -> Option<&Json> {
     path.has("args")?.get("angle_bracketed")?.get("args")?.items().first()?.get("type")?.get("dyn_trait")
+}
+
+/// Can Rust use a value with these bounds on another thread, or later?
+fn goes_away(bounds: &[&Json]) -> bool {
+    is_static(bounds) || bounds.iter().filter_map(|b| bound(b)).any(|b| b.trait_ == "Send")
 }
 
 fn is_static(bounds: &[&Json]) -> bool {

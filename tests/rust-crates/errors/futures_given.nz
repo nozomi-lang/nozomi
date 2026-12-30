@@ -1,4 +1,11 @@
-use Rust.shapes.futures.{first_of_many, in_turn, only_future, two_futures}
+use Rust.shapes.futures.{
+  first_of_many,
+  in_turn,
+  only_future,
+  twice,
+  twice_elsewhere,
+  two_futures,
+}
 
 let async count (total: &mut usize) : usize =
   let old = total
@@ -44,9 +51,20 @@ let async in_order () =
   let mut total = 0usize
   print (await in_turn fun () -> count &mut total)
 
+let async add (total: &mut usize) : usize =
+  total += 1
+  total
+
+let async with_names () =
+  let mut total = 0usize
+  print (await twice fun () -> add &mut total)
+  print (await twice_elsewhere fun () -> add &mut total)
+  print total
+
 let async main () =
   await gone
   await one_of_two true
   await at_once
   await of_a_struct
   await in_order
+  await with_names

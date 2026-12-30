@@ -495,9 +495,8 @@ impl Printer<'_> {
             return put!(self, ")");
         }
 
-        if let (RustTy::Fn(ps, ret, Called { is_awaited: true, .. }), Kind::Closure { params, body, .. }) = (t, &x.kind)
-        {
-            return self.awaited_by_rust(ps, ret, params, body);
+        if let (RustTy::Fn(ps, ret, Called { is_awaited: true, .. }), Kind::Closure { .. }) = (t, &x.kind) {
+            return self.awaited_by_rust(ps, ret, x);
         }
 
         if let RustTy::Fn(ps, ret, Called { is_async_fn: true, .. }) = t {
@@ -607,9 +606,12 @@ impl Printer<'_> {
     }
 
     /// An `async` function that Rust calls and awaits.
-    fn awaited_by_rust(&mut self, ps: &[RustTy], ret: &RustTy, params: &[(String, Ty)], body: &Expr) {
+    fn awaited_by_rust(&mut self, ps: &[RustTy], ret: &RustTy, x: &Expr) {
+        let Kind::Closure { params, body, moves } = &x.kind else { unreachable!("just seen") };
         let typed: Vec<String> = params.iter().zip(ps).map(|(p, t)| format!("{}: {}", p.0, self.rust_ty(t))).collect();
-        put!(self, "move |{}| async move {{ ", typed.join(", "));
+        // The future has the parameters, and what a `move fun` has. The rest it can borrow.
+        let moves = if *moves || !params.is_empty() { "move " } else { "" };
+        put!(self, "{moves}|{}| async {moves}{{ ", typed.join(", "));
 
         for ((name, _), t) in params.iter().zip(ps) {
             put!(self, "let mut {name} = {}; ", self.take(name, t));

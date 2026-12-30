@@ -33,3 +33,27 @@ pub async fn two_futures<F: Future<Output = usize>>(mut work: impl FnMut() -> F)
     let (one, two) = (work(), work());
     two.await + one.await
 }
+
+/// `Fut` has a name here, as most crates write it.
+pub async fn twice<F, Fut>(mut work: F) -> usize
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = usize>,
+{
+    work().await + work().await
+}
+pub async fn once<F, Fut>(work: F) -> usize
+where
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = usize>,
+{
+    work().await
+}
+/// It could do that on another thread.
+pub async fn twice_elsewhere<F, Fut>(mut work: F) -> usize
+where
+    F: FnMut() -> Fut + Send,
+    Fut: Future<Output = usize> + Send,
+{
+    work().await + work().await
+}

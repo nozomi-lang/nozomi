@@ -1,0 +1,24 @@
+// The future of a `fun` can borrow, also if its type has a name in the crate: `Fut: Future`.
+
+use Rust.shapes.futures.{once, twice, twice_elsewhere}
+
+let async add (total: &mut usize) : usize =
+  _ = await Time.sleep (millis 1)
+  total += 1
+  total
+
+let async length (text: &String) : usize =
+  _ = await Time.sleep (millis 1)
+  text.len
+
+let async size (text: &String) : usize = text.len
+
+let async main () =
+  let mut total = 0usize
+  print (await once fun () -> add &mut total)
+  print total
+
+  let name = "tulips".upper
+  print (await twice fun () -> length name)
+  print (await twice_elsewhere fun () -> size name)
+  print name

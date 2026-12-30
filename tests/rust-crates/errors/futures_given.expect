@@ -1,6 +1,8 @@
-19: error[borrow-conflict]: Rust can drop this function before its future is done, and that borrows what the function owns
-25: error[borrow-conflict]: Rust can drop this function before its future is done, and that borrows what the function owns
-31: error[borrow-conflict]: Rust can have several futures of this function at once, and each one changes `total`
-33: error[borrow-conflict]: Rust can have several futures of this function at once, and each one changes `total`
-34: error[borrow-conflict]: Rust can have several futures of this function at once, and each one changes `total`
+26: error[borrow-conflict]: Rust can drop this function before its future is done, and that borrows what the function owns
+32: error[borrow-conflict]: Rust can drop this function before its future is done, and that borrows what the function owns
+38: error[borrow-conflict]: Rust can have several futures of this function at once, and each one changes `total`
 40: error[borrow-conflict]: Rust can have several futures of this function at once, and each one changes `total`
+41: error[borrow-conflict]: Rust can have several futures of this function at once, and each one changes `total`
+47: error[borrow-conflict]: Rust can have several futures of this function at once, and each one changes `total`
+60: error[borrow-conflict]: Rust can have several futures of this function at once, and each one changes `total`
+61: error[data-race]: Rust can run this function on another thread, so it can't change `total`
