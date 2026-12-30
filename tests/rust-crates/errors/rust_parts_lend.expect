@@ -1,0 +1,3 @@
+8: error[borrow-outlives-value]: `own` doesn't live long enough for this borrow
+16: error[borrow-outlives-value]: `own` doesn't live long enough for this borrow
+27: error[borrow-conflict]: `rules` is still borrowed, so it can't be changed or moved here

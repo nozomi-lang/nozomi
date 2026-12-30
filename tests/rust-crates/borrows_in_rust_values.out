@@ -1,0 +1,4 @@
+Some Rule { name: "a", size: 1 } Some Rule { name: "b", size: 2 } Some Rule { name: "b", size: 2 } true
+1
+true
+true

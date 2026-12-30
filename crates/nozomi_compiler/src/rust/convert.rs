@@ -41,7 +41,7 @@ fn owned(t: &RustTy) -> Ty {
 }
 /// The Nozomi type of what `take` makes. Only values that aren't copied out of
 /// a borrow stay one.
-fn taken(t: &RustTy) -> Ty {
+pub(crate) fn taken(t: &RustTy) -> Ty {
     let one = |t: &RustTy| Box::new(taken(t));
 
     if let Some((_, t)) = one_borrow("", t) {

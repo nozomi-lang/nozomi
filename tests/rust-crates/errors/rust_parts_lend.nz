@@ -1,0 +1,34 @@
+use Rust.shapes.{Word, Words}
+use Rust.shapes.lent.{Found, Rule, Rules}
+
+/// What is in a value of a crate ends with what it borrows from.
+let kept (rules: &Rules) : &Rule? =
+  let own = rules.clone
+
+  match own.find "a" with
+    | .One rule -> Some rule
+    | .Nothing -> None
+
+let longest (text: &String) : Word? =
+  let own = text.upper
+  let mut best = None
+
+  for word in Words.of own
+    best = Some word
+
+  best
+
+let changed () =
+  let mut rules = Rules.new
+  rules.add "a" 1
+
+  match rules.find "a" with
+    | .One rule ->
+      rules.add "b" 2
+      print "#{rule:?}"
+    | .Nothing -> ()
+
+let main () =
+  let rules = Rules.new
+  print "#{(kept rules).is_some} #{(longest "a b").is_some}"
+  changed

@@ -2412,8 +2412,10 @@ impl Builder<'_> {
     fn bind_part(&mut self, pat: &Pat, place: Place, seen: Option<bool>, span: &Span) {
         match pat {
             Pat::Wild | Pat::Bool(_) | Pat::Int(_) | Pat::Char(_) | Pat::Range(..) | Pat::Str(_) => {}
-            Pat::Rust(_, p) => {
-                let part = self.held(vec![], span);
+            Pat::Rust(t, p) => {
+                // Only a name for a part of an owned value gets the part itself.
+                let is_lent = seen.is_some() || !matches!(**p, Pat::Bind(..));
+                let part = self.part_of_rust(t, place, is_lent, span);
                 self.bind_part(p, Place::of(part), None, span);
             }
             Pat::Bind(name, ty, copy) => {
@@ -2463,6 +2465,18 @@ impl Builder<'_> {
                 }
             }
         }
+    }
+
+    /// What a part of a Rust value holds: the borrows in it, or one of the part itself.
+    fn part_of_rust(&mut self, t: &RustTy, place: Place, is_lent: bool, span: &Span) -> usize {
+        let mutable = match t {
+            RustTy::Ref(mutable, of) if is_lent && !of.holds_borrow() => *mutable,
+            _ => return self.load(place, span),
+        };
+
+        let to = self.held(vec![], span);
+        self.then(Act::Borrow { to, place, mutable, carries: false }, span);
+        to
     }
 
     // ------------------------------------------------------------- statements
@@ -2583,16 +2597,18 @@ impl Builder<'_> {
 
                 (value, item)
             }
-            Iter::Rust(x, _) => {
+            Iter::Rust(x, item) => {
                 let value = self.value(x);
+                let item = crate::rust::taken(item);
+                let items = value.filter(|_| self.holds(&item));
 
-                let item = match x.ty.strip() {
-                    Ty::Vector(item) if matches!(x.ty, Ty::Ref(_)) => (**item).clone().by_ref(),
-                    Ty::Vector(item) => (**item).clone(),
-                    _ => Ty::Unit,
+                // An iterator that is only borrowed gives what it borrows itself.
+                let items = match x.ty.strip() {
+                    Ty::Vector(_) => items,
+                    _ => items.map(|all| self.held(vec![inside(x, all)], &x.span)),
                 };
 
-                (value.filter(|_| self.holds(&item)), item)
+                (items, item)
             }
         };
 

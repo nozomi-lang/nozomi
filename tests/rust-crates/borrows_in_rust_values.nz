@@ -1,0 +1,46 @@
+use Rust.shapes.{Word, Words}
+use Rust.shapes.lent.{Found, Rule, Rules}
+
+/// What a value of a crate borrows can last longer than the value.
+let named (rules: &Rules) (name: &String) : &Rule? =
+  match rules.find name with
+    | .One rule -> Some rule
+    | .Nothing -> None
+
+let from_text (rules: &Rules) (name: &String) : &Rule? =
+  let own = name.lower
+  named rules own
+
+let in_a_name (rules: &Rules) : &Rule? =
+  let found = rules.find "b"
+
+  match found with
+    | .One rule -> Some rule
+    | .Nothing -> None
+
+let longest (text: &String) : Word? =
+  let mut best = None
+  let mut size = 0
+
+  for word in Words.of text
+    if word.text.len > size then
+      size = word.text.len
+      best = Some word
+
+  best
+
+let main () =
+  let mut rules = Rules.new
+  rules.add "a" 1
+  rules.add "b" 2
+  print "#{named rules "a":?} #{from_text rules "B":?} #{in_a_name rules:?} #{(named rules "c").is_none}"
+
+  match rules.find "a" with
+    | .One rule -> print rule.size
+    | .Nothing -> ()
+
+  rules.add "c" 3
+  print "#{(named rules "c").is_some}"
+
+  let word = longest "a few words"
+  print "#{word.is_some}"
