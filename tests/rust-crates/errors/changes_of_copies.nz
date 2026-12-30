@@ -1,4 +1,4 @@
-use Rust.shapes.changes.{Book, Twice, double_note, double_pair, double_votes, turn_numbers, turn_texts}
+use Rust.shapes.changes.{Book, Twice, turn_numbers, turn_texts}
 
 let turn (texts: &mut Vector<String>) = texts.reverse
 
@@ -11,9 +11,6 @@ let main () =
   book.first.lines[1..][1].twice
   book.first.lines[1..].twice
   book.first.votes.twice
-  double_votes &mut book.first.votes
-  double_pair &mut book.first.pair
-  double_note &mut book.first.note
   book.first.note.twice
   if let Some note = &mut book.first.note then note.twice
   for mut n in book.first.counts[1..]

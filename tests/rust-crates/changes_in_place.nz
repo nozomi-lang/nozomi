@@ -1,0 +1,20 @@
+use Rust.shapes.changes.{Book, Page, double_note, double_pair, double_votes}
+
+let add (votes: &mut Page) = double_votes &mut votes.votes
+
+/// A function of a crate changes a `HashMap`, a tuple or an option in a value of the crate where
+/// it is.
+let main () =
+  let mut book = Book.new
+  double_votes &mut book.first.votes
+  add &mut book.first
+  double_votes &mut book.pages[1].votes
+  print "#{book.first.votes:?} #{book.pages[0].votes:?} #{book.pages[1].votes:?}"
+
+  double_pair &mut book.first.pair
+  let page = &mut book.pages[1]
+  double_pair &mut page.pair
+  double_note &mut page.note
+  double_note &mut book.page.note
+  print "#{book.first.pair:?} #{book.pages[1].pair:?}"
+  print "#{book.first.note:?} #{book.pages[0].note:?} #{book.pages[1].note:?}"

@@ -1093,7 +1093,15 @@ impl<'a> Lowerer<'a> {
             });
         }
 
+        let mut places = Vec::new();
+
         for ((_, a), t) in args.iter().zip(rest) {
+            if let Some(place) = self.same_in_rust(a, t) {
+                places.push(xs.len());
+                xs.push(place);
+                continue;
+            }
+
             if let RustTy::Core(Ty::Fn(..)) = t {
                 self.unsupported(span, "a function for this Rust parameter, whose type Rust leaves open");
                 return unit(span);
@@ -1109,8 +1117,10 @@ impl<'a> Lowerer<'a> {
         self.walk_through(&f.walks, &walks, &mut xs);
         let mut params = params;
 
-        for (x, t) in xs.iter_mut().zip(&mut params) {
-            if let Some(list) = list_of_rust(x, t) {
+        for (i, (x, t)) in xs.iter_mut().zip(&mut params).enumerate() {
+            if places.contains(&i) {
+                *t = RustTy::Core(x.ty.clone());
+            } else if let Some(list) = list_of_rust(x, t) {
                 *t = RustTy::Core(list.ty.clone());
                 *x = list;
             } else if let Some(item) = self.item_not_copied(x, t) {
@@ -1947,6 +1957,26 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    fn is_of_crate(&self, f: &ast::Expr) -> bool {
+        let ExprKind::Name(name) = &f.kind else { return false };
+        self.t.free_fns.get(name).is_some_and(|f| self.crates.fns.contains_key(&f.name))
+    }
+
+    /// `&mut page.votes` for a function of a crate that changes exactly such a `HashMap`: the
+    /// place itself. What Nozomi has as its own there would only be a copy.
+    fn same_in_rust(&mut self, a: &Arg<'a>, t: &RustTy) -> Option<Expr> {
+        let (Arg::Ast(e), RustTy::Ref(true, t)) = (a, t) else { return None };
+        let ExprKind::Ref { mutable: true, expr } = &e.kind else { return None };
+        let is_seen_there = matches!(self.type_of(expr).strip(), Ty::Str | Ty::Vector(_));
+
+        if t.is_same() || is_seen_there || !self.is_in_rust(expr) {
+            return None;
+        }
+
+        let place = self.changing(expr);
+        self.rust_place(&place).filter(|(_, there)| *there == **t).map(|(place, _)| place)
+    }
+
     /// `let lines = &mut card.lines`: the name is one for the place inside the
     /// Rust value, and each use of it is a use of that place.
     pub(super) fn name_in_rust(&mut self, pat: &APat, place: &Expr, value: E<'a>) -> Option<Stmt> {
@@ -2052,7 +2082,14 @@ impl<'a> Lowerer<'a> {
                 _ => return None,
             };
 
-            let can_be = matches!(self.type_of(expr).strip(), Ty::Str | Ty::Vector(_) | Ty::Map(..));
+            let is_map = matches!(self.type_of(expr).strip(), Ty::Map(..));
+
+            // `same_in_rust` gives a function of a crate the place.
+            if is_map && self.is_of_crate(f) {
+                return None;
+            }
+
+            let can_be = is_map || matches!(self.type_of(expr).strip(), Ty::Str | Ty::Vector(_));
             let is_there = can_be && self.is_in_rust(expr);
             is_there.then(|| (i, self.changing(expr)))
         })

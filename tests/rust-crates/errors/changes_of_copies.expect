@@ -2,5 +2,5 @@
 11: error[not-mutable]: a part of a Vector can't be changed here
 12: error[not-mutable]: a part of a Vector can't be changed here
 13: error[unsupported]: `nozomi build` can't compile a Rust function that changes a `HashMap` yet
-15: error[unsupported]: `nozomi build` can't compile a name for the `&mut` of text or a list inside a Rust value yet
-19: error[not-mutable]: a part of a Vector can't be changed here
+14: error[unsupported]: `nozomi build` can't compile a name for the `&mut` of text or a list inside a Rust value yet
+16: error[not-mutable]: a part of a Vector can't be changed here
