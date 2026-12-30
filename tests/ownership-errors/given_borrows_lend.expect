@@ -1,0 +1,2 @@
+7: error[borrow-outlives-value]: `all` doesn't live long enough for this borrow
+11: error[borrow-outlives-value]: `own` doesn't live long enough for this borrow

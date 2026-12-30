@@ -1,0 +1,19 @@
+enum Value deriving Clone
+  | Number i64
+  | Name &String
+
+let at (values: &Vector<Value>) (index: i64) : &Value? =
+  let all = values.clone
+  usize.try_from index |> .ok |> .and_then (fun i -> all.get i)
+
+let name_at (name: &String) (index: i64) : &String? =
+  let own = name.clone
+  let all = [Value.Name own]
+
+  match usize.try_from index |> .ok |> .and_then (fun i -> all.get i) with
+    | Some (.Name name) -> Some name
+    | _ -> None
+
+let main () =
+  let values = [Value.Number 3]
+  print "#{(at values 0).is_some} #{name_at "mio" 0:?}"

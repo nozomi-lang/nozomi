@@ -123,6 +123,12 @@ impl Printer<'_> {
                 }
 
                 let list = |all: &BTreeSet<String>| all.iter().cloned().collect::<Vec<_>>().join(" + ");
+
+                if let Some(lent) = self.lent_back(f, i).filter(|_| inside) {
+                    all.push(format!("{lent}: {}", list(&here)));
+                    here.insert(lent);
+                }
+
                 let name = if inside { &names.here } else { &names.itself };
 
                 if !inside || *name == format!("'in{i}") {
@@ -163,6 +169,12 @@ impl Printer<'_> {
     fn given_back(&self, f: &Function, i: usize) -> Option<String> {
         let Ty::Fn(params, ret) = f.params[i].1.strip() else { return None };
         (self.any_holds(params) && self.program.holds(ret)).then(|| format!("'out{i}"))
+    }
+    /// How long a borrow lasts that a parameter gives, if there are more borrows behind it. Those
+    /// can last longer: `fun i -> values.get i`.
+    fn lent_back(&self, f: &Function, i: usize) -> Option<String> {
+        let Ty::Fn(_, ret) = f.params[i].1.strip() else { return None };
+        (is_borrow(ret) && self.program.holds(without_borrow(ret))).then(|| format!("'of{i}"))
     }
     /// Does it return a value with a `&mut` that leads to more borrows?
     fn gives_behind(&self, f: &Function) -> bool {
@@ -269,9 +281,10 @@ impl Printer<'_> {
         if self.is_named(f, i, true) {
             let inside = format!("'in{i}");
             let out = self.given_back(f, i).unwrap_or(inside.clone());
+            let lent = self.lent_back(f, i).unwrap_or(out.clone());
             return borrowed_function(t, &itself, how, |name| {
                 let params: Vec<_> = params.iter().map(|t| self.ty_with(t, Lifetimes::all(&inside))).collect();
-                format!("{name}({}) -> {}", params.join(", "), self.ty_with(ret, Lifetimes::all(&out)))
+                format!("{name}({}) -> {}", params.join(", "), self.lasting(ret, &lent, Lifetimes::all(&out)))
             });
         }
 
