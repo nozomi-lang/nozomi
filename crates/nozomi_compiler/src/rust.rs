@@ -3623,7 +3623,7 @@ impl{args} nz::Show for {name}{args} {{
                 self.expr(&xs[0]);
                 put!(self, ", ");
                 self.for_items(&xs[1]);
-                put!(self, "){after}");
+                put!(self, "){after}{}", self.chunks_with_borrows(n, &e.ty));
             }
             "items.top_by" if takes_wide(&xs[2]) => {
                 put!(self, "nz::items_top_by(");
@@ -3880,14 +3880,7 @@ impl{args} nz::Show for {name}{args} {{
                 if n == "steps.flat_map_lent" && matches!(&e.ty, Ty::Vector(t) if is_wide(t)) {
                     put!(self, ".map(nz::lend)");
                 }
-                if matches!(n, "steps.chunks" | "steps.windows" | "steps.chunk_by") {
-                    let chunk = if let Ty::Vector(chunk) = &e.ty { chunk.strip() } else { &e.ty };
-                    let items = if let Ty::Vector(t) = chunk { self.lasting_items(t) } else { None };
-
-                    if let Some(t) = items {
-                        put!(self, ".map(nz::borrows::<_, {t}>)");
-                    }
-                }
+                put!(self, "{}", self.chunks_with_borrows(n, &e.ty));
             }
         }
     }
@@ -3895,6 +3888,19 @@ impl{args} nz::Show for {name}{args} {{
     fn is_named_lender(&self, f: &Expr) -> bool {
         let Ty::Fn(_, ret) = f.ty.strip() else { return false };
         !matches!(f.kind, Kind::Closure { .. }) && self.program.holds(ret)
+    }
+    /// What goes after a step that makes lists of its own, if their items are borrows.
+    fn chunks_with_borrows(&self, step: &str, ty: &Ty) -> String {
+        let items = match ty {
+            Ty::Vector(chunk) if matches!(step, "steps.chunks" | "steps.windows" | "steps.chunk_by") => {
+                match chunk.strip() {
+                    Ty::Vector(t) => self.lasting_items(t),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        items.map_or(String::new(), |t| format!(".map(nz::borrows::<_, {t}>)"))
     }
     /// What goes around a call that gives two plain Vectors.
     fn two_vectors(&self, t: &Ty) -> (String, &'static str) {

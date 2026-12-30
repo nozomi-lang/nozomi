@@ -1,0 +1,8 @@
+// The lists that `chunk_by` makes of lists of borrows.
+let main () =
+  let words = "tea a milk jam".words.windows 2 |> .chunk_by fun a b -> a[0].len > b[0].len
+  print "#{words:?}"
+  let ages: Map<String, u32> = Map.new.inserted "tea" 3 |> .inserted "a" 1 |> .inserted "milk" 4
+  print (ages.keys.windows 2 |> .chunk_by (fun a b -> a[0].len < b[0].len) |> .fold 1usize fun n run -> n * 2 + run.len)
+  let runs = "tea\na\nmilk".lines.lazy.windows 2 |> .chunk_by (fun a b -> a.len > b.len)
+  print "#{(runs.group_by .len).to_vector:?}"
