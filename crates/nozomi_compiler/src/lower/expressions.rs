@@ -136,11 +136,17 @@ impl<'a> Lowerer<'a> {
                 let b = self.expr(base, None);
 
                 if is_rust(b.ty.strip()) {
-                    let i = self.expr(idx, None);
+                    let i = self.places(idx);
                     return self.rust_index(b, i, false, span);
                 }
 
                 let b = deref_all(b);
+
+                // Numbers in a list of Rust are lent, and anything else is copied.
+                if let Some((there, item)) = list_in_rust(&b).filter(|(_, t)| !matches!(t, RustTy::Prim(_))) {
+                    let i = self.places(idx);
+                    return self.part_in_rust(there, &item, i, span);
+                }
 
                 if let (ExprKind::Range { start, end, .. }, Ty::Vector(_)) = (&idx.kind, b.ty.clone()) {
                     if matches!(end.kind, ExprKind::End) {

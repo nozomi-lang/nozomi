@@ -1,0 +1,44 @@
+use Rust.shapes.Locks
+use Rust.shapes.Names
+use Rust.shapes.Watch
+
+let sum (numbers: &Vector<i32>) : i32 =
+  let mut total = 0
+  for n in numbers
+    total += n
+  total
+
+let letters (names: &Vector<String>) : usize =
+  let mut total = 0
+  for name in names
+    total += name.len
+  total
+
+/// Items and parts of a list that `Deref` leads to.
+let main () =
+  let mut names = Names.of "ann" "bo"
+  let i = 1
+  print "#{names[i]} #{names[1..]:?} #{names[..1]:?} #{names[0..=1]:?} #{names[i..][0].len}"
+  print "#{letters &names[0..]} #{letters &names[1..]} #{names[..i].len}"
+  let last = &names[i]
+  print last
+  let kept = names[1..]
+
+  names[i] = "cid"
+  names[0].push_str "a"
+  names[..2].reverse
+  names[1..].fill "dan"
+  let rest = &mut names[1..]
+  rest[0].push_str "!"
+  print "#{names[0..]:?} #{kept:?}"
+
+  let mut watch = Watch.over 3
+  watch.laps.push 7
+  print "#{watch.laps[0]} #{watch.laps[1..]:?} #{sum &watch.laps[1..]} #{sum &watch.laps[..2]}"
+  watch.laps[1..].reverse
+  watch.laps[2] += 1
+  print "#{watch.laps[0..]:?} #{watch.laps[1..][1]}"
+
+  // The items can't be copied.
+  let locks = Locks.two
+  print "#{locks[1].0}"

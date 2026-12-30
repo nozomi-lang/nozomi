@@ -199,6 +199,25 @@ fn own_parts(e: &mut Expr) {
         _ => {}
     }
 }
+/// A list that Rust lends, as it is there, and the type of its items.
+pub(super) fn list_in_rust(list: &Expr) -> Option<(Expr, RustTy)> {
+    let RustTy::Ref(false, mut of) = list.from_rust()?.clone() else { return None };
+
+    while let RustTy::Ref(_, behind) = *of {
+        of = behind;
+    }
+
+    let (RustTy::Vec(item) | RustTy::Slice(item) | RustTy::Array(item, _)) = *of else { return None };
+
+    let there = match &list.kind {
+        Kind::Rust(f, xs) => Kind::Rust(bx(raw(f)), xs.clone()),
+        Kind::FromRust(_, x) => x.kind.clone(),
+        _ => return None,
+    };
+    let there = ex(there, Ty::Ref(bx(Ty::hidden())), &list.span);
+
+    Some((ex(Kind::Deref(bx(there)), Ty::hidden(), &list.span), *item))
+}
 /// Is this a part of a Rust value that Nozomi has a copy of?
 pub(super) fn starts_in_rust(e: &mut Expr) -> bool {
     match &start(e).kind {
@@ -1291,6 +1310,10 @@ impl<'a> Lowerer<'a> {
                 // The list a `DerefMut` leads to.
                 if let Some(list) = self.rust_target(&x, true, span) {
                     if let Ty::Vector(t) = list.ty.strip().clone() {
+                        if matches!(i.ty, Ty::Range(_)) {
+                            return ex(Kind::Index(bx(list), bx(i)), vector(*t), span);
+                        }
+
                         let i = self.own_as(i, &Ty::Int("usize"));
                         return ex(Kind::Index(bx(list), bx(i)), *t, span);
                     }
@@ -1314,23 +1337,43 @@ impl<'a> Lowerer<'a> {
         if !self.has_operator(INDEX, &[&x, &i], span) {
             // The list a `Deref` leads to.
             if let Some(list) = self.rust_target(&x, false, span) {
-                if let Ty::Vector(t) = list.ty.clone() {
-                    let i = self.own_as(i, &Ty::Int("usize"));
-                    return ex(Kind::Std("vector.remove", vec![self.temp_mut(list), i]), *t, span);
-                }
-
-                return self.rust_index(list, i, false, span);
+                return match list_in_rust(&list) {
+                    Some((there, item)) => self.part_in_rust(there, &item, i, span),
+                    None => self.rust_index(list, i, false, span),
+                };
             }
         }
 
+        if matches!(i.kind, Kind::Std("places.from", _)) {
+            self.unsupported(&i.span, "a range without an end here");
+            return unit(span);
+        }
+
         self.rust_operator(INDEX, vec![x, i], span)
+    }
+
+    /// `list[i]` or `list[2..]` of such a list: only that part is copied.
+    pub(super) fn part_in_rust(&mut self, list: Expr, item: &RustTy, i: Expr, span: &Span) -> Expr {
+        let is_part = matches!(i.ty, Ty::Range(_));
+        let i = if is_part { i } else { self.own_as(i, &Ty::Int("usize")) };
+        let t = if is_part { RustTy::Slice(item.clone().boxed()) } else { item.clone() };
+        let ty = self.plain(&t, span);
+        let place = ex(Kind::Index(bx(list), bx(i)), ty, span);
+
+        if t.is_same() && !t.holds_borrow() {
+            return place;
+        }
+
+        let t = RustTy::Ref(false, t.boxed());
+        let ty = self.taken(&t, span);
+        ex(Kind::FromRust(t, bx(self.borrow(place))), ty, span)
     }
 
     /// An expression whose value will change: `v["a"]` is then a place in `v`.
     pub(super) fn changing(&mut self, e: E<'a>) -> Expr {
         match &e.kind {
             ExprKind::Index(base, i) if is_rust(self.type_of(base).strip()) => {
-                let (x, i) = (self.changing(base), self.expr(i, None));
+                let (x, i) = (self.changing(base), self.places(i));
                 self.rust_index(x, i, true, &e.span)
             }
             ExprKind::Index(base, i)
@@ -1343,19 +1386,12 @@ impl<'a> Lowerer<'a> {
                     return self.expr(e, None);
                 }
 
-                let places = match &i.kind {
-                    ExprKind::Range { start, end, .. } if matches!(end.kind, ExprKind::End) => {
-                        Some(places_from(self.scalar(start)))
-                    }
-                    _ if matches!(self.type_of(i), Ty::Range(_)) => Some(self.scalar(i)),
-                    _ => None,
-                };
+                let i = self.places(i);
 
-                if let Some(places) = places {
-                    return ex(Kind::Index(bx(list), bx(places)), vector(*t), &e.span);
+                if matches!(i.ty, Ty::Range(_)) {
+                    return ex(Kind::Index(bx(list), bx(i)), vector(*t), &e.span);
                 }
 
-                let i = self.expr(i, None);
                 let i = self.own_as(i, &Ty::Int("usize"));
                 ex(Kind::Index(bx(list), bx(i)), *t, &e.span)
             }
@@ -1786,7 +1822,11 @@ impl<'a> Lowerer<'a> {
             _ => false,
         };
 
-        let (there, t) = self.rust_place(place).filter(|_| is_place)?;
+        if !is_place {
+            return None;
+        }
+
+        let (there, t) = self.rust_place(place)?;
         let is_same = t.is_same();
         let ty = Ty::RefMut(bx(if is_same { self.plain(&t, &place.span) } else { Ty::hidden() }));
         let core = self.declare(name, ty.clone(), false, None);

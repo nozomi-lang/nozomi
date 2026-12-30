@@ -57,6 +57,15 @@ impl<'a> Lowerer<'a> {
         ex(Kind::Std(names[to_the_end as usize], vec![vector, places]), ty, span)
     }
 
+    /// An index, which can be a range without an end.
+    pub(super) fn places(&mut self, i: &'a crate::ast::Expr) -> Expr {
+        match &i.kind {
+            ExprKind::Range { start, end, .. } if matches!(end.kind, ExprKind::End) => places_from(self.scalar(start)),
+            _ if matches!(self.type_of(i), Ty::Range(_)) => self.scalar(i),
+            _ => self.expr(i, None),
+        }
+    }
+
     /// `&mut xs[2..5]`, for the calls that can change a part.
     pub(super) fn borrow_part_mut(&mut self, part: Expr) -> Expr {
         let part = place_of_part(part);
