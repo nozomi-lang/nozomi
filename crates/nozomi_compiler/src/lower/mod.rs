@@ -13,7 +13,7 @@
 
 mod borrows;
 mod futures;
-pub(crate) use borrows::has_borrow;
+pub(crate) use borrows::{has_borrow, lends_text_only};
 pub(crate) use functions::{is_script, no_borrow_to_return};
 mod c_functions;
 mod calls;

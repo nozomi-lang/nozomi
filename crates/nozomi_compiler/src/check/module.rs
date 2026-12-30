@@ -223,9 +223,15 @@ impl<'a> Checker<'a> {
                     self.check_part(name, &deriving, t, &ty, span);
 
                     for tr in &from_rust {
-                        if crate::lower::has_borrow(t) {
+                        let is_serde = is_serde(tr);
+
+                        if crate::lower::has_borrow(t) && !(is_serde && crate::lower::lends_text_only(t)) {
                             let message = format!("`{name}` can't derive `{tr}`: it holds a borrow");
-                            self.error("missing-impl", span, message).help = Some("let it own what it holds".into());
+                            let help = match is_serde {
+                                true => "let it own what it holds: only `&String` and `&Vector<u8>` can be borrowed",
+                                false => "let it own what it holds",
+                            };
+                            self.error("missing-impl", span, message).help = Some(help.into());
                         } else {
                             self.check_rust_part(name, tr, &ty, has_attribute, span);
                         }
@@ -244,8 +250,7 @@ impl<'a> Checker<'a> {
             Ty::Tuple(ts) => return ts.iter().for_each(|t| self.check_rust_part(name, tr, t, has_attribute, span)),
             Ty::Con(n, args) => match n.as_str() {
                 n if matches!(n, "Vector" | "Map" | "Option" | "Result")
-                    || ([&self.set, &self.sorted_map].iter().any(|of| of.as_deref() == Some(n))
-                        && matches!(tr, "Rust.serde.Serialize" | "Rust.serde.Deserialize")) =>
+                    || ([&self.set, &self.sorted_map].iter().any(|of| of.as_deref() == Some(n)) && is_serde(tr)) =>
                 {
                     return args.iter().for_each(|t| self.check_rust_part(name, tr, t, has_attribute, span));
                 }
@@ -1566,4 +1571,9 @@ fn as_copied(t: &Type, ty: &Ty) -> Ty {
         (Type::Tuple(ts), Ty::Tuple(tys)) => Ty::Tuple(ts.iter().zip(tys).map(|(t, ty)| as_copied(t, ty)).collect()),
         _ => ty.clone(),
     }
+}
+
+/// Those derives also know a borrowed text.
+fn is_serde(tr: &str) -> bool {
+    matches!(tr, "Rust.serde.Serialize" | "Rust.serde.Deserialize")
 }

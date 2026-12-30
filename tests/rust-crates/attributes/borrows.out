@@ -1,0 +1,12 @@
+Order { id: 7, name: "Assam", note: None, tags: ["a", "b"], counts: {"x": 2} }
+{"id":7,"name":"Assam","note":null,"tags":["a","b"],"counts":{"x":2}}
+Ok "longest"
+["Zagreb", "Split"] Tea None
+opened door
+3 from left
+closed
+Outer { in_it: Inner { a: "x" }, maybe_not: None, bytes: [104, 101, 121], next: Some Outer { in_it: Inner { a: "y" }, maybe_not: None, bytes: [], next: None, pair: ("q", 2) }, pair: ("p", 1) }
+y
+b
+Raw { raw: [97, 98, 99] }
+invalid type: string "Zagreb", expected a borrowed string at line 1 column 22

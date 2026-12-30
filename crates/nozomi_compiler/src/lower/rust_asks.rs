@@ -35,12 +35,27 @@ impl<'a> Lowerer<'a> {
                     let other = kinds.iter().zip(has).find(|(_, has)| **has).map_or("", |(kind, _)| kind);
                     format!("Rust gets this text as a `{}`, and only a `{other}` implements `{tr}`", kinds[i])
                 }
+                Ask::Owned => {
+                    let Some(lent) = self.first_with_borrows(t) else { continue };
+                    let message = format!("`{lent}` holds borrows, and this Rust function has nothing to lend it");
+                    let help = format!("let `{lent}` own its texts, as `String`, or read it from a text that stays");
+                    self.error("borrow-outlives-value", span, message).help = Some(help);
+                    continue;
+                }
             };
 
             if !said.contains(&message) {
                 self.error("missing-impl", span, message.clone());
                 said.push(message);
             }
+        }
+    }
+
+    /// The type of the program in this one that holds borrows.
+    fn first_with_borrows(&mut self, t: &RustTy) -> Option<Ty> {
+        match t {
+            RustTy::Twin(t) => self.holds(t).then(|| t.clone()),
+            t => t.parts().into_iter().find_map(|t| self.first_with_borrows(t)),
         }
     }
 

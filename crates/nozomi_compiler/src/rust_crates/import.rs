@@ -2957,6 +2957,7 @@ impl Importer {
                     ASKED_AS_GIVEN.iter().find(|tr| **tr == short).map(|tr| Ask::Std(tr))
                 }
                 ("Extend", _) if is_std => only_type_arg(b.args).and_then(|t| self.ty(t, scope).ok()).map(Ask::Extend),
+                ("DeserializeOwned", _) if path[0].starts_with("serde") => Some(Ask::Owned),
                 (_, Some(id)) if !is_std && !has_type_args(&b, "") => {
                     self.texts_with(&scope.docs, id).map(|texts| Ask::OfText(short.to_string(), texts))
                 }
@@ -5041,7 +5042,12 @@ fn lends(inputs: &[Json], to: &Json, of_self: &[String], generics: &[(String, Ve
     let is_lifetime = |n: &Option<String>| n.as_ref().is_none_or(|n| n.starts_with('\''));
     let mut out = Vec::new();
 
-    for (name, _) in borrows(to, of_self) {
+    // `T: Deserialize<'de>` can be made of borrows for `'de`.
+    let of_bounds = |name: &String| lifetimes_of_bounds(name, generics);
+    let named = borrows(to, of_self);
+    let of_bounds: Vec<_> = named.iter().filter_map(|b| b.0.as_ref()).flat_map(of_bounds).collect();
+
+    for (name, _) in named.into_iter().chain(of_bounds) {
         let is_from = |g: &&(usize, Option<String>, bool)| match &name {
             Some(n) => g.1.as_ref() == Some(n),
             None if has_self => g.0 == 0 && !g.2,
@@ -5063,14 +5069,15 @@ fn lends(inputs: &[Json], to: &Json, of_self: &[String], generics: &[(String, Ve
 /// for `'old`.
 fn given(t: &Json, of_self: &[String], generics: &[(String, Vec<&Json>)]) -> Vec<(Option<String>, bool)> {
     let mut all = borrows(t, of_self);
-    let own = t.get("generic").and_then(Json::str);
-
-    for bound in generics.iter().filter(|g| Some(g.0.as_str()) == own).flat_map(|g| &g.1) {
-        let args = trait_of(bound).and_then(|t| t.has("args")).map(|args| borrows(args, &[])).unwrap_or_default();
-        all.extend(args.into_iter().filter(|b| b.0.as_ref().is_some_and(|n| n.starts_with('\''))));
-    }
-
+    all.extend(t.get("generic").and_then(Json::str).into_iter().flat_map(|own| lifetimes_of_bounds(own, generics)));
     all
+}
+
+/// The `'a` of a `T: Trait<'a>`.
+fn lifetimes_of_bounds(own: &str, generics: &[(String, Vec<&Json>)]) -> Vec<(Option<String>, bool)> {
+    let bounds = generics.iter().filter(|g| g.0 == own).flat_map(|g| &g.1);
+    let args = bounds.filter_map(|bound| trait_of(bound)?.has("args"));
+    args.flat_map(|args| borrows(args, &[])).filter(|b| b.0.as_ref().is_some_and(|n| n.starts_with('\''))).collect()
 }
 
 /// The arguments that can stay in what a `&mut` argument leads to: those with a lifetime
@@ -5590,6 +5597,6 @@ fn written(t: &RustTy, inside: bool) -> Type {
         RustTy::Twin(Ty::Named(n, _)) => path(n, vec![]),
         RustTy::Core(Ty::Named(n, args)) if args.is_empty() => path(n, vec![]),
         RustTy::Assoc(name, args) => path(name, args.iter().map(|t| written(t, inside)).collect()),
-        RustTy::Core(_) | RustTy::Twin(_) => Type::Infer,
+        RustTy::Core(_) | RustTy::Twin(_) | RustTy::Kept(_) => Type::Infer,
     }
 }

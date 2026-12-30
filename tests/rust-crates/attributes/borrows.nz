@@ -1,0 +1,92 @@
+/// A struct that Rust reads can borrow its texts from what it is read from, as `&'a str` does.
+use Rust.serde_json.from_str
+
+enum Kind deriving Copy, Eq, Debug, Rust.serde.Deserialize
+  | Tea
+  | Coffee
+
+struct Place deriving Debug, Rust.serde.Deserialize
+  city: &String
+  zip: u32
+
+struct Order deriving Debug, Rust.serde.Serialize, Rust.serde.Deserialize
+  id: u32
+  name: &String
+  note: &String?
+  tags: Vector<&String>
+  counts: Map<&String, u32>
+
+struct Sent deriving Debug, Rust.serde.Deserialize
+  kind: Kind
+  to: Place
+  rest: Vector<Place>
+  back: Place?
+
+enum Event deriving Debug, Rust.serde.Deserialize
+  | Opened (&String)
+  | Moved { from: &String, steps: u32 }
+  | Closed
+
+struct Inner deriving Debug, Rust.serde.Deserialize
+  a: &String
+
+#[serde(rename_all = "camelCase")]
+struct Outer deriving Debug, Rust.serde.Deserialize
+  #[serde(borrow)]
+  in_it: Inner
+  #[serde(borrow, default)]
+  maybe_not: &String?
+  #[serde(default)]
+  bytes: &Vector<u8>
+  #[serde(rename = "n")]
+  next: Outer?
+  pair: (&String, u32)
+
+struct Raw deriving Debug, Rust.serde.Deserialize
+  raw: &Vector<u8>
+
+const TEXT = "{\"id\": 7, \"name\": \"Assam\", \"note\": null, \"tags\": [\"a\", \"b\"], \"counts\": {\"x\": 2}}"
+
+let longest (text: &String) : Result<&String, Rust.serde_json.Error> =
+  let order: Order = try from_str text
+  let mut found = order.name
+  for tag in order.tags
+    if tag.len > found.len then found = tag
+  Ok found
+
+let main () =
+  let order: Order = (from_str TEXT).unwrap
+  print "#{order:?}"
+  print (Rust.serde_json.to_string order).unwrap
+  let text = "{\"id\": 1, \"name\": \"Earl\", \"note\": \"good\", \"tags\": [\"longest\"], \"counts\": {}}".clone
+  print "#{longest text:?}"
+
+  let text = "{\"kind\": \"Tea\", \"to\": {\"city\": \"Zagreb\", \"zip\": 1}, \"rest\": [{\"city\": \"Split\", \"zip\": 2}], \"back\": null}".clone
+  let sent: Sent = (from_str text).unwrap
+  let mut cities = [sent.to.city]
+  for place in sent.rest
+    cities.push place.city
+  print "#{cities:?} #{sent.kind:?} #{sent.back:?}"
+
+  let text = "[{\"Opened\": \"door\"}, {\"Moved\": {\"from\": \"left\", \"steps\": 3}}, \"Closed\"]".clone
+  let events: Vector<Event> = (from_str text).unwrap
+  for event in events
+    match event with
+      | .Opened what -> print "opened #{what}"
+      | .Moved { from, steps } -> print "#{steps} from #{from}"
+      | .Closed -> print "closed"
+
+  let text = "{\"inIt\": {\"a\": \"x\"}, \"bytes\": \"hey\", \"n\": {\"inIt\": {\"a\": \"y\"}, \"n\": null, \"pair\": [\"q\", 2]}, \"pair\": [\"p\", 1]}".clone
+  let outer: Outer = (from_str text).unwrap
+  print "#{outer:?}"
+  let next = outer.next.unwrap
+  print next.in_it.a
+  let inners: Vector<Inner> = (from_str "[{\"a\": \"b\"}]").unwrap
+  print inners[0].a
+  let raw: Raw = (from_str "{\"raw\": \"abc\"}").unwrap
+  print "#{raw:?}"
+
+  // The text of the file isn't the text that it means, so there is nothing to borrow.
+  let text = "{\"city\": \"Z\\u0061greb\", \"zip\": 1}".clone
+  let place: Result<Place, Rust.serde_json.Error> = from_str text
+  if let Err why = place then print why

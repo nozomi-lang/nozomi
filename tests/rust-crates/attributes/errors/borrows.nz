@@ -1,0 +1,13 @@
+/// A type with borrows can only be read from what lends them.
+use Rust.serde_json.{from_reader, from_value}
+
+struct Place deriving Rust.serde.Deserialize
+  city: &String
+
+struct Sent deriving Rust.serde.Deserialize
+  to: Vector<Place>
+
+let main () =
+  let from_file: Result<Place, Rust.serde_json.Error> = from_reader Rust.std.io.stdin
+  let from_json: Result<Sent, Rust.serde_json.Error> = from_value Rust.serde_json.Value.Null
+  print "#{from_file.is_ok} #{from_json.is_ok}"

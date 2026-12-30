@@ -269,6 +269,22 @@ impl Crates {
             _ => false,
         }
     }
+    /// The type of a field in a type with a derive. It can keep the borrows that `serde` reads.
+    pub fn in_field(&self, t: &Ty) -> RustTy {
+        fn kept(t: &RustTy) -> RustTy {
+            let RustTy::Ref(false, inside) = t else { return t.map(&mut kept) };
+
+            match &**inside {
+                RustTy::Text(Text::Str) => RustTy::Kept(Ty::Str.by_ref()),
+                RustTy::Slice(item) if **item == RustTy::Prim("u8".into()) => {
+                    RustTy::Kept(Ty::Vector(Box::new(Ty::Int("u8"))).by_ref())
+                }
+                _ => t.clone(),
+            }
+        }
+
+        kept(&self.inside(t))
+    }
     /// How a type of the program is spelled inside a Rust type: the `String`
     /// of an `IndexMap<String, u32>` is Rust's.
     pub fn inside(&self, t: &Ty) -> RustTy {
@@ -391,6 +407,8 @@ pub enum Ask {
     Extend(RustTy),
     /// A trait of a crate. Do a `str`, a `&str` and a `String` have it?
     OfText(String, [bool; 3]),
+    /// `DeserializeOwned`: a value that borrows nothing from what it is read from.
+    Owned,
 }
 
 impl Ask {
@@ -569,6 +587,8 @@ pub enum RustTy {
     /// A type of the program with a Rust derive. Rust gets a twin of it, with a
     /// `String` and a `Vec` where the type itself has Nozomi's own.
     Twin(Ty),
+    /// `&String` or `&Vector<u8>` in a type with a derive: a `&'a str` or a `&'a [u8]` there.
+    Kept(Ty),
 }
 
 /// What Rust does with a function that it gets.
@@ -930,7 +950,7 @@ impl RustTy {
             RustTy::Tuple(ts) => Ty::Tuple(ts.iter().map(RustTy::exactly).collect()),
             RustTy::Number(n) | RustTy::Duration(n) => Ty::Named(n.clone(), vec![]),
             RustTy::Named(n, args) => Ty::Named(n.clone(), args.iter().map(RustTy::exactly).collect()),
-            RustTy::Core(t) | RustTy::Twin(t) => t.clone(),
+            RustTy::Core(t) | RustTy::Twin(t) | RustTy::Kept(t) => t.clone(),
             RustTy::Fn(ps, r, _) => Ty::Fn(ps.iter().map(RustTy::exactly).collect(), one(r)),
             RustTy::Impl(_) | RustTy::Error => unreachable!("they have no name"),
         }
@@ -949,7 +969,9 @@ impl RustTy {
         let mut one = |t: &RustTy| f(t).boxed();
 
         match self {
-            Unit | Prim(_) | Text(_) | Error | Param(_) | Core(_) | Twin(_) | Number(_) | Duration(_) => self.clone(),
+            Unit | Prim(_) | Text(_) | Error | Param(_) | Core(_) | Twin(_) | Kept(_) | Number(_) | Duration(_) => {
+                self.clone()
+            }
             Set(n, t) => Set(n.clone(), one(t)),
             SortedMap(n, k, v) => SortedMap(n.clone(), one(k), one(v)),
             Vec(t) => Vec(one(t)),
@@ -979,7 +1001,9 @@ impl RustTy {
         use RustTy::*;
 
         match self {
-            Unit | Prim(_) | Text(_) | Error | Param(_) | Core(_) | Twin(_) | Number(_) | Duration(_) => vec![],
+            Unit | Prim(_) | Text(_) | Error | Param(_) | Core(_) | Twin(_) | Kept(_) | Number(_) | Duration(_) => {
+                vec![]
+            }
             Vec(t)
             | Set(_, t)
             | Impl(t)

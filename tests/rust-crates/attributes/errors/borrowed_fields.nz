@@ -1,0 +1,12 @@
+/// `serde` can borrow text and bytes, and no other derive can borrow anything.
+struct Changed deriving Rust.serde.Deserialize
+  city: &mut String
+
+struct Counted deriving Rust.serde.Deserialize
+  many: Vector<&u32>
+
+struct Problem deriving Rust.thiserror.Error
+  #[error("{0}")]
+  why: &String
+
+let main () = print "read"

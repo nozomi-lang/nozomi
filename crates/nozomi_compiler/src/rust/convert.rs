@@ -36,7 +36,7 @@ fn owned(t: &RustTy) -> Ty {
         RustTy::Fn(ps, r, _) => Ty::Fn(ps.iter().map(owned).collect(), one(r)),
         RustTy::Error => Ty::Error,
         RustTy::Named(..) => t.exactly(),
-        RustTy::Core(t) | RustTy::Twin(t) => t.clone(),
+        RustTy::Core(t) | RustTy::Twin(t) | RustTy::Kept(t) => t.clone(),
     }
 }
 /// The Nozomi type of what `take` makes. Only values that aren't copied out of
@@ -175,6 +175,9 @@ impl Printer<'_> {
             RustTy::Core(Ty::Error) => format!("{}::nz::Error", self.root),
             RustTy::Core(Ty::Future(gives)) => format!("nz::Fut<'_, {}>", one(&self.crates.inside(gives))),
             RustTy::Core(t) => self.ty(t),
+            RustTy::Kept(t) if *t.strip() == Ty::Str => "&str".into(),
+            RustTy::Kept(_) => "&[u8]".into(),
+            RustTy::Twin(t) if self.twin_holds(t) => format!("{}<'_>", self.twin_path(t)),
             RustTy::Twin(t) => self.twin_path(t),
             RustTy::Iter(_)
             | RustTy::Impl(_)
@@ -792,6 +795,7 @@ impl Printer<'_> {
             RustTy::Duration(_) => format!("nz::rust_duration({x})"),
             RustTy::Error => format!("nz::rust_error({x})"),
             RustTy::Twin(t) => format!("to_rust_{}({x})", self.names[t]),
+            RustTy::Kept(_) => format!("{x}.0"),
             RustTy::Core(Ty::Future(gives)) => changed_task(x, &self.give("x", &self.crates.inside(gives))),
             _ => x.to_string(),
         }
@@ -1071,6 +1075,8 @@ impl Printer<'_> {
             RustTy::Duration(_) => format!("nz::duration_from::<{}>({x})", self.ty(&owned(t))),
             RustTy::Error => error_from(x),
             RustTy::Twin(t) => format!("from_rust_{}({x})", self.names[t]),
+            RustTy::Kept(t) if *t.strip() == Ty::Str => format!("nz::Str({x})"),
+            RustTy::Kept(_) => format!("nz::List({x})"),
             RustTy::Core(Ty::Future(gives)) if !self.is_same(t) => {
                 changed_task(x, &self.take("x", &self.crates.inside(gives)))
             }
@@ -1108,6 +1114,12 @@ impl Printer<'_> {
     }
     /// The type in the translated program. Rust can keep a value for ever, so there is nothing
     /// borrowed in it.
+    /// Does the Rust type for `t` have a lifetime? One that Rust code can't see into holds functions
+    /// that own all they use.
+    fn twin_holds(&self, t: &Ty) -> bool {
+        let Ty::Named(n, _) = t else { return false };
+        self.program.holds(t) && !self.crates.derives.get(n).is_some_and(|d| d.is_hidden)
+    }
     pub(super) fn ty_for_rust(&self, t: &Ty) -> String {
         self.ty_with(t, Lifetimes::all("'static"))
     }
@@ -1152,8 +1164,11 @@ impl Printer<'_> {
         }
         let Some(derives) = self.crates.derives.get(n).filter(|_| self.program.twins.contains(&t.ty)) else { return };
         let (start, parts, found) = (self.out.len(), self.map.len(), self.attributes.len());
-        let (name, twin) = (self.names[&t.ty].clone(), self.twin_path(&t.ty));
-        let own = self.ty_for_rust(&t.ty);
+        let name = self.names[&t.ty].clone();
+        let (lifetime, twin, own) = match self.twin_holds(&t.ty) {
+            true => ("<'a>", format!("{}<'a>", self.twin_path(&t.ty)), self.ty_with(&t.ty, Lifetimes::all("'a"))),
+            false => ("", self.twin_path(&t.ty), self.ty_for_rust(&t.ty)),
+        };
         let open = self.open;
 
         if derives.is_hidden {
@@ -1171,8 +1186,8 @@ impl Printer<'_> {
             self.attributes.truncate(found);
         }
 
-        put!(self, "{open}fn to_rust_{name}(x: {own}) -> {twin} {{ {there} }}\n");
-        put!(self, "{open}fn from_rust_{name}(x: {twin}) -> {own} {{ {back} }}\n\n");
+        put!(self, "{open}fn to_rust_{name}{lifetime}(x: {own}) -> {twin} {{ {there} }}\n");
+        put!(self, "{open}fn from_rust_{name}{lifetime}(x: {twin}) -> {own} {{ {back} }}\n\n");
 
         if self.is_lent_for_text(&t.ty) {
             let (there, _) = self.twin_type(t, derives, true);
@@ -1212,6 +1227,8 @@ impl Printer<'_> {
                     continue;
                 }
 
+                // It is written where it is needed.
+                let Some(text) = without_borrow(text) else { continue };
                 let start = s.out.len();
                 put!(s, "\n{text}\n");
                 s.map.push((start..s.out.len(), span.clone()));
@@ -1226,19 +1243,19 @@ impl Printer<'_> {
         put!(self, "    pub ");
         // The parts of a value, their names in Rust, and what is in them. In
         // Rust, each field that needs a box has its own: `Option<Box<Node>>`.
-        let given = |s: &Self, f: &Field, x: &str| match s.crates.inside(&f.ty) {
+        let given = |s: &Self, f: &Field, x: &str| match s.crates.in_field(&f.ty) {
             _ if is_lent => s.lent_part(f, x).1,
             RustTy::Option(t) if f.has_box_in_rust() => format!("{x}.map(|x| Box::new({}))", s.give("x", &t)),
             t if f.has_box_in_rust() => format!("Box::new({})", s.give(x, &t)),
             t => s.give(x, &t),
         };
-        let taken = |s: &Self, f: &Field, x: &str| match s.crates.inside(&f.ty) {
+        let taken = |s: &Self, f: &Field, x: &str| match s.crates.in_field(&f.ty) {
             RustTy::Option(t) if f.has_box_in_rust() => format!("{x}.map(|x| {})", s.take("(*x)", &t)),
             t if f.has_box_in_rust() => s.take(&format!("(*{x})"), &t),
             t => s.take(x, &t),
         };
         let ty = |s: &Self, f: &Field| {
-            let mut ty = match s.crates.inside(&f.ty) {
+            let mut ty = match s.crates.in_field(&f.ty) {
                 _ if is_lent => s.lent_part(f, "").0,
                 RustTy::Option(t) if f.has_box_in_rust() => format!("Option<Box<{}>>", s.rust_ty(&t)),
                 t if f.has_box_in_rust() => format!("Box<{}>", s.rust_ty(&t)),
@@ -1250,19 +1267,25 @@ impl Printer<'_> {
                 ty = ty.replace("::std::vec::Vec<", "Vec<");
             }
 
-            ty
+            // `serde` sees for itself that a `&str` is a borrow, but not what is in other types.
+            let is_read = derives.paths.iter().any(|p| p.ends_with("::Deserialize"));
+            let has_word = is_read && s.program.holds(&f.ty) && !matches!(s.crates.in_field(&f.ty), RustTy::Kept(_));
+            let word = if has_word { "#[serde(borrow)] " } else { "" };
+            (word, all_last(&ty, "'a"))
         };
+        let lifetime = if self.twin_holds(&t.ty) { "<'a>" } else { "" };
         let (mut there, mut back) = (String::new(), String::new());
         let by = if is_lent { "&" } else { "" };
 
         match &t.kind {
             TypeKind::Struct(fields) => {
-                put!(self, "struct {short} {{ ");
+                put!(self, "struct {short}{lifetime} {{ ");
 
                 for f in fields {
                     let (own, rust) = (&f.name, self.field_in_rust(&t.ty, &f.name));
                     attributes(self, own);
-                    put!(self, "pub {rust}: {}, ", ty(self, f));
+                    let (word, ty) = ty(self, f);
+                    put!(self, "{word}pub {rust}: {ty}, ");
                     there +=
                         &format!("{rust}: {}, ", given(self, f, &format!("{by}x.{}", self.field_path(&t.ty, own))));
                     back += &format!("f_{own}: {}, ", taken(self, f, &format!("x.{rust}")));
@@ -1275,7 +1298,7 @@ impl Printer<'_> {
                 };
             }
             TypeKind::Enum(variants) => {
-                put!(self, "enum {short} {{ ");
+                put!(self, "enum {short}{lifetime} {{ ");
 
                 for v in variants {
                     let names: Vec<String> = (0..v.fields.len()).map(|i| format!("p{i}")).collect();
@@ -1285,7 +1308,7 @@ impl Printer<'_> {
                     let all = || v.fields.iter().zip(&names);
                     let given: Vec<String> = all().map(|(f, x)| given(self, f, &own_part(x))).collect();
                     let taken: Vec<String> = all().map(|(f, x)| taken(self, f, x)).collect();
-                    let types: Vec<String> = v.fields.iter().map(|f| ty(self, f)).collect();
+                    let types: Vec<_> = v.fields.iter().map(|f| ty(self, f)).collect();
                     // `A`, `A(x, y)` or `A { x: x, y: y }`
                     let made = |of: &str, values: &[String]| {
                         let label = |(f, x): (&Field, &String)| format!("{}: {x}", rust_word(&f.name));
@@ -1320,13 +1343,14 @@ impl Printer<'_> {
                     if v.record && !types.is_empty() {
                         put!(self, "{} {{ ", rust_word(&v.name));
 
-                        for (f, ty) in v.fields.iter().zip(types) {
+                        for (f, (word, ty)) in v.fields.iter().zip(types) {
                             attributes(self, &format!("{}.{}", v.name, f.name));
-                            put!(self, "{}: {ty}, ", rust_word(&f.name));
+                            put!(self, "{word}{}: {ty}, ", rust_word(&f.name));
                         }
 
                         put!(self, "}}, ");
                     } else {
+                        let types: Vec<String> = types.into_iter().map(|(word, ty)| word.to_string() + &ty).collect();
                         put!(self, "{}, ", made("", &types));
                     }
                 }
@@ -1458,4 +1482,13 @@ fn parts(ts: &[RustTy], part: impl Fn(&str, &RustTy) -> String) -> (Vec<String>,
     let names: Vec<String> = (0..ts.len()).map(|i| format!("x{i}")).collect();
     let all = names.iter().zip(ts).map(|(n, t)| part(n, t)).collect();
     (names, all)
+}
+
+/// The attribute without the `borrow` of `#[serde(borrow)]`, or `None` if it has nothing else.
+fn without_borrow(attribute: &str) -> Option<String> {
+    let Some(inside) = attribute.strip_prefix("#[serde(").and_then(|rest| rest.strip_suffix(")]")) else {
+        return Some(attribute.into());
+    };
+    let parts: Vec<&str> = inside.split(',').filter(|part| part.trim() != "borrow").collect();
+    (!parts.is_empty()).then(|| format!("#[serde({})]", parts.join(",")))
 }

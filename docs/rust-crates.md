@@ -768,6 +768,23 @@ It works with Nozomi's own String, Vector and Map: Rust gets a twin of the type,
 with its own ones in it. The derived trait's functions are there too, so a struct
 that derives `Rust.clap.Parser` can read the command line with `Args.parse`.
 
+With `serde`, a field can borrow its text: a `&String` is a `&str` there, and a `&Vector<u8>` is a
+`&[u8]`. The value lasts as long as the text that it is read from, and no text is copied:
+
+```fsharp
+struct Order deriving Rust.serde.Deserialize
+  name: &String
+  tags: Vector<&String>
+
+let first (text: &String) : Result<&String, Rust.serde_json.Error> =
+  let order: Order = try Rust.serde_json.from_str text
+  Ok order.name
+```
+
+`#[serde(borrow)]` isn't needed. A function that has nothing to lend, such as `from_reader`, can't
+make an `Order`: that is an error here too. A text with an escape such as `\n` in it can't be
+borrowed either, so reading that one gives an `Err`.
+
 Some traits have another name than their derive. Then a `use` of the trait gives its functions,
 and a derive itself is never in a `use`:
 

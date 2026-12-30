@@ -1,0 +1,12 @@
+/// What a type with borrows is read from has to stay.
+use Rust.serde_json.from_str
+
+struct Place deriving Rust.serde.Deserialize
+  city: &String
+
+let kept () : Place =
+  let text = "{\"city\": \"Split\"}".clone
+  let place: Place = (from_str text).unwrap
+  place
+
+let main () = print kept.city

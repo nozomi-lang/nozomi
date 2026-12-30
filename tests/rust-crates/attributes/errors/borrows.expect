@@ -1,0 +1,2 @@
+11: error[borrow-outlives-value]: `Place` holds borrows, and this Rust function has nothing to lend it
+12: error[borrow-outlives-value]: `Sent` holds borrows, and this Rust function has nothing to lend it

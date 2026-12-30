@@ -218,6 +218,23 @@ pub(super) fn says_more(t: &Type) -> bool {
 pub(crate) fn has_borrow(t: &Type) -> bool {
     borrow_count(t) > 0
 }
+/// Are all of its borrows `&String` or `&Vector<u8>`, the two that `serde` can read?
+pub(crate) fn lends_text_only(t: &Type) -> bool {
+    let is_bytes = |t: &Type| {
+        let Type::Ref { mutable: false, inner } = t else { return false };
+        matches!(&**inner, Type::Path { segments, args } if *segments == ["Vector"] && is_byte(args))
+    };
+
+    match t {
+        t if t.is_lent_text() || is_bytes(t) => true,
+        Type::Option(t) => lends_text_only(t),
+        Type::Tuple(ts) | Type::Path { args: ts, .. } => ts.iter().all(lends_text_only),
+        t => !has_borrow(t),
+    }
+}
+fn is_byte(args: &[Type]) -> bool {
+    matches!(args, [Type::Path { segments, .. }] if *segments == ["u8"])
+}
 pub(super) fn borrow_count(t: &Type) -> usize {
     let all = |ts: &[Type]| ts.iter().map(borrow_count).sum();
 

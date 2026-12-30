@@ -1,0 +1,3 @@
+2: error[missing-impl]: `Changed` can't derive `Rust.serde.Deserialize`: it holds a borrow
+5: error[missing-impl]: `Counted` can't derive `Rust.serde.Deserialize`: it holds a borrow
+8: error[missing-impl]: `Problem` can't derive `Rust.thiserror.Error`: it holds a borrow

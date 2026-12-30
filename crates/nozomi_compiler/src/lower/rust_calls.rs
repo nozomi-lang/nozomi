@@ -322,7 +322,7 @@ impl<'a> Lowerer<'a> {
                 let (k, v) = (self.plain(k, span), self.plain(v, span));
                 self.filled_sorted_map(n, k, v)
             }
-            RustTy::Core(t) => t.clone(),
+            RustTy::Core(t) | RustTy::Kept(t) => t.clone(),
             RustTy::Twin(t) => {
                 self.need_twin(t);
                 t.clone()
@@ -390,7 +390,7 @@ impl<'a> Lowerer<'a> {
         let fields: Vec<Field> = self.variants(t).into_iter().flat_map(|v| v.fields).collect();
 
         for f in fields {
-            let seen = self.crates.inside(&f.ty);
+            let seen = self.crates.in_field(&f.ty);
 
             let lacks = match first_without_twin(&seen, self.crates) {
                 Some(RustTy::Core(t)) => format!("`{t}` in its field `{}` has none", f.name),
