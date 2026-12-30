@@ -136,6 +136,18 @@ let in_others (people: &Vector<Person>) =
       | Ok p -> print p.name
       | Err e -> print e
 
+let from_outside () =
+  let mut people = [person "ada" 36, person "bob" 40]
+  let others = [person "cy" 7]
+  let other = fun (_: &Person) -> others.get 0
+  let first = apply people[0] other
+  print "#{first.is_some} #{people.filter_map other |> .len}"
+
+  // What it gives doesn't borrow what it was called with.
+  let found = other people[1]
+  people.push (person "di" 70)
+  print "#{found.is_some} #{people.len}"
+
 let main () =
   let people = [person "ada" 36, person "bob" 40]
   let mut names = Map.new
@@ -146,3 +158,4 @@ let main () =
   kept people
   given people names
   in_others people
+  from_outside

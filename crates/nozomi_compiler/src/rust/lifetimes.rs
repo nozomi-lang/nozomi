@@ -129,6 +129,15 @@ impl Printer<'_> {
                     all.push(format!("{name}: {}", list(&here)));
                 }
 
+                if let Some(out) = self.given_back(f, i).filter(|_| inside) {
+                    // `all.fold first f` calls `f` with what it gave back.
+                    if lending.given.iter().flatten().any(|g| (g.0, g.1) == (i, i)) {
+                        here.insert(names.here.clone());
+                    }
+
+                    all.push(format!("{out}: {}", list(&here)));
+                }
+
                 if inside && has_behind {
                     all.push(format!("{}: {}", names.lent, list(&lent)));
 
@@ -148,6 +157,12 @@ impl Printer<'_> {
         }
 
         all
+    }
+    /// How long the result of a parameter lasts that is a function. What it is called with may
+    /// last shorter: `fun _ -> &people[0]`.
+    fn given_back(&self, f: &Function, i: usize) -> Option<String> {
+        let Ty::Fn(params, ret) = f.params[i].1.strip() else { return None };
+        (self.any_holds(params) && self.program.holds(ret)).then(|| format!("'out{i}"))
     }
     /// Does it return a value with a `&mut` that leads to more borrows?
     fn gives_behind(&self, f: &Function) -> bool {
@@ -208,7 +223,8 @@ impl Printer<'_> {
                 }
 
                 let lent = if param_has_behind(self.program, &f.params[i].1) { &names.lent } else { "'r" };
-                self.lasting(&f.ret, "'r", Lifetimes { here: &names.here, lent, behind: &behind })
+                let here = self.given_back(f, i).unwrap_or(names.here);
+                self.lasting(&f.ret, "'r", Lifetimes { here: &here, lent, behind: &behind })
             }
             None => self.lasting(&f.ret, "'r", Lifetimes { here: "'r", lent: "'r", behind: &behind }),
         }
@@ -252,8 +268,10 @@ impl Printer<'_> {
 
         if self.is_named(f, i, true) {
             let inside = format!("'in{i}");
+            let out = self.given_back(f, i).unwrap_or(inside.clone());
             return borrowed_function(t, &itself, how, |name| {
-                self.call_type(name, params, ret, Lifetimes::all(&inside))
+                let params: Vec<_> = params.iter().map(|t| self.ty_with(t, Lifetimes::all(&inside))).collect();
+                format!("{name}({}) -> {}", params.join(", "), self.ty_with(ret, Lifetimes::all(&out)))
             });
         }
 
