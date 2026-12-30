@@ -242,7 +242,8 @@ pub struct Program {
     /// Those of Rust whose end still uses what they borrow.
     pub types_using_borrows: HashSet<String>,
     pub crates: Crates,
-    /// Can `nozomi run` interpret this program without `nozomi build`?
+    /// Can `nozomi run` interpret this program without `nozomi build`? It is only known if a stored
+    /// function gets borrows.
     pub can_interpret: bool,
     /// Checked access to an item by key, supplied by the library.
     pub index_places: HashMap<Ty, String>,

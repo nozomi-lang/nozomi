@@ -65,7 +65,7 @@ impl<'a> Lowerer<'a> {
         [roots, generic]: &[Vec<Root<'a>>; 2],
         listed: Option<&Listed>,
     ) -> (Program, usize) {
-        let mut p = Program { crates: self.crates.clone(), can_interpret: self.can_interpret, ..Program::default() };
+        let mut p = Program { crates: self.crates.clone(), ..Program::default() };
         self.cx = Ctx { scopes: vec![HashMap::new()], ..Ctx::default() };
 
         if let Some(main) = main {
@@ -213,6 +213,7 @@ impl<'a> Lowerer<'a> {
         p.twins = std::mem::take(&mut self.twins);
         p.borrows = std::mem::take(&mut self.borrows);
         p.typed_borrows = std::mem::take(&mut self.typed_borrows);
+        p.can_interpret = self.can_interpret.unwrap_or(false);
         p.lent_types = self.crates.lent_types();
         p.types_using_borrows = self.crates.types_using_borrows();
         drop_unlent(&mut p);

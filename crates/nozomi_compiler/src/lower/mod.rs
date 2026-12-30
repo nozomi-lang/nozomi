@@ -266,7 +266,9 @@ struct Lowerer<'a> {
     gives_this: Option<E<'a>>,
     cx: Ctx<'a>,
     crates: &'a Crates,
-    can_interpret: bool,
+    file: &'a ast::File,
+    /// Can `nozomi run` run the program? That takes a look at all of it, so only an error asks.
+    can_interpret: Option<bool>,
     /// Checked access to an item by key, supplied by the library.
     index_places: HashMap<Ty, String>,
     /// The Maps that a `HashMap` turns into, and the `insert` of each.
@@ -383,7 +385,8 @@ fn lower_from<'a>(
         gives_this: None,
         cx: Ctx::default(),
         crates,
-        can_interpret: crate::must_build::can_interpret(file, crates),
+        file,
+        can_interpret: None,
         index_places: HashMap::new(),
         filled: HashMap::new(),
         twins: HashSet::new(),
@@ -663,6 +666,9 @@ impl<'a> Lowerer<'a> {
         self.errors.push(CheckError::new(code, span, message));
         self.errors.last_mut().unwrap()
     }
+    fn can_interpret(&mut self) -> bool {
+        *self.can_interpret.get_or_insert_with(|| crate::must_build::can_interpret(self.file, self.crates))
+    }
     /// Something the program can have as long as `main` doesn't need it.
     fn unsupported(&mut self, span: &Span, what: &str) {
         if !self.is_used {
@@ -676,7 +682,7 @@ impl<'a> Lowerer<'a> {
             return;
         }
 
-        let runs = self.can_interpret;
+        let runs = self.can_interpret();
         let e = self.error("unsupported", span, message);
         e.help = runs.then(|| "`nozomi run` can still run this program".into());
     }

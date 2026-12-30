@@ -13,6 +13,9 @@ const ONLY_BUILT: &[&str] =
 
 /// Can `nozomi run` interpret this program without `nozomi build`?
 pub fn can_interpret(file: &File, crates: &Crates) -> bool {
+    #[cfg(test)]
+    ASKED.set(ASKED.get() + 1);
+
     !crates.is_used()
         && crates.libraries.crates.is_empty()
         && !must_build(file)
@@ -269,4 +272,25 @@ fn lends_a_copy(t: &Type, shared: &HashSet<&str>) -> bool {
         },
         _ => false,
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// It looks at the whole program, so only an error may ask.
+#[cfg(test)]
+#[test]
+fn only_an_error_asks_if_a_program_can_run() {
+    let asked = |source: &str| {
+        ASKED.set(0);
+        _ = crate::build::check("asks.nz", source);
+        ASKED.get()
+    };
+    let changes = "  let mut f = fun (x: u32) -> x + 1\n  f = fun x -> x + 2\n";
+    let main = "let main () =\n  let add = fun (x: u32) -> x + 1\n  print (add 1)\n";
+
+    assert_eq!(asked(main), 0);
+    assert_eq!(asked(&format!("{main}{changes}  print (f 1)\n")), 1);
 }
