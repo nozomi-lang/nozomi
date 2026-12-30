@@ -155,6 +155,8 @@ struct Ctx<'a> {
     /// The names in a pattern for what a `&mut` leads to, where the value that has the
     /// `&mut` is only looked at.
     behind_mut: HashSet<String>,
+    /// The names in a pattern for a `&mut` to a Rust value, which have a copy of their part.
+    copies_of_rust: HashSet<String>,
     /// The names for places inside Rust values, and what is there.
     in_rust: HashMap<String, RustTy>,
     body: Option<E<'a>>,

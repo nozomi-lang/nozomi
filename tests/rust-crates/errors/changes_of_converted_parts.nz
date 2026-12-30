@@ -1,0 +1,7 @@
+use Rust.shapes.{Move, Pin}
+
+// The name is a copy of the text, so a change would be lost.
+let main () =
+  let mut way = Move.Line { to: Pin { x: 1, y: 2 }, name: "way" }
+  if let .Line { mut name, .. } = &mut way then
+    name.push '?'

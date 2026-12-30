@@ -4,6 +4,8 @@ use super::borrows::without_borrows;
 use super::*;
 use crate::rust_crates::{has_unnamed, has_unwritable, Path};
 
+const A_NAME_IN_RUST: &str = "a name for the `&mut` of text or a list inside a Rust value";
+
 impl<'a> Lowerer<'a> {
     pub(super) fn upgrade(&mut self, var: &str, mode: Mode) -> bool {
         let Some(i) = self.param_of(var) else { return false };
@@ -264,6 +266,10 @@ impl<'a> Lowerer<'a> {
             );
             e.help = Some(check::RACE_HELP.into());
             return;
+        }
+
+        if root(place).is_some_and(|n| self.cx.copies_of_rust.contains(n)) {
+            return self.unsupported(&place.span, A_NAME_IN_RUST);
         }
 
         if let Some(n) = root(place).filter(|n| self.cx.copied.contains(*n)) {
@@ -750,7 +756,7 @@ impl<'a> Lowerer<'a> {
     }
     fn borrow_place_mut(&mut self, e: Expr) -> Expr {
         if matches!(e.kind, Kind::FromRust(..)) {
-            self.unsupported(&e.span, "a name for the `&mut` of text or a list inside a Rust value");
+            self.unsupported(&e.span, A_NAME_IN_RUST);
         } else if self.crates.is_used() && is_from_copy(&e) {
             // A number in a list of Rust is there as it is here, so it needs no copy.
             if let Some((there, _)) = self.rust_place(&e).filter(|(_, t)| t.is_same()) {

@@ -2209,6 +2209,11 @@ impl<'a> Lowerer<'a> {
         let t = if owned { t } else { RustTy::Ref(false, t.boxed()) };
         let ty = self.taken(&t, &p.span);
         let inner = self.pat(p, &ty);
+
+        if matches!(seen, Ty::RefMut(_)) {
+            self.cx.copies_of_rust.extend(inner.names().into_iter().map(|(n, _)| n.clone()));
+        }
+
         Pat::Rust(t, bx(inner))
     }
 

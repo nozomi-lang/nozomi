@@ -1,0 +1,64 @@
+// The enums of a crate in each place that takes a pattern.
+
+use Rust.shapes.{Either, Move, Pin, route}
+
+struct Held
+  way: Move
+
+let line (name: String) = Move.Line { to: Pin { x: 1, y: 2 }, name }
+
+let is_long (name: &String) = name.len > 3
+
+let same (.Left word | .Right word: Either<String, String>) : String = word
+
+let bump (.Left n | .Right n: &mut Either<u32, u32>) =
+  n += 1
+
+let first (ways: &Vector<Move>) : String =
+  let [.Line { name, .. }, ..] = ways else return "nothing"
+  name.clone
+
+let main () =
+  let start = line "start"
+
+  match start with
+    | .Line { name, to: Pin { x: 1..=5, y } } when is_long name -> print "#{name} #{y}"
+    | _ -> print "another"
+
+  if let .Line { to, .. } = &start then print "#{to.x}"
+
+  let mut held = Held { way: line "held" }
+
+  if let .Line { to, name } = &mut held.way then
+    to.x += 10
+    print name
+
+  print (route [held.way.clone, Move.Stop, start.clone])
+  let .Line { name, .. } = move held.way else return ()
+  print name
+
+  let mut ways = [line "a", Move.Turn { degrees: 1.5 }, line "b"]
+
+  for mut way in ways
+    match &mut way with
+      | .Line { to, .. } -> to.y += 1
+      | .Turn { degrees } -> degrees *= 2.0
+      | .Stop -> ()
+
+  print (first ways)
+
+  if let [.Line { to: a, .. }, .., .Line { to: b, .. }] = &mut ways then
+    a.x += 1
+    b.x -= 1
+
+  print (route &ways)
+  let lines = move ways |> .filter_map function
+    | .Line { name, .. } -> Some name
+    | _ -> None
+  print "#{lines.collect:?}"
+
+  print (same (Either.Left "left"))
+  let mut side: Either<u32, u32> = Either.Right 7
+  bump &mut side
+  let (.Left n | .Right n) = side
+  print n
