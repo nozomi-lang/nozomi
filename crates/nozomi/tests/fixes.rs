@@ -2289,3 +2289,10 @@ fn the_first_day_has_help_for_each_mistake() {
     assert_eq!(imports[0], "`Random` is in the library and needs no such line");
     assert_eq!(imports[1], "write `use Nozomi.Deque` for the one in the library");
 }
+
+#[test]
+fn a_name_in_braces_gets_a_hash() {
+    let path = file("braces", "let main () =\n  let name = \"Ada\"\n  print \"hello {name}\"\n");
+    let (is_good, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+    assert!(is_good && err.contains("+   print \"hello #{name}\"") && err.ends_with("1 warning\n"), "{err}");
+}

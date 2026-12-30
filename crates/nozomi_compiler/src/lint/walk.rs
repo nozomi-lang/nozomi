@@ -37,6 +37,13 @@ struct Walker<'a, S> {
     enums: HashMap<&'a str, &'a EnumDef>,
     show: S,
     scopes: Vec<Vec<Local>>,
+    constants: HashSet<&'a str>,
+    /// Is this in a method?
+    has_self: bool,
+    /// Texts that are only `{name}`: often what a `replace` looks for.
+    whole: HashSet<String>,
+    /// Where a text is that is printed as it stands.
+    printed: Option<usize>,
     /// The functions and constants that the current one uses.
     uses: HashSet<String>,
     out: Found,
@@ -50,7 +57,22 @@ pub(crate) fn walk<'a>(file: &'a File, typed: &'a Typed<'a>, show: impl Fn(&crat
         _ => None,
     };
     let enums = file.items.iter().filter_map(own_enum).collect();
-    let mut w = Walker { typed, enums, show, scopes: Vec::new(), uses: HashSet::new(), out: Found::default() };
+    let constant = |s: &'a Stmt| match s {
+        Stmt::Const { name, .. } => Some(name.as_str()),
+        _ => None,
+    };
+    let mut w = Walker {
+        typed,
+        enums,
+        show,
+        scopes: Vec::new(),
+        constants: file.items.iter().filter_map(constant).collect(),
+        has_self: false,
+        whole: HashSet::new(),
+        printed: None,
+        uses: HashSet::new(),
+        out: Found::default(),
+    };
     w.attributes(&file.items);
     // What always runs or can be called from outside, and what each item uses.
     let mut used: Vec<String> = Vec::new();
@@ -110,6 +132,9 @@ pub(crate) fn walk<'a>(file: &'a File, typed: &'a Typed<'a>, show: impl Fn(&crat
         }
     }
 
+    // A template, as in `text.replace "{name}" name`.
+    let whole = std::mem::take(&mut w.whole);
+    w.out.braces.retain(|(_, inside)| !whole.contains(inside));
     w.out
 }
 
@@ -314,6 +339,7 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
         };
 
         let mut types = types.into_iter().skip(f.receiver.is_some() as usize);
+        self.has_self = f.receiver.is_some();
         self.scope(|w| {
             for p in &f.params {
                 let what = if in_trait || p.label.is_some() { What::Fixed } else { What::Variable(false) };
@@ -473,6 +499,11 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
             | ExprKind::Ref { expr: a, .. } => self.expr(a),
             ExprKind::Call(f, args) => {
                 self.expr(f);
+
+                if matches!(&f.kind, ExprKind::Name(n) if n == "print" || n == "eprint") {
+                    self.printed = args.first().map(|a| a.value.span.start);
+                }
+
                 args.iter().for_each(|a| self.expr(&a.value));
             }
             ExprKind::Try { expr, label } => {
@@ -489,7 +520,10 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
                 self.expr(base);
                 fields.iter().for_each(|(_, v)| self.expr(v));
             }
-            ExprKind::Str(parts) => self.parts(parts),
+            ExprKind::Str(parts) => {
+                self.check_braces(e, parts);
+                self.parts(parts);
+            }
             ExprKind::Tagged { tag, parts } => {
                 self.use_name(tag);
                 self.parts(parts);
@@ -504,6 +538,45 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
             | ExprKind::End
             | ExprKind::Todo => {}
             ExprKind::Exit(code) => self.expr(code),
+        }
+    }
+
+    /// `"hello {name}"`, where there is a `name`.
+    fn check_braces(&mut self, e: &Expr, parts: &[StrPart]) {
+        for part in parts {
+            let StrPart::Text(text) = part else { continue };
+
+            for piece in text.split('{').skip(1) {
+                let Some((inside, _)) = piece.split_once('}') else { continue };
+                let (path, format) = inside.split_once(':').unwrap_or((inside, "?"));
+                let mut names = path.split('.');
+                let is_name = |n: &str| {
+                    n.starts_with(|c: char| c.is_alphabetic() || c == '_')
+                        && n.chars().all(|c| c.is_alphanumeric() || c == '_')
+                };
+
+                if format.is_empty() || format.contains(char::is_whitespace) || !names.clone().all(is_name) {
+                    continue;
+                }
+
+                let first = names.next().unwrap_or_default();
+
+                let is_there = match first {
+                    "self" => self.has_self,
+                    _ => self.find(first).is_some() || self.constants.contains(first),
+                };
+
+                if is_there {
+                    let found = (e.span.clone(), inside.to_string());
+
+                    if text.len() == inside.len() + 2 && parts.len() == 1 && self.printed != Some(e.span.start) {
+                        self.whole.insert(found.1);
+                    } else if !self.out.braces.contains(&found) {
+                        self.use_name(first);
+                        self.out.braces.push(found);
+                    }
+                }
+            }
         }
     }
 

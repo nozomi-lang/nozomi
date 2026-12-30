@@ -1,0 +1,7 @@
+plain_braces.nz:5:33: warning[plain-braces]: this text has `{self.name}` in it, and not the value of `self.name`
+plain_braces.nz:12:16: warning[plain-braces]: this text has `{name}` in it, and not the value of `name`
+plain_braces.nz:13:10: warning[plain-braces]: this text has `{name}` in it, and not the value of `name`
+plain_braces.nz:14:10: warning[plain-braces]: this text has `{name}` in it, and not the value of `name`
+plain_braces.nz:14:22: warning[plain-braces]: this text has `{price:.2}` in it, and not the value of `price`
+plain_braces.nz:14:50: warning[plain-braces]: this text has `{name:?}` in it, and not the value of `name`
+plain_braces.nz:15:18: warning[plain-braces]: this text has `{limit}` in it, and not the value of `limit`

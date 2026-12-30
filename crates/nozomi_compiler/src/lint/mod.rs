@@ -10,6 +10,7 @@ pub(crate) use walk::{leaves, walk};
 
 use crate::ast::{File, Span, Type};
 use crate::check::CheckError;
+use crate::fix::{Applies, Fix};
 use crate::link::Sources;
 use nozomi_syntax::table::{HashMap, HashSet};
 
@@ -21,6 +22,8 @@ pub struct Found {
     pub warnings: Vec<CheckError>,
     /// The names that change and that nothing reads. For a `&mut`, a change is a use.
     pub unread: Vec<CheckError>,
+    /// Texts with a name between braces that could be a hole: the text, and what is in the braces.
+    pub braces: Vec<(Span, String)>,
     /// Each attribute, and the statement it is about.
     pub attributes: Vec<(Span, Span)>,
 }
@@ -28,7 +31,8 @@ pub struct Found {
 /// The warnings to show, in order, without those that the program expects
 /// with `#[expect(unused-variable)]`. `borrows` has the names that stand for a borrow.
 pub(crate) fn settle(found: Found, borrows: &HashMap<usize, Type>, file: &File, sources: &Sources) -> Vec<CheckError> {
-    let Found { mut warnings, unread, attributes } = found;
+    let Found { mut warnings, unread, braces, attributes } = found;
+    warnings.extend(braces.into_iter().flat_map(|(text, name)| plain_braces(&text, &name, sources)));
     let is_mut = |w: &CheckError| matches!(borrows.get(&w.span.start), Some(Type::Ref { mutable: true, .. }));
     warnings.extend(unread.into_iter().filter(|w| !is_mut(w)));
     let is_own = |span: &Span| !file.library.iter().chain(&file.other_packages).any(|l| l.contains(&span.start));
@@ -66,4 +70,28 @@ pub(crate) fn settle(found: Found, borrows: &HashMap<usize, Type>, file: &File, 
 
     crate::fix::leave_out_broken(&mut warnings, sources);
     warnings
+}
+
+/// A warning for each `{name}` in this text that isn't `#{name}`.
+fn plain_braces(text: &Span, inside: &str, sources: &Sources) -> Vec<CheckError> {
+    let (written, braces) = (sources.text(text), format!("{{{inside}}}"));
+
+    // `r"…"` has no holes.
+    if written.starts_with('r') {
+        return Vec::new();
+    }
+
+    let name = inside.split(':').next().unwrap_or(inside);
+    let places = written.match_indices(&braces).filter(|(at, _)| !written[..*at].ends_with('#'));
+
+    places
+        .map(|(at, _)| {
+            let start = text.start + at;
+            let message = format!("this text has `{braces}` in it, and not the value of `{name}`");
+            let mut w = CheckError::new("plain-braces", &(start..start + braces.len()), message);
+            w.help = Some(format!("write `#{braces}`"));
+            w.fix = Fix::insert(Applies::Maybe, start, "#");
+            w
+        })
+        .collect()
 }

@@ -1,0 +1,22 @@
+struct Dog
+  name: String
+
+impl Dog
+  let greet &self = print "I am {self.name}"
+
+const limit = 3u32
+
+let main () =
+  let name = "Ada"
+  let price = 2.5
+  print "hello {name}"
+  print "{name}"
+  print "{name} pays {price:.2}, and #{name} has {name:?}"
+  print "at most {limit}"
+  Dog { name: "Rex" }.greet
+
+  // None of these is a hole that somebody forgot.
+  print "{other} { name } {} {name: 1} {2}"
+  print r"{name}"
+  let count = 2u32
+  print ("{count} items".replace "{count}" "#{count}")
