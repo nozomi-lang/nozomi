@@ -1,0 +1,118 @@
+/// What the commands find in a log. Each part of the file has its own counts, and they are added
+/// up at the end, so no thread waits for another one.
+use Crate.Line.{Level, Line, shape}
+use Crate.Parts.lines_of
+
+struct Stats deriving Default
+  lines: u64
+  /// Those that `Line.parse` doesn't know, such as a stack trace.
+  others: u64
+  levels: Map<Level, u64>
+  sources: Map<String, u64>
+  hours: Map<String, u64>
+
+let stats (file: &String) : Result<Stats, Io.Error> =
+  let parts = try lines_of file fun (found: &mut Stats) text ->
+    found.lines += 1
+    let Some line = Line.parse text else
+      found.others += 1
+      return ()
+    found.levels[line.level] += 1
+    count &mut found.sources line.source
+    count &mut found.hours line.hour
+
+  let mut all = Stats.default
+  for part in move parts
+    all.lines += part.lines
+    all.others += part.others
+    add &mut all.levels part.levels
+    add &mut all.sources part.sources
+    add &mut all.hours part.hours
+  Ok all
+
+/// Copies the key only if it is new.
+let count (counts: &mut Map<String, u64>) (key: &String) =
+  if let Some n = counts.get_mut key then n += 1 else counts.insert key.clone 1
+
+let add<K: Eq + Hash> (to: &mut Map<K, u64>) (from: Map<K, u64>) =
+  for (key, n) in move from
+    to[key] += n
+
+struct Search
+  text: String
+  /// This level, and worse ones.
+  level: Level
+  /// From this time on, such as `2026-12-29T18`.
+  from: String
+
+struct Matches deriving Default
+  count: u64
+  /// The lines as `show` writes them, one part of the file each.
+  shown: Vector<String>
+
+let find (file: &String) (search: &Search) (show: &Line -> &mut String -> ()) : Result<Matches, Io.Error> =
+  let parts = try lines_of file fun (found: &mut (u64, String)) text ->
+    if text.contains search.text then
+      if let Some line = Line.parse text then
+        if line.level >= search.level && line.time >= search.from then
+          found.0 += 1
+          show line &mut found.1
+
+  Ok Matches { count: parts.map .0 |> .sum, shown: (move parts).map .1 |> .collect }
+
+/// How often each message is there, where numbers don't count.
+let messages (file: &String) : Result<Map<String, u64>, Io.Error> =
+  let parts = try lines_of file fun (found: &mut Map<String, u64>) text ->
+    if let Some line = Line.parse text then found[shape line.message] += 1
+
+  let mut all = Map.new
+  for part in move parts
+    add &mut all part
+  Ok all
+
+/// How long things took in each source, the shortest first.
+let times (file: &String) : Result<Vector<(String, Vector<u64>)>, Io.Error> =
+  let parts = try lines_of file fun (found: &mut Map<String, Vector<u64>>) text ->
+    if let Some line = Line.parse text then
+      if let Some took = line.took then
+        if let Some times = found.get_mut line.source then times.push took
+        else found.insert line.source.clone [took]
+
+  let mut all: Map<String, Vector<u64>> = Map.new
+  for part in move parts
+    for (source, times) in move part
+      all[source].extend times
+
+  let mut sources = (move all).to_vector
+  sources.sort
+  for mut (_, times) in sources
+    times.par_sort
+  Ok sources
+
+const SAMPLE = "sample.log"
+
+#[test]
+let counts_lines () =
+  let found = try stats SAMPLE
+  assert (found.lines, found.others) == (13, 2)
+  assert found.levels.top 4 == [(Level.Info, 6), (Level.Warn, 2), (Level.Error, 2), (Level.Debug, 1)]
+  assert found.sources.get "db" == Some 4
+  assert found.hours.get "2026-12-29T10" == Some 4
+
+#[test]
+let finds_lines () =
+  let show = fun (line: &Line) (out: &mut String) -> out.push_str "#{line.time};"
+  let search = Search { text: "order", level: .Warn, from: "2026-12-29T10" }
+  let found = try find SAMPLE search show
+  assert (found.count, found.shown) == (2, ["2026-12-29T10:15:40Z;2026-12-29T11:20:05Z;"])
+
+#[test]
+let messages_differ_only_in_numbers () =
+  let found = try messages SAMPLE
+  assert found.top 1 == [("the query for order # took=#ms", 4)]
+
+#[test]
+let times_are_in_order () =
+  let found = try times SAMPLE
+  assert found.map (fun (source, _) -> source) |> .join " " == "db http"
+  assert found[0].1 == [8, 12, 340, 2100]

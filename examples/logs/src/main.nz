@@ -1,0 +1,116 @@
+mod Line
+mod Parts
+mod Reports
+
+use Crate.Line.Level
+use Crate.Reports.{Search, find, messages, stats, times}
+use Rust.clap.{Parser, Subcommand, ValueEnum}
+use Rust.std.io.IsTerminal
+
+/// Looks into large log files, on every core.
+#[command(version, about)]
+struct Args deriving Rust.clap.Parser
+  #[command(subcommand)]
+  command: Command
+  #[arg(long, global = true, default_value = "auto")]
+  color: Color
+
+enum Color deriving Copy, Rust.clap.ValueEnum
+  | Auto
+  | Always
+  | Never
+
+enum Command deriving Rust.clap.Subcommand
+  /// Count the lines of each level, source and hour.
+  | Stats { file: String }
+  /// Print the lines that contain a text.
+  | Find {
+      text: String,
+      file: String,
+      /// Only this level and worse ones.
+      #[arg(short, long, default_value = "debug")]
+      level: Level,
+      /// Only from this time on, such as 2026-12-29T18.
+      #[arg(long, default_value = "")]
+      from: String,
+      /// Only print how many there are.
+      #[arg(short, long)]
+      count: bool,
+    }
+  /// Print the most common messages, where numbers don't count.
+  | Top {
+      file: String,
+      #[arg(short, default_value_t = 10)]
+      n: usize,
+    }
+  /// Print how long things took, by source.
+  | Slow { file: String }
+
+struct Paint
+  is_on: bool
+
+impl Paint
+  let code &self (code: &String) (text: &String) = if self.is_on then "\u{1b}[#{code}m#{text}\u{1b}[0m" else text.clone
+
+  let level &self (level: Level) (text: &String) =
+    let code = match level with
+      | .Error -> "31;1"
+      | .Warn -> "33"
+      | .Info -> "32"
+      | .Debug -> "2"
+    self.code code text
+
+let print_stats (file: &String) (paint: &Paint) : Result<(), Io.Error> =
+  let found = try stats file
+  print "#{found.lines} lines, #{found.others} of them have another form\n"
+
+  for level in [Level.Error, Level.Warn, Level.Info, Level.Debug]
+    print "#{paint.level level "#{level.name:<6}"} #{found.levels.get level |> .unwrap_or 0:>10}"
+  print ""
+
+  for (source, n) in found.sources.top 10
+    print "#{source:<12} #{n:>10}"
+  print ""
+
+  let most = found.hours.values.max |> .unwrap_or 1
+  let mut hours = found.hours.to_vector
+  hours.sort
+  for (hour, n) in hours
+    let bar = "█".repeat (usize.truncate_from (n * 40 / most))
+    print "#{hour} #{n:>10} #{paint.code "36" bar}"
+
+let print_matches (file: &String) (search: &Search) (paint: &Paint) : Result<(), Io.Error> =
+  let marked = paint.code "4" search.text
+  let found = try find file search fun line out ->
+    let message = line.message.replace search.text marked
+    let level = paint.level line.level line.level.name
+    out.push_str "#{paint.code "2" line.time} #{level} #{line.source}: #{message}\n"
+
+  for part in found.shown
+    Io.write_bytes part.bytes
+
+let print_times (file: &String) : Result<(), Io.Error> =
+  print "#{"source":<12} #{"count":>10} #{"half":>8} #{"99%":>8} #{"most":>8}"
+  for (source, times) in try times file
+    let at = fun (percent: usize) -> times[(times.len - 1) * percent / 100]
+    print "#{source:<12} #{times.len:>10} #{at 50:>6}ms #{at 99:>6}ms #{at 100:>6}ms"
+
+let main () : Result<(), Io.Error> =
+  let args = Args.parse
+  let is_on = match args.color with
+    | .Always -> true
+    | .Never -> false
+    | .Auto -> Rust.std.io.stdout.is_terminal
+  let paint = Paint { is_on }
+
+  match move args.command with
+    | .Stats { file } -> print_stats file paint
+    | .Find { text, file, level, from, count: true } ->
+      print (try find file Search { text, level, from } (fun _ _ -> ())).count
+      Ok ()
+    | .Find { text, file, level, from, .. } -> print_matches file Search { text, level, from } paint
+    | .Top { file, n } ->
+      for (message, count) in (try messages file).top n
+        print "#{paint.code "1" "#{count:>10}"} #{message}"
+      Ok ()
+    | .Slow { file } -> print_times file

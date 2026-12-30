@@ -43,6 +43,7 @@ Each is a whole program, and its `.out` file has what it prints. Start one with
 | [`shop`](shop) | A Rust workspace, and a Nozomi tool that uses its types. In `shop/report`: `nozomi run ../orders.txt --late`. Its crate `pricing` is [written in Nozomi](shop/pricing/pricing.nz), for a program in Rust. In `shop`: `cargo run -p checkout orders.txt` |
 | [`links`](links) | Finds dead links and missing `#heading` anchors in Markdown files, with `clap`, `serde_json`, `packages/http`, `Test.check`, `Test.record`, and a Cargo caller using `nozomi build --crate` with `--depfile` |
 | [`task_list`](task_list) | A task list for the terminal, with `ratatui` and `crossterm`: widgets of its own, a JSON file, and tests that draw on a screen in memory |
+| [`logs`](logs) | Counts and searches large log files on every core, with `clap`, `par for` and lines that borrow from the file's text |
 | [`notes`](notes) | Keeps notes in SQLite and searches them, with `rusqlite`, `clap`, `serde` and an error type of `thiserror` |
 | [`teas`](teas) | A small web service on `axum`: handlers with shared state and JSON, and a test that asks it over the network |
 | [`room`](room) | Takes measurements over HTTP with `axum`, and sends them on live: a WebSocket, middleware of its own, a background task that shares the state, and tests that ask the router itself |

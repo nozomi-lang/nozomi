@@ -1,0 +1,53 @@
+/// Reads a large file on every core, a part of it on each.
+use Rust.std.env.temp_dir
+
+const PART: u64 = 4000000
+
+/// What one round of the loop finds, and why it stopped if it did.
+struct Part<T>
+  at: u64
+  found: T
+  error: Io.Error?
+
+/// Calls `each` for every line, with a value of its own for each part of the file. These come
+/// back in the order of the file.
+let lines_of<T: Default> (path: &String) (each: &mut T -> &String -> ()) : Result<Vector<T>, Io.Error> =
+  let size = (try Fs.metadata path).size
+  let mut parts: Vector<Part<T>> =
+    (0..size.div_ceil PART).map (fun at -> Part { at, found: T.default, error: None }) |> .collect
+
+  par for mut part in parts
+    if let Err why = read_part path &mut part each then part.error = Some why
+
+  let mut found = []
+  for part in move parts
+    if let Some why = move part.error then fail why
+    found.push part.found
+  Ok found
+
+let read_part<T> (path: &String) (part: &mut Part<T>) (each: &mut T -> &String -> ()) : Result<(), Io.Error> =
+  let mut file = try Fs.open_range path (part.at * PART..(part.at + 1) * PART)
+  let mut text = ""
+  while true
+    return Ok () if (try file.read &mut text).is_empty
+    for line in text.lines
+      each &mut part.found line
+
+#[test]
+let each_line_is_read_once_and_in_order () =
+  let path = "#{temp_dir}/nozomi-logs-parts.log"
+  let count: u64 = 1000000
+  try Fs.write path ((0..count).map (fun i -> "line #{i}\n") |> .join "")
+
+  let parts = try lines_of path fun (found: &mut Vector<u64>) line ->
+    let Some n = line.strip_prefix "line " else return ()
+    found.push (n.parse.unwrap_or 0)
+
+  assert parts.len > 1
+  assert parts.flat_map (fun part -> part) |> .enumerate |> .all (fun (i, n) -> u64.from i == *n)
+  assert (parts.map .len |> .sum) == 1000000
+  try Fs.remove path
+
+#[test]
+let a_file_that_is_not_there_is_an_error () =
+  assert (lines_of "/no/such.log" (fun (_: &mut u64) _ -> ())).is_err

@@ -1,0 +1,73 @@
+/// One line of a log: `2026-12-29T18:03:11Z ERROR db: the query failed took=120ms`.
+
+enum Level deriving Copy, Eq, Ord, Hash, Debug, Rust.clap.ValueEnum
+  | Debug
+  | Info
+  | Warn
+  | Error
+
+impl Level
+  let parse (text: &String) : Self? =
+    match text with
+      | "DEBUG" -> Some .Debug
+      | "INFO" -> Some .Info
+      | "WARN" -> Some .Warn
+      | "ERROR" -> Some .Error
+      | _ -> None
+
+  let name self =
+    match self with
+      | .Debug -> "DEBUG"
+      | .Info -> "INFO"
+      | .Warn -> "WARN"
+      | .Error -> "ERROR"
+
+/// Everything is a part of the line, so reading one copies nothing.
+struct Line
+  time: &String
+  level: Level
+  source: &String
+  message: &String
+
+impl Line
+  /// `None` for a line of another form, such as one of a stack trace.
+  let parse (text: &String) : Self? =
+    let (time, rest) = try text.split_once " "
+    let (level, rest) = try rest.split_once " "
+    let (source, message) = try rest.split_once ": "
+    Some Self { time, level: try Level.parse level, source, message }
+
+  /// What follows `took=`, in milliseconds.
+  let took &self : u64? =
+    let (_, after) = try self.message.split_once "took="
+    let digits = try after.split_once "ms"
+    digits.0.parse.ok
+
+  /// `2026-12-29T18`
+  let hour &self : &String = self.time.get (0..13) |> .unwrap_or self.time
+
+/// The message with `#` for each number, so that `user 17` and `user 4` are the same.
+let shape (message: &String) : String =
+  let mut out = String.with_capacity message.len
+  let mut in_number = false
+  for c in message.chars
+    if !c.is_digit then out.push c
+    else if !in_number then out.push '#'
+    in_number = c.is_digit
+  out
+
+#[test]
+let reads_a_line () =
+  let Some line = Line.parse "2026-12-29T18:03:11Z ERROR db: the query failed took=120ms" else fail "it is a line"
+  assert line.level == .Error
+  assert line.source == "db"
+  assert line.took == Some 120
+  assert line.hour == "2026-12-29T18"
+  assert (Line.parse "  at main.rs:12").is_none
+  assert (Line.parse "2026-12-29T18:03:11Z LOUD db: x").is_none
+  Ok ()
+
+#[test]
+let numbers_have_one_shape () =
+  assert shape "user 17 of 300, id=5a" == "user # of #, id=#a"
+  assert shape "" == ""

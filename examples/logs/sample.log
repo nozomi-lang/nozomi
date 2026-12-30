@@ -1,0 +1,13 @@
+2026-12-29T09:00:01Z INFO http: listening on port 8080
+2026-12-29T09:12:44Z INFO http: GET /orders/17 took=31ms
+2026-12-29T09:12:44Z DEBUG db: the query for order 17 took=12ms
+2026-12-29T09:47:03Z INFO auth: user 4 logged in
+2026-12-29T10:02:19Z INFO auth: user 11 logged in
+2026-12-29T10:15:40Z WARN db: the query for order 18 took=340ms
+2026-12-29T10:15:40Z INFO http: GET /orders/18 took=352ms
+2026-12-29T10:58:12Z ERROR http: the connection to 10.0.3.7 was closed
+  at src/connection.nz:88
+  at src/main.nz:21
+2026-12-29T11:20:05Z WARN db: the query for order 5 took=2100ms
+2026-12-29T11:20:09Z ERROR mail: no answer from the server, attempt 3
+2026-12-29T11:31:30Z INFO db: the query for order 6 took=8ms

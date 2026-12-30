@@ -1,5 +1,5 @@
-//! `examples/task_list`, `examples/notes`, `examples/shortener`, `examples/teas` and `examples/room`,
-//! whose tests need no terminal and only this computer's own network.
+//! `examples/task_list`, `examples/logs`, `examples/notes`, `examples/shortener`, `examples/teas` and
+//! `examples/room`, whose tests need no terminal and only this computer's own network.
 
 use nozomi_compiler::disk::run_within;
 use std::fs;
@@ -39,6 +39,28 @@ fn tests_pass(folder: &Path) {
 #[test]
 fn the_task_list_draws_itself() {
     tests_pass(&example("task_list"));
+}
+
+/// What it prints isn't a terminal, so there are no colours.
+#[test]
+fn the_logs_are_read_in_parts() {
+    let folder = example("logs");
+    tests_pass(&folder);
+
+    let mut build = Command::new(env!("CARGO_BIN_EXE_nozomi"));
+    let (is_built, out) = run(build.args(["build", "--locked", "-o", "target/logs"]).current_dir(&folder));
+    assert!(is_built, "{out}");
+
+    let logs = |args: &[&str]| run(Command::new(folder.join("target/logs")).args(args).current_dir(&folder));
+    let (is_read, out) = logs(&["stats", "sample.log"]);
+    assert!(is_read && out.starts_with("13 lines, 2 of them have another form\n"), "{out}");
+    let one = "2026-12-29T10:15:40Z WARN db: the query for order 18 took=340ms\n";
+    assert_eq!(logs(&["find", "order 18", "sample.log", "--level", "warn"]), (true, one.into()));
+    assert_eq!(logs(&["find", "-c", "took=", "sample.log"]), (true, "6\n".into()));
+    let (is_read, out) = logs(&["top", "sample.log", "-n", "1"]);
+    assert!(is_read && out.trim_start().starts_with("4 the query for order "), "{out}");
+    let (is_read, out) = logs(&["stats", "no.log"]);
+    assert!(!is_read && out.contains("No such file"), "{out}");
 }
 
 #[test]

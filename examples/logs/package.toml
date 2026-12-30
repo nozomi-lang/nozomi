@@ -1,0 +1,6 @@
+[package]
+name = "logs"
+version = "0.1.0"
+
+[rust]
+clap = { version = "4", features = ["derive"] }
