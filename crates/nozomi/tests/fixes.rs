@@ -124,6 +124,29 @@ fn fix_translates_habits_from_other_languages() {
     assert_eq!(out, "1\n2\n3\n2 0.0\n31.0\n1.0 1\n", "{err}");
 }
 
+/// The key of an order is needed again and again, so a copy each time would be slow.
+#[test]
+fn fix_lends_the_key_of_an_order() {
+    let program = "\
+struct Tea
+  name: String
+
+let main () =
+  let mut teas = [Tea { name: \"oolong\" }, Tea { name: \"mate\" }]
+  teas.sort_by .name
+  let last = teas.max_by (fun t -> t.name)
+  print \"#{teas[0].name} #{last.is_some}\"
+";
+    let path = file("keys", program);
+    let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{out}{err}");
+    let fixed = std::fs::read_to_string(&path).unwrap();
+    assert!(fixed.contains("  teas.sort_by (fun x -> &x.name)\n"), "{fixed}");
+    assert!(fixed.contains(" teas.max_by (fun t -> &t.name)\n"), "{fixed}");
+    let (_, out, err) = nozomi(&["run", path.to_str().unwrap()]);
+    assert_eq!(out, "mate true\n", "{err}");
+}
+
 /// Two enums have a `Sweet`, but that isn't what is wrong with `.Sweet -n`.
 #[test]
 fn fix_puts_a_negative_value_of_a_variant_in_parentheses() {

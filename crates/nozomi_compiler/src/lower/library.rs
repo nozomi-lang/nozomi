@@ -459,7 +459,21 @@ impl<'a> Lowerer<'a> {
         };
         let Ty::Fn(_, key) = of else { return None };
         let key = self.held_result(a, &[item.clone()], &key);
-        Some(self.arg(a, Some(&Ty::Fn(vec![item], bx(key)))))
+        let before = self.errors.len();
+        let f = self.arg(a, Some(&Ty::Fn(vec![item], bx(key))));
+
+        // Only a key that is compared often would be copied as often.
+        for e in self.errors[before..].iter_mut().filter(|e| e.code == "move-out-of-borrow") {
+            let is_section = matches!(a, Arg::Ast(written) if written.span == e.span);
+            let (open, close) = if is_section { ("(fun x -> &x", ")") } else { ("&", "") };
+            let mut fix = Fix::insert(Applies::Machine, e.span.start, open);
+            let end = Fix::insert(Applies::Machine, e.span.end, close).filter(|_| is_section);
+            fix.iter_mut().for_each(|f| f.edits.extend(end.iter().flat_map(|end| end.edits.clone())));
+            e.help = Some("a key can be a borrow, so nothing is copied: `fun x -> &x.name`".into());
+            e.fix = fix;
+        }
+
+        Some(f)
     }
 
     pub(super) fn vector_method(&mut self, recv: Expr, t: Ty, name: &str, args: Args<'a>, ty: Ty, span: &Span) -> Expr {
