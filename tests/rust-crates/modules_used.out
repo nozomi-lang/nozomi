@@ -1,0 +1,5 @@
+GREEN red Some Style { fg: Some(Green), bold: true }
+TEA ["A", "B"] 5
+Some 5 Some 1
+(2, 3) 4
+3

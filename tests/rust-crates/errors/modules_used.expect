@@ -1,0 +1,5 @@
+3: error[duplicate-name]: this file already has its own `cmp`
+7: error[rust-crate]: the Rust crate has no `shapes.styles.Colour`
+7: error[type-mismatch]: `styles` is a module, not a type
+8: error[rust-crate]: the Rust crate has no `shapes.styles.Shade`
+9: error[type-mismatch]: `text` is a module, not a value

@@ -1,0 +1,11 @@
+use Rust.shapes.styles
+use Rust.shapes.text
+use Rust.std.cmp
+
+let cmp (n: u32) = n
+
+let paint (color: styles.Colour) (style: styles) =
+  print styles.Shade
+  let shout = text
+
+let main () = print (cmp 1)

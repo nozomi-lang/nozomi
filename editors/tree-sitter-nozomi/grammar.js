@@ -695,7 +695,8 @@ module.exports = grammar({
 
     _variant_name: ($) => choice($.type_identifier, $.variant, $.variant_path),
 
-    variant_path: ($) => seq($.type_identifier, repeat1(seq(touching('.'), $._name))),
+    variant_path: ($) =>
+      seq(choice($.type_identifier, $.identifier), repeat1(seq(touching('.'), $._name))),
 
     _pattern_atom: ($) =>
       choice(

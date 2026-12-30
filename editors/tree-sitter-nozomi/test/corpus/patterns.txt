@@ -13,6 +13,7 @@ match x with
   | Ok (Some (mut x)) -> 7
   | () -> ()
   | -1..5 | 'a'..='z' -> 8
+  | event.Event.Paste text -> event.Area { x: 1 }
 
 ---
 
@@ -108,4 +109,18 @@ match x with
           (range_pattern
             (character)
             (character)))
-        (integer)))))
+        (integer))
+      (match_arm
+        (variant_pattern
+          (variant_path
+            (identifier)
+            (type_identifier)
+            (type_identifier))
+          (identifier))
+        (struct_expression
+          (variant_path
+            (identifier)
+            (type_identifier))
+          (field_value
+            (identifier)
+            (integer)))))))

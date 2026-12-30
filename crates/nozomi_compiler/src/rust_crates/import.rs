@@ -62,6 +62,7 @@ pub enum Found {
     /// Another name for a type: its parameters, and what it stands for. Then the same with those
     /// that have a default, if there are any.
     Alias(String, Vec<String>, Type, Option<(Vec<String>, Type)>),
+    Module,
 }
 
 pub struct Importer {
@@ -598,7 +599,7 @@ impl Importer {
     }
 
     /// The item that `regex.Regex.new` starts with, and how many of the names
-    /// it took.
+    /// it took. `std.fs` is a module.
     pub fn resolve(&mut self, path: &[&str], span: &Span) -> Result<(Found, usize), Problem> {
         self.span = span.clone();
         let krate = path[0];
@@ -703,7 +704,7 @@ impl Importer {
             return Ok((found, i + 1));
         }
 
-        Err((format!("`{seen}` is a whole module"), Some(format!("name something in it, as in `use Rust.{seen}.…`"))))
+        Ok((Found::Module, path.len()))
     }
 
     /// Where the names in a module are: `std::rc` is one of `alloc`, which may

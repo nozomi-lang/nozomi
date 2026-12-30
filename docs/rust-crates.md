@@ -28,6 +28,18 @@ let find_ids (text: &String) : Result<Vector<String>, Error> =
   Ok ids
 ```
 
+A `use` can also name a whole module, or a whole crate. Then the names in it have a short path, for
+types too:
+
+```fsharp
+use Rust.crossterm.event
+
+let is_escape (what: &event.Event) : bool =
+  match what with
+    | event.Event.Key key -> key.code == event.KeyCode.Esc
+    | _ -> false
+```
+
 After a dot, a word of the language is a name as any other: `Ordering.Equal.then .Less`,
 `parsed |> .type` and `use Rust.syn.token.type.Kind`.
 

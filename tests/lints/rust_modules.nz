@@ -1,0 +1,7 @@
+use Rust.std.{cmp, env}
+use Rust.std.fs
+
+let main () =
+  // A name of the function comes first, so this isn't the module.
+  let fs = 3
+  print (cmp.max fs 2u32)

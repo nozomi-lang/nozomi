@@ -357,6 +357,7 @@ pub fn resolve_at<'a>(
                     Some(Resolved::Module { name, target_span: target_span.clone(), at_span: use_span.clone() })
                 }
                 UseTarget::Item(full) => idx.resolve_item(full, use_span.clone()),
+                UseTarget::RustModule => None,
             };
         }
     }
@@ -1623,6 +1624,7 @@ fn resolve_word_in_scope<'a>(
                     Some(Resolved::Module { name: word.to_string(), target_span: ts.clone(), at_span: gspan })
                 }
                 UseTarget::Item(full) => idx.resolve_item(full, gspan),
+                UseTarget::RustModule => None,
             };
         }
 

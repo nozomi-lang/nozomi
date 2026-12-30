@@ -1,0 +1,30 @@
+use Rust.gen
+use Rust.std.cmp
+use Rust.shapes.search
+use Rust.shapes.{styles, text}
+
+struct Label
+  color: styles.Color
+  style: styles.Style?
+
+let name_of (color: styles.Color) : String =
+  match color with
+    | styles.Color.Red -> "red"
+    | styles.Color.Green -> text.shout "green"
+
+let painted (text: &String) : Label =
+  // A name of the function comes first.
+  let color = if text.len > 3 then styles.Color.Green else .Red
+  Label { color, style: Some (styles.Style { fg: Some color, bold: true }) }
+
+/// `use` of a whole module, or of a whole crate: what is in it has a short path.
+let main () =
+  let label = painted "lamp"
+  print "#{name_of label.color} #{name_of (painted "tea").color} #{label.style:?}"
+  print "#{text.shout "tea"} #{["a", "b"].map text.shout:?} #{cmp.max 2u32 5}"
+  print "#{search.nearest [1, 5, 9] 6:?} #{search.nearest.farthest [1, 5, 9] 6:?}"
+
+  let mut counter = gen.Counter.new 1
+  print "#{counter.next_two:?} #{gen.static.become (gen.Step.Up 4)}"
+  let gen.Counter { at, .. } = counter
+  print at

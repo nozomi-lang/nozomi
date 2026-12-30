@@ -1015,7 +1015,7 @@ impl Parser<'_> {
                 K::P(Punct::Dot) if matches!(next.kind, K::Ident | K::Kw(_)) => {
                     e = self.member(e, start)?;
 
-                    if let Some(name) = type_path(&e).filter(|_| self.at_fields()) {
+                    if let Some(name) = self.at_fields().then(|| type_path(&e)).flatten() {
                         let fields = self.struct_fields()?;
                         e = Expr { kind: ExprKind::Struct { name, fields }, span: self.span_from(start) };
                     }
@@ -1966,15 +1966,17 @@ fn is_wrapper(e: &Expr) -> bool {
     matches!(&e.kind, ExprKind::Name(n) if matches!(n.as_str(), "Some" | "Ok" | "Err"))
 }
 
-/// The names in `Shapes.Square` or `Shape.Box`.
+/// The names in `Shapes.Square`, `Shape.Box` or `event.KeyEvent`, where `event` is a module of a crate.
 fn type_path(e: &Expr) -> Option<Vec<String>> {
-    match &e.kind {
-        ExprKind::Name(name) if is_upper(name) => Some(vec![name.clone()]),
-        ExprKind::Field(of, name) if is_upper(name) => {
-            let mut path = type_path(of)?;
-            path.push(name.clone());
-            Some(path)
-        }
-        _ => None,
+    let mut path = Vec::new();
+    let mut at = e;
+
+    while let ExprKind::Field(of, name) = &at.kind {
+        path.insert(0, name.clone());
+        at = of;
     }
+
+    let ExprKind::Name(first) = &at.kind else { return None };
+    path.insert(0, first.clone());
+    path.last().is_some_and(|last| is_upper(last)).then_some(path)
 }

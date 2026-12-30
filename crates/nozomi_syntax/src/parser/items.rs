@@ -728,7 +728,7 @@ impl Parser<'_> {
 
         let name = self.text_of(t);
 
-        if is_upper(name) || name == "_" {
+        if is_upper(name) || name == "_" || self.path_of_type_ahead(n) {
             return false;
         }
 

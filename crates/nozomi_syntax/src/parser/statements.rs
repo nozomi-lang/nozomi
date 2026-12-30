@@ -302,10 +302,7 @@ impl Parser<'_> {
             let name = self.ident()?;
 
             if name == "self" {
-                let help = match module[0].as_str() {
-                    "Rust" => "name what you need of the module: one of a crate has no short name".into(),
-                    _ => format!("write `use {}` on a line of its own", module.join(".")),
-                };
+                let help = format!("write `use {}` on a line of its own", module.join("."));
                 self.mistake(span, "a `use` has no `self`", &help, Vec::new());
 
                 if !self.eat_p(Punct::Comma) {

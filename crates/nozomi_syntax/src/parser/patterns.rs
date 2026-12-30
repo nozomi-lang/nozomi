@@ -262,26 +262,44 @@ impl Parser<'_> {
         Ok(Pat { kind: PatKind::Variant { path, name, args, record: None }, span: self.span_from(start) })
     }
 
-    /// `.Queued`, `Queued` or `Job.Queued`: the path before the name, and the name.
+    /// `.Queued`, `Queued`, `Job.Queued` or `event.Event.Paste`, where `event` is a module of a
+    /// crate: the path before the name, and the name.
     fn variant_name(&mut self) -> Option<(Vec<String>, String)> {
         if self.at_p(Punct::Dot) && self.peek_at(1).kind == K::Ident {
             self.bump();
             return Some((Vec::new(), self.bump_text()));
         }
 
-        if self.kind() != K::Ident || !is_upper(self.text()) {
+        if self.kind() != K::Ident || !is_upper(self.text()) && !self.path_of_type_ahead(0) {
             return None;
         }
 
         let mut path = Vec::new();
         let mut name = self.bump_text();
 
-        while self.at_p(Punct::Dot) && self.peek().touches && self.peek_at(1).kind == K::Ident {
+        while self.goes_on(0) {
             self.bump();
             path.push(std::mem::replace(&mut name, self.bump_text()));
         }
 
         Some((path, name))
+    }
+
+    /// Is there a `.name` after `n` tokens?
+    fn goes_on(&self, n: usize) -> bool {
+        let dot = self.peek_at(n);
+        dot.kind == K::P(Punct::Dot) && dot.touches && self.peek_at(n + 1).kind == K::Ident
+    }
+
+    /// Does `event.Event` start `n` tokens from here, more than one name with a type at the end?
+    pub(super) fn path_of_type_ahead(&self, mut n: usize) -> bool {
+        let start = n;
+
+        while self.goes_on(n + 1) {
+            n += 2;
+        }
+
+        n > start && is_upper(self.text_of(self.peek_at(n)))
     }
 
     pub(super) fn pattern_arg_starts(&self) -> bool {

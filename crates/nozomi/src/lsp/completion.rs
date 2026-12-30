@@ -304,7 +304,7 @@ impl<'a> Finder<'a> {
         if let Some(scope) = self.scope {
             for (name, target) in &scope.uses {
                 match target {
-                    UseTarget::Module(_) => items.push(self.simple(name, MODULE, 3)),
+                    UseTarget::Module(_) | UseTarget::RustModule => items.push(self.simple(name, MODULE, 3)),
                     UseTarget::Item(full) => {
                         items.extend(self.item(full, None).map(|i| Item { label: name.clone(), ..i }))
                     }
@@ -388,6 +388,7 @@ impl<'a> Finder<'a> {
         let target = self.scope.and_then(|s| match s.uses.get(name) {
             Some(UseTarget::Module(span)) => module_at(span).map(|m| m.name.clone()),
             Some(UseTarget::Item(full)) => Some(full.clone()),
+            Some(UseTarget::RustModule) => None,
             None => s.mods.get(name).and_then(module_at).map(|m| m.name.clone()),
         });
 

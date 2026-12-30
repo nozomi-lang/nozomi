@@ -355,6 +355,8 @@ impl Sources {
 pub enum UseTarget {
     Module(Span),
     Item(String),
+    /// A module of a Rust crate, which has no place in the program.
+    RustModule,
 }
 
 /// Names imported or declared as submodules in one module.
@@ -923,6 +925,8 @@ fn declared(items: &[Stmt]) -> HashMap<String, Item> {
 enum Target {
     Item(String, Item),
     Module(usize),
+    /// `crossterm.event`, a module of a Rust crate.
+    RustModule(Vec<String>),
 }
 
 /// `use Crate.Order.*`
@@ -1962,6 +1966,7 @@ impl Linker {
         match found {
             Target::Module(m) => self.main_type(m),
             Target::Item(_, item) => (item != Item::Value).then_some(found),
+            Target::RustModule(_) => None,
         }
     }
 
@@ -2113,6 +2118,7 @@ impl Linker {
             let is_used = match used? {
                 Target::Item(name, _) => name == self.modules[m].name,
                 Target::Module(module) => module == m,
+                Target::RustModule(_) => false,
             };
 
             if !is_used {
@@ -2228,6 +2234,14 @@ impl Linker {
             return None;
         };
         let mut used = 1;
+
+        if let Target::RustModule(module) = &t {
+            if names.len() > 1 {
+                let whole: Vec<&str> = module.iter().map(String::as_str).chain(names[1..].iter().copied()).collect();
+                let (t, used) = self.rust_path(&whole, span)?;
+                return Some((t, used + 1 - module.len()));
+            }
+        }
 
         while let Target::Module(m) = t {
             let Some(next) = names.get(used) else { break };
@@ -2416,6 +2430,9 @@ impl Linker {
             Ok((Found::Alias(full, generics, ty, open), used)) => {
                 self.add_rust_alias(full.clone(), (generics, ty), open, span);
                 Some((Target::Item(full, Item::Type), used))
+            }
+            Ok((Found::Module, used)) => {
+                Some((Target::RustModule(names.iter().map(|n| n.to_string()).collect()), used))
             }
             Err(problem) => {
                 self.rust_error(span, problem);
@@ -2681,6 +2698,7 @@ impl Linker {
             Target::Item(full, _) => {
                 self.modules[*m].declared.contains_key(name) && self.modules[*m].full(name) == *full
             }
+            Target::RustModule(_) => false,
         };
         let Some(m) = (0..self.modules.len()).find(home) else { return };
         let module = &self.modules[m];
@@ -2729,7 +2747,7 @@ impl Linker {
 
         match self.used(path, span)? {
             Target::Module(m) => Some(Place::Module(m)),
-            Target::Item(..) => {
+            Target::Item(..) | Target::RustModule(_) => {
                 let message = format!("`{}` isn't a module, so `*` has nothing to take", path.join("."));
                 let help = format!("use it by its name: `use {}`", path.join("."));
                 self.error("unknown-name", span, message, Some(help));
@@ -2769,11 +2787,13 @@ impl Linker {
         }
 
         if self.modules[self.at].declared.contains_key(last) {
-            self.error("duplicate-name", span, format!("this file already has its own `{last}`"), None);
+            return self.error("duplicate-name", span, format!("this file already has its own `{last}`"), None);
         }
 
         // Methods of a Rust trait work after a `use` of it.
-        if path[0] != "Rust" && !is_shown {
+        let can_be_unused = path[0] != "Rust" || matches!(target, Target::RustModule(_));
+
+        if can_be_unused && !is_shown {
             self.unused.insert(last.clone(), (span.clone(), removed));
         }
 
@@ -2802,6 +2822,7 @@ impl Linker {
                 UseTarget::Module(start..start)
             }
             Target::Item(full, _) => UseTarget::Item(full.clone()),
+            Target::RustModule(_) => UseTarget::RustModule,
         }
     }
 
@@ -2844,6 +2865,7 @@ impl Linker {
                 Some(Target::Item(full, item)) => Some((name, full, item)),
                 _ => None,
             },
+            Target::RustModule(_) => None,
         });
         let types = own.chain(used).filter(|(.., item)| matches!(item, Item::Struct | Item::Type));
         // A Rust type can be imported under more than one name.
@@ -3218,6 +3240,9 @@ impl Linker {
                 let name = self.modules[m].name.clone();
                 self.error("type-mismatch", span, format!("`{name}` is a module, not a type"), None);
             }
+            Some((Target::RustModule(_), _)) => {
+                self.error("type-mismatch", span, format!("`{}` is a module, not a type", names.join(".")), None);
+            }
             Some((Target::Item(_, Item::Value), _)) | None => {}
         }
     }
@@ -3547,8 +3572,11 @@ impl Linker {
 
                     at.kind = ExprKind::Name(self.item_meaning(full));
                 }
-                Some((Target::Module(m), _)) => {
-                    let name = self.modules[m].name.clone();
+                Some((found @ (Target::Module(_) | Target::RustModule(_)), _)) => {
+                    let name = match found {
+                        Target::Module(m) => self.modules[m].name.clone(),
+                        _ => names.join("."),
+                    };
                     self.error(
                         "type-mismatch",
                         &e.span,

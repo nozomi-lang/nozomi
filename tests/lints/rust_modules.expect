@@ -1,0 +1,2 @@
+rust_modules.nz:1:20: warning[unused-use]: nothing uses `env`
+rust_modules.nz:2:1: warning[unused-use]: nothing uses `fs`
