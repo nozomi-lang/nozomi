@@ -1,0 +1,47 @@
+// What an inner `fun` lends can be what the outer one is called with.
+let twice<U> (f: usize -> U) : (U, U) = (f 0, f 1)
+
+let through_a_function (first: &String) =
+  let mut last = first
+  let look = fun (all: &Vector<String>) ->
+    let (_, b) = twice (fun i -> &all[i])
+    last = b
+  for i in 0u32..2
+    let some = ["a#{i}", "b#{i}".upper]
+    look some
+  print last
+
+let through_an_option (first: &String) =
+  let mut last = first
+  let look = fun (all: &Vector<String>) ->
+    last = Some 0usize |> .map (fun i -> &all[i]) |> .unwrap
+  for i in 0u32..2
+    let some = ["a#{i}"]
+    look some
+  print last
+
+let through_a_name (first: &String) =
+  let mut last = first
+  let look = fun (all: &Vector<String>) ->
+    let at = fun (i: usize) -> &all[i]
+    last = at 0
+  for i in 0u32..2
+    let some = ["a#{i}"]
+    look some
+  print last
+
+let all_is_there (first: &String) =
+  let mut last = first
+  let look = fun (all: &Vector<String>) ->
+    let at = fun (i: usize) -> &all[i]
+    last = at 0
+  let some = ["a"]
+  look some
+  print last
+
+let main () =
+  let first = "first"
+  through_a_function first
+  through_an_option first
+  through_a_name first
+  all_is_there first

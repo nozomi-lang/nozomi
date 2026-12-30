@@ -904,7 +904,12 @@ impl<'a> Flow<'a> {
         // What a closure around this one has, its caller still has to know.
         let own_env: Vec<usize> = results.iter().filter_map(|&l| Some(self.locals[l].closure.as_ref()?.env)).collect();
         let is_own_env = |b: &usize| own_env.contains(&self.borrowed(*b).0.local);
-        let given = results.iter().flat_map(|&l| state.held(l)).filter(|b| of(b).given.is_none() && !is_own_env(b));
+        // It can also give what a closure around it is called with.
+        let is_argument = |b: &usize| {
+            let result = of(b).given.as_ref().and_then(|g| g.result);
+            result.is_some_and(|l| results.contains(&l))
+        };
+        let given = results.iter().flat_map(|&l| state.held(l)).filter(|b| !is_argument(b) && !is_own_env(b));
         let mut all: Borrows = given.copied().collect();
         let is_lending = self.is_lending(state, &results) || self.lends_from_outside(state, function).is_some();
 
