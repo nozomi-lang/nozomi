@@ -37,7 +37,35 @@ let unused () =
 
   print (f &people[0] &people[0])
 
+/// They use up what they own, so there is only one call, and give back what they are called with.
+let gives_back () =
+  let names = ["Ada", "Bob"]
+  let log = ["start"]
+  let more = ["more"]
+  let ages = [1u32]
+
+  let pick = move fun (a: &String) (b: &String) ->
+    for line in move log
+      print line
+    if a.len > 3 then a else b
+  let bob = "Bob #{names.len}"
+  print (pick &names[0] &bob)
+
+  let first = move fun (all: &mut Vector<String>) ->
+    all.extend more
+    &mut all[0]
+  let mut all = ["x"]
+  (first &mut all).push '!'
+  print "#{all:?}"
+
+  let same = move fun (a: &String) ->
+    let add = move fun () -> ages
+    print (add ()).len
+    a
+  print (same &names[0])
+
 let main () =
   inner
   both
   unused
+  gives_back

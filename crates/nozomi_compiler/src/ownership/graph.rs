@@ -2118,6 +2118,7 @@ impl Builder<'_> {
         let to = self.held(vec![], span);
         let mut captures = captures(&inner, first, moves);
         let is_changing = captures.iter().any(|c| c.how == How::Change);
+        let is_used_up = captures.iter().any(|c| c.how == How::Take);
 
         for c in &mut captures {
             if self.spawns(&self.locals[c.place.local].ty) {
@@ -2175,8 +2176,9 @@ impl Builder<'_> {
         }
 
         let how = captures.iter().map(|c| c.how).fold(How::Look, |a, b| if b > a { b } else { a });
-        // What it takes along when it is made is its own: it can still change that.
+        // What it takes along when it is made is its own: it can still change that, or give it away.
         let how = match how {
+            How::Take if is_used_up => How::Take,
             How::Take if moves && is_changing => How::Change,
             How::Take if moves => How::Look,
             how => how,
