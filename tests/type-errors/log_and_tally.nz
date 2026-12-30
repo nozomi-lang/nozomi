@@ -1,0 +1,7 @@
+let main () =
+  let words = ["a", "b", "a"]
+  log "started"
+  log "#{words.len} words"
+  let counts = words.tally
+  let long = words.filter (fun w -> w.len > 1) |> .tally
+  print counts.len

@@ -1,4 +1,4 @@
-log "starting"
+eprint "starting"
 report order carrier                    // borrows both: `report` takes `&Order` and `&Carrier`
 archive order &mut store                // moves `order`, borrows `store` mutably
 
@@ -38,5 +38,5 @@ let router =
     .post "/users" Users.create_user
 
 (self.on_click) event                   // calls the closure in the field
-log("hi")                               // non-canonical: the formatter writes log "hi"
+eprint("hi")                            // non-canonical: the formatter writes eprint "hi"
 serve (pool.share)                      // non-canonical: the formatter writes serve pool.share

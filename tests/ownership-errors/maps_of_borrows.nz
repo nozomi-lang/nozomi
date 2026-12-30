@@ -3,9 +3,9 @@ use Nozomi.SortedMap
 struct Held deriving Eq, Hash, Clone
   word: &String
 
-let counts () =
+let different () =
   let mut words = ["a", "b"]
-  let all = (words.map (fun w -> Held { word: w })).tally
+  let all = (words.map (fun w -> Held { word: w })).to_set
   words.push "c"
   print all.len
 
@@ -32,7 +32,7 @@ let found () =
   print some.len
 
 let main () =
-  counts
+  different
   keys
   sorted
   found

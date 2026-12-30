@@ -4,8 +4,6 @@
 val print<T: Display> : &T -> ()
 /// Writes a value and a line break to the errors, apart from the output.
 val eprint<T: Display> : &T -> ()
-/// Writes a line to the errors that starts with `[log]`.
-val log<T: Display> : &T -> ()
 /// Stops the program if the condition isn't true. For a comparison, the message
 /// shows both sides: `assert total == 3`.
 val assert : bool -> ()

@@ -751,7 +751,7 @@ fn what_has_parts_of_a_text_in_it_is_copied_as_a_whole() {
         assert!(fixed.contains(&format!(" = {expected}\n")), "{fixed}");
     };
 
-    copied("Map<String, usize>", "text.words |> .tally", "text.words |> .map .clone |> .tally");
+    copied("Set<String>", "text.words |> .to_set", "text.words |> .map .clone |> .to_set");
     copied("Set<String>", "Set.from text.words", "Set.from (text.words |> .map .clone)");
     copied(
         "usize",
@@ -820,7 +820,7 @@ let main () =
   let plan = Plan { tasks: tasks.filter (fun t -> t.hours > 1), grid: cells.windows 2 }
   let best: Task? = tasks.max_by .hours
   let groups: Map<u32, Vector<Task>> = tasks.group_by .hours
-  let counts: Map<Task, usize> = tasks.skip 1 |> .tally
+  let others: Set<Task> = tasks.skip 1 |> .to_set
   let numbered: Vector<(usize, Task)> = tasks.enumerate
   let names = tasks.sorted |> .map .name
   let mut rows = cells.chunks 2
@@ -828,7 +828,7 @@ let main () =
   let mut all = [\"b\", \"a\"]
   all = all.sorted
   print \"#{read tasks.sorted} #{(longest &tasks).len} #{plan.tasks.len} #{plan.grid.len}\"
-  print \"#{best.is_some} #{groups.len} #{counts.len} #{numbered.len} #{names:?} #{rows:?} #{all:?}\"
+  print \"#{best.is_some} #{groups.len} #{others.len} #{numbered.len} #{names:?} #{rows:?} #{all:?}\"
 ";
     let path = file("lent_items", text);
     let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
@@ -1992,4 +1992,11 @@ fn a_function_of_other_languages_becomes_a_method() {
         "`.ln` is the natural logarithm, and there are `.log2` and `.log10`",
     ];
     assert_eq!(hints, expected);
+}
+
+#[test]
+fn what_replaces_log_and_tally_is_named() {
+    let log = "write `eprint`, which writes a line to the errors";
+    let tally = "count in a loop: `counts[item] += 1`, after `let mut counts: Map<String, usize> = Map.new`";
+    assert_eq!(hints_for("type-errors/log_and_tally.nz"), [log, log, tally, tally]);
 }

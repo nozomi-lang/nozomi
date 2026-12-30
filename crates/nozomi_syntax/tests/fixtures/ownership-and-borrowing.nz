@@ -68,7 +68,7 @@ let record_hit stats now =
   let mut guard = stats.lock in
     guard.hits += 1
     guard.last_seen = now
-  log "hit recorded" // the lock was released above
+  eprint "hit recorded" // the lock was released above
 
 let conn = try pool.take
 let rows = try conn.query sql"select id, total from orders"

@@ -30,7 +30,7 @@ with the settings of this repository, and `gofmt`. Python is formatted by hand.
 - **[word_count](word_count)** prints the ten most common words of a file. Python has
   a `Counter`, and needs about half the lines of Nozomi. The Nozomi program looks much like
   the Rust one, with less around it. Words that are equally common have to be
-  in alphabetical order here. Without that, `for (word, n) in text.lower.words.tally.top 10`
+  in alphabetical order here. Without that, `for (word, n) in counts.top 10`
   would do in Nozomi, as `most_common(10)` would in Python.
 - **[todos](todos)** is a command with an option, `--word`, that searches the files in a
   folder. The parameters of `main` are the arguments of a Nozomi program, with their

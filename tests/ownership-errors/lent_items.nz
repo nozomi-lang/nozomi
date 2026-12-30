@@ -26,6 +26,6 @@ let main () =
   all = all.sorted
   let mut few = ["b", "a"]
   few = few.take 1
-  let counts = tasks.tally
+  let different = tasks.to_set
   drop tasks
-  print "#{first:?} #{plan:?} #{best:?} #{groups:?} #{long:?} #{short:?} #{names:?} #{numbered:?} #{rows:?} #{all:?} #{few:?} #{counts:?}"
+  print "#{first:?} #{plan:?} #{best:?} #{groups:?} #{long:?} #{short:?} #{names:?} #{numbered:?} #{rows:?} #{all:?} #{few:?} #{different.len}"

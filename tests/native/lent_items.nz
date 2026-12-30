@@ -24,7 +24,7 @@ let long_ones (tasks: Vector<Task>) : Vector<Task> = tasks.skip_while (fun t -> 
 let split (tasks: Vector<Task>) : (Vector<Task>, Vector<Task>) = tasks.partition (fun t -> t.hours > 2)
 let longest (tasks: Vector<Task>) : Task? = tasks.max_by .hours
 let by_hours (tasks: Vector<Task>) : Map<u32, Vector<Task>> = tasks.group_by .hours
-let counted (tasks: Vector<Task>) : Map<Task, usize> = tasks.tally
+let different (tasks: Vector<Task>) : Set<Task> = tasks.to_set
 let first_ones (tasks: Vector<Task>) : Vector<Task> = tasks |> .top (tasks.len / 2)
 let pairs (tasks: Vector<Task>) : Vector<Vector<Task>> = tasks.chunks 2
 
@@ -48,23 +48,27 @@ let main () =
   for (hours, group) in tasks.group_by .hours
     print "#{hours}: #{names group}"
 
-  for (task, count) in tasks.tally
+  let mut counts: Map<&Task, usize> = Map.new
+  for task in &tasks
+    counts[task] += 1
+
+  for (task, count) in counts
     print "#{task.name} #{count}"
 
-  print "#{tasks.to_set.len} #{tasks.tally.get tasks[1]:?}"
+  print "#{tasks.to_set.len} #{counts.get tasks[1]:?}"
   let board = Board { tasks: some_tasks }
   print "#{shortest board |> .map .name.clone:?} #{names board.tasks.sorted}"
 
   print "chain"
   let made = some_tasks |> .sorted
   print "#{made[0].name} #{some_tasks |> .top 1 |> .map .hours:?} #{some_tasks |> .top_by 3 .hours |> .len}"
-  print "#{some_tasks |> .group_by .hours |> .len} #{some_tasks |> .tally |> .len} #{some_tasks |> .to_set |> .len}"
+  print "#{some_tasks |> .group_by .hours |> .len} #{some_tasks |> .to_set |> .len}"
   print "#{some_tasks |> .chunks 3 |> .map .len:?}"
 
   print "given away"
   print "#{(in_order some_tasks)[0].name} #{(long_ones some_tasks).len} #{(split some_tasks).0.len}"
   print "#{longest some_tasks |> .map .name.clone:?} #{(by_hours some_tasks).len}"
-  print "#{(counted some_tasks).len} #{(pairs some_tasks).len}"
+  print "#{(different some_tasks).len} #{(pairs some_tasks).len}"
   print "#{(first_ones some_tasks).len}"
   let tasks = (move tasks).sorted
   print tasks[3].name

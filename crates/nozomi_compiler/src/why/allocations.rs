@@ -238,8 +238,7 @@ impl<'a> Places<'a> {
         let ty = e.ty.strip();
 
         // They write into a text that is there.
-        if let ("string.write" | "print" | "eprint" | "log", Some(Expr { kind: Kind::Ref(x), .. })) = (name, xs.last())
-        {
+        if let ("string.write" | "print" | "eprint", Some(Expr { kind: Kind::Ref(x), .. })) = (name, xs.last()) {
             self.free(x);
         }
 
@@ -264,7 +263,7 @@ impl<'a> Places<'a> {
             "tasks.spawn" | "tasks.spawn_fallible" | "tasks.spawn_isolated" => "a task has memory of its own",
             // The text goes straight to the output.
             "print" if *xs[0].ty.strip() == Ty::Str && !is_text_with_holes(&xs[0]) => return None,
-            "print" | "eprint" | "log" => "it puts the line together before it prints it",
+            "print" | "eprint" => "it puts the line together before it prints it",
             _ if FAILING.contains(&name) => "it makes a text if this fails, for the error",
             _ if self.is_future(e) => return self.future(e),
             _ if makes_new(name) && owns(self.program, &e.ty) => return Some(format!("it makes a new `{ty}`")),

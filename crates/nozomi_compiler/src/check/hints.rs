@@ -245,7 +245,8 @@ impl Checker<'_> {
             return;
         }
 
-        let name = name.strip_prefix("Math.").unwrap_or(name);
+        let of_math = name.strip_prefix("Math.");
+        let name = of_math.unwrap_or(name);
         let mut of = self.resolve(first);
         let mut given = args.len() + is_step as usize - 1;
 
@@ -270,7 +271,9 @@ impl Checker<'_> {
         let own = [name].into_iter().chain(known_as(name).iter().copied());
         let found = own.flat_map(|own| keys.iter().map(move |key| (own, *key)));
         let found = found.filter_map(|(own, key)| Some((own, builtin_method(key, own)?))).next();
-        let hint = found.is_none().then(|| instead(keys[0], name)).flatten();
+        // `log x` of an unknown `x` may write a line.
+        let is_number = of_math.is_some() || keys.len() == 1;
+        let hint = (found.is_none() && is_number).then(|| instead(keys[0], name)).flatten();
         let Some(e) = self.errors.iter_mut().rev().find(is_unknown) else { return };
 
         let Some((own, signature)) = found else {
@@ -318,6 +321,17 @@ impl Checker<'_> {
         // Like a Mutex.Guard.
         if has("value") && args.iter().any(|a| matches!(self.resolve(a), Ty::Con(of, _) if has_in(&of, name))) {
             return Some(format!("write `.value.{name}`: `value` is what it holds"));
+        }
+
+        // How many times each item is there.
+        if let ("Vector", "tally" | "counter" | "frequencies" | "value_counts", [item]) =
+            (builtin_key(tn), as_here.as_str(), &args[..])
+        {
+            let item = self.show(item);
+            let item = item.strip_prefix('&').unwrap_or(&item);
+            return Some(format!(
+                "count in a loop: `counts[item] += 1`, after `let mut counts: Map<{item}, usize> = Map.new`"
+            ));
         }
 
         if let Some(hint) = instead(builtin_key(tn), &as_here) {

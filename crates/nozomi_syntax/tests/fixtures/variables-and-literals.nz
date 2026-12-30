@@ -29,7 +29,7 @@ title.push_str name                        // copies to the heap here
 
 print "hi #{name}"                         // buffered stdout, no allocation
 eprint "bad input: #{line}"                // stderr
-log "hi #{name}"                       // formats into the log, no allocation
+eprint "hi #{name}"                    // formats into the output, no allocation
 let greeting: String = "hi #{name}"    // builds a String: #{} shows the allocation
 Log.debug "world: #{world:?}"
 

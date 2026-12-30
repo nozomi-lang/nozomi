@@ -211,16 +211,6 @@ impl<T> Vector<T?>
     Some out
 
 impl<T: Eq + Hash> Vector<T>
-  let tally self =
-    let mut counts: Map<T, usize> = Map.new
-
-    for item in move self
-      match counts.get_mut item with
-        | Some count -> count += 1
-        | None -> _ = counts.insert item 1
-
-    counts
-
   let to_set self =
     let mut items = Set.new
 

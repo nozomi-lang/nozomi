@@ -1,5 +1,8 @@
 /// Prints the ten most common words in a file.
 let main path =
   let text = try Fs.read path
-  for (word, n) in text.lower.words.tally.top 10
+  let mut counts: Map<String, u32> = Map.new
+  for word in text.lower.words
+    counts[word] += 1
+  for (word, n) in counts.top 10
     print "#{n:>5}  #{word}"

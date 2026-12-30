@@ -11,7 +11,9 @@ orders.sort_by .placed_at                            // `_by` takes a key
 orders.sort_with fun a b -> a.total.cmp b.total      // `_with` takes a comparator
 
 let lowered = text.lower                         // a new String: allocates
-let counts = lowered.words.tally                 // a Map: allocates
+let mut counts: Map<String, u32> = Map.new       // a Map: allocates when it grows
+for word in lowered.words
+  counts[word] += 1
 for (word, n) in counts.top 10                   // a heap of ten
   print "#{n:>5}  #{word}"
 

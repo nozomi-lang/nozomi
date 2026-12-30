@@ -1,0 +1,4 @@
+error[unknown-name]: `log` is not defined
+error[unknown-name]: `log` is not defined
+error[type-mismatch]: a `Vector<String>` has no field or method `tally`
+error[type-mismatch]: a `Vector<String>` has no field or method `tally`

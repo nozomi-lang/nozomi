@@ -368,12 +368,8 @@ impl<'a> Lowerer<'a> {
                         let t = made(self);
                         self.variant(n, f, args, t, want, span)
                     }
-                    "print" | "eprint" | "log" if !args.is_empty() => {
-                        let name = match n.as_str() {
-                            "print" => "print",
-                            "eprint" => "eprint",
-                            _ => "log",
-                        };
+                    "print" | "eprint" if !args.is_empty() => {
+                        let name = if n == "print" { "print" } else { "eprint" };
 
                         self.check_borrow(&args[0].1);
                         let x = self.arg(&args[0].1, None);

@@ -1374,10 +1374,10 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Is this `print`, `eprint`, `log` or `String.from`?
+    /// Is this `print`, `eprint` or `String.from`?
     fn makes_text(&self, f: &Expr) -> bool {
         match &f.kind {
-            ExprKind::Name(n) => matches!(n.as_str(), "print" | "eprint" | "log") && self.free_fn(n).is_none(),
+            ExprKind::Name(n) => matches!(n.as_str(), "print" | "eprint") && self.free_fn(n).is_none(),
             ExprKind::Field(of, name) => name == "from" && matches!(&of.kind, ExprKind::Name(n) if n == "String"),
             _ => false,
         }
@@ -1714,7 +1714,7 @@ impl<'a> Checker<'a> {
                     None => Ty::Error,
                 };
             }
-            "print" | "eprint" | "log" => {
+            "print" | "eprint" => {
                 let shown = self.fresh(Kind::Any, span);
                 self.need(&shown, "Display", span);
                 return fn_ty(vec![shown], unit());
@@ -1759,6 +1759,13 @@ impl<'a> Checker<'a> {
             let e = self.error("unknown-name", span, format!("`{n}` is not defined"));
             e.help = Some(format!("it is called `{own}`"));
             e.fix = Fix::replace(Applies::Machine, span.clone(), own);
+            return Ty::Error;
+        }
+
+        if n == "log" {
+            let e = self.error("unknown-name", span, message);
+            e.help = Some("write `eprint`, which writes a line to the errors".into());
+            e.fix = Fix::replace(Applies::Maybe, span.clone(), "eprint");
             return Ty::Error;
         }
 

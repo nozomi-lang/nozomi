@@ -25,7 +25,7 @@ pub type Span = std::ops::Range<usize>;
 
 /// Every stand-in.
 pub const STAND_INS: &[&str] = &[
-    "print x", "eprint x", "log x", "drop x", "replace &mut x y",
+    "print x", "eprint x", "drop x", "replace &mut x y",
     "String: len is_empty lower upper trim trim_start trim_end lines words chars bytes parse clone share push_str push insert remove clear contains starts_with ends_with split replace repeat find find_from parse_base get",
     "Vector: len is_empty pop first last last_mut clone share sum count max min reverse reversed sort enumerate push get contains insert remove swap split_off map filter fold any all find join zip sort_by sort_with par_sort par_sort_by par_sort_with extend take skip",
     "Map: len is_empty keys values clone get get_mut insert remove contains_key",
@@ -74,7 +74,6 @@ pub fn unix_millis() -> i64 {
 pub const PRELUDE: &[(&str, &str)] = &[
     ("print", "T -> ()"),
     ("eprint", "T -> ()"),
-    ("log", "T -> ()"),
     ("drop", "T -> ()"),
     ("replace", "T -> T -> T"),
     ("assert", "bool -> ()"),
@@ -1185,12 +1184,6 @@ pub fn call<'a>(
         "eprint" => {
             let v = it.displayed(a(0)?, span)?;
             let s = format!("{}\n", display(&v));
-            it.write_err(&s);
-            Ok(Value::Unit)
-        }
-        "log" => {
-            let v = it.displayed(a(0)?, span)?;
-            let s = format!("[log] {}\n", display(&v));
             it.write_err(&s);
             Ok(Value::Unit)
         }

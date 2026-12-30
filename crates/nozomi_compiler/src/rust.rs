@@ -3323,7 +3323,7 @@ impl{args} nz::Show for {name}{args} {{
                 self.expr(&xs[0]);
                 put!(self, ")");
             }
-            "print" | "eprint" | "log" => {
+            "print" | "eprint" => {
                 put!(self, "{{ let mut whole = nz::line(); let text = &mut whole; ");
 
                 match &xs[0].kind {

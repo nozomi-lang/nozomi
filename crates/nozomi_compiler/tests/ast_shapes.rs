@@ -19,8 +19,8 @@ fn dot_binds_tighter_than_application() {
     check("a.m x\n", "(call (. a m) x)");
     check("notify order.id Time.now\n", "(call notify (. order id) (. Time now))");
     check(
-        "let words = text.lower.words.tally.top 10\n",
-        "(let words (call (. (. (. (. text lower) words) tally) top) 10))",
+        "let words = text.lower.words.sorted.top 10\n",
+        "(let words (call (. (. (. (. text lower) words) sorted) top) 10))",
     );
 }
 

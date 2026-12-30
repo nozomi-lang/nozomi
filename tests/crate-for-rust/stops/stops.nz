@@ -40,7 +40,7 @@ let chains items =
   let (a, b) = copies.partition fun item -> item < &items[2]
   let groups = items.group_by fun item -> item.clone
   let pairs = (items.zip items).map fun (a, b) -> (a.clone, b.clone)
-  some.len + a.len + b.len + groups.len + pairs.len + items.tally.len
+  some.len + a.len + b.len + groups.len + pairs.len + items.to_set.len
 
 let maps items =
   let mut names: Map<Touchy, Vector<Touchy>> = Map.new

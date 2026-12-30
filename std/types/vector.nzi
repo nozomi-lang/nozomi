@@ -168,8 +168,6 @@ impl Vector<T>
   val partition : &self -> (&T -> bool) -> (Vector<&T>, Vector<&T>)
   /// The items with the same key together, in a Map.
   val group_by<K: Eq + Hash> : &self -> (&T -> K) -> Map<K, Vector<&T>>
-  /// How many times each item is there.
-  val tally : &self -> Map<&T, usize>
   /// The items as a Set, each only once.
   val to_set : &self -> Set<&T>
   /// The items as one text, with another one between them: `words.join ", "`.

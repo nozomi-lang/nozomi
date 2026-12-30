@@ -70,7 +70,10 @@ let async serve listener wait =
 
 let main () =
   let text = try Fs.read (try Args.get 1)
-  for (word, n) in text.lower.words.tally.top 10
+  let mut counts: Map<String, u32> = Map.new
+  for word in text.lower.words
+    counts[word] += 1
+  for (word, n) in counts.top 10
     print "#{n}  #{word}"
   Ok ()
 

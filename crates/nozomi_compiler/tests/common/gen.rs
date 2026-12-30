@@ -630,8 +630,8 @@ impl Gen<'_> {
                 let cv = self.fresh("cv");
                 self.line(&format!("let {cv}: Vector<i32> = [1, 2, 3, 2, 1]"));
                 self.line(&format!("let {cv}_fm = {cv}.flat_map (fun k -> [k, k +% 1]) |> .take 4"));
-                self.line(&format!("let {cv}_t = {cv}.tally"));
-                self.line(&format!("print \"#{{{cv}_fm:?}} #{{{cv}_t.get 2:?}}\""));
+                self.line(&format!("let {cv}_t = {cv}.to_set"));
+                self.line(&format!("print \"#{{{cv}_fm:?}} #{{{cv}_t.contains 2}}\""));
             }
             _ => {
                 let st = self.fresh("st");

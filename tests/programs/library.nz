@@ -31,7 +31,7 @@ let main () =
   print "#{xs.flat_map (fun x -> [x, x]):?} #{xs.fold 0 (+)} #{xs.any (_ > 3)} #{xs.all (_ > 3)} #{xs.find (_ > 3):?} #{xs.position (_ > 3):?}"
   print "#{xs.sum} #{xs.min:?} #{xs.max:?} #{xs.min_by (fun x -> x % 3):?} #{xs.max_by (fun x -> x % 3):?} #{xs.top 2:?} #{xs.top_by 2 (fun x -> x % 3):?}"
   print "#{xs.take 2:?} #{xs.skip 2:?} #{xs.take_while (_ != 2):?} #{xs.skip_while (_ != 2):?} #{xs.zip xs:?} #{xs.enumerate:?}"
-  print "#{xs.chunks 3:?} #{xs.windows 3:?} #{xs.partition (_ > 2):?} #{xs.group_by (fun x -> x % 2):?} #{xs.tally:?} #{xs.to_set.len} #{xs.join "-"}"
+  print "#{xs.chunks 3:?} #{xs.windows 3:?} #{xs.partition (_ > 2):?} #{xs.group_by (fun x -> x % 2):?} #{xs.to_set.len} #{xs.join "-"}"
   xs.clear
   let mut m: Map<String, u32> = Map.new
   _ = m.insert "a" 1

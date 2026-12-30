@@ -42,7 +42,7 @@ let check order =
   fail .Empty if order.items.is_empty
   let Some address = order.address else fail .NoAddress order.id
   fail .TooHeavy order.weight if order.weight > address.region.max_weight
-  log "order #{order.id} checked" // ends in a statement: the result is Ok ()
+  eprint "order #{order.id} checked" // ends in a statement: the result is Ok ()
 
 let label = if count == 1 then "item" else "items"
 
@@ -53,7 +53,7 @@ let fee =
   else
     carrier.standard_fee order.weight
 
-if verbose then log "tick #{n}"
+if verbose then eprint "tick #{n}"
 
 if order.is_late then
   notify_customer order

@@ -1781,14 +1781,14 @@ impl Builder<'_> {
     }
 
     fn std(&mut self, name: &str, xs: &[Expr], e: &Expr) -> Option<usize> {
-        if let ("print" | "eprint" | "log", Kind::Ref(x)) = (name, &xs.first().map_or(&Kind::Unit, |x| &x.kind)) {
+        if let ("print" | "eprint", Kind::Ref(x)) = (name, &xs.first().map_or(&Kind::Unit, |x| &x.kind)) {
             if let Kind::Format(parts) = &x.kind {
                 self.holes(parts, &e.span);
                 return None;
             }
         }
 
-        let is_statement = matches!(name, "print" | "eprint" | "log" | "assert");
+        let is_statement = matches!(name, "print" | "eprint" | "assert");
         let is_step = name.starts_with("steps.") || matches!(name, "items.copied" | "items.borrowed" | "items.owned");
         self.scope_as(Scope { locals: Vec::new(), is_statement, is_std: !is_step }, |b| {
             let first = b.nodes.len();
@@ -1915,7 +1915,7 @@ impl Builder<'_> {
             let is_there = of.span.start <= node.span.start && node.span.end <= of.span.end;
 
             if is_there && matches!(node.act, Act::Borrow { .. }) && (is_new || node.part.is_some()) {
-                // In `text.words |> .tally` the words can be copied, but not a Map with them.
+                // In `text.words |> .to_set` the words can be copied, but not a Set with them.
                 let copy = copy.clone().or(node.part.take().and_then(|p| p.copy));
                 node.part = Some(TextPart { kind, span: e.span.clone(), copy, is_field: false });
             }

@@ -320,7 +320,7 @@ fn copied(t: &Ty, names: &mut impl Iterator<Item = char>) -> Option<(String, Str
     Some((name.to_string(), value))
 }
 
-/// The list of parts that a chain starts with: `text.words` in `text.words |> .tally`.
+/// The list of parts that a chain starts with: `text.words` in `text.words |> .to_set`.
 fn list_of_parts(e: &Expr) -> Option<&Expr> {
     match &e.kind {
         Kind::Ref(b) | Kind::Deref(b) | Kind::Move(b) | Kind::Copy(b) => list_of_parts(b),

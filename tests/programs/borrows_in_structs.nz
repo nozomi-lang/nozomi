@@ -23,9 +23,11 @@ let main () =
   print "#{long:?}"
   let twice = xs.flat_map (fun x -> [x, x])
   print twice.len
-  let counts = xs.tally
+  let mut counts: Map<&Held, usize> = Map.new
+  for x in &xs
+    counts[x] += 1
   print "#{counts.get (Held { word: &words[0] }):?} #{counts.len}"
-  print "#{xs.map (fun x -> x.word) |> .tally |> .len}"
+  print "#{xs.map (fun x -> x.word) |> .to_set |> .len}"
 
   let found = index words
   print "#{found.all.get words[0]:?}"

@@ -21,7 +21,10 @@ let main () =
   print "#{(people.max_by (fun p -> p.age)).unwrap.name} #{(people.min_by (fun p -> p.age)).unwrap.name}"
   for p in people.top_by 2 (fun p -> p.age)
     print p.name
-  for (word, n) in "b a c a b a".words.tally.top 2
+  let mut counts: Map<&String, usize> = Map.new
+  for word in "b a c a b a".words
+    counts[word] += 1
+  for (word, n) in counts.top 2
     print "#{word} #{n}"
   let texts = ["1", "x", "3"]
   print "#{texts.filter_map (fun s -> s.split_once "x"):?}"

@@ -906,7 +906,7 @@ impl<'a> Lowerer<'a> {
             self.borrows.insert(at, borrows_in(ty));
         } else {
             // A function is lowered once for the types it has alone, and those say nothing
-            // about the borrows that its callers give: `tally text.words`.
+            // about the borrows that its callers give: `count text.words`.
             let new = borrows_in(ty);
             let known = self.borrows.entry(at).or_insert_with(|| new.clone());
 

@@ -128,8 +128,6 @@ let all_first (xs: &Vector<i64>) =
   print "#{xs.map a |> .top 2:?}"
   title "group_by"
   print "#{xs.map a |> .group_by (fun n -> b (n % 2)) |> .len}"
-  title "tally"
-  print "#{xs.map a |> .tally |> .len}"
   title "to_set"
   print "#{xs.map a |> .to_set |> .len}"
   title "clone"
