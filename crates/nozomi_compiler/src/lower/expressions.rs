@@ -857,7 +857,7 @@ impl<'a> Lowerer<'a> {
         // `let find = fun name -> people.get name` gives a `&Person?`.
         let is_stored = matches!(want_stored, Some(Ty::Stored(_)));
         let is_exact = is_stored || self.gives_this.is_some_and(|f| std::ptr::eq(f, e));
-        let ret = if is_exact || self.holds(&ret) { ret } else { bx(self.held_result(&Arg::Ast(e), &ps, &ret)) };
+        let ret = if is_exact || self.holds(&ret) { ret } else { bx(self.own_result(e, &ps, &ret)) };
         let want = Ty::Fn(ps.clone(), ret.clone());
 
         if ps.iter().any(|p| matches!(p.strip(), Ty::Fn(_, ret) if self.holds(ret))) {

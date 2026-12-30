@@ -398,14 +398,27 @@ impl<'a> Lowerer<'a> {
         ty
     }
 
-    /// The same for what a closure gives, if it takes `params`.
+    /// The same for what a function gives, if it takes `params`. If that is a closure, it is lowered
+    /// next, and doesn't have to ask again.
     pub(super) fn held_result(&mut self, f: &Arg<'a>, params: &[Ty], plain: &Ty) -> Ty {
         let Arg::Ast(f) = f else { return plain.clone() };
+        let f: E = if let ExprKind::Move(f) = &f.kind { f } else { f };
+        let held = self.result_of(f, params, plain);
 
-        if let ExprKind::Move(f) = &f.kind {
-            return self.held_result(&Arg::Ast(f), params, plain);
+        if matches!(f.kind, ExprKind::Closure { .. } | ExprKind::Function(_)) {
+            self.asked_results.insert(f, (params.to_vec(), held.clone()));
         }
 
+        held
+    }
+    /// The same for a closure that is lowered now.
+    pub(super) fn own_result(&mut self, f: E<'a>, params: &[Ty], plain: &Ty) -> Ty {
+        match self.asked_results.remove(&(f as *const _)) {
+            Some((of, held)) if of == params && held == *plain => held,
+            _ => self.result_of(f, params, plain),
+        }
+    }
+    fn result_of(&mut self, f: E<'a>, params: &[Ty], plain: &Ty) -> Ty {
         let is_number = self.is_copy(plain);
 
         if is_number && !params.iter().any(|t| self.has_mut_inside(t)) {

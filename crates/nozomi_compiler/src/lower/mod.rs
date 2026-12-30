@@ -263,6 +263,8 @@ struct Lowerer<'a> {
     /// The call in the last `let place: &mut Place = (world.one id).unwrap`, how many
     /// Options and Results are taken off what it gives, and the written type.
     annotated: Option<(Span, usize, Ty)>,
+    /// What the closures that come next were asked for: their parameters, and what they give.
+    asked_results: HashMap<*const ast::Expr, (Vec<Ty>, Ty)>,
     /// The function that is being made a value.
     value_of: Option<E<'a>>,
     /// The function whose result has to be of the type that is wanted.
@@ -385,6 +387,7 @@ fn lower_from<'a>(
         mutable: HashMap::new(),
         changed_names: HashSet::new(),
         guards: guards::Guards::default(),
+        asked_results: HashMap::new(),
         value_of: None,
         gives_this: None,
         cx: Ctx::default(),
