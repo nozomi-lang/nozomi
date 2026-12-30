@@ -270,16 +270,18 @@ pub struct TypeInfo<'a> {
     pub deriving: Vec<String>,
     pub collection: Option<crate::link::Collection>,
     pub methods: RefCell<HashMap<String, &'a FnDef>>,
-    /// The traits that it has an `impl` for.
-    pub by_hand: RefCell<Vec<String>>,
+    pub by_hand: Cell<ByHand>,
     /// The program gives it an `impl Drop`.
     pub has_destructor: Cell<bool>,
 }
 
-impl TypeInfo<'_> {
-    pub fn is_by_hand(&self, trait_name: &str) -> bool {
-        self.by_hand.borrow().iter().any(|name| name == trait_name)
-    }
+/// What a type has an `impl` for, instead of a `deriving`.
+#[derive(Clone, Copy, Default)]
+pub struct ByHand {
+    /// The method that says if two are equal: `eq`, or `cmp` if there is only an order.
+    pub eq: Option<&'static str>,
+    pub ord: bool,
+    pub clone: bool,
 }
 
 pub struct Obj<'a> {

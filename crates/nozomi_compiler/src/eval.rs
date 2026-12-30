@@ -147,6 +147,8 @@ pub struct Interp<'a> {
     library: Vec<Span>,
     pub types: HashMap<String, Rc<TypeInfo<'a>>>,
     traits: HashMap<String, &'a TraitDef>,
+    /// Does a type have an `impl Clone`?
+    clones_by_hand: bool,
     pub globals: Env<'a>,
     /// Variant name -> the enums that declare it.
     variants: HashMap<String, Vec<(Rc<TypeInfo<'a>>, usize)>>,
@@ -261,6 +263,7 @@ impl<'a> Interp<'a> {
         Interp {
             types: HashMap::new(),
             traits: HashMap::new(),
+            clones_by_hand: false,
             globals: Scope::new(None),
             variants: HashMap::new(),
             builtin_types: RefCell::new(HashMap::new()),
@@ -478,7 +481,7 @@ impl<'a> Interp<'a> {
                         deriving: s.deriving.clone(),
                         collection: crate::link::collection(s, &self.library),
                         methods: RefCell::new(HashMap::new()),
-                        by_hand: RefCell::new(Vec::new()),
+                        by_hand: Cell::default(),
                         has_destructor: Cell::new(false),
                     });
                     self.types.insert(s.name.clone(), ty);
@@ -507,7 +510,7 @@ impl<'a> Interp<'a> {
                         deriving: e.deriving.clone(),
                         collection: None,
                         methods: RefCell::new(HashMap::new()),
-                        by_hand: RefCell::new(Vec::new()),
+                        by_hand: Cell::default(),
                         has_destructor: Cell::new(false),
                     });
 
@@ -563,7 +566,20 @@ impl<'a> Interp<'a> {
                         }
                     }
 
-                    ty.by_hand.borrow_mut().push(trait_name);
+                    let mut by_hand = ty.by_hand.get();
+
+                    match trait_name.as_str() {
+                        "Eq" => by_hand.eq = Some("eq"),
+                        "Ord" => {
+                            let has_eq = by_hand.eq.is_some() || ty.deriving.iter().any(|d| d == "Eq");
+                            by_hand.eq = if has_eq { by_hand.eq } else { Some("cmp") };
+                            by_hand.ord = true;
+                        }
+                        "Clone" => (by_hand.clone, self.clones_by_hand) = (true, true),
+                        _ => {}
+                    }
+
+                    ty.by_hand.set(by_hand);
                 }
             }
         }
@@ -593,7 +609,7 @@ impl<'a> Interp<'a> {
                     deriving: Vec::new(),
                     collection: None,
                     methods: RefCell::new(HashMap::new()),
-                    by_hand: RefCell::new(Vec::new()),
+                    by_hand: Cell::default(),
                     has_destructor: Cell::new(false),
                 })
             })
@@ -2618,32 +2634,24 @@ impl<'a> Interp<'a> {
         }
     }
 
-    /// What the program's own `eq` or `cmp` says of two values, if their type has one.
-    pub fn by_hand(
-        &mut self,
-        v: &Value<'a>,
-        trait_name: &str,
-        method: &str,
-        other: &Value<'a>,
-        span: &Span,
-    ) -> R<'a, Option<Value<'a>>> {
-        if !v.ty().is_some_and(|ty| ty.is_by_hand(trait_name)) {
-            return Ok(None);
-        }
-
+    /// `v.method other`, for the program's own `eq` and `cmp`.
+    pub fn call_with(&mut self, v: &Value<'a>, method: &str, other: &Value<'a>, span: &Span) -> R<'a, Value<'a>> {
         let method = self.member(v, method, span)?;
-        self.apply(&method, vec![(None, other.read())], span).map(Some)
+        self.apply(&method, vec![(None, other.clone())], span)
     }
 
     /// `.clone`: a deep copy, with the `clone` that the program wrote for what is inside.
     pub fn cloned(&mut self, v: &Value<'a>, span: &Span) -> R<'a, Value<'a>> {
-        if v.ty().is_some_and(|ty| ty.is_by_hand("Clone")) {
+        if !self.clones_by_hand {
+            return Ok(v.deep_clone());
+        }
+
+        if v.ty().is_some_and(|ty| ty.by_hand.get().clone) {
             return self.call_member(v, "clone", span);
         }
 
         let mut all = |items: &RefCell<Vec<Value<'a>>>| {
-            let items = items.borrow().clone();
-            items.iter().map(|item| self.cloned(item, span)).collect::<R<'a, Vec<_>>>()
+            items.borrow().iter().map(|item| self.cloned(item, span)).collect::<R<'a, Vec<_>>>()
         };
 
         Ok(match v {

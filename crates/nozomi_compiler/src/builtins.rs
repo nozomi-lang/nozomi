@@ -406,17 +406,23 @@ pub fn zero_like<'a>(v: &Value<'a>) -> Value<'a> {
     }
 }
 
-/// `==`, also the one that the program wrote for a type.
+/// `==` with the `eq` or the `cmp` that the program wrote for a type.
+#[cold]
+fn own_eq<'a>(it: &mut Interp<'a>, method: &str, a: &Value<'a>, b: &Value<'a>, span: &Span) -> R<'a, bool> {
+    match it.call_with(a, method, b, span)? {
+        Value::Bool(is_equal) => Ok(is_equal),
+        order => Ok(compare(it, &order, &Value::Int(0), span)?.is_eq()),
+    }
+}
+
+/// The order that the program wrote for a type.
+#[cold]
+fn own_order<'a>(it: &mut Interp<'a>, a: &Value<'a>, b: &Value<'a>, span: &Span) -> R<'a, Ordering> {
+    let order = it.call_with(a, "cmp", b, span)?;
+    compare(it, &order, &Value::Int(0), span)
+}
+
 pub fn values_eq<'a>(it: &mut Interp<'a>, a: &Value<'a>, b: &Value<'a>, span: &Span) -> R<'a, bool> {
-    if let Some(result) = it.by_hand(a, "Eq", "eq", b, span)? {
-        return Ok(matches!(result, Value::Bool(true)));
-    }
-
-    // An order alone gives `==` too.
-    if a.ty().is_some_and(|ty| ty.is_by_hand("Ord") && !ty.deriving.iter().any(|d| d == "Eq")) {
-        return Ok(compare(it, a, b, span)?.is_eq());
-    }
-
     Ok(match (a, b) {
         (Value::Unit, Value::Unit) => true,
         (Value::Bool(x), Value::Bool(y)) => x == y,
@@ -475,6 +481,10 @@ pub fn values_eq<'a>(it: &mut Interp<'a>, a: &Value<'a>, b: &Value<'a>, span: &S
             true
         }
         (Value::Variant(x), Value::Variant(y)) => {
+            if let Some(method) = x.ty.as_ref().and_then(|ty| ty.by_hand.get().eq) {
+                return own_eq(it, method, a, b, span);
+            }
+
             if x.name != y.name {
                 return Ok(false);
             }
@@ -492,6 +502,10 @@ pub fn values_eq<'a>(it: &mut Interp<'a>, a: &Value<'a>, b: &Value<'a>, span: &S
         (Value::Struct(x), Value::Struct(y)) => {
             if !Rc::ptr_eq(&x.ty, &y.ty) {
                 return err(span, format!("`==` needs the same type on both sides: {} and {}", x.ty.name, y.ty.name));
+            }
+
+            if let Some(method) = x.ty.by_hand.get().eq {
+                return own_eq(it, method, a, b, span);
             }
 
             let (fx, fy) = (x.fields.borrow(), y.fields.borrow());
@@ -592,13 +606,17 @@ fn sorted<'a, T>(mut left: Vec<T>, compare: &mut impl FnMut(&T, &T) -> R<'a, Ord
     Ok(all)
 }
 
+/// Most values are numbers, and a call for each of them takes time.
+#[inline]
 pub fn compare<'a>(it: &mut Interp<'a>, a: &Value<'a>, b: &Value<'a>, span: &Span) -> R<'a, Ordering> {
-    if let Some(order) = it.by_hand(a, "Ord", "cmp", b, span)? {
-        return compare(it, &order, &Value::Int(0), span);
+    match (a, b) {
+        (Value::Int(x), Value::Int(y)) => Ok(x.cmp(y)),
+        _ => compare_others(it, a, b, span),
     }
+}
 
+fn compare_others<'a>(it: &mut Interp<'a>, a: &Value<'a>, b: &Value<'a>, span: &Span) -> R<'a, Ordering> {
     Ok(match (a, b) {
-        (Value::Int(x), Value::Int(y)) => x.cmp(y),
         (Value::Int(_) | Value::Large(_), Value::Int(_) | Value::Large(_)) => a.as_whole().cmp(&b.as_whole()),
         (Value::Float(_), Value::Float(_)) | (Value::Single(_), Value::Single(_)) => {
             match a.as_float().partial_cmp(&b.as_float()) {
@@ -611,11 +629,23 @@ pub fn compare<'a>(it: &mut Interp<'a>, a: &Value<'a>, b: &Value<'a>, span: &Spa
         (Value::Str(x), Value::Str(y)) => x.borrow().cmp(&y.borrow()),
         (Value::Tuple(x), Value::Tuple(y)) => compare_in_order(it, &x.borrow(), &y.borrow(), span)?,
         (Value::List(x), Value::List(y)) => compare_in_order(it, &x.borrow(), &y.borrow(), span)?,
-        (Value::Struct(x), Value::Struct(y)) => compare_in_order(it, &x.fields.borrow(), &y.fields.borrow(), span)?,
-        (Value::Variant(x), Value::Variant(y)) => match variant_place(x).cmp(&variant_place(y)) {
-            Ordering::Equal => compare_in_order(it, &x.fields.borrow(), &y.fields.borrow(), span)?,
-            order => order,
-        },
+        (Value::Struct(x), Value::Struct(y)) => {
+            if x.ty.by_hand.get().ord {
+                return own_order(it, a, b, span);
+            }
+
+            compare_in_order(it, &x.fields.borrow(), &y.fields.borrow(), span)?
+        }
+        (Value::Variant(x), Value::Variant(y)) => {
+            if x.ty.as_ref().is_some_and(|ty| ty.by_hand.get().ord) {
+                return own_order(it, a, b, span);
+            }
+
+            match variant_place(x).cmp(&variant_place(y)) {
+                Ordering::Equal => compare_in_order(it, &x.fields.borrow(), &y.fields.borrow(), span)?,
+                order => order,
+            }
+        }
         (Value::Lent(_), _) | (_, Value::Lent(_)) => compare(it, &a.read(), &b.read(), span)?,
         (x, y) => return err(span, format!("can't order a {} and a {}", x.type_name(), y.type_name())),
     })
