@@ -1,0 +1,40 @@
+struct Person
+  name: String
+  rooms: Vector<u32>
+
+/// A name after `as` stands for the value itself, as a name alone does.
+let main () =
+  let mut numbers = [1u32, 2]
+
+  match &mut numbers with
+    | _ as whole -> whole = [5]
+
+  print "#{numbers:?}"
+
+  let _ as same = &mut numbers
+  same = [6, 7]
+  print "#{numbers:?}"
+
+  let mut word = Some "a"
+
+  if let _ as whole = &mut word then
+    whole = None
+
+  print "#{word:?}"
+
+  let mut ada = Person { name: "Ada", rooms: [1] }
+
+  match &mut ada.rooms with
+    | _ as rooms ->
+      rooms.push 2
+      rooms = [3]
+
+  print "#{ada.name} #{ada.rooms:?}"
+
+  let mut rows = [[1u32], [2]]
+
+  for mut row in rows
+    match &mut row with
+      | _ as all -> all = [8]
+
+  print "#{rows:?}"

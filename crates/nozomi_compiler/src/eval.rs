@@ -630,17 +630,12 @@ impl<'a> Interp<'a> {
             Stmt::Let { pat, value, else_, span, .. } => {
                 let (v, at) = self.locate_borrow(value, env)?;
 
-                if let Some((name, slot)) = alias(pat, at) {
-                    env.define(name, slot);
-                    return Ok(());
-                }
-
                 // `let (name, n) = &mut pair`: both are places in it.
                 let in_place = !matches!(pat.kind, PatKind::Bind { .. }) && is_mut_ref(value);
                 let v = if in_place { v } else { v.copied() };
                 let mut binds = Vec::new();
 
-                if self.match_pat(pat, &v, None, in_place, &mut binds)? {
+                if self.match_whole(pat, &v, at, in_place, &mut binds)? {
                     for (n, s) in binds {
                         env.define(&n, s);
                     }
@@ -1187,7 +1182,7 @@ impl<'a> Interp<'a> {
                 return Ok(true);
             }
 
-            return self.match_pat(pat, &at.get(), None, true, binds);
+            return self.match_whole(pat, &at.get(), Some((**at).clone()), true, binds);
         }
 
         match &pat.kind {
@@ -1341,6 +1336,48 @@ impl<'a> Interp<'a> {
                     Ok(false)
                 }
             }
+        }
+    }
+
+    /// The same for `let n = &mut x`, `if let` and `match`. `at` is the place of the whole value, which a
+    /// name for all of it stands for.
+    fn match_whole(
+        &mut self,
+        pat: &'a Pat,
+        v: &Value<'a>,
+        at: Option<Slot<'a>>,
+        mutable: bool,
+        binds: &mut Vec<(String, Slot<'a>)>,
+    ) -> R<'a, bool> {
+        let Some(at) = at else { return self.match_pat(pat, v, None, mutable, binds) };
+
+        match &pat.kind {
+            PatKind::Bind { name, mutable: false } => {
+                binds.push((name.clone(), at));
+                Ok(true)
+            }
+            PatKind::As(inner, name) => {
+                let fits = self.match_whole(inner, v, Some(at.clone()), mutable, binds)?;
+
+                if fits {
+                    binds.push((name.clone(), at));
+                }
+
+                Ok(fits)
+            }
+            PatKind::Or(alts) => {
+                for alt in alts {
+                    let mut trial = Vec::new();
+
+                    if self.match_whole(alt, v, Some(at.clone()), mutable, &mut trial)? {
+                        binds.extend(trial);
+                        return Ok(true);
+                    }
+                }
+
+                Ok(false)
+            }
+            _ => self.match_pat(pat, v, None, mutable, binds),
         }
     }
 
@@ -1594,12 +1631,7 @@ impl<'a> Interp<'a> {
                 let (v, at) = self.locate_borrow(value, env)?;
                 let mut binds = Vec::new();
 
-                if let Some((name, slot)) = alias(pat, at) {
-                    let scope = Scope::new(Some(env.clone()));
-                    scope.define(name, slot);
-                    let given = self.eval(then, &scope)?;
-                    Ok(if else_.is_some() { given } else { Value::Unit })
-                } else if self.match_pat(pat, &v, None, is_mut_ref(value), &mut binds)? {
+                if self.match_whole(pat, &v, at, is_mut_ref(value), &mut binds)? {
                     let scope = Scope::new(Some(env.clone()));
 
                     for (n, s) in binds {
@@ -1685,9 +1717,7 @@ impl<'a> Interp<'a> {
         for arm in arms {
             let mut binds = Vec::new();
 
-            if let Some((name, slot)) = alias(&arm.pat, at.clone()) {
-                binds.push((name.to_string(), slot));
-            } else if !self.match_pat(&arm.pat, v, None, mutable, &mut binds)? {
+            if !self.match_whole(&arm.pat, v, at.clone(), mutable, &mut binds)? {
                 continue;
             }
 
@@ -3421,15 +3451,6 @@ fn bound<'a>(v: &Value<'a>, place: Option<(Container<'a>, usize)>, mutable: bool
     match place {
         Some((of, i)) if mutable => Slot::Place(of, i),
         _ => Slot::own(v.copied()),
-    }
-}
-
-/// `let n = &mut x`, and the same in `if let` and `match`: the name stands for
-/// the place itself.
-fn alias<'a, 'p>(pat: &'p Pat, at: Option<Slot<'a>>) -> Option<(&'p str, Slot<'a>)> {
-    match &pat.kind {
-        PatKind::Bind { name, mutable: false } => Some((name, at?)),
-        _ => None,
     }
 }
 
