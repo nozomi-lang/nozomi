@@ -1,0 +1,22 @@
+error[type-mismatch]: this subtracts from a function
+error[type-mismatch]: this multiplies a function
+error[type-mismatch]: this takes 3 arguments, but 2 were given
+error[type-mismatch]: this takes 2 arguments, but 1 was given
+error[type-mismatch]: this takes 2 arguments, but 1 was given
+error[type-mismatch]: this takes 3 arguments, but 1 was given
+error[type-mismatch]: this takes 2 arguments, but 1 was given
+error[type-mismatch]: this takes 2 arguments, but 1 was given
+error[type-mismatch]: this takes 2 arguments, but 1 was given
+error[type-mismatch]: this takes 2 arguments, but 1 was given
+error[type-mismatch]: this takes 2 arguments, but 1 was given
+error[type-mismatch]: this subtracts from a function
+error[type-mismatch]: this subtracts from a function
+error[type-mismatch]: this takes 3 arguments, but 1 was given
+error[type-mismatch]: this subtracts from a function
+error[type-mismatch]: this takes 2 arguments, but 1 was given
+error[type-mismatch]: this subtracts from a function
+error[type-mismatch]: this takes 2 arguments, but 1 was given
+error[type-mismatch]: this takes 2 arguments, but 1 was given
+error[type-mismatch]: this subtracts from a function
+error[type-mismatch]: this multiplies a function
+error[type-mismatch]: this takes 2 arguments, but 1 was given

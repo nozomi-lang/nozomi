@@ -138,6 +138,8 @@ impl Parser<'_> {
                 break;
             }
 
+            let sign = self.peek().span.clone();
+
             let rhs = self.node(NodeKind::BinOp, |p| {
                 p.bump();
                 if op == BinOp::Eq && p.at_p(Punct::Assign) && p.peek().touches {
@@ -152,12 +154,36 @@ impl Parser<'_> {
 
                 Ok(rhs)
             })?;
+
+            if op == BinOp::Sub {
+                self.negative_argument(&lhs, sign, &rhs);
+            }
+
             // `>>` between functions is composition; the run time
             // decides, since both read the same.
             lhs = Expr { kind: ExprKind::Binary(op, Box::new(lhs), Box::new(rhs)), span: self.span_from(start) };
         }
 
         Ok(lhs)
+    }
+
+    /// `f 0 -200 100` reads as `f 0 - (200 100)`, and a number can't be called.
+    fn negative_argument(&mut self, before: &Expr, sign: Span, after: &Expr) {
+        let ExprKind::Call(number, _) = &after.kind else { return };
+        let mut called = before;
+
+        while let ExprKind::Binary(_, _, last) = &called.kind {
+            called = last;
+        }
+
+        let is_number = matches!(number.kind, ExprKind::Int(..) | ExprKind::Float(..));
+
+        if is_number && matches!(called.kind, ExprKind::Call(..) | ExprKind::Name(_) | ExprKind::Field(..)) {
+            let new = format!("(-{})", &self.src[number.span.clone()]);
+            let message = "a negative number needs parentheses as an argument";
+            let place = sign.start..number.span.end;
+            self.mistake(place.clone(), message, &format!("write `{new}`"), vec![(place, new)]);
+        }
     }
 
     fn at_power(&self) -> bool {

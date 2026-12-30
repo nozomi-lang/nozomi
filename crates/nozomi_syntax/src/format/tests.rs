@@ -2215,6 +2215,14 @@ fn a_chain_goes_on_left_of_the_arms_in_it() {
     )]);
 }
 
+/// `f 0 - 200 100` would hide what was meant.
+#[test]
+fn a_sign_before_an_argument_stays_with_its_number() {
+    let kept = ["let n = f 0 -200 100\n", "let n = f -1 b\n"];
+    becomes(&kept.map(|source| (source, source)));
+    becomes(&[("let n = f a -1\nlet m = a -b\n", "let n = f a - 1\nlet m = a - b\n")]);
+}
+
 #[test]
 fn a_product_with_a_dereference_keeps_its_space() {
     assert_eq!(format("let square x = x*  *x\n"), "let square x = x * *x\n");

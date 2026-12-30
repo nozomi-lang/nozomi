@@ -39,6 +39,13 @@ pub(super) fn operator_spacing(source: &str) -> String {
             continue; // a recovered fragment without a real operator
         };
         let op_range = tree.node(op_child).range.clone();
+
+        // The sign in `f 0 -200 100` shows what was meant.
+        let is_sign = &source[op_range.clone()] == "-";
+        if is_sign && parse.errors.iter().any(|e| e.range.start == op_range.start) {
+            continue;
+        }
+
         let Some(index) = lexed.tokens.iter().position(|token| token.range.start == op_range.start) else {
             continue;
         };

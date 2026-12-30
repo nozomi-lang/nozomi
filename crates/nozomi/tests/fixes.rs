@@ -2047,3 +2047,35 @@ fn a_number_is_made_of_bytes() {
     ];
     assert_eq!(hints_for("type-errors/numbers_from_bytes.nz"), expected);
 }
+
+/// `f a -b` is a subtraction, so it's one error, also after `nozomi fmt` has put a space there.
+#[test]
+fn a_negative_argument_gets_parentheses() {
+    let program = |line: &str| {
+        format!(
+            "let add (a: i32) (b: i32) (c: i32) : i32 = a + b + c\n\nlet main () =\n  let b = &2i32\n  let xs = [1i32]\n  \
+             print {line}\n"
+        )
+    };
+
+    for (wrong, right) in [
+        ("(add 0 -200 100)", "(add 0 (-200) 100)"),
+        ("(add 0 (-200) -100)", "(add 0 (-200) (-100))"),
+        ("(add -200 -1 -3)", "(add (-200) (-1) (-3))"),
+        ("(add 0 -b 1)", "(add 0 (-b) 1)"),
+        ("(add 0 1 -b.abs)", "(add 0 1 (-b.abs))"),
+        ("(5 |> add 1 -1)", "(5 |> add 1 (-1))"),
+        ("(xs |> .contains -1)", "(xs |> .contains (-1))"),
+        ("\"#{Some -b:?}\"", "\"#{Some (-b):?}\""),
+        ("\"#{Some *b:?}\"", "\"#{Some (*b):?}\""),
+        ("(add 0 1 *b)", "(add 0 1 (*b))"),
+    ] {
+        assert_eq!(fixed("negative", &program(wrong)), program(right), "{wrong}");
+    }
+
+    let path = file("negative-fmt", &program("(add 0 1 -b)"));
+    nozomi(&["fmt", path.to_str().unwrap()]);
+    let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+    assert!(err.contains("+   print (add 0 1 (-b))"), "{err}");
+    assert!(err.ends_with("1 error\n"), "{err}");
+}

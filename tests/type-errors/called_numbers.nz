@@ -1,0 +1,10 @@
+// `f 0 -200 100` reads as `f 0 - (200 100)`, and a number can't be called.
+let add (a: i32) (b: i32) (c: i32) : i32 = a + b + c
+
+let main () =
+  let b = 2
+  print (add 0 -200 100)
+  print (add -1 b 3)
+  print (2 * add 0 -200 100)
+  print ([1.5].fold -2.5 (+))
+  print (add 1 -2 3 -4 5)

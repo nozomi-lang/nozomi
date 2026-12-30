@@ -1081,6 +1081,23 @@ impl<'a> Checker<'a> {
                             self.closure_params = vec![lt.clone()];
                             (step, self.infer(step), Vec::new())
                         }
+                        ExprKind::Binary(Sub | Mul, f, _) => {
+                            let errors = self.errors.len();
+
+                            if matches!(f.kind, ExprKind::Closure { .. }) {
+                                self.closure_params = vec![lt.clone()];
+                            }
+
+                            let ft = self.infer(step);
+
+                            // `x |> f -1`
+                            if self.errors[errors..].iter().any(|e| e.span == f.span || e.span == step.span) {
+                                _ = self.unify(&lt, &Ty::Error, &a.span);
+                                return Ty::Error;
+                            }
+
+                            (step, ft, Vec::new())
+                        }
                         _ => (step, self.infer(step), Vec::new()),
                     };
 
@@ -1112,20 +1129,16 @@ impl<'a> Checker<'a> {
             };
         }
 
+        let errors = self.errors.len();
         let lt = self.infer(a);
-        let rt = self.infer(b);
 
-        // `.Move -1`
-        if op == Sub && matches!(b.kind, ExprKind::Int(..)) && matches!(self.resolve(&lt), Ty::Fn(..)) {
-            let e = self.error("type-mismatch", span, "this subtracts from a function");
-            e.help = Some("a negative number needs parentheses as an argument".into());
-            let mut fix = Fix::replace(Applies::Machine, a.span.end..b.span.start, " (-");
-            let close = Fix::insert(Applies::Machine, b.span.end, ")");
-            fix.iter_mut().for_each(|f| f.edits.extend(close.iter().flat_map(|c| c.edits.clone())));
-            e.fix = fix;
-            _ = self.unify(&rt, &Ty::Con("i32".into(), vec![]), span);
-            return Ty::Error;
+        if matches!(op, Sub | Mul) {
+            if let Some(result) = self.argument_with_sign(op, a, b, &lt, errors, span) {
+                return result;
+            }
         }
+
+        let rt = self.infer(b);
 
         if matches!(self.resolve(&lt), Ty::Var(..)) {
             self.solve(false);
@@ -1391,6 +1404,97 @@ impl<'a> Checker<'a> {
             ExprKind::Field(of, name) => name == "from" && matches!(&of.kind, ExprKind::Name(n) if n == "String"),
             _ => false,
         }
+    }
+
+    /// `f a -b` and `Some *b` read as a calculation with `f a` and with `Some`. Says what they need
+    /// if that can't be one, and gives the type of the call that was meant. The errors of `a` start
+    /// at `errors`.
+    fn argument_with_sign(
+        &mut self,
+        op: BinOp,
+        a: &'a Expr,
+        b: &'a Expr,
+        lt: &Ty,
+        errors: usize,
+        span: &Span,
+    ) -> Option<Ty> {
+        // What the call still needs, and what it gives.
+        let (missing, result) = match (self.resolve(lt), &a.kind) {
+            // `.take -1` in a pipe.
+            (Ty::Fn(_, method), ExprKind::Closure { .. }) => match self.resolve(&method) {
+                Ty::Fn(params, result) => (params, *result),
+                _ => return None,
+            },
+            (Ty::Fn(params, result), _) => (params, *result),
+            (_, ExprKind::Call(f, args)) if self.errors[errors..].iter().any(|e| e.span == a.span) => {
+                let Ty::Fn(params, _) = self.type_seen(f) else { return None };
+                let given = args.iter().filter(|a| a.label.is_none()).count();
+                let missing: Vec<_> = params.into_iter().filter(|p| p.label.is_none()).skip(given).collect();
+
+                if missing.is_empty() {
+                    return None;
+                }
+
+                (missing, lt.clone())
+            }
+            _ => return None,
+        };
+
+        let before = self.errors.len();
+        let rt = self.infer(b);
+
+        // `f a -b c`, where only `-b` is meant.
+        let (signed, ty) = match &b.kind {
+            ExprKind::Call(first, _) if !matches!(self.type_seen(first), Ty::Fn(..)) => {
+                self.errors.truncate(before);
+                (&**first, self.type_seen(first))
+            }
+            _ => (b, self.resolve(&rt)),
+        };
+
+        let wanted = missing.first().map_or(Ty::Error, |p| self.resolve(&p.ty));
+
+        // With a space on both sides, it may be meant as a calculation.
+        let is_sign = b.span.start == a.span.end + " -".len();
+        let is_safe = is_sign && (op == BinOp::Mul || can_be_negative(&wanted));
+        let applies = if is_safe { Applies::Machine } else { Applies::Maybe };
+
+        let is_function = matches!(self.resolve(lt), Ty::Fn(..));
+        let help = match (op, &ty) {
+            (_, Ty::Fn(..) | Ty::Error | Ty::Tuple(_)) => None,
+            _ if matches!(wanted, Ty::Fn(..)) => None,
+            (BinOp::Mul, _) if matches!(b.kind, ExprKind::Int(..) | ExprKind::Float(..)) => None,
+            (BinOp::Mul, _) => (is_sign || is_function).then_some("`*x` needs parentheses as an argument"),
+            (_, Ty::Con(n, _)) if !INTS.contains(&n.as_str()) && !FLOATS.contains(&n.as_str()) => None,
+            _ if is_negative(b) => None,
+            _ => Some("a negative number needs parentheses as an argument"),
+        };
+
+        if is_function {
+            let does = if op == BinOp::Mul { "multiplies a function" } else { "subtracts from a function" };
+            self.error("type-mismatch", span, format!("this {does}"));
+        }
+
+        let found = self.errors[errors..].iter_mut().find(|e| e.span == a.span || e.span == *span);
+
+        if let (Some(e), Some(help)) = (found, help) {
+            e.help = Some(help.into());
+            let mut fix = Fix::replace(applies, a.span.end..b.span.start, format!(" ({}", op.text()));
+            let close = Fix::insert(applies, signed.span.end, ")");
+            fix.iter_mut().for_each(|f| f.edits.extend(close.iter().flat_map(|c| c.edits.clone())));
+            e.fix = fix;
+        }
+
+        if self.unify(&rt, &wanted, span).is_err() {
+            _ = self.unify(&rt, &Ty::Error, span);
+        }
+
+        Some(result)
+    }
+
+    /// The type of an expression that was read before.
+    fn type_seen(&self, e: &Expr) -> Ty {
+        self.expr_types.get(&(&raw const *e)).map_or(Ty::Error, |t| self.resolve(t))
     }
 
     /// `print (continue)` would print nothing, and a built program can't say
@@ -1820,6 +1924,20 @@ impl<'a> Checker<'a> {
     pub(super) fn lookup_is_global(&self, n: &str) -> bool {
         !self.scopes[1..].iter().any(|s| s.contains_key(n))
     }
+}
+
+/// Is there a `-` before it already?
+fn is_negative(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Int(n, _) => n.is_negative(),
+        ExprKind::Float(n, ..) => *n < 0.0,
+        ExprKind::Unary(op, _) => *op == UnOp::Neg,
+        _ => false,
+    }
+}
+
+fn can_be_negative(ty: &Ty) -> bool {
+    !matches!(ty, Ty::Con(n, _) if INTS.contains(&n.as_str()) && n.starts_with('u'))
 }
 
 fn is_text(e: &Expr) -> bool {

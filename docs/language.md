@@ -1527,7 +1527,7 @@ value is marked with `!`, which isn't part of its name.
 | `a <> b`, `not x` | `a != b`, `!x` |
 | `loop { … }` | `while true` |
 | `assert_eq a b` | `assert a == b` |
-| `f !x` | `f (!x)` |
+| `f !x`, `f a -1`, `Some *x` | `f (!x)`, `f a (-1)`, `Some (*x)` |
 | `load(x).await?` | `try await load x` |
 | `x.iter().map(f).collect()` | `x.map f` |
 
