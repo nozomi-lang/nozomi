@@ -288,6 +288,24 @@ fn a_reserved_word_is_a_name_after_a_dot() {
     }
 }
 
+/// What was meant decides about the help, not only the word where the parser stops.
+#[test]
+fn a_mistake_gets_the_help_that_fits() {
+    for (source, message, help, edits) in [
+        ("let f a b = if a < 0 and b then 1 else 2\n", "expected `then`, found `and`", "write `&&`", 1),
+        ("let f x = g (x..)\n", "this range has no end", "`1..xs.len`", 0),
+        ("let xs = [P { x: 1 }, { x: 2 }]\n", "a struct needs its name before the `{`", "`Point { x: 1 }`", 0),
+        ("let f a b = a.cmp **b\n", "Nozomi has no `**`", "write `a.cmp (*(*b))` for a call", 0),
+        ("let f a b = a ** b\n", "Nozomi has no `**`: write `x.pow n`", "write `a.pow b`", 1),
+    ] {
+        let (_, errors) = crate::parser::parse_file(source);
+        let error = &errors[0];
+        assert_eq!(error.message, message, "{source:?}");
+        assert!(error.help.as_deref().is_some_and(|h| h.contains(help)), "{source:?}: {:?}", error.help);
+        assert_eq!(error.edits.len(), edits, "{source:?}");
+    }
+}
+
 /// `distinct` is a word only right after `type Name =`.
 #[test]
 fn distinct_is_contextual() {

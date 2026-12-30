@@ -277,6 +277,12 @@ impl<'s> Parser<'s> {
             _ => format!("`{}`", self.text()),
         };
 
+        if self.at_kw(Keyword::And) {
+            let edits = vec![(span.clone(), "&&".to_string())];
+            self.mistake(span, &format!("{msg}, found {found}"), "write `&&` where both have to be true", edits);
+            return Err(());
+        }
+
         self.error(span, format!("{msg}, found {found}"));
         Err(())
     }

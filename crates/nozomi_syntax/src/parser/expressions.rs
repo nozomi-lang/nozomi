@@ -38,6 +38,10 @@ impl Parser<'_> {
 
             if inclusive {
                 self.bump();
+            } else if self.at_p(Punct::RParen) {
+                let help = "only brackets take one, as in `xs[1..]`: write the end here, as in `1..xs.len`";
+                self.mistake(dots, "this range has no end", help, Vec::new());
+                return Ok(e);
             }
 
             let end = self.binary(0)?;
@@ -227,6 +231,17 @@ impl Parser<'_> {
         }
 
         let whole = self.span_from(parts[0].span.start);
+
+        // `a.cmp **b` has the spaces of a call with an argument.
+        let is_argument = self.src[..sign.start].ends_with(' ') && !self.src[sign.end..].starts_with(' ');
+
+        if let ([call, given], true) = (parts.as_slice(), is_argument) {
+            let (call, given) = (&self.src[call.span.clone()], &self.src[given.span.clone()]);
+            let help = format!("write `{call} (*(*{given}))` for a call, or `{new}` for a power");
+            self.mistake(sign, "Nozomi has no `**`", &help, Vec::new());
+            return Ok(Expr { span: whole, ..parts.swap_remove(0) });
+        }
+
         let is_negative = self.src[whole.clone()].starts_with('-');
 
         let help = match parts.as_slice() {
@@ -1372,6 +1387,13 @@ impl Parser<'_> {
                 "write `let mut m = Map.new` and `m[\"a\"] = 1`",
                 Vec::new(),
             );
+            self.skip_braces();
+            return Ok(ExprKind::Unit);
+        }
+
+        if self.peek_at(1).kind == K::Ident && self.peek_at(2).kind == K::P(Punct::Colon) {
+            let help = "each struct has its name in front, as in `Point { x: 1 }`";
+            self.mistake(start, "a struct needs its name before the `{`", help, Vec::new());
             self.skip_braces();
             return Ok(ExprKind::Unit);
         }
