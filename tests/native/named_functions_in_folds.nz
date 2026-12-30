@@ -1,0 +1,39 @@
+struct Person
+  name: String
+  age: u32
+
+let person (name: &String) (age: u32) = Person { name: name.clone, age }
+
+/// What `first` gives has nothing to do with `zed`, although `fold` starts with it. So `zed` can
+/// change while `a` is in use.
+let main () =
+  let people = [person "Ada" 36, person "Bob" 40]
+  let mut zed = person "Zed" 1
+  let first = fun (_: &Person) (_: &Person) -> &people[0]
+  let last = fun () -> &people[1]
+  let wrong = fun (_: String) -> &people[1]
+
+  let a = first &people[1] &people[1]
+  let b = last ()
+  let c = wrong "x"
+
+  print (people.iter.fold &zed first).name
+  print (people.fold &zed first).name
+  print ([&zed, &zed].reduce first |> .is_some)
+  print ([&zed].iter.reduce first |> .is_some)
+  print (Some &zed |> .unwrap_or_else last).name
+  let found: Result<&Person, String> = Ok &zed
+  print (found.unwrap_or_else wrong).name
+
+  zed.age += 1
+  print "#{a.name} #{b.name} #{c.name} #{zed.age}"
+
+  // One that changes something.
+  let mut count = 0u32
+  let counted = fun (a: &Person) (b: &Person) ->
+    count += 1
+    if a.age > b.age then &people[0] else &people[1]
+  let old = counted &people[0] &people[1]
+  print (people.iter.fold &zed counted).name
+  zed.age += 1
+  print "#{old.name} #{count} #{zed.age}"

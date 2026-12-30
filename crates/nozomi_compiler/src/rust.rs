@@ -158,6 +158,8 @@ struct Printer<'a> {
     unmade: HashMap<*const Expr, String>,
     /// The same once it does.
     made: HashMap<*const Expr, String>,
+    /// The functions that a closure has to call for the library: see `gives_own_type`.
+    called_inside: HashSet<*const Expr>,
     /// Is this inside of a list that Rust keeps in the program itself?
     is_constant: bool,
     /// The names that are a `&mut` here, and a variable in the program.
@@ -355,6 +357,7 @@ impl<'a> Printer<'a> {
             changed: Vec::new(),
             has_rounds: false,
             unmade: HashMap::new(),
+            called_inside: HashSet::new(),
             made: HashMap::new(),
             is_constant: false,
             behind: HashSet::new(),
@@ -2356,6 +2359,15 @@ impl{args} nz::Show for {name}{args} {{
             return self.map.push((start..self.out.len(), e.span.clone()));
         }
 
+        if self.called_inside.remove(&std::ptr::from_ref(e)) {
+            let Ty::Fn(params, _) = e.ty.strip() else { unreachable!("a function") };
+            let names = params.iter().map(|_| self.fresh("a")).collect::<Vec<_>>().join(", ");
+            put!(self, "|{names}| (");
+            self.expr(e);
+            put!(self, ")({names})");
+            return self.map.push((start..self.out.len(), e.span.clone()));
+        }
+
         let is_last = self.last_calls.contains(&std::ptr::from_ref(e));
         let makes_vector = makes_vector(e) && !self.is_constant && !is_last;
         let items = if let Ty::Vector(t) = &e.ty { self.lasting_items(t).filter(|_| makes_vector) } else { None };
@@ -3357,6 +3369,10 @@ impl{args} nz::Show for {name}{args} {{
     }
 
     fn std(&mut self, n: &str, xs: &[Expr], e: &Expr) {
+        if let Some(f) = xs.last().filter(|f| gives_own_type(n) && self.is_named_lender(f)) {
+            self.called_inside.insert(f);
+        }
+
         match n {
             // What it looks at isn't worked out in a program that doesn't check it: a sum in
             // there could stop the program.
@@ -3816,6 +3832,11 @@ impl{args} nz::Show for {name}{args} {{
             }
         }
     }
+    /// `first` after `let first = fun a b -> &people[0]`, and not the `fun` itself.
+    fn is_named_lender(&self, f: &Expr) -> bool {
+        let Ty::Fn(_, ret) = f.ty.strip() else { return false };
+        !matches!(f.kind, Kind::Closure { .. }) && self.program.holds(ret)
+    }
     /// What goes around a call that gives two plain Vectors.
     fn two_vectors(&self, t: &Ty) -> (String, &'static str) {
         let Ty::Tuple(ts) = t else { return (String::new(), "") };
@@ -4018,6 +4039,12 @@ fn is_variable(e: &Expr) -> bool {
         Kind::Field(x, _) | Kind::Deref(x) | Kind::Ref(x) => is_variable(x),
         _ => false,
     }
+}
+/// Does what the function gives have the type of another argument, as in `people.iter.fold &zed
+/// first`? Then Rust thinks that all results of `first` borrow from `zed`, unless a closure in
+/// between calls it.
+fn gives_own_type(std: &str) -> bool {
+    matches!(std, "items.fold" | "items.reduce" | "option.unwrap_or_else" | "result.unwrap_or_else")
 }
 /// Can this item be looked at once more than the program does it?
 pub(crate) fn is_checkable(item: &Expr) -> bool {
