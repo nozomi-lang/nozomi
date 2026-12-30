@@ -498,7 +498,7 @@
               },
               {
                 "type": "SYMBOL",
-                "name": "_name"
+                "name": "_member_name"
               }
             ]
           }
@@ -2947,8 +2947,12 @@
             "type": "CHOICE",
             "members": [
               {
-                "type": "SYMBOL",
-                "name": "identifier"
+                "type": "RESERVED",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "identifier"
+                },
+                "context_name": "member"
               },
               {
                 "type": "SYMBOL",
@@ -5790,7 +5794,7 @@
               },
               {
                 "type": "SYMBOL",
-                "name": "_name"
+                "name": "_member_name"
               }
             ]
           }

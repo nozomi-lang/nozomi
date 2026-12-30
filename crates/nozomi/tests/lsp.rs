@@ -1132,6 +1132,22 @@ fn completes_what_fits_at_the_cursor() {
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
+/// `then` is a name there. Only a crate has such ones.
+#[test]
+fn completes_after_a_word_of_the_language() {
+    let dir = workspace("completion-word");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+
+    for line in ["Ordering.Less.then .Less |> .‸", "Ordering.Less |> .then .Less |> .th‸"] {
+        let source = format!("use Rust.std.cmp.Ordering\n\nlet main () =\n  let o = {line}\n  print 1\n");
+        let found = completions(&mut c, &dir, &source);
+        assert!(found.iter().any(|item| item.0 == "then"), "{line}: {found:?}");
+    }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
 #[test]
 fn the_rest_of_a_vector_is_a_name_like_others() {
     let dir = workspace("rest");

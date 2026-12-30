@@ -160,7 +160,7 @@ module.exports = grammar({
     _use_path: ($) =>
       seq(
         $._name,
-        repeat(seq(touching('.'), $._name)),
+        repeat(seq(touching('.'), $._member_name)),
         optional(seq(touching('.'), choice($.use_group, token.immediate('*')))),
       ),
 
@@ -453,7 +453,7 @@ module.exports = grammar({
 
     // `.name` is a function that takes a value and gives its `name`, and `.1` one
     // that gives a part of a tuple.
-    method_shorthand: ($) => seq('.', field('name', choice($.identifier, $.integer, $.float))),
+    method_shorthand: ($) => seq('.', field('name', choice(reserved('member', $.identifier), $.integer, $.float))),
 
     member_expression: ($) =>
       prec(
@@ -772,7 +772,7 @@ module.exports = grammar({
     _type_name: ($) =>
       choice(alias($.identifier, $.type_identifier), $.type_identifier, $.type_path),
 
-    type_path: ($) => seq($._name, repeat1(seq(touching('.'), $._name))),
+    type_path: ($) => seq($._name, repeat1(seq(touching('.'), $._member_name))),
 
     generic_type: ($) => seq(field('name', $._type_name), $.type_arguments),
 

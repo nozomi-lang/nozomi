@@ -6,6 +6,7 @@ mod Shapes
 use Crate.Shapes.Square
 use Crate.Shapes.{Circle, area}
 use Crate.Shapes.*
+use Rust.syn.type.Path
 extern "z" as Zlib
   struct z_stream
   val crc32 : u64 -> *const u8 -> u32 -> u64
@@ -30,6 +31,12 @@ extern "z" as Zlib
   (use_declaration
     (path
       (type_identifier)
+      (type_identifier)))
+  (use_declaration
+    (path
+      (type_identifier)
+      (identifier)
+      (identifier)
       (type_identifier)))
   (extern_declaration
     (string

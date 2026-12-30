@@ -338,6 +338,10 @@ fn tokens_have_a_kind() {
          x:variable ):punctuation |>:operator .:punctuation sum:variable",
     );
     assert_tokens(
+        "a.then b |> .match c",
+        "a:variable .:punctuation then:function b:variable |>:operator .:punctuation match:function c:variable",
+    );
+    assert_tokens(
         "  | Some x -> g 0..n",
         "|:operator Some:type x:variable ->:operator g:function 0:number .:operator .:operator n:variable",
     );

@@ -15,6 +15,7 @@ contexts:
     - include: strings
     - include: numbers
     - include: attributes
+    - include: members
     - include: keywords
     - include: constants
     - include: labels
@@ -121,6 +122,10 @@ contexts:
     - include: strings
     - include: numbers
     - include: keywords
+
+  # a word of the language is a name after a dot, as in `order.then other`
+  members:
+    - match: '(?<!\.)\.[a-z_]\w*'
 
   keywords:
     - match: '\b(?:if|then|else|match|with|when)\b'

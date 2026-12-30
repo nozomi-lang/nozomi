@@ -38,6 +38,24 @@ pub mod r#static {
         }
     }
 }
+/// These are words of Nozomi.
+pub mod r#match {
+    pub mod r#type {
+        #[derive(Debug, Clone, Copy)]
+        pub struct Rule(pub u32);
+        impl Rule {
+            pub fn then(self, other: u32) -> Rule {
+                Rule(self.0 * 10 + other)
+            }
+            pub fn with(self) -> u32 {
+                self.0
+            }
+        }
+    }
+    pub fn r#move(n: u32) -> u32 {
+        n + 1
+    }
+}
 pub trait Named {
     fn name(&self) -> String {
         "gen".into()

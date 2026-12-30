@@ -199,7 +199,6 @@ impl Names<'_> {
             }
             TokenKind::Literal => Kind::String,
             TokenKind::Punct(punct) => self.punct(i, punct),
-            TokenKind::Keyword(_) if self.is_member(i) => self.member(i),
             TokenKind::Keyword(keyword) => {
                 match keyword {
                     Keyword::Let | Keyword::And => self.go(Place::Code),

@@ -787,14 +787,24 @@ impl<'a> Lexer<'a> {
             }
         }
 
-        let text = &self.source[start..self.pos];
-
-        let kind = match Keyword::of(text) {
-            Some(keyword) => TokenKind::Keyword(keyword),
-            None => TokenKind::Ident,
+        let kind = match Keyword::of(&self.source[start..self.pos]) {
+            Some(keyword) if !self.is_member(start) => TokenKind::Keyword(keyword),
+            _ => TokenKind::Ident,
         };
 
         self.push_token(kind, start);
+    }
+
+    /// `then` in `order.then other`, `order |> .then other` and `use Rust.rules.then.Rule`. There a
+    /// word of the language is a name as any other. The `if` of `0..if` isn't one.
+    fn is_member(&self, start: usize) -> bool {
+        let is_dot = |t: &Token, end: usize| t.kind == TokenKind::Punct(Punct::Dot) && t.range.end == end;
+
+        match self.tokens.as_slice() {
+            [.., before, dot] => is_dot(dot, start) && !is_dot(before, dot.range.start),
+            [dot] => is_dot(dot, start),
+            [] => false,
+        }
     }
 
     fn lex_punct(&mut self, start: usize) {
@@ -967,6 +977,21 @@ mod tests {
                 TokenKind::Literal,
             ]
         );
+    }
+
+    #[test]
+    fn a_word_after_a_dot_is_a_name() {
+        let words = |source: &str| {
+            let lexed = lex(source);
+            let words = lexed.tokens.iter().filter(|t| matches!(t.kind, TokenKind::Keyword(_)));
+            words.map(|t| t.text(&lexed.source).to_string()).collect::<Vec<_>>()
+        };
+
+        assert_eq!(words("a.then b |> .match c |> f .type.if\n  .with\nuse Rust.a.move.b"), ["use"]);
+        // The end of a range, and a dot that has no name yet.
+        assert_eq!(words("0..if a then 1 else 2"), ["if", "then", "else"]);
+        assert_eq!(words("a. then"), ["then"]);
+        assert_eq!(words("a.\nthen"), ["then"]);
     }
 
     #[test]

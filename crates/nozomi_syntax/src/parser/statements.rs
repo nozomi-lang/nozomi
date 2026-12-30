@@ -262,7 +262,18 @@ impl Parser<'_> {
             path.push(self.ident()?);
         }
 
+        let span = self.toks[self.pos - 1].span.clone();
+        self.not_a_word(&path, &span);
+
         Ok(vec![UsedName { path, span: self.span_from(start) }])
+    }
+
+    /// `use Rust.syn.token.move`: the last name is the one that the program would write.
+    fn not_a_word(&mut self, path: &[String], span: &Span) {
+        let Some(name) = path.last().filter(|name| Keyword::of(name).is_some()) else { return };
+        let message = format!("`{name}` is a word of the language, so it can't be a name");
+        let help = format!("write `{}` where you need it", path.join("."));
+        self.mistake(span.clone(), &message, &help, Vec::new());
     }
 
     /// `use Rust.toml.de.Error as TomlError`

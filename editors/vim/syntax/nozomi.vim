@@ -14,6 +14,9 @@ syn keyword nozomiModifier pub mut move ref async
 syn keyword nozomiBoolean true false
 syn keyword nozomiSelf self
 
+" A word of the language is a name after a dot: `order.then other`.
+syn match nozomiMember '\.\@<!\.[a-z_]\w*'
+
 syn keyword nozomiPrimitive bool char f32 f64
 syn match nozomiPrimitive '\<[iu]\(8\|16\|32\|64\|128\|size\)\>'
 syn match nozomiConstant '\<[A-Z][A-Z0-9_]\+\>'

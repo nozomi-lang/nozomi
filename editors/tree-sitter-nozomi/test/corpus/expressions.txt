@@ -508,6 +508,9 @@ Names that are words elsewhere
 
 t.0.1
 counts.with.match
+counts |> .with |> .if 1
+counts.map .type
+0..if a then 1 else 2
 select 1
 default.mod
 ???
@@ -524,6 +527,27 @@ default.mod
       (identifier)
       (identifier))
     (identifier))
+  (binary_expression
+    (binary_expression
+      (identifier)
+      (method_shorthand
+        (identifier)))
+    (call_expression
+      (method_shorthand
+        (identifier))
+      (integer)))
+  (call_expression
+    (member_expression
+      (identifier)
+      (identifier))
+    (method_shorthand
+      (identifier)))
+  (range_expression
+    (integer)
+    (if_expression
+      (identifier)
+      (integer)
+      (integer)))
   (call_expression
     (identifier)
     (integer))

@@ -28,6 +28,9 @@ let find_ids (text: &String) : Result<Vector<String>, Error> =
   Ok ids
 ```
 
+After a dot, a word of the language is a name as any other: `Ordering.Equal.then .Less`,
+`parsed |> .type` and `use Rust.syn.token.type.Kind`.
+
 What goes under `[rust]` is what Cargo has under `[dependencies]`. A
 `package.lock` keeps the versions. Types, borrows and errors are checked as in
 the rest of the program.

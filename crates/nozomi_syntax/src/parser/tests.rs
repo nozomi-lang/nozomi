@@ -262,9 +262,29 @@ fn a_reserved_word_is_not_a_name() {
         ("let continue = 1\n", "`continue` is a word of the language, so it can't be a name"),
         ("let f x =\n  x + then\n", "expected an expression, found `then`, which is reserved and can't be a name"),
         ("let f x =\n  then = x\n", "expected an expression, found `then`, which is reserved and can't be a name"),
+        ("use Rust.syn.token.move\n", "`move` is a word of the language, so it can't be a name"),
+        ("use Rust.syn.token.{Dot, move}\n", "`move` is a word of the language, so it can't be a name"),
     ] {
         let (_, errors) = crate::parser::parse_file(source);
         assert_eq!(errors[0].message, message, "{source:?}");
+    }
+}
+
+/// After a dot it is one: of a function or a module of a crate, for example.
+#[test]
+fn a_reserved_word_is_a_name_after_a_dot() {
+    for source in [
+        "let f a b = a.then b\n",
+        "let f a b = a |> .then b |> .match\n",
+        "let f a b =\n  a.x\n    .then b\n    |> .with\n  a\n",
+        "let f a b = if a |> .then b then 1 else 2\n",
+        "let f xs = xs.map .type\n",
+        "let f a =\n  g a |> .if\n  h a.match\n  if a.then then\n    1\n  else\n    2\n",
+        "use Rust.syn.type.Path\nuse Rust.syn.match.{Arm, arm}\nuse Rust.syn.type.*\nlet f (a: Rust.syn.type.Path) = a\n",
+    ] {
+        let (_, errors) = crate::parser::parse_file(source);
+        assert!(errors.is_empty(), "{source:?}: {errors:?}");
+        assert_eq!(crate::format::format(source), source);
     }
 }
 

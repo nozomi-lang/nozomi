@@ -1,7 +1,9 @@
 use Rust.gen.Counter
+use Rust.gen.match.type.Rule
 use Rust.gen.Named
 use Rust.gen.Step
 use Rust.gen.static.become
+use Rust.std.cmp.Ordering
 
 /// A crate, a module and a function with a name that is a word of Rust.
 let main () =
@@ -13,6 +15,9 @@ let main () =
   print "#{become (Step.Up 4)} #{become Step.Down} #{Counter { at: 3, final: true }:?}"
   print "#{become (Step.Become { box: 5 })} #{counter.final}"
   print counter.name
+  let rule: Rust.gen.match.type.Rule = Rule 1 |> .then 2
+  print "#{rule |> .then 3 |> .with} #{rule.with} #{Rust.gen.match.move 1}"
+  print "#{Ordering.Equal.then .Less:?} #{Ordering.Equal |> .then .Greater |> .reverse:?}"
   match Step.Become { box: 6 } with
     | .Become { box } -> print box
     | other -> print "#{other:?}"
