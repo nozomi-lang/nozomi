@@ -407,6 +407,7 @@ fn what_other_functions_say_takes_the_checks_away() {
             "nz::Int::shr",
             "nz::Int::wrap_shl",
             "nz::at",
+            "nz::vector_part(",
         ];
 
         if checks.iter().any(|check| code.contains(check)) {

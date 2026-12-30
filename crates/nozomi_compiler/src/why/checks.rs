@@ -267,6 +267,7 @@ fn of_library(name: &str, xs: &[Expr]) -> Option<(&'static str, &'static str, &'
     Some(match name {
         "sum.add_all" => ("sum", "overflow", "this sum is checked once for each block of numbers, not for each one"),
         _ if is_float => return None,
+        "vector.part" if matches!(xs[1].kind, Kind::Std("index.inside", _)) => return None,
         "items.sum" => ("sum", "overflow", "nothing limits this sum, so each number is added with a check"),
         "items.product" => {
             ("product", "overflow", "nothing limits this product, so each number is multiplied with a check")

@@ -396,6 +396,13 @@ impl<'p> Prover<'p> {
                 self.learn(&mut xs[0], true, st);
                 None
             }
+            Kind::Std("vector.part", xs) => {
+                lengths::checked_index(&mut xs[1]);
+                self.operands(e, st);
+                let Kind::Std(_, xs) = &mut e.kind else { unreachable!() };
+                self.settle_part(xs, st);
+                None
+            }
             Kind::Std(name, _) => {
                 let name = *name;
                 let shapes = self.operands(e, st);

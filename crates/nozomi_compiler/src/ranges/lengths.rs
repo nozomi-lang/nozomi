@@ -501,7 +501,8 @@ impl Prover<'_> {
             Kind::Copy(x) | Kind::Ref(x) => self.learn_length(name, x, st),
             // `xs[a..a + n]` has stopped the program if there aren't as many.
             Kind::Std("vector.part" | "vector.cut", xs) if !self.names.has_address(name) => {
-                let Kind::Range(a, b, inclusive) = &xs[1].kind else { return };
+                let places = if let Kind::Std("index.inside", xs) = &xs[1].kind { &xs[0] } else { &xs[1] };
+                let Kind::Range(a, b, inclusive) = &places.kind else { return };
 
                 if let Some(count) = count_between(a, b) {
                     self.fit(count, vec![(name.into(), i128::from(*inclusive))], st);
@@ -555,6 +556,21 @@ impl Prover<'_> {
     pub(super) fn settle_index(&self, list: &Expr, index: &mut Expr, found: Option<Range>, st: &State) {
         if self.fits_in(list, index, found, st) {
             unchecked(index);
+        }
+    }
+
+    /// The same for `list[a..b]`, if both ends are inside and in order.
+    pub(super) fn settle_part(&self, list_and_places: &mut [Expr], st: &State) {
+        let [list, places] = list_and_places else { return };
+        let Kind::Range(a, b, inclusive) = &places.kind else { return };
+        let (Some(from), Some(to)) = (self.known(a, st), self.known(b, st)) else { return };
+        let is_in_order = from.1 <= to.0 || self.difference(b, a, st).is_some();
+
+        if matches!(list.ty.strip(), Ty::Vector(_))
+            && is_in_order
+            && to.1 + i128::from(*inclusive) <= self.least(list, st)
+        {
+            unchecked(places);
         }
     }
 }

@@ -3696,6 +3696,7 @@ impl{args} nz::Show for {name}{args} {{
                 put!(self, ") {{ (items, x) => nz::items_any(items, |item| nz::lend(&item) == x) }}");
             }
             "index.inside" => self.expr(&xs[0]),
+            "vector.part" if is_inside(&xs[1]) => self.call("nz::vector_part_inside", xs, Some(&e.span)),
             "sum.add_all" => {
                 put!(self, "nz::add_all(");
                 self.expr(&xs[0]);

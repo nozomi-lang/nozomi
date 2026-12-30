@@ -1518,6 +1518,15 @@ pub fn vector_part<'a, T>(v: List<'a, T>, r: Range<usize>, at: &str) -> List<'a,
     // SAFETY: checked just now.
     List(unsafe { v.0.get_unchecked(r.start..r.end) })
 }
+/// The same for a range that is always inside, as `inside` for an index.
+#[inline(always)]
+pub fn vector_part_inside<'a, T>(v: List<'a, T>, r: Range<usize>, at: &str) -> List<'a, T> {
+    if cfg!(debug_assertions) && v.0.get(r.start..r.end).is_none() {
+        trap("a bug in the compiler: this part is out of bounds", at)
+    }
+    // SAFETY: `r.start <= r.end`, and that is at most the length.
+    List(unsafe { v.0.get_unchecked(r.start..r.end) })
+}
 #[inline(always)]
 pub fn vector_part_from<'a, T>(v: List<'a, T>, start: usize, at: &str) -> List<'a, T> {
     vector_part(v, Range { start, end: v.0.len() }, at)
