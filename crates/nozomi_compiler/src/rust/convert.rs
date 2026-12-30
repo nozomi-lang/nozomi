@@ -168,6 +168,8 @@ impl Printer<'_> {
                 inside.extend(args);
                 format!("{}{}", t.path, angled(&inside))
             }
+            // A type with a Rust derive lives in its own module, where `nz` isn't in scope.
+            RustTy::Core(Ty::Error) => format!("{}::nz::Error", self.root),
             RustTy::Core(Ty::Future(gives)) => format!("nz::Fut<'_, {}>", one(&self.crates.inside(gives))),
             RustTy::Core(t) => self.ty(t),
             RustTy::Twin(t) => self.twin_path(t),

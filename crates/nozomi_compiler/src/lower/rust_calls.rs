@@ -100,6 +100,7 @@ fn learn_items(ret: &RustTy, pat: &ast::Pat, types: &mut HashMap<String, RustTy>
 /// A part of a type that keeps it from having a Rust derive.
 fn first_without_twin(t: &RustTy, crates: &Crates) -> Option<RustTy> {
     let lacks = match t {
+        RustTy::Core(Ty::Error) => false,
         RustTy::Core(_) | RustTy::Ref(..) => true,
         RustTy::Named(n, _) => crates.types.get(n).is_some_and(|t| t.lifetimes > 0),
         _ => false,

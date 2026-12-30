@@ -249,6 +249,8 @@ impl<'a> Checker<'a> {
                     return args.iter().for_each(|t| self.check_rust_part(name, tr, t, has_attribute, span));
                 }
                 "String" | "bool" | "char" => true,
+                // The runtime's Error already implements Rust's Display and Error.
+                "Error" if tr == "Rust.thiserror.Error" => true,
                 n => {
                     INTS.contains(&n)
                         || FLOATS.contains(&n)

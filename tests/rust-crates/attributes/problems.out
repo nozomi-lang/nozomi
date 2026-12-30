@@ -9,3 +9,4 @@ line 4: invalid type: map, expected u32 at line 1 column 0
 a: 1 of [1, 2]
 3
 no JSON: expected ident at line 1 column 2
+can't read it: no JSON: expected ident at line 1 column 2

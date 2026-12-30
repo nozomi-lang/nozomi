@@ -10,6 +10,8 @@ enum Cause deriving Rust.thiserror.Error, Debug
 enum Problem deriving Rust.thiserror.Error, Debug
   #[error(transparent)]
   | Inside Cause from
+  #[error("can't read it: {0}")]
+  | Read Error
   #[error("{name}: {} of {all:?}", .causes.len())]
   | Many { name: String, causes: Vector<Cause>, all: Vector<u32> }
   #[error("nothing")]
@@ -48,3 +50,4 @@ let main () =
   print (Problem.Many { name: "a", causes: [cause], all: [1, 2] })
   let Err error = all else return
   print error
+  print (Problem.Read error)
