@@ -2422,8 +2422,12 @@ impl{args} nz::Show for {name}{args} {{
     /// What a `&` is in front of. If a function takes a `&Vector`, Rust looks
     /// for a Vector inside a block too, where `ty` may say `nz::Borrows`.
     fn behind_borrow(&mut self, e: &Expr, print: fn(&mut Self, &Expr)) {
-        let is_block =
-            matches!(e.kind, Kind::If(..) | Kind::Match(..) | Kind::Block(..) | Kind::Inline(_) | Kind::FromRust(..));
+        let is_block = match &e.kind {
+            Kind::If(..) | Kind::Match(..) | Kind::Block(..) | Kind::Inline(_) | Kind::FromRust(..) => true,
+            // The names for its arguments are in one.
+            Kind::CallValue(f, xs) => is_late(f, xs),
+            _ => false,
+        };
         let items = if let Ty::Vector(t) = &e.ty { self.lasting_items(t).filter(|_| is_block) } else { None };
         let items = items.filter(|_| !self.made.contains_key(&std::ptr::from_ref(e)));
 

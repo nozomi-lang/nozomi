@@ -1,0 +1,29 @@
+struct Person
+  name: String
+  age: u32
+
+/// A list of borrows from a `fun` that changes something, used before it has a name.
+let main () =
+  let bob = Person { name: "Bob", age: 40 }
+  let mut calls = 0u32
+  let twice = fun (p: &Person) ->
+    calls += 1
+    [p, p]
+  print (twice &bob)[1].name
+  print (twice &bob).len
+  print (twice &bob).last.is_some
+  for p in twice &bob
+    print p.age
+  for p in &(twice &bob)
+    print p.age
+  let all = twice &bob
+  print all[0].name
+  match twice &bob with
+    | [a, ..] -> print a.name
+    | [] -> ()
+  let part = (twice &bob)[..1].len
+  print part
+  let mut more = twice &bob
+  more.extend (twice &bob)
+  print more.len
+  print calls
