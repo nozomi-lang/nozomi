@@ -86,11 +86,12 @@ impl<K: Ord, V> SortedMap<K, V>
       let place = node.place_of &key
 
       if node.has &key place then
-        let old = node.values.swap_remove place
-        node.values.push (f (Some old))
-        let last = node.values.len - 1
-        node.values.swap place last
-        return
+        // While `f` has the value, the last one is in its place.
+        let last = node.values.pop.unwrap
+        return node.values.push (f (Some last)) if place == node.values.len
+        let old = Intrinsics.replace &mut node.values[place] last
+        let last = Intrinsics.replace &mut node.values[place] (f (Some old))
+        return node.values.push last
 
       if node.is_leaf then
         let value = f None
