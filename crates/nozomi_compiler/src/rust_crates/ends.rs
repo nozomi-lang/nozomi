@@ -12,6 +12,10 @@ use std::process::Command;
 /// Marks such a type.
 pub const USES_BORROWS: &str = "uses_borrows_at_end";
 
+/// Marks one that has to borrow for exactly as long as it says, as with a `RefCell<Vec<&'a str>>`
+/// in it: what it gets through a `&` can stay in there.
+pub const FIXES_BORROWS: &str = "fixes_borrows";
+
 /// What a type parameter can be: anything, an array as for a `SmallVec`, or something to write
 /// to as for a `BufWriter`.
 const GIVEN: [&str; 3] = ["&'a u8", "[&'a u8; 1]", "&'a mut Vec<u8>"];
@@ -75,12 +79,21 @@ fn line(ty: &str) -> String {
     )
 }
 
+/// A program where the value would have to borrow for a shorter time than it says.
+fn shorter(ty: &str) -> String {
+    format!(
+        "const _: () = {{ fn keep<'a>(_: &{ty}, _: &'a u8) {{}} \
+         fn test<'x>(a: &{}) {{ let b = 0; keep(a, &b); }} }};",
+        ty.replace("'a", "'x")
+    )
+}
+
 /// Marks those that `rustc` finds, which knows where the crate is.
 pub fn add_ends(docs: &mut Rustdoc, rustc: &dyn Fn() -> Command, work: &Path) {
     let open = questions(docs);
-    let lines: Vec<String> = open.iter().map(|(_, ty)| line(ty)).collect();
+    let lines: Vec<String> = open.iter().flat_map(|(_, ty)| [line(ty), shorter(ty)]).collect();
     let answers = ask(&lines, "E0597", "ends", rustc, work).unwrap_or_default();
-    let found: BTreeSet<Id> =
-        open.iter().zip(answers).filter(|(_, a)| *a == Answer::Mistake).map(|(q, _)| q.0).collect();
-    found.into_iter().for_each(|id| docs.mark(id, USES_BORROWS));
+    let marks = open.iter().flat_map(|q| [(q.0, USES_BORROWS), (q.0, FIXES_BORROWS)]);
+    let found: BTreeSet<_> = marks.zip(answers).filter(|(_, a)| *a == Answer::Mistake).map(|(m, _)| m).collect();
+    found.into_iter().for_each(|(id, mark)| docs.mark(id, mark));
 }

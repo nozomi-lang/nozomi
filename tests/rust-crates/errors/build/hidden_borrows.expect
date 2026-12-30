@@ -1,2 +1,0 @@
-4: error[borrow-outlives-value]: this Rust value may keep a borrow that doesn't live as long as it does
-10: error[borrow-conflict]: `text` is still borrowed, so it can't be changed or moved here

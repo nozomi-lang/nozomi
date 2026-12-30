@@ -232,12 +232,13 @@ fn points(p: &Program, t: &Ty) -> bool {
     matches!(kind, Some(TypeKind::Struct(fields)) if fields.iter().any(|f| is_shared(&f.ty) && p.holds(&f.ty)))
 }
 
-/// Does a `t` have a value in it that `points`, however deep?
+/// Does a `t` have a value in it that `points` or is of a Rust crate, however deep?
 fn leads_to_pointer(p: &Program, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
     match t {
         Ty::Vector(t) | Ty::Option(t) | Ty::Ref(t) | Ty::RefMut(t) => leads_to_pointer(p, t, seen),
         Ty::Map(a, b) | Ty::Result(a, b) => leads_to_pointer(p, a, seen) || leads_to_pointer(p, b, seen),
         Ty::Tuple(ts) => ts.iter().any(|t| leads_to_pointer(p, t, seen)),
+        Ty::Named(n, _) if n.starts_with("Rust.") => true,
         Ty::Named(..) if seen.insert(t.clone()) => {
             points(p, t) || p.fields(t).iter().any(|f| leads_to_pointer(p, &f.ty, seen))
         }

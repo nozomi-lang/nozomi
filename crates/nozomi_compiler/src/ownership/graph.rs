@@ -1296,10 +1296,11 @@ impl Builder<'_> {
                 };
 
                 for &(into, from, inside) in &f.keeps {
-                    let holds = matches!(&xs[into].ty, Ty::RefMut(t) if self.holds(t));
+                    let (Ty::Ref(t) | Ty::RefMut(t)) = &xs[into].ty else { continue };
+                    let (holds, mutable) = (self.holds(t), matches!(xs[into].ty, Ty::RefMut(_)));
 
                     if let (true, Some(into), Some(from)) = (holds, values[into], lent(from, inside)) {
-                        self.then(Act::Store { into, mutable: true, behind: false, from: vec![from] }, span);
+                        self.then(Act::Store { into, mutable, behind: false, from: vec![from] }, span);
                     }
                 }
 

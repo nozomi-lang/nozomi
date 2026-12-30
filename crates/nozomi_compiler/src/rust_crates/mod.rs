@@ -454,6 +454,8 @@ pub struct RustType {
     pub lifetimes: usize,
     /// Does its end still use what it borrows?
     pub uses_borrows: bool,
+    /// Can what it gets through a `&` stay in it?
+    pub fixes_borrows: bool,
     pub is_struct: bool,
     pub clone: bool,
     /// Which of its type parameters have to be `Copy`, `Clone` and `Debug`, so that it is.

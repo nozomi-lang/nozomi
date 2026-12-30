@@ -5,7 +5,7 @@
 
 use super::cargo::{find_manifest, rust, std_docs, CratesFor, Package};
 use super::docs::{id, ids, inner, name, Declared, Docs, Id, SEEN};
-use super::ends::USES_BORROWS;
+use super::ends::{FIXES_BORROWS, USES_BORROWS};
 use super::same_docs::{docs_of, next_check};
 use super::*;
 use crate::ast::*;
@@ -1010,6 +1010,7 @@ impl Importer {
             changed: vec![],
             lifetimes: 0,
             uses_borrows: docs.item(id).is_some_and(|item| inner(item).1.get(USES_BORROWS).is_some()),
+            fixes_borrows: docs.item(id).is_some_and(|item| inner(item).1.get(FIXES_BORROWS).is_some()),
             is_struct,
             clone: false,
             copy_if: vec![],
@@ -1866,6 +1867,7 @@ impl Importer {
                 lifetimes: lent as usize,
                 // It could be anything.
                 uses_borrows: lent && kind.is_empty(),
+                fixes_borrows: false,
                 is_struct: true,
                 clone: false,
                 copy_if: vec![],
@@ -2887,7 +2889,13 @@ impl Importer {
             lends.dedup();
         }
 
-        let keeps = keeps(&inputs, &scope.lifetimes, &with_items);
+        let fixes = |i: usize| match &params[i] {
+            RustTy::Ref(false, t) => {
+                matches!(&**t, RustTy::Named(n, _) if self.crates.types.get(n).is_some_and(|t| t.fixes_borrows))
+            }
+            _ => false,
+        };
+        let keeps = keeps(&inputs, &scope.lifetimes, &with_items, fixes);
         let of_objects: Vec<_> = objects.iter().map(|(own, b)| (own.clone(), vec![*b])).collect();
         let asks = [open.as_slice(), &of_objects, &bounds_of_others(data)].concat();
         let asks = self.asks(&asks, &scope);
@@ -5049,13 +5057,21 @@ fn given(t: &Json, of_self: &[String], generics: &[(String, Vec<&Json>)]) -> Vec
 }
 
 /// The arguments that can stay in what a `&mut` argument leads to: those with a lifetime
-/// or a type parameter that is in there too, as in `put(&mut Sink<'a>, &'a str)`.
-fn keeps(inputs: &[Json], of_self: &[String], generics: &[(String, Vec<&Json>)]) -> Vec<(usize, usize, bool)> {
+/// or a type parameter that is in there too, as in `put(&mut Sink<'a>, &'a str)`. Also
+/// in what a `&` leads to, if its type `fixes` what it borrows.
+fn keeps(
+    inputs: &[Json],
+    of_self: &[String],
+    generics: &[(String, Vec<&Json>)],
+    fixes: impl Fn(usize) -> bool,
+) -> Vec<(usize, usize, bool)> {
     let args: Vec<_> = inputs.iter().filter_map(|x| x.items().get(1)).collect();
     let mut out = Vec::new();
 
     for (into, t) in args.iter().enumerate() {
-        if !t.get("borrowed_ref").and_then(|r| r.get("is_mutable")).is_some_and(Json::is_true) {
+        let is_changed = t.get("borrowed_ref").and_then(|r| r.get("is_mutable")).is_some_and(Json::is_true);
+
+        if !is_changed && !fixes(into) {
             continue;
         }
 

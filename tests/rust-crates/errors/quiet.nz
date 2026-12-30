@@ -1,0 +1,36 @@
+use Rust.shapes.{Quiet, Slot}
+
+struct Shelf
+  quiet: Quiet
+
+/// What a Rust value gets through a `&` can stay in it.
+let put_in (quiet: &Quiet) (text: &String) = quiet.put text
+let put_on (shelf: &Shelf) (text: &String) = shelf.quiet.put text
+
+let gone () =
+  let quiet = Quiet.empty
+
+  if quiet.count == 0 then
+    let text = "a".upper
+    put_in quiet text
+
+  print quiet.last
+
+let in_a_field () =
+  let mut text = "a"
+  let shelf = Shelf { quiet: Quiet.empty }
+  put_on shelf text
+  text.push_str "b"
+  print shelf.quiet.count
+
+let any_value () =
+  let mut text = "a"
+  let slot: Slot<&String> = Slot.empty
+  slot.set &text
+  text.push_str "b"
+  print slot.is_full
+
+let main () =
+  gone
+  in_a_field
+  any_value

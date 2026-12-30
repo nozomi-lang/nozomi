@@ -1,0 +1,34 @@
+use Rust.shapes.{Quiet, Sink, Slot}
+
+struct Shelf
+  quiet: Quiet
+
+/// Some Rust values keep a borrow that they get through a `&`.
+let put_both (quiet: &Quiet) (a: &String) (b: &String) =
+  quiet.put a
+  quiet.put b
+
+let put_on (shelf: &Shelf) (text: &String) = shelf.quiet.put text
+
+let main () =
+  let (first, second) = ("a".upper, "b".upper)
+  let quiet = Quiet.empty
+  put_both quiet first second
+  quiet.put "c"
+  print "#{quiet.count} #{quiet.last}"
+
+  let shelf = Shelf { quiet: Quiet.empty }
+  put_on shelf second
+  print shelf.quiet.last
+
+  let slot: Slot<&String> = Slot.empty
+  slot.set &first
+  print slot.is_full
+
+  // This one only looks at the text, so the text can go away.
+  let mut sink = Sink.empty
+  sink.put first
+  let mut text = "A"
+  print (sink.has text)
+  text.push_str "b"
+  print "#{sink.last} #{text}"

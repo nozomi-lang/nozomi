@@ -1289,6 +1289,10 @@ impl<'a> Sink<'a> {
     pub fn last(&self) -> &'a str {
         self.all.last().unwrap_or(&"")
     }
+    /// Only looks at the text.
+    pub fn has(&self, text: &'a str) -> bool {
+        self.all.contains(&text)
+    }
 }
 pub fn put_in<'a>(sink: &mut Sink<'a>, text: &'a str) {
     sink.put(text);
@@ -1305,6 +1309,23 @@ impl<'a> Quiet<'a> {
     }
     pub fn count(&self) -> usize {
         self.0.borrow().len()
+    }
+    pub fn last(&self) -> &'a str {
+        self.0.borrow().last().copied().unwrap_or("")
+    }
+}
+
+/// Keeps a value through a `&`.
+pub struct Slot<T>(std::sync::Mutex<Option<T>>);
+impl<T> Slot<T> {
+    pub fn empty() -> Slot<T> {
+        Slot(Default::default())
+    }
+    pub fn set(&self, value: T) {
+        *self.0.lock().unwrap() = Some(value);
+    }
+    pub fn is_full(&self) -> bool {
+        self.0.lock().unwrap().is_some()
     }
 }
 

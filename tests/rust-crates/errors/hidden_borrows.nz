@@ -1,6 +1,6 @@
 use Rust.shapes.Quiet
 
-/// What Rust values do with a borrow, and their signatures don't say.
+/// A Rust value can keep a borrow that it gets through a `&`.
 let through_ref (quiet: &Quiet) (text: &String) = quiet.put text
 
 let changed () =

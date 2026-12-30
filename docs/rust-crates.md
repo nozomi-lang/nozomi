@@ -508,6 +508,9 @@ This prints 3. Without the `&mut`, the list would belong to `w`. As in Rust, a v
 does something at its end, such as a `BufWriter`, keeps the borrow until then: `drop w`
 ends it earlier.
 
+Some Rust values keep a borrow that they get through a `&`, such as the `Sender` of a channel.
+What they borrow has to stay as it is while they are used, too.
+
 A type parameter with a default is written only if a field or a variant has it: the
 `S` of `url`'s `Host<S = String>`, but not the hasher of an `IndexMap`. If a crate has a name
 for the type with another default, that is a type too: `petgraph`'s `UnGraph<N, E>` is a
