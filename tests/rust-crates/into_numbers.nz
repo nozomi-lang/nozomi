@@ -1,0 +1,17 @@
+// What an `Into<Option<usize>>` or an `Into<u64>` is made from says which type a number has.
+use Rust.desk.Timer
+use Rust.shapes.locks.{as_large, first_of}
+
+let main () =
+  print "#{first_of [1, 2, 3] 2:?}"
+  print "#{first_of [1, 2, 3] (Some 1):?}"
+  print "#{first_of [1, 2, 3] None:?}"
+
+  let count = 2
+  print "#{first_of [1, 2, 3] count:?}"
+
+  let small = 7u8
+  print "#{as_large 5} #{as_large small}"
+
+  let timer = Timer.new (secs 5) |> .with_grace None
+  print "#{timer.grace:?}"

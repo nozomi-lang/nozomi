@@ -105,6 +105,14 @@ pub fn part<W: Within>(text: &str, at: W) -> &str {
 pub fn cut_out(text: &str, at: impl Into<std::ops::Range<usize>>) -> &str {
     &text[at.into()]
 }
+/// The first items, or all without a number, as in `for_each_concurrent` of `futures`.
+pub fn first_of(all: Vec<u32>, count: impl Into<Option<usize>>) -> Vec<u32> {
+    let count = count.into().unwrap_or(all.len());
+    all.into_iter().take(count).collect()
+}
+pub fn as_large(count: impl Into<u64>) -> u64 {
+    count.into()
+}
 #[derive(Debug, Clone, Copy)]
 pub struct Place(pub usize);
 impl From<Place> for std::ops::Range<usize> {

@@ -2787,13 +2787,27 @@ impl Importer {
                 }
             }
 
-            // `2..5` is a `Range<usize>` for an `Into<Range<usize>>`.
+            // `2..5` is a `Range<usize>` for an `Into<Range<usize>>`, and `2` or `None` is one of
+            // an `Into<Option<usize>>`.
             for b in asked.iter().filter_map(|b| bound(b)).filter(|b| b.trait_ == "Into") {
-                let Some(Ok(RustTy::Range(of))) = only_type_arg(b.args).map(|t| self.ty(t, &scope)) else { continue };
+                let Some(Ok(made)) = only_type_arg(b.args).map(|t| self.ty(t, &scope)) else { continue };
+                let (of, place) = match &made {
+                    RustTy::Range(of) => (&**of, "integers"),
+                    RustTy::Option(of) => (&**of, "integer"),
+                    of => (of, "integer"),
+                };
 
-                if let RustTy::Prim(number) = &*of {
-                    let key = format!("integers {number}");
-                    self.shapes.insert(key.clone(), written_type(&of));
+                if let Some(number) = integer_name(of) {
+                    let key = format!("{place} {number}");
+                    self.shapes.insert(key.clone(), written_type(of));
+                    traits.push(key);
+                }
+
+                let is_open = |t: &RustTy| matches!(t, RustTy::Param(_) | RustTy::Assoc(..) | RustTy::Fn(..));
+
+                if matches!(made, RustTy::Option(_)) && !of.any(&is_open) {
+                    let key = format!("option {}", self.shapes.len());
+                    self.shapes.insert(key.clone(), written_type(of));
                     traits.push(key);
                 }
             }
@@ -4693,6 +4707,13 @@ fn asks_for_default(docs: &Docs, tr: Id) -> bool {
     let is_default = |json: &Json| json.get("path").and_then(Json::str).is_some_and(|p| p.ends_with("Default"));
     let methods = ids(about.get("items"));
     about.any(&is_default) || methods.iter().filter_map(|id| docs.item(*id)).any(|item| item.any(&is_default))
+}
+
+fn integer_name(t: &RustTy) -> Option<&str> {
+    match t {
+        RustTy::Prim(name) if crate::lower::INTS.contains(&name.as_str()) => Some(name),
+        _ => None,
+    }
 }
 
 /// Is this the `T` of an impl, or a borrow of it?

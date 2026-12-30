@@ -724,6 +724,14 @@ impl<'a> Checker<'a> {
                         let shape = self.conv_type(shape, &HashMap::new(), &span);
                         self.expect(&shape, &t, &span);
                     }
+                    Ty::Con(name, of) if name == "Option" && tr.starts_with("option ") => {
+                        // The type of a `None`, or of the number in a `Some 2`.
+                        if matches!(self.resolve(&of[0]), Ty::Var(_)) {
+                            let shape = self.shapes.and_then(|s| s.get(&tr)).expect("checked just now");
+                            let only = self.conv_type(shape, &HashMap::new(), &span);
+                            self.expect(&only, &of[0], &span);
+                        }
+                    }
                     t if tr.starts_with("integers ") => {
                         let shape = self.shapes.and_then(|s| s.get(&tr)).expect("checked just now");
                         let only = self.conv_type(shape, &HashMap::new(), &span);
