@@ -1,0 +1,4 @@
+8: error[borrow-conflict]: `book.pages` is still borrowed, so it can't be changed or moved here
+11: error[borrow-conflict]: `book.first.lines` is still borrowed, so it can't be changed or moved here
+14: error[borrow-conflict]: `book.first.rows` is still borrowed, so it can't be changed or moved here
+20: error[borrow-conflict]: `book.pages` is still borrowed, so it can't be changed or moved here

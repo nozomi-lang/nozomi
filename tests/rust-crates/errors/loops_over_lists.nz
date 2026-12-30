@@ -1,0 +1,21 @@
+use Rust.shapes.changes.{Book, Page}
+
+/// A loop borrows the list in a value of a crate as long as it runs, and what it lends as long as
+/// that is used.
+let main () =
+  let mut book = Book.new
+  for page in book.pages
+    book.pages[0].size += 1
+    print page.title
+  for line in book.first.lines
+    book.first.lines[1] = "z"
+    print line
+  for row in book.first.rows[0]
+    book.first.rows[1].swap 0 1
+    print row
+
+  let mut last = &book.first
+  for page in book.pages
+    last = page
+  book.pages.swap 0 1
+  print last.title

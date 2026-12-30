@@ -13,7 +13,7 @@ use crate::rust_crates::{
     INTO_FUTURE, ITEM, LENT_ITEM, OUTPUT, TO_STRING,
 };
 
-pub(super) fn is_rust(t: &Ty) -> bool {
+pub(crate) fn is_rust(t: &Ty) -> bool {
     matches!(t, Ty::Named(n, _) if n.starts_with("Rust."))
 }
 /// Is there a Rust type with others in its brackets in this one?

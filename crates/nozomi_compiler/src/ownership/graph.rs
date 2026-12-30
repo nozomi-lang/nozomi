@@ -5,7 +5,7 @@ use super::CheckError;
 use crate::ast::Span;
 use crate::core::*;
 use crate::fix::{Applies, Fix};
-use crate::lower::{asked_iterator, copier, gives_parts, has_no_arguments, has_text_borrow, source_name};
+use crate::lower::{asked_iterator, copier, gives_parts, has_no_arguments, has_text_borrow, is_rust, source_name};
 use crate::rust_crates::{Called, RustFn, RustTy};
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::ops::Range;
@@ -717,7 +717,7 @@ impl Builder<'_> {
             Ty::Option(t) => self.is_moved(t),
             Ty::Result(a, b) => self.is_moved(a) || self.is_moved(b),
             Ty::Tuple(ts) => ts.iter().any(|t| self.is_moved(t)),
-            Ty::Named(n, _) if n.starts_with("Rust.") => !self.program.rust_copies.contains(ty),
+            Ty::Named(..) if is_rust(ty) => !self.program.rust_copies.contains(ty),
             Ty::Named(..) => self.program.types.get(ty).is_some_and(|t| !t.copy),
             _ => false,
         }
@@ -841,7 +841,7 @@ impl Builder<'_> {
 
     fn local(&mut self, name: Option<String>, ty: &Ty) -> usize {
         let holds = self.holds(ty);
-        let moves = self.is_moved(ty);
+        let moves = self.is_moved(ty) && !is_rust(ty);
         let has_drop = self.drop_uses(ty, &mut Vec::new());
         let drop_uses = self.uses(ty);
         let has_end = self.is_async || self.has_end(ty, &mut Vec::new());
@@ -1380,7 +1380,7 @@ impl Builder<'_> {
                 None => Place::of(self.held(vec![], &e.span)),
             },
             Kind::Field(b, name) => {
-                if matches!(b.ty.strip(), Ty::Named(n, _) if n.starts_with("Rust.")) {
+                if is_rust(b.ty.strip()) {
                     self.rust_fields.insert((b.ty.strip().clone(), name.clone()), e.ty.clone());
                 }
 
@@ -2614,12 +2614,12 @@ impl Builder<'_> {
             Iter::Rust(x, item) => {
                 let value = self.value(x);
                 let item = crate::rust::taken(item);
-                let items = value.filter(|_| self.holds(&item));
 
                 // An iterator that is only borrowed gives what it borrows itself.
                 let items = match x.ty.strip() {
-                    Ty::Vector(_) => items,
-                    _ => items.map(|all| self.held(vec![inside(x, all)], &x.span)),
+                    Ty::Vector(_) => value,
+                    _ if !self.holds(&item) => value,
+                    _ => value.map(|all| self.held(vec![inside(x, all)], &x.span)),
                 };
 
                 (items, item)

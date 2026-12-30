@@ -1,0 +1,22 @@
+use Rust.shapes.changes.{Book, Page}
+
+/// A loop over a list in a value of a crate leaves the rest of it free, and all of it afterwards.
+let main () =
+  let mut book = Book.new
+  for line in book.first.lines
+    book.first.size += 1
+    book.first.title.push_str line
+  print "#{book.first.title} #{book.first.size}"
+
+  for line in book.first.lines
+    if line == "b" then
+      book.first.lines.swap 0 1
+      break
+  print "#{book.first.lines:?}"
+
+  let mut last = &book.first
+  for page in book.pages
+    last = page
+  print last.title
+  book.pages[1].title = "new"
+  print book.pages[1].title
