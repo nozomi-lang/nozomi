@@ -336,6 +336,22 @@ pub(super) fn is_plain(e: &Expr) -> bool {
     }
 }
 
+/// Does it change nothing that it may read too?
+pub(super) fn is_still(e: &Expr) -> bool {
+    let changes = |s: &Stmt| matches!(s, Stmt::Assign(..) | Stmt::Update(..));
+
+    let mut is_still = match &e.kind {
+        // Nothing is known about a number that is lent like this.
+        Kind::RefMut(place) => changed(place).is_none() && path(place).is_some(),
+        Kind::Move(x) => !matches!(x.ty, Ty::RefMut(_)),
+        Kind::Block(stmts, _) => !stmts.iter().any(changes),
+        _ => true,
+    };
+
+    e.parts_ref(&mut |x| is_still = is_still && self::is_still(x));
+    is_still
+}
+
 /// How many numbers `a..b` has: `n` in `a..a + n`, and `b` in `0..b`.
 fn count_between<'e>(a: &Expr, b: &'e Expr) -> Option<&'e Expr> {
     match (&a.kind, &b.kind) {
@@ -609,6 +625,11 @@ impl Prover<'_> {
     pub(super) fn settle_part(&self, list_and_places: &mut [Expr], st: &State) {
         let [list, places] = list_and_places else { return };
         let Kind::Range(a, b, inclusive) = &places.kind else { return };
+
+        if !is_still(places) {
+            return;
+        }
+
         let (Some(from), Some(to)) = (self.known(a, st), self.known(b, st)) else { return };
         let is_in_order = from.1 <= to.0 || self.difference(b, a, st).is_some();
 

@@ -501,7 +501,7 @@ impl Prover<'_> {
     pub(super) fn known_call(&self, f: &str, args: &[Expr], st: &State) -> Option<Range> {
         let open = self.talk.open.get();
 
-        if open == DEEP_CALLS || !self.others.small.contains_key(f) {
+        if open == DEEP_CALLS || !self.others.small.contains_key(f) || !args.iter().all(lengths::is_still) {
             return None;
         }
 

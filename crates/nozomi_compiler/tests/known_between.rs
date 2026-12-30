@@ -318,6 +318,31 @@ let shorter@ (items: &mut Vector<u32>) (to: usize) =\n  items.truncate to\n  to"
     ),
     ("a `-` in front", "let less@ (n: i8) : i8 = -n - 100", "print (less@ 28)\nprint (less@ (i8.truncate_from one + 28))"),
     ("the largest `abs`", "let more@ (n: i8) : i8 = n.abs + 100", "print (more@ 27)\nprint (more@ (-(i8.truncate_from one) - 27))"),
+    (
+        "a test that empties the list that it asks before and after",
+        "let empty@ (xs: &mut Vector<u32>) : bool =\n  xs.clear\n  true",
+        "let mut xs = [5, 6, 7, 8u32]\nlet i = one - 1\nif xs.len > 3 && empty@ &mut xs && i >= xs.len then print (i - 4)",
+    ),
+    (
+        "a value whose test empties the list that it gives the length of",
+        "let empty@ (xs: &mut Vector<u32>) : usize =\n  xs.clear\n  0",
+        "let mut xs = [5, 6, 7, 8u32]\nlet i = one - 1\nif i >= (if xs.len > empty@ &mut xs then xs.len else 5) then print (i - 1)",
+    ),
+    (
+        "a test that adds to the list after it asked for the length",
+        "",
+        "let mut xs = [4u32]\nlet i = one\nif i >= xs.len + (match xs.push 1 with | _ -> 0) then print (i - 2)",
+    ),
+    (
+        "a part whose end adds to the list that its start asks",
+        "",
+        "let mut xs = [4u32]\nprint [5, 6u32][4 - xs.len..(match xs.push 1 with | _ -> 2)].len",
+    ),
+    (
+        "an argument that adds to the list that the one before asks",
+        "let more@ (a: usize) (b: usize) : usize = if a > b then a else b",
+        "let mut xs = [4u32]\nprint (more@ xs.len (match xs.push 1 with | _ -> 0) - 2)",
+    ),
 ];
 
 /// The same for what needs no check: the function that is looked at, and the code of the case.

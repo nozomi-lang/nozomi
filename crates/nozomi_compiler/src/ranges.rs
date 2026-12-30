@@ -1079,9 +1079,32 @@ impl<'p> Prover<'p> {
         changed.read(test, false);
 
         if changed.assigned.is_empty() {
-            self.learn_from(test, is_true, st);
-            // It may read a length before it changes it.
+            // It may read a length before it changes it, and again after that.
             st.facts.end(&changed.lists);
+            self.learn_apart(test, is_true, &changed.lists, st);
+        }
+    }
+
+    /// What each part of `test` says, but nothing that one part says about `changed` helps with
+    /// the next.
+    fn learn_apart(&self, test: &Expr, is_true: bool, changed: &HashSet<String>, st: &mut State) {
+        match &test.kind {
+            _ if changed.is_empty() => self.learn_from(test, is_true, st),
+            Kind::Not(x) => self.learn_apart(x, !is_true, changed, st),
+            Kind::Copy(x) => self.learn_apart(x, is_true, changed, st),
+            Kind::Block(stmts, Some(last)) if stmts.is_empty() => self.learn_apart(last, is_true, changed, st),
+            Kind::And(a, b) if is_true => {
+                self.learn_apart(a, true, changed, st);
+                self.learn_apart(b, true, changed, st);
+            }
+            Kind::Or(a, b) if !is_true => {
+                self.learn_apart(a, false, changed, st);
+                self.learn_apart(b, false, changed, st);
+            }
+            _ => {
+                self.learn_from(test, is_true, st);
+                st.facts.end(changed);
+            }
         }
     }
 
@@ -1134,8 +1157,15 @@ impl<'p> Prover<'p> {
                     _ => (rb, ra),
                 };
 
-                self.limit(a, for_a, st);
-                self.limit(b, for_b, st);
+                match (lengths::is_still(a), lengths::is_still(b)) {
+                    (true, true) => {
+                        self.limit(a, for_a, st);
+                        self.limit(b, for_b, st);
+                    }
+                    (true, false) => return self.limit(a, for_a, st),
+                    (false, true) => return self.limit(b, for_b, st),
+                    (false, false) => return,
+                }
 
                 match op {
                     Lt => self.learn_rooms(a, b, 1, st),
@@ -1202,14 +1232,20 @@ impl<'p> Prover<'p> {
         }
     }
 
-    /// As `value`, for an expression that it went through already.
+    /// As `value`, for an expression that it went through already. What it read before it changed
+    /// that isn't known any more.
     fn known(&self, e: &Expr, st: &State) -> Option<Range> {
         let any = range_of(&e.ty)?;
 
         let found = match &e.kind {
+            Kind::Copy(x) => self.known(x, st),
+            Kind::Call(name, _) if !lengths::is_still(e) => {
+                self.talk.ask(Place::Result(name.clone()), self.others).number()
+            }
+            _ if !lengths::is_still(e) => None,
             Kind::Int(n) => n.to_string().parse().ok().map(|n| (n, n)),
             Kind::Local(name) => st.ranges.get(name).copied(),
-            Kind::Copy(x) | Kind::Move(x) | Kind::Ref(x) | Kind::Deref(x) => self.known(x, st),
+            Kind::Move(x) | Kind::Ref(x) | Kind::Deref(x) => self.known(x, st),
             Kind::Field(of, name) => {
                 let place = lengths::path(e).and_then(|place| st.facts.number_at(&place));
                 place.or_else(|| self.field(of, name).number())
