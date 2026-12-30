@@ -334,7 +334,9 @@ Field { side: 3.0, name: "north" } 15.0
   `| "a" | "b" -> …`, `| (x, _) -> …`, `| Some (.Circle r) -> …`, `| _ -> …`. Every case
   must be covered, and an arm that can't match is an error.
 - A `let`, a `for` and a parameter take a pattern too, also with `|` if each side has the
-  same names: `let (.Circle r | .Ring r) = shape else return`.
+  same names: `let (.Circle r | .Ring r) = shape else return`. What a `let` pattern leaves
+  out, as in `let (a, _) = pair ()`, lives until the end of the block too, and ends after its
+  names.
 - A Vector has patterns for its length: `| [] -> …`, `| [x] -> …`, `| [first, .., last] -> …`.
   `..rest` gives a name to [what is left](#the-rest-of-a-vector).
 - `type Row = Vector<u32>` is another name for a type. `type UserId = distinct u64`
@@ -456,7 +458,8 @@ differences:
   another value.
 - A pattern only looks at the value that it is for. To change a number through a `&mut`
   in that value, write `if let Some n = move last` or `&mut last`. Without it, `n` is a
-  copy, and it is an error to change it.
+  copy, and it is an error to change it. In a pattern for a `&` to an enum of a Rust crate,
+  a name with `mut` is a copy that can change, and the enum stays as it is.
 - A parameter with a pattern is passed as one with a name: `let first (a, _) = a` takes the
   pair, since it gives a part of it away, and `let grow (a, _) = a.push '!'` changes it.
 - `for mut x in xs` changes the items of `xs`. A chain such as `xs.zip ys` gives copies of
