@@ -154,6 +154,10 @@ impl<'a> Lowerer<'a> {
             let Ty::Named(n, _) = &ty else { continue };
 
             if is_rust(&ty) {
+                if self.is_copy(&ty) {
+                    p.rust_copies.insert(ty.clone());
+                }
+
                 p.rust_types.push(ty);
                 continue;
             }

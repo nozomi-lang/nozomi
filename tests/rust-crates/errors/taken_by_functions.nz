@@ -1,0 +1,22 @@
+use Rust.shapes.changes.{Book, Page}
+
+let count (page: &Page) = page.lines.len
+
+/// A `move fun` takes a value of a crate along, or the field of it that it uses.
+let main () =
+  let book = Book.new
+  let pages = move fun () -> book.pages.len
+  print (pages ())
+  print book.first.title
+  print book.pages[1].title
+
+  let other = Book.new
+  let lines = move fun () -> count other.first
+  print (lines ())
+  print other.first.size
+  print other.pages.len
+
+  let whole = Book.new
+  let clone = move fun () -> whole.clone
+  print (clone ()).pages.len
+  print whole.first.title

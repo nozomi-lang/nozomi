@@ -1,0 +1,3 @@
+11: error[use-after-move]: `book.pages` was moved, so it can't be used here
+16: error[use-after-move]: `other.first.size` was moved, so it can't be used here
+22: error[use-after-move]: `whole.first.title` was moved, so it can't be used here

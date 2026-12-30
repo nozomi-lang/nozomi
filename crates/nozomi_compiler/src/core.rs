@@ -235,6 +235,8 @@ pub struct Program {
     pub listed: Vec<ListedFn>,
     /// The types of Rust crates it uses, and those crates.
     pub rust_types: Vec<Ty>,
+    /// Those of them that are copied where others move.
+    pub rust_copies: HashSet<Ty>,
     /// The names of Rust types that hold a borrow: `Rust.regex.Match`.
     pub lent_types: HashSet<String>,
     /// Those of Rust whose end still uses what they borrow.

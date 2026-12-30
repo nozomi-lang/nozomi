@@ -1,0 +1,20 @@
+use Rust.shapes.bells.{Bell, Spot}
+use Rust.shapes.changes.Book
+
+/// A `move fun` only takes the field that it uses, and copies what can be copied.
+let main () =
+  let book = Book.new
+  let pages = move fun () -> book.pages.len
+  print "#{pages ()} #{book.first.title}"
+
+  let size = move fun () -> book.first.size + 1
+  print "#{size ()} #{book.first.size}"
+
+  let spot = Spot.new 3
+  let mut bell = Bell.new
+  let ring = move fun (text: &String) ->
+    let mut inner = Bell.new
+    inner.watch &spot
+    inner.ring text
+  bell.watch &spot
+  print "#{ring "ab"} #{bell.ring "abc"}"

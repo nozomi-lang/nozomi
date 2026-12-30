@@ -390,6 +390,8 @@ struct Builder<'a> {
     /// one lifetime for all that is in them.
     changed: HashSet<Ty>,
     lent_types: &'a HashSet<String>,
+    /// The types of the fields of Rust values, where they are used.
+    rust_fields: HashMap<(Ty, String), Ty>,
     locals: Vec<Local>,
     keeps_mut_borrow: bool,
     names: HashMap<String, usize>,
@@ -461,6 +463,7 @@ fn build_as<'a>(p: &'a Program, f: &'a Function, is_open: bool, has_returned: bo
         uses: HashMap::new(),
         changed: HashSet::new(),
         lent_types: &p.lent_types,
+        rust_fields: HashMap::new(),
         locals: Vec::new(),
         keeps_mut_borrow: false,
         names: HashMap::new(),
@@ -714,6 +717,7 @@ impl Builder<'_> {
             Ty::Option(t) => self.is_moved(t),
             Ty::Result(a, b) => self.is_moved(a) || self.is_moved(b),
             Ty::Tuple(ts) => ts.iter().any(|t| self.is_moved(t)),
+            Ty::Named(n, _) if n.starts_with("Rust.") => !self.program.rust_copies.contains(ty),
             Ty::Named(..) => self.program.types.get(ty).is_some_and(|t| !t.copy),
             _ => false,
         }
@@ -821,6 +825,10 @@ impl Builder<'_> {
     fn field_of(&self, ty: &Ty, name: &str) -> Option<Ty> {
         if let Ty::Tuple(ts) = ty {
             return ts.get(name.parse::<usize>().ok()?).cloned();
+        }
+
+        if let Some(t) = self.rust_fields.get(&(ty.clone(), name.to_string())) {
+            return Some(t.clone());
         }
 
         match &self.program.types.get(ty)?.kind {
@@ -1371,7 +1379,13 @@ impl Builder<'_> {
                 Some(&local) => Place::of(local),
                 None => Place::of(self.held(vec![], &e.span)),
             },
-            Kind::Field(b, name) => self.place(b).then(Step::Field(name.clone())),
+            Kind::Field(b, name) => {
+                if matches!(b.ty.strip(), Ty::Named(n, _) if n.starts_with("Rust.")) {
+                    self.rust_fields.insert((b.ty.strip().clone(), name.clone()), e.ty.clone());
+                }
+
+                self.place(b).then(Step::Field(name.clone()))
+            }
             Kind::Index(b, i) => {
                 self.lasts = None;
                 let place = self.place(b);
