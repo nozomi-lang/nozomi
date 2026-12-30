@@ -173,6 +173,11 @@ pub fn lending(graph: &Graph) -> Lending {
         graph.origins.iter().find(|o| o.0 == of)
     };
     let lent = |b: &usize| origin(b).map(|o| (o.1, o.2 != Origin::Value));
+    // A closure that is called here can borrow the other parameters, but those aren't called.
+    let is_function = |i: &usize| {
+        let mut inside = graph.origins.iter().filter(|o| o.1 == *i && o.2 == Origin::Inside);
+        inside.any(|o| graph.locals[o.0].result_of.is_some())
+    };
     let mut lending = Lending::default();
     let mut given_by = BTreeSet::new();
     let states = flow.states();
@@ -181,7 +186,8 @@ pub fn lending(graph: &Graph) -> Lending {
         let node = &body.nodes[i];
 
         if let Act::Give { to, from, is_brief, .. } = &node.act {
-            let functions = state.held(*to).iter().filter_map(origin).map(|o| o.1).collect::<BTreeSet<_>>();
+            let functions = state.held(*to).iter().filter_map(origin).map(|o| o.1);
+            let functions: BTreeSet<_> = functions.filter(is_function).collect();
 
             if *is_brief {
                 lending.brief.extend(&functions);

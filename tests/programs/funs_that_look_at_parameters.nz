@@ -1,0 +1,25 @@
+struct Person
+  name: String
+  age: u32
+
+let person (name: &String) (age: u32) = Person { name: name.clone, age }
+
+/// A `fun` can look at a parameter and be called with a part of it.
+let ages (all: &Vector<Person>) : &Person =
+  let with_second = fun (p: &Person) -> all[1].age + p.age
+  print (with_second &all[0])
+  &all[0]
+
+let followed (all: &Vector<Person>) : &Person =
+  let next = fun (_p: &Person) -> all.get 1
+  print (all.filter_map next).len
+  &all[1]
+
+let older (one: &Person) (all: &Vector<Person>) =
+  let of_both = fun (p: &Person) -> if p.age > all[0].age then p else &all[0]
+  print (of_both one).name
+
+let main () =
+  let all = [person "Ada" 36, person "Bob" 40]
+  print "#{(ages all).name} #{(followed all).name}"
+  older (person "Cy" 50) all
