@@ -1,0 +1,2 @@
+4: error[move-out-of-borrow]: `word` is borrowed here, so its value can't be moved
+5: error[move-out-of-borrow]: `word` is borrowed here, so its value can't be moved

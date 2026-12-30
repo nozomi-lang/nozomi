@@ -950,18 +950,47 @@ impl<'a> Lowerer<'a> {
                 std(if name == "any" { "items.any" } else { "items.all" }, vec![items, f], Ty::Bool)
             }
             "fold" => {
-                let ty = match &a(0) {
-                    Arg::Ast(e) if empty::is_empty(e) => self.fold_starts_with(e, &a(1), ty),
-                    Arg::Ast(e) => self.held_type(e),
-                    _ => ty,
-                };
-
+                let ty = self.carried(&a(0), &a(1), &elem, ty);
                 let init = self.arg_as(&a(0), &ty);
-                let f = self.arg(&a(1), Some(&Ty::Fn(vec![ty.clone(), elem], bx(ty.clone()))));
+                let f = self.arg_giving(&a(1), vec![ty.clone(), elem], ty.clone());
                 std("items.fold", vec![items, init, f], ty)
             }
             _ => self.no_std(name, span),
         }
+    }
+
+    /// The type of what `fold` hands on from item to item.
+    fn carried(&mut self, start: &Arg<'a>, f: &Arg<'a>, elem: &Ty, wanted: Ty) -> Ty {
+        let e = match start {
+            Arg::Ast(e) => *e,
+            Arg::Core(_) => return wanted,
+        };
+        let state = if empty::is_empty(e) { self.fold_starts_with(e, f, wanted) } else { self.held_type(e) };
+
+        if !borrows::can_be_lent(e) || self.holds(&state) {
+            return state;
+        }
+
+        // `""` and `None` are values and borrows alike, so the function says which one it needs.
+        let next = |l: &mut Self, from: &Ty| l.held_result(f, &[from.clone(), elem.clone()], &state);
+        let from_value = next(self, &state);
+        let borrowed = [from_value, borrows::lent_start(e, &state)].into_iter().find(|t| {
+            let is_borrow = *t != state && borrows::adds_borrows(t, &state);
+            is_borrow && next(self, t) == *t
+        });
+        borrowed.unwrap_or(state)
+    }
+
+    /// A function that has to give exactly this. Others can lend what they should give.
+    fn arg_giving(&mut self, f: &Arg<'a>, takes: Vec<Ty>, gives: Ty) -> Expr {
+        let written = match f {
+            Arg::Ast(f) => Some(if let ExprKind::Move(f) = &f.kind { &**f } else { *f }),
+            Arg::Core(_) => None,
+        };
+        let around = std::mem::replace(&mut self.gives_this, written);
+        let f = self.arg(f, Some(&Ty::Fn(takes, bx(gives))));
+        self.gives_this = around;
+        f
     }
 
     /// The items of a value of the program's own type, which has a `next`, or

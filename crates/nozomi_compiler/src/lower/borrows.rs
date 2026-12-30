@@ -816,6 +816,26 @@ pub(super) fn gives_mut(f: &FnDef) -> bool {
     f.ret.as_ref().is_none_or(is_mut)
 }
 
+/// Can it stand for a borrow and for a value? `""` and `None` can, and a pair with one of them.
+pub(super) fn can_be_lent(e: E) -> bool {
+    match &e.kind {
+        ExprKind::Tuple(parts) => parts.iter().any(|e| can_be_lent(e)),
+        _ => is_written_text(e) || empty::is_empty(e),
+    }
+}
+
+/// The type of such a start if it is a borrow.
+pub(super) fn lent_start(e: E, plain: &Ty) -> Ty {
+    match (&e.kind, plain) {
+        (ExprKind::Tuple(parts), Ty::Tuple(ts)) => {
+            Ty::Tuple(parts.iter().zip(ts).map(|(e, t)| lent_start(e, t)).collect())
+        }
+        (ExprKind::Name(n), Ty::Option(t)) if n == "None" => option((**t).clone().by_ref()),
+        _ if is_written_text(e) => plain.clone().by_ref(),
+        _ => plain.clone(),
+    }
+}
+
 /// A text without holes.
 fn is_written_text(e: E) -> bool {
     matches!(&e.kind, ExprKind::Str(parts) if matches!(parts.as_slice(), [] | [StrPart::Text(_)]))

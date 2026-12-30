@@ -1,0 +1,9 @@
+/// A `fold` that starts with `""` or `None` can hand on a borrow of an item, or a value.
+let main () =
+  let words = ["bb".clone, "a".clone, "ccc".clone]
+  print (words.fold "" (fun last word -> if word.len > last.len then word else last))
+  print "#{words.fold None (fun last word -> if word.len < 3 then Some word else last):?}"
+  let (count, last) = words.fold (0usize, "") (fun (count, _) word -> (count + 1, word))
+  print "#{count} #{last}"
+  print (words.fold "" (fun all word -> "#{all}#{word}"))
+  print (words.fold "" (fun _ _ -> "none"))

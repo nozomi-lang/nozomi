@@ -258,6 +258,8 @@ struct Lowerer<'a> {
     annotated: Option<(Span, usize, Ty)>,
     /// The function that is being made a value.
     value_of: Option<E<'a>>,
+    /// The function whose result has to be of the type that is wanted.
+    gives_this: Option<E<'a>>,
     cx: Ctx<'a>,
     crates: &'a Crates,
     can_interpret: bool,
@@ -374,6 +376,7 @@ fn lower_from<'a>(
         changed_names: HashSet::new(),
         guards: guards::Guards::default(),
         value_of: None,
+        gives_this: None,
         cx: Ctx::default(),
         crates,
         can_interpret: crate::must_build::can_interpret(file, crates),

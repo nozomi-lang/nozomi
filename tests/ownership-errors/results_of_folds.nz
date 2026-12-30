@@ -1,0 +1,5 @@
+/// What `fold` hands on is always a value, or always a borrow.
+let main () =
+  let words = ["bb".clone, "a".clone]
+  print "#{words.fold "".clone (fun _last word -> word)}"
+  print "#{words.fold "" (fun last word -> if word.len > 1 then word else "#{last}!")}"
