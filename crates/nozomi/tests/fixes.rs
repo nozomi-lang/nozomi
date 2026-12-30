@@ -2038,6 +2038,27 @@ fn a_type_that_is_wrong_already_is_no_word_of_the_compiler() {
     assert!(err.contains("found `Vector<_>`") && !err.contains("{error}"), "{err}");
 }
 
+/// `squares && bit != 0` as in C, where both are whole numbers.
+#[test]
+fn bits_before_a_comparison_get_parentheses() {
+    let path = file(
+        "bits",
+        "let main (squares: u64) (bit: u64) (flag: bool) =\n  if squares && bit != 0 then print squares\n  \
+         if 0 == squares || bit then print bit\n  if flag && squares && bit > 1 then print bit\n",
+    );
+    let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+
+    for line in [
+        "if (squares && bit) != 0 then print squares",
+        "if 0 == (squares || bit) then print bit",
+        "if flag && (squares && bit) > 1 then print bit",
+    ] {
+        assert!(err.contains(&format!("+   {line}\n")), "{line}\n{err}");
+    }
+
+    assert!(err.contains("`!=` is calculated before `&&`") && err.contains("3 errors"), "{err}");
+}
+
 /// `sqrt x` and `Math.sqrt x`: a number has them as methods here.
 #[test]
 fn a_function_of_other_languages_becomes_a_method() {

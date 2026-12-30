@@ -1,0 +1,13 @@
+error[type-mismatch]: `&&` needs parentheses here
+error[type-mismatch]: `&&` needs parentheses here
+error[type-mismatch]: `||` needs parentheses here
+error[type-mismatch]: `&&` needs parentheses here
+error[type-mismatch]: `&&` needs parentheses here
+error[type-mismatch]: `&&` needs parentheses here
+error[type-mismatch]: expected `bool`, found `u64`
+error[type-mismatch]: expected `u64`, found `bool`
+error[type-mismatch]: expected `bool`, found `u64`
+error[type-mismatch]: expected `u64`, found `bool`
+error[type-mismatch]: expected `bool`, found `u64`
+error[type-mismatch]: expected `u64`, found `bool`
+error[type-mismatch]: expected `bool`, found `u64`

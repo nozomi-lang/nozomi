@@ -1307,6 +1307,10 @@ impl<'a> Checker<'a> {
                 }
             }
             And | Or => {
+                if self.compares_bits(op, a, b) {
+                    return con("bool");
+                }
+
                 let is_open = |t: &Ty| matches!(t, Ty::Var(_));
                 let (left, right) = (self.resolve(&lt), self.resolve(&rt));
 
@@ -1343,6 +1347,56 @@ impl<'a> Checker<'a> {
             }
             Pipe => unreachable!(),
         }
+    }
+
+    /// `a && b != 0` with whole numbers is `a && (b != 0)`, but whoever writes it means the bits
+    /// that both have. Says so, and gives a fix.
+    fn compares_bits(&mut self, op: BinOp, a: &'a Expr, b: &'a Expr) -> bool {
+        // Without parentheses around it, a comparison starts and ends with its sides.
+        let compared = |e: &'a Expr| match &e.kind {
+            ExprKind::Binary(op, x, y) if op.is_comparison() => Some((*op, &**x, &**y)),
+            _ => None,
+        };
+        let before = compared(b).filter(|(_, x, _)| x.span.start == b.span.start);
+        let after = compared(a).filter(|(_, _, y)| y.span.end == a.span.end);
+
+        // `flag && a && b != 0` starts with `flag && a`, which is an error already.
+        let last = match &a.kind {
+            ExprKind::Binary(first, _, y) if *first == op && y.span.end == a.span.end => Some(&**y),
+            _ => None,
+        };
+        let told = self.errors.last().filter(|e| e.code == "type-mismatch");
+        let last = last.filter(|y| told.is_some_and(|e| e.span == y.span));
+
+        let (other, x, y) = match (before, after) {
+            (Some((other, x, _)), _) => (other, last.unwrap_or(a), x),
+            (_, Some((other, _, y))) => (other, y, b),
+            _ => return false,
+        };
+
+        let [tx, ty] = [x, y].map(|e| self.expr_types.get(&(e as *const _)).map(|t| self.resolve(t)));
+        let is_whole = |t: &Ty| match t {
+            Ty::Var(v) => matches!(self.vars[*v as usize].kind, Kind::Num | Kind::Int),
+            t => is_int(t),
+        };
+
+        let (Some(tx), Some(ty)) = (tx, ty) else { return false };
+
+        if !is_whole(&tx) || !is_whole(&ty) || (is_int(&tx) && is_int(&ty) && tx != ty) {
+            return false;
+        }
+
+        if last.is_some() {
+            self.errors.pop();
+        }
+
+        _ = self.unify(&tx, &ty, &y.span);
+        let both = x.span.start..y.span.end;
+        let (op, other) = (op.text(), other.text());
+        let e = self.error("type-mismatch", &both, format!("`{op}` needs parentheses here"));
+        e.help = Some(format!("`{other}` is calculated before `{op}`, which gives the bits of two whole numbers"));
+        e.fix = Fix::around(Applies::Maybe, both);
+        true
     }
 
     /// Is this a written character that is compared with a `u8`, as in `byte == '*'`? Then it
