@@ -123,6 +123,9 @@ pub trait Fits: Sized {
     fn add(self, o: Self, at: &str) -> Self;
     fn sub(self, o: Self, at: &str) -> Self;
     fn mul(self, o: Self, at: &str) -> Self;
+    fn shl(self, o: Self, at: &str) -> Self;
+    fn wrap_shl(self, o: Self, at: &str) -> Self;
+    fn shr(self, o: Self, at: &str) -> Self;
 }
 macro_rules! fits { ($a:expr, $checked:ident, $unchecked:ident, $b:expr, $at:expr) => {
     if cfg!(debug_assertions) {
@@ -135,6 +138,9 @@ macro_rules! fits { ($a:expr, $checked:ident, $unchecked:ident, $b:expr, $at:exp
         unsafe { $a.$unchecked($b) }
     }
 } }
+fn is_shift(by: i128, bits: u32, at: &str) {
+    if !(0..i128::from(bits)).contains(&by) { trap("a bug in the compiler: this shifts by too much", at) }
+}
 macro_rules! ints { ($($t:ident)*) => { $(
     impl Num for $t {
         #[inline(always)] fn add(self, o: Self, at: &str) -> Self { checked!(self, checked_add, o, "+", $t, at) }
@@ -158,6 +164,21 @@ macro_rules! ints { ($($t:ident)*) => { $(
         #[inline(always)] fn add(self, o: Self, at: &str) -> Self { fits!(self, checked_add, unchecked_add, o, at) }
         #[inline(always)] fn sub(self, o: Self, at: &str) -> Self { fits!(self, checked_sub, unchecked_sub, o, at) }
         #[inline(always)] fn mul(self, o: Self, at: &str) -> Self { fits!(self, checked_mul, unchecked_mul, o, at) }
+        // These lose bits or shift by too much if a proof is wrong, but none reads other memory.
+        #[inline(always)] fn shl(self, o: Self, at: &str) -> Self {
+            if cfg!(debug_assertions) && !u32::try_from(o).is_ok_and(|n| self.checked_shl(n).is_some_and(|r| r >> n == self)) {
+                trap("a bug in the compiler: this shift loses bits", at)
+            }
+            self.wrapping_shl(o as u32)
+        }
+        #[inline(always)] fn wrap_shl(self, o: Self, at: &str) -> Self {
+            if cfg!(debug_assertions) { is_shift(o as i128, $t::BITS, at) }
+            self.wrapping_shl(o as u32)
+        }
+        #[inline(always)] fn shr(self, o: Self, at: &str) -> Self {
+            if cfg!(debug_assertions) { is_shift(o as i128, $t::BITS, at) }
+            self.wrapping_shr(o as u32)
+        }
     }
     impl Int for $t {
         #[inline(always)] fn wrap_add(self, o: Self, _: &str) -> Self { self.wrapping_add(o) }

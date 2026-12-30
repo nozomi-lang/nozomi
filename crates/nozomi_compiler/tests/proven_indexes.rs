@@ -1393,3 +1393,47 @@ fn a_number_minus_a_smaller_one_has_no_check() {
         assert_eq!(of_case.matches("nz::Num::sub").count(), 1, "{}:\n{of_case}", case.0);
     }
 }
+
+/// Shifts that lose a bit or go too far, though something is known about them.
+const TOO_FAR: &[(&str, &str)] = &[
+    ("as many places as bits", "for i in 0u32..33\n  _ = 1u32 << i"),
+    ("none is left of 0 either", "for i in 0u32..33\n  _ = (a / 9 |> u32.truncate_from) << i"),
+    ("one place too many", "let low = u8.truncate_from (a % 8)\n_ = low << 5\n_ = (low + 3) << 5"),
+    ("to the right", "for i in 0u32..33\n  _ = 9u32 >> i"),
+    ("without a look at the bits", "for i in 0u32..33\n  _ = 9u32 <<% i"),
+    ("the zeros of 0", "for n in (0..2u32).reversed\n  _ = 1u32 << n.trailing_zeros"),
+    ("a negative number", "let n = i32.truncate_from (a % 9)\n_ = 1i32 << n\n_ = 1i32 << (n - 6)"),
+    (
+        "more than the highest bit",
+        "let bits = u8.truncate_from (a % 6 || b % 9)\n_ = 1u8 << bits\n_ = 1u8 << (bits + 1)",
+    ),
+];
+
+/// Shifts that always fit.
+const SMALL_SHIFTS: &[(&str, &str)] = &[
+    ("a range", "for i in 0u32..32\n  print (1u32 << i)"),
+    ("a rest", "print (1u64 << u64.from (a % 64))"),
+    ("some of the bits", "print ((a && 7) << 3)"),
+    ("both ways", "let n = u32.truncate_from (a % 32)\nprint ((9u32 >> n) + (9u32 <<% n) % 5)"),
+    ("either bits", "print (1u64 << (u64.from (a % 5) || u64.from (b % 40)))"),
+    ("either bits, but not both", "print (1u64 << (u64.from (a % 5) ^ u64.from (b % 40)))"),
+    ("a test", "let n = u8.truncate_from (a % 256)\nif n < 8 then print (1u8 << n)"),
+    ("the place of a bit", "if a > 0 then print (1u64 << u64.from a.trailing_zeros)"),
+    ("without the sign", "let n = i32.truncate_from (a % 50) - 25\nprint (1i32 << n.abs)"),
+    ("the other sign", "let n = i32.truncate_from (a % 25)\nlet m = 0 - n\nprint (1i32 << -m)"),
+];
+
+#[test]
+fn a_shift_loses_no_bits_unseen() {
+    stops(TOO_FAR, "test-shifts", "overflow");
+}
+
+#[test]
+fn a_small_shift_has_no_check() {
+    for case in SMALL_SHIFTS {
+        let rust = to_rust("main.nz", &program(&[*case])).unwrap_or_else(|e| panic!("{}: {}", case.0, messages(e)));
+        let of_case = rust.source.split("\nfn case_0").nth(1).unwrap().split("\nfn ").next().unwrap().to_string();
+        let checked = ["nz::Int::shl", "nz::Int::wrap_shl", "nz::Int::shr"].iter().any(|f| of_case.contains(f));
+        assert!(of_case.contains("nz::Fits::") && !checked, "{}:\n{of_case}", case.0);
+    }
+}

@@ -100,6 +100,13 @@ pub(crate) fn arith(op: BinOp, a: Range, b: Range) -> Option<Range> {
         Rem if b.0 > 0 => Some((a.0.max(1 - b.1).min(0), a.1.min(b.1 - 1).max(0))),
         Shr if a.0 >= 0 && b.0 >= 0 && b.1 < 64 => Some((a.0 >> b.1, a.1 >> b.0)),
         And if a.0 >= 0 && b.0 >= 0 => Some((0, a.1.min(b.1))),
+        // At most all bits up to the highest one of both.
+        Or | Xor if a.0 >= 0 && b.0 >= 0 => {
+            let bits = i128::MAX.checked_shr((a.1 | b.1).leading_zeros() - 1).unwrap_or(0);
+            Some((if op == Or { a.0.max(b.0) } else { 0 }, bits))
+        }
+        // `0 << 64` has too many places too.
+        Shl | WrapShl if a.0 >= 0 && b.0 >= 0 && b.1 < 64 => Some((a.0 << b.0, a.1.max(1).checked_mul(1 << b.1)?)),
         _ => None,
     }
 }
@@ -290,22 +297,24 @@ impl<'p> Prover<'p> {
                 let (x, y) = (self.value(a, st), self.value(b, st));
                 self.note_numbers(*op, &e.span, [(a, x), (b, y)], st);
                 let found = self.calculated(*op, (a, x), (b, y), st);
-                self.settle(*op, found, any, fits)
+                let found = self.settle(*op, found, any, fits);
+
+                if matches!(op, BinOp::Shr | BinOp::WrapShl) && !matches!(b.kind, Kind::Int(_)) {
+                    *fits = y.zip(any).is_some_and(|(y, any)| within(y, (0, bits(any) - 1)));
+                }
+
+                found
             }
-            Kind::Std(name @ ("int.from" | "int.truncate_from"), xs) => {
-                let x = self.value(&mut xs[0], st);
-                x.filter(|x| *name == "int.from" || any.is_some_and(|any| within(*x, any)))
+            Kind::Neg(x) => self.value(x, st).map(|x| (-x.1, -x.0)).filter(|_| any.is_some()),
+            Kind::Std(name, xs) if is_of_number(name) => {
+                let args: Vec<_> = xs.iter_mut().map(|x| self.value(x, st)).collect();
+                of_number(name, &args, any)
             }
             // What an `unsafe` function needs is true: its callers vouch for it.
             Kind::Std("assert" | "debug_check", xs) => {
                 self.value(&mut xs[0], st);
                 self.learn(&mut xs[0], true, st);
                 None
-            }
-            Kind::Std(name @ ("int.min" | "int.max"), xs) => {
-                let (a, b) = (self.value(&mut xs[0], st), self.value(&mut xs[1], st));
-                let is_min = *name == "int.min";
-                a.zip(b).map(|(a, b)| if is_min { (a.0.min(b.0), a.1.min(b.1)) } else { (a.0.max(b.0), a.1.max(b.1)) })
             }
             Kind::Call(..) => {
                 self.operands(e, st);
@@ -506,7 +515,7 @@ impl<'p> Prover<'p> {
     /// `fits` becomes true if `op` needs no check. What it gives then.
     fn settle(&self, op: BinOp, found: Option<Range>, any: Option<Range>, fits: &mut bool) -> Option<Range> {
         let is_whole = found.zip(any).is_some_and(|(found, any)| within(found, any));
-        let is_checked = matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul);
+        let is_checked = matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Shl);
         *fits = is_whole && is_checked;
         found.filter(|_| is_whole || is_checked)
     }
@@ -887,7 +896,11 @@ impl<'p> Prover<'p> {
                 let found = arith(*op, self.known(a, st)?, self.known(b, st)?);
                 self.settle(*op, found, Some(any), &mut false)
             }
-            Kind::Std("int.from", xs) => self.known(&xs[0], st),
+            Kind::Neg(x) => self.known(x, st).map(|x| (-x.1, -x.0)),
+            Kind::Std(name, xs) if is_of_number(name) => {
+                let args: Vec<_> = xs.iter().map(|x| self.known(x, st)).collect();
+                of_number(name, &args, Some(any))
+            }
             Kind::Call(..) => self.length(e, st),
             _ => None,
         };
@@ -908,6 +921,42 @@ fn range_backwards(steps: &mut Expr) -> Option<(&mut Expr, &mut Expr, bool)> {
 fn end_lists(place: &Expr, st: &mut State) {
     if let Some(list) = lengths::changed(place) {
         st.facts.end_list(&list);
+    }
+}
+
+/// How many bits a type with this range has.
+fn bits(any: Range) -> i128 {
+    i128::from((any.1 - any.0).count_ones())
+}
+
+/// Is it a method of a whole number that `of_number` knows?
+fn is_of_number(method: &str) -> bool {
+    matches!(
+        method,
+        "int.from"
+            | "int.truncate_from"
+            | "int.min"
+            | "int.max"
+            | "int.abs"
+            | "int.count_ones"
+            | "int.leading_zeros"
+            | "int.trailing_zeros"
+    )
+}
+
+/// What such a method can give for these numbers. `any`: all that its type has.
+fn of_number(method: &str, args: &[Option<Range>], any: Option<Range>) -> Option<Range> {
+    let a = args.first().copied().flatten()?;
+
+    match method {
+        "int.from" => Some(a),
+        "int.truncate_from" => Some(a).filter(|a| any.is_some_and(|any| within(*a, any))),
+        "int.abs" if a.0 >= 0 => Some(a),
+        "int.abs" => Some(((-a.1).max(0), (-a.0).max(a.1))),
+        "int.min" => args[1].map(|b| (a.0.min(b.0), a.1.min(b.1))),
+        "int.max" => args[1].map(|b| (a.0.max(b.0), a.1.max(b.1))),
+        // No type that has a range has more bits. One of them is set in all numbers but 0.
+        _ => Some((0, if method != "int.count_ones" && (a.0 > 0 || a.1 < 0) { 63 } else { 64 })),
     }
 }
 

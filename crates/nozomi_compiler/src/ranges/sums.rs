@@ -304,7 +304,7 @@ pub fn is_simple(e: &Expr, sum: &str) -> bool {
             use BinOp::*;
             let never_stops = match (op, &e.ty) {
                 (Add | Sub | Mul | Div, Ty::Float(_)) => true,
-                (Add | Sub | Mul, Ty::Int(_)) => *fits,
+                (Add | Sub | Mul | Shl | WrapShl | Shr, Ty::Int(_)) => *fits,
                 (WrapAdd | WrapSub | WrapMul | And | Or | Xor, Ty::Int(_)) => true,
                 // Not by 0, and not by -1, which has no answer for the least number.
                 (Div | Rem, Ty::Int(_)) => matches!(&b.kind, Kind::Int(_)) && size(b).is_some_and(|r| r.0 > 0),
