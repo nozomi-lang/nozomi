@@ -134,6 +134,8 @@ struct Ctx<'a> {
     vars: HashMap<String, Var>,
     subst: Subst,
     ret: Vec<Ty>,
+    /// Is this an `async` function?
+    is_async: bool,
     /// What each `return` gives in the closure whose type is looked for, and how many functions
     /// are around those.
     returned: Option<(usize, Vec<Option<Ty>>)>,

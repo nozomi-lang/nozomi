@@ -10,7 +10,7 @@ use super::*;
 use crate::ownership::stopping::name_of;
 use crate::rust_crates::{
     has_unnamed, is_version_of, near, Ask, Called, Event, Generic, Path, RustFn, Text, TextAs, INDEX, INDEX_MUT,
-    INTO_FUTURE, ITEM, LENT_ITEM, TO_STRING,
+    INTO_FUTURE, ITEM, LENT_ITEM, OUTPUT, TO_STRING,
 };
 
 pub(super) fn is_rust(t: &Ty) -> bool {
@@ -57,6 +57,11 @@ fn made(path: Path, params: Vec<RustTy>, xs: Vec<Expr>, ret: RustTy, ty: Ty, spa
         asks: vec![],
     };
     ex(Kind::Rust(bx(f), xs), ty, span)
+}
+/// Does this only come back when a future is done, as `block_on` of `futures` does? Nothing else
+/// can make an `F::Output`.
+fn waits_here(f: &RustFn) -> bool {
+    !f.is_async && matches!(&f.ret, RustTy::Assoc(name, _) if name == OUTPUT)
 }
 /// `[1, 2]` is an array, also in a tuple, and `e` says which lists of a `t` are written out.
 fn with_arrays(t: RustTy, e: Option<E>) -> RustTy {
@@ -777,6 +782,7 @@ impl<'a> Lowerer<'a> {
             }
         };
 
+        let keeps_thread = self.cx.is_async && self.cx.ret.len() == 1 && waits_here(f);
         let is_lent = |name: &String| f.generics.iter().any(|g| g.name == *name && g.is_lent);
         let given = actual.iter().zip(&f.params).skip(actual.len() - args.len());
 
@@ -1115,6 +1121,16 @@ impl<'a> Lowerer<'a> {
                 );
                 e.help = Some("give it the list where it is, as in `&post.lines`, without a name for it".into());
             }
+        }
+
+        // A future of a crate may need no other task.
+        let is_ours = |x: &Expr| matches!(x.ty, Ty::Future(_)) && !matches!(x.kind, Kind::Rust(..));
+
+        if keeps_thread && xs.iter().any(is_ours) {
+            let name = def.name.rsplit('.').next().unwrap_or_default();
+            let e =
+                self.error("blocking-wait", span, format!("`{name}` keeps the thread that this task needs to go on"));
+            e.help = Some(format!("write `await` in place of `{name}`"));
         }
 
         let ty = self.taken(&ret, span);

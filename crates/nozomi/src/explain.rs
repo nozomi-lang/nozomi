@@ -11,6 +11,7 @@ const PAGES: &[(&str, &str)] = &[
     ("lock-while-waiting", include_str!("../explain/lock-while-waiting.md")),
     ("atomic-type", include_str!("../explain/atomic-type.md")),
     ("await-outside-async", include_str!("../explain/await-outside-async.md")),
+    ("blocking-wait", include_str!("../explain/blocking-wait.md")),
     ("backend", include_str!("../explain/backend.md")),
     ("bool-comparison", include_str!("../explain/bool-comparison.md")),
     ("borrow-conflict", include_str!("../explain/borrow-conflict.md")),

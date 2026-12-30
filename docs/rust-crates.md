@@ -638,7 +638,8 @@ What stops it then is a `within` around that `await`.
 
 A crate can also wait for a task, as `block_on` of `futures` does. That is for a program without a
 `let async main`, and for a thread that the program has started. In an `async` function use `await`:
-`block_on` would keep the thread that all tasks run on.
+`block_on` would keep the thread that all tasks run on, so `check` refuses it there for a task of
+yours.
 
 A crate that calls `spawn_local` needs a Tokio with one thread, and stops the program.
 

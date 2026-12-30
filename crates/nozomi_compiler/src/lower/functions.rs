@@ -704,6 +704,7 @@ impl<'a> Lowerer<'a> {
             scopes: vec![HashMap::new()],
             subst: job.subst,
             ret: vec![job.ret.clone()],
+            is_async: def.is_async || is_script(def) && self.t.awaits_at_top,
             self_name: job.self_name,
             body: Some(&def.body),
             ..Ctx::default()
