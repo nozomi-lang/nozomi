@@ -6,11 +6,12 @@ struct Call {
     /// The one of the thread that waits.
     bell: Arc<Bell>,
     place: usize,
+    way: Way,
     is_woken: AtomicBool,
 }
 impl std::task::Wake for Call {
     fn wake(self: Arc<Call>) {
-        if !self.is_woken.swap(true, Order::AcqRel) { self.bell.wake(self.place) }
+        if !self.is_woken.swap(true, Order::AcqRel) { self.bell.wake(self.place, &self.way) }
     }
 }
 
@@ -25,7 +26,7 @@ pub async fn from_rust<T>(work: impl Future<Output = T>) -> T {
     }
 
     let waits = Waits::new(limits);
-    let call = Arc::new(Call { bell: Bell::here(), place: waits.place, is_woken: AtomicBool::new(true) });
+    let call = Arc::new(Call { bell: Bell::here(), place: waits.place, way: waits.task.outside.way(), is_woken: AtomicBool::new(true) });
     let waker = Waker::from(call.clone());
     let result = poll_fn(|_| {
         // Nobody would get what it gives now, such as a message of a channel.

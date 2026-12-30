@@ -5,13 +5,14 @@ struct CoreWaiter {
     /// The one of its thread.
     bell: Arc<Bell>,
     place: usize,
+    way: Way,
     is_woken: AtomicBool,
 }
 
 /// Two have it: the task, and the line of the channel in which it waits.
 pub fn core_waiter() -> usize {
     let place = WAITING.with(|waiting| waiting.borrow_mut().add(task()));
-    let waiter = Arc::new(CoreWaiter { bell: Bell::here(), place, is_woken: AtomicBool::new(false) });
+    let waiter = Arc::new(CoreWaiter { bell: Bell::here(), place, way: task().outside.way(), is_woken: AtomicBool::new(false) });
     let _the_task_has_it = Arc::into_raw(waiter.clone());
     Arc::into_raw(waiter) as usize
 }
@@ -21,7 +22,7 @@ pub fn core_forget(at: usize) { drop(unsafe { Arc::from_raw(at as *const CoreWai
 pub fn core_wake(at: usize) {
     let to = waiter(at);
     to.is_woken.store(true, Order::Release);
-    to.bell.wake(to.place);
+    to.bell.wake(to.place, &to.way);
     core_forget(at);
 }
 pub async fn core_wait(at: usize) -> u8 {

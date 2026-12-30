@@ -7,7 +7,19 @@ use std::task::{RawWaker, RawWakerVTable};
 
 /// Whom to tell that a task can go on, if a crate polls it.
 #[derive(Default)]
-struct Outside(RefCell<Option<PolledBy>>);
+struct Outside {
+    by: RefCell<Option<PolledBy>>,
+    /// Only where `run` isn't.
+    way: Way,
+    /// Its place in the times of the `WATCHER`.
+    watched: Cell<Option<(Instant, u64)>>,
+}
+/// How another thread tells the crate that a task can go on.
+#[derive(Clone, Default)]
+struct Way(Option<std::sync::Arc<Door>>);
+impl Way {
+    fn ring(&self) { self.0.iter().for_each(|door| door.ring()) }
+}
 #[derive(Clone)]
 enum PolledBy {
     Crate(Waker),
@@ -15,8 +27,19 @@ enum PolledBy {
     Task(Rc<Task>),
 }
 impl Outside {
+    fn new() -> Outside {
+        let way = Way(if HERE.with(|h| h.runs.get()) { None } else { Some(Default::default()) });
+        Outside { way, ..Outside::default() }
+    }
+    /// For a task that this one starts.
+    fn inside(task: &Task) -> Outside { Outside { way: task.outside.way(), ..Outside::default() } }
+    fn way(&self) -> Way { self.way.clone() }
+    fn watch(&self, time: Instant) {
+        self.watched.set(self.way().0.map(|door| WATCHER.add_time(time, door)));
+    }
+    fn unwatch(&self) { self.watched.take().into_iter().for_each(|place| WATCHER.take_time(place)) }
     fn wake(&self) -> bool {
-        let by = self.0.borrow().clone();
+        let by = self.by.borrow().clone();
 
         match by {
             Some(PolledBy::Crate(waker)) => waker.wake(),
@@ -41,7 +64,7 @@ impl<T> Fut<'_, T> {
         if !is_ours(context) && !self.0.is_of_crate() {
             let work = std::mem::replace(&mut self.0, Box::pin(std::future::pending::<()>()));
             let limits = Rc::new(Limits::new(None, None));
-            self.0 = Box::pin(OfCrate { work: Some(work), task: Task::new(None), limits, under: None });
+            self.0 = Box::pin(OfCrate { work: Some(work), task: Task::new(None, Outside::new()), limits, under: None });
         }
     }
 }
@@ -85,7 +108,17 @@ impl OfCrate<'_> {
 impl Give for OfCrate<'_> {
     unsafe fn give(mut self: Pin<&mut Self>, context: &mut Context, to: *mut ()) -> bool {
         let by = if is_ours(context) { PolledBy::Task(task()) } else { PolledBy::Crate(context.waker().clone()) };
-        *self.task.outside.0.borrow_mut() = Some(by);
+        self.task.outside.way.0.iter().for_each(|door| door.leads_to(&by));
+        *self.task.outside.by.borrow_mut() = Some(by);
+        // One that a crate polls inside another one leaves that to it.
+        let is_outermost = HERE.with(|h| !h.runs.get() && !h.is_polled.replace(true));
+
+        if is_outermost {
+            // It is polled now, so nothing needs to wake it.
+            self.task.is_ready.set(true);
+            round_without_run();
+        }
+
         let limits = HERE.with(|h| h.limits.replace(self.limits.clone()));
         self.is_under(&limits);
         self.task.is_ready.set(false);
@@ -97,11 +130,10 @@ impl Give for OfCrate<'_> {
             *h.task.borrow_mut() = outside;
             *h.limits.borrow_mut() = limits;
 
-            // The crate would wait for ever, as `block_on` does.
-            if !is_done && !h.runs.get() && (h.times.get() > 0 || !h.ready.borrow().is_empty()) {
-                trap("this task has to wait, and only a program with a `let async main` can do that", "");
-            }
+            if is_outermost { h.is_polled.set(false) }
         });
+        // The crate may sleep now.
+        if is_outermost && !is_done { flush() }
         is_done
     }
     fn is_of_crate(&self) -> bool { true }
@@ -111,7 +143,7 @@ impl Drop for OfCrate<'_> {
         self.work = None;
         self.under = None;
         self.task.leave_timers();
-        self.task.outside.0.take();
+        self.task.outside.by.take();
     }
 }
 

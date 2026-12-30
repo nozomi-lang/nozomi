@@ -1,0 +1,69 @@
+// A crate can wait for a task, as `block_on` of `futures` does. `main` needn't be `async` for that.
+
+use Rust.desk.{ComingExt, FlowExt, each}
+use Rust.later.{from_a_thread, look_until, wait_for}
+
+struct Loud
+  name: String
+
+impl Drop for Loud
+  let drop &mut self = print "  #{self.name} is gone"
+
+let async work (time: u64) : String =
+  let loud = Loud { name: "work of #{time}" }
+  _ = await Time.sleep (millis time)
+  "#{loud.name} is done"
+
+let async in_scope () : String =
+  let jobs = Channel.new 1
+  let mut got = 0u32
+  await Task.scope fun tasks ->
+    tasks.spawn (give jobs)
+    got = (await jobs.recv).unwrap_or 0
+  "got #{got}"
+
+let async give (jobs: &Channel<u32>) =
+  _ = await Time.sleep (millis 2)
+  _ = await jobs.send 7
+
+let async nap (time: u64) : Result<(), Time.Stopped> = await Time.sleep (millis time)
+
+let async limited (time: u64) : String =
+  match await within (millis 20) (nap time) with
+    | Ok _ -> "in time"
+    | Err why -> "#{why}"
+
+/// Another thread of the crate wakes it.
+let async from_outside () : String = "from a thread: #{await (from_a_thread 5)}"
+
+let async many () : String =
+  let mut all = each [5000u64, 400, 1] |> .changed (fun time -> work time) |> .at_once
+  let first = await all.next |> .unwrap_or "none"
+  let second = await all.next |> .unwrap_or "none"
+  "#{first}, #{second}"
+
+let async over_net () : String =
+  match await echo with
+    | Ok text -> text
+    | Err why -> "#{why}"
+
+let async echo () : Result<String, Net.Error> =
+  let listener = try Net.listen "127.0.0.1:0"
+  let (there, here) = try await try_join (Net.connect listener.address) listener.accept
+  let (_, text) = try await try_join (say there) here.read_all
+  Ok "#{String.from_utf8 text |> .unwrap_or "no text"}"
+
+let async say (socket: Net.TcpStream) : Result<(), Net.Error> =
+  _ = await Time.sleep (millis 5)
+  try await socket.write_text "over a socket"
+  socket.finish
+
+let main () =
+  print (wait_for (work 1))
+  print (wait_for in_scope)
+  print (wait_for (limited 1))
+  print (wait_for (limited 5000))
+  print (wait_for from_outside)
+  print (wait_for many)
+  print (wait_for over_net)
+  print (look_until (work 3))

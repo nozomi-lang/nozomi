@@ -32,7 +32,7 @@ impl Bell {
         }).clone())
     }
     /// Any thread can do this, for the task at a `place` of the thread that has this bell.
-    fn wake(self: &Arc<Bell>, place: usize) {
+    fn wake(self: &Arc<Bell>, place: usize, way: &Way) {
         // A thread that ends has no tasks any more.
         let is_here = BELL.try_with(|bell| bell.get().is_some_and(|bell| Arc::ptr_eq(bell, self))).unwrap_or(false);
 
@@ -40,6 +40,7 @@ impl Bell {
             _ = WAITING.try_with(|waiting| waiting.borrow().items[place].as_ref().map(wake));
         } else {
             self.tell(place);
+            way.ring();
         }
     }
     fn tell(&self, place: usize) {

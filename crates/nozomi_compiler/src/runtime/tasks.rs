@@ -74,9 +74,9 @@ struct Task {
     outside: Outside,
 }
 impl Task {
-    fn new(work: Option<Fut<'static, ()>>) -> Rc<Task> {
+    fn new(work: Option<Fut<'static, ()>>, outside: Outside) -> Rc<Task> {
         let (work, times) = (RefCell::new(work), RefCell::default());
-        Rc::new(Task { work, is_ready: Cell::new(false), times, timer: Cell::new(None), outside: Outside::default() })
+        Rc::new(Task { work, is_ready: Cell::new(false), times, timer: Cell::new(None), outside })
     }
     fn wait_until(self: &Rc<Task>, time: Instant) {
         self.times.borrow_mut().push(time);
@@ -100,8 +100,10 @@ impl Task {
             h.timers.borrow_mut().insert(place, self.clone());
             self.timer.set(Some(place));
         });
+        self.outside.watch(time);
     }
     fn leave_timers(&self) {
+        self.outside.unwatch();
         self.timer.take().map(|place| HERE.with(|h| h.timers.borrow_mut().remove(&place)));
     }
 }
@@ -114,6 +116,8 @@ struct Runtime {
     /// Is `run` there, which looks at all the others? It isn't in a program whose `main` isn't
     /// `async`.
     runs: Cell<bool>,
+    /// Does a crate poll a task now, where `run` isn't?
+    is_polled: Cell<bool>,
     ready: RefCell<VecDeque<Rc<Task>>>,
     timers: RefCell<BTreeMap<(Instant, u64), Rc<Task>>>,
     timers_made: Cell<u64>,
@@ -135,11 +139,12 @@ const TURNS: u32 = 64;
 thread_local! {
     static HERE: Runtime = Runtime {
         runs: Cell::new(false),
+        is_polled: Cell::new(false),
         ready: RefCell::default(),
         timers: RefCell::default(),
         timers_made: Cell::new(0),
         times: Cell::new(0),
-        task: RefCell::new(Task::new(None)),
+        task: RefCell::new(Task::new(None, Outside::default())),
         limits: RefCell::new(Rc::new(Limits::new(None, None))),
         is_cut: Cell::new(false),
         turns: Cell::new(TURNS),
@@ -152,6 +157,21 @@ fn task() -> Rc<Task> { HERE.with(|h| h.task.borrow().clone()) }
 fn wake(task: &Rc<Task>) {
     if !task.is_ready.replace(true) && !task.outside.wake() {
         HERE.with(|h| h.ready.borrow_mut().push_back(task.clone()));
+        task.outside.way().ring();
+    }
+}
+/// Polls a task that isn't the program itself.
+fn go_on(task: &Rc<Task>) {
+    task.is_ready.set(false);
+    HERE.with(|h| {
+        *h.task.borrow_mut() = task.clone();
+        h.turns.set(TURNS);
+    });
+    let mut work = task.work.borrow_mut();
+
+    if work.as_mut().is_some_and(|w| Pin::new(w).poll(&mut Context::from_waker(our_waker())).is_ready()) {
+        *work = None;
+        task.leave_timers();
     }
 }
 
@@ -172,13 +192,14 @@ pub fn run<T>(main: impl Future<Output = T>) -> T {
 
         for _ in 0..count {
             let next = HERE.with(|h| h.ready.borrow_mut().pop_front()).expect("counted just now");
-            next.is_ready.set(false);
-            HERE.with(|h| {
-                *h.task.borrow_mut() = next.clone();
-                h.turns.set(TURNS);
-            });
 
             if Rc::ptr_eq(&next, &program) {
+                next.is_ready.set(false);
+                HERE.with(|h| {
+                    *h.task.borrow_mut() = next;
+                    h.turns.set(TURNS);
+                });
+
                 if let Poll::Ready(result) = main.as_mut().poll(&mut context) {
                     std::mem::forget(ends_here);
                     return result;
@@ -187,12 +208,7 @@ pub fn run<T>(main: impl Future<Output = T>) -> T {
                 continue;
             }
 
-            let mut work = next.work.borrow_mut();
-
-            if work.as_mut().is_some_and(|w| Pin::new(w).poll(&mut context).is_ready()) {
-                *work = None;
-                next.leave_timers();
-            }
+            go_on(&next);
         }
 
         let is_idle = HERE.with(|h| h.ready.borrow().is_empty());
@@ -224,13 +240,17 @@ pub fn run<T>(main: impl Future<Output = T>) -> T {
         }
 
         let Some(now) = now else { continue };
-        let due = HERE.with(|h| {
-            let mut timers = h.timers.borrow_mut();
-            let later = timers.split_off(&(now, u64::MAX));
-            std::mem::replace(&mut *timers, later)
-        });
-        wake_due(due.into_values(), now);
+        wake_all_due(now);
     }
+}
+
+fn wake_all_due(now: Instant) {
+    let due = HERE.with(|h| {
+        let mut timers = h.timers.borrow_mut();
+        let later = timers.split_off(&(now, u64::MAX));
+        std::mem::replace(&mut *timers, later)
+    });
+    wake_due(due.into_values(), now);
 }
 
 /// Wakes those of them that waited for a time until `now`, the first time first.
@@ -239,6 +259,7 @@ fn wake_due(tasks: impl Iterator<Item = Rc<Task>>, now: Instant) {
 
     for task in tasks {
         task.timer.set(None);
+        task.outside.unwatch();
         let first = task.times.borrow().iter().min().copied();
         let next = task.times.borrow().iter().filter(|time| **time > now).min().copied();
         next.inspect(|time| task.look_at(*time));
@@ -253,7 +274,7 @@ fn wake_due(tasks: impl Iterator<Item = Rc<Task>>, now: Instant) {
 /// SAFETY: what it borrows has to be there until it is done.
 unsafe fn start_task(limits: Rc<Limits>, work: impl Future<Output = ()>) -> Rc<Task> {
     let work = fut(under(limits, work));
-    let task = Task::new(Some(unsafe { std::mem::transmute::<Fut<'_, ()>, Fut<'static, ()>>(work) }));
+    let task = Task::new(Some(unsafe { std::mem::transmute::<Fut<'_, ()>, Fut<'static, ()>>(work) }), Outside::inside(&task()));
     wake(&task);
     task
 }

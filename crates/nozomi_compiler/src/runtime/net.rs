@@ -124,6 +124,7 @@ async fn ready(ends: &[&End]) -> Result<(), Problem> {
     }
 
     let _waits = WaitsOutside::new();
+    let _watched = EVENTS.with(|events| events.queue.get().map(watch_queue));
     let why = pause(None, || {
         if ends.iter().any(|end| end.is_ready.get()) {
             return true;

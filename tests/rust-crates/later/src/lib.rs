@@ -218,3 +218,22 @@ pub fn wait_for<F: Future>(future: F) -> F::Output {
         }
     }
 }
+
+/// The same, without waiting for a `Waker`: it looks again and again.
+pub fn look_until<F: Future>(future: F) -> F::Output {
+    let mut future = std::pin::pin!(future);
+
+    loop {
+        if let Poll::Ready(value) = future.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+            return value;
+        }
+
+        std::thread::yield_now();
+    }
+}
+
+/// Another thread wakes what waits for it.
+pub async fn from_a_thread(millis: u64) -> u64 {
+    pause(millis).await;
+    millis
+}
