@@ -4,7 +4,7 @@ use crate::ast::Span;
 use crate::check::CheckError;
 use nozomi_syntax::lexer::{lex, Keyword, Punct, TokenKind};
 use nozomi_syntax::parser::own_line;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 /// Who has to look at an edit before it is made.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -165,34 +165,109 @@ pub fn write_fixes(errors: &mut Vec<CheckError>, sources: &crate::link::Sources)
 /// A fix must leave a program that can be read. One that doesn't, because of how the program is
 /// written, isn't offered.
 pub fn leave_out_broken(errors: &mut [CheckError], sources: &crate::link::Sources) {
-    let is_read = |text: &str| nozomi_syntax::parser::parse_file(text).1.is_empty();
-    let mut was_read = HashMap::new();
+    let mut in_files: BTreeMap<usize, Vec<Change>> = BTreeMap::new();
 
-    for error in errors {
-        let Some(first) = error.fix.as_ref().and_then(|f| f.edits.first()) else { continue };
-        let Some((_, text, file)) =
-            sources.files().find(|f| f.2.start <= first.span.start && first.span.end <= f.2.end)
-        else {
-            continue;
-        };
+    for (of, error) in errors.iter().enumerate() {
+        let Some(edits) = error.fix.as_ref().map(|f| &f.edits).filter(|edits| !edits.is_empty()) else { continue };
+        let is_in = |file: &Span| edits.iter().all(|e| file.start <= e.span.start && e.span.end <= file.end);
 
-        if !*was_read.entry(file.start).or_insert_with(|| is_read(text)) {
-            continue;
+        if let Some((_, text, file)) = sources.files().find(|f| is_in(&f.2)) {
+            in_files.entry(file.start).or_default().push(Change::new(of, edits, text, file.start));
+        }
+    }
+
+    for (start, changes) in in_files {
+        let (_, text, _) = sources.locate(&(start..start));
+
+        if is_read(text) {
+            broken(text, changes).into_iter().for_each(|of| errors[of].fix = None);
+        }
+    }
+}
+
+fn is_read(text: &str) -> bool {
+    #[cfg(test)]
+    READS.set(READS.get() + 1);
+    nozomi_syntax::parser::parse_file(text).1.is_empty()
+}
+
+/// What a fix does to a file.
+struct Change {
+    /// The errors with this fix.
+    of: Vec<usize>,
+    /// All of the lines that it changes, and what they are then.
+    lines: Span,
+    new: String,
+}
+
+impl Change {
+    fn new(of: usize, edits: &[Edit], text: &str, file: usize) -> Change {
+        let start = edits.iter().map(|e| e.span.start).min().unwrap_or(file) - file;
+        let end = edits.iter().map(|e| e.span.end).max().unwrap_or(file) - file;
+        let start = text[..start].rfind('\n').map_or(0, |at| at + 1);
+        let end = text[end..].find('\n').map_or(text.len(), |at| end + at);
+        let mut new = text[start..end].to_string();
+
+        for edit in edits.iter().rev() {
+            new.replace_range(edit.span.start - file - start..edit.span.end - file - start, &edit.new);
         }
 
-        error.fix.take_if(|fix| {
-            let mut fixed = text.to_string();
+        Change { of: vec![of], lines: start..end, new }
+    }
+}
 
-            for edit in fix.edits.iter().rev() {
-                if edit.span.start < file.start || edit.span.end > file.end {
-                    return false;
-                }
+/// The errors whose fix breaks this text. To read it again for each of them would take long, so it
+/// is read with all fixes at once that are in lines of their own.
+fn broken(text: &str, mut changes: Vec<Change>) -> Vec<usize> {
+    changes.sort_by(|a, b| (a.lines.start, a.lines.end, &a.new).cmp(&(b.lines.start, b.lines.end, &b.new)));
+    changes.dedup_by(|next, kept| {
+        let is_same = next.lines == kept.lines && next.new == kept.new;
 
-                fixed.replace_range(edit.span.start - file.start..edit.span.end - file.start, &edit.new);
-            }
+        if is_same {
+            kept.of.append(&mut next.of);
+        }
 
-            !is_read(&fixed)
+        is_same
+    });
+
+    let mut found = Vec::new();
+
+    while !changes.is_empty() {
+        let mut end = None;
+        let (together, later): (Vec<_>, Vec<_>) = changes.into_iter().partition(|c: &Change| {
+            let is_apart = end.is_none_or(|end| c.lines.start > end);
+            end = if is_apart { Some(c.lines.end) } else { end };
+            is_apart
         });
+        broken_together(text, &together, &mut found);
+        changes = later;
+    }
+
+    found
+}
+
+/// The same for fixes that don't share a line, in the order of the text.
+fn broken_together(text: &str, changes: &[Change], found: &mut Vec<usize>) {
+    let mut fixed = String::with_capacity(text.len());
+    let mut done = 0;
+
+    for change in changes {
+        fixed += &text[done..change.lines.start];
+        fixed += &change.new;
+        done = change.lines.end;
+    }
+
+    if is_read(&(fixed + &text[done..])) {
+        return;
+    }
+
+    match changes {
+        [one] => found.extend(&one.of),
+        _ => {
+            let (first, second) = changes.split_at(changes.len() / 2);
+            broken_together(text, first, found);
+            broken_together(text, second, found);
+        }
     }
 }
 
@@ -472,5 +547,75 @@ impl Applies {
             Applies::Machine => "machine",
             Applies::Maybe => "maybe",
         }
+    }
+}
+
+// For each thread, because other tests run at the same time.
+#[cfg(test)]
+thread_local! {
+    static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::link::Sources;
+
+    /// Warnings about each line, with the fixes that `fix` gives for them, and how often the text was
+    /// read to find those that break it.
+    fn left(text: &str, fix: impl Fn(usize, &str) -> Vec<(Span, &'static str)>) -> (Vec<bool>, usize) {
+        let sources = Sources::of("main.nz", text);
+        let mut errors = Vec::new();
+        let mut start = 0;
+
+        for (i, line) in text.split_inclusive('\n').enumerate() {
+            for (at, new) in fix(i, line) {
+                let span = start + at.start..start + at.end;
+                let mut e = CheckError::new("needless-borrow", &span, "");
+                e.fix = Fix::replace(Applies::Machine, span, new);
+                errors.push(e);
+            }
+
+            start += line.len();
+        }
+
+        READS.set(0);
+        leave_out_broken(&mut errors, &sources);
+        (errors.iter().map(|e| e.fix.is_some()).collect(), READS.get())
+    }
+
+    #[test]
+    fn many_fixes_are_read_together() {
+        let text = format!("let main () =\n{}", "  show &name &name\n".repeat(1000));
+        // Without its `&`, or with a bracket that nothing closes.
+        let fixes = |broken: &'static [usize]| {
+            move |i: usize, line: &str| -> Vec<(Span, &'static str)> {
+                let first = line.find('&').map(|at| (at..at + 1, if broken.contains(&i) { "(" } else { "" }));
+                let second = line.rfind('&').map(|at| (at..at + 1, ""));
+                first.into_iter().chain(second).collect()
+            }
+        };
+
+        let (left_alone, reads) = left(&text, fixes(&[]));
+        assert!(left_alone.iter().all(|is_there| *is_there));
+        // As it is, and one time for each of the two in a line.
+        assert_eq!((left_alone.len(), reads), (2000, 3));
+
+        let (some_left, reads) = left(&text, fixes(&[7, 500, 1000]));
+        let gone: Vec<usize> = (0..some_left.len()).filter(|&i| !some_left[i]).collect();
+        assert_eq!(gone, [12, 998, 1998]);
+        assert!(reads < 100, "{reads}");
+    }
+
+    /// Two errors can have the same fix, and one fix can be in the lines of another.
+    #[test]
+    fn a_fix_is_looked_at_without_the_others_in_its_lines() {
+        let text = "let main () =\n  show (name)\n";
+        // Each of these brackets needs the other one.
+        let brackets = |i: usize, line: &str| match (i, line.find('('), line.find(')')) {
+            (1, Some(open), Some(close)) => vec![(open..open + 1, ""), (close..close + 1, ""), (open..open + 1, "")],
+            _ => vec![],
+        };
+        assert_eq!(left(text, brackets).0, [false, false, false]);
     }
 }
