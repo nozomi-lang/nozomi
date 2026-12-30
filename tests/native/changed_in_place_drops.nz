@@ -1,0 +1,50 @@
+//! What a value that stays in its place drops, and when.
+
+use Nozomi.SortedMap
+
+struct Loud
+  name: String
+
+impl Drop for Loud
+  let drop &mut self = print "drop #{self.name}"
+
+struct Box
+  first: Loud
+  count: u32
+
+impl Drop for Box
+  let drop &mut self = print "drop a box with #{self.first.name} and #{self.count}"
+
+let loud (name: String) = Loud { name }
+
+let filled (box: Box) (name: String) : Box =
+  let mut box = box
+  box.first = loud name
+  box.count += 1
+  box
+
+/// The old one ends when the new one takes its place.
+let other (box: Box) (name: String) : Box =
+  let mut box = box
+  if name == "c" then box = Box { first: loud name, count: 0 }
+  box
+
+let main () =
+  let mut box = Box { first: loud "a", count: 0 }
+  for name in ["b", "c", "d"]
+    box = filled box name.clone
+    print "filled #{name}"
+    box = other box name.clone
+    print "other #{name}"
+
+  let mut all: Map<u32, Loud> = Map.new
+  let mut sorted: SortedMap<u32, Loud> = SortedMap.new
+  for n in 0..5u32
+    all = all.updated (n % 2) fun old ->
+      if let Some old = old then print "had #{old.name}"
+      loud "map #{n}"
+    sorted = sorted.inserted (n % 2) (loud "sorted #{n}")
+    print "round #{n}"
+
+  let last = [1u32, 2, 1].fold Map.new fun all n -> all.inserted n (loud "fold #{n}")
+  print last.len

@@ -336,6 +336,7 @@ fn translate_program(
         found.warnings.extend(crate::ownership::warnings(&mut program, &file.library));
         crate::lint::settle(found, &program.borrows, &file, &sources)
     });
+    step("in place", || crate::in_place::change(&mut program));
     let uses_rust = crates.is_used() || !crates.libraries.crates.is_empty();
     Ok(Translated { program, sources, crates: crates.libraries, uses_rust, file, names, warnings })
 }

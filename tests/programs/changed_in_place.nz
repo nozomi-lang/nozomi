@@ -1,0 +1,107 @@
+//! A value that a function takes and gives back changed stays where it is. All of these are the
+//! same as with a value that moves.
+
+use Nozomi.{Set, SortedMap}
+
+let one_more (n: u32?) : u32 = n.unwrap_or 0 + 1
+
+/// It gives on what another one gives back.
+let counted (counts: Map<String, u32>) (word: &String) : Map<String, u32> =
+  counts.updated word.clone one_more
+
+let counted_twice (counts: Map<String, u32>) (word: &String) =
+  counted (counted counts word) word
+
+let without_short (counts: Map<String, u32>) (words: &Vector<String>) : Map<String, u32> =
+  let mut left = counts
+  for word in words
+    continue if word.len > 3
+    left = left.removed word
+  left
+
+let either (names: SortedMap<u32, String>) (key: u32) : SortedMap<u32, String> =
+  match key % 3 with
+    | 0 -> names.removed key
+    | 1 when names.len > 2 -> names
+    | _ -> names.updated key fun old -> "#{old.unwrap_or "new"}!"
+
+/// It leaves in the middle, so it has to keep its value.
+let until_full (all: Vector<u32>) (more: &Vector<u32>) : Vector<u32> =
+  let mut all = all
+  for n in more
+    if all.len == 3 then return all
+    all = all.pushed n
+  all.pushed 0
+
+/// This one starts again.
+let emptied (all: Vector<u32>) (n: u32) : Vector<u32> =
+  let mut left = all
+  left.push n
+  if left.len > 2 then left = [n]
+  left
+
+struct Team
+  name: String
+  sizes: Vector<u32>
+
+let joined (team: Team) (size: u32) : Team =
+  let mut team = team
+  team.sizes = team.sizes.pushed size
+  team.name.push_str "+"
+  team
+
+let count (words: &Vector<String>) : Map<&String, u32> =
+  words.fold Map.new fun counts word -> if word == "the" then counts else counts.updated word one_more
+
+let main () =
+  let words = "the cat and the dog and the bird".words.map String.from |> .collect
+  let mut counts: Map<String, u32> = Map.new
+
+  for word in words
+    counts = counts.updated word.clone one_more
+    counts = counted_twice counts word
+    let size = u32.truncate_from counts.len
+    counts = counts.inserted "size".clone size |> .removed "nothing"
+  print "#{counts.to_vector:?}"
+  counts = without_short counts words
+  print "#{counts.to_vector:?}"
+  print "#{(count words).to_vector:?}"
+
+  let mut names: SortedMap<u32, String> = SortedMap.new
+  for key in 0..12u32
+    names = either names (key * 5 % 7)
+  print "#{names.to_vector:?}"
+  let folded = (0..12u32).fold SortedMap.new fun names key -> either names (key * 5 % 7)
+  print (folded.to_vector == names.to_vector)
+
+  let mut list = until_full [1] [2, 3, 4, 5]
+  print "#{list:?} #{until_full [] [7]:?}"
+  for n in 6..11u32
+    list = emptied list n
+  print "#{list:?}"
+
+  let mut team = Team { name: "a", sizes: [] }
+  for size in 0..3u32
+    team = joined team size
+  print "#{team.name} #{team.sizes:?}"
+
+  // The function that changes a value sees what is around it.
+  let mut seen = Set.new
+  let mut calls: u32 = 0
+  let mut sums: Map<u32, u32> = Map.new
+  for n in 0..20u32
+    seen = seen.inserted (n * n % 7)
+    sums = sums.updated (n % 3) fun old ->
+      calls += 1
+      old.unwrap_or 0 + n + u32.truncate_from seen.len
+  print "#{seen.to_vector:?} #{sums.to_vector:?} #{calls}"
+
+  // What it was before is still there in a copy.
+  let before = sums.clone
+  sums = sums.inserted 1 0
+  print "#{before.get 1:?} #{sums.get 1:?}"
+
+  let texts = words.fold (Vector.new, 0usize) fun (all, size) word -> (all.pushed word.upper, size + word.len)
+  print "#{texts:?}"
+  let all = words.fold "".clone fun all word -> "#{all}#{word.len}"
+  print all

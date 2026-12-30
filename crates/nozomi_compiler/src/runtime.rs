@@ -2218,6 +2218,11 @@ pub fn items_min_with_copied<T: Copy>(it: impl Iterator<Item = T>, mut order: im
 pub fn items_any<T>(mut it: impl Iterator<Item = T>, f: impl FnMut(T) -> bool) -> bool { it.any(f) }
 pub fn items_all<T>(mut it: impl Iterator<Item = T>, f: impl FnMut(T) -> bool) -> bool { it.all(f) }
 pub fn items_fold<T, A>(it: impl Iterator<Item = T>, a: A, f: impl FnMut(A, T) -> A) -> A { it.fold(a, f) }
+/// The same for a value that stays where it is, and is only changed.
+pub fn items_fold_in_place<T, A>(it: impl Iterator<Item = T>, mut a: A, mut f: impl FnMut(&mut A, T)) -> A {
+    it.for_each(|x| f(&mut a, x));
+    a
+}
 pub fn items_reduce<T>(mut it: impl Iterator<Item = T>, mut f: impl FnMut(T, T) -> T) -> Option<T> {
     let first = it.next()?;
     Some(it.fold(first, |a, x| f(a, x)))
