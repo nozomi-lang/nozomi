@@ -2711,6 +2711,11 @@ impl{args} nz::Show for {name}{args} {{
                 self.behind_borrow(p, Self::expr);
                 put!(self, "){}", if is_made { " }" } else { "" });
             }
+            Kind::RefMut(p) if matches!(p.ty, Ty::Stored(_)) && matches!(e.ty.strip(), Ty::Fn(..)) => {
+                put!(self, "(&mut *(");
+                self.place_mut(p);
+                put!(self, "))");
+            }
             Kind::RefMut(p) => {
                 let is_made = self.make_borrowed(p);
                 put!(self, "(&mut ");

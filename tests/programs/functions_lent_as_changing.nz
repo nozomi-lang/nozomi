@@ -1,0 +1,41 @@
+// `position` gets a function that changes something, one that a call gives, and one from a field.
+
+struct Left
+  count: u32
+
+struct Rules
+  test: &u32 -> bool
+
+let above (limit: u32) : &u32 -> bool = move fun x -> x > limit
+
+let at_most (count: u32) : &String -> bool =
+  let mut left = Left { count }
+  move fun _ ->
+    let is_left = left.count > 0
+    if is_left then left.count -= 1
+    is_left
+
+let count_of (xs: &Vector<u32>) (test: &u32 -> bool) = xs.filter test |> .count
+
+let main () =
+  let xs = [3u32, 1, 4]
+  let mut seen = 0u32
+  let at = xs.position fun x ->
+    seen += 1
+    x > 3
+  print "#{at:?} #{seen}"
+
+  let rules = Rules { test: fun x -> x > 3 }
+  let all = [above 0, above 3]
+  print "#{xs.position (above 2):?} #{xs.position rules.test:?} #{xs.position all[1]:?}"
+
+  let some = count_of xs fun x ->
+    seen += 1
+    x > 3
+  print "#{some} #{seen}"
+  print "#{count_of xs (above 2)} #{count_of xs rules.test} #{count_of xs all[0]}"
+
+  let names = ["tea", "milk", "jam"]
+  print "#{names.filter (at_most 2) |> .count} #{names.position (at_most 0):?}"
+  let mut two = at_most 2
+  print "#{names.filter two |> .count} #{names.filter two |> .count}"

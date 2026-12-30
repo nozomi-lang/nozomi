@@ -209,6 +209,12 @@ impl Walk<'_, '_> {
         self.calls.add((to.to_string(), i), Given { by: self.by.clone(), at: arg.span.clone(), value });
     }
 
+    /// Is it a stored function that changes what it took with it, or a borrow of one?
+    fn is_changing_stored(&self, e: &Expr) -> bool {
+        let is_one = self.l.changing_stored.contains(e.ty.strip());
+        is_one || matches!(&e.kind, Kind::Ref(x) | Kind::Copy(x) | Kind::Move(x) if self.is_changing_stored(x))
+    }
+
     /// The branches of an `if` or a `match` whose value is a function.
     fn chosen(&mut self, branches: Vec<Found>, ty: &Ty, span: &Span) -> Found {
         let is_own = |f: &Found| f.captures && matches!(ty, Ty::Fn(..)) || f.value.is_changing();
@@ -339,7 +345,12 @@ impl Walk<'_, '_> {
             }
             Kind::Call(name, xs) => {
                 for (i, x) in xs.iter_mut().enumerate() {
-                    let found = self.value(x);
+                    let mut found = self.value(x);
+
+                    if self.is_changing_stored(x) {
+                        let what = || ("what it keeps".to_string(), x.span.clone());
+                        found.value.changes.get_or_insert_with(what);
+                    }
 
                     if is_fn(&x.ty) {
                         self.give(name, i, x, found.value);
@@ -722,7 +733,8 @@ impl Lowerer<'_> {
                 value.givers = value.calls.iter().flat_map(|&i| calls.givers(&(f.name.clone(), i))).collect();
             }
 
-            Rewrite { functions: &f.functions, given: &given }.expr(&mut f.body);
+            let changing_stored = &self.changing_stored;
+            Rewrite { functions: &f.functions, given: &given, changing_stored }.expr(&mut f.body);
             retype(&given, &f.name, f.params.iter_mut().map(|p| &mut p.1));
         }
 
@@ -745,6 +757,7 @@ fn retype<'t>(given: &HashSet<Param>, name: &str, params: impl Iterator<Item = &
 struct Rewrite<'r> {
     functions: &'r HashMap<String, FnValue>,
     given: &'r HashSet<Param>,
+    changing_stored: &'r HashSet<Ty>,
 }
 
 impl Rewrite<'_> {
@@ -763,11 +776,17 @@ impl Rewrite<'_> {
         let from = deref_all(into_source(given));
         let is_shared = matches!(source(&from).kind, Kind::Local(_)) && !self.has_changing(&from);
 
-        let from = if is_shared {
-            let ty = from.ty.clone().by_ref();
-            ex(Kind::Ref(bx(from)), ty, &span)
-        } else {
-            from
+        let from = match &from.ty {
+            ty if self.changing_stored.contains(ty) => from,
+            Ty::Stored(function) => {
+                let ty = function.clone().by_ref();
+                ex(Kind::Ref(bx(from)), ty, &span)
+            }
+            _ if is_shared => {
+                let ty = from.ty.clone().by_ref();
+                ex(Kind::Ref(bx(from)), ty, &span)
+            }
+            _ => from,
         };
 
         *e = ex(Kind::RefMut(bx(from)), ty, &span);
