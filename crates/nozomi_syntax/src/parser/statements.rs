@@ -457,6 +457,10 @@ impl Parser<'_> {
                     return stmt;
                 }
 
+                if let Some(stmt) = self.typed_value_binding(start) {
+                    return stmt;
+                }
+
                 let target = self.expr()?;
 
                 if self.at_p(Punct::Colon) && self.peek_at(1).kind == K::P(Punct::Assign) && self.peek_at(1).touches {
@@ -546,6 +550,53 @@ impl Parser<'_> {
         self.expect_p(Punct::Assign)?;
         let value = self.expr_or_block()?;
         Ok(Stmt::Let { pat, ty, value, else_: None, span: self.span_from(start) })
+    }
+
+    /// `int x = 5`, as in C, C++, Java or C#: the value starts with its type.
+    /// It is bound with `let` anyway, so the later lines still know `x`.
+    fn typed_value_binding(&mut self, start: usize) -> Option<PResult<Stmt>> {
+        let next = self.peek_at(1);
+        let after = self.peek_at(2);
+        if self.kind() != K::Ident || next.first_on_line || next.kind != K::Ident || after.kind != K::P(Punct::Assign) {
+            return None;
+        }
+        let ty = match self.text() {
+            "int" | "long" => Some("i64"),
+            "float" | "double" => Some("f64"),
+            "bool" => Some("bool"),
+            "string" => Some("String"),
+            "char" => Some("char"),
+            "auto" => None,
+            _ => return None,
+        };
+
+        let word = self.bump().span;
+        let name_span = self.peek().span.clone();
+        let name = match self.ident() {
+            Ok(name) => name,
+            Err(e) => return Some(Err(e)),
+        };
+        if let Err(e) = self.expect_p(Punct::Assign) {
+            return Some(Err(e));
+        }
+        let value = match self.expr_or_block() {
+            Ok(value) => value,
+            Err(e) => return Some(Err(e)),
+        };
+
+        let value_text = &self.src[value.span.clone()];
+        let (help, mut edits) = match ty {
+            Some(t) => (
+                format!("write `let {name}: {t} = {value_text}`"),
+                vec![(name_span.end..name_span.end, format!(": {t}"))],
+            ),
+            None => (format!("write `let {name} = {value_text}`"), Vec::new()),
+        };
+        edits.insert(0, (word.clone(), "let".into()));
+        self.mistake(word, "a value starts with `let`, not with its type", &help, edits);
+
+        let pat = Pat { kind: PatKind::Bind { name, mutable: false }, span: name_span };
+        Some(Ok(Stmt::Let { pat, ty: None, value, else_: None, span: self.span_from(start) }))
     }
 
     /// Foreign headers starting with a reserved Nozomi keyword (so they can never be a user identifier).

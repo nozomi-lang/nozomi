@@ -143,3 +143,44 @@ fn non_reserved_words_work_everywhere() {
 
     assert!(failures.is_empty(), "{} of {} checks failed:\n{}", failures.len(), words.len() * 8, failures.join("\n"));
 }
+
+/// Each word of another language gets its own help: the line it tells people
+/// to write, and the edit that makes the program right.
+#[test]
+fn typed_value_help_for_each_word() {
+    let cases = [
+        ("int", "write `let x: i64 = 5`", "let x: i64 = 5", "5"),
+        ("long", "write `let x: i64 = 5`", "let x: i64 = 5", "5"),
+        ("float", "write `let x: f64 = 5.0`", "let x: f64 = 5.0", "5.0"),
+        ("double", "write `let x: f64 = 5.0`", "let x: f64 = 5.0", "5.0"),
+        ("bool", "write `let x: bool = true`", "let x: bool = true", "true"),
+        ("string", "write `let x: String = \"a\"`", "let x: String = \"a\"", "\"a\""),
+        ("char", "write `let x: char = 'a'`", "let x: char = 'a'", "'a'"),
+        ("auto", "write `let x = 5i64`", "let x = 5i64", "5i64"),
+    ];
+    let mut failures = Vec::new();
+
+    for (word, help, fixed, value) in cases {
+        let source = format!("let main () =\n  {word} x = {value}\n  print x\n");
+        let (_, errors) = nozomi_syntax::parser::parse_file(&source);
+        let got: Vec<_> = errors.iter().map(|e| (e.message.as_str(), e.help.as_deref())).collect();
+        if got != [("a value starts with `let`, not with its type", Some(help))] {
+            failures.push(format!("{word}: got {got:?}"));
+            continue;
+        }
+
+        // Apply the edits from the end, so that earlier spans stay right.
+        let mut edits = errors[0].edits.clone();
+        edits.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
+        let mut text = source.clone();
+        for (range, new) in edits {
+            text.replace_range(range, &new);
+        }
+        let (_, after) = nozomi_syntax::parser::parse_file(&text);
+        if !after.is_empty() || !text.contains(fixed) {
+            failures.push(format!("{word}: the edits give {text:?}, with {} errors", after.len()));
+        }
+    }
+
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
