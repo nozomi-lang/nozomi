@@ -1,0 +1,16 @@
+/// The function is asked about an item that has no other to compare with.
+let main () =
+  for names in [Vector.new, ["ann"], ["bob", "al"]]
+    let mut names: Vector<String> = names
+    let mut asked = []
+
+    names.sort_by fun name ->
+      asked.push name.clone
+      name.len
+
+    let mut lengths = 0
+    names.sort_by fun name ->
+      lengths += name.len
+      name.clone
+
+    print "#{names:?} #{asked:?} #{lengths}"

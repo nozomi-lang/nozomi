@@ -1603,9 +1603,12 @@ pub fn vector_sort_numbers<T: Ord + Copy>(v: &mut [T]) {
 pub fn vector_sort_by<T, K: Ord>(v: &mut [T], mut key: impl FnMut(&T) -> K, is_cheap: bool) {
     if is_cheap && size_of::<T>() <= 24 { return v.sort_by_key(key) }
 
+    // Rust asks for no key here, but the function may do more than give one.
+    if v.len() < 2 { return v.iter().for_each(|item| drop(key(item))) }
+
     // Many equal keys take a stable sort half as long, but it loses for many texts.
     let Ok(count) = u32::try_from(v.len()) else { return v.sort_by_cached_key(key) };
-    if std::mem::needs_drop::<K>() || count < 2 { return v.sort_by_cached_key(key) }
+    if std::mem::needs_drop::<K>() { return v.sort_by_cached_key(key) }
 
     let mut keys: Vec<(K, u32)> = v.iter().zip(0..count).map(|(item, i)| (key(item), i)).collect();
     keys.sort_by(|a, b| a.0.cmp(&b.0));
