@@ -1027,33 +1027,50 @@ impl<'a> Flow<'a> {
             return BTreeMap::new();
         }
 
-        let of = |b: &usize| -> Option<(usize, &Given)> {
-            let Act::Borrow { to, place, .. } = &self.nodes[*b].act else { return None };
-            (*to == place.local).then_some(())?;
-            Some((*to, self.locals[*to].given.as_ref()?))
+        // What a closure is called with borrows itself, as far as the closure knows.
+        let given_itself = |act: &Act| match act {
+            Act::Borrow { to, place, .. } if *to == place.local && self.locals[*to].given.is_some() => Some(*to),
+            _ => None,
         };
+        let result_of = |b: &usize| self.locals[given_itself(&self.nodes[*b].act)?].given.as_ref()?.result;
         // What a stored function gives always lasts as long as what it is called with.
         let mut stored: BTreeSet<usize> = BTreeSet::new();
         let mut all = BTreeMap::new();
 
-        self.for_each_state(states, |i, state| {
-            if let Act::Stored { function, .. } = &self.nodes[i].act {
-                for b in self.reached(*function, state, Borrows::new()) {
-                    stored.insert(self.borrowed(b).0.local);
+        if self.nodes.iter().any(|n| matches!(n.act, Act::Stored { .. })) {
+            self.for_each_state(states, |i, state| {
+                if let Act::Stored { function, .. } = &self.nodes[i].act {
+                    for b in self.reached(*function, state, Borrows::new()) {
+                        stored.insert(self.borrowed(b).0.local);
+                    }
                 }
-            }
-        });
+            });
+        }
+
+        let holders: BTreeSet<usize> = self.nodes.iter().filter_map(|n| given_itself(&n.act)).collect();
 
         self.for_each_state(states, |_, state| {
-            for (&local, held) in &state.holds {
-                for (holder, given) in held.iter().filter_map(of) {
+            for &holder in &holders {
+                let given = self.locals[holder].given.as_ref().unwrap();
+
+                for &local in state.by_source.get(&holder).into_iter().flat_map(|all| all.iter()) {
+                    let held = state.held(local);
+
+                    if !held.iter().any(|&b| given_itself(&self.nodes[b].act) == Some(holder)) {
+                        continue;
+                    }
+
                     let is_result = given.result == Some(local);
 
                     if is_result || local < given.first {
-                        let is_own = |b: &usize| of(b).is_some_and(|o| o.1.result == Some(local));
-                        let is_only_own = self.led_from(state, held, given.first).iter().all(is_own);
-                        let is_mixed = given.is_exact || given.how == How::Take || !is_only_own;
-                        *all.entry(holder).or_default() |= !is_result || is_mixed && !stored.contains(&holder);
+                        let is_own = |b: &usize| result_of(b) == Some(local);
+                        let is_mixed = || {
+                            given.is_exact
+                                || given.how == How::Take
+                                || !self.led_from(state, held, given.first).iter().all(is_own)
+                        };
+                        let is_kept = all.entry(holder).or_default();
+                        *is_kept = *is_kept || !is_result || !stored.contains(&holder) && is_mixed();
                     }
                 }
             }
