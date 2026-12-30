@@ -52,13 +52,17 @@ fn graphs<'a>(p: &'a Program, library: &'a [Span]) -> impl Iterator<Item = graph
 }
 
 /// Does the program keep a `&mut` in a variable or a list, pass a `&mut &T`, or take what
-/// `get_mut` gives out of its Option?
+/// `get_mut` gives out of its Option? Or does a closure stay with a borrow whose name gets another
+/// one? The interpreter would look at the name.
 pub fn keeps_mut_borrow(p: &Program, library: &[Span]) -> bool {
     let is_twice = |t: &Ty| matches!(t, Ty::RefMut(t) if matches!(**t, Ty::Ref(_)));
     p.fns.iter().any(|f| f.params.iter().any(|(_, t)| is_twice(t)))
-        || graphs(p, library)
-            .any(|g| g.keeps_mut_borrow || g.locals.iter().any(|l| l.name.is_some() && stores_mut(&l.ty)))
+        || graphs(p, library).any(|g| g.keeps_mut_borrow || stores_mut_in_name(&g) || flow::replaces_captured(&g))
         || takes_entry_out(p, library)
+}
+
+fn stores_mut_in_name(g: &graph::Graph) -> bool {
+    g.locals.iter().any(|l| l.name.is_some() && stores_mut(&l.ty))
 }
 
 /// The interpreter knows the place of `x` in `if let Some x = ages.get_mut "ann"`, but

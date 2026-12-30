@@ -121,6 +121,43 @@ pub fn lending_stored(graph: &Graph) -> Vec<Ty> {
     all
 }
 
+/// Does a name get another borrow while a closure still uses what the old one leads to?
+/// `let age = fun () -> last.age` and then `last = &other`: `age` stays with the old one.
+pub fn replaces_captured(graph: &Graph) -> bool {
+    let is_behind = |of: &Place, place: &Place| of.is_in(place) && has_reference(&of.path[place.path.len()..]);
+
+    let captured = |body: &Body, i: usize| match &body.nodes[i].act {
+        Act::Borrow { place, .. } if body.nodes[i].is_capture => Some(place.clone()),
+        _ => None,
+    };
+
+    let replaced = |act: &Act| match act {
+        Act::Write(place) | Act::Borrow { place, mutable: true, .. } => Some(place.clone()),
+        _ => None,
+    };
+
+    graph.bodies.iter().any(|body| {
+        let all: Vec<Place> = (0..body.nodes.len()).filter_map(|i| captured(body, i)).collect();
+        let can_be = |place: &Place| all.iter().any(|of| is_behind(of, place));
+
+        if !body.nodes.iter().filter_map(|n| replaced(&n.act)).any(|place| can_be(&place)) {
+            return false;
+        }
+
+        let mut flow = Flow::new(graph, body);
+        flow.find_uses();
+        let mut found = false;
+
+        flow.for_each_state(&flow.states(), |i, state| {
+            let Some(place) = replaced(&body.nodes[i].act).filter(|place| can_be(place)) else { return };
+            let is_old = |&b: &usize| captured(body, b).is_some_and(|of| is_behind(&of, &place));
+            found |= flow.used_later(i, state).iter().any(is_old);
+        });
+
+        found
+    })
+}
+
 /// Every `x.clone` that is the last use of `x`.
 pub fn needless_clones(graph: &Graph) -> Vec<CheckError> {
     let has_clones = |body: &&Body| body.nodes.iter().any(|n| n.clone_until.is_some());

@@ -248,3 +248,11 @@ b\\r\"
         "let main () =\r\n  let n = 1 + 2\r\n  let s = \"one\r\ntwo\"\r\n  print s.len + n\r\n"
     );
 }
+
+/// The interpreter looks a name up when a closure runs, so `run` builds this program.
+#[test]
+fn a_closure_stays_with_the_borrow_that_it_was_made_with() {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/native/closures_and_new_borrows.nz");
+    let expected = std::fs::read_to_string(file.with_extension("out")).unwrap();
+    assert_eq!(run(&["run", file.to_str().unwrap()]), (Some(0), expected, String::new()));
+}

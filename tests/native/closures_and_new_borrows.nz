@@ -1,0 +1,57 @@
+struct Person
+  name: String
+  age: u32
+
+struct Pair
+  first: &Person
+  size: u32
+
+let person (name: &String) (age: u32) = Person { name: name.clone, age }
+
+let of_parameter (last: &Person) (other: &Person) =
+  let mut last = last
+  let age = fun () -> last.age
+  last = other
+  print "#{age ()} #{last.age}"
+
+/// A closure that uses what a name leads to stays with that value when the name gets another
+/// borrow, as in Rust.
+let main () =
+  let people = [person "Ada" 36, person "Bob" 40, person "Cy" 7]
+  let mut last = &people[0]
+  let age = fun () -> last.age
+  let deep = fun () ->
+    let name = fun () -> last.name.upper
+    name ()
+  let arms = function
+    | 0u32 -> last.age
+    | n -> n + last.age
+  let older = people.iter.filter (fun p -> p.age > last.age)
+  last = &people[1]
+  print "#{age ()} #{deep ()} #{arms 1} #{older.count} #{last.name}"
+
+  of_parameter people[0] people[1]
+
+  let mut pair = Pair { first: &people[0], size: 1 }
+  let sum = fun () -> pair.first.age + pair.size
+  pair.first = &people[1]
+  print "#{sum ()} #{pair.first.age}"
+
+  let (mut one, _) = (&people[0], 1u32)
+  let of_pattern = fun () -> one.age
+  one = &people[2]
+  print "#{of_pattern ()} #{one.age}"
+
+  let mut text = &people[0].name
+  let size = fun () -> text.len
+  let set = fun () ->
+    text = &people[2].name
+  set ()
+  print "#{size ()}"
+
+  // In a loop, each round makes a new one.
+  let mut before = &people[2]
+  for p in people
+    let age = fun () -> before.age
+    before = p
+    print "#{age ()} #{before.age}"

@@ -411,7 +411,9 @@ differences:
   copy, and it is an error to change it.
 - `for mut x in xs` changes the items of `xs`. A chain such as `xs.zip ys` gives copies of
   numbers, so there it is an error to change them: write `for i in 0..xs.len`.
-- A closure captures by borrow, and `move fun` takes what it uses.
+- A closure captures by borrow, and `move fun` takes what it uses. After
+  `let age = fun () -> last.age` for a `last` that is a borrow, `last` can get another one, and
+  `age` stays with the old one. If the closure gives back `last` itself, that is an error.
 - A closure can lend what it is called with, and what is around it:
   `let find = fun name -> people.get name`, or `people.map fun p -> &p.name`. It can't lend
   what it owns or changes, so not after `move`, and no `&mut xs[i]` of an `xs` around it. If
