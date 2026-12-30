@@ -1,0 +1,3 @@
+8: error[move-out-of-borrow]: `names` is borrowed here, so its value can't be moved
+9: error[move-out-of-borrow]: `names` is borrowed here, so its value can't be moved
+10: error[move-out-of-borrow]: `names` is borrowed here, so its value can't be moved

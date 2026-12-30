@@ -308,13 +308,15 @@ fn nothing_is_derived_for_a_type_of_the_library() {
 }
 
 #[test]
-fn a_closure_that_is_kept_takes_its_captures() {
-    let expected = [
-        "store or give a copy, made with `.clone`",
-        "write `move fun`: then the `fun` takes `names` along",
-        "write `move fun`: then the `fun` takes `words` along",
-        "write `move fun`: then the `fun` takes `local` along",
-    ];
+fn a_kept_closure_that_lends_needs_a_type() {
+    let hint = "copy it with `.clone`. A `fun` that is kept can only lend if its type says so, as in `u32 -> &String`";
+    assert_eq!(hints_for("ownership-errors/funs_kept_that_lend.nz"), [hint; 3]);
+}
+
+#[test]
+fn a_closure_that_is_kept_cant_lend_its_captures() {
+    let copy = "a `fun` can't lend this after it is gone: give a copy, made with `.clone`";
+    let expected = ["store or give a copy, made with `.clone`", copy, copy, copy];
     assert_eq!(hints_for("ownership-errors/lending_closures.nz"), expected);
 }
 

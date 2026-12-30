@@ -846,6 +846,7 @@ impl<'a> Lowerer<'a> {
             return Expr { ty: want, ..unit(&e.span) };
         }
 
+        let errors = self.errors.len();
         let before = number(&self.fresh("fun"));
         let names: Vec<(String, Ty)> = ps.into_iter().map(|t| (self.fresh("arg"), t)).collect();
         self.cx.ret.push((*ret).clone());
@@ -865,6 +866,11 @@ impl<'a> Lowerer<'a> {
             }
         });
         self.cx.ret.pop();
+
+        if is_stored {
+            self.offer_lending_type(e, errors);
+        }
+
         ex(Kind::Closure { params: names, body: bx(b), moves: false }, want, &e.span)
     }
 

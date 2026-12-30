@@ -1,9 +1,9 @@
-12: error[borrow-outlives-value]: `all` doesn't live long enough for this borrow
-15: error[borrow-outlives-value]: `text` doesn't live long enough for this borrow
-16: error[borrow-outlives-value]: a `fun` can't give a borrow of what it owns or changes
+12: error[borrow-outlives-value]: `all` is gone when the `fun` ends, so it can't be lent
+15: error[borrow-outlives-value]: `text` is gone when the `fun` ends, so it can't be lent
+16: error[borrow-outlives-value]: a `fun` can't give a borrow of what it owns
 22: error[borrow-conflict]: `people` is still borrowed, so it can't be changed or moved here
 27: error[borrow-conflict]: `people` is still borrowed, so it can't be changed or moved here
 35: error[borrow-outlives-value]: `guest` doesn't live long enough for this borrow
 42: error[borrow-outlives-value]: `guest` doesn't live long enough for this borrow
-45: error[borrow-outlives-value]: a `fun` can't give a borrow of what it owns or changes
+45: error[borrow-outlives-value]: a `fun` can't give a borrow of `people`, which it changes
 52: error[borrow-conflict]: `people` is still borrowed, so it can't be changed or moved here

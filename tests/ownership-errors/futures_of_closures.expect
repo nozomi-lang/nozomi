@@ -9,5 +9,5 @@
 78: error[borrow-conflict]: `f` changes `n`, and a future that it gave can still do that
 84: error[borrow-outlives-value]: this value doesn't live long enough for this borrow
 91: error[borrow-conflict]: `text` is still borrowed, so it can't be changed or moved here
-96: error[borrow-outlives-value]: a `fun` can't give a borrow of what it owns or changes
-101: error[borrow-outlives-value]: a `fun` can't give a borrow of what it owns or changes
+96: error[borrow-outlives-value]: a `fun` can't give a borrow of what it owns
+101: error[borrow-outlives-value]: a `fun` can't give a borrow of `all`, which it changes

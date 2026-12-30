@@ -41,6 +41,22 @@ impl<'a> Lowerer<'a> {
             _ => None,
         }
     }
+    /// A `fun` that is kept somewhere can only lend if its type says so.
+    pub(super) fn offer_lending_type(&mut self, fun: E<'a>, first_error: usize) {
+        let ExprKind::Closure { body, .. } = &fun.kind else { return };
+        let mut results = Vec::new();
+        last_values(body, &mut results);
+
+        for e in &mut self.errors[first_error..] {
+            let is_result = results.iter().any(|r| r.start <= e.span.start && r.end == e.span.end);
+
+            if let (true, Some(help)) = (e.code == "move-out-of-borrow" && is_result, &mut e.help) {
+                let copy = help.split(", or write").next().unwrap_or_default();
+                *help =
+                    format!("{copy}. A `fun` that is kept can only lend if its type says so, as in `u32 -> &String`");
+            }
+        }
+    }
     fn lends_part(&self, e: &Expr, xs: &[Expr]) -> Option<Whole> {
         let is_text = |x: &&Expr| x.ty == Ty::Str.by_ref();
 

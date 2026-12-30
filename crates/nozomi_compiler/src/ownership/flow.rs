@@ -1282,7 +1282,7 @@ impl<'a> Flow<'a> {
                         .iter()
                         .filter(|&l| !self.used_after[i].contains(l))
                         .find(|&l| self.used_by_drop(l, state, Borrows::new()).contains(&b));
-                    self.outlives(i, b, &place, user)
+                    self.outlives(i, b, &place, user, state)
                 }
                 _ if how != Use::Look && self.part_in_use(i, b, &place, state) => {}
                 _ => self.conflict(i, b, &place, how, here.contains(&b)),
@@ -1481,21 +1481,15 @@ impl<'a> Flow<'a> {
             Act::StoreAt { into, from } => {
                 let Some(closure) = &self.locals[into.local].closure else { return };
 
-                if !state.held(*from).iter().any(|&b| self.locals[self.borrowed(b).0.local].is_env) {
-                    return;
-                }
+                let held = state.held(*from).iter().copied();
+                let Some(b) = held.into_iter().find(|&b| self.locals[self.borrowed(b).0.local].is_env) else { return };
 
                 if closure.gives_future {
                     self.lending.insert(closure.span.clone());
                     return;
                 }
 
-                let e = CheckError::new(
-                    "borrow-outlives-value",
-                    &self.nodes[i].span,
-                    "a `fun` can't give a borrow of what it owns or changes",
-                );
-                self.errors.push(CheckError { help: Some("give a copy, made with `.clone`".into()), ..e });
+                self.lends_own(i, b);
             }
             Act::Stored { function, lends, .. } => {
                 let reached = self.reached(*function, state, Borrows::new());
@@ -1659,6 +1653,22 @@ impl<'a> Flow<'a> {
 
         self.lending.extend(futures);
     }
+    /// A closure can't lend what it owns or changes, which `borrow` is a borrow of: it can be gone,
+    /// or be called again, while that is still in use.
+    fn lends_own(&mut self, i: usize, borrow: usize) {
+        // The borrow of the variable itself is the step before.
+        let captured = self.nodes.iter().find(|n| n.next == [borrow]).and_then(|n| match &n.act {
+            Act::Borrow { place, .. } => Some(self.name(&Place { local: place.local, path: vec![] })),
+            _ => None,
+        });
+        let (what, help) = match captured.filter(|_| self.borrowed(borrow).1) {
+            Some(name) => (format!("{name}, which it changes"), "write a function that gets it as a `&mut`"),
+            None => ("what it owns".into(), "leave out the `move` if the value lasts long enough outside"),
+        };
+        let message = format!("a `fun` can't give a borrow of {what}");
+        let e = CheckError::new("borrow-outlives-value", &self.nodes[i].span, message);
+        self.errors.push(CheckError { help: Some(format!("{help}, or give a copy, made with `.clone`")), ..e });
+    }
     fn too_brief(&mut self, borrow: usize, i: usize, message: &str) {
         if self.reported.insert((borrow, usize::MAX)) {
             let help = "store or give a copy, made with `.clone`";
@@ -1680,19 +1690,49 @@ impl<'a> Flow<'a> {
                 let is_later = place.local > user && self.locals[place.local].has_end;
 
                 if is_later && !place.is_behind_reference() && self.reported.insert((b, place.local)) {
-                    self.outlives(self.nodes.len(), b, &Place { local: place.local, path: vec![] }, Some(user));
+                    self.outlives(self.nodes.len(), b, &Place { local: place.local, path: vec![] }, Some(user), state);
                 }
             }
         }
     }
 
+    /// Does a closure with a name still have this borrow, which it was called with?
+    fn is_kept_by_fun(&self, borrow: usize, state: &State) -> bool {
+        let is_kept = |l: &usize| self.closures.get(l) == Some(&true) && state.held(*l).contains(&borrow);
+        state.holds.keys().any(is_kept)
+    }
+    /// Does a closure give a borrow of this, which is outside of it?
+    fn is_lent_by_fun(&self, place: &Place, state: &State) -> bool {
+        let lends = |l: &usize| {
+            let Local { result_of, closure, .. } = &self.locals[*l];
+            result_of.is_some() && closure.as_ref().is_some_and(|c| !c.gives_future)
+        };
+        let results = state.holds.iter().filter(|(l, _)| lends(l));
+        results.flat_map(|(_, held)| held.iter()).any(|b| self.borrowed(*b).0.local == place.local)
+    }
     /// `user` is what still uses the borrow in its `drop`.
-    fn outlives(&mut self, i: usize, borrow: usize, place: &Place, user: Option<usize>) {
+    fn outlives(&mut self, i: usize, borrow: usize, place: &Place, user: Option<usize>, state: &State) {
         let mut e = match self.text_part(borrow, place) {
             Some(part) if self.is_result(i) => self.part_returned(part, &part.span, place),
             Some(part) => self.part_too_long(part, i, place),
             None => self.too_short(borrow, place, &self.nodes[borrow].span),
         };
+
+        if self.is_closure && self.is_result(i) && e.help.is_none() {
+            let name = self.name(&Place { local: place.local, path: vec![] });
+            e.message = format!("{name} is gone when the `fun` ends, so it can't be lent");
+            e.help = Some(match self.borrowed(borrow).0.path.is_empty() {
+                true => format!("give {name} itself, without the `&`"),
+                false => format!("give a copy, made with `.clone`, or let the `fun` borrow {name} from outside"),
+            });
+        } else if self.nodes[borrow].is_capture && self.is_lent_by_fun(place, state) {
+            // With `move` it would lend what it owns, which it can't either.
+            e.help = Some("a `fun` can't lend this after it is gone: give a copy, made with `.clone`".into());
+        } else if e.help.is_none() && self.is_kept_by_fun(borrow, state) {
+            let help = "a `fun` that can also give a borrow of something else, or that keeps one, needs this as long \
+                        as it is used itself: write a function that gets both";
+            e.help = Some(help.into());
+        }
 
         if let (Some(user), Some(_)) = (user, &self.locals[place.local].name) {
             let (user, name) = (self.name(&Place { local: user, path: vec![] }), self.name(place));
