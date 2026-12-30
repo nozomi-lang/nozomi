@@ -408,7 +408,11 @@ impl<'a> Checker<'a> {
         if DERIVED.contains(&tr) && !is_dyn(of) {
             let e = self.error("unsupported", &imp.span, format!("`{tr}` can't be written by hand"));
             e.help = Some(match tr {
-                "Debug" => "every type has it: `#{x:?}` shows its fields".into(),
+                "Debug" => format!(
+                    "every type has it: `#{{x:?}}` shows its fields. For a text of your own, write \
+                     `impl Display for {}`, and show it with `#{{x}}`",
+                    crate::link::short_name(of)
+                ),
                 _ => format!("derive it: `{} {of} deriving {tr}`", kind),
             });
             return;
