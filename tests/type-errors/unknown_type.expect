@@ -1,3 +1,4 @@
 error[unknown-type]: there is no type `Mony`
 error[unknown-type]: there is no type `Ordr`
 error[unknown-type]: there is no type `Colour`
+error[unknown-type]: there is no type `Shelf.Book`

@@ -135,9 +135,10 @@ impl<'a> Checker<'a> {
     /// Is there a type called this, that the program doesn't declare?
     fn known_type(&mut self, name: &str, span: &Span) -> bool {
         let known = crate::builtins::is_builtin_type(name)
-            || name.contains('.')
+            // What is missing in a crate has been told where the crate was read.
+            || name.starts_with("Rust.")
             || is_dyn(name)
-            || matches!(name, "Error" | "Range" | "MutPtr" | "ConstPtr" | "Ordering" | "Tasks" | ASYNC);
+            || matches!(name, "Io.Error" | "Error" | "Range" | "MutPtr" | "ConstPtr" | "Ordering" | "Tasks" | ASYNC);
         let message = format!("there is no type `{name}`");
 
         if !known && !self.errors.iter().any(|e| e.message == message) {
