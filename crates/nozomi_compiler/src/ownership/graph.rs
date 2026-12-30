@@ -326,6 +326,8 @@ pub struct Body {
     /// `.words`, which has no name for the text.
     pub is_short: bool,
     pub nodes: Vec<Node>,
+    /// Its own variables, with those of the closures in it.
+    pub locals: Range<usize>,
     /// Nothing, if it isn't a closure.
     pub captures: Vec<Capture>,
 }
@@ -486,7 +488,8 @@ fn build_as<'a>(p: &'a Program, f: &'a Function, is_open: bool, has_returned: bo
     };
     b.body(&f.params, &f.body);
     let nodes = std::mem::take(&mut b.nodes);
-    b.bodies.push(Body { nodes, captures: Vec::new(), is_closure: false, is_short: false });
+    let locals = 0..b.locals.len();
+    b.bodies.push(Body { nodes, locals, captures: Vec::new(), is_closure: false, is_short: false });
     let mut has_mixed = false;
 
     for l in b.locals.iter_mut().filter(|l| l.drop_uses == Uses::Part && l.has_drop) {
@@ -2053,6 +2056,7 @@ impl Builder<'_> {
         let lasting = std::mem::take(&mut self.lasting);
         let is_async = std::mem::replace(&mut self.is_async, once);
         let origins = self.body(params, body);
+        let locals = first..self.locals.len();
         self.is_async = is_async;
         let inner = std::mem::replace(&mut self.nodes, nodes);
         self.scopes = scopes;
@@ -2162,7 +2166,7 @@ impl Builder<'_> {
 
         // It can have parentheses: `(.split_once "=")`.
         let is_short = body.span.start <= span.start + 1;
-        self.bodies.push(Body { nodes: inner, captures, is_closure: true, is_short });
+        self.bodies.push(Body { nodes: inner, locals, captures, is_closure: true, is_short });
         to
     }
 

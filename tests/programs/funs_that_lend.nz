@@ -156,6 +156,20 @@ let of_another () =
     print "#{(old a).name} #{(old (person "di" 70)).name}"
   around (person "ada" 36)
 
+let called_by_another () =
+  let zed = person "zed" 1
+  let others = [person "cy" 7]
+  let find = fun (a: &Person) -> if a.age > 3 then &zed else a
+  let ages = others.map (fun o -> (find o).age)
+  let age = fun (a: &Person) -> (find a).age + a.age
+  let new = person "di" 70
+  print "#{ages:?} #{age &others[0]} #{age &new}"
+
+  // It can be called with something shorter if it only gives what is around it.
+  let always = fun (_: &Person) -> &zed
+  let name = fun (a: Person) -> (always &a).name.clone
+  print "#{name new} #{(always (person "ed" 8)).name}"
+
 let main () =
   let people = [person "ada" 36, person "bob" 40]
   let mut names = Map.new
@@ -168,3 +182,4 @@ let main () =
   in_others people
   from_outside
   of_another
+  called_by_another

@@ -1,0 +1,30 @@
+// A `fun` that lends what is around it keeps what it is called with. So does a call of it in
+// another `fun`.
+
+struct Person
+  name: String
+  age: u32
+
+let made_in_a_call (others: &Vector<Person>) =
+  let find = fun (x: &Person) -> if others.len > 3 then &others[0] else x
+  let age = fun (y: &Person) -> (find (Person { name: "new", age: 18 })).age + y.age
+  print (age &others[0])
+
+let its_own_parameter (zed: &Person) =
+  let find = fun (x: &Person) -> if zed.age > 3 then zed else x
+  let age = fun (y: Person) -> (find &y).age
+  print (age (Person { name: "Ada", age: 36 }))
+
+let changed_later (mut others: Vector<Person>) (zed: &Person) =
+  let find = fun (x: &Person) -> if zed.age > 3 then zed else x
+  let ages = others.map (fun o -> (find o).age)
+  let last = find zed
+  others.push (Person { name: "Cy", age: 7 })
+  print "#{ages.len} #{last.age}"
+
+let main () =
+  let zed = Person { name: "Zed", age: 1 }
+  let others = [Person { name: "Cy", age: 7 }]
+  made_in_a_call others
+  its_own_parameter zed
+  changed_later others zed

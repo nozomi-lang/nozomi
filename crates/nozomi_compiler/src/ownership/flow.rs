@@ -12,6 +12,10 @@ use nozomi_syntax::table::{HashSet, New};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
 
+/// What to do about a borrow that a `fun` keeps for as long as it is there.
+const KEPT_BY_FUN: &str = "a `fun` that can also give a borrow of something else, or that keeps one, needs this as \
+                           long as it is used itself: write a function that gets both";
+
 /// Borrows, by the step that makes them.
 type Borrows = BTreeSet<usize>;
 /// The borrows of each variable. There is a state for every step, and most steps change
@@ -294,7 +298,7 @@ struct Flow<'a> {
 }
 
 impl<'a> Flow<'a> {
-    fn new(graph: &'a Graph, Body { nodes, captures, is_closure, is_short }: &'a Body) -> Flow<'a> {
+    fn new(graph: &'a Graph, Body { nodes, captures, is_closure, is_short, .. }: &'a Body) -> Flow<'a> {
         let locals = &graph.locals[..];
         let mut before = vec![Vec::new(); nodes.len()];
 
@@ -422,8 +426,10 @@ impl<'a> Flow<'a> {
                 self.check_brief(i, &state);
                 self.check_given(i, &state);
 
-                if !self.nodes[i].is_inside {
-                    self.check(i, &state, &there[i]);
+                match self.nodes[i].act {
+                    _ if !self.nodes[i].is_inside => self.check(i, &state, &there[i]),
+                    Act::End(local) => self.check_inside(i, local, &state),
+                    _ => {}
                 }
 
                 if idx + 1 < self.blocks[b].len() {
@@ -998,6 +1004,14 @@ impl<'a> Flow<'a> {
         let given = results.iter().flat_map(|&l| state.held(l)).filter(|b| !is_argument(b) && !is_own_env(b));
         let mut all: Borrows = given.copied().collect();
         let is_lending = self.is_lending(state, &results) || self.lends_from_outside(state, function).is_some();
+
+        // To Rust, all calls of one that keeps something have the same lifetime.
+        if !results.is_empty() {
+            let holders = self.reached(function, state, Borrows::new()).into_iter().map(|b| self.borrowed(b).0.local);
+            let kept: Vec<usize> = holders.filter(|l| self.closures.get(l) == Some(&true)).collect();
+            let given = kept.iter().flat_map(|&l| state.held(l));
+            all.extend(given.filter(|b| !kept.contains(&self.borrowed(**b).0.local)));
+        }
 
         if is_lending || !self.unknown(state, function, &results).is_empty() {
             let own = state.held(function).iter().filter(|b| of(b).given.is_none() && of(b).result_of.is_none());
@@ -1903,6 +1917,28 @@ impl<'a> Flow<'a> {
         }
     }
 
+    /// A closure around this variable called one from outside with a borrow of it, and that one
+    /// keeps what it gets.
+    fn check_inside(&mut self, i: usize, local: usize, state: &State) {
+        let around = self.graph.bodies.iter().map(|b| &b.locals).filter(|l| l.contains(&local)).min_by_key(|l| l.len());
+        let Some(around) = around.cloned() else { return };
+        let kept = self.closures.iter().filter(|(l, is_kept)| **is_kept && !around.contains(l));
+        let is_of_it = |b: &usize| {
+            let (place, _) = self.borrowed(*b);
+            place.local == local && !place.is_behind_reference()
+        };
+        let borrow = kept.flat_map(|(l, _)| state.held(*l)).copied().find(is_of_it);
+
+        if let Some(b) = borrow.filter(|&b| self.reported.insert((b, local))) {
+            self.outlives(i, b, &Place { local, path: vec![] }, None, state);
+
+            // A name in the closure around it wouldn't help.
+            if let (None, Some(e)) = (&self.locals[local].name, self.errors.last_mut()) {
+                e.help = Some(KEPT_BY_FUN.into());
+            }
+        }
+    }
+
     /// Does a closure with a name still have this borrow, which it was called with?
     fn is_kept_by_fun(&self, borrow: usize, state: &State) -> bool {
         let is_kept = |l: &usize| self.closures.get(l) == Some(&true) && state.held(*l).contains(&borrow);
@@ -1936,9 +1972,7 @@ impl<'a> Flow<'a> {
             // With `move` it would lend what it owns, which it can't either.
             e.help = Some("a `fun` can't lend this after it is gone: give a copy, made with `.clone`".into());
         } else if e.help.is_none() && self.is_kept_by_fun(borrow, state) {
-            let help = "a `fun` that can also give a borrow of something else, or that keeps one, needs this as long \
-                        as it is used itself: write a function that gets both";
-            e.help = Some(help.into());
+            e.help = Some(KEPT_BY_FUN.into());
         }
 
         if let (Some(user), Some(_)) = (user, &self.locals[place.local].name) {
