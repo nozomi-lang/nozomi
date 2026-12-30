@@ -1201,6 +1201,9 @@ fn fix_keeps_both_parentheses() {
     let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
     assert!(is_good, "{err}");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), source.replace("move ", ""));
+
+    let compared = "let main () =\n  let is_new = \"a\" < \"b\"\n  print (is_new == true)\n";
+    assert_eq!(fixed("compared", compared), compared.replace("(is_new == true)", "is_new"));
 }
 
 #[test]

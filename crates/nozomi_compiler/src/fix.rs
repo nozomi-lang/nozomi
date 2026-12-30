@@ -378,7 +378,7 @@ impl Fix {
             if old.starts_with('(') && !old.contains(')') {
                 edit.span.start += 1;
                 kept += 1;
-            } else if kept > 0 && !old.is_empty() && old.chars().all(|c| c == ')') {
+            } else if kept > 0 && old.ends_with(')') && !old.contains('(') {
                 edit.span.end -= 1;
                 kept -= 1;
             }
