@@ -9,7 +9,7 @@
 
 use crate::release::Options;
 use crate::rust::{self, Output};
-use crate::rust_crates::Libraries;
+use crate::rust_crates::{rust_word, Libraries};
 use crate::toolchain::Rust;
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::fs;
@@ -60,6 +60,7 @@ impl From<std::io::Error> for Failed {
     }
 }
 
+#[derive(Clone)]
 pub struct Pieces<'a> {
     pub rust: &'a Output,
     pub toolchain: &'a Rust,
@@ -143,13 +144,19 @@ impl Pieces<'_> {
     /// has a mistake.
     fn compile(&self, kept: &Kept, files: &[(String, String)]) -> (Vec<Made>, String) {
         let common = self.hash_of_all();
+        // `rustc` gets only the crates that it needs, so programs with others can have the same runtime.
+        let without_crates = Pieces { libraries: &Libraries::default(), ..self.clone() };
+        let pieces_of = |shared: &Shared| if self.needs_crates(shared) { self } else { &without_crates };
         let mut parts = files;
         let mut shared: Vec<Shared> = Vec::new();
 
         for of in &self.rust.shared {
             let files = parts.split_off(..of.files.len()).expect("each file of a crate is there");
             let below: Vec<&str> = shared[..of.uses].iter().map(|s| s.folder.as_str()).collect();
-            shared.push(Shared { of, files, folder: named(&of.name, &(common, below, files)) });
+            let mut one = Shared { of, files, folder: String::new() };
+            let common = if self.needs_crates(&one) { common } else { without_crates.hash_of_all() };
+            one.folder = named(&of.name, &(common, below, files));
+            shared.push(one);
         }
 
         let (made, errors) = (Mutex::new(Vec::new()), Mutex::new(String::new()));
@@ -183,7 +190,7 @@ impl Pieces<'_> {
         let one_shared = |n: usize, ready: mpsc::Sender<()>| {
             let below = &shared[..shared[n].of.uses];
 
-            match self.compile_shared(kept, &shared[n], below, ready) {
+            match pieces_of(&shared[n]).compile_shared(kept, &shared[n], below, ready) {
                 Ok(files) => made.lock().unwrap().extend(files),
                 Err(text) => errors.lock().unwrap().push_str(&text),
             }
@@ -282,7 +289,7 @@ impl Pieces<'_> {
         self.write(one.files)?;
         fs::create_dir_all(self.compiled.join(&one.folder)).map_err(|e| e.to_string())?;
         // What a Rust crate is made from can change, so what uses one is only for this program.
-        let is_for_all = below.is_empty() && self.libraries.crates.is_empty();
+        let is_for_all = !self.needs_crates(one);
         let for_all = self.runtimes.join(&one.folder);
 
         if is_for_all {
@@ -360,10 +367,15 @@ impl Pieces<'_> {
         rustc
     }
 
+    /// Can this one, or what it uses, name a Rust crate?
+    fn needs_crates(&self, shared: &Shared) -> bool {
+        shared.of.uses > 0 || shared.files.iter().any(|(_, text)| self.names_a_crate(text))
+    }
+
     /// Can the piece have generic code of a Rust crate? That is often much more than its own, and
     /// a change of a line leaves most of it as it is.
     fn names_a_crate(&self, text: &str) -> bool {
-        self.libraries.crates.iter().any(|(name, _)| text.contains(&format!("::{name}::")))
+        self.libraries.crates.iter().any(|(name, _)| text.contains(&format!("::{}::", rust_word(name))))
     }
 
     /// What `rustc` keeps of such a piece, to compile only the units that changed.

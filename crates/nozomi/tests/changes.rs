@@ -195,6 +195,48 @@ fn programs_share_their_runtime() {
     assert!(shared.iter().zip(&whole).all(|((file, _), bytes)| std::fs::read(file).unwrap().len() == bytes.len()));
 }
 
+/// So do those with a Rust crate, if their runtime doesn't name it. A program that needs another
+/// one never gets that.
+#[test]
+fn programs_with_a_crate_share_their_runtime_too() {
+    let cache = for_test("changes-cache-of-crates");
+    let shelf = |project: Project, about: &str| {
+        let shelf = format!(
+            "#[derive(Debug, Clone)]\npub struct Lost(pub u32);\npub fn about() -> String {{ \"{about}\".into() }}\n\
+             pub fn find(n: u32) -> Result<u32, Lost> {{ if n == 0 {{ Err(Lost(7)) }} else {{ Ok(n) }} }}\n"
+        );
+        std::fs::write(project.0.join("shelf/src/lib.rs"), shelf).unwrap();
+        project
+    };
+    let plain = "let main () =\n  let all: Vector<u32> = [1, 2]\n  print all.len\n";
+    let uses = "let main () =\n  let all: Vector<u32> = [1, 2]\n  print all.len\n  print Rust.shelf.about\n";
+    // Its error is the one of `main`, so the runtime has to print it.
+    let names = "let main () : Result<(), Rust.shelf.Lost> =\n  print (try Rust.shelf.find 3)\n  Ok ()\n";
+    let other =
+        "let main () =\n  let mut all: Map<u32, String> = Map.new\n  all[1] = Rust.shelf.about\n  print all.len\n";
+    let runtimes = || std::fs::read_dir(cache.join("runtimes")).map_or(0, |all| all.count());
+
+    let mut number = 0;
+    let mut build = |about: Option<&str>, source: &str| {
+        number += 1;
+        let name = format!("runtime-{number}");
+        let project = about.map_or_else(|| Project::new(&name), |about| shelf(with_a_crate(&name), about));
+        project.write(source);
+        let built = project.command().env("NOZOMI_CACHE", &cache).output().unwrap();
+        assert!(built.status.success(), "{source}{}", text(&built.stderr));
+        (run(&project.0.join("target/debug/big")).0, runtimes())
+    };
+    let is = |printed: &str, runtimes: usize| (printed.to_string(), runtimes);
+
+    assert_eq!(build(Some("one"), uses), is("2\none\n", 1));
+    // Another crate with the same name.
+    assert_eq!(build(Some("two"), uses), is("2\ntwo\n", 1));
+    // Without a crate, nothing else can end the program, and its runtime is another one.
+    assert_eq!(build(None, plain), is("2\n", 2));
+    assert_eq!(build(Some("one"), names), is("3\n", 2));
+    assert_eq!(build(Some("three"), other), is("1\n", 2));
+}
+
 /// `run` has to build a program with lanes, and `test` builds each one. Both use what the other
 /// builds of the program made, and show the calls that led to a crash.
 #[test]
